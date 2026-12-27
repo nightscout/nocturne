@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using FluentAssertions;
 using Nocturne.API.Services.Relay;
+using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 
 namespace Nocturne.API.Tests.Services.Relay;
@@ -14,7 +15,7 @@ namespace Nocturne.API.Tests.Services.Relay;
 [Trait("Category", "Unit")]
 public sealed class RelayDiscordSocketTests : IAsyncLifetime
 {
-    private static readonly TimeSpan Wait = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan Wait = Eventually.DefaultPatience;
 
     private const string Hello = """{"application_id":"1100000000000000001","connect_code":"K7Q2.M9XD","links":["123456789012345678","x"],"guilds":["42"]}""";
 

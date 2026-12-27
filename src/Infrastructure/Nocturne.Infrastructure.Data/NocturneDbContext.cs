@@ -56,6 +56,9 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
     /// </summary>
     public const string DeletedByUserProperty = "DeletedByUser";
 
+    /// <summary>The mark of a treatment row v3 clients are not told of (<see cref="LoopRecords"/>).</summary>
+    public const string LoopWithholdingProperty = "LoopWithholding";
+
     /// <summary>
     /// Name of the shadow property holding the <see cref="ISoftDeletable.DeletedAt"/> of a user's delete that
     /// was released for re-import, on the entities <see cref="PatientRecordRetention"/> covers.
@@ -1503,6 +1506,14 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
 
             if (PatientRecordRetention.Covers(entityType.ClrType))
                 entityBuilder.Property<DateTime?>(ReleasedDeleteAtProperty).HasColumnName("released_delete_at");
+
+            if (LoopRecords.Entities.Contains(entityType.ClrType))
+            {
+                entityBuilder
+                    .Property<LoopWithholding>(LoopWithholdingProperty)
+                    .HasColumnName("loop_withholding")
+                    .HasDefaultValue(LoopWithholding.None);
+            }
         }
     }
 }

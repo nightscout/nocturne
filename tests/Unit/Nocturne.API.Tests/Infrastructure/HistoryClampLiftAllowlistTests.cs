@@ -36,6 +36,9 @@ public class HistoryClampLiftAllowlistTests
         // When a group's members arrived and which are live only decide whether its primary is stamped and sent
         // again; no row read reaches the caller, which reads the primaries back through its own clamp.
         "src/Infrastructure/Nocturne.Infrastructure.Data/Extensions/DuplicateGroupPrimaries.cs: DuplicateGroupPrimaries.ReidentifiedAsync",
+        // Which rows a relink took out of the group clients hold is decided over all of it. Only row ids leave it, and the
+        // records are read under the writer's own clamp.
+        "src/Infrastructure/Nocturne.Infrastructure.Data/Extensions/DuplicateGroupPrimaries.cs: DuplicateGroupPrimaries.ServedGroupsAsync",
         // The stamp of a promoted copy reaches the copy whether or not the clamp shows it, and returns only a count.
         "src/Infrastructure/Nocturne.Infrastructure.Data/Extensions/DuplicateGroupPrimaries.cs: DuplicateGroupPrimaries.TouchAsync",
         // The hidden mark of the inferred sensor starts is the tenant's, set by its settings write: a clamped writer
@@ -44,6 +47,9 @@ public class HistoryClampLiftAllowlistTests
         // The stream flag reads the whole of each bucket it decides, and returns only a count.
         "src/Infrastructure/Nocturne.Infrastructure.Data/Extensions/GlucoseStreamFlags.cs: GlucoseStreamFlags.AfterRowsChangedAsync",
         "src/Infrastructure/Nocturne.Infrastructure.Data/Extensions/GlucoseStreamFlags.cs: GlucoseStreamFlags.RecomputeAsync",
+        // The mark of a loop's own records in a deleted source reaches each copy of them, hidden or not, and neither returns a row.
+        "src/Infrastructure/Nocturne.Infrastructure.Data/Extensions/LoopRecords.cs: LoopRecords.MarkAsync",
+        "src/Infrastructure/Nocturne.Infrastructure.Data/Extensions/LoopRecords.cs: LoopRecords.Marks.WithholdLinkedAsync",
         // The restore's check of the unique keys a restored row would take: the index enforces them over the whole tenant, so the check reads hidden rows too.
         "src/Infrastructure/Nocturne.Infrastructure.Data/Extensions/SoftDeleteRestoreExtensions.cs: SoftDeleteRestoreExtensions.FindLiveKeyClashesAsync",
         // The copies of a reopened span's group the clamp hides only decide whether the reopen is held; they are

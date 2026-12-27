@@ -38,7 +38,20 @@ internal sealed record ServedRows(
     IReadOnlyCollection<StoredTreatmentRow> Written, IReadOnlyCollection<StoredTreatmentRow> Around, IReadOnlyList<Treatment> Treatments);
 
 /// <summary>A treatment as reads serve it after a write, and whether a client that held what reads served before holds none under its id.</summary>
-internal sealed record ServedChange(Treatment Served, bool Created);
+internal sealed record ServedChange(Treatment Served, bool Created)
+{
+    /// <summary>
+    /// Whether only the time it was last modified changed, by a move of its records or its note to another group: clients
+    /// hold that time, and upstream is not told.
+    /// </summary>
+    public bool OnlyStamped { get; init; }
+
+    /// <summary>
+    /// Whether a client may hold a document under the id of a created treatment after all: its record left a duplicate
+    /// group that can have been joined without a word to clients (<see cref="Nocturne.Core.Contracts.Events.RecordTypeChange.Separated"/>).
+    /// </summary>
+    public bool MayBeHeld { get; init; }
+}
 
 /// <summary>What clients are to be told of a write, each treatment once.</summary>
 internal sealed record ToldChanges(IReadOnlyList<ServedChange> Changes)

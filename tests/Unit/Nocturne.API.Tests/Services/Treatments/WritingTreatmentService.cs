@@ -41,6 +41,7 @@ internal static class WritingTreatmentService
         HiddenTreatmentCopies? hiddenCopies = null,
         OverlappingWrites? overlapping = null,
         Between? between = null,
+        TreatmentTelling? telling = null,
         IServiceProvider? services = null)
     {
         IV4ToLegacyProjectionService projection = contexts is null
@@ -85,7 +86,8 @@ internal static class WritingTreatmentService
             rowChanges: contexts is null
                 ? null
                 : new ServedRowChanges(
-                    projection, events, services ?? TurnOfItsOwn(), NullLogger<ServedRowChanges>.Instance, overlapping));
+                    projection, events, services ?? TurnOfItsOwn(), NullLogger<ServedRowChanges>.Instance, overlapping, telling),
+            telling: telling);
     }
 
     /// <summary>

@@ -1,7 +1,6 @@
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
 using FluentAssertions;
-using Microsoft.Extensions.DependencyInjection;
 using Nocturne.API.Tests.Integration.Infrastructure;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
@@ -12,7 +11,7 @@ using Xunit;
 namespace Nocturne.API.Tests.Integration;
 
 /// <summary>A bolus an upload with <c>isValid: false</c> takes back, which Nocturne had sent to Nightscout.</summary>
-public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<TNightscout>
+public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNightscout>
 {
     private readonly string _uploadId = MongoObjectId.NewObjectId();
 
@@ -49,13 +48,6 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
         response.IsSuccessStatusCode.Should().BeTrue(await response.Content.ReadAsStringAsync());
         return (string)JsonNode.Parse(await response.Content.ReadAsStringAsync())!["id"]!;
     }
-
-    private Task ReportFromPumpAsync(double insulin) => WithTenantScopeAsync(services =>
-        services.GetRequiredService<IBolusRepository>().CreateAsync(
-            new Bolus { Timestamp = _at.UtcDateTime.AddSeconds(5), Insulin = insulin, LegacyId = "pump-copy", DataSource = Pump, Device = Pump },
-            WriteOrigin.Live));
-
-    private async Task<List<(double Insulin, double Carbs)>> HeldAsync() => [.. (await TreatmentsUpstreamAsync()).Select(DoseOf)];
 
     [Theory]
     [InlineData("v1 POST")]

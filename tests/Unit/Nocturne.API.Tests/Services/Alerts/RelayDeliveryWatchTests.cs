@@ -87,7 +87,7 @@ public class RelayDeliveryWatchTests
         _deliveries.Verify(d => d.FallBackAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()), Times.Never);
 
         _time.Advance(TimeSpan.FromSeconds(1));
-        await _fellBack.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await _fellBack.Task.WaitAsync(Eventually.DefaultPatience);
 
         _deliveries.Verify(d => d.FallBackAsync(delivery, RelayDeliveryWatch.NoStatus, true, It.IsAny<CancellationToken>()), Times.Once);
         _tenantsSeen.Should().Equal(Tenant.TenantId);
@@ -100,7 +100,7 @@ public class RelayDeliveryWatchTests
 
         watch.Watch(Tenant, Guid.CreateVersion7(), _time.GetUtcNow().UtcDateTime - RelayDeliveryWatch.Bound);
 
-        await _fellBack.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await _fellBack.Task.WaitAsync(Eventually.DefaultPatience);
     }
 
 }

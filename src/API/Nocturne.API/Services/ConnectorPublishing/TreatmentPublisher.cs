@@ -1,4 +1,5 @@
 using Nocturne.API.Services.Audit;
+using Nocturne.API.Services.Realtime;
 using Nocturne.API.Services.Treatments;
 using Nocturne.API.Services.Uploads;
 using Nocturne.API.Services.V4;
@@ -36,6 +37,7 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
     private readonly IBasalRateResolver _basalRateResolver;
     private readonly IPatientDeviceStamper _patientDeviceStamper;
     private readonly MutationAuditHorizon _auditHorizon;
+    private readonly TimeProvider _clock;
 
     public TreatmentPublisher(
         ITreatmentService treatmentService,
@@ -50,9 +52,12 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
         ITenantAccessor tenantAccessor,
         IDocumentProcessingService processing,
         ILogger<TreatmentPublisher> logger,
-        IRejectedUploadRecorder? rejected = null)
-        : base(auditContext, skips, tenantAccessor, processing, logger, rejected)
+        IRejectedUploadRecorder? rejected = null,
+        TreatmentTelling? telling = null,
+        TimeProvider? clock = null)
+        : base(auditContext, skips, tenantAccessor, processing, logger, rejected, telling)
     {
+        _clock = clock ?? TimeProvider.System;
         _treatmentService = treatmentService ?? throw new ArgumentNullException(nameof(treatmentService));
         _repositories = repositories ?? throw new ArgumentNullException(nameof(repositories));
         _basalInjectionRepository = basalInjectionRepository ?? throw new ArgumentNullException(nameof(basalInjectionRepository));
@@ -91,6 +96,7 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
 
             using var scope = UpstreamFingerprintScope.Open(fingerprints);
             using var leftOut = LeftOutTreatments.Open(echoes, unchanged: [], unwritten: []);
+            using var telling = TellAsASync();
             var written = await _treatmentService.CreateTreatmentsAsync(list, origin, cancellationToken);
             RecordSkippedDeleted(written.SkippedDeleted);
             RecordRefused(written.Rejected.Count);
@@ -367,7 +373,7 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
             {
                 if (scheduleAsRead)
                     await ForgetUnknownSchedulesAsync(recordList, source, cancellationToken);
-                await ReconcileTempBasalWindowAsync(recordList, refused, source, kept, reconcile, positionOf, cancellationToken);
+                await ReconcileTempBasalWindowAsync(recordList, refused, source, kept, reconcile, positionOf, origin, cancellationToken);
             });
     }
 
@@ -661,7 +667,7 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
     /// </summary>
     private async Task ReconcileTempBasalWindowAsync(
         List<TempBasal> recordList, List<TempBasal> refused, string source, IReadOnlySet<string>? kept, bool reconcile,
-        Func<string, SourcePosition?>? positionOf, CancellationToken cancellationToken)
+        Func<string, SourcePosition?>? positionOf, WriteOrigin origin, CancellationToken cancellationToken)
     {
         await _patientDeviceStamper.StampAsync(
             recordList, DeviceAttributionCategories.TempBasal, source, cancellationToken);
@@ -695,7 +701,7 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
             }
 
             await DeletingAsync(() => _repositories.TempBasals.SoftDeleteAbsentBySourceAndDateRangeAsync(
-                source, from, to, incomingLegacyIds, cancellationToken));
+                source, from, to, incomingLegacyIds, _clock.GetUtcNow().UtcDateTime - CurrentTreatments.Window, origin, cancellationToken));
         }
 
         var reclassifiedCount = await ReportedTempBasals.SettleAsync(_basalRateResolver, recordList, cancellationToken);

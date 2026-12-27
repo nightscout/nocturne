@@ -67,6 +67,13 @@ public class Treatment : ProcessableDocumentBase
     public Guid? CalculationRecordId { get; set; }
 
     /// <summary>
+    /// Whether v3 clients are not told of the treatment: a loop app that recorded the dose keeps its own record. Never on
+    /// the wire.
+    /// </summary>
+    [JsonIgnore]
+    public bool WithheldFromLoops { get; set; }
+
+    /// <summary>
     /// The duplicate group the treatment is served for, on a temp basal found by its id. Null on one with no copy, on
     /// every other treatment, and on those of a list. Never on the wire.
     /// </summary>

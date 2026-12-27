@@ -13,8 +13,8 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Nocturne.Infrastructure.Data.Migrations
 {
     [DbContext(typeof(NocturneDbContext))]
-    [Migration("20261227132835_KeepReleasedDeleteTimes")]
-    partial class KeepReleasedDeleteTimes
+    [Migration("20261227094438_WithholdLoopRecords")]
+    partial class WithholdLoopRecords
     {
         /// <inheritdoc />
         protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -1231,10 +1231,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasMaxLength(24)
                         .HasColumnType("character varying(24)")
                         .HasColumnName("original_id");
-
-                    b.Property<DateTime?>("ReleasedDeleteAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("released_delete_at");
 
                     b.Property<string>("SyncIdentifier")
                         .HasMaxLength(256)
@@ -2546,10 +2542,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("character varying(24)")
                         .HasColumnName("original_id");
 
-                    b.Property<DateTime?>("ReleasedDeleteAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("released_delete_at");
-
                     b.Property<string>("SyncIdentifier")
                         .HasMaxLength(256)
                         .HasColumnType("character varying(256)")
@@ -3103,10 +3095,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("character varying(24)")
                         .HasColumnName("original_id");
 
-                    b.Property<DateTime?>("ReleasedDeleteAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("released_delete_at");
-
                     b.Property<string>("SyncIdentifier")
                         .HasMaxLength(256)
                         .HasColumnType("character varying(256)")
@@ -3446,10 +3434,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)")
                         .HasColumnName("note");
-
-                    b.Property<DateTime?>("ReleasedDeleteAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("released_delete_at");
 
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid")
@@ -6446,10 +6430,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("character varying(255)")
                         .HasColumnName("original_id");
 
-                    b.Property<DateTime?>("ReleasedDeleteAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("released_delete_at");
-
                     b.Property<long?>("RemSleepMs")
                         .HasColumnType("bigint")
                         .HasColumnName("rem_sleep_ms");
@@ -6646,6 +6626,12 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("character varying(24)")
                         .HasColumnName("legacy_id_hash");
 
+                    b.Property<short>("LoopWithholding")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("smallint")
+                        .HasDefaultValue((short)0)
+                        .HasColumnName("loop_withholding");
+
                     b.Property<string>("MetadataJson")
                         .HasColumnType("jsonb")
                         .HasColumnName("metadata");
@@ -6808,10 +6794,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasMaxLength(24)
                         .HasColumnType("character varying(24)")
                         .HasColumnName("original_id");
-
-                    b.Property<DateTime?>("ReleasedDeleteAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("released_delete_at");
 
                     b.Property<int>("Source")
                         .HasColumnType("integer")
@@ -9724,6 +9706,12 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("character varying(24)")
                         .HasColumnName("legacy_id_hash");
 
+                    b.Property<short>("LoopWithholding")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("smallint")
+                        .HasDefaultValue((short)0)
+                        .HasColumnName("loop_withholding");
+
                     b.Property<string>("SyncIdentifier")
                         .HasMaxLength(256)
                         .HasColumnType("character varying(256)")
@@ -9891,10 +9879,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     b.Property<Guid?>("PatientDeviceId")
                         .HasColumnType("uuid")
                         .HasColumnName("patient_device_id");
-
-                    b.Property<DateTime?>("ReleasedDeleteAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("released_delete_at");
 
                     b.Property<string>("SyncIdentifier")
                         .HasMaxLength(256)
@@ -10201,6 +10185,12 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("character varying(24)")
                         .HasColumnName("legacy_id_hash");
 
+                    b.Property<short>("LoopWithholding")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("smallint")
+                        .HasDefaultValue((short)0)
+                        .HasColumnName("loop_withholding");
+
                     b.Property<double?>("PreBolus")
                         .HasColumnType("double precision")
                         .HasColumnName("pre_bolus");
@@ -10410,6 +10400,12 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasMaxLength(24)
                         .HasColumnType("character varying(24)")
                         .HasColumnName("legacy_id_hash");
+
+                    b.Property<short>("LoopWithholding")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("smallint")
+                        .HasDefaultValue((short)0)
+                        .HasColumnName("loop_withholding");
 
                     b.Property<Guid?>("PatientDeviceId")
                         .HasColumnType("uuid")
@@ -10767,6 +10763,12 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("character varying(24)")
                         .HasColumnName("legacy_id_hash");
 
+                    b.Property<short>("LoopWithholding")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("smallint")
+                        .HasDefaultValue((short)0)
+                        .HasColumnName("loop_withholding");
+
                     b.Property<double?>("ProteinGrams")
                         .HasColumnType("double precision")
                         .HasColumnName("protein_grams");
@@ -11040,10 +11042,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("last_seen_timestamp");
 
-                    b.Property<DateTime?>("ReleasedDeleteAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("released_delete_at");
-
                     b.Property<string>("Serial")
                         .IsRequired()
                         .HasMaxLength(128)
@@ -11151,6 +11149,12 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasMaxLength(24)
                         .HasColumnType("character varying(24)")
                         .HasColumnName("legacy_id_hash");
+
+                    b.Property<short>("LoopWithholding")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("smallint")
+                        .HasDefaultValue((short)0)
+                        .HasColumnName("loop_withholding");
 
                     b.Property<string>("Notes")
                         .HasColumnType("text")
@@ -11556,6 +11560,12 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("character varying(24)")
                         .HasColumnName("legacy_id_hash");
 
+                    b.Property<short>("LoopWithholding")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("smallint")
+                        .HasDefaultValue((short)0)
+                        .HasColumnName("loop_withholding");
+
                     b.Property<string>("SyncIdentifier")
                         .HasMaxLength(256)
                         .HasColumnType("character varying(256)")
@@ -11729,10 +11739,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("rank");
 
-                    b.Property<DateTime?>("ReleasedDeleteAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("released_delete_at");
-
                     b.Property<string>("SerialNumber")
                         .HasMaxLength(256)
                         .HasColumnType("character varying(256)")
@@ -11843,10 +11849,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("peak");
 
-                    b.Property<DateTime?>("ReleasedDeleteAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("released_delete_at");
-
                     b.Property<string>("Role")
                         .IsRequired()
                         .HasMaxLength(16)
@@ -11934,10 +11936,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)")
                         .HasColumnName("pronouns");
-
-                    b.Property<DateTime?>("ReleasedDeleteAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("released_delete_at");
 
                     b.Property<string>("Sex")
                         .HasMaxLength(16)
@@ -12060,6 +12058,12 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasMaxLength(24)
                         .HasColumnType("character varying(24)")
                         .HasColumnName("legacy_id_hash");
+
+                    b.Property<short>("LoopWithholding")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("smallint")
+                        .HasDefaultValue((short)0)
+                        .HasColumnName("loop_withholding");
 
                     b.Property<string>("Origin")
                         .IsRequired()
@@ -12956,10 +12960,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("character varying(255)")
                         .HasColumnName("legacy_id");
 
-                    b.Property<DateTime?>("ReleasedDeleteAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("released_delete_at");
-
                     b.Property<string>("ReportedField")
                         .IsRequired()
                         .HasMaxLength(64)
@@ -13150,10 +13150,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasMaxLength(256)
                         .HasColumnType("character varying(256)")
                         .HasColumnName("raw_orientation");
-
-                    b.Property<DateTime?>("ReleasedDeleteAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("released_delete_at");
 
                     b.Property<DateTime?>("RemovedAt")
                         .HasColumnType("timestamp with time zone")
@@ -13454,6 +13450,12 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasMaxLength(24)
                         .HasColumnType("character varying(24)")
                         .HasColumnName("legacy_id_hash");
+
+                    b.Property<short>("LoopWithholding")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("smallint")
+                        .HasDefaultValue((short)0)
+                        .HasColumnName("loop_withholding");
 
                     b.Property<string>("Origin")
                         .IsRequired()

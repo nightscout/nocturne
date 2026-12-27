@@ -102,6 +102,9 @@ public sealed class DuplicateLinker(INocturneDbContextFactory contexts, ILogger<
         ];
         Guid[] leavingIds = [.. leaving.Select(r => r.RecordId)];
 
+        await DuplicateGroupPrimaries.LockGroupsOfAsync(db, recordType, leavingIds, ct);
+        var before = await DuplicateGroupPrimaries.ServedGroupsAsync(db, recordType, leavingIds, ct);
+
         var moved = new HashSet<Guid>(leavingIds);
         moved.UnionWith(await DuplicateGroupPrimaries.LeaveGroupsAsync(db, recordType, leavingIds, ct));
 
@@ -135,7 +138,33 @@ public sealed class DuplicateLinker(INocturneDbContextFactory contexts, ILogger<
             Hidden = [.. hidden],
             Promoted = [.. moved.Except(hidden)],
             Joined = joined,
+            Separated = await SeparatedAsync(db, recordType, before, ct),
         };
+    }
+
+    /// <summary><see cref="DeduplicationBatchResult.Separated"/> of the groups <paramref name="before"/> that were served.</summary>
+    /// <remarks>
+    /// A group with a record that was in none of them is one clients hold already, under that record's id. When the record
+    /// that named an old group has joined such a one, clients still hold the old document, which stands for what it left.
+    /// </remarks>
+    private static async Task<IReadOnlyList<Guid>> SeparatedAsync(
+        NocturneDbContext db, RecordType recordType, IReadOnlyList<GroupRows> before, CancellationToken ct)
+    {
+        List<GroupRows> shared = [.. before.Where(group => group.Members.Count > 1)];
+        if (shared.Count == 0)
+            return [];
+
+        var members = shared.SelectMany(group => group.Members).ToHashSet();
+        var held = shared.Select(group => group.Identity).ToHashSet();
+        var after = await DuplicateGroupPrimaries.ServedGroupsAsync(db, recordType, [.. members], ct);
+        var separated = after.Where(group => group.Members.All(members.Contains) && !group.Members.Any(held.Contains)).ToList();
+        foreach (var old in shared.Where(old => after.All(group => group.Identity != old.Identity)))
+        {
+            if (separated.Find(group => group.Members.Any(old.Members.Contains)) is { } left)
+                separated.Remove(left);
+        }
+
+        return [.. separated.Select(group => group.Primary)];
     }
 
     /// <summary>
@@ -731,6 +760,8 @@ public sealed class DuplicateLinker(INocturneDbContextFactory contexts, ILogger<
         var repicked = repickCanonicals.Count > 0
             ? await DuplicateGroupPrimaries.RepickWithStreamsAsync(db, recordType, repickCanonicals.ToArray(), ct)
             : Repicked.None;
+
+        await LoopRecords.WithholdLinkedAsync(db, recordType, [.. records.Where(r => !alreadyLinked.ContainsKey(r.RecordId))], ct);
 
         var tells = untold.Count == 0
             ? []

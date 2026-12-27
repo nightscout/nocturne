@@ -1,4 +1,5 @@
 using Nocturne.API.Services.Audit;
+using Nocturne.API.Services.Realtime;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Core.Contracts.Audit;
@@ -45,8 +46,9 @@ internal sealed class CopiedRecords(
     PublishSkipTally skips,
     ITenantAccessor tenantAccessor,
     IDocumentProcessingService processing,
-    ILogger<CopiedRecords> logger)
-    : ConnectorPublisherBase(auditContext, skips, tenantAccessor, processing, logger), ICopiedRecords
+    ILogger<CopiedRecords> logger,
+    TreatmentTelling? telling = null)
+    : ConnectorPublisherBase(auditContext, skips, tenantAccessor, processing, logger, telling: telling), ICopiedRecords
 {
     private readonly object[] _repositories =
     [

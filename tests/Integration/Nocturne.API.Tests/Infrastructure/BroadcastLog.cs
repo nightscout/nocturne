@@ -24,14 +24,17 @@ public sealed class BroadcastLog
     /// <summary>The ids of the legacy treatments clients are told to drop, which <see cref="Sent"/> holds too.</summary>
     public IReadOnlyList<string?> DeletedTreatments => [.. _deletedTreatments];
 
-    private readonly ConcurrentQueue<string?> _createdTreatments = new();
+    private readonly ConcurrentQueue<(string Action, Treatment Treatment)> _served = new();
+
+    /// <summary>What clients of the legacy <c>treatments</c> collection are told of what reads serve, in order; <see cref="Sent"/> holds it too.</summary>
+    public IReadOnlyList<(string Action, Treatment Treatment)> Served => [.. _served];
 
     /// <summary>The ids of the legacy treatments clients are told to add, not to replace.</summary>
-    public IReadOnlyList<string?> CreatedTreatments => [.. _createdTreatments];
+    public IReadOnlyList<string?> CreatedTreatments => [.. _served.Where(told => told.Action == "create").Select(told => told.Treatment.Id)];
 
     public void Clear()
     {
-        _createdTreatments.Clear();
+        _served.Clear();
         _sent.Clear();
         _deletedTreatments.Clear();
     }
@@ -96,10 +99,11 @@ public sealed class BroadcastLog
         {
             foreach (var item in created.Concat(updated).Concat(removed))
                 log.Record(item);
-            foreach (var item in created)
-                log._createdTreatments.Enqueue(item.Id);
             foreach (var item in removed)
                 log._deletedTreatments.Enqueue(item.Id);
+            foreach (var (action, items) in new[] { ("delete", removed), ("create", created), ("update", updated) })
+                foreach (var item in items)
+                    log._served.Enqueue((action, item));
             return inner.OnServedChangedAsync(created, updated, removed, ct);
         }
 

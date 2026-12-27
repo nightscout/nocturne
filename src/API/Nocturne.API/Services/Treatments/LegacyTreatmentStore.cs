@@ -340,6 +340,7 @@ internal sealed class LegacyTreatmentStore(
         Func<int, bool> storedUnderKey,
         CancellationToken ct)
     {
+        await NameCarbsAsServedAsync(treatments, ct);
         var ids = treatments.Select(t => t.Id).Where(MongoObjectId.IsGuidPrefixShaped).OfType<string>()
             .Distinct(StringComparer.Ordinal).ToList();
         if (ids.Count == 0)
@@ -402,6 +403,25 @@ internal sealed class LegacyTreatmentStore(
                 applied.UnionWith(rowKeys.Where(row => storedUnderKey(row.Key)).Select(row => row.Value));
             }
         }, spanKeys.Values.ToHashSet(StringComparer.Ordinal), ct);
+    }
+
+    /// <summary>
+    /// Gives each treatment that names carbs by the whole uuid of their record, as v4 answers it, the id they are served
+    /// under, by which <see cref="KeyToServedAsync{T}"/> tells them from the bolus of their meal.
+    /// </summary>
+    private async Task NameCarbsAsServedAsync(IReadOnlyList<Treatment> treatments, CancellationToken ct)
+    {
+        var named = treatments
+            .Where(t => !MongoObjectId.IsObjectId(t.Id) && MongoObjectId.TryGetOwnIdRange(t.Id, out _, out _))
+            .ToLookup(t => t.Id!, StringComparer.Ordinal);
+        if (named.Count == 0)
+            return;
+
+        string[] ids = [.. named.Select(n => n.Key)];
+        var carbs = (await _repositories.CarbIntakes.ResolveKeyedOwnIdsAsync(ids, ct)).Select(c => c.WireId)
+            .Concat((await _repositories.CarbIntakes.FindUnkeyedOwnIdsAsync(ids, DataSources.NightscoutConnector, ct)).Select(c => c.WireId));
+        foreach (var treatment in carbs.SelectMany(id => named[id]))
+            treatment.Id = MongoObjectId.Coerce(treatment.Id);
     }
 
     /// <summary>

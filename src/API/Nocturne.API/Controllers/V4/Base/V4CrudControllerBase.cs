@@ -136,9 +136,11 @@ public abstract class V4CrudControllerBase<TModel, TCreateRequest, TUpdateReques
         await RecordUpsertTargetsAsync(footprint, [model], ct);
         if (repeated is not null)
             footprint?.Add(repeated.Timestamp);
-        var created = once is null
-            ? await CreateRecordAsync(model, ct)
-            : await ((IRepeatableCreateRepository<TModel>)Repository).CreateOnceAsync(model, once.IsRepeat, WriteOrigin.Live, ct);
+        Task<TModel> CreateOnceAsync() =>
+            ((IRepeatableCreateRepository<TModel>)Repository).CreateOnceAsync(model, once.IsRepeat, WriteOrigin.Live, ct);
+        var created = once is null ? await CreateRecordAsync(model, ct)
+            : repeated is null ? await CreateOnceAsync()
+            : await this.AnnouncingRowsAsync(typeof(TModel), [repeated.Id], CreateOnceAsync, ct, joins: model.CorrelationId);
         footprint?.Add(created.Timestamp);
         if (repeated is not null && repeated.CorrelationId != created.CorrelationId)
             HttpContext?.RequestServices?.GetService<IV4TreatmentWrites>()?.Regrouped(created, repeated.CorrelationId);
@@ -240,7 +242,8 @@ public abstract class V4CrudControllerBase<TModel, TCreateRequest, TUpdateReques
 
         try
         {
-            var updated = await UpdateRecordAsync(existing, model, ct);
+            var updated = await this.AnnouncingRowsAsync(
+                typeof(TModel), [id], () => UpdateRecordAsync(existing, model, ct), ct, joins: model.CorrelationId);
             if (existing.CorrelationId != updated.CorrelationId)
                 HttpContext?.RequestServices?.GetService<IV4TreatmentWrites>()?.Regrouped(updated, existing.CorrelationId);
             TenantCacheWriteFootprint.Of(HttpContext)?.AddRange([existing.Timestamp, updated.Timestamp]);

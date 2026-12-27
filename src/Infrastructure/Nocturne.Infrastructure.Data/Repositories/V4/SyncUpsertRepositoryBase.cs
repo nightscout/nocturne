@@ -105,8 +105,9 @@ public abstract class SyncUpsertRepositoryBase<TModel, TEntity> : SyncKeyedRepos
                 if (hidden)
                     RefuseMoveIntoWindow(ctx, existing);
                 var flips = new StreamFlips();
-                IReadOnlyCollection<Type> regrouped = [];
+                IReadOnlyList<RegroupedRecord> regrouped = [];
                 var left = TreatmentGroups.LeftBy(ctx, [existing]);
+                var moved = TreatmentGroups.MovedAmong(ctx, [existing]);
                 if (ctx.HistoryClamped || left.Count > 0)
                     await ctx.ExecuteInTransactionJudgedByCommitAsync(
                         token => ctx.WriteWithHistoryClampLiftedAsync(
@@ -122,10 +123,9 @@ public abstract class SyncUpsertRepositoryBase<TModel, TEntity> : SyncKeyedRepos
                 else
                     await SaveWriteAsync(ctx, existing, before.Timestamp, flips, ct);
                 var upserted = hidden ? AsSent(entity, existing) : ToDomain(existing);
-                if (regrouped.Count > 0)
-                    await ReportWrittenAsync(regrouped);
                 // A single explicit upsert always broadcasts (no material-change gate on the single path).
-                await RaiseBroadcastAsync([], [upserted], [], origin, ct, vacated: [before], hidden: HiddenCopies([existing]));
+                await RaiseBroadcastAsync([], [upserted], [], origin, ct, vacated: [before], hidden: HiddenCopies([existing]),
+                    regrouped: [.. moved, .. regrouped]);
                 await AnnouncePromotedAsync(flips.Promoted, [existing.Id], origin, ct);
                 return new SyncUpsert<TModel>(upserted, Created: false);
             }
@@ -443,7 +443,8 @@ public abstract class SyncUpsertRepositoryBase<TModel, TEntity> : SyncKeyedRepos
             vacated: split.Vacated,
             hidden: moves.HiddenWith(HiddenCopies(split.MateriallyChanged)),
             joined: moves.Joined,
-            outranked: moves.Hidden);
+            outranked: moves.Hidden,
+            separated: await LoadSeparatedAsync(moves));
         await AnnounceShownAsync(moves, split.MateriallyChanged, [], origin, ct);
         return changed;
     }
