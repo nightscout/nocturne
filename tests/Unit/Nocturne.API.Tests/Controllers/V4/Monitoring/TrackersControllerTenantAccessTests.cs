@@ -53,6 +53,7 @@ public class TrackersControllerTenantAccessTests
         _ruleSync
             .Setup(s => s.SyncRulesAsync(It.IsAny<DbUnitOfWork>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new TrackerRuleChanges(Guid.NewGuid(), [], 0));
+        _alerts.Setup(a => a.GetRulesAsync(It.IsAny<CancellationToken>())).ReturnsAsync([]);
         _alerts
             .Setup(a => a.GetOpenExcursionIdsAsync(
                 It.IsAny<string>(), It.IsAny<CancellationToken>()))
@@ -182,7 +183,8 @@ public class TrackersControllerTenantAccessTests
 
         result.Result.Should().BeOfType<OkObjectResult>()
             .Which.Value.Should().BeOfType<TrackerDefinitionDto[]>()
-            .Which.Select(d => d.Id).Should().BeEquivalentTo(definitions.Select(d => d.Id));
+            .Which.Select(d => (d.Id, d.LowReservoirAlertIsOff)).Should()
+            .BeEquivalentTo(definitions.Select(d => (d.Id, (bool?)false)));
     }
 
     [Fact]
@@ -237,7 +239,9 @@ public class TrackersControllerTenantAccessTests
 
         var result = await AsMember().GetDefinition(definition.Id);
 
-        result.Result.Should().BeOfType<OkObjectResult>();
+        result.Result.Should().BeOfType<OkObjectResult>()
+            .Which.Value.Should().BeOfType<TrackerDefinitionDto>()
+            .Which.LowReservoirAlertIsOff.Should().BeFalse();
     }
 
     [Theory]

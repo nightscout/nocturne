@@ -88,6 +88,13 @@ describe("TrackerEditorDialog covers", () => {
     expect(postedCovers()).toEqual(["Reservoir"]);
   });
 
+  it.each([true, false])("says that the low reservoir alert is off: %j", async (off) => {
+    await open(TrackerCategory.Reservoir, { lowReservoirUnits: 20, lowReservoirAlertIsOff: off });
+
+    await expect.element(page.getByLabelText("Low reservoir alert (units)")).toBeVisible();
+    expect(page.getByText("The low reservoir alert is off.").elements()).toHaveLength(off ? 1 : 0);
+  });
+
   it("ticks the site, the insulin and the battery when the category becomes Pod", async () => {
     await open(TrackerCategory.Consumable);
 

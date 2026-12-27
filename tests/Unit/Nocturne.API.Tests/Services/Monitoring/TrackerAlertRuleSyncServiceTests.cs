@@ -77,7 +77,10 @@ public class TrackerAlertRuleSyncServiceTests
             return;
         var membership = new TenantMemberEntity
         {
-            Id = Guid.NewGuid(), TenantId = _tenantId, SubjectId = subjectId, DirectPermissions = ["*"],
+            Id = Guid.NewGuid(),
+            TenantId = _tenantId,
+            SubjectId = subjectId,
+            DirectPermissions = ["*"],
         };
         db.Subjects.Add(new SubjectEntity { Id = subjectId, Name = "Member", IsSystemSubject = isSystemSubject });
         db.TenantMembers.Add(membership);
@@ -87,7 +90,9 @@ public class TrackerAlertRuleSyncServiceTests
             db.TenantRoles.Add(role);
             db.TenantMemberRoles.Add(new TenantMemberRoleEntity
             {
-                Id = Guid.NewGuid(), TenantMemberId = membership.Id, TenantRoleId = role.Id,
+                Id = Guid.NewGuid(),
+                TenantMemberId = membership.Id,
+                TenantRoleId = role.Id,
             });
         }
         await db.SaveChangesAsync();
@@ -135,11 +140,11 @@ public class TrackerAlertRuleSyncServiceTests
         int hours,
         NotificationUrgency urgency = NotificationUrgency.Warn,
         string? description = null) => new()
-    {
-        Hours = hours,
-        Urgency = urgency,
-        Description = description,
-    };
+        {
+            Hours = hours,
+            Urgency = urgency,
+            Description = description,
+        };
 
     private static JsonElement Params(AlertRuleEntity rule) =>
         JsonSerializer.Deserialize<JsonElement>(rule.ConditionParams);
@@ -579,7 +584,10 @@ public class TrackerAlertRuleSyncServiceTests
         await using var db = Db();
         db.AlertTrackerState.Add(new AlertTrackerStateEntity
         {
-            AlertRuleId = ruleId, TenantId = _tenantId, State = "idle", AwaitingRearm = true,
+            AlertRuleId = ruleId,
+            TenantId = _tenantId,
+            State = "idle",
+            AwaitingRearm = true,
         });
         await db.SaveChangesAsync();
     }

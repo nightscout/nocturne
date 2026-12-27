@@ -75,7 +75,10 @@
                     {#if def.isFavorite}
                       <Badge variant="secondary">★ Favorite</Badge>
                     {/if}
-                    {#if def.lowReservoirAlertIsOff || def.notificationThresholds?.some((t) => t.alertIsOff)}
+                    {#if
+                      def.lowReservoirAlertIsOff ||
+                      def.notificationThresholds?.some((t) => t.alertIsOff)
+                    }
                       <Badge variant="warning">Alert off</Badge>
                     {/if}
                   </div>

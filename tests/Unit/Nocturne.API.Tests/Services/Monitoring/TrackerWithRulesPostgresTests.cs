@@ -6,6 +6,7 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
+using Nocturne.API.Controllers.V4.Monitoring;
 using Nocturne.API.Services.Alerts;
 using Nocturne.API.Services.Devices;
 using Nocturne.API.Services.Monitoring;
@@ -762,5 +763,8 @@ public class TrackerWithRulesPostgresTests(TrackerWithRulesPostgresTests.Databas
         var off = await Service().GetAlertsOffAsync([stored, await StoredTrackerAsync(untouched)], default);
         off.ThresholdRules.Should().Equal(stored.NotificationThresholds.Single().AlertRuleId!.Value);
         off.LowReservoirOf.Should().Equal(definition);
+        var served = TrackerDefinitionDto.From(stored, off);
+        served.LowReservoirAlertIsOff.Should().BeTrue();
+        served.NotificationThresholds.Should().ContainSingle().Which.AlertIsOff.Should().BeTrue();
     }
 }

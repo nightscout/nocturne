@@ -151,6 +151,23 @@ describe("trackers settings page", () => {
     await page.getByRole("button", { name: "Apply" }).nth(row).click();
   }
 
+  it.each<[string, TrackerDefinitionDto, number]>([
+    ["a threshold's alert is off", { notificationThresholds: [{ alertIsOff: true }] }, 1],
+    ["the low reservoir alert is off", { lowReservoirAlertIsOff: true }, 1],
+    ["every alert is on", { notificationThresholds: [{ alertIsOff: false }] }, 0],
+  ])("marks a definition when %s", async (_, alerts, marks) => {
+    const [first] = definitions;
+    definitions[0] = { ...first, ...alerts };
+    try {
+      await render(TrackersPage, {});
+      await tab("Definitions").click();
+      await expect.element(page.getByRole("button", { name: "Delete Pod" })).toBeVisible();
+      expect(page.getByText("Alert off", { exact: true }).elements()).toHaveLength(marks);
+    } finally {
+      definitions[0] = first;
+    }
+  });
+
   it("applies a preset that replaces no run without a prompt", async () => {
     await render(TrackersPage, {});
 
