@@ -507,7 +507,7 @@ public class NocturneRemoteRealtimeListenerTests
     public async Task StartRealtimeListenersAsync_RemoteThatNeverAnswersTheHandshake_EndsAtTheLimit(HttpTransportType transport)
     {
         var seen = new ConcurrentQueue<SeenRequest>();
-        await using var remote = await StartRemoteAsync(seen, transport, silentMethod: "POST");
+        await using var remote = await StartRemoteAsync(seen, transport, silent: request => request.Method == "POST");
         using var db = TestDbContextFactory.CreateSqlite().SeedTenant(Guid.NewGuid(), "test-tenant");
         var clock = new FakeTimeProvider();
         var logger = new ListLogger<NocturneRemoteConnectorBackgroundService>();
@@ -604,7 +604,7 @@ public class NocturneRemoteRealtimeListenerTests
     }
 
     /// <summary>
-    /// A client on long polling asks the remote to end the connection. A remote that does not answer
+    /// A client on long polling tells the remote that it ends the connection. A remote that does not answer
     /// that holds neither the pass nor the shutdown.
     /// </summary>
     [Theory]
@@ -613,8 +613,9 @@ public class NocturneRemoteRealtimeListenerTests
     public async Task StoppingAListener_RemoteThatDoesNotAnswerTheEnd_IsNotWaitedForWithoutLimit(bool atShutdown)
     {
         var seen = new ConcurrentQueue<SeenRequest>();
+        var isSilent = false;
         await using var remote = await StartRemoteAsync(
-            seen, HttpTransportType.LongPolling, silentMethod: "DELETE");
+            seen, HttpTransportType.LongPolling, silent: _ => Volatile.Read(ref isSilent));
         using var db = TestDbContextFactory.CreateSqlite().SeedTenant(Guid.NewGuid(), "test-tenant");
         var loader = new ChangingConfigLoader(new NocturneRemoteConnectorConfiguration
         {
@@ -629,10 +630,12 @@ public class NocturneRemoteRealtimeListenerTests
         HubConnections(sut).Should().ContainSingle();
 
         loader.Config.Enabled = false;
+        seen.Clear();
+        Volatile.Write(ref isSilent, true);
         var stopping = atShutdown
             ? InvokeStopRealtimeListenersAsync(sut)
             : InvokeStartRealtimeListenersAsync(sut, CancellationToken.None);
-        await Eventually.UntilAsync("the remote to be asked to end the connection", () => seen.Any(r => r.Method == "DELETE"));
+        await Eventually.UntilAsync("the remote to be told of the end", () => seen.Any(r => r.Method != "GET"));
         stopping.IsCompleted.Should().BeFalse();
         clock.Advance(sut.ConnectTimeout);
 
@@ -1783,7 +1786,7 @@ public class NocturneRemoteRealtimeListenerTests
     /// <param name="intercept">
     /// Answers a transport request itself when it returns true, in place of the hub.
     /// </param>
-    /// <param name="silentMethod">The method whose requests are never answered, but for the negotiation.</param>
+    /// <param name="silent">Which requests are never answered. The negotiation always is.</param>
     private static async Task<WebApplication> StartRemoteAsync(
         ConcurrentQueue<SeenRequest> seen,
         HttpTransportType transports =
@@ -1791,7 +1794,7 @@ public class NocturneRemoteRealtimeListenerTests
         Action<WebApplication>? routes = null,
         string? affinity = null,
         Func<HttpContext, Task<bool>>? intercept = null,
-        string? silentMethod = null)
+        Func<SeenRequest, bool>? silent = null)
     {
         var builder = WebApplication.CreateSlimBuilder();
         builder.WebHost.UseUrls("http://127.0.0.1:0");
@@ -1812,7 +1815,7 @@ public class NocturneRemoteRealtimeListenerTests
                 context.Request.Headers.Cookie.ToString());
             seen.Enqueue(request);
 
-            if (request.Method == silentMethod && !context.Request.Path.Value!.EndsWith("/negotiate", StringComparison.Ordinal))
+            if (silent?.Invoke(request) == true && !context.Request.Path.Value!.EndsWith("/negotiate", StringComparison.Ordinal))
                 return NeverAnsweredAsync(context);
 
             if (intercept is not null && request.Transport is not null)
