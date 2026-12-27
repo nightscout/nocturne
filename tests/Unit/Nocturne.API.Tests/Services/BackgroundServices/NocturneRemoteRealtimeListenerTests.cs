@@ -989,7 +989,7 @@ public class NocturneRemoteRealtimeListenerTests
             options,
             serviceProvider.GetRequiredService<IHttpClientFactory>(),
             serviceProvider.GetRequiredService<IHttpMessageHandlerFactory>(),
-            StoredToken(new Uri(remote.Urls.Single())));
+            StoredToken(new Uri(remote.Urls.Single())), Eventually.DefaultPatience, TimeProvider.System);
         var address = new UriBuilder(remote.Urls.Single()) { Scheme = "ws", Path = "/hubs/data" }.Uri;
 
         var open = async () =>

@@ -397,10 +397,24 @@ public class NocturneRemoteConnectorBackgroundService
     /// <summary>
     /// Stops and disposes <paramref name="connection"/>, waiting for the remote no longer than
     /// <see cref="ConnectorBackgroundService{TConfig}.ConnectTimeout"/>: on long polling the client asks the remote to end the connection,
-    /// and one that does not answer would hold the caller. The dispose then ends behind it.
+    /// and one that does not answer would hold the caller. The stop then ends behind it.
     /// </summary>
-    private Task StopAndDisposeAsync(HubConnection connection) =>
-        connection.DisposeAsync().AsTask().WaitAsync(ConnectTimeout, Clock);
+    private Task StopAndDisposeAsync(HubConnection connection)
+    {
+        return EndAsync().WaitAsync(ConnectTimeout, Clock);
+
+        async Task EndAsync()
+        {
+            try
+            {
+                await connection.StopAsync();
+            }
+            finally
+            {
+                await connection.DisposeAsync();
+            }
+        }
+    }
 
     /// <summary>
     /// What a connect that did not complete throws: the transport, a negotiate or handshake the remote
