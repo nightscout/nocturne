@@ -25,11 +25,7 @@ public partial class TenantOverviewReviewTests
         var harness = new Harness(options, rules);
         var fact = QueryFilter(PeopleFilterKind.Fact) with
         {
-            Dataset = "glucose_statistics",
-            Field = "timeBelow",
-            Days = 14,
-            Comparison = FlagRuleComparison.Above,
-            Value = 4,
+            Dataset = "glucose_statistics", Field = "timeBelow", Days = 14, Comparison = FlagRuleComparison.Above, Value = 4,
         };
 
         var review = await harness.Service.GetReviewAsync(
