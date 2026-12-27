@@ -56,7 +56,11 @@ public partial class TidepoolConnectorService
 
             await RecordLookBackAsync([TidepoolConstants.FingerStickHistoryAttemptStamp], now, cancellationToken);
             if (await ReadFingerSticksAsync(sync, null, null, cancellationToken, isHistory: true))
-                await RecordLookBackAsync([TidepoolConstants.FingerStickHistoryReadStamp, lookBackStamp], now, cancellationToken);
+                await RecordLookBackAsync(
+                    sync.ActiveTypes.Contains(SyncDataType.ManualBG)
+                        ? [TidepoolConstants.FingerStickHistoryReadStamp, lookBackStamp]
+                        : [TidepoolConstants.FingerStickHistoryReadStamp],
+                    now, cancellationToken);
         }
         else if (sync.ActiveTypes.Contains(SyncDataType.ManualBG)
             && await LookBackIsDueAsync(
@@ -99,14 +103,19 @@ public partial class TidepoolConnectorService
             deletedByPerson.UnionWith(held.DeletedByUser);
         }
 
-        // A stick deleted while it was a reading hides no copy: the person left that one.
-        sticks.RemoveAll(stick => deletedByPerson.Contains(stick.Check.LegacyId!));
-        var copies = LinkedSticks.CopiesIn(sticks);
         var firstNew = isHistory ? FirstSyncStart(sync.Config) : null;
         var isOn = sync.ActiveTypes.Contains(SyncDataType.ManualBG);
-        var chosen = sticks
+
+        // Before the copies are looked for: a stick that is not to be stored must not hide one that is.
+        sticks.RemoveAll(stick => deletedByPerson.Contains(stick.Check.LegacyId!)
+            || !(readings.Contains(stick.Check.LegacyId!) || (isOn && !(stick.Check.Timestamp < firstNew))));
+        var copies = LinkedSticks.CopiesIn(sticks);
+        var inRange = sticks
             .Where(stick => !(stick.Check.Timestamp < from?.ToUniversalTime()) && !(stick.Check.Timestamp > to?.ToUniversalTime()))
-            .Where(stick => readings.Contains(stick.Check.LegacyId!) || (isOn && !(stick.Check.Timestamp < firstNew)))
+            .ToList();
+        var chosen = inRange.Concat(inRange.Where(copies.ContainsKey).Select(copy => copies[copy]))
+            .Distinct()
+            .OrderBy(stick => stick.Check.Timestamp)
             .ToList();
         if (chosen.Count == 0)
             return await SaveFingerSticksAsync(sync, [], isHistory, cancellationToken);
@@ -115,7 +124,7 @@ public partial class TidepoolConnectorService
         foreach (var batch in Enumerable.Reverse(chosen).Chunk(FingerStickBatch))
         {
             if (!await SaveFingerSticksAsync(
-                    sync, [.. batch.Where(stick => !copies.Contains(stick)).Select(stick => stick.Check)], isHistory, cancellationToken))
+                    sync, [.. batch.Where(stick => !copies.ContainsKey(stick)).Select(stick => stick.Check)], isHistory, cancellationToken))
                 return false;
 
             // After the publish, so that a stick is never missing.
@@ -123,9 +132,9 @@ public partial class TidepoolConnectorService
             foreach (var part in batch.Where(stick => readings.Contains(stick.Check.LegacyId!)).GroupBy(stick => stick.Check.Timestamp >= liveFrom))
                 await publisher.Glucose.DeleteSensorGlucoseAsync(
                     ConnectorSource, IdsOf(part), part.Key ? WriteOrigin.Live : WriteOrigin.Backfill, cancellationToken);
-            if (batch.Any(copies.Contains))
+            if (batch.Any(copies.ContainsKey))
                 await publisher.Treatments.WithdrawTreatmentsAsync(
-                    SyncDataType.ManualBG, ConnectorSource, IdsOf(batch.Where(copies.Contains)), cancellationToken);
+                    SyncDataType.ManualBG, ConnectorSource, IdsOf(batch.Where(copies.ContainsKey)), cancellationToken);
         }
 
         return true;

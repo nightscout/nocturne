@@ -40,7 +40,7 @@ public class NotificationLabelWireFormatTests
         "external.operator", "external.app", "membership.requested",
         "membership.approved", "membership.denied", "sharing.link_rotated", "api-key-rotation",
         "alerts.deviceClockAhead", "connector.deviceClockDeviation", "connector.declaredZoneChanged", "connector.sourceEnding",
-        "connector.insulin_unread",
+        "connector.insulin_unread", "connector.fingerSticksOnly",
     ];
 
     [Fact]

@@ -61,7 +61,7 @@ public class TidepoolFingerStickIntegrationTests(ApiIntegrationTestFixture fixtu
 
     private async Task SyncAsync(params JsonObject[] sticks)
     {
-        var handler = new Tidepool(new JsonArray([.. sticks]).ToJsonString());
+        var handler = new Tidepool(new JsonArray([.. sticks.Select(stick => stick.DeepClone())]).ToJsonString());
         var resolver = new ConnectorServerResolver<TidepoolConnectorConfiguration>(null, null, "api.tidepool.example");
         var result = await PublishAsync(store => new TidepoolConnectorService(
             new HttpClient(handler), resolver, NullLogger<TidepoolConnectorService>.Instance, Mock.Of<IRetryDelayStrategy>(),
@@ -128,7 +128,7 @@ public class TidepoolFingerStickIntegrationTests(ApiIntegrationTestFixture fixtu
 
         await SyncAsync(copy, Stick("meter", _now.AddHours(-2).AddMinutes(-3), 140));
 
-        (await GetAsync("/api/v4/glucose/bg-checks"))["data"]!.AsArray().Should().ContainSingle()
+        (await GetAsync("/api/v4/observations/bg-checks"))["data"]!.AsArray().Should().ContainSingle()
             .Which!["mills"]!.GetValue<long>().Should().Be(_now.AddHours(-2).AddMinutes(-3).ToUnixTimeMilliseconds());
     }
 

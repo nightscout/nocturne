@@ -280,6 +280,48 @@ public class TidepoolFingerStickTests
         ReadingIds.Should().BeEmpty();
     }
 
+    /// <summary>A copy gives way only to an original that is stored in its place.</summary>
+    [Fact]
+    public async Task ACopyWhoseOriginalIsNotStored_Stays()
+    {
+        var copy = Linked("pump", Noon.AddHours(-2));
+        _account.Sticks.AddRange([Stick("meter", Noon.AddHours(-2)), copy]);
+        await StoredAsReadingAsync(copy);
+        _config.SyncManualBG = false;
+
+        await SyncAsync();
+
+        CheckIds.Should().Equal("pump");
+    }
+
+    /// <summary>An original just before the start of a read is stored by the read that hides its copy.</summary>
+    [Fact]
+    public async Task TheOriginalOfAHiddenCopy_IsStoredWithIt()
+    {
+        await SyncAsync();
+        _account.Sticks.AddRange([Stick("meter", Noon.AddMinutes(-35)), Linked("pump", Noon.AddMinutes(-28)), Stick("newest", Noon.AddMinutes(-25), 200)]);
+        await _store.PublishBGChecksAsync(
+            [new BGCheck { LegacyId = "tidepool_newest", Timestamp = Noon.AddMinutes(-25) }], "", WriteOrigin.Live);
+
+        await SyncAsync();
+
+        CheckIds.Should().BeEquivalentTo("newest", "meter");
+    }
+
+    /// <summary>Finger sticks switched on later are read from the start of a first sync, although their history was read while they were off.</summary>
+    [Fact]
+    public async Task FingerSticksSwitchedOnLater_AreReadFromTheStart()
+    {
+        _account.Sticks.Add(Stick("s1", Noon.AddMonths(-3)));
+        _config.SyncManualBG = false;
+        await SyncAsync();
+        CheckIds.Should().BeEmpty();
+
+        _config.SyncManualBG = true;
+        await SyncAsync();
+        CheckIds.Should().Equal("s1");
+    }
+
     [Fact]
     public async Task ALongHistory_IsWrittenInBatches()
     {

@@ -16,14 +16,14 @@ internal static class LinkedSticks
 
     /// <summary>
     ///     The sticks of <paramref name="sticks"/>, in time order, that a device got from a meter and that another
-    ///     device also has: the same value within <see cref="Window"/>.
+    ///     device also has: the same value within <see cref="Window"/>. Each comes with the stick it is a copy of.
     /// </summary>
     /// <remarks>
     ///     Each stick stands for one copy of each other device, so two tests in a row with the same value stay two.
     /// </remarks>
-    public static HashSet<FingerStick> CopiesIn(IReadOnlyList<FingerStick> sticks)
+    public static IReadOnlyDictionary<FingerStick, FingerStick> CopiesIn(IReadOnlyList<FingerStick> sticks)
     {
-        var copies = new HashSet<FingerStick>(ReferenceEqualityComparer.Instance);
+        var copies = new Dictionary<FingerStick, FingerStick>(ReferenceEqualityComparer.Instance);
         var shown = sticks.Where(stick => !stick.IsLinked).ToList();
         var taken = new HashSet<(string? Device, FingerStick Stick)>();
         var first = 0;
@@ -45,7 +45,7 @@ internal static class LinkedSticks
             else
             {
                 taken.Add((linked.DeviceId, original));
-                copies.Add(linked);
+                copies.Add(linked, original);
             }
         }
 

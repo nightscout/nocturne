@@ -19,7 +19,7 @@ public class LinkedSticksTests
     private static FingerStick Linked(string device, double minutes, double mgdl = 120) => Of(device, minutes, mgdl, linked: true);
 
     private static IEnumerable<string> CopiesIn(params FingerStick[] sticks) =>
-        LinkedSticks.CopiesIn([.. sticks.OrderBy(stick => stick.Check.Timestamp)]).Select(stick => stick.Check.LegacyId!);
+        LinkedSticks.CopiesIn([.. sticks.OrderBy(stick => stick.Check.Timestamp)]).Keys.Select(stick => stick.Check.LegacyId!);
 
     [Theory]
     [InlineData(-10, 120, true)]
