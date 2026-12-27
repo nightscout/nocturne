@@ -441,6 +441,39 @@ public partial class PumpSuspensionCorrectionIntegrationTests
         (await SuspendedAsync()).Should().Equal(expected);
     }
 
+    /// <summary>The status says when the pump resumed, so nothing marks the end it gave as an estimate.</summary>
+    [Theory]
+    [InlineData("-5d 0S 60s 90s 95R", 4)]
+    [InlineData("-5d 0s 90s 95R", 3)]
+    public async Task A_restored_resume_cuts_a_suspension_that_a_status_ended_meanwhile(string history, int at)
+    {
+        var records = History(history);
+        await SendAllAsync(records);
+        var id = await RowIdAsync(records[at].Id);
+        (await AuthenticatedClient.DeleteAsync($"/api/v4/observations/device-events/{id}")).EnsureSuccessStatusCode();
+        await SendAllAsync(History("100d"));
+        (await SuspensionsAsync()).Should().Equal([(At(0), (DateTime?)At(100))]);
+
+        (await AuthenticatedClient.PostAsync($"/api/v4/observations/device-events/{id}/restore", null)).EnsureSuccessStatusCode();
+
+        (await SuspensionsAsync()).Should().Equal([(At(0), (DateTime?)At(95))]);
+    }
+
+    [Fact]
+    public async Task A_restored_resume_keeps_an_end_a_person_set()
+    {
+        var records = History("-5d 0S 60s 90s 95R");
+        await SendAllAsync(records);
+        var id = await RowIdAsync(records[4].Id);
+        (await AuthenticatedClient.DeleteAsync($"/api/v4/observations/device-events/{id}")).EnsureSuccessStatusCode();
+        await SendAllAsync(History("100d"));
+        await EditOnlySuspensionAsync(new { endMills = Mills(At(98)) });
+
+        (await AuthenticatedClient.PostAsync($"/api/v4/observations/device-events/{id}/restore", null)).EnsureSuccessStatusCode();
+
+        (await SuspensionsAsync()).Should().Equal([(At(0), (DateTime?)At(98))]);
+    }
+
     [Fact]
     public async Task A_suspend_and_a_resume_of_one_time_uploaded_together_are_the_same_once_the_suspend_is_restored()
     {

@@ -4356,6 +4356,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             var ids = await _repositories.DeviceEvents.WithCopiesAsync(deviceEventIds, CancellationToken.None);
             await RestoreEditedSuspensionsAsync(ids);
             var restored = await _repositories.DeviceEvents.GetByIdsAsync(ids, CancellationToken.None);
+            foreach (var resume in restored.Where(e => V4Models.PumpSuspensionEvents.Reads(e) && e.EventType == DeviceEventType.PumpResume))
+                await SettleAsNoOneAsync(settling => settling._removedPumpEvents.EndAtRestoredAsync(resume, WriteOrigin.Live, CancellationToken.None));
             await FoldPumpSuspensionsAsync([.. restored, .. await ResumesOfOneInstantAsync(restored)], WriteOrigin.Live, CancellationToken.None);
         }
         catch (Exception ex)

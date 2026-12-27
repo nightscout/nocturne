@@ -415,6 +415,23 @@ internal sealed class RemovedPumpEvents(
 
     private static PumpModeSpanClock.Transition ClockOf(Moved moved) => new(moved.To, moved.Stored.CreatedAt);
 
+    /// <summary>
+    /// Ends again each suspension that a delivering status ended while <paramref name="resume"/>, dated inside it and now
+    /// restored, was deleted. The fold of events takes such an end for one a person set, so it would not cut it.
+    /// </summary>
+    public async Task EndAtRestoredAsync(DeviceEvent resume, WriteOrigin origin, CancellationToken ct)
+    {
+        var at = ClockOf(resume).At;
+        if (await FirstDeliveringAfterAsync(at, ct) is not { } status)
+            return;
+        var ending = PumpModeFolder.TransitionOf(status);
+        await EndAtTheNextRecordAsync(
+            at, at,
+            s => PumpModeSpanClock.EndedSuspension(s) && s.SupersededById is null && OpenedByAFold(s)
+                && s.StartTimestamp < at && s.EndTimestamp > at && ending.Ended(s),
+            origin, ct);
+    }
+
     /// <summary>Ends <paramref name="suspensions"/>, stored ones, at the first stored record after each start that ends it.</summary>
     public async Task EndAgainAsync(IReadOnlyList<StateSpan> suspensions, WriteOrigin origin, CancellationToken ct)
     {
