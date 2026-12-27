@@ -60,6 +60,12 @@ public interface IWriteBackSentKeys : IWriteBackSends
     /// <param name="ids">A legacy id, or a row's own uuid. A delete takes the copies of the record with it.</param>
     /// <param name="ct">Cancels the operation.</param>
     Task<IReadOnlyList<SentDocument>> GetSentDocumentsAsync(IReadOnlyCollection<string> ids, CancellationToken ct = default);
+
+    /// <summary>
+    /// Whether a row <paramref name="key"/> names, live or deleted, says that upstream held the record before Nocturne
+    /// did, because it was pulled or imported.
+    /// </summary>
+    Task<bool> IsHeldBeforeAsync(string key, CancellationToken ct = default);
 }
 
 /// <summary><see cref="IWriteBackSends"/> over the rows of treatments, with what an edit and a delete of one ask of them.</summary>
