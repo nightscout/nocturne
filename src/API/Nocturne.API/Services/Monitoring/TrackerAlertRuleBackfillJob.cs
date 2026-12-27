@@ -1,20 +1,18 @@
 using System.Runtime.ExceptionServices;
 using Nocturne.Core.Contracts.Jobs;
-using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Infrastructure.Data;
 
 namespace Nocturne.API.Services.Monitoring;
 
 /// <summary>
-/// Synthesises managed alert rules for a tenant's tracker notification thresholds that have none:
-/// thresholds created before the tracker→alert-rule unification, and thresholds whose rule was
-/// deleted (the FK is SET NULL, so a lost rule shows up here as an unlinked threshold and heals).
+/// Syncs the managed alert rules of a tenant's trackers that do not match them
+/// (<see cref="ITrackerAlertRuleSyncService.GetDefinitionsOutOfStepAsync"/>).
 /// It also deletes the managed rules whose definition is gone, which no person can delete
 /// (<see cref="ITrackerAlertRuleSyncService.GetDeletedDefinitionsWithRulesAsync"/>).
 /// </summary>
 /// <remarks>
-/// The trackers controller syncs on every definition write, so a daily pass only finds what a lost
-/// threshold rule or an interrupted delete left. A definition that fails is logged and the rest are
+/// A definition and its rules are saved together, so a daily pass only finds what a lost rule left, or a
+/// save or delete from before that stopped halfway. A definition that fails is logged and the rest are
 /// still handled; the run then fails with the first error, so the ledger retries it.
 /// </remarks>
 /// <seealso cref="TrackerAlertRuleSyncService"/>
@@ -33,10 +31,8 @@ internal sealed class TrackerAlertRuleBackfillJob(ILogger<TrackerAlertRuleBackfi
     {
         var tenantId = run.RequiredTenant.TenantId;
 
-        var definitionIds = await run.Services.GetRequiredService<ITrackerRepository>()
-            .GetDefinitionsWithUnlinkedThresholdsAsync(ct);
-
         var sync = run.Services.GetRequiredService<ITrackerAlertRuleSyncService>();
+        var definitionIds = await sync.GetDefinitionsOutOfStepAsync(ct);
         var failures = new List<Exception>();
         async Task ForEachAsync(IReadOnlyList<Guid> ids, Func<Guid, CancellationToken, Task> work)
         {
