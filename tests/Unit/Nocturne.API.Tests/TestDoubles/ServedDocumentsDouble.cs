@@ -1,8 +1,8 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
-using Nocturne.API.Services.DeviceStatuses;
-using Nocturne.API.Services.Entries;
 using Nocturne.API.Services.Realtime;
+using Nocturne.Core.Contracts.DeviceStatuses;
+using Nocturne.Core.Contracts.Entries;
 using Nocturne.Core.Contracts.Health;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Profiles;
@@ -21,15 +21,15 @@ internal sealed class ServedDocumentsDouble
 
     public ServedDocumentsDouble()
     {
-        var entries = new Mock<IEntryStore>();
-        entries.Setup(s => s.GetStoredByIdAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((string id, CancellationToken _) => Read<Entry>(id) is null && !StoredUnserved.Contains(id) ? null : new SensorGlucose());
-        entries.Setup(s => s.GetByIdAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((string id, CancellationToken _) => Read<Entry>(id, count: false));
-        var statuses = new Mock<IDeviceStatusStore>();
-        statuses.Setup(s => s.GetByIdAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+        var entries = new Mock<IEntryService>();
+        entries.Setup(s => s.GetEntryByIdAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((string id, CancellationToken _) => Read<Entry>(id));
+        entries.Setup(s => s.GetUploadedEntryAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((string id, CancellationToken _) => StoredUnserved.Contains(id) ? new Entry { Id = id } : null);
+        var statuses = new Mock<IDeviceStatusService>();
+        statuses.Setup(s => s.GetDeviceStatusByIdAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((string id, CancellationToken _) => Read<DeviceStatus>(id));
-        statuses.Setup(s => s.GetTombstonesAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+        statuses.Setup(s => s.GetDeviceStatusTombstonesAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((string id, CancellationToken _) => StoredUnserved.Contains(id) ? [] : [new StoredTombstone("pump_snapshots", Guid.NewGuid(), null, true)]);
         var activities = new Mock<IActivityService>();
         activities.Setup(s => s.GetStoredActivitiesAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
@@ -66,10 +66,9 @@ internal sealed class ServedDocumentsDouble
         new OverlappingWrites(_recent, SettableTenantAccessor.Resolved(), NullLogger<OverlappingWrites>.Instance),
         _services.GetRequiredService<IServiceScopeFactory>(), SettableTenantAccessor.Resolved(), NullLogger<ServedDocuments>.Instance);
 
-    private T? Read<T>(string id, bool count = true) where T : class
+    private T? Read<T>(string id) where T : class
     {
-        if (count)
-            Reads++;
+        Reads++;
         return Fails is null ? Served.GetValueOrDefault(id) as T : throw Fails;
     }
 }

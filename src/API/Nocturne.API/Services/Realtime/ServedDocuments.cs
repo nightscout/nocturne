@@ -1,5 +1,5 @@
-using Nocturne.API.Services.DeviceStatuses;
-using Nocturne.API.Services.Entries;
+using Nocturne.Core.Contracts.DeviceStatuses;
+using Nocturne.Core.Contracts.Entries;
 using Nocturne.Core.Contracts.Health;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Profiles;
@@ -198,21 +198,20 @@ internal sealed class ServedDocuments(
 
     private static async Task<(bool Known, object? Document)> ReadEntryAsync(IServiceProvider services, string id)
     {
-        var store = services.GetRequiredService<IEntryStore>();
-        if (await store.GetStoredByIdAsync(id, CancellationToken.None) is null)
-            return (true, null);
+        var entries = services.GetRequiredService<IEntryService>();
 
         // A reading that is not glucose is stored and not served, and a copy is served under the id of its group.
-        var now = await store.GetByIdAsync(id, CancellationToken.None);
-        return (now is not null && KeyOf(now.Id!) == KeyOf(id), now);
+        return await entries.GetEntryByIdAsync(id, CancellationToken.None) is { } now
+            ? (KeyOf(now.Id!) == KeyOf(id), now)
+            : (await entries.GetUploadedEntryAsync(id, CancellationToken.None) is null, null);
     }
 
     /// <remarks>A status that only opened an override is stored as its span, which no id of a status finds.</remarks>
     private static async Task<(bool Known, object? Document)> ReadStatusAsync(IServiceProvider services, string id)
     {
-        var store = services.GetRequiredService<IDeviceStatusStore>();
-        var now = await store.GetByIdAsync(id, CancellationToken.None);
-        return (now is not null || (await store.GetTombstonesAsync(id, CancellationToken.None)).Count > 0, now);
+        var statuses = services.GetRequiredService<IDeviceStatusService>();
+        var now = await statuses.GetDeviceStatusByIdAsync(id, CancellationToken.None);
+        return (now is not null || (await statuses.GetDeviceStatusTombstonesAsync(id, CancellationToken.None)).Count > 0, now);
     }
 
     private static Dictionary<Guid, string> NamedBy(IEnumerable<string> ids) =>
