@@ -272,7 +272,7 @@ describe("RecordList", () => {
     it("says nothing about a row stamped after the time the read asked up to", async () => {
       const { list, readAt } = makeList();
       await readAt(NOW, [row("a", NOW)]);
-      list.add([row("ahead", NOW + 3 * MINUTE)]);
+      list.add([row("ahead", NOW + 8 * MINUTE)]);
 
       await readAt(NOW + MINUTE, [row("a", NOW)]);
 
