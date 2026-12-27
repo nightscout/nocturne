@@ -1155,7 +1155,7 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
     }
 }
 
-public sealed class OldestWriteBackNightscout() : WriteBackFingerprintNightscout("nightscout/cgm-remote-monitor:15.0.6");
+public sealed class OldestWriteBackNightscout() : WriteBackFingerprintNightscout(TestImages.OldestNightscout);
 
 [Collection(ApiIntegrationShards.Eight)]
 public sealed class WriteBackPulledRecordsPinnedNightscoutIntegrationTests(
