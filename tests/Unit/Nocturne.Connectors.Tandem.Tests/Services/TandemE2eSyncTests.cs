@@ -1673,6 +1673,8 @@ public partial class TandemE2eSyncTests
         fixture.Publisher.TempBasalBatches.Select(batch => batch.Select(b => b.StartTimestamp)).Should().SatisfyRespectively(
             first => first.Should().Equal(Utc(2026, 5, 14, 4, 0, 0), Utc(2026, 5, 14, 4, 30, 0)),
             second => second.Should().Equal(Utc(2026, 5, 14, 5, 10, 0)));
+        fixture.Publisher.CorrectedTempBasals.Select(corrected => corrected.Span.LegacyId).Should().Equal(
+            ["tandem_basal_441300", "tandem_basal_441303"], "a set of the time of day leaves the log under the dates read");
         fixture.Publisher.TempBasalsKept.Should().HaveCount(2).And.AllSatisfy(kept =>
             kept.Should().BeEquivalentTo(fixture.Publisher.TempBasals.Select(b => b.LegacyId)));
         fixture.Publisher.TempBasalsPositionOf.Should().HaveCount(2).And.AllSatisfy(positionOf =>
@@ -1706,11 +1708,8 @@ public partial class TandemE2eSyncTests
         fixture.Publisher.RedatedTempBasals.Should().BeEmpty();
     }
 
-    private static string NewestSpan(Fixture fixture) =>
-        fixture.Publisher.RedatedTempBasals.MaxBy(span => span.StartTimestamp)!.LegacyId!;
-
     [Fact]
-    public async Task A_recorrection_moves_every_stored_record_it_fetched_and_keeps_the_end_of_the_newest_span()
+    public async Task A_recorrection_moves_every_stored_record_it_fetched()
     {
         var fixture = SetBackWithABolus();
 
@@ -1721,7 +1720,7 @@ public partial class TandemE2eSyncTests
             fixture.Publisher.TempBasals.Select(b => b.LegacyId));
         fixture.Publisher.RedatedBolusCalculations.Should().ContainSingle();
         fixture.Publisher.RedatedBoluses.Should().ContainSingle();
-        fixture.Publisher.TempBasalsKeepLengthOf.Should().ContainSingle().Which.Should().Equal(NewestSpan(fixture));
+        fixture.Publisher.TempBasalsKeepLengthOf.Should().ContainSingle().Which.Should().BeEmpty("the log holds what ends each");
     }
 
     [Fact]
@@ -1737,7 +1736,7 @@ public partial class TandemE2eSyncTests
             [Utc(2026, 5, 14, 4, 0, 0), Utc(2026, 5, 14, 4, 30, 0)]);
         fixture.Publisher.RedatedBolusCalculations.Should().ContainSingle()
             .Which.Timestamp.Should().Be(Utc(2026, 5, 14, 4, 20, 30));
-        fixture.Publisher.TempBasalsKeepLengthOf.Should().ContainSingle().Which.Should().Equal(NewestSpan(fixture));
+        fixture.Publisher.TempBasalsKeepLengthOf.Should().ContainSingle().Which.Should().BeEmpty("the log holds what ends each");
     }
 
     [Fact]
@@ -1756,7 +1755,7 @@ public partial class TandemE2eSyncTests
         fixture.Publisher.TempBasals.Should().NotContain(b => b.LegacyId == before.LegacyId);
         fixture.Publisher.TempBasalsKept.Should().ContainSingle().Which!.Should().NotContain(before.LegacyId!);
         fixture.Publisher.TempBasalsReconciled.Should().Equal(false);
-        fixture.Publisher.TempBasalsKeepLengthOf.Should().ContainSingle().Which.Should().Equal(NewestSpan(fixture));
+        fixture.Publisher.TempBasalsKeepLengthOf.Should().ContainSingle().Which.Should().BeEmpty("the log holds what ends each");
     }
 
     [Fact]
@@ -1788,7 +1787,7 @@ public partial class TandemE2eSyncTests
     }
 
     [Fact]
-    public async Task An_ordinary_sync_that_moves_stored_spans_asks_for_no_end_to_be_kept()
+    public async Task An_ordinary_sync_that_moves_stored_spans_keeps_the_length_of_the_newest_alone()
     {
         var fixture = SetBackWithABolus();
 
@@ -1796,7 +1795,61 @@ public partial class TandemE2eSyncTests
 
         result.Success.Should().BeTrue();
         fixture.Publisher.RedatedTempBasals.Should().NotBeEmpty();
-        fixture.Publisher.TempBasalsKeepLengthOf.Should().ContainSingle().Which.Should().BeEmpty();
+        fixture.Publisher.TempBasalsKeepLengthOf.Should().ContainSingle().Which.Should().Equal("tandem_basal_441314");
+    }
+
+    private static Fixture HourlyBasals(string newestEvent = "2026-05-15T12:30:00") => new(
+        PumperUpTo(newestEvent),
+        TandemPumpLogJson.PumpLogs(
+            [Logs.Basal(441300, "2026-05-15T10:00:00"), Logs.Basal(441301, "2026-05-15T11:00:00"), Logs.Basal(441302, "2026-05-15T12:00:00")], []));
+
+    [Fact]
+    public async Task A_sync_gives_every_stored_span_its_end_but_the_newest_before_it_publishes()
+    {
+        var fixture = HourlyBasals();
+
+        var result = await fixture.RunAsync();
+
+        result.Success.Should().BeTrue();
+        fixture.Publisher.TempBasals.Select(span => span.PumpRecordId).Should().Equal("441300", "441301", "441302");
+        fixture.Publisher.CorrectedTempBasals.Select(corrected => (corrected.Span.LegacyId, corrected.Span.EndTimestamp, corrected.Span.Rate, corrected.PublishedBefore))
+            .Should().Equal(
+                ("tandem_basal_441300", fixture.Publisher.TempBasals[1].StartTimestamp, null, 0),
+                ("tandem_basal_441301", fixture.Publisher.TempBasals[2].StartTimestamp, null, 0));
+    }
+
+    [Fact]
+    public async Task A_sync_that_cannot_give_the_stored_spans_their_ends_publishes_and_fails()
+    {
+        var fixture = HourlyBasals();
+        fixture.Publisher.FailCorrections = true;
+
+        var result = await fixture.RunAsync();
+
+        result.Success.Should().BeFalse();
+        result.Errors.Should().Contain(e => e.Contains("TempBasals publish failed"));
+        fixture.Publisher.TempBasals.Should().HaveCount(3);
+    }
+
+    [Fact]
+    public async Task A_recorrection_gives_the_ends_as_it_moves_the_spans_and_not_a_second_time()
+    {
+        var fixture = HourlyBasals();
+
+        await fixture.RunAsync(SyncRequest.Recorrection(Utc(2026, 5, 15, 0, 0, 0), Utc(2026, 5, 16, 0, 0, 0)));
+
+        fixture.Publisher.RedatedTempBasals.Should().HaveCount(3);
+        fixture.Publisher.CorrectedTempBasals.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_recorrection_keeps_the_length_of_the_span_the_end_of_its_read_closed()
+    {
+        var fixture = HourlyBasals();
+
+        await fixture.RunAsync(SyncRequest.Recorrection(Utc(2026, 5, 14, 0, 0, 0), Utc(2026, 5, 16, 0, 0, 0)));
+
+        fixture.Publisher.TempBasalsKeepLengthOf.Should().ContainSingle().Which.Should().Equal("tandem_basal_441302");
     }
 
     [Fact]
@@ -2342,7 +2395,9 @@ public partial class TandemE2eSyncTests
         public Task<DateTime?> GetLatestTreatmentTimestampAsync(string source, DateTime notAfter, CancellationToken ct = default) =>
             Task.FromResult(Latest(FollowsPublishes && NewestTreatment is { } newest ? newest : latestTreatment, notAfter));
         public Task<DateTime?> GetLatestTreatmentTimestampAsync(SyncDataType type, string source, DateTime notAfter, CancellationToken ct = default) =>
-            Task.FromResult(Latest(latestTreatment, notAfter));
+            Task.FromResult(type == SyncDataType.TempBasals
+                ? TempBasals.Select(span => (DateTime?)span.StartTimestamp).Where(at => at <= notAfter).Max()
+                : Latest(latestTreatment, notAfter));
         public Task<DateTime?> GetMovedTreatmentPointAsync(SyncDataType? type, string source, CancellationToken ct = default) =>
             Task.FromResult<DateTime?>(null);
 
@@ -2397,8 +2452,18 @@ public partial class TandemE2eSyncTests
         public Task<int> DeleteUnchangedCarbIntakesAsync(IReadOnlyList<CarbIntake> rows, string source, CancellationToken ct = default) =>
             Task.FromResult(0);
 
-        public Task<int> CorrectTempBasalsAsync(IEnumerable<TempBasal> records, string source, WriteOrigin origin, CancellationToken ct = default) =>
-            Task.FromResult(0);
+        /// <summary>The spans whose stored rows were to take their rate and length, each with how many spans were published by then.</summary>
+        public List<(TempBasal Span, int PublishedBefore)> CorrectedTempBasals { get; } = [];
+        public bool FailCorrections { get; set; }
+
+        public Task<int> CorrectTempBasalsAsync(IEnumerable<TempBasal> records, string source, WriteOrigin origin, CancellationToken ct = default)
+        {
+            if (FailCorrections)
+                throw new ConnectorStoreUnavailableException("The store is down.", new InvalidOperationException());
+            var corrected = records.ToList();
+            CorrectedTempBasals.AddRange(corrected.Select(span => (span, TempBasals.Count)));
+            return Task.FromResult(corrected.Count);
+        }
 
         public Task<int> WithdrawTreatmentsAsync(SyncDataType type, string source, IReadOnlySet<string> keys, CancellationToken ct = default) =>
             Task.FromResult(0);

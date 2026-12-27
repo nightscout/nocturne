@@ -889,6 +889,27 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
     }
 
     /// <summary>
+    ///     Gives the stored temp basals the rate and the length <paramref name="spans"/> have for them
+    ///     (<see cref="ITreatmentPublisher.CorrectTempBasalsAsync"/>), before a publish, which skips them.
+    /// </summary>
+    /// <returns>Whether the store took them.</returns>
+    protected async Task<bool> CorrectTempBasalsAsync(
+        IConnectorPublisher publisher, IEnumerable<TempBasal> spans, WriteOrigin origin, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await publisher.Treatments.CorrectTempBasalsAsync(spans, ConnectorSource, origin, cancellationToken);
+            return true;
+        }
+        catch (Exception ex) when (ConnectorFaults.IsStoreFailure(ex, cancellationToken))
+        {
+            _logger.LogError(
+                ex, "[{ConnectorSource}] Could not give stored temp basals what the source now sends", ConnectorSource);
+            return false;
+        }
+    }
+
+    /// <summary>
     ///     Deletes the stored boluses of <paramref name="legacyIds"/>, which the source now says gave no insulin. One that
     ///     a person edited stays.
     /// </summary>
