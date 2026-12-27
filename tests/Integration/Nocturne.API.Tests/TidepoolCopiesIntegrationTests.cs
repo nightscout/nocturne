@@ -24,7 +24,7 @@ using Xunit.Abstractions;
 
 namespace Nocturne.API.Tests.Integration;
 
-/// <summary>A dose that several apps uploaded to Tidepool, from the connector through the store to what a person reads.</summary>
+/// <summary>A dose or carb entry that several apps uploaded to Tidepool, from the connector through the store to what a person reads.</summary>
 [Collection(ApiIntegrationShards.Five)]
 [Trait("Category", "Integration")]
 public class TidepoolCopiesIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutputHelper output)
@@ -39,6 +39,14 @@ public class TidepoolCopiesIntegrationTests(ApiIntegrationTestFixture fixture, I
         ["subType"] = subType,
         ["normal"] = units,
         ["time"] = _at.AddMilliseconds(millisLater).ToString("yyyy-MM-ddTHH:mm:ss.fffZ"),
+    };
+
+    private JsonObject Food(string id, double carbs = 45, int secondsLater = 0) => new()
+    {
+        ["id"] = id,
+        ["type"] = "food",
+        ["nutrition"] = new JsonObject { ["carbohydrate"] = new JsonObject { ["net"] = carbs, ["units"] = "grams" } },
+        ["time"] = _at.AddSeconds(secondsLater).ToString("yyyy-MM-ddTHH:mm:ss.fffZ"),
     };
 
     private async Task<HttpClient> SignedInAsync()
@@ -61,9 +69,9 @@ public class TidepoolCopiesIntegrationTests(ApiIntegrationTestFixture fixture, I
         return await publish(scope.ServiceProvider.GetRequiredService<IConnectorPublisher>());
     }
 
-    private async Task SyncAsync(params JsonObject[] boluses)
+    private async Task SyncAsync(params JsonObject[] records)
     {
-        var handler = new Tidepool(new JsonArray([.. boluses]).ToJsonString());
+        var handler = new Tidepool(records);
         var resolver = new ConnectorServerResolver<TidepoolConnectorConfiguration>(null, null, "api.tidepool.example");
         var result = await PublishAsync(store => new TidepoolConnectorService(
             new HttpClient(handler), resolver, NullLogger<TidepoolConnectorService>.Instance, Mock.Of<IRetryDelayStrategy>(),
@@ -71,7 +79,7 @@ public class TidepoolCopiesIntegrationTests(ApiIntegrationTestFixture fixture, I
                 new HttpClient(handler), new ConnectorTokenCache(TimeProvider.System), resolver, ResolvedTenant.Accessor(),
                 NullLogger<TidepoolAuthTokenProvider>.Instance, Mock.Of<IRetryDelayStrategy>(), TimeProvider.System),
             TimeProvider.System, store).SyncDataAsync(
-                new SyncRequest { From = _at.UtcDateTime.AddDays(-1), To = DateTime.UtcNow, DataTypes = [SyncDataType.Boluses] },
+                new SyncRequest { From = _at.UtcDateTime.AddDays(-1), To = DateTime.UtcNow, DataTypes = [SyncDataType.Boluses, SyncDataType.CarbIntake] },
                 new TidepoolConnectorConfiguration { Username = "user@example.com", Password = "secret" }, CancellationToken.None));
         result.Success.Should().BeTrue(string.Join("; ", result.Errors));
     }
@@ -84,11 +92,12 @@ public class TidepoolCopiesIntegrationTests(ApiIntegrationTestFixture fixture, I
             .Select(i => new { type = "sgv", sgv = 100 + i, date = _at.AddMinutes(-5 * i).ToUnixTimeMilliseconds() }))).EnsureSuccessStatusCode();
     }
 
-    private Task SyncNightscoutAsync() => PublishAsync(store => store.Treatments.PublishTreatmentsAsync(
+    private Task SyncNightscoutAsync(double? insulin = 2, double? carbs = null, int secondsLater = 0) => PublishAsync(store => store.Treatments.PublishTreatmentsAsync(
         [
             new Treatment
             {
-                Id = "5f00000000000000000000c1", EventType = "Correction Bolus", Mills = _at.ToUnixTimeMilliseconds(), Insulin = 2,
+                Id = "5f00000000000000000000c1", EventType = carbs is null ? "Correction Bolus" : "Carb Correction",
+                Mills = _at.AddSeconds(secondsLater).ToUnixTimeMilliseconds(), Insulin = insulin, Carbs = carbs,
                 DataSource = DataSources.NightscoutConnector,
             },
         ],
@@ -230,15 +239,81 @@ public class TidepoolCopiesIntegrationTests(ApiIntegrationTestFixture fixture, I
             (await ShouldCountAsync(1))["id"]!.GetValue<string>().Should().Be(id);
     }
 
-    private sealed class Tidepool(string boluses) : HttpMessageHandler
+    private async Task<double[]> CarbsCountedAsync() =>
+        [.. (await GetAsync("/api/v4/nutrition/carbs"))["data"]!.AsArray().Select(c => c!["carbs"]!.GetValue<double>()).Order()];
+
+    /// <summary>The clock of the other source is five minutes off, so only an exact match joins the two.</summary>
+    [Theory]
+    [InlineData(null)]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task CarbsSeveralAppsUploaded_CountOnce_OverManySyncs(bool? nightscoutFirst)
+    {
+        await SetUpReadsAsync();
+        JsonObject[] Copies() => [Food("c1"), Food("c2"), Food("c3")];
+        Task Nightscout() => SyncNightscoutAsync(insulin: null, carbs: 45, secondsLater: -300);
+        if (nightscoutFirst is true)
+            await Nightscout();
+        await SyncAsync(Copies());
+        if (nightscoutFirst is false)
+            await Nightscout();
+        await SyncAsync([Food("c0"), .. Copies()]);
+
+        (await CarbsCountedAsync()).Should().Equal(45);
+        (await GetAsync("/api/v1/treatments?count=10")).AsArray().Should().ContainSingle()
+            .Which!["carbs"]!.GetValue<double>().Should().Be(45);
+        (await GetAsync("/api/v4/statistics/periods"))["lastDay"]!["treatmentSummary"]!["totals"]!["food"]!["carbs"]!
+            .GetValue<double>().Should().Be(45);
+    }
+
+    [Fact]
+    public async Task ALateCopyOfCarbs_StaysBehindACorrection_AndDoesNotBringDeletedCarbsBack()
+    {
+        using var person = await SignedInAsync();
+        await SyncAsync(Food("c1"));
+        var id = (await GetAsync("/api/v4/nutrition/carbs"))["data"]![0]!["id"]!.GetValue<string>();
+
+        (await person.PutAsJsonAsync($"/api/v4/nutrition/carbs/{id}", new JsonObject { ["timestamp"] = _at, ["carbs"] = 20 }))
+            .EnsureSuccessStatusCode();
+        await SyncAsync(Food("c1"), Food("c2"));
+        (await CarbsCountedAsync()).Should().Equal(20);
+
+        (await person.DeleteAsync($"/api/v4/nutrition/carbs/{id}")).EnsureSuccessStatusCode();
+        await SyncAsync(Food("c1"), Food("c2"), Food("c3"));
+        (await CarbsCountedAsync()).Should().BeEmpty();
+
+        await SyncAsync(Food("c1"), Food("c2"), Food("c3"), Food("c4", secondsLater: 10));
+        (await CarbsCountedAsync()).Should().Equal([45], "carbs entered again seconds later are not the deleted ones");
+    }
+
+    [Fact]
+    public async Task ACopyOfCarbsTidepoolCorrects_CountsAsLongAsTheAmountsDiffer()
+    {
+        await SyncNightscoutAsync(insulin: null, carbs: 45, secondsLater: -300);
+        await SyncAsync(Food("c1"), Food("c2"));
+        (await CarbsCountedAsync()).Should().Equal(45);
+
+        await SyncAsync(Food("c1"), Food("c2", carbs: 20));
+        (await CarbsCountedAsync()).Should().Equal(20, 45);
+
+        await SyncAsync(Food("c1"), Food("c2"));
+        await ReconcileAsync();
+        (await CarbsCountedAsync()).Should().Equal(45);
+
+        await SyncAsync(Food("c1"), Food("c2", secondsLater: 3600));
+        (await CarbsCountedAsync()).Should().Equal(45, 45);
+    }
+
+    private sealed class Tidepool(JsonObject[] records) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             var login = request.RequestUri!.AbsolutePath == "/auth/login";
-            var bolus = Uri.UnescapeDataString(request.RequestUri.Query).Contains("type=bolus", StringComparison.Ordinal);
+            var types = Uri.UnescapeDataString(request.RequestUri.Query);
+            var asked = new JsonArray([.. records.Where(r => types.Contains("type=" + r["type"], StringComparison.Ordinal)).Select(r => r.DeepClone())]);
             var answer = new HttpResponseMessage(HttpStatusCode.OK)
             {
-                Content = new StringContent(login ? """{"userid":"u1"}""" : bolus ? boluses : "[]", Encoding.UTF8, "application/json"),
+                Content = new StringContent(login ? """{"userid":"u1"}""" : asked.ToJsonString(), Encoding.UTF8, "application/json"),
             };
             if (login)
                 answer.Headers.Add(TidepoolConstants.Headers.SessionToken, "session-token");

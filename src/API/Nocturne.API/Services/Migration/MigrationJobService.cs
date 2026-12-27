@@ -2042,7 +2042,7 @@ internal class MigrationJob
         to => $"&find[date][$lte]={to.ToMills()}",
         page =>
         {
-            var dated = page.Where(d => d.Mills > 0).ToList();
+            var dated = page.Where(HasInstant).ToList();
             return dated.Count == 0
                 ? null
                 : dated.Min(d => d.Mills).ToUtcDateTime();
@@ -2050,10 +2050,11 @@ internal class MigrationJob
         to => to,
         TimeSpan.Zero,
         from => $"&find[date][$gte]={from.ToMills()}",
-        (d, window) => d.Mills <= 0 || window.Holds(d.Mills.ToUtcDateTime()),
-        page => page.Any(d => d.Mills > 0)
-            ? page.Max(d => d.Mills).ToUtcDateTime()
-            : null);
+        (d, window) => !HasInstant(d) || window.Holds(d.Mills.ToUtcDateTime()),
+        page => page.Where(HasInstant).Select(d => (DateTime?)d.Mills.ToUtcDateTime()).Max());
+
+    private static bool HasInstant(ProcessableDocumentBase document) =>
+        document.Mills > 0 && RepresentableInstant.Holds(document.Mills);
 
     /// <summary>
     ///     Every other collection pages on the ISO-8601 <c>created_at</c> string, inside the

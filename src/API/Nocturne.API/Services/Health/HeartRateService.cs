@@ -40,6 +40,14 @@ public class HeartRateService(
         CancellationToken cancellationToken = default
     ) => await repository.GetNewestFirstAsync(count, skip, from, to, HiddenSourceSpans.None, cancellationToken);
 
+    public async Task<IEnumerable<HeartRate>> GetStoredHeartRatesByDateRangeAsync(
+        DateTime from,
+        DateTime to,
+        int count,
+        int skip,
+        CancellationToken cancellationToken = default
+    ) => await repository.GetByDateRangeAsync(from, to, count, skip, HiddenSourceSpans.None, cancellationToken);
+
     public async Task<IEnumerable<HeartRate>> GetHeartRatesByDateRangeAsync(
         DateTime from,
         DateTime to,

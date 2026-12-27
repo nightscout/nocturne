@@ -236,7 +236,9 @@ public sealed class LegacySocketWriteService(
     {
         if (collection == LegacySocketConditions.Treatments && !document.ContainsKey("eventType"))
             document["eventType"] = "<none>";
-        if (!document.ContainsKey("created_at"))
+        // The time of the add would hide a date the write refuses.
+        if (!document.ContainsKey("created_at")
+            && (document["date"] is not { } date || RepresentableInstant.OutOfRange(JsonSerializer.SerializeToElement(date)) is null))
             document["created_at"] = IsoTimestamp.Format(timeProvider.GetUtcNow().UtcDateTime);
     }
 

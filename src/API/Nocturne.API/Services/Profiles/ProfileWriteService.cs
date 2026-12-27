@@ -96,7 +96,7 @@ public class ProfileWriteService : IProfileWriteService
     {
         var profileList = profiles.ToList();
         _processing.PurifyDocuments(profileList);
-        (profileList, var refused) = UnstorableText.Split(profileList, UnstorableText.ReasonFor);
+        (profileList, var refused) = UnstorableText.Split(profileList, p => UnstorableText.ReasonFor(p) ?? StampReasonFor(p, stamp));
         await UnstorableText.RecordAsync(refused, UnstorableText.Of, _rejected);
 
         if (resolveServedIds)
@@ -125,6 +125,12 @@ public class ProfileWriteService : IProfileWriteService
             Rejected = refused,
         };
     }
+
+    /// <summary>Why the time a copied document's remote-control fields count as written at refuses it, or null.</summary>
+    private static string? StampReasonFor(Profile profile, RemoteControlStamp stamp) =>
+        stamp == RemoteControlStamp.DocumentTime && profile.IsValid != false
+            ? RepresentableInstant.RefusalOf(profile.SrvModified ?? 0)
+            : null;
 
     /// <inheritdoc />
     // NIGHTSCOUT-COMPAT: Nightscout 15.0.9's v1 PUT saves the sent document as it is, whatever its isValid. Here

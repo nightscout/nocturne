@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Nocturne.API.Configuration;
 using Nocturne.API.Helpers;
 using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.Treatments;
@@ -42,6 +43,11 @@ public sealed class TreatmentSocketCollection(
 
     protected override void KeepSent(Treatment record, JsonElement sent) => UnreadDoseFields.KeepSent(record, sent);
 
+    protected override Task OnUnreadAsync(string? id, JsonElement sent) =>
+        id is null
+            ? treatments.RecordUnreadUploadAsync(sent, NightscoutJsonBody.Options)
+            : treatments.RecordUnreadChangeAsync(id, sent, NightscoutJsonBody.Options);
+
     /// <summary>
     /// Moves the treatment as <see cref="LegacyRetime"/> does on every path. A change that leaves no time
     /// is dated as <see cref="IDocumentProcessingService.ProcessTimestamp"/> dates it, as the v1 write does.
@@ -49,6 +55,7 @@ public sealed class TreatmentSocketCollection(
     protected override void Merge(
         Treatment record, IReadOnlyCollection<string> named, IReadOnlyCollection<string> unset, Action merge)
     {
+        record.IsSentAsChange = true;
         LegacyRetime.Change(record, [.. named, .. unset], merge, processing);
         processing.SanitizeNamed(record, named);
         record.SettleEditedLength([.. named, .. unset]);
@@ -111,7 +118,7 @@ public sealed class TreatmentSocketCollection(
     protected override async Task<IReadOnlyList<LegacySocketStored>?> DeduplicateAsync(
         Treatment record, JsonObject document, CancellationToken cancellationToken)
     {
-        if (record.Mills <= 0)
+        if (record.Mills <= 0 || !RepresentableInstant.Holds(record.Mills))
             return null;
 
         if (TreatmentFallbackKey.OfTheApp(record, await treatments.GetUploadsAtAsync(record.Mills, cancellationToken))

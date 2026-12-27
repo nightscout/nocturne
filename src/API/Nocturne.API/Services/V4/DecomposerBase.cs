@@ -567,7 +567,7 @@ public abstract class DecomposerBase
         var wireIds = unsettled
             .Where(n => MongoObjectId.IsObjectId(n) || MongoObjectId.TryGetOwnIdRange(n, out _, out _))
             .ToHashSet(StringComparer.Ordinal);
-        var pulledTimes = pulled.Where(d => d.Mills > 0).Select(d => d.Mills).ToList();
+        var pulledTimes = pulled.Where(d => d.Mills > 0 && RepresentableInstant.Holds(d.Mills)).Select(d => d.Mills).ToList();
         var window = pulledTimes.Count == 0
             ? new PulledWindow(DateTime.UnixEpoch, DateTime.UnixEpoch)
             : new PulledWindow(

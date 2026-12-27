@@ -427,7 +427,7 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
     }
 
     private static DateTime? EntryTime(Entry entry) =>
-        entry.Mills > 0 ? entry.Mills.ToUtcDateTime() : null;
+        entry.Mills > 0 ? RepresentableInstant.Of(entry.Mills) : null;
 
     private static DateTime? OldestEntryTime(Entry[] page) => page.Select(EntryTime).Min();
 

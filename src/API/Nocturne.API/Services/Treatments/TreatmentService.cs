@@ -3,6 +3,7 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Nocturne.API.Helpers;
 using Nocturne.API.Services.Realtime;
+using Nocturne.API.Services.Uploads;
 using Nocturne.API.Services.V4;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Core.Clinical.Treatments;
@@ -281,7 +282,7 @@ internal class TreatmentService : ITreatmentService
     private static async Task<Treatment?> FindSameEventAsync(
         Treatment treatment, Func<long, CancellationToken, Task<IReadOnlyList<Treatment>>> storedAt, CancellationToken cancellationToken)
     {
-        if (treatment.Mills <= 0)
+        if (treatment.Mills <= 0 || !RepresentableInstant.Holds(treatment.Mills))
             return null;
 
         var stored = new List<Treatment>();
@@ -334,9 +335,11 @@ internal class TreatmentService : ITreatmentService
         IReadOnlyList<Treatment> treatments, CancellationToken cancellationToken = default)
     {
         _processing.PurifyDocuments(treatments);
+        (var dated, var refused) = TreatmentRefusal.SplitByTime(_logger, treatments);
+        await RecordRejectedAsync(refused);
 
-        var result = await _decomposer.DecomposeBatchAsync(treatments, WriteOrigin.Backfill, cancellationToken);
-        result.RefusedAlone += result.Rejected.Count;
+        var result = await _decomposer.DecomposeBatchAsync(dated, WriteOrigin.Backfill, cancellationToken);
+        result.RefusedAlone += refused.Count + result.Rejected.Count;
         return result;
     }
 
@@ -467,13 +470,19 @@ internal class TreatmentService : ITreatmentService
             treatmentList = await SplitPreBolusAsync(treatmentList, cancellationToken);
         }
 
+        // After the split, whose halves the write counts; a meal with such a time is not split.
+        (treatmentList, var refused) = TreatmentRefusal.SplitByTime(_logger, treatmentList);
+        await RecordRejectedAsync(refused);
+
         var stored = new List<StoredTreatment>();
         var began = BeginAnnouncedWrite();
         try
         {
-            var created = await _store.CreateAsync(treatmentList, origin, cancellationToken, stored, mode);
+            var created = treatmentList.Count == 0 && refused.Count > 0
+                ? new BulkWrite<Treatment>([], 0)
+                : await _store.CreateAsync(treatmentList, origin, cancellationToken, stored, mode);
             await RecordRejectedAsync(created);
-            return created;
+            return refused.Count == 0 ? created : WithRefused(created, refused);
         }
         catch (TreatmentBatchFailedException failed)
         {
@@ -493,6 +502,19 @@ internal class TreatmentService : ITreatmentService
                 TreatmentClientId.DropKept(treatment, sent);
         }
     }
+
+    /// <summary><paramref name="written"/>, whose positions count the treatments left, with those <paramref name="refused"/> before the write.</summary>
+    private static BulkWrite<Treatment> WithRefused(
+        BulkWrite<Treatment> written, IReadOnlyList<BulkWriteRejection<Treatment>> refused) =>
+        new(written, written.SkippedDeleted)
+        {
+            Updated = written.Updated,
+            Unchanged = written.Unchanged,
+            HeldByAnother = written.HeldByAnother,
+            Invalidated = written.Invalidated,
+            Rejected = refused.WithLater(written.Rejected),
+            StoredInPart = [.. refused.WithLater(written.StoredInPart).Except(refused)],
+        };
 
     /// <summary>
     /// Announces stored treatments as reads serve them, for the reason <see cref="PatchTreatmentAsync"/>
@@ -1027,15 +1049,24 @@ internal class TreatmentService : ITreatmentService
         if (treatment.HasDoseBeside && (treatment.Carbs is not null || treatment.Fat is not null || treatment.Protein is not null))
             treatment.UnreadDoses &= ~UnreadDoses.Carbs;
 
+        if (TreatmentRefusal.SplitByTime(_logger, [treatment]).Refused is [{ } undated])
+        {
+            await RecordRejectedAsync([undated]);
+            throw new TreatmentRefusedException(undated.Reason);
+        }
+
         var began = BeginAnnouncedWrite();
         var updated = await RefusingAsync(() => treatment, () => _store.UpdateAsync(id, treatment, mode, cancellationToken));
         if (updated is null) return null;
 
         await AnnounceEditAsync(updated, treatment.Id, began);
 
-        if (treatment.IsValid == false || UnreadDoseFields.LeftOut(treatment).Count == 0)
+        var lost = treatment.IsSentAsChange ? UnreadDoseFields.LostOfSent(treatment) : UnreadDoseFields.LeftOut(treatment);
+        if (treatment.IsValid == false || lost.Count == 0)
             return updated;
-        var inPart = TreatmentRefusal.StoredInPart(_logger, 0, treatment);
+        var inPart = treatment.IsSentAsChange
+            ? TreatmentRefusal.ChangedInPart(_logger, treatment, lost)
+            : TreatmentRefusal.StoredInPart(_logger, 0, treatment);
         await RecordRejectedAsync([inPart]);
         return TreatmentEcho.StoredInPart(updated, inPart.Reason);
     }
@@ -1085,6 +1116,19 @@ internal class TreatmentService : ITreatmentService
     public async Task<Treatment?> PatchTreatmentAsync(
         string id, JsonElement patchData, CancellationToken cancellationToken = default)
     {
+        try
+        {
+            return await PatchAsync(id, patchData, cancellationToken);
+        }
+        catch (UnreadablePatchException)
+        {
+            await RecordUnreadChangeAsync(id, patchData, JsonSerializerOptions.Default);
+            throw;
+        }
+    }
+
+    private async Task<Treatment?> PatchAsync(string id, JsonElement patchData, CancellationToken cancellationToken)
+    {
         Treatment? merged = null;
         var began = BeginAnnouncedWrite();
         var existing = await RefusingAsync(() => merged, () => _store.EditAsync(id, async (stored, ct) =>
@@ -1115,7 +1159,40 @@ internal class TreatmentService : ITreatmentService
 
         await AnnounceEditAsync(served, existing.Id, began);
 
+        if (merged is not null && UnreadDoseFields.LostOfSent(merged) is { Count: > 0 } lost)
+            await RecordRejectedAsync([TreatmentRefusal.ChangedInPart(_logger, merged, lost)]);
+
         return served;
+    }
+
+    /// <inheritdoc />
+    /// <remarks>The treatment is read again, as a change that failed part way has changed the one it was applied to.</remarks>
+    public Task RecordUnreadChangeAsync(string id, JsonElement change, JsonSerializerOptions readWith) => RecordingUnreadAsync(async () =>
+    {
+        if ((await _store.GetToEditAsync(id, CancellationToken.None)
+                ?? (await _store.GetUploadAsync(id, CancellationToken.None))?.Treatment) is { } stored
+            && TreatmentRefusal.UnreadChange(_logger, stored, change, readWith) is { } refused)
+            await RecordRejectedAsync([refused]);
+    });
+
+    /// <inheritdoc />
+    public Task RecordUnreadUploadAsync(JsonElement body, JsonSerializerOptions readWith, string? id = null) =>
+        RecordingUnreadAsync(() => RecordRejectedAsync(TreatmentRefusal.Unread(_logger, body, readWith, id)));
+
+    /// <summary>
+    /// Runs <paramref name="record"/>, whose failure is only logged: the refusal is answered as it was before this. An
+    /// exception over what was sent can quote it, so its type alone is logged.
+    /// </summary>
+    private async Task RecordingUnreadAsync(Func<Task> record)
+    {
+        try
+        {
+            await record();
+        }
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException || StoreFailure.Is(ex))
+        {
+            _logger.LogWarning("A refused treatment could not be kept in the rejected uploads: {Kind}", ex.GetType().Name);
+        }
     }
 
     /// <inheritdoc />
@@ -1488,7 +1565,7 @@ internal class TreatmentService : ITreatmentService
 
         var before = UploadedRest.StandingOf(treatment);
         var fields = JsonMergePatch.NamesOf(patchData);
-        if (!LegacyRetime.Change(treatment, fields, () => JsonMergePatch.ApplyClientPatch(treatment, patchData, UnreadDoseFields.KeepSent), processing))
+        if (!LegacyRetime.Change(treatment, fields, () => JsonMergePatch.ApplyClientPatch(treatment, patchData, (patched, patch) => UnreadDoseFields.KeepSent(patched, patch)), processing))
             throw new UnreadablePatchException("The patch leaves created_at with no time.");
         processing.SanitizeNamed(treatment, fields);
         treatment.SettleEditedLength(fields);
