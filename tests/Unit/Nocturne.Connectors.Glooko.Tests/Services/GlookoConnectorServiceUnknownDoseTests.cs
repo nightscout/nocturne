@@ -51,6 +51,72 @@ public class GlookoConnectorServiceUnknownDoseTests
         _store.Stored.Values.OfType<CarbIntake>().Should().Contain(carb => carb.Carbs == 30);
     }
 
+    /// <remarks>
+    /// The id of a V3 bolus holds its amount: the row of one stored with the amount it was programmed for is found, and
+    /// that of one that was cut short is not.
+    /// </remarks>
+    [Theory]
+    [InlineData("6.0", 1)]
+    [InlineData("4.0", 0)]
+    [InlineData(null, 0)]
+    public async Task A_recorrection_counts_a_v3_bolus_as_moved_only_when_its_row_is_found(string? storedUnits, int redated)
+    {
+        // One window for both: the handler dates the bolus by the start of the window, and its id holds that time.
+        var to = DateTime.UtcNow;
+        var from = to.AddDays(-3);
+        if (storedUnits is not null)
+        {
+            await RunAsync(
+                $"\"programmedUnits\":6.0,\"deliveredUnits\":{storedUnits}",
+                new SyncRequest { DataTypes = [SyncDataType.Boluses], From = from, To = to });
+            Stored<Bolus>().Should().Be(1);
+        }
+
+        var result = await RunAsync("\"programmedUnits\":6.0", SyncRequest.Recorrection(from, to));
+
+        result.Success.Should().BeTrue();
+        (result.DosesUnreadable, result.DosesRedated).Should().Be((1, redated));
+
+        Task<SyncResult> RunAsync(string amounts, SyncRequest request) =>
+            GlookoSyncHarness.Service(new GlookoEndpointHandler(withBolusAndGlucose: true, v3BolusAmounts: amounts), publisher: _store)
+                .SyncDataAsync(request, GlookoSyncHarness.Config(useV3Api: true), CancellationToken.None);
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    public async Task A_recorrection_counts_a_temp_basal_with_an_unreadable_rate_as_moved_when_its_row_moves(bool useV3Api, bool refused)
+    {
+        _store.RefusesRedate = _ => refused;
+
+        var result = await GlookoSyncHarness.Service(new GlookoEndpointHandler(tempBasalRate: "\"0,8\""), publisher: _store)
+            .SyncDataAsync(
+                SyncRequest.Recorrection(DateTime.UtcNow.AddDays(-3), DateTime.UtcNow),
+                GlookoSyncHarness.Config(useV3Api), CancellationToken.None);
+
+        result.Success.Should().Be(!refused);
+        (result.DosesUnreadable, result.DosesRedated).Should().Be((1, refused ? 0 : 1));
+    }
+
+    [Fact]
+    public async Task A_recorrection_that_cannot_read_which_boluses_it_moved_goes_on_and_counts_them_as_not_moved()
+    {
+        _store.FailReplacements = true;
+
+        var result = await GlookoSyncHarness.Service(
+                new GlookoEndpointHandler(
+                    withHistoryMeals: true, withBolusAndGlucose: true, v3BolusAmounts: "\"programmedUnits\":6.0"),
+                publisher: _store, logger: _log)
+            .SyncDataAsync(
+                SyncRequest.Recorrection(DateTime.UtcNow.AddDays(-20), DateTime.UtcNow),
+                GlookoSyncHarness.Config(useV3Api: true), CancellationToken.None);
+
+        (result.DosesUnreadable, result.DosesRedated).Should().Be((2, 0), "both chunks are read");
+        _log.Warnings.Should().Contain(message => message.Contains("which left out boluses were moved"));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

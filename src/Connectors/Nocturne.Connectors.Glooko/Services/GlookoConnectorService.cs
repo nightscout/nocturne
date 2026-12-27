@@ -1095,6 +1095,7 @@ public class GlookoConnectorService
     ///     Moves the stored rows of boluses the run leaves out, in a re-correction whose zones are walked. Any other
     ///     run that moves rows does it in <see cref="MoveStoredInsulinAsync"/>.
     /// </summary>
+    /// <returns>Whether every row was moved.</returns>
     private Task<bool> MoveLeftOutBolusesAsync(
         SyncResult result, HashSet<SyncDataType> activeTypes, IReadOnlyList<Bolus> leftOut,
         CancellationToken cancellationToken) =>
@@ -1102,6 +1103,59 @@ public class GlookoConnectorService
             ? Task.FromResult(true)
             : MoveRowsAsync(result, activeTypes, SyncDataType.Boluses, leftOut,
                 (treatments, rows) => treatments.RedateBolusesAsync(rows, ConnectorSource, cancellationToken));
+
+    /// <summary>
+    ///     As <see cref="MoveLeftOutBolusesAsync"/>, for doses of both types whose id holds no amount, so once the rows
+    ///     are moved none of these doses is at a wrong time (<see cref="SyncResult.DosesRedated"/>).
+    /// </summary>
+    private async Task<bool> MoveLeftOutDosesAsync(
+        GlookoSyncContext context, SyncResult result, HashSet<SyncDataType> activeTypes,
+        IReadOnlyList<LeftOutDose<BasalInjection>> basals, IReadOnlyList<LeftOutDose<Bolus>> boluses,
+        CancellationToken cancellationToken)
+    {
+        var bolusesMoved = await MoveLeftOutBolusesAsync(result, activeTypes, RowsOf(boluses), cancellationToken);
+        var basalsMoved = MovesStoredRecords || await MoveRowsAsync(
+            result, activeTypes, SyncDataType.BasalInjections, RowsOf(basals),
+            (treatments, rows) => treatments.RedateBasalInjectionsAsync(rows, ConnectorSource, cancellationToken));
+        if (Recorrecting && !context.InsulinHeld)
+        {
+            var keys = (bolusesMoved ? boluses.Select(dose => dose.Key) : [])
+                .Concat(basalsMoved ? basals.Select(dose => dose.Key) : []);
+            foreach (var key in keys)
+                Unread.AddRedated(key);
+        }
+
+        return bolusesMoved && basalsMoved;
+    }
+
+    private static List<TRow> RowsOf<TRow>(IEnumerable<LeftOutDose<TRow>> doses) => [.. doses.Select(dose => dose.Row)];
+
+    /// <summary>
+    ///     Names the V3 boluses of <paramref name="leftOut"/> whose row is stored under the id it was moved by
+    ///     (<see cref="UnreadRecordLog.AddRedated"/>). That id holds an amount, so a row it does not find may be stored
+    ///     under another one, at its old time.
+    /// </summary>
+    private async Task NameRedatedAsync(
+        GlookoSyncContext context, HashSet<SyncDataType> activeTypes, IReadOnlyList<LeftOutDose<Bolus>> leftOut,
+        CancellationToken cancellationToken)
+    {
+        if (!Recorrecting || context.InsulinHeld || leftOut.Count == 0 || !activeTypes.Contains(SyncDataType.Boluses)
+            || Publisher is not { IsAvailable: true } publisher)
+            return;
+
+        try
+        {
+            var stored = await publisher.Treatments.GetStoredBolusesAsync(
+                ConnectorSource, [.. leftOut.Select(dose => dose.Row.LegacyId!)], cancellationToken);
+            foreach (var dose in leftOut.GroupBy(dose => dose.Key).Where(same => same.All(d => stored.ContainsKey(d.Row.LegacyId!))))
+                Unread.AddRedated(dose.Key);
+        }
+        catch (Exception ex) when (ConnectorFaults.IsStoreFailure(ex, cancellationToken))
+        {
+            _logger.LogWarning(
+                ex, "[{ConnectorSource}] Could not read which left out boluses were moved; counting them as not moved", ConnectorSource);
+        }
+    }
 
     /// <summary>
     ///     Moves stored rows that no publish of the run moves, such as those of records it leaves out.
@@ -1244,10 +1298,11 @@ public class GlookoConnectorService
     ///     (<see cref="KeepsEveryStoredSpan"/>). A span Glooko sent from outside the window is stored by a
     ///     publish of its own that deletes none, so it never widens the range the batch counts as read.
     /// </summary>
-    private Task<bool> PublishTempBasalsAsync(
+    private async Task<bool> PublishTempBasalsAsync(
         GlookoSyncContext context, SyncResult result, HashSet<SyncDataType> activeTypes, GlookoTempBasals tempBasals,
-        GlookoBasalRead basalRead, CancellationToken cancellationToken) =>
-        PublishInsulinAsync(context, () => PublishFeedsAsync(
+        GlookoBasalRead basalRead, CancellationToken cancellationToken)
+    {
+        var published = await PublishInsulinAsync(context, () => PublishFeedsAsync(
             context, result, activeTypes, tempBasals.Spans, span => span.StartTimestamp, cancellationToken, BasalFeeds,
             Recorrecting
                 ? null
@@ -1281,6 +1336,12 @@ public class GlookoConnectorService
                         }
                     }
                 }));
+
+        if (published && Recorrecting)
+            foreach (var key in tempBasals.UnreadSpanKeys)
+                Unread.AddRedated(key);
+        return published;
+    }
 
     /// <summary>
     ///     Whether the rate and the length of <paramref name="span"/> can go onto the row stored under its id. Nothing
@@ -1420,9 +1481,10 @@ public class GlookoConnectorService
         await MoveStoredInsulinAsync(
             context, result, activeTypes,
             [.. missingBasalSeries.Select(series => new InsulinFeed(series, series, [SyncDataType.TempBasals]))],
-            tempBasals.Spans, [.. v3Boluses, .. manualBoluses, .. leftOutBoluses], manualBasalInjections,
+            tempBasals.Spans, [.. v3Boluses, .. manualBoluses, .. RowsOf(leftOutBoluses)], manualBasalInjections,
             cancellationToken);
-        await MoveLeftOutBolusesAsync(result, activeTypes, leftOutBoluses, cancellationToken);
+        if (await MoveLeftOutBolusesAsync(result, activeTypes, RowsOf(leftOutBoluses), cancellationToken))
+            await NameRedatedAsync(context, activeTypes, leftOutBoluses, cancellationToken);
 
         await ReplaceChangedDosesAsync(
             context, result, activeTypes, context.V4TreatmentMapper.Doses(v3Data),
@@ -2480,15 +2542,19 @@ public class GlookoConnectorService
 
             var (penBasals, penBoluses) = context.V4TreatmentMapper.MapSsv2InjectionInsulin(injectionBasals, injectionBoluses);
             TakeDoses(activeTypes, SyncDataType.BasalInjections,
-                context.V4TreatmentMapper.DoseRecords("injection_basal", injectionBasals), "pen basals");
+                context.V4TreatmentMapper.DoseRecords(GlookoV4TreatmentMapper.InjectionBasalKind, injectionBasals), "pen basals");
             TakeDoses(activeTypes, SyncDataType.Boluses,
-                context.V4TreatmentMapper.DoseRecords("injection_bolus", injectionBoluses), "pen boluses");
+                context.V4TreatmentMapper.DoseRecords(GlookoV4TreatmentMapper.InjectionBolusKind, injectionBoluses), "pen boluses");
 
+            var (leftOutPenBasals, leftOutPenBoluses) = MovesRows
+                ? treatments.LeftOutRows(injectionBasals, injectionBoluses) : ([], []);
             await MoveStoredInsulinAsync(
-                context, result, activeTypes, UnreadFeeds(context, PenInsulinFeeds), [], penBoluses, penBasals,
-                cancellationToken);
+                context, result, activeTypes, UnreadFeeds(context, PenInsulinFeeds), [],
+                [.. penBoluses, .. RowsOf(leftOutPenBoluses)], [.. penBasals, .. RowsOf(leftOutPenBasals)], cancellationToken);
+            var penLanded = await MoveLeftOutDosesAsync(
+                context, result, activeTypes, leftOutPenBasals, leftOutPenBoluses, cancellationToken);
 
-            var penLanded = Landed(activeTypes, SyncDataType.Boluses, penBoluses,
+            penLanded &= Landed(activeTypes, SyncDataType.Boluses, penBoluses,
                 await PublishInsulinAsync(context,
                     () => PublishFeedsAsync(context, result, activeTypes, penBoluses, bolus => bolus.Timestamp, cancellationToken,
                         GlookoConstants.Ssv2InjectionBolusesPath)));
@@ -2525,11 +2591,15 @@ public class GlookoConnectorService
             TakeDoses(activeTypes, SyncDataType.BasalInjections, logged.Basals, "logged basals");
             TakeDoses(activeTypes, SyncDataType.Boluses, logged.Boluses, "logged boluses");
 
+            var (leftOutEventBasals, leftOutEventBoluses) = MovesRows
+                ? treatments.LeftOutRows(insulinEvents) : ([], []);
             await MoveStoredInsulinAsync(
-                context, result, activeTypes, UnreadFeeds(context, LoggedInsulinFeeds), [], eventBoluses, eventBasals,
-                cancellationToken);
+                context, result, activeTypes, UnreadFeeds(context, LoggedInsulinFeeds), [],
+                [.. eventBoluses, .. RowsOf(leftOutEventBoluses)], [.. eventBasals, .. RowsOf(leftOutEventBasals)], cancellationToken);
+            var eventLanded = await MoveLeftOutDosesAsync(
+                context, result, activeTypes, leftOutEventBasals, leftOutEventBoluses, cancellationToken);
 
-            var eventLanded = Landed(activeTypes, SyncDataType.Boluses, eventBoluses,
+            eventLanded &= Landed(activeTypes, SyncDataType.Boluses, eventBoluses,
                 await PublishInsulinAsync(context,
                     () => PublishFeedsAsync(context, result, activeTypes, eventBoluses, bolus => bolus.Timestamp, cancellationToken,
                         GlookoConstants.Ssv2InsulinEventsPath)));
@@ -2562,10 +2632,13 @@ public class GlookoConnectorService
             TakeDoses(activeTypes, SyncDataType.Boluses, context.V4TreatmentMapper.DoseRecords(extended), "extended boluses");
 
             // The other insulin of the run is stored by now, so this feed holds none of it back when Glooko does not send it.
+            var leftOutExtended = MovesRows ? treatments.LeftOutRows(extended) : [];
             await MoveStoredInsulinAsync(
-                context, result, activeTypes, [], [], extendedBoluses, [], cancellationToken);
+                context, result, activeTypes, [], [], [.. extendedBoluses, .. RowsOf(leftOutExtended)], [], cancellationToken);
+            var extendedLanded = await MoveLeftOutDosesAsync(
+                context, result, activeTypes, [], leftOutExtended, cancellationToken);
 
-            var extendedLanded = Landed(activeTypes, SyncDataType.Boluses, extendedBoluses,
+            extendedLanded &= Landed(activeTypes, SyncDataType.Boluses, extendedBoluses,
                 await PublishInsulinAsync(context, () => PublishFeedsAsync(
                     context, result, activeTypes, extendedBoluses, bolus => bolus.Timestamp, cancellationToken, feed)));
             extendedLanded &= Landed(activeTypes, SyncDataType.CarbIntake, extendedCarbs,
