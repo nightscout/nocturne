@@ -28,10 +28,12 @@ env:
   # Without it a hang runs to the job's limit and says nothing.
   DOTNET_TEST_HANG: --blame-hang-timeout 5m --blame-hang-dump-type none
   # git gives up on a transfer that stays under this many bytes per second for this many seconds, and
-  # actions/checkout tries a failed fetch three times before it fails the job. Without a limit one slow
-  # connection runs to the job's limit. The shallow fetch is about 85 MB, so one that keeps above the
-  # limit ends within a minute; a full fetch may take as long as it needs while it keeps above it.
-  GIT_HTTP_LOW_SPEED_LIMIT: "1500000"
+  # actions/checkout tries a failed fetch three times before it fails the job. It is for a connection
+  # that hardly moves: a slow runner can be as slow on each try, so a slow fetch has to be left to
+  # finish. At this speed the shallow fetch of about 88 MB takes 10 minutes, so no job that checks out
+  # has a limit below 15 (CheckoutLimitTests, which also holds that the workflows of the merge queue
+  # share these two values: GitHub Actions has no place for a value of several workflows).
+  GIT_HTTP_LOW_SPEED_LIMIT: "150000"
   GIT_HTTP_LOW_SPEED_TIME: "60"
 
 # A draft gets no tests: only `changes` runs, and `ready_for_review` starts the rest. video.yml and
@@ -59,7 +61,7 @@ jobs:
   # not come through the queue tests everything.
   changes:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 15
     permissions:
       actions: write
       contents: read
@@ -414,7 +416,7 @@ jobs:
     needs: [changes, build]
     if: needs.changes.outputs.dotnet == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -475,7 +477,7 @@ jobs:
     needs: [changes, build]
     if: needs.changes.outputs.guards == 'true' && !contains(fromJSON(needs.changes.outputs.passed || '[]'), 'guards')
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
       - uses: ./.github/actions/setup-dotnet
@@ -823,7 +825,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.web == 'true' && !contains(fromJSON(needs.changes.outputs.passed || '[]'), 'ui-copy')
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     env:
       # Pinned so CI and a workstation run the same rule engine.
       VALE_VERSION: 3.24.0
@@ -850,7 +852,7 @@ jobs:
     needs: [changes, build]
     if: needs.changes.outputs.dotnet == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
@@ -918,7 +920,7 @@ jobs:
     needs: [changes, build]
     if: needs.changes.outputs.web == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 20
     defaults:
       run:
         working-directory: src/Web/packages/app
@@ -1181,7 +1183,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.e2e == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v5
       - uses: ./.github/actions/setup-pnpm
@@ -1334,7 +1336,7 @@ jobs:
       ${{ !cancelled() && (needs.changes.outputs.dotnet == 'true' || needs.changes.outputs.web == 'true'
       || needs.changes.outputs.desktop == 'true') }}
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     permissions:
       contents: read
       actions: read
@@ -1345,6 +1347,9 @@ jobs:
       - uses: actions/checkout@v5
         with:
           fetch-depth: 0
+          # The commits, and only the file contents that the checkout and the report's diff read: all of
+          # them are 465 MB, which a slow runner does not get within the job's limit.
+          filter: blob:none
       - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: "11.0"
@@ -1688,7 +1693,7 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: ${{ matrix.os == 'windows-latest' && 20 || 5 }}
+    timeout-minutes: 20
     defaults:
       run:
         shell: bash
@@ -1702,7 +1707,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.setup == 'true' && !contains(fromJSON(needs.changes.outputs.passed || '[]'), 'setup-script')
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v5
       - run: bash scripts/setup.test.sh

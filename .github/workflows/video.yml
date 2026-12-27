@@ -42,7 +42,7 @@ concurrency:
 
 # tests.yml explains these.
 env:
-  GIT_HTTP_LOW_SPEED_LIMIT: "1500000"
+  GIT_HTTP_LOW_SPEED_LIMIT: "150000"
   GIT_HTTP_LOW_SPEED_TIME: "60"
 
 jobs:
@@ -50,7 +50,7 @@ jobs:
   # the merge queue built them on the same commit.
   changes:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 15
     permissions:
       actions: write
       contents: read
