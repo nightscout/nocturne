@@ -41,6 +41,14 @@ public interface ICopiedRowRepository
     Task<IReadOnlyList<CopiedRow>> GetAsync(
         CopiedRowKind kind, string source, DateTime from, DateTime to, DateTime? auditedSince, CancellationToken ct = default);
 
+    /// <summary>
+    /// The state spans or nights of <paramref name="source"/> from <paramref name="from"/> to <paramref name="to"/> that a
+    /// person edited or deleted. A span is given with the time and category it was copied with.
+    /// </summary>
+    /// <inheritdoc cref="GetAsync" path="/param"/>
+    Task<IReadOnlyList<CopiedRow>> GetChangedByPersonAsync(
+        CopiedRowKind kind, string source, DateTime from, DateTime to, DateTime? auditedSince, CancellationToken ct = default);
+
     /// <summary>The live rows of <paramref name="source"/> stored under one of <paramref name="keys"/>.</summary>
     /// <inheritdoc cref="GetAsync" path="/param"/>
     Task<IReadOnlyList<CopiedRow>> GetByKeysAsync(

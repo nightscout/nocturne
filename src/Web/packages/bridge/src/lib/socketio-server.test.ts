@@ -634,6 +634,11 @@ describe("SocketIOServer.authorizeHandshake", () => {
   });
 });
 
+/** Times inside the data a classic client holds, which a delta is limited to. */
+const EARLIER = Date.now() - 120_000;
+const LATER = EARLIER + 60_000;
+const AHEAD = EARLIER + 86_400_000;
+
 describe("SocketIOServer legacy LoopFollow connection", () => {
   const clients: ClientSocket[] = [];
   const TOKEN = "loopfollow-a1b2c3d4e5f60718";
@@ -772,21 +777,21 @@ describe("SocketIOServer legacy LoopFollow connection", () => {
     const { updates, deltasArrived } = await loopFollow(port, TOKEN);
     relay.handleStorageCreate({
       colName: "entries",
-      doc: { _id: "e2", type: "sgv", sgv: 124, date: 2000 },
+      doc: { _id: "e2", type: "sgv", sgv: 124, date: LATER },
     });
     relay.handleStorageCreate({
       colName: "entries",
-      doc: { _id: "e1", type: "sgv", sgv: 120, date: 1000 },
+      doc: { _id: "e1", type: "sgv", sgv: 120, date: EARLIER },
     });
     relay.handleStorageCreate({
       colName: "glucose",
       recordType: "sensorGlucose",
       doc: { id: "g1" },
     });
-    relay.handleStorageCreate({ colName: "devicestatus", doc: { _id: "d1", mills: 2000 } });
+    relay.handleStorageCreate({ colName: "devicestatus", doc: { _id: "d1", mills: LATER } });
     relay.handleStorageUpdate({
       colName: "treatments",
-      doc: { _id: "t1", eventType: "Carb Correction", mills: 2000 },
+      doc: { _id: "t1", eventType: "Carb Correction", mills: LATER },
     });
     await deltasArrived(3);
 
@@ -794,14 +799,14 @@ describe("SocketIOServer legacy LoopFollow connection", () => {
       {
         delta: true,
         sgvs: [
-          { _id: "e1", type: "sgv", sgv: 120, date: 1000, mills: 1000, mgdl: 120 },
-          { _id: "e2", type: "sgv", sgv: 124, date: 2000, mills: 2000, mgdl: 124 },
+          { _id: "e1", type: "sgv", sgv: 120, date: EARLIER, mills: EARLIER, mgdl: 120 },
+          { _id: "e2", type: "sgv", sgv: 124, date: LATER, mills: LATER, mgdl: 124 },
         ],
       },
-      { delta: true, devicestatus: [{ _id: "d1", mills: 2000 }] },
+      { delta: true, devicestatus: [{ _id: "d1", mills: LATER }] },
       {
         delta: true,
-        treatments: [{ _id: "t1", eventType: "Carb Correction", mills: 2000, action: "update" }],
+        treatments: [{ _id: "t1", eventType: "Carb Correction", mills: LATER, action: "update" }],
       },
     ]);
     await server.stop();
@@ -816,12 +821,12 @@ describe("SocketIOServer legacy LoopFollow connection", () => {
     const { updates, deltasArrived } = await loopFollow(port, TOKEN);
     relay.handleStorageCreate({
       colName: "entries",
-      doc: { _id: "e1", type: "sgv", sgv: 120, date: 1000 },
+      doc: { _id: "e1", type: "sgv", sgv: 120, date: EARLIER },
     });
     relay.handleStorageCreate({
       colName: "entries",
       beyondClockSkew: true,
-      doc: { _id: "e2", type: "sgv", sgv: 124, date: 99999999 },
+      doc: { _id: "e2", type: "sgv", sgv: 124, date: AHEAD },
     });
     await deltasArrived(1);
 
@@ -829,8 +834,8 @@ describe("SocketIOServer legacy LoopFollow connection", () => {
       {
         delta: true,
         sgvs: [
-          { _id: "e1", type: "sgv", sgv: 120, date: 1000, mills: 1000, mgdl: 120 },
-          { _id: "e2", type: "sgv", sgv: 124, date: 99999999, mills: 99999999, mgdl: 124 },
+          { _id: "e1", type: "sgv", sgv: 120, date: EARLIER, mills: EARLIER, mgdl: 120 },
+          { _id: "e2", type: "sgv", sgv: 124, date: AHEAD, mills: AHEAD, mgdl: 124 },
         ],
       },
     ]);
@@ -853,7 +858,7 @@ describe("SocketIOServer legacy LoopFollow connection", () => {
         recordId: "0198c2a4-1f3b-7c2d-9e55-6a1b2c3d4e5f",
         type: "sgv",
         sgv: 120,
-        date: 1000,
+        date: EARLIER,
       },
     });
     await deltasArrived(1);
@@ -861,7 +866,7 @@ describe("SocketIOServer legacy LoopFollow connection", () => {
     expect(updates).toEqual([
       {
         delta: true,
-        sgvs: [{ _id: "e1", type: "sgv", sgv: 120, date: 1000, mills: 1000, mgdl: 120 }],
+        sgvs: [{ _id: "e1", type: "sgv", sgv: 120, date: EARLIER, mills: EARLIER, mgdl: 120 }],
       },
     ]);
     expect(creates).toHaveLength(1);
@@ -895,17 +900,17 @@ describe("SocketIOServer legacy LoopFollow connection", () => {
 
     const { updates, deltasArrived } = await loopFollow(port, TOKEN);
     const relay = new MessageTranslator(server, "rhys");
-    relay.handleDataUpdate([{ _id: "e1", sgv: 120, date: 1000 }]);
+    relay.handleDataUpdate([{ _id: "e1", sgv: 120, date: EARLIER }]);
     relay.handleStorageCreate({
       colName: "entries",
-      doc: { _id: "e2", type: "sgv", sgv: 124, date: 2000 },
+      doc: { _id: "e2", type: "sgv", sgv: 124, date: LATER },
     });
     await deltasArrived(1);
 
     expect(updates).toEqual([
       {
         delta: true,
-        sgvs: [{ _id: "e2", type: "sgv", sgv: 124, date: 2000, mills: 2000, mgdl: 124 }],
+        sgvs: [{ _id: "e2", type: "sgv", sgv: 124, date: LATER, mills: LATER, mgdl: 124 }],
       },
     ]);
     await server.stop();
@@ -945,12 +950,12 @@ describe("SocketIOServer legacy LoopFollow connection", () => {
       server.setRelayState("rhys", true);
       new MessageTranslator(server, "rhys").handleStorageCreate({
         colName: "entries",
-        doc: { _id: "e1", sgv: 120, date: 1000 },
+        doc: { _id: "e1", sgv: 120, date: EARLIER },
       });
       await deltasArrived(refresh ? 2 : 1);
       expect(updates).toEqual([
         ...(refresh ? [{ delta: true, ...refresh }] : []),
-        { delta: true, sgvs: [{ _id: "e1", sgv: 120, date: 1000, mills: 1000, mgdl: 120 }] },
+        { delta: true, sgvs: [{ _id: "e1", sgv: 120, date: EARLIER, mills: EARLIER, mgdl: 120 }] },
       ]);
       expect(events.filter((event) => event === "connected")).toHaveLength(1);
       await server.stop();
@@ -982,10 +987,10 @@ describe("SocketIOServer legacy LoopFollow connection", () => {
     const { client, updates, deltasArrived } = await loopFollow(port, TOKEN);
 
     earlier.handleRelayState(false);
-    current.handleStorageCreate({ colName: "treatments", doc: { _id: "t1", mills: 1000 } });
+    current.handleStorageCreate({ colName: "treatments", doc: { _id: "t1", mills: EARLIER } });
     await deltasArrived(1);
 
-    expect(updates).toEqual([{ delta: true, treatments: [{ _id: "t1", mills: 1000 }] }]);
+    expect(updates).toEqual([{ delta: true, treatments: [{ _id: "t1", mills: EARLIER }] }]);
     expect(client.connected).toBe(true);
     await server.stop();
   });
@@ -996,14 +1001,14 @@ describe("SocketIOServer legacy LoopFollow connection", () => {
     server.setRelayState("sam", true);
     const waiting = await loopFollow(port, TOKEN);
     const relay = new MessageTranslator(server, "rhys");
-    relay.handleStorageCreate({ colName: "treatments", doc: { _id: "t1", mills: 1000 } });
+    relay.handleStorageCreate({ colName: "treatments", doc: { _id: "t1", mills: EARLIER } });
     await waiting.deltasArrived(1);
     expect(waiting.events).not.toContain("connected");
 
     relay.handleRelayState(true);
     await waiting.deltasArrived(2);
     server.setRelayState("sam", false);
-    relay.handleStorageCreate({ colName: "treatments", doc: { _id: "t2", mills: 2000 } });
+    relay.handleStorageCreate({ colName: "treatments", doc: { _id: "t2", mills: LATER } });
     await waiting.deltasArrived(3);
 
     expect(waiting.client.connected).toBe(true);
@@ -1045,7 +1050,7 @@ describe("SocketIOServer legacy LoopFollow connection", () => {
     const reader = await loopFollow(port, READER);
     new MessageTranslator(server, "rhys").handleStorageCreate({
       colName: "entries",
-      doc: { _id: "e1", sgv: 120, date: 1000 },
+      doc: { _id: "e1", sgv: 120, date: EARLIER },
     });
     await reader.deltasArrived(1);
     server.disconnectTenant("rhys");
@@ -1064,17 +1069,17 @@ describe("SocketIOServer legacy LoopFollow connection", () => {
     const relay = new MessageTranslator(server, "rhys");
 
     const { updates, deltasArrived } = await loopFollow(port, TOKEN);
-    relay.handleStorageCreate({ colName: "treatments", doc: { _id: "t1", mills: 1000 } });
+    relay.handleStorageCreate({ colName: "treatments", doc: { _id: "t1", mills: EARLIER } });
     relay.handleStorageCreate({
       colName: "entries",
-      doc: { _id: "m1", type: "mbg", mbg: 99, date: 1000 },
+      doc: { _id: "m1", type: "mbg", mbg: 99, date: EARLIER },
     });
     await deltasArrived(1);
 
     expect(updates).toEqual([
       {
         delta: true,
-        mbgs: [{ _id: "m1", type: "mbg", mbg: 99, date: 1000, mills: 1000, mgdl: 99 }],
+        mbgs: [{ _id: "m1", type: "mbg", mbg: 99, date: EARLIER, mills: EARLIER, mgdl: 99 }],
       },
     ]);
     await server.stop();
@@ -1117,7 +1122,7 @@ describe("SocketIOServer legacy LoopFollow connection", () => {
     const { authorized, initialUpdates, updates, deltasArrived } = await loopFollow(port, TOKEN);
     new MessageTranslator(server, "rhys").handleStorageCreate({
       colName: "entries",
-      doc: { _id: "e1", type: "sgv", sgv: 120, date: 1000 },
+      doc: { _id: "e1", type: "sgv", sgv: 120, date: EARLIER },
     });
     await deltasArrived(1);
 
@@ -1127,7 +1132,7 @@ describe("SocketIOServer legacy LoopFollow connection", () => {
     expect(updates).toEqual([
       {
         delta: true,
-        sgvs: [{ _id: "e1", type: "sgv", sgv: 120, date: 1000, mills: 1000, mgdl: 120 }],
+        sgvs: [{ _id: "e1", type: "sgv", sgv: 120, date: EARLIER, mills: EARLIER, mgdl: 120 }],
       },
     ]);
     await server.stop();
@@ -1254,14 +1259,14 @@ describe("SocketIOServer legacy LoopFollow connection", () => {
     relay.handleStorageCreate({ colName: "food", doc: { _id: "f1" } });
     relay.handleStorageCreate({
       colName: "entries",
-      doc: { _id: "e1", type: "sgv", sgv: 120, date: 1000 },
+      doc: { _id: "e1", type: "sgv", sgv: 120, date: EARLIER },
     });
     await deltasArrived(1);
 
     expect(updates).toEqual([
       {
         delta: true,
-        sgvs: [{ _id: "e1", type: "sgv", sgv: 120, date: 1000, mills: 1000, mgdl: 120 }],
+        sgvs: [{ _id: "e1", type: "sgv", sgv: 120, date: EARLIER, mills: EARLIER, mgdl: 120 }],
       },
     ]);
     await server.stop();

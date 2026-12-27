@@ -185,6 +185,9 @@ internal class TreatmentReadService : ITreatmentStore
         _projection.GetUploadsAtAsync(mills, ct);
 
     /// <inheritdoc />
+    public Task<string> GetCurrentIdAsync(string id, CancellationToken ct = default) => _store.GetCurrentIdAsync(id, ct);
+
+    /// <inheritdoc />
     public Task<IReadOnlyList<StoredTombstone>> GetTombstonesAsync(string id, CancellationToken ct = default) =>
         _store.GetTombstonesAsync(id, ct);
 

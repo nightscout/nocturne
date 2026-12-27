@@ -251,6 +251,10 @@ internal interface ILegacyTreatmentTable
 
     /// <summary>The treatment ids this table's live records were written under.</summary>
     IQueryable<string> TreatmentKeys(NocturneDbContext context);
+
+    /// <summary>This table's <see cref="LegacyWireIdLookups.SystemDeleted{TEntity}"/>.</summary>
+    IQueryable<LegacyWireIdLookups.KeyedRow> SystemDeleted(
+        NocturneDbContext context, IReadOnlyCollection<(string Id, Guid Low, Guid High)> ranges);
 }
 
 /// <summary>
@@ -444,6 +448,11 @@ internal sealed class LegacyTreatmentTable<TRecord, TEntity>(
         Table(context)
             .Where(e => EF.Property<string?>(e, nameof(IV4Record.LegacyId)) != null)
             .Select(e => EF.Property<string>(e, nameof(IV4Record.LegacyId)));
+
+    /// <inheritdoc />
+    public IQueryable<LegacyWireIdLookups.KeyedRow> SystemDeleted(
+        NocturneDbContext context, IReadOnlyCollection<(string Id, Guid Low, Guid High)> ranges) =>
+        LegacyWireIdLookups.SystemDeleted(Table(context), ranges);
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<FetchedRecord>> InRangeAsync(
@@ -795,6 +804,11 @@ internal sealed class LegacyStateSpanTable(
     /// <inheritdoc />
     public IQueryable<string> TreatmentKeys(NocturneDbContext context) => Rows(context).Select(s => s.LegacyId!);
 
+    /// <inheritdoc />
+    public IQueryable<LegacyWireIdLookups.KeyedRow> SystemDeleted(
+        NocturneDbContext context, IReadOnlyCollection<(string Id, Guid Low, Guid High)> ranges) =>
+        LegacyWireIdLookups.SystemDeleted(Served(context.StateSpans), ranges);
+
     private IQueryable<StateSpanEntity> Served(IQueryable<StateSpanEntity> spans) =>
         spans.Where(s => s.Category == _category).Where(fromTreatment);
 
@@ -1062,6 +1076,11 @@ internal sealed class LegacyProfileActivationTable : ILegacyKeyedTreatmentTable
 
     /// <inheritdoc />
     public IQueryable<string> TreatmentKeys(NocturneDbContext context) => Rows(context).Select(a => a.LegacyId!);
+
+    /// <inheritdoc />
+    public IQueryable<LegacyWireIdLookups.KeyedRow> SystemDeleted(
+        NocturneDbContext context, IReadOnlyCollection<(string Id, Guid Low, Guid High)> ranges) =>
+        LegacyWireIdLookups.SystemDeleted(context.ProfileActivations, ranges);
 
     internal static IQueryable<ProfileActivationEntity> Served(IQueryable<ProfileActivationEntity> rows) =>
         rows.Where(a => a.LegacyId != null);
@@ -1835,7 +1854,7 @@ internal static class LegacyTreatmentTables
     /// <see cref="V4ToLegacyProjectionService.GetProjectedTreatmentsModifiedSinceAsync"/>.
     /// </summary>
     /// <remarks>
-    /// <c>notes</c> holds the text of the Note a served record's treatment wrote beside it, by
+    /// <c>notes</c> holds what is served of the Note a served record's treatment wrote beside it, by
     /// treatment id, served on the record over any copy a span keeps; see
     /// <see cref="NotesServedWithAnotherRecord"/>. A device event keeps the one copy of its notes,
     /// which its own V4 edits reach, so a Note written beside one before that is not served on it.
@@ -1848,8 +1867,8 @@ internal static class LegacyTreatmentTables
     internal static List<Treatment> Assemble(
         IReadOnlyList<FetchedRecord> rows,
         CarbFoodIndex foods,
-        IReadOnlyDictionary<string, string>? notes = null,
-        IReadOnlyDictionary<string, string>? deletedNotes = null,
+        IReadOnlyDictionary<string, NoteBeside>? notes = null,
+        IReadOnlyDictionary<string, NoteBeside>? deletedNotes = null,
         IReadOnlyDictionary<Guid, SiteState>? sites = null,
         IReadOnlyCollection<FetchedRecord>? calculations = null,
         IReadOnlySet<Guid>? carbsTakenAway = null)
@@ -1894,7 +1913,7 @@ internal static class LegacyTreatmentTables
         var notes = written.OfType<Note>()
             .Where(note => note.LegacyId is not null)
             .GroupBy(note => note.LegacyId!, StringComparer.Ordinal)
-            .ToDictionary(same => same.Key, same => same.First().Text, StringComparer.Ordinal);
+            .ToDictionary(same => same.Key, same => NoteBeside.Of(same.First()), StringComparer.Ordinal);
         return Assemble(
             Fetched(written.Where(record => record is Bolus or CarbIntake || (apart && record is Note))),
             CarbFoodIndex.Empty,
@@ -1905,6 +1924,19 @@ internal static class LegacyTreatmentTables
                     .Select(c => new FetchedRecord(KeyedTableOf<BolusCalculation>(), c, c.Id, c.CreatedAt, c.ModifiedAt)),
             ]);
     }
+
+    /// <summary>
+    /// The treatment <paramref name="record"/>, a V4 record or a <see cref="StateSpan"/>, is served as when nothing is
+    /// stored beside it, or null for one v1 and v3 do not serve.
+    /// </summary>
+    internal static Treatment? ProjectAlone(object record) => record switch
+    {
+        StateSpan span when ServesStateSpan(span) =>
+            StateSpanTables.Single(t => t.Category == span.Category).Project(StateSpanMapper.ToEntity(span), CarbFoodIndex.Empty),
+        IV4Record v4 when ByServedPrecedence.FirstOrDefault(table => table.Model == v4.GetType()) is { } table =>
+            table.Project(v4, CarbFoodIndex.Empty),
+        _ => null,
+    };
 
     /// <summary>
     /// The treatments <paramref name="stored"/> holds, each as reads would serve it with no copy beside it, without its
@@ -1988,6 +2020,7 @@ internal static class LegacyTreatmentTables
         else if (dose is Bolus bolus && bolus.BolusCalculationId == calculation.Id && IsSameUpload(calculation, dose))
             treatment.EventType = TreatmentTypes.BolusWizard;
         UploadedBolusCalc.Restore(treatment, calculation.AdditionalProperties);
+        UploadedRest.RestoreAnnouncement(treatment, calculation.AdditionalProperties);
         ServeCalculation(treatment, calculation);
         treatment.CalculationRecordId = calculation.Id;
     }
@@ -2017,17 +2050,16 @@ internal static class LegacyTreatmentTables
         Treatment treatment,
         string? key,
         bool deleted,
-        IReadOnlyDictionary<string, string>? notes,
-        IReadOnlyDictionary<string, string>? deletedNotes)
+        IReadOnlyDictionary<string, NoteBeside>? notes,
+        IReadOnlyDictionary<string, NoteBeside>? deletedNotes)
     {
         if (key is null)
             return treatment;
 
-        var text = notes?.GetValueOrDefault(key);
-        if (text is null && deleted)
-            text = deletedNotes?.GetValueOrDefault(key);
-        if (text is not null)
-            treatment.Notes = text;
+        var note = notes?.GetValueOrDefault(key);
+        if (note is null && deleted)
+            note = deletedNotes?.GetValueOrDefault(key);
+        note?.ServeOn(treatment);
         return treatment;
     }
 
@@ -2056,8 +2088,8 @@ internal static class LegacyTreatmentTables
     private static HashSet<object> PairMeals(
         IReadOnlyList<FetchedRecord> records,
         CarbFoodIndex foods,
-        IReadOnlyDictionary<string, string>? notes,
-        IReadOnlyDictionary<string, string>? deletedNotes,
+        IReadOnlyDictionary<string, NoteBeside>? notes,
+        IReadOnlyDictionary<string, NoteBeside>? deletedNotes,
         IReadOnlyDictionary<Guid, BolusCalculation> calculated,
         List<Treatment> treatments
     )
@@ -2372,5 +2404,18 @@ internal static class LegacyTreatmentTables
         treatment.SplitNow = bc.SplitNow ?? treatment.SplitNow;
         treatment.SplitExt = bc.SplitExt ?? treatment.SplitExt;
         treatment.PreBolus ??= bc.PreBolus;
+    }
+}
+
+/// <summary>What the Note a treatment wrote beside the record it is served as gives that treatment.</summary>
+internal sealed record NoteBeside(string Text, bool IsAnnouncement)
+{
+    public static NoteBeside Of(Note note) => new(note.Text, note.IsAnnouncement);
+
+    public void ServeOn(Treatment treatment)
+    {
+        treatment.Notes = Text;
+        if (IsAnnouncement)
+            treatment.IsAnnouncement = true;
     }
 }

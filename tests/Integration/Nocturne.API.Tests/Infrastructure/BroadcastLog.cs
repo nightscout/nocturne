@@ -29,6 +29,9 @@ public sealed class BroadcastLog
     /// <summary>What clients of the legacy <c>treatments</c> collection are told of what reads serve, in order; <see cref="Sent"/> holds it too.</summary>
     public IReadOnlyList<(string Action, Treatment Treatment)> Served => [.. _served];
 
+    /// <summary>The ids of the legacy treatments clients are told to add, not to replace.</summary>
+    public IReadOnlyList<string?> CreatedTreatments => [.. _served.Where(told => told.Action == "create").Select(told => told.Treatment.Id)];
+
     public void Clear()
     {
         _served.Clear();

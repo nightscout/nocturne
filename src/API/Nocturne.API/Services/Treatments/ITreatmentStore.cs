@@ -52,6 +52,9 @@ internal interface ITreatmentStore
     /// <inheritdoc cref="ITreatmentService.GetUploadsAtAsync"/>
     Task<IReadOnlyList<Treatment>> GetUploadsAtAsync(long mills, CancellationToken ct = default);
 
+    /// <inheritdoc cref="ITreatmentService.GetCurrentTreatmentIdAsync"/>
+    Task<string> GetCurrentIdAsync(string id, CancellationToken ct = default);
+
     /// <summary>
     /// The deleted treatment records <paramref name="id"/> names, under any key
     /// <see cref="GetByIdAsync"/> resolves.

@@ -84,6 +84,16 @@ public interface ITreatmentService
     Task<IReadOnlyList<Treatment>> GetUploadsAtAsync(long mills, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// The id to reach the treatment <paramref name="id"/> named before an edit of its event type, which writes another
+    /// record and so serves it under another id; <paramref name="id"/> itself for every other one.
+    /// </summary>
+    /// <remarks>
+    /// For the classic socket alone, whose clients edit by the id a write acked. A v3 client is told that the old id is
+    /// deleted, and may repeat that delete, which must not reach the treatment.
+    /// </remarks>
+    Task<string> GetCurrentTreatmentIdAsync(string id, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Whether <paramref name="id"/>, as the client sent it, names a treatment the user deleted, so a save under it
     /// must not bring the treatment back
     /// </summary>

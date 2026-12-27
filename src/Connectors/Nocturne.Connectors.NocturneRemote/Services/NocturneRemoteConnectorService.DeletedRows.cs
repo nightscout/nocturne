@@ -23,9 +23,9 @@ public partial class NocturneRemoteConnectorService
     ///     none: it is shown however old it is.
     /// </param>
     /// <param name="SyncIdentifier">The sync identifier the mirror stores it under.</param>
-    /// <param name="Record">The record to store when the mirror does not hold it.</param>
+    /// <param name="Record">The record to store when the mirror does not hold it, or null for one it does not take.</param>
     private sealed record ListedRow(
-        string? Key, DateTime At, DateTime? Until, string? SyncIdentifier = null, ProcessableDocumentBase? Record = null);
+        string? Key, DateTime At, DateTime? Until, string? SyncIdentifier = null, object? Record = null);
 
     /// <summary>How the rows of one kind are read from the remote.</summary>
     /// <param name="Type">The type its failures are logged as.</param>
@@ -50,11 +50,27 @@ public partial class NocturneRemoteConnectorService
         public Func<CopiedRow, bool> IsFollowed { get; init; } = _ => true;
 
         /// <summary>
-        ///     Stores what the remote lists and the mirror lacks, or null for a kind that is not compared that way. The
-        ///     sources of a series share the point where its crawl resumes, so a source that sends its records late sends
-        ///     them below it. What a source sends for more than <see cref="MonthWindow"/> ago is copied by a sync of that range.
+        ///     Stores what the remote lists and the mirror lacks, or null for a kind that is not compared that way. A crawl
+        ///     resumes from the newest record the mirror has, so what the remote got late lies below that point. What it
+        ///     gets for more than <see cref="MonthWindow"/> ago is copied by a sync of that range.
         /// </summary>
-        public Func<IReadOnlyList<ProcessableDocumentBase>, CancellationToken, Task<bool>>? StoreAsync { get; init; }
+        public Func<IReadOnlyList<object>, CancellationToken, Task<bool>>? StoreAsync { get; init; }
+
+        /// <summary>
+        ///     Those of some keys that a row here is or was stored under, where a person can have moved a row out of the
+        ///     time compared or deleted it. What a person did stays, so none of these is stored again. Null for a kind that
+        ///     no page edits.
+        /// </summary>
+        public Func<IReadOnlyCollection<string>, CancellationToken, Task<IReadOnlySet<string>>>? TakenAsync { get; init; }
+
+        /// <summary>
+        ///     Whether the remote still has the row of a key, and the key of the listed row it shows for it. Null for a kind
+        ///     whose list shows every row.
+        /// </summary>
+        public Func<string, IEnumerable<ListedRow>, CancellationToken, Task<(bool Exists, string? Shown)>>? ShownForAsync { get; init; }
+
+        /// <summary>How many records are stored at a time.</summary>
+        public int StorePageSize { get; init; } = 500;
 
         /// <summary>Whether the remote can say what it has.</summary>
         public Func<CancellationToken, Task<bool>> IsServedAsync { get; init; } = _ => Task.FromResult(true);
@@ -66,7 +82,8 @@ public partial class NocturneRemoteConnectorService
     ///     the same.
     /// </summary>
     private IEnumerable<RowSource> RowSources(
-        ComparedGroup group, IReadOnlySet<SyncDataType> types, NocturneRemoteConnectorConfiguration config, DateTime now)
+        ComparedGroup group, IReadOnlySet<SyncDataType> types, IConnectorPublisher publisher,
+        NocturneRemoteConnectorConfiguration config, DateTime now)
     {
         var activity = types.Contains(SyncDataType.Activity);
         if (group == Series)
@@ -97,6 +114,10 @@ public partial class NocturneRemoteConnectorService
         }
 
         var spans = types.Contains(SyncDataType.StateSpans);
+        bool IsSynced(StateSpanCategory? category) =>
+            spans || category is StateSpanCategory.Exercise or StateSpanCategory.Illness
+                or StateSpanCategory.Travel or StateSpanCategory.Motion;
+
         if (spans || activity)
             yield return new RowSource(
                 SyncDataType.StateSpans, CopiedRowKind.StateSpan,
@@ -107,13 +128,17 @@ public partial class NocturneRemoteConnectorService
                             : $"{NocturneRemoteConstants.StateSpans}?category={category}", from, to, config, ct),
                     span => new ListedRow(
                         ImportHelper.KeyOf(span) is { } key && ImportHelper.RemoteIdOf(key) is not null ? key : null,
-                        span.StartTimestamp, span.EndTimestamp)),
+                        span.StartTimestamp, span.EndTimestamp,
+                        // A profile is stored as its activation, under another key.
+                        Record: IsSynced(span.Category) && span.Category != StateSpanCategory.Profile ? span : null)),
                 async (key, ct) => await FindOnRemoteAsync<StateSpan>(
                     NocturneRemoteConstants.StateSpans, ImportHelper.RemoteIdOf(key)!, ct) is not null)
             {
-                IsFollowed = row => ImportHelper.RemoteIdOf(row.Key) is not null
-                    && (spans || row.Category is StateSpanCategory.Exercise or StateSpanCategory.Illness
-                        or StateSpanCategory.Travel or StateSpanCategory.Motion),
+                IsFollowed = row => ImportHelper.RemoteIdOf(row.Key) is not null && IsSynced(row.Category),
+                StoreAsync = (records, ct) => PublishByRouteAsync(
+                    ImportHelper.PrepareStateSpansForImport(records.Cast<StateSpan>()), config, ct),
+                TakenAsync = publisher.Metadata.GetTakenStateSpanKeysAsync,
+                ShownForAsync = SpanShownForAsync,
             };
 
         if (activity || types.Contains(SyncDataType.Sleep))
@@ -121,11 +146,19 @@ public partial class NocturneRemoteConnectorService
                 SyncDataType.Sleep, CopiedRowKind.SleepSession,
                 (_, from, to, ct) => Rows(
                     FetchPagesAsync<SleepSession>(NocturneRemoteConstants.SleepSessions, from, to, config, ct),
-                    session => new ListedRow(ActivityRouting.SleepActivityId(session), session.StartTime, session.EndTime)),
+                    session => new ListedRow(
+                        ActivityRouting.SleepActivityId(session), session.StartTime, session.EndTime, Record: session)),
                 async (id, ct) => await FindOnRemoteAsync<SleepSession>(NocturneRemoteConstants.SleepSessions, id, ct) is not null)
             {
                 // The remote finds a night by its row id alone.
                 IsFollowed = row => Guid.TryParse(row.Key, out _),
+                StoreAsync = async (records, ct) => await PublishByRouteAsync(
+                    ImportHelper.PrepareSleepForImport(
+                        await WithStagesAsync(records.Cast<SleepSession>(), config, ct)), config, ct),
+                // Each night is read by its id, so one the remote fails to give costs no other.
+                StorePageSize = 1,
+                // The store itself refuses a night that a person deleted.
+                TakenAsync = (keys, ct) => publisher.Copied.GetHeldRowsAsync(CopiedRowKind.SleepSession, ConnectorSource, keys, ct),
             };
 
         if (types.Contains(SyncDataType.Food))
@@ -133,6 +166,22 @@ public partial class NocturneRemoteConnectorService
                 SyncDataType.Food, CopiedRowKind.Food,
                 (_, _, _, _) => new[] { _remoteFoods.Select(id => new ListedRow(id, default, default(DateTime))).ToArray() }.ToAsyncEnumerable(),
                 async (id, ct) => await FindOnRemoteAsync<Food>(NocturneRemoteConstants.Foods, id, ct) is not null);
+    }
+
+    /// <summary>The listed span that another source sent of the same event, as the deduplication of an instance joins spans.</summary>
+    private async Task<(bool Exists, string? Shown)> SpanShownForAsync(string key, IEnumerable<ListedRow> listed, CancellationToken ct)
+    {
+        if (ImportHelper.RemoteIdOf(key) is not { } id
+            || await FindOnRemoteAsync<StateSpan>(NocturneRemoteConstants.StateSpans, id, ct) is not { } found)
+            return (false, null);
+
+        TimeSpan Apart(ListedRow row) => (row.At - found.StartTimestamp).Duration();
+        return (true, listed
+            .Where(row => row.Record is StateSpan span && span.Category == found.Category
+                && string.Equals(span.State, found.State, StringComparison.OrdinalIgnoreCase)
+                && span.Metadata.IsSamePresetAs(found.Metadata)
+                && Apart(row) <= DuplicateMatchingWindow.Width)
+            .MinBy(Apart)?.Key);
     }
 
     /// <remarks>
@@ -179,9 +228,12 @@ public partial class NocturneRemoteConnectorService
         private readonly Dictionary<string, CopiedRow> _missing = new(StringComparer.OrdinalIgnoreCase);
         private readonly HashSet<string> _shared = new(StringComparer.OrdinalIgnoreCase);
         private readonly List<string> _gone = [];
-        private readonly Dictionary<string, ProcessableDocumentBase> _uncopied = new(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, ListedRow> _uncopied = new(StringComparer.OrdinalIgnoreCase);
         private readonly List<CopiedRow> _staying = [];
         private int _unsettled;
+
+        /// <summary>The time of the oldest row met that the remote lists and the mirror holds.</summary>
+        private DateTime? _oldestShared;
 
         public override SyncDataType Type => source.Type;
 
@@ -194,7 +246,7 @@ public partial class NocturneRemoteConnectorService
             try
             {
                 if (await source.IsServedAsync(ct))
-                    await CollectServedAsync(from, to ?? now, ct);
+                    await CollectServedAsync(from, to ?? now, stores: source.IsSeries || to is null, ct);
             }
             catch (TokenLacksRightException)
             {
@@ -204,8 +256,16 @@ public partial class NocturneRemoteConnectorService
             }
         }
 
-        private async Task CollectServedAsync(DateTime? from, DateTime to, CancellationToken ct)
+        /// <param name="from">The oldest time compared, or null for the first row.</param>
+        /// <param name="to">The newest time compared.</param>
+        /// <param name="stores">
+        ///     Whether what the mirror lacks is stored. The crawl of a range has just read all of it but for the sources of
+        ///     a series, which it reads by a list of their own.
+        /// </param>
+        /// <param name="ct">Cancels the comparison.</param>
+        private async Task CollectServedAsync(DateTime? from, DateTime to, bool stores, CancellationToken ct)
         {
+            stores &= source.StoreAsync is not null;
             var missing = new List<CopiedRow>();
             var proofs = new Dictionary<StateSpanCategory, (string Key, DateTime Until)>();
             var lowest = from ?? (source.IsSeries ? to - MonthWindow : DateTime.UnixEpoch);
@@ -216,9 +276,9 @@ public partial class NocturneRemoteConnectorService
                     .Where(source.IsFollowed)
                     .OrderByDescending(row => row.At)
                     .ToList();
-                if (source.StoreAsync is not null)
+                if (stores)
                 {
-                    await CompareAsync(stored, lower, upper, missing, proofs, ct);
+                    await CompareAsync(stored, lower, upper, stores, missing, proofs, ct);
                     stored = [];
                 }
 
@@ -227,12 +287,15 @@ public partial class NocturneRemoteConnectorService
                     var slice = source.Kind == CopiedRowKind.Food
                         ? stored
                         : [.. stored.TakeWhile(row => row.At >= stored[0].At - source.Slice)];
-                    await CompareAsync(slice, slice[^1].At, slice[0].At, missing, proofs, ct);
+                    await CompareAsync(slice, slice[^1].At, slice[0].At, stores, missing, proofs, ct);
                     stored.RemoveRange(0, slice.Count);
                 }
 
                 upper = lower - TimeSpan.FromMicroseconds(1);
             }
+
+            if (source.TakenAsync is not null)
+                await RequireOlderSharedToStoreAsync(ct);
 
             foreach (var group in missing.GroupBy(row => row.Category))
             {
@@ -246,7 +309,7 @@ public partial class NocturneRemoteConnectorService
         }
 
         private async Task CompareAsync(
-            List<CopiedRow> stored, DateTime from, DateTime to, List<CopiedRow> missing,
+            List<CopiedRow> stored, DateTime from, DateTime to, bool stores, List<CopiedRow> missing,
             Dictionary<StateSpanCategory, (string Key, DateTime Until)> proofs, CancellationToken ct)
         {
             var listed = new Dictionary<string, ListedRow>(StringComparer.OrdinalIgnoreCase);
@@ -261,6 +324,8 @@ public partial class NocturneRemoteConnectorService
             {
                 if (listed.TryGetValue(row.Key, out var there))
                 {
+                    if (_oldestShared is null || there.At < _oldestShared)
+                        _oldestShared = there.At;
                     if (there.Until is { } until
                         && (!proofs.TryGetValue(row.Category ?? default, out var proof) || until < proof.Until))
                         proofs[row.Category ?? default] = (row.Key, until);
@@ -270,17 +335,105 @@ public partial class NocturneRemoteConnectorService
                     missing.Add(row);
             }
 
-            if (source.StoreAsync is null)
+            if (!stores)
                 return;
 
             var held = stored.Select(row => row.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
             var heldIdentifiers = stored.Select(row => row.SyncIdentifier).OfType<string>().ToHashSet(StringComparer.Ordinal);
+            var lacking = new Dictionary<string, ListedRow>(StringComparer.OrdinalIgnoreCase);
             foreach (var (key, row) in listed)
             {
-                if (row.At >= from && row.At <= to && !held.Contains(key)
+                if (row.Record is not null && row.At >= from && row.At <= to && !held.Contains(key)
                     && (row.SyncIdentifier is not { } identifier || !heldIdentifiers.Contains(identifier))
                     && !connector._lookups.LookedUpRecently(connector.LookupSource, StoredAs(key), now))
-                    _uncopied[key] = row.Record!;
+                    lacking[key] = row;
+            }
+
+            if (lacking.Count > 0 && source.TakenAsync is { } takenAsync)
+            {
+                foreach (var key in await takenAsync(lacking.Keys, ct))
+                    lacking.Remove(key);
+                await LeaveOutReplacementsAsync(lacking, listed, ct);
+            }
+
+            foreach (var (key, row) in lacking)
+                _uncopied[key] = row;
+        }
+
+        /// <summary>
+        ///     Leaves out what the remote has from before every row both hold. It is stored on the same proof as a record:
+        ///     the address can name another instance now.
+        /// </summary>
+        private async Task RequireOlderSharedToStoreAsync(CancellationToken ct)
+        {
+            if (_uncopied.Count == 0)
+                return;
+
+            var lowest = _uncopied.Values.Min(row => row.At);
+            if (_oldestShared <= lowest || await OlderSharedAsync(null, lowest, ct) is not null)
+                return;
+
+            foreach (var (key, row) in _uncopied.ToList())
+                if (_oldestShared is not { } shared || row.At < shared)
+                    _uncopied.Remove(key);
+        }
+
+        /// <summary>
+        ///     As <see cref="WithoutReplacementsAsync"/>, for what is no <see cref="IV4Record"/>. When the remote does not say
+        ///     what it shows, what can stand for the changed row waits for a comparison where it does.
+        /// </summary>
+        private async Task LeaveOutReplacementsAsync(
+            Dictionary<string, ListedRow> lacking, Dictionary<string, ListedRow> listed, CancellationToken ct)
+        {
+            if (lacking.Count == 0)
+                return;
+
+            var changed = await copied.GetRowsChangedByPersonAsync(
+                source.Kind, connector.ConnectorSource, lacking.Values.Min(row => row.At) - DuplicateMatchingWindow.Width,
+                lacking.Values.Max(row => row.At) + DuplicateMatchingWindow.Width, ct);
+            var failed = 0;
+            foreach (var row in changed.Where(row => !listed.ContainsKey(row.Key)))
+            {
+                var near = lacking
+                    .Where(other => (other.Value.At - row.At).Duration() <= DuplicateMatchingWindow.Width
+                        && IsOfOneKind(row, other.Value.Record!))
+                    .Select(other => other.Key)
+                    .ToList();
+                if (near.Count == 0)
+                    continue;
+
+                var standsFor = near.Find(key => RecordTime.AtMillisecond(lacking[key].At) == RecordTime.AtMillisecond(row.At));
+                if (source.ShownForAsync is { } shownForAsync)
+                {
+                    var answered = false;
+                    try
+                    {
+                        if (failed <= MaxFailedLookups)
+                        {
+                            if (await shownForAsync(row.Key, listed.Values, ct) is { Exists: true } found)
+                                standsFor = found.Shown;
+                            answered = true;
+                        }
+                    }
+                    catch (Exception ex) when (ConnectorFaults.IsSourceFailure(ex, ct) && !ConnectorFaults.IsFinalRefusal(ex))
+                    {
+                        connector._logger.LogWarning(ex,
+                            "[{ConnectorSource}] The remote did not say whether it still has a {Kind} a person changed here",
+                            connector.ConnectorSource, source.Kind);
+                        failed++;
+                    }
+
+                    if (!answered)
+                    {
+                        near.ForEach(key => lacking.Remove(key));
+                        continue;
+                    }
+                }
+
+                if (standsFor is not null && lacking.Remove(standsFor))
+                    connector._logger.LogInformation(
+                        "[{ConnectorSource}] Left out a {Kind} the remote has in place of one a person changed here",
+                        connector.ConnectorSource, source.Kind);
             }
         }
 
@@ -379,8 +532,8 @@ public partial class NocturneRemoteConnectorService
         }
 
         /// <remarks>
-        ///     A record of the source and time of a row that stays because the remote did not say is left out: it can be the
-        ///     same one under a new id.
+        ///     A record of the source or category and the time of a row that stays because the remote did not say is left
+        ///     out: it can be the same one under a new id.
         /// </remarks>
         public override async Task StoreAsync(CancellationToken ct)
         {
@@ -388,21 +541,37 @@ public partial class NocturneRemoteConnectorService
                 return;
 
             var staying = _staying.ToLookup(row => RecordTime.AtMillisecond(row.At));
-            var stored = _uncopied.Where(row => !staying[RecordTime.AtMillisecond(row.Value.Mills.ToUtcDateTime())]
-                .Any(old => old.OriginSource is null || old.OriginSource == OriginOf(row.Value)));
-            foreach (var page in stored.Chunk(PublishPageSize))
+            var stored = _uncopied.Where(row => !staying[RecordTime.AtMillisecond(row.Value.At)]
+                .Any(old => IsOfOneKind(old, row.Value.Record!)));
+            var failed = 0;
+            foreach (var page in stored.Chunk(source.StorePageSize))
             {
-                if (connector.BackfillBudgetSpent || !await store([.. page.Select(row => row.Value)], ct))
-                    return;
+                try
+                {
+                    if (connector.BackfillBudgetSpent || !await store([.. page.Select(row => row.Value.Record!)], ct))
+                        return;
+                }
+                catch (Exception ex) when (ConnectorFaults.IsSourceFailure(ex, ct) && !ConnectorFaults.IsFinalRefusal(ex))
+                {
+                    connector._logger.LogWarning(ex,
+                        "[{ConnectorSource}] The remote did not give a {Kind} it lists; asking again at the next comparison",
+                        connector.ConnectorSource, source.Kind);
+                    if (++failed > MaxFailedLookups)
+                        return;
+                    continue;
+                }
 
                 foreach (var (key, _) in page)
                     connector._lookups.Remember(connector.LookupSource, StoredAs(key), now + LookUpAgainAfter);
             }
         }
 
-        private static string? OriginOf(ProcessableDocumentBase record) =>
-            record switch { HeartRate heartRate => heartRate.OriginSource, StepCount step => step.OriginSource, _ => null };
-
-        private const int PublishPageSize = 500;
+        private static bool IsOfOneKind(CopiedRow old, object record) => record switch
+        {
+            StateSpan span => old.Category == span.Category,
+            HeartRate heartRate => old.OriginSource is null || old.OriginSource == heartRate.OriginSource,
+            StepCount step => old.OriginSource is null || old.OriginSource == step.OriginSource,
+            _ => true,
+        };
     }
 }

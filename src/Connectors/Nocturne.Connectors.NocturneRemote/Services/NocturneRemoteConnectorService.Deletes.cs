@@ -441,7 +441,7 @@ public partial class NocturneRemoteConnectorService
                 SyncDataType.DeviceEvents => Of<DeviceEvent>(type, NocturneRemoteConstants.DeviceEvents),
                 _ => throw new NotSupportedException($"{ServiceName} does not compare {type}."),
             }),
-            .. RowSources(group, chosen, config, now).Select(rows => new RowComparison(this, rows, publisher.Copied, now)),
+            .. RowSources(group, chosen, publisher, config, now).Select(rows => new RowComparison(this, rows, publisher.Copied, now)),
         ];
     }
 

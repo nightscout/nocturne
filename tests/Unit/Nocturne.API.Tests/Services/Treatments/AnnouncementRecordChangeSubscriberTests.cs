@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Nocturne.API.Services.Realtime;
+using Nocturne.API.Services.Treatments;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.V4;
@@ -10,7 +11,7 @@ using Nocturne.Infrastructure.Data.Repositories.V4;
 using Nocturne.Infrastructure.Data.Services.Deduplication;
 using Nocturne.Tests.Shared.Infrastructure;
 
-namespace Nocturne.API.Tests.Services.Realtime;
+namespace Nocturne.API.Tests.Services.Treatments;
 
 /// <summary>What alarm clients are sent of the announcements that <see cref="NoteRepository"/> stores.</summary>
 [Trait("Category", "Unit")]

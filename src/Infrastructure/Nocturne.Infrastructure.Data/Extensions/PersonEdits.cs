@@ -520,11 +520,38 @@ public static class PersonEdits
     }
 
     /// <summary>The time an edit replaced, read from the changes <see cref="MutationAuditInterceptor"/> records, or null when it kept the time.</summary>
-    internal static DateTime? TimeReplacedBy(string changesJson)
+    internal static DateTime? TimeReplacedBy(string changesJson) =>
+        TimeReplacedBy(changesJson, nameof(V4RecordBase.Timestamp));
+
+    /// <summary>The changes the audit log holds of people to the rows <paramref name="ids"/> of <typeparamref name="T"/>, oldest first.</summary>
+    internal static async Task<List<(Guid Id, string ChangesJson)>> ChangesOfAsync<T>(
+        NocturneDbContext context, Guid[] ids, CancellationToken ct) where T : class
+    {
+        var type = MutationAuditInterceptor.EntityName(typeof(T));
+        return (await context.MutationAuditLog.AsNoTracking()
+                .Where(a => a.EntityType == type && a.Action == "update" && a.EntityId != null && ids.Contains(a.EntityId.Value)
+                    && a.ActorSubjectId != null && a.ChangesJson != null)
+                .OrderBy(a => a.CreatedAt)
+                .Select(a => new { Id = a.EntityId!.Value, a.ChangesJson })
+                .ToListAsync(ct))
+            .ConvertAll(a => (a.Id, a.ChangesJson!));
+    }
+
+    /// <summary>The text an edit replaced in <paramref name="property"/>, or null when it kept it.</summary>
+    internal static string? TextReplacedBy(string changesJson, string property)
     {
         using var changes = JsonDocument.Parse(changesJson);
-        return changes.RootElement.TryGetProperty(nameof(V4RecordBase.Timestamp), out var time)
-               && time.TryGetProperty("old", out var old) && old.TryGetDateTime(out var at)
+        return changes.RootElement.TryGetProperty(property, out var change) && change.TryGetProperty("old", out var old)
+            ? old.GetString()
+            : null;
+    }
+
+    /// <summary>As <see cref="TimeReplacedBy(string)"/>, for a table that keeps its time under <paramref name="time"/>.</summary>
+    internal static DateTime? TimeReplacedBy(string changesJson, string time)
+    {
+        using var changes = JsonDocument.Parse(changesJson);
+        return changes.RootElement.TryGetProperty(time, out var change)
+               && change.TryGetProperty("old", out var old) && old.TryGetDateTime(out var at)
             ? DateTime.SpecifyKind(at, DateTimeKind.Utc)
             : null;
     }
@@ -542,7 +569,7 @@ public static class PersonEdits
         return properties.Any(name => changes.RootElement.TryGetProperty(name, out _));
     }
 
-    /// <summary>As <see cref="TimeReplacedBy"/>, for the number <paramref name="property"/> held.</summary>
+    /// <summary>As <see cref="TimeReplacedBy(string)"/>, for the number <paramref name="property"/> held.</summary>
     internal static double? NumberReplacedBy(string changesJson, string property)
     {
         using var changes = JsonDocument.Parse(changesJson);

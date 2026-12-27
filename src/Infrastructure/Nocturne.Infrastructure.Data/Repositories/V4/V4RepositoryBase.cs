@@ -1733,15 +1733,8 @@ public abstract class V4RepositoryBase<TModel, TEntity>
         if (edited.Count == 0)
             return new Dictionary<string, DateTime>();
 
-        Guid[] ids = [.. edited.Keys];
-        var type = MutationAuditInterceptor.EntityName(typeof(TEntity));
-        var edits = await ctx.MutationAuditLog.AsNoTracking()
-            .Where(a => a.EntityType == type && a.Action == "update" && a.EntityId != null && ids.Contains(a.EntityId.Value)
-                && a.ActorSubjectId != null && a.ChangesJson != null)
-            .OrderBy(a => a.CreatedAt)
-            .Select(a => new { Id = a.EntityId!.Value, a.ChangesJson })
-            .ToListAsync(ct);
-        return edits.Select(a => (a.Id, At: PersonEdits.TimeReplacedBy(a.ChangesJson!)))
+        return (await PersonEdits.ChangesOfAsync<TEntity>(ctx, [.. edited.Keys], ct))
+            .Select(a => (a.Id, At: PersonEdits.TimeReplacedBy(a.ChangesJson)))
             .Where(a => a.At is not null)
             .DistinctBy(a => a.Id)
             .ToDictionary(a => edited[a.Id], a => a.At!.Value, StringComparer.Ordinal);

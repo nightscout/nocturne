@@ -95,6 +95,22 @@ internal sealed class LegacyTreatmentStore(
             : null;
     }
 
+    /// <inheritdoc cref="ITreatmentStore.GetCurrentIdAsync"/>
+    /// <remarks>
+    /// Carbs of a meal hold the legacy id of its bolus, and can be served under their own id. A write by that id never
+    /// reaches the bolus, so it must not once the carbs are gone either. Carbs corrected into a bolus leave the same
+    /// rows, so their old id names nothing: a dose that stays is safer than one deleted by the id of other carbs.
+    /// </remarks>
+    internal async Task<string> GetCurrentIdAsync(string id, CancellationToken ct)
+    {
+        if (await _projection.GetSystemDeletedRowAsync(id, ct) is not { } former || await ResolveAsync(id, ct) is not null)
+            return id;
+
+        return former.IsCarbs && await _repositories.Boluses.GetByLegacyIdAsync(former.LegacyId, ct) is not null
+            ? id
+            : former.LegacyId;
+    }
+
     /// <inheritdoc cref="ITreatmentStore.GetUploadBesideDoseAsync"/>
     internal async Task<Treatment?> GetUploadBesideDoseAsync(Treatment dose, string eventType, CancellationToken ct)
     {
@@ -1094,13 +1110,13 @@ internal sealed class LegacyTreatmentStore(
         return notes.OrderBy(note => note.Id).ToLookup(note => note.LegacyId);
     }
 
-    /// <summary>The treatment <paramref name="tempBasal"/> is served as by its own row, with its text of <paramref name="notes"/>.</summary>
+    /// <summary>The treatment <paramref name="tempBasal"/> is served as by its own row, with its Note of <paramref name="notes"/>.</summary>
     private static Treatment Served(TempBasal tempBasal, ILookup<string?, Note> notes)
     {
         var treatment = TempBasalToTreatmentMapper.ToTreatment(tempBasal);
         if (tempBasal.LegacyId is { Length: > 0 } key && notes[key].FirstOrDefault() is { } note)
         {
-            treatment.Notes = note.Text;
+            NoteBeside.Of(note).ServeOn(treatment);
             treatment.SrvModified = Math.Max(treatment.SrvModified ?? 0, note.ModifiedAt.ToMills());
         }
 
@@ -1478,7 +1494,9 @@ internal sealed class LegacyTreatmentStore(
             if (await Store.WriteUnderKeyAsync(treatment, upsertKey, Served, mode, ct) is { } invalidated)
                 return invalidated;
 
+            // An edit of the event type can store the treatment as a record instead.
             return await Store._projection.GetProjectedStateSpanTreatmentAsync(servedId, ct)
+                ?? await Store.ReadAsync(upsertKey, ct)
                 ?? throw ReadBackFailed(Id);
         }
 

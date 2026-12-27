@@ -1315,6 +1315,21 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
     }
 
     /// <inheritdoc />
+    public async Task<LegacyWireIdLookups.KeyedRow?> GetSystemDeletedRowAsync(string id, CancellationToken ct = default)
+    {
+        var ranges = LegacyWireIdLookups.OwnIdRanges([id]);
+        if (ranges.Count == 0)
+            return null;
+
+        await using var db = await _contexts.CreateAsync(ct);
+        return await LegacyTreatmentTables.All
+            .Select(table => table.SystemDeleted(db, ranges))
+            .Aggregate(Queryable.Concat)
+            .OrderBy(row => row.Id)
+            .FirstOrDefaultAsync(ct);
+    }
+
+    /// <inheritdoc />
     /// <remarks>Resolves an id as <see cref="GetProjectedStateSpanTreatmentAsync"/> does.</remarks>
     public async Task<IReadOnlyList<StoredTombstone>> GetStateSpanTombstonesAsync(string id, CancellationToken ct = default)
     {
@@ -1565,8 +1580,8 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
             .OfType<string>()
             .Distinct()
             .ToList();
-        Dictionary<string, string>? notes = null;
-        Dictionary<string, string>? deletedNotes = null;
+        Dictionary<string, NoteBeside>? notes = null;
+        Dictionary<string, NoteBeside>? deletedNotes = null;
         Dictionary<string, DateTime> noteStamps = [];
         if (keys.Count > 0)
         {
@@ -1574,17 +1589,17 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
             var written = await db.Notes.IncludingDeleted().AsNoTracking()
                 .Where(n => n.LegacyId != null && forms.Contains(n.LegacyId))
                 .OrderBy(n => n.Id)
-                .Select(n => new { Key = n.LegacyId!, n.Text, Live = n.DeletedAt == null, n.SysUpdatedAt })
+                .Select(n => new { Key = n.LegacyId!, Served = new NoteBeside(n.Text, n.IsAnnouncement), Live = n.DeletedAt == null, n.SysUpdatedAt })
                 .ToListAsync(ct);
             notes = written
                 .Where(n => n.Live)
                 .GroupBy(n => n.Key, StringComparer.Ordinal)
-                .ToDictionary(g => g.Key, g => g.First().Text, StringComparer.Ordinal);
+                .ToDictionary(g => g.Key, g => g.First().Served, StringComparer.Ordinal);
             if (historyCursor is null)
                 deletedNotes = written
                     .Where(n => !n.Live)
                     .GroupBy(n => n.Key, StringComparer.Ordinal)
-                    .ToDictionary(g => g.Key, g => g.First().Text, StringComparer.Ordinal);
+                    .ToDictionary(g => g.Key, g => g.First().Served, StringComparer.Ordinal);
             noteStamps = written
                 .GroupBy(n => n.Key, StringComparer.Ordinal)
                 .ToDictionary(g => g.Key, g => g.Max(n => n.SysUpdatedAt), StringComparer.Ordinal);
