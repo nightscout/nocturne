@@ -324,11 +324,13 @@ public sealed class DecomposedActivityKeys(
         [
             StateSpanRepository.Activities(db.StateSpans.IncludingDeleted())
                 .Where(s => (s.LegacyId != null && forms.Contains(s.LegacyId)) || rowIds.Contains(s.Id)).Select(s => s.Source),
-            Sources(db.HeartRates), Sources(db.StepCounts), Sources(Sessions(db)),
+            Named(db.HeartRates).Select(h => h.DataSource),
+            Named(db.StepCounts).Select(s => s.DataSource),
+            Named(Sessions(db)).Select(s => s.DataSource),
         ], ct);
 
-        IQueryable<string?> Sources<T>(IQueryable<T> rows) where T : class, IOriginalIdentified, ISyncDedupable, ISoftDeletable =>
-            rows.IncludingDeleted().Where(r => (r.OriginalId != null && forms.Contains(r.OriginalId)) || rowIds.Contains(r.Id)).Select(r => r.DataSource);
+        IQueryable<T> Named<T>(IQueryable<T> rows) where T : class, IOriginalIdentified, ISoftDeletable =>
+            rows.IncludingDeleted().Where(r => (r.OriginalId != null && forms.Contains(r.OriginalId)) || rowIds.Contains(r.Id));
     }
 
     /// <inheritdoc />
