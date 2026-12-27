@@ -566,6 +566,10 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             Write<V4Models.Note>();
         }
 
+        // Nightscout announces a flagged treatment of any type, also of one no record is made of.
+        if (treatment.IsAnnouncement == true && writes.Count == 0 && !delegateToStateSpan && !isEmptyDose)
+            Write<V4Models.Note>();
+
         // Unread insulin keeps a temp basal too, and an unread rate a bolus: the document may have changed the kind of
         // the stored dose, and dropping that one would leave nothing in its place.
         HashSet<Type> keeps = [];
@@ -1397,7 +1401,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         return new V4Models.Note
         {
             LegacyId = treatment.Id,
-            AdditionalProperties = UploadedRest.Keep(UploadedPumpFields.KeepWithPumpId(fields, treatment), treatment, []),
+            AdditionalProperties = UploadedRest.Keep(UploadedPumpFields.KeepWithPumpId(fields, treatment), treatment, [UploadedRest.IsAnnouncement]),
             Timestamp = treatment.Mills.ToUtcDateTime(),
             Text = treatment.Notes ?? string.Empty,
             EventType = treatment.EventType,
@@ -2599,6 +2603,10 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         var (lastVersions, superseded) = Writing(batch, stored, echoes, replaceable, result);
         var invalid = await SortInvalidAsync(lastVersions, batch, stored, result, ct);
         var writing = invalid.Writing;
+        using var announcements = UploadedAnnouncements.Open(
+            writing.Where(w => w.Treatment.IsAnnouncement == true || w.Classification.IsAnnouncement)
+                .Select(w => (w.Index, w.Treatment, w.CorrelationId)),
+            stored.LegacyIds());
         // The Nightscout connector and an import count such a document themselves, and its owner still has it there.
         if (!ReadFromNightscout)
         {
@@ -3748,6 +3756,9 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         public Dictionary<string, HashSet<Type>> Kinds() =>
             Group.GroupBy(r => r.LegacyId, StringComparer.Ordinal)
                 .ToDictionary(g => g.Key, g => g.Select(r => r.Model).ToHashSet(), StringComparer.Ordinal);
+
+        /// <summary>The legacy ids a live row, or a span the caller's history clamp shows, is stored under.</summary>
+        public IEnumerable<string> LegacyIds() => Group.Select(r => r.LegacyId).Concat(SpanRows.Keys);
 
         /// <summary>The legacy ids a live row the caller's history clamp shows is stored under.</summary>
         public HashSet<string> Shown() =>
@@ -4997,6 +5008,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             ? Added(Attributed(Mapped(() => BuildProfileActivation(treatment, correlationId)), stored.Of<V4Models.ProfileActivation>(), (m, d) => m.DeviceId = d))
             : null;
         var span = BuildSpan(treatment, c);
+        LeaveAnnouncementToOne();
         if (span is not null)
         {
             var category = span.Category.ToString();
@@ -5047,6 +5059,18 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                 models.AbsentUnkeyedMealCarbs[id!] = absent;
         }
         models.Classified.Add(batched);
+
+        // The Note has the text, and a span or the record of the event type itself has that type, where a dose beside
+        // it says another. A follower that copies the records announces the one that holds the flag.
+        void LeaveAnnouncementToOne()
+        {
+            if (treatment.IsAnnouncement != true)
+                return;
+
+            V4Models.IV4Record?[] records = [note, activation, deviceEvent, tempBasal, bgCheck, calculation, bolus, carbs];
+            foreach (var other in records.OfType<V4Models.IV4Record>().Skip(span is null ? 1 : 0))
+                UploadedRest.LeaveAnnouncementToAnother(other.AdditionalProperties);
+        }
     }
 
     /// <summary>
@@ -5249,13 +5273,21 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         records = [.. records.Where(r => !OfRejected(r, treatmentOf, result))];
         var writes = await StoreRefusal.WriteEachRefusedAloneAsync(
             records, batch => BulkUpsertAsync(repository, [.. batch], result, origin, ct, takenOver.By<TRecord>([.. batch])), Reject);
-        return writes is [var only]
+        var written = writes is [var only]
             ? only
             : new BulkWrite<TRecord>([.. writes.SelectMany(w => w)], 0)
             {
                 Updated = [.. writes.SelectMany(w => w.Updated)],
                 Unchanged = [.. writes.SelectMany(w => w.Unchanged)],
             };
+        // Another write under way stored this part first, and announced the treatment with it.
+        foreach (var record in written.Updated.Concat(written.Unchanged))
+        {
+            if (treatmentOf(record) is { } index)
+                UploadedAnnouncements.Current?.Settle(index);
+        }
+
+        return written;
 
         void Reject(TRecord record, Exception refusal)
         {
