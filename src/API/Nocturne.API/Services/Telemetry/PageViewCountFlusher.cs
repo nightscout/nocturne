@@ -11,6 +11,8 @@ namespace Nocturne.API.Services.Telemetry;
 /// <remarks>
 /// The switch is read here and not by the counter, so an opt-out reaches every instance of the API and
 /// a beacon costs no read of the database.
+/// <see cref="UsageReportStore.FollowSendingAsync"/> comes before every store, so a server that sends no
+/// report stores no view that a later report could take, however short the time without reports is.
 /// The deletion runs while page counts are off too, so turning them off still lets the stored
 /// counts age out.
 /// </remarks>
@@ -18,6 +20,7 @@ internal sealed class PageViewCountFlusher(
     PageViewCounter counter,
     IPageViewCountStore store,
     UsageReportStore usageReports,
+    UsageReportReceiver receiver,
     TimeProvider time,
     ILogger<PageViewCountFlusher> logger) : BackgroundService
 {
@@ -57,7 +60,7 @@ internal sealed class PageViewCountFlusher(
         await FlushAsync(cancellationToken);
     }
 
-    /// <summary>One pass: the flush, then the day's deletion if it has not run today.</summary>
+    /// <summary>One pass: the flush, then the day's work if it has not run today.</summary>
     internal async Task RunOnceAsync(CancellationToken ct)
     {
         await FlushAsync(ct);
@@ -68,12 +71,13 @@ internal sealed class PageViewCountFlusher(
 
         try
         {
+            await usageReports.FollowSendingAsync(receiver.Address is not null, ct);
             await store.DeleteBeforeAsync(today.AddDays(-(RetentionDays - 1)), ct);
             _prunedOn = today;
         }
         catch (Exception ex) when (StoreFailure.Is(ex))
         {
-            logger.LogWarning(ex, "Could not delete page view counts past their retention");
+            logger.LogWarning(ex, "Could not do the daily work on the page view counts");
         }
     }
 
@@ -85,6 +89,7 @@ internal sealed class PageViewCountFlusher(
 
         try
         {
+            await usageReports.FollowSendingAsync(receiver.Address is not null, ct);
             if (counter.OutlivesOptOut || await usageReports.IsTrackingOnAsync(ct))
                 await store.AddAsync(counts, ct);
         }
