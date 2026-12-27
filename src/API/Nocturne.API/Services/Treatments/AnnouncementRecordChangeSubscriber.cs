@@ -60,7 +60,7 @@ internal sealed class AnnouncementRecordChangeSubscriber(ISignalRBroadcastServic
         {
             var keys = KeysOf(record);
             return uploads.Take(keys.LegacyId, keys.CorrelationId) is { } sent
-                ? new(sent.EventType, sent.SentAs is { } before ? before.Notes : sent.Notes, sent.EnteredBy, sent.SentAs?.Mills ?? sent.Mills)
+                ? new(sent.EventType, sent.NotesBeforeSplit ?? sent.Notes, sent.EnteredBy, sent.MillsBeforeSplit ?? sent.Mills)
                 : null;
         }
 

@@ -118,7 +118,7 @@ public static class PreBolusSplit
         if (CarbsAt(treatment) is not { } carbsAt || mealIdOf(treatment) is not { } mealId)
             return [treatment];
 
-        treatment.SentAs = (treatment.Mills, treatment.Notes);
+        (treatment.MillsBeforeSplit, treatment.NotesBeforeSplit) = (treatment.Mills, treatment.Notes);
         if (!KeepsBolus(treatment))
         {
             treatment.Mills = carbsAt;
