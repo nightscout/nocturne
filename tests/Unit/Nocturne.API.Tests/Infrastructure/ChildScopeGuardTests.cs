@@ -141,6 +141,10 @@ public class ChildScopeGuardTests
         "src/API/Nocturne.API/Services/V4/TreatmentDecomposer.cs: TreatmentDecomposer.DropAbsentAsync",
         "src/API/Nocturne.API/Services/Treatments/TreatmentService.cs: TreatmentService.ReplaceHiddenSameEventAsync",
 
+        // What the clamp hides of a treatment another write overlapped goes into the document upstream holds, and never into
+        // the answer.
+        "src/API/Nocturne.API/Services/Treatments/TreatmentService.cs: TreatmentService.ReadingForUpstreamAsync",
+
         // Reads what every client of the tenant holds around rows a history-clamped caller deletes or restores, to
         // send them the difference; the caller is answered nothing of it.
         "src/API/Nocturne.API/Services/Treatments/ServedRowChanges.cs: ServedRowChanges.ReadAsync",

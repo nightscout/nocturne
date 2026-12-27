@@ -68,9 +68,7 @@ public class TreatmentsController : BaseV3Controller<Treatment>
         var parameters = ParseV3QueryParameters();
 
         // Convert V3 filter criteria (field$op=value) to MongoDB-style JSON query
-        var findQuery =
-            ConvertFilterCriteriaToFindQuery(parameters.FilterCriteria)
-            ?? ConvertV3FilterToV1Find(parameters.Filter);
+        var findQuery = FindOf(parameters);
 
         var treatments = await _treatmentService.QueryTreatmentsAsync(
             new TreatmentQuery
@@ -171,6 +169,7 @@ public class TreatmentsController : BaseV3Controller<Treatment>
         }
 
         var sent = await SentBodyAsync(cancellationToken);
+        UnreadDoseFields.KeepSent(treatment, sent);
         treatment.Id = NightscoutJsonBody.IdentifierOf(sent) ?? treatment.Id;
         var existingTreatment = await FindStoredAsync(treatment, cancellationToken);
         if (existingTreatment is null && treatment.Id is { Length: > 0 } named
@@ -255,6 +254,7 @@ public class TreatmentsController : BaseV3Controller<Treatment>
     [ProducesResponseType(typeof(V3ErrorResponse), 400)]
     [ProducesResponseType(500)]
     [ErrorEnvelope]
+    [BufferRequestBody]
     public async Task<ActionResult<Treatment[]>> CreateTreatments(
         [FromBody] Treatment[] treatments,
         CancellationToken cancellationToken = default
@@ -283,6 +283,9 @@ public class TreatmentsController : BaseV3Controller<Treatment>
                 "Bulk operations are limited to 1000 treatments per request"
             );
         }
+
+        foreach (var (treatment, sent) in treatments.Zip((await SentBodyAsync(cancellationToken)).EnumerateArray()))
+            UnreadDoseFields.KeepSent(treatment, sent);
 
         // Process all treatments
         var processedTreatments = treatments
@@ -348,6 +351,7 @@ public class TreatmentsController : BaseV3Controller<Treatment>
             if (EmptyBodyRefusal(sent) is { } empty)
                 return empty;
 
+            UnreadDoseFields.KeepSent(treatment, sent);
             id = await ReplacedTreatmentId.OfAsync(
                 _treatmentService, id, NightscoutJsonBody.IdentifierOf(sent) ?? treatment.Id, cancellationToken);
             var stored = await _treatmentService.GetTreatmentToEditAsync(id, cancellationToken);
@@ -439,10 +443,31 @@ public class TreatmentsController : BaseV3Controller<Treatment>
     [ErrorEnvelope]
     public Task<ActionResult> GetTreatmentHistory(
         long lastModified,
-        [FromQuery] int limit = 1000,
+        [FromQuery] int limit = MaxLimit,
         CancellationToken cancellationToken = default
-    )
-        =>
+    ) => HistoryAsync(lastModified, limit, cancellationToken);
+
+    /// <summary>
+    /// Get treatments written or deleted at or after the time in the <c>Last-Modified</c> request header, cut to the
+    /// whole second. The answer is that of the form with the time in the path.
+    /// </summary>
+    /// <param name="limit">Maximum number of treatments to return (1-1000, default 1000).</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <response code="200">Changes at or after the given time.</response>
+    /// <response code="400">The header is missing or holds no time.</response>
+    [HttpGet("history")]
+    [NightscoutEndpoint("/api/v3/treatments/history")]
+    [ProducesResponseType(typeof(object), 200)]
+    [ProducesResponseType(typeof(V3ErrorResponse), 400)]
+    [ProducesResponseType(500)]
+    [RequireScope(Scope.TreatmentsRead)]
+    [ErrorEnvelope]
+    public Task<ActionResult> GetTreatmentHistorySinceHeader(
+        [FromQuery] int limit = MaxLimit,
+        CancellationToken cancellationToken = default
+    ) => HistoryAsync(lastModified: null, limit, cancellationToken);
+
+    private Task<ActionResult> HistoryAsync(long? lastModified, int limit, CancellationToken cancellationToken) =>
         CreateV3ClockHistoryResponseAsync(
             "treatment",
             lastModified,
@@ -494,6 +519,9 @@ public class TreatmentsController : BaseV3Controller<Treatment>
 
         if (await _treatmentService.GetTreatmentToEditAsync(id, cancellationToken) is not { } stored)
             return await TreatmentMissingAsync(id, cancellationToken);
+
+        if (patchData.ValueKind == JsonValueKind.Object && patchData.TryGetProperty("eventType", out var sentType) && sentType.ValueKind == JsonValueKind.String)
+            stored = await UploadBesideDoseAsync(stored, sentType.GetString(), cancellationToken) ?? stored;
 
         if (UnwrittenUpdateAnswer(
                 V3Collection.Treatments, patchData, ToV3Document(stored, stored.Id), id, replace: false) is { } answer)

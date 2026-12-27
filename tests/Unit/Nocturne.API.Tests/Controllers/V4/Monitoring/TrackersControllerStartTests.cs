@@ -15,6 +15,7 @@ using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
+using Nocturne.Infrastructure.Data.Abstractions;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.V4;
 using Nocturne.Tests.Shared.Infrastructure;
@@ -59,6 +60,7 @@ public class TrackersControllerStartTests
         var controller = new TrackersController(
             new TrackerService(
                 _repository.Object,
+                Mock.Of<ITrackerConsumableLock>(),
                 _broadcast.Object,
                 Mock.Of<ITrackerAlertRuleSyncService>(),
                 Mock.Of<IAlertRepository>(),

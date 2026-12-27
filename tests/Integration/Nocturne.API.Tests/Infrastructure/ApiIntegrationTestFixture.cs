@@ -452,6 +452,7 @@ public class ApiIntegrationTestFixture : IAsyncLifetime
         "aid_configurations",
         "notes",
         "rejected_uploads",
+        "connector_unread_records",
         "report_specs",
         "goal_events",
         "goals",

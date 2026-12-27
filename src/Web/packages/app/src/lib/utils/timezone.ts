@@ -24,9 +24,14 @@ export function localDayEnd(dateStr: string): Date {
   return new Date(nextDay.getTime() - 1);
 }
 
-/** The offset of the browser's zone at an instant, in minutes east of UTC, as a v4 `utcOffset` is. */
-export function utcOffsetAt(mills: number): number {
-  return -new Date(mills).getTimezoneOffset();
+/**
+ * The offset of `timeZone` at an instant, or of the browser's zone when absent, in minutes east of
+ * UTC, as a v4 `utcOffset` is.
+ */
+export function utcOffsetAt(mills: number, timeZone?: string): number {
+  return timeZone === undefined
+    ? -new Date(mills).getTimezoneOffset()
+    : fromAbsolute(mills, timeZone).offset / 60_000;
 }
 
 /**
@@ -65,8 +70,13 @@ export function keepSameClock(a: string, b: string, at: Date = new Date()): bool
 }
 
 /** Local calendar date (`YYYY-MM-DD`) of an instant in `timeZone`. */
-function tzDateStr(timeZone: string, at: Date): string {
+function tzDateStr(timeZone: string | undefined, at: Date): string {
   return new Intl.DateTimeFormat("en-CA", { timeZone }).format(at);
+}
+
+/** Whether an instant is on the current day of `timeZone`, or of the viewer when absent. */
+export function isToday(at: Date, timeZone?: string): boolean {
+  return tzDateStr(timeZone, at) === tzDateStr(timeZone, new Date());
 }
 
 /**

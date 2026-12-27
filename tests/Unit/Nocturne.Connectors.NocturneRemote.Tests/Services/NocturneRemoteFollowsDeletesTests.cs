@@ -1222,9 +1222,6 @@ public class NocturneRemoteFollowsDeletesTests
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             var uri = request.RequestUri!;
-            if (uri.AbsolutePath is NocturneRemoteConstants.PatientInsulins or NocturneRemoteConstants.PatientDevices)
-                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = Json("[]") });
-
             if (uri.AbsolutePath != endpoint && uri.AbsolutePath.StartsWith(endpoint + "/", StringComparison.Ordinal))
             {
                 var id = uri.AbsolutePath[(endpoint.Length + 1)..];

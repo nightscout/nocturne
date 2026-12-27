@@ -109,6 +109,11 @@ export function notificationTypeCopy(): Record<InAppNotificationType, Notificati
       name: "Disk almost full",
       description: "The disk that holds the database has less than 2 GB free.",
     },
+    [InAppNotificationType.ConnectorInsulinUnread]: {
+      name: "Dose or basal program not read",
+      description:
+        "A connector could not read a dose of the last 24 hours, or the active basal program.",
+    },
     [InAppNotificationType.DataRejectedUploads]: {
       name: "Uploads not stored",
       description: "An uploader sent a record that Nocturne could not store.",

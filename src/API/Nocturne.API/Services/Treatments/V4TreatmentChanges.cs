@@ -49,8 +49,8 @@ internal sealed class V4TreatmentChanges(
     public IReadOnlySet<Guid>? Touched { get; init; }
 
     /// <summary>
-    /// Whether an upload took the <see cref="Deleted"/> rows back, which says nothing of a copy another source sent: a
-    /// dose one still reports stays upstream.
+    /// Whether an app or a connector took the <see cref="Deleted"/> rows back, which says nothing of a copy another source
+    /// sent: a record one still reports stays upstream.
     /// </summary>
     public bool AreTakenBack { get; init; }
 
@@ -59,6 +59,18 @@ internal sealed class V4TreatmentChanges(
     /// and gives upstream nothing new.
     /// </summary>
     public bool OnlySent { get; init; }
+
+    /// <summary>
+    /// The documents that had stayed for a <see cref="Written"/> row before a connector changed it, which its own takes the
+    /// place of (<see cref="IWriteBackSentRecords.GetStayedDocumentsAsync"/>).
+    /// </summary>
+    public IReadOnlyDictionary<Guid, IReadOnlyList<SentDocument>> Stayed { get; init; } = new Dictionary<Guid, IReadOnlyList<SentDocument>>();
+
+    /// <summary>
+    /// The rows stored under the key of a document while it was removed, which may have taken their new one: they are sent
+    /// whatever else says that they stay here.
+    /// </summary>
+    public ConcurrentDictionary<Guid, byte> StoredAgain { get; } = new();
 
     /// <summary>Whether a connector stored the record, other than the Nightscout one, whose records upstream holds itself.</summary>
     public static bool IsOfAConnector(string? dataSource) =>
@@ -104,7 +116,7 @@ internal sealed class V4TreatmentChanges(
     }
 
     /// <summary>
-    /// Sends that an upload took back <paramref name="rows"/>, a bolus and what was deleted with it: the documents
+    /// Sends that an app took back <paramref name="rows"/>, records and what was deleted with them: the documents
     /// write-back sent of them go, and carbs that stay get one of their own. As <see cref="SendMealsAsync"/>, it is not
     /// bounded in time: what the upload sends next may take the place of what goes.
     /// </summary>
@@ -116,14 +128,24 @@ internal sealed class V4TreatmentChanges(
         return takenBack.SendApartAsync();
     }
 
-    /// <inheritdoc cref="ITreatmentService.SendChangedByConnectorAsync"/>
+    /// <summary>Sends what <see cref="ITreatmentService.ChangingByConnectorAsync"/> changed.</summary>
     public Task SendChangedByConnectorAsync(
-        IReadOnlyCollection<IV4Record> changed, IReadOnlyCollection<IV4Record> deleted)
+        IReadOnlyCollection<IV4Record> changed, IReadOnlyDictionary<Guid, IReadOnlyList<SentDocument>> stayed)
     {
-        var changes = new V4TreatmentChanges(scopes, tenant, logger) { OnlySent = true };
+        var changes = new V4TreatmentChanges(scopes, tenant, logger) { OnlySent = true, Stayed = stayed };
         foreach (var row in changed.Select(RowOf).OfType<Row>())
             changes.Written[row.Id] = row;
-        foreach (var row in deleted.Select(RowOf).OfType<Row>())
+        return changes.IsEmpty ? Task.CompletedTask : changes.SendApartAsync();
+    }
+
+    /// <summary>
+    /// Sends that a connector deleted <paramref name="rows"/>, which takes back what its source reported, as
+    /// <see cref="SendTakenBackAsync"/> does for an app.
+    /// </summary>
+    public Task SendDeletedByConnectorAsync(IReadOnlyCollection<Row> rows)
+    {
+        var changes = new V4TreatmentChanges(scopes, tenant, logger) { OnlySent = true, AreTakenBack = true };
+        foreach (var row in rows)
             changes.Deleted[row.Id] = row;
         return changes.IsEmpty ? Task.CompletedTask : changes.SendApartAsync();
     }
@@ -168,12 +190,20 @@ internal sealed class V4TreatmentChanges(
 
             foreach (var row in change.Updated.Select(RowOf).OfType<Row>())
                 Written[row.Id] = row;
-            foreach (var row in change.Deleted.Select(RowOf).OfType<Row>())
+            foreach (var row in change.Deleted.Select(DeletedRowOf).OfType<Row>())
                 Deleted[row.Id] = row;
         }
 
         return Task.CompletedTask;
     }
+
+    /// <summary>
+    /// <see cref="RowOf"/>, or the row of a profile switch v1 and v3 served, whose document goes with it. A write of one
+    /// through V4 is not sent, so it has none there.
+    /// </summary>
+    public static Row? DeletedRowOf(object record) => record is ProfileActivation { LegacyId: { Length: > 0 } legacyId } activation
+        ? new(typeof(ProfileActivation), activation.Id, activation.Mills, legacyId, legacyId, activation.CorrelationId, activation.DataSource, activation)
+        : RowOf(record);
 
     public static Row? RowOf(object record) => record switch
     {

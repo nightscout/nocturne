@@ -9,7 +9,12 @@ import {
   ALERT_SETTING_OPTIONS,
   TIGHT_ALERT_SETTING_OPTIONS,
 } from "#lib/test-stubs/alert-setting-options.js";
-import { remoteCommand, remoteQuery } from "#lib/test-stubs/remote-resource.js";
+import {
+  pendingQuery,
+  remoteCommand,
+  remoteQuery,
+  remoteQueryError,
+} from "#lib/test-stubs/remote-resource.js";
 
 const RULE_ID = "11111111-1111-1111-1111-111111111111";
 const OTHER_RULE_ID = "22222222-2222-2222-2222-222222222222";
@@ -45,6 +50,7 @@ const openStates = new (class {
   current = $state.raw<unknown[]>([]);
 })();
 let history = { items: [] as unknown[], totalCount: 0 };
+let unreadHistory: unknown;
 
 const refusal = vi.hoisted(() => ({
   error: new Error("network down") as unknown,
@@ -91,7 +97,7 @@ vi.mock("#lib/api/generated/stateSpans.generated.remote.js", () => ({
 }));
 
 vi.mock("#lib/api/generated/alerts.generated.remote.js", () => ({
-  getAlertHistory: () => remoteQuery(() => history),
+  getAlertHistory: () => unreadHistory ?? remoteQuery(() => history),
 }));
 
 vi.mock("#lib/api/generated/alertReplays.generated.remote.js", () => ({
@@ -1269,6 +1275,31 @@ describe("alert rule editor", () => {
       await vi.waitFor(() => expect(saved).toHaveBeenCalledOnce());
       await expect.element(warning()).not.toBeInTheDocument();
     });
+  });
+});
+
+describe("past alerts that are not read", () => {
+  beforeEach(() => openRule(RULE_ID));
+  afterEach(() => {
+    unreadHistory = undefined;
+  });
+
+  it("does not say that it is empty while it loads", async () => {
+    unreadHistory = pendingQuery();
+    await render(RuleEditorPage, {});
+
+    await expect.element(page.getByRole("status", { name: "Loading" }).first()).toBeVisible();
+    expect(page.getByText("This alert has not started yet").elements()).toHaveLength(0);
+  });
+
+  it("says that it could not be read after a failure", async () => {
+    unreadHistory = remoteQueryError(new Error("no answer"));
+    await render(RuleEditorPage, {});
+
+    await expect
+      .element(page.getByText("Could not load the past alerts. Reload the page to try again."))
+      .toBeVisible();
+    expect(page.getByText("This alert has not started yet").elements()).toHaveLength(0);
   });
 });
 

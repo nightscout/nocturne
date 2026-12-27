@@ -9,6 +9,7 @@
     type Connection,
     type ConnectionCredential,
     type ConnectionStream,
+    type ConnectorUnreadRecordsDto,
   } from "@nocturne/api-client";
   import { revoke as revokeAppGrant } from "#lib/api/generated/connectedApps.generated.remote.js";
   import {
@@ -51,6 +52,7 @@
   import TypesNotPermittedNote from "./TypesNotPermittedNote.svelte";
   import DeleteRecordsConfirmDialog from "./DeleteRecordsConfirmDialog.svelte";
   import SyncRunningNote from "./SyncRunningNote.svelte";
+  import UnreadRecordsNote from "./UnreadRecordsNote.svelte";
   import { plural } from "#lib/utils/plural.js";
 
   let {
@@ -65,6 +67,7 @@
     manualSyncRunning = false,
     supportsManualSync = true,
     signInRequired = false,
+    unread,
     onQuickSync,
     onConnectorDetails,
     onDeleteStream,
@@ -88,6 +91,8 @@
      * do.
      */
     signInRequired?: boolean;
+    /** What the connector could not read, when it has such a note. */
+    unread?: ConnectorUnreadRecordsDto;
     onQuickSync: (connectorId: string) => void;
     /** Opens the connector's health and date-range sync. Absent while its status is not loaded. */
     onConnectorDetails?: () => void;
@@ -343,6 +348,10 @@
       </Dialog.Header>
 
       <div class="-mx-6 min-h-0 flex-1 space-y-6 overflow-y-auto px-6">
+        {#if unread && connection.connectorId}
+          <UnreadRecordsNote connectorId={connection.connectorId} {unread} canDismiss={canSetUp} />
+        {/if}
+
         {#if connection.status === ConnectionStatus.Error || connection.clientUri}
           <div class="space-y-2">
             {#if connection.status === ConnectionStatus.Error}

@@ -50,11 +50,13 @@
   import ReadFailed from "#lib/components/shared/ReadFailed.svelte";
   import { recordMills } from "#lib/constants/entry-categories.js";
   import { entryCategoryName } from "#lib/constants/entry-category-labels.svelte.js";
+  import { getRecordZone } from "#lib/hooks/record-zone.svelte.js";
   import { tryGetRealtimeStore } from "#lib/stores/realtime-store.svelte.js";
   import { recordValue } from "#lib/utils/entry-summary.svelte.js";
   import { formatInsulinDisplay, formatMediumDateTime } from "#lib/utils/formatting.js";
 
   const realtimeStore = tryGetRealtimeStore();
+  const zone = getRecordZone();
   const kinds = $derived(restorableKinds());
 
   let filter = $state<RestorableKind | "all">("all");
@@ -101,7 +103,7 @@
   }
 
   function deletedText({ deletedAt, deletedBy, deletedByName }: DeletedTreatment): string {
-    const time = formatMediumDateTime(deletedAt);
+    const time = formatMediumDateTime(deletedAt, zone.current);
     if (deletedByName) return `Deleted ${time} by ${deletedByName}`;
     if (deletedBy === TreatmentDeleter.App) return `Deleted ${time} by an app`;
     if (deletedBy === TreatmentDeleter.Person) return `Deleted ${time} by a person`;
@@ -167,7 +169,7 @@
           <li class="flex items-center justify-between gap-3 py-3">
             <div class="min-w-0">
               <p class="text-sm font-medium break-words">{kindName(entry.kind)} · {value}</p>
-              <p class="text-sm text-muted-foreground">{formatMediumDateTime(at)}</p>
+              <p class="text-sm text-muted-foreground">{formatMediumDateTime(at, zone.current)}</p>
               <p class="text-xs text-muted-foreground">{deletedText(record)}</p>
             </div>
             <Button

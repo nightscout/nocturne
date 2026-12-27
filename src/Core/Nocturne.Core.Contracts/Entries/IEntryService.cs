@@ -34,7 +34,8 @@ public interface IEntryService
 
     /// <summary>
     /// The entry an upload stored under <paramref name="id"/>, as its own reading holds it, or null. When two sources
-    /// report one reading, <see cref="GetEntryByIdAsync"/> can serve the id with the other source's values.
+    /// report one reading, <see cref="GetEntryByIdAsync"/> can serve the id with the other source's values. It serves no
+    /// reading the sensor marked as not glucose, and this reads one too.
     /// It does not find an entry by the ObjectId a text id is served as, since that lookup hashes every stored id
     /// (<see cref="SettleServedIdsAsync"/>).
     /// </summary>

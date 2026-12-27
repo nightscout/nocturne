@@ -50,6 +50,7 @@ public class NotificationBellTests
         [InAppNotificationType.ConnectorDeviceClockDeviation] = (null, false, true),
         [InAppNotificationType.ConnectorDeclaredZoneChanged] = (null, false, true),
         [InAppNotificationType.ConnectorSourceEnding] = (null, false, true),
+        [InAppNotificationType.ConnectorInsulinUnread] = (null, false, true),
     };
 
     private static readonly NotificationTemplateRegistry Templates = new NotificationTemplateRegistry().AddBuiltInTemplates();

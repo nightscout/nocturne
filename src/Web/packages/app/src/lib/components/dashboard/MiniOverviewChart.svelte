@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { getRecordZone } from "#lib/hooks/record-zone.svelte.js";
   import { DEFAULT_CHART_COLOR_MODE } from "#lib/stores/chart-defaults.js";
   import {
     Chart,
@@ -23,13 +24,16 @@
     formatWeekdayDate,
     hourLabel,
   } from "#lib/utils/formatting.js";
+  import { isToday } from "#lib/utils/timezone.js";
   import {
+    clockTicks,
     distinctRangeStops,
     dotScale,
     getGlucoseColor,
     glucoseColoring,
     isDrawn,
     loneRunPoints,
+    startsDay,
     withRunBreaks,
     type ForecastLinePoint,
     type GlucoseThresholds,
@@ -109,6 +113,8 @@
     variant = "default",
   }: Props = $props();
 
+  const zone = getRecordZone();
+
   // The server draws nothing here without a width, so the strip can wait until the page is live.
   let drawn = $state(isHydrated());
   onMount(() => (drawn ? undefined : afterHydration(() => (drawn = true))));
@@ -154,7 +160,9 @@
   // Past midnight a tick names the day, as Nightscout's context axis does.
   function nightscoutTickLabel(v: unknown): string {
     if (!(v instanceof Date)) return String(v);
-    return v.getHours() === 0 && v.getMinutes() === 0 ? formatWeekdayDate(v) : hourLabel(v);
+    return startsDay(v, zone.current)
+      ? formatWeekdayDate(v, zone.current)
+      : hourLabel(v, zone.current);
   }
 
   /** The radius, in pixels, of a reading in a run too short for a line. */
@@ -175,12 +183,10 @@
 
   // Format date for longer displays
   function formatDateTime(date: Date): string {
-    const now = new Date();
-    const isToday = date.toDateString() === now.toDateString();
-    if (isToday) {
-      return time(date);
-    }
-    return formatDateTimeCompact(date);
+    const timeZone = zone.current;
+    return isToday(date, timeZone)
+      ? time(date, { timeZone })
+      : formatDateTimeCompact(date, timeZone);
   }
 
   // layerchart 2.x brush events carry the BrushState; its x domain holds the
@@ -358,9 +364,15 @@
               <!-- X axis -->
               <Axis
                 placement="bottom"
-                ticks={nightscout ? 6 : 4}
+                ticks={(scale: Parameters<typeof clockTicks>[0]) =>
+                  clockTicks(scale, nightscout ? 6 : 4, zone.current)
+                }
                 format={(v) =>
-                  nightscout ? nightscoutTickLabel(v) : v instanceof Date ? time(v) : String(v)
+                  nightscout
+                    ? nightscoutTickLabel(v)
+                    : v instanceof Date
+                      ? time(v, { timeZone: zone.current })
+                      : String(v)
                 }
                 tickOcclusion={nightscout}
                 tickLabelProps={

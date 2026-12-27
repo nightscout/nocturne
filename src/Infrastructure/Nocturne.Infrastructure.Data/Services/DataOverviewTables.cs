@@ -9,7 +9,7 @@ namespace Nocturne.Infrastructure.Data.Services;
 /// per-day-count surfaces need.
 /// </summary>
 /// <seealso cref="DataOverviewTables"/>
-public interface IDataOverviewTable
+internal interface IDataOverviewTable
 {
     string CountsKey { get; }
 
@@ -120,7 +120,7 @@ internal sealed class DataOverviewTable<TEntity>(
 /// Every table the data overview aggregates (<see cref="V4RecordTables.Overview"/>), driving its year
 /// range, its data-source list and its per-day counts.
 /// </summary>
-public static class DataOverviewTables
+internal static class DataOverviewTables
 {
     public static readonly IReadOnlyList<IDataOverviewTable> All =
     [

@@ -7,7 +7,7 @@
   import * as Collapsible from "#lib/components/ui/collapsible/index.js";
   import { Checkbox } from "#lib/components/ui/checkbox/index.js";
   import { Label } from "#lib/components/ui/label/index.js";
-  import { EmptyState } from "#lib/components/shared/index.js";
+  import { EmptyState, ReadFailed, ReadPending } from "#lib/components/shared/index.js";
   import PermissionCategorySelector from "#lib/components/rbac/PermissionCategorySelector.svelte";
   import Loader2 from "@lucide/svelte/icons/loader-circle";
   import CheckCircle2 from "@lucide/svelte/icons/circle-check";
@@ -122,7 +122,11 @@
 
   <MessageBanner message={message.current} />
 
-  {#if requests.length === 0}
+  {#if requestsQuery.current === undefined && requestsQuery.error}
+    <ReadFailed message="Could not load the access requests. Reload the page to try again." />
+  {:else if requestsQuery.current === undefined}
+    <ReadPending />
+  {:else if requests.length === 0}
     <EmptyState
       art="people-group"
       variant="card"

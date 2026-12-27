@@ -9,6 +9,7 @@ using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
+using Nocturne.Infrastructure.Data.Services;
 
 namespace Nocturne.API.Tests.Services.Treatments;
 
@@ -48,9 +49,15 @@ public class ClampedResendKeptIdsTests
         events
             .Setup(e => e.OnUpdatedAsync(It.IsAny<Treatment>(), It.IsAny<CancellationToken>()))
             .Callback((Treatment t, CancellationToken _) => announced.Add(JsonSerializer.Serialize(t)));
-        var services = new ServiceCollection()
-            .AddSingleton(Mock.Of<ICategoryReadContext>(c => c.IsHistoryClamped == clamped))
+        await using var provider = new ServiceCollection()
+            .AddScoped<ICategoryReadContext>(_ => new CategoryReadContext())
+            .AddSingleton(Mock.Of<ITenantAccessor>())
+            .AddSingleton(store.Object)
             .BuildServiceProvider();
+        await using var scope = provider.CreateAsyncScope();
+        var services = scope.ServiceProvider;
+        if (clamped)
+            services.GetRequiredService<ICategoryReadContext>().ClampMemberHistory();
         var service = new TreatmentService(
             store.Object, decomposer.Object, Mock.Of<ITreatmentCache>(), events.Object, NullLogger<TreatmentService>.Instance,
             new DocumentProcessingService(TimeProvider.System, NullLogger<DocumentProcessingService>.Instance), services: services);
