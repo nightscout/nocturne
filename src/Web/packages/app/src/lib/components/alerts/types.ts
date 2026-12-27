@@ -1419,9 +1419,9 @@ export interface ChannelDef extends ChannelState {
   /** Signing secret typed into the webhook editor. Write-only; never read back. */
   secret?: string;
   /**
-   * Whether the server holds a signing secret for the stored address. Cleared by the editor's remove
-   * action, which is what distinguishes "keep the secret I was never shown" from "there should be no
-   * secret". See {@link keepsStoredSecret}.
+   * Whether the server holds a signing secret for the stored address. Cleared by the editor's
+   * remove action, which is what distinguishes "keep the secret I was never shown" from "there
+   * should be no secret". See {@link keepsStoredSecret}.
    */
   hasSecret?: boolean;
   /** The lowest escalation level a send goes to this channel at; 0 or unset for every send. */

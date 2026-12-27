@@ -592,7 +592,12 @@ describe("alerts guided page", () => {
       const pending = {
         ...sentTest,
         deliveries: [
-          { id: "delivery-1", channelType: ChannelType.DiscordChannel, status: "pending" },
+          {
+            id: "delivery-1",
+            channelType: ChannelType.DiscordChannel,
+            status: "pending",
+            deliversWhileClosed: true,
+          },
         ],
       };
       const yes = () => page.getByRole("button", { name: "Yes" });

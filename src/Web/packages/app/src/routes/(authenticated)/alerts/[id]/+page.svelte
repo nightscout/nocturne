@@ -130,7 +130,13 @@
   // As text, so that no edit in the editor can reach it.
   let savedBody = $state<string | null>(null);
   let savedEnabled = $state(true);
-  const isDirty = $derived(savedBody === null || JSON.stringify(buildBody(editor)) !== savedBody);
+  // A stored channel that is removed and added again sends the same body, but only the answer to a
+  // save says whether it has stopped.
+  const isDirty = $derived(
+    savedBody === null ||
+      JSON.stringify(buildBody(editor)) !== savedBody ||
+      editor.channels.some((c) => c.id === undefined)
+  );
 
   // Queries — fire on the server during SSR, results land in cache for hydration.
   const rulesQuery = getRules();

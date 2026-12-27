@@ -844,6 +844,7 @@ describe("buildBody webhook secret", () => {
       {
         channelType: ChannelType.Webhook,
         destination: "https://receiver.example.com/hook",
+        storedDestination: "https://receiver.example.com/hook",
         destinationLabel: "",
         ...over,
       },
