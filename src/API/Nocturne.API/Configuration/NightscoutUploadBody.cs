@@ -78,8 +78,20 @@ public static class NightscoutUploadBody
             MarkUnreadDoses(document, treatment);
             UnreadDoseFields.KeepSent(treatment, document);
         }
+        if (read is ProcessableDocumentBase { Mills: 0 } undated)
+            undated.Mills = OutOfRangeTime(document);
         return read;
     }
+
+    private static readonly string[] TextTimes = ["created_at", "eventTime", "dateString"];
+
+    /// <summary>
+    /// The number a text field of time holds when no date can hold it, or 0. As text it would read as no time, which
+    /// dates the record now, where the write must refuse it (<see cref="RepresentableInstant"/>).
+    /// </summary>
+    private static long OutOfRangeTime(JsonElement document) =>
+        TextTimes.Select(field => document.TryGetProperty(field, out var sent) ? RepresentableInstant.OutOfRange(sent) : null)
+            .FirstOrDefault(mills => mills is not null) ?? 0;
 
     /// <summary>
     /// Marks the doses of a treatment that cannot be read. A temp basal is marked on its rate alone

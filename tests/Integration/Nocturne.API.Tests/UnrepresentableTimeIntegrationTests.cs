@@ -6,6 +6,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Nocturne.API.Tests.Integration.Infrastructure;
 using Nocturne.Connectors.Core.Interfaces;
+using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
@@ -192,6 +193,38 @@ public class UnrepresentableTimeIntegrationTests(ApiIntegrationTestFixture fixtu
     }
 
     [Fact]
+    public async Task A_replace_of_a_stored_dose_leaves_it_as_it_was()
+    {
+        const string id = "65f0000000000000000000e1";
+        await SendAsync(HttpMethod.Post, "/api/v3/treatments", With(Dose("date", Good), "identifier", id), HttpStatusCode.Created);
+
+        var refused = Dose("mills", Bad);
+        refused["identifier"] = id;
+        refused["date"] = Good;
+        refused["insulin"] = 9;
+        await SendAsync(HttpMethod.Post, "/api/v3/treatments", refused, HttpStatusCode.BadRequest);
+        await SendAsync(HttpMethod.Put, $"/api/v3/treatments/{id}", refused.DeepClone(), HttpStatusCode.BadRequest);
+        var echo = await SendAsync(HttpMethod.Put, "/api/v1/treatments", With(Dose("mills", Bad), "_id", id), HttpStatusCode.OK);
+
+        echo!["nocturneError"]!.GetValue<string>().Should().Be(RepresentableInstant.Message);
+        await ShouldHoldAsync<BolusEntity>(Good);
+        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        (await db.Set<BolusEntity>().Select(b => b.Insulin).SingleAsync()).Should().Be(2);
+    }
+
+    [Theory]
+    [InlineData("created_at")]
+    [InlineData("eventTime")]
+    public async Task A_v1_dose_with_a_number_no_date_can_hold_as_its_text_time_is_not_dated_now(string field)
+    {
+        var echo = await SendAsync(HttpMethod.Post, "/api/v1/treatments", new JsonArray(
+            Dose(field, Bad), Dose(field, -Bad), Dose(field, Good)), HttpStatusCode.OK);
+
+        ReasonsIn(echo).Should().Equal(RepresentableInstant.Message, RepresentableInstant.Message, null);
+        await ShouldHoldAsync<BolusEntity>(Good);
+    }
+
+    [Fact]
     public async Task A_v3_bulk_create_stores_the_others()
     {
         ReasonsIn(await SendAsync(HttpMethod.Post, "/api/v3/entries/bulk", new JsonArray(
@@ -204,20 +237,23 @@ public class UnrepresentableTimeIntegrationTests(ApiIntegrationTestFixture fixtu
     }
 
     [Theory]
-    [InlineData("entries")]
-    [InlineData("treatments")]
-    [InlineData("devicestatus")]
-    [InlineData("profile")]
-    public async Task A_socket_add_stores_nothing(string collection)
+    [InlineData("entries", "date")]
+    [InlineData("treatments", "mills")]
+    [InlineData("treatments", "date")]
+    [InlineData("devicestatus", "mills")]
+    [InlineData("devicestatus", "date")]
+    [InlineData("profile", "mills")]
+    [InlineData("profile", "date")]
+    public async Task A_socket_add_stores_nothing(string collection, string field)
     {
         foreach (var time in new[] { Bad, -Bad })
         {
             var data = collection switch
             {
                 "entries" => Entry(time),
-                "treatments" => Dose("mills", time),
-                "devicestatus" => Status("mills", time),
-                _ => ProfileAt("mills", time),
+                "treatments" => Dose(field, time),
+                "devicestatus" => Status(field, time),
+                _ => ProfileAt(field, time),
             };
             await SendAsync(HttpMethod.Post, "/api/v4/legacy-socket", new JsonObject
             {
@@ -288,6 +324,9 @@ public class UnrepresentableTimeIntegrationTests(ApiIntegrationTestFixture fixtu
         {
             (await sp.GetRequiredService<IMetadataPublisher>().PublishProfilesAsync(
                 [Copied("1", Bad), Copied("2", Good)], "test-connector", WriteOrigin.Live)).Should().BeTrue();
+            using (NightscoutPull.Begin())
+                (await sp.GetRequiredService<ITreatmentPublisher>().PublishTreatmentsAsync(
+                    [Bolus(Bad), Bolus(Good + 1000)], "test-connector", WriteOrigin.Live)).Should().BeTrue();
             (await sp.GetRequiredService<ITreatmentService>().ImportTreatmentsAsync([Bolus(Bad), Bolus(Good)]))
                 .RefusedAlone.Should().Be(1);
             return true;
@@ -296,6 +335,6 @@ public class UnrepresentableTimeIntegrationTests(ApiIntegrationTestFixture fixtu
         await using var db = Fixture.CreateDbContext(Fixture.TenantId);
         (await db.Set<TherapySettingsEntity>().Select(t => t.LegacyId).ToListAsync())
             .Should().ContainSingle().Which.Should().StartWith("65f0000000000000000000d2");
-        await ShouldHoldAsync<BolusEntity>(Good);
+        await ShouldHoldAsync<BolusEntity>(Good, Good + 1000);
     }
 }

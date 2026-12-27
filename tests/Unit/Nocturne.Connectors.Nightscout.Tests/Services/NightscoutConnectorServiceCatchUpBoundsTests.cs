@@ -144,6 +144,22 @@ public class NightscoutConnectorServiceCatchUpBoundsTests
             "the crawl starts at the newest stored reading, not at the start of the source");
     }
 
+    [Fact]
+    public async Task SyncDataAsync_AnEntryWithATimeNoDateCanHold_DoesNotStopTheCrawl()
+    {
+        var good = new DateTime(2026, 5, 1, 0, 0, 0, DateTimeKind.Utc).ToMills();
+        var handler = new CollectingHandler().SeedBody("entries",
+            $$"""[{"_id":"a","type":"sgv","sgv":120,"date":{{good * 1000}}},{"_id":"b","type":"sgv","sgv":120,"date":{{good}}}]""");
+        var published = new List<long>();
+        var service = NewService(handler, watermarks: null, publishedEntries: published);
+
+        var result = await service.SyncDataAsync(
+            new SyncRequest { DataTypes = [SyncDataType.Glucose] }, NewConfig(), CancellationToken.None);
+
+        result.Success.Should().BeTrue();
+        published.Should().BeEquivalentTo([good * 1000, good], "the entry service refuses the one and records why");
+    }
+
     /// <summary>
     /// An explicit range is answered as asked, resume points and all: it is the shape a manual
     /// re-import of one window sends, and a bound widened back to the watermark re-crawls
@@ -381,9 +397,16 @@ public class NightscoutConnectorServiceCatchUpBoundsTests
         DateTime? watermarks,
         DateTime? latestGlucose = null,
         DateTime? movedTreatment = null,
-        DateTime? treatmentsReached = null)
+        DateTime? treatmentsReached = null,
+        List<long>? publishedEntries = null)
     {
         var glucose = new Mock<IGlucosePublisher>();
+        glucose
+            .Setup(p => p.PublishEntriesAsync(
+                It.IsAny<IEnumerable<Entry>>(), It.IsAny<string>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .Callback((IEnumerable<Entry> entries, string _, WriteOrigin _, CancellationToken _) =>
+                publishedEntries?.AddRange(entries.Select(e => e.Mills)))
+            .ReturnsAsync(true);
         glucose
             .Setup(p => p.GetLatestEntryTimestampAsync(It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(latestGlucose);
@@ -456,11 +479,16 @@ public class NightscoutConnectorServiceCatchUpBoundsTests
     private sealed class CollectingHandler : HttpMessageHandler
     {
         private readonly List<string> _requests = [];
-        private readonly Dictionary<string, DateTime> _seeded = [];
+        private readonly Dictionary<string, string> _seeded = [];
 
         internal CollectingHandler Seed(string collection, DateTime createdAt)
         {
-            _seeded[collection] = createdAt;
+            return SeedBody(collection, $$"""[{"_id":"seeded-{{collection}}","created_at":"{{createdAt:yyyy-MM-dd'T'HH:mm:ss.fff'Z'}}"}]""");
+        }
+
+        internal CollectingHandler SeedBody(string collection, string body)
+        {
+            _seeded[collection] = body;
             return this;
         }
 
@@ -482,11 +510,11 @@ public class NightscoutConnectorServiceCatchUpBoundsTests
             _requests.Add(Uri.UnescapeDataString(request.RequestUri!.ToString()));
 
             var body = "[]";
-            foreach (var (collection, createdAt) in _seeded)
+            foreach (var (collection, seeded) in _seeded)
             {
                 if (!request.RequestUri.AbsolutePath.EndsWith($"/{collection}.json", StringComparison.Ordinal))
                     continue;
-                body = $$"""[{"_id":"seeded-{{collection}}","created_at":"{{createdAt:yyyy-MM-dd'T'HH:mm:ss.fff'Z'}}"}]""";
+                body = seeded;
                 _seeded.Remove(collection);
                 break;
             }

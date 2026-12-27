@@ -486,6 +486,22 @@ public class RecentGlucoseAndDeviceStatusPublishTests : IDisposable
         _createdStatuses.Should().BeEmpty();
     }
 
+    [Fact]
+    public async Task A_status_whose_rewrite_is_refused_does_not_hold_back_the_next_one()
+    {
+        var publisher = StatusPublisher(["ds-refused", "ds"], ("ds-refused", "old"), ("ds", "old"));
+        _deviceStatuses
+            .Setup(d => d.RewriteFromUpstreamAsync(
+                It.Is<IReadOnlyList<DeviceStatus>>(s => s[0].Id == "ds-refused"), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new InputRefusedException(RepresentableInstant.Message));
+
+        (await publisher.PublishRecentDeviceStatusAsync([Status("ds-refused"), Status("ds")], Source, WriteOrigin.Live)).Should().Be(2);
+
+        _rewrittenStatuses.Should().Equal("ds");
+        VerifyFinishedOnce("ds-refused");
+        VerifyFinishedOnce("ds");
+    }
+
     [Theory]
     [MemberData(nameof(StoreFailureTests.StoreFailures), MemberType = typeof(StoreFailureTests))]
     public async Task A_rewrite_that_hits_a_store_failure_reports_the_failure(Exception failure)

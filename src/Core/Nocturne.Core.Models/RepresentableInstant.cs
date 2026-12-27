@@ -1,3 +1,5 @@
+using System.Text.Json;
+
 namespace Nocturne.Core.Models;
 
 /// <summary>
@@ -25,6 +27,16 @@ public static class RepresentableInstant
 
     /// <summary>The UTC instant of <paramref name="mills"/>, or null when no date can hold it.</summary>
     public static DateTime? Of(long mills) => Holds(mills) ? mills.ToUtcDateTime() : null;
+
+    /// <summary>
+    /// The JSON number <paramref name="value"/> as Unix milliseconds when no date can hold it, cut to the range of Int64,
+    /// or null for every other value.
+    /// </summary>
+    public static long? OutOfRange(JsonElement value) =>
+        value.ValueKind == JsonValueKind.Number && value.TryGetDouble(out var mills)
+        && (mills < EarliestMills || mills >= LatestMills + 1)
+            ? (long)mills
+            : null;
 
     /// <summary>The nearest time a date can hold, for a bound of a read.</summary>
     public static long Clamp(long mills) => Math.Clamp(mills, EarliestMills, LatestMills);

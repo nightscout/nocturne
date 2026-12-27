@@ -12,8 +12,8 @@ namespace Nocturne.API.Services.Uploads;
 /// The texts of an uploaded record that are longer than their column and must not be cut: an identity, which cut
 /// could make two records one, and a text that something looks up or reads whole, such as a profile name or a unit.
 /// A record that holds one is refused alone, before the write, since PostgreSQL would refuse every record beside it.
-/// So is one whose time no date can hold (<see cref="RepresentableInstant"/>), unless it deletes the record its id
-/// names, which needs no time.
+/// So is one whose time no date can hold (<see cref="RepresentableInstant"/>), unless it is a treatment, a status or
+/// a profile that deletes the record its id names, which needs no time.
 /// </summary>
 /// <remarks>
 /// The texts of a treatment are not here: its write tells which record of a batch the store refused

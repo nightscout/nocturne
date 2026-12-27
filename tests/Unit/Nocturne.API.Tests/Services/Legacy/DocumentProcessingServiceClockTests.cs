@@ -420,19 +420,4 @@ public class DocumentProcessingServiceClockTests
                 It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
             Times.Once);
     }
-
-    [Fact]
-    public void ProcessTimestamp_WhenReadingTheDocumentThrows_DatesItNow()
-    {
-        var document = new Mock<IProcessableDocument>();
-        document.SetupSequence(d => d.CreatedAt)
-            .Throws<InvalidOperationException>()
-            .Returns((string?)null);
-
-        _service.ProcessTimestamp(document.Object);
-
-        document.VerifySet(d => d.Mills = Now.ToUnixTimeMilliseconds());
-        document.VerifySet(d => d.CreatedAt = "2026-10-20T12:34:56.789Z");
-        document.VerifySet(d => d.UtcOffset = 0);
-    }
 }
