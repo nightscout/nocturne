@@ -828,6 +828,7 @@ msgstr "Update role details and permissions."
 #: src/lib/components/people/PeopleViewsManager.svelte
 #: src/lib/components/people/people-sort-text.svelte.ts
 #: src/lib/components/reports/custom/workspace/SaveControl.svelte
+#: src/lib/components/support/IssueCreatorDialog.svelte
 #: src/lib/components/trackers/TrackerEditorDialog.svelte
 #: src/lib/components/trackers/wizard/TrackerSettingsStep.svelte
 #: src/lib/forms/FormGuard.test-harness.svelte
@@ -4086,6 +4087,7 @@ msgid "Basal"
 msgstr "Basal"
 
 #: src/lib/components/dashboard/glucose-chart/chart-labels.svelte.ts
+#: src/lib/components/support/IssueCreatorDialog.svelte
 msgid "Site"
 msgstr "Site"
 
@@ -6943,13 +6945,11 @@ msgstr "Screenshot {0}"
 #~ msgid "Diagnostic Info (included automatically)"
 #~ msgstr "Diagnostic Info (included automatically)"
 
-#: src/lib/components/support/IssueCreatorDialog.svelte
-msgid "Tenant slug"
-msgstr "Tenant slug"
+#~ msgid "Tenant slug"
+#~ msgstr "Tenant slug"
 
-#: src/lib/components/support/IssueCreatorDialog.svelte
-msgid "Your instance identifier"
-msgstr "Your instance identifier"
+#~ msgid "Your instance identifier"
+#~ msgstr "Your instance identifier"
 
 #: src/lib/components/support/IssueCreatorDialog.svelte
 #: src/lib/components/support/IssueCreatorDialog.svelte
@@ -6991,6 +6991,7 @@ msgstr "Screenshots ({0})"
 #~ msgstr "Diagnostic Info"
 
 #: ../portal/src/lib/components/docs/install/CopyKeysFile.svelte
+#: src/lib/components/support/IssueCreatorDialog.svelte
 #: src/lib/components/support/IssueCreatorDialog.svelte
 #: src/routes/(authenticated)/settings/support/+page.svelte
 msgid "<0/> Copied"
@@ -14604,6 +14605,7 @@ msgstr "{0}u insulin"
 
 #: src/lib/components/alerts/channelText.svelte.ts
 #: src/lib/components/alerts/in-app-alarm/InAppAlarmContacts.svelte
+#: src/lib/components/support/IssueCreatorDialog.svelte
 #: src/lib/config/connector-property-labels.svelte.ts
 msgid "Email"
 msgstr "Email"
@@ -17041,9 +17043,8 @@ msgstr "Failed to add entry"
 #~ msgid "Re-import started."
 #~ msgstr "Re-import started."
 
-#: src/routes/(authenticated)/settings/timezone/+page.svelte
-msgid "Re-import failed."
-msgstr "Re-import failed."
+#~ msgid "Re-import failed."
+#~ msgstr "Re-import failed."
 
 #: src/routes/(authenticated)/settings/patient/+page.svelte
 #: src/routes/(authenticated)/settings/timezone/+page.svelte
@@ -61036,6 +61037,7 @@ msgstr "The job did not finish. Try again."
 
 #: src/routes/(unauthenticated)/setup/(guided)/alerts/AlertSetup.svelte
 #: src/routes/(unauthenticated)/setup/(guided)/alerts/AlertSetup.svelte
+#: src/routes/(unauthenticated)/setup/(guided)/alerts/AlertSetup.svelte
 msgid "Nocturne could not send it."
 msgstr "Nocturne could not send it."
 
@@ -62826,10 +62828,8 @@ msgstr "Sign in one time with your usual method. Then Nocturne asks if you want 
 msgid "{0}: re-imported."
 msgstr "{0}: re-imported."
 
-#. 0: name
-#: src/routes/(authenticated)/settings/timezone/+page.svelte
-msgid "{0}: a sync is already running. Try again when it ends."
-msgstr "{0}: a sync is already running. Try again when it ends."
+#~ msgid "{0}: a sync is already running. Try again when it ends."
+#~ msgstr "{0}: a sync is already running. Try again when it ends."
 
 #. 0: name
 #: src/routes/(authenticated)/settings/timezone/+page.svelte
@@ -66016,17 +66016,15 @@ msgstr "This urgent low alert first goes only to channels that use Nocturne Rela
 msgid "Auto-resolve is on, but it has no condition."
 msgstr "Auto-resolve is on, but it has no condition."
 
-#: src/lib/components/alerts/ChannelsSection.svelte
-msgid "Email is not set up on this server. Nothing is delivered."
-msgstr "Email is not set up on this server. Nothing is delivered."
+#~ msgid "Email is not set up on this server. Nothing is delivered."
+#~ msgstr "Email is not set up on this server. Nothing is delivered."
 
 #: src/lib/components/alerts/ChannelsSection.svelte
 msgid "An urgent low alert needs a channel that does not use Nocturne Relay. <0/>"
 msgstr "An urgent low alert needs a channel that does not use Nocturne Relay. <0/>"
 
-#: src/lib/components/alerts/ChannelsSection.svelte
-msgid "Not set up"
-msgstr "Not set up"
+#~ msgid "Not set up"
+#~ msgstr "Not set up"
 
 #: src/lib/components/alerts/OpenOnlyWarning.svelte
 msgid "To get alerts at night, or when Nocturne is closed, add a place such as Telegram, WhatsApp or email."
@@ -68049,13 +68047,11 @@ msgstr "Edit clock - Nocturne"
 msgid "Row {0}"
 msgstr "Row {0}"
 
-#: src/routes/(unauthenticated)/setup/(guided)/alerts/AlertSetup.svelte
-msgid "To finish, keep the channel that stopped, or replace it with one that works while Nocturne is closed. Then send another test."
-msgstr "To finish, keep the channel that stopped, or replace it with one that works while Nocturne is closed. Then send another test."
+#~ msgid "To finish, keep the channel that stopped, or replace it with one that works while Nocturne is closed. Then send another test."
+#~ msgstr "To finish, keep the channel that stopped, or replace it with one that works while Nocturne is closed. Then send another test."
 
-#: src/routes/(unauthenticated)/setup/(guided)/alerts/AlertSetup.svelte
-msgid "Nocturne Relay does not send alerts now. To finish, send another test when it sends alerts again, or add a channel that does not use it."
-msgstr "Nocturne Relay does not send alerts now. To finish, send another test when it sends alerts again, or add a channel that does not use it."
+#~ msgid "Nocturne Relay does not send alerts now. To finish, send another test when it sends alerts again, or add a channel that does not use it."
+#~ msgstr "Nocturne Relay does not send alerts now. To finish, send another test when it sends alerts again, or add a channel that does not use it."
 
 #: src/lib/components/alerts/conditionIssues.svelte.ts
 msgid "An alert-state condition uses a rule that does not exist, so this rule cannot alert."
@@ -71012,3 +71008,259 @@ msgstr "Enter a label."
 #: src/routes/(authenticated)/settings/integrations/chat/+page.svelte
 msgid "Enter a display name."
 msgstr "Enter a display name."
+
+#: src/lib/support/report-mailto.svelte.ts
+msgid "Paste the copied report here."
+msgstr "Paste the copied report here."
+
+#: src/lib/components/connectors/TidepoolFingerSticksNotice.svelte
+#: src/lib/utils/notification-labels.svelte.ts
+msgid "Glucose alerts need a sensor"
+msgstr "Glucose alerts need a sensor"
+
+#: src/lib/utils/notification-labels.svelte.ts
+msgid "Nocturne gets finger sticks from Tidepool, but no sensor readings. Glucose alerts and time in range use only sensor readings, so they do not work without a sensor. Nocturne shows your finger sticks as BG checks."
+msgstr "Nocturne gets finger sticks from Tidepool, but no sensor readings. Glucose alerts and time in range use only sensor readings, so they do not work without a sensor. Nocturne shows your finger sticks as BG checks."
+
+#: src/lib/components/alerts/RelayFallbackCard.svelte
+msgid "(unavailable)"
+msgstr "(unavailable)"
+
+#: src/lib/components/alerts/channelState.svelte.ts
+msgid "This channel has stopped. Keep it or remove it."
+msgstr "This channel has stopped. Keep it or remove it."
+
+#: src/lib/components/alerts/channelState.svelte.ts
+msgid "This channel has stopped. Replace it or remove it."
+msgstr "This channel has stopped. Replace it or remove it."
+
+#: src/lib/components/alerts/channelState.svelte.ts
+msgid "This channel has no recipient. Replace it or remove it."
+msgstr "This channel has no recipient. Replace it or remove it."
+
+#: src/lib/components/alerts/channelState.svelte.ts
+msgid "Nocturne Relay does not send alerts now. Wait until it does, or remove this channel."
+msgstr "Nocturne Relay does not send alerts now. Wait until it does, or remove this channel."
+
+#: src/lib/components/alerts/channelState.svelte.ts
+msgid "This channel does not send. Replace it or remove it."
+msgstr "This channel does not send. Replace it or remove it."
+
+#. 0: channelService(kind)
+#: src/lib/components/alerts/channelText.svelte.ts
+msgid "{0} is not set up on this server, or it did not start. This channel sends nothing."
+msgstr "{0} is not set up on this server, or it did not start. This channel sends nothing."
+
+#: src/lib/components/alerts/channelText.svelte.ts
+msgid "The Nocturne bot does not respond now. Alerts to this channel may not arrive."
+msgstr "The Nocturne bot does not respond now. Alerts to this channel may not arrive."
+
+#: src/lib/components/alerts/channelText.svelte.ts
+msgid "This channel uses Nocturne Relay, which does not send alerts now."
+msgstr "This channel uses Nocturne Relay, which does not send alerts now."
+
+#: src/lib/components/entries/entry-group.svelte.ts
+msgid "Could not find this entry."
+msgstr "Could not find this entry."
+
+#: src/lib/components/entries/entry-group.svelte.ts
+msgid "Could not load this entry. Try again."
+msgstr "Could not load this entry. Try again."
+
+#: src/lib/components/connectors/TidepoolFingerSticksNotice.svelte
+msgid "Nocturne stores finger sticks from Tidepool as BG checks, not as sensor readings. Glucose alerts and time in range use only sensor readings, so they do not work without a sensor. The \"Sync manual BG\" setting controls the finger sticks."
+msgstr "Nocturne stores finger sticks from Tidepool as BG checks, not as sensor readings. Glucose alerts and time in range use only sensor readings, so they do not work without a sensor. The \"Sync manual BG\" setting controls the finger sticks."
+
+#: src/lib/components/support/IssueCreatorDialog.svelte
+msgid "Your name and email address are sent only if they are shown here."
+msgstr "Your name and email address are sent only if they are shown here."
+
+#: src/lib/components/support/IssueCreatorDialog.svelte
+msgid "Your name and email address are not sent with this report, because this session is not your own sign-in. The support team cannot reply to you."
+msgstr "Your name and email address are not sent with this report, because this session is not your own sign-in. The support team cannot reply to you."
+
+#: src/lib/components/support/IssueCreatorDialog.svelte
+msgid "No email address on your account"
+msgstr "No email address on your account"
+
+#: src/lib/components/support/IssueCreatorDialog.svelte
+msgid "Email for replies"
+msgstr "Email for replies"
+
+#: src/lib/components/support/IssueCreatorDialog.svelte
+msgid "Your name, email address and site are sent to the support team with this report, so that they can reply to you."
+msgstr "Your name, email address and site are sent to the support team with this report, so that they can reply to you."
+
+#: src/lib/components/support/IssueCreatorDialog.svelte
+msgid "Your report was sent."
+msgstr "Your report was sent."
+
+#: src/lib/components/support/IssueCreatorDialog.svelte
+msgid "You are signed out. Open Nocturne in a new tab and sign in. Then go back here and send your report again. Your entries stay here."
+msgstr "You are signed out. Open Nocturne in a new tab and sign in. Then go back here and send your report again. Your entries stay here."
+
+#: src/lib/components/support/IssueCreatorDialog.svelte
+msgid "Nocturne could not send your report. Send it by email to <0/>"
+msgstr "Nocturne could not send your report. Send it by email to <0/>"
+
+#: src/lib/components/support/IssueCreatorDialog.svelte
+msgid "\"Open email\" also copies the report. If the email does not have the full report, paste it there. Attach your screenshots to the email. Your entries stay here if you want to try again."
+msgstr "\"Open email\" also copies the report. If the email does not have the full report, paste it there. Attach your screenshots to the email. Your entries stay here if you want to try again."
+
+#: src/lib/components/support/IssueCreatorDialog.svelte
+msgid "Nocturne could not send your report. Your entries stay here. Go back and try again, or copy the report to keep it."
+msgstr "Nocturne could not send your report. Your entries stay here. Go back and try again, or copy the report to keep it."
+
+#: src/lib/components/support/IssueCreatorDialog.svelte
+msgid "<0/> Open email"
+msgstr "<0/> Open email"
+
+#: src/lib/components/support/IssueCreatorDialog.svelte
+msgid "<0/> Copy report"
+msgstr "<0/> Copy report"
+
+#: src/lib/components/support/IssueCreatorDialog.svelte
+msgid "PNG, JPEG, WebP, GIF - max 5 MB each, 10 MB in total"
+msgstr "PNG, JPEG, WebP, GIF - max 5 MB each, 10 MB in total"
+
+#: src/lib/components/support/IssueCreatorDialog.svelte
+msgid "Enter a full email address, or clear this field."
+msgstr "Enter a full email address, or clear this field."
+
+#: src/lib/components/support/IssueCreatorDialog.svelte
+msgid "The email address on your account is not confirmed. If you enter an address here, the support team replies to it instead."
+msgstr "The email address on your account is not confirmed. If you enter an address here, the support team replies to it instead."
+
+#: src/lib/components/support/IssueCreatorDialog.svelte
+msgid "Your account has no email address. The support team can reply only if you enter one."
+msgstr "Your account has no email address. The support team can reply only if you enter one."
+
+#: src/lib/components/support/IssueCreatorDialog.svelte
+msgid "Email for replies (optional)"
+msgstr "Email for replies (optional)"
+
+#: src/lib/components/support/IssueCreatorDialog.svelte
+msgid "About you"
+msgstr "About you"
+
+#: src/lib/components/support/IssueCreatorDialog.svelte
+msgid "Everything you enable here is sent with your report. Check the preview before you send."
+msgstr "Everything you enable here is sent with your report. Check the preview before you send."
+
+#: src/lib/components/support/IssueCreatorDialog.svelte
+msgid "If Nocturne cannot send it, you can copy it or send it by email."
+msgstr "If Nocturne cannot send it, you can copy it or send it by email."
+
+#: src/lib/components/support/IssueCreatorDialog.svelte
+msgid "If Nocturne cannot send it, a public GitHub form opens with the report in it. Your name and email address are not in that form."
+msgstr "If Nocturne cannot send it, a public GitHub form opens with the report in it. Your name and email address are not in that form."
+
+#: src/lib/components/support/IssueCreatorDialog.svelte
+msgid "Your report goes to the support team with everything you enable here. <0/>"
+msgstr "Your report goes to the support team with everything you enable here. <0/>"
+
+#: src/lib/components/support/IssueCreatorDialog.svelte
+msgid "Site address"
+msgstr "Site address"
+
+#: src/lib/components/support/IssueCreatorDialog.svelte
+msgid "The first part of the address of your site"
+msgstr "The first part of the address of your site"
+
+#: src/lib/components/trackers/TrackerDefinitionsTab.svelte
+msgid "Alert off"
+msgstr "Alert off"
+
+#: src/lib/components/trackers/TrackerReservoirFields.svelte
+msgid "The low reservoir alert is off. To turn it on, open the Alerts page."
+msgstr "The low reservoir alert is off. To turn it on, open the Alerts page."
+
+#: src/lib/components/trackers/TrackerThresholdRow.svelte
+msgid "The alert for this threshold is off. To turn it on, open Channels."
+msgstr "The alert for this threshold is off. To turn it on, open Channels."
+
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
+msgid "No sensor readings"
+msgstr "No sensor readings"
+
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
+msgid "This site gets finger sticks but no sensor readings."
+msgstr "This site gets finger sticks but no sensor readings."
+
+#. 0: name
+#: src/routes/(authenticated)/settings/timezone/+page.svelte
+msgid "{0}: not started yet."
+msgstr "{0}: not started yet."
+
+#. 0: name
+#: src/routes/(authenticated)/settings/timezone/+page.svelte
+msgid "{0}: the re-import is in progress."
+msgstr "{0}: the re-import is in progress."
+
+#: src/routes/(authenticated)/settings/timezone/+page.svelte
+msgid "The re-import did not start."
+msgstr "The re-import did not start."
+
+#: src/routes/(authenticated)/settings/timezone/+page.svelte
+msgid "Could not load the result of the re-import."
+msgstr "Could not load the result of the re-import."
+
+#: src/routes/(authenticated)/settings/timezone/+page.svelte
+msgid "The re-import is in progress. It continues if you close this page."
+msgstr "The re-import is in progress. It continues if you close this page."
+
+#. 0: formatDateTime(recorrection.startedAt)
+#: src/routes/(authenticated)/settings/timezone/+page.svelte
+msgid "Last re-import: {0}"
+msgstr "Last re-import: {0}"
+
+#: src/routes/(authenticated)/settings/timezone/+page.svelte
+msgid "When it ends, re-import the data again."
+msgstr "When it ends, re-import the data again."
+
+#: src/routes/(authenticated)/settings/timezone/+page.svelte
+msgid "Re-import the data again to correct it."
+msgstr "Re-import the data again to correct it."
+
+#: src/routes/(authenticated)/settings/timezone/+page.svelte
+msgid "Your timezone history changed after this re-import started. <0/>"
+msgstr "Your timezone history changed after this re-import started. <0/>"
+
+#: src/routes/(authenticated)/settings/timezone/+page.svelte
+msgid "Nocturne could not read # dose. If Nocturne already has a copy of it, the time of that copy did not change."
+msgid_plural "Nocturne could not read # doses. If Nocturne already has a copy of a dose, the time of that copy did not change."
+msgstr[0] "Nocturne could not read # dose. If Nocturne already has a copy of it, the time of that copy did not change."
+msgstr[1] "Nocturne could not read # doses. If Nocturne already has a copy of a dose, the time of that copy did not change."
+
+#: src/routes/(unauthenticated)/setup/(guided)/alerts/AlertSetup.svelte
+msgid "These alerts have their own channels, which are not shown here:"
+msgstr "These alerts have their own channels, which are not shown here:"
+
+#: src/routes/(unauthenticated)/setup/(guided)/alerts/AlertSetup.svelte
+msgid "When you save, these alerts lose their own channels and use the channels shown here:"
+msgstr "When you save, these alerts lose their own channels and use the channels shown here:"
+
+#: src/routes/(unauthenticated)/setup/(guided)/alerts/AlertSetup.svelte
+msgid "This alert has no channel, so it alerts nobody:"
+msgstr "This alert has no channel, so it alerts nobody:"
+
+#: src/routes/(unauthenticated)/setup/(guided)/alerts/AlertSetup.svelte
+msgid "This alert has no channel. When you save, it gets the channels shown here:"
+msgstr "This alert has no channel. When you save, it gets the channels shown here:"
+
+#: src/routes/(unauthenticated)/setup/(guided)/alerts/AlertSetup.svelte
+msgid "Do not change the channels of the other alerts"
+msgstr "Do not change the channels of the other alerts"
+
+#: src/routes/(unauthenticated)/setup/(guided)/alerts/AlertSetup.svelte
+msgid "Use these channels for every alert"
+msgstr "Use these channels for every alert"
+
+#. 0: label(rule.kind!)
+#: src/routes/(unauthenticated)/setup/(guided)/alerts/AlertSetup.svelte
+msgid "{0} goes only to other members in Nocturne, and a test alert does not go to them. To finish the setup, add a channel that sends to you."
+msgstr "{0} goes only to other members in Nocturne, and a test alert does not go to them. To finish the setup, add a channel that sends to you."
+
+#: src/routes/(unauthenticated)/setup/(guided)/alerts/AlertSetup.svelte
+msgid "These channels do not send alerts now. When they can send again, send another test."
+msgstr "These channels do not send alerts now. When they can send again, send another test."
