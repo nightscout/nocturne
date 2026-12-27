@@ -1,6 +1,6 @@
 import { render } from "vitest-browser-svelte";
-import { page } from "vitest/browser";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { cdp, page } from "vitest/browser";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { page as pageState } from "$app/state";
 import { AlertReplayEventKind, type AlertFiringSearchResult } from "@nocturne/api-client";
 import { ALERT_PRESETS } from "#lib/test-stubs/alert-presets.js";
@@ -8,18 +8,26 @@ import {
   ALERT_SETTING_OPTIONS,
   TIGHT_ALERT_SETTING_OPTIONS,
 } from "#lib/test-stubs/alert-setting-options.js";
-import { remoteCommand, remoteQuery } from "#lib/test-stubs/remote-resource.js";
+import { deferredQuery, remoteCommand, remoteQuery } from "#lib/test-stubs/remote-resource.js";
 
 const calls = vi.hoisted(() => ({
   created: [] as unknown[],
   searched: [] as unknown[],
   tested: [] as unknown[],
+  replayed: [] as unknown[],
   createError: null as unknown,
   dryRun: { success: true } as unknown,
   search: null as unknown,
   trackers: [] as unknown[],
+  /** Answers the read of the trackers in place of `trackers`, for one that is late. */
+  trackersQuery: null as unknown,
   opposites: [] as unknown[],
+  opposite: (_condition: unknown): Promise<unknown> => Promise.reject(new Error("not set")),
 }));
+
+const closesAbove = (value: number) => ({
+  condition: { type: "threshold", threshold: { operator: ">", value } },
+});
 
 let settingOptions = ALERT_SETTING_OPTIONS;
 
@@ -30,10 +38,9 @@ vi.mock("#lib/api/generated/alertRules.generated.remote.js", () => ({
   getPresets: () => remoteQuery(() => ALERT_PRESETS),
   getSettingOptions: () => remoteQuery(() => settingOptions),
   suggestAutoResolve: remoteCommand((request: unknown) => {
-    calls.opposites.push(Reflect.get(Object(request), "condition"));
-    return Promise.resolve({
-      condition: { type: "threshold", threshold: { operator: ">", value: 70 } },
-    });
+    const condition: unknown = Reflect.get(Object(request), "condition");
+    calls.opposites.push(condition);
+    return calls.opposite(condition);
   }),
   createRule: remoteCommand((body: unknown) => {
     calls.created.push(body);
@@ -51,7 +58,10 @@ vi.mock("#lib/api/generated/alertRules.generated.remote.js", () => ({
 
 vi.mock("#lib/api/generated/alertReplays.generated.remote.js", () => ({
   replay: remoteCommand(() => Promise.reject(new Error("not under test"))),
-  replayDryRun: remoteCommand(() => Promise.reject(new Error("not under test"))),
+  replayDryRun: remoteCommand((request: unknown) => {
+    calls.replayed.push(request);
+    return Promise.reject(new Error("not under test"));
+  }),
   findFirings: remoteCommand((request: unknown) => {
     calls.searched.push(request);
     return Promise.resolve(calls.search);
@@ -74,7 +84,7 @@ vi.mock("#lib/api/generated/clientDevices.generated.remote.js", () => ({
 }));
 
 vi.mock("#lib/api/generated/trackers.generated.remote.js", () => ({
-  getDefinitions: () => remoteQuery(() => calls.trackers),
+  getDefinitions: () => calls.trackersQuery ?? remoteQuery(() => calls.trackers),
 }));
 
 // The chart draws the glucose of the time it is given; the wizard is what is under test.
@@ -118,10 +128,13 @@ describe("new alert wizard", () => {
     calls.opposites.length = 0;
     calls.searched.length = 0;
     calls.tested.length = 0;
+    calls.replayed.length = 0;
     calls.createError = null;
     calls.dryRun = { success: true };
     calls.search = noFirings;
     calls.trackers = [];
+    calls.trackersQuery = null;
+    calls.opposite = () => Promise.resolve(closesAbove(70));
   });
 
   it("builds a sensor alert on the sensor tracker", async () => {
@@ -163,6 +176,36 @@ describe("new alert wizard", () => {
           operator: ">=",
           minutes: 9 * 24 * 60,
         }),
+      },
+    });
+  });
+
+  it("keeps an age the person set when the trackers load after it", async () => {
+    const late = deferredQuery<unknown[]>();
+    calls.trackersQuery = late.query;
+    await render(NewAlertPage, {});
+
+    await page.getByRole("button", { name: "More alert types" }).click();
+    await page.getByTestId("alert-type-sensor_change_due").click();
+    const age = page.getByLabelText("Alert when the sensor is this old, or older");
+    await age.fill("8");
+    late.settle([
+      {
+        id: "11111111-1111-1111-1111-111111111111",
+        name: "Dexcom G7",
+        category: "Sensor",
+        mode: "Duration",
+        lifespanHours: 240,
+      },
+    ]);
+    await next().click();
+    await next().click();
+
+    await expect.poll(() => calls.searched).toHaveLength(1);
+    expect(calls.searched[0]).toMatchObject({
+      rule: {
+        conditionType: "sensor_age",
+        conditionParams: JSON.stringify({ schema_version: 2, operator: ">=", minutes: 11520 }),
       },
     });
   });
@@ -210,6 +253,19 @@ describe("new alert wizard", () => {
       .toBeVisible();
   });
 
+  it("does not go on with no place for the alert to go, and says why", async () => {
+    await render(NewAlertPage, {});
+
+    await page.getByTestId("alert-type-low").click();
+    await next().click();
+    await page.getByRole("button", { name: "Remove channel" }).click();
+
+    await expect
+      .element(page.getByText("Add at least one place for the alert to go."))
+      .toBeVisible();
+    await expect.element(next()).toBeDisabled();
+  });
+
   it("warns that an alert shown only in Nocturne cannot wake anyone", async () => {
     await render(NewAlertPage, {});
 
@@ -243,6 +299,28 @@ describe("new alert wizard", () => {
         conditionType: "threshold",
         conditionParams: JSON.stringify({ schema_version: 2, operator: "<", value: 70 }),
       },
+    });
+  });
+
+  describe("for a person in New York", () => {
+    beforeEach(() =>
+      cdp().send("Emulation.setTimezoneOverride", { timezoneId: "America/New_York" })
+    );
+    afterEach(() => cdp().send("Emulation.setTimezoneOverride", { timezoneId: "" }));
+
+    it("replays the local day of a time the alert would have started", async () => {
+      calls.search = {
+        ...noFirings,
+        total: 1,
+        firings: [{ at: "2026-04-28T03:20:00Z", kind: AlertReplayEventKind.Fired }],
+      } satisfies AlertFiringSearchResult;
+      await render(NewAlertPage, {});
+
+      await toCheckStep();
+      await page.getByRole("button", { name: "Replay this day" }).click();
+
+      await expect.poll(() => calls.replayed).toHaveLength(1);
+      expect(calls.replayed[0]).toMatchObject({ date: "2026-04-27" });
     });
   });
 
@@ -394,6 +472,57 @@ describe("new alert wizard", () => {
       type: "composite",
       composite: { conditions: [{ type: "threshold", threshold: { operator: "<", value: 70 } }] },
     });
+  });
+
+  it("creates an urgent low as a critical alert", async () => {
+    await render(NewAlertPage, {});
+
+    await page.getByTestId("alert-type-urgent_low").click();
+    await next().click();
+    await next().click();
+    await page.getByRole("button", { name: "Create alert" }).click();
+
+    await expect.poll(() => calls.created).toHaveLength(1);
+    expect(calls.created[0]).toMatchObject({ preset: "urgent_low", severity: "critical" });
+  });
+
+  it("waits for the closing condition of its type before it creates the alert", async () => {
+    let answer: (closing: unknown) => void = () => {};
+    calls.opposite = () => new Promise((resolve) => (answer = resolve));
+    await render(NewAlertPage, {});
+
+    await toCheckStep();
+    await page.getByRole("button", { name: "Create alert" }).click();
+    answer(closesAbove(70));
+
+    await expect.poll(() => calls.created).toHaveLength(1);
+    expect(calls.created[0]).toMatchObject({
+      autoResolveEnabled: true,
+      autoResolveParams: { type: "threshold", threshold: { operator: ">", value: 70 } },
+    });
+  });
+
+  it("does not show the closing condition of a level the person has changed since", async () => {
+    const answers: ((closing: unknown) => void)[] = [];
+    calls.opposite = () => new Promise((resolve) => answers.push(resolve));
+    const closing = page.getByTestId("alert-auto-resolve");
+    await render(NewAlertPage, {});
+
+    await toCheckStep();
+    await expect.poll(() => answers).toHaveLength(1);
+    await page.getByRole("button", { name: "Back" }).click();
+    await page.getByRole("button", { name: "Back" }).click();
+    await page.getByLabelText("Alert when glucose is below").fill("80");
+    await next().click();
+    await next().click();
+    await expect.poll(() => answers).toHaveLength(2);
+
+    answers[1](closesAbove(80));
+    await expect.element(closing).toMatchTextContent("Glucose above 80 mg/dL.");
+    answers[0](closesAbove(70));
+    await new Promise((settled) => setTimeout(settled));
+
+    await expect.element(closing).toMatchTextContent("Glucose above 80 mg/dL.");
   });
 
   it("says on the last step what closes the alert", async () => {

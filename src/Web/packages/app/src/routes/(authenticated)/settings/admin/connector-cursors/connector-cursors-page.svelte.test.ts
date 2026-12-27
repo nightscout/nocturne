@@ -1,7 +1,12 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { beforeEach, describe, it, expect, vi } from "vitest";
-import { ConnectionStatus, ConnectorSourceEnd, ConnectorSyncReason } from "@nocturne/api-client";
+import {
+  ConnectionStatus,
+  ConnectorRead,
+  ConnectorSourceEnd,
+  ConnectorSyncReason,
+} from "@nocturne/api-client";
 
 let tenantsImpl: () => Promise<unknown>;
 let connectorsResult: unknown = null;
@@ -113,6 +118,27 @@ describe("settings/admin/connector-cursors", () => {
     await expect.element(page.getByText("Quiet", { exact: true })).toBeVisible();
     await expect.element(page.getByText("Stopped", { exact: true })).toBeVisible();
     expect(page.getByText("Healthy").elements()).toHaveLength(0);
+  });
+
+  it("names the read that failed after a connector's error", async () => {
+    tenantsImpl = () =>
+      Promise.resolve([{ id: "tenant", displayName: "Example", slug: "example" }]);
+    connectorsResult = {
+      connectors: [
+        {
+          connectorName: "gluroo",
+          status: ConnectionStatus.Error,
+          lastErrorReason: ConnectorSyncReason.FetchFailed,
+          lastErrorRead: { read: ConnectorRead.Profiles, status: 400 },
+        },
+      ],
+    };
+    await render(ConnectorCursorsPage, {});
+
+    await page.getByText("Select a tenant", { exact: true }).click();
+    await page.getByRole("option", { name: "Example (example)" }).click();
+
+    await expect.element(page.getByText("(Profiles, 400)")).toBeVisible();
   });
 
   it("says that the source ended beside why the last sync failed", async () => {

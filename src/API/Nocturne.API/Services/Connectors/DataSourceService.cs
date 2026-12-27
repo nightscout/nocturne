@@ -41,6 +41,7 @@ public class DataSourceService : IDataSourceService
     private readonly ISensorGlucoseRepository _sensorGlucose;
     private readonly IMeterGlucoseRepository _meterGlucose;
     private readonly ICalibrationRepository _calibrations;
+    private readonly ITherapySettingsRepository _therapySettings;
     private readonly IRemoteControlRegistrationPurge _remoteControl;
     private readonly IAuditContext _auditContext;
     private readonly IConnectorConfigurationService _connectorConfiguration;
@@ -58,6 +59,7 @@ public class DataSourceService : IDataSourceService
         ISensorGlucoseRepository sensorGlucose,
         IMeterGlucoseRepository meterGlucose,
         ICalibrationRepository calibrations,
+        ITherapySettingsRepository therapySettings,
         IRemoteControlRegistrationPurge remoteControl,
         IAuditContext auditContext,
         IConnectorConfigurationService connectorConfiguration,
@@ -76,6 +78,7 @@ public class DataSourceService : IDataSourceService
         _sensorGlucose = sensorGlucose;
         _meterGlucose = meterGlucose;
         _calibrations = calibrations;
+        _therapySettings = therapySettings;
         _remoteControl = remoteControl;
         _auditContext = auditContext;
         _connectorConfiguration = connectorConfiguration;
@@ -463,7 +466,10 @@ public class DataSourceService : IDataSourceService
                     ? await _connectorConfiguration.GetHistoryReachAsync(connectorId, cancellationToken)
                     : null)
                 ?? registration.HistoryReach,
-            SupportsManualSync = registration.SupportsManualSync
+            SupportsManualSync = registration.SupportsManualSync,
+            NoProfileCame = readsConfiguration
+                && await _connectorConfiguration.NoProfileCameAsync(connectorId, cancellationToken)
+                && !(await _therapySettings.GetAsync(null, null, null, null, limit: 1, ct: cancellationToken)).Any()
         };
     }
 

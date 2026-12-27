@@ -141,6 +141,7 @@ public class PublishSkippedDeletedTests : IDisposable
             Mock.Of<IPatientInsulinRepository>(),
             Mock.Of<IBasalRateResolver>(),
             Mock.Of<IPatientDeviceStamper>(),
+            TestAuditHorizon.NeverPurged(),
             new AuditContext(),
             _tally,
             new SettableTenantAccessor(),

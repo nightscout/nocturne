@@ -1,3 +1,4 @@
+using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Queries;
 
@@ -83,6 +84,11 @@ public interface IProfileProjectionService
     /// that order.
     /// </summary>
     Task<IEnumerable<Profile>> GetProfilesAsync(int count = 10, int skip = 0, bool descending = true, CancellationToken ct = default);
+
+    /// <summary>
+    /// The id, date and start of every stored profile document, in no order, read without assembling any.
+    /// </summary>
+    Task<IReadOnlyList<ProfileDocumentDate>> GetProfileDatesAsync(CancellationToken ct = default);
 
     /// <summary>
     /// <see cref="GetProfilesAsync"/> as the documents' rows store them, without the remote-control registration

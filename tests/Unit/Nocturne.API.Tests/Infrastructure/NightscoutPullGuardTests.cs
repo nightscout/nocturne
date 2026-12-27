@@ -32,9 +32,10 @@ namespace Nocturne.API.Tests.Infrastructure;
 [Trait("Category", "Guard")]
 public class NightscoutPullGuardTests
 {
+    /// <remarks>The state store and the keeper of what could not be read hold no record that write-back could send.</remarks>
     private static readonly Type[] Publishers = [.. typeof(IConnectorPublisher).GetProperties()
         .Select(p => p.PropertyType)
-        .Where(t => t.IsInterface && t != typeof(IConnectorStateStore))];
+        .Where(t => t.IsInterface && t != typeof(IConnectorStateStore) && t != typeof(IUnreadRecordKeeper))];
 
     /// <summary>What the connector and its sinks may be given. None but the publisher stores a record.</summary>
     private static readonly Type[] GivenToTheConnector =
@@ -49,6 +50,7 @@ public class NightscoutPullGuardTests
         typeof(IWriteBackSends),
         typeof(IWriteBackSentRecords),
         typeof(IWriteBackSentKeys),
+        typeof(IWriteBackSentIds<>),
         typeof(IDecomposedEntryKeys),
         typeof(IDecomposedActivityKeys),
     ];
@@ -112,9 +114,12 @@ public class NightscoutPullGuardTests
         $"{nameof(ITreatmentPublisher)}.{nameof(ITreatmentPublisher.GetStoredBolusesAsync)}",
         $"{nameof(ITreatmentPublisher)}.{nameof(ITreatmentPublisher.HasPatientInsulinsAsync)}",
         $"{nameof(IDevicePublisher)}.{nameof(IDevicePublisher.HasPatientDevicesAsync)}",
+        $"{nameof(ITreatmentPublisher)}.{nameof(ITreatmentPublisher.GetHeldCarbIntakeIdsAsync)}",
         $"{nameof(IDevicePublisher)}.{nameof(IDevicePublisher.GetLatestDeviceStatusTimestampAsync)}",
         $"{nameof(IDevicePublisher)}.{nameof(IDevicePublisher.GetStoredDeviceStatusIdsAsync)}",
         $"{nameof(IMetadataPublisher)}.{nameof(IMetadataPublisher.GetStoredActivityIdsAsync)}",
+        $"{nameof(IMetadataPublisher)}.{nameof(IMetadataPublisher.GetTakenFoodEntryIdsAsync)}",
+        $"{nameof(IMetadataPublisher)}.{nameof(IMetadataPublisher.GetMealNamesAsStoredAsync)}",
         $"{nameof(IMetadataPublisher)}.{nameof(IMetadataPublisher.GetLatestActivityTimestampAsync)}",
         $"{nameof(IMetadataPublisher)}.{nameof(IMetadataPublisher.GetLatestStateSpanTimestampAsync)}",
         $"{nameof(IMetadataPublisher)}.{nameof(IMetadataPublisher.GetStateSpansKeyedAsync)}",

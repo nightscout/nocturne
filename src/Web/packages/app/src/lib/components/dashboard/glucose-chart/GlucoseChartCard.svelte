@@ -43,11 +43,12 @@
   import { activeProfileManager } from "#lib/utils/profile-manager.svelte.js";
   import { PrintMode } from "#lib/components/charts/print/print-mode.svelte.js";
   import { chartTimeHref } from "./day-in-review";
-  import { glucoseChartLabels } from "./chart-labels.svelte";
+  import { basalMayBeHidden, glucoseChartLabels } from "./chart-labels.svelte";
   import ChartEntryActions from "./ChartEntryActions.svelte";
   import { canLogEvents } from "#lib/components/entries/can-log-events.js";
   import { afterNextPaint } from "#lib/utils/after-next-paint.js";
   import { chartFormat } from "#lib/utils/formatting.js";
+  import { getRecordZone } from "#lib/hooks/record-zone.svelte.js";
   import { writePlotSize } from "./plot-size";
 
   interface Props {
@@ -105,6 +106,7 @@
   }: Props = $props();
 
   const realtimeStore = getRealtimeStore();
+  const zone = getRecordZone();
 
   // svelte-ignore state_referenced_locally
   let plotDrawn = $state(!deferDrawing);
@@ -199,14 +201,14 @@
     engine.finders,
     {
       iobData: () => engine.iobData,
-      noInsulinActionTime: () => engine.noInsulinActionTime,
+      iobMissingSettings: () => engine.iobMissingSettings,
       cobMissingSettings: () => engine.cobMissingSettings,
       cobData: () => engine.cobData,
       basalData: () => engine.basalData,
     },
     () => glucoseUnits,
     canLogEvents,
-    () => !!page.data.isShareHost
+    () => basalMayBeHidden(page.data)
   );
 
   // ===== BRUSH / ZOOM =====
@@ -273,7 +275,14 @@
 
   function findAllNearbyEntries(time: Date): EntryRecord[] {
     return findNearbyEntries(
-      [...engine.bolusMarkers, ...engine.carbMarkers, ...engine.deviceEventMarkers],
+      [
+        ...engine.bolusMarkers,
+        ...engine.carbMarkers,
+        ...engine.deviceEventMarkers,
+        ...engine.notes
+          .filter((note) => note.standsAlone)
+          .map(({ id, time: at }) => ({ treatmentId: id, time: at })),
+      ],
       time,
       (id) => realtimeStore.findEntryByTreatmentId(id)
     );
@@ -377,8 +386,8 @@
       {legend}
       glucoseUnits={glucoseUnits ?? glucoseUnitsPreference.current}
       rangePalette={glucoseRangePalette.current}
-      labels={glucoseChartLabels(!!page.data.isShareHost)}
-      format={chartFormat()}
+      labels={glucoseChartLabels(basalMayBeHidden(page.data))}
+      format={{ ...chartFormat(), timeZone: zone.current }}
       printing={print.active}
       padding={chartPadding}
       {brushDomain}
@@ -471,12 +480,13 @@
       glucoseData={engine.glucoseData}
       thresholds={engine.thresholds}
       iob={inspection.context.iob}
-      noInsulinActionTime={inspection.context.noInsulinActionTime}
+      iobMissingSettings={inspection.context.iobMissingSettings}
       cobMissingSettings={inspection.context.cobMissingSettings}
       cob={inspection.context.cob}
       basalRate={inspection.context.basalRate}
       scheduledBasalRate={inspection.context.scheduledBasalRate}
       basalOrigin={inspection.context.basalOrigin}
+      basalCountedByBolus={inspection.context.basalCountedByBolus}
       pumpMode={inspection.context.pumpMode}
       overrideState={inspection.context.overrideState}
       profileName={inspection.context.profileName}
@@ -499,12 +509,13 @@
       basalRate={inspection.context.basalRate}
       scheduledBasalRate={inspection.context.scheduledBasalRate}
       basalOrigin={inspection.context.basalOrigin}
+      basalCountedByBolus={inspection.context.basalCountedByBolus}
       pumpMode={inspection.context.pumpMode}
       overrideState={inspection.context.overrideState}
       profileName={inspection.context.profileName}
       activityStates={inspection.context.activityStates}
       iob={inspection.context.iob}
-      noInsulinActionTime={inspection.context.noInsulinActionTime}
+      iobMissingSettings={inspection.context.iobMissingSettings}
       cobMissingSettings={inspection.context.cobMissingSettings}
       isStaleBasal={inspection.context.isStaleBasal}
       dataSource={inspection.context.dataSource}
@@ -528,12 +539,13 @@
       bolusInsulin={inspection.context.nearbyBolus?.insulin}
       bolusType={inspection.context.nearbyBolus?.bolusType}
       bolusDataSource={inspection.context.nearbyBolus?.dataSource}
+      extendedPartInBasal={legend.basal && inspection.context.nearbyBolus?.extendedPartInBasal}
       carbGrams={inspection.context.nearbyCarbs?.carbs}
       carbLabel={inspection.context.nearbyCarbs?.label}
       carbMealPeriod={inspection.context.nearbyCarbs?.mealPeriod}
       carbDataSource={inspection.context.nearbyCarbs?.dataSource}
       iob={inspection.context.iob}
-      noInsulinActionTime={inspection.context.noInsulinActionTime}
+      iobMissingSettings={inspection.context.iobMissingSettings}
       cobMissingSettings={inspection.context.cobMissingSettings}
       cob={inspection.context.cob}
       glucoseValue={inspection.glucosePoint?.invalid ? undefined : inspection.glucosePoint?.sgv}

@@ -4,13 +4,15 @@ using Nocturne.Connectors.Core.Services;
 using Nocturne.Connectors.Tandem.Configurations;
 using Nocturne.Connectors.Tandem.EventParser;
 using Nocturne.Connectors.Tandem.Models;
+using Nocturne.Core.Models;
 
 namespace Nocturne.Connectors.Tandem.Services;
 
 /// <remarks>
-/// A range that starts above the resume point leaves out what lies between (<see cref="TandemOwedHistory"/>).
-/// It is recorded before the range publishes anything, and a store that does not take the record fails the run
-/// there, since what the range stores moves the resume point past the stretch.
+/// A range that starts above the resume point leaves out what lies between, and one with a window that was not
+/// answered leaves out that window (<see cref="TandemOwedHistory"/>). Both are recorded before the range publishes
+/// anything, and a store that does not take the record fails the run there, since what the range stores moves the
+/// resume point past the stretch.
 /// </remarks>
 public partial class TandemConnectorService
 {
@@ -24,12 +26,31 @@ public partial class TandemConnectorService
     }
 
     /// <summary>
+    /// The stretch covering the windows of <paramref name="gaps"/>, or <c>null</c> when there is none. The read reaches a day
+    /// past the days asked for, <paramref name="first"/> to <paramref name="last"/>: a window beyond them leaves the
+    /// records of the day at that edge incomplete, so it stands for that day.
+    /// </summary>
+    private static HistoryStretch? UnansweredOf(
+        IReadOnlyList<TandemUnansweredWindow> gaps, DateTime first, DateTime last)
+    {
+        if (gaps.Count == 0)
+            return null;
+
+        var from = gaps.Min(gap => gap.From);
+        var through = gaps.Max(gap => gap.Through);
+        return new HistoryStretch(
+            TimeBounds.Earlier(TimeBounds.Later(from, first), last),
+            TimeBounds.Later(TimeBounds.Earlier(through, last), first).AddDays(1).AddTicks(-1));
+    }
+
+    /// <summary>
     /// Takes what <paramref name="main"/>, the run's own read, covered off the owed history and, on a scheduled
     /// run whose own windows were all answered, reads one piece of the rest.
     /// </summary>
     /// <remarks>
     /// A piece that is not answered fails no run, which has stored the new records, and is given up as a window of the
-    /// main read is (<see cref="TandemFailedSyncs"/>), or the days below it would never be read. A piece the store does
+    /// main read is (<see cref="TandemFailedSyncs"/>), or the days below it would never be read. Its days are named in the
+    /// result either way. A piece the store does
     /// not take fails the run and stays owed. A piece asks only within the run's
     /// backfill budget, and starts only with half of it left, so that a slow main read is not counted against it.
     /// </remarks>
@@ -50,7 +71,7 @@ public partial class TandemConnectorService
 
         string? unclosed = null;
 
-        var owed = main.CompleteFrom is { } from && (request.To is null || request.To >= stored.To) ? stored.Below(from) : stored;
+        var owed = main.CompleteFrom is { } from && (request.To is null || request.To.Value.Date >= stored.To.Date) ? stored.Below(from) : stored;
         if (owed is not null && request.Resume.Scheduled && main.CompleteFrom is not null && BackfillBudgetLeft >= BackfillBudget / 2)
             owed = await ReadPieceAsync(owed);
 
@@ -73,9 +94,11 @@ public partial class TandemConnectorService
                 return history;
             if (read.CompleteFrom is not null)
                 return history.Below(piece.From);
+            if (!read.TellsOfItsWindows)
+                return history;
 
             var now = Clock.GetUtcNow().UtcDateTime;
-            var failed = TandemFailedSyncs.After(history.Unanswered, WindowId(piece), now);
+            var failed = TandemFailedSyncs.After(history.Unanswered, WindowId(piece.From), now);
             if (!failed.GivesUpAt(now))
                 return history with { Unanswered = failed };
 

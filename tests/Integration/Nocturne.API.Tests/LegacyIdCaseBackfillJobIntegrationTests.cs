@@ -109,8 +109,8 @@ public class LegacyIdCaseBackfillJobIntegrationTests : ApiIntegrationTestBase
     public async Task It_lower_cases_the_recreation_blocks_kept_under_a_uuid_legacy_id_and_keeps_the_first_deleted_of_a_block_held_twice()
     {
         var tenant = await TenantAsync();
-        var (twice, once) = (Guid.NewGuid().ToString(), Guid.NewGuid().ToString());
-        var originalId = Guid.NewGuid().ToString().ToUpperInvariant();
+        var (twice, once) = (Uuid(), Uuid());
+        var originalId = Uuid().ToUpperInvariant();
         await ExecuteAsync(
             """
             INSERT INTO recreation_blocks (tenant_id, record_table, key_kind, key, data_source, device, deleted_at) VALUES
@@ -396,8 +396,8 @@ public class LegacyIdCaseBackfillJobIntegrationTests : ApiIntegrationTestBase
         return rows;
     }
 
-    /// <summary>A lower-case uuid that holds letters in its first group, so its upper case differs from it there.</summary>
-    private static string Uuid() => "abcdef" + Guid.NewGuid().ToString()[6..];
+    /// <summary>A lower-case uuid with letters in its first and last groups, so one with either group alone in upper case differs from both cases.</summary>
+    private static string Uuid() => "abcdef" + Guid.NewGuid().ToString()[6..30] + "abcdef";
 
     private static IEnumerable<string> Lowered(IEnumerable<string> ids) => ids.Select(id => LegacyIdCase.Stored(id)!);
 

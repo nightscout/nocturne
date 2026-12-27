@@ -15,9 +15,8 @@ namespace Nocturne.Core.Models.V4;
 /// </para>
 /// <para>
 /// <see cref="Mmol"/> is computed from <see cref="Mgdl"/> using
-/// <see cref="GlucoseConstants.MgdlPerMmol"/>. <see cref="Trend"/> is computed by casting
-/// <see cref="Direction"/> to its integer equivalent, providing a 1:1 mapping between
-/// <see cref="GlucoseDirection"/> and <see cref="GlucoseTrend"/>.
+/// <see cref="GlucoseConstants.MgdlPerMmol"/>. <see cref="Trend"/> is computed from
+/// <see cref="Direction"/>.
 /// </para>
 /// </remarks>
 /// <seealso cref="Entry"/>
@@ -72,14 +71,12 @@ public class SensorGlucose : V4RecordBase, IDeviceAttributed
     public GlucoseDirection? Direction { get; set; }
 
     /// <summary>
-    /// Numeric trend value computed from <see cref="Direction"/> via a 1:1 integer cast.
+    /// Numeric trend value computed from <see cref="Direction"/> via <see cref="DirectionExtensions.ToTrendNumber"/>.
     /// </summary>
     /// <remarks>
-    /// Computed as <c>(GlucoseTrend)(int)Direction.Value</c>. Returns <c>null</c> when
-    /// <see cref="Direction"/> is not set. The <see cref="GlucoseTrend"/> enum values
-    /// mirror <see cref="GlucoseDirection"/> by ordinal.
+    /// Returns <c>null</c> when <see cref="Direction"/> is not set.
     /// </remarks>
-    public GlucoseTrend? Trend => Direction.HasValue ? (GlucoseTrend)(int)Direction.Value : null;
+    public GlucoseTrend? Trend => Direction is { } direction ? (GlucoseTrend)direction.ToDirection().ToTrendNumber() : null;
 
     /// <summary>
     /// Rate of glucose change in mg/dL per minute

@@ -1,4 +1,5 @@
 import { render } from "vitest-browser-svelte";
+import { page } from "vitest/browser";
 import { describe, it, expect, beforeEach } from "vitest";
 import RuleSidebar from "./RuleSidebar.svelte";
 
@@ -234,6 +235,31 @@ describe("RuleSidebar", () => {
     expect(shown).toEqual({ dot: [truth], rows: ["true", "false"], group: [truth] });
     expect(document.querySelector('[data-testid="rule-group"]')?.textContent).toContain(words);
     expect(document.body.textContent).not.toContain("No conditions.");
+  });
+
+  it("leaves a rule out once it is switched off, and takes it back", async () => {
+    const tree = and("g", leaf("a"));
+    await render(RuleSidebar, {
+      rules: [makeRule("R1", "Rule One", tree)],
+      editingRuleId: "R1",
+      treeByRule: new Map([["R1", tree]]),
+      leafIdsByRule: new Map([["R1", assignLeafIds(tree)]]),
+      leafLog: new LeafTransitionLog({
+        R1: [{ leafId: 0, points: [{ atMs: 0, value: true }] }],
+      }),
+      currentTimeMs: 100,
+      disabledRuleIds: new Set<string>(),
+      availableRules: [],
+    });
+    const pip = page.getByTestId("rule-status-pip");
+    await expect.element(pip).toHaveAttribute("data-truth", "true");
+
+    await page.getByRole("switch", { name: "Disable Rule One" }).click();
+    await expect.element(page.getByText("Off", { exact: true })).toBeVisible();
+    await expect.element(pip).toHaveAttribute("data-truth", "false");
+
+    await page.getByRole("switch", { name: "Enable Rule One" }).click();
+    await expect.element(pip).toHaveAttribute("data-truth", "true");
   });
 
   it("sets the alert under edit apart from the saved ones", async () => {

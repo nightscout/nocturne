@@ -236,6 +236,10 @@ public class Connection
     [JsonPropertyName("errorReason")]
     public ConnectorSyncReason? ErrorReason { get; set; }
 
+    /// <summary>The read that <see cref="ErrorReason"/> is about, when it is about one.</summary>
+    [JsonPropertyName("errorRead")]
+    public ConnectorFailedRead? ErrorRead { get; set; }
+
     /// <summary>The shutdown of the source that can be behind the error, if any.</summary>
     [JsonPropertyName("sourceEnd")]
     public ConnectorSourceEnd? SourceEnd { get; set; }
@@ -257,6 +261,13 @@ public class Connection
     /// <summary>When the connector last completed a sync.</summary>
     [JsonPropertyName("lastSyncAt")]
     public DateTimeOffset? LastSyncAt { get; set; }
+
+    /// <summary>
+    /// When the pump last uploaded to the source a connector reads, when the connector records it. A sync
+    /// succeeds without a new upload, so this can be far older than <see cref="LastSyncAt"/>.
+    /// </summary>
+    [JsonPropertyName("lastPumpUploadAt")]
+    public DateTimeOffset? LastPumpUploadAt { get; set; }
 
     /// <summary>When any credential of the connection was last presented.</summary>
     [JsonPropertyName("lastUsedAt")]

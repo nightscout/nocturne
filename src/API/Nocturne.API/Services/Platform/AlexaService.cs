@@ -6,6 +6,7 @@ using Nocturne.API.Extensions;
 using Nocturne.API.Helpers;
 using Nocturne.API.Services.Glucose;
 using Nocturne.API.Services.Identity;
+using Nocturne.Core.Clinical.Treatments;
 using Nocturne.Core.Contracts.Entries;
 using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.Platform;
@@ -409,11 +410,21 @@ public class AlexaService : IAlexaService
         CancellationToken cancellationToken
     )
     {
-        var speech = CanRead(answer.Scopes)
-            ? await answer.Speak(
-                new SpeechRequest(locale, _timeProvider.GetUtcNow(), pwd, cancellationToken)
-            )
-            : null;
+        var request = new SpeechRequest(locale, _timeProvider.GetUtcNow(), pwd, cancellationToken);
+        foreach (var preferred in answer.Preferred)
+        {
+            if (CanRead(preferred.Scopes) && await preferred.Speak(request) is { } preferredSpeech)
+            {
+                return BuildSpeechletResponse(
+                    Translate(preferred.TitleKey, locale),
+                    preferredSpeech,
+                    string.Empty,
+                    true
+                );
+            }
+        }
+
+        var speech = CanRead(answer.Scopes) ? await answer.Speak(request) : null;
 
         return BuildSpeechletResponse(
             Translate(answer.TitleKey, locale),
@@ -442,7 +453,11 @@ public class AlexaService : IAlexaService
         string TitleKey,
         string[] Scopes,
         Func<SpeechRequest, Task<string?>> Speak
-    );
+    )
+    {
+        /// <summary>The answers given in its place, the first one that has something to say.</summary>
+        public IReadOnlyList<MetricAnswer> Preferred { get; init; } = [];
+    }
 
     private static readonly string[] BasalScopes = [Scope.TreatmentsRead, Scope.TherapyRead];
 
@@ -479,6 +494,16 @@ public class AlexaService : IAlexaService
             [Scope.DevicesRead],
             SpeakOpenApsForecastAsync
         );
+        // NIGHTSCOUT-COMPAT: Nightscout answers "forecast" with the last enabled plugin that handles it, Loop's before
+        // OpenAPS's before AR2's, also when its forecast has ended or is unknown. Nocturne then goes on to the next.
+        var forecast = ar2 with
+        {
+            Preferred =
+            [
+                loopForecast with { Speak = SpeakCurrentLoopForecastAsync },
+                openApsForecast with { Speak = SpeakCurrentOpenApsForecastAsync },
+            ],
+        };
         var databaseSize = new MetricAnswer(
             "virtAsstTitleDatabaseSize",
             [Scope.GlucoseRead],
@@ -501,7 +526,7 @@ public class AlexaService : IAlexaService
             ["pump battery"] = pumpBattery,
             ["uploader battery"] = uploaderBattery,
             ["ar2 forecast"] = ar2,
-            ["forecast"] = ar2,
+            ["forecast"] = forecast,
             ["loop forecast"] = loopForecast,
             ["openaps forecast"] = openApsForecast,
             ["db size"] = databaseSize,
@@ -532,7 +557,13 @@ public class AlexaService : IAlexaService
         }
 
         var age = MomentRelativeTime.From(DateTimeOffset.FromUnixTimeMilliseconds(latest.Mills), request.Now);
-        var trend = Translate(latest.Direction ?? "NONE", request.Locale);
+        // Nightscout has no phrase for a triple arrow.
+        var trend = Translate((latest.DirectionEnum switch
+        {
+            Direction.TripleUp => Direction.DoubleUp,
+            Direction.TripleDown => Direction.DoubleDown,
+            var direction => direction,
+        }).ToWireString(), request.Locale);
 
         // NIGHTSCOUT-COMPAT: Nightscout speaks the stand-in number of a reading past the sensor's range, a change
         // from it, and a forecast from it, as if each were measured. Nocturne says what is known (SensorRangeSide).
@@ -551,13 +582,17 @@ public class AlexaService : IAlexaService
         return Translate(
             "virtAsstStatus",
             request.Locale,
-            await _glucoseUnits.UsesMmolAsync(request.CancellationToken)
-                ? LegacyMmol.FromMgdl(latest.GlucoseMgdl())
-                : GlucoseUnits.FromMgdl(latest.GlucoseMgdl(), GlucoseUnit.MgDl),
+            (await SpokenGlucoseAsync(request))(latest.GlucoseMgdl()),
             trend,
             age
         );
     }
+
+    /// <summary>Turns mg/dL into the number spoken for it: the site's unit, whole mg/dL or mmol/L to one decimal.</summary>
+    private async Task<Func<double, double>> SpokenGlucoseAsync(SpeechRequest request) =>
+        await _glucoseUnits.UsesMmolAsync(request.CancellationToken)
+            ? LegacyMmol.FromMgdl
+            : mgdl => GlucoseUnits.FromMgdl(mgdl, GlucoseUnit.MgDl);
 
     private async Task<string?> SpeakFullStatusAsync(SpeechRequest request)
     {
@@ -745,8 +780,11 @@ public class AlexaService : IAlexaService
             return null;
         }
 
-        var min = Math.Round(predicted.Min(point => point.Mgdl));
-        var max = Math.Round(predicted.Max(point => point.Mgdl));
+        // NIGHTSCOUT-COMPAT: Nightscout speaks every forecast in mg/dL, also on a site that uses mmol/L, where it
+        // speaks glucose in mmol/L and names neither unit. Nocturne speaks both in the site's unit.
+        var spoken = await SpokenGlucoseAsync(request);
+        var min = spoken(predicted.Min(point => point.Mgdl));
+        var max = spoken(predicted.Max(point => point.Mgdl));
         var horizon = MomentRelativeTime.From(
             DateTimeOffset.FromUnixTimeMilliseconds(predicted.Max(point => point.Mills)),
             request.Now
@@ -761,7 +799,21 @@ public class AlexaService : IAlexaService
         );
     }
 
-    private async Task<string?> SpeakLoopForecastAsync(SpeechRequest request)
+    private async Task<string?> SpeakLoopForecastAsync(SpeechRequest request) =>
+        await ReadLoopForecastAsync(request) is { } forecast
+            ? forecast.End < request.Now
+                ? Translate("virtAsstForecastUnavailable", request.Locale)
+                : await LoopForecastSentenceAsync(forecast, request)
+            : null;
+
+    private async Task<string?> SpeakCurrentLoopForecastAsync(SpeechRequest request) =>
+        await ReadLoopForecastAsync(request) is { } forecast && forecast.End >= request.Now
+            ? await LoopForecastSentenceAsync(forecast, request)
+            : null;
+
+    private sealed record LoopForecast(double Min, double Max, DateTimeOffset Start, DateTimeOffset End);
+
+    private async Task<LoopForecast?> ReadLoopForecastAsync(SpeechRequest request)
     {
         var predicted = (await PropertyNodeAsync("loop", request))?["lastLoop"]?["predicted"];
         var values = (predicted?["values"] as JsonArray)?
@@ -776,39 +828,46 @@ public class AlexaService : IAlexaService
             return null;
         }
 
-        var end = start.AddMinutes(5 * values.Count);
-        if (end < request.Now)
-        {
-            return Translate("virtAsstForecastUnavailable", request.Locale);
-        }
+        return new LoopForecast(values.Min(), values.Max(), start, start.AddMinutes(5 * values.Count));
+    }
 
-        var min = values.Min();
-        var max = values.Max();
-        var horizon = MomentRelativeTime.From(end, request.Now);
+    private async Task<string> LoopForecastSentenceAsync(LoopForecast forecast, SpeechRequest request)
+    {
+        var spoken = await SpokenGlucoseAsync(request);
+        var (min, max) = (spoken(forecast.Min), spoken(forecast.Max));
+        var horizon = MomentRelativeTime.From(forecast.End, request.Now);
         return ForecastSpeech(
             min == max
                 ? Translate("virtAsstLoopForecastAround", request.Locale, max, horizon)
                 : Translate("virtAsstLoopForecastBetween", request.Locale, min, max, horizon),
-            await IsLoopEstimateAsync(start, request),
+            await IsLoopEstimateAsync(forecast.Start, request),
             request
         );
     }
 
-    private async Task<string?> SpeakOpenApsForecastAsync(SpeechRequest request)
+    private async Task<string?> SpeakOpenApsForecastAsync(SpeechRequest request) =>
+        await OpenApsForecastSentenceAsync(await PropertyNodeAsync("openaps", request), request);
+
+    /// <summary>The eventual glucose has no time of its own, so it is current for as long as a device's IOB is.</summary>
+    private async Task<string?> SpeakCurrentOpenApsForecastAsync(SpeechRequest request)
     {
         var openAps = await PropertyNodeAsync("openaps", request);
-        if (NumberOf(openAps?["lastEventualBG"]) is not { } eventual || eventual == 0)
-        {
-            return null;
-        }
-
-        return ForecastSpeech(
-            Translate("virtAsstOpenAPSForecast", request.Locale, eventual),
-            UploaderTimestamp.TryParse(openAps!["lastLoopMoment"]?.ToString(), out var computedAt)
-                && await IsLoopEstimateAsync(computedAt, request),
-            request
-        );
+        return LoopedAt(openAps) is { } loopedAt
+            && (request.Now - loopedAt).TotalMilliseconds <= DeviceReportedValues.RecencyThresholdMs
+                ? await OpenApsForecastSentenceAsync(openAps, request)
+                : null;
     }
+
+    private async Task<string?> OpenApsForecastSentenceAsync(JsonNode? openAps, SpeechRequest request) =>
+        NumberOf(openAps?["lastEventualBG"]) is { } eventual and not 0
+            ? ForecastSpeech(
+                Translate("virtAsstOpenAPSForecast", request.Locale, (await SpokenGlucoseAsync(request))(eventual)),
+                LoopedAt(openAps) is { } computedAt && await IsLoopEstimateAsync(computedAt, request),
+                request)
+            : null;
+
+    private static DateTimeOffset? LoopedAt(JsonNode? openAps) =>
+        UploaderTimestamp.TryParse(openAps?["lastLoopMoment"]?.ToString(), out var loopedAt) ? loopedAt : null;
 
     private string ForecastSpeech(string speech, bool isEstimate, SpeechRequest request) =>
         isEstimate ? Translate("forecastIsEstimate", request.Locale, speech) : speech;
@@ -929,9 +988,7 @@ public class AlexaService : IAlexaService
             return null;
         }
 
-        var display = await _glucoseUnits.UsesMmolAsync(request.CancellationToken)
-            ? LegacyMmol.DeltaDisplay(LegacyMmol.Delta(RecentMean(delta), SourceNumber.Of(delta["mean5MinsAgo"]) ?? 0))
-            : (string)delta["display"];
+        var display = (string)delta["display"];
 
         return Translate(
             delta["interpolated"] is true ? "virtAsstDeltaEstimated" : "virtAsstDelta",
@@ -941,10 +998,6 @@ public class AlexaService : IAlexaService
             MomentRelativeTime.From(DateTimeOffset.FromUnixTimeMilliseconds(times["previous"]), request.Now)
         );
     }
-
-    private static double RecentMean(Dictionary<string, object> delta) =>
-        (SourceNumber.Of(((Dictionary<string, object>)delta["previous"])["mean"]) ?? 0)
-        + (SourceNumber.Of(delta["absolute"]) ?? 0);
 
     private async Task<IEnumerable<DeviceStatus>> RecentPumpStatusesAsync(SpeechRequest request)
     {

@@ -1,3 +1,5 @@
+using Nocturne.Infrastructure.Data.Services;
+using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.API.Services.Caching;
 using Nocturne.API.Tests.Infrastructure;
@@ -308,7 +310,7 @@ public partial class SensorContextEnricherTests
     [Fact]
     public async Task A_source_that_answers_without_the_value_leaves_only_its_own_fact_absent()
     {
-        _predictionService.Setup(p => p.GetPredictionsAsync(It.IsAny<string?>(), It.IsAny<DateTimeOffset?>(), It.IsAny<CancellationToken>()))
+        _predictionService.Setup(p => p.GetPredictionsAsync(It.IsAny<string?>(), It.IsAny<DateTimeOffset?>(), It.IsAny<Nocturne.Core.Models.V4.SensorGlucose?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new GlucosePredictionResponse
             {
                 Timestamp = _timeProvider.GetUtcNow(),
@@ -375,7 +377,7 @@ public partial class SensorContextEnricherTests
             .ReturnsAsync(new IobResult { Iob = 1 });
         _cobCalculator.Setup(s => s.CalculateTotalAsync(It.IsAny<List<CarbIntake>>(), It.IsAny<List<Bolus>?>(), It.IsAny<List<TempBasal>?>(), It.IsAny<PumpSuspensions>(), It.IsAny<long>(), It.IsAny<bool>(), It.IsAny<Action<IReadOnlyList<MissingTherapySetting>>?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new CobResult { Cob = 10 });
-        _predictionService.Setup(p => p.GetPredictionsAsync(It.IsAny<string?>(), It.IsAny<DateTimeOffset?>(), It.IsAny<CancellationToken>()))
+        _predictionService.Setup(p => p.GetPredictionsAsync(It.IsAny<string?>(), It.IsAny<DateTimeOffset?>(), It.IsAny<Nocturne.Core.Models.V4.SensorGlucose?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new GlucosePredictionResponse { Timestamp = replay ? tick : Now, IntervalMinutes = 5, Predictions = new PredictionCurves { Default = [100] } });
         AlertRuleSnapshot[] rules =
         [
@@ -393,7 +395,7 @@ public partial class SensorContextEnricherTests
 
         _iobCalculator.Verify(s => s.CalculateTotalAsync(It.IsAny<List<Bolus>>(), It.IsAny<List<TempBasal>?>(), It.IsAny<PumpSuspensions>(), It.IsAny<long>(), It.IsAny<long?>(), live, It.IsAny<CancellationToken>()), Times.Once);
         _cobCalculator.Verify(s => s.CalculateTotalAsync(It.IsAny<List<CarbIntake>>(), It.IsAny<List<Bolus>?>(), It.IsAny<List<TempBasal>?>(), It.IsAny<PumpSuspensions>(), It.IsAny<long>(), live, It.IsAny<Action<IReadOnlyList<MissingTherapySetting>>?>(), It.IsAny<CancellationToken>()), Times.Once);
-        _predictionService.Verify(p => p.GetPredictionsAsync(It.IsAny<string?>(), forecastAt, It.IsAny<CancellationToken>()), Times.Once);
+        _predictionService.Verify(p => p.GetPredictionsAsync(It.IsAny<string?>(), forecastAt, It.IsAny<Nocturne.Core.Models.V4.SensorGlucose?>(), It.IsAny<CancellationToken>()), Times.Once);
         _reservoirEstimator.Verify(e => e.GetEstimateAsync(asOf, It.IsAny<CancellationToken>()), Times.Once);
         _deviceEventRepository.Verify(r => r.GetLatestByEventTypeAsync(DeviceEventType.SensorStart, asOf, It.IsAny<CancellationToken>()), Times.Once);
     }
@@ -409,7 +411,7 @@ public partial class SensorContextEnricherTests
         _treatmentService.Verify(s => s.GetTreatmentsByRangeAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>()), Times.Never);
         _iobCalculator.Verify(s => s.CalculateTotalAsync(It.IsAny<List<Bolus>>(), It.IsAny<List<TempBasal>?>(), It.IsAny<PumpSuspensions>(), It.IsAny<long>(), It.IsAny<long?>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()), Times.Never);
         _cobCalculator.Verify(s => s.CalculateTotalAsync(It.IsAny<List<CarbIntake>>(), It.IsAny<List<Bolus>?>(), It.IsAny<List<TempBasal>?>(), It.IsAny<PumpSuspensions>(), It.IsAny<long>(), It.IsAny<bool>(), It.IsAny<Action<IReadOnlyList<MissingTherapySetting>>?>(), It.IsAny<CancellationToken>()), Times.Never);
-        _predictionService.Verify(s => s.GetPredictionsAsync(It.IsAny<string?>(), It.IsAny<DateTimeOffset?>(), It.IsAny<CancellationToken>()), Times.Never);
+        _predictionService.Verify(s => s.GetPredictionsAsync(It.IsAny<string?>(), It.IsAny<DateTimeOffset?>(), It.IsAny<Nocturne.Core.Models.V4.SensorGlucose?>(), It.IsAny<CancellationToken>()), Times.Never);
         _pumpSnapshotRepository.Verify(s => s.GetAsync(It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()), Times.Never);
         _deviceEventRepository.Verify(s => s.GetLatestByEventTypeAsync(It.IsAny<DeviceEventType>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()), Times.Never);
         _deviceEventRepository.Verify(s => s.GetLatestOfAnyTypeAsync(It.IsAny<IReadOnlyCollection<DeviceEventType>>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()), Times.Never);
@@ -439,6 +441,38 @@ public partial class SensorContextEnricherTests
 
         enriched.IobUnits.Should().BeNull();
         enriched.CobGrams.Should().BeNull();
+    }
+
+    /// <summary>A replayed tick, with a DIA of 4 hours: 16 hours after the edge the doses the clamp shows are all that act.</summary>
+    [Theory]
+    [InlineData(9, false, false)]
+    [InlineData(7, false, true)]
+    [InlineData(9, true, true)]
+    public async Task ForAClampedReader_AReplayedCalculatedIobAndCob_AreUnknownWhileHiddenInsulinCouldAct(
+        int hoursAgo, bool byDevice, bool known)
+    {
+        var reads = new CategoryReadContext();
+        reads.ClampMemberHistory();
+        _iobCalculator.Setup(s => s.CalculateTotalAsync(It.IsAny<List<Bolus>>(), It.IsAny<List<TempBasal>?>(), It.IsAny<PumpSuspensions>(), It.IsAny<long>(), It.IsAny<long?>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new IobResult { Iob = 1.5, BolusIob = 1.5, ReportedByDevice = byDevice });
+        _cobCalculator.Setup(s => s.CalculateTotalAsync(It.IsAny<List<CarbIntake>>(), It.IsAny<List<Bolus>?>(), It.IsAny<List<TempBasal>?>(), It.IsAny<PumpSuspensions>(), It.IsAny<long>(), It.IsAny<bool>(), It.IsAny<Action<IReadOnlyList<MissingTherapySetting>>?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new CobResult { Cob = 24, ReportedByDevice = byDevice });
+        var rule = MakeRule(AlertConditionType.Composite, """
+        {
+          "schema_version": 2,
+          "operator": "and",
+          "conditions": [
+            { "type": "iob", "iob": { "operator": ">", "value": 1 } },
+            { "type": "cob", "cob": { "operator": ">", "value": 10 } }
+          ]
+        }
+        """);
+
+        var enriched = await BuildEnricher(reads: reads).EnrichAsOfAsync(
+            BaseContext(), new[] { rule }, _timeProvider.GetUtcNow().UtcDateTime.AddHours(-hoursAgo), sensorReports: null, CancellationToken.None);
+
+        enriched.IobUnits.Should().Be(known ? 1.5m : null);
+        enriched.CobGrams.Should().Be(known ? 24m : null);
     }
 
     [Fact]
@@ -652,11 +686,46 @@ public partial class SensorContextEnricherTests
         enriched.Predictions.Should().BeEmpty();
     }
 
+    /// <summary>
+    /// The forecast is of the CGM the context reads, live and in replay. A context whose newest reading has no value has
+    /// none to hand on.
+    /// </summary>
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task Predictions_are_asked_for_the_cgm_the_context_reads(bool replay, bool valueless)
+    {
+        var enricher = BuildEnricher();
+        _predictionService.Setup(p => p.GetPredictionsAsync(
+                It.IsAny<string?>(), It.IsAny<DateTimeOffset?>(), It.IsAny<Nocturne.Core.Models.V4.SensorGlucose?>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new NoForecastToGiveException("none"));
+        var reading = new Nocturne.Core.Models.V4.SensorGlucose
+        {
+            Id = Guid.NewGuid(),
+            PatientDeviceId = Guid.NewGuid(),
+            Mgdl = valueless ? 0 : 100,
+            Timestamp = _timeProvider.GetUtcNow().UtcDateTime,
+        };
+        var context = valueless
+            ? CanonicalAlertEvaluator.ContextForValueless(reading, new UsableLookBack(null, reading.Timestamp, reading.Timestamp))
+            : CanonicalAlertEvaluator.ContextFor(reading, default);
+        var rule = MakeRule(AlertConditionType.Predicted, """{"schema_version":2,"operator":"<","value":70,"within_minutes":30}""");
+
+        await (replay
+            ? enricher.EnrichAsOfAsync(context, [rule], reading.Timestamp, null, CancellationToken.None)
+            : enricher.EnrichAsync(context, [rule], CancellationToken.None));
+
+        var asked = _predictionService.Invocations.Single(i => i.Method.Name == nameof(IPredictionService.GetPredictionsAsync));
+        ((Nocturne.Core.Models.V4.SensorGlucose?)asked.Arguments[2])?.PatientDeviceId.Should().Be(reading.PatientDeviceId);
+        (asked.Arguments[2] is null).Should().Be(valueless);
+    }
+
     [Fact]
     public async Task Predictions_swallows_invalid_operation_and_returns_empty()
     {
         var enricher = BuildEnricher();
-        _predictionService.Setup(p => p.GetPredictionsAsync(It.IsAny<string?>(), It.IsAny<DateTimeOffset?>(), It.IsAny<CancellationToken>()))
+        _predictionService.Setup(p => p.GetPredictionsAsync(It.IsAny<string?>(), It.IsAny<DateTimeOffset?>(), It.IsAny<Nocturne.Core.Models.V4.SensorGlucose?>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new InvalidOperationException("no readings available"));
         var rule = MakeRule(AlertConditionType.Predicted, """{"schema_version":2,"operator":"<","value":70,"within_minutes":30}""");
 
@@ -694,7 +763,7 @@ public partial class SensorContextEnricherTests
     public async Task Predictions_maps_curve_to_offset_minutes_using_response_interval()
     {
         var enricher = BuildEnricher();
-        _predictionService.Setup(p => p.GetPredictionsAsync(It.IsAny<string?>(), It.IsAny<DateTimeOffset?>(), It.IsAny<CancellationToken>()))
+        _predictionService.Setup(p => p.GetPredictionsAsync(It.IsAny<string?>(), It.IsAny<DateTimeOffset?>(), It.IsAny<Nocturne.Core.Models.V4.SensorGlucose?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new GlucosePredictionResponse
             {
                 Timestamp = _timeProvider.GetUtcNow(),
@@ -720,8 +789,9 @@ public partial class SensorContextEnricherTests
         _predictionService.Setup(p => p.GetPredictionsAsync(
                 It.IsAny<string?>(),
                 It.IsAny<DateTimeOffset?>(),
+                It.IsAny<Nocturne.Core.Models.V4.SensorGlucose?>(),
                 It.IsAny<CancellationToken>()))
-            .Callback<string?, DateTimeOffset?, CancellationToken>((_, asOf, _) => capturedAsOf = asOf)
+            .Callback<string?, DateTimeOffset?, Nocturne.Core.Models.V4.SensorGlucose?, CancellationToken>((_, asOf, _, _) => capturedAsOf = asOf)
             .ReturnsAsync(new GlucosePredictionResponse
             {
                 Timestamp = tick,
@@ -2184,7 +2254,7 @@ public partial class SensorContextEnricherTests
         var deps2 = new SensorContextEnricherDependencies(
             new IobCobReader(_iobCalculator.Object, _cobCalculator.Object, _bolusRepository.Object,
                 _tempBasalRepository.Object, _carbIntakeRepository.Object, Mock.Of<ITherapyTimelineResolver>(), MockBasalSegments.None().Object, MockStateSpans.Empty().Object, Mock.Of<IApsSnapshotRepository>(), Mock.Of<IPumpSnapshotRepository>(),
-                TestTenantCache.Create(partition: null),
+                TestTenantCache.Create(partition: null), new CategoryReadContext(), TimeProvider.System,
                 NullLogger<IobCobReader>.Instance),
             _iobCalculator.Object, _cobCalculator.Object, _treatmentService.Object,
             _deviceEventRepository.Object, _pumpSnapshotRepository.Object,
@@ -2810,7 +2880,7 @@ public partial class SensorContextEnricherTests
     [Fact]
     public async Task Every_curve_the_source_returns_reaches_the_context_under_its_name()
     {
-        _predictionService.Setup(p => p.GetPredictionsAsync(It.IsAny<string?>(), It.IsAny<DateTimeOffset?>(), It.IsAny<CancellationToken>()))
+        _predictionService.Setup(p => p.GetPredictionsAsync(It.IsAny<string?>(), It.IsAny<DateTimeOffset?>(), It.IsAny<Nocturne.Core.Models.V4.SensorGlucose?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new GlucosePredictionResponse
             {
                 Timestamp = _timeProvider.GetUtcNow(),
@@ -2953,7 +3023,7 @@ public partial class SensorContextEnricherTests
     [Fact]
     public async Task Neither_the_default_nor_a_curve_too_short_to_be_trimmed_is_extended()
     {
-        _predictionService.Setup(p => p.GetPredictionsAsync(It.IsAny<string?>(), It.IsAny<DateTimeOffset?>(), It.IsAny<CancellationToken>()))
+        _predictionService.Setup(p => p.GetPredictionsAsync(It.IsAny<string?>(), It.IsAny<DateTimeOffset?>(), It.IsAny<Nocturne.Core.Models.V4.SensorGlucose?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new GlucosePredictionResponse
             {
                 Timestamp = _timeProvider.GetUtcNow(),
@@ -2989,7 +3059,7 @@ public partial class SensorContextEnricherTests
     {
         double[] levelled = [.. Enumerable.Range(0, 13).Select(i => 150.0 - 5 * i), 90, 90];
         double[] full = [.. Enumerable.Range(0, 24).Select(i => 130.0 - i)];
-        _predictionService.Setup(p => p.GetPredictionsAsync(It.IsAny<string?>(), It.IsAny<DateTimeOffset?>(), It.IsAny<CancellationToken>()))
+        _predictionService.Setup(p => p.GetPredictionsAsync(It.IsAny<string?>(), It.IsAny<DateTimeOffset?>(), It.IsAny<Nocturne.Core.Models.V4.SensorGlucose?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new GlucosePredictionResponse
             {
                 Timestamp = _timeProvider.GetUtcNow(),
@@ -3017,7 +3087,7 @@ public partial class SensorContextEnricherTests
     [InlineData(AidAlgorithm.Loop)]
     public async Task A_source_that_is_not_oref_sends_its_curves_as_they_are(AidAlgorithm? algorithm)
     {
-        _predictionService.Setup(p => p.GetPredictionsAsync(It.IsAny<string?>(), It.IsAny<DateTimeOffset?>(), It.IsAny<CancellationToken>()))
+        _predictionService.Setup(p => p.GetPredictionsAsync(It.IsAny<string?>(), It.IsAny<DateTimeOffset?>(), It.IsAny<Nocturne.Core.Models.V4.SensorGlucose?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new GlucosePredictionResponse
             {
                 Timestamp = _timeProvider.GetUtcNow(),
@@ -3402,7 +3472,8 @@ public partial class SensorContextEnricherTests
         bool includePredictionService = true,
         AlertEvaluationOptions? options = null,
         ITenantCache? iobCobCache = null,
-        IPredictionService? predictionService = null)
+        IPredictionService? predictionService = null,
+        ICategoryReadContext? reads = null)
     {
         var services = new ServiceCollection();
         if (includePredictionService)
@@ -3414,8 +3485,13 @@ public partial class SensorContextEnricherTests
         var deps = new SensorContextEnricherDependencies(
             new IobCobReader(_iobCalculator.Object, _cobCalculator.Object, _bolusRepository.Object,
                 _tempBasalRepository.Object, _carbIntakeRepository.Object,
-                Mock.Of<ITherapyTimelineResolver>(), MockBasalSegments.None().Object, _stateSpans.Object, Mock.Of<IApsSnapshotRepository>(), Mock.Of<IPumpSnapshotRepository>(),
-                iobCobCache ?? TestTenantCache.Create(partition: null), NullLogger<IobCobReader>.Instance),
+                Mock.Of<ITherapyTimelineResolver>(t => t.BuildAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>())
+                    == Task.FromResult(new TherapyTimeline(new List<TherapySegment>
+                    {
+                        new(0, long.MaxValue, new TherapySnapshot(4, 30, null, null, 0, null, null)),
+                    }))),
+                MockBasalSegments.None().Object, _stateSpans.Object, Mock.Of<IApsSnapshotRepository>(), Mock.Of<IPumpSnapshotRepository>(),
+                iobCobCache ?? TestTenantCache.Create(partition: null), reads ?? new CategoryReadContext(), _timeProvider, NullLogger<IobCobReader>.Instance),
             _iobCalculator.Object,
             _cobCalculator.Object,
             _treatmentService.Object,

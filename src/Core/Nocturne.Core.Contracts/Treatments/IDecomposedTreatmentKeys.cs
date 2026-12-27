@@ -99,6 +99,21 @@ public interface IDecomposedTreatmentKeys : IWriteBackSentRecords
     Task<IReadOnlySet<Guid>> HandOverAsync(IReadOnlyCollection<LegacyIdHandover> handovers, CancellationToken ct = default);
 
     /// <summary>
+    /// Gives the rows a document stored under its own <c>_id</c> the key it names, in each table where nothing holds
+    /// that key: no live row, and no row a person deleted before the copy was stored. A row the system deleted holds
+    /// nothing. The document is then written onto those rows instead of beside them.
+    /// </summary>
+    /// <returns>How many rows took their key.</returns>
+    Task<int> GatherCopiesAsync(IReadOnlyCollection<SecondCopy> copies, CancellationToken ct = default);
+
+    /// <summary>
+    /// Marks the live carbs under each key of <paramref name="waiting"/> with its <see cref="StoredFingerprint.KeptForSplit"/>,
+    /// whichever source stored them, and takes the mark off those under <paramref name="written"/>.
+    /// </summary>
+    Task MarkCarbsKeptForSplitAsync(
+        IReadOnlyDictionary<string, string> waiting, IReadOnlyCollection<string> written, CancellationToken ct = default);
+
+    /// <summary>
     /// The upstream fingerprint of each of <paramref name="source"/>'s rows under
     /// <paramref name="legacyIds"/>, by legacy id. An id with no such row is absent.
     /// </summary>
@@ -120,6 +135,13 @@ public interface IDecomposedTreatmentKeys : IWriteBackSentRecords
         string source, IReadOnlyDictionary<string, string> fingerprints, CancellationToken ct = default);
 }
 
+/// <summary>
+/// A document read from Nightscout that is stored under the key it names, <paramref name="Key"/>, and may be stored
+/// a second time under its own <c>_id</c>, <paramref name="CopyId"/>, by a pull that did not find the key.
+/// Both are in the form of <see cref="LegacyIdCase.Stored"/>.
+/// </summary>
+public sealed record SecondCopy(string Key, string CopyId);
+
 /// <summary>The upstream fingerprint one stored row carries.</summary>
 /// <param name="Fingerprint">The fingerprint, or <c>null</c> when the row carries none.</param>
 /// <param name="Model">The model the row is stored as: one of the decomposed tables', or <see cref="StateSpan"/>.</param>
@@ -131,6 +153,20 @@ public readonly record struct StoredFingerprint(string? Fingerprint, Type Model)
     /// The next write from its source stamps the fingerprint again.
     /// </summary>
     public const string KeptForUnread = "kept for an unread dose";
+
+    /// <summary>
+    /// What the carbs of a meal carry in place of a fingerprint when Nightscout split them from its document and the
+    /// document that has them now is not stored yet: the event type and the time that document will have, in Unix
+    /// milliseconds. The next write of the carbs from their source replaces it.
+    /// </summary>
+    public static string KeptForSplit(string? eventType, long mills) =>
+        $"{SplitPrefix}{mills} {eventType?.Trim().ToLowerInvariant()}";
+
+    /// <summary>Whether <paramref name="fingerprint"/> is a <see cref="KeptForSplit"/>.</summary>
+    public static bool IsKeptForSplit(string? fingerprint) =>
+        fingerprint?.StartsWith(SplitPrefix, StringComparison.Ordinal) == true;
+
+    private const string SplitPrefix = "kept for split carbs at ";
 }
 
 /// <param name="Held">Every id a re-upload would find stored.</param>

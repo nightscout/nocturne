@@ -444,6 +444,34 @@ internal static class DuplicateGroupPrimaries
             .Where(l => held.Contains((l.RecordType, l.CanonicalId)))];
     }
 
+    /// <summary>
+    /// Whether a record of <paramref name="hidden"/> leads its duplicate group, or one of <paramref name="shown"/> does
+    /// not, which their flags deny. One statement over <paramref name="recordTypes"/> together, so an id that two types
+    /// share can answer true for the other type.
+    /// </summary>
+    /// <remarks>
+    /// The links are read and not tested with <c>EXISTS</c>: PostgreSQL costs that as if it stops at the first match, and
+    /// here there is almost never one.
+    /// </remarks>
+    internal static async Task<bool> AnyMisflaggedAsync(
+        NocturneDbContext ctx, IReadOnlyCollection<RecordType> recordTypes, Guid[] hidden, Guid[] shown, CancellationToken ct)
+    {
+        Guid[] ids = [.. hidden, .. shown];
+        if (ids.Length == 0)
+            return false;
+
+        var links = await ctx.LookUpPlannedForAsync(
+            ids.Length,
+            token => ctx.LinkedRecords.AsNoTracking()
+                .Where(OfTypes([.. recordTypes.Select(RecordTypeKeys.Key)]))
+                .Where(lr => ids.Contains(lr.RecordId))
+                .Select(lr => new { lr.RecordId, lr.IsPrimary })
+                .ToListAsync(token),
+            ct);
+        var (hiddenIds, shownIds) = (hidden.ToHashSet(), shown.ToHashSet());
+        return links.Any(l => (l.IsPrimary ? hiddenIds : shownIds).Contains(l.RecordId));
+    }
+
     private static Expression<Func<LinkedRecordEntity, bool>> OfTypes(string[] keys)
     {
         if (keys.Length != 1)
@@ -714,14 +742,17 @@ internal static class DuplicateGroupPrimaries
     /// committed is invisible to every other transaction, so it needs no lock and no primary change
     /// (<see cref="SetPrimariesAsync"/>).
     /// </summary>
+    /// <returns>The glucose readings the flags made canonical.</returns>
     /// <exception cref="InvalidOperationException">No transaction is open on a relational context.</exception>
-    public static async Task FlagInsertedLinksAsync(
+    public static async Task<IReadOnlyList<Guid>> FlagInsertedLinksAsync(
         NocturneDbContext ctx, RecordType recordType, IReadOnlyCollection<Guid> recordIds, CancellationToken ct)
     {
         RequireTransaction(ctx);
         await LockStreamsAsync(ctx, recordType, ct);
+        List<Guid> streamPromoted = [];
         foreach (var chunk in recordIds.Order().Chunk(SetPrimariesChunkSize))
-            _ = await DeriveAndRecomputeStreamsAsync(ctx, recordType, chunk, ct);
+            streamPromoted.AddRange((await DeriveAndRecomputeStreamsAsync(ctx, recordType, chunk, ct)).StreamPromoted);
+        return streamPromoted;
     }
 
     /// <summary>

@@ -235,7 +235,7 @@ Unknown fields (e.g. the scenario `name`) are ignored, so a corpus
                           held_since?},
                  auto_resolved?, acknowledgement_ended?, renotify?,
                  timer_ops[], next_change_at?,
-                 clock_anomaly?, met_by? */ },
+                 clock_anomaly?, met_by?, held_back_by? */ },
   "timers": { "sustained": "2026-01-05T12:00:00Z" },  // full post-state; persist verbatim
   "not_true": {},                                     // full post-state; persist verbatim
   "tracker": {                                        // full post-state; persist verbatim
@@ -340,6 +340,10 @@ forecast curves). `eventual_glucose` and `carbs_required` are leaves of their ow
 `aps_determination`. New reason code: `selector_conflict`, on the second selector present. An
 engine from before them reads a selector as an `unknown_field` and either leaf as an
 `unknown_kind`, and returns the malformed-body error, so a host running it skips the rule.
+
+`result.held_back_by` lists the ids of the alerts that hold the rule back: its root is false, and would be
+true now if the rule did not wait for them (`docs/alerts/engine-semantics.md` §7.1). It is absent otherwise.
+Additive, so `schema_version` stays 1.
 
 `result.met_by` lists what each true `predicted`, `eventual_glucose` and `carbs_required` leaf of
 the body met its comparison with, by leaf id. It is absent when there is none, and it does not

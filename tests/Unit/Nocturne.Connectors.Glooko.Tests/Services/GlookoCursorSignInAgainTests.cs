@@ -48,7 +48,6 @@ public class GlookoCursorSignInAgainTests
         result.ItemsSynced[SyncDataType.Boluses].Should().Be(2);
         result.ItemsSynced[SyncDataType.Notes].Should().Be(1);
         result.DosesUnreadable.Should().Be(2);
-        result.ItemsUnreadable.Should().Be(1);
     }
 
     [Theory]

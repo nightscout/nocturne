@@ -4,9 +4,9 @@ using Nocturne.Core.Models;
 namespace Nocturne.Connectors.Tandem.Models;
 
 /// <summary>
-/// The stretch of a pump's log that a person's sync left out between the resume point and the start it was asked
-/// for. What that sync stored moved the resume point past the stretch, so the scheduled syncs read it from here,
-/// one piece each and the newest first.
+/// The stretch of a pump's log that a person's sync left out: the days between the resume point and the start it was
+/// asked for, and those of a window that was not answered. The resume point lies past the stretch, so the scheduled
+/// syncs read it from here, one piece each and the newest first.
 /// </summary>
 /// <param name="From">Where the stretch starts.</param>
 /// <param name="To">Where it ends: each piece read moves it down.</param>

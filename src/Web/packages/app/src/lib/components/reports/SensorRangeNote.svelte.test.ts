@@ -22,6 +22,16 @@ describe("SensorRangeNote", () => {
     expect(await text(0, 0.02)).toContain("HIGH for <0.1% of the time");
   });
 
+  it("says that a share is one of the readings", async () => {
+    const { container } = await render(SensorRangeNote, {
+      share: { belowPercent: 0, abovePercent: 3 },
+      ofReadings: true,
+    });
+    expect(container.textContent?.replace(/\s+/g, " ")).toContain(
+      "The sensor showed HIGH for 3.0% of the readings."
+    );
+  });
+
   it("says nothing when no reading was past the range", async () => {
     const { container } = await render(SensorRangeNote, { share: undefined });
     expect(container.textContent?.trim()).toBe("");

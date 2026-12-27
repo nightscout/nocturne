@@ -72,7 +72,7 @@ public class WidgetSummaryServiceIobCobTests
 
         summary.Iob.Should().Be(0);
         summary.IobKnown.Should().BeFalse();
-        summary.NoInsulinActionTime.Should().BeTrue();
+        summary.IobMissingSettings.Should().Equal(MissingTherapySetting.InsulinActionTime);
     }
 
     [Fact]
@@ -80,7 +80,7 @@ public class WidgetSummaryServiceIobCobTests
     {
         var summary = await Summary(Reading(new IobResult { Iob = 0 }, new CobResult(), insulin: false));
 
-        summary.NoInsulinActionTime.Should().BeFalse();
+        summary.IobMissingSettings.Should().BeNull();
     }
 
     [Fact]
@@ -166,7 +166,7 @@ public class WidgetSummaryServiceIobCobTests
 
     private static IobCobReading Reading(
         IobResult iob, CobResult? cob, bool insulin, bool carbs = false, IReadOnlyList<MissingTherapySetting>? cobMissingSettings = null) =>
-        new(iob, cob, new IobCobInputs([], [], carbs ? [new CarbIntake()] : [], PumpSuspensions.None))
+        new(iob, cob, new IobCobInputs([], [], carbs ? [new CarbIntake { Timestamp = DateTime.UtcNow }] : [], PumpSuspensions.None))
         {
             InsulinInWindow = insulin,
             CobMissingSettings = cobMissingSettings,

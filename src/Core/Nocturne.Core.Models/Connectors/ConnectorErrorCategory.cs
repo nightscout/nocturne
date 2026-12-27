@@ -104,6 +104,8 @@ public static partial class ConnectorErrorCategory
             ConnectorSyncReason.EversensePersonNotFollowed => Config,
             ConnectorSyncReason.LibreLinkUpFollowsSeveral => Config,
             ConnectorSyncReason.LibreLinkUpPersonNotFollowed => Config,
+            ConnectorSyncReason.TandemNoPump => Config,
+            ConnectorSyncReason.TandemPumpUnknown => Config,
             ConnectorSyncReason.TwiistFollowsNobody => Config,
             ConnectorSyncReason.TwiistFollowsSeveral => Config,
             ConnectorSyncReason.MyLifePatientUnknown => Config,

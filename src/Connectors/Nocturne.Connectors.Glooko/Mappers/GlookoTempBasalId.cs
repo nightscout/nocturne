@@ -6,8 +6,9 @@ using Nocturne.Connectors.Glooko.Configurations;
 namespace Nocturne.Connectors.Glooko.Mappers;
 
 /// <summary>
-///     The kinds of legacy id a Glooko temp basal is stored under. Each holds the start as Glooko sent it, before
-///     the time zone history is applied: in Unix seconds from the V3 graph, in ticks from the V2 feeds.
+///     The kinds of legacy id a Glooko temp basal is stored under. Each holds a time as Glooko sent it, before the
+///     time zone history is applied, which in V2 can differ from the start (<see cref="GlookoTimeMapper.BasalTimes"/>):
+///     in Unix seconds from the V3 graph, in ticks from the V2 feeds.
 /// </summary>
 public sealed class GlookoTempBasalId
 {

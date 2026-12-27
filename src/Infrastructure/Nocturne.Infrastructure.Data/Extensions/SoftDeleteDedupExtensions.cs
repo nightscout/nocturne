@@ -205,17 +205,19 @@ public static class SoftDeleteDedupExtensions
         IReadOnlyCollection<string> originalIds,
         CancellationToken ct = default)
         where TEntity : class, ITenantScoped, ISoftDeletable, IOriginalIdentified
-        => ctx.GetBlockingOriginalIdsAsync<TEntity>(originalIds, _ => true, ct);
+        => ctx.GetBlockingOriginalIdsAsync<TEntity>(originalIds, _ => true, blocksFrom: null, ct);
 
     /// <summary>
     /// As <see cref="GetBlockingOriginalIdsAsync{TEntity}(NocturneDbContext, IReadOnlyCollection{string}, CancellationToken)"/>,
-    /// counting only the rows <paramref name="within"/> keeps: on a table whose dedup key pairs
-    /// <c>OriginalId</c> with another column, the rows sharing the rest of the write's key.
+    /// counting only the rows <paramref name="within"/> keeps and, unless it is null, only the blocks a row from
+    /// <paramref name="blocksFrom"/> left: on a table whose dedup key pairs <c>OriginalId</c> with its source, the
+    /// records sharing the rest of the write's key.
     /// </summary>
     public static async Task<RecreationBlocks<string>> GetBlockingOriginalIdsAsync<TEntity>(
         this NocturneDbContext ctx,
         IReadOnlyCollection<string> originalIds,
         Expression<Func<TEntity, bool>> within,
+        string? blocksFrom,
         CancellationToken ct = default)
         where TEntity : class, ITenantScoped, ISoftDeletable, IOriginalIdentified
     {
@@ -231,8 +233,11 @@ public static class SoftDeleteDedupExtensions
             .Select(e => new { Key = e.OriginalId!, Live = e.DeletedAt == null })
             .ToListAsync(ct);
 
-        return await ctx.WithStoredBlocksAsync<TEntity, string>(
-            RecreationBlockKind.OriginalId, ids, blocking.Select(b => (b.Key, b.Live)), ct);
+        var blocks = blocksFrom is null
+            ? await ctx.HeldKeysAsync<TEntity>(RecreationBlockKind.OriginalId, ids, ct)
+            : await ctx.HeldKeysFromAsync<TEntity>(RecreationBlockKind.OriginalId, ids, blocksFrom, ct);
+        return RecreationBlocks<string>.From(
+            blocking.Select(b => (b.Key, b.Live)).Concat(blocks.Select(key => (key, false))));
     }
 
     /// <summary>

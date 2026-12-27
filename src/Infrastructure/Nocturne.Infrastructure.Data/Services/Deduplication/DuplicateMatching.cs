@@ -37,12 +37,6 @@ internal static class DuplicateMatching
         (long)(WideMatchingWindow.TotalMilliseconds * 0.6);
 
     /// <summary>
-    /// Value equality epsilon for the wide path, which admits no tolerance: a tolerance-based
-    /// match minutes away from the record risks hiding a distinct real dose.
-    /// </summary>
-    internal const double ExactValueEpsilon = 1e-6;
-
-    /// <summary>
     /// How far two sources' temp basal durations may disagree and still describe one delivery.
     /// Unlike a value, a duration is a measurement each source rounds for itself: mylife reports
     /// the pump's raw clock quantised to ten seconds while Glooko re-anchors and reports to the
@@ -90,6 +84,21 @@ internal static class DuplicateMatching
         MatchCriteria Criteria, bool IsDeleted, SpanEnd Span = default, string? LegacyId = null,
         string? SyncIdentifier = null, string? UpstreamFingerprint = null, bool NeverServed = false)
     {
+        /// <summary>Whether a person edited the record, or restored it (<see cref="LinkedRecordTypes.MarkPersonActsAsync"/>).</summary>
+        internal bool HeldByPerson { get; init; }
+
+        /// <summary>When a person last did, or null when the audit log does not say.</summary>
+        internal DateTime? HeldAt { get; init; }
+
+        /// <summary>When the record was stored, or null for one that is not stored yet.</summary>
+        internal DateTime? StoredAt { get; init; }
+
+        /// <summary>
+        /// The time and amount the source gave, for <see cref="IsRepeat"/>: those of <see cref="Criteria"/>, or the ones
+        /// a person replaced when the audit log still holds them.
+        /// </summary>
+        internal MatchCriteria Given { get; init; } = Criteria;
+
         /// <summary>
         /// Whether <paramref name="other"/> is this record written again: the two share a legacy id or a
         /// sync identifier, or both carry the same upstream fingerprint. A connector publish stamps the
@@ -186,8 +195,9 @@ internal static class DuplicateMatching
     /// Whether the tight path refuses to put <paramref name="record"/> into a group of
     /// <paramref name="members"/>. Two same-amount records from one source seconds apart are two doses,
     /// and the tight window's tolerances cannot tell them from one, so a group takes at most one record
-    /// per source (<see cref="HoldsSourceAgainst"/>). The exception is a source and record type that
-    /// <see cref="EmitsDuplicateEvents"/>, whose twins must still merge.
+    /// per source (<see cref="HoldsSourceAgainst"/>). The exceptions are a source and record type that
+    /// <see cref="EmitsDuplicateEvents"/>, whose twins must still merge, and a dose the source holds again
+    /// (<see cref="RepeatsAMember"/>).
     /// <see cref="DeduplicationInput.UnknownDataSource"/> counts as one source like any other.
     /// Only dose-like record types are guarded; see <see cref="TracksTightSources"/>.
     /// </summary>
@@ -199,7 +209,52 @@ internal static class DuplicateMatching
         TracksTightSources(recordType)
         && !EmitsDuplicateEvents(recordType, record.DataSource)
         && members is not null
-        && HoldsSourceAgainst(members, record, info);
+        && HoldsSourceAgainst(members, record, info)
+        && !RepeatsAMember(members, record, info);
+
+    /// <summary>
+    /// Whether two doses are one that their source holds twice (<see cref="MatchCriteria.RepeatableAt"/>): the same time
+    /// and the same amount, exactly.
+    /// </summary>
+    internal static bool IsRepeat(MatchCriteria a, MatchCriteria b) =>
+        a.RepeatableAt is { } at && at == b.RepeatableAt && !a.RepeatableChanged && !b.RepeatableChanged
+        && a.Insulin is { } insulin && b.Insulin is { } other && PumpStep.Within(insulin, other, 0);
+
+    /// <summary>
+    /// Whether <paramref name="record"/> is a dose of <paramref name="members"/> that its source holds again
+    /// (<see cref="IsRepeat"/>). Every member of that source must be that dose too, since an old group can hold two doses.
+    /// One a person gave another time or amount does not count against it when nothing says what it was.
+    /// </summary>
+    /// <remarks>
+    /// A person who edited or restored a record decided about it, and about the copies they saw beside it: it is not
+    /// hidden, and neither are those. A copy that is stored later is. When the log no longer says when they did, no copy is.
+    /// </remarks>
+    private static bool RepeatsAMember(
+        IReadOnlyList<LinkedRecordTypes.GroupMember> members,
+        LinkedRecordTypes.GroupMember record,
+        IReadOnlyDictionary<Guid, RecordInfo> info)
+    {
+        if (!info.TryGetValue(record.RecordId, out var own) || own.HeldByPerson || own.Given.RepeatableAt is null)
+            return false;
+
+        var repeats = false;
+        foreach (var member in members)
+        {
+            if (!string.Equals(member.DataSource, record.DataSource, StringComparison.OrdinalIgnoreCase)
+                || IsWrittenAgain(member, record, info))
+                continue;
+            if (!info.TryGetValue(member.RecordId, out var other))
+                return false;
+            if (other.HeldByPerson && !(other.HeldAt < (own.StoredAt ?? DateTime.MaxValue)))
+                return false;
+            if (IsRepeat(own.Given, other.Given))
+                repeats = true;
+            else if (!other.Given.RepeatableChanged)
+                return false;
+        }
+
+        return repeats;
+    }
 
     /// <summary>
     /// Whether one of <paramref name="members"/> holds <paramref name="record"/>'s source against it: it
@@ -228,6 +283,25 @@ internal static class DuplicateMatching
     }
 
     /// <summary>
+    /// Whether a merge would join a device change to a group that holds only deleted ones, which describes no change
+    /// any more. Linking matches no deleted record, so it never makes that join; a record written again still rejoins.
+    /// </summary>
+    internal static bool JoinsOnlyDeletedChanges(
+        RecordType recordType,
+        IReadOnlyList<LinkedRecordTypes.GroupMember> members,
+        IReadOnlyList<LinkedRecordTypes.GroupMember> others,
+        IReadOnlyDictionary<Guid, RecordInfo> info)
+    {
+        bool AllDeleted(IReadOnlyList<LinkedRecordTypes.GroupMember> group) =>
+            group.All(m => info.TryGetValue(m.RecordId, out var record) && record.IsDeleted);
+
+        return recordType == RecordType.DeviceEvent
+            && (AllDeleted(members) || AllDeleted(others))
+            && !members.Any(m => info.TryGetValue(m.RecordId, out var first)
+                && others.Any(o => info.TryGetValue(o.RecordId, out var second) && first.IsWrittenAgainAs(second)));
+    }
+
+    /// <summary>
     /// The sources of the <paramref name="members"/> that hold their source against
     /// <paramref name="record"/>: every source but the record's own, and that one when
     /// <see cref="HoldsSourceAgainst"/>.
@@ -242,7 +316,9 @@ internal static class DuplicateMatching
 
     /// <summary>
     /// Whether one of two records is the other written again: one source wrote both, one of them is
-    /// deleted, and <see cref="RecordInfo.IsWrittenAgainAs"/> holds. A record not in
+    /// deleted, and <see cref="RecordInfo.IsWrittenAgainAs"/> holds. Of a device event the delete is
+    /// enough: the deleted change never happened, so the other is that change entered again at another
+    /// time, where a second dose can be a real one beside the copy of a deleted dose. A record not in
     /// <paramref name="info"/> is never written again.
     /// </summary>
     private static bool IsWrittenAgain(
@@ -251,12 +327,11 @@ internal static class DuplicateMatching
         && info.TryGetValue(a.RecordId, out var first)
         && info.TryGetValue(b.RecordId, out var second)
         && (first.IsDeleted || second.IsDeleted)
-        && first.IsWrittenAgainAs(second);
+        && (first.Criteria.EventType is not null || first.IsWrittenAgainAs(second));
 
     /// <summary>
     /// True for a source and record type known to report one event twice under two ids. Tidepool
-    /// imports some carb events as two food records. It is not known to double any other type, so
-    /// two Tidepool boluses of one size at one second are two doses and stay apart.
+    /// imports some carb events as two food records. Its boluses follow the narrower <see cref="IsRepeat"/>.
     /// </summary>
     internal static bool EmitsDuplicateEvents(RecordType recordType, string source) =>
         recordType == RecordType.CarbIntake
@@ -311,7 +386,8 @@ internal static class DuplicateMatching
     /// promoting either a deleted record or an orphaned link renders the whole group as nothing —
     /// a record id missing from <paramref name="rowInfo"/> is an orphaned link and is no more
     /// promotable than a deleted one. <see cref="LinkedRecordEntity.RecordId"/> settles a
-    /// timestamp tie, which a cross-source pair normally has.
+    /// timestamp tie, which a cross-source pair normally has; between copies of one source the present primary
+    /// stays.
     /// <para>
     /// Among state spans, a member superseded by another live member of its own group is passed
     /// over while a promotable member is not, and of the rest an open one wins over the earliest:
@@ -355,10 +431,17 @@ internal static class DuplicateMatching
                 && !(spanEnd(r.RecordId).SupersededById is { } by && live.Contains(by)))
             .ToList();
 
-        return unsuperseded.FirstOrDefault(r => spanEnd(r.RecordId).EndTimestamp is null)
+        var open = unsuperseded.Where(r => spanEnd(r.RecordId).EndTimestamp is null).ToList();
+        return open.Find(r => r.IsPrimary && IsTied(r, open[0]))
+               ?? open.FirstOrDefault()
                ?? unsuperseded.FirstOrDefault()
                ?? ordered.FirstOrDefault(r => live.Contains(r.RecordId))
                ?? ordered[0];
+
+        // One source's copies of one dose: the one that counts stays, with the edits a person made to it.
+        bool IsTied(LinkedRecordEntity a, LinkedRecordEntity b) =>
+            a.SourceTimestamp == b.SourceTimestamp && rank(a) == rank(b)
+            && string.Equals(a.DataSource, b.DataSource, StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>
@@ -455,8 +538,9 @@ internal static class DuplicateMatching
 
     /// <summary>
     /// Per-type value comparison shared by the tight and wide paths. With <paramref name="exact"/>
-    /// the criteria tolerances are replaced by <see cref="ExactValueEpsilon"/> and each type adds
-    /// whatever the wide window needs to keep the comparison meaningful over ten minutes.
+    /// the criteria tolerances are replaced by equality, since a tolerance-based match minutes
+    /// away from the record risks hiding a distinct real dose, and each type adds whatever the wide
+    /// window needs to keep the comparison meaningful over ten minutes.
     /// <para>
     /// Internal so the exact-mode type guard can be pinned directly: every caller reaches it
     /// through a <see cref="WideMatchableTypes"/> check already, so the guard is unreachable from
@@ -468,8 +552,8 @@ internal static class DuplicateMatching
         if (exact && !WideMatchableTypes.Contains(recordType))
             return false;
 
-        double Tolerance(double aTolerance, double bTolerance) =>
-            exact ? ExactValueEpsilon : Math.Max(aTolerance, bTolerance);
+        bool Agree(double aValue, double bValue, double aTolerance, double bTolerance) =>
+            PumpStep.Within(aValue, bValue, exact ? 0 : Math.Max(aTolerance, bTolerance));
 
         return recordType switch
         {
@@ -478,19 +562,19 @@ internal static class DuplicateMatching
             // still never pairs an open-ended temp with a timed one: a legacy cancel maps to an
             // open-ended 0 U/h, which a real timed 0 U/h temp beside it would otherwise absorb.
             RecordType.TempBasal => a.Rate.HasValue && b.Rate.HasValue
-                && Math.Abs(a.Rate.Value - b.Rate.Value) <= Tolerance(a.RateTolerance, b.RateTolerance)
+                && Agree(a.Rate.Value, b.Rate.Value, a.RateTolerance, b.RateTolerance)
                 && (exact ? DurationsAgree(a.Duration, b.Duration) : a.Duration.HasValue == b.Duration.HasValue),
             RecordType.SensorGlucose or RecordType.BGCheck => a.GlucoseValue.HasValue && b.GlucoseValue.HasValue
-                && Math.Abs(a.GlucoseValue.Value - b.GlucoseValue.Value) <= Tolerance(a.GlucoseTolerance, b.GlucoseTolerance),
+                && Agree(a.GlucoseValue.Value, b.GlucoseValue.Value, a.GlucoseTolerance, b.GlucoseTolerance),
             RecordType.Bolus => a.Insulin.HasValue && b.Insulin.HasValue
-                && Math.Abs(a.Insulin.Value - b.Insulin.Value) <= Tolerance(a.InsulinTolerance, b.InsulinTolerance),
+                && Agree(a.Insulin.Value, b.Insulin.Value, a.InsulinTolerance, b.InsulinTolerance),
             RecordType.CarbIntake => a.Carbs.HasValue && b.Carbs.HasValue
-                && Math.Abs(a.Carbs.Value - b.Carbs.Value) <= Tolerance(a.CarbsTolerance, b.CarbsTolerance),
+                && Agree(a.Carbs.Value, b.Carbs.Value, a.CarbsTolerance, b.CarbsTolerance),
             // A correction-only calculation has no carb input, which the mapper reports as 0, so
             // every such calculation in a ten-minute span would compare exactly equal to every
             // other. Only a calculation that actually carries carbs can wide-match.
             RecordType.BolusCalculation => a.Carbs.HasValue && b.Carbs.HasValue
-                && Math.Abs(a.Carbs.Value - b.Carbs.Value) <= Tolerance(a.CarbsTolerance, b.CarbsTolerance)
+                && Agree(a.Carbs.Value, b.Carbs.Value, a.CarbsTolerance, b.CarbsTolerance)
                 && (!exact || (a.Carbs.Value > 0 && b.Carbs.Value > 0)),
             // The event type is the whole value here, so an absent one leaves nothing to compare and
             // every such event in the window would read as equal to every other.

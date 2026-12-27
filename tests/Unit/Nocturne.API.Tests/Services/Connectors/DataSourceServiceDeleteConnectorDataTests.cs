@@ -109,7 +109,7 @@ public class DataSourceServiceDeleteConnectorDataTests : IDisposable
         new ConnectorConfigurationRepository(context.AsFactory(), time: TimeProvider.System),
         _sensorGlucose.Object,
         _meterGlucose.Object,
-        _calibrations.Object,
+        _calibrations.Object, Mock.Of<ITherapySettingsRepository>(),
         RemoteControl(context),
         _auditContext,
         _connectorConfig.Object,
@@ -422,7 +422,7 @@ public class DataSourceServiceDeleteConnectorDataTests : IDisposable
                 new SourceOwnedDataRepository(ctx.AsFactory(), _auditContext, Mock.Of<IStatusOverrideKeeper>()),
                 new SourceOwnedDataRepository(ctx.AsFactory(), _auditContext, Mock.Of<IStatusOverrideKeeper>()),
                 new DemoDataPurgeRepository(ctx.AsFactory(), TimeProvider.System, Mock.Of<IServiceScopeFactory>(), Mock.Of<IStatusOverrideKeeper>()),
-                new ConnectorConfigurationRepository(ctx.AsFactory(), time: TimeProvider.System), _sensorGlucose.Object, _meterGlucose.Object, _calibrations.Object,
+                new ConnectorConfigurationRepository(ctx.AsFactory(), time: TimeProvider.System), _sensorGlucose.Object, _meterGlucose.Object, _calibrations.Object, Mock.Of<ITherapySettingsRepository>(),
                 RemoteControl(ctx), _auditContext,
                 _connectorConfig.Object, writer, [], [], TimeProvider.System, NullLogger<DataSourceService>.Instance);
             (await service.DeleteConnectorDataAsync(ConnectorId)).Success.Should().BeTrue();
@@ -1114,7 +1114,7 @@ public class DataSourceServiceDeleteConnectorDataTests : IDisposable
                 new SourceOwnedDataRepository(ctx.AsFactory(), _auditContext, Mock.Of<IStatusOverrideKeeper>()),
                 new SourceOwnedDataRepository(ctx.AsFactory(), _auditContext, Mock.Of<IStatusOverrideKeeper>()),
                 new DemoDataPurgeRepository(ctx.AsFactory(), TimeProvider.System, Mock.Of<IServiceScopeFactory>(), Mock.Of<IStatusOverrideKeeper>()),
-                new ConnectorConfigurationRepository(ctx.AsFactory(), time: TimeProvider.System), _sensorGlucose.Object, _meterGlucose.Object, _calibrations.Object,
+                new ConnectorConfigurationRepository(ctx.AsFactory(), time: TimeProvider.System), _sensorGlucose.Object, _meterGlucose.Object, _calibrations.Object, Mock.Of<ITherapySettingsRepository>(),
                 RemoteControl(ctx), _auditContext,
                 _connectorConfig.Object, writer, [], [], TimeProvider.System, NullLogger<DataSourceService>.Instance);
             (await service.DeleteWrittenDataAsync([Writer])).Success.Should().BeTrue();

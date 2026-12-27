@@ -52,6 +52,36 @@ public class ProfileActivationWriterBatchTests : IDisposable
         (await _context.ProfileActivations.CountAsync()).Should().Be(2);
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData(5)]
+    public async Task ARefusedReportedSwitchLeavesTheOneBeforeItTheEndItWasSentWith(int? sentEndHour)
+    {
+        var sentEnd = sentEndHour is { } hour ? T0.AddHours(hour) : (DateTime?)null;
+        var taken = Effective("Weekday", T0);
+        taken.EndTimestamp = sentEnd;
+        var refused = Effective("Weekend", T0.AddHours(2));
+
+        await _writer.WriteBatchAsync([new(taken, null), new(refused, null)], StoreRefusing(refused), CancellationToken.None);
+
+        (await ReadAsync(taken.Id)).EndTimestamp.Should().Be(sentEnd);
+        taken.EndTimestamp.Should().Be(sentEnd, "the caller reads the activation it passed");
+    }
+
+    [Fact]
+    public async Task ARefusedReportedSwitchBetweenTwoTheStoreTookEndsNeither()
+    {
+        var first = Effective("Weekday", T0);
+        var refused = Effective("Sick", T0.AddHours(1));
+        var last = Effective("Weekend", T0.AddHours(2));
+
+        await _writer.WriteBatchAsync(
+            [new(first, null), new(refused, null), new(last, null)], StoreRefusing(refused), CancellationToken.None);
+
+        (await ReadAsync(first.Id)).EndTimestamp.Should().Be(T0.AddHours(2));
+        (await ReadAsync(last.Id)).EndTimestamp.Should().BeNull();
+    }
+
     [Fact]
     public async Task AnEffectiveSwitchConfirmingARefusedRequestConfirmsNothing()
     {
@@ -254,6 +284,75 @@ public class ProfileActivationWriterBatchTests : IDisposable
         var effective = await StoreAsync(Effective("Sport", T0));
 
         (await ReadAsync(effective.Id)).RequestedActivationId.Should().Be(requested.Id);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ARequestThatArrivesAfterTheSwitchOfItsMoment_IsTheOneItConfirms(bool oneBatch)
+    {
+        var effective = Effective("Sport", T0);
+        var requested = Requested("Sport", T0);
+
+        if (oneBatch)
+            await _writer.WriteBatchAsync([new(effective, null), new(requested, null)], StoreRefusing(null), CancellationToken.None);
+        else
+        {
+            await StoreAsync(effective);
+            await StoreAsync(requested);
+        }
+
+        (await ReadAsync(effective.Id)).RequestedActivationId.Should().Be(requested.Id);
+        (await ReadAsync(effective.Id)).EndTimestamp.Should().BeNull();
+        (await ReadAsync(requested.Id)).EndTimestamp.Should().Be(T0, "as when the request is stored first");
+    }
+
+    [Fact]
+    public async Task ARequestForAnotherProfileAtTheMomentOfASwitch_IsNotTheOneItConfirms()
+    {
+        var effective = await StoreAsync(Effective("Sport", T0));
+        var requested = await StoreAsync(Requested("Sick", T0));
+
+        (await ReadAsync(effective.Id)).RequestedActivationId.Should().BeNull();
+        (await ReadAsync(requested.Id)).EndTimestamp.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task TheOlderOfTwoRequestsOfOneMoment_SentAgain_LeavesTheSwitchTheNewerOneItConfirms()
+    {
+        var older = await StoreAsync(WithId(1, Requested("Sick", T0)));
+        var newer = await StoreAsync(WithId(2, Requested("Sport", T0)));
+        var effective = await StoreAsync(Effective("Sport", T0));
+
+        await RewriteAsync(older, durationMs: null);
+
+        (await ReadAsync(effective.Id)).RequestedActivationId.Should().Be(newer.Id);
+        (await ReadAsync(older.Id)).EndTimestamp.Should().BeNull("a request of the same moment does not end it");
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(5)]
+    public async Task ARequestSentAgain_KeepsTheEndOfTheSwitchThatConfirmsItPastATemporaryOne(int temporaryStartsAtMinute)
+    {
+        var permanent = await StoreAsync(WithId(1, Requested("Sport", T0)));
+        var temporary = WithId(2, Requested("Sick", T0.AddMinutes(temporaryStartsAtMinute)));
+        temporary.RequestedDurationMs = 1_800_000;
+        await StoreAsync(temporary);
+        var effective = await StoreAsync(Effective("Sport", T0.AddHours(1)));
+        (await ReadAsync(effective.Id)).RequestedActivationId.Should().Be(permanent.Id);
+
+        await RewriteAsync(permanent, durationMs: null);
+
+        (await ReadAsync(permanent.Id)).EndTimestamp.Should().Be(T0.AddHours(1));
+        (await ReadAsync(effective.Id)).RequestedActivationId.Should().Be(permanent.Id);
+    }
+
+    /// <summary>Requests of one moment settle in the order of their ids.</summary>
+    private static ProfileActivation WithId(int order, ProfileActivation activation)
+    {
+        activation.Id = new Guid($"00000000-0000-7000-8000-{order:D12}");
+        return activation;
     }
 
     private static ProfileActivation Effective(string profile, DateTime start)

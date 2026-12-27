@@ -106,7 +106,7 @@ internal static class UploaderBatteryProperty
         : UrgentLevel;
 
     // NIGHTSCOUT-COMPAT: upstream shows the symbol only for a status's own isCharging, not for the one Trio sends
-    // inside uploader. Both are stored as one value.
+    // inside uploader.
     private static string Display(BatteryReading reading) =>
         (reading.Battery == 0 && Volts(reading) is { } volts
             ? BatteryReading.FormatVoltage(volts)
@@ -125,7 +125,7 @@ internal static class UploaderBatteryProperty
             Device = string.IsNullOrEmpty(status.Device) ? "uploader" : status.Device,
             Battery = status.Uploader!.Battery,
             Voltage = status.Uploader.BatteryVoltage,
-            IsCharging = status.IsCharging ?? status.Uploader.IsCharging ?? false,
+            IsCharging = status.ReportedCharging() ?? false,
             Mills = status.Mills,
         };
 }

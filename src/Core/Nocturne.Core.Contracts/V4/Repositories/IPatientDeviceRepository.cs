@@ -17,7 +17,11 @@ public interface IPatientDeviceRepository
     /// <summary>Returns only the patient's currently active devices.</summary>
     Task<IEnumerable<PatientDevice>> GetCurrentAsync(CancellationToken ct = default);
 
-    /// <summary>Returns devices that were active during the specified date range.</summary>
+    /// <summary>
+    /// Every device that can have been in use between two UTC instants. A device's dates are local days, which
+    /// this port cannot place, so the read reaches a day further on either side: a device whose last day was the
+    /// day before is returned too, and the caller narrows by the local day where that matters.
+    /// </summary>
     Task<IEnumerable<PatientDevice>> GetByDateRangeAsync(DateTime from, DateTime to, CancellationToken ct = default);
 
     /// <summary>The patient devices linked to any of <paramref name="deviceIds"/>, latest start first.</summary>

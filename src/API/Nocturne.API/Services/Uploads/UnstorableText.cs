@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Nocturne.API.Services.V4;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Uploads;
@@ -75,6 +76,24 @@ internal static class UnstorableText
     public static string? ReasonFor(SystemEvent systemEvent) =>
         TooLong("id", systemEvent.OriginalId, ColumnLengths.SystemEvent.OriginalId);
 
+    /// <inheritdoc cref="ReasonFor(Entry)"/>
+    /// <remarks>For a record a connector builds itself, which passes no validator.</remarks>
+    public static string? ReasonFor(IV4Record record) =>
+        TooLong("id", record.LegacyId, RecordColumnLengths.LegacyId)
+        ?? ReasonForKey(record.DataSource, (record as ISyncIdentified)?.SyncIdentifier)
+        ?? TooLong("pump_record_id", record switch
+        {
+            Bolus bolus => bolus.PumpRecordId,
+            TempBasal tempBasal => tempBasal.PumpRecordId,
+            _ => null,
+        }, RecordColumnLengths.PumpRecordId);
+
+    /// <inheritdoc cref="ReasonFor(Entry)"/>
+    /// <remarks>For the sync key of a health sample, which is all of it that is not cut.</remarks>
+    public static string? ReasonForKey(string? dataSource, string? syncIdentifier) =>
+        TooLong("data_source", dataSource, RecordColumnLengths.Provenance)
+        ?? TooLong("sync_identifier", syncIdentifier, RecordColumnLengths.SyncIdentifier);
+
     /// <summary>The records of an upload that can be written, and the refused ones by their position in it.</summary>
     public static (List<T> Storable, IReadOnlyList<BulkWriteRejection<T>> Refused) Split<T>(
         IReadOnlyList<T> records, Func<T, string?> reasonFor)
@@ -128,8 +147,17 @@ internal static class UnstorableText
     public static RefusedUpload Of(BulkWriteRejection<Entry> refused) =>
         new("entry", refused.Reason, refused.Record.DataSource, refused.Record.App, refused.Record.Device);
 
-    public static RefusedUpload Of(BulkWriteRejection<SensorGlucose> refused, string source) =>
-        new("entry", refused.Reason, source, refused.Record.App, refused.Record.Device);
+    /// <summary>The cause of a refused record that a connector built itself.</summary>
+    public static RefusedUpload Of<TRecord>(BulkWriteRejection<TRecord> refused, string source)
+    {
+        var record = refused.Record as IV4Record;
+        return new(NameOf(typeof(TRecord)), refused.Reason, source, record?.App, record?.Device);
+    }
+
+    /// <summary>The type as the owner reads it: a sensor reading is the entry an uploader sends, any other its own words.</summary>
+    private static string NameOf(Type record) => record == typeof(SensorGlucose)
+        ? "entry"
+        : JsonNamingPolicy.KebabCaseLower.ConvertName(record.Name).Replace('-', ' ');
 
     public static RefusedUpload Of(BulkWriteRejection<DeviceStatus> refused, string? source) =>
         new("device status", refused.Reason, source, null, refused.Record.Device);
@@ -145,9 +173,6 @@ internal static class UnstorableText
 
     public static RefusedUpload Of(BulkWriteRejection<ConnectorFoodEntryImport> refused) =>
         new("food entry", refused.Reason, refused.Record.ConnectorSource, null, null);
-
-    public static RefusedUpload Of(BulkWriteRejection<SystemEvent> refused, string source) =>
-        new("system event", refused.Reason, source, null, null);
 
     private static string? TooLong(string field, string? text, int length) =>
         text?.Length > length ? $"The {field} is longer than Nocturne can store ({length} characters)" : null;

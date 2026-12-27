@@ -21,7 +21,7 @@ export interface Seed {
  * Vite drops a `t` query as an HMR timestamp, so a manifest read again under it would be the first
  * read.
  */
-const manifestNow = (): Promise<{ keys: Key[] }> =>
+const manifestNow = (): Promise<{ keys?: Key[] }> =>
   import(
     /* @vite-ignore */ `@nocturne/translations/.wuchale/main.0.manifest.js?read=${Date.now()}`
   );
@@ -60,7 +60,8 @@ export async function seedCatalogue(seeds: Seed[], timeoutMs = 100_000): Promise
   let keys: Key[] = [];
   while (Date.now() < deadline) {
     keys = await manifestNow().then(
-      (module) => module.keys,
+      // The plugin can be in the middle of the write, and the module then has no keys yet.
+      (module) => module.keys ?? keys,
       () => keys
     );
     if (seeds.every((seed) => keys.some((key) => isMessage(key, seed)))) break;

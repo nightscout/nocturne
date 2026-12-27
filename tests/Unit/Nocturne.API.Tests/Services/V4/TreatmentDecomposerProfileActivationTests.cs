@@ -2,6 +2,7 @@ using Nocturne.API.Services.Audit;
 using Nocturne.API.Tests.TestDoubles;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Nocturne.API.Services.ProfileActivations;
 using Nocturne.API.Services.Treatments;
 using Nocturne.API.Services.V4;
 using Nocturne.API.Tests.Infrastructure;
@@ -419,6 +420,115 @@ public class TreatmentDecomposerProfileActivationTests : IDisposable
 
         (await StoredAsync("t")).EndTimestamp.Should().Be(At(SwitchMills + 1_800_000));
         (await ProjectAsync("t")).Duration.Should().Be(120, "the switch is served with the length it asked for");
+    }
+
+    private static Treatment SwitchOfLength(long mills, double? minutes, long? exact, string profile = "Sick")
+    {
+        var treatment = PermanentSwitch("sent", mills, profile);
+        treatment.DurationOnWire = minutes;
+        treatment.DurationInMilliseconds = exact;
+        return treatment;
+    }
+
+    private async Task<string?> InForceAtAsync(long mills)
+    {
+        var stored = await _context.ProfileActivations.AsNoTracking().ToListAsync();
+        return ProfileActivationSelection.At([.. stored.Select(ProfileActivationMapper.ToDomainModel)], mills)?.LegacyId;
+    }
+
+    [Theory]
+    [InlineData(-5d, null)]
+    [InlineData(-0.000001, null)]
+    [InlineData(null, -300_000L)]
+    [InlineData(-5d, -300_000L)]
+    public async Task ASwitchWithALengthBelowZeroIsNeverInForceAndLeavesThoseBeforeItRunning(double? minutes, long? exact)
+    {
+        await _decomposer.DecomposeOneAsync(PermanentSwitch("permanent", SwitchMills, "Weekday"), WriteOrigin.Live);
+        var temporary = PermanentSwitch("temporary", SwitchMills + 600_000, "Sport");
+        temporary.DurationOnWire = 60;
+        await _decomposer.DecomposeOneAsync(temporary, WriteOrigin.Live);
+
+        await _decomposer.DecomposeOneAsync(SwitchOfLength(SwitchMills + 1_200_000, minutes, exact), WriteOrigin.Live);
+
+        (await InForceAtAsync(SwitchMills + 1_200_000)).Should().Be("temporary");
+        (await InForceAtAsync(SwitchMills + 7_200_000)).Should().Be("permanent");
+        (await StoredAsync("permanent")).EndTimestamp.Should().BeNull();
+        (await StoredAsync("temporary")).EndTimestamp.Should().Be(At(SwitchMills + 600_000 + 3_600_000));
+        var served = await ProjectAsync("sent");
+        served.Duration.Should().Be(minutes ?? -5, "a copy of it must not read as permanent");
+        if (exact is not null)
+            served.DurationInMilliseconds.Should().Be(exact);
+    }
+
+    [Theory]
+    [InlineData(0d, -300_000L, "sent")]
+    [InlineData(5d, -300_000L, "sent")]
+    [InlineData(-5d, 300_000L, "sent")]
+    [InlineData(-5d, 0L, "permanent")]
+    public async Task ASwitchWhoseTwoLengthsDisagreeRunsByTheOneThatCounts(double minutes, long exact, string inForce)
+    {
+        await _decomposer.DecomposeOneAsync(PermanentSwitch("permanent", SwitchMills, "Weekday"), WriteOrigin.Live);
+
+        await _decomposer.DecomposeOneAsync(SwitchOfLength(SwitchMills + 600_000, minutes, exact), WriteOrigin.Live);
+
+        (await InForceAtAsync(SwitchMills + 660_000)).Should().Be(inForce);
+    }
+
+    [Fact]
+    public async Task ASwitchUploadedBehindOneNeverInForceIsNotEndedByIt()
+    {
+        await _decomposer.DecomposeOneAsync(SwitchOfLength(SwitchMills + 600_000, -5, null), WriteOrigin.Live);
+        var temporary = PermanentSwitch("temporary", SwitchMills, "Sport");
+        temporary.DurationOnWire = 60;
+        await _decomposer.DecomposeOneAsync(temporary, WriteOrigin.Live);
+
+        (await StoredAsync("temporary")).EndTimestamp.Should().Be(At(SwitchMills + 3_600_000));
+    }
+
+    [Fact]
+    public async Task ASwitchCorrectedToALengthBelowZeroGivesBackTheOneItEnded()
+    {
+        await _decomposer.DecomposeOneAsync(PermanentSwitch("permanent", SwitchMills, "Weekday"), WriteOrigin.Live);
+        await _decomposer.DecomposeOneAsync(SwitchOfLength(SwitchMills + 600_000, null, null), WriteOrigin.Live);
+        (await InForceAtAsync(SwitchMills + 660_000)).Should().Be("sent", "a switch with no length is permanent");
+        _context.ChangeTracker.Clear();
+
+        await _decomposer.DecomposeOneAsync(SwitchOfLength(SwitchMills + 600_000, -5, null), WriteOrigin.Live);
+
+        (await InForceAtAsync(SwitchMills + 660_000)).Should().Be("permanent");
+        (await StoredAsync("permanent")).EndTimestamp.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task ATemporarySwitchCorrectedToALengthBelowZeroGivesBackTheTemporaryOneItCutShort()
+    {
+        await _decomposer.DecomposeOneAsync(PermanentSwitch("permanent", SwitchMills, "Weekday"), WriteOrigin.Live);
+        var temporary = PermanentSwitch("temporary", SwitchMills + 60_000, "Sport");
+        temporary.DurationOnWire = 60;
+        await _decomposer.DecomposeOneAsync(temporary, WriteOrigin.Live);
+        await _decomposer.DecomposeOneAsync(SwitchOfLength(SwitchMills + 600_000, 60, null), WriteOrigin.Live);
+        (await StoredAsync("temporary")).EndTimestamp.Should().Be(At(SwitchMills + 600_000));
+        _context.ChangeTracker.Clear();
+
+        await _decomposer.DecomposeOneAsync(SwitchOfLength(SwitchMills + 600_000, -5, null), WriteOrigin.Live);
+
+        (await InForceAtAsync(SwitchMills + 660_000)).Should().Be("temporary");
+        (await StoredAsync("temporary")).EndTimestamp.Should().Be(At(SwitchMills + 60_000 + 3_600_000));
+    }
+
+    [Fact]
+    public async Task AnEffectiveSwitchConfirmsTheRequestBeforeOneNeverInForce()
+    {
+        await _decomposer.DecomposeOneAsync(TemporarySwitch(), WriteOrigin.Live);
+        var never = SwitchOfLength(SwitchMills + 30_000, -5, null, "Rhys");
+        never.EnteredBy = AapsV1;
+        never.Percentage = 110;
+        never.Timeshift = 1;
+        await _decomposer.DecomposeOneAsync(never, WriteOrigin.Live);
+
+        await _decomposer.DecomposeOneAsync(EffectiveSwitch(), WriteOrigin.Live);
+
+        (await StoredAsync("eps-1")).RequestedActivationId.Should().Be((await StoredAsync("ps-1")).Id);
     }
 
     [Fact]

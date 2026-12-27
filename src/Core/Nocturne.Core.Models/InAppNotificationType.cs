@@ -55,6 +55,9 @@ public enum InAppNotificationType
     [EnumMember(Value = "system.key_ring_unencrypted"), JsonStringEnumMemberName("system.key_ring_unencrypted")]
     SystemKeyRingUnencrypted,
 
+    [EnumMember(Value = "system.database_disk_low"), JsonStringEnumMemberName("system.database_disk_low")]
+    SystemDatabaseDiskLow,
+
     /// <summary>The notice that Nocturne Relay, and every alert sent through it, stops soon. Sent to owners and platform admins.</summary>
     [EnumMember(Value = "system.relay_ending"), JsonStringEnumMemberName("system.relay_ending")]
     SystemRelayEnding,
@@ -65,6 +68,13 @@ public enum InAppNotificationType
     /// </summary>
     [EnumMember(Value = "system.relay_outage"), JsonStringEnumMemberName("system.relay_outage")]
     SystemRelayOutage,
+
+    /// <summary>
+    /// The notice that a fallback channel did not take a message of a relay outage, so an alert would not
+    /// arrive there either. Sent to the owners; its metadata names the channel.
+    /// </summary>
+    [EnumMember(Value = "system.fallback_failed"), JsonStringEnumMemberName("system.fallback_failed")]
+    SystemFallbackFailed,
 
     /// <summary>
     /// The notice that Nocturne Relay holds no link for a member's Discord account, so their Discord
@@ -123,6 +133,13 @@ public enum InAppNotificationType
     /// <summary>The notice that the source of a connector the site uses shuts down. Sent to owners.</summary>
     [EnumMember(Value = "connector.sourceEnding"), JsonStringEnumMemberName("connector.sourceEnding")]
     ConnectorSourceEnding,
+
+    /// <summary>
+    /// Tells an owner that a connector could not read a dose or the active basal program, so insulin on board or the
+    /// basal rate is wrong.
+    /// </summary>
+    [EnumMember(Value = "connector.insulin_unread"), JsonStringEnumMemberName("connector.insulin_unread")]
+    ConnectorInsulinUnread,
 }
 
 public static class InAppNotificationTypeExtensions

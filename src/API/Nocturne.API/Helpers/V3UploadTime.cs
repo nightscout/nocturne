@@ -5,7 +5,7 @@ using Nocturne.Core.Models;
 namespace Nocturne.API.Helpers;
 
 /// <summary>
-/// Reads a v3 <c>date</c> or <c>created_at</c> as Nightscout 15.0.9's <c>parseToMoment</c> does
+/// Reads a v3 <c>date</c> or <c>created_at</c>, or the <c>Last-Modified</c> of a history request, as Nightscout 15.0.9's <c>parseToMoment</c> does
 /// (<c>lib/api3/shared/dateTools.js</c>): Unix milliseconds, Unix seconds, or ISO 8601 or RFC 2822 text.
 /// </summary>
 internal static class V3UploadTime
