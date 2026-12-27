@@ -133,8 +133,22 @@ public class TrackerWithRulesPostgresTests(TrackerWithRulesPostgresTests.Databas
             TimeProvider.System, NullLogger<TrackerAlertRuleSyncService>.Instance, AccountLinkRoutes.Off);
     }
 
+    private IAlertRepository Alerts()
+    {
+        var alerts = new Mock<IAlertRepository>();
+        alerts.Setup(a => a.GetRulesAsync(It.IsAny<CancellationToken>())).Returns(async (CancellationToken ct) =>
+        {
+            var rules = new AlertRuleRepository(Contexts(), TimeProvider.System);
+            var all = new List<AlertRuleRecord>();
+            foreach (var manager in await rules.GetManagersAsync(ct))
+                all.AddRange((await rules.GetManagedRulesAsync(manager, ct)).Values);
+            return all;
+        });
+        return alerts.Object;
+    }
+
     private TrackerService Service() => new(
-        Trackers(), Trackers(), _broadcast.Object, Sync(), Mock.Of<IAlertRepository>(), new SettableTenantAccessor(),
+        Trackers(), Trackers(), _broadcast.Object, Sync(), Alerts(), new SettableTenantAccessor(),
         Mock.Of<IAlertAcknowledgementService>(),
         new TrackerDeviceEventWriter(
             Mock.Of<IDeviceEventRepository>(), Mock.Of<IPatientDeviceStamper>(), NullLogger<TrackerDeviceEventWriter>.Instance),
@@ -593,7 +607,9 @@ public class TrackerWithRulesPostgresTests(TrackerWithRulesPostgresTests.Databas
         await Service().UpdateDefinitionAsync(
             definition, new TrackerDefinitionEdit { Name = "Renamed", NotificationThresholds = [] }, default);
 
-        (await RulesAsync(definition)).Should().Equal(rules.Select(r => (r.Id, false)));
+        (await RulesAsync(definition)).Should().BeEmpty();
+        foreach (var (rule, _) in rules)
+            (await StoredAsync(rule)).Should().Be((false, (string?)null), "a person can then delete it");
         namesAtClose.Should().Equal(["Renamed", "Renamed"], "the close follows the commit");
     }
 
@@ -682,5 +698,69 @@ public class TrackerWithRulesPostgresTests(TrackerWithRulesPostgresTests.Databas
         await RunJobAsync();
 
         (await RulesAsync(definition)).Should().ContainSingle().Which.Enabled.Should().BeTrue();
+    }
+
+    private void EveryRuleIsNamed() =>
+        _references.Setup(r => r.FindReferencingRulesAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync([Guid.NewGuid()]);
+
+    private async Task TurnOffAsync(Guid definition)
+    {
+        foreach (var (rule, _) in await RulesAsync(definition))
+            await new AlertRuleRepository(Contexts(), TimeProvider.System).SetEnabledAsync(rule, false, default);
+    }
+
+    private static readonly TrackerDefinitionEdit AsksForNothing = new() { NotificationThresholds = [] };
+
+    private static readonly TrackerDefinitionEdit AsksAgain = new() { LowReservoirUnits = 20, NotificationThresholds = [At(48)] };
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task An_alert_added_again_after_its_rule_was_turned_off_gets_a_new_rule_that_is_on(bool ruleLeftManaged)
+    {
+        var definition = await CreateAsync(ReservoirDraft(20, 48));
+        var old = await RulesAsync(definition);
+        EveryRuleIsNamed();
+        if (ruleLeftManaged)
+        {
+            await SaveDefinitionAloneAsync(definition, AsksForNothing);
+            await TurnOffAsync(definition);
+        }
+        else
+            await Service().UpdateDefinitionAsync(definition, AsksForNothing, default);
+
+        await Service().UpdateDefinitionAsync(definition, AsksAgain, default);
+
+        (await ConditionsAsync(definition)).Should().Equal(Below(20), Age(48));
+        (await RulesAsync(definition)).Should().OnlyContain(r => r.Enabled).And.NotContain(r => old.Any(o => o.Id == r.Id));
+        foreach (var (rule, _) in old)
+            (await StoredAsync(rule)).Should().Be((false, (string?)null));
+        var off = await Service().GetAlertsOffAsync([await StoredTrackerAsync(definition)], default);
+        off.ThresholdRules.Should().BeEmpty();
+        off.LowReservoirOf.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task An_alert_that_a_person_turned_off_stays_off_through_an_edit_and_is_reported_off(bool lastSaveStoppedHalfway)
+    {
+        var definition = await CreateAsync(ReservoirDraft(20, 48));
+        var untouched = await CreateAsync(ReservoirDraft(20, 48));
+        var rules = await RulesAsync(definition);
+        EveryRuleIsNamed();
+        await TurnOffAsync(definition);
+        var edit = new TrackerDefinitionEdit { Name = "Renamed", LowReservoirUnits = 15, NotificationThresholds = [At(60)] };
+        if (lastSaveStoppedHalfway)
+            await SaveDefinitionAloneAsync(definition, edit);
+
+        await Service().UpdateDefinitionAsync(definition, edit, default);
+
+        (await ConditionsAsync(definition)).Should().Equal(Below(15), Age(60));
+        (await RulesAsync(definition)).Should().Equal(rules.Select(r => (r.Id, false)));
+        var stored = await StoredTrackerAsync(definition);
+        var off = await Service().GetAlertsOffAsync([stored, await StoredTrackerAsync(untouched)], default);
+        off.ThresholdRules.Should().Equal(stored.NotificationThresholds.Single().AlertRuleId!.Value);
+        off.LowReservoirOf.Should().Equal(definition);
     }
 }

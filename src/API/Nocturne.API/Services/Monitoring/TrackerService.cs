@@ -29,6 +29,9 @@ public interface ITrackerService
 
     Task<TrackerDefinition?> GetDefinitionAsync(Guid id, CancellationToken ct);
 
+    /// <summary>The managed alerts of <paramref name="definitions"/> that are off, and so never sound.</summary>
+    Task<TrackerAlertsOff> GetAlertsOffAsync(IReadOnlyList<TrackerDefinition> definitions, CancellationToken ct);
+
     /// <summary>The running instances, newest first.</summary>
     Task<IReadOnlyList<TrackerInstance>> GetActiveInstancesAsync(CancellationToken ct);
 
@@ -130,6 +133,11 @@ public interface ITrackerService
     Task<bool> DeletePresetAsync(Guid id, CancellationToken ct);
 }
 
+/// <summary>Which managed alerts of some definitions are off.</summary>
+/// <param name="ThresholdRules">The rules that deliver a threshold.</param>
+/// <param name="LowReservoirOf">The definitions whose low-reservoir rule is off.</param>
+public sealed record TrackerAlertsOff(IReadOnlySet<Guid> ThresholdRules, IReadOnlySet<Guid> LowReservoirOf);
+
 /// <summary>How a start ended.</summary>
 /// <param name="Definition">The definition started; null when there is none.</param>
 /// <param name="Invalid">Why the start was refused, for a start the definition's mode does not allow.</param>
@@ -220,6 +228,26 @@ public sealed class TrackerService(
         repository.GetDefinitionByIdAsync(id, ct);
 
     /// <inheritdoc />
+    public async Task<TrackerAlertsOff> GetAlertsOffAsync(
+        IReadOnlyList<TrackerDefinition> definitions, CancellationToken ct)
+    {
+        var off = (await alerts.GetRulesAsync(ct)).Where(r => !r.IsEnabled && r.ManagedBy is not null).ToLookup(r => r.ManagedBy);
+        var thresholdRules = new HashSet<Guid>();
+        var lowReservoirOf = new HashSet<Guid>();
+        foreach (var definition in definitions)
+        {
+            var rules = off[TrackerAlertRuleSyncService.ManagedByTag(definition.Id)].ToList();
+            thresholdRules.UnionWith(definition.NotificationThresholds
+                .Select(t => t.AlertRuleId).OfType<Guid>()
+                .Intersect(rules.Select(r => r.Rule.Id)));
+            if (TrackerAlertRuleSyncService.Unlinked(definition, rules).Reservoir.Count > 0)
+                lowReservoirOf.Add(definition.Id);
+        }
+
+        return new TrackerAlertsOff(thresholdRules, lowReservoirOf);
+    }
+
+    /// <inheritdoc />
     public Task<IReadOnlyList<TrackerInstance>> GetActiveInstancesAsync(CancellationToken ct) =>
         repository.GetActiveInstancesAsync(ct);
 
@@ -244,7 +272,7 @@ public sealed class TrackerService(
             return result;
 
         var saved = await SaveWithRulesAsync(
-            async (tx, token) => new TrackerDefinitionResult(await tx.CreateDefinitionAsync(definition, token)), ct);
+            async (tx, _, token) => new TrackerDefinitionResult(await tx.CreateDefinitionAsync(definition, token)), ct);
 
         logger.LogInformation("Tracker definition {Id} created by {CreatedBy}", saved!.Definition!.Id, userId);
         return saved;
@@ -254,7 +282,7 @@ public sealed class TrackerService(
     public Task<TrackerDefinitionResult?> UpdateDefinitionAsync(
         Guid id, TrackerDefinitionEdit edit, CancellationToken ct) =>
         SaveWithRulesAsync(
-            async (tx, token) =>
+            async (tx, unit, token) =>
             {
                 if (await tx.GetDefinitionByIdAsync(id, token) is not { } existing)
                     return null;
@@ -263,6 +291,7 @@ public sealed class TrackerService(
                 if (result.Definition is not { } revised)
                     return result;
 
+                await ruleSync.ReleaseUnaskedOffRulesAsync(unit, existing, token);
                 if (edit.NotificationThresholds is not null)
                     await tx.UpdateNotificationThresholdsAsync(id, revised.NotificationThresholds, token);
                 return new TrackerDefinitionResult(
@@ -278,13 +307,13 @@ public sealed class TrackerService(
     /// even when the thresholds did not change.
     /// </summary>
     private async Task<TrackerDefinitionResult?> SaveWithRulesAsync(
-        Func<ITrackerRepository, CancellationToken, Task<TrackerDefinitionResult?>> write, CancellationToken ct)
+        Func<ITrackerRepository, DbUnitOfWork, CancellationToken, Task<TrackerDefinitionResult?>> write, CancellationToken ct)
     {
         var (result, rules) = await consumableLock.ExecuteAsync<(TrackerDefinitionResult?, TrackerRuleChanges?)>(
             async (tx, unit, token) =>
             {
                 await ruleSync.LockRulesAsync(unit, token);
-                var written = await write(tx, token);
+                var written = await write(tx, unit, token);
                 return written?.Definition is { } stored
                     ? (written, await ruleSync.SyncRulesAsync(unit, stored.Id, token))
                     : (written, null);

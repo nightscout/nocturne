@@ -75,6 +75,9 @@
                     {#if def.isFavorite}
                       <Badge variant="secondary">★ Favorite</Badge>
                     {/if}
+                    {#if def.lowReservoirAlertIsOff || def.notificationThresholds?.some((t) => t.alertIsOff)}
+                      <Badge variant="warning">Alert off</Badge>
+                    {/if}
                   </div>
                   <div class="text-sm text-muted-foreground">
                     {trackerCategoryLabel(def.category ?? TrackerCategory.Consumable)}

@@ -18,6 +18,8 @@ export interface TrackerDraft {
   lifespanHours: number | undefined;
   lowReservoirUnits: number | undefined;
   lowReservoirUrgency: NotificationUrgency;
+  /** Whether the stored level's alert is off. A save does not post it. */
+  lowReservoirAlertIsOff: boolean;
   notifications: TrackerNotification[];
   isFavorite: boolean;
   dashboardVisibility: DashboardVisibility;
@@ -39,6 +41,7 @@ export function draftFrom(definition: TrackerDefinitionDto): TrackerDraft {
     lifespanHours: definition.lifespanHours ?? undefined,
     lowReservoirUnits: definition.lowReservoirUnits ?? undefined,
     lowReservoirUrgency: definition.lowReservoirUrgency ?? NotificationUrgency.Warn,
+    lowReservoirAlertIsOff: definition.lowReservoirAlertIsOff ?? false,
     notifications: (definition.notificationThresholds ?? []).map((t, i) => ({
       id: t.id,
       urgency: t.urgency ?? NotificationUrgency.Info,
@@ -46,6 +49,7 @@ export function draftFrom(definition: TrackerDefinitionDto): TrackerDraft {
       description: t.description ?? "",
       displayOrder: t.displayOrder ?? i,
       alertRuleId: t.alertRuleId ?? undefined,
+      alertIsOff: t.alertIsOff ?? undefined,
     })),
     isFavorite: definition.isFavorite ?? false,
     dashboardVisibility: definition.dashboardVisibility ?? DashboardVisibility.Always,
