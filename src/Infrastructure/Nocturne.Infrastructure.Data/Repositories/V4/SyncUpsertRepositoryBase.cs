@@ -443,7 +443,7 @@ public abstract class SyncUpsertRepositoryBase<TModel, TEntity> : SyncKeyedRepos
             hidden: moves.HiddenWith(HiddenCopies(split.MateriallyChanged)),
             joined: moves.Joined,
             outranked: moves.Hidden,
-            separated: await LoadSeparatedAsync(moves, ct));
+            separated: await LoadSeparatedAsync(moves));
         await AnnounceShownAsync(moves, split.MateriallyChanged, [], origin, ct);
         return changed;
     }

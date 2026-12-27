@@ -2021,14 +2021,25 @@ public abstract class V4RepositoryBase<TModel, TEntity>
         }
     }
 
-    /// <summary>The records of <see cref="CopyMoves.Separated"/>, in a context of their own, which has not tracked them.</summary>
-    private protected async Task<IReadOnlyList<TModel>> LoadSeparatedAsync(CopyMoves moves, CancellationToken ct)
+    /// <summary>
+    /// The records of <see cref="CopyMoves.Separated"/>, in a context of their own, which has not tracked them. The write
+    /// has committed and is still to be announced, so this neither fails nor is cancelled.
+    /// </summary>
+    private protected async Task<IReadOnlyList<TModel>> LoadSeparatedAsync(CopyMoves moves)
     {
         if (moves.Separated.Count == 0)
             return [];
 
-        await using var ctx = await ContextFactory.CreateAsync(ct);
-        return await LoadAsync(ctx, [.. moves.Separated], ct);
+        try
+        {
+            await using var ctx = await ContextFactory.CreateAsync(CancellationToken.None);
+            return await LoadAsync(ctx, [.. moves.Separated], CancellationToken.None);
+        }
+        catch (Exception ex) when (StoreFailure.Is(ex))
+        {
+            Logger.LogWarning(ex, "The {Type} rows that left their duplicate group could not be read", typeof(TModel).Name);
+            return [];
+        }
     }
 
     /// <summary>The rows of <paramref name="written"/> that reads hide as copies.</summary>
@@ -2362,7 +2373,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
                     joined: moves.Joined,
                     regrouped: regrouped,
                     outranked: moves.Hidden,
-                    separated: await LoadSeparatedAsync(moves, ct));
+                    separated: await LoadSeparatedAsync(moves));
                 await AnnounceShownAsync(moves, upserts.MateriallyChanged, flips.Demoted, origin, ct);
                 if (origin != WriteOrigin.Live && moves.Hidden.Count > 0)
                     await OnOutrankedAsync(moves.Hidden, ct);

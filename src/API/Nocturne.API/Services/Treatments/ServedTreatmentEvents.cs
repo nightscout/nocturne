@@ -66,7 +66,7 @@ internal sealed class ServedTreatmentEvents(
         [
             .. written.Changes.Concat(reshaped.Changes)
                 .GroupBy(change => change.Served.Id)
-                .Select(same => new ServedChange(same.First().Served, same.Any(change => change.Created))),
+                .Select(same => new ServedChange(same.First().Served, same.Any(change => change.Created)) { MayBeHeld = same.Any(change => change.MayBeHeld) }),
         ];
         var served = changes.Select(change => change.Served.Id).Concat(reshaped.Served).ToHashSet();
         List<Treatment> removed =
@@ -223,6 +223,17 @@ internal sealed class ServedTreatmentEvents(
         }, began, again: () => crossed.Select(c => c.Row));
     }
 
+    /// <summary>
+    /// The delete a v1 client gets before the create of the same id, since it appends every created document. A v3 client
+    /// writes the create over what it holds, and AAPS would take the delete for one of its dose.
+    /// </summary>
+    private static Treatment ForAppendingClients(Treatment created)
+    {
+        var deleted = Deleted(created);
+        deleted.WithheldFromLoops = true;
+        return deleted;
+    }
+
     private static Treatment Deleted(Treatment treatment)
     {
         var deleted = treatment.ShallowCopy();
@@ -284,7 +295,7 @@ internal sealed class ServedTreatmentEvents(
             await events.OnServedChangedAsync(
                 [.. changes.Where(change => change.Created).Select(change => change.Served)],
                 [.. changes.Where(change => !change.Created).Select(change => change.Served)],
-                removed,
+                [.. removed, .. changes.Where(change => change is { Created: true, MayBeHeld: true }).Select(change => ForAppendingClients(change.Served))],
                 CancellationToken.None);
         }
         finally
@@ -339,7 +350,7 @@ internal sealed class ServedTreatmentEvents(
                 overlapping.Tell(CopiesOf(calculation), document, sent, creates: true, began);
             changes.Add(new ServedChange(
                 carbsElsewhere ? LegacyTreatmentTables.WithoutCarbs(change.Served) : change.Served,
-                telling == Telling.Moved || (creates && telling == Telling.Unknown) || (removed.Contains(document) && telling != Telling.Coming)));
+                telling == Telling.Moved || (creates && telling == Telling.Unknown) || (removed.Contains(document) && telling != Telling.Coming)) { MayBeHeld = change.MayBeHeld });
         }
 
         return changes;

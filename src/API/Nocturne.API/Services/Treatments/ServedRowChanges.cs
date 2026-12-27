@@ -210,15 +210,22 @@ internal sealed class ServedRowChanges(
         return new ToldChanges(
         [
             .. changes.GroupBy(served => served.Served.Id)
-                .Select(same => new ServedChange(
-                    same.First().Served,
-                    same.Any(change => change.Created || (change.Served.RecordId is { } lead && separated.Contains(lead))))),
+                .Select(same => IsSeparated(same.First().Served)
+                    ? new ServedChange(same.First().Served, Created: true) { MayBeHeld = true }
+                    : new ServedChange(same.First().Served, same.Any(served => served.Created))),
         ])
         {
             Groups = now.Groups,
             Untold = linked?.Untold ?? new HashSet<Guid>(),
-            Removed = linked?.Removed ?? [],
+            Removed = [.. linked?.Removed ?? [], .. now.Served.Where(IsSeparated).Select(CarbsApart).OfType<Treatment>()],
         };
+
+        bool IsSeparated(Treatment t) => t.RecordId is { } lead && separated.Contains(lead);
+
+        // The carbs of a bolus that reads hid were served apart.
+        static Treatment? CarbsApart(Treatment meal) => meal.CarbsRecordId is { } carbs
+            ? new Treatment { Id = carbs.ToString(), RecordId = carbs, Mills = meal.Mills, IsValid = false }
+            : null;
 
         bool CarriesAWritten(Treatment t) =>
             t.RecordId is not { } lead

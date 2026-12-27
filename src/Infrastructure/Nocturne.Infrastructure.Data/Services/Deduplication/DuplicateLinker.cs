@@ -102,6 +102,7 @@ public sealed class DuplicateLinker(INocturneDbContextFactory contexts, ILogger<
         ];
         Guid[] leavingIds = [.. leaving.Select(r => r.RecordId)];
 
+        await DuplicateGroupPrimaries.LockGroupsOfAsync(db, recordType, leavingIds, ct);
         var before = await DuplicateGroupPrimaries.ServedGroupsAsync(db, recordType, leavingIds, ct);
 
         var moved = new HashSet<Guid>(leavingIds);
@@ -142,6 +143,10 @@ public sealed class DuplicateLinker(INocturneDbContextFactory contexts, ILogger<
     }
 
     /// <summary><see cref="DeduplicationBatchResult.Separated"/> of the groups <paramref name="before"/> that were served.</summary>
+    /// <remarks>
+    /// A group with a record that was in none of them is one clients hold already, under that record's id. When the record
+    /// that named an old group has joined such a one, clients still hold the old document, which stands for what it left.
+    /// </remarks>
     private static async Task<IReadOnlyList<Guid>> SeparatedAsync(
         NocturneDbContext db, RecordType recordType, IReadOnlyList<ServedGroup> before, CancellationToken ct)
     {
@@ -151,12 +156,15 @@ public sealed class DuplicateLinker(INocturneDbContextFactory contexts, ILogger<
 
         var members = shared.SelectMany(group => group.Members).ToHashSet();
         var held = shared.Select(group => group.Identity).ToHashSet();
-        return
-        [
-            .. (await DuplicateGroupPrimaries.ServedGroupsAsync(db, recordType, [.. members], ct))
-                .Where(group => members.Contains(group.Identity) && !held.Contains(group.Identity))
-                .Select(group => group.Primary),
-        ];
+        var after = await DuplicateGroupPrimaries.ServedGroupsAsync(db, recordType, [.. members], ct);
+        var separated = after.Where(group => group.Members.All(members.Contains) && !group.Members.Any(held.Contains)).ToList();
+        foreach (var old in shared.Where(old => after.All(group => group.Identity != old.Identity)))
+        {
+            if (separated.Find(group => group.Members.Any(old.Members.Contains)) is { } left)
+                separated.Remove(left);
+        }
+
+        return [.. separated.Select(group => group.Primary)];
     }
 
     /// <summary>

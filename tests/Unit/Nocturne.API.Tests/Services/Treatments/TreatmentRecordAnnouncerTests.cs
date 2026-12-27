@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
@@ -571,6 +572,69 @@ public sealed class TreatmentRecordAnnouncerTests : IDisposable
 
         await HoldsWhatReadsServeAsync(2);
     }
+
+    /// <summary>Clients hold the dose it joins already, and count it once.</summary>
+    [Fact]
+    public async Task A_copy_corrected_into_another_dose_adds_no_second_one()
+    {
+        await RepeatableAsync(sync: false, ("a", 2));
+        await RepeatableAsync(sync: false, ("b", 2));
+        await RepeatableAsync(sync: false, ("c", 3));
+
+        await RepeatableAsync(sync: false, ("b", 3));
+
+        InsulinOfV1().Should().BeEquivalentTo([2, 3]);
+    }
+
+    /// <summary>The document of the dose that named the group stands for the copy it leaves.</summary>
+    [Fact]
+    public async Task A_dose_that_names_a_group_and_joins_another_leaves_its_document_for_the_copy()
+    {
+        await RepeatableAsync(sync: false, ("c", 3));
+        await RepeatableAsync(sync: false, ("a", 2));
+        await RepeatableAsync(sync: false, ("b", 2));
+        await new Scope(this).Boluses.CreateAsync(Bolus(Now, source: DataSources.MyLifeConnector), WriteOrigin.Live);
+        InsulinOfV1().Should().BeEquivalentTo([2, 3]);
+
+        await RepeatableAsync(sync: false, ("a", 3));
+
+        InsulinOfV1().Should().BeEquivalentTo([2, 3]);
+    }
+
+    /// <summary>The background pass joins the two without a word to clients, so a v1 client still holds both documents.</summary>
+    [Fact]
+    public async Task A_dose_that_leaves_a_group_joined_in_silence_replaces_the_document_clients_hold()
+    {
+        await RepeatableAsync(sync: false, ("a", 2), ("b", 3));
+        await RepeatableAsync(sync: false, ("b", 2));
+        await using (var db = _db.CreateContext(TenantId))
+            await db.LinkedRecords.ExecuteUpdateAsync(set => set.SetProperty(link => link.SysCreatedAt, link => DateTime.UtcNow.AddHours(-1)));
+        await DeduplicationModules.Reconciler(_contexts).ReconcileNewLinksAsync(1000, 1, null);
+        (await new Scope(this).Service.GetTreatmentsAsync(find: null, count: 100)).Should().ContainSingle();
+
+        await RepeatableAsync(sync: false, ("b", 4));
+
+        await HoldsTheDosesReadsServeAsync(2, 4);
+        _v3Heard.Should().BeEmpty("a loop would take a delete for one of its dose");
+    }
+
+    [Fact]
+    public async Task Carbs_of_a_hidden_bolus_leave_their_document_when_it_is_a_dose_of_its_own()
+    {
+        var meal = Guid.NewGuid();
+        await RepeatableAsync(sync: false, ("a", 2));
+        await new Scope(this).Boluses.BulkCreateAsync([Bolus(Now, meal, DataSources.TidepoolConnector, "b")], WriteOrigin.Live);
+        await new Scope(this).Carbs.CreateAsync(Carbs(Now, meal), WriteOrigin.Live);
+        _v1.Sum(d => JsonSerializer.Deserialize<Treatment>(d.Json)!.Carbs ?? 0).Should().Be(20);
+        _clock.Advance(TimeSpan.FromMinutes(2));
+
+        await new Scope(this).Boluses.BulkCreateAsync([Bolus(Now, meal, DataSources.TidepoolConnector, "b", insulin: 3)], WriteOrigin.Live);
+
+        await HoldsTheDosesReadsServeAsync(2, 3);
+        _v1.Sum(d => JsonSerializer.Deserialize<Treatment>(d.Json)!.Carbs ?? 0).Should().Be(20);
+    }
+
+    private IEnumerable<double?> InsulinOfV1() => _v1.Select(d => JsonSerializer.Deserialize<Treatment>(d.Json)!.Insulin);
 
     /// <summary>
     /// <see cref="HoldsWhatReadsServeAsync"/> by id and insulin alone: a dose that stays when its copy leaves is stamped

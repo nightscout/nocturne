@@ -45,6 +45,12 @@ internal sealed record ServedChange(Treatment Served, bool Created)
     /// hold that time, and upstream is not told.
     /// </summary>
     public bool OnlyStamped { get; init; }
+
+    /// <summary>
+    /// Whether a client may hold a document under the id of a created treatment after all: its record left a duplicate
+    /// group that can have been joined without a word to clients (<see cref="Nocturne.Core.Contracts.Events.RecordTypeChange.Separated"/>).
+    /// </summary>
+    public bool MayBeHeld { get; init; }
 }
 
 /// <summary>What clients are to be told of a write, each treatment once.</summary>
