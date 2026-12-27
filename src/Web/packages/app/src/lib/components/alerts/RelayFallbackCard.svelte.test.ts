@@ -1,8 +1,8 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { ChannelType } from "@nocturne/api-client";
-import type { RelayFallbackChannelsResponse } from "@nocturne/api-client";
+import { ChannelType, ChannelUnavailableReason } from "@nocturne/api-client";
+import type { ChannelStatusResponse, RelayFallbackChannelsResponse } from "@nocturne/api-client";
 import {
   pendingQuery,
   remoteCommand,
@@ -31,6 +31,12 @@ vi.mock("#lib/api/generated/alertRules.generated.remote.js", () => ({
     ]),
 }));
 
+let statuses: RemoteQueryStub<ChannelStatusResponse>;
+
+vi.mock("#lib/api/generated/systems.generated.remote.js", () => ({
+  getChannelStatuses: () => statuses,
+}));
+
 vi.mock("svelte-sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 import { toast } from "svelte-sonner";
@@ -40,6 +46,7 @@ describe("RelayFallbackCard", () => {
   beforeEach(() => {
     vi.resetAllMocks();
     fallbackQuery = remoteQuery(() => fallback);
+    statuses = remoteQuery(() => ({ channels: [] }));
     fallback = {
       channels: [],
       allowedChannelTypes: [ChannelType.InApp, ChannelType.Webhook, ChannelType.ResendEmail],
@@ -90,6 +97,68 @@ describe("RelayFallbackCard", () => {
     ]);
     expect(page.getByRole("textbox").elements()).toHaveLength(0);
     expect(page.getByText(/is required/).elements()).toHaveLength(0);
+  });
+
+  const emailFallback = { channelType: ChannelType.ResendEmail, destination: "care@example.test" };
+  const emailReports = (reason: ChannelUnavailableReason) =>
+    remoteQuery(() => ({ channels: [{ channelType: ChannelType.ResendEmail, reason }] }));
+
+  it.each([
+    [
+      ChannelUnavailableReason.AdapterNotConfigured,
+      "Email is not set up on this server, or it did not start. This channel sends nothing.",
+    ],
+    [
+      ChannelUnavailableReason.HeartbeatStale,
+      "The Nocturne bot does not respond now. Alerts to this channel may not arrive.",
+    ],
+    [
+      ChannelUnavailableReason.RelayUnavailable,
+      "This channel uses Nocturne Relay, which does not send alerts now.",
+    ],
+  ])("says why a fallback channel does not deliver: %s", async (reason, text) => {
+    statuses = emailReports(reason);
+    fallback = {
+      ...fallback,
+      channels: [
+        { channelType: ChannelType.Webhook, destination: "https://a.test" },
+        emailFallback,
+      ],
+    };
+    await render(RelayFallbackCard, { canEdit: false });
+
+    const rows = page.getByTestId("relay-fallback-channel");
+    await expect.element(rows.nth(1)).toMatchTextContent(text);
+    expect(page.getByTestId("relay-fallback-unavailable").elements()).toHaveLength(1);
+  });
+
+  it("marks a kind that the server cannot send before it is added", async () => {
+    statuses = emailReports(ChannelUnavailableReason.AdapterNotConfigured);
+    await render(RelayFallbackCard, { canEdit: true });
+
+    await expect
+      .element(page.getByRole("button", { name: "Email" }))
+      .toMatchTextContent("(unavailable)");
+    await expect
+      .element(page.getByRole("button", { name: "Webhook" }))
+      .not.toMatchTextContent("(unavailable)");
+  });
+
+  it.each([
+    ["the bot has not reported yet", () => emailReports(ChannelUnavailableReason.NotReportedYet)],
+    ["the statuses load", () => pendingQuery<ChannelStatusResponse>()],
+    [
+      "the statuses could not be read",
+      () => remoteQueryError<ChannelStatusResponse>(new Error("offline")),
+    ],
+  ])("warns of no fallback channel while %s", async (_when, query) => {
+    statuses = query();
+    fallback = { ...fallback, channels: [emailFallback] };
+    await render(RelayFallbackCard, { canEdit: true });
+
+    await expect.element(page.getByTestId("relay-fallback-channel")).toBeVisible();
+    expect(page.getByTestId("relay-fallback-unavailable").elements()).toHaveLength(0);
+    expect(page.getByText("(unavailable)").elements()).toHaveLength(0);
   });
 
   it("saves a webhook fallback only once its URL is valid", async () => {

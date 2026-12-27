@@ -102,6 +102,24 @@ fn the_tick_log_is_absent_unless_asked_for() {
 }
 
 #[test]
+fn the_node_log_is_absent_unless_asked_for() {
+    let mut request = json!({
+        "schema_version": 1,
+        "rules": [threshold_rule(RULE_1)],
+        "ticks": [tick("2026-01-05T12:00:00Z", 60)],
+    });
+    assert!(replay(&request).get("node_transitions").is_none());
+
+    request["include_nodes"] = json!(true);
+    assert_eq!(
+        replay(&request)["node_transitions"],
+        json!([{ "rule_id": RULE_1, "nodes": [
+            { "node_id": 0, "points": [{ "at_ms": 1_767_614_400_000_i64, "value": true }] }
+        ] }])
+    );
+}
+
+#[test]
 fn until_steps_past_the_last_tick_and_a_sample_skips_a_glucose_rule() {
     let signal_loss = json!({
         "id": RULE_1,

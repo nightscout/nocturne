@@ -13,8 +13,8 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Nocturne.Infrastructure.Data.Migrations
 {
     [DbContext(typeof(NocturneDbContext))]
-    [Migration("20261227050709_WithholdLoopRecords")]
-    partial class WithholdLoopRecords
+    [Migration("20261227015146_CopyTidepoolGlucoseSwitchToFingerSticks")]
+    partial class CopyTidepoolGlucoseSwitchToFingerSticks
     {
         /// <inheritdoc />
         protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -1975,10 +1975,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("interruptions");
 
-                    b.Property<string>("RecorrectionJson")
-                        .HasColumnType("jsonb")
-                        .HasColumnName("recorrection_json");
-
                     b.Property<string>("RequestJson")
                         .HasColumnType("jsonb")
                         .HasColumnName("request_json");
@@ -3085,11 +3081,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("character varying(255)")
                         .HasColumnName("entered_by");
 
-                    b.Property<string>("OriginSource")
-                        .HasMaxLength(256)
-                        .HasColumnType("character varying(256)")
-                        .HasColumnName("origin_source");
-
                     b.Property<string>("OriginalId")
                         .HasMaxLength(24)
                         .HasColumnType("character varying(24)")
@@ -3161,11 +3152,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     b.HasIndex("TenantId", "Device", "DataSource")
                         .HasDatabaseName("ix_heart_rates_tenant_device_source")
                         .HasFilter("deleted_at IS NULL");
-
-                    b.HasIndex("TenantId", "OriginSource", "Timestamp")
-                        .IsDescending(false, false, true)
-                        .HasDatabaseName("ix_heart_rates_tenant_origin_timestamp")
-                        .HasFilter("deleted_at IS NULL AND data_source = 'nocturne-remote-connector'");
 
                     b.HasIndex(new[] { "TenantId", "DataSource", "SyncIdentifier" }, "ix_heart_rates_tenant_source_sync_id_user_deleted")
                         .HasDatabaseName("ix_heart_rates_tenant_source_sync_id_user_deleted")
@@ -6621,12 +6607,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("character varying(24)")
                         .HasColumnName("legacy_id_hash");
 
-                    b.Property<short>("LoopWithholding")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("smallint")
-                        .HasDefaultValue((short)0)
-                        .HasColumnName("loop_withholding");
-
                     b.Property<string>("MetadataJson")
                         .HasColumnType("jsonb")
                         .HasColumnName("metadata");
@@ -6780,11 +6760,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("metric");
 
-                    b.Property<string>("OriginSource")
-                        .HasMaxLength(256)
-                        .HasColumnType("character varying(256)")
-                        .HasColumnName("origin_source");
-
                     b.Property<string>("OriginalId")
                         .HasMaxLength(24)
                         .HasColumnType("character varying(24)")
@@ -6860,11 +6835,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     b.HasIndex("TenantId", "Device", "DataSource")
                         .HasDatabaseName("ix_step_counts_tenant_device_source")
                         .HasFilter("deleted_at IS NULL");
-
-                    b.HasIndex("TenantId", "OriginSource", "Timestamp")
-                        .IsDescending(false, false, true)
-                        .HasDatabaseName("ix_step_counts_tenant_origin_timestamp")
-                        .HasFilter("deleted_at IS NULL AND data_source = 'nocturne-remote-connector'");
 
                     b.HasIndex(new[] { "TenantId", "DataSource", "SyncIdentifier" }, "ix_step_counts_tenant_source_sync_id_user_deleted")
                         .HasDatabaseName("ix_step_counts_tenant_source_sync_id_user_deleted")
@@ -9701,12 +9671,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("character varying(24)")
                         .HasColumnName("legacy_id_hash");
 
-                    b.Property<short>("LoopWithholding")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("smallint")
-                        .HasDefaultValue((short)0)
-                        .HasColumnName("loop_withholding");
-
                     b.Property<string>("SyncIdentifier")
                         .HasMaxLength(256)
                         .HasColumnType("character varying(256)")
@@ -10180,12 +10144,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("character varying(24)")
                         .HasColumnName("legacy_id_hash");
 
-                    b.Property<short>("LoopWithholding")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("smallint")
-                        .HasDefaultValue((short)0)
-                        .HasColumnName("loop_withholding");
-
                     b.Property<double?>("PreBolus")
                         .HasColumnType("double precision")
                         .HasColumnName("pre_bolus");
@@ -10395,12 +10353,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasMaxLength(24)
                         .HasColumnType("character varying(24)")
                         .HasColumnName("legacy_id_hash");
-
-                    b.Property<short>("LoopWithholding")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("smallint")
-                        .HasDefaultValue((short)0)
-                        .HasColumnName("loop_withholding");
 
                     b.Property<Guid?>("PatientDeviceId")
                         .HasColumnType("uuid")
@@ -10753,12 +10705,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasMaxLength(24)
                         .HasColumnType("character varying(24)")
                         .HasColumnName("legacy_id_hash");
-
-                    b.Property<short>("LoopWithholding")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("smallint")
-                        .HasDefaultValue((short)0)
-                        .HasColumnName("loop_withholding");
 
                     b.Property<double?>("ProteinGrams")
                         .HasColumnType("double precision")
@@ -11136,12 +11082,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasMaxLength(24)
                         .HasColumnType("character varying(24)")
                         .HasColumnName("legacy_id_hash");
-
-                    b.Property<short>("LoopWithholding")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("smallint")
-                        .HasDefaultValue((short)0)
-                        .HasColumnName("loop_withholding");
 
                     b.Property<string>("Notes")
                         .HasColumnType("text")
@@ -11546,12 +11486,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasMaxLength(24)
                         .HasColumnType("character varying(24)")
                         .HasColumnName("legacy_id_hash");
-
-                    b.Property<short>("LoopWithholding")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("smallint")
-                        .HasDefaultValue((short)0)
-                        .HasColumnName("loop_withholding");
 
                     b.Property<string>("SyncIdentifier")
                         .HasMaxLength(256)
@@ -12045,12 +11979,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasMaxLength(24)
                         .HasColumnType("character varying(24)")
                         .HasColumnName("legacy_id_hash");
-
-                    b.Property<short>("LoopWithholding")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("smallint")
-                        .HasDefaultValue((short)0)
-                        .HasColumnName("loop_withholding");
 
                     b.Property<string>("Origin")
                         .IsRequired()
@@ -13432,12 +13360,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasMaxLength(24)
                         .HasColumnType("character varying(24)")
                         .HasColumnName("legacy_id_hash");
-
-                    b.Property<short>("LoopWithholding")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("smallint")
-                        .HasDefaultValue((short)0)
-                        .HasColumnName("loop_withholding");
 
                     b.Property<string>("Origin")
                         .IsRequired()

@@ -166,6 +166,7 @@ public class ReadEndpointScopeEnforcementTests
             ["ServicesController.GetUploaderSetup"] = V4Reason.StaticReference,
             ["ServicesController.GetApiInfo"] = V4Reason.StaticReference,
             ["SupportController.GetFallbackUrl"] = V4Reason.StaticReference,
+            ["SupportController.GetSupportReporter"] = V4Reason.OwnData,
 
             ["DatabaseCapacityController.Get"] = V4ScopeGuardExemptions.PlatformAdminRole,
             ["JobLedgerController.List"] = V4ScopeGuardExemptions.PlatformAdminRole,

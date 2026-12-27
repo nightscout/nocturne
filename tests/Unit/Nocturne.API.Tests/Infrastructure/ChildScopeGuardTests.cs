@@ -59,7 +59,7 @@ public class ChildScopeGuardTests
         "src/API/Nocturne.API/Services/Notifications/OwnerNotices.cs: OwnerNotices.ReconcilePlatformAdminsAsync",
         "src/API/Nocturne.API/Services/Platform/InstanceKey/InstanceKeyChangeService.cs: InstanceKeyChangeService.ReconcilePlatformAsync",
         "src/API/Nocturne.API/Services/Platform/InstanceKey/InstanceKeyChangeService.cs: InstanceKeyChangeService.ReconcileTenantAsync",
-        "src/API/Nocturne.API/Services/Connectors/MyLifeEndingNoticeJob.cs: MyLifeEndingNoticeJob.NotifyOwnersAsync",
+        "src/API/Nocturne.API/Services/Connectors/ConnectorOwnerNoticeJob.cs: ConnectorOwnerNoticeJob.NotifyOwnersAsync",
         "src/API/Nocturne.API/Services/Platform/Releases/ReleaseNoticeJob.cs: ReleaseNoticeJob.NotifyOwnersAsync",
         "src/API/Nocturne.API/Services/Telemetry/UsageReportComposer.cs: UsageReportComposer.UploadersOfAsync",
         "src/API/Nocturne.API/Services/Alerts/RelayDeliveryWatch.cs: RelayDeliveryWatch.CheckAsync",
@@ -101,6 +101,10 @@ public class ChildScopeGuardTests
         // sees too. Neither returns a record.
         "src/API/Nocturne.API/Services/Health/HealthSourceRule.cs: HealthSourceRule.HiddenAsync",
         "src/API/Nocturne.API/Services/Health/HealthSourceRule.cs: HealthSourceRule.ListAsync",
+
+        // What a live event or a write-back says of a document two writes overlapped on. It goes to clients and upstream,
+        // as the events of both writes do, and the caller is answered nothing of it.
+        "src/API/Nocturne.API/Services/Realtime/ServedDocuments.cs: ServedDocuments.ReadAsync",
 
         // Which CGM is the primary, so a share is shown the current glucose the members are. It returns only the
         // device's id, which the readings a share sees already carry.

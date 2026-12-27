@@ -315,6 +315,25 @@ public sealed class DecomposedActivityKeys(
     }
 
     /// <inheritdoc />
+    public async Task<bool> IsHeldBeforeAsync(string key, CancellationToken ct = default)
+    {
+        var forms = LegacyIdCase.LookupForms(key);
+        var rowIds = WriteBackSendAcceptedQuery.RowIds([key]);
+        await using var db = await contexts.CreateAsync(ct);
+        return await db.AnyOfASiteAsync(
+        [
+            StateSpanRepository.Activities(db.StateSpans.IncludingDeleted())
+                .Where(s => (s.LegacyId != null && forms.Contains(s.LegacyId)) || rowIds.Contains(s.Id)).Select(s => s.Source),
+            Named(db.HeartRates).Select(h => h.DataSource),
+            Named(db.StepCounts).Select(s => s.DataSource),
+            Named(Sessions(db)).Select(s => s.DataSource),
+        ], ct);
+
+        IQueryable<T> Named<T>(IQueryable<T> rows) where T : class, IOriginalIdentified, ISoftDeletable =>
+            rows.IncludingDeleted().Where(r => (r.OriginalId != null && forms.Contains(r.OriginalId)) || rowIds.Contains(r.Id));
+    }
+
+    /// <inheritdoc />
     public Task<bool> RecordRemovalAsync(string key, Func<Task<bool>> remove, CancellationToken ct = default)
     {
         var forms = LegacyIdCase.LookupForms(key);
