@@ -623,7 +623,8 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
         // is never in force at a time and is read only when it heads the list. Its mills or created_at
         // place it where its client meant it instead. A zone-less startDate is read as UTC where
         // Nightscout reads it in the server's zone, which is UTC in its container image.
-        if (profile.Mills != 0)
+        // One that deletes by its id needs no time a date can hold.
+        if (profile.Mills != 0 && (profile.IsValid != false || RepresentableInstant.Holds(profile.Mills)))
             return profile.Mills.ToUtcDateTime();
 
         return UploaderTimestamp.ParseUtcDateTime(profile.CreatedAt) ?? DateTime.UnixEpoch;
