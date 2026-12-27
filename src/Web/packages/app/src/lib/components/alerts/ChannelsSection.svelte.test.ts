@@ -39,7 +39,9 @@ let linkedError: Error | undefined;
 
 vi.mock("#lib/api/generated/linkedPlatforms.generated.remote.js", async () => {
   const { remoteQuery } = await import("#lib/test-stubs/remote-resource.js");
-  return { getLinkedPlatforms: () => remoteQuery(() => linkedCurrent, { error: () => linkedError }) };
+  return {
+    getLinkedPlatforms: () => remoteQuery(() => linkedCurrent, { error: () => linkedError }),
+  };
 });
 
 vi.mock("#lib/api/generated/systems.generated.remote.js", async () => {

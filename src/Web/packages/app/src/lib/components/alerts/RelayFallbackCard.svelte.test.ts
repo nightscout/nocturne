@@ -120,7 +120,10 @@ describe("RelayFallbackCard", () => {
     statuses = emailReports(reason);
     fallback = {
       ...fallback,
-      channels: [{ channelType: ChannelType.Webhook, destination: "https://a.test" }, emailFallback],
+      channels: [
+        { channelType: ChannelType.Webhook, destination: "https://a.test" },
+        emailFallback,
+      ],
     };
     await render(RelayFallbackCard, { canEdit: false });
 

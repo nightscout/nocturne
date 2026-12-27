@@ -64,7 +64,10 @@ export function channelDescription(kind: ChannelKind): string {
   }
 }
 
-/** What the server must have set up to send on this kind of channel, or undefined when it needs nothing. */
+/**
+ * What the server must have set up to send on this kind of channel, or undefined when it needs
+ * nothing.
+ */
 function channelService(kind: ChannelKind): string | undefined {
   switch (kind) {
     case ChannelType.DiscordDm:
