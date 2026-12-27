@@ -181,9 +181,22 @@ public sealed class DuplicateLinker(INocturneDbContextFactory contexts, ILogger<
                 .ToList();
             if (copies.Count == 0 || copies[0].Criteria.RepeatableChanged)
                 continue;
-            leaving.AddRange(copies
-                .Where(c => !c.Criteria.RepeatableChanged && !IsRepeat(recordType, copies[0].Criteria, c.Criteria))
-                .Select(c => new DeduplicationInput(c.Link.RecordId, c.Criteria.RepeatableAt!.Value, c.Link.DataSource, c.Criteria)));
+
+            // Where copies can lie apart, one stays as long as it is close to a record that stays, as it joined: linking
+            // would only put it back.
+            var reach = RepeatReachMillis(recordType);
+            List<(long At, MatchCriteria Criteria)> staying = [(copies[0].Criteria.RepeatableAt!.Value, copies[0].Criteria)];
+            if (reach > 0)
+                staying.AddRange(group
+                    .Where(l => info.TryGetValue(l.RecordId, out var ri) && ri is { IsDeleted: false, Criteria.RepeatableAt: null })
+                    .Select(l => (linkedAt[l.RecordId], info[l.RecordId].Criteria)));
+            var apart = copies.Skip(1).Where(c => !c.Criteria.RepeatableChanged).ToList();
+            bool Stays(MatchCriteria copy) => staying.Exists(s =>
+                Math.Abs(s.At - copy.RepeatableAt!.Value) <= reach && CriteriaMatch(recordType, s.Criteria, copy, exact: reach == 0));
+            for (int next; (next = apart.FindIndex(c => Stays(c.Criteria))) >= 0; apart.RemoveAt(next))
+                staying.Add((apart[next].Criteria.RepeatableAt!.Value, apart[next].Criteria));
+
+            leaving.AddRange(apart.Select(c => new DeduplicationInput(c.Link.RecordId, c.Criteria.RepeatableAt!.Value, c.Link.DataSource, c.Criteria)));
         }
 
         foreach (var record in corrected.Where(r => !r.Criteria.RepeatableChanged

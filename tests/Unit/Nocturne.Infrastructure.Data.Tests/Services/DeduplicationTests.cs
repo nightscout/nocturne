@@ -1075,6 +1075,45 @@ public class DeduplicationTests : IDisposable
         (await context.LinkedRecords.CountAsync(l => l.IsPrimary)).Should().Be(1);
     }
 
+    /// <summary>
+    /// Entries that joined one by one, the last through the second or through another source's entry. Judging one again
+    /// takes none out, also when a person changed something else of it: an entry that left would count or be linked anew
+    /// at each sync.
+    /// </summary>
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public async Task JudgingARowOfCarbsAgain_LeavesItAsItJoined(bool throughAnotherSource, bool edited)
+    {
+        await using var context = NewContext();
+        CarbIntakeEntity[] row = throughAnotherSource
+            ? [CreateCarbIntake(WideBase, 45, "mylife-connector"), CreateCarbIntake(WideBase, 44.2, Tidepool), CreateCarbIntake(WideBase, 45.8, Tidepool)]
+            : [.. Enumerable.Range(0, 3).Select(i => CreateCarbIntake(WideBase + i * 25_000, 4, Tidepool))];
+        foreach (var entry in row)
+        {
+            context.CarbIntakes.Add(entry);
+            await context.SaveChangesAsync();
+            await CreateService(context).DeduplicateBatchAsync(RecordType.CarbIntake, [ToInput(entry)]);
+        }
+
+        if (edited)
+        {
+            row[0].EditedFields = [nameof(CarbIntakeEntity.AbsorptionTime)];
+            await context.SaveChangesAsync();
+        }
+
+        async Task<List<(Guid, Guid, Guid, bool)>> LinksAsync() =>
+            [.. (await context.LinkedRecords.AsNoTracking().OrderBy(l => l.RecordId).ToListAsync()).Select(l => (l.Id, l.RecordId, l.CanonicalId, l.IsPrimary))];
+        var before = await LinksAsync();
+        before.Where(l => l.Item4).Should().ContainSingle();
+
+        await DeduplicationModules.Linker(context.AsFactory())
+            .RelinkAsync(RecordType.CarbIntake, [.. row.Where(c => c.DataSource == Tidepool).Select(c => ToInput(c))]);
+
+        (await LinksAsync()).Should().Equal(before);
+    }
+
     /// <summary>The twin was stored before the restore, so the person saw it; the later one is a copy.</summary>
     [Fact]
     public async Task CarbsAPersonRestoredBesideATwin_StayApart()
