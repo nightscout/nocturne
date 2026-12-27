@@ -19,7 +19,8 @@ namespace Nocturne.Core.Contracts.V4.Repositories;
 /// <seealso cref="Treatments.IIobCalculator"/>
 /// <seealso cref="IStateSpanService"/>
 public interface ITempBasalRepository
-    : ILegacyKeyedRepository<TempBasal>, IDeviceAttributedRepository<TempBasal>, ISyncKeyedRepository<TempBasal>
+    : ILegacyKeyedRepository<TempBasal>, IDeviceAttributedRepository<TempBasal>, ISyncKeyedRepository<TempBasal>,
+      IPersonEditedRepository
 {
     /// <inheritdoc cref="IV4Repository{T}.GetAsync"/>
     /// <remarks>Filters and orders on the span start.</remarks>
@@ -36,8 +37,8 @@ public interface ITempBasalRepository
 
     /// <summary>
     /// The temp basals starting in [<paramref name="from"/>, <paramref name="to"/>], oldest first, with only what a
-    /// total of basal delivery reads: the span, the rates, the origin and its evidence, and what tells one stream from
-    /// another. Every other property is unset. For windows of a year, where whole records are too wide.
+    /// total of basal delivery reads: the span, the rates, the origin and its evidence, the data source, and what tells
+    /// one stream from another. Every other property is unset. For windows of a year, where whole records are too wide.
     /// </summary>
     /// <param name="from">Inclusive start of the window.</param>
     /// <param name="to">Inclusive end of the window.</param>
@@ -67,6 +68,10 @@ public interface ITempBasalRepository
     /// <paramref name="correlationIds"/>. Any other temp basal is no part of a dose and is not read.
     /// </summary>
     Task<IEnumerable<TempBasal>> GetExtendedBolusesByCorrelationIdsAsync(
+        IReadOnlyCollection<Guid> correlationIds, CancellationToken ct = default);
+
+    /// <summary><see cref="GetExtendedBolusesByCorrelationIdsAsync"/> with the hidden copies, and which of them are.</summary>
+    Task<IEnumerable<CorrelatedRecord<TempBasal>>> GetCorrelatedExtendedBolusesAsync(
         IReadOnlyCollection<Guid> correlationIds, CancellationToken ct = default);
 
     /// <summary>
@@ -137,6 +142,8 @@ public interface ITempBasalRepository
     /// <param name="to">Inclusive end of the reconcile range.</param>
     /// <param name="keepLegacyIds">Legacy ids still reported by the source in this window; rows with
     /// these ids are kept, all other active rows of this source in range are soft-deleted.</param>
+    /// <param name="nameFrom">The start of the time clients are told of: each row that starts or ends in it is named, however many are deleted.</param>
+    /// <param name="origin">Whether the reconcile is of a live sync.</param>
     /// <param name="ct">Stops the write.</param>
     /// <returns>Number of records soft-deleted.</returns>
     Task<int> SoftDeleteAbsentBySourceAndDateRangeAsync(
@@ -144,6 +151,8 @@ public interface ITempBasalRepository
         DateTime from,
         DateTime to,
         IReadOnlySet<string> keepLegacyIds,
+        DateTime nameFrom,
+        WriteOrigin origin,
         CancellationToken ct = default
     );
 

@@ -1719,6 +1719,21 @@ public class TreatmentDecomposerTests : IDisposable
         written.ApsSnapshotId.Should().Be(stored.ApsSnapshotId);
     }
 
+    [Theory]
+    [InlineData(0, 0.8)]
+    [InlineData(1, null)]
+    public async Task DecomposeAsync_AnAbsoluteTempSentAgain_KeepsItsScheduledRateOnlyAtTheSameStart(int movedMinutes, double? expected)
+    {
+        var stored = StoredTempBasal(V4Models.TempBasalOrigin.Algorithm, V4Models.TempBasalOriginEvidence.Uploader);
+        stored.ScheduledRate = 0.8;
+
+        var written = await PutStoredTempBasalAsync(
+            stored, V4Models.TempBasalOrigin.Algorithm, V4Models.TempBasalOriginEvidence.Uploader,
+            put => put.Mills += movedMinutes * 60_000);
+
+        written.ScheduledRate.Should().Be(expected);
+    }
+
     [Fact]
     public async Task DecomposeAsync_AStaleEchoOverAReportedOrigin_KeepsItsSnapshotLink()
     {
@@ -2363,7 +2378,9 @@ public class TreatmentDecomposerTests : IDisposable
 
     [Theory]
     [InlineData("SMB")]
+    [InlineData("SMB ")]
     [InlineData("Automatic Bolus")]
+    [InlineData(" automatic bolus ")]
     public async Task DecomposeAsync_AlgorithmBolusEventTypes_ProducesAlgorithmBolus(string eventType)
     {
         var treatment = new Treatment
@@ -3662,6 +3679,51 @@ public class TreatmentDecomposerTests : IDisposable
             Times.Once);
     }
 
+    [Theory]
+    [InlineData("Temporary Target", -5.0, null)]
+    [InlineData("Temporary Target", null, -300_000L)]
+    [InlineData("Temporary Target Cancel ", 30.0, null)]
+    public async Task DecomposeAsync_TemporaryTargetThatNeverRuns_IsCancelled(string eventType, double? minutes, long? milliseconds)
+    {
+        (await DecomposedSpanAsync(eventType, minutes, milliseconds)).State.Should().Be("Cancelled");
+    }
+
+    [Theory]
+    [InlineData(-5.0, null, 0)]
+    [InlineData(null, -300_000L, 0)]
+    [InlineData(5.0, -1L, 5)]
+    [InlineData(-5.0, 300_000L, 5)]
+    [InlineData(0.0, null, null)]
+    [InlineData(null, null, null)]
+    public async Task DecomposeAsync_TemporaryOverride_EndsByItsLengthAndRunsOnWithNone(double? minutes, long? milliseconds, int? endsAfter)
+    {
+        var span = await DecomposedSpanAsync("Temporary Override", minutes, milliseconds);
+
+        span.EndTimestamp.Should().Be(endsAfter is { } length ? span.StartTimestamp.AddMinutes(length) : null);
+    }
+
+    private async Task<StateSpan> DecomposedSpanAsync(string eventType, double? minutes, long? milliseconds)
+    {
+        StateSpan? written = null;
+        _stateSpanServiceMock
+            .Setup(s => s.UpsertStateSpanAsync(It.IsAny<StateSpan>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .Callback((StateSpan span, WriteOrigin _, CancellationToken _) => written = span)
+            .ReturnsAsync((StateSpan span, WriteOrigin _, CancellationToken _) => span);
+
+        await _decomposer.DecomposeOneAsync(
+            new Treatment
+            {
+                Id = "sent-length",
+                EventType = eventType,
+                Mills = 1700000000000,
+                Duration = minutes,
+                DurationInMilliseconds = milliseconds,
+            },
+            WriteOrigin.Live);
+
+        return written!;
+    }
+
     #endregion
 
     #region LoopOverridePreset Duration Conversion
@@ -3852,10 +3914,10 @@ public class TreatmentDecomposerTests : IDisposable
 
     #endregion
 
-    #region ExtractAapsIcfg
+    #region ReadAapsInsulin
 
     [Fact]
-    public void ExtractAapsIcfg_ValidIcfg_ReturnsContext()
+    public void ReadAapsInsulin_ValidIcfg_ReturnsContext()
     {
         // Arrange — Lyumjev U200 with 8.8h DIA, 45min peak
         var icfgJson = JsonSerializer.SerializeToElement(new
@@ -3877,7 +3939,7 @@ public class TreatmentDecomposerTests : IDisposable
         };
 
         // Act
-        var ctx = TreatmentDecomposer.ExtractAapsIcfg(treatment);
+        var ctx = AapsInsulin.Read(treatment);
 
         // Assert
         ctx.Should().NotBeNull();
@@ -3890,7 +3952,7 @@ public class TreatmentDecomposerTests : IDisposable
     }
 
     [Fact]
-    public void ExtractAapsIcfg_NoAdditionalProperties_ReturnsNull()
+    public void ReadAapsInsulin_NoAdditionalProperties_ReturnsNull()
     {
         var treatment = new Treatment
         {
@@ -3899,11 +3961,11 @@ public class TreatmentDecomposerTests : IDisposable
             AdditionalProperties = null
         };
 
-        TreatmentDecomposer.ExtractAapsIcfg(treatment).Should().BeNull();
+        AapsInsulin.Read(treatment).Should().BeNull();
     }
 
     [Fact]
-    public void ExtractAapsIcfg_MalformedIcfg_ReturnsNull()
+    public void ReadAapsInsulin_MalformedIcfg_ReturnsNull()
     {
         // icfg is a string instead of an object
         var icfgElement = JsonSerializer.SerializeToElement("not-json");
@@ -3918,11 +3980,11 @@ public class TreatmentDecomposerTests : IDisposable
             }
         };
 
-        TreatmentDecomposer.ExtractAapsIcfg(treatment).Should().BeNull();
+        AapsInsulin.Read(treatment).Should().BeNull();
     }
 
     [Fact]
-    public void ExtractAapsIcfg_NoConcentration_LeavesItUnset()
+    public void ReadAapsInsulin_NoConcentration_LeavesItUnset()
     {
         var icfgJson = JsonSerializer.SerializeToElement(new
         {
@@ -3938,11 +4000,11 @@ public class TreatmentDecomposerTests : IDisposable
             AdditionalProperties = new Dictionary<string, object> { ["icfg"] = icfgJson }
         };
 
-        TreatmentDecomposer.ExtractAapsIcfg(treatment)!.Concentration.Should().BeNull();
+        AapsInsulin.Read(treatment)!.Concentration.Should().BeNull();
     }
 
     [Fact]
-    public void ExtractAapsIcfg_NullConcentration_KeepsTheCurveAndLeavesItUnset()
+    public void ReadAapsInsulin_NullConcentration_KeepsTheCurveAndLeavesItUnset()
     {
         var icfgJson = JsonSerializer.Deserialize<JsonElement>(
             """{"insulinLabel":"NovoRapid","insulinEndTime":12600000,"insulinPeakTime":3300000,"concentration":null}""");
@@ -3954,14 +4016,14 @@ public class TreatmentDecomposerTests : IDisposable
             AdditionalProperties = new Dictionary<string, object> { ["icfg"] = icfgJson }
         };
 
-        var ctx = TreatmentDecomposer.ExtractAapsIcfg(treatment);
+        var ctx = AapsInsulin.Read(treatment);
 
         ctx.Should().NotBeNull();
         (ctx!.Dia, ctx.Peak, ctx.Concentration).Should().Be((3.5, 55, (int?)null));
     }
 
     [Fact]
-    public void ExtractAapsIcfg_U40Concentration_ConvertsCorrectly()
+    public void ReadAapsInsulin_U40Concentration_ConvertsCorrectly()
     {
         var icfgJson = JsonSerializer.SerializeToElement(new
         {
@@ -3981,7 +4043,7 @@ public class TreatmentDecomposerTests : IDisposable
             }
         };
 
-        var ctx = TreatmentDecomposer.ExtractAapsIcfg(treatment);
+        var ctx = AapsInsulin.Read(treatment);
 
         ctx.Should().NotBeNull();
         ctx!.Concentration.Should().Be(40);

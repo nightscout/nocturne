@@ -15,6 +15,10 @@ namespace Nocturne.Core.Clinical.Statistics;
 /// delivered it is the same insulin, so the temp basal stands and the bolus adds nothing. A pump gives one
 /// extended bolus at a time, so of two that overlap the later ends the earlier.
 /// <para>
+/// One whose insulin a <see cref="Bolus"/> of another source counts (<see cref="TempBasal.CountedByBolus"/>) only says what
+/// was scheduled, so it fills the time no other piece covers. The temp basal that delivered the bolus still stands for it.
+/// </para>
+/// <para>
 /// The piece of both keeps the scheduled rate of the temp basal and names it (<see cref="TempBasal.Beside"/>), since its
 /// basal part is measured and owned by that one.
 /// </para>
@@ -26,7 +30,22 @@ internal static class ExtendedBolusOverlay
     /// <param name="untilMills">Where a bolus still running stops.</param>
     public static List<TempBasal> Over(List<TempBasal> pieces, List<TempBasal> boluses, long untilMills)
     {
-        var alsoTemps = pieces.Where(p => p.Origin == TempBasalOrigin.ExtendedBolus).Select(p => p.RecordStartMills).ToList();
+        var counted = boluses.Where(b => b.CountedByBolus is not null).OrderBy(b => b.StartMills).ToList();
+        if (counted.Count > 0)
+        {
+            var all = Over(pieces, [.. boluses.Where(b => b.CountedByBolus is null)], untilMills);
+            var filled = IntervalSet.Of(all.Select(p => new MillsInterval(p.StartMills, p.EndMills!.Value)));
+            foreach (var bolus in counted)
+            {
+                var end = Math.Min(bolus.EndMills ?? untilMills, untilMills);
+                filled.ForEachGap(bolus.StartMills, end, (from, to) => all.Add(bolus.WithSpan(from, to)));
+                filled = filled.Union(IntervalSet.Of([new MillsInterval(bolus.StartMills, end)]));
+            }
+
+            return [.. all.OrderBy(tb => tb.StartMills)];
+        }
+
+        var alsoTemps = pieces.Where(p => p.Origin == TempBasalOrigin.ExtendedBolus || p.CountedByBolus is not null).Select(p => p.RecordStartMills).ToList();
         var running = RunsOf([.. boluses.Where(b => !alsoTemps.Any(start => IsCopy(start, b.RecordStartMills)))], untilMills);
         var result = new List<TempBasal>(pieces.Count + running.Count);
         var stands = new List<MillsInterval>();
@@ -85,7 +104,7 @@ internal static class ExtendedBolusOverlay
         return [.. result.OrderBy(tb => tb.StartMills)];
     }
 
-    private static bool IsCopy(long start, long other) =>
+    internal static bool IsCopy(long start, long other) =>
         Math.Abs(start - other) <= StatisticsService.MirrorSkewTolerance.TotalMilliseconds;
 
     /// <summary>When each bolus ran, none overlapping another. Of the copies two streams hold of one, the first counts.</summary>

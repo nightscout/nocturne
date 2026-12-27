@@ -16,6 +16,16 @@ public class SyncResult
     public ConnectorSourceEnd? SourceEnd { get; set; }
 
     /// <summary>
+    /// The read that failed and gave the run its <see cref="Reason"/>, or null when the reason is not about a
+    /// read or the failure named no type of data.
+    /// </summary>
+    public ConnectorFailedRead? FailedRead
+    {
+        get => ConnectorFailedRead.Explains(Reason) ? field : null;
+        set;
+    }
+
+    /// <summary>
     /// When the source last changed the oldest record a re-import read: the stored records it did not reach
     /// were last changed no later. Null when the source did not say, and for a run that ends with any
     /// <see cref="Reason"/> but <see cref="ConnectorSyncReason.ReimportCutShort"/>.
@@ -65,10 +75,28 @@ public class SyncResult
     public int ItemsUnreadable { get; set; }
 
     /// <summary>
-    /// Records the run took but for a dose the source holds in a form the connector could not read. What was
-    /// stored of that dose is kept.
+    /// Records the run took but for a dose the source holds in a form the connector could not read, or gives no
+    /// time the connector can use. What was stored of that dose is kept.
     /// </summary>
     public int DosesUnreadable { get; set; }
+
+    /// <summary>
+    /// How many of <see cref="DosesUnreadable"/> a re-correction (<see cref="SyncRequest.IsRecorrection"/>) left at no
+    /// wrong time: it moved their stored rows, or looked for them by ids that hold no amount and found none.
+    /// </summary>
+    public int DosesRedated { get; set; }
+
+    /// <summary>
+    /// Carb entries left out because the source gives them only on its graph, where they can be the carbs of a meal or
+    /// a bolus drawn again.
+    /// </summary>
+    public int CarbsLeftOut { get; set; }
+
+    /// <summary>
+    /// Foods left out because the source gave them no id, and they cannot be told apart from a stored food with the
+    /// same time and carbs.
+    /// </summary>
+    public int FoodsNotToldApart { get; set; }
 
     /// <summary>Carbs left out because the source holds them in exchanges, which are no fixed number of grams.</summary>
     public int CarbsInExchanges { get; set; }
@@ -77,10 +105,22 @@ public class SyncResult
     public List<UnreadableBasalProgram> UnreadableBasalPrograms { get; init; } = [];
 
     /// <summary>
+    /// The days the source did not answer for, oldest first. A run can succeed with some, and none of their
+    /// records is stored or deleted by it.
+    /// </summary>
+    public List<UnansweredDays> UnansweredDays { get; init; } = [];
+
+    /// <summary>
     /// Records the run fetched but did not write because a stored row of another source holds their
     /// legacy id. That row is left as it is.
     /// </summary>
     public int ItemsHeldByAnotherSource { get; set; }
+
+    /// <summary>
+    /// The types the run left out because the token the connector signs in with has no right to read them. The run
+    /// is good without them.
+    /// </summary>
+    public List<SyncDataType> TypesNotPermitted { get; init; } = [];
 
     /// <summary>
     /// The history this run left out between the records stored before it and the start it was asked for,

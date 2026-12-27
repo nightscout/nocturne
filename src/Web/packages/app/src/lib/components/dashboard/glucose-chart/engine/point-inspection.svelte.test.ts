@@ -18,6 +18,7 @@ const no_context_finders: SeriesFinders = {
   findNearbyCarbs: () => undefined,
   findNearbyBgCheck: () => undefined,
   findNearbyFluid: () => undefined,
+  findNearbyNotes: () => [],
   findNearbyInvalidGlucose: () => undefined,
   findNearbyGlucose: () => undefined,
   isInvalidReading: () => false,
@@ -36,7 +37,7 @@ const no_context_finders: SeriesFinders = {
 
 const series_data = {
   iobData: () => [],
-  noInsulinActionTime: () => false,
+  iobMissingSettings: () => [],
   cobMissingSettings: () => [],
   cobData: () => [],
   basalData: () => [],
@@ -292,7 +293,7 @@ describe("createPointInspection nearby BG check", () => {
 describe("createPointInspection IOB reason", () => {
   function inspect_iob(
     iob: number | null | undefined,
-    noInsulinActionTime: boolean
+    iobMissingSettings: MissingTherapySetting[]
   ): PointInspection {
     const at = { time: new Date("2026-01-01T12:00:00Z"), value: iob ?? null };
     const finders: SeriesFinders = {
@@ -308,7 +309,7 @@ describe("createPointInspection IOB reason", () => {
         inspection = createPointInspection(finders, {
           ...series_data,
           iobData: () => [at],
-          noInsulinActionTime: () => noInsulinActionTime,
+          iobMissingSettings: () => iobMissingSettings,
         });
       })
     );
@@ -320,21 +321,25 @@ describe("createPointInspection IOB reason", () => {
   }
 
   it("says why an unknown IOB is unknown, when the server does", () => {
-    const context = untrack(() => inspect_iob(null, true).context);
+    const context = untrack(
+      () => inspect_iob(null, [MissingTherapySetting.InsulinActionTime]).context
+    );
 
     expect(context?.iob).toBeUndefined();
-    expect(context?.noInsulinActionTime).toBe(true);
+    expect(context?.iobMissingSettings).toEqual([MissingTherapySetting.InsulinActionTime]);
   });
 
   it("gives no reason for an unknown IOB the server gave none for", () => {
-    expect(untrack(() => inspect_iob(null, false).context?.noInsulinActionTime)).toBe(false);
+    expect(untrack(() => inspect_iob(null, []).context?.iobMissingSettings)).toEqual([]);
   });
 
   it("gives no reason beside an IOB that is known, even when another point's is not", () => {
-    const context = untrack(() => inspect_iob(1.5, true).context);
+    const context = untrack(
+      () => inspect_iob(1.5, [MissingTherapySetting.InsulinActionTime]).context
+    );
 
     expect(context?.iob).toBe(1.5);
-    expect(context?.noInsulinActionTime).toBe(false);
+    expect(context?.iobMissingSettings).toBeUndefined();
   });
 });
 
@@ -578,5 +583,52 @@ describe("createPointInspection on a chart", () => {
     inspection.inspectFromTrack(date(120));
     expect(preview(inspection, "delivery")).toBe("Suspended, 0.00 U/hr");
     expect(inspection.context?.basalOrigin).toBe("Suspended");
+  });
+});
+
+describe("createPointInspection beside a loop's basal and a meal", () => {
+  const at = new Date("2026-01-01T12:00:00Z");
+  const inspect_with = (finders: Partial<SeriesFinders>) => {
+    let inspection!: PointInspection;
+    cleanups.push(
+      $effect.root(() => {
+        inspection = createPointInspection({ ...no_context_finders, ...finders }, series_data);
+      })
+    );
+    inspection.inspect(at, { sgv: 120, color: "green" });
+    return inspection;
+  };
+
+  it("gathers the delivered rate and the schedule's rate, each as its own", () => {
+    const { context } = inspect_with({
+      findBasalValue: <T>() => ({ rate: 2, scheduledRate: 0.8, origin: "Algorithm" }) as T,
+    });
+
+    expect(context).toMatchObject({ basalRate: 2, scheduledBasalRate: 0.8 });
+  });
+
+  it("gathers that the basal and the bolus there are one delivery", () => {
+    const countedByBolus = { insulin: 5, time: at };
+    const { context } = inspect_with({
+      findBasalValue: <T>() => ({ rate: 2.5, origin: "ExtendedBolus", countedByBolus }) as T,
+      findNearbyBolus: () => ({ time: at, insulin: 5, extendedPartInBasal: true }),
+    });
+
+    expect(context?.basalCountedByBolus).toEqual(countedByBolus);
+    expect(context?.nearbyBolus?.extendedPartInBasal).toBe(true);
+  });
+
+  it("previews a meal with its insulin and its carbs", () => {
+    const inspection = inspect_with({
+      findNearbyBolus: () => ({ time: at, insulin: 3 }),
+      findNearbyCarbs: () => ({ time: at, carbs: 40 }),
+    });
+
+    const treatment = untrack(() => inspection.pickerOptions).find((o) => o.type === "treatment");
+    expect(treatment?.preview).toBe("3.00U + 40g");
+  });
+
+  it.each([true, false])("says whether the basal there is out of date: %s", (stale) => {
+    expect(inspect_with({ isStaleBasalTime: () => stale }).context?.isStaleBasal).toBe(stale);
   });
 });

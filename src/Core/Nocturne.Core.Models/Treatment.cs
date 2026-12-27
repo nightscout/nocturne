@@ -71,6 +71,24 @@ public class Treatment : ProcessableDocumentBase
     public Guid? ExtendedRecordId { get; set; }
 
     /// <summary>
+    /// Whether v3 clients are not told of the treatment: a loop app that recorded the dose keeps its own record. Never on
+    /// the wire.
+    /// </summary>
+    [JsonIgnore]
+    public bool WithheldFromLoops { get; set; }
+
+    /// <summary>
+    /// The duplicate group the treatment is served for, on a temp basal found by its id. Null on one with no copy, on
+    /// every other treatment, and on those of a list. Never on the wire.
+    /// </summary>
+    [JsonIgnore]
+    public TreatmentCopies? Copies { get; set; }
+
+    /// <summary>The id of the record the treatment is read from, while <see cref="Id"/> names the whole duplicate group.</summary>
+    public string? OwnId() =>
+        Copies is { } copies && RecordId is { } record && copies.Ids.TryGetValue(record, out var own) ? own : Id;
+
+    /// <summary>
     /// The carbs a meal is served with that were not sent in one document with its insulin: a person or another upload
     /// put the two together. Null for a meal sent as one. Never on the wire.
     /// </summary>
@@ -82,6 +100,17 @@ public class Treatment : ProcessableDocumentBase
     /// </summary>
     [JsonIgnore]
     public string? PreBolusMealId { get; set; }
+
+    /// <summary>
+    /// The time a meal was sent with, when <see cref="PreBolusSplit"/> moved it or its notes to its carbs: an
+    /// announcement is made as it was sent. Never on the wire.
+    /// </summary>
+    [JsonIgnore]
+    public long? MillsBeforeSplit { get; set; }
+
+    /// <summary>The notes it was sent with, beside <see cref="MillsBeforeSplit"/>.</summary>
+    [JsonIgnore]
+    public string? NotesBeforeSplit { get; set; }
 
     /// <summary>
     /// V3 API identifier - alias for Id for Nightscout V3 compatibility.
@@ -178,11 +207,33 @@ public class Treatment : ProcessableDocumentBase
     }
 
     /// <summary>
+    /// Whether <see cref="Insulin"/> stands in for an <c>amount</c> sent alone, which Nightscout counts as no insulin.
+    /// </summary>
+    [JsonIgnore]
+    public bool InsulinIsAmount => _insulin is null && _amount is not null;
+
+    /// <summary>
     /// The doses the Nightscout document this was read from holds and this does not. Each reads as null here, as a
     /// dose the document leaves out does. Set by the reads of a Nightscout site alone; never on the wire.
     /// </summary>
     [JsonIgnore]
     public UnreadDoses UnreadDoses { get; set; }
+
+    /// <summary>
+    /// The dose fields a write sent as no number, by the name and with the value it sent
+    /// (<see cref="UnreadDoseFields.KeepSent"/>), or null when there are none. For the rejected uploads alone, which show
+    /// the owner what to enter by hand: never stored with the treatment, never on the wire, never in a log.
+    /// </summary>
+    [JsonIgnore]
+    public IReadOnlyDictionary<string, JsonElement>? UnreadDosesAsSent { get; set; }
+
+    /// <summary>The names of the dose fields that write sent and that were read, beside <see cref="UnreadDosesAsSent"/>.</summary>
+    [JsonIgnore]
+    public IReadOnlyCollection<string> ReadDosesAsSent { get; set; } = [];
+
+    /// <summary>Whether that write named fields of a stored treatment to change, which this holds with the change in it.</summary>
+    [JsonIgnore]
+    public bool IsSentAsChange { get; set; }
 
     /// <summary>
     /// Protein content in grams
@@ -241,15 +292,15 @@ public class Treatment : ProcessableDocumentBase
         if (TryParseIsoMills(Timestamp, out mills))
             return mills;
 
-        if (_date is > 0)
-            return _date.Value;
+        if (_date is { } date && (date > 0 || !RepresentableInstant.Holds(date)))
+            return date;
 
         return 0;
     }
 
     /// <summary>Trio uploads overrides as Exercise treatments with the preset name in notes.</summary>
     public bool IsTrioExercise() =>
-        string.Equals(EventType?.Trim(), TreatmentTypes.Exercise, StringComparison.OrdinalIgnoreCase)
+        TreatmentTypes.Is(EventType, TreatmentTypes.Exercise)
         && string.Equals(EnteredBy, "Trio", StringComparison.OrdinalIgnoreCase);
 
     private static bool TryParseIsoMills(string? iso, out long mills)
@@ -274,9 +325,9 @@ public class Treatment : ProcessableDocumentBase
             if (string.IsNullOrEmpty(_created_at))
             {
                 var mills = ResolveMills();
-                if (mills > 0)
+                if (mills > 0 && RepresentableInstant.Of(mills) is { } at)
                 {
-                    return IsoTimestamp.Format(DateTimeOffset.FromUnixTimeMilliseconds(mills));
+                    return IsoTimestamp.Format(at);
                 }
             }
             return _created_at;
@@ -1057,6 +1108,20 @@ public class Treatment : ProcessableDocumentBase
     /// </summary>
     [JsonIgnore]
     public bool CarbsAreTakenAway { get; set; }
+
+    /// <summary>
+    /// Whether the treatment was read, to be edited, without carbs stored with its bolus that reads show another source's
+    /// copy of. A write of it leaves those: whoever changed it was not shown them. Never on the wire.
+    /// </summary>
+    [JsonIgnore]
+    public bool LeavesHiddenCarbs { get; set; }
+
+    /// <summary>
+    /// Whether it was put together from a dose and the exercise, fingerstick or other event stored beside it, to be
+    /// changed in part. What it holds of the dose is then written even alone, which an upload of that event type is not.
+    /// </summary>
+    [JsonIgnore]
+    public bool HasDoseBeside { get; set; }
 
     /// <summary>
     /// Whether it is served from a bolus and carbs that are not one record of one writer: they have ids of their own,

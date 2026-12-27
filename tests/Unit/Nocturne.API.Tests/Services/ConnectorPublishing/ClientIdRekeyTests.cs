@@ -254,6 +254,7 @@ public class ClientIdRekeyTests : IDisposable
             Mock.Of<IPatientInsulinRepository>(),
             Mock.Of<IBasalRateResolver>(),
             Mock.Of<IPatientDeviceStamper>(),
+            TestAuditHorizon.NeverPurged(),
             audit,
             new PublishSkipTally(),
             new SettableTenantAccessor(),

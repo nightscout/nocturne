@@ -1,5 +1,6 @@
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
+using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
 
 namespace Nocturne.Connectors.Core.Interfaces;
@@ -49,6 +50,22 @@ public interface IGlucosePublisher
     Task<int> DeleteEntriesAsync(
         string source,
         IReadOnlySet<string> legacyIds,
+        CancellationToken cancellationToken = default);
+
+    /// <inheritdoc cref="Nocturne.Core.Contracts.V4.Repositories.ILegacyKeyedRepository{T}.GetHeldLegacyIdsAsync"/>
+    Task<HeldLegacyIds> GetHeldSensorGlucoseIdsAsync(
+        IReadOnlyCollection<string> legacyIds,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// As <see cref="DeleteEntriesAsync"/>, for the sensor readings alone. Only a <see cref="WriteOrigin.Live"/>
+    /// delete is announced and sent on to Nightscout.
+    /// </summary>
+    /// <returns>How many readings were deleted. A failure of the store is thrown.</returns>
+    Task<int> DeleteSensorGlucoseAsync(
+        string source,
+        IReadOnlySet<string> legacyIds,
+        WriteOrigin origin,
         CancellationToken cancellationToken = default);
 
     Task<bool> PublishSensorGlucoseAsync(

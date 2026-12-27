@@ -9,6 +9,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.API.Controllers.V4.Connectors;
 using Nocturne.API.Services.Connectors;
 using Nocturne.API.Services.Realtime;
+using Nocturne.API.Tests.Services.Connectors;
 using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Models.Authorization;
@@ -138,7 +139,7 @@ public class ConfigurationControllerUnknownConnectorTests : IDisposable
         (await SetActiveAsync("RetiredConnector", false)).Should().BeOfType<NoContentResult>();
         (await _service.GetStoredAsync(Retired))!.Response.IsActive.Should().BeFalse();
 
-        (await _controller.DeleteConfiguration("RetiredConnector", CancellationToken.None))
+        (await _controller.DeleteConfiguration("RetiredConnector", NoUnreadRecords.Instance, CancellationToken.None))
             .Should().BeOfType<NoContentResult>();
         (await RowsAsync()).Should().BeEmpty();
     }
@@ -192,7 +193,7 @@ public class ConfigurationControllerUnknownConnectorTests : IDisposable
                 (await _controller.VerifyCredentials(connectorName, new VerifyConnectorCredentialsRequest(), [], ct)).Result,
             nameof(ConfigurationController.SetActive) => await SetActiveAsync(connectorName, true),
             nameof(ConfigurationController.DeleteConfiguration) =>
-                await _controller.DeleteConfiguration(connectorName, ct),
+                await _controller.DeleteConfiguration(connectorName, NoUnreadRecords.Instance, ct),
             _ => throw new ArgumentOutOfRangeException(nameof(action), action, "Call the new action here."),
         };
     }

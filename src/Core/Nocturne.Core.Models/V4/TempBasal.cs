@@ -25,8 +25,12 @@ namespace Nocturne.Core.Models.V4;
 /// <seealso cref="ApsSnapshot"/>
 /// <seealso cref="BasalSchedule"/>
 /// <seealso cref="Device"/>
-public class TempBasal : IV4Record, IDeviceAttributed, IInsulinContextHolder, ISyncIdentified
+public class TempBasal : IV4Record, IDeviceAttributed, IInsulinContextHolder, ISyncIdentified, IPersonEditable, IPartlyMarkedEdits
 {
+    /// <inheritdoc />
+    [JsonIgnore]
+    public string[]? EditedFields { get; set; }
+
     /// <summary>
     /// Attribution timestamp for device matching — the span start.
     /// </summary>
@@ -200,6 +204,34 @@ public class TempBasal : IV4Record, IDeviceAttributed, IInsulinContextHolder, IS
         copy._recordStartMills = RecordStartMills;
         copy.StartTimestamp = startMills.ToUtcDateTime();
         copy.EndTimestamp = endMills.ToUtcDateTime();
+        return copy;
+    }
+
+    /// <summary>
+    /// Whether this is the later part of an extended bolus whose start another record counts, so that a count of boluses
+    /// leaves it out. Set on a copy for a calculation, never on a stored record.
+    /// </summary>
+    [JsonIgnore]
+    public bool ContinuesABolus { get; set; }
+
+    /// <summary>
+    /// The bolus that counts what this record gave above its schedule, and that rate in U/h; null when this record counts
+    /// all it gave. For a reader that shows the two as one delivery: no total reads it.
+    /// </summary>
+    [JsonIgnore]
+    public (Bolus Bolus, double Rate)? CountedByBolus { get; private set; }
+
+    /// <summary>
+    /// A shallow copy that ran at the schedule's <paramref name="rate"/>, for a record whose insulin above the schedule
+    /// <paramref name="bolus"/> counts. One given beside the basal keeps an <see cref="ExtendedBolusRate"/> of 0, so it
+    /// still sets no basal rate where another record does.
+    /// </summary>
+    public TempBasal AtSchedule(double rate, Bolus bolus)
+    {
+        var copy = (TempBasal)MemberwiseClone();
+        copy.CountedByBolus = (bolus, ExtendedBolusRate ?? Rate!.Value - rate);
+        copy.ExtendedBolusRate = ExtendedBolusRate is null ? null : 0;
+        (copy.Rate, copy.ScheduledRate, copy.Origin) = (rate, rate, TempBasalOrigin.Scheduled);
         return copy;
     }
 

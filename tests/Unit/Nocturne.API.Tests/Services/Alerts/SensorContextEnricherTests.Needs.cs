@@ -310,7 +310,7 @@ public partial class SensorContextEnricherTests
             _tempBasalRepository,
             new TempBasal { StartTimestamp = halfHourAgo, EndTimestamp = Now.AddMinutes(30), Rate = 2, ScheduledRate = 1 });
 
-        _predictionService.Setup(p => p.GetPredictionsAsync(It.IsAny<string?>(), It.IsAny<DateTimeOffset?>(), It.IsAny<CancellationToken>()))
+        _predictionService.Setup(p => p.GetPredictionsAsync(It.IsAny<string?>(), It.IsAny<DateTimeOffset?>(), It.IsAny<Nocturne.Core.Models.V4.SensorGlucose?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new GlucosePredictionResponse
             {
                 Timestamp = _timeProvider.GetUtcNow(),

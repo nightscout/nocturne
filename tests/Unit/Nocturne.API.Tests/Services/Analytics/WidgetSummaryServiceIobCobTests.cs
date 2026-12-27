@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
+using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.API.Services.Alerts;
@@ -72,7 +73,7 @@ public class WidgetSummaryServiceIobCobTests
 
         summary.Iob.Should().Be(0);
         summary.IobKnown.Should().BeFalse();
-        summary.NoInsulinActionTime.Should().BeTrue();
+        summary.IobMissingSettings.Should().Equal(MissingTherapySetting.InsulinActionTime);
     }
 
     [Fact]
@@ -80,7 +81,7 @@ public class WidgetSummaryServiceIobCobTests
     {
         var summary = await Summary(Reading(new IobResult { Iob = 0 }, new CobResult(), insulin: false));
 
-        summary.NoInsulinActionTime.Should().BeFalse();
+        summary.IobMissingSettings.Should().BeNull();
     }
 
     [Fact]
@@ -166,7 +167,7 @@ public class WidgetSummaryServiceIobCobTests
 
     private static IobCobReading Reading(
         IobResult iob, CobResult? cob, bool insulin, bool carbs = false, IReadOnlyList<MissingTherapySetting>? cobMissingSettings = null) =>
-        new(iob, cob, new IobCobInputs([], [], carbs ? [new CarbIntake()] : [], PumpSuspensions.None))
+        new(iob, cob, new IobCobInputs([], [], carbs ? [new CarbIntake { Timestamp = DateTime.UtcNow }] : [], PumpSuspensions.None))
         {
             InsulinInWindow = insulin,
             CobMissingSettings = cobMissingSettings,
@@ -207,6 +208,7 @@ public class WidgetSummaryServiceIobCobTests
             new GlucoseStatusClassifier(
                 new ConfigurationBuilder().Build(), NullLogger<GlucoseStatusClassifier>.Instance),
             new AlertRepository(contextFactory.Object.AsNocturneFactory()),
+            Mock.Of<ITargetRangeResolver>(),
             Mock.Of<ICategoryReadContext>(),
             TimeProvider.System, NullLogger<WidgetSummaryService>.Instance);
     }

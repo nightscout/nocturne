@@ -23,6 +23,7 @@ const capabilities = vi.hoisted(() => ({
   savedSecretStopsAt: undefined as string | undefined,
   savedSecretMakesNoCredential: false,
   adoptsSecret: false,
+  noProfileCame: false,
 }));
 const stored = vi.hoisted(() => ({
   lockedKeys: [] as string[],
@@ -124,6 +125,7 @@ vi.mock("#lib/api/generated/services.generated.remote.js", async () => {
           { id: "nightscout", name: "Nightscout" },
           { id: "carelink", name: "CareLink" },
           { id: "mylife", name: "MyLife" },
+          { id: "tidepool", name: "Tidepool" },
         ],
       })),
     getConnectorCapabilities: () =>
@@ -138,6 +140,7 @@ vi.mock("#lib/api/generated/services.generated.remote.js", async () => {
                 savedSecretStopsAt: capabilities.savedSecretStopsAt,
                 savedSecretMakesNoCredential: capabilities.savedSecretMakesNoCredential,
                 adoptsSecret: capabilities.adoptsSecret,
+                noProfileCame: capabilities.noProfileCame,
               }
             : undefined,
         { loading: () => loads.capabilities === "loading" || loads.capabilities === "reloading" }
@@ -203,6 +206,7 @@ describe("ConnectorSetup", () => {
     capabilities.supportsHistoricalSync = true;
     capabilities.savedSecretStopsAt = undefined;
     capabilities.savedSecretMakesNoCredential = false;
+    capabilities.noProfileCame = false;
     stored.lockedKeys = [];
     stored.configuration = { url: "https://old.example" };
     stored.address = false;
@@ -765,6 +769,51 @@ describe("ConnectorSetup", () => {
 
     await expect.element(page.getByRole("textbox").first()).toBeVisible();
     expect(page.getByTestId("sign-in-gate").elements()).toHaveLength(0);
+  });
+
+  it("says that no profile came, and links a person who may change therapy to Profiles", async () => {
+    capabilities.noProfileCame = true;
+    grant.scopes = ["tenant.settings", "therapy.readwrite"];
+    await render(ConnectorSetup, { props: { connectorId: "nightscout" } });
+
+    const note = page.getByTestId("connector-no-profile");
+    await expect.element(note).toMatchTextContent("No profile came from Nightscout");
+    await expect
+      .element(note.getByRole("link", { name: "Profiles" }))
+      .toHaveAttribute("href", expect.stringMatching(/\/settings\/profile$/));
+  });
+
+  it("says only that no profile came to a person who may not change therapy", async () => {
+    capabilities.noProfileCame = true;
+    grant.scopes = ["tenant.settings", "therapy.read"];
+    await render(ConnectorSetup, { props: { connectorId: "nightscout" } });
+
+    const note = page.getByTestId("connector-no-profile");
+    await expect.element(note).toBeVisible();
+    expect(note.element().textContent?.trim()).toBe("No profile came from Nightscout");
+    expect(note.getByRole("link").elements()).toHaveLength(0);
+  });
+
+  it("says nothing about profiles when the API does not", async () => {
+    await render(ConnectorSetup, { props: { connectorId: "nightscout" } });
+
+    await expect.element(page.getByRole("textbox").first()).toBeVisible();
+    expect(page.getByTestId("connector-no-profile").elements()).toHaveLength(0);
+  });
+
+  it("says on the Tidepool page that glucose alerts need a sensor", async () => {
+    await render(ConnectorSetup, { props: { connectorId: "tidepool" } });
+
+    await expect
+      .element(page.getByTestId("tidepool-finger-sticks"))
+      .toMatchTextContent(/Glucose alerts and time in range use only sensor readings/);
+  });
+
+  it("says nothing about finger sticks on another page", async () => {
+    await render(ConnectorSetup, { props: { connectorId: "nightscout" } });
+
+    await expect.element(page.getByRole("textbox").first()).toBeVisible();
+    expect(page.getByTestId("tidepool-finger-sticks").elements()).toHaveLength(0);
   });
 
   describe("the end of mylife Cloud", () => {

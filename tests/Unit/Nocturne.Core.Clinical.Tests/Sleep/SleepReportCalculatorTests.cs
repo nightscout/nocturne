@@ -200,6 +200,20 @@ public class SleepReportCalculatorTests
             .Should().BeApproximately(100, 0.001);
     }
 
+    [Fact]
+    public void ComputeOvernightTir_SaysHowMuchOfTheNightWasPastTheRange()
+    {
+        var session = MakeSession();
+        var readings = Enumerable.Range(0, 20).Select(i => MakeGlucose(session.StartTime.AddMinutes(60 + 5 * i), i < 5 ? 401 : 120)).ToList();
+        foreach (var reading in readings.Take(5))
+            reading.OutsideSensorRange = SensorRangeSide.Above;
+
+        var result = Clinical.Sleep.SleepReportCalculator.ComputeOvernightTir(session, readings, _thresholds)!;
+
+        result.OutsideSensorRange.Should().Be(new SensorRangeShare(0, 25));
+        Clinical.Sleep.SleepReportCalculator.ComputeOvernightTir(session, readings.Skip(5), _thresholds)!.OutsideSensorRange.Should().BeNull();
+    }
+
     // ── Hypo Events ───────────────────────────────────────────────────────
 
     [Fact]

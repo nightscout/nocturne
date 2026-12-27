@@ -342,15 +342,16 @@ public class ChatAcknowledgeEndpointTests : IDisposable
         VerifyNothingAcknowledged();
     }
 
-    private Task<ActionResult<ChatDisplay>> DisplayOf(Guid linkId, string platform = Platform, string platformUserId = ChatUser)
+    private Task<ActionResult<ChatDisplay>> DisplayOf(
+        Guid linkId, string platform = Platform, string platformUserId = ChatUser, bool forGroup = false)
     {
         var subjects = new Mock<ISubjectRepository>();
         subjects.Setup(r => r.GetAsync(_subjectId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(ChatDisplaysTests.Member(_subjectId, GlucoseUnitDefaults.Mmol));
+            .ReturnsAsync(ChatDisplaysTests.Member(_subjectId, GlucoseUnitDefaults.Mmol, "24"));
         return CreateController().GetLinkDisplay(
             linkId, platform, platformUserId,
-            ChatDisplaysTests.Over(subjects, site: GlucoseUnitDefaults.MgDl, zone: "America/New_York"),
-            CancellationToken.None);
+            ChatDisplaysTests.Over(subjects, site: GlucoseUnitDefaults.MgDl, zone: "America/New_York", ownerTimeFormat: "12"),
+            CancellationToken.None, forGroup);
     }
 
     [Fact]
@@ -359,7 +360,26 @@ public class ChatAcknowledgeEndpointTests : IDisposable
         var result = await DisplayOf(InsertLink(_tenantId));
 
         result.Result.Should().BeOfType<OkObjectResult>().Which.Value
-            .Should().Be(new ChatDisplay { GlucoseUnits = GlucoseUnit.Mmol, TimeZone = "America/New_York" });
+            .Should().Be(new ChatDisplay
+            {
+                GlucoseUnits = GlucoseUnit.Mmol,
+                TimeZone = "America/New_York",
+                TimeFormat = TimeFormatPreference.TwentyFourHour,
+            });
+    }
+
+    [Fact]
+    public async Task Display_ForAGroup_IsTheSites()
+    {
+        var result = await DisplayOf(InsertLink(_tenantId), forGroup: true);
+
+        result.Result.Should().BeOfType<OkObjectResult>().Which.Value
+            .Should().Be(new ChatDisplay
+            {
+                GlucoseUnits = GlucoseUnit.MgDl,
+                TimeZone = "America/New_York",
+                TimeFormat = TimeFormatPreference.TwelveHour,
+            });
     }
 
     [Theory]

@@ -3233,6 +3233,21 @@ public class DeviceStatusDecomposerTests : IDisposable
         extrasEntities[0].ExtrasJson.Should().Contain("radioAdapter");
     }
 
+    [Theory]
+    [InlineData("""{"device":"rig","mills":1700000000000,"pump":{"reservoir":50},"isCharging":true}""", "{\"isCharging\":true}", 0)]
+    [InlineData("""{"device":"rig","mills":1700000000000,"pump":{"reservoir":50},"isCharging":false}""", "{\"isCharging\":false}", 0)]
+    [InlineData("""{"device":"rig","mills":1700000000000,"isCharging":true}""", "{\"isCharging\":true}", 0)]
+    [InlineData("""{"device":"rig","mills":1700000000000,"uploaderBattery":50,"isCharging":true}""", null, 1)]
+    [InlineData("""{"device":"rig","mills":1700000000000,"uploader":{"name":"x"},"isCharging":true}""", null, 1)]
+    public async Task DecomposeAsync_TopLevelCharging_IsStoredOnce_AndMakesNoUploader(string json, string? extras, int uploaders)
+    {
+        await _decomposer.DecomposeBatchAsync([JsonSerializer.Deserialize<DeviceStatus>(json)!], null, WriteOrigin.Live);
+
+        _context.DeviceStatusExtras.SingleOrDefault()?.ExtrasJson.Should().Be(extras);
+        _context.DeviceStatusExtras.Count().Should().Be(extras is null ? 0 : 1);
+        _context.UploaderSnapshots.Count().Should().Be(uploaders);
+    }
+
     [Fact]
     public async Task DecomposeAsync_WithXDripJs_StoresExtras()
     {
@@ -3956,6 +3971,20 @@ public class DeviceStatusDecomposerTests : IDisposable
     }
 
     [Fact]
+    public async Task PredBgsSentAsAnArray_AreStoredAndServedAsSent()
+    {
+        using var body = JsonDocument.Parse("""
+            {"device":"openaps://rig","created_at":"2023-11-14T12:00:00Z","openaps":{"suggested":{"bg":130,"timestamp":"2023-11-14T12:00:00Z","predBGs":[130,131,null,132]}}}
+            """);
+        var uploaded = (DeviceStatus)NightscoutUploadBody.ReadObject(body.RootElement, typeof(DeviceStatus))!;
+
+        var (_, projected) = await DecomposeAndProject(uploaded);
+
+        JsonSerializer.SerializeToElement(projected.OpenAps!.Suggested, CanonicalJson)
+            .GetProperty("predBGs").GetRawText().Should().Be("[130,131,null,132]");
+    }
+
+    [Fact]
     public async Task DecomposeAsync_OpenApsResentEnacted_KeepsTheOlderCommandsOwnCurves()
     {
         // The re-sent enacted command is the previous cycle's, so its curves differ from the
@@ -4226,4 +4255,56 @@ public class DeviceStatusDecomposerTests : IDisposable
     }
 
     #endregion
+
+    /// <summary>The delete sent again finds no pump snapshot, so nothing else would settle its suspension.</summary>
+    [Fact]
+    public async Task DeleteStored_AFailureAfterThePumpWent_StillSettlesItsSuspension()
+    {
+        var gone = new Nocturne.Core.Models.V4.PumpSnapshot { Id = Guid.CreateVersion7(), LegacyId = "status", Timestamp = DateTime.UtcNow, Suspended = true };
+        var pump = new Mock<IPumpSnapshotRepository>();
+        pump.Setup(r => r.GetByLegacyIdAsync("status", It.IsAny<CancellationToken>())).ReturnsAsync(gone);
+        pump.Setup(r => r.GetByLegacyIdsAsync(It.IsAny<IEnumerable<string>>(), It.IsAny<CancellationToken>())).ReturnsAsync([gone]);
+        pump.Setup(r => r.GetByIdsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
+        pump.Setup(r => r.DeleteByLegacyIdAsync("status", It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new OperationCanceledException());
+        var treatments = new Mock<Nocturne.Core.Contracts.Treatments.ITreatmentService>();
+
+        var delete = () => DeviceStatusDecomposerDoubles.Build(pump: pump.Object, treatments: treatments.Object)
+            .DeleteStoredAsync("status", WriteOrigin.Live);
+
+        await delete.Should().ThrowAsync<OperationCanceledException>();
+        treatments.Verify(t => t.SettleGonePumpStatusesAsync(
+            It.Is<IReadOnlyCollection<Nocturne.Core.Models.V4.PumpSnapshot>>(p => p.Single() == gone), WriteOrigin.Live));
+    }
+
+    /// <summary>The corrected status sent again finds the pump snapshot as it says, so nothing else would settle it.</summary>
+    [Fact]
+    public async Task DecomposeBatch_AFailureAfterThePumpWasCorrected_StillSettlesItsSuspension()
+    {
+        Nocturne.Core.Models.V4.PumpSnapshot Stored(bool suspended) =>
+            new() { Id = _corrected, LegacyId = "status", CorrelationId = _corrected, Timestamp = DateTime.UtcNow, Suspended = suspended };
+        // Its bulk write answers nothing, which fails the upload once the write is made.
+        var pump = new Mock<IPumpSnapshotRepository>();
+        pump.Setup(r => r.GetCorrelationIdsByLegacyIdAsync(It.IsAny<IEnumerable<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new LegacyCorrelation("status", _corrected)]);
+        pump.Setup(r => r.GetByLegacyIdsAsync(It.IsAny<IEnumerable<string>>(), It.IsAny<CancellationToken>())).ReturnsAsync([Stored(false)]);
+        pump.Setup(r => r.GetByIdsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>())).ReturnsAsync([Stored(true)]);
+        var treatments = new Mock<Nocturne.Core.Contracts.Treatments.ITreatmentService>();
+        var status = new DeviceStatus
+        {
+            Id = "status",
+            CreatedAt = "2026-01-01T00:00:00Z",
+            Uploader = new UploaderStatus { Battery = 50 },
+            Pump = new PumpStatus { Status = new PumpStatusDetails { Suspended = true } },
+        };
+
+        var send = () => DeviceStatusDecomposerDoubles.Build(pump: pump.Object, treatments: treatments.Object)
+            .DecomposeBatchAsync([status], null, WriteOrigin.Live);
+
+        await send.Should().ThrowAsync<Exception>();
+        treatments.Verify(t => t.SettleGonePumpStatusesAsync(
+            It.Is<IReadOnlyCollection<Nocturne.Core.Models.V4.PumpSnapshot>>(p => p.Single().Suspended == false), WriteOrigin.Live));
+    }
+
+    private readonly Guid _corrected = Guid.CreateVersion7();
 }

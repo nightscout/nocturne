@@ -93,6 +93,7 @@ public class TempBasalRepository : SyncUpsertRepositoryBase<TempBasal, TempBasal
                 CorrelationId = e.CorrelationId,
                 Origin = TempBasalOriginColumns.OriginOf(e.Origin),
                 OriginEvidence = TempBasalOriginColumns.EvidenceOf(e.OriginEvidence),
+                DataSource = e.DataSource,
                 DeviceId = e.DeviceId,
                 Device = e.Device,
                 App = e.App,
@@ -125,11 +126,18 @@ public class TempBasalRepository : SyncUpsertRepositoryBase<TempBasal, TempBasal
     }
 
     /// <inheritdoc />
+    /// <remarks>
+    /// A delete of more rows than <see cref="AuditedBulkDeleteExtensions.BroadcastMaterializationCap"/> names none, so
+    /// the rows that start or end from <paramref name="nameFrom"/> on are deleted first, a cap at a time. Of the others
+    /// clients are told nothing, and only those upstream may hold are named (<see cref="HeldUpstreamAsync"/>).
+    /// </remarks>
     public async Task<int> SoftDeleteAbsentBySourceAndDateRangeAsync(
         string source,
         DateTime from,
         DateTime to,
         IReadOnlySet<string> keepLegacyIds,
+        DateTime nameFrom,
+        WriteOrigin origin,
         CancellationToken ct = default
     )
     {
@@ -137,12 +145,66 @@ public class TempBasalRepository : SyncUpsertRepositoryBase<TempBasal, TempBasal
         // The global query filter already restricts to active (DeletedAt == null) rows for this
         // tenant. Soft-delete only the window's rows whose legacy id the source no longer reports;
         // a row with no legacy id can't be matched against the incoming set, so treat it as absent.
-        var deleted = await ctx.AuditedSoftDeleteAsync(
-            AbsentFromSource(ctx, source, from, to, LegacyIdCase.LookupForms(keepLegacyIds)),
-            AuditContext, $"data_source={source};timestamp={from:O}..{to:O}", ct: ct);
-        if (deleted > 0)
-            await ReportWrittenAsync();
-        return deleted;
+        var keep = LegacyIdCase.LookupForms(keepLegacyIds);
+        var absent = AbsentFromSource(ctx, source, from, to, keep);
+        var scope = $"data_source={source};timestamp={from:O}..{to:O}";
+        var named = await ctx.ReadPlannedForAsync(keep.Length, token => absent
+            .Where(e => e.Timestamp >= nameFrom || e.EndTimestamp >= nameFrom)
+            .OrderByDescending(e => e.Timestamp).Select(e => e.Id).ToListAsync(token), ct);
+        var count = 0;
+        foreach (var ids in named.Chunk(AuditedBulkDeleteExtensions.BroadcastMaterializationCap))
+            count += await AuditedSoftDeleteAndBroadcastAsync(
+                ctx, ctx.TempBasals.Where(e => ids.Contains(e.Id)), scope, DuplicateDelete.PromoteSurvivor, origin, ct, ids.Length);
+        if (from >= nameFrom)
+            return count;
+
+        var deleted = await ctx.ExecuteInTransactionJudgedByCommitAsync(
+            async token =>
+            {
+                await ctx.PlanForEachArrayAsync(keep.Length, token);
+                return await ctx.AuditedSoftDeleteListingIdsAsync(absent, AuditContext, scope, token);
+            },
+            standsWithoutCheck: _ => false,
+            ct: ct);
+        if (deleted.Count > 0)
+            await ReportSweptAsync(await HeldUpstreamAsync(ctx, [.. deleted]));
+        return count + deleted.Count;
+    }
+
+    /// <summary>
+    /// Those of the deleted <paramref name="ids"/> that upstream may hold a document for: one it accepted a send of, and one
+    /// that another record shares a duplicate group with, whose document can have stayed for it. A sweep can delete a
+    /// whole history, so no other row is read. None when the read fails: the delete has committed, and is reported whatever
+    /// becomes of this, which is uncancellable for the same reason.
+    /// </summary>
+    private async Task<IReadOnlyList<TempBasal>> HeldUpstreamAsync(NocturneDbContext ctx, Guid[] ids)
+    {
+        try
+        {
+            return await ReadHeldUpstreamAsync(ctx, ids, CancellationToken.None);
+        }
+        catch (Exception ex) when (StoreFailure.Is(ex))
+        {
+            Logger.LogWarning(ex, "Whether {Count} swept temp basals have a copy upstream could not be read", ids.Length);
+            return [];
+        }
+    }
+
+    private async Task<IReadOnlyList<TempBasal>> ReadHeldUpstreamAsync(NocturneDbContext ctx, Guid[] ids, CancellationToken ct)
+    {
+        var rows = ctx.TempBasals.IncludingDeleted().AsNoTracking().Where(e => ids.Contains(e.Id));
+        var held = await ctx.LookUpPlannedForAsync(
+            ids.Length, token => rows.WhereSendAccepted().Select(e => e.Id).ToListAsync(token), ct);
+        held.AddRange((await DuplicateGroupPrimaries.GroupLinksAsync(ctx, RecordType.TempBasal, ids, ct))
+            .GroupBy(link => link.CanonicalId)
+            .Where(group => group.Count() > 1)
+            .SelectMany(group => group.Select(link => link.RecordId)));
+        Guid[] read = [.. held.Intersect(ids)];
+        return read.Length == 0
+            ? []
+            : [.. (await ctx.LookUpPlannedForAsync(
+                read.Length,
+                token => ctx.TempBasals.IncludingDeleted().AsNoTracking().Where(e => read.Contains(e.Id)).ToListAsync(token), ct)).Select(ToDomain)];
     }
 
     /// <inheritdoc />
@@ -182,6 +244,11 @@ public class TempBasalRepository : SyncUpsertRepositoryBase<TempBasal, TempBasal
 
     /// <inheritdoc />
     public async Task<IEnumerable<TempBasal>> GetExtendedBolusesByCorrelationIdsAsync(
+        IReadOnlyCollection<Guid> correlationIds, CancellationToken ct = default) =>
+        [.. (await GetCorrelatedExtendedBolusesAsync(correlationIds, ct)).Where(c => !c.IsCopy).Select(c => c.Record)];
+
+    /// <inheritdoc />
+    public async Task<IEnumerable<CorrelatedRecord<TempBasal>>> GetCorrelatedExtendedBolusesAsync(
         IReadOnlyCollection<Guid> correlationIds, CancellationToken ct = default)
     {
         if (correlationIds.Count == 0)
@@ -191,10 +258,10 @@ public class TempBasalRepository : SyncUpsertRepositoryBase<TempBasal, TempBasal
         await using var ctx = await ContextFactory.CreateAsync(ct);
         return (await ctx.LookUpPlannedForAsync(
                 ids.Count,
-                token => ctx.TempBasals.AsNoTracking().Where(IsExtendedBolus).ExcludeDuplicates()
+                token => ctx.TempBasals.AsNoTracking().Where(IsExtendedBolus)
                     .Where(e => ids.Contains(e.CorrelationId)).ToListAsync(token),
                 ct))
-            .Select(ToDomain).ToList();
+            .Select(e => new CorrelatedRecord<TempBasal>(ToDomain(e), e.IsDuplicate)).ToList();
     }
 
     /// <inheritdoc />

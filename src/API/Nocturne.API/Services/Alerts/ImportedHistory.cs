@@ -8,7 +8,7 @@ using Nocturne.Core.Models.V4;
 namespace Nocturne.API.Services.Alerts;
 
 /// <summary>
-/// Which readings of a replay window are imported history: dated before the first arrival of their
+/// Which readings of a window are imported history: dated before the first arrival of their
 /// connection (<see cref="ConnectionKeys"/>), so no live engine evaluated them as they came
 /// (docs/alerts/engine-semantics.md §8). A reading of no connection is compared with the tenant's
 /// earliest arrival.
@@ -34,26 +34,39 @@ public sealed class ImportedHistory(
     public async Task<IReadOnlySet<Guid>> InAsync(DateTime from, DateTime to, CancellationToken ct)
     {
         var readings = (await glucose.GetStreamReadingsAsync(from, to, ct)).ToList();
+        return readings.Zip(await ConnectionsOfAsync(readings, ct))
+            .Where(r => r.Second.Imported(r.First.Timestamp))
+            .Select(r => r.First.Id)
+            .ToHashSet();
+    }
+
+    /// <summary>The connection of each of <paramref name="readings"/>, in their order.</summary>
+    public async Task<IReadOnlyList<GlucoseConnection>> ConnectionsOfAsync(
+        IReadOnlyCollection<GlucoseStreamReading> readings, CancellationToken ct)
+    {
         if (readings.Count == 0)
-            return new HashSet<Guid>();
+            return [];
 
         var grantsById = await GrantsAsync(readings.Select(r => r.WriterGrantId), ct);
-        var keyed = readings
-            .Select(r => (r.Id, r.Timestamp, Key: ConnectionKeys.OwnerOf(r.WriterGrantId, r.DataSource, r.Device, grantsById).Key))
-            .ToList();
+        var keyOf = readings
+            .Select(r => (r.WriterGrantId, r.DataSource, r.Device))
+            .Distinct()
+            .ToDictionary(s => s, s => ConnectionKeys.OwnerOf(s.WriterGrantId, s.DataSource, s.Device, grantsById).Key);
 
         var arrivals = await cache.GetOrSetAsync(Key, () => ReadAsync(ct), Ttl, ct);
-        if (keyed.Any(r => r.Key is { } key && !arrivals.ByConnection.ContainsKey(key)))
+        if (keyOf.Values.Any(key => key is not null && !arrivals.ByConnection.ContainsKey(key)))
         {
             await cache.RemoveFamilyAsync(TenantCacheFamily.GlucoseFirstArrivals, ct);
             arrivals = await cache.GetOrSetAsync(Key, () => ReadAsync(ct), Ttl, ct);
         }
 
-        return keyed
-            .Where(r => (r.Key is { } key && arrivals.ByConnection.TryGetValue(key, out var first) ? first : arrivals.Earliest) is { } bound
-                        && r.Timestamp < bound)
-            .Select(r => r.Id)
-            .ToHashSet();
+        return
+        [
+            .. readings.Select(r => keyOf[(r.WriterGrantId, r.DataSource, r.Device)] is { } key
+                ? new GlucoseConnection(
+                    key, arrivals.ByConnection.TryGetValue(key, out var first) ? first : arrivals.Earliest)
+                : new GlucoseConnection("", arrivals.Earliest)),
+        ];
     }
 
     private async Task<GlucoseFirstArrivals> ReadAsync(CancellationToken ct)

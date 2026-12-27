@@ -1,9 +1,12 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using FluentAssertions;
+using Microsoft.Extensions.DependencyInjection;
 using Nocturne.API.Tests.Integration.Infrastructure;
 using Nocturne.Core.Constants;
+using Nocturne.Core.Models;
 using Nocturne.Tests.Shared.Infrastructure;
 using Npgsql;
 using Xunit;
@@ -40,7 +43,6 @@ public class FoodLogCarbsRestoreIntegrationTests(ApiIntegrationTestFixture fixtu
         (await LiveAsync()).Should().Equal((held, 45d));
     }
 
-    /// <summary>What a v1 PUT answers for an entry it takes out of what v1 serves is not pinned here.</summary>
     [Theory]
     [InlineData("v4")]
     [InlineData("v1")]
@@ -71,6 +73,121 @@ public class FoodLogCarbsRestoreIntegrationTests(ApiIntegrationTestFixture fixtu
         live.Id.Should().NotBe(_served);
         (await KeyOfAsync(live.Id)).Should().Be(FoodLogCarbs.Held(_log));
     }
+
+    /// <summary>A loop doses from what these clients are told, and the held carbs are not for it.</summary>
+    [Theory]
+    [InlineData("v1 PUT", null)]
+    [InlineData("v1 POST", null)]
+    [InlineData("v3 PUT", null)]
+    [InlineData("v3 PATCH", null)]
+    [InlineData("v1 PUT", "pizza")]
+    [InlineData("v1 POST", "pizza")]
+    public async Task An_edit_of_a_served_entry_by_a_legacy_client_is_a_delete_to_it_and_a_later_one_changes_the_held_copy(string first, string? notes)
+    {
+        await StoreServedAsync();
+        var served = JsonNode.Parse(await AuthenticatedClient.GetStringAsync("/api/v1/treatments?count=10"))!.AsArray()
+            .Should().ContainSingle().Subject!;
+        if (notes is not null)
+            served["notes"] = notes;
+        var log = Fixture.Services.GetRequiredService<BroadcastLog>();
+        log.Clear();
+
+        var answer = await SendAsync(first, served, 50);
+
+        if (first == "v1 PUT")
+            (answer!["isValid"]!.GetValue<bool>(), answer["_id"]!.GetValue<string>()).Should().Be((false, served["_id"]!.GetValue<string>()));
+        var held = (await LiveAsync()).Should().ContainSingle().Subject;
+        held.Carbs.Should().Be(50);
+        NoneCarries(log, 50);
+        log.DeletedTreatments.Select(MongoObjectId.Coerce).Should().Contain(served["_id"]!.GetValue<string>());
+
+        foreach (var (again, carbs) in new[] { ("v1 PUT", 50d), ("v1 POST", 50d), ("v1 PUT", 55d), ("v1 POST", 57d), ("v3 PUT", 58d), ("v3 PATCH", 59d) })
+        {
+            log.Clear();
+            var later = await SendAsync(again, served, carbs, again[..2] == "v3" ? HttpStatusCode.Gone : HttpStatusCode.OK);
+            if (again[..2] == "v1")
+                (later is JsonArray list ? list.Single() : later)!["isValid"]!.GetValue<bool>().Should().BeFalse();
+            (await LiveAsync()).Should().Equal((held.Id, carbs));
+            NoneCarries(log, carbs);
+        }
+
+        (await AuthenticatedClient.GetStringAsync("/api/v1/treatments?count=10")).Should().Be("[]");
+        (await AuthenticatedClient.DeleteAsync($"{Carbs}/{held.Id}")).StatusCode.Should().Be(HttpStatusCode.NoContent);
+        await SendAsync("v1 PUT", served, 60);
+        (await LiveAsync()).Should().BeEmpty("the person deleted the meal");
+    }
+
+    [Theory]
+    [InlineData("v1 PUT")]
+    [InlineData("v3 PATCH")]
+    public async Task A_note_stored_on_a_served_entry_goes_with_it(string how)
+    {
+        await StoreServedAsync();
+        await ExecuteAsync("UPDATE carb_intakes SET utc_offset = 0");
+        var served = JsonNode.Parse(await AuthenticatedClient.GetStringAsync("/api/v1/treatments?count=10"))!.AsArray().Single()!.DeepClone();
+        served["notes"] = "pizza";
+        await SendAsync("v1 PUT", served, 40);
+        JsonNode.Parse(await AuthenticatedClient.GetStringAsync("/api/v1/treatments?count=10"))!.AsArray().Single()!["notes"]!.GetValue<string>()
+            .Should().Be("pizza");
+
+        await SendAsync(how, served, 50);
+
+        (await AuthenticatedClient.GetStringAsync("/api/v1/treatments?count=10")).Should().Be("[]");
+    }
+
+    [Fact]
+    public async Task A_v3_write_by_the_old_id_stores_no_dose_and_moves_the_held_meal_only_to_a_time_it_states()
+    {
+        await StoreServedAsync();
+        var served = JsonNode.Parse(await AuthenticatedClient.GetStringAsync("/api/v1/treatments?count=10"))!.AsArray().Single()!.DeepClone();
+        var held = await EditAsync(45);
+        var path = $"/api/v3/treatments/{served["_id"]}";
+
+        using var undated = await AuthenticatedClient.PutAsJsonAsync(path, new { app = "x", eventType = "Carb Correction", carbs = 50 });
+        using var dosed = await AuthenticatedClient.PatchAsJsonAsync(path, new { insulin = 3, carbs = 47 });
+
+        (undated.StatusCode, dosed.StatusCode).Should().Be((HttpStatusCode.Gone, HttpStatusCode.Gone));
+        (await LiveAsync()).Should().Equal((held, 47d));
+        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        db.CarbIntakes.Single(c => c.Id == held).Timestamp.Should().Be(_at);
+        db.Boluses.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_clamped_writers_re_send_of_a_replaced_entry_from_before_its_window_stores_no_second_meal()
+    {
+        await StoreServedAsync();
+        var served = JsonNode.Parse(await AuthenticatedClient.GetStringAsync("/api/v1/treatments?count=10"))!.AsArray().Single()!.DeepClone();
+        var held = await EditAsync(45);
+        await ExecuteAsync("UPDATE carb_intakes SET \"timestamp\" = \"timestamp\" - interval '3 days'");
+        using var clamped = await CreateHistoryClampedClientAsync("Uploader");
+
+        using var sent = await clamped.PostAsJsonAsync("/api/v1/treatments", served);
+
+        sent.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await LiveAsync()).Should().Equal((held, 45d));
+    }
+
+    private async Task<JsonNode?> SendAsync(string how, JsonNode served, double carbs, HttpStatusCode expected = HttpStatusCode.OK)
+    {
+        var document = served.DeepClone();
+        document["carbs"] = carbs;
+        var id = served["_id"]!.GetValue<string>();
+        using var response = how switch
+        {
+            "v1 PUT" => await AuthenticatedClient.PutAsJsonAsync("/api/v1/treatments", document),
+            "v1 POST" => await AuthenticatedClient.PostAsJsonAsync("/api/v1/treatments", document),
+            "v3 PUT" => await AuthenticatedClient.PutAsJsonAsync($"/api/v3/treatments/{id}", document),
+            _ => await AuthenticatedClient.PatchAsJsonAsync($"/api/v3/treatments/{id}", new { carbs }),
+        };
+        var body = await response.Content.ReadAsStringAsync();
+        response.StatusCode.Should().Be(expected, body);
+        return body.Length == 0 ? null : JsonNode.Parse(body);
+    }
+
+    /// <remarks>The record changes the store publishes, which go to no legacy client, start with their type.</remarks>
+    private static void NoneCarries(BroadcastLog log, double carbs) =>
+        log.Sent.Where(sent => !sent.StartsWith("{\"Type\":", StringComparison.Ordinal)).Should().NotContain(told => Regex.IsMatch(told, $"\"carbs\":\\s*{carbs}\\b", RegexOptions.IgnoreCase));
 
     [Fact]
     public async Task An_edit_hands_the_food_lines_to_the_held_copy()

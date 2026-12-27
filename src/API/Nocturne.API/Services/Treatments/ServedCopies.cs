@@ -14,6 +14,19 @@ namespace Nocturne.API.Services.Treatments;
 internal sealed record CopyWrite(
     LinkedCopies Linked, IReadOnlySet<Guid> Inserted, IReadOnlySet<Guid> Updated, ILookup<Type, Guid> Unshown);
 
+/// <summary>The live duplicate group a stored record is in.</summary>
+/// <param name="PrimaryId">The row reads show the group as.</param>
+/// <param name="IdentityId">The row whose id reads serve the group under.</param>
+/// <param name="Copies">The ids of the group and of its rows.</param>
+internal sealed record ServedGroup(Guid PrimaryId, Guid IdentityId, TreatmentCopies Copies)
+{
+    /// <summary>
+    /// The other row a by-id read, update or delete naming <paramref name="row"/> reaches: the primary when it names the
+    /// identity, else none.
+    /// </summary>
+    public Guid? ReachedFrom(Guid row) => row == IdentityId && row != PrimaryId ? PrimaryId : null;
+}
+
 /// <summary>A stored row and the model it holds.</summary>
 internal readonly record struct StoredTreatmentRow(Type Model, Guid Id);
 
@@ -25,7 +38,20 @@ internal sealed record ServedRows(
     IReadOnlyCollection<StoredTreatmentRow> Written, IReadOnlyCollection<StoredTreatmentRow> Around, IReadOnlyList<Treatment> Treatments);
 
 /// <summary>A treatment as reads serve it after a write, and whether a client that held what reads served before holds none under its id.</summary>
-internal sealed record ServedChange(Treatment Served, bool Created);
+internal sealed record ServedChange(Treatment Served, bool Created)
+{
+    /// <summary>
+    /// Whether only the time it was last modified changed, by a move of its records or its note to another group: clients
+    /// hold that time, and upstream is not told.
+    /// </summary>
+    public bool OnlyStamped { get; init; }
+
+    /// <summary>
+    /// Whether a client may hold a document under the id of a created treatment after all: its record left a duplicate
+    /// group that can have been joined without a word to clients (<see cref="Nocturne.Core.Contracts.Events.RecordTypeChange.Separated"/>).
+    /// </summary>
+    public bool MayBeHeld { get; init; }
+}
 
 /// <summary>What clients are to be told of a write, each treatment once.</summary>
 internal sealed record ToldChanges(IReadOnlyList<ServedChange> Changes)
@@ -58,6 +84,12 @@ internal sealed record ServedCopies(
 {
     /// <summary>The rows of each duplicate group that was read.</summary>
     public IReadOnlyList<IReadOnlyList<Guid>> Groups { get; init; } = [];
+
+    /// <summary>
+    /// The carbs that were a treatment of their own before the write and are served in a meal of
+    /// <see cref="Changes"/> since, marked deleted.
+    /// </summary>
+    public IReadOnlyList<Treatment> Removed { get; init; } = [];
 }
 
 /// <summary>The treatments reads serve some rows as, and the rows of each duplicate group they are in.</summary>
@@ -100,4 +132,11 @@ internal sealed record ServedReshape(
 /// The temp basals among them, by row, that are a hidden copy or start close enough to one to be its duplicate. One
 /// is read back by its own row, so <paramref name="Served"/> shows it apart from its duplicate group.
 /// </param>
-internal sealed record TreatmentReadBack(IReadOnlyList<Treatment?> Served, IReadOnlySet<Guid> BesideCopies);
+internal sealed record TreatmentReadBack(IReadOnlyList<Treatment?> Served, IReadOnlySet<Guid> BesideCopies)
+{
+    /// <summary>
+    /// The boluses among <see cref="Served"/>, by index, without the carbs of another time that upstream holds in a
+    /// document of their own: sent with the bolus, those carbs would count twice there.
+    /// </summary>
+    public IReadOnlyDictionary<int, Treatment> WithoutCarbsApart { get; init; } = new Dictionary<int, Treatment>();
+}

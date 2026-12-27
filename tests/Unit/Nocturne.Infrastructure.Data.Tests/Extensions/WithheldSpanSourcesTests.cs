@@ -59,6 +59,7 @@ public class WithheldSpanSourcesTests
                 : type == typeof(Guid) ? Guid.NewGuid()
                 : type == typeof(DateTime) ? new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc).AddDays(column.Name.Length)
                 : type == typeof(bool) ? true
+                : type == typeof(string[]) ? new[] { column.Name }
                 : throw new NotSupportedException($"{column.Name} is a {type.Name}; give it a value here"));
         }
 

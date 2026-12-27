@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data;
+using Nocturne.Tests.Shared.Infrastructure;
 using Testcontainers.PostgreSql;
 
 namespace Nocturne.Infrastructure.Data.Performance.Tests.Infrastructure;
@@ -13,7 +14,7 @@ public class PostgresFixture : IAsyncDisposable
 
     public PostgresFixture()
     {
-        _container = new PostgreSqlBuilder("postgres:17.12")
+        _container = new PostgreSqlBuilder(TestImages.Postgres)
             .WithDatabase("nocturne_perf")
             .WithUsername("test")
             .WithPassword("test")

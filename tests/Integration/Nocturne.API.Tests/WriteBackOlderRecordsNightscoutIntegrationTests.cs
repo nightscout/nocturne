@@ -6,7 +6,7 @@ using Xunit;
 namespace Nocturne.API.Tests.Integration;
 
 /// <summary>An edit of a record that was pulled before Nocturne kept every field of its kind.</summary>
-public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<TNightscout>
+public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNightscout>
 {
     private JsonObject ComboBolus(double duration = 45) => And(Dated(_at), d =>
     {

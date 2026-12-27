@@ -127,13 +127,16 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
             .Select(r => ((IV4Record)r.Record).CorrelationId)
             .OfType<Guid>()
             .ToHashSet();
+        await AddRowsOfHiddenPrimariesAsync(db, rows, correlations, (start, range.To), (range.From, range.To), ct);
         if (correlations.Count > 0)
         {
+            var seen = rows.Select(RecordId).ToHashSet();
             foreach (var table in LegacyTreatmentTables.MealTables)
             {
-                rows.AddRange(await LegacyTreatmentTables.GuardedAsync(
+                var correlated = await LegacyTreatmentTables.GuardedAsync(
                     table, _logger, () => table.InWindowByCorrelationAsync(
-                        db, correlations, range.From, start.AddMicroseconds(-1), includeDeleted: false, ct), []));
+                        db, correlations, range.From, start.AddMicroseconds(-1), includeDeleted: false, ct), []);
+                rows.AddRange(correlated.Where(row => seen.Add(RecordId(row))));
             }
         }
 
@@ -145,6 +148,121 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
             .ToList();
         return page.Count == range.Limit ? page : null;
     }
+
+    /// <summary>
+    /// Adds to <paramref name="rows"/>, read from <paramref name="part"/> of a window, and to their
+    /// <paramref name="correlations"/> what a read of all of <paramref name="window"/> reaches through a primary that is
+    /// wrongly flagged as a copy (<see cref="ILegacyKeyedTreatmentTable.HiddenPrimariesAsync"/>).
+    /// </summary>
+    /// <remarks>
+    /// Such a group is served as its primary, but read as another record of it, which can lie outside the part read and
+    /// can have another correlation. A meal of a correlation found this way can have a half that is hidden too, so its
+    /// correlation is looked up in turn.
+    /// </remarks>
+    private async Task AddRowsOfHiddenPrimariesAsync(
+        NocturneDbContext db, List<FetchedRecord> rows, HashSet<Guid> correlations,
+        (DateTime? From, DateTime? To) part, (DateTime? From, DateTime? To) window, CancellationToken ct)
+    {
+        var meals = LegacyTreatmentTables.MealTables;
+        var linked = LegacyTreatmentTables.ByServedPrecedence.Where(t => t.LinkedAs is not null).ToList();
+        var hidden = linked
+            .Select(t => t.HiddenIds(db, meals.Contains(t) ? correlations : [], part.From, part.To))
+            .Aggregate((all, ofTable) => all.Concat(ofTable));
+        var hiddenIds = await db.LookUpPlannedForAsync(correlations.Count, token => hidden.ToArrayAsync(token), ct);
+        if (!await DuplicateGroupServing.AnyMisflaggedAsync(
+                db, [.. linked.Select(t => t.LinkedAs!.Value)], hiddenIds,
+                [.. rows.Where(r => meals.Contains(r.Table)).Select(RecordId)], ct))
+            return;
+
+        var seen = rows.Select(RecordId).ToHashSet();
+        foreach (var table in linked.Except(meals))
+            Add(await HiddenAsync(table, []));
+
+        IReadOnlyCollection<Guid> unread = [.. correlations];
+        do
+        {
+            var found = new List<HiddenPrimary>();
+            foreach (var table in meals)
+                found.AddRange(await HiddenAsync(table, unread));
+            Add(found);
+            unread = [.. found.Select(group => group.CorrelationId).OfType<Guid>().Where(correlations.Add)];
+        }
+        while (unread.Count > 0);
+
+        async Task<IReadOnlyList<HiddenPrimary>> HiddenAsync(ILegacyKeyedTreatmentTable table, IReadOnlyCollection<Guid> carrying)
+        {
+            var records = await db.LookUpPlannedForAsync(
+                carrying.Count, token => table.HiddenIds(db, carrying, part.From, part.To).ToListAsync(token), ct);
+            if (meals.Contains(table))
+                records.AddRange(rows.Where(r => r.Table == table).Select(RecordId));
+            return await table.HiddenPrimariesAsync(db, records, ct);
+        }
+
+        void Add(IEnumerable<HiddenPrimary> groups) =>
+            rows.AddRange(groups
+                .SelectMany(group => group.Shown)
+                .Where(member => !(member.At < window.From) && !(member.At > window.To) && seen.Add(RecordId(member.Row)))
+                .Select(member => member.Row));
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<Treatment>> GetDosesByRangeAsync(long fromMills, long toMills, CancellationToken ct = default)
+    {
+        var (from, to) = (fromMills.ToUtcDateTime(), toMills.ToUtcDateTime());
+        if (HistoryReadWindow.Current is not { } window || from < window.From - HeldDosesBefore || to > window.To)
+            return DosesWithin(await ReadDosesAsync(from, to, ct), from, to);
+
+        var held = await HistoryReadWindow.HeldAsync(
+            this, nameof(DoseRecords), () => ReadDosesAsync(window.From - HeldDosesBefore, window.To, ct));
+        return await HistoryReadWindow.BetweenChangesAsync(
+            this, nameof(DosesWithin), [from, to],
+            (_, _) => Task.FromResult(held.Rows.Select(StartOf).ToList()),
+            () => Task.FromResult(DosesWithin(held, from, to)));
+    }
+
+    /// <summary>The look-back of the last carbs and the last bolus, with the millisecond a bound is cut by.</summary>
+    private static readonly TimeSpan HeldDosesBefore = TimeSpan.FromHours(24) + TimeSpan.FromMilliseconds(1);
+
+    /// <param name="Rows">
+    /// The boluses, carb intakes and parts of doses as they are stored: which of them a range serves a duplicate group
+    /// at depends on the range, and the record served there can lie outside it.
+    /// </param>
+    /// <param name="Serving">How each table serves any part of its rows.</param>
+    /// <param name="Parts">What the parts beside them are served with, which no range changes.</param>
+    private sealed record DoseRecords(
+        IReadOnlyList<FetchedRecord> Rows,
+        IReadOnlyDictionary<ILegacyTreatmentTable, Func<IReadOnlyList<FetchedRecord>, IReadOnlyList<FetchedRecord?>>> Serving,
+        PageParts Parts);
+
+    private static IReadOnlyList<FetchedRecord> Served(
+        IEnumerable<FetchedRecord> rows,
+        IReadOnlyDictionary<ILegacyTreatmentTable, Func<IReadOnlyList<FetchedRecord>, IReadOnlyList<FetchedRecord?>>> serving) =>
+        [.. rows.GroupBy(r => r.Table).SelectMany(part => serving[part.Key]([.. part])).OfType<FetchedRecord>()];
+
+    private async Task<DoseRecords> ReadDosesAsync(DateTime from, DateTime to, CancellationToken ct)
+    {
+        await using var db = await _contexts.CreateAsync(ct);
+        var range = LegacyTreatmentRange.FromMills(from.ToMills(), to.ToMills(), int.MaxValue, descending: true);
+        var rows = new List<FetchedRecord>();
+        var serving = new Dictionary<ILegacyTreatmentTable, Func<IReadOnlyList<FetchedRecord>, IReadOnlyList<FetchedRecord?>>>();
+        foreach (var table in LegacyTreatmentTables.CorrelatedTables)
+        {
+            List<FetchedRecord> read =
+                [.. (await table.InRangeAsync(_repositories, db, range, ct)).Where(r => r.Record is not TempBasal { ExtendedBolusRate: null })];
+            serving[table] = await table.ServingOfAsync(db, read, ct);
+            rows.AddRange(read);
+        }
+
+        return new DoseRecords(rows, serving, await PartsBesideAsync(db, Served(rows, serving), ct));
+    }
+
+    /// <summary>The doses a read of the range gives: a meal is one only where its bolus and its carbs are both in it.</summary>
+    private static IReadOnlyList<Treatment> DosesWithin(DoseRecords doses, DateTime from, DateTime to) =>
+        LegacyTreatmentTables.Assemble(
+            [.. Served(doses.Rows.Where(r => StartOf(r) >= from && StartOf(r) <= to), doses.Serving).Where(r => !doses.Parts.Holds(r))],
+            CarbFoodIndex.Empty,
+            parts: doses.Parts.Stored,
+            carbsTakenAway: doses.Parts.CarbsTakenAway);
 
     /// <summary>The records of one table <see cref="GetProjectedTreatmentsAtAsync"/> reads at each instant.</summary>
     private const int RowsPerInstant = 100;
@@ -170,6 +288,20 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
     {
         await using var db = await _contexts.CreateAsync(ct);
         return await AssembleAsync(db, LegacyTreatmentTables.Fetched(records), ct, alone: true);
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<Treatment>> GetProjectedOfCorrelationsAsync(
+        IReadOnlyCollection<Guid> correlationIds, CancellationToken ct = default)
+    {
+        await using var db = await _contexts.CreateAsync(ct);
+        return await db.LookUpPlannedForAsync(correlationIds.Count, async token =>
+        {
+            var rows = new List<FetchedRecord>();
+            foreach (var table in LegacyTreatmentTables.CorrelatedTables)
+                rows.AddRange(await table.LiveByCorrelationAsync(db, correlationIds, token));
+            return await AssembleAsync(db, rows, token);
+        }, ct);
     }
 
     /// <inheritdoc />
@@ -352,7 +484,8 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
                 .Select(row => row with { Modified = changed[((IV4Record)row.Record).CorrelationId!.Value] }));
         }
 
-        return [.. page, .. partners];
+        var withheld = await LoopRecords.WithheldAsync(db, [.. partners.Select(RecordId)], ct);
+        return [.. page, .. partners.Where(row => !withheld.Contains(row.Id))];
     }
 
     private static Guid RecordId(FetchedRecord row) => row.Id;
@@ -371,74 +504,91 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
     }
 
     /// <inheritdoc />
-    public async Task<IReadOnlyDictionary<Guid, Guid>> GetServedPrimaryIdsAsync(
+    public async Task<IReadOnlyDictionary<Guid, ServedGroup>> GetServedGroupsAsync(
         IReadOnlyCollection<IV4Record> records, CancellationToken ct = default)
     {
         var byTable = records
-            .GroupBy(r => LegacyTreatmentTables.All.FirstOrDefault(t => t.Model == r.GetType()))
+            .GroupBy(r => LegacyTreatmentTables.ByServedPrecedence.FirstOrDefault(t => t.Model == r.GetType()))
             .Where(g => g.Key is not null)
             .ToList();
         if (byTable.Count == 0)
-            return new Dictionary<Guid, Guid>();
+            return new Dictionary<Guid, ServedGroup>();
 
         await using var db = await _contexts.CreateAsync(ct);
-        var primaries = new Dictionary<Guid, Guid>();
-        foreach (var group in byTable)
+        var groups = new Dictionary<Guid, ServedGroup>();
+        foreach (var table in byTable)
         {
-            foreach (var (named, primary) in await group.Key!.ServedPrimaryIdsAsync(db, [.. group.Select(r => r.Id)], ct))
-                primaries[named] = primary;
+            foreach (var (named, group) in await table.Key!.ServedGroupsAsync(db, [.. table.Select(r => r.Id)], ct))
+                groups[named] = group;
         }
 
-        return primaries;
+        return groups;
     }
 
     /// <inheritdoc />
-    /// <remarks>
-    /// A record holding a Note is found before the meals, since its treatment can be one, and the Notes last, since
-    /// they are served as part of whatever was found.
-    /// </remarks>
     public async Task<ServedRows> GetServedAroundAsync(
-        IReadOnlyCollection<StoredTreatmentRow> rows, CancellationToken ct = default)
+        IReadOnlyCollection<StoredTreatmentRow> rows, Guid? joins = null, CancellationToken ct = default)
     {
         await using var db = await _contexts.CreateAsync(ct);
         return await db.LookUpPlannedForAsync(rows.Count, async token =>
         {
-            var noteTable = LegacyTreatmentTables.KeyedTableOf<Note>();
-            var around = await WithCopiesAsync(db, rows, token);
-            var noteKeys = around.Select(r => r.Record).OfType<Note>().Select(n => n.LegacyId).OfType<string>().Distinct().ToList();
-            if (noteKeys.Count > 0)
-            {
-                foreach (var table in LegacyTreatmentTables.All.Where(t => t != noteTable))
-                    around.AddRange(await table.LiveByTreatmentKeyAsync(db, noteKeys, token));
-            }
-
-            around.AddRange(await PartnersAsync(db, around, token));
-            var correlationIds = around.Select(r => (r.Record as IV4Record)?.CorrelationId).OfType<Guid>().Distinct().ToList();
-            if (correlationIds.Count > 0)
-            {
-                foreach (var table in LegacyTreatmentTables.DosePartTables)
-                    around.AddRange(await table.LiveByCorrelationAsync(db, correlationIds, token));
-            }
-
-            var keys = around.Select(r => LegacyTreatmentTables.ServedKey(r.Record)).OfType<string>().Distinct().ToList();
-            if (keys.Count > 0)
-                around.AddRange(await noteTable.LiveByTreatmentKeyAsync(db, keys, token));
-
-            var found = RowsOf(around);
+            var found = await AroundAsync(db, rows, token, joins);
             return new ServedRows(rows, found, await AssembleAsync(db, await ShownAsync(db, found, token), token));
         }, ct);
     }
 
     /// <inheritdoc />
-    public async Task<IReadOnlyList<Treatment>> GetServedNowAsync(ServedRows before, CancellationToken ct = default)
+    public async Task<ServedRows> GetServedNowAsync(ServedRows before, CancellationToken ct = default)
     {
         await using var db = await _contexts.CreateAsync(ct);
         return await db.LookUpPlannedForAsync(before.Around.Count, async token =>
         {
-            var rows = RowsOf(await WithCopiesAsync(db, before.Written, token));
+            var rows = await AroundAsync(db, before.Written, token);
             rows.UnionWith(before.Around);
-            return await AssembleAsync(db, await ShownAsync(db, rows, token), token);
+            return new ServedRows(before.Written, rows, await AssembleAsync(db, await ShownAsync(db, rows, token), token));
         }, ct);
+    }
+
+    /// <summary>The rows a write of <paramref name="rows"/> can change the serving of, themselves included.</summary>
+    /// <remarks>
+    /// A record holding a Note is found before the meals, since its treatment can be one, and the Notes last, since
+    /// they are served as part of whatever was found.
+    /// </remarks>
+    /// <param name="db">The read's context.</param>
+    /// <param name="rows">The rows.</param>
+    /// <param name="ct">Cancels the read.</param>
+    /// <param name="joins">The correlation id the write moves the rows to, if any.</param>
+    private static async Task<HashSet<StoredTreatmentRow>> AroundAsync(
+        NocturneDbContext db, IReadOnlyCollection<StoredTreatmentRow> rows, CancellationToken ct, Guid? joins = null)
+    {
+        var noteTable = LegacyTreatmentTables.KeyedTableOf<Note>();
+        var around = await WithCopiesAsync(db, rows, ct);
+        if (joins is { } joined)
+        {
+            foreach (var table in LegacyTreatmentTables.CorrelatedTables)
+                around.AddRange(await table.LiveByCorrelationAsync(db, [joined], ct));
+        }
+
+        var noteKeys = around.Select(r => r.Record).OfType<Note>().Select(n => n.LegacyId).OfType<string>().Distinct().ToList();
+        if (noteKeys.Count > 0)
+        {
+            foreach (var table in LegacyTreatmentTables.All.Where(t => t != noteTable))
+                around.AddRange(await table.LiveByTreatmentKeyAsync(db, noteKeys, ct));
+        }
+
+        around.AddRange(await PartnersAsync(db, around, ct));
+        var correlationIds = around.Select(r => (r.Record as IV4Record)?.CorrelationId).OfType<Guid>().Distinct().ToList();
+        if (correlationIds.Count > 0)
+        {
+            foreach (var table in LegacyTreatmentTables.DosePartTables)
+                around.AddRange(await table.LiveByCorrelationAsync(db, correlationIds, ct));
+        }
+
+        var keys = around.Select(r => LegacyTreatmentTables.ServedKey(r.Record)).OfType<string>().Distinct().ToList();
+        if (keys.Count > 0)
+            around.AddRange(await noteTable.LiveByTreatmentKeyAsync(db, keys, ct));
+
+        return RowsOf(around);
     }
 
     private static HashSet<StoredTreatmentRow> RowsOf(IEnumerable<FetchedRecord> records) =>
@@ -507,7 +657,7 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
         var grouped = members.Select(RecordId).ToHashSet();
         var records = new HashSet<Guid>(grouped);
         var replaced = members
-            .Where(m => hidden.Contains(m.Id) && !write.Inserted.Contains(m.Id) && !write.Updated.Contains(m.Id))
+            .Where(m => write.Linked.Outranked.Contains(m.Id) && !write.Inserted.Contains(m.Id))
             .Select(m => m.Record)
             .OfType<IV4Record>()
             .Where(r => r.CorrelationId is not null)
@@ -577,7 +727,61 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
             .Union(groups.Where(g => carbsLeftOut.Contains(g.Shown.Id)).SelectMany(g => g.Members.Select(m => m.Id)))
             .Where(id => write.Inserted.Contains(id) && !joined.Contains(id)));
         var untold = joined.Where(id => !records.Contains(id) && (db.HistoryClamped || grouped.Contains(id))).ToHashSet();
-        return new ServedCopies(records, [.. byTold[true]], untold) { Groups = RowsOf(groups) };
+        return new ServedCopies(records, [.. byTold[true]], untold)
+        {
+            Groups = RowsOf(groups),
+            Removed = await CarbsTakenIntoMealsAsync(db, write, groups, [.. byTold[true].Select(c => c.Served)], ct),
+        };
+    }
+
+    /// <summary>
+    /// The carbs <paramref name="write"/> made part of one of <paramref name="served"/> that were a treatment of their own
+    /// before, marked deleted, as history lists them (<see cref="TombstonesOfMealCarbs"/>). Clients hold them under the id
+    /// their duplicate group is served by, whichever copy was shown.
+    /// </summary>
+    private static async Task<IReadOnlyList<Treatment>> CarbsTakenIntoMealsAsync(
+        NocturneDbContext db, CopyWrite write, IReadOnlyList<ShownCopies> groups, IReadOnlyList<Treatment> served, CancellationToken ct)
+    {
+        var shownBefore = new Dictionary<Guid, FetchedRecord?>();
+        foreach (var group in groups.Where(g => g.Shown.Record is Bolus or CarbIntake))
+        {
+            var replaced = group.Members
+                .Where(m => m.Id != group.Shown.Id && write.Linked.Outranked.Contains(m.Id) && !write.Inserted.Contains(m.Id))
+                .Select(m => (FetchedRecord?)m)
+                .FirstOrDefault();
+            if (write.Inserted.Contains(group.Shown.Id) || replaced is not null)
+                shownBefore[group.Shown.Id] = replaced;
+        }
+
+        var meals = served
+            .Where(t => t is { RecordId: { } bolus, CarbsRecordId: { } carbs } && (shownBefore.ContainsKey(bolus) || shownBefore.ContainsKey(carbs)))
+            .DistinctBy(t => t.CarbsRecordId)
+            .ToList();
+        if (meals.Count == 0)
+            return [];
+
+        var carbsTable = LegacyTreatmentTables.KeyedTableOf<CarbIntake>();
+        var shown = await ServeAsync(db, await carbsTable.LiveByIdAsync(db, [.. meals.Select(t => t.CarbsRecordId!.Value)], ct), ct);
+        List<(FetchedRecord Now, FetchedRecord Before)> taken =
+        [
+            .. shown.Select(row => (Now: row, Before: shownBefore.TryGetValue(row.Id, out var was) ? was : row))
+                .Where(row => row.Before is { } before && !write.Inserted.Contains(before.Id))
+                .Select(row => (row.Now, row.Before!.Value)),
+        ];
+        var beside = (await PartnersAsync(db, taken.Select(row => row.Before), ct))
+            .Where(row => !write.Inserted.Contains(row.Id) && !shownBefore.ContainsKey(row.Id))
+            .Concat(shownBefore.Values.OfType<FetchedRecord>())
+            .Select(row => row.Record).OfType<IV4Record>()
+            .Where(record => record.CorrelationId is not null)
+            .DistinctBy(record => record.Id)
+            .ToLookup(record => record.CorrelationId!.Value);
+
+        return [.. taken.Where(row => !WasInAMeal(row.Before)).Select(row => ApartTombstone(row.Now))];
+
+        bool WasInAMeal(FetchedRecord carbs) =>
+            ((CarbIntake)carbs.Record).CorrelationId is { } group
+            && beside[group].Any(record => record is Bolus)
+            && LegacyTreatmentTables.MealHalf(beside[group].OfType<CarbIntake>())?.Id == carbs.Id;
     }
 
     private static IReadOnlyList<IReadOnlyList<Guid>> RowsOf(IEnumerable<ShownCopies> groups) =>
@@ -587,10 +791,19 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
     public async Task<ServedByRows> GetServedRowsAsync(IReadOnlyCollection<Guid> rows, CancellationToken ct = default)
     {
         await using var db = await _contexts.CreateAsync(ct);
-        return await db.LookUpPlannedForAsync(rows.Count, token => ReadServedRowsAsync(db, rows, token), ct);
+        return await db.LookUpPlannedForAsync(rows.Count, token => ReadServedRowsAsync(db, _ => rows, token), ct);
     }
 
-    private async Task<ServedByRows> ReadServedRowsAsync(NocturneDbContext db, IReadOnlyCollection<Guid> rows, CancellationToken ct)
+    /// <inheritdoc />
+    public async Task<ServedByRows> GetServedRecordsAsync(IReadOnlyCollection<StoredTreatmentRow> rows, CancellationToken ct = default)
+    {
+        await using var db = await _contexts.CreateAsync(ct);
+        return await db.LookUpPlannedForAsync(
+            rows.Count, token => ReadServedRowsAsync(db, table => IdsOf(rows, table), token), ct);
+    }
+
+    private async Task<ServedByRows> ReadServedRowsAsync(
+        NocturneDbContext db, Func<ILegacyTreatmentTable, IReadOnlyCollection<Guid>> rowsOf, CancellationToken ct)
     {
         var none = new HashSet<Guid>();
         var groups = new List<ShownCopies>();
@@ -600,6 +813,10 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
         var deleted = new List<(FetchedRecord Row, IReadOnlySet<string> Ids)>();
         foreach (var table in LegacyTreatmentTables.All)
         {
+            var rows = rowsOf(table);
+            if (rows.Count == 0)
+                continue;
+
             var copies = await table.CopiesAsync(db, rows, inserted: none, ct);
             groups.AddRange(copies);
             shown.AddRange(copies.Select(g => g.Shown));
@@ -643,8 +860,10 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
         foreach (var part in shown.Where(row => row.Record is Note || LegacyTreatmentTables.IsPartOfDose(row.Record)))
         {
             var beside = deleted
-                .Where(d => d.Row.Record is Bolus or CarbIntake || (part.Record is Note && d.Row.Record is IV4Record and not Note))
-                .Where(d => ((IV4Record)d.Row.Record).CorrelationId is { } id && id == ((IV4Record)part.Record).CorrelationId)
+                .Where(d => part.Record is Note note
+                    ? IsNoteOf(note, d.Row.Record)
+                    : d.Row.Record is Bolus or CarbIntake
+                        && ((IV4Record)d.Row.Record).CorrelationId is { } id && id == ((IV4Record)part.Record).CorrelationId)
                 .Select(d => d.Ids).FirstOrDefault();
             if (beside is not null)
                 inPlaceOf.TryAdd(part.Id, beside);
@@ -692,7 +911,7 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
     {
         await using var db = await _contexts.CreateAsync(ct);
         return await db.LookUpPlannedForAsync(
-            write.Deleted.Sum(ids => ids.Count()) + besideStored.Count + write.Resized.Count,
+            write.Deleted.Sum(ids => ids.Count()) + besideStored.Count + write.Resized.Count + write.Regrouped.Count,
             token => ReadReshapedAsync(db, write, besideStored, token), ct);
     }
 
@@ -712,14 +931,22 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
                 left.AddRange(await table.LiveByIdAsync(db, added, ct));
         }
 
-        if (deletes.Count + left.Count + write.Resized.Count == 0)
+        var regrouped = new List<FetchedRecord>();
+        foreach (var ofModel in write.Regrouped.GroupBy(record => record.RecordType))
+        {
+            foreach (var table in LegacyTreatmentTables.All.Where(t => t.Model == ofModel.Key))
+                regrouped.AddRange(await table.LiveByIdAsync(db, [.. ofModel.Select(record => record.Id)], ct));
+        }
+
+        if (deletes.Count + left.Count + write.Resized.Count + write.Regrouped.Count == 0)
             return ServedReshape.None;
 
         var shown = deletes.Select(d => d.Shown).ToList();
         left.AddRange(deletes.Select(d => d.Left).OfType<FetchedRecord>());
-        var beside = new List<FetchedRecord>();
-        var meals = shown.Concat(left).Concat(deletes.SelectMany(d => d.Hidden)).Where(r => r.Record is Bolus or CarbIntake || LegacyTreatmentTables.IsPartOfDose(r.Record))
+        List<FetchedRecord> beside = [.. regrouped];
+        var meals = shown.Concat(left).Concat(regrouped).Concat(deletes.SelectMany(d => d.Hidden)).Where(r => r.Record is Bolus or CarbIntake || LegacyTreatmentTables.IsPartOfDose(r.Record))
             .Select(r => ((IV4Record)r.Record).CorrelationId).Concat(write.Resized.Select(r => r.CorrelationId))
+            .Concat(write.Regrouped.Select(r => r.From))
             .OfType<Guid>().Distinct().ToList();
         if (meals.Count > 0)
         {
@@ -739,7 +966,12 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
                 db, [.. beside.Where(r => !newlyShown.Contains(r.Id) && shown.All(s => s.Id != r.Id)).DistinctBy(RecordId)], ct),
         ];
         var resized = write.Resized.ToDictionary(r => r.Id);
-        before = [.. before.Select(r => resized.TryGetValue(r.Id, out var was) ? r with { Record = was } : r)];
+        var leftGroup = write.Regrouped.ToDictionary(r => r.Id, r => r.From);
+        before =
+        [
+            .. before.Select(r => resized.TryGetValue(r.Id, out var was) ? r with { Record = was } : r)
+                .Select(r => leftGroup.TryGetValue(r.Id, out var from) && r.Record is V4RecordBase moved ? r with { Record = moved.InGroup(from) } : r),
+        ];
         var noteKeys = before.Select(r => (r.Record as Note)?.LegacyId).OfType<string>().Distinct().ToList();
         if (noteKeys.Count > 0)
         {
@@ -777,15 +1009,25 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
         var joined = write.Joined.SelectMany(ids => ids)
             .Except(deletes.Select(d => d.Left?.Id).OfType<Guid>()).ToHashSet();
         var unfilled = deletes.Where(d => d.Unfilled).Select(d => (Guid?)d.Shown.Id).ToHashSet();
+        var changedGroups = regrouped.Select(r => ((IV4Record)r.Record).CorrelationId).Concat(leftGroup.Values).OfType<Guid>().ToHashSet();
+        // Of the records a treatment is served from, only a part of a dose can move without changing which they are.
+        var recalculated = regrouped.Where(r => LegacyTreatmentTables.IsPartOfDose(r.Record))
+            .SelectMany(r => new[] { ((IV4Record)r.Record).CorrelationId, leftGroup[r.Id] }).OfType<Guid>().ToHashSet();
+        var touched = now.Where(r => r.Record is IV4Record { CorrelationId: { } group } && changedGroups.Contains(group))
+            .ToDictionary(RecordId, r => recalculated.Contains(((IV4Record)r.Record).CorrelationId!.Value));
         var changes = new List<ServedChange>();
         foreach (var treatment in after)
         {
             if (heldAs.TryGetValue(treatment.Id!, out var records))
             {
-                if (records != (treatment.RecordId, treatment.CarbsRecordId)
+                var gives = false;
+                var stamped = treatment.RecordId is { } led && touched.TryGetValue(led, out gives);
+                if (gives || records != (treatment.RecordId, treatment.CarbsRecordId)
                     || IsResized(treatment.RecordId) || IsResized(treatment.CarbsRecordId)
                     || unfilled.Contains(treatment.RecordId) || unfilled.Contains(treatment.CarbsRecordId))
                     changes.Add(new ServedChange(treatment, Created: false));
+                else if (stamped)
+                    changes.Add(new ServedChange(treatment, Created: false) { OnlyStamped = true });
             }
             else if (treatment.RecordId is not { } lead || !joined.Contains(lead))
             {
@@ -802,22 +1044,42 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
         return new ServedReshape(changes, removed, served);
     }
 
+    /// <inheritdoc />
+    public async Task<IReadOnlySet<Guid>> GetWithheldFromLoopsAsync(IReadOnlyCollection<Guid> rows, CancellationToken ct = default)
+    {
+        await using var db = await _contexts.CreateAsync(ct);
+        return await LoopRecords.WithheldAsync(db, rows, ct);
+    }
+
     private static List<Guid> CorrelationsOf(IEnumerable<FetchedRecord> rows) =>
         [.. rows.Select(r => (r.Record as IV4Record)?.CorrelationId).OfType<Guid>().Distinct()];
 
-    /// <summary>The live boluses, carb intakes and Notes reads show that were written with one of <paramref name="rows"/>.</summary>
+    /// <summary>
+    /// The live boluses and carb intakes reads show that share a group with one of <paramref name="rows"/>, and the
+    /// Notes that are part of the treatment of one (<see cref="IsNoteOf"/>).
+    /// </summary>
     private static async Task<List<FetchedRecord>> PartnersAsync(
         NocturneDbContext db, IEnumerable<FetchedRecord> rows, CancellationToken ct)
     {
         var partners = new List<FetchedRecord>();
-        var correlationIds = CorrelationsOf(rows);
+        var written = rows.ToList();
+        var correlationIds = CorrelationsOf(written);
         if (correlationIds.Count == 0)
             return partners;
 
-        foreach (var table in LegacyTreatmentTables.MealTables.Append(LegacyTreatmentTables.KeyedTableOf<Note>()))
+        foreach (var table in LegacyTreatmentTables.MealTables)
             partners.AddRange(await table.LiveByCorrelationAsync(db, correlationIds, ct));
+        partners.AddRange((await LegacyTreatmentTables.KeyedTableOf<Note>().LiveByCorrelationAsync(db, correlationIds, ct))
+            .Where(note => written.Any(row => IsNoteOf((Note)note.Record, row.Record))));
         return partners;
     }
+
+    /// <summary>
+    /// Whether <paramref name="note"/> is served as part of <paramref name="record"/>. One that a member entered with a
+    /// dose shares its group only: v1 and v3 clients hold it as a treatment of its own, whatever becomes of the dose.
+    /// </summary>
+    private static bool IsNoteOf(Note note, object record) =>
+        note.LegacyId is { } key && LegacyIdCase.Stored(LegacyTreatmentTables.ServedKey(record)) == key;
 
     /// <summary>
     /// The treatment each of <paramref name="changed"/> is served as, with its meal's other half. One served
@@ -1065,6 +1327,21 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
     }
 
     /// <inheritdoc />
+    public async Task<LegacyWireIdLookups.KeyedRow?> GetSystemDeletedRowAsync(string id, CancellationToken ct = default)
+    {
+        var ranges = LegacyWireIdLookups.OwnIdRanges([id]);
+        if (ranges.Count == 0)
+            return null;
+
+        await using var db = await _contexts.CreateAsync(ct);
+        return await LegacyTreatmentTables.All
+            .Select(table => table.SystemDeleted(db, ranges))
+            .Aggregate(Queryable.Concat)
+            .OrderBy(row => row.Id)
+            .FirstOrDefaultAsync(ct);
+    }
+
+    /// <inheritdoc />
     /// <remarks>Resolves an id as <see cref="GetProjectedStateSpanTreatmentAsync"/> does.</remarks>
     public async Task<IReadOnlyList<StoredTombstone>> GetStateSpanTombstonesAsync(string id, CancellationToken ct = default)
     {
@@ -1137,7 +1414,8 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
                 }
             }
 
-            var treatments = await AssembleSliceAsync(db, rows, from, to, includeDeleted, ct);
+            var slice = (cut is { } after ? (after + 1).ToUtcDateTime() : from, end);
+            var treatments = await AssembleSliceAsync(db, rows, slice, (from, to), includeDeleted, ct);
             count += treatments.LongCount(t => !(t.Mills <= cut) && !(t.Mills > end?.ToMills()) && matches(t));
 
             if (cut is not { } next)
@@ -1148,25 +1426,27 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
     }
 
     /// <summary>
-    /// The treatments of one slice of a window, <paramref name="rows"/>, as a read of the whole window serves them:
-    /// with the bolus and the carbs of each of their correlations that are in the window but not in the slice. A
-    /// treatment that starts outside the slice comes with them, for the caller to leave out.
+    /// The treatments of one <paramref name="slice"/> of a <paramref name="window"/>, <paramref name="rows"/>, as a read
+    /// of the whole window serves them: with the bolus and the carbs of each of their correlations that are in the window
+    /// but not in the slice. A treatment that starts outside the slice comes with them, for the caller to leave out.
     /// </summary>
     private async Task<List<Treatment>> AssembleSliceAsync(
-        NocturneDbContext db, List<FetchedRecord> rows, DateTime? from, DateTime? to, bool includeDeleted, CancellationToken ct)
+        NocturneDbContext db, List<FetchedRecord> rows, (DateTime? From, DateTime? To) slice,
+        (DateTime? From, DateTime? To) window, bool includeDeleted, CancellationToken ct)
     {
         var correlations = rows
             .Where(r => r.Record is Bolus or CarbIntake || LegacyTreatmentTables.IsPartOfDose(r.Record))
             .Select(r => ((IV4Record)r.Record).CorrelationId)
             .OfType<Guid>()
             .ToHashSet();
+        await AddRowsOfHiddenPrimariesAsync(db, rows, correlations, slice, window, ct);
         if (correlations.Count > 0)
         {
             var seen = rows.Select(RecordId).ToHashSet();
             foreach (var table in LegacyTreatmentTables.MealTables)
             {
                 var correlated = await LegacyTreatmentTables.GuardedAsync(
-                    table, _logger, () => table.InWindowByCorrelationAsync(db, correlations, from, to, includeDeleted, ct), []);
+                    table, _logger, () => table.InWindowByCorrelationAsync(db, correlations, window.From, window.To, includeDeleted, ct), []);
                 rows.AddRange(correlated.Where(row => seen.Add(RecordId(row))));
             }
         }
@@ -1313,8 +1593,8 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
             .OfType<string>()
             .Distinct()
             .ToList();
-        Dictionary<string, string>? notes = null;
-        Dictionary<string, string>? deletedNotes = null;
+        Dictionary<string, NoteBeside>? notes = null;
+        Dictionary<string, NoteBeside>? deletedNotes = null;
         Dictionary<string, DateTime> noteStamps = [];
         if (keys.Count > 0)
         {
@@ -1322,17 +1602,17 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
             var written = await db.Notes.IncludingDeleted().AsNoTracking()
                 .Where(n => n.LegacyId != null && forms.Contains(n.LegacyId))
                 .OrderBy(n => n.Id)
-                .Select(n => new { Key = n.LegacyId!, n.Text, Live = n.DeletedAt == null, n.SysUpdatedAt })
+                .Select(n => new { Key = n.LegacyId!, Served = new NoteBeside(n.Text, n.IsAnnouncement), Live = n.DeletedAt == null, n.SysUpdatedAt })
                 .ToListAsync(ct);
             notes = written
                 .Where(n => n.Live)
                 .GroupBy(n => n.Key, StringComparer.Ordinal)
-                .ToDictionary(g => g.Key, g => g.First().Text, StringComparer.Ordinal);
+                .ToDictionary(g => g.Key, g => g.First().Served, StringComparer.Ordinal);
             if (historyCursor is null)
                 deletedNotes = written
                     .Where(n => !n.Live)
                     .GroupBy(n => n.Key, StringComparer.Ordinal)
-                    .ToDictionary(g => g.Key, g => g.First().Text, StringComparer.Ordinal);
+                    .ToDictionary(g => g.Key, g => g.First().Served, StringComparer.Ordinal);
             noteStamps = written
                 .GroupBy(n => n.Key, StringComparer.Ordinal)
                 .ToDictionary(g => g.Key, g => g.Max(n => n.SysUpdatedAt), StringComparer.Ordinal);
@@ -1515,14 +1795,22 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
         var tombstones = new List<Treatment>();
         foreach (var row in rows.Where(r => carbs.Contains(r.Id)))
         {
-            var tombstone = BareTombstone(
-                LegacyTreatmentTables.Assemble([row with { Deleted = true }], CarbFoodIndex.Empty)[0], TreatmentTypes.CarbCorrection);
-            tombstone.Id = row.ServedAs ?? tombstone.Id;
+            var tombstone = ApartTombstone(row);
             if (!ids.Contains(tombstone.Id))
                 tombstones.Add(tombstone);
         }
 
         return tombstones;
+    }
+
+    /// <summary>A tombstone of <paramref name="carbs"/> as the Carb Correction they were while they were served apart.</summary>
+    private static Treatment ApartTombstone(FetchedRecord carbs)
+    {
+        var tombstone = BareTombstone(
+            LegacyTreatmentTables.Assemble([carbs with { Deleted = true }], CarbFoodIndex.Empty)[0], TreatmentTypes.CarbCorrection);
+        tombstone.Id = carbs.ServedAs ?? tombstone.Id;
+        tombstone.RecordId = carbs.Id;
+        return tombstone;
     }
 
     /// <summary>

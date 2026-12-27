@@ -27,10 +27,10 @@ public sealed record CareLinkPumpOffset(double Ms, CareLinkPumpOffsetSource Sour
     /// one it has, else null.
     /// </summary>
     /// <remarks>
-    /// The server advances the pump time to its own time even while the pump is not uploading, so the
-    /// difference is the zone offset plus a few minutes of clock drift, and no upload lag. A zone offset is
-    /// read once at that time, so a sync that spans a clock change reads the records on the other side of it an
-    /// hour off.
+    /// The server is taken to advance the pump time to its own time even while the pump is not uploading
+    /// (<see cref="CareLinkPumpSilence"/>), so the difference is the zone offset plus a few minutes of clock
+    /// drift, and no upload lag. A zone offset is read once at that time, so a sync that spans a clock change
+    /// reads the records on the other side of it an hour off.
     /// </remarks>
     public static CareLinkPumpOffset? Resolve(string? pumpTimeString, long serverTimeMs, TenantZone? tenantZone)
     {

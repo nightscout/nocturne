@@ -123,6 +123,11 @@ public class NightscoutDocumentReaderTests
         ReadOne<Treatment>($$"""{"_id":"{{Key}}","eventType":"{{eventType}}",{{fields}}}""")
             .UnreadDoses.HasFlag(UnreadDoses.Insulin).Should().Be(notTaken);
 
+    [Fact]
+    public void A_dose_that_cannot_be_read_is_kept_as_it_was_sent() =>
+        ReadOne<Treatment>($$"""{"_id":"{{Key}}","eventType":"Correction Bolus","insulin":"2,5U"}""")
+            .UnreadDosesAsSent.Should().ContainKey("insulin").WhoseValue.GetString().Should().Be("2,5U");
+
     [Theory]
     [InlineData("Carb Correction", "\"carbs\":\"20 g\"", UnreadDoses.Carbs)]
     [InlineData("Meal Bolus", "\"insulin\":\"2,5\",\"carbs\":[20]", UnreadDoses.Insulin | UnreadDoses.Carbs)]

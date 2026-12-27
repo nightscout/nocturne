@@ -126,6 +126,77 @@ describe("the chart tooltip's labels", () => {
   });
 });
 
+describe("the chart tooltip's amounts", () => {
+  const over = async (data: Data) => {
+    await render(GlucoseChart, {
+      ...shared(),
+      legend: createLegendState(),
+      xDomain: range,
+      data: chartData({ maxBasalRate: 3, maxIob: 5, minIob: -2, maxCob: 60, ...data }),
+    });
+    return (await tooltipAtMiddle()).textContent!;
+  };
+  const onBoard = (iob: number | null, cob: number) => ({
+    iobSeries: [{ timestamp: middle, value: iob }],
+    cobSeries: [{ timestamp: middle, value: cob }],
+  });
+
+  it("gives the insulin and the carbs on board, and a meal, each its own amount and unit", async () => {
+    const text = await over({ ...onBoard(2.5, 30), carbMarkers: [{ time: middle, carbs: 40 }] });
+
+    expect(text).toMatch(/IOB:?\s*2\.50/);
+    expect(text).toMatch(/COB:?\s*30g/);
+    expect(text).toMatch(/Carbs:?\s*40g/);
+  });
+
+  it.each([
+    [0, /IOB:?\s*0\.00/],
+    [-0.8, /IOB:?\s*[-\u2212]0\.80/],
+  ])("shows an IOB of %s", async (iob, row) => {
+    expect(await over(onBoard(iob, 30))).toMatch(row);
+  });
+
+  it("shows no IOB while it is not known", async () => {
+    const text = await over(onBoard(null, 30));
+
+    expect(text).toContain("COB");
+    expect(text).not.toContain("IOB");
+  });
+
+  it("gives a temp basal's own rate, and the schedule's beside it", async () => {
+    const text = await over({
+      basalSeries: [
+        { timestamp: start, rate: 2, scheduledRate: 0.8, origin: BasalDeliveryOrigin.Algorithm },
+      ],
+    });
+
+    expect(text).toMatch(/Auto basal:?\s*2\.00/);
+    expect(text).toMatch(/Scheduled:?\s*0\.80/);
+  });
+
+  it("names a suspended pump's basal suspended", async () => {
+    const text = await over({
+      basalSeries: [
+        { timestamp: start, rate: 0, scheduledRate: 0.8, origin: BasalDeliveryOrigin.Suspended },
+      ],
+    });
+
+    expect(text).toMatch(/Suspended:?\s*0\.00/);
+    expect(text).not.toMatch(/basal/i);
+  });
+
+  it.each([
+    ["both ends of a range", 80, 120, /Temporary target:?\s*80\D120 mg\/dL/],
+    ["a single value once", 100, 100, /Temporary target:?\s*100 mg\/dL/],
+  ])("gives %s as the temporary target", async (_, low, high, row) => {
+    const text = await over({
+      temporaryTargetSpans: [{ id: "t", startMills: start, endMills: start + HOUR, low, high }],
+    });
+
+    expect(text).toMatch(row);
+  });
+});
+
 describe("the chart tooltip over an insulin on board that counts an extended bolus whole", () => {
   const over = async (countedWhole: boolean) => {
     await render(GlucoseChart, {
@@ -240,6 +311,75 @@ describe("the chart over an extended bolus delivered as a temp basal", () => {
     expect(filled(container, "insulin-basal")).toBe(1);
   });
 
+  const linked = {
+    timestamp: start,
+    rate: 1,
+    scheduledRate: 1,
+    origin: BasalDeliveryOrigin.Scheduled,
+    fillColor: "insulin-basal",
+    strokeColor: "insulin-basal",
+    drawn: {
+      rate: 2.5,
+      extendedBolusRate: 1.5,
+      origin: BasalDeliveryOrigin.ExtendedBolus,
+      fillColor: "insulin-extended-bolus",
+      strokeColor: "insulin-extended-bolus",
+      countedByBolus: { treatmentId: "b", time: start + 5 * MINUTE, insulin: 5 },
+    },
+  } as const;
+  const includes = /The bolus of 5\.00U at .+ includes the insulin above the scheduled basal/;
+
+  it("draws one that a bolus counts as it draws any other", async () => {
+    const paths = (container: Element) =>
+      [...container.querySelectorAll('path[fill^="var(--insulin-"]')].map((p) => [
+        p.getAttribute("fill"),
+        p.getAttribute("d"),
+        p.getAttribute("style"),
+      ]);
+    const { container, unmount } = await draw([point]);
+    await expect.poll(() => filled(container, "insulin-extended-bolus")).toBe(1);
+    const alone = paths(container);
+    await unmount();
+
+    const second = await draw([linked]);
+    await expect.poll(() => paths(second.container)).toEqual(alone);
+  });
+
+  it("says in the details which bolus counts it, and only then", async () => {
+    const { unmount } = await draw([linked]);
+    const text = (await tooltipAtMiddle()).textContent!;
+    expect(text).toMatch(/Extended bolus:?\s*1\.5/);
+    expect(text).toMatch(includes);
+    await unmount();
+
+    await draw([point]);
+    expect((await tooltipAtMiddle()).textContent).not.toMatch(includes);
+  });
+
+  it.each([
+    [true, true, true],
+    [false, true, false],
+    [true, false, false],
+  ])(
+    "says at the marker that the basal area shows it (linked %s, basal shown %s)",
+    async (extendedPartInBasal, basalShown, said) => {
+      const legend = createLegendState();
+      if (!basalShown) legend.toggle("basal");
+      await render(GlucoseChart, {
+        ...shared(),
+        legend,
+        xDomain: range,
+        data: chartData({
+          bolusMarkers: [{ time: middle, insulin: 5, treatmentId: "b", extendedPartInBasal }],
+        }),
+      });
+
+      const text = (await tooltipAtMiddle()).textContent!;
+      expect(text).toContain("5.00U");
+      expect(text.includes("It is the same insulin.")).toBe(said);
+    }
+  );
+
   it("has no legend entry for a temp basal, nor for one no schedule splits", async () => {
     const { extendedBolusRate: _, scheduledRate: __, ...unsplit } = point;
     const { container } = await draw([
@@ -249,6 +389,94 @@ describe("the chart over an extended bolus delivered as a temp basal", () => {
 
     await expect.poll(() => filled(container, "insulin-temp-basal")).toBe(1);
     await expect.element(page.getByText("Extended bolus")).not.toBeInTheDocument();
+  });
+});
+
+describe("notes on the chart", () => {
+  const note = { id: "n", time: middle, text: "Stressed", standsAlone: true };
+  const linked = { id: "p", time: middle, text: "pizza", standsAlone: false };
+  const draw = (data: Data, props: Record<string, unknown> = {}) =>
+    render(GlucoseChart, { ...shared(), xDomain: range, data: chartData(data), ...props });
+  const marks = () => page.getByTestId("note-marker");
+
+  it("gives a mark to a note that stands alone, and none to one of a dose", async () => {
+    await draw({ notes: [note, linked], carbMarkers: [{ time: middle, carbs: 45 }] });
+
+    await expect.element(marks()).toBeVisible();
+    expect(marks().elements()).toHaveLength(1);
+  });
+
+  it("shows the text and the writer of each in the details", async () => {
+    await draw({
+      notes: [{ ...note, author: "Anna" }, linked],
+      carbMarkers: [{ time: middle, carbs: 45 }],
+    });
+
+    const text = (await tooltipAtMiddle()).textContent!;
+    expect(text).toMatch(/Note from Anna:?\s*Stressed/);
+    expect(text).toMatch(/Note:?\s*pizza/);
+    expect(text).toMatch(/45\s?g/);
+  });
+
+  it("shows no note that is not near", async () => {
+    await draw({ notes: [{ ...note, time: start }] });
+
+    expect((await tooltipAtMiddle()).textContent).not.toContain("Stressed");
+  });
+
+  it.each([-8, 0, 8])(
+    "opens the text %i px from the middle of a mark on a dense chart",
+    async (offset) => {
+      const from = start - 23 * HOUR;
+      const dense = Array.from({ length: 289 }, (_, i) => ({
+        time: from + i * 5 * MINUTE,
+        sgv: 120,
+      }));
+      await draw(
+        { notes: [note], glucoseData: dense },
+        { xDomain: { from: new Date(from), to: range.to } }
+      );
+      await expect.element(marks()).toBeVisible();
+      const box = marks().element().getBoundingClientRect();
+
+      await userEvent.hover(marks(), {
+        position: { x: box.width / 2 + offset, y: box.height / 2 },
+      });
+
+      await vi.waitFor(() => {
+        const text = document.querySelector(".lc-tooltip-root")?.textContent;
+        expect(text).toContain("Stressed");
+        expect(text).toContain("120");
+      });
+    }
+  );
+
+  it("opens the text on a mark with no reading near", async () => {
+    await draw({ notes: [note], glucoseData: [] });
+
+    await userEvent.hover(marks());
+
+    await vi.waitFor(() =>
+      expect(document.querySelector(".lc-tooltip-root")?.textContent).toContain("Stressed")
+    );
+  });
+
+  it("asks the host to open the note that is clicked", async () => {
+    const onMarkerClick = vi.fn();
+    await draw({ notes: [note] }, { onMarkerClick });
+
+    await marks().click();
+
+    expect(onMarkerClick).toHaveBeenCalledExactlyOnceWith("n");
+  });
+
+  it("prints no mark, since nobody can open its text on paper", async () => {
+    await draw({ notes: [note] }, { printing: true });
+
+    await vi.waitFor(() =>
+      expect(page.getByTestId("glucose-plot").element().querySelector("svg")).not.toBeNull()
+    );
+    await expect.element(marks()).not.toBeInTheDocument();
   });
 });
 

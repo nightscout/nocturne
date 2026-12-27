@@ -80,6 +80,25 @@ internal static class PumpDeliveryStores
                         .Order(),
                 ]);
         store
+            .Setup(r => r.GetExtendedRunningAtAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((DateTime at, CancellationToken _) =>
+                (IEnumerable<Bolus>)
+                [
+                    .. boluses
+                        .Where(b => b.BolusType is Core.Models.V4.BolusType.Square or Core.Models.V4.BolusType.Dual
+                            && b.Timestamp < at && (at - b.Timestamp).TotalMinutes < b.Duration)
+                        .OrderBy(b => b.Timestamp),
+                ]);
+        store
+            .Setup(r => r.GetExtendedStartedWithinAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((DateTime from, DateTime to, CancellationToken _) =>
+                (IEnumerable<Bolus>)
+                [
+                    .. boluses
+                        .Where(b => b.BolusType is Core.Models.V4.BolusType.Square or Core.Models.V4.BolusType.Dual && b.Timestamp >= from && b.Timestamp <= to)
+                        .OrderBy(b => b.Timestamp),
+                ]);
+        store
             .Setup(r => r.GetAsync(
                 It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(),
                 It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<BolusKind?>(),
