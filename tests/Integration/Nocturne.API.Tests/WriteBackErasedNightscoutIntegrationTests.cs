@@ -6,7 +6,7 @@ using Xunit;
 namespace Nocturne.API.Tests.Integration;
 
 /// <summary>A treatment Nocturne had sent to Nightscout, which a person deletes for good.</summary>
-public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<TNightscout>
+public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNightscout>
 {
     private async Task EraseTheOneStoredAsync()
     {
