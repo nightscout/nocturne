@@ -40,6 +40,13 @@ describe("getEntryByTreatmentId", () => {
     expect(apiClient.bolus.getAll).not.toHaveBeenCalled();
   });
 
+  it("passes over a type the caller may not read, and fails when a type cannot be read", async () => {
+    apiClient.bolus.getById.mockRejectedValue({ status: 403 });
+    apiClient.carbIntake.getById.mockRejectedValue({ status: 500 });
+
+    await expect(find()).rejects.toMatchObject({ status: 500 });
+  });
+
   it("answers null when no type has the record", async () => {
     await expect(find()).resolves.toBeNull();
   });
@@ -84,6 +91,18 @@ describe("getEntryByTreatmentId", () => {
       apiClient.deviceEvent.getAll.mockRejectedValue({ status: 403 });
 
       await expect(find("c1")).resolves.toMatchObject({ correlated: [{}, {}] });
+    });
+
+    it("sends a session that expires before the group is read to sign in", async () => {
+      apiClient.note.getAll.mockRejectedValue({ status: 401 });
+
+      await expect(find("b1")).rejects.toMatchObject({ status: 302 });
+    });
+
+    it("fails when a full page may have left a part out", async () => {
+      apiClient.bolus.getAll.mockResolvedValue({ data: Array(1000).fill({ id: "x", mills }) });
+
+      await expect(find("b1")).rejects.toThrow("Too many records");
     });
 
     it("fails when another part cannot be read, rather than showing the meal without it", async () => {

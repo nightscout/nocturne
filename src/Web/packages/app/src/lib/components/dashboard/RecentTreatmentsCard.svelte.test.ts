@@ -4,6 +4,11 @@ import { describe, expect, it, vi } from "vitest";
 
 import type { RealtimeStore } from "#lib/stores/realtime-store.svelte.js";
 import { awaitFirstReads, setListRead } from "#lib/test-stubs/test-realtime-store.js";
+const lookup = vi.hoisted(() => vi.fn());
+vi.mock("#lib/api/entries.remote.js", () => ({ getEntryByTreatmentId: lookup }));
+vi.mock("#lib/api/fresh-query.js", () => ({ fresh: async <T>(value: T) => value }));
+
+import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import Harness from "./RecentTreatmentsCardHarness.test.svelte";
 
 const FAILED = "Could not load the recent entries.";
@@ -34,6 +39,22 @@ describe("RecentTreatmentsCard", () => {
     const dialog = page.getByRole("dialog");
     await expect.element(dialog.getByLabelText("Units (U)")).toHaveValue(18);
     await expect.element(dialog.getByLabelText("Insulin (U)")).toHaveValue(4);
+  });
+
+  it("reads the group of a clicked bolus from the server while the injections are unread", async () => {
+    const at = { mills: Date.now() - 60_000, correlationId: "meal" };
+    const bolus = { id: "b1", insulin: 4, ...at };
+    lookup.mockReturnValue(
+      remoteQuery(() => ({
+        entry: { kind: "bolus", data: bolus },
+        correlated: [{ kind: "basalInjection", data: { id: "i1", units: 18, ...at } }],
+      }))
+    );
+    await render(Harness, { boluses: [bolus], failed: "basalInjections" });
+
+    await page.getByRole("button", { name: /Insulin/ }).click();
+
+    await expect.element(page.getByRole("dialog").getByLabelText("Units (U)")).toHaveValue(18);
   });
 
   it.each([

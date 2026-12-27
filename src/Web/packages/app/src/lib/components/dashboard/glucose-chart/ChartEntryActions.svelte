@@ -1,10 +1,8 @@
 <script lang="ts">
-  import { toast } from "svelte-sonner";
   import { lazyComponent } from "#lib/utils/lazy-component.svelte.js";
   import type { EntryRecord } from "#lib/constants/entry-categories.js";
   import { getRealtimeStore } from "#lib/stores/realtime-store.svelte.js";
-  import { getEntryByTreatmentId } from "#lib/api/entries.remote.js";
-  import { fresh } from "#lib/api/fresh-query.js";
+  import { loadEntryGroup, type EntryGroup } from "#lib/components/entries/entry-group.js";
   import { canLogEvents } from "#lib/components/entries/can-log-events.js";
   import type { PointInspection } from "./engine/point-inspection.svelte";
   import PointActionsDialog from "./dialogs/PointActionsDialog.svelte";
@@ -49,7 +47,7 @@
     if (inspection?.activeDialog === "picker") inspection.close();
   }
 
-  function openEditor(entry: EntryRecord, correlated = realtimeStore.findCorrelatedEntries(entry)) {
+  function openEditor({ entry, correlated }: EntryGroup) {
     closeActions();
     editEntry = entry;
     newEntryMills = undefined;
@@ -57,7 +55,22 @@
     entryEditDialog.open = true;
   }
 
+  /** Counts what the person opened, so that a late answer does not replace a newer dialog. */
+  let opened = 0;
+
+  async function load(entry: Parameters<typeof loadEntryGroup>[1]): Promise<EntryGroup | null> {
+    const nth = ++opened;
+    const group = await loadEntryGroup(realtimeStore, entry);
+    return nth === opened ? group : null;
+  }
+
+  async function edit(entry: EntryRecord) {
+    const group = await load(entry);
+    if (group) openEditor(group);
+  }
+
   function openNewEntry() {
+    opened++;
     const at = pointTime?.getTime();
     closeActions();
     editEntry = null;
@@ -79,33 +92,17 @@
    */
   export async function editTreatment(treatmentId: string): Promise<void> {
     const held = realtimeStore.findEntryByTreatmentId(treatmentId);
-    let found: { entry: EntryRecord; correlated?: EntryRecord[] } | null = held
-      ? { entry: held }
-      : null;
+    const group = await load(held ?? { treatmentId });
+    if (!group) return;
 
-    if (!found) {
-      try {
-        found = await fresh(getEntryByTreatmentId({ treatmentId }));
-      } catch (err) {
-        console.error("Failed to load an entry:", err);
-        toast.error("Could not load this entry. Try again.");
-        return;
-      }
-    }
-
-    if (!found) {
-      console.warn(`[ChartEntryActions] No entry found for treatmentId: ${treatmentId}`);
-      return;
-    }
-
-    const { entry, correlated } = found;
+    const { entry } = group;
     const time = new Date(entry.data.mills ?? 0);
-    const nearby = findNearby(time);
+    const others = findNearby(time).filter(({ data }) => data.id !== entry.data.id);
 
-    if (nearby.length <= 1) {
-      openEditor(entry, correlated);
+    if (others.length === 0) {
+      openEditor(group);
     } else {
-      markerPick = { time, entries: nearby };
+      markerPick = { time, entries: [entry, ...others] };
     }
   }
 </script>
@@ -121,7 +118,7 @@
     markerPick = null;
     inspection?.selectDialog(type);
   }}
-  onEdit={(entry) => openEditor(entry)}
+  onEdit={edit}
   onLog={openNewEntry}
   onClose={closeActions}
 />

@@ -12,6 +12,8 @@ const GROUP_REACH_MS = 12 * 60 * 60 * 1000;
 /** The most records of one kind that the look reads. */
 const GROUP_READ_LIMIT = 1000;
 
+const NOT_THIS_KIND: readonly (number | undefined)[] = [403, 404];
+
 type Page<T> = Promise<{ data?: T[] }>;
 
 /** How the API serves each kind: one record by its id, and those of a period. */
@@ -46,8 +48,8 @@ function readers({ apiClient }: App.Locals) {
 
 /**
  * Look up a v4 entry record by treatmentId, trying each entity type sequentially, and the records
- * of its group with it. Returns null if no collection holds the record. Rejects when the group
- * cannot be read: a person who does not see a dose of it can record that dose again.
+ * of its group with it. Returns null if no collection holds the record. Rejects when the record or
+ * its whole group cannot be read.
  */
 export const getEntryByTreatmentId = query(
   treatmentIdSchema,
@@ -61,10 +63,11 @@ export const getEntryByTreatmentId = query(
         entry = await byId(treatmentId);
       } catch (err) {
         if (errorStatus(err) === 401) locals.answerUnauthorizedQuery();
-        // A 404 or other error means this type did not match, so try the next one.
-        continue;
+        // Another kind can hold the id: this one has none, or the caller may not read it.
+        if (NOT_THIS_KIND.includes(errorStatus(err))) continue;
+        throw err;
       }
-      if (entry.data?.id) return { entry, correlated: await groupOf(entry, kinds) };
+      if (entry.data?.id) return { entry, correlated: await groupOf(entry, kinds, locals) };
     }
 
     return null;
@@ -73,7 +76,8 @@ export const getEntryByTreatmentId = query(
 
 async function groupOf(
   { data: { id, correlationId, mills } }: EntryRecord,
-  kinds: ReturnType<typeof readers>
+  kinds: ReturnType<typeof readers>,
+  locals: App.Locals
 ): Promise<EntryRecord[]> {
   if (!correlationId || mills === undefined) return [];
   const from = new Date(mills - GROUP_REACH_MS).toISOString();
@@ -81,11 +85,15 @@ async function groupOf(
   const read = await Promise.all(
     kinds.map(({ between }) =>
       between(from, to).catch((err: unknown) => {
+        if (errorStatus(err) === 401) locals.answerUnauthorizedQuery();
         // The caller may not read this kind.
         if (errorStatus(err) === 403) return [];
         throw err;
       })
     )
   );
+  if (read.some((page) => page.length >= GROUP_READ_LIMIT)) {
+    throw new Error("Too many records near the entry to find all of its group");
+  }
   return read.flat().filter(({ data }) => data.correlationId === correlationId && data.id !== id);
 }

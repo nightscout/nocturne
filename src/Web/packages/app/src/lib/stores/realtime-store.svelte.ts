@@ -17,6 +17,7 @@ import {
   type StorageAction,
 } from "./window-list.svelte";
 import {
+  DAY_MS,
   initialReadWindows,
   initialReadsClock,
   initialReadsStash,
@@ -222,6 +223,16 @@ type StoreLists = ReturnType<typeof createLists>;
 
 /** The lists that know which period a missed read left open. */
 export type RowList = keyof StoreLists;
+
+/** The lists of the kinds an entry can be of. */
+const ENTRY_LISTS = [
+  "boluses",
+  "carbIntakes",
+  "bgChecks",
+  "notes",
+  "deviceEvents",
+  "basalInjections",
+] as const satisfies RowList[];
 
 /** The list a native record broadcast lands in, by its `recordType`; the store holds no other. */
 const RECORD_TYPE_LISTS: Partial<Record<string, Exclude<keyof StoreLists, "glucose">>> = {
@@ -882,18 +893,7 @@ export class RealtimeStore {
         answerOf("tracker definitions", trackersClient().getDefinitions(), []),
         answerOf("active trackers", trackersClient().getActiveInstances(), []),
         this.readNotifications(),
-        Promise.all(
-          (
-            [
-              "boluses",
-              "carbIntakes",
-              "bgChecks",
-              "notes",
-              "deviceEvents",
-              "basalInjections",
-            ] as const
-          ).map((list) => this.lists[list].read(now))
-        ),
+        Promise.all(ENTRY_LISTS.map((list) => this.lists[list].read(now))),
       ]);
       this.websocketClient.prefetchTicket();
       releaseInitialReads();
@@ -1526,6 +1526,19 @@ export class RealtimeStore {
     if (injection) return { kind: "basalInjection", data: injection };
 
     return undefined;
+  }
+
+  /**
+   * Whether {@link findCorrelatedEntries} can answer all of a record's group. A list may lack a part
+   * that is over a day old, since an edit of it drops it, and a part that a failed read missed.
+   */
+  holdsGroupOf({ data: { correlationId, mills = 0 } }: EntryRecord): boolean {
+    if (!correlationId) return true;
+    return (
+      mills > this.now - DAY_MS &&
+      !this.awaitsFirstRead(...ENTRY_LISTS) &&
+      !this.lacksRowsSince(mills - 1, ...ENTRY_LISTS)
+    );
   }
 
   /**

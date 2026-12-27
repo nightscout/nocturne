@@ -114,6 +114,7 @@ vi.mock("#lib/stores/alarm-state.svelte.js", async (importOriginal) => ({
 
 import { toast } from "svelte-sonner";
 import { RealtimeStore } from "./realtime-store.svelte";
+import { setListRead } from "#lib/test-stubs/test-realtime-store.js";
 
 const NOW = Date.parse("2026-10-20T12:00:00Z");
 const MINUTE = 60_000;
@@ -563,6 +564,28 @@ describe("the treatments behind a marker of the chart", () => {
     expect(partsWith("c1")).toEqual([carbs, bolus, injection]);
     expect(partsWith("i1")).toEqual([injection, bolus, carbs]);
     expect(partsWith("m1")).toEqual([injection, bolus, carbs]);
+  });
+
+  it("are held as a whole only for a day, and only while every list is read", async () => {
+    const store = await openPage();
+    const bolus = (minutesAgo: number, correlationId?: string) =>
+      ({
+        kind: "bolus",
+        data: { id: "b1", correlationId, mills: NOW - minutesAgo * MINUTE },
+      }) as const;
+
+    expect(store.holdsGroupOf(bolus(10, "meal"))).toBe(true);
+    expect(store.holdsGroupOf(bolus(25 * 60, "meal"))).toBe(false);
+    expect(store.holdsGroupOf(bolus(25 * 60))).toBe(true);
+
+    setListRead(store, "basalInjections", "failed", { fromMs: 0, toMs: NOW - 10 * MINUTE });
+    expect(store.holdsGroupOf(bolus(10, "meal"))).toBe(false);
+    expect(store.holdsGroupOf(bolus(9, "meal"))).toBe(true);
+
+    setListRead(store, "basalInjections", "loaded");
+    store.readsLiveData = () => true;
+    store.isReady = false;
+    expect(store.holdsGroupOf(bolus(10, "meal"))).toBe(false);
   });
 
   it("are listed as recent for a day", async () => {

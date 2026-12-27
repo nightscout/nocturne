@@ -26,6 +26,8 @@ vi.mock("#lib/api/fresh-query.js", () => ({
   fresh: async <T>(value: T) => value,
 }));
 
+import { setListRead } from "#lib/test-stubs/test-realtime-store.js";
+import type { RealtimeStore } from "#lib/stores/realtime-store.svelte.js";
 import Harness from "./ChartEntryActionsHarness.test.svelte";
 
 describe("ChartEntryActions", () => {
@@ -41,16 +43,25 @@ describe("ChartEntryActions", () => {
     const injection = { kind: "basalInjection" as const, data: { id: "i1", units: 18, ...at } };
     const meal: EntryRecord[] = [bolus, carbs, injection];
 
-    async function click(id: string, held: boolean) {
+    async function click(
+      id: string,
+      held: boolean,
+      {
+        prepare = () => {},
+        nearby = [],
+      }: { prepare?: (store: RealtimeStore) => void; nearby?: EntryRecord[] } = {}
+    ) {
       let editTreatment!: (id: string) => Promise<void>;
       await render(Harness, {
         props: {
-          findNearby: () => [],
+          findNearby: () => nearby,
           onready: (edit) => (editTreatment = edit),
           onstore: (store) => {
             store.boluses = held ? [bolus.data] : [];
             store.carbIntakes = held ? [carbs.data] : [];
             store.basalInjections = held ? [injection.data] : [];
+            setListRead(store, "basalInjections", "loaded");
+            prepare(store);
           },
         },
       });
@@ -82,6 +93,72 @@ describe("ChartEntryActions", () => {
 
       await expectWholeMeal();
       expect(lookup).toHaveBeenCalledWith({ treatmentId: id });
+    });
+
+    const served = (entry: EntryRecord) =>
+      lookup.mockReturnValue(
+        remoteQuery(() => ({ entry, correlated: meal.filter((part) => part !== entry) }))
+      );
+    const injectionsUnread = (store: RealtimeStore) => {
+      store.basalInjections = [];
+      setListRead(store, "basalInjections", "failed");
+    };
+
+    it("opens all of it from the server while the store's read of the injections failed", async () => {
+      served(bolus);
+
+      await click("b1", true, { prepare: injectionsUnread });
+
+      await expectWholeMeal();
+    });
+
+    it("opens all of it for a pick from the list too, while that read failed", async () => {
+      served(bolus);
+      await click("b1", true, { prepare: injectionsUnread, nearby: [bolus, carbs] });
+      lookup.mockClear();
+
+      await page
+        .getByRole("dialog")
+        .getByRole("button", { name: /Insulin/ })
+        .click();
+
+      await expectWholeMeal();
+      expect(lookup).toHaveBeenCalledOnce();
+    });
+
+    it("lists the clicked injection beside the parts the store holds", async () => {
+      served(injection);
+
+      await click("i1", true, { prepare: injectionsUnread, nearby: [bolus, carbs] });
+
+      const pick = page.getByRole("dialog").getByRole("button", { name: /Long-acting/ });
+      await expect.element(pick).toBeVisible();
+    });
+
+    it("drops a late answer once another entry was opened", async () => {
+      let answer!: (group: unknown) => void;
+      lookup.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+      let editTreatment!: (id: string) => Promise<void>;
+      await render(Harness, {
+        props: {
+          findNearby: () => [],
+          onready: (edit) => (editTreatment = edit),
+          onstore: (store) => {
+            store.boluses = [{ id: "b9", insulin: 9, mills: time.getTime() }];
+            store.carbIntakes = [];
+            store.basalInjections = [];
+          },
+        },
+      });
+      await vi.waitFor(() => expect(editTreatment).toBeDefined());
+
+      const late = editTreatment("b1");
+      await editTreatment("b9");
+      answer({ entry: bolus, correlated: [] });
+      await late;
+
+      const insulin = page.getByRole("dialog").getByLabelText("Insulin (U)");
+      await expect.element(insulin).toHaveValue(9);
     });
 
     it("says so, and opens nothing, when the meal cannot be read", async () => {

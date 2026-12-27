@@ -21,6 +21,7 @@
   } from "#lib/components/shared/index.js";
   import { time } from "#lib/utils/formatting.js";
   import { entryDetails, entryLabel } from "#lib/utils/entry-summary.svelte.js";
+  import { loadEntryGroup } from "#lib/components/entries/entry-group.js";
   import { getRealtimeStore } from "#lib/stores/realtime-store.svelte.js";
   import { DAY_MS } from "#lib/stores/initial-reads.js";
 
@@ -75,9 +76,14 @@
     () => import("#lib/components/entries/EntryEditDialog.svelte")
   );
 
-  function handleEntryClick(entry: EntryRecord) {
-    selectedEntry = entry;
-    correlatedRecords = realtimeStore.findCorrelatedEntries(entry);
+  let clicks = 0;
+
+  async function handleEntryClick(clicked: EntryRecord) {
+    const nth = ++clicks;
+    const group = await loadEntryGroup(realtimeStore, clicked);
+    if (!group || nth !== clicks) return;
+    selectedEntry = group.entry;
+    correlatedRecords = group.correlated;
     entryEditDialog.open = true;
   }
 </script>
