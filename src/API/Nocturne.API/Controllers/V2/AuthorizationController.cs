@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Mvc;
 using Nocturne.API.Attributes;
 using Nocturne.API.Authorization;
 using Nocturne.API.Extensions;
+using Nocturne.API.Helpers;
 using OpenApi.Remote.Attributes;
 using Nocturne.Core.Contracts.Identity;
 using Nocturne.Core.Models;
@@ -233,7 +234,7 @@ public class AuthorizationController : ControllerBase
     [ErrorEnvelope]
     public async Task<ActionResult<Subject>> UpdateSubject([FromBody] Subject subject)
     {
-        _logger.LogDebug("Update subject requested: {Id}", subject.Id);
+        _logger.LogDebug("Update subject requested: {Id}", LogText.Sanitize(subject.Id));
 
         if (await HttpContext.IsCallerInactiveAsync(HttpContext.RequestAborted))
         {
@@ -255,7 +256,7 @@ public class AuthorizationController : ControllerBase
 
         if (updatedSubject == null)
         {
-            _logger.LogDebug("Subject not found for update: {Id}", subject.Id);
+            _logger.LogDebug("Subject not found for update: {Id}", LogText.Sanitize(subject.Id));
             return NotFound();
         }
 
@@ -279,11 +280,11 @@ public class AuthorizationController : ControllerBase
     [ErrorEnvelope]
     public async Task<IActionResult> DeleteSubject(string id)
     {
-        _logger.LogDebug("Delete subject requested: {Id}", id);
+        _logger.LogDebug("Delete subject requested: {Id}", LogText.Sanitize(id));
 
         var deleted = await _authorizationService.DeleteSubjectAsync(id);
 
-        _logger.LogDebug("Delete subject {Id}: {Deleted}", id, deleted);
+        _logger.LogDebug("Delete subject found one: {Deleted}", deleted);
         return Ok(new { });
     }
 
@@ -376,7 +377,7 @@ public class AuthorizationController : ControllerBase
             return Challenge();
         }
 
-        _logger.LogDebug("Update role requested: {Id}", role.Id);
+        _logger.LogDebug("Update role requested: {Id}", LogText.Sanitize(role.Id));
 
         if (ReservedRoleName(role) is { } refused)
         {
@@ -392,7 +393,7 @@ public class AuthorizationController : ControllerBase
 
         if (updatedRole == null)
         {
-            _logger.LogDebug("Role not found for update: {Id}", role.Id);
+            _logger.LogDebug("Role not found for update: {Id}", LogText.Sanitize(role.Id));
             return NotFound();
         }
 
@@ -416,11 +417,11 @@ public class AuthorizationController : ControllerBase
     [ErrorEnvelope]
     public async Task<IActionResult> DeleteRole(string id)
     {
-        _logger.LogDebug("Delete role requested: {Id}", id);
+        _logger.LogDebug("Delete role requested: {Id}", LogText.Sanitize(id));
 
         var deleted = await _authorizationService.DeleteRoleAsync(id);
 
-        _logger.LogDebug("Delete role {Id}: {Deleted}", id, deleted);
+        _logger.LogDebug("Delete role found one: {Deleted}", deleted);
         return Ok(new { });
     }
 
