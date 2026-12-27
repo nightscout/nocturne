@@ -31,6 +31,9 @@ internal interface ITreatmentStore
     /// <inheritdoc cref="ITreatmentService.GetTreatmentToEditAsync"/>
     Task<Treatment?> GetToEditAsync(string id, CancellationToken ct = default);
 
+    /// <summary>The intake held in place of the food log <paramref name="id"/> was served as, as a treatment, for <see cref="ITreatmentService.EditHeldFoodLogAsync"/> alone.</summary>
+    Task<Treatment?> GetHeldFoodLogAsync(string id, CancellationToken ct = default);
+
     /// <summary>
     /// The upload stored under <paramref name="legacyId"/> as a dose and an exercise, a fingerstick or another event beside
     /// it, or null when it is stored as one of the two.

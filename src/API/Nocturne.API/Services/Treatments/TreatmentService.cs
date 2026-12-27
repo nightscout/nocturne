@@ -1093,9 +1093,11 @@ internal class TreatmentService : ITreatmentService
     {
         Treatment? merged = null;
         using var telling = _telling?.ByTheWriter();
+        Treatment? held = null;
         var began = BeginAnnouncedWrite();
         var existing = await RefusingAsync(() => merged, () => _store.EditAsync(id, async (stored, ct) =>
         {
+            var before = stored.ShallowCopy();
             // A client restates the type it reads, which is that of the dose alone when the upload is an exercise too.
             var eventType = stored.EventType;
             ApplyJsonPatch(stored, patchData, _processing);
@@ -1103,8 +1105,15 @@ internal class TreatmentService : ITreatmentService
             if (JsonMergePatch.NamesOf(patchData).Any(name => name is "carbs" or "fat" or "protein"))
                 stored.UnreadDoses &= ~UnreadDoses.Carbs;
             merged = stored;
-            (await _decomposer.EditBatchAsync([stored], WriteOrigin.Live, ct: ct)).ThrowIfRejected(0);
-            return new TreatmentEdit(stored);
+            var written = await _decomposer.EditBatchAsync([stored], WriteOrigin.Live, ct: ct);
+            written.ThrowIfRejected(0);
+            if (written.HeldFoodLogs.Count == 0)
+                return new TreatmentEdit(stored);
+
+            // Reads serve the food log no more, and no client is to be told what it holds now.
+            before.IsValid = false;
+            held = before;
+            return new TreatmentEdit(before);
         }, TreatmentWriteMode.Patch, cancellationToken));
         if (existing is null) return null;
 
@@ -1113,7 +1122,7 @@ internal class TreatmentService : ITreatmentService
         // every pushed record, so the response and the event carry the record as reads serve it.
         // The upsert key is a stored legacy id, so it resolves exactly, with no hash scan.
         // Uncancellable, since the edit has committed.
-        var served = await _store.GetByIdAsync(existing.Id ?? id, CancellationToken.None);
+        var served = held ?? await _store.GetByIdAsync(existing.Id ?? id, CancellationToken.None);
         if (served is null)
         {
             _logger.LogWarning("Patched treatment {Id} did not read back under its upsert key", id);
@@ -1126,6 +1135,36 @@ internal class TreatmentService : ITreatmentService
             await RecordRejectedAsync([TreatmentRefusal.ChangedInPart(_logger, merged, lost)]);
 
         return served;
+    }
+
+    /// <inheritdoc />
+    public async Task EditHeldFoodLogAsync(
+        string id, Treatment? treatment, JsonElement patchData, CancellationToken cancellationToken = default)
+    {
+        if (await _store.GetHeldFoodLogAsync(id, cancellationToken) is not { } edited)
+            return;
+
+        if (treatment is null)
+            ApplyJsonPatch(edited, patchData, _processing);
+        else
+            edited = treatment;
+        if (edited.Carbs is null)
+            return;
+
+        // To the client the treatment is deleted, so nothing it adds beside the carbs is stored.
+        var carbs = new Treatment
+        {
+            Id = id,
+            EventType = TreatmentTypes.CarbCorrection,
+            Mills = edited.Mills,
+            UtcOffset = edited.UtcOffset,
+            Carbs = edited.Carbs,
+            Fat = edited.Fat,
+            Protein = edited.Protein,
+            CarbTime = edited.CarbTime,
+            AbsorptionTime = edited.AbsorptionTime,
+        };
+        await CreateAsync([carbs], splitPreBolus: false, WriteOrigin.Live, TreatmentWriteMode.Edit, cancellationToken);
     }
 
     /// <inheritdoc />
