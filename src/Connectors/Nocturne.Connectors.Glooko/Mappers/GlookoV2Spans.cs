@@ -1,7 +1,9 @@
 using System.Globalization;
 using Microsoft.Extensions.Logging;
+using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Connectors.Glooko.Models;
+using Nocturne.Core.Models.Connectors;
 
 namespace Nocturne.Connectors.Glooko.Mappers;
 
@@ -23,8 +25,13 @@ internal sealed record GlookoV2Span<T>(T Record, DateTime Raw, DateTime Start, D
 /// </param>
 /// <param name="Replaced">The raw starts that a deleted record and one live record have.</param>
 /// <param name="Skipped">How many live records could not be read.</param>
+/// <param name="Times">
+///     Each live record with no time that can be read, as unread, and each other record that has a guid, as read: only a
+///     guid tells that a later record is the same one with its time corrected.
+/// </param>
 internal sealed record GlookoV2SpanFeed<T>(
-    IReadOnlyList<GlookoV2Span<T>> Spans, IReadOnlyList<DateTime> Deleted, IReadOnlyList<DateTime> Replaced, int Skipped);
+    IReadOnlyList<GlookoV2Span<T>> Spans, IReadOnlyList<DateTime> Deleted, IReadOnlyList<DateTime> Replaced, int Skipped,
+    IReadOnlyList<FeedRecord> Times);
 
 /// <summary>
 ///     Reads the times of a V2 basal feed. Glooko sends the pump's wall clock with no zone, so when the clocks go back
@@ -62,13 +69,20 @@ internal sealed class GlookoV2Spans(string connectorSource, GlookoTimeMapper tim
         where T : class, IGlookoV2Span
     {
         if (records is null)
-            return new GlookoV2SpanFeed<T>([], [], [], 0);
+            return new GlookoV2SpanFeed<T>([], [], [], 0, []);
 
         var timed = new List<(T Record, DateTime Raw, DateTime Clock)>();
         var deleted = new HashSet<DateTime>();
+        var times = new List<FeedRecord>();
         var skipped = records.Count(record => record is null);
         foreach (var record in ConnectorFaults.NonNullRecords(records, logger, connectorSource, recordType))
         {
+            var isTimed = TimesOf(record) is not null;
+            if (!string.IsNullOrEmpty(record.Guid))
+                times.Add(new FeedRecord(UnreadRecord.KeyOf(recordType, record.Guid), At: null, IsUnread: !isTimed && record.SoftDeleted != true));
+            else if (!isTimed && record.SoftDeleted != true)
+                times.Add(new FeedRecord(UnreadRecord.KeyOf(recordType, UnreadRecord.DigestOf(record.Timestamp ?? "")), At: null, IsUnread: true));
+
             if (record.SoftDeleted == true)
             {
                 if (TimesOf(record) is var (gone, goneClock) && !timeMapper.BasalCameTwice(gone, goneClock))
@@ -90,7 +104,7 @@ internal sealed class GlookoV2Spans(string connectorSource, GlookoTimeMapper tim
 
         var live = timed.ToLookup(span => span.Raw);
         return new GlookoV2SpanFeed<T>(
-            Place(timed), [.. deleted.Where(raw => !live.Contains(raw))], [.. deleted.Where(raw => live[raw].Count() == 1)], skipped);
+            Place(timed), [.. deleted.Where(raw => !live.Contains(raw))], [.. deleted.Where(raw => live[raw].Count() == 1)], skipped, times);
     }
 
     private List<GlookoV2Span<T>> Place<T>(List<(T Record, DateTime Raw, DateTime Clock)> timed) where T : class, IGlookoV2Span

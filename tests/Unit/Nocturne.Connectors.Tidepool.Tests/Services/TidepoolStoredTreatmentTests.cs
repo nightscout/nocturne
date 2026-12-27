@@ -10,6 +10,7 @@ using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Core.Services;
 using Nocturne.Connectors.Tidepool.Configurations;
 using Nocturne.Connectors.Tidepool.Services;
+using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.V4;
 using Nocturne.Tests.Shared.Connectors;
 using Xunit;
@@ -70,6 +71,39 @@ public class TidepoolStoredTreatmentTests
         await SyncAsync([Bolus(later)], []);
 
         Boluses.Should().ContainSingle().Which.Insulin.Should().Be(insulin);
+    }
+
+    [Theory]
+    [InlineData("\"expectedNormal\": 5")]
+    [InlineData("\"normal\": -1")]
+    public async Task ABolusWithNoAmountStandsUntilASyncReadsOne(string amounts)
+    {
+        await SyncAsync([Bolus(amounts)], []);
+
+        _last.DosesUnreadable.Should().Be(1);
+        Boluses.Should().BeEmpty();
+        var standing = _store.Unread.Standing.Values.Should().ContainSingle().Subject;
+        (standing.Kind, standing.Key, standing.At).Should().Be(
+            (UnreadRecordKind.Insulin, "bolus:b1", new DateTime(2026, 3, 1, 12, 0, 0, DateTimeKind.Utc)));
+
+        await SyncAsync([Bolus("\"normal\": 0")], [], SyncDataType.CarbIntake);
+        _store.Unread.Standing.Should().ContainSingle("a sync without boluses reads none");
+
+        await SyncAsync([Bolus("\"normal\": 0")], []);
+        _last.DosesUnreadable.Should().Be(0);
+        _store.Unread.Standing.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("\"normal\": 2", 1)]
+    [InlineData("\"extended\": 2", 1)]
+    [InlineData("\"normal\": 0", 0)]
+    public async Task ABolusWithNoTimeIsReportedWhenItGaveInsulin(string amounts, int reported)
+    {
+        await SyncAsync([$$"""{ "id": "b1", "type": "bolus", {{amounts}} }"""], []);
+
+        _last.DosesUnreadable.Should().Be(reported);
+        Boluses.Should().BeEmpty();
     }
 
     [Fact]
@@ -469,7 +503,7 @@ public class TidepoolStoredTreatmentTests
             var bounds = query.TrimStart('?').Split('&').Select(part => part.Split('=', 2)).ToDictionary(part => part[0], part => part[1]);
             DateTimeOffset? Bound(string name) => bounds.TryGetValue(name, out var at) ? DateTimeOffset.Parse(at, CultureInfo.InvariantCulture) : null;
             return new JsonArray([.. JsonNode.Parse(records)!.AsArray()
-                .Where(record => (DateTimeOffset)record!["time"]! is var at && !(at < Bound("startDate")) && !(at > Bound("endDate")))
+                .Where(record => (DateTimeOffset?)record!["time"] is var at && !(at < Bound("startDate")) && !(at > Bound("endDate")))
                 .Select(record => record!.DeepClone())]).ToJsonString();
         }
 

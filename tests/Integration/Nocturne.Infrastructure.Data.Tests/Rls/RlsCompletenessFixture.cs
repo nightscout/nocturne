@@ -21,6 +21,8 @@ namespace Nocturne.Infrastructure.Data.Tests.Rls;
 /// </summary>
 public class RlsCompletenessFixture() : MigratedDatabase("rls_completeness")
 {
+    private const long MaxMegabytes = 100;
+
     /// <summary>
     /// Tables the suites in this collection expect the live database to have policied, cascaded
     /// and forced. Deliberately NOT <see cref="ShareRlsPolicy.TenantScopedTableNames"/>: that
@@ -50,20 +52,37 @@ public class RlsCompletenessFixture() : MigratedDatabase("rls_completeness")
             .ToList();
     }
 
-    public async Task<NpgsqlConnection> OpenAppConnectionAsync()
+    /// <summary>
+    /// Fails the run when the tests of the collection left more in the database than a schema and small seeds.
+    /// </summary>
+    public override async Task DisposeAsync()
     {
-        var conn = new NpgsqlConnection(AppConnectionString);
-        await conn.OpenAsync();
-        return conn;
-    }
+        long megabytes = 0;
+        try
+        {
+            if (TenantScopedTableNames.Count > 0)
+            {
+                await using var conn = await OpenMigratorConnectionAsync();
+                megabytes = await conn.ScalarAsync<long>("SELECT pg_database_size(current_database()) / 1048576");
+            }
+        }
+        finally
+        {
+            await base.DisposeAsync();
+        }
 
-    public async Task<NpgsqlConnection> OpenMigratorConnectionAsync()
-    {
-        var conn = new NpgsqlConnection(MigratorConnectionString);
-        await conn.OpenAsync();
-        return conn;
+        if (megabytes > MaxMegabytes)
+        {
+            throw new BulkRowsLeftInSharedDatabaseException(
+                $"The database that the \"RLS completeness\" collection shares ended at {megabytes} MB, over its limit of "
+                + $"{MaxMegabytes} MB. A test class that seeds rows in bulk derives from {nameof(MigratedDatabase)} "
+                + "instead of joining the collection.");
+        }
     }
 }
+
+/// <summary>A type of its own because xUnit prints the type of a cleanup failure, and not its message.</summary>
+public sealed class BulkRowsLeftInSharedDatabaseException(string message) : Exception(message);
 
 [CollectionDefinition("RLS completeness")]
 public class RlsCompletenessCollection : ICollectionFixture<RlsCompletenessFixture>
