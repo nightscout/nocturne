@@ -63,11 +63,11 @@ internal sealed class PumpModeFolder(IPumpSnapshotRepository pumpSnapshots, ISta
     /// <returns>The spans as folded.</returns>
     public async Task<SpanState> FoldAndWriteAsync(
         IReadOnlyCollection<PumpSnapshot> written, WriteOrigin origin, CancellationToken ct,
-        DateTime? storedBy = null, bool moveEndsWithStarts = false, PumpFoldSpans? rebuilt = null)
+        DateTime? storedBy = null, bool moveEndsWithStarts = false, PumpFoldSpans? rebuilt = null, bool storedBefore = false)
     {
         var owners = new Dictionary<StateSpan, Guid>(ReferenceEqualityComparer.Instance);
         var spans = new SpanState(await SpansAroundAsync(written, ct));
-        await FoldAsync(written, spans, owners, ct, storedBy, moveEndsWithStarts);
+        await FoldAsync(written, spans, owners, ct, storedBy, moveEndsWithStarts, storedBefore);
         if (rebuilt is { } which)
             await stateSpans.WriteRefoldedPumpModeSpansAsync(spans.Changed, spans.Opened, origin, which, ct);
         else
@@ -103,7 +103,9 @@ internal sealed class PumpModeFolder(IPumpSnapshotRepository pumpSnapshots, ISta
     /// <para>Given <paramref name="storedBy"/>, only the snapshots stored by then are priors or successors: stored
     /// snapshots folded again are judged against the prior their first fold had, as a snapshot stored after
     /// them was not there. A live batch reads every stored snapshot, since one sent again keeps the time it
-    /// was first stored, which says nothing of what it is folded against now.</para>
+    /// was first stored, which says nothing of what it is folded against now. So does a stored snapshot folded again because
+    /// a record around it went, which <paramref name="storedBefore"/> says no writer sent now
+    /// (<see cref="StateSpan.OpenedFromRecordAt"/>).</para>
     /// <para>An unchanged snapshot is folded too: its spans may not have been written when it was, since the
     /// snapshots and the spans commit separately. The already-folded guards in
     /// <see cref="PumpSuspensionFold"/> and <see cref="FoldPumpMode"/> make a second fold write nothing. They
@@ -113,7 +115,7 @@ internal sealed class PumpModeFolder(IPumpSnapshotRepository pumpSnapshots, ISta
     /// </remarks>
     public async Task FoldAsync(
         IEnumerable<PumpSnapshot> stored, SpanState spans, Dictionary<StateSpan, Guid> owners, CancellationToken ct,
-        DateTime? storedBy = null, bool moveEndsWithStarts = false)
+        DateTime? storedBy = null, bool moveEndsWithStarts = false, bool storedBefore = false)
     {
         var batch = stored.ToList();
         if (batch.Count == 0)
@@ -194,7 +196,7 @@ internal sealed class PumpModeFolder(IPumpSnapshotRepository pumpSnapshots, ISta
         foreach (var fold in folds)
         {
             var owner = fold.Owner.CorrelationId ?? Guid.Empty;
-            DateTime? storedAt = storedBy is null && ids.Contains(fold.Pump.Id) ? null : fold.Pump.Timestamp;
+            DateTime? storedAt = storedBy is null && !storedBefore && ids.Contains(fold.Pump.Id) ? null : fold.Pump.Timestamp;
             if (fold.Suspension is not null)
             {
                 var folded = suspensionFold.Fold(fold.Suspension);

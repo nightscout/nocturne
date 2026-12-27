@@ -598,7 +598,10 @@ public partial class PumpSuspensionCorrectionIntegrationTests
         var suspend = PumpEvent("Pump Suspend", now.AddHours(-2));
         await SendAsync(suspend);
         await EditOnlySuspensionAsync(new { startMills = Mills(now.AddHours(-30)) });
-        await SendAsync(Status(now.AddHours(-28), suspended: true));
+        (await AuthenticatedClient.PostAsJsonAsync("/api/v4/device-status/pump", new[]
+        {
+            new { timestamp = now.AddHours(-28), clock = Iso(now.AddHours(-28)), device = "hidden", suspended = true },
+        })).EnsureSuccessStatusCode();
         await SendAsync(Status(now.AddHours(-10), suspended: true));
         await SendAsync(PumpEvent("Pump Resume", now.AddHours(-1)));
         (await SuspensionsAsync()).Should().Equal([(now.AddHours(-30), (DateTime?)now.AddHours(-1))]);
@@ -608,5 +611,6 @@ public partial class PumpSuspensionCorrectionIntegrationTests
             $"/api/v4/observations/device-events/{await RowIdAsync(suspend["_id"]!.GetValue<string>())}")).EnsureSuccessStatusCode();
 
         (await SuspensionsAsync()).Should().Equal([(now.AddHours(-28), (DateTime?)now.AddHours(-1))]);
+        (await limited.GetStringAsync("/api/v4/state-spans?limit=1000")).Should().Contain("Suspended").And.NotContain("hidden");
     }
 }

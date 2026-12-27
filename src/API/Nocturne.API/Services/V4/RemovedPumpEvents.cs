@@ -225,7 +225,9 @@ internal sealed class RemovedPumpEvents(
 
         await SettleAsync(removed, foldAgain, origin, ct);
         if (after is not null)
-            await FoldStatusAsync(after, origin, ct);
+            await FoldStatusAsync(
+                after, origin, ct,
+                expires: before?.SaysSuspended() == true && after.Timestamp - before.Timestamp > PumpSuspensionFold.Expiry);
     }
 
     /// <summary>A stored suspend or resume that is about to be written at the time <paramref name="To"/>.</summary>
@@ -536,18 +538,19 @@ internal sealed class RemovedPumpEvents(
     /// <summary>
     /// Folds the stored snapshot <paramref name="status"/> as if it arrived now. It is folded without the records after it,
     /// so what it opens is still to end. One that says suspended inside a stored suspension says nothing new, and the fold,
-    /// which reads no pump events, could open a second one beside it.
+    /// which reads no pump events, could open a second one beside it, unless that suspension <paramref name="expires"/>
+    /// before the snapshot.
     /// </summary>
-    private async Task FoldStatusAsync(PumpSnapshot status, WriteOrigin origin, CancellationToken ct)
+    private async Task FoldStatusAsync(PumpSnapshot status, WriteOrigin origin, CancellationToken ct, bool expires = false)
     {
         var at = PumpModeFolder.TransitionOf(status).At;
-        if (status.SaysSuspended() == true
+        if (status.SaysSuspended() == true && !expires
             && (await spans.GetStateSpansAroundAsync(StateSpanCategory.PumpMode, at, at, [], 0, ct))
                 .Any(s => PumpModeLines.IsSuspension(s.State) && s.StartTimestamp <= at && !(s.EndTimestamp <= at)))
             return;
 
         var key = PumpSuspensionSpanKeys.OfStatus(status.Id);
-        var folded = await statuses.FoldAndWriteAsync([status], origin, ct);
+        var folded = await statuses.FoldAndWriteAsync([status], origin, ct, storedBefore: true);
         if (folded.Opened.FirstOrDefault(s => s.OriginalId == key) is { } opened)
             await EndAtTheNextRecordAsync(
                 opened.StartTimestamp, opened.StartTimestamp, s => s.OriginalId == key, origin, ct);
