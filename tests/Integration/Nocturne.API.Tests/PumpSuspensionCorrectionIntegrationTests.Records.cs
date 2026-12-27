@@ -1,3 +1,4 @@
+using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -158,7 +159,7 @@ public partial class PumpSuspensionCorrectionIntegrationTests
     [InlineData("0s 1200s 2300s 2305d")]
     [InlineData("0s 1500s 1505s 1510d")]
     [InlineData("-5d 0S 2s 7s 12d")]
-    [InlineData("-5d 0s 5s 8R 10d 20s 25d")]
+    [InlineData("-5d 0s 8R 10d 20s 25d")]
     [InlineData("-5d 0s 5S 10d 15d")]
     [InlineData("-5d 0s 5d 10d 15s 20d")]
     public async Task Deleting_a_status_leaves_the_time_suspended_that_the_other_records_give(string history)
@@ -431,6 +432,15 @@ public partial class PumpSuspensionCorrectionIntegrationTests
         (await MetadataAsync()).Should().Contain("set change");
     }
 
+    /// <summary>A client signed in as the owner, whose edits are a person's, as those of the API secret are not.</summary>
+    private async Task<HttpClient> SignedInAsync()
+    {
+        var handler = new HttpClientHandler();
+        handler.CookieContainer.Add(
+            Fixture.CookieOrigin, new Cookie(".Nocturne.AccessToken", await AuthTestHelpers.IssueSessionTokenAsync(Fixture, Fixture.OwnerSubjectId)));
+        return Fixture.CreateHttpClient(handler);
+    }
+
     /// <summary>A person moves the time of a connector's event, and the connector sends the event again.</summary>
     [Theory]
     [InlineData("sync-0", 4)]
@@ -439,7 +449,8 @@ public partial class PumpSuspensionCorrectionIntegrationTests
     {
         DeviceEvent[] events = [Synced(DeviceEventType.PumpSuspend, At(0), "sync-0"), Synced(DeviceEventType.PumpResume, At(10), "sync-10")];
         await PublishAsync(events);
-        (await AuthenticatedClient.PutAsJsonAsync(
+        using var person = await SignedInAsync();
+        (await person.PutAsJsonAsync(
             $"/api/v4/observations/device-events/{await RowIdAsync(edited)}",
             new
             {
@@ -474,7 +485,7 @@ public partial class PumpSuspensionCorrectionIntegrationTests
         JsonObject Suspend(string id, int minute)
         {
             var body = PumpEvent("Pump Suspend", At(minute));
-            (body["_id"], body["syncIdentifier"], body["app"]) = (id, "same", "loop");
+            (body["_id"], body["syncIdentifier"], body["data_source"]) = (id, "same", "loop");
             return body;
         }
 
@@ -525,5 +536,57 @@ public partial class PumpSuspensionCorrectionIntegrationTests
         (await AuthenticatedClient.DeleteAsync($"/api/v1/treatments/{id}")).EnsureSuccessStatusCode();
 
         (await SuspensionsAsync()).Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// A credential limited to the last 24 hours deletes a resume it can read, whose pump clock was ahead: the resume ended
+    /// the suspension when it arrived, before those hours.
+    /// </summary>
+    [Fact]
+    public async Task A_limited_credential_that_deletes_a_resume_reopens_the_suspension_it_ended_before_the_window()
+    {
+        var now = AtMillisecond(DateTime.UtcNow);
+        var (suspend, resume) = (PumpEvent("Pump Suspend", now.AddHours(-30)), PumpEvent("Pump Resume", now.AddHours(-26)));
+        (suspend["app"], suspend["data_source"]) = ("hidden", "hidden");
+        await SendAsync(suspend);
+        await SendAsync(resume);
+        var id = await RowIdAsync(resume["_id"]!.GetValue<string>());
+        await using (var conn = await OpenPostgresAsync())
+            await conn.ExecuteAsync(
+                """UPDATE device_events SET sys_created_at = "timestamp", "timestamp" = @at WHERE id = @id""",
+                ("at", now.AddHours(-2)), ("id", id));
+        using var limited = await CreateHistoryClampedClientAsync();
+        (await limited.GetStringAsync("/api/v4/state-spans?limit=1000")).Should().NotContain("Suspended");
+
+        (await limited.DeleteAsync($"/api/v4/observations/device-events/{id}")).EnsureSuccessStatusCode();
+
+        (await SuspensionsAsync()).Should().Equal([(now.AddHours(-30), (DateTime?)null)]);
+        (await limited.GetStringAsync("/api/v4/state-spans?limit=1000")).Should().Contain("Suspended")
+            .And.NotContain("hidden", "the limited credential does not learn who reported what it brought into its window");
+        (await AuthenticatedClient.GetStringAsync("/api/v4/state-spans?limit=1000")).Should().Contain("hidden");
+    }
+
+    /// <summary>
+    /// A person moved the start of a suspension before the window. The first suspended status it covered is before the window
+    /// too, and gives what is suspended once a limited credential deletes the suspend.
+    /// </summary>
+    [Fact]
+    public async Task A_limited_credential_that_deletes_a_suspend_leaves_what_a_status_before_the_window_says()
+    {
+        var now = AtMillisecond(DateTime.UtcNow);
+        await SendAsync(Status(now.AddHours(-31), suspended: false));
+        var suspend = PumpEvent("Pump Suspend", now.AddHours(-2));
+        await SendAsync(suspend);
+        await EditOnlySuspensionAsync(new { startMills = Mills(now.AddHours(-30)) });
+        await SendAsync(Status(now.AddHours(-28), suspended: true));
+        await SendAsync(Status(now.AddHours(-10), suspended: true));
+        await SendAsync(PumpEvent("Pump Resume", now.AddHours(-1)));
+        (await SuspensionsAsync()).Should().Equal([(now.AddHours(-30), (DateTime?)now.AddHours(-1))]);
+        using var limited = await CreateHistoryClampedClientAsync();
+
+        (await limited.DeleteAsync(
+            $"/api/v4/observations/device-events/{await RowIdAsync(suspend["_id"]!.GetValue<string>())}")).EnsureSuccessStatusCode();
+
+        (await SuspensionsAsync()).Should().Equal([(now.AddHours(-28), (DateTime?)now.AddHours(-1))]);
     }
 }
