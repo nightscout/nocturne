@@ -177,4 +177,50 @@ public class NightscoutSentIdSinkTests
 
         upstream.Writes.Should().Equal("DELETE /api/v1/devicestatus/75a1b2c3d4e5f60718293a4c");
     }
+
+    [Theory]
+    [InlineData(Uuid, false, $"DELETE /api/v1/food/{UuidUpstream}")]
+    [InlineData(ObjectId, true, $"DELETE /api/v1/food/{ObjectId}")]
+    [InlineData(ObjectId, false, null)]
+    public async Task A_send_a_delete_overtook_removes_its_document_unless_it_may_be_an_original(string id, bool proven, string? removal)
+    {
+        var upstream = new HeldUpstream();
+        var sink = Foods(upstream, SentIds<Food>(proven ? [id] : []));
+        var food = new Food { Id = id, Name = "Oats" };
+        await sink.OnUpdatedAsync(food);
+
+        await sink.RemoveAcceptedAsync(food);
+
+        upstream.Writes.Skip(1).Should().Equal(removal is null ? [] : [removal]);
+    }
+
+    [Fact]
+    public async Task A_status_a_delete_overtook_is_removed_by_its_identifier_alone()
+    {
+        var upstream = new HeldUpstream { ByIdentifier = $$"""[{"_id":"{{ObjectId}}","identifier":"{{Uuid}}"},{"_id":"65a1b2c3d4e5f60718293a4c"}]""" };
+        var sink = Statuses(upstream, SentIds<DeviceStatus>());
+        var status = new DeviceStatus { Id = Uuid };
+        await sink.OnCreatedAsync([status]);
+
+        await sink.RemoveAcceptedAsync(status);
+
+        upstream.Writes.Skip(1).Should().Equal($"DELETE /api/v1/devicestatus/{ObjectId}");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_send_upstream_did_not_accept_leaves_nothing_to_remove(bool refused)
+    {
+        var upstream = new HeldUpstream { Refuses = _ => refused };
+        var sink = Foods(upstream, SentIds<Food>());
+        var food = new Food { Id = Uuid, Name = "Oats" };
+        if (refused)
+            await sink.OnUpdatedAsync(food);
+        var sent = upstream.Writes.Count;
+
+        await sink.RemoveAcceptedAsync(food);
+
+        upstream.Writes.Should().HaveCount(sent);
+    }
 }
