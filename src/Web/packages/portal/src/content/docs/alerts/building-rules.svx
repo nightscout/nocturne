@@ -130,8 +130,8 @@ recorded in alert history. It does not notify anyone.
 | **Webhook** | A message sent to a web address you control, for connecting other systems. |
 | **Device** | An instruction sent to a device you have registered with Nocturne. |
 
-The channels on offer depend on what your site has set up. A chat channel only
-appears once that chat app is connected.
+The list shows every kind of channel. If your server cannot send on one of them,
+the list and the channel say why. A direct message also needs a linked account.
 
 ### When a chat channel or email cannot send an alert
 
