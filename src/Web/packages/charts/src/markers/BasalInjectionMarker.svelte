@@ -34,11 +34,7 @@
 <!-- Icon and label at the top -->
 <!-- svelte-ignore a11y_click_events_have_key_events -->
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<g
-  transform="translate({xPos}, {lineTop - 2})"
-  {onclick}
-  class={onclick ? "cursor-pointer" : ""}
->
+<g transform="translate({xPos}, {lineTop - 2})" {onclick} class={onclick ? "cursor-pointer" : ""}>
   <!-- Background pill -->
   <rect
     x={-26}
