@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using Nocturne.Core.Models.V4;
 
 namespace Nocturne.Core.Models;
 
@@ -74,6 +75,13 @@ public class CompressionLowSuggestion
     /// </summary>
     [JsonPropertyName("lowestGlucose")]
     public double? LowestGlucose { get; set; }
+
+    /// <summary>
+    /// The side of the sensor's range <see cref="LowestGlucose"/> was past, so it is a stand-in; null when it was
+    /// measured. Read from the reading, not stored with the suggestion.
+    /// </summary>
+    [JsonPropertyName("lowestOutsideSensorRange")]
+    public SensorRangeSide? LowestOutsideSensorRange { get; set; }
 
     /// <summary>
     /// Maximum drop rate observed (mg/dL per minute)

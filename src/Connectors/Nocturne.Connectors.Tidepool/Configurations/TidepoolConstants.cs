@@ -6,14 +6,14 @@ public static class TidepoolConstants
 {
     /// <summary>
     ///     How far back a scheduled run reads the treatments and the finger-stick readings once per
-    ///     <see cref="LookBackInterval"/>. A pump uploaded later than this, behind a newer record from another
-    ///     device, needs a sync of that range.
+    ///     <see cref="LookBackInterval"/>, and the sensor glucose once per <see cref="SensorLookBackInterval"/>.
+    ///     A pump uploaded later than this, behind a newer record from another device, needs a sync of that range.
     /// </summary>
     public static readonly TimeSpan LookBack = TimeSpan.FromDays(30);
 
     /// <summary>
-    ///     How often a scheduled run reads the whole <see cref="LookBack"/>, and so how long a record behind a
-    ///     newer one can wait after its upload.
+    ///     How often a scheduled run reads the treatments and the finger-stick readings of the whole
+    ///     <see cref="LookBack"/>, and so how long one behind a newer record can wait after its upload.
     /// </summary>
     public static readonly TimeSpan LookBackInterval = TimeSpan.FromHours(3);
 
@@ -26,11 +26,29 @@ public static class TidepoolConstants
     /// <summary>How long after a look-back read that failed the next one is made.</summary>
     public static readonly TimeSpan LookBackRetryInterval = TimeSpan.FromHours(1);
 
+    /// <summary>
+    ///     How often a scheduled run reads the sensor glucose of the whole <see cref="LookBack"/>: about 8,600
+    ///     readings in one answer for one sensor, so less often than <see cref="LookBackInterval"/>.
+    /// </summary>
+    public static readonly TimeSpan SensorLookBackInterval = TimeSpan.FromDays(1);
+
+    /// <summary>
+    ///     How near a stored reading, or one of another device, a sensor reading of the look-back is left out. Two
+    ///     devices that follow one sensor send each of its values at slightly different times.
+    /// </summary>
+    public static readonly TimeSpan SameReadingWindow = TimeSpan.FromMinutes(5);
+
     /// <summary>The resume-state key the last look-back read of <paramref name="type"/> that succeeded is kept under.</summary>
     public static string LookBackReadStamp(SyncDataType type) => $"lookback-read:{type}";
 
     /// <summary>The resume-state key the last look-back read of <paramref name="type"/> that was started is kept under.</summary>
     public static string LookBackAttemptStamp(SyncDataType type) => $"lookback-attempt:{type}";
+
+    /// <summary><see cref="LookBackReadStamp"/> of the sensor glucose, whose finger sticks have the stamp of the type.</summary>
+    public const string SensorLookBackReadStamp = "lookback-read:sensor";
+
+    /// <summary><see cref="LookBackAttemptStamp"/> of the sensor glucose.</summary>
+    public const string SensorLookBackAttemptStamp = "lookback-attempt:sensor";
 
     public static class Servers
     {

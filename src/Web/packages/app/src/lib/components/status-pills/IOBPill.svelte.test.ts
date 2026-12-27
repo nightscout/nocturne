@@ -42,6 +42,19 @@ describe("IOBPill with an extended bolus", () => {
   });
 });
 
+it("says beside a last bolus too that the IOB counts an extended bolus whole", async () => {
+  await render(IOBPill, {
+    data: iobPill({
+      lastBolus: { mills: Date.now(), insulin: 1.5 },
+      extendedBolusCountedWhole: true,
+    }),
+  });
+
+  await page.getByRole("button", { name: /IOB/ }).click();
+  await expect.element(page.getByText("Last bolus")).toBeVisible();
+  await expect.element(page.getByText(/Counted as given all at once/)).toBeVisible();
+});
+
 describe("IOBPill last bolus time", () => {
   const at = new Date(2026, 0, 15, 14, 30).getTime();
   const withBolus = (): IOBPillData => iobPill({ lastBolus: { mills: at, insulin: 1.5 } });

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { getRecordZone } from "#lib/hooks/record-zone.svelte.js";
   import { Chart, Svg, Spline, Rule, Circle, Axis, ChartClipPath } from "layerchart";
   import { scaleTime, scaleLinear } from "d3-scale";
   import { curveMonotoneX } from "d3";
@@ -6,12 +7,14 @@
   import { time, bgText } from "#lib/utils/formatting.js";
   import { rangeSideOf, shownGlucose } from "#lib/utils/shown-glucose.svelte.js";
   import {
+    clockTicks,
     glucoseAxisMaxOrFloor,
     highestGlucose,
     isDrawn,
     withRunBreaks,
     type GlucoseThresholds,
   } from "@nocturne/charts/core";
+  import { glucoseChartLabels } from "../chart-labels.svelte";
   import type { GlucoseUnits } from "#lib/stores/appearance-store.svelte.js";
 
   interface GlucoseDataPoint {
@@ -40,6 +43,8 @@
     label,
     glucoseUnits,
   }: Props = $props();
+
+  const zone = getRecordZone();
 
   const lineData = $derived(withRunBreaks(glucoseData));
 
@@ -165,6 +170,18 @@
           {/if}
         </ChartClipPath>
 
+        {#if predictionData?.isEstimate && predictionCurveData.length > 0}
+          <text
+            x={context.width - 4}
+            y={12}
+            text-anchor="end"
+            class="text-2xs fill-muted-foreground"
+            data-testid="forecast-estimate"
+          >
+            {glucoseChartLabels().forecastEstimate}
+          </text>
+        {/if}
+
         <!-- Peak annotation -->
         {#if peakPoint}
           <text
@@ -202,8 +219,8 @@
         <!-- Bottom X-axis with time labels -->
         <Axis
           placement="bottom"
-          ticks={4}
-          format={(v) => (v instanceof Date ? time(v) : String(v))}
+          ticks={(scale: Parameters<typeof clockTicks>[0]) => clockTicks(scale, 4, zone.current)}
+          format={(v) => (v instanceof Date ? time(v, { timeZone: zone.current }) : String(v))}
           tickLabelProps={{ class: "text-2xs fill-muted-foreground" }}
         />
       </Svg>

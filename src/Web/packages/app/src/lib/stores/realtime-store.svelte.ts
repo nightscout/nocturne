@@ -4,10 +4,12 @@ import { entryIdentity, unseenEntries } from "./entry-identity";
 import { markedRead } from "./notification-read";
 import { answerOf } from "./read-answer";
 import { serverTime } from "./server-clock.svelte";
-import { readingKey, type FirstReading } from "./first-reading";
+import { readingKey, type FirstReading, type HeldReading } from "./first-reading";
 import {
   GlucoseList,
+  NoteList,
   RecordList,
+  type WindowListOptions,
   entryRecordId,
   newestCapped,
   newestFirst,
@@ -157,7 +159,8 @@ export type ListRead = "loaded" | "failed" | "refused";
 /**
  * The reads a page can draw an empty state from. `trackers` is the definitions and the running
  * instances, which are read and drawn together. `glucose` is the readings, which the entries array
- * holds; `therapyState` is the reservoir, link battery, their time, and the chart thresholds.
+ * holds; `therapyState` is the reservoir, link battery, their time, the sensor's own readings, and
+ * the chart thresholds.
  */
 export const READ_LISTS = [
   "notifications",
@@ -175,20 +178,19 @@ export type ReadList = (typeof READ_LISTS)[number];
 
 /** The lists that keep their own rows, reads and gaps. */
 function createLists() {
-  const care = <T extends { id?: string; mills?: number }>(
+  const careOptions = <T extends { id?: string; mills?: number }>(
     name: string,
     client: () => {
       getAll(from: string, to: string, limit: number): Promise<{ data?: T[]; withheld?: boolean }>;
     }
-  ) =>
-    new RecordList<T>({
-      name,
-      cap: CARE_RECORD_CAP,
-      read: (from, to, limit) =>
-        client()
-          .getAll(from, to, limit)
-          .then((page) => (page.withheld ? "refused" : pageRows(page))),
-    });
+  ): WindowListOptions<T> => ({
+    name,
+    cap: CARE_RECORD_CAP,
+    read: (from, to, limit) =>
+      client()
+        .getAll(from, to, limit)
+        .then((page) => (page.withheld ? "refused" : pageRows(page))),
+  });
   return {
     glucose: new GlucoseList({
       name: "glucose",
@@ -200,11 +202,13 @@ function createLists() {
         read: (from) => loadInitialGlucose(sensorGlucoseClient(), from),
       },
     }),
-    boluses: care<Bolus>("boluses", () => bolusClient()),
-    carbIntakes: care<CarbIntake>("carbIntakes", () => carbIntakeClient()),
-    bgChecks: care<BGCheck>("bgChecks", () => bgCheckClient()),
-    notes: care<Note>("notes", () => noteClient()),
-    deviceEvents: care<DeviceEvent>("deviceEvents", () => deviceEventClient()),
+    boluses: new RecordList(careOptions<Bolus>("boluses", () => bolusClient())),
+    carbIntakes: new RecordList(careOptions<CarbIntake>("carbIntakes", () => carbIntakeClient())),
+    bgChecks: new RecordList(careOptions<BGCheck>("bgChecks", () => bgCheckClient())),
+    notes: new NoteList(careOptions<Note>("notes", () => noteClient())),
+    deviceEvents: new RecordList(
+      careOptions<DeviceEvent>("deviceEvents", () => deviceEventClient())
+    ),
   };
 }
 
@@ -232,6 +236,15 @@ const STATUS_RECORD_TYPES: readonly string[] = [
   "pumpSnapshot",
   "stateSpan",
 ];
+
+/** What the CGM sensor last reported of itself. Each value has its own time, null when unknown. */
+export interface SensorReadings {
+  transmitterBatteryPercent: number | null;
+  transmitterBatteryMills: number | null;
+  /** The life left as the sensor counts it, not what the recorded sensor starts say. */
+  lifeLeftMinutes: number | null;
+  lifeLeftMills: number | null;
+}
 
 /** The reads the store keeps the outcome of itself. */
 type StoreRead = Exclude<ReadList, keyof StoreLists>;
@@ -263,6 +276,17 @@ export class RealtimeStore {
    */
   private archivedIds: string[] = [];
   private static readonly ENTRY_CREATE_BATCH_MS = 100;
+
+  /** Pending read of the readings after a delete that names none of them. */
+  private bulkDeleteReadTimer: ReturnType<typeof setTimeout> | null = null;
+  private static readonly BULK_DELETE_READ_MS = 1_000;
+
+  /**
+   * Pending read after the bridge has the API back. Every open page is told at once, just after the
+   * API started, so each waits a random part of the spread.
+   */
+  private relayReadTimer: ReturnType<typeof setTimeout> | null = null;
+  private static readonly RELAY_READ_SPREAD_MS = 3_000;
 
   /**
    * True once every starting read is applied, not only the current reading ({@link
@@ -386,6 +410,12 @@ export class RealtimeStore {
       this.currentReservoir = answer.state?.reservoir ?? null;
       this.currentLinkBatteryVoltage = answer.state?.linkBatteryVoltage ?? null;
       this.pumpValuesMills = answer.state?.pumpValuesMills ?? null;
+      this.sensorReadings = {
+        transmitterBatteryPercent: answer.state?.transmitterBatteryPercent ?? null,
+        transmitterBatteryMills: answer.state?.transmitterBatteryMills ?? null,
+        lifeLeftMinutes: answer.state?.sensorLifeLeftMinutes ?? null,
+        lifeLeftMills: answer.state?.sensorLifeLeftMills ?? null,
+      };
       this.chartThresholds = answer.state?.thresholds ?? null;
       this.markLoaded("therapyState");
     };
@@ -499,13 +529,14 @@ export class RealtimeStore {
   /**
    * Bumped on every legacy treatments event, which the store does not otherwise apply, and on every
    * native record event or backfill that changes a record, whose in-place update leaves the record
-   * arrays' length and ends unchanged. A loop snapshot event and a reconnection bump it too.
+   * arrays' length and ends unchanged. A loop snapshot event, a reconnection, a relay that came
+   * back and a delete of too many readings to name bump it too.
    */
   treatmentRevision = $state(0);
 
   /**
    * Bumped when a record behind the summary's IOB, COB, basal or loop status changed, or may have
-   * while the socket was down.
+   * while the socket was down or the bridge had no API.
    */
   statusRevision = $state(0);
 
@@ -568,6 +599,12 @@ export class RealtimeStore {
    */
   pumpValuesMills = $state<number | null>(null);
 
+  /**
+   * The sensor's last readings, held while it is silent; undefined until the therapy state's first
+   * load.
+   */
+  sensorReadings = $state.raw<SensorReadings | undefined>(undefined);
+
   /** Glucose thresholds in force now, from the current therapy state; null until its first load. */
   chartThresholds = $state.raw<ChartThresholdsDto | null>(null);
 
@@ -624,12 +661,36 @@ export class RealtimeStore {
   /** A derived of its own, so a change of an older entry gives {@link currentEntry} no new object. */
   private newestReading = $derived(this.sensorReadingsNewestFirst.at(0));
 
+  /** The newest readings as one key, which changes when one arrives among them. */
+  readonly newestReadings = $derived(
+    this.sensorReadingsNewestFirst.slice(0, RECENT_READINGS).map(readingKey).join()
+  );
+
   /**
-   * The newest reading. The store's copy of the document's reading keeps what the server said of
-   * it, since the summary can already describe a later reading the store does not hold yet.
+   * The primary CGM's reading while the server holds it as the current one, although another CGM
+   * can have a newer one. `keepSummaryFresh` writes it.
+   */
+  heldReading = $state.raw<HeldReading | null>(null);
+
+  /**
+   * {@link heldReading} as the store has it, until its time is over. The store can lack it: the
+   * CGM's newest reading can be a copy that deduplication hides.
+   */
+  private heldEntry = $derived.by((): Entry | FirstReading | undefined => {
+    const { heldReading, newestReading } = this;
+    if (!heldReading || !newestReading || serverTime(this.now) > heldReading.heldUntil)
+      return undefined;
+    const key = readingKey(heldReading);
+    return this.sensorReadingsNewestFirst.find((e) => readingKey(e) === key) ?? heldReading;
+  });
+
+  /**
+   * The newest reading, or the primary CGM's while the server holds it. The store's copy of the
+   * document's reading keeps what the server said of it, since the summary can already describe a
+   * later reading the store does not hold yet.
    */
   currentEntry = $derived.by((): (Entry & Partial<Pick<FirstReading, "served">>) | null => {
-    const newest = this.newestReading;
+    const newest = this.heldEntry ?? this.newestReading;
     if (!newest) return this.currentReadingLoaded ? null : this.firstReading;
     const { firstReading } = this;
     return firstReading && readingKey(newest) === readingKey(firstReading)
@@ -873,13 +934,8 @@ export class RealtimeStore {
       // Always force backfill on reconnection — any disconnection may have
       // caused missed data, even if the gap was under 5 minutes. A first connect that came
       // long after the starting reads missed as much as a reconnection.
-      const mayHaveMissed = this.connectedBefore || this.isDataStale();
-      if (mayHaveMissed) {
-        this.loseFeed();
-        this.statusRevision++;
-        this.treatmentRevision++;
-      }
-      this.performBackfillIfNeeded(true, mayHaveMissed);
+      if (this.connectedBefore || this.isDataStale()) this.readMissed();
+      else this.performBackfillIfNeeded(true);
       // The first connect follows the starting reads; a later one may have missed tracker events.
       if (this.connectedBefore) void this.refreshTrackers();
       this.connectedBefore = true;
@@ -888,6 +944,17 @@ export class RealtimeStore {
     this.websocketClient.on("disconnect", () => {
       this.loseFeed();
       this.scheduleDisconnectNotice();
+    });
+
+    this.websocketClient.on("relay_returned", () => {
+      this.loseFeed();
+      this.relayReadTimer ??= setTimeout(() => {
+        this.relayReadTimer = null;
+        this.readMissed();
+        void this.refreshTrackers();
+        void this.rereadFailedNotifications();
+        this.rereadMissingActions();
+      }, Math.random() * RealtimeStore.RELAY_READ_SPREAD_MS);
     });
 
     this.websocketClient.on("connect_error", () => {
@@ -1022,6 +1089,7 @@ export class RealtimeStore {
   }
 
   private flushPendingEntryCreates(): void {
+    if (this.entryCreateFlushTimeout !== null) clearTimeout(this.entryCreateFlushTimeout);
     this.entryCreateFlushTimeout = null;
     if (this.pendingEntryCreates.size === 0) return;
 
@@ -1057,10 +1125,29 @@ export class RealtimeStore {
     const { colName, doc } = event;
     if (colName === "treatments") this.treatmentRevision++;
 
-    if (colName === "entries" && isEntryDocument(doc)) {
+    if (colName === "entries" && event.deletedCount !== undefined) {
+      this.scheduleBulkDeleteRead();
+    } else if (colName === "entries" && isEntryDocument(doc)) {
       this.pendingEntryCreates.delete(entryIdentity(doc));
       this.lists.glucose.remove(doc);
     }
+  }
+
+  /**
+   * One delete can be announced once per glucose table, so a pending read absorbs the burst. The
+   * creates that came before the delete leave their batch first: one that landed while the read is
+   * in flight would go on top of an answer that says its reading is gone.
+   */
+  private scheduleBulkDeleteRead(): void {
+    this.flushPendingEntryCreates();
+    this.lists.glucose.startOver();
+    if (this.bulkDeleteReadTimer) return;
+    this.bulkDeleteReadTimer = setTimeout(() => {
+      this.bulkDeleteReadTimer = null;
+      // The chart draws the server's readings under the store's, and reads them again on this.
+      this.treatmentRevision++;
+      void this.performBackfillIfNeeded(true);
+    }, RealtimeStore.BULK_DELETE_READ_MS);
   }
 
   /** Handle system announcements */
@@ -1489,6 +1576,14 @@ export class RealtimeStore {
       clearTimeout(this.legacyFallbacksRefreshTimer);
       this.legacyFallbacksRefreshTimer = null;
     }
+    if (this.relayReadTimer) {
+      clearTimeout(this.relayReadTimer);
+      this.relayReadTimer = null;
+    }
+    if (this.bulkDeleteReadTimer) {
+      clearTimeout(this.bulkDeleteReadTimer);
+      this.bulkDeleteReadTimer = null;
+    }
     this.clearGapRead();
     if (this.timeInterval) {
       clearInterval(this.timeInterval);
@@ -1712,6 +1807,14 @@ export class RealtimeStore {
     const now = Date.now();
     if (Math.abs(now - this.tickedAt) > RealtimeStore.SLEEP_JUMP_MS) this.loseFeed();
     this.tickedAt = now;
+  }
+
+  /** Reads what the live feed may have missed, the edit or the delete of any row included. */
+  private readMissed(): void {
+    this.loseFeed();
+    this.statusRevision++;
+    this.treatmentRevision++;
+    void this.performBackfillIfNeeded(true, true);
   }
 
   private loseFeed(): void {

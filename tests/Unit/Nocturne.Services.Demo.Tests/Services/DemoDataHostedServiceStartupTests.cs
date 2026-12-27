@@ -572,7 +572,8 @@ public class DemoDataHostedServiceStartupTests
         var api = new FakeDemoApi { PersonSeedTakes = TimeSpan.FromMinutes(1) };
         var logger = new ListLogger<DemoDataHostedService>();
 
-        await RunStartupAsync(Config(), api, logger: logger);
+        await RunStartupAsync(Config(), api, logger: logger, then: (_, until) =>
+            until("the regeneration logged", () => RegenerationLogs(logger) > 0));
 
         RegenerationDurations(logger).Should().ContainSingle().Which.Should().BeGreaterThanOrEqualTo(
             TimeSpan.FromMinutes(DemoClinic.People.Count), "the time covers every person's seed");

@@ -112,6 +112,14 @@ public class AlertDeliveryEntity : ITenantScoped
     public bool IsTest { get; set; }
 
     /// <summary>
+    /// On a delivery of a test the owner confirmed (<see cref="AlertInstanceEntity.ReceiptConfirmedAt"/>),
+    /// whether they said it arrived on this channel. Null when they were not asked about each channel,
+    /// and then the confirmation stands for every channel the test was sent to.
+    /// </summary>
+    [Column("receipt_confirmed")]
+    public bool? ReceiptConfirmed { get; set; }
+
+    /// <summary>
     /// Whether the channel's platform ran on Nocturne Relay when the delivery was sent. A relay
     /// delivery that fails, or reports nothing in time, sends the alert to the tenant's fallback
     /// channels.
@@ -141,6 +149,13 @@ public class AlertDeliveryEntity : ITenantScoped
     /// </summary>
     [Column("dispatched_at")]
     public DateTime? DispatchedAt { get; set; }
+
+    /// <summary>
+    /// On a delivered webhook send, when its channel was told that the alert ended, so that a close
+    /// that runs again does not tell it twice.
+    /// </summary>
+    [Column("resolved_told_at")]
+    public DateTime? ResolvedToldAt { get; set; }
 
     // Navigation
 

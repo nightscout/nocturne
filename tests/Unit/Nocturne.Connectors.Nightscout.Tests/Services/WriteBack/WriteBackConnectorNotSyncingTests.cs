@@ -8,6 +8,7 @@ using Nocturne.Connectors.Core.Services;
 using Nocturne.Connectors.Nightscout.Configurations;
 using Nocturne.Connectors.Nightscout.Services.WriteBack;
 using Nocturne.Connectors.Nightscout.Tests.TestSupport;
+using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Entries;
 using Nocturne.Core.Contracts.Multitenancy;
@@ -67,9 +68,9 @@ public class WriteBackConnectorNotSyncingTests
 
     private NightscoutEntryWriteBackSink Entries()
     {
-        var keys = new Mock<IDecomposedEntryKeys>();
-        keys.Setup(k => k.GetSentKeysAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((IReadOnlyCollection<string> ids, CancellationToken _) => ids.ToHashSet());
+        var keys = SentRecords.Of<IDecomposedEntryKeys>();
+        keys.Setup(k => k.GetSentDocumentsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IReadOnlyCollection<string> ids, CancellationToken _) => [.. ids.Select(id => new SentDocument(id, IsNocturnes: true))]);
         keys.Setup(k => k.GetRetypedAsync(It.IsAny<IReadOnlyList<Entry>>(), It.IsAny<CancellationToken>())).ReturnsAsync(new HashSet<string>());
         return new(
             new HttpClient(_upstream), Loader(), new NightscoutCircuitBreaker(TimeProvider.System), Mock.Of<ITenantAccessor>(),
@@ -78,7 +79,7 @@ public class WriteBackConnectorNotSyncingTests
 
     private NightscoutTreatmentWriteBackSink Treatments() => new(
         new HttpClient(_upstream), Loader(), new NightscoutCircuitBreaker(TimeProvider.System), Mock.Of<ITenantAccessor>(),
-        Mock.Of<IWriteBackSentRecords>(), NullLogger<NightscoutTreatmentWriteBackSink>.Instance);
+        SentRecords.None, NullLogger<NightscoutTreatmentWriteBackSink>.Instance);
 
     private static Entry Reading => new() { Id = "65a1b2c3d4e5f60718293a4c", Type = "sgv", Sgv = 120, Mills = 1_760_000_000_000 };
 
@@ -100,7 +101,7 @@ public class WriteBackConnectorNotSyncingTests
             ["delete"] = () => Entries().DeletingAsync([Reading.Id!], () => Task.FromResult(true), d => d),
             ["treatment create"] = () => Treatments().OnCreatedAsync([Bolus]),
             ["treatment edit"] = () => Treatments().OnUpdatedAsync(Bolus),
-            ["treatment delete"] = () => Treatments().DeleteUpstreamAsync(Bolus, [TreatmentId]),
+            ["treatment delete"] = () => Treatments().DeleteUpstreamAsync(Bolus, [new(TreatmentId, IsNocturnes: true)]),
             ["treatment absorb"] = () => Treatments().AbsorbAsync(Bolus, []),
             ["treatment lookup"] = () => Treatments().HoldsAnothersAsync(TreatmentId),
         };

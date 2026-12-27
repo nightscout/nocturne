@@ -314,6 +314,36 @@ public class LegacyTreatmentRoundTripTests : IDisposable
         Served((await ReadAsync()).Should().ContainSingle().Subject).TryGetProperty(name, out _).Should().BeFalse();
     }
 
+    /// <summary>Served, any of them would make the bolus automatic again when a client sends it back.</summary>
+    [Theory]
+    [InlineData("SMB", "\"insulin\":1.5", "\"madeUp\":1", "Correction Bolus")]
+    [InlineData("Automatic Bolus", "\"insulin\":1.5", "\"madeUp\":1", "Correction Bolus")]
+    [InlineData("SMB", "\"insulin\":1.5,\"carbs\":20", "\"madeUp\":1", "Meal Bolus")]
+    [InlineData("Correction Bolus", "\"insulin\":1.5", "\"type\":\"SMB\"", "Correction Bolus")]
+    [InlineData("Correction Bolus", "\"insulin\":1.5", "\"type\":\"SMB\",\"app\":\"AAPS\"", "Correction Bolus")]
+    [InlineData("Correction Bolus", "\"insulin\":1.5", "\"isBasalInsulin\":true", "Correction Bolus")]
+    public async Task ABolusMadeManualThroughTheV4Record_IsNoLongerServedAsAnSmb_AndSurvivesAPatchOfAnotherField(
+        string eventType, string own, string extra, string servedAs)
+    {
+        await UploadAsync(UploadWith(eventType, own, extra));
+        var before = (await ReadAsync()).Should().ContainSingle().Subject;
+        (before.EventType, before.Automatic).Should().Be((eventType, true));
+        await using (var ctx = _db.CreateContext())
+        {
+            var bolus = await ctx.Boluses.SingleAsync();
+            (bolus.Automatic, bolus.BolusKind) = (false, nameof(V4Models.BolusKind.Manual));
+            await ctx.SaveChangesAsync();
+        }
+
+        var served = (await ReadAsync()).Should().ContainSingle().Subject;
+        (served.EventType, served.Automatic, served.BolusType).Should().Be((servedAs, false, null));
+
+        await _service.PatchTreatmentAsync(served.Id!, JsonDocument.Parse("""{"enteredBy":"someone"}""").RootElement);
+
+        var patched = (await ReadAsync()).Should().ContainSingle().Subject;
+        (patched.EnteredBy, patched.Automatic).Should().Be(("someone", false));
+    }
+
     [Fact]
     public async Task ADoseEditedThroughTheV4Record_LeavesNoFieldThatRestatesTheOldOne()
     {
@@ -531,6 +561,7 @@ public class LegacyTreatmentRoundTripTests : IDisposable
             (created.Id, (bool?)false),
             (noteId, (bool?)null),
         });
+        history.Should().OnlyContain(t => t.SrvModified > cursor, "a client resumes from the last stamp it was sent");
     }
 
     [Theory]
@@ -741,7 +772,32 @@ public class LegacyTreatmentRoundTripTests : IDisposable
         (await ReadAsync()).Should().BeEmpty();
     }
 
+    [Theory]
+    [InlineData("Correction Bolus", "\"insulin\":2", "\"notes\":\"after lunch\"")]
+    [InlineData("Bolus Wizard", "\"insulin\":1.1,\"carbs\":10", "\"CR\":9")]
+    public async Task ADeletedTreatment_IsListedOnce_WithItsDoseNotesAndRatio(string eventType, string own, string extra)
+    {
+        var created = await UploadAsync(UploadWith(eventType, own, extra));
+        var before = (await ReadAsync()).Should().ContainSingle().Subject;
+
+        (await _service.DeleteTreatmentAsync(created.Id!)).Should().BeTrue();
+
+        var deleted = (await ReadAsync("find[isValid]=false")).Should().ContainSingle().Subject;
+        (deleted.Id, deleted.Mills, deleted.EventType, deleted.Insulin, deleted.Carbs, deleted.Notes, deleted.CR)
+            .Should().Be((before.Id, before.Mills, eventType, before.Insulin, before.Carbs, before.Notes, before.CR));
+    }
+
     #endregion
+
+    /// <summary>Of a document from the v3 API or another server. A v1 upload takes its eventTime as its created_at first.</summary>
+    [Fact]
+    public async Task ATreatmentWithACreatedAtAndAnEventTime_IsStoredAtItsCreatedAt()
+    {
+        await UploadAsync(UploadWith("Correction Bolus", "\"insulin\":2", "\"eventTime\":\"2026-01-01T10:00:00.000Z\""));
+
+        var served = (await ReadAsync()).Should().ContainSingle().Subject;
+        served.Mills.Should().Be(DateTimeOffset.Parse(At).ToUnixTimeMilliseconds());
+    }
 
     #region The uploaded event type is served back (#2309)
 
@@ -754,6 +810,8 @@ public class LegacyTreatmentRoundTripTests : IDisposable
     [InlineData("Snack Bolus", 1.0, 15.0)]
     [InlineData("Carb Correction", 1.5, null)]
     [InlineData("Correction Bolus", null, 20.0)]
+    [InlineData("correction bolus", 1.5, null)]
+    [InlineData("carb correction", null, 20.0)]
     public async Task UploadedEventType_IsServedBack(string eventType, double? insulin, double? carbs)
     {
         await UploadAsync(Upload(eventType, insulin, carbs));

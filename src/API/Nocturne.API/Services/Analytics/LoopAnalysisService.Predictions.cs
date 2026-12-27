@@ -75,7 +75,7 @@ internal sealed partial class LoopAnalysisService
         {
             Zone = zone,
             Snapshots = snapshots,
-            Glucose = [.. glucose.Select(g => new GlucoseSample(g.Mills, g.Mgdl)).Where(g => g.Mgdl > 0).OrderBy(g => g.Mills)],
+            Glucose = [.. glucose.Select(GlucoseSample.Of).Where(g => g.Mgdl > 0).OrderBy(g => g.Mills)],
             GlucoseExclusions = IntervalSet.Of(sources.DataExclusions),
             ReadingsUntil = Math.Min(readingsEnd, filter.Now.ToMills()),
             HistoryVisibleFrom = filter.HistoryVisibleFrom is { } edge ? edge.ToMills() : null,

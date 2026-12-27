@@ -63,8 +63,8 @@ public static class StateSpanMetadataExtensions
     public const string UploadedDurationKey = "duration";
 
     /// <summary>
-    /// Metadata key for the end, in Unix milliseconds, that a suspension of the pump got because more than a day passed
-    /// with no status that said suspended.
+    /// Metadata key for the end, in Unix milliseconds, that a suspension of the pump got although no status says when
+    /// the pump resumed: none said suspended for more than a day, or for a while before one said delivering.
     /// </summary>
     /// <remarks>
     /// Only what ends a suspension by the pump statuses writes it (<see cref="MarkExpired"/>), with the end: the folds, their
@@ -83,6 +83,9 @@ public static class StateSpanMetadataExtensions
         if (span.EndMills is { } end)
             (span.Metadata ??= [])[ExpiredEndKey] = end;
     }
+
+    /// <summary>Takes back <see cref="MarkExpired"/>.</summary>
+    public static void UnmarkExpired(this StateSpan span) => span.Metadata?.Remove(ExpiredEndKey);
 
     /// <summary>Whether <see cref="ExpiredEndKey"/> holds the end <paramref name="span"/> has.</summary>
     public static bool EndedByExpiry(this StateSpan span) =>

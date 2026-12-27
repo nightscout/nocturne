@@ -73,6 +73,7 @@ public class DataSourceServiceHealthRecordsTests : IDisposable
         Mock.Of<ISensorGlucoseRepository>(),
         Mock.Of<IMeterGlucoseRepository>(),
         Mock.Of<ICalibrationRepository>(),
+        Mock.Of<ITherapySettingsRepository>(),
         Mock.Of<IRemoteControlRegistrationPurge>(),
         new TestAuditActor(),
         Mock.Of<IConnectorConfigurationService>(),

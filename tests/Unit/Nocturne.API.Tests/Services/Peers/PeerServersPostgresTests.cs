@@ -803,7 +803,7 @@ public class PeerServersPostgresTests(PeerServersPostgresTests.Databases databas
         });
 
         var refresh = _home.ReconcileAsync(_person.Address);
-        await asked.Task;
+        await asked.Task.WaitAsync(Eventually.DefaultPatience);
         await _home.InScopeAsync(s => s.GetRequiredService<PeerKeyBlocks>().BlockAsync(second.Kid, default));
         answer.SetResult();
 
@@ -871,7 +871,7 @@ public class PeerServersPostgresTests(PeerServersPostgresTests.Databases databas
         });
 
         var slow = _home.ReinstateAsync(peer.Id, [shownEarlier]);
-        await asked.Task;
+        await asked.Task.WaitAsync(Eventually.DefaultPatience);
         _person.Reconnect();
         (await _home.ReinstateAsync(peer.Id, [shownEarlier])).Peer.Should().NotBeNull("another operator got there first");
         var later = (await SuspendPersonAtHomeAsync()).Keys.Single().Kid;
@@ -1352,7 +1352,7 @@ public class PeerServersPostgresTests(PeerServersPostgresTests.Databases databas
         });
 
         var slow = _home.ReconcileAsync(_person.Address);
-        await asked.Task;
+        await asked.Task.WaitAsync(Eventually.DefaultPatience);
         var second = await _person.Services.GetRequiredService<PeerSigningKeyStore>().AnnounceNewKeyAsync(_person.Address, default);
         _person.Reconnect();
         (await anotherProcess.ReconcileAsync(_person.Address)).Peer!.Keys.Should().BeEquivalentTo([first, second]);
@@ -1570,7 +1570,7 @@ public class PeerServersPostgresTests(PeerServersPostgresTests.Databases databas
         }));
 
         var fetch = _home.FetchAsync(_person.Address);
-        await reading.Task;
+        await reading.Task.WaitAsync(Eventually.DefaultPatience);
         fetch.IsCompleted.Should().BeFalse();
         _home.Clock.Advance(PeerHttpClient.Timeout);
 
@@ -1844,7 +1844,7 @@ public class PeerServersPostgresTests(PeerServersPostgresTests.Databases databas
         });
 
         var refresh = _home.ReconcileAsync(_person.Address);
-        await asked.Task;
+        await asked.Task.WaitAsync(Eventually.DefaultPatience);
         (await _home.SuspendAsync(peer.Id)).Should().BeTrue();
         answer.SetResult();
 
@@ -2241,7 +2241,7 @@ public class PeerServersPostgresTests(PeerServersPostgresTests.Databases databas
 
         _home.Clock.Advance(TimeSpan.FromHours(1));
         var reinstating = _home.ReinstateAsync(peer.Id, [document.Keys.Single().Kid]);
-        await asked.Task;
+        await asked.Task.WaitAsync(Eventually.DefaultPatience);
         (await _home.SuspendAsync(peer.Id)).Should().BeTrue();
         answer.SetResult();
 
@@ -2263,7 +2263,7 @@ public class PeerServersPostgresTests(PeerServersPostgresTests.Databases databas
         var (asked, answer) = AnswerWhenToldWith(document);
 
         var reinstating = _home.ReinstateAsync(peer.Id, [shown]);
-        await asked.Task;
+        await asked.Task.WaitAsync(Eventually.DefaultPatience);
         await _home.InScopeAsync(s => s.GetRequiredService<PeerKeyBlocks>().BlockAsync(shown, default));
         answer.SetResult();
 
@@ -2319,7 +2319,7 @@ public class PeerServersPostgresTests(PeerServersPostgresTests.Databases databas
         var (asked, answer) = AnswerWhenToldWith((await _person.DocumentAsync())!);
 
         var refreshing = _home.InScopeAsync(s => Controller(s, audit.Object).Refresh(peer.Id, default));
-        await asked.Task;
+        await asked.Task.WaitAsync(Eventually.DefaultPatience);
         (await _home.SuspendAsync(peer.Id)).Should().BeTrue();
         answer.SetResult();
 

@@ -66,8 +66,7 @@ namespace Nocturne.API.Services.Alerts;
 /// rule, category and effect (<see cref="UnevaluableRuleNotice.OpenStateVersion"/>). It does not wait for a hold to
 /// reach its bound: a rule that joins the state with a condition that is often false is known to be false in
 /// between, which ends each hold. It is sent at the rule's severity when the rule cannot alert
-/// (<see cref="RuleOpenStates.Silence"/>), else as a partly notice is, but one that Do Not Disturb silences is
-/// sent when the scope ends, since the rule itself stays silent. It is taken back once the state is known
+/// (<see cref="RuleOpenStates.Silence"/>), else as a partly notice is. It is taken back once the state is known
 /// or the rule no longer reads it.
 /// </para>
 /// <para>
@@ -669,8 +668,7 @@ internal sealed class UnevaluableRuleNotice(
             (tenant, activeExcursionCount) => AlertPayloads.Unevaluable(
                 rule.Name, rule.ConditionType, rule.Severity, tenantId, notice.ExcursionId, notice.InstanceId,
                 tenant, activeExcursionCount, now, kind, missingSetting) with { OpenState = openState },
-            tenantId, repository, ruleRepository, deliveryService, contextEnricher, resolutionHandler, logger, ct,
-            owedWhileSilenced: openState is not null);
+            tenantId, repository, ruleRepository, deliveryService, contextEnricher, resolutionHandler, logger, ct);
 
         if (sent)
             logger.LogInformation(

@@ -86,6 +86,7 @@ it("recovers all real hubs after partial handshake failure and a prolonged outag
     urgent_alarm: vi.fn(),
     clear_alarm: vi.fn(),
     configChanged: vi.fn(),
+    relay_returned: vi.fn(),
   };
   for (const [event, handler] of Object.entries(received)) consumer.on(event, handler);
   const translator = new MessageTranslator(relay, "test");
@@ -172,6 +173,8 @@ it("recovers all real hubs after partial handshake failure and a prolonged outag
         key: "threshold",
       });
     });
+    // The data hub of the first attempt, taken down by the alarm hub, never was a relay.
+    expect(received.relay_returned).not.toHaveBeenCalled();
 
     available = false;
     for (const connections of active.values()) for (const socket of connections) socket.terminate();

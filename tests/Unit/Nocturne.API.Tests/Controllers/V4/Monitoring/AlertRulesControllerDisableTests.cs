@@ -97,6 +97,7 @@ public class AlertRulesControllerDisableTests
             new SubjectRepository(new TestNocturneDbContextFactory(db), AccountLinkRoutes.Off, time: TimeProvider.System),
             alerts ?? new AlertRepository(new TestNocturneDbContextFactory(db)),
             new AlertRuleRepository(new TestNocturneDbContextFactory(db), time ?? TimeProvider.System),
+            new DndWindowRepository(new TestNocturneDbContextFactory(db), time ?? TimeProvider.System),
             SettableTenantAccessor.Resolved(db.TenantId),
             referenceService.Object,
             Mock.Of<IAlertDeliveryService>(),
@@ -352,6 +353,8 @@ public class AlertRulesControllerDisableTests
             .ReturnsAsync(now);
         alerts.Setup(a => a.GetRulesAsync(It.IsAny<CancellationToken>())).ReturnsAsync([now]);
         alerts.Setup(a => a.GetHeldRuleStatesAsync(It.IsAny<CancellationToken>())).ReturnsAsync([]);
+        alerts.Setup(a => a.GetHoldBacksAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Array.Empty<AlertHoldBack>().ToLookup(h => h.AlertRuleId));
 
         var response = Answered(await controller.SetRuleEnabled(RuleId, new() { Enabled = false }, CancellationToken.None));
 

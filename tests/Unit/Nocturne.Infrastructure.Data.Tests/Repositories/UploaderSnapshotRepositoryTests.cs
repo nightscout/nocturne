@@ -31,7 +31,7 @@ public class UploaderSnapshotRepositoryTests : IDisposable
         GC.SuppressFinalize(this);
     }
 
-    private async Task SeedAsync(Guid tenantId, params (DateTime ts, int? battery, string device)[] rows)
+    private async Task SeedAsync(Guid tenantId, params (DateTime ts, int? battery, string? device)[] rows)
     {
         foreach (var (ts, battery, device) in rows)
         {
@@ -103,102 +103,72 @@ public class UploaderSnapshotRepositoryTests : IDisposable
         (await _repository.GetLatestTimestampAsync(null, DateTime.MaxValue)).Should().Be(t2);
     }
 
-    [Fact]
-    public async Task GetLatestAsync_returns_null_when_no_rows()
-    {
-        var result = await _repository.GetLatestAsync(asOf: null, CancellationToken.None);
+    private static readonly DateTime At = new(2026, 4, 30, 12, 0, 0, DateTimeKind.Utc);
 
-        result.Should().BeNull();
-    }
+    private Task<int?> WeakestAsync() => _repository.GetWeakestBatteryAsync(At.AddMinutes(-30), At);
 
     [Fact]
-    public async Task GetLatestAsync_returns_only_uploader()
+    public async Task The_weakest_battery_is_the_lowest_of_the_newest_level_of_each_device()
     {
-        var ts = new DateTime(2026, 4, 30, 12, 0, 0, DateTimeKind.Utc);
-        await SeedAsync(TenantA, (ts, 50, "phone"));
-
-        var result = await _repository.GetLatestAsync(asOf: null, CancellationToken.None);
-
-        result.Should().NotBeNull();
-        result!.Battery.Should().Be(50);
-        result.Device.Should().Be("phone");
-    }
-
-    [Fact]
-    public async Task GetLatestAsync_picks_lowest_battery_among_multiple()
-    {
-        var ts = new DateTime(2026, 4, 30, 12, 0, 0, DateTimeKind.Utc);
         await SeedAsync(TenantA,
-            (ts, 80, "phone"),
-            (ts, 25, "tablet"),
-            (ts, 50, "watch"));
+            (At.AddMinutes(-20), 4, "phone"),
+            (At.AddMinutes(-1), 90, "phone"),
+            (At.AddMinutes(-25), 25, "tablet"),
+            (At.AddMinutes(-29), 80, "tablet"));
 
-        var result = await _repository.GetLatestAsync(asOf: null, CancellationToken.None);
-
-        result!.Battery.Should().Be(25);
-        result.Device.Should().Be("tablet");
+        (await WeakestAsync()).Should().Be(25);
     }
 
     [Fact]
-    public async Task GetLatestAsync_falls_back_to_latest_when_battery_null()
+    public async Task A_charged_phone_reads_its_new_level()
     {
-        var t1 = new DateTime(2026, 4, 30, 10, 0, 0, DateTimeKind.Utc);
-        var t2 = new DateTime(2026, 4, 30, 12, 0, 0, DateTimeKind.Utc);
-        await SeedAsync(TenantA,
-            (t1, null, "phone"),
-            (t2, null, "tablet"));
+        await SeedAsync(TenantA, (At.AddMinutes(-5), 4, "phone"), (At, 90, "phone"));
 
-        var result = await _repository.GetLatestAsync(asOf: null, CancellationToken.None);
+        (await WeakestAsync()).Should().Be(90);
+    }
 
-        result.Should().NotBeNull();
-        result!.Timestamp.Should().Be(t2);
-        result.Device.Should().Be("tablet");
+    [Theory]
+    [InlineData(-31, null)]
+    [InlineData(-30, 4)]
+    [InlineData(0, 4)]
+    [InlineData(1, null)]
+    public async Task A_level_outside_the_window_is_not_read(int minutes, int? expected)
+    {
+        await SeedAsync(TenantA, (At.AddMinutes(minutes), 4, "phone"));
+
+        (await WeakestAsync()).Should().Be(expected);
     }
 
     [Fact]
-    public async Task GetLatestAsync_orders_nulls_after_known_battery()
+    public async Task A_snapshot_with_no_level_does_not_hide_the_level_before_it()
     {
-        var t1 = new DateTime(2026, 4, 30, 10, 0, 0, DateTimeKind.Utc);
-        var t2 = new DateTime(2026, 4, 30, 13, 0, 0, DateTimeKind.Utc);
-        await SeedAsync(TenantA,
-            (t1, 60, "phone"),
-            (t2, null, "tablet"));
+        await SeedAsync(TenantA, (At.AddMinutes(-5), 15, "phone"), (At, null, "phone"), (At, null, "tablet"));
 
-        // even though tablet is newer, phone with known battery 60 wins (nulls last)
-        var result = await _repository.GetLatestAsync(asOf: null, CancellationToken.None);
-
-        result!.Device.Should().Be("phone");
-        result.Battery.Should().Be(60);
+        (await WeakestAsync()).Should().Be(15);
     }
 
     [Fact]
-    public async Task GetLatestAsync_filters_by_asOf()
+    public async Task Snapshots_that_name_no_device_are_one_device()
     {
-        var t1 = new DateTime(2026, 4, 30, 10, 0, 0, DateTimeKind.Utc);
-        var t2 = new DateTime(2026, 4, 30, 13, 0, 0, DateTimeKind.Utc);
-        await SeedAsync(TenantA,
-            (t1, 80, "phone"),
-            (t2, 10, "tablet"));
+        await SeedAsync(TenantA, (At.AddMinutes(-5), 4, null), (At.AddMinutes(-3), 6, ""), (At, 90, null));
 
-        var asOf = new DateTime(2026, 4, 30, 12, 0, 0, DateTimeKind.Utc);
-        var result = await _repository.GetLatestAsync(asOf, CancellationToken.None);
-
-        result!.Battery.Should().Be(80);
-        result.Device.Should().Be("phone");
+        (await WeakestAsync()).Should().Be(90);
     }
 
     [Fact]
-    public async Task GetLatestAsync_respects_tenant_isolation()
+    public async Task Of_two_levels_at_one_instant_the_lower_counts()
     {
-        var ts = new DateTime(2026, 4, 30, 12, 0, 0, DateTimeKind.Utc);
-        // Seed both tenants: prove TenantB's lower-battery row is rejected AND TenantA's row surfaces.
-        await SeedAsync(TenantB, (ts, 5, "phone"));
-        await SeedAsync(TenantA, (ts, 75, "tablet"));
+        await SeedAsync(TenantA, (At, 90, "phone"), (At, 15, "phone"));
 
-        var result = await _repository.GetLatestAsync(asOf: null, CancellationToken.None);
+        (await WeakestAsync()).Should().Be(15);
+    }
 
-        result.Should().NotBeNull();
-        result!.Battery.Should().Be(75);
-        result.Device.Should().Be("tablet");
+    [Fact]
+    public async Task The_weakest_battery_is_of_the_current_tenant()
+    {
+        await SeedAsync(TenantB, (At, 5, "phone"));
+        await SeedAsync(TenantA, (At, 75, "tablet"));
+
+        (await WeakestAsync()).Should().Be(75);
     }
 }

@@ -21,6 +21,13 @@
       desc: "Do the same steps by hand with Docker Compose. Use this guide for your own reverse proxy or a host directory for the database.",
     },
     {
+      id: "podman",
+      href: resolve("/docs/[...slug]", { slug: "installation/podman" }),
+      logo: "/logos/podman.svg",
+      title: "Podman",
+      desc: "Run the Docker Compose bundle on Podman, with or without root.",
+    },
+    {
       id: "portainer",
       href: resolve("/docs/installation/portainer"),
       logo: "/logos/portainer.jpg",

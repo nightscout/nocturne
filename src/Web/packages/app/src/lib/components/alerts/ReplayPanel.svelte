@@ -172,8 +172,7 @@
   // explicitly picked date; falls back to the day of the result window so the
   // link still works for a rolling last-24h / brushed window.
   const replayDay = $derived(
-    selectedDate?.toDate(getLocalTimeZone()) ??
-      (result?.windowStart ? new Date(result.windowStart) : undefined)
+    selectedDate?.toString() ?? (result?.windowStart ? new Date(result.windowStart) : undefined)
   );
 
   function clearDate(): void {

@@ -7,20 +7,17 @@ namespace Nocturne.API.Tests.Services.ChartData;
 public class DashboardChartDataAssemblerTests
 {
     [Theory]
-    [InlineData(false, false)]
-    [InlineData(true, true)]
-    public void Assemble_SaysWhyAnIobIsUnknown_OnlyWhenAnIobPointIsNull(bool anIobIsUnknown, bool expected)
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Assemble_SaysWhyAnIobIsUnknown_FromTheStageAlone(bool missing)
     {
         var context = new ChartDataContext
         {
-            IobSeries =
-            [
-                new TimeSeriesPoint { Timestamp = 1, Value = 0 },
-                new TimeSeriesPoint { Timestamp = 2, Value = anIobIsUnknown ? null : 1.2 },
-            ],
+            IobSeries = [new TimeSeriesPoint { Timestamp = 1, Value = null }],
+            NoInsulinActionTime = missing,
         };
 
-        new DashboardChartDataAssembler().Assemble(context).NoInsulinActionTime.Should().Be(expected);
+        new DashboardChartDataAssembler().Assemble(context).NoInsulinActionTime.Should().Be(missing);
     }
 
     [Fact]

@@ -110,6 +110,12 @@
           "label": "Watchtower poll interval",
           "default": "86400",
           "description": "Seconds between Watchtower\u0027s checks for new images. The API uses it to tell owners when an update installs."
+        },
+        {
+          "name": "DOCKER_SOCKET_PATH",
+          "label": "Docker socket path",
+          "default": "/var/run/docker.sock",
+          "description": "The socket on the host that Watchtower uses to update the containers. For Podman as root: /run/podman/podman.sock. For Podman without root: /run/user/\u003Cyour user ID\u003E/podman/podman.sock."
         }
       ]
     }

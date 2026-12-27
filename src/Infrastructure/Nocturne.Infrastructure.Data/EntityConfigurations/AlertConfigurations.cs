@@ -125,6 +125,29 @@ internal sealed class AlertExcursionEntityConfiguration : IEntityTypeConfigurati
     }
 }
 
+internal sealed class AlertHoldBackEntityConfiguration : IEntityTypeConfiguration<AlertHoldBackEntity>
+{
+    public void Configure(EntityTypeBuilder<AlertHoldBackEntity> entity)
+    {
+        entity.HasOne(e => e.AlertRule)
+            .WithMany()
+            .HasForeignKey(e => e.AlertRuleId)
+            .OnDelete(DeleteBehavior.Cascade);
+
+        entity.HasIndex(e => new { e.TenantId, e.StartedAt })
+            .HasDatabaseName("ix_alert_hold_backs_tenant_started_at");
+        entity.HasIndex(e => new { e.AlertRuleId, e.StartedAt })
+            .HasDatabaseName("ix_alert_hold_backs_rule_started_at");
+        entity.HasIndex(e => new { e.AlertRuleId, e.HeldBackById })
+            .IsUnique()
+            .HasFilter("ended_at IS NULL")
+            .HasDatabaseName("ux_alert_hold_backs_open");
+        entity.HasIndex(e => e.TenantId)
+            .HasFilter("ended_at IS NULL")
+            .HasDatabaseName("ix_alert_hold_backs_tenant_open");
+    }
+}
+
 internal sealed class AlertExcursionMuteEntityConfiguration : IEntityTypeConfiguration<AlertExcursionMuteEntity>
 {
     public void Configure(EntityTypeBuilder<AlertExcursionMuteEntity> entity)

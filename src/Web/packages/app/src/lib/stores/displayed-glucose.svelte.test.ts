@@ -37,6 +37,8 @@ const source = $state({
   currentBG: 0,
   direction: "",
   statusRevision: 0,
+  newestReadings: "",
+  heldReading: null,
   glucoseFailed: false,
   readFailed: (list: string) => list === "glucose" && source.glucoseFailed,
   glucoseRefused: false,
@@ -57,10 +59,10 @@ function mount() {
   return pair;
 }
 
-function reading(mills: number, bg: number) {
+function reading(mills: number, bg: number, direction = "Flat") {
   source.currentEntry = { mills, sgv: bg };
   source.currentBG = bg;
-  source.direction = "Flat";
+  source.direction = direction;
   flushSync();
 }
 
@@ -177,6 +179,18 @@ describe("displayedGlucose", () => {
     expect([pair.currentBG, pair.bgDelta]).toEqual([250, 150]);
   });
 
+  it("keeps the trend with the reading it belongs to while the next one waits", () => {
+    const pair = mount();
+    reading(1_000_000, 100, "Flat");
+    summaryLands(1_000_000, GlucoseStatus.InRange);
+
+    reading(1_300_000, 250, "DoubleUp");
+    expect([pair.currentBG, pair.direction]).toEqual([100, "Flat"]);
+
+    summaryLands(1_300_000, GlucoseStatus.High);
+    expect([pair.currentBG, pair.direction]).toEqual([250, "DoubleUp"]);
+  });
+
   it("keeps LOW or HIGH with the reading it belongs to while the next one waits", () => {
     const pair = mount();
     source.currentEntry = { mills: 1_000_000, sgv: 401, outsideSensorRange: "Above" };
@@ -283,13 +297,13 @@ describe("displayedGlucose", () => {
     expect(pair.status).toBe(GlucoseStatus.High);
   });
 
-  it("falls back to the new value with no status once the hold expires", () => {
+  it("falls back to the new value with no status after 5 seconds without its summary", () => {
     const pair = mount();
     reading(1_000_000, 100);
     summaryLands(1_000_000, GlucoseStatus.InRange);
     reading(1_300_000, 250);
 
-    vi.advanceTimersByTime(PAIR_HOLD_MS - 1);
+    vi.advanceTimersByTime(4_999);
     flushSync();
     expect(pair.currentBG).toBe(100);
 

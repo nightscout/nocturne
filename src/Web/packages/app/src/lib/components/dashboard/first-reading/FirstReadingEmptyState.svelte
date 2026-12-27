@@ -70,7 +70,12 @@
               {#if hasSynced(connector)}
                 {#if connector.stateReason || connector.status === ConnectionStatus.Error}
                   <p class="mt-1 text-sm text-muted-foreground" data-testid="connector-outcome">
-                    Last sync: {syncReasonText(connector.stateReason)}
+                    Last sync:
+                    {syncReasonText(
+                      connector.stateReason,
+                      connector.sourceEnd,
+                      connector.stateRead
+                    )}
                   </p>
                 {:else}
                   <p

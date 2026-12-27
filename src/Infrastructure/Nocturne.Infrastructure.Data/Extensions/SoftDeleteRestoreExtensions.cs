@@ -131,6 +131,7 @@ public static class SoftDeleteRestoreExtensions
         var idSet = ids.ToHashSet();
         return ctx.RestoreInGroupsAsync<TEntity>(async token =>
         {
+            await ctx.PlanForEachArrayAsync(idSet.Count, token);
             // Newest deletion first, so of two deleted rows sharing a key the later one is restored.
             var entities = await ctx.DeletedRows<TEntity>()
                 .Where(e => idSet.Contains(EF.Property<Guid>(e, IdProperty)))
@@ -187,7 +188,6 @@ public static class SoftDeleteRestoreExtensions
         => ctx.ExecuteInTransactionAsync(async token =>
         {
             var (restoring, conflicts) = await pick(token);
-            await ctx.PlanForEachArrayAsync(restoring.Count, token);
             var dedup = DuplicateGroupPrimaries.RecordTypeOf<TEntity>();
 
             List<TEntity> copies = [];

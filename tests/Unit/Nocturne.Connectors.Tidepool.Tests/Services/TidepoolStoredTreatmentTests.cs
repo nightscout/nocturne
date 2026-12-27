@@ -10,6 +10,7 @@ using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Core.Services;
 using Nocturne.Connectors.Tidepool.Configurations;
 using Nocturne.Connectors.Tidepool.Services;
+using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.V4;
 using Nocturne.Tests.Shared.Connectors;
 using Xunit;
@@ -41,7 +42,7 @@ public class TidepoolStoredTreatmentTests
 
     private async Task SyncAsync(string[] boluses, string[] carbs, params SyncDataType[] types)
     {
-        var handler = new Handler(_queries, $"[{string.Join(',', boluses)}]", $"[{string.Join(',', carbs)}]", _refused);
+        var handler = new Handler(_queries, $"[{string.Join(',', boluses)}]", $"[{string.Join(',', carbs)}]", _refused, _unfiltered, _user);
         var resolver = new ConnectorServerResolver<TidepoolConnectorConfiguration>(null, null, "api.tidepool.example");
         var service = new TidepoolConnectorService(
             new HttpClient(handler), resolver, NullLogger<TidepoolConnectorService>.Instance, Mock.Of<IRetryDelayStrategy>(),
@@ -53,7 +54,7 @@ public class TidepoolStoredTreatmentTests
         var result = _last = await service.SyncDataAsync(
             new SyncRequest { From = _from, To = _to, DataTypes = types.Length > 0 ? [.. types] : [SyncDataType.Boluses, SyncDataType.CarbIntake] },
             new TidepoolConnectorConfiguration { Username = "user@example.com", Password = "secret" }, CancellationToken.None);
-        result.Success.Should().Be(_refused is null, string.Join("; ", result.Errors));
+        result.Success.Should().Be(_refused is null && !_store.FailDoses, string.Join("; ", result.Errors));
     }
 
     private IEnumerable<Bolus> Boluses => _store.Stored.Values.OfType<Bolus>();
@@ -70,6 +71,39 @@ public class TidepoolStoredTreatmentTests
         await SyncAsync([Bolus(later)], []);
 
         Boluses.Should().ContainSingle().Which.Insulin.Should().Be(insulin);
+    }
+
+    [Theory]
+    [InlineData("\"expectedNormal\": 5")]
+    [InlineData("\"normal\": -1")]
+    public async Task ABolusWithNoAmountStandsUntilASyncReadsOne(string amounts)
+    {
+        await SyncAsync([Bolus(amounts)], []);
+
+        _last.DosesUnreadable.Should().Be(1);
+        Boluses.Should().BeEmpty();
+        var standing = _store.Unread.Standing.Values.Should().ContainSingle().Subject;
+        (standing.Kind, standing.Key, standing.At).Should().Be(
+            (UnreadRecordKind.Insulin, "bolus:b1", new DateTime(2026, 3, 1, 12, 0, 0, DateTimeKind.Utc)));
+
+        await SyncAsync([Bolus("\"normal\": 0")], [], SyncDataType.CarbIntake);
+        _store.Unread.Standing.Should().ContainSingle("a sync without boluses reads none");
+
+        await SyncAsync([Bolus("\"normal\": 0")], []);
+        _last.DosesUnreadable.Should().Be(0);
+        _store.Unread.Standing.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("\"normal\": 2", 1)]
+    [InlineData("\"extended\": 2", 1)]
+    [InlineData("\"normal\": 0", 0)]
+    public async Task ABolusWithNoTimeIsReportedWhenItGaveInsulin(string amounts, int reported)
+    {
+        await SyncAsync([$$"""{ "id": "b1", "type": "bolus", {{amounts}} }"""], []);
+
+        _last.DosesUnreadable.Should().Be(reported);
+        Boluses.Should().BeEmpty();
     }
 
     [Fact]
@@ -126,6 +160,22 @@ public class TidepoolStoredTreatmentTests
         (carbs.LegacyId, carbs.Carbs).Should().Be(("tidepool_w1", 45));
         carbs.CorrelationId.Should().NotBeNull().And.Be(bolus.CorrelationId);
         _queries.Should().Contain(query => query.Contains("type=food,wizard"));
+    }
+
+    [Theory]
+    [InlineData("w1")]
+    [InlineData(null)]
+    public async Task OfTheCopiesOfADose_TheOneInTheGroupOfItsMealIsStoredFirst(string? wizard)
+    {
+        string Copy(string id) => $$"""{ "id": "{{id}}", "time": "{{Noon}}", "normal": 5 }""";
+        await SyncAsync(
+            [Copy("b3"), Copy("b1"), Copy("b2")],
+            [wizard is null ? Food(45) : Wizard("\"bolus\": \"b2\", \"carbInput\": 45")]);
+
+        _store.Stored.Values.OfType<Bolus>().Select(b => (b.LegacyId, b.CorrelationId is not null)).Should().Equal(
+            wizard is null
+                ? [("tidepool_b1", true), ("tidepool_b3", false), ("tidepool_b2", false)]
+                : [("tidepool_b2", true), ("tidepool_b3", false), ("tidepool_b1", false)]);
     }
 
     [Fact]
@@ -204,8 +254,8 @@ public class TidepoolStoredTreatmentTests
     /// <summary>The bolus is stored under the time of the wizard too, and is no food.</summary>
     [Theory]
     [InlineData("2026-03-01T12:01:00Z", 45)]
-    [InlineData("2026-03-01T12:05:01Z", 90)]
-    public async Task AFoodRemovedFromTidepoolAfterItWasMatched_StillCountsOnce(string foodTime, double total)
+    [InlineData("2026-03-01T12:05:01Z", 45)]
+    public async Task AFoodRemovedFromTidepoolAfterItWasMatched_LeavesTheCarbsOfItsWizard(string foodTime, double total)
     {
         string[] boluses = [Bolus("\"normal\": 5")];
         var wizard = Wizard("\"bolus\": \"b1\", \"carbInput\": 45");
@@ -213,7 +263,7 @@ public class TidepoolStoredTreatmentTests
         await SyncAsync(boluses, [Food(45, foodTime), wizard]);
         await SyncAsync(boluses, [wizard]);
 
-        Carbs.Sum(row => row.Carbs).Should().Be(total);
+        Carbs.Should().Equal(("tidepool_w1", total));
     }
 
     [Fact]
@@ -300,13 +350,157 @@ public class TidepoolStoredTreatmentTests
         Boluses.Should().ContainSingle();
     }
 
-    private sealed class Handler(List<string> queries, string boluses, string carbs, string? refused) : HttpMessageHandler
+    private const string Kept = """{ "id": "b0", "type": "bolus", "time": "2026-03-01T08:00:00Z", "normal": 1 }""";
+
+    private static string BolusAt(string time, string id = "b1") => $$"""{ "id": "{{id}}", "type": "bolus", "time": "{{time}}", "normal": 5 }""";
+
+    private string[] BolusIds => [.. Boluses.Select(bolus => bolus.LegacyId!).Order(StringComparer.Ordinal)];
+
+    [Fact]
+    public async Task ABolusAndAFoodRemovedFromTidepool_AreDeleted()
+    {
+        await SyncAsync([Kept, Bolus("\"normal\": 5")], [Food(40)]);
+        await SyncAsync([Kept], []);
+
+        BolusIds.Should().Equal("tidepool_b0");
+        Carbs.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task ABolusUploadedAgainUnderAnotherId_CountsOnce()
+    {
+        await SyncAsync([Kept, BolusAt(Noon)], []);
+        await SyncAsync([Kept, BolusAt(Noon, "b2")], []);
+
+        BolusIds.Should().Equal("tidepool_b0", "tidepool_b2");
+    }
+
+    [Fact]
+    public async Task ADoseWhoseReplacementIsNotStored_Stays()
+    {
+        await SyncAsync([Kept, BolusAt(Noon)], [Food(40)]);
+        _store.FailDoses = true;
+        await SyncAsync([Kept, BolusAt(Noon, "b2")], [Food(40, id: "f2")]);
+
+        BolusIds.Should().Equal("tidepool_b0", "tidepool_b1");
+        Carbs.Should().Equal(("tidepool_f1", 40));
+    }
+
+    /// <summary>Each account is read more than once, and the second read knows the records that the first one stored.</summary>
+    [Fact]
+    public async Task TheRecordsOfAnotherAccount_AreNeverTakenForRemoved()
+    {
+        string[] boluses = [Kept, Bolus("\"normal\": 5")];
+        string[] others = [BolusAt("2026-03-01T13:00:00Z", "other")];
+        await SyncAsync(boluses, [Food(40)]);
+        _user = "user-2";
+        await SyncAsync(others, [Food(9, "2026-03-01T13:00:00Z", "other-food")]);
+        await SyncAsync(others, [Food(9, "2026-03-01T13:00:00Z", "other-food")]);
+        _user = "user-1";
+        await SyncAsync(boluses, [Food(40)]);
+        await SyncAsync(boluses, [Food(40)]);
+
+        BolusIds.Should().Equal("tidepool_b0", "tidepool_b1", "tidepool_other");
+        Carbs.Should().Equal(("tidepool_f1", 40), ("tidepool_other-food", 9));
+    }
+
+    [Fact]
+    public async Task TheOnlyRecordRemovedFromTidepool_IsDeleted()
+    {
+        await SyncAsync([Bolus("\"normal\": 5")], []);
+        await SyncAsync([], []);
+
+        Boluses.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task ARecordThatAPersonEdited_Stays()
+    {
+        await SyncAsync([Kept, Bolus("\"normal\": 5")], [Food(40)]);
+        Boluses.Single(bolus => bolus.LegacyId == "tidepool_b1").EditedFields = [nameof(IV4Record.Timestamp)];
+        _store.Stored.Values.OfType<CarbIntake>().Single().EditedFields = [nameof(CarbIntake.AbsorptionTime)];
+        await SyncAsync([Kept], []);
+
+        BolusIds.Should().Equal("tidepool_b0", "tidepool_b1");
+        Carbs.Should().Equal(("tidepool_f1", 40));
+    }
+
+    /// <summary>An end of the range can be left out of the answer.</summary>
+    [Theory]
+    [InlineData("2026-03-01T06:00:00Z", "2026-03-01T11:59:59Z", false)]
+    [InlineData("2026-03-01T06:00:00Z", Noon, false)]
+    [InlineData("2026-03-01T06:00:00Z", "2026-03-01T12:00:01Z", true)]
+    [InlineData(Noon, "2026-03-01T18:00:00Z", false)]
+    [InlineData("2026-03-01T11:59:59Z", "2026-03-01T18:00:00Z", true)]
+    public async Task ARecordIsDeletedOnlyInsideTheRangeThatWasRead(string from, string to, bool deleted)
+    {
+        const string late = """{ "id": "b9", "type": "bolus", "time": "2026-03-01T15:00:00Z", "normal": 1 }""";
+        await SyncAsync([Kept, late, BolusAt(Noon)], [Food(40)]);
+        _from = DateTime.Parse(from, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal);
+        _to = DateTime.Parse(to, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal);
+        await SyncAsync([Kept, late], []);
+
+        BolusIds.Contains("tidepool_b1").Should().Be(!deleted);
+        Carbs.Any().Should().Be(!deleted);
+    }
+
+    [Theory]
+    [InlineData("null")]
+    [InlineData("""{ "time": "2026-03-01T09:00:00Z", "normal": 1 }""")]
+    public async Task AnAnswerWithARecordThatHasNoId_DeletesNothing(string unnamed)
+    {
+        await SyncAsync([Kept, Bolus("\"normal\": 5")], []);
+        _unfiltered = true;
+        await SyncAsync([Kept, unnamed], []);
+
+        BolusIds.Should().Contain("tidepool_b1");
+    }
+
+    [Fact]
+    public async Task ARecordThatCannotBeRead_IsNotTakenForRemoved()
+    {
+        await SyncAsync([Kept, Bolus("\"normal\": 5")], [Food(40)]);
+        await SyncAsync(
+            [Kept, Bolus("\"expectedNormal\": null")],
+            [$$"""{ "id": "f1", "type": "food", "time": "{{Noon}}" }"""]);
+
+        BolusIds.Should().Contain("tidepool_b1");
+        Carbs.Should().Equal(("tidepool_f1", 40));
+    }
+
+    [Theory]
+    [InlineData(SyncDataType.Boluses)]
+    [InlineData(SyncDataType.CarbIntake)]
+    public async Task ATypeThatIsOff_KeepsItsRecords(SyncDataType on)
+    {
+        await SyncAsync([Kept, Bolus("\"normal\": 5")], [Food(40)]);
+        await SyncAsync([], [], on);
+
+        BolusIds.Contains("tidepool_b1").Should().Be(on != SyncDataType.Boluses);
+        Carbs.Any().Should().Be(on != SyncDataType.CarbIntake);
+    }
+
+    [Fact]
+    public async Task ATypeWhoseReadFails_KeepsItsRecords()
+    {
+        await SyncAsync([Kept, Bolus("\"normal\": 5")], [Food(40)]);
+        _refused = "type=food";
+        await SyncAsync([Kept], []);
+
+        BolusIds.Should().Equal("tidepool_b0");
+        Carbs.Should().Equal(("tidepool_f1", 40));
+    }
+
+    private bool _unfiltered;
+    private string _user = "user-1";
+
+    private sealed class Handler(List<string> queries, string boluses, string carbs, string? refused, bool unfiltered, string user) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             if (request.RequestUri!.AbsolutePath == "/auth/login")
             {
-                var login = Json("""{"userid":"user-1"}""");
+                var login = Json($$"""{"userid":"{{user}}"}""");
                 login.Headers.Add(TidepoolConstants.Headers.SessionToken, "session-token");
                 return Task.FromResult(login);
             }
@@ -316,7 +510,8 @@ public class TidepoolStoredTreatmentTests
                 queries.Add(query);
             if (refused is not null && query.Contains(refused, StringComparison.Ordinal))
                 return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
-            return Task.FromResult(Json(Within(query, query.Contains("type=bolus", StringComparison.Ordinal) ? boluses : carbs)));
+            var records = query.Contains("type=bolus", StringComparison.Ordinal) ? boluses : carbs;
+            return Task.FromResult(Json(unfiltered ? records : Within(query, records)));
         }
 
         private static string Within(string query, string records)
@@ -324,7 +519,7 @@ public class TidepoolStoredTreatmentTests
             var bounds = query.TrimStart('?').Split('&').Select(part => part.Split('=', 2)).ToDictionary(part => part[0], part => part[1]);
             DateTimeOffset? Bound(string name) => bounds.TryGetValue(name, out var at) ? DateTimeOffset.Parse(at, CultureInfo.InvariantCulture) : null;
             return new JsonArray([.. JsonNode.Parse(records)!.AsArray()
-                .Where(record => (DateTimeOffset)record!["time"]! is var at && !(at < Bound("startDate")) && !(at > Bound("endDate")))
+                .Where(record => (DateTimeOffset?)record!["time"] is var at && !(at < Bound("startDate")) && !(at > Bound("endDate")))
                 .Select(record => record!.DeepClone())]).ToJsonString();
         }
 

@@ -12,8 +12,9 @@
   import Zap from "@lucide/svelte/icons/zap";
   import MoreHorizontal from "@lucide/svelte/icons/ellipsis";
   import AlertTriangle from "@lucide/svelte/icons/triangle-alert";
+  import Hand from "@lucide/svelte/icons/hand";
   import Hourglass from "@lucide/svelte/icons/hourglass";
-  import { holdFactLines, holdSinceText } from "./holdText.svelte";
+  import { heldBackText, holdFactLines, holdSinceText } from "./holdText.svelte";
   import { ruleReviewMessage } from "./ruleReview";
   import { summarizeCondition, type SummarizeContext } from "./summarizeCondition.svelte";
   import { severity } from "./severity";
@@ -103,7 +104,7 @@
   <!-- Identity + condition summary chip -->
   <div class="min-w-0 flex-1">
     <div class="flex items-center gap-2">
-      <Button variant="link" size="inline" class="min-w-0" onclick={onOpen}>
+      <Button variant="link" size="inline" class="min-w-0 shrink" onclick={onOpen}>
         <span class="truncate">{rule.name ?? unnamedLabel()}</span>
       </Button>
       {#if !rule.isEnabled}
@@ -117,6 +118,9 @@
       {/if}
       {#if rule.hold}
         <Badge variant="warning" size="sm">Waiting</Badge>
+      {/if}
+      {#if rule.heldBackBy?.length}
+        <Badge variant="secondary" size="sm">Held back</Badge>
       {/if}
     </div>
     <div class="truncate text-xs text-muted-foreground" title={chip}>
@@ -158,6 +162,19 @@
           <p>{holdSinceText(rule.hold)}</p>
           {#each holdFactLines(rule.hold) as line (line)}
             <p>{line}</p>
+          {/each}
+        </div>
+      </div>
+    {/if}
+    {#if rule.heldBackBy?.length}
+      <div
+        class="mt-1 flex items-start gap-1.5 text-xs text-muted-foreground"
+        data-testid="rule-held-back"
+      >
+        <Hand class="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />
+        <div>
+          {#each rule.heldBackBy as holdBack (holdBack.alertRuleId)}
+            <p>{heldBackText(holdBack)}</p>
           {/each}
         </div>
       </div>
