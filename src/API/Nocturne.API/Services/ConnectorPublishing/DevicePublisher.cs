@@ -336,8 +336,9 @@ internal sealed class DevicePublisher : ConnectorPublisherBase, IDevicePublisher
                     }
                     catch (InputRefusedException)
                     {
-                        // Refused before it changed anything. Stamped all the same, as the next sync would only refuse it again.
+                        // Refused before a row was marked as being written, so there is no mark to replace.
                         RecordRefused(1);
+                        continue;
                     }
                 }
 

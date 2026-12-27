@@ -78,8 +78,8 @@ public static class NightscoutUploadBody
             MarkUnreadDoses(document, treatment);
             UnreadDoseFields.KeepSent(treatment, document);
         }
-        if (read is ProcessableDocumentBase { Mills: 0 } undated)
-            undated.Mills = OutOfRangeTime(document);
+        if (read is Treatment { Mills: 0 } or Entry { Mills: 0 } || (read is Activity { Mills: 0 } activity && ActivityTime.IsUndated(activity)))
+            ((ProcessableDocumentBase)read).Mills = OutOfRangeTime(document);
         return read;
     }
 
@@ -87,7 +87,8 @@ public static class NightscoutUploadBody
 
     /// <summary>
     /// The number a text field of time holds when no date can hold it, or 0. As text it would read as no time, which
-    /// dates the record now, where the write must refuse it (<see cref="RepresentableInstant"/>).
+    /// dates the record now, where the write must refuse it (<see cref="RepresentableInstant"/>). A device status is left out: its sections can hold
+    /// the time it is dated by.
     /// </summary>
     private static long OutOfRangeTime(JsonElement document) =>
         TextTimes.Select(field => document.TryGetProperty(field, out var sent) ? RepresentableInstant.OutOfRange(sent) : null)

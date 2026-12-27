@@ -498,7 +498,6 @@ public class RecentGlucoseAndDeviceStatusPublishTests : IDisposable
         (await publisher.PublishRecentDeviceStatusAsync([Status("ds-refused"), Status("ds")], Source, WriteOrigin.Live)).Should().Be(2);
 
         _rewrittenStatuses.Should().Equal("ds");
-        VerifyFinishedOnce("ds-refused");
         VerifyFinishedOnce("ds");
     }
 

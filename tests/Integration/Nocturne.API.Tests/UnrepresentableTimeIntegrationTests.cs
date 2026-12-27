@@ -225,6 +225,23 @@ public class UnrepresentableTimeIntegrationTests(ApiIntegrationTestFixture fixtu
     }
 
     [Fact]
+    public async Task A_number_no_date_can_hold_as_created_at_does_not_refuse_a_record_with_another_time()
+    {
+        var timed = Status("date", Bad);
+        timed.Remove("date");
+        timed["pump"] = new JsonObject { ["clock"] = DateTimeOffset.FromUnixTimeMilliseconds(Good + 1000).ToString("O"), ["reservoir"] = 80 };
+        var statuses = await SendAsync(HttpMethod.Post, "/api/v1/devicestatus", new JsonArray(
+            With(Status("date", Good), "created_at", Bad), With(timed, "created_at", Bad)), HttpStatusCode.OK);
+        JsonObject Walk() => new() { ["type"] = "Walk", ["duration"] = 10, ["created_at"] = Bad };
+        var activities = await SendAsync(HttpMethod.Post, "/api/v1/activity", new JsonArray(
+            With(Walk(), "timestamp", Good), Walk()), HttpStatusCode.OK);
+
+        ReasonsIn(statuses).Should().Equal(null, null);
+        await ShouldHoldAsync<UploaderSnapshotEntity>(Good, Good + 1000);
+        ReasonsIn(activities).Should().Equal(null, RepresentableInstant.Message);
+    }
+
+    [Fact]
     public async Task A_v3_bulk_create_stores_the_others()
     {
         ReasonsIn(await SendAsync(HttpMethod.Post, "/api/v3/entries/bulk", new JsonArray(
