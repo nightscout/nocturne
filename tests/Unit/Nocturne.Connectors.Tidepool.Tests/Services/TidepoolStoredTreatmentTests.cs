@@ -439,6 +439,22 @@ public class TidepoolStoredTreatmentTests
         Carbs.Should().Equal(("tidepool_f3", 20), ("tidepool_w2", 45));
     }
 
+    /// <summary>Tidepool did not give the half that the person kept for a sync, and gives it again under its own id.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task WhatAPersonKept_CountsWhenItComesBackUnderItsOwnId(bool wizard)
+    {
+        if (wizard)
+            Deleted("f1", 1, stayed: Row("w1", namesGroup: true));
+        else
+            Deleted("w1", namesGroup: true, stayed: Row("f1", 1));
+
+        await SyncAsync([], [Food(45, At(1)), Wizard("\"carbInput\": 45")]);
+
+        Carbs.Should().Equal((wizard ? "tidepool_w1" : "tidepool_f1", 45));
+    }
+
     /// <summary>What stayed is a food of other carbs, one whose carbs the person changed, or a wizard of its own.</summary>
     [Theory]
     [InlineData(20, false, false, 0)]

@@ -228,7 +228,7 @@ public class TidepoolV4TreatmentMapper(ILogger logger, string connectorSource)
         foods = [.. foods.OrderBy(copies => copies[0].Timestamp)];
         var meals = MealsOf(wizards, foods);
         var ofKeptMeals = deleted.Where(row => row.Stayed.Any(other => IsOtherHalf(other, row.Carbs))).Select(row => row.Carbs.LegacyId).ToHashSet();
-        foods = [.. foods.Select(copies => copies.Where(copy => !ofKeptMeals.Contains(copy.LegacyId)).ToList()).Where(copies => copies.Count > 0)];
+        foods.ForEach(copies => copies.RemoveAll(copy => ofKeptMeals.Contains(copy.LegacyId)));
 
         var entries = MealEntriesOf(wizards, foods);
         var deletedFoods = entries.IntersectBy(deleted.Select(row => row.Carbs.LegacyId), entry => entry.LegacyId)
