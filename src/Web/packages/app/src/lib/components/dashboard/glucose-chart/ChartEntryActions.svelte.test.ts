@@ -371,18 +371,23 @@ describe("ChartEntryActions", () => {
     ])("opens the details of %s, and no form, for %s", async (id, _who, permissions, entry) => {
       const inspectEntry = await openRecord(id, permissions);
 
-      expect(inspectEntry.mock.calls).toEqual([[{ entry, correlated: [] }]]);
+      expect(inspectEntry.mock.calls).toEqual([[{ entry, correlated: [] }, time]]);
       expect(page.getByRole("dialog").elements()).toHaveLength(0);
     });
 
-    it("offers the entries near it to see, not to edit", async () => {
-      const inspectEntry = await openRecord("b1", ["treatments.read"], [site]);
+    it.each([
+      ["every one of them", "treatments.read"],
+      ["one of them", "treatments.readwrite"],
+    ])("lists entries to see, not to edit, when %s is closed to edits", async (_, permission) => {
+      const inspectEntry = await openRecord("b1", [permission], [site]);
 
       const dialog = page.getByRole("dialog");
       await expect.element(dialog.getByText("Select an entry.", { exact: true })).toBeVisible();
       await dialog.getByRole("button", { name: /Device event/ }).click();
 
-      await expect.poll(() => inspectEntry.mock.calls).toEqual([[{ entry: site, correlated: [] }]]);
+      await expect
+        .poll(() => inspectEntry.mock.calls)
+        .toEqual([[{ entry: site, correlated: [] }, time]]);
       await expect.element(dialog).not.toBeInTheDocument();
     });
   });

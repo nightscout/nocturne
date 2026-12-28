@@ -74,6 +74,8 @@
     () => import("#lib/components/entries/EntryEditDialog.svelte")
   );
 
+  const timeOf = ({ data }: EntryRecord) => new Date(data.mills ?? 0);
+
   function closeActions() {
     markerPick = null;
     // A dialog closing because an inspection view replaced it leaves that view open.
@@ -104,7 +106,7 @@
       openEditor(group);
     } else {
       markerPick = null;
-      inspection.inspectEntry(group);
+      inspection.inspectEntry(group, timeOf(group.entry));
     }
   }
 
@@ -141,7 +143,7 @@
     if (!group || !current()) return;
 
     const { entry } = group;
-    const time = new Date(entry.data.mills ?? 0);
+    const time = timeOf(entry);
     const others = await readEntries(findNearby(time).filter((ref) => ref.id !== entry.data.id));
     if (!current()) return;
 

@@ -82,8 +82,8 @@ export interface PointInspection {
   readonly bgCheckSummary: string | null;
   inspect(time: Date, glucosePoint: InspectedGlucose, dataSource?: string): void;
   inspectFromTrack(time: Date): void;
-  /** Opens the details of one entry. */
-  inspectEntry(group: EntryGroup): void;
+  /** Opens the details of one entry, recorded at `time`. */
+  inspectEntry(group: EntryGroup, time: Date): void;
   selectDialog(type: "glucose" | "delivery" | "treatment"): void;
   navigateTo(type: "glucose" | "delivery" | "treatment"): void;
   close(): void;
@@ -281,9 +281,9 @@ export function createPointInspection(
     gatherContext(time, point, nearest?.dataSource, nearest?.time);
   }
 
-  function inspectEntry(group: EntryGroup): void {
-    const { id, mills } = group.entry.data;
-    inspectFromTrack(new Date(mills ?? 0));
+  function inspectEntry(group: EntryGroup, time: Date): void {
+    const { id } = group.entry.data;
+    inspectFromTrack(time);
     entry = group;
     // The nearest dose can be another one than the entry.
     const isEntry = (marker: { recordId?: string }) => id != null && marker.recordId === id;

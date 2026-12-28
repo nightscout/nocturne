@@ -654,7 +654,7 @@ describe("createPointInspection beside a loop's basal and a meal", () => {
           );
         })
       );
-      inspection.inspectEntry({ entry, correlated: [] });
+      inspection.inspectEntry({ entry, correlated: [] }, at);
       return inspection;
     }
     const mills = at.getTime();
@@ -680,7 +680,7 @@ describe("createPointInspection beside a loop's basal and a meal", () => {
       inspection.inspectFromTrack(at);
       expect(inspection.entry).toBeNull();
 
-      inspection.inspectEntry({ entry: { kind: "note", data: {} }, correlated: [] });
+      inspection.inspectEntry({ entry: { kind: "note", data: {} }, correlated: [] }, at);
       inspection.close();
       expect(inspection.entry).toBeNull();
     });
