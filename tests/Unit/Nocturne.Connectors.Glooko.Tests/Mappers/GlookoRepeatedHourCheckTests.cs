@@ -28,10 +28,12 @@ public class GlookoRepeatedHourCheckTests
     }
 
     private static string Counts(
-        int records, int shared = 0, int forward = 0, int same = 0, int back = 0, int before = 0, int stamped = 0, string other = "unknown") =>
-        $"[glooko-connector] Repeated hour in the Glooko feed: {records} records, {shared} share their time with another. "
-        + $"In the order sent, {forward} steps go forward, {same} stay and {back} go back. {before} of {stamped} with an upload "
-        + $"time were uploaded before the hour came again. Other time of the record ahead by: {other}";
+        int records, int hourBefore = 0, int shared = 0, int forward = 0, int forwardBy = 0, int same = 0, int back = 0,
+        int backBy = 0, int before = 0, int stamped = 0, string other = "unknown") =>
+        $"[glooko-connector] Repeated hour in the Glooko feed: {records} records, {hourBefore} in the hour before, {shared} share "
+        + $"their time with another. In the order sent, {forward} steps go forward by up to {forwardBy} minutes, {same} stay and "
+        + $"{back} go back by up to {backBy} minutes. {before} of {stamped} with an upload time were uploaded before the hour "
+        + $"came again. Other time of the record ahead by: {other}";
 
     private static Sent[] Night(params string[] times) => [.. times.Select(time => new Sent($"2026-11-01T{time}:00Z"))];
 
@@ -39,18 +41,36 @@ public class GlookoRepeatedHourCheckTests
     public void A_feed_in_the_order_of_the_events_goes_back_once()
     {
         var check = Check();
-        Add(check, Night("00:55", "01:00", "01:30", "01:55", "01:00", "01:30", "01:55", "02:00"));
+        Add(check, Night("00:00", "00:30", "00:55", "01:00", "01:30", "01:55", "01:00", "01:30", "01:55", "02:00", "02:30"));
 
-        Logged(check).Should().Equal(Counts(6, shared: 6, forward: 4, back: 1));
+        Logged(check).Should().Equal(Counts(6, hourBefore: 3, shared: 6, forward: 4, forwardBy: 30, back: 1, backBy: 55));
+    }
+
+    [Fact]
+    public void An_hour_that_two_devices_uploaded_holds_no_more_than_the_hour_before()
+    {
+        var check = Check();
+        Add(check, Night("00:00", "00:30", "00:55", "01:00", "01:30", "01:55", "00:00", "00:30", "00:55", "01:00", "01:30", "01:55"));
+
+        Logged(check).Should().Equal(Counts(6, hourBefore: 6, shared: 6, forward: 4, forwardBy: 30, back: 1, backBy: 55));
+    }
+
+    [Fact]
+    public void A_feed_sent_newest_first_goes_forward_once()
+    {
+        var check = Check();
+        Add(check, Night("02:00", "01:55", "01:30", "01:00", "01:55", "01:30", "01:00", "00:55"));
+
+        Logged(check).Should().Equal(Counts(6, hourBefore: 1, shared: 6, forward: 1, forwardBy: 55, back: 4, backBy: 30));
     }
 
     [Fact]
     public void A_feed_sorted_by_the_clock_never_goes_back()
     {
         var check = Check();
-        Add(check, Night("01:00", "01:00", "01:30", "01:31"));
+        Add(check, [.. Night("01:00", "01:00", "01:30"), new Sent("2026-11-01T01:30:20Z")]);
 
-        Logged(check).Should().Equal(Counts(4, shared: 2, forward: 2, same: 1));
+        Logged(check).Should().Equal(Counts(4, shared: 2, forward: 2, forwardBy: 30, same: 1));
     }
 
     [Fact]
@@ -66,15 +86,17 @@ public class GlookoRepeatedHourCheckTests
     }
 
     [Fact]
-    public void The_other_time_shows_the_range_of_its_distance()
+    public void The_other_time_shows_each_distance_with_its_count()
     {
         var check = Check();
         Add(check,
             new Sent("2026-11-01T01:05:00Z", Other: "2026-11-01T05:05:00Z"),
             new Sent("2026-11-01T01:05:00Z", Other: "2026-11-01T06:05:00Z"),
-            new Sent("2026-11-01T01:10:00Z"));
+            new Sent("2026-11-01T01:10:00Z", Other: "2026-11-01T06:10:00Z"),
+            new Sent("2026-11-01T01:15:00Z"));
 
-        Logged(check).Should().Equal(Counts(3, shared: 2, forward: 1, same: 1, other: "240 to 300 minutes"));
+        Logged(check).Should().Equal(
+            Counts(4, shared: 2, forward: 2, forwardBy: 5, same: 1, other: "300 minutes in 2, 240 minutes in 1"));
     }
 
     [Fact]
@@ -85,13 +107,14 @@ public class GlookoRepeatedHourCheckTests
         Add(check, [.. Night("01:00", "01:20", "01:40"), new Sent("2025-11-02T01:00:00Z")]);
         Add(check, Night("01:10"));
 
-        Logged(check).Should().Equal(Counts(1), Counts(3, forward: 2));
+        Logged(check).Should().Equal(Counts(1), Counts(3, forward: 2, forwardBy: 20));
     }
 
     [Theory]
     [InlineData("America/Phoenix", "2026-11-01T01:30:00Z")]
     [InlineData("America/New_York", "2026-11-01T02:00:00Z")]
     [InlineData("America/New_York", "2026-11-01T00:59:59Z")]
+    [InlineData("America/New_York", "2026-10-31T23:59:59Z")]
     public void An_hour_that_came_once_logs_nothing(string zone, string time)
     {
         var check = Check(zone);

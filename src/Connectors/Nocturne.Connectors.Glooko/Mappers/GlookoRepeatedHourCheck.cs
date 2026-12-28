@@ -4,21 +4,30 @@ using Nocturne.Connectors.Core.Utilities;
 namespace Nocturne.Connectors.Glooko.Mappers;
 
 /// <summary>
-///     Counts what an answer shows about the hour that comes twice when summer time ends, for the feeds whose records are
-///     all read at its first showing. No captured answer of such a night exists, so nothing says yet which record belongs
-///     to the second one. The log holds the counts and never a time.
+///     Counts what an answer shows about the hour that comes twice when summer time ends. Without a captured answer of
+///     such a night, nothing says how to find the records of the second showing, and only basals that share a start are
+///     placed there (<see cref="GlookoRepeatedHour"/>). The log holds the counts and never a time.
 /// </summary>
 /// <remarks>
-///     A dense feed that Glooko sends in the order of the events goes back once, by an hour, and one sorted by the clock
-///     never does. An upload before the hour came again proves the first showing. A second clock in the record
-///     that does not change with summer time is an hour further from the first in the second showing.
+///     A dense feed in the order of the events has one large step against its direction, and one sorted by the clock has
+///     none. Two devices that upload the same hour one after the other look like the first, but then the hour before holds
+///     as many records as the repeated one, and not half. An upload before the hour came again proves the first showing. A
+///     second clock in the record that does not change with summer time is an hour further from the first in the second
+///     showing.
 /// </remarks>
 internal sealed class GlookoRepeatedHourCheck(GlookoTimeMapper timeMapper)
 {
+    /// <summary>How many distances of the other time the log names, the most frequent ones.</summary>
+    private const int MostDistances = 3;
+
+    private static int Largest(IEnumerable<TimeSpan> steps) =>
+        Math.Max(0, (int)Math.Round(steps.DefaultIfEmpty().Max().TotalMinutes));
+
     private readonly SortedDictionary<(string Field, DateTime Night), Tally> _nights = [];
 
     private sealed record Tally(
-        int Records, int Shared, int Forward, int Same, int Back, int UploadedBefore, int Stamped, string OtherAhead);
+        int Records, int HourBefore, int Shared, int Forward, int Same, int Back, int LargestForward, int LargestBack,
+        int UploadedBefore, int Stamped, string OtherAhead);
 
     /// <param name="field">The name the log gives the feed.</param>
     /// <param name="records">
@@ -34,9 +43,15 @@ internal sealed class GlookoRepeatedHourCheck(GlookoTimeMapper timeMapper)
         where T : class
     {
         var repeated = new List<(DateTime Clock, DateTime Second, DateTime? Uploaded, DateTime? Other)>();
+        var hourBefore = new Dictionary<DateTime, int>();
         foreach (var record in records ?? [])
         {
-            if (record is not null && Showings(record, clockOf) is var (clock, second))
+            if (record is null || Read(record, clockOf) is not var (clock, second, isRepeated))
+                continue;
+
+            if (!isRepeated)
+                hourBefore[second.Date] = hourBefore.GetValueOrDefault(second.Date) + 1;
+            else
                 repeated.Add((clock, second, GlookoTimeMapper.ParseUtc(uploadedOf?.Invoke(record)), GlookoTimeMapper.ParseUtc(otherOf?.Invoke(record))));
         }
 
@@ -46,24 +61,34 @@ internal sealed class GlookoRepeatedHourCheck(GlookoTimeMapper timeMapper)
             if (_nights.TryGetValue((field, night.Key), out var held) && held.Records >= sent.Count)
                 continue;
 
-            var steps = sent.Zip(sent.Skip(1), (one, next) => next.Clock.CompareTo(one.Clock)).ToList();
+            var steps = sent.Zip(sent.Skip(1), (one, next) => next.Clock - one.Clock).ToList();
             var ahead = sent.Where(record => record.Other is not null)
-                .Select(record => (int)Math.Round((record.Other!.Value - record.Clock).TotalMinutes)).ToList();
+                .GroupBy(record => (int)Math.Round((record.Other!.Value - record.Clock).TotalMinutes))
+                .OrderByDescending(same => same.Count()).ThenBy(same => same.Key).Take(MostDistances)
+                .Select(same => $"{same.Key} minutes in {same.Count()}").ToList();
             _nights[(field, night.Key)] = new Tally(
-                sent.Count,
+                sent.Count, hourBefore.GetValueOrDefault(night.Key),
                 sent.GroupBy(record => record.Clock).Where(same => same.Count() > 1).Sum(same => same.Count()),
-                steps.Count(step => step > 0), steps.Count(step => step == 0), steps.Count(step => step < 0),
+                steps.Count(step => step > TimeSpan.Zero), steps.Count(step => step == TimeSpan.Zero), steps.Count(step => step < TimeSpan.Zero),
+                Largest(steps), Largest(steps.Select(step => -step)),
                 sent.Count(record => record.Uploaded < record.Second), sent.Count(record => record.Uploaded is not null),
-                ahead.Count == 0 ? "unknown" : $"{ahead.Min()} to {ahead.Max()} minutes");
+                ahead.Count == 0 ? "unknown" : string.Join(", ", ahead));
         }
     }
 
-    /// <summary>The time of a record and its second showing, or null when it came once or cannot be read: a check costs no sync.</summary>
-    private (DateTime Clock, DateTime Second)? Showings<T>(T record, Func<T, DateTime?> clockOf)
+    /// <summary>
+    ///     The time of a record in the repeated hour with its second showing, or of one in the hour before with that of the
+    ///     time an hour later. Null for any other, and for one that cannot be read: a check costs no sync.
+    /// </summary>
+    private (DateTime Clock, DateTime Second, bool IsRepeated)? Read<T>(T record, Func<T, DateTime?> clockOf)
     {
         try
         {
-            return clockOf(record) is { } clock && timeMapper.SecondShowing(clock) is { } second ? (clock, second) : null;
+            if (clockOf(record) is not { } clock)
+                return null;
+
+            return timeMapper.SecondShowing(clock) is { } second ? (clock, second, true)
+                : timeMapper.SecondShowing(clock.AddHours(1)) is { } next ? (clock, next, false) : null;
         }
         catch (Exception ex) when (ConnectorFaults.IsMalformedRecord(ex))
         {
@@ -75,10 +100,11 @@ internal sealed class GlookoRepeatedHourCheck(GlookoTimeMapper timeMapper)
     {
         foreach (var ((field, _), tally) in _nights)
             logger.LogInformation(
-                "[{ConnectorSource}] Repeated hour in the Glooko {Field}: {Records} records, {Shared} share their time with "
-                + "another. In the order sent, {Forward} steps go forward, {Same} stay and {Back} go back. {UploadedBefore} of "
-                + "{Stamped} with an upload time were uploaded before the hour came again. Other time of the record ahead by: {OtherAhead}",
-                connectorSource, field, tally.Records, tally.Shared, tally.Forward, tally.Same, tally.Back,
-                tally.UploadedBefore, tally.Stamped, tally.OtherAhead);
+                "[{ConnectorSource}] Repeated hour in the Glooko {Field}: {Records} records, {HourBefore} in the hour before, "
+                + "{Shared} share their time with another. In the order sent, {Forward} steps go forward by up to {LargestForward} "
+                + "minutes, {Same} stay and {Back} go back by up to {LargestBack} minutes. {UploadedBefore} of {Stamped} with an "
+                + "upload time were uploaded before the hour came again. Other time of the record ahead by: {OtherAhead}",
+                connectorSource, field, tally.Records, tally.HourBefore, tally.Shared, tally.Forward, tally.LargestForward,
+                tally.Same, tally.Back, tally.LargestBack, tally.UploadedBefore, tally.Stamped, tally.OtherAhead);
     }
 }

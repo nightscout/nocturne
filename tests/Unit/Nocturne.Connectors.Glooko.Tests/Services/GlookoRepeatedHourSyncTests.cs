@@ -186,20 +186,21 @@ public class GlookoRepeatedHourSyncTests
                 """),
             (GlookoConstants.CgmReadingsPath,
                 $$"""
-                {"readings":[{"guid":"1","display_time":"{{at}}","bg_value":12000},
+                {"readings":[{"guid":"1","display_time":"{{at}}","sync_timestamp":"2025-11-02T05:06:00Z","bg_value":12000},
                 {"guid":"3","display_time":"{{at}}","bg_value":14000,"soft_deleted":true}],"lastPage":true}
                 """),
             (GlookoConstants.NormalBolusesPath,
-                $$"""{"normalBoluses":[{"guid":"b","pumpTimestamp":"{{at}}","insulinDelivered":1.5},{{deleted}}],"lastPage":true}"""),
+                $$"""{"normalBoluses":[{"guid":"b","pumpTimestamp":"{{at}}","syncTimestamp":"2025-11-02T05:06:00Z","insulinDelivered":1.5},{{deleted}}],"lastPage":true}"""),
             (GlookoConstants.ScheduledBasalsPath,
                 $$"""{"scheduledBasals":[{"guid":"s","timestamp":"{{at}}","rate":0.5,"duration":600},{{deleted}}],"lastPage":true}"""),
             (GlookoConstants.MeterReadingsPath,
                 $$"""{"readings":[{"guid":"m","timestamp":"{{at}}","value":11000},{{deleted}}],"lastPage":true}"""));
 
         RepeatedHours(account).Should().BeEquivalentTo("CGM readings: 1", "boluses: 1", "meter readings: 1", "scheduled basals: 1");
+        foreach (var feed in new[] { "CGM readings", "boluses" })
+            account.Log.Logger.Messages.Should().Contain(message => message.Contains($"Glooko {feed}") && message.Contains("1 of 1 with an upload time"));
         if (ssv2)
-            account.Log.Logger.Messages.Should().Contain(message =>
-                message.Contains("Glooko CGM readings") && message.Contains("1 of 1 with an upload time") && message.EndsWith("0 to 0 minutes"));
+            account.Log.Logger.Messages.Should().Contain(message => message.Contains("Glooko CGM readings") && message.EndsWith("0 minutes in 1"));
     }
 
     [Fact]
@@ -220,6 +221,6 @@ public class GlookoRepeatedHourSyncTests
         RepeatedHours(account).Should().BeEquivalentTo(
             new[] { "automaticBolus", "cgmHigh", "cgmLow", "cgmNormal", "deliveredBolus", "pumpAlarm", "scheduledBasal" }
                 .Select(series => $"{series} series: 1"));
-        account.Log.Logger.Messages.Should().Contain(message => message.Contains("cgmHigh series") && message.EndsWith("300 to 300 minutes"));
+        account.Log.Logger.Messages.Should().Contain(message => message.Contains("cgmHigh series") && message.EndsWith("300 minutes in 1"));
     }
 }
