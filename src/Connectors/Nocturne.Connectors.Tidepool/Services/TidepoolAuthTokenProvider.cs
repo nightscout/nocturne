@@ -38,11 +38,14 @@ public class TidepoolAuthTokenProvider(
     /// </summary>
     protected override int TokenLifetimeBufferMinutes => 60;
 
+    protected override string? PersonOf(TidepoolConnectorConfiguration config) => config.UserId?.Trim();
+
     protected override async Task<(string? Token, DateTime ExpiresAt, IReadOnlyDictionary<string, string>? Metadata)> AcquireTokenAsync(
         TidepoolConnectorConfiguration config, CancellationToken cancellationToken)
     {
         var maxRetries = LoginAttempts(config);
         string? authUserId = null;
+        IReadOnlyList<string?> ownNames = [];
 
         var sessionToken = await ExecuteWithRetryAsync(
             async attempt =>
@@ -52,11 +55,12 @@ public class TidepoolAuthTokenProvider(
                     attempt + 1,
                     maxRetries);
 
-                var (token, userId, shouldRetry) = await LoginAsync(config, cancellationToken);
+                var (token, account, shouldRetry) = await LoginAsync(config, cancellationToken);
                 if (string.IsNullOrEmpty(token))
                     return (null, shouldRetry);
 
-                authUserId = userId;
+                authUserId = string.IsNullOrEmpty(account?.Userid) ? null : account.Userid;
+                ownNames = [config.Username, account?.Username, .. account?.Emails ?? []];
                 return (token, false);
             },
             maxRetries,
@@ -67,7 +71,14 @@ public class TidepoolAuthTokenProvider(
         if (string.IsNullOrEmpty(sessionToken))
             return (null, DateTime.MinValue, null);
 
-        var resolvedUserId = TidepoolUserId.Resolve(config.UserId, authUserId, _logger);
+        var (resolvedUserId, understood) = TidepoolUserId.Resolve(config.UserId, authUserId, ownNames);
+        if (!understood)
+        {
+            _logger.LogWarning("The configured Tidepool user id is not a Tidepool user id, so no data is read");
+            RecordSignInRefused(ConnectorSyncReason.PatientNotFound);
+            return (null, DateTime.MinValue, null);
+        }
+
         var expiresAt = _timeProvider.GetUtcNow().UtcDateTime.AddHours(24);
         _logger.LogInformation(
             "Tidepool authentication successful for user {UserId}, session expires at {ExpiresAt}",
@@ -98,7 +109,7 @@ public class TidepoolAuthTokenProvider(
     ///     same 401 as a wrong password, so the two cannot be told apart. Any other 403 comes from
     ///     something in front of the server and says nothing about the credentials.
     /// </remarks>
-    private async Task<(string? Token, string? UserId, bool ShouldRetry)> LoginAsync(TidepoolConnectorConfiguration config, CancellationToken cancellationToken)
+    private async Task<(string? Token, TidepoolAuthResponse? Account, bool ShouldRetry)> LoginAsync(TidepoolConnectorConfiguration config, CancellationToken cancellationToken)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post,
             _serverResolver.BuildUrl(config, "/auth/login"));
@@ -143,17 +154,9 @@ public class TidepoolAuthTokenProvider(
         var body = await response.Content.ReadAsStringAsync(cancellationToken);
         var authResponse = JsonSerializer.Deserialize<TidepoolAuthResponse>(body, JsonDefaults.CaseInsensitive);
 
-        string? userId = null;
-        if (authResponse != null && !string.IsNullOrEmpty(authResponse.Userid))
-        {
-            userId = authResponse.Userid;
-            _logger.LogDebug("Tidepool user ID resolved to {UserId}", userId);
-        }
-        else
-        {
+        if (string.IsNullOrEmpty(authResponse?.Userid))
             _logger.LogWarning("Tidepool authentication response did not contain a user ID");
-        }
 
-        return (token, userId, false);
+        return (token, authResponse, false);
     }
 }

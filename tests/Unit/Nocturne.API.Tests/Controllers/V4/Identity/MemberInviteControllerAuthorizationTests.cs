@@ -794,6 +794,20 @@ public sealed class MemberInviteControllerAuthorizationTests : IDisposable
         info.IsViewOnlyForRecordsAndAccess.Should().BeFalse();
     }
 
+    [Fact]
+    public async Task GetInviteInfo_ofAnInviteItsMakerMayNoLongerGive_answersItsCode()
+    {
+        _inviteService.Setup(s => s.GetInviteByTokenAsync("tok", _tenantId))
+            .ReturnsAsync(Invite(isValid: false) with { MakerMayNotGive = true });
+
+        var result = await BuildController().GetInviteInfo("tok", CancellationToken.None);
+
+        var problem = result.Should().BeOfType<ObjectResult>().Subject;
+        problem.StatusCode.Should().Be(StatusCodes.Status400BadRequest);
+        problem.Value.Should().BeOfType<ProblemDetails>().Which.Extensions["code"]
+            .Should().Be(IMemberInviteService.MakerMayNotGiveCode);
+    }
+
     /// <summary>
     /// The token is the only thing gating this endpoint, and a link outlives the invite behind it.
     /// An invite that can no longer be accepted answers with the reason alone: the record names the

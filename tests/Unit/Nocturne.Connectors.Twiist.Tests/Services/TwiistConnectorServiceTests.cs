@@ -46,6 +46,31 @@ public class TwiistConnectorServiceTests
     }
 
     [Theory]
+    [InlineData("", ConnectorSyncReason.OtherPersonListed)]
+    [InlineData(PwdId, null)]
+    public async Task SyncDataAsync_WhenTheAccountFollowsAnotherPerson_ReadsNothingUnlessTheSettingsNameThem(
+        string patientId, ConnectorSyncReason? expected)
+    {
+        var store = new InMemoryConnectorStateStore();
+        store.Vendor[FollowedPerson.VendorStateKey] =
+            JsonSerializer.SerializeToNode(new FollowedPerson(new ListedPerson("someone-else", "Ann"), null))!;
+        var fixture = new ServiceFixture(
+            responses: new()
+            {
+                [TwiistConstants.OverviewsPath] = Json(new List<TwiistOverview> { new() { PwdId = PwdId, PwdNickname = "Pat" } }),
+                ["/package"] = Json(new TwiistPackage { PwdId = PwdId, Status = new TwiistStatus() }),
+            },
+            patientId: patientId,
+            publisher: new StoringConnectorPublisher(store));
+
+        var result = await fixture.Service.SyncDataAsync(
+            new SyncRequest { DataTypes = [SyncDataType.Glucose] }, fixture.Config, CancellationToken.None);
+
+        result.Reason.Should().Be(expected);
+        fixture.RequestedPaths.Any(p => p.Contains("/package")).Should().Be(expected is null);
+    }
+
+    [Theory]
     [InlineData("[]", ConnectorSyncReason.TwiistFollowsNobody, "not following anyone")]
     [InlineData("null", ConnectorSyncReason.TwiistFollowsNobody, "not following anyone")]
     [InlineData("""[{"pwdId":null,"pwdNickname":"Sam"}]""", ConnectorSyncReason.FetchFailed, "no shared patient id")]
@@ -87,6 +112,43 @@ public class TwiistConnectorServiceTests
         result.Reason.Should().Be(expected);
     }
 
+    /// <summary>Which of the two to read is unknown, also when Twiist gives the id of only one.</summary>
+    [Fact]
+    public async Task SyncDataAsync_ASecondPersonHasNoId_ReadsNobody()
+    {
+        var fixture = new ServiceFixture(responses: new()
+        {
+            [TwiistConstants.OverviewsPath] = Json(new List<TwiistOverview>
+            {
+                new() { PwdId = PwdId, PwdNickname = "Pat" }, new() { PwdNickname = "Sam" },
+            }),
+            ["/package"] = Json(new TwiistPackage { PwdId = PwdId, Status = new TwiistStatus() })
+        });
+
+        var result = await fixture.Service.SyncDataAsync(
+            new SyncRequest { DataTypes = [SyncDataType.Glucose] }, fixture.Config, CancellationToken.None);
+
+        result.Reason.Should().Be(ConnectorSyncReason.TwiistFollowsSeveral);
+        fixture.RequestedPaths.Should().NotContain(p => p.Contains("/package"));
+    }
+
+    [Fact]
+    public async Task SyncDataAsync_TheOnePersonIsListedTwice_ReadsThatPerson()
+    {
+        var pat = new TwiistOverview { PwdId = PwdId, PwdNickname = "Pat" };
+        var fixture = new ServiceFixture(responses: new()
+        {
+            [TwiistConstants.OverviewsPath] = Json(new List<TwiistOverview> { pat, pat }),
+            ["/package"] = Json(new TwiistPackage { PwdId = PwdId, Status = new TwiistStatus() })
+        });
+
+        var result = await fixture.Service.SyncDataAsync(
+            new SyncRequest { DataTypes = [SyncDataType.Glucose] }, fixture.Config, CancellationToken.None);
+
+        result.Success.Should().BeTrue();
+        fixture.RequestedPaths.Should().Contain(p => p.Contains($"/pwd/{PwdId}/package"));
+    }
+
     [Fact]
     public async Task SyncDataAsync_MultipleFollowedPatients_NamesNobodyInTheErrorOrTheLog()
     {
@@ -115,14 +177,14 @@ public class TwiistConnectorServiceTests
     }
 
     [Fact]
-    public async Task SyncDataAsync_ReadsTheVendorsListOfFollowedPeople_AndPassesOverOneWithoutAnId()
+    public async Task SyncDataAsync_ReadsTheVendorsListOfFollowedPeople()
     {
         var fixture = new ServiceFixture(responses: new()
         {
             [TwiistConstants.OverviewsPath] = new HttpResponseMessage(HttpStatusCode.OK)
             {
                 Content = new StringContent(
-                    $$"""[{"pwdId":null,"pwdNickname":"Sam"},{"pwdId":"{{PwdId.ToUpperInvariant()}}","pwdNickname":"Pat"}]""",
+                    $$"""[{"pwdId":"{{PwdId.ToUpperInvariant()}}","pwdNickname":"Pat"}]""",
                     Encoding.UTF8, "application/json")
             },
             ["/package"] = Json(new TwiistPackage { PwdId = PwdId, Status = new TwiistStatus() })

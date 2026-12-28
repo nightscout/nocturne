@@ -353,7 +353,15 @@ function connectorPropertyLabels(
         PatientId: {
           label: "Patient ID (optional)",
           description:
-            "Keep this empty if the account follows only one person. If the account follows more than one person, enter the LibreLinkUp ID of the person whose data you want.",
+            "Keep this empty if the account can see the data of only one person. If it can see the data of more than one person, enter the full name of the person whose data you want, as LibreLinkUp shows it.",
+        },
+      };
+    case "carelink":
+      return {
+        PatientId: {
+          label: "Patient ID (optional)",
+          description:
+            "Keep this empty if the account can see the data of only one person. If it can see the data of more than one person, enter the CareLink username of the person whose data you want. That person can give you the username.",
         },
       };
     case "mylife":
@@ -362,6 +370,14 @@ function connectorPropertyLabels(
           label: "Patient ID (optional)",
           description:
             "Keep this empty if the account shows only one person. If the account shows more than one person, enter the email address or the mylife patient ID of the person whose data you want.",
+        },
+      };
+    case "twiist":
+      return {
+        PatientId: {
+          label: "Patient ID (optional)",
+          description:
+            "Keep this empty if the account follows only one person. If the account follows more than one person, enter the Twiist patient ID of the person whose data you want.",
         },
       };
     default:

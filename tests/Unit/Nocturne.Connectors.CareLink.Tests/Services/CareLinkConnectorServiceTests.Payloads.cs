@@ -20,12 +20,10 @@ public partial class CareLinkConnectorServiceTests
     private static HttpResponseMessage TimesOut(HttpRequestMessage request) =>
         throw new TaskCanceledException("The request timed out.", new TimeoutException());
 
-    [Theory]
-    [InlineData(CareLinkConstants.Endpoints.UsersMe)]
-    [InlineData(CareLinkConstants.Endpoints.MonitorData)]
-    public async Task SyncDataAsync_WhenAnOptionalRequestTimesOut_StoresTheReadingsOfThePeriodicEndpoint(string path)
+    [Fact]
+    public async Task SyncDataAsync_WhenTheMonitorTimesOut_StoresTheReadingsOfThePeriodicEndpoint()
     {
-        var service = WithPeriodicData(new FakeHttpHandler().On(path, TimesOut));
+        var service = WithPeriodicData(Account("PATIENT").On(CareLinkConstants.Endpoints.MonitorData, TimesOut));
 
         var (fixture, result) = await SyncGlucoseAsync(service);
 
@@ -33,12 +31,24 @@ public partial class CareLinkConnectorServiceTests
         fixture.PublishedGlucose.Should().ContainSingle();
     }
 
+    /// <summary>Whose data an answer holds follows from the role alone, so the run stops and the next one asks again.</summary>
+    [Fact]
+    public async Task SyncDataAsync_WhenTheUserTimesOut_StoresNothing()
+    {
+        var service = WithPeriodicData(new FakeHttpHandler().On(CareLinkConstants.Endpoints.UsersMe, TimesOut));
+
+        var (fixture, result) = await SyncGlucoseAsync(service);
+
+        result.Success.Should().BeFalse();
+        fixture.PublishedGlucose.Should().BeEmpty();
+    }
+
     [Theory]
     [InlineData(CareLinkConstants.Endpoints.CountrySettings)]
     [InlineData(PeriodicPath)]
     public async Task SyncDataAsync_WhenThePeriodicEndpointTimesOut_StoresTheReadingsOfTheConnectEndpoint(string path)
     {
-        var service = WithPeriodicData(new FakeHttpHandler().On(path, TimesOut))
+        var service = WithPeriodicData(Account("PATIENT").On(path, TimesOut))
             .On(CareLinkConstants.Endpoints.ConnectData, _ => FakeHttpHandler.Json(OneReading));
 
         var (fixture, result) = await SyncGlucoseAsync(service);
@@ -156,7 +166,7 @@ public partial class CareLinkConnectorServiceTests
     [Fact]
     public async Task SyncDataAsync_WhenTheMonitorHasOnlyNullReadings_AsksThePeriodicEndpoint()
     {
-        var service = WithPeriodicData(new FakeHttpHandler())
+        var service = WithPeriodicData(Account("PATIENT"))
             .On(CareLinkConstants.Endpoints.MonitorData, _ => FakeHttpHandler.Json("""{"sgs":[null]}"""));
 
         var (fixture, _) = await SyncGlucoseAsync(service);

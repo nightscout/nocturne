@@ -61,7 +61,7 @@
           "name": "TRUSTED_PROXIES",
           "label": "Trusted proxy ranges",
           "default": "127.0.0.1/32",
-          "description": "Space-separated CIDRs of a CDN in front of this deployment, e.g. Cloudflare\u0027s published ranges. Decides whose CF-Connecting-IP header is believed; leave as-is unless a CDN is present, and never set it empty."
+          "description": "Space-separated CIDRs of a CDN in front of this deployment, e.g. Cloudflare\u0027s published ranges. Decides whose X-Forwarded-For header is believed; leave as-is unless a CDN is present, and never set it empty."
         },
         {
           "name": "ALLOWED_FRAME_ANCESTORS",

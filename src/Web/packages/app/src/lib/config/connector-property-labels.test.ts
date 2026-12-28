@@ -51,9 +51,15 @@ describe("getPropertyMeta", () => {
   it("says when the LibreLinkUp form needs a patient ID", () => {
     expect(getPropertyMeta("patientId", "LibreLinkUp")).toMatchObject({
       label: "Patient ID (optional)",
-      description: expect.stringContaining("follows more than one person"),
+      description: expect.stringContaining("data of more than one person"),
     });
-    expect(getPropertyMeta("patientId", "carelink")).toEqual(getPropertyMeta("patientId"));
+    expect(getPropertyMeta("patientId", "dexcom")).toEqual(getPropertyMeta("patientId"));
+  });
+
+  it("says who can give the CareLink username of a followed person", () => {
+    expect(getPropertyMeta("patientId", "carelink").description).toMatch(
+      /enter the CareLink username.*That person can give you the username/
+    );
   });
 
   it("spells out an unknown key and files it under General", () => {

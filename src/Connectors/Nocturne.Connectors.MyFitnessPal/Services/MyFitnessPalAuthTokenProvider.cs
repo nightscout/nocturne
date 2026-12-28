@@ -106,7 +106,7 @@ public class MyFitnessPalAuthTokenProvider(
         if (string.IsNullOrWhiteSpace(config.Password))
         {
             _logger.LogError("MyFitnessPal refresh token is unusable and no password is configured");
-            if (AttemptRefusedCredentials)
+            if (AttemptRefusedCredentials || string.IsNullOrWhiteSpace(config.RefreshToken))
                 RecordLoginAnswer(ConnectorSyncReason.SignInReconnectRequired);
             return (null, false);
         }

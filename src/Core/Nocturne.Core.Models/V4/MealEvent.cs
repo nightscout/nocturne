@@ -57,7 +57,7 @@ public class MealEvent
 
     /// <summary>
     /// Whether <see cref="TotalCarbs"/> can be too low, because a food of the meal has
-    /// <see cref="TreatmentFood.CarbsUnknown"/>.
+    /// <see cref="TreatmentFood.CarbsUnknown"/> or a carb intake holds no amount that can be one.
     /// </summary>
     [JsonPropertyName("totalCarbsIsMinimum")]
     public bool TotalCarbsIsMinimum { get; set; }

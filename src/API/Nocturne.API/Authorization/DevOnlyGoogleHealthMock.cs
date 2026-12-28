@@ -1,4 +1,5 @@
 using Nocturne.Connectors.GoogleHealth.Services;
+using Nocturne.Infrastructure.Outbound;
 
 namespace Nocturne.API.Authorization;
 
@@ -28,6 +29,7 @@ public static class DevOnlyGoogleHealthMock
 
             // Only the explicitly opted-in disposable stack can send credentials to its fake vendor.
             request.RequestUri = new Uri("http://mocks:8080/googlehealth/" + uri.Host + uri.PathAndQuery);
+            using var reach = PrivateAddressPermit.Enter(["http://mocks:8080"]);
             try { return await base.SendAsync(request, ct); }
             finally { request.RequestUri = uri; }
         }

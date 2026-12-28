@@ -30,13 +30,24 @@ public class CareLinkAuthTokenProvider(
     private readonly TimeProvider _timeProvider =
         timeProvider ?? throw new ArgumentNullException(nameof(timeProvider));
 
+    /// <summary>
+    /// <paramref name="tokenUrl"/> when it is an https address of CareLink's own domains, else null:
+    /// any other address gives way to the discovered one.
+    /// </summary>
+    internal static string? CareLinkAddress(string? tokenUrl) =>
+        Uri.TryCreate(tokenUrl, UriKind.Absolute, out var uri)
+        && uri.Scheme == Uri.UriSchemeHttps
+        && CareLinkConstants.Domains.Any(domain => uri.IdnHost.EndsWith($".{domain}", StringComparison.OrdinalIgnoreCase))
+            ? tokenUrl
+            : null;
+
     protected override async Task<(string? Token, DateTime ExpiresAt, IReadOnlyDictionary<string, string>? Metadata)> AcquireTokenAsync(
         CareLinkConnectorConfiguration config, CancellationToken cancellationToken)
     {
         var secrets = config.StoredSecrets;
         var refreshToken = CareLinkSignInSecrets.RefreshTokenFor(config);
         var clientId = secrets?.GetValueOrDefault(CareLinkSignInSecrets.ClientId);
-        var tokenUrl = secrets?.GetValueOrDefault(CareLinkSignInSecrets.TokenUrl);
+        var tokenUrl = CareLinkAddress(secrets?.GetValueOrDefault(CareLinkSignInSecrets.TokenUrl));
         var audience = secrets?.GetValueOrDefault(CareLinkSignInSecrets.Audience);
 
         // A refresh token obtained outside the connect flow — pasted into the connector settings after
@@ -91,7 +102,7 @@ public class CareLinkAuthTokenProvider(
             _logger.LogError(
                 "Cannot authenticate: refresh token is missing, expired or of another username and no password is configured. " +
                 "Please provide a valid password or a new refresh token.");
-            if (refreshTokenRefused)
+            if (refreshTokenRefused || string.IsNullOrEmpty(refreshToken))
                 RecordSignInRefused(ConnectorSyncReason.SignInReconnectRequired);
             return (null, DateTime.MinValue, null);
         }

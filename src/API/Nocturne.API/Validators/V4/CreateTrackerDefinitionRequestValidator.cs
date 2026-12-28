@@ -19,6 +19,9 @@ public class CreateTrackerDefinitionRequestValidator : AbstractValidator<CreateT
         RuleFor(x => x.TriggerNotesContains).MaximumLength(ColumnLengths.TrackerDefinition.TriggerNotesContains);
         RuleFor(x => x.StartEventType).MaximumLength(ColumnLengths.TrackerDefinition.StartEventType);
         RuleFor(x => x.CompletionEventType).MaximumLength(ColumnLengths.TrackerDefinition.CompletionEventType);
+        RuleFor(x => x.NotificationThresholds)
+            .Must(thresholds => thresholds is null || thresholds.Count <= CreateNotificationThresholdRequestValidator.MaxPerTracker)
+            .WithMessage($"A tracker can have at most {CreateNotificationThresholdRequestValidator.MaxPerTracker} notifications.");
         RuleForEach(x => x.NotificationThresholds).NotNull().SetValidator(new CreateNotificationThresholdRequestValidator());
     }
 }

@@ -303,7 +303,7 @@ public class OidcProviderService : IOidcProviderService
         if (document != null)
         {
             await _providers.CacheDiscoveryDocumentAsync(
-                providerId, JsonSerializer.Serialize(document), DateTime.UtcNow, CancellationToken.None);
+                providerId, record.IssuerUrl, JsonSerializer.Serialize(document), DateTime.UtcNow, CancellationToken.None);
         }
 
         return document;
@@ -381,7 +381,7 @@ public class OidcProviderService : IOidcProviderService
             if (!IsConfigManaged)
             {
                 await _providers.CacheDiscoveryDocumentAsync(
-                    providerId, JsonSerializer.Serialize(document), DateTime.UtcNow, CancellationToken.None);
+                    providerId, provider.IssuerUrl, JsonSerializer.Serialize(document), DateTime.UtcNow, CancellationToken.None);
             }
         }
         catch (Exception ex)

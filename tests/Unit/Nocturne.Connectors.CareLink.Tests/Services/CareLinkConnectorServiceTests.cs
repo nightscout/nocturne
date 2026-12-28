@@ -122,11 +122,8 @@ public partial class CareLinkConnectorServiceTests
         bool carePartner, string? patientId, string refusedPath)
     {
         const string refusal = "Refusing to reach 'carelink.example': the address is link-local, which no connector target should be.";
-        var service = new FakeHttpHandler()
+        var service = Account(carePartner ? CareLinkConstants.CarePartnerRole : "PATIENT")
             .On(refusedPath, _ => throw new OutboundRefusedException(refusal, isFinal: true));
-        if (carePartner)
-            service.On(CareLinkConstants.Endpoints.UsersMe, _ => FakeHttpHandler.Json(
-                $$"""{"role":"{{CareLinkConstants.CarePartnerRoles.CarePartner}}"}"""));
         var fixture = new ServiceFixture(
             new CareLinkFakeHandler(),
             new CareLinkConnectorConfiguration { Username = "user@example.com", Server = "EU", PatientId = patientId },
@@ -144,7 +141,7 @@ public partial class CareLinkConnectorServiceTests
     [Fact]
     public async Task SyncDataAsync_WhenAFallbackFailsForAnotherCause_KeepsTheFirst()
     {
-        var service = new FakeHttpHandler()
+        var service = Account("PATIENT")
             .On(CareLinkConstants.Endpoints.CountrySettings, _ => FakeHttpHandler.Status(HttpStatusCode.ServiceUnavailable))
             .On(CareLinkConstants.Endpoints.ConnectData, _ => FakeHttpHandler.Status(HttpStatusCode.Forbidden));
         var fixture = new ServiceFixture(new CareLinkFakeHandler(), serviceHandler: service);
@@ -159,7 +156,7 @@ public partial class CareLinkConnectorServiceTests
     [Fact]
     public async Task SyncDataAsync_WhenTheMonitorBodyIsEmpty_DoesNotCallTheAnswerUnreadable()
     {
-        var service = new FakeHttpHandler()
+        var service = Account("PATIENT")
             .On(CareLinkConstants.Endpoints.MonitorData, _ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("") });
         var fixture = new ServiceFixture(new CareLinkFakeHandler(), serviceHandler: service);
 
