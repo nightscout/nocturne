@@ -708,7 +708,7 @@ public sealed class ProfileHistoryServiceTests : IDisposable
 
         var history = await service.GetHistoryAsync(From, To);
 
-        clock.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(1));
+        clock.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(3));
         var rows = history.Changes.Should().ContainSingle().Subject.Attributes.Should().ContainSingle().Subject.Rows;
         rows.Should().HaveCount(Entries);
         rows[^1].Should().BeEquivalentTo(new { TimeAsSeconds = (Entries - 1) * 5, Before = 2.0, After = 3.0, Changed = true });

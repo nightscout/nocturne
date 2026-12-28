@@ -99,11 +99,11 @@ public class ManyStreamsClipTests
             {
                 Id = Guid.NewGuid(),
                 Device = $"pump-{i}",
-                StartTimestamp = (T0 + i * 1000).ToUtcDateTime(),
+                StartTimestamp = (T0 + i * Minute).ToUtcDateTime(),
                 Rate = i % 2 == 0 ? 1 : null,
             })
             .ToList();
-        var at = T0 + 20_000 * 1000;
+        var at = T0 + 20_000 * Minute;
         var clock = Stopwatch.StartNew();
 
         StatisticsService.ClipOverlappingTempBasals(temps, PumpSuspensions.None, at);
