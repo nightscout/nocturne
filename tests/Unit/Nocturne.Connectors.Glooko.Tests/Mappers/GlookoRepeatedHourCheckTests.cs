@@ -109,14 +109,4 @@ public class GlookoRepeatedHourCheckTests
 
         Logged(check).Should().BeEmpty();
     }
-
-    [Fact]
-    public void A_cleared_check_logs_nothing()
-    {
-        var check = Check();
-        Add(check, Night("01:00"));
-        check.Clear();
-
-        Logged(check).Should().BeEmpty();
-    }
 }

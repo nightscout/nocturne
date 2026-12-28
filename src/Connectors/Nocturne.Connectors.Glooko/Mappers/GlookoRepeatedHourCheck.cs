@@ -20,8 +20,6 @@ internal sealed class GlookoRepeatedHourCheck(GlookoTimeMapper timeMapper)
     private sealed record Tally(
         int Records, int Shared, int Forward, int Same, int Back, int UploadedBefore, int Stamped, string OtherAhead);
 
-    public void Clear() => _nights.Clear();
-
     /// <param name="field">The name the log gives the feed.</param>
     /// <param name="records">
     ///     The records of one answer, in the order Glooko sent them. Of the answers that hold the same night, the one with

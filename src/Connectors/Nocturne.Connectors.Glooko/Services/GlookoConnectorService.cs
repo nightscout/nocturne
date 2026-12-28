@@ -664,11 +664,7 @@ public class GlookoConnectorService
         context.InsulinLeftBehind &= context.SettledFeeds.Any;
         context.V3BolusDoses.Clear();
         if (!context.SettledFeeds.Any)
-        {
             context.ClockCheck.Clear();
-            context.RepeatedHourCheck.Clear();
-        }
-
         context.ReplacedBoluses = context.ReplacedCarbs = context.RemovedBoluses = 0;
         if (!context.SettledFeeds.Contains(GlookoConstants.FoodsPath))
             context.FoodCounts = new GlookoFoodCounts();
