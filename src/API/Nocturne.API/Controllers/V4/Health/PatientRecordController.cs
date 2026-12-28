@@ -265,7 +265,7 @@ public class PatientRecordController : ControllerBase
         await ResolveDeviceIdAsync(model, cancellationToken);
         var created = await _deviceRepo.CreateAsync(model, WriteOrigin.Live, cancellationToken);
         await _primaryCgm.KeepFirstAsync(WriteOrigin.Live, cancellationToken);
-        await _deviceHistory.ExplainAsync(previous: null, created, cancellationToken);
+        await _deviceHistory.ExplainWrittenAsync(cancellationToken);
         if (HttpContext.GetSubjectIdString() is { } userId)
             await _trackerProvisioner.ProvisionAsync(created, userId, cancellationToken);
         return CreatedAtAction(nameof(GetDevices), created);
@@ -284,12 +284,10 @@ public class PatientRecordController : ControllerBase
         CancellationToken cancellationToken = default)
     {
         await ResolveDeviceIdAsync(model, cancellationToken);
-        var previous = await _deviceRepo.GetByIdAsync(id, cancellationToken);
         var updated = await _deviceRepo.UpdateAsync(id, model, WriteOrigin.Live, cancellationToken);
         if (await _primaryCgm.KeepFirstAsync(WriteOrigin.Live, cancellationToken) is { } moved && moved.Id == id)
             updated = moved;
-        if (previous is not null)
-            await _deviceHistory.ExplainAsync(previous, updated, cancellationToken);
+        await _deviceHistory.ExplainWrittenAsync(cancellationToken);
         return Ok(updated);
     }
 

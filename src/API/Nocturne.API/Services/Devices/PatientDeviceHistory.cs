@@ -1,5 +1,6 @@
 using Nocturne.Core.Contracts.Devices;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 
@@ -18,14 +19,23 @@ public interface IPatientDeviceHistory
     Task<Guid?> ResolveDeviceIdAsync(PatientDevice device, DateTimeOffset seenAt, CancellationToken ct);
 
     /// <summary>
-    /// Gives the records <paramref name="device"/> now explains to it, when it is new (<paramref name="previous"/> is
-    /// null) or an edit changed which those are.
+    /// Gives each device written just now (<see cref="IPatientDeviceRepository.GetUnexplainedAsync"/>, within
+    /// <see cref="IPatientDeviceRepository.ExplainDelay"/>) the records it now explains. The writer calls it once all its
+    /// devices are stored: a record that two of them could have sent is given to neither.
     /// </summary>
-    /// <returns>
-    /// Whether all of it was done. False when records could not be matched or the sensor sessions not be inferred, both
-    /// of which are logged. A failure to read or write the records throws.
-    /// </returns>
-    Task<bool> ExplainAsync(PatientDevice? previous, PatientDevice device, CancellationToken ct);
+    /// <remarks>
+    /// A failure is logged and does not keep the devices after it from their records. The job tries the device again
+    /// (<see cref="ExplainOverdueAsync"/>), so the writer has nothing to do about it.
+    /// </remarks>
+    Task ExplainWrittenAsync(CancellationToken ct);
+
+    /// <summary>
+    /// <see cref="ExplainWrittenAsync"/> for the devices whose writer had its time and did not finish them, which is the
+    /// work of <see cref="IPatientDeviceRepository.ExplainRequestedJob"/>.
+    /// </summary>
+    /// <returns>Whether none is left. One written just now is left to its writer.</returns>
+    /// <exception cref="InvalidOperationException">A device could not be finished. The others were gone through.</exception>
+    Task<bool> ExplainOverdueAsync(CancellationToken ct);
 
     /// <summary>
     /// Takes back the sensor sessions inferred for <paramref name="device"/>
@@ -37,9 +47,11 @@ public interface IPatientDeviceHistory
 /// <inheritdoc />
 internal sealed class PatientDeviceHistory(
     IDeviceService devices,
+    IPatientDeviceRepository patientDevices,
     IDeviceReattributionService reattribution,
     ISensorSessionInferenceRunner sessionInference,
     ITenantAccessor tenants,
+    TimeProvider time,
     ILogger<PatientDeviceHistory> logger) : IPatientDeviceHistory
 {
     public async Task<Guid?> ResolveDeviceIdAsync(PatientDevice device, DateTimeOffset seenAt, CancellationToken ct) =>
@@ -52,33 +64,64 @@ internal sealed class PatientDeviceHistory(
                 seenAt.ToUnixTimeMilliseconds(),
                 ct);
 
-    public async Task<bool> ExplainAsync(PatientDevice? previous, PatientDevice device, CancellationToken ct)
-    {
-        if (previous is not null && !ChangesWhatItExplains(previous, device))
-            return true;
+    public async Task ExplainWrittenAsync(CancellationToken ct) =>
+        await ExplainEachAsync((await UnexplainedAsync(ct))[false], ct);
 
+    public async Task<bool> ExplainOverdueAsync(CancellationToken ct)
+    {
+        var devices = await UnexplainedAsync(ct);
+        var failed = await ExplainEachAsync(devices[true], ct);
+        return failed == 0
+            ? !devices[false].Any()
+            : throw new InvalidOperationException($"{failed} device(s) could not be given their records.");
+    }
+
+    /// <summary>The unexplained devices, by whether they are the job's.</summary>
+    private async Task<ILookup<bool, UnexplainedDevice>> UnexplainedAsync(CancellationToken ct)
+    {
+        var overdue = time.GetUtcNow().UtcDateTime - IPatientDeviceRepository.ExplainDelay;
+        return (await patientDevices.GetUnexplainedAsync(ct)).ToLookup(device => device.Since <= overdue);
+    }
+
+    /// <returns>How many could not be finished.</returns>
+    private async Task<int> ExplainEachAsync(IEnumerable<UnexplainedDevice> devices, CancellationToken ct)
+    {
+        var failed = 0;
+        foreach (var unexplained in devices)
+        {
+            try
+            {
+                if (await ExplainAsync(unexplained.Device, ct))
+                {
+                    await patientDevices.MarkExplainedAsync(unexplained, ct);
+                    continue;
+                }
+            }
+            catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
+            {
+                logger.LogError(ex, "Failed to give device {DeviceId} its records", unexplained.Device.Id);
+            }
+
+            failed++;
+        }
+
+        return failed;
+    }
+
+    /// <remarks>
+    /// The inference runs for a device of every category: one that was a CGM before the change still has sensor
+    /// sessions, which it takes back.
+    /// </remarks>
+    private async Task<bool> ExplainAsync(PatientDevice device, CancellationToken ct)
+    {
         var given = await reattribution.ReattributeForDeviceAsync(device, ct) is not null;
-        var inferred = (previous?.DeviceCategory != DeviceCategory.CGM && device.DeviceCategory != DeviceCategory.CGM)
-            || await RunInferenceAsync(device, (inference, token) => inference.InferHistoryAsync(device, token), ct);
-        return given && inferred;
+        return await RunInferenceAsync(device, (inference, token) => inference.InferHistoryAsync(device, token), ct) && given;
     }
 
     public Task ForgetAsync(PatientDevice device, CancellationToken ct) =>
         device.DeviceCategory == DeviceCategory.CGM
             ? RunInferenceAsync(device, (inference, token) => inference.ForgetDeviceAsync(device, token), ct)
             : Task.CompletedTask;
-
-    /// <summary>
-    /// Whether an edit changes which records the device explains, so its attribution and sensor
-    /// session history are worth redoing. A rename, a note or a reorder is not.
-    /// </summary>
-    internal static bool ChangesWhatItExplains(PatientDevice previous, PatientDevice updated) =>
-        previous.DeviceCategory != updated.DeviceCategory
-        || previous.CatalogId != updated.CatalogId
-        || previous.StartDate != updated.StartDate
-        || previous.EndDate != updated.EndDate
-        || previous.Manufacturer != updated.Manufacturer
-        || previous.SerialNumber != updated.SerialNumber;
 
     /// <summary>The device is saved whether or not this works, so a failure is logged and does not reach the caller.</summary>
     private async Task<bool> RunInferenceAsync(

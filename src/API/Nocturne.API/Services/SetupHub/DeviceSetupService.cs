@@ -141,16 +141,14 @@ public class DeviceSetupService(
         DateOnly? today = replaced.Count > 0
             ? (await deviceDates.ResolveAsync(ct)).LocalDate(time.GetUtcNow().UtcDateTime)
             : null;
-        List<(PatientDevice? Previous, PatientDevice Current)> written = [];
         foreach (var device in replaced)
         {
-            var previous = await devices.GetByIdAsync(device.Id, ct);
             device.IsCurrent = false;
             device.EndDate = TimeBounds.Later(today, device.StartDate);
-            written.Add((previous, await devices.UpdateAsync(device.Id, device, WriteOrigin.Live, ct)));
+            await devices.UpdateAsync(device.Id, device, WriteOrigin.Live, ct);
         }
 
-        var created = await devices.CreateAsync(new PatientDevice
+        await devices.CreateAsync(new PatientDevice
         {
             DeviceCategory = entry.Category,
             Manufacturer = entry.Manufacturer,
@@ -163,10 +161,8 @@ public class DeviceSetupService(
             StartDate = today,
             IsCurrent = true,
         }, WriteOrigin.Live, ct);
-        written.Add((null, created));
 
-        foreach (var (previous, device) in written)
-            await deviceHistory.ExplainAsync(previous, device, ct);
+        await deviceHistory.ExplainWrittenAsync(ct);
     }
 
     /// <summary>

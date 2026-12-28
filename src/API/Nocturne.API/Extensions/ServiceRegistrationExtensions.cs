@@ -1438,6 +1438,8 @@ public static class ServiceRegistrationExtensions
         services.AddScheduledJob<GlucoseStreamRequestedRecomputeJob>();
         // Stryker disable once Statement : only ScheduledJobRegistrationTests resolves the registrations, an integration test Stryker.NET does not run
         services.AddScheduledJob<GlucoseStreamRepairRecomputeJob>();
+        // Stryker disable once Statement : only ScheduledJobRegistrationTests resolves the registrations, an integration test Stryker.NET does not run
+        services.AddScheduledJob<PatientDeviceHistoryJob>();
 
         return services;
     }

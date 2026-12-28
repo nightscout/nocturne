@@ -108,6 +108,15 @@ public class PatientDeviceEntity : ITenantScoped, IAuditable, ISoftDeletable, IS
     public bool IsPrimary { get; set; }
 
     /// <summary>
+    /// When a write last changed which records the device explains, until its history has been gone through for that
+    /// write (<see cref="Core.Contracts.V4.Repositories.IPatientDeviceRepository.GetUnexplainedAsync"/>). A later write
+    /// takes the place of an earlier one, so finishing the earlier one leaves the later one to do.
+    /// </summary>
+    [AuditIgnored]
+    [Column("unexplained_since")]
+    public DateTime? UnexplainedSince { get; set; }
+
+    /// <summary>
     /// Free-text notes about the device
     /// </summary>
     [Column("notes")]

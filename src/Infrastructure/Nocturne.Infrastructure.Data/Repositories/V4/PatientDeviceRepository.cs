@@ -18,7 +18,9 @@ namespace Nocturne.Infrastructure.Data.Repositories.V4;
 /// <remarks>
 /// A CGM's place in the priority order decides which stream each glucose bucket shows, so a write
 /// that moves it requests the tenant's stream recompute in the same transaction
-/// (<see cref="GlucoseStreamFlags"/>).
+/// (<see cref="GlucoseStreamFlags"/>). One that changes which records a device explains keeps that on the row and
+/// requests <see cref="IPatientDeviceRepository.ExplainRequestedJob"/> the same way, so a writer that ends or fails
+/// before it has gone through the history leaves it to the job.
 /// </remarks>
 public class PatientDeviceRepository : IPatientDeviceRepository
 {
@@ -160,8 +162,9 @@ public class PatientDeviceRepository : IPatientDeviceRepository
     {
         await using var ctx = await _contextFactory.CreateAsync(ct);
         var entity = PatientDeviceMapper.ToEntity(model);
+        entity.UnexplainedSince = _time.GetUtcNow().UtcDateTime;
         ctx.PatientDevices.Add(entity);
-        await SaveAsync(ctx, IsCgm(entity.DeviceCategory), ct);
+        await SaveAsync(ctx, IsCgm(entity.DeviceCategory), unexplained: true, ct);
         return PatientDeviceMapper.ToDomainModel(entity);
     }
 
@@ -186,11 +189,15 @@ public class PatientDeviceRepository : IPatientDeviceRepository
 
         var category = entity.DeviceCategory;
         var before = EntityPriorityKeys.Snapshot(entity);
+        var explained = WhatItExplains(entity);
         PatientDeviceMapper.UpdateEntity(entity, model);
+        var unexplained = explained != WhatItExplains(entity);
+        if (unexplained)
+            entity.UnexplainedSince = _time.GetUtcNow().UtcDateTime;
         // Stryker disable once Logical,Equality,Boolean : the job-ledger request is a no-op on any provider but Npgsql, so only GlucoseStreamFlagEquivalenceTests on Postgres, which Stryker.NET does not run, sees whether it was made
         var reranked = (IsCgm(category) || IsCgm(entity.DeviceCategory))
             && (category != entity.DeviceCategory || !before.SequenceEqual(EntityPriorityKeys.Snapshot(entity)));
-        await SaveAsync(ctx, reranked, ct);
+        await SaveAsync(ctx, reranked, unexplained, ct);
         return PatientDeviceMapper.ToDomainModel(entity);
     }
 
@@ -204,7 +211,7 @@ public class PatientDeviceRepository : IPatientDeviceRepository
             ?? throw new KeyNotFoundException($"PatientDevice {id} not found");
 
         entity.DeletedAt = _time.GetUtcNow().UtcDateTime;
-        await SaveAsync(ctx, IsCgm(entity.DeviceCategory), ct);
+        await SaveAsync(ctx, IsCgm(entity.DeviceCategory), unexplained: false, ct);
     }
 
     /// <inheritdoc />
@@ -215,8 +222,8 @@ public class PatientDeviceRepository : IPatientDeviceRepository
         if (await ctx.FindOrAddCopiesAsync([.. devices.Select(PatientDeviceMapper.ToEntity)], copiedBefore, ct) is not { } mirrored)
             return new MirroredDevices(MirroredRows.None, 0, []);
 
-        var reranked = false;
-        var written = new List<(Guid SourceId, PatientDevice? Previous, PatientDeviceEntity Copy)>();
+        var (reranked, unexplained) = (false, false);
+        var written = new List<PatientDeviceEntity>();
         foreach (var device in devices)
         {
             if (!mirrored.Copies.TryGetValue(device.Id, out var copy))
@@ -226,7 +233,14 @@ public class PatientDeviceRepository : IPatientDeviceRepository
             var previous = added ? null : PatientDeviceMapper.ToDomainModel(copy);
             var order = EntityPriorityKeys.Snapshot(copy);
             var rank = copy.Rank;
+            var explained = WhatItExplains(copy);
             PatientDeviceMapper.UpdateEntity(copy, device);
+            if (!copiedBefore.Contains(device.Id) || added || explained != WhatItExplains(copy))
+            {
+                copy.UnexplainedSince = _time.GetUtcNow().UtcDateTime;
+                unexplained = true;
+            }
+
             if (copy.IsPrimary)
                 copy.Rank = rank;
             copy.DeviceId = previous is not null && IsSameHardware(previous, device) ? previous.DeviceId : null;
@@ -234,7 +248,7 @@ public class PatientDeviceRepository : IPatientDeviceRepository
                 ? IsCgm(device.DeviceCategory)
                 : (IsCgm(previous!.DeviceCategory) || IsCgm(device.DeviceCategory))
                     && (previous.DeviceCategory != device.DeviceCategory || !order.SequenceEqual(EntityPriorityKeys.Snapshot(copy)));
-            written.Add((device.Id, previous, copy));
+            written.Add(copy);
         }
 
         await ctx.ExecuteInTransactionAsync(async token =>
@@ -244,19 +258,47 @@ public class PatientDeviceRepository : IPatientDeviceRepository
             // Devices with no rank and one start date go by when they were created, the newest first, and then by
             // an id, which a copy does not keep.
             var place = 0;
-            foreach (var (_, _, copy) in written.Where(w => mirrored.Added.Contains(w.Copy)))
+            foreach (var copy in written.Where(mirrored.Added.Contains))
                 copy.SysCreatedAt = copy.SysCreatedAt.AddMicroseconds(-place++);
             if (place > 1)
                 await ctx.SaveChangesAsync(token);
 
             if (reranked)
                 await GlucoseStreamFlags.RequestHistoryAsync(ctx, stamp: true, token);
+            if (unexplained)
+                await RequestExplainAsync(ctx, token);
         }, ct);
 
         return new MirroredDevices(
-            mirrored.Rows, mirrored.SkippedDeleted,
-            [.. written.Select(w => new MirroredDevice(w.SourceId, w.Previous, PatientDeviceMapper.ToDomainModel(w.Copy)))]);
+            mirrored.Rows, mirrored.SkippedDeleted, [.. written.Select(PatientDeviceMapper.ToDomainModel)]);
     }
+
+    /// <summary>What decides which records <paramref name="device"/> explains.</summary>
+    private static (string, string?, DateOnly?, DateOnly?, string, string?) WhatItExplains(PatientDeviceEntity device) =>
+        (device.DeviceCategory, device.CatalogId, device.StartDate, device.EndDate, device.Manufacturer, device.SerialNumber);
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<UnexplainedDevice>> GetUnexplainedAsync(CancellationToken ct = default)
+    {
+        await using var ctx = await _contextFactory.CreateAsync(ct);
+        var entities = await ctx.PatientDevices.AsNoTracking()
+            .Where(e => e.UnexplainedSince != null)
+            .OrderBy(e => e.UnexplainedSince).ThenBy(e => e.Id)
+            .ToListAsync(ct);
+        return [.. entities.Select(e => new UnexplainedDevice(PatientDeviceMapper.ToDomainModel(e), e.UnexplainedSince!.Value))];
+    }
+
+    /// <inheritdoc />
+    public async Task MarkExplainedAsync(UnexplainedDevice device, CancellationToken ct = default)
+    {
+        await using var ctx = await _contextFactory.CreateAsync(ct);
+        await ctx.PatientDevices
+            .Where(e => e.Id == device.Device.Id && e.UnexplainedSince == device.Since)
+            .ExecuteUpdateAsync(u => u.SetProperty(e => e.UnexplainedSince, (DateTime?)null), ct);
+    }
+
+    private static Task RequestExplainAsync(NocturneDbContext ctx, CancellationToken ct) =>
+        JobLedgerRepository.RequestInTransactionAsync(ctx, IPatientDeviceRepository.ExplainRequestedJob, IPatientDeviceRepository.ExplainDelay, ct);
 
     private static bool IsSameHardware(PatientDevice stored, PatientDevice sent) =>
         (stored.DeviceCategory, stored.Manufacturer, stored.Model, stored.SerialNumber)
@@ -285,7 +327,7 @@ public class PatientDeviceRepository : IPatientDeviceRepository
         }
 
         if (changed.Count > 0)
-            await SaveAsync(ctx, changed.Any(d => IsCgm(d.DeviceCategory)), ct);
+            await SaveAsync(ctx, changed.Any(d => IsCgm(d.DeviceCategory)), unexplained: false, ct);
         return changed;
     }
 
@@ -390,14 +432,20 @@ public class PatientDeviceRepository : IPatientDeviceRepository
         }, ct: ct);
     }
 
-    /// <summary>Saves, and requests the stream recompute in the same transaction when <paramref name="reranked"/>.</summary>
-    private static Task SaveAsync(NocturneDbContext ctx, bool reranked, CancellationToken ct) =>
-        reranked
+    /// <summary>
+    /// Saves, and in the same transaction requests the stream recompute when <paramref name="reranked"/> and
+    /// <see cref="IPatientDeviceRepository.ExplainRequestedJob"/> when <paramref name="unexplained"/>.
+    /// </summary>
+    private static Task SaveAsync(NocturneDbContext ctx, bool reranked, bool unexplained, CancellationToken ct) =>
+        reranked || unexplained
             ? ctx.ExecuteInTransactionAsync(async token =>
             {
                 await ctx.SaveChangesAsync(token);
                 // Stryker disable once Statement,Boolean : the request is a no-op off PostgreSQL, so no SQLite unit test can tell it apart; the PostgreSQL integration tests pin the job it names
-                await GlucoseStreamFlags.RequestHistoryAsync(ctx, stamp: true, token);
+                if (reranked)
+                    await GlucoseStreamFlags.RequestHistoryAsync(ctx, stamp: true, token);
+                if (unexplained)
+                    await RequestExplainAsync(ctx, token);
             }, ct)
             : ctx.SaveChangesAsync(ct);
 
