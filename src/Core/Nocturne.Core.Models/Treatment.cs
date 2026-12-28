@@ -360,7 +360,7 @@ public class Treatment : ProcessableDocumentBase
     public double? Duration
     {
         // Nightscout returns 0 for duration when not set
-        get => InsulinIsDoseBesideTempBasal ? _duration ?? 0 : DurationWithAnyInsulin;
+        get => InsulinIsDoseBesideTempBasal || Insulin is not > 0 ? _duration ?? 0 : DurationWithAnyInsulin;
         set
         {
             if (value != _duration)

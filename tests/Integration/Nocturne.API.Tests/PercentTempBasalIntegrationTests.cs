@@ -522,6 +522,28 @@ public class PercentTempBasalIntegrationTests : ApiIntegrationTestBase
         }
     }
 
+    /// <summary>Only a person's delete says that insulin was a dose to leave out, not the app's own upload without it.</summary>
+    [Fact]
+    public async Task ADoseTheAppTookBack_SaysNothingOfInsulinItSendsLater()
+    {
+        var createdAt = At(DaysAgo(0.2));
+        Dictionary<string, object> Upload() => new()
+        {
+            ["_id"] = ObjectIdFor("taken back"),
+            ["eventType"] = "Temp Basal",
+            ["created_at"] = createdAt,
+            ["duration"] = 30,
+        };
+        await PostAsync("/api/v1/treatments", new Dictionary<string, object>(Upload()) { ["insulin"] = 2, ["carbs"] = 24 });
+        await PostAsync("/api/v1/treatments", Upload());
+        (await StoredBolusesAsync(createdAt)).Should().BeEmpty();
+
+        await PostAsync("/api/v1/treatments", new Dictionary<string, object>(Upload()) { ["insulin"] = 0.25 });
+
+        (await StoredAtAsync(createdAt)).Rate.Should().Be(0.5);
+    }
+
+
     private async Task DeleteDosesAsync(string createdAt)
     {
         var at = Uri.EscapeDataString(createdAt);
