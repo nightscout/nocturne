@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using Nocturne.API.Services.Caching;
 using Nocturne.API.Services.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
@@ -90,32 +91,77 @@ internal sealed class ProfileActivationResolver : IProfileActivationResolver
         }
     }
 
-    public async Task<IReadOnlyList<ResolvedProfileSegment>> GetRangeAsync(
-        long fromMills, long toMills, CancellationToken ct = default)
+    /// <inheritdoc />
+    /// <remarks>
+    /// As for many times, a read that may have dropped the oldest is split in two. The parts are not cached: a long
+    /// history would be held whole there. A part that as many activations cover from end to end as one read holds is
+    /// answered from the newest of them, since no smaller part has fewer.
+    /// </remarks>
+    public async IAsyncEnumerable<ResolvedProfileSegment> GetRangeAsync(
+        long fromMills, long toMills, [EnumeratorCancellation] CancellationToken ct = default)
     {
         if (toMills <= fromMills)
-            return [];
+            yield break;
 
-        var eligible = await EligibleAsync(fromMills, toMills, ct);
         var stores = await _stores.GetAsync(ct);
-        var segments = new List<ResolvedProfileSegment>();
-        foreach (var (start, end, activation) in ProfileActivationSelection.Segments(eligible, fromMills, toMills))
+        ResolvedProfileSegment? last = null;
+        await foreach (var (start, end, activation) in PartsAsync(fromMills, toMills, ct))
         {
-            var from = start;
-            var active = await ResolveAsync(activation, start, ct);
-            foreach (var change in stores.ChangesWithin(start, end))
+            long[] cuts = [start, .. stores.ChangesWithin(start, end), end];
+            foreach (var (from, to) in cuts.Zip(cuts.Skip(1)))
             {
-                var next = await ResolveAsync(activation, change, ct);
-                if (next.Source == active.Source)
+                var active = await ResolveAsync(activation, from, ct);
+                if (last?.EndMills == from && last.Active.Activation.Id == activation.Id && last.Active.Source == active.Source)
+                {
+                    last = last with { EndMills = to };
                     continue;
-                segments.Add(new ResolvedProfileSegment(from, change, active));
-                (from, active) = (change, next);
-            }
+                }
 
-            segments.Add(new ResolvedProfileSegment(from, end, active));
+                if (last is not null)
+                    yield return last;
+                last = new ResolvedProfileSegment(from, to, active);
+            }
         }
 
-        return segments;
+        if (last is not null)
+            yield return last;
+    }
+
+    /// <summary>
+    /// <see cref="ProfileActivationSelection.Segments"/> of the range, one part of it after another. An activation that
+    /// applies over a join of two parts is given once for each.
+    /// </summary>
+    private async IAsyncEnumerable<(long Start, long End, ProfileActivation Active)> PartsAsync(
+        long fromMills, long toMills, [EnumeratorCancellation] CancellationToken ct)
+    {
+        var (whole, isWhole) = await ReadEligibleAsync(fromMills, toMills, ct);
+        if (isWhole)
+        {
+            foreach (var segment in ProfileActivationSelection.Segments(whole, fromMills, toMills))
+                yield return segment;
+            yield break;
+        }
+
+        var sources = await FirstEffectivesAsync(ct);
+        var parts = new Stack<(long From, long To)>([(fromMills, toMills)]);
+        while (parts.TryPop(out var part))
+        {
+            // Up to the last instant a stored time can have before the end.
+            var (from, end) = (part.From.ToUtcDateTime(), part.To.ToUtcDateTime());
+            var rows = await _activations.GetOverlappingAsync(from, end.AddMicroseconds(-1), MaxActivationsPerRead, ct);
+            if (rows.Count >= MaxActivationsPerRead && part.To - part.From > 1
+                && rows.Any(row => row.StartTimestamp > from || row.EndTimestamp < end))
+            {
+                var middle = part.From + (part.To - part.From) / 2;
+                parts.Push((middle, part.To));
+                parts.Push((part.From, middle));
+                continue;
+            }
+
+            foreach (var segment in ProfileActivationSelection.Segments(
+                ProfileActivationSelection.Eligible(rows, sources), part.From, part.To))
+                yield return segment;
+        }
     }
 
     private async Task<List<ProfileActivation>> EligibleAsync(long fromMills, long toMills, CancellationToken ct) =>
@@ -136,6 +182,16 @@ internal sealed class ProfileActivationResolver : IProfileActivationResolver
             ? await ReadRowsAsync()
             : await _cache.GetOrSetAsync(
                 $"{TenantCacheFamily.ProfileActivations}:{readFrom}:{readTo}", ReadRowsAsync, Ttl, ct);
+        return (ProfileActivationSelection.Eligible(rows, await FirstEffectivesAsync(ct)), rows.Length < MaxActivationsPerRead);
+
+        async Task<ProfileActivation[]> ReadRowsAsync() =>
+            [.. await _activations.GetOverlappingAsync(
+                readFrom.ToUtcDateTime(), readTo.ToUtcDateTime(), MaxActivationsPerRead, ct)];
+    }
+
+    /// <summary>When each source that has reported what its pump runs first did.</summary>
+    private async Task<IReadOnlyDictionary<string, long>> FirstEffectivesAsync(CancellationToken ct)
+    {
         const string sourcesKey = $"{TenantCacheFamily.ProfileActivations}:effective-sources";
         var effectiveSources = await HistoryReadWindow.HeldAsync(
             this, sourcesKey, () => _cache.GetOrSetAsync(
@@ -145,14 +201,7 @@ internal sealed class ProfileActivationResolver : IProfileActivationResolver
                     .Select(g => new FirstEffective(g.Key, g.Min(s => s.FirstStart.ToMills())))
                     .ToArray(),
                 Ttl, ct));
-
-        return (ProfileActivationSelection.Eligible(
-            rows, effectiveSources.ToDictionary(s => s.Source, s => s.Mills, StringComparer.Ordinal)),
-            rows.Length < MaxActivationsPerRead);
-
-        async Task<ProfileActivation[]> ReadRowsAsync() =>
-            [.. await _activations.GetOverlappingAsync(
-                readFrom.ToUtcDateTime(), readTo.ToUtcDateTime(), MaxActivationsPerRead, ct)];
+        return effectiveSources.ToDictionary(s => s.Source, s => s.Mills, StringComparer.Ordinal);
     }
 
     /// <summary>When the activations of <paramref name="Source"/> first reported what its pump runs.</summary>

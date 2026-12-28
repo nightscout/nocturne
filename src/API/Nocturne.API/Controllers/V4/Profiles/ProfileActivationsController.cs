@@ -80,13 +80,12 @@ public class ProfileActivationsController : ControllerBase
 
         if (applied)
         {
-            var segments = await _resolver.GetRangeAsync(start.ToMills(), end.ToMills(), ct);
-            return Ok(segments
-                .Select(s => s.Active.Activation)
+            // Each as its DTO at once: the schedules an activation carries are most of its size.
+            return Ok(await _resolver.GetRangeAsync(start.ToMills(), end.ToMills(), ct)
+                .Select(s => ProfileActivationDto.From(s.Active.Activation))
                 .DistinctBy(a => a.Id)
-                .OrderBy(a => a.Mills)
-                .Select(ProfileActivationDto.From)
-                .ToList());
+                .OrderBy(a => a.StartMills)
+                .ToListAsync(ct));
         }
 
         var activations = await _activations.GetOverlappingAsync(start, end, MaxActivations, ct);

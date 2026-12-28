@@ -28,8 +28,10 @@ public interface IProfileActivationResolver
     /// The stretches of [<paramref name="fromMills"/>, <paramref name="toMills"/>) an activation applies
     /// over, oldest first, without overlap. A stretch no activation covers is left out. An activation's
     /// stretch is cut where a profile document changes its <see cref="ResolvedProfileActivation.Source"/>.
+    /// A range with more activations than one read holds is read in parts, so a caller that keeps none of what it
+    /// is given can read a history of any length.
     /// </summary>
-    Task<IReadOnlyList<ResolvedProfileSegment>> GetRangeAsync(
+    IAsyncEnumerable<ResolvedProfileSegment> GetRangeAsync(
         long fromMills, long toMills, CancellationToken ct = default);
 }
 

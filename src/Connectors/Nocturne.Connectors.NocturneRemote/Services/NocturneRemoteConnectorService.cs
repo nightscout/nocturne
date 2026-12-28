@@ -443,7 +443,8 @@ public partial class NocturneRemoteConnectorService : BaseConnectorService<Noctu
                     SyncDataType.BolusCalculations => CrawlV4Async<BolusCalculation>(type, NocturneRemoteConstants.BolusCalculations, await ResumeBoundAsync(type)),
                     SyncDataType.Notes => CrawlV4Async<Note>(type, NocturneRemoteConstants.Notes, await ResumeBoundAsync(type)),
                     SyncDataType.DeviceEvents => CrawlV4Async<DeviceEvent>(type, NocturneRemoteConstants.DeviceEvents, await ResumeBoundAsync(type)),
-                    SyncDataType.StateSpans => CrawlTypeAsync(type, from => SyncStateSpansAsync(from, request.To, config, result, activeTypes, cancellationToken)),
+                    SyncDataType.StateSpans => CrawlTypeAsync(type, async from => await SyncStateSpansAsync(
+                        from, await CrawlStateBoundAsync(ActivationCollection), request.To, config, result, activeTypes, cancellationToken)),
                     SyncDataType.Profiles => SyncProfilesAsync(config, result, activeTypes, cancellationToken),
                     SyncDataType.DeviceStatus => CrawlTypeAsync(type, from => SyncDeviceStatusAsync(from, request.To, config, result, cancellationToken)),
                     SyncDataType.Activity => CrawlActivityAsync(await ResumeBoundAsync(type)),
@@ -586,8 +587,23 @@ public partial class NocturneRemoteConnectorService : BaseConnectorService<Noctu
             ? await publisher.Copied.GetLeftWholeAsync<T>([.. records.Select(record => record.LegacyId!)], ConnectorSource, ct)
             : new HashSet<string>();
 
+    private const string ActivationCollection = "ProfileActivations";
+
+    /// <summary>How many profile activations are stored between two looks at the time a run has left: each is settled on its own.</summary>
+    private const int ActivationPageSize = 500;
+
+    /// <param name="from">Where the spans are read from.</param>
+    /// <param name="activationsFrom">
+    ///     Where the crawls of the activations stand, or null until they have reached any. They keep a crawl state of
+    ///     their own: a mirror can hold switches and no span, and a history too long for one run goes on in the next.
+    /// </param>
+    /// <param name="to">The end of a range, or null.</param>
+    /// <param name="config">The configuration of the run.</param>
+    /// <param name="result">Takes what was stored.</param>
+    /// <param name="activeTypes">Every type the run syncs.</param>
+    /// <param name="ct">Cancels the sync.</param>
     private async Task<PagedCrawlOutcome> SyncStateSpansAsync(
-        DateTime? from, DateTime? to, NocturneRemoteConnectorConfiguration config, SyncResult result,
+        DateTime? from, DateTime? activationsFrom, DateTime? to, NocturneRemoteConnectorConfiguration config, SyncResult result,
         HashSet<SyncDataType> activeTypes, CancellationToken ct)
     {
         var spans = await CrawlAsync(SyncDataType.StateSpans, from, to,
@@ -598,17 +614,13 @@ public partial class NocturneRemoteConnectorService : BaseConnectorService<Noctu
             config, result, ct);
 
         // A crawl that resumed below its bound replayed spans there, so the activations reach as far.
-        var activationsFrom = spans.Oldest < from ? spans.Oldest : from;
-        // A mirror that holds no span has no point to resume from, though its switches were copied before.
-        var isFirst = activationsFrom is null && to is null && await ResumeStampAsync(ActivationsCopiedKey, ct) is null;
-        if (activationsFrom is null && to is null && !isFirst)
-            activationsFrom = Clock.GetUtcNow().UtcDateTime - MonthWindow;
-        if (await FetchAppliedProfileActivationsAsync(activationsFrom, to, config, ct) is { } activations
-            && await PublishRecordTypeAsync(result, activeTypes,
-                activations.Select(ToProfileActivation).ToList(), config, ct,
-                "profile activations")
-            && isFirst)
-            await SetResumeStampAsync(ActivationsCopiedKey, Clock.GetUtcNow().UtcDateTime, ct);
+        var spansFrom = spans.Oldest < from ? spans.Oldest : from;
+        await CrawlAsync(SyncDataType.StateSpans,
+            activationsFrom is null ? null : TimeBounds.Earlier(activationsFrom, spansFrom), to,
+            (pageFrom, pageTo) => FetchProfileActivationPagesAsync(pageFrom, pageTo, config, ct),
+            activation => activation.StartTimestamp,
+            page => PublishByRouteAsync(page, config, ct),
+            config, result, ct, ActivationPageSize, ActivationCollection);
 
         if (from is not null && to is null && !_glucoseRefused)
             await PublishRecordTypeAsync(result, activeTypes,
@@ -671,9 +683,38 @@ public partial class NocturneRemoteConnectorService : BaseConnectorService<Noctu
             (LegacyIdCase.Stored(span.OriginalId), RecordTime.AtMillisecond(span.StartTimestamp));
     }
 
+    /// <summary>The activations in force on the remote during the window, newest first.</summary>
+    /// <remarks>
+    ///     A remote can answer with only the newest of a long history and does not say so, so it is asked again below the
+    ///     oldest it gave until it gives none that is older.
+    /// </remarks>
+    private async IAsyncEnumerable<ProfileActivation[]> FetchProfileActivationPagesAsync(
+        DateTime? from, DateTime? to, NocturneRemoteConnectorConfiguration config, [EnumeratorCancellation] CancellationToken ct)
+    {
+        // The remote leaves out what starts at the end, and a page can have ended among switches of one instant.
+        var bound = to?.AddMilliseconds(1);
+        DateTime? oldest = null;
+        while (await FetchAppliedProfileActivationsAsync(from, bound, config, ct) is { Count: > 0 } served)
+        {
+            var older = served.Select(ToProfileActivation)
+                .Where(activation => oldest is null || activation.StartTimestamp < oldest)
+                .OrderByDescending(activation => activation.StartTimestamp)
+                .ToList();
+            if (older.Count == 0)
+                yield break;
+
+            foreach (var page in older.Chunk(ActivationPageSize))
+                yield return page;
+
+            bound = oldest = older[^1].StartTimestamp;
+            if (oldest <= (from ?? DateTime.UnixEpoch))
+                yield break;
+        }
+    }
+
     /// <summary>
-    ///     The activations in force on the remote during the window, as far back as it reads for one request when
-    ///     <paramref name="from"/> is null, or null from a remote that predates them, whose profile switches arrive as the Profile spans
+    ///     The activations in force on the remote during the window, from its first one when <paramref name="from"/> is
+    ///     null, or null from a remote that predates them, whose profile switches arrive as the Profile spans
     ///     <see cref="SyncStateSpansAsync"/> already replayed.
     /// </summary>
     private async Task<List<ProfileActivationDto>?> FetchAppliedProfileActivationsAsync(
