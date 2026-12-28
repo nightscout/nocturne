@@ -173,7 +173,7 @@ internal sealed class V4TreatmentWrites(
             .Where(id => !changes.Written.ContainsKey(id)).ToHashSet();
         var whole = Parts(rows, await ServedAsync(rows, ct));
         var (parts, unsure) = await ApartAsync(to, WithoutConnectorsHalves(whole, changes, connectors), changes, ct);
-        var outgoing = await ToWriteAsync(OnePerKey(parts), rows, changes, ct);
+        var outgoing = await WithBesideAsync(await ToWriteAsync(OnePerKey(parts), rows, changes, ct), ct);
         var partsTakenAway = changes.Deleted.Values.Where(IsExtended).ToList();
         List<Row> takenBack = changes.AreTakenBack ? [.. changes.Deleted.Values] : [];
         var kept = changes.AreTakenBack ? await KeepReportedAsync(rows, changes, ct) : [];
@@ -393,10 +393,30 @@ internal sealed class V4TreatmentWrites(
     [
         .. parts.GroupBy(part => part.Key!, StringComparer.Ordinal).Select(same => new Outgoing(
             same.Key,
-            Together([.. same.OrderBy(part => Precedence(part.Rows[0]))]),
+            Together([.. same.OrderBy(part => HoldsADose(part.Rows) ? 0 : 1).ThenBy(part => Precedence(part.Rows[0]))]),
             [.. same.SelectMany(part => part.Rows)],
             [.. same.SelectMany(part => part.Absorbs)])),
     ];
+
+    /// <summary>
+    /// <paramref name="outgoing"/> with each document of a dose that was sent as a temp basal, an exercise or another event
+    /// as that event (<see cref="ITreatmentStore.WithBesideAsync"/>).
+    /// </summary>
+    private async Task<List<Outgoing>> WithBesideAsync(List<Outgoing> outgoing, CancellationToken ct)
+    {
+        var whole = new List<Outgoing>(outgoing.Count);
+        foreach (var document in outgoing)
+        {
+            whole.Add(document.Rows.Any(row => row.LegacyId == document.Key) && HoldsADose(document.Rows)
+                ? document with { Treatment = await store.WithBesideAsync(document.Treatment, document.Key, ct) }
+                : document);
+        }
+
+        return whole;
+    }
+
+    private static bool HoldsADose(IReadOnlyList<Row> rows) =>
+        rows.Any(row => row.Model == typeof(Bolus) || row.Model == typeof(CarbIntake));
 
     private static int Precedence(Row row)
     {
@@ -511,7 +531,7 @@ internal sealed class V4TreatmentWrites(
         var heldByOthers = outgoing.Select(o => o.Key)
             .Concat(outgoing.SelectMany(o => o.Rows).Where(r => !LegacyTreatmentTables.IsPartOfDose(r.Record)).Select(r => r.Key))
             .ToHashSet(StringComparer.Ordinal);
-        foreach (var dose in outgoing.Where(HoldsADose))
+        foreach (var dose in outgoing.Where(o => HoldsADose(o.Rows)))
         {
             dose.Absorbs.UnionWith(dose.Rows
                 .Where(r => LegacyTreatmentTables.IsPartOfDose(r.Record) && sent.Contains(r.Id) && !heldByOthers.Contains(r.Key))
@@ -530,12 +550,9 @@ internal sealed class V4TreatmentWrites(
         [
             .. outgoing.Where(o => o.Rows.Any(r =>
                 changes.Written.ContainsKey(r.Id) || sent.Contains(r.Id)
-                || left.Any(l => HoldsADose(o) && r.CorrelationId == l.Group && o.Rows.All(half => half.Model != l.Model))
+                || left.Any(l => HoldsADose(o.Rows) && r.CorrelationId == l.Group && o.Rows.All(half => half.Model != l.Model))
                 || (DataSources.IsNightscoutConnector(r.DataSource) && changes.Deleted.Values.Any(d => d.Key == r.Key)))),
         ];
-
-        static bool HoldsADose(Outgoing document) =>
-            document.Rows.Any(r => r.Model == typeof(Bolus) || r.Model == typeof(CarbIntake));
 
         bool WasServedWithTheOtherHalf(Row row, Guid group) =>
             row.Record is IV4Record half

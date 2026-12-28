@@ -179,6 +179,10 @@ internal class TreatmentReadService : ITreatmentStore
     public Task<SplitUpload?> GetSplitUploadAsync(string legacyId, CancellationToken ct = default) => _store.GetSplitUploadAsync(legacyId, ct);
 
     /// <inheritdoc />
+    public Task<Treatment> WithBesideAsync(Treatment dose, string legacyId, CancellationToken ct = default) =>
+        _store.WithBesideAsync(dose, legacyId, ct);
+
+    /// <inheritdoc />
     public Task<Treatment?> GetWholeToEditAsync(string id, CancellationToken ct = default) => _store.GetWholeAsync(id, ct);
 
     /// <inheritdoc />

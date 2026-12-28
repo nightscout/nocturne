@@ -1252,8 +1252,9 @@ internal class TreatmentService : ITreatmentService
     private async Task AnnounceEditAsync(Treatment written, string? key, long began)
     {
         var split = written.IsValid == false ? null : await ReadSplitUploadAsync(key, written.Id);
-        if (split is { Served: [var first, ..] })
-            await AnnounceWrittenAsync(first, began, [.. split.Served.Skip(1)], split.Upstream);
+        // An edited temp basal is told of with its duplicate group (ServedAfterEditAsync), so it leads.
+        if (split is { Served: [var first, ..] } && (written.EventType == TreatmentTypes.TempBasal ? written : first) is var lead)
+            await AnnounceWrittenAsync(lead, began, [.. split.Served.Where(served => served.Id != lead.Id)], split.Upstream);
         else
             await AnnounceWrittenAsync(written, began);
     }

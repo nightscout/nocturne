@@ -3649,7 +3649,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                 last.Remove(id);
             }
 
-            if ((c.Writes<V4Models.Bolus>() || c.Writes<V4Models.CarbIntake>()) && heldByTempBasal.Contains(id))
+            if (WritesDoseAlone(c) && heldByTempBasal.Contains(id))
             {
                 Logger.LogWarning(
                     "Refused to write a {EventType} under temp basal {LegacyId}",
@@ -3674,6 +3674,11 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         result.SkippedUnreadDoses += skipped.Unread;
         return ([.. writing.Concat(last.Values).OrderBy(t => t.Index)], superseded);
     }
+
+    /// <summary>Whether a treatment writes a bolus or carbs and is not itself the temp basal they were sent with.</summary>
+    private static bool WritesDoseAlone(TreatmentClassification classification) =>
+        (classification.Writes<V4Models.Bolus>() || classification.Writes<V4Models.CarbIntake>())
+        && !(classification.Writes<V4Models.TempBasal>() && classification.Extended is null);
 
     /// <summary>The treatments a write leaves out because Nocturne stores nothing of them, reported once per batch.</summary>
     private sealed class SkippedTreatments
@@ -6688,7 +6693,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     private bool RefusedUnderTempBasal(Treatment treatment, IEnumerable<StoredFingerprint> rows)
     {
         var c = ClassifyTreatment(treatment);
-        return !ExtendedBolusPart.IsComboBolus(treatment.EventType) && (c.Writes<V4Models.Bolus>() || c.Writes<V4Models.CarbIntake>()) && !LeavesTempBasalUnread(treatment)
+        return !ExtendedBolusPart.IsComboBolus(treatment.EventType) && WritesDoseAlone(c) && !LeavesTempBasalUnread(treatment)
             && rows.Any(r => r.Model == typeof(V4Models.TempBasal) && r.Fingerprint != StoredFingerprint.KeptForUnread);
     }
 
