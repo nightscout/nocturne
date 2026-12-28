@@ -69,8 +69,14 @@ public class TenantDeletePostgresTests(TenantDeletePostgresTests.Database databa
         var other = await SeedAsync(10);
         var tenant = await SeedAsync(Readings);
 
-        await Service().DeleteAsync(tenant, Ct);
+        long? leftToTheCascade = null;
+        var cascade = new BeforeStatement(
+            command => command.CommandText.Contains("DELETE FROM tenants", StringComparison.Ordinal), times: 1,
+            async () => leftToTheCascade = await ReadingsOfAsync(tenant), readers: true);
 
+        await Service(cascade).DeleteAsync(tenant, Ct);
+
+        leftToTheCascade.Should().Be(0);
         (await TenantRowsAsync(tenant)).Should().Be(0);
         (await ReadingsOfAsync(tenant)).Should().Be(0);
         (await TenantRowsAsync(other)).Should().Be(1);

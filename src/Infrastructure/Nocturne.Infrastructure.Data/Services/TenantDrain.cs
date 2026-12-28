@@ -56,11 +56,15 @@ public static class TenantDrain
 
     /// <summary>
     /// The order a table's rows are deleted in: by <paramref name="Column"/>, which follows the tenant in an index over
-    /// all rows and is never null. Null for a small table with no such index, whose batches each start anew.
+    /// all rows and is never null. Null for a table with no such index, whose batches each start anew.
     /// </summary>
     internal sealed record Walk(string Table, string? Column, string? ColumnType);
 
-    private sealed record Batch(int Deleted, string? Last);
+    /// <summary>
+    /// How many rows a batch locked, and the last of them. A row updated as the batch reached it is locked but not
+    /// deleted, so a count of deleted rows could fall short of a full batch with more rows still to come.
+    /// </summary>
+    private sealed record Batch(int Chosen, string? Last);
 
     /// <summary>Deletes the tenant's rows from every tenant-scoped table. Providers other than PostgreSQL leave them to the cascade.</summary>
     public static async Task RunAsync(INocturneDbContextFactory contexts, Guid tenantId, CancellationToken ct)
@@ -160,7 +164,7 @@ public static class TenantDrain
             var started = Stopwatch.GetTimestamp();
             var batch = await DeleteBatchAsync(db, tenantId, walk, last, size, ct);
             var took = Stopwatch.GetElapsedTime(started);
-            if (batch.Deleted < size)
+            if (batch.Chosen < size)
                 return;
 
             last = batch.Last;
@@ -186,9 +190,8 @@ public static class TenantDrain
                 {{order}} LIMIT {1} FOR UPDATE SKIP LOCKED),
             deleted AS (
                 DELETE FROM {{walk.Table}}
-                WHERE tenant_id = {0} AND ctid = ANY(ARRAY(SELECT row_at FROM doomed))
-                RETURNING 1)
-            SELECT (SELECT count(*)::int FROM deleted) AS "Deleted", {{lastDeleted}} AS "Last"
+                WHERE tenant_id = {0} AND ctid = ANY(ARRAY(SELECT row_at FROM doomed)))
+            SELECT (SELECT count(*)::int FROM doomed) AS "Chosen", {{lastDeleted}} AS "Last"
             """;
         object[] parameters = last is null ? [tenantId, size] : [tenantId, size, last];
 
