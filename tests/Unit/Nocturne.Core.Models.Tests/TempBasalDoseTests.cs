@@ -78,4 +78,30 @@ public class TempBasalDoseTests
         WriteBackFingerprint.Of(Sent(null, 30)).Should().Be(WriteBackFingerprint.Of(Sent(4, 30)));
         WriteBackFingerprint.Of(Sent(1, null)).Should().Be(WriteBackFingerprint.Of(Sent(1, 120)));
     }
+
+    /// <summary>
+    /// A document pulled from Nightscout says itself that its rate cannot be read. Marked again during its write, it would
+    /// be stored under another fingerprint than the next pull reads, and each pull would write it again.
+    /// </summary>
+    [Fact]
+    public void OnlyAnUploadIsMarkedForARateThatCannotBeRead()
+    {
+        using var document = JsonDocument.Parse("""{"eventType":"Temp Basal","mills":1700000000000,"absolute":"abc","duration":30,"insulin":2}""");
+        Treatment Read(UnreadDoses unread)
+        {
+            var treatment = new Treatment { EventType = "Temp Basal", Mills = 1700000000000, Duration = 30, Insulin = 2, UnreadDoses = unread };
+            UnreadDoseFields.KeepSent(treatment, document.RootElement);
+            treatment.HasDoseBeside = true;
+            return treatment;
+        }
+
+        var pulled = Read(UnreadDoses.Rate);
+        var fingerprint = WriteBackFingerprint.Of(pulled);
+        UnreadDoseFields.MarkRateBesideDose(pulled);
+        WriteBackFingerprint.Of(pulled).Should().Be(fingerprint);
+
+        var uploaded = Read(UnreadDoses.None);
+        UnreadDoseFields.MarkRateBesideDose(uploaded);
+        uploaded.RateIsUnread.Should().BeTrue();
+    }
 }

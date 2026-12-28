@@ -159,10 +159,12 @@ public static class UnreadDoseFields
     /// <summary>
     /// Marks the rate of a temp basal whose insulin turned out to be a dose stored beside it, when the rate it was sent is
     /// no number. As it was read, that insulin still gave it one, so <see cref="LacksSentRate"/> did not.
+    /// A pulled document has <see cref="UnreadDoses.Rate"/> for it, and keeps the fingerprint it was read with.
     /// </summary>
     public static void MarkRateBesideDose(Treatment treatment)
     {
         if (treatment is { InsulinIsDoseBesideTempBasal: true, Rate: null, Percent: null, UnreadDosesAsSent: { } unread }
+            && !treatment.UnreadDoses.HasFlag(UnreadDoses.Rate)
             && RateFields.Any(unread.ContainsKey))
             treatment.Rate = double.NaN;
     }
