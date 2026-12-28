@@ -313,15 +313,12 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
 
         return new V4Models.DeviceStatusExtras
         {
-            // With no snapshot to hold it, the status keeps its id in that of this row. One read from a Nightscout site does
-            // not: the row names no source, so write-back would take the original for its own copy and a delete remove it.
-            // One that an edit left without a snapshot does, since its deleted snapshots name the site.
-            Id = ds.Id is { Length: > 0 } id && !HasLegacyKeyedSnapshot(ds) && !DataSources.IsOfANightscoutSite(source)
-                ? MongoObjectId.NewRowId(id)
-                : Guid.Empty,
+            // With no snapshot to hold it, the status keeps its id in that of this row.
+            Id = ds.Id is { Length: > 0 } id && !HasLegacyKeyedSnapshot(ds) ? MongoObjectId.NewRowId(id) : Guid.Empty,
             CorrelationId = correlationId,
             Timestamp = ResolveTimestamp(ds),
             Device = ds.Device ?? "",
+            DataSource = source,
             UtcOffset = ds.UtcOffset,
             Extras = extras,
         };
@@ -1057,12 +1054,12 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
     /// <summary>
     /// Settles the statuses of <paramref name="batch"/> sent with <c>isValid: false</c> by
     /// <see cref="InvalidUploads{TUpload}"/>: a status whose id holds a live group deletes it, and one
-    /// whose id holds none is stored as snapshots already deleted. A status is named only by its id. A write
+    /// whose id holds none is stored as rows already deleted. A status is named only by its id. A write
     /// that <see cref="DecomposerBase.RemovesNothing"/> leaves the live group as it is.
     /// </summary>
     /// <remarks>
-    /// A status stored deleted keeps its snapshots alone: its extras and sensor state are read only
-    /// with a live snapshot, and resolving its devices would mark them in use.
+    /// A status stored deleted with a snapshot keeps its snapshots alone: its extras and sensor state are read
+    /// only with a live one. Resolving its devices would mark them in use.
     /// </remarks>
     /// <returns>The statuses that write as usual.</returns>
     private async Task<IReadOnlyList<BatchStatus>> SettleInvalidAsync(
@@ -1094,6 +1091,7 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
                 var deleted = new HashSet<string>(await _apsRepo.GetDeletedLegacyIdsAsync(unstored, token), StringComparer.Ordinal);
                 deleted.UnionWith(await _pumpRepo.GetDeletedLegacyIdsAsync(unstored, token));
                 deleted.UnionWith(await _uploaderRepo.GetDeletedLegacyIdsAsync(unstored, token));
+                deleted.UnionWith(await _extrasRepo.GetDeletedUploadedIdsAsync(unstored, token));
                 return deleted;
             }), ct);
 
@@ -1115,6 +1113,9 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
                 await _pumpRepo.StoreDeletedAsync(pumps, ct);
             if (models.Select(m => m.Uploader).OfType<V4Models.UploaderSnapshot>().ToList() is { Count: > 0 } uploaders)
                 await _uploaderRepo.StoreDeletedAsync(uploaders, ct);
+            if (models.Where(m => m is { Aps: null, Pump: null, Uploader: null }).Select(m => m.Extras)
+                    .OfType<V4Models.DeviceStatusExtras>().ToList() is { Count: > 0 } alone)
+                await _extrasRepo.StoreDeletedAsync(alone, ct);
         }
 
         return [.. sorted.Writing.Select(s => s.Status)];
@@ -1420,7 +1421,7 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
         var statusSource = source;
         if (group is not null
             && StoredDataSourceExtensions.SyncKeyOfAddedPart(
-                [(group.Pump?.DataSource, null), (group.Uploader?.DataSource, null), (group.Aps?.DataSource, null)],
+                [(group.Pump?.DataSource, null), (group.Uploader?.DataSource, null), (group.Aps?.DataSource, null), (group.Alone?.DataSource, null)],
                 source) is { } key)
         {
             statusSource = key.DataSource;
@@ -1457,7 +1458,7 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
                 uploader.DataSource = statusSource;
         }
 
-        var extras = BuildExtras(ds, correlationId, source);
+        var extras = BuildExtras(ds, correlationId, statusSource);
         return new BatchModels(
             correlationId, aps, pump, uploader, extras, extras is null ? null : ReportedSensorStates.Of(ds, extras, statusSource));
     }
