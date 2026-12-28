@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using OpenApi.Remote.Attributes;
 using Nocturne.API.Attributes;
+using Nocturne.API.Authorization;
 using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Services.Profiles;
 using Nocturne.API.Services.Profiles.Resolvers;
@@ -193,7 +194,7 @@ public class ProfileController : ControllerBase, IWriteScopedController
             ActionTime = await settingsResolver.GetActionTimeAsync(now, ct: ct),
             Origins = (await _origins.ReadAllAsync(ct)).Values.OrderBy(o => o.ProfileName, StringComparer.Ordinal).ToList(),
             Standings = await _deletionService.GetStandingsAsync(ct),
-            TherapySettings = therapySettings,
+            TherapySettings = PushTargetReadGuard.Redact(therapySettings, HttpContext),
             BasalSchedules = basalSchedules,
             CarbRatioSchedules = carbRatioSchedules,
             SensitivitySchedules = sensitivitySchedules,
@@ -518,13 +519,14 @@ public class ProfileController : ControllerBase, IWriteScopedController
         limit = Math.Clamp(limit, 1, 1000);
         offset = Math.Max(0, offset);
 
-        var data = await _projectionService.GetProfilesAsync(count: limit, skip: offset, ct: ct);
+        var data = (await _projectionService.GetProfilesAsync(count: limit, skip: offset, ct: ct)).ToList();
+        ProfileStoreLimits.CheckRepeated(data);
         var total = (int)await _projectionService.CountProfilesAsync(ct: ct);
 
         return Ok(
             new PaginatedResponse<Profile>
             {
-                Data = data,
+                Data = PushTargetReadGuard.Redact(data, HttpContext),
                 Pagination = new(limit, offset, total),
             }
         );
@@ -584,7 +586,7 @@ public class ProfileController : ControllerBase, IWriteScopedController
             includeTotal,
             () => _therapyRepo.CountAsync(from, to, device, source, ct)
         );
-        return Ok(new PaginatedResponse<TherapySettings> { Data = data, Pagination = pagination });
+        return Ok(new PaginatedResponse<TherapySettings> { Data = PushTargetReadGuard.Redact(data, HttpContext), Pagination = pagination });
     }
 
     /// <summary>
@@ -599,7 +601,7 @@ public class ProfileController : ControllerBase, IWriteScopedController
     )
     {
         var data = await _therapyRepo.GetByProfileNameAsync(profileName, ct);
-        return Ok(data);
+        return Ok(PushTargetReadGuard.Redact(data, HttpContext));
     }
 
     /// <summary>
@@ -615,7 +617,7 @@ public class ProfileController : ControllerBase, IWriteScopedController
     )
     {
         var result = await _therapyRepo.GetByIdAsync(id, ct);
-        return result is null ? NotFound() : Ok(result);
+        return result is null ? NotFound() : Ok(PushTargetReadGuard.Redact(result, HttpContext));
     }
 
     /// <summary>
@@ -637,6 +639,7 @@ public class ProfileController : ControllerBase, IWriteScopedController
     )
     {
         RefusePersonsEdit(model, null);
+        ProfileStoreLimits.CheckRoomFor(await _therapyRepo.GetStoreIndexAsync(ct), model);
         var makeDefault = model.IsDefault;
         model.IsDefault = false;
         var created = await _therapyRepo.CreateAsync(model, WriteOrigin.Live, ct);
@@ -670,6 +673,8 @@ public class ProfileController : ControllerBase, IWriteScopedController
     {
         var stored = await _therapyRepo.GetByIdAsync(id, ct);
         RefusePersonsEditOf(model, stored);
+        if (stored is not null)
+            ProfileStoreLimits.CheckRoomFor(await _therapyRepo.GetStoreIndexAsync(ct), model, stored);
         model.DocumentDefaultProfile = stored?.DocumentDefaultProfile;
         var move = stored is null ? null : await _moves.BeforeWriteAsync(stored, model.Timestamp, ct);
         TherapySettings updated;

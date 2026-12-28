@@ -77,6 +77,7 @@ it("recovers all real hubs after partial handshake failure and a prolonged outag
       token: signHandshakeTicket("test-key", "test.nocturne.test", TENANT_ID, {
         tenantRelay: true,
         categories: ["entries"],
+        connectors: true,
         historyClamped: false,
       }),
     },

@@ -235,6 +235,18 @@ public class OuraExportArchiveTests
         sessions[1].BiometricSamples.Should().BeNull();
     }
 
+    [Theory]
+    [InlineData("1e300")]
+    [InlineData("1e999")]
+    [InlineData("-1e300")]
+    public void ASeriesWithAnIntervalNoTimeCanHold_IsLeftOutAndTheNightIsKept(string interval)
+    {
+        using var export = Open(("sleepmodel.csv", Csv(
+            SleepHeader, LongSleep().Replace("\"\"interval\"\":300.0", $"\"\"interval\"\":{interval}"))));
+
+        export.ReadSleepSessions().Should().ContainSingle().Which.BiometricSamples.Should().BeNull();
+    }
+
     [Fact]
     public void MoreDaysThanARingCouldRecord_AreRefused()
     {
@@ -355,5 +367,33 @@ public class OuraExportArchiveTests
 
         stream.Position = 0;
         return stream;
+    }
+
+    [Theory]
+    [InlineData(OuraCsv.MaxColumns, false)]
+    [InlineData(OuraCsv.MaxColumns + 1, true)]
+    public void AHeader_HoldsItsMostColumns_AndNoMore(int columns, bool refused)
+    {
+        var header = "bpm;source;timestamp" + string.Concat(Enumerable.Range(3, columns - 3).Select(i => $";extra{i}"));
+        using var export = Open(("heartrate.csv", Csv(header, "61;awake;2026-03-01T10:00:00+00:00")));
+
+        var read = () => export.ReadHeartRates().ToList();
+
+        if (refused)
+            read.Should().Throw<OuraExportException>().Which.Code.Should().Be(OuraExportException.TooMuchData);
+        else
+            read().Should().ContainSingle();
+    }
+
+    [Theory]
+    [InlineData("a;b", null, "a", "b")]
+    [InlineData("a", null, null, "a")]
+    [InlineData("1f0c5a1e-3b7e-4a40-9a51-1d9f0a7c2b11;a", "1f0c5a1e-3b7e-4a40-9a51-1d9f0a7c2b11", "a", null)]
+    public void AShortRecord_LacksItsFirstColumnsWithoutAnId_AndItsLastOnesWithOne(
+        string record, string? id, string? day, string? score)
+    {
+        var row = OuraCsv.Read(new StringReader("id;day;score\n" + record)).Single();
+
+        (row["id"], row["day"], row["score"]).Should().Be((id, day, score));
     }
 }

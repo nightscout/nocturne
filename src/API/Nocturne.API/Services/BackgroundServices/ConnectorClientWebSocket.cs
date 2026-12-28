@@ -1,5 +1,6 @@
 using System.Net.Http.Headers;
 using System.Net.WebSockets;
+using Nocturne.Connectors.Core.Extensions;
 using SocketIOClient.Protocol.WebSocket;
 using WebSocketMessageType = System.Net.WebSockets.WebSocketMessageType;
 
@@ -32,14 +33,18 @@ internal sealed class ConnectorClientWebSocket : IWebSocketClient
     private readonly ClientWebSocket _ws = new();
     private readonly IHttpMessageHandlerFactory _handlers;
     private readonly string _clientName;
+    private readonly long _maxMessageBytes;
+    private long _messageBytes;
     private volatile bool _closing;
 
     public ConnectorClientWebSocket(
         IHttpMessageHandlerFactory handlers,
         string clientName,
         HttpRequestHeaders defaultHeaders,
-        WebSocketKeepAlive? keepAlive = null)
+        WebSocketKeepAlive? keepAlive = null,
+        long maxMessageBytes = HttpClientExtensions.DefaultMaxResponseBytes)
     {
+        _maxMessageBytes = maxMessageBytes;
         _handlers = handlers;
         _clientName = clientName;
         var (interval, timeout) = keepAlive ?? DefaultKeepAlive;
@@ -66,6 +71,15 @@ internal sealed class ConnectorClientWebSocket : IWebSocketClient
     public async Task<WebSocketReceiveResult> ReceiveAsync(ArraySegment<byte> buffer, CancellationToken cancellationToken)
     {
         var result = await _ws.ReceiveAsync(buffer, cancellationToken);
+
+        // SocketIOClient joins the parts of a message without a limit of its own.
+        _messageBytes += result.Count;
+        if (_messageBytes > _maxMessageBytes)
+            throw new WebSocketException(
+                WebSocketError.Faulted, $"The site sent a message longer than {_maxMessageBytes} bytes.");
+        if (result.EndOfMessage)
+            _messageBytes = 0;
+
         return result.MessageType == WebSocketMessageType.Close && !_closing
             ? throw new WebSocketException(
                 WebSocketError.ConnectionClosedPrematurely,

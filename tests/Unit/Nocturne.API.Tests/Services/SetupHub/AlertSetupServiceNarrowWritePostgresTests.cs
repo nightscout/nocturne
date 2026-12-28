@@ -110,7 +110,7 @@ public class AlertSetupServiceNarrowWritePostgresTests(AlertSetupServiceNarrowWr
             TimeProvider.System,
             TestRelayGate.Off,
             AlertDeliveryChecks.Over(contexts));
-        await service.SaveAsync(Caller, null, Request(70), CancellationToken.None);
+        await service.SaveAsync(new(Caller, null, ReadAsMember: false), Request(70), CancellationToken.None);
         return new Setup(service, tenant, interleaving);
     }
 
@@ -142,7 +142,7 @@ public class AlertSetupServiceNarrowWritePostgresTests(AlertSetupServiceNarrowWr
             }, CancellationToken.None);
         });
 
-        await setup.Service.SaveAsync(Caller, null, Request(65), CancellationToken.None);
+        await setup.Service.SaveAsync(new(Caller, null, ReadAsMember: false), Request(65), CancellationToken.None);
 
         setup.Interleaving.Fired.Should().BeTrue();
         await using var read = Context(setup.Tenant);
@@ -159,7 +159,7 @@ public class AlertSetupServiceNarrowWritePostgresTests(AlertSetupServiceNarrowWr
         var rule = await RuleOfAsync(setup.Tenant, StarterAlertKind.Low);
         await StoreRepeatAsync(setup.Tenant, rule, "{\"interval_minutes\": 15}");
 
-        await setup.Service.SaveAsync(Caller, null, Request(65), CancellationToken.None);
+        await setup.Service.SaveAsync(new(Caller, null, ReadAsMember: false), Request(65), CancellationToken.None);
 
         await using var db = Context(setup.Tenant);
         (await db.AlertRules.AsNoTracking().SingleAsync(r => r.Id == rule)).ConditionParams.Should().Contain("65");
@@ -176,7 +176,7 @@ public class AlertSetupServiceNarrowWritePostgresTests(AlertSetupServiceNarrowWr
         var low = await RuleOfAsync(setup.Tenant, StarterAlertKind.Low);
         setup.Interleaving.Arm(() => PersonRepository(setup.Tenant).DeleteAsync(urgent, CancellationToken.None));
 
-        await setup.Service.SaveAsync(Caller, null, Request(65), CancellationToken.None);
+        await setup.Service.SaveAsync(new(Caller, null, ReadAsMember: false), Request(65), CancellationToken.None);
 
         setup.Interleaving.Fired.Should().BeTrue();
         await using var read = Context(setup.Tenant);
@@ -209,7 +209,7 @@ public class AlertSetupServiceNarrowWritePostgresTests(AlertSetupServiceNarrowWr
         var rule = await RuleOfAsync(setup.Tenant, StarterAlertKind.Low);
         await StoreColumnAsync(setup.Tenant, rule, column, unrecognized);
 
-        await setup.Service.SaveAsync(Caller, null, Request(65), CancellationToken.None);
+        await setup.Service.SaveAsync(new(Caller, null, ReadAsMember: false), Request(65), CancellationToken.None);
 
         (await StoredColumnsAsync(setup.Tenant, rule)).Should().Be($"{conditionType},{severity},{reason}");
     }
@@ -224,7 +224,7 @@ public class AlertSetupServiceNarrowWritePostgresTests(AlertSetupServiceNarrowWr
 
         for (var save = 0; save < 2; save++)
         {
-            await setup.Service.SaveAsync(Caller, null, Request(65), CancellationToken.None);
+            await setup.Service.SaveAsync(new(Caller, null, ReadAsMember: false), Request(65), CancellationToken.None);
 
             (await PersonRepository(setup.Tenant).GetStarterRulesAsync(CancellationToken.None))[StarterAlertKind.Low].ShownReviewReasons
                 .Should().BeEquivalentTo(AlertRuleReviewReasons.SeverityUnrecognized, AlertRuleReviewReasons.LegacyThresholdImplausible);
@@ -244,13 +244,13 @@ public class AlertSetupServiceNarrowWritePostgresTests(AlertSetupServiceNarrowWr
             await db.SaveChangesAsync();
         }
 
-        await setup.Service.SaveAsync(Caller, null, Request(65), CancellationToken.None);
+        await setup.Service.SaveAsync(new(Caller, null, ReadAsMember: false), Request(65), CancellationToken.None);
         await using (var db = Context(setup.Tenant))
         {
             (await db.AlertRules.SingleAsync(r => r.Id == rule)).IsEnabled = false;
             await db.SaveChangesAsync();
         }
-        var act = () => setup.Service.SaveAsync(Caller, null, Request(66), CancellationToken.None);
+        var act = () => setup.Service.SaveAsync(new(Caller, null, ReadAsMember: false), Request(66), CancellationToken.None);
 
         await act.Should().ThrowAsync<InputRefusedException>();
         await using var read = Context(setup.Tenant);
@@ -277,7 +277,7 @@ public class AlertSetupServiceNarrowWritePostgresTests(AlertSetupServiceNarrowWr
             save = RuleEditorSave.Start(new SuppliedContextFactory(() => Context(setup.Tenant)), rule, edit);
         });
 
-        await setup.Service.SaveAsync(Caller, null, Request(65), CancellationToken.None);
+        await setup.Service.SaveAsync(new(Caller, null, ReadAsMember: false), Request(65), CancellationToken.None);
         await save!.Saved;
 
         save.Waited.Should().BeTrue("setup holds the relation lock from its read to its commit");
@@ -291,7 +291,7 @@ public class AlertSetupServiceNarrowWritePostgresTests(AlertSetupServiceNarrowWr
         var rule = await RuleOfAsync(setup.Tenant, StarterAlertKind.Low);
         await StoreColumnAsync(setup.Tenant, rule, "severity", "normal");
 
-        await setup.Service.SaveAsync(Caller, null, Request(65), CancellationToken.None);
+        await setup.Service.SaveAsync(new(Caller, null, ReadAsMember: false), Request(65), CancellationToken.None);
 
         await using var read = Context(setup.Tenant);
         var changes = await read.MutationAuditLog.AsNoTracking()
@@ -331,7 +331,7 @@ public class AlertSetupServiceNarrowWritePostgresTests(AlertSetupServiceNarrowWr
         await SetDndAsync(setup.Tenant, low, true);
         await SetDndAsync(setup.Tenant, high, false);
 
-        await setup.Service.SaveAsync(Caller, null, Request(65), CancellationToken.None);
+        await setup.Service.SaveAsync(new(Caller, null, ReadAsMember: false), Request(65), CancellationToken.None);
 
         (await StoredAsync(setup.Tenant, urgent)).AllowThroughDnd.Should().BeTrue();
         (await StoredAsync(setup.Tenant, low)).AllowThroughDnd.Should().BeTrue();
@@ -348,7 +348,7 @@ public class AlertSetupServiceNarrowWritePostgresTests(AlertSetupServiceNarrowWr
         const string Edited = "{\"schema_version\":2,\"operator\":\">\",\"value\":999}";
         await SetResolveAsync(setup.Tenant, high, Edited);
 
-        await setup.Service.SaveAsync(Caller, null, Request(65) with { Rules = [.. Request(65).Rules.Select(r => r.Kind == StarterAlertKind.High ? r with { Threshold = 260 } : r)] }, CancellationToken.None);
+        await setup.Service.SaveAsync(new(Caller, null, ReadAsMember: false), Request(65) with { Rules = [.. Request(65).Rules.Select(r => r.Kind == StarterAlertKind.High ? r with { Threshold = 260 } : r)] }, CancellationToken.None);
 
         (await StoredAsync(setup.Tenant, low)).AutoResolveParams.Should().NotBe(lowBefore).And.NotBeNull();
         (await StoredAsync(setup.Tenant, high)).AutoResolveParams.Should().Contain("999");
@@ -362,7 +362,7 @@ public class AlertSetupServiceNarrowWritePostgresTests(AlertSetupServiceNarrowWr
         await SetDndAsync(setup.Tenant, low, true);
         setup.Interleaving.Arm(() => SetDndAsync(setup.Tenant, low, false));
 
-        await setup.Service.SaveAsync(Caller, null, Request(65), CancellationToken.None);
+        await setup.Service.SaveAsync(new(Caller, null, ReadAsMember: false), Request(65), CancellationToken.None);
 
         setup.Interleaving.Fired.Should().BeTrue();
         (await StoredAsync(setup.Tenant, low)).AllowThroughDnd.Should().BeFalse();

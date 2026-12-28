@@ -5,7 +5,8 @@ function categoryDescriptions(): Record<DataCategoryScope, string> {
   return {
     "glucose.read": "CGM readings and current value",
     "treatments.read": "Insulin doses and carb entries",
-    "devices.read": "Pump, CGM, and closed-loop status, including IOB and automated insulin",
+    "devices.read":
+      "Pump, CGM, and closed-loop status, including IOB, automated insulin, the device name, and the text messages of the loop",
     "therapy.read": "Basal rates, carb ratios, sensitivity and targets",
     "alerts.read": "Alarms that are firing now",
     "heartrate.read": "Data from wearables",

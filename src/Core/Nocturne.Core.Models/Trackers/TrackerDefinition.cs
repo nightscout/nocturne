@@ -261,12 +261,23 @@ public sealed record TrackerDefinition
         string.IsNullOrWhiteSpace(name) ? Broken(TrackerDefinitionRule.Name, "Name is required") : null;
 
     /// <summary>
+    /// The longest lifespan, and the furthest a threshold lies from its reference: a hundred years, longer than
+    /// anything a tracker follows, so that a run's dates can be computed.
+    /// </summary>
+    public const int MaxHours = 100 * 365 * 24;
+
+    private static bool IsWithinReach(int hours) => hours is >= -MaxHours and <= MaxHours;
+
+    /// <summary>
     /// A Duration tracker's negative threshold counts back from the end of its lifespan, so it needs
     /// one, and must fall inside it.
     /// </summary>
     private static TrackerDefinitionResult? CheckThresholds(
         IReadOnlyList<TrackerNotificationThreshold> thresholds, int? lifespanHours, TrackerMode mode)
     {
+        if (thresholds.FirstOrDefault(t => !IsWithinReach(t.Hours)) is { } unreachable)
+            return Broken(
+                TrackerDefinitionRule.Thresholds, $"Threshold {unreachable.Hours} is more than {MaxHours} hours away");
         if (mode != TrackerMode.Duration)
             return null;
 
@@ -286,7 +297,9 @@ public sealed record TrackerDefinition
     private static TrackerDefinitionResult? CheckLifespan(TrackerMode mode, int? lifespanHours) =>
         mode == TrackerMode.Event && lifespanHours.HasValue
             ? Broken(TrackerDefinitionRule.Lifespan, "Event mode trackers should not have a lifespan")
-            : null;
+            : lifespanHours is { } lifespan && !IsWithinReach(lifespan)
+                ? Broken(TrackerDefinitionRule.Lifespan, $"Lifespan must be at most {MaxHours} hours")
+                : null;
 
     private static TrackerDefinitionResult? CheckLowReservoir(
         double? units, TrackerCategory category, IReadOnlySet<PumpCapability> covers)

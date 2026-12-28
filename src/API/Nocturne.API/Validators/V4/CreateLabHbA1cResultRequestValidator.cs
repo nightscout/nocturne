@@ -1,4 +1,5 @@
 using FluentValidation;
+using Nocturne.Core.Models;
 using Nocturne.API.Controllers.V4.Analytics;
 using Nocturne.Core.Constants;
 
@@ -13,5 +14,9 @@ public class CreateLabHbA1cResultRequestValidator : AbstractValidator<CreateLabH
     public CreateLabHbA1cResultRequestValidator()
     {
         RuleFor(x => x.Note).MaximumLength(ColumnLengths.LabHbA1cResult.Note);
+        RuleFor(x => x.MeasuredAt).Must(date => date == default || TimestampRule.IsInCalendar(date.Year))
+            .WithMessage("{PropertyName} " + TimestampRule.CalendarMessage);
+        RuleFor(x => x.Value).WithinLimit(ValueLimits.Unscaled);
+        RuleFor(x => x.ValuePercent).WithinLimit(ValueLimits.Unscaled);
     }
 }

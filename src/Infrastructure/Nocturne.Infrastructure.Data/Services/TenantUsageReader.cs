@@ -6,6 +6,7 @@ using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.Identity;
+using Nocturne.Infrastructure.Data.Converters;
 using Nocturne.Infrastructure.Data.Extensions;
 using Npgsql;
 
@@ -242,13 +243,11 @@ public sealed class TenantUsageReader(INocturneDbContextFactory contexts, TimePr
     private static DateOnly? On(DateTime? utc) => utc is { } at ? DateOnly.FromDateTime(at) : null;
 
     /// <summary>
-    /// A name this build does not define was written by a newer one; it still counts as a stored reason,
-    /// and reads as <see cref="ConnectorSyncReason.Failed"/>.
+    /// The stored name as <see cref="ConnectorSyncReasonConverter"/> reads it; one this build does not define still
+    /// counts as a stored reason.
     /// </summary>
     internal static ConnectorSyncReason? StoredReason(string? name) =>
-        name is null ? null
-        : Enum.TryParse<ConnectorSyncReason>(name, out var reason) && Enum.IsDefined(reason) ? reason
-        : ConnectorSyncReason.Failed;
+        name is null ? null : ConnectorSyncReasonConverter.Read(name);
 
     private static DateTime? Utc(DbDataReader reader, int ordinal) =>
         reader.IsDBNull(ordinal) ? null : DateTime.SpecifyKind(reader.GetDateTime(ordinal), DateTimeKind.Utc);

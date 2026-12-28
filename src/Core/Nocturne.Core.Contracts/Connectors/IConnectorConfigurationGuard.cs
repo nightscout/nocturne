@@ -4,7 +4,7 @@ namespace Nocturne.Core.Contracts.Connectors;
 
 /// <summary>
 /// Judgements over a stored connector configuration the caller already holds. Not a store: no
-/// method reads or writes the database, so none returns a task.
+/// method reads or writes a configuration.
 /// </summary>
 public interface IConnectorConfigurationGuard
 {
@@ -14,17 +14,18 @@ public interface IConnectorConfigurationGuard
     /// changed destination while the connector holds a secret, or a property that sends the tenant's
     /// records out turned on. The whole configuration is refused when the connector is unknown.
     /// </summary>
-    IReadOnlyList<string> GetGuardedRefusals(string connectorName, JsonDocument configuration, StoredConnectorConfiguration? stored);
+    Task<IReadOnlyList<string>> GetGuardedRefusalsAsync(
+        string connectorName, JsonDocument configuration, StoredConnectorConfiguration? stored, CancellationToken ct);
 
     /// <summary>
     /// The keys of <paramref name="stored"/> a guarded caller may not change, whatever they save
     /// (<c>DelegatedConfigurationGuard.LockedKeys</c>). Empty for an unknown connector.
     /// </summary>
-    IReadOnlyList<string> GetGuardedKeys(string connectorName, StoredConnectorConfiguration stored);
+    Task<IReadOnlyList<string>> GetGuardedKeysAsync(string connectorName, StoredConnectorConfiguration stored, CancellationToken ct);
 
     /// <summary>
     /// Whether the instance's own settings hold a secret or send records for the connector, which
     /// guards its destination whatever a tenant stores or deletes. False for an unknown connector.
     /// </summary>
-    bool IsGuardedByTheInstance(string connectorName);
+    Task<bool> IsGuardedByTheInstanceAsync(string connectorName, CancellationToken ct);
 }

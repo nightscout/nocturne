@@ -7,7 +7,8 @@ public record MyLifeSession(
     string RestServiceUrl,
     string AuthToken,
     string UserId,
-    string PatientId);
+    string PatientId,
+    string? PatientEmail = null);
 
 public interface IMyLifeSessionCache : IConnectorCacheInvalidator
 {

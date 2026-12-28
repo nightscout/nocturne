@@ -1,3 +1,4 @@
+using Nocturne.Infrastructure.Outbound;
 using Nocturne.API.Multitenancy;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Nightscout;
@@ -183,6 +184,9 @@ public class NightscoutConnectorBackgroundService
                 tenantSlug);
             return ListenerStart.Settled;
         }
+
+        // The connection goes on after this method, under the permit it was opened under.
+        using var reach = PrivateAddressPermit.Enter(config.ApprovedOrigins);
 
         // A deployment may expose bounded REST reads through an adapter while the original
         // Nightscout origin still provides Socket.IO. Keep Url as the polling source and use the

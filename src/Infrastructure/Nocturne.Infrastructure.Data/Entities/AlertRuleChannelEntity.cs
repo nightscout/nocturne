@@ -1,5 +1,6 @@
 using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
 
@@ -38,7 +39,7 @@ public class AlertRuleChannelEntity : ITenantScoped
     /// for <c>device_action</c>, a URL/handle/key otherwise. See <see cref="ChannelDestinations"/>.
     /// </summary>
     [Column("destination")]
-    [MaxLength(512)]
+    [MaxLength(ColumnLengths.AlertRuleChannel.Destination)]
     public string Destination { get; set; } = string.Empty;
 
     /// <summary>Human-readable label for the destination (e.g. "Mom's phone").</summary>
