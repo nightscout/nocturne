@@ -335,7 +335,7 @@ public partial class TidepoolConnectorService
                 AnswerOf(foods!.Select(food => food?.Id), foodFrom, to), sync.AccountSince, cancellationToken);
 
             // A deleted food can have held back the carbs of its wizard, which then are to be stored.
-            if (deleted > 0 && treatments.MealEntries.Count > answered.MealEntries.Count
+            if (deleted > 0 && treatments.MealEntries.Count > 0
                 && !await PublishByRouteAsync(
                     mappedCarbs, config, cancellationToken,
                     publish: MealPublishOf(await WithStoredCarbsAsync(answered, foods!, cancellationToken))))
@@ -438,10 +438,12 @@ public partial class TidepoolConnectorService
         var window = TidepoolV4TreatmentMapper.SameMealWindow + DuplicateMatchingWindow.Width;
         var answered = foods.Select(food => TidepoolV4TreatmentMapper.LegacyIdOf(food?.Id))
             .Concat(treatments.Boluses.Select(bolus => bolus.LegacyId!)).ToHashSet(StringComparer.Ordinal);
+        // A record that is given with no carbs now was corrected, and is no meal.
+        var withoutCarbs = answered.Except(carbs.Select(record => record.LegacyId!)).ToHashSet(StringComparer.Ordinal);
         var deleted = (await publisher.Treatments.GetDeletedCarbIntakesAsync(
                 ConnectorSource, carbs.Min(record => record.Timestamp) - window, carbs.Max(record => record.Timestamp) + window,
-                cancellationToken))
-            .Where(row => !answered.Contains(row.LegacyId!)).ToList();
+                TidepoolV4TreatmentMapper.SameMealWindow, cancellationToken))
+            .Where(row => !withoutCarbs.Contains(row.Carbs.LegacyId!)).ToList();
         if (deleted.Count > 0)
             treatments = TidepoolV4TreatmentMapper.WithDeleted(treatments, deleted);
 

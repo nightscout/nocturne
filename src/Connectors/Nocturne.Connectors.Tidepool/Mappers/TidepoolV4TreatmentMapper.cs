@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Tidepool.Configurations;
 using Nocturne.Connectors.Tidepool.Models;
+using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.V4;
@@ -182,36 +183,58 @@ public class TidepoolV4TreatmentMapper(ILogger logger, string connectorSource)
     }
 
     /// <summary>
-    /// <paramref name="treatments"/> with the carbs that a person deleted and that Tidepool no longer gives, as copies of a food
-    /// or of a wizard there or as entries of their own: what repeats them is then the meal that the person deleted.
+    /// <paramref name="treatments"/> with the carbs that a person deleted, as copies of a food or of a wizard there or as entries
+    /// of their own: what repeats them is then the meal that the person deleted, also when Tidepool no longer gives them.
     /// </summary>
-    internal static TidepoolTreatments WithDeleted(TidepoolTreatments treatments, IEnumerable<CarbIntake> deleted)
+    /// <remarks>
+    /// Of a meal that counted twice the person kept one half (<see cref="DeletedCarbs.OtherStayed"/>). A deleted food then holds
+    /// back nothing, and a deleted wizard holds back its copies and not its food.
+    /// </remarks>
+    internal static TidepoolTreatments WithDeleted(TidepoolTreatments treatments, IReadOnlyList<DeletedCarbs> deleted)
     {
         var foods = treatments.Foods.Select(copies => copies.ToList()).ToList();
         var wizards = treatments.Wizards.Select(copies => copies.ToList()).ToList();
-        foreach (var carbs in deleted.OrderByDescending(NamesItsGroup).ThenBy(carbs => carbs.Timestamp)
-                     .ThenBy(carbs => carbs.LegacyId, StringComparer.Ordinal))
+        var ofKeptMeals = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var (carbs, otherStayed) in deleted.OrderByDescending(row => NamesItsGroup(row.Carbs)).ThenBy(row => row.Carbs.Timestamp)
+                     .ThenBy(row => row.Carbs.LegacyId, StringComparer.Ordinal))
         {
+            var given = foods.Concat(wizards).FirstOrDefault(copies => copies.Exists(copy => copy.LegacyId == carbs.LegacyId));
             // As near to a food as to a wizard, it is taken for the food.
-            var copies = foods.Concat(wizards)
+            var copies = given ?? foods.Concat(wizards)
                 .Where(copies => DistanceTo(carbs, copies) <= DuplicateMatchingWindow.Width && copies.TrueForAll(copy => IsAboutAsMuch(carbs, copy)))
                 .MinBy(copies => DistanceTo(carbs, copies));
-            if (copies is not null)
+            var isWizard = copies is null ? NamesItsGroup(carbs) : wizards.Contains(copies);
+            if (otherStayed && !isWizard)
+            {
+                copies?.RemoveAll(copy => copy.LegacyId == carbs.LegacyId);
+                continue;
+            }
+
+            if (otherStayed)
+                ofKeptMeals.Add(carbs.LegacyId!);
+            if (copies is null)
+                (isWizard ? wizards : foods).Add([carbs]);
+            else if (given is null)
                 copies.Add(carbs);
-            else if (NamesItsGroup(carbs) && !wizards.Exists(wizard => Repeats(carbs, wizard)))
-                wizards.Add([carbs]);
-            else
-                foods.Add([carbs]);
         }
 
         wizards = [.. wizards.OrderBy(copies => copies[0].Timestamp)];
-        foods = [.. foods.OrderBy(copies => copies[0].Timestamp)];
-        return treatments with { Wizards = wizards, Foods = foods, MealEntries = MealEntriesOf(wizards, foods) };
+        foods = [.. foods.Where(copies => copies.Count > 0).OrderBy(copies => copies[0].Timestamp)];
+        return treatments with
+        {
+            Wizards = wizards,
+            Foods = foods,
+            MealEntries =
+            [
+                .. MealEntriesOf(wizards, foods).Select(entry =>
+                    entry with { Kept = entry.Boluses.Any(wizard => ofKeptMeals.Contains(wizard.LegacyId)) }),
+            ],
+        };
     }
 
     /// <summary>
-    /// Whether stored <paramref name="carbs"/> gave their id to the group of their bolus, as a wizard does and a food only at
-    /// the very time of a bolus. Nothing else that is stored tells the two apart.
+    /// Whether stored <paramref name="carbs"/> gave their id to the group of a bolus. The first wizard of a bolus does, and a food
+    /// only at the very time of one. Nothing else that is stored tells the two apart, so any other wizard is taken for a food.
     /// </summary>
     private static bool NamesItsGroup(CarbIntake carbs) =>
         LegacyIds.SourceIdOf(carbs.LegacyId!) is { } id && carbs.CorrelationId == LegacyIds.GroupOf(id);

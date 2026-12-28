@@ -1,9 +1,11 @@
 using System.Text.Json;
 using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Infrastructure;
+using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Entities.V4;
@@ -42,7 +44,7 @@ public sealed class CarbIntakeDeletedByPersonTests : IDisposable
 
     private async Task<CarbIntakeEntity> AddAsync(
         string id, int minute = 0, double carbs = 45, string source = DataSources.TidepoolConnector, bool deleted = true, bool byPerson = true,
-        string[]? edited = null)
+        string[]? edited = null, int storedHour = 0, int deletedHour = 2)
     {
         var row = new CarbIntakeEntity
         {
@@ -53,12 +55,14 @@ public sealed class CarbIntakeDeletedByPersonTests : IDisposable
             Timestamp = Noon.AddMinutes(minute),
             Carbs = carbs,
             EditedFields = edited,
-            DeletedAt = deleted ? Noon.AddHours(2) : null,
+            DeletedAt = deleted ? Noon.AddHours(deletedHour) : null,
         };
         _context.CarbIntakes.Add(row);
         if (deleted)
             _context.Entry(row).Property<bool>(NocturneDbContext.DeletedByUserProperty).CurrentValue = byPerson;
         await _context.SaveChangesAsync();
+        await _context.CarbIntakes.IgnoreQueryFilters().Where(e => e.Id == row.Id)
+            .ExecuteUpdateAsync(set => set.SetProperty(e => e.SysCreatedAt, Noon.AddHours(storedHour)));
         return row;
     }
 
@@ -79,27 +83,56 @@ public sealed class CarbIntakeDeletedByPersonTests : IDisposable
         await _context.SaveChangesAsync();
     }
 
+    private Task<IReadOnlyList<DeletedCarbs>> AnswerAsync() => _repository.GetDeletedByPersonAsync(
+        DataSources.TidepoolConnector, Noon.AddMinutes(-30), Noon.AddMinutes(30), TimeSpan.FromMinutes(5));
+
     private async Task<IEnumerable<(string?, DateTime, double)>> ReadAsync() =>
-        (await _repository.GetDeletedByPersonAsync(DataSources.TidepoolConnector, Noon.AddMinutes(-30), Noon.AddMinutes(30)))
-        .Select(carbs => (carbs.LegacyId, carbs.Timestamp, carbs.Carbs));
+        (await AnswerAsync()).Select(row => (row.Carbs.LegacyId, row.Carbs.Timestamp, row.Carbs.Carbs));
 
     [Fact]
     public async Task OnlyWhatAPersonDeletedFromTheSourceInTheWindow()
     {
         await AddAsync("deleted");
-        await AddAsync("live", deleted: false);
-        await AddAsync("swept", byPerson: false);
+        await AddAsync("live", minute: 6, deleted: false);
+        await AddAsync("swept", minute: -6, byPerson: false);
         await AddAsync("of another source", source: DataSources.GlookoConnector);
         await AddAsync("later", minute: 31);
 
         (await ReadAsync()).Should().Equal(("deleted", Noon, 45));
     }
 
+    /// <summary>The person deleted one of two entries of a meal at 14:00, and the other was stored then.</summary>
+    [Theory]
+    [InlineData(5, 45, 0, null, true, true)]
+    [InlineData(5, 45, 0, 3, true, true)]
+    [InlineData(5, 30, 0, 3, true, false)]
+    [InlineData(6, 45, 0, 3, true, false)]
+    [InlineData(5, 45, 0, 1, true, false)]
+    [InlineData(5, 45, 3, null, true, false)]
+    [InlineData(5, 45, 0, 3, false, false)]
+    public async Task TheOtherStayed_WhenItWasStoredThenAndNoPersonDeletedIt(
+        int minute, double carbs, int storedHour, int? deletedHour, bool otherSwept, bool stayed)
+    {
+        await AddAsync("deleted");
+        await AddAsync("other", minute, carbs, deleted: deletedHour is not null, byPerson: !otherSwept, storedHour: storedHour, deletedHour: deletedHour ?? 0);
+
+        (await AnswerAsync()).Single(row => row.Carbs.LegacyId == "deleted").OtherStayed.Should().Be(stayed);
+    }
+
+    [Fact]
+    public async Task TheOtherStayed_AlsoWhenThePersonChangedItsCarbs()
+    {
+        await AddAsync("deleted");
+        await AddAsync("kept", minute: 1, carbs: 30, deleted: false, edited: [nameof(CarbIntake.Carbs)]);
+
+        (await AnswerAsync()).Should().ContainSingle().Which.OtherStayed.Should().BeTrue();
+    }
+
     [Fact]
     public async Task NotARecordThatIsStoredAgain()
     {
         await AddAsync("again");
-        await AddAsync("again", deleted: false);
+        await AddAsync("again", minute: 20, deleted: false);
 
         (await ReadAsync()).Should().BeEmpty();
     }

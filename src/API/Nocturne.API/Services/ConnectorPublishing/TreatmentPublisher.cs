@@ -913,9 +913,9 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
     }
 
     /// <inheritdoc />
-    public Task<IReadOnlyList<CarbIntake>> GetDeletedCarbIntakesAsync(
-        string source, DateTime from, DateTime to, CancellationToken cancellationToken = default)
-        => _repositories.CarbIntakes.GetDeletedByPersonAsync(source, from, to, cancellationToken);
+    public Task<IReadOnlyList<DeletedCarbs>> GetDeletedCarbIntakesAsync(
+        string source, DateTime from, DateTime to, TimeSpan sameMeal, CancellationToken cancellationToken = default)
+        => _repositories.CarbIntakes.GetDeletedByPersonAsync(source, from, to, sameMeal, cancellationToken);
 
     /// <inheritdoc />
     public Task<HeldLegacyIds> GetHeldCarbIntakeIdsAsync(

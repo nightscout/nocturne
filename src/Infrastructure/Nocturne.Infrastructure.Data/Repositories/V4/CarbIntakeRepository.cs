@@ -119,25 +119,25 @@ public class CarbIntakeRepository : SyncUpsertRepositoryBase<CarbIntake, CarbInt
     }
 
     /// <inheritdoc />
-    public async Task<IReadOnlyList<CarbIntake>> GetDeletedByPersonAsync(
-        string source, DateTime from, DateTime to, CancellationToken ct = default)
+    public async Task<IReadOnlyList<DeletedCarbs>> GetDeletedByPersonAsync(
+        string source, DateTime from, DateTime to, TimeSpan sameMeal, CancellationToken ct = default)
     {
         await using var ctx = await ContextFactory.CreateAsync(ct);
         var tombstones = ctx.UserTombstones<CarbIntakeEntity>().Where(e => e.DataSource == source && e.LegacyId != null);
         // One that a person moved before they deleted it is not at the time the source gave.
-        var ids = await tombstones.Where(e => e.Timestamp >= from && e.Timestamp <= to).Select(e => e.Id)
-            .Union(tombstones.Where(PersonEdits.IsMoved<CarbIntakeEntity>(true)).Select(e => e.Id))
+        var asked = tombstones.Where(e => e.Timestamp >= from && e.Timestamp <= to).Select(e => e.Id)
+            .Union(tombstones.Where(PersonEdits.IsMoved<CarbIntakeEntity>(true)).Select(e => e.Id));
+        var rows = await tombstones
+            .Where(e => asked.Contains(e.Id) && !ctx.CarbIntakes.Any(live => live.DeletedAt == null && live.LegacyId == e.LegacyId))
             .ToListAsync(ct);
-        if (ids.Count == 0)
+        if (rows.Count == 0)
             return [];
 
-        var rows = await tombstones.Where(e => ids.Contains(e.Id) && !ctx.CarbIntakes.Any(live => live.DeletedAt == null && live.LegacyId == e.LegacyId))
-            .ToListAsync(ct);
         var info = await LinkedRecordTypes.LoadRecordInfoAsync(ctx, RecordType.CarbIntake, [.. rows.Select(e => e.Id)], ct);
         await LinkedRecordTypes.MarkPersonActsAsync(ctx, RecordType.CarbIntake, info, ct);
 
-        var deleted = new List<CarbIntake>();
-        foreach (var row in rows)
+        var deleted = new List<(CarbIntake Given, DateTime DeletedAt)>();
+        foreach (var row in rows.OrderByDescending(row => row.DeletedAt).DistinctBy(row => row.LegacyId))
         {
             if (info[row.Id].Given is not { RepeatableAt: { } at, RepeatableChanged: false, Carbs: { } carbs })
                 continue;
@@ -145,10 +145,25 @@ public class CarbIntakeRepository : SyncUpsertRepositoryBase<CarbIntake, CarbInt
             given.Timestamp = at.ToUtcDateTime();
             given.Carbs = carbs;
             if (given.Timestamp >= from && given.Timestamp <= to)
-                deleted.Add(given);
+                deleted.Add((given, row.DeletedAt!.Value));
         }
 
-        return deleted;
+        if (deleted.Count == 0)
+            return [];
+
+        var (first, last) = (deleted.Min(d => d.Given.Timestamp) - sameMeal, deleted.Max(d => d.Given.Timestamp) + sameMeal);
+        var others = await ctx.CarbIntakes.IncludingDeleted().AsNoTracking()
+            .Where(e => e.DataSource == source && e.Timestamp >= first && e.Timestamp <= last
+                && (e.DeletedAt == null || !EF.Property<bool>(e, NocturneDbContext.DeletedByUserProperty)))
+            .Select(e => new { e.Timestamp, e.Carbs, e.EditedFields, e.SysCreatedAt, e.DeletedAt })
+            .ToListAsync(ct);
+        return
+        [
+            .. deleted.Select(d => new DeletedCarbs(d.Given, OtherStayed: others.Exists(other =>
+                    other.SysCreatedAt < d.DeletedAt && (other.DeletedAt is null || other.DeletedAt > d.DeletedAt)
+                    && (other.Timestamp - d.Given.Timestamp).Duration() <= sameMeal
+                    && (Math.Abs(other.Carbs - d.Given.Carbs) < 0.01 || other.EditedFields?.Contains(nameof(CarbIntake.Carbs)) == true)))),
+        ];
     }
 
     /// <inheritdoc />

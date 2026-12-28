@@ -118,12 +118,15 @@ public interface ICarbIntakeRepository
 
     /// <summary>
     /// The carbs that <paramref name="source"/> gave in [<paramref name="from"/>, <paramref name="to"/>] and a person deleted,
-    /// with the time and amount the source gave. One that a person changed first is left out when the audit log no longer says
-    /// what it was, and so is one that is stored again under its legacy id. Only for a source that can hold one entry several
-    /// times (<see cref="MatchCriteria.RepeatableAt"/>): there are none of any other.
+    /// with the time and amount the source gave. Only for a source that can hold one entry several times
+    /// (<see cref="MatchCriteria.RepeatableAt"/>): there are none of any other.
     /// </summary>
-    Task<IReadOnlyList<CarbIntake>> GetDeletedByPersonAsync(
-        string source, DateTime from, DateTime to, CancellationToken ct = default);
+    /// <remarks>
+    /// Left out are a record that is stored again under its legacy id, and one that a person changed first when the audit log no
+    /// longer says what it was.
+    /// </remarks>
+    Task<IReadOnlyList<DeletedCarbs>> GetDeletedByPersonAsync(
+        string source, DateTime from, DateTime to, TimeSpan sameMeal, CancellationToken ct = default);
 
     /// <summary>
     /// The intakes of more than zero carbs timestamped in [<paramref name="from"/>, <paramref name="to"/>],
@@ -237,3 +240,11 @@ public sealed record KeyedCarbs(string LegacyId, DateTime Timestamp, double Carb
 /// connector, a background job and a signed-in person, and whether reads show another source's copy in its place.
 /// </summary>
 public sealed record StoredCarbIntake(CarbIntake Record, bool Hidden, Guid? WriterGrantId = null, bool IsCopy = false);
+
+/// <summary>Carbs that a person deleted.</summary>
+/// <param name="Carbs">The record, with the time and amount its source gave.</param>
+/// <param name="OtherStayed">
+/// Whether the same carbs of the source stayed stored beside it. Their meal counted twice then, and the person deleted one of
+/// the two.
+/// </param>
+public sealed record DeletedCarbs(CarbIntake Carbs, bool OtherStayed);

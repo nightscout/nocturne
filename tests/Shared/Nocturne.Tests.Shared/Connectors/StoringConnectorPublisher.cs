@@ -348,7 +348,7 @@ public sealed class StoringConnectorPublisher(IConnectorStateStore? state = null
     public async Task<bool> PublishMealCarbsAsync(IEnumerable<CarbIntake> records, IReadOnlyList<MealEntry> entries, string source, WriteOrigin origin, CancellationToken cancellationToken = default)
     {
         var live = Stored.Values.OfType<CarbIntake>().ToDictionary(row => row.LegacyId!, row => new HeldCarbs(row.Carbs, row.EditedFields is { Length: > 0 }));
-        var settled = MealCarbs.Settle([.. records], entries, live, DeletedCarbs.ToDictionary(carbs => carbs.LegacyId!, carbs => new HeldCarbs(carbs.Carbs, false)), DeletedCarbs.Select(carbs => carbs.LegacyId!).ToHashSet());
+        var settled = MealCarbs.Settle([.. records], entries, live, DeletedCarbs.ToDictionary(row => row.Carbs.LegacyId!, row => new HeldCarbs(row.Carbs.Carbs, false)), DeletedCarbs.Select(row => row.Carbs.LegacyId!).ToHashSet());
         await Keep(settled.Write);
         await Remove(key => key.Type == nameof(CarbIntake) && settled.Delete.Contains(key.Key));
         return true;
@@ -459,10 +459,10 @@ public sealed class StoringConnectorPublisher(IConnectorStateStore? state = null
     public Task<IReadOnlyDictionary<string, CarbIntake>> GetStoredCarbIntakesAsync(IReadOnlyCollection<string> legacyIds, CancellationToken cancellationToken = default) => Held<CarbIntake>(legacyIds);
 
     /// <summary>The carb intakes that a person deleted, as the source gave them.</summary>
-    public List<CarbIntake> DeletedCarbs { get; } = [];
+    public List<DeletedCarbs> DeletedCarbs { get; } = [];
 
-    public Task<IReadOnlyList<CarbIntake>> GetDeletedCarbIntakesAsync(string source, DateTime from, DateTime to, CancellationToken cancellationToken = default) =>
-        Task.FromResult<IReadOnlyList<CarbIntake>>([.. DeletedCarbs.Where(carbs => carbs.Timestamp >= from && carbs.Timestamp <= to)]);
+    public Task<IReadOnlyList<DeletedCarbs>> GetDeletedCarbIntakesAsync(string source, DateTime from, DateTime to, TimeSpan sameMeal, CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<DeletedCarbs>>([.. DeletedCarbs.Where(row => row.Carbs.Timestamp >= from && row.Carbs.Timestamp <= to)]);
 
     public async Task<HeldLegacyIds> GetHeldCarbIntakeIdsAsync(IReadOnlyCollection<string> legacyIds, CancellationToken cancellationToken = default) =>
         HeldLegacyIds.None with { Held = (await Held<CarbIntake>(legacyIds)).Keys.ToHashSet() };

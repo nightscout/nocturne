@@ -2424,7 +2424,7 @@ public partial class TandemE2eSyncTests
         public Task<IReadOnlyList<Bolus>> GetStoredBolusesAsync(string source, DateTime from, DateTime to, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<Bolus>>([]);
 
-        public Task<IReadOnlyList<CarbIntake>> GetDeletedCarbIntakesAsync(string source, DateTime from, DateTime to, CancellationToken ct = default) =>
+        public Task<IReadOnlyList<DeletedCarbs>> GetDeletedCarbIntakesAsync(string source, DateTime from, DateTime to, TimeSpan sameMeal, CancellationToken ct = default) =>
             throw new NotSupportedException();
 
         public Task<HeldLegacyIds> GetHeldCarbIntakeIdsAsync(IReadOnlyCollection<string> legacyIds, CancellationToken ct = default) =>

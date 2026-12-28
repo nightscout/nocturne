@@ -10,6 +10,7 @@ using Nocturne.API.Tests.Integration.Infrastructure;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Core.Services;
+using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Connectors.Tidepool.Configurations;
 using Nocturne.Connectors.Tidepool.Services;
 using Nocturne.Core.Constants;
@@ -100,6 +101,7 @@ public class TidepoolCopiesIntegrationTests(ApiIntegrationTestFixture fixture, I
             DataSource = DataSources.TidepoolConnector,
             Carbs = 45,
             Timestamp = _at.UtcDateTime.AddSeconds(id[0] == 'w' ? 0 : 60),
+            CorrelationId = id[0] == 'w' ? new ConnectorLegacyIds("tidepool").GroupOf(id) : null,
         }),
         DataSources.TidepoolConnector, WriteOrigin.Live));
 
@@ -275,6 +277,29 @@ public class TidepoolCopiesIntegrationTests(ApiIntegrationTestFixture fixture, I
             await SyncMealAsync(read);
             (await CarbsCountedAsync()).Should().Equal([45], $"of \"{read}\"");
         }
+    }
+
+    /// <summary>The half that the person kept is gone from Tidepool for a sync before it comes under another id.</summary>
+    [Theory]
+    [InlineData("w1", "f1", "f2")]
+    [InlineData("w1", "f1", "f2 w2")]
+    [InlineData("f1", "w1", "w2")]
+    [InlineData("f1", "w1", "f2 w2")]
+    public async Task WhatAPersonKeptOfAMealThatCountedTwice_CountsWhenItComesBack(string deleted, string kept, string later)
+    {
+        using var person = await SignedInAsync();
+        await ConfigureAsync();
+        await SyncAsync(Bolus("b1"));
+        await StoreAsync("f1 w1");
+        await DeleteAsync(person, await ShownAsync(deleted));
+        await SyncMealAsync(kept);
+        await SyncAsync(Bolus("b1"), Food("f9", carbs: 10, secondsLater: 900));
+        (await CarbsCountedAsync()).Should().Equal(10);
+
+        await SyncAsync([Bolus("b1"), .. later.Split(' ').Select(id => id[0] == 'w' ? Wizard(id) : Food(id, secondsLater: 60))]);
+        await SyncAsync([Bolus("b1"), .. later.Split(' ').Select(id => id[0] == 'w' ? Wizard(id) : Food(id, secondsLater: 60))]);
+
+        (await CarbsCountedAsync()).Should().Equal(45);
     }
 
     [Theory]
