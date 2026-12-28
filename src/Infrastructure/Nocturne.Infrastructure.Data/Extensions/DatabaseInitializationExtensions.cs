@@ -786,7 +786,7 @@ public static class DatabaseInitializationExtensions
     /// <summary>
     /// Ends as Interrupted each live connector cursor reset an older version stored at least
     /// <paramref name="olderThan"/> ago. That version ran a reset on an in-process task that died with
-    /// the process, and stored no request, so nothing can run it again. A record with a request is the
+    /// the process, and stored no request, so nothing can run it again. A reset with a request, and a re-import, is the
     /// job ledger's to resume, and is left alone whichever process runs it.
     /// </summary>
     public static async Task MarkInterruptedResetJobsAsync(
@@ -804,6 +804,7 @@ public static class DatabaseInitializationExtensions
             UPDATE connector_reset_jobs
             SET state = @interrupted, completed_at = now(), error_message = @message
             WHERE request_json IS NULL
+              AND recorrection_json IS NULL
               AND state = ANY(@liveStates)
               AND coalesce(started_at, created_at) <= now() - @olderThan
             """;

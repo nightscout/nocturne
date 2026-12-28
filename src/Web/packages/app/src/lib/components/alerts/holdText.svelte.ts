@@ -1,4 +1,5 @@
-import type { AlertHold } from "@nocturne/api-client";
+import type { AlertHold, AlertHoldBack } from "@nocturne/api-client";
+import { unnamedLabel } from "./alert-labels.svelte";
 import { formatDateTimeCompact } from "#lib/utils/formatting.js";
 
 /** The facts the engine names a held rule's missing data by. */
@@ -140,6 +141,14 @@ export function holdSinceText(hold: AlertHold): string {
   return hold.since
     ? `Waiting for usable data since ${formatDateTimeCompact(hold.since)}.`
     : "Waiting for usable data.";
+}
+
+/** "Held back by “Low” since …": the rule would alert if it did not wait for that alert. */
+export function heldBackText(holdBack: AlertHoldBack): string {
+  const name = holdBack.name || unnamedLabel();
+  return holdBack.since
+    ? `Held back by "${name}" since ${formatDateTimeCompact(holdBack.since)}.`
+    : `Held back by "${name}".`;
 }
 
 export function heldOpenText(): string {

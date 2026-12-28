@@ -1,6 +1,7 @@
 using FluentAssertions;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
 using Nocturne.API.Services.Alerts.Providers;
 using Nocturne.API.Services.Alerts.Webhooks;
 using Nocturne.API.Tests.Services.Alerts.Webhooks;
@@ -28,11 +29,48 @@ public class WebhookProviderTests
         var (provider, handler, encryption) = CreateProvider();
 
         await provider.SendAsync(
-            WebhookTestHarness.Url, encryption.Encrypt(PlaintextSecret), Payload(), CancellationToken.None);
+            WebhookTestHarness.Url, encryption.Encrypt(PlaintextSecret), Payload(), null, CancellationToken.None);
 
         handler.Signature.Should()
             .Be(WebhookSignature.Create(PlaintextSecret, handler.CapturedBody!, handler.Timestamp));
         handler.CapturedHeaders["X-Nocturne-Signature-Version"].Should().Be("v1");
+    }
+
+    /// <summary>A receiver computes the signature on its own, so a change of its form refuses every alert there.</summary>
+    [Fact]
+    public void The_signature_is_the_hex_HMAC_SHA256_of_the_timestamp_a_dot_and_the_body()
+    {
+        WebhookSignature.Create(PlaintextSecret, """{"glucoseValue":52}""", 1766534400)
+            .Should().Be("2496ebcde7fc231b70daff191e9430ceb3510fc6244aff2593bf3d231c1140ce");
+    }
+
+    [Fact]
+    public async Task SendAsync_stamps_the_request_with_the_time_in_seconds()
+    {
+        var handler = new WebhookTestHarness.CapturingWebhookHandler();
+        var encryption = WebhookTestHarness.Encryption();
+        var at = new DateTimeOffset(2026, 12, 14, 9, 0, 0, TimeSpan.Zero);
+        var provider = new WebhookProvider(
+            WebhookTestHarness.Sender(handler, timeProvider: new FakeTimeProvider(at)), encryption,
+            NullLogger<WebhookProvider>.Instance);
+
+        await provider.SendAsync(
+            WebhookTestHarness.Url, encryption.Encrypt(PlaintextSecret), Payload(), null, CancellationToken.None);
+
+        handler.Timestamp.Should().Be(at.ToUnixTimeSeconds());
+    }
+
+    /// <summary>The row stands for every address of the channel, so it is delivered only when all of them have it.</summary>
+    [Fact]
+    public async Task SendAsync_fails_when_one_of_several_addresses_fails()
+    {
+        var (provider, handler, _) = CreateProvider();
+
+        var send = () => provider.SendAsync(
+            $"{WebhookTestHarness.Url},https://169.254.169.254/hook", null, Payload(), null, CancellationToken.None);
+
+        await send.Should().ThrowAsync<InvalidOperationException>().WithMessage("*1 of 2*");
+        handler.CapturedBody.Should().NotBeNull("the other address still gets the alert");
     }
 
     [Fact]
@@ -40,7 +78,7 @@ public class WebhookProviderTests
     {
         var (provider, handler, _) = CreateProvider();
 
-        await provider.SendAsync(WebhookTestHarness.Url, null, Payload(), CancellationToken.None);
+        await provider.SendAsync(WebhookTestHarness.Url, null, Payload(), null, CancellationToken.None);
 
         handler.CapturedBody.Should().NotBeNull();
         handler.Signature.Should().BeNull();
@@ -52,7 +90,7 @@ public class WebhookProviderTests
         var (provider, handler, _) = CreateProvider();
 
         var send = () => provider.SendAsync(
-            WebhookTestHarness.Url, "not-valid-ciphertext", Payload(), CancellationToken.None);
+            WebhookTestHarness.Url, "not-valid-ciphertext", Payload(), null, CancellationToken.None);
 
         await send.Should().ThrowAsync<InvalidOperationException>()
             .WithMessage("*could not be decrypted*");
@@ -69,7 +107,7 @@ public class WebhookProviderTests
             NullLogger<WebhookProvider>.Instance);
 
         var send = () => provider.SendAsync(
-            WebhookTestHarness.Url, "stored-ciphertext", Payload(), CancellationToken.None);
+            WebhookTestHarness.Url, "stored-ciphertext", Payload(), null, CancellationToken.None);
 
         await send.Should().ThrowAsync<SecretEncryptionNotConfiguredException>()
             .WithMessage("Secret encryption is not configured. Ensure instance key is set.");
@@ -86,7 +124,7 @@ public class WebhookProviderTests
         var provider = new WebhookProvider(
             WebhookTestHarness.Sender(handler), WebhookTestHarness.Encryption(), NullLogger<WebhookProvider>.Instance);
 
-        var send = () => provider.SendAsync(url, null, Payload(), CancellationToken.None);
+        var send = () => provider.SendAsync(url, null, Payload(), null, CancellationToken.None);
 
         await send.Should().ThrowAsync<Exception>();
         (handler.CapturedBody is not null).Should().Be(reached);

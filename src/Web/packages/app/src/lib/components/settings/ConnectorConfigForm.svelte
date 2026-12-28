@@ -99,6 +99,8 @@
     hasStoredData?: boolean;
     /** Lists the people the account follows. Without it the form offers no list. */
     onListPeople?: (request: VerifyConnectorCredentialsRequest) => Promise<ConnectorPeopleResult>;
+    /** Shows the save also with no change, for a setup that only the save completes. */
+    needsSave?: boolean;
     /** Resolves true when the configuration was saved. False keeps what was typed. */
     onSave: (config: Record<string, unknown>, secrets: Record<string, string>) => Promise<boolean>;
   }
@@ -120,6 +122,7 @@
     variant = "settings",
     hasStoredData,
     onListPeople,
+    needsSave = false,
     onSave,
   }: Props = $props();
 
@@ -481,6 +484,15 @@
     } finally {
       isSaving = false;
     }
+  }
+
+  /**
+   * Shows values that the server has stored itself, also over typed ones, and takes them as saved:
+   * Cancel does not go back past them.
+   */
+  export function takeStored(values: Record<string, unknown>) {
+    configuration = { ...configuration, ...values };
+    initialConfiguration = { ...initialConfiguration, ...values };
   }
 
   function handleCancel() {
@@ -945,7 +957,7 @@
     {/if}
 
     <!-- Sticky Save Bar -->
-    {#if hasAnyUnsavedChanges && saveLabel}
+    {#if (hasAnyUnsavedChanges || needsSave) && saveLabel}
       <div
         class="sticky bottom-0 -mx-3 @md:-mx-6 border-t bg-background px-3 @md:px-6 py-4 flex flex-col gap-2"
       >
@@ -955,15 +967,21 @@
           {/if}
           {saveLabel}
         </Button>
-        <Button variant="ghost" onclick={handleCancel} disabled={isSaving}>Cancel</Button>
+        {#if hasAnyUnsavedChanges}
+          <Button variant="ghost" onclick={handleCancel} disabled={isSaving}>Cancel</Button>
+        {/if}
       </div>
-    {:else if hasAnyUnsavedChanges}
+    {:else if hasAnyUnsavedChanges || needsSave}
       <div
         class="sticky bottom-0 -mx-3 @md:-mx-6 border-t bg-background px-3 @md:px-6 py-4 flex items-center justify-between gap-4"
       >
-        <p class="text-sm text-muted-foreground">You have unsaved changes</p>
+        <p class="text-sm text-muted-foreground">
+          {#if hasAnyUnsavedChanges}You have unsaved changes{/if}
+        </p>
         <div class="flex gap-2">
-          <Button variant="outline" onclick={handleCancel} disabled={isSaving}>Cancel</Button>
+          {#if hasAnyUnsavedChanges}
+            <Button variant="outline" onclick={handleCancel} disabled={isSaving}>Cancel</Button>
+          {/if}
           <Button onclick={handleSave} disabled={isSaving}>
             {#if isSaving}
               <Loader2 class="mr-2 h-4 w-4 animate-spin" />

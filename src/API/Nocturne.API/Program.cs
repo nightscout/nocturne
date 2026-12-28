@@ -37,6 +37,7 @@ using Nocturne.API.OpenApi;
 using Microsoft.AspNetCore.Cors.Infrastructure;
 using Scalar.AspNetCore;
 using Nocturne.Connectors.Core.Interfaces;
+using Nocturne.Connectors.Glooko.Configurations;
 using Nocturne.Connectors.Nightscout.Configurations;
 using Nocturne.Connectors.NocturneRemote.Configurations;
 using Nocturne.Core.Constants;
@@ -94,9 +95,7 @@ builder.Configuration.AddEnvironmentVariables();
 // Configure Kestrel to allow larger request bodies for analytics endpoints
 // 90 days of demo data can exceed the 30MB default limit
 builder.WebHost.ConfigureKestrel(options =>
-{
-    options.Limits.MaxRequestBodySize = 100 * 1024 * 1024; // 100 MB
-});
+    ApiKestrelLimits.Configure(options));
 
 builder.Services.Configure<HostOptions>(options =>
     options.ShutdownTimeout = TimeSpan.FromSeconds(ApplicationConstants.Shutdown.HostTimeoutSeconds));
@@ -186,6 +185,8 @@ builder.Services.AddScoped<OuraImportService>();
 builder.Services.AddScoped<IConnectorDataPurge>(provider => provider.GetRequiredService<OuraImportService>());
 builder.Services.AddScoped<IConnectorDataPurge, SleepSessionPurge<NightscoutConnectorConfiguration>>();
 builder.Services.AddScoped<IConnectorDataPurge, SleepSessionPurge<NocturneRemoteConnectorConfiguration>>();
+builder.Services.AddScoped<IConnectorDataPurge, MyFitnessPalFoodEntryDataPurge>();
+builder.Services.AddScoped<IConnectorDataPurge, ConnectorFoodEntryDataPurge<GlookoConnectorConfiguration>>();
 builder.Services.AddSingleton<OuraImportJobService>();
 builder.Services.AddScoped<IConnectorPurgeGuard, OuraImportPurgeGuard>();
 builder.Services.AddDevOnlyGoogleHealthMock(builder.Environment, builder.Configuration);

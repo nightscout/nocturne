@@ -1,10 +1,12 @@
 using FluentAssertions;
+using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
+using Nocturne.API.Hubs;
 using Nocturne.API.Services.Alerts;
 using Nocturne.API.Services.Alerts.Providers;
 using Nocturne.API.Services.Realtime;
@@ -45,9 +47,12 @@ public class AlertDeliveryServiceOutcomeTests : IDisposable
     }
 
     private AlertDeliveryService CreateService(
-        ILogger<AlertDeliveryService>? logger = null, IEngineAlarmRelay? alarmRelay = null)
+        ILogger<AlertDeliveryService>? logger = null, IEngineAlarmRelay? alarmRelay = null,
+        HomeAssistantProvider? homeAssistant = null)
     {
         var services = new ServiceCollection();
+        if (homeAssistant is not null)
+            services.AddSingleton(homeAssistant);
         services.AddSingleton(_broadcast.Object);
         services.AddSingleton(_inApp.Object);
         services.AddSingleton(typeof(ILogger<>), typeof(NullLogger<>));
@@ -162,7 +167,10 @@ public class AlertDeliveryServiceOutcomeTests : IDisposable
             db.Subjects.Add(new SubjectEntity { Id = subjectId, Name = "Member" });
         db.TenantMembers.Add(new TenantMemberEntity
         {
-            Id = Guid.NewGuid(), TenantId = tenantId, SubjectId = subjectId, DirectPermissions = permissions ?? ["*"],
+            Id = Guid.NewGuid(),
+            TenantId = tenantId,
+            SubjectId = subjectId,
+            DirectPermissions = permissions ?? ["*"],
         });
         await db.SaveChangesAsync();
     }
@@ -352,6 +360,53 @@ public class AlertDeliveryServiceOutcomeTests : IDisposable
 
         delivery.Status.Should().Be("failed");
         delivery.LastError.Should().NotBeNullOrWhiteSpace();
+    }
+
+    /// <summary>
+    /// The hub sends a failed alert again when Home Assistant connects, and knows it by the error text.
+    /// </summary>
+    [Theory]
+    [InlineData("connected", "delivered", null)]
+    [InlineData("not connected", "failed", HomeAssistantProvider.NotConnected)]
+    [InlineData("drops", "failed", HomeAssistantProvider.SendFailedPrefix + "hub down")]
+    public async Task A_Home_Assistant_send_is_recorded_delivered_only_when_it_went_out(
+        string connection, string status, string? error)
+    {
+        var proxy = new Mock<IClientProxy>();
+        if (connection == "drops")
+            proxy.Setup(p => p.SendCoreAsync(It.IsAny<string>(), It.IsAny<object[]>(), It.IsAny<CancellationToken>()))
+                .ThrowsAsync(new HttpRequestException("hub down"));
+        var hub = new Mock<IHubContext<HomeAssistantHub>>();
+        hub.Setup(h => h.Clients.Group(It.IsAny<string>())).Returns(proxy.Object);
+        var connections = new HomeAssistantConnections();
+        if (connection != "not connected")
+            connections.Add(Tenant, "ha-instance", "connection-1");
+        var service = CreateService(homeAssistant: new HomeAssistantProvider(
+            hub.Object, connections, NullLogger<HomeAssistantProvider>.Instance));
+        var instanceId = await SeedInstanceAsync();
+
+        await service.DispatchAsync(
+            instanceId, [Channel(ChannelType.HomeAssistant, "ha-instance")], Payload(instanceId), CancellationToken.None);
+
+        var row = await SingleDeliveryAsync();
+        (row.Status, row.LastError).Should().Be((status, error));
+        (row.DeliveredAt is not null).Should().Be(status == "delivered");
+    }
+
+    [Fact]
+    public async Task A_device_action_asks_for_the_capabilities_the_channel_was_saved_with()
+    {
+        var instanceId = await SeedInstanceAsync();
+        var channel = Channel(ChannelType.DeviceAction, DeviceKinds.Companion) with
+        {
+            Metadata = """{"capabilities":["tray_flash"]}""",
+        };
+
+        await CreateService().DispatchAsync(instanceId, [channel], Payload(instanceId), CancellationToken.None);
+
+        _broadcast.Verify(b => b.BroadcastDeviceActionAsync(
+            It.Is<DeviceActionIntent>(i => i.Capabilities.SequenceEqual(new[] { "tray_flash" }))), Times.Once);
+        (await SingleDeliveryAsync()).Status.Should().Be("delivered");
     }
 
     [Fact]
@@ -563,7 +618,7 @@ public class AlertDeliveryServiceOutcomeTests : IDisposable
     {
         var deliveryId = await SeedWhatsAppDeliveryAsync("delivered", "wamid.1");
 
-        await CreateService().MarkSentMessageFailedAsync(deliveryId, "wamid.1", "the window is closed", CancellationToken.None);
+        await CreateService().MarkSentMessageFailedAsync(deliveryId, "wamid.1", "the window is closed", ChatSendFailure.Refused, CancellationToken.None);
 
         await using var read = await _factory.CreateDbContextAsync();
         var row = await read.AlertDeliveries.SingleAsync(d => d.Id == deliveryId);
@@ -579,7 +634,7 @@ public class AlertDeliveryServiceOutcomeTests : IDisposable
         var deliveryId = await SeedWhatsAppDeliveryAsync("delivered", "wamid.1");
         var error = new string('e', ColumnLengths.AlertDelivery.LastError + 1);
 
-        await CreateService().MarkSentMessageFailedAsync(deliveryId, "wamid.1", error, CancellationToken.None);
+        await CreateService().MarkSentMessageFailedAsync(deliveryId, "wamid.1", error, ChatSendFailure.Refused, CancellationToken.None);
 
         await using var read = await _factory.CreateDbContextAsync();
         (await read.AlertDeliveries.SingleAsync(d => d.Id == deliveryId)).LastError
@@ -593,7 +648,7 @@ public class AlertDeliveryServiceOutcomeTests : IDisposable
         var cap = ColumnLengths.AlertDelivery.LastError;
         var error = new string('e', cap - 1) + char.ConvertFromUtf32(0x1F600) + "tail";
 
-        await CreateService().MarkSentMessageFailedAsync(deliveryId, "wamid.1", error, CancellationToken.None);
+        await CreateService().MarkSentMessageFailedAsync(deliveryId, "wamid.1", error, ChatSendFailure.Refused, CancellationToken.None);
 
         await using var read = await _factory.CreateDbContextAsync();
         (await read.AlertDeliveries.SingleAsync(d => d.Id == deliveryId)).LastError
@@ -607,7 +662,7 @@ public class AlertDeliveryServiceOutcomeTests : IDisposable
         var failed = await SeedWhatsAppDeliveryAsync("pending", null);
         var service = CreateService();
 
-        await service.MarkSentMessageFailedAsync(failed, "wamid.1", "the window is closed", CancellationToken.None);
+        await service.MarkSentMessageFailedAsync(failed, "wamid.1", "the window is closed", ChatSendFailure.Refused, CancellationToken.None);
         await service.MarkDeliveredAsync(failed, "wamid.1", null, CancellationToken.None);
 
         await using var read = await _factory.CreateDbContextAsync();
@@ -641,7 +696,7 @@ public class AlertDeliveryServiceOutcomeTests : IDisposable
     {
         var deliveryId = await SeedWhatsAppDeliveryAsync(before, null);
 
-        await CreateService().MarkFailedAsync(deliveryId, "the web app stopped", CancellationToken.None);
+        await CreateService().MarkFailedAsync(deliveryId, "the web app stopped", ChatSendFailure.Refused, CancellationToken.None);
 
         await using var read = await _factory.CreateDbContextAsync();
         var row = await read.AlertDeliveries.SingleAsync(d => d.Id == deliveryId);
@@ -657,9 +712,14 @@ public class AlertDeliveryServiceOutcomeTests : IDisposable
         await using var db = await _factory.CreateDbContextAsync();
         db.AlertDeliveries.Add(new AlertDeliveryEntity
         {
-            Id = deliveryId, TenantId = Tenant, AlertInstanceId = instanceId,
-            ChannelType = ChannelType.WhatsAppDm, Destination = "61400000000", Payload = "{}",
-            Status = status, LastError = status == "failed" ? "a failure" : null,
+            Id = deliveryId,
+            TenantId = Tenant,
+            AlertInstanceId = instanceId,
+            ChannelType = ChannelType.WhatsAppDm,
+            Destination = "61400000000",
+            Payload = "{}",
+            Status = status,
+            LastError = status == "failed" ? "a failure" : null,
             PlatformMessageId = platformMessageId,
             CreatedAt = DateTime.UtcNow,
         });

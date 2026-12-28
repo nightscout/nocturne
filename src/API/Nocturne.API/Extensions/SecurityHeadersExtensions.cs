@@ -23,6 +23,11 @@ public static class SecurityHeadersExtensions
                 response.Headers.XContentTypeOptions = "nosniff";
                 response.Headers.XFrameOptions = "DENY";
                 response.Headers.TryAdd("Referrer-Policy", "strict-origin-when-cross-origin");
+                if (context.IsShareAccess())
+                {
+                    response.Headers["X-Robots-Tag"] = "noindex, nofollow";
+                    response.Headers["Referrer-Policy"] = "no-referrer";
+                }
                 return Task.CompletedTask;
             });
             return next(context);

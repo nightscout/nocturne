@@ -48,16 +48,6 @@ public class V3QueryParameters
     /// Parsed filter criteria in Nightscout V3 format (field$operator=value)
     /// </summary>
     public List<V3FilterCriteria> FilterCriteria { get; set; } = new();
-
-    /// <summary>
-    /// The <c>if-modified-since</c> query parameter of a search
-    /// </summary>
-    public DateTimeOffset? IfModifiedSince { get; set; }
-
-    /// <summary>
-    /// The <c>if-none-match</c> query parameter of a search (an ETag)
-    /// </summary>
-    public string? IfNoneMatch { get; set; }
 }
 
 /// <summary>

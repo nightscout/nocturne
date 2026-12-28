@@ -890,6 +890,7 @@ public class ConfigurationController : ControllerBase
     /// Deletes all configuration and secrets for a connector.
     /// </summary>
     /// <param name="connectorName">The connector name</param>
+    /// <param name="unreadRecords">What the connector could not read, which goes with its configuration.</param>
     /// <param name="ct">Cancellation token</param>
     [HttpDelete("{connectorName}")]
     [RemoteCommand(Invalidates = ["GetConfiguration", "GetAllConnectorStatus", "Services_GetConnectorCapabilities"])]
@@ -899,6 +900,7 @@ public class ConfigurationController : ControllerBase
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> DeleteConfiguration(
         string connectorName,
+        [FromServices] IConnectorUnreadRecords unreadRecords,
         CancellationToken ct)
     {
         if (IsGrantDrivenConnector(connectorName))
@@ -909,6 +911,8 @@ public class ConfigurationController : ControllerBase
         _logger.LogInformation("Deleting configuration for connector {ConnectorName}", connectorName);
 
         var deleted = await _configService.DeleteConfigurationAsync(connectorName, ct);
+        // Also when it is gone already: no sync repairs what an attempt that failed here left in the bell.
+        await unreadRecords.UpdateNotificationsAsync(connectorName, ct);
         if (!deleted)
         {
             return Problem(detail: $"No configuration found for connector '{LogText.Quote(connectorName)}'", statusCode: StatusCodes.Status404NotFound, title: "Not Found");

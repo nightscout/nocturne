@@ -7,6 +7,7 @@ using Moq;
 using Nocturne.API.Controllers.V4.Monitoring;
 using Nocturne.API.Services.Monitoring;
 using Nocturne.API.Services.Realtime;
+using Nocturne.API.Tests.TestDoubles;
 using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Alerts;
@@ -59,6 +60,7 @@ public class TrackersControllerStartTests
         var controller = new TrackersController(
             new TrackerService(
                 _repository.Object,
+                new UnlockedTrackers(_repository.Object),
                 _broadcast.Object,
                 Mock.Of<ITrackerAlertRuleSyncService>(),
                 Mock.Of<IAlertRepository>(),
@@ -132,12 +134,13 @@ public class TrackersControllerStartTests
             .Setup(r => r.StartInstanceAsync(
                 definition.Id, It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<string?>(),
                 It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((Guid _, string userId, string? _, string? _, DateTime? startedAt, DateTime? scheduledAt, CancellationToken _) =>
+            .ReturnsAsync((Guid _, string userId, string? startNotes, string? _, DateTime? startedAt, DateTime? scheduledAt, CancellationToken _) =>
                 new TrackerInstance
                 {
                     Id = Guid.NewGuid(),
                     Definition = definition,
                     CreatedBy = userId,
+                    StartNotes = startNotes,
                     StartedAt = startedAt ?? Now,
                     RecordedAt = Now,
                     ScheduledAt = scheduledAt,

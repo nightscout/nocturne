@@ -142,6 +142,7 @@ public class LibreConnectorServiceTests
 
         result.Success.Should().BeFalse();
         result.Reason.Should().Be(ConnectorSyncReason.AccessRefused);
+        result.Errors.Should().ContainSingle().Which.Should().Contain("refused access to the data");
         signIns.Count.Should().Be(2);
     }
 

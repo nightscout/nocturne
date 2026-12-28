@@ -108,6 +108,9 @@ public class BolusRepositoryTests : IDisposable
 
         running.Select(b => b.SyncIdentifier).Should().Equal("square", "dual");
         running[1].ImmediateInsulin.Should().Be(1.5);
+
+        (await _repo.GetExtendedStartedWithinAsync(at.AddMinutes(-100), at)).Select(b => b.SyncIdentifier)
+            .Should().BeEquivalentTo("dual", "ended", "no duration", "starts then");
     }
 
     [Fact]

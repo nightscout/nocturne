@@ -14,21 +14,18 @@
 
   interface Props {
     value: Partial<CreateBasalInjectionRequest>;
+    /**
+     * The insulins to choose from: those in use on the day of the injection. Undefined until they
+     * are read.
+     */
     basalInsulins?: PatientInsulin[];
+    /** The name of the linked insulin, also when it is not one to choose from. */
+    linkedName?: string;
   }
 
-  let { value = $bindable(), basalInsulins = [] }: Props = $props();
+  let { value = $bindable(), basalInsulins, linkedName }: Props = $props();
 
-  // Defensive fallback: if the parent hasn't pre-filtered to basal-eligible,
-  // current insulins, do it here. The parent (Task 4.3) should be the one
-  // applying timestamp-based active-date filtering.
-  let eligibleInsulins = $derived(
-    (basalInsulins ?? []).filter(
-      (i) => i.isCurrent && (i.role === InsulinRole.Basal || i.role === InsulinRole.Both)
-    )
-  );
-
-  let selectedInsulin = $derived(eligibleInsulins.find((i) => i.id === value.patientInsulinId));
+  let selectedInsulin = $derived(basalInsulins?.find((i) => i.id === value.patientInsulinId));
 
   let isPremix = $derived(selectedInsulin?.role === InsulinRole.Both);
 
@@ -39,7 +36,7 @@
       value.patientInsulinId = undefined;
       return;
     }
-    const insulin = eligibleInsulins.find((i) => i.id === next);
+    const insulin = basalInsulins?.find((i) => i.id === next);
     if (insulin?.id) {
       value.patientInsulinId = insulin.id;
     }
@@ -57,10 +54,10 @@
     onValueChange={handleInsulinSelect}
   >
     <Select.Trigger>
-      {selectedInsulin?.name ?? "Select insulin..."}
+      {linkedName ?? "Select insulin..."}
     </Select.Trigger>
     <Select.Content>
-      {#each eligibleInsulins as insulin (insulin.id)}
+      {#each basalInsulins ?? [] as insulin (insulin.id)}
         <Select.Item value={insulin.id ?? ""}>
           <div>
             <div>{insulin.name}</div>
@@ -74,6 +71,11 @@
       {/each}
     </Select.Content>
   </Select.Root>
+  {#if basalInsulins && linkedName && !selectedInsulin}
+    <p class="text-xs text-muted-foreground">
+      This insulin is not one of your basal insulins for this day.
+    </p>
+  {/if}
   {#if isPremix}
     <div class="flex items-start gap-1.5 text-xs text-warning">
       <AlertTriangle class="h-3.5 w-3.5 mt-0.5 shrink-0" />

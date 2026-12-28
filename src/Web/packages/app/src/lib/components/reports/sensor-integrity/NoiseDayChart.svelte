@@ -9,11 +9,13 @@
   import { curveMonotoneX } from "d3-shape";
   import { ClusterConfidence } from "#lib/api/index.js";
   import {
+    dotScale,
     glucoseAxisMax,
-    glucoseMarks,
     highestGlucose,
     isDrawn,
+    loneRunPoints,
     patternClass,
+    withRunBreaks,
   } from "@nocturne/charts/core";
   import type { DayBucket } from "./buckets";
   import { tenantChartThresholds } from "#lib/stores/realtime-store.svelte.js";
@@ -50,7 +52,12 @@
       : glucoseAxisMax(highestGlucose(bucket.points.map((p) => p.y)))
   );
 
-  const marks = $derived(glucoseMarks(bucket.points, detailed));
+  const lineData = $derived(withRunBreaks(bucket.points));
+
+  /** The radius, in pixels, of a reading's dot. */
+  const DOT_RADIUS = 1.4;
+
+  const DAY_MINUTES = 1440;
 
   const yMin = 40;
 
@@ -70,7 +77,7 @@
     x={(d) => d.x}
     y={(d) => d.y}
     xScale={scaleLinear()}
-    xDomain={[0, 1440]}
+    xDomain={[0, DAY_MINUTES]}
     yScale={scaleLinear()}
     yDomain={[yMin, yMax]}
     padding={{ top: 2, bottom: detailed ? 18 : 2, left: 2, right: 2 }}
@@ -106,16 +113,23 @@
 
         <!-- Glucose trace -->
         <Spline
-          data={marks.line}
+          data={lineData}
           defined={isDrawn}
           curve={curveMonotoneX}
           class="fill-none stroke-muted-foreground [stroke-width:1.4]"
         />
-        {#each marks.dots as p, i (i)}
+        {@const dots = detailed
+          ? bucket.points
+          : loneRunPoints(
+              bucket.points,
+              (p) => p.y,
+              dotScale(0, DAY_MINUTES * 60_000, context.width, DOT_RADIUS)
+            )}
+        {#each dots as p, i (i)}
           <Circle
             cx={context.xScale(p.x)}
             cy={context.yScale(p.y)}
-            r={1.4}
+            r={DOT_RADIUS}
             class="fill-foreground/60"
           />
         {/each}

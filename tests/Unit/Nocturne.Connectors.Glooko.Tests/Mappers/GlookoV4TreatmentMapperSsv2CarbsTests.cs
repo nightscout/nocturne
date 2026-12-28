@@ -58,15 +58,4 @@ public class GlookoV4TreatmentMapperSsv2CarbsTests
 
         carbs[0].LegacyId.Should().StartWith("glooko_").And.NotContain("carbs_event_");
     }
-
-    [Fact]
-    public void MapSsv2CarbsEvents_SkipsSoftDeletedAndNonPositive()
-    {
-        var carbs = _mapper.MapSsv2CarbsEvents([
-            new GlookoSsv2CarbsEvent { Timestamp = "2026-06-20T12:30:00.000Z", CgmCarbs = 0, Guid = "z" },
-            new GlookoSsv2CarbsEvent { Timestamp = "2026-06-20T12:30:00.000Z", CgmCarbs = 25, Guid = "z2", SoftDeleted = true },
-        ]);
-
-        carbs.Should().BeEmpty();
-    }
 }

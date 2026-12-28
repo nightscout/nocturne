@@ -6,7 +6,7 @@ namespace Nocturne.Infrastructure.Data.Migrations
 {
     /// <summary>
     /// Drops the indexes on a record table's time alone where the table also has one led by the tenant
-    /// (see <see cref="NocturneDbContext.TimestampIndexedEntities"/>), through
+    /// (see <see cref="NocturneDbContext.TenantTimestampIndexedEntities"/>), through
     /// <see cref="ConcurrentIndexBuilder"/>: a plain drop takes a lock that blocks every read and write of
     /// the record tables while it waits.
     /// </summary>
