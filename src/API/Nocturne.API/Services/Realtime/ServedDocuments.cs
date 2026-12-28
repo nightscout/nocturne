@@ -88,18 +88,19 @@ internal sealed class ServedDocuments(
     /// record is answered only what they sent of it: told of that, clients and upstream would lose what the record kept.
     /// No clamped credential receives the events.
     /// </summary>
-    public async Task<T> AsStoredAsync<T>(T answered) where T : class
+    public async Task<IReadOnlyList<T>> AsStoredAsync<T>(IReadOnlyList<T> answered) where T : class
     {
-        if (!writer.IsHistoryClamped || IdOf(answered) is not { } id)
+        if (!writer.IsHistoryClamped || answered.Count == 0)
             return answered;
 
         try
         {
-            return (await ReadAsync(typeof(T), [id])).GetValueOrDefault(id) as T ?? answered;
+            var stored = await ReadAsync(typeof(T), answered.Select(IdOf).OfType<string>().Distinct(StringComparer.Ordinal));
+            return [.. answered.Select(item => IdOf(item) is { } id && stored.GetValueOrDefault(id) is T now ? now : item)];
         }
         catch (Exception ex) when (StoreFailure.Is(ex))
         {
-            logger.LogWarning(ex, "A document a clamped writer changed could not be read before it is sent");
+            logger.LogWarning(ex, "{Count} documents a clamped writer changed could not be read before they are sent", answered.Count);
             return answered;
         }
     }

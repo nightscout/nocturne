@@ -516,7 +516,7 @@ public static class PersonEdits
         if (sent is { SentAsActivity: true, SentWithoutLength: true }
             && (isLive || stored.EditedFields?.Contains(nameof(V4RecordBase.Timestamp)) == true))
         {
-            replacement.EndTime = replacement.StartTime + (stored.EndTime - stored.StartTime);
+            replacement.EndTime = ActivityStateSpanMapper.EndOfKeptLength(replacement.StartTime, stored.StartTime, stored.EndTime);
             replacement.DurationMs = replacement.TotalSleepMs = stored.DurationMs;
         }
         if (sent.SentAsActivity && isLive)

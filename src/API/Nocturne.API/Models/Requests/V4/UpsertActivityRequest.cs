@@ -28,8 +28,8 @@ public class UpsertActivityRequest
     public string? Description { get; set; }
 
     /// <summary>
-    /// Duration of the activity in minutes, 0 or more. 0 is the same as none. A night of
-    /// sleep updated with none keeps its length, and a new one gets 8 hours.
+    /// Duration of the activity in minutes, 0 or more. 0 is the same as none. A stored
+    /// exercise, illness, trip or night of sleep updated with none keeps its length. A new night with none gets 8 hours.
     /// </summary>
     public double? Duration { get; set; }
 

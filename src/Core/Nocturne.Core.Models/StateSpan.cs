@@ -35,6 +35,10 @@ public class StateSpan
     [JsonIgnore]
     public DateTime? OpenedFromRecordAt { get; set; }
 
+    /// <summary>Whether the span was sent as an activity that gave no length, so that its end is only what a new record gets.</summary>
+    [JsonIgnore]
+    public bool SentWithoutLength { get; set; }
+
     [JsonPropertyName("category")]
     public StateSpanCategory Category { get; set; }
 
