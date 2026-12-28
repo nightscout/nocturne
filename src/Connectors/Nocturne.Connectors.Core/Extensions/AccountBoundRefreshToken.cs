@@ -26,6 +26,15 @@ public static class AccountBoundRefreshToken
             : null;
 
     /// <summary>
+    ///     The stored <paramref name="token"/> unless it was issued for another username than
+    ///     <paramref name="username"/>. For a connector whose token a person may paste, or that stored tokens
+    ///     before it stored their username: one with no username is used, and the next sign-in that works
+    ///     stores the username beside it.
+    /// </summary>
+    public static string? UnlessAnothers(string? username, string? token, string? tokenUsername) =>
+        string.IsNullOrEmpty(tokenUsername) ? token : For(username, token, tokenUsername);
+
+    /// <summary>
     ///     Removes the stored token and its username when the run's stored token is still
     ///     <paramref name="refusedToken"/>, and not one the run has stored since.
     /// </summary>

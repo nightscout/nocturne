@@ -35,6 +35,10 @@ const secretsSave = vi.hoisted(() => ({
   withSecretField: false,
   result: {} as { secretAlreadyInUse?: boolean; secretInUseStopsAt?: string },
 }));
+const careLink = vi.hoisted(() => ({
+  reportedName: undefined as string | undefined,
+  typed: false,
+}));
 const status = vi.hoisted(() => ({ hasSecrets: false }));
 const grant = vi.hoisted(() => ({
   scopes: ["tenant.settings"] as string[],
@@ -70,6 +74,7 @@ vi.mock("#lib/api/generated/configurations.generated.remote.js", async () => {
       remoteQuery(() => ({
         type: "object",
         properties: {
+          ...(careLink.reportedName ? { username: { type: "string", title: "Username" } } : {}),
           url: stored.address
             ? { type: "string", title: "URL", format: "uri", "x-address": true }
             : stored.noDefaults
@@ -156,10 +161,18 @@ vi.mock("#lib/api/generated/careLinkConnects.generated.remote.js", async () => {
   return {
     start: remoteCommand(() => Promise.resolve({ authorizeUrl: "about:blank", state: "s" })),
     complete: remoteCommand(() =>
-      Promise.resolve({ success: false, confirmationRequired: true, username: "new-account" })
+      Promise.resolve({
+        success: false,
+        confirmationRequired: true,
+        username: careLink.typed ? null : (careLink.reportedName ?? "new-account"),
+      })
     ),
     confirm: remoteCommand(() =>
-      Promise.resolve({ connected: true, username: "new-account", country: "US" })
+      Promise.resolve({
+        connected: true,
+        username: careLink.reportedName ?? "new-account",
+        country: careLink.reportedName ? "AU" : "US",
+      })
     ),
     desktopToken: remoteCommand(() =>
       Promise.resolve({ linkCode: "nocturne-connect://link", expiresInSeconds: 600 })
@@ -208,6 +221,8 @@ describe("ConnectorSetup", () => {
     calls.refusal = undefined;
     calls.request = undefined;
     status.hasSecrets = false;
+    careLink.reportedName = undefined;
+    careLink.typed = false;
     pageState.data = {};
     grant.scopes = ["tenant.settings"];
     grant.refusedAsDemoSubject = false;
@@ -589,6 +604,27 @@ describe("ConnectorSetup", () => {
       });
     });
 
+    it("cancels no further back than the account the desktop app signed in", async () => {
+      stored.configuration = { url: "https://a.example", server: "EU", username: "old-account" };
+      await render(ConnectorSetup, {
+        props: { connectorId: "carelink", primaryAction: "save-only" },
+      });
+      await page.getByRole("button", { name: "Generate link code" }).click();
+      await expect.element(page.getByText("nocturne-connect://link")).toBeVisible();
+
+      stored.configuration = { url: "https://a.example", server: "US", username: "new-account" };
+      window.dispatchEvent(new Event("focus"));
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      const url = page.getByRole("textbox").first();
+      await url.fill("https://b.example");
+      await page.getByRole("button", { name: "Cancel" }).click();
+      await url.fill("https://c.example");
+      await page.getByRole("button", { name: "Save" }).click();
+
+      await expect.poll(() => calls.request?.username).toBe("new-account");
+      expect(calls.request?.server).toBe("US");
+    });
+
     it("saves the confirmed CareLink account over the one the form held", async ({
       onTestFinished,
     }) => {
@@ -842,6 +878,92 @@ describe("ConnectorSetup", () => {
 
     await expect.element(page.getByRole("textbox").first()).toBeVisible();
     expect(page.getByTestId("sign-in-gate").elements()).toHaveLength(0);
+  });
+
+  describe("after the CareLink sign-in", () => {
+    const usernameField = () =>
+      page.getByTestId("connector-credentials").getByRole("textbox").first();
+
+    async function signInOver(
+      entered: string,
+      primaryAction: "save-and-finish" | "save-only" = "save-only"
+    ) {
+      careLink.reportedName = "user-a1";
+      secretsSave.withSecretField = true;
+      vi.spyOn(window, "open").mockReturnValue(null);
+      await render(ConnectorSetup, {
+        props: { connectorId: "carelink", primaryAction },
+      });
+      const username = usernameField();
+      await username.fill(entered);
+      await page.getByRole("button", { name: "Connect CareLink" }).click();
+      await page.getByLabelText("Paste the copied link (or just the code)").fill("abc123");
+      await page.getByRole("button", { name: "Finish connecting" }).click();
+      if (careLink.typed) await page.getByLabelText("CareLink account name").fill("user-a1");
+      await page.getByRole("button", { name: "Yes, use this account" }).click();
+      await expect.element(username).toHaveValue("user-a1");
+    }
+
+    afterEach(() => vi.restoreAllMocks());
+
+    it("shows the name CareLink reports over a typed one, says so, and saves it", async () => {
+      stored.configuration = {};
+      await signInOver("someone@example.com");
+
+      const note = page.getByTestId("carelink-name-replaced");
+      await expect
+        .element(note)
+        .toHaveTextContent("CareLink gave this username. It replaces the name that you entered.");
+
+      await page.getByRole("textbox").first().fill("https://new.example");
+      await page.getByRole("button", { name: "Save" }).click();
+      await expect.poll(() => calls.request?.username).toBe("user-a1");
+      await expect.element(note).not.toBeInTheDocument();
+    });
+
+    it("does not say that CareLink gave a name that the person typed", async () => {
+      careLink.typed = true;
+      await signInOver("someone@example.com");
+
+      expect(page.getByTestId("carelink-name-replaced").elements()).toHaveLength(0);
+    });
+
+    it("cancels no further back than what the sign-in stored", async () => {
+      stored.configuration = {};
+      await signInOver("someone@example.com");
+      await expect.element(page.getByText("You have unsaved changes")).not.toBeInTheDocument();
+
+      const url = page.getByRole("textbox").first();
+      await url.fill("https://new.example");
+      await page.getByRole("button", { name: "Cancel" }).click();
+
+      await expect.element(url).toHaveValue("https://old.example");
+      await expect.element(usernameField()).toHaveValue("user-a1");
+    });
+
+    it("saves the country CareLink reports, not the default", async () => {
+      stored.configuration = { countryCode: "gb" };
+      await signInOver("");
+
+      await page.getByRole("textbox").first().fill("https://new.example");
+      await page.getByRole("button", { name: "Save" }).click();
+
+      await expect.poll(() => calls.request?.countryCode).toBe("au");
+    });
+
+    it("still offers the save that completes a setup", async () => {
+      await signInOver("", "save-and-finish");
+
+      await page.getByRole("button", { name: "Save" }).click();
+
+      await expect.poll(() => calls.activated).toBe(1);
+    });
+
+    it.each(["", "User-A1"])("says nothing when the field held %j", async (entered) => {
+      await signInOver(entered);
+
+      expect(page.getByTestId("carelink-name-replaced").elements()).toHaveLength(0);
+    });
   });
 
   it("says that no profile came, and links a person who may change therapy to Profiles", async () => {
