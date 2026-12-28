@@ -23,7 +23,11 @@ import {
   GlucoseUnit,
   MealPeriod,
 } from "#lib/api/index.js";
-import { colorTheme, glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
+import {
+  colorTheme,
+  glucoseChartLookback,
+  glucoseUnits,
+} from "#lib/stores/appearance-store.svelte.js";
 import type { RealtimeStore } from "#lib/stores/realtime-store.svelte.js";
 import Harness from "./DeferredPlotHarness.test.svelte";
 
@@ -439,15 +443,17 @@ describe("GlucoseChartCard fingerstick reading", () => {
   };
   const props = { initiallyDeferred: false, onready: () => {} };
 
-  async function clickCheck() {
+  async function checkMarker() {
     const plot = await plotReady();
-    const marker = await vi.waitFor(() => {
+    return vi.waitFor(() => {
       const found = plot.element().querySelector('polygon[points="0,-7 7,0 0,7 -7,0"]');
       expect(found).not.toBeNull();
       return found!;
     });
-    marker.dispatchEvent(new MouseEvent("click", { bubbles: true }));
   }
+
+  const clickCheck = async () =>
+    (await checkMarker()).dispatchEvent(new MouseEvent("click", { bubbles: true }));
 
   it.each([
     ["mg/dl" as const, /250 mg\/dL/],
@@ -463,6 +469,8 @@ describe("GlucoseChartCard fingerstick reading", () => {
         await clickLatestReading(await plotReady());
 
         const dialog = page.getByRole("dialog");
+        await expect.element(dialog.getByRole("button", { name: written })).toBeVisible();
+        expect(dialog.getByText(written).elements()).toHaveLength(1);
         await dialog.getByRole("button", { name: written }).click();
         await expect.element(dialog.getByLabelText(/^Glucose/)).toHaveValue(250);
       } finally {
@@ -471,12 +479,34 @@ describe("GlucoseChartCard fingerstick reading", () => {
     }
   );
 
-  it("opens the form of a check whose marker is clicked, for a person who may change it", async () => {
-    mayChange("glucose.readwrite");
-    await render(Harness, { props: { ...props, ...check(20, 126) } });
-    await clickCheck();
+  it.each(["nocturne", "nightscout"] as const)(
+    "opens the form of a check whose marker is clicked in the %s theme, for a person who may change it",
+    async (theme) => {
+      colorTheme.current = theme;
+      mayChange("glucose.readwrite");
+      try {
+        await render(Harness, { props: { ...props, ...check(20, 126) } });
+        await clickCheck();
 
-    await expect.element(page.getByRole("dialog").getByLabelText(/^Glucose/)).toHaveValue(126);
+        await expect.element(page.getByRole("dialog").getByLabelText(/^Glucose/)).toHaveValue(126);
+      } finally {
+        colorTheme.current = "nocturne";
+      }
+    }
+  );
+
+  it("takes no click beside the plot for a check older than the window", async () => {
+    await render(Harness, {
+      props: { ...props, ...check(glucoseChartLookback.current * 60 + 5, 126) },
+    });
+    const marker = await checkMarker();
+
+    const { left, top, width, height } = marker.getBoundingClientRect();
+    const x = left + width / 2;
+    expect(x).toBeGreaterThan(0);
+    const under = document.elementFromPoint(x, top + height / 2);
+    expect(under).not.toBeNull();
+    expect(under).not.toBe(marker);
   });
 
   it.each([

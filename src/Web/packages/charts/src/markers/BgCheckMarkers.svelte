@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { getChartContext } from "layerchart";
+  import { ChartClipPath, getChartContext } from "layerchart";
   import { getGlucoseChartContext } from "../context.svelte.js";
   import { getGlucoseColor } from "../colors.js";
   import { markerKey } from "../keys.js";
@@ -26,28 +26,30 @@
 </script>
 
 {#if markers.length > 0}
-  {#each markers as marker, i (markerKey(marker.treatmentId, marker.time, i))}
-    {@const xPos = chartCtx.xScale(marker.time)}
-    {@const yPos = chartCtx.yScale(glucoseScale(marker.glucose))}
-    {@const color = getGlucoseColor(marker.glucose, thresholds)}
-    {@const { recordId, time } = marker}
-    {@const handleClick =
-      recordId && onMarkerClick ? () => onMarkerClick(recordId, time) : undefined}
-    <!-- Diamond marker for fingerprick BG readings -->
-    <!-- svelte-ignore a11y_click_events_have_key_events -->
-    <!-- svelte-ignore a11y_no_static_element_interactions -->
-    <g
-      transform="translate({xPos}, {yPos})"
-      onclick={handleClick}
-      class={handleClick ? "cursor-pointer" : ""}
-      {...markerHover(chartCtx, ctx, marker.time)}
-    >
-      <polygon
-        points="0,-7 7,0 0,7 -7,0"
-        fill={color}
-        class={outlined ? "stroke-foreground" : "stroke-background"}
-        stroke-width={outlined ? 1.5 : 2}
-      />
-    </g>
-  {/each}
+  <ChartClipPath>
+    {#each markers as marker, i (markerKey(marker.treatmentId, marker.time, i))}
+      {@const xPos = chartCtx.xScale(marker.time)}
+      {@const yPos = chartCtx.yScale(glucoseScale(marker.glucose))}
+      {@const color = getGlucoseColor(marker.glucose, thresholds)}
+      {@const { recordId, time } = marker}
+      {@const handleClick =
+        recordId && onMarkerClick ? () => onMarkerClick(recordId, time) : undefined}
+      <!-- Diamond marker for fingerprick BG readings -->
+      <!-- svelte-ignore a11y_click_events_have_key_events -->
+      <!-- svelte-ignore a11y_no_static_element_interactions -->
+      <g
+        transform="translate({xPos}, {yPos})"
+        onclick={handleClick}
+        class={handleClick ? "cursor-pointer" : ""}
+        {...markerHover(chartCtx, ctx, marker.time)}
+      >
+        <polygon
+          points="0,-7 7,0 0,7 -7,0"
+          fill={color}
+          class={outlined ? "stroke-foreground" : "stroke-background"}
+          stroke-width={outlined ? 1.5 : 2}
+        />
+      </g>
+    {/each}
+  </ChartClipPath>
 {/if}
