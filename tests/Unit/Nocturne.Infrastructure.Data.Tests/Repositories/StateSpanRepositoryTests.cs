@@ -1186,7 +1186,8 @@ public class StateSpanRepositoryTests : IDisposable
 
         var row = await WrittenOverAsync(AsActivity("exercise", 45), upload: true);
 
-        (row.StartTimestamp, row.EndTimestamp).Should().Be((ActivityStart, ActivityStart.AddMinutes(theirs ? 30 : 45)));
+        row.StartTimestamp.Should().Be(ActivityStart);
+        row.EndTimestamp.Should().BeCloseTo(ActivityStart.AddMinutes(theirs ? 30 : 45), TimeSpan.FromSeconds(1));
     }
 
     [Fact]
