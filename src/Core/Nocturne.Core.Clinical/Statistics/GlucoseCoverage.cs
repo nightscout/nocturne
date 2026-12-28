@@ -13,7 +13,8 @@ internal static class GlucoseCoverage
     /// <summary>
     /// The time each reading covers, which may run into the next reading's: a reading left out of a figure takes
     /// nothing from the one before it. <paramref name="cadences"/> holds the catalogue cadence, in minutes, of the
-    /// registered devices that have one.
+    /// registered devices. A source that passes on fewer readings than the sensor takes
+    /// (<see cref="GlucoseCadence.SourceIntervalMinutes"/>) has each of them stand for its own interval.
     /// </summary>
     internal static List<(SensorGlucose Reading, DateTime Start, DateTime End)> Credit(
         IReadOnlyCollection<SensorGlucose> readings, IReadOnlyDictionary<Guid, double> cadences)
@@ -21,16 +22,25 @@ internal static class GlucoseCoverage
         var credited = new List<(SensorGlucose, DateTime, DateTime)>(readings.Count);
         foreach (var stream in readings.GroupBy(CanonicalGlucoseStream.StreamKey, StringComparer.Ordinal))
         {
-            var ordered = stream.OrderBy(reading => reading.Mills).ToList();
-            var cadence = TimeSpan.FromMinutes(
-                ordered[0].PatientDeviceId is { } id && cadences.TryGetValue(id, out var registered)
-                    ? registered
-                    : GlucoseCadence.SeriesCadenceMinutes(GlucoseCadence.ReadingIntervals(ordered)));
-
-            credited.AddRange(ordered.Select(reading => (reading, reading.Timestamp, reading.Timestamp + cadence)));
+            if (stream.First().PatientDeviceId is { } id && cadences.TryGetValue(id, out var registered))
+            {
+                foreach (var source in stream.GroupBy(reading => reading.DataSource, StringComparer.Ordinal))
+                    Add(source, intervals => Math.Max(registered, GlucoseCadence.SourceIntervalMinutes(intervals)));
+            }
+            else
+            {
+                Add(stream, GlucoseCadence.SeriesCadenceMinutes);
+            }
         }
 
         return credited;
+
+        void Add(IEnumerable<SensorGlucose> series, Func<double[], double> cadenceOf)
+        {
+            var ordered = series.OrderBy(reading => reading.Mills).ToList();
+            var cadence = TimeSpan.FromMinutes(cadenceOf(GlucoseCadence.ReadingIntervals(ordered)));
+            credited.AddRange(ordered.Select(reading => (reading, reading.Timestamp, reading.Timestamp + cadence)));
+        }
     }
 
     /// <summary>

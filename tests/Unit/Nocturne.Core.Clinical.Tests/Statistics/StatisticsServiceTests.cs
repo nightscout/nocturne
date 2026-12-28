@@ -2023,21 +2023,104 @@ public class StatisticsServiceTests
         result.DataQuality.CgmActivePercent.Should().BeApproximately(100.0, 2.0);
     }
 
-    [Fact]
-    public void CalculateCgmActivePercent_WithARegisteredDevice_CreditsTheCatalogueCadence()
+    private double? ActiveOverADay(double? catalogMinutes, Func<Guid, DateTime, IEnumerable<SensorGlucose>> readings)
     {
-        // The catalogue publishes one minute and the day's readings arrive five minutes apart: each
-        // stands for one minute, not the five its spacing shows or the default five.
         var start = new DateTime(2026, 3, 1, 0, 0, 0, DateTimeKind.Utc);
         var device = Guid.NewGuid();
+        return _statisticsService.CalculateCgmActivePercent(
+            readings(device, start), start, start.AddDays(1), [new CgmDeviceWindow(device, start, start.AddDays(1), catalogMinutes)]);
+    }
 
-        var result = _statisticsService.CalculateCgmActivePercent(
-            AtCadence(start, 5, 288, device),
-            start,
-            start.AddDays(1),
-            new[] { new CgmDeviceWindow(device, start, start.AddDays(1), 1) });
+    [Theory]
+    [InlineData(1, 1)]
+    [InlineData(1, 5)]
+    [InlineData(1, 15)]
+    [InlineData(1, 15.1)]
+    [InlineData(2, 2)]
+    [InlineData(2, 5)]
+    [InlineData(5, 5)]
+    [InlineData(5, 15)]
+    [InlineData(null, 5)]
+    [InlineData(null, 15)]
+    public void CalculateCgmActivePercent_ADayWithoutAGap_IsActiveAtWhateverIntervalTheSourceSends(int? catalogMinutes, double sentEvery)
+    {
+        var result = ActiveOverADay(catalogMinutes, (device, start) => AtCadence(start, sentEvery, (int)Math.Ceiling(1440 / sentEvery), device));
 
-        result.Should().BeApproximately(20.0, 0.1);
+        result.Should().BeApproximately(100, 1);
+    }
+
+    /// <summary>A sensor out of reach half of the day.</summary>
+    [Theory]
+    [InlineData(1, 1)]
+    [InlineData(1, 5)]
+    [InlineData(1, 15)]
+    [InlineData(5, 5)]
+    public void CalculateCgmActivePercent_HalfOfTheDayWithoutReadings_IsHalfActive(int catalogMinutes, int sentEvery)
+    {
+        var result = ActiveOverADay(catalogMinutes, (device, start) => AtCadence(start, sentEvery, 720 / sentEvery, device));
+
+        result.Should().BeApproximately(50, 0.1);
+    }
+
+    /// <summary>A weak connection, which loses readings all day long: what is left must not pass for a slower source.</summary>
+    [Theory]
+    [InlineData(1, 1, 0.5)]
+    [InlineData(1, 1, 0.8)]
+    [InlineData(1, 5, 0.5)]
+    [InlineData(1, 5, 0.8)]
+    [InlineData(5, 5, 0.5)]
+    [InlineData(5, 5, 0.8)]
+    [InlineData(5, 15, 0.5)]
+    public void CalculateCgmActivePercent_ReadingsLostAllDay_LowerTheFigureByTheirShare(int catalogMinutes, int sentEvery, double lost)
+    {
+        var random = new Random(1);
+        List<SensorGlucose> arrived = [];
+
+        var result = ActiveOverADay(catalogMinutes, (device, start) =>
+            arrived = [.. AtCadence(start, sentEvery, 1440 / sentEvery, device).Where(_ => random.NextDouble() >= lost)]);
+
+        result.Should().BeApproximately(arrived.Count * sentEvery / 14.4, 0.1);
+    }
+
+    /// <summary>Every other reading lost leaves one interval, which no source sends at.</summary>
+    [Theory]
+    [InlineData(1)]
+    [InlineData(5)]
+    public void CalculateCgmActivePercent_EveryOtherReadingLost_IsHalfActive(int minutes)
+    {
+        var result = ActiveOverADay(minutes, (device, start) => AtCadence(start, minutes * 2, 720 / minutes, device));
+
+        result.Should().BeApproximately(50, 0.1);
+    }
+
+    /// <summary>Readings hours apart show no interval, so each counts for the one of the sensor.</summary>
+    [Fact]
+    public void CalculateCgmActivePercent_AFewReadingsHoursApart_CountForTheCatalogueInterval()
+    {
+        var result = ActiveOverADay(1, (device, start) => AtCadence(start, 180, 8, device));
+
+        result.Should().BeApproximately(8 / 14.4, 0.01);
+    }
+
+    /// <summary>The phone sends every minute until noon, and an import fills the rest of the day at five minutes.</summary>
+    [Fact]
+    public void CalculateCgmActivePercent_TwoSourcesOfOneSensor_EachCountAtTheirOwnInterval()
+    {
+        var result = ActiveOverADay(1, (device, start) => AtCadence(start, 1, 720, device)
+            .Select(reading => { reading.DataSource = "phone"; return reading; })
+            .Concat(AtCadence(start.AddHours(12), 5, 144, device)));
+
+        result.Should().BeApproximately(100, 0.1);
+    }
+
+    /// <summary>The scans of a day lie between the readings the sensor stores every fifteen minutes, and split their intervals.</summary>
+    [Fact]
+    public void CalculateCgmActivePercent_ScansBetweenStoredReadings_DoNotMakeTheSourceFaster()
+    {
+        var result = ActiveOverADay(1, (device, start) => AtCadence(start, 15, 96, device)
+            .Concat(AtCadence(start.AddMinutes(4), 100, 14, device)));
+
+        result.Should().BeApproximately(100, 0.1);
     }
 
     [Fact]

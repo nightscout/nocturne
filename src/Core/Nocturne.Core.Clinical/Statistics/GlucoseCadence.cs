@@ -165,6 +165,27 @@ internal static class GlucoseCadence
         return elapsed.Length == 0 ? DefaultCadenceMinutes : GlucoseStatistics.Median(elapsed);
     }
 
+    /// <summary>The intervals a source passes the readings of a CGM on at, slowest first.</summary>
+    private static readonly double[] SourceIntervals = [MaxCadenceMinutes, 5, 1];
+
+    /// <summary>
+    /// The interval a source usually sends one sensor's readings at: the longest of
+    /// <see cref="SourceIntervals"/> that three quarters of <paramref name="intervals"/> are as long as, give or take the
+    /// quarter that <see cref="MinCadenceEvidenceMinutes"/> allows; zero when none shows one.
+    /// </summary>
+    /// <remarks>
+    /// Lost readings leave longer intervals beside the usual ones, so the median of a series with many of them is a
+    /// dropout, and would count the time without readings as covered. The shortest quarter still shows how often the
+    /// source sends. A longer interval than <see cref="MaxCadenceEvidenceMinutes"/> shows nothing.
+    /// </remarks>
+    internal static double SourceIntervalMinutes(IEnumerable<double> intervals)
+    {
+        var shown = GlucoseStatistics.Ascending(
+            intervals.Where(interval => interval is >= MinCadenceEvidenceMinutes and <= MaxCadenceEvidenceMinutes));
+        var shortest = GlucoseStatistics.Percentile(shown, 25);
+        return SourceIntervals.FirstOrDefault(interval => shortest >= interval * MinCadenceEvidenceMinutes);
+    }
+
     /// <summary>
     /// The minutes each reading of a time-ordered series stands for, and whether a gap follows it.
     /// A reading stands for the interval to the next one, up to twice the cadence of the intervals
