@@ -3,7 +3,9 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Nocturne.API.Tests.Integration.Infrastructure;
+using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Tests.Shared.Infrastructure;
 using Npgsql;
@@ -137,6 +139,44 @@ public class ConnectionRecordsDeleteIntegrationTests(ApiIntegrationTestFixture f
         var deleted = await db.SensorGlucose.IgnoreQueryFilters().SingleAsync(e => e.WriterGrantId == own);
         db.Entry(deleted).Property<bool>("DeletedByUser").CurrentValue.Should().BeTrue(
             "a user's delete holds the reading against a re-upload");
+    }
+
+    /// <summary>A device status with no pump, loop or uploader data is a record of its writer as every other is.</summary>
+    [Fact]
+    public async Task Statuses_without_a_snapshot_are_counted_and_deleted_with_their_writer()
+    {
+        var own = await SeedOwnTokenAsync();
+        var other = await SeedOtherMembersTokenAsync();
+        await using (var db = Fixture.CreateDbContext(Fixture.TenantId))
+        {
+            foreach (var writer in new[] { own, own, other })
+            {
+                db.DeviceStatusExtras.Add(new DeviceStatusExtrasEntity
+                {
+                    Id = Guid.CreateVersion7(),
+                    TenantId = Fixture.TenantId,
+                    CorrelationId = Guid.CreateVersion7(),
+                    Device = SharedDevice,
+                    Timestamp = DateTime.UtcNow.AddMinutes(-5),
+                    ExtrasJson = """{"meter":{"batteryLevel":40}}""",
+                    WriterGrantId = writer,
+                });
+            }
+
+            await db.SaveChangesAsync();
+        }
+
+        var overview = await WithTenantScopeAsync(services => services.GetRequiredService<IConnectionService>()
+            .GetConnectionsAsync(Fixture.OwnerSubjectId, viewerMayKeep: true, viewerManagesSiteTokens: true));
+        overview.Connections.Single(c => c.Credentials.Any(g => g.GrantId == own)).RecordCounts["DeviceStatus"].Should().Be(2);
+
+        using var response = await DeleteAsync(false, own);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+        (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("deletedCounts")
+            .GetProperty("DeviceStatus").GetInt64().Should().Be(2);
+        await using var read = Fixture.CreateDbContext(Fixture.TenantId);
+        (await read.DeviceStatusExtras.Select(e => e.WriterGrantId).ToListAsync()).Should().Equal(other);
     }
 
     [Fact]
