@@ -79,6 +79,44 @@ public class TidepoolCopiesIntegrationTests(ApiIntegrationTestFixture fixture, I
         }
     }
 
+    /// <summary>
+    /// An earlier release stored a copy of the food beside the wizard. The person deletes it, or edits the wizard, and then
+    /// Tidepool has the wizard under another id.
+    /// </summary>
+    [Theory]
+    [InlineData(true, 45)]
+    [InlineData(false, 30)]
+    public async Task AWizardThatGetsAnotherId_KeepsItsCarbs(bool delete, double counted)
+    {
+        using var person = await SignedInAsync();
+        await SyncMealAsync("f2");
+        var food = (await GetAsync("/api/v4/nutrition/carbs"))["data"]![0]!["id"]!.GetValue<string>();
+        await PublishAsync(store => store.Treatments.PublishCarbIntakesAsync(
+            [
+                new Nocturne.Core.Models.V4.CarbIntake
+                {
+                    LegacyId = "tidepool_w1", SyncIdentifier = "tidepool_w1", Carbs = 45, Timestamp = _at.UtcDateTime,
+                    Device = DataSources.TidepoolConnector, DataSource = DataSources.TidepoolConnector,
+                },
+            ],
+            DataSources.TidepoolConnector, WriteOrigin.Live));
+        (await CarbsCountedAsync()).Should().Equal(45, 45);
+        (await person.DeleteAsync($"/api/v4/nutrition/carbs/{food}")).EnsureSuccessStatusCode();
+        if (!delete)
+        {
+            var wizard = (await GetAsync("/api/v4/nutrition/carbs"))["data"]![0]!;
+            (await person.PutAsJsonAsync(
+                $"/api/v4/nutrition/carbs/{wizard["id"]!.GetValue<string>()}",
+                new JsonObject { ["timestamp"] = wizard["timestamp"]!.DeepClone(), ["carbs"] = 30 })).EnsureSuccessStatusCode();
+        }
+
+        for (var sync = 0; sync < 3; sync++)
+        {
+            await SyncMealAsync("f1 f2 w2");
+            (await CarbsCountedAsync()).Should().Equal(counted);
+        }
+    }
+
     /// <summary>The first sync stores the food or the wizard that the person then edits or deletes.</summary>
     [Theory]
     [InlineData("f1", true)]

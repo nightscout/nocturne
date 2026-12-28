@@ -442,13 +442,8 @@ public partial class TidepoolConnectorService
         if (ids.Count == 0)
             return treatments;
 
-        // An amount a person changed says nothing of what the food was.
         var entries = (await publisher.Treatments.GetStoredCarbIntakesAsync(ids, cancellationToken)).Values
-            .Select(food => (Food: food, Wizard: treatments.Wizards.FirstOrDefault(wizard => food.EditedFields?.Contains(nameof(CarbIntake.Carbs)) == true
-                ? TidepoolV4TreatmentMapper.IsBeside(food, wizard)
-                : TidepoolV4TreatmentMapper.Repeats(food, wizard))))
-            .Where(pair => pair.Wizard is not null)
-            .Select(pair => TidepoolV4TreatmentMapper.EntryOf(pair.Food, pair.Wizard!));
+            .Select(stored => TidepoolV4TreatmentMapper.EntryOfStored(stored, treatments.Wizards)).OfType<MealEntry>();
         return treatments with { MealEntries = [.. treatments.MealEntries, .. entries] };
     }
 

@@ -111,8 +111,7 @@ public class TidepoolV4TreatmentMapper(ILogger logger, string connectorSource)
         {
             var copies = Enumerable.Reverse(entries)
                 .TakeWhile(entry => food.Mapped.Timestamp - entry[0].Mapped.Timestamp <= DuplicateMatchingWindow.Width)
-                .FirstOrDefault(entry => entry.TrueForAll(copy =>
-                    PumpStep.Within(copy.Mapped.Carbs, food.Mapped.Carbs, DuplicateMatchingWindow.CarbsTolerance)));
+                .FirstOrDefault(entry => entry.TrueForAll(copy => IsAboutAsMuch(copy.Mapped, food.Mapped)));
             if (copies is null)
                 entries.Add([food]);
             else
@@ -121,6 +120,9 @@ public class TidepoolV4TreatmentMapper(ILogger logger, string connectorSource)
 
         return entries;
     }
+
+    private static bool IsAboutAsMuch(CarbIntake carbs, CarbIntake other) =>
+        PumpStep.Within(carbs.Carbs, other.Carbs, DuplicateMatchingWindow.CarbsTolerance);
 
     /// <summary>
     /// The boluses of <paramref name="boluses"/>. <see cref="MapTreatments"/> leaves out one with no amount that can be read,
@@ -181,14 +183,28 @@ public class TidepoolV4TreatmentMapper(ILogger logger, string connectorSource)
     private static bool IsBeside(CarbIntake food, CarbIntake wizard) =>
         (food.Timestamp - wizard.Timestamp).Duration() <= SameMealWindow;
 
-    /// <summary>Whether <paramref name="food"/> is beside one of the copies of a wizard.</summary>
-    internal static bool IsBeside(CarbIntake food, IReadOnlyList<CarbIntake> wizard) => wizard.Any(copy => IsBeside(food, copy));
-
     /// <summary>Whether <paramref name="food"/> repeats the carbs of one of the copies of a wizard.</summary>
-    internal static bool Repeats(CarbIntake food, IReadOnlyList<CarbIntake> wizard) =>
+    private static bool Repeats(CarbIntake food, IReadOnlyList<CarbIntake> wizard) =>
         wizard.Any(copy => IsBeside(food, copy) && Math.Abs(food.Carbs - copy.Carbs) < 0.01);
 
-    internal static MealEntry EntryOf(CarbIntake food, IReadOnlyList<CarbIntake> wizard) =>
+    /// <summary>
+    /// The entry of carbs that are stored and that Tidepool no longer has, when they are of a meal of <paramref name="wizards"/>:
+    /// a copy of a wizard, or a food that repeats one. An amount that a person changed says nothing of what it was.
+    /// </summary>
+    internal static MealEntry? EntryOfStored(CarbIntake stored, IReadOnlyList<IReadOnlyList<CarbIntake>> wizards)
+    {
+        var edited = stored.EditedFields?.Contains(nameof(CarbIntake.Carbs)) == true;
+        if (wizards.FirstOrDefault(copies =>
+                (stored.Timestamp - copies[0].Timestamp).Duration() <= DuplicateMatchingWindow.Width
+                && (edited || copies.All(copy => IsAboutAsMuch(stored, copy)))) is { } own)
+            return EntryOf(stored, own) with { CopyOf = own[0].LegacyId };
+
+        return wizards.FirstOrDefault(copies => edited ? copies.Any(copy => IsBeside(stored, copy)) : Repeats(stored, copies)) is { } wizard
+            ? EntryOf(stored, wizard)
+            : null;
+    }
+
+    private static MealEntry EntryOf(CarbIntake food, IReadOnlyList<CarbIntake> wizard) =>
         new(food.LegacyId!, food.Carbs, Deleted: false,
             [.. wizard.Select(copy => new MealBolus(copy.LegacyId!, NamesCarbs: true, Deleted: false))]);
 

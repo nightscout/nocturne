@@ -336,7 +336,9 @@ public class TidepoolStoredTreatmentTests
     private Task StoreAsync(params (string Id, string Time)[] carbs) => _store.PublishCarbIntakesAsync(
         carbs.Select(row => new CarbIntake
         {
-            LegacyId = $"tidepool_{row.Id}", SyncIdentifier = $"tidepool_{row.Id}", Carbs = 45,
+            LegacyId = $"tidepool_{row.Id}",
+            SyncIdentifier = $"tidepool_{row.Id}",
+            Carbs = 45,
             Timestamp = DateTimeOffset.Parse(row.Time, CultureInfo.InvariantCulture).UtcDateTime,
         }), "tidepool-connector", WriteOrigin.Live);
 
@@ -381,6 +383,22 @@ public class TidepoolStoredTreatmentTests
         await SyncAsync([], [records["w1"], records["w2"]]);
 
         Carbs.Select(row => row.Id).Should().Equal("tidepool_f1");
+    }
+
+    /// <summary>
+    /// Two foods too far apart to be copies are two foods, of which two copies of one wizard hold back one. This is what one
+    /// copy of the wizard does too.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AnotherFoodOfTheSameCarbs_CountsBesideACopiedWizard(bool copied)
+    {
+        var records = CopiedMeal();
+        string[] wizards = copied ? [records["w1"], records["w2"]] : [records["w1"]];
+        await SyncAsync([], [Food(45, "2026-03-01T12:01:00Z"), Food(45, "2026-03-01T12:01:40Z", "f2"), .. wizards]);
+
+        Carbs.Select(row => row.Id).Where(id => id.StartsWith("tidepool_f", StringComparison.Ordinal)).Should().Equal("tidepool_f2");
     }
 
     /// <summary>Only the copy that repeats the wizard says what the food is.</summary>

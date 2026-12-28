@@ -88,6 +88,27 @@ public class MealCarbsTests
         Expect(write, delete);
     }
 
+    /// <summary><c>o</c> holds the carbs of the bolus under an id that the source no longer has.</summary>
+    [Theory]
+    [InlineData("o", "", "", "n", "o")]
+    [InlineData("o", "", "e1", "n", "o")]
+    [InlineData("o e1", "", "", "n", "e1 o")]
+    [InlineData("o", "o", "", "", "")]
+    [InlineData("o e1", "e1", "", "e1 n", "")]
+    public void The_carbs_of_a_bolus_under_an_earlier_id_go_on_under_the_new_one(
+        string live, string edited, string deleted, string write, string delete)
+    {
+        Entry("e1", 30, Named);
+        _entries.Add(new MealEntry("o", 30, Deleted: false, [Named]) { CopyOf = "n" });
+        NamedCarbs(30);
+        foreach (var id in live.Split(' '))
+            _live[id] = new HeldCarbs(30, id == edited);
+        if (deleted.Length > 0)
+            _deletedByPerson[deleted] = new HeldCarbs(30, false);
+
+        Expect(write, delete);
+    }
+
     [Fact]
     public void A_copy_a_person_changed_stands_for_the_others()
     {

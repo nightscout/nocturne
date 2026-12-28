@@ -28,6 +28,8 @@ public sealed record MealEntry(string LegacyId, double Carbs, bool Deleted, IRea
     /// <summary>
     ///     The legacy id of the entry that this one is a copy of, for a source that holds one entry several times. The carbs
     ///     of an entry and its copies are in the meal once, and one that is stored or that a person deleted stands for them all.
+    ///     It can be a bolus of <see cref="Boluses"/>: the entry then holds the carbs that the bolus names, under an id that
+    ///     the source no longer has.
     /// </summary>
     public string? CopyOf { get; init; }
 
@@ -182,7 +184,20 @@ public sealed record MealCarbs(IReadOnlyList<CarbIntake> Write, IReadOnlySet<str
                 return;
             }
 
-            if (records.FirstOrDefault(record => record.LegacyId == bolus.LegacyId) is not { } named)
+            var named = records.FirstOrDefault(record => record.LegacyId == bolus.LegacyId);
+            var earlier = present.Where(entry => entry.Boluses.Any(other => other.LegacyId == entry.CopyOf))
+                .Select(entry => places[entry.LegacyId].Row).OfType<(string LegacyId, bool Edited)>().ToList();
+            if (earlier.Count > 0)
+            {
+                LeaveOutUnstored();
+                if (earlier.Exists(row => row.Edited))
+                    leftOut.Add(bolus.LegacyId);
+                else if (named is not null && !rows.Any(row => row.Edited))
+                    Replace();
+                return;
+            }
+
+            if (named is null)
                 return;
 
             // Only what is stored, was, or will be: an entry this sync does not write leaves the meal short.
@@ -197,7 +212,9 @@ public sealed record MealCarbs(IReadOnlyList<CarbIntake> Write, IReadOnlySet<str
                 leftOut.Add(bolus.LegacyId);
                 var settled = beside.Where(entry => places[entry.LegacyId] is { DeletedByPerson: true } or { Row: not null })
                     .Select(entry => entry.Event).ToHashSet(StringComparer.Ordinal);
-                leftOut.UnionWith(unstored.Where(entry => settled.Contains(entry.Event) && !places[entry.LegacyId].DeletedByPerson).Select(entry => entry.LegacyId));
+                leftOut.UnionWith(unstored
+                    .Where(entry => settled.Contains(entry.Event) && !places[entry.LegacyId].DeletedByPerson)
+                    .Select(entry => entry.LegacyId));
                 return;
             }
 
