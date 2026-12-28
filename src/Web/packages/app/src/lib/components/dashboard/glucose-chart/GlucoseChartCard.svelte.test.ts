@@ -712,12 +712,12 @@ describe("GlucoseChartCard details of the clicked point", () => {
     const dialog = await openView("Treatment", {
       carbMarkers: [
         { time: ago(50), carbs: 40, ...carb },
-        { time: ago(9), carbs: 15, ...carb, isOffset: true },
+        { time: ago(14), carbs: 15, ...carb, isOffset: true },
       ],
       bolusMarkers: [{ time: ago(50), insulin: 4, treatmentId: "early", recordId: "b1" }],
       deviceEventMarkers: [
         {
-          time: ago(13),
+          time: ago(18),
           eventType: DeviceEventType.SiteChange,
           treatmentId: "site",
           recordId: "d1",
@@ -726,7 +726,7 @@ describe("GlucoseChartCard details of the clicked point", () => {
       onstore: (store: RealtimeStore) => {
         store.carbIntakes = [{ id: "c1", carbs: 55, mills: ago(50) }];
         store.boluses = [{ id: "b1", insulin: 4, mills: ago(50) }];
-        store.deviceEvents = [{ id: "d1", eventType: DeviceEventType.SiteChange, mills: ago(13) }];
+        store.deviceEvents = [{ id: "d1", eventType: DeviceEventType.SiteChange, mills: ago(18) }];
       },
     });
 
