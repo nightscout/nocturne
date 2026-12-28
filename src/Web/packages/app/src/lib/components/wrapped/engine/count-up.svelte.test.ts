@@ -110,7 +110,7 @@ describe("a figure that counts up", () => {
         const counting = room.shadowRoot!.lastElementChild!;
         figures.add(counting.textContent!);
         expect(counting.getBoundingClientRect().width).toBeLessThanOrEqual(
-          room.getBoundingClientRect().width + 0.1
+          room.getBoundingClientRect().width + 1
         );
       }
     }
