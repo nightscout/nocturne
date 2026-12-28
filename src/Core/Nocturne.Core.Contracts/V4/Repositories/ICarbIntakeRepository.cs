@@ -119,7 +119,8 @@ public interface ICarbIntakeRepository
     /// <summary>
     /// The intakes of more than zero carbs timestamped in [<paramref name="from"/>, <paramref name="to"/>],
     /// newest first, from the demo source only when <paramref name="demo"/> is set and from every other
-    /// source otherwise. Rows flagged as duplicates are included; an intake a connector wrote for one of its
+    /// source otherwise. A row flagged as a duplicate is included unless it has no foods and the record shown in
+    /// its place is in the same meal; an intake a connector wrote for one of its
     /// own food logs (<see cref="Nocturne.Core.Constants.FoodLogCarbs"/>) is not.
     /// </summary>
     Task<IReadOnlyList<CarbIntake>> GetMealCandidatesAsync(

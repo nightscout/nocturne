@@ -304,6 +304,128 @@ public class TidepoolCopiesIntegrationTests(ApiIntegrationTestFixture fixture, I
         (await CarbsCountedAsync()).Should().Equal(45, 45);
     }
 
+    private async Task<(double Carbs, double Insulin)[]> MealsAsync() =>
+        [.. (await GetAsync($"/api/v4/nutrition/meals?from={_at.AddHours(-1).UtcDateTime:o}&to={_at.AddHours(1).UtcDateTime:o}")).AsArray()
+            .Select(meal => (meal!["totalCarbs"]!.GetValue<double>(), meal["totalInsulin"]!.GetValue<double>())).Order()];
+
+    private async Task ShouldBeOneMealAsync(double carbs, double insulin)
+    {
+        (await MealsAsync()).Should().Equal((carbs, insulin));
+        var served = (await GetAsync("/api/v1/treatments?count=10")).AsArray().Should().ContainSingle().Subject!;
+        (served["carbs"]!.GetValue<double>(), served["insulin"]!.GetValue<double>()).Should().Be((carbs, insulin));
+        (await CarbsCountedAsync()).Should().Equal(carbs);
+        (await CountedAsync()).Should().Equal(insulin);
+    }
+
+    /// <summary>The copies of either half can come first, with ids before or after those that are stored.</summary>
+    [Theory]
+    [InlineData("b2", "c2", "b1 b2 b3", "c1 c2 c3")]
+    [InlineData("b2 b3", "c2 c3", "b1 b2 b3", "c1 c2 c3")]
+    [InlineData("b1 b2 b3", "", "b1 b2 b3", "c1 c2 c3")]
+    [InlineData("b3", "", "b1 b3", "c1")]
+    [InlineData("", "c3", "b1", "c1 c3")]
+    [InlineData("b1", "c1 c2", "b1", "c1 c2")]
+    public async Task AMealSeveralAppsUploaded_IsOneMeal(string firstBoluses, string firstFoods, string boluses, string foods)
+    {
+        static IEnumerable<string> Ids(string ids) => ids.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        JsonObject[] Records(string boluses, string foods) => [.. Ids(boluses).Select(id => Bolus(id)), .. Ids(foods).Select(id => Food(id))];
+
+        await SyncAsync(Records(firstBoluses, firstFoods));
+        await SyncAsync(Records(boluses, foods));
+        await ShouldBeOneMealAsync(45, 2);
+
+        await SyncAsync(Records(boluses, foods));
+        await ShouldBeOneMealAsync(45, 2);
+    }
+
+    [Fact]
+    public async Task ACopyOfTheFoodSecondsBeforeTheBolus_IsInItsMealToo()
+    {
+        await SyncAsync(Food("c1", secondsLater: -5));
+        await SyncAsync(Food("c1", secondsLater: -5), Food("c2"), Bolus("b1"));
+
+        await ShouldBeOneMealAsync(45, 2);
+    }
+
+    [Theory]
+    [InlineData("v1 put")]
+    [InlineData("v1 put without carbs")]
+    [InlineData("v1 delete")]
+    [InlineData("v4 delete of the carbs")]
+    [InlineData("v4 delete of the bolus")]
+    public async Task AChangeOfAMealWithCopies_IsOfTheWholeMeal_AlsoAfterTheNextSync(string change)
+    {
+        JsonObject[] Copies() => [Bolus("b1"), Bolus("b2"), Bolus("b3"), Food("c1"), Food("c2"), Food("c3")];
+        await SyncAsync(Copies());
+        await ShouldBeOneMealAsync(45, 2);
+        using var person = await SignedInAsync();
+        var served = (await GetAsync("/api/v1/treatments?count=10")).AsArray()[0]!.AsObject();
+        var id = served["_id"]!.GetValue<string>();
+        var put = served.DeepClone().AsObject();
+        if (change == "v1 put")
+            put["carbs"] = 50;
+        else
+            put.Remove("carbs");
+        var response = change switch
+        {
+            "v1 put" or "v1 put without carbs" => await person.PutAsJsonAsync("/api/v1/treatments", put),
+            "v1 delete" => await person.DeleteAsync($"/api/v1/treatments/{id}"),
+            "v4 delete of the carbs" => await person.DeleteAsync(
+                $"/api/v4/nutrition/carbs/{(await GetAsync("/api/v4/nutrition/carbs"))["data"]![0]!["id"]!.GetValue<string>()}"),
+            _ => await person.DeleteAsync(
+                $"/api/v4/insulin/boluses/{(await GetAsync("/api/v4/insulin/boluses"))["data"]![0]!["id"]!.GetValue<string>()}"),
+        };
+        response.IsSuccessStatusCode.Should().BeTrue(await response.Content.ReadAsStringAsync());
+
+        for (var sync = 0; sync < 2; sync++)
+        {
+            (await CarbsCountedAsync()).Should().Equal(change switch { "v1 put" => [50], "v4 delete of the bolus" => [45], _ => [] });
+            (await CountedAsync()).Should().Equal(change is "v1 delete" or "v4 delete of the bolus" ? [] : [2]);
+            await SyncAsync(Copies());
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ALateCopyOfARecordThatWasMovedAndDeleted_DoesNotBringItBack(bool bolus)
+    {
+        JsonObject Record(string id) => bolus ? Bolus(id) : Food(id);
+        var url = bolus ? "/api/v4/insulin/boluses" : "/api/v4/nutrition/carbs";
+        async Task<int> CountAsync() => (await GetAsync(url))["data"]!.AsArray().Count;
+        using var person = await SignedInAsync();
+        await SyncAsync(Record("c1"));
+        var id = (await GetAsync(url))["data"]![0]!["id"]!.GetValue<string>();
+        foreach (var minutes in new[] { -60, -90 })
+        {
+            (await person.PutAsJsonAsync($"{url}/{id}", new JsonObject { ["timestamp"] = _at.AddMinutes(minutes), [bolus ? "insulin" : "carbs"] = bolus ? 2 : 45 }))
+                .EnsureSuccessStatusCode();
+        }
+        (await person.DeleteAsync($"{url}/{id}")).EnsureSuccessStatusCode();
+
+        await SyncAsync(Record("c1"), Record("c2"));
+        (await CountAsync()).Should().Be(0);
+
+        await SyncAsync(Record("c1"), Record("c2"), bolus ? Bolus("c3", units: 3) : Food("c3", carbs: 30));
+        (await CountAsync()).Should().Be(1, "another amount is another record");
+    }
+
+    /// <summary>What a person moved to a time says nothing of what the source gives there.</summary>
+    [Fact]
+    public async Task ADoseAtTheTimeADeletedOneWasMovedTo_Counts()
+    {
+        using var person = await SignedInAsync();
+        await SyncAsync(Bolus("c1"));
+        var id = (await GetAsync("/api/v4/insulin/boluses"))["data"]![0]!["id"]!.GetValue<string>();
+        (await person.PutAsJsonAsync($"/api/v4/insulin/boluses/{id}", new JsonObject { ["timestamp"] = _at.AddMinutes(-60), ["insulin"] = 2 }))
+            .EnsureSuccessStatusCode();
+        (await person.DeleteAsync($"/api/v4/insulin/boluses/{id}")).EnsureSuccessStatusCode();
+
+        await SyncAsync(Bolus("c1"), Bolus("c2", millisLater: -3_600_000));
+
+        (await CountedAsync()).Should().Equal(2);
+    }
+
     private sealed class Tidepool(JsonObject[] records) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)

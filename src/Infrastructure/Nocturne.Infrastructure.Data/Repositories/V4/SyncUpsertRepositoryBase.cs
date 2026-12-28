@@ -618,9 +618,10 @@ public abstract class SyncUpsertRepositoryBase<TModel, TEntity> : SyncKeyedRepos
 
         var sources = repeatable.Select(e => e.Row.DataSource).Distinct().ToArray();
         var times = repeatable.Select(e => RecordTime.AtMillisecond(e.Row.Timestamp)).Distinct().ToArray();
-        var deleted = await ctx.UserTombstones<TEntity>()
-            .Where(e => sources.Contains(e.DataSource) && times.Contains(e.Timestamp))
-            .Select(e => e.Id)
+        var tombstones = ctx.UserTombstones<TEntity>().Where(e => sources.Contains(e.DataSource));
+        // One that a person moved before they deleted it is not at the time the source gave.
+        var deleted = await tombstones.Where(e => times.Contains(e.Timestamp)).Select(e => e.Id)
+            .Union(tombstones.Where(PersonEdits.IsMoved<TEntity>(true)).Select(e => e.Id))
             .ToListAsync(ct);
         if (deleted.Count == 0)
             return split;

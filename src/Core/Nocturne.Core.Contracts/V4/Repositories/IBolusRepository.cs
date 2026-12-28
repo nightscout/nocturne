@@ -102,6 +102,15 @@ public interface IBolusRepository
         CancellationToken ct = default
     );
 
+    /// <summary>
+    /// <see cref="GetByCorrelationIdsAsync"/> without the copies whose shown record has the same correlation id, so that
+    /// each dose of a meal is there once.
+    /// </summary>
+    Task<IEnumerable<Bolus>> GetMealDosesAsync(
+        IEnumerable<Guid> correlationIds,
+        CancellationToken ct = default
+    );
+
     /// <summary><see cref="GetByCorrelationIdsAsync"/>, with whether each record is a hidden copy.</summary>
     Task<IEnumerable<CorrelatedRecord<Bolus>>> GetCorrelatedAsync(
         IEnumerable<Guid> correlationIds,

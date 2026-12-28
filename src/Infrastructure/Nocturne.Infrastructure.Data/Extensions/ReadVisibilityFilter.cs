@@ -20,6 +20,22 @@ public static class ReadVisibilityFilter
         query.Where(e => !e.IsDuplicate);
 
     /// <summary>
+    /// Drops each copy whose primary is in the same meal (<see cref="IV4Entity.CorrelationId"/>), for a read that groups
+    /// records by meal. The others stay: their meal has no other record of what they are a copy of. So do carbs with
+    /// foods, which would be on no meal.
+    /// </summary>
+    internal static IQueryable<TEntity> ExcludeCopiesWithinMeal<TEntity>(this IQueryable<TEntity> query, NocturneDbContext context)
+        where TEntity : class, IDuplicateFlagged, IV4Entity
+    {
+        var type = RecordTypeKeys.Key(DuplicateGroupPrimaries.RecordTypeOf<TEntity>()!.Value);
+        return query.Where(e => !e.IsDuplicate || e.CorrelationId == null
+            || context.TreatmentFoods.Any(line => line.CarbIntakeId == e.Id)
+            || !context.LinkedRecords.Any(copy => copy.RecordType == type && copy.RecordId == e.Id
+                && context.LinkedRecords.Any(shown => shown.RecordType == type && shown.CanonicalId == copy.CanonicalId && shown.IsPrimary
+                    && context.Set<TEntity>().Any(primary => primary.Id == shown.RecordId && primary.CorrelationId == e.CorrelationId))));
+    }
+
+    /// <summary>
     /// <see cref="ExcludeDuplicates{TEntity}"/> over live rows only. A soft-deleted row always passes:
     /// a v3 history read has to deliver its delete whatever deduplication later decided about it.
     /// </summary>

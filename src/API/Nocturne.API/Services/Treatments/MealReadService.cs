@@ -54,7 +54,7 @@ public sealed class MealReadService : IMealReadService
             .Distinct()
             .ToList();
 
-        var bolusesByCorrelation = (await _boluses.GetByCorrelationIdsAsync(correlationIds, ct))
+        var bolusesByCorrelation = (await _boluses.GetMealDosesAsync(correlationIds, ct))
             .GroupBy(b => b.CorrelationId!.Value)
             .ToDictionary(g => g.Key, g => g.ToArray());
 
