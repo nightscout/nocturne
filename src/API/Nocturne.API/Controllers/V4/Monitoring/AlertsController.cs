@@ -28,15 +28,14 @@ using Nocturne.Infrastructure.Data.Mappers;
 namespace Nocturne.API.Controllers.V4.Monitoring;
 
 /// <summary>
-/// Active alerts, alert history, and acknowledgement of alerts. Snooze an alert, record delivery
-/// outcomes, and list deliveries waiting to be sent.
+/// Active alerts, alert history, and acknowledgement of alerts. Snooze an alert, and record delivery
+/// outcomes.
 /// </summary>
 /// <remarks>
 /// <para>
 /// Acknowledging, snoozing and recording a delivery outcome all silence or close an excursion, so
 /// every write action here requires <see cref="Scope.AlertsReadWrite"/>, as does
-/// <see cref="GetPendingDeliveries"/>, which returns other recipients' destinations and payloads
-/// to the delivery adapters; a guest-link session, which may hold <c>alerts.read</c>, reaches none
+/// <see cref="GetDeliveryPayload"/>, which returns the payload of an alert to the delivery adapters; a guest-link session, which may hold <c>alerts.read</c>, reaches none
 /// of them. <see cref="AcknowledgeExcursion"/> additionally accepts
 /// <see cref="Scope.DeviceNotify"/>, because for a caller without <c>alerts.readwrite</c> it mutes
 /// the excursion for that caller alone. See the note on that action.
@@ -190,7 +189,7 @@ public class AlertsController : ControllerBase
         var excursionIds = items.Select(e => e.Id).ToList();
         var receipts = await AlertReceiptService.ReadAsync(db, excursionIds, onlyFor: null, ct);
         var timelines = await AlertTimeline.ReadAsync(db, excursionIds, receipts, ct);
-        var fallbacks = await RelayFallbacksAsync(db, excursionIds, ct);
+        var fallbacks = await FallbacksAsync(db, excursionIds, ct);
         var result = new AlertHistoryResponse
         {
             Page = page,
@@ -224,10 +223,50 @@ public class AlertsController : ControllerBase
     }
 
     /// <summary>
-    /// The sends of each excursion that went to a fallback channel because a channel on Nocturne
-    /// Relay did not deliver, oldest first. Channel types only: a destination is not read here.
+    /// The periods in which another alert held a rule back (docs/alerts/engine-semantics.md §7.1), the newest
+    /// first, with those that still last. Paged as <see cref="GetAlertHistory"/> is.
     /// </summary>
-    private static async Task<ILookup<Guid, AlertFallbackResponse>> RelayFallbacksAsync(
+    [HttpGet("hold-backs")]
+    [DenyNoAccountViewer]
+    [RequireScope(Scope.AlertsRead)]
+    [RemoteQuery]
+    [ProducesResponseType(typeof(AlertHoldBackHistoryResponse), StatusCodes.Status200OK)]
+    public async Task<ActionResult<AlertHoldBackHistoryResponse>> GetHoldBacks(
+        [FromServices] IAlertRepository alerts,
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = 20,
+        [FromQuery] Guid? alertRuleId = null,
+        CancellationToken ct = default)
+    {
+        pageSize = V4ReadLimits.ClampPageSize(pageSize);
+        page = V4ReadLimits.ClampPageNumber(page, pageSize);
+
+        var (items, totalCount) = await alerts.GetHoldBackPeriodsAsync(alertRuleId, (page - 1) * pageSize, pageSize, ct);
+
+        return Ok(new AlertHoldBackHistoryResponse
+        {
+            Page = page,
+            PageSize = pageSize,
+            TotalCount = totalCount,
+            TotalPages = (int)Math.Ceiling((double)totalCount / pageSize),
+            Items = items.Select(h => new AlertHoldBackResponse
+            {
+                Id = h.Id,
+                AlertRuleId = h.AlertRuleId,
+                RuleName = h.RuleName,
+                HeldBackById = h.HeldBackById,
+                HeldBackByName = h.HeldBackByName,
+                StartedAt = h.StartedAt,
+                EndedAt = h.EndedAt,
+            }).ToList(),
+        });
+    }
+
+    /// <summary>
+    /// The sends of each excursion that went to a fallback channel because a chat channel did not
+    /// deliver, oldest first. Channel types only: a destination is not read here.
+    /// </summary>
+    private static async Task<ILookup<Guid, AlertFallbackResponse>> FallbacksAsync(
         NocturneDbContext db, IReadOnlyCollection<Guid> excursionIds, CancellationToken ct)
     {
         if (excursionIds.Count == 0)
@@ -251,6 +290,7 @@ public class AlertsController : ControllerBase
                         .Where(f => f.Id == d.FallbackForDeliveryId)
                         .Select(f => (ChannelType?)f.ChannelType)
                         .FirstOrDefault(),
+                    FromViaRelay = db.AlertDeliveries.Any(f => f.Id == d.FallbackForDeliveryId && f.ViaRelay),
                 },
             })
             .ToListAsync(ct);
@@ -303,7 +343,8 @@ public class AlertsController : ControllerBase
 
     /// <summary>
     /// Acknowledge every open alert for everyone, which stops its escalation. With <c>givenAt</c>, an alert
-    /// that opened after that time is left open, because nobody has answered it.
+    /// that opened after that time is left open, because nobody has answered it. So is an alert whose earlier
+    /// acknowledgement or mute a long gap in the data ended after that time.
     /// </summary>
     [HttpPost("acknowledge")]
     [Authorize]
@@ -311,28 +352,21 @@ public class AlertsController : ControllerBase
     [RemoteCommand(Invalidates = ["GetActiveAlerts"])]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     public async Task<ActionResult> Acknowledge(
-        [FromBody] AcknowledgeRequest request,
-        [FromServices] AlertReceiptService receipts, CancellationToken ct)
+        [FromBody] AcknowledgeRequest request, CancellationToken ct)
     {
-        var answered = await _acknowledgementService.AcknowledgeAllAsync(
+        await _acknowledgementService.AcknowledgeAllAsync(
             _tenantAccessor.TenantId,
             User.ResolveAcknowledger(request.AcknowledgedBy),
             ct,
             request.Origin());
-
-        // As for one excursion: acknowledging an alarm is also seeing it.
-        if (AlertRequestActor.Of(HttpContext) is { Kind: AlertActorKind.Member } member)
-        {
-            foreach (var excursionId in answered)
-                await receipts.RecordAsync(excursionId, member, ct);
-        }
 
         return NoContent();
     }
 
     /// <summary>
     /// Acknowledge a single alert excursion. A caller with <c>alerts.readwrite</c> acknowledges it
-    /// for everyone; anyone else mutes it for themselves. The response says which applied.
+    /// for everyone; anyone else mutes it for themselves. The response says which applied, or that a
+    /// <c>givenAt</c> from before a long gap in the data left the alert open.
     /// Returns 404 when the excursion does not exist for the current tenant. Also accepts
     /// <c>device.notify</c>, which a registered client device and every member holding a permission
     /// has, but not a guest link.
@@ -353,8 +387,7 @@ public class AlertsController : ControllerBase
     [ProducesResponseType(typeof(AcknowledgeExcursionResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<AcknowledgeExcursionResponse>> AcknowledgeExcursion(
-        Guid excursionId, [FromBody] AcknowledgeRequest request,
-        [FromServices] AlertReceiptService receipts, CancellationToken ct)
+        Guid excursionId, [FromBody] AcknowledgeRequest request, CancellationToken ct)
     {
         var tenantId = _tenantAccessor.TenantId;
 
@@ -378,10 +411,6 @@ public class AlertsController : ControllerBase
             broadcast: true,
             ct,
             request.Origin());
-
-        // Acknowledging is also seeing it, so the receipts list everyone who did either.
-        if (AlertRequestActor.Of(HttpContext) is { Kind: AlertActorKind.Member } member)
-            await receipts.RecordAsync(excursionId, member, ct);
 
         return Ok(new AcknowledgeExcursionResponse { Outcome = outcome });
     }
@@ -429,8 +458,11 @@ public class AlertsController : ControllerBase
     [RequireScope(Scope.AlertsReadWrite)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     public async Task<ActionResult> MarkDelivered(
-        Guid deliveryId, [FromBody] MarkDeliveredRequest request, [FromServices] IRelayDiscordNotice relayDiscord, CancellationToken ct)
+        Guid deliveryId, [FromBody] MarkDeliveredRequest request, [FromServices] IRelayDiscordNotice relayDiscord,
+        [FromServices] IRelayNoticeOutbox relayNotices, CancellationToken ct)
     {
+        if (await relayNotices.MarkDeliveredAsync(deliveryId, ct))
+            return NoContent();
         await _deliveryService.MarkDeliveredAsync(
             deliveryId, request.PlatformMessageId, request.PlatformThreadId, ct);
         await relayDiscord.ClearAsync(deliveryId, ct);
@@ -443,54 +475,20 @@ public class AlertsController : ControllerBase
     [RequireScope(Scope.AlertsReadWrite)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     public async Task<ActionResult> MarkFailed(
-        Guid deliveryId, [FromBody] MarkFailedRequest request, [FromServices] IRelayDiscordNotice relayDiscord, CancellationToken ct)
+        Guid deliveryId, [FromBody] MarkFailedRequest request, [FromServices] IRelayDiscordNotice relayDiscord,
+        [FromServices] IRelayNoticeOutbox relayNotices, CancellationToken ct)
     {
+        if (await relayNotices.MarkFailedAsync(deliveryId, request.Error, request.Failure, ct))
+            return NoContent();
         if (request.PlatformMessageId is { Length: > 0 } messageId)
-            await _deliveryService.MarkSentMessageFailedAsync(deliveryId, messageId, request.Error, ct);
+            await _deliveryService.MarkSentMessageFailedAsync(deliveryId, messageId, request.Error, request.Failure, ct);
         else if (request.RelayFault)
-            await _deliveryService.MarkRelayFailedAsync(deliveryId, request.Error, ct);
+            await _deliveryService.MarkRelayFailedAsync(deliveryId, request.Error, request.Failure, ct);
         else
-            await _deliveryService.MarkFailedAsync(deliveryId, request.Error, ct);
+            await _deliveryService.MarkFailedAsync(deliveryId, request.Error, request.Failure, ct);
         if (request.RelayError == RelayProtocol.ChatErrors.NotLinked)
             await relayDiscord.RaiseAsync(deliveryId, ct);
         return NoContent();
-    }
-
-    /// <summary>
-    /// Get pending deliveries for the specified channel types.
-    /// Used by bot/adapter services to poll for work.
-    /// </summary>
-    [HttpGet("deliveries/pending")]
-    [Authorize]
-    [RequireScope(Scope.AlertsReadWrite)]
-    [ProducesResponseType(typeof(List<PendingDeliveryResponse>), StatusCodes.Status200OK)]
-    public async Task<ActionResult<List<PendingDeliveryResponse>>> GetPendingDeliveries(
-        [FromQuery] ChannelType[] channelType, CancellationToken ct)
-    {
-        await using var db = await _contextFactory.CreateAsync(ct);
-
-        var query = db.AlertDeliveries
-            .AsNoTracking()
-            .Where(d => d.Status == "pending");
-
-        if (channelType.Length > 0)
-            query = query.Where(d => channelType.Contains(d.ChannelType));
-
-        var deliveries = await query
-            .OrderBy(d => d.CreatedAt)
-            .Select(d => new PendingDeliveryResponse
-            {
-                Id = d.Id,
-                AlertInstanceId = d.AlertInstanceId,
-                ChannelType = d.ChannelType,
-                Destination = d.Destination,
-                Payload = d.Payload,
-                CreatedAt = d.CreatedAt,
-                RetryCount = d.RetryCount,
-            })
-            .ToListAsync(ct);
-
-        return Ok(deliveries);
     }
 
     /// <summary>
@@ -580,11 +578,36 @@ public class HistoryExcursionResponse
     /// </summary>
     public List<AlertTimelineEntryResponse> Timeline { get; set; } = [];
 
-    /// <summary>The sends that went to a fallback channel because a channel on Nocturne Relay did not deliver.</summary>
+    /// <summary>The sends that went to a fallback channel because a chat channel did not deliver.</summary>
     public List<AlertFallbackResponse> Fallbacks { get; set; } = [];
 }
 
-/// <summary>A send to a fallback channel, for an alert a channel on Nocturne Relay did not deliver.</summary>
+public class AlertHoldBackHistoryResponse
+{
+    public int Page { get; set; }
+    public int PageSize { get; set; }
+    public int TotalCount { get; set; }
+    public int TotalPages { get; set; }
+    public List<AlertHoldBackResponse> Items { get; set; } = [];
+}
+
+/// <summary>A period in which one alert held a rule back.</summary>
+public class AlertHoldBackResponse
+{
+    public Guid Id { get; set; }
+    public Guid AlertRuleId { get; set; }
+    public string RuleName { get; set; } = string.Empty;
+
+    /// <summary>The rule whose alert held it back, which can be deleted since.</summary>
+    public Guid HeldBackById { get; set; }
+    public string HeldBackByName { get; set; } = string.Empty;
+    public DateTime StartedAt { get; set; }
+
+    /// <summary>Null while it lasts.</summary>
+    public DateTime? EndedAt { get; set; }
+}
+
+/// <summary>A send to a fallback channel, for an alert a chat channel did not deliver.</summary>
 public class AlertFallbackResponse
 {
     public DateTime At { get; set; }
@@ -592,8 +615,11 @@ public class AlertFallbackResponse
     /// <summary>The channel the alert went to instead.</summary>
     public ChannelType ChannelType { get; set; }
 
-    /// <summary>The channel on the relay that did not deliver it; null when that delivery is gone.</summary>
+    /// <summary>The chat channel that did not deliver it; null when that delivery is gone.</summary>
     public ChannelType? FromChannelType { get; set; }
+
+    /// <summary>Whether <see cref="FromChannelType"/> sent it through Nocturne Relay.</summary>
+    public bool FromViaRelay { get; set; }
 
     /// <summary><c>pending</c>, <c>delivered</c> or <c>failed</c>.</summary>
     public string Status { get; set; } = string.Empty;
@@ -641,7 +667,9 @@ public class AcknowledgeExcursionResponse
 {
     /// <summary>
     /// <c>acknowledged</c> when escalation stopped for everyone, <c>muted</c> when it stopped for
-    /// the caller only, <c>closed</c> when the excursion had already ended.
+    /// the caller only, <c>closed</c> when the excursion had already ended, <c>sent_again</c> when nothing
+    /// changed because the acknowledgement was given before a long gap in the data ended an earlier one: the
+    /// alert is open and needs a new answer.
     /// </summary>
     public AlertAcknowledgementOutcome Outcome { get; set; }
 }
@@ -677,17 +705,9 @@ public class MarkFailedRequest
     /// <summary>The error code Nocturne Relay answered the send with, when it refused it.</summary>
     [MaxLength(64)]
     public string? RelayError { get; set; }
-}
 
-public class PendingDeliveryResponse
-{
-    public Guid Id { get; set; }
-    public Guid AlertInstanceId { get; set; }
-    public ChannelType ChannelType { get; set; }
-    public string Destination { get; set; } = string.Empty;
-    public string Payload { get; set; } = "{}";
-    public DateTime CreatedAt { get; set; }
-    public int RetryCount { get; set; }
+    /// <summary>Whether the failure can pass and whether the message may have arrived; unknown when absent.</summary>
+    public ChatSendFailure Failure { get; set; }
 }
 
 #endregion

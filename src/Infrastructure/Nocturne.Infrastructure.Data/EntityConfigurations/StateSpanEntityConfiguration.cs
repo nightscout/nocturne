@@ -8,33 +8,28 @@ internal sealed class StateSpanEntityConfiguration : IEntityTypeConfiguration<St
 {
     public void Configure(EntityTypeBuilder<StateSpanEntity> entity)
     {
+        // Every index leads with the tenant: one that does not holds the rows of every tenant, and a read of a
+        // tenant whose spans are old walks the newer spans of all the others. These three are not partial on
+        // deleted_at or is_duplicate, since the folds read duplicates and the history reads deleted spans.
         entity
-            .HasIndex(s => s.StartTimestamp)
-            .HasDatabaseName("ix_state_spans_start_timestamp")
-            .IsDescending();
-
-        entity
-            .HasIndex(s => s.Category)
-            .HasDatabaseName("ix_state_spans_category");
-
-        entity
-            .HasIndex(s => s.EndTimestamp)
-            .HasDatabaseName("ix_state_spans_end_timestamp")
-            .HasFilter("end_timestamp IS NULL"); // Partial index for active spans
-
-        entity
-            .HasIndex(s => new { s.Category, s.StartTimestamp })
-            .HasDatabaseName("ix_state_spans_category_start")
+            .HasIndex(s => new { s.TenantId, s.StartTimestamp })
+            .HasDatabaseName("ix_state_spans_tenant_start_timestamp")
             .IsDescending(false, true);
 
         entity
-            .HasIndex(s => s.Source)
-            .HasDatabaseName("ix_state_spans_source");
+            .HasIndex(s => new { s.TenantId, s.Category, s.StartTimestamp })
+            .HasDatabaseName("ix_state_spans_tenant_category_start")
+            .IsDescending(false, false, true);
+
+        // The spans still running, which are few beside those that ended.
+        entity
+            .HasIndex([nameof(ITenantScoped.TenantId), nameof(StateSpanEntity.Category), nameof(StateSpanEntity.StartTimestamp)], "ix_state_spans_tenant_category_open")
+            .HasDatabaseName("ix_state_spans_tenant_category_open")
+            .IsDescending(false, false, true)
+            .HasFilter("end_timestamp IS NULL");
 
         // Connector resume watermarks: the latest start of one data source, activity and non-activity,
         // each probing this index once per category (see StateSpanRepository.GetLatestStartAsync).
-        // Tenant leads because a source id is the same string installation-wide, so
-        // ix_state_spans_source would walk every tenant's spans for that source.
         entity
             .HasIndex(s => new { s.TenantId, s.Source, s.Category, s.StartTimestamp })
             .HasDatabaseName("ix_state_spans_tenant_source_category_start")

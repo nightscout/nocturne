@@ -3,6 +3,7 @@
    * Every period that statistics leave out and that has no end, whatever the report range. A caller
    * with glucose write gives one an end or removes it here.
    */
+  import { getRecordZone } from "#lib/hooks/record-zone.svelte.js";
   import { toast } from "svelte-sonner";
   import {
     deleteOpenExclusion,
@@ -12,7 +13,8 @@
   import { Button } from "#lib/components/ui/button/index.js";
   import { Input } from "#lib/components/ui/input/index.js";
   import { Label } from "#lib/components/ui/label/index.js";
-  import { formatDateForInput, formatMediumDateTime } from "#lib/utils/formatting.js";
+  import { clockInputMills, clockInputValue } from "#lib/utils/clock-input.js";
+  import { formatMediumDateTime } from "#lib/utils/formatting.js";
   import { exclusionWriteError, isBeforeLastDay, offerUndo } from "./exclusion-writes.svelte";
 
   interface Props {
@@ -27,10 +29,12 @@
 
   let { exclusions, canChange, limitedToLastDay = false, onChanged }: Props = $props();
 
+  const zone = getRecordZone();
+
   const uid = $props.id();
   const MINUTE_MS = 60_000;
 
-  /** The period that gets an end, with the browser's local time as the input holds it. */
+  /** The period that gets an end, as the input holds it. */
   let ending = $state<{ id: string; value: string } | null>(null);
   let saving = $state(false);
 
@@ -48,7 +52,7 @@
   }
 
   function refusal(exclusion: OpenDataExclusion, value: string): string | null {
-    const end = new Date(value).getTime();
+    const end = clockInputMills(value, zone.current);
     if (Number.isNaN(end)) return "Enter a date and a time.";
     if (end <= (exclusion.startMills ?? 0)) return "The end must be after the start.";
     if (end > Date.now()) return "The end must not be after the current time.";
@@ -58,13 +62,13 @@
   }
 
   function inputTime(mills: number): string {
-    return formatDateForInput(new Date(mills).toISOString());
+    return clockInputValue(mills, zone.current);
   }
 
   async function saveEnd(id: string, value: string) {
     saving = true;
     try {
-      await endOpenExclusion({ id, request: { endMills: new Date(value).getTime() } });
+      await endOpenExclusion({ id, request: { endMills: clockInputMills(value, zone.current) } });
       ending = null;
       toast.success("The period has an end now.");
       onChanged();
@@ -111,7 +115,7 @@
     <ul class="divide-y divide-border">
       {#each exclusions as exclusion (exclusion.id)}
         {@const id = exclusion.id ?? ""}
-        {@const start = formatMediumDateTime(exclusion.startMills)}
+        {@const start = formatMediumDateTime(exclusion.startMills, zone.current)}
         <li class="space-y-3 py-3 first:pt-0 last:pb-0">
           <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
             <div class="min-w-0">

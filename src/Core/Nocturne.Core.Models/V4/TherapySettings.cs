@@ -32,6 +32,16 @@ public class TherapySettings : V4RecordBase, IProfileScoped
         settings.LegacyId is { } legacyId ? LegacyIdCase.DocumentIdOf(legacyId) : settings.Id.ToString();
 
     /// <summary>
+    /// The rows of one profile document, first the one its document-level fields, such as its start, are served from:
+    /// the default's, else the newest.
+    /// </summary>
+    public static IOrderedEnumerable<TRow> HeadFirst<TRow>(
+        IEnumerable<TRow> rows, Func<TRow, (bool IsDefault, DateTime Timestamp, string ProfileName)> of) =>
+        rows.OrderByDescending(row => of(row).IsDefault)
+            .ThenByDescending(row => of(row).Timestamp)
+            .ThenBy(row => of(row).ProfileName, StringComparer.Ordinal);
+
+    /// <summary>
     /// Named profile this came from (e.g., "Default", "Weekday")
     /// </summary>
     public string ProfileName { get; set; } = "Default";

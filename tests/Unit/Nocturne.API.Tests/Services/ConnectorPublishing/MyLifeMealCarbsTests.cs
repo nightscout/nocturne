@@ -14,6 +14,7 @@ using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities.V4;
+using Nocturne.Tests.Shared.Connectors;
 
 namespace Nocturne.API.Tests.Services.ConnectorPublishing;
 
@@ -65,7 +66,7 @@ public sealed class MyLifeMealCarbsTests : IDisposable
                 To = _to,
                 DataTypes = [.. _types],
             },
-            new MyLifeConnectorConfiguration { Username = "user@example.com", Password = "secret", PatientId = "patient-1" },
+            new MyLifeConnectorConfiguration { Username = "user@example.com", Password = "secret", PatientId = "patient-1" }.Only(_types),
             CancellationToken.None);
         result.Success.Should().BeTrue();
         _store.Context.ChangeTracker.Clear();

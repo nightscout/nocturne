@@ -44,7 +44,7 @@ public class TreatmentWriteBackSentRecordTests
             WriteBackEnabled = true,
             WriteBackBatchSize = 50,
         });
-        var records = new Mock<IWriteBackSentRecords>();
+        var records = SentRecords.Of<IWriteBackSentRecords>();
         records.Setup(r => r.RecordSentAsync(It.IsAny<IReadOnlyList<WriteBackSentRecord>>(), It.IsAny<CancellationToken>()))
             .Callback((IReadOnlyList<WriteBackSentRecord> sent, CancellationToken _) => _recorded.AddRange(sent))
             .Returns(Task.CompletedTask);
@@ -52,7 +52,7 @@ public class TreatmentWriteBackSentRecordTests
             .Callback((IReadOnlyList<WriteBackSentRecord> sending, CancellationToken _) =>
                 _sending.AddRange(sending.Select(r => (r, _requests))))
             .Returns(Task.CompletedTask);
-        records.Setup(r => r.GetPulledCopyLegacyIdAsync(RecordId, It.IsAny<CancellationToken>())).ReturnsAsync(pulledCopy);
+        records.Setup(r => r.GetHeldCopyKeyAsync(RecordId, It.IsAny<CancellationToken>())).ReturnsAsync(pulledCopy);
         return new NightscoutTreatmentWriteBackSink(
             new HttpClient(new Counting(this) { InnerHandler = upstream }), loader.Object, new NightscoutCircuitBreaker(TimeProvider.System), Mock.Of<ITenantAccessor>(), records.Object,
             NullLogger<NightscoutTreatmentWriteBackSink>.Instance);

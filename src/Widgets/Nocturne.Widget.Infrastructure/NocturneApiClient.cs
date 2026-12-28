@@ -72,7 +72,7 @@ public class NocturneApiClient : INocturneApiClient, ILiveSummarySource
             using var cut = new CancellationTokenSource(limit ?? Timeout.InfiniteTimeSpan);
             using var response = await _oauthService.GetAsync(path, cut.Token);
             response.EnsureSuccessStatusCode();
-            return await response.Content.ReadFromJsonAsync<T>(cut.Token);
+            return await response.Content.ReadFromJsonAsync<T>(ServerJson.Options, cut.Token);
         }
         catch (Exception ex)
         {

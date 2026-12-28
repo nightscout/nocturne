@@ -28,6 +28,9 @@ pub struct ActiveAlertSnapshot {
     /// When a long gap ended its last acknowledgement (engine-semantics.md
     /// §6.5.8); absent when none did.
     pub unacknowledged_since: Option<DateTime<Utc>>,
+    /// Since when somebody knows of the open alert (engine-semantics.md §4);
+    /// absent while nobody does.
+    pub delivered_at: Option<DateTime<Utc>>,
 }
 
 #[derive(Debug, Clone)]
@@ -153,8 +156,8 @@ pub struct SensorContext {
     pub has_ever_aps_sensitivity: bool,
     pub glucose_bucket: Option<GlucoseBucket>,
     /// The low end of the profile's target range in effect at `now`, in
-    /// mg/dL: the one the host placed `glucose_bucket` with. `None` when the
-    /// profile has no target range, never a default (engine-semantics.md §4).
+    /// mg/dL. `None` when the profile has no target range, never a default
+    /// (engine-semantics.md §4, which also says how it places `glucose_bucket`).
     pub target_low: Option<Decimal>,
     /// The high end of the same range.
     pub target_high: Option<Decimal>,
@@ -506,6 +509,8 @@ struct WireAlert {
     acknowledged_at: Option<DateTime<Utc>>,
     #[serde(default)]
     unacknowledged_since: Option<DateTime<Utc>>,
+    #[serde(default)]
+    delivered_at: Option<DateTime<Utc>>,
 }
 
 #[derive(Deserialize)]
@@ -638,6 +643,7 @@ impl SensorContext {
                         a.unacknowledged_since,
                         "active_alerts.unacknowledged_since",
                     )?,
+                    delivered_at: opt_ts(a.delivered_at, "active_alerts.delivered_at")?,
                 },
             );
         }

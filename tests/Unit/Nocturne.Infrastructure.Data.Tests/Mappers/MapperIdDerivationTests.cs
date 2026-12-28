@@ -66,7 +66,7 @@ public class MapperIdDerivationTests
 
         FoodMapper.ToEntity(new Food { Id = id }).OriginalId.Should().Be(expected);
         SettingsMapper.ToEntity(new Settings { Id = id }).OriginalId.Should().Be(expected);
-        BodyWeightMapper.ToEntity(new BodyWeight { Id = id }).OriginalId.Should().Be(expected);
+        BodyWeightMapper.ToEntity(new BodyWeight { Id = id, WeightKg = 70 }).OriginalId.Should().Be(expected);
         FluidIntakeMapper.ToEntity(new FluidIntake { Id = id }).OriginalId.Should().Be(expected);
         HeartRateMapper.ToEntity(new HeartRate { Id = id }).OriginalId.Should().Be(expected);
         StepCountMapper.ToEntity(new StepCount { Id = id }).OriginalId.Should().Be(expected);

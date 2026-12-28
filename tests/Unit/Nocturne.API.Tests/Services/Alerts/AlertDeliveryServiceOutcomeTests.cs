@@ -167,7 +167,10 @@ public class AlertDeliveryServiceOutcomeTests : IDisposable
             db.Subjects.Add(new SubjectEntity { Id = subjectId, Name = "Member" });
         db.TenantMembers.Add(new TenantMemberEntity
         {
-            Id = Guid.NewGuid(), TenantId = tenantId, SubjectId = subjectId, DirectPermissions = permissions ?? ["*"],
+            Id = Guid.NewGuid(),
+            TenantId = tenantId,
+            SubjectId = subjectId,
+            DirectPermissions = permissions ?? ["*"],
         });
         await db.SaveChangesAsync();
     }
@@ -615,7 +618,7 @@ public class AlertDeliveryServiceOutcomeTests : IDisposable
     {
         var deliveryId = await SeedWhatsAppDeliveryAsync("delivered", "wamid.1");
 
-        await CreateService().MarkSentMessageFailedAsync(deliveryId, "wamid.1", "the window is closed", CancellationToken.None);
+        await CreateService().MarkSentMessageFailedAsync(deliveryId, "wamid.1", "the window is closed", ChatSendFailure.Refused, CancellationToken.None);
 
         await using var read = await _factory.CreateDbContextAsync();
         var row = await read.AlertDeliveries.SingleAsync(d => d.Id == deliveryId);
@@ -631,7 +634,7 @@ public class AlertDeliveryServiceOutcomeTests : IDisposable
         var deliveryId = await SeedWhatsAppDeliveryAsync("delivered", "wamid.1");
         var error = new string('e', ColumnLengths.AlertDelivery.LastError + 1);
 
-        await CreateService().MarkSentMessageFailedAsync(deliveryId, "wamid.1", error, CancellationToken.None);
+        await CreateService().MarkSentMessageFailedAsync(deliveryId, "wamid.1", error, ChatSendFailure.Refused, CancellationToken.None);
 
         await using var read = await _factory.CreateDbContextAsync();
         (await read.AlertDeliveries.SingleAsync(d => d.Id == deliveryId)).LastError
@@ -645,7 +648,7 @@ public class AlertDeliveryServiceOutcomeTests : IDisposable
         var cap = ColumnLengths.AlertDelivery.LastError;
         var error = new string('e', cap - 1) + char.ConvertFromUtf32(0x1F600) + "tail";
 
-        await CreateService().MarkSentMessageFailedAsync(deliveryId, "wamid.1", error, CancellationToken.None);
+        await CreateService().MarkSentMessageFailedAsync(deliveryId, "wamid.1", error, ChatSendFailure.Refused, CancellationToken.None);
 
         await using var read = await _factory.CreateDbContextAsync();
         (await read.AlertDeliveries.SingleAsync(d => d.Id == deliveryId)).LastError
@@ -659,7 +662,7 @@ public class AlertDeliveryServiceOutcomeTests : IDisposable
         var failed = await SeedWhatsAppDeliveryAsync("pending", null);
         var service = CreateService();
 
-        await service.MarkSentMessageFailedAsync(failed, "wamid.1", "the window is closed", CancellationToken.None);
+        await service.MarkSentMessageFailedAsync(failed, "wamid.1", "the window is closed", ChatSendFailure.Refused, CancellationToken.None);
         await service.MarkDeliveredAsync(failed, "wamid.1", null, CancellationToken.None);
 
         await using var read = await _factory.CreateDbContextAsync();
@@ -693,7 +696,7 @@ public class AlertDeliveryServiceOutcomeTests : IDisposable
     {
         var deliveryId = await SeedWhatsAppDeliveryAsync(before, null);
 
-        await CreateService().MarkFailedAsync(deliveryId, "the web app stopped", CancellationToken.None);
+        await CreateService().MarkFailedAsync(deliveryId, "the web app stopped", ChatSendFailure.Refused, CancellationToken.None);
 
         await using var read = await _factory.CreateDbContextAsync();
         var row = await read.AlertDeliveries.SingleAsync(d => d.Id == deliveryId);
@@ -709,9 +712,14 @@ public class AlertDeliveryServiceOutcomeTests : IDisposable
         await using var db = await _factory.CreateDbContextAsync();
         db.AlertDeliveries.Add(new AlertDeliveryEntity
         {
-            Id = deliveryId, TenantId = Tenant, AlertInstanceId = instanceId,
-            ChannelType = ChannelType.WhatsAppDm, Destination = "61400000000", Payload = "{}",
-            Status = status, LastError = status == "failed" ? "a failure" : null,
+            Id = deliveryId,
+            TenantId = Tenant,
+            AlertInstanceId = instanceId,
+            ChannelType = ChannelType.WhatsAppDm,
+            Destination = "61400000000",
+            Payload = "{}",
+            Status = status,
+            LastError = status == "failed" ? "a failure" : null,
             PlatformMessageId = platformMessageId,
             CreatedAt = DateTime.UtcNow,
         });

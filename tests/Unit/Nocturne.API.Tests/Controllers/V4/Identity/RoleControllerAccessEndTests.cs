@@ -29,7 +29,7 @@ namespace Nocturne.API.Tests.Controllers.V4.Identity;
 /// <summary>
 /// A caller whose own access ends on a date may change or delete only a role that no member
 /// outlasting them holds, a caller limited to the last 24 hours only one that no member with full
-/// history holds, and an edit of a role the Public member holds drops the cached public access.
+/// history holds, and a change of any role drops the cached public access.
 /// </summary>
 public sealed class RoleControllerAccessEndTests : IDisposable
 {
@@ -138,7 +138,7 @@ public sealed class RoleControllerAccessEndTests : IDisposable
         return new RoleController(
             new TenantRoleService(
                 new TenantMembershipRepository(_dbContext.AsFactory(), AccountLinkRoutes.Off), new FakeTimeProvider(Now), _invites.Object,
-                new Nocturne.Infrastructure.Data.Repositories.TeamRepository(_dbContext.AsFactory()), _dbContext.AsFactory(), new Nocturne.API.Services.Auth.GrantRevocationService(new Nocturne.API.Services.Auth.GuestSessionCacheService(new Microsoft.Extensions.Caching.Memory.MemoryCache(new Microsoft.Extensions.Caching.Memory.MemoryCacheOptions())), new Microsoft.Extensions.Caching.Memory.MemoryCache(new Microsoft.Extensions.Caching.Memory.MemoryCacheOptions()))),
+                new Nocturne.Infrastructure.Data.Repositories.TeamRepository(_dbContext.AsFactory()), _dbContext.AsFactory(), new GrantRevocationService(new GuestSessionCacheService(_cache), _cache)),
             tenantAccessor)
         {
             ControllerContext = new ControllerContext { HttpContext = httpContext },
@@ -150,12 +150,8 @@ public sealed class RoleControllerAccessEndTests : IDisposable
         new TenantMembershipRepository(_dbContext.AsFactory(), AccountLinkRoutes.Off),
         NullLogger<PublicAccessCacheService>.Instance);
 
-    private async Task<PublicAccessCacheService> PrimedPublicAccessAsync()
-    {
-        var access = PublicAccess();
-        (await access.GetPublicAccessAsync(_tenantId)).Should().NotBeNull();
-        return access;
-    }
+    private async Task PrimePublicAccessAsync() =>
+        (await PublicAccess().GetPublicAccessAsync(_tenantId)).Should().NotBeNull();
 
     private bool PublicAccessIsCached() => _cache.TryGetValue($"public-permissions:{_tenantId}", out _);
 
@@ -176,10 +172,10 @@ public sealed class RoleControllerAccessEndTests : IDisposable
             .Which.Detail.Should().Be(detail);
     }
 
-    private Task<IActionResult> ChangeAsync(RoleController controller, string action, Guid roleId, PublicAccessCacheService access) =>
+    private Task<IActionResult> ChangeAsync(RoleController controller, string action, Guid roleId) =>
         action == "update"
-            ? controller.UpdateRole(roleId, Edit(roleId), access, CancellationToken.None)
-            : controller.DeleteRole(roleId, access, CancellationToken.None);
+            ? controller.UpdateRole(roleId, Edit(roleId), CancellationToken.None)
+            : controller.DeleteRole(roleId, CancellationToken.None);
 
     [Theory]
     [InlineData("update", true)]
@@ -189,10 +185,10 @@ public sealed class RoleControllerAccessEndTests : IDisposable
     public async Task ChangingARole_byACallerWhoseAccessEnds_isRefusedWhenAMemberWhoOutlastsThemHoldsIt(string action, bool heldByPublic)
     {
         var roleId = heldByPublic ? _heldByPublic : _heldByLongerMember;
-        var access = await PrimedPublicAccessAsync();
+        await PrimePublicAccessAsync();
         var before = await RoleStateAsync(roleId);
 
-        var result = await ChangeAsync(BuildController(CallerEnd), action, roleId, access);
+        var result = await ChangeAsync(BuildController(CallerEnd), action, roleId);
 
         ShouldRefuse(result);
         (await RoleStateAsync(roleId)).Should().Be(before, "a refusal writes nothing");
@@ -206,7 +202,7 @@ public sealed class RoleControllerAccessEndTests : IDisposable
     {
         var before = await RoleStateAsync(_invitedPast);
 
-        var result = await ChangeAsync(BuildController(CallerEnd), action, _invitedPast, PublicAccess());
+        var result = await ChangeAsync(BuildController(CallerEnd), action, _invitedPast);
 
         ShouldRefuse(result, HttpContextExtensions.RoleInvitedPastCallerDetail);
         (await RoleStateAsync(_invitedPast)).Should().Be(before, "a refusal writes nothing");
@@ -222,13 +218,13 @@ public sealed class RoleControllerAccessEndTests : IDisposable
         var roleId = withinReach ? _invitedWithin : _invitedPastButRevoked;
         var before = await RoleStateAsync(roleId);
 
-        var result = await ChangeAsync(BuildController(CallerEnd), action, roleId, PublicAccess());
+        var result = await ChangeAsync(BuildController(CallerEnd), action, roleId);
 
         result.Should().BeAssignableTo<IStatusCodeActionResult>().Which.StatusCode.Should().BeInRange(200, 204);
         (await RoleStateAsync(roleId)).Should().NotBe(before);
 
         var before2 = await RoleStateAsync(_invitedPast);
-        var open = await ChangeAsync(BuildController(null), action, _invitedPast, PublicAccess());
+        var open = await ChangeAsync(BuildController(null), action, _invitedPast);
         open.Should().BeAssignableTo<IStatusCodeActionResult>().Which.StatusCode.Should().BeInRange(200, 204);
         (await RoleStateAsync(_invitedPast)).Should().NotBe(before2);
     }
@@ -243,7 +239,7 @@ public sealed class RoleControllerAccessEndTests : IDisposable
         var roleId = held == "shorter" ? _heldByShorterMember : _heldByNobody;
         var before = await RoleStateAsync(roleId);
 
-        var result = await ChangeAsync(BuildController(CallerEnd), action, roleId, PublicAccess());
+        var result = await ChangeAsync(BuildController(CallerEnd), action, roleId);
 
         result.Should().BeAssignableTo<IStatusCodeActionResult>().Which.StatusCode.Should().BeInRange(200, 204);
         (await RoleStateAsync(roleId)).Should().NotBe(before);
@@ -256,7 +252,7 @@ public sealed class RoleControllerAccessEndTests : IDisposable
     {
         var before = await RoleStateAsync(_heldByLongerMember);
 
-        var result = await ChangeAsync(BuildController(null), action, _heldByLongerMember, PublicAccess());
+        var result = await ChangeAsync(BuildController(null), action, _heldByLongerMember);
 
         result.Should().BeAssignableTo<IStatusCodeActionResult>().Which.StatusCode.Should().BeInRange(200, 204);
         (await RoleStateAsync(_heldByLongerMember)).Should().NotBe(before);
@@ -299,24 +295,25 @@ public sealed class RoleControllerAccessEndTests : IDisposable
     [InlineData("delete")]
     public async Task ChangingARoleThePublicMemberHolds_evictsThePublicAccessCache(string action)
     {
-        var access = await PrimedPublicAccessAsync();
+        await PrimePublicAccessAsync();
 
-        var result = await ChangeAsync(BuildController(null), action, _heldByPublic, access);
+        var result = await ChangeAsync(BuildController(null), action, _heldByPublic);
 
         result.Should().BeAssignableTo<IStatusCodeActionResult>().Which.StatusCode.Should().BeInRange(200, 204);
         PublicAccessIsCached().Should().BeFalse();
     }
 
-    [Fact]
-    public async Task UpdatingARoleThePublicMemberDoesNotHold_leavesThePublicAccessCache()
+    [Theory]
+    [InlineData("update")]
+    [InlineData("delete")]
+    public async Task ChangingARoleThePublicMemberDoesNotHoldWhenItIsRead_evictsThePublicAccessCache(string action)
     {
-        var access = await PrimedPublicAccessAsync();
+        await PrimePublicAccessAsync();
 
-        var result = await BuildController(null).UpdateRole(
-            _heldByLongerMember, Edit(_heldByLongerMember), access, CancellationToken.None);
+        var result = await ChangeAsync(BuildController(null), action, _heldByLongerMember);
 
-        result.Should().BeOfType<OkObjectResult>();
-        PublicAccessIsCached().Should().BeTrue();
+        result.Should().BeAssignableTo<IStatusCodeActionResult>().Which.StatusCode.Should().BeInRange(200, 204);
+        PublicAccessIsCached().Should().BeFalse("the share can be given the role until the change commits");
     }
 
     private RoleController BuildMixedController(GrantCeiling? ceiling)
@@ -333,7 +330,7 @@ public sealed class RoleControllerAccessEndTests : IDisposable
 
         var created = await controller.CreateRole(new CreateRoleRequest("Helpers", null, [Scope.GlucoseRead]), CancellationToken.None);
         var updated = await controller.UpdateRole(
-            _heldByNobody, new UpdateRoleRequest("Helpers", null, [Scope.GlucoseRead, Scope.TreatmentsRead]), PublicAccess(), CancellationToken.None);
+            _heldByNobody, new UpdateRoleRequest("Helpers", null, [Scope.GlucoseRead, Scope.TreatmentsRead]), CancellationToken.None);
 
         ShouldRefuse(created, "Cannot grant 'glucose.read' because the caller does not hold it.");
         ShouldRefuse(updated, "Cannot grant 'treatments.read' because the caller does not hold it.");
@@ -357,9 +354,9 @@ public sealed class RoleControllerAccessEndTests : IDisposable
         var roleId = await RoleAboveTheCallerAsync();
         var before = await RoleStateAsync(roleId);
 
-        ShouldRefuse(await ChangeAsync(BuildController(null), "delete", roleId, PublicAccess()), HttpContextExtensions.RoleHoldsMoreDetail);
+        ShouldRefuse(await ChangeAsync(BuildController(null), "delete", roleId), HttpContextExtensions.RoleHoldsMoreDetail);
         ShouldRefuse(
-            await ChangeAsync(BuildController(null), "update", roleId, PublicAccess()), HttpContextExtensions.UngrantablePermissionRemovalDetail);
+            await ChangeAsync(BuildController(null), "update", roleId), HttpContextExtensions.UngrantablePermissionRemovalDetail);
 
         (await RoleStateAsync(roleId)).Should().Be(before, "a refusal writes nothing");
     }
@@ -370,7 +367,7 @@ public sealed class RoleControllerAccessEndTests : IDisposable
         var roleId = await RoleAboveTheCallerAsync();
 
         var result = await BuildController(null).UpdateRole(
-            roleId, new UpdateRoleRequest("Auditors", null, [Scope.AuditManage]), PublicAccess(), CancellationToken.None);
+            roleId, new UpdateRoleRequest("Auditors", null, [Scope.AuditManage]), CancellationToken.None);
 
         result.Should().BeOfType<OkObjectResult>();
         (await RoleStateAsync(roleId)).Should().Be("Auditors|" + Scope.AuditManage);
@@ -394,7 +391,7 @@ public sealed class RoleControllerAccessEndTests : IDisposable
         var controller = BuildMixedController(new GrantCeiling(new HashSet<string> { Scope.RolesManage, Scope.GlucoseRead }, CallerEnd, false));
         var before = await RoleStateAsync(_heldByLongerMember);
 
-        ShouldRefuse(await ChangeAsync(controller, "update", _heldByLongerMember, PublicAccess()));
+        ShouldRefuse(await ChangeAsync(controller, "update", _heldByLongerMember));
         (await RoleStateAsync(_heldByLongerMember)).Should().Be(before);
     }
 
@@ -429,7 +426,7 @@ public sealed class RoleControllerAccessEndTests : IDisposable
         var roleId = held switch { "member" => _heldByLongerMember, "public" => _heldByPublic, _ => _invitedPast };
         var before = await RoleStateAsync(roleId);
 
-        ShouldRefuse(await ChangeAsync(BuildLimitedController(), action, roleId, PublicAccess()), detail);
+        ShouldRefuse(await ChangeAsync(BuildLimitedController(), action, roleId), detail);
 
         (await RoleStateAsync(roleId)).Should().Be(before, "a refusal writes nothing");
     }
@@ -451,7 +448,7 @@ public sealed class RoleControllerAccessEndTests : IDisposable
         var roleId = held switch { "public-link-off" => _heldByPublic, "limited-member" => _heldByShorterMember, "limited-invite" => _invitedWithin, _ => _heldByNobody };
         var before = await RoleStateAsync(roleId);
 
-        var result = await ChangeAsync(BuildLimitedController(), action, roleId, PublicAccess());
+        var result = await ChangeAsync(BuildLimitedController(), action, roleId);
 
         result.Should().BeAssignableTo<IStatusCodeActionResult>().Which.StatusCode.Should().BeInRange(200, 204);
         (await RoleStateAsync(roleId)).Should().NotBe(before);
@@ -495,8 +492,8 @@ public sealed class RoleControllerAccessEndTests : IDisposable
 
         GrantCeilingAssertions.ShouldRefuseAsAccessFromTeam(
             await controller.CreateRole(new CreateRoleRequest("Helpers", null, [Scope.GlucoseRead]), CancellationToken.None));
-        GrantCeilingAssertions.ShouldRefuseAsAccessFromTeam(await ChangeAsync(controller, "update", _heldByNobody, PublicAccess()));
-        GrantCeilingAssertions.ShouldRefuseAsAccessFromTeam(await ChangeAsync(controller, "delete", _heldByNobody, PublicAccess()));
+        GrantCeilingAssertions.ShouldRefuseAsAccessFromTeam(await ChangeAsync(controller, "update", _heldByNobody));
+        GrantCeilingAssertions.ShouldRefuseAsAccessFromTeam(await ChangeAsync(controller, "delete", _heldByNobody));
         (await RoleStateAsync(_heldByNobody)).Should().Be(before);
 
         var roles = (await controller.GetRoles(new TenantMembershipRepository(_dbContext.AsFactory(), AccountLinkRoutes.Off), TimeProvider.System, CancellationToken.None))

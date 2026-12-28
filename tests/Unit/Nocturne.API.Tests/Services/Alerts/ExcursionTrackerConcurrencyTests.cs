@@ -174,6 +174,9 @@ public class ExcursionTrackerConcurrencyTests
             return Task.CompletedTask;
         }
 
+        public Task RecordHoldBacksAsync(
+            Guid alertRuleId, IReadOnlyCollection<Guid> heldBackBy, DateTime at, CancellationToken ct = default) => Task.CompletedTask;
+
         public Task SetHysteresisStartedAsync(
             Guid excursionId, DateTime hysteresisStartedAt, CancellationToken ct = default)
         {

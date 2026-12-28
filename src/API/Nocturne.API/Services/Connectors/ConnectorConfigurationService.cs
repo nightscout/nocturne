@@ -1,5 +1,6 @@
 using System.Reflection;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Nocturne.API.Hubs;
 using Nocturne.Connectors.Core.Extensions;
 using Nocturne.Connectors.Core.Interfaces;
@@ -128,6 +129,7 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
         LastSuccessfulSync = entity.LastSuccessfulSync,
         LastErrorMessage = entity.LastErrorMessage,
         LastErrorReason = entity.LastErrorReason,
+        LastErrorRead = entity.LastErrorRead,
         LastErrorAt = entity.LastErrorAt,
         IsHealthy = entity.IsHealthy
     };
@@ -561,6 +563,13 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
         (await StoredConfigurationAsync(connectorName, ct))?.HistoryReach();
 
     /// <inheritdoc />
+    public async Task<bool> NoProfileCameAsync(string connectorName, CancellationToken ct = default) =>
+        await _configurations.GetVendorStateAsync(connectorName, ConnectorVendorStateKeys.ProfileCame, ct) is JsonValue stored
+        && stored.TryGetValue<bool>(out var came)
+        && !came
+        && (await StoredConfigurationAsync(connectorName, ct))?.IsDataTypeEnabled(SyncDataType.Profiles) == true;
+
+    /// <inheritdoc />
     public async Task<IReadOnlyList<ConnectorTimelineReader>> GetTimelineReadersAsync(DateTime now, CancellationToken ct = default)
     {
         var readers = new List<ConnectorTimelineReader>();
@@ -947,6 +956,7 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
             LastSuccessfulSync = config.LastSuccessfulSync,
             LastErrorMessage = config.LastErrorMessage,
             LastErrorReason = config.LastErrorReason,
+            LastErrorRead = config.LastErrorRead,
             LastErrorAt = config.LastErrorAt,
             IsHealthy = config.IsHealthy
         };
@@ -965,6 +975,7 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
         DateTime? lastSuccessfulSync = null,
         string? lastErrorMessage = null,
         ConnectorSyncReason? lastErrorReason = null,
+        ConnectorFailedRead? lastErrorRead = null,
         DateTime? lastErrorAt = null,
         bool? isHealthy = null,
         CancellationToken ct = default
@@ -979,6 +990,7 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
                 LastErrorMessage: lastErrorMessage,
                 ClearLastErrorMessage: clearsError || lastErrorMessage == string.Empty,
                 LastErrorReason: lastErrorReason,
+                LastErrorRead: lastErrorRead,
                 ClearLastErrorReason: clearsError || (lastErrorReason is null && lastErrorMessage == string.Empty),
                 LastErrorAt: lastErrorAt,
                 ClearLastErrorAt: lastErrorAt == DateTime.MinValue,

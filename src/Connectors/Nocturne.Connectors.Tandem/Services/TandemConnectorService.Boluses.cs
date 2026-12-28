@@ -46,12 +46,15 @@ public partial class TandemConnectorService
         var read = await FetchEventsAsync(
             region, pumperId, device.AssignmentId, [(day, day)], BolusEventIds, config, session, cancellationToken,
             filterOnClient: true);
-        return read with { Events = [.. read.Events.Where(e => TandemBolusMapper.BolusOf(e) is { } bolus && held.Contains(bolus))] };
+        return read with { Events = Held(read.Events), Untimed = Held(read.Untimed) };
+
+        List<TandemPumpEvent> Held(List<TandemPumpEvent> read) =>
+            [.. read.Where(e => TandemBolusMapper.BolusOf(e) is { } bolus && held.Contains(bolus))];
     }
 
     /// <summary><paramref name="records"/> with the boluses of <paramref name="events"/> put together with the <paramref name="held"/> events.</summary>
     private TandemRecords WithHeldBoluses(
-        TandemRecords records, TandemPumpKey pump, IReadOnlyList<TandemPumpEvent> events, FetchedEvents? held,
+        TandemRecords records, TandemPumpKey pump, IEnumerable<TandemPumpEvent> events, FetchedEvents? held,
         TandemPumpClock clock, DateTime now)
     {
         if (held is null)
@@ -61,7 +64,7 @@ public partial class TandemConnectorService
         DropEventsAhead(earlier, clock, now);
         return records with
         {
-            Boluses = new TandemBolusMapper(_logger, clock, pump).Map([.. earlier, .. events.Where(IsBolus)]),
+            Boluses = new TandemBolusMapper(_logger, clock, pump).Map([.. earlier, .. held.Untimed, .. events.Where(IsBolus)]),
         };
     }
 
@@ -97,6 +100,25 @@ public partial class TandemConnectorService
         }
 
         return settled;
+    }
+
+    /// <summary>
+    /// <paramref name="doses"/> without the end of each extended part, of <paramref name="endsAlone"/>, whose stored bolus
+    /// has that part: as it was programmed, or with this very end. A row of the immediate part alone lacks it.
+    /// </summary>
+    private async Task<List<FeedRecord>> WithoutStoredEndsAsync(
+        List<FeedRecord> doses, IReadOnlyDictionary<string, string> endsAlone, CancellationToken cancellationToken)
+    {
+        var ids = doses.Where(dose => dose.IsUnread && endsAlone.ContainsKey(dose.Key)).Select(dose => dose.Key).ToList();
+        if (ids.Count == 0 || Publisher is not { IsAvailable: true } publisher)
+            return doses;
+
+        var stored = await publisher.Treatments.GetStoredBolusesAsync(ConnectorSource, ids, cancellationToken);
+        return
+        [
+            .. doses.Where(dose => !dose.IsUnread || !endsAlone.TryGetValue(dose.Key, out var end)
+                || !stored.TryGetValue(dose.Key, out var row) || (row.Delivered is not null && !EventsOf(row).Contains(end))),
+        ];
     }
 
     private static HashSet<string> EventsOf(Bolus bolus) =>

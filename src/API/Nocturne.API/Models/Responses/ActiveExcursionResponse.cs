@@ -78,6 +78,12 @@ public class ActiveExcursionResponse
     public DateTime? SilencedAt { get; set; }
 
     /// <summary>
+    /// Whether Do Not Disturb holds back its next send, which goes out once Do Not Disturb ends if the alert
+    /// still stands and nobody answered it.
+    /// </summary>
+    public bool HeldByDoNotDisturb { get; set; }
+
+    /// <summary>
     /// What each true forecast and loop condition of the rule, and each true glucose condition whose limit
     /// names a fact, met its comparison with when the alert started. Null when there is none, or the caller
     /// cannot read those values.
@@ -119,7 +125,7 @@ public class ActiveInstanceResponse
     public Guid Id { get; set; }
     public string Status { get; set; } = string.Empty;
     public DateTime TriggeredAt { get; set; }
-    /// <summary>One of <c>"dnd"</c> when delivery was suppressed at fire time, otherwise null.</summary>
+    /// <summary>The Do Not Disturb scope that holds back a send (<c>dnd:lows</c>, <c>dnd:highs</c>, <c>dnd:all</c>), otherwise null.</summary>
     public string? SuppressionReason { get; set; }
 
     /// <summary>

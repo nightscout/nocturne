@@ -129,4 +129,89 @@ public class UploadedRestTests
         UploadedRest.LostBy(edited, Uploaded("""{"madeUp":1}""")).Should().BeEmpty();
         UploadedRest.LostBy(new Treatment(), Uploaded("""{"madeUp":1}""")).Should().ContainSingle();
     }
+
+    private static Treatment Combo(double? insulin = 2) =>
+        new() { EventType = "Combo Bolus", Insulin = insulin, Duration = 45.4, EnteredInsulin = 5, SplitNow = 40, SplitExt = 60, Relative = 1.5 };
+
+    private static object?[] ComboOf(Treatment t) => [t.DurationOnWire, t.EnteredInsulin, t.SplitNow, t.SplitExt, t.SetRelative];
+
+    [Fact]
+    public void AnEditOfARecordThatKeepsNone_TakesTheDurationAndSplitOfTheDocumentItReplaces()
+    {
+        var edit = new Treatment { EventType = "Combo Bolus", Insulin = 3, DurationIsNotKept = true, SplitNow = 50 };
+
+        UploadedRest.TakeLost(edit, Combo());
+
+        ComboOf(edit).Should().Equal(45.4, 5d, 50d, 60d, 1.5);
+        edit.Insulin.Should().Be(3);
+    }
+
+    /// <summary>The document says nothing of a dose of another type, or of carbs whose bolus went.</summary>
+    [Theory]
+    [InlineData("Correction Bolus", 3d)]
+    [InlineData("Combo Bolus", null)]
+    public void ADocumentOfAnotherDose_GivesNothing(string eventType, double? insulin)
+    {
+        var edit = new Treatment { EventType = eventType, Insulin = insulin, DurationIsNotKept = true };
+
+        UploadedRest.TakeLost(edit, Combo());
+
+        ComboOf(edit).Should().Equal(0d, null, null, null, null);
+    }
+
+    [Theory]
+    [InlineData(45.4, 45.4)]
+    [InlineData(45, 45)]
+    [InlineData(0, 0)]
+    public void AKnownDuration_IsServedToTheFractionOnlyWhereTheDocumentHasTheSame(double known, double sent)
+    {
+        var edit = new Treatment { EventType = "Combo Bolus", Insulin = 2, Duration = known, KeepsUploadedRest = true };
+
+        UploadedRest.TakeLost(edit, Combo());
+
+        ComboOf(edit).Should().Equal(sent, null, null, null, null);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void TheFlagOfAnAnnouncement_IsKept_AndServedOnlyFromTheRecordThatHoldsIt(bool flag)
+    {
+        var uploaded = new Treatment { EventType = "Site Change", IsAnnouncement = flag };
+        var holds = UploadedRest.Keep(null, uploaded, []);
+        var other = UploadedRest.Keep(null, uploaded, []);
+        UploadedRest.LeaveAnnouncementToAnother(other);
+
+        Served(holds).IsAnnouncement.Should().Be(flag);
+        Served(other).IsAnnouncement.Should().BeNull();
+
+        static Treatment Served(Dictionary<string, object?>? record)
+        {
+            var treatment = new Treatment();
+            UploadedRest.Restore(treatment, Persisted(record));
+            treatment.AdditionalProperties.Should().BeNullOrEmpty("the model has the field");
+            return treatment;
+        }
+    }
+
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, null)]
+    public void AnEditTakesTheFlagOfTheDocumentItReplaces_UnlessItsRecordWouldHaveIt(bool keeps, bool? taken)
+    {
+        var edit = new Treatment { EventType = "Site Change", KeepsUploadedRest = keeps };
+
+        UploadedRest.TakeLost(edit, new Treatment { EventType = "Site Change", IsAnnouncement = true });
+
+        edit.IsAnnouncement.Should().Be(taken);
+    }
+
+    [Fact]
+    public void AFlaggedTreatment_KeepsTheFingerprintItsRowsWereStoredWith()
+    {
+        var plain = new Treatment { EventType = "Site Change", Mills = 1_700_000_000_000 };
+        var flagged = new Treatment { EventType = "Site Change", Mills = 1_700_000_000_000, IsAnnouncement = true };
+
+        WriteBackFingerprint.Of(flagged).Should().Be(WriteBackFingerprint.Of(plain));
+    }
 }

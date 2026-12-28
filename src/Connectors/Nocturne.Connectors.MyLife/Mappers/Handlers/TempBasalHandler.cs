@@ -72,6 +72,12 @@ internal sealed class TempBasalHandler : IMyLifeStateSpanHandler
         return tempBasal;
     }
 
+    /// <summary>Whether the program gives a percentage and no rate, so that its rate is not one that could not be read.</summary>
+    internal static bool GivesAPercentageAlone(MyLifeEvent ev) =>
+        MyLifeMapperHelpers.ParseInfo(ev.InformationFromDevice) is var info
+        && !MyLifeMapperHelpers.IsSent(info, MyLifeJsonKeys.ValueInUperH)
+        && MyLifeMapperHelpers.TryGetInfoDouble(info, MyLifeJsonKeys.Percentage, out var named) && named >= 0;
+
     /// <summary>Whether the program gives a rate in U/h that can be read. A 0 % program gives none.</summary>
     internal static bool NamesARate(MyLifeEvent ev) =>
         MyLifeMapperHelpers.TryGetInfoDouble(

@@ -110,7 +110,7 @@ public class V4ExceptionTextPipelineTests : IClassFixture<GoldenFileWebAppFactor
     public async Task APredictionSourceWithNoForecastToGive_Is404WithAFixedDetail()
     {
         _predictions
-            .Setup(p => p.GetPredictionsAsync(It.IsAny<string?>(), It.IsAny<DateTimeOffset?>(), It.IsAny<CancellationToken>()))
+            .Setup(p => p.GetPredictionsAsync(It.IsAny<string?>(), It.IsAny<DateTimeOffset?>(), It.IsAny<Nocturne.Core.Models.V4.SensorGlucose?>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new NoForecastToGiveException("No glucose readings available for predictions"));
 
         var response = await _client.GetAsync("/api/v4/predictions");
@@ -126,7 +126,7 @@ public class V4ExceptionTextPipelineTests : IClassFixture<GoldenFileWebAppFactor
     {
         const string defect = "The profile could not be read, so there is no forecast.";
         _predictions
-            .Setup(p => p.GetPredictionsAsync(It.IsAny<string?>(), It.IsAny<DateTimeOffset?>(), It.IsAny<CancellationToken>()))
+            .Setup(p => p.GetPredictionsAsync(It.IsAny<string?>(), It.IsAny<DateTimeOffset?>(), It.IsAny<Nocturne.Core.Models.V4.SensorGlucose?>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new InvalidOperationException(defect));
 
         var response = await _client.GetAsync("/api/v4/predictions");

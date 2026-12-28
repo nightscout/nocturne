@@ -49,7 +49,7 @@ const {
         loopName: "Loop",
         eventualBG: 101,
       },
-      noInsulinActionTime: false,
+      iobMissingSettings: [],
       cobMissingSettings: [],
     },
     settings: { features: { trackerPills: { enabled: false } } },
@@ -131,6 +131,15 @@ describe("CurrentBGDisplay layout=nightscout", () => {
       expect(document.querySelector(".ns-bg-button")?.classList).toContain("text-glucose-high-text")
     );
     expect(page.getByText("High", { exact: true }).elements()).toHaveLength(0);
+  });
+
+  it("gives a stale reading no range color", async () => {
+    summary.current = { mills: now, sgv: 160, status: GlucoseStatus.High };
+    store.lastUpdated = now - 13 * 60 * 1000;
+    await render(CurrentBGDisplay, { layout: "nightscout" });
+
+    await expect.element(page.getByText("13 min ago")).toBeInTheDocument();
+    expect(document.querySelector(".ns-bg-button")?.className).not.toMatch(/text-glucose-/);
   });
 
   it("shows the Nightscout pills, the delta value first and the age as one text", async () => {

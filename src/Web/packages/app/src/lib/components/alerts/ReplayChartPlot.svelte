@@ -1,6 +1,8 @@
 <script lang="ts">
   import type { ComponentProps } from "svelte";
   import type { ChartDataView } from "@nocturne/charts";
+  import { page } from "$app/state";
+  import { basalMayBeHidden } from "#lib/components/dashboard/glucose-chart/chart-labels.svelte.js";
   import GlucoseChartShell from "#lib/components/dashboard/glucose-chart/GlucoseChartShell.svelte";
   import {
     GlucoseTrack,
@@ -52,7 +54,14 @@
   });
 </script>
 
-<GlucoseChartShell {engine} {legend} {heightClass} {padding} {onSelectionChange}>
+<GlucoseChartShell
+  basalHidden={basalMayBeHidden(page.data)}
+  {engine}
+  {legend}
+  {heightClass}
+  {padding}
+  {onSelectionChange}
+>
   {#snippet tracks()}
     <BasalTrack />
     <ThresholdRules />

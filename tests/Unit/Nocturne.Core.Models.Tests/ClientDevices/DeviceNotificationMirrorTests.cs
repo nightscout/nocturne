@@ -11,11 +11,11 @@ public class DeviceNotificationMirrorTests
         string type,
         NotificationUrgency urgency,
         NotificationCategory category) => new()
-    {
-        Type = type,
-        Urgency = urgency,
-        Category = category,
-    };
+        {
+            Type = type,
+            Urgency = urgency,
+            Category = category,
+        };
 
     [Fact]
     public void Qualifies_excludes_a_type_that_is_not_mirrored()
@@ -58,6 +58,24 @@ public class DeviceNotificationMirrorTests
         notification.Title = "A rule name";
         notification.Subtitle = key;
         DeviceNotificationMirror.Qualifies(notification, typeMirrored: true).Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(InAppNotificationType.AlertUnevaluable, true, false)]
+    [InlineData(InAppNotificationType.AlertHeld, true, false)]
+    [InlineData(InAppNotificationType.MembershipRequested, false, true)]
+    [InlineData(InAppNotificationType.ExternalApp, true, true)]
+    [InlineData(InAppNotificationType.ExternalOperator, true, true)]
+    [InlineData(InAppNotificationType.ApiKeyRotation, false, false)]
+    public void Qualifies_reads_a_key_only_in_a_field_that_no_person_wrote(InAppNotificationType type, bool title, bool subtitle)
+    {
+        var titled = Dto(type.ToWireString(), NotificationUrgency.Warn, NotificationCategory.Alert);
+        titled.Title = "review";
+        var subtitled = Dto(type.ToWireString(), NotificationUrgency.Warn, NotificationCategory.Alert);
+        subtitled.Subtitle = "review";
+
+        DeviceNotificationMirror.Qualifies(titled, typeMirrored: true).Should().Be(title);
+        DeviceNotificationMirror.Qualifies(subtitled, typeMirrored: true).Should().Be(subtitle);
     }
 
     [Theory]

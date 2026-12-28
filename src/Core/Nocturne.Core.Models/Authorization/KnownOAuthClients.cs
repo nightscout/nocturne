@@ -148,7 +148,7 @@ public static class KnownOAuthClients
         },
         new()
         {
-            SoftwareId = "dev.nocturne.prelude",
+            SoftwareId = PreludeSoftwareId,
             DisplayName = "Prelude",
             Homepage = "https://github.com/nightscout/prelude",
             LogoUri = "/logos/prelude.svg",
@@ -260,6 +260,9 @@ public static class KnownOAuthClients
             ],
         },
     };
+
+    /// <summary>The Prelude Android app, which evaluates alert rules itself.</summary>
+    public const string PreludeSoftwareId = "dev.nocturne.prelude";
 
     /// <summary>
     /// The well-known software_id used for follower (user-to-user sharing) grants.

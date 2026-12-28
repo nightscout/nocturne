@@ -1,6 +1,7 @@
 using FluentAssertions;
 using Nocturne.Connectors.CareLink.Mappers;
 using Nocturne.Connectors.CareLink.Models;
+using Nocturne.Connectors.Core.Models;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Models.V4;
 using Xunit;
@@ -558,6 +559,19 @@ public class CareLinkTreatmentMapperTests
     }
 
     [Fact]
+    public void MapBoluses_TwoWithNoIdAtTheSameSecond_KeepKeysOfTheirOwn()
+    {
+        CareLinkMarker Marker(double units, string activation) => new()
+        {
+            Type = "INSULIN", DateTime = "2026-06-10T11:59:25", BolusType = "FAST", ActivationType = activation,
+            ProgrammedFastAmount = units, DeliveredFastAmount = units,
+        };
+
+        CareLinkTreatmentMapper.MapBoluses(Data(Marker(0.3, "AUTOCORRECTION"), Marker(2, "MANUAL")), NoOffset)
+            .Select(bolus => bolus.SyncIdentifier).Should().HaveCount(2).And.OnlyHaveUniqueItems();
+    }
+
+    [Fact]
     public void TempBasals_AreKeyedOnTheirStart_WhateverTheMarkerIdIndexOrNextMarker()
     {
         var alone = Data(
@@ -615,16 +629,70 @@ public class CareLinkTreatmentMapperTests
     }
 
     [Fact]
-    public void MapBoluses_LeavesOutOnlyTheMarker_WhoseTimeDoesNotRead()
+    public void MapBoluses_LeavesOutOnlyTheMarker_ThatHasNoReadableTimeOrNoInsulin()
     {
         CareLinkMarker Marker(long id, string? time) => new()
         {
-            Type = "INSULIN", DateTime = time, Id = id, BolusType = "FAST", ProgrammedFastAmount = id, DeliveredFastAmount = id,
+            Type = "INSULIN",
+            DateTime = time,
+            Id = id,
+            BolusType = "FAST",
+            ProgrammedFastAmount = id,
+            DeliveredFastAmount = id,
         };
 
         CareLinkTreatmentMapper.MapBoluses(
-                Data(Marker(1, "2026-06-10T11:00:00"), Marker(2, "no time"), Marker(3, "2026-06-10T11:30:00")), NoOffset)
+                Data(Marker(1, "2026-06-10T11:00:00"), Marker(2, "no time"), Marker(0, "2026-06-10T11:15:00"),
+                    Marker(3, "2026-06-10T11:30:00")), NoOffset)
             .Select(bolus => bolus.Insulin).Should().Equal(1, 3);
+    }
+
+    [Fact]
+    public void MapCarbIntakes_LeavesOutOnlyTheMeal_ThatHasNoReadableTimeOrNoAmount()
+    {
+        CareLinkMarker Meal(double? amount, string time) => new() { Type = "MEAL", DateTime = time, Amount = amount };
+
+        CareLinkTreatmentMapper.MapCarbIntakes(
+                Data(Meal(null, "2026-06-10T11:00:00"), Meal(20, "no time"), Meal(1, "2026-06-10T11:30:00")), NoOffset)
+            .Select(meal => meal.Carbs).Should().Equal(1);
+    }
+
+    [Fact]
+    public void MapTempBasals_LeavesOutOnlyTheDelivery_ThatHasNoReadableTimeOrNoAmount()
+    {
+        CareLinkMarker Delivery(double? amount, string time) => new() { Type = "AUTO_BASAL_DELIVERY", DateTime = time, BolusAmount = amount };
+
+        CareLinkTreatmentMapper.MapTempBasals(
+                Data(Delivery(0.2, "no time"), Delivery(null, "2026-06-10T11:00:00"), Delivery(0.1, "2026-06-10T11:05:00")), NoOffset)
+            .Should().ContainSingle().Which.StartTimestamp.Should().Be(new DateTime(2026, 6, 10, 11, 5, 0, DateTimeKind.Utc));
+    }
+
+    [Fact]
+    public void MapTempBasals_EndsADelivery_OnlyAtAnotherDelivery()
+    {
+        var first = CareLinkTreatmentMapper.MapTempBasals(
+            Data(
+                new CareLinkMarker { Type = "AUTO_BASAL_DELIVERY", DateTime = "2026-06-10T11:00:00", BolusAmount = 0.3 },
+                new CareLinkMarker { Type = "MEAL", DateTime = "2026-06-10T11:01:00", Amount = 40 },
+                new CareLinkMarker { Type = "AUTO_BASAL_DELIVERY", DateTime = "2026-06-10T11:04:00", BolusAmount = 0.1 }), NoOffset)[0];
+
+        first.EndTimestamp.Should().Be(new DateTime(2026, 6, 10, 11, 4, 0, DateTimeKind.Utc));
+        first.Rate.Should().BeApproximately(4.5, 1e-9);
+    }
+
+    [Theory]
+    [InlineData("2026-06-10T11:01:30", 2.0)]
+    [InlineData("2026-06-10T11:00:00", null)]
+    public void MapTempBasals_GivesAFiniteRate_HoweverCloseTheNextDeliveryIs(string next, double? expected)
+    {
+        var first = CareLinkTreatmentMapper.MapTempBasals(
+            Data(
+                new CareLinkMarker { Type = "AUTO_BASAL_DELIVERY", DateTime = "2026-06-10T11:00:00", BolusAmount = 0.05 },
+                new CareLinkMarker { Type = "AUTO_BASAL_DELIVERY", DateTime = next, BolusAmount = 0.1 }), NoOffset)[0];
+
+        double.IsFinite(first.Rate!.Value).Should().BeTrue();
+        if (expected is { } rate)
+            first.Rate.Should().BeApproximately(rate, 1e-9);
     }
 
     [Fact]
@@ -639,5 +707,32 @@ public class CareLinkTreatmentMapperTests
         basals.Select(basal => basal.Rate!.Value).Should().BeEquivalentTo(
             [1.5, 1.5, 1.2],
             options => options.WithStrictOrdering().Using<double>(rate => rate.Subject.Should().BeApproximately(rate.Expectation, 1e-9)).WhenTypeIs<double>());
+    }
+
+    [Theory]
+    [InlineData("someday", 2.0, true)]
+    [InlineData(null, 2.0, true)]
+    [InlineData("someday", null, true)]
+    [InlineData("someday", 0.0, false)]
+    [InlineData("2026-06-10T11:59:25", null, true)]
+    [InlineData("2026-06-10T11:59:25", 2.0, false)]
+    [InlineData("2026-06-10T11:59:25", 0.0, false)]
+    public void AMarkerWithNoAmountOrThatGaveInsulinAtNoTime_IsUnread(string? time, double? amount, bool isUnread)
+    {
+        var data = Data(
+            new CareLinkMarker { Type = "INSULIN", DateTime = time, Id = 1, BolusType = "NORMAL", DeliveredFastAmount = amount },
+            new CareLinkMarker { Type = "AUTO_BASAL_DELIVERY", DateTime = time, Id = 2, BolusAmount = amount });
+        List<FeedRecord> boluses = [], basals = [];
+
+        var mappedBoluses = CareLinkTreatmentMapper.MapBoluses(data, NoOffset, boluses);
+        var mappedBasals = CareLinkTreatmentMapper.MapTempBasals(data, NoOffset, basals);
+
+        boluses.Should().ContainSingle().Which.IsUnread.Should().Be(isUnread);
+        basals.Should().ContainSingle().Which.IsUnread.Should().Be(isUnread);
+        if (isUnread)
+        {
+            mappedBoluses.Should().BeEmpty();
+            mappedBasals.Should().BeEmpty();
+        }
     }
 }

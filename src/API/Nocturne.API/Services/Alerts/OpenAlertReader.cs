@@ -91,6 +91,7 @@ public class OpenAlertReader(
                 .Select(i => AlertSnooze.ActiveUntil(i.SnoozedUntil, now))
                 .Max(),
             SilencedAt = e.SilencedAt,
+            HeldByDoNotDisturb = e.Instances.Any(i => i.ResolvedAt == null && i.SuppressionReason != null),
             ActiveInstances = e.Instances
                 .Where(i => i.ResolvedAt == null)
                 .Select(i => new ActiveInstanceResponse

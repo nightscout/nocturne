@@ -28,6 +28,15 @@ internal static class ProjectionWindowReads
             .Setup(p => p.GetProjectedTreatmentsAsync(Accepted(when), It.IsAny<CancellationToken>()))
             .ReturnsAsync((LegacyTreatmentRange range, CancellationToken _) => serve(range));
 
+    /// <summary>Counts <paramref name="treatments"/> for each count that reads deleted rows as <paramref name="includeDeleted"/> says.</summary>
+    public static void SetupMatchingCount(
+        this Mock<IV4ToLegacyProjectionService> projection, IReadOnlyList<Treatment> treatments, bool includeDeleted) =>
+        projection
+            .Setup(p => p.CountMatchingTreatmentsAsync(
+                It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), includeDeleted, It.IsAny<Func<Treatment, bool>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((DateTime? _, DateTime? _, bool _, Func<Treatment, bool> matches, CancellationToken _) =>
+                treatments.LongCount(matches));
+
     public static void VerifyWindowRead(
         this Mock<IV4ToLegacyProjectionService> projection,
         Predicate<LegacyTreatmentRange>? when,

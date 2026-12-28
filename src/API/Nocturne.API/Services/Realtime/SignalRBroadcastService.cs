@@ -175,9 +175,9 @@ public interface ISignalRBroadcastService
     Task BroadcastDeviceActionToSubjectAsync(Guid subjectId, DeviceActionIntent intent);
 
     /// <summary>
-    /// Mirror a non-alert in-app notification to the tenant's authenticated clients. A device
+    /// Mirror an in-app notification to the connections of the subject that owns it. A device
     /// surfaces it only if it owns the notification (matches <see cref="DeviceNotificationMirror.UserId"/>);
-    /// web clients ignore it. Alerts do NOT use this path (they go via device_action). The notification
+    /// web clients ignore it. An alert that fires does NOT use this path (it goes via device_action). The notification
     /// goes without its actions (<see cref="BroadcastNotificationCreatedAsync"/>).
     /// </summary>
     /// <param name="mirror">The user-tagged notification to mirror.</param>

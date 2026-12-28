@@ -12,6 +12,7 @@ namespace Nocturne.API.Validators.V4;
 /// <item><description>Timestamp must be a valid non-default <see cref="DateTimeOffset"/>.</description></item>
 /// <item><description>The header rules of <see cref="RecordColumnRules"/>: caps on DataSource, SyncIdentifier, Device and App, and DataSource required when SyncIdentifier is supplied.</description></item>
 /// <item><description>Text capped at 10,000 characters; EventType at 200.</description></item>
+/// <item><description>CorrelationId, when supplied, must be a non-empty GUID.</description></item>
 /// </list>
 /// </remarks>
 /// <seealso cref="UpsertNoteRequest"/>
@@ -33,5 +34,9 @@ public class UpsertNoteRequestValidator : AbstractValidator<UpsertNoteRequest>
         RuleFor(x => x.EventType).MaximumLength(ColumnLengths.Note.EventType).When(x => x.EventType is not null);
         RuleFor(x => x.SyncIdentifier).WithinSyncIdentifier();
         RuleFor(x => x.DataSource).DataSourceRequiredWithSyncIdentifier(x => x.SyncIdentifier);
+        RuleFor(x => x.CorrelationId)
+            .Must(id => id != Guid.Empty)
+            .When(x => x.CorrelationId.HasValue)
+            .WithMessage("CorrelationId must be a non-empty GUID when supplied.");
     }
 }

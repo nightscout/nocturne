@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Entities.V4;
@@ -18,6 +19,7 @@ public static class SensorGlucoseMapper
     {
         return new SensorGlucoseEntity
         {
+            EditedFields = model.EditedFields,
             PatientDeviceId = model.PatientDeviceId,
             SyncIdentifier = model.SyncIdentifier,
             Mgdl = model.Mgdl,
@@ -46,6 +48,7 @@ public static class SensorGlucoseMapper
     {
         return new SensorGlucose
         {
+            EditedFields = entity.EditedFields,
             PatientDeviceId = entity.PatientDeviceId,
             SyncIdentifier = entity.SyncIdentifier,
             Mgdl = entity.Mgdl,
@@ -75,7 +78,10 @@ public static class SensorGlucoseMapper
     /// <param name="model">The domain model containing updated data.</param>
     public static void UpdateEntity(SensorGlucoseEntity entity, SensorGlucose model)
     {
+        var stored = V4RecordHeaderMapper.ReadAdditionalProperties(entity.AdditionalPropertiesJson);
         V4RecordHeaderMapper.UpdateHeader(entity, model);
+        if (StoredAfterSilence.IsIn(stored))
+            entity.AdditionalPropertiesJson = JsonSerializer.Serialize(StoredAfterSilence.AddTo(model.AdditionalProperties));
         entity.PatientDeviceId = model.PatientDeviceId;
         entity.SyncIdentifier = model.SyncIdentifier;
         entity.Mgdl = model.Mgdl;

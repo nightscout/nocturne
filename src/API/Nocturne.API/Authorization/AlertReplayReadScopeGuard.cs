@@ -8,7 +8,7 @@ namespace Nocturne.API.Authorization;
 
 /// <summary>
 /// Enforces per-category OAuth read scopes on the fact timelines an alert replay returns, the
-/// same shape as <see cref="ActogramReadScopeGuard"/>. The replay events, but for what met them, and their leaf logs are
+/// same shape as <see cref="ActogramReadScopeGuard"/>. The replay events, but for what met them, and the truths of the rules are
 /// the alerts category, which the action's <c>RequireScope</c> admits on, but
 /// <c>AlertReplayResult.FactTimelines</c> additionally carries every
 /// <see cref="ReplayFactAttribute"/>-tagged property on <see cref="SensorContext"/> — glucose,

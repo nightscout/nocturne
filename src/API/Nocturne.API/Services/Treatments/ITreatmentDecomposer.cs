@@ -78,6 +78,18 @@ internal interface ITreatmentDecomposer
     /// <inheritdoc cref="ITreatmentService.SettleDeletedPumpEventsAsync"/>
     Task SettleDeletedPumpEventsAsync(IReadOnlyCollection<Guid> deviceEventIds);
 
+    /// <inheritdoc cref="ITreatmentService.SettleWithdrawnPumpEventsAsync"/>
+    Task SettleWithdrawnPumpEventsAsync(IReadOnlyCollection<Guid> deviceEventIds, DateTime? auditedSince);
+
+    /// <inheritdoc cref="ITreatmentService.SettleGonePumpStatusesAsync"/>
+    Task SettleGonePumpStatusesAsync(IReadOnlyCollection<PumpSnapshot> statuses, WriteOrigin origin);
+
+    /// <inheritdoc cref="ITreatmentService.RemovePumpSuspensionsAsync"/>
+    Task<int> RemovePumpSuspensionsAsync(IReadOnlyCollection<string> keys, CancellationToken ct = default);
+
+    /// <inheritdoc cref="ITreatmentService.EditPumpEventsAsync"/>
+    Task<T> EditPumpEventsAsync<T>(IReadOnlyCollection<(DeviceEvent Stored, DeviceEvent Sent)> edits, Func<Task<T>> write);
+
     /// <inheritdoc cref="ITreatmentService.FoldRestoredPumpEventsAsync"/>
     Task FoldRestoredPumpEventsAsync(IReadOnlyCollection<Guid> deviceEventIds);
 
@@ -118,6 +130,14 @@ internal interface ITreatmentDecomposer
     /// </summary>
     /// <returns>Total number of v4 records deleted across all tables.</returns>
     Task<int> InvalidateAsync(IReadOnlyCollection<string> legacyIds, WriteOrigin origin, CancellationToken ct = default);
+
+    /// <summary>
+    /// <see cref="InvalidateAsync"/> as the scope's writer: a person's delete in their app, which a later upload of the id
+    /// does not undo. It takes <paramref name="sameDose"/> in the same transaction, by row alone: what else is stored under
+    /// their legacy ids, such as the bolus carbs were sent with, is another dose.
+    /// </summary>
+    Task<int> TakeBackAsync(
+        string legacyId, IReadOnlyCollection<StoredTreatmentRow> sameDose, WriteOrigin origin, CancellationToken ct = default);
 
     /// <summary>
     /// The subset of <paramref name="legacyIds"/> held only by records the user deleted, which a
