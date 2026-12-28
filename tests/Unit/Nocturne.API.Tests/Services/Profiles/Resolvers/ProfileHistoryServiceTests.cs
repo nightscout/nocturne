@@ -39,7 +39,7 @@ public sealed class ProfileHistoryServiceTests : IDisposable
     {
         _activations
             .Setup(a => a.GetRangeAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync([]);
+            .Returns(AsyncEnumerable.Empty<ResolvedProfileSegment>());
         _aps.Setup(a => a.GetLoopCyclesAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
         TargetsStored();
@@ -281,11 +281,11 @@ public sealed class ProfileHistoryServiceTests : IDisposable
         };
         _activations
             .Setup(a => a.GetRangeAsync(From, To, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(
-            [
+            .Returns(new[]
+            {
                 new ResolvedProfileSegment(From + 12 * Hour, To, new ResolvedProfileActivation(
                     weekend, "Default", ProfileScheduleSource.ProfileStore, null, new CircadianAdjustment(120, 0))),
-            ]);
+            }.ToAsyncEnumerable());
         Spans(
             new ProfileSpan("Default", From, From + 12 * Hour, null),
             new ProfileSpan("Default", From + 12 * Hour, To, new CircadianAdjustment(120, 0)));

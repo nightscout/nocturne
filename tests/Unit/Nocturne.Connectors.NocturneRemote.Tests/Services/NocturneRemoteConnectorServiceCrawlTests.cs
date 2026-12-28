@@ -2,6 +2,7 @@ using Nocturne.Connectors.Core.Services;
 using Nocturne.Core.Contracts.Multitenancy;
 using System.Net;
 using System.Text;
+using System.Text.Json;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
@@ -966,6 +967,53 @@ public class NocturneRemoteConnectorServiceCrawlTests
             new SyncRequest { DataTypes = [SyncDataType.StateSpans] }, fixture.Config, CancellationToken.None);
         handler.Requests.Should().ContainSingle(u => u.Contains(NocturneRemoteConstants.ProfileActivations))
             .Which.Should().NotContain("from=1970", "the whole history is copied once, though no span gives a point to resume from");
+    }
+
+    /// <summary>
+    /// The remote serves a switch every hour. A run stops when its time is spent, and the next ones go on below what it
+    /// copied. A remote that answers with only the newest of what it was asked for is asked again below them.
+    /// </summary>
+    [Theory]
+    [InlineData(int.MaxValue)]
+    [InlineData(700)]
+    public async Task SyncDataAsync_CopiesALongHistoryOfProfileSwitchesOverSeveralRuns(int mostServed)
+    {
+        const int Switches = 1_800;
+        var first = new DateTime(2025, 6, 1, 0, 0, 0, DateTimeKind.Utc);
+        var ids = Enumerable.Range(0, Switches).Select(_ => Guid.CreateVersion7()).ToList();
+        var time = new FakeTimeProvider(new DateTimeOffset(first.AddHours(Switches)));
+        var handler = new RemoteFakeHandler().ServeComputed(NocturneRemoteConstants.ProfileActivations, uri =>
+        {
+            var query = System.Web.HttpUtility.ParseQueryString(uri.Query);
+            DateTime? Time(string key) => query[key] is { } at ? DateTime.Parse(at, null, System.Globalization.DateTimeStyles.AdjustToUniversal) : null;
+            return RemoteFakeHandler.Json(JsonSerializer.Serialize(Enumerable.Range(0, Switches)
+                .Where(i => first.AddHours(i) < (Time("to") ?? DateTime.MaxValue) && first.AddHours(i + 1) > Time("from"))
+                .TakeLast(mostServed)
+                .Select(i => new
+                {
+                    id = ids[i], baseProfileName = "Day", percentage = 100,
+                    startMills = first.AddHours(i).ToMills(), endMills = first.AddHours(i + 1).ToMills(),
+                })));
+        });
+        var budget = TimeSpan.FromSeconds(30);
+        var isSlow = true;
+        var fixture = new ServiceFixture(handler, time: time, onActivationsPublished: () => time.Advance(isSlow ? budget : TimeSpan.Zero));
+        fixture.Service.BackfillBudget = budget;
+
+        await fixture.Service.SyncDataAsync(fixture.Config, CancellationToken.None);
+        fixture.PublishedActivations.Should().HaveCount(500, "a run looks at the time it has left after each page");
+
+        for (var run = 0; run < 4; run++)
+            await fixture.Service.SyncDataAsync(fixture.Config, CancellationToken.None);
+        fixture.PublishedActivations.Select(a => a.SyncIdentifier).Distinct().Should().BeEquivalentTo(ids.Select(id => id.ToString()));
+
+        isSlow = false;
+        await fixture.Service.SyncDataAsync(fixture.Config, CancellationToken.None);
+        fixture.PublishedActivations.Clear();
+        handler.Requests.Clear();
+        await fixture.Service.SyncDataAsync(fixture.Config, CancellationToken.None);
+        fixture.PublishedActivations.Should().HaveCountLessThan(3, "what is copied is not read again");
+        handler.Requests.Should().NotContain(url => url.Contains("from=1970", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -2194,6 +2242,7 @@ public class NocturneRemoteConnectorServiceCrawlTests
             DateTime? latestDeviceStatus = null,
             DateTime? latestActivity = null,
             Action? onDeviceStatusPublished = null,
+            Action? onActivationsPublished = null,
             bool activityLands = true,
             TimeProvider? time = null,
             bool glucoseWatermarkFollowsPublishes = false,
@@ -2291,7 +2340,11 @@ public class NocturneRemoteConnectorServiceCrawlTests
                     It.IsAny<IEnumerable<ProfileActivation>>(), It.IsAny<string>(),
                     It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
                 .Callback<IEnumerable<ProfileActivation>, string, WriteOrigin, CancellationToken>(
-                    (batch, _, _, _) => PublishedActivations.AddRange(batch))
+                    (batch, _, _, _) =>
+                    {
+                        PublishedActivations.AddRange(batch);
+                        onActivationsPublished?.Invoke();
+                    })
                 .ReturnsAsync(true);
 
             treatments

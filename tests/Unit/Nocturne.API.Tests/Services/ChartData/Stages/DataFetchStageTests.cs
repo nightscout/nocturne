@@ -56,7 +56,7 @@ public class DataFetchStageTests
         SetupDefaultMocks();
         _mockProfileActivations
             .Setup(r => r.GetRangeAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync([]);
+            .Returns(AsyncEnumerable.Empty<ResolvedProfileSegment>());
 
         _stage = CreateStage(new FakeTimeProvider(DateTimeOffset.FromUnixTimeMilliseconds(EndTime)));
     }

@@ -239,7 +239,7 @@ public sealed class SwitchedScheduleAgreementTests : IDisposable
     private ProfileHistoryService History()
     {
         var activations = new Mock<IProfileActivationResolver>();
-        activations.Setup(a => a.GetRangeAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
+        activations.Setup(a => a.GetRangeAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>())).Returns(AsyncEnumerable.Empty<ResolvedProfileSegment>());
         return new ProfileHistoryService(
             _active.Object, activations.Object, _basal.Object, _carbRatio.Object, _sensitivity.Object,
             _targets.Object, _settings.Object, _patient, _versions,

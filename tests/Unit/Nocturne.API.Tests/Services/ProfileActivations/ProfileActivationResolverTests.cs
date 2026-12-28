@@ -168,13 +168,7 @@ public sealed class ProfileActivationResolverTests : IDisposable
         Targets = everyKind ? [new TargetRangeEntry { Time = "00:00", TimeAsSeconds = 0, Low = 90, High = 110 }] : null,
     };
 
-    /// <summary>
-    /// A read of the activations spanning many times holds at most its cap, newest first; times whose
-    /// read would reach it are read apart, so the oldest still resolve to the activation running then.
-    /// </summary>
-    [Fact]
-    public async Task TimesSpanningMoreActivationsThanOneReadHoldsEachResolveToTheirOwn()
-    {
+    private void CapEachRead() =>
         _repository
             .Setup(r => r.GetOverlappingAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((DateTime from, DateTime to, int limit, CancellationToken _) => _stored
@@ -183,6 +177,53 @@ public sealed class ProfileActivationResolverTests : IDisposable
                 .Take(limit)
                 .Reverse()
                 .ToList());
+
+    /// <summary>
+    /// The oldest switch runs under every other one, and each part of the range that is read has to find it again. What
+    /// the parts say together is what one read of everything says.
+    /// </summary>
+    [Fact]
+    public async Task ARangeWithMoreActivationsThanSomeReadsHold_IsGivenWhole()
+    {
+        CapEachRead();
+        const long Minute = 60_000;
+        Store(0, "Rhys");
+        for (var i = 0; i < 12_000; i++)
+            Store(Hour + i * 10 * Minute, i % 7 == 0 ? "Rhys" : "Brief", durationMs: i % 5 == 0 ? 25 * Minute : 5 * Minute);
+        var to = T0 + Hour + 12_000 * 10 * Minute;
+        using var held = new MemoryCache(new MemoryCacheOptions { TrackStatistics = true });
+
+        var segments = await Resolver(TestTenantCache.Create(held)).GetRangeAsync(T0, to).ToListAsync();
+
+        segments.Select(s => (s.StartMills, s.EndMills, s.Active.Activation.Id)).Should().Equal(
+            ProfileActivationSelection.Segments(_stored, T0, to).Select(s => (s.Start, s.End, s.Active.Id)));
+        _repository.Invocations.Count(i => i.Method.Name == nameof(IProfileActivationRepository.GetOverlappingAsync))
+            .Should().BeLessThan(12, "a part is split only while it is too long");
+        held.Count.Should().BeLessThan(5, "the parts of a long history are not all held");
+    }
+
+    /// <summary>Splitting finds no part with fewer, so it has to end.</summary>
+    [Fact]
+    public async Task ARangeThatMoreActivationsCoverWhollyThanOneReadHolds_IsAnsweredFromTheNewest()
+    {
+        CapEachRead();
+        for (var i = 0; i < 5_100; i++)
+            Store(-Hour + i, "Rhys");
+
+        var segment = (await Resolver().GetRangeAsync(T0, T0 + 24 * Hour).ToListAsync()).Should().ContainSingle().Subject;
+
+        (segment.StartMills, segment.EndMills, segment.Active.Activation.Id).Should().Be((T0, T0 + 24 * Hour, _stored[^1].Id));
+        _repository.Invocations.Count(i => i.Method.Name == nameof(IProfileActivationRepository.GetOverlappingAsync)).Should().Be(2);
+    }
+
+    /// <summary>
+    /// A read of the activations spanning many times holds at most its cap, newest first; times whose
+    /// read would reach it are read apart, so the oldest still resolve to the activation running then.
+    /// </summary>
+    [Fact]
+    public async Task TimesSpanningMoreActivationsThanOneReadHoldsEachResolveToTheirOwn()
+    {
+        CapEachRead();
         var running = Store(0, "Rhys");
         const long Minute = 60_000;
         for (var i = 0; i < 5_001; i++)
@@ -538,7 +579,7 @@ public sealed class ProfileActivationResolverTests : IDisposable
 
         (await Resolver().GetAtAsync(T0 + Hour))!.Activation.Id.Should().Be(recorded.Id);
         (await Resolver().GetAtAsync(T0 + 3 * Hour))!.Activation.Id.Should().Be(reported.Id);
-        (await Resolver().GetRangeAsync(T0, T0 + 3 * Hour)).Select(s => (s.StartMills, s.Active.Activation.Id))
+        (await Resolver().GetRangeAsync(T0, T0 + 3 * Hour).ToListAsync()).Select(s => (s.StartMills, s.Active.Activation.Id))
             .Should().Equal((T0, recorded.Id), (T0 + 2 * Hour, reported.Id));
     }
 
@@ -567,7 +608,7 @@ public sealed class ProfileActivationResolverTests : IDisposable
         var reported = Store(Hour, "Rhys", ProfileActivationPhase.Effective, percentage: 150, enteredBy: "openaps://AndroidAPS");
         Store(3 * Hour, "Rhys", origin: ProfileActivationOrigin.User, dataSource: "manual", enteredBy: null);
 
-        (await Resolver().GetRangeAsync(T0, T0 + 6 * Hour)).Select(s => (s.StartMills - T0, s.EndMills - T0, s.Active.Activation.Id))
+        (await Resolver().GetRangeAsync(T0, T0 + 6 * Hour).ToListAsync()).Select(s => (s.StartMills - T0, s.EndMills - T0, s.Active.Activation.Id))
             .Should().Equal((Hour, 6 * Hour, reported.Id));
     }
 
@@ -579,7 +620,7 @@ public sealed class ProfileActivationResolverTests : IDisposable
             .ReturnsAsync([new ProfileStoreRow("document", true, "Rhys", At(6 * Hour), false)]);
         Store(0, "Rhys", percentage: 200, snapshot: new ProfileActivationSnapshot { Basal = [new ScheduleEntry { Time = "00:00", Value = 0.7 }] });
 
-        var segment = (await Resolver().GetRangeAsync(T0 + 8 * Hour, T0 + 10 * Hour)).Should().ContainSingle().Subject;
+        var segment = (await Resolver().GetRangeAsync(T0 + 8 * Hour, T0 + 10 * Hour).ToListAsync()).Should().ContainSingle().Subject;
 
         (segment.StartMills - T0, segment.EndMills - T0).Should().Be((8 * Hour, 10 * Hour));
         segment.Active.Source.Should().Be(ProfileScheduleSource.ProfileStore, "the store holds the profile by then");
@@ -600,7 +641,7 @@ public sealed class ProfileActivationResolverTests : IDisposable
         var weekday = Store(Hour, "Weekday");
         var sick = Store(2 * Hour, "Sick", durationMs: Hour);
 
-        var segments = await Resolver().GetRangeAsync(T0, T0 + 5 * Hour);
+        var segments = await Resolver().GetRangeAsync(T0, T0 + 5 * Hour).ToListAsync();
 
         segments.Select(s => (s.StartMills - T0, s.EndMills - T0, s.Active.Activation.Id)).Should().Equal(
             (Hour, 2 * Hour, weekday.Id),
