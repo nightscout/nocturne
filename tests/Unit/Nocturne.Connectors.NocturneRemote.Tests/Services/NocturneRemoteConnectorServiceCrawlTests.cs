@@ -970,8 +970,9 @@ public class NocturneRemoteConnectorServiceCrawlTests
     }
 
     /// <summary>
-    /// The remote serves a switch every hour, and one of the first day that applied only on the last. A run stops when its time is spent, and the next ones go on below what it
-    /// copied. A remote that answers with only the newest of what it was asked for is asked again below them.
+    /// The remote serves a switch every hour, and one of the first day that applied only on the last. A run stops when
+    /// its time is spent, and the next ones go on below what it copied. A remote that answers with only the newest of
+    /// what it was asked for is asked again below them.
     /// </summary>
     [Theory]
     [InlineData(int.MaxValue)]
@@ -995,7 +996,11 @@ public class NocturneRemoteConnectorServiceCrawlTests
                 .TakeLast(mostServed)
                 .Select(s => new
                 {
-                    id = s.Id, baseProfileName = "Day", percentage = 100, startMills = s.Start.ToMills(), endMills = s.Until.ToMills(),
+                    id = s.Id,
+                    baseProfileName = "Day",
+                    percentage = 100,
+                    startMills = s.Start.ToMills(),
+                    endMills = s.Until.ToMills(),
                 })));
         });
         var budget = TimeSpan.FromSeconds(30);

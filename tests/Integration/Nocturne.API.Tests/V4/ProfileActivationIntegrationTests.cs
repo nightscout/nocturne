@@ -99,14 +99,24 @@ public class ProfileActivationIntegrationTests : ApiIntegrationTestBase
         var first = RecordTime.AtMillisecond(DateTime.UtcNow.AddMinutes(-10 * (Switches + 1)));
         var permanent = new ProfileActivation
         {
-            Id = Guid.CreateVersion7(), StartTimestamp = first.AddHours(-1), BaseProfileName = "Rhys", DataSource = "long-history",
-            Phase = ProfileActivationPhase.Requested, Origin = ProfileActivationOrigin.Uploader,
+            Id = Guid.CreateVersion7(),
+            StartTimestamp = first.AddHours(-1),
+            BaseProfileName = "Rhys",
+            DataSource = "long-history",
+            Phase = ProfileActivationPhase.Requested,
+            Origin = ProfileActivationOrigin.Uploader,
         };
         var temporary = Enumerable.Range(0, Switches).Select(i => new ProfileActivation
         {
-            Id = Guid.CreateVersion7(), StartTimestamp = first.AddMinutes(10 * i), EndTimestamp = first.AddMinutes((10 * i) + 5),
-            RequestedDurationMs = 300_000, BaseProfileName = "Rhys", Percentage = 110, DataSource = "long-history",
-            Phase = ProfileActivationPhase.Requested, Origin = ProfileActivationOrigin.Uploader,
+            Id = Guid.CreateVersion7(),
+            StartTimestamp = first.AddMinutes(10 * i),
+            EndTimestamp = first.AddMinutes((10 * i) + 5),
+            RequestedDurationMs = 300_000,
+            BaseProfileName = "Rhys",
+            Percentage = 110,
+            DataSource = "long-history",
+            Phase = ProfileActivationPhase.Requested,
+            Origin = ProfileActivationOrigin.Uploader,
         }).ToList();
         await WithScopeAsync(async services =>
         {
