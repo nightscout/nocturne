@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
+using Nocturne.API.Services.Legacy;
 using Nocturne.API.Services.Legacy.Socket;
 
 namespace Nocturne.API.Tests.Services.Legacy.Socket;
@@ -20,7 +21,8 @@ public class LegacySocketWriteServiceTests
     {
         var clock = new FakeTimeProvider(new DateTimeOffset(2026, 12, 3, 4, 5, 6, 789, TimeSpan.Zero));
         _service = new LegacySocketWriteService(
-            [_treatments, _food], clock, NullLogger<LegacySocketWriteService>.Instance);
+            [_treatments, _food], new DocumentProcessingService(clock, NullLogger<DocumentProcessingService>.Instance),
+            clock, NullLogger<LegacySocketWriteService>.Instance);
     }
 
     private Task<JsonNode> Handle(
@@ -310,6 +312,66 @@ public class LegacySocketWriteServiceTests
 
         answer.ToJsonString().Should().Be("""{"result":"Unable to process update"}""");
         _food.Changed.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(LegacySocketEvent.DbUpdate, """{"$set":{"name":"Rye"}}""", false)]
+    [InlineData(LegacySocketEvent.DbUpdate, """{"$set":{"name":"Rye"},"name":"Jam"}""", false)]
+    [InlineData(LegacySocketEvent.DbUpdate, """{"name":"Jam","tags.$":1}""", false)]
+    [InlineData(LegacySocketEvent.DbUpdate, """{"tags.$x":1}""", true)]
+    [InlineData(LegacySocketEvent.DbUpdate, """{"tags.$[]":1}""", false)]
+    [InlineData(LegacySocketEvent.DbUpdate, """{"tags.$[x]":1}""", false)]
+    [InlineData(LegacySocketEvent.DbUpdate, """{"tags":{"$x":1}}""", true)]
+    [InlineData(LegacySocketEvent.DbUpdate, """{"a$b":1}""", true)]
+    [InlineData(LegacySocketEvent.DbUpdateUnset, """{"$set":1}""", true)]
+    [InlineData(LegacySocketEvent.DbUpdateUnset, """{"tags.$":1}""", false)]
+    public async Task An_update_by_an_operator_is_answered_as_MongoDB_takes_it(
+        LegacySocketEvent socketEvent, string data, bool processed)
+    {
+        _food.Stored["a"] = """{"_id":"a","name":"Toast","tags":{}}""";
+
+        var answer = await Handle(socketEvent, $$"""{"collection":"food","_id":"a","data":{{data}}}""");
+        var missing = await Handle(socketEvent, $$"""{"collection":"food","_id":"none","data":{{data}}}""");
+
+        answer.ToJsonString().Should().Be(processed ? """{"result":"success"}""" : """{"result":"Unable to process update"}""");
+        _food.Changed.Should().HaveCount(processed ? 1 : 0);
+        missing.ToJsonString().Should().Be("""{"result":"success"}""");
+    }
+
+    [Theory]
+    [InlineData("a")]
+    [InlineData("none")]
+    public async Task An_update_of_a_path_with_an_empty_part_is_unable_to_process(string id)
+    {
+        _food.Stored["a"] = """{"_id":"a","name":"Toast"}""";
+
+        foreach (var path in new[] { "", "o.", ".o", "o..b" })
+        {
+            foreach (var socketEvent in new[] { LegacySocketEvent.DbUpdate, LegacySocketEvent.DbUpdateUnset })
+            {
+                (await Handle(socketEvent, $$$"""{"collection":"food","_id":"{{{id}}}","data":{"{{{path}}}":1}}"""))
+                    .ToJsonString().Should().Be("""{"result":"Unable to process update"}""");
+            }
+        }
+
+        _food.Changed.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task DbAdd_stores_and_answers_the_text_without_its_scripts_in_the_order_it_was_sent()
+    {
+        _food.Answer = document => [new LegacySocketStored(new JsonObject { ["_id"] = "a" }, Written: true)];
+
+        var answer = await Handle(
+            LegacySocketEvent.DbAdd,
+            """{"collection":"food","data":{"name":"<script>x</script><b>hi</b>","n":1,"deep":{"t":["<script>x</script>y"]},"created_at":"2026-01-01"}}""");
+
+        const string stored = """{"name":"<b>hi</b>","n":1,"deep":{"t":["y"]},"created_at":"2026-01-01"}""";
+        JsonNode.DeepEquals(_food.Added.Single(), JsonNode.Parse(stored)).Should().BeTrue();
+        _food.Added.Single().Select(field => field.Key).Should().Equal("name", "n", "deep", "created_at");
+        var acked = answer.AsArray().Single()!.AsObject();
+        acked.Remove("_id");
+        JsonNode.DeepEquals(acked, JsonNode.Parse(stored)).Should().BeTrue(acked.ToJsonString());
     }
 
     [Fact]

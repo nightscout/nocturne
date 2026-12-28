@@ -10,6 +10,7 @@ using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.Demo;
 using Nocturne.Core.Models.Identity;
 using Nocturne.Infrastructure.Data.Repositories;
+using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Services.Demo.Services;
 
 namespace Nocturne.API.Controllers.V4.Admin;
@@ -54,6 +55,7 @@ public class DemoAdminController : ControllerBase
     [HttpPost("provision")]
     [ProducesResponseType(typeof(DemoStateDto), StatusCodes.Status200OK)]
     public async Task<IActionResult> Provision(
+        [FromServices] INocturneDbContextFactory contexts,
         [FromServices] IMemoryCache cache,
         CancellationToken ct)
     {
@@ -64,7 +66,6 @@ public class DemoAdminController : ControllerBase
             // Runs on every demo service start, so it repairs a demo left without roles, members or its
             // clinic by a reset that failed between wiping and re-seeding.
             await _demoTenantService.ProvisionAsync(existing.Id, ct);
-            TenantCacheEviction.Evict(cache, existing.Slug, existing.ShareTokenHash);
             return Ok(ToDto((await _tenants.GetAsync(existing.Id, ct))!, alreadyExisted: true));
         }
 
@@ -72,7 +73,12 @@ public class DemoAdminController : ControllerBase
 
         // The demo flag and its config row are one tenant edit, so they land together.
         var createdTenant = (await _tenants.GetAsync(created.Id, ct))!;
-        await _tenants.UpdateAsync(
+        // TenantResolutionMiddleware caches the resolved context, IsDemo included. IsDemo gates the demo
+        // sign-in endpoint and the status field the login page keys off, so a stale one is a login page
+        // with no passkey and no way in.
+        await TenantRowWrites.EditAsync(
+            contexts,
+            cache,
             created.Id,
             _demoTenantService.TenantDefaults(createdTenant) with
             {
@@ -85,12 +91,6 @@ public class DemoAdminController : ControllerBase
         // as, and provision the clinic.
         await _demoTenantService.ProvisionAsync(created.Id, ct);
 
-        // TenantResolutionMiddleware caches the resolved context, IsDemo included, and
-        // CreateWithoutOwnerAsync may already have populated it. IsDemo gates the demo sign-in
-        // endpoint and the status field the login page keys off, so without this the tenant is
-        // non-demo for the cache lifetime: a login page with no passkey and no way in.
-        TenantCacheEviction.Evict(cache, created.Slug);
-
         return Ok(ToDto((await _tenants.GetAsync(created.Id, ct))!, alreadyExisted: false));
     }
 
@@ -102,6 +102,7 @@ public class DemoAdminController : ControllerBase
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> UpdateStatus(
         [FromBody] DemoStatusPatchDto patch,
+        [FromServices] INocturneDbContextFactory contexts,
         [FromServices] IMemoryCache cache,
         CancellationToken ct)
     {
@@ -110,21 +111,17 @@ public class DemoAdminController : ControllerBase
         if (tenant is null || tenant.DemoConfig is null)
             return NotFound();
 
-        var activeChanged = patch.IsActive.HasValue && patch.IsActive.Value != tenant.IsActive;
+        var edit = new TenantEdit(
+            IsActive: patch.IsActive,
+            DemoConfig: new DemoConfigEdit(patch.NextResetAt, patch.LastResetAt, NextVisitorResetAt: patch.NextVisitorResetAt));
 
-        await _tenants.UpdateAsync(
-            tenant.Id,
-            new TenantEdit(
-                IsActive: patch.IsActive,
-                DemoConfig: new DemoConfigEdit(patch.NextResetAt, patch.LastResetAt, NextVisitorResetAt: patch.NextVisitorResetAt)),
-            ct);
+        // The caches carry IsActive and not the schedule, which changes with every reset.
+        if (patch.IsActive is null)
+            await _tenants.UpdateAsync(tenant.Id, edit, ct);
+        else
+            await TenantRowWrites.EditAsync(contexts, cache, tenant.Id, edit, ct);
 
         tenant = (await _tenants.GetAsync(tenant.Id, ct))!;
-
-        // IsActive is carried on the cached tenant context, same as IsDemo — so without evicting,
-        // a deactivated demo keeps being served for the cache lifetime.
-        if (activeChanged)
-            TenantCacheEviction.Evict(cache, tenant.Slug, tenant.ShareTokenHash);
 
         return Ok(ToDto(tenant, alreadyExisted: true));
     }

@@ -66,7 +66,7 @@ export async function replay(
         schema_version: 1,
         rules: rules.map(wireRule),
         ticks,
-        include_ticks: true,
+        include_nodes: true,
         until: new Date(until).toISOString(),
       })
     )

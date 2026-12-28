@@ -55,7 +55,8 @@ public class TreatmentFoodService : ITreatmentFoodService
             Foods = entries.ToList(),
             IsAttributed = entries.Count > 0,
             AttributedCarbs = attributedCarbs,
-            UnspecifiedCarbs = totalCarbs - attributedCarbs,
+            UnspecifiedCarbs = Math.Max(0, totalCarbs - attributedCarbs),
+            ExcessCarbs = Math.Max(0, attributedCarbs - totalCarbs),
         };
     }
 
@@ -197,6 +198,13 @@ public class TreatmentFoodService : ITreatmentFoodService
         IReadOnlyCollection<TreatmentFood> entries,
         CancellationToken cancellationToken = default
     ) => _treatmentFoodRepository.CreateManyAsync(entries, cancellationToken);
+
+    /// <inheritdoc />
+    public Task ReplaceForCarbIntakesAsync(
+        IReadOnlyCollection<Guid> carbIntakeIds,
+        IReadOnlyCollection<TreatmentFood> entries,
+        CancellationToken cancellationToken = default
+    ) => _treatmentFoodRepository.ReplaceForCarbIntakesAsync(carbIntakeIds, entries, cancellationToken);
 
     /// <inheritdoc />
     public async Task<TreatmentFood?> UpdateAsync(

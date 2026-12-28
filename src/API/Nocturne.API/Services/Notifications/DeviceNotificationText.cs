@@ -72,11 +72,13 @@ public sealed class DeviceNotificationText(TenantClockResolver tenantClock, Time
                     NotificationLabel.RelayEnding => "Nocturne Relay stops",
                     NotificationLabel.RelayDown => "Nocturne Relay does not send alerts",
                     NotificationLabel.RelayRestored => "Nocturne Relay sends alerts again",
+                    NotificationLabel.FallbackFailed => "A fallback channel does not work",
                     NotificationLabel.RelayDiscordNotLinked => "Your Discord alerts do not arrive",
                     NotificationLabel.ShareLinkRotated => "Your sharing link was replaced",
                     NotificationLabel.RawMmolProfileValues => "Some profile values look like mmol/L",
                     NotificationLabel.CompressionLowDetected => "Compression low detected",
                     NotificationLabel.MyLifeCloudEnding => "mylife Cloud ends",
+                    NotificationLabel.FingerSticksOnly => "Glucose alerts need a sensor",
                     NotificationLabel.DosesUnread => "Nocturne could not read a dose",
                     NotificationLabel.BasalProgramUnread => "Nocturne could not read your basal program",
                     NotificationLabel.RotateApiKey => "Rotate your API key",
@@ -148,6 +150,8 @@ public sealed class DeviceNotificationText(TenantClockResolver tenantClock, Time
                 "Alerts through Nocturne Relay are not sent now.",
             NotificationLabel.RelayRestored =>
                 "Alerts go through Nocturne Relay again.",
+            NotificationLabel.FallbackFailed =>
+                "A fallback channel did not take a message about Nocturne Relay.",
             NotificationLabel.RelayDiscordNotLinked =>
                 "Nocturne Relay has no link for your Discord account.",
             NotificationLabel.ShareLinkRotatedSubtitle =>
@@ -158,6 +162,8 @@ public sealed class DeviceNotificationText(TenantClockResolver tenantClock, Time
                 "Possible overnight compression lows are ready to review.",
             NotificationLabel.MyLifeCloudEndingSubtitle =>
                 "mylife Cloud ends on December 31, 2026 in Australia and Canada, and soon in other countries.",
+            NotificationLabel.FingerSticksOnlySubtitle =>
+                "Nocturne gets finger sticks but no sensor readings, so it sends no glucose alerts.",
             NotificationLabel.DosesUnreadSubtitle =>
                 "The amount of insulin is missing from your data, so insulin on board is possibly too low.",
             NotificationLabel.BasalProgramUnreadSubtitle when Text(metadata, NotificationParameters.KeepsEarlierVersion) is null =>

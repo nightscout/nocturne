@@ -36,6 +36,7 @@ public static class CiRunners
         [ApiIntegrationShards.Five] = 2,
         [ApiIntegrationShards.Six] = 2,
         [ApiIntegrationShards.Ten] = 2,
+        [ApiIntegrationShards.Eleven] = 2,
         [ParityShards.One] = 2,
         [ParityShards.Two] = 2,
         [ApiIntegrationShards.Three] = 3,

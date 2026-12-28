@@ -23,6 +23,8 @@ public static class TreatmentFoodMapper
             CarbsUnknown = entity.CarbsUnknown,
             TimeOffsetMinutes = entity.TimeOffsetMinutes,
             Note = entity.Note,
+            CreatedAt = entity.SysCreatedAt,
+            IsUnedited = entity.SysUpdatedAt == entity.SysCreatedAt,
             FoodName = food?.Name,
             CarbsPerPortion = food?.Carbs.ToDecimal(),
             FatPerPortion = food?.Fat.ToDecimal(),

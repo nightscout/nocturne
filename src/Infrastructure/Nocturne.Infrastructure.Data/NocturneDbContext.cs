@@ -56,6 +56,9 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
     /// </summary>
     public const string DeletedByUserProperty = "DeletedByUser";
 
+    /// <summary>The mark of a treatment row v3 clients are not told of (<see cref="LoopRecords"/>).</summary>
+    public const string LoopWithholdingProperty = "LoopWithholding";
+
     /// <summary>
     /// The most rows of one entity type a single save will stamp with the same
     /// <see cref="ISystemTimestamped.SysUpdatedAt"/> millisecond. A bulk import of one type wider
@@ -307,6 +310,8 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
     public DbSet<InstanceKeyCheckEntity> InstanceKeyChecks { get; set; }
 
     public DbSet<PageViewCountEntity> PageViewCounts { get; set; }
+
+    public DbSet<UsageReportStateEntity> UsageReportStates { get; set; }
 
     /// <summary>
     /// Notices senders outside Nocturne sent to members (not tenant-scoped), one per sender, tenant,
@@ -565,6 +570,9 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
     /// </summary>
     public DbSet<TenantAlertSettingsEntity> TenantAlertSettings { get; set; }
 
+    /// <summary>The messages of a Nocturne Relay outage to the fallback channels.</summary>
+    public DbSet<RelayNoticeDeliveryEntity> RelayNoticeDeliveries { get; set; }
+
     /// <summary>
     /// Scoped Do Not Disturb windows (ADR 0004): independent per-scope mutes with client-supplied ids.
     /// </summary>
@@ -616,7 +624,7 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
 
         ModelConventions.ConfigureDuplicateFlags(modelBuilder);
 
-        ModelConventions.ConfigureEditedFields(modelBuilder);
+        ModelConventions.ConfigureListsStoredAsText(modelBuilder);
 
         ModelConventions.ConfigureLegacyIdCase(modelBuilder);
 
@@ -1489,6 +1497,14 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
                 .Property<bool>(DeletedByUserProperty)
                 .HasColumnName("deleted_by_user")
                 .HasDefaultValue(false);
+
+            if (LoopRecords.Entities.Contains(entityType.ClrType))
+            {
+                entityBuilder
+                    .Property<LoopWithholding>(LoopWithholdingProperty)
+                    .HasColumnName("loop_withholding")
+                    .HasDefaultValue(LoopWithholding.None);
+            }
         }
     }
 }

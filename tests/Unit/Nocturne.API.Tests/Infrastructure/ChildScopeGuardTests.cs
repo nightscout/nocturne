@@ -46,7 +46,7 @@ public class ChildScopeGuardTests
         "src/API/Nocturne.API/Services/Auth/OidcProviderService.cs: OidcProviderService.SyncConfigProvidersAsync",
         "src/API/Nocturne.API/Services/BackgroundServices/DemoServiceHealthMonitor.cs: DemoServiceHealthMonitor.CleanupDemoDataAsync",
         "src/API/Nocturne.API/Services/BackgroundServices/NightscoutConnectorBackgroundService.cs: NightscoutConnectorBackgroundService.StartListenerCoreAsync",
-        "src/API/Nocturne.API/Services/BackgroundServices/NocturneRemoteConnectorBackgroundService.cs: NocturneRemoteConnectorBackgroundService.StartRealtimeListenersAsync",
+        "src/API/Nocturne.API/Services/BackgroundServices/NocturneRemoteConnectorBackgroundService.cs: NocturneRemoteConnectorBackgroundService.StartListenerForTenantAsync",
         "src/API/Nocturne.API/Services/Chat/ChatIdentityPendingLinkCleanupService.cs: ChatIdentityPendingLinkCleanupService.SweepAsync",
         "src/API/Nocturne.API/Services/Connectors/Tandem/TandemDedupeSnapshotsCommand.cs: TandemDedupeSnapshotsCommand.RunAsync",
         "src/API/Nocturne.API/Services/Connectors/Tandem/TandemRedateCommand.cs: TandemRedateCommand.RunAsync",
@@ -59,8 +59,9 @@ public class ChildScopeGuardTests
         "src/API/Nocturne.API/Services/Notifications/OwnerNotices.cs: OwnerNotices.ReconcilePlatformAdminsAsync",
         "src/API/Nocturne.API/Services/Platform/InstanceKey/InstanceKeyChangeService.cs: InstanceKeyChangeService.ReconcilePlatformAsync",
         "src/API/Nocturne.API/Services/Platform/InstanceKey/InstanceKeyChangeService.cs: InstanceKeyChangeService.ReconcileTenantAsync",
-        "src/API/Nocturne.API/Services/Connectors/MyLifeEndingNoticeJob.cs: MyLifeEndingNoticeJob.NotifyOwnersAsync",
+        "src/API/Nocturne.API/Services/Connectors/ConnectorOwnerNoticeJob.cs: ConnectorOwnerNoticeJob.NotifyOwnersAsync",
         "src/API/Nocturne.API/Services/Platform/Releases/ReleaseNoticeJob.cs: ReleaseNoticeJob.NotifyOwnersAsync",
+        "src/API/Nocturne.API/Services/Telemetry/UsageReportComposer.cs: UsageReportComposer.UploadersOfAsync",
         "src/API/Nocturne.API/Services/Alerts/RelayDeliveryWatch.cs: RelayDeliveryWatch.CheckAsync",
         "src/API/Nocturne.API/Services/Notifications/HeldAlarms.cs: HeldAlarms.SendAtEndAsync",
         "src/API/Nocturne.API/Services/Relay/RelayDiscordNoticeSweep.cs: RelayDiscordNoticeSweep.ClearLinkedAsync",
@@ -101,6 +102,10 @@ public class ChildScopeGuardTests
         "src/API/Nocturne.API/Services/Health/HealthSourceRule.cs: HealthSourceRule.HiddenAsync",
         "src/API/Nocturne.API/Services/Health/HealthSourceRule.cs: HealthSourceRule.ListAsync",
 
+        // What a live event or a write-back says of a document two writes overlapped on. It goes to clients and upstream,
+        // as the events of both writes do, and the caller is answered nothing of it.
+        "src/API/Nocturne.API/Services/Realtime/ServedDocuments.cs: ServedDocuments.ReadAsync",
+
         // Which CGM is the primary, so a share is shown the current glucose the members are. It returns only the
         // device's id, which the readings a share sees already carry.
         "src/API/Nocturne.API/Services/Glucose/PrimaryCgm.cs: PrimaryCgm.InUseAsync",
@@ -140,6 +145,8 @@ public class ChildScopeGuardTests
         // the matched meal's id (TreatmentService.HiddenMatchEcho).
         "src/API/Nocturne.API/Services/V4/TreatmentDecomposer.cs: TreatmentDecomposer.DropAbsentAsync",
         "src/API/Nocturne.API/Services/Treatments/TreatmentService.cs: TreatmentService.ReplaceHiddenSameEventAsync",
+        // The settle of the pump suspensions after a delete, a move or a new type of a pump record, in the same way.
+        "src/API/Nocturne.API/Services/V4/TreatmentDecomposer.cs: TreatmentDecomposer.SettleAsNoOneAsync",
 
         // What the clamp hides of a treatment another write overlapped goes into the document upstream holds, and never into
         // the answer.

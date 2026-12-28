@@ -10,6 +10,9 @@ internal readonly record struct CopyMoves(
     /// <summary>The stored glucose readings the linking made canonical.</summary>
     public IReadOnlyCollection<Guid> StreamPromoted { get; init; } = [];
 
+    /// <inheritdoc cref="Nocturne.Core.Models.DeduplicationBatchResult.Separated"/>
+    public IReadOnlyCollection<Guid> Separated { get; init; } = [];
+
     public static CopyMoves None { get; } = new([], [], []);
 
     /// <summary>These moves with those of <paramref name="later"/>, which decides about a record in both.</summary>
@@ -19,6 +22,7 @@ internal readonly record struct CopyMoves(
         [.. Joined.Union(later.Joined)])
     {
         StreamPromoted = [.. StreamPromoted.Union(later.StreamPromoted)],
+        Separated = [.. Separated.Union(later.Separated)],
     };
 
     /// <summary><see cref="Hidden"/> with <paramref name="copies"/>, whose flags were read before the moves.</summary>

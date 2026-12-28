@@ -22,7 +22,7 @@ import {
   type AlertRuleResponse,
 } from "@nocturne/api-client";
 import Harness from "./ReplayViewHarness.test.svelte";
-import { nodeFromApi } from "./types";
+import { defaultPayload, nodeFromApi } from "./types";
 
 function transformed() {
   return transformChartData({
@@ -107,6 +107,89 @@ describe("ReplayView rules", () => {
     const conditions = page.getByTestId("rule-leaf");
     await expect.element(conditions.first()).toMatchTextContent("Glucose below 60 mg/dL");
     await expect.element(conditions.nth(1)).toMatchTextContent("Glucose below 70 mg/dL");
+  });
+});
+
+describe("ReplayView truths", () => {
+  const low = { type: "threshold", threshold: { operator: "<", value: 70 } };
+  const high = { type: "threshold", threshold: { operator: ">", value: 250 } };
+  const all = (...conditions: unknown[]) => ({ operator: "and", conditions });
+  const truths = (...values: boolean[]) =>
+    values.map((value, nodeId) => ({ nodeId, points: [{ atMs: start, value }] }));
+  const shown = () =>
+    Array.from(document.querySelectorAll('[data-testid^="rule-"][data-truth]'), (el) =>
+      el.getAttribute("data-truth")
+    );
+
+  it("reads each condition of the edited rule as it was sent, without the groups left empty", async () => {
+    getChartData.mockReturnValue(remoteQuery(() => transformed()));
+    const empty = { type: "composite", composite: all() };
+
+    await render(Harness, {
+      props: {
+        result: { ...window(0), truthsByRule: { R1: truths(false, true, false) } },
+        rules: [{ id: "R1", name: "Night low", conditionType: AlertConditionType.Threshold }],
+        editingRuleId: "R1",
+        editingTree: nodeFromApi("composite", all(empty, low, high))!,
+        fixedRules: true,
+      },
+    });
+
+    await expect.poll(shown).toEqual(["false", "true", "false"]);
+  });
+
+  it("reads the edited rule with one condition as that condition, which is how it is sent", async () => {
+    getChartData.mockReturnValue(remoteQuery(() => transformed()));
+
+    await render(Harness, {
+      props: {
+        result: { ...window(0), truthsByRule: { R1: truths(true) } },
+        rules: [{ id: "R1", name: "Night low", conditionType: AlertConditionType.Threshold }],
+        editingRuleId: "R1",
+        editingTree: nodeFromApi("composite", all(low))!,
+        fixedRules: true,
+      },
+    });
+
+    await expect.poll(shown).toEqual(["true", "true"]);
+  });
+
+  it("reads an edited rule with a count of readings and leaves the editor's tree alone", async () => {
+    getChartData.mockReturnValue(remoteQuery(() => transformed()));
+    const count = defaultPayload("glucose_count");
+
+    await render(Harness, {
+      props: {
+        result: { ...window(0), truthsByRule: { R1: truths(false, true, false) } },
+        rules: [{ id: "R1", name: "Night low", conditionType: AlertConditionType.Threshold }],
+        editingRuleId: "R1",
+        editingTree: nodeFromApi("composite", all(low, count))!,
+        fixedRules: true,
+      },
+    });
+
+    await expect.poll(shown).toEqual(["false", "true", "false"]);
+  });
+
+  it("reads a saved rule with one condition in a group as it is stored", async () => {
+    getChartData.mockReturnValue(remoteQuery(() => transformed()));
+
+    await render(Harness, {
+      props: {
+        result: { ...window(0), truthsByRule: { R1: truths(false, true) } },
+        rules: [
+          {
+            id: "R1",
+            name: "Night low",
+            conditionType: AlertConditionType.Composite,
+            conditionParams: all(low),
+          },
+        ],
+        fixedRules: true,
+      },
+    });
+
+    await expect.poll(shown).toEqual(["false", "true"]);
   });
 });
 

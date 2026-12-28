@@ -19,6 +19,7 @@ public static class SensorGlucoseMapper
     {
         return new SensorGlucoseEntity
         {
+            EditedFields = model.EditedFields,
             PatientDeviceId = model.PatientDeviceId,
             SyncIdentifier = model.SyncIdentifier,
             Mgdl = model.Mgdl,
@@ -47,6 +48,7 @@ public static class SensorGlucoseMapper
     {
         return new SensorGlucose
         {
+            EditedFields = entity.EditedFields,
             PatientDeviceId = entity.PatientDeviceId,
             SyncIdentifier = entity.SyncIdentifier,
             Mgdl = entity.Mgdl,

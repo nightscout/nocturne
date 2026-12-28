@@ -29,5 +29,9 @@ internal static class MealCarbsOwnership
     /// the caller or the carbs name no grant.
     /// </summary>
     public static bool GoWithTheirBolus(this StoredCarbIntake carbs, Guid? grant, bool ofBolusWriter) =>
-        grant is null || carbs.WriterGrantId is null ? ofBolusWriter : carbs.WasWrittenBy(grant);
+        GoWithTheirBolus(carbs.WriterGrantId, grant, ofBolusWriter);
+
+    /// <summary><see cref="GoWithTheirBolus(StoredCarbIntake, Guid?, bool)"/> for a record <paramref name="writer"/> wrote.</summary>
+    public static bool GoWithTheirBolus(Guid? writer, Guid? grant, bool ofBolusWriter) =>
+        grant is null || writer is null ? ofBolusWriter : writer == grant;
 }

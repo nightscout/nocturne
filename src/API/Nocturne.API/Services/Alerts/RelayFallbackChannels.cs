@@ -6,7 +6,7 @@ using Nocturne.Core.Models.Alerts;
 namespace Nocturne.API.Services.Alerts;
 
 /// <summary>
-/// The tenant's fallback channels for Nocturne Relay (<c>tenant_alert_settings.fallback_channels</c>).
+/// The tenant's fallback channels for its chat channels (<c>tenant_alert_settings.fallback_channels</c>).
 /// An alert that falls back goes to them and always to the in-app notifications of the tenant's
 /// owners as well: a channel that was set may go through the relay since, may name a member who
 /// left, or may go through the web app that failed with the relay, and an urgent low must still

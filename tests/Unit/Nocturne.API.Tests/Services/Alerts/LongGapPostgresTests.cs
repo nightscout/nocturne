@@ -71,7 +71,10 @@ public class LongGapPostgresTests(LongGapPostgresTests.Database database) : ICla
         {
             var reading = new SensorGlucose
             {
-                Id = Guid.CreateVersion7(), Timestamp = Now.AddMinutes(-late), CreatedAt = Now, Mgdl = mgdl,
+                Id = Guid.CreateVersion7(),
+                Timestamp = Now.AddMinutes(-late),
+                CreatedAt = Now,
+                Mgdl = mgdl,
             };
             Readings.Add(reading);
             return reading;
@@ -721,8 +724,10 @@ public class LongGapPostgresTests(LongGapPostgresTests.Database database) : ICla
             h => h.CloseAgainIfEndedAsync(excursion, patient.Id, It.IsAny<CancellationToken>()), Times.Exactly(closedAgain));
     }
 
-    [NativeFact]
-    public async Task Do_not_disturb_stops_the_send_keeps_the_alert_suppressed_and_leaves_nothing_owed()
+    [NativeTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Do_not_disturb_holds_the_send_back_of_an_alert_sent_before_or_not_and_leaves_nothing_owed(bool sentBefore)
     {
         var patient = await AcknowledgedLowAsync();
         await using (var db = patient.Context())
@@ -733,12 +738,32 @@ public class LongGapPostgresTests(LongGapPostgresTests.Database database) : ICla
         }
         var warning = new Patient
         {
-            Id = patient.Id, Context = patient.Context, Rule = patient.Rule with { Severity = AlertRuleSeverity.Warning },
+            Id = patient.Id,
+            Context = patient.Context,
+            Rule = patient.Rule with { Severity = AlertRuleSeverity.Warning },
         };
         warning.Readings.AddRange(patient.Readings);
         warning.Dnd.Add(DndScope.All);
-        await warning.Alerts.MarkInstanceSuppressedAsync(
-            (await warning.ExcursionAsync()).Instances.Single().Id, "dnd:all", CancellationToken.None);
+        var instance = (await warning.ExcursionAsync()).Instances.Single().Id;
+        if (sentBefore)
+        {
+            await using var db = warning.Context();
+            db.AlertDeliveries.Add(new AlertDeliveryEntity
+            {
+                Id = Guid.CreateVersion7(),
+                TenantId = warning.Id,
+                AlertInstanceId = instance,
+                ChannelType = ChannelType.InApp,
+                Destination = "member",
+                Status = "delivered",
+                CreatedAt = T0,
+            });
+            await db.SaveChangesAsync();
+        }
+        else
+        {
+            await warning.Alerts.MarkInstanceSuppressedAsync(instance, "dnd:all", CancellationToken.None);
+        }
 
         await warning.ReadAsync(305);
 
@@ -886,8 +911,11 @@ public class LongGapPostgresTests(LongGapPostgresTests.Database database) : ICla
         var member = new SubjectEntity { Id = Guid.CreateVersion7(), Name = "Member", Username = $"m-{Guid.NewGuid():N}" };
         var mute = new AlertExcursionMuteEntity
         {
-            Id = Guid.CreateVersion7(), TenantId = patient.Id, SubjectId = member.Id,
-            AlertExcursionId = (await db.AlertExcursions.SingleAsync()).Id, CreatedAt = patient.Now,
+            Id = Guid.CreateVersion7(),
+            TenantId = patient.Id,
+            SubjectId = member.Id,
+            AlertExcursionId = (await db.AlertExcursions.SingleAsync()).Id,
+            CreatedAt = patient.Now,
         };
         db.Subjects.Add(member);
         db.AlertExcursionMutes.Add(mute);

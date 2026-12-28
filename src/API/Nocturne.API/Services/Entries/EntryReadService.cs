@@ -967,10 +967,10 @@ internal class EntryReadService : IEntryStore
 
     /// <summary>
     /// The half-open range <c>[mills, mills + 1 ms)</c>, whose ends a chunk of probes takes from its first
-    /// and last probe.
+    /// and last probe. An entry the write refuses for its time is probed too, as V3 looks for a duplicate first.
     /// </summary>
     private static (DateTime From, DateTime To) MillisecondOf(long mills) =>
-        (mills.ToUtcDateTime(), (mills + 1).ToUtcDateTime());
+        (RepresentableInstant.Clamp(mills).ToUtcDateTime(), RepresentableInstant.Clamp(RepresentableInstant.Clamp(mills) + 1).ToUtcDateTime());
 
     #endregion
 

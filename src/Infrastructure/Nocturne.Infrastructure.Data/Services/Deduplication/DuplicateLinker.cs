@@ -102,6 +102,9 @@ public sealed class DuplicateLinker(INocturneDbContextFactory contexts, ILogger<
         ];
         Guid[] leavingIds = [.. leaving.Select(r => r.RecordId)];
 
+        await DuplicateGroupPrimaries.LockGroupsOfAsync(db, recordType, leavingIds, ct);
+        var before = await DuplicateGroupPrimaries.ServedGroupsAsync(db, recordType, leavingIds, ct);
+
         var moved = new HashSet<Guid>(leavingIds);
         moved.UnionWith(await DuplicateGroupPrimaries.LeaveGroupsAsync(db, recordType, leavingIds, ct));
 
@@ -135,7 +138,33 @@ public sealed class DuplicateLinker(INocturneDbContextFactory contexts, ILogger<
             Hidden = [.. hidden],
             Promoted = [.. moved.Except(hidden)],
             Joined = joined,
+            Separated = await SeparatedAsync(db, recordType, before, ct),
         };
+    }
+
+    /// <summary><see cref="DeduplicationBatchResult.Separated"/> of the groups <paramref name="before"/> that were served.</summary>
+    /// <remarks>
+    /// A group with a record that was in none of them is one clients hold already, under that record's id. When the record
+    /// that named an old group has joined such a one, clients still hold the old document, which stands for what it left.
+    /// </remarks>
+    private static async Task<IReadOnlyList<Guid>> SeparatedAsync(
+        NocturneDbContext db, RecordType recordType, IReadOnlyList<GroupRows> before, CancellationToken ct)
+    {
+        List<GroupRows> shared = [.. before.Where(group => group.Members.Count > 1)];
+        if (shared.Count == 0)
+            return [];
+
+        var members = shared.SelectMany(group => group.Members).ToHashSet();
+        var held = shared.Select(group => group.Identity).ToHashSet();
+        var after = await DuplicateGroupPrimaries.ServedGroupsAsync(db, recordType, [.. members], ct);
+        var separated = after.Where(group => group.Members.All(members.Contains) && !group.Members.Any(held.Contains)).ToList();
+        foreach (var old in shared.Where(old => after.All(group => group.Identity != old.Identity)))
+        {
+            if (separated.Find(group => group.Members.Any(old.Members.Contains)) is { } left)
+                separated.Remove(left);
+        }
+
+        return [.. separated.Select(group => group.Primary)];
     }
 
     /// <summary>
@@ -181,9 +210,22 @@ public sealed class DuplicateLinker(INocturneDbContextFactory contexts, ILogger<
                 .ToList();
             if (copies.Count == 0 || copies[0].Criteria.RepeatableChanged)
                 continue;
-            leaving.AddRange(copies
-                .Where(c => !c.Criteria.RepeatableChanged && !IsRepeat(copies[0].Criteria, c.Criteria))
-                .Select(c => new DeduplicationInput(c.Link.RecordId, c.Criteria.RepeatableAt!.Value, c.Link.DataSource, c.Criteria)));
+
+            // Where copies can lie apart, one stays as long as it is close to a record that stays, as it joined: linking
+            // would only put it back.
+            var reach = RepeatReachMillis(recordType);
+            List<(long At, MatchCriteria Criteria)> staying = [(copies[0].Criteria.RepeatableAt!.Value, copies[0].Criteria)];
+            if (reach > 0)
+                staying.AddRange(group
+                    .Where(l => info.TryGetValue(l.RecordId, out var ri) && ri is { IsDeleted: false, Criteria.RepeatableAt: null })
+                    .Select(l => (linkedAt[l.RecordId], info[l.RecordId].Criteria)));
+            var apart = copies.Skip(1).Where(c => !c.Criteria.RepeatableChanged).ToList();
+            bool Stays(MatchCriteria copy) => staying.Exists(s =>
+                Math.Abs(s.At - copy.RepeatableAt!.Value) <= reach && CriteriaMatch(recordType, s.Criteria, copy, exact: reach == 0));
+            for (int next; (next = apart.FindIndex(c => Stays(c.Criteria))) >= 0; apart.RemoveAt(next))
+                staying.Add((apart[next].Criteria.RepeatableAt!.Value, apart[next].Criteria));
+
+            leaving.AddRange(apart.Select(c => new DeduplicationInput(c.Link.RecordId, c.Criteria.RepeatableAt!.Value, c.Link.DataSource, c.Criteria)));
         }
 
         foreach (var record in corrected.Where(r => !r.Criteria.RepeatableChanged
@@ -378,10 +420,10 @@ public sealed class DuplicateLinker(INocturneDbContextFactory contexts, ILogger<
             !groupMembers.TryGetValue(canonical, out var members)
             || members.Any(m => !info.TryGetValue(m.RecordId, out var member) || !(member.IsDeleted || member.NeverServed));
 
-        bool Refused(Guid canonical, DeduplicationInput record) =>
+        bool Refused(Guid canonical, DeduplicationInput record, bool asRepeat = false) =>
             RefusesTightJoin(
                 recordType, new LinkedRecordTypes.GroupMember(record.RecordId, record.DataSource),
-                groupMembers.GetValueOrDefault(canonical), info);
+                groupMembers.GetValueOrDefault(canonical), info, asRepeat);
 
         // 4. One query: which input records are already linked?
         var inputIds = records.Select(r => r.RecordId).ToList();
@@ -441,10 +483,10 @@ public sealed class DuplicateLinker(INocturneDbContextFactory contexts, ILogger<
         // and the record that started the group can lie outside the tight window.
         Guid? GroupHoldingRepeat(DeduplicationInput record, int lo, int hi) =>
             allPotentialMatches[lo..hi]
-                .Where(m => info.TryGetValue(m.RecordId, out var other) && !other.IsDeleted && IsRepeat(other.Given, record.Criteria))
+                .Where(m => info.TryGetValue(m.RecordId, out var other) && !other.IsDeleted && IsRepeat(recordType, other.Given, record.Criteria))
                 .Select(m => m.CanonicalId)
-                .Concat(chunkAssignments.Where(a => IsRepeat(a.criteria, record.Criteria)).Select(a => a.canonicalId))
-                .Where(canonical => !Refused(canonical, record))
+                .Concat(chunkAssignments.Where(a => IsRepeat(recordType, a.criteria, record.Criteria)).Select(a => a.canonicalId))
+                .Where(canonical => !Refused(canonical, record, asRepeat: true))
                 .Select(canonical => (Guid?)canonical)
                 .FirstOrDefault();
 
@@ -718,6 +760,8 @@ public sealed class DuplicateLinker(INocturneDbContextFactory contexts, ILogger<
         var repicked = repickCanonicals.Count > 0
             ? await DuplicateGroupPrimaries.RepickWithStreamsAsync(db, recordType, repickCanonicals.ToArray(), ct)
             : Repicked.None;
+
+        await LoopRecords.WithholdLinkedAsync(db, recordType, [.. records.Where(r => !alreadyLinked.ContainsKey(r.RecordId))], ct);
 
         var tells = untold.Count == 0
             ? []
