@@ -5,6 +5,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using Nocturne.API.Configuration;
+using Nocturne.API.Services.Identity;
 using Nocturne.API.Services.Analytics;
 using Nocturne.API.Services.BolusWizard;
 using Nocturne.API.Services.Devices;
@@ -80,7 +81,7 @@ public class PropertiesDDataLoadingTests
             .Setup(r => r.FindBGTargetRangeAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((90, 110));
         _iobCob
-            .Setup(r => r.ReadTotalAsync(It.IsAny<long>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .Setup(r => r.ReadFreshTotalAsync(It.IsAny<long>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(Reading());
         StoreData();
     }
@@ -92,7 +93,7 @@ public class PropertiesDDataLoadingTests
 
         VerifyLoads(sgvs: 1, treatments: 1, mbgs: 0, cals: 0, profiles: 1, deviceStatus: 1, food: 0, activity: 0, dbStats: 0);
         _iobCob.Verify(
-            r => r.ReadTotalAsync(It.IsAny<long>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()),
+            r => r.ReadFreshTotalAsync(It.IsAny<long>(), It.IsAny<CancellationToken>()),
             Times.Once);
     }
 
@@ -239,14 +240,47 @@ public class PropertiesDDataLoadingTests
     }
 
     [Fact]
-    public async Task Bgnow_IsAReadingDatedFourMinutesAhead()
+    public async Task BgnowDeltaAndDirection_AreOfAReadingDatedThreeMinutesAhead()
     {
         var mills = Now.ToUnixTimeMilliseconds();
-        StoreSgvs((150, "Flat", mills + 4 * 60_000L), (130, "Flat", mills - 5 * 60_000L));
+        StoreSgvs(
+            (70, "DoubleDown", mills + 3 * 60_000L), (100, "Flat", mills - 2 * 60_000L), (105, "Flat", mills - 7 * 60_000L));
 
-        var properties = await Properties(DDataService()).GetPropertiesAsync(["bgnow"]);
+        var properties = await Properties(DDataService()).GetPropertiesAsync(["bgnow", "delta", "direction"]);
 
-        ((Dictionary<string, object>)properties["bgnow"])["mgdl"].Should().Be(150d);
+        var bgnow = (Dictionary<string, object>)properties["bgnow"];
+        bgnow["mgdl"].Should().Be(70d);
+        bgnow["last"].Should().Be(70d);
+        ((Dictionary<string, object>)properties["delta"])["mgdl"].Should().Be(-30);
+        ((Dictionary<string, object?>)properties["direction"])["value"].Should().Be("DoubleDown");
+    }
+
+    [Theory]
+    [InlineData("flat", "Flat")]
+    [InlineData("NotComputable", "NOT COMPUTABLE")]
+    [InlineData("sideways", "sideways")]
+    [InlineData(null, null)]
+    public async Task Direction_IsNormalizedWhenKnownAndAsUploadedOtherwise(string? uploaded, string? expected)
+    {
+        StoreSgvs((120, uploaded!, Now.ToUnixTimeMilliseconds()));
+
+        var properties = await Properties(DDataService()).GetPropertiesAsync(["direction"]);
+
+        ((Dictionary<string, object?>)properties["direction"]).GetValueOrDefault("value").Should().Be(expected);
+    }
+
+    [Theory]
+    [InlineData("iob", 1)]
+    [InlineData("cob", 1)]
+    [InlineData("bwp", 1)]
+    [InlineData("bgnow", 0)]
+    [InlineData("upbat", 0)]
+    public async Task TheOnBoardTotals_AreCalculatedOnlyForAPropertyBuiltFromThem(string name, int calculations)
+    {
+        await Properties(DDataService()).GetPropertiesAsync([name]);
+
+        _iobCob.Verify(r => r.ReadFreshTotalAsync(Now.ToUnixTimeMilliseconds(), It.IsAny<CancellationToken>()), Times.Exactly(calculations));
+        _iobCob.Verify(r => r.ReadTotalAsync(It.IsAny<long>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     private async Task<Dictionary<string, object>> FromEveryCollectionAsync()
@@ -313,6 +347,7 @@ public class PropertiesDDataLoadingTests
             ScheduledBasal(),
             new BolusWizardPreviewReader(_therapySettings.Object, _sensitivity.Object, _targetRange.Object, new BolusWizardService()),
             new OpenApsService(),
+            Mock.Of<IDeviceStatusExtrasRepository>(), Mock.Of<ITenantGlucoseUnits>(),
             _time,
             Options.Create(new DbSizeOptions()));
 

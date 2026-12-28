@@ -3,10 +3,12 @@
    * Table of hypoglycemia events that followed a flagged window, with the insulin dosed during the
    * window. Factual log — it links a detection to a subsequent low, it does not assert causation.
    */
+  import { getRecordZone } from "#lib/hooks/record-zone.svelte.js";
   import * as Table from "#lib/components/ui/table/index.js";
   import Moon from "@lucide/svelte/icons/moon";
   import type { SensorIntegrityHypoEvent } from "#lib/api/index.js";
-  import { bgLabel, formatDateTimeCompact, bgText } from "#lib/utils/formatting.js";
+  import { formatDateTimeCompact } from "#lib/utils/formatting.js";
+  import { shownGlucoseWithUnit } from "#lib/utils/shown-glucose.svelte.js";
   import ConfidenceBadge from "./ConfidenceBadge.svelte";
 
   interface Props {
@@ -14,6 +16,8 @@
   }
 
   let { events }: Props = $props();
+
+  const zone = getRecordZone();
 
   // DTO date fields are ISO strings at runtime despite their Date type; wrap before use.
   const startMs = (e: SensorIntegrityHypoEvent) =>
@@ -47,12 +51,16 @@
         {@const cluster = e.event?.cluster}
         {@const units = insulinTotal(e)}
         <Table.Row>
-          <Table.Cell class="font-medium">{formatDateTimeCompact(cluster?.start)}</Table.Cell>
+          <Table.Cell class="font-medium">
+            {formatDateTimeCompact(cluster?.start, zone.current)}
+          </Table.Cell>
           <Table.Cell>
             <ConfidenceBadge confidence={cluster?.confidence} />
           </Table.Cell>
           <Table.Cell class="text-right tabular-nums">
-            {e.event?.nadirMgdl != null ? `${bgText(e.event.nadirMgdl)} ${bgLabel()}` : "\u2014"}
+            {e.event?.nadirMgdl != null
+              ? shownGlucoseWithUnit(e.event.nadirMgdl, e.nadirOutsideSensorRange)
+              : "\u2014"}
           </Table.Cell>
           <Table.Cell class="text-right tabular-nums">
             {e.event?.timeToNadirHours != null ? `${e.event.timeToNadirHours.toFixed(1)} h` : "—"}

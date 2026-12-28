@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.API.Controllers.V4.Realtime;
 using Nocturne.API.Extensions;
+using Nocturne.API.Services.Legacy;
 using Nocturne.API.Services.Legacy.Socket;
 using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Contracts.Multitenancy;
@@ -39,7 +40,8 @@ public class LegacySocketControllerTests
         httpContext.SetGrantedScopes(Scope.Normalize(scopes));
 
         var controller = new LegacySocketController(new LegacySocketWriteService(
-            [_treatments], TimeProvider.System, NullLogger<LegacySocketWriteService>.Instance))
+            [_treatments], new DocumentProcessingService(TimeProvider.System, NullLogger<DocumentProcessingService>.Instance),
+            TimeProvider.System, NullLogger<LegacySocketWriteService>.Instance))
         {
             ControllerContext = new ControllerContext { HttpContext = httpContext },
             ProblemDetailsFactory = new EchoingProblemDetailsFactory(),

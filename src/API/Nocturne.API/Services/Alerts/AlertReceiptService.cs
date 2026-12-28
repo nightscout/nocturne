@@ -24,7 +24,7 @@ public sealed class AlertReceiptService(
     /// False when no open excursion has that id.
     /// </summary>
     /// <param name="excursionId">The excursion seen.</param>
-    /// <param name="actor">One of the actors <see cref="AlertRequestActor.Of"/> returns, or a clock face: one with an id.</param>
+    /// <param name="actor">A member, a guest link, the public link or a clock face: one with an id.</param>
     /// <param name="ct">The cancellation token.</param>
     public async Task<bool> RecordAsync(Guid excursionId, AlertActor actor, CancellationToken ct)
     {

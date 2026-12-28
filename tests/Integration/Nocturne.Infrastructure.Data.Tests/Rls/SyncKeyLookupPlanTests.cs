@@ -16,8 +16,7 @@ namespace Nocturne.Infrastructure.Data.Tests.Rls;
 /// would be the planner's choice without the index.
 /// </summary>
 [Trait("Category", "Integration")]
-[Collection("RLS completeness")]
-public class SyncKeyLookupPlanTests(RlsCompletenessFixture fx)
+public class SyncKeyLookupPlanTests() : MigratedDatabase("sync_key_plan")
 {
     private const int Rows = 20_000;
     private const string DataSource = "aaps";
@@ -62,9 +61,9 @@ public class SyncKeyLookupPlanTests(RlsCompletenessFixture fx)
         string table, string columns, string values, Func<TestNocturneDbContextFactory, string, Task<object?>> lookup)
     {
         var tenant = Guid.NewGuid();
-        await PlanTestSupport.SeedAsync(fx, tenant, table, columns, values, Rows);
+        await PlanTestSupport.SeedAsync(this, tenant, table, columns, values, Rows);
 
-        await using var conn = await fx.OpenAppConnectionAsync();
+        await using var conn = await OpenAppConnectionAsync();
         await conn.PinTenantAsync(tenant);
 
         var capture = new QueryPlans.LastReaderCapture();

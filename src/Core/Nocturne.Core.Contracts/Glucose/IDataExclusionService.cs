@@ -1,3 +1,4 @@
+using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 
@@ -30,4 +31,14 @@ public interface IDataExclusionService
 
     /// <summary>Deletes a <see cref="DataExclusionState.UserMarked"/> span; false when no such span has the id.</summary>
     Task<bool> DeleteMarkAsync(string id, WriteOrigin origin, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Gives a span of any state that has no end the end <paramref name="endMills"/>. Null when no span with no end
+    /// has the id.
+    /// </summary>
+    /// <exception cref="StateSpanEndsBeforeStartException">The end is not after the span's start.</exception>
+    Task<StateSpan?> EndOpenAsync(string id, long endMills, WriteOrigin origin, CancellationToken cancellationToken = default);
+
+    /// <summary>Deletes a span of any state that has no end; false when no such span has the id.</summary>
+    Task<bool> DeleteOpenAsync(string id, WriteOrigin origin, CancellationToken cancellationToken = default);
 }

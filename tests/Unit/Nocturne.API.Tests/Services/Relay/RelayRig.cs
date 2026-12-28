@@ -152,7 +152,7 @@ internal sealed class RelayRig : IAsyncDisposable
         if (!Relay.Sockets.Reader.TryRead(out var peer))
         {
             await Worker.TickAsync(CancellationToken.None);
-            peer = await Relay.Sockets.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10));
+            peer = await Relay.Sockets.Reader.ReadAsync().AsTask().WaitAsync(Eventually.DefaultPatience);
         }
 
         Worker.SessionTask.Should().NotBeNull();
@@ -170,7 +170,7 @@ internal sealed class RelayRig : IAsyncDisposable
             await Worker.TickAsync(CancellationToken.None);
             await Task.Yield();
             if (Worker.SessionTask is { IsCompleted: false })
-                return await Relay.Sockets.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10));
+                return await Relay.Sockets.Reader.ReadAsync().AsTask().WaitAsync(Eventually.DefaultPatience);
         }
 
         throw new TimeoutException("The worker did not reconnect.");

@@ -10,6 +10,7 @@ using Nocturne.API.Services.Alerts;
 using Nocturne.API.Services.Glucose;
 using Nocturne.API.Services.Identity;
 using Nocturne.API.Services.Platform;
+using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Glucose;
@@ -548,6 +549,27 @@ public class TenantOverviewPersonTests : TenantOverviewDatabases
         person.Person.RecentReadings.Should().OnlyContain(p => p.Timestamp <= Now.AddMinutes(5));
     }
 
+    [Fact]
+    public async Task While_the_primary_cgm_sends_its_reading_is_the_latest_of_the_person()
+    {
+        var subjectId = Guid.NewGuid();
+        var options = NewOptions();
+        var tenantId = SeedMembership(options, subjectId, "family", TreatmentReader);
+        var harness = new Harness(options);
+        var other = new SensorGlucose { Id = Guid.NewGuid(), Mgdl = 84, Timestamp = Now.AddMinutes(-1) };
+        var primary = new SensorGlucose
+        {
+            Id = Guid.NewGuid(), Mgdl = 66, Timestamp = Now.AddMinutes(-6), PatientDeviceId = PrimaryDevice,
+        };
+        harness.Data[tenantId] = new TenantData { Stored = [other, primary] };
+
+        var person = await harness.Service.GetPersonAsync(subjectId, tenantId, OverviewRuleSet.All);
+
+        person!.Person.Latest!.Mgdl.Should().Be(66);
+    }
+
+    private static readonly Guid PrimaryDevice = Guid.NewGuid();
+
     private static ICanonicalGlucoseService StoredCanonical(IReadOnlyList<SensorGlucose> stored)
     {
         var repo = new Mock<ISensorGlucoseRepository>();
@@ -565,11 +587,17 @@ public class TenantOverviewPersonTests : TenantOverviewDatabases
             .ReturnsAsync((DateTime? from, DateTime? to, int limit, int _, bool _, CancellationToken _, string? _, GlucoseStreams _) =>
                 stored.Where(r => (from is null || r.Timestamp >= from) && (to is null || r.Timestamp <= to))
                     .OrderByDescending(r => r.Timestamp).Take(limit).ToList());
+        repo.Setup(r => r.GetLatestUsableOfDeviceAsync(
+                PrimaryDevice, It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(stored.Where(r => r.PatientDeviceId == PrimaryDevice).MaxBy(r => r.Timestamp));
+        var primaryCgm = new Mock<Nocturne.API.Services.Glucose.IPrimaryCgm>();
+        primaryCgm.Setup(p => p.InUseAsync(It.IsAny<CancellationToken>())).ReturnsAsync(PrimaryDevice);
         var demo = new Mock<IDemoModeService>();
         demo.Setup(d => d.IsEnabled).Returns(false);
         return new CanonicalGlucoseService(
             repo.Object,
             new DemoReadScope(demo.Object, new SettableTenantAccessor()),
+            primaryCgm.Object,
             new FakeTimeProvider(new DateTimeOffset(Now)));
     }
 
@@ -614,6 +642,7 @@ public class TenantOverviewPersonTests : TenantOverviewDatabases
             services.AddScoped<INocturneDbContextFactory>(sp => new ScopeContextFactory(
                 options, () => sp.GetRequiredService<ITenantAccessor>().TenantId));
             services.AddScoped<IAlertRepository>(sp => new AlertRepository(sp.GetRequiredService<INocturneDbContextFactory>()));
+            services.AddScoped(_ => Mock.Of<ITargetRangeResolver>());
             services.AddScoped(sp =>
             {
                 var tenantId = sp.GetRequiredService<ITenantAccessor>().TenantId;

@@ -190,6 +190,8 @@ public class GlookoConnectorServiceReauthTests
     /// </summary>
     [Theory]
     [InlineData(true, ExpiredSessionAnswer.SignInPage)]
+    [InlineData(true, ExpiredSessionAnswer.SignInPageWithMark)]
+    [InlineData(true, ExpiredSessionAnswer.SignInPageWithoutType)]
     [InlineData(true, ExpiredSessionAnswer.Unauthorized)]
     [InlineData(false, ExpiredSessionAnswer.SignInPage)]
     [InlineData(false, ExpiredSessionAnswer.Unauthorized)]

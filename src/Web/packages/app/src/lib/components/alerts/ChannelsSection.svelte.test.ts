@@ -34,17 +34,26 @@ let catalogError: Error | undefined;
 let statusCurrent: ChannelStatusResponse | undefined;
 let statusError: Error | undefined;
 
+const statusRefreshed = vi.fn();
+
 let linkedCurrent: { platforms: string[] } | undefined;
+let linkedError: Error | undefined;
 
 vi.mock("#lib/api/generated/linkedPlatforms.generated.remote.js", async () => {
   const { remoteQuery } = await import("#lib/test-stubs/remote-resource.js");
-  return { getLinkedPlatforms: () => remoteQuery(() => linkedCurrent) };
+  return {
+    getLinkedPlatforms: () => remoteQuery(() => linkedCurrent, { error: () => linkedError }),
+  };
 });
 
 vi.mock("#lib/api/generated/systems.generated.remote.js", async () => {
   const { remoteQuery } = await import("#lib/test-stubs/remote-resource.js");
   return {
-    getChannelStatuses: () => remoteQuery(() => statusCurrent, { error: () => statusError }),
+    getChannelStatuses: () =>
+      remoteQuery(() => statusCurrent, {
+        error: () => statusError,
+        refresh: () => statusRefreshed(),
+      }),
   };
 });
 
@@ -76,6 +85,8 @@ vi.mock("#lib/api/generated/alertRules.generated.remote.js", async () => {
 import ChannelsSection from "./ChannelsSection.svelte";
 import { CHANNEL_META } from "./channelMeta";
 import { defaultPayload, toChannelDef } from "./types";
+
+const FOLLOW_UPS = "Also send a message when the alert ends or is acknowledged";
 
 /** Mirrors the server's UserSupplied destination modes. */
 const REQUIRES_DESTINATION = new Set<ChannelType>([
@@ -118,6 +129,7 @@ describe("ChannelsSection", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     linkedCurrent = { platforms: [] };
+    linkedError = undefined;
     catalogCurrent = undefined;
     catalogError = undefined;
     statusCurrent = loadedStatuses();
@@ -247,6 +259,30 @@ describe("ChannelsSection", () => {
     expect(add().elements()).toHaveLength(0);
   });
 
+  it("lets a webhook, and only a webhook, get end and acknowledge messages", async () => {
+    const channels = $state<ChannelDef[]>([
+      {
+        _uid: "a",
+        channelType: ChannelType.Webhook,
+        destination: "https://receiver.example.com/a",
+      },
+      { _uid: "b", channelType: ChannelType.ResendEmail, destination: "a@example.test" },
+    ]);
+    await render(ChannelsSection, {
+      channels,
+      severity: AlertRuleSeverity.Warning,
+      ruleId: "rule-1",
+    });
+
+    const followUps = page.getByRole("switch", { name: FOLLOW_UPS });
+    await expect.element(followUps).not.toBeChecked();
+    expect(followUps.elements()).toHaveLength(1);
+
+    await followUps.click();
+    await expect.element(followUps).toBeChecked();
+    expect(channels.map((c) => c.sendsFollowUps)).toEqual([true, undefined]);
+  });
+
   describe("for a reader who cannot change the rule", () => {
     const stored = (over: Partial<ChannelDef>): ChannelDef => ({
       _uid: "stored",
@@ -282,6 +318,11 @@ describe("ChannelsSection", () => {
         expect(page.getByText(/not linked/i).elements()).toHaveLength(0);
         unmount();
       }
+    });
+
+    it("shows whether a webhook gets end and acknowledge messages", async () => {
+      await show(stored({ channelType: ChannelType.Webhook, sendsFollowUps: true }));
+      await expect.element(page.getByRole("switch", { name: FOLLOW_UPS })).toBeChecked();
     });
 
     describe("who was not sent the destination", () => {
@@ -696,8 +737,12 @@ describe("ChannelsSection", () => {
       }
     });
 
-    it("does not say that a platform is not linked before the API has answered", async () => {
+    it.each([
+      ["before the API has answered", undefined],
+      ["when the read failed", new Error("offline")],
+    ])("does not say that a platform is not linked %s", async (_when, error) => {
       linkedCurrent = undefined;
+      linkedError = error;
       const channels = $state<ChannelDef[]>([
         {
           _uid: "tg-new",
@@ -710,6 +755,10 @@ describe("ChannelsSection", () => {
 
       await expect.element(page.getByLabelText("Label (optional)")).toBeVisible();
       expect(page.getByText(/not linked/i).elements()).toHaveLength(0);
+      await page.getByRole("button", { name: "Add channel" }).click();
+      await expect.element(page.getByRole("menuitem", { name: /Telegram DM/ })).toBeVisible();
+      expect(page.getByText(/not linked/i).elements()).toHaveLength(0);
+      expect(page.getByTitle(/not linked/i).elements()).toHaveLength(0);
     });
 
     it("does not call an email channel not linked to an editor, new or stored", async () => {
@@ -780,7 +829,14 @@ describe("ChannelsSection", () => {
 
       it.each([
         ["new", {}],
-        ["stored", { id: "stored", state: AlertChannelState.Active }],
+        [
+          "stored",
+          {
+            id: "stored",
+            storedDestination: "someone@example.com",
+            state: AlertChannelState.Active,
+          },
+        ],
       ])("says that a %s channel delivers nothing", async (_kind, over) => {
         const channels = $state<ChannelDef[]>([
           {
@@ -794,7 +850,11 @@ describe("ChannelsSection", () => {
         await render(ChannelsSection, { channels, severity: AlertRuleSeverity.Warning });
 
         await expect
-          .element(page.getByText("Email is not set up on this server. Nothing is delivered."))
+          .element(
+            page.getByText(
+              "Email is not set up on this server, or it did not start. This channel sends nothing."
+            )
+          )
           .toBeVisible();
       });
 
@@ -803,8 +863,168 @@ describe("ChannelsSection", () => {
         await render(ChannelsSection, { channels, severity: AlertRuleSeverity.Warning });
 
         await page.getByRole("button", { name: "Add channel" }).click();
-        await expect.element(page.getByRole("menuitem", { name: /Not set up/ })).toBeVisible();
-        expect(page.getByRole("menuitem", { name: /Not set up/ }).elements()).toHaveLength(1);
+        await expect.element(page.getByRole("menuitem", { name: /Unavailable/ })).toBeVisible();
+        expect(page.getByRole("menuitem", { name: /Unavailable/ }).elements()).toHaveLength(1);
+      });
+    });
+
+    describe("for a kind the server does not deliver now", () => {
+      const NOT_SET_UP = ChannelUnavailableReason.AdapterNotConfigured;
+      const STALE = "The Nocturne bot does not respond now. Alerts to this channel may not arrive.";
+      const RELAY = "This channel uses Nocturne Relay, which does not send alerts now.";
+
+      function reports(type: ChannelType, reason: ChannelUnavailableReason) {
+        statusCurrent = {
+          channels: loadedStatuses().channels?.map((c) =>
+            c.channelType === type ? { ...c, reason } : c
+          ),
+        };
+      }
+
+      async function showChannel(channelType: ChannelType, over: Partial<ChannelDef> = {}) {
+        const channels = $state<ChannelDef[]>([
+          { _uid: "one", channelType, destination: "x", destinationLabel: "", ...over },
+        ]);
+        await render(ChannelsSection, { channels, severity: AlertRuleSeverity.Warning });
+        await expect.element(page.getByLabelText("Label (optional)")).toBeVisible();
+      }
+
+      const warning = () => page.getByTestId("channel-unavailable");
+
+      it.each([
+        [ChannelType.DiscordDm, "Discord"],
+        [ChannelType.DiscordChannel, "Discord"],
+        [ChannelType.SlackDm, "Slack"],
+        [ChannelType.SlackChannel, "Slack"],
+        [ChannelType.TelegramDm, "Telegram"],
+        [ChannelType.TelegramGroup, "Telegram"],
+        [ChannelType.WhatsAppDm, "WhatsApp"],
+      ])("says that the platform of a %s channel is not set up", async (type, platform) => {
+        reports(type, NOT_SET_UP);
+        await showChannel(type);
+
+        const text = `${platform} is not set up on this server, or it did not start. This channel sends nothing.`;
+        await expect.element(warning()).toHaveTextContent(text);
+        await expect
+          .element(page.getByRole("group", { name: /./ }).first())
+          .toHaveAccessibleDescription(text);
+        // No account can be linked on a platform the server does not have.
+        expect(page.getByText(/not linked/i).elements()).toHaveLength(0);
+      });
+
+      it.each([
+        ["bot does not respond", ChannelUnavailableReason.HeartbeatStale, STALE],
+        ["relay does not deliver", ChannelUnavailableReason.RelayUnavailable, RELAY],
+      ])("says that the %s, on the channel and in the menu", async (_what, reason, text) => {
+        reports(ChannelType.SlackChannel, reason);
+        await showChannel(ChannelType.SlackChannel);
+
+        await expect.element(warning()).toHaveTextContent(text);
+        await page.getByRole("button", { name: "Add channel" }).click();
+        await expect
+          .element(page.getByRole("menuitem", { name: /Post to a Slack channel/ }))
+          .toMatchTextContent(text);
+        expect(page.getByRole("menuitem", { name: /does not/ }).elements()).toHaveLength(1);
+      });
+
+      it("says once that the relay does not deliver on a stored channel", async () => {
+        reports(ChannelType.SlackChannel, ChannelUnavailableReason.RelayUnavailable);
+        await showChannel(ChannelType.SlackChannel, {
+          id: "stored",
+          storedDestination: "x",
+          state: AlertChannelState.RelayUnavailable,
+        });
+
+        await expect.element(page.getByTestId("channel-state")).toMatchTextContent(RELAY);
+        expect(warning().elements()).toHaveLength(0);
+      });
+
+      it("describes a stored channel by the warning and by its own state", async () => {
+        reports(ChannelType.SlackChannel, NOT_SET_UP);
+        await showChannel(ChannelType.SlackChannel, {
+          id: "stored",
+          storedDestination: "x",
+          state: AlertChannelState.Stopped,
+        });
+
+        await expect
+          .element(page.getByRole("group", { name: /./ }).first())
+          .toHaveAccessibleDescription(
+            "Slack is not set up on this server, or it did not start. This channel sends nothing. This channel has stopped."
+          );
+      });
+
+      it.each([
+        ["stopped", { id: "s", storedDestination: "x", state: AlertChannelState.Stopped }],
+        [
+          "without a recipient",
+          { id: "s", storedDestination: "x", state: AlertChannelState.NoRecipient },
+        ],
+        ["new and not linked", {}],
+      ])("promises no fallback for a relay channel that is %s", async (_what, over) => {
+        reports(ChannelType.DiscordDm, ChannelUnavailableReason.RelayUnavailable);
+        await showChannel(ChannelType.DiscordDm, over);
+
+        await expect.element(warning()).toHaveTextContent(RELAY);
+        expect(page.getByText(/fallback/i).elements()).toHaveLength(0);
+      });
+
+      it("reads the statuses again when the reader comes back to the page", async () => {
+        reports(ChannelType.SlackChannel, ChannelUnavailableReason.NotReportedYet);
+        await showChannel(ChannelType.SlackChannel);
+        expect(warning().elements()).toHaveLength(0);
+
+        document.dispatchEvent(new Event("visibilitychange"));
+
+        expect(statusRefreshed).toHaveBeenCalledOnce();
+      });
+
+      it("reads the statuses again each minute while the page is open", async () => {
+        const interval = vi.spyOn(globalThis, "setInterval");
+        await showChannel(ChannelType.SlackChannel);
+        const everyMinute = interval.mock.calls.filter(([, ms]) => ms === 60_000);
+        interval.mockRestore();
+
+        expect(everyMinute).toHaveLength(1);
+        (everyMinute[0][0] as () => void)();
+        expect(statusRefreshed).toHaveBeenCalledOnce();
+      });
+
+      it("marks a platform that is not set up in the menu, and does not ask to link it", async () => {
+        reports(ChannelType.TelegramDm, NOT_SET_UP);
+        const channels = $state<ChannelDef[]>([]);
+        await render(ChannelsSection, { channels, severity: AlertRuleSeverity.Warning });
+
+        await page.getByRole("button", { name: "Add channel" }).click();
+        const item = page.getByRole("menuitem", { name: /Telegram DM/ });
+        await expect.element(item).toMatchTextContent("Unavailable");
+        await expect.element(item).not.toMatchTextContent("Not linked");
+        await expect.element(item).not.toHaveAttribute("title");
+      });
+
+      it.each([
+        [
+          "the bot has not reported yet",
+          () => reports(ChannelType.SlackChannel, ChannelUnavailableReason.NotReportedYet),
+        ],
+        ["the statuses load", () => (statusCurrent = undefined)],
+        [
+          "the statuses could not be read",
+          () => {
+            statusCurrent = undefined;
+            statusError = new Error("offline");
+          },
+        ],
+      ])("says nothing while %s", async (_when, given) => {
+        given();
+        await showChannel(ChannelType.SlackChannel);
+
+        expect(warning().elements()).toHaveLength(0);
+        await page.getByRole("button", { name: "Add channel" }).click();
+        await expect
+          .element(page.getByRole("menuitem", { name: /Post to a Slack channel/ }))
+          .toBeVisible();
+        expect(page.getByTestId("channel-option-unavailable").elements()).toHaveLength(0);
       });
     });
 
@@ -933,6 +1153,21 @@ describe("ChannelsSection", () => {
           .element(page.getByTestId("channel-state"))
           .toHaveTextContent(`This channel stops on ${date}.`);
       });
+    });
+
+    it("stops saying that a webhook's secret is saved once its URL changes", async () => {
+      await showing(webhook({ hasSecret: true }));
+      const secret = page.getByLabelText("Signing secret (optional)");
+      const remove = page.getByRole("button", { name: "Remove", exact: true });
+      await expect.element(secret).toHaveAttribute("placeholder", "Saved. Type to replace");
+      await expect.element(remove).toBeVisible();
+
+      await page
+        .getByRole("textbox", { name: "Webhook URL" })
+        .fill("https://other.example.test/hook");
+
+      await expect.element(secret).toHaveAttribute("placeholder", "Shared with your receiver");
+      expect(remove.elements()).toHaveLength(0);
     });
 
     it("says nothing of the stored recipient once another member is picked", async () => {
@@ -1132,6 +1367,26 @@ describe("ChannelsSection", () => {
         .toHaveAttribute("aria-disabled", "true");
     });
 
+    it("goes back to the strictest need when the rule changes and the server cannot say more", async () => {
+      classifyRelayChannelRequirement
+        .mockResolvedValueOnce({ requirement: "none" })
+        .mockRejectedValueOnce(new Error("offline"));
+      const line = page.getByTestId("relay-non-relay-first");
+      const { rerender } = await render(ChannelsSection, {
+        channels: [discord()],
+        severity: AlertRuleSeverity.Info,
+        condition: defaultPayload("threshold"),
+      });
+      await expect.poll(() => classifyRelayChannelRequirement.mock.calls.length).toBe(1);
+      await expect.element(line).not.toBeInTheDocument();
+
+      await rerender({ severity: AlertRuleSeverity.Critical });
+
+      await expect.element(line).toBeVisible();
+      await expect.poll(() => classifyRelayChannelRequirement.mock.calls.length).toBe(2);
+      await expect.element(line).toBeVisible();
+    });
+
     it("uses the requirement it is given without asking the server", async () => {
       const channels = $state<ChannelDef[]>([]);
       await render(ChannelsSection, {
@@ -1184,6 +1439,66 @@ describe("ChannelsSection", () => {
           "An urgent low alert needs a channel that does not use Nocturne Relay."
         );
       await expect.element(line()).not.toMatchTextContent("Add a channel");
+    });
+
+    const levelOne = { steps: [{ after: 1, level: 1 }] };
+
+    it.each([
+      {
+        is: "a relay channel starts below the only channel off the relay",
+        channels: () => [discord(), { ...webhook(), fromLevel: 1 }],
+        renotify: levelOne,
+        warns: true,
+      },
+      {
+        is: "a channel off the relay starts beside the relay channel",
+        channels: () => [discord(), webhook()],
+        renotify: levelOne,
+        warns: false,
+      },
+      {
+        is: "only the relay channel starts at a later level",
+        channels: () => [{ ...discord(), fromLevel: 1 }, webhook()],
+        renotify: levelOne,
+        warns: false,
+      },
+      {
+        is: "no step reaches the level of the channel off the relay",
+        channels: () => [discord(), { ...webhook(), fromLevel: 1 }],
+        renotify: null,
+        warns: false,
+      },
+    ])("warns of a save the server refuses: $is", async ({ channels, renotify, warns }) => {
+      await render(ChannelsSection, {
+        channels: channels(),
+        severity: AlertRuleSeverity.Critical,
+        requirement: RelayChannelRequirement.NonRelayFirst,
+        renotify,
+      });
+
+      await expect.element(page.getByTestId("channel-via-relay")).toBeVisible();
+      const warning = page.getByTestId("relay-non-relay-first");
+      expect(warning.elements()).toHaveLength(warns ? 1 : 0);
+      if (warns)
+        await expect
+          .element(warning)
+          .toMatchTextContent(
+            "Under Repeat, set a channel that does not use Nocturne Relay to level 0, or add one here."
+          );
+    });
+
+    it("holds back a relay channel that would start below the only channel off the relay", async () => {
+      await render(ChannelsSection, {
+        channels: [{ ...webhook(), fromLevel: 1 }],
+        severity: AlertRuleSeverity.Critical,
+        requirement: RelayChannelRequirement.NonRelayFirst,
+        renotify: levelOne,
+      });
+
+      await page.getByRole("button", { name: "Add channel" }).click();
+      const discordItem = page.getByRole("menuitem", { name: /Post to a Discord channel/i });
+      await expect.element(discordItem).toHaveAttribute("aria-disabled", "true");
+      await expect.element(discordItem).toMatchTextContent("to level 0 first.");
     });
 
     it("warns a low rule whose every channel goes through the relay", async () => {

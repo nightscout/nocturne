@@ -8,9 +8,11 @@ using Nocturne.API.Services.Glucose;
 using Nocturne.Core.Clinical.Statistics;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Alerts;
+using Nocturne.Core.Contracts.Analytics;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Identity;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Reports;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.Treatments;
@@ -639,15 +641,18 @@ public partial class TenantOverviewService : ITenantOverviewService
     }
 
     /// <summary>
-    /// What the caller may see of one tenant's item, and the clamp it is read under. <paramref name="Goals"/> is true
+    /// What the caller may see of one tenant's item, and the clamp it is read under. <paramref name="Therapy"/> is the
+    /// insulin and carbs, <paramref name="Profile"/> the therapy profile. <paramref name="Goals"/> is true
     /// when the read asked for goals and the caller may read reports there, as the person's own goals read needs.
     /// </summary>
-    private readonly record struct ItemAccess(bool Alerts, bool Therapy, bool Devices, bool Goals, bool HistoryClamped)
+    private readonly record struct ItemAccess(
+        bool Alerts, bool Therapy, bool Devices, bool Profile, bool Goals, bool HistoryClamped)
     {
         public static ItemAccess Of(GlucoseReadTenant readable, bool credentialLimitTo24Hours, bool goals = false) => new(
             Scope.Satisfies(readable.AllowedScopes, Scope.AlertsRead),
             Scope.Satisfies(readable.AllowedScopes, Scope.TreatmentsRead),
             Scope.Satisfies(readable.AllowedScopes, Scope.DevicesRead),
+            Scope.Satisfies(readable.AllowedScopes, Scope.TherapyRead),
             goals && Scope.Satisfies(readable.AllowedScopes, Scope.ReportsRead),
             MemberScopeResolver.IsHistoryClamped(
                 credentialLimitTo24Hours, readable.MembershipLimitTo24Hours, readable.EffectivePermissions));
@@ -666,6 +671,7 @@ public partial class TenantOverviewService : ITenantOverviewService
     private sealed record PersonReads(
         DateTime NowUtc,
         SensorGlucose? Latest,
+        SensorGlucose? LastUsable,
         IReadOnlyList<SensorGlucose> Recent,
         int? ActiveAlertCount,
         AlertRuleSeverity? HighestSeverity,
@@ -728,7 +734,13 @@ public partial class TenantOverviewService : ITenantOverviewService
         // The overview's trace and latest reading cannot mark a reading invalid, so they leave invalid ones out.
         var recent = (await canonical.GetRecentAsync(nowUtc - TraceWindow, ct)).Where(r => r.IsTrusted()).ToList();
         // The recent read is newest first and bounded as GetLatestTrustedAsync is, so its first reading is the latest whenever it has one.
-        var latest = recent.Count > 0 ? recent[0] : await canonical.GetLatestTrustedAsync(ct);
+        var latest = await canonical.GetPrimaryAsync(nowUtc, ct)
+            ?? (recent.Count > 0 ? recent[0] : await canonical.GetLatestTrustedAsync(ct));
+
+        // As for signal loss, a reading without a value does not end the silence since the last one that has one.
+        var lastUsable = latest is null || latest.HasUsableValue() ? latest
+            : recent.Find(r => r.HasUsableValue())
+                ?? await canonical.GetLatestUsableAsync(DateTime.UnixEpoch, latest.Timestamp, ct);
 
         await using var db = await services
             .GetRequiredService<INocturneDbContextFactory>()
@@ -784,21 +796,24 @@ public partial class TenantOverviewService : ITenantOverviewService
                 pump is null ? null : ChartDataService.PumpContactMills(pump).ToUtcDateTime());
         }
 
-        var thresholds = _classifier.ResolveThresholds(
-            await services.GetRequiredService<IAlertRepository>().GetEnabledRulesAsync(ct));
+        var thresholds = await _classifier.ResolveThresholdsAsync(
+            await services.GetRequiredService<IAlertRepository>().GetEnabledRulesAsync(ct),
+            access.Profile ? services.GetRequiredService<ITargetRangeResolver>() : null,
+            nowUtc,
+            ct);
 
         // The goals table is not clamped, so a caller limited to 24 hours reads the goals and is told why each has no progress.
         var goals = access.Goals ? await ReadGoalsAsync(services, ct) : null;
 
         // A rate on a reading older than the gap is not the person's rate now (CurrentStatusDataset.RowOf drops it), so it is not read.
-        var glucoseRate = latest is null || nowUtc - latest.Timestamp > ReadingTrend.MaxGap
+        var glucoseRate = lastUsable is null || nowUtc - lastUsable.Timestamp > ReadingTrend.MaxGap
             ? null
-            : (await ReadingTrend.ForAsync(latest, canonical, ct)).Rate;
+            : (await ReadingTrend.ForAsync(lastUsable, canonical, ct)).Rate;
         var glucoseChange = latest is null
             ? null
             : await CurrentGlucoseChange.ForAsync(latest, canonical, _logger, ct);
         return new PersonReads(
-            nowUtc, latest, recent, activeAlertCount, highestSeverity, activeAlertNames, trackers, activeTrackers, therapy, onBoard, devices, pump,
+            nowUtc, latest, lastUsable, recent, activeAlertCount, highestSeverity, activeAlertNames, trackers, activeTrackers, therapy, onBoard, devices, pump,
             thresholds, goals?.All,
             goals is { Dated: true } ? GoalJudge.TodayIn(goals.Zone, new DateTimeOffset(nowUtc)) : null, glucoseRate, glucoseChange);
     }
@@ -833,7 +848,7 @@ public partial class TenantOverviewService : ITenantOverviewService
         if (rules is not null)
         {
             var judged = await rules.JudgeAsync(
-                readable, services, latest, reads.ActiveTrackers, reads.Pump, reads.OnBoard, ct, reads.Goals, reads.Today, reads.GlucoseRate);
+                readable, services, reads.LastUsable, reads.ActiveTrackers, reads.Pump, reads.OnBoard, ct, reads.Goals, reads.Today, reads.GlucoseRate);
             matchesFilters = judged.MatchesFilters;
             goals = judged.Goals;
             attention = attention

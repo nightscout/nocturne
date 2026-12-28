@@ -32,6 +32,28 @@ public interface ICanonicalGlucoseService
     Task<SensorGlucose?> GetLatestTrustedAsync(CancellationToken ct = default);
 
     /// <summary>
+    /// The newest reading with a usable value (<see cref="SensorGlucoseQualityRules.HasUsableValue"/>) of the CGM a
+    /// person named the primary, or null when none is named and in use, or it has sent no such reading in the
+    /// <see cref="Nocturne.Core.Constants.GlucoseConstants.StaleAfterMinutes"/> before <paramref name="now"/>. While it
+    /// is not null, alerts, the forecast Nocturne computes and the current glucose on Nocturne's own screens are this reading, even when another CGM
+    /// has a newer one; when it is null they are what they are with no primary named.
+    /// </summary>
+    Task<SensorGlucose?> GetPrimaryAsync(DateTime now, CancellationToken ct = default);
+
+    /// <summary>
+    /// <see cref="GetPrimaryAsync(DateTime, CancellationToken)"/> among the readings timestamped at or before
+    /// <paramref name="notAfter"/>.
+    /// </summary>
+    Task<SensorGlucose?> GetPrimaryAsync(DateTime now, DateTime notAfter, CancellationToken ct = default);
+
+    /// <summary>
+    /// The readings <see cref="GetPrimaryAsync(DateTime, CancellationToken)"/> chooses among for a device, timestamped in
+    /// [<paramref name="since"/>, <paramref name="to"/>], newest first: every uploader's, with the copies of one reading.
+    /// </summary>
+    Task<IReadOnlyList<SensorGlucose>> GetUsableOfDeviceAsync(
+        Guid patientDeviceId, DateTime since, DateTime to, CancellationToken ct = default);
+
+    /// <summary>
     /// The most recent canonical reading timestamped at or before <paramref name="notAfter"/>, however
     /// old; null when there is none.
     /// </summary>

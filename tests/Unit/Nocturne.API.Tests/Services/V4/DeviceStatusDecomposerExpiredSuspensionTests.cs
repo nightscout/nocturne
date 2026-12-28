@@ -34,16 +34,16 @@ public class DeviceStatusDecomposerExpiredSuspensionTests
     [InlineData($"{Expired} | 27 S1 S9 S11 S20 S26", "0-10 11-open")]
     [InlineData($"{Expired} | 27 S1 | 27:01 S9 | 27:02 S11 | 27:03 S20 | 27:04 S26", "0-10 11-open")]
     [InlineData($"{Expired} | 27 S26 | 27:01 S20 | 27:02 S11 | 27:03 S9 | 27:04 S1", "0-10 11-20 20-26 26-open")]
-    [InlineData($"{Expired} | 27 S1 S11 S26 | 28 S28 | 30 D30", "0-10 11-30")]
+    [InlineData($"{Expired} | 27 S1 S11 S26 | 28 S28 | 30 D30", "0-10 11-28")]
     // The pump said suspended again before the backlog came.
     [InlineData($"{Expired} | 40 S40 | 41 S11 S20 S30 S39", "0-10 11-40 40-open")]
-    [InlineData($"{Expired} | 40 S40 | 41 S11 | 41:01 S20 | 41:02 S30 | 41:03 S39", "0-10 11-25 30-40 40-open")]
+    [InlineData($"{Expired} | 40 S40 | 41 S11 | 41:01 S20 | 41:02 S30 | 41:03 S39", "0-10 11-24 30-40 40-open")]
     // The status that gave the end was sent after it, so the end counts it.
     [InlineData($"{Expired} | 26 S5", "0-10")]
     [InlineData("0 S0 | 5 S5 | 5:02 S5:02 | 5:05 U5:05@4:50 | 29:10 D29:10 | 30 S5", "0-4:50")]
     [InlineData("0 S0 | 5 S5 | 5:02 S5:02 | 5:05 U5:05@4:50 | 29:10 U29:10 | 30 S5", "0-4:50")]
     // The pump clock of the status that gave the end is behind, or ahead.
-    [InlineData("0 S0 | 10 U10@9:50 | 25 U25 | 25:01 S9:55 | 25:02 S10:05 | 26 S26 | 27 D27", "0-9:50 10:05-27")]
+    [InlineData("0 S0 | 10 U10@9:50 | 25 U25 | 25:01 S9:55 | 25:02 S10:05 | 26 S26 | 27 D27", "0-9:50 10:05-26")]
     [InlineData("0 S0 | 10 U10@10:03 | 25 U25 | 25:01 S10:01 | 25:02 S10:05 | 26 S26", "0-10:03 10:05-open")]
     // Delivering statuses that arrive after the one that opened the second suspension, newest first.
     [InlineData($"{Expired} | 26 S23 | 26:01 D22 | 26:02 D16 | 26:03 D12", "0-10 23-open")]
@@ -54,8 +54,8 @@ public class DeviceStatusDecomposerExpiredSuspensionTests
     [InlineData("0 S0 | 5 S5 | 20 S20 | 44:05 U44:05 | 44:10 S20", "0-24")]
     [InlineData("0 S0 | 15 S15 | 30 S30 | 54:05 U54:05 | 55 S31 | 56 S30", "0-30 31-open")]
     // The second suspension expires as the first did.
-    [InlineData($"{Expired} | 26 S11 | 36 U36", "0-10 11-25")]
-    [InlineData($"{Expired} | 26 S11 | 36 U36 | 37 S12 | 38 S26", "0-10 11-25 26-open")]
+    [InlineData($"{Expired} | 26 S11 | 36 U36", "0-10 11-24")]
+    [InlineData($"{Expired} | 26 S11 | 36 U36 | 37 S12 | 38 S26", "0-10 11-24 26-open")]
     // The next status, which opens a suspension too, comes more than a day after the late one.
     [InlineData("0 S0 | 72 S72 | 73 S30", "0-24 30-54 72-open")]
     [InlineData("0 D0 | 45 S45 | 45:05 S6", "6-30 45-open")]

@@ -31,6 +31,12 @@ public interface IMealMatchingService
     Task WithdrawSuggestionAsync(string userId, Guid foodEntryId, CancellationToken ct = default);
 
     /// <summary>
+    /// <see cref="WithdrawSuggestionAsync"/> for many entries, most of which have none: it reads the user's active
+    /// suggestions once.
+    /// </summary>
+    Task WithdrawSuggestionsAsync(string userId, IReadOnlyCollection<Guid> foodEntryIds, CancellationToken ct = default);
+
+    /// <summary>
     /// Get suggested matches for pending food entries in a date range
     /// </summary>
     /// <param name="settings">The tenant's matching settings, which decide what pairs: its window and tolerances.</param>
@@ -47,7 +53,7 @@ public interface IMealMatchingService
 /// <param name="FoodEntryId">The ID of the pending <see cref="ConnectorFoodEntry"/>.</param>
 /// <param name="FoodName">Individual food item name, if available.</param>
 /// <param name="MealName">Meal name from the connector, if available.</param>
-/// <param name="Carbs">Carbohydrate amount in grams from the food entry.</param>
+/// <param name="Carbs">Carbohydrate amount in grams from the food entry, or null when unknown, which matches by time only.</param>
 /// <param name="ConsumedAt">When the food was consumed according to the connector.</param>
 /// <param name="CarbIntakeId">The ID of the candidate matching carb intake.</param>
 /// <param name="CarbIntakeCarbs">Carbohydrate amount in grams recorded on the carb intake.</param>
@@ -57,7 +63,7 @@ public record SuggestedMealMatchResult(
     Guid FoodEntryId,
     string? FoodName,
     string? MealName,
-    decimal Carbs,
+    decimal? Carbs,
     DateTimeOffset ConsumedAt,
     Guid CarbIntakeId,
     decimal CarbIntakeCarbs,

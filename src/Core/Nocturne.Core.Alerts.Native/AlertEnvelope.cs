@@ -428,6 +428,13 @@ public sealed record RustRuleResult
     /// </summary>
     [JsonPropertyName("met_by")]
     public List<RustMetPoint>? MetBy { get; init; }
+
+    /// <summary>
+    /// The alerts the rule waits for: its body is false, and would be true now if it did not wait for
+    /// them (docs/alerts/engine-semantics.md §7.1); omitted when there is none.
+    /// </summary>
+    [JsonPropertyName("held_back_by")]
+    public List<Guid>? HeldBackBy { get; init; }
 }
 
 /// <summary>
@@ -649,6 +656,10 @@ public sealed record RustClassifyResponse : IRustResponseEnvelope
     /// </summary>
     [JsonPropertyName("scope_class")]
     public string? ScopeClass { get; init; }
+
+    /// <summary>What the rule has conditions on, whatever its scope class: <c>low | high | fall | rise</c>.</summary>
+    [JsonPropertyName("alerts_on")]
+    public IReadOnlyList<string>? AlertsOn { get; init; }
 }
 
 /// <summary>Request envelope for <c>nocturne_alerts_replay</c>.</summary>
@@ -667,8 +678,16 @@ public sealed record RustReplayRequest
     [JsonPropertyName("include_ticks")]
     public bool IncludeTicks { get; init; }
 
+    /// <summary>Whether <see cref="RustReplayResponse.NodeTransitions"/> reports the truth of every node.</summary>
+    [JsonPropertyName("include_nodes")]
+    public bool IncludeNodes { get; init; }
+
     /// <summary>The end of the window: the rules are stepped on past the last tick up to, not including, it.</summary>
     public DateTime? Until { get; init; }
+
+    /// <summary>The rules whose alerts reach nobody outside the app, so are never <c>delivered</c> to <c>alert_state</c>.</summary>
+    [JsonPropertyName("undelivered_rule_ids")]
+    public List<Guid>? UndeliveredRuleIds { get; init; }
 }
 
 public sealed record RustReplayTick
@@ -718,6 +737,10 @@ public sealed record RustReplayResponse : IRustResponseEnvelope
     [JsonPropertyName("leaf_transitions")]
     public List<RustReplayLeafLog>? LeafTransitions { get; init; }
 
+    /// <summary>As <see cref="LeafTransitions"/>; present exactly when the request set <see cref="RustReplayRequest.IncludeNodes"/>.</summary>
+    [JsonPropertyName("node_transitions")]
+    public List<RustReplayNodeLog>? NodeTransitions { get; init; }
+
     /// <summary>Present exactly when the request set <see cref="RustReplayRequest.IncludeTicks"/>.</summary>
     public List<RustReplayTickOutcome>? Ticks { get; init; }
 }
@@ -748,10 +771,19 @@ public sealed record RustReplayLeafLog(
 
 public sealed record RustReplayLeaf(
     [property: JsonPropertyName("leaf_id"), JsonRequired] int LeafId,
-    [property: JsonPropertyName("points"), JsonRequired] List<RustReplayLeafPoint> Points);
+    [property: JsonPropertyName("points"), JsonRequired] List<RustReplayTruthPoint> Points);
 
-/// <summary>A leaf log point; <see cref="Value"/> is false when <see cref="Unknown"/>.</summary>
-public sealed record RustReplayLeafPoint(
+/// <summary>One rule's node log: the points of a leaf log for every node, the root first, containers included.</summary>
+public sealed record RustReplayNodeLog(
+    [property: JsonPropertyName("rule_id"), JsonRequired] Guid RuleId,
+    [property: JsonPropertyName("nodes"), JsonRequired] List<RustReplayNode> Nodes);
+
+public sealed record RustReplayNode(
+    [property: JsonPropertyName("node_id"), JsonRequired] int NodeId,
+    [property: JsonPropertyName("points"), JsonRequired] List<RustReplayTruthPoint> Points);
+
+/// <summary><see cref="Value"/> is false when <see cref="Unknown"/>.</summary>
+public sealed record RustReplayTruthPoint(
     [property: JsonPropertyName("at_ms"), JsonRequired] long AtMs,
     [property: JsonPropertyName("value"), JsonRequired] bool Value,
     [property: JsonPropertyName("unknown")] bool Unknown = false);

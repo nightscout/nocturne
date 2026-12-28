@@ -5,6 +5,7 @@ using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Infrastructure;
 using Nocturne.Core.Contracts.V4;
+using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Entities.V4;
@@ -96,6 +97,39 @@ public class PersonEditRacePostgresTests(PersonEditRacePostgresTests.Database da
         var row = (await person.GetByIdAsync(stored.Id))!;
         (row.Insulin, row.Programmed).Should().Be((3, 6));
         row.EditedFields.Should().Equal("Insulin");
+    }
+
+    /// <summary>
+    /// The new key follows from the amount the source changed, so a row whose amount a person changes meanwhile is not
+    /// taken for that bolus any more. An edit of another field stays, and the row takes the amount.
+    /// </summary>
+    [Theory]
+    [InlineData(3, 4, 3, 4, "sync-1", "Insulin")]
+    [InlineData(4, 7, 5, 7, "sync-2", "Programmed")]
+    public async Task A_changed_amount_that_an_edit_overtakes_is_judged_again(
+        double editedInsulin, double editedProgrammed, double insulin, double programmed, string syncKey, string edited)
+    {
+        var tenant = Guid.NewGuid();
+        await using (var conn = new NpgsqlConnection(database.MigratorConnectionString))
+        {
+            await conn.OpenAsync();
+            await conn.SeedTenantAsync(tenant, $"race-{tenant:N}", "person-edit-race-test");
+        }
+
+        var stored = await Repository(tenant, new TestAuditActor { IsSystem = true }).CreateAsync(Sent(4, 4), WriteOrigin.Live);
+        var person = Repository(tenant, new TestAuditActor { SubjectId = Guid.NewGuid(), AuthType = nameof(AuthType.SessionCookie) });
+        var connector = new InterruptedConnector(
+            () => person.UpdateAsync(stored.Id, Sent(editedInsulin, editedProgrammed), WriteOrigin.Live));
+        var changed = Sent(5, 6);
+        changed.SyncIdentifier = "sync-2";
+
+        await Repository(tenant, connector).ReplaceChangedAsync(
+            DataSources.GlookoConnector, [new ChangedRecord<Bolus>(["sync-1"], 4, changed)], WriteOrigin.Live);
+
+        connector.Interrupted.Should().BeTrue();
+        var row = (await person.GetByIdAsync(stored.Id))!;
+        (row.Insulin, row.Programmed, row.SyncIdentifier).Should().Be((insulin, programmed, syncKey));
+        row.EditedFields.Should().Equal(edited);
     }
 
     /// <summary>Lets the rival edit in once, before the first save that writes carbs already read.</summary>

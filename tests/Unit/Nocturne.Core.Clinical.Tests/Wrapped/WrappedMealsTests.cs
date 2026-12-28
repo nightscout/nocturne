@@ -118,6 +118,24 @@ public class WrappedMealsTests
     }
 
     [Fact]
+    public void A_day_total_says_nothing_about_a_walk()
+    {
+        var steps = new[]
+        {
+            new WrappedStepSample(At(0, 0), 9_000, IsDayTotal: true),
+            new WrappedStepSample(At(1, 0), 9_000, IsDayTotal: true),
+            new WrappedStepSample(At(1, 9), 300),
+            new WrappedStepSample(At(2, 0), 9_000),
+            new WrappedStepSample(Noon(3) + 30 * Minute, 9_000, IsDayTotal: true),
+        };
+
+        var analysis = Analyse(carbs: [Carbs(At(0, 23), 40), Carbs(At(1, 23), 40), Carbs(At(2, 0), 40), Carbs(Noon(3), 40)], steps: steps);
+
+        analysis.Meals.Select(m => m.StepsAfter).Should().Equal([null, 9_000, 9_000, null],
+            "a day with only a total is a day with no steps, and other steps of the day still answer");
+    }
+
+    [Fact]
     public void Walks_need_a_smaller_rise_and_five_walked_meals()
     {
         WrappedMeals.Walks(WalkYear(walkedRise: 60, unwalkedRise: 30)).Should().BeNull("walked meals rose more");

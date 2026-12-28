@@ -954,6 +954,26 @@ public class CanonicalAlertEvaluatorTests
 
     private sealed class StoreUnavailable() : System.Data.Common.DbException("The store is unavailable");
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AReadingStoredAfterItsDeviceFellSilent_GivesNoGlucoseButItsTime(bool silent)
+    {
+        var reading = Latest(Reading, mgdl: 55);
+        if (silent)
+            StoredAfterSilence.Mark(reading);
+
+        var context = await CanonicalAlertEvaluator.ContextOfAsync(
+            new UsableReading(reading, Reading), _ => Task.FromResult(new ReadingTrend(-2, TrendBucket.Falling)));
+
+        context.LatestValue.Should().Be(silent ? null : 55m);
+        context.TrendRate.HasValue.Should().Be(!silent);
+        context.LatestTimestamp.Should().Be(Reading);
+        context.LastReadingAt.Should().Be(Reading);
+        context.SensorState.Should().BeNull();
+        context.LatestSource.Should().Be(ReadingSource.Of(reading), "a rule over the sensor's state still reads it");
+    }
+
     /// <summary>The rules still compare the stand-in, so a low or high rule fires on it.</summary>
     [Fact]
     public void AReadingPastTheSensorsRange_IsEvaluatedAsItsStandIn_AndSaysItsSide()

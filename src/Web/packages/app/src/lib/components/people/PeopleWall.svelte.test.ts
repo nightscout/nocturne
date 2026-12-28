@@ -25,7 +25,7 @@ import { wallStep } from "./wall-layout.js";
 import { OVERLAY_REVEAL_MS } from "#lib/utils/overlay-reveal.svelte.js";
 import { OVERVIEW_PING_DEBOUNCE_MS } from "./live-overview.svelte.js";
 import { answerOf, crowd as clinic, nextPoll } from "./people-crowd-fixtures.js";
-import { makePerson } from "./people-fixtures.js";
+import { makePerson, minutesAgo } from "./people-fixtures.js";
 import {
   overviewFeed as feed,
   overviewSockets as clients,
@@ -377,7 +377,7 @@ describe("People wall display", () => {
           named(1),
           named(2, {
             status: GlucoseStatus.Stale,
-            lastReadingAt: new Date(Date.now() - 3 * 60 * 60_000).toISOString(),
+            lastReadingAt: minutesAgo(180),
           }),
         ],
       };
@@ -390,6 +390,21 @@ describe("People wall display", () => {
       expect(stale.querySelector("[data-testid='reading-age']")?.textContent?.trim()).toBe(
         "3h ago"
       );
+    });
+
+    it("draws a newest reading without a value as no current reading, with no trend", async () => {
+      const latest = { ...makePerson().latest!, mgdl: 0 };
+      overview.data = {
+        tenants: [named(1), named(2, { latest, status: GlucoseStatus.UrgentLow })],
+      };
+      await render(PeopleWall);
+      await expect.element(page.getByText("Person 002")).toBeVisible();
+
+      const trends = page.getByTestId("wall-line").getByRole("img", { name: "stable" });
+      expect(trends.elements()).toHaveLength(1);
+      const none = page.getByTestId("wall-line").nth(1);
+      await expect.element(none.getByText("—", { exact: true }).first()).toBeVisible();
+      await expect.element(none.getByTestId("age-history-icon")).toBeInTheDocument();
     });
 
     it("shows No reading for a person with no reading", async () => {

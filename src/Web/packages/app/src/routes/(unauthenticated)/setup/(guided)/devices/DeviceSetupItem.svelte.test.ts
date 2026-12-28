@@ -1,6 +1,7 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { page as pageState } from "$app/state";
 import { remoteForm, remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import type { DeviceSetup } from "#lib/api/index.js";
 
@@ -27,6 +28,7 @@ vi.mock("#lib/api/generated/setupDevices.generated.remote.js", () => ({
 vi.mock("#lib/api/generated/patientRecords.generated.remote.js", () => ({
   getDevices: () => remoteQuery(() => []),
   getDiscoveredSources: () => remoteQuery(() => []),
+  getPrimaryCgm: () => remoteQuery(() => undefined),
   getInsulins: () => remoteQuery(() => []),
   createDevice: remoteForm(),
   updateDevice: remoteForm(),
@@ -136,6 +138,8 @@ async function pick(label: string, option: string, within = page.getByTestId("de
 }
 
 beforeEach(() => {
+  // The guided setup opens for an owner only.
+  pageState.data = { effectivePermissions: ["*"] };
   remote.relationship = { relationship: PatientRelationship.Self };
   for (const fn of [
     remote.confirmSetupDevice,
