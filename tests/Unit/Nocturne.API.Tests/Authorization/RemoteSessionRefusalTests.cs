@@ -53,6 +53,8 @@ public class RemoteSessionRefusalTests
                 "held by the delegated configuration guard, as a member who may set up data sources but not run the site is",
             [Api + "Controllers/V4/Connectors/ConfigurationController.cs: ConfigurationController.SaveSecrets"] =
                 "may not adopt another member's stored secrets",
+            [Api + "Controllers/V4/Platform/SupportController.cs: SupportController.FindReporterAsync"] =
+                "its support report names nobody, since the account it would name is another server's",
             [Api + "Extensions/HttpContextExtensions.cs: HttpContextExtensions.MayKeepDeviceCredentials"] =
                 "may not keep a device credential past its maker's end",
             [Api + "Authorization/RequireInteractiveSessionAttribute.cs: RequireInteractiveSessionAttribute.OnAuthorization"] =

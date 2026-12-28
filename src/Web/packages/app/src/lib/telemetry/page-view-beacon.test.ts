@@ -94,17 +94,16 @@ describe("page-view beacon", () => {
 });
 
 describe("PUBLIC_PAGE_COUNTS_ENABLED", () => {
-  it("is on only for the exact value true", async () => {
+  it("is off only when the settings say false", async () => {
     const { variables } = await import("../../env");
     const parse = variables.PUBLIC_PAGE_COUNTS_ENABLED.schema["~standard"].validate;
 
     for (const [value, on] of [
-      [undefined, false],
-      ["", false],
-      ["false", false],
-      ["1", false],
-      ["TRUE", false],
+      [undefined, true],
+      ["", true],
       ["true", true],
+      ["false", false],
+      ["False", false],
     ] as const) {
       expect(await parse(value)).toEqual({ value: on });
     }

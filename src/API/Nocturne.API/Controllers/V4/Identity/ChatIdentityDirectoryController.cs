@@ -131,8 +131,8 @@ public class ChatIdentityDirectoryController : ControllerBase
     }
 
     /// <summary>
-    /// How the bot writes glucose and times in its answer to the member the link belongs to. Must be
-    /// called on the link's tenant host.
+    /// How the bot writes glucose and times in its answer to the member the link belongs to, or, with
+    /// <paramref name="forGroup"/>, in an answer that a whole group reads. Must be called on the link's tenant host.
     /// </summary>
     [HttpGet("links/{id:guid}/display")]
     [ProducesResponseType(typeof(ChatDisplay), StatusCodes.Status200OK)]
@@ -143,10 +143,11 @@ public class ChatIdentityDirectoryController : ControllerBase
         [FromQuery] string platform,
         [FromQuery] string platformUserId,
         [FromServices] ChatDisplays displays,
-        CancellationToken ct)
+        CancellationToken ct,
+        [FromQuery] bool forGroup = false)
     {
         var (row, refusal) = await LinkOnThisHostAsync(id, platform, platformUserId, ct);
-        return row is null ? refusal! : Ok(await displays.ResolveAsync(row.NocturneUserId, ct));
+        return row is null ? refusal! : Ok(await displays.ResolveAsync(forGroup ? null : row.NocturneUserId, ct));
     }
 
     /// <summary>

@@ -4,6 +4,7 @@
    * the glucose under them, and the pump, life and device lanes, all on one time axis. Change marks
    * run through every lane.
    */
+  import { estimated, shownGlucose } from "#lib/utils/shown-glucose.svelte.js";
   import {
     ProfileAttribute,
     type StateSpanCategory,
@@ -29,12 +30,15 @@
   } from "#lib/utils/formatting.js";
   import {
     dotScale,
+    drawnBasal,
     glucoseAxisMax,
     highestGlucose,
     loneRunPoints,
     withRunBreaks,
     type GlucoseThresholds,
     type RunPoint,
+    type AxisTick,
+    zonedTicks,
   } from "@nocturne/charts/core";
   import { reportTimeZone } from "#lib/reports/report-day.js";
   import TimelineLane, { type LaneBandPoint, type LanePoint } from "./TimelineLane.svelte";
@@ -49,7 +53,6 @@
     fractionOf,
     isSwitch,
   } from "./timeline-format.js";
-  import { zonedTicks, type AxisTick } from "./zoned-ticks.js";
 
   interface StageSpan {
     id: string;
@@ -129,6 +132,7 @@
   const deliverySpans = $derived(
     closeRoundedEnds(
       (basalDelivery ?? [])
+        .map(drawnBasal)
         .flatMap((s) =>
           s.rate == null
             ? []
@@ -388,7 +392,11 @@
           return {
             key,
             label: "Glucose",
-            value: average ? `${bgText(average.v)} ${bgLabel()}` : null,
+            value: average
+              ? average.side
+                ? shownGlucose(average.v, average.side)
+                : `${estimated(bgText(average.v), average.isEstimate)} ${bgLabel()}`
+              : null,
             detail: null,
           };
         }

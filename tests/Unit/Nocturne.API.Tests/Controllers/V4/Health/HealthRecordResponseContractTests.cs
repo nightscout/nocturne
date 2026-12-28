@@ -268,7 +268,7 @@ public class HealthRecordResponseContractTests
     [Fact]
     public async Task Update_of_a_missing_record_answers_404()
     {
-        var result = await StepCount().UpdateStepCount("gone", new UpsertStepCountRequest());
+        var result = await StepCount().UpdateStepCount("gone", new UpsertStepCountRequest { Metric = 100 });
 
         Problem(result.Result, 404).Detail.Should().Be("Step count record with ID gone not found");
     }

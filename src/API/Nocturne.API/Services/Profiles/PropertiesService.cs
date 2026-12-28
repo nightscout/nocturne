@@ -59,6 +59,9 @@ public class PropertiesService : IPropertiesService
     private static readonly HashSet<string> DeviceAgeProperties =
         new(StringComparer.OrdinalIgnoreCase) { "cage", "sage", "iage", "bage" };
 
+    // The properties built from the insulin and carbs on board, which every read calculates.
+    private static readonly string[] OnBoardProperties = ["iob", "cob", "bwp"];
+
     // Properties that should be filtered out for security
     private static readonly string[] SecureProperties =
     {
@@ -117,7 +120,7 @@ public class PropertiesService : IPropertiesService
         {
             var now = _time.GetUtcNow().ToUnixTimeMilliseconds();
             var ddata = await _ddataService.GetDDataAsync(now, PropertyDDataSources.EveryProperty, cancellationToken);
-            return await GetAllPropertiesAsync(ddata, await ReadIobCobAsync(now), cancellationToken);
+            return await GetAllPropertiesAsync(ddata, await ReadIobCobAsync(now, cancellationToken), cancellationToken);
         }
         catch (Exception ex)
         {
@@ -157,8 +160,10 @@ public class PropertiesService : IPropertiesService
             var now = _time.GetUtcNow().ToUnixTimeMilliseconds();
             var ddata = await _ddataService.GetDDataAsync(
                 now, PropertyDDataSources.For(requested), cancellationToken);
-            var allProperties = await BuildSandboxPropertiesAsync(
-                ddata, await ReadIobCobAsync(now), cancellationToken, requested);
+            var iobCob = requested.Any(OnBoardProperties.Contains)
+                ? await ReadIobCobAsync(now, cancellationToken)
+                : null;
+            var allProperties = await BuildSandboxPropertiesAsync(ddata, iobCob, cancellationToken, requested);
             var filteredProperties = new Dictionary<string, object>();
 
             foreach (var propertyName in requested)
@@ -258,7 +263,8 @@ public class PropertiesService : IPropertiesService
             {
                 // NIGHTSCOUT-COMPAT: an unknown IOB is left out; see <see cref="IobResult.Iob"/>.
                 if (iobCob.Iob.Iob is not null)
-                    SetIobProperties(properties, iobCob.Iob, await IobSourceAsync(iobCob.Iob, cancellationToken), ddata, now);
+                    SetIobProperties(
+                        properties, iobCob.Iob, await IobSourceAsync(iobCob.Iob, cancellationToken), ddata, now, iobCob.Inputs.LacksHiddenInsulin);
                 if (iobCob.Cob is { ReportedByDevice: true } deviceCob)
                     SetCobProperties(
                         properties, deviceCob, null, ddata, now,
@@ -475,18 +481,21 @@ public class PropertiesService : IPropertiesService
             ["label"] = directionInfo.Label,
             ["entity"] = directionInfo.Entity,
         };
+        // Nightscout's direction.js normalizes the spelling of a direction it knows and sends any other as uploaded.
         if (!string.IsNullOrEmpty(currentEntry.Direction))
-            direction["value"] = currentEntry.Direction;
+            direction["value"] = DirectionExtensions.TryParse(currentEntry.Direction, out var known)
+                ? known.ToWireString()
+                : currentEntry.Direction;
         properties["direction"] = direction;
     }
 
-    private async Task<IobCobReading?> ReadIobCobAsync(long now)
+    private async Task<IobCobReading?> ReadIobCobAsync(long now, CancellationToken cancellationToken)
     {
         try
         {
-            return await _iobCobReader.ReadTotalAsync(now, live: true);
+            return await _iobCobReader.ReadFreshTotalAsync(now, cancellationToken);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
             _logger.LogError(ex, "Error reading IOB and COB; leaving both properties out");
             return null;
@@ -511,7 +520,8 @@ public class PropertiesService : IPropertiesService
     /// clients treat a missing <c>iob</c> as "server doesn't support it" rather than "zero".
     /// </summary>
     private static void SetIobProperties(
-        Dictionary<string, object> properties, IobResult iobResult, string source, DData ddata, long now)
+        Dictionary<string, object> properties, IobResult iobResult, string source, DData ddata, long now,
+        bool lacksHiddenInsulin)
     {
         var lastBolus = iobResult.LastBolus;
 
@@ -529,8 +539,9 @@ public class PropertiesService : IPropertiesService
             ["lastBolus"] = lastBolus is null
                 ? null
                 : ChartedTreatment(ddata, lastBolus, t => t.Mills == lastBolus.Mills && t.Insulin == lastBolus.Insulin),
-            ["treatmentIob"] = iobResult.TreatmentIob ?? 0,
         };
+        if (!lacksHiddenInsulin)
+            iob["treatmentIob"] = iobResult.TreatmentIob ?? 0;
         if (!iobResult.ReportedByDevice)
         {
             // Legacy calcTotal reports zeros rather than nulls for the numeric parts.
@@ -590,8 +601,8 @@ public class PropertiesService : IPropertiesService
             return null;
 
         var inputs = iobCob.Inputs;
-        var calculated = await _cobCalculator.CalculateFromTreatmentsAsync(
-            inputs.CarbIntakes, inputs.Boluses, inputs.TempBasals, inputs.Suspensions, now, ct: ct);
+        var calculated = inputs.Whole(await _cobCalculator.CalculateFromTreatmentsAsync(
+            inputs.CarbIntakes, inputs.Boluses, inputs.TempBasals, inputs.Suspensions, now, ct: ct));
         return calculated is { Cob: var cob } && cob != 0 && !double.IsNaN(cob) ? cob : null;
     }
 

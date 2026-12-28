@@ -49,6 +49,12 @@ public interface IBolusRepository
     /// </summary>
     Task<IEnumerable<Bolus>> GetExtendedRunningAtAsync(DateTime at, CancellationToken ct = default);
 
+    /// <summary>
+    /// Each <see cref="Nocturne.Core.Models.V4.BolusType.Square"/> or <see cref="Nocturne.Core.Models.V4.BolusType.Dual"/> bolus that started in
+    /// [<paramref name="from"/>, <paramref name="to"/>], oldest first, whether or not its length is known.
+    /// </summary>
+    Task<IEnumerable<Bolus>> GetExtendedStartedWithinAsync(DateTime from, DateTime to, CancellationToken ct = default);
+
     // Explicit base-interface bridge — delegates to the extended overload
     Task<IEnumerable<Bolus>> IV4Repository<Bolus>.GetAsync(
         DateTime? from, DateTime? to, string? device, string? source,
@@ -71,8 +77,8 @@ public interface IBolusRepository
     Task<int> WithdrawBySyncIdentifierAsync(string dataSource, string syncIdentifier, WriteOrigin origin, CancellationToken ct = default);
 
     /// <summary>
-    /// Soft-deletes <paramref name="row"/> of <paramref name="dataSource"/> when it is live and still holds the insulin it
-    /// was read with. A copy another source reported becomes its group's primary.
+    /// Soft-deletes <paramref name="row"/> of <paramref name="dataSource"/> when it is live, still holds the insulin it was
+    /// read with and has not got its first edit of a person since. A copy another source reported becomes its group's primary.
     /// </summary>
     /// <returns>Whether it was deleted.</returns>
     Task<bool> DeleteUnchangedAsync(string dataSource, Bolus row, WriteOrigin origin, CancellationToken ct = default);
@@ -92,6 +98,12 @@ public interface IBolusRepository
 
     /// <summary>Every <see cref="Bolus"/> sharing one of <paramref name="correlationIds"/>, in one query.</summary>
     Task<IEnumerable<Bolus>> GetByCorrelationIdsAsync(
+        IEnumerable<Guid> correlationIds,
+        CancellationToken ct = default
+    );
+
+    /// <summary><see cref="GetByCorrelationIdsAsync"/>, with whether each record is a hidden copy.</summary>
+    Task<IEnumerable<CorrelatedRecord<Bolus>>> GetCorrelatedAsync(
         IEnumerable<Guid> correlationIds,
         CancellationToken ct = default
     );

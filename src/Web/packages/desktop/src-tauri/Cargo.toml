@@ -40,6 +40,9 @@ futures-util = { version = "0.3", default-features = false, features = ["sink"] 
 # Native Windows toast (actionable + persistent/alarm scenario) — not the generic tauri notification plugin.
 tauri-winrt-notification = "0.7"
 
+[dev-dependencies]
+tauri = { version = "2", features = ["test"] }
+
 [profile.release]
 strip = true
 lto = true

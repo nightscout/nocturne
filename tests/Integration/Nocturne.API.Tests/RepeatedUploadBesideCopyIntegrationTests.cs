@@ -18,7 +18,7 @@ namespace Nocturne.API.Tests.Integration;
 /// the id of the app's, which arrived first. An upload sent again, or taken back with <c>isValid: false</c>, is of the
 /// record its own app stored. An edit is of the record the client saw.
 /// </summary>
-[Collection(ApiIntegrationShards.Six)]
+[Collection(ApiIntegrationShards.Ten)]
 [Trait("Category", "Integration")]
 public class RepeatedUploadBesideCopyIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutputHelper output)
     : ApiIntegrationTestBase(fixture, output)

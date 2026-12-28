@@ -89,6 +89,86 @@ public class FutureDatedReadingIntegrationTests(ApiIntegrationTestFixture fixtur
         await ShouldListAsync("api", 1);
     }
 
+    [Theory]
+    [InlineData("v1 PUT")]
+    [InlineData("socket dbUpdate")]
+    public async Task An_edit_that_dates_a_reading_too_far_ahead_changes_nothing(string path)
+    {
+        var id = MongoObjectId.NewObjectId();
+        var stored = _now.AddMinutes(-5).ToUnixTimeMilliseconds();
+        JsonObject Dated(long date) => new()
+        {
+            ["type"] = "sgv",
+            ["sgv"] = 120,
+            ["date"] = date,
+            ["device"] = "G7",
+        };
+        var posted = Dated(stored);
+        posted["_id"] = id;
+        (await AuthenticatedClient.PostAsJsonAsync("/api/v1/entries", new JsonArray(posted))).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var ahead = _now.AddYears(5).ToUnixTimeMilliseconds();
+        if (path == "v1 PUT")
+        {
+            var response = await AuthenticatedClient.PutAsJsonAsync($"/api/v1/entries/{id}", Dated(ahead));
+            response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+            (await response.Content.ReadAsStringAsync()).Should().Contain(FutureDatedReadings.Message);
+        }
+        else
+        {
+            var response = await AuthenticatedClient.PostAsJsonAsync("/api/v4/legacy-socket", new JsonObject
+            {
+                ["event"] = "dbUpdate",
+                ["message"] = new JsonObject
+                {
+                    ["collection"] = "entries",
+                    ["_id"] = id,
+                    ["data"] = new JsonObject { ["date"] = ahead },
+                },
+                ["authorized"] = true,
+            });
+            (await response.Content.ReadAsStringAsync()).Should().Contain("Unable to process update");
+        }
+
+        await using (var db = Fixture.CreateDbContext(Fixture.TenantId))
+            (await db.SensorGlucose.SingleAsync()).Timestamp.Should().Be(DateTimeOffset.FromUnixTimeMilliseconds(stored).UtcDateTime);
+        await ShouldListAsync("api", 1);
+    }
+
+    [Theory]
+    [InlineData("sensor", "mgdl")]
+    [InlineData("meter", "mgdl")]
+    [InlineData("calibrations", "slope")]
+    public async Task A_v4_write_of_a_reading_past_the_margin_is_refused_whole(string readings, string value)
+    {
+        var route = $"/api/v4/glucose/{readings}";
+        JsonObject At(DateTimeOffset at) => new() { ["timestamp"] = at.ToString("O"), [value] = 120 };
+        var client = AuthenticatedClient;
+
+        var created = await client.PostAsJsonAsync(route, At(_now.AddHours(23)));
+        created.StatusCode.Should().Be(HttpStatusCode.Created, "the margin leaves room for a wrong time zone");
+        var stored = JsonNode.Parse(await created.Content.ReadAsStringAsync())!["id"]!.GetValue<string>();
+
+        HttpResponseMessage[] refused =
+        [
+            await client.PostAsJsonAsync(route, At(_now.AddYears(2))),
+            await client.PostAsJsonAsync($"{route}/bulk", new JsonArray(At(_now), At(_now.AddYears(2)))),
+            await client.PutAsJsonAsync($"{route}/{stored}", At(_now.AddYears(2))),
+        ];
+
+        foreach (var response in refused)
+        {
+            response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+            (await response.Content.ReadAsStringAsync()).Should().Contain(FutureDatedReadings.Message);
+        }
+
+        (await refused[1].Content.ReadAsStringAsync()).Should().Contain("at index 1 is invalid");
+        var listed = JsonNode.Parse(await client.GetStringAsync(route))!["data"]!.AsArray();
+        listed.Should().ContainSingle();
+        DateTimeOffset.Parse(listed[0]!["timestamp"]!.GetValue<string>(), System.Globalization.CultureInfo.InvariantCulture)
+            .Should().BeCloseTo(_now.AddHours(23), TimeSpan.FromSeconds(1));
+    }
+
     private async Task ShouldListAsync(string origin, int occurrences)
     {
         await using var db = Fixture.CreateDbContext(Fixture.TenantId);

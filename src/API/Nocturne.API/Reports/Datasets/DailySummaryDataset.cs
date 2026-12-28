@@ -60,6 +60,7 @@ internal sealed class DailySummaryDataset : ReportDataset<DailySummaryParameters
         new("totalCarbs", "Carbs", ReportFieldKind.Number, "g", "The day's carbs.", Scope.TreatmentsRead, ChartColor.Carbs, Aggregate: ReportAggregate.Sum),
         new("partial", "Partial day", ReportFieldKind.Category, null,
             "true for a day that starts before the last 24 hours a history-limited token reads: its row covers only part of the day."),
+        .. SensorRangeShareFields.Of("day's covered time"),
     ];
 
     /// <summary>The fields read from insulin and carb records.</summary>
@@ -142,6 +143,7 @@ internal sealed class DailySummaryDataset : ReportDataset<DailySummaryParameters
                 ["mean"] = any ? ReportGlucose.Scale(d.AverageGlucose, useMmol) : null,
                 ["partial"] = request.HistoryClamped && d.Timestamp < request.From.ToUnixTimeMilliseconds(),
             };
+            SensorRangeShareFields.Put(row, d.OutsideSensorRange, any);
             if (treatments)
             {
                 row["totalInsulin"] = ScaledRounding.Round(d.TotalInsulin, 1);
@@ -161,7 +163,7 @@ internal sealed class DailySummaryDataset : ReportDataset<DailySummaryParameters
                 + Summarise(rows, startDate, endDate, useMmol, [.. omitted.Select(o => o.Field)], request.HistoryClamped ? request.From : null, request.Clock),
             Facts = FactsOf(rows, useMmol, omitted.Count == 0),
             Sentence = rows.Any(r => r["readings"] is int n && n > 0)
-                ? "One row per local day; no figure is averaged across days."
+                ? string.Join(' ', new[] { "One row per local day; no figure is averaged across days.", EstimateNote(rows) }.OfType<string>())
                 : "No glucose readings in this period.",
             Context = (dayFilter is null ? "" : dayFilter.Summary(selection) + " ")
                 + $"Local days {request.Clock.Date(startDate)} to {request.Clock.Date(endDate)}. {rows.Count(r => r["readings"] is int n && n > 0)} of {rows.Count} days with readings.",
@@ -242,6 +244,13 @@ internal sealed class DailySummaryDataset : ReportDataset<DailySummaryParameters
         return facts;
     }
 
+    /// <summary>On how many days the mean is an estimate; null when on none.</summary>
+    private static string? EstimateNote(IReadOnlyList<IReadOnlyDictionary<string, object?>> rows)
+    {
+        var days = rows.Count(r => r.GetValueOrDefault(SensorRangeShareFields.Below) is > 0.0 || r.GetValueOrDefault(SensorRangeShareFields.Above) is > 0.0);
+        return days == 0 ? null : $"The mean is an estimate on {ReportFacts.Plural(days, "day")}, when the sensor showed LOW or HIGH.";
+    }
+
     /// <summary>A row's <c>date</c> key, yyyy-MM-dd, as <paramref name="clock"/> writes a date.</summary>
     private static string? DayWords(object? date, ReportClock clock) =>
         date is string key && DateOnly.TryParseExact(key, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var day)
@@ -284,6 +293,8 @@ internal sealed class DailySummaryDataset : ReportDataset<DailySummaryParameters
                 ? $"Most time below range: {N(mostBelow["timeBelow"], "0.#")}% on {mostBelow["date"]}."
                 : "No time below range on any day.");
             lines.Add($"Highest daily mean: {N(highest["mean"], glucose)} {unit} on {highest["date"]}.");
+            if (EstimateNote(withData) is { } note)
+                lines.Add(note);
         }
 
         if (omitted.Count == 0 && rows.Count > 0)

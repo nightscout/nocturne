@@ -204,7 +204,7 @@ internal static class PumpModeSpanRefold
     private static async Task<bool> HoldsOpenStatusSuspensionAsync(IStateSpanRepository store, DateTime from, CancellationToken ct) =>
         (await store.GetStateSpansAroundAsync(StateSpanCategory.PumpMode, from, from, [], 0, ct)).Any(s =>
             s.EndTimestamp is null && PumpModeLines.IsSuspension(s.State)
-            && s.OriginalId?.StartsWith(PumpSuspensionSpanKeys.StatusPrefix, StringComparison.Ordinal) == true);
+            && PumpSuspensionSpanKeys.IsOfStatus(s));
 
     private static DateTime AtMinute(DateTime at) => new(at.Ticks - at.Ticks % TimeSpan.TicksPerMinute, DateTimeKind.Utc);
 

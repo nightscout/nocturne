@@ -255,6 +255,26 @@ public class AlertSweepJobWallClockTests
         fixture.Evaluations.Should().Be(2, "it was evaluated past the boundary");
     }
 
+    /// <summary>No glucose rule reads a reading stored after its device fell silent, whatever its bound.</summary>
+    [NativeTheory]
+    [InlineData(true, 1)]
+    [InlineData(false, 2)]
+    public async Task A_boundary_evaluates_no_reading_stored_after_a_silence(bool silent, int evaluations)
+    {
+        var boundary = T0.AddMinutes(2);
+        var fixture = new Fixture(AlertConditionType.Threshold, BelowTarget) { LatestMgdl = 78, TargetRisesAt = boundary };
+        var old = new SensorGlucose { Timestamp = T0.AddHours(-1), CreatedAt = T0, Mgdl = 78 };
+        if (silent)
+            StoredAfterSilence.Mark(old);
+        fixture.Rules[0] = fixture.Rules[0] with { GlucoseFreshnessMinutes = 1440 };
+        fixture.Readings.Add(old);
+        await fixture.ReadingAt(T0);
+
+        await fixture.SweepAt(boundary.AddSeconds(29));
+
+        fixture.Evaluations.Should().Be(evaluations);
+    }
+
     /// <summary>
     /// An evaluation whose facts were read just before the boundary and decided just after it judged the
     /// old range, so the rule is still due.

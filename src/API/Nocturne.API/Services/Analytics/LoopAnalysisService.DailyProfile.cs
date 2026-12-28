@@ -84,12 +84,12 @@ internal sealed partial class LoopAnalysisService
         var now = filter.Now.ToMills();
         var delivery = await DeliveryAsync(common, window, now, ct);
 
+        var visibleFrom = filter.HistoryVisibleFrom?.ToMills();
         var iobCob = IobCobSeries.Build(
             iobCalculator, cobCalculator, common.Boluses, carbs, common.TempBasals, common.Suspensions, delivery.Timeline, delivery.Scheduled,
             DeviceReadings.Of(apsPoints, await pumpTask),
-            series.FirstTick, series.LastTick, now, series.IntervalMs, ct);
+            series.FirstTick, series.LastTick, now, series.IntervalMs, ct, visibleFrom);
 
-        var visibleFrom = filter.HistoryVisibleFrom?.ToMills();
         var inputs = new DailyProfileInputs
         {
             Zone = zone,
@@ -99,10 +99,6 @@ internal sealed partial class LoopAnalysisService
             IobCob = iobCob,
             IobCobIntervalMs = TickMs,
             HistoryVisibleFrom = visibleFrom,
-            LongestDiaMs = IobCobSeries.LongestDiaMs(
-                common.Boluses.Where(b => b.Insulin > 0).Select(b => b.InsulinContext)
-                    .Concat(common.TempBasals.Select(t => t.InsulinContext)),
-                delivery.Timeline, Math.Max(series.FirstTick, visibleFrom ?? series.FirstTick), series.LastTick),
             CalculatedIobCobTime = DailyProfileCalculator.CalculableIobCobTime(
                 delivery.Evidence,
                 [.. common.Boluses.Where(b => b.Insulin > 0)

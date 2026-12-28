@@ -4,18 +4,19 @@ import type {
   AlertPayload as GeneratedAlertPayload,
   ChatAlertDispatch as GeneratedChatAlertDispatch,
   ChatAlertRecipient,
+  ChatRelayNoticeDispatch as GeneratedChatRelayNoticeDispatch,
+  RelayNoticeKind,
   ChatDisplay,
   ChatAcknowledgeRequest,
   DirectoryCandidate as GeneratedDirectoryCandidate,
   HeartbeatRequest,
   MarkDeliveredRequest,
   MarkFailedRequest,
-  PaginatedResponseOfSensorGlucose,
-  PendingDeliveryResponse,
   PendingLinkResponse,
   ActiveExcursionResponse,
+  V4SummaryResponse,
 } from "@nocturne/api-client";
-import type { ReaderDisplay } from "./lib/reader-display.js";
+import type { ReaderClock, ReaderDisplay } from "./lib/reader-display.js";
 
 /**
  * Minimal interface matching the NSwag-generated ApiClient shape, whose date-times are ISO 8601
@@ -23,16 +24,13 @@ import type { ReaderDisplay } from "./lib/reader-display.js";
  * `locals.apiClient` which satisfies this interface.
  */
 export interface BotApiClient {
-  sensorGlucose: {
-    /** The readings that count, newest first: never one the sensor or uploader marked invalid. */
-    getTrusted(
-      from?: string | null,
-      to?: string | null,
-      limit?: number,
-      offset?: number,
-      sort?: string,
+  summary: {
+    /** Its `current` is the reading that alerts and Nocturne's own screens show as the glucose now. */
+    getSummary(
+      hours?: number,
+      includePredictions?: boolean,
       signal?: AbortSignal
-    ): Promise<PaginatedResponseOfSensorGlucose>;
+    ): Promise<V4SummaryResponse>;
   };
   alerts: {
     /** Null when the response body is empty or its status is unmapped. */
@@ -53,10 +51,6 @@ export interface BotApiClient {
       signal?: AbortSignal
     ): Promise<void>;
     markFailed(deliveryId: string, request: MarkFailedRequest, signal?: AbortSignal): Promise<void>;
-    getPendingDeliveries(
-      channelType?: string[],
-      signal?: AbortSignal
-    ): Promise<PendingDeliveryResponse[]>;
     /** The payload a delivery was dispatched with, read again to send it in another form. */
     getDeliveryPayload(deliveryId: string, signal?: AbortSignal): Promise<GeneratedAlertPayload>;
   };
@@ -79,11 +73,15 @@ export interface BotApiClient {
       signal?: AbortSignal
     ): Promise<void>;
 
-    /** How the link's member reads glucose and times. Call it on the link's tenant client. */
+    /**
+     * How the link's member reads glucose and times, or, with `forGroup`, how a group on the site
+     * does. Call it on the link's tenant client.
+     */
     getLinkDisplay(
       linkId: string,
       platform: string,
       platformUserId: string,
+      forGroup?: boolean,
       signal?: AbortSignal
     ): Promise<ChatDisplay>;
   };
@@ -171,6 +169,15 @@ export type AlertRecipient = Required<
   profileApp?: string;
   /** Undefined when the server did not send it. */
   display?: ReaderDisplay;
+};
+
+/** A message about Nocturne Relay for a fallback channel, as the API posts it. */
+export type ChatRelayNoticeDispatch = Required<
+  Omit<GeneratedChatRelayNoticeDispatch, "channelType" | "kind" | "timeZone" | "timeFormat">
+> & {
+  channelType: string;
+  kind: RelayNoticeKind;
+  clock: ReaderClock;
 };
 
 /**

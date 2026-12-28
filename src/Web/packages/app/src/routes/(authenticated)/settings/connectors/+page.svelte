@@ -312,6 +312,9 @@
     if (streamOpenedFromDetail && selectedConnection) showDetailDialog = true;
   }
 
+  const unreadOf = (connection: Connection) =>
+    connectorStatuses.find((status) => status.id === connection.connectorId)?.unread ?? undefined;
+
   const connectorNames = $derived(
     Object.fromEntries(connectorStatuses.map((status) => [status.id, status.name]))
   );
@@ -458,6 +461,9 @@
             {/if}
           </span>
         {/if}
+        {#if connectorStatuses.some((s) => s.id === "googlehealth" && s.unread)}
+          <span class="block text-sm text-warning">Nocturne could not read some records.</span>
+        {/if}
       </span>
       <ChevronRight class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
     </Item>
@@ -572,6 +578,7 @@
                   {connection}
                   {windowDays}
                   syncing={isSyncing(connection)}
+                  unread={unreadOf(connection)}
                   onclick={() => openConnection(connection)}
                 />
               {/each}
@@ -603,6 +610,7 @@
                       {connection}
                       {windowDays}
                       syncing={isSyncing(connection)}
+                      unread={unreadOf(connection)}
                       onclick={() => openConnection(connection)}
                     />
                   {/each}
@@ -738,6 +746,7 @@
   manualSyncRunning={isManualSyncing}
   supportsManualSync={selectedConnectorCapabilities?.supportsManualSync ?? true}
   signInRequired={handedOff}
+  unread={selectedConnection ? unreadOf(selectedConnection) : undefined}
   onQuickSync={triggerQuickSync}
   onConnectorDetails={
     selectedConnectorStatus

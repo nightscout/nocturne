@@ -159,14 +159,14 @@ public class V4CrudReturnHookTests
     }
 
     [Fact]
-    public void OnlyCarbIntakesAndApsSnapshots_FillAnythingBeforeReturning()
+    public void OnlyCarbIntakesNotesAndApsSnapshots_FillAnythingBeforeReturning()
     {
         var overriding = typeof(CarbIntakeController).Assembly.GetTypes()
             .Where(t => t is { IsClass: true, IsAbstract: false } && DerivesFromReadOnlyBase(t))
             .Where(t => t.GetMethod("OnBeforeReturnAsync", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.DeclaredOnly) is not null)
             .ToList();
 
-        overriding.Should().BeEquivalentTo([typeof(CarbIntakeController), typeof(ApsSnapshotController)]);
+        overriding.Should().BeEquivalentTo([typeof(CarbIntakeController), typeof(NoteController), typeof(ApsSnapshotController)]);
     }
 
     private static bool DerivesFromReadOnlyBase(Type type)

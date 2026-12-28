@@ -77,6 +77,10 @@ public class MealEvent
     [JsonPropertyName("unspecifiedCarbs")]
     public double UnspecifiedCarbs { get; set; }
 
+    /// <inheritdoc cref="TreatmentFoodBreakdown.ExcessCarbs" path="/summary"/>
+    [JsonPropertyName("excessCarbs")]
+    public double ExcessCarbs { get; set; }
+
     /// <summary>
     /// Insulin in units that the boluses of this meal event have given by now.
     /// </summary>

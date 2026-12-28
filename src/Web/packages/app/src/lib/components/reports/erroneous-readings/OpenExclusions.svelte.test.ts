@@ -3,7 +3,7 @@ import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { DataExclusionState, type OpenDataExclusion } from "#lib/api/index.js";
-import { formatDateForInput } from "#lib/utils/formatting.js";
+import { clockInputValue } from "#lib/utils/clock-input.js";
 
 const calls = vi.hoisted(() => ({ end: vi.fn(), remove: vi.fn(), restore: vi.fn() }));
 
@@ -21,7 +21,7 @@ const hour = 60 * 60_000;
 /** A whole minute, as a datetime-local input holds it. */
 const now = Math.floor(Date.now() / 60_000) * 60_000;
 const start = now - 72 * hour;
-const local = (mills: number) => formatDateForInput(new Date(mills).toISOString());
+const local = (mills: number) => clockInputValue(mills);
 
 const open = (over: Partial<OpenDataExclusion> = {}): OpenDataExclusion => ({
   id: "open-1",

@@ -83,6 +83,12 @@ public static class DirectionService
     /// bucket 0 at 2.5 minutes either side of it, and each older bucket sits 5 minutes earlier. With
     /// no readings the buckets are empty and have no window.
     /// </summary>
+    /// <remarks>
+    /// NIGHTSCOUT-COMPAT: a reading dated ahead of now, which callers bound with
+    /// <see cref="DeviceClockSkew.LatestCredible"/>, is the newest one here. Nightscout leaves it out until its time
+    /// comes, so its change ends at the reading before. The change belongs to the reading shown beside it, so that a
+    /// low and the fall into it show at once, and the same on v2, <c>/pebble</c> and v4.
+    /// </remarks>
     public static IReadOnlyList<BgNowBucket> BuildBuckets(IEnumerable<Entry> entries)
     {
         var sorted = entries.OrderBy(e => e.Mills).ToList();

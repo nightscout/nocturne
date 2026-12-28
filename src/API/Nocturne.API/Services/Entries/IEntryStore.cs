@@ -51,6 +51,12 @@ internal interface IEntryStore
     /// </summary>
     Task<EditedEntry?> GetForEditAsync(string id, CancellationToken ct = default);
 
+    /// <summary>
+    /// The entry an upload stored under <paramref name="id"/>, as <see cref="IEntryService.GetUploadedEntryAsync"/>
+    /// reads it, with the reading the id names as the one to write onto.
+    /// </summary>
+    Task<EditedEntry?> GetUploadAsync(string id, CancellationToken ct = default);
+
     /// <inheritdoc cref="IEntryService.GetEntryTombstonesAsync"/>
     Task<IReadOnlyList<StoredTombstone>> GetTombstonesAsync(string id, CancellationToken ct = default);
 
@@ -80,10 +86,10 @@ internal interface IEntryStore
     Task<ModifiedSincePage<Entry>> GetModifiedSinceAsync(long cursorMills, int limit, CancellationToken ct = default);
 }
 
-/// <summary>An entry as <see cref="IEntryStore.GetByIdAsync"/> serves it, and the readings its id reached.</summary>
-/// <param name="Entry">The entry served.</param>
+/// <summary>An entry as it was read for a write, and the readings its id reached.</summary>
+/// <param name="Entry">The entry read.</param>
 /// <param name="Named">The reading the id names.</param>
-/// <param name="Primary">The primary of the duplicate group served under the named reading's identity, when that is another reading.</param>
+/// <param name="Primary">The primary of the duplicate group served under the named reading's identity, when that is another reading; none for an upload, which is of the named reading alone.</param>
 internal sealed record EditedEntry(Entry Entry, IV4Record Named, SensorGlucose? Primary)
 {
     /// <summary>

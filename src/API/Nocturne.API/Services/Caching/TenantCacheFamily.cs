@@ -16,8 +16,8 @@ public static class TenantCacheFamily
     public const string Statistics = "statistics";
 
     /// <summary>
-    /// The year-in-review stories, and whether a year has the data for one. Only a change of the schedule in force clears
-    /// it; every other record waits out <see cref="Nocturne.API.Services.Wrapped.WrappedLimits.StoryLifetime"/>, since a story reads a year.
+    /// The year-in-review stories, and whether a year has the data for one. Only a change of the schedule in force or of
+    /// the UI settings clears it; every other record waits out <see cref="Nocturne.API.Services.Wrapped.WrappedLimits.StoryLifetime"/>, since a story reads a year.
     /// </summary>
     public const string Wrapped = "wrapped";
 

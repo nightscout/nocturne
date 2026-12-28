@@ -109,7 +109,7 @@ public class AlertRepositoryTenantScopingTests
     }
 
     [Fact]
-    public async Task GetUnacknowledgedExcursionIdsAsync_ReturnsOpenUnacknowledgedExcursionsOfTheManagedRules()
+    public async Task GetOpenExcursionIdsAsync_ReturnsTheOpenExcursionsOfTheManagedRules_AcknowledgedOrNot()
     {
         var options = NewStore();
         var managed = NewRule(TenantA, "Managed");
@@ -120,6 +120,7 @@ public class AlertRepositoryTenantScopingTests
         otherTenant.ManagedBy = "tracker:1";
         var start = new DateTime(2026, 1, 5, 12, 0, 0, DateTimeKind.Utc);
         var open = Guid.NewGuid();
+        var acknowledged = Guid.NewGuid();
         await SeedAsync(options, ctx =>
         {
             ctx.AlertRules.AddRange(managed, otherOwner, otherTenant);
@@ -127,7 +128,7 @@ public class AlertRepositoryTenantScopingTests
                 new AlertExcursionEntity { Id = open, TenantId = TenantA, AlertRuleId = managed.Id, StartedAt = start },
                 new AlertExcursionEntity
                 {
-                    Id = Guid.NewGuid(), TenantId = TenantA, AlertRuleId = managed.Id, StartedAt = start,
+                    Id = acknowledged, TenantId = TenantA, AlertRuleId = managed.Id, StartedAt = start,
                     AcknowledgedAt = start.AddMinutes(1),
                 },
                 new AlertExcursionEntity
@@ -140,9 +141,9 @@ public class AlertRepositoryTenantScopingTests
         });
         var repo = Repository(options, scopeTenant: TenantA);
 
-        var ids = await repo.GetUnacknowledgedExcursionIdsAsync("tracker:1", CancellationToken.None);
+        var ids = await repo.GetOpenExcursionIdsAsync("tracker:1", CancellationToken.None);
 
-        ids.Should().Equal(open);
+        ids.Should().BeEquivalentTo([open, acknowledged]);
     }
 
     [Fact]

@@ -25,7 +25,8 @@ public class MeterGlucoseControllerTests
         var controller = new MeterGlucoseController(
             _repoMock.Object,
             _patientDevicesMock.Object,
-            _deviceStamperMock.Object);
+            _deviceStamperMock.Object,
+            TimeProvider.System);
         controller.ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() };
         return controller;
     }

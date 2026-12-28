@@ -9,9 +9,12 @@ public static class FoodPortions
     // Fine enough that a small part of a large food keeps its fat and protein.
     private const int Digits = 4;
 
-    /// <summary>What one portion holds of an <paramref name="amount"/> that is for <paramref name="portions"/> of them.</summary>
-    public static decimal PerPortion(decimal amount, decimal portions) =>
-        portions == 1 ? amount : Round(amount / portions);
+    /// <summary>
+    /// What one portion holds of an <paramref name="amount"/> that is for <paramref name="portions"/> of them, null when
+    /// the amount is unknown.
+    /// </summary>
+    public static decimal? PerPortion(decimal? amount, decimal portions) =>
+        amount is { } known && portions != 1 ? Round(known / portions) : amount;
 
     /// <summary>
     /// <paramref name="portions"/>, which hold <paramref name="held"/>, scaled to hold <paramref name="wanted"/>.

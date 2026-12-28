@@ -94,6 +94,10 @@ public class AlertRuleChannelEntity : ITenantScoped
     [Column("from_level")]
     public int FromLevel { get; set; }
 
+    /// <summary><see cref="AlertRuleChannelSnapshot.SendsFollowUps"/>.</summary>
+    [Column("sends_follow_ups")]
+    public bool SendsFollowUps { get; set; }
+
     // Navigation
 
     /// <summary>Navigation back to the owning rule.</summary>
