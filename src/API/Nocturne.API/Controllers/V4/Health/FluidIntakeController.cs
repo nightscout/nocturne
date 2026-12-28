@@ -50,7 +50,7 @@ public class FluidIntakeController(IFluidIntakeService fluidIntakeService)
     protected override FluidIntake ToModel(UpsertFluidIntakeRequest request) => new()
     {
         Timestamp = request.Timestamp.UtcDateTime,
-        UtcOffset = request.UtcOffset,
+        UtcOffset = request.UtcOffset ?? request.Timestamp.WrittenOffsetMinutes(),
         VolumeMl = request.VolumeMl,
         Device = request.Device,
         EnteredBy = request.App,

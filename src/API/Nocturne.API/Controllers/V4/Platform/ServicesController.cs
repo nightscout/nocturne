@@ -112,7 +112,8 @@ public class ServicesController : ControllerBase
     [ProducesResponseType(typeof(ConnectionsOverview), 200)]
     public async Task<ActionResult<ConnectionsOverview>> GetConnections(CancellationToken cancellationToken = default) =>
         Ok(await _connectionService.GetConnectionsAsync(
-            HttpContext.GetSubjectId(), HttpContext.MayKeepDeviceCredentials(), cancellationToken));
+            HttpContext.GetSubjectId(), HttpContext.MayKeepDeviceCredentials(), HttpContext.ManagesSiteTokens(),
+            cancellationToken));
 
     /// <summary>
     /// Get all active data sources that have been sending data to this Nocturne instance.
@@ -501,7 +502,7 @@ public class ServicesController : ControllerBase
     [RequireScope(Scope.ConnectorsReadWrite)]
     [LimitDelegatedConnectorSync]
     [DenyDemoSubject]
-    [RemoteCommand(Invalidates = ["GetServicesOverview", "GetActiveDataSources", "GetConnectorDataSummary"])]
+    [RemoteCommand(Invalidates = ["GetServicesOverview", "GetActiveDataSources", "GetConnectorDataSummary", "GetConnectorCapabilities"])]
     [ProducesResponseType(typeof(Nocturne.Connectors.Core.Models.SyncResult), 200)]
     [ProducesResponseType(400)]
     [ProducesResponseType(409)]
@@ -553,7 +554,7 @@ public class ServicesController : ControllerBase
     [RequireScope(Scope.ConnectorsReadWrite)]
     [LimitDelegatedConnectorSync]
     [DenyDemoSubject]
-    [RemoteCommand(Invalidates = ["GetServicesOverview", "GetActiveDataSources", "GetConnectorDataSummary"])]
+    [RemoteCommand(Invalidates = ["GetServicesOverview", "GetActiveDataSources", "GetConnectorDataSummary", "GetConnectorCapabilities"])]
     [ProducesResponseType(typeof(Nocturne.Connectors.Core.Models.SyncResult), 200)]
     [ProducesResponseType(400)]
     [ProducesResponseType(409)]
@@ -653,6 +654,7 @@ public class ServicesController : ControllerBase
                 HasTreatments = treatmentTimestamp.HasValue,
                 Status = connectorStatus?.Status ?? ConnectionStatus.Disabled,
                 StateReason = connectorStatus?.StateReason,
+                SourceEnd = connectorStatus?.SourceEnd,
                 QueriedAt = DateTime.UtcNow,
             }
         );
@@ -770,6 +772,9 @@ public class ConnectorSyncStatus
     /// Why the connector's last sync failed, when it did
     /// </summary>
     public ConnectorSyncReason? StateReason { get; set; }
+
+    /// <inheritdoc cref="ConnectorStatusDto.SourceEnd"/>
+    public ConnectorSourceEnd? SourceEnd { get; set; }
 
     /// <summary>
     /// When this status was queried

@@ -724,15 +724,20 @@ public class TrackerAlertRuleSyncServiceTests
             h => h.HandleClosedAsync(closed, _tenantId, It.IsAny<CancellationToken>()), Times.Once);
     }
 
-    [Fact]
-    public async Task Resync_deleting_an_orphaned_rule_closes_its_excursion_before_removal()
+    /// <summary>A rule that is off holds an open alert when the close after its turn-off failed.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Resync_deleting_an_orphaned_rule_closes_its_excursion_before_removal(bool enabled)
     {
         var definition = await SeedDefinitionAsync(thresholds: [Threshold(24)]);
         await _sut.SyncDefinitionAsync(definition.Id);
         Guid ruleId;
         await using (var db = Db())
         {
-            ruleId = (await db.AlertRules.SingleAsync()).Id;
+            var rule = await db.AlertRules.SingleAsync();
+            rule.IsEnabled = enabled;
+            ruleId = rule.Id;
             db.TrackerNotificationThresholds.RemoveRange(await db.TrackerNotificationThresholds.ToListAsync());
             await db.SaveChangesAsync();
         }
@@ -762,34 +767,6 @@ public class TrackerAlertRuleSyncServiceTests
     }
 
     [Fact]
-    public async Task Resync_deleting_a_disabled_orphan_closes_nothing()
-    {
-        var definition = await SeedDefinitionAsync(thresholds: [Threshold(24)]);
-        await _sut.SyncDefinitionAsync(definition.Id);
-        await using (var db = Db())
-        {
-            (await db.AlertRules.SingleAsync()).IsEnabled = false;
-            db.TrackerNotificationThresholds.RemoveRange(await db.TrackerNotificationThresholds.ToListAsync());
-            await db.SaveChangesAsync();
-        }
-
-        await _sut.SyncDefinitionAsync(definition.Id);
-
-        _excursionTracker.Verify(
-            t => t.ForceCloseAsync(
-                It.IsAny<Guid>(), It.IsAny<ExcursionCloseReason>(), It.IsAny<CancellationToken>()),
-            Times.Never);
-        _excursionTracker.Verify(
-            t => t.CloseDisabledAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
-        _resolutionHandler.Verify(
-            h => h.HandleClosedAsync(
-                It.IsAny<ExcursionTransition>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()),
-            Times.Never);
-        await using (var db = Db())
-            (await db.AlertRules.CountAsync()).Should().Be(0);
-    }
-
-    [Fact]
     public async Task Resync_keeping_a_rule_enabled_closes_nothing()
     {
         var definition = await SeedDefinitionAsync(thresholds: [Threshold(24)]);
@@ -810,7 +787,7 @@ public class TrackerAlertRuleSyncServiceTests
     }
 
     [Fact]
-    public async Task Orphan_referenced_by_alert_state_rule_is_disabled_not_deleted()
+    public async Task Orphan_referenced_by_alert_state_rule_is_disabled_and_released_not_deleted()
     {
         var definition = await SeedDefinitionAsync(thresholds: [Threshold(24)]);
         await _sut.SyncDefinitionAsync(definition.Id);
@@ -834,6 +811,7 @@ public class TrackerAlertRuleSyncServiceTests
             var rule = await db.AlertRules.SingleAsync();
             rule.Id.Should().Be(ruleId);
             rule.IsEnabled.Should().BeFalse();
+            rule.ManagedBy.Should().BeNull();
         }
     }
 

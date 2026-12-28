@@ -120,7 +120,8 @@ internal sealed class RustBackedAlertEngine(
                 result.Renotify is { AfterGap: true },
                 response.Tracker!.WatchedUntil,
                 response.Tracker.RenotifyFrom),
-            stored);
+            stored,
+            result.HeldBackBy ?? []);
         if (write.StateMoved)
             return null;
 

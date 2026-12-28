@@ -88,6 +88,20 @@ describe("NoiseClusterStrips", () => {
     }
   );
 
+  it("draws dots for a run of a strip whose line is too short to see", async () => {
+    const strip = day(1, [100, 150, 60, 120], [2]);
+    const second = strip.points[2];
+    strip.points[3] = {
+      time: new Date(second.time.getTime() + 60_000),
+      startsRun: false,
+      x: second.x + 1,
+      y: 120,
+    };
+    const { container } = await render(NoiseDayChart, { bucket: strip });
+
+    await expect.poll(() => container.querySelectorAll("svg circle").length).toBe(2);
+  });
+
   it("draws nothing for days with no readings", async () => {
     const { container } = await render(NoiseClusterStrips, { buckets: [day(1, [])] });
 

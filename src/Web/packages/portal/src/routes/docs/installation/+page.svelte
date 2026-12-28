@@ -21,6 +21,13 @@
       desc: "Do the same steps by hand with Docker Compose. Use this guide for your own reverse proxy or a host directory for the database.",
     },
     {
+      id: "podman",
+      href: resolve("/docs/[...slug]", { slug: "installation/podman" }),
+      logo: "/logos/podman.svg",
+      title: "Podman",
+      desc: "Run the Docker Compose bundle on Podman, with or without root.",
+    },
+    {
       id: "portainer",
       href: resolve("/docs/installation/portainer"),
       logo: "/logos/portainer.jpg",
@@ -119,6 +126,20 @@
   </ul>
   <p class="text-sm text-muted-foreground mt-4 mb-0">
     Guides for GCP, Azure, Heroku, and other cloud platforms are coming soon.
+  </p>
+
+  <h2 class="text-2xl font-bold mt-12 mb-4">What the server sends to the project</h2>
+  <p class="text-muted-foreground mb-4">
+    Once a day, the server sends a small
+    <a
+      href={resolve("/docs/[...slug]", { slug: "usage-report" })}
+      class="text-primary hover:underline"
+    >
+      usage report
+    </a>
+    to the Nocturne project. It has no health data and no personal data. You can opt out of usage
+    tracking on the Administration page. The version of the server and its number of active sites
+    are always sent.
   </p>
 
   <h2 class="text-2xl font-bold mt-12 mb-4">After the installation</h2>

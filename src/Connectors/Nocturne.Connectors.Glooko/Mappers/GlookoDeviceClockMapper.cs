@@ -28,7 +28,7 @@ public static class GlookoDeviceClockMapper
             return null;
 
         var offsetMinutes = ParseOffsetMinutes(user.UtcOffset);
-        var updatedAt = ParseTimestamp(user.UpdatedAt);
+        var updatedAt = GlookoTimeMapper.ParseUtc(user.UpdatedAt);
         if (offsetMinutes is null || updatedAt is null)
             return null;
 
@@ -68,7 +68,7 @@ public static class GlookoDeviceClockMapper
             connector,
             (egvs ?? [])
                 .Where(e => e is { Calculated: false, SoftDeleted: false })
-                .Select(e => (Clinical: ParseTimestamp(e.DisplayTime), Sync: ParseTimestamp(e.SyncTimestamp)))
+                .Select(e => (Clinical: GlookoTimeMapper.ParseUtc(e.DisplayTime), Sync: GlookoTimeMapper.ParseUtc(e.SyncTimestamp)))
                 .Where(p => p is { Clinical: not null, Sync: not null })
                 .Select(p => (p.Clinical!.Value, p.Sync!.Value))));
 
@@ -77,8 +77,8 @@ public static class GlookoDeviceClockMapper
             (boluses ?? [])
                 .Where(b => !b.SoftDeleted)
                 .Select(b => (
-                    Clinical: ParseTimestamp(string.IsNullOrWhiteSpace(b.PumpTimestamp) ? b.Timestamp : b.PumpTimestamp),
-                    Sync: ParseTimestamp(b.SyncTimestamp)))
+                    Clinical: GlookoTimeMapper.ParseUtc(string.IsNullOrWhiteSpace(b.PumpTimestamp) ? b.Timestamp : b.PumpTimestamp),
+                    Sync: GlookoTimeMapper.ParseUtc(b.SyncTimestamp)))
                 .Where(p => p is { Clinical: not null, Sync: not null })
                 .Select(p => (p.Clinical!.Value, p.Sync!.Value))));
 
@@ -101,20 +101,5 @@ public static class GlookoDeviceClockMapper
 
         var total = hours * 60 + minutes;
         return negative ? -total : total;
-    }
-
-    private static DateTime? ParseTimestamp(string? value)
-    {
-        if (string.IsNullOrWhiteSpace(value))
-            return null;
-
-        if (!DateTime.TryParse(
-                value,
-                CultureInfo.InvariantCulture,
-                DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal,
-                out var parsed))
-            return null;
-
-        return DateTime.SpecifyKind(parsed, DateTimeKind.Utc);
     }
 }

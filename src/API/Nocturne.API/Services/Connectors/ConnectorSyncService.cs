@@ -106,6 +106,14 @@ public class ConnectorSyncService : IConnectorSyncService
         CancellationToken ct
     )
     {
+        var result = await RunAsync(connectorId, request, ct);
+        if (!result.Success)
+            result.SourceEnd = ConnectorSourceEnds.Behind(connectorId, result.Reason, _timeProvider.GetUtcNow());
+        return result;
+    }
+
+    private async Task<SyncResult> RunAsync(string connectorId, SyncRequest request, CancellationToken ct)
+    {
         var loggedConnectorId = LogText.Sanitize(connectorId);
 
         if (request.WindowError() is { } windowError)

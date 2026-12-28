@@ -22,7 +22,7 @@ public class ReplayBindingTests
     [Fact]
     public void A_complete_response_parses()
     {
-        var response = RustAlertEngine.ParseReplayResponse(Response(Complete), ticksRequested: false);
+        var response = RustAlertEngine.ParseReplayResponse(Response(Complete), ticksRequested: false, nodesRequested: false);
 
         response.Events.Should().ContainSingle().Which.Kind.Should().Be(RustReplayEventKind.SuppressedByDnd);
         response.LeafTransitions![0].Leaves[0].Points[0].AtMs.Should().Be(1767614400000);
@@ -37,7 +37,7 @@ public class ReplayBindingTests
         var fields = string.Join(',', Complete.Split('\n').Where(l => !l.TrimStart().StartsWith($"\"{field}\"")))
             .Replace(",,", ",").Trim(',');
 
-        var act = () => RustAlertEngine.ParseReplayResponse(Response(fields), ticksRequested: false);
+        var act = () => RustAlertEngine.ParseReplayResponse(Response(fields), ticksRequested: false, nodesRequested: false);
 
         act.Should().Throw<RustAlertEngineException>().WithMessage($"*'{field}'*");
     }
@@ -45,9 +45,17 @@ public class ReplayBindingTests
     [Fact]
     public void Ticks_are_required_once_requested()
     {
-        var act = () => RustAlertEngine.ParseReplayResponse(Response(Complete), ticksRequested: true);
+        var act = () => RustAlertEngine.ParseReplayResponse(Response(Complete), ticksRequested: true, nodesRequested: false);
 
         act.Should().Throw<RustAlertEngineException>().WithMessage("*'ticks'*");
+    }
+
+    [Fact]
+    public void Node_transitions_are_required_once_requested()
+    {
+        var act = () => RustAlertEngine.ParseReplayResponse(Response(Complete), ticksRequested: false, nodesRequested: true);
+
+        act.Should().Throw<RustAlertEngineException>().WithMessage("*'node_transitions'*");
     }
 
     [Fact]
@@ -55,7 +63,7 @@ public class ReplayBindingTests
     {
         var ticks = $$""","ticks":[{"at":"2026-01-05T12:00:00Z","rules":[{"rule_id":"{{RuleId}}","met":true}]}]""";
 
-        var act = () => RustAlertEngine.ParseReplayResponse(Response(Complete + ticks), ticksRequested: true);
+        var act = () => RustAlertEngine.ParseReplayResponse(Response(Complete + ticks), ticksRequested: true, nodesRequested: false);
 
         act.Should().Throw<RustAlertEngineException>().WithMessage("*'ticks.rules.met'*");
     }
@@ -64,7 +72,7 @@ public class ReplayBindingTests
     public void An_unknown_event_kind_throws()
     {
         var act = () => RustAlertEngine.ParseReplayResponse(
-            Response(Complete.Replace("suppressed_by_dnd", "snoozed")), ticksRequested: false);
+            Response(Complete.Replace("suppressed_by_dnd", "snoozed")), ticksRequested: false, nodesRequested: false);
 
         act.Should().Throw<RustAlertEngineException>();
     }
@@ -75,7 +83,7 @@ public class ReplayBindingTests
     {
         var act = () => RustAlertEngine.ParseReplayResponse(
             $$"""{"schema_version":1,"ok":false,"error":"rule {{RuleId}} changes more than 1000 times between two ticks, at 2026-01-05T12:00:00Z"}""",
-            ticksRequested: false);
+            ticksRequested: false, nodesRequested: false);
 
         act.Should().Throw<RustAlertEngineException>().Which.ReplayStepLimitRule.Should().Be(Guid.Parse(RuleId));
     }
@@ -85,7 +93,7 @@ public class ReplayBindingTests
     {
         var act = () => RustAlertEngine.ParseReplayResponse(
             $$"""{"schema_version":1,"ok":false,"error":"rule id {{RuleId}} appears more than once"}""",
-            ticksRequested: false);
+            ticksRequested: false, nodesRequested: false);
 
         act.Should().Throw<RustAlertEngineException>().Which.ReplayStepLimitRule.Should().BeNull();
     }

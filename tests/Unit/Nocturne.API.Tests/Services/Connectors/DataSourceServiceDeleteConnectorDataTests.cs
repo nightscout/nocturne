@@ -1,3 +1,4 @@
+using Nocturne.API.Tests.TestDoubles;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -106,10 +107,11 @@ public class DataSourceServiceDeleteConnectorDataTests : IDisposable
         new SourceOwnedDataRepository(context.AsFactory(), _auditContext, Mock.Of<IStatusOverrideKeeper>()),
         new SourceOwnedDataRepository(context.AsFactory(), _auditContext, Mock.Of<IStatusOverrideKeeper>()),
         new DemoDataPurgeRepository(context.AsFactory(), TimeProvider.System, Mock.Of<IServiceScopeFactory>(), Mock.Of<IStatusOverrideKeeper>()),
+        PurgingTreatments.Service,
         new ConnectorConfigurationRepository(context.AsFactory(), time: TimeProvider.System),
         _sensorGlucose.Object,
         _meterGlucose.Object,
-        _calibrations.Object,
+        _calibrations.Object, Mock.Of<ITherapySettingsRepository>(),
         RemoteControl(context),
         _auditContext,
         _connectorConfig.Object,
@@ -422,7 +424,8 @@ public class DataSourceServiceDeleteConnectorDataTests : IDisposable
                 new SourceOwnedDataRepository(ctx.AsFactory(), _auditContext, Mock.Of<IStatusOverrideKeeper>()),
                 new SourceOwnedDataRepository(ctx.AsFactory(), _auditContext, Mock.Of<IStatusOverrideKeeper>()),
                 new DemoDataPurgeRepository(ctx.AsFactory(), TimeProvider.System, Mock.Of<IServiceScopeFactory>(), Mock.Of<IStatusOverrideKeeper>()),
-                new ConnectorConfigurationRepository(ctx.AsFactory(), time: TimeProvider.System), _sensorGlucose.Object, _meterGlucose.Object, _calibrations.Object,
+                PurgingTreatments.Service,
+                new ConnectorConfigurationRepository(ctx.AsFactory(), time: TimeProvider.System), _sensorGlucose.Object, _meterGlucose.Object, _calibrations.Object, Mock.Of<ITherapySettingsRepository>(),
                 RemoteControl(ctx), _auditContext,
                 _connectorConfig.Object, writer, [], [], TimeProvider.System, NullLogger<DataSourceService>.Instance);
             (await service.DeleteConnectorDataAsync(ConnectorId)).Success.Should().BeTrue();
@@ -690,7 +693,7 @@ public class DataSourceServiceDeleteConnectorDataTests : IDisposable
             NullLogger<Nocturne.Connectors.Nightscout.Services.NightscoutConnectorService>.Instance,
             Mock.Of<IRetryDelayStrategy>(),
             new ConnectorRegistration<NightscoutConnectorConfiguration>(config, "Nightscout"),
-            new Nocturne.Connectors.Nightscout.Services.NightscoutLookups(),
+            new Nocturne.Connectors.Core.Services.RecordLookups(),
             SettableTenantAccessor.Resolved(),
             TimeProvider.System,
             publisher.Object);
@@ -1114,7 +1117,8 @@ public class DataSourceServiceDeleteConnectorDataTests : IDisposable
                 new SourceOwnedDataRepository(ctx.AsFactory(), _auditContext, Mock.Of<IStatusOverrideKeeper>()),
                 new SourceOwnedDataRepository(ctx.AsFactory(), _auditContext, Mock.Of<IStatusOverrideKeeper>()),
                 new DemoDataPurgeRepository(ctx.AsFactory(), TimeProvider.System, Mock.Of<IServiceScopeFactory>(), Mock.Of<IStatusOverrideKeeper>()),
-                new ConnectorConfigurationRepository(ctx.AsFactory(), time: TimeProvider.System), _sensorGlucose.Object, _meterGlucose.Object, _calibrations.Object,
+                PurgingTreatments.Service,
+                new ConnectorConfigurationRepository(ctx.AsFactory(), time: TimeProvider.System), _sensorGlucose.Object, _meterGlucose.Object, _calibrations.Object, Mock.Of<ITherapySettingsRepository>(),
                 RemoteControl(ctx), _auditContext,
                 _connectorConfig.Object, writer, [], [], TimeProvider.System, NullLogger<DataSourceService>.Instance);
             (await service.DeleteWrittenDataAsync([Writer])).Success.Should().BeTrue();

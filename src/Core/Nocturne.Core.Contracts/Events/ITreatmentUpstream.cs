@@ -15,9 +15,13 @@ public interface ITreatmentUpstream : IDataEventSink<Treatment>, ITreatmentUpstr
     Task<bool?> HoldsAnothersAsync(string key, CancellationToken ct = default);
 
     /// <summary>
-    /// Sends <paramref name="treatment"/> as an update, and once it is accepted removes the documents write-back
-    /// created under <paramref name="absorbedKeys"/>, each the legacy id, or else the uuid, of a record whose content
-    /// the treatment now carries or that was deleted from it.
+    /// Sends <paramref name="treatment"/> as an update, and once it is accepted removes the <paramref name="absorbed"/>
+    /// documents, each named by the legacy id, or else the uuid, of a record whose content the treatment now carries or
+    /// that was deleted from it.
     /// </summary>
-    Task AbsorbAsync(Treatment treatment, IReadOnlyCollection<string> absorbedKeys, CancellationToken ct = default);
+    /// <returns>
+    /// Whether upstream accepted the treatment, or has no document it is to go to
+    /// (<see cref="Treatment.StaysUnderItsId"/>). When false, the absorbed documents are left.
+    /// </returns>
+    Task<bool> AbsorbAsync(Treatment treatment, IReadOnlyCollection<SentDocument> absorbed, CancellationToken ct = default);
 }

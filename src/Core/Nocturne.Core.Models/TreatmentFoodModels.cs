@@ -29,6 +29,13 @@ public class TreatmentFood
     [JsonPropertyName("carbs")]
     public decimal Carbs { get; set; }
 
+    /// <summary>
+    /// Whether the carbs of the food are not known. <see cref="Carbs"/> is then 0, so the food takes no part of
+    /// the carb intake it is linked to.
+    /// </summary>
+    [JsonPropertyName("carbsUnknown")]
+    public bool CarbsUnknown { get; set; }
+
     /// <summary>Time offset in minutes from the carb intake timestamp (for staggered eating).</summary>
     [JsonPropertyName("timeOffsetMinutes")]
     public int TimeOffsetMinutes { get; set; }
@@ -36,6 +43,13 @@ public class TreatmentFood
     /// <summary>Optional note about this food attribution.</summary>
     [JsonPropertyName("note")]
     public string? Note { get; set; }
+
+    [JsonIgnore]
+    public DateTime CreatedAt { get; set; }
+
+    /// <summary>Whether the line is as it was inserted.</summary>
+    [JsonIgnore]
+    public bool IsUnedited { get; set; }
 
     /// <summary>Denormalized food name from the <see cref="Food"/> record.</summary>
     [JsonPropertyName("foodName")]
@@ -138,7 +152,31 @@ public class TreatmentFoodBreakdown
     /// <summary>Carbs not yet attributed to specific foods (grams).</summary>
     [JsonPropertyName("unspecifiedCarbs")]
     public decimal UnspecifiedCarbs { get; set; }
+
+    /// <summary>How many more grams the foods have than the carb intake, as after an edit of its carbs; 0 when they fit.</summary>
+    [JsonPropertyName("excessCarbs")]
+    public decimal ExcessCarbs { get; set; }
 }
 
 /// <summary>The catalog food a food attribution line points at: its id and the carbs in one portion.</summary>
 public sealed record CatalogFoodPortion(Guid Id, double CarbsPerPortion);
+
+/// <summary>
+/// What a person gives for a food entry of a carb intake. <paramref name="FoodId"/> is the id or the legacy id of a
+/// catalog food. No <paramref name="InputMode"/> means <see cref="CarbIntakeFoodInputMode.Carbs"/> when carbs are given
+/// and portions are not, else <see cref="CarbIntakeFoodInputMode.Portions"/>. No <paramref name="Note"/> keeps the note
+/// of the entry, and an empty one removes it.
+/// </summary>
+public sealed record CarbIntakeFoodValues(
+    string? FoodId = null,
+    decimal? Portions = null,
+    decimal? Carbs = null,
+    int? TimeOffsetMinutes = null,
+    string? Note = null,
+    CarbIntakeFoodInputMode? InputMode = null);
+
+public enum CarbIntakeFoodInputMode
+{
+    Portions,
+    Carbs,
+}

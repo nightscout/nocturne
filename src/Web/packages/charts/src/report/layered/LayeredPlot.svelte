@@ -49,6 +49,7 @@
     type SideScale,
     type TrackBand,
   } from "./layered-layout.js";
+  import { axisTimeTicks } from "./axis-format.js";
   import MarkArea from "../marks/MarkArea.svelte";
   import MarkBand from "../marks/MarkBand.svelte";
   import MarkBars from "../marks/MarkBars.svelte";
@@ -376,8 +377,8 @@
           .filter((l) => l.mark === "steps" && l.side === layer.side)
           .map((l) => stepValueAt(l, now))
           .find((value) => value !== null);
-        return lineEnds(layer, now).map(({ field, value, color }) => {
-          const words = formatReportValueWithUnit(value, field, format);
+        return lineEnds(layer, now).map(({ field, value, word, color }) => {
+          const words = word ?? formatReportValueWithUnit(value, field, format);
           const fits =
             x + END_GAP + words.length * WORD_PIXELS <= chart.width + chart.padding.right;
           const under = step != null && value < step;
@@ -538,6 +539,7 @@
 {#if groups.length === 1}
   <Axis
     placement="bottom"
+    ticks={axisTimeTicks(groups[0].kind, format)}
     format={(value) => formatTick(value, groups[0].kind)}
     tickOcclusion
     rule={false}
@@ -550,6 +552,7 @@
       <Axis
         placement="bottom"
         scale={xScales[g]}
+        ticks={axisTimeTicks(group.kind, format)}
         format={(value) => formatTick(value, group.kind)}
         tickOcclusion
         rule={false}

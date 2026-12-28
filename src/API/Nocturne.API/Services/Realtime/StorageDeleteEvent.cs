@@ -33,6 +33,11 @@ internal sealed record StorageDeleteEvent(
     [property: JsonPropertyName("doc")] object? Doc = null
 )
 {
+    /// <inheritdoc cref="StorageDocumentEvent.WithheldFromV3"/>
+    [JsonPropertyName("withheldFromV3")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool WithheldFromV3 { get; init; }
+
     /// <summary>
     /// The event resolved against the serializer the hub sends payloads with, so the identifier is
     /// the id the document itself puts on the wire. Prefers the v3 <c>identifier</c> over the legacy

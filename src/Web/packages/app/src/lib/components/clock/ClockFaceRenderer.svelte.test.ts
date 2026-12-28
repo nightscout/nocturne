@@ -16,6 +16,7 @@ import { formatLocale } from "#lib/utils/formatting.js";
 import { transformChartData } from "@nocturne/charts/core";
 import { servedChartOptions } from "#lib/test-fixtures/served-chart-options.js";
 import type { ClockFaceDataSource } from "./clock-face-data.svelte";
+import { shortElementName } from "#lib/clock-builder/labels.svelte.js";
 import Harness from "./ClockFaceRendererHarness.test.svelte";
 
 const served = vi.hoisted(() => ({ options: undefined as ChartOptionsDto | undefined }));
@@ -780,6 +781,60 @@ describe("ClockFaceRenderer live reading", () => {
     expect(getComputedStyle(container.firstElementChild!).backgroundColor).toBe(
       cssColor("--background")
     );
+  });
+
+  describe("the trend and the value of a reading", () => {
+    const trendFace: ClockFaceConfig = {
+      rows: [
+        {
+          elements: [
+            { type: "sg", size: 40, style: { opacity: 0.8 } },
+            { type: "arrow", size: 25 },
+            { type: "delta", size: 14 },
+          ],
+        },
+      ],
+      settings: { staleMinutes: 15 },
+    };
+    const show = async (ageMinutes: number, editing = false) => {
+      const { container } = await render(Harness, {
+        config: trendFace,
+        glucose: { ...reading, lastUpdated: Date.now() - ageMinutes * 60_000 },
+        editing,
+      });
+      const rows = container.querySelector("[data-testid='clock-face-rows']")!;
+      const value = page.getByText("55 mg/dL", { exact: true }).element();
+      return {
+        text: rows.textContent ?? "",
+        arrows: rows.querySelectorAll("svg").length,
+        opacity: Number(getComputedStyle(value).opacity),
+        struck: getComputedStyle(value).textDecorationLine === "line-through",
+      };
+    };
+
+    it("are all shown for a current one", async () => {
+      const { text, ...rest } = await show(5);
+
+      expect(text).toContain("-3 mg/dL");
+      expect(rest).toEqual({ arrows: 1, opacity: 0.8, struck: false });
+    });
+
+    it("lose the arrow and the change, and fade the value, once it is stale", async () => {
+      const { text, arrows, opacity, struck } = await show(40);
+
+      expect(text.trim()).toBe("55 mg/dL");
+      expect(arrows).toBe(0);
+      expect(opacity).toBeCloseTo(0.48);
+      expect(struck).toBe(true);
+    });
+
+    it("leave a name in the editor where the arrow and the change go", async () => {
+      const { text } = await show(40, true);
+
+      expect(text).toContain(shortElementName("arrow"));
+      expect(text).toContain(shortElementName("delta"));
+      expect(text).not.toContain("-3 mg/dL");
+    });
   });
 
   it("holds no live region on a face that is only a preview", async () => {

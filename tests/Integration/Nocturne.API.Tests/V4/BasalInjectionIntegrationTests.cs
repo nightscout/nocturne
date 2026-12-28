@@ -190,6 +190,29 @@ public class BasalInjectionIntegrationTests : ApiIntegrationTestBase
             .Should().Be(1, "the deleted row keeps the sync key");
     }
 
+    /// <summary>
+    /// The offset written in the timestamp reaches the check of the insulin's dates, which are local days.
+    /// </summary>
+    [Theory]
+    [InlineData("2025-12-10T20:00:00-08:00", HttpStatusCode.Created)]
+    [InlineData("2025-12-10T08:00:00+13:00", HttpStatusCode.Created)]
+    [InlineData("2025-12-11T00:00:00-08:00", HttpStatusCode.BadRequest)]
+    [InlineData("2025-12-09T23:59:00+13:00", HttpStatusCode.BadRequest)]
+    public async Task POST_and_bulk_take_an_injection_on_the_local_day_of_a_one_day_insulin(
+        string timestamp, HttpStatusCode expected)
+    {
+        var day = new DateOnly(2025, 12, 10);
+        var insulinId = await SeedBasalPatientInsulinAsync(_tenantAId, day, day);
+        using var client = CreateClient(_slugA, _accessTokenA);
+        var injection = new { timestamp, patientInsulinId = insulinId, units = 12.0 };
+
+        var single = await client.PostAsJsonAsync("/api/v4/insulin/basal-injections", injection);
+        var bulk = await client.PostAsJsonAsync("/api/v4/insulin/basal-injections/bulk", new[] { injection });
+
+        single.StatusCode.Should().Be(expected);
+        bulk.StatusCode.Should().Be(expected);
+    }
+
     [Fact]
     public async Task Tenant_A_cannot_read_Tenant_B_rows()
     {
@@ -230,7 +253,8 @@ public class BasalInjectionIntegrationTests : ApiIntegrationTestBase
     private HttpClient CreateClient(string slug, string accessToken) =>
         AuthTestHelpers.CreateAuthenticatedTenantClient(Fixture, slug, _baseDomain, accessToken);
 
-    private async Task<Guid> SeedBasalPatientInsulinAsync(Guid tenantId)
+    private async Task<Guid> SeedBasalPatientInsulinAsync(
+        Guid tenantId, DateOnly? start = null, DateOnly? end = null)
     {
         var insulinId = Guid.CreateVersion7();
         await using var conn = await OpenPostgresAsync();
@@ -249,8 +273,9 @@ public class BasalInjectionIntegrationTests : ApiIntegrationTestBase
             );
             """,
             ("id", insulinId), ("tenantId", tenantId),
-            // Active window safely spans "now": started a year ago, no end date.
-            ("start", DateOnly.FromDateTime(DateTime.UtcNow.AddYears(-1))), ("end", DBNull.Value));
+            // By default the active window safely spans "now": started a year ago, no end date.
+            ("start", start ?? DateOnly.FromDateTime(DateTime.UtcNow.AddYears(-1))),
+            ("end", end is { } last ? last : DBNull.Value));
 
         return insulinId;
     }

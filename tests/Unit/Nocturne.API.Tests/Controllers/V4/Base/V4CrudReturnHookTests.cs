@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Infrastructure;
 using Moq;
 using Nocturne.API.Controllers.V4.Base;
+using Nocturne.API.Controllers.V4.Devices;
 using Nocturne.API.Controllers.V4.Treatments;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models.V4;
@@ -27,7 +28,7 @@ public class MarkingCrudController(ITestRecordRepository repository) : TestCrudC
 
 /// <summary>
 /// Every action of the record base that returns records, except create, hands them to
-/// <c>OnBeforeReturnAsync</c> first, and only the carb intakes fill anything there.
+/// <c>OnBeforeReturnAsync</c> first, and only the carb intakes and the APS snapshots fill anything there.
 /// </summary>
 [Trait("Category", "Unit")]
 public class V4CrudReturnHookTests
@@ -158,14 +159,14 @@ public class V4CrudReturnHookTests
     }
 
     [Fact]
-    public void OnlyCarbIntakes_FillAnythingBeforeReturning()
+    public void OnlyCarbIntakesNotesAndApsSnapshots_FillAnythingBeforeReturning()
     {
         var overriding = typeof(CarbIntakeController).Assembly.GetTypes()
             .Where(t => t is { IsClass: true, IsAbstract: false } && DerivesFromReadOnlyBase(t))
             .Where(t => t.GetMethod("OnBeforeReturnAsync", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.DeclaredOnly) is not null)
             .ToList();
 
-        overriding.Should().Equal(typeof(CarbIntakeController));
+        overriding.Should().BeEquivalentTo([typeof(CarbIntakeController), typeof(NoteController), typeof(ApsSnapshotController)]);
     }
 
     private static bool DerivesFromReadOnlyBase(Type type)

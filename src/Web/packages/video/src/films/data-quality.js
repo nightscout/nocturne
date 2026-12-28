@@ -50,7 +50,7 @@ export default {
         {
           element: "p.font-medium",
           at: [0.5, 2.6],
-          note: "For each one, accept it as a false low, or dismiss it as a real low. Your reports still include these readings.",
+          note: "For each one, accept it as a false low, or dismiss it as a real low. Statistics do not use the readings of one you accept.",
         },
       ],
     },

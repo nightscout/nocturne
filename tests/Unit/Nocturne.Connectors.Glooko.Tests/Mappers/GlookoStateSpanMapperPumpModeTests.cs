@@ -5,6 +5,7 @@ using Nocturne.Connectors.Glooko.Configurations;
 using Nocturne.Connectors.Glooko.Mappers;
 using Nocturne.Connectors.Glooko.Models;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.V4;
 using Nocturne.Tests.Shared.Connectors;
 using Xunit;
 
@@ -91,6 +92,50 @@ public class GlookoStateSpanMapperPumpModeTests
         _mapper.TransformV3PumpModeToStateSpans(BuildResponse("PumpCamapsNoPumpConnectivityMode", "connectivity", null))
             .Should().ContainSingle().Which.EndTimestamp.Should().BeNull();
     }
+
+    [Fact]
+    public void A_suspension_and_a_pump_mode_of_one_second_have_an_end()
+    {
+        var graph = JsonSerializer.Deserialize<GlookoV3GraphResponse>(
+            """
+            {"series":{"suspendBasal":[{"x":1779230416,"duration":1}],"lgsPlgs":[{"x":1779230416,"duration":1}],
+              "pumpCamapsAutomaticMode":[{"x":1779230416,"duration":1}]}}
+            """)!;
+
+        StateSpan[] spans =
+        [
+            .. _mapper.TransformV3ToStateSpans(graph), .. _mapper.TransformV3PumpModeToStateSpans(graph), .. V2Suspension(duration: 1),
+        ];
+
+        spans.Should().HaveCount(4).And.OnlyContain(span => span.EndTimestamp == span.StartTimestamp.AddSeconds(1));
+    }
+
+    [Fact]
+    public void A_v2_suspension_is_a_mode_of_the_pump()
+    {
+        var span = V2Suspension(duration: 1800).Should().ContainSingle().Subject;
+
+        (span.Category, span.State).Should().Be((StateSpanCategory.PumpMode, "Suspended"));
+    }
+
+    [Fact]
+    public void A_v3_profile_change_is_the_running_profile_under_its_name_or_its_label()
+    {
+        var graph = JsonSerializer.Deserialize<GlookoV3GraphResponse>(
+            """
+            {"series":{"profileChange":[{"x":1779230416,"label":"Profile change","profileName":"Weekday"},
+              {"x":1779234016,"label":"Weekend"}]}}
+            """)!;
+
+        _mapper.TransformV3ToProfileActivations(graph).Select(a => (a.Phase, a.Origin, a.BaseProfileName)).Should().Equal(
+            (ProfileActivationPhase.Effective, ProfileActivationOrigin.Connector, "Weekday"),
+            (ProfileActivationPhase.Effective, ProfileActivationOrigin.Connector, "Weekend"));
+    }
+
+    private List<StateSpan> V2Suspension(int duration) => _mapper.TransformV2ToStateSpans(new GlookoBatchData
+    {
+        SuspendBasals = [new GlookoSuspendBasal { Timestamp = "2026-07-20T02:00:00.000Z", Duration = duration }],
+    });
 
     private static GlookoV3GraphResponse BuildResponse(string seriesProperty, string type, int? duration)
     {
