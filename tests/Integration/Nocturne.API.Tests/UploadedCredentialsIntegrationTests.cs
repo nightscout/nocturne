@@ -234,6 +234,19 @@ public class UploadedCredentialsIntegrationTests(ApiIntegrationTestFixture fixtu
     }
 
     [Fact]
+    public async Task AnUploadThatCannotBeRead_IsKeptWithoutThem()
+    {
+        var document = V3(WithCredentials(Document("treatments", MongoObjectId.NewObjectId())));
+        document["insulin"] = "2,5U";
+
+        using var response = await AuthenticatedClient.PostAsync("/api/v3/treatments", Json(document));
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await AuthenticatedClient.GetStringAsync("/api/v4/rejected-uploads")).Should().Contain("2,5U").And.NotContain(_marker);
+        (await CopiesAsync()).Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task ASecretOnlyInTheBody_SignsNothingInAndStoresNothing()
     {
         var document = Document("treatments", MongoObjectId.NewObjectId());
