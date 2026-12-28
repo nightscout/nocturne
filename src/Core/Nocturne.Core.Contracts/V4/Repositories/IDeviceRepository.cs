@@ -18,7 +18,6 @@ namespace Nocturne.Core.Contracts.V4.Repositories;
 public interface IDeviceRepository
 {
     /// <summary>Returns a <see cref="Device"/> by its UUID v7, or <c>null</c> if not found.</summary>
-    /// <param name="id">UUID v7 record identifier.</param>
     Task<Device?> GetByIdAsync(Guid id, CancellationToken ct = default);
 
     /// <summary>
@@ -36,14 +35,12 @@ public interface IDeviceRepository
 
     /// <summary>
     /// Widen the stored seen window of the <see cref="Device"/> identified by <paramref name="id"/> to
-    /// include <paramref name="timestamp"/>: last seen only ever moves later and first seen only ever earlier.
+    /// include <paramref name="timestamp"/> (UTC): last seen only ever moves later and first seen only ever earlier.
     /// </summary>
     /// <remarks>
     /// The comparison runs inside the UPDATE against the stored row rather than against a copy the
     /// caller read, so a scope holding a stale device cannot move either bound back over a concurrent
     /// writer's.
     /// </remarks>
-    /// <param name="id">UUID v7 identifier of the device.</param>
-    /// <param name="timestamp">UTC instant the device was seen at.</param>
     Task WidenSeenWindowAsync(Guid id, DateTime timestamp, WriteOrigin origin, CancellationToken ct = default);
 }

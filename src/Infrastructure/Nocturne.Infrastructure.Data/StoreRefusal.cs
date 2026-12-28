@@ -82,6 +82,20 @@ public static class StoreRefusal
         return written;
     }
 
+    /// <summary>
+    /// Writes <paramref name="records"/> without those a <see cref="HistoryClampRefusalException"/> refuses, which are
+    /// left out of the result, as a record the user deleted is. A write that stores nothing throws the refusal.
+    /// </summary>
+    public static async Task<IReadOnlyList<T>> LeaveOutClampRefusalsAsync<T>(
+        IReadOnlyList<T> records, Func<IReadOnlyList<T>, Task<IReadOnlyList<T>>> write)
+    {
+        DbUpdateException? refused = null;
+        var writes = await WriteEachRefusedAloneAsync(
+            records, write, (_, refusal) => refused = refusal, refuses: ex => ex is HistoryClampRefusalException);
+        List<T> written = [.. writes.SelectMany(w => w)];
+        return written.Count == 0 && refused is not null ? throw refused : written;
+    }
+
     /// <inheritdoc cref="WriteEachRefusedAloneAsync{T, TResult}"/>
     public static Task WriteEachRefusedAloneAsync<T>(
         IReadOnlyList<T> records, Func<IReadOnlyList<T>, Task> write, Action<T, DbUpdateException>? reject) =>

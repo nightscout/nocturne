@@ -1,6 +1,7 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Nocturne.API.Services.Audit;
 using Nocturne.Core.Contracts.DeviceStatuses;
 using Nocturne.API.Services.ProfileActivations;
 using Nocturne.API.Services.V4;
@@ -62,7 +63,7 @@ internal static partial class TreatmentDecomposerDoubles
         time ??= TimeProvider.System;
         profileActivations ??= ProfileActivationTestDeps.Repository(contexts);
         carbIntake ??= Mock.Of<ICarbIntakeRepository>();
-        audit ??= new TestAuditActor();
+        audit ??= new AuditContext();
         return new TreatmentDecomposer(
             contexts,
             keys ?? new DecomposedTreatmentKeys(contexts, time),
@@ -70,13 +71,11 @@ internal static partial class TreatmentDecomposerDoubles
                 bolus, carbIntake, bgCheck, note, deviceEvent, tempBasal, bolusCalculation, profileActivations, sitePlacements),
             stateSpans ??= Mock.Of<IStateSpanService>(),
             new RemovedPumpEvents(
-                stateSpans, deviceEvent ?? Mock.Of<IDeviceEventRepository>(), pumpSnapshots ?? Mock.Of<IPumpSnapshotRepository>(),
-                Mock.Of<IDeviceStatusService>()),
+                stateSpans, deviceEvent ??= Mock.Of<IDeviceEventRepository>(), pumpSnapshots ??= new PumpSnapshotRepository(contexts, audit, NullLogger<PumpSnapshotRepository>.Instance),
+                new PumpModeFolder(pumpSnapshots, stateSpans, deviceEvent)),
             profileActivationWriter ?? ProfileActivationTestDeps.Writer(profileActivations),
             foods ?? Mock.Of<ITreatmentFoodService>(),
-            foodLogHolds ?? new FoodLogCarbHolds(
-                carbIntake, new TreatmentFoodRepository(contexts),
-                new ConnectorFoodEntryRepository(contexts, NullLogger<ConnectorFoodEntryRepository>.Instance, time: TimeProvider.System), audit),
+            foodLogHolds ?? new FoodLogCarbHolds(carbIntake, audit),
             devices ?? new UnresolvedDevices(),
             stamper ?? Mock.Of<IPatientDeviceStamper>(),
             activeProfiles ?? new Mock<IActiveProfileResolver>().AnswersInsulinContexts(_ => null).Object,

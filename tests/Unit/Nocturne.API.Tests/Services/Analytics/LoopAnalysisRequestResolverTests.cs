@@ -44,6 +44,13 @@ public class LoopAnalysisRequestResolverTests
     };
 
     [Fact]
+    public void AProfileFilterThatNamesASwitch_IsTheFilterOfTheNameItIsShownBy()
+    {
+        new LoopAnalysisQuery { ProfileName = "Base@@@@@1700000000000" }.ToMasks().ProfileName.Should().Be("Base");
+        new LoopAnalysisQuery().ToMasks().ProfileName.Should().BeNull();
+    }
+
+    [Fact]
     public async Task Clamped_ARangeInsideTheWindow_IsUnchanged_AndNoDateIsIgnored()
     {
         var resolved = await Resolver().ResolveAsync(Query(10, 10), Granted, true, DatesAndComparison, CancellationToken.None);
@@ -139,5 +146,25 @@ public class LoopAnalysisRequestResolverTests
         resolved.HistoryClamped.Should().BeFalse();
         resolved.RangeOutsideHistory.Should().BeFalse();
         resolved.Filter!.HistoryVisibleFrom.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task LoopSuspensions_AreReadWithTheTreatmentsScope(bool clamped)
+    {
+        var devicesOnly = Granted.Except([Scope.TreatmentsRead]).ToHashSet();
+
+        var all = await Resolver().ResolveAsync(Query(10, 10), Granted, clamped, DatesAndComparison, CancellationToken.None);
+        var without = await Resolver().ResolveAsync(Query(10, 10), devicesOnly, clamped, DatesAndComparison, CancellationToken.None);
+
+        all.Filter!.ReadLoopSuspensions.Should().BeTrue();
+        without.Filter!.ReadLoopSuspensions.Should().BeFalse();
+        without.Filter.Masks.ExcludeOpenLoop.Should().BeTrue("the pump modes are still masked");
+        if (clamped)
+        {
+            all.HistoryWindowFilter!.ReadLoopSuspensions.Should().BeTrue();
+            without.HistoryWindowFilter!.ReadLoopSuspensions.Should().BeFalse();
+        }
     }
 }

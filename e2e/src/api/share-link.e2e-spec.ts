@@ -113,6 +113,9 @@ describe("public share link", () => {
     expect((await replaced.get("/api/v1/entries.json?count=1")).status).toBeGreaterThanOrEqual(400);
     expect((await viewer.get("/api/v1/entries.json?count=1")).status).toBe(200);
 
+    expect((await tenant.api.post("/api/v4/share/rotate?replace=false")).status).toBe(409);
+    expect((await viewer.get("/api/v1/entries.json?count=1")).status).toBe(200);
+
     await tenant.api.ok("DELETE", "/api/v4/share");
     expect((await viewer.get("/api/v1/entries.json?count=1")).status).toBeGreaterThanOrEqual(400);
 

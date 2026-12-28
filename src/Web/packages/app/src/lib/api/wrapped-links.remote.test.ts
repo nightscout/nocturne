@@ -22,6 +22,7 @@ vi.mock("#lib/api/generated/wrappedLinks.generated.remote.js", () => ({
 }));
 
 const { createWrappedLink } = await import("./wrapped-links.remote");
+const { linkNotMade } = await import("./remote-messages.svelte");
 
 type Input = { kind: string; year: string; slideKind?: string; card?: File; preview?: File };
 const create = createWrappedLink as unknown as (data: Input) => Promise<WrappedLinkDto>;
@@ -165,6 +166,6 @@ describe("createWrappedLink", () => {
     });
 
     expect(thrown.status).toBe(500);
-    expect(thrown.body.message).toBe("Failed to make the link");
+    expect(thrown.body.message).toBe(linkNotMade());
   });
 });

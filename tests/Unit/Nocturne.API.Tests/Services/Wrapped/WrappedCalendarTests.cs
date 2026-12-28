@@ -32,7 +32,6 @@ public class WrappedCalendarTests
         var opening = OpeningAt("2026-11-30T13:30:00Z", Sydney);
 
         opening.Open.Should().BeTrue();
-        opening.Final.Should().BeTrue();
         opening.Year.Should().Be(2026);
         opening.From.Should().Be(new DateOnly(2025, 12, 1));
         opening.To.Should().Be(new DateOnly(2026, 11, 30));
@@ -48,7 +47,6 @@ public class WrappedCalendarTests
         var opening = OpeningAt(utc, Sydney);
 
         opening.Open.Should().BeTrue();
-        opening.Final.Should().BeTrue();
         opening.Year.Should().Be(2026);
         opening.From.Should().Be(new DateOnly(2025, 12, 1));
         opening.To.Should().Be(new DateOnly(2026, 11, 30));
@@ -69,7 +67,6 @@ public class WrappedCalendarTests
         var opening = OpeningAt("2027-01-31T12:30:00Z", Sydney);
 
         opening.Open.Should().BeTrue();
-        opening.Final.Should().BeTrue();
         opening.Year.Should().Be(2026);
     }
 
@@ -97,7 +94,7 @@ public class WrappedCalendarTests
     {
         var opening = WrappedCalendar.On(new DateOnly(2026, 12, 3));
 
-        var (from, to) = opening.Instants(Sydney, new DateTime(2026, 12, 3, 2, 0, 0, DateTimeKind.Utc));
+        var (from, to) = opening.Instants(Sydney);
 
         from.Should().Be(new DateTime(2025, 11, 30, 13, 0, 0, DateTimeKind.Utc));
         to.Should().Be(new DateTime(2026, 11, 30, 13, 0, 0, DateTimeKind.Utc));

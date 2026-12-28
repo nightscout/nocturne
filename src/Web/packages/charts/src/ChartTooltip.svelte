@@ -18,6 +18,7 @@
     fluidTooltipRow,
     glucoseTooltipRow,
     invalidReadingTooltipRow,
+    noteTooltipRows,
   } from "./tooltip-rows.js";
   import { isBasalAdjusted } from "./view/basal-presentation.js";
   import type { GlucosePoint } from "./view/chart-data-view.svelte.js";
@@ -29,11 +30,11 @@
      * the tooltip.
      */
     tooltipExtras?: import("svelte").Snippet<[{ time: Date }]>;
-    /** Makes the time label a link; the app passes `openDayInReview`. */
-    onTimeClick?: (time: Date | undefined) => void;
+    /** The address the time label links to; without it the label is plain text. */
+    timeHref?: (time: Date | undefined) => string;
   }
 
-  let { tooltipExtras, onTimeClick }: Props = $props();
+  let { tooltipExtras, timeHref }: Props = $props();
 
   const ctx = getGlucoseChartContext();
   const chartCtx = getChartContext<GlucosePoint>();
@@ -130,6 +131,11 @@
           color="var(--insulin-bolus)"
           class="font-medium"
         />
+        {#if showBasal && nearbyBolus.extendedPartInBasal}
+          <div class="col-span-full max-w-56 whitespace-normal text-muted-foreground">
+            {labels.extendedPartInBasal}
+          </div>
+        {/if}
       {/if}
       {#if showCarbs && nearbyCarbs}
         <Tooltip.Item
@@ -178,6 +184,11 @@
           format="decimal"
           color="var(--iob-basal)"
         />
+        {#if activeIob.extendedBolusCountedWhole}
+          <div class="col-span-full max-w-56 whitespace-normal text-muted-foreground">
+            {labels.extendedBolus}: {labels.extendedBolusCountedWhole}
+          </div>
+        {/if}
       {/if}
       {#if showCob && activeCob?.value != null && activeCob.value > 0}
         <Tooltip.Item
@@ -200,6 +211,14 @@
             format="decimal"
             color="var(--insulin-extended-bolus)"
           />
+          {#if activeBasal.countedByBolus}
+            <div class="col-span-full max-w-56 whitespace-normal text-muted-foreground">
+              {labels.basalCountedByBolus(
+                formatInsulinDisplay(activeBasal.countedByBolus.insulin),
+                formatClockTime(activeBasal.countedByBolus.time, ctx.format)
+              )}
+            </div>
+          {/if}
           <Tooltip.Item
             label={labels.basal}
             value={activeBasal.scheduledRate}
@@ -341,25 +360,43 @@
           class="font-medium"
         />
       {/if}
+      {#each noteTooltipRows(ctx, data.time) as note (note.id)}
+        <Tooltip.Item
+          label={note.label}
+          value={note.value}
+          color={note.color}
+          classes={{
+            label: "max-w-32 whitespace-normal wrap-anywhere",
+            value: "max-w-56 whitespace-normal wrap-anywhere line-clamp-6",
+          }}
+        />
+      {/each}
       {@render tooltipExtras?.({ time: data.time })}
     </Tooltip.List>
   {/snippet}
 </Tooltip.Root>
 
-<!-- Time axis tooltip -->
+<!--
+  Time axis tooltip. Its link must be reachable from the plot: the box touches the plot's edge, because a
+  pointer in a gap between them closes the tooltip, and it stays out of the portal, because an open dialog
+  turns off the pointer everywhere outside itself.
+-->
 <Tooltip.Root
   x="data"
   y={chartCtx.height + chartCtx.padding.top}
-  yOffset={2}
+  yOffset={0}
   anchor="top"
   variant="none"
+  portal={timeHref === undefined}
+  pointerEvents={timeHref !== undefined}
   class="text-sm font-semibold leading-3 px-2 py-1 rounded-sm whitespace-nowrap bg-background print:hidden"
 >
   {#snippet children({ data })}
-    <Tooltip.Item
-      value={data?.time}
-      format={time}
-      onclick={onTimeClick && (() => onTimeClick(data?.time))}
-    />
+    {#if timeHref}
+      <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- the host's own address, resolved by it -->
+      <a href={timeHref(data?.time)} class="underline underline-offset-2">{time(data?.time)}</a>
+    {:else}
+      {time(data?.time)}
+    {/if}
   {/snippet}
 </Tooltip.Root>

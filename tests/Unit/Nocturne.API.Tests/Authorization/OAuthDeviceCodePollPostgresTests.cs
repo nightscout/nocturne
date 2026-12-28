@@ -132,7 +132,7 @@ public class OAuthDeviceCodePollPostgresTests(OAuthDeviceCodePollPostgresTests.D
             Task.Run(() => ServiceOver(tokens, seeded.Contexts).ExchangeDeviceCodeAsync(DeviceCode, ClientId)),
             Task.Run(() => ServiceOver(tokens, seeded.Contexts).ExchangeDeviceCodeAsync(DeviceCode, ClientId)));
 
-        polls.Select(p => p.Error).Should().Equal("authorization_pending", "authorization_pending");
+        polls.Select(p => p.Error).Should().Equal(OAuthErrorCode.AuthorizationPending, OAuthErrorCode.AuthorizationPending);
         var stored = await new OAuthTokenRepository(seeded.Contexts).FindDeviceCodeAsync(DeviceCodeHash, CancellationToken.None);
         stored!.LastPolledAt.Should().Be(Now.UtcDateTime);
     }
@@ -147,7 +147,7 @@ public class OAuthDeviceCodePollPostgresTests(OAuthDeviceCodePollPostgresTests.D
 
         var poll = await ServiceOver(new OAuthTokenRepository(polling), seeded.Contexts).ExchangeDeviceCodeAsync(DeviceCode, ClientId);
 
-        poll.Error.Should().Be("authorization_pending");
+        poll.Error.Should().Be(OAuthErrorCode.AuthorizationPending);
         (await deleter.FindDeviceCodeAsync(DeviceCodeHash, CancellationToken.None)).Should().BeNull();
     }
 }

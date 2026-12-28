@@ -42,6 +42,38 @@ public class ReportGridTests
         folded[1]["bolus"].Should().BeNull("no bolus in the slot is no value, never zero");
     }
 
+    [Fact]
+    public void A_slot_shows_a_word_only_when_each_of_its_readings_does()
+    {
+        IReadOnlyList<IReadOnlyDictionary<string, object?>> rows =
+        [
+            Row(0, ("g", 401.0), ("word", "HIGH")), Row(60_000, ("g", 401.0), ("word", "HIGH")),
+            Row(Hour, ("g", 401.0), ("word", "HIGH")), Row(Hour + 60_000, ("g", 300.0)),
+            Row(2 * Hour, ("g", 300.0)), Row(2 * Hour + 60_000, ("g", 401.0), ("word", "HIGH")),
+            Row(3 * Hour, ("g", 39.0), ("word", "LOW")), Row(3 * Hour + 60_000, ("g", 401.0), ("word", "HIGH")),
+        ];
+        var glucose = Field("g", ReportAggregate.Mean) with { WordField = "word" };
+
+        ReportGrid.FoldRows(rows, "time", [glucose], null, [], ReportXKind.Time, 60, 0, 4 * Hour)
+            .Select(r => r.GetValueOrDefault("word")).Should().Equal(new object?[] { "HIGH", null, null, null });
+    }
+
+    [Fact]
+    public void A_fold_reads_any_number_type_and_leaves_out_a_value_that_is_not_finite()
+    {
+        IReadOnlyList<IReadOnlyDictionary<string, object?>> rows =
+        [
+            Row(0, ("bolus", 1.5m)), Row(60_000, ("bolus", 2f)), Row(120_000, ("bolus", double.NaN)),
+            new Dictionary<string, object?> { ["time"] = double.PositiveInfinity, ["bolus"] = 9.0 },
+        ];
+        var bolus = Field("bolus", ReportAggregate.Sum);
+
+        ReportGrid.FoldRows(rows, "time", [bolus], null, [], ReportXKind.Time, 60, 0, Hour)
+            .Should().ContainSingle().Which["bolus"].Should().Be(3.5);
+        ReportGrid.Values(rows, "time", bolus, ReportXKind.Time, 60, 0, Hour)
+            .Should().ContainSingle().Which.Value.Should().Be(3.5);
+    }
+
     [Theory]
     [InlineData(10, "yes")]
     [InlineData(20, "yes")]

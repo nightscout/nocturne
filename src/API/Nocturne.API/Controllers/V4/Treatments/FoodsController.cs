@@ -147,15 +147,8 @@ public class FoodsController : ControllerBase, IWriteScopedController
         if (await RejectNullQuickPickItemAsync(food, ct) is { } rejected)
             return rejected;
 
-        try
-        {
-            var created = await _foodService.CreateNativeFoodAsync(food, ct);
-            return StatusCode(StatusCodes.Status201Created, created);
-        }
-        catch (FoodNameRequiredException ex)
-        {
-            return NameRequired(ex);
-        }
+        var created = await _foodService.CreateNativeFoodAsync(food, ct);
+        return StatusCode(StatusCodes.Status201Created, created);
     }
 
     /// <summary>
@@ -173,15 +166,8 @@ public class FoodsController : ControllerBase, IWriteScopedController
         if (await RejectNullQuickPickItemAsync(food, ct) is { } rejected)
             return rejected;
 
-        try
-        {
-            var updated = await _foodService.UpdateFoodAsync(foodId, food, FoodWriteMode.Native, ct);
-            return updated is null ? NotFound() : Ok(updated);
-        }
-        catch (FoodNameRequiredException ex)
-        {
-            return NameRequired(ex);
-        }
+        var updated = await _foodService.UpdateFoodAsync(foodId, food, FoodWriteMode.Native, ct);
+        return updated is null ? NotFound() : Ok(updated);
     }
 
     /// <summary>
@@ -190,9 +176,6 @@ public class FoodsController : ControllerBase, IWriteScopedController
     /// </summary>
     private async Task<ObjectResult?> RejectNullQuickPickItemAsync(Food food, CancellationToken ct) =>
         food.Foods is { } items ? await this.ValidateEachAsync(items, "Quick pick item", ct) : null;
-
-    private ActionResult NameRequired(FoodNameRequiredException ex) =>
-        this.BadRequestProblem(ex.Message);
 
     #endregion
 
@@ -345,7 +328,6 @@ public class FoodsController : ControllerBase, IWriteScopedController
     /// <param name="attributionMode">How to handle existing attributions: "clear" (default) sets them to Other, "remove" deletes them.</param>
     [HttpDelete("{foodId}")]
     [RequireDeclaredWriteScope]
-    [RemoteCommand(Invalidates = ["GetFavorites", "GetRecentFoods"])]
     [Authorize]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]

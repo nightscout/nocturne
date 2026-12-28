@@ -1,14 +1,13 @@
 /**
- * Bulk-overwrites the set of global Discord application commands with
- * DISCORD_COMMAND_MANIFEST. Run manually after changing the manifest:
+ * Bulk-overwrites the set of global Discord application commands with DISCORD_COMMAND_MANIFEST. Run
+ * manually after changing the manifest:
  *
- *   DISCORD_APPLICATION_ID=... DISCORD_BOT_TOKEN=... \
- *     pnpm --filter @nocturne/bot bot:register-discord-commands
+ *     DISCORD_APPLICATION_ID=... DISCORD_BOT_TOKEN=... \
+ *       pnpm --filter @nocturne/bot bot:register-discord-commands
  *
- * Do NOT call this from app startup — Discord imposes a 200/day/guild rate
- * limit on command creates, and global propagation is handled by Discord via
- * read-repair so instant registration isn't needed. Manual invocation as a
- * deploy step is the intended lifecycle.
+ * Do NOT call this from app startup — Discord imposes a 200/day/guild rate limit on command
+ * creates, and global propagation is handled by Discord via read-repair so instant registration
+ * isn't needed. Manual invocation as a deploy step is the intended lifecycle.
  */
 import { DISCORD_COMMAND_MANIFEST } from "../commands/manifest.js";
 
@@ -45,7 +44,7 @@ async function main() {
   const response = await fetch(url, {
     method: "PUT",
     headers: {
-      "Authorization": `Bot ${botToken}`,
+      Authorization: `Bot ${botToken}`,
       "Content-Type": "application/json",
     },
     body: JSON.stringify(DISCORD_COMMAND_MANIFEST),

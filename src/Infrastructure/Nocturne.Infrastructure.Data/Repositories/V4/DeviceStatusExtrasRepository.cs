@@ -1,9 +1,13 @@
+using System.Reflection;
 using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.V4.Repositories;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
+using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Logging;
 using Nocturne.Infrastructure.Data.Mappers.V4;
@@ -76,7 +80,7 @@ public class DeviceStatusExtrasRepository : IDeviceStatusExtrasRepository
             return [];
 
         await using var ctx = await _contextFactory.CreateAsync(ct);
-        var table = ctx.Model.FindEntityType(typeof(Entities.V4.DeviceStatusExtrasEntity))!.GetTableName()!;
+        var table = ctx.Model.FindEntityType(typeof(DeviceStatusExtrasEntity))!.GetTableName()!;
         return await ctx.DeviceStatusExtras.IncludingDeleted().AsNoTracking()
             .Where(e => e.DeletedAt != null && e.Id >= low && e.Id <= high)
             .Select(e => new Core.Models.StoredTombstone(
@@ -115,6 +119,59 @@ public class DeviceStatusExtrasRepository : IDeviceStatusExtrasRepository
         return entities.Select(DeviceStatusExtrasMapper.ToDomainModel);
     }
 
+    /// <inheritdoc />
+    public async Task<IEnumerable<Guid>> FindChangedAsync(
+        IReadOnlyCollection<DeviceStatusExtras> candidates, CancellationToken ct = default)
+    {
+        if (candidates.Count == 0)
+            return [];
+
+        var ids = candidates.Select(c => c.CorrelationId).ToHashSet();
+        await using var ctx = await _contextFactory.CreateAsync(ct);
+        var stored = (await ctx.DeviceStatusExtras.AsNoTracking()
+                .Where(e => ids.Contains(e.CorrelationId))
+                .ToListAsync(ct))
+            .ToLookup(e => e.CorrelationId);
+
+        return [.. candidates.Select(DeviceStatusExtrasMapper.ToEntity)
+            .Where(sent => stored[sent.CorrelationId].Any(held => !HoldsSame(held, sent)))
+            .Select(sent => sent.CorrelationId)
+            .Distinct()];
+
+        static bool HoldsSame(DeviceStatusExtrasEntity held, DeviceStatusExtrasEntity sent) =>
+            held.Timestamp == sent.Timestamp
+            && (held.Device is null || held.Device == sent.Device)
+            && (held.UtcOffset is null || held.UtcOffset == sent.UtcOffset)
+            && JsonbStringComparer.Instance.Equals(held.ExtrasJson, sent.ExtrasJson);
+    }
+
+    /// <inheritdoc />
+    public async Task<IEnumerable<DeviceStatusExtras>> UpdateByCorrelationIdAsync(
+        IReadOnlyCollection<DeviceStatusExtras> models, CancellationToken ct = default)
+    {
+        var byCorrelationId = models.ToDictionary(m => m.CorrelationId);
+        await using var ctx = await _contextFactory.CreateAsync(ct);
+        var entities = await ctx.DeviceStatusExtras
+            .Where(e => byCorrelationId.Keys.Contains(e.CorrelationId))
+            .ToListAsync(ct);
+        foreach (var entity in entities)
+            DeviceStatusExtrasMapper.UpdateEntity(entity, byCorrelationId[entity.CorrelationId]);
+        await ctx.SaveChangesAsync(ct);
+        return entities.Select(DeviceStatusExtrasMapper.ToDomainModel);
+    }
+
+    /// <inheritdoc />
+    public async Task<DeviceStatusExtras?> UpdateAsync(DeviceStatusExtras model, CancellationToken ct = default)
+    {
+        await using var ctx = await _contextFactory.CreateAsync(ct);
+        if (await ctx.DeviceStatusExtras.FirstOrDefaultAsync(e => e.Id == model.Id, ct) is not { } entity)
+            return null;
+
+        DeviceStatusExtrasMapper.UpdateEntity(entity, model);
+        await ctx.SaveChangesAsync(ct);
+        return DeviceStatusExtrasMapper.ToDomainModel(entity);
+    }
+
     /// <summary>
     /// Deletes device status extras records by correlation ID.
     /// </summary>
@@ -132,7 +189,9 @@ public class DeviceStatusExtrasRepository : IDeviceStatusExtrasRepository
     /// <inheritdoc />
     /// <remarks>
     /// Reads with the history clamp lifted, as <see cref="BlockingCorrelationIdsAsync"/> does: a stored row
-    /// the clamp hides holds its re-send off as a shown one does.
+    /// the clamp hides holds its re-send off as a shown one does. A row stored before its device and the
+    /// unmodelled keys of <c>xdripjs</c> and <c>radioAdapter</c> were kept has no device; it is matched by what
+    /// was kept then.
     /// </remarks>
     public async Task<IReadOnlyList<DeviceStatusExtras?>> FindStoredAsync(
         IReadOnlyList<DeviceStatusExtras> candidates, CancellationToken ct = default)
@@ -152,11 +211,30 @@ public class DeviceStatusExtrasRepository : IDeviceStatusExtrasRepository
         return [.. candidates.Select(candidate =>
         {
             var extras = Parse(DeviceStatusExtrasMapper.ToEntity(candidate).ExtrasJson);
-            return stored[candidate.Timestamp].FirstOrDefault(e => JsonNode.DeepEquals(Parse(e.ExtrasJson), extras))
+            var modelledOnly = extras?.DeepClone();
+            KeepModelled<XDripJsStatus>(modelledOnly?["xdripjs"]);
+            KeepModelled<RadioAdapterStatus>(modelledOnly?["radioAdapter"]);
+
+            return stored[candidate.Timestamp].FirstOrDefault(e => e.Device is null
+                    ? JsonNode.DeepEquals(Parse(e.ExtrasJson), modelledOnly)
+                    : e.Device == (candidate.Device ?? "") && JsonNode.DeepEquals(Parse(e.ExtrasJson), extras))
                 is { } match ? DeviceStatusExtrasMapper.ToDomainModel(match) : null;
         })];
 
         static JsonNode? Parse(string? json) => json is null ? null : JsonNode.Parse(json);
+
+        static void KeepModelled<T>(JsonNode? section)
+        {
+            if (section is not JsonObject members)
+                return;
+
+            var modelled = typeof(T).GetProperties()
+                .Select(p => p.GetCustomAttribute<JsonPropertyNameAttribute>()?.Name)
+                .OfType<string>()
+                .ToHashSet(StringComparer.Ordinal);
+            foreach (var name in members.Select(m => m.Key).Where(name => !modelled.Contains(name)).ToList())
+                members.Remove(name);
+        }
     }
 
     /// <inheritdoc />

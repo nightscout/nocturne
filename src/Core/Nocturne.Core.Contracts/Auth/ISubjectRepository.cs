@@ -273,8 +273,10 @@ public interface ISubjectRepository
     /// <summary>The subject's global roles.</summary>
     Task<IReadOnlyList<Role>> GetRolesAsync(Guid subjectId, CancellationToken ct);
 
-    /// <summary>Assigns the global role named <paramref name="roleName"/> to the subject at <paramref name="now"/>.</summary>
-    /// <param name="assignedBy">The subject who assigned it; null for a system assignment.</param>
+    /// <summary>
+    /// Assigns the global role named <paramref name="roleName"/> to the subject at <paramref name="now"/>.
+    /// <paramref name="assignedBy"/> is the subject who assigned it, null for a system assignment.
+    /// </summary>
     Task<RoleAssignment> AssignRoleAsync(Guid subjectId, string roleName, Guid? assignedBy, DateTime now, CancellationToken ct);
 
     /// <summary>Removes the global role named <paramref name="roleName"/> from the subject; false when it was not assigned.</summary>
@@ -333,6 +335,16 @@ public interface ISubjectRepository
     /// </para>
     /// </remarks>
     Task<bool> AdoptForSetupAsync(Guid createdId, Guid holderId, Guid identityId, string tenantSlug, CancellationToken ct);
+
+    /// <summary>
+    /// Deletes every subject an anonymous enrolment's options step created before <paramref name="createdBefore"/>
+    /// that still holds nothing but what the step wrote, and returns how many: no factor, no membership, no
+    /// request, no sign-in, and no row of any tenant that names it, by the rule of
+    /// <see cref="TakeUnclaimedOidcIdentityAsync"/>. A <see cref="AuthAuditEventType.SubjectDeleted"/> row commits
+    /// with each delete.
+    /// </summary>
+    /// <remarks>On a platform context, <paramref name="batchSize"/> subjects to a transaction.</remarks>
+    Task<int> DeleteAbandonedEnrolmentsAsync(DateTime createdBefore, int batchSize, CancellationToken ct);
 
     /// <summary>
     /// Links identity <paramref name="identityId"/> to <paramref name="subjectId"/>, with the address

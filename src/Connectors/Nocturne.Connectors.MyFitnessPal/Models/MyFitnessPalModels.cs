@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace Nocturne.Connectors.MyFitnessPal.Models;
@@ -38,7 +39,25 @@ public class MfpGraphQlResponse<T>
 public class MfpGraphQlError
 {
     [JsonPropertyName("message")]
-    public string Message { get; set; } = string.Empty;
+    public string? Message { get; set; }
+
+    [JsonPropertyName("extensions")]
+    public JsonElement Extensions { get; set; }
+
+    /// <summary>
+    /// Whether the error refuses the session itself, by the code GraphQL servers commonly give for that or by a
+    /// message that says nothing else. No refusal from this host was seen, so a longer text, which can be about
+    /// one field, does not count.
+    /// </summary>
+    public bool RefusesSession =>
+        IsRefusal(Message)
+        || (Extensions.ValueKind == JsonValueKind.Object
+            && Extensions.TryGetProperty("code", out var code)
+            && code.ValueKind == JsonValueKind.String
+            && IsRefusal(code.GetString()));
+
+    private static bool IsRefusal(string? text) =>
+        text?.Trim().TrimEnd('.').ToUpperInvariant() is "UNAUTHENTICATED" or "UNAUTHORIZED";
 }
 
 /// <summary>
@@ -62,7 +81,7 @@ public class MfpBatchSync
 public class MfpFoodDiaryEntryConnection
 {
     [JsonPropertyName("edges")]
-    public List<MfpFoodDiaryEntryEdge> FoodDiaryEntryEdges { get; set; } = [];
+    public List<MfpFoodDiaryEntryEdge?> FoodDiaryEntryEdges { get; set; } = [];
 
     [JsonPropertyName("pageInfo")]
     public MfpPageInfo? FoodDiaryEntryPaging { get; set; }
@@ -94,11 +113,12 @@ public class MfpSyncEdgeInfo
 
 public class MfpPageInfo
 {
+    /// <summary>
+    /// Null when the answer does not say. Only false is the end of the diary, which is the proof that an entry
+    /// is gone.
+    /// </summary>
     [JsonPropertyName("hasPreviousPage")]
-    public bool HasPreviousPage { get; set; }
-
-    [JsonPropertyName("hasNextPage")]
-    public bool HasNextPage { get; set; }
+    public bool? HasPreviousPage { get; set; }
 
     [JsonPropertyName("startCursor")]
     public string? StartCursor { get; set; }
@@ -114,9 +134,6 @@ public class MfpSyncConnectionInfo
 
     [JsonPropertyName("endSyncCursor")]
     public string? EndSyncCursor { get; set; }
-
-    [JsonPropertyName("totalEdges")]
-    public int TotalEdges { get; set; }
 }
 
 /// <summary>
@@ -144,7 +161,7 @@ public class MfpFoodDiaryEntryNode
     public string? LoggedAt { get; set; }
 
     [JsonPropertyName("quantity")]
-    public decimal Quantity { get; set; }
+    public decimal? Quantity { get; set; }
 
     [JsonPropertyName("servingSize")]
     public MfpServingSize? ServingSize { get; set; }
@@ -154,7 +171,7 @@ public class MfpFoodDiaryEntryNode
 
     /// <summary>
     /// Nutrients for the logged quantity, already multiplied out. Prefer this over
-    /// <see cref="MfpFood.NutrientSet"/>, which is per serving.
+    /// <see cref="MfpFood.NutrientSet"/>, which is for one serving with multiplier 1.
     /// </summary>
     [JsonPropertyName("consumedNutrientSet")]
     public MfpNutrientSet? ConsumedNutrientSet { get; set; }
@@ -163,13 +180,10 @@ public class MfpFoodDiaryEntryNode
 public class MfpServingSize
 {
     [JsonPropertyName("amount")]
-    public decimal Amount { get; set; }
+    public decimal? Amount { get; set; }
 
     [JsonPropertyName("nutritionMultiplier")]
-    public decimal NutritionMultiplier { get; set; }
-
-    [JsonPropertyName("isFraction")]
-    public bool IsFraction { get; set; }
+    public decimal? NutritionMultiplier { get; set; }
 
     [JsonPropertyName("unit")]
     public string? Unit { get; set; }
@@ -192,9 +206,6 @@ public class MfpFood
 
     [JsonPropertyName("brand")]
     public string? Brand { get; set; }
-
-    [JsonPropertyName("isVerified")]
-    public bool IsVerified { get; set; }
 
     [JsonPropertyName("mealFoodId")]
     public string? MealFoodId { get; set; }
@@ -242,7 +253,7 @@ public class MfpNutrientSet
 public class MfpDiaryResponse
 {
     [JsonPropertyName("items")]
-    public List<MfpDiaryItem> Items { get; set; } = [];
+    public List<MfpDiaryItem?>? Items { get; set; } = [];
 }
 
 /// <summary>
@@ -290,5 +301,5 @@ public class MfpDiaryEnergy
     public string? Unit { get; set; }
 
     [JsonPropertyName("value")]
-    public decimal Value { get; set; }
+    public decimal? Value { get; set; }
 }

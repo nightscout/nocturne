@@ -25,7 +25,6 @@ const readings: WrappedSlide = {
 
 const story: WrappedStory = {
   year: 2026,
-  final: true,
   unit: WrappedUnit.Mgdl,
   hour12: false,
   rangeLowMgdl: 70,

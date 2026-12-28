@@ -23,7 +23,7 @@ public sealed class RoleControllerNameCollisionTests
     {
         _roles
             .Setup(s => s.GetRoleHoldersAsync(It.IsAny<Guid>(), It.IsAny<DateTime?>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new RoleHolders([], [], [], new HashSet<Guid>()));
+            .ReturnsAsync(new RoleHolders([], [], new HashSet<Guid>()));
         _roles
             .Setup(s => s.GetRoleByIdAsync(
                 It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
@@ -49,8 +49,8 @@ public sealed class RoleControllerNameCollisionTests
     }
 
     private static void ShouldBeConflictProblem(IActionResult result, SaveRoleResult expected) =>
-        result.ShouldBeProblem(StatusCodes.Status409Conflict, expected.ErrorCode, expected.ErrorDescription)
-            .Title.Should().Be(expected.ErrorCode);
+        result.ShouldBeProblem(StatusCodes.Status409Conflict, expected.Refusal!.Code, expected.Refusal.Description)
+            .Title.Should().Be(expected.Refusal.Code);
 
     [Theory]
     [InlineData(SaveRoleResult.NameTaken)]
@@ -84,7 +84,7 @@ public sealed class RoleControllerNameCollisionTests
             .ReturnsAsync(refusal);
 
         var result = await BuildController()
-            .UpdateRole(roleId, new UpdateRoleRequest("Day Shift", null, ["glucose.read"]), TestPublicAccessCache.Create(), CancellationToken.None);
+            .UpdateRole(roleId, new UpdateRoleRequest("Day Shift", null, ["glucose.read"]), CancellationToken.None);
 
         ShouldBeConflictProblem(result, refusal);
     }
@@ -106,7 +106,10 @@ public sealed class RoleControllerNameCollisionTests
         var controller = BuildController();
         controller.HttpContext.Items["AuthContext"] = new AuthContext
         {
-            IsAuthenticated = true, AuthType = AuthType.SessionCookie, SubjectId = editor, TenantId = _tenantId,
+            IsAuthenticated = true,
+            AuthType = AuthType.SessionCookie,
+            SubjectId = editor,
+            TenantId = _tenantId,
             SessionId = LiveSession.Id,
         };
         var access = new TenantMemberAccess(new HashSet<string> { Scope.RolesManage, Scope.GlucoseRead }, false, null);
@@ -114,9 +117,46 @@ public sealed class RoleControllerNameCollisionTests
             .StoreOn(controller.HttpContext);
 
         var result = await controller
-            .UpdateRole(roleId, new UpdateRoleRequest("Nights", null, ["glucose.read"]), TestPublicAccessCache.Create(), CancellationToken.None);
+            .UpdateRole(roleId, new UpdateRoleRequest("Nights", null, ["glucose.read"]), CancellationToken.None);
 
         ShouldBeConflictProblem(result, refusal);
+    }
+
+    public static TheoryData<string, string, DeleteRoleResult> RefusedDeletes => new()
+    {
+        { "role_not_found", "The specified role does not exist.", DeleteRoleResult.NotFound },
+        { "owner_role_protected", "The owner role cannot be deleted.", DeleteRoleResult.OwnerProtected },
+        {
+            "members_would_lose_all_permissions",
+            "Deleting this role would leave one or more members with no permissions.",
+            DeleteRoleResult.LeavesMembersWithNone
+        },
+        { "role_held_by_team", "A team has this role, so it cannot be deleted.", DeleteRoleResult.HeldByTeam },
+    };
+
+    [Theory]
+    [MemberData(nameof(RefusedDeletes))]
+    public async Task DeleteRole_whenRefused_isABadRequestProblemWithItsCode(string code, string detail, DeleteRoleResult refusal)
+    {
+        var roleId = Guid.CreateVersion7();
+        _roles
+            .Setup(s => s.DeleteRoleAsync(_tenantId, roleId, It.IsAny<CallerStanding?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(refusal);
+
+        var result = await BuildController().DeleteRole(roleId, CancellationToken.None);
+
+        result.ShouldBeProblem(StatusCodes.Status400BadRequest, code, detail).Title.Should().Be(code);
+    }
+
+    [Theory]
+    [InlineData("role_name_taken", "A role with this name already exists.")]
+    [InlineData("role_name_reserved", "This name is reserved.")]
+    [InlineData("role_held_by_team", "A team has this role, so it can hold only permissions for data.")]
+    [InlineData("role_held_by_team_owner_only", "A team has this role, so only an owner can make this change.")]
+    public void EachRefusedSave_saysItsCodeAndReason(string code, string description)
+    {
+        new[] { SaveRoleResult.Taken, SaveRoleResult.Reserved, SaveRoleResult.HeldByTeam, SaveRoleResult.HeldByTeamOwnerOnly }
+            .Select(r => r.Refusal).Should().ContainSingle(r => r == new RoleChangeRefusal(code, description));
     }
 
     [Fact]
@@ -127,12 +167,15 @@ public sealed class RoleControllerNameCollisionTests
         var controller = BuildController();
         controller.HttpContext.Items["AuthContext"] = new AuthContext
         {
-            IsAuthenticated = true, AuthType = AuthType.PlatformAccess, SubjectId = person, TenantId = _tenantId,
+            IsAuthenticated = true,
+            AuthType = AuthType.PlatformAccess,
+            SubjectId = person,
+            TenantId = _tenantId,
         };
         new RequestMembership(person, _tenantId, null).StoreOn(controller.HttpContext);
 
         await controller.UpdateRole(
-            roleId, new UpdateRoleRequest("Nights", null, []), TestPublicAccessCache.Create(), CancellationToken.None);
+            roleId, new UpdateRoleRequest("Nights", null, []), CancellationToken.None);
 
         _roles.Verify(
             s => s.UpdateRoleAsync(
@@ -169,7 +212,7 @@ public sealed class RoleControllerNameCollisionTests
             .ReturnsAsync((SaveRoleResult?)null);
 
         var result = await BuildController()
-            .UpdateRole(Guid.CreateVersion7(), new UpdateRoleRequest("x", null, ["glucose.read"]), TestPublicAccessCache.Create(), CancellationToken.None);
+            .UpdateRole(Guid.CreateVersion7(), new UpdateRoleRequest("x", null, ["glucose.read"]), CancellationToken.None);
 
         result.Should().BeOfType<NotFoundResult>();
     }

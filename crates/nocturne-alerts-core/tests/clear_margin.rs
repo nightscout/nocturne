@@ -168,13 +168,15 @@ fn margined_payloads() -> Vec<(ConditionKind, Value)> {
             json!({ "of": "max", "operator": ">", "value": 250, "window_minutes": 120,
                 "clear_margin": 20 }),
         ),
+        (ConditionKind::EventualGlucose, low_with_margin()),
+        (ConditionKind::CarbsRequired, cmp(">")),
     ]
 }
 
 #[test]
 fn every_comparison_leaf_reads_a_margin() {
     let payloads = margined_payloads();
-    assert_eq!(payloads.len(), 13);
+    assert_eq!(payloads.len(), 15);
     for (kind, payload) in payloads {
         let parsed = parse_body(kind, &payload).unwrap_or_else(|e| panic!("{kind:?}: {e}"));
         let margin = parsed.margined().and_then(|m| m.clear_margin());
@@ -633,6 +635,13 @@ fn the_leaf_log_reads_each_leaf_with_its_polarity() {
     );
     let e = step(&r, &glucose("67", base()), base(), &mut open());
     assert_eq!(e.leaves, Some(vec![Truth::True, Truth::False]));
+
+    let double = rule(
+        "not",
+        json!({ "child": node("not", json!({ "child": node("threshold", low_with_margin()) })) }),
+    );
+    let e = step(&double, &glucose("72", base()), base(), &mut open());
+    assert_eq!((e.root, e.leaves), (Truth::True, Some(vec![Truth::True])));
 }
 
 fn issues(
@@ -716,6 +725,74 @@ fn a_margin_under_sustained_is_invalid() {
     assert!(r.parse_body().is_ok());
     assert!(
         nocturne_alerts_core::engine::parse_auto_resolve(r.auto_resolve_params.as_ref()).is_none()
+    );
+}
+
+/// Every problem is reported at once, so correcting one never uncovers a margin
+/// that was already refused (engine-semantics.md §1.4).
+#[test]
+fn a_margin_under_sustained_is_reported_whatever_else_is_wrong() {
+    let under = |minutes: i64, conditions: Value| {
+        json!({ "minutes": minutes, "child": node(
+            "composite",
+            json!({ "operator": "and", "conditions": conditions }),
+        ) })
+    };
+    let low = node("threshold", low_with_margin());
+    let margin = Some("clear_margin");
+    let refused = |i: usize| {
+        (
+            format!("sustained[0].composite[{i}].threshold"),
+            "margin_under_sustained",
+            margin,
+        )
+    };
+
+    let equal = node(
+        "threshold",
+        json!({ "operator": "==", "value": 100, "clear_margin": 5 }),
+    );
+    assert_eq!(
+        issues(
+            ConditionKind::Sustained,
+            &under(10, json!([equal, low.clone()]))
+        ),
+        vec![
+            refused(0),
+            (
+                "sustained[0].composite[0].threshold".to_owned(),
+                "margin_on_equality",
+                margin
+            ),
+            refused(1),
+        ]
+    );
+    let no_operator = node("threshold", json!({ "value": 70, "clear_margin": 5 }));
+    assert_eq!(
+        issues(
+            ConditionKind::Sustained,
+            &under(10, json!([no_operator, low.clone()]))
+        ),
+        vec![
+            (
+                "sustained[0].composite[0].threshold".to_owned(),
+                "field_missing",
+                Some("operator")
+            ),
+            refused(0),
+            refused(1),
+        ]
+    );
+    assert_eq!(
+        issues(ConditionKind::Sustained, &under(0, json!([low]))),
+        vec![
+            (
+                "sustained".to_owned(),
+                "minutes_not_positive",
+                Some("minutes")
+            ),
+            refused(0),
+        ]
     );
 }
 

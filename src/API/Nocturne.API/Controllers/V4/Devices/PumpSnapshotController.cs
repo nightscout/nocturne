@@ -7,6 +7,7 @@ using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.V4;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
+using Nocturne.Infrastructure.Data;
 
 namespace Nocturne.API.Controllers.V4.Devices;
 
@@ -39,7 +40,7 @@ public class PumpSnapshotController(IPumpSnapshotRepository repo, IPumpModeFolde
     /// A snapshot with both `dataSource` and `syncIdentifier` updates the existing row matching that pair; any other snapshot is inserted. An item whose pair is held by a deleted record is skipped and left out of the response.
     /// A validation failure rejects the whole request with `400 Bad Request` and stores nothing.
     /// Omit `reservoir` when the level is unknown.
-    /// `suspended` and `pumpMode` open and end the pump's suspension and Automatic or Manual state spans, as a v1 or v3 device status does.
+    /// `suspended` and `pumpMode` open and end the pump's suspension and Automatic or Manual state spans, as a v1 or v3 device status does. When they are omitted, a `pumpStatus` that is a running mode text of AAPS does.
     /// </summary>
     /// <remarks>
     /// Array semantics are per-item upsert, not all-or-nothing: each snapshot carrying both
@@ -59,6 +60,7 @@ public class PumpSnapshotController(IPumpSnapshotRepository repo, IPumpModeFolde
     [RequireScope(Scope.DevicesReadWrite)]
     [ProducesResponseType(typeof(PumpSnapshot[]), StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<ActionResult<PumpSnapshot[]>> CreatePumpSnapshots(
         [FromBody] UpsertPumpSnapshotRequest[] requests,
         CancellationToken ct = default)
@@ -67,7 +69,8 @@ public class PumpSnapshotController(IPumpSnapshotRepository repo, IPumpModeFolde
             return invalid;
 
         var models = requests.Select(MapToModel).ToList();
-        var persisted = (await Repository.BulkCreateAsync(models, WriteOrigin.Live, ct)).ToArray();
+        var persisted = await StoreRefusal.LeaveOutClampRefusalsAsync(
+            models, async batch => await Repository.BulkCreateAsync(batch, WriteOrigin.Live, ct));
         await pumpModes.FoldWrittenAsync(persisted, WriteOrigin.Live, ct);
         return StatusCode(201, persisted);
     }

@@ -7,9 +7,16 @@
  * 0.1 + 0.2 is held as 0.30000000000000004 and has to read as 0.30.
  */
 
-import type { EntryRecord } from "#lib/constants/entry-categories.js";
+import type { EntryRecord, LogRecord } from "#lib/constants/entry-categories.js";
 import { entryCategoryName } from "#lib/constants/entry-category-labels.svelte.js";
-import { bgLabel, formatCarbDisplay, formatInsulinDisplay, bgText } from "#lib/utils/formatting.js";
+import {
+  bgLabel,
+  bgText,
+  formatCarbDisplay,
+  formatDateTimeCompact,
+  formatInsulinDisplay,
+} from "#lib/utils/formatting.js";
+import type { StateSpan } from "#lib/api/index.js";
 
 /** A fingerstick reading in the person's glucose unit. */
 function bgCheckText(mgdl: number): string {
@@ -57,6 +64,16 @@ export function entryDetails(entry: EntryRecord): string {
   }
 }
 
+export function spanName(span: StateSpan): string {
+  return span.givenName ?? "No name";
+}
+
+/** When an override or a temporary target ends, which tells one that is still active from the rest. */
+export function spanDetails(span: StateSpan): string {
+  if (!span.endMills) return "No end";
+  return `Until ${formatDateTimeCompact(span.endMills)}`;
+}
+
 /** Longest note prefix a one-line summary carries. */
 const NOTE_PREVIEW_LENGTH = 50;
 
@@ -88,4 +105,29 @@ export function entrySummary(entry: EntryRecord): string {
       break;
   }
   return parts.join(" · ") || entryCategoryName(entry.kind);
+}
+
+/** What a record of the log holds, for a row beside the name of its kind. */
+export function recordValue(record: LogRecord): string {
+  switch (record.kind) {
+    case "bolus":
+      return record.data.insulin ? `${formatInsulinDisplay(record.data.insulin)}U` : "Bolus";
+    case "carbs":
+      return record.data.carbs ? `${formatCarbDisplay(record.data.carbs)}g` : "Carb intake";
+    case "bgCheck":
+      return record.data.mgdl ? `${bgText(record.data.mgdl)} ${bgLabel()}` : "BG check";
+    case "note":
+      return record.data.text
+        ? record.data.text.length > 50
+          ? record.data.text.slice(0, 50) + "..."
+          : record.data.text
+        : "Note";
+    case "deviceEvent":
+      return record.data.eventType ?? "Device event";
+    case "basalInjection":
+      return record.data.units ? `${record.data.units}U basal` : "Long-acting injection";
+    case "override":
+    case "temporaryTarget":
+      return `${spanName(record.data)} · ${spanDetails(record.data)}`;
+  }
 }

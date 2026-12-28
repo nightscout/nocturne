@@ -1,7 +1,7 @@
-using System.Globalization;
 using System.Text.Json;
 using FluentAssertions;
 using Nocturne.Core.Models.Serializers;
+using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 
 namespace Nocturne.Core.Models.Tests;
@@ -10,11 +10,9 @@ namespace Nocturne.Core.Models.Tests;
 [Trait("Category", "Unit")]
 public sealed class SourceNumberTests : IDisposable
 {
-    private readonly CultureInfo _before = CultureInfo.CurrentCulture;
+    private readonly CultureScope _culture = new("de-DE");
 
-    public SourceNumberTests() => CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("de-DE");
-
-    public void Dispose() => CultureInfo.CurrentCulture = _before;
+    public void Dispose() => _culture.Dispose();
 
     [Theory]
     [InlineData("0,8", 0.8)]

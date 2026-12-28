@@ -2,6 +2,7 @@ import { redirect } from "@sveltejs/kit";
 import type { LayoutServerLoad } from "./$types";
 import { checkOnboarding } from "#lib/server/onboarding-check.js";
 import { startPageOpening } from "#lib/server/page-opening.js";
+import { readReportTimeZone } from "#lib/server/patient-timezone.js";
 import { getRequestStatus } from "#lib/server/request-status.js";
 import { SHELL_DATA_KEY } from "#lib/constants/shell-data.js";
 import { SHARE_UNAVAILABLE_PATH } from "#lib/share-host.js";
@@ -144,6 +145,8 @@ export const load: LayoutServerLoad = async ({
     locals.user && !locals.isGuestSession
       ? readTenantTargets(locals.apiClient)
       : Promise.resolve([]);
+  // Never on a tenantless host: no patient is behind it.
+  const reportTimeZone = tenantless ? Promise.resolve(null) : readReportTimeZone(locals);
   const status = await getRequestStatus(locals);
   const anonymousReadAccess = status?.anonymousReadAccess ?? false;
 
@@ -239,6 +242,7 @@ export const load: LayoutServerLoad = async ({
 
   return {
     opening: await opening,
+    reportTimeZone: await reportTimeZone,
     user: locals.user ?? null,
     isGuestSession: locals.isGuestSession ?? false,
     guestExpiresAt: locals.guestExpiresAt ?? null,

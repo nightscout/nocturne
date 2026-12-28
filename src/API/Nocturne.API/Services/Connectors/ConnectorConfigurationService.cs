@@ -1,5 +1,6 @@
 using System.Reflection;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Nocturne.API.Hubs;
 using Nocturne.Connectors.Core.Extensions;
 using Nocturne.Connectors.Core.Interfaces;
@@ -128,6 +129,7 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
         LastSuccessfulSync = entity.LastSuccessfulSync,
         LastErrorMessage = entity.LastErrorMessage,
         LastErrorReason = entity.LastErrorReason,
+        LastErrorRead = entity.LastErrorRead,
         LastErrorAt = entity.LastErrorAt,
         IsHealthy = entity.IsHealthy
     };
@@ -188,6 +190,7 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
         var entity = await _configurations.SaveConfigurationAsync(
             canonicalName, configJson, encryptedAddressesJson, modifiedBy, ct);
         _logger.LogInformation("Saved configuration for connector {ConnectorName}", connectorName);
+        await EndSignInHoldAsync(entity, ct);
         InvalidateCaches(entity);
 
         await _broadcastService.BroadcastConfigChangeAsync(new ConfigurationChangeEvent
@@ -222,6 +225,10 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
         return DelegatedConfigurationGuard.LockedKeys(baseline, stored.Response.Configuration, stored.HoldsStoredSecret);
     }
 
+    /// <inheritdoc />
+    public bool IsGuardedByTheInstance(string connectorName) =>
+        GuardBaseline(connectorName) is { } baseline && DelegatedConfigurationGuard.Carries(baseline);
+
     /// <summary>
     /// What <see cref="DelegatedConfigurationGuard"/> judges a save against, or null for an unknown
     /// connector. The document is bound over the instance's own settings (<c>CONNECT_{NAME}_*</c>),
@@ -241,6 +248,7 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
         CancellationToken ct = default)
     {
         var entity = await StoreSecretsAsync(connectorName, secrets, modifiedBy, ct);
+        await EndSignInHoldAsync(entity, ct);
         InvalidateCaches(entity);
 
         var result = await TryCreateLegacyGrantAsync(connectorName, secrets, saver, ct);
@@ -469,6 +477,7 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
 
         var canonicalName = ConnectorNames.Canonical(connectorName);
         var entity = await _configurations.SetActiveAsync(canonicalName, isActive, modifiedBy, ct);
+        await EndSignInHoldAsync(entity, ct);
         InvalidateCaches(entity);
         _logger.LogInformation("Set connector {ConnectorName} active={IsActive}", connectorName, isActive);
 
@@ -479,6 +488,16 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
             ChangeType = isActive ? "enabled" : "disabled",
             ModifiedBy = modifiedBy
         });
+    }
+
+    /// <summary>
+    /// Ends the <see cref="ConnectorSignInHold"/> a person's write answers. A connector's own write
+    /// during a run (<see cref="SaveRuntimeSecretsAsync"/>) does not come here.
+    /// </summary>
+    private async Task EndSignInHoldAsync(ConnectorConfigurationRecord written, CancellationToken ct)
+    {
+        if (written.VendorStateJson?.Contains(ConnectorVendorStateKeys.SignInHold, StringComparison.Ordinal) == true)
+            await _configurations.RemoveVendorStateAsync(written.ConnectorName, ConnectorVendorStateKeys.SignInHold, ct);
     }
 
     /// <summary>
@@ -544,6 +563,13 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
         (await StoredConfigurationAsync(connectorName, ct))?.HistoryReach();
 
     /// <inheritdoc />
+    public async Task<bool> NoProfileCameAsync(string connectorName, CancellationToken ct = default) =>
+        await _configurations.GetVendorStateAsync(connectorName, ConnectorVendorStateKeys.ProfileCame, ct) is JsonValue stored
+        && stored.TryGetValue<bool>(out var came)
+        && !came
+        && (await StoredConfigurationAsync(connectorName, ct))?.IsDataTypeEnabled(SyncDataType.Profiles) == true;
+
+    /// <inheritdoc />
     public async Task<IReadOnlyList<ConnectorTimelineReader>> GetTimelineReadersAsync(DateTime now, CancellationToken ct = default)
     {
         var readers = new List<ConnectorTimelineReader>();
@@ -602,7 +628,8 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
             return null;
 
         var bindingName = configType.GetCustomAttribute<ConnectorRegistrationAttribute>()?.ConnectorName ?? connectorName;
-        _configuration.BindConnectorConfiguration(baseline, bindingName);
+        // The settings it cannot read were logged when the connector was installed at startup.
+        _ = _configuration.BindConnectorConfiguration(baseline, bindingName);
         return baseline;
     }
 
@@ -929,6 +956,7 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
             LastSuccessfulSync = config.LastSuccessfulSync,
             LastErrorMessage = config.LastErrorMessage,
             LastErrorReason = config.LastErrorReason,
+            LastErrorRead = config.LastErrorRead,
             LastErrorAt = config.LastErrorAt,
             IsHealthy = config.IsHealthy
         };
@@ -947,6 +975,7 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
         DateTime? lastSuccessfulSync = null,
         string? lastErrorMessage = null,
         ConnectorSyncReason? lastErrorReason = null,
+        ConnectorFailedRead? lastErrorRead = null,
         DateTime? lastErrorAt = null,
         bool? isHealthy = null,
         CancellationToken ct = default
@@ -961,6 +990,7 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
                 LastErrorMessage: lastErrorMessage,
                 ClearLastErrorMessage: clearsError || lastErrorMessage == string.Empty,
                 LastErrorReason: lastErrorReason,
+                LastErrorRead: lastErrorRead,
                 ClearLastErrorReason: clearsError || (lastErrorReason is null && lastErrorMessage == string.Empty),
                 LastErrorAt: lastErrorAt,
                 ClearLastErrorAt: lastErrorAt == DateTime.MinValue,

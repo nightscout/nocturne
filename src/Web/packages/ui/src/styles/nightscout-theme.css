@@ -63,6 +63,12 @@
   --glucose-in-range-foreground: #000000;
   --glucose-high-foreground: #000000;
   --glucose-very-high-foreground: #000000;
+  /* Nightscout's own colours, legible on black as they are; the limit lifts only another palette's. */
+  --glucose-very-low-text: oklch(from var(--glucose-very-low) max(l, 0.62) c h);
+  --glucose-low-text: oklch(from var(--glucose-low) max(l, 0.62) c h);
+  --glucose-in-range-text: oklch(from var(--glucose-in-range) max(l, 0.62) c h);
+  --glucose-high-text: oklch(from var(--glucose-high) max(l, 0.62) c h);
+  --glucose-very-high-text: oklch(from var(--glucose-very-high) max(l, 0.62) c h);
 
   --insulin: #0099ff;
   --insulin-bolus: #0099ff;

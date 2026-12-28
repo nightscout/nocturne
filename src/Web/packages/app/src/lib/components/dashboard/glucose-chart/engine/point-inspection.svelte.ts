@@ -2,7 +2,6 @@ import {
   BasalDeliveryOrigin,
   type ChartBasalPoint,
   type SeriesFinders,
-  type GlucosePoint,
   type InspectedGlucose,
   type SeriesPoint,
   type MealPeriod,
@@ -11,7 +10,7 @@ import {
 import { noBasalScheduleLabel } from "../chart-labels.svelte.js";
 import type { GlucoseUnits } from "#lib/stores/appearance-store.svelte.js";
 import { bgLabel, formatCarbDisplay, formatInsulinDisplay, bgText } from "#lib/utils/formatting.js";
-import { rangeSideOf, shownGlucose } from "#lib/utils/shown-glucose.svelte.js";
+import { measuredMgdl, rangeSideOf, shownGlucose } from "#lib/utils/shown-glucose.svelte.js";
 import { chartSpanStateLabel } from "../chart-labels.svelte";
 
 // ===== Types =====
@@ -21,13 +20,15 @@ export type InspectionDialog = "picker" | "glucose" | "delivery" | "treatment" |
 export interface InspectionContext {
   iob?: number;
   /** The server's reason `iob` is unknown. */
-  noInsulinActionTime: boolean;
+  iobMissingSettings?: readonly MissingTherapySetting[];
   cob?: number;
   /** The settings whose absence left `cob` unknown, as the server gave them. */
   cobMissingSettings?: readonly MissingTherapySetting[];
   basalRate?: number;
   scheduledBasalRate?: number;
   basalOrigin?: BasalDeliveryOrigin;
+  /** The bolus that is the same insulin as the extended bolus in the basal. */
+  basalCountedByBolus?: ChartBasalPoint["countedByBolus"];
   pumpMode?: string;
   overrideState?: string;
   profileName?: string;
@@ -38,6 +39,7 @@ export interface InspectionContext {
     bolusType?: string;
     treatmentId?: string;
     dataSource?: string;
+    extendedPartInBasal?: boolean;
   };
   nearbyCarbs?: {
     carbs?: number;
@@ -50,6 +52,8 @@ export interface InspectionContext {
     glucose: number;
   };
   previousGlucoseValue?: number;
+  /** Whole minutes from the reading before to this one. */
+  minutesSincePrevious?: number;
   dataSource?: string;
 }
 
@@ -61,6 +65,7 @@ export interface InspectionPickerOption {
 
 export interface PointInspection {
   readonly timestamp: Date | null;
+  /** The reading inspected; null while an inspected time has none near it. */
   readonly glucosePoint: InspectedGlucose | null;
   readonly context: InspectionContext | null;
   readonly activeDialog: InspectionDialog;
@@ -80,7 +85,7 @@ export interface PointInspection {
 /** Series data getters needed for context gathering */
 export interface InspectionSeriesData {
   iobData: () => SeriesPoint[];
-  noInsulinActionTime: () => boolean;
+  iobMissingSettings: () => readonly MissingTherapySetting[];
   cobData: () => SeriesPoint[];
   cobMissingSettings: () => readonly MissingTherapySetting[];
   basalData: () => ChartBasalPoint[];
@@ -90,7 +95,6 @@ export interface InspectionSeriesData {
 
 export function createPointInspection(
   finders: SeriesFinders,
-  glucoseData: () => GlucosePoint[],
   seriesData: InspectionSeriesData,
   glucoseUnits: () => GlucoseUnits | undefined = () => undefined,
   /**
@@ -98,26 +102,30 @@ export function createPointInspection(
    * than inspection there (logging an entry at that time).
    */
   alwaysPick: () => boolean = () => false,
-  /** The chart is on a public share. */
-  shared: () => boolean = () => false
+  /** `basalMayBeHidden` of the viewer. */
+  basalHidden: () => boolean = () => false
 ): PointInspection {
   let timestamp = $state<Date | null>(null);
   let glucosePoint = $state<InspectedGlucose | null>(null);
   let context = $state<InspectionContext | null>(null);
   let activeDialog = $state<InspectionDialog>(null);
 
+  function readingPreview(point: InspectedGlucose): string {
+    const side = rangeSideOf(point.outsideSensorRange);
+    const value = shownGlucose(point.sgv, side, glucoseUnits());
+    const reading = side ? value : `${value} ${bgLabel(glucoseUnits())}`;
+    return point.invalid ? `Sensor error, ${reading}` : reading;
+  }
+
   const pickerOptions = $derived.by((): InspectionPickerOption[] => {
-    if (!context || !glucosePoint) return [];
+    if (!context) return [];
 
     const opts: InspectionPickerOption[] = [];
 
-    const side = rangeSideOf(glucosePoint.outsideSensorRange);
-    const value = shownGlucose(glucosePoint.sgv, side, glucoseUnits());
-    const reading = side ? value : `${value} ${bgLabel(glucoseUnits())}`;
     opts.push({
       type: "glucose",
       label: "Glucose",
-      preview: glucosePoint.invalid ? `Sensor error, ${reading}` : reading,
+      preview: glucosePoint ? readingPreview(glucosePoint) : "No glucose reading at this time",
     });
 
     if (context.basalRate != null) {
@@ -132,7 +140,7 @@ export function createPointInspection(
       opts.push({
         type: "delivery",
         label: "Delivery",
-        preview: noBasalScheduleLabel(shared()),
+        preview: noBasalScheduleLabel(basalHidden()),
       });
     }
 
@@ -162,12 +170,12 @@ export function createPointInspection(
 
   function gatherContext(
     time: Date,
-    point: InspectedGlucose,
+    point: InspectedGlucose | null,
     dataSource?: string,
     readingTime: Date = time
   ): void {
     timestamp = time;
-    glucosePoint = point;
+    glucosePoint = point && measuredMgdl(point.sgv) !== null ? point : null;
 
     const basal = finders.findBasalValue(seriesData.basalData(), time);
     const iobVal = finders.findSeriesValue(seriesData.iobData(), time);
@@ -185,12 +193,13 @@ export function createPointInspection(
 
     context = {
       iob: iobVal?.value ?? undefined,
-      noInsulinActionTime: iobVal?.value == null && seriesData.noInsulinActionTime(),
+      iobMissingSettings: iobVal?.value == null ? seriesData.iobMissingSettings() : undefined,
       cob: cobVal?.value ?? undefined,
       cobMissingSettings: cobVal?.value == null ? seriesData.cobMissingSettings() : undefined,
       basalRate: basal ? basal.rate : basalDelivery?.rate,
       scheduledBasalRate: basal?.scheduledRate,
       basalOrigin: basal?.origin ?? basalDelivery?.origin,
+      basalCountedByBolus: basal?.countedByBolus,
       pumpMode: pumpMode?.state,
       overrideState: override?.state,
       profileName: profile?.state,
@@ -202,6 +211,7 @@ export function createPointInspection(
             bolusType: nearbyBol.bolusType,
             treatmentId: nearbyBol.treatmentId,
             dataSource: nearbyBol.dataSource,
+            extendedPartInBasal: nearbyBol.extendedPartInBasal,
           }
         : undefined,
       nearbyCarbs: nearbyCarb
@@ -217,9 +227,15 @@ export function createPointInspection(
       // A delta from an invalid reading measures the sensor's error, and one from or to a reading past the
       // sensor's range measures its stand-in: neither is a change in glucose.
       previousGlucoseValue:
-        point.invalid || point.outsideSensorRange || prevPoint?.outsideSensorRange
+        !glucosePoint ||
+        glucosePoint.invalid ||
+        glucosePoint.outsideSensorRange ||
+        prevPoint?.outsideSensorRange
           ? undefined
-          : prevPoint?.sgv,
+          : (measuredMgdl(prevPoint?.sgv) ?? undefined),
+      minutesSincePrevious: prevPoint
+        ? Math.max(1, Math.round((readingTime.getTime() - prevPoint.time.getTime()) / 60_000))
+        : undefined,
       dataSource,
     };
 
@@ -239,15 +255,16 @@ export function createPointInspection(
   }
 
   function inspectFromTrack(time: Date): void {
-    const nearest = finders.findSeriesValue(glucoseData(), time);
+    const nearest = finders.findNearbyGlucose(time);
     const point = nearest
       ? {
           sgv: nearest.sgv,
           color: nearest.color,
           direction: nearest.direction,
+          invalid: finders.isInvalidReading(nearest),
           outsideSensorRange: nearest.outsideSensorRange,
         }
-      : { sgv: 0, color: "var(--color-muted)" };
+      : null;
     gatherContext(time, point, nearest?.dataSource, nearest?.time);
   }
 

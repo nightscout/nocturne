@@ -4,7 +4,7 @@ using V4Models = Nocturne.Core.Models.V4;
 
 namespace Nocturne.API.Tests.Services.V4;
 
-/// <summary>What an edit through v1 or v3, which serve no duration of a bolus, does to a stored extended bolus.</summary>
+/// <summary>What an edit through v1 or v3, which serve no part given at once, does to a stored extended bolus.</summary>
 [Trait("Category", "Unit")]
 public class TreatmentDecomposerExtendedBolusTests
 {
@@ -37,6 +37,20 @@ public class TreatmentDecomposerExtendedBolusTests
             .Including(b => b.Programmed).Including(b => b.Delivered));
     }
 
+    /// <summary>A duration no uploader sent is served whole, so a client sends back another than the stored one.</summary>
+    [Theory]
+    [InlineData(240, 240)]
+    [InlineData(239.6, 240)]
+    public void An_edit_that_sends_back_the_served_duration_keeps_the_stored_delivery(double stored, double served)
+    {
+        var bolus = Stored();
+        bolus.Duration = stored;
+
+        var edited = Edited(new Treatment { Insulin = 5, BolusType = "dual", Duration = served }, bolus);
+
+        (edited.Duration, edited.ImmediateInsulin).Should().Be((stored, 2d));
+    }
+
     [Fact]
     public void An_edit_of_the_amount_drops_what_was_programmed_for_the_old_one()
     {
@@ -57,5 +71,16 @@ public class TreatmentDecomposerExtendedBolusTests
         (edited.Duration ?? 0).Should().Be(duration ?? 0);
         edited.ImmediateInsulin.Should().BeNull();
         edited.BolusType.Should().NotBe(BolusType.Dual);
+    }
+
+    /// <summary>One stored before its extended part was is read again, and any other keeps what it was stamped with.</summary>
+    [Fact]
+    public void TheExtendedPartChangesTheUpstreamFingerprint()
+    {
+        static string Of(string eventType, double? relative) => TreatmentDecomposer.UpstreamFingerprint(
+            new Treatment { EventType = eventType, Insulin = 1, Relative = relative, Duration = 60 });
+
+        Of("Combo Bolus", 1).Should().NotBe(Of("Combo Bolus", null)).And.NotBe(Of("Combo Bolus", 2));
+        Of("Meal Bolus", 1).Should().Be(Of("Meal Bolus", null));
     }
 }

@@ -797,6 +797,23 @@ public class StateSpanTreatmentReadsIntegrationTests : ApiIntegrationTestBase
     }
 
     [Fact]
+    public async Task A_temp_target_is_served_under_its_event_type_as_it_was_spelt()
+    {
+        var client = CreateAuthenticatedClient();
+        await PostAsync(client, new
+        {
+            eventType = "temporary target",
+            created_at = MinutesAgo(10),
+            duration = 30,
+            targetTop = 100,
+            targetBottom = 100,
+        });
+
+        (await GetArrayAsync(client, "/api/v1/treatments")).Should().ContainSingle()
+            .Which!["eventType"]!.GetValue<string>().Should().Be("temporary target");
+    }
+
+    [Fact]
     public async Task Deleting_by_the_cancel_event_type_removes_only_the_cancel()
     {
         var client = CreateAuthenticatedClient();
@@ -905,11 +922,11 @@ public class StateSpanTreatmentReadsIntegrationTests : ApiIntegrationTestBase
 
         var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         var resolved = await WithTenantScopeAsync(async sp => (
-            Profile: await sp.GetRequiredService<IActiveProfileResolver>().GetActiveProfileNameAsync(now),
+            Profile: await sp.GetRequiredService<IActiveProfileResolver>().GetProfileNameAsync(now),
             Basal: await sp.GetRequiredService<IBasalRateResolver>().GetBasalRateAsync(now),
             CarbRatio: await sp.GetRequiredService<ICarbRatioResolver>().GetCarbRatioAsync(now),
             Sensitivity: await sp.GetRequiredService<ISensitivityResolver>().FindSensitivityAsync(now),
-            Targets: await sp.GetRequiredService<ITargetRangeResolver>().GetBGTargetRangeAsync(now)));
+            Targets: await sp.GetRequiredService<ITargetRangeResolver>().FindBGTargetRangeAsync(now)));
 
         resolved.Profile.Should().Be("A");
         resolved.Basal.Should().BeApproximately(1.6, 0.001);
@@ -1328,7 +1345,7 @@ public class StateSpanTreatmentReadsIntegrationTests : ApiIntegrationTestBase
             return (
                 Spans: spans.ToList(),
                 Activations: activations.ToList(),
-                Profile: await sp.GetRequiredService<IActiveProfileResolver>().GetActiveProfileNameAsync(now),
+                Profile: await sp.GetRequiredService<IActiveProfileResolver>().GetProfileNameAsync(now),
                 CarbRatio: await sp.GetRequiredService<ICarbRatioResolver>().GetCarbRatioAsync(now),
                 Basal: await sp.GetRequiredService<IBasalRateResolver>().GetBasalRateAsync(now),
                 Segments: segments);

@@ -2,7 +2,6 @@ import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import {
-  CompatibilityBand,
   ConnectorWriteBackPause,
   DisconnectBlocker,
   MigrationConnectionFailure,
@@ -156,6 +155,20 @@ describe("settings/migration history", () => {
     );
     await expect.element(summary).toBeVisible();
     await expect.element(summary).toHaveClass("text-destructive");
+  });
+
+  it("gives the number of records a run could not import, and none for a run that took all", async () => {
+    history = [
+      entry({ documentsFailed: 3 }),
+      entry({ id: "22222222-2222-2222-2222-222222222222", documentsFailed: 0 }),
+    ];
+
+    await render(MigrationPage, {});
+    await openHistory();
+
+    await expect.element(page.getByText("3 records could not be imported.")).toBeVisible();
+    expect(page.getByText(/could not be imported/).elements()).toHaveLength(1);
+    await expect.element(page.getByText(/Start the import again/)).not.toBeInTheDocument();
   });
 
   // A server of an earlier build may still send the stored text. The page shows its own sentence.
@@ -619,26 +632,6 @@ describe("settings/migration status", () => {
     await expect.element(page.getByText("Healthy", { exact: true })).not.toBeInTheDocument();
   });
 
-  it("shows the compatibility score in the compatibility blocker", async () => {
-    await showBlockers([DisconnectBlocker.CompatibilityBelowThreshold], {
-      compatibility: { proxyEnabled: true, compatibilityScore: 91.26, totalComparisons: 10 },
-    });
-
-    await expect
-      .element(page.getByText("API compatibility is 91.3%. Look at the differences."))
-      .toBeVisible();
-  });
-
-  it("shows the compatibility blocker without a score when none is sent", async () => {
-    await showBlockers([DisconnectBlocker.CompatibilityBelowThreshold], {
-      compatibility: { proxyEnabled: true, totalComparisons: 0, discrepancies: 0 },
-    });
-
-    await expect
-      .element(page.getByText("API compatibility is too low. Look at the differences."))
-      .toBeVisible();
-  });
-
   it("labels an open breaker as failing, not paused", async () => {
     await showBlockers([DisconnectBlocker.WriteBackUnhealthy], {
       writeBack: { circuitBreakerOpen: true },
@@ -684,29 +677,6 @@ describe("settings/migration status", () => {
     await expect
       .element(page.getByText("Nocturne has not imported your history yet."))
       .toBeVisible();
-  });
-
-  it.each([
-    [CompatibilityBand.Excellent, "Excellent", "bg-primary"],
-    [CompatibilityBand.Good, "Good", "bg-primary"],
-    [CompatibilityBand.Fair, "Fair", "bg-secondary"],
-    [CompatibilityBand.Poor, "Poor", "bg-destructive"],
-    [CompatibilityBand.Critical, "Critical", "bg-destructive"],
-    [CompatibilityBand.NoData, "No data", "bg-secondary"],
-  ])("labels the served %s band %s and gives it the %s badge", async (band, label, color) => {
-    await showBlockers([], {
-      compatibility: { proxyEnabled: true, compatibilityScore: 82, band, totalComparisons: 10 },
-    });
-
-    const badge = page.getByTestId("compatibility-badge");
-    await expect.element(badge).toMatchTextContent(label);
-    await expect.element(badge).toHaveClass(color);
-  });
-
-  it("shows the no data band when the status carries none", async () => {
-    await showBlockers([], { compatibility: { proxyEnabled: true } });
-
-    await expect.element(page.getByTestId("compatibility-badge")).toMatchTextContent("No data");
   });
 
   it("shows no write-back request counts", async () => {

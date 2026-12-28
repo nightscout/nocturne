@@ -18,10 +18,12 @@ import ComparisonPage from "./+page.svelte";
 beforeEach(() => {
   shown.mockClear();
   asked.mockClear();
-  today.query = remoteQuery(() => {
+  const read = () => {
     asked();
     return "asked day";
-  });
+  };
+  // Not asked yet, as a query is when its page opens.
+  today.query = remoteQuery(read, { ready: () => false });
   return () => {
     delete appPage.data.opening;
   };

@@ -268,6 +268,68 @@ public class ExternalNotificationRulesTests
         read.Should().Throw<JsonException>();
     }
 
+    private static ExternalNotificationRequest Read(string title, string body = "\"b\"", string label = "\"l\"") =>
+        JsonSerializer.Deserialize<ExternalNotificationRequest>(
+            $$$"""{"key":"k","title":{{{title}}},"body":{{{body}}},"link":{"label":{{{label}}},"url":"https://nocturne.run"}}""", Wire)!;
+
+    [Theory]
+    [InlineData("""{"en":"A"}""")]
+    [InlineData("""{"en":"A","pt-BR":"B","zh-Hans":"C"}""")]
+    [InlineData("\"A\"")]
+    public void ATextOrATextForEachLanguageIsAllowedInEveryField(string text)
+    {
+        Error(Read(text, text, text), "nocturne.run").Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData("{}")]
+    [InlineData("""{"en":""}""")]
+    [InlineData("""{"en":"A","de":" "}""")]
+    [InlineData("""{"en":"A","de":"bell\u0007"}""")]
+    [InlineData("""{"en":"A","EN":"B"}""")]
+    [InlineData("""{"en":"A","en":"B"}""")]
+    [InlineData("""{"en":"A","":"B"}""")]
+    [InlineData("""{"en":"A","english":"B"}""")]
+    [InlineData("""{"en":"A","de\n":"B"}""")]
+    public void AnObjectWithoutOneGoodTextForEachLanguageCodeIsRefused(string text)
+    {
+        Error(Read(text), "nocturne.run").Should().Be("invalid_title");
+        Error(Read("\"t\"", body: text), "nocturne.run").Should().Be("invalid_body");
+        Error(Read("\"t\"", label: text), "nocturne.run").Should().Be("invalid_link");
+    }
+
+    [Fact]
+    public void TheLengthLimitAppliesToEachLanguage()
+    {
+        static string Texts(int length) => $$"""{"en":"A","de":"{{new string('x', length)}}"}""";
+
+        Error(Read(Texts(120), Texts(500), Texts(40)), "nocturne.run").Should().BeNull();
+        Error(Read(Texts(121)), "nocturne.run").Should().Be("invalid_title");
+        Error(Read("\"t\"", body: Texts(501)), "nocturne.run").Should().Be("invalid_body");
+        Error(Read("\"t\"", label: Texts(41)), "nocturne.run").Should().Be("invalid_link");
+    }
+
+    [Theory]
+    [InlineData("1")]
+    [InlineData("[\"a\"]")]
+    [InlineData("""{"en":1}""")]
+    [InlineData("""{"en":null}""")]
+    [InlineData("""{"en":{"de":"a"}}""")]
+    public void AValueThatIsNoTextDoesNotBind(string text)
+    {
+        var read = () => Read(text);
+
+        read.Should().Throw<JsonException>();
+    }
+
+    [Theory]
+    [InlineData("\"A\"")]
+    [InlineData("""{"en":"A","de":"B"}""")]
+    public void ATextIsWrittenAsItWasSent(string text)
+    {
+        JsonSerializer.Serialize(Read(text).Title, Wire).Should().Be(text);
+    }
+
     [Fact]
     public void WithNothingConfiguredTheOperatorLinksNowhere()
     {

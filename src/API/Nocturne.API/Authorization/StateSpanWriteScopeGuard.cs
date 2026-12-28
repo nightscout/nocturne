@@ -67,6 +67,10 @@ internal static class StateSpanWriteScopeGuard
     public static string RequiredWriteScope(StateSpanCategory category) =>
         CategoryWriteScopes.TryGetValue(category, out var scope) ? scope : Scope.FullAccess;
 
+    /// <summary>Every category <paramref name="grantedScopes"/> writes.</summary>
+    public static IReadOnlySet<StateSpanCategory> WritableCategories(IReadOnlySet<string> grantedScopes) =>
+        Enum.GetValues<StateSpanCategory>().Where(c => Scope.Satisfies(grantedScopes, RequiredWriteScope(c))).ToHashSet();
+
     /// <summary>
     /// Returns the first write scope the caller is missing across
     /// <paramref name="categories"/>, or <see langword="null"/> when all are satisfied. An update

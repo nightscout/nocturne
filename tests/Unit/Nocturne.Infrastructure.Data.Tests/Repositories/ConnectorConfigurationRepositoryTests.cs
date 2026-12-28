@@ -282,6 +282,38 @@ public class ConnectorConfigurationRepositoryTests : IDisposable
     }
 
     [Fact]
+    public async Task TheFailedReadIsWrittenAndClearedWithTheReason()
+    {
+        Seed("gluroo");
+        var read = new ConnectorFailedRead(ConnectorRead.Profiles, 400);
+
+        async Task<ConnectorFailedRead?> After(ConnectorHealthUpdate update)
+        {
+            await Configurations().RecordHealthAsync("gluroo", update, CancellationToken.None);
+            return (await Configurations().FindAsync("gluroo", CancellationToken.None))!.LastErrorRead;
+        }
+
+        var failed = new ConnectorHealthUpdate(LastErrorReason: ConnectorSyncReason.FetchFailed, LastErrorRead: read, IsHealthy: false);
+        (await After(failed)).Should().Be(read);
+        (await After(new(LastSyncAttempt: DateTime.UtcNow))).Should().Be(read, "a write without a reason keeps the error");
+        (await After(new(LastErrorReason: ConnectorSyncReason.SourceUnreachable, LastErrorRead: new(ConnectorRead.Glucose))))
+            .Should().Be(new ConnectorFailedRead(ConnectorRead.Glucose), "a read without an answer keeps no earlier number");
+        (await After(new(LastErrorReason: ConnectorSyncReason.SignInUnavailable))).Should().BeNull();
+
+        await After(failed);
+        await using (var older = _db.CreateContext(_tenant))
+        {
+            var row = await older.ConnectorConfigurations.SingleAsync(c => c.ConnectorName == "gluroo");
+            row.LastErrorReason = ConnectorSyncReason.SignInSecretRefused;
+            await older.SaveChangesAsync();
+        }
+
+        (await Configurations().FindAsync("gluroo", CancellationToken.None))!.LastErrorRead
+            .Should().BeNull("an older version writes the reason alone");
+        (await After(new(ClearLastErrorReason: true, IsHealthy: true))).Should().BeNull();
+    }
+
+    [Fact]
     public async Task AnOverLongErrorIsCutToTheColumnOutsideASurrogatePairAndMarked()
     {
         Seed("dexcom");

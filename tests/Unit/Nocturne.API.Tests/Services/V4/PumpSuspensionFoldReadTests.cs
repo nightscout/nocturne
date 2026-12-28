@@ -8,10 +8,8 @@ namespace Nocturne.API.Tests.Services.V4;
 [Trait("Category", "Unit")]
 public class PumpSuspensionFoldReadTests
 {
-    [Theory]
-    [InlineData(false, nameof(IStateSpanService.GetStateSpansKeyedOrEndingAsync))]
-    [InlineData(true, nameof(IStateSpanService.GetStateSpansKeyedOrEndingPastClampAsync))]
-    public async Task ReadSpansAsync_ReadsPastTheClampOnlyWhenAsked(bool pastClamp, string read)
+    [Fact]
+    public async Task ReadSpansAsync_ReadsPastTheClamp()
     {
         var stored = new StateSpan
         {
@@ -25,9 +23,10 @@ public class PumpSuspensionFoldReadTests
         service.BacksWith([stored]);
         var spans = new SpanState([]);
 
-        await PumpSuspensionFold.ReadSpansAsync(service.Object, spans, ["key"], [], [], default, pastClamp);
+        await PumpSuspensionFold.ReadSpansAsync(service.Object, spans, ["key"], [], [], default);
 
-        service.Invocations.Select(i => i.Method.Name).Should().Equal(read);
+        service.Invocations.Select(i => i.Method.Name)
+            .Should().Equal(nameof(IStateSpanService.GetStateSpansKeyedOrEndingPastClampAsync));
         spans[StateSpanCategory.PumpMode].Should().ContainSingle().Which.Id.Should().Be("stored");
     }
 }

@@ -6,6 +6,7 @@
   import { Label } from "#lib/components/ui/label/index.js";
   import { Switch } from "#lib/components/ui/switch/index.js";
   import { Separator } from "#lib/components/ui/separator/index.js";
+  import { DisclosureSummary } from "#lib/components/ui/disclosure/index.js";
   import Bug from "@lucide/svelte/icons/bug";
   import Lightbulb from "@lucide/svelte/icons/lightbulb";
   import Database from "@lucide/svelte/icons/database";
@@ -19,9 +20,18 @@
   import Eye from "@lucide/svelte/icons/eye";
   import ArrowLeft from "@lucide/svelte/icons/arrow-left";
   import Copy from "@lucide/svelte/icons/copy";
-  import { submitIssue, getFallbackUrl, getSupportDiagnostics } from "#lib/api/support.remote.js";
+  import Mail from "@lucide/svelte/icons/mail";
+  import {
+    submitIssue,
+    getFallbackUrl,
+    getSupportConfig,
+    getSupportDiagnostics,
+    getSupportReporter,
+  } from "#lib/api/support.remote.js";
   import { readApiFailures, type ApiFailure } from "#lib/support/api-failure-log.js";
   import { buildDiagnosticInfo } from "#lib/support/diagnostic-info.js";
+  import { reportMailto } from "#lib/support/report-mailto.svelte.js";
+  import { errorStatus } from "#lib/forms/submit-error.js";
   import { page } from "$app/state";
   import type {
     CreateIssueResponse,
@@ -35,9 +45,25 @@
     open: boolean;
     template: string;
     useOperatorSupport?: boolean;
+    /**
+     * Whether the support settings of this server are known. Until they are, the form cannot say
+     * where a report goes, and it opens no public page.
+     */
+    supportConfigRead: boolean;
+    /** Whether this server tells the support team who sent a report. */
+    reporterShared?: boolean;
+    /** Where to send a report that Nocturne could not. No public GitHub issue is offered then. */
+    supportContactEmail?: string | null;
   }
 
-  let { open = $bindable(false), template = "bug", useOperatorSupport = false }: Props = $props();
+  let {
+    open = $bindable(false),
+    template = "bug",
+    useOperatorSupport = false,
+    supportConfigRead,
+    reporterShared = false,
+    supportContactEmail,
+  }: Props = $props();
 
   const templateConfigs: Record<string, { label: string; icon: typeof Bug; description: string }> =
     {
@@ -71,6 +97,8 @@
   let actualBehavior = $state("");
   let cgmSource = $state("");
   let timeRange = $state("");
+  let contactEmail = $state("");
+  let contactEmailValid = $state(true);
   let images = $state<File[]>([]);
   let imagePreviews = $state<string[]>([]);
 
@@ -88,6 +116,8 @@
 
   // UI state
   let formState = $state<"idle" | "preview" | "submitting" | "success" | "error">("idle");
+  let publicFormOpened = $state(false);
+  let signedOut = $state(false);
   let issueUrl = $state("");
   let issueNumber = $state(0);
   let isDragging = $state(false);
@@ -118,8 +148,24 @@
     )
   );
 
+  const reporterQuery = $derived(open && reporterShared ? getSupportReporter() : undefined);
+  const reporter = $derived(reporterQuery?.current);
+  const asksContactEmail = $derived(reporter?.identified === true && !reporter.emailConfirmed);
+
   const isValid = $derived(
-    title.trim().length > 0 && title.length <= 256 && description.trim().length > 0
+    title.trim().length > 0 &&
+      title.length <= 256 &&
+      description.trim().length > 0 &&
+      (!asksContactEmail || contactEmailValid)
+  );
+
+  const MEGABYTE = 1024 * 1024;
+  // The API refuses more than this on a report it forwards, which is where every shared report goes.
+  const forwarded = $derived(reporterShared || !supportConfigRead);
+  const imageLimits = $derived(
+    forwarded
+      ? { each: 5 * MEGABYTE, total: 10 * MEGABYTE }
+      : { each: 10 * MEGABYTE, total: 40 * MEGABYTE }
   );
 
   // The file input is the single source the browser submits; keep it in sync
@@ -168,6 +214,8 @@
     actualBehavior = "";
     cgmSource = "";
     timeRange = "";
+    contactEmail = "";
+    contactEmailValid = true;
     removeAllImages();
     includeTenantSlug = false;
     includeCgmSource = false;
@@ -203,12 +251,13 @@
 
   function addFiles(files: FileList | File[]) {
     const fileArray = Array.from(files);
-    const maxSize = 10 * 1024 * 1024;
     const allowedTypes = ["image/png", "image/jpeg", "image/webp", "image/gif"];
 
     for (const file of fileArray) {
       if (images.length >= 4) break;
-      if (file.size > maxSize) continue;
+      if (file.size > imageLimits.each) continue;
+      const total = images.reduce((sum, image) => sum + image.size, file.size);
+      if (total > imageLimits.total) continue;
       if (!allowedTypes.includes(file.type)) continue;
 
       images = [...images, file];
@@ -250,6 +299,8 @@
     }
   }
 
+  // Also the body of the public GitHub form that can open when a report cannot be sent, so it never
+  // holds the reporter or the contact address.
   function generateBodyMarkdown(): string {
     const lines: string[] = [];
 
@@ -315,7 +366,17 @@
     await copy.copy(generatePreviewMarkdown());
   }
 
+  /** The page reads the same query, so the props above follow what this gets. */
+  async function readSupportConfigAgain() {
+    await getSupportConfig()
+      .refresh()
+      .catch(() => {});
+  }
+
   async function openFallback() {
+    if (!supportConfigRead) return await readSupportConfigAgain();
+    if (supportContactEmail) return;
+
     try {
       const fallback = await fresh(
         getFallbackUrl({
@@ -325,14 +386,53 @@
         })
       );
       if (fallback?.url) {
+        publicFormOpened = true;
         window.open(fallback.url, "_blank");
       }
-    } catch {
+    } catch (err) {
+      if (errorStatus(err) === 404) {
+        // This server gives a support address, and the page had not read it.
+        await readSupportConfigAgain();
+        return;
+      }
+      publicFormOpened = true;
       // Last resort: open generic issue page
       window.open("https://github.com/nightscout/nocturne/issues/new", "_blank");
     }
   }
 </script>
+
+{#snippet reporterNotice()}
+  <div class="space-y-2 rounded-md border p-3 text-sm">
+    {#if !reporter}
+      <p>Your name and email address are sent only if they are shown here.</p>
+    {:else if !reporter.identified}
+      <p>
+        Your name and email address are not sent with this report, because this session is not your
+        own sign-in. The support team cannot reply to you.
+      </p>
+    {:else}
+      <p>
+        Your name, email address and site are sent to the support team with this report, so that
+        they can reply to you.
+      </p>
+      <dl class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
+        <dt class="text-muted-foreground">Name</dt>
+        <dd class="min-w-0 break-words">{reporter.name}</dd>
+        <dt class="text-muted-foreground">Email</dt>
+        <dd class="min-w-0 break-all">{reporter.email || "No email address on your account"}</dd>
+        {#if reporter.site}
+          <dt class="text-muted-foreground">Site</dt>
+          <dd class="min-w-0 break-all">{reporter.site}</dd>
+        {/if}
+        {#if formState !== "idle" && asksContactEmail && contactEmail.trim()}
+          <dt class="text-muted-foreground">Email for replies</dt>
+          <dd class="min-w-0 break-all">{contactEmail.trim()}</dd>
+        {/if}
+      </dl>
+    {/if}
+  </div>
+{/snippet}
 
 <Dialog.Root
   bind:open
@@ -363,10 +463,12 @@
       <div class="flex flex-col items-center gap-4 py-8">
         <CheckCircle class="h-12 w-12 text-success" />
         <h3 class="text-lg font-semibold">Issue submitted</h3>
-        {#if useOperatorSupport}
+        {#if useOperatorSupport || reporterShared}
           <p class="text-sm text-muted-foreground text-center">
             Your issue was submitted to the support team.
           </p>
+        {:else if !supportConfigRead}
+          <p class="text-sm text-muted-foreground text-center">Your report was sent.</p>
         {:else}
           <p class="text-sm text-muted-foreground text-center">
             Your issue #{issueNumber} was created successfully.
@@ -385,11 +487,55 @@
       <div class="flex flex-col items-center gap-4 py-8">
         <AlertTriangle class="h-12 w-12 text-warning" />
         <h3 class="text-lg font-semibold">Could not create issue</h3>
-        <p class="text-sm text-muted-foreground text-center">
-          A pre-filled GitHub issue form is open in a new tab as a fallback. You can paste your
-          screenshots there manually. Your entries stay here if you want to try again.
-        </p>
-        <div class="flex items-center gap-2">
+        {#if signedOut}
+          <p class="text-sm text-muted-foreground text-center">
+            You are signed out. Open Nocturne in a new tab and sign in. Then go back here and send
+            your report again. Your entries stay here.
+          </p>
+        {:else if supportContactEmail}
+          <p class="text-sm text-muted-foreground text-center">
+            Nocturne could not send your report. Send it by email to
+            <span class="font-medium break-all text-foreground select-all">
+              {supportContactEmail}
+            </span>
+          </p>
+          <p class="text-sm text-muted-foreground text-center">
+            "Open email" also copies the report. If the email does not have the full report, paste
+            it there. Attach your screenshots to the email. Your entries stay here if you want to
+            try again.
+          </p>
+        {:else if !publicFormOpened}
+          <p class="text-sm text-muted-foreground text-center">
+            Nocturne could not send your report. Your entries stay here. Go back and try again, or
+            copy the report to keep it.
+          </p>
+        {:else}
+          <p class="text-sm text-muted-foreground text-center">
+            A pre-filled GitHub issue form is open in a new tab as a fallback. You can paste your
+            screenshots there manually. Your entries stay here if you want to try again.
+          </p>
+        {/if}
+        <div class="flex flex-wrap items-center justify-center gap-2">
+          {#if supportContactEmail && !signedOut}
+            <Button
+              href={reportMailto(supportContactEmail, title, generatePreviewMarkdown())}
+              onclick={copyPreview}
+            >
+              <Mail class="h-4 w-4 mr-2" />
+              Open email
+            </Button>
+          {/if}
+          {#if signedOut || supportContactEmail || !publicFormOpened}
+            <Button variant="outline" onclick={copyPreview}>
+              {#if copy.isCopied()}
+                <CheckCircle class="h-4 w-4 mr-2" />
+                Copied
+              {:else}
+                <Copy class="h-4 w-4 mr-2" />
+                Copy report
+              {/if}
+            </Button>
+          {/if}
           <Button
             variant="outline"
             onclick={() => {
@@ -415,9 +561,19 @@
           }
 
           formState = "submitting";
+          publicFormOpened = false;
+          signedOut = false;
           try {
-            await submit();
-            const result: CreateIssueResponse | undefined = submitIssue.result;
+            // `updates()` stops the refresh of the page after a submit. Its queries send an expired
+            // session to sign in, which loses the draft.
+            await submit().updates();
+            const result: CreateIssueResponse | { signedOut: true } | undefined =
+              submitIssue.result;
+            if (result && "signedOut" in result) {
+              signedOut = true;
+              formState = "error";
+              return;
+            }
             if (!result) {
               // A redirect (e.g. expired session -> login) resolves submit()
               // without a result; the navigation is already underway.
@@ -549,7 +705,9 @@
                 <Upload class="h-8 w-8 mx-auto mb-2 text-muted-foreground" />
                 <p class="text-sm text-muted-foreground">Drop images here or select to browse</p>
                 <p class="text-xs text-muted-foreground mt-1">
-                  PNG, JPEG, WebP, GIF - max 10 MB each
+                  {forwarded
+                    ? "PNG, JPEG, WebP, GIF - max 5 MB each, 10 MB in total"
+                    : "PNG, JPEG, WebP, GIF - max 10 MB each"}
                 </p>
               </button>
 
@@ -578,6 +736,44 @@
               {/if}
             </div>
 
+            {#if reporterShared}
+              <Separator />
+
+              <div class="space-y-3">
+                <Label>About you</Label>
+                {@render reporterNotice()}
+
+                {#if asksContactEmail}
+                  <div class="space-y-2">
+                    <Label for="issue-contact-email">Email for replies (optional)</Label>
+                    <Input
+                      id="issue-contact-email"
+                      type="email"
+                      autocomplete="email"
+                      maxlength={254}
+                      bind:value={contactEmail}
+                      oninput={(e) => {
+                        contactEmailValid = e.currentTarget.validity.valid;
+                      }}
+                      aria-invalid={!contactEmailValid}
+                      aria-describedby="issue-contact-email-help"
+                    />
+                    <p id="issue-contact-email-help" class="text-xs text-muted-foreground">
+                      {#if !contactEmailValid}
+                        Enter a full email address, or clear this field.
+                      {:else if reporter?.email}
+                        The email address on your account is not confirmed. If you enter an address
+                        here, the support team replies to it instead.
+                      {:else}
+                        Your account has no email address. The support team can reply only if you
+                        enter one.
+                      {/if}
+                    </p>
+                  </div>
+                {/if}
+              </div>
+            {/if}
+
             <Separator />
 
             <!-- Debug Info Toggles -->
@@ -588,15 +784,30 @@
                 below:
               </p>
               <p class="text-xs text-muted-foreground">
-                Your report is filed as a public issue on GitHub. Anything you enable here is
-                published with it, and anyone can read it. Check the preview before you send.
+                {#if !supportConfigRead}
+                  Everything you enable here is sent with your report. Check the preview before you
+                  send.
+                {:else if reporterShared}
+                  Your report goes to the support team with everything you enable here.
+                  {#if supportContactEmail}
+                    If Nocturne cannot send it, you can copy it or send it by email.
+                  {:else}
+                    If Nocturne cannot send it, a public GitHub form opens with the report in it.
+                    Your name and email address are not in that form.
+                  {/if}
+                {:else}
+                  Your report is filed as a public issue on GitHub. Anything you enable here is
+                  published with it, and anyone can read it. Check the preview before you send.
+                {/if}
               </p>
 
               <div class="space-y-3">
                 <div class="flex items-center justify-between">
                   <div class="space-y-0.5">
-                    <Label>Tenant slug</Label>
-                    <p class="text-xs text-muted-foreground">Your instance identifier</p>
+                    <Label>Site address</Label>
+                    <p class="text-xs text-muted-foreground">
+                      The first part of the address of your site
+                    </p>
                   </div>
                   <Switch bind:checked={includeTenantSlug} />
                 </div>
@@ -670,8 +881,19 @@
             <input {...submitIssue.fields.timeRange.as("hidden", timeRange)} />
           {/if}
           <input {...submitIssue.fields.diagnosticInfo.as("hidden", diagnosticInfo)} />
+          {#if reporterShared && reporter?.identified}
+            <input {...submitIssue.fields.shownAccountId.as("hidden", reporter.accountId ?? "")} />
+            {#if asksContactEmail}
+              <input {...submitIssue.fields.contactEmail.as("hidden", contactEmail.trim())} />
+            {/if}
+          {/if}
 
           <div class="@container flex-1 overflow-y-auto space-y-4 pr-1">
+            {#if reporterShared}
+              {@render reporterNotice()}
+              <Separator />
+            {/if}
+
             <div class="space-y-1">
               <p class="text-xs font-medium text-muted-foreground uppercase tracking-wide">Title</p>
               <h3 class="text-lg font-semibold">{title}</h3>
@@ -762,12 +984,10 @@
 
             <Separator />
 
-            <details class="group">
-              <summary
-                class="text-xs font-medium text-muted-foreground uppercase tracking-wide cursor-pointer select-none hover:text-foreground transition-colors"
-              >
-                Diagnostic info
-              </summary>
+            <details>
+              <DisclosureSummary size="xs">
+                <span class="font-medium tracking-wide uppercase">Diagnostic info</span>
+              </DisclosureSummary>
               <pre class="mt-2 text-xs bg-muted rounded-md p-3 overflow-x-auto">{
                 diagnosticInfo
               }</pre>

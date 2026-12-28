@@ -1,5 +1,6 @@
 using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Mvc;
+using Nocturne.Core.Models.Authorization;
 
 namespace Nocturne.API.Models.OAuth;
 
@@ -8,11 +9,8 @@ namespace Nocturne.API.Models.OAuth;
 /// </summary>
 public class OAuthError
 {
-    /// <summary>
-    /// Error code as defined in RFC 6749 Section 5.2 (e.g. "invalid_grant", "invalid_client").
-    /// </summary>
     [JsonPropertyName("error")]
-    public string Error { get; set; } = string.Empty;
+    public required OAuthErrorCode Error { get; set; }
 
     /// <summary>
     /// Human-readable description of the error.
@@ -33,7 +31,8 @@ public class OAuthError
 public class OAuthTokenRequest
 {
     /// <summary>
-    /// OAuth grant type (e.g. "authorization_code", "refresh_token", "urn:ietf:params:oauth:grant-type:device_code").
+    /// One of the <see cref="OAuthTokenGrantType"/> names. A string, so an unsupported one is answered
+    /// with <see cref="OAuthErrorCode.UnsupportedGrantType"/> rather than refused by the binder.
     /// </summary>
     [FromForm(Name = "grant_type")]
     public string GrantType { get; set; } = string.Empty;

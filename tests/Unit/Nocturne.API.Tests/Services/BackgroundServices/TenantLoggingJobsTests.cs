@@ -36,6 +36,9 @@ public class TenantLoggingJobsTests
             .ReturnsAsync(new ReconcileResult(3, true));
         reconciler.Setup(r => r.RepairStateSpanPrimariesAsync(It.IsAny<CancellationToken>())).ReturnsAsync(0);
         reconciler.Setup(r => r.PruneSingletonLinksAsync(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>())).ReturnsAsync(0);
+        reconciler
+            .Setup(r => r.LinkMissedAsync(It.IsAny<DateTimeOffset?>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new MissedLinksResult(0, null));
         return reconciler;
     }
 

@@ -24,10 +24,7 @@ public static class TempBasalUploadedFields
         record = UploadedAppFields.KeepAll(record, treatment);
         record = UploadedSyncIdentifier.Keep(record, treatment);
         record = KeptField.Add(record, ReasonKey, treatment.Reason);
-        return KeptField.Add(
-            record,
-            StateSpanMetadataExtensions.UploadedDurationKey,
-            StateSpanMetadataExtensions.UploadedDurationOf(treatment));
+        return UploadedLength.Keep(record, treatment);
     }
 
     public static void Restore(Treatment treatment, TempBasal tempBasal)

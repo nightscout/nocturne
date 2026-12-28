@@ -10,11 +10,14 @@
 // Each release upgrades only from the one before it: once release N is tagged, squash main to N's
 // last migration, and N+1's release notes state N as the minimum. Never squash to a migration only
 // main has: an instance on the release must already hold the id the baseline reuses. An instance that
-// cannot finish N's migrations needs a patch release of N; no later release can rescue it.
+// cannot finish N's migrations needs a patch release of N; no later release can rescue it. When a
+// patch of N repairs its migrations, <release> is that patch: the refusal names it, and the Home
+// Assistant app carries its API.
 //
-// After a squash, delete the tests that seed before a squashed migration and the guard allowlist
-// entries that name one; both stay readable at the tag. A branch with a migration dated before the
-// baseline regenerates it, or it sorts ahead of the baseline on a fresh database.
+// After a squash, regenerate the bundle (scripts/publish-release.cs), which puts that release's API
+// in the Home Assistant app. Delete the tests that seed before a squashed migration and the guard
+// allowlist entries that name one; both stay readable at the tag. A branch with a migration dated
+// before the baseline regenerates it, or it sorts ahead of the baseline on a fresh database.
 //
 // Usage:
 //   dotnet run scripts/squash-migrations.cs -- squash <migration-id> <release>
@@ -115,6 +118,7 @@ async Task<int> Squash(string floor, string release)
     Console.WriteLine($"[squash] Deleted {replaced.Count} files up to {floor}.");
     Console.WriteLine($"[squash] Wrote {timestamp}_Baseline (.cs, .Designer.cs, .sql: {dump.Length / 1024} KB) for {release}.");
     Console.WriteLine("[squash] Next: dotnet run scripts/squash-migrations.cs -- verify");
+    Console.WriteLine("[squash] Then: dotnet run scripts/publish-release.cs, since the Home Assistant app carries the API of the baseline's release");
     return 0;
 }
 

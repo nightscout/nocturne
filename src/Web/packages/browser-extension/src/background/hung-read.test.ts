@@ -46,7 +46,12 @@ const listener = { addListener: vi.fn() };
 
 beforeAll(() => {
   vi.stubGlobal("chrome", {
-    runtime: { onInstalled: listener, onStartup: listener, onMessage: listener, openOptionsPage: vi.fn() },
+    runtime: {
+      onInstalled: listener,
+      onStartup: listener,
+      onMessage: listener,
+      openOptionsPage: vi.fn(),
+    },
     alarms: { get: async () => ({}), create: async () => {}, onAlarm: listener },
     notifications: { onClicked: listener, onButtonClicked: listener },
   });
@@ -75,9 +80,9 @@ describe("a background read that never answers", () => {
         listReads();
         if (listReads.mock.calls.length > 1) return Promise.resolve(Response.json([]));
         return new Promise<Response>((_resolve, reject) =>
-          init?.signal?.addEventListener("abort", () => reject(init.signal?.reason)),
+          init?.signal?.addEventListener("abort", () => reject(init.signal?.reason))
         );
-      }),
+      })
     );
 
     await import("./index");

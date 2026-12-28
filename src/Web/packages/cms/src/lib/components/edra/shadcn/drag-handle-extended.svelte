@@ -141,7 +141,7 @@
 						<Repeat2 />
 						{strings.dragHandle.turnInto}
 					</DropdownMenu.SubTrigger>
-					<DropdownMenu.SubContent class="max-h-96 overflow-auto">
+					<DropdownMenu.SubContent class="max-h-[min(24rem,var(--bits-menu-content-available-height))] overflow-auto">
 						{#each turnIntoCommand as command (command)}
 							{@const Icon = command.icon}
 							<DropdownMenu.Item
@@ -163,7 +163,7 @@
 					<Palette />
 					{strings.toolbar.color.buttonTitle}
 				</DropdownMenu.SubTrigger>
-				<DropdownMenu.Content side="right" class="max-h-96 overflow-auto">
+				<DropdownMenu.Content side="right" class="max-h-[min(24rem,var(--bits-dropdown-menu-content-available-height))] overflow-auto">
 					<DropdownMenu.Group>
 						<DropdownMenu.Label>{strings.toolbar.color.textColor}</DropdownMenu.Label>
 						{#each quickcolors as color (color.label)}

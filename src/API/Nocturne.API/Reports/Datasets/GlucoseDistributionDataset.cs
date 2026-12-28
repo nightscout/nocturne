@@ -97,7 +97,7 @@ internal sealed class GlucoseDistributionDataset : ReportDataset<GlucoseDistribu
         {
             Rows = rows,
             Summary = Summarise(bands, count, request.From, request.To, useMmol, request.Clock),
-            Facts = count == 0 ? [] : [.. bands.Select(b => ReportFacts.Percent(b.Label, ScaledRounding.Round(b.Percent, 1), Limits(b, useMmol)).Of("percent|minutes"))],
+            Facts = count == 0 ? [] : [.. bands.Select(b => ReportFacts.Percent(b.Label, ScaledRounding.Round(b.Percent, 1), LimitsNote(b, useMmol)).Of("percent|minutes"))],
             Sentence = count == 0
                 ? "No glucose readings in this period."
                 : $"Below range, total: {ReportFacts.Number(bands[0].Percent + bands[1].Percent)}%. "
@@ -122,16 +122,18 @@ internal sealed class GlucoseDistributionDataset : ReportDataset<GlucoseDistribu
         ];
     }
 
-    private static string Limits(Band band, bool useMmol)
+    private static string Limits(Band band, bool useMmol) => LimitsNote(band, useMmol).Text;
+
+    private static ReportText LimitsNote(Band band, bool useMmol)
     {
-        var unit = useMmol ? "mmol/L" : "mg/dL";
-        string G(double mgdl) => GlucoseSummary.Format(mgdl, useMmol);
+        var unit = ReportFacts.GlucoseUnit(useMmol);
+        ReportNumber G(double mgdl) => ReportFacts.GlucoseNumber(mgdl, useMmol);
         return (band.Low, band.High) switch
         {
             (null, { } high) => $"below {G(high)} {unit}",
             ({ } low, null) => $"above {G(low)} {unit}",
             ({ } low, { } high) => $"{G(low)}-{G(high)} {unit}",
-            _ => "",
+            _ => ReportText.Words(""),
         };
     }
 

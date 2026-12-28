@@ -31,6 +31,8 @@
   } from "#lib/api/generated/passkeys.generated.remote.js";
   import { getOidcProviders } from "#routes/(unauthenticated)/auth/auth.remote.js";
   import { validateSession } from "#lib/components/auth/sign-in-result.js";
+  import { inviteRetryMessage } from "#lib/components/auth/redeem-retry.svelte.js";
+  import RetryLinkButton from "#lib/components/auth/RetryLinkButton.svelte";
   import SetupChrome from "#routes/(unauthenticated)/setup/SetupChrome.svelte";
   import StepArtwork, { type StepArt } from "#routes/(unauthenticated)/setup/StepArtwork.svelte";
   import RecoveryCodes from "#lib/components/auth/RecoveryCodes.svelte";
@@ -60,8 +62,10 @@
   const info = $derived(infoQuery?.current);
   const baseDomain = $derived(info?.invite?.baseDomain ?? "");
 
+  const retryReason = $derived(inviteRetryMessage(infoQuery?.error));
   const linkError = $derived.by(() => {
     if (!token) return "The link has no invite code. Check the link that you got.";
+    if (retryReason) return retryReason;
     if (infoQuery?.error) {
       return describeSubmitError(
         infoQuery.error,
@@ -110,11 +114,16 @@
   let recoveryCodes = $state<string[]>([]);
   let accountError = $state<string | null>(null);
   let isWorking = $state(false);
-  let signedInAfterRegistration = $state(false);
+  let accountMade = $state(false);
 
-  const signedIn = $derived(signedInAfterRegistration || (info?.signedIn ?? false));
+  const signedIn = $derived(info?.signedIn ?? false);
   /** The owner of a site keeps a way to sign in that does not go through Nocturne Relay. */
-  const needsPasskey = $derived(!signedInAfterRegistration && (info?.viewerNeedsPasskey ?? false));
+  const needsPasskey = $derived(info?.viewerNeedsPasskey ?? false);
+  /**
+   * The new account has no site and this browser no session. A passkey sign-in needs a site, so
+   * nothing lets the person back into that account, and only the link lets them start again.
+   */
+  const lostAccount = $derived(accountMade && !siteAddress && !signedIn && step !== "codes");
 
   let qrDataUrl = $state<string | null>(null);
   $effect(() => {
@@ -172,7 +181,7 @@
         return;
       }
 
-      signedInAfterRegistration = true;
+      accountMade = true;
       recoveryCodes = issuedCodes;
       siteAddress = result.tenant?.address ?? null;
       if (!result.tenant) {
@@ -217,8 +226,24 @@
       );
   }
 
-  function afterCodes() {
-    step = siteAddress ? "done" : "address";
+  async function afterCodes() {
+    if (siteAddress) {
+      step = "done";
+      return;
+    }
+    // The next step needs the new account's session, and the codes were shown whether or not it holds.
+    try {
+      await infoQuery?.refresh();
+    } catch {
+      // The page shows the query's own error, with a way to read it again.
+    }
+    step = "address";
+  }
+
+  function startAgain() {
+    hardNavigate(
+      `${resolve("/(unauthenticated)/start")}?${new URLSearchParams({ token }).toString()}`
+    );
   }
 
   function back() {
@@ -249,16 +274,39 @@
   {/snippet}
 
   {#if linkError}
-    <div class="mx-auto max-w-lg py-16 text-center">
+    <div class="mx-auto max-w-lg py-16 text-center" aria-live="polite">
       <div class="rounded-2xl border border-destructive/20 bg-destructive/5 p-8">
         <AlertTriangle class="mx-auto mb-4 h-10 w-10 text-destructive" />
-        <h1 class="mb-2 text-xl font-semibold">You cannot use this link</h1>
+        <h1 class="mb-2 text-xl font-semibold">
+          {retryReason ? "Could not open the invite" : "You cannot use this link"}
+        </h1>
         <p class="text-sm text-muted-foreground">{linkError}</p>
+        {#if retryReason}
+          <RetryLinkButton query={infoQuery} class="mt-4" />
+        {/if}
       </div>
     </div>
   {:else if !info}
     <div class="flex items-center justify-center py-24">
       <Loader2 class="h-8 w-8 animate-spin text-muted-foreground" />
+    </div>
+  {:else if lostAccount}
+    <div class="mx-auto max-w-lg py-16 text-center" aria-live="polite">
+      <div class="rounded-2xl border p-8" data-testid="lost-account">
+        <AlertTriangle class="mx-auto mb-4 h-10 w-10 text-destructive" />
+        <h1 class="mb-2 text-xl font-semibold">Start again to make your site</h1>
+        <div class="space-y-3 text-sm text-muted-foreground">
+          <p>
+            We made your account, but not your site. Your browser did not keep you signed in. You
+            cannot sign in to an account that has no site.
+          </p>
+          <p>
+            Allow cookies for {baseDomain} in your browser. Then start again with a different
+            username. You get new recovery codes. Discard the codes that you saved.
+          </p>
+        </div>
+        <Button class="mt-6" onclick={startAgain}>Start again</Button>
+      </div>
     </div>
   {:else}
     <div class="@container/wizard">

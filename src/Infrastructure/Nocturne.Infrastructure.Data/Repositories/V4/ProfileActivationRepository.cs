@@ -32,11 +32,28 @@ public class ProfileActivationRepository
 
     protected override ProfileActivation ToDomain(ProfileActivationEntity entity) => ProfileActivationMapper.ToDomainModel(entity);
 
+    protected override DateTime? RecencyOf(ProfileActivationEntity row) => row.EndTimestamp;
+
     protected override void ApplyUpdate(ProfileActivationEntity target, ProfileActivation source) =>
         ProfileActivationMapper.UpdateEntity(target, source);
 
     public async Task<IReadOnlyList<ProfileActivation>> GetOverlappingAsync(
-        DateTime from, DateTime to, int limit, CancellationToken ct = default)
+        DateTime from, DateTime to, int limit, CancellationToken ct = default) =>
+        await HistoryReadWindow.BetweenChangesAsync(
+            this, ("overlapping", limit), [from, to],
+            async (first, last) =>
+            {
+                await using var ctx = await ContextFactory.CreateAsync(ct);
+                var spans = await ctx.ProfileActivations.AsNoTracking()
+                    .OverlapsWindow(e => e.Timestamp, e => e.EndTimestamp, first, last)
+                    .Select(e => new { e.Timestamp, e.EndTimestamp })
+                    .ToListAsync(ct);
+                return [.. spans.Select(s => s.Timestamp), .. spans.Select(s => s.EndTimestamp).OfType<DateTime>()];
+            },
+            () => ReadOverlappingAsync(from, to, limit, ct));
+
+    private async Task<IReadOnlyList<ProfileActivation>> ReadOverlappingAsync(
+        DateTime from, DateTime to, int limit, CancellationToken ct)
     {
         await using var ctx = await ContextFactory.CreateAsync(ct);
         var entities = await ctx.ProfileActivations.AsNoTracking()
@@ -165,14 +182,17 @@ public class ProfileActivationRepository
         return await ctx.SetPatientDeviceIdsAsync<ProfileActivationEntity>(patientDeviceIdByRecordId, ct);
     }
 
-    /// <summary>Saves only the rows whose values moved, so an unchanged end writes no row version.</summary>
+    /// <summary>
+    /// Saves only the rows whose values moved, so an unchanged end writes no row version. The rows were found under the
+    /// caller's history clamp, which is lifted for the save, since one may now end before the window.
+    /// </summary>
     private async Task<int> SaveChangedAsync(
         NocturneDbContext ctx, List<ProfileActivationEntity> entities, CancellationToken ct)
     {
         var changed = entities.Count(e => ctx.Entry(e).State == EntityState.Modified);
         if (changed > 0)
         {
-            await ctx.SaveChangesAsync(ct);
+            await ctx.WriteWithHistoryClampLiftedAsync(ctx.SaveChangesAsync, ct);
             await ReportWrittenAsync();
         }
         return changed;

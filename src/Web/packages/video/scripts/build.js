@@ -3,7 +3,7 @@
  * film's composition around it (`composition.js`). With no names on the command line it builds
  * every report that has a film, and the logo:
  *
- *   node scripts/build.js [--features] [name...]
+ *     node scripts/build.js [--features] [name...]
  *
  * `--features` builds feature films (`compositions/feature-<name>/`) in place of reports.
  */
@@ -29,20 +29,30 @@ if (!kind.forFeatures && (!only.length || only.includes("logo"))) {
     build: {
       outDir: path("../compositions/logo/vendor"),
       emptyOutDir: true,
-      lib: { entry: path("../src/logo/index.js"), name: "NocturneLogo", formats: ["iife"], fileName: () => "logo.js" },
+      lib: {
+        entry: path("../src/logo/index.js"),
+        name: "NocturneLogo",
+        formats: ["iife"],
+        fileName: () => "logo.js",
+      },
     },
   });
   cpSync(path("../../app/static/fonts"), path("../compositions/logo/fonts"), { recursive: true });
   console.log("built logo");
 }
 
-const names = Object.keys(kind.list).filter((name) => (only.length ? only.includes(name) : kind.hasFilm(name)));
+const names = Object.keys(kind.list).filter((name) =>
+  only.length ? only.includes(name) : kind.hasFilm(name)
+);
 
 // Each bundle carries the whole app, and one process building many runs out of heap, so each
 // gets its own. A build uses about 1.4 cores and 2.7 GB, so a few run at once.
 if (names.length > 1) {
   const queue = [...names];
-  const workers = Math.max(1, Math.min(3, availableParallelism() - 1, Math.floor(totalmem() / 4e9)));
+  const workers = Math.max(
+    1,
+    Math.min(3, availableParallelism() - 1, Math.floor(totalmem() / 4e9))
+  );
   let failed = false;
   const work = async () => {
     for (let name = queue.shift(); name; name = queue.shift()) {
@@ -66,6 +76,10 @@ for (const name of names) {
     console.log(`built ${name}: no film yet`);
     continue;
   }
-  const total = writeComposition(kind.composition(name), await kind.loadFilm(name), kind.filmOf(name));
+  const total = writeComposition(
+    kind.composition(name),
+    await kind.loadFilm(name),
+    kind.filmOf(name)
+  );
   console.log(`built ${name}: ${total}s`);
 }

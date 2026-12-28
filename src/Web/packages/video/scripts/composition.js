@@ -1,8 +1,8 @@
 /**
  * Writes a film's HyperFrames project, `compositions/<name>/`: the page that mounts the bundle and
  * registers the film's timeline, with its length on the root (which HyperFrames reads before any
- * script runs), and the project's config. Every film's project is this one page; only the logo's
- * is written by hand.
+ * script runs), and the project's config. Every film's project is this one page; only the logo's is
+ * written by hand.
  */
 import { mkdirSync, writeFileSync } from "node:fs";
 import { schedule } from "../src/tour/timing.js";

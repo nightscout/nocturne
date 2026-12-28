@@ -18,7 +18,6 @@ public class ProblemCodeCopyParityTests
     public static TheoryData<Type, string> Codes => new()
     {
         { typeof(MigrationProblemCodes), $"{Lib}/migration/migration-failure-copy.svelte.ts" },
-        { typeof(CompatibilityProblemCodes), $"{Lib}/utils/compatibility-failure.svelte.ts" },
     };
 
     [Theory]

@@ -200,8 +200,13 @@ internal sealed class RollingFiguresDataset : ReportDataset<RollingFiguresParame
         })),
     ];
 
-    /// <summary>The fields of a point beside its time: <see cref="ValueFields"/>, and the mark that says their basal is not exact.</summary>
-    private static readonly IReadOnlyList<ReportField> RowFigures = [.. ValueFields, GlucoseStatisticsDataset.BasalEstimatedField];
+    /// <summary>The fields of a point beside its time: <see cref="ValueFields"/>, and what says their basal is not exact.</summary>
+    private static readonly IReadOnlyList<ReportField> RowFigures =
+    [
+        .. ValueFields,
+        GlucoseStatisticsDataset.BasalEstimatedField,
+        GlucoseStatisticsDataset.BasalScheduleMissingField with { Aggregate = ReportAggregate.Mean },
+    ];
 
     public override string Label => "Rolling figures";
 
@@ -287,7 +292,11 @@ internal sealed class RollingFiguresDataset : ReportDataset<RollingFiguresParame
             var figures = output.Rows.Count > 0 ? output.Rows[0] : new Dictionary<string, object?>();
             var row = new Dictionary<string, object?> { [TimeField] = end.ToUnixTimeMilliseconds() };
             foreach (var field in RowFigures.Where(f => figures.ContainsKey(f.Name)))
+            {
                 row[field.Name] = figures[field.Name];
+                if (field.WordField is { } word)
+                    row[word] = figures.GetValueOrDefault(word);
+            }
             rows.Add(row);
             omitted = [.. output.Omitted.Where(o => RowFigures.Any(f => f.Name == o.Field))];
         }
@@ -370,7 +379,7 @@ internal sealed class RollingFiguresDataset : ReportDataset<RollingFiguresParame
                 .Where(f => !f.OnRequest || asked?.Contains(f.Name) == true)
                 .Where(f => row.GetValueOrDefault(f.Name) is double)
                 .Select(f => (Field: f.ResolveUnit(useMmol), Format: useMmol && f.InGlucoseUnit ? "0.0" : "0.#"))
-                .Select(f => $"{f.Field.Label} {((double)row[f.Field.Name]!).ToString(f.Format, CultureInfo.InvariantCulture)}"
+                .Select(f => f.Field.WordField is { } name && row.GetValueOrDefault(name) is string word ? $"{f.Field.Label} {word}" : $"{f.Field.Label} {((double)row[f.Field.Name]!).ToString(f.Format, CultureInfo.InvariantCulture)}"
                     + f.Field.Unit switch { null or "" => "", "%" => "%", var unit => $" {unit}" })
                 .ToList();
             var at = ReportFacts.Instant(DateTimeOffset.FromUnixTimeMilliseconds((long)row[TimeField]!), clock);

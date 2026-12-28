@@ -126,7 +126,6 @@ public class DirectReasonBesideTeamPostgresTests(DirectReasonBesideTeamPostgresT
         Mock.Of<IJwtService>(j => j.GenerateRefreshToken() == "token"),
         GrantsEverything(),
         new FakeTimeProvider(Now),
-        NullLogger<MemberInviteService>.Instance,
         TestDirectMembership.Build(contexts, new FakeTimeProvider(Now)));
 
     private static ITenantRoleService GrantsEverything() =>

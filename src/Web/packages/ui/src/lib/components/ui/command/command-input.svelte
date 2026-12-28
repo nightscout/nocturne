@@ -12,7 +12,7 @@
 </script>
 
 <div
-  class="flex h-9 items-center gap-2 border-b px-3"
+  class="flex h-9 pointer-coarse:h-11 items-center gap-2 border-b px-3"
   data-slot="command-input-wrapper"
 >
   <SearchIcon class="size-4 shrink-0 opacity-50" />

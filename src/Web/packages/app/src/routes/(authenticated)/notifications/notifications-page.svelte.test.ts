@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi, type MockInstance } from "vitest"
 import { flushSync } from "svelte";
 import {
   InAppNotificationType,
+  NotificationDestination,
   NotificationUrgency,
   type InAppNotificationDto,
 } from "@nocturne/api-client";
@@ -21,6 +22,7 @@ vi.mock("#lib/api/generated/notifications.generated.remote.js", () => ({
     server.executed.push(actionId);
     return Promise.resolve();
   },
+  dismissNotification: () => Promise.resolve(),
   markAsRead: () => Promise.resolve(),
   markAllAsRead: () => Promise.resolve(),
 }));
@@ -126,7 +128,13 @@ describe("notifications page", () => {
           raisedOnDevice: false,
           sourceId: "food-1",
           metadata: { carbIntakeId: "carb-1", foodEntryCarbs: 40 },
-          actions: [{ actionId: "review", label: "Review" }],
+          actions: [
+            {
+              actionId: "review",
+              label: "Review",
+              destination: NotificationDestination.MealMatchReview,
+            },
+          ],
         },
       ];
     });
@@ -145,6 +153,15 @@ describe("notifications page", () => {
     await expect.element(page.getByText("No active notifications or tracker alerts")).toBeVisible();
     expect(page.getByText("No active notifications", { exact: true }).elements()).toHaveLength(0);
     expect(page.getByText("No active tracker alerts").elements()).toHaveLength(0);
+  });
+
+  it("says the tracker alerts are not available, not that there are none, when they are withheld", async () => {
+    await show((store) => setListRead(store, "trackers", "refused"));
+
+    await expect
+      .element(page.getByText("Not available with your access: Tracker alerts"))
+      .toBeVisible();
+    expect(page.getByText("No active notifications or tracker alerts").elements()).toHaveLength(0);
   });
 
   it("keeps the page empty state off when only the trackers section is empty", async () => {

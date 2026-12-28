@@ -189,24 +189,31 @@ public class SensorGlucoseMapperTests
         model.Trend.Should().BeNull("Trend is computed from Direction, which is null");
     }
 
-    [Fact]
+    [Theory]
     [Trait("Category", "Unit")]
-    public void ToDomainModel_TrendComputedFromDirection()
+    [InlineData("None", GlucoseTrend.None)]
+    [InlineData("DoubleUp", GlucoseTrend.DoubleUp)]
+    [InlineData("SingleUp", GlucoseTrend.SingleUp)]
+    [InlineData("FortyFiveUp", GlucoseTrend.FortyFiveUp)]
+    [InlineData("Flat", GlucoseTrend.Flat)]
+    [InlineData("FortyFiveDown", GlucoseTrend.FortyFiveDown)]
+    [InlineData("SingleDown", GlucoseTrend.SingleDown)]
+    [InlineData("DoubleDown", GlucoseTrend.DoubleDown)]
+    [InlineData("NotComputable", GlucoseTrend.NotComputable)]
+    [InlineData("RateOutOfRange", GlucoseTrend.RateOutOfRange)]
+    [InlineData("TripleUp", GlucoseTrend.DoubleUp)]
+    [InlineData("TripleDown", GlucoseTrend.DoubleDown)]
+    [InlineData("CgmError", GlucoseTrend.NotComputable)]
+    public void ToDomainModel_TrendComputedFromDirection(string direction, GlucoseTrend expected)
     {
-        foreach (var direction in Enum.GetValues<GlucoseDirection>())
+        var entity = new SensorGlucoseEntity
         {
-            var entity = new SensorGlucoseEntity
-            {
-                Id = Guid.CreateVersion7(),
-                Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(1700000000000).UtcDateTime,
-                Direction = direction.ToString()
-            };
+            Id = Guid.CreateVersion7(),
+            Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(1700000000000).UtcDateTime,
+            Direction = direction
+        };
 
-            var model = SensorGlucoseMapper.ToDomainModel(entity);
-
-            model.Trend.Should().Be((GlucoseTrend)(int)direction,
-                "Trend should be computed from Direction with matching integer values");
-        }
+        SensorGlucoseMapper.ToDomainModel(entity).Trend.Should().Be(expected);
     }
 
     [Fact]
@@ -332,5 +339,16 @@ public class SensorGlucoseMapperTests
         roundTripped.DataSource.Should().Be(original.DataSource);
         roundTripped.CorrelationId.Should().Be(original.CorrelationId);
         roundTripped.LegacyId.Should().Be(original.LegacyId);
+    }
+
+    [Theory]
+    [Trait("Category", "Unit")]
+    [InlineData("Unsmoothed", GlucoseProcessing.Unsmoothed)]
+    [InlineData("5", null)]
+    [InlineData(null, null)]
+    public void ToDomainModel_ReadsAStoredProcessingThatNamesNoneAsUnknown(string? stored, GlucoseProcessing? expected)
+    {
+        SensorGlucoseMapper.ToDomainModel(new SensorGlucoseEntity { GlucoseProcessing = stored })
+            .GlucoseProcessing.Should().Be(expected);
     }
 }

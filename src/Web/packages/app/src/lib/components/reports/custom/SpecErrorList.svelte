@@ -5,6 +5,7 @@
 <script lang="ts">
   import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
   import type { CustomReportSpecError } from "@nocturne/api-client";
+  import { DisclosureSummary } from "#lib/components/ui/disclosure/index.js";
 
   interface Props {
     errors: CustomReportSpecError[];
@@ -32,9 +33,7 @@
   </ul>
   {#if paths.length > 0 || specText}
     <details>
-      <summary class="cursor-pointer text-sm text-muted-foreground">
-        Show the technical details
-      </summary>
+      <DisclosureSummary>Show the technical details</DisclosureSummary>
       {#if paths.length > 0}
         <ul class="mt-2 space-y-1 text-xs" data-testid="spec-error-paths">
           {#each paths as path, i (i)}

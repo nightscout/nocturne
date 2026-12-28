@@ -42,7 +42,7 @@ Nocturne/
 - **High Performance** - Optimized queries with PostgreSQL
 - **Authentication** - JWT-based auth with API_SECRET support
 - **Real-time** - SignalR hubs for live data streaming
-- **Data Connectors** - Dexcom Share, Glooko, LibreLinkUp, MiniMed CareLink, MyFitnessPal, Nightscout, and MyLife
+- **Data Connectors** - Dexcom Share, Glooko (also for CamAPS FX and YpsoPump), LibreLinkUp, MiniMed CareLink, MyFitnessPal, Nightscout, and MyLife (ends 2026)
 - **PostgreSQL** - Modern relational database with EF Core migrations
 - **Observability** - OpenTelemetry (OTLP) export for metrics, traces, and logs
 - **Containerized** - Docker support for all services
@@ -295,12 +295,6 @@ Both the API and web containers are instrumented with OpenTelemetry and export m
 Full setup guide: [Observability docs](src/Web/packages/portal/src/content/docs/observability.svx).
 
 ## Other stuff
-
-### License
-
-Nocturne is licensed under the [GNU Affero General Public License v3.0 (AGPL-3.0)](https://www.gnu.org/licenses/agpl-3.0.html). Commercial licensing is available for organizations that need to use Nocturne without AGPL obligations — contact the maintainers for details.
-
-The client SDKs generated from its API (`sdk/`, published for TypeScript, C#, Python, Java, Kotlin, Swift and Rust) are licensed under the GNU Affero General Public License, version 3 or (at your option) any later version (AGPL-3.0-or-later). Each package ships the license text, which is also in [sdk/LICENSE](sdk/LICENSE).
 
 ### Disclaimer
 

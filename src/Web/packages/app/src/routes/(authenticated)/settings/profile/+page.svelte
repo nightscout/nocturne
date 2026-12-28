@@ -19,7 +19,7 @@
   import Lock from "@lucide/svelte/icons/lock";
   import Trash2 from "@lucide/svelte/icons/trash-2";
   import RefreshCw from "@lucide/svelte/icons/refresh-cw";
-  import { EmptyState } from "#lib/components/shared/index.js";
+  import { EmptyState, CannotChangeNote } from "#lib/components/shared/index.js";
   import { syringeArtwork } from "#lib/watercolour-icons.js";
   import * as Alert from "#lib/components/ui/alert/index.js";
   import { goto } from "$app/navigation";
@@ -32,15 +32,14 @@
   import { getActivationStatus } from "#lib/api/generated/profileActivations.generated.remote.js";
   import { startQueries } from "#lib/utils/start-queries.js";
   import { remoteErrorMessage } from "#lib/api/remote-error.js";
-  import { relativeAge } from "#lib/utils/formatting.js";
+  import { formatMediumDateTime, relativeAge } from "#lib/utils/formatting.js";
   import { getDataSourceDisplayName } from "#lib/utils/data-source-display.svelte.js";
   import { profileSourceName } from "#lib/utils/profile-manager.svelte.js";
   import { satisfiesScope } from "#lib/authorization/scopes.js";
-  import { TherapySource, type ProfileOrigin } from "#lib/api/index.js";
+  import { ProfileDeletionRefusal, TherapySource, type ProfileOrigin } from "#lib/api/index.js";
   import CopyProfileDialog from "#lib/components/profile/CopyProfileDialog.svelte";
-  import { describeSubmitError } from "#lib/forms/submit-error.js";
+  import { describeSubmitError, errorStatus } from "#lib/forms/submit-error.js";
   import ProfileSchedules from "#lib/components/schedule/ProfileSchedules.svelte";
-  import { hoursText } from "#lib/utils/count-phrases.svelte.js";
   import ProfileSwitchDialog from "#lib/components/profile/ProfileSwitchDialog.svelte";
   import ActiveProfileActivation from "#lib/components/profile/ActiveProfileActivation.svelte";
   import RawMmolSchedulesAlert from "#lib/components/profile/RawMmolSchedulesAlert.svelte";
@@ -83,22 +82,32 @@
       await goto(resolve("settings/profile"), { replace: true, reset: false });
     } catch (err) {
       deleteError = describeSubmitError(err, "We could not delete this profile.");
+      if (errorStatus(err) === 409) await summaryQuery.refresh();
     } finally {
       deleting = false;
     }
   }
 
-  /**
-   * Why this profile cannot be deleted, or null when it can. Covers the guard the API enforces,
-   * which reads the default mark, so the control can say what is wrong instead of failing on
-   * submit.
-   */
-  function deleteBlockedReason(profileNames: string[], isDefault: boolean): string | null {
-    if (profileNames.length <= 1)
-      return "This is your only profile. Deleting it would leave your therapy settings with nothing to fall back on.";
-    if (isDefault)
-      return "This is your default profile. Make another profile the default first, then delete this one.";
-    return null;
+  type Standing = NonNullable<NonNullable<Summary>["standings"]>[number];
+
+  /** The words for the refusal the server gives. */
+  function deleteBlockedReason(standing: Standing | undefined): string | null {
+    switch (standing?.deleteRefusal) {
+      case ProfileDeletionRefusal.OnlyProfile:
+        return "This is your only profile. Add or sync another profile first, then delete this one.";
+      case ProfileDeletionRefusal.DefaultProfile:
+        return "This is your default profile. Make another profile the default first, then delete this one.";
+      case ProfileDeletionRefusal.DefaultLater:
+        return `This profile becomes your default profile on ${formatMediumDateTime(standing.defaultFrom)}. Make another profile the default first, then delete this one.`;
+      case ProfileDeletionRefusal.DefaultPlanned:
+        return `A profile upload with a later start date has this profile as its default. You cannot delete this profile before ${formatMediumDateTime(standing.defaultUntil)}.`;
+      default:
+        return null;
+    }
+  }
+
+  function getStanding(data: Summary, profileName: string): Standing | undefined {
+    return data?.standings?.find((s) => s.profileName === profileName);
   }
 
   function openSwitch(profileName: string) {
@@ -156,17 +165,23 @@
   function getOrigin(data: Summary, profileName: string | null): ProfileOrigin | undefined {
     return (data?.origins ?? []).find((origin) => origin.profileName === profileName);
   }
+
+  function shownName(data: Summary | undefined, profileName: string): string {
+    return (data && getOrigin(data, profileName)?.displayName) ?? profileName;
+  }
 </script>
 
 {#snippet carbsHr(value: number | null | undefined)}
   {#if value == null}
     <p class="font-medium">Not set</p>
-    <a
-      class="text-xs underline underline-offset-2"
-      href="{resolve('/(authenticated)/settings/patient')}#carb-absorption-rate"
-    >
-      Set the carbs absorbed per hour
-    </a>
+    {#if canWrite}
+      <a
+        class="text-xs underline underline-offset-2"
+        href="{resolve('/(authenticated)/settings/patient')}#carb-absorption-rate"
+      >
+        Set the carbs absorbed per hour
+      </a>
+    {/if}
   {:else}
     <p class="font-medium">{value} g/hr</p>
   {/if}
@@ -232,6 +247,10 @@
         {plural(profileNames.length, ["# profile", "# profiles"])}
       </Badge>
     </div>
+
+    {#if !canWrite}
+      <CannotChangeNote of="page" />
+    {/if}
 
     <RawMmolSchedulesAlert />
 
@@ -299,11 +318,12 @@
                   <div class="flex-1 min-w-0">
                     <div class="flex flex-wrap items-center gap-2">
                       <span class="font-medium truncate">
-                        {profileName}
+                        {shownName(data, profileName)}
                       </span>
                       {#if isDefault}
                         <Badge variant="success">Default</Badge>
-                      {:else}
+                      {/if}
+                      {#if canWrite && getStanding(data, profileName)?.canMakeDefault}
                         <Button
                           variant="subtle"
                           size="inline-xs"
@@ -313,19 +333,27 @@
                           }}
                           disabled={defaultingProfile !== null}
                         >
-                          {defaultingProfile === profileName ? "Saving..." : "Make default"}
+                          {#if defaultingProfile === profileName}
+                            Saving...
+                          {:else if isDefault}
+                            Keep as default
+                          {:else}
+                            Make default
+                          {/if}
                         </Button>
                       {/if}
-                      <Button
-                        variant="subtle"
-                        size="inline-xs"
-                        onclick={(e: MouseEvent) => {
-                          e.preventDefault();
-                          openSwitch(profileName);
-                        }}
-                      >
-                        Switch…
-                      </Button>
+                      {#if canWrite}
+                        <Button
+                          variant="subtle"
+                          size="inline-xs"
+                          onclick={(e: MouseEvent) => {
+                            e.preventDefault();
+                            openSwitch(profileName);
+                          }}
+                        >
+                          Switch…
+                        </Button>
+                      {/if}
                       {#if isExternal}
                         <Badge variant="outline">
                           <Lock class="h-3 w-3" />
@@ -357,10 +385,8 @@
       <!-- Selected Profile Details -->
       {#if selectedProfileName && therapy}
         {@const isDefault = selectedProfileName === defaultProfileName}
-        {@const blockedReason = deleteBlockedReason(
-          profileNames,
-          isDefault || therapy.isDefault === true
-        )}
+        {@const standing = getStanding(data, selectedProfileName)}
+        {@const blockedReason = deleteBlockedReason(standing)}
         {@const sourceName = getDataSourceDisplayName(therapy.dataSource)}
         {@const relayedBy = appOf(origin, therapy)}
         {@const showEnteredBy =
@@ -379,7 +405,16 @@
             </Alert.Title>
             <Alert.Description>
               <p>
-                {#if origin?.source === TherapySource.Imported}
+                {#if !canWrite && origin?.source === TherapySource.Imported}
+                  You cannot change an imported profile in Nocturne. An app possibly manages these
+                  settings.
+                {:else if !canWrite && origin?.sourceName}
+                  You cannot change this profile in Nocturne. {origin.sourceName} manages these
+                  settings.
+                {:else if !canWrite}
+                  You cannot change this profile in Nocturne. The app that sent it manages these
+                  settings.
+                {:else if origin?.source === TherapySource.Imported}
                   You cannot change an imported profile in Nocturne. If an app manages these
                   settings, change them in the app. To change them here, copy the profile.
                 {:else if origin?.sourceName}
@@ -417,7 +452,7 @@
             <div class="flex flex-wrap items-start justify-between gap-3">
               <div class="min-w-0">
                 <CardTitle class="flex flex-wrap items-center gap-2">
-                  {selectedProfileName}
+                  {shownName(data, selectedProfileName)}
                   {#if isDefault}
                     <Badge variant="success">Default</Badge>
                   {/if}
@@ -440,39 +475,41 @@
                   </CardDescription>
                 {/if}
               </div>
-              <div class="flex flex-col items-end gap-1 shrink-0">
-                <div class="flex items-center gap-2">
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onclick={() => openSwitch(selectedProfileName)}
-                  >
-                    Switch…
-                  </Button>
+              {#if canWrite}
+                <div class="flex flex-col items-end gap-1 shrink-0">
+                  <div class="flex items-center gap-2">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onclick={() => openSwitch(selectedProfileName)}
+                    >
+                      Switch…
+                    </Button>
 
-                  <Button
-                    variant="ghost-destructive"
-                    size="sm"
-                    disabled={blockedReason !== null || deleting}
-                    onclick={() => {
-                      deleteError = null;
-                      confirmingDelete = true;
-                    }}
-                  >
-                    <Trash2 class="h-4 w-4 mr-2" />
-                    Delete
-                  </Button>
+                    <Button
+                      variant="ghost-destructive"
+                      size="sm"
+                      disabled={standing?.deleteRefusal !== ProfileDeletionRefusal.None || deleting}
+                      onclick={() => {
+                        deleteError = null;
+                        confirmingDelete = true;
+                      }}
+                    >
+                      <Trash2 class="h-4 w-4 mr-2" />
+                      Delete
+                    </Button>
+                  </div>
+                  {#if blockedReason}
+                    <p class="text-xs text-muted-foreground max-w-56 text-right">
+                      {blockedReason}
+                    </p>
+                  {/if}
                 </div>
-                {#if blockedReason}
-                  <p class="text-xs text-muted-foreground max-w-56 text-right">
-                    {blockedReason}
-                  </p>
-                {/if}
-              </div>
+              {/if}
             </div>
           </CardHeader>
           <CardContent>
-            <div class="grid grid-cols-2 @xl:grid-cols-4 gap-4">
+            <div class="grid grid-cols-2 @xl:grid-cols-3 gap-4">
               <div class="space-y-1">
                 <span class="text-xs text-muted-foreground">Units</span>
                 <p class="font-medium">
@@ -483,12 +520,6 @@
                 <span class="text-xs text-muted-foreground">Timezone</span>
                 <p class="font-medium">
                   {therapy.timezone ?? "Not set"}
-                </p>
-              </div>
-              <div class="space-y-1">
-                <span class="text-xs text-muted-foreground">DIA</span>
-                <p class="font-medium">
-                  {therapy.dia == null ? "-" : hoursText(therapy.dia)}
                 </p>
               </div>
               <div class="space-y-1">
@@ -505,6 +536,7 @@
           {carbRatio}
           {sensitivity}
           {targetRange}
+          actionTime={{ hours: therapy.dia, inUse: data.actionTime }}
           versionId={origin?.isEditable && canWrite ? therapy.id : undefined}
           wrongUnitRules={data.wrongUnitRules}
         />
@@ -512,7 +544,7 @@
         <ConfirmDialog
           open={confirmingDelete}
           onOpenChange={(open) => (confirmingDelete = open)}
-          title="Delete the profile “{selectedProfileName}”?"
+          title="Delete the profile “{shownName(data, selectedProfileName)}”?"
           confirmLabel="Delete profile"
           destructive
           busy={deleting}
@@ -566,6 +598,7 @@
         <CopyProfileDialog
           bind:open={copyDialogOpen}
           profileName={selectedProfileName}
+          displayName={shownName(data, selectedProfileName)}
           {profileNames}
           blockedBy={[origin, defaultOrigin].find((o) => o?.updatedRecently)}
           oncopied={(name) =>
@@ -579,13 +612,7 @@
             <CardTitle class="text-sm font-medium">Profile settings</CardTitle>
           </CardHeader>
           <CardContent>
-            <div class="grid grid-cols-2 @xl:grid-cols-4 gap-4 text-sm">
-              <div>
-                <span class="text-muted-foreground">DIA</span>
-                <p class="font-medium">
-                  {therapy.dia == null ? "-" : hoursText(therapy.dia)}
-                </p>
-              </div>
+            <div class="grid grid-cols-2 @xl:grid-cols-3 gap-4 text-sm">
               <div>
                 <span class="text-muted-foreground">Carbs/hr</span>
                 {@render carbsHr(therapy.carbsHr)}
@@ -606,11 +633,15 @@
         <EmptyState
           art={syringeArtwork}
           variant="dashed"
-          title={`No therapy settings found for profile "${selectedProfileName}"`}
+          title="No therapy settings found for this profile"
         />
       {/if}
     {/if}
   </div>
 {/if}
 
-<ProfileSwitchDialog bind:open={switchDialogOpen} profileName={switchProfileName} />
+<ProfileSwitchDialog
+  bind:open={switchDialogOpen}
+  profileName={switchProfileName}
+  displayName={shownName(data, switchProfileName)}
+/>

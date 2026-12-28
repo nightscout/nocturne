@@ -243,7 +243,7 @@ public class NetInsulinAboveScheduleTests
         var (clipped, _) = NetInsulinAboveSchedule.ClipTempBasals(temps, PumpSuspensions.None, T0Mills + 3 * Hour);
         return new NetInsulinAboveSchedule(
             clipped.Select(t => new DeliveredBasalSegment(t.StartMills, t.EndMills!.Value, t.Rate!.Value, t.Origin.ToDeliveryOrigin())),
-            [new(T0Mills, T0Mills + 3 * Hour, 1.0)], [], temps: clipped).ExtendedBolusStarts;
+            [new(T0Mills, T0Mills + 3 * Hour, 1.0)], [], temps: clipped, records: temps).ExtendedBolusStarts;
     }
 
     private static TempBasal Of(string device, TempBasal temp)
@@ -276,6 +276,18 @@ public class NetInsulinAboveScheduleTests
     }
 
     [Fact]
+    public void ExtendedBolusStarts_HoldTheNextBolusOfADeviceWhoseCopyIsWhollyCovered()
+    {
+        StartsOf(
+                Temp(0, 5, 3.0, TempBasalOrigin.ExtendedBolus),
+                Of("mirror", Temp(0, 5, 3.0, TempBasalOrigin.ExtendedBolus)),
+                Of("mirror", Temp(5, 5, 3.0, TempBasalOrigin.ExtendedBolus)),
+                Temp(90, 10, 0.5, TempBasalOrigin.Manual),
+                Temp(110, 10, 0.5, TempBasalOrigin.Manual))
+            .Should().Equal(T0Mills, T0Mills + 5 * Minute);
+    }
+
+    [Fact]
     public void ExtendedBolusStarts_KeepASecondBolusWhoseHeadAnotherDeviceCovers()
     {
         StartsOf(
@@ -297,6 +309,55 @@ public class NetInsulinAboveScheduleTests
                 new[] { first, rest }.Select(t => new DeliveredBasalSegment(t.StartMills, t.EndMills!.Value, 3.0, BasalDeliveryOrigin.ExtendedBolus)),
                 [new(T0Mills, T0Mills + Hour, 1.0)], [], temps: [first, rest])
             .ExtendedBolusStarts.Should().Equal(T0Mills);
+    }
+
+    [Fact]
+    public void ExtendedBolusStarts_HoldTheEarliestTimeOfABolus_WhenOnlyTheTailOfItsCopyIsLeft()
+    {
+        StartsOf(
+                Temp(0, 31, 1.0),
+                Temp(31, 59, 3.0, TempBasalOrigin.ExtendedBolus),
+                Of("mirror", Temp(30, 62, 3.0, TempBasalOrigin.ExtendedBolus)),
+                Temp(100, 10, 0.5),
+                Temp(120, 10, 0.5))
+            .Should().Equal(T0Mills + 31 * Minute);
+    }
+
+    [Fact]
+    public void ExtendedBolusStarts_HoldBothBolusesOfTwoDevices_WhenTheyAreHoursApart()
+    {
+        StartsOf(
+                Temp(0, 30, 3.0, TempBasalOrigin.ExtendedBolus),
+                Of("other", Temp(120, 30, 3.0, TempBasalOrigin.ExtendedBolus)))
+            .Should().Equal(T0Mills, T0Mills + 120 * Minute);
+    }
+
+    [Fact]
+    public void ExtendedBolusStarts_LeaveOutOneThatGaveNoBolus_ThoughTheNextDid()
+    {
+        StartsOf(Temp(0, 30, 0.5, TempBasalOrigin.ExtendedBolus), Temp(30, 30, 3.0, TempBasalOrigin.ExtendedBolus))
+            .Should().Equal(T0Mills + 30 * Minute);
+    }
+
+    [Fact]
+    public void ATempThatBeganBeforeTheSchedule_IsMeasuredFromTheScheduleOn()
+    {
+        var net = new NetInsulinAboveSchedule(
+                [new(T0Mills, T0Mills + 2 * Hour, 3.0, BasalDeliveryOrigin.Algorithm)], [new(T0Mills + Hour, T0Mills + 3 * Hour, 1.0)], [])
+            .Over(T0Mills, T0Mills + 3 * Hour);
+
+        (net.AlgorithmTemp, net.CoveredMs).Should().Be((2.0, Hour));
+    }
+
+    [Fact]
+    public void DosesGivenInAnyOrder_CountAtTheirTimes_AndADoseOfNoUnitsIsNone()
+    {
+        var net = new NetInsulinAboveSchedule(
+            [], [], [new InsulinDose(T0Mills, 0, false)],
+            given: [new InsulinDose(T0Mills + 4 * Hour, 1, false), new InsulinDose(T0Mills, 2, false)]);
+
+        net.Over(T0Mills, T0Mills + Hour).ManualBolus.Should().Be(2);
+        net.Doses.Should().BeEmpty();
     }
 
     [Fact]

@@ -77,8 +77,9 @@ public class MetadataController : ControllerBase
     public ActionResult<ChartModesMetadata> GetChartModes() => Ok(new ChartModesMetadata());
 
     /// <summary>
-    /// Exists solely so NSwag generates the TypeScript enums of the constrained display preferences
-    /// (units, formats, themes, palettes and regions), which the web reads instead of a list of its own.
+    /// The energy unit of every region format, for a person who follows their region. Also carries the
+    /// constrained display preferences (units, formats, themes, palettes and regions), so NSwag generates
+    /// the TypeScript enums that the web reads instead of a list of its own.
     /// </summary>
     [HttpGet("display-preference-options")]
     [ApiExplorerSettings(IgnoreApi = false)]
@@ -132,6 +133,21 @@ public class MetadataController : ControllerBase
             }
         );
     }
+
+    /// <summary>
+    /// Exists solely so NSwag generates the enums an OAuth client compares with: the token endpoint's
+    /// error codes, its grant types and the token type hints.
+    /// </summary>
+    [HttpGet("oauth-vocabulary")]
+    [ApiExplorerSettings(IgnoreApi = false)]
+    [ProducesResponseType(typeof(OAuthVocabularyMetadata), 200)]
+    public ActionResult<OAuthVocabularyMetadata> GetOAuthVocabulary() => Ok(new OAuthVocabularyMetadata());
+
+    /// <summary>Exists solely so NSwag generates <see cref="HubEvent"/>, which every SignalR client listens by.</summary>
+    [HttpGet("hub-events")]
+    [ApiExplorerSettings(IgnoreApi = false)]
+    [ProducesResponseType(typeof(HubEventsMetadata), 200)]
+    public ActionResult<HubEventsMetadata> GetHubEvents() => Ok(new HubEventsMetadata());
 
     /// <summary>
     /// Exists solely so NSwag generates the TypeScript enums of the <c>reason</c> parameter, which the
@@ -213,8 +229,8 @@ public class MetadataController : ControllerBase
     }
 
     /// <summary>
-    /// Get the body the API posts to the web app's chat dispatch route. Exists so the generated client
-    /// carries <see cref="ChatAlertDispatch"/>, which the chat bot parses.
+    /// Get the bodies the API posts to the web app's chat routes. Exists so the generated client
+    /// carries <see cref="ChatAlertDispatch"/> and <see cref="ChatRelayNoticeDispatch"/>, which the chat bot parses.
     /// </summary>
     [HttpGet("chat-alert-dispatch")]
     [ApiExplorerSettings(IgnoreApi = false)]
@@ -372,6 +388,22 @@ public class AuthErrorCodesMetadata
     public string Description { get; set; } = string.Empty;
 }
 
+/// <summary>The names an OAuth client sends to the token endpoint and reads from its errors.</summary>
+public class OAuthVocabularyMetadata
+{
+    public OAuthErrorCode[] ErrorCodes { get; set; } = Enum.GetValues<OAuthErrorCode>();
+
+    public OAuthTokenGrantType[] GrantTypes { get; set; } = Enum.GetValues<OAuthTokenGrantType>();
+
+    public OAuthTokenTypeHint[] TokenTypeHints { get; set; } = Enum.GetValues<OAuthTokenTypeHint>();
+}
+
+/// <summary>The client method names the SignalR hubs send.</summary>
+public class HubEventsMetadata
+{
+    public HubEvent[] Events { get; set; } = Enum.GetValues<HubEvent>();
+}
+
 /// <summary>The names the <c>reason</c> parameter of a refused sign-in's redirect can hold.</summary>
 public class SignInRefusalsMetadata
 {
@@ -416,10 +448,12 @@ public class HomeAssistantHubMessagesMetadata
     public string Description { get; set; } = string.Empty;
 }
 
-/// <summary>The body of a chat alert dispatch. The property is null in the response; it exists for its type.</summary>
+/// <summary>The bodies of an alert and a relay notice to the chat bot. Both are null in the response; they exist for their types.</summary>
 public class ChatAlertDispatchMetadata
 {
     public ChatAlertDispatch? Dispatch { get; set; }
+
+    public ChatRelayNoticeDispatch? RelayNotice { get; set; }
 }
 
 /// <summary>

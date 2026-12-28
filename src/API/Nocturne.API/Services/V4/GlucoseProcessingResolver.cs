@@ -1,3 +1,4 @@
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 
 namespace Nocturne.API.Services.V4;
@@ -14,7 +15,7 @@ public class GlucoseProcessingResolver(IGlucoseProcessingConfigProvider configPr
             model.SmoothedMgdl = smoothedMgdl;
             model.UnsmoothedMgdl = unsmoothedMgdl;
 
-            if (glucoseProcessing is not null && Enum.TryParse<GlucoseProcessing>(glucoseProcessing, ignoreCase: true, out var gp))
+            if (EnumNames.TryParseDefined<GlucoseProcessing>(glucoseProcessing, out var gp))
                 model.GlucoseProcessing = gp;
 
             if (smoothedMgdl.HasValue && unsmoothedMgdl.HasValue)
@@ -38,7 +39,7 @@ public class GlucoseProcessingResolver(IGlucoseProcessingConfigProvider configPr
         // Case 2: Resolve processing type from payload string or source defaults
         GlucoseProcessing? resolved = null;
 
-        if (glucoseProcessing is not null && Enum.TryParse<GlucoseProcessing>(glucoseProcessing, ignoreCase: true, out var parsedGp))
+        if (EnumNames.TryParseDefined<GlucoseProcessing>(glucoseProcessing, out var parsedGp))
         {
             resolved = parsedGp;
         }
@@ -47,15 +48,11 @@ public class GlucoseProcessingResolver(IGlucoseProcessingConfigProvider configPr
             var defaults = await configProvider.GetSourceDefaultsAsync(ct);
             foreach (var rule in defaults)
             {
-                // A stored list can hold a null rule or a rule with a null part.
-                if (rule is not { Field: { } field, Match: { } match })
-                    continue;
-
-                var fieldValue = field.Equals("device", StringComparison.OrdinalIgnoreCase)
+                var fieldValue = rule.Field.Equals("device", StringComparison.OrdinalIgnoreCase)
                     ? model.Device
                     : model.App;
 
-                if (fieldValue is not null && fieldValue.StartsWith(match, StringComparison.OrdinalIgnoreCase))
+                if (fieldValue is not null && fieldValue.StartsWith(rule.Match, StringComparison.OrdinalIgnoreCase))
                 {
                     resolved = rule.Processing;
                     break;

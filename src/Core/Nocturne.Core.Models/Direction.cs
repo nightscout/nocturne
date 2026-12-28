@@ -178,7 +178,6 @@ public static class DirectionExtensions
 
     /// <summary>
     /// Converts a <see cref="Direction"/> enum value to the Nightscout/Dexcom trend number (0-9).
-    /// Used by the pebble endpoint and other legacy integrations.
     /// </summary>
     /// <param name="direction">The glucose trend direction to convert</param>
     /// <returns>
@@ -229,13 +228,4 @@ public static class DirectionExtensions
         };
         return direction != Direction.NONE;
     }
-
-    /// <summary>
-    /// Parses a direction string to the corresponding Dexcom trend number (0-9).
-    /// Accepts both spellings via <see cref="TryParse"/>.
-    /// </summary>
-    /// <param name="direction">Direction string to parse; null or empty returns 8 (NotComputable)</param>
-    /// <returns>Dexcom trend number (0-9); returns 8 (NotComputable) for any unrecognized input</returns>
-    public static int ParseToTrendNumber(string? direction) =>
-        TryParse(direction, out var parsed) ? parsed.ToTrendNumber() : 8;
 }

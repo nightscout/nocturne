@@ -2,14 +2,14 @@ import { tick } from "svelte";
 import { isDomain, normaliseSite, siteUrl, type SiteLinkMedium } from "./address.js";
 
 export interface ReaderSiteOptions {
-    /** The domain shown until the reader gives theirs. */
-    placeholder: string;
-    /** Where the browser keeps the reader's domain. */
-    storageKey: string;
-    /** Every site is a subdomain of this, so the reader may give only the site's name. */
-    baseDomain?: string;
-    /** Brings the field into view, e.g. by opening the menu that holds it. */
-    reveal?: () => void;
+  /** The domain shown until the reader gives theirs. */
+  placeholder: string;
+  /** Where the browser keeps the reader's domain. */
+  storageKey: string;
+  /** Every site is a subdomain of this, so the reader may give only the site's name. */
+  baseDomain?: string;
+  /** Brings the field into view, e.g. by opening the menu that holds it. */
+  reveal?: () => void;
 }
 
 /**
@@ -17,89 +17,89 @@ export interface ReaderSiteOptions {
  * kept in the browser's storage, so the docs stay a reference to that site on a later visit.
  */
 export class ReaderSite {
-    readonly placeholder: string;
-    readonly baseDomain: string | undefined;
-    readonly #storageKey: string;
-    readonly #reveal: (() => void) | undefined;
+  readonly placeholder: string;
+  readonly baseDomain: string | undefined;
+  readonly #storageKey: string;
+  readonly #reveal: (() => void) | undefined;
 
-    input = $state("");
-    /** The field the reader types in, so a page can send the reader to it. */
-    field = $state<HTMLInputElement | null>(null);
+  input = $state("");
+  /** The field the reader types in, so a page can send the reader to it. */
+  field = $state<HTMLInputElement | null>(null);
 
-    readonly domain: string;
-    readonly valid: boolean;
-    /** The domain once it is usable in an address or a command. */
-    readonly host: string | null;
-    /** The host, or the placeholder the docs show until the reader gives one. */
-    readonly shown: string;
-    /** {@link shown} with each dot as `[.]`, for a regular expression in a proxy's config. */
-    readonly shownPattern: string;
+  readonly domain: string;
+  readonly valid: boolean;
+  /** The domain once it is usable in an address or a command. */
+  readonly host: string | null;
+  /** The host, or the placeholder the docs show until the reader gives one. */
+  readonly shown: string;
+  /** {@link shown} with each dot as `[.]`, for a regular expression in a proxy's config. */
+  readonly shownPattern: string;
 
-    constructor(options: ReaderSiteOptions) {
-        this.placeholder = options.placeholder;
-        this.baseDomain = options.baseDomain;
-        this.#storageKey = options.storageKey;
-        this.#reveal = options.reveal;
-        // Declared here, not as field initialisers, which would run before the options are set.
-        this.domain = $derived(normaliseSite(this.input, this.baseDomain));
-        this.valid = $derived(isDomain(this.domain));
-        this.host = $derived(this.valid ? this.domain : null);
-        this.shown = $derived(this.host ?? this.placeholder);
-        this.shownPattern = $derived(this.shown.replaceAll(".", "[.]"));
+  constructor(options: ReaderSiteOptions) {
+    this.placeholder = options.placeholder;
+    this.baseDomain = options.baseDomain;
+    this.#storageKey = options.storageKey;
+    this.#reveal = options.reveal;
+    // Declared here, not as field initialisers, which would run before the options are set.
+    this.domain = $derived(normaliseSite(this.input, this.baseDomain));
+    this.valid = $derived(isDomain(this.domain));
+    this.host = $derived(this.valid ? this.domain : null);
+    this.shown = $derived(this.host ?? this.placeholder);
+    this.shownPattern = $derived(this.shown.replaceAll(".", "[.]"));
+  }
+
+  /** Browser only. */
+  start(): void {
+    this.input = this.#read() ?? "";
+  }
+
+  set(value: string): void {
+    this.input = value;
+    const domain = normaliseSite(value, this.baseDomain);
+    if (domain === "") this.#write(null);
+    else if (isDomain(domain)) this.#write(domain);
+  }
+
+  clear(): void {
+    this.input = "";
+    this.#write(null);
+  }
+
+  /**
+   * An address on the reader's site, or on the placeholder until they give one. Only the reader's
+   * own site gets the UTM parameters.
+   */
+  url(path: string, medium: SiteLinkMedium, content: string): string {
+    return this.host
+      ? siteUrl(this.host, path, medium, content)
+      : `https://${this.placeholder}${path.startsWith("/") ? path : `/${path}`}`;
+  }
+
+  /**
+   * Brings the field into view and puts the cursor in it. Scrolling to it while a drawer slides in
+   * would move the page under it, so the focus does not scroll.
+   */
+  async focus(): Promise<void> {
+    this.#reveal?.();
+    await tick();
+    this.field?.focus({ preventScroll: true });
+  }
+
+  #read(): string | null {
+    try {
+      return localStorage.getItem(this.#storageKey);
+    } catch {
+      // Storage is blocked. The docs work without it for this page load.
+      return null;
     }
+  }
 
-    /** Browser only. */
-    start(): void {
-        this.input = this.#read() ?? "";
+  #write(value: string | null): void {
+    try {
+      if (value === null) localStorage.removeItem(this.#storageKey);
+      else localStorage.setItem(this.#storageKey, value);
+    } catch {
+      // See #read.
     }
-
-    set(value: string): void {
-        this.input = value;
-        const domain = normaliseSite(value, this.baseDomain);
-        if (domain === "") this.#write(null);
-        else if (isDomain(domain)) this.#write(domain);
-    }
-
-    clear(): void {
-        this.input = "";
-        this.#write(null);
-    }
-
-    /**
-     * An address on the reader's site, or on the placeholder until they give one. Only the
-     * reader's own site gets the UTM parameters.
-     */
-    url(path: string, medium: SiteLinkMedium, content: string): string {
-        return this.host
-            ? siteUrl(this.host, path, medium, content)
-            : `https://${this.placeholder}${path.startsWith("/") ? path : `/${path}`}`;
-    }
-
-    /**
-     * Brings the field into view and puts the cursor in it. Scrolling to it while a drawer slides
-     * in would move the page under it, so the focus does not scroll.
-     */
-    async focus(): Promise<void> {
-        this.#reveal?.();
-        await tick();
-        this.field?.focus({ preventScroll: true });
-    }
-
-    #read(): string | null {
-        try {
-            return localStorage.getItem(this.#storageKey);
-        } catch {
-            // Storage is blocked. The docs work without it for this page load.
-            return null;
-        }
-    }
-
-    #write(value: string | null): void {
-        try {
-            if (value === null) localStorage.removeItem(this.#storageKey);
-            else localStorage.setItem(this.#storageKey, value);
-        } catch {
-            // See #read.
-        }
-    }
+  }
 }

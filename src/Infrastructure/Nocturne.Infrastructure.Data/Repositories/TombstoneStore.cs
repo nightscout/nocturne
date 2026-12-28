@@ -43,6 +43,25 @@ public sealed class TombstoneStore(INocturneDbContextFactory contexts, IAuditEnt
         return true;
     }
 
+    /// <inheritdoc />
+    public async Task<bool> IsErasedAsync(V3Collection collection, string id, CancellationToken ct)
+    {
+        await using var db = await contexts.CreateAsync(ct);
+        string[] tables = [.. V3CollectionTables.Collections[collection].Entities.Select(e => db.Model.FindEntityType(e)!.GetTableName()!)];
+        var forms = LegacyIdCase.LookupForms([id]);
+        var named = db.RecreationBlocks.AsNoTracking().Where(b => tables.Contains(b.RecordTable));
+        if (await named.AnyAsync(b => b.KeyKind != RecreationBlockKind.CorrelationId && forms.Contains(b.Key), ct))
+            return true;
+
+        // A uuid is served by its first 24 digits, whether it is the row's own or one an uploader chose
+        if (!MongoObjectId.IsObjectId(id))
+            return false;
+
+        var hex = id.ToLowerInvariant();
+        var served = $"{hex[..8]}-{hex[8..12]}-{hex[12..16]}-{hex[16..20]}-{hex[20..]}";
+        return await named.AnyAsync(b => b.KeyKind != RecreationBlockKind.CorrelationId && b.Key.StartsWith(served), ct);
+    }
+
     /// <summary>
     /// <paramref name="found"/> with every other tombstone of the tables of <paramref name="entities"/> that
     /// shares a correlation with one of them.

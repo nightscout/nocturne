@@ -3,10 +3,13 @@ import { WebSocketClient } from "#lib/websocket/websocket-client.svelte.js";
 import { entryIdentity, unseenEntries } from "./entry-identity";
 import { markedRead } from "./notification-read";
 import { answerOf } from "./read-answer";
-import { readingKey, type FirstReading } from "./first-reading";
+import { serverTime } from "./server-clock.svelte";
+import { readingKey, type FirstReading, type HeldReading } from "./first-reading";
 import {
   GlucoseList,
+  NoteList,
   RecordList,
+  type WindowListOptions,
   entryRecordId,
   newestCapped,
   newestFirst,
@@ -14,6 +17,7 @@ import {
   type StorageAction,
 } from "./window-list.svelte";
 import {
+  DAY_MS,
   initialReadWindows,
   initialReadsClock,
   initialReadsStash,
@@ -44,6 +48,7 @@ import type {
   BGCheck,
   Note,
   DeviceEvent,
+  BasalInjection,
   ChartThresholdsDto,
   SensorGlucose,
   SensorGlucoseClient,
@@ -64,6 +69,7 @@ import * as alarmState from "#lib/stores/alarm-state.svelte.js";
 import { closeAlertNotification, raiseAlertNotification } from "./alert-notifications.svelte";
 import { getContext, setContext, untrack } from "svelte";
 import {
+  basalInjectionClient,
   bgCheckClient,
   bolusClient,
   carbIntakeClient,
@@ -83,9 +89,10 @@ import {
   type SensorRangeSide,
   type V4SummaryResponse,
 } from "@nocturne/api-client";
-import { rangeSideOf } from "#lib/utils/shown-glucose.svelte.js";
+import { measuredMgdl, rangeSideOf } from "#lib/utils/shown-glucose.svelte.js";
 import { NightscoutEventType } from "#lib/constants/nightscout-event-types.js";
 import { toIsoString } from "#lib/utils/api-date.js";
+import { isRefusal } from "#lib/forms/submit-error.js";
 import { singleFlightWithRerun } from "#lib/utils/single-flight.js";
 import { resolveChartThresholds, type ChartThresholds } from "@nocturne/charts/core";
 
@@ -149,13 +156,14 @@ const DEVICE_STATUS_CAP = 100;
 
 const REALTIME_STORE_KEY = "nocturne:app:realtime-store";
 
-/** How a list's first read ended: with a list (possibly empty), or with an error. */
-export type ListRead = "loaded" | "failed";
+/** How a list's first read ended: with a list (possibly empty), with an error, or refused. */
+export type ListRead = "loaded" | "failed" | "refused";
 
 /**
  * The reads a page can draw an empty state from. `trackers` is the definitions and the running
  * instances, which are read and drawn together. `glucose` is the readings, which the entries array
- * holds; `therapyState` is the reservoir, link battery, their time, and the chart thresholds.
+ * holds; `therapyState` is the reservoir, link battery, their time, the sensor's own readings, and
+ * the chart thresholds.
  */
 export const READ_LISTS = [
   "notifications",
@@ -167,23 +175,26 @@ export const READ_LISTS = [
   "bgChecks",
   "notes",
   "deviceEvents",
+  "basalInjections",
 ] as const;
 
 export type ReadList = (typeof READ_LISTS)[number];
 
 /** The lists that keep their own rows, reads and gaps. */
 function createLists() {
-  const care = <T extends { id?: string; mills?: number }>(
+  const careOptions = <T extends { id?: string; mills?: number }>(
     name: string,
     client: () => {
-      getAll(from: string, to: string, limit: number): Promise<{ data?: T[] }>;
+      getAll(from: string, to: string, limit: number): Promise<{ data?: T[]; withheld?: boolean }>;
     }
-  ) =>
-    new RecordList<T>({
-      name,
-      cap: CARE_RECORD_CAP,
-      read: (from, to, limit) => client().getAll(from, to, limit).then(pageRows),
-    });
+  ): WindowListOptions<T> => ({
+    name,
+    cap: CARE_RECORD_CAP,
+    read: (from, to, limit) =>
+      client()
+        .getAll(from, to, limit)
+        .then((page) => (page.withheld ? "refused" : pageRows(page))),
+  });
   return {
     glucose: new GlucoseList({
       name: "glucose",
@@ -195,11 +206,16 @@ function createLists() {
         read: (from) => loadInitialGlucose(sensorGlucoseClient(), from),
       },
     }),
-    boluses: care<Bolus>("boluses", () => bolusClient()),
-    carbIntakes: care<CarbIntake>("carbIntakes", () => carbIntakeClient()),
-    bgChecks: care<BGCheck>("bgChecks", () => bgCheckClient()),
-    notes: care<Note>("notes", () => noteClient()),
-    deviceEvents: care<DeviceEvent>("deviceEvents", () => deviceEventClient()),
+    boluses: new RecordList(careOptions<Bolus>("boluses", () => bolusClient())),
+    carbIntakes: new RecordList(careOptions<CarbIntake>("carbIntakes", () => carbIntakeClient())),
+    bgChecks: new RecordList(careOptions<BGCheck>("bgChecks", () => bgCheckClient())),
+    notes: new NoteList(careOptions<Note>("notes", () => noteClient())),
+    deviceEvents: new RecordList(
+      careOptions<DeviceEvent>("deviceEvents", () => deviceEventClient())
+    ),
+    basalInjections: new RecordList(
+      careOptions<BasalInjection>("basalInjections", () => basalInjectionClient())
+    ),
   };
 }
 
@@ -208,6 +224,16 @@ type StoreLists = ReturnType<typeof createLists>;
 /** The lists that know which period a missed read left open. */
 export type RowList = keyof StoreLists;
 
+/** The lists of the kinds an entry can be of. */
+const ENTRY_LISTS = [
+  "boluses",
+  "carbIntakes",
+  "bgChecks",
+  "notes",
+  "deviceEvents",
+  "basalInjections",
+] as const satisfies RowList[];
+
 /** The list a native record broadcast lands in, by its `recordType`; the store holds no other. */
 const RECORD_TYPE_LISTS: Partial<Record<string, Exclude<keyof StoreLists, "glucose">>> = {
   bolus: "boluses",
@@ -215,6 +241,7 @@ const RECORD_TYPE_LISTS: Partial<Record<string, Exclude<keyof StoreLists, "gluco
   bgCheck: "bgChecks",
   note: "notes",
   deviceEvent: "deviceEvents",
+  basalInjection: "basalInjections",
 };
 
 /** The native records the summary's IOB, COB, basal and loop status come from. */
@@ -227,6 +254,15 @@ const STATUS_RECORD_TYPES: readonly string[] = [
   "pumpSnapshot",
   "stateSpan",
 ];
+
+/** What the CGM sensor last reported of itself. Each value has its own time, null when unknown. */
+export interface SensorReadings {
+  transmitterBatteryPercent: number | null;
+  transmitterBatteryMills: number | null;
+  /** The life left as the sensor counts it, not what the recorded sensor starts say. */
+  lifeLeftMinutes: number | null;
+  lifeLeftMills: number | null;
+}
 
 /** The reads the store keeps the outcome of itself. */
 type StoreRead = Exclude<ReadList, keyof StoreLists>;
@@ -259,6 +295,17 @@ export class RealtimeStore {
   private archivedIds: string[] = [];
   private static readonly ENTRY_CREATE_BATCH_MS = 100;
 
+  /** Pending read of the readings after a delete that names none of them. */
+  private bulkDeleteReadTimer: ReturnType<typeof setTimeout> | null = null;
+  private static readonly BULK_DELETE_READ_MS = 1_000;
+
+  /**
+   * Pending read after the bridge has the API back. Every open page is told at once, just after the
+   * API started, so each waits a random part of the spread.
+   */
+  private relayReadTimer: ReturnType<typeof setTimeout> | null = null;
+  private static readonly RELAY_READ_SPREAD_MS = 3_000;
+
   /**
    * True once every starting read is applied, not only the current reading ({@link
    * currentReadingLoaded}).
@@ -289,7 +336,27 @@ export class RealtimeStore {
   readFailed(...lists: ReadList[]): boolean {
     const held: Partial<Record<ReadList, { readonly failed: boolean }>> = this.lists;
     const others: Partial<Record<ReadList, boolean>> = this.failed;
-    return lists.some((list) => held[list]?.failed ?? others[list]);
+    return lists.some(
+      (list) =>
+        (held[list]?.failed ?? others[list]) ||
+        (list === "trackers" &&
+          this.trackerAccess === "failed" &&
+          this.trackerDefinitions.length === 0)
+    );
+  }
+
+  /**
+   * Whether the server lets the reader see trackers. The tracker lists do not say: they are empty
+   * for a reader who may not. A failure leaves an earlier answer.
+   */
+  private trackerAccess = $state<"pending" | "failed" | "allowed" | "withheld">("pending");
+
+  /**
+   * True when the server says the reader may not see this list, so that it is empty whether or not
+   * there are rows. The server's answer decides it, never the reader's scopes.
+   */
+  readRefused(list: RowList | "trackers"): boolean {
+    return list === "trackers" ? this.trackerAccess === "withheld" : this.lists[list].refused;
   }
 
   /**
@@ -299,7 +366,9 @@ export class RealtimeStore {
   awaitsFirstRead(...lists: ReadList[]): boolean {
     if (!this.readsLiveData()) return false;
     return lists.some((list) =>
-      list === "glucose" || list === "therapyState" ? !this.currentReadingLoaded : !this.isReady
+      list === "glucose" || list === "therapyState"
+        ? !this.currentReadingLoaded
+        : !this.isReady || (list === "trackers" && this.trackerAccess === "pending")
     );
   }
 
@@ -359,6 +428,12 @@ export class RealtimeStore {
       this.currentReservoir = answer.state?.reservoir ?? null;
       this.currentLinkBatteryVoltage = answer.state?.linkBatteryVoltage ?? null;
       this.pumpValuesMills = answer.state?.pumpValuesMills ?? null;
+      this.sensorReadings = {
+        transmitterBatteryPercent: answer.state?.transmitterBatteryPercent ?? null,
+        transmitterBatteryMills: answer.state?.transmitterBatteryMills ?? null,
+        lifeLeftMinutes: answer.state?.sensorLifeLeftMinutes ?? null,
+        lifeLeftMills: answer.state?.sensorLifeLeftMills ?? null,
+      };
       this.chartThresholds = answer.state?.thresholds ?? null;
       this.markLoaded("therapyState");
     };
@@ -472,13 +547,14 @@ export class RealtimeStore {
   /**
    * Bumped on every legacy treatments event, which the store does not otherwise apply, and on every
    * native record event or backfill that changes a record, whose in-place update leaves the record
-   * arrays' length and ends unchanged. A loop snapshot event and a reconnection bump it too.
+   * arrays' length and ends unchanged. A loop snapshot event, a reconnection, a relay that came
+   * back and a delete of too many readings to name bump it too.
    */
   treatmentRevision = $state(0);
 
   /**
    * Bumped when a record behind the summary's IOB, COB, basal or loop status changed, or may have
-   * while the socket was down.
+   * while the socket was down or the bridge had no API.
    */
   statusRevision = $state(0);
 
@@ -523,6 +599,12 @@ export class RealtimeStore {
   set deviceEvents(rows: DeviceEvent[]) {
     this.lists.deviceEvents.rows = rows;
   }
+  get basalInjections(): BasalInjection[] {
+    return this.lists.basalInjections.rows;
+  }
+  set basalInjections(rows: BasalInjection[]) {
+    this.lists.basalInjections.rows = rows;
+  }
 
   /**
    * Latest pump reservoir (units), null when the pump reports no numeric level or the read of the
@@ -540,6 +622,12 @@ export class RealtimeStore {
    * while the pump is silent.
    */
   pumpValuesMills = $state<number | null>(null);
+
+  /**
+   * The sensor's last readings, held while it is silent; undefined until the therapy state's first
+   * load.
+   */
+  sensorReadings = $state.raw<SensorReadings | undefined>(undefined);
 
   /** Glucose thresholds in force now, from the current therapy state; null until its first load. */
   chartThresholds = $state.raw<ChartThresholdsDto | null>(null);
@@ -597,12 +685,36 @@ export class RealtimeStore {
   /** A derived of its own, so a change of an older entry gives {@link currentEntry} no new object. */
   private newestReading = $derived(this.sensorReadingsNewestFirst.at(0));
 
+  /** The newest readings as one key, which changes when one arrives among them. */
+  readonly newestReadings = $derived(
+    this.sensorReadingsNewestFirst.slice(0, RECENT_READINGS).map(readingKey).join()
+  );
+
   /**
-   * The newest reading. The store's copy of the document's reading keeps what the server said of
-   * it, since the summary can already describe a later reading the store does not hold yet.
+   * The primary CGM's reading while the server holds it as the current one, although another CGM
+   * can have a newer one. `keepSummaryFresh` writes it.
+   */
+  heldReading = $state.raw<HeldReading | null>(null);
+
+  /**
+   * {@link heldReading} as the store has it, until its time is over. The store can lack it: the
+   * CGM's newest reading can be a copy that deduplication hides.
+   */
+  private heldEntry = $derived.by((): Entry | FirstReading | undefined => {
+    const { heldReading, newestReading } = this;
+    if (!heldReading || !newestReading || serverTime(this.now) > heldReading.heldUntil)
+      return undefined;
+    const key = readingKey(heldReading);
+    return this.sensorReadingsNewestFirst.find((e) => readingKey(e) === key) ?? heldReading;
+  });
+
+  /**
+   * The newest reading, or the primary CGM's while the server holds it. The store's copy of the
+   * document's reading keeps what the server said of it, since the summary can already describe a
+   * later reading the store does not hold yet.
    */
   currentEntry = $derived.by((): (Entry & Partial<Pick<FirstReading, "served">>) | null => {
-    const newest = this.newestReading;
+    const newest = this.heldEntry ?? this.newestReading;
     if (!newest) return this.currentReadingLoaded ? null : this.firstReading;
     const { firstReading } = this;
     return firstReading && readingKey(newest) === readingKey(firstReading)
@@ -626,7 +738,7 @@ export class RealtimeStore {
   lastUpdated = $derived(this.currentEntry?.mills || null);
 
   /** Human readable time since {@link lastUpdated}, empty when that is not known. */
-  timeSinceReading = $derived(relativeAge(this.lastUpdated, { now: this.now }));
+  timeSinceReading = $derived(relativeAge(this.lastUpdated, { now: serverTime(this.now) }));
 
   /**
    * `now` at minute resolution, so windows cut from it re-evaluate once a minute rather than every
@@ -634,7 +746,7 @@ export class RealtimeStore {
    */
   nowMinute = $derived(Math.floor(this.now / 60_000) * 60_000);
 
-  /** Recent v4 entries — merged boluses + carb intakes + bg checks + notes + device events */
+  /** The v4 entries of every kind from the last day. */
   recentEntries = $derived.by((): EntryRecord[] => {
     const oneDayAgo = this.nowMinute - 24 * 60 * 60 * 1000;
     return mergeEntryRecords({
@@ -643,6 +755,7 @@ export class RealtimeStore {
       bgChecks: this.bgChecks.filter((b) => (b.mills ?? 0) > oneDayAgo),
       notes: this.notes.filter((n) => (n.mills ?? 0) > oneDayAgo),
       deviceEvents: this.deviceEvents.filter((d) => (d.mills ?? 0) > oneDayAgo),
+      basalInjections: this.basalInjections.filter((i) => (i.mills ?? 0) > oneDayAgo),
     });
   });
 
@@ -743,6 +856,7 @@ export class RealtimeStore {
           this.performBackfillIfNeeded(true, hiddenMs > RealtimeStore.DATA_STALE_MS);
           void this.refreshTrackers();
           void this.rereadFailedNotifications();
+          this.rereadMissingActions();
         } else {
           this.hiddenSince ??= Date.now();
           this.loseFeed();
@@ -779,11 +893,7 @@ export class RealtimeStore {
         answerOf("tracker definitions", trackersClient().getDefinitions(), []),
         answerOf("active trackers", trackersClient().getActiveInstances(), []),
         this.readNotifications(),
-        Promise.all(
-          (["boluses", "carbIntakes", "bgChecks", "notes", "deviceEvents"] as const).map((list) =>
-            this.lists[list].read(now)
-          )
-        ),
+        Promise.all(ENTRY_LISTS.map((list) => this.lists[list].read(now))),
       ]);
       this.websocketClient.prefetchTicket();
       releaseInitialReads();
@@ -820,6 +930,7 @@ export class RealtimeStore {
       for (const list of ["notifications", "trackers", "therapyState"] as const) {
         this.markFailed(list);
       }
+      if (this.trackerAccess === "pending") this.trackerAccess = "failed";
       this.currentReadingLoaded = true;
       this.isReady = true;
     }
@@ -833,6 +944,7 @@ export class RealtimeStore {
   /** Setup WebSocket event handlers */
   private setupEventHandlers(): void {
     this.websocketClient.on("connect", () => {
+      this.rereadMissingActions();
       this.clearDisconnectNotice();
       // Connecting on page load is expected and needs no announcement; only
       // report a recovery from a loss the user was actually told about.
@@ -843,13 +955,8 @@ export class RealtimeStore {
       // Always force backfill on reconnection — any disconnection may have
       // caused missed data, even if the gap was under 5 minutes. A first connect that came
       // long after the starting reads missed as much as a reconnection.
-      const mayHaveMissed = this.connectedBefore || this.isDataStale();
-      if (mayHaveMissed) {
-        this.loseFeed();
-        this.statusRevision++;
-        this.treatmentRevision++;
-      }
-      this.performBackfillIfNeeded(true, mayHaveMissed);
+      if (this.connectedBefore || this.isDataStale()) this.readMissed();
+      else this.performBackfillIfNeeded(true);
       // The first connect follows the starting reads; a later one may have missed tracker events.
       if (this.connectedBefore) void this.refreshTrackers();
       this.connectedBefore = true;
@@ -858,6 +965,17 @@ export class RealtimeStore {
     this.websocketClient.on("disconnect", () => {
       this.loseFeed();
       this.scheduleDisconnectNotice();
+    });
+
+    this.websocketClient.on("relay_returned", () => {
+      this.loseFeed();
+      this.relayReadTimer ??= setTimeout(() => {
+        this.relayReadTimer = null;
+        this.readMissed();
+        void this.refreshTrackers();
+        void this.rereadFailedNotifications();
+        this.rereadMissingActions();
+      }, Math.random() * RealtimeStore.RELAY_READ_SPREAD_MS);
     });
 
     this.websocketClient.on("connect_error", () => {
@@ -992,6 +1110,7 @@ export class RealtimeStore {
   }
 
   private flushPendingEntryCreates(): void {
+    if (this.entryCreateFlushTimeout !== null) clearTimeout(this.entryCreateFlushTimeout);
     this.entryCreateFlushTimeout = null;
     if (this.pendingEntryCreates.size === 0) return;
 
@@ -1027,10 +1146,29 @@ export class RealtimeStore {
     const { colName, doc } = event;
     if (colName === "treatments") this.treatmentRevision++;
 
-    if (colName === "entries" && isEntryDocument(doc)) {
+    if (colName === "entries" && event.deletedCount !== undefined) {
+      this.scheduleBulkDeleteRead();
+    } else if (colName === "entries" && isEntryDocument(doc)) {
       this.pendingEntryCreates.delete(entryIdentity(doc));
       this.lists.glucose.remove(doc);
     }
+  }
+
+  /**
+   * One delete can be announced once per glucose table, so a pending read absorbs the burst. The
+   * creates that came before the delete leave their batch first: one that landed while the read is
+   * in flight would go on top of an answer that says its reading is gone.
+   */
+  private scheduleBulkDeleteRead(): void {
+    this.flushPendingEntryCreates();
+    this.lists.glucose.startOver();
+    if (this.bulkDeleteReadTimer) return;
+    this.bulkDeleteReadTimer = setTimeout(() => {
+      this.bulkDeleteReadTimer = null;
+      // The chart draws the server's readings under the store's, and reads them again on this.
+      this.treatmentRevision++;
+      void this.performBackfillIfNeeded(true);
+    }, RealtimeStore.BULK_DELETE_READ_MS);
   }
 
   /** Handle system announcements */
@@ -1113,8 +1251,9 @@ export class RealtimeStore {
   }
 
   /**
-   * Reads the legacy fallbacks and applies them unless a read started later was applied first. A
-   * failed read applies nothing and holds back no other read. Never rejects.
+   * Reads the legacy fallbacks, and whether the reader may see trackers, and applies them unless a
+   * read started later was applied first. A failed read applies nothing and holds back no other
+   * read. Never rejects.
    */
   private async readLegacyFallbacks(): Promise<void> {
     const read = ++this.legacyFallbacksStarted;
@@ -1122,13 +1261,18 @@ export class RealtimeStore {
     try {
       found = await trackerLegacyFallbacksClient().getLegacyFallbacks();
     } catch (error) {
-      console.error("Failed to read legacy fallbacks:", error);
-      return;
+      if (!isRefusal(error)) {
+        console.error("Failed to read legacy fallbacks:", error);
+        if (this.trackerAccess === "pending") this.trackerAccess = "failed";
+        return;
+      }
+      found = { trackersWithheld: true };
     }
     if (read <= this.legacyFallbacksApplied) return;
     this.legacyFallbacksApplied = read;
     this.legacyFallbacks = found.fallbacks ?? [];
     this.legacyCoverage = found.covered ?? [];
+    this.trackerAccess = found.trackersWithheld ? "withheld" : "allowed";
   }
 
   /** A connector sync writes device events in bursts; a pending refresh absorbs the burst. */
@@ -1267,13 +1411,22 @@ export class RealtimeStore {
     this.mergeServedActions()
   );
 
+  /** Whether a pushed notification may lack its actions, because the read that serves them failed. */
+  private actionsMissing = false;
+
+  private rereadMissingActions(): void {
+    if (this.actionsMissing) void this.refreshNotificationActions();
+  }
+
   private async mergeServedActions(): Promise<void> {
     let served: InAppNotificationDto[];
     try {
       served = await notificationsClient().getNotifications();
     } catch {
+      this.actionsMissing = true;
       return;
     }
+    this.actionsMissing = false;
     if (this.failed.notifications) {
       this.answerNotifications(served);
       return;
@@ -1367,7 +1520,25 @@ export class RealtimeStore {
     const de = this.deviceEvents.find((d) => d.id === treatmentId || d.legacyId === treatmentId);
     if (de) return { kind: "deviceEvent", data: de };
 
+    const injection = this.basalInjections.find(
+      (i) => i.id === treatmentId || i.legacyId === treatmentId
+    );
+    if (injection) return { kind: "basalInjection", data: injection };
+
     return undefined;
+  }
+
+  /**
+   * Whether {@link findCorrelatedEntries} can answer all of a record's group. A list may lack a part
+   * that is over a day old, since an edit of it drops it, and a part that a failed read missed.
+   */
+  holdsGroupOf({ data: { correlationId, mills = 0 } }: EntryRecord): boolean {
+    if (!correlationId) return true;
+    return (
+      mills > this.now - DAY_MS &&
+      !this.awaitsFirstRead(...ENTRY_LISTS) &&
+      !this.lacksRowsSince(mills - 1, ...ENTRY_LISTS)
+    );
   }
 
   /**
@@ -1398,6 +1569,10 @@ export class RealtimeStore {
     for (const de of this.deviceEvents) {
       if (de.correlationId === corrId && de.id !== record.data.id)
         results.push({ kind: "deviceEvent", data: de });
+    }
+    for (const i of this.basalInjections) {
+      if (i.correlationId === corrId && i.id !== record.data.id)
+        results.push({ kind: "basalInjection", data: i });
     }
     return results;
   }
@@ -1443,6 +1618,14 @@ export class RealtimeStore {
     if (this.legacyFallbacksRefreshTimer) {
       clearTimeout(this.legacyFallbacksRefreshTimer);
       this.legacyFallbacksRefreshTimer = null;
+    }
+    if (this.relayReadTimer) {
+      clearTimeout(this.relayReadTimer);
+      this.relayReadTimer = null;
+    }
+    if (this.bulkDeleteReadTimer) {
+      clearTimeout(this.bulkDeleteReadTimer);
+      this.bulkDeleteReadTimer = null;
     }
     this.clearGapRead();
     if (this.timeInterval) {
@@ -1669,6 +1852,14 @@ export class RealtimeStore {
     this.tickedAt = now;
   }
 
+  /** Reads what the live feed may have missed, the edit or the delete of any row included. */
+  private readMissed(): void {
+    this.loseFeed();
+    this.statusRevision++;
+    this.treatmentRevision++;
+    void this.performBackfillIfNeeded(true, true);
+  }
+
   private loseFeed(): void {
     for (const list of Object.values(this.lists)) list.loseFeed();
   }
@@ -1733,13 +1924,13 @@ export function tenantChartThresholds(): { readonly current: ChartThresholds | n
  * knowing which one it has.
  */
 export interface ClockGlucoseSource {
-  /** Null when there is no reading; a face must not present a stand-in as one. */
+  /** Null when there is no reading, or it has no value ({@link measuredMgdl}). */
   readonly currentBG: number | null;
   /** The side of the sensor's range glucose was past, so `currentBG` is a stand-in. */
   readonly outsideSensorRange?: SensorRangeSide;
   /** Null when nothing measures a change, so no rise or fall can be claimed. */
   readonly bgDelta: number | null;
-  /** Empty when the reading carried no direction. */
+  /** Empty when there is no reading, or it carried no direction. */
   readonly direction: string;
   /** Null when there is no reading, so age and staleness have nothing to measure. */
   readonly lastUpdated: number | null;
@@ -1754,18 +1945,13 @@ interface SummaryReads {
   changeOf(reading: Entry | null): number | null;
 }
 
-/**
- * The store's own `currentBG` falls back to 0 for the dashboard tiles, which cannot tell an absent
- * reading from a real one.
- */
 export function clockGlucoseSourceOf(
   store: Pick<RealtimeStore, "currentEntry" | "direction" | "demoMode">,
   reads?: SummaryReads
 ): ClockGlucoseSource {
-  const mgdlOf = (entry: Entry | null) => entry?.sgv ?? entry?.mgdl ?? null;
   return {
     get currentBG() {
-      return mgdlOf(store.currentEntry);
+      return measuredMgdl(store.currentEntry?.sgv ?? store.currentEntry?.mgdl);
     },
     get outsideSensorRange() {
       return rangeSideOf(store.currentEntry?.outsideSensorRange);
@@ -1774,7 +1960,7 @@ export function clockGlucoseSourceOf(
       return reads?.changeOf(store.currentEntry) ?? null;
     },
     get direction() {
-      return store.direction;
+      return this.currentBG === null ? "" : store.direction;
     },
     get lastUpdated() {
       return store.currentEntry?.mills ?? null;
@@ -1783,7 +1969,7 @@ export function clockGlucoseSourceOf(
       return store.demoMode;
     },
     get status() {
-      return reads?.statusOf(store.currentEntry);
+      return this.currentBG === null ? undefined : reads?.statusOf(store.currentEntry);
     },
   };
 }

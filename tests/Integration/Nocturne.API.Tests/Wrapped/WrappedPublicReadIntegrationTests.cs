@@ -122,6 +122,7 @@ public class WrappedPublicReadIntegrationTests(ApiIntegrationTestFixture fixture
         {
             read.StatusCode.Should().Be(HttpStatusCode.OK);
             var served = (await read.Content.ReadFromJsonAsync<WrappedPublicLink>())!;
+            served.Final.Should().BeTrue();
             served.Story!.TimeZone.Should().BeNull();
             served.Story.Slides.Single(s => s.Kind == WrappedSlideKind.Crew).Crew!.People.Should().BeEmpty();
         }

@@ -1,4 +1,6 @@
+using System.Text.Json;
 using System.Text.Json.Nodes;
+using Nocturne.API.Configuration;
 using Nocturne.API.Helpers;
 using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.Treatments;
@@ -39,6 +41,13 @@ public sealed class TreatmentSocketCollection(
 
     protected override Treatment Prepare(Treatment record) => processing.ProcessTreatment(record);
 
+    protected override void KeepSent(Treatment record, JsonElement sent) => UnreadDoseFields.KeepSent(record, sent);
+
+    protected override Task OnUnreadAsync(string? id, JsonElement sent) =>
+        id is null
+            ? treatments.RecordUnreadUploadAsync(sent, NightscoutJsonBody.Options)
+            : treatments.RecordUnreadChangeAsync(id, sent, NightscoutJsonBody.Options);
+
     /// <summary>
     /// Moves the treatment as <see cref="LegacyRetime"/> does on every path. A change that leaves no time
     /// is dated as <see cref="IDocumentProcessingService.ProcessTimestamp"/> dates it, as the v1 write does.
@@ -46,12 +55,19 @@ public sealed class TreatmentSocketCollection(
     protected override void Merge(
         Treatment record, IReadOnlyCollection<string> named, IReadOnlyCollection<string> unset, Action merge)
     {
+        record.IsSentAsChange = true;
         LegacyRetime.Change(record, [.. named, .. unset], merge, processing);
         processing.SanitizeNamed(record, named);
+        record.SettleEditedLength([.. named, .. unset]);
     }
 
+    protected override Task<string> CurrentIdAsync(string id, CancellationToken cancellationToken) =>
+        treatments.GetCurrentTreatmentIdAsync(id, cancellationToken);
+
+    /// <remarks>Its own app can take back an upload that reads show nothing of, being another source's copy.</remarks>
     protected override async Task<IReadOnlyList<Treatment>> GetAsync(string id, CancellationToken cancellationToken) =>
-        NoneOrOne(await treatments.GetTreatmentByIdAsync(id, cancellationToken));
+        NoneOrOne(await treatments.GetWholeTreatmentToEditAsync(id, cancellationToken)
+            ?? await treatments.GetUploadedTreatmentAsync(id, cancellationToken));
 
     protected override async Task<IReadOnlyList<Treatment>> CreateAsync(
         Treatment record, CancellationToken cancellationToken)
@@ -91,18 +107,26 @@ public sealed class TreatmentSocketCollection(
     protected override Task DeleteAsync(string id, CancellationToken cancellationToken) =>
         treatments.DeleteTreatmentAsync(id, cancellationToken);
 
+    protected override Task TakeBackAsync(string id, CancellationToken cancellationToken) =>
+        treatments.TakeBackTreatmentAsync(id, cancellationToken);
+
     protected override void SetId(Treatment record, string id) => record.Id = id;
 
     /// <summary>
-    /// The stored treatment the new one has the same <c>NSCLIENT_ID</c> as, or else the same fallback
+    /// The upload of its own app that the new one repeats, also where reads show another source's copy for it; else the
+    /// stored treatment the new one has the same <c>NSCLIENT_ID</c> as, or else the same fallback
     /// key; else a similar one, whose time takes the new one's; else nothing when a treatment the user
     /// deleted matches either way, as the user's delete blocks it.
     /// </summary>
     protected override async Task<IReadOnlyList<LegacySocketStored>?> DeduplicateAsync(
         Treatment record, JsonObject document, CancellationToken cancellationToken)
     {
-        if (record.Mills <= 0)
+        if (record.Mills <= 0 || !RepresentableInstant.Holds(record.Mills))
             return null;
+
+        if (TreatmentFallbackKey.OfTheApp(record, await treatments.GetUploadsAtAsync(record.Mills, cancellationToken))
+                .FirstOrDefault(stored => IsExactMatch(record, stored)) is { } own)
+            return [Matched(own)];
 
         var window = (await treatments.GetTreatmentsByRangeAsync(
                 record.Mills - SimilarWindowMills, record.Mills + SimilarWindowMills, cancellationToken))

@@ -8,7 +8,7 @@
   import { prefersReducedMotion } from "svelte/motion";
   import { replaceState } from "$app/navigation";
   import { page } from "$app/state";
-  import ChevronRight from "@lucide/svelte/icons/chevron-right";
+  import { DisclosureSummary } from "#lib/components/ui/disclosure/index.js";
   import Target from "@lucide/svelte/icons/target";
   import History from "@lucide/svelte/icons/history";
   import Plus from "@lucide/svelte/icons/plus";
@@ -373,16 +373,8 @@
             <p class="text-xs text-muted-foreground">
               {goalRule(goal)}. {declinedLine(goal, viewerId)}
             </p>
-            <details class="group pt-1">
-              <summary
-                class="flex w-fit cursor-pointer list-none items-center gap-1 rounded-sm text-xs text-muted-foreground outline-none focus-visible:ring-3 focus-visible:ring-ring/50 [&::-webkit-details-marker]:hidden"
-              >
-                <ChevronRight
-                  class="size-3.5 shrink-0 transition-transform group-open:rotate-90 motion-reduce:transition-none"
-                  aria-hidden="true"
-                />
-                Record
-              </summary>
+            <details class="pt-1">
+              <DisclosureSummary size="xs">Record</DisclosureSummary>
               <div class="pt-2"><GoalRecord goals={[goal]} {viewerId} /></div>
             </details>
           </li>

@@ -303,6 +303,25 @@ public class DeviceReadingsTests
     }
 
     [Fact]
+    public void APumpStatusWithNoIob_DoesNotHideAnOlderIob()
+    {
+        Assert.Equal(1.1, IobAt([ApsIob(-5, null, 1.1)], [PumpIob(-1, null)]));
+        Assert.Null(IobAt([], [PumpIob(-1, null)]));
+    }
+
+    [Fact]
+    public void AnIob_HoldsForThirtyMinutesAfterItsStatus_HoweverOldTheIobWasThen()
+    {
+        var readings = new DeviceReadings([ApsIob(0, -5, 1.1)], []);
+
+        var until = readings.At(Now, live: false).Iob!.Value.IobHoldsUntil;
+
+        Assert.Equal(Now + 30 * Minute, until);
+        Assert.NotNull(readings.At(until, live: false).Iob);
+        Assert.Null(readings.At(until + 1, live: false).Iob);
+    }
+
+    [Fact]
     public void APumpReportingOnlyBolusIob_CountsItAsItsTotal()
     {
         var device = Of(pump: [SeriesPoints.Pump(At(-2), null, 0.4)]).At(Now, live: false);

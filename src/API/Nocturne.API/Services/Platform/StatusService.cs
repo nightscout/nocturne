@@ -499,7 +499,9 @@ public class StatusService : IStatusService
         try
         {
             var rules = await _alertRepository.GetEnabledRulesAsync(ct);
-            return (_thresholdClassifier.ResolveThresholds(rules), false);
+            // A Nightscout client keeps these settings after it reads them, and the target in effect changes with the hour.
+            return (await _thresholdClassifier.ResolveThresholdsAsync(
+                rules, targets: null, _time.GetUtcNow().UtcDateTime, ct), false);
         }
         catch (Exception ex) when (StoreFailure.Is(ex))
         {
@@ -572,7 +574,7 @@ public class StatusService : IStatusService
                 Authorization = GetAuthorizationInfo(),
                 Permissions = GetApiPermissions(),
                 UptimeMs = (long)(_time.GetUtcNow().UtcDateTime - ProcessStartUtc).TotalMilliseconds,
-                Collections = GetAvailableCollections(),
+                Collections = [.. LegacyStorageReadScopes.Collections],
                 ApiVersions = GetSupportedApiVersions(),
             },
         };
@@ -773,23 +775,6 @@ public class StatusService : IStatusService
             ["settings:read"] = true,
             ["settings:write"] = false,
             ["admin"] = false,
-        };
-    }
-
-    /// <summary>
-    /// Get list of available API collections
-    /// </summary>
-    private static List<string> GetAvailableCollections()
-    {
-        return new List<string>
-        {
-            "entries",
-            "treatments",
-            "profile",
-            "devicestatus",
-            "food",
-            "settings",
-            "activity",
         };
     }
 

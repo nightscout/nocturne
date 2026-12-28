@@ -24,7 +24,20 @@ public interface ITreatmentFoodService
     );
 
     /// <summary>
-    /// Add a new food breakdown entry.
+    /// Works out the food entry of a carb intake that <paramref name="values"/> describe, without storing it. Carbs are
+    /// counted from the portions of a catalog food, or the portions from the carbs, as
+    /// <see cref="CarbIntakeFoodValues.InputMode"/> says. A value left out is taken from <paramref name="existing"/>.
+    /// Null when the food is not in the catalog, or the values give no carbs or no portion to store.
+    /// </summary>
+    Task<TreatmentFood?> BuildEntryAsync(
+        Guid carbIntakeId,
+        CarbIntakeFoodValues values,
+        TreatmentFood? existing,
+        CancellationToken cancellationToken = default
+    );
+
+    /// <summary>
+    /// Add a food breakdown entry, or return the entry of the same carb intake that has its id already.
     /// </summary>
     Task<TreatmentFood> AddAsync(
         TreatmentFood entry,
@@ -33,6 +46,13 @@ public interface ITreatmentFoodService
 
     /// <summary>Adds food breakdown entries in one write.</summary>
     Task AddManyAsync(
+        IReadOnlyCollection<TreatmentFood> entries,
+        CancellationToken cancellationToken = default
+    );
+
+    /// <inheritdoc cref="Nocturne.Core.Contracts.Repositories.ITreatmentFoodRepository.ReplaceForCarbIntakesAsync"/>
+    Task ReplaceForCarbIntakesAsync(
+        IReadOnlyCollection<Guid> carbIntakeIds,
         IReadOnlyCollection<TreatmentFood> entries,
         CancellationToken cancellationToken = default
     );

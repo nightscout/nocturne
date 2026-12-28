@@ -38,7 +38,7 @@ public class TreatmentWriteBackUpstreamTests
             WriteBackBatchSize = 50,
         });
         return new NightscoutTreatmentWriteBackSink(
-            new HttpClient(upstream), loader.Object, new NightscoutCircuitBreaker(TimeProvider.System), Mock.Of<ITenantAccessor>(), Mock.Of<IWriteBackSentRecords>(),
+            new HttpClient(upstream), loader.Object, new NightscoutCircuitBreaker(TimeProvider.System), Mock.Of<ITenantAccessor>(), SentRecords.None,
             NullLogger<NightscoutTreatmentWriteBackSink>.Instance);
     }
 
@@ -93,8 +93,16 @@ public class TreatmentWriteBackUpstreamTests
         var upstream = new FakeNightscoutTreatments(version);
         var held = new JsonObject
         {
-            ["_id"] = key, ["eventType"] = "Correction Bolus", ["insulin"] = 1, ["created_at"] = At, ["madeUp"] = new JsonArray(1, "b"),
-            ["changed"] = "old", ["insulinInjections"] = "[1]", ["icfg"] = new JsonObject { ["insulinEndTime"] = 1 }, ["isSMB"] = true,
+            ["_id"] = key,
+            ["eventType"] = "Correction Bolus",
+            ["insulin"] = 1,
+            ["created_at"] = At,
+            ["madeUp"] = new JsonArray(1, "b"),
+            ["boluscalc"] = new JsonObject { ["cob"] = 4 },
+            ["changed"] = "old",
+            ["insulinInjections"] = "[1]",
+            ["icfg"] = new JsonObject { ["insulinEndTime"] = 1 },
+            ["isSMB"] = true,
         };
         if (heldUnderIdentifier)
             held["identifier"] = key;
@@ -107,6 +115,7 @@ public class TreatmentWriteBackUpstreamTests
         var document = upstream.Documents.Should().ContainSingle().Subject.Document;
         ((double)document["insulin"]!).Should().Be(2);
         document["madeUp"]!.ToJsonString().Should().Be("""[1,"b"]""");
+        document["boluscalc"]!.ToJsonString().Should().Be("""{"cob":4}""");
         ((string?)document["changed"]).Should().Be("new");
         document.Select(p => p.Key).Should().NotContain(["insulinInjections", "icfg", "isSMB"]);
     }
@@ -124,8 +133,12 @@ public class TreatmentWriteBackUpstreamTests
         var upstream = new FakeNightscoutTreatments(version);
         await EarlierPostAsync(upstream, new JsonObject
         {
-            ["_id"] = RecordPrefix, ["identifier"] = sentUnderPrefix ? RecordPrefix : RecordUuid,
-            ["eventType"] = "Temp Basal", ["duration"] = 30, ["absolute"] = 0.5, ["created_at"] = At,
+            ["_id"] = RecordPrefix,
+            ["identifier"] = sentUnderPrefix ? RecordPrefix : RecordUuid,
+            ["eventType"] = "Temp Basal",
+            ["duration"] = 30,
+            ["absolute"] = 0.5,
+            ["created_at"] = At,
         });
 
         await Sink(upstream).OnUpdatedAsync(TempBasal("carelink_autobasal_1788249600000", rate: 0.8));
@@ -263,7 +276,10 @@ public class TreatmentWriteBackUpstreamTests
         {
             (await client.PutAsJsonAsync("https://nightscout.example.com/api/v1/treatments", new JsonObject
             {
-                ["_id"] = MongoObjectId.Coerce(key), ["eventType"] = "Correction Bolus", ["insulin"] = 2.0, ["created_at"] = At,
+                ["_id"] = MongoObjectId.Coerce(key),
+                ["eventType"] = "Correction Bolus",
+                ["insulin"] = 2.0,
+                ["created_at"] = At,
             })).IsSuccessStatusCode.Should().BeTrue();
         }
 
@@ -307,7 +323,11 @@ public class TreatmentWriteBackUpstreamTests
         var field = tempBasal ? "absolute" : "insulin";
         await EarlierPostAsync(upstream, new JsonObject
         {
-            ["_id"] = sentUnder, ["identifier"] = sentUnder, ["eventType"] = eventType, [field] = 1.0, ["created_at"] = At,
+            ["_id"] = sentUnder,
+            ["identifier"] = sentUnder,
+            ["eventType"] = eventType,
+            [field] = 1.0,
+            ["created_at"] = At,
         });
 
         var edit = tempBasal ? TempBasal(legacyId, rate: 2) : Edited(legacyId, insulin: 2);
@@ -355,7 +375,11 @@ public class TreatmentWriteBackUpstreamTests
         var upstream = new FakeNightscoutTreatments(version);
         upstream.Seed(new JsonObject
         {
-            ["_id"] = key, ["identifier"] = aapsIdentifier, ["eventType"] = "Correction Bolus", ["insulin"] = 1.0, ["created_at"] = At,
+            ["_id"] = key,
+            ["identifier"] = aapsIdentifier,
+            ["eventType"] = "Correction Bolus",
+            ["insulin"] = 1.0,
+            ["created_at"] = At,
         }, asObjectId: true);
 
         await Sink(upstream).OnUpdatedAsync(Edited(key, insulin: 2));
@@ -467,7 +491,11 @@ public class TreatmentWriteBackUpstreamTests
         {
             (await client.PutAsJsonAsync("https://nightscout.example.com/api/v1/treatments", new JsonObject
             {
-                ["_id"] = RecordUuid, ["identifier"] = RecordUuid, ["eventType"] = "Correction Bolus", ["insulin"] = 1.0, ["created_at"] = At,
+                ["_id"] = RecordUuid,
+                ["identifier"] = RecordUuid,
+                ["eventType"] = "Correction Bolus",
+                ["insulin"] = 1.0,
+                ["created_at"] = At,
             })).IsSuccessStatusCode.Should().Be(version == "15.0.8");
         }
 

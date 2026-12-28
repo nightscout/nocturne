@@ -1,8 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Net.Sockets;
-using System.Security.Cryptography;
-using System.Text;
 using Microsoft.AspNetCore.Connections;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -209,13 +207,11 @@ public class ApiIntegrationTestFixture : IAsyncLifetime
     {
         var n = Interlocked.Increment(ref _clientAddressCount);
         var address = new IPAddress([10, (byte)(n >> 16), (byte)(n >> 8), (byte)n]).ToString();
-        var signature = Convert.ToHexStringLower(
-            HMACSHA256.HashData(Encoding.UTF8.GetBytes(InstanceKey), Encoding.UTF8.GetBytes(address)));
 
         client.DefaultRequestHeaders.Remove(ServiceNames.Headers.ClientIp);
         client.DefaultRequestHeaders.Remove(ServiceNames.Headers.ClientIpSignature);
         client.DefaultRequestHeaders.Add(ServiceNames.Headers.ClientIp, address);
-        client.DefaultRequestHeaders.Add(ServiceNames.Headers.ClientIpSignature, signature);
+        client.DefaultRequestHeaders.Add(ServiceNames.Headers.ClientIpSignature, ClientAddressSignature.Of(address, InstanceKey));
     }
 
     /// <summary>How many ports <see cref="InitializeAsync"/> tries before it gives up.</summary>
@@ -425,10 +421,12 @@ public class ApiIntegrationTestFixture : IAsyncLifetime
         "alert_condition_timers",
         "alert_condition_not_true",
         "alert_tracker_state",
+        "alert_hold_backs",
         "alert_evaluated_readings",
         "alert_rules",
         "dnd_windows",
         "tenant_alert_settings",
+        "relay_notice_deliveries",
         "tracker_instances",
         "tracker_presets",
         "tracker_definitions",
@@ -438,6 +436,7 @@ public class ApiIntegrationTestFixture : IAsyncLifetime
         "ui_settings",
         "myfitnesspal_matching_settings",
         "exercise_adjustment_settings",
+        "glucose_processing_settings",
         "sample_data_timelines",
         "foods",
         // The v4 records the legacy entries, treatments and profile endpoints decompose into.
@@ -451,8 +450,10 @@ public class ApiIntegrationTestFixture : IAsyncLifetime
         "temp_basals",
         "basal_injections",
         "site_placements",
+        "aid_configurations",
         "notes",
         "rejected_uploads",
+        "connector_unread_records",
         "report_specs",
         "goal_events",
         "goals",
@@ -479,6 +480,7 @@ public class ApiIntegrationTestFixture : IAsyncLifetime
         "devices",
         // The insulins a test sets give a later test's insulin on board an action time it never set.
         "patient_insulins",
+        "patient_records",
         // The records the legacy activity endpoint decomposes into, besides state_spans.
         "heart_rates",
         "step_counts",

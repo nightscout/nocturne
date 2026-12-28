@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.Profiles;
 using Nocturne.Core.Models;
@@ -17,17 +18,20 @@ namespace Nocturne.API.Services.Legacy.Socket;
 /// <c>dbUpdate</c> merges into what it read and writes the whole document back.
 /// </remarks>
 public sealed class ProfileSocketCollection(
-    IProfileProjectionService profiles, IProfileWriteService writes, IDocumentProcessingService processing)
+    IProfileProjectionService profiles, IProfileWriteService writes, IDocumentProcessingService processing,
+    TimeProvider timeProvider)
     : LegacySocketCollection<Profile>
 {
     /// <summary>More profile documents than an instance keeps, so every stored one is compared.</summary>
     private const int AllProfiles = 10_000;
 
-    public override string Name => "profile";
+    public override string Name => LegacySocketConditions.Profile;
 
     protected override Profile Prepare(Profile record)
     {
         processing.PurifyDocument(record);
+        if (string.IsNullOrEmpty(record.CreatedAt) && RepresentableInstant.Holds(record.Date ?? 0))
+            record.FillCreatedAt(timeProvider.GetUtcNow().UtcDateTime);
         return record;
     }
 
@@ -72,9 +76,10 @@ public sealed class ProfileSocketCollection(
         if (nsClientId is null && string.IsNullOrEmpty(record.StartDate))
             return null;
 
+        var startDate = RecordTime.FitUploaded(record.StartDate, ColumnLengths.TherapySettings.StartDate);
         var stored = await profiles.GetStoredProfilesAsync(AllProfiles, ct: cancellationToken);
         return stored.FirstOrDefault(candidate => nsClientId is null
-            ? candidate.StartDate == record.StartDate
+            ? candidate.StartDate == startDate
             : NsClientIdOf(candidate) == nsClientId)?.Id;
     }
 

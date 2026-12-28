@@ -45,11 +45,7 @@
         <CardTitle>Tracker definitions</CardTitle>
         <CardDescription>Reusable tracker templates with notification thresholds</CardDescription>
       </div>
-      <Button
-        size="touch"
-        class="w-full @md:w-auto"
-        href={resolve("/(authenticated)/trackers/new")}
-      >
+      <Button class="w-full @md:w-auto" href={resolve("/(authenticated)/trackers/new")}>
         <Plus class="h-4 w-4 mr-2" />
         New tracker
       </Button>
@@ -79,6 +75,12 @@
                     {#if def.isFavorite}
                       <Badge variant="secondary">★ Favorite</Badge>
                     {/if}
+                    {#if
+                      def.lowReservoirAlertIsOff ||
+                      def.notificationThresholds?.some((t) => t.alertIsOff)
+                    }
+                      <Badge variant="warning">Alert off</Badge>
+                    {/if}
                   </div>
                   <div class="text-sm text-muted-foreground">
                     {trackerCategoryLabel(def.category ?? TrackerCategory.Consumable)}
@@ -94,7 +96,7 @@
               <div class="flex items-center gap-2">
                 <Button
                   variant="outline"
-                  size="touch-sm"
+                  size="sm"
                   class="flex-1 @md:flex-none"
                   onclick={() => openStartDialog(def)}
                 >
@@ -103,7 +105,7 @@
                 </Button>
                 <Button
                   variant="ghost"
-                  size="icon-touch"
+                  size="icon"
                   onclick={() => openEditDefinition(def)}
                   aria-label="Edit {def.name}"
                   data-testid="tracker-definition-edit"
@@ -112,7 +114,7 @@
                 </Button>
                 <Button
                   variant="ghost"
-                  size="icon-touch"
+                  size="icon"
                   onclick={() => openDeleteDefinitionDialog(def.id!)}
                   aria-label="Delete {def.name}"
                 >

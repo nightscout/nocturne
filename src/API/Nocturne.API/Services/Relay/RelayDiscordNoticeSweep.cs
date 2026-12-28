@@ -154,6 +154,7 @@ public sealed class RelayDiscordNoticeSweep(
     /// <param name="Carried">Whether the server is on the relay and the relay offers Discord.</param>
     /// <param name="Relayed">Whether the bot sends Discord through the relay.</param>
     /// <param name="RelayLinks">The accounts the relay links, or null before the relay said.</param>
+    /// <param name="Now">The time of the sweep, against which the settling time of a notice is measured.</param>
     private sealed record Sweep(bool Carried, bool Relayed, IReadOnlySet<string>? RelayLinks, DateTimeOffset Now);
 
     /// <summary>Archives the tenant's notices that no longer hold, and adds to <paramref name="kept"/> those that stay.</summary>

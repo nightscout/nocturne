@@ -67,6 +67,7 @@ vi.mock("#lib/api/generated/tenantSettings.generated.remote.js", () => ({
   getPatientRelationship: () => remoteQuery(() => state.relationship),
 }));
 
+import { tryToLeave } from "#lib/test-stubs/app-navigation.js";
 import AboutPage from "./+page.svelte";
 
 beforeEach(() => {
@@ -93,6 +94,17 @@ describe("About the patient", () => {
     await expect
       .element(page.getByTestId("about-intro"))
       .toMatchTextContent(/Everything here is optional/);
+  });
+
+  it("asks before it loses a change", async () => {
+    await render(AboutPage);
+    await expect.element(page.getByLabelText("Preferred Name")).toHaveValue("Sam");
+    expect(tryToLeave("/setup")).toBe(false);
+
+    await page.getByLabelText("Preferred Name").fill("Alex");
+    expect(tryToLeave("/setup")).toBe(true);
+    await page.getByRole("alertdialog").getByRole("button", { name: "Stay" }).click();
+    await expect.element(page.getByLabelText("Preferred Name")).toHaveValue("Alex");
   });
 
   it("saves without a diabetes type and returns to the hub", async () => {

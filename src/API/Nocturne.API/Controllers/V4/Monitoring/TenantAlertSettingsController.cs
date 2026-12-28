@@ -1,8 +1,10 @@
+using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using OpenApi.Remote.Attributes;
 using Nocturne.API.Attributes;
 using Nocturne.API.Controllers.V4.Base;
+using Nocturne.API.Extensions;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
@@ -58,23 +60,34 @@ public class TenantAlertSettingsController : ControllerBase
     }
 
     /// <summary>
-    /// The channels an alert goes to when a channel on Nocturne Relay cannot deliver it. The
-    /// in-app notifications of the site's owners get it as well, whatever is set.
+    /// The channels an alert goes to when a chat channel cannot deliver it. The
+    /// in-app notifications of the site's owners get it as well, whatever is set. Where each channel
+    /// sends is given only to a caller who may change them.
     /// </summary>
     [HttpGet("relay-fallback")]
     [RequireScope(Scope.AlertsRead)]
     [RemoteQuery]
     [ProducesResponseType(typeof(RelayFallbackChannelsResponse), StatusCodes.Status200OK)]
-    public async Task<ActionResult<RelayFallbackChannelsResponse>> GetRelayFallback(CancellationToken ct) =>
-        Ok(new RelayFallbackChannelsResponse
+    public async Task<ActionResult<RelayFallbackChannelsResponse>> GetRelayFallback(CancellationToken ct)
+    {
+        var mayEdit = HttpContext?.HasScope(Scope.AlertsReadWrite) == true;
+        return Ok(new RelayFallbackChannelsResponse
         {
-            Channels = [.. (await _fallbackChannels.ReadAsync(ct)).Select(RelayFallbackChannelDto.From)],
+            Channels =
+            [
+                .. (await _fallbackChannels.ReadAsync(ct)).Select(c => new RelayFallbackChannelResponse
+                {
+                    ChannelType = c.ChannelType,
+                    Destination = mayEdit ? c.Destination : null,
+                }),
+            ],
             AllowedChannelTypes = [.. RelayFallbackChannel.Allowed],
             ThroughWebAppChannelTypes = [.. RelayFallbackChannel.Allowed.Where(ChatBotProvider.SupportedChannelTypes.Contains)],
         });
+    }
 
     /// <summary>
-    /// Replace the channels an alert goes to when a channel on Nocturne Relay cannot deliver it. An
+    /// Replace the channels an alert goes to when a chat channel cannot deliver it. An
     /// in-app channel names a member of the site.
     /// </summary>
     [HttpPut("relay-fallback")]
@@ -237,21 +250,31 @@ public class RelayFallbackChannelDto
 
     /// <summary>A member's subject id for <c>in_app</c>, a URL for a webhook, an email address, or a chat channel.</summary>
     public string Destination { get; set; } = string.Empty;
+}
 
-    internal static RelayFallbackChannelDto From(RelayFallbackChannel channel) =>
-        new() { ChannelType = channel.ChannelType, Destination = channel.Destination };
+public class RelayFallbackChannelResponse
+{
+    public ChannelType ChannelType { get; set; }
+
+    /// <summary>
+    /// The address as <see cref="RelayFallbackChannelDto.Destination"/> takes it. Absent, not empty,
+    /// for a caller who may not edit alert rules, as on a rule's channels
+    /// (<see cref="AlertRuleResponses.ChannelFor"/>).
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Destination { get; set; }
 }
 
 public class RelayFallbackChannelsResponse
 {
-    public List<RelayFallbackChannelDto> Channels { get; set; } = [];
+    public List<RelayFallbackChannelResponse> Channels { get; set; } = [];
 
     /// <summary>The kinds of channel a fallback may use.</summary>
     public List<ChannelType> AllowedChannelTypes { get; set; } = [];
 
     /// <summary>
-    /// The allowed kinds this server sends through its web app, which may fail together with a
-    /// send through the relay.
+    /// The allowed kinds this server sends through its web app, which may fail together with the
+    /// chat channel the alert falls back from.
     /// </summary>
     public List<ChannelType> ThroughWebAppChannelTypes { get; set; } = [];
 }

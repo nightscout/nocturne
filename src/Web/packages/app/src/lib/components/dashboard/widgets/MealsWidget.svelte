@@ -6,6 +6,7 @@
   import { plural } from "#lib/utils/plural.js";
   import {
     EmptyState,
+    NotAvailable,
     ReadFailed,
     ReadGapNote,
     ReadPending,
@@ -58,6 +59,8 @@
         {/each}
       </div>
     </div>
+  {:else if realtimeStore.readRefused("carbIntakes")}
+    <NotAvailable />
   {:else if realtimeStore.readFailed("carbIntakes")}
     <ReadFailed compact message="Could not load the recent meals." />
   {:else if realtimeStore.awaitsFirstRead("carbIntakes")}

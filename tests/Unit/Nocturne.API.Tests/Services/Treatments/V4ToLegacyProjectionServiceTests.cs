@@ -560,6 +560,7 @@ public class V4ToLegacyProjectionServiceTests
 
         var result = (await _service.GetProjectedTreatmentsModifiedSinceAsync(CursorMills, 100)).ToList();
 
+        result.RemoveAll(t => t.IsValid == false && t.Id == carbId.ToString()).Should().Be(1, "a client may hold the carbs apart");
         result.Should().ContainSingle();
         result[0].EventType.Should().Be(TreatmentTypes.MealBolus);
         result[0].Id.Should().Be(bolusId.ToString());
@@ -598,8 +599,8 @@ public class V4ToLegacyProjectionServiceTests
 
         var result = (await _service.GetProjectedTreatmentsModifiedSinceAsync(CursorMills, 100)).ToList();
 
-        result.Should().ContainSingle();
-        result[0].SrvModified.Should().Be(new DateTimeOffset(newest, TimeSpan.Zero).ToUnixTimeMilliseconds());
+        result.Where(t => t.IsValid != false).Should().ContainSingle();
+        result.Select(t => t.SrvModified).Should().AllBeEquivalentTo(new DateTimeOffset(newest, TimeSpan.Zero).ToUnixTimeMilliseconds());
     }
 
     [Fact]
@@ -1117,10 +1118,34 @@ public class V4ToLegacyProjectionServiceTests
 
         var delivered = await WalkHistoryAsync(limit: 3, mealCarbIntakeId: carb.Id);
 
-        delivered.Should().BeEquivalentTo(new[]
+        delivered.Distinct().Should().BeEquivalentTo(new[]
         {
             bolus.Id, carb.Id, notes[0].Id, notes[1].Id, notes[2].Id,
         });
+    }
+
+    [Fact]
+    public async Task GetProjectedTreatmentsModifiedSince_NoteNewerThanThePage_DoesNotMoveTheCursorPastTheDosesLeft()
+    {
+        const string key = "65f000000000000000000c01";
+        BolusEntity[] doses = [Bolus(Cursor, null), Bolus(Cursor, null), Bolus(Cursor, null)];
+        doses[0].LegacyId = key;
+        var note = new NoteEntity
+        {
+            Id = Guid.CreateVersion7(), TenantId = TenantId, Timestamp = Cursor, Text = "edited since", LegacyId = key,
+        };
+        await AddModifiedAsync(
+            (doses[0], Cursor.AddMinutes(1)),
+            (doses[1], Cursor.AddMinutes(2)),
+            (doses[2], Cursor.AddMinutes(3)),
+            (note, Cursor.AddMinutes(5)));
+
+        var first = (await _service.GetProjectedTreatmentsModifiedSinceAsync(CursorMills, 2)).ToList();
+        var resumed = first.Max(t => t.SrvModified!.Value);
+        var next = (await _service.GetProjectedTreatmentsModifiedSinceAsync(resumed, 2)).ToList();
+
+        first.Select(t => t.Id).Should().BeEquivalentTo(doses[..2].Select(d => d.Id.ToString()));
+        next.Should().Contain(t => t.Id == doses[2].Id.ToString());
     }
 
     [Fact]
@@ -1152,7 +1177,7 @@ public class V4ToLegacyProjectionServiceTests
 
         var firstPage = (await _service.GetProjectedTreatmentsModifiedSinceAsync(CursorMills, 3)).ToList();
 
-        firstPage.Should().HaveCount(2);
+        firstPage.Where(t => t.IsValid != false).Should().HaveCount(2);
         firstPage.Should().ContainSingle(t => t.EventType == TreatmentTypes.MealBolus)
             .Which.Id.Should().Be(bolus.Id.ToString());
 
@@ -1269,7 +1294,7 @@ public class V4ToLegacyProjectionServiceTests
             if (treatments.Count == 0)
                 break;
 
-            foreach (var treatment in treatments)
+            foreach (var treatment in treatments.Where(t => t.IsValid != false))
             {
                 delivered.Add(Guid.Parse(treatment.Id!));
                 if (treatment.EventType == TreatmentTypes.MealBolus && mealCarbIntakeId.HasValue)
@@ -1327,8 +1352,15 @@ public class V4ToLegacyProjectionServiceTests
         _bolusRepo.Setup(r => r.CountAsync(from, to, null, null, It.IsAny<CancellationToken>())).ReturnsAsync(1);
         _bgCheckRepo.Setup(r => r.CountAsync(from, to, null, null, It.IsAny<CancellationToken>())).ReturnsAsync(4);
         _deviceEventRepo.Setup(r => r.CountAsync(from, to, null, null, It.IsAny<CancellationToken>())).ReturnsAsync(8);
-        _tempBasalRepo.Setup(r => r.CountAsync(from, to, null, null, It.IsAny<CancellationToken>())).ReturnsAsync(16);
-        _bolusCalcRepo.Setup(r => r.CountAsync(from, to, null, null, It.IsAny<CancellationToken>())).ReturnsAsync(32);
+        _dbContext.TempBasals.AddRange(Enumerable.Range(0, 16).Select(i => new TempBasalEntity
+        {
+            Id = Guid.CreateVersion7(), TenantId = TenantId, Timestamp = from.AddMinutes(i), Origin = nameof(TempBasalOrigin.ExtendedBolus),
+            CorrelationId = Guid.CreateVersion7(), ExtendedBolusRate = i % 2 == 0 ? 1 : null,
+        }));
+        _dbContext.BolusCalculations.AddRange(Enumerable.Range(0, 32).Select(i => new BolusCalculationEntity
+        {
+            Id = Guid.CreateVersion7(), TenantId = TenantId, Timestamp = from.AddMinutes(i), CorrelationId = Guid.CreateVersion7(),
+        }));
         _dbContext.CarbIntakes.AddRange(Enumerable.Range(0, 2).Select(i => CarbIntake(from.AddMinutes(i), null)));
         _dbContext.ProfileActivations.AddRange(
             Enumerable.Range(0, 64).Select(i => Activation($"ps-{i}", from.AddMinutes(i)))
@@ -1529,13 +1561,17 @@ public class V4ToLegacyProjectionServiceTests
 
     /// <summary>Only the id a group is served under reaches its primary; the primary's own id is itself.</summary>
     [Fact]
-    public async Task GetServedPrimaryIds_ReachesThePrimaryFromTheGroupsIdentityOnly()
+    public async Task GetServedGroups_ReachesThePrimaryFromTheGroupsIdentityOnly()
     {
         var (relay, device) = await SeedRelayLedGroupAsync();
 
-        (await _service.GetServedPrimaryIdsAsync([new Bolus { Id = relay.Id }, new Bolus { Id = device.Id }]))
-            .Should().Equal(new Dictionary<Guid, Guid> { [relay.Id] = device.Id });
-        (await _service.GetServedPrimaryIdsAsync([new SensorGlucose { Id = relay.Id }]))
+        var groups = await _service.GetServedGroupsAsync([new Bolus { Id = relay.Id }, new Bolus { Id = device.Id }]);
+
+        groups.Keys.Should().BeEquivalentTo([relay.Id, device.Id]);
+        groups[relay.Id].ReachedFrom(relay.Id).Should().Be(device.Id);
+        groups[device.Id].ReachedFrom(device.Id).Should().BeNull();
+        groups[device.Id].Copies.ServedId.Should().Be(relay.Id.ToString());
+        (await _service.GetServedGroupsAsync([new SensorGlucose { Id = relay.Id }]))
             .Should().BeEmpty("a reading is not a treatment");
     }
 

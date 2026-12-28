@@ -395,7 +395,7 @@ public class OAuthTokenServiceTests : IDisposable
             testCode, TestCodeVerifier, TestRedirectUri, TestClientId);
 
         Assert.False(result.Success);
-        Assert.Equal("invalid_grant", result.Error);
+        Assert.Equal(OAuthErrorCode.InvalidGrant, result.Error);
         Assert.Empty(await db.OAuthGrants.AsNoTracking().ToListAsync());
     }
 
@@ -450,7 +450,7 @@ public class OAuthTokenServiceTests : IDisposable
         // Assert — unknown, expired and already-used share one invalid_grant message per
         // RFC 6749 Section 5.2, so the response reveals nothing about which codes exist.
         Assert.False(result.Success);
-        Assert.Equal("invalid_grant", result.Error);
+        Assert.Equal(OAuthErrorCode.InvalidGrant, result.Error);
         Assert.Equal("Authorization code is invalid.", result.ErrorDescription);
 
         // An expired code was never redeemed, so there is nothing to revoke.
@@ -489,7 +489,7 @@ public class OAuthTokenServiceTests : IDisposable
 
         // Assert
         Assert.False(result.Success);
-        Assert.Equal("invalid_grant", result.Error);
+        Assert.Equal(OAuthErrorCode.InvalidGrant, result.Error);
         Assert.Equal("Authorization code is invalid.", result.ErrorDescription);
 
         // A replayed code means the tokens from the first redemption are suspect
@@ -583,7 +583,7 @@ public class OAuthTokenServiceTests : IDisposable
 
         // Assert
         Assert.False(result.Success);
-        Assert.Equal("invalid_grant", result.Error);
+        Assert.Equal(OAuthErrorCode.InvalidGrant, result.Error);
         Assert.Contains("PKCE", result.ErrorDescription, StringComparison.OrdinalIgnoreCase);
     }
 
@@ -613,7 +613,7 @@ public class OAuthTokenServiceTests : IDisposable
 
         // Assert
         Assert.False(result.Success);
-        Assert.Equal("invalid_grant", result.Error);
+        Assert.Equal(OAuthErrorCode.InvalidGrant, result.Error);
         Assert.Contains("Redirect URI", result.ErrorDescription, StringComparison.OrdinalIgnoreCase);
     }
 
@@ -643,7 +643,7 @@ public class OAuthTokenServiceTests : IDisposable
 
         // Assert
         Assert.False(result.Success);
-        Assert.Equal("invalid_grant", result.Error);
+        Assert.Equal(OAuthErrorCode.InvalidGrant, result.Error);
         Assert.Contains("Client ID", result.ErrorDescription, StringComparison.OrdinalIgnoreCase);
     }
 
@@ -776,7 +776,7 @@ public class OAuthTokenServiceTests : IDisposable
 
         // Assert
         Assert.False(result.Success);
-        Assert.Equal("invalid_grant", result.Error);
+        Assert.Equal(OAuthErrorCode.InvalidGrant, result.Error);
         Assert.Contains("expired", result.ErrorDescription, StringComparison.OrdinalIgnoreCase);
     }
 
@@ -806,7 +806,7 @@ public class OAuthTokenServiceTests : IDisposable
 
         // Assert
         Assert.False(result.Success);
-        Assert.Equal("invalid_grant", result.Error);
+        Assert.Equal(OAuthErrorCode.InvalidGrant, result.Error);
         Assert.Contains("revoked", result.ErrorDescription, StringComparison.OrdinalIgnoreCase);
 
         // Grant should NOT have been fully revoked (no reuse detection since no ReplacedById)
@@ -945,7 +945,7 @@ public class OAuthTokenServiceTests : IDisposable
                 .ExecuteUpdate(u => u.SetProperty(t => t.RevokedAt, DateTime.UtcNow)));
 
         Assert.False(result.Success);
-        Assert.Equal("invalid_grant", result.Error);
+        Assert.Equal(OAuthErrorCode.InvalidGrant, result.Error);
         _mockGrantService.Verify(g => g.RevokeGrantAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
         VerifyMintedHistoryLimit(false, Times.Never());
         using var verifyDb = CreateDbContext();
@@ -1008,7 +1008,7 @@ public class OAuthTokenServiceTests : IDisposable
         var result = await CreateService(db).RefreshAccessTokenAsync(RotatedToken, TestClientId);
 
         Assert.False(result.Success);
-        Assert.Equal("invalid_grant", result.Error);
+        Assert.Equal(OAuthErrorCode.InvalidGrant, result.Error);
         _mockGrantService.Verify(g => g.RevokeGrantAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
         using var verifyDb = CreateDbContext();
         Assert.False(await verifyDb.OAuthRefreshTokens.AnyAsync(t => t.RevokedAt == null));
@@ -1120,7 +1120,7 @@ public class OAuthTokenServiceTests : IDisposable
         var replay = await RefreshAsync(presented);
 
         Assert.False(replay.Success);
-        Assert.Equal("invalid_grant", replay.Error);
+        Assert.Equal(OAuthErrorCode.InvalidGrant, replay.Error);
         VerifyGrantRevoked(Times.Once());
     }
 
@@ -1259,7 +1259,7 @@ public class OAuthTokenServiceTests : IDisposable
 
         // Assert
         Assert.False(result.Success);
-        Assert.Equal("invalid_grant", result.Error);
+        Assert.Equal(OAuthErrorCode.InvalidGrant, result.Error);
         Assert.Contains("revoked", result.ErrorDescription, StringComparison.OrdinalIgnoreCase);
 
         // Token reuse was detected: the grant should be fully revoked

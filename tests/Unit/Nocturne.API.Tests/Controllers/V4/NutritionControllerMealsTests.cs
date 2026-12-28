@@ -8,12 +8,12 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.API.Controllers.V4.Treatments;
 using Nocturne.API.Models.Requests.V4;
+using Nocturne.API.Services.Audit;
 using Nocturne.API.Services.Platform;
 using Nocturne.API.Services.Treatments;
 using Nocturne.Tests.Shared.Logging;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Events;
-using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data;
@@ -55,7 +55,7 @@ public class NutritionControllerMealsTests : IDisposable
         _dbContext.SaveChanges();
 
         var dedupMock = new Mock<IDuplicateLinker>();
-        var auditMock = new TestAuditActor();
+        var auditMock = new AuditContext();
         var ctxFactory = new TestNocturneDbContextFactory(_dbContext);
         _bolusRepo = new BolusRepository(
             ctxFactory,
@@ -84,7 +84,6 @@ public class NutritionControllerMealsTests : IDisposable
             carbIntakeRepo ?? _carbIntakeRepo,
             bolusRepo ?? _bolusRepo,
             _foodServiceMock.Object,
-            Mock.Of<IFoodRepository>(),
             Mock.Of<IMealReadService>());
         controller.ControllerContext = new ControllerContext
         {
@@ -365,7 +364,7 @@ public class NutritionControllerMealsTests : IDisposable
         new(
             new TestNocturneDbContextFactory(_dbContext),
             new Mock<IDuplicateLinker>().Object,
-            new TestAuditActor(),
+            new AuditContext(),
             NullLogger<BolusRepository>.Instance,
             broadcaster);
 
@@ -373,7 +372,7 @@ public class NutritionControllerMealsTests : IDisposable
         new(
             new TestNocturneDbContextFactory(_dbContext),
             new Mock<IDuplicateLinker>().Object,
-            new TestAuditActor(),
+            new AuditContext(),
             NullLogger<CarbIntakeRepository>.Instance,
             broadcaster);
 

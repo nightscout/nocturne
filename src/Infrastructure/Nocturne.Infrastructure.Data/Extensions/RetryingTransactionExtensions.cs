@@ -51,7 +51,7 @@ public static class RetryingTransactionExtensions
     /// </param>
     /// <param name="ct">The cancellation token.</param>
     /// <remarks>
-    /// Joins a transaction already open on the context, and runs the work as is on a provider
+    /// Joins a transaction already open on the context, at that one's isolation level, and runs the work as is on a provider
     /// without transactions; the caller then owns any retry.
     /// </remarks>
     public static async Task<T> ExecuteInTransactionAsync<T>(

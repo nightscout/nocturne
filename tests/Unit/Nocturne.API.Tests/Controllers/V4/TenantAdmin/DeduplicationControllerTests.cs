@@ -19,14 +19,14 @@ public class DeduplicationControllerTests
     {
         _deduplication
             .Setup(s => s.StartRunAsync(It.IsAny<CancellationToken>()))
-            .ThrowsAsync(new UnauthorizedAccessException("history-limited"));
+            .ThrowsAsync(new DeduplicationHistoryLimitedException());
 
         var result = await BuildController().StartDeduplicationJob();
 
         var problem = result.Result.Should().BeOfType<ObjectResult>().Subject;
         problem.StatusCode.Should().Be(403);
         problem.Value.Should().BeOfType<ProblemDetails>().Which.Should().Match<ProblemDetails>(
-            p => p.Title == "Forbidden" && p.Detail == "history-limited");
+            p => p.Title == "Forbidden" && p.Detail == "Deduplication reads the tenant's whole history, which a history-limited caller cannot.");
     }
 
     [Fact]
@@ -34,14 +34,14 @@ public class DeduplicationControllerTests
     {
         _deduplication
             .Setup(s => s.GetCurrentRunStatusAsync(It.IsAny<CancellationToken>()))
-            .ThrowsAsync(new UnauthorizedAccessException("history-limited"));
+            .ThrowsAsync(new DeduplicationHistoryLimitedException());
 
         var result = await BuildController().GetCurrentJobStatus();
 
         var problem = result.Result.Should().BeOfType<ObjectResult>().Subject;
         problem.StatusCode.Should().Be(403);
         problem.Value.Should().BeOfType<ProblemDetails>().Which.Should().Match<ProblemDetails>(
-            p => p.Title == "Forbidden" && p.Detail == "history-limited");
+            p => p.Title == "Forbidden" && p.Detail == "Deduplication reads the tenant's whole history, which a history-limited caller cannot.");
     }
 
     [Fact]
@@ -49,14 +49,14 @@ public class DeduplicationControllerTests
     {
         _deduplication
             .Setup(s => s.GetRunStatusAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .ThrowsAsync(new UnauthorizedAccessException("history-limited"));
+            .ThrowsAsync(new DeduplicationHistoryLimitedException());
 
         var result = await BuildController().GetJobStatus(Guid.CreateVersion7());
 
         var problem = result.Result.Should().BeOfType<ObjectResult>().Subject;
         problem.StatusCode.Should().Be(403);
         problem.Value.Should().BeOfType<ProblemDetails>().Which.Should().Match<ProblemDetails>(
-            p => p.Title == "Forbidden" && p.Detail == "history-limited");
+            p => p.Title == "Forbidden" && p.Detail == "Deduplication reads the tenant's whole history, which a history-limited caller cannot.");
     }
 
     [Fact]
@@ -64,14 +64,26 @@ public class DeduplicationControllerTests
     {
         _deduplication
             .Setup(s => s.CancelRunAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .ThrowsAsync(new UnauthorizedAccessException("history-limited"));
+            .ThrowsAsync(new DeduplicationHistoryLimitedException());
 
         var result = await BuildController().CancelJob(Guid.CreateVersion7());
 
         var problem = result.Result.Should().BeOfType<ObjectResult>().Subject;
         problem.StatusCode.Should().Be(403);
         problem.Value.Should().BeOfType<ProblemDetails>().Which.Should().Match<ProblemDetails>(
-            p => p.Title == "Forbidden" && p.Detail == "history-limited");
+            p => p.Title == "Forbidden" && p.Detail == "Deduplication reads the tenant's whole history, which a history-limited caller cannot.");
+    }
+
+    [Fact]
+    public async Task ADeniedAccessTheServiceDidNotMeanReachesTheErrorHandler()
+    {
+        _deduplication
+            .Setup(s => s.StartRunAsync(It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new UnauthorizedAccessException("/var/lib/secret"));
+
+        var act = () => BuildController().StartDeduplicationJob();
+
+        await act.Should().ThrowAsync<UnauthorizedAccessException>();
     }
 
     [Fact]

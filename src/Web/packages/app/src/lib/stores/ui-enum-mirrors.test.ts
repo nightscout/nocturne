@@ -12,7 +12,10 @@ describe("the ui package mirrors of the generated preference enums", () => {
   });
 
   it("holds the energy units the server offers, and no other", () => {
-    expectTypeOf<EnergyUnit>().toEqualTypeOf<`${EnergyUnitPreference}`>();
-    expect([...ENERGY_UNITS].sort()).toEqual(Object.values(EnergyUnitPreference).sort());
+    type Offered = Exclude<`${EnergyUnitPreference}`, `${EnergyUnitPreference.FollowRegion}`>;
+    expectTypeOf<EnergyUnit>().toEqualTypeOf<Offered>();
+    expect([...ENERGY_UNITS, EnergyUnitPreference.FollowRegion].sort()).toEqual(
+      Object.values(EnergyUnitPreference).sort()
+    );
   });
 });

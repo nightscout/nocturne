@@ -133,20 +133,24 @@ public class AlertRuleRepositoryTests
         (await check.AlertRules.SingleAsync(r => r.Id == low)).Supersedes.Should().Equal(urgent);
     }
 
-    [Fact]
-    public async Task APresetLinkOverAMoreSevereRuleIsLeftOut()
+    [Theory]
+    [InlineData("low", "urgent_low_soon")]
+    [InlineData("urgent_low_soon", "low")]
+    public async Task APresetLinkOverAMoreSevereRuleIsLeftOutAndTheOtherIsMade(string first, string second)
     {
         await using var db = Db();
         var repo = Repository(db);
 
-        var low = await repo.CreateAsync(new NewAlertRule(Low(), [], Preset: "low"), CancellationToken.None);
-        await repo.CreateAsync(
-            new NewAlertRule(Low() with { Severity = AlertRuleSeverity.Critical }, [], Preset: "urgent_low_soon"),
-            CancellationToken.None);
+        foreach (var preset in new[] { first, second })
+            await repo.CreateAsync(
+                new NewAlertRule(
+                    Low() with { Severity = preset == "low" ? AlertRuleSeverity.Warning : AlertRuleSeverity.Critical }, [], Preset: preset),
+                CancellationToken.None);
         var urgent = await repo.CreateAsync(new NewAlertRule(Low(), [], Preset: "urgent_low"), CancellationToken.None);
 
         await using var check = Db();
-        (await check.AlertRules.SingleAsync(r => r.Id == urgent)).Supersedes.Should().Equal(low);
+        var low = await check.AlertRules.SingleAsync(r => r.Preset == "low");
+        (await check.AlertRules.SingleAsync(r => r.Id == urgent)).Supersedes.Should().Equal(low.Id);
     }
 
     [Fact]
@@ -295,8 +299,92 @@ public class AlertRuleRepositoryTests
             ("other-member", null, 3));
     }
 
+    private static AlertRuleChannelWrite Webhook(string destination, string? metadata = null, bool keepsSecret = false) =>
+        new(ChannelType.Webhook, destination, null, null, null, Metadata: metadata, KeepsStoredSecret: keepsSecret);
+
+    private async Task<List<AlertRuleChannelEntity>> ChannelsAsync(Guid rule)
+    {
+        await using var check = Db();
+        return await check.AlertRuleChannels.AsNoTracking().Where(c => c.AlertRuleId == rule).OrderBy(c => c.SortOrder).ToListAsync();
+    }
+
     [Fact]
-    public async Task ASecretHeldByTwoChannelsOfOnePairIsRetainedByNeither()
+    public async Task ReplacingChannelsWritesOverTheRowOfEachTypeAndDestinationAndDeletesOrInsertsOnlyTheRest()
+    {
+        await using var db = Db();
+        var repo = Repository(db);
+        var id = await repo.CreateAsync(
+            new NewAlertRule(Low(), [Webhook("https://a.example"), Webhook("https://b.example"), Webhook("https://c.example")]), CancellationToken.None);
+        var before = (await ChannelsAsync(id)).ToDictionary(c => c.Destination);
+        _clock.Advance(TimeSpan.FromHours(1));
+
+        await repo.ReplaceChannelsAsync(
+            id,
+            [
+                Webhook("https://c.example") with { DestinationLabel = "C", Metadata = "{\"k\":1}", Secret = "cipher-c", FromLevel = 2 },
+                Webhook("https://d.example"),
+                Webhook("https://a.example"),
+            ],
+            kept: null,
+            CancellationToken.None);
+
+        var after = await ChannelsAsync(id);
+        after.Select(c => (c.Destination, c.SortOrder)).Should().Equal(
+            ("https://c.example", 0), ("https://d.example", 1), ("https://a.example", 2));
+        (after[0].Id, after[0].CreatedAt).Should().Be((before["https://c.example"].Id, before["https://c.example"].CreatedAt));
+        (after[0].DestinationLabel, after[0].Metadata, after[0].Secret, after[0].FromLevel).Should().Be(("C", "{\"k\":1}", "cipher-c", 2));
+        before.Values.Select(c => c.Id).Should().NotContain(after[1].Id);
+        after[1].CreatedAt.Should().Be(Now.UtcDateTime.AddHours(1));
+        after[2].Id.Should().Be(before["https://a.example"].Id);
+    }
+
+    [Fact]
+    public async Task ChannelsOfOneTypeAndDestinationKeepTheRowThatHoldsTheirMetadata()
+    {
+        await using var db = Db();
+        var repo = Repository(db);
+        var id = await repo.CreateAsync(
+            new NewAlertRule(Low(), [Webhook("https://a.example", "{\"n\":1}"), Webhook("https://a.example", "{\"n\":2}")]), CancellationToken.None);
+        var before = (await ChannelsAsync(id)).ToDictionary(c => c.Metadata!);
+
+        await repo.ReplaceChannelsAsync(
+            id,
+            [Webhook("https://a.example", "{\"n\":3}"), Webhook("https://a.example", "{ \"n\": 1 }"), Webhook("https://a.example", "{\"n\":4}")],
+            kept: null,
+            CancellationToken.None);
+
+        var after = await ChannelsAsync(id);
+        after.Should().HaveCount(3);
+        after[1].Id.Should().Be(before["{\"n\":1}"].Id);
+        after[0].Id.Should().Be(before["{\"n\":2}"].Id);
+        before.Values.Select(c => c.Id).Should().NotContain(after[2].Id);
+    }
+
+    [Fact]
+    public async Task AKeptChannelIsNotWrittenOverByAChannelOfItsTypeAndDestinationNorLendsItItsStamps()
+    {
+        await using var db = Db();
+        var repo = Repository(db);
+        var (member, owner) = (Guid.CreateVersion7(), Guid.CreateVersion7());
+        var stopsAt = Now.UtcDateTime.AddDays(1);
+        var id = await repo.CreateAsync(
+            new NewAlertRule(Low(), [Webhook("https://a.example", "{\"n\":1}") with { AddedBySubjectId = member, StopsAt = stopsAt }]),
+            CancellationToken.None);
+        var stored = (await ChannelsAsync(id)).Single();
+
+        await repo.ReplaceChannelsAsync(
+            id, [Webhook("https://a.example", "{\"n\":2}") with { AddedBySubjectId = owner }], kept: _ => true, CancellationToken.None);
+
+        var after = await ChannelsAsync(id);
+        after.Select(c => (c.Metadata, c.AddedBySubjectId, c.StopsAt)).Should().Equal(
+            ("{\"n\":2}", owner, null), ("{\"n\":1}", member, stopsAt));
+        after[1].Id.Should().Be(stored.Id);
+    }
+
+    [Theory]
+    [InlineData("cipher-2", null)]
+    [InlineData("cipher-1", "cipher-1")]
+    public async Task ASecretOfTwoChannelsOfOnePairIsRetainedOnlyWhenTheyHoldTheSame(string second, string? retained)
     {
         await using var db = Db();
         var repo = Repository(db);
@@ -304,7 +392,7 @@ public class AlertRuleRepositoryTests
             new NewAlertRule(Low(),
             [
                 new AlertRuleChannelWrite(ChannelType.Webhook, "https://a.example", null, null, null, Secret: "cipher-1"),
-                new AlertRuleChannelWrite(ChannelType.Webhook, "https://a.example", null, null, null, Secret: "cipher-2"),
+                new AlertRuleChannelWrite(ChannelType.Webhook, "https://a.example", null, null, null, Secret: second),
             ]),
             CancellationToken.None);
 
@@ -312,7 +400,7 @@ public class AlertRuleRepositoryTests
             id, [new AlertRuleChannelWrite(ChannelType.Webhook, "https://a.example", null, null, null, KeepsStoredSecret: true)], null, CancellationToken.None);
 
         await using var check = Db();
-        (await check.AlertRuleChannels.SingleAsync(c => c.AlertRuleId == id)).Secret.Should().BeNull();
+        (await check.AlertRuleChannels.SingleAsync(c => c.AlertRuleId == id)).Secret.Should().Be(retained);
     }
 
     /// <summary>The save cannot name the member once their chat link is gone, so the stored one is what stops the channel.</summary>
@@ -467,12 +555,12 @@ public class AlertRuleRepositoryTests
             channels.Select(c => (c.Destination, c.SortOrder)).Should().Equal(("first", 0), ("second", 1));
 
             (await repo.RemoveChannelAsync(other, channels[0].Id, CancellationToken.None)).Should().BeFalse();
-            (await repo.RemoveChannelAsync(id, channels[0].Id, CancellationToken.None)).Should().BeTrue();
+            (await repo.RemoveChannelAsync(id, channels[1].Id, CancellationToken.None)).Should().BeTrue();
         }
 
         await using var after = Db();
         (await after.AlertRuleChannels.Where(c => c.AlertRuleId == id).Select(c => c.Destination).ToListAsync())
-            .Should().Equal("second");
+            .Should().Equal("first");
     }
 
     [Fact]
@@ -671,13 +759,16 @@ public class AlertRuleRepositoryTests
     }
 
     [Fact]
-    public async Task SeedingStarterRulesPicksTheOldestWhenSeveralMatchAndStampsAnAdoptedRuleTurnedOn()
+    public async Task SeedingStarterRulesAdoptsTheOldestOfSeveralStampsItWhenTurnedOnAndNamesTheRestAsLeftOver()
     {
         await using var db = Db();
         var repo = Repository(db);
+        await repo.CreateAsync(new NewAlertRule(Low() with { Name = "Urgent Low" }, [], ManagedBy: "tracker:1"), CancellationToken.None);
+        await repo.CreateAsync(new NewAlertRule(Low() with { Name = "Night low" }, []), CancellationToken.None);
+        _clock.Advance(TimeSpan.FromHours(1));
         var oldest = await repo.CreateAsync(new NewAlertRule(Low() with { Name = "Urgent Low", IsEnabled = false }, []), CancellationToken.None);
         _clock.Advance(TimeSpan.FromHours(1));
-        await repo.CreateAsync(new NewAlertRule(Low() with { Name = "Urgent Low" }, []), CancellationToken.None);
+        var leftOver = await repo.CreateAsync(new NewAlertRule(Low() with { Name = "Urgent Low" }, []), CancellationToken.None);
         var keyedOldest = await repo.CreateAsync(
             new NewAlertRule(Low() with { Name = "Mine" }, [], StarterKind: StarterAlertKind.High), CancellationToken.None);
         _clock.Advance(TimeSpan.FromHours(1));
@@ -692,10 +783,11 @@ public class AlertRuleRepositoryTests
 
         seeded.RuleIdsByKind[StarterAlertKind.UrgentLow].Should().Be(oldest);
         seeded.RuleIdsByKind[StarterAlertKind.High].Should().Be(keyedOldest);
+        seeded.StrandedRuleIds.Should().Equal(leftOver);
         await using var check = Db();
         var adopted = await check.AlertRules.SingleAsync(r => r.Id == oldest);
-        adopted.EnabledAt.Should().Be(Now.UtcDateTime.AddHours(2));
-        adopted.UpdatedAt.Should().Be(Now.UtcDateTime.AddHours(2));
+        adopted.EnabledAt.Should().Be(Now.UtcDateTime.AddHours(3));
+        adopted.UpdatedAt.Should().Be(Now.UtcDateTime.AddHours(3));
     }
 
     [Fact]

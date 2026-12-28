@@ -7,6 +7,10 @@ using Nocturne.Core.Models.Goals;
 namespace Nocturne.API.Reports.Goals;
 
 /// <summary>One goal of a preset set: a fact, its days and a value.</summary>
+/// <param name="Dataset">The reports dataset that holds the fact.</param>
+/// <param name="Field">The field of <paramref name="Dataset"/> that is the fact.</param>
+/// <param name="Days">How many of the last days the fact is read over.</param>
+/// <param name="Comparison">Whether the figure has to be at least or at most <paramref name="Value"/>.</param>
 /// <param name="Value">In the fact's own unit.</param>
 public sealed record GoalPreset(
     [property: Required] string Dataset,
@@ -19,6 +23,7 @@ public sealed record GoalPreset(
 /// <param name="Id">Stable; the frontend keys the set's words by it.</param>
 /// <param name="Source">The consensus the set comes from, by name.</param>
 /// <param name="Population">The target group the consensus recommends the set for.</param>
+/// <param name="Goals">The limits the consensus sets for the group, each on a fact of its own.</param>
 public sealed record GoalPresetSet(
     [property: Required] string Id,
     [property: Required] string Source,

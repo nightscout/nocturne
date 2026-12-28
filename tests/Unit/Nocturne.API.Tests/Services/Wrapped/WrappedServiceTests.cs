@@ -6,6 +6,7 @@ using Nocturne.API.Services.Auth;
 using Nocturne.API.Services.Caching;
 using Nocturne.API.Services.Identity;
 using Nocturne.API.Services.Wrapped;
+using Nocturne.API.Tests.Infrastructure;
 using Nocturne.Core.Clinical.Wrapped;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Analytics;
@@ -57,7 +58,7 @@ public class WrappedServiceTests
             Units.Setup(u => u.UsesMmolAsync(It.IsAny<CancellationToken>())).ReturnsAsync(true);
         }
 
-        public WrappedService Service()
+        public WrappedService Service(ITenantCache? kept = null)
         {
             var cache = new Mock<ITenantCache>();
             cache.Setup(c => c.GetOrSetAsync(
@@ -80,7 +81,8 @@ public class WrappedServiceTests
 
             var insulin = new InsulinDeliveryReader(
                 Mock.Of<IBolusRepository>(), Mock.Of<ICarbIntakeRepository>(), Mock.Of<ITempBasalRepository>(),
-                Mock.Of<IBasalInjectionRepository>(), Mock.Of<IStateSpanRepository>(), Mock.Of<IBasalSegmentService>(),
+                Mock.Of<IBasalInjectionRepository>(), Mock.Of<IStateSpanRepository>(), Mock.Of<IPumpSnapshotRepository>(),
+                Mock.Of<IBasalSegmentService>(),
                 Mock.Of<IStatisticsService>(), new CategoryReadContext(), Time);
             var reader = new WrappedDataReader(
                 Glucose.Object, insulin, Mock.Of<IDeviceEventRepository>(), Mock.Of<IStepCountService>(),
@@ -96,7 +98,7 @@ public class WrappedServiceTests
                 appearance.Object,
                 Mock.Of<ITenantAccessor>(),
                 Mock.Of<ISubjectRepository>(),
-                cache.Object,
+                kept ?? cache.Object,
                 reader);
         }
 
@@ -180,7 +182,7 @@ public class WrappedServiceTests
         var availability = await harness.Service().GetAvailabilityAsync(Member(), default);
 
         availability.Should().Be(new WrappedAvailability(
-            false, 2026, false, new DateOnly(2025, 12, 1), new DateOnly(2026, 11, 30), new DateOnly(2026, 12, 1),
+            false, 2026, new DateOnly(2025, 12, 1), new DateOnly(2026, 11, 30), new DateOnly(2026, 12, 1),
             new DateOnly(2027, 1, 31), WrappedUnavailableReason.NotInWindow));
     }
 
@@ -196,7 +198,6 @@ public class WrappedServiceTests
 
         availability.Available.Should().Be(available);
         availability.Year.Should().Be(2026);
-        availability.Final.Should().BeTrue();
         availability.From.Should().Be(new DateOnly(2025, 12, 1));
         availability.To.Should().Be(new DateOnly(2026, 11, 30));
         availability.Reason.Should().Be(available ? null : WrappedUnavailableReason.NotEnoughData);
@@ -235,7 +236,7 @@ public class WrappedServiceTests
         var subject = Guid.Parse("0190a7e1-0000-7000-8000-000000000002");
         var access = WrappedAccess.Of(Everything, hasAccount: true);
         var calendarYear = new WrappedOpening(
-            2026, true, true, new DateOnly(2026, 1, 1), new DateOnly(2026, 12, 31), new DateOnly(2026, 12, 1), new DateOnly(2027, 1, 31));
+            2026, true, new DateOnly(2026, 1, 1), new DateOnly(2026, 12, 31), new DateOnly(2026, 12, 1), new DateOnly(2027, 1, 31));
         string Key(
             int year = 2026, WrappedUnit unit = WrappedUnit.Mmol, bool? hour12 = true, string zone = SydneyId,
             Guid? who = null, WrappedAccess? reads = null, string? region = "AU", WrappedOpening? opening = null) =>
@@ -252,6 +253,27 @@ public class WrappedServiceTests
             Key(region: null),
         ];
         variants.Should().OnlyHaveUniqueItems().And.NotContain(Key());
+    }
+
+    [Theory]
+    [InlineData(typeof(BasalSchedule), true)]
+    [InlineData(typeof(ProfileActivation), true)]
+    [InlineData(typeof(PatientRecord), true)]
+    [InlineData(typeof(SensorGlucose), false)]
+    public async Task AStoryIsKeptUntilTheScheduleItIsMadeFromChanges(Type written, bool madeAgain)
+    {
+        var harness = new Harness();
+        var cache = TestTenantCache.Create();
+        var reader = Member(new HashSet<string> { Scope.GlucoseRead });
+        var service = harness.Service(cache);
+        (await service.GetStoryAsync(2026, reader, default)).Reason.Should().Be(WrappedUnavailableReason.NotEnoughData);
+        harness.Holds(FullDays(WrappedGlucoseYear.MinimumDaysWithData));
+        (await service.GetStoryAsync(2026, reader, default)).Reason.Should().Be(WrappedUnavailableReason.NotEnoughData);
+
+        await new LegacyReadCacheInvalidation(cache, NullLogger<LegacyReadCacheInvalidation>.Instance).WrittenAsync([written]);
+
+        (await service.GetStoryAsync(2026, reader, default)).Reason
+            .Should().Be(madeAgain ? null : WrappedUnavailableReason.NotEnoughData);
     }
 
     [Fact]
@@ -343,7 +365,7 @@ public class WrappedServiceTests
     [Fact]
     public void AComposedStoryRunsFromTheCoverToTheCodaWithOnePayloadASlide()
     {
-        var opening = new WrappedOpening(2026, true, false, HalfYear.From, HalfYear.To, new DateOnly(2026, 12, 1), new DateOnly(2027, 1, 31));
+        var opening = new WrappedOpening(2026, true, HalfYear.From, HalfYear.To, new DateOnly(2026, 12, 1), new DateOnly(2027, 1, 31));
         var from = TimeZoneHelper.ConvertTimeToUtc(HalfYear.From.ToDateTime(TimeOnly.MinValue), Sydney);
         var to = TimeZoneHelper.ConvertTimeToUtc(HalfYear.To.AddDays(1).ToDateTime(TimeOnly.MinValue), Sydney);
 
@@ -371,7 +393,7 @@ public class WrappedServiceTests
     [Fact]
     public void AWindowWithAFewDaysOfReadingsIsNotEnoughData()
     {
-        var opening = new WrappedOpening(2026, true, false, HalfYear.From, HalfYear.To, new DateOnly(2026, 12, 1), new DateOnly(2027, 1, 31));
+        var opening = new WrappedOpening(2026, true, HalfYear.From, HalfYear.To, new DateOnly(2026, 12, 1), new DateOnly(2027, 1, 31));
         var from = TimeZoneHelper.ConvertTimeToUtc(HalfYear.From.ToDateTime(TimeOnly.MinValue), Sydney);
         var threeDays = DateMatchingHalfYear().Where(r => r.Timestamp < from.AddDays(3)).ToList();
 

@@ -37,7 +37,7 @@ async function show(
   extra: {
     conditionIssues?: AlertRuleResponse["conditionIssues"];
     options?: AlertRuleSettingOptionsResponse;
-    reviewReason?: string;
+    reviewReasons?: string[];
     leftOnRelay?: boolean;
     canManage?: boolean;
     onOpen?: () => void;
@@ -47,7 +47,7 @@ async function show(
     rule: {
       ...rule(channels),
       conditionIssues: extra.conditionIssues,
-      reviewReason: extra.reviewReason,
+      reviewReasons: extra.reviewReasons,
       leftOnRelay: extra.leftOnRelay,
     },
     options: extra.options,
@@ -156,6 +156,41 @@ describe("AlertRuleRow hold", () => {
   });
 });
 
+describe("AlertRuleRow held back", () => {
+  const showHeldBack = (heldBackBy: AlertRuleResponse["heldBackBy"]) =>
+    render(AlertRuleRow, {
+      rule: { ...rule([]), heldBackBy } as AlertRuleResponse,
+      canManage: true,
+      isToggling: false,
+      isDeleting: false,
+      isTesting: false,
+      onSetEnabled: () => {},
+      onOpen: () => {},
+      onDelete: () => {},
+      onTestFire: () => {},
+    });
+
+  it("names each alert that holds the rule back, and since when", async () => {
+    await page.viewport(1280, 900);
+    await showHeldBack([
+      { alertRuleId: "a", name: "Urgent low", since: "2026-01-05T12:05:00Z" },
+      { alertRuleId: "b", name: "Fast fall", since: "2026-01-05T12:10:00Z" },
+    ]);
+
+    await expect.element(page.getByText("Held back", { exact: true })).toBeVisible();
+    await expect.element(page.getByText(/^Held back by "Urgent low" since /)).toBeVisible();
+    await expect.element(page.getByText(/^Held back by "Fast fall" since /)).toBeVisible();
+  });
+
+  it("says nothing for a rule that no alert holds back", async () => {
+    await page.viewport(1280, 900);
+    await showHeldBack([]);
+
+    await expect.element(page.getByRole("button", { name: "Low", exact: true })).toBeVisible();
+    expect(page.getByText(/Held back/).elements()).toHaveLength(0);
+  });
+});
+
 describe("AlertRuleRow stored repeat issue", () => {
   const issues = [
     {
@@ -192,16 +227,18 @@ describe("AlertRuleRow stored repeat issue", () => {
 
 describe("AlertRuleRow for each kind of reader", () => {
   const needsWork = {
-    reviewReason: "condition_type_unrecognized",
+    reviewReasons: ["condition_type_unrecognized", "severity_unrecognized"],
     conditionIssues: [{ path: "", reason: "field_missing", field: "value" }],
     leftOnRelay: true,
   };
   const wrong = [
+    "Nocturne does not know the severity of this rule, so the rule shows it as critical.",
     "Nocturne does not know the condition type of this rule, so the rule does not run.",
     "A condition is missing a setting it needs.",
     "This urgent low alert first goes only to channels that use Nocturne Relay.",
   ];
   const fixes = [
+    "Check its severity and save it.",
     "Edit its conditions and save it.",
     "Fill it in and save again.",
     "Add a channel that does not use Nocturne Relay.",

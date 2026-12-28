@@ -1,3 +1,4 @@
+using Nocturne.API.Tests.TestDoubles;
 using FluentAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -42,7 +43,7 @@ public class V4CrudEnrichmentFailureTests
     {
         var factory = new Mock<ILoggerFactory>();
         factory.Setup(f => f.CreateLogger(It.IsAny<string>())).Returns(_logger);
-        var services = new ServiceCollection().AddSingleton(factory.Object).BuildServiceProvider();
+        var services = new ServiceCollection().AddSingleton(factory.Object).AddSingleton(AnnouncingTreatments.Service).BuildServiceProvider();
 
         _controller = new FailingEnrichmentCrudController(_repo.Object)
         {

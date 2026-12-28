@@ -732,13 +732,23 @@ internal sealed class SampleDataSeeder
         }
         foreach (var referencedId in referencedRuleIds)
             await _alertRules.SetManagedFieldsAsync(referencedId, new AlertRuleManagedFields(IsEnabled: false), ct);
-        if (seeded.StrandedRuleIds.Count > 0)
-            await _alertRetirement.CloseAsync(seeded.StrandedRuleIds, tenantId, ct);
-        await db.AlertInstances.PurgeAsync(
-            i => i.AlertExcursion != null && strandedRuleIds.Contains(i.AlertExcursion.AlertRuleId), ct);
-        await db.AlertExcursions.PurgeAsync(e => strandedRuleIds.Contains(e.AlertRuleId), ct);
-        foreach (var strandedId in strandedRuleIds)
-            await _alertRules.DeleteAsync(strandedId, ct);
+        if (referencedRuleIds.Count > 0)
+            await _alertRetirement.CloseDisabledAsync(referencedRuleIds, tenantId, ct);
+        if (strandedRuleIds.Count > 0)
+        {
+            await using var unit = await DbUnitOfWork.OpenAsync(_contexts, ct);
+            await unit.CommitAsync(async token =>
+            {
+                await _alertRetirement.CloseForDeleteAsync(unit, strandedRuleIds, token);
+                await unit.Context.AlertInstances.PurgeAsync(
+                    i => i.AlertExcursion != null && strandedRuleIds.Contains(i.AlertExcursion.AlertRuleId), token);
+                await unit.Context.AlertExcursions.PurgeAsync(e => strandedRuleIds.Contains(e.AlertRuleId), token);
+                var rules = new AlertRuleRepository(unit, _time);
+                foreach (var strandedId in strandedRuleIds)
+                    await rules.DeleteAsync(strandedId, token);
+                await unit.Context.SaveChangesAsync(token);
+            }, ct);
+        }
 
         await db.AlertInstances.PurgeAsync(
             i => i.AlertExcursion != null && seededRuleIds.Contains(i.AlertExcursion.AlertRuleId), ct);
@@ -804,7 +814,11 @@ internal sealed class SampleDataSeeder
                 Icon = "bell",
                 Source = SeededNotificationSource,
                 Title = StarterAlertRules.Of(episode.Kind).Name,
-                Subtitle = $"Resolved after {(episode.EndUtc - episode.StartUtc).TotalMinutes:0} minutes",
+                Subtitle = NotificationLabel.AlertResolvedAfterSubtitle.ToWireString(),
+                Metadata = new Dictionary<string, object>
+                {
+                    [NotificationParameters.ResolvedAfterMinutes] = (int)Math.Round((episode.EndUtc - episode.StartUtc).TotalMinutes),
+                },
                 CreatedAt = episode.NotifiedAtUtc!.Value,
                 ReadAt = episode.AcknowledgedAtUtc,
             })

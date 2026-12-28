@@ -28,7 +28,7 @@ public static class KnownOAuthClients
                 Scope.GlucoseReadWrite,
                 Scope.TreatmentsReadWrite,
                 Scope.DevicesReadWrite,
-                Scope.TherapyRead,
+                Scope.TherapyReadWrite,
             ],
         },
         new()
@@ -148,7 +148,7 @@ public static class KnownOAuthClients
         },
         new()
         {
-            SoftwareId = "dev.nocturne.prelude",
+            SoftwareId = PreludeSoftwareId,
             DisplayName = "Prelude",
             Homepage = "https://github.com/nightscout/prelude",
             LogoUri = "/logos/prelude.svg",
@@ -253,9 +253,16 @@ public static class KnownOAuthClients
                 Scope.TherapyRead,
                 Scope.HeartRateReadWrite,
                 Scope.StepCountReadWrite,
+                // The alerts of its hub (/hubs/home-assistant), and the acknowledgement of one. The
+                // member behind the grant decides whether that is for everyone or a mute of their own.
+                Scope.AlertsRead,
+                Scope.DeviceNotify,
             ],
         },
     };
+
+    /// <summary>The Prelude Android app, which evaluates alert rules itself.</summary>
+    public const string PreludeSoftwareId = "dev.nocturne.prelude";
 
     /// <summary>
     /// The well-known software_id used for follower (user-to-user sharing) grants.
@@ -333,7 +340,9 @@ public class KnownClientEntry
     public List<string> RedirectUris { get; set; } = [];
 
     /// <summary>
-    /// Typical scopes this app requests (informational).
+    /// The scopes the app needs for what it reads and writes. The key guide and the tests read them;
+    /// a grant never does: it holds what the app asks for and the person approves, so a change here
+    /// reaches no grant.
     /// </summary>
     public List<string> TypicalScopes { get; set; } = [];
 }

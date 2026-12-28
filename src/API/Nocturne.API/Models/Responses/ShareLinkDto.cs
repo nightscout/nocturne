@@ -57,6 +57,12 @@ public class ShareLinkDto
     public List<string> NewLinkScopes { get; set; } =
         [.. Nocturne.Core.Models.Authorization.Scope.DefaultPublicShareScopes];
 
+    /// <summary>
+    /// When the link that is on was made, or null while none is. A URL of a link made at another time has stopped
+    /// working.
+    /// </summary>
+    public DateTime? LinkCreatedAt { get; set; }
+
     /// <summary>When the share link was last accessed, or null if never (or not yet recorded).</summary>
     public DateTime? LastAccessedAt { get; set; }
 

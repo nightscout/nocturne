@@ -1,9 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { servedRegionEnergyUnits } from "#lib/test-fixtures/served-region-energy-units.js";
 
 vi.mock("$app/env", () => ({ browser: true, building: false, dev: false }));
 
 const registerPreferenceCookieDomain = vi.fn();
 const registerPreferencesWriteThrough = vi.fn();
+const registerRegionEnergyUnits = vi.fn();
 const reconcilePreferences = vi.fn();
 const showTenantDefaultUnits = vi.fn();
 const applyTenantPresentation = vi.fn();
@@ -12,6 +14,7 @@ const presentOwnerPreferences = vi.fn();
 vi.mock("#lib/stores/appearance-store.svelte.js", () => ({
   registerPreferenceCookieDomain: (...args: unknown[]) => registerPreferenceCookieDomain(...args),
   registerPreferencesWriteThrough: (...args: unknown[]) => registerPreferencesWriteThrough(...args),
+  registerRegionEnergyUnits: (...args: unknown[]) => registerRegionEnergyUnits(...args),
   reconcilePreferences: (...args: unknown[]) => reconcilePreferences(...args),
   showTenantDefaultUnits: (...args: unknown[]) => showTenantDefaultUnits(...args),
   applyTenantPresentation: (...args: unknown[]) => applyTenantPresentation(...args),
@@ -175,5 +178,11 @@ describe("root layout universal load", () => {
     });
 
     expect(applyTenantPresentation).toHaveBeenCalledWith({ glucoseUnits: "mmol" });
+  });
+
+  it("hands the store the energy units served for the regions", async () => {
+    await runLoad({ hasAccount: false, regionEnergyUnits: servedRegionEnergyUnits });
+
+    expect(registerRegionEnergyUnits).toHaveBeenCalledWith(servedRegionEnergyUnits);
   });
 });

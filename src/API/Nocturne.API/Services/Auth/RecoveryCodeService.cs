@@ -1,6 +1,8 @@
 using System.Security.Cryptography;
 using Microsoft.AspNetCore.Cryptography.KeyDerivation;
 using Nocturne.Core.Contracts.Auth;
+using Nocturne.Infrastructure.Data;
+using Nocturne.Infrastructure.Data.Repositories;
 
 namespace Nocturne.API.Services.Auth;
 
@@ -75,7 +77,7 @@ public class RecoveryCodeService : IRecoveryCodeService
             : null;
 
     /// <inheritdoc />
-    public async Task<bool> VerifyAndConsumeAsync(Guid? subjectId, string code)
+    public async Task<bool> VerifyAndConsumeAsync(Guid? subjectId, string code, Func<Guid, Task<bool>>? spend = null)
     {
         var live = await _codes.GetLiveAsync(subjectId ?? Guid.Empty, CancellationToken.None);
 
@@ -94,17 +96,19 @@ public class RecoveryCodeService : IRecoveryCodeService
             }
         }
 
-        if (matchedId is null)
+        if (matchedId is not { } verified)
         {
             return false;
         }
 
-        return await _codes.TryConsumeAsync(matchedId.Value, DateTime.UtcNow, CancellationToken.None);
+        return spend is null
+            ? await _codes.TryConsumeAsync(verified, DateTime.UtcNow, CancellationToken.None)
+            : await spend(verified);
     }
 
     /// <inheritdoc />
-    public Task InvalidateAllAsync(Guid subjectId) =>
-        _codes.InvalidateLiveAsync(subjectId, DateTime.UtcNow, CancellationToken.None);
+    public Task InvalidateAllAsync(Guid subjectId, DbUnitOfWork? unit = null) =>
+        (unit is null ? _codes : new RecoveryCodeRepository(unit)).InvalidateLiveAsync(subjectId, DateTime.UtcNow, CancellationToken.None);
 
     /// <inheritdoc />
     public Task<int> GetRemainingCountAsync(Guid subjectId) =>

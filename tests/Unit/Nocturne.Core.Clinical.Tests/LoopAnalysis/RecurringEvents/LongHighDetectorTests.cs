@@ -1,4 +1,5 @@
 using Nocturne.Core.Models.LoopAnalysis;
+using Nocturne.Core.Models.V4;
 using static Nocturne.Core.Clinical.Tests.LoopAnalysis.RecurringEvents.RecurringEventsScenario;
 
 namespace Nocturne.Core.Clinical.Tests.LoopAnalysis.RecurringEvents;
@@ -71,8 +72,7 @@ public class LongHighDetectorTests
         var scenario = new RecurringEventsScenario { Days = 4 };
         High(scenario, 0);
         High(scenario, 3);
-        // A pod change and its activation within two hours are one change, dated by the first.
-        scenario.SiteChanges.AddRange([Local(-2, 8), Local(1, 8), Local(1, 9, 30)]);
+        scenario.SiteChanges.AddRange([Local(-2, 8), Local(1, 8)]);
 
         var result = Result(scenario);
 
@@ -96,5 +96,22 @@ public class LongHighDetectorTests
         result.Breakdown.Buckets.Select(b => (b.TimeOfDay, b.Count)).Should().Equal(
             (RecurringEventTimeOfDay.Morning, 2),
             (RecurringEventTimeOfDay.Evening, 1));
+    }
+
+    [Fact]
+    public void APeakThatIsAStandIn_SaysSo()
+    {
+        Result(High(new RecurringEventsScenario(), 0).Glucose(Local(0, 11), Local(0, 12), 401)).Occurrences.Single()
+            .PeakOutsideSensorRange.Should().Be(SensorRangeSide.Above);
+    }
+
+    [Theory]
+    [InlineData(400, false)]
+    [InlineData(401, true)]
+    public void TheMean_IsAnEstimate_WhenAReadingIsPastTheSensorsRange(double mgdl, bool isEstimate)
+    {
+        var scenario = High(new RecurringEventsScenario(), 0).Glucose(Local(0, 11), Local(0, 11, 5), mgdl);
+
+        Result(scenario).Occurrences.Single().MeanIsEstimate.Should().Be(isEstimate);
     }
 }

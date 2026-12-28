@@ -28,6 +28,7 @@ internal sealed class AlertSnoozeService(
     INocturneDbContextFactory contextFactory,
     ITenantAccessor tenantAccessor,
     IAlertRepository repository,
+    IAlertSupersessionReader supersession,
     ISignalRBroadcastService broadcastService,
     IEngineAlarmRelay alarmRelay,
     AlertRenotifier renotifier,
@@ -94,7 +95,7 @@ internal sealed class AlertSnoozeService(
             foreach (var claim in claims)
             {
                 var excursionId = instances.Single(i => i.Id == claim.InstanceId).AlertExcursionId;
-                await broadcastService.BroadcastAlertEventAsync("alert_snoozed", new
+                await broadcastService.BroadcastAlertEventAsync(HubEvent.AlertSnoozed, new
                 {
                     tenantId,
                     excursionId,
@@ -143,7 +144,7 @@ internal sealed class AlertSnoozeService(
             {
                 Type = RustLifecycleActionType.SnoozeLapsed,
                 ConditionType = AlertConditionTypeNames.ToWireString(AlertRuleMapper.Readable(ruleEntity.ConditionType)),
-                Supersession = RustEnvelopeMapper.BuildSupersession(await repository.GetSupersessionAsync(ct)),
+                Supersession = RustEnvelopeMapper.BuildSupersession(await supersession.ReadAsync(ct)),
             },
             now,
             ruleEntity.Id,

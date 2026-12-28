@@ -131,6 +131,7 @@ public class AlertRulesControllerRearmPostgresTests(AlertRulesControllerRearmPos
             new SubjectRepository(new SuppliedContextFactory(() => Context(tenant, failure)), AccountLinkRoutes.Off, time: TimeProvider.System),
             new AlertRepository(new SuppliedContextFactory(() => Context(tenant, failure))),
             new AlertRuleRepository(new SuppliedContextFactory(() => Context(tenant, failure)), TimeProvider.System),
+            new DndWindowRepository(new SuppliedContextFactory(() => Context(tenant, failure)), TimeProvider.System),
             SettableTenantAccessor.Resolved(tenant),
             Mock.Of<IAlertReferenceService>(),
             Mock.Of<IAlertDeliveryService>(),
@@ -168,6 +169,32 @@ public class AlertRulesControllerRearmPostgresTests(AlertRulesControllerRearmPos
         var (controller, tenant, rule, _) = await CreateAsync();
 
         await controller.UpdateRule(rule, EditedConditions(), CancellationToken.None);
+
+        (await StoredAsync(tenant, rule)).Should().Be((60, true, false));
+    }
+
+    /// <summary>
+    /// The evaluation decided on the old conditions, in another process, so only the transition lock is
+    /// shared. A save that did not wait would leave the edited rule quiet under that hold.
+    /// </summary>
+    [Fact]
+    public async Task An_edit_waits_for_an_evaluation_in_progress_and_clears_the_hold_it_sets()
+    {
+        var (controller, tenant, rule, _) = await CreateAsync();
+        var evaluating = new AlertTrackerRepository(new SuppliedContextFactory(() => Context(tenant, new Failure())));
+
+        Task? save = null;
+        await evaluating.ExecuteInTransactionAsync(async (tracker, ct) =>
+        {
+            await tracker.LockRuleAsync(rule, ct);
+            save = controller.UpdateRule(rule, EditedConditions(), CancellationToken.None);
+            await PostgresLockWaits.UntilBlockedAsync(database.AppConnectionString, save);
+            var state = (await tracker.GetTrackerStateAsync(rule, ct))!;
+            state.AwaitingRearm = true;
+            await tracker.UpsertTrackerStateAsync(state, ct);
+            return true;
+        });
+        await save!;
 
         (await StoredAsync(tenant, rule)).Should().Be((60, true, false));
     }
@@ -270,6 +297,27 @@ public class AlertRulesControllerRearmPostgresTests(AlertRulesControllerRearmPos
         (await StoredAsync(tenant, rule)).Should().Be((70, true, true));
     }
 
+    [NativeTheory]
+    [InlineData("""{"audio":{"enabled":true,"customSoundId":"custom-1"},"visual":{"flashEnabled":true},"snooze":{"maxCount":5}}""")]
+    [InlineData("""{"audio":null,"snooze":{"maxCount":5}}""")]
+    [InlineData("""{"visual":{},"audio":{},"visual":{"flashEnabled":true},"snooze":{"maxCount":5}}""")]
+    [InlineData("""{"visual":{"flashEnabled":true},"snooze":{"maxCount":5}}""")]
+    public async Task A_save_stores_the_client_configuration_without_its_sound_and_visual_settings(string sent)
+    {
+        var (controller, tenant, rule, _) = await CreateAsync();
+        var request = EditedConditions();
+        request.ClientConfiguration = JsonSerializer.Deserialize<JsonElement>(sent);
+
+        await controller.UpdateRule(rule, request, CancellationToken.None);
+
+        await using var db = Context(tenant, new Failure());
+        var stored = JsonDocument.Parse(await db.AlertRules.AsNoTracking().Select(r => r.ClientConfiguration).SingleAsync());
+        JsonElement.DeepEquals(
+                stored.RootElement,
+                JsonDocument.Parse("""{"snooze":{"maxCount":5}}""").RootElement)
+            .Should().BeTrue();
+    }
+
     private const string CompositeBody =
         """{"schema_version":2,"operator":"and","conditions":[{"type":"threshold","threshold":{"operator":"<","value":70}}]}""";
 
@@ -299,11 +347,11 @@ public class AlertRulesControllerRearmPostgresTests(AlertRulesControllerRearmPos
             await cmd.ExecuteNonQueryAsync();
         }
         var shown = (AlertRuleResponse)((OkObjectResult)(await controller.GetRule(rule, CancellationToken.None)).Result!).Value!;
-        shown.ReviewReason.Should().Be(column switch
+        shown.ReviewReasons.Should().Equal(column switch
         {
-            "condition_type" => AlertRuleReviewReasons.ConditionTypeUnrecognized,
-            "severity" => AlertRuleReviewReasons.SeverityUnrecognized,
-            _ => null,
+            "condition_type" => [AlertRuleReviewReasons.ConditionTypeUnrecognized],
+            "severity" => [AlertRuleReviewReasons.SeverityUnrecognized],
+            _ => Array.Empty<string>(),
         });
 
         var saved = await controller.UpdateRule(rule, new UpdateAlertRuleRequest
@@ -317,7 +365,7 @@ public class AlertRulesControllerRearmPostgresTests(AlertRulesControllerRearmPos
             AutoResolveParams = JsonSerializer.Deserialize<JsonElement>(Resolve),
         }, CancellationToken.None);
 
-        ((AlertRuleResponse)((OkObjectResult)saved.Result!).Value!).ReviewReason.Should().BeNull();
+        ((AlertRuleResponse)((OkObjectResult)saved.Result!).Value!).ReviewReasons.Should().BeEmpty();
         await using var db = Context(tenant, new Failure());
         (await db.Database
                 .SqlQuery<string>($"SELECT condition_type || ',' || severity || ',' || scope_class AS \"Value\" FROM alert_rules WHERE id = {rule}")
@@ -328,11 +376,14 @@ public class AlertRulesControllerRearmPostgresTests(AlertRulesControllerRearmPos
     }
 
     /// <summary>
-    /// The save read the stop before the keep and writes it to the channel's new row, so a keep that did
-    /// not wait would be answered as done and leave the channel stopped.
+    /// The save read the stop before the keep and writes it, so a keep that did not wait would be
+    /// answered as done and leave the channel stopped.
     /// </summary>
-    [Fact]
-    public async Task Keeping_a_channel_waits_for_a_save_in_progress_and_does_not_claim_to_have_kept_it()
+    [Theory]
+    [InlineData("1234567890123456789", true)]
+    [InlineData("9876543210987654321", false)]
+    public async Task Keeping_a_channel_waits_for_a_save_in_progress_and_claims_only_what_it_kept(
+        string savedDestination, bool found)
     {
         var (controller, tenant, rule, _) = await CreateAsync();
         controller.ControllerContext = new ControllerContext
@@ -356,13 +407,20 @@ public class AlertRulesControllerRearmPostgresTests(AlertRulesControllerRearmPos
             {
                 var saving = new AlertRuleRepository(unit, TimeProvider.System);
                 await saving.LockRelationsAsync(ct);
-                await saving.ReplaceChannelsAsync(rule, [stopped], kept: null, ct);
+                await saving.ReplaceChannelsAsync(rule, [stopped with { Destination = savedDestination }], kept: null, ct);
                 await unit.Context.SaveChangesAsync(ct);
                 keep = controller.KeepChannel(rule, channel, CancellationToken.None);
                 await PostgresLockWaits.UntilBlockedAsync(database.AppConnectionString, keep);
             });
         }
 
-        (await keep!).Result.Should().BeOfType<NotFoundResult>();
+        var answer = (await keep!).Result;
+        if (found)
+            answer.Should().BeOfType<OkObjectResult>();
+        else
+            answer.Should().BeOfType<NotFoundResult>();
+        var stored = await db.AlertRuleChannels.AsNoTracking().SingleAsync(c => c.AlertRuleId == rule);
+        (stored.Id == channel).Should().Be(found);
+        (stored.StopsAt is null).Should().Be(found, "a keep that is answered as done clears the stop the save wrote");
     }
 }

@@ -27,7 +27,7 @@
     markStyle?: "line" | "dots";
     /** Radius of a forecast dot. */
     dotRadius?: number;
-    labels: Pick<ChartLabels, "loadingPredictions" | "predictionsUnavailable">;
+    labels: Pick<ChartLabels, "loadingPredictions" | "predictionsUnavailable" | "forecastEstimate">;
   }
 
   let {
@@ -215,6 +215,17 @@
     {:else if predictionDisplayMode === PredictionDisplayMode.Cob && cobPredictionData.length > 0}
       {@render mark(cobPredictionData, "cob", "strong")}
     {/if}
+  {/if}
+  {#if showPredictions && predictionEnabled && predictionData?.isEstimate}
+    <text
+      x={chartCtx.width - 4}
+      y={glucoseTrackTop + 12}
+      text-anchor="end"
+      class="text-2xs fill-muted-foreground"
+      data-testid="forecast-estimate"
+    >
+      {labels.forecastEstimate}
+    </text>
   {/if}
   {#if predictionEnabled && predictionError}
     <text x={50} y={glucoseTrackTop + 20} dy="-0.355em" class="text-xs fill-destructive">

@@ -268,6 +268,10 @@ public class BraceExpansionServiceTests
         expand.Should().Throw<TimePatternRejectedException>();
     }
 
+    /// <summary>
+    /// Every pattern the expansion visits allocates its text and its matches, so the bytes count the
+    /// visits, about 11 MB for the most the limits allow, and read the same on a loaded machine.
+    /// </summary>
     [Fact]
     public void PrepareTimePatterns_DeepestPatternWithinTheLimits_StaysCheap()
     {
@@ -277,14 +281,11 @@ public class BraceExpansionServiceTests
 
         _service.PrepareTimePatterns("2015-04", regex).Patterns.Should().HaveCount(1000);
 
-        var fastest = Enumerable.Range(0, 5).Min(_ =>
-        {
-            var stopwatch = System.Diagnostics.Stopwatch.StartNew();
-            _service.PrepareTimePatterns("2015-04", regex);
-            return stopwatch.Elapsed;
-        });
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        _service.PrepareTimePatterns("2015-04", regex);
+        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
-        fastest.Should().BeLessThan(TimeSpan.FromMilliseconds(250));
+        allocated.Should().BeLessThan(16_000_000);
     }
 
     [Fact]

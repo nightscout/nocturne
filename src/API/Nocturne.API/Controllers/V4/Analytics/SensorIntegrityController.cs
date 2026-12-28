@@ -76,4 +76,29 @@ public class SensorIntegrityController : ControllerBase
 
         return Ok(report);
     }
+
+    /// <summary>
+    /// The glucose readings of a UTC window that <see cref="Analyze"/> looks for clusters in, oldest first, for the
+    /// chart the clusters are drawn on. Each reading says whether readings are missing before it.
+    /// </summary>
+    /// <param name="startDate">Inclusive UTC start of the window.</param>
+    /// <param name="endDate">Exclusive UTC end of the window.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The readings of the window.</returns>
+    [HttpGet("trace")]
+    [RequireScope(Scope.GlucoseRead)]
+    [ResponseCache(Duration = 60, Location = ResponseCacheLocation.Client)]
+    public async Task<ActionResult<IReadOnlyList<SensorIntegrityReading>>> GetTrace(
+        [FromQuery] DateTime startDate,
+        [FromQuery] DateTime endDate,
+        CancellationToken cancellationToken = default)
+    {
+        if (this.RejectEmptyDateRange(startDate, endDate) is { } empty)
+            return empty;
+
+        if (this.RejectDateSpan(startDate, endDate) is { } overlong)
+            return overlong;
+
+        return Ok(await _sensorIntegrityService.ReadTraceAsync(startDate, endDate, cancellationToken));
+    }
 }

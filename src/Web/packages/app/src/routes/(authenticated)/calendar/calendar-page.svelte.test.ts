@@ -1,6 +1,7 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { afterEach, describe, expect, it, vi, type MockInstance } from "vitest";
+import { page as pageState } from "$app/state";
 import { remoteCommand, remoteQuery } from "#lib/test-stubs/remote-resource.js";
 
 // The page opens on the current month, so the data is dated in it.
@@ -37,7 +38,12 @@ const punchCard = {
   ],
 };
 
+const excluded = vi.hoisted(() => ({ asked: [] as { startDate: string; endDate: string }[] }));
 vi.mock("#lib/api/generated/statistics.generated.remote.js", () => ({
+  getExcludedTime: (range: { startDate: string; endDate: string }) => {
+    excluded.asked.push(range);
+    return remoteQuery(() => ({ minutes: 90, periods: 1 }));
+  },
   getPunchCardData: () => remoteQuery(() => punchCard),
 }));
 
@@ -63,6 +69,21 @@ import { flushSync } from "svelte";
 import type { RealtimeStore } from "#lib/stores/realtime-store.svelte.js";
 
 describe("calendar page", () => {
+  it("says what the figures of the patient's month leave out", async () => {
+    pageState.data = { effectivePermissions: ["glucose.read"], reportTimeZone: "UTC" };
+    try {
+      await render(CalendarPage, {});
+
+      await expect.element(page.getByTestId("excluded-time")).toBeVisible();
+      const today = new Date();
+      const first = (months: number) =>
+        new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() + months, 1)).toISOString();
+      expect(excluded.asked).toEqual([{ startDate: first(0), endDate: first(1) }]);
+    } finally {
+      pageState.data = {};
+    }
+  });
+
   it("shows the month it opens on without a change of month", async () => {
     await render(CalendarPage, {});
 

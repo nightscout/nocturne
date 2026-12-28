@@ -1,3 +1,4 @@
+using Nocturne.API.Services.Audit;
 using Nocturne.API.Tests.Infrastructure;
 using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Contracts.Legacy;
@@ -18,11 +19,13 @@ using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Profiles;
 using Nocturne.Core.Contracts.Sleep;
 using Nocturne.Core.Contracts.Treatments;
+using Nocturne.Core.Contracts.Uploads;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Identity;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.V4;
 using Xunit;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Infrastructure.Data.Repositories;
@@ -41,6 +44,7 @@ public class MetadataPublisherTests
     private readonly Mock<ISystemEventRepository> _mockSystemEventRepository;
     private readonly Mock<ISleepService> _mockSleepService;
     private readonly PublishSkipTally _skips = new();
+    private readonly Mock<IRejectedUploadRecorder> _rejected = new();
     private readonly Mock<ITenantOwnerResolver> _mockTenantOwnerResolver;
     private readonly SettableTenantAccessor _tenantAccessor;
 
@@ -58,6 +62,16 @@ public class MetadataPublisherTests
         _mockSystemEventRepository = new Mock<ISystemEventRepository>();
         _mockSleepService = new Mock<ISleepService>();
 
+        _mockProfileDataService
+            .Setup(s => s.ReplaceProfilesAsync(It.IsAny<IEnumerable<Profile>>(), It.IsAny<RemoteControlStamp>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+        _mockFoodService
+            .Setup(s => s.CreateFoodAsync(It.IsAny<IEnumerable<Food>>(), It.IsAny<FoodWriteMode>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+        _mockActivityService
+            .Setup(s => s.CreateActivitiesAsync(It.IsAny<IEnumerable<Activity>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+
         _tenantAccessor = SettableTenantAccessor.Resolved(TenantId);
 
         _mockTenantOwnerResolver = new Mock<ITenantOwnerResolver>();
@@ -67,7 +81,8 @@ public class MetadataPublisherTests
     }
 
     private MetadataPublisher CreatePublisher(
-        IBodyWeightService? bodyWeights = null, IStepCountService? stepCounts = null, IHeartRateService? heartRates = null)
+        IBodyWeightService? bodyWeights = null, IStepCountService? stepCounts = null, IHeartRateService? heartRates = null,
+        ITherapySettingsRepository? therapySettings = null)
     {
         var contexts = new NocturneDbContext(new DbContextOptionsBuilder<NocturneDbContext>()
             .UseInMemoryDatabase($"metadata-publisher-{Guid.NewGuid():N}").Options).AsFactory();
@@ -90,10 +105,26 @@ public class MetadataPublisherTests
             Mock.Of<IProfileActivationRepository>(),
             new ProfileActivationWriter(Mock.Of<IProfileActivationRepository>(), TempBasalTestDeps.NoReresolution()),
             Mock.Of<IBasalScheduleRepository>(),
-            new TestAuditActor(),
+            therapySettings ?? Mock.Of<ITherapySettingsRepository>(),
+            TestAuditHorizon.NeverPurged(),
+            new AuditContext(),
             _skips,
-            Mock.Of<IDocumentProcessingService>(), NullLogger<MetadataPublisher>.Instance
+            Mock.Of<IDocumentProcessingService>(), NullLogger<MetadataPublisher>.Instance, _rejected.Object
         );
+    }
+
+    [Theory]
+    [InlineData("gluroo-connector", true)]
+    [InlineData("another-connector", false)]
+    public async Task HoldsProfileAsync_AsksForAProfileOfThatSource(string source, bool holds)
+    {
+        var therapySettings = new Mock<ITherapySettingsRepository>();
+        therapySettings
+            .Setup(t => t.GetAsync(null, null, null, It.IsAny<string?>(), It.IsAny<int>(), 0, It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((DateTime? _, DateTime? _, string? _, string? asked, int _, int _, bool _, CancellationToken _) =>
+                asked is null or "gluroo-connector" ? [new TherapySettings()] : []);
+
+        (await CreatePublisher(therapySettings: therapySettings.Object).HoldsProfileAsync(source)).Should().Be(holds);
     }
 
     [Fact]
@@ -345,6 +376,7 @@ public class MetadataPublisherTests
         result.Should().BeTrue();
         _mockSleepService.Verify(s => s.UpsertSessionAsync(sessions[0], It.IsAny<CancellationToken>()), Times.Once);
         _mockSleepService.Verify(s => s.UpsertSessionAsync(sessions[1], It.IsAny<CancellationToken>()), Times.Once);
+        sessions.Should().OnlyContain(s => s.DataSource == "test-source", "a delete of the connector's data finds them by it");
     }
 
     [Fact]
@@ -443,5 +475,74 @@ public class MetadataPublisherTests
         service.Verify(
             s => s.CreateBodyWeightsAsync(It.IsAny<IEnumerable<BodyWeight>>(), origin, It.IsAny<CancellationToken>()),
             Times.Once);
+    }
+
+    [Fact]
+    public async Task A_record_the_service_refuses_is_counted_and_the_publish_succeeds()
+    {
+        var food = new Food { Name = "Rice" };
+        _mockFoodService
+            .Setup(s => s.CreateFoodAsync(It.IsAny<IEnumerable<Food>>(), It.IsAny<FoodWriteMode>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new BulkWrite<Food>([], 0) { Rejected = [new BulkWriteRejection<Food>(0, food, "too long")] });
+
+        (await CreatePublisher().PublishFoodAsync([food], "connector", WriteOrigin.Live)).Should().BeTrue();
+
+        _skips.Refused.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task A_system_event_whose_id_is_longer_than_its_column_is_left_out_alone()
+    {
+        SystemEvent Event(string id) => new() { OriginalId = id, Code = "c" };
+
+        (await CreatePublisher().PublishSystemEventsAsync(
+            [Event(new string('i', 256)), Event(new string('j', 255))], "connector", WriteOrigin.Live)).Should().BeTrue();
+
+        _mockSystemEventRepository.Verify(r => r.BulkUpsertAsync(
+            It.Is<IEnumerable<SystemEvent>>(e => e.Single().OriginalId == new string('j', 255)), It.IsAny<CancellationToken>()));
+        _rejected.Verify(r => r.RecordAsync(
+            It.Is<IReadOnlyList<RefusedUpload>>(u => u.Single().RecordType == "system event"), It.IsAny<CancellationToken>()));
+    }
+
+    [Theory]
+    [InlineData("entry")]
+    [InlineData("food")]
+    [InlineData("named food")]
+    public async Task A_connector_meal_whose_id_is_longer_than_its_column_is_refused_alone_and_kept(string id)
+    {
+        var tooLong = new string('i', 256);
+        var refused = new ConnectorFoodEntryImport { ConnectorSource = "c", ExternalEntryId = id == "entry" ? tooLong : "bad" };
+        if (id == "food")
+            refused.Food = new ConnectorFoodImport { ExternalId = tooLong };
+        else if (id == "named food")
+            refused.ExternalFoodId = tooLong;
+        var good = new ConnectorFoodEntryImport { ConnectorSource = "c", ExternalEntryId = new string('g', 255) };
+
+        await CreatePublisher().PublishConnectorFoodEntriesAsync([refused, good], "c", WriteOrigin.Live);
+
+        _mockConnectorFoodEntryService.Verify(s => s.ImportAsync(
+            OwnerSubjectId, It.Is<IEnumerable<ConnectorFoodEntryImport>>(e => e.Single() == good), It.IsAny<CancellationToken>()));
+        _rejected.Verify(r => r.RecordAsync(
+            It.Is<IReadOnlyList<RefusedUpload>>(u => u.Single().RecordType == "food entry" && u.Single().Origin == "c"), It.IsAny<CancellationToken>()));
+        _skips.Refused.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task WithdrawStateSpansAsync_WithdrawsOnlyTheSpansTheSourceStored()
+    {
+        HashSet<string> ids = ["a", "b"];
+        _mockStateSpanService
+            .Setup(s => s.GetStateSpansKeyedAsync(ids, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new StateSpan { Id = "row-a", Source = "glooko-connector" }, new StateSpan { Id = "row-b", Source = "other" }]);
+        _mockStateSpanService
+            .Setup(s => s.WithdrawStateSpanAsync(It.IsAny<string>(), WriteOrigin.Live, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new StateSpan()]);
+
+        (await CreatePublisher().WithdrawStateSpansAsync("glooko-connector", ids)).Should().Be(1);
+
+        _mockStateSpanService.Verify(
+            s => s.WithdrawStateSpanAsync("row-a", WriteOrigin.Live, It.IsAny<CancellationToken>()), Times.Once);
+        _mockStateSpanService.Verify(
+            s => s.WithdrawStateSpanAsync("row-b", It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 }

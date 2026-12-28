@@ -1,8 +1,10 @@
+using Nocturne.Core.Models.V4;
 using FluentAssertions;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.API.Services.Alerts.Providers;
+using Nocturne.API.Tests.Services.Notifications;
 using Nocturne.Core.Constants;
 using Nocturne.Tests.Shared.Logging;
 using Nocturne.Core.Contracts.Notifications;
@@ -221,7 +223,7 @@ public class InAppProviderTests
     }
 
     [Fact]
-    public async Task SendAsync_UnevaluableNotice_IsNotMirroredToDevices()
+    public async Task SendAsync_UnevaluableNotice_ReachesTheDesktopInWords()
     {
         string? type = null, title = null, subtitle = null;
         NotificationCategory? category = null;
@@ -247,14 +249,17 @@ public class InAppProviderTests
             CancellationToken.None);
 
         type.Should().Be(InAppNotificationType.AlertUnevaluable.ToWireString());
-        DeviceNotificationMirror.Qualifies(new InAppNotificationDto
+        var onDevice = await DeviceText.New().WordAsync(new InAppNotificationDto
         {
             Type = type!,
             Title = title!,
             Subtitle = subtitle,
             Category = category!.Value,
             Urgency = urgency!.Value,
-        }, typeMirrored: true).Should().BeFalse("its subtitle is a label key the desktop cannot resolve");
+        }, CancellationToken.None);
+        DeviceNotificationMirror.Qualifies(onDevice, typeMirrored: true).Should().BeTrue();
+        (onDevice.Title, onDevice.Subtitle).Should().Be(
+            ("Low glucose", "This rule cannot run as set, so it sends no alerts. Open Nocturne."));
     }
 
     [Fact]
@@ -287,17 +292,45 @@ public class InAppProviderTests
             .Should().Be(type, "resolving the notice archives the notifications of the type it created");
     }
 
+    [Fact]
+    public async Task EveryStateThatCanBePastItsLongestRunHasAText()
+    {
+        foreach (var category in Enum.GetValues<StateSpanCategory>().Where(c => StateSpanLongestRun.Of(c) is not null))
+            await _sut.SendAsync(
+                Recipient,
+                MakePayload(AlertRuleSeverity.Info) with
+                {
+                    Kind = AlertPayloadKind.OpenState,
+                    OpenState = new AlertOpenState(category, RuleCannotAlert: true),
+                },
+                CancellationToken.None);
+
+        _notification.Invocations.Select(i => i.Arguments[7]).Should().NotContainNulls().And.OnlyHaveUniqueItems();
+    }
+
     /// <summary>A notice says what is wrong with the rule: without its subtitle it reads like the alert itself.</summary>
     [Theory]
     [InlineData(AlertPayloadKind.Unevaluable, InAppNotificationType.AlertUnevaluable, NotificationLabel.AlertUnevaluableSubtitle)]
     [InlineData(AlertPayloadKind.RepeatUnevaluable, InAppNotificationType.AlertUnevaluable, NotificationLabel.AlertRepeatUnevaluableSubtitle)]
     [InlineData(AlertPayloadKind.NoLevelZeroChannel, InAppNotificationType.AlertUnevaluable, NotificationLabel.AlertNoLevelZeroChannelSubtitle)]
+    [InlineData(AlertPayloadKind.OpenState, InAppNotificationType.AlertUnevaluable, NotificationLabel.AlertOpenExerciseSubtitle, StateSpanCategory.Exercise)]
+    [InlineData(AlertPayloadKind.OpenState, InAppNotificationType.AlertUnevaluable, NotificationLabel.AlertOpenExerciseSilentSubtitle, StateSpanCategory.Exercise, true)]
+    [InlineData(AlertPayloadKind.OpenState, InAppNotificationType.AlertUnevaluable, NotificationLabel.AlertOpenPumpConnectionSubtitle, StateSpanCategory.PumpConnectivity)]
+    [InlineData(AlertPayloadKind.OpenState, InAppNotificationType.AlertUnevaluable, NotificationLabel.AlertOpenPumpConnectionSilentSubtitle, StateSpanCategory.PumpConnectivity, true)]
     [InlineData(AlertPayloadKind.Held, InAppNotificationType.AlertHeld, NotificationLabel.AlertHeldSubtitle)]
     [InlineData(AlertPayloadKind.HeldClosed, InAppNotificationType.AlertHeld, NotificationLabel.AlertHeldClosedSubtitle)]
     public async Task SendAsync_ANotice_SaysWhatItIsAbout(
-        AlertPayloadKind kind, InAppNotificationType type, NotificationLabel subtitle)
+        AlertPayloadKind kind, InAppNotificationType type, NotificationLabel subtitle,
+        StateSpanCategory? openState = null, bool ruleCannotAlert = false)
     {
-        await _sut.SendAsync(Recipient, MakePayload(AlertRuleSeverity.Info) with { Kind = kind }, CancellationToken.None);
+        await _sut.SendAsync(
+            Recipient,
+            MakePayload(AlertRuleSeverity.Info) with
+            {
+                Kind = kind,
+                OpenState = openState is { } category ? new AlertOpenState(category, ruleCannotAlert) : null,
+            },
+            CancellationToken.None);
 
         _notification.Verify(n => n.CreateNotificationAsync(
             It.IsAny<string>(), type, It.IsAny<string>(),
@@ -308,7 +341,7 @@ public class InAppProviderTests
     }
 
     [Fact]
-    public async Task SendAsync_ForecastOffNotice_NamesTheMissingSettingForTheWebApp_AndIsNotMirrored()
+    public async Task SendAsync_ForecastOffNotice_NamesTheMissingSetting_AndReachesTheDesktopInWords()
     {
         string? type = null, title = null, subtitle = null;
         NotificationCategory? category = null;
@@ -341,14 +374,18 @@ public class InAppProviderTests
         type.Should().Be(InAppNotificationType.AlertUnevaluable.ToWireString());
         subtitle.Should().Be(NotificationLabel.AlertForecastOffSubtitle.ToWireString());
         metadata.Should().Equal(new Dictionary<string, object> { ["missingSetting"] = "insulin_action_time" });
-        DeviceNotificationMirror.Qualifies(new InAppNotificationDto
+        var onDevice = await DeviceText.New().WordAsync(new InAppNotificationDto
         {
             Type = type!,
             Title = title!,
             Subtitle = subtitle,
             Category = category!.Value,
             Urgency = urgency!.Value,
-        }, typeMirrored: true).Should().BeFalse("its subtitle is a label key, as every notice about a rule is");
+            Metadata = metadata,
+        }, CancellationToken.None);
+        DeviceNotificationMirror.Qualifies(onDevice, typeMirrored: true).Should().BeTrue();
+        (onDevice.Title, onDevice.Subtitle).Should().Be(
+            ("Low glucose", "This rule has no glucose forecast, because the settings have no insulin action time. Open Nocturne."));
     }
 
     [Fact]
@@ -434,5 +471,18 @@ public class InAppProviderTests
 
         (await send.Should().ThrowAsync<Exception>()).Which.Should().BeSameAs(failure);
         logger.Entries.Should().BeEmpty("the delivery service logs the failure once");
+    }
+
+    [Theory]
+    [InlineData(SensorRangeSide.Above, 401, null, "HIGH")]
+    [InlineData(SensorRangeSide.Below, 39, -2.5, "LOW ↓")]
+    [InlineData(null, 401, null, "401")]
+    public async Task The_subtitle_says_the_word_for_a_reading_past_the_sensors_range(
+        SensorRangeSide? side, int mgdl, double? rate, string subtitle)
+    {
+        await _sut.SendAsync(
+            Recipient, MakePayload(glucose: mgdl, trendRate: (decimal?)rate) with { OutsideSensorRange = side }, CancellationToken.None);
+
+        _notification.Invocations.Single().Arguments.Should().Contain(subtitle);
     }
 }

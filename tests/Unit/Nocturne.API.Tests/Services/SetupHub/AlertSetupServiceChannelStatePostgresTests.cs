@@ -66,7 +66,7 @@ public class AlertSetupServiceChannelStatePostgresTests(AlertSetupServiceChannel
 
     private static readonly SaveAlertSetupRequest Discord = Request(ChannelType.DiscordChannel, DiscordChannelId);
 
-    private async Task<Setup> CreateAsync(TestRelayGate? relay = null)
+    private async Task<Setup> CreateAsync(TestRelayGate? relay = null, RuleScopeClass scope = RuleScopeClass.Undirected, RuleAlertsOn on = RuleAlertsOn.None)
     {
         var tenant = Guid.NewGuid();
         await using (var conn = new NpgsqlConnection(database.MigratorConnectionString))
@@ -79,7 +79,10 @@ public class AlertSetupServiceChannelStatePostgresTests(AlertSetupServiceChannel
         var classifier = new Mock<IRuleScopeClassifier>();
         classifier
             .Setup(c => c.Classify(It.IsAny<AlertConditionType>(), It.IsAny<string>()))
-            .Returns(RuleScopeClass.Undirected);
+            .Returns(scope);
+        classifier
+            .Setup(c => c.AlertsOn(It.IsAny<AlertConditionType>(), It.IsAny<string>()))
+            .Returns(on);
         var service = new AlertSetupService(
             contexts,
             new TenantRepository(contexts),
@@ -93,7 +96,8 @@ public class AlertSetupServiceChannelStatePostgresTests(AlertSetupServiceChannel
             Rearms.Unannounced(),
             new AlertRuleRetirement(Mock.Of<IExcursionTracker>(), Mock.Of<IExcursionResolutionHandler>(), Mock.Of<IUnevaluableRuleNotice>(), Mock.Of<IAlertSupersessionCheck>()),
             TimeProvider.System,
-            relay ?? TestRelayGate.Off);
+            relay ?? TestRelayGate.Off,
+            AlertDeliveryChecks.Over(contexts, relay));
         return new Setup(service, tenant, await MemberAsync(tenant, "Owner"));
     }
 
@@ -187,7 +191,7 @@ public class AlertSetupServiceChannelStatePostgresTests(AlertSetupServiceChannel
     }
 
     [Fact]
-    public async Task A_channel_on_a_relay_that_does_not_send_is_shown_so_from_one_read_for_every_rule()
+    public async Task A_channel_on_a_relay_that_does_not_send_is_shown_so_and_the_relay_is_not_read_for_each_rule()
     {
         var relay = TestRelayGate.Carrying(ChannelType.DiscordChannel);
         var setup = await CreateAsync(relay);
@@ -197,7 +201,7 @@ public class AlertSetupServiceChannelStatePostgresTests(AlertSetupServiceChannel
 
         (await ShownAsync(setup)).State.Should().Be(AlertChannelState.RelayUnavailable);
 
-        (relay.HealthReads - readsBefore).Should().Be(1);
+        (relay.HealthReads - readsBefore).Should().Be(2, "the channels shown are judged once, and the rules that are on once");
     }
 
     [Fact]
@@ -309,6 +313,128 @@ public class AlertSetupServiceChannelStatePostgresTests(AlertSetupServiceChannel
         }
     }
 
+    private static readonly SaveAlertSetupRequest DiscordKeeping = Discord with
+    {
+        Rules = Discord.Rules.ConvertAll(r => r.Kind == StarterAlertKind.Low ? r with { Threshold = 75 } : r),
+        KeepChannels = true,
+    };
+
+    private static AlertRuleChannelWrite Channel(ChannelType type, string destination, int fromLevel = 0) =>
+        new(type, destination, AddedBySubjectId: null, StopsAt: null, RecipientSubjectId: null, FromLevel: fromLevel);
+
+    /// <summary>What the rule's own page stores.</summary>
+    private async Task GiveAsync(Setup setup, StarterAlertKind kind, params AlertRuleChannelWrite[] channels)
+    {
+        var rules = Rules(setup.Tenant);
+        var rule = (await rules.GetStarterRulesAsync(CancellationToken.None))[kind].Rule.Id;
+        await rules.ReplaceChannelsAsync(rule, channels, kept: null, CancellationToken.None);
+    }
+
+    private async Task<Dictionary<StarterAlertKind, string[]>> DestinationsAsync(Setup setup) =>
+        (await Rules(setup.Tenant).GetStarterRulesAsync(CancellationToken.None))
+            .ToDictionary(r => r.Key, r => r.Value.Channels.OrderBy(c => c.SortOrder).Select(c => c.Destination).ToArray());
+
+    private static async Task<StarterAlertKind[]> KindsAsync(Setup setup, Func<StarterAlertRule, bool> which) =>
+        [.. (await setup.Service.GetAsync(setup.Owner, CancellationToken.None)).Rules.Where(which).Select(r => r.Kind)];
+
+    [Fact]
+    public async Task A_save_that_keeps_the_channels_changes_a_threshold_and_no_channel()
+    {
+        var setup = await CreateAsync();
+        await setup.Service.SaveAsync(setup.Owner, null, Discord, CancellationToken.None);
+        await GiveAsync(setup, StarterAlertKind.High, Channel(ChannelType.ResendEmail, "one@example.invalid"));
+        var before = await StoredAsync(setup.Tenant);
+
+        await setup.Service.SaveAsync(setup.Owner, null, DiscordKeeping, CancellationToken.None);
+
+        (await StoredAsync(setup.Tenant)).Should().BeEquivalentTo(before);
+        (await Rules(setup.Tenant).GetStarterRulesAsync(CancellationToken.None))[StarterAlertKind.Low]
+            .Rule.ConditionParams.Should().Contain("75");
+    }
+
+    [Fact]
+    public async Task A_save_that_keeps_the_channels_needs_none_and_gives_a_rule_it_creates_the_ones_sent()
+    {
+        var setup = await CreateAsync();
+        await setup.Service.SaveAsync(setup.Owner, null, Discord, CancellationToken.None);
+        await GiveAsync(setup, StarterAlertKind.High, Channel(ChannelType.ResendEmail, "one@example.invalid"));
+
+        await setup.Service.SaveAsync(setup.Owner, null, DiscordKeeping with { Channels = [] }, CancellationToken.None);
+        await Rules(setup.Tenant).DeleteAsync(
+            (await StoredAsync(setup.Tenant))[StarterAlertKind.Low].AlertRuleId, CancellationToken.None);
+        await setup.Service.SaveAsync(setup.Owner, null, DiscordKeeping, CancellationToken.None);
+
+        var stored = await DestinationsAsync(setup);
+        stored[StarterAlertKind.Low].Should().Equal(DiscordChannelId);
+        stored[StarterAlertKind.High].Should().Equal("one@example.invalid");
+    }
+
+    [Fact]
+    public async Task A_starter_rule_with_channels_of_its_own_is_named_until_a_save_replaces_them()
+    {
+        var setup = await CreateAsync();
+        await setup.Service.SaveAsync(setup.Owner, null, Discord, CancellationToken.None);
+        (await KindsAsync(setup, r => r.HasOwnChannels)).Should().BeEmpty();
+        await GiveAsync(setup, StarterAlertKind.Low, Channel(ChannelType.DiscordChannel, DiscordChannelId, fromLevel: 1));
+        await GiveAsync(
+            setup, StarterAlertKind.High,
+            Channel(ChannelType.DiscordChannel, DiscordChannelId), Channel(ChannelType.ResendEmail, "one@example.invalid"));
+        var partner = await MemberAsync(setup.Tenant, "Partner");
+        await setup.Service.SetUrgentLowRecipientAsync(setup.Owner, partner, alerted: true, CancellationToken.None);
+
+        (await KindsAsync(setup, r => r.HasOwnChannels)).Should().Equal(StarterAlertKind.Low, StarterAlertKind.High);
+
+        await setup.Service.SaveAsync(setup.Owner, null, Discord, CancellationToken.None);
+        (await KindsAsync(setup, r => r.HasOwnChannels)).Should().BeEmpty();
+        (await DestinationsAsync(setup))[StarterAlertKind.High].Should().Equal(DiscordChannelId);
+    }
+
+    [Fact]
+    public async Task A_starter_rule_whose_webhook_alone_hears_that_an_alert_ended_has_channels_of_its_own()
+    {
+        const string url = "https://hook.example.invalid/a";
+        var setup = await CreateAsync();
+        await setup.Service.SaveAsync(setup.Owner, null, Request(ChannelType.Webhook, url), CancellationToken.None);
+        (await KindsAsync(setup, r => r.HasOwnChannels)).Should().BeEmpty();
+
+        await GiveAsync(setup, StarterAlertKind.High, Channel(ChannelType.Webhook, url) with { SendsFollowUps = true });
+
+        (await KindsAsync(setup, r => r.HasOwnChannels)).Should().Equal(StarterAlertKind.High);
+    }
+
+    [Fact]
+    public async Task A_starter_rule_that_sends_only_to_another_member_is_named_and_is_not_what_the_item_shows()
+    {
+        var setup = await CreateAsync();
+        await setup.Service.SaveAsync(setup.Owner, null, Discord, CancellationToken.None);
+        var partner = (await MemberAsync(setup.Tenant, "Partner")).ToString();
+        await GiveAsync(setup, StarterAlertKind.UrgentLow, Channel(ChannelType.InApp, partner));
+        await GiveAsync(
+            setup, StarterAlertKind.High, Channel(ChannelType.DiscordChannel, DiscordChannelId), Channel(ChannelType.InApp, partner));
+        await GiveAsync(setup, StarterAlertKind.NoReadings);
+
+        (await KindsAsync(setup, r => r.OnlyToMembers)).Should().Equal(StarterAlertKind.UrgentLow);
+        (await KindsAsync(setup, r => r.HasOwnChannels)).Should().Equal(StarterAlertKind.UrgentLow);
+        (await KindsAsync(setup, r => r.HasNoChannel)).Should().Equal(StarterAlertKind.NoReadings);
+        (await ShownAsync(setup)).Destination.Should().Be(DiscordChannelId);
+    }
+
+    [Fact]
+    public async Task A_kept_channel_that_cannot_carry_an_urgent_alert_stops_the_rule_from_being_turned_on_and_not_from_being_saved()
+    {
+        var setup = await CreateAsync(TestRelayGate.Carrying(ChannelType.DiscordChannel), RuleScopeClass.Low, RuleAlertsOn.Low);
+        await setup.Service.SaveAsync(
+            setup.Owner, null, Request(ChannelType.ResendEmail, "one@example.invalid"), CancellationToken.None);
+        await GiveAsync(setup, StarterAlertKind.UrgentLow, Channel(ChannelType.DiscordChannel, DiscordChannelId));
+
+        await setup.Service.SaveAsync(setup.Owner, null, DiscordKeeping, CancellationToken.None);
+        var off = DiscordKeeping with { Rules = DiscordKeeping.Rules.ConvertAll(r => r with { IsEnabled = r.Kind != StarterAlertKind.UrgentLow }) };
+        await setup.Service.SaveAsync(setup.Owner, null, off, CancellationToken.None);
+        var turnOn = () => setup.Service.SaveAsync(setup.Owner, null, DiscordKeeping, CancellationToken.None);
+
+        await turnOn.Should().ThrowAsync<InputRefusedException>();
+    }
+
     [Fact]
     public async Task A_channel_that_goes_to_a_member_cannot_be_kept()
     {
@@ -391,8 +517,11 @@ public class AlertSetupServiceChannelStatePostgresTests(AlertSetupServiceChannel
         answer.Result.Should().BeOfType<NotFoundResult>();
     }
 
-    [Fact]
-    public async Task Keeping_a_channel_waits_for_a_save_in_progress_and_finds_the_channel_it_replaced_gone()
+    [Theory]
+    [InlineData(DiscordChannelId, true)]
+    [InlineData("9876543210987654321", false)]
+    public async Task Keeping_a_channel_waits_for_a_save_in_progress_and_finds_the_channel_only_if_the_save_left_its_destination(
+        string savedDestination, bool found)
     {
         var setup = await CreateAsync();
         await SaveStoppedAsync(setup, setup.Owner);
@@ -407,7 +536,7 @@ public class AlertSetupServiceChannelStatePostgresTests(AlertSetupServiceChannel
             foreach (var rule in (await writer.GetStarterRulesAsync(CancellationToken.None)).Values)
                 await writer.ReplaceChannelsAsync(
                     rule.Rule.Id,
-                    [new AlertRuleChannelWrite(ChannelType.DiscordChannel, DiscordChannelId, setup.Owner, Yesterday, null)],
+                    [new AlertRuleChannelWrite(ChannelType.DiscordChannel, savedDestination, setup.Owner, Yesterday, null)],
                     kept: null, CancellationToken.None);
             await unit.Context.SaveChangesAsync();
 
@@ -416,7 +545,10 @@ public class AlertSetupServiceChannelStatePostgresTests(AlertSetupServiceChannel
             await saving.CommitAsync();
         }
 
-        await ((Func<Task>)(() => keep)).Should().ThrowAsync<KeyNotFoundException>();
-        (await ShownAsync(setup)).State.Should().Be(AlertChannelState.Stopped);
+        if (found)
+            await keep;
+        else
+            await ((Func<Task>)(() => keep)).Should().ThrowAsync<KeyNotFoundException>();
+        (await ShownAsync(setup)).State.Should().Be(found ? AlertChannelState.Active : AlertChannelState.Stopped);
     }
 }

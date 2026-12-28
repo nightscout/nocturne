@@ -2,10 +2,12 @@ using System.Text.Json;
 using System.Globalization;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Nocturne.API.Services.V4;
 using Nocturne.API.Attributes;
 using Nocturne.API.Configuration;
 using Nocturne.API.Authorization;
 using Nocturne.API.Extensions;
+using Nocturne.API.Filters;
 using Nocturne.API.Helpers;
 using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Models.Authorization;
@@ -144,8 +146,9 @@ public class ProfileController : ControllerBase
     /// </summary>
     /// <param name="count">Maximum number of profiles to return (default: 10)</param>
     /// <param name="cancellationToken">Cancellation token</param>
-    /// <returns>List of profiles matching the find query, newest first</returns>
+    /// <returns>List of profiles matching the find query, newest first or as <c>sort</c> asks</returns>
     [HttpGet("/api/v1/profiles")]
+    [LegacyQuery("profile", Sorts = true)]
     [NightscoutEndpoint("/api/v1/profiles")]
     [ProducesResponseType(typeof(Profile[]), 200)]
     [RequireScope(Scope.TherapyRead)]
@@ -169,7 +172,9 @@ public class ProfileController : ControllerBase
                 ct: cancellationToken
             );
 
-            return Ok(profiles.Where(find.Matches).Take(pageSize).ToArray());
+            var ordered = LegacyReadSort.Of(HttpContext?.Request, "profile").Descending ? profiles : profiles.Reverse();
+
+            return Ok(ordered.Where(find.Matches).Take(pageSize).ToArray());
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -183,10 +188,16 @@ public class ProfileController : ControllerBase
     /// <c>_id</c> names a stored profile, or the one it was served under, replaces that profile: the stores
     /// it no longer carries are deleted.
     /// </summary>
+    /// <remarks>
+    /// NIGHTSCOUT-COMPAT: Nightscout stores each document. Here one sent alone with no id that states what the newest
+    /// stored one holds, but for its dates, stores nothing and is answered with that one. oref0 uploads its profile each
+    /// night unless the one it reads has its numbers as the text it sent, which are served as numbers here for LoopFollow.
+    /// </remarks>
     /// <param name="body">Profile(s) to create or update (single object or array)</param>
     /// <param name="cancellationToken">Cancellation token</param>
     /// <returns>Created profiles with assigned IDs as an array</returns>
     [HttpPost]
+    [AcceptsFormBody]
     [Authorize]
     [RequireScope(Scope.TherapyReadWrite)]
     [NightscoutEndpoint("/api/v1/profile")]
@@ -199,12 +210,15 @@ public class ProfileController : ControllerBase
     {
         try
         {
-            var profiles = NightscoutJsonBody.ReadObjects<Profile>(body);
+            var profiles = NightscoutUploadBody.ReadObjects<Profile>(body);
             if (profiles is null)
             {
                 _logger.LogDebug("Invalid profile data format");
                 return BadRequest("Invalid profile data format");
             }
+
+            if (LegacyDocumentId.RefusalOf(body) is { } malformedId)
+                return malformedId;
 
             _logger.LogDebug("Processing {Count} profiles", profiles.Count);
 
@@ -221,17 +235,20 @@ public class ProfileController : ControllerBase
                 StampCreatedAt(created);
             }
 
+            if (profiles is [{ IsValid: not false } only] && string.IsNullOrEmpty(only.Id)
+                && (await _projectionService.GetStoredProfilesAsync(count: 1, ct: cancellationToken)).FirstOrDefault() is { Id: { } newestId } newest
+                && ProfileDecomposer.Restates(only, newest))
+                return Ok(new[] { await _projectionService.GetProfileByIdAsync(newestId, cancellationToken) ?? newest });
+
             var createdProfiles = await _writeService.CreateProfilesAsync(
                 profiles,
                 cancellationToken
             );
-            if (body.ValueKind == System.Text.Json.JsonValueKind.Object && createdProfiles.Count == 0)
+            if (body.ValueKind == System.Text.Json.JsonValueKind.Object && createdProfiles is { Count: 0, Rejected.Count: 0 })
                 return BadRequest(ProfileUpdate.NothingToWriteMessage);
 
-            var result = createdProfiles.ToArray();
-
-            _logger.LogDebug("Created {Count} profiles", result.Length);
-            return Ok(result);
+            _logger.LogDebug("Created {Count} profiles", createdProfiles.Count);
+            return Ok(createdProfiles.Rejected.Count == 0 ? createdProfiles.ToArray() : UploadEcho.InSubmittedOrder(createdProfiles));
         }
         catch (JsonException ex)
         {
@@ -247,6 +264,7 @@ public class ProfileController : ControllerBase
     /// <param name="cancellationToken">Cancellation token</param>
     /// <returns>The saved profile</returns>
     [HttpPut]
+    [AcceptsFormBody]
     [Authorize]
     [RequireScope(Scope.TherapyReadWrite)]
     [NightscoutEndpoint("/api/v1/profile")]
@@ -263,6 +281,11 @@ public class ProfileController : ControllerBase
         {
             return BadRequest("Profile _id is required for update");
         }
+
+        // One stored under an id of another shape stays editable.
+        if (!LegacyDocumentId.IsValid(profile.Id)
+            && await _projectionService.GetProfileByIdAsync(profile.Id, cancellationToken) is null)
+            return LegacyDocumentId.Refusal(profile.Id);
 
         _documentProcessingService.PurifyDocument(profile);
         StampCreatedAt(profile);
@@ -287,7 +310,7 @@ public class ProfileController : ControllerBase
     private static void StampCreatedAt(Profile profile)
     {
         if (string.IsNullOrEmpty(profile.CreatedAt))
-            profile.CreatedAt = IsoTimestamp.Format(DateTime.UtcNow);
+            profile.FillCreatedAt(DateTime.UtcNow);
     }
 
     /// <summary>

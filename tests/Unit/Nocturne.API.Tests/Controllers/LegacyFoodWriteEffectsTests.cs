@@ -19,10 +19,12 @@ namespace Nocturne.API.Tests.Controllers;
 
 public class LegacyFoodWriteEffectsTests
 {
+    private const string StoredId = "65a1b2c3d4e5f60718293a4c";
+
     private readonly Mock<IFoodRepository> _repository = new();
     private readonly Mock<IDataEventSink<Food>> _events = new();
     private Food[] _written = [];
-    private readonly Food _stored = new() { Id = "stored", Name = "Apple" };
+    private readonly Food _stored = new() { Id = StoredId, Name = "Apple" };
 
     public LegacyFoodWriteEffectsTests()
     {
@@ -30,15 +32,15 @@ public class LegacyFoodWriteEffectsTests
             .Setup(r => r.CreateFoodAsync(It.IsAny<IEnumerable<Food>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
             .Callback<IEnumerable<Food>, WriteOrigin, CancellationToken>((foods, _, _) => _written = foods.ToArray())
             .ReturnsAsync((IEnumerable<Food> foods, WriteOrigin _, CancellationToken _) =>
-                foods.Select(f => { f.Id = "stored"; return f; }).ToList());
+                foods.Select(f => { f.Id = StoredId; return f; }).ToList());
         _repository
-            .Setup(r => r.UpdateFoodAsync("stored", It.IsAny<Food>(), It.IsAny<CancellationToken>()))
+            .Setup(r => r.UpdateFoodAsync(StoredId, It.IsAny<Food>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((string _, Food f, CancellationToken _) => f);
         _repository
-            .Setup(r => r.GetFoodByIdAsync("stored", It.IsAny<CancellationToken>()))
+            .Setup(r => r.GetFoodByIdAsync(StoredId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(_stored);
         _repository
-            .Setup(r => r.DeleteFoodAsync("stored", It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .Setup(r => r.DeleteFoodAsync(StoredId, It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(true);
         _repository
             .Setup(r => r.BulkDeleteFoodAsync(It.IsAny<string?>(), It.IsAny<CancellationToken>()))
@@ -82,13 +84,13 @@ public class LegacyFoodWriteEffectsTests
 
     private void VerifyUpdated()
     {
-        _repository.Verify(r => r.UpdateFoodAsync("stored", It.IsAny<Food>(), It.IsAny<CancellationToken>()), Times.Once);
+        _repository.Verify(r => r.UpdateFoodAsync(StoredId, It.IsAny<Food>(), It.IsAny<CancellationToken>()), Times.Once);
         _events.Verify(e => e.OnUpdatedAsync(It.IsAny<Food>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     private void VerifyDeleted()
     {
-        _repository.Verify(r => r.DeleteFoodAsync("stored", WriteOrigin.Live, It.IsAny<CancellationToken>()), Times.Once);
+        _repository.Verify(r => r.DeleteFoodAsync(StoredId, WriteOrigin.Live, It.IsAny<CancellationToken>()), Times.Once);
         _events.Verify(e => e.OnDeletedAsync(_stored, It.IsAny<CancellationToken>()), Times.Once);
     }
 
@@ -111,7 +113,7 @@ public class LegacyFoodWriteEffectsTests
     [Fact]
     public async Task A_v1_update_writes_live_and_fires_the_event()
     {
-        await V1Controller().UpdateFood("stored", new Food { Name = "Apple", Type = "food" });
+        await V1Controller().UpdateFood(StoredId, new Food { Name = "Apple", Type = "food" });
 
         VerifyUpdated();
     }
@@ -119,7 +121,7 @@ public class LegacyFoodWriteEffectsTests
     [Fact]
     public async Task A_v3_update_writes_live_and_fires_the_event()
     {
-        await V3Controller().UpdateFood("stored", Json("""{"name":"Apple","date":1727654400000}"""));
+        await V3Controller().UpdateFood(StoredId, Json("""{"name":"Apple","date":1727654400000}"""));
 
         VerifyUpdated();
     }
@@ -127,7 +129,7 @@ public class LegacyFoodWriteEffectsTests
     [Fact]
     public async Task A_v1_delete_writes_live_and_fires_the_event()
     {
-        await V1Controller().DeleteFood("stored");
+        await V1Controller().DeleteFood(StoredId);
 
         VerifyDeleted();
     }
@@ -135,7 +137,7 @@ public class LegacyFoodWriteEffectsTests
     [Fact]
     public async Task A_v3_delete_writes_live_and_fires_the_event()
     {
-        await V3Controller().DeleteFood("stored", null, TombstoneStoreDoubles.LiveOnly());
+        await V3Controller().DeleteFood(StoredId, null, TombstoneStoreDoubles.LiveOnly());
 
         VerifyDeleted();
     }

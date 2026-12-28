@@ -62,8 +62,11 @@ internal sealed record TandemRedateOptions(string? PumpSerial, DateOnly? From, D
 /// <param name="Written">Rows an apply wrote.</param>
 /// <param name="Skipped">Changed rows an apply did not write because no live row held them by then.</param>
 /// <param name="HeldElsewhere">
-/// Records whose legacy id a live row of another source or category holds, which is left as it is. Counted
-/// where a table is read by legacy id alone.
+/// Records whose legacy id a live row of another source or category holds, which is left as it is.
+/// </param>
+/// <param name="Ended">
+/// Stored spans at the time their record is read at, with another end: the end of what a sync had read when each
+/// was the newest span. An apply gives them the end the pump's log holds.
 /// </param>
 internal sealed record TandemRedateTable(
     string Table,
@@ -81,7 +84,8 @@ internal sealed record TandemRedateTable(
     int? AheadAfter,
     int Written,
     int Skipped,
-    int HeldElsewhere = 0)
+    int HeldElsewhere = 0,
+    int Ended = 0)
 {
     /// <summary>Stored rows whose time differs from the pump's clock.</summary>
     public int Changed => Clock.Count + Zone.Count;
@@ -112,6 +116,7 @@ internal sealed record TandemRedateMove(DateTime Stored, DateTime Redated);
 /// zone moves were not asked for.
 /// </param>
 /// <param name="PumpDates">The pump dates read.</param>
+/// <param name="Unanswered">The windows of them that were not answered. An apply is refused while there is one.</param>
 /// <param name="ClockChanges">The pump's clock changes in the log read.</param>
 /// <param name="Unlisted">The clock changes the events held and the pump's clock changes did not (<see cref="TandemPumpClock.Unlisted"/>).</param>
 /// <param name="AfterNewest">The clock changes after the newest event read (<see cref="TandemPumpClock.AfterNewest"/>).</param>
@@ -131,6 +136,7 @@ internal sealed record TandemRedateReport(
     string AssignmentId,
     string Zone,
     IReadOnlyList<(DateOnly From, DateOnly To)> PumpDates,
+    IReadOnlyList<TandemUnansweredWindow> Unanswered,
     IReadOnlyList<TandemClockChange> ClockChanges,
     IReadOnlyList<TandemClockChange> Unlisted,
     IReadOnlyList<TandemClockChange> AfterNewest,
@@ -152,10 +158,11 @@ internal sealed record TandemRedateOutcome(TandemRedateReport? Report, string? P
 /// (<see cref="TandemPumpClock"/>): reads the pump's log again, maps it as a sync does, and writes
 /// each stored row's time in place by the id a sync stores it under. It only updates rows: a row a
 /// system actor deleted is restored first when the re-date moves it, and one a person deleted, or one
-/// whose deleter cannot be told (<see cref="IDeletionAttribution"/>), is left. A row the clock reads as
+/// whose deleter cannot be told (<see cref="IDeletionAttribution"/>), is left. No time a person set is moved. A row the clock reads as
 /// the zone does, but stored at another time, moves only with <see cref="TandemRedateOptions.Rezone"/>:
 /// the move is not the pump clock's. An apply is refused while a clock change lies after the newest event
-/// read (<see cref="TandemPumpClock.AfterNewest"/>).
+/// read (<see cref="TandemPumpClock.AfterNewest"/>), and while a window of the pump dates was not answered,
+/// since a record beside it can be put together without an event it holds.
 /// </summary>
 /// <remarks>
 /// Runs in a <see cref="Nocturne.Infrastructure.Data.Services.TenantJobScope"/> of the tenant. A second
@@ -217,6 +224,9 @@ internal sealed class TandemRedate(
         if (!options.Apply)
             return new(report, null);
 
+        if (history.Unanswered.Count > 0)
+            return new(report, "Tandem Source did not answer for some of the pump dates. Try again later. Nothing was written.");
+
         if (history.Clock.AfterNewest.Count > 0)
             return new(report,
                 "The pump's clock was set after the newest event read, so the events before that set would be " +
@@ -260,6 +270,7 @@ internal sealed class TandemRedate(
             history.Pump.AssignmentId,
             $"{history.Clock.Zone.ResolvedZone.Id} ({history.Clock.Zone.ResolvedZone.Source})",
             history.PumpDates,
+            history.Unanswered,
             history.Clock.Changes,
             history.Clock.Unlisted,
             history.Clock.AfterNewest,
@@ -321,7 +332,7 @@ internal sealed class TandemRedate(
             await PlanLegacyAsync("bolus_calculations", bolusCalculations, records.Boluses?.BolusCalculations ?? [],
                 TandemClockReads.Of(zone.Boluses?.BolusCalculations, r => r.LegacyId, r => (r.Timestamp, null)),
                 r => r.Timestamp, TimestampColumn, StoredRedate.Record, context, ct),
-            await PlanTempBasalsAsync(records.Basals?.Spans ?? [], zone.Basals?.Spans, context, ct),
+            await PlanTempBasalsAsync(records.Basals, zone.Basals?.Spans, context, ct),
             await PlanLegacyAsync("device_events", deviceEvents, records.DeviceEvents,
                 TandemClockReads.Of(zone.DeviceEvents, r => r.LegacyId, r => (r.Timestamp, null)),
                 r => r.Timestamp, TimestampColumn, StoredRedate.Record, context, ct,
@@ -337,19 +348,25 @@ internal sealed class TandemRedate(
     /// <summary>
     /// Plans a table a sync writes by legacy id. A row is changed by <paramref name="redate"/>, which
     /// moves the stored row's time to the mapped record's and says whether it moved; the move is the
-    /// clock's when <paramref name="clockReads"/> says so of the mapped record.
+    /// clock's when <paramref name="clockReads"/> says so of the mapped record. A row that does not move is
+    /// changed by <paramref name="end"/>, which gives it the mapped record's end and says whether that differed.
     /// </summary>
     private async Task<TablePlan> PlanLegacyAsync<T>(
         string table, ILegacyKeyedRepository<T> repository, IReadOnlyList<T> mapped, Func<T, bool> clockReads,
         Func<T, DateTime> at, string timeColumn, Func<T, T, bool> redate, PlanContext context, CancellationToken ct,
         Func<List<T>, CancellationToken, Task>? beforeWrite = null,
-        IReadOnlyList<(T Row, T Mapped)>? unkeyed = null)
+        IReadOnlyList<(T Row, T Mapped)>? unkeyed = null, Func<T, T, bool>? end = null)
         where T : class, IV4Record
     {
         var wanted = StoredRedate.ByLegacyId(mapped);
         var stored = await StoredRedate.ReadAsync(repository, wanted.Keys, Source, ct);
 
-        var absent = wanted.Keys.Where(id => !stored.ContainsKey(id)).ToList();
+        var unheld = wanted.Keys.Where(id => !stored.ContainsKey(id)).ToList();
+        var heldElsewhere = new HashSet<string>();
+        foreach (var ids in unheld.Chunk(StoredRedate.LookupChunk))
+            heldElsewhere.UnionWith((await repository.GetByLegacyIdsAsync(ids, ct)).Select(row => row.LegacyId).OfType<string>());
+
+        var absent = unheld.Where(id => !heldElsewhere.Contains(id)).ToList();
         var deleted = new List<string>();
         foreach (var ids in absent.Chunk(StoredRedate.LookupChunk))
             deleted.AddRange(await repository.GetDeletedLegacyIdsAsync(ids, ct));
@@ -361,13 +378,14 @@ internal sealed class TandemRedate(
 
         var attributed = await deletions.AttributeAsync(table, timeColumn, tombstones.Keys, context.AuditedSince, ct);
         var byLegacyId = attributed
+            .Where(pair => pair.Value.Source == Source)
             .GroupBy(pair => tombstones[pair.Key])
             .ToDictionary(group => group.Key, group => group.ToList());
         // Disjoint: any Person tombstone makes a record user-deleted, else any Unknown makes it unattributed, else it is restorable.
         var moved = byLegacyId.Values
             .Where(rows => rows.All(pair => pair.Value.Actor == DeletionActor.System))
             .Select(rows => rows.OrderByDescending(pair => pair.Value.DeletedAt).ThenByDescending(pair => pair.Key).First())
-            .Where(pair => pair.Value.At != at(wanted[tombstones[pair.Key]]))
+            .Where(pair => !pair.Value.TimeByPerson && pair.Value.At != at(wanted[tombstones[pair.Key]]))
             .ToLookup(pair => clockReads(wanted[tombstones[pair.Key]]), pair => pair.Key);
         List<Guid> restorable = [.. moved[true], .. context.Rezone ? moved[false] : []];
         var userDeleted = byLegacyId.Count(pair => pair.Value.Any(row => row.Value.Actor == DeletionActor.Person));
@@ -375,7 +393,7 @@ internal sealed class TandemRedate(
             && pair.Value.All(row => row.Value.Actor != DeletionActor.Person));
 
         var matched = stored.Select(pair => (Row: pair.Value, Mapped: wanted[pair.Key])).Concat(unkeyed ?? []).ToList();
-        var plan = Changes(matched, at, redate, clockReads);
+        var plan = Changes(matched, at, redate, clockReads, end);
 
         var ahead = (await repository.GetAsync(context.Bound, null, null, Source, AheadLimit, 0, false, ct))
             .Where(row => at(row) > context.Bound)
@@ -400,6 +418,7 @@ internal sealed class TandemRedate(
             Unmatched = Math.Max(0, inRange - matchedInRange),
             AheadBefore = ahead.Count,
             AheadAfter = aheadAfter,
+            HeldElsewhere = heldElsewhere.Count,
         };
 
         return new TablePlan(
@@ -411,12 +430,23 @@ internal sealed class TandemRedate(
                 var result = await repository.BulkRestoreAsync(restorable, WriteOrigin.Backfill, token);
                 return (result.Restored.Count, result.Conflicts.Count);
             },
-            (stop, token) => StoredRedate.WriteAsync(repository, plan.Writes(context.Rezone), beforeWrite, stop, token));
+            async (stop, token) =>
+            {
+                var moves = await StoredRedate.WriteAsync(repository, plan.Writes(context.Rezone), beforeWrite, stop, token);
+                if (moves.Stopped)
+                    return moves;
+                var ends = await StoredRedate.WriteAsync(repository, plan.Ended, null, stop, token);
+                return new StoredWrite(moves.Written + ends.Written, moves.Skipped + ends.Skipped, ends.Stopped);
+            });
     }
 
-    /// <summary>The rows of <paramref name="matched"/> that <paramref name="redate"/> moves, and where they go.</summary>
+    /// <summary>
+    /// The rows of <paramref name="matched"/> that <paramref name="redate"/> moves, and where they go, and of the others
+    /// those that <paramref name="end"/> ends.
+    /// </summary>
     private static Changeset<T> Changes<T>(
-        IReadOnlyList<(T Row, T Mapped)> matched, Func<T, DateTime> at, Func<T, T, bool> redate, Func<T, bool> clockReads)
+        IReadOnlyList<(T Row, T Mapped)> matched, Func<T, DateTime> at, Func<T, T, bool> redate, Func<T, bool> clockReads,
+        Func<T, T, bool>? end)
         where T : class, IV4Record
     {
         var changes = new Changeset<T>();
@@ -424,7 +454,12 @@ internal sealed class TandemRedate(
         {
             var before = at(row);
             if (!redate(row, record))
+            {
+                if (end?.Invoke(row, record) == true)
+                    changes.Ended.Add(row);
                 continue;
+            }
+
             changes.Add(row, row.Id, new TandemRedateMove(before, at(row)), clockReads(record));
         }
 
@@ -432,27 +467,33 @@ internal sealed class TandemRedate(
     }
 
     /// <summary>
-    /// The basal spans, each ended where the next begins by the pump's sequence. The last span keeps
-    /// its stored length: what ends it lies beyond the log read, so its end moves with its start. A span
+    /// The basal spans, each ended where the next begins by the pump's sequence. The span of
+    /// <see cref="TandemBasalSpans.Newest"/>, and each of <see cref="TandemBasalSpans.EndUnknown"/>, keeps its stored
+    /// length: what ends it is not in the log read, so its end moves with its start. A span
     /// the clock reads as the zone does, stored at its start, is not moved: only its end can differ, and
-    /// that end is the one the sync's fetch bound gave it when it was the newest span, not a time stored
-    /// wrong. A moved span's programmed rate and origin are settled again for its new start, as a sync
+    /// that end is the one the sync's fetch bound gave it when it was the newest span, so it is replaced whatever
+    /// <see cref="TandemRedateOptions.Rezone"/> says. A span whose start a person moved is not told
+    /// from a zone move. A moved span's programmed rate and origin are settled again for its new start, as a sync
     /// settles them.
     /// </summary>
     private Task<TablePlan> PlanTempBasalsAsync(
-        IReadOnlyList<TempBasal> mapped, IReadOnlyList<TempBasal>? zone, PlanContext context, CancellationToken ct)
+        TandemBasalSpans? basals, IReadOnlyList<TempBasal>? zone, PlanContext context, CancellationToken ct)
     {
-        var lastStart = mapped.Count > 0 ? mapped.Max(span => span.StartTimestamp) : (DateTime?)null;
+        List<TempBasal> mapped = basals?.Spans ?? [];
         var clockReads = TandemClockReads.Of(zone, span => span.LegacyId, span => (span.StartTimestamp, span.EndTimestamp));
+
+        bool KeepsLength(TempBasal span) =>
+            basals is { } read && (span.LegacyId == read.Newest || read.EndUnknown.Contains(span.LegacyId!));
 
         bool RedateSpan(TempBasal stored, TempBasal span) =>
             (clockReads(span) || stored.StartTimestamp != span.StartTimestamp)
-            && StoredRedate.Span(stored, span, keepLength: span.StartTimestamp == lastStart);
+            && StoredRedate.Span(stored, span, KeepsLength(span));
 
         return PlanLegacyAsync("temp_basals", tempBasals, mapped, clockReads,
             span => span.StartTimestamp, "start_timestamp",
             RedateSpan, context, ct,
-            beforeWrite: async (rows, token) => await ReportedTempBasals.SettleAsync(basalRates, rows, token));
+            beforeWrite: async (rows, token) => await ReportedTempBasals.SettleAsync(basalRates, rows, token),
+            end: (stored, span) => !KeepsLength(span) && StoredRedate.End(stored, span));
     }
 
     /// <summary>
@@ -634,6 +675,9 @@ internal sealed class TandemRedate(
         private readonly List<(T Row, bool Clock)> _rows = [];
         private readonly Dictionary<Guid, (DateTime Redated, bool Clock)> _moved = [];
 
+        /// <summary>The rows that take another end and do not move.</summary>
+        public List<T> Ended { get; } = [];
+
         /// <summary>Each moved row's stored time, by id.</summary>
         public Dictionary<Guid, DateTime> Before { get; } = [];
 
@@ -656,7 +700,7 @@ internal sealed class TandemRedate(
         }
 
         public TandemRedateTable Summary(string table) =>
-            new(table, 0, 0, Moves(_clock), Moves(_zone), 0, 0, 0, 0, 0, null, null, null, 0, 0);
+            new(table, 0, 0, Moves(_clock), Moves(_zone), 0, 0, 0, 0, 0, null, null, null, 0, 0, Ended: Ended.Count);
 
         private static TandemRedateMoves Moves(List<TandemRedateMove> moves)
         {

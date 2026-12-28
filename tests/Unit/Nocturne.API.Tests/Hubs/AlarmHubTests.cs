@@ -7,6 +7,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.API.Extensions;
 using Nocturne.API.Hubs;
 using Nocturne.API.Services.Alerts;
+using Nocturne.API.Services.Realtime;
 using Nocturne.API.Services.Identity;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
@@ -26,7 +27,7 @@ public class AlarmHubTests
     private static readonly Guid Tenant = Guid.Parse("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
     private const string InstanceKeyHash = "instance-key-hash";
 
-    private static readonly EngineAlarm Sounding = new(EngineAlarmEvents.UrgentAlarm, new NotificationBase
+    private static readonly EngineAlarm Sounding = new(HubEvent.EngineUrgentAlarm, new NotificationBase
     {
         Level = 2,
         Title = "Urgent low",
@@ -52,6 +53,9 @@ public class AlarmHubTests
         HistoryClamped: false);
 
     private static string AlarmRoom => TenantAwareHub.FormatTenantGroup(Tenant.ToString(), "alarm-subscribers");
+
+    private static string AnnouncementRoom =>
+        TenantAwareHub.FormatTenantGroup(Tenant.ToString(), RealtimeGroups.TreatmentAnnouncements);
 
     private AlarmHub Hub(HubAuthorization? granted = null, bool connectionAborted = false)
     {
@@ -109,8 +113,24 @@ public class AlarmHubTests
         var result = await Hub().Subscribe(new AlarmSubscribeRequest { Secret = InstanceKeyHash });
 
         Succeeded(result).Should().BeTrue();
-        _calls.Should().Equal($"join {AlarmRoom}", $"send {EngineAlarmEvents.UrgentAlarm}");
+        _calls.Should().Equal($"join {AlarmRoom}", $"join {AnnouncementRoom}", "send engine_urgent_alarm");
         _sentToCaller.Single().Args.Should().Equal(Sounding.Notify);
+    }
+
+    [Theory]
+    [InlineData(Scope.TreatmentsRead, false, true)]
+    [InlineData(Scope.TreatmentsRead, true, false)]
+    [InlineData(Scope.AlertsRead, false, false)]
+    public async Task Only_a_subscriber_that_may_read_treatments_hears_what_people_write_as_one(
+        string besideGlucose, bool historyClamped, bool hears)
+    {
+        var member = new HubAuthorization(
+            Tenant, Scope.Normalize([Scope.GlucoseRead, besideGlucose]), HubCredentialKind.Subject, Guid.NewGuid(), historyClamped);
+
+        var result = await Hub(member).Subscribe(new AlarmSubscribeRequest());
+
+        Succeeded(result).Should().BeTrue();
+        _calls.Contains($"join {AnnouncementRoom}").Should().Be(hears);
     }
 
     [Fact]
@@ -133,7 +153,7 @@ public class AlarmHubTests
         var result = await Hub().Subscribe(new AlarmSubscribeRequest { Secret = InstanceKeyHash });
 
         Succeeded(result).Should().BeTrue();
-        _calls.Should().Equal($"join {AlarmRoom}");
+        _calls.Should().Equal($"join {AlarmRoom}", $"join {AnnouncementRoom}");
     }
 
     [Fact]
