@@ -9,6 +9,7 @@ using Nocturne.Core.Contracts.Uploads;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Serializers;
 using Nocturne.Core.Models.Queries;
 using Nocturne.Core.Models.V4;
 
@@ -217,7 +218,7 @@ internal class EntryService : IEntryService
     }
 
     private static readonly JsonSerializerOptions CarriedFields =
-        new() { DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull };
+        new() { DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull, Converters = { new FiniteDoubleConverter() } };
 
     /// <summary>
     /// Records one line when a large upload is almost entirely already stored, which is what a

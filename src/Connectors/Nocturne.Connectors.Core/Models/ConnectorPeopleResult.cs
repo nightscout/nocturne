@@ -39,12 +39,17 @@ public class ConnectorPerson
     public string? Name { get; init; }
 
     /// <summary>
-    ///     A person named by <paramref name="firstName"/> and <paramref name="lastName"/>, either of which a
+    ///     What else the configuration may name this person by, as the sync reads it. Another person can have the same.
+    /// </summary>
+    public IReadOnlyList<string> OtherNames { get; init; } = [];
+
+    /// <summary>
+    ///     The name of a person called <paramref name="firstName"/> and <paramref name="lastName"/>, either of which a
     ///     source can leave out.
     /// </summary>
-    public static ConnectorPerson Named(string id, string? firstName, string? lastName)
+    public static string? FullName(string? firstName, string? lastName)
     {
         var name = $"{firstName?.Trim()} {lastName?.Trim()}".Trim();
-        return new ConnectorPerson { Id = id, Name = name.Length > 0 ? name : null };
+        return name.Length > 0 ? name : null;
     }
 }

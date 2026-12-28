@@ -1,3 +1,4 @@
+import { page as pageState } from "$app/state";
 import { pendingQuery, remoteQuery, remoteQueryError } from "#lib/test-stubs/remote-resource.js";
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
@@ -5,6 +6,7 @@ import { afterEach, describe, it, expect, beforeEach, vi } from "vitest";
 
 let revokeImpl: () => Promise<unknown>;
 let unread: unknown;
+let withCurrent = false;
 
 vi.mock("#lib/api/generated/sessions.generated.remote.js", () => ({
   list: () =>
@@ -18,6 +20,17 @@ vi.mock("#lib/api/generated/sessions.generated.remote.js", () => ({
           lastActiveAt: "2026-09-01T00:00:00Z",
           expiresAt: "2026-10-01T00:00:00Z",
         },
+        ...(withCurrent
+          ? [
+              {
+                sessionId: "this-session",
+                deviceDescription: "Chrome on Windows",
+                isCurrent: true,
+                lastActiveAt: "2026-09-02T00:00:00Z",
+                expiresAt: "2026-10-01T00:00:00Z",
+              },
+            ]
+          : []),
       ],
       { refresh: () => Promise.resolve() }
     ),
@@ -43,6 +56,23 @@ async function attemptRevoke() {
 describe("ActiveSessions", () => {
   beforeEach(() => {
     revokeImpl = () => Promise.resolve({});
+    withCurrent = false;
+    pageState.data = {};
+  });
+
+  it("lists the other sessions and offers to end only its own when it came from a sign-in link", async () => {
+    withCurrent = true;
+    pageState.data = { isHandedOffSession: true };
+    await render(ActiveSessions);
+
+    await expect.element(page.getByText("Firefox on Linux")).toBeInTheDocument();
+    await expect
+      .element(page.getByText("Sign in again to sign out your other sessions."))
+      .toBeInTheDocument();
+    await expect
+      .element(page.getByRole("button", { name: "Sign out everywhere else" }))
+      .not.toBeInTheDocument();
+    expect(page.getByRole("button", { name: "Sign out", exact: true }).elements()).toHaveLength(1);
   });
 
   it("confirms a signed out session with a plain banner, no wash", async () => {

@@ -43,9 +43,11 @@
   } from "#lib/config/connector-property-labels.svelte.js";
   import { plural } from "#lib/utils/plural.js";
   import ConnectorPeoplePicker from "#lib/components/connectors/ConnectorPeoplePicker.svelte";
+  import { isSamePersonSetting, onlyPersonNamedBy } from "#lib/connectors/person-setting.js";
   import type {
     ConnectorConfigurationResponse,
     ConnectorPeopleResult,
+    ConnectorPerson,
     VerifyConnectorCredentialsRequest,
   } from "@nocturne/api-client";
 
@@ -211,13 +213,22 @@
     return String(dataConfiguration[propName] ?? effectiveConfig?.[propName] ?? "").trim();
   }
 
-  function isOtherPerson(propName: string): boolean {
-    return (
-      dataPerson(propName).toLowerCase() !==
-      String(getPropertyValue(propName) ?? "")
-        .trim()
-        .toLowerCase()
-    );
+  /** The people last listed, by whom two values of the field can be told to name one person. */
+  let listedPeople = $state.raw<ConnectorPerson[]>([]);
+
+  /**
+   * Whose the stored data is, as far as the list tells: "unknown" when it does not have both
+   * people.
+   */
+  function storedDataPerson(propName: string): "same" | "other" | "unknown" {
+    const before = dataPerson(propName);
+    const now = String(getPropertyValue(propName) ?? "");
+    if (isSamePersonSetting(before, now)) return "same";
+
+    const owner = onlyPersonNamedBy(listedPeople, before);
+    const chosen = onlyPersonNamedBy(listedPeople, now);
+    if (!owner || !chosen) return "unknown";
+    return owner.id === chosen.id ? "same" : "other";
   }
 
   /** What the form signs in with now: each typed secret, and the stored one of each left blank. */
@@ -248,7 +259,11 @@
         !(schema.secrets ?? []).includes(name) &&
         !String(getPropertyValue(name) ?? "").trim()
     );
-    return blank ? { supported: true, signInNeeded: true } : list(request);
+    if (blank) return { supported: true, signInNeeded: true };
+
+    const result = await list(request);
+    if (result.people) listedPeople = result.people;
+    return result;
   }
 
   let isSaving = $state(false);
@@ -667,6 +682,7 @@
 {/snippet}
 
 {#snippet personChoice(propName: string)}
+  {@const person = storedDataPerson(propName)}
   {#if onListPeople}
     <ConnectorPeoplePicker
       value={String(getPropertyValue(propName) ?? "")}
@@ -676,10 +692,10 @@
     />
   {/if}
   <div role="status" class="text-sm text-warning">
-    {#if hasStoredData && isOtherPerson(propName)}
+    {#if hasStoredData && person !== "same"}
       <div class="space-y-1" data-testid="other-person-{propName}">
         <p>
-          {#if dataPerson(propName)}
+          {#if person === "other"}
             The data that this connector stored belongs to the person chosen before. Nocturne does
             not delete it.
           {:else}

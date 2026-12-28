@@ -26,6 +26,13 @@ namespace Nocturne.Core.Models.Analytics;
 public static class SensorIntegrityDetector
 {
     /// <summary>
+    /// The longest window whose deltas are added up one by one, twice that of a sensor that reads every minute. The
+    /// difference of two running totals rounds otherwise than the reference's sum, which moves a ratio that lies on
+    /// its threshold, so only denser series read it.
+    /// </summary>
+    private const int MaxSummedWindowPoints = 64;
+
+    /// <summary>
     /// Detect clusters of directionally-incoherent CGM data.
     /// </summary>
     /// <param name="timestamps">UTC reading timestamps. Need not be sorted; rows are paired with
@@ -99,10 +106,8 @@ public static class SensorIntegrityDetector
         var (t, g) = CleanAndSort(timestamps, glucose);
 
         // Insulin sorted by time, NaN units dropped — mirrors the reference's dropna + sort.
-        var doses = (insulin ?? [])
-            .Where(d => !double.IsNaN(d.Units))
-            .OrderBy(d => d.Time)
-            .ToList();
+        List<InsulinDose>? doses = null;
+        DateTime[] doseTimes = [];
 
         var window = TimeSpan.FromHours(opts.WindowHours);
         var events = new List<HypoEvent>();
@@ -122,13 +127,8 @@ public static class SensorIntegrityDetector
             var belowThreshold = 0;
             var hasPost = false;
 
-            for (var i = 0; i < t.Length; i++)
+            for (var i = FirstAfter(t, c.End); i < t.Length && t[i] <= windowEnd; i++)
             {
-                if (t[i] <= c.End || t[i] > windowEnd)
-                {
-                    continue;
-                }
-
                 hasPost = true;
                 if (g[i] < opts.HypoThresholdMgdl)
                 {
@@ -148,9 +148,14 @@ public static class SensorIntegrityDetector
                 continue;
             }
 
-            var insulinDuring = doses
-                .Where(d => d.Time >= c.Start && d.Time <= c.End)
-                .ToList();
+            if (doses is null)
+            {
+                doses = [.. (insulin ?? []).Where(d => !double.IsNaN(d.Units)).OrderBy(d => d.Time)];
+                doseTimes = [.. doses.Select(d => d.Time)];
+            }
+
+            var firstDose = c.Start == DateTime.MinValue ? 0 : FirstAfter(doseTimes, c.Start.AddTicks(-1));
+            var insulinDuring = doses.GetRange(firstDose, FirstAfter(doseTimes, c.End) - firstDose);
 
             if (opts.RequireInsulin && insulinDuring.Count == 0)
             {
@@ -169,6 +174,22 @@ public static class SensorIntegrityDetector
         }
 
         return events;
+    }
+
+    /// <summary>The index of the first of the sorted <paramref name="times"/> later than <paramref name="at"/>.</summary>
+    private static int FirstAfter(DateTime[] times, DateTime at)
+    {
+        var (low, high) = (0, times.Length);
+        while (low < high)
+        {
+            var middle = (low + high) / 2;
+            if (times[middle] <= at)
+                low = middle + 1;
+            else
+                high = middle;
+        }
+
+        return low;
     }
 
     private static (DateTime[] T, double[] G) CleanAndSort(
@@ -246,22 +267,19 @@ public static class SensorIntegrityDetector
             gapBreak[i] = (t[i] - t[i - 1]).TotalMinutes > gapThresh;
         }
 
-        var gapInWindow = new bool[n];
+        // Running totals, so a window costs the same however densely the readings lie in it.
+        var gapsTo = new int[n + 1];
+        var reversalsTo = new int[n + 1];
+        var pathTo = new double[n + 1];
         for (var i = 0; i < n; i++)
         {
-            var lo = Math.Max(0, i - winPts + 1);
-            var masked = false;
-            for (var j = lo; j <= i; j++)
-            {
-                if (gapBreak[j])
-                {
-                    masked = true;
-                    break;
-                }
-            }
-
-            gapInWindow[i] = masked;
+            gapsTo[i + 1] = gapsTo[i] + (gapBreak[i] ? 1 : 0);
+            reversalsTo[i + 1] = reversalsTo[i] + rev[i];
+            pathTo[i + 1] = pathTo[i] + (i == 0 ? 0.0 : Math.Abs(d[i]));
         }
+
+        var lows = SlidingExtreme(g, winPts, (candidate, held) => candidate <= held);
+        var highs = SlidingExtreme(g, winPts, (candidate, held) => candidate >= held);
 
         // Rolling features. NaN marks "window not yet full" (min_periods) or "gap-masked".
         var revCnt = new double[n];
@@ -274,7 +292,8 @@ public static class SensorIntegrityDetector
             amp[i] = double.NaN;
             incohRatio[i] = 0.0; // fillna(0) default before the window is valid
 
-            if (gapInWindow[i])
+            var lo = Math.Max(0, i - winPts + 1);
+            if (gapsTo[i + 1] > gapsTo[lo])
             {
                 continue;
             }
@@ -282,37 +301,25 @@ public static class SensorIntegrityDetector
             // amp and rev_cnt require a full window of win_pts points (valid from i == win_pts - 1).
             if (i >= winPts - 1)
             {
-                var lo = i - winPts + 1;
-                var sumRev = 0;
-                var min = double.PositiveInfinity;
-                var max = double.NegativeInfinity;
-                for (var j = lo; j <= i; j++)
-                {
-                    sumRev += rev[j];
-                    if (g[j] < min)
-                    {
-                        min = g[j];
-                    }
-
-                    if (g[j] > max)
-                    {
-                        max = g[j];
-                    }
-                }
-
-                revCnt[i] = sumRev;
-                amp[i] = max - min;
+                revCnt[i] = reversalsTo[i + 1] - reversalsTo[lo];
+                amp[i] = highs[i] - lows[i];
             }
 
             // sum_abs of deltas needs a full window of valid diffs. d[0] is NaN, so the earliest
             // fully-valid window ends at i == win_pts (one later than amp/rev_cnt).
             if (i >= winPts)
             {
-                var lo = i - winPts + 1;
                 var sumAbs = 0.0;
-                for (var j = lo; j <= i; j++)
+                if (winPts <= MaxSummedWindowPoints)
                 {
-                    sumAbs += Math.Abs(d[j]);
+                    for (var j = lo; j <= i; j++)
+                    {
+                        sumAbs += Math.Abs(d[j]);
+                    }
+                }
+                else
+                {
+                    sumAbs = pathTo[i + 1] - pathTo[lo];
                 }
 
                 var net = Math.Abs(g[i] - g[i - (winPts - 1)]);
@@ -405,6 +412,28 @@ public static class SensorIntegrityDetector
         return result;
     }
 
+    /// <summary>
+    /// The extreme of the last <paramref name="width"/> values at each index, by a queue of the values that can still
+    /// become it.
+    /// </summary>
+    private static double[] SlidingExtreme(double[] values, int width, Func<double, double, bool> replaces)
+    {
+        var extremes = new double[values.Length];
+        var queue = new int[values.Length];
+        var (head, tail) = (0, 0);
+        for (var i = 0; i < values.Length; i++)
+        {
+            while (tail > head && replaces(values[i], values[queue[tail - 1]]))
+                tail--;
+            queue[tail++] = i;
+            if (queue[head] <= i - width)
+                head++;
+            extremes[i] = values[queue[head]];
+        }
+
+        return extremes;
+    }
+
     private static List<(int Start, int End)> MergeSegments(bool[] mask, int winPts)
     {
         var segments = new List<(int, int)>();
@@ -481,28 +510,13 @@ public static class SensorIntegrityDetector
             }
         }
 
-        for (var i = 0; i < n; i++)
+        // The clusters are in time order and do not overlap, so two in reach of each other have every
+        // cluster between them in reach too.
+        for (var i = 1; i < n; i++)
         {
-            for (var j = i + 1; j < n; j++)
+            if ((clusters[i].Start - clusters[i - 1].End).TotalMinutes <= cfg.ChainRadiusMinutes)
             {
-                var ci = clusters[i];
-                var cj = clusters[j];
-                double gapMinutes;
-                if (ci.Start <= cj.End && cj.Start <= ci.End)
-                {
-                    gapMinutes = 0.0;
-                }
-                else
-                {
-                    gapMinutes = Math.Min(
-                        Math.Abs((cj.Start - ci.End).TotalSeconds),
-                        Math.Abs((ci.Start - cj.End).TotalSeconds)) / 60.0;
-                }
-
-                if (gapMinutes <= cfg.ChainRadiusMinutes)
-                {
-                    Union(i, j);
-                }
+                Union(i - 1, i);
             }
         }
 

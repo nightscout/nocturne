@@ -261,6 +261,13 @@ public class MemberInviteController : ControllerBase
             // ProblemDetails through to the caller, and describeSubmitError surfaces the reason,
             // whereas other 4xx statuses collapse to the generic message. Wording and order match
             // the acceptance refusal.
+            if (invite is { IsExpired: false, IsRevoked: false, MakerMayNotGive: true })
+            {
+                return this.ProblemWithCode(
+                    IMemberInviteService.MakerMayNotGiveCode, IMemberInviteService.MakerMayNotGiveDetail,
+                    StatusCodes.Status400BadRequest);
+            }
+
             var reason = invite.IsExpired ? "This invite has expired."
                 : invite.IsRevoked ? "This invite has been revoked."
                 : "This invite has reached its maximum uses.";
@@ -275,7 +282,9 @@ public class MemberInviteController : ControllerBase
         var authContext = HttpContext.GetAuthContext();
         var isMember = await _tenantMemberService.IsDirectMemberAsync(subjectId.Value, tenantId, ct);
 
-        return Ok(ToJoinInfo(invite, new InviteViewer(subjectId, authContext?.SubjectName, isMember)));
+        return Ok(ToJoinInfo(invite, new InviteViewer(
+            subjectId, authContext?.SubjectName, isMember,
+            !isMember && await _memberInviteService.WasRemovedSinceAsync(invite, subjectId.Value))));
     }
 
     private static JoinInviteInfo ToJoinInfo(MemberInviteInfo invite, InviteViewer? viewer) => new(
@@ -322,6 +331,9 @@ public class MemberInviteController : ControllerBase
         // tenant", "This invite has expired".
         if (result.ErrorCode == SelfAdmission.OwnInviteCode)
             return this.ProblemWithCode(SelfAdmission.OwnInviteCode, result.ErrorDescription, StatusCodes.Status403Forbidden);
+
+        if (result.ErrorCode is IMemberInviteService.MakerMayNotGiveCode or IMemberInviteService.RemovedSinceCode)
+            return this.ProblemWithCode(result.ErrorCode, result.ErrorDescription, StatusCodes.Status400BadRequest);
 
         if (!result.Success)
             return this.BadRequestProblem(result.ErrorDescription);

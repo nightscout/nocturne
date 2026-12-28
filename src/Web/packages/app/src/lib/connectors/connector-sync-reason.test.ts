@@ -45,6 +45,7 @@ describe("connector sync reasons", () => {
     ConnectorSyncReason.SignInUnavailable,
     ConnectorSyncReason.SignInBlocked,
     ConnectorSyncReason.RequestRefused,
+    ConnectorSyncReason.PrivateAddressNotAllowed,
     ConnectorSyncReason.AccessRefused,
     ConnectorSyncReason.RateLimited,
     ConnectorSyncReason.SourceUnreachable,
@@ -54,8 +55,20 @@ describe("connector sync reasons", () => {
     expect(syncReasonText(reason)).not.toMatch(/sign-in details|password|secret|token/i);
   });
 
-  it("does not tell a person to wait out a request that Nocturne did not send", () => {
-    expect(syncReasonText(ConnectorSyncReason.RequestRefused)).not.toMatch(/try again|later/i);
+  it.each([ConnectorSyncReason.RequestRefused, ConnectorSyncReason.PrivateAddressNotAllowed])(
+    "does not tell a person to wait out a request that Nocturne did not send for %s",
+    (reason) => {
+      expect(syncReasonText(reason)).not.toMatch(/try again|later/i);
+    }
+  );
+
+  it("names who can allow an address on the private network", () => {
+    expect(syncReasonText(ConnectorSyncReason.PrivateAddressNotAllowed)).toContain(
+      "platform administrator"
+    );
+    expect(syncReasonText(ConnectorSyncReason.PrivateAddressNotAllowed)).toMatch(
+      /allow the address while the service is running.*redirects to a different private address/
+    );
   });
 
   it.each([ConnectorSyncReason.SignInCredentialsRefused, ConnectorSyncReason.SignInWrongServer])(
@@ -86,11 +99,11 @@ describe("connector sync reasons", () => {
   });
 
   it.each([
+    [ConnectorSyncReason.PatientNotChosen, "use Patient ID to choose the person"],
+    [ConnectorSyncReason.PatientNotFound, "correct the person in the settings"],
+    [ConnectorSyncReason.OtherPersonListed, "until you choose whose data to use"],
     [ConnectorSyncReason.EversenseFollowsNobody, "does not follow anyone in Eversense NOW"],
     [ConnectorSyncReason.EversenseFollowsSeveral, "select Show people"],
-    [ConnectorSyncReason.EversensePersonNotFollowed, "select Show people"],
-    [ConnectorSyncReason.LibreLinkUpFollowsSeveral, "select Show people"],
-    [ConnectorSyncReason.LibreLinkUpPersonNotFollowed, "select Show people"],
     [
       ConnectorSyncReason.GlookoOtherPatient,
       "Use the Glooko account of the person whose data you want",

@@ -1,3 +1,5 @@
+using Nocturne.API.Tests.Infrastructure;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Abstractions;
@@ -75,7 +77,11 @@ public class TenantControllerEmailConfirmationTests : IDisposable
     {
         ControllerContext = new ControllerContext
         {
-            HttpContext = new DefaultHttpContext { Items = { ["AuthContext"] = auth } },
+            HttpContext = new DefaultHttpContext
+            {
+                Items = { ["AuthContext"] = auth },
+                RequestServices = auth.SubjectId is null ? null! : new ServiceCollection().AddActiveSubjects().AddLiveSession().BuildServiceProvider(),
+            },
         },
     };
 
@@ -104,6 +110,23 @@ public class TenantControllerEmailConfirmationTests : IDisposable
     private async Task<DateTime?> ConfirmedAtAsync(Guid subjectId) => (await RowAsync(subjectId)).EmailConfirmedAt;
 
     [Fact]
+    public async Task An_operator_whose_session_ended_confirms_nothing()
+    {
+        var ended = new AuthContext
+        {
+            IsAuthenticated = true,
+            AuthType = AuthType.SessionCookie,
+            IsPlatformAdmin = true,
+            SubjectId = _outsiderId,
+            SessionId = "ended-session",
+        };
+
+        (await ConfirmAsync(_memberId, OnAccount, ended)).Should().BeOfType<ChallengeResult>();
+
+        (await ConfirmedAtAsync(_memberId)).Should().BeNull();
+    }
+
+    [Fact]
     public async Task A_caller_who_does_not_own_the_tenant_is_refused_and_confirms_nothing()
     {
         var notAnOwner = new AuthContext
@@ -112,6 +135,7 @@ public class TenantControllerEmailConfirmationTests : IDisposable
             AuthType = AuthType.SessionCookie,
             IsPlatformAdmin = true,
             SubjectId = _outsiderId,
+            SessionId = LiveSession.Id,
         };
 
         var result = await ConfirmAsync(_memberId, OnAccount, notAnOwner);
@@ -323,6 +347,7 @@ public class TenantControllerEmailConfirmationTests : IDisposable
             AuthType = AuthType.SessionCookie,
             IsPlatformAdmin = true,
             SubjectId = _outsiderId,
+            SessionId = LiveSession.Id,
         };
 
         FilterResult(filter, platformAdminSession).Should().BeOfType<ForbidResult>();
@@ -333,7 +358,11 @@ public class TenantControllerEmailConfirmationTests : IDisposable
     {
         var context = new AuthorizationFilterContext(
             new ActionContext(
-                new DefaultHttpContext { Items = { ["AuthContext"] = auth } }, new RouteData(), new ActionDescriptor()),
+                new DefaultHttpContext
+                {
+                    Items = { ["AuthContext"] = auth },
+                    RequestServices = auth.SubjectId is null ? null! : new ServiceCollection().AddActiveSubjects().AddLiveSession().BuildServiceProvider(),
+                }, new RouteData(), new ActionDescriptor()),
             new List<IFilterMetadata>());
         filter.OnAuthorization(context);
         return context.Result;

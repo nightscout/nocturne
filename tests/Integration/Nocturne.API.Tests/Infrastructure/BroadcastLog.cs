@@ -4,6 +4,7 @@ using System.Text.Json.Serialization;
 using Microsoft.Extensions.DependencyInjection;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Serializers;
 
 namespace Nocturne.API.Tests.Integration.Infrastructure;
 
@@ -13,7 +14,9 @@ namespace Nocturne.API.Tests.Integration.Infrastructure;
 /// </summary>
 public sealed class BroadcastLog
 {
-    private static readonly JsonSerializerOptions Json = new() { ReferenceHandler = ReferenceHandler.IgnoreCycles };
+    // With the converter the hubs send with.
+    private static readonly JsonSerializerOptions Json =
+        new() { ReferenceHandler = ReferenceHandler.IgnoreCycles, Converters = { new FiniteDoubleConverter() } };
 
     private readonly ConcurrentQueue<string> _sent = new();
 

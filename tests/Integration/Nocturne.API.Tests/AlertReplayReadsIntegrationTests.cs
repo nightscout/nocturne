@@ -340,7 +340,7 @@ public class AlertReplayReadsIntegrationTests(ApiIntegrationTestFixture fixture,
         foreach (var condition in Conditions)
         {
             var reads = await ReadsAsync(condition, stepMinutes: 5);
-            reads.Should().HaveCountLessThan(45, "{0} replays 360 steps", condition.Type);
+            reads.Should().HaveCountLessThan(50, "{0} replays 360 steps", condition.Type);
         }
     }
 

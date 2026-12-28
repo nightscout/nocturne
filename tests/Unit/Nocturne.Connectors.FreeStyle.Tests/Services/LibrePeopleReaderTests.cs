@@ -47,6 +47,7 @@ public class LibrePeopleReaderTests
 
     public LibrePeopleReaderTests()
     {
+        _store.Setup(s => s.LeavesOutInstanceSettingsAsync(It.IsAny<CancellationToken>())).ReturnsAsync(false);
         _libre.On(LibreLinkUpConstants.ApiPaths.Login, FakeHttpHandler.Json(SignedIn));
         _libre.On(LibreLinkUpConstants.ApiPaths.Connections, request =>
             request.Headers.Authorization?.Parameter == Token
@@ -74,6 +75,7 @@ public class LibrePeopleReaderTests
         result.Reason.Should().BeNull();
         result.People!.Select(p => (p.Id, p.Name)).Should().Equal(
             ("patient-1", "Ada One"), ("patient-2", null), ("patient-3", "Three"));
+        result.People!.Select(p => string.Join(',', p.OtherNames)).Should().Equal("Ada One", "", "Three");
         _libre.Requests.Should().OnlyContain(r => r.Uri!.Host == LibreLinkUpConstants.Endpoints.Us);
         _libre.Requests[0].Body.Should().Contain("typed@example.com").And.Contain("\"typed\"");
     }

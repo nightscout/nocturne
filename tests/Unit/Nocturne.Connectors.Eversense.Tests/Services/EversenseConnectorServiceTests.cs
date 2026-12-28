@@ -22,108 +22,6 @@ namespace Nocturne.Connectors.Eversense.Tests.Services;
 
 public class EversenseConnectorServiceTests
 {
-    #region SelectPatient Tests
-
-    [Fact]
-    public void SelectPatient_SinglePatient_AutoSelects()
-    {
-        var patients = new List<EversensePatientDatum>
-        {
-            new() { UserName = "only@example.com", CurrentGlucose = 100, IsTransmitterConnected = true }
-        };
-
-        var result = EversenseConnectorService.SelectPatient(patients, patientUsername: null);
-
-        result.Should().NotBeNull();
-        result!.UserName.Should().Be("only@example.com");
-    }
-
-    [Fact]
-    public void SelectPatient_MultiplePatients_WithConfiguredUsername_SelectsMatch()
-    {
-        var patients = new List<EversensePatientDatum>
-        {
-            new() { UserName = "alice@example.com", CurrentGlucose = 100, IsTransmitterConnected = true },
-            new() { UserName = "bob@example.com", CurrentGlucose = 110, IsTransmitterConnected = true }
-        };
-
-        var result = EversenseConnectorService.SelectPatient(patients, patientUsername: "bob@example.com");
-
-        result.Should().NotBeNull();
-        result!.UserName.Should().Be("bob@example.com");
-    }
-
-    [Fact]
-    public void SelectPatient_MultiplePatients_CaseInsensitiveMatch()
-    {
-        var patients = new List<EversensePatientDatum>
-        {
-            new() { UserName = "Alice@Example.com", CurrentGlucose = 100, IsTransmitterConnected = true },
-            new() { UserName = "bob@example.com", CurrentGlucose = 110, IsTransmitterConnected = true }
-        };
-
-        var result = EversenseConnectorService.SelectPatient(patients, patientUsername: "alice@example.com");
-
-        result.Should().NotBeNull();
-        result!.UserName.Should().Be("Alice@Example.com");
-    }
-
-    [Fact]
-    public void SelectPatient_MultiplePatients_NoConfiguredUsername_ReturnsNull()
-    {
-        var patients = new List<EversensePatientDatum>
-        {
-            new() { UserName = "alice@example.com", CurrentGlucose = 100, IsTransmitterConnected = true },
-            new() { UserName = "bob@example.com", CurrentGlucose = 110, IsTransmitterConnected = true }
-        };
-
-        var result = EversenseConnectorService.SelectPatient(patients, patientUsername: null);
-
-        result.Should().BeNull();
-    }
-
-    [Fact]
-    public void SelectPatient_MultiplePatients_UsernameNotFound_ReturnsNull()
-    {
-        var patients = new List<EversensePatientDatum>
-        {
-            new() { UserName = "alice@example.com", CurrentGlucose = 100, IsTransmitterConnected = true },
-            new() { UserName = "bob@example.com", CurrentGlucose = 110, IsTransmitterConnected = true }
-        };
-
-        var result = EversenseConnectorService.SelectPatient(patients, patientUsername: "charlie@example.com");
-
-        result.Should().BeNull();
-    }
-
-    [Theory]
-    [InlineData("gone@example.com", false)]
-    [InlineData(" Only@Example.com ", true)]
-    [InlineData("  ", true)]
-    public void SelectPatient_OnePatient_IsTakenOnlyWhenNoOtherIsConfigured(string patientUsername, bool taken)
-    {
-        var patients = new List<EversensePatientDatum>
-        {
-            new() { UserName = "only@example.com", CurrentGlucose = 100, IsTransmitterConnected = true }
-        };
-
-        var result = EversenseConnectorService.SelectPatient(patients, patientUsername);
-
-        (result is not null).Should().Be(taken);
-    }
-
-    [Fact]
-    public void SelectPatient_EmptyList_ReturnsNull()
-    {
-        var patients = new List<EversensePatientDatum>();
-
-        var result = EversenseConnectorService.SelectPatient(patients, patientUsername: null);
-
-        result.Should().BeNull();
-    }
-
-    #endregion
-
     #region SyncDataAsync (PerformSyncInternalAsync) Tests
 
     [Fact]
@@ -144,6 +42,7 @@ public class EversenseConnectorServiceTests
 
         var publisherMock = new Mock<IConnectorPublisher> { DefaultValue = DefaultValue.Mock };
         publisherMock.Setup(p => p.IsAvailable).Returns(true);
+        publisherMock.Setup(p => p.State).Returns(new InMemoryConnectorStateStore());
         publisherMock.Setup(p => p.Glucose.PublishSensorGlucoseAsync(
                 It.IsAny<IEnumerable<SensorGlucose>>(),
                 It.IsAny<string>(),
@@ -195,6 +94,7 @@ public class EversenseConnectorServiceTests
 
         var publisherMock = new Mock<IConnectorPublisher> { DefaultValue = DefaultValue.Mock };
         publisherMock.Setup(p => p.IsAvailable).Returns(true);
+        publisherMock.Setup(p => p.State).Returns(new InMemoryConnectorStateStore());
         publisherMock.Setup(p => p.Glucose.PublishSensorGlucoseAsync(
                 It.IsAny<IEnumerable<SensorGlucose>>(),
                 It.IsAny<string>(),
@@ -259,6 +159,7 @@ public class EversenseConnectorServiceTests
         // Arrange
         var publisherMock = new Mock<IConnectorPublisher> { DefaultValue = DefaultValue.Mock };
         publisherMock.Setup(p => p.IsAvailable).Returns(true);
+        publisherMock.Setup(p => p.State).Returns(new InMemoryConnectorStateStore());
 
         var fixture = new ServiceFixture(
             tokenToReturn: "valid-token",
@@ -298,6 +199,7 @@ public class EversenseConnectorServiceTests
         // error must not send the tenant to re-enter a working password.
         var publisherMock = new Mock<IConnectorPublisher> { DefaultValue = DefaultValue.Mock };
         publisherMock.Setup(p => p.IsAvailable).Returns(true);
+        publisherMock.Setup(p => p.State).Returns(new InMemoryConnectorStateStore());
 
         var fixture = new ServiceFixture(
             tokenToReturn: "valid-token",
@@ -340,7 +242,7 @@ public class EversenseConnectorServiceTests
             new SyncRequest { DataTypes = [SyncDataType.Glucose] }, fixture.Config, CancellationToken.None);
 
         result.Success.Should().BeFalse();
-        result.Reason.Should().Be(ConnectorSyncReason.EversensePersonNotFollowed);
+        result.Reason.Should().Be(ConnectorSyncReason.PatientNotFound);
         store.Stored.Should().BeEmpty();
         fixture.RequestedUris.Should().NotContain(
             uri => uri.AbsolutePath.Contains(EversenseConstants.Endpoints.GetFollowingUserSensorGlucose, StringComparison.OrdinalIgnoreCase));
@@ -349,7 +251,7 @@ public class EversenseConnectorServiceTests
     [Theory]
     [InlineData(null, ConnectorSyncReason.EversenseFollowsSeveral)]
     [InlineData("  ", ConnectorSyncReason.EversenseFollowsSeveral)]
-    [InlineData("someone-else@example.com", ConnectorSyncReason.EversensePersonNotFollowed)]
+    [InlineData("someone-else@example.com", ConnectorSyncReason.PatientNotFound)]
     public async Task SyncDataAsync_MultiplePatientsWithNoneNamed_ReportsUnhealthyAndNamesNobody(
         string? patientUsername, ConnectorSyncReason expected)
     {
@@ -376,6 +278,7 @@ public class EversenseConnectorServiceTests
 
         var publisherMock = new Mock<IConnectorPublisher> { DefaultValue = DefaultValue.Mock };
         publisherMock.Setup(p => p.IsAvailable).Returns(true);
+        publisherMock.Setup(p => p.State).Returns(new InMemoryConnectorStateStore());
 
         var fixture = new ServiceFixture(
             tokenToReturn: "valid-token",
@@ -391,16 +294,96 @@ public class EversenseConnectorServiceTests
         // Act
         var result = await fixture.Service.SyncDataAsync(request, fixture.Config, CancellationToken.None);
 
-        // Assert: the error is stored, so it holds no address of a person the account follows.
+        // Assert — ambiguous selection is surfaced as unhealthy, with the number of people and no name
         result.Success.Should().BeFalse();
         result.Errors.Should().ContainSingle()
-            .Which.Should().NotContainAny("alice", "bob");
+            .Which.Should().Contain("follows (2)").And.NotContain("alice@example.com").And.NotContain("bob@example.com");
         result.Reason.Should().Be(expected);
 
         publisherMock.Verify(p => p.Glucose.PublishSensorGlucoseAsync(
             It.IsAny<IEnumerable<SensorGlucose>>(),
             It.IsAny<string>(),
             It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    /// <summary>The person who is set can stop sharing and leave one other person in the list.</summary>
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task SyncDataAsync_TheSetPersonIsNotListed_StoresNothingAndSaysSo(int others)
+    {
+        var patients = Enumerable.Range(1, others)
+            .Select(i => CreateFollowedPatient(
+                userId: i, glucose: 125, cgTime: DateTimeOffset.UtcNow.AddMinutes(-2).ToString("O"),
+                userName: $"other-{i}@example.com"))
+            .ToList();
+        List<SensorGlucose> published = [];
+        var fixture = new ServiceFixture(
+            httpResponses: new Dictionary<string, HttpResponseMessage>
+            {
+                [EversenseConstants.Endpoints.GetFollowingPatientList] = CreateJsonResponse(patients)
+            },
+            publisher: CreatePublisher(records => published.AddRange(records)).Object,
+            patientUsername: "wearer@example.com");
+
+        var result = await fixture.Service.SyncDataAsync(
+            new SyncRequest { DataTypes = [SyncDataType.Glucose] }, fixture.Config, CancellationToken.None);
+
+        published.Should().BeEmpty();
+        result.Success.Should().BeFalse();
+        result.Reason.Should().Be(ConnectorSyncReason.PatientNotFound);
+        fixture.RequestedUris.Should().ContainSingle("no history is asked for");
+    }
+
+    [Fact]
+    public async Task SyncDataAsync_TwoPeopleHaveTheSetUsername_StoresNothing()
+    {
+        var cgTime = DateTimeOffset.UtcNow.AddMinutes(-2).ToString("O");
+        List<SensorGlucose> published = [];
+        var fixture = new ServiceFixture(
+            httpResponses: new Dictionary<string, HttpResponseMessage>
+            {
+                [EversenseConstants.Endpoints.GetFollowingPatientList] = CreateJsonResponse(new List<EversensePatientDatum>
+                {
+                    CreateFollowedPatient(userId: 1, glucose: 125, cgTime: cgTime),
+                    CreateFollowedPatient(userId: 2, glucose: 90, cgTime: cgTime),
+                })
+            },
+            publisher: CreatePublisher(records => published.AddRange(records)).Object,
+            patientUsername: "patient@example.com");
+
+        var result = await fixture.Service.SyncDataAsync(
+            new SyncRequest { DataTypes = [SyncDataType.Glucose] }, fixture.Config, CancellationToken.None);
+
+        result.Success.Should().BeFalse();
+        published.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("  ")]
+    [InlineData(" Wearer@Example.com ")]
+    public async Task SyncDataAsync_TheOnlyPersonIsNotSetOrIsTheSetOne_StoresTheirReadings(string? patientUsername)
+    {
+        List<SensorGlucose> published = [];
+        var fixture = new ServiceFixture(
+            httpResponses: new Dictionary<string, HttpResponseMessage>
+            {
+                [EversenseConstants.Endpoints.GetFollowingPatientList] = CreateJsonResponse(new List<EversensePatientDatum>
+                {
+                    CreateFollowedPatient(
+                        userId: 0, glucose: 125, cgTime: DateTimeOffset.UtcNow.AddMinutes(-2).ToString("O"),
+                        userName: "wearer@example.com")
+                })
+            },
+            publisher: CreatePublisher(records => published.AddRange(records)).Object,
+            patientUsername: patientUsername);
+
+        var result = await fixture.Service.SyncDataAsync(
+            new SyncRequest { DataTypes = [SyncDataType.Glucose] }, fixture.Config, CancellationToken.None);
+
+        result.Success.Should().BeTrue();
+        published.Should().ContainSingle();
     }
 
     [Fact]
@@ -843,10 +826,11 @@ public class EversenseConnectorServiceTests
 
     #region Test Infrastructure
 
-    private static EversensePatientDatum CreateFollowedPatient(int userId, int glucose, string cgTime, int trend = 3) => new()
+    private static EversensePatientDatum CreateFollowedPatient(
+        int userId, int glucose, string cgTime, int trend = 3, string userName = "patient@example.com") => new()
     {
         UserId = userId,
-        UserName = "patient@example.com",
+        UserName = userName,
         CurrentGlucose = glucose,
         GlucoseTrend = trend,
         CgTime = cgTime,
@@ -954,6 +938,7 @@ public class EversenseConnectorServiceTests
         public Func<DateTime, CancellationToken, Task> OnHistory { get; set; } = (_, _) => Task.CompletedTask;
 
         public int UserId { get; set; } = 42;
+        public string UserName { get; set; } = "patient@example.com";
         public int MaxRetryAttempts { get; init; } = 3;
         public IRetryDelayStrategy Delays { get; init; } = Mock.Of<IRetryDelayStrategy>();
         public JsonNode? Owed => State.Vendor.GetValueOrDefault("history-owed");
@@ -984,7 +969,7 @@ public class EversenseConnectorServiceTests
             fixture.Handler
                 .On(EversenseConstants.Endpoints.GetFollowingPatientList, CreateJsonResponse(new List<EversensePatientDatum>
                 {
-                    CreateFollowedPatient(userId: UserId, glucose: 125, cgTime: Now.AddMinutes(-2).ToString("O"))
+                    CreateFollowedPatient(userId: UserId, glucose: 125, cgTime: Now.AddMinutes(-2).ToString("O"), userName: UserName)
                 }))
                 .OnAsync(EversenseConstants.Endpoints.GetFollowingUserSensorGlucose, async (http, requestToken) =>
                 {
@@ -1337,12 +1322,50 @@ public class EversenseConnectorServiceTests
     /// not read from the new one, whose readings would lie between those of the first.
     /// </summary>
     [Fact]
+    public async Task ScheduledSync_WhenTheOnePatientIsAnotherThanBefore_StoresNothing()
+    {
+        var runs = new HistoryRuns();
+        (await runs.RunAsync()).Success.Should().BeTrue();
+        var stored = runs.Stored.Count;
+        runs.UserId = 43;
+        runs.Clock.Advance(TimeSpan.FromMinutes(5));
+
+        var result = await runs.RunAsync();
+
+        result.Success.Should().BeFalse();
+        result.Reason.Should().Be(ConnectorSyncReason.OtherPersonListed);
+        runs.Asked.Should().BeEmpty();
+        runs.Stored.Should().HaveCount(stored);
+    }
+
+    [Fact]
+    public async Task ScheduledSync_WhenTheListLeavesOutThePatientsId_StoresTheSamePatient()
+    {
+        var runs = new HistoryRuns();
+        foreach (var userId in new[] { 42, 0, 42 })
+        {
+            runs.UserId = userId;
+            var stored = runs.Stored.Count;
+
+            (await runs.RunAsync()).Success.Should().BeTrue();
+
+            runs.Stored.Count.Should().BeGreaterThan(stored);
+            runs.Clock.Advance(TimeSpan.FromMinutes(5));
+        }
+
+        runs.UserId = 0;
+        runs.UserName = "another@example.com";
+        (await runs.RunAsync()).Reason.Should().Be(ConnectorSyncReason.OtherPersonListed);
+    }
+
+    [Fact]
     public async Task ScheduledSync_AnotherPatient_OwesNothingOfTheFirst()
     {
         var runs = new HistoryRuns { Newest = new DateTime(2026, 10, 16, 6, 0, 0, DateTimeKind.Utc), Answers = (_, _) => false };
         await runs.RunAsync();
         runs.Answers = (_, _) => true;
         runs.UserId = 43;
+        runs.State.Vendor.Remove(FollowedPerson.VendorStateKey);
         runs.Clock.Advance(TimeSpan.FromMinutes(5));
 
         (await runs.RunAsync()).Success.Should().BeTrue();

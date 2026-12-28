@@ -177,9 +177,9 @@
     {recordCounts}
     refusals={{
       sync_running:
-        "A sync is in progress for this connector. Wait until it is complete, then try again.",
+        "A sync or a delete is in progress for this connector. Wait until it is complete, then try again.",
       import_running:
-        "An import is in progress for this connector. Wait until it is complete, then try again.",
+        "An import or a delete is in progress for this connector. Wait until it is complete, then try again.",
     }}
     onDelete={(allowReimport) => deleteConnectorData({ id: connectorId, allowReimport })}
     onDeleted={() => onDataDeleted?.()}

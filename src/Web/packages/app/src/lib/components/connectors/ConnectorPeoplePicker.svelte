@@ -8,12 +8,13 @@
   import { Label } from "#lib/components/ui/label/index.js";
   import * as RadioGroup from "#lib/components/ui/radio-group/index.js";
   import { peopleListFailure } from "#lib/connectors/people-list-failure.svelte.js";
+  import { onlyPersonNamedBy, peopleNamedBy } from "#lib/connectors/person-setting.js";
   import { describeSubmitError } from "#lib/forms/submit-error.js";
   import Loader2 from "@lucide/svelte/icons/loader-circle";
   import Users from "@lucide/svelte/icons/users";
 
   interface Props {
-    /** The id in the form's field, typed or chosen. */
+    /** What names the person in the form's field, typed or chosen. */
     value: string;
     /** What the form signs in with now. The list belongs to it, and is hidden when it changes. */
     signIn: VerifyConnectorCredentialsRequest;
@@ -35,9 +36,8 @@
   const signInKey = $derived(JSON.stringify(signIn));
   const shown = $derived(answer?.signIn === signInKey ? answer : null);
 
-  const sameId = (one: string, other: string) =>
-    one.trim().toLowerCase() === other.trim().toLowerCase();
-  const chosen = $derived(shown?.people.find((person) => sameId(person.id ?? "", value))?.id ?? "");
+  const named = $derived(peopleNamedBy(shown?.people ?? [], value));
+  const chosen = $derived(onlyPersonNamedBy(shown?.people ?? [], value)?.id ?? "");
 
   async function showPeople() {
     const asked = signInKey;
@@ -69,7 +69,7 @@
   </Button>
   <p class="text-sm text-muted-foreground">
     Nocturne signs in to the account and shows the people that it follows. Nocturne does not store
-    the names.
+    this list.
   </p>
 
   <div aria-live="polite">
@@ -103,9 +103,13 @@
           </div>
         {/each}
       </RadioGroup.Root>
-      {#if value.trim() !== "" && chosen === ""}
+      {#if value.trim() !== "" && named.length === 0}
         <p class="mt-2 text-sm text-warning" data-testid="people-not-followed">
           This account does not follow the person in the field above.
+        </p>
+      {:else if named.length > 1}
+        <p class="mt-2 text-sm text-warning" data-testid="people-same-name">
+          More than one person has the name in the field above. Choose one person from the list.
         </p>
       {/if}
     {/if}

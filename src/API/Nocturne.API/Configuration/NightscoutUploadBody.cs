@@ -109,8 +109,9 @@ public static class NightscoutUploadBody
     }
 
     /// <summary>
-    /// <paramref name="body"/> with each escape of an unpaired surrogate repaired
-    /// (<see cref="StorableText.RepairJsonEscapes"/>), which would otherwise lose the whole text that holds it.
+    /// <paramref name="body"/> with each escape of an unpaired surrogate or a NUL repaired
+    /// (<see cref="StorableText.RepairJsonEscapes"/>): the one would lose the whole text that holds it, and the other
+    /// cannot be sent to the database, not even to look for a stored record.
     /// </summary>
     private static JsonElement Storable(JsonElement body)
     {
@@ -118,7 +119,7 @@ public static class NightscoutUploadBody
             return body;
 
         var json = body.GetRawText();
-        if (!json.Contains(@"\ud", StringComparison.OrdinalIgnoreCase))
+        if (!json.Contains(@"\ud", StringComparison.OrdinalIgnoreCase) && !json.Contains(@"\u0000", StringComparison.Ordinal))
             return body;
 
         using var repaired = JsonDocument.Parse(StorableText.RepairJsonEscapes(json));

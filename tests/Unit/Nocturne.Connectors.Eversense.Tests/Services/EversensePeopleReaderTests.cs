@@ -30,6 +30,7 @@ public class EversensePeopleReaderTests
             """));
 
         result.People!.Select(p => (p.Id, p.Name)).Should().Equal(("one@example.com", "Ada One"), ("two@example.com", null));
+        result.People!.Select(p => string.Join(',', p.OtherNames)).Should().Equal("7", "");
     }
 
     [Fact]
@@ -59,8 +60,9 @@ public class EversensePeopleReaderTests
         services.AddLogging();
         services.AddSingleton(Mock.Of<IRetryDelayStrategy>());
         services.AddSingleton<ITenantAccessor>(ResolvedTenant.Accessor());
-        services.AddKeyedSingleton(
-            ConnectorServiceKeys.Configuration, new Mock<IConnectorConfigurationService>(MockBehavior.Strict).Object);
+        var store = new Mock<IConnectorConfigurationService>(MockBehavior.Strict);
+        store.Setup(s => s.LeavesOutInstanceSettingsAsync(It.IsAny<CancellationToken>())).ReturnsAsync(false);
+        services.AddKeyedSingleton(ConnectorServiceKeys.Configuration, store.Object);
         new EversenseConnectorInstaller().Install(services, new ConfigurationBuilder().Build());
         // The link-local guard resolves the real host names; the fake answers in its place.
         services.AddHttpClient(CredentialVerificationTokenProvider<EversenseAuthTokenProvider>.ClientName)

@@ -164,11 +164,11 @@ public class OAuthGrantServiceTests : IDisposable
     // ---------------------------------------------------------------
 
     [Theory]
-    [InlineData(true, false, OAuthClientIdentity.Verified)]
+    [InlineData(true, false, OAuthClientIdentity.Claimed)]
     [InlineData(true, true, OAuthClientIdentity.Unverified)]
     [InlineData(false, false, OAuthClientIdentity.SelfRegistered)]
     [InlineData(false, true, OAuthClientIdentity.SelfRegistered)]
-    public async Task OnlyAKnownClientNoDeviceCodeApprovedIsVerified(
+    public async Task AGrantSaysHowFarItsClientIsTheAppItNames(
         bool isKnown, bool approvedByDeviceCode, OAuthClientIdentity identity)
     {
         using var db = CreateDbContext();
@@ -389,6 +389,91 @@ public class OAuthGrantServiceTests : IDisposable
         var held = await controller.UpdateGrant(grantId, new UpdateGrantRequest { Scopes = [Scope.TreatmentsRead] });
         held.Result.Should().BeOfType<OkObjectResult>();
         (await db.OAuthGrants.AsNoTracking().SingleAsync(g => g.Id == grantId)).Scopes.Should().Equal([Scope.TreatmentsRead]);
+    }
+
+    private static OAuthAuthorizationCodeEntity Code(Guid clientEntityId, Guid subjectId, DateTime? redeemedAt = null) => new()
+    {
+        Id = Guid.CreateVersion7(),
+        ClientEntityId = clientEntityId,
+        SubjectId = subjectId,
+        CodeHash = Guid.NewGuid().ToString("N"),
+        Scopes = [Scope.GlucoseRead, Scope.TreatmentsRead],
+        RedirectUri = "https://app.example/callback",
+        CodeChallenge = "challenge",
+        ExpiresAt = DateTime.UtcNow.AddMinutes(5),
+        RedeemedAt = redeemedAt,
+    };
+
+    /// <summary>
+    /// Seeds an app grant, and for its app and person one unused and one used code, beside an unused code
+    /// of another app and of another person. Returns the grant, the unused code and the other three.
+    /// </summary>
+    private async Task<(Guid Grant, Guid Unused, Guid[] Others)> SeedCodesAsync(NocturneDbContext db)
+    {
+        var otherClient = Guid.CreateVersion7();
+        var otherSubject = Guid.CreateVersion7();
+        await SeedClientAsync(db);
+        await SeedClientAsync(db, otherClient, "other-client");
+        await SeedSubjectAsync(db, _ownerSubjectId, "Owner");
+        await SeedSubjectAsync(db, otherSubject, "Other");
+        var grant = await SeedGrantAsync(db, scopes: [Scope.GlucoseRead, Scope.TreatmentsRead]);
+        var unused = Code(_testClientEntityId, _ownerSubjectId);
+        OAuthAuthorizationCodeEntity[] others =
+        [
+            Code(_testClientEntityId, _ownerSubjectId, redeemedAt: DateTime.UtcNow),
+            Code(otherClient, _ownerSubjectId),
+            Code(_testClientEntityId, otherSubject),
+        ];
+        db.OAuthAuthorizationCodes.Add(unused);
+        db.OAuthAuthorizationCodes.AddRange(others);
+        await db.SaveChangesAsync();
+        return (grant, unused.Id, [.. others.Select(c => c.Id)]);
+    }
+
+    /// <summary>The codes that have not expired.</summary>
+    /// <remarks>The present time is a parameter: SQLite's own cuts it to the millisecond, so a code ended just now still counts.</remarks>
+    private static Task<List<Guid>> CodesAsync(NocturneDbContext db)
+    {
+        var now = DateTime.UtcNow;
+        return db.OAuthAuthorizationCodes.AsNoTracking().Where(c => c.ExpiresAt > now).Select(c => c.Id).ToListAsync();
+    }
+
+    [Fact]
+    public async Task Revoking_a_grant_ends_the_code_its_app_has_not_used_and_no_other()
+    {
+        using var db = CreateDbContext();
+        var (grant, _, others) = await SeedCodesAsync(db);
+
+        await CreateService(db).RevokeOwnAppGrantAsync(grant, _ownerSubjectId);
+
+        (await CodesAsync(db)).Should().BeEquivalentTo(others);
+    }
+
+    [Fact]
+    public async Task Narrowing_a_grant_ends_the_code_its_app_has_not_used_and_no_other()
+    {
+        using var db = CreateDbContext();
+        var (grant, _, others) = await SeedCodesAsync(db);
+
+        await CreateService(db).UpdateOwnAppGrantAsync(
+            grant, _ownerSubjectId, FullAccessCeiling, scopes: [Scope.GlucoseRead]);
+
+        (await CodesAsync(db)).Should().BeEquivalentTo(others);
+        (await db.OAuthGrants.AsNoTracking().SingleAsync(g => g.Id == grant)).Scopes.Should().Equal(Scope.GlucoseRead);
+    }
+
+    [Fact]
+    public async Task Naming_or_widening_a_grant_keeps_the_code_its_app_has_not_used()
+    {
+        using var db = CreateDbContext();
+        var (grant, unused, others) = await SeedCodesAsync(db);
+        var service = CreateService(db);
+
+        await service.UpdateOwnAppGrantAsync(grant, _ownerSubjectId, FullAccessCeiling, label: "Phone");
+        await service.UpdateOwnAppGrantAsync(
+            grant, _ownerSubjectId, FullAccessCeiling, scopes: [Scope.GlucoseReadWrite, Scope.TreatmentsRead]);
+
+        (await CodesAsync(db)).Should().BeEquivalentTo([unused, .. others]);
     }
 
     private OAuthController CreateController(NocturneDbContext db, IReadOnlyList<string> heldScopes, GrantCeiling? ceiling)

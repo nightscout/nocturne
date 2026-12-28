@@ -339,7 +339,7 @@ describe("ConnectorDangerZone", () => {
     await attemptDeleteData();
 
     await expect
-      .element(page.getByText(/An import is in progress for this connector/))
+      .element(page.getByText(/An import or a delete is in progress for this connector/))
       .toBeInTheDocument();
   });
 });

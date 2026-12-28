@@ -796,8 +796,8 @@ describe("ConnectorConfigForm", () => {
     const followed = {
       supported: true,
       people: [
-        { id: "patient-1", name: "Ada One" },
-        { id: "patient-2", name: "Bo Two" },
+        { id: "patient-1", name: "Ada One", otherNames: ["Ada One"] },
+        { id: "patient-2", name: "Bo Two", otherNames: ["Bo Two"] },
         { id: "patient-3" },
       ],
     };
@@ -875,6 +875,80 @@ describe("ConnectorConfigForm", () => {
 
       await expect.element(page.getByRole("radio", { name: "Ada One" })).toBeChecked();
       await expect.element(page.getByTestId("people-not-followed")).not.toBeInTheDocument();
+    });
+
+    it("marks the person that the field names by full name, and does not call them another person", async () => {
+      await renderForm({
+        configuration: { username: "me@example.com", patientId: "bo  two" },
+        hasStoredData: true,
+      });
+
+      await showPeople.click();
+      await expect.element(page.getByRole("radio", { name: "Bo Two" })).toBeChecked();
+      await expect.element(page.getByTestId("people-not-followed")).not.toBeInTheDocument();
+
+      await page.getByRole("radio", { name: "Ada One" }).click();
+      await expect.element(otherPerson).toBeVisible();
+      await page.getByRole("radio", { name: "Bo Two" }).click();
+      await expect.element(patientField()).toHaveValue("patient-2");
+      await expect.element(otherPerson).not.toBeInTheDocument();
+    });
+
+    it("asks for a choice when two people have the name in the field, and then warns", async () => {
+      await renderForm({
+        configuration: { username: "me@example.com", patientId: "Bo Two" },
+        hasStoredData: true,
+        onListPeople: vi.fn().mockResolvedValue({
+          supported: true,
+          people: [...followed.people, { id: "patient-4", name: "Bo Two", otherNames: ["Bo Two"] }],
+        }),
+      });
+
+      await showPeople.click();
+
+      await expect.element(page.getByTestId("people-same-name")).toBeVisible();
+      await expect.element(page.getByTestId("people-not-followed")).not.toBeInTheDocument();
+      await page.getByRole("radio", { name: "Ada One" }).click();
+      await expect.element(otherPerson).toMatchTextContent(/can belong to a different person/);
+    });
+
+    it("chooses nobody for an empty field, also when a person has no name", async () => {
+      await renderForm();
+
+      await showPeople.click();
+
+      await expect.element(page.getByRole("radio", { name: "patient-3" })).not.toBeChecked();
+      await expect.element(page.getByTestId("people-same-name")).not.toBeInTheDocument();
+    });
+
+    it("does not call a person another one when their name is typed in place of the ID", async () => {
+      await renderForm({
+        configuration: { username: "me@example.com", patientId: "patient-2" },
+        hasStoredData: true,
+      });
+      await patientField().fill("Bo Two");
+      await expect.element(otherPerson).toMatchTextContent(/can belong to a different person/);
+
+      await showPeople.click();
+
+      await expect.element(page.getByRole("radio", { name: "Bo Two" })).toBeChecked();
+      await expect.element(otherPerson).not.toBeInTheDocument();
+    });
+
+    it("does not mark a person by a name that the sync does not know them by", async () => {
+      await renderForm({
+        configuration: { username: "me@example.com", patientId: "Ada One" },
+        onListPeople: vi.fn().mockResolvedValue({
+          supported: true,
+          people: [{ id: "ada@example.com", name: "Ada One", otherNames: ["7"] }],
+        }),
+      });
+
+      await showPeople.click();
+
+      await expect.element(page.getByTestId("people-not-followed")).toBeVisible();
+      await patientField().fill("7");
+      await expect.element(page.getByRole("radio", { name: "Ada One" })).toBeChecked();
     });
 
     it("says when the account does not follow the saved person", async () => {

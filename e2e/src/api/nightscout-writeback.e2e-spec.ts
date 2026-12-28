@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { beforeAll, describe, expect, it } from "vitest";
 import { env } from "../helpers/env.ts";
-import { seedTenant, type Tenant } from "../helpers/tenant.ts";
+import { approvingTheMocks, okAsPlatformAdmin, seedTenant, type Tenant } from "../helpers/tenant.ts";
 import { NIGHTSCOUT_API_SECRET_HEADER } from "../../mocks/vendors/nightscout.ts";
 
 // A tenant whose Nightscout connector writes back to the instance it pulls from
@@ -146,16 +146,15 @@ describe("Nightscout connector write-back round trip", () => {
   const apsSnapshots = (device: string) =>
     tenant.api.ok<Page<ApsSnapshot>>("GET", `/api/v4/device-status/aps?limit=50&device=${encodeURIComponent(device)}`);
   const sync = () => tenant.api.ok<SyncResult>("POST", "/api/v4/services/connectors/nightscout/sync", {});
+  const settings = () => ({ url: `${env.mocksUrlFromApi}/nightscout-writeback`, enabled: true });
   const writeBack = (writeBackEnabled: boolean) =>
-    tenant.api.ok("PUT", "/api/v4/connectors/config/nightscout", {
-      url: `${env.mocksUrlFromApi}/nightscout-writeback`,
-      enabled: true,
-      writeBackEnabled,
-    });
+    tenant.api.ok("PUT", "/api/v4/connectors/config/nightscout", { ...settings(), writeBackEnabled });
 
   beforeAll(async () => {
     tenant = await seedTenant();
     run = tenant.slug;
+    // The administrator approves the address, and only the owner of the site turns write-back on.
+    await okAsPlatformAdmin(tenant, "PUT", approvingTheMocks("/api/v4/connectors/config/nightscout"), settings());
     await writeBack(true);
     await tenant.api.ok("PUT", "/api/v4/connectors/config/nightscout/secrets", { apiSecret: FAKE_SECRET });
   });

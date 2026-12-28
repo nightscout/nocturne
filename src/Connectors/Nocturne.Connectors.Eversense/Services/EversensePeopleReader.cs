@@ -1,3 +1,4 @@
+using System.Globalization;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Nocturne.Connectors.Core.Interfaces;
@@ -22,6 +23,11 @@ public class EversensePeopleReader(
         HttpClient client, EversenseConnectorConfiguration config, string token, CancellationToken ct) =>
         [
             .. (await EversensePatientList.FetchAsync(client, config, token, Logger, ct))
-                .Select(p => ConnectorPerson.Named(p.UserName ?? string.Empty, p.FirstName, p.LastName)),
+                .Select(p => new ConnectorPerson
+                {
+                    Id = p.UserName ?? string.Empty,
+                    Name = ConnectorPerson.FullName(p.FirstName, p.LastName),
+                    OtherNames = p.UserId > 0 ? [p.UserId.ToString(CultureInfo.InvariantCulture)] : [],
+                }),
         ];
 }
