@@ -279,6 +279,39 @@ public class TidepoolCopiesIntegrationTests(ApiIntegrationTestFixture fixture, I
         }
     }
 
+    /// <summary>
+    /// Two meals of the same carbs minutes apart, both given by the pump or both by the food app. The person deletes the first,
+    /// and the other half of one of the two comes later.
+    /// </summary>
+    [Theory]
+    [InlineData("w1@0 w2@140", "w2@140", "w2@140 f3@200")]
+    [InlineData("w1@0 w2@240", "w1@0 w2@240 f1@60")]
+    [InlineData("w1@0 w2@240", "w2@240", "w2@240 f1@60")]
+    [InlineData("f1@60 f2@330", "f1@60 f2@330 w1@0")]
+    [InlineData("f1@60 f2@330", "f2@330", "f2@330 w1@0")]
+    public async Task TheMealBesideADeletedOne_CountsOnce(string first, params string[] reads)
+    {
+        async Task SyncAtAsync(string records) => await SyncAsync(
+            [Bolus("b1"), Bolus("b2", units: 3, millisLater: 140_000), Bolus("b3", units: 4, millisLater: 240_000), .. records.Split(' ').Select(record =>
+            {
+                var (id, seconds) = (record.Split('@')[0], int.Parse(record.Split('@')[1]));
+                var carbs = id[0] == 'w' ? Wizard(id) : Food(id);
+                carbs["time"] = _at.AddSeconds(seconds).ToString("yyyy-MM-ddTHH:mm:ss.fffZ");
+                return carbs;
+            })]);
+        using var person = await SignedInAsync();
+        await ConfigureAsync();
+        await SyncAtAsync(first);
+        (await CarbsCountedAsync()).Should().Equal(45, 45);
+        await DeleteAsync(person, (await GetAsync("/api/v4/nutrition/carbs"))["data"]!.AsArray().MinBy(row => row!["timestamp"]!.GetValue<DateTimeOffset>())!);
+
+        foreach (var read in reads.Append(reads[^1]))
+        {
+            await SyncAtAsync(read);
+            (await CarbsCountedAsync()).Should().Equal([45], $"of \"{read}\"");
+        }
+    }
+
     /// <summary>The half that the person kept is gone from Tidepool for a sync before it comes under another id.</summary>
     [Theory]
     [InlineData("w1", "f1", "f2")]

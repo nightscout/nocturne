@@ -103,29 +103,19 @@ public sealed class CarbIntakeDeletedByPersonTests : IDisposable
 
     /// <summary>The person deleted one of two entries of a meal at 14:00, and the other was stored then.</summary>
     [Theory]
-    [InlineData(5, 45, 0, null, true, true)]
-    [InlineData(5, 45, 0, 3, true, true)]
-    [InlineData(5, 30, 0, 3, true, false)]
-    [InlineData(6, 45, 0, 3, true, false)]
-    [InlineData(5, 45, 0, 1, true, false)]
-    [InlineData(5, 45, 3, null, true, false)]
-    [InlineData(5, 45, 0, 3, false, false)]
-    public async Task TheOtherStayed_WhenItWasStoredThenAndNoPersonDeletedIt(
-        int minute, double carbs, int storedHour, int? deletedHour, bool otherSwept, bool stayed)
+    [InlineData(5, 0, null, true, true)]
+    [InlineData(5, 0, 3, true, true)]
+    [InlineData(6, 0, 3, true, false)]
+    [InlineData(5, 0, 1, true, false)]
+    [InlineData(5, 3, null, true, false)]
+    [InlineData(5, 0, 3, false, false)]
+    public async Task ARecordBesideIt_Stayed_WhenItWasStoredThenAndNoPersonDeletedIt(
+        int minute, int storedHour, int? deletedHour, bool otherSwept, bool stayed)
     {
         await AddAsync("deleted");
-        await AddAsync("other", minute, carbs, deleted: deletedHour is not null, byPerson: !otherSwept, storedHour: storedHour, deletedHour: deletedHour ?? 0);
+        await AddAsync("other", minute, deleted: deletedHour is not null, byPerson: !otherSwept, storedHour: storedHour, deletedHour: deletedHour ?? 0);
 
-        (await AnswerAsync()).Single(row => row.Carbs.LegacyId == "deleted").OtherStayed.Should().Be(stayed);
-    }
-
-    [Fact]
-    public async Task TheOtherStayed_AlsoWhenThePersonChangedItsCarbs()
-    {
-        await AddAsync("deleted");
-        await AddAsync("kept", minute: 1, carbs: 30, deleted: false, edited: [nameof(CarbIntake.Carbs)]);
-
-        (await AnswerAsync()).Should().ContainSingle().Which.OtherStayed.Should().BeTrue();
+        (await AnswerAsync()).Single(row => row.Carbs.LegacyId == "deleted").Stayed.Select(row => row.LegacyId).Should().Equal(stayed ? ["other"] : []);
     }
 
     [Fact]

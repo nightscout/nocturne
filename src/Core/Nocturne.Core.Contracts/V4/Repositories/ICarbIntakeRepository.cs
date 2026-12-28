@@ -243,8 +243,8 @@ public sealed record StoredCarbIntake(CarbIntake Record, bool Hidden, Guid? Writ
 
 /// <summary>Carbs that a person deleted.</summary>
 /// <param name="Carbs">The record, with the time and amount its source gave.</param>
-/// <param name="OtherStayed">
-/// Whether the same carbs of the source stayed stored beside it. Their meal counted twice then, and the person deleted one of
-/// the two.
+/// <param name="Stayed">
+/// The records of the source within the time of one meal that were stored when the person deleted these carbs and that they
+/// did not delete, also when the source has dropped them since.
 /// </param>
-public sealed record DeletedCarbs(CarbIntake Carbs, bool OtherStayed);
+public sealed record DeletedCarbs(CarbIntake Carbs, IReadOnlyList<CarbIntake> Stayed);

@@ -124,12 +124,12 @@ public class CarbIntakeRepository : SyncUpsertRepositoryBase<CarbIntake, CarbInt
     {
         await using var ctx = await ContextFactory.CreateAsync(ct);
         var tombstones = ctx.UserTombstones<CarbIntakeEntity>().Where(e => e.DataSource == source && e.LegacyId != null);
+        tombstones = tombstones.Where(e => !ctx.CarbIntakes.Any(live => live.DeletedAt == null && live.LegacyId == e.LegacyId));
         // One that a person moved before they deleted it is not at the time the source gave.
-        var asked = tombstones.Where(e => e.Timestamp >= from && e.Timestamp <= to).Select(e => e.Id)
-            .Union(tombstones.Where(PersonEdits.IsMoved<CarbIntakeEntity>(true)).Select(e => e.Id));
-        var rows = await tombstones
-            .Where(e => asked.Contains(e.Id) && !ctx.CarbIntakes.Any(live => live.DeletedAt == null && live.LegacyId == e.LegacyId))
-            .ToListAsync(ct);
+        var rows = (await tombstones.Where(e => e.Timestamp >= from && e.Timestamp <= to).ToListAsync(ct))
+            .Concat(await tombstones.Where(PersonEdits.IsMoved<CarbIntakeEntity>(true)).ToListAsync(ct))
+            .DistinctBy(e => e.Id)
+            .ToList();
         if (rows.Count == 0)
             return [];
 
@@ -155,14 +155,15 @@ public class CarbIntakeRepository : SyncUpsertRepositoryBase<CarbIntake, CarbInt
         var others = await ctx.CarbIntakes.IncludingDeleted().AsNoTracking()
             .Where(e => e.DataSource == source && e.Timestamp >= first && e.Timestamp <= last
                 && (e.DeletedAt == null || !EF.Property<bool>(e, NocturneDbContext.DeletedByUserProperty)))
-            .Select(e => new { e.Timestamp, e.Carbs, e.EditedFields, e.SysCreatedAt, e.DeletedAt })
             .ToListAsync(ct);
         return
         [
-            .. deleted.Select(d => new DeletedCarbs(d.Given, OtherStayed: others.Exists(other =>
-                    other.SysCreatedAt < d.DeletedAt && (other.DeletedAt is null || other.DeletedAt > d.DeletedAt)
-                    && (other.Timestamp - d.Given.Timestamp).Duration() <= sameMeal
-                    && (Math.Abs(other.Carbs - d.Given.Carbs) < 0.01 || other.EditedFields?.Contains(nameof(CarbIntake.Carbs)) == true)))),
+            .. deleted.Select(d => new DeletedCarbs(d.Given,
+            [
+                .. others.Where(other => other.SysCreatedAt < d.DeletedAt && (other.DeletedAt is null || other.DeletedAt > d.DeletedAt)
+                        && (other.Timestamp - d.Given.Timestamp).Duration() <= sameMeal)
+                    .Select(CarbIntakeMapper.ToDomainModel),
+            ])),
         ];
     }
 
