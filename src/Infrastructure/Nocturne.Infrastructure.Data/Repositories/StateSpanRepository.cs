@@ -2332,14 +2332,15 @@ public class StateSpanRepository : IStateSpanRepository
             return ([], null);
 
         Guid[] ids = [.. page.Select(s => s.Id)];
-        await db.PlanForEachArrayAsync(ids.Length, cancellationToken);
-        var edited = (await AuditRowsOf(db, ids).Where(IsEditByAPerson).Select(a => a.EntityId!.Value).ToListAsync(cancellationToken)).ToHashSet();
+        var edited = await db.ReadPlannedForAsync(ids.Length, token => AuditRowsOf(db, ids)
+            .Where(IsEditByAPerson).Select(a => a.EntityId!.Value).ToHashSetAsync(token), cancellationToken);
         var unedited = page.Where(s => !edited.Contains(s.Id)).ToList();
 
         var statuses = unedited.Where(s => s.Key.StartsWith(PumpSuspensionSpanKeys.StatusPrefix, StringComparison.Ordinal))
             .Select(s => (s.Key, s.StartTimestamp, Opener: Guid.TryParse(s.Key[PumpSuspensionSpanKeys.StatusPrefix.Length..], out var opener) ? opener : Guid.Empty))
             .ToList();
-        var gone = await DeletedAloneAsync(db, [.. statuses.Select(s => s.Opener)], cancellationToken);
+        Guid[] openers = [.. statuses.Select(s => s.Opener)];
+        var gone = await db.ReadPlannedForAsync(openers.Length, token => DeletedAloneAsync(db, openers, token), cancellationToken);
         var unsupported = new List<string>();
         foreach (var (key, at, opener) in statuses.Where(s => gone.ContainsKey(s.Opener)))
         {
@@ -2352,11 +2353,11 @@ public class StateSpanRepository : IStateSpanRepository
             .ToList();
         var forms = LegacyIdCase.LookupForms(suspends.Select(s => s.Event));
         const string suspend = nameof(DeviceEventType.PumpSuspend);
-        var events = (await db.DeviceEvents.IncludingDeleted().AsNoTracking()
+        var events = (await db.ReadPlannedForAsync(forms.Length, token => db.DeviceEvents.IncludingDeleted().AsNoTracking()
                 .Where(DeviceEventRepository.ReadByTheSuspensionFold)
                 .Where(e => forms.Contains(e.LegacyId!))
                 .Select(e => new { e.LegacyId, Suspends = e.DeletedAt == null && e.EventType == suspend })
-                .ToListAsync(cancellationToken))
+                .ToListAsync(token), cancellationToken))
             .ToLookup(e => LegacyIdCase.Stored(e.LegacyId)!, e => e.Suspends, StringComparer.Ordinal);
         unsupported.AddRange(suspends.Where(s => events[s.Event].Any() && !events[s.Event].Any(held => held)).Select(s => s.Key));
 
