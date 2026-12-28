@@ -241,6 +241,7 @@ public class SetupTests : IDisposable
         before.Save(alex);
         before.Save(sam);
         before.Save(alex with { RefreshToken = "refresh-1" });
+        before.Links.Select(l => l.Person).Should().Equal(alex.Person, sam.Person);
         before.Settings = new AlertScreenSettings(AlertSeverity.Critical, Sound: false);
         before.Remove(sam.Person);
 

@@ -29,7 +29,9 @@ internal static class Look
     public static TextLabel Line(
         string text, int x, int y, int width, int height, int pixels, Color color, bool bold = false, bool centered = false)
     {
-        var label = Words(text, x, y, width, height, pixels, color, bold);
+        // A label lower than a line of its font shows only an ellipsis, and how high that line is differs between TVs.
+        var room = Math.Max(height, pixels * 8 / 5);
+        var label = Words(text, x, y - (room - height) / 2, width, room, pixels, color, bold);
         label.MultiLine = false;
         label.VerticalAlignment = VerticalAlignment.Center;
         if (centered)

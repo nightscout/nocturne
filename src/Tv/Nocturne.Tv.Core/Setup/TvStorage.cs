@@ -41,7 +41,13 @@ public sealed class TvStorage : ISiteLinkStore
             InstallId = link.InstallId,
             MayAcknowledge = link.MayAcknowledge,
         };
-        Change(s => s with { Links = [.. s.Links.Where(l => l.Person != link.Person), stored] });
+        // In place, so people keep their order on the screen when a token is renewed.
+        Change(s => s with
+        {
+            Links = s.Links.Any(l => l.Person == link.Person)
+                ? [.. s.Links.Select(l => l.Person == link.Person ? stored : l)]
+                : [.. s.Links, stored],
+        });
     }
 
     public void Remove(Guid person) =>

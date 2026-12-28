@@ -26,11 +26,13 @@ internal sealed class AlertOverlay
     private const int Height = 1000;
     private const int Edge = 40;
     private const int Gap = 20;
+    private const int PillHeight = 72;
 
     private readonly Window _window;
     private readonly View _content = Look.Box(0, 0, Width, Height, Color.Transparent);
     private readonly Action<AlertKey> _onDrawn;
     private readonly List<(AlertKey Alert, DateTimeOffset At)> _drawing = [];
+    private readonly HashSet<AlertKey> _placed = [];
     private bool _visible;
     private string _shown = "";
     private bool _holdsRemote;
@@ -73,9 +75,9 @@ internal sealed class AlertOverlay
             _shown = shown;
         }
 
-        _drawing.RemoveAll(d => view.Cards.All(c => c.Alert.Key != d.Alert));
-        foreach (var card in view.Cards.Where(c => _drawing.All(d => d.Alert != c.Alert.Key)))
-            _drawing.Add((card.Alert.Key, now));
+        _drawing.RemoveAll(d => !_placed.Contains(d.Alert));
+        foreach (var alert in _placed.Where(a => _drawing.All(d => d.Alert != a)))
+            _drawing.Add((alert, now));
         if (_visible && Display.State != DisplayState.Off)
         {
             foreach (var (alert, _) in _drawing.Where(d => now - d.At >= DrawnAfter))
@@ -103,11 +105,25 @@ internal sealed class AlertOverlay
             old.Dispose();
         }
 
+        _placed.Clear();
         var y = 0;
+        var crowded = view.Cards.Sum(c => HeightOf(c, c.Large) + Gap) - Gap > Height;
         foreach (var card in view.Cards)
-            y = Place(card.Large ? LargeCard(card) : SmallCard(card), y);
+        {
+            var large = card.Large && (!crowded || card.Selected is not null);
+            // A card below the edge of the screen was not shown, and must not be reported so.
+            if (y + HeightOf(card, large) > Height)
+                break;
+            y = Place(large ? LargeCard(card) : SmallCard(card), y);
+            _placed.Add(card.Alert.Key);
+        }
+
         foreach (var pill in view.Pills)
+        {
+            if (y + PillHeight > Height)
+                break;
             y = Place(Pill(pill), y);
+        }
 
         if (y == 0)
         {
@@ -125,9 +141,11 @@ internal sealed class AlertOverlay
         return y + view.Size2D.Height + Gap;
     }
 
+    private static int HeightOf(AlertCard card, bool large) => !large ? 132 : card.PersonName is null ? 290 : 350;
+
     private static View LargeCard(AlertCard card)
     {
-        var view = Look.Box(0, 0, Width, card.PersonName is null ? 290 : 350, Look.Card, 24);
+        var view = Look.Box(0, 0, Width, HeightOf(card, large: true), Look.Card, 24);
         var y = 28;
         view.Add(Look.Box(0, 24, 10, view.Size2D.Height - 48, ColorOf(card.Alert)));
         if (card.PersonName is { } name)
@@ -153,7 +171,7 @@ internal sealed class AlertOverlay
 
     private static View SmallCard(AlertCard card)
     {
-        var view = Look.Box(0, 0, 600, 132, Look.Card, 20);
+        var view = Look.Box(0, 0, 600, HeightOf(card, large: false), Look.Card, 20);
         view.Add(Look.Box(0, 20, 8, 92, ColorOf(card.Alert)));
         view.Add(Look.Line(Heading(card.PersonName, card.Alert), 36, 16, 540, 56, 40, Look.Text, bold: true));
         view.Add(Look.Line(Detail(card), 36, 72, 540, 40, 28, card.Stale ? Look.Warning : Look.Muted));
@@ -162,7 +180,7 @@ internal sealed class AlertOverlay
 
     private static View Pill(AlertPill pill)
     {
-        var view = Look.Box(0, 0, 460, 72, Look.Card, 36);
+        var view = Look.Box(0, 0, 460, PillHeight, Look.Card, 36);
         view.Add(Look.Box(28, 26, 20, 20, pill.Stale ? Look.Muted : ColorOf(pill.Alert), 10));
         view.Add(Look.Line(Heading(pill.PersonName, pill.Alert), 68, 10, 364, 52, 32, pill.Stale ? Look.Muted : Look.Text, bold: true));
         return view;

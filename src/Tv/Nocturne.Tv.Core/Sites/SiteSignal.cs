@@ -52,8 +52,10 @@ public sealed class SiteSignal : ISiteSignal
     {
         _stopped.Cancel();
         await _running.ConfigureAwait(false);
+        // Not DisposeAsync, which does little more: it has another signature in the library of the server, and the
+        // integration tests run this class with that one.
         foreach (var (hub, _) in _hubs)
-            await hub.DisposeAsync().ConfigureAwait(false);
+            await hub.StopAsync(CancellationToken.None).ConfigureAwait(false);
         _stopped.Dispose();
         _changed.Dispose();
     }
