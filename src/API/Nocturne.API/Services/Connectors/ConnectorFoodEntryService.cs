@@ -1,4 +1,4 @@
-using Nocturne.API.Services.Treatments;
+using Nocturne.API.Services.Foods;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Models;

@@ -2,7 +2,7 @@ using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Models.V4;
 
-namespace Nocturne.API.Services.Treatments;
+namespace Nocturne.API.Services.Foods;
 
 /// <summary>
 /// Tells v1 and v3 clients of the treatments whose food name a write changes and nothing else of them. A treatment is
