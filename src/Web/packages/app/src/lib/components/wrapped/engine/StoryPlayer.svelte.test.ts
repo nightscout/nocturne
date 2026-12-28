@@ -172,6 +172,56 @@ describe("StoryPlayer", () => {
     await expect.element(page.getByRole("button", { name: "Pause" })).toBeVisible();
   });
 
+  /** Whether the element draws a focus frame. */
+  const framed = (el: Element) => {
+    const { outlineStyle, outlineWidth } = getComputedStyle(el);
+    return outlineStyle !== "none" && parseFloat(outlineWidth) > 0;
+  };
+
+  it("draws no frame around the story or a slide that takes the focus", async () => {
+    await player({ index: 2 });
+    const main = page.getByRole("main").element() as HTMLElement;
+    await expect.element(page.getByRole("main")).toHaveFocus();
+    // A key first, so the browser shows where a script puts the focus.
+    await userEvent.keyboard("{Shift}");
+    main.blur();
+    main.focus();
+    expect(main.matches(":focus-visible")).toBe(true);
+    expect(framed(main)).toBe(false);
+
+    const slide = () => page.getByRole("region").last();
+    (slide().element() as HTMLElement).focus();
+    await userEvent.keyboard("{ArrowRight}");
+    await expect.element(page.getByText("Slide kit")).toBeVisible();
+    await expect.poll(() => document.activeElement?.textContent).toContain("Slide kit");
+    expect(document.activeElement!.matches(":focus-visible")).toBe(true);
+    expect(framed(document.activeElement!)).toBe(false);
+  });
+
+  it("keeps the focus ring of a button and a link for the keyboard", async () => {
+    await player({ slide: linked_snippet, paused: true });
+    await expect.element(page.getByRole("link", { name: "More about it" })).toBeVisible();
+
+    for (const control of [
+      page.getByRole("button", { name: "Play" }),
+      page.getByRole("link", { name: "Close" }),
+      page.getByRole("link", { name: "More about it" }),
+    ]) {
+      for (let i = 0; i < 8 && document.activeElement !== control.element(); i++)
+        await userEvent.keyboard("{Tab}");
+      await expect.element(control).toHaveFocus();
+      expect(framed(control.element())).toBe(true);
+    }
+  });
+
+  it("moves on with a click of a mouse that pushes the dots", async () => {
+    await player({ index: 2 });
+    const readings = page.getByText("Slide readings");
+    await readings.hover({ position: { x: 280, y: 4 } });
+    await readings.click({ position: { x: 300, y: 4 } });
+    await expect.element(page.getByText("Slide kit")).toBeVisible();
+  });
+
   it("announces the position politely", async () => {
     await player({ index: 1 });
 

@@ -10,7 +10,13 @@ export interface CountUpOptions {
   format?: (value: number) => string;
 }
 
-/** Counts a figure up from zero with an exponential ease-out; reduced motion shows it at once. */
+/**
+ * Counts a figure up from zero with an exponential ease-out; reduced motion shows it at once.
+ *
+ * The figure keeps the room of its last value from the start, so nothing around it moves. Not every
+ * font has digits of one width, so a value on the way that is wider than the last is drawn
+ * narrower.
+ */
 export function countUp(node: HTMLElement, options: CountUpOptions) {
   let frame = 0;
 
@@ -25,12 +31,34 @@ export function countUp(node: HTMLElement, options: CountUpOptions) {
       node.textContent = show(to);
       return;
     }
-    node.textContent = show(0);
+
+    const room = document.createElement("span");
+    room.style.cssText = "display:inline-block;position:relative;white-space:nowrap";
+    const last = document.createElement("span");
+    last.style.visibility = "hidden";
+    last.textContent = show(to);
+    const counting = document.createElement("span");
+    counting.style.cssText = "position:absolute;left:0;top:0;transform-origin:left";
+    room.append(last, counting);
+    node.replaceChildren(room);
+
+    const draw = (value: number) => {
+      counting.textContent = show(value);
+      const width = counting.offsetWidth;
+      const fit = width > 0 ? Math.min(1, last.offsetWidth / width) : 1;
+      counting.style.transform = fit < 1 ? `scaleX(${fit})` : "";
+    };
+
+    draw(0);
     const start = performance.now() + delay;
     const tick = (now: number) => {
       const t = Math.min(1, Math.max(0, (now - start) / ms));
-      node.textContent = show(t === 1 ? to : to * (1 - Math.pow(2, -10 * t)));
-      if (t < 1) frame = requestAnimationFrame(tick);
+      if (t === 1) {
+        node.textContent = show(to);
+        return;
+      }
+      draw(to * (1 - Math.pow(2, -10 * t)));
+      frame = requestAnimationFrame(tick);
     };
     frame = requestAnimationFrame(tick);
   };

@@ -18,13 +18,7 @@
     vessel,
     vesselFor,
   } from "../formations/odd-formations.js";
-  import {
-    columnWidth,
-    countHistogram,
-    countScale,
-    fineX,
-    ticksOn,
-  } from "../formations/trivia-formations.js";
+  import { countHistogram, countScale, fineX, ticksOn } from "../formations/trivia-formations.js";
   import SlideBody from "./SlideBody.svelte";
   import { landmarkWords, routeWords, vesselLine, vesselName, zonePlace } from "./names.svelte.js";
   import {
@@ -105,13 +99,8 @@
       style:--d="1700ms"
     >
       It came up <strong>{numberText(fav.times ?? 0)} times</strong>, more than any other number.
-      {#if (scale.fold ?? 1) > 1}
-        Each column is {shownText(columnWidth(scale), view.unit)} {view.unitLabel} wide, as tall as
-        the count of readings in it. The bright column holds {shownText(fav.value ?? 0, view.unit)}.
-      {:else}
-        Each column is one value, as tall as the count of readings that showed it.
-      {/if}
-      The dots are a sample of your readings.
+      The taller a column, the more readings near that value. The pink column holds
+      {shownText(fav.value ?? 0, view.unit)}. The dots are a sample of your readings.
     </p>
   </SlideBody>
 {:else if slide.kind === WrappedSlideKind.ClockMatch && slide.clockMatch}
