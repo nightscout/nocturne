@@ -4,16 +4,20 @@ using System.Text.Json;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Nocturne.API.Tests.Integration.Infrastructure;
+using Nocturne.API.Services.Health.GoogleHealth;
 using Nocturne.Connectors.Core.Interfaces;
+using Nocturne.Connectors.GoogleHealth.Services;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Health;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 using Xunit.Abstractions;
+using Npgsql;
 
 namespace Nocturne.API.Tests.Integration;
 
@@ -118,26 +122,147 @@ public class TreatmentRecordBroadcastIntegrationTests(ApiIntegrationTestFixture 
         return (told.Action, told.Treatment.RecordId);
     }
 
+    /// <summary>The food line is written after the carbs, so a write that ends between the two leaves it to the next one.</summary>
     [Theory]
     [InlineData(WriteOrigin.Live)]
     [InlineData(WriteOrigin.Backfill)]
-    public async Task Probe_retry(WriteOrigin origin)
+    public async Task A_food_line_that_a_sync_failed_to_store_is_stored_and_told_of_by_the_next(WriteOrigin origin)
     {
-        Treatment Sent() => new()
-        {
-            Id = "6a1f0000000000000000f001", EventType = "Carb Correction", Carbs = 30, FoodType = "soup", EnteredBy = "synthetic",
-            Mills = _at.ToUnixTimeMilliseconds(), Created_at = _at.UtcDateTime.ToString("yyyy-MM-ddTHH:mm:ss.fffZ"),
-        };
-        var ok = new List<bool>();
-        async Task PublishAsync() => await InSyncAsync(async p => { ok.Add(await p.Treatments.PublishTreatmentsAsync([Sent()], DataSources.NightscoutConnector, origin)); return true; });
-        await using (await RowRefusal.OfAsync(Fixture.MigratorConnectionString, "INSERT", "treatment_foods", "TRUE", "53300"))
-            await PublishAsync();
-        var first = string.Join(";", Log.Served.Select(s => $"{s.Action} {s.Treatment.FoodType}"));
+        Task PublishAsync(bool succeeds) => InSyncAsync(async publisher => await publisher.Treatments.PublishTreatmentsAsync(
+            [
+                new Treatment
+                {
+                    Id = "6a1f0000000000000000f001", EventType = "Carb Correction", Carbs = 30, FoodType = "soup", EnteredBy = "synthetic",
+                    Mills = _at.ToUnixTimeMilliseconds(), Created_at = _at.UtcDateTime.ToString("yyyy-MM-ddTHH:mm:ss.fffZ"),
+                },
+            ],
+            DataSources.NightscoutConnector, origin) == succeeds);
+        await using (await RowRefusal.OfAsync(
+            Fixture.MigratorConnectionString, "INSERT", "treatment_foods", "TRUE", PostgresErrorCodes.TooManyConnections))
+            await PublishAsync(succeeds: false);
         Log.Clear();
-        await PublishAsync();
-        var second = string.Join(";", Log.Served.Select(s => $"{s.Action} {s.Treatment.FoodType}"));
+
+        await PublishAsync(succeeds: true);
+
+        Log.Served.Select(s => (s.Action, s.Treatment.Carbs, s.Treatment.FoodType)).Should().Equal(("update", 30, "soup"));
+        Log.Clear();
+        await PublishAsync(succeeds: true);
+        Log.Served.Should().BeEmpty();
+    }
+
+    /// <summary>What a write of a food does to the name of the carbs that have it.</summary>
+    public static TheoryData<string, string?> FoodWrites => new()
+    {
+        { "renamed over v1", "stew" },
+        { "renamed over v3", "stew" },
+        { "deleted over v1", null },
+        { "deleted over v4", null },
+        { "deleted over v4 with its lines", null },
+        { "renamed by a connector", "stew" },
+    };
+
+    [Theory]
+    [MemberData(nameof(FoodWrites))]
+    public async Task A_write_of_a_food_is_told_of_for_the_carbs_of_the_last_two_days(string write, string? name)
+    {
+        const string connector = DataSources.MyFitnessPalConnector;
+        ConnectorFoodEntryImport Eaten(string food) => new()
+        {
+            ConnectorSource = connector, ExternalEntryId = "eaten", ExternalFoodId = "food", ConsumedAt = _at, Carbs = 30, Servings = 1,
+            Food = new ConnectorFoodImport { ExternalId = "food", Name = food, Carbs = 30, Portion = 1, Unit = "g" },
+        };
+        Task ImportAsync(string food) => InSyncAsync(async p => await p.Metadata.PublishConnectorFoodEntriesAsync([Eaten(food)], connector, WriteOrigin.Live) is not null);
+
+        await ImportAsync("soup");
+        Guid food;
+        await using (var db = Fixture.CreateDbContext(Fixture.TenantId))
+            food = db.Foods.Single().Id;
+        var recent = await CarbsWithAsync(food, _at);
+        await CarbsWithAsync(food, DateTimeOffset.UtcNow.AddHours(-49));
+        await PostAsync("nutrition/carbs", new { timestamp = _at.AddMinutes(-10), carbs = 5 });
+        Log.Clear();
+
+        var document = new { _id = food, type = "food", name = "stew", portion = 1, carbs = 30, unit = "g" };
+        if (write == "renamed by a connector")
+            await ImportAsync("stew");
+        else
+            (await (write switch
+            {
+                "renamed over v1" => AuthenticatedClient.PutAsJsonAsync("/api/v1/food", document),
+                "renamed over v3" => AuthenticatedClient.PatchAsJsonAsync($"/api/v3/food/{food}", new { name = "stew" }),
+                "deleted over v1" => AuthenticatedClient.DeleteAsync($"/api/v1/food/{food}"),
+                "deleted over v4" => AuthenticatedClient.DeleteAsync($"/api/v4/foods/{food}"),
+                _ => AuthenticatedClient.DeleteAsync($"/api/v4/foods/{food}?attributionMode=remove"),
+            })).IsSuccessStatusCode.Should().BeTrue();
+
+        Log.Served.Select(s => (s.Action, s.Treatment.RecordId, s.Treatment.Carbs, s.Treatment.FoodType))
+            .Should().Equal(("update", recent, 30, name));
+    }
+
+    /// <summary>The window of the writer hides the older carbs, and every client is told.</summary>
+    [Fact]
+    public async Task A_food_deleted_by_a_person_limited_to_a_day_is_told_of_for_two()
+    {
+        var food = await PostFoodAsync("soup");
+        var yesterday = await CarbsWithAsync(food, DateTimeOffset.UtcNow.AddHours(-30));
+        using var clamped = await CreateHistoryClampedClientAsync("Clamped");
+        Log.Clear();
+
+        (await clamped.DeleteAsync($"/api/v1/food/{food}")).IsSuccessStatusCode.Should().BeTrue();
+
+        Told().Should().Be(("update", yesterday));
+        Log.Served.Single().Treatment.FoodType.Should().BeNull();
+    }
+
+    /// <summary>v1 and v3 serve a meal of Google Health only when it reaches loops, so nothing is told of any other.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_google_health_meal_is_told_of_with_its_food_and_when_only_that_changes(bool toLoops)
+    {
+        var eaten = DateTimeOffset.UtcNow.AddMinutes(-5).ToUnixTimeMilliseconds();
+        async Task<List<(string, double?, string?)>> ToldOfAsync(string foodName, WriteOrigin origin)
+        {
+            Log.Clear();
+            await using var scope = TenantJobScope.Open(
+                Fixture.Services, new TenantContext(Fixture.TenantId, ApiIntegrationTestFixture.TenantSlug, "Integration", true, false), "test:google");
+            await scope.ServiceProvider.GetRequiredService<GoogleHealthNutritionWriter>().WriteAsync(
+                [
+                    new GoogleHealthNutritionLog
+                    {
+                        OriginalId = "meal", StartMills = eaten, EndMills = eaten,
+                        FoodName = foodName, ServingAmount = 1, ServingUnit = "cup", CarbsGrams = 30,
+                    },
+                ],
+                asCarbs: true, toLoops, origin, CancellationToken.None);
+            return [.. Log.Served.Select(s => (s.Action, s.Treatment.Carbs, s.Treatment.FoodType))];
+        }
+
+        var stored = await ToldOfAsync("soup", WriteOrigin.Live);
+        var again = await ToldOfAsync("soup", WriteOrigin.Live);
+        var renamed = await ToldOfAsync("stew", WriteOrigin.Live);
+        var backfilled = await ToldOfAsync("rice", WriteOrigin.Backfill);
+
+        stored.Should().Equal(toLoops ? [("create", 30, null), ("update", 30, "soup")] : []);
+        again.Should().BeEmpty();
+        renamed.Should().Equal(toLoops ? [("update", 30, "stew")] : []);
+        backfilled.Should().BeEmpty();
+    }
+
+    private async Task<Guid> PostFoodAsync(string name)
+    {
+        (await AuthenticatedClient.PostAsJsonAsync("/api/v1/food", new { type = "food", name, portion = 1, carbs = 30, unit = "g" }))
+            .IsSuccessStatusCode.Should().BeTrue();
         await using var db = Fixture.CreateDbContext(Fixture.TenantId);
-        $"{string.Join(",", ok)} | {first} | {second} | lines {db.TreatmentFoods.Count()} carbs {db.CarbIntakes.Count()}".Should().Be("?");
+        return db.Foods.Single(f => f.Name == name).Id;
+    }
+
+    private async Task<Guid> CarbsWithAsync(Guid food, DateTimeOffset at)
+    {
+        var carbs = await PostAsync("nutrition/carbs", new { timestamp = at, carbs = 30 });
+        (await AuthenticatedClient.PostAsJsonAsync($"/api/v4/nutrition/carbs/{carbs}/foods", new { foodId = food, portions = 1 }))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+        return carbs;
     }
 
     private async Task<Guid> PostAsync(string route, object body)

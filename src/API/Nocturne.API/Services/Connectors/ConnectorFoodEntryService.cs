@@ -1,3 +1,4 @@
+using Nocturne.API.Services.Treatments;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Models;
@@ -16,18 +17,21 @@ public class ConnectorFoodEntryService : IConnectorFoodEntryService
     private readonly IMealMatchingService _mealMatchingService;
     private readonly TimeProvider _time;
     private readonly ILogger<ConnectorFoodEntryService> _logger;
+    private readonly ServedFoodNames? _foodNames;
 
     public ConnectorFoodEntryService(
         IConnectorFoodEntryRepository entries,
         IMealMatchingService mealMatchingService,
         TimeProvider timeProvider,
-        ILogger<ConnectorFoodEntryService> logger
+        ILogger<ConnectorFoodEntryService> logger,
+        ServedFoodNames? foodNames = null
     )
     {
         _entries = entries ?? throw new ArgumentNullException(nameof(entries));
         _mealMatchingService = mealMatchingService ?? throw new ArgumentNullException(nameof(mealMatchingService));
         _time = timeProvider ?? throw new ArgumentNullException(nameof(timeProvider));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+        _foodNames = foodNames;
     }
 
     public async Task<IReadOnlyList<ConnectorFoodEntry>> ImportAsync(
@@ -42,7 +46,8 @@ public class ConnectorFoodEntryService : IConnectorFoodEntryService
             return Array.Empty<ConnectorFoodEntry>();
         }
 
-        var upsert = await _entries.UpsertAsync(importList, cancellationToken);
+        Task<ConnectorFoodEntryUpsert> StoreAsync() => _entries.UpsertAsync(importList, cancellationToken);
+        var upsert = await (_foodNames?.AnnouncingFoodsAsync(StoreAsync, cancellationToken) ?? StoreAsync());
         if (upsert.Entries.Count == 0)
         {
             return Array.Empty<ConnectorFoodEntry>();

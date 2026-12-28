@@ -4,6 +4,7 @@ using OpenApi.Remote.Attributes;
 using Nocturne.API.Attributes;
 using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Extensions;
+using Nocturne.API.Services.Treatments;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Models;
@@ -74,17 +75,20 @@ public class FoodsController : ControllerBase, IWriteScopedController
     private readonly IUserFoodFavoriteService _favoriteService;
     private readonly ITreatmentFoodService _treatmentFoodService;
     private readonly IFoodService _foodService;
+    private readonly ServedFoodNames? _foodNames;
 
     public FoodsController(
         IFoodRepository foods,
         IUserFoodFavoriteService favoriteService,
         ITreatmentFoodService treatmentFoodService,
-        IFoodService foodService)
+        IFoodService foodService,
+        ServedFoodNames? foodNames = null)
     {
         _foods = foods ?? throw new ArgumentNullException(nameof(foods));
         _favoriteService = favoriteService;
         _treatmentFoodService = treatmentFoodService;
         _foodService = foodService;
+        _foodNames = foodNames;
     }
 
     #region Food Catalog (V4, non-legacy)
@@ -341,25 +345,18 @@ public class FoodsController : ControllerBase, IWriteScopedController
             return NotFound();
         }
 
-        // Handle attributions before deleting the food
-        if (attributionMode == "remove")
-        {
-            await _treatmentFoodService.DeleteByFoodIdAsync(
-                key,
-                HttpContext.RequestAborted
-            );
-        }
-        else
-        {
-            await _treatmentFoodService.ClearFoodReferencesByFoodIdAsync(
-                key,
-                HttpContext.RequestAborted
-            );
-        }
-
-        // Delete the food itself
-        await _foodService.DeleteFoodAsync(key.ToString(), HttpContext.RequestAborted);
-
+        await (_foodNames?.AnnouncingFoodsAsync(DeleteAsync, HttpContext.RequestAborted) ?? DeleteAsync());
         return NoContent();
+
+        async Task<bool> DeleteAsync()
+        {
+            // Handle attributions before deleting the food
+            if (attributionMode == "remove")
+                await _treatmentFoodService.DeleteByFoodIdAsync(key, HttpContext.RequestAborted);
+            else
+                await _treatmentFoodService.ClearFoodReferencesByFoodIdAsync(key, HttpContext.RequestAborted);
+
+            return await _foodService.DeleteFoodAsync(key.ToString(), HttpContext.RequestAborted);
+        }
     }
 }

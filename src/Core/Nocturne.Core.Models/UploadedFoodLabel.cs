@@ -4,12 +4,15 @@ using Nocturne.Core.Models.V4;
 namespace Nocturne.Core.Models;
 
 /// <summary>
-/// Keeps on a carb intake the <c>foodType</c> its food line was made from, so a later edit by the app can tell that line
-/// from one a person changed, and one a person removed from one that was never made.
+/// Keeps on a carb intake the <c>foodType</c> its food line is made from, so a later edit by the app can tell that line
+/// from one a person changed. The line is written after the carbs, and a write that fails between the two leaves none, so
+/// that a person removed it is kept apart (<see cref="IsRemoved"/>): only then does the app's next upload not make it.
 /// </summary>
 public static class UploadedFoodLabel
 {
-    private const string Key = "uploadedFoodType";
+    public const string Key = "uploadedFoodType";
+
+    public const string RemovedKey = "uploadedFoodRemoved";
 
     /// <summary>A sent <c>foodType</c> as a line's note holds it, or null when it names nothing.</summary>
     public static string? Read(string? foodType) =>
@@ -19,6 +22,12 @@ public static class UploadedFoodLabel
 
     public static void Keep(CarbIntake carbs, string? label) =>
         carbs.AdditionalProperties = KeptField.Add(carbs.AdditionalProperties, Key, label);
+
+    /// <summary>Whether a person removed the last food line of <paramref name="carbs"/>.</summary>
+    public static bool IsRemoved(CarbIntake carbs) => KeptField.Bool(carbs.AdditionalProperties, RemovedKey) == true;
+
+    public static void KeepRemoved(CarbIntake carbs) =>
+        carbs.AdditionalProperties = KeptField.Add(carbs.AdditionalProperties, RemovedKey, true);
 
     /// <summary>The line an upload makes: the label with all the carbs, and no food chosen.</summary>
     public static TreatmentFood LineOf(CarbIntake carbs, string label) => new()

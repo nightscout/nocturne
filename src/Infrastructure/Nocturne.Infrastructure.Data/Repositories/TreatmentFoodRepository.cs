@@ -149,6 +149,22 @@ public class TreatmentFoodRepository : ITreatmentFoodRepository
         return counts.ToDictionary(c => c.FoodId, c => c.Count);
     }
 
+    /// <inheritdoc />
+    public async Task<IReadOnlyCollection<Guid>> GetCarbIntakesNamingAFoodAsync(
+        DateTime since,
+        CancellationToken cancellationToken = default
+    )
+    {
+        await using var lease = await OpenAsync(cancellationToken);
+        var db = lease.Context;
+        return await db.WriteWithHistoryClampLiftedAsync(
+            token => db.CarbIntakes.AsNoTracking()
+                .Where(c => c.Timestamp >= since && db.TreatmentFoods.Any(line => line.CarbIntakeId == c.Id && line.FoodId != null))
+                .Select(c => c.Id)
+                .ToListAsync(token),
+            cancellationToken);
+    }
+
     /// <summary>
     /// Create a food breakdown entry, or return the entry of the same carb intake that has its id already.
     /// </summary>
@@ -267,19 +283,38 @@ public class TreatmentFoodRepository : ITreatmentFoodRepository
     {
         await using var lease = await OpenAsync(cancellationToken);
         var db = lease.Context;
-        var entity = await db
-            .Set<TreatmentFoodEntity>()
-            .FirstOrDefaultAsync(tf => tf.Id == id, cancellationToken);
-
-        if (entity == null)
+        var deleted = await db.ExecuteInTransactionAsync(async ct =>
         {
-            return false;
-        }
+            var entity = await db.Set<TreatmentFoodEntity>().FirstOrDefaultAsync(tf => tf.Id == id, ct);
+            if (entity == null)
+                return false;
 
-        db.Set<TreatmentFoodEntity>().Remove(entity);
-        await db.SaveChangesAsync(cancellationToken);
-        await ReportWrittenAsync();
-        return true;
+            db.Set<TreatmentFoodEntity>().Remove(entity);
+            await db.SaveChangesAsync(ct);
+            await KeepRemovedAsync(db, [entity.CarbIntakeId], ct);
+            return true;
+        }, ct: cancellationToken);
+        if (deleted)
+            await ReportWrittenAsync();
+        return deleted;
+    }
+
+    /// <summary>
+    /// Keeps on each of <paramref name="carbIntakeIds"/> whose last line was removed, and that an app uploaded with a food,
+    /// that it was (<see cref="UploadedFoodLabel.IsRemoved"/>).
+    /// </summary>
+    private static async Task KeepRemovedAsync(NocturneDbContext db, Guid[] carbIntakeIds, CancellationToken ct)
+    {
+        if (!db.Database.IsNpgsql() || carbIntakeIds.Length == 0)
+            return;
+
+        await db.Database.ExecuteSqlAsync($"""
+            UPDATE carb_intakes c
+            SET additional_properties = c.additional_properties || jsonb_build_object({UploadedFoodLabel.RemovedKey}, true)
+            WHERE c.tenant_id = {db.TenantId} AND c.id = ANY({carbIntakeIds})
+              AND jsonb_exists(c.additional_properties, {UploadedFoodLabel.Key})
+              AND NOT EXISTS (SELECT 1 FROM treatment_foods l WHERE l.tenant_id = c.tenant_id AND l.carb_intake_id = c.id)
+            """, ct);
     }
 
     /// <summary>
@@ -339,10 +374,14 @@ public class TreatmentFoodRepository : ITreatmentFoodRepository
     {
         await using var lease = await OpenAsync(cancellationToken);
         var db = lease.Context;
-        var deleted = await db
-            .Set<TreatmentFoodEntity>()
-            .Where(tf => tf.FoodId == foodId)
-            .ExecuteDeleteAsync(cancellationToken);
+        var deleted = await db.ExecuteInTransactionAsync(async ct =>
+        {
+            var lines = db.Set<TreatmentFoodEntity>().Where(tf => tf.FoodId == foodId);
+            var carbIntakeIds = await lines.Select(tf => tf.CarbIntakeId).Distinct().ToArrayAsync(ct);
+            var count = await lines.ExecuteDeleteAsync(ct);
+            await KeepRemovedAsync(db, carbIntakeIds, ct);
+            return count;
+        }, ct: cancellationToken);
         if (deleted > 0)
             await ReportWrittenAsync();
         return deleted;

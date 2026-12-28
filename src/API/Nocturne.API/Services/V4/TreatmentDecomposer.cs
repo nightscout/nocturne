@@ -2886,7 +2886,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             await UpsertTableAsync(_repositories.BGChecks, models.BGChecks, result, takenOver, TreatmentOf, origin, ct);
             await UpsertTableAsync(_repositories.Notes, models.Notes, result, takenOver, TreatmentOf, origin, ct);
             await WriteFoodLinesAsync(carbs, models.FoodLines, result, TreatmentOf, ct);
-            await ReplaceFoodLinesAsync(followed, carbs, result, TreatmentOf, ct);
+            await ReplaceFoodLinesAsync(followed, carbs, result, TreatmentOf, origin, ct);
             var splitOff = split.Stored(result.Rejected.ContainsKey);
             await TakeOverSplitCarbsAsync(splitOff);
             await DropAcceptedAsync(t => !WritesAfterFirstDrop(t));
@@ -5568,9 +5568,9 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// first by an edit makes a line. Lines a person added, changed or removed stay that way.
     /// </summary>
     /// <remarks>
-    /// The label a line was made from is kept on the carb intake (<see cref="UploadedFoodLabel"/>), which tells a line a
-    /// person removed from one never made. A carb intake stored before it was kept has none, so there a removed line is
-    /// made again by the next edit that sends a label.
+    /// The label a line was made from is kept on the carb intake, and so is that a person removed the line
+    /// (<see cref="UploadedFoodLabel"/>). A carb intake stored before the label was kept has neither, so there a removed line
+    /// is made again by the next edit that sends a label.
     /// </remarks>
     /// <returns>The records whose stored row's lines change, with the label of the line to have in place, or null for none.</returns>
     private async Task<List<FollowedLabel>> FollowFoodLabelsAsync(BatchModels models, StoredRows stored, CancellationToken ct)
@@ -5597,9 +5597,12 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             var made = UploadedFoodLabel.Of(row);
             TreatmentFood[] held = [.. lines[row.Id]];
             // The history clamp may hide the lines, so none read is not none held.
+            var removed = held.Length == 0 && UploadedFoodLabel.IsRemoved(row);
             var follows = held.Length == 0
-                ? made is null && label is not null && !stored.Clamped
+                ? !removed && label is not null && !stored.Clamped
                 : held is [var only] && UploadedFoodLabel.IsTheUploads(only, row);
+            if (removed)
+                UploadedFoodLabel.KeepRemoved(carbs);
             UploadedFoodLabel.Keep(carbs, follows ? label : made);
             if (follows && (held is not [var line] || line.Note != label || line.Carbs != carbs.Carbs.ToDecimal()))
                 followed.Add(new(carbs, row.Id, label));
@@ -5613,7 +5616,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// <summary>Gives the row of each of <paramref name="followed"/> that was written its line, in place of the one it has.</summary>
     private async Task ReplaceFoodLinesAsync(
         IReadOnlyList<FollowedLabel> followed, BulkWrite<V4Models.CarbIntake> written,
-        TreatmentDecomposition result, Func<V4Models.IV4Record, int?> treatmentOf, CancellationToken ct)
+        TreatmentDecomposition result, Func<V4Models.IV4Record, int?> treatmentOf, WriteOrigin origin, CancellationToken ct)
     {
         var rows = written.Concat(written.Unchanged).DistinctBy(c => c.Id).ToDictionary(c => c.Id);
         var replaced = followed.Where(f => rows.ContainsKey(f.RowId) && !OfRejected(f.Written, treatmentOf, result)).ToList();
@@ -5631,6 +5634,25 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                 if (treatmentOf(label.Written) is { } index)
                     result.Reject(index, refusal);
             });
+        await AnnounceFoodAloneAsync(
+            [.. written.Unchanged.IntersectBy(replaced.Where(f => !OfRejected(f.Written, treatmentOf, result)).Select(f => f.RowId), c => c.Id)],
+            result, origin);
+    }
+
+    /// <summary>
+    /// Reports <paramref name="carbs"/>, stored as they were sent and given another food, as updated: their food is part of
+    /// the treatment they are served as.
+    /// </summary>
+    private async Task AnnounceFoodAloneAsync(
+        IReadOnlyList<V4Models.CarbIntake> carbs, TreatmentDecomposition result, WriteOrigin origin)
+    {
+        if (carbs.Count == 0)
+            return;
+
+        result.UnchangedRecords.RemoveAll(carbs.Contains);
+        result.UpdatedRecords.AddRange(carbs);
+        if (_changes is not null)
+            await _changes.PublishAsync(RecordsChanged.Of(origin, updated: carbs), CancellationToken.None);
     }
 
     /// <summary>
