@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.SignalR.Client;
+using Nocturne.Core.Models;
 
 namespace Nocturne.Tv.Core.Sites;
 
@@ -99,7 +100,7 @@ public sealed class SiteSignal : ISiteSignal
                 using (ct.Register(() => closed.TrySetResult(true)))
                     await closed.Task.ConfigureAwait(false);
             }
-            catch (Exception) when (!ct.IsCancellationRequested)
+            catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
             {
                 // The reads go on without it, less often. They also find out when the link ended.
                 await hub.StopAsync(CancellationToken.None).ConfigureAwait(false);

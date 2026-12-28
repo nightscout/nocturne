@@ -133,6 +133,10 @@ public partial class DuplicateFlagWriterGuardTests
 
     private const string Tray = "src/Desktop/Nocturne.Desktop.Tray";
 
+    private const string Tv = "src/Tv/Nocturne.Tv";
+
+    private const string TizenReason = "calls a write method name on a Tizen view, which does not bind in the shared src compilation";
+
     private const string UnbindableReason = "calls a write method name on a WinUI or XAML-generated type, which does not bind in the shared src compilation";
 
     /// <summary>Members whose write-method call cannot bind in the shared compilation, and cannot reach the links.</summary>
@@ -145,6 +149,17 @@ public partial class DuplicateFlagWriterGuardTests
         [$"{Tray}/Views/MiniChart.xaml.cs: MiniChart.DrawRangeBands"] = UnbindableReason,
         [$"{Tray}/Views/MiniChart.xaml.cs: MiniChart.DrawXAxis"] = UnbindableReason,
         [$"{Tray}/Views/MiniChart.xaml.cs: MiniChart.DrawReadings"] = UnbindableReason,
+        [$"{Tv}/AlertOverlay.cs: AlertOverlay.AlertOverlay"] = TizenReason,
+        [$"{Tv}/AlertOverlay.cs: AlertOverlay.Rebuild"] = TizenReason,
+        [$"{Tv}/AlertOverlay.cs: AlertOverlay.Place"] = TizenReason,
+        [$"{Tv}/AlertOverlay.cs: AlertOverlay.LargeCard"] = TizenReason,
+        [$"{Tv}/AlertOverlay.cs: AlertOverlay.SmallCard"] = TizenReason,
+        [$"{Tv}/AlertOverlay.cs: AlertOverlay.Pill"] = TizenReason,
+        [$"{Tv}/AlertOverlay.cs: AlertOverlay.Button"] = TizenReason,
+        [$"{Tv}/Look.cs: Look.Words"] = TizenReason,
+        [$"{Tv}/SetupWindow.cs: SetupWindow.SetupWindow"] = TizenReason,
+        [$"{Tv}/SetupWindow.cs: SetupWindow.Rebuild"] = TizenReason,
+        [$"{Tv}/SetupWindow.cs: SetupWindow.Row"] = TizenReason,
     };
 
     private static readonly IReadOnlyList<SourceFile> Sources = RepoSources.Src

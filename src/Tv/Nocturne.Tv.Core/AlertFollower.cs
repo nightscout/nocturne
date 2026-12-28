@@ -1,3 +1,4 @@
+using Nocturne.Core.Models;
 using Nocturne.Tv.Core.Alerts;
 using Nocturne.Tv.Core.Sites;
 
@@ -111,7 +112,7 @@ public sealed class AlertFollower(
                 });
                 return;
             }
-            catch (Exception) when (!ct.IsCancellationRequested)
+            catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
             {
                 // The screen marks what it shows as out of date once it has heard nothing for a while.
             }
@@ -140,7 +141,7 @@ public sealed class AlertFollower(
             await client.AcknowledgeAsync(alert.Alert, limit.Token).ConfigureAwait(false);
             post(() => screen.Acknowledged(alert, clock()));
         }
-        catch (Exception) when (!ct.IsCancellationRequested)
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
         {
             // Nobody may believe that an alert was stopped when it was not.
             post(() => screen.AcknowledgeFailed(alert));

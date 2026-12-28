@@ -1,5 +1,6 @@
-using System.Text;
 using System.Text.Json;
+using System.Text;
+using Nocturne.Core.Models;
 
 namespace Nocturne.Tv.Core.Sites;
 
@@ -145,7 +146,7 @@ public sealed class SitePairing
 
     /// <summary>Whether the site could not be reached, and not that the caller stopped.</summary>
     internal static bool IsNetworkFailure(Exception ex, CancellationToken ct) =>
-        ex is HttpRequestException || (ex is OperationCanceledException && !ct.IsCancellationRequested);
+        ex is HttpRequestException || CallerCancellation.IsTimeout(ex, ct);
 
     /// <summary>A name to start with, from the address: the site has the person's own, but only for its members.</summary>
     private static string NameFrom(Uri address)

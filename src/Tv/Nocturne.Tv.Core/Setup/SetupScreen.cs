@@ -1,3 +1,4 @@
+using Nocturne.Core.Models;
 using Nocturne.Tv.Core.Alerts;
 using Nocturne.Tv.Core.Sites;
 
@@ -239,7 +240,7 @@ public sealed class SetupScreen
                 });
             });
         }
-        catch (Exception) when (!stop.IsCancellationRequested)
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, stop.Token))
         {
             Show(() => Go(() => AddressPage($"Could not connect to {address.Host}. Check the address and try again.", entered)));
         }

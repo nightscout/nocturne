@@ -22,4 +22,9 @@
         <PackageReference Include="Microsoft.Bcl.AsyncInterfaces" VersionOverride="1.1.1" />
     </ItemGroup>
 
+    <ItemGroup>
+        <!-- The repository's one rule for this. Its own project is for a .NET the TV does not have. -->
+        <Compile Include="../../Core/Nocturne.Core.Models/CallerCancellation.cs" Link="CallerCancellation.cs" />
+    </ItemGroup>
+
 </Project>
