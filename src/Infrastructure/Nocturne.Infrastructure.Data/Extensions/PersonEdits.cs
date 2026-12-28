@@ -213,9 +213,9 @@ public static class PersonEdits
 
     /// <remarks>
     /// A person sets the start, the end or both. An end they set stands for the length, so it follows the source to another
-    /// start, and stays theirs when an app moves the span whole; with their start alone, the end is the one the source sends. An end another span gave the row
-    /// (<see cref="StateSpanEntity.SupersededById"/>), or lost it, is no edit. The category owns the metadata whole, which
-    /// means something else in another one.
+    /// start, and stays theirs when an app moves the span whole; with their start alone, the end is the one the source
+    /// sends. An end another span gave the row (<see cref="StateSpanEntity.SupersededById"/>), or lost it, is no edit. The
+    /// category owns the metadata whole, which means something else in another one.
     /// </remarks>
     private static readonly Field<StateSpanEntity>[] StateSpanFields =
     [
@@ -232,7 +232,7 @@ public static class PersonEdits
             e => (e.EndTimestamp - e.StartTimestamp, e.EndTimestamp, e.SupersededById),
             (e, v) => e.EndTimestamp = v.EndedBy is null ? e.StartTimestamp + v.Length : e.EndTimestamp,
             (before, after) => after.EndedBy is null && IsAnotherEnd(before.End, after.End) && !(before.EndedBy is not null && after.End is null),
-            (before, after) => IsAnotherEnd(before.End, after.End) && before.Length != after.Length) with
+            (before, after) => IsAnotherEnd(before.End, after.End) && IsAnotherLength(before.Length, after.Length)) with
         {
             Properties = [nameof(StateSpanEntity.EndTimestamp)],
             IsAlwaysSent = true,
@@ -411,7 +411,11 @@ public static class PersonEdits
 
     /// <summary>Whether a client that sends the end in whole minutes and a start gives another one.</summary>
     private static bool IsAnotherEnd(DateTime? before, DateTime? after) =>
-        before is { } end && after is { } other ? (end - other).Duration() >= TimeSpan.FromSeconds(1) : before != after;
+        before is { } end && after is { } other ? IsAnotherLength(end - other, TimeSpan.Zero) : before != after;
+
+    /// <summary>As <see cref="IsAnotherEnd"/>, for the length.</summary>
+    private static bool IsAnotherLength(TimeSpan? before, TimeSpan? after) =>
+        before is { } length && after is { } other ? (length - other).Duration() >= TimeSpan.FromSeconds(1) : before != after;
 
     /// <summary>
     /// <see cref="StateSpanFields"/> and a field for each key of the metadata that <paramref name="metadata"/> or

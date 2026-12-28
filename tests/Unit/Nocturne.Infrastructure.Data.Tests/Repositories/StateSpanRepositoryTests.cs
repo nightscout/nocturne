@@ -1173,7 +1173,8 @@ public class StateSpanRepositoryTests : IDisposable
     [Theory]
     [InlineData(null, true)]
     [InlineData(30d, true)]
-    [InlineData(50d, false)]
+    [InlineData(30.005, true)]
+    [InlineData(30.02, false)]
     public async Task ALengthAPersonGave_StaysTheirsWhenAnAppMovesTheExerciseWithIt(double? duration, bool theirs)
     {
         await StoredActivityAsync(StateSpanCategory.Exercise, 45);
