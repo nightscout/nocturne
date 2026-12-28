@@ -450,7 +450,7 @@ internal class TreatmentReadService : ITreatmentStore
         var beside = LegacyTreatmentStore.BesideOf(records);
         stored.Add(Sourced(created, records, heldBefore) with { HasBeside = beside is not null });
         if (beside is not null)
-            stored.Add(Sourced(LegacyTreatmentStore.ToBeside(beside), beside, heldBefore: beside.CreatedRecords.Count == 0) with { IsBeside = true });
+            stored.Add(Sourced(LegacyTreatmentStore.ToBeside(beside), beside, HeldBefore(created.Created, beside)) with { IsBeside = true });
     }
 
     /// <param name="stored">A treatment of the batch.</param>

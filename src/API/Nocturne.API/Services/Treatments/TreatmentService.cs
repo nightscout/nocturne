@@ -617,7 +617,7 @@ internal class TreatmentService : ITreatmentService
             // A state span reads back with no data source, and a treatment not read back has the upload's.
             announced.DataSource = read?.DataSource ?? stored[i].Source;
             served.Add(announced);
-            // Upstream holds the upload as the one document it was sent as.
+            // Upstream holds one document for both.
             if (stored[i].IsBeside)
                 continue;
             var sent = readBack?.WithoutCarbsApart.GetValueOrDefault(i) ?? announced;

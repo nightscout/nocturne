@@ -2765,6 +2765,46 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
         HoldsOnce(2.35, 24);
     }
 
+    /// <summary>Clients hold the bolus, which gains carbs and is then served second.</summary>
+    [Fact]
+    public async Task A_stored_bolus_sent_again_with_carbs_and_a_temp_basal_is_updated()
+    {
+        var sent = Dose("Correction Bolus", OtherPump);
+        var again = DoseAs("Temp Basal", OtherPump);
+        (again.Id, again.Mills) = (sent.Id, sent.Mills);
+        await UploadAsync(sent);
+        Forget();
+
+        await UploadAsync(again);
+
+        _sent.Select(s => s.Action).Should().BeEquivalentTo("update", "create");
+        await HoldsWhatReadsServeAsync();
+        HoldsOnce(2.35, 24);
+    }
+
+    /// <summary>Reads show another source's copy of the fingerstick, whose text is not that of the document sent.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_dose_sent_as_a_fingerstick_that_reads_hide_goes_upstream_with_its_own_text(bool changed)
+    {
+        var shown = DoseAs("BG Check", Pump);
+        (shown.Insulin, shown.Carbs, shown.Notes) = (null, null, "of the other source");
+        await UploadAsync(shown);
+        var sent = DoseAs("BG Check", OtherPump);
+        await UploadAsync(sent);
+
+        if (changed)
+        {
+            await ReloadAsync();
+            _documents.Clear();
+            await ChangeAsync(socket: false, sent.Id!, new { insulin = 3 });
+        }
+
+        var upstream = changed ? _documents.Should().ContainSingle().Subject : _created.Last();
+        (upstream.EventType, upstream.Insulin, upstream.Carbs, upstream.Notes).Should().Be(("BG Check", changed ? 3 : 2.35, 24, "before"));
+    }
+
     /// <summary>Reads show another source's copy of the dose, which clients hold.</summary>
     [Theory]
     [InlineData("BG Check")]

@@ -56,11 +56,32 @@ public class DoseSentAsAnotherEventIntegrationTests(ApiIntegrationTestFixture fi
         Told("create").Should().BeEmpty();
     }
 
-    private async Task UploadAsync(string eventType, double carbs)
+    /// <summary>Clients hold the bolus, so a create of it would count its insulin twice.</summary>
+    [Theory]
+    [MemberData(nameof(Events))]
+    public async Task A_stored_bolus_sent_again_as_another_event_with_carbs_is_updated(string eventType)
+    {
+        await UploadAsync("Correction Bolus", carbs: null);
+        Log.Clear();
+
+        await UploadAsync(eventType, carbs: 24);
+
+        var served = await ServedAsync();
+        served.Should().HaveCount(2);
+        Told("update").Should().BeEquivalentTo(served.Where(t => t.Insulin is not null));
+        Told("create").Should().BeEquivalentTo(served.Where(t => t.Insulin is null));
+    }
+
+    private async Task UploadAsync(string eventType, double? carbs)
     {
         var treatment = new JsonObject
         {
-            ["_id"] = Id, ["eventType"] = eventType, ["insulin"] = 2, ["carbs"] = carbs, ["created_at"] = _at, ["notes"] = "synthetic text",
+            ["_id"] = Id,
+            ["eventType"] = eventType,
+            ["insulin"] = 2,
+            ["carbs"] = carbs,
+            ["created_at"] = _at,
+            ["notes"] = "synthetic text",
             ["duration"] = 30,
         };
         switch (eventType)
