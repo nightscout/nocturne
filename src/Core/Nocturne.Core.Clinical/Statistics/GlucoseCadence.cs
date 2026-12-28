@@ -165,25 +165,39 @@ internal static class GlucoseCadence
         return elapsed.Length == 0 ? DefaultCadenceMinutes : GlucoseStatistics.Median(elapsed);
     }
 
-    /// <summary>The intervals a source passes the readings of a CGM on at, slowest first.</summary>
-    private static readonly double[] SourceIntervals = [MaxCadenceMinutes, 5, 1];
+    /// <summary>
+    /// The intervals a source can send at that are longer than the fastest CGM's own, longest first.
+    /// </summary>
+    private static readonly double[] SourceIntervals = [MaxCadenceMinutes, 5];
 
     /// <summary>
-    /// The interval a source usually sends one sensor's readings at: the longest of
-    /// <see cref="SourceIntervals"/> that three quarters of <paramref name="intervals"/> are as long as, give or take the
-    /// quarter that <see cref="MinCadenceEvidenceMinutes"/> allows; zero when none shows one.
+    /// How much of one of <see cref="SourceIntervals"/> an interval must reach: room for the jitter of uploads, and none
+    /// for the four minutes that a one- or two-minute sensor leaves when it loses readings.
+    /// </summary>
+    private const double SourceIntervalShare = 0.9;
+
+    /// <summary>The fewest intervals that show what a source sends at: an hour of fifteen-minute history.</summary>
+    private const int MinSourceIntervals = 4;
+
+    /// <summary>
+    /// The longest of <see cref="SourceIntervals"/> that three quarters of <paramref name="intervals"/> reach; zero when
+    /// they reach none, and null when too few of them are evidence (<see cref="MinCadenceEvidenceMinutes"/> to
+    /// <see cref="MaxCadenceEvidenceMinutes"/>).
     /// </summary>
     /// <remarks>
-    /// Lost readings leave longer intervals beside the usual ones, so the median of a series with many of them is a
-    /// dropout, and would count the time without readings as covered. The shortest quarter still shows how often the
-    /// source sends. A longer interval than <see cref="MaxCadenceEvidenceMinutes"/> shows nothing.
+    /// Lost readings leave longer intervals beside the usual ones. The median of a series that lost many is the length of
+    /// a dropout, and would count the time without readings as covered. The shortest quarter still shows how often the
+    /// source sends.
     /// </remarks>
-    internal static double SourceIntervalMinutes(IEnumerable<double> intervals)
+    internal static double? SourceIntervalMinutes(IEnumerable<double> intervals)
     {
         var shown = GlucoseStatistics.Ascending(
             intervals.Where(interval => interval is >= MinCadenceEvidenceMinutes and <= MaxCadenceEvidenceMinutes));
+        if (shown.Length < MinSourceIntervals)
+            return null;
+
         var shortest = GlucoseStatistics.Percentile(shown, 25);
-        return SourceIntervals.FirstOrDefault(interval => shortest >= interval * MinCadenceEvidenceMinutes);
+        return SourceIntervals.FirstOrDefault(interval => shortest >= interval * SourceIntervalShare);
     }
 
     /// <summary>

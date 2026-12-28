@@ -2086,6 +2086,7 @@ public class StatisticsServiceTests
     /// <summary>Every other reading lost leaves one interval, which no source sends at.</summary>
     [Theory]
     [InlineData(1)]
+    [InlineData(2)]
     [InlineData(5)]
     public void CalculateCgmActivePercent_EveryOtherReadingLost_IsHalfActive(int minutes)
     {
@@ -2110,6 +2111,57 @@ public class StatisticsServiceTests
         var result = ActiveOverADay(1, (device, start) => AtCadence(start, 1, 720, device)
             .Select(reading => { reading.DataSource = "phone"; return reading; })
             .Concat(AtCadence(start.AddHours(12), 5, 144, device)));
+
+        result.Should().BeApproximately(100, 0.1);
+    }
+
+    /// <summary>A person sets the source to send every minute, or no longer, in the middle of a report.</summary>
+    [Theory]
+    [InlineData(5, 13, 1, 1)]
+    [InlineData(15, 13, 1, 1)]
+    [InlineData(1, 1, 5, 13)]
+    [InlineData(15, 12, 5, 2)]
+    public void CalculateCgmActivePercent_ASourceThatChangesItsInterval_CountsEachDayAtTheOneOfThatDay(
+        int firstEvery, int firstDays, int thenEvery, int thenDays)
+    {
+        var start = new DateTime(2026, 3, 1, 0, 0, 0, DateTimeKind.Utc);
+        var end = start.AddDays(firstDays + thenDays);
+        var device = Guid.NewGuid();
+
+        var result = _statisticsService.CalculateCgmActivePercent(
+            [
+                .. AtCadence(start, firstEvery, firstDays * 1440 / firstEvery, device),
+                .. AtCadence(start.AddDays(firstDays), thenEvery, thenDays * 1440 / thenEvery, device),
+            ],
+            start, end, [new CgmDeviceWindow(device, start, end, 1)]);
+
+        result.Should().BeApproximately(100, 0.1);
+    }
+
+    /// <summary>A sensor put on shortly before midnight: its first day holds two readings.</summary>
+    [Fact]
+    public void CalculateCgmActivePercent_ADayWithTooFewReadings_TakesTheIntervalOfTheWholeSource()
+    {
+        var start = new DateTime(2026, 3, 1, 23, 30, 0, DateTimeKind.Utc);
+        var device = Guid.NewGuid();
+
+        var result = _statisticsService.CalculateCgmActivePercent(
+            AtCadence(start, 15, 6, device), start, start.AddMinutes(90), [new CgmDeviceWindow(device, start, null, 1)]);
+
+        result.Should().BeApproximately(100, 0.1);
+    }
+
+    /// <summary>Two apps that upload to one site at five minutes each, two minutes apart.</summary>
+    [Fact]
+    public void CalculateCgmActivePercent_TwoUploadersBehindOneSource_DoNotMakeItFaster()
+    {
+        var result = ActiveOverADay(1, (device, start) =>
+        {
+            var late = AtCadence(start.AddMinutes(2), 5, 288, device);
+            foreach (var reading in late)
+                reading.Device = "second app";
+            return AtCadence(start, 5, 288, device).Concat(late);
+        });
 
         result.Should().BeApproximately(100, 0.1);
     }
