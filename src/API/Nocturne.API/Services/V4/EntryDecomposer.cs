@@ -13,10 +13,8 @@ using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities.V4;
-using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Logging;
 using Nocturne.Infrastructure.Data.Repositories.V4;
-using Nocturne.Infrastructure.Data.Services;
 
 namespace Nocturne.API.Services.V4;
 
@@ -37,7 +35,6 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
     private readonly IGlucoseProcessingResolver _glucoseResolver;
     private readonly IPatientDeviceStamper _patientDeviceStamper;
     private readonly IAuditContext _auditContext;
-    private readonly INocturneDbContextFactory _contexts;
     private readonly IDecomposedEntryKeys _keys;
     private readonly TimeProvider _time;
 
@@ -48,7 +45,6 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
         IGlucoseProcessingResolver glucoseResolver,
         IPatientDeviceStamper patientDeviceStamper,
         IAuditContext auditContext,
-        INocturneDbContextFactory contexts,
         IDecomposedEntryKeys keys,
         TimeProvider time,
         ILogger<EntryDecomposer> logger)
@@ -60,7 +56,6 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
         _glucoseResolver = glucoseResolver;
         _patientDeviceStamper = patientDeviceStamper;
         _auditContext = auditContext;
-        _contexts = contexts;
         _keys = keys;
         _time = time;
     }
@@ -693,12 +688,7 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
     public async Task<long?> DeleteSingleAsync(string clientId, DateTime timestamp, WriteOrigin origin, CancellationToken ct = default)
     {
         // Pin the delete to a single match across all three tables, even if another row arrives.
-        await using var db = await _contexts.CreateAsync(ct);
-        var matches = await db.SensorGlucose.MatchingEntry(clientId, timestamp).Select(e => new { e.Id, Type = "sgv" })
-            .Concat(db.MeterGlucose.MatchingEntry(clientId, timestamp).Select(e => new { e.Id, Type = "mbg" }))
-            .Concat(db.Calibrations.MatchingEntry(clientId, timestamp).Select(e => new { e.Id, Type = "cal" }))
-            .Take(2).ToListAsync(ct);
-
+        var matches = await _keys.GetDeleteMatchesAsync(clientId, timestamp, ct);
         if (matches.Count == 0)
             return 0;
         if (matches is not [var match])

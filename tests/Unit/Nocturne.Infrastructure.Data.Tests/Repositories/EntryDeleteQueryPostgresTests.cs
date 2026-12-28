@@ -46,11 +46,7 @@ public class EntryDeleteQueryPostgresTests(EntryDeleteQueryPostgresTests.Databas
         (await matches.Select(e => e.Timestamp).ToListAsync())
             .Should().BeEquivalentTo([last, start.AddMinutes(1)]);
         await using var transaction = await db.Database.BeginTransactionAsync();
-        var candidates = matches.Select(e => new { e.Id, Type = "sgv" })
-            .Concat(db.MeterGlucose.MatchingEntry(id, start).Select(e => new { e.Id, Type = "mbg" }))
-            .Concat(db.Calibrations.MatchingEntry(id, start).Select(e => new { e.Id, Type = "cal" }))
-            .Take(2);
-        await using var explain = candidates.CreateDbCommand();
+        await using var explain = db.EntryDeleteMatches(id, start).CreateDbCommand();
         explain.CommandText = "EXPLAIN (FORMAT JSON) " + explain.CommandText;
         var plan = (string)(await explain.ExecuteScalarAsync())!;
         plan.Should().Contain("BitmapOr").And.Contain("ix_sensor_glucose_tenant_client_id");
