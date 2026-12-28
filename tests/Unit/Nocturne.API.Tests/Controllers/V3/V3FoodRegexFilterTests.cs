@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Text.Json;
 using FluentAssertions;
 using Microsoft.AspNetCore.Http;
@@ -22,6 +21,7 @@ public class V3FoodRegexFilterTests
         new() { Id = "1", Name = "banana" },
         new() { Id = "2", Name = "Bread" },
         new() { Id = "3", Name = new string('a', 30) },
+        new() { Id = "4", Name = "fizz" },
     ];
 
     [Theory]
@@ -38,11 +38,9 @@ public class V3FoodRegexFilterTests
     [Fact]
     public async Task Re_NestedAlternation_MatchesInLinearTime()
     {
-        var stopwatch = Stopwatch.StartNew();
         var names = await NamesFor("^(.|.)*z$");
 
-        stopwatch.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(5));
-        names.Should().BeEmpty();
+        names.Should().Equal(["fizz"], "a pattern that runs out of time on the long name before it matches nothing after it");
     }
 
     [Fact]

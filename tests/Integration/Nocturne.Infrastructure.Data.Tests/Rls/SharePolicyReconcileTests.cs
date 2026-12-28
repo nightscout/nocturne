@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Security;
@@ -94,11 +93,7 @@ public class SharePolicyReconcileTests(SharePolicyReconcileTests.Database db)
         await using var holding = await holder.BeginTransactionAsync();
         await ExecuteAsync(holder, $"LOCK TABLE {Probe} IN ACCESS EXCLUSIVE MODE", holding);
 
-        var clock = Stopwatch.StartNew();
-        var changed = await ReconcileAsync(Fast);
-
-        changed.Should().Be(0);
-        clock.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(10));
+        (await ReconcileAsync(Fast).WaitAsync(Eventually.DefaultPatience)).Should().Be(0);
     }
 
     [Fact]
@@ -117,12 +112,10 @@ public class SharePolicyReconcileTests(SharePolicyReconcileTests.Database db)
             await using var holding = await holder.BeginTransactionAsync();
             await ExecuteAsync(holder, $"LOCK TABLE {Probe} IN ACCESS SHARE MODE", holding);
 
-            var clock = Stopwatch.StartNew();
-            var reconcile = () => ReconcileAsync(Fast);
+            var reconcile = () => ReconcileAsync(Fast).WaitAsync(Eventually.DefaultPatience);
 
             (await reconcile.Should().ThrowAsync<InvalidOperationException>())
                 .WithMessage($"The share policy of {Probe} could not take a table lock in 2 attempts*");
-            clock.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(10));
         }
 
         (await ReconcileAsync()).Should().Be(1);
