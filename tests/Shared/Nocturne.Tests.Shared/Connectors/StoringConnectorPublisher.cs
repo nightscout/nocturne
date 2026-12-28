@@ -1,7 +1,9 @@
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Core.Contracts.Connectors;
+using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
+using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 
@@ -50,7 +52,12 @@ public sealed class StoringConnectorPublisher(IConnectorStateStore? state = null
     public ITreatmentPublisher Treatments => this;
     public IDevicePublisher Device => this;
     public IMetadataPublisher Metadata => this;
+    public ICopiedRecords Copied { get; } = new NothingCopied();
     public IConnectorStateStore State { get; } = state ?? new InMemoryConnectorStateStore();
+
+    public InMemoryUnreadRecordKeeper Unread { get; } = new();
+
+    IUnreadRecordKeeper IConnectorPublisher.Unread => Unread;
     public int SkippedDeleted => 0;
 
     /// <summary>
@@ -58,6 +65,9 @@ public sealed class StoringConnectorPublisher(IConnectorStateStore? state = null
     ///     empty store says.
     /// </summary>
     public DateTime? Watermark { get; set; }
+
+    /// <summary>The start of the newest state span the store says it holds, as <see cref="Watermark"/>.</summary>
+    public DateTime? StateSpanWatermark { get; set; }
     public int Refused => 0;
 
     public int HeldByAnotherSource => 0;
@@ -211,18 +221,42 @@ public sealed class StoringConnectorPublisher(IConnectorStateStore? state = null
                         .Select(property => property.GetValue(record) as string)
                         .FirstOrDefault(value => !string.IsNullOrEmpty(value));
 
+                // The store matches the sync key before the legacy id, so a replaced record is found by the one it has now.
+                // With no legacy id, it is a row of its own beside the one that was first stored under that key.
+                if (record is Bolus or CarbIntake && record is ISyncIdentified { SyncIdentifier: { } syncIdentifier })
+                    key = HolderOf<T>(syncIdentifier)
+                        ?? (record is IV4Record { LegacyId: null } && _stored.ContainsKey((typeof(T).Name, syncIdentifier))
+                            ? $"sync:{syncIdentifier}"
+                            : key);
+
                 if (key is null)
                     _unkeyed.Add(record!);
                 else if (_stored.TryAdd((typeof(T).Name, key), record!))
+                {
                     added++;
+                    if (record is Bolus or CarbIntake)
+                        ((IV4Record)record).CreatedAt = DateTime.UtcNow;
+                }
                 else if (replaceHeld || record is Bolus { SyncIdentifier.Length: > 0 } or CarbIntake { SyncIdentifier.Length: > 0 })
-                    _stored[(typeof(T).Name, key)] = record!;
+                    _stored[(typeof(T).Name, key)] = KeepingLegacyId(record!, _stored[(typeof(T).Name, key)]);
                 else if (record is IV4Record { CorrelationId: { } group } && _stored[(typeof(T).Name, key)] is IV4Record held)
                     held.CorrelationId = group;
             }
         }
 
         return added;
+    }
+
+    /// <summary><paramref name="record"/> as an upsert on the sync key leaves it: the stored row keeps its legacy id and when it was created.</summary>
+    private static object KeepingLegacyId(object record, object held)
+    {
+        if (record is Bolus or CarbIntake && held is IV4Record created)
+            ((IV4Record)record).CreatedAt = created.CreatedAt;
+        if (record is not (Bolus or CarbIntake) || held is not IV4Record { LegacyId: { } legacyId } || ((IV4Record)record).LegacyId == legacyId)
+            return record;
+        var written = (IV4Record)Copy.Invoke(record, null)!;
+        written.LegacyId = legacyId;
+        return written;
     }
 
     private Task<int?> KeepCounting<T>(IEnumerable<T> records) => Task.FromResult<int?>(Add(records));
@@ -264,25 +298,113 @@ public sealed class StoringConnectorPublisher(IConnectorStateStore? state = null
                 .Where(reading => reading.LegacyId is not null && reading.Timestamp >= from && reading.Timestamp <= to)
                 .ToDictionary(reading => reading.LegacyId!, reading => reading.Timestamp));
     }
+    public Task<IReadOnlyList<DateTime>> GetHeldSensorGlucoseTimesAsync(string source, DateTime from, DateTime to, CancellationToken cancellationToken = default)
+    {
+        lock (_gate)
+            return Task.FromResult<IReadOnlyList<DateTime>>([.. _stored.Values.OfType<SensorGlucose>()
+                .Select(reading => reading.Timestamp).Where(at => at >= from && at <= to)]);
+    }
+
+    /// <summary>The legacy ids of the sensor readings that a person deleted.</summary>
+    public HashSet<string> ReadingsDeletedByPerson { get; } = [];
+
+    /// <summary>Each delete of sensor readings, with how it was announced.</summary>
+    public List<(IReadOnlySet<string> LegacyIds, WriteOrigin Origin)> DeletedReadings { get; } = [];
+
+    /// <summary>Whether the next delete of sensor readings fails.</summary>
+    public Func<bool> FailsReadingDelete { get; set; } = () => false;
+
+    /// <summary>How each BG check was first announced, by legacy id.</summary>
+    public Dictionary<string, WriteOrigin> CheckOrigins { get; } = [];
+
+    public Task<HeldLegacyIds> GetHeldSensorGlucoseIdsAsync(IReadOnlyCollection<string> legacyIds, CancellationToken cancellationToken = default)
+    {
+        var deleted = legacyIds.Where(ReadingsDeletedByPerson.Contains).ToHashSet();
+        lock (_gate)
+            return Task.FromResult(new HeldLegacyIds(
+                legacyIds.Where(id => deleted.Contains(id) || _stored.ContainsKey((nameof(SensorGlucose), id))).ToHashSet(), deleted));
+    }
+
+    public Task<int> DeleteSensorGlucoseAsync(string source, IReadOnlySet<string> legacyIds, WriteOrigin origin, CancellationToken cancellationToken = default)
+    {
+        if (FailsReadingDelete())
+            throw new HttpRequestException("store down");
+        DeletedReadings.Add((legacyIds, origin));
+        return Remove(key => key.Type == nameof(SensorGlucose) && legacyIds.Contains(key.Key));
+    }
+
     public Task<int> DeleteEntriesAsync(string source, IReadOnlySet<string> legacyIds, CancellationToken cancellationToken = default) => Remove(key => key.Type == nameof(SensorGlucose) && legacyIds.Contains(key.Key));
     public Task<bool> PublishSensorGlucoseAsync(IEnumerable<SensorGlucose> records, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => Keep(records);
     public Task<DateTime?> GetLatestEntryTimestampAsync(string source, DateTime notAfter, CancellationToken cancellationToken = default) => WatermarkBy(notAfter);
     public Task<DateTime?> GetLatestSensorGlucoseTimestampAsync(string source, DateTime notAfter, CancellationToken cancellationToken = default) => WatermarkBy(notAfter);
 
     public Task<bool> PublishTreatmentsAsync(IEnumerable<Treatment> treatments, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => Keep(treatments);
-    public Task<bool> PublishBolusesAsync(IEnumerable<Bolus> records, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => Keep(records);
-    public Task<bool> PublishCarbIntakesAsync(IEnumerable<CarbIntake> records, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => Keep(records);
+    public Task<bool> PublishBolusesAsync(IEnumerable<Bolus> records, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => FailDoses ? Task.FromResult(false) : Keep(records);
+    public Task<bool> PublishCarbIntakesAsync(IEnumerable<CarbIntake> records, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => FailDoses ? Task.FromResult(false) : Keep(records);
+
+    /// <summary>Whether a publish of boluses or carb intakes answers that the store did not take it.</summary>
+    public bool FailDoses { get; set; }
 
     public async Task<bool> PublishMealCarbsAsync(IEnumerable<CarbIntake> records, IReadOnlyList<MealEntry> entries, string source, WriteOrigin origin, CancellationToken cancellationToken = default)
     {
-        var live = Stored.Values.OfType<CarbIntake>().ToDictionary(row => row.LegacyId!, row => new HeldCarbs(row.Carbs, false));
+        var live = Stored.Values.OfType<CarbIntake>().ToDictionary(row => row.LegacyId!, row => new HeldCarbs(row.Carbs, row.EditedFields is { Length: > 0 }));
         var settled = MealCarbs.Settle([.. records], entries, live, new Dictionary<string, HeldCarbs>(), new HashSet<string>());
         await Keep(settled.Write);
         await Remove(key => key.Type == nameof(CarbIntake) && settled.Delete.Contains(key.Key));
         return true;
     }
 
+    public Task<int> DeleteTempBasalsAsync(string source, IReadOnlySet<string> legacyIds, CancellationToken cancellationToken = default) => Remove(key => key.Type == nameof(TempBasal) && legacyIds.Contains(key.Key));
     public Task<int> DeleteBolusesAsync(string source, IReadOnlySet<string> legacyIds, CancellationToken cancellationToken = default) => Remove(key => key.Type is nameof(Bolus) or nameof(BolusCalculation) && legacyIds.Contains(key.Key));
+
+    /// <summary>Whether the store is down when stored spans are to be corrected.</summary>
+    public bool FailCorrections { get; set; }
+
+    /// <summary>Gives the stored spans the length alone.</summary>
+    public Task<int> CorrectTempBasalsAsync(IEnumerable<TempBasal> records, string source, WriteOrigin origin, CancellationToken cancellationToken = default)
+    {
+        if (FailCorrections)
+            throw new ConnectorStoreUnavailableException("The store is down.", new InvalidOperationException());
+
+        var corrected = 0;
+        lock (_gate)
+            foreach (var record in records)
+                if (record.EndTimestamp is { } end
+                    && _stored.GetValueOrDefault((nameof(TempBasal), record.LegacyId!)) is TempBasal stored
+                    && stored.EndTimestamp != stored.StartTimestamp + (end - record.StartTimestamp))
+                {
+                    stored.EndTimestamp = stored.StartTimestamp + (end - record.StartTimestamp);
+                    corrected++;
+                }
+
+        return Task.FromResult(corrected);
+    }
+
+    public Task<int> WithdrawTreatmentsAsync(SyncDataType type, string source, IReadOnlySet<string> keys, CancellationToken cancellationToken = default)
+    {
+        var record = type switch
+        {
+            SyncDataType.Boluses => nameof(Bolus),
+            SyncDataType.CarbIntake => nameof(CarbIntake),
+            SyncDataType.ManualBG => nameof(BGCheck),
+            SyncDataType.Notes => nameof(Note),
+            SyncDataType.DeviceEvents => nameof(DeviceEvent),
+            _ => nameof(BasalInjection),
+        };
+        return Remove(key => key.Type == record && keys.Contains(KeyOf(_stored[key]) ?? key.Key));
+
+        static string? KeyOf(object held) => (held as ISyncIdentified)?.SyncIdentifier;
+    }
+
+    public Task<int> DeleteUnchangedBolusesAsync(IReadOnlyList<Bolus> rows, string source, CancellationToken cancellationToken = default) =>
+        FailBolusReplacements
+            ? Down<int>()
+            : Remove(key => key.Type == nameof(Bolus)
+                && rows.Any(row => _stored[key] is Bolus held && held.SyncIdentifier == row.SyncIdentifier && held.Insulin == row.Insulin));
+
+    public Task<int> DeleteUnchangedCarbIntakesAsync(IReadOnlyList<CarbIntake> rows, string source, CancellationToken cancellationToken = default) =>
+        Remove(key => key.Type == nameof(CarbIntake)
+            && rows.Any(row => _stored[key] is CarbIntake held && held.LegacyId == row.LegacyId && held.Carbs == row.Carbs));
 
     private Task<int> Remove(Func<(string Type, string Key), bool> gone)
     {
@@ -290,12 +412,18 @@ public sealed class StoringConnectorPublisher(IConnectorStateStore? state = null
             return Task.FromResult(_stored.Keys.Where(gone).ToList().Count(_stored.Remove));
     }
 
-    public Task<bool> PublishBGChecksAsync(IEnumerable<BGCheck> records, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => Keep(records);
+    public Task<bool> PublishBGChecksAsync(IEnumerable<BGCheck> records, string source, WriteOrigin origin, CancellationToken cancellationToken = default)
+    {
+        var checks = records.ToList();
+        foreach (var check in checks.Where(check => check.LegacyId is not null))
+            CheckOrigins.TryAdd(check.LegacyId!, origin);
+        return Keep(checks);
+    }
     public Task<bool> PublishBolusCalculationsAsync(IEnumerable<BolusCalculation> records, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => Keep(records);
     public Task<bool> PublishTempBasalsAsync(IEnumerable<TempBasal> records, string source, WriteOrigin origin, CancellationToken cancellationToken = default, IReadOnlySet<string>? kept = null, bool reconcile = true, Func<string, SourcePosition?>? positionOf = null, bool scheduleAsRead = false) { var spans = records.ToList(); lock (_gate) { _schedulesAsRead.Add(scheduleAsRead); _positionReaders.Add(positionOf); _tempBasalPublishes.Add(([.. spans.Select(span => span.LegacyId)], reconcile)); } return Keep(spans); }
     public Task<bool> PublishBasalInjectionsAsync(IEnumerable<BasalInjection> records, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => Keep(records);
     public Task<bool> CompleteTempBasalsAsync(IEnumerable<TempBasal> records, string source, WriteOrigin origin, CancellationToken cancellationToken = default, DateTime? resumedAt = null) { lock (_gate) { _tempBasalCompletions.Add([.. records]); _resumes.Add(resumedAt); } return Task.FromResult(!FailCompletions); }
-    public Task<bool> RedateTempBasalsAsync(IEnumerable<TempBasal> records, string source, CancellationToken cancellationToken = default, DateTime? keepLengthAt = null) => Redate(records);
+    public Task<bool> RedateTempBasalsAsync(IEnumerable<TempBasal> records, string source, CancellationToken cancellationToken = default, IReadOnlySet<string>? keepLengthOf = null, IReadOnlyDictionary<string, DateTime>? movesFrom = null) => Redate(records);
     public Task<bool> RedateBolusesAsync(IEnumerable<Bolus> records, string source, CancellationToken cancellationToken = default) => Redate(records);
     public Task<bool> RedateCarbIntakesAsync(IEnumerable<CarbIntake> records, string source, CancellationToken cancellationToken = default) => Redate(records);
     public Task<bool> RedateBasalInjectionsAsync(IEnumerable<BasalInjection> records, string source, CancellationToken cancellationToken = default) => Redate(records);
@@ -304,23 +432,112 @@ public sealed class StoringConnectorPublisher(IConnectorStateStore? state = null
     public Task<bool> RedateDeviceEventsAsync(IEnumerable<DeviceEvent> records, string source, CancellationToken cancellationToken = default) => Redate(records);
     public Task<bool> RedateBolusCalculationsAsync(IEnumerable<BolusCalculation> records, string source, CancellationToken cancellationToken = default) => Redate(records);
     public Task<DateTime?> GetLatestTreatmentTimestampAsync(string source, DateTime notAfter, CancellationToken cancellationToken = default) => WatermarkBy(notAfter);
-    public Task<DateTime?> GetLatestTreatmentTimestampAsync(SyncDataType type, string source, DateTime notAfter, CancellationToken cancellationToken = default) => WatermarkBy(notAfter);
+    public Task<DateTime?> GetLatestTreatmentTimestampAsync(SyncDataType type, string source, DateTime notAfter, CancellationToken cancellationToken = default)
+    {
+        if (type != SyncDataType.TempBasals)
+            return WatermarkBy(notAfter);
+        lock (_gate)
+            return Task.FromResult(_stored.Values.OfType<TempBasal>().Select(span => (DateTime?)span.StartTimestamp).Where(at => at <= notAfter).Max());
+    }
+
     public Task<DateTime?> GetMovedTreatmentPointAsync(SyncDataType? type, string source, CancellationToken cancellationToken = default) => Task.FromResult<DateTime?>(null);
 
     private Task<DateTime?> WatermarkBy(DateTime notAfter) => Task.FromResult(Watermark <= notAfter ? Watermark : null);
     public Task<IReadOnlyList<StoredTreatmentKey>> GetOpenSpanTreatmentsAsync(string source, StoredTreatmentKey? after, int limit, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<StoredTreatmentKey>>([]);
     public Task<IReadOnlyList<StoredTreatmentKey>> GetClosedSpanTreatmentsAsync(string source, DateTime from, DateTime before, StoredTreatmentKey? after, int limit, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<StoredTreatmentKey>>([]);
-    public Task<IReadOnlyDictionary<string, DateTime>> GetStoredTreatmentIdsAsync(string source, DateTime from, DateTime to, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyDictionary<string, DateTime>>(new Dictionary<string, DateTime>());
-    public Task<IReadOnlyDictionary<Treatment, StoredTreatmentKey>> GetKeptDosesAsync(string source, IReadOnlyCollection<Treatment> treatments, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyDictionary<Treatment, StoredTreatmentKey>>(new Dictionary<Treatment, StoredTreatmentKey>());
-    public Task<IReadOnlyDictionary<string, CarbIntake>> GetStoredCarbIntakesAsync(IReadOnlyCollection<string> legacyIds, CancellationToken cancellationToken = default) => Held<CarbIntake>(legacyIds);
-    public Task<IReadOnlyDictionary<string, Bolus>> GetStoredBolusesAsync(string source, IReadOnlyCollection<string> legacyIds, CancellationToken cancellationToken = default) => Held<Bolus>(legacyIds);
-
-    private Task<IReadOnlyDictionary<string, T>> Held<T>(IReadOnlyCollection<string> legacyIds) where T : class
+    public Task<IReadOnlyDictionary<string, DateTime>> GetStoredTreatmentIdsAsync(string source, DateTime from, DateTime to, CancellationToken cancellationToken = default)
     {
         lock (_gate)
-            return Task.FromResult<IReadOnlyDictionary<string, T>>(
-                legacyIds.Where(id => _stored.ContainsKey((typeof(T).Name, id))).ToDictionary(id => id, id => (T)_stored[(typeof(T).Name, id)]));
+            return Task.FromResult<IReadOnlyDictionary<string, DateTime>>(_stored
+                .Where(row => row.Value is Bolus or CarbIntake)
+                .Select(row => (IV4Record)row.Value)
+                .Where(record => record.LegacyId is not null && record.Timestamp >= from && record.Timestamp <= to)
+                .DistinctBy(record => record.LegacyId)
+                .ToDictionary(record => record.LegacyId!, record => record.Timestamp));
     }
+    public Task<IReadOnlyDictionary<Treatment, StoredTreatmentKey>> GetKeptDosesAsync(string source, IReadOnlyCollection<Treatment> treatments, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyDictionary<Treatment, StoredTreatmentKey>>(new Dictionary<Treatment, StoredTreatmentKey>());
+    public Task<IReadOnlyDictionary<string, CarbIntake>> GetStoredCarbIntakesAsync(IReadOnlyCollection<string> legacyIds, CancellationToken cancellationToken = default) => Held<CarbIntake>(legacyIds);
+
+    public async Task<HeldLegacyIds> GetHeldCarbIntakeIdsAsync(IReadOnlyCollection<string> legacyIds, CancellationToken cancellationToken = default) =>
+        HeldLegacyIds.None with { Held = (await Held<CarbIntake>(legacyIds)).Keys.ToHashSet() };
+    public Task<IReadOnlyDictionary<string, Bolus>> GetStoredBolusesAsync(string source, IReadOnlyCollection<string> legacyIds, CancellationToken cancellationToken = default) => Held<Bolus>(legacyIds);
+
+    /// <summary>Whether a read of the stored boluses and carb intakes, or a replacement of them, fails as a store that is down does.</summary>
+    public bool FailReplacements { get; set; }
+
+    /// <summary>As <see cref="FailReplacements"/>, for the replacement of boluses alone.</summary>
+    public bool FailBolusReplacements { get; set; }
+
+    public Task<IReadOnlyList<Bolus>> GetStoredBolusesAsync(string source, DateTime from, DateTime to, CancellationToken cancellationToken = default) => StoredBetween<Bolus>(from, to);
+    public Task<IReadOnlyList<CarbIntake>> GetStoredCarbIntakesAsync(string source, DateTime from, DateTime to, CancellationToken cancellationToken = default) => StoredBetween<CarbIntake>(from, to);
+    public Task<int> ReplaceChangedBolusesAsync(IReadOnlyList<ChangedRecord<Bolus>> changes, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => FailBolusReplacements ? Down<int>() : Replace(changes, bolus => bolus.Insulin);
+    public Task<int> ReplaceChangedCarbIntakesAsync(IReadOnlyList<ChangedRecord<CarbIntake>> changes, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => Replace(changes, intake => intake.Carbs);
+
+    private Task<IReadOnlyList<T>> StoredBetween<T>(DateTime from, DateTime to) where T : IV4Record
+    {
+        if (FailReplacements)
+            return Down<IReadOnlyList<T>>();
+        return Task.FromResult<IReadOnlyList<T>>(
+            [.. Stored.Values.OfType<T>().Where(record => record.Timestamp >= from && record.Timestamp <= to)]);
+    }
+
+    /// <summary>
+    ///     Writes each change onto the stored record it names, as the store does: the record keeps its legacy id and
+    ///     is held under the key it was stored with. A change whose record holds another amount by now, whose new
+    ///     sync key is held, or that names the same record as another change is left out.
+    /// </summary>
+    private Task<int> Replace<T>(IReadOnlyList<ChangedRecord<T>> changes, Func<T, double> amountOf)
+        where T : class, IV4Record, ISyncIdentified
+    {
+        if (FailReplacements)
+            return Down<int>();
+        var replaced = 0;
+        lock (_gate)
+        {
+            var matched = changes
+                .Select(change => (Change: change, Rows: _stored
+                    .Where(held => held.Value is T row && change.StoredKeys.Contains(row.SyncIdentifier ?? row.LegacyId!))
+                    .ToList()))
+                .Where(match => match.Rows.Count == 1
+                    && amountOf((T)match.Rows[0].Value) == match.Change.StoredAmount
+                    && HolderOf<T>(match.Change.Record.SyncIdentifier) is null)
+                .ToList();
+            foreach (var claims in matched.GroupBy(match => match.Rows[0].Key).Where(claims => claims.Count() == 1))
+            {
+                var (change, rows) = claims.Single();
+                var written = (T)Copy.Invoke(change.Record, null)!;
+                written.LegacyId = ((T)rows[0].Value).LegacyId;
+                _stored[rows[0].Key] = written;
+                replaced++;
+            }
+        }
+
+        return Task.FromResult(replaced);
+    }
+
+    private static readonly System.Reflection.MethodInfo Copy =
+        typeof(object).GetMethod("MemberwiseClone", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+
+    /// <summary>The key of the stored <typeparamref name="T"/> with a sync key, which a changed record no longer shares with its legacy id.</summary>
+    private string? HolderOf<T>(string? syncIdentifier) =>
+        syncIdentifier is null
+            ? null
+            : _stored
+                .Where(held => held.Key.Type == typeof(T).Name
+                    && held.Value is ISyncIdentified row && row.SyncIdentifier == syncIdentifier)
+                .Select(held => held.Key.Key)
+                .FirstOrDefault();
+
+    private static Task<T> Down<T>() =>
+        Task.FromException<T>(new ConnectorStoreUnavailableException("The store is down.", new TimeoutException()));
+
+    /// <summary>The stored records by legacy id, which is not always the key one is held under (<see cref="Replace{T}"/>).</summary>
+    private Task<IReadOnlyDictionary<string, T>> Held<T>(IReadOnlyCollection<string> legacyIds) where T : class, IV4Record =>
+        FailReplacements
+            ? Down<IReadOnlyDictionary<string, T>>()
+            : Task.FromResult<IReadOnlyDictionary<string, T>>(
+                Stored.Values.OfType<T>().Where(record => record.LegacyId is { } id && legacyIds.Contains(id)).ToDictionary(record => record.LegacyId!));
+
     public Task<int?> PublishRecentTreatmentsAsync(IEnumerable<Treatment> treatments, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => KeepCounting(treatments);
     public Task<int> DeleteTreatmentsAsync(string source, IReadOnlySet<string> legacyIds, CancellationToken cancellationToken = default) => Remove(key => key.Type != nameof(SensorGlucose) && legacyIds.Contains(key.Key));
 
@@ -328,6 +545,69 @@ public sealed class StoringConnectorPublisher(IConnectorStateStore? state = null
     public Task<int?> PublishRecentDeviceStatusAsync(IEnumerable<DeviceStatus> deviceStatuses, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => Task.FromResult<int?>(AddStatuses(deviceStatuses, replaceHeld: false));
     public Task<bool> PublishDeviceEventsAsync(IEnumerable<DeviceEvent> records, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => Keep(records);
     public Task<bool> PublishPatientDevicesAsync(IEnumerable<PatientDevice> devices, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => Keep(devices);
+
+    /// <summary>Whether the tenant has patient devices and insulins of its own, so it copies none.</summary>
+    public bool HasOwnPatientRows { get; set; }
+
+    /// <summary>Whether a publish of patient devices reports that the store failed.</summary>
+    public bool FailDevices { get; set; }
+
+    /// <summary>Runs in each publish of patient devices that sent any, to end it part-way.</summary>
+    public Action? DuringDevices { get; set; }
+
+    /// <summary>The <c>unfinished</c> argument of each publish of patient devices that sent any.</summary>
+    public List<IReadOnlyCollection<Guid>> UnfinishedDevices { get; } = [];
+
+    /// <summary>Whether a publish of patient insulins reports that the store failed.</summary>
+    public bool FailInsulins { get; set; }
+
+    /// <summary>The copied insulins, each under the id <see cref="CopyIdOf"/> gives it.</summary>
+    public Dictionary<Guid, PatientInsulin> CopiedInsulins { get; } = [];
+
+    /// <summary>The copied devices, each under the id <see cref="CopyIdOf"/> gives it.</summary>
+    public Dictionary<Guid, PatientDevice> CopiedDevices { get; } = [];
+
+    /// <summary>The id of the copy of the row another instance names <paramref name="id"/>.</summary>
+    public static Guid CopyIdOf(Guid id)
+    {
+        var bytes = id.ToByteArray();
+        bytes[^1] ^= 0xFF;
+        return new Guid(bytes);
+    }
+
+    public Task<MirroredRows?> MirrorPatientDevicesAsync(IReadOnlyList<PatientDevice> devices, IReadOnlyCollection<Guid> copiedBefore, IReadOnlyCollection<Guid> unfinished, string source, CancellationToken cancellationToken = default)
+    {
+        if (devices.Count > 0)
+        {
+            UnfinishedDevices.Add(unfinished);
+            DuringDevices?.Invoke();
+        }
+
+        return FailDevices && devices.Count > 0 ? Task.FromResult<MirroredRows?>(null) : Mirror(devices, copiedBefore, CopiedDevices, device => device.Id);
+    }
+
+    public Task<MirroredRows?> MirrorPatientInsulinsAsync(IReadOnlyList<PatientInsulin> insulins, IReadOnlyCollection<Guid> copiedBefore, string source, CancellationToken cancellationToken = default) =>
+        FailInsulins ? Task.FromResult<MirroredRows?>(null) : Mirror(insulins, copiedBefore, CopiedInsulins, insulin => insulin.Id);
+    public Task<bool> HasPatientDevicesAsync(CancellationToken cancellationToken = default) =>
+        Task.FromResult(HasOwnPatientRows || CopiedDevices.Count > 0);
+    public Task<bool> HasPatientInsulinsAsync(CancellationToken cancellationToken = default) =>
+        Task.FromResult(HasOwnPatientRows || CopiedInsulins.Count > 0);
+
+    private Task<MirroredRows?> Mirror<T>(
+        IReadOnlyList<T> rows, IReadOnlyCollection<Guid> copiedBefore, Dictionary<Guid, T> copies, Func<T, Guid> idOf) where T : class
+    {
+        lock (_gate)
+        {
+            _offered[typeof(T).Name] = _offered.GetValueOrDefault(typeof(T).Name) + rows.Count;
+            if (copiedBefore.Count == 0 && (rows.Count == 0 || HasOwnPatientRows))
+                return Task.FromResult<MirroredRows?>(MirroredRows.None);
+
+            foreach (var row in rows)
+                copies[CopyIdOf(idOf(row))] = row;
+            return Task.FromResult<MirroredRows?>(new MirroredRows(CopyIdOf, copies.Keys.ToHashSet()));
+        }
+    }
+
     public Task<IReadOnlyDictionary<string, DateTime>> GetStoredDeviceStatusIdsAsync(string source, DateTime from, DateTime to, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyDictionary<string, DateTime>>(new Dictionary<string, DateTime>());
     public Task<int> DeleteDeviceStatusesAsync(string source, IReadOnlySet<string> ids, CancellationToken cancellationToken = default) => Task.FromResult(0);
     public Task<DateTime?> GetLatestDeviceStatusTimestampAsync(string source, DateTime notAfter, CancellationToken cancellationToken = default) => Task.FromResult<DateTime?>(null);
@@ -339,11 +619,28 @@ public sealed class StoringConnectorPublisher(IConnectorStateStore? state = null
         Add(entries);
         return Task.FromResult<IReadOnlyList<ConnectorFoodEntry>?>([]);
     }
+
+    /// <summary>Whether the store says that it holds a profile of the source.</summary>
+    public bool HoldsProfile { get; set; }
+
+    public Task<bool> HoldsProfileAsync(string source, CancellationToken cancellationToken = default) => Task.FromResult(HoldsProfile);
     public Task<IReadOnlyList<BasalSchedule>> GetStoredBasalSchedulesAsync(string source, IReadOnlyCollection<string> profileNames, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<BasalSchedule>>([]);
 
     public Task<IReadOnlyDictionary<string, StoredFoodEntry>> GetStoredFoodEntriesAsync(string source, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyDictionary<string, StoredFoodEntry>>(new Dictionary<string, StoredFoodEntry>());
+    public Task<IReadOnlyDictionary<string, string?>> GetLinkedCarbIntakesAsync(IReadOnlyCollection<string> externalEntryIds, string source, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyDictionary<string, string?>>(new Dictionary<string, string?>());
+
+    /// <summary>The entries under <paramref name="externalEntryIds"/> by meal name, as an entry has it.</summary>
+    public Task<IReadOnlyDictionary<string, string?>> GetTakenFoodEntryIdsAsync(string source, IReadOnlyCollection<string> externalEntryIds, CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyDictionary<string, string?>>(Stored.Values.OfType<ConnectorFoodEntryImport>()
+            .Where(entry => externalEntryIds.Contains(entry.ExternalEntryId))
+            .ToDictionary(entry => entry.ExternalEntryId, entry => entry.MealName));
+
+    public Task<IReadOnlyDictionary<string, string>> GetMealNamesAsStoredAsync(IReadOnlyCollection<string> mealNames, CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyDictionary<string, string>>(mealNames.Distinct().ToDictionary(name => name));
+    public Task<IReadOnlyList<ConnectorFoodEntry>> GetFoodEntriesByIdAsync(IReadOnlyCollection<string> externalEntryIds, string source, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<ConnectorFoodEntry>>([]);
     public Task<IReadOnlyList<string>?> FindMissingConnectorFoodEntriesAsync(IEnumerable<string> presentExternalEntryIds, DateTimeOffset from, DateTimeOffset to, string source, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<string>?>([]);
     public Task<int?> ReconcileConnectorFoodEntriesAsync(IEnumerable<string> presentExternalEntryIds, DateTimeOffset from, DateTimeOffset to, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => Task.FromResult<int?>(0);
+    public Task<int> WithdrawConnectorFoodEntriesAsync(string source, IReadOnlySet<string> externalEntryIds, CancellationToken cancellationToken = default) => Remove(key => key.Type == nameof(ConnectorFoodEntryImport) && externalEntryIds.Contains(key.Key));
     public Task<bool> PublishActivityAsync(IEnumerable<Activity> activities, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => Keep(activities);
     public Task<int?> PublishRecentActivityAsync(IEnumerable<Activity> activities, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => KeepCounting(activities);
     public Task<IReadOnlyDictionary<string, DateTime>> GetStoredActivityIdsAsync(string source, DateTime from, DateTime to, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyDictionary<string, DateTime>>(new Dictionary<string, DateTime>());
@@ -359,12 +656,30 @@ public sealed class StoringConnectorPublisher(IConnectorStateStore? state = null
                 .ToDictionary(held => held.Key.Key, held => ((StateSpan)held.Value).StartTimestamp));
     }
 
+    public Task<int> WithdrawActivitiesAsync(string source, IReadOnlySet<string> ids, CancellationToken cancellationToken = default) => Remove(key => key.Type == nameof(Activity) && ids.Contains(key.Key));
+    public Task<int> WithdrawBodyWeightsAsync(string source, IReadOnlySet<string> ids, CancellationToken cancellationToken = default) => Remove(key => key.Type == nameof(BodyWeight) && ids.Contains(key.Key));
+    public Task<int> WithdrawStepCountsAsync(string source, IReadOnlySet<string> ids, CancellationToken cancellationToken = default) => Remove(key => key.Type == nameof(StepCount) && ids.Contains(key.Key));
+    public Task<int> WithdrawHeartRatesAsync(string source, IReadOnlySet<string> ids, CancellationToken cancellationToken = default) => Remove(key => key.Type == nameof(HeartRate) && ids.Contains(key.Key));
+    public Task<int> WithdrawSystemEventsAsync(string source, IReadOnlySet<string> ids, CancellationToken cancellationToken = default) => Remove(key => key.Type == nameof(SystemEvent) && ids.Contains(key.Key));
+    public Task<int> WithdrawStateSpansAsync(string source, IReadOnlySet<string> originalIds, CancellationToken cancellationToken = default) => Remove(key => key.Type == nameof(StateSpan) && originalIds.Contains(key.Key));
+
     public Task<IReadOnlyList<StateSpan>> GetStateSpansKeyedAsync(IReadOnlyCollection<string> originalIds, CancellationToken cancellationToken = default)
     {
         lock (_gate)
             return Task.FromResult<IReadOnlyList<StateSpan>>([.. originalIds
                 .Select(id => _stored.GetValueOrDefault((nameof(StateSpan), id)))
                 .OfType<StateSpan>()]);
+    }
+
+    /// <summary>The original ids of the state spans a person deleted, which the store does not write again.</summary>
+    public HashSet<string> DeletedStateSpanKeys { get; } = [];
+
+    public Task<IReadOnlySet<string>> GetTakenStateSpanKeysAsync(IReadOnlyCollection<string> originalIds, CancellationToken cancellationToken = default)
+    {
+        lock (_gate)
+            return Task.FromResult<IReadOnlySet<string>>(originalIds
+                .Where(id => DeletedStateSpanKeys.Contains(id) || _stored.ContainsKey((nameof(StateSpan), id)))
+                .ToHashSet());
     }
     public Task<bool> PublishProfileActivationsAsync(IEnumerable<ProfileActivation> activations, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => Keep(activations);
     public Task<bool> PublishSystemEventsAsync(IEnumerable<SystemEvent> systemEvents, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => Keep(systemEvents);
@@ -374,5 +689,5 @@ public sealed class StoringConnectorPublisher(IConnectorStateStore? state = null
     public Task<bool> PublishHeartRatesAsync(IEnumerable<HeartRate> records, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => Keep(records);
     public Task<bool> PublishSleepSessionsAsync(IEnumerable<SleepSession> records, string source, CancellationToken cancellationToken = default) => Keep(records);
     public Task<DateTime?> GetLatestActivityTimestampAsync(string source, DateTime notAfter, CancellationToken cancellationToken = default) => Task.FromResult<DateTime?>(null);
-    public Task<DateTime?> GetLatestStateSpanTimestampAsync(string source, DateTime notAfter, CancellationToken cancellationToken = default) => Task.FromResult<DateTime?>(null);
+    public Task<DateTime?> GetLatestStateSpanTimestampAsync(string source, DateTime notAfter, CancellationToken cancellationToken = default) => Task.FromResult(StateSpanWatermark <= notAfter ? StateSpanWatermark : null);
 }

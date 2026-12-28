@@ -50,7 +50,7 @@ internal sealed class PumpSuspensionEnds(
     public bool EndedByARecord(StateSpan span, PumpModeSpanClock.Transition? opener = null) =>
         span.SupersededById is not null || _closedAtARecord.Contains(span) || span.EndedByExpiry()
         || resumes.Any(resume => resume.Ended(span, opener))
-        || (span.OriginalId?.StartsWith(PumpSuspensionSpanKeys.StatusPrefix, StringComparison.Ordinal) == true
+        || (PumpSuspensionSpanKeys.IsOfStatus(span)
             && pumpModes.Any(s => PumpModeLines.IsSuspension(s.State) && s.StartTimestamp == span.EndTimestamp
                 && EndOf(s) != s.StartTimestamp));
 

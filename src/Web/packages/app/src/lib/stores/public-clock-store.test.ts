@@ -16,9 +16,11 @@ vi.mock("#lib/api/browser-clients.js", () => ({
   clockFaceDataClient: () => ({ getClockFaceData, getClockFaceChart }),
 }));
 
-const { ClockFaceAlertsClient, ClockFacesClient } = await import("@nocturne/api-client");
+const { ClockFaceAlertsClient, ClockFaceDataClient, ClockFacesClient } =
+  await import("@nocturne/api-client");
 const { clockScreenId } = await import("./clock-screen-id");
 const { PublicClockStore } = await import("./public-clock-store.svelte");
+const { serverTime } = await import("./server-clock.svelte");
 const { FACE_NOT_FOUND_CODE, MISSING_AFTER_MS, MISSING_POLL_INTERVAL_MS, isFaceNotFound } =
   await import("./clock-face-not-found.js");
 
@@ -100,6 +102,42 @@ describe("PublicClockStore", () => {
 
   it("has no range before any reading arrives", async () => {
     expect((await storeOf([])).status).toBeUndefined();
+  });
+
+  it.each(["Below", "Above"])(
+    "says that the reading was %s the range of the sensor",
+    async (outsideSensorRange) => {
+      const store = await storeOf([{ mgdl: 401, mills: MILLS, outsideSensorRange }]);
+      expect(store.outsideSensorRange).toBe(outsideSensorRange);
+    }
+  );
+
+  it("has no value, direction or range for a newest reading without a value", async () => {
+    const store = await storeOf([
+      { mgdl: 0, mills: MILLS, direction: "Flat", status: "UrgentLow" },
+    ]);
+    expect(store.currentBG).toBeNull();
+    expect(store.direction).toBe("");
+    expect(store.status).toBeUndefined();
+    expect(store.lastUpdated).toBe(MILLS);
+  });
+
+  it("learns the server's clock from each answer, and keeps it through an answer without one", async () => {
+    const ahead = 10 * 60_000;
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      await storeOf([{ mgdl: 120, mills: MILLS, serverMills: Date.now() + ahead }]);
+      expect(serverTime(Date.now())).toBe(Date.now() + ahead);
+
+      await storeOf([{ mgdl: 120, mills: MILLS }]);
+      await storeOf([]);
+      expect(serverTime(Date.now())).toBe(Date.now() + ahead);
+
+      await storeOf([{ mgdl: 120, mills: MILLS, serverMills: Date.now() }]);
+      expect(serverTime(Date.now())).toBe(Date.now());
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("shows no change when the server serves none", async () => {
@@ -214,6 +252,63 @@ describe("PublicClockStore", () => {
     expect(store.chart).toBeNull();
     store.stop();
     vi.useRealTimers();
+  });
+
+  const chartAnswer = {
+    chart: { glucoseData: [{ time: MILLS, sgv: 120 }] },
+    predictions: { timestamp: "2026-12-31T14:05:00Z", predictions: { default: [120, 118] } },
+  };
+
+  it("drops the forecast with the chart on the third failed chart read in a row", async () => {
+    getClockFaceChart.mockResolvedValueOnce(chartAnswer).mockRejectedValue(new Error("offline"));
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.useFakeTimers();
+    const store = new PublicClockStore("clock-id");
+    try {
+      store.watchFace({ rows: [{ elements: [{ type: "chart" }] }] });
+      await vi.advanceTimersByTimeAsync(10 * 60_000);
+      expect(store.chart).not.toBeNull();
+      expect(store.predictions).not.toBeNull();
+
+      await vi.advanceTimersByTimeAsync(5 * 60_000);
+      expect(store.chart).toBeNull();
+      expect(store.predictions).toBeNull();
+    } finally {
+      store.stop();
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps values and chart through failed reads that are not three in a row", async () => {
+    const offline = new Error("offline");
+    for (const [read, answer] of [
+      [getClockFaceData, { iob: 2.3, trackers: [] }],
+      [getClockFaceChart, chartAnswer],
+    ] as const) {
+      read
+        .mockResolvedValueOnce(answer)
+        .mockRejectedValueOnce(offline)
+        .mockRejectedValueOnce(offline)
+        .mockResolvedValueOnce(answer)
+        .mockRejectedValue(offline);
+    }
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.useFakeTimers();
+    const store = new PublicClockStore("clock-id");
+    try {
+      store.watchFace({ rows: [{ elements: [{ type: "iob" }] }] });
+      await vi.advanceTimersByTimeAsync(5 * 60_000);
+      expect(getClockFaceData).toHaveBeenCalledTimes(6);
+      expect(store.data).toEqual({ iob: 2.3, trackers: [] });
+
+      store.watchFace({ rows: [{ elements: [{ type: "chart" }] }] });
+      await vi.advanceTimersByTimeAsync(25 * 60_000);
+      expect(getClockFaceChart).toHaveBeenCalledTimes(6);
+      expect(store.chart?.glucoseData.map((p) => p.sgv)).toEqual([120]);
+    } finally {
+      store.stop();
+      vi.useRealTimers();
+    }
   });
 
   it("names a failed chart read, and clears it when the next read succeeds", async () => {
@@ -460,6 +555,49 @@ describe("PublicClockStore when its face cannot be found", () => {
       const alertPolls = getClockAlerts.mock.calls.length;
       await vi.advanceTimersByTimeAsync(10_000);
       expect(getClockAlerts.mock.calls.length).toBeGreaterThan(alertPolls);
+    } finally {
+      store.stop();
+      vi.useRealTimers();
+    }
+  });
+
+  it("reads the values and the chart again, and goes on, once the face answers", async () => {
+    vi.useFakeTimers();
+    getClockFaceData.mockResolvedValueOnce({ iob: 2.3, trackers: [] });
+    getClockFaceChart.mockResolvedValue({
+      chart: { glucoseData: [{ time: MILLS, sgv: 120 }] },
+      predictions: null,
+    });
+    const store = await sounding();
+    try {
+      store.watchFace({ rows: [{ elements: [{ type: "iob" }, { type: "chart" }] }] });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(store.data).toEqual({ iob: 2.3, trackers: [] });
+
+      serve(faceNotFound);
+      getClockFaceData.mockImplementation((id: string) =>
+        new ClockFaceDataClient("", { fetch: async () => faceNotFound() }).getClockFaceData(id)
+      );
+      await vi.advanceTimersByTimeAsync(MISSING_AFTER_MS + 10_000);
+      expect(store.missing).toBe(true);
+      expect(store.data).toBeNull();
+      expect(store.chart).toBeNull();
+
+      getGlucose.mockReset().mockResolvedValue([{ mgdl: 130, mills: MILLS }]);
+      getClockAlerts.mockReset().mockResolvedValue([]);
+      getClockFaceData.mockReset().mockResolvedValue({ iob: 1.1, trackers: [] });
+      await vi.advanceTimersByTimeAsync(MISSING_POLL_INTERVAL_MS);
+      expect(store.data).toEqual({ iob: 1.1, trackers: [] });
+      expect(store.chart?.glucoseData.map((p) => p.sgv)).toEqual([120]);
+
+      getClockFaceData.mockResolvedValue({ iob: 0.9, trackers: [] });
+      getClockFaceChart.mockResolvedValue({
+        chart: { glucoseData: [{ time: MILLS, sgv: 125 }] },
+        predictions: null,
+      });
+      await vi.advanceTimersByTimeAsync(5 * 60_000);
+      expect(store.data).toEqual({ iob: 0.9, trackers: [] });
+      expect(store.chart?.glucoseData.map((p) => p.sgv)).toEqual([125]);
     } finally {
       store.stop();
       vi.useRealTimers();

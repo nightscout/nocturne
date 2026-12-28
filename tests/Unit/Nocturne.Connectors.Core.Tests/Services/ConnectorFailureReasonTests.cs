@@ -69,6 +69,25 @@ public class ConnectorFailureReasonTests
     public void AFailureNamesItsCauseByItsKind(string kind, Exception ex, ConnectorSyncReason? expected) =>
         ConnectorFaults.ReasonOf(ex).Should().Be(expected, kind);
 
+    [Theory]
+    [InlineData(400)]
+    [InlineData(503)]
+    public void ARefusedRequestKeepsItsStatus(int status)
+    {
+        var refused = Status((HttpStatusCode)status);
+
+        ConnectorFaults.StatusOf(refused).Should().Be(status);
+        ConnectorFaults.StatusOf(new SourceRefusedAccessException("no access", refused)).Should().Be(status);
+        ConnectorFaults.StatusOf(new SourceFetchException("failed", FetchFailure.Of(refused))).Should().Be(status);
+        ConnectorFaults.StatusOf(new InvalidOperationException("transient", new StoreException(refused))).Should().BeNull();
+        ConnectorFaults.StatusOf(new TimeoutException("no answer", refused)).Should().BeNull("the cause is the timeout");
+    }
+
+    [Fact]
+    public void EveryDataTypeIsARead() =>
+        Enum.GetNames<ConnectorRead>().Should().BeEquivalentTo(
+            [.. Enum.GetNames<SyncDataType>(), nameof(ConnectorRead.Treatments)]);
+
     [ConnectorRegistration("Probe", "probe", "PROBE", "Probe", Manufacturer = null, Relay = false)]
     private sealed class TestConfig : BaseConnectorConfiguration;
 
@@ -112,7 +131,9 @@ public class ConnectorFailureReasonTests
 
         public void SignInRefused() => TrackFailedAuthentication(ConnectorSyncReason.SignInCredentialsRefused);
         public void PublishFailed(SyncResult result) => RecordPublishOutcome(result, SyncDataType.Glucose, 1, success: false);
-        public void TypeError(SyncResult result, Exception ex) => RecordTypeSyncError(result, "Glucose", ex);
+        public void TypeError(SyncResult result, Exception ex) => RecordTypeSyncError(result, SyncDataType.Glucose, ex);
+        public void TypeError(SyncResult result, ConnectorRead read, Exception ex) => RecordTypeSyncError(result, read, ex);
+        public void StepError(SyncResult result, Exception ex) => RecordStepSyncError(result, "comparison", ex);
         public void RunError(SyncResult result, Exception ex) => RecordSyncError(result, ex);
         public void Named(SyncResult result, ConnectorSyncReason reason) => RecordNamedFailure(result, reason, "named");
         public void FetchWithoutARequest(SyncResult result) => RecordFetchFailure(result, SyncDataType.Glucose, Active);
@@ -144,6 +165,93 @@ public class ConnectorFailureReasonTests
     public async Task ARequestThatSpentItsAttemptsEndsTheRunWithItsCause(
         HttpStatusCode status, ConnectorSyncReason expected) =>
         (await RunAsync((probe, result) => probe.FetchType(result, Throws(Status(status))))).Reason.Should().Be(expected);
+
+    private static async Task<ConnectorFailedRead?> FailedReadOf(Action<Probe, SyncResult> body) =>
+        (await RunAsync(body)).FailedRead;
+
+    [Theory]
+    [InlineData(HttpStatusCode.BadRequest)]
+    [InlineData(HttpStatusCode.Forbidden)]
+    [InlineData(HttpStatusCode.BadGateway)]
+    public async Task ARefusedReadKeepsWhatWasReadAndTheNumber(HttpStatusCode status)
+    {
+        var expected = new ConnectorFailedRead(ConnectorRead.Boluses, (int)status);
+
+        (await RunAsync(async (probe, result) =>
+        {
+            try
+            {
+                await probe.FetchType(result, Throws(Status(status)), type: SyncDataType.Boluses);
+            }
+            catch (HttpRequestException ex)
+            {
+                probe.TypeError(result, ConnectorRead.Boluses, ex);
+            }
+        })).FailedRead.Should().Be(expected);
+        (await FailedReadOf((probe, result) => probe.TypeError(result, ConnectorRead.Boluses, Status(status)))).Should().Be(expected);
+    }
+
+    [Fact]
+    public async Task AReadWithNoUsableAnswerHasNoNumber()
+    {
+        var onlyTheRead = new ConnectorFailedRead(ConnectorRead.Treatments);
+
+        (await FailedReadOf((probe, result) => probe.TypeError(
+            result, ConnectorRead.Treatments, new TaskCanceledException("timeout", new TimeoutException())))).Should().Be(onlyTheRead);
+        (await FailedReadOf((probe, result) => probe.TypeError(result, ConnectorRead.Treatments, new JsonException()))).Should().Be(onlyTheRead);
+    }
+
+    [Fact]
+    public async Task ANumberOfAnEarlierRequestIsNotKept() =>
+        (await RunAsync(async (probe, result) =>
+        {
+            await probe.Fetch(Throws(Status(HttpStatusCode.BadRequest)));
+            await probe.FetchType(result, () => Task.FromResult<string?>(null));
+        })).FailedRead.Should().Be(new ConnectorFailedRead(ConnectorRead.Glucose));
+
+    [Fact]
+    public async Task AFailureThatIsNoReadNamesNone()
+    {
+        (await FailedReadOf((probe, result) => probe.TypeError(result, new InvalidOperationException("?")))).Should().BeNull();
+        (await FailedReadOf((probe, result) => probe.TypeError(result, new ConnectorStoreUnavailableException("down", new TimeoutException())))).Should().BeNull();
+        (await FailedReadOf((probe, result) => probe.TypeError(result, new OutboundRefusedException("link-local", isFinal: true)))).Should().BeNull();
+        (await FailedReadOf((probe, result) => probe.PublishFailed(result))).Should().BeNull();
+        (await FailedReadOf((probe, result) => probe.RunError(result, Status(HttpStatusCode.BadGateway)))).Should().BeNull();
+        (await FailedReadOf((probe, result) => probe.FetchError(result, ConnectorSyncReason.RateLimited))).Should().BeNull();
+        (await FailedReadOf((probe, result) => probe.StepError(result, Status(HttpStatusCode.BadGateway)))).Should().BeNull();
+        (await RunAsync((probe, result) => probe.FetchType(
+            result, Throws(Status(HttpStatusCode.Unauthorized)), () =>
+            {
+                probe.SignInRefused();
+                return Task.FromResult(false);
+            }))).FailedRead.Should().BeNull();
+        (await FailedReadOf((probe, result) =>
+        {
+            probe.FetchWithoutARequest(result);
+            probe.Named(result, ConnectorSyncReason.GlookoGlucoseUnitUnknown);
+        })).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task TheFailedReadBelongsToTheFailureThatNamedTheRun()
+    {
+        (await FailedReadOf((probe, result) =>
+        {
+            probe.TypeError(result, ConnectorRead.Glucose, new SourceFetchException("?", new(ConnectorSyncReason.FetchFailed, 400)));
+            probe.TypeError(result, ConnectorRead.Profiles, new SourceFetchException("?", new(ConnectorSyncReason.FetchFailed, 404)));
+        })).Should().Be(new ConnectorFailedRead(ConnectorRead.Glucose, 400));
+        (await FailedReadOf((probe, result) =>
+        {
+            probe.TypeError(result, ConnectorRead.Glucose, new SourceFetchException("?", new(ConnectorSyncReason.FetchFailed, 400)));
+            probe.TypeError(result, ConnectorRead.Profiles, Status(HttpStatusCode.TooManyRequests));
+            probe.PublishFailed(result);
+        })).Should().Be(new ConnectorFailedRead(ConnectorRead.Profiles, 429));
+        (await FailedReadOf((probe, result) =>
+        {
+            probe.PublishFailed(result);
+            probe.TypeError(result, ConnectorRead.Profiles, Status(HttpStatusCode.TooManyRequests));
+        })).Should().BeNull();
+    }
 
     [Fact]
     public async Task ARequestThatTimedOutNamesASourceThatDidNotAnswer() =>

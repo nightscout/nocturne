@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Nocturne.Core.Contracts.Events;
@@ -209,6 +210,91 @@ public sealed class DuplicateReconciler(
         {
             await TrackerRepicks.TellAsync(contexts, reactor, outranked, logger, CancellationToken.None);
         }
+    }
+
+    /// <summary>
+    /// What <see cref="MergeStoredDosesAsync"/> walks. Of carbs it joins only what one source holds several times: the
+    /// rules between two sources did not change for them.
+    /// </summary>
+    private static readonly (RecordType Type, bool RepeatsOnly)[] StoredDoseTypes =
+        [(RecordType.Bolus, false), (RecordType.TempBasal, false), (RecordType.CarbIntake, true)];
+
+    /// <summary>How long one slice of <see cref="MergeStoredDosesAsync"/> lasts before it hands back to the scheduler.</summary>
+    internal TimeSpan MergeSliceLength { get; init; } = TimeSpan.FromSeconds(30);
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// The records and not the links are walked, since a dose that never gained a copy has no link once
+    /// <see cref="PruneSingletonLinksAsync"/> has passed it. <see cref="JobCursor.Page"/> is the type in
+    /// <see cref="StoredDoseTypes"/> and <see cref="JobCursor.At"/> the event time walked through.
+    /// </remarks>
+    public async Task<JobCursor?> MergeStoredDosesAsync(
+        JobCursor? from, bool skipFailingSteps, CancellationToken cancellationToken = default)
+    {
+        await using var db = await contexts.CreateAsync(cancellationToken);
+        var slice = Stopwatch.StartNew();
+        var after = from?.At?.UtcDateTime;
+        for (var index = from?.Page ?? 0; index < StoredDoseTypes.Length; index++, after = null)
+        {
+            var (recordType, repeatsOnly) = StoredDoseTypes[index];
+            var phase = TypePhases.Single(p => p.RecordType == recordType);
+            await foreach (var page in phase.Pages(db, after, cancellationToken))
+            {
+                var merged = 0;
+                try
+                {
+                    merged = repeatsOnly && page.Inputs.TrueForAll(i => i.Criteria.RepeatableAt is null)
+                        ? 0
+                        : await MergeStoredPageAsync(db, recordType, repeatsOnly, page, cancellationToken);
+                }
+                catch (Exception ex) when (skipFailingSteps && CallerCancellation.IsNot(ex, cancellationToken))
+                {
+                    logger.LogError(ex,
+                        "Skipped {Count} stored {RecordType} records through {Through:o} for tenant {TenantId}; a full deduplication run merges them",
+                        page.Inputs.Count, recordType, page.End, db.TenantId);
+                }
+
+                if (merged > 0)
+                {
+                    logger.LogInformation(
+                        "Merged {Merged} stored {RecordType} groups through {Through:o}", merged, recordType, page.End);
+                    await RepickAnnouncement.PublishAsync(changes, [recordType]);
+                }
+
+                if (slice.Elapsed >= MergeSliceLength)
+                    return new JobCursor(At: new DateTimeOffset(DateTime.SpecifyKind(page.End, DateTimeKind.Utc)), Page: index);
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Merges each group with a primary in the time of <paramref name="page"/>, stored or not, with its neighbours, as a
+    /// candidate-bounded pass over them does. The write lock is held from the first read, since a link pruned between the
+    /// read and the merge would leave its dose out, and no later pass comes back to it.
+    /// </summary>
+    private Task<int> MergeStoredPageAsync(
+        NocturneDbContext db, RecordType recordType, bool repeatsOnly, InputPage page, CancellationToken ct) =>
+        db.ExecuteInTransactionAsync(async token =>
+        {
+            await LockTenantMergesAsync(db, token);
+            await db.PlanForEachArrayAsync(page.Inputs.Count, token);
+            return await UnderWriteLockAsync(db, locked => MergeStoredBetweenAsync(
+                db, recordType, repeatsOnly, page.Inputs.Min(i => i.Mills), page.Inputs.Max(i => i.Mills), locked), token);
+        }, ct: ct);
+
+    private async Task<int> MergeStoredBetweenAsync(
+        NocturneDbContext db, RecordType recordType, bool repeatsOnly, long fromMills, long toMills, CancellationToken ct)
+    {
+        var (minTs, maxTs) = (fromMills - 2 * WideMatchingWindowMillis, toMills + 2 * WideMatchingWindowMillis);
+        var loaded = await LoadNeighbourPrimariesAsync(db, recordType, minTs, maxTs, ct);
+        await db.PlanForEachArrayAsync(loaded.Primaries.Count, ct);
+        var candidates = loaded.Primaries
+            .Where(p => p.SourceTimestamp >= fromMills && p.SourceTimestamp <= toMills)
+            .Select(p => p.CanonicalId)
+            .ToHashSet();
+        return await MergePrimariesAsync(db, recordType, loaded.Primaries, loaded.Unlinked, candidates, minTs, maxTs, [], ct, repeatsOnly);
     }
 
     /// <inheritdoc />
@@ -423,7 +509,7 @@ public sealed class DuplicateReconciler(
             unlinked.ToDictionary(u => u.CanonicalId));
 
     /// <summary>
-    /// The primaries <see cref="MergeDuplicateGroupsAsync(NocturneDbContext, RecordType, IReadOnlySet{Guid}, CancellationToken)"/> must see to decide every pair touching
+    /// The primaries <see cref="MergeDuplicateGroupsAsync(NocturneDbContext, RecordType, IReadOnlySet{Guid}, List{Guid}, CancellationToken)"/> must see to decide every pair touching
     /// a candidate whose neighbour range is <paramref name="minTs"/> to <paramref name="maxTs"/>.
     /// </summary>
     private static async Task<NeighbourPrimaries> LoadNeighbourPrimariesAsync(
@@ -475,7 +561,7 @@ public sealed class DuplicateReconciler(
     }
 
     /// <summary>
-    /// The union-find, wide pass and re-pointing behind <see cref="MergeDuplicateGroupsAsync(NocturneDbContext, RecordType, IReadOnlySet{Guid}, CancellationToken)"/>, over
+    /// The union-find, wide pass and re-pointing behind <see cref="MergeDuplicateGroupsAsync(NocturneDbContext, RecordType, IReadOnlySet{Guid}, List{Guid}, CancellationToken)"/>, over
     /// <paramref name="primaries"/> ordered by source timestamp.
     /// </summary>
     /// <param name="db">The context the record criteria and group sources are read through and the merges written through.</param>
@@ -499,6 +585,7 @@ public sealed class DuplicateReconciler(
     /// <param name="neighbourMaxTs">The end of that span; null exactly when <paramref name="neighbourMinTs"/> is.</param>
     /// <param name="outranked">Takes the device events that no longer lead their group.</param>
     /// <param name="ct">A token to cancel the operation.</param>
+    /// <param name="repeatsOnly">Whether to join only the records one source holds of one event.</param>
     private async Task<int> MergePrimariesAsync(
         NocturneDbContext db,
         RecordType recordType,
@@ -508,7 +595,8 @@ public sealed class DuplicateReconciler(
         long? neighbourMinTs,
         long? neighbourMaxTs,
         List<Guid> outranked,
-        CancellationToken ct)
+        CancellationToken ct,
+        bool repeatsOnly = false)
     {
         var recordTypeStr = RecordTypeKeys.Key(recordType);
         var wideEligible = WideMatchableTypes.Contains(recordType);
@@ -531,6 +619,8 @@ public sealed class DuplicateReconciler(
         if (candidateCanonicalIds is null)
             await db.PlanForEachArrayAsync(infoIds.Count, ct);
         var info = await LoadRecordInfoAsync(db, recordType, infoIds, ct);
+
+        await MarkPersonActsAsync(db, recordType, info, ct);
 
         // 3. Sorted sliding-window union-find over primaries by canonical id.
         var parent = new Dictionary<Guid, Guid>();
@@ -564,29 +654,42 @@ public sealed class DuplicateReconciler(
         foreach (var p in primaries)
             parent[p.CanonicalId] = p.CanonicalId;
 
-        bool TightUnionRefused(Guid ra, Guid rb)
+        bool TightUnionRefused(Guid ra, Guid rb, bool asRepeat)
         {
             if (rootMembers?.GetValueOrDefault(ra) is not { } membersA
                 || rootMembers.GetValueOrDefault(rb) is not { } membersB)
                 return false;
-            foreach (var b in membersB)
-            {
-                if (RefusesTightJoin(recordType, b, membersA, info))
-                    return true;
-            }
-
-            return false;
+            if (JoinsOnlyDeletedChanges(recordType, membersA, membersB, info))
+                return true;
+            // One way is enough: a copy may join a record a person holds, and not the reverse (JoinsItsSource).
+            return membersB.Exists(b => RefusesTightJoin(recordType, b, membersA, info, asRepeat))
+                && membersA.Exists(a => RefusesTightJoin(recordType, a, membersB, info, asRepeat));
         }
 
-        void TightUnion(Guid a, Guid b)
+        void TightUnion(Guid a, Guid b, bool asRepeat = false)
         {
             var ra = Find(a);
             var rb = Find(b);
-            if (!ra.Equals(rb) && !TightUnionRefused(ra, rb))
+            if (!ra.Equals(rb) && !TightUnionRefused(ra, rb, asRepeat))
                 Union(ra, rb);
         }
 
-        for (int i = 0; i < primaries.Count; i++)
+        // The copies one source holds of an event first, by every member and not only the primaries: a person may have
+        // edited the copy that leads a group, or another source's copy can lead it from outside the tight window.
+        var copies = rootMembers is null ? [] : RepeatableMembers(rootMembers, info);
+        var reach = RepeatReachMillis(recordType);
+        for (int j = 1, first = 0; j < copies.Count; j++)
+        {
+            while (copies[j].Given.RepeatableAt - copies[first].Given.RepeatableAt > reach)
+                first++;
+            for (int i = first; i < j; i++)
+            {
+                if (IsRepeat(recordType, copies[i].Given, copies[j].Given))
+                    TightUnion(copies[i].Canonical, copies[j].Canonical, asRepeat: true);
+            }
+        }
+
+        for (int i = 0; !repeatsOnly && i < primaries.Count; i++)
         {
             if (!info.TryGetValue(primaries[i].RecordId, out var infoI))
                 continue;
@@ -595,7 +698,9 @@ public sealed class DuplicateReconciler(
             {
                 if (!info.TryGetValue(primaries[j].RecordId, out var infoJ))
                     continue;
-                if (CriteriaMatch(recordType, infoI.Criteria, infoJ.Criteria))
+                // The pass above judged the copies that must agree exactly, and only among live records.
+                if (CriteriaMatch(recordType, infoI.Criteria, infoJ.Criteria)
+                    && !(reach == 0 && IsRepeat(recordType, infoI.Criteria, infoJ.Criteria)))
                     TightUnion(primaries[i].CanonicalId, primaries[j].CanonicalId);
             }
         }
@@ -632,7 +737,7 @@ public sealed class DuplicateReconciler(
         // only when each group's sole wide candidate is the other, and only when no member of either
         // group holds its source against the other (HoldsSourceAgainst). Anything ambiguous is left
         // as separate groups.
-        if (wideEligible)
+        if (wideEligible && !repeatsOnly)
         {
             var widePartners = new Dictionary<Guid, WidePartner>();
             void AddWidePartner(Guid from, Guid to, long offsetMillis)
@@ -776,6 +881,9 @@ public sealed class DuplicateReconciler(
                         continue;
                     }
 
+                    if (JoinsOnlyDeletedChanges(recordType, membersOfRoot, membersOfPartner, info))
+                        continue;
+
                     var rootSources = membersOfRoot.Select(m => m.DataSource).ToHashSet(StringComparer.OrdinalIgnoreCase);
                     var partnerSources = membersOfPartner.Select(m => m.DataSource).ToHashSet(StringComparer.OrdinalIgnoreCase);
                     if (!CanEstablishCrossSource(rootSources)
@@ -874,7 +982,25 @@ public sealed class DuplicateReconciler(
                 var rowIds = rows.Select(r => r.RecordId).ToHashSet();
                 var rowInfo = await LoadRecordInfoAsync(db, recordType, rowIds, token);
 
-                var survivor = PickSurvivor(recordType, rows, rowInfo);
+                var withFoods = recordType == RecordType.CarbIntake
+                    ? await db.TreatmentFoods.Where(line => rowIds.Contains(line.CarbIntakeId))
+                        .Select(line => line.CarbIntakeId).ToHashSetAsync(token)
+                    : [];
+
+                bool IsHeld(LinkedRecordEntity r) => info.TryGetValue(r.RecordId, out var ri) && ri.HeldByPerson;
+
+                // Foods decide between the copies of one source, and not against another source's record a person changed.
+                bool LeadsByFoods(LinkedRecordEntity r) => withFoods.Contains(r.RecordId)
+                    && !rows.Exists(o => o.IsPrimary && o.DataSource != r.DataSource && (IsHeld(o) || withFoods.Contains(o.RecordId)));
+
+                // A copy joined to a record a person holds, or that has foods, stays behind it.
+                var survivor = rows.Where(r => r.IsPrimary && info.TryGetValue(r.RecordId, out var held)
+                            && held is { IsDeleted: false, Criteria.RepeatableAt: not null }
+                            && (held.HeldByPerson || LeadsByFoods(r))
+                            && rows.Exists(other => other != r && info.TryGetValue(other.RecordId, out var copy)
+                                && IsRepeat(recordType, held.Given, copy.Given)))
+                        .OrderByDescending(IsHeld).ThenBy(r => r.RecordId).FirstOrDefault()
+                    ?? PickSurvivor(recordType, rows, rowInfo);
 
                 foreach (var r in rows)
                 {
@@ -900,6 +1026,14 @@ public sealed class DuplicateReconciler(
             return merged;
         }, ct);
     }
+
+    /// <summary>The live members of <paramref name="groups"/> that can be repeated, each with its group, in time order.</summary>
+    private static List<(Guid Canonical, MatchCriteria Given)> RepeatableMembers(
+        Dictionary<Guid, List<GroupMember>> groups, IReadOnlyDictionary<Guid, RecordInfo> info) =>
+        [.. groups.SelectMany(group => group.Value, (group, member) => (Canonical: group.Key, member.RecordId))
+            .Where(m => info.TryGetValue(m.RecordId, out var ri) && ri is { IsDeleted: false, Given.RepeatableAt: not null })
+            .OrderBy(m => info[m.RecordId].Given.RepeatableAt).ThenBy(m => m.RecordId)
+            .Select(m => (m.Canonical, info[m.RecordId].Given))];
 
     private const int MergeLockClass = 0x4E44_5550;
 

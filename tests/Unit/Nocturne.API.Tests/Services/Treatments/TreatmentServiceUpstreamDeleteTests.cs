@@ -36,17 +36,27 @@ public class TreatmentServiceUpstreamDeleteTests
         new DocumentProcessingService(TimeProvider.System, NullLogger<DocumentProcessingService>.Instance),
         upstreamDeletion: upstream);
 
-    private static Treatment Served(string id) => new() { Id = id, LegacyId = id, EventType = "Correction Bolus", Insulin = 1 };
+    public TreatmentServiceUpstreamDeleteTests() => MayRemove();
+
+    /// <summary>Has the store name <paramref name="keys"/> as the documents of what a delete took.</summary>
+    private void MayRemove(params string[] keys) =>
+        _store.Setup(s => s.GetDeletedDocumentsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), false, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([.. keys.Select(key => new SentDocument(key, IsNocturnes: true))]);
+
+    private static readonly Guid Row = Guid.Parse("0195f000-0000-7000-8000-000000000001");
+
+    private static Treatment Served(string id) => new() { Id = id, LegacyId = id, RecordId = Row, EventType = "Correction Bolus", Insulin = 1 };
 
     [Fact]
     public async Task A_single_delete_of_a_record_write_back_may_have_sent_removes_its_upstream_copy()
     {
         var served = Served("a");
-        _store.Setup(s => s.DeleteAsync("a", true, It.IsAny<CancellationToken>())).ReturnsAsync(new TreatmentDeletion(served, ["a"]));
+        _store.Setup(s => s.DeleteAsync("a", It.IsAny<CancellationToken>())).ReturnsAsync(new TreatmentDeletion(served));
+        MayRemove("a");
 
         (await Service(_upstream.Object).DeleteTreatmentAsync("a")).Should().BeTrue();
 
-        _upstream.Verify(u => u.DeleteUpstreamAsync(served, It.Is<IReadOnlyCollection<string>>(ids => ids.SequenceEqual(new[] { "a" })), It.IsAny<CancellationToken>()), Times.Once);
+        _upstream.Verify(u => u.DeleteUpstreamAsync(served, It.Is<IReadOnlyCollection<SentDocument>>(documents => documents.Single().Id == "a"), It.IsAny<CancellationToken>()), Times.Once);
         _events.Verify(e => e.OnDeletedAsync(served, It.IsAny<CancellationToken>()), Times.Once);
         _events.Verify(e => e.OnServedChangedAsync(
             It.Is<IReadOnlyList<Treatment>>(created => created.Count == 0), It.Is<IReadOnlyList<Treatment>>(updated => updated.Count == 0),
@@ -58,7 +68,7 @@ public class TreatmentServiceUpstreamDeleteTests
     public async Task A_single_delete_of_a_record_write_back_never_sent_leaves_upstream_alone()
     {
         var served = Served("a");
-        _store.Setup(s => s.DeleteAsync("a", true, It.IsAny<CancellationToken>())).ReturnsAsync(new TreatmentDeletion(served));
+        _store.Setup(s => s.DeleteAsync("a", It.IsAny<CancellationToken>())).ReturnsAsync(new TreatmentDeletion(served));
 
         (await Service(_upstream.Object).DeleteTreatmentAsync("a")).Should().BeTrue();
 
@@ -70,11 +80,28 @@ public class TreatmentServiceUpstreamDeleteTests
     public async Task A_delete_with_no_write_back_installed_still_deletes()
     {
         var served = Served("a");
-        _store.Setup(s => s.DeleteAsync("a", true, It.IsAny<CancellationToken>())).ReturnsAsync(new TreatmentDeletion(served, ["a"]));
+        _store.Setup(s => s.DeleteAsync("a", It.IsAny<CancellationToken>())).ReturnsAsync(new TreatmentDeletion(served));
+        MayRemove("a");
 
         (await Service(null).DeleteTreatmentAsync("a")).Should().BeTrue();
 
         _events.Verify(e => e.OnDeletedAsync(served, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    /// <summary>An app can send the dose again while its document is removed, and the removal then takes the new one.</summary>
+    [Fact]
+    public async Task A_dose_stored_again_while_its_copy_is_removed_is_sent_again()
+    {
+        _store.Setup(s => s.DeleteAsync("a", It.IsAny<CancellationToken>())).ReturnsAsync(new TreatmentDeletion(Served("a")));
+        MayRemove("a");
+        var again = Served("a");
+        _upstream.Setup(u => u.DeleteUpstreamAsync(It.IsAny<Treatment>(), It.IsAny<IReadOnlyCollection<SentDocument>>(), It.IsAny<CancellationToken>()))
+            .Callback(() => _store.Setup(s => s.GetByIdAsync("a", It.IsAny<CancellationToken>())).ReturnsAsync(again))
+            .Returns(Task.CompletedTask);
+
+        await Service(_upstream.Object).DeleteTreatmentAsync("a");
+
+        _events.Verify(e => e.OnUpdatedAsync(It.Is<Treatment>(t => t.LegacyId == "a"), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
@@ -83,12 +110,12 @@ public class TreatmentServiceUpstreamDeleteTests
         const string find = "find[eventType]=Correction Bolus&find[created_at][$gte]=2023-01-01T00:00:00.000Z";
         var matching = new List<Treatment> { Served("a"), Served("b") };
         _store.Setup(s => s.QueryAsync(It.Is<TreatmentQuery>(q => q.Find == find), It.IsAny<CancellationToken>())).ReturnsAsync(matching);
-        _store.Setup(s => s.DeleteAsync(It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((string id, bool _, CancellationToken _) => new TreatmentDeletion(Served(id), [id]));
+        _store.Setup(s => s.DeleteAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((string id, CancellationToken _) => new TreatmentDeletion(Served(id)));
 
         (await Service(_upstream.Object).DeleteTreatmentsAsync(find)).Should().Be(2);
 
-        _store.Verify(s => s.DeleteAsync(It.IsAny<string>(), true, It.IsAny<CancellationToken>()), Times.Never);
+        _store.Verify(s => s.GetDeletedDocumentsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()), Times.Never);
         _upstream.VerifyNoOtherCalls();
         _events.Verify(e => e.OnDeletedAsync(matching[0], It.IsAny<CancellationToken>()), Times.Once);
         _events.Verify(e => e.OnDeletedAsync(matching[1], It.IsAny<CancellationToken>()), Times.Once);
@@ -115,7 +142,8 @@ public class TreatmentServiceUpstreamDeleteTests
     public async Task A_delete_whose_upstream_url_is_unusable_still_deletes(string url)
     {
         var served = Served("a");
-        _store.Setup(s => s.DeleteAsync("a", true, It.IsAny<CancellationToken>())).ReturnsAsync(new TreatmentDeletion(served, ["a"]));
+        _store.Setup(s => s.DeleteAsync("a", It.IsAny<CancellationToken>())).ReturnsAsync(new TreatmentDeletion(served));
+        MayRemove("a");
         var loader = new Mock<IConnectorConfigurationLoader<NightscoutConnectorConfiguration>>();
         loader.Setup(l => l.LoadForTenantAsync(It.IsAny<CancellationToken>()))
             .ReturnsAsync(new NightscoutConnectorConfiguration { Url = url, ApiSecret = "test-secret-12345", WriteBackEnabled = true });
@@ -129,7 +157,8 @@ public class TreatmentServiceUpstreamDeleteTests
     public async Task A_delete_whose_upstream_configuration_fails_to_load_still_deletes()
     {
         var served = Served("a");
-        _store.Setup(s => s.DeleteAsync("a", true, It.IsAny<CancellationToken>())).ReturnsAsync(new TreatmentDeletion(served, ["a"]));
+        _store.Setup(s => s.DeleteAsync("a", It.IsAny<CancellationToken>())).ReturnsAsync(new TreatmentDeletion(served));
+        MayRemove("a");
         var loader = new Mock<IConnectorConfigurationLoader<NightscoutConnectorConfiguration>>();
         loader.Setup(l => l.LoadForTenantAsync(It.IsAny<CancellationToken>())).ThrowsAsync(new ConnectorStoreUnavailableException("The connection broke.", new UnreadableConfiguration()));
 

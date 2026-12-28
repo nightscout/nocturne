@@ -17,6 +17,19 @@ public class GitHubIssueOptions
     /// anonymous endpoint that files issues and commits screenshots on its operator's PAT.
     /// </summary>
     public bool AcceptRelayedIssues { get; set; }
+
+    /// <summary>
+    /// Tell the relay who sent a report: the name, email and site of the signed-in person, and a
+    /// contact address they typed. Off by default, because the default <see cref="RelayUrl"/> is
+    /// another operator's server. Turn it on only for a relay that keeps these out of public issues.
+    /// </summary>
+    public bool RelayReporter { get; set; }
+
+    /// <summary>
+    /// The address the form shows when a report cannot be sent, in place of a pre-filled public
+    /// GitHub issue. Used only while reporters are shared (<see cref="RelayReporter"/>).
+    /// </summary>
+    public string? SupportContactEmail { get; set; }
     public string Owner { get; set; } = GitHubApi.DefaultOwner;
     public string Repo { get; set; } = GitHubApi.DefaultRepo;
 
@@ -60,6 +73,32 @@ public class SupportConfigResponse
 {
     public SupportChannelConfig? AccountBilling { get; set; }
     public AccountPortalConfig? AccountPortal { get; set; }
+
+    /// <summary>
+    /// Whether a report sent through this server tells the support team who sent it. The form then
+    /// says so, and sends every report through this server.
+    /// </summary>
+    public bool ReporterShared { get; set; }
+
+    /// <summary>
+    /// The address to write to when a report cannot be sent. When it is set, this server gives no
+    /// pre-filled public GitHub issue.
+    /// </summary>
+    public string? SupportContactEmail { get; set; }
+}
+
+/// <summary>What a report sent by the caller now would tell the support team about them.</summary>
+public class SupportReporterResponse
+{
+    /// <summary>False when the report would name nobody. The other fields are then empty.</summary>
+    public bool Identified { get; set; }
+
+    /// <summary>The form sends this back to say whose details it showed.</summary>
+    public Guid? AccountId { get; set; }
+    public string? Name { get; set; }
+    public string? Email { get; set; }
+    public bool EmailConfirmed { get; set; }
+    public string? Site { get; set; }
 }
 
 public class SupportChannelConfig
@@ -91,6 +130,21 @@ public class GitHubIssueService(
     public bool HasLocalPat => !string.IsNullOrEmpty(options.Value.IssuesPat);
 
     public bool AcceptsRelay => options.Value.AcceptRelayedIssues && HasLocalPat;
+
+    /// <summary>
+    /// Whether a report names its sender. Never with a local PAT: the report is then filed as a
+    /// GitHub issue from here, and nothing about the sender may be in one.
+    /// </summary>
+    public bool SharesReporter => options.Value.RelayReporter && !HasLocalPat;
+
+    /// <summary>
+    /// Where a report that could not be sent goes by email, or null when the form offers a
+    /// pre-filled public GitHub issue instead.
+    /// </summary>
+    public string? SupportContactEmail =>
+        SharesReporter && !string.IsNullOrWhiteSpace(options.Value.SupportContactEmail)
+            ? options.Value.SupportContactEmail.Trim()
+            : null;
 
     public async Task<CreateIssueResponse> CreateIssueAsync(
         CreateIssueRequest request,

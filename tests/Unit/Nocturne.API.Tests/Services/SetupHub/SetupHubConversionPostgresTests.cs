@@ -65,7 +65,7 @@ public class SetupHubConversionPostgresTests(SetupHubConversionPostgresTests.Dat
 
             var deviceEvents = new Mock<IDeviceEventRepository>();
             deviceEvents.Setup(r => r.GetLatestByEventTypesAsync(
-                    It.IsAny<DeviceEventType[]>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
+                    It.IsAny<DeviceEventType[]>(), It.IsAny<Guid?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new DeviceEvent
                 {
                     Id = Guid.NewGuid(), EventType = DeviceEventType.SiteChange, Timestamp = DateTime.UtcNow.AddHours(-20),
@@ -80,7 +80,8 @@ public class SetupHubConversionPostgresTests(SetupHubConversionPostgresTests.Dat
                 patientDevices,
                 new PatientInsulinRepository(factory, NullLogger<PatientInsulinRepository>.Instance, time: TimeProvider.System),
                 new PatientRecordRepository(factory, NullLogger<PatientRecordRepository>.Instance),
-                Mock.Of<IDeviceReattributionService>(),
+                Mock.Of<IPatientDeviceHistory>(),
+                DeviceDateClockDoubles.Utc(),
                 new TrackerRepository(Context(tenant).AsFactory(), timeProvider: TimeProvider.System),
                 new TrackerRepository(Context(tenant).AsFactory(), timeProvider: TimeProvider.System),
                 Mock.Of<ITrackerAlertRuleSyncService>(),

@@ -273,6 +273,9 @@ public static class DataSources
     // Helper Methods
     // ============================================================================
 
+    /// <summary>The sources <see cref="IsEphemeral"/> names, for a query that cannot call it.</summary>
+    public static readonly IReadOnlyList<string> EphemeralSources = [DemoService, Testing];
+
     /// <summary>
     /// Returns <see langword="true"/> if the data source represents demo/test data that can be safely deleted.
     /// Matches <see cref="DemoService"/> and <see cref="Testing"/>.
@@ -281,7 +284,7 @@ public static class DataSources
     /// <returns><see langword="true"/> if <paramref name="dataSource"/> is ephemeral; otherwise <see langword="false"/>.</returns>
     public static bool IsEphemeral(string? dataSource)
     {
-        return dataSource is DemoService or Testing;
+        return dataSource is not null && EphemeralSources.Contains(dataSource);
     }
 
     /// <summary>

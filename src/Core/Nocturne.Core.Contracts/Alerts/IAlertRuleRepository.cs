@@ -78,6 +78,15 @@ public interface IAlertRuleRepository
     Task<IReadOnlyDictionary<Guid, AlertRuleRecord>> GetManagedRulesAsync(string managedBy, CancellationToken ct);
 
     /// <summary>
+    /// Clears the rule's <c>ManagedBy</c> tag, so a person can delete it as a rule of their own. False when the rule is
+    /// not of the tenant.
+    /// </summary>
+    Task<bool> ReleaseAsync(Guid ruleId, CancellationToken ct);
+
+    /// <summary>Each <c>ManagedBy</c> tag the tenant's rules carry, once.</summary>
+    Task<IReadOnlyList<string>> GetManagersAsync(CancellationToken ct);
+
+    /// <summary>
     /// The setup hub's starter rules by kind. A kind stored more than once is its earliest-created
     /// rule.
     /// </summary>
@@ -102,10 +111,10 @@ public interface IAlertRuleRepository
     Task<IReadOnlySet<string>> GetInAppDestinationsAsync(CancellationToken ct);
 
     /// <summary>
-    /// The scope class of the rule an alert instance was raised for, null when the instance, its
-    /// excursion or its rule is gone or the rule was never classified.
+    /// The scope of the rule an alert instance was raised for, null when the instance, its
+    /// excursion or its rule is gone.
     /// </summary>
-    Task<RuleScopeClass?> GetScopeClassOfInstanceAsync(Guid alertInstanceId, CancellationToken ct);
+    Task<RuleScope?> GetScopeOfInstanceAsync(Guid alertInstanceId, CancellationToken ct);
 
     /// <summary>
     /// Sets <paramref name="scopeClass"/> on each of <paramref name="rules"/> of <paramref name="tenantId"/>

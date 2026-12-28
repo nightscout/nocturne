@@ -86,6 +86,11 @@ public class InfrastructureRegistrationGuardTests
                 Nocturne.Core.Models.RecordType recordType,
                 IReadOnlyList<Nocturne.Core.Models.DeduplicationInput> records,
                 CancellationToken cancellationToken = default) => null!;
+
+            public Task<Nocturne.Core.Models.DeduplicationBatchResult> RelinkAsync(
+                Nocturne.Core.Models.RecordType recordType,
+                IReadOnlyList<Nocturne.Core.Models.DeduplicationInput> records,
+                CancellationToken cancellationToken = default) => null!;
         }
         """;
 

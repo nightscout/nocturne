@@ -2,7 +2,7 @@
   // A neutral chat window that answers as `@nocturne/bot` does (src/Web/packages/bot/src): its alert
   // card with the Acknowledge button, the confirmation it posts when someone taps it, and the
   // Glucose Reading card it replies to /bg with. Titles, field labels, the confirmation text and the
-  // plain-text trend arrows are the bot's own. The /bg reading is the clocks fixture's latest; the
+  // plain-text trend arrows are the bot's own. The /bg reading is the fixture's latest; the
   // low is a sample.
   import Bot from "@lucide/svelte/icons/bot";
   import Hash from "@lucide/svelte/icons/hash";

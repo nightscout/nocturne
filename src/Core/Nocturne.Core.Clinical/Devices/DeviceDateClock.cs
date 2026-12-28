@@ -5,7 +5,7 @@ using Nocturne.Core.Models.Timezones;
 namespace Nocturne.Core.Clinical.Devices;
 
 /// <summary>
-/// Places a registered device's dates, which are the wearer's local calendar dates. The zone at an
+/// Places the dates of a registered device or insulin, which are the person's local calendar dates. The zone at an
 /// instant is the timezone timeline's entry in effect then, else the tenant's profile zone, else UTC.
 /// </summary>
 /// <remarks>
@@ -33,11 +33,11 @@ public sealed class DeviceDateClock(
 
     /// <summary>
     /// A device's window: from the start of its first day to the end of its last, open-ended on either
-    /// side a date does not bound.
+    /// side a date does not bound. The first and the last day a date can hold bound nothing.
     /// </summary>
     public MillsInterval Window(DateOnly? start, DateOnly? end, long openEnd) => new(
-        start is { } first ? DayStartMills(first) : long.MinValue,
-        end is { } last ? DayStartMills(last.AddDays(1)) : openEnd);
+        start is { } first && first > DateOnly.MinValue ? DayStartMills(first) : long.MinValue,
+        end is { } last && last < DateOnly.MaxValue ? DayStartMills(last.AddDays(1)) : openEnd);
 
     private long DayStartMills(DateOnly day) =>
         LocalSlotBinning.DayStartMills(day, ZoneAt(day.ToDateTime(TimeOnly.MinValue)));

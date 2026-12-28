@@ -209,7 +209,10 @@ public class RelayHealthTests
         Judge(Socket(sendFailures: 5, failedAgo: RelayHealth.SendsFailingHold - TimeSpan.FromSeconds(1)))
             .Hold.Should().Be(RelayHold.SendsFailing);
 
-        Judge(Socket(sendFailures: 5, failedAgo: RelayHealth.SendsFailingHold)).Delivers.Should().BeTrue();
+        var retrying = Judge(Socket(sendFailures: 5, failedAgo: RelayHealth.SendsFailingHold));
+        retrying.Delivers.Should().BeTrue();
+        retrying.RetryingAfterFailedSends.Should().BeTrue("nothing has arrived yet, so nobody is told that the relay is back");
+        Judge(Socket()).RetryingAfterFailedSends.Should().BeFalse();
     }
 
     [Fact]
@@ -243,6 +246,20 @@ public class RelayHealthTests
         health.HoldOn(Nocturne.Core.Models.Alerts.ChannelType.DiscordChannel).Should().Be(RelayHold.TransportFailing);
         health.HoldOn(Nocturne.Core.Models.Alerts.ChannelType.TelegramDm).Should().Be(RelayHold.None);
         health.Transports["discord"].Reason.Should().Be(RelayRegistrationSummary.DiscordWithdrawnReason);
+    }
+
+    /// <summary>A delivery's fallback reason tells the owner what to repair.</summary>
+    [Theory]
+    [InlineData(RelayHold.NotConnected, RelayFallbackReason.NotConnected)]
+    [InlineData(RelayHold.KeyRefused, RelayFallbackReason.KeyRefused)]
+    [InlineData(RelayHold.NoPlanToken, RelayFallbackReason.NoPlanToken)]
+    [InlineData(RelayHold.PlanEnded, RelayFallbackReason.PlanEnded)]
+    [InlineData(RelayHold.SendsFailing, RelayFallbackReason.SendsFailing)]
+    [InlineData(RelayHold.TransportFailing, RelayFallbackReason.TransportFailing)]
+    [InlineData(RelayHold.NotReachable, RelayFallbackReason.NotReachable)]
+    public void An_alert_falls_back_for_the_reason_the_relay_is_held(RelayHold hold, RelayFallbackReason reason)
+    {
+        RelayFallbackReasons.Of(hold).Should().Be(reason);
     }
 
     [Fact]

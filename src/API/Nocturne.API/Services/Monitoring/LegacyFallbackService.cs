@@ -175,7 +175,8 @@ internal sealed class LegacyFallbackService(
             if (ConsumableTrackerSpecs.For(kind, devices) is not { } spec)
                 continue;
             var eventTypes = ConsumableTrackerSpecs.TriggerEventTypes(spec).ToArray();
-            if (await deviceEvents.GetLatestByEventTypesAsync(eventTypes, patientDeviceId: null, ct) is not { } latest)
+            if (await deviceEvents.GetLatestByEventTypesAsync(
+                    eventTypes, patientDeviceId: null, DeviceClockSkew.LatestCredible(now), ct) is not { } latest)
                 continue;
 
             var recentCount = LegacyFallbackRules.RequiresRepeatedEvents(kind)
