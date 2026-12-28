@@ -36,6 +36,25 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
     }
 
     /// <inheritdoc />
+    public async Task<IReadOnlySet<string>> GetDeletedByUserAsync(
+        IReadOnlyCollection<string> legacyIds, CancellationToken ct = default)
+    {
+        if (legacyIds.Count == 0)
+            return HeldLegacyIds.None.DeletedByUser;
+
+        await using var db = await contexts.CreateAsync(ct);
+        var forms = LegacyIdCase.LookupForms(legacyIds);
+        var deleted = DecomposedTreatmentTables.All.Aggregate(
+            db.RecreationBlocks.Where(b => b.KeyKind == RecreationBlockKind.LegacyId && forms.Contains(b.Key)).Select(b => b.Key)
+                .Concat(db.UserTombstones<StateSpanEntity>()
+                    .Where(s => s.LegacyId != null && forms.Contains(s.LegacyId)).Select(s => s.LegacyId!)),
+            (ids, table) => ids.Concat(table.DeletedByUser(db, forms)));
+        return await db.WriteWithHistoryClampLiftedAsync(token => deleted.AnyAsync(token), ct)
+            ? (await GetHeldLegacyIdsAsync(legacyIds, ct)).DeletedByUser
+            : HeldLegacyIds.None.DeletedByUser;
+    }
+
+    /// <inheritdoc />
     public async Task<StoredTreatmentRecords> GetStoredAtAsync(
         IReadOnlyCollection<DateTime> times, CancellationToken ct = default)
     {

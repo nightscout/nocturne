@@ -137,6 +137,9 @@ public sealed class ActivitySocketCollection(IActivityService activities, IActiv
             ? Scope.Satisfies(writeScopes, Scope.FullAccess)
             : ActivityWriteScopeGuard.FindMissingScope([Read(document), .. stored], decomposer, writeScopes) is null;
 
+    protected override void PrepareChange(Activity record, IReadOnlyCollection<string> named, bool retimed) =>
+        LegacyRetime.ToCreatedAt(record, named);
+
     protected override Task<IReadOnlyList<Activity>> GetAsync(string id, CancellationToken cancellationToken) =>
         activities.GetStoredActivitiesAsync(id, cancellationToken);
 

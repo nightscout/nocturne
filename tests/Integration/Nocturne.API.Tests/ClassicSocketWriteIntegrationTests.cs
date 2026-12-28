@@ -105,6 +105,43 @@ public class ClassicSocketWriteIntegrationTests(ApiIntegrationTestFixture fixtur
         (await StoredAsync("treatments")).Should().BeEmpty();
     }
 
+    /// <summary>Whatever kind of record it was when it was deleted, and whichever way it is sent again.</summary>
+    [Theory]
+    [MemberData(nameof(Changes))]
+    public async Task ATreatmentDeletedAfterItsEventTypeChanged_StaysDeletedWhenItIsSentAgain(string from, string to)
+    {
+        var sent = Treatment(from);
+        sent["_id"] = MongoObjectId.NewObjectId();
+        await AddAsync("treatments", sent);
+        var id = sent["_id"]!.GetValue<string>();
+        await UpdateAsync("treatments", id, $$"""{"eventType":"{{to}}"}""");
+        await RemoveAsync("treatments", id);
+
+        (await AddAsync("treatments", sent)).AsArray().Should().BeEmpty();
+        using var posted = await AuthenticatedClient.PostAsJsonAsync("/api/v1/treatments", new JsonArray(sent.DeepClone()));
+        posted.IsSuccessStatusCode.Should().BeTrue();
+
+        (await StoredAsync("treatments")).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task ATreatmentSentBesideADeletedOne_IsStored()
+    {
+        var deleted = Treatment("Note");
+        deleted["_id"] = MongoObjectId.NewObjectId();
+        await AddAsync("treatments", deleted);
+        await UpdateAsync("treatments", deleted["_id"]!.GetValue<string>(), """{"eventType":"Exercise"}""");
+        await RemoveAsync("treatments", deleted["_id"]!.GetValue<string>());
+        var kept = Treatment("Correction Bolus");
+        kept["_id"] = MongoObjectId.NewObjectId();
+
+        using var posted = await AuthenticatedClient.PostAsJsonAsync(
+            "/api/v1/treatments", new JsonArray(deleted.DeepClone(), kept.DeepClone()));
+
+        (await StoredAsync("treatments")).Should().ContainSingle().Which!["eventType"]!.GetValue<string>()
+            .Should().Be("Correction Bolus");
+    }
+
     /// <summary>A client holds a treatment by the id it is served under, which is that of its stored record.</summary>
     [Theory]
     [InlineData("Note", "Exercise")]
@@ -322,5 +359,65 @@ public class ClassicSocketWriteIntegrationTests(ApiIntegrationTestFixture fixtur
         (await UpdateAsync(collection, "12345", """{"custom":"x"}""")).Should().Be("success");
         await RemoveAsync(collection, "12345");
         (await StoredAsync(collection)).Should().ContainSingle("the number names the first");
+    }
+
+    [Theory]
+    [InlineData("treatments", false)]
+    [InlineData("treatments", true)]
+    [InlineData("devicestatus", false)]
+    [InlineData("devicestatus", true)]
+    [InlineData("activity", false)]
+    [InlineData("activity", true)]
+    public async Task AnUpdateOfTheTime_MovesTheDocument_AsTextOrAsANumber(string collection, bool asNumber)
+    {
+        var data = new JsonObject
+        {
+            ["_id"] = "abc", ["eventType"] = "Note", ["notes"] = "n", ["device"] = "d", ["created_at"] = At,
+            ["openaps"] = new JsonObject { ["iob"] = new JsonObject { ["iob"] = 1, ["time"] = At } },
+        };
+        await AddAsync(collection, data);
+        var moved = _at.AddMinutes(-3);
+        var text = moved.ToString("yyyy-MM-ddTHH:mm:ss.fffZ");
+
+        (await UpdateAsync(collection, "abc", new JsonObject
+        {
+            ["created_at"] = asNumber ? moved.ToUnixTimeMilliseconds() : text,
+        }.ToJsonString())).Should().Be("success");
+
+        (await StoredAsync(collection)).Should().ContainSingle().Which!["created_at"]!.GetValue<string>().Should().Be(text);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("6750d1f2a3b4c5d6e7f80912")]
+    [InlineData("4b7f8a36-51f0-4a0e-9d2c-7f3f0f6f2a11")]
+    [InlineData("my own id")]
+    public async Task AStatusWithNoPumpLoopOrUploader_IsHeldByTheIdItWasSentWith(string? sent)
+    {
+        JsonObject Status(string value) => new() { ["device"] = "d", ["created_at"] = At, ["custom"] = value };
+        var data = Status("first");
+        if (sent is not null)
+            data["_id"] = sent;
+        var id = (await AddAsync("devicestatus", data)).AsArray().Should().ContainSingle().Which!["_id"]!.GetValue<string>();
+        if (sent is not null)
+            MongoObjectId.Coerce(id).Should().Be(MongoObjectId.Coerce(sent));
+        var name = sent ?? id;
+        (await StoredAsync("devicestatus")).Should().ContainSingle().Which!["_id"]!.GetValue<string>().Should().Be(MongoObjectId.Coerce(name));
+
+        // At another time, so that only the id says which status it is.
+        var again = Status("again");
+        (again["_id"], again["created_at"]) = (name, _at.AddMinutes(-3).ToString("yyyy-MM-ddTHH:mm:ss.fffZ"));
+        (await AddAsync("devicestatus", again)).AsArray().Should().BeEmpty("Nightscout refuses an id it holds");
+        using var posted = await AuthenticatedClient.PostAsJsonAsync("/api/v1/devicestatus", again);
+        posted.IsSuccessStatusCode.Should().Be(sent != "my own id", "v1 refuses a malformed _id");
+        (await StoredAsync("devicestatus")).Should().ContainSingle().Which!["custom"]!.GetValue<string>().Should().Be("first");
+
+        (await UpdateAsync("devicestatus", name, """{"custom":"second"}""")).Should().Be("success");
+        (await StoredAsync("devicestatus")).Should().ContainSingle().Which!["custom"]!.GetValue<string>().Should().Be("second");
+
+        await RemoveAsync("devicestatus", name);
+        (await StoredAsync("devicestatus")).Should().BeEmpty();
+        await AddAsync("devicestatus", again);
+        (await StoredAsync("devicestatus")).Should().BeEmpty("a person deleted it");
     }
 }

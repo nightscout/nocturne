@@ -180,6 +180,9 @@ public abstract class DecomposedTreatmentTable(Type model)
     internal abstract Task<List<HeldClientIds>> HeldClientIdsAsync(
         NocturneDbContext db, HashSet<string> legacyIds, CancellationToken ct);
 
+    /// <summary>The ids of <paramref name="legacyIdForms"/> a row is stored under that a person deleted.</summary>
+    internal abstract IQueryable<string> DeletedByUser(NocturneDbContext db, string[] legacyIdForms);
+
     /// <summary>The ids of <paramref name="legacyIds"/> a soft-deleted row is stored under, whoever deleted it.</summary>
     internal abstract Task<List<string>> DeletedAsync(
         NocturneDbContext db, HashSet<string> legacyIds, CancellationToken ct);
@@ -426,6 +429,11 @@ internal sealed class DecomposedTreatmentTable<T>(
         row.DeletedAt = deletedAt;
         rowsOf(db).Add(row);
     }
+
+    internal override IQueryable<string> DeletedByUser(NocturneDbContext db, string[] legacyIdForms) =>
+        rowsOf(db).UserTombstones()
+            .Where(e => e.LegacyId != null && legacyIdForms.Contains(e.LegacyId))
+            .Select(e => e.LegacyId!);
 
     internal override async Task<List<string>> DeletedAsync(
         NocturneDbContext db, HashSet<string> legacyIds, CancellationToken ct)

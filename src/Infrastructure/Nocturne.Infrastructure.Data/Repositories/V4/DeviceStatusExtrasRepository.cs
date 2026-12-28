@@ -73,10 +73,7 @@ public class DeviceStatusExtrasRepository : IDeviceStatusExtrasRepository
     /// <inheritdoc />
     public async Task<IReadOnlyList<Core.Models.StoredTombstone>> GetTombstonesAsync(string id, CancellationToken ct = default)
     {
-        Guid low, high;
-        if (Guid.TryParse(id, out var guid))
-            (low, high) = (guid, guid);
-        else if (!Core.Models.MongoObjectId.TryGetGuidPrefixRange(id, out low, out high))
+        if (!MongoObjectId.TryGetUploadedIdRange(id, out var low, out var high))
             return [];
 
         await using var ctx = await _contextFactory.CreateAsync(ct);
@@ -86,6 +83,41 @@ public class DeviceStatusExtrasRepository : IDeviceStatusExtrasRepository
             .Select(e => new Core.Models.StoredTombstone(
                 table, e.Id, e.CorrelationId, EF.Property<bool>(e, NocturneDbContext.DeletedByUserProperty)))
             .ToListAsync(ct);
+    }
+
+    /// <inheritdoc />
+    public async Task<IEnumerable<UploadedStatusExtras>> FindUploadedAsync(
+        IReadOnlyCollection<string> uploadedIds, CancellationToken ct = default)
+    {
+        var ranges = new List<(string Id, Guid Low, Guid High)>();
+        foreach (var id in uploadedIds.Distinct(StringComparer.Ordinal))
+        {
+            if (MongoObjectId.TryGetUploadedIdRange(id, out var low, out var high))
+                ranges.Add((id, low, high));
+        }
+
+        if (ranges.Count == 0)
+            return [];
+
+        await using var ctx = await _contextFactory.CreateAsync(ct);
+        var found = new List<UploadedStatusExtras>();
+        foreach (var chunk in ranges.Chunk(LegacyWireIdLookups.OwnIdRangesPerQuery))
+        {
+            var rows = await ctx.WriteWithHistoryClampLiftedAsync(
+                token => ctx.DeviceStatusExtras.IncludingDeleted().AsNoTracking()
+                    .WhereBlocksRecreation()
+                    .Where(LegacyWireIdLookups.IdInAnyRange<DeviceStatusExtrasEntity>(chunk))
+                    .Select(e => new { e.Id, e.CorrelationId, Live = e.DeletedAt == null, Sent = e.WriteBackSentId != null })
+                    .ToListAsync(token),
+                ct);
+            found.AddRange(rows
+                .SelectMany(row => LegacyWireIdLookups.NamesOf(row.Id, chunk)
+                    .Select(id => new UploadedStatusExtras(id, row.CorrelationId, row.Live, row.Sent)))
+                .GroupBy(row => row.UploadedId, StringComparer.Ordinal)
+                .Select(rowsOfId => rowsOfId.OrderByDescending(row => row.Live).First()));
+        }
+
+        return found;
     }
 
     /// <inheritdoc />

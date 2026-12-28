@@ -15,6 +15,12 @@ public interface IDecomposedTreatmentKeys : IWriteBackSentRecords
     Task<HeldLegacyIds> GetHeldLegacyIdsAsync(IReadOnlyCollection<string> legacyIds, CancellationToken ct = default);
 
     /// <summary>
+    /// The ids among <paramref name="legacyIds"/> that <see cref="GetHeldLegacyIdsAsync"/> finds
+    /// <see cref="HeldLegacyIds.DeletedByUser"/>, in one query when there is none.
+    /// </summary>
+    Task<IReadOnlySet<string>> GetDeletedByUserAsync(IReadOnlyCollection<string> legacyIds, CancellationToken ct = default);
+
+    /// <summary>
     /// The rows that hold each of <paramref name="legacyIds"/> against a re-upload, as
     /// <see cref="GetHeldLegacyIdsAsync"/> finds them, each with the client ids it keeps.
     /// </summary>

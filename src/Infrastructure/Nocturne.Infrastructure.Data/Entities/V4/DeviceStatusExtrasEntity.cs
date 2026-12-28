@@ -24,7 +24,8 @@ public class DeviceStatusExtrasEntity : ITenantScoped, IAuditable, ISoftDeletabl
     public Guid TenantId { get; set; }
 
     /// <summary>
-    /// Primary key - UUID Version 7 for time-ordered, globally unique identification
+    /// Primary key: a UUID Version 7, or, for a status with no snapshot, one that begins with the id it was
+    /// uploaded with (<see cref="Nocturne.Core.Models.MongoObjectId.NewRowId"/>).
     /// </summary>
     [Key]
     public Guid Id { get; set; }

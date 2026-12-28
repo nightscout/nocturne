@@ -226,6 +226,10 @@ internal class DeviceStatusProjectionService : IDeviceStatusStore
                 {
                     LegacyRecordKey.RecordId k => await _extrasRepo.GetByIdAsync(k.Id, ct),
                     LegacyRecordKey.RecordIdPrefix k => await _extrasRepo.GetByGuidRangeAsync(k.Low, k.High, ct),
+                    // An ObjectId is asked for by the prefix that follows.
+                    LegacyRecordKey.LegacyId k when !MongoObjectId.IsObjectId(k.Id)
+                        && MongoObjectId.TryGetUploadedIdRange(k.Id, out var low, out var high) =>
+                        await _extrasRepo.GetByGuidRangeAsync(low, high, ct),
                     _ => null,
                 };
             if (aps != null || pump != null || uploader != null || extras != null)
