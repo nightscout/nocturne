@@ -265,12 +265,14 @@ public class WriteBackSentStampPostgresTests(WriteBackSentStampPostgresTests.Dat
     {
         var (byPerson, bySystem, live, refused, own) =
             (Row(table, "person"), Row(table, "system"), Row(table, "live"), Row(table, "refused"), Row(table, "own"));
+        var carried = Row(table, "carried");
+        carried.WriteBackSentFingerprint = WriteBackFingerprint.OnlyCarried + Sent;
         foreach (var row in (IWriteBackFingerprinted[])[byPerson, bySystem, live])
             row.WriteBackSentFingerprint = Sent;
         refused.WriteBackSentFingerprint = WriteBackFingerprint.Sending(null, [Sent], Now, Replaced);
-        await StoreAsync(byPerson, bySystem, live, refused, own);
-        await SetSourceAsync(table, DataSources.NightscoutConnector, byPerson, bySystem, live, refused);
-        await DeleteAsync(byPerson, refused, own);
+        await StoreAsync(byPerson, bySystem, live, refused, own, carried);
+        await SetSourceAsync(table, DataSources.NightscoutConnector, byPerson, bySystem, live, refused, carried);
+        await DeleteAsync(byPerson, refused, own, carried);
         await DeleteAsync(byPerson: false, Now, bySystem);
         var keys = (IWriteBackSentKeys)Keys(table);
 
@@ -279,6 +281,7 @@ public class WriteBackSentStampPostgresTests(WriteBackSentStampPostgresTests.Dat
         (await keys.GetDocumentsOfOvertakenAsync("system")).Should().BeEmpty();
         (await keys.GetDocumentsOfOvertakenAsync("live")).Should().BeEmpty();
         (await keys.GetDocumentsOfOvertakenAsync("refused")).Should().BeEmpty();
+        (await keys.GetDocumentsOfOvertakenAsync("carried")).Should().BeEmpty("no send wrote onto the original");
         (await keys.GetDocumentsOfOvertakenAsync("own")).Should().Equal([Own("own")], "the sender knows that upstream accepted it");
     }
 

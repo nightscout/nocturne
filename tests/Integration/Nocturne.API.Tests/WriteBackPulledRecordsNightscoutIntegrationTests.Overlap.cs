@@ -230,7 +230,7 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
         (await UpstreamAsync(kind)).Should().BeEmpty();
     }
 
-    /// <summary>A bulk delete is not sent, whenever it runs.</summary>
+    /// <summary>A bulk delete leaves an original in Nightscout, whenever it runs.</summary>
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

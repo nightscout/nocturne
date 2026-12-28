@@ -1,5 +1,6 @@
 using Nocturne.Core.Contracts.DeviceStatuses;
 using Nocturne.Core.Contracts.Entries;
+using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Health;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Profiles;
@@ -91,8 +92,8 @@ internal sealed class ServedDocuments(
     public void Note(IEnumerable<string> ids) => writes.Note([.. ids.Select(KeyOf).Distinct()]);
 
     /// <summary>
-    /// <see cref="Note"/> for a delete that is about to remove what was sent upstream of the documents. A send that finds
-    /// the note of its live events alone, which can come first, was stamped before that removal reads what was sent.
+    /// <see cref="Note"/> for a delete that goes upstream too (<see cref="IUpstreamDeletion{T}.DeletingAsync"/>). A send that finds
+    /// the note of its live events alone, which can come first, was stamped before that delete reads what to remove there.
     /// </summary>
     public void NoteUpstreamDelete(IReadOnlyCollection<string> ids) =>
         writes.Note([.. ids.Select(KeyOf).Union(ids.Select(UpstreamDeleteKeyOf))]);
