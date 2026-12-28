@@ -2036,6 +2036,11 @@ public class StatisticsServiceTests
     [InlineData(10, 15, 4, 5)]
     [InlineData(4, 5, 10, 15)]
     [InlineData(10, 5, 4, 2)]
+    [InlineData(4, 3, 10, 5)]
+    [InlineData(10, 10, 4, 5)]
+    [InlineData(4, 1, 10, 2)]
+    [InlineData(10, 15, 4, 10)]
+    [InlineData(4, 1, 10, 3)]
     public void AnalyzeGlucoseData_AnIntervalThatChanges_LeavesDaysWithoutAGapWhole(
         int firstDays, double firstEvery, int thenDays, double thenEvery)
     {
@@ -2071,29 +2076,67 @@ public class StatisticsServiceTests
         quality.GapAnalysis.Gaps.Should().BeEmpty();
     }
 
-    /// <summary>The change seldom falls at midnight, and the days beside it are the usual ones.</summary>
+    /// <summary>The change seldom falls at midnight, and can be on the first day, the last, or the only one.</summary>
     [Theory]
-    [InlineData(5, 1, 2)]
-    [InlineData(5, 1, 20)]
-    [InlineData(1, 5, 2)]
-    [InlineData(1, 5, 20)]
-    [InlineData(15, 1, 12)]
-    public void AnalyzeGlucoseData_AnIntervalThatChangesWithinADay_LeavesThatDayWhole(double firstEvery, double thenEvery, int hour)
+    [InlineData(14, 6, 5, 1, 2)]
+    [InlineData(14, 6, 5, 1, 20)]
+    [InlineData(14, 6, 1, 5, 2)]
+    [InlineData(14, 6, 1, 5, 20)]
+    [InlineData(14, 6, 15, 1, 12)]
+    [InlineData(14, 13, 1, 5, 12)]
+    [InlineData(3, 0, 5, 1, 12)]
+    [InlineData(1, 0, 5, 1, 12)]
+    [InlineData(1, 0, 1, 5, 4)]
+    [InlineData(1, 0, 1, 15, 12)]
+    public void AnalyzeGlucoseData_AnIntervalThatChangesWithinADay_LeavesThatDayWhole(
+        int days, int day, double firstEvery, double thenEvery, int hour)
     {
-        var change = FirstDay.AddDays(6).AddHours(hour);
+        var change = FirstDay.AddDays(day).AddHours(hour);
 
-        var quality = QualityOver(14, DaysAt(Days(14, firstEvery)).Where(r => r.Timestamp < change)
-            .Concat(DaysAt(Days(14, thenEvery)).Where(r => r.Timestamp >= change)));
+        var quality = QualityOver(days, DaysAt(Days(days, firstEvery)).Where(r => r.Timestamp < change)
+            .Concat(DaysAt(Days(days, thenEvery)).Where(r => r.Timestamp >= change)));
 
         quality.CgmActivePercent.Should().BeApproximately(100, 0.1);
         quality.GapAnalysis.Gaps.Should().BeEmpty();
         quality.MissingReadings.Should().Be(0);
     }
 
+    /// <summary>The phone sends every minute, and at work another app sends every five to the same source.</summary>
+    [Fact]
+    public void AnalyzeGlucoseData_APartOfEachDayAtAnotherInterval_LeavesTheDaysWhole()
+    {
+        var readings = DaysAt(Days(7, 1)).Where(r => r.Timestamp.Hour is < 9 or >= 17 || r.Timestamp.Minute % 5 == 0);
+
+        QualityOver(7, readings).CgmActivePercent.Should().BeApproximately(100, 0.1);
+    }
+
+    /// <summary>Lost readings beside days at a longer interval are still lost, on a registered sensor too.</summary>
+    [Theory]
+    [InlineData(1, 5, true)]
+    [InlineData(1, 5, false)]
+    [InlineData(5, 15, true)]
+    [InlineData(5, 15, false)]
+    public void CalculateCgmActivePercent_LostReadingsBesideSlowerDays_LowerTheFigureByTheirShare(double minutes, double slower, bool registered)
+    {
+        var random = new Random(1);
+        var device = Guid.NewGuid();
+        // Two of the fast days are whole, so what the source sends at is known.
+        List<SensorGlucose> arrived = [.. DaysAt([minutes, minutes, .. Enumerable.Range(0, 12).Select(i => i % 3 == 2 ? slower : minutes)])
+            .Where(r => (r.Timestamp - FirstDay).Days is var day && (day < 2 || day % 3 == 1 || random.NextDouble() >= 0.6))];
+        foreach (var reading in arrived)
+            reading.PatientDeviceId = device;
+        double Stands(SensorGlucose r) => (r.Timestamp - FirstDay).Days is var day && day >= 2 && day % 3 == 1 ? slower : minutes;
+
+        var result = _statisticsService.CalculateCgmActivePercent(
+            arrived, FirstDay, FirstDay.AddDays(14), registered ? [new CgmDeviceWindow(device, FirstDay, null, minutes)] : null);
+
+        result.Should().BeApproximately(arrived.Sum(Stands) / 201.6, 0.5);
+    }
+
     /// <summary>Two hours without readings are owed at the interval of the day they are in.</summary>
     [Theory]
     [InlineData(10, 4)]
-    [InlineData(12, 2)]
+    [InlineData(13, 1)]
     public void AnalyzeGlucoseData_AnIntervalThatChanges_OwesEachGapAtTheIntervalOfItsDay(int fiveMinuteDays, int oneMinuteDays)
     {
         var days = fiveMinuteDays + oneMinuteDays;
@@ -2122,23 +2165,33 @@ public class StatisticsServiceTests
         QualityOver(14, arrived).CgmActivePercent.Should().BeApproximately(arrived.Count * minutes / 201.6, 0.1);
     }
 
-    /// <summary>Three days on which a second app posts the readings again some minutes later are not faster, nor are the others.</summary>
+    /// <summary>Days on which a second app posts the readings again some minutes later are not faster, nor are the others.</summary>
     [Theory]
-    [InlineData(1)]
-    [InlineData(3)]
-    public void AnalyzeGlucoseData_DaysOfReadingsPostedTwice_AreNotAFasterSource(int minutesLater)
+    [InlineData(1, 3)]
+    [InlineData(1, 6)]
+    [InlineData(2, 6)]
+    [InlineData(2.5, 6)]
+    [InlineData(3, 6)]
+    public void AnalyzeGlucoseData_DaysOfReadingsPostedTwice_AreNotAFasterSource(double minutesLater, int days)
     {
-        var readings = DaysAt(Days(14, 5)).Concat(AtCadence(FirstDay.AddDays(5).AddMinutes(minutesLater), 5, 3 * 288))
+        var readings = DaysAt(Days(14, 5)).Concat(AtCadence(FirstDay.AddDays(5).AddMinutes(minutesLater), 5, days * 288))
             .OrderBy(r => r.Timestamp);
 
-        QualityOver(14, readings).CgmActivePercent.Should().BeApproximately(100, 0.1);
+        var quality = QualityOver(14, readings);
+
+        quality.CgmActivePercent.Should().BeApproximately(100, 0.1);
+        quality.GapAnalysis.Gaps.Should().BeEmpty();
     }
 
     /// <summary>Scans between the readings a sensor stores every fifteen minutes are no faster source.</summary>
-    [Fact]
-    public void AnalyzeGlucoseData_ManyScansBetweenStoredReadings_LeaveTheDaysWhole()
+    [Theory]
+    [InlineData(14, 50)]
+    [InlineData(7, 24)]
+    [InlineData(7, 17)]
+    public void AnalyzeGlucoseData_ManyScansBetweenStoredReadings_LeaveTheDaysWhole(int daysWithScans, int minutesBetween)
     {
-        var scans = Enumerable.Range(0, 14).SelectMany(day => AtCadence(FirstDay.AddDays(day).AddMinutes(7), 50, 28));
+        var scans = Enumerable.Range(0, daysWithScans)
+            .SelectMany(day => AtCadence(FirstDay.AddDays(day).AddMinutes(7), minutesBetween, 1433 / minutesBetween));
 
         QualityOver(14, DaysAt(Days(14, 15)).Concat(scans).OrderBy(r => r.Timestamp)).CgmActivePercent.Should().BeApproximately(100, 0.1);
     }

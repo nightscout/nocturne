@@ -154,7 +154,8 @@ internal static class GlucoseCadence
 
     /// <summary>
     /// The cadence the series reports about itself: the median of its intervals, which a sensor
-    /// outage or a warmup cannot drag the way it would a mean. Intervals shorter than
+    /// outage or a warmup cannot drag the way it would a mean. Of two in the middle it is the longer,
+    /// as nothing is sent at an interval between two. Intervals shorter than
     /// <see cref="MinCadenceEvidenceMinutes"/> are excluded, and a series with none left falls back
     /// to <see cref="DefaultCadenceMinutes"/>.
     /// </summary>
@@ -162,7 +163,7 @@ internal static class GlucoseCadence
     {
         var elapsed = GlucoseStatistics.Ascending(
             intervals.Where(interval => interval >= MinCadenceEvidenceMinutes));
-        return elapsed.Length == 0 ? DefaultCadenceMinutes : GlucoseStatistics.Median(elapsed);
+        return elapsed.Length == 0 ? DefaultCadenceMinutes : elapsed[elapsed.Length / 2];
     }
 
     /// <summary>
@@ -197,49 +198,86 @@ internal static class GlucoseCadence
     /// </remarks>
     internal static double? SourceIntervalMinutes(IEnumerable<double> intervals, double sensorMinutes)
     {
-        if (Evidence(intervals) is not { } shown)
+        if (ShortestQuarterMinutes(intervals) is not { } shortest)
             return null;
 
-        var shortest = GlucoseStatistics.Percentile(shown, 25);
         return shortest < sensorMinutes * LostReadingIntervals
             ? 0
             : SourceIntervals.FirstOrDefault(interval => shortest >= interval * SourceIntervalShare);
     }
 
     /// <summary>
-    /// The interval a source that is no sensor of the catalogue usually sends at, given the intervals of each of its
-    /// <paramref name="days"/> and of the <paramref name="whole"/> series: the median of a day, and of the days the one
-    /// that a quarter of them do not exceed.
+    /// The interval that a quarter of <paramref name="intervals"/> do not exceed, or null when too few of them are evidence
+    /// (<see cref="MinCadenceEvidenceMinutes"/> to <see cref="MaxCadenceEvidenceMinutes"/>).
     /// </summary>
-    /// <remarks>
-    /// Each day counts once, as one at one minute holds as many readings as five days at five. The quarter keeps days that
-    /// lost most of their readings from setting it.
-    /// </remarks>
-    internal static double UsualIntervalMinutes(IEnumerable<double[]> days, double[] whole)
-    {
-        var medians = GlucoseStatistics.Ascending(days.Select(Evidence).OfType<double[]>().Select(shown => GlucoseStatistics.Median(shown)));
-        return medians.Length == 0 ? SeriesCadenceMinutes(whole) : medians[(medians.Length - 1) / 4];
-    }
-
-    /// <summary>
-    /// The interval of a day that sent more often than the <paramref name="usualMinutes"/>, or null: nearly all of
-    /// <paramref name="intervals"/> are then shorter. A second app that posts the readings again splits each interval in a
-    /// short and a long one.
-    /// </summary>
-    internal static double? FasterIntervalMinutes(IEnumerable<double> intervals, double usualMinutes) =>
-        Evidence(intervals) is { } shown && GlucoseStatistics.Percentile(shown, 90) * LostReadingIntervals < usualMinutes
-            ? GlucoseStatistics.Median(shown)
-            : null;
-
-    /// <summary>
-    /// The intervals that are evidence (<see cref="MinCadenceEvidenceMinutes"/> to <see cref="MaxCadenceEvidenceMinutes"/>),
-    /// shortest first, or null when they are fewer than <see cref="MinSourceIntervals"/>.
-    /// </summary>
-    private static double[]? Evidence(IEnumerable<double> intervals)
+    internal static double? ShortestQuarterMinutes(IEnumerable<double> intervals)
     {
         var shown = GlucoseStatistics.Ascending(
             intervals.Where(interval => interval is >= MinCadenceEvidenceMinutes and <= MaxCadenceEvidenceMinutes));
-        return shown.Length < MinSourceIntervals ? null : shown;
+        return shown.Length < MinSourceIntervals ? null : GlucoseStatistics.Percentile(shown, 25);
+    }
+
+    /// <summary>
+    /// The cadence of a day that shows a steady one (<see cref="SeriesCadenceMinutes"/>), or null. A quarter of
+    /// <paramref name="intervals"/> can be longer: about twice the cadence after a lost reading, and no other length. Scans and
+    /// a second app that posts the readings again split an interval in a short one and a long one.
+    /// </summary>
+    internal static double? SteadyCadenceMinutes(double[] intervals)
+    {
+        var elapsed = GlucoseStatistics.Ascending(intervals.Where(interval => interval >= MinCadenceEvidenceMinutes));
+        var cadence = SeriesCadenceMinutes(elapsed);
+        return elapsed.Length >= MinSourceIntervals
+            && cadence <= MaxCadenceEvidenceMinutes
+            && GlucoseStatistics.Percentile(elapsed, 25) >= cadence * SourceIntervalShare
+            && GlucoseStatistics.Percentile(elapsed, 75) / cadence is <= 1 / SourceIntervalShare or (>= 1.75 and <= LostReadingIntervals)
+                ? cadence
+                : null;
+    }
+
+    /// <summary>
+    /// How many intervals in a row show that the source sent less often for a time. Lost readings leave long intervals too,
+    /// but so many of one length in a row hardly ever.
+    /// </summary>
+    private const int SlowerRunIntervals = 8;
+
+    /// <summary>How much longer than the shortest the longest interval of such a run is: a poll every five minutes gives four to six.</summary>
+    private const double SlowerRunSpread = 1.5;
+
+    /// <summary>
+    /// Raises <paramref name="minutes"/>, what each reading of a time-ordered series stands for, where the source sent less
+    /// often for a part of a day (<see cref="SlowerRunIntervals"/>): to the median interval of that part.
+    /// </summary>
+    internal static void RaiseSlowerRuns(double[] intervals, double[] minutes)
+    {
+        for (var first = 0; first < intervals.Length;)
+        {
+            var run = new List<double>();
+            var (shortest, longest) = (double.MaxValue, 0.0);
+            var end = first;
+            for (; end < intervals.Length; end++)
+            {
+                var interval = intervals[end];
+                if (interval < MinCadenceEvidenceMinutes)
+                    continue;
+                (shortest, longest) = (Math.Min(shortest, interval), Math.Max(longest, interval));
+                if (interval > MaxCadenceEvidenceMinutes
+                    || interval < minutes[end] * LostReadingIntervals
+                    || longest > shortest * SlowerRunSpread)
+                    break;
+                run.Add(interval);
+            }
+
+            if (run.Count < SlowerRunIntervals)
+            {
+                first++;
+                continue;
+            }
+
+            var sent = SeriesCadenceMinutes(run);
+            for (var i = first; i <= end; i++)
+                minutes[i] = Math.Max(minutes[i], sent);
+            first = end + 1;
+        }
     }
 
     /// <summary>

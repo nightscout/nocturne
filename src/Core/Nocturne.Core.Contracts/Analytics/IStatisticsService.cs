@@ -393,9 +393,8 @@ public interface IStatisticsService
     /// The share of a report period a CGM was delivering readings, from readings a canonical
     /// selection has already reduced to one stream per instant. Each reading covers the time from
     /// it to the next reading of its stream, up to one cadence: its device's catalogue cadence, or
-    /// the usual interval of its source where that is longer, or, for a reading no given device
-    /// claims, the interval its own source shows on that day. Covered time is counted
-    /// once however many readings cover it. Where <paramref name="cgmDevices"/> is given the period
+    /// the interval its source sends at around that time where that is longer, or, for a reading no
+    /// given device claims, the interval its readings show around that time. Covered time is counted once however many readings cover it. Where <paramref name="cgmDevices"/> is given the period
     /// is the union of their windows clipped to the report (sensors worn at once are one stretch of
     /// time), and only covered time inside it counts. Where no devices are given the period is the
     /// report itself, which runs from the first reading to the last where
