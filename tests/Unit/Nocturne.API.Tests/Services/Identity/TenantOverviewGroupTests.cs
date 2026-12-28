@@ -1,3 +1,4 @@
+using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Models.Identity;
 using System.Text.Json;
 using FluentAssertions;
@@ -193,6 +194,7 @@ public class TenantOverviewGroupTests : TenantOverviewDatabases
         services.AddScoped<INocturneDbContextFactory>(sp => new ScopeContextFactory(
             _options, () => sp.GetRequiredService<ITenantAccessor>().TenantId));
         services.AddScoped<IAlertRepository>(sp => new AlertRepository(sp.GetRequiredService<INocturneDbContextFactory>()));
+        services.AddScoped(_ => Mock.Of<ITargetRangeResolver>());
         services.AddScoped(sp =>
         {
             var accessor = sp.GetRequiredService<ITenantAccessor>();

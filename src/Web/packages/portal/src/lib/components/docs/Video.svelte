@@ -62,11 +62,11 @@
     <summary class="cursor-pointer font-semibold">Transcript</summary>
     <div class="mt-3 space-y-3 text-sm">
       <p>{entry.summary}</p>
-      {#each entry.transcript as scene (scene.heading)}
+      {#each entry.transcript as scene, i (i)}
         <div>
           <p class="font-semibold">{scene.heading}</p>
           <ul class="list-disc space-y-1 pl-5">
-            {#each scene.notes as note (note)}
+            {#each scene.notes as note, j (j)}
               <li>{note}</li>
             {/each}
           </ul>

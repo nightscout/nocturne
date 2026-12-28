@@ -13,7 +13,7 @@ namespace Nocturne.Connectors.Core.Tests.Services;
 /// <c>!ConnectorFaults.IsFinalRefusal(...)</c> in its filter, follows a catch in the same
 /// <c>try</c> that takes every final refusal (one of <c>OutboundRefusedException</c> with no filter or
 /// with <c>when (ex.IsFinal)</c>), or records it in its body: <c>TrackIfRefused</c>,
-/// <c>TrackRefusedRequest</c>, <c>RecordSyncError</c> or <c>RecordTypeSyncError</c>.
+/// <c>TrackRefusedRequest</c>, <c>RecordSyncError</c>, <c>RecordStepSyncError</c> or <c>RecordTypeSyncError</c>.
 /// </summary>
 /// <remarks>
 /// A source scan: the offence is the text of a catch clause, which reflection cannot see. It reads a
@@ -36,7 +36,7 @@ public partial class FinalRefusalCatchRuleTests
             + "GetValidTokenAsync rethrows it in the mode that leaves the refusal to its caller"),
         new("CareLinkConnectorService.cs", 2,
             "the catches around the tenant time zone read and the timeline seed send no vendor request"),
-        new("GlookoConnectorService.cs", 13,
+        new("GlookoConnectorService.cs", 14,
             "every vendor request is sent by FetchFromGlookoEndpoint, which records a final refusal before it "
             + "throws; the rest of these catches send no vendor request"),
         new("GoogleHealthSessionStore.cs", 1,
@@ -49,7 +49,7 @@ public partial class FinalRefusalCatchRuleTests
             "the try holds only finds sent through ExecuteWithRetryAsync, which records a final refusal and returns null"),
         new("NightscoutConnectorService.HeldRecords.cs", 2,
             "each try holds only reads sent through ExecuteWithRetryAsync, which records a final refusal and returns null"),
-        new("NightscoutConnectorService.OpenSpans.cs", 2,
+        new("NightscoutConnectorService.OpenSpans.cs", 3,
             "each try holds only reads sent through ExecuteWithRetryAsync, which records a final refusal and returns null"),
         new("NightscoutConnectorService.ClosedSpans.cs", 1,
             "the try holds only reads sent through ExecuteWithRetryAsync, which records a final refusal and returns null"),
@@ -70,7 +70,7 @@ public partial class FinalRefusalCatchRuleTests
     [GeneratedRegex(@"ConnectorFaults\.IsSourceFailure\(|CallerCancellation\.IsNot\(")]
     private static partial Regex FilterTakesEveryFailure();
 
-    [GeneratedRegex(@"\b(?:TrackIfRefused|TrackRefusedRequest|RecordSyncError|RecordTypeSyncError)\(")]
+    [GeneratedRegex(@"\b(?:TrackIfRefused|TrackRefusedRequest|RecordSyncError|RecordStepSyncError|RecordTypeSyncError)\(")]
     private static partial Regex BodyRecordsTheRefusal();
 
     [GeneratedRegex(@"\bis\s+(?!not\b)[^&|;]*\bHttpRequestException\b")]

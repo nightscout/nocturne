@@ -207,6 +207,33 @@ public class HistoryClampedMoveIntegrationTests(ApiIntegrationTestFixture fixtur
         (await ColumnAsync<DateTime>(string.Format(CultureInfo.InvariantCulture, StoredTime, "uploader_snapshots"), added)).Should().ContainSingle();
     }
 
+    [Fact]
+    public async Task A_v3_batch_of_statuses_answers_the_one_that_would_move_a_hidden_one_as_refused()
+    {
+        var (hidden, added) = (NewId(), NewId());
+        object Status(string id, DateTime when) => new
+        {
+            identifier = id,
+            app = "it",
+            device = "move-test",
+            date = new DateTimeOffset(when).ToUnixTimeMilliseconds(),
+            uploader = new { battery = 80 },
+        };
+        (await AuthenticatedClient.PostAsJsonAsync("/api/v3/devicestatus", Status(hidden, DaysAgo(3))))
+            .StatusCode.Should().Be(HttpStatusCode.Created);
+        using var clamped = await CreateHistoryClampedClientAsync("Clamped Uploader");
+        var recent = DateTime.UtcNow.AddHours(-1);
+
+        var response = await clamped.PostAsJsonAsync("/api/v3/devicestatus", new[] { Status(hidden, recent), Status(added, recent) });
+
+        response.StatusCode.Should().Be(HttpStatusCode.Created);
+        var answered = JsonNode.Parse(await response.Content.ReadAsStringAsync())!["result"]!.AsArray();
+        answered.Should().HaveCount(2);
+        answered[0]!["nocturneError"].Should().NotBeNull("the status of the hidden one was not stored");
+        answered[1]!["identifier"]!.GetValue<string>().Should().Be(added);
+        answered[1]!["nocturneError"].Should().BeNull();
+    }
+
     /// <summary>
     /// The override the clamp hides runs into the window once the override that ended it goes. The credential
     /// then reads it, but not its source: not from a read, and not by adding a dose under its id, which would take the

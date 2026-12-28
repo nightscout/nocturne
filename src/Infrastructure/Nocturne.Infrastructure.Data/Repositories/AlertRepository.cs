@@ -154,7 +154,7 @@ public class AlertRepository : IAlertRepository
     }
 
     /// <inheritdoc/>
-    public virtual async Task<IReadOnlyList<Guid>> GetUnacknowledgedExcursionIdsAsync(
+    public virtual async Task<IReadOnlyList<Guid>> GetOpenExcursionIdsAsync(
         string managedBy, CancellationToken ct)
     {
         await using var context = await _contexts.CreateAsync(ct);
@@ -162,7 +162,7 @@ public class AlertRepository : IAlertRepository
         return await context.AlertExcursions
             .AsNoTracking()
             .OfCondition(includeTest: true)
-            .Where(e => e.EndedAt == null && e.AcknowledgedAt == null)
+            .Where(e => e.EndedAt == null)
             .Join(
                 context.AlertRules.Where(r => r.ManagedBy == managedBy),
                 e => e.AlertRuleId,
@@ -349,8 +349,9 @@ public class AlertRepository : IAlertRepository
                 return (QuietEnd.Lost, null);
             if (at is null)
             {
-                await MarkNeverSentAsync(
-                    context, context.AlertInstances.OfCondition(includeTest: true).Where(i => i.Id == instanceId), mutedBy, token);
+                await HoldAsync(
+                    context.AlertInstances.OfCondition(includeTest: true).Where(i => i.Id == instanceId),
+                    mutedBy, level, AlertRenotifyCauses.SnoozeLapse, token);
                 return (QuietEnd.Ended, null);
             }
 
@@ -662,7 +663,10 @@ public class AlertRepository : IAlertRepository
                 if (await excursion.Where(AwaitsItsSend)
                         .ExecuteUpdateAsync(s => s.SetProperty(e => e.EndedAt, e => e.EndedAt), token) == 0
                     || await MutedInstances(context).Where(i => i.Id == alert.InstanceId)
-                        .ExecuteUpdateAsync(s => s.SetProperty(i => i.SuppressionReason, (string?)null), token) == 0)
+                        .ExecuteUpdateAsync(s => s
+                            .SetProperty(i => i.SuppressionReason, (string?)null)
+                            .SetProperty(i => i.RenotifiedAt, i =>
+                                context.AlertDeliveries.Any(d => d.AlertInstanceId == i.Id) ? owedAt : i.RenotifiedAt), token) == 0)
                     return false;
 
                 await excursion.ExecuteUpdateAsync(s => s
@@ -757,10 +761,9 @@ public class AlertRepository : IAlertRepository
             await context.SaveChangesAsync(token);
             if (at is null)
             {
-                await MarkNeverSentAsync(
-                    context,
+                await HoldAsync(
                     context.AlertInstances.OfCondition().Where(i => i.AlertExcursionId == excursionId && i.ResolvedAt == null),
-                    mutedBy, token);
+                    mutedBy, level, AlertRenotifyCauses.Release, token);
                 return QuietEnd.Ended;
             }
 
@@ -850,45 +853,67 @@ public class AlertRepository : IAlertRepository
     }
 
     /// <inheritdoc/>
-    public virtual async Task<int> FailUnreportedDeliveriesAsync(
-        IReadOnlyCollection<ChannelType> channelTypes, DateTime createdBefore, string error, CancellationToken ct)
-    {
-        await using var context = await _contexts.CreateAsync(ct);
-
-        return await context.AlertDeliveries
-            .Where(d => d.Status == "pending"
-                        && d.CreatedAt < createdBefore
-                        && channelTypes.Contains(d.ChannelType))
-            .ExecuteUpdateAsync(s => s
-                .SetProperty(d => d.Status, "failed")
-                .SetProperty(d => d.RetryCount, d => d.RetryCount + 1)
-                .SetProperty(d => d.LastError, error), ct);
-    }
-
-    /// <inheritdoc/>
-    public virtual async Task<IReadOnlyList<RelaySendOwingFallback>> GetRelaySendsOwingFallbackAsync(
-        DateTime pendingBefore, DateTime since, string unreportedError, CancellationToken ct)
+    public virtual async Task<IReadOnlyList<Guid>> GetUnreportedDeliveriesAsync(
+        IReadOnlyCollection<ChannelType> channelTypes, DateTime handedOverBefore, CancellationToken ct)
     {
         await using var context = await _contexts.CreateAsync(ct);
 
         return await context.AlertDeliveries
             .AsNoTracking()
-            .Where(d => d.ViaRelay && !d.IsTest && d.FallbackForDeliveryId == null && d.CreatedAt >= since
+            .Where(d => d.Status == "pending"
+                        && (d.DispatchedAt ?? d.CreatedAt) < handedOverBefore
+                        && channelTypes.Contains(d.ChannelType))
+            .OrderBy(d => d.CreatedAt)
+            .Select(d => d.Id)
+            .ToListAsync(ct);
+    }
+
+    /// <inheritdoc/>
+    public virtual async Task<IReadOnlyList<DueChatRetry>> GetDueChatRetriesAsync(DateTime now, CancellationToken ct)
+    {
+        await using var context = await _contexts.CreateAsync(ct);
+
+        return await context.AlertDeliveries
+            .AsNoTracking()
+            .Where(d => d.RetryAt != null && d.RetryAt <= now && d.Status == "failed"
+                        && d.AlertInstance!.AlertExcursion!.HysteresisStartedAt == null)
+            .OrderBy(d => d.RetryAt)
+            .Select(d => new DueChatRetry(
+                d.Id,
+                d.AlertInstance!.AlertExcursion!.AlertRule!.Severity,
+                d.AlertInstance!.AlertExcursion!.AlertRule!.AllowThroughDnd,
+                d.AlertInstance!.AlertExcursion!.AlertRule!.ScopeClass))
+            .ToListAsync(ct);
+    }
+
+    /// <inheritdoc/>
+    public virtual async Task<IReadOnlyList<SendOwingFallback>> GetSendsOwingFallbackAsync(
+        IReadOnlyCollection<ChannelType> channelTypes, DateTime pendingBefore, DateTime since, CancellationToken ct)
+    {
+        await using var context = await _contexts.CreateAsync(ct);
+
+        return await context.AlertDeliveries
+            .AsNoTracking()
+            .Where(d => channelTypes.Contains(d.ChannelType) && !d.IsTest && d.FallbackForDeliveryId == null && d.CreatedAt >= since
                         && ((d.Status == "pending" && d.CreatedAt <= pendingBefore)
-                            || (d.Status == "failed" && (d.FallbackReason != null || d.LastError == unreportedError)))
+                            || (d.Status == "failed" && d.FallbackReason != null))
                         && d.AlertInstance!.ResolvedAt == null
-                        && d.AlertInstance!.AlertExcursion!.AcknowledgedAt == null
+                        && (d.AlertInstance!.AlertExcursion!.AcknowledgedAt == null
+                            || d.AlertInstance!.AlertExcursion!.AcknowledgedBy == AlertExcursion.AutoAcknowledgedBy)
                         && !context.AlertDeliveries.Any(f => f.AlertInstanceId == d.AlertInstanceId
                                                              && f.FallbackForDeliveryId != null
                                                              && f.CreatedAt >= d.CreatedAt))
             .OrderBy(d => d.CreatedAt)
-            .Select(d => new RelaySendOwingFallback(
+            .Select(d => new SendOwingFallback(
                 d.Id,
                 d.CreatedAt,
                 d.Status == "pending",
                 d.FallbackReason,
                 d.AlertInstance!.AlertExcursion!.AlertRule!.Severity,
-                d.AlertInstance!.AlertExcursion!.AlertRule!.ScopeClass))
+                new RuleScope(
+                    d.AlertInstance!.AlertExcursion!.AlertRule!.ScopeClass,
+                    d.AlertInstance!.AlertExcursion!.AlertRule!.ConditionType,
+                    d.AlertInstance!.AlertExcursion!.AlertRule!.ConditionParams)))
             .ToListAsync(ct);
     }
 
@@ -1043,39 +1068,45 @@ public class AlertRepository : IAlertRepository
     }
 
     /// <inheritdoc/>
-    public virtual async Task MarkInstanceSuppressedAsync(
+    public virtual async Task<bool> MarkInstanceSuppressedAsync(
         Guid instanceId, string reason, CancellationToken ct)
     {
         await using var context = await _contexts.CreateAsync(ct);
 
         var instance = await context.AlertInstances
             .FirstOrDefaultAsync(i => i.Id == instanceId, ct);
-        if (instance is null) return;
+        if (instance is null) return false;
 
         // Idempotency: if a suppression reason is already stamped, leave it alone — a
         // second source (e.g. a future quiet-hours bypass code path) shouldn't clobber
         // the original. First writer wins.
-        if (instance.SuppressionReason is not null) return;
+        if (instance.SuppressionReason is not null) return false;
 
-        if (await context.AlertDeliveries.AnyAsync(d => d.AlertInstanceId == instanceId, ct)) return;
+        if (await context.AlertDeliveries.AnyAsync(
+                d => d.AlertInstanceId == instanceId
+                     && (instance.RenotifiedAt == null || d.CreatedAt >= instance.RenotifiedAt), ct)) return false;
 
         instance.SuppressionReason = reason;
         // Suppression closes the active dispatch path. Keep the row around with
         // status="triggered" so Acknowledge / Resolve still work normally.
         await context.SaveChangesAsync(ct);
+        return true;
     }
 
     /// <summary>
-    /// Marks those of <paramref name="instances"/> that no channel has had with <paramref name="reason"/>,
-    /// under the rule of <see cref="MarkInstanceSuppressedAsync"/>; nothing without one.
+    /// Marks <paramref name="instances"/>, whose quiet just ended, with the Do Not Disturb
+    /// <paramref name="reason"/> that holds their send back, and keeps the level and cause it would have had
+    /// for <see cref="OweMutedOpeningAsync"/>; nothing without a reason.
     /// </summary>
-    private static async Task MarkNeverSentAsync(
-        NocturneDbContext context, IQueryable<AlertInstanceEntity> instances, string? reason, CancellationToken ct)
+    private static async Task HoldAsync(
+        IQueryable<AlertInstanceEntity> instances, string? reason, int level, string cause, CancellationToken ct)
     {
         if (reason is not null)
             await instances
-                .Where(i => i.SuppressionReason == null && !context.AlertDeliveries.Any(d => d.AlertInstanceId == i.Id))
-                .ExecuteUpdateAsync(s => s.SetProperty(i => i.SuppressionReason, reason), ct);
+                .ExecuteUpdateAsync(s => s
+                    .SetProperty(i => i.SuppressionReason, i => i.SuppressionReason ?? reason)
+                    .SetProperty(i => i.RenotifyLevel, level)
+                    .SetProperty(i => i.RenotifyCause, cause), ct);
     }
 
     private const int NoticeLockClass = 0x4E55_4E56;
@@ -1163,7 +1194,17 @@ public class AlertRepository : IAlertRepository
                 return null;
 
             if (await standing(context, token) is { } current)
-                return current;
+            {
+                if (current is not { Dispatched: false, OpenedOwedAt: null })
+                    return current;
+
+                // Settled without a send, so its send is owed from now: one that stops part-way is then finished.
+                await context.AlertExcursions
+                    .StandingNotices()
+                    .Where(e => e.Id == current.ExcursionId)
+                    .ExecuteUpdateAsync(s => s.SetProperty(e => e.OpenedOwedAt, at), token);
+                return current with { OpenedOwedAt = at };
+            }
 
             var excursion = new AlertExcursionEntity
             {
@@ -1244,7 +1285,7 @@ public class AlertRepository : IAlertRepository
                 InstanceId = i.Id,
                 AlertRuleId = i.AlertExcursion!.AlertRuleId,
                 Dispatched = i.AlertExcursion.OpenedOwedAt == null
-                             && (i.SuppressionReason != null || context.AlertDeliveries.Any(d => d.AlertInstanceId == i.Id)),
+                             && context.AlertDeliveries.Any(d => d.AlertInstanceId == i.Id),
                 OpenedOwedAt = i.AlertExcursion.OpenedOwedAt,
                 StartedAt = i.AlertExcursion.StartedAt,
                 HeldSince = i.AlertExcursion.HeldSince,
@@ -1290,6 +1331,68 @@ public class AlertRepository : IAlertRepository
             .Where(s => s.HeldSince != null)
             .Select(s => new HeldRuleState(s.AlertRuleId, s.HeldSince!.Value, s.UpdatedAt, s.HeldFacts, s.State))
             .ToListAsync(ct);
+    }
+
+    /// <inheritdoc/>
+    public virtual async Task<ILookup<Guid, AlertHoldBack>> GetHoldBacksAsync(CancellationToken ct)
+    {
+        await using var context = await _contexts.CreateAsync(ct);
+
+        var open = await context.AlertHoldBacks
+            .AsNoTracking()
+            .Where(h => h.EndedAt == null)
+            .OrderBy(h => h.StartedAt)
+            .ThenBy(h => h.Id)
+            .Select(h => new
+            {
+                h.AlertRuleId,
+                HoldBack = new AlertHoldBack(
+                    h.HeldBackById,
+                    context.AlertRules.Where(r => r.Id == h.HeldBackById).Select(r => r.Name).FirstOrDefault()
+                        ?? h.HeldBackByName,
+                    h.StartedAt),
+            })
+            .ToListAsync(ct);
+        return open.ToLookup(h => h.AlertRuleId, h => h.HoldBack);
+    }
+
+    /// <inheritdoc/>
+    public virtual async Task<(IReadOnlyList<AlertHoldBackPeriod> Items, int TotalCount)> GetHoldBackPeriodsAsync(
+        Guid? ruleId, int skip, int take, CancellationToken ct)
+    {
+        await using var context = await _contexts.CreateAsync(ct);
+
+        var periods = context.AlertHoldBacks.AsNoTracking();
+        if (ruleId is { } rule)
+            periods = periods.Where(h => h.AlertRuleId == rule);
+
+        var totalCount = await periods.CountAsync(ct);
+        var items = await periods
+            .OrderByDescending(h => h.StartedAt)
+            .ThenByDescending(h => h.Id)
+            .Skip(skip)
+            .Take(take)
+            .Select(h => new AlertHoldBackPeriod(
+                h.Id,
+                h.AlertRuleId,
+                h.AlertRule!.Name,
+                h.HeldBackById,
+                context.AlertRules.Where(r => r.Id == h.HeldBackById).Select(r => r.Name).FirstOrDefault()
+                    ?? h.HeldBackByName,
+                h.StartedAt,
+                h.EndedAt))
+            .ToListAsync(ct);
+        return (items, totalCount);
+    }
+
+    /// <inheritdoc/>
+    public virtual async Task EndHoldBacksAsync(IReadOnlyCollection<Guid> ruleIds, DateTime at, CancellationToken ct)
+    {
+        await using var context = await _contexts.CreateAsync(ct);
+
+        await context.AlertHoldBacks
+            .Where(h => h.EndedAt == null && ruleIds.Contains(h.AlertRuleId))
+            .ExecuteUpdateAsync(s => s.SetProperty(h => h.EndedAt, at), ct);
     }
 
     /// <inheritdoc/>
@@ -1357,9 +1460,15 @@ public class AlertRepository : IAlertRepository
                 e.AlertRuleId,
                 e.StartedAt,
                 e.AcknowledgedAt,
+                e.AcknowledgedBy,
                 UnacknowledgedSince = context.AlertExcursionEvents
                     .Where(v => v.AlertExcursionId == e.Id && v.Kind == AlertExcursionEventKind.Acknowledged)
                     .Max(v => v.EndedAt),
+                DeliveredAt = context.AlertDeliveries
+                    .Where(d => d.AlertInstance!.AlertExcursionId == e.Id
+                                && !d.IsTest && d.Status == "delivered"
+                                && ChannelDestinations.OutsideApp.Contains(d.ChannelType))
+                    .Min(d => d.DeliveredAt),
             })
             .ToListAsync(ct);
 
@@ -1371,10 +1480,13 @@ public class AlertRepository : IAlertRepository
             if (!dict.TryGetValue(row.AlertRuleId, out var existing) || row.StartedAt < existing.TriggeredAt)
             {
                 dict[row.AlertRuleId] = new ActiveAlertSnapshot(
-                    "firing", row.StartedAt, row.AcknowledgedAt, row.UnacknowledgedSince);
+                    "firing", row.StartedAt, row.AcknowledgedAt, row.UnacknowledgedSince,
+                    Earlier(row.DeliveredAt, row.AcknowledgedBy == AlertExcursion.AutoAcknowledgedBy ? null : row.AcknowledgedAt));
             }
         }
 
         return dict;
     }
+
+    private static DateTime? Earlier(DateTime? a, DateTime? b) => a < b || b is null ? a : b;
 }

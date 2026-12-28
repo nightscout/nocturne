@@ -92,13 +92,13 @@ public class V4WriteScopeGatingTests
         public const string TenantSettingsScope = "tenant administration, gated on tenant.settings";
 
         /// <summary>
-        /// The same tenant-administration gate as <see cref="TenantSettingsScope"/>, enforced in the
-        /// handler because the action also admits the CareLink desktop link token, whose scope is
-        /// outside the OAuth vocabulary and resolves to an empty set — no attribute can express it.
+        /// Who may sign in to CareLink, decided in the handler because no attribute can express it: a
+        /// session needs only connectors.readwrite, another credential tenant.settings, and the desktop
+        /// link token holds a scope outside the OAuth vocabulary that resolves to an empty set.
         /// Every controller filed under this must have a test that drives the real handler, which
         /// <see cref="HandlerGuardedControllers_HaveABehaviouralTest"/> asserts.
         /// </summary>
-        public const string ConnectorHandlerGuard = "tenant.settings enforced in the handler";
+        public const string ConnectorHandlerGuard = "connectors.readwrite of a session, or tenant.settings, enforced in the handler";
 
         /// <summary>
         /// POST whose handler computes and returns: a statistic over the values in the request
@@ -183,6 +183,7 @@ public class V4WriteScopeGatingTests
             ["PlatformPolicyController"] = V4ScopeGuardExemptions.PlatformAdminRole,
             ["PeerAdminController"] = V4ScopeGuardExemptions.PlatformAdminRole,
             ["RelayAdminController"] = V4ScopeGuardExemptions.PlatformAdminRole,
+            ["UsageReportAdminController"] = V4ScopeGuardExemptions.PlatformAdminRole,
             ["TenantNotificationsController"] = V4ScopeGuardExemptions.PlatformAdminRole,
 
             ["DeduplicationController"] = NotDataCategory.SuperuserAttribute,
@@ -240,7 +241,6 @@ public class V4WriteScopeGatingTests
             ["CoachMarkController"] = NotDataCategory.PresentationState,
             ["UserPreferencesController"] = NotDataCategory.PresentationState,
 
-            ["AnalyticsController"] = NotDataCategory.TenantOperationalConfig,
             ["AuditController"] = NotDataCategory.TenantOperationalConfig,
             ["TenantSettingsController"] = NotDataCategory.TenantOperationalConfig,
 
@@ -489,6 +489,7 @@ public class V4WriteScopeGatingTests
             // connectors: a connector's configuration and secrets. ConnectorConfigurationScopeTests
             // pins who keeps it.
             ["ConfigurationController"] = Scope.ConnectorsReadWrite,
+            ["ConnectorStatusController"] = Scope.ConnectorsReadWrite,
             ["OuraController"] = Scope.TenantSettings,
 
             // treatments: state_spans is the decomposed form of the legacy treatment events
@@ -582,6 +583,8 @@ public class V4WriteScopeGatingTests
             ["PatientRecordController.UpdateDevice"] = Scope.DevicesReadWrite,
             ["PatientRecordController.DeleteDevice"] = Scope.DevicesReadWrite,
             ["PatientRecordController.ReorderDevices"] = Scope.DevicesReadWrite,
+            ["PatientRecordController.SetPrimaryCgm"] = Scope.DevicesReadWrite,
+            ["PatientRecordController.ClearPrimaryCgm"] = Scope.DevicesReadWrite,
 
             // Accepting a match writes a treatment_foods row keyed by the carb intake — a COB input,
             // the same table NutritionController gates on treatments.readwrite. Dismissing writes
@@ -972,7 +975,7 @@ public class V4WriteScopeGatingTests
     [Fact]
     public void HandlerGuardedControllers_HaveABehaviouralTest()
     {
-        // ConnectorConfigurationScopeTests drives Start and Complete through the real handler.
+        // ConnectorConfigurationScopeTests drives every action through the real handler.
         var covered = new[] { "CareLinkConnectController" };
 
         GateExemptControllers

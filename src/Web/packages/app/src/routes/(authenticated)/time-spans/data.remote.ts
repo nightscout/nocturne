@@ -54,13 +54,13 @@ function clip(
   state: (span: StateSpan) => string | undefined = (span) => span.state
 ): LaneSpan[] {
   return (spans ?? [])
-    .filter((s) => (s.endMills ?? to) > from && (s.startMills ?? 0) < to)
+    .filter((s) => (s.latestEndMills ?? to) > from && (s.startMills ?? 0) < to)
     .map((s, i) => ({
       id: s.id ?? `${s.category}-${s.startMills}-${i}`,
       state: state(s) ?? "",
       category: s.category,
       startMills: Math.max(s.startMills ?? 0, from),
-      endMills: Math.min(s.endMills ?? to, to),
+      endMills: Math.min(s.latestEndMills ?? to, to),
       color: color(s),
     }));
 }

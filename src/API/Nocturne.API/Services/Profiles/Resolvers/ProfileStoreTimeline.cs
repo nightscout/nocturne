@@ -72,9 +72,13 @@ internal sealed class ProfileStoreTimeline
     /// before it recorded, other than the <see cref="TherapySettings.IsDefault"/> row's store it would
     /// read as the newest, and with it other stores. Not read for a document.
     /// </param>
+    /// <param name="FollowsChoice">
+    /// Whether <paramref name="Default"/> moves once another profile is chosen: it is the choice, and not also what
+    /// the document would default to without it.
+    /// </param>
     private sealed record Epoch(
         long StartMills, IReadOnlySet<string> Stores, string Default, string DocumentId,
-        IReadOnlyDictionary<string, string>? Sources, bool Chosen, bool DiffersAsNewest);
+        IReadOnlyDictionary<string, string>? Sources, bool Chosen, bool DiffersAsNewest, bool FollowsChoice);
 
     public static ProfileStoreTimeline From(IReadOnlyList<ProfileStoreRow> rows)
     {
@@ -99,6 +103,7 @@ internal sealed class ProfileStoreTimeline
         var holders = new Dictionary<string, string>(StringComparer.Ordinal);
         var stores = new HashSet<string>(StringComparer.Ordinal);
         string? previous = null;
+        string? unchosen = null;
         var afterLegacy = false;
         for (var i = 0; i < documents.Count; i++)
         {
@@ -113,6 +118,9 @@ internal sealed class ProfileStoreTimeline
             var recorded = fromDocument
                 ? document.Rows.Select(r => r.DocumentDefault).FirstOrDefault(d => d is not null && names.Contains(d))
                 : null;
+            unchosen = i >= lastUploaded ? null
+                : fromDocument ? recorded
+                : unchosen;
             var takesChosen = chosen is not null
                 && (i == documents.Count - 1 || document.Rows.Any(r => r.IsDefault) || (i > flagged && i >= lastUploaded));
             var defaultStore = takesChosen
@@ -167,7 +175,8 @@ internal sealed class ProfileStoreTimeline
             var differsAsNewest = afterLegacy && chosen is not null
                 && !string.Equals(defaultStore, chosen, StringComparison.Ordinal);
             epochs[i] = new Epoch(
-                document.Start.ToMills(), stores, defaultStore, document.Id, sources, takesChosen, differsAsNewest);
+                document.Start.ToMills(), stores, defaultStore, document.Id, sources, takesChosen, differsAsNewest,
+                !string.Equals(defaultStore, unchosen, StringComparison.Ordinal));
             positions[document.Id] = i;
             previous = defaultStore;
         }
@@ -313,14 +322,24 @@ internal sealed class ProfileStoreTimeline
     /// <summary>Every store a stored row holds, at any time.</summary>
     public IReadOnlySet<string> Names { get; }
 
-    /// <summary>
-    /// The default of the newest document when that document starts after <paramref name="timeMills"/>, and
-    /// when it starts; else null. It is the one later default that choosing another default profile moves.
-    /// </summary>
-    public (string Store, long StartMills)? NewestDefaultAfter(long timeMills) =>
-        _epochs.Length > 0 && _epochs[^1] is var newest && newest.StartMills > timeMills
-            ? (newest.Default, newest.StartMills)
-            : null;
+    /// <summary>The default of a document that starts later.</summary>
+    /// <param name="Store">The store it defaults to.</param>
+    /// <param name="StartMills">When it takes over.</param>
+    /// <param name="EndMills">When the next document takes over; null for the newest.</param>
+    /// <param name="FollowsChoice">Whether choosing another default profile moves it.</param>
+    public readonly record struct LaterDefault(string Store, long StartMills, long? EndMills, bool FollowsChoice);
+
+    /// <summary>The default of each document that starts after <paramref name="timeMills"/> and is in force for some time, in order.</summary>
+    public IEnumerable<LaterDefault> DefaultsAfter(long timeMills)
+    {
+        for (var i = 0; i < _epochs.Length; i++)
+        {
+            var epoch = _epochs[i];
+            var end = i + 1 < _epochs.Length ? _epochs[i + 1].StartMills : (long?)null;
+            if (epoch.StartMills > timeMills && end != epoch.StartMills)
+                yield return new LaterDefault(epoch.Default, epoch.StartMills, end, epoch.FollowsChoice);
+        }
+    }
 
     /// <summary>
     /// Whether a document uploaded by <paramref name="timeMills"/> holds <paramref name="store"/>: before

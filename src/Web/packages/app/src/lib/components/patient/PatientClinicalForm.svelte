@@ -206,7 +206,7 @@
           <Input
             {...field}
             type="number"
-            step="0.1"
+            step="any"
             min="0"
             bind:value={clinical.weight.weightKg}
             placeholder="For example, 70"

@@ -45,7 +45,8 @@ function literal(value: string): string {
   return `'${value.replace(/[\\'"&<>]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`)}'`;
 }
 
-/** mdsvex writes a highlighted code block as one `{@html `...`}` template literal. */
+/** Code is one template literal: `{@html `...`}` from mdsvex, or a component's `code={`...`}`. */
+const TEMPLATE_OPEN = /\{(?:@html )?`/;
 const inTemplate = (expression: string) => `\${${expression}}`;
 const inMarkup = (expression: string) => `{${expression}}`;
 
@@ -125,7 +126,7 @@ export function rehypeReaderSite(options: RehypeReaderSiteOptions) {
           !/^\s*<(script|style)\b/.test(value) &&
           (value.includes(placeholder) || value.includes(patternPlaceholder))
         ) {
-          child.value = swap(value, value.includes("{@html `") ? inTemplate : inMarkup);
+          child.value = swap(value, TEMPLATE_OPEN.test(value) ? inTemplate : inMarkup);
           used = true;
         } else {
           visit(child);

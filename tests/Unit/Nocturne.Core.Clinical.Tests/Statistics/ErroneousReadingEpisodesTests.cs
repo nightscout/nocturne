@@ -34,8 +34,9 @@ public class ErroneousReadingEpisodesTests
         IEnumerable<StateSpan>? spans = null,
         IEnumerable<Note>? notes = null,
         IEnumerable<ErroneousEpisodeMeterReading>? meters = null,
-        TimeZoneInfo? zone = null) =>
-        ErroneousReadingEpisodes.Build(From, To, readings, spans ?? [], notes ?? [], meters ?? [], zone);
+        TimeZoneInfo? zone = null,
+        long? now = null) =>
+        ErroneousReadingEpisodes.Build(From, To, readings, spans ?? [], notes ?? [], meters ?? [], zone, now);
 
     private static List<ErroneousReadingEpisode> Episodes(ErroneousReadingsReport report) =>
         [.. report.Days.SelectMany(d => d.Episodes)];
@@ -214,6 +215,28 @@ public class ErroneousReadingEpisodesTests
 
         report.Summary.Marks.Should().Be(4);
         report.Summary.MarkedMinutes.Should().Be(120, "60 to 150 and 200 to 230");
+    }
+
+    [Theory]
+    [InlineData(90, 30)]
+    [InlineData(48 * 60, 23 * 60)]
+    [InlineData(30, 0)]
+    public void A_mark_with_no_end_counts_up_to_now_or_to_the_end_of_the_window(int nowMinute, double counted)
+    {
+        var open = new StateSpan
+        {
+            Id = "open",
+            Category = StateSpanCategory.DataExclusion,
+            State = nameof(DataExclusionState.UserMarked),
+            StartTimestamp = T0.AddMinutes(60),
+        };
+
+        var report = Build(Series(), spans: [open], now: T0.AddMinutes(nowMinute).ToMills());
+
+        var episode = Episodes(report).Should().ContainSingle().Subject;
+        episode.EndMills.Should().BeNull("it has no end to show");
+        episode.ExcludedMinutes.Should().Be(counted);
+        report.Summary.MarkedMinutes.Should().Be(counted);
     }
 
     [Fact]

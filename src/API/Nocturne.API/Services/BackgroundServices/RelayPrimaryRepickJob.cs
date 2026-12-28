@@ -20,7 +20,7 @@ namespace Nocturne.API.Services.BackgroundServices;
 [WriteBackEffect(WriteBackEffect.ChangesSentRowsLocally, "Moves the primary of each stored duplicate group a relay connector's copy leads onto the device's own copy (RepickRelayPrimariesAsync): is_duplicate and the group's primary. It changes no id and no field a client was served; no insulin, carbs, time, duration, rate or identity column.")]
 internal sealed class RelayPrimaryRepickJob : IScheduledJob
 {
-    internal const string JobName = "duplicate-relay-primary-repick-v2";
+    internal const string JobName = "duplicate-relay-primary-repick-v3";
 
     public string Name => JobName;
 

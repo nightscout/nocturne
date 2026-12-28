@@ -159,6 +159,15 @@ public class StateSpanService : IStateSpanService
     }
 
     /// <inheritdoc />
+    public Task WriteRefoldedPumpModeSpansAsync(
+        IReadOnlyList<StateSpan> changed,
+        IReadOnlyList<StateSpan> opened,
+        WriteOrigin origin,
+        PumpFoldSpans spans = PumpFoldSpans.Suspensions,
+        CancellationToken cancellationToken = default)
+        => _repository.WriteRefoldedPumpModeSpansAsync(changed, opened, origin, spans, cancellationToken);
+
+    /// <inheritdoc />
     public async Task<IReadOnlyList<string>> RewriteFromUpstreamAsync(
         string source,
         IReadOnlyList<StateSpan> stateSpans,
@@ -189,7 +198,7 @@ public class StateSpanService : IStateSpanService
         => _repository.GetStateSpansAroundPastClampAsync(category, from, through, followingSources, following, cancellationToken);
 
     /// <inheritdoc />
-    public Task<(DateTime Start, DateTime? End)?> GetResetPumpModeSpanAsync(string key, CancellationToken cancellationToken = default)
+    public Task<(DateTime Start, DateTime? End, bool Expired)?> GetResetPumpModeSpanAsync(string key, CancellationToken cancellationToken = default)
         => _repository.GetResetPumpModeSpanAsync(key, cancellationToken);
 
     /// <inheritdoc />
@@ -242,6 +251,11 @@ public class StateSpanService : IStateSpanService
     public Task<IReadOnlySet<string>> GetDeletedPumpSuspensionsAsync(
         IReadOnlyCollection<string> keys, CancellationToken cancellationToken = default)
         => _repository.GetDeletedPumpSuspensionsAsync(keys, cancellationToken);
+
+    /// <inheritdoc />
+    public Task<IReadOnlyList<RestoredPumpSuspension>> RestoreEditedPumpSuspensionsAsync(
+        IReadOnlyCollection<string> keys, WriteOrigin origin, CancellationToken cancellationToken = default)
+        => _repository.RestoreEditedPumpSuspensionsAsync(keys, origin, cancellationToken);
 
     /// <inheritdoc />
     public Task<bool> IsPumpSuspensionCorrectedAsync(
@@ -336,6 +350,13 @@ public class StateSpanService : IStateSpanService
         DateTime at,
         CancellationToken cancellationToken = default) =>
         _repository.IsOverrunAtAsync(category, state, at, cancellationToken);
+
+    /// <inheritdoc />
+    public Task<IReadOnlyList<StateSpan>> GetOpenAtAsync(
+        StateSpanCategory category,
+        DateTime at,
+        CancellationToken cancellationToken = default) =>
+        _repository.GetOpenAtAsync(category, at, cancellationToken);
 
     /// <inheritdoc />
     public Task<IReadOnlyList<StateSpan>> GetAllCopiesAsync(

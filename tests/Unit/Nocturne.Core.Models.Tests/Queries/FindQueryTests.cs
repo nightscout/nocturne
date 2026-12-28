@@ -1169,4 +1169,14 @@ public class FindQueryTests
         query.FromMills.Should().Be(5);
         query.IncludesDeletedWhenNamed.Should().BeFalse();
     }
+
+    [Theory]
+    [InlineData("""{"created_at":{"$in":["2026-01-01T00:00:00Z"]}}""", true)]
+    [InlineData("""{"created_at":{"$in":[1767225600000]}}""", true)]
+    [InlineData("""{"created_at":{"$nin":1767225600000}}""", false)]
+    [InlineData("""{"date":{"$in":["2026-01-01T02:00:00+02:00", 5]}}""", true)]
+    [InlineData("""{"date":{"$in":["2026-01-02T00:00:00Z", 5]}}""", false)]
+    public void AListOnATimeField_ComparesEachValueAsAnInstant(string find, bool matches) =>
+        FindQuery.Parse(find).Matches(JsonSerializer.Deserialize<JsonElement>(
+            """{"created_at":"2026-01-01T00:00:00.000Z","date":1767225600000}""")).Should().Be(matches);
 }

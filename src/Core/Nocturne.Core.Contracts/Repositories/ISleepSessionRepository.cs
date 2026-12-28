@@ -139,7 +139,8 @@ public interface ISleepSessionRepository
     /// <summary>
     /// Soft-deletes the live sessions <paramref name="sourceApp"/> recorded through
     /// <paramref name="source"/> for <paramref name="auditContext"/>, recording one summary row for
-    /// <paramref name="scope"/>. Returns the number deleted.
+    /// <paramref name="scope"/>. A session that a sync had deleted is then erased after the retention time too, and
+    /// may still be imported again. Returns the number of live sessions deleted.
     /// </summary>
     Task<int> DeleteSourceAppAsync(
         SleepSource source, string sourceApp, IAuditContext auditContext, string scope,

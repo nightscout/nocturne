@@ -59,6 +59,7 @@ vi.mock("#lib/stores/appearance-store.svelte.js", async (importOriginal) => ({
 }));
 
 import {
+  AlertsProblemCause,
   MissingTherapySetting,
   SetupHubItemKey,
   SetupHubItemState,
@@ -121,6 +122,35 @@ describe("SetupHub", () => {
     await expect.element(setAside).not.toHaveAttribute("data-mark-shown");
 
     await expect.element(page.getByTestId("hub-item-about")).toHaveAttribute("data-state", "Open");
+  });
+
+  it("says of alerts that were set up that they are not sent, and why", async () => {
+    const stored = hubWith(6);
+    hub.status = {
+      ...stored,
+      items: stored.items?.map((item) =>
+        item.key === SetupHubItemKey.Alerts
+          ? {
+              ...item,
+              state: SetupHubItemState.Open,
+              canSetAside: false,
+              alertsProblem: {
+                cause: AlertsProblemCause.NoRecipient,
+                notSent: true,
+                ruleName: "Urgent low",
+              },
+            }
+          : item
+      ),
+    };
+    await render(SetupHub);
+
+    const row = page.getByTestId("hub-item-alerts");
+    await expect.element(row.getByText("Not sending")).toBeVisible();
+    await expect
+      .element(row.getByTestId("alerts-problem"))
+      .toMatchTextContent(/Urgent low: The channel has no recipient\./);
+    expect(row.getByText("Done").elements()).toHaveLength(0);
   });
 
   it("lists each missing therapy setting and where it is not known without it", async () => {

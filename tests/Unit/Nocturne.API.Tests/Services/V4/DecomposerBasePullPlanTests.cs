@@ -81,6 +81,14 @@ public class DecomposerBasePullPlanTests
         /// <summary>What write-back sent of the record.</summary>
         public string Sent { get; set; } = "sent";
 
+        /// <summary>What else the source holds, for a plan that asks it.</summary>
+        public Entry[]? Upstream { get; set; }
+
+        /// <summary>The names the source was asked about.</summary>
+        public List<string> AskedAbout { get; } = [];
+
+        private static readonly StoredAt Row = new(Guid.Parse(Uuid), new DateTime(2026, 5, 28, 0, 0, 0, DateTimeKind.Utc));
+
         public void Take(string id) => _legacyId = id;
 
         private KeyedTable Table => new(
@@ -91,7 +99,7 @@ public class DecomposerBasePullPlanTests
                     : []),
                 PulledOnly: false, TakesUuids: true)],
             (ids, _, _) => Task.FromResult(_legacyId is null
-                ? ids.Where(otherNames.Contains).Select(id => new UnkeyedOwnId(id, WriteBackMaySend: true, "own-source", Sent))
+                ? ids.Where(otherNames.Contains).Select(id => new UnkeyedOwnId(id, WriteBackMaySend: true, "own-source", Sent, Row: Row))
                 : []),
             (ids, _) =>
             {
@@ -104,14 +112,20 @@ public class DecomposerBasePullPlanTests
             },
             (_, _) => Task.FromResult(0),
             (ids, _, _) => Task.FromResult<IEnumerable<WriteBackSendable>>(
-                [.. ids.Where(id => id == _legacyId).Select(id => new WriteBackSendable(id, "own-source", Sent))]));
+                [.. ids.Where(id => id == _legacyId).Select(id => new WriteBackSendable(id, "own-source", Sent, Row: Row))]));
 
         public async Task<List<(string? Id, PulledCopy Copy)>> PullAsync(bool sentCoerced, params Entry[] documents)
         {
             Task<Dictionary<Entry, PlannedIdentity>> PlanAsync(IEnumerable<Entry> planned) => PlanStoredIdentitiesAsync(
                 planned, [Table], CancellationToken.None,
                 sentCopy: (document, stored) => document.Notes == stored,
-                sentUnder: sentCoerced ? MongoObjectId.Coerce : null);
+                sentUnder: sentCoerced ? MongoObjectId.Coerce : null,
+                isOutdated: Upstream is null ? null : (_, name) =>
+                {
+                    AskedAbout.Add(name.Name);
+                    name.Row.Should().Be(Row);
+                    return Task.FromResult(Upstream.Any(name.Outranks));
+                });
 
             using var pull = NightscoutPull.Begin();
             var pointed = await ApplyStoredIdentitiesAsync(await PlanAsync(documents), [Table], PlanAsync, CancellationToken.None);
@@ -162,6 +176,44 @@ public class DecomposerBasePullPlanTests
                     "{0}, {1} beside {2}", because, currentSays, oldSays);
             }
         }
+    }
+
+    /// <summary>
+    /// The current copy is on another page, or outside what the pull reads. A document under an older name is then an edit
+    /// only when the source holds no copy that outranks it.
+    /// </summary>
+    [Theory]
+    [InlineData("the uuid, with the prefix elsewhere", null, Uuid, null, Prefix, null, PulledCopy.Echo)]
+    [InlineData("the uuid by the identifier", null, Minted, Uuid, Minted, Prefix, PulledCopy.Echo)]
+    [InlineData("the uuid by the identifier, in capitals elsewhere", null, Minted, Uuid, "other", "0198C2A4-1F3B-7C2D-9E55-6A1B2C3D4E5F", PulledCopy.UpstreamEdit)]
+    [InlineData("the uuid, which an earlier pull gave the record", Uuid, Uuid, null, Prefix, null, PulledCopy.Echo)]
+    [InlineData("the uuid of a record with an uploader's id", LegacyId, Minted, Uuid, Minted, Prefix, PulledCopy.Echo)]
+    [InlineData("the prefix of a record with an uploader's id", LegacyId, Minted, Prefix, Minted, Uuid, PulledCopy.UpstreamEdit)]
+    [InlineData("the only copy", null, Uuid, null, Minted, "of-another-record", PulledCopy.UpstreamEdit)]
+    public async Task AnOlderCopyReadAlone_IsAnEditOnlyWhenTheSourceHoldsNoCurrentOne(
+        string because, string? legacyId, string id, string? identifier, string elsewhereId, string? elsewhereIdentifier, PulledCopy copy)
+    {
+        var old = Document(id, identifier, "old");
+        var record = new OneRecord(legacyId, Prefix, Uuid) { Upstream = [old, Document(elsewhereId, elsewhereIdentifier, "sent")] };
+
+        var pulled = await record.PullAsync(sentCoerced: true, Document(id, identifier, "old"));
+
+        pulled.Single().Copy.Should().Be(copy, because);
+        record.AskedAbout.Should().Equal(identifier ?? id);
+    }
+
+    /// <summary>Nothing is asked about the current copy, an echo, or the document an uploader keeps under its own id.</summary>
+    [Theory]
+    [InlineData(null, Prefix, null, "edited", PulledCopy.UpstreamEdit)]
+    [InlineData(null, Uuid, null, "sent", PulledCopy.Echo)]
+    [InlineData("0198c2a4-1f3b-7c2d-9e55-ffffffffffff", "0198c2a4-1f3b-7c2d-9e55-ffffffffffff", null, "edited", PulledCopy.UpstreamEdit)]
+    public async Task ACopyThatIsNoOlderEdit_CostsNoQuestion(string? legacyId, string id, string? identifier, string says, PulledCopy copy)
+    {
+        var record = new OneRecord(legacyId, Prefix, Uuid) { Upstream = [] };
+
+        (await record.PullAsync(sentCoerced: true, Document(id, identifier, says))).Single().Copy.Should().Be(copy);
+
+        record.AskedAbout.Should().BeEmpty();
     }
 
     /// <summary>A collection write-back sends under the whole id has its current copy there, and the prefix is the older name.</summary>

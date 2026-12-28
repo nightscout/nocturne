@@ -11,7 +11,7 @@ import {
 } from "@nocturne/api-client";
 import { isTrendBucket } from "./types";
 
-export const ALERT_STATES = ["firing", "unacknowledged", "acknowledged"] as const;
+export const ALERT_STATES = ["firing", "delivered", "unacknowledged", "acknowledged"] as const;
 export type AlertState = (typeof ALERT_STATES)[number];
 
 function unknownValue(value: never): string {
@@ -188,6 +188,8 @@ export function alertStateLabel(state: string): string {
   switch (state) {
     case "firing":
       return "Firing";
+    case "delivered":
+      return "Delivered";
     case "unacknowledged":
       return "Unacknowledged";
     case "acknowledged":

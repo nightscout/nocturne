@@ -25,7 +25,10 @@ public class DataHubRetroWindowTests
     private sealed record DeviceStatusRead(FindQuery Find, int Count, int Skip, bool Descending);
 
     private static async Task<(string? EntriesFind, string? TreatmentsFind, DeviceStatusRead? DeviceStatuses)>
-        LoadRetroAsync(long loadedMills, params string[] scopes)
+        LoadRetroAsync(long loadedMills, params string[] scopes) => await LoadRetroAsync(loadedMills, [], scopes);
+
+    private static async Task<(string? EntriesFind, string? TreatmentsFind, DeviceStatusRead? DeviceStatuses)>
+        LoadRetroAsync(long loadedMills, DeviceStatus[] stored, string[] scopes)
     {
         string? entriesFind = null;
         string? treatmentsFind = null;
@@ -50,7 +53,7 @@ public class DataHubRetroWindowTests
                 It.IsAny<bool>(), It.IsAny<ReadSortField>()))
             .Callback((FindQuery find, int count, int skip, CancellationToken _, bool descending, ReadSortField _) =>
                 deviceStatusRead = new DeviceStatusRead(find, count, skip, descending))
-            .ReturnsAsync([]);
+            .ReturnsAsync(stored);
 
         var (hub, _) = DataHubTestHarness.CreateHub(
             entryService.Object,
@@ -83,6 +86,16 @@ public class DataHubRetroWindowTests
         deviceStatuses!.Find.FromMills.Should().Be(loadedMills - FortyEightHours);
         deviceStatuses.Find.ToMills.Should().Be(loadedMills - 1);
         deviceStatuses.Skip.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task A_flattened_battery_is_sent_as_the_uploaders()
+    {
+        var status = new DeviceStatus { UploaderBattery = 65 };
+
+        await LoadRetroAsync(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), [status], [Scope.GlucoseRead, Scope.DevicesRead]);
+
+        (status.Uploader?.Battery, status.UploaderBattery).Should().Be((65, null));
     }
 
     [Fact]
@@ -119,5 +132,18 @@ public class DataHubRetroWindowTests
             DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), Scope.GlucoseRead);
 
         deviceStatuses.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(Scope.TreatmentsRead, true, false)]
+    [InlineData(Scope.DevicesRead, false, true)]
+    public async Task Only_the_collections_the_credential_may_read_are_read(string scope, bool treatments, bool devices)
+    {
+        var (entriesFind, treatmentsFind, deviceStatuses) = await LoadRetroAsync(
+            DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), Scope.GlucoseRead, scope);
+
+        entriesFind.Should().NotBeNull();
+        (treatmentsFind is not null).Should().Be(treatments);
+        (deviceStatuses is not null).Should().Be(devices);
     }
 }

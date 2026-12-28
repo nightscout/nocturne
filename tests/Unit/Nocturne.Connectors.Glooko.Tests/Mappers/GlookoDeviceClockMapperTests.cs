@@ -81,6 +81,21 @@ public class GlookoDeviceClockMapperTests
     }
 
     [Fact]
+    public void AnOffsetWithNoZone_IsARealClaim()
+    {
+        GlookoDeviceClockMapper.MapProfileObservation([User(timezone: null, utcOffset: "+10:00")], Connector)
+            .Should().NotBeNull().And.BeEquivalentTo(new { OffsetMinutes = 600 });
+    }
+
+    [Theory]
+    [InlineData("+30:00")]
+    [InlineData("-24:00")]
+    public void AnOffsetNoClockCanHave_AssertsNothing(string utcOffset)
+    {
+        GlookoDeviceClockMapper.MapProfileObservation([User(utcOffset: utcOffset)], Connector).Should().BeNull();
+    }
+
+    [Fact]
     public void ZeroOffsetWithADeclaredZone_IsARealClaim()
     {
         // Iceland runs on UTC year-round; a client-written record with a declared zone makes the
@@ -154,6 +169,17 @@ public class GlookoDeviceClockMapperTests
 
         obs.Should().HaveCount(2);
         obs.Should().OnlyContain(o => o.OffsetMinutes == 120);
+    }
+
+    [Fact]
+    public void ADeletedBolus_IsNoEvidence()
+    {
+        var deleted = new GlookoBolus
+        {
+            PumpTimestamp = "2026-04-10T14:00:00.000Z", SyncTimestamp = "2026-04-10T12:00:00.000Z", SoftDeleted = true,
+        };
+
+        GlookoDeviceClockMapper.MapUploadBatches(Connector, null, [deleted]).Should().BeEmpty();
     }
 
     [Fact]

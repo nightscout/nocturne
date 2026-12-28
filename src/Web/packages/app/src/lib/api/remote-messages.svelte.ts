@@ -64,7 +64,3 @@ export function comparisonNotFound(): string {
 export function comparisonNotRun(): string {
   return "Could not run the test. Try again.";
 }
-
-export function entryNotDeleted(): string {
-  return "Could not delete the entry. Try again.";
-}

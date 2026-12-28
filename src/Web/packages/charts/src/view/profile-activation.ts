@@ -7,8 +7,8 @@ function profileActivationLabel(
   activation: ProfileActivationDto | null | undefined,
   locale: string
 ): string | undefined {
-  if (!activation?.baseProfileName) return undefined;
-  const parts = [activation.baseProfileName];
+  if (!activation?.displayName) return undefined;
+  const parts = [activation.displayName];
   if (activation.percentage != null && activation.percentage !== 100)
     parts.push(formatPercent(activation.percentage, locale, { digits: "typed" }));
   if (activation.timeshiftHours)

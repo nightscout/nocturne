@@ -379,6 +379,18 @@ public class SourceOwnedDataRepository : ISourceOwnedDataReader, ISourceOwnedDat
     }
 
     /// <inheritdoc/>
+    public virtual async Task<ILookup<Type, Guid>> CurrentTreatmentRowsAsync(
+        RecordSelector selector, DateTime since, DateTime now, CancellationToken ct)
+    {
+        await using var db = await _contexts.CreateAsync(ct);
+        await db.HoldConnectionOpenAsync(ct);
+        var rows = new List<(Type Model, Guid Id)>();
+        foreach (var table in PurgedTables.Where(t => LoopRecords.Entities.Contains(t.Entity)))
+            rows.AddRange((await table.CurrentAsync(db, selector, since, now, ct)).Select(id => (table.Model, id)));
+        return rows.ToLookup(row => row.Model, row => row.Id);
+    }
+
+    /// <inheritdoc/>
     public virtual async Task<SourcePurgeResult> SoftDeleteAsync(RecordSelector selector, CancellationToken ct)
     {
         await using var db = await _contexts.CreateAsync(ct);
@@ -436,17 +448,22 @@ public class SourceOwnedDataRepository : ISourceOwnedDataReader, ISourceOwnedDat
     /// of such a span is not deleted with it.
     /// </summary>
     private async Task<int> DeleteSpansAsync(
-        NocturneDbContext db, IQueryable<StateSpanEntity> spans, int ids, string scope, ISet<Guid> reopened, CancellationToken ct) =>
-        ids == 0
-            ? 0
-            : await db.ExecuteInTransactionJudgedByCommitAsync(
-                async token =>
-                {
-                    await db.PlanForEachArrayAsync(ids, token);
-                    return await db.AuditedSoftDeleteAsync(spans, _audit, scope, reopened: reopened, ct: token);
-                },
-                standsWithoutCheck: _ => false,
-                ct: ct);
+        NocturneDbContext db, IQueryable<StateSpanEntity> spans, int ids, string scope, ISet<Guid> reopened, CancellationToken ct)
+    {
+        if (ids == 0)
+            return 0;
+
+        var (count, kept) = await db.ExecuteInTransactionJudgedByCommitAsync(
+            async token =>
+            {
+                await db.PlanForEachArrayAsync(ids, token);
+                return await V4RecordTable<StateSpanEntity>.DeleteMarkingAsync(db, spans, _audit, scope, reopened, token);
+            },
+            standsWithoutCheck: _ => false,
+            ct: ct);
+        await LoopRecords.WithholdCopiesAsync<StateSpanEntity>(db, kept, CancellationToken.None);
+        return count;
+    }
 
     /// <inheritdoc/>
     public virtual async Task AllowReimportAsync(RecordSelector selector, CancellationToken ct)
@@ -462,6 +479,15 @@ public class SourceOwnedDataRepository : ISourceOwnedDataReader, ISourceOwnedDat
             }
 
             await db.AuditedAllowReimportAsync(V4RecordTables.StatusExtrasLeftBy(db, selector), _audit, selector.Scope, ct);
+
+            // The food catalog is no V4 record table, and a purge leaves its foods, but a connector's write
+            // leaves out the ones a person deleted.
+            if (selector is RecordSelector.BySource { Source: var source })
+            {
+                if (await db.AuditedAllowReimportAsync(db.Foods.Where(f => f.ExternalSource == source), _audit, selector.Scope, ct) > 0)
+                    written.Add(typeof(Food));
+                await db.ReleaseAsync<FoodEntity>(selector, ct);
+            }
 
             var overrides = (await db.OverridesOpenedByAsync(selector, includingDeleted: true, ct)).Deleted;
             if (overrides.Length > 0 && await ReleaseOverridesAsync(overrides) > 0)

@@ -8,4 +8,5 @@ namespace Nocturne.Connectors.Core.Models;
 /// <param name="KeepsEarlierVersion">
 /// Whether an earlier version was read whole, which stays in use. Without one there is no basal rate for the program.
 /// </param>
-public sealed record UnreadableBasalProgram(string Name, bool KeepsEarlierVersion);
+/// <param name="IsActive">Whether it is the program the pump runs.</param>
+public sealed record UnreadableBasalProgram(string Name, bool KeepsEarlierVersion, bool IsActive);

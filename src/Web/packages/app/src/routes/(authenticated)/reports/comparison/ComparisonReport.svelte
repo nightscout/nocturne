@@ -12,6 +12,7 @@
   import GlucoseRangeCalendarPicker from "#lib/components/alerts/GlucoseRangeCalendarPicker.svelte";
   import TemplateChart from "#lib/components/reports/TemplateChart.svelte";
   import ExcludedTimeNotice from "#lib/components/reports/ExcludedTimeNotice.svelte";
+  import AidSetupComparison from "#lib/components/aid-setup/AidSetupComparison.svelte";
   import TimeZoneNote from "#lib/components/reports/TimeZoneNote.svelte";
   import { openAsCustomQuery } from "#lib/components/reports/custom/workspace/open-as-custom.js";
   import { useReportMenuLinks } from "#lib/hooks/report-slots.svelte.js";
@@ -19,7 +20,7 @@
   import { setReportPrintMeta } from "#lib/components/reports/print/report-print.svelte.js";
   import { getV4ApiLimits } from "#lib/api/generated/metadatas.generated.remote.js";
   import { TimeZoneUnavailableReason } from "#lib/api/index.js";
-  import { satisfiesAllScopes } from "#lib/authorization/scopes.js";
+  import { canOpenReport, reportViewer } from "#lib/navigation/report-navigation.svelte.js";
   import { formatShortDate } from "#lib/utils/formatting.js";
   import { page } from "$app/state";
   import { resolve } from "$app/paths";
@@ -137,6 +138,13 @@
 
   const committed = $derived.by(readCommitted);
 
+  /** The instants of a period, with the name the member gave it or else its days. */
+  const instantsOf = (period: Periods[Side]) => ({
+    ...reportInstants(period),
+    label: period.label.trim() || rangeDisplay(period.from, period.to),
+  });
+  const named = $derived({ a: instantsOf(committed.a), b: instantsOf(committed.b) });
+
   setReportPrintMeta(() => ({
     period: {
       label: `${committed.a.label} (${rangeDisplay(committed.a.from, committed.a.to)}) vs ${committed.b.label} (${rangeDisplay(committed.b.from, committed.b.to)})`,
@@ -189,9 +197,7 @@
   }
 
   /** The member's builder takes the periods compared here, and their names. */
-  const canOpenAsCustom = $derived(
-    !!page.data.user && satisfiesAllScopes(page.data.effectivePermissions ?? [], ["reports.read"])
-  );
+  const canOpenAsCustom = $derived(canOpenReport("/reports/custom/new", reportViewer(page.data)));
   const openAsCustomHref = $derived(
     resolve("/(authenticated)/reports/custom/new") + openAsCustomQuery("comparison", {}, committed)
   );
@@ -225,12 +231,7 @@
 </script>
 
 <div class="@container space-y-6">
-  <ExcludedTimeNotice
-    periods={[committed.a, committed.b].map((period) => ({
-      ...reportInstants(period),
-      label: period.label.trim() || rangeDisplay(period.from, period.to),
-    }))}
-  />
+  <ExcludedTimeNotice periods={[named.a, named.b]} />
 
   <!-- Period controls — pickers/toggles are print chaff; compared period
        labels + ranges remain visible in the diff strip and TIR cards below. -->
@@ -371,4 +372,6 @@
       </div>
     </Card.Content>
   </Card.Root>
+
+  <AidSetupComparison a={named.a} b={named.b} />
 </div>

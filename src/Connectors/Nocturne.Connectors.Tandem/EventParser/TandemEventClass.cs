@@ -62,6 +62,7 @@ public static class TandemEventClasses
             ["LID_BOLUS_REQUESTED_MSG2"] = TandemEventClass.Bolus,
             ["LID_BOLUS_REQUESTED_MSG3"] = TandemEventClass.Bolus,
             ["LID_BOLUS_COMPLETED"] = TandemEventClass.Bolus,
+            ["LID_BOLEX_ACTIVATED"] = TandemEventClass.Bolus,
             ["LID_BOLEX_COMPLETED"] = TandemEventClass.Bolus,
             ["LID_CARTRIDGE_FILLED"] = TandemEventClass.Cartridge,
             ["LID_CANNULA_FILLED"] = TandemEventClass.Cartridge,

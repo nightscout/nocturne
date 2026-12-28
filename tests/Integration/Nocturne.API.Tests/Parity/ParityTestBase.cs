@@ -33,7 +33,7 @@ public abstract class ParityTestBase : IAsyncLifetime
     /// <summary>
     /// Nightscout client for V1/V2 API (uses api-secret header)
     /// </summary>
-    protected HttpClient NightscoutClient => Fixture.NightscoutClient;
+    protected virtual HttpClient NightscoutClient => Fixture.NightscoutClient;
 
     /// <summary>
     /// Nightscout client for V3 API (uses JWT Bearer token)

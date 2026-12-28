@@ -634,6 +634,11 @@ describe("SocketIOServer.authorizeHandshake", () => {
   });
 });
 
+/** Times inside the data a classic client holds, which a delta is limited to. */
+const EARLIER = Date.now() - 120_000;
+const LATER = EARLIER + 60_000;
+const AHEAD = EARLIER + 86_400_000;
+
 describe("SocketIOServer legacy LoopFollow connection", () => {
   const clients: ClientSocket[] = [];
   const TOKEN = "loopfollow-a1b2c3d4e5f60718";
@@ -772,21 +777,21 @@ describe("SocketIOServer legacy LoopFollow connection", () => {
     const { updates, deltasArrived } = await loopFollow(port, TOKEN);
     relay.handleStorageCreate({
       colName: "entries",
-      doc: { _id: "e2", type: "sgv", sgv: 124, date: 2000 },
+      doc: { _id: "e2", type: "sgv", sgv: 124, date: LATER },
     });
     relay.handleStorageCreate({
       colName: "entries",
-      doc: { _id: "e1", type: "sgv", sgv: 120, date: 1000 },
+      doc: { _id: "e1", type: "sgv", sgv: 120, date: EARLIER },
     });
     relay.handleStorageCreate({
       colName: "glucose",
       recordType: "sensorGlucose",
       doc: { id: "g1" },
     });
-    relay.handleStorageCreate({ colName: "devicestatus", doc: { _id: "d1", mills: 2000 } });
+    relay.handleStorageCreate({ colName: "devicestatus", doc: { _id: "d1", mills: LATER } });
     relay.handleStorageUpdate({
       colName: "treatments",
-      doc: { _id: "t1", eventType: "Carb Correction", mills: 2000 },
+      doc: { _id: "t1", eventType: "Carb Correction", mills: LATER },
     });
     await deltasArrived(3);
 
@@ -794,14 +799,14 @@ describe("SocketIOServer legacy LoopFollow connection", () => {
       {
         delta: true,
         sgvs: [
-          { _id: "e1", type: "sgv", sgv: 120, date: 1000, mills: 1000, mgdl: 120 },
-          { _id: "e2", type: "sgv", sgv: 124, date: 2000, mills: 2000, mgdl: 124 },
+          { _id: "e1", type: "sgv", sgv: 120, date: EARLIER, mills: EARLIER, mgdl: 120 },
+          { _id: "e2", type: "sgv", sgv: 124, date: LATER, mills: LATER, mgdl: 124 },
         ],
       },
-      { delta: true, devicestatus: [{ _id: "d1", mills: 2000 }] },
+      { delta: true, devicestatus: [{ _id: "d1", mills: LATER }] },
       {
         delta: true,
-        treatments: [{ _id: "t1", eventType: "Carb Correction", mills: 2000, action: "update" }],
+        treatments: [{ _id: "t1", eventType: "Carb Correction", mills: LATER, action: "update" }],
       },
     ]);
     await server.stop();
@@ -816,12 +821,12 @@ describe("SocketIOServer legacy LoopFollow connection", () => {
     const { updates, deltasArrived } = await loopFollow(port, TOKEN);
     relay.handleStorageCreate({
       colName: "entries",
-      doc: { _id: "e1", type: "sgv", sgv: 120, date: 1000 },
+      doc: { _id: "e1", type: "sgv", sgv: 120, date: EARLIER },
     });
     relay.handleStorageCreate({
       colName: "entries",
       beyondClockSkew: true,
-      doc: { _id: "e2", type: "sgv", sgv: 124, date: 99999999 },
+      doc: { _id: "e2", type: "sgv", sgv: 124, date: AHEAD },
     });
     await deltasArrived(1);
 
@@ -829,8 +834,8 @@ describe("SocketIOServer legacy LoopFollow connection", () => {
       {
         delta: true,
         sgvs: [
-          { _id: "e1", type: "sgv", sgv: 120, date: 1000, mills: 1000, mgdl: 120 },
-          { _id: "e2", type: "sgv", sgv: 124, date: 99999999, mills: 99999999, mgdl: 124 },
+          { _id: "e1", type: "sgv", sgv: 120, date: EARLIER, mills: EARLIER, mgdl: 120 },
+          { _id: "e2", type: "sgv", sgv: 124, date: AHEAD, mills: AHEAD, mgdl: 124 },
         ],
       },
     ]);
@@ -853,7 +858,7 @@ describe("SocketIOServer legacy LoopFollow connection", () => {
         recordId: "0198c2a4-1f3b-7c2d-9e55-6a1b2c3d4e5f",
         type: "sgv",
         sgv: 120,
-        date: 1000,
+        date: EARLIER,
       },
     });
     await deltasArrived(1);
@@ -861,7 +866,7 @@ describe("SocketIOServer legacy LoopFollow connection", () => {
     expect(updates).toEqual([
       {
         delta: true,
-        sgvs: [{ _id: "e1", type: "sgv", sgv: 120, date: 1000, mills: 1000, mgdl: 120 }],
+        sgvs: [{ _id: "e1", type: "sgv", sgv: 120, date: EARLIER, mills: EARLIER, mgdl: 120 }],
       },
     ]);
     expect(creates).toHaveLength(1);
@@ -895,17 +900,17 @@ describe("SocketIOServer legacy LoopFollow connection", () => {
 
     const { updates, deltasArrived } = await loopFollow(port, TOKEN);
     const relay = new MessageTranslator(server, "rhys");
-    relay.handleDataUpdate([{ _id: "e1", sgv: 120, date: 1000 }]);
+    relay.handleDataUpdate([{ _id: "e1", sgv: 120, date: EARLIER }]);
     relay.handleStorageCreate({
       colName: "entries",
-      doc: { _id: "e2", type: "sgv", sgv: 124, date: 2000 },
+      doc: { _id: "e2", type: "sgv", sgv: 124, date: LATER },
     });
     await deltasArrived(1);
 
     expect(updates).toEqual([
       {
         delta: true,
-        sgvs: [{ _id: "e2", type: "sgv", sgv: 124, date: 2000, mills: 2000, mgdl: 124 }],
+        sgvs: [{ _id: "e2", type: "sgv", sgv: 124, date: LATER, mills: LATER, mgdl: 124 }],
       },
     ]);
     await server.stop();
@@ -920,6 +925,11 @@ describe("SocketIOServer legacy LoopFollow connection", () => {
     {
       name: "LoopFollow",
       grant: { tenantRelay: false, categories: ["glucose", "entries"], historyClamped: false },
+      refresh: { sgvs: [] },
+    },
+    {
+      name: "LoopFollow",
+      grant: { tenantRelay: false, categories: ["entries", "food"], historyClamped: false },
       refresh: { sgvs: [] },
     },
     { name: "other", grant: FULL_GRANT, refresh: null },
@@ -940,12 +950,12 @@ describe("SocketIOServer legacy LoopFollow connection", () => {
       server.setRelayState("rhys", true);
       new MessageTranslator(server, "rhys").handleStorageCreate({
         colName: "entries",
-        doc: { _id: "e1", sgv: 120, date: 1000 },
+        doc: { _id: "e1", sgv: 120, date: EARLIER },
       });
       await deltasArrived(refresh ? 2 : 1);
       expect(updates).toEqual([
         ...(refresh ? [{ delta: true, ...refresh }] : []),
-        { delta: true, sgvs: [{ _id: "e1", sgv: 120, date: 1000, mills: 1000, mgdl: 120 }] },
+        { delta: true, sgvs: [{ _id: "e1", sgv: 120, date: EARLIER, mills: EARLIER, mgdl: 120 }] },
       ]);
       expect(events.filter((event) => event === "connected")).toHaveLength(1);
       await server.stop();
@@ -965,6 +975,71 @@ describe("SocketIOServer legacy LoopFollow connection", () => {
     await server.stop();
   });
 
+  it("stays connected when a relay closes after another took over its tenant", async () => {
+    admitting(FULL_GRANT);
+    const { server, port } = await listening();
+    const [earlier, current] = [
+      new MessageTranslator(server, "rhys"),
+      new MessageTranslator(server, "rhys"),
+    ];
+    earlier.handleRelayState(true);
+    current.handleRelayState(true);
+    const { client, updates, deltasArrived } = await loopFollow(port, TOKEN);
+
+    earlier.handleRelayState(false);
+    current.handleStorageCreate({ colName: "treatments", doc: { _id: "t1", mills: EARLIER } });
+    await deltasArrived(1);
+
+    expect(updates).toEqual([{ delta: true, treatments: [{ _id: "t1", mills: EARLIER }] }]);
+    expect(client.connected).toBe(true);
+    await server.stop();
+  });
+
+  it("hears nothing of the relay of another tenant", async () => {
+    admitting(FULL_GRANT);
+    const { server, port } = await listening();
+    server.setRelayState("sam", true);
+    const waiting = await loopFollow(port, TOKEN);
+    const relay = new MessageTranslator(server, "rhys");
+    relay.handleStorageCreate({ colName: "treatments", doc: { _id: "t1", mills: EARLIER } });
+    await waiting.deltasArrived(1);
+    expect(waiting.events).not.toContain("connected");
+
+    relay.handleRelayState(true);
+    await waiting.deltasArrived(2);
+    server.setRelayState("sam", false);
+    relay.handleStorageCreate({ colName: "treatments", doc: { _id: "t2", mills: LATER } });
+    await waiting.deltasArrived(3);
+
+    expect(waiting.client.connected).toBe(true);
+    await server.stop();
+  });
+
+  it("is not told it is connected when it authorizes after the relay was lost", async () => {
+    admitting(FULL_GRANT);
+    const { server, port } = await listening();
+    server.setRelayState("rhys", true);
+    server.setRelayState("rhys", false);
+
+    const { events } = await loopFollow(port, TOKEN);
+
+    expect(events).toContain("ack");
+    expect(events).not.toContain("connected");
+    await server.stop();
+  });
+
+  it("is let in over the third Engine.IO protocol, which LoopFollow speaks", async () => {
+    const { server, port } = await listening();
+
+    const response = await fetch(`http://127.0.0.1:${port}/socket.io/?EIO=3&transport=polling`, {
+      headers: { "X-Forwarded-Host": "rhys.nocturne.run" },
+    });
+
+    expect(response.status).toBe(200);
+    expect(await response.text()).toContain('"sid"');
+    await server.stop();
+  });
+
   it("is not told a history-clamped credential is connected, and sends it no delta", async () => {
     const READER = "loopfollow-b1b2b3b4b5b6b7b8";
     admitting({ ...FULL_GRANT, historyClamped: true }, undefined, { [READER]: FULL_GRANT });
@@ -975,7 +1050,7 @@ describe("SocketIOServer legacy LoopFollow connection", () => {
     const reader = await loopFollow(port, READER);
     new MessageTranslator(server, "rhys").handleStorageCreate({
       colName: "entries",
-      doc: { _id: "e1", sgv: 120, date: 1000 },
+      doc: { _id: "e1", sgv: 120, date: EARLIER },
     });
     await reader.deltasArrived(1);
     server.disconnectTenant("rhys");
@@ -994,17 +1069,17 @@ describe("SocketIOServer legacy LoopFollow connection", () => {
     const relay = new MessageTranslator(server, "rhys");
 
     const { updates, deltasArrived } = await loopFollow(port, TOKEN);
-    relay.handleStorageCreate({ colName: "treatments", doc: { _id: "t1", mills: 1000 } });
+    relay.handleStorageCreate({ colName: "treatments", doc: { _id: "t1", mills: EARLIER } });
     relay.handleStorageCreate({
       colName: "entries",
-      doc: { _id: "m1", type: "mbg", mbg: 99, date: 1000 },
+      doc: { _id: "m1", type: "mbg", mbg: 99, date: EARLIER },
     });
     await deltasArrived(1);
 
     expect(updates).toEqual([
       {
         delta: true,
-        mbgs: [{ _id: "m1", type: "mbg", mbg: 99, date: 1000, mills: 1000, mgdl: 99 }],
+        mbgs: [{ _id: "m1", type: "mbg", mbg: 99, date: EARLIER, mills: EARLIER, mgdl: 99 }],
       },
     ]);
     await server.stop();
@@ -1047,7 +1122,7 @@ describe("SocketIOServer legacy LoopFollow connection", () => {
     const { authorized, initialUpdates, updates, deltasArrived } = await loopFollow(port, TOKEN);
     new MessageTranslator(server, "rhys").handleStorageCreate({
       colName: "entries",
-      doc: { _id: "e1", type: "sgv", sgv: 120, date: 1000 },
+      doc: { _id: "e1", type: "sgv", sgv: 120, date: EARLIER },
     });
     await deltasArrived(1);
 
@@ -1057,7 +1132,7 @@ describe("SocketIOServer legacy LoopFollow connection", () => {
     expect(updates).toEqual([
       {
         delta: true,
-        sgvs: [{ _id: "e1", type: "sgv", sgv: 120, date: 1000, mills: 1000, mgdl: 120 }],
+        sgvs: [{ _id: "e1", type: "sgv", sgv: 120, date: EARLIER, mills: EARLIER, mgdl: 120 }],
       },
     ]);
     await server.stop();
@@ -1184,14 +1259,14 @@ describe("SocketIOServer legacy LoopFollow connection", () => {
     relay.handleStorageCreate({ colName: "food", doc: { _id: "f1" } });
     relay.handleStorageCreate({
       colName: "entries",
-      doc: { _id: "e1", type: "sgv", sgv: 120, date: 1000 },
+      doc: { _id: "e1", type: "sgv", sgv: 120, date: EARLIER },
     });
     await deltasArrived(1);
 
     expect(updates).toEqual([
       {
         delta: true,
-        sgvs: [{ _id: "e1", type: "sgv", sgv: 120, date: 1000, mills: 1000, mgdl: 120 }],
+        sgvs: [{ _id: "e1", type: "sgv", sgv: 120, date: EARLIER, mills: EARLIER, mgdl: 120 }],
       },
     ]);
     await server.stop();
@@ -2239,6 +2314,37 @@ describe("SocketIOServer v3 /storage namespace", () => {
     };
   }
 
+  it.each([
+    ["entries", "/api/v3/entries"],
+    ["treatments", "/api/v3/treatments"],
+    ["devicestatus", "/api/v3/devicestatus"],
+    ["profile", "/api/v3/profile"],
+    ["food", "/api/v3/food"],
+    ["foods", "/api/v3/food"],
+    ["settings", "/api/v3/settings"],
+  ])("joins the %s room only on a token that reads %s", async (collection, endpoint) => {
+    const reading = (allowed: (path: string) => boolean) =>
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (url: URL) =>
+          allowed(url.pathname) ? { ok: true, status: 200 } : { ok: false, status: 403 }
+        )
+      );
+    const subscribe = async () => {
+      const socket = storageSocket("rhys");
+      await makeStorageServer().handleStorageSubscribe(socket as never, {
+        accessToken: "tok",
+        collections: [collection],
+      });
+      return socket.join.mock.calls;
+    };
+
+    reading((path) => path === endpoint);
+    expect(await subscribe()).toEqual([[`storage:rhys:${collection}`]]);
+    reading((path) => path !== endpoint);
+    expect(await subscribe()).toEqual([]);
+  });
+
   it("subscribes for the requested collections when the token is valid", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, status: 200 }));
     const server = makeStorageServer();
@@ -2621,6 +2727,33 @@ describe("SocketIOServer storage category fan-out", () => {
 
         await latestIs(member, eventType, credible);
         expect(member).toEqual([{ event: eventType, payload: credible }]);
+      } finally {
+        await server.stop();
+      }
+    }
+  );
+
+  it.each(["create", "update", "delete"] as const)(
+    "keeps a %s that AAPS is not told of from /storage alone",
+    async (eventType) => {
+      const { server, port } = await listening();
+      try {
+        const member = await browser(port, grant(true, { categories: ["treatments"] }));
+        const emitted: unknown[] = [];
+        vi.spyOn(server.getIO()!.of("/storage"), "to").mockReturnValue({
+          emit: (_event: string, payload: unknown) => emitted.push(payload),
+        } as never);
+        const event = { colName: "treatments", identifier: "t1", doc: { _id: "t1", insulin: 2 } };
+
+        server.broadcastStorageEvent(eventType, { ...event, withheldFromV3: true }, "rhys");
+
+        await latestIs(member, eventType, event);
+        expect(member).toEqual([{ event: eventType, payload: event }]);
+        expect(emitted).toEqual([]);
+
+        server.broadcastStorageEvent(eventType, event, "rhys");
+
+        expect(emitted).toEqual([event]);
       } finally {
         await server.stop();
       }
@@ -3670,7 +3803,7 @@ describe("a v3 subscribe whose last argument is not a function", () => {
 });
 
 describe.each([
-  ["share host", "abc123.share.nocturne.run", SHARE_REALTIME_UNSUPPORTED],
+  ["share host", "abc123.share.nocturne.run", "share_realtime_unsupported"],
   ["wrapped host", "wrapped.nocturne.run", WRAPPED_REALTIME_UNSUPPORTED],
 ])("a %s handshake", (_kind, host, refusalCode) => {
   const clients: ClientSocket[] = [];

@@ -37,6 +37,15 @@ public class SecurityHeadersTests
         AssertHeaders(response, "no-referrer");
     }
 
+    [Fact]
+    public async Task AShareResponseCannotBeIndexedOrPassReferrers()
+    {
+        var response = await SendAsync("/share");
+
+        AssertHeaders(response, "no-referrer");
+        response.Headers.GetValues("X-Robots-Tag").Should().Equal("noindex, nofollow");
+    }
+
     private static void AssertHeaders(HttpResponseMessage response, string referrerPolicy)
     {
         response.Headers.GetValues("X-Content-Type-Options").Should().Equal("nosniff");
@@ -58,6 +67,7 @@ public class SecurityHeadersTests
                     {
                         "/throws" => throw new InvalidOperationException("boom"),
                         "/no-referrer" => WriteWithReferrerPolicy(context),
+                        "/share" => WriteShareResponse(context),
                         _ => context.Response.WriteAsync("ok"),
                     });
                 }))
@@ -69,6 +79,12 @@ public class SecurityHeadersTests
     private static Task WriteWithReferrerPolicy(HttpContext context)
     {
         context.Response.Headers["Referrer-Policy"] = "no-referrer";
+        return context.Response.WriteAsync("ok");
+    }
+
+    private static Task WriteShareResponse(HttpContext context)
+    {
+        context.SetShareAccess();
         return context.Response.WriteAsync("ok");
     }
 }

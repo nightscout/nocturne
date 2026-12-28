@@ -41,6 +41,7 @@ vi.mock("#lib/api/generated/googleHealths.generated.remote.js", () => ({
 }));
 vi.mock("#lib/api/generated/connectorStatus.generated.remote.js", () => ({
   getStatus: () => remoteQuery(() => mocks.statuses(), { refresh: mocks.refreshStatuses }),
+  dismissUnread: vi.fn(),
 }));
 vi.mock("#lib/api/generated/services.generated.remote.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("#lib/api/generated/services.generated.remote.js")>()),
@@ -107,14 +108,15 @@ const xdrip: Connection = {
       scopes: ["glucose.readwrite", "treatments.read"],
       createdAt: "2026-01-02T00:00:00Z",
       deviceCount: 2,
-      isOwn: true,
+      hasDetails: true,
+      canRevoke: true,
     },
     {
       grantId: "grant-other",
       label: "Partner phone",
       scopes: [],
       createdAt: "2026-01-03T00:00:00Z",
-      isOwn: false,
+      hasDetails: false,
     },
   ],
 };
@@ -156,7 +158,8 @@ const unnamedToken: Connection = {
       createdAt: "2026-01-02T00:00:00Z",
       limitTo24Hours: true,
       isMigrated: true,
-      isOwn: true,
+      hasDetails: true,
+      canRevoke: true,
     },
   ],
 };
@@ -185,7 +188,8 @@ const newToken: Connection = {
       grantId: "grant-new",
       scopes: ["glucose.read"],
       createdAt: minutesAgo(1),
-      isOwn: true,
+      hasDetails: true,
+      canRevoke: true,
     },
   ],
 };
@@ -564,7 +568,7 @@ describe("connection detail", () => {
               label: "Partner phone",
               scopes: [],
               createdAt: "2026-01-03T00:00:00Z",
-              isOwn: false,
+              hasDetails: false,
             },
           ],
         },
@@ -628,6 +632,21 @@ describe("connection detail", () => {
     await expect
       .poll(() => mocks.triggerSync.mock.calls)
       .toEqual([[{ id: "dexcom", request: {} }]]);
+  });
+
+  it("shows what the connector could not read in its row and its details", async () => {
+    mocks.statuses.mockReturnValue([
+      { id: "dexcom", name: "Dexcom", isEnabled: true, unread: { records: 2 } },
+      { id: "libre", name: "Libre", isEnabled: true, unread: { doses: 1 } },
+    ]);
+    await render(ConnectorsPage);
+
+    const row = browserPage.getByRole("button", { name: /Dexcom/ });
+    await expect.element(row).toMatchTextContent("Nocturne could not read some records.");
+    await row.click();
+    await expect
+      .element(browserPage.getByRole("dialog").getByTestId("unread-records"))
+      .toMatchTextContent("2 records were not added");
   });
 
   it("shows only the connector whose sync the person started while another syncs", async () => {

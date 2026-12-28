@@ -32,7 +32,9 @@
   const realtimeStore = getRealtimeStore();
 
   // Use realtime store entries as fallback when entries prop not provided
-  const displayEntries = $derived(entries ?? realtimeStore.entries);
+  const displayEntries = $derived(
+    (entries ?? realtimeStore.entries).filter((entry) => entry.type === "sgv" && entry.sgv)
+  );
   const recentEntries = $derived(displayEntries.slice(0, maxEntries));
 
   // A full card lists nothing older than its last row, so an earlier gap hides nothing from it.
@@ -64,11 +66,9 @@
             <div class="flex items-center gap-2 @md:gap-3">
               <div>
                 <div class="font-medium tabular-nums">
-                  {#if entry.sgv}
-                    {shownGlucose(entry.sgv, side, units)}
-                    {#if !side}
-                      {unitLabel}
-                    {/if}
+                  {shownGlucose(entry.sgv!, side, units)}
+                  {#if !side}
+                    {unitLabel}
                   {/if}
                   {#if entry.notes}
                     - {entry.notes}
