@@ -56,8 +56,10 @@ public sealed class OidcProviderAdminSecretTests : IDisposable
         })).Id;
 
     private static UpdateOidcProviderRequest Request(
-        string? secret = null, bool remove = false, OidcProviderType type = OidcProviderType.Oidc) =>
-        new("IdP", "https://idp.example", "c", ClientSecret: secret, ProviderType: type, RemoveClientSecret: remove);
+        string? secret = null, bool remove = false, OidcProviderType type = OidcProviderType.Oidc,
+        string issuer = "https://idp.example", string? tokenEndpoint = null) =>
+        new("IdP", issuer, "c", ClientSecret: secret, ProviderType: type, RemoveClientSecret: remove,
+            OAuth2: tokenEndpoint is null ? null : new OAuth2ProviderSettings { TokenEndpoint = tokenEndpoint });
 
     private async Task<string?> StoredSecretAsync(Guid id) => (await _service.GetProviderByIdAsync(id))!.ClientSecret;
 
@@ -91,5 +93,58 @@ public sealed class OidcProviderAdminSecretTests : IDisposable
 
         (await StoredSecretAsync(id)).Should().Be("stored");
         (await _service.GetProviderByIdAsync(id))!.ProviderType.Should().Be(OidcProviderType.Oidc);
+    }
+
+    [Theory]
+    [InlineData("https://other.example", OidcProviderType.Oidc, null)]
+    [InlineData("https://idp.example", OidcProviderType.OAuth2, "https://other.example/token")]
+    public async Task A_provider_moved_to_another_server_asks_for_the_secret_again(
+        string issuer, OidcProviderType type, string? tokenEndpoint)
+    {
+        var id = await ProviderAsync();
+        UpdateOidcProviderRequest Moved(string? secret = null, bool remove = false) =>
+            Request(secret, remove, type, issuer, tokenEndpoint);
+
+        (await _controller.Update(id, Moved())).ShouldBeProblem(StatusCodes.Status400BadRequest);
+        (await _service.GetProviderByIdAsync(id))!.IssuerUrl.Should().Be("https://idp.example");
+        (await StoredSecretAsync(id)).Should().Be("stored");
+
+        (await _controller.Update(id, Moved("new"))).Should().BeOfType<OkObjectResult>();
+        (await StoredSecretAsync(id)).Should().Be("new");
+    }
+
+    [Fact]
+    public async Task A_provider_moved_to_another_server_may_drop_its_secret()
+    {
+        var id = await ProviderAsync();
+
+        (await _controller.Update(id, Request(remove: true, issuer: "https://other.example"))).Should().BeOfType<OkObjectResult>();
+
+        (await StoredSecretAsync(id)).Should().BeNull();
+    }
+
+    /// <summary>The secret read for the edit can be older than the stored one, so it is not written back.</summary>
+    [Theory]
+    [InlineData("https://idp.example")]
+    [InlineData("https://idp.example/")]
+    public async Task An_edit_without_a_secret_writes_none(string issuer)
+    {
+        var id = await ProviderAsync();
+        var providers = new Mock<IOidcProviderService>();
+        providers.Setup(p => p.GetProviderByIdAsync(id)).Returns(() => _service.GetProviderByIdAsync(id));
+        string? written = "not called";
+        providers.Setup(p => p.UpdateProviderAsync(It.IsAny<OidcProvider>(), false))
+            .Callback((OidcProvider p, bool _) => written = p.ClientSecret)
+            .ReturnsAsync((OidcProvider p, bool _) => p);
+        var controller = new OidcProviderAdminController(
+            providers.Object, Mock.Of<ISubjectRepository>(), Mock.Of<IHttpClientFactory>(),
+            NullLogger<OidcProviderAdminController>.Instance)
+        {
+            ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() },
+        };
+
+        await controller.Update(id, Request(issuer: issuer));
+
+        written.Should().BeNull();
     }
 }

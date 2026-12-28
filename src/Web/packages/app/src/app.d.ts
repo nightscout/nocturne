@@ -35,6 +35,10 @@ declare global {
       issues?: RustValidationIssue[];
       /** The stable machine code of the problem, when the rejection carried one. */
       code?: string;
+      /** The scopes the caller lacks, when a refusal carried them. */
+      scopes?: string[];
+      /** The private addresses a request has to approve, when a refusal carried them. */
+      origins?: string[];
       /** The server's messages for each field it refused, keyed as the API names the field. */
       fields?: Record<string, string[]>;
       /** How many people the refused change affects, when the server counted them. */

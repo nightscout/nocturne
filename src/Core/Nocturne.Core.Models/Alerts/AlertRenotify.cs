@@ -30,7 +30,7 @@ public sealed record AlertRenotify(int IntervalMinutes)
 
     /// <summary>The highest level a step reaches, or 0 with no steps: no channel may wait for a higher one.</summary>
     [JsonIgnore]
-    public int HighestLevel => Steps.Count == 0 ? 0 : Steps.Max(s => s.Level);
+    public int HighestLevel => Steps.Count == 0 ? 0 : Steps.Max(s => s?.Level ?? 0);
 
     /// <summary>The stored text, in the engine's wire shape (<c>interval_minutes</c>, <c>steps</c>).</summary>
     public static string? ToStored(AlertRenotify? renotify) =>

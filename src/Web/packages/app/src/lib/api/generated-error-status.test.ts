@@ -10,6 +10,7 @@ import {
   errorFields,
   errorIssues,
   errorMessage,
+  errorOrigins,
   errorStatus,
 } from "../forms/submit-error";
 import { missingItemError, rateLimitedError } from "../forms/submit-messages.svelte";
@@ -17,7 +18,13 @@ import { remoteErrorMessage } from "./remote-error";
 import { isApiOutage } from "#lib/api/api-outage.js";
 import { compileArm } from "#lib/test-utils/compile-arm.js";
 import { signInLocals } from "#lib/test-utils/sign-in-locals.js";
-import { parseCode, parseErrorBody, parseFieldErrors, parseIssues } from "./error-body";
+import {
+  parseCode,
+  parseErrorBody,
+  parseFieldErrors,
+  parseIssues,
+  parseOrigins,
+} from "./error-body";
 import {
   EmailConfirmationClient,
   TotpSetupFailure,
@@ -38,11 +45,12 @@ type FlattenArm = (
   parseIssues: typeof import("./error-body").parseIssues,
   parseCode: typeof import("./error-body").parseCode,
   parseFieldErrors: typeof import("./error-body").parseFieldErrors,
+  parseOrigins: typeof import("./error-body").parseOrigins,
   logged: unknown[]
 ) => never;
 
 const flatten = await compileArm<FlattenArm>(
-  "err, status, error, parseErrorBody, parseIssues, parseCode, parseFieldErrors, logged",
+  "err, status, error, parseErrorBody, parseIssues, parseCode, parseFieldErrors, parseOrigins, logged",
   config.errorHandling.on500("get invite info", "logged.push(status)")
 );
 
@@ -66,6 +74,7 @@ async function crossTheBoundary(thrown: unknown, logged: unknown[] = []): Promis
       parseIssues,
       parseCode,
       parseFieldErrors,
+      parseOrigins,
       logged
     );
   } catch (crossed) {
@@ -157,6 +166,20 @@ describe("a refusal that counts the people it affects", () => {
 });
 
 describe("the status a generated remote function lets through", () => {
+  it("forwards the addresses that a refused save has to approve", async () => {
+    const refused = {
+      ...problemDetails(400, "The connector uses an address.", "Bad Request"),
+      code: "private_address_not_approved",
+      origins: ["http://192.168.1.20:1337"],
+    };
+
+    for (const thrown of [refused, nswagApiException(400, JSON.stringify(refused))]) {
+      const crossed = await crossTheBoundary(thrown);
+      expect(errorCode(crossed)).toBe("private_address_not_approved");
+      expect(errorOrigins(crossed)).toEqual(["http://192.168.1.20:1337"]);
+    }
+  });
+
   it("forwards a 429 rather than flattening it to a 500", async () => {
     const crossed = await crossTheBoundary(nswagApiException(429, RATE_LIMIT_BODY));
 

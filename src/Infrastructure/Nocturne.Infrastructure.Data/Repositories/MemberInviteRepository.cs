@@ -1,5 +1,6 @@
 using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
+using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Identity;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
@@ -41,7 +42,7 @@ public class MemberInviteRepository : IMemberInviteRepository
     }
 
     private INocturneDbContextFactory Standalone => _contexts ?? throw new InvalidOperationException(
-        "A repository over a unit of work serves only the use claim and the revocation of a maker's invites.");
+        "A repository over a unit of work serves only the use claim, the read of a removal and the revocation of a maker's invites.");
 
     /// <inheritdoc/>
     /// <remarks>
@@ -123,6 +124,25 @@ public class MemberInviteRepository : IMemberInviteRepository
         return await db.MemberInvites.AnyAsync(i => i.Id == inviteId && i.MaxUses != null && i.UseCount >= i.MaxUses, ct)
             ? MemberInviteClaim.Exhausted
             : MemberInviteClaim.Revoked;
+    }
+
+    /// <inheritdoc/>
+    /// <remarks>
+    /// Read from the audit row of the removal, the only thing that outlives the membership. The table is not
+    /// tenant-scoped, so the <c>tenant_id</c> predicate is the isolation.
+    /// </remarks>
+    public virtual async Task<bool> WasRemovedSinceAsync(
+        Guid tenantId, Guid subjectId, DateTime since, CancellationToken ct)
+    {
+        await using var lease = await DbContextLease.OpenAsync(_unit, _contexts, ct);
+        var last = await lease.Context.AuthAuditLog.AsNoTracking()
+            .Where(a => a.TenantId == tenantId && a.TargetSubjectId == subjectId
+                && a.EventType == AuthAuditEventType.MemberRemoved && a.TeamId == null && a.CreatedAt > since)
+            .OrderByDescending(a => a.CreatedAt)
+            .ThenByDescending(a => a.Id)
+            .Select(a => a.DetailsJson)
+            .FirstOrDefaultAsync(ct);
+        return MemberAccessAudit.IsRemoval(last);
     }
 
     /// <inheritdoc/>

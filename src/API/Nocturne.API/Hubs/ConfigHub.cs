@@ -12,7 +12,8 @@ namespace Nocturne.API.Hubs;
 /// Every method requires <see cref="Scope.FullAccess"/>. Connector configuration is tenant
 /// administration and the OAuth vocabulary has no narrower scope for it, and the broadcasts name the
 /// member who made each change. The consumers are the realtime bridge (instance key) and the tenant
-/// owner, both of which hold full access.
+/// owner, both of which hold full access. The bridge passes the broadcasts on to the connections that
+/// <see cref="HubAuthorization.MayReceiveConnectors"/> admits: they can read the same from the API.
 ///
 /// The two subscribe methods also carry <see cref="HubTenantGroupAttribute"/>: the config groups carry
 /// the tenant's connector administration, not one data category.

@@ -16,6 +16,10 @@ public interface IActivityService
     /// Get <see cref="Activity"/> records with optional filtering and pagination, every one as uploaded: this is the
     /// legacy read, whose client expects what it sent. <see cref="GetShownActivitiesAsync"/> is the read of the other clients.
     /// </summary>
+    /// <param name="categories">
+    /// Read scopes of the categories to return, one per storage. A record of any other category is
+    /// left out before the find and the page are applied, so neither tells that it exists.
+    /// </param>
     /// <param name="find">
     /// Optional MongoDB-style query filter string (e.g., <c>find[type][$eq]=exercise</c>). Bounds on
     /// <c>created_at</c> narrow each source's read; any other condition is evaluated per record.
@@ -27,6 +31,7 @@ public interface IActivityService
     /// <param name="cancellationToken">Stops the reads.</param>
     /// <returns>Collection of <see cref="Activity"/> records matching the filter criteria.</returns>
     Task<IEnumerable<Activity>> GetActivitiesAsync(
+        IReadOnlySet<string> categories,
         string? find = null,
         int? count = null,
         int? skip = null,
@@ -37,10 +42,11 @@ public interface IActivityService
 
     /// <summary>
     /// The records that started from <paramref name="from"/> to <paramref name="to"/>, both inclusive, newest first, with
-    /// the heart rates and step counts of one source a day (<see cref="HealthSourceOrder"/>).
+    /// the heart rates and step counts of one source a day (<see cref="HealthSourceOrder"/>), of
+    /// <paramref name="categories"/> alone as in <see cref="GetActivitiesAsync"/>.
     /// </summary>
     Task<IEnumerable<Activity>> GetShownActivitiesAsync(
-        int count, int skip, DateTime? from, DateTime? to, CancellationToken cancellationToken = default);
+        IReadOnlySet<string> categories, int count, int skip, DateTime? from, DateTime? to, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// <see cref="GetActivitiesAsync"/> with the oldest record first. The sources page newest first, so
@@ -48,7 +54,7 @@ public interface IActivityService
     /// </summary>
     /// <exception cref="InputRefusedException">The window holds more records than one read may load.</exception>
     Task<IEnumerable<Activity>> GetOldestActivitiesAsync(
-        string? find, int count, int skip, CancellationToken cancellationToken = default);
+        IReadOnlySet<string> categories, string? find, int count, int skip, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Returns the latest activity timestamp written by <paramref name="source"/> across the decomposed

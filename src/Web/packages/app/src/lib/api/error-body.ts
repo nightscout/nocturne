@@ -19,6 +19,10 @@ export interface ParsedErrorBody {
   code?: string;
   /** How many people the refused change affects, when the body counts them. */
   affectedUserCount?: number;
+  /** The scopes the caller lacks, when a refusal names them. */
+  scopes?: string[];
+  /** The private addresses the request has to approve, when a refusal names them. */
+  origins?: string[];
 }
 
 /**
@@ -57,6 +61,8 @@ export function parseErrorBody(err: unknown): ParsedErrorBody | undefined {
     issues: parseIssues(parsed.issues),
     code: parseCode(parsed.code),
     affectedUserCount: wholeNumber(parsed.affectedUserCount),
+    scopes: parseScopes(parsed.scopes),
+    origins: parseOrigins(parsed.origins),
   };
 }
 
@@ -69,6 +75,28 @@ export function parseCode(value: unknown): string | undefined {
 }
 
 const PROBLEM_CODE = /^[a-z0-9_]+$/;
+
+/**
+ * The scopes a refusal names, when it is a list of names and not empty. A page matches each to its
+ * label.
+ */
+export function parseScopes(value: unknown): string[] | undefined {
+  return names(value);
+}
+
+/**
+ * The private addresses a refusal says the request has to approve, each a scheme, host and port,
+ * when it is a list of texts and not empty.
+ */
+export function parseOrigins(value: unknown): string[] | undefined {
+  return names(value);
+}
+
+function names(value: unknown): string[] | undefined {
+  return Array.isArray(value) && value.length > 0 && value.every((name) => typeof name === "string")
+    ? value
+    : undefined;
+}
 
 /**
  * The structured issues a body carries, when every entry has the shape one declares. Anything else

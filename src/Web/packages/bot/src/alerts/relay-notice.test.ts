@@ -32,6 +32,15 @@ describe("relayNoticeText", () => {
     expect(text).toContain("Open Nocturne");
   });
 
+  it.each([RelayNoticeKind.RelayStopped, RelayNoticeKind.RelayRestored])(
+    "mentions nobody whatever the site is named (%s)",
+    (kind) => {
+      expect(relayNoticeText({ ...notice, site: "@everyone <!channel>", kind })).not.toMatch(
+        /@everyone|<!channel>/
+      );
+    }
+  );
+
   it("says that alerts come the usual way again", () => {
     const text = relayNoticeText({ ...notice, kind: RelayNoticeKind.RelayRestored });
 

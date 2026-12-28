@@ -62,6 +62,8 @@ public class ConnectorAddressReadersTests : IDisposable
             Mock.Of<ISignalRBroadcastService>(),
             new AuditContext(),
             new ConfigurationBuilder().Build(),
+            FixedOnlySite.Yes,
+            NoPrivateOrigins.Instance,
             Mock.Of<IHostEnvironment>(),
             [],
             TimeProvider.System,

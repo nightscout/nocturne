@@ -12,7 +12,8 @@ public static class SecurityHeadersExtensions
 {
     /// <summary>
     /// Stamps the headers as the response starts, so an error response the exception handler
-    /// rewrites carries them too. A <c>Referrer-Policy</c> an endpoint chose is kept.
+    /// rewrites carries them too. A <c>Referrer-Policy</c> an endpoint chose is kept, and so is its
+    /// <c>Cache-Control</c>: a response that names none is for the caller's own cache alone.
     /// </summary>
     public static IApplicationBuilder UseSecurityHeaders(this IApplicationBuilder app) =>
         app.Use((context, next) =>
@@ -23,6 +24,7 @@ public static class SecurityHeadersExtensions
                 response.Headers.XContentTypeOptions = "nosniff";
                 response.Headers.XFrameOptions = "DENY";
                 response.Headers.TryAdd("Referrer-Policy", "strict-origin-when-cross-origin");
+                response.Headers.TryAdd("Cache-Control", "private, no-cache");
                 if (context.IsShareAccess())
                 {
                     response.Headers["X-Robots-Tag"] = "noindex, nofollow";
