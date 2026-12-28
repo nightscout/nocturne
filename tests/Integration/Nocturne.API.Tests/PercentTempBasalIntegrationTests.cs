@@ -362,4 +362,90 @@ public class PercentTempBasalIntegrationTests : ApiIntegrationTestBase
         stored.Rate.Should().Be(0.5);
         stored.OriginEvidence.Should().Be(V4Models.TempBasalOriginEvidence.Uploader);
     }
+
+    /// <summary>
+    /// The insulin sent with a temp basal and carbs is a dose, stored as a bolus. It gives the temp basal no rate and no
+    /// length, however the upload is sent and changed after that.
+    /// </summary>
+    [Theory]
+    [InlineData(-50.0, null, 30, 0.4, 30)]
+    [InlineData(-50.0, 0.7, 30, 0.7, 30)]
+    [InlineData(null, null, 30, null, 30)]
+    [InlineData(null, 1.0, null, 1.0, 0)]
+    public async Task ADoseSentWithATempBasal_IsABolusAndNoBasal(
+        double? percent, double? rate, int? duration, double? storedRate, int storedMinutes)
+    {
+        var client = CreateAuthenticatedClient();
+        await PostAsync("/api/v1/profile", FlatProfile(StoreName(), 0.8, DaysAgo(2)));
+        var createdAt = At(DaysAgo(0.2));
+        var id = ObjectIdFor($"dose-{percent}-{rate}-{duration}");
+        Dictionary<string, object?> Upload(double insulin, double? carbs) => new Dictionary<string, object?>
+        {
+            ["_id"] = id, ["eventType"] = "Temp Basal", ["created_at"] = createdAt, ["enteredBy"] = "synthetic",
+            ["percent"] = percent, ["rate"] = rate, ["duration"] = duration, ["insulin"] = insulin, ["carbs"] = carbs,
+        }.Where(field => field.Value is not null).ToDictionary();
+
+        await PostAsync("/api/v1/treatments", Upload(2, 24));
+        await AssertStoredAsync(2);
+
+        await PostAsync("/api/v1/treatments", Upload(3, 24));
+        await AssertStoredAsync(3);
+
+        (await client.PatchAsJsonAsync($"/api/v3/treatments/{id}", new { notes = "synthetic text" })).EnsureSuccessStatusCode();
+        await AssertStoredAsync(3);
+
+        (await client.PatchAsJsonAsync($"/api/v3/treatments/{id}", new { insulin = 4 })).EnsureSuccessStatusCode();
+        await AssertStoredAsync(4);
+
+        // The bolus stored for it says that the insulin is a dose, also with no carbs beside it.
+        await PostAsync("/api/v1/treatments", Upload(2, null));
+        await AssertStoredAsync(2);
+
+        async Task AssertStoredAsync(double insulin)
+        {
+            var tempBasal = await StoredAtAsync(createdAt);
+            tempBasal.Percent.Should().Be(percent);
+            if (storedRate is { } expected)
+                tempBasal.Rate.Should().BeApproximately(expected, 1e-9);
+            else
+                tempBasal.Rate.Should().BeNull();
+            tempBasal.RateFromSchedule.Should().Be(percent is not null && rate is null);
+            (tempBasal.EndTimestamp - tempBasal.StartTimestamp).Should().Be(TimeSpan.FromMinutes(storedMinutes));
+            (await StoredBolusesAsync(createdAt)).Should().Equal(insulin);
+        }
+    }
+
+    /// <summary>Insulin sent with no carbs is what the temp basal delivered.</summary>
+    [Theory]
+    [InlineData(-50.0)]
+    [InlineData(null)]
+    public async Task ATempBasalSentWithWhatItDelivered_KeepsItsRateAndIsNoBolus(double? percent)
+    {
+        await PostAsync("/api/v1/profile", FlatProfile(StoreName(), 0.8, DaysAgo(2)));
+        var createdAt = At(DaysAgo(0.2));
+        var upload = new Dictionary<string, object?>
+        {
+            ["_id"] = ObjectIdFor($"delivered-{percent}"), ["eventType"] = "Temp Basal", ["created_at"] = createdAt,
+            ["percent"] = percent, ["duration"] = 30, ["insulin"] = 0.25,
+        }.Where(field => field.Value is not null).ToDictionary();
+
+        for (var sent = 0; sent < 2; sent++)
+        {
+            await PostAsync("/api/v1/treatments", upload);
+
+            var tempBasal = await StoredAtAsync(createdAt);
+            tempBasal.Rate.Should().Be(0.5);
+            tempBasal.ScheduledRate.Should().Be(percent is null ? null : 1.0);
+            tempBasal.RateFromSchedule.Should().BeFalse();
+            (await StoredBolusesAsync(createdAt)).Should().BeEmpty();
+        }
+    }
+
+    private Task<List<double>> StoredBolusesAsync(string createdAt)
+    {
+        var at = DateTimeOffset.Parse(createdAt).UtcDateTime;
+        return WithTenantScopeAsync(async sp => (await sp.GetRequiredService<IBolusRepository>().GetAsync(
+            from: at.AddSeconds(-1), to: at.AddSeconds(1), device: null, source: null, limit: 10, offset: 0,
+            descending: true, ct: default)).Select(bolus => bolus.Insulin).ToList());
+    }
 }

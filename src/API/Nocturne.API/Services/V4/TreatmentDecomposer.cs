@@ -316,7 +316,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// <see cref="Treatment.Absolute"/> as it read before it stopped reading through
     /// <see cref="Treatment.Rate"/> beside a percent, so ids and fingerprints already stored still match.
     /// </summary>
-    private static double? HashedAbsolute(Treatment t) => t.Absolute ?? t.Rate;
+    private static double? HashedAbsolute(Treatment t) => t.Absolute ?? t.RateWithAnyInsulin;
 
     /// <summary>
     /// Computes a deterministic identifier for an identifier-less treatment by hashing its
@@ -352,9 +352,9 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             Fmt(t.Carbs),
             Fmt(t.Glucose),
             t.GlucoseType,
-            Fmt(t.Duration),
+            Fmt(t.DurationWithAnyInsulin),
             Fmt(HashedAbsolute(t)),
-            Fmt(t.Rate),
+            Fmt(t.RateWithAnyInsulin),
             Fmt(t.Percent),
             t.Notes);
 
@@ -6801,7 +6801,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// The <see cref="DecomposerBase.Fingerprint"/> of an upstream treatment. A treatment that
     /// classifies as a profile switch also hashes its percentage, timeshift and embedded profile, and one
     /// that carries a <c>location</c> or <c>arrow</c> hashes both, a Combo Bolus its extended part, so one stored
-    /// before that part was is written again when it is read again, and one with <see cref="Treatment.UnreadDoses"/>
+    /// before that part was is written again when it is read again, as is a temp basal whose rate or length was worked
+    /// out from the dose sent with it, and one with <see cref="Treatment.UnreadDoses"/>
     /// hashes which, so a treatment without them keeps the fingerprint its rows were stamped with, and an unread
     /// dose is told from a removed one. The fields it only keeps are a part of their own
     /// (<see cref="KeptFieldsFingerprint"/>).
@@ -6811,7 +6812,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         object?[] fields =
         [
             t.EventType, t.CreatedAt, t.Mills, t.EnteredBy, t.Insulin, t.Carbs, t.Protein, t.Fat,
-            t.AbsorptionTime, t.Glucose, t.GlucoseType, t.Units, t.Duration, HashedAbsolute(t), t.Rate,
+            t.AbsorptionTime, t.Glucose, t.GlucoseType, t.Units, t.DurationWithAnyInsulin, HashedAbsolute(t), t.RateWithAnyInsulin,
             t.Percent, t.Notes, t.Reason, t.TargetTop, t.TargetBottom, t.Profile, t.PreBolus,
             t.SplitNow, t.SplitExt, t.BolusType, t.Automatic, t.InsulinDelivered, t.InsulinProgrammed,
         ];
@@ -6821,6 +6822,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             fields = [.. fields, t.Location, t.Arrow];
         if (ExtendedBolusPart.Of(t) is { } extended)
             fields = [.. fields, extended.Rate, extended.DurationMs, t.EnteredInsulin];
+        if (TreatmentFallbackKey.HoldsFood(t) && (t.Rate != t.RateWithAnyInsulin || t.Duration != t.DurationWithAnyInsulin))
+            fields = [.. fields, "dose beside"];
         if (t.UnreadDoses != UnreadDoses.None)
             fields = [.. fields, $"unread {t.UnreadDoses}"];
 
