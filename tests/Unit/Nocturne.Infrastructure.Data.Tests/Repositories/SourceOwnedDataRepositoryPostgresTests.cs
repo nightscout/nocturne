@@ -874,7 +874,7 @@ public class SourceOwnedDataRepositoryPostgresTests(SourceOwnedDataRepositoryPos
         db.DeviceStatusExtras.Add(new DeviceStatusExtrasEntity
         {
             Id = Guid.CreateVersion7(), TenantId = tenant, CorrelationId = correlationId, Timestamp = DateTime.UtcNow,
-            DataSource = source, Device = device, WriterGrantId = writer, ExtrasJson = """{"xdripjs":{"state":6}}""",
+            DataSource = source, Device = device, WriterGrantId = writer, ExtrasJson = """{"meter":{"batteryLevel":40}}""",
         });
         if (withLiveSnapshot)
         {

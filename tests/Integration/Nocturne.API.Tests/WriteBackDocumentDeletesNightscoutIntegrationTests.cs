@@ -228,6 +228,44 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
         _upstream.Writes.Should().HaveCount(writes);
     }
 
+    /// <summary>An edit that adds a snapshot replaces the copy of the edit before it, which it can name by the id it has then only.</summary>
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task AStatusWithoutASnapshotThatAnEditGivesOne_StaysOneDocumentAndOneStatus(bool pulled, bool refused)
+    {
+        if (pulled)
+        {
+            await WriteUpstreamAsync(MeterStatus, MeterStatus.Document(_at, 40));
+            await SyncAsync();
+        }
+        else
+        {
+            await UploadAsync(MeterStatus, 40);
+        }
+
+        await EditAsync(MeterStatus, 45);
+        var id = await StoredIdAsync(MeterStatus, 45);
+        var withUploader = MeterStatus.Document(_at, 50);
+        withUploader["app"] = OtherApp;
+        withUploader["uploader"] = new JsonObject { ["battery"] = 60 };
+        _upstream.Refuses = refused ? _ => true : null;
+        await SendAsync(AuthenticatedClient, HttpMethod.Put, $"/api/v3/devicestatus/{id}", withUploader);
+        _upstream.Refuses = null;
+        (await OneUpstreamAsync(MeterStatus)).Should().Be(refused ? 45 : 50);
+
+        await SyncAsync();
+        (await StoredAsync(MeterStatus)).Should().ContainSingle("the sync finds the copy, whichever edit it holds");
+        await SyncAsync(Sync.Ranged);
+        var stored = (await StoredAsync(MeterStatus)).Should().ContainSingle().Subject;
+
+        await DeleteAsync($"/api/v1/devicestatus/{(string)stored["_id"]!}");
+        await SyncAsync(Sync.Ranged);
+        (await StoredAsync(MeterStatus)).Should().BeEmpty();
+    }
+
     /// <summary>The extras such an edit leaves take the id of the original, and the source of the snapshot.</summary>
     [Fact]
     public async Task ADeleteOfAPulledStatusAnEditLeftWithoutASnapshot_LeavesWhatTookThePlaceOfTheOriginal()

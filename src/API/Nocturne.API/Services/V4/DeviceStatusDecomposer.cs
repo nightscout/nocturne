@@ -983,7 +983,9 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
             return into ?? new DeviceStatusDecomposition();
 
         var correlationIds = await GetStoredCorrelationIdsAsync(statuses.Select(s => s.Id), SnapshotTables, ct);
-        var deletedAlone = alone.Where(a => !a.Live).Select(a => a.UploadedId).Except(correlationIds.Keys).ToHashSet(StringComparer.Ordinal);
+        var deletedAlone = alone.Where(a => !a.Live).Select(a => a.UploadedId)
+            .Concat(await PersonDeletedWithSnapshotAsync([.. statuses.Where(s => !HasLegacyKeyedSnapshot(s)).Select(s => s.Id).OfType<string>()], ct))
+            .Except(correlationIds.Keys).ToHashSet(StringComparer.Ordinal);
         foreach (var held in alone.Where(a => a.Live))
             correlationIds.TryAdd(held.UploadedId, held.CorrelationId);
         var stored = statuses
@@ -1009,6 +1011,20 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
 
         return writing.Count == 0 ? result : await DecomposeAsync(writing, source, group: null, origin, result, ct);
     }
+
+    /// <summary>
+    /// Those of <paramref name="ids"/> under which a person deleted a snapshot. A status sent without one writes to no
+    /// snapshot table, whose upsert would withhold it.
+    /// </summary>
+    private async Task<IEnumerable<string>> PersonDeletedWithSnapshotAsync(HashSet<string> ids, CancellationToken ct) =>
+        ids.Count == 0
+            ? []
+            :
+            [
+                .. (await _apsRepo.GetHeldLegacyIdsAsync(ids, ct)).DeletedByUser,
+                .. (await _pumpRepo.GetHeldLegacyIdsAsync(ids, ct)).DeletedByUser,
+                .. (await _uploaderRepo.GetHeldLegacyIdsAsync(ids, ct)).DeletedByUser,
+            ];
 
     /// <summary>
     /// The id of the status that <paramref name="ds"/>, read from Nightscout under another <c>_id</c>, is the copy of when

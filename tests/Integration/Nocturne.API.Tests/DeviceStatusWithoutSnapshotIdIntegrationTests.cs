@@ -148,6 +148,24 @@ public class DeviceStatusWithoutSnapshotIdIntegrationTests(ApiIntegrationTestFix
         (await StoredAsync()).Should().Equal((other["_id"]!.GetValue<string>(), "other"));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task One_deleted_with_a_snapshot_stays_deleted_when_it_is_sent_again_without_one(bool erased)
+    {
+        var id = MongoObjectId.NewObjectId();
+        var withPump = Document(id, "first");
+        withPump["pump"] = new JsonObject { ["reservoir"] = 50 };
+        await AuthenticatedClient.PostAsJsonAsync("/api/v1/devicestatus", new JsonArray(withPump));
+        using var delete = await AuthenticatedClient.DeleteAsync($"/api/v3/devicestatus/{id}?permanent={(erased ? "true" : "false")}");
+        delete.StatusCode.Should().Be(HttpStatusCode.OK, await delete.Content.ReadAsStringAsync());
+
+        await AuthenticatedClient.PostAsJsonAsync("/api/v1/devicestatus", new JsonArray(Document(id, "first")));
+        await PullAsync(Document(id, "first"));
+
+        (await StoredAsync()).Should().BeEmpty();
+    }
+
     [Fact]
     public async Task Two_statuses_of_one_time_and_other_contents_stay_two_and_a_batch_stores_each_id_once()
     {

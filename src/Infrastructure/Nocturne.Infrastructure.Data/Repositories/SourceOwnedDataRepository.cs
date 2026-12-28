@@ -37,7 +37,7 @@ namespace Nocturne.Infrastructure.Data.Repositories;
 /// A device status's extras row follows its status (<see cref="V4RecordTables.StatusExtrasLeftBy"/>) after the device
 /// status tables, uncounted and unannounced, since no alert or cache reads its writes; a release revives no row. A
 /// status that is its extras row alone is released by the row's own source or writer
-/// (<see cref="V4RecordTables.StatusExtrasOf"/>), and no purge deletes it.
+/// (<see cref="V4RecordTables.StatusExtrasOf"/>), and a purge leaves it unless it has a sensor state report.
 /// An override span a device status opened has the status's device as its source, so it follows its status too
 /// (<see cref="StatusOverrideSpans"/>), counted with the state spans, unless a status that stays still
 /// carries it (<see cref="IStatusOverrideKeeper"/>). The spans are settled before any table is purged, so a purge
