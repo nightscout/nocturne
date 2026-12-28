@@ -597,16 +597,21 @@ public sealed class HealthPersonEditsPostgresTests(HealthPersonEditsPostgresTest
     }
 
     /// <summary>The first edit is of the notes alone and the second of the length, before the source sends the night again.</summary>
-    [Fact]
-    public async Task Edits_as_an_activity_leave_what_an_activity_cannot_say_as_it_was()
+    [Theory]
+    [InlineData(SleepSessionType.Rest, true)]
+    [InlineData(SleepSessionType.Rest, false)]
+    [InlineData(SleepSessionType.Nap, false)]
+    public async Task Edits_as_an_activity_leave_what_an_activity_cannot_say_as_it_was(SleepSessionType kind, bool saysTheKind)
     {
         var rest = Night(1);
-        rest.Type = SleepSessionType.Rest;
+        rest.Type = kind;
         var night = await NightAsync((await Nights(Connector).UpsertSessionAsync(rest)).Id!);
         async Task EditAsync(Action<Activity> edit)
         {
             var activity = ActivityStateSpanMapper.SleepSessionToActivity(await NightAsync(night.Id!));
             edit(activity);
+            if (!saysTheKind)
+                activity.Type = null;
             await Nights(Person()).UpdateSessionAsync(Guid.Parse(night.Id!), ActivityStateSpanMapper.ToSleepSession(activity));
         }
 
@@ -617,6 +622,22 @@ public sealed class HealthPersonEditsPostgresTests(HealthPersonEditsPostgresTest
         var (before, after) = (FieldsOf(night), FieldsOf(await NightAsync(night.Id!)));
         foreach (var field in before.Keys.Except(["Metadata/notes", "Timestamp", "DetectionMethod"]))
             after[field].Should().Be(before[field], field);
+    }
+
+    /// <summary>The night has the shape of an activity, but the edit is of the night itself.</summary>
+    [Fact]
+    public async Task An_edit_of_a_night_that_came_as_an_activity_stores_all_that_it_says()
+    {
+        var stored = ActivityStateSpanMapper.ToSleepSession(new Activity { Type = "sleep", Mills = Noon.ToMills(), Duration = 480 });
+        (stored.OriginalId, stored.DataSource) = ("night-1", DataSources.NightscoutConnector);
+        var night = await NightAsync((await Nights(Connector).UpsertSessionAsync(stored)).Id!);
+        (night.SleepScore, night.Type, night.Timezone) = (80, SleepSessionType.Rest, "Asia/Tokyo");
+        night.BiometricSamples = [new() { Timestamp = Noon, HeartRate = 51 }];
+
+        await Nights(Person()).UpdateSessionAsync(Guid.Parse(night.Id!), night);
+
+        FieldsOf(await NightAsync(night.Id!)).Should().BeEquivalentTo(FieldsOf(night));
+        (await MarksOfTheNightAsync()).Should().Equal("BiometricSamples", "SleepScore", "Timezone", "Type");
     }
 
     [Fact]

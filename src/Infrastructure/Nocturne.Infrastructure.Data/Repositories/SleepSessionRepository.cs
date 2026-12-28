@@ -253,7 +253,7 @@ public class SleepSessionRepository : ISleepSessionRepository
                     answer.CreatedAt = sentCreatedAt;
                 }
 
-                await KeepEditsAsync(ctx, existing, entity, hidden, token);
+                await KeepEditsAsync(ctx, existing, entity, session.SentAsActivity, hidden, token);
                 ctx.SleepSessions.Remove(existing);
                 await SaveAsync(ctx, hidden, token);
             }
@@ -268,13 +268,14 @@ public class SleepSessionRepository : ISleepSessionRepository
 
     /// <summary>Settles the fields a person changed on <paramref name="stored"/> in <paramref name="replacement"/>, which takes its place.</summary>
     private static async Task KeepEditsAsync(
-        NocturneDbContext ctx, SleepSessionEntity stored, SleepSessionEntity replacement, bool hidden, CancellationToken ct)
+        NocturneDbContext ctx, SleepSessionEntity stored, SleepSessionEntity replacement, bool sentAsActivity, bool hidden,
+        CancellationToken ct)
     {
         if (!PersonEdits.ReadsWhole(stored, ctx.AuditContext))
             return;
 
         var whole = hidden ? await ctx.WriteWithHistoryClampLiftedAsync(ReadAsync, ct) : await ReadAsync(ct);
-        PersonEdits.Onto(whole, replacement, ctx.AuditContext);
+        PersonEdits.Onto(whole, replacement, sentAsActivity, ctx.AuditContext);
 
         // Untracked, so the save of the removed row leaves its stages and samples to the database.
         Task<SleepSessionEntity> ReadAsync(CancellationToken token) =>
@@ -357,7 +358,7 @@ public class SleepSessionRepository : ISleepSessionRepository
             entity.CreatedAt = existing.CreatedAt;
             entity.WriteBackSentFingerprint = existing.WriteBackSentFingerprint;
             (entity.DataSource, entity.UpstreamFingerprint) = (existing.DataSource, existing.UpstreamFingerprint);
-            await KeepEditsAsync(ctx, existing, entity, hidden: false, token);
+            await KeepEditsAsync(ctx, existing, entity, session.SentAsActivity, hidden: false, token);
             ctx.SleepSessions.Remove(existing);
             await ctx.SaveChangesAsync(token);
 

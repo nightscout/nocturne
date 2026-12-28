@@ -95,6 +95,7 @@ public static class ActivityStateSpanMapper
             TotalSleepMs = durationMs,
             Metadata = BuildSleepMetadata(activity),
             DataSource = activity.DataSource,
+            SentAsActivity = true,
         };
         ActivityRouting.KeySleepSession(session, activity.Id);
         return session;

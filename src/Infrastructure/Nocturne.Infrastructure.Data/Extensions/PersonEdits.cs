@@ -503,8 +503,9 @@ public static class PersonEdits
     /// </summary>
     /// <param name="stored">Read with its stages and samples when <see cref="ReadsWhole"/> says so.</param>
     /// <param name="replacement">The night as the writer sent it.</param>
+    /// <param name="sentAsActivity"><see cref="SleepSession.SentAsActivity"/>.</param>
     /// <param name="writer">Who writes.</param>
-    internal static void Onto(SleepSessionEntity stored, SleepSessionEntity replacement, IAuditContext? writer)
+    internal static void Onto(SleepSessionEntity stored, SleepSessionEntity replacement, bool sentAsActivity, IAuditContext? writer)
     {
         if (!ReadsWhole(stored, writer))
             return;
@@ -512,7 +513,7 @@ public static class PersonEdits
         var fields = SleepFieldsOf(stored.EditedFields, stored.MetadataJson, replacement.MetadataJson);
         var row = new SleepSessionEntity { EditedFields = stored.EditedFields };
         CopyAll(stored, row);
-        if (writer.IsPerson())
+        if (sentAsActivity && writer.IsPerson())
             TakeWhatAnActivityCannotSay(stored, replacement);
         Write(row, fields, IsOfConnector(stored), writer, () => CopyAll(replacement, row));
         CopyAll(row, replacement);
@@ -539,15 +540,10 @@ public static class PersonEdits
     /// </summary>
     private static void TakeWhatAnActivityCannotSay(SleepSessionEntity stored, SleepSessionEntity edit)
     {
-        var length = (long)(edit.EndTime - edit.StartTime).TotalMilliseconds;
-        if (!MetadataOf(edit.MetadataJson).ContainsKey(ActivityStateSpanMapper.SleepActivityTypeKey)
-            || edit.DurationMs != length || TotalsOf(edit) != new SleepTotals(length, null, null, null, null, null, null, null)
-            || edit.Stages.Count > 0)
-            return;
-
         if (!IsAnotherTime(stored.StartTime, edit.StartTime) && !IsAnotherEnd(stored.EndTime, edit.EndTime))
             edit.DurationMs = stored.DurationMs;
-        if ((stored.Type == nameof(SleepSessionType.Nap)) == (edit.Type == nameof(SleepSessionType.Nap)))
+        var saysTheKind = MetadataOf(edit.MetadataJson).ContainsKey(ActivityStateSpanMapper.SleepActivityTypeKey);
+        if (!saysTheKind || (stored.Type == nameof(SleepSessionType.Nap)) == (edit.Type == nameof(SleepSessionType.Nap)))
             edit.Type = stored.Type;
         // A night that came as an activity has its length for the time asleep, which goes with the length.
         var asleepThroughout = new SleepTotals(stored.DurationMs, null, null, null, null, null, null, null);
