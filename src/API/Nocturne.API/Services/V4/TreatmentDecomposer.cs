@@ -2665,7 +2665,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         var echoes = await PointAtStoredTreatmentsAsync(treatments, ct);
 
         var stored = await LoadStoredAsync(treatments.Select(t => t.Id), ct);
-        var classifications = await ClassifyAsync(treatments, stored, ct);
+        var classifications = await ClassifyAsync(treatments, stored, echoes, ct);
         stored = stored with { OfAnother = HeldForAnotherRecord(treatments, classifications) };
         var storedCorrelations = stored.CorrelationIds();
         foreach (var id in treatments.Select(t => t.Id).OfType<string>())
@@ -3683,57 +3683,72 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// the part of it that a person deleted: the event beside a dose they kept, or the bolus of a temp basal.
     /// </summary>
     private async Task<List<TreatmentClassification>> ClassifyAsync(
-        IReadOnlyList<Treatment> treatments, StoredRows stored, CancellationToken ct)
+        IReadOnlyList<Treatment> treatments, StoredRows stored, IReadOnlySet<Treatment> echoes, CancellationToken ct)
     {
         var kinds = stored.Kinds();
         var extended = stored.Group.Where(r => r.IsExtendedBolus).Select(r => r.LegacyId).ToHashSet(StringComparer.Ordinal);
-        var classifications = Classify();
+        var classifications = Classify((treatment, _) => ClassifyTreatment(treatment));
 
         var losing = treatments.Zip(classifications)
             .Where(t => LosesStoredDose(t.First, t.Second))
-            .Select(t => (Treatment: t.First, MayBeDeleted: EventOf(t.Second)!));
+            .Select(t => (Treatment: t.First, Asked: EventOf(t.Second)!));
         var delivered = treatments.Where(t => t is { Id: not null, DeliveryIsFromInsulin: true })
-            .Select(t => (Treatment: t, MayBeDeleted: typeof(V4Models.Bolus)));
-        var asked = losing.Concat(delivered).ToLookup(t => t.MayBeDeleted, t => t.Treatment);
-        if (asked.Count == 0)
-            return classifications;
-
-        foreach (var group in asked)
+            .Select(t => (Treatment: t, Asked: typeof(V4Models.Bolus)));
+        var marked = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var group in losing.Concat(delivered).ToLookup(t => t.Asked, t => t.Treatment))
         {
-            var deleted = await DeletedByUserAsync(group.Key, [.. group.Select(t => t.Id!).Distinct(StringComparer.Ordinal)], ct);
-            foreach (var treatment in group.Where(t => deleted.Contains(t.Id!)))
+            var held = await HeldAsync(group.Key, [.. group.Select(t => t.Id!).Distinct(StringComparer.Ordinal)], ct);
+            // An event found live here is a span the caller's history clamp hides, which the stored rows leave out.
+            var ids = group.Key == typeof(V4Models.Bolus) ? held.DeletedByUser : held.Held;
+            foreach (var treatment in group.Where(t => ids.Contains(t.Id!)))
+            {
                 Mark(treatment);
+                marked.Add(treatment.Id!);
+            }
         }
 
-        return Classify();
+        if (marked.Count == 0)
+            return classifications;
 
-        List<TreatmentClassification> Classify()
+        return Classify((treatment, index) =>
+            treatment.Id is { } id && marked.Contains(id) ? ClassifyTreatment(treatment) : classifications[index]);
+
+        List<TreatmentClassification> Classify(Func<Treatment, int, TreatmentClassification> classify)
         {
-            var beside = new Dictionary<string, bool>(StringComparer.Ordinal);
+            var left = new Dictionary<string, (bool Beside, bool InTempBasal)>(StringComparer.Ordinal);
             var classified = new List<TreatmentClassification>(treatments.Count);
             foreach (var treatment in treatments)
             {
-                var isBeside = treatment.Id is { } id && (beside.TryGetValue(id, out var left) ? left : IsStoredBeside(id));
-                if (isBeside)
+                var state = treatment.Id is { } id ? left.TryGetValue(id, out var by) ? by : StoredUnderId(id) : default;
+                if (state.Beside)
                     Mark(treatment);
-                var c = ClassifyTreatment(treatment);
+                var c = classify(treatment, classified.Count);
                 classified.Add(c);
-                if (treatment.Id is { } written && !c.ProducesNothing)
-                    beside[written] = (EventOf(c) is not null && c.Tables.Overlaps(DoseModels)) || (isBeside && c.Keeps.Count > 0);
+                // As Writing has it: these write nothing, so the next version still finds what was there.
+                if (treatment.Id is not { } written || c.ProducesNothing || echoes.Contains(treatment)
+                    || (state.InTempBasal && WritesDoseAlone(c)))
+                    continue;
+
+                var kept = c.Keeps.Count > 0;
+                left[written] = treatment.IsValid == false
+                    ? default
+                    : ((EventOf(c) is not null && c.Tables.Overlaps(DoseModels)) || (kept && state.Beside),
+                        EventOf(c) == typeof(V4Models.TempBasal) || (kept && state.InTempBasal));
             }
 
             return classified;
         }
 
-        bool IsStoredBeside(string id) => HoldsDose(id, out var held) && (held.Overlaps(EventModels) || stored.SpanKeys.ContainsKey(id));
-
-        bool HoldsDose(string id, out HashSet<Type> held) =>
-            kinds.TryGetValue(id, out held!) && held.Overlaps(DoseModels) && !extended.Contains(id);
+        (bool Beside, bool InTempBasal) StoredUnderId(string id) =>
+            extended.Contains(id) || !kinds.TryGetValue(id, out var held) ? default
+                : (held.Overlaps(DoseModels) && (held.Overlaps(EventModels) || stored.SpanKeys.ContainsKey(id)),
+                    held.Contains(typeof(V4Models.TempBasal)));
 
         bool LosesStoredDose(Treatment treatment, TreatmentClassification c) =>
             treatment is { HasDoseBeside: false, Id: { } id } && EventOf(c) is not null
             && (treatment.Insulin is > 0 || TreatmentFallbackKey.HoldsFood(treatment))
-            && HoldsDose(id, out var held) && DoseModels.Any(model => held.Contains(model) && !c.Tables.Contains(model) && !c.Keeps.Contains(model));
+            && !extended.Contains(id) && kinds.TryGetValue(id, out var held)
+            && held.Intersect(DoseModels).Except(c.Tables).Except(c.Keeps).Any();
 
         static void Mark(Treatment treatment)
         {
@@ -3742,15 +3757,12 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         }
     }
 
-    /// <summary>The ids among <paramref name="legacyIds"/> whose record of <paramref name="model"/> a person deleted.</summary>
-    private async Task<IReadOnlySet<string>> DeletedByUserAsync(Type model, IReadOnlyCollection<string> legacyIds, CancellationToken ct)
-    {
-        var held = model == typeof(StateSpan)
-            ? await new StateSpanLegacyKeys(_contexts, DecomposedTreatmentKeys.TreatmentSpanCategories).GetHeldLegacyIdsAsync(legacyIds, ct)
-            : await LegacyTreatmentTables.ByCorrelationPrecedence.Single(table => table.Model == model).Records
+    /// <summary>The ids among <paramref name="legacyIds"/> that <paramref name="model"/>'s table, or a treatment span, holds.</summary>
+    private Task<HeldLegacyIds> HeldAsync(Type model, IReadOnlyCollection<string> legacyIds, CancellationToken ct) =>
+        model == typeof(StateSpan)
+            ? new StateSpanLegacyKeys(_contexts, DecomposedTreatmentKeys.TreatmentSpanCategories).GetHeldLegacyIdsAsync(legacyIds, ct)
+            : LegacyTreatmentTables.ByCorrelationPrecedence.First(table => table.Model == model).Records
                 .GetHeldLegacyIdsAsync(_repositories, legacyIds, ct);
-        return held.DeletedByUser;
-    }
 
     /// <summary>The model of the event a treatment writes, which a dose can be sent with, or null for one that writes none.</summary>
     private static Type? EventOf(TreatmentClassification classification) =>

@@ -545,6 +545,23 @@ public class PercentTempBasalIntegrationTests : ApiIntegrationTestBase
         (await StoredBolusesAsync(createdAt)).Should().Equal(4);
     }
 
+    /// <summary>A bolus that never had an event beside it says nothing of a temp basal sent under its id.</summary>
+    [Fact]
+    public async Task ABolusSentAgainAsATempBasal_IsWhatThatDelivered()
+    {
+        var createdAt = At(DaysAgo(0.2));
+        Dictionary<string, object> Upload(string eventType) => new()
+        {
+            ["_id"] = ObjectIdFor("retyped"), ["eventType"] = eventType, ["created_at"] = createdAt, ["insulin"] = 2,
+        };
+        await PostAsync("/api/v1/treatments", Upload("Correction Bolus"));
+
+        await PostAsync("/api/v1/treatments", new Dictionary<string, object>(Upload("Temp Basal")) { ["duration"] = 30 });
+
+        (await StoredAtAsync(createdAt)).Rate.Should().Be(4);
+        (await StoredBolusesAsync(createdAt)).Should().BeEmpty();
+    }
+
     /// <summary>Only a person's delete says that insulin was a dose to leave out, not the app's own upload without it.</summary>
     [Fact]
     public async Task ADoseTheAppTookBack_SaysNothingOfInsulinItSendsLater()

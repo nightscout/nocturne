@@ -110,6 +110,56 @@ public partial class TreatmentBatchEquivalenceTests : ApiIntegrationTestBase
             });
     }
 
+    /// <summary>
+    /// The versions of one upload that carries a dose, short for: an event with its dose, with its insulin or its carbs
+    /// alone, by itself or invalid, and a bolus under its id, which a temp basal refuses.
+    /// </summary>
+    [Theory]
+    [InlineData("Temp Basal", "dose insulin")]
+    [InlineData("Temp Basal", "dose bolus insulin")]
+    [InlineData("Temp Basal", "insulin bolus insulin")]
+    [InlineData("Temp Basal", "dose alone insulin")]
+    [InlineData("Temp Basal", "dose carbs insulin")]
+    [InlineData("Temp Basal", "invalid insulin")]
+    [InlineData("Temp Basal", "dose invalid insulin")]
+    [InlineData("Temp Basal", "bolus insulin")]
+    [InlineData("BG Check", "dose insulin carbs")]
+    [InlineData("BG Check", "dose bolus insulin")]
+    [InlineData("Exercise", "dose insulin carbs")]
+    [InlineData("Exercise", "dose alone insulin")]
+    [InlineData("Site Change", "dose bolus dose insulin")]
+    public async Task VersionsOfADose_OneAtATime_EqualOneBatch(string eventType, string versions)
+    {
+        var sequence = versions.Split(' ').Select(version => new JsonObject
+        {
+            ["_id"] = "6a1f0000000000000000e001",
+            ["eventType"] = version == "bolus" ? "Correction Bolus" : eventType,
+            ["created_at"] = "2026-10-02T08:00:00.000Z",
+            ["duration"] = version == "bolus" ? null : 30,
+            ["insulin"] = version is "carbs" or "alone" ? null : 2,
+            ["carbs"] = version is "dose" or "carbs" or "invalid" ? 24 : null,
+            ["glucose"] = eventType == "BG Check" ? 120 : null,
+            ["isValid"] = version == "invalid" ? false : null,
+        }.ToJsonString()).ToList();
+
+        for (var stored = 0; stored < sequence.Count - 1; stored++)
+        {
+            await AssertEquivalentAsync(
+                stored + 1, sequence,
+                async (service, treatments) =>
+                {
+                    foreach (var treatment in treatments)
+                        await service.CreateTreatmentsAsync([treatment]);
+                },
+                async (service, treatments) =>
+                {
+                    foreach (var treatment in treatments.Take(stored))
+                        await service.CreateTreatmentsAsync([treatment]);
+                    await service.CreateTreatmentsAsync([.. treatments.Skip(stored)]);
+                });
+        }
+    }
+
     private async Task AssertEquivalentAsync(
         int seed, IReadOnlyList<string> sequence,
         Func<ITreatmentService, IReadOnlyList<Treatment>, Task> expected,
