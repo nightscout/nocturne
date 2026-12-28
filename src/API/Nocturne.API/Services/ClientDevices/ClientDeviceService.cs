@@ -254,6 +254,7 @@ public class ClientDeviceService : IClientDeviceService
         }
 
         var deviceCaps = new HashSet<string>(device.Capabilities);
+        var screen = DeviceKinds.IsAlertScreen(device.Kind);
 
         // EndedAt > now admits test fires: AlertDeliveryService.TestFireAsync gives a
         // device_action test excursion a short future end so it appears here for the window
@@ -267,8 +268,8 @@ public class ClientDeviceService : IClientDeviceService
             .OfCondition(includeTest: true)
             .NotEndedBy(e => e.EndedAt, now)
             .Where(e => e.AlertRule!.IsEnabled
-                && e.AlertRule.Channels.Any(c =>
-                    c.ChannelType == ChannelType.DeviceAction && c.Destination == device.Kind))
+                && (screen || e.AlertRule.Channels.Any(c =>
+                    c.ChannelType == ChannelType.DeviceAction && c.Destination == device.Kind)))
             .OrderByDescending(e => e.StartedAt)
             .ToListAsync(cancellationToken);
 
@@ -319,19 +320,25 @@ public class ClientDeviceService : IClientDeviceService
             }
 
             var reached = forDevice.Where(c => c.FromLevel <= sentAt).ToList();
-            if (reached.Count == 0)
+            var requested = reached.Count > 0;
+            if (!requested && (!screen || e.Instances.Any(i => i.IsTest)))
             {
                 continue;
             }
 
-            var effective = reached
-                .SelectMany(c => DeviceCapabilities.ParseRequestedCapabilities(c.Metadata))
+            var effective = (requested
+                    ? reached.SelectMany(c => DeviceCapabilities.ParseRequestedCapabilities(c.Metadata))
+                    : [DeviceCapabilities.Notify])
                 .Distinct()
                 .Where(deviceCaps.Contains)
                 .ToList();
 
             // A mute is the owner's own acknowledgement, so their devices read it as one.
-            var acknowledged = e.AcknowledgedAt is not null || mutedByOwner.Contains(e.Id);
+            // An alert screen shows an info alert its rule asks for, so the acknowledgement such an alert
+            // gets with its send is no answer there.
+            var acknowledged = mutedByOwner.Contains(e.Id)
+                || (e.AcknowledgedAt is not null
+                    && !(screen && e.AcknowledgedBy == AlertExcursion.AutoAcknowledgedBy));
             var unresolved = e.Instances.Where(i => i.ResolvedAt == null).ToList();
             var snoozed = unresolved.Any(i => AlertSnooze.IsSnoozed(i.SnoozedUntil, now));
             var silenced = e.SilencedAt is not null
@@ -344,6 +351,7 @@ public class ClientDeviceService : IClientDeviceService
                 RuleName = e.AlertRule!.Name,
                 Severity = AlertRuleMapper.Readable(e.AlertRule.Severity),
                 TargetKind = device.Kind,
+                RequestedByRule = requested,
                 Capabilities = effective,
                 Acknowledged = acknowledged,
                 StartedAt = e.StartedAt,

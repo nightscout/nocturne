@@ -6,6 +6,7 @@ using Nocturne.Core.Alerts.Native;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
+using Nocturne.Core.Models.ClientDevices;
 using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 
@@ -117,5 +118,19 @@ public class AlertChannelStatesRelayTests
 
         AlertSendLevel.SentAt(channels, 0, states).Should().Be(0, "the fallback channels carry the alert at its level");
         AlertSendLevel.OpeningFallsBack(channels, states).Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(DeviceKinds.Tv, 1)]
+    [InlineData(DeviceKinds.Companion, 0)]
+    public async Task A_tv_at_level_0_does_not_hold_the_opening_back_from_a_channel_at_a_higher_level(string kind, int level)
+    {
+        IReadOnlyList<AlertRuleChannelSnapshot> channels =
+        [
+            new(Guid.NewGuid(), Guid.Empty, ChannelType.DeviceAction, kind, null, 0),
+            Webhook(fromLevel: 1),
+        ];
+
+        AlertSendLevel.SentAt(channels, 0, await StatesAsync(TestRelayGate.Off, [.. channels])).Should().Be(level);
     }
 }

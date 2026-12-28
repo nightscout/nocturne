@@ -311,7 +311,7 @@ public class AlertRulesController : ControllerBase
         if (await RejectRelayOnlyUrgentLowAsync(
                 request.Severity ?? AlertRuleSeverity.Warning,
                 _scopeClassifier.AlertsOnLow(scopeClass, request.ConditionType, trees.ConditionParams),
-                request.Channels?.Select(c => (c.ChannelType, c.FromLevel)) ?? [],
+                request.Channels?.Select(c => (c.ChannelType, c.Destination ?? "", c.FromLevel)) ?? [],
                 ct) is { } relayOnly)
             return relayOnly;
 
@@ -407,7 +407,7 @@ public class AlertRulesController : ControllerBase
         if (await RejectRelayOnlyUrgentLowAsync(
                 request.Severity ?? AlertRuleSeverity.Warning,
                 _scopeClassifier.AlertsOnLow(scopeClass, request.ConditionType, trees.ConditionParams),
-                request.Channels?.Select(c => (c.ChannelType, c.FromLevel)) ?? rule.Channels.Select(c => (c.ChannelType, c.FromLevel)),
+                request.Channels?.Select(c => (c.ChannelType, c.Destination ?? "", c.FromLevel)) ?? rule.Channels.Select(c => (c.ChannelType, c.Destination, c.FromLevel)),
                 ct) is { } relayOnly)
             return relayOnly;
 
@@ -702,7 +702,7 @@ public class AlertRulesController : ControllerBase
 
         if (enabled
             && await RejectRelayOnlyUrgentLowAsync(
-                rule.Rule.Severity, _scopeClassifier.AlertsOnLow(rule.Rule), rule.Channels.Select(c => (c.ChannelType, c.FromLevel)), ct) is { } relayOnly)
+                rule.Rule.Severity, _scopeClassifier.AlertsOnLow(rule.Rule), rule.Channels.Select(c => (c.ChannelType, c.Destination, c.FromLevel)), ct) is { } relayOnly)
             return relayOnly;
 
         await using var unit = await DbUnitOfWork.OpenAsync(_contextFactory, ct);
@@ -998,14 +998,14 @@ public class AlertRulesController : ControllerBase
     private async Task<ObjectResult?> RejectRelayOnlyUrgentLowAsync(
         AlertRuleSeverity severity,
         bool alertsOnLow,
-        IEnumerable<(ChannelType Type, int FromLevel)> channels,
+        IEnumerable<(ChannelType Type, string Destination, int FromLevel)> channels,
         CancellationToken ct)
     {
         var requirement = RelayChannelRequirements.Of(severity, alertsOnLow);
         if (requirement == RelayChannelRequirement.None)
             return null;
         var health = await _relay.HealthAsync(ct);
-        return RelayChannelRequirements.Refuses(requirement, [.. channels], health.IsRelayed)
+        return RelayChannelRequirements.Refuses(requirement, channels, health.IsRelayed)
             ? this.BadRequestProblem(RelayChannelRequirements.NonRelayFirstDetail)
             : null;
     }

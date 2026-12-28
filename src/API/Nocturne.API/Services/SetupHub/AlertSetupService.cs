@@ -282,9 +282,9 @@ public class AlertSetupService(
         var rearmed = new List<Guid>();
         var retired = new List<Guid>();
         var relayHealth = await relay.HealthAsync(ct);
-        void RefuseRelayOnly(AlertRuleSeverity severity, bool alertsOnLow, IEnumerable<(ChannelType, int)> channels)
+        void RefuseRelayOnly(AlertRuleSeverity severity, bool alertsOnLow, IEnumerable<(ChannelType, string, int)> channels)
         {
-            if (RelayChannelRequirements.Refuses(RelayChannelRequirements.Of(severity, alertsOnLow), [.. channels], relayHealth.IsRelayed))
+            if (RelayChannelRequirements.Refuses(RelayChannelRequirements.Of(severity, alertsOnLow), channels, relayHealth.IsRelayed))
                 throw new InputRefusedException(RelayChannelRequirements.NonRelayFirstDetail);
         }
 
@@ -305,7 +305,7 @@ public class AlertSetupService(
             {
                 var created = StarterAlertRules.Build(kind, Starting(defaultMgdl), routing, scopeClassifier, enabled, StoppedAsStored(channelWrites, null, stopped));
                 if (enabled)
-                    RefuseRelayOnly(created.Rule.Severity, AlertsOnLow(created.Rule), channelWrites.Select(c => (c.ChannelType, c.FromLevel)));
+                    RefuseRelayOnly(created.Rule.Severity, AlertsOnLow(created.Rule), channelWrites.Select(c => (c.ChannelType, c.Destination, c.FromLevel)));
                 rearmed.Add(await writer.CreateAsync(created, ct));
                 continue;
             }
@@ -330,11 +330,11 @@ public class AlertSetupService(
             var alertsOnLow = scopeClassifier.AlertsOnLow(scope, rule.Rule.ConditionType, conditionParams);
             // A rule already on that keeps its channels sends as it did before the save.
             if (enabled && request.KeepChannels && !rule.IsEnabled)
-                RefuseRelayOnly(rule.Rule.Severity, alertsOnLow, rule.Channels.Select(c => (c.ChannelType, c.FromLevel)));
+                RefuseRelayOnly(rule.Rule.Severity, alertsOnLow, rule.Channels.Select(c => (c.ChannelType, c.Destination, c.FromLevel)));
             else if (enabled && !request.KeepChannels)
                 RefuseRelayOnly(rule.Rule.Severity, alertsOnLow, channelWrites
-                    .Select(c => (c.ChannelType, c.FromLevel))
-                    .Concat(rule.Channels.Where(c => IsMemberChannel(c, callerId)).Select(c => (c.ChannelType, c.FromLevel))));
+                    .Select(c => (c.ChannelType, c.Destination, c.FromLevel))
+                    .Concat(rule.Channels.Where(c => IsMemberChannel(c, callerId)).Select(c => (c.ChannelType, c.Destination, c.FromLevel))));
 
             var throughDnd = StarterAlertRules.ThroughDnd(kind, routing);
             var ruleId = rule.Rule.Id;
@@ -569,7 +569,7 @@ public class AlertSetupService(
             await rules.AddChannelAsync(urgentLow.Rule.Id, new AlertRuleChannelWrite(ChannelType.InApp, destination, AddedBySubjectId: null, StopsAt: null, RecipientSubjectId: null), ct);
         else if (!alerted && existing is not null)
         {
-            var left = urgentLow.Channels.Where(c => c.Id != existing.Id).Select(c => (c.ChannelType, c.FromLevel)).ToList();
+            var left = urgentLow.Channels.Where(c => c.Id != existing.Id).Select(c => (c.ChannelType, c.Destination, c.FromLevel)).ToList();
             var health = await relay.HealthAsync(ct);
             if (urgentLow.IsEnabled
                 && RelayChannelRequirements.Refuses(

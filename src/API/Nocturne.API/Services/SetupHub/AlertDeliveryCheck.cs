@@ -6,6 +6,7 @@ using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
+using Nocturne.Core.Models.ClientDevices;
 using Nocturne.Core.Models.SetupHub;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data;
@@ -21,7 +22,8 @@ namespace Nocturne.API.Services.SetupHub;
 /// </summary>
 /// <remarks>
 /// A rule of the tenant that is not a starter and has no channels asks for none, so it is left out;
-/// a starter without channels alerts no one. When no starter is on, a test confirmed on any channel is
+/// a starter without channels alerts no one, and neither does a rule whose only channels are alert screens
+/// (<see cref="DeviceKinds.IsAlertScreen"/>). When no starter is on, a test confirmed on any channel is
 /// enough, since setup sends a test only through the starters. A rule a feature manages is not the
 /// owner's to set up and is left out.
 /// </remarks>
@@ -88,10 +90,13 @@ public sealed class AlertDeliveryCheck(
         IReadOnlySet<(ChannelType, string)> tested,
         bool caregiver)
     {
-        if (rule.Channels.Count == 0)
+        var judged = rule.Channels
+            .Where(c => !c.IsAlertScreen)
+            .Select(c => (Channel: c, Verdict: states.Of(c)))
+            .ToList();
+        if (judged.Count == 0)
             return Problem(AlertsProblemCause.NoChannel, notSent: true);
 
-        var judged = rule.Channels.Select(c => (Channel: c, Verdict: states.Of(c))).ToList();
         if (!judged.Exists(c => Counts(c.Verdict)))
             return NotSending(judged[0].Verdict);
         if (rule.StarterKind is null)

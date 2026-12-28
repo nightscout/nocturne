@@ -15,6 +15,7 @@ using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
+using Nocturne.Core.Models.ClientDevices;
 using Nocturne.Core.Models.SetupHub;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
@@ -382,6 +383,9 @@ public class AlertsItemPostgresTests(AlertsItemPostgresTests.Database database) 
         await site.ChannelsAsync(rules[StarterAlertKind.Low]);
 
         await site.ShouldHaveLapsedAsync(NotSent(AlertsProblemCause.NoChannel, "Low"));
+
+        await site.ChannelsAsync(rules[StarterAlertKind.Low], (ChannelType.DeviceAction, DeviceKinds.Tv));
+        await site.ShouldHaveLapsedAsync(NotSent(AlertsProblemCause.NoChannel, "Low"), "a TV reaches no one");
     }
 
     [Fact]
