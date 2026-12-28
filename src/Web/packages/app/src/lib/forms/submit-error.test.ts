@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { error } from "@sveltejs/kit";
 import config from "@nocturne/web-test-sources/remote-codegen-config";
-import { parseCode, parseErrorBody } from "#lib/api/error-body.js";
+import { parseCode, parseErrorBody, parseScopes } from "#lib/api/error-body.js";
 import { compileArm } from "#lib/test-utils/compile-arm.js";
 import {
   CODED_READ_SURFACE,
@@ -10,6 +10,7 @@ import {
   describeSubmitError,
   errorIssues,
   errorMessage,
+  errorScopes,
   isSignInRequired,
   PERMISSION_GATED_MUTATION,
   permissionGatedMutationError,
@@ -40,17 +41,18 @@ type ForbidArm = (
   err: unknown,
   error: typeof import("@sveltejs/kit").error,
   parseErrorBody: typeof import("#lib/api/error-body.js").parseErrorBody,
-  parseCode: typeof import("#lib/api/error-body.js").parseCode
+  parseCode: typeof import("#lib/api/error-body.js").parseCode,
+  parseScopes: typeof import("#lib/api/error-body.js").parseScopes
 ) => never;
 
 const forbid = await compileArm<ForbidArm>(
-  "err, error, parseErrorBody, parseCode",
+  "err, error, parseErrorBody, parseCode, parseScopes",
   config.errorHandling.on403
 );
 
 async function crossThe403Arm(thrown: unknown): Promise<unknown> {
   try {
-    forbid(thrown, error, parseErrorBody, parseCode);
+    forbid(thrown, error, parseErrorBody, parseCode, parseScopes);
   } catch (crossed) {
     return crossed;
   }
@@ -372,6 +374,10 @@ describe("a missing_scope refusal", () => {
 
     expect(shown).toBe(missingScopeError());
     expect(shown).not.toContain("tenant.settings");
+  });
+
+  it("carries the scopes to the page, which can name the permission by its label", async () => {
+    expect(errorScopes(await crossThe403Arm(scopeRefusal))).toEqual(["tenant.settings"]);
   });
 
   it("reads the same when the refusal reached NSwag unparsed", async () => {

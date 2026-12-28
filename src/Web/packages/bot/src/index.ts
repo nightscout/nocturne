@@ -49,4 +49,6 @@ export type {
   DirectoryCandidate,
   AcknowledgementOutcome,
   AcknowledgementResult,
+  ChatAccount,
+  LinkedMemberRead,
 } from "./types.js";

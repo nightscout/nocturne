@@ -1,5 +1,5 @@
 import { Server as SocketIOServerClass, Socket, Namespace, type DefaultEventsMap } from "socket.io";
-import { Server as HttpServer } from "http";
+import { Server as HttpServer, type IncomingMessage } from "http";
 import logger from "./logger.js";
 import type { ClientInfo, AlarmData, AlarmEvent, ServerStats } from "../types.js";
 import {
@@ -13,6 +13,8 @@ import {
   type RealtimeGrant,
 } from "./handshake-ticket.js";
 import { isRecord, stringField, type Payload } from "./payload.js";
+import { clientAddress, type ForwardedSettings } from "./client-address.js";
+import { WaitingConnections } from "./waiting-connections.js";
 import {
   BEYOND_CLOCK_SKEW_FIELD,
   DEFAULT_KEY,
@@ -26,6 +28,8 @@ import {
   type LegacyFamily,
   type StorageEventType,
 } from "./legacy-delta.js";
+
+type EngineConnection = Socket["conn"];
 
 /** What a socket carries from its handshake to its handlers. */
 interface BridgeSocketData {
@@ -52,6 +56,12 @@ interface BridgeSocketData {
   subjectId?: string;
   /** The API broadcast categories whose storage events the socket receives. */
   categories?: string[];
+  /** Whether the socket receives the tenant's tracker updates. */
+  trackers?: boolean;
+  /** Whether the socket receives the tenant's live connector updates. */
+  connectors?: boolean;
+  /** The kinds of the subject's notifications the socket receives. */
+  notificationKinds?: string[];
   /** Whether the socket was admitted through the classic `authorize` exchange. */
   legacy?: boolean;
   loopFollow?: boolean;
@@ -71,6 +81,10 @@ interface BridgeSocketData {
   readmissionDue?: number;
   /** The last v3 subscribe the socket sent, which the next one waits for. */
   lastSubscribe?: Promise<void>;
+  /** The last `loadRetro` the socket sent, which the next one waits for. */
+  lastRetro?: Promise<void>;
+  /** How many `loadRetro` requests the socket sent that are not settled. */
+  retrosWaiting?: number;
   /** How many v3 subscribes the socket sent that are not settled. */
   subscribing?: number;
   /** Until when a browser that could not produce a fresh ticket keeps its admission. */
@@ -189,6 +203,9 @@ export const RETRO_WINDOW_MS = 24 * 60 * 60 * 1000;
  */
 const RETRO_DEVICESTATUS_COUNT = 10_000;
 
+/** How many `loadRetro` requests of one socket may wait: a client sends one for each chart it opens. */
+export const MAX_WAITING_RETROS = 20;
+
 /** The writes a classic socket sends, which the API's seam at {@link LEGACY_SOCKET_PATH} answers. */
 export const LEGACY_WRITE_EVENTS = ["dbAdd", "dbUpdate", "dbUpdateUnset", "dbRemove"] as const;
 type LegacyWriteEvent = (typeof LEGACY_WRITE_EVENTS)[number];
@@ -257,14 +274,24 @@ function isAnswer(status: number): boolean {
   return status < 500 && status !== 408 && status !== 429;
 }
 
-/** Room a socket joins for one subject's per-subject payloads within a tenant. */
-function subjectRoom(tenantSlug: string, subjectId: string): string {
-  return `tenant:${tenantSlug}:subject:${subjectId}`;
+/** Room a socket joins for one kind of one subject's notifications within a tenant. */
+function notificationRoom(tenantSlug: string, subjectId: string, kind: string): string {
+  return `tenant:${tenantSlug}:subject:${subjectId}:${kind}`;
 }
 
 /** Room a socket joins for one API broadcast category's storage events within a tenant. */
 function categoryRoom(tenantSlug: string, category: string): string {
   return `tenant:${tenantSlug}:category:${category}`;
+}
+
+/** Room a socket in the tenant-wide room also joins for the tenant's tracker updates. */
+function trackerRoom(tenantSlug: string): string {
+  return `tenant:${tenantSlug}:trackers`;
+}
+
+/** Room a socket in the tenant-wide room also joins for the tenant's live connector updates. */
+function connectorRoom(tenantSlug: string): string {
+  return `tenant:${tenantSlug}:connectors`;
 }
 
 /**
@@ -294,7 +321,7 @@ function storageCategories(grant: RealtimeGrant): string[] {
  * its category rooms, as a guest reaches only its categories through the API hub's `Subscribe`.
  */
 function grantedRooms(data: BridgeSocketData): string[] {
-  const { tenantSlug, tenantRelay, subjectId, categories = [] } = data;
+  const { tenantSlug, tenantRelay, subjectId, categories = [], notificationKinds = [] } = data;
   if (!tenantSlug) return [];
   const rooms = categories.map((category) => categoryRoom(tenantSlug, category));
   if (data.legacy) {
@@ -305,7 +332,11 @@ function grantedRooms(data: BridgeSocketData): string[] {
     `tenant:${tenantSlug}`,
     ...(data.legacy ? [legacyRoom(tenantSlug)] : []),
     ...rooms,
-    ...(subjectId ? [subjectRoom(tenantSlug, subjectId)] : []),
+    ...(data.trackers ? [trackerRoom(tenantSlug)] : []),
+    ...(data.connectors ? [connectorRoom(tenantSlug)] : []),
+    ...(subjectId
+      ? notificationKinds.map((kind) => notificationRoom(tenantSlug, subjectId, kind))
+      : []),
   ];
 }
 
@@ -437,6 +468,14 @@ function isSendable({ apiSecret, accessToken }: ClientCredential): boolean {
   }
 }
 
+const isScalar = (value: unknown) => ["string", "number", "boolean"].includes(typeof value);
+
+/** An argument of an `ack` as text; empty for one that is not a plain value. */
+const ackText = (value: unknown): string => (isScalar(value) ? String(value) : "");
+
+/** An argument of an `ack` as a number; 0 for one that is none. */
+const ackNumber = (value: unknown): number => (isScalar(value) ? Number(value) || 0 : 0);
+
 /** The tenant a v3-namespace socket subscribes to, on its first subscribe or a later one. */
 function subscribingTenant(socket: BridgeSocket): string | undefined {
   return socket.data.tenantSlug ?? socket.data.pendingTenantSlug;
@@ -486,6 +525,12 @@ function treatmentAnnouncementRoom(tenantSlug: string): string {
 }
 
 /**
+ * Set on a v3 read that covers the last 24 hours only. Must stay in sync with
+ * `ServiceNames.Headers.HistoryClamped` on the API.
+ */
+const HISTORY_CLAMPED_HEADER = "X-Nocturne-History-Clamped";
+
+/**
  * Map each v3-client collection name to the API v3 endpoint path it reads from. The API's
  * controller names don't always match the client collection names (`food` and `foods` →
  * `/api/v3/food`), so this is used to probe per-collection read authorization: a token that can
@@ -504,6 +549,8 @@ const COLLECTION_READ_ENDPOINT: Record<string, string> = {
 };
 
 interface SocketIOConfig {
+  /** How to read the address a connection came from. */
+  forwarded?: ForwardedSettings;
   cors?: {
     origin: string | string[];
     methods?: string[];
@@ -596,6 +643,7 @@ class SocketIOServer {
   private httpServer: HttpServer;
   private clients: Map<string, ClientInfo> = new Map();
   private config: SocketIOConfig;
+  private readonly waiting = new WaitingConnections();
   private baseDomain: string;
   private apexTenantSlug: string | null;
   private signingSecret: string;
@@ -634,7 +682,17 @@ class SocketIOServer {
       transports: config.transports || ["websocket", "polling"],
       pingTimeout: config.pingTimeout || 60000,
       pingInterval: config.pingInterval || 25000,
+      forwarded: config.forwarded ?? {},
     };
+  }
+
+  private addressOf(request: IncomingMessage): string | null {
+    const forwardedFor = request.headers["x-forwarded-for"];
+    return clientAddress(
+      Array.isArray(forwardedFor) ? forwardedFor.join(",") : forwardedFor,
+      request.socket.remoteAddress ?? null,
+      this.config.forwarded ?? {}
+    );
   }
 
   start(): Promise<void> {
@@ -655,6 +713,17 @@ class SocketIOServer {
           // Engine.IO v3 and are otherwise rejected with "Unsupported protocol
           // version" before any handler runs.
           allowEIO3: true,
+          allowRequest: (request, answer) => {
+            const address = this.addressOf(request);
+            const room = this.waiting.hasRoom(address);
+            if (!room)
+              logger.warn(`Refusing a connection from ${address}: too many wait for a sign-in`);
+            answer(room ? null : "Too many connections", room);
+          },
+        });
+        this.io.engine.on("connection", (connection: EngineConnection) => {
+          this.waiting.add(connection, this.addressOf(connection.request));
+          connection.once("close", () => this.waiting.release(connection));
         });
 
         this.setupHandshakeAuth();
@@ -814,7 +883,22 @@ class SocketIOServer {
       });
 
       socket.on("loadRetro", (_opts: unknown, callback?: unknown) => {
-        void this.handleLoadRetro(socket, ackOf(callback));
+        const waiting = socket.data.retrosWaiting ?? 0;
+        if (waiting >= MAX_WAITING_RETROS) {
+          ackOf(callback)?.({ result: "Too many requests" });
+          return;
+        }
+        socket.data.retrosWaiting = waiting + 1;
+        socket.data.lastRetro = (socket.data.lastRetro ?? Promise.resolve())
+          .then(() =>
+            socket.connected ? this.handleLoadRetro(socket, ackOf(callback)) : undefined
+          )
+          .catch((error) => {
+            logger.error(`loadRetro from ${socket.id} failed:`, error);
+          })
+          .finally(() => {
+            socket.data.retrosWaiting = (socket.data.retrosWaiting ?? 1) - 1;
+          });
       });
 
       for (const event of LEGACY_WRITE_EVENTS) {
@@ -860,6 +944,9 @@ class SocketIOServer {
     socket.data.tenantRelay = grant.tenantRelay;
     socket.data.subjectId = grant.subjectId;
     socket.data.categories = storageCategories(grant);
+    socket.data.trackers = grant.trackers;
+    socket.data.connectors = grant.connectors;
+    socket.data.notificationKinds = grant.notificationKinds;
   }
 
   private clearGrant(socket: BridgeSocket): void {
@@ -867,6 +954,9 @@ class SocketIOServer {
     socket.data.tenantRelay = undefined;
     socket.data.subjectId = undefined;
     socket.data.categories = undefined;
+    socket.data.trackers = undefined;
+    socket.data.connectors = undefined;
+    socket.data.notificationKinds = undefined;
   }
 
   /** Moves an admitted socket onto the rooms of a fresh admission, leaving any it no longer holds. */
@@ -882,7 +972,9 @@ class SocketIOServer {
     }
   }
 
+  /** Runs for every socket that is admitted, so its connection counts as signed in from here on. */
   private scheduleReadmission(socket: BridgeSocket, delayMs: number): void {
+    this.waiting.release(socket.conn);
     clearTimeout(socket.data.readmissionTimer);
     const timer = setTimeout(() => void this.readmit(socket), Math.max(delayMs, 0));
     timer.unref();
@@ -901,8 +993,9 @@ class SocketIOServer {
   }
 
   /**
-   * Runs a socket's v3 subscribes one after another, so the last one sent decides, not the last one
-   * answered. One that waited behind a refusal, which closed the socket, is dropped.
+   * Runs a socket's v3 subscribes, or its `authorize` events, one after another, so the order they
+   * were sent in decides, not the order they were answered in. One that waited behind a refusal,
+   * which closed the socket, is dropped.
    */
   private inTurn(socket: BridgeSocket, subscribe: () => Promise<void>): Promise<void> {
     socket.data.subscribing = (socket.data.subscribing ?? 0) + 1;
@@ -1210,7 +1303,11 @@ class SocketIOServer {
    * `dataUpdate` is sent only when they include `read`, as upstream sends it. A refused credential
    * is disconnected with no ack, as upstream disconnects on a failed resolve.
    */
-  async handleAuthorize(socket: BridgeSocket, payload: unknown, callback?: Ack): Promise<void> {
+  handleAuthorize(socket: BridgeSocket, payload: unknown, callback?: Ack): Promise<void> {
+    return this.inTurn(socket, () => this.authorize(socket, payload, callback));
+  }
+
+  private async authorize(socket: BridgeSocket, payload: unknown, callback?: Ack): Promise<void> {
     const deny = (reason: string) => {
       logger.warn(`Authorize failed for ${socket.id}: ${reason}`);
       socket.disconnect(true);
@@ -1550,21 +1647,27 @@ class SocketIOServer {
   }
 
   broadcastTrackerUpdate(data: unknown, tenantSlug?: string): void {
-    const target = this.emitTarget(tenantSlug);
-    if (!target) return;
-
-    logger.debug(`Broadcasting trackerUpdate${tenantSlug ? ` to tenant ${tenantSlug}` : ""}`);
-    target.emit("trackerUpdate", data);
+    this.emitToRoom(trackerRoom, "trackerUpdate", data, tenantSlug);
   }
 
   broadcastTrackerDefinitionUpdate(data: unknown, tenantSlug?: string): void {
-    const target = this.emitTarget(tenantSlug);
-    if (!target) return;
+    this.emitToRoom(trackerRoom, "trackerDefinitionUpdate", data, tenantSlug);
+  }
 
-    logger.debug(
-      `Broadcasting trackerDefinitionUpdate${tenantSlug ? ` to tenant ${tenantSlug}` : ""}`
-    );
-    target.emit("trackerDefinitionUpdate", data);
+  private emitToRoom(
+    room: (tenantSlug: string) => string,
+    event: string,
+    data: unknown,
+    tenantSlug?: string
+  ): void {
+    if (!this.io) return;
+    if (!tenantSlug) {
+      logger.warn("Refusing to broadcast without a tenant slug");
+      return;
+    }
+
+    logger.debug(`Broadcasting ${event} to tenant ${tenantSlug}`);
+    this.io.to(room(tenantSlug)).emit(event, data);
   }
 
   broadcastAnnouncement(message: unknown, tenantSlug?: string): void {
@@ -1712,35 +1815,30 @@ class SocketIOServer {
     eventType: "notificationCreated" | "notificationArchived" | "notificationUpdated",
     data: unknown,
     tenantSlug?: string,
-    subjectId?: string
+    subjectId?: string,
+    kind?: string
   ): void {
     if (!this.io) return;
     if (!tenantSlug) {
       logger.warn("Refusing to broadcast without a tenant slug");
       return;
     }
-    if (!subjectId) {
-      logger.debug(`Not broadcasting ${eventType}: no subject id for tenant ${tenantSlug}`);
+    if (!subjectId || !kind) {
+      logger.debug(`Not broadcasting ${eventType}: no subject id or kind for tenant ${tenantSlug}`);
       return;
     }
 
-    const room = subjectRoom(tenantSlug, subjectId);
+    const room = notificationRoom(tenantSlug, subjectId, kind);
     logger.debug(`Broadcasting ${eventType} to ${room}`);
     this.io.to(room).emit(eventType, data);
   }
 
   broadcastSyncProgress(data: unknown, tenantSlug?: string): void {
-    const target = this.emitTarget(tenantSlug);
-    if (!target) return;
-    logger.debug(`Broadcasting syncProgress${tenantSlug ? ` to tenant ${tenantSlug}` : ""}`);
-    target.emit("syncProgress", data);
+    this.emitToRoom(connectorRoom, "syncProgress", data, tenantSlug);
   }
 
   broadcastConfigChanged(data: unknown, tenantSlug?: string): void {
-    const target = this.emitTarget(tenantSlug);
-    if (!target) return;
-    logger.debug(`Broadcasting configChanged${tenantSlug ? ` to tenant ${tenantSlug}` : ""}`);
-    target.emit("configChanged", data);
+    this.emitToRoom(connectorRoom, "configChanged", data, tenantSlug);
   }
 
   // Get server statistics
@@ -1841,8 +1939,9 @@ class SocketIOServer {
    * authenticate any anonymous caller as a service.
    *
    * Returns `granted` when the API accepts the token for that tenant + endpoint, `unknown` when it
-   * does not know the token, `refused` when the token may not read there, and `unanswered` when it
-   * gave no answer.
+   * does not know the token, `refused` when the token may not read there or reads the last 24 hours
+   * only, and `unanswered` when it gave no answer. An event carries a record of any age, so a
+   * clamped token catches up through its own reads.
    */
   async probeAccessToken(
     accessToken: string,
@@ -1860,7 +1959,7 @@ class SocketIOServer {
       const probe = await this.fetchAsClient(tenantSlug, { accessToken }, endpointPath, {
         limit: "1",
       });
-      if (probe.ok) return "granted";
+      if (probe.ok) return probe.headers.has(HISTORY_CLAMPED_HEADER) ? "refused" : "granted";
       if (!isAnswer(probe.status)) return UNANSWERED;
       return probe.status === 401 ? "unknown" : "refused";
     } catch (error) {
@@ -2077,9 +2176,9 @@ class SocketIOServer {
     }
     this.onAlarmAck(
       tenantSlug,
-      typeof level === "number" ? level : Number(level) || 0,
-      typeof group === "string" ? group : String(group ?? ""),
-      typeof silenceTime === "number" ? silenceTime : Number(silenceTime) || 0,
+      ackNumber(level),
+      ackText(group),
+      ackNumber(silenceTime),
       socket.data.ackSubscriber ?? {}
     );
   }

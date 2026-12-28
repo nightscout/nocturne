@@ -830,7 +830,9 @@ public class PasskeyControllerTests : IDisposable
     }
 
     private MemberRecoveryEligibility Eligibility() =>
-        new(new TenantMemberService(new TenantMembershipRepository(_db.ContextFactory.AsNocturneFactory(), AccountLinkRoutes.Off), TimeProvider.System), Delivery(configured: false));
+        new(
+            new TenantMemberService(new TenantMembershipRepository(_db.ContextFactory.AsNocturneFactory(), AccountLinkRoutes.Off), TimeProvider.System),
+            new TeamRepository(_db.ContextFactory.AsNocturneFactory()), Delivery(configured: false));
 
     private Task<ActionResult<RecoveryModeRedeemResponse>> RedeemAsync(
         Mock<ILoginCodeService> loginCodes, string code = "issued-code") =>
@@ -1328,6 +1330,31 @@ public class PasskeyControllerTests : IDisposable
         _sessionService.Verify(
             s => s.IssueSessionAsync(It.IsAny<Guid>(), It.IsAny<SessionContext>(), It.IsAny<CancellationToken>()),
             Times.Never);
+    }
+
+    [Fact]
+    public async Task InviteComplete_OfAnInviteItsMakerMayNoLongerGive_AnswersItsCode()
+    {
+        var inviteeId = await SeedEnrollingSubjectAsync("invitee");
+        var inviteService = StubValidInvite();
+        inviteService.Setup(s => s.AcceptEnrolmentAsync(It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>()))
+            .ReturnsAsync(new AcceptMemberInviteResult(false, IMemberInviteService.MakerMayNotGiveCode, "refused"));
+        StubRegistrationChallengeMintedFor(inviteeId, PasskeyRegistrationFlow.MemberInvite);
+
+        var result = await _controller.InviteComplete(
+            new InviteCompleteRequest
+            {
+                Token = "invite-token",
+                Username = "invitee",
+                AttestationResponseJson = "{}",
+                ChallengeToken = EnrolmentChallenge,
+            },
+            inviteService.Object);
+
+        var problem = result.Result.Should().BeOfType<ObjectResult>().Subject;
+        problem.StatusCode.Should().Be(400);
+        problem.Value.Should().BeOfType<ProblemDetails>().Which.Extensions["code"]
+            .Should().Be(IMemberInviteService.MakerMayNotGiveCode);
     }
 
     [Fact]
@@ -2185,6 +2212,7 @@ public class PasskeyControllerTests : IDisposable
             Mock.Of<ISubjectDeletion>(),
             new Mock<IAccessRequestService>().Object,
             _tenantAccessor,
+            new TenantRepository(_dbContext.AsFactory()),
             Mock.Of<ILogger<AccessRequestController>>());
         var listed = Assert.IsType<OkObjectResult>((await adminList.GetPendingRequests(CancellationToken.None)).Result);
 
@@ -2192,6 +2220,7 @@ public class PasskeyControllerTests : IDisposable
             .Which.Should().BeEquivalentTo(new { SubjectId = requestorId, Name = "Sam Smith", Message = "I am the school nurse" });
         var stored = await _dbContext.Subjects.AsNoTracking().SingleAsync(s => s.Id == requestorId);
         stored.IsActive.Should().BeFalse();
+        stored.AccessRequestTenantId.Should().Be(_tenantId);
         (await _dbContext.TenantMembers.AnyAsync(m => m.SubjectId == requestorId)).Should().BeFalse();
     }
 

@@ -83,6 +83,9 @@ public class ChildScopeGuardTests
         "src/API/Nocturne.API/Middleware/Handlers/PlatformAccessCookieHandler.cs: PlatformAccessCookieHandler.AuthenticateAsync",
         "src/API/Nocturne.API/Middleware/Handlers/SessionCookieHandler.cs: SessionCookieHandler.AuthenticateAsync",
 
+        // A count of the sites of the server, which returns nothing of any of them.
+        "src/API/Nocturne.API/Multitenancy/PrivateAddressRule.cs: PrivateAddressRule.HasOneSiteAsync",
+
         // Job and connector bookkeeping: job runs, migration sources, sync cursors and locks, none of
         // them time-series.
         "src/API/Nocturne.API/Services/Connectors/ConnectorCursorResetJobService.cs: ConnectorCursorResetJobService.StartResetAsync",
@@ -157,6 +160,10 @@ public class ChildScopeGuardTests
         // Reads what every client of the tenant holds around rows a history-clamped caller deletes or restores, to
         // send them the difference; the caller is answered nothing of it.
         "src/API/Nocturne.API/Services/Treatments/ServedRowChanges.cs: ServedRowChanges.ReadAsync",
+
+        // Whether a write reaches a stored profile switch the clamp hides, which decides the scope it needs.
+        // Only that yes or no leaves the scope.
+        "src/API/Nocturne.API/Services/Treatments/TreatmentService.cs: TreatmentService.ReachesAProfileSwitchAsync",
 
         // Notices a sender outside the tenant puts in members' trays. The operator's request has no
         // tenant of its own to read as; each returns only the ids of the notices the sender wrote.

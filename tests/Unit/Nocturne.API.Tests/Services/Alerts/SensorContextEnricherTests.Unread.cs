@@ -1,4 +1,8 @@
 using Nocturne.API.Services.Alerts.Conditions;
+using Nocturne.API.Services.Alerts;
+using Nocturne.API.Services.Alerts.Engines;
+using Nocturne.API.Services.Glucose;
+using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Alerts.Corpus;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Models.Alerts;
@@ -260,5 +264,145 @@ public partial class SensorContextEnricherTests
         var act = () => BuildEnricher().EnrichAsync(BaseContext(), [asleep], source.Token);
 
         await act.Should().ThrowAsync<OperationCanceledException>();
+    }
+
+    /// <summary>
+    /// What leaves a rule decided when no store can be read: the reading itself, the state of a sensor whose reading
+    /// has a value, the guess of a time zone, and the gate on delivery.
+    /// </summary>
+    private static readonly string[] DecidedWithoutAStore =
+        [ContextFactWrites.Glucose, ContextFactWrites.DoNotDisturb, ContextFactWrites.TimeZone, ContextFactWrites.SensorState];
+
+    /// <summary>
+    /// Every store a fact is read from fails. The settings and windows of Do Not Disturb do not, since a pass that
+    /// cannot read them decides nothing.
+    /// </summary>
+    private void EveryStoreFails()
+    {
+        Mock[] stores =
+        [
+            _iobCalculator, _cobCalculator, _treatmentService, _bolusRepository, _carbIntakeRepository,
+            _deviceEventRepository, _pumpSnapshotRepository, _apsSnapshotRepository, _tempBasalRepository, _stateSpans,
+            _uploaderSnapshotRepository, _stateSpanService, _alertRepository, _targetRangeScheduleRepository,
+            _activeProfileResolver, _therapySettingsRepository, _patientRecords, _profileActivations,
+            _therapySettingsResolver, _sleepService, _trackerRepository, _predictionService, _reservoirEstimator,
+            _sensorStates, _canonicalGlucose, _fluid,
+        ];
+        foreach (var store in stores)
+        {
+            store.Reset();
+            store.DefaultValueProvider = new Fails();
+        }
+    }
+
+    private sealed class Fails : DefaultValueProvider
+    {
+        protected override object GetDefaultValue(Type type, Mock mock) => throw StoreDown;
+    }
+
+    [NativeTheory]
+    [MemberData(nameof(Probes))]
+    public async Task A_low_is_decided_beside_any_condition_whose_facts_cannot_be_read(AlertConditionType kind, string body)
+    {
+        EveryStoreFails();
+        var rule = MakeRule(kind, body);
+
+        var enriched = await BuildEnricher().EnrichAsync(ProbeContext(), [rule, LowRule()], CancellationToken.None);
+
+        (await EvaluatedAsync(LowRule(), enriched)).ConditionMet.Should().BeTrue();
+        if (RuleTrees.Reads(rule).Except(DecidedWithoutAStore).Any()
+            || kind is AlertConditionType.GlucoseBucket or AlertConditionType.SensorState)
+            (await EvaluatedAsync(rule, enriched)).ConditionUnknown.Should().BeTrue("{0} was not read", kind);
+    }
+
+    [NativeFact]
+    public async Task A_failed_read_of_a_fact_with_no_mark_of_its_own_is_worth_repeating()
+    {
+        EveryStoreFails();
+
+        foreach (var kind in new[]
+        {
+            AlertConditionType.Reservoir, AlertConditionType.SiteAge, AlertConditionType.SensorAge,
+            AlertConditionType.AlertState, AlertConditionType.LoopStale, AlertConditionType.LoopEnactionStale,
+            AlertConditionType.PumpBattery, AlertConditionType.PumpSuspended, AlertConditionType.UploaderBattery,
+            AlertConditionType.TransmitterBattery, AlertConditionType.SensitivityRatio, AlertConditionType.TimeSinceLastCarb,
+            AlertConditionType.TimeSinceLastBolus, AlertConditionType.TimeSinceLastFluid, AlertConditionType.TrackerAge,
+            AlertConditionType.EventualGlucose, AlertConditionType.GlucoseCount, AlertConditionType.SensorState,
+        })
+        {
+            var rule = MakeRule(kind, (string)Probes.First(p => (AlertConditionType)p[0] == kind)[1]);
+
+            var enriched = await BuildEnricher().EnrichAsync(ProbeContext(), [rule], CancellationToken.None);
+
+            enriched.HasUnreadFacts.Should().BeTrue("{0} was not read", kind);
+        }
+    }
+
+    /// <summary>A number no body or pump can have is unknown, and reading it again would not change that.</summary>
+    [NativeTheory]
+    [InlineData(1e300)]
+    [InlineData(double.PositiveInfinity)]
+    [InlineData(double.NaN)]
+    [InlineData(-1e30)]
+    public async Task A_stored_number_out_of_all_range_is_unknown_and_a_low_beside_it_is_decided(double stored)
+    {
+        EveryStoreHoldsData();
+        _iobCalculator.Setup(s => s.CalculateTotalAsync(It.IsAny<List<Bolus>>(), It.IsAny<List<TempBasal>?>(), It.IsAny<PumpSuspensions>(), It.IsAny<long>(), It.IsAny<long?>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new IobResult { Iob = stored });
+        _cobCalculator.Setup(s => s.CalculateTotalAsync(It.IsAny<List<CarbIntake>>(), It.IsAny<List<Bolus>?>(), It.IsAny<List<TempBasal>?>(), It.IsAny<PumpSuspensions>(), It.IsAny<long>(), It.IsAny<bool>(), It.IsAny<Action<IReadOnlyList<MissingTherapySetting>>?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new CobResult { Cob = stored });
+        _predictionService.Setup(p => p.GetPredictionsAsync(It.IsAny<string?>(), It.IsAny<DateTimeOffset?>(), It.IsAny<Nocturne.Core.Models.V4.SensorGlucose?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new GlucosePredictionResponse
+            {
+                IntervalMinutes = 5,
+                Predictions = new PredictionCurves { Default = [50, stored, 50], IobOnly = [stored], Cob = [50, 50, stored] },
+            });
+        _apsSnapshotRepository
+            .Setup(r => r.GetAsync(null, It.IsAny<DateTime?>(), null, null, 1, 0, true, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new ApsSnapshot { Timestamp = Now.AddMinutes(-1), EventualBg = stored }]);
+        PumpDeliveryStores.HoldTempBasals(
+            _tempBasalRepository,
+            new TempBasal { StartTimestamp = Now.AddMinutes(-30), EndTimestamp = Now.AddMinutes(30), Rate = stored });
+
+        foreach (var kind in new[]
+        {
+            AlertConditionType.Iob, AlertConditionType.Cob, AlertConditionType.Predicted,
+            AlertConditionType.EventualGlucose, AlertConditionType.TempBasal,
+        })
+        {
+            foreach (var probe in Probes.Where(p => (AlertConditionType)p[0] == kind))
+            {
+                var rule = MakeRule(kind, (string)probe[1]);
+
+                var enriched = await BuildEnricher().EnrichAsync(ProbeContext(), [rule, LowRule()], CancellationToken.None);
+
+                (await EvaluatedAsync(rule, enriched)).ConditionUnknown.Should().BeTrue("{0} {1}", kind, probe[1]);
+                (await EvaluatedAsync(LowRule(), enriched)).ConditionMet.Should().BeTrue("a low beside {0}", kind);
+                enriched.HasUnreadFacts.Should().BeFalse("{0} was read", kind);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task A_live_pass_reads_no_device_record_dated_past_what_a_wrong_clock_explains()
+    {
+        var bound = Now + FutureDatedReadings.Margin;
+        var rules = Probes.Select(p => MakeRule((AlertConditionType)p[0], (string)p[1])).ToList();
+        EveryStoreHoldsData();
+
+        await BuildEnricher().EnrichAsync(ProbeContext(), rules, CancellationToken.None);
+
+        _apsSnapshotRepository.Verify(r => r.GetLatestTimestampAsOfAsync(bound, It.IsAny<CancellationToken>()));
+        _apsSnapshotRepository.Verify(r => r.GetLatestEnactedTimestampAsync(bound, It.IsAny<CancellationToken>()));
+        _apsSnapshotRepository.Verify(r => r.GetLatestSensitivityRatioAsync(bound, It.IsAny<CancellationToken>()));
+        _apsSnapshotRepository.Verify(r => r.GetAsync(null, bound, null, null, 1, 0, true, It.IsAny<CancellationToken>()));
+        _pumpSnapshotRepository.Verify(r => r.GetLatestAsync(bound, It.IsAny<CancellationToken>()));
+        _uploaderSnapshotRepository.Verify(r => r.GetWeakestBatteryAsync(It.IsAny<DateTime>(), DeviceClockSkew.LatestCredible(Now), It.IsAny<CancellationToken>()));
+        _uploaderSnapshotRepository.Verify(
+            r => r.GetLatestOfTypeAsync(TransmitterStatus.UploaderType, bound, It.IsAny<CancellationToken>()));
+        _deviceEventRepository.Verify(
+            r => r.GetLatestOfAnyTypeAsync(It.IsAny<IReadOnlyCollection<DeviceEventType>>(), bound, It.IsAny<CancellationToken>()));
+        _deviceEventRepository.Verify(
+            r => r.GetLatestByEventTypeAsync(DeviceEventType.SensorStart, bound, It.IsAny<CancellationToken>()));
     }
 }

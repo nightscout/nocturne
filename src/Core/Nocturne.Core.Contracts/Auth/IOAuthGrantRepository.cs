@@ -234,6 +234,12 @@ public interface IOAuthGrantRepository
         Guid grantId, IEnumerable<string> scopes, bool limitTo24Hours, bool approvedByDeviceCode, CancellationToken ct);
 
     /// <summary>
+    /// The guest link whose code hashes to <paramref name="codeHash"/> if it is redeemable at
+    /// <paramref name="now"/>, left redeemable; null when no such code is.
+    /// </summary>
+    Task<OAuthGrantRecord?> FindRedeemableGuestAsync(string codeHash, DateTime now, CancellationToken ct);
+
+    /// <summary>
     /// Activates the guest link whose code hashes to <paramref name="codeHash"/> if it is
     /// redeemable at <paramref name="now"/>, recording where from, and returns it activated; null
     /// when no such code is redeemable.

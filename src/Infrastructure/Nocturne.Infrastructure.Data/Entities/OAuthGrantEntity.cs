@@ -223,9 +223,7 @@ public class OAuthGrantEntity : ITenantScoped, IAuditable, IEntityCreated
     /// <seealso cref="ApprovedByDeviceCode"/>
     [NotMapped]
     public OAuthClientIdentity ClientIdentity =>
-        Client?.IsKnown != true ? OAuthClientIdentity.SelfRegistered
-        : ApprovedByDeviceCode ? OAuthClientIdentity.Unverified
-        : OAuthClientIdentity.Verified;
+        KnownOAuthClients.IdentityOf(Client?.IsKnown == true, Client?.SoftwareId, ApprovedByDeviceCode);
 
     /// <summary>
     /// Whether this grant has been revoked

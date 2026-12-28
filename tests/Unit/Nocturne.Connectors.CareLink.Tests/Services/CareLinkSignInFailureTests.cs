@@ -140,7 +140,7 @@ public class CareLinkSignInFailureTests
     /// </summary>
     private sealed class CareLinkLoginHandler : HttpMessageHandler
     {
-        private const string LoginHost = "carelink-login.example";
+        private const string LoginHost = "carelink-login.minimed.eu";
         private const string SsoConfigUrl = $"https://{LoginHost}/configs/carepartner_auth0_sso_config.json";
         private const string FormActionUrl = $"https://{LoginHost}/u/login";
         private const string TokenUrl = $"https://{LoginHost}/oauth/token";

@@ -556,25 +556,44 @@ public class OAuthGrantRepository : IOAuthGrantRepository
     }
 
     /// <inheritdoc/>
+    public virtual async Task<OAuthGrantRecord?> FindRedeemableGuestAsync(string codeHash, DateTime now, CancellationToken ct)
+    {
+        await using var lease = await OpenAsync(ct);
+        return ToRecord(await RedeemableGuests(lease.Context, codeHash, now).AsNoTracking().FirstOrDefaultAsync(ct));
+    }
+
+    private static IQueryable<OAuthGrantEntity> RedeemableGuests(NocturneDbContext db, string codeHash, DateTime now) =>
+        db.OAuthGrants.Where(g => g.TokenHash == codeHash
+            && g.GrantType == OAuthGrantTypes.Guest
+            && g.RevokedAt == null
+            && g.ActivatedAt == null
+            && g.ExpiresAt > now);
+
+    /// <inheritdoc/>
     public virtual async Task<OAuthGrantRecord?> ActivateGuestAsync(
         string codeHash, DateTime now, GrantPresentation presentation, CancellationToken ct)
     {
+        if (_unit is not null)
+            throw new InvalidOperationException("A unit stages the save, so the row lock would end before the write.");
+
         await using var lease = await OpenAsync(ct);
         var db = lease.Context;
-        var entity = await db.OAuthGrants.FirstOrDefaultAsync(
-            g => g.TokenHash == codeHash
-                 && g.GrantType == OAuthGrantTypes.Guest
-                 && g.RevokedAt == null
-                 && g.ActivatedAt == null
-                 && g.ExpiresAt > now, ct);
-        if (entity is null)
-            return null;
+        return await db.ExecuteInTransactionJudgedByCommitAsync(async token =>
+        {
+            // The row is held before the code is judged, so a second redemption waits and then finds it used.
+            if (db.Database.IsNpgsql())
+                await db.Database.ExecuteSqlAsync($"SELECT 1 FROM oauth_grants WHERE token_hash = {codeHash} FOR UPDATE", token);
 
-        entity.ActivatedAt = now;
-        entity.ActivatedIp = presentation.IpAddress;
-        entity.ActivatedUserAgent = presentation.UserAgent;
-        await SaveAsync(db, ct);
-        return ToRecord(entity);
+            var entity = await RedeemableGuests(db, codeHash, now).FirstOrDefaultAsync(token);
+            if (entity is null)
+                return null;
+
+            entity.ActivatedAt = now;
+            entity.ActivatedIp = presentation.IpAddress;
+            entity.ActivatedUserAgent = presentation.UserAgent;
+            await SaveAsync(db, token);
+            return ToRecord(entity);
+        }, standsWithoutCheck: activated => activated is null, detachBeforeEachAttempt: e => e is OAuthGrantEntity, ct: ct);
     }
 
     /// <inheritdoc/>

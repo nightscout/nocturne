@@ -53,6 +53,8 @@ public interface IJwtService
     /// stateless, so this is what lets a grant revocation invalidate them: the authenticating
     /// handler rejects a token whose grant is revoked. Omit only for tokens that have no grant
     /// behind them (platform access, the CareLink desktop connect token).</param>
+    /// <param name="sessionId">The session a platform-access grant was asked for with, emitted as
+    /// <c>sid</c>, so the grant ends with it.</param>
     string GenerateAccessToken(
         SubjectInfo subject,
         IEnumerable<string> permissions,
@@ -63,7 +65,8 @@ public interface IJwtService
         Guid? tenantId = null,
         TimeSpan? lifetime = null,
         bool platformAccess = false,
-        Guid? grantId = null
+        Guid? grantId = null,
+        string? sessionId = null
     );
 
     /// <returns>Validation result with claims if valid</returns>

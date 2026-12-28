@@ -65,14 +65,14 @@ public interface IOAuthGrantService
     );
 
     /// <summary>
-    /// Whether the grant still authorizes, for authenticating an access token that carries a grant
-    /// id: not revoked and not past its expiry. A grant that cannot be found is not live.
+    /// The state of a grant that still authorizes, for authenticating an access token that carries its
+    /// id, or null when it does not: revoked, past its expiry, or not found.
     /// </summary>
     /// <param name="grantId">The grant id carried by the access token.</param>
     /// <param name="tenantId">The tenant the presented token is pinned to, already verified against
     /// the request's tenant by the caller. Used to scope the lookup.</param>
     /// <param name="ct">Stops the read.</param>
-    Task<bool> IsGrantLiveAsync(Guid grantId, Guid tenantId, CancellationToken ct = default);
+    Task<OAuthGrantState?> FindLiveGrantAsync(Guid grantId, Guid tenantId, CancellationToken ct = default);
 
     Task UpdateLastUsedAsync(
         Guid grantId,

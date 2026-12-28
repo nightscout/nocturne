@@ -140,4 +140,15 @@ public class ProfileActivationSnapshotsTests
         Differ(s => s.Targets!.Single().Time = "06:00").Should().BeTrue();
         Differ(s => s.CarbRatio!.Single().Time = "06:00").Should().BeTrue();
     }
+
+    [Theory]
+    [InlineData(Nocturne.Core.Models.V4.ScheduleEntryTime.MaxEntries, true)]
+    [InlineData(Nocturne.Core.Models.V4.ScheduleEntryTime.MaxEntries + 1, false)]
+    public void AScheduleLongerThanAnyProfiles_IsNotKept(int entries, bool kept)
+    {
+        var basal = string.Join(',', Enumerable.Range(0, entries)
+            .Select(i => $$"""{"time":"{{i / 60:00}}:{{i % 60:00}}","value":0.8}"""));
+
+        (ProfileActivationSnapshots.From($$"""{"units":"mg/dl","basal":[{{basal}}]}""", null) is not null).Should().Be(kept);
+    }
 }

@@ -198,7 +198,8 @@ public class JwtService : IJwtService
         Guid? tenantId = null,
         TimeSpan? lifetime = null,
         bool platformAccess = false,
-        Guid? grantId = null
+        Guid? grantId = null,
+        string? sessionId = null
     )
     {
         var now = _timeProvider.GetUtcNow();
@@ -260,6 +261,11 @@ public class JwtService : IJwtService
         if (grantId.HasValue)
         {
             claims.Add(new Claim("grant_id", grantId.Value.ToString()));
+        }
+
+        if (!string.IsNullOrEmpty(sessionId))
+        {
+            claims.Add(new Claim(JwtRegisteredClaimNames.Sid, sessionId));
         }
 
         // Add OAuth scopes as space-delimited string (RFC 6749 Section 3.3)

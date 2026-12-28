@@ -1,4 +1,5 @@
 using FluentValidation;
+using Nocturne.Core.Models;
 using Nocturne.API.Models.Requests.V4;
 using Nocturne.Core.Constants;
 
@@ -20,6 +21,7 @@ public class CreateTempBasalRequestValidator : AbstractValidator<CreateTempBasal
         RuleFor(x => x.Timestamp).TimestampRequired();
         When(x => !x.IsCancel, () =>
         {
+            RuleFor(x => x.UtcOffset).WithinLimit(ValueLimits.UtcOffsetMinutes);
             RuleFor(x => x.Device).WithinProvenance();
             RuleFor(x => x.App).WithinProvenance();
             RuleFor(x => x.DataSource).WithinProvenance();
@@ -35,6 +37,9 @@ public class CreateTempBasalRequestValidator : AbstractValidator<CreateTempBasal
                 .Must(id => id != Guid.Empty)
                 .When(x => x.CorrelationId.HasValue)
                 .WithMessage("CorrelationId must be a non-empty GUID when supplied.");
+            RuleFor(x => x.Rate).WithinLimit(ValueLimits.InsulinUnits);
+            RuleFor(x => x.ScheduledRate).WithinLimit(ValueLimits.InsulinUnits);
+            RuleFor(x => x.DurationMinutes).WithinLimit(ValueLimits.Minutes);
         });
     }
 }

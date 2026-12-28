@@ -26,6 +26,12 @@
   import { canSetUpConnectors } from "#lib/authorization/connector-setup.js";
   import { satisfiesScope } from "#lib/authorization/scopes.js";
   import { describeSubmitError, errorFields } from "#lib/forms/submit-error.js";
+  import {
+    addressesToApprove,
+    addressHost,
+    privateAddressMessages,
+  } from "#lib/connectors/private-address.svelte.js";
+  import { ConfirmDialog } from "#lib/components/ui/confirm-dialog/index.js";
   import { confirmIdentity } from "#lib/components/auth/confirm-identity.svelte.js";
   import SignInGate from "#lib/components/auth/SignInGate.svelte";
   import { isHandedOffSession } from "#lib/components/auth/handed-off-session.js";
@@ -362,6 +368,38 @@
 
   let fieldErrors = $state<Record<string, string[]>>({});
 
+  // --- Approval of private addresses ---
+  /** The addresses the dialog asks about, which the server named, and what waits for the answer. */
+  let approval = $state<{ origins: string[]; answer: (approved: boolean) => void } | null>(null);
+
+  function askApproval(origins: string[]): Promise<boolean> {
+    return new Promise((resolve) => {
+      approval = { origins, answer: resolve };
+    });
+  }
+
+  function answerApproval(approved: boolean) {
+    const asked = approval;
+    approval = null;
+    asked?.answer(approved);
+  }
+
+  /** Saves, and asks once when the server wants an address approved. False when the answer is no. */
+  async function saveWithApproval(
+    connectorName: string,
+    request: Record<string, unknown>
+  ): Promise<boolean> {
+    try {
+      await saveConfiguration({ connectorName, request });
+    } catch (e) {
+      const origins = addressesToApprove(e);
+      if (!origins) throw e;
+      if (!(await askApproval(origins))) return false;
+      await saveConfiguration({ connectorName, request, approvedOrigins: origins });
+    }
+    return true;
+  }
+
   // --- Configuration save ---
   async function handleSave(
     config: Record<string, unknown>,
@@ -379,10 +417,10 @@
     fieldErrors = {};
 
     try {
-      await saveConfiguration({
-        connectorName: connectorInfo.id,
-        request: config,
-      });
+      if (!(await saveWithApproval(connectorInfo.id, config))) {
+        message.error("Nocturne did not save the connector. Your changes are still in this form.");
+        return false;
+      }
 
       if (Object.keys(newSecrets).length > 0) {
         const saved = await saveSecrets({
@@ -412,7 +450,9 @@
     } catch (e) {
       confirmIdentity.askAfterRefusal(e);
       fieldErrors = errorFields(e) ?? {};
-      message.error(describeSubmitError(e, "Failed to save configuration"));
+      message.error(
+        describeSubmitError(e, "Failed to save configuration", privateAddressMessages())
+      );
       throw e;
     }
 
@@ -450,6 +490,26 @@
     message.clear();
   }
 </script>
+
+<ConfirmDialog
+  open={approval !== null}
+  onOpenChange={(open) => {
+    if (!open) answerApproval(false);
+  }}
+  title="Allow a private address?"
+  confirmLabel="Allow and save"
+  onConfirm={() => answerApproval(true)}
+>
+  {#snippet description()}
+    This connector uses an address on the private network of the server. Allow it only if you know
+    this address.
+  {/snippet}
+  <ul class="space-y-1" data-testid="private-addresses">
+    {#each approval?.origins ?? [] as origin (origin)}
+      <li class="break-all font-mono text-sm">{addressHost(origin)}</li>
+    {/each}
+  </ul>
+</ConfirmDialog>
 
 <!-- SELECTION STEP -->
 {#if step === "selection"}
