@@ -50,7 +50,8 @@ public sealed record JwtCredentialResult
 
     /// <summary>
     /// The grant the token was minted against, when that grant being revoked or expired is why the
-    /// token was refused. Null for a token refused for itself.
+    /// token was refused. Null for a token refused for itself, and for one a live grant gives nothing of now,
+    /// which the app can renew.
     /// </summary>
     public Guid? RefusedGrantId { get; private init; }
 
