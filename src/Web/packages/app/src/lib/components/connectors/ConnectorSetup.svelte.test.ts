@@ -604,6 +604,27 @@ describe("ConnectorSetup", () => {
       });
     });
 
+    it("cancels no further back than the account the desktop app signed in", async () => {
+      stored.configuration = { url: "https://a.example", server: "EU", username: "old-account" };
+      await render(ConnectorSetup, {
+        props: { connectorId: "carelink", primaryAction: "save-only" },
+      });
+      await page.getByRole("button", { name: "Generate link code" }).click();
+      await expect.element(page.getByText("nocturne-connect://link")).toBeVisible();
+
+      stored.configuration = { url: "https://a.example", server: "US", username: "new-account" };
+      window.dispatchEvent(new Event("focus"));
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      const url = page.getByRole("textbox").first();
+      await url.fill("https://b.example");
+      await page.getByRole("button", { name: "Cancel" }).click();
+      await url.fill("https://c.example");
+      await page.getByRole("button", { name: "Save" }).click();
+
+      await expect.poll(() => calls.request?.username).toBe("new-account");
+      expect(calls.request?.server).toBe("US");
+    });
+
     it("saves the confirmed CareLink account over the one the form held", async ({
       onTestFinished,
     }) => {
