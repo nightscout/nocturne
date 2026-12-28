@@ -188,7 +188,7 @@ public class TreatmentDecomposerFixedQueryTests : IDisposable
         var keys = Double<IDecomposedTreatmentKeys>();
         keys.Setup(k => k.GetHeldClientIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
-        keys.Setup(k => k.GetDeletedByUserAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+        keys.Setup(k => k.GetDeletedAfterReplacedAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(HeldLegacyIds.None.DeletedByUser);
         keys.Setup(k => k.GetStoredGroupRowsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IReadOnlyList<StoredGroupRow>?)null);

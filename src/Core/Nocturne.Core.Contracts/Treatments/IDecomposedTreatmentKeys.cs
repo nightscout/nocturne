@@ -15,10 +15,11 @@ public interface IDecomposedTreatmentKeys : IWriteBackSentRecords
     Task<HeldLegacyIds> GetHeldLegacyIdsAsync(IReadOnlyCollection<string> legacyIds, CancellationToken ct = default);
 
     /// <summary>
-    /// The ids among <paramref name="legacyIds"/> that <see cref="GetHeldLegacyIdsAsync"/> finds
-    /// <see cref="HeldLegacyIds.DeletedByUser"/>, in one query when there is none.
+    /// The ids among <paramref name="legacyIds"/> of treatments a person deleted after a write had replaced a row of them,
+    /// as a change of the event type does: no row is live, and the system deleted one, each of them before the person
+    /// did. A row it deleted after that is another part, whose own table says whether it may be sent again.
     /// </summary>
-    Task<IReadOnlySet<string>> GetDeletedByUserAsync(IReadOnlyCollection<string> legacyIds, CancellationToken ct = default);
+    Task<IReadOnlySet<string>> GetDeletedAfterReplacedAsync(IReadOnlyCollection<string> legacyIds, CancellationToken ct = default);
 
     /// <summary>
     /// The rows that hold each of <paramref name="legacyIds"/> against a re-upload, as

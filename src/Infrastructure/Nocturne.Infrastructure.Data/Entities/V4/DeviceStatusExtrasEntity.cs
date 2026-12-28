@@ -35,7 +35,7 @@ public class DeviceStatusExtrasEntity : ITenantScoped, IAuditable, ISoftDeletabl
     /// <see cref="IV4Entity.CorrelationId"/> this is non-nullable and is the row's only identity
     /// besides <see cref="Id"/>: an extras row is pure decomposition leftover with no legacy id,
     /// and the decomposer skips it when the batch has no correlation, so every row has one. Reads,
-    /// deletes and both dedup passes key on it, which the nullable interface member cannot express
+    /// deletes and the dedup passes but the one by the uploaded id (<c>FindUploadedAsync</c>) key on it, which the nullable interface member cannot express
     /// — hence this entity stays outside <see cref="IV4Entity"/>.
     /// </summary>
     [AuditIgnored]

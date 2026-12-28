@@ -7,6 +7,7 @@ using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
+using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Logging;
@@ -100,25 +101,44 @@ public class DeviceStatusExtrasRepository : IDeviceStatusExtrasRepository
             return [];
 
         await using var ctx = await _contextFactory.CreateAsync(ct);
+        var found = await ctx.WriteWithHistoryClampLiftedAsync(token => StoredUnderAsync(ctx, ranges, token), ct);
+        return [.. found.GroupBy(row => row.UploadedId, StringComparer.Ordinal).Select(rows => rows.OrderByDescending(row => row.Live).First())];
+    }
+
+    private static async Task<List<UploadedStatusExtras>> StoredUnderAsync(
+        NocturneDbContext ctx, List<(string Id, Guid Low, Guid High)> ranges, CancellationToken ct)
+    {
         var found = new List<UploadedStatusExtras>();
         foreach (var chunk in ranges.Chunk(LegacyWireIdLookups.OwnIdRangesPerQuery))
         {
-            var rows = await ctx.WriteWithHistoryClampLiftedAsync(
-                token => ctx.DeviceStatusExtras.IncludingDeleted().AsNoTracking()
-                    .WhereBlocksRecreation()
-                    .Where(LegacyWireIdLookups.IdInAnyRange<DeviceStatusExtrasEntity>(chunk))
-                    .Select(e => new { e.Id, e.CorrelationId, Live = e.DeletedAt == null, Sent = e.WriteBackSentId != null })
-                    .ToListAsync(token),
-                ct);
-            found.AddRange(rows
-                .SelectMany(row => LegacyWireIdLookups.NamesOf(row.Id, chunk)
-                    .Select(id => new UploadedStatusExtras(id, row.CorrelationId, row.Live, row.Sent)))
-                .GroupBy(row => row.UploadedId, StringComparer.Ordinal)
-                .Select(rowsOfId => rowsOfId.OrderByDescending(row => row.Live).First()));
+            // One upload asks for one id, and any more are repeated to a fixed number, so the statement has two shapes.
+            var asked = chunk.Length == 1
+                ? chunk
+                : [.. chunk, .. Enumerable.Repeat(chunk[^1], LegacyWireIdLookups.OwnIdRangesPerQuery - chunk.Length)];
+            var rows = await ctx.DeviceStatusExtras.IncludingDeleted().AsNoTracking()
+                .WhereBlocksRecreation()
+                .Where(LegacyWireIdLookups.IdInAnyRange<DeviceStatusExtrasEntity>(asked))
+                .Select(e => new { e.Id, e.CorrelationId, Live = e.DeletedAt == null, Sent = e.WriteBackSentId != null })
+                .ToListAsync(ct);
+            found.AddRange(rows.SelectMany(row => LegacyWireIdLookups.NamesOf(row.Id, chunk)
+                .Select(id => new UploadedStatusExtras(id, row.CorrelationId, row.Live, row.Sent))));
         }
 
+        var table = ctx.Model.FindEntityType(typeof(DeviceStatusExtrasEntity))!.GetTableName()!;
+        var byRow = ranges.ToLookup(range => range.Low.ToString()[..RowPrefixLength], range => range.Id, StringComparer.Ordinal);
+        string[] prefixes = [.. byRow.Select(ids => ids.Key)];
+        var erased = await ctx.RecreationBlocks.AsNoTracking()
+            .Where(b => b.RecordTable == table && b.KeyKind == RecreationBlockKind.Id
+                && prefixes.Contains(b.Key.Substring(0, RowPrefixLength)))
+            .Select(b => b.Key.Substring(0, RowPrefixLength))
+            .ToListAsync(ct);
+        found.AddRange(erased.SelectMany(prefix => byRow[prefix])
+            .Select(id => new UploadedStatusExtras(id, Guid.Empty, Live: false, SentUpstream: false)));
         return found;
     }
+
+    /// <summary>The characters of a uuid, dashes included, that hold the 24 digits an ObjectId takes.</summary>
+    private const int RowPrefixLength = 28;
 
     /// <inheritdoc />
     public async Task<DeviceStatusExtras?> GetByGuidRangeAsync(Guid low, Guid high, CancellationToken ct = default)

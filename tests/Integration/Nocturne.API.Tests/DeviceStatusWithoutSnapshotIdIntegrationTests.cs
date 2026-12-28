@@ -105,6 +105,52 @@ public class DeviceStatusWithoutSnapshotIdIntegrationTests(ApiIntegrationTestFix
         }
     }
 
+    /// <summary>The same id must never be served by two statuses: a delete by it would leave one.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_status_sent_again_with_a_snapshot_stays_one(bool pulled)
+    {
+        var id = MongoObjectId.NewObjectId();
+        var withPump = Document(id, "first");
+        withPump["pump"] = new JsonObject { ["reservoir"] = 50 };
+
+        foreach (var document in new[] { Document(id, "first"), withPump })
+        {
+            if (pulled)
+                await PullAsync(document);
+            else
+                await AuthenticatedClient.PostAsJsonAsync("/api/v1/devicestatus", new JsonArray(document.DeepClone()));
+            (await StoredAsync()).Should().Equal((id, "first"));
+        }
+
+        (await AuthenticatedClient.DeleteAsync($"/api/v1/devicestatus/{id}")).IsSuccessStatusCode.Should().BeTrue();
+        (await StoredAsync()).Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("uuid", false)]
+    [InlineData("ObjectId", false)]
+    [InlineData("ObjectId", true)]
+    [InlineData("text", true)]
+    public async Task A_deleted_status_stays_deleted_whatever_it_is_sent_again_with(string kind, bool erased)
+    {
+        var id = await StoreAsync(kind);
+        using var delete = await AuthenticatedClient.DeleteAsync($"/api/v3/devicestatus/{id}?permanent={(erased ? "true" : "false")}");
+        delete.StatusCode.Should().Be(HttpStatusCode.OK, await delete.Content.ReadAsStringAsync());
+        var name = MongoObjectId.Coerce(id);
+        var withPump = Document(name, "first");
+        withPump["pump"] = new JsonObject { ["reservoir"] = 50 };
+        var other = Document(MongoObjectId.NewObjectId(), "other");
+
+        await AuthenticatedClient.PostAsJsonAsync("/api/v1/devicestatus", new JsonArray(Document(name, "first"), other.DeepClone()));
+        await AuthenticatedClient.PostAsJsonAsync("/api/v1/devicestatus", new JsonArray(withPump.DeepClone()));
+        await PullAsync(Document(name, "first"));
+        await PullAsync(withPump);
+
+        (await StoredAsync()).Should().Equal((other["_id"]!.GetValue<string>(), "other"));
+    }
+
     [Fact]
     public async Task Two_statuses_of_one_time_and_other_contents_stay_two_and_a_batch_stores_each_id_once()
     {

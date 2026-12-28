@@ -26,7 +26,7 @@ public interface IDeviceStatusExtrasRepository : IBulkCreateRepository<DeviceSta
 
     /// <summary>
     /// The rows stored under <paramref name="uploadedIds"/> (<see cref="Models.MongoObjectId.NewRowId"/>) that hold them
-    /// against a re-send: the live one of each id, else one a person deleted. A row the caller's history clamp hides is
+    /// against a re-send: the live one of each id, else one a person deleted, or the block it left once erased. A row the caller's history clamp hides is
     /// found too, so it may only decide what is written.
     /// </summary>
     Task<IEnumerable<UploadedStatusExtras>> FindUploadedAsync(
@@ -72,7 +72,7 @@ public interface IDeviceStatusExtrasRepository : IBulkCreateRepository<DeviceSta
 
 /// <summary>The extras of a status with no snapshot, stored under the id it was uploaded with.</summary>
 /// <param name="UploadedId">The id asked for.</param>
-/// <param name="CorrelationId">The correlation id the row is stored under.</param>
+/// <param name="CorrelationId">The correlation id the row is stored under; empty for an erased one.</param>
 /// <param name="Live">False for a row a person deleted.</param>
 /// <param name="SentUpstream">Whether write-back sent the status to a Nightscout site.</param>
 public sealed record UploadedStatusExtras(string UploadedId, Guid CorrelationId, bool Live, bool SentUpstream);

@@ -261,7 +261,7 @@ internal sealed class DevicePublisher : ConnectorPublisherBase, IDevicePublisher
     /// <inheritdoc />
     /// <remarks>
     /// A device status decomposes into APS, pump and uploader snapshots. One that yields none
-    /// is never held, so it is skipped rather than re-decomposed on every sync. One the source changed replaces the
+    /// carries no fingerprint to compare, so it is skipped rather than re-decomposed on every sync. One the source changed replaces the
     /// stored status whole (<see cref="IDeviceStatusService.RewriteFromUpstreamAsync"/>), so a section it no longer
     /// has is removed, which a create would leave. One the source marked invalid goes the way of a create, which
     /// deletes it.

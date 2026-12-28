@@ -2673,7 +2673,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         result.CorrelationId = (batch.FirstOrDefault(b => !b.Classification.ProducesNothing) ?? batch[0]).CorrelationId;
 
         var replaceable = await ReplaceableTempBasalsAsync(batch, stored, echoes, ct);
-        var deletedByUser = await _keys.GetDeletedByUserAsync(
+        var deletedByUser = await _keys.GetDeletedAfterReplacedAsync(
             [.. treatments.Where(t => t.IsValid != false).Select(t => t.Id).OfType<string>().Except(storedCorrelations.Keys)], ct);
         var (lastVersions, superseded) = Writing(batch, stored, echoes, replaceable, deletedByUser, result);
         var invalid = await SortInvalidAsync(lastVersions, batch, stored, result, ct);
@@ -3554,8 +3554,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// <summary>
     /// The treatments of the batch that write: per legacy id the last version that writes anything,
     /// and every treatment with no legacy id. One that Nocturne does not store writes nothing and keeps
-    /// nothing from being written, and so does one of <paramref name="deletedByUser"/>, whatever kind of record its id
-    /// was deleted as, or one settled onto the content id of a record the user
+    /// nothing from being written, and so does one of <paramref name="deletedByUser"/>
+    /// (<see cref="IDecomposedTreatmentKeys.GetDeletedAfterReplacedAsync"/>), or one settled onto the content id of a record the user
     /// deleted (<see cref="SettleIdentitiesAsync"/>): both are skipped as a user delete. An upstream edit
     /// of a record write-back sent that Nocturne does not store is kept: its record loses every row
     /// (<see cref="DropAbsentAsync"/>), unless the write <see cref="DecomposerBase.RemovesNothing"/>. So is a stored
@@ -6795,7 +6795,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         if (legacyIds.Count == 0)
             return new HashSet<string>();
 
-        return await _keys.GetDeletedByUserAsync(legacyIds, ct);
+        return (await _keys.GetHeldLegacyIdsAsync(legacyIds, ct)).DeletedByUser;
     }
 
     /// <summary>

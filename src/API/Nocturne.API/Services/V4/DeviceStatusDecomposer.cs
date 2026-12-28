@@ -961,9 +961,8 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
         if (statuses.Count == 0)
             return into ?? new DeviceStatusDecomposition();
 
-        string[] aloneIds =
-            [.. statuses.Where(s => !HasLegacyKeyedSnapshot(s)).Select(s => s.Id).OfType<string>().Where(id => id.Length > 0)];
-        List<UploadedStatusExtras> alone = aloneIds.Length == 0 ? [] : [.. await _extrasRepo.FindUploadedAsync(aloneIds, ct)];
+        List<UploadedStatusExtras> alone =
+            [.. await _extrasRepo.FindUploadedAsync([.. statuses.Select(s => s.Id).OfType<string>()], ct)];
         // What write-back sent of such a status comes back as its echo, as that of a snapshot does.
         var sent = ReadFromNightscout ? alone.Where(a => a.SentUpstream).Select(a => a.UploadedId).ToHashSet(StringComparer.Ordinal) : [];
         if (sent.Count > 0)
@@ -972,7 +971,8 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
             return into ?? new DeviceStatusDecomposition();
 
         var correlationIds = await GetStoredCorrelationIdsAsync(statuses.Select(s => s.Id), SnapshotTables, ct);
-        foreach (var held in alone)
+        var deletedAlone = alone.Where(a => !a.Live).Select(a => a.UploadedId).Except(correlationIds.Keys).ToHashSet(StringComparer.Ordinal);
+        foreach (var held in alone.Where(a => a.Live))
             correlationIds.TryAdd(held.UploadedId, held.CorrelationId);
         var stored = statuses
             .Where(s => s.Id is { } id && correlationIds.ContainsKey(id))
@@ -988,6 +988,13 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
         using var restated = OpenRestatedScope(batch.Select(s => s.LegacyId));
         var writing = await SettleInvalidAsync(
             batch, [.. alone.Where(a => a.Live).Select(a => a.UploadedId)], source, origin, result, ct);
+        if (deletedAlone.Count > 0)
+        {
+            var kept = writing.Where(s => s.LegacyId is not { } id || !deletedAlone.Contains(id)).ToList();
+            result.SkippedDeleted += writing.Count - kept.Count;
+            writing = kept;
+        }
+
         return writing.Count == 0 ? result : await DecomposeAsync(writing, source, group: null, origin, result, ct);
     }
 
