@@ -9,7 +9,7 @@ namespace Nocturne.Core.Clinical.Wrapped;
 /// <param name="Steady">Whether glucose stayed in range for the three hours; null without enough readings to tell.</param>
 /// <param name="Bolused">Whether a manual bolus was given for it (<see cref="MealPairing"/>).</param>
 /// <param name="LeadMinutes">How long before the meal its first bolus came, when that was a pre-bolus; else null.</param>
-/// <param name="StepsAfter">Steps in the <see cref="WrappedMeals.WalkWindowMs"/> after it; null on a local day with no step record.</param>
+/// <param name="StepsAfter">Steps in the <see cref="WrappedMeals.WalkWindowMs"/> after it; null on a local day with no step record that says when.</param>
 /// <param name="PeakRiseMgdl">Its highest glucose above its glucose at the meal; null without enough readings or one at the meal.</param>
 public sealed record WrappedMeal(
     long Mills,
@@ -115,7 +115,7 @@ public static class WrappedMeals
     /// <summary>Every meal in <c>[from, to)</c>, judged.</summary>
     /// <param name="glucose">Readings to <see cref="AfterMealMs"/> past <paramref name="to"/>; none leaves every meal unjudged.</param>
     /// <param name="doses">Boluses; only manual ones count, from <see cref="PreBolusMaxMs"/> before <paramref name="from"/>.</param>
-    /// <param name="steps">Step records; none leaves every meal's walk unknown.</param>
+    /// <param name="steps">Step records; none, or day totals alone, leaves every meal's walk unknown.</param>
     public static WrappedMealAnalysis Analyse(
         IEnumerable<GlucoseSample> glucose,
         IEnumerable<CarbEvent> carbs,
@@ -134,7 +134,7 @@ public static class WrappedMeals
                 firstDose[meal] = dose.Mills;
         }
 
-        var stepList = steps.Where(s => s.Steps > 0).OrderBy(s => s.Mills).ToList();
+        var stepList = steps.Where(s => s.Steps > 0 && !s.IsDayTotal).OrderBy(s => s.Mills).ToList();
         var stepDays = stepList.Select(s => LocalSlotBinning.LocalDay(s.Mills, zone)).ToHashSet();
 
         var meals = new List<WrappedMeal>();

@@ -46,6 +46,12 @@ public sealed class TandemPumpEvent
     /// <summary>Seconds since the Tandem epoch (2008-01-01), as stored in the event header.</summary>
     public required long RawTimestampSeconds { get; init; }
 
+    /// <summary>
+    /// Whether the log names a time for the event that can be read. Without one <see cref="RawTimestampSeconds"/> is
+    /// 0, the pump's epoch, which is not when it happened.
+    /// </summary>
+    public bool HasTime { get; init; } = true;
+
     /// <summary>Whether the event id was found in the schema (and therefore has decoded fields).</summary>
     public bool IsKnown { get; init; }
 

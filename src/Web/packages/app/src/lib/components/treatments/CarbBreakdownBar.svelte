@@ -17,7 +17,10 @@
     class?: string;
   }
 
-  let { totalCarbs, foods, seedKey, class: className }: Props = $props();
+  let { totalCarbs, foods: linkedFoods, seedKey, class: className }: Props = $props();
+
+  /** A food with unknown carbs has no part of the bar to show. */
+  const foods = $derived(linkedFoods.filter((f) => !f.carbsUnknown));
 
   const colorPalette = [
     "oklch(0.765 0.177 163.223)", // emerald-500

@@ -21,6 +21,7 @@
   import TimeOfDayPanel from "./TimeOfDayPanel.svelte";
   import { PercentileBands } from "@nocturne/charts";
   import AggregateReadout from "./AggregateReadout.svelte";
+  import { percentileText } from "./aggregate-text.js";
   import EventMetricsTable from "./EventMetricsTable.svelte";
   import EventList from "./EventList.svelte";
   import EventSlotEvents from "./EventSlotEvents.svelte";
@@ -253,7 +254,7 @@
           // @wc-include
           return `${label}: no data.`;
         }
-        const median = panel.format(value.p50 ?? 0);
+        const median = percentileText(value, "p50", panel.format);
         const events = plural(value.n ?? 0, ["# event", "# events"]);
         // @wc-include
         return `${label}: median ${median}, ${events}.`;

@@ -46,7 +46,7 @@
       <Input
         id="bg-glucose"
         type="number"
-        step="1"
+        step={bgCheck.units === GlucoseUnit.Mmol ? "0.1" : "1"}
         min="0"
         bind:value={bgCheck.glucose}
         placeholder={bgCheck.units === GlucoseUnit.Mmol ? "0.0" : "0"}

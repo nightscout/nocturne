@@ -421,7 +421,9 @@ public class PeerServersPostgresTests(PeerServersPostgresTests.Databases databas
         var (_, thirdKey) = PeerJws.GenerateKey();
         _network.Serve("https://third.example", new PeerIdentityDocument
         {
-            Address = "https://third.example", ProtocolVersions = [1], Keys = [thirdKey],
+            Address = "https://third.example",
+            ProtocolVersions = [1],
+            Keys = [thirdKey],
         });
         var third = (await _person.PinAsync("https://third.example")).Peer!;
 
@@ -494,8 +496,16 @@ public class PeerServersPostgresTests(PeerServersPostgresTests.Databases databas
         var now = _home.Clock.GetUtcNow();
         var claims = new PeerRequestClaims
         {
-            Iss = _person.Address, Aud = _home.Address, Iat = now.ToUnixTimeSeconds(), Exp = now.ToUnixTimeSeconds() + 60,
-            Jti = "forged", Ver = 1, Method = "POST", Path = Path, BodySha256 = PeerRequestClaims.Hash(Body), ContentType = Json,
+            Iss = _person.Address,
+            Aud = _home.Address,
+            Iat = now.ToUnixTimeSeconds(),
+            Exp = now.ToUnixTimeSeconds() + 60,
+            Jti = "forged",
+            Ver = 1,
+            Method = "POST",
+            Path = Path,
+            BodySha256 = PeerRequestClaims.Hash(Body),
+            ContentType = Json,
         };
 
         var underItsOwnName = PeerJws.Sign(strangerPrivate, strangerPublic.Kid, PeerProtocol.RequestTokenType, claims);
@@ -528,8 +538,16 @@ public class PeerServersPostgresTests(PeerServersPostgresTests.Databases databas
         var now = _home.Clock.GetUtcNow().ToUnixTimeSeconds();
         var good = new PeerRequestClaims
         {
-            Iss = _person.Address, Aud = _home.Address, Iat = now, Exp = now + 60, Jti = "one", Ver = 1,
-            Method = "POST", Path = Path, BodySha256 = PeerRequestClaims.Hash(Body), ContentType = Json,
+            Iss = _person.Address,
+            Aud = _home.Address,
+            Iat = now,
+            Exp = now + 60,
+            Jti = "one",
+            Ver = 1,
+            Method = "POST",
+            Path = Path,
+            BodySha256 = PeerRequestClaims.Hash(Body),
+            ContentType = Json,
         };
 
         Task<PeerRequestVerification> Verify(PeerRequestClaims claims) => _home.VerifyAsync(Inbound(
@@ -803,7 +821,7 @@ public class PeerServersPostgresTests(PeerServersPostgresTests.Databases databas
         });
 
         var refresh = _home.ReconcileAsync(_person.Address);
-        await asked.Task;
+        await asked.Task.WaitAsync(Eventually.DefaultPatience);
         await _home.InScopeAsync(s => s.GetRequiredService<PeerKeyBlocks>().BlockAsync(second.Kid, default));
         answer.SetResult();
 
@@ -871,7 +889,7 @@ public class PeerServersPostgresTests(PeerServersPostgresTests.Databases databas
         });
 
         var slow = _home.ReinstateAsync(peer.Id, [shownEarlier]);
-        await asked.Task;
+        await asked.Task.WaitAsync(Eventually.DefaultPatience);
         _person.Reconnect();
         (await _home.ReinstateAsync(peer.Id, [shownEarlier])).Peer.Should().NotBeNull("another operator got there first");
         var later = (await SuspendPersonAtHomeAsync()).Keys.Single().Kid;
@@ -1306,7 +1324,8 @@ public class PeerServersPostgresTests(PeerServersPostgresTests.Databases databas
             PeerSuspensionReason.KeyChanged, "a retired key announces nothing, so the third key is one nothing in use announced");
         (await _home.ReviewAsync(peer.Id)).Review.Should().BeEquivalentTo(new
         {
-            UnannouncedKeyIds = new[] { third.Kid }, RetiredKeyIds = new[] { first.Kid },
+            UnannouncedKeyIds = new[] { third.Kid },
+            RetiredKeyIds = new[] { first.Kid },
         });
 
         (await _home.ReinstateAsync(peer.Id, [first.Kid, third.Kid])).Peer!.Keys.Should().BeEquivalentTo([first, third]);
@@ -1352,7 +1371,7 @@ public class PeerServersPostgresTests(PeerServersPostgresTests.Databases databas
         });
 
         var slow = _home.ReconcileAsync(_person.Address);
-        await asked.Task;
+        await asked.Task.WaitAsync(Eventually.DefaultPatience);
         var second = await _person.Services.GetRequiredService<PeerSigningKeyStore>().AnnounceNewKeyAsync(_person.Address, default);
         _person.Reconnect();
         (await anotherProcess.ReconcileAsync(_person.Address)).Peer!.Keys.Should().BeEquivalentTo([first, second]);
@@ -1570,7 +1589,7 @@ public class PeerServersPostgresTests(PeerServersPostgresTests.Databases databas
         }));
 
         var fetch = _home.FetchAsync(_person.Address);
-        await reading.Task;
+        await reading.Task.WaitAsync(Eventually.DefaultPatience);
         fetch.IsCompleted.Should().BeFalse();
         _home.Clock.Advance(PeerHttpClient.Timeout);
 
@@ -1610,7 +1629,7 @@ public class PeerServersPostgresTests(PeerServersPostgresTests.Databases databas
         if (allowPrivateAddresses)
         {
             // Hangs up on the TLS handshake, which is as far as this needs the connection to get.
-            using var accepted = await listener.AcceptTcpClientAsync();
+            using var accepted = await listener.AcceptTcpClientAsync().WaitAsync(Eventually.DefaultPatience);
         }
 
         (await fetch).Failure.Should().Be(PeerIdentityFetchFailure.Unreachable);
@@ -1844,7 +1863,7 @@ public class PeerServersPostgresTests(PeerServersPostgresTests.Databases databas
         });
 
         var refresh = _home.ReconcileAsync(_person.Address);
-        await asked.Task;
+        await asked.Task.WaitAsync(Eventually.DefaultPatience);
         (await _home.SuspendAsync(peer.Id)).Should().BeTrue();
         answer.SetResult();
 
@@ -2241,7 +2260,7 @@ public class PeerServersPostgresTests(PeerServersPostgresTests.Databases databas
 
         _home.Clock.Advance(TimeSpan.FromHours(1));
         var reinstating = _home.ReinstateAsync(peer.Id, [document.Keys.Single().Kid]);
-        await asked.Task;
+        await asked.Task.WaitAsync(Eventually.DefaultPatience);
         (await _home.SuspendAsync(peer.Id)).Should().BeTrue();
         answer.SetResult();
 
@@ -2263,7 +2282,7 @@ public class PeerServersPostgresTests(PeerServersPostgresTests.Databases databas
         var (asked, answer) = AnswerWhenToldWith(document);
 
         var reinstating = _home.ReinstateAsync(peer.Id, [shown]);
-        await asked.Task;
+        await asked.Task.WaitAsync(Eventually.DefaultPatience);
         await _home.InScopeAsync(s => s.GetRequiredService<PeerKeyBlocks>().BlockAsync(shown, default));
         answer.SetResult();
 
@@ -2319,7 +2338,7 @@ public class PeerServersPostgresTests(PeerServersPostgresTests.Databases databas
         var (asked, answer) = AnswerWhenToldWith((await _person.DocumentAsync())!);
 
         var refreshing = _home.InScopeAsync(s => Controller(s, audit.Object).Refresh(peer.Id, default));
-        await asked.Task;
+        await asked.Task.WaitAsync(Eventually.DefaultPatience);
         (await _home.SuspendAsync(peer.Id)).Should().BeTrue();
         answer.SetResult();
 
@@ -2440,7 +2459,10 @@ public class PeerServersPostgresTests(PeerServersPostgresTests.Databases databas
         return (
             new PeerIdentityDocument
             {
-                Address = _person.Address, ProtocolVersions = [1], Keys = [from.Public], KeyAnnouncements = announcements,
+                Address = _person.Address,
+                ProtocolVersions = [1],
+                Keys = [from.Public],
+                KeyAnnouncements = announcements,
             },
             from);
     }
@@ -2573,8 +2595,16 @@ public class PeerServersPostgresTests(PeerServersPostgresTests.Databases databas
         var now = _home.Clock.GetUtcNow().ToUnixTimeSeconds();
         return PeerJws.Sign(privateKey, keyId, PeerProtocol.RequestTokenType, new PeerRequestClaims
         {
-            Iss = _person.Address, Aud = _home.Address, Iat = now, Exp = now + 60, Jti = Guid.CreateVersion7().ToString(),
-            Ver = 1, Method = "POST", Path = Path, BodySha256 = PeerRequestClaims.Hash(Body), ContentType = Json,
+            Iss = _person.Address,
+            Aud = _home.Address,
+            Iat = now,
+            Exp = now + 60,
+            Jti = Guid.CreateVersion7().ToString(),
+            Ver = 1,
+            Method = "POST",
+            Path = Path,
+            BodySha256 = PeerRequestClaims.Hash(Body),
+            ContentType = Json,
         });
     }
 

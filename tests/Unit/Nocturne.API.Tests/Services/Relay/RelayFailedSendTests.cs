@@ -21,7 +21,7 @@ namespace Nocturne.API.Tests.Services.Relay;
 [Trait("Category", "Unit")]
 public sealed class RelayFailedSendTests : IAsyncDisposable
 {
-    private static readonly TimeSpan Wait = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan Wait = Eventually.DefaultPatience;
     private static readonly TimeSpan AskedHeartbeat = TimeSpan.FromSeconds(8);
 
     /// <summary>How long before a ping a frame is sent whose own wait must outlast that ping's.</summary>
@@ -404,7 +404,7 @@ public sealed class RelayFailedSendTests : IAsyncDisposable
         _time.Advance(RelaySocketSession.AnswerWithin);
 
         (await _opened[0].Running.WaitAsync(Wait)).Should().BeNull();
-        (await request.WaitAsync(Wait)).Error.Should().Be(RelayProtocol.ChatErrors.NotConnected);
+        (await request.WaitAsync(Wait)).Error.Should().Be(RelayProtocol.ChatErrors.Timeout);
     }
 
     [Fact]

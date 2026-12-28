@@ -10,7 +10,7 @@ namespace Nocturne.Core.Models.Connectors;
 /// A member that starts with <c>GoogleHealth</c> is a Google Health import code, named for its snake
 /// case code (<c>rate_limited</c> is <c>GoogleHealthRateLimited</c>). One that starts with <c>Glooko</c> is
 /// recorded by the Glooko connector alone, so its text can name Glooko; the same holds for
-/// <c>Eversense</c>, <c>LibreLinkUp</c>, <c>Twiist</c> and <c>MyLife</c>.
+/// <c>Eversense</c>, <c>LibreLinkUp</c>, <c>Twiist</c>, <c>MyLife</c> and <c>Tandem</c>.
 /// </remarks>
 [JsonConverter(typeof(JsonStringEnumConverter<ConnectorSyncReason>))]
 public enum ConnectorSyncReason
@@ -169,6 +169,12 @@ public enum ConnectorSyncReason
     /// <summary>The account does not follow the person the configured patient ID names.</summary>
     LibreLinkUpPersonNotFollowed,
 
+    /// <summary>The account signed in, but no pump is registered to it.</summary>
+    TandemNoPump,
+
+    /// <summary>The account has pumps, and the configured serial number is of none of them.</summary>
+    TandemPumpUnknown,
+
     /// <summary>The account signed in, but nobody shares data with it.</summary>
     TwiistFollowsNobody,
 
@@ -177,6 +183,11 @@ public enum ConnectorSyncReason
 
     /// <summary>The account sees several people and no patient ID is set, or the one set does not name one of them.</summary>
     MyLifePatientUnknown,
+
+    /// <summary>
+    /// More stored records are missing from the remote Nocturne instance than one comparison deletes, so none was.
+    /// </summary>
+    RemoteDeletesHeld,
 
     GoogleHealthNotConnected,
     GoogleHealthNoClient,

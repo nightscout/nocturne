@@ -312,6 +312,47 @@ public class LostEvaluationPostgresTests(LostEvaluationPostgresTests.Database da
 
     private static int LostLogs(Tenant tenant) => Warnings(tenant) + FirstRecords(tenant);
 
+    /// <summary>
+    /// A connector stores the last reading of a pump that fell silent six hours ago, a low one
+    /// (<see cref="StoredAfterSilence"/>). It opens no alert at its write nor in a sweep, and the next low
+    /// that is current opens one. A rule that takes readings up to a day old does the same. Any other late
+    /// reading is judged as it arrives.
+    /// </summary>
+    [NativeTheory]
+    [InlineData(true, null)]
+    [InlineData(true, 1440)]
+    [InlineData(false, null)]
+    public async Task A_low_reading_of_a_silent_pump_opens_no_alert_and_the_next_current_low_does(bool silent, int? freshness)
+    {
+        var tenant = await SeedAsync();
+        await using (var db = Context(tenant.Id))
+        {
+            (await db.AlertRules.SingleAsync(r => r.Id == tenant.RuleId)).GlucoseFreshnessMinutes = freshness;
+            await db.SaveChangesAsync();
+        }
+
+        var process = tenant.Process();
+        var old = tenant.Store(mgdl: 55, at: Stored.AddHours(-6));
+        if (silent)
+            StoredAfterSilence.Mark(old);
+
+        await process.WriteEvaluationAsync();
+        await process.SweepAsync(Stored + PastGrace);
+
+        tenant.PassesOf(old).Should().BeGreaterThan(0);
+        tenant.Openings.Should().Be(silent ? 0 : 1);
+        if (!silent)
+            return;
+
+        var next = Stored.AddMinutes(5);
+        tenant.Time.SetUtcNow(next);
+        tenant.Store(mgdl: 60, storedAt: next);
+        await process.WriteEvaluationAsync();
+
+        tenant.Openings.Should().Be(1);
+        (await tenant.ExcursionsAsync()).Should().Be(1);
+    }
+
     [NativeFact]
     public async Task An_evaluation_lost_before_it_ran_is_made_good_by_the_first_sweep_past_the_grace()
     {
@@ -761,4 +802,36 @@ public class LostEvaluationPostgresTests(LostEvaluationPostgresTests.Database da
     /// </summary>
     private static Task WaitForHeldPassAsync(Tenant tenant) =>
         Eventually.UntilAsync("the write's pass to be held", () => Volatile.Read(ref tenant.Held) > 0);
+
+    /// <summary>
+    /// While the primary CGM reads 84 the other CGM's low opens nothing. Nothing is written when the primary falls
+    /// silent, so the sweep is what evaluates the reading alerts fall back to.
+    /// </summary>
+    [NativeFact]
+    public async Task A_low_of_another_cgm_opens_by_the_first_sweep_after_the_primary_stopped_sending()
+    {
+        var tenant = await SeedAsync();
+        var dexcom = tenant.Store(mgdl: 84);
+        tenant.Canonical
+            .Setup(c => c.GetPrimaryAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((DateTime now, CancellationToken _) => now - dexcom.Timestamp <= TimeSpan.FromMinutes(12) ? dexcom : null);
+        var process = tenant.Process();
+        var libre = tenant.Store(mgdl: 62, storedAt: Stored.AddMinutes(10));
+
+        tenant.Time.SetUtcNow(new DateTimeOffset(Stored.AddMinutes(10)));
+        await process.WriteEvaluationAsync();
+        await process.SweepAsync(Stored.AddMinutes(12));
+        tenant.Openings.Should().Be(0);
+        tenant.PassesOf(libre).Should().Be(0);
+
+        await process.SweepAsync(Stored.AddMinutes(12.5));
+        tenant.PassesOf(libre).Should().Be(1);
+        tenant.Openings.Should().Be(1);
+
+        // A reading of the primary dated before the other's is the current one again.
+        dexcom = tenant.Store(mgdl: 82, storedAt: Stored.AddMinutes(13), at: Stored.AddMinutes(9));
+        tenant.Time.SetUtcNow(new DateTimeOffset(Stored.AddMinutes(13)));
+        await process.WriteEvaluationAsync();
+        tenant.PassesOf(dexcom).Should().Be(1);
+    }
 }

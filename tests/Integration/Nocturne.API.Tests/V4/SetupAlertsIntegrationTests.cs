@@ -82,9 +82,9 @@ public class SetupAlertsIntegrationTests : ApiIntegrationTestBase
     private async Task<JsonElement> SendTestAsync() =>
         await ReadAsync(await AuthenticatedClient.PostAsync($"{Setup}/test", null));
 
-    private async Task<HttpResponseMessage> ConfirmAsync(string instanceId, bool acknowledged = false) =>
+    private async Task<HttpResponseMessage> ConfirmAsync(string instanceId, bool acknowledged = false, string[]? arrived = null) =>
         await AuthenticatedClient.PostAsJsonAsync(
-            $"{Setup}/test/{instanceId}/received", new { acknowledgedOpenPageOnly = acknowledged });
+            $"{Setup}/test/{instanceId}/received", new { acknowledgedOpenPageOnly = acknowledged, arrived });
 
     /// <summary>What the bot's callback records once an off-page channel has sent the alert.</summary>
     private Task MarkDeliveredAsync(string instanceId) =>
@@ -449,6 +449,47 @@ public class SetupAlertsIntegrationTests : ApiIntegrationTestBase
 
         (await ReadAsync(await ConfirmAsync(webhookTest))).GetProperty("verified").GetBoolean().Should().BeTrue();
         (await HubStateAsync()).Should().Be("Done");
+    }
+
+    [Fact]
+    public async Task ATestSentToTwoChannels_CountsForTheOneItArrivedOn()
+    {
+        const string other = "https://example.invalid/other";
+        await SaveAsync(Rules(55, 70, 250), new object[] { Webhook[0], new { channelType = "webhook", destination = other } });
+        var instanceId = (await SendTestAsync()).GetProperty("instanceId").GetString()!;
+        await MarkDeliveredAsync(instanceId);
+        var test = await ReadAsync(await AuthenticatedClient.GetAsync($"{Setup}/test/{instanceId}"));
+        var delivery = test.GetProperty("deliveries").EnumerateArray().Single(d => d.GetProperty("destination").GetString() == other);
+        delivery.GetProperty("deliversWhileClosed").GetBoolean().Should().BeTrue();
+
+        (await ReadAsync(await ConfirmAsync(instanceId, arrived: [delivery.GetProperty("id").GetString()!])))
+            .GetProperty("verified").GetBoolean().Should().BeTrue();
+        (await HubStateAsync()).Should().Be("Done");
+
+        (await SaveAsync(Rules(55, 70, 250), Webhook)).GetProperty("verified").GetBoolean()
+            .Should().BeFalse("the test did not arrive on the channel that is left");
+        (await HubStateAsync()).Should().Be("Open");
+    }
+
+    [Fact]
+    public async Task OneTest_VouchesForStarterRulesThatSendToDifferentPlaces()
+    {
+        const string other = "https://example.invalid/high";
+        await SaveAsync(Rules(55, 70, 250), Webhook);
+        await RerouteAsync(ChannelType.Webhook, other, enable: false, "High");
+
+        var instanceId = (await SendTestAsync()).GetProperty("instanceId").GetString()!;
+        await MarkDeliveredAsync(instanceId);
+        var test = await ReadAsync(await AuthenticatedClient.GetAsync($"{Setup}/test/{instanceId}"));
+        var deliveries = test.GetProperty("deliveries").EnumerateArray()
+            .ToDictionary(d => d.GetProperty("destination").GetString()!, d => d.GetProperty("id").GetString()!);
+        deliveries.Keys.Should().BeEquivalentTo("https://example.invalid/alerts", other);
+
+        (await ReadAsync(await ConfirmAsync(instanceId, arrived: [deliveries["https://example.invalid/alerts"]])))
+            .GetProperty("verified").GetBoolean().Should().BeFalse("no test arrived where high alerts go");
+        (await ReadAsync(await ConfirmAsync(instanceId, arrived: [.. deliveries.Values])))
+            .GetProperty("verified").GetBoolean().Should().BeTrue();
+        (await AlertRulesByNameAsync())["High"].GetProperty("channels")[0].GetProperty("destination").GetString().Should().Be(other);
     }
 
     [Fact]

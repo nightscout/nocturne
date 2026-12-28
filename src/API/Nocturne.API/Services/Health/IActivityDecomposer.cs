@@ -58,9 +58,12 @@ public interface IActivityDecomposer
     /// Whether <paramref name="id"/> names an activity the user deleted, by the client id it was
     /// stored under or by the id reads served it under, in any table an activity is stored in
     /// (activity state spans, sleep sessions, heart rates, step counts). A record the system swept
-    /// does not count.
+    /// does not count, nor does a sleep session no activity stored.
     /// </summary>
     Task<bool> IsDeletedByUserAsync(string id, CancellationToken ct = default);
+
+    /// <inheritdoc cref="Nocturne.Core.Contracts.Repositories.IActivityRecordRepository.IsSleepDeletedByUserAsync"/>
+    Task<bool> IsSleepDeletedByUserAsync(string id, CancellationToken ct = default);
 
     /// <summary>
     /// The storage the activity is written to: heart-rate data (a <c>bpm</c> key in

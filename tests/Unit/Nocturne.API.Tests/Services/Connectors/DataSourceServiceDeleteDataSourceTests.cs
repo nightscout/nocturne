@@ -1,3 +1,4 @@
+using Nocturne.API.Tests.TestDoubles;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -70,10 +71,12 @@ public class DataSourceServiceDeleteDataSourceTests : IDisposable
         new SourceOwnedDataRepository(context.AsFactory(), _auditContext, Mock.Of<IStatusOverrideKeeper>()),
         new SourceOwnedDataRepository(context.AsFactory(), _auditContext, Mock.Of<IStatusOverrideKeeper>()),
         new DemoDataPurgeRepository(context.AsFactory(), TimeProvider.System, Mock.Of<IServiceScopeFactory>(), Mock.Of<IStatusOverrideKeeper>()),
+        PurgingTreatments.Service,
         new ConnectorConfigurationRepository(context.AsFactory(), time: TimeProvider.System),
         _sensorGlucose.Object,
         _meterGlucose.Object,
         _calibrations.Object,
+        Mock.Of<ITherapySettingsRepository>(),
         Mock.Of<IRemoteControlRegistrationPurge>(),
         _auditContext,
         _connectorConfig.Object,

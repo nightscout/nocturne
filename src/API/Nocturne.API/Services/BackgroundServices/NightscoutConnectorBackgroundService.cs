@@ -72,16 +72,6 @@ public class NightscoutConnectorBackgroundService
     /// <summary>Cancels the reconnects of lost connections that are still waiting, at shutdown.</summary>
     private CancellationTokenSource _reconnects = new();
 
-    /// <summary>
-    /// Per-tenant cap on establishing the initial Socket.IO connection. Tenants are connected
-    /// concurrently and a failure falls back to polling, so this only bounds how long service
-    /// startup waits on unreachable Nightscout instances.
-    /// </summary>
-    internal TimeSpan ConnectTimeout { get; init; } = TimeSpan.FromSeconds(10);
-
-    /// <summary>How many tenants' listeners connect at once.</summary>
-    private const int ConcurrentConnects = 8;
-
     /// <param name="serviceProvider">Root provider each listener's configuration scope is opened from.</param>
     /// <param name="budget">The process-wide budget.</param>
     /// <param name="ledger">The job ledger.</param>
@@ -115,30 +105,11 @@ public class NightscoutConnectorBackgroundService
         var tenants = await _activeTenants.GetAsync(cancellationToken);
         await StopInactiveListenersAsync(_socketClients, tenants, DisconnectAndDisposeAsync);
 
-        // Connect tenants concurrently: each tenant waits up to ConnectTimeout, so connecting them in
-        // sequence would hold the supervision pass for the sum of every unreachable instance's timeout.
-        await Parallel.ForEachAsync(
+        await StartListenersAsync(
             tenants,
-            new ParallelOptions
-            {
-                MaxDegreeOfParallelism = ConcurrentConnects,
-                CancellationToken = cancellationToken
-            },
-            async (tenant, ct) =>
-            {
-                try
-                {
-                    await StartListenerForTenantAsync(
-                        new ListenerTenant(tenant.Id, tenant.Slug, tenant.DisplayName), series: null, ct);
-                }
-                catch (Exception ex) when (ex is not OperationCanceledException)
-                {
-                    Logger.LogWarning(
-                        ex,
-                        "Unexpected error starting real-time listener for tenant {TenantSlug}",
-                        tenant.Slug);
-                }
-            });
+            (tenant, ct) => StartListenerForTenantAsync(
+                new ListenerTenant(tenant.Id, tenant.Slug, tenant.DisplayName), series: null, ct),
+            cancellationToken);
     }
 
     /// <summary>What an attempt to start a tenant's listener came to.</summary>
@@ -613,7 +584,7 @@ public class NightscoutConnectorBackgroundService
     /// <summary>
     /// Disposes <paramref name="client"/>, telling the site first only while it is connected: a client
     /// that lost its connection would post the disconnect to a session the site has dropped. The site gets
-    /// <see cref="ConnectTimeout"/> to answer: the client waits for its Close frame, and one that sends
+    /// <see cref="ConnectorBackgroundService{TConfig}.ConnectTimeout"/> to answer: the client waits for its Close frame, and one that sends
     /// anything but that would hold the supervision pass of every tenant.
     /// </summary>
     private async Task DisconnectAndDisposeAsync(SocketIO client)

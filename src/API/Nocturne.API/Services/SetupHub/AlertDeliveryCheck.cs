@@ -1,20 +1,38 @@
 using Microsoft.EntityFrameworkCore;
+using Nocturne.API.Models.Relay;
+using Nocturne.API.Services.Alerts;
+using Nocturne.API.Services.Relay;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
+using Nocturne.Core.Models.SetupHub;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data;
+using Nocturne.Infrastructure.Data.Services;
 
 namespace Nocturne.API.Services.SetupHub;
 
 /// <summary>
-/// Whether a tenant's alerts are known to reach someone: an enabled rule of its own whose test alert
-/// the owner confirmed arrived, sent to the channels the rule has now, which every enabled starter
-/// rule still shares. A caregiver's test must also have gone to a channel that delivers while
-/// Nocturne is closed.
+/// Whether a tenant's alerts reach someone now: each of its own rules that is on, starter or not,
+/// has a channel that counts as delivering (<see cref="Counts"/>), and each starter has one whose
+/// test alert the owner confirmed arrived. For a caregiver that channel must also deliver while
+/// Nocturne is closed, or, when no starter is on, a channel of one of the other rules.
 /// </summary>
-public static class AlertDeliveryCheck
+/// <remarks>
+/// A rule of the tenant that is not a starter and has no channels asks for none, so it is left out;
+/// a starter without channels alerts no one. When no starter is on, a test confirmed on any channel is
+/// enough, since setup sends a test only through the starters. A rule a feature manages is not the
+/// owner's to set up and is left out.
+/// </remarks>
+public sealed class AlertDeliveryCheck(
+    INocturneDbContextFactory contexts,
+    ITenantRepository tenants,
+    IAlertRepository alerts,
+    ITenantMembershipRepository members,
+    IRelayChannelGate relay,
+    TimeProvider time,
+    ILogger<AlertDeliveryCheck> logger)
 {
     /// <summary>
     /// Channel types that reach someone with no Nocturne page open. <c>in_app</c> shows only in an
@@ -24,71 +42,112 @@ public static class AlertDeliveryCheck
     public static bool DeliversWhileClosed(ChannelType type) =>
         type is not (ChannelType.InApp or ChannelType.WebPush or ChannelType.DeviceAction);
 
-    public static async Task<bool> VerifiedAsync(
-        NocturneDbContext db, ITenantRepository tenants, IAlertRuleRepository rules, CancellationToken ct)
-    {
-        var tests = await db.AlertInstances.AsNoTracking()
-            .Where(i => i.IsTest
-                        && i.ReceiptConfirmedAt != null
-                        && i.AlertExcursion!.AlertRule!.IsEnabled
-                        && i.AlertExcursion.AlertRule.ManagedBy == null)
-            .Select(i => new { i.Id, i.AlertExcursion!.AlertRuleId })
-            .ToListAsync(ct);
-        if (tests.Count == 0)
-            return false;
+    /// <summary>
+    /// Whether a channel counts as delivering: it delivers, its state is not known, or it waits for
+    /// Nocturne Relay to come back by itself. One that a person must act on does not count.
+    /// </summary>
+    internal static bool Counts(AlertChannelVerdict verdict) =>
+        verdict.IsActive
+        || verdict.Unknown
+        || verdict.RelayHold is RelayHold.NotReachable or RelayHold.SendsFailing or RelayHold.TransportFailing;
 
+    /// <summary>What keeps the tenant's alerts from reaching someone, or null when nothing does.</summary>
+    /// <remarks>
+    /// When the item was done before (<paramref name="wasDone"/>), no test is asked for while no starter
+    /// is on: the test that made it done is gone if the starter it was sent through was deleted, and
+    /// there is none to send another through.
+    /// </remarks>
+    public async Task<AlertsProblem?> ProblemAsync(bool wasDone, CancellationToken ct)
+    {
+        await using var db = await contexts.CreateAsync(ct);
+        var judged = (await alerts.GetRulesAsync(ct))
+            .Where(r => r.IsEnabled && r.ManagedBy == null && (r.StarterKind is not null || r.Channels.Count > 0))
+            .OrderBy(r => r.StarterKind is null).ThenBy(r => r.StarterKind)
+            .ToList();
+        if (judged.Count == 0)
+            return new AlertsProblem(AlertsProblemCause.NoAlertOn, NotSent: false);
+
+        var states = await AlertChannelStates.LoadOrUnreadAsync(
+            judged.SelectMany(r => r.Channels), db.TenantId, time.GetUtcNow().UtcDateTime, members, contexts, relay, logger, ct);
+        var tested = await TestedAsync(db, ct);
         var caregiver = (await tenants.GetAsync(db.TenantId, ct))?.PatientRelationship == PatientRelationship.Caregiver;
 
-        var ruleIds = tests.Select(t => t.AlertRuleId).Distinct().ToList();
-        var channels = await rules.GetChannelsAsync(ruleIds, ct);
-        var starters = await EnabledStarterChannelsAsync(rules, ct);
-
-        foreach (var test in tests)
-        {
-            var sent = await SentToAsync(db, test.Id, ct);
-            if (Matches(sent, channels.GetValueOrDefault(test.AlertRuleId) ?? [])
-                && starters.All(rule => Matches(sent, rule))
-                && (!caregiver || sent.Any(s => DeliversWhileClosed(s.Type))))
-                return true;
-        }
-
-        return false;
+        var problems = judged.Select(r => ProblemOf(r, states, tested, caregiver)).OfType<AlertsProblem>().ToList();
+        if (problems.Count > 0)
+            return problems.Find(p => p.NotSent) ?? problems[0];
+        if (judged.Exists(r => r.StarterKind is not null))
+            return null;
+        if (caregiver && !judged.Exists(r => r.Channels.Any(c => DeliversWhileClosed(c.ChannelType) && Counts(states.Of(c)))))
+            return new AlertsProblem(AlertsProblemCause.OnlyWhileOpen, NotSent: false, judged[0].Rule.Name, judged[0].Rule.Id);
+        return wasDone || tested.Count > 0 ? null : new AlertsProblem(AlertsProblemCause.NotTested, NotSent: false);
     }
 
-    /// <summary>
-    /// The channels of each enabled starter rule. A test goes through one of them, and it vouches for
-    /// the rest only while they send where it did: one sent elsewhere from the rule builder, or
-    /// switched on after the test, is not known to reach anyone.
-    /// </summary>
-    public static async Task<List<IReadOnlyList<AlertRuleChannelSnapshot>>> EnabledStarterChannelsAsync(
-        IAlertRuleRepository rules, CancellationToken ct) =>
-        (await rules.GetStarterRulesAsync(ct)).Values
-            .Where(r => r.IsEnabled)
-            .Select(r => r.Channels)
-            .ToList();
-
-    /// <summary>The rule channels a test was sent to and did not fail on.</summary>
-    public static async Task<HashSet<(ChannelType Type, string Destination)>> SentToAsync(
-        NocturneDbContext db, Guid instanceId, CancellationToken ct) =>
-        (await db.AlertDeliveries.AsNoTracking()
-            .Where(d => d.AlertInstanceId == instanceId && d.AlertRuleChannelId != null && d.Status != "failed")
-            .Select(d => new { d.ChannelType, d.Destination })
-            .ToListAsync(ct))
-        .Select(d => ChannelDestinations.Key(d.ChannelType, d.Destination))
-        .ToHashSet();
-
-    /// <summary>
-    /// Whether a test went to exactly the rule's current channels. An <c>in_app</c> channel the test
-    /// did not go to is left out: it is a member added to urgent lows, whom a test never reaches.
-    /// </summary>
-    public static bool Matches(
-        HashSet<(ChannelType Type, string Destination)> sent, IEnumerable<AlertRuleChannelSnapshot> current)
+    private static AlertsProblem? ProblemOf(
+        AlertRuleRecord rule,
+        AlertChannelStates states,
+        IReadOnlySet<(ChannelType, string)> tested,
+        bool caregiver)
     {
-        var testedInApp = sent.Where(s => s.Type == ChannelType.InApp).Select(s => s.Destination).ToHashSet();
-        var now = current
-            .Where(c => c.ChannelType != ChannelType.InApp || testedInApp.Contains(c.Destination))
-            .Select(c => ChannelDestinations.Key(c.ChannelType, c.Destination))
+        if (rule.Channels.Count == 0)
+            return Problem(AlertsProblemCause.NoChannel, notSent: true);
+
+        var judged = rule.Channels.Select(c => (Channel: c, Verdict: states.Of(c))).ToList();
+        if (!judged.Exists(c => Counts(c.Verdict)))
+            return NotSending(judged[0].Verdict);
+        if (rule.StarterKind is null)
+            return null;
+
+        var reaching = judged.Where(c => !caregiver || DeliversWhileClosed(c.Channel.ChannelType)).ToList();
+        if (reaching.Count == 0)
+            return Problem(AlertsProblemCause.OnlyWhileOpen, notSent: false);
+        if (!reaching.Exists(c => Counts(c.Verdict)))
+            return NotSending(reaching[0].Verdict);
+
+        // A tested channel that fails is what the owner must hear of, though an untested one beside it sends.
+        var arrives = reaching.Where(c => tested.Contains(ChannelDestinations.Key(c.Channel.ChannelType, c.Channel.Destination))).ToList();
+        if (arrives.Exists(c => Counts(c.Verdict)))
+            return null;
+        return arrives.Count > 0
+            ? NotSending(arrives[0].Verdict)
+            : Problem(AlertsProblemCause.NotTested, notSent: false);
+
+        AlertsProblem NotSending(AlertChannelVerdict verdict) => Problem(CauseOf(verdict), notSent: true);
+        AlertsProblem Problem(AlertsProblemCause cause, bool notSent) =>
+            new(cause, notSent, rule.Rule.Name, rule.StarterKind is null ? rule.Rule.Id : null);
+    }
+
+    private static AlertsProblemCause CauseOf(AlertChannelVerdict verdict) => verdict.State switch
+    {
+        AlertChannelState.Stopped => AlertsProblemCause.Stopped,
+        AlertChannelState.RelayUnavailable => verdict.RelayHold switch
+        {
+            RelayHold.KeyRefused => AlertsProblemCause.RelayKeyRefused,
+            RelayHold.NoPlanToken => AlertsProblemCause.RelayNoPlanToken,
+            RelayHold.PlanEnded => AlertsProblemCause.RelayPlanEnded,
+            _ => AlertsProblemCause.RelayNotConnected,
+        },
+        _ => AlertsProblemCause.NoRecipient,
+    };
+
+    /// <summary>
+    /// The channels, by type and destination, whose test alert the owner confirmed arrived. The last
+    /// confirmed test of a channel decides, so one that arrived once and not the next time is not here.
+    /// </summary>
+    /// <remarks>
+    /// A test vouches for the destination, not for the rule it was sent through: it stands when that
+    /// rule is turned off or sends elsewhere. It is stored under that rule, so deleting the rule loses it.
+    /// A delivery the owner said arrived counts also when no report of it came and it was then failed.
+    /// </remarks>
+    private static async Task<HashSet<(ChannelType, string)>> TestedAsync(NocturneDbContext db, CancellationToken ct)
+    {
+        var sent = await db.AlertDeliveries.AsNoTracking()
+            .Where(d => d.AlertInstance!.ReceiptConfirmedAt != null && (d.ReceiptConfirmed != null || d.Status != "failed"))
+            .Select(d => new { d.ChannelType, d.Destination, d.ReceiptConfirmed, d.AlertInstance!.TriggeredAt })
+            .ToListAsync(ct);
+        return sent
+            .GroupBy(d => ChannelDestinations.Key(d.ChannelType, d.Destination))
+            .Where(g => g.MaxBy(d => d.TriggeredAt)!.ReceiptConfirmed != false)
+            .Select(g => g.Key)
             .ToHashSet();
-        return sent.Count > 0 && sent.SetEquals(now);
     }
 }

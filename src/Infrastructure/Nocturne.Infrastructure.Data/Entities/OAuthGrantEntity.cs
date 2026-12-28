@@ -159,12 +159,15 @@ public class OAuthGrantEntity : ITenantScoped, IAuditable, IEntityCreated
     public string? LegacySecretHash { get; set; }
 
     /// <summary>
-    /// A classic Nightscout instance's 40-character subject digest, captured when its per-subject
-    /// access tokens were imported. Null on a minted <c>noc_</c> token.
+    /// The 40-character digest of a Nightscout subject: captured when a classic instance's per-subject
+    /// access tokens were imported, or computed for a token the v2 subjects API made. Null on a minted
+    /// <c>noc_</c> token.
     /// <para>
     /// Unlike the two hash columns this is matched by prefix, because that is how the source
     /// instance matched it: any 16 to 40 character prefix of the digest is a valid presentation of
-    /// the same credential. <c>LegacyNightscoutToken</c> holds the rule and the derivation.
+    /// the same credential. So this is the credential itself and not a hash of it: it leaves the store
+    /// only through <c>IOAuthGrantRepository.GetLegacyTokenDigestsAsync</c>.
+    /// <c>LegacyNightscoutToken</c> holds the rule and the derivation.
     /// </para>
     /// </summary>
     [Column("legacy_token_digest")]

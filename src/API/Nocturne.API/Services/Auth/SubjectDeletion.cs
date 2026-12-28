@@ -17,8 +17,8 @@ namespace Nocturne.API.Services.Auth;
 /// with the delete or not at all, and no reader sees what it stopped while the subject still exists. A
 /// commit that reports failure is judged by whether its transaction committed
 /// (<see cref="DbUnitOfWork.CommitJudgedByCommitAsync{T}"/>), so a delete that landed is not retried into
-/// <see cref="SubjectChange.NotFound"/> and still runs what follows the commit. Sessions are evicted once
-/// the unit commits, those of the grants the subject owns included, which the delete removes by cascade.
+/// <see cref="SubjectChange.NotFound"/> and still runs what follows the commit. The unit evicts the sessions,
+/// those of the grants the subject owns included, which the delete removes by cascade.
 /// The teams and sites where the subject is staff are read before anything goes, since their rows go with
 /// the account, and their owners' waiting notices are recounted once it is deleted. The notices the delete
 /// removed from other people are broadcast as archived once it commits, each from a scope opened for its
@@ -52,28 +52,23 @@ public sealed class SubjectDeletion(
         var staffNotices = await teamStaff.OwedForDeletionAsync(subjectId, ct);
         var heldGrants = await providerGrants.CaptureAsync(subjectId, ct: ct);
         var now = time.GetUtcNow().UtcDateTime;
-        var stopped = new List<OAuthGrantRecord>();
         await using var unit = await DbUnitOfWork.OpenAsync(contexts, ct);
         var outcome = await unit.CommitJudgedByCommitAsync(
-            token =>
-            {
-                stopped.Clear();
-                return new SubjectRepository(unit, linkRoute, time).DeleteAsync(
-                    subjectId,
-                    evenLastOwner,
-                    async (tenantId, inTenant) =>
-                    {
-                        stopped.AddRange(await new OAuthGrantRepository(unit).GetActiveForSubjectAsync(subjectId, inTenant));
-                        stopped.AddRange(await MadeByStop.StopAsync(unit, grantRevocation, tenantId, subjectId, now, inTenant));
-                    },
-                    token);
-            },
+            token => new SubjectRepository(unit, linkRoute, time).DeleteAsync(
+                subjectId,
+                evenLastOwner,
+                async (tenantId, inTenant) =>
+                {
+                    grantRevocation.EvictAtEnd(
+                        unit, await new OAuthGrantRepository(unit).GetActiveForSubjectAsync(subjectId, inTenant));
+                    await MadeByStop.StopAsync(unit, grantRevocation, tenantId, subjectId, now, inTenant);
+                },
+                token),
             standsWithoutCheck: attempt => attempt.Change is not SubjectChange.Changed,
             ct);
 
         if (outcome.Change is SubjectChange.Changed changed)
         {
-            grantRevocation.EvictSessions(stopped);
             logger.LogInformation("Deleted subject {SubjectId}", subjectId);
             await teamStaff.AnnounceAsync(staffNotices);
             await BroadcastRemovedAsync(changed.RemovedNotices);

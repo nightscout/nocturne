@@ -1,6 +1,7 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
+import { page as pageState } from "$app/state";
 import { InsulinActionTimeSource } from "#lib/api/index.js";
 import InsulinActionTimeNote from "./InsulinActionTimeNote.svelte";
 
@@ -22,6 +23,41 @@ describe("InsulinActionTimeNote", () => {
     await expect.element(note).toMatchTextContent(/in place of the value in your profile/);
     await expect.element(note).toMatchTextContent(/does not change your pump or AID app/);
   });
+
+  describe.each([{ kind: "self" } as const, sam, { kind: "neutral" } as const])(
+    "about where to change the time, for %o",
+    (voice) => {
+      const { data } = pageState;
+      afterEach(() => {
+        pageState.data = data;
+      });
+      const actionTime = {
+        source: InsulinActionTimeSource.PrimaryInsulin,
+        hours: 3.5,
+        primaryInsulinName: "Fiasp",
+      };
+
+      it("sends a person who can change it to the patient settings", async () => {
+        pageState.data = { effectivePermissions: ["therapy.readwrite"] };
+        await render(InsulinActionTimeNote, { actionTime, voice });
+
+        await expect
+          .element(page.getByTestId("action-time"))
+          .toMatchTextContent(/You can change the time in\s+patient settings\./);
+        await expect.element(page.getByRole("link", { name: "patient settings" })).toBeVisible();
+      });
+
+      it("does not tell a reader to change it", async () => {
+        pageState.data = { effectivePermissions: ["therapy.read"] };
+        await render(InsulinActionTimeNote, { actionTime, voice });
+
+        const note = page.getByTestId("action-time");
+        await expect.element(note).toMatchTextContent(/Check the time with/);
+        await expect.element(note).not.toMatchTextContent(/change the time/);
+        expect(page.getByRole("link").elements()).toHaveLength(0);
+      });
+    }
+  );
 
   it("says an externally managed profile's time still wins over a picked insulin", async () => {
     await render(InsulinActionTimeNote, {

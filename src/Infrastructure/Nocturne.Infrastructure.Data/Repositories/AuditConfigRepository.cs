@@ -8,13 +8,23 @@ namespace Nocturne.Infrastructure.Data.Repositories;
 /// <inheritdoc cref="IAuditConfigStore"/>
 /// <remarks>
 /// The tenant is the scope's, never a caller's argument. <c>tenant_audit_config</c> has no tenant
-/// filter or policy, so <see cref="SaveAsync"/> matches and stamps the context's tenant itself;
+/// filter or policy, so its reads and writes match the context's tenant themselves;
 /// <c>tenant_data_retention_config</c> is tenant-scoped, and its read follows the scope's tenant
 /// through the filter and row level security.
 /// </remarks>
 public class AuditConfigRepository(INocturneDbContextFactory contexts, TimeProvider time) : IAuditConfigStore
 {
     private readonly TimeProvider _time = time;
+
+    public async Task<TenantAuditConfig> GetAsync(CancellationToken ct = default)
+    {
+        await using var db = await contexts.CreateAsync(ct);
+        var tenantId = db.TenantId;
+        return await db.TenantAuditConfig
+            .Where(c => c.TenantId == tenantId)
+            .Select(c => new TenantAuditConfig(c.ReadAuditEnabled, c.ReadAuditRetentionDays, c.MutationAuditRetentionDays))
+            .FirstOrDefaultAsync(ct) ?? TenantAuditConfig.Unset;
+    }
 
     public async Task<int?> GetSoftDeleteRetentionDaysAsync(CancellationToken ct = default)
     {

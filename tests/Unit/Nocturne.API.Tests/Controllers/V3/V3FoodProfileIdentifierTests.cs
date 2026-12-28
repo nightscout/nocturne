@@ -154,7 +154,7 @@ public class V3FoodProfileIdentifierTests
     public async Task ProfileHistory_ServesTheIdentifier()
     {
         _profiles
-            .Setup(p => p.GetProfilesModifiedSinceAsync(0, 10, It.IsAny<CancellationToken>()))
+            .Setup(p => p.GetProfilesModifiedSinceAsync(0, 1000, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new ModifiedSincePage<Profile>([Profile(RowId.ToString())], 1773144000000));
 
         var document = Wire(await ProfileController().GetProfileHistory(0)).GetProperty("result")[0];
