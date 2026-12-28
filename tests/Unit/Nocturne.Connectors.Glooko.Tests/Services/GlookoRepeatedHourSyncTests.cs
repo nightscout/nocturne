@@ -149,4 +149,77 @@ public class GlookoRepeatedHourSyncTests
         account.Of<StateSpan>().Should().NotBeEmpty();
         account.Removed.Should().BeEmpty();
     }
+
+    private static IEnumerable<string> RepeatedHours(GlookoAccount account) =>
+        account.Log.Logger.Messages.Where(message => message.Contains("Repeated hour in the Glooko "))
+            .Select(message => message[(message.IndexOf("Glooko ", StringComparison.Ordinal) + 7)..message.IndexOf(" records", StringComparison.Ordinal)]);
+
+    private static async Task<GlookoAccount> SyncTheNightAsync(bool v3, bool ssv2, params (string Path, string Answer)[] answers)
+    {
+        var night = new DateTime(2025, 11, 2, 0, 0, 0, DateTimeKind.Utc);
+        var account = new GlookoAccount
+        {
+            History = { GlookoAccount.From("America/New_York", DateTime.MinValue) },
+            Answers = answers.ToDictionary(answer => answer.Path, answer => answer.Answer),
+        };
+        account.Config.UseV3Api = v3;
+        account.Config.UseSsv2Sync = ssv2;
+
+        (await account.SyncAsync(new SyncRequest { From = night, To = night.AddDays(1) })).Success.Should().BeTrue();
+        return account;
+    }
+
+    /// <summary>What is not a reading or a dose of its own (deleted, calculated) would hide the order.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_V2_or_SSV2_sync_logs_what_the_feeds_show_of_the_night(bool ssv2)
+    {
+        const string at = "2025-11-02T01:05:00.000Z";
+        var deleted = $$"""{"guid":"gone","timestamp":"{{at}}","softDeleted":true}""";
+        var account = await SyncTheNightAsync(false, ssv2,
+            (GlookoConstants.Ssv2EgvsPath,
+                $$"""
+                {"egvs":[{"guid":"1","displayTime":"{{at}}","systemTime":"{{at}}","syncTimestamp":"2025-11-02T05:06:00Z","glucoseValue":12000},
+                {"guid":"2","displayTime":"{{at}}","glucoseValue":13000,"calculated":true},
+                {"guid":"3","displayTime":"{{at}}","glucoseValue":14000,"softDeleted":true}],"lastPage":true}
+                """),
+            (GlookoConstants.CgmReadingsPath,
+                $$"""
+                {"readings":[{"guid":"1","display_time":"{{at}}","bg_value":12000},
+                {"guid":"3","display_time":"{{at}}","bg_value":14000,"soft_deleted":true}],"lastPage":true}
+                """),
+            (GlookoConstants.NormalBolusesPath,
+                $$"""{"normalBoluses":[{"guid":"b","pumpTimestamp":"{{at}}","insulinDelivered":1.5},{{deleted}}],"lastPage":true}"""),
+            (GlookoConstants.ScheduledBasalsPath,
+                $$"""{"scheduledBasals":[{"guid":"s","timestamp":"{{at}}","rate":0.5,"duration":600},{{deleted}}],"lastPage":true}"""),
+            (GlookoConstants.MeterReadingsPath,
+                $$"""{"readings":[{"guid":"m","timestamp":"{{at}}","value":11000},{{deleted}}],"lastPage":true}"""));
+
+        RepeatedHours(account).Should().Equal("CGM readings: 1", "boluses: 1", "meter readings: 1", "scheduled basals: 1");
+        if (ssv2)
+            account.Log.Logger.Messages.Should().Contain(message =>
+                message.Contains("Glooko CGM readings") && message.Contains("1 of 1 with an upload time") && message.EndsWith("0 to 0 minutes"));
+    }
+
+    [Fact]
+    public async Task A_V3_sync_logs_what_each_series_shows_of_the_night()
+    {
+        var x = new DateTimeOffset(2025, 11, 2, 1, 5, 0, TimeSpan.Zero).ToUnixTimeSeconds();
+        var point = $$"""{"x":{{x}},"timestamp":"2025-11-02T06:05:00Z","y":120,"value":12000}""";
+        var calculated = $$"""{"x":{{x}},"y":120,"value":12000,"calculated":true}""";
+        var account = await SyncTheNightAsync(true, false,
+            (GlookoAccount.Graph,
+                $$"""
+                {"series":{"cgmHigh":[{{point}},{{calculated}}],"cgmNormal":[{{point}},{{calculated}}],"cgmLow":[{{point}},{{calculated}}],
+                "automaticBolus":[{"x":{{x}},"y":0.1}],"deliveredBolus":[{"x":{{x}},"y":1}],
+                "scheduledBasal":[{"x":{{x}},"y":0.5,"duration":600}],"pumpAlarm":[{"x":{{x}}}]}}
+                """),
+            (GlookoAccount.Histories, """{"histories":[]}"""));
+
+        RepeatedHours(account).Should().BeEquivalentTo(
+            new[] { "automaticBolus", "cgmHigh", "cgmLow", "cgmNormal", "deliveredBolus", "pumpAlarm", "scheduledBasal" }
+                .Select(series => $"{series} series: 1"));
+        account.Log.Logger.Messages.Should().Contain(message => message.Contains("cgmHigh series") && message.EndsWith("300 to 300 minutes"));
+    }
 }

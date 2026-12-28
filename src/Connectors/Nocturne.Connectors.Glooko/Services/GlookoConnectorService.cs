@@ -408,6 +408,7 @@ public class GlookoConnectorService
                         context, from, to, !request.To.HasValue, chunks, activeTypes, result, cancellationToken);
                     LogV3Doses(context);
                     context.ClockCheck.Log(_logger, ConnectorSource);
+                    context.RepeatedHourCheck.Log(_logger, ConnectorSource);
                     LogReplacedDoses(context);
                     LogFoods(context, result);
                     break;
@@ -663,7 +664,11 @@ public class GlookoConnectorService
         context.InsulinLeftBehind &= context.SettledFeeds.Any;
         context.V3BolusDoses.Clear();
         if (!context.SettledFeeds.Any)
+        {
             context.ClockCheck.Clear();
+            context.RepeatedHourCheck.Clear();
+        }
+
         context.ReplacedBoluses = context.ReplacedCarbs = context.RemovedBoluses = 0;
         if (!context.SettledFeeds.Contains(GlookoConstants.FoodsPath))
             context.FoodCounts = new GlookoFoodCounts();
@@ -812,6 +817,7 @@ public class GlookoConnectorService
 
         var landed = true;
         context.ClockCheck.Add("food timestamp", batchData.Foods, food => food.Timestamp);
+        CheckRepeatedHour(context.RepeatedHourCheck, batchData);
 
         var sensorGlucose = context.SensorGlucoseMapper.TransformBatchDataToSensorGlucose(batchData).ToList();
         landed &= Landed(activeTypes, SyncDataType.Glucose, sensorGlucose,
@@ -1429,6 +1435,7 @@ public class GlookoConnectorService
 
         var v3Data = await FetchV3GraphDataAsync(context, readFrom, readTo);
         if (v3Data == null) return false;
+        CheckRepeatedHour(context.RepeatedHourCheck, v3Data);
 
         // Histories carry the meals. Without them the carbs of the graph are not stored either: the next run that reads
         // them stores the same meal under an id of its own. The run reports carbs and food entries as unfetched.
@@ -2477,6 +2484,9 @@ public class GlookoConnectorService
                 unsettledFrom: _ => null,
                 incremental,
                 batchStart);
+            context.RepeatedHourCheck.Add(
+                "CGM readings", egvs.Where(egv => egv is { Calculated: false, SoftDeleted: false }),
+                egv => GlookoTimeMapper.ParseUtc(egv.DisplayTime), egv => egv.SyncTimestamp, egv => egv.SystemTime);
             var egvGlucose = context.SensorGlucoseMapper.TransformEgvsToSensorGlucose(egvs).ToList();
             await CommitSsv2CursorsAsync(context, result,
                 Landed(activeTypes, SyncDataType.Glucose, egvGlucose,
@@ -3231,6 +3241,41 @@ public class GlookoConnectorService
             return await PublishRecordTypeAsync(result, activeTypes, readings, context.Config, cancellationToken);
 
         return await PublishOlderGlucoseSilentlyAsync(result, activeTypes, readings, context.Config, cancellationToken);
+    }
+
+    private static void CheckRepeatedHour(GlookoRepeatedHourCheck check, GlookoBatchData batch)
+    {
+        check.Add(
+            "CGM readings", batch.Readings?.Where(reading => reading?.SoftDeleted != true),
+            reading => GlookoTimeMapper.ParseUtc(reading.Timestamp), reading => reading.SyncTimestamp);
+        check.Add(
+            "boluses", batch.NormalBoluses?.Where(bolus => bolus?.SoftDeleted != true),
+            bolus => GlookoTimeMapper.ParseUtc(string.IsNullOrWhiteSpace(bolus.PumpTimestamp) ? bolus.Timestamp : bolus.PumpTimestamp),
+            bolus => bolus.SyncTimestamp);
+        check.Add(
+            "scheduled basals", batch.ScheduledBasals?.Where(basal => basal?.SoftDeleted != true),
+            basal => GlookoTimeMapper.BasalTimes(basal.Timestamp, basal.PumpTimestamp)?.Start);
+        check.Add(
+            "meter readings", batch.MeterReadings?.Where(reading => reading?.SoftDeleted != true),
+            reading => GlookoTimeMapper.ParseUtc(reading.Timestamp));
+    }
+
+    private static void CheckRepeatedHour(GlookoRepeatedHourCheck check, GlookoV3GraphResponse graph)
+    {
+        if (graph.Series is not { } series)
+            return;
+
+        AddSeries("cgmHigh", series.CgmHigh?.Where(reading => reading?.Calculated != true));
+        AddSeries("cgmNormal", series.CgmNormal?.Where(reading => reading?.Calculated != true));
+        AddSeries("cgmLow", series.CgmLow?.Where(reading => reading?.Calculated != true));
+        AddSeries("automaticBolus", series.AutomaticBolus);
+        AddSeries("deliveredBolus", series.DeliveredBolus);
+        AddSeries("scheduledBasal", series.ScheduledBasal);
+        AddSeries("pumpAlarm", series.PumpAlarm);
+
+        void AddSeries<T>(string name, IEnumerable<T?>? points) where T : GlookoV3DataPointBase =>
+            check.Add(
+                $"{name} series", points, point => DateTimeOffset.FromUnixTimeSeconds(point.X).UtcDateTime, otherOf: point => point.Timestamp);
     }
 
     /// <summary>
