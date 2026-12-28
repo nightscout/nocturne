@@ -465,8 +465,13 @@ public class PercentTempBasalIntegrationTests : ApiIntegrationTestBase
 
         await PostAsync("/api/v1/treatments", new Dictionary<string, object?>
         {
-            ["_id"] = ObjectIdFor($"zero-{percent}-{duration}-{carbs}"), ["eventType"] = "Temp Basal", ["created_at"] = createdAt,
-            ["percent"] = percent, ["duration"] = duration, ["insulin"] = 0, ["carbs"] = carbs,
+            ["_id"] = ObjectIdFor($"zero-{percent}-{duration}-{carbs}"),
+            ["eventType"] = "Temp Basal",
+            ["created_at"] = createdAt,
+            ["percent"] = percent,
+            ["duration"] = duration,
+            ["insulin"] = 0,
+            ["carbs"] = carbs,
         }.Where(field => field.Value is not null).ToDictionary());
 
         (await StoredAtAsync(createdAt)).Rate.Should().Be(storedRate);
@@ -489,8 +494,14 @@ public class PercentTempBasalIntegrationTests : ApiIntegrationTestBase
         var otherAt = At(DaysAgo(0.3));
         Dictionary<string, object?> Upload(string at, double? carbs) => new Dictionary<string, object?>
         {
-            ["_id"] = ObjectIdFor($"deleted-{percent}-{rate}-{at}"), ["eventType"] = "Temp Basal", ["created_at"] = at,
-            ["percent"] = percent, ["rate"] = rate, ["duration"] = duration, ["insulin"] = 2, ["carbs"] = carbs,
+            ["_id"] = ObjectIdFor($"deleted-{percent}-{rate}-{at}"),
+            ["eventType"] = "Temp Basal",
+            ["created_at"] = at,
+            ["percent"] = percent,
+            ["rate"] = rate,
+            ["duration"] = duration,
+            ["insulin"] = 2,
+            ["carbs"] = carbs,
         }.Where(field => field.Value is not null).ToDictionary();
         await PostAsync("/api/v1/treatments", Upload(createdAt, 24));
         await DeleteDosesAsync(createdAt);
