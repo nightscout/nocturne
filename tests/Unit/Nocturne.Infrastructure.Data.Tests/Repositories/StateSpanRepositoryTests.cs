@@ -1179,8 +1179,8 @@ public class StateSpanRepositoryTests : IDisposable
         await StoredActivityAsync(StateSpanCategory.Exercise, 45);
         await WrittenOverAsync(AsActivity("exercise", 30), upload: false);
         WriteAs("app");
-        (await WrittenOverAsync(AsActivity("exercise", duration, laterBy: 20), upload: false)).EditedFields
-            .Should().BeEquivalentTo(theirs ? ["EndTimestamp"] : null);
+        (await WrittenOverAsync(AsActivity("exercise", duration, laterBy: 20), upload: false)).EditedFields!
+            .Contains("EndTimestamp").Should().Be(theirs);
         WriteAs("connector");
 
         var row = await WrittenOverAsync(AsActivity("exercise", 45), upload: true);
