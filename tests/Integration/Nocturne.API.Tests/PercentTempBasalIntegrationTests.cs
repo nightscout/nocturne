@@ -522,6 +522,26 @@ public class PercentTempBasalIntegrationTests : ApiIntegrationTestBase
         }
     }
 
+    /// <summary>
+    /// Two versions of an upload in one request are stored as if they were sent one after the other, so the first says that
+    /// the insulin is a dose.
+    /// </summary>
+    [Fact]
+    public async Task ADoseSentTwiceInOneRequest_IsStillADose()
+    {
+        var createdAt = At(DaysAgo(0.2));
+        Dictionary<string, object> Upload(double insulin) => new()
+        {
+            ["_id"] = ObjectIdFor("two versions"), ["eventType"] = "Temp Basal", ["created_at"] = createdAt, ["duration"] = 30,
+            ["insulin"] = insulin,
+        };
+
+        await PostAsync("/api/v1/treatments", new[] { new Dictionary<string, object>(Upload(2)) { ["carbs"] = 24 }, Upload(3), Upload(4) });
+
+        (await StoredAtAsync(createdAt)).Rate.Should().BeNull();
+        (await StoredBolusesAsync(createdAt)).Should().Equal(4);
+    }
+
     /// <summary>Only a person's delete says that insulin was a dose to leave out, not the app's own upload without it.</summary>
     [Fact]
     public async Task ADoseTheAppTookBack_SaysNothingOfInsulinItSendsLater()
