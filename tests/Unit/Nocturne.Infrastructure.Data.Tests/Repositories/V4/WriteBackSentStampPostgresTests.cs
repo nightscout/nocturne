@@ -303,6 +303,50 @@ public class WriteBackSentStampPostgresTests(WriteBackSentStampPostgresTests.Dat
         (await keys.GetDocumentsOfOvertakenAsync("again")).Should().Equal(lastByPerson ? [Original("again")] : []);
     }
 
+    /// <summary>A record of two kinds shares its id, or an edit changed the kind and stored it in another table.</summary>
+    [Theory]
+    [InlineData("sgv", "mbg")]
+    [InlineData("mbg", "sgv")]
+    [InlineData("heart rate", "steps")]
+    [InlineData("steps", "heart rate")]
+    public async Task The_rows_of_every_table_decide_whether_the_original_of_an_id_goes(string table, string other)
+    {
+        var (gone, kept) = (Row(table, "live"), Row(other, "live"));
+        var (first, taken) = (Row(table, "taken back"), Row(other, "taken back"));
+        var (retyped, last) = (Row(table, "retyped"), Row(other, "retyped"));
+        foreach (var row in (IWriteBackFingerprinted[])[gone, first, taken, retyped, last])
+            row.WriteBackSentFingerprint = Sent;
+        await StoreAsync(gone, kept, first, taken, retyped, last);
+        await SetSourceAsync(table, DataSources.NightscoutConnector, gone, first, retyped);
+        await SetSourceAsync(other, DataSources.NightscoutConnector, kept, taken, last);
+        await DeleteAsync(byPerson: true, Now.AddHours(-1), gone, first);
+        await DeleteAsync(byPerson: false, Now.AddHours(-1), retyped);
+        await DeleteAsync(byPerson: false, Now, taken);
+        await DeleteAsync(byPerson: true, Now, last);
+        var keys = (IWriteBackSentKeys)Keys(table);
+
+        (await keys.GetDocumentsOfOvertakenAsync("live")).Should().BeEmpty();
+        (await keys.GetDocumentsOfOvertakenAsync("taken back")).Should().BeEmpty();
+        (await keys.GetDocumentsOfOvertakenAsync("retyped")).Should().Equal(Original("retyped"));
+    }
+
+    [Theory]
+    [InlineData("sgv")]
+    [InlineData("span")]
+    public async Task A_record_stored_here_under_the_id_of_a_deleted_original_names_its_own_document(string table)
+    {
+        var (pulled, own) = (Row(table, "again"), Row(table, "again"));
+        await StoreAsync(pulled);
+        await SetSourceAsync(table, DataSources.NightscoutConnector, pulled);
+        await DeleteAsync(byPerson: true, Now.AddHours(-1), pulled);
+        await StoreAsync(own);
+        await DeleteAsync(byPerson: true, Now, own);
+        var keys = (IWriteBackSentKeys)Keys(table);
+        await keys.RecordSentAsync([new("again", null, [Sent])]);
+
+        (await keys.GetDocumentsOfOvertakenAsync("again")).Should().Equal(Own("again"));
+    }
+
     private Task DeleteAsync(params IWriteBackFingerprinted[] rows) => DeleteAsync(byPerson: true, Now, rows);
 
     private async Task DeleteAsync(bool byPerson, DateTimeOffset at, params IWriteBackFingerprinted[] rows)

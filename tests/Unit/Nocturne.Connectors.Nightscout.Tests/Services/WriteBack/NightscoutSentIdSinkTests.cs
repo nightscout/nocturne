@@ -215,7 +215,7 @@ public class NightscoutSentIdSinkTests
         var food = new Food { Id = id, Name = "Oats" };
         await sink.OnUpdatedAsync(food);
 
-        await sink.RemoveAcceptedAsync(food);
+        await sink.RemoveAcceptedAsync(food, deletedUpstream: true);
 
         upstream.Writes.Skip(1).Should().Equal(removal is null ? [] : [removal]);
     }
@@ -231,18 +231,21 @@ public class NightscoutSentIdSinkTests
         var status = new DeviceStatus { Id = Uuid };
         await sink.OnCreatedAsync([status]);
 
-        await sink.RemoveAcceptedAsync(status);
+        await sink.RemoveAcceptedAsync(status, deletedUpstream: false);
 
         upstream.Writes.Skip(1).Should().Equal(proven ? [$"DELETE /api/v1/devicestatus/{ObjectId}"] : []);
     }
 
     [Theory]
-    [InlineData("own", true)]
-    [InlineData("own", false)]
-    [InlineData("original", true)]
-    [InlineData("original", false)]
-    [InlineData("none", true)]
-    public async Task An_entry_or_activity_a_delete_overtook_leaves_only_the_document_another_writer_stored(string document, bool identified)
+    [InlineData("own", true, true)]
+    [InlineData("own", true, false)]
+    [InlineData("own", false, true)]
+    [InlineData("original", true, true)]
+    [InlineData("original", false, true)]
+    [InlineData("original", true, false)]
+    [InlineData("none", true, true)]
+    public async Task An_entry_or_activity_a_delete_overtook_leaves_only_the_document_another_writer_stored(
+        string document, bool identified, bool deletedUpstream)
     {
         SentDocument[] documents = document == "none" ? [] : [new(Uuid, IsNocturnes: document == "own")];
         var upstream = new HeldUpstream
@@ -260,11 +263,11 @@ public class NightscoutSentIdSinkTests
         await activities.OnUpdatedAsync(activity);
         var before = upstream.Writes.Count;
 
-        await entries.RemoveAcceptedAsync(entry);
-        await activities.RemoveAcceptedAsync(activity);
+        await entries.RemoveAcceptedAsync(entry, deletedUpstream);
+        await activities.RemoveAcceptedAsync(activity, deletedUpstream);
 
         upstream.Writes.Skip(before).Should().Equal(
-            document == "none" || (document == "own" && !identified) ? [] : [$"DELETE /api/v1/entries/{ObjectId}", $"DELETE /api/v1/activity/{ObjectId}"]);
+            document == "none" || (document == "own" && !identified) || (document == "original" && !deletedUpstream) ? [] : [$"DELETE /api/v1/entries/{ObjectId}", $"DELETE /api/v1/activity/{ObjectId}"]);
 
         TKeys Removing<TKeys>() where TKeys : class, IWriteBackSentKeys
         {
@@ -288,7 +291,7 @@ public class NightscoutSentIdSinkTests
             await sink.OnUpdatedAsync(food);
         var sent = upstream.Writes.Count;
 
-        await sink.RemoveAcceptedAsync(food);
+        await sink.RemoveAcceptedAsync(food, deletedUpstream: true);
 
         upstream.Writes.Should().HaveCount(sent);
     }

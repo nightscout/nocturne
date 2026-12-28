@@ -47,7 +47,7 @@ internal sealed class OverlappedWriteBack<T>(IDataEventSink<T> sends, IUpstreamD
         var result = await deletion.DeletingAsync(ids, delete, deleted, ct, all =>
         {
             gone = all;
-            served.Note(all);
+            served.NoteUpstreamDelete(all);
             committed?.Invoke(all);
         });
 
@@ -66,7 +66,8 @@ internal sealed class OverlappedWriteBack<T>(IDataEventSink<T> sends, IUpstreamD
         await CorrectAsync(sentIds, [], began: 0);
     }
 
-    public Task RemoveAcceptedAsync(T sent, CancellationToken ct = default) => deletion.RemoveAcceptedAsync(sent, ct);
+    public Task RemoveAcceptedAsync(T sent, bool deletedUpstream, CancellationToken ct = default) =>
+        deletion.RemoveAcceptedAsync(sent, deletedUpstream, ct);
 
     /// <summary>
     /// Runs <paramref name="send"/> with those of <paramref name="items"/> that are not deleted yet, then sends what
@@ -119,7 +120,7 @@ internal sealed class OverlappedWriteBack<T>(IDataEventSink<T> sends, IUpstreamD
             }
             else if (sent.Remove(id, out var left))
             {
-                await deletion.RemoveAcceptedAsync(left, CancellationToken.None);
+                await deletion.RemoveAcceptedAsync(left, served.IsDeletedUpstream(id, began), CancellationToken.None);
             }
         }, began);
 }

@@ -230,6 +230,26 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
         (await UpstreamAsync(kind)).Should().BeEmpty();
     }
 
+    /// <summary>A bulk delete is not sent, whenever it runs.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AnEditOfAPulledReadingAndABulkDelete_LeaveADocumentInNightscout(bool overtakes)
+    {
+        var (kind, _) = await PullAsync("sgv");
+        Task DeleteInBulkAsync() =>
+            DeleteAsync($"/api/v1/entries?find[date][$gte]={_at.AddMinutes(-1).ToUnixTimeMilliseconds()}");
+        if (overtakes)
+            WhileFirstWriting(DeleteInBulkAsync);
+
+        await EditAsync(kind, 45);
+        if (!overtakes)
+            await DeleteInBulkAsync();
+
+        (await StoredAsync(kind)).Should().BeEmpty();
+        (await UpstreamAsync(kind)).Should().ContainSingle();
+    }
+
     /// <summary>A source that takes its record back decides itself what Nightscout keeps of it.</summary>
     [Theory]
     [MemberData(nameof(PulledAndEdited))]

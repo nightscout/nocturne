@@ -59,8 +59,8 @@ internal static class WriteBackSendAcceptedQuery
     /// that <paramref name="key"/> names, live or deleted.
     /// </summary>
     /// <remarks>
-    /// Only the rows deleted last count: the send was stamped on each deleted row of the key, and an earlier delete may
-    /// have been a person's where the last was the source's.
+    /// The send was stamped on each deleted row of the key, and an earlier delete may have been a person's where the last
+    /// was the source's.
     /// </remarks>
     public static async Task<IReadOnlyList<SentDocument>> DocumentsOfOvertakenAsync(
         this IWriteBackSentKeys keys, NocturneDbContext db, string key, IReadOnlyList<IQueryable<NamedRow>> named, CancellationToken ct)

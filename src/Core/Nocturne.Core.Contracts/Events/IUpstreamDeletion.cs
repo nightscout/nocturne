@@ -38,8 +38,12 @@ public interface IUpstreamDeletion<T>
     /// writer stored, unless the delete itself removes that one too.
     /// </summary>
     /// <param name="sent">The document, as the same object the send was given.</param>
+    /// <param name="deletedUpstream">
+    /// Whether the delete ran in <see cref="DeletingAsync"/>. One that stays local, as a bulk delete does, leaves what
+    /// another writer stored.
+    /// </param>
     /// <param name="ct">Cancels the operation.</param>
-    Task RemoveAcceptedAsync(T sent, CancellationToken ct = default);
+    Task RemoveAcceptedAsync(T sent, bool deletedUpstream, CancellationToken ct = default);
 }
 
 public static class UpstreamDeletionExtensions
