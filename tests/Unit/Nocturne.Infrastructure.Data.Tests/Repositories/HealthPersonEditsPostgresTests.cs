@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Repositories;
@@ -43,8 +44,26 @@ public sealed class HealthPersonEditsPostgresTests(HealthPersonEditsPostgresTest
     private static TestAuditActor App() =>
         new() { SubjectId = Guid.NewGuid(), AuthType = nameof(AuthType.DirectGrant), TokenId = Guid.NewGuid() };
 
-    private NocturneDbContext Context(IAuditContext? actor = null) =>
-        TestContexts.Context(database.AppConnectionString, _tenant, [], _ => { }).ActingAs(actor);
+    private NocturneDbContext Context(IAuditContext? actor = null) => Context(actor, []);
+
+    private NocturneDbContext Context(IAuditContext? actor, params IInterceptor[] interceptors) =>
+        TestContexts.Context(database.AppConnectionString, _tenant, interceptors, _ => { }).ActingAs(actor);
+
+    /// <summary>Lets the rival edit in once, before the first save.</summary>
+    private sealed class BeforeTheSave(Func<Task> rival) : SaveChangesInterceptor
+    {
+        private Func<Task>? _rival = rival;
+
+        public bool Interrupted => _rival is null;
+
+        public override async ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            if (Interlocked.Exchange(ref _rival, null) is { } edit)
+                await edit();
+            return result;
+        }
+    }
 
     /// <summary>The connector's actor, which lets the rival edit in the first time a write asks who writes.</summary>
     private sealed class InterruptedConnector(Func<Task> rival) : IAuditContext
@@ -237,11 +256,11 @@ public sealed class HealthPersonEditsPostgresTests(HealthPersonEditsPostgresTest
     {
         var series = AllSeries[name];
         var stored = await StoredAsync(series);
-        var connector = new InterruptedConnector(() => series.EditAsync(Context, Person(), stored.Id, Noon, 70));
+        var rival = new BeforeTheSave(() => series.EditAsync(Context, Person(), stored.Id, Noon, 70));
 
-        await series.DeleteAsync(Context, connector, stored.Id);
+        await series.DeleteAsync(actor => Context(actor, rival), Connector, stored.Id);
 
-        connector.Interrupted.Should().BeTrue();
+        rival.Interrupted.Should().BeTrue();
         await FluentActions.Awaiting(() => RowAsync(series)).Should().ThrowAsync<InvalidOperationException>();
     }
 
@@ -278,8 +297,12 @@ public sealed class HealthPersonEditsPostgresTests(HealthPersonEditsPostgresTest
         BodyWeightRepository By(IAuditContext actor) => new(new SuppliedContextFactory(() => Context(actor)), TimeProvider.System);
         BodyWeight Weight(decimal kg, decimal? fat, decimal? lean) => new()
         {
-            Mills = Noon.ToMills(), WeightKg = kg, BodyFatPercent = fat, LeanMassKg = lean,
-            DataSource = DataSources.GoogleHealthConnector, SyncIdentifier = Key,
+            Mills = Noon.ToMills(),
+            WeightKg = kg,
+            BodyFatPercent = fat,
+            LeanMassKg = lean,
+            DataSource = DataSources.GoogleHealthConnector,
+            SyncIdentifier = Key,
         };
         var id = (await By(Connector).UpsertAsync([Weight(80, 20, 60)])).Single().Id!;
 

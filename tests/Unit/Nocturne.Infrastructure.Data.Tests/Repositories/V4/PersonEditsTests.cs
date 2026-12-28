@@ -1076,8 +1076,12 @@ public class PersonEditsTests : IDisposable
     {
         var row = new TempBasalEntity
         {
-            DataSource = DataSources.NightscoutConnector, Rate = 1.3, ExtendedBolusRate = 0.5, RateFromSchedule = true,
-            Origin = "ExtendedBolus", EditedFields = ["Rate"],
+            DataSource = DataSources.NightscoutConnector,
+            Rate = 1.3,
+            ExtendedBolusRate = 0.5,
+            RateFromSchedule = true,
+            Origin = "ExtendedBolus",
+            EditedFields = ["Rate"],
         };
 
         PersonEdits.Write(row, new SystemAuditContext(), () => (row.Rate, row.ExtendedBolusRate) = (1.8, 1));

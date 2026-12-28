@@ -291,7 +291,11 @@ public class ConnectorKeepsPersonEditsIntegrationTests(ApiIntegrationTestFixture
             "sleep_sessions", "start_time", "sleep_score", "/api/v4/sleep/sessions",
             at => new JsonObject
             {
-                ["startTime"] = at, ["endTime"] = at.AddHours(8), ["type"] = "Overnight", ["detectionMethod"] = "Auto", ["sleepScore"] = 40,
+                ["startTime"] = at,
+                ["endTime"] = at.AddHours(8),
+                ["type"] = "Overnight",
+                ["detectionMethod"] = "Auto",
+                ["sleepScore"] = 40,
             },
             (p, id, at, value) => p.Metadata.PublishSleepSessionsAsync(
                 [

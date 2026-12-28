@@ -187,6 +187,7 @@ public class SleepSessionRepository : ISleepSessionRepository
         {
             var entity = SleepSessionMapper.ToEntity(session, ctx.TenantId);
             var sentCreatedAt = entity.CreatedAt;
+            SleepSession? answer = null;
             var hidden = false;
 
             // Dedup by Source + OriginalId first: a re-sync of the same source record replaces
@@ -245,6 +246,13 @@ public class SleepSessionRepository : ISleepSessionRepository
 
                 if (existing.DeletedAt is null && !StoredDataSourceExtensions.UpsertClaims(existing.Source, entity.Source))
                     (entity.Source, entity.OriginalId) = (existing.Source, existing.OriginalId);
+                if (hidden)
+                {
+                    // The writer is not told what a night it cannot see holds, nor what a person kept in it.
+                    answer = SleepSessionMapper.ToDomainModel(entity, includeChildren: true);
+                    answer.CreatedAt = sentCreatedAt;
+                }
+
                 await KeepEditsAsync(ctx, existing, entity, hidden, token);
                 ctx.SleepSessions.Remove(existing);
                 await SaveAsync(ctx, hidden, token);
@@ -252,10 +260,7 @@ public class SleepSessionRepository : ISleepSessionRepository
 
             ctx.SleepSessions.Add(entity);
             await ctx.SaveChangesAsync(token);
-            var answer = SleepSessionMapper.ToDomainModel(entity, includeChildren: true);
-            if (hidden)
-                answer.CreatedAt = sentCreatedAt;
-            return answer;
+            return answer ?? SleepSessionMapper.ToDomainModel(entity, includeChildren: true);
         }, ct: cancellationToken);
         await lease.WroteAsync(_changes, typeof(SleepSession));
         return upserted;

@@ -46,16 +46,25 @@ public class ClampedKeyedUpsertTests(RlsCompletenessFixture fx) : IAsyncLifetime
         var mills = new DateTimeOffset(DateTime.UtcNow.AddDays(-2)).ToUnixTimeMilliseconds();
         await SeedAsync(db => db.SystemEvents.Add(new SystemEventEntity
         {
-            Id = Guid.CreateVersion7(), EventType = "Info", Category = "Pump", Description = "stored", Mills = mills,
-            OriginalId = "event-hidden", CreatedAt = StoredCreatedAt,
+            Id = Guid.CreateVersion7(),
+            EventType = "Info",
+            Category = "Pump",
+            Description = "stored",
+            Mills = mills,
+            OriginalId = "event-hidden",
+            CreatedAt = StoredCreatedAt,
         }));
         await using var scope = ClampedScope();
         var repository = new SystemEventRepository(Factory(scope));
 
         var answered = await repository.UpsertSystemEventAsync(new SystemEvent
         {
-            EventType = SystemEventType.Alarm, Category = SystemEventCategory.Cgm, Description = "resent", Mills = mills,
-            Source = "manual", OriginalId = "event-hidden",
+            EventType = SystemEventType.Alarm,
+            Category = SystemEventCategory.Cgm,
+            Description = "resent",
+            Mills = mills,
+            Source = "manual",
+            OriginalId = "event-hidden",
         });
 
         answered.Id.Should().Be("event-hidden");
@@ -74,15 +83,22 @@ public class ClampedKeyedUpsertTests(RlsCompletenessFixture fx) : IAsyncLifetime
         var mills = new DateTimeOffset(DateTime.UtcNow.AddHours(-1)).ToUnixTimeMilliseconds();
         await SeedAsync(db => db.SystemEvents.Add(new SystemEventEntity
         {
-            Id = Guid.CreateVersion7(), EventType = "Info", Category = "Pump", Mills = mills,
-            OriginalId = "event-visible", CreatedAt = StoredCreatedAt,
+            Id = Guid.CreateVersion7(),
+            EventType = "Info",
+            Category = "Pump",
+            Mills = mills,
+            OriginalId = "event-visible",
+            CreatedAt = StoredCreatedAt,
         }));
         await using var scope = ClampedScope();
         var repository = new SystemEventRepository(Factory(scope));
 
         var answered = await repository.UpsertSystemEventAsync(new SystemEvent
         {
-            EventType = SystemEventType.Info, Category = SystemEventCategory.Pump, Description = "resent", Mills = mills,
+            EventType = SystemEventType.Info,
+            Category = SystemEventCategory.Pump,
+            Description = "resent",
+            Mills = mills,
             OriginalId = "event-visible",
         });
 
@@ -99,8 +115,10 @@ public class ClampedKeyedUpsertTests(RlsCompletenessFixture fx) : IAsyncLifetime
 
         await repository.UpsertSystemEventAsync(new SystemEvent
         {
-            EventType = SystemEventType.Info, Category = SystemEventCategory.Pump,
-            Mills = new DateTimeOffset(DateTime.UtcNow.AddDays(-4)).ToUnixTimeMilliseconds(), OriginalId = "event-new",
+            EventType = SystemEventType.Info,
+            Category = SystemEventCategory.Pump,
+            Mills = new DateTimeOffset(DateTime.UtcNow.AddDays(-4)).ToUnixTimeMilliseconds(),
+            OriginalId = "event-new",
         });
 
         await using var owner = await OwnerAsync();
@@ -115,12 +133,20 @@ public class ClampedKeyedUpsertTests(RlsCompletenessFixture fx) : IAsyncLifetime
         await SeedAsync(db => db.StateSpans.AddRange(
             new StateSpanEntity
             {
-                Id = Guid.CreateVersion7(), Category = "Override", State = "stored", LegacyId = "span-hidden",
-                StartTimestamp = now.AddDays(-5), EndTimestamp = now.AddDays(-3), SupersededById = successor,
+                Id = Guid.CreateVersion7(),
+                Category = "Override",
+                State = "stored",
+                LegacyId = "span-hidden",
+                StartTimestamp = now.AddDays(-5),
+                EndTimestamp = now.AddDays(-3),
+                SupersededById = successor,
             },
             new StateSpanEntity
             {
-                Id = successor, Category = "Override", State = "open", StartTimestamp = now.AddDays(-3),
+                Id = successor,
+                Category = "Override",
+                State = "open",
+                StartTimestamp = now.AddDays(-3),
             }));
         DateTime storedCreatedAt;
         await using (var before = await OwnerAsync())
@@ -130,7 +156,9 @@ public class ClampedKeyedUpsertTests(RlsCompletenessFixture fx) : IAsyncLifetime
 
         var answered = await repository.UpsertStateSpanAsync(new StateSpan
         {
-            Category = StateSpanCategory.Override, State = "resent", StartTimestamp = now.AddDays(-5),
+            Category = StateSpanCategory.Override,
+            State = "resent",
+            StartTimestamp = now.AddDays(-5),
             OriginalId = "span-hidden",
         }, WriteOrigin.Live);
 
@@ -154,8 +182,13 @@ public class ClampedKeyedUpsertTests(RlsCompletenessFixture fx) : IAsyncLifetime
         {
             var tombstone = new StateSpanEntity
             {
-                Id = Guid.CreateVersion7(), Category = "Override", State = "deleted state", LegacyId = "span-deleted",
-                StartTimestamp = now.AddDays(-5), EndTimestamp = now.AddDays(-4), DeletedAt = now.AddDays(-4),
+                Id = Guid.CreateVersion7(),
+                Category = "Override",
+                State = "deleted state",
+                LegacyId = "span-deleted",
+                StartTimestamp = now.AddDays(-5),
+                EndTimestamp = now.AddDays(-4),
+                DeletedAt = now.AddDays(-4),
             };
             db.StateSpans.Add(tombstone);
             db.Entry(tombstone).Property(NocturneDbContext.DeletedByUserProperty).CurrentValue = true;
@@ -186,7 +219,11 @@ public class ClampedKeyedUpsertTests(RlsCompletenessFixture fx) : IAsyncLifetime
         var mills = new DateTimeOffset(DateTime.UtcNow.AddDays(-3)).ToUnixTimeMilliseconds();
         await SeedAsync(db => db.BodyWeights.Add(new BodyWeightEntity
         {
-            Id = Guid.CreateVersion7(), Mills = mills, WeightKg = 70, DataSource = "scale", SyncIdentifier = "weigh-in",
+            Id = Guid.CreateVersion7(),
+            Mills = mills,
+            WeightKg = 70,
+            DataSource = "scale",
+            SyncIdentifier = "weigh-in",
             CreatedAt = "stored creation time",
         }));
         await using var scope = ClampedScope();
@@ -211,7 +248,11 @@ public class ClampedKeyedUpsertTests(RlsCompletenessFixture fx) : IAsyncLifetime
         var timestamp = DateTime.UtcNow.AddDays(-3);
         await SeedAsync(db => db.HeartRates.Add(new HeartRateEntity
         {
-            Id = Guid.CreateVersion7(), Timestamp = timestamp, Bpm = 60, DataSource = "watch", SyncIdentifier = "beat",
+            Id = Guid.CreateVersion7(),
+            Timestamp = timestamp,
+            Bpm = 60,
+            DataSource = "watch",
+            SyncIdentifier = "beat",
         }));
         await using var scope = ClampedScope();
         var repository = new HeartRateRepository(Factory(scope), TimeProvider.System);
@@ -232,7 +273,11 @@ public class ClampedKeyedUpsertTests(RlsCompletenessFixture fx) : IAsyncLifetime
         var timestamp = DateTime.UtcNow.AddDays(-3);
         await SeedAsync(db => db.StepCounts.Add(new StepCountEntity
         {
-            Id = Guid.CreateVersion7(), Timestamp = timestamp, Metric = 100, DataSource = "watch", SyncIdentifier = "stride",
+            Id = Guid.CreateVersion7(),
+            Timestamp = timestamp,
+            Metric = 100,
+            DataSource = "watch",
+            SyncIdentifier = "stride",
         }));
         await using var scope = ClampedScope();
         var repository = new ActivityRecordRepository(Factory(scope), TimeProvider.System);
@@ -262,12 +307,21 @@ public class ClampedKeyedUpsertTests(RlsCompletenessFixture fx) : IAsyncLifetime
         await SeedAsync(db => db.HeartRates.AddRange(
             new HeartRateEntity
             {
-                Id = Guid.CreateVersion7(), Timestamp = timestamp, Bpm = 60, OriginalId = id,
-                DataSource = "watch", SyncIdentifier = "beat", DeletedAt = timestamp,
+                Id = Guid.CreateVersion7(),
+                Timestamp = timestamp,
+                Bpm = 60,
+                OriginalId = id,
+                DataSource = "watch",
+                SyncIdentifier = "beat",
+                DeletedAt = timestamp,
             },
             new HeartRateEntity
             {
-                Id = live, Timestamp = timestamp, Bpm = 61, DataSource = "watch", SyncIdentifier = "beat",
+                Id = live,
+                Timestamp = timestamp,
+                Bpm = 61,
+                DataSource = "watch",
+                SyncIdentifier = "beat",
             }));
         await using var scope = clamped ? ClampedScope() : UnclampedScope();
         var sent = new HeartRate { Id = id, Timestamp = timestamp, Bpm = 90 };
@@ -294,8 +348,13 @@ public class ClampedKeyedUpsertTests(RlsCompletenessFixture fx) : IAsyncLifetime
         var timestamp = DateTime.UtcNow.AddDays(-3);
         await SeedAsync(db => db.HeartRates.Add(new HeartRateEntity
         {
-            Id = Guid.CreateVersion7(), Timestamp = timestamp, Bpm = 60, OriginalId = id,
-            DataSource = "watch", SyncIdentifier = "beat", DeletedAt = timestamp,
+            Id = Guid.CreateVersion7(),
+            Timestamp = timestamp,
+            Bpm = 60,
+            OriginalId = id,
+            DataSource = "watch",
+            SyncIdentifier = "beat",
+            DeletedAt = timestamp,
         }));
         await using var scope = clamped ? ClampedScope() : UnclampedScope();
 
@@ -345,6 +404,41 @@ public class ClampedKeyedUpsertTests(RlsCompletenessFixture fx) : IAsyncLifetime
     }
 
     [Fact]
+    public async Task SleepSession_StoredBeforeTheWindow_KeepsAPersonsEditAndDoesNotAnswerIt()
+    {
+        var start = DateTime.UtcNow.AddDays(-7);
+        await using (var unclamped = _provider.CreateAsyncScope())
+        {
+            TenantReaderData.Resolve(unclamped.ServiceProvider, _tenant);
+            await new SleepSessionRepository(Factory(unclamped), time: TimeProvider.System).UpsertSessionAsync(
+                Session(start, "sleep-edited", createdAt: null));
+            await using var db = await Factory(unclamped).CreateAsync();
+            var stored = await db.SleepSessions.SingleAsync(s => s.OriginalId == "sleep-edited");
+            (stored.SleepScore, stored.EditedFields) = (12, ["SleepScore", "Stages"]);
+            db.SleepStages.Add(new SleepStageEntity
+            {
+                Id = Guid.CreateVersion7(),
+                TenantId = _tenant,
+                SleepSessionId = stored.Id,
+                StartTime = start,
+                EndTime = start.AddHours(1),
+                Stage = "Deep",
+            });
+            await db.SaveChangesAsync();
+        }
+
+        await using var scope = ClampedScope();
+        var answered = await new SleepSessionRepository(Factory(scope), time: TimeProvider.System).UpsertSessionAsync(
+            Session(start, "sleep-edited", createdAt: null));
+
+        (answered.SleepScore, answered.Stages).Should().BeEquivalentTo(((short?)null, new List<SleepStageInterval>()));
+        await using var read = await OwnerAsync();
+        var row = await read.SleepSessions.AsNoTracking().Include(s => s.Stages).SingleAsync(s => s.OriginalId == "sleep-edited");
+        row.SleepScore.Should().Be(12);
+        row.Stages.Should().ContainSingle();
+    }
+
+    [Fact]
     public async Task SleepSession_UserDeletedBeforeTheWindow_IsRefusedWithoutNamingTheStoredRow()
     {
         var start = DateTime.UtcNow.AddDays(-7);
@@ -353,8 +447,14 @@ public class ClampedKeyedUpsertTests(RlsCompletenessFixture fx) : IAsyncLifetime
         {
             var tombstone = new SleepSessionEntity
             {
-                Id = storedId, TenantId = _tenant, OriginalId = "stored-original-id", Source = "StoredSource",
-                StartTime = start, EndTime = start.AddHours(8), Type = "Overnight", DetectionMethod = "Auto",
+                Id = storedId,
+                TenantId = _tenant,
+                OriginalId = "stored-original-id",
+                Source = "StoredSource",
+                StartTime = start,
+                EndTime = start.AddHours(8),
+                Type = "Overnight",
+                DetectionMethod = "Auto",
                 DeletedAt = DateTime.UtcNow.AddDays(-6),
             };
             db.SleepSessions.Add(tombstone);
@@ -382,12 +482,19 @@ public class ClampedKeyedUpsertTests(RlsCompletenessFixture fx) : IAsyncLifetime
         var end = Truncated(DateTime.UtcNow.AddDays(-3));
         await SeedAsync(db => db.StateSpans.Add(new StateSpanEntity
         {
-            Id = Guid.CreateVersion7(), Category = "Override", State = "same", LegacyId = "span-same",
-            StartTimestamp = start, EndTimestamp = end,
+            Id = Guid.CreateVersion7(),
+            Category = "Override",
+            State = "same",
+            LegacyId = "span-same",
+            StartTimestamp = start,
+            EndTimestamp = end,
         }));
         StateSpan Upload() => new()
         {
-            Category = StateSpanCategory.Override, State = "same", StartTimestamp = start, EndTimestamp = end,
+            Category = StateSpanCategory.Override,
+            State = "same",
+            StartTimestamp = start,
+            EndTimestamp = end,
             OriginalId = "span-same",
         };
 
@@ -409,7 +516,11 @@ public class ClampedKeyedUpsertTests(RlsCompletenessFixture fx) : IAsyncLifetime
         var timestamp = Truncated(DateTime.UtcNow.AddDays(-3));
         await SeedAsync(db => db.StepCounts.Add(new StepCountEntity
         {
-            Id = Guid.CreateVersion7(), Timestamp = timestamp, Metric = 100, DataSource = "watch", SyncIdentifier = "stride-same",
+            Id = Guid.CreateVersion7(),
+            Timestamp = timestamp,
+            Metric = 100,
+            DataSource = "watch",
+            SyncIdentifier = "stride-same",
         }));
         (int, StepCount) Upload() =>
             (0, new StepCount { Timestamp = timestamp, Metric = 100, DataSource = "watch", SyncIdentifier = "stride-same" });
@@ -437,7 +548,9 @@ public class ClampedKeyedUpsertTests(RlsCompletenessFixture fx) : IAsyncLifetime
         const string recordId = "glooko-heart-rate-1";
         await SeedAsync(db => db.HeartRates.Add(new HeartRateEntity
         {
-            Id = RecordIdKey.ParseIdToGuid(recordId), Timestamp = timestamp, Bpm = 60,
+            Id = RecordIdKey.ParseIdToGuid(recordId),
+            Timestamp = timestamp,
+            Bpm = 60,
         }));
         await using var scope = ClampedScope();
         var repository = new HeartRateRepository(Factory(scope), TimeProvider.System);
@@ -478,8 +591,12 @@ public class ClampedKeyedUpsertTests(RlsCompletenessFixture fx) : IAsyncLifetime
         const string id = "a0000000000000000000000a";
         await SeedAsync(db => db.HeartRates.Add(new HeartRateEntity
         {
-            Id = Guid.CreateVersion7(), OriginalId = id, Timestamp = DateTime.UtcNow.AddDays(-3), Bpm = 60,
-            DataSource = "stored-source", SyncIdentifier = "stored-key",
+            Id = Guid.CreateVersion7(),
+            OriginalId = id,
+            Timestamp = DateTime.UtcNow.AddDays(-3),
+            Bpm = 60,
+            DataSource = "stored-source",
+            SyncIdentifier = "stored-key",
         }));
         await using var scope = ClampedScope();
         HeartRate Reading() => new() { Id = id, Timestamp = DateTime.UtcNow.AddDays(-3), Bpm = 90 };
@@ -503,8 +620,14 @@ public class ClampedKeyedUpsertTests(RlsCompletenessFixture fx) : IAsyncLifetime
         var start = DateTime.UtcNow.AddDays(-7);
         SleepSessionEntity Night(string source) => new()
         {
-            Id = Guid.CreateVersion7(), TenantId = _tenant, OriginalId = id, Source = source, StartTime = start, EndTime = start.AddHours(8),
-            Type = "Overnight", DetectionMethod = "Auto",
+            Id = Guid.CreateVersion7(),
+            TenantId = _tenant,
+            OriginalId = id,
+            Source = source,
+            StartTime = start,
+            EndTime = start.AddHours(8),
+            Type = "Overnight",
+            DetectionMethod = "Auto",
         };
         await SeedAsync(db =>
         {
@@ -525,9 +648,15 @@ public class ClampedKeyedUpsertTests(RlsCompletenessFixture fx) : IAsyncLifetime
 
     private static SleepSession Session(DateTime start, string originalId, DateTime? createdAt) => new()
     {
-        StartTime = start, EndTime = start.AddHours(8), Type = SleepSessionType.Overnight,
-        DetectionMethod = SleepDetectionMethod.Auto, Source = SleepSource.Fitbit, OriginalId = originalId,
-        DurationMs = 28_800_000, TotalSleepMs = 25_200_000, CreatedAt = createdAt,
+        StartTime = start,
+        EndTime = start.AddHours(8),
+        Type = SleepSessionType.Overnight,
+        DetectionMethod = SleepDetectionMethod.Auto,
+        Source = SleepSource.Fitbit,
+        OriginalId = originalId,
+        DurationMs = 28_800_000,
+        TotalSleepMs = 25_200_000,
+        CreatedAt = createdAt,
     };
 
     private static StateSpanRepository StateSpans(AsyncServiceScope scope) => new(
