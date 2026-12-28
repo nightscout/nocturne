@@ -414,13 +414,14 @@ public class TidepoolStoredTreatmentTests
 
     /// <summary>The person kept the other half of the meal, which Tidepool gives under another id now.</summary>
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task ADeletedWizard_LeavesTheFoodThatThePersonKept(bool stillGiven)
+    [InlineData(true, 1)]
+    [InlineData(true, 0)]
+    [InlineData(false, 1)]
+    public async Task ADeletedWizard_LeavesTheFoodThatThePersonKept(bool stillGiven, double foodAt)
     {
         Deleted("w1", namesGroup: true, otherStayed: true);
 
-        await SyncAsync([], [Food(45, At(1), "f2"), Wizard("\"carbInput\": 45", id: stillGiven ? "w1" : "w2")]);
+        await SyncAsync([], [Food(45, At(foodAt), "f2"), Wizard("\"carbInput\": 45", id: stillGiven ? "w1" : "w2")]);
 
         Carbs.Should().Equal(("tidepool_f2", 45));
     }
@@ -432,9 +433,9 @@ public class TidepoolStoredTreatmentTests
     {
         Deleted("f1", 1, otherStayed: true);
 
-        await SyncAsync([], [Food(45, At(1), stillGiven ? "f1" : "f2"), Wizard("\"carbInput\": 45", id: "w2")]);
+        await SyncAsync([], [Food(45, At(1), stillGiven ? "f1" : "f2"), Wizard("\"carbInput\": 45", id: "w2"), Food(20, At(3), "f3")]);
 
-        Carbs.Should().Contain(("tidepool_w2", 45)).And.NotContain(row => row.Id == "tidepool_f2");
+        Carbs.Should().Equal(("tidepool_f3", 20), ("tidepool_w2", 45));
     }
 
     [Fact]
@@ -444,7 +445,7 @@ public class TidepoolStoredTreatmentTests
 
         await SyncAsync([], [Wizard("\"carbInput\": 45"), Food(45, At(1))]);
 
-        Carbs.Should().NotContain(row => row.Id == "tidepool_w1");
+        Carbs.Should().BeEmpty();
     }
 
     /// <summary>One entry of the calculator beside the deleted meal has another amount, and is another meal.</summary>
