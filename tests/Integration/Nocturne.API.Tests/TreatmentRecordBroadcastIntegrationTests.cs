@@ -11,6 +11,7 @@ using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Services;
+using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 using Xunit.Abstractions;
 
@@ -115,6 +116,28 @@ public class TreatmentRecordBroadcastIntegrationTests(ApiIntegrationTestFixture 
     {
         var told = Log.Served.Should().ContainSingle().Subject;
         return (told.Action, told.Treatment.RecordId);
+    }
+
+    [Theory]
+    [InlineData(WriteOrigin.Live)]
+    [InlineData(WriteOrigin.Backfill)]
+    public async Task Probe_retry(WriteOrigin origin)
+    {
+        Treatment Sent() => new()
+        {
+            Id = "6a1f0000000000000000f001", EventType = "Carb Correction", Carbs = 30, FoodType = "soup", EnteredBy = "synthetic",
+            Mills = _at.ToUnixTimeMilliseconds(), Created_at = _at.UtcDateTime.ToString("yyyy-MM-ddTHH:mm:ss.fffZ"),
+        };
+        var ok = new List<bool>();
+        async Task PublishAsync() => await InSyncAsync(async p => { ok.Add(await p.Treatments.PublishTreatmentsAsync([Sent()], DataSources.NightscoutConnector, origin)); return true; });
+        await using (await RowRefusal.OfAsync(Fixture.MigratorConnectionString, "INSERT", "treatment_foods", "TRUE", "53300"))
+            await PublishAsync();
+        var first = string.Join(";", Log.Served.Select(s => $"{s.Action} {s.Treatment.FoodType}"));
+        Log.Clear();
+        await PublishAsync();
+        var second = string.Join(";", Log.Served.Select(s => $"{s.Action} {s.Treatment.FoodType}"));
+        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        $"{string.Join(",", ok)} | {first} | {second} | lines {db.TreatmentFoods.Count()} carbs {db.CarbIntakes.Count()}".Should().Be("?");
     }
 
     private async Task<Guid> PostAsync(string route, object body)
