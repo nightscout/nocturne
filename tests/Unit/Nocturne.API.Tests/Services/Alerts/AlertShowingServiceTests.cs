@@ -43,7 +43,7 @@ public class AlertShowingServiceTests
             });
         db.SaveChanges();
         var contexts = TestDbContextFactory.ForOptions(_options, Tenant);
-        _service = new AlertShowingService(contexts, AlertReceipts.Over(contexts, _clock), _clock);
+        _service = new AlertShowingService(contexts, _clock);
     }
 
     private NocturneDbContext Context() => new(_options) { TenantId = Tenant };
@@ -78,18 +78,24 @@ public class AlertShowingServiceTests
         await using (var db = Context())
         {
             (await db.AlertShowings.CountAsync()).Should().Be(0);
-            (await db.AlertExcursionReceipts.CountAsync()).Should().Be(0);
         }
 
         (await ShownAsync(false, excursion: TestFire)).Should().BeTrue("a test alert stays open for a short time");
     }
 
     [Fact]
-    public async Task A_receipt_from_a_screen_names_the_screen_and_not_its_owner()
+    public async Task An_alert_hidden_on_a_screen_reads_as_seen_there_at_the_first_time_and_not_as_seen_by_its_owner()
     {
         (await _service.RecordSeenAsync(Tv, Owner, Open, CancellationToken.None)).Should().BeTrue();
+        _clock.Advance(TimeSpan.FromMinutes(1));
+        await _service.RecordSeenAsync(Tv, Owner, Open, CancellationToken.None);
+        await ShownAsync(true);
 
         await using var db = Context();
+        (await AlertShowingService.ReadAsync(db, [Open], CancellationToken.None))[Open]
+            .Should().Equal(new AlertShowing(Tv, "Living room", Now, SoundPlayed: true));
+        (await AlertReceiptService.ReadAsync(db, [Open], new AlertActor(AlertActorKind.Member, Owner, null), CancellationToken.None))[Open]
+            .Should().BeEmpty();
         (await AlertReceiptService.ReadAsync(db, [Open], onlyFor: null, CancellationToken.None))[Open]
             .Should().Equal(new AlertReceipt(AlertActorKind.Screen, Tv, "Living room", Now));
         (await db.AlertExcursions.SingleAsync(e => e.Id == Open)).AcknowledgedAt.Should().BeNull();

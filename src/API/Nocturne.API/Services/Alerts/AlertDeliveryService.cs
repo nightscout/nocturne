@@ -272,7 +272,8 @@ internal sealed class AlertDeliveryService(
 
         var watched = deliveries.Any(d => IsChat(d.Row.ChannelType))
             && relayWatch.IsWatched(payload.Severity, await rules.GetScopeOfInstanceAsync(alertInstanceId, ct));
-        foreach (var (delivery, channel) in deliveries)
+        // The channels go out one after another, and an alert screen may not hold up one that reaches a person.
+        foreach (var (delivery, channel) in deliveries.OrderBy(d => d.Channel.IsAlertScreen))
         {
             await DispatchIsolatedAsync(delivery, channel, states, payload, DispatchKind.Send, ct);
             if (watched && IsChat(delivery.ChannelType) && tenantAccessor.Context is { } tenant)

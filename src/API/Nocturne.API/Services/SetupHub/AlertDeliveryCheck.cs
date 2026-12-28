@@ -142,6 +142,7 @@ public sealed class AlertDeliveryCheck(
     /// A test vouches for the destination, not for the rule it was sent through: it stands when that
     /// rule is turned off or sends elsewhere. It is stored under that rule, so deleting the rule loses it.
     /// A delivery the owner said arrived counts also when no report of it came and it was then failed.
+    /// A test on an alert screen is no test: the screen reaches nobody who is not in front of it.
     /// </remarks>
     private static async Task<HashSet<(ChannelType, string)>> TestedAsync(NocturneDbContext db, CancellationToken ct)
     {
@@ -150,6 +151,7 @@ public sealed class AlertDeliveryCheck(
             .Select(d => new { d.ChannelType, d.Destination, d.ReceiptConfirmed, d.AlertInstance!.TriggeredAt })
             .ToListAsync(ct);
         return sent
+            .Where(d => !ChannelDestinations.IsAlertScreen(d.ChannelType, d.Destination))
             .GroupBy(d => ChannelDestinations.Key(d.ChannelType, d.Destination))
             .Where(g => g.MaxBy(d => d.TriggeredAt)!.ReceiptConfirmed != false)
             .Select(g => g.Key)

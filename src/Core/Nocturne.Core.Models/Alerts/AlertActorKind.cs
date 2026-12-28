@@ -25,7 +25,10 @@ public enum AlertActorKind
     [EnumMember(Value = "clock"), JsonStringEnumMemberName("clock")]
     Clock,
 
-    /// <summary>An alert screen, such as a TV, named by the device's label, for anyone in the room.</summary>
+    /// <summary>
+    /// An alert screen, such as a TV, named by the device's label, for anyone in the room. Only read from the
+    /// screen's own record, never stored as an actor.
+    /// </summary>
     [EnumMember(Value = "screen"), JsonStringEnumMemberName("screen")]
     Screen,
 

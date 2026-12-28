@@ -643,6 +643,24 @@ public class AlertsItemPostgresTests(AlertsItemPostgresTests.Database database) 
     }
 
     [Fact]
+    public async Task A_test_that_arrived_only_on_a_TV_cannot_be_confirmed_and_one_that_also_did_vouches_only_for_the_other()
+    {
+        var site = await CreateAsync();
+        (ChannelType, string) tv = (ChannelType.DeviceAction, DeviceKinds.Tv);
+        var rules = await site.StartersAsync(tv, Discord);
+        var test = await site.SendTestAsync(rules[StarterAlertKind.UrgentLow], tv, Discord);
+
+        await FluentActions.Awaiting(() => site.ConfirmAsync(test.Instance, test.Deliveries[0]))
+            .Should().ThrowAsync<ConflictRefusedException>();
+
+        await site.ConfirmAsync(test.Instance, test.Deliveries);
+        await site.ShouldBeDoneAsync();
+        foreach (var rule in rules.Values)
+            await site.ChannelsAsync(rule, tv, Webhook);
+        (await site.ItemAsync()).AlertsProblem!.Cause.Should().Be(AlertsProblemCause.NotTested);
+    }
+
+    [Fact]
     public async Task A_caregivers_test_that_arrived_only_on_this_device_cannot_be_confirmed()
     {
         var site = await CreateAsync();

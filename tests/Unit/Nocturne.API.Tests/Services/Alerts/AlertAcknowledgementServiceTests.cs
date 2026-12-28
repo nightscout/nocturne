@@ -534,6 +534,28 @@ public class AlertAcknowledgementServiceTests
         _members.VerifyNoOtherCalls();
     }
 
+    [Theory]
+    [InlineData(DeviceKinds.Tv, Scope.AlertsRead, true)]
+    [InlineData(DeviceKinds.Tv, Scope.AlertsReadWrite, false)]
+    [InlineData(DeviceKinds.Companion, Scope.DeviceNotify, false)]
+    public async Task An_owners_TV_answers_an_alert_only_when_it_was_connected_to(string kind, string scope, bool onlyShows)
+    {
+        var grant = Guid.NewGuid();
+        await using (var db = NewUnfilteredContext())
+        {
+            db.TenantId = _tenantId;
+            db.ClientDevices.Add(new ClientDeviceEntity
+            {
+                Id = Guid.NewGuid(), TenantId = _tenantId, SubjectId = Guid.NewGuid(), InstallId = "tv-1", Kind = kind, GrantId = grant,
+            });
+            await db.SaveChangesAsync();
+        }
+        var caller = Member(Guid.NewGuid(), [Scope.FullAccess], scope) with { GrantId = grant };
+
+        (await _service.IsScreenThatOnlyShowsAsync(_tenantId, caller, CancellationToken.None)).Should().Be(onlyShows);
+        (await _service.AcknowledgesForEveryoneAsync(_tenantId, caller, CancellationToken.None)).Should().Be(!onlyShows);
+    }
+
     [Fact]
     public async Task AcknowledgeExcursion_ACallerWithNoSubjectAndNoAlertsWrite_IsRefusedBeforeItMutesOrAcknowledges()
     {

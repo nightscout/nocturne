@@ -77,7 +77,7 @@ public class ClientDevicesControllerTests
         var subjectId = _controller.HttpContext.GetSubjectId()!.Value;
         var deviceId = Guid.CreateVersion7();
         _service
-            .Setup(s => s.GetActiveIntentsAsync(deviceId, subjectId, It.IsAny<CancellationToken>()))
+            .Setup(s => s.GetActiveIntentsAsync(deviceId, subjectId, false, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new List<DeviceActionIntent>
             {
                 new() { ExcursionId = Guid.CreateVersion7() },
@@ -96,5 +96,23 @@ public class ClientDevicesControllerTests
             .Which.Value.Should().BeAssignableTo<List<DeviceActionIntent>>().Subject;
         intents.Should().HaveCount(2)
             .And.OnlyContain(i => i.AcknowledgesForEveryone == forEveryone);
+    }
+
+    [Theory]
+    [InlineData(Scope.DeviceNotify, false)]
+    [InlineData(Scope.AlertsRead, true)]
+    [InlineData(Scope.AlertsReadWrite, true)]
+    public async Task GetActiveIntents_says_whether_the_credential_may_read_alerts(string scope, bool reads)
+    {
+        var subjectId = _controller.HttpContext.GetSubjectId()!.Value;
+        var deviceId = Guid.CreateVersion7();
+        _controller.HttpContext.SetGrantedScopes(new HashSet<string> { scope });
+        _service
+            .Setup(s => s.GetActiveIntentsAsync(deviceId, subjectId, It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+
+        await _controller.GetActiveIntents(deviceId, CancellationToken.None);
+
+        _service.Verify(s => s.GetActiveIntentsAsync(deviceId, subjectId, reads, It.IsAny<CancellationToken>()), Times.Once);
     }
 }

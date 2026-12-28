@@ -482,7 +482,9 @@ public class AlertSetupService(
         var sent = await db.AlertDeliveries.Where(d => d.AlertInstanceId == instanceId && d.Status != "failed").ToListAsync(ct);
         if (arrived?.Except(sent.Select(d => d.Id)).Any() == true)
             throw new ConflictRefusedException("Nocturne did not send this test to every channel you chose. Send another.");
-        var reached = sent.Where(d => arrived?.Contains(d.Id) ?? true).ToList();
+        var reached = sent
+            .Where(d => (arrived?.Contains(d.Id) ?? true) && !ChannelDestinations.IsAlertScreen(d.ChannelType, d.Destination))
+            .ToList();
         var destinations = reached.Select(d => ChannelDestinations.Key(d.ChannelType, d.Destination)).ToHashSet();
         var enabled = (await rules.GetStarterRulesAsync(ct)).Values.Where(r => r.IsEnabled).ToList();
         if (!enabled.SelectMany(r => r.Channels).Any(c => destinations.Contains(ChannelDestinations.Key(c.ChannelType, c.Destination))))

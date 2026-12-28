@@ -1,3 +1,4 @@
+using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.ClientDevices;
 
 namespace Nocturne.Core.Contracts.ClientDevices;
@@ -66,8 +67,16 @@ public interface IClientDeviceService
     /// local-engine device (which actuates from its own synced rules). This is the reconcile source of
     /// truth a device reads on (re)connect.
     /// </summary>
+    /// <param name="deviceId">The device that asks.</param>
+    /// <param name="subjectId">Who asks.</param>
+    /// <param name="readsAlerts">
+    /// Whether the credential may read alerts (<see cref="Scope.AlertsRead"/>). An alert screen gets the alerts
+    /// whose rule does not name it only then.
+    /// </param>
+    /// <param name="cancellationToken">Cancels the read.</param>
     Task<IReadOnlyList<DeviceActionIntent>> GetActiveIntentsAsync(
         Guid deviceId,
         Guid subjectId,
+        bool readsAlerts = false,
         CancellationToken cancellationToken = default);
 }

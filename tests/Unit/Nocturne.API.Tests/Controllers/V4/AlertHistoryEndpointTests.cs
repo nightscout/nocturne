@@ -435,8 +435,8 @@ public class AlertHistoryEndpointTests
                 {
                     Id = Guid.CreateVersion7(), TenantId = _tenantId, AlertExcursionId = excursionId,
                     ClientDeviceId = Guid.CreateVersion7(), DeviceLabel = label, ShownAt = T0.AddMinutes(minute), SoundPlayed = sound,
+                    SeenAt = sound ? T0.AddMinutes(2) : null,
                 });
-            db.AlertExcursionReceipts.Add(Receipt(excursionId, AlertActorKind.Screen, Guid.NewGuid(), "Living room", T0.AddMinutes(2)));
             await db.SaveChangesAsync();
         }
 

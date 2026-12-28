@@ -354,7 +354,8 @@ internal sealed class AlertAcknowledgementService(
     /// credential or, failing that, on the membership behind it, so false for a caller with neither
     /// the scope nor a subject, such as a share. The membership is resolved as an
     /// interactive login would be, because a device grant is deliberately narrower than its
-    /// member and must not demote an owner's acknowledgement to a mute.
+    /// member and must not demote an owner's acknowledgement to a mute. An alert screen is the exception
+    /// (<see cref="IsScreenThatOnlyShowsAsync"/>).
     /// </remarks>
     public async Task<bool> AcknowledgesForEveryoneAsync(
         Guid tenantId, AlertAcknowledgementAuthority caller, CancellationToken ct)
@@ -362,7 +363,7 @@ internal sealed class AlertAcknowledgementService(
         if (Scope.Satisfies(caller.GrantedScopes, Scope.AlertsReadWrite))
             return true;
 
-        if (caller.SubjectId is not { } subjectId)
+        if (caller.SubjectId is not { } subjectId || await IsScreenThatOnlyShowsAsync(tenantId, caller, ct))
             return false;
 
         var membership = await memberService.GetMemberAccessAsync(subjectId, tenantId, ct);
@@ -370,6 +371,21 @@ internal sealed class AlertAcknowledgementService(
             return false;
 
         return MemberScopeResolver.AcknowledgesForEveryone(membership.EffectivePermissions);
+    }
+
+    /// <inheritdoc/>
+    public async Task<bool> IsScreenThatOnlyShowsAsync(
+        Guid tenantId, AlertAcknowledgementAuthority caller, CancellationToken ct)
+    {
+        if (caller.GrantId is not { } grantId || Scope.Satisfies(caller.GrantedScopes, Scope.AlertsReadWrite))
+            return false;
+
+        await using var db = await CreateContextForAsync(tenantId, ct);
+        var kinds = await db.ClientDevices.AsNoTracking()
+            .Where(d => d.GrantId == grantId)
+            .Select(d => d.Kind)
+            .ToListAsync(ct);
+        return kinds.Exists(DeviceKinds.IsAlertScreen);
     }
 
     /// <remarks>

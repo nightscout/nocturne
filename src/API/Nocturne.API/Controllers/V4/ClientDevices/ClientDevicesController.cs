@@ -178,7 +178,8 @@ public class ClientDevicesController : ControllerBase
             return Unauthorized();
         }
 
-        var intents = (await _deviceService.GetActiveIntentsAsync(id, subjectId.Value, cancellationToken)).ToList();
+        var intents = (await _deviceService.GetActiveIntentsAsync(
+            id, subjectId.Value, Scope.Satisfies(HttpContext.GetGrantedScopes(), Scope.AlertsRead), cancellationToken)).ToList();
         if (intents.Count > 0)
         {
             var forEveryone = await _acknowledgementService.AcknowledgesForEveryoneAsync(
@@ -199,7 +200,7 @@ public class ClientDevicesController : ControllerBase
     /// </summary>
     [HttpPost("{id:guid}/alerts/{excursionId:guid}/shown")]
     [Authorize]
-    [RequireScope(Scope.DeviceNotify)]
+    [RequireScope(Scope.AlertsRead)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -219,7 +220,7 @@ public class ClientDevicesController : ControllerBase
     /// </summary>
     [HttpPost("{id:guid}/alerts/{excursionId:guid}/seen")]
     [Authorize]
-    [RequireScope(Scope.DeviceNotify)]
+    [RequireScope(Scope.AlertsRead)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]

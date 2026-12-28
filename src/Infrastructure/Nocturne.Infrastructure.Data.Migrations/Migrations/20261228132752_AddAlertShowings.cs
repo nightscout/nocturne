@@ -22,7 +22,8 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     client_device_id = table.Column<Guid>(type: "uuid", nullable: false),
                     device_label = table.Column<string>(type: "character varying(255)", maxLength: 255, nullable: true),
                     shown_at = table.Column<DateTime>(type: "timestamp with time zone", nullable: false),
-                    sound_played = table.Column<bool>(type: "boolean", nullable: false)
+                    sound_played = table.Column<bool>(type: "boolean", nullable: false),
+                    seen_at = table.Column<DateTime>(type: "timestamp with time zone", nullable: true)
                 },
                 constraints: table =>
                 {

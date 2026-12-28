@@ -6,8 +6,8 @@ namespace Nocturne.Infrastructure.Data.Entities;
 
 /// <summary>
 /// A record that an alert screen (<see cref="DeviceKinds.IsAlertScreen"/>) drew an alarm: one per screen
-/// per excursion, reported by the screen after drawing it. It does not say that anyone saw it, which is a
-/// receipt (<see cref="AlertExcursionReceiptEntity"/>).
+/// per excursion, reported by the screen after drawing it. It does not say that anyone saw it, unless
+/// someone hid it there (<see cref="SeenAt"/>).
 /// </summary>
 /// <remarks>Not <see cref="IAuditable"/>: the row is itself the record.</remarks>
 [Table("alert_showings")]
@@ -37,6 +37,13 @@ public class AlertShowingEntity : ITenantScoped
     /// <summary>Whether the screen played a sound for the alarm at any time while it showed it.</summary>
     [Column("sound_played")]
     public bool SoundPlayed { get; set; }
+
+    /// <summary>
+    /// When someone hid the alarm on the screen; null when nobody did. Kept here and not as an
+    /// <see cref="AlertExcursionReceiptEntity"/>, whose kinds an older version of Nocturne has to know.
+    /// </summary>
+    [Column("seen_at")]
+    public DateTime? SeenAt { get; set; }
 
     public AlertExcursionEntity? AlertExcursion { get; set; }
 }

@@ -15,8 +15,7 @@ public sealed record AlertShowing(Guid ClientDeviceId, string? DeviceLabel, Date
 /// Records what an alert screen (<see cref="DeviceKinds.IsAlertScreen"/>) reports about an alarm: that it
 /// drew it, and that someone hid it there. Neither changes anything about the alert.
 /// </summary>
-public sealed class AlertShowingService(
-    INocturneDbContextFactory contexts, AlertReceiptService receipts, TimeProvider timeProvider)
+public sealed class AlertShowingService(INocturneDbContextFactory contexts, TimeProvider timeProvider)
 {
     /// <summary>
     /// Records that the screen <paramref name="deviceId"/> drew the excursion. Reported again, it keeps the
@@ -24,11 +23,24 @@ public sealed class AlertShowingService(
     /// more serious. False when <paramref name="subjectId"/> owns no such screen or no open excursion has
     /// that id.
     /// </summary>
-    public async Task<bool> RecordShownAsync(
-        Guid deviceId, Guid subjectId, Guid excursionId, bool soundPlayed, CancellationToken ct)
+    public Task<bool> RecordShownAsync(
+        Guid deviceId, Guid subjectId, Guid excursionId, bool soundPlayed, CancellationToken ct) =>
+        RecordAsync(deviceId, subjectId, excursionId, (shown, _) => shown.SoundPlayed |= soundPlayed, ct);
+
+    /// <summary>
+    /// Records that someone at the screen saw the excursion, whoever that was: the holder of the remote is not
+    /// known, so it names the screen and not its owner. False as for <see cref="RecordShownAsync"/>.
+    /// </summary>
+    public Task<bool> RecordSeenAsync(Guid deviceId, Guid subjectId, Guid excursionId, CancellationToken ct) =>
+        RecordAsync(deviceId, subjectId, excursionId, (shown, now) => shown.SeenAt ??= now, ct);
+
+    private async Task<bool> RecordAsync(
+        Guid deviceId, Guid subjectId, Guid excursionId, Action<AlertShowingEntity, DateTime> report, CancellationToken ct)
     {
         await using var db = await contexts.CreateAsync(ct);
-        if (await ScreenAsync(db, deviceId, subjectId, ct) is not { } screen)
+        var screen = await db.ClientDevices.AsNoTracking()
+            .FirstOrDefaultAsync(d => d.Id == deviceId && d.SubjectId == subjectId, ct);
+        if (screen is null || !DeviceKinds.IsAlertScreen(screen.Kind))
             return false;
 
         var now = timeProvider.GetUtcNow().UtcDateTime;
@@ -42,10 +54,11 @@ public sealed class AlertShowingService(
         if (excursion is null)
             return false;
 
-        if (await AddSoundAsync())
+        if (await ReportOnStoredAsync())
             return true;
 
-        db.AlertShowings.Add(new AlertShowingEntity
+        // A screen that reports the hiding first has shown the alert too.
+        var showing = new AlertShowingEntity
         {
             Id = Guid.CreateVersion7(),
             TenantId = excursion.TenantId,
@@ -53,9 +66,9 @@ public sealed class AlertShowingService(
             ClientDeviceId = deviceId,
             DeviceLabel = screen.Label,
             ShownAt = now,
-            SoundPlayed = soundPlayed,
-        });
-
+        };
+        report(showing, now);
+        db.AlertShowings.Add(showing);
         try
         {
             await db.SaveChangesAsync(ct);
@@ -64,37 +77,21 @@ public sealed class AlertShowingService(
         {
             // The same screen's other report won the insert.
             db.ChangeTracker.Clear();
-            await AddSoundAsync();
+            await ReportOnStoredAsync();
         }
 
         return true;
 
-        async Task<bool> AddSoundAsync()
+        async Task<bool> ReportOnStoredAsync()
         {
-            var shown = await db.AlertShowings
+            var stored = await db.AlertShowings
                 .FirstOrDefaultAsync(s => s.AlertExcursionId == excursionId && s.ClientDeviceId == deviceId, ct);
-            if (shown is null)
+            if (stored is null)
                 return false;
-            if (soundPlayed && !shown.SoundPlayed)
-            {
-                shown.SoundPlayed = true;
-                await db.SaveChangesAsync(ct);
-            }
-
+            report(stored, now);
+            await db.SaveChangesAsync(ct);
             return true;
         }
-    }
-
-    /// <summary>
-    /// Records that someone at the screen saw the excursion, as a receipt that names the screen and not its
-    /// owner: whoever holds the remote is not known. False as for <see cref="RecordShownAsync"/>.
-    /// </summary>
-    public async Task<bool> RecordSeenAsync(Guid deviceId, Guid subjectId, Guid excursionId, CancellationToken ct)
-    {
-        await using var db = await contexts.CreateAsync(ct);
-        return await ScreenAsync(db, deviceId, subjectId, ct) is { } screen
-            && await receipts.RecordAsync(
-                excursionId, new AlertActor(AlertActorKind.Screen, screen.Id, screen.Label), ct);
     }
 
     /// <summary>The showings of <paramref name="excursionIds"/>, by excursion.</summary>
@@ -107,12 +104,4 @@ public sealed class AlertShowingService(
         .ToLookup(
             s => s.AlertExcursionId,
             s => new AlertShowing(s.ClientDeviceId, s.DeviceLabel, s.ShownAt, s.SoundPlayed));
-
-    private static async Task<ClientDeviceEntity?> ScreenAsync(
-        NocturneDbContext db, Guid deviceId, Guid subjectId, CancellationToken ct)
-    {
-        var device = await db.ClientDevices.AsNoTracking()
-            .FirstOrDefaultAsync(d => d.Id == deviceId && d.SubjectId == subjectId, ct);
-        return device is not null && DeviceKinds.IsAlertScreen(device.Kind) ? device : null;
-    }
 }

@@ -442,7 +442,8 @@ public class AlertsController : ControllerBase
     /// <c>givenAt</c> from before a long gap in the data left the alert open.
     /// Returns 404 when the excursion does not exist for the current tenant. Also accepts
     /// <c>device.notify</c>, which a registered client device and every member holding a permission
-    /// has, but not a guest link.
+    /// has, but not a guest link. Returns 403 to an alert screen, such as a TV, that was connected without
+    /// <c>alerts.readwrite</c>.
     /// </summary>
     /// <remarks>
     /// Accepts <see cref="Scope.DeviceNotify"/> as well as <see cref="Scope.AlertsReadWrite"/>:
@@ -458,6 +459,7 @@ public class AlertsController : ControllerBase
     [RequireScope(Scope.AlertsReadWrite, Scope.DeviceNotify)]
     [RemoteCommand(Invalidates = ["GetActiveAlerts"])]
     [ProducesResponseType(typeof(AcknowledgeExcursionResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<AcknowledgeExcursionResponse>> AcknowledgeExcursion(
         Guid excursionId, [FromBody] AcknowledgeRequest request, CancellationToken ct)
@@ -476,11 +478,15 @@ public class AlertsController : ControllerBase
         if (!exists)
             return NotFound();
 
+        var caller = HttpContext.GetAlertAcknowledgementAuthority();
+        if (await _acknowledgementService.IsScreenThatOnlyShowsAsync(tenantId, caller, ct))
+            return Forbid();
+
         var outcome = await _acknowledgementService.AcknowledgeExcursionAsync(
             tenantId,
             excursionId,
             User.ResolveAcknowledger(request.AcknowledgedBy),
-            HttpContext.GetAlertAcknowledgementAuthority(),
+            caller,
             broadcast: true,
             ct,
             request.Origin());

@@ -1010,6 +1010,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("character varying(255)")
                         .HasColumnName("device_label");
 
+                    b.Property<DateTime?>("SeenAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("seen_at");
+
                     b.Property<DateTime>("ShownAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("shown_at");

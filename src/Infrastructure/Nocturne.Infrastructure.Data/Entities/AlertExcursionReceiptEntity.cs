@@ -30,15 +30,14 @@ public class AlertExcursionReceiptEntity : ITenantScoped
     public AlertActorKind ActorKind { get; set; }
 
     /// <summary>
-    /// The member's subject, the guest link's grant, the Public subject, the clock face or the alert screen's
-    /// device, by
+    /// The member's subject, the guest link's grant, the Public subject or the clock face, by
     /// <see cref="ActorKind"/>.
     /// </summary>
     [Column("actor_id")]
     public Guid ActorId { get; set; }
 
     /// <summary>
-    /// The guest link's label, or the clock face's or alert screen's name, as it was when the alarm was seen; null for a
+    /// The guest link's label or the clock face's name as it was when the alarm was seen; null for a
     /// member, named from their subject when read, and for the public link.
     /// </summary>
     [Column("actor_label")]

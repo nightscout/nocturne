@@ -240,6 +240,7 @@ public class ClientDeviceService : IClientDeviceService
     public async Task<IReadOnlyList<DeviceActionIntent>> GetActiveIntentsAsync(
         Guid deviceId,
         Guid subjectId,
+        bool readsAlerts = false,
         CancellationToken cancellationToken = default)
     {
         await using var db = await _contexts.CreateAsync(cancellationToken);
@@ -268,7 +269,7 @@ public class ClientDeviceService : IClientDeviceService
             .OfCondition(includeTest: true)
             .NotEndedBy(e => e.EndedAt, now)
             .Where(e => e.AlertRule!.IsEnabled
-                && (screen || e.AlertRule.Channels.Any(c =>
+                && ((screen && readsAlerts) || e.AlertRule.Channels.Any(c =>
                     c.ChannelType == ChannelType.DeviceAction && c.Destination == device.Kind)))
             .OrderByDescending(e => e.StartedAt)
             .ToListAsync(cancellationToken);
@@ -321,7 +322,7 @@ public class ClientDeviceService : IClientDeviceService
 
             var reached = forDevice.Where(c => c.FromLevel <= sentAt).ToList();
             var requested = reached.Count > 0;
-            if (!requested && (!screen || e.Instances.Any(i => i.IsTest)))
+            if (!requested && (!screen || !readsAlerts || e.Instances.Any(i => i.IsTest)))
             {
                 continue;
             }

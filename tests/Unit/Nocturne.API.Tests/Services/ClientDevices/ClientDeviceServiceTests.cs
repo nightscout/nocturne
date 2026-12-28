@@ -663,7 +663,7 @@ public class ClientDeviceServiceTests
 
     private async Task<IReadOnlyList<DeviceActionIntent>> TvIntentsAsync(
         NocturneDbContext ctx, string ruleTargets, Action<AlertExcursionEntity>? change = null,
-        int fromLevel = 0, bool isTest = false)
+        int fromLevel = 0, bool isTest = false, bool readsAlerts = true)
     {
         var subject = Guid.NewGuid();
         var svc = CreateService(ctx);
@@ -673,7 +673,17 @@ public class ClientDeviceServiceTests
         await ctx.SaveChangesAsync();
         change?.Invoke(ctx.AlertExcursions.Single());
         await ctx.SaveChangesAsync();
-        return await svc.GetActiveIntentsAsync(tv.Id, subject);
+        return await svc.GetActiveIntentsAsync(tv.Id, subject, readsAlerts);
+    }
+
+    [Theory]
+    [InlineData(DeviceKinds.Tv, 1)]
+    [InlineData(DeviceKinds.Companion, 0)]
+    public async Task GetActiveIntentsAsync_gives_a_tv_that_may_not_read_alerts_only_those_sent_to_it(string ruleTargets, int count)
+    {
+        using var ctx = CreateContext();
+
+        (await TvIntentsAsync(ctx, ruleTargets, readsAlerts: false)).Should().HaveCount(count);
     }
 
     [Theory]

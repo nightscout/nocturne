@@ -24,7 +24,7 @@ public sealed class AlertReceiptService(
     /// False when no open excursion has that id.
     /// </summary>
     /// <param name="excursionId">The excursion seen.</param>
-    /// <param name="actor">A member, a guest link, the public link, a clock face or an alert screen: one with an id.</param>
+    /// <param name="actor">A member, a guest link, the public link, or a clock face: one with an id.</param>
     /// <param name="ct">The cancellation token.</param>
     public async Task<bool> RecordAsync(Guid excursionId, AlertActor actor, CancellationToken ct)
     {
@@ -76,8 +76,8 @@ public sealed class AlertReceiptService(
     }
 
     /// <summary>
-    /// The receipts of <paramref name="excursionIds"/>, a member's named from their subject. With
-    /// <paramref name="onlyFor"/>, only that actor's.
+    /// The receipts of <paramref name="excursionIds"/>, a member's named from their subject, and one for each
+    /// alert screen where someone hid the alarm. With <paramref name="onlyFor"/>, only that actor's.
     /// </summary>
     public static async Task<ILookup<Guid, AlertReceipt>> ReadAsync(
         NocturneDbContext db, IReadOnlyCollection<Guid> excursionIds, AlertActor? onlyFor,
@@ -98,12 +98,21 @@ public sealed class AlertReceiptService(
                 .Where(s => memberIds.Contains(s.Id))
                 .ToDictionaryAsync(s => s.Id, s => s.Name, ct);
 
-        return rows.ToLookup(
-            r => r.AlertExcursionId,
-            r => new AlertReceipt(
+        var atScreens = onlyFor is not null
+            ? []
+            : await db.AlertShowings.AsNoTracking()
+                .Where(s => excursionIds.Contains(s.AlertExcursionId) && s.SeenAt != null)
+                .ToListAsync(ct);
+
+        return rows
+            .Select(r => (r.AlertExcursionId, Receipt: new AlertReceipt(
                 r.ActorKind,
                 r.ActorId,
                 r.ActorKind == AlertActorKind.Member ? names.GetValueOrDefault(r.ActorId) : r.ActorLabel,
-                r.SeenAt));
+                r.SeenAt)))
+            .Concat(atScreens.Select(s => (s.AlertExcursionId, Receipt: new AlertReceipt(
+                AlertActorKind.Screen, s.ClientDeviceId, s.DeviceLabel, s.SeenAt!.Value))))
+            .OrderBy(r => r.Receipt.SeenAt)
+            .ToLookup(r => r.AlertExcursionId, r => r.Receipt);
     }
 }
