@@ -99,11 +99,20 @@ describe("a figure that counts up", () => {
     expect(frames.length).toBeGreaterThan(0);
 
     const before = layout(section);
+    const words = section.textContent;
+    const rooms = [...section.querySelectorAll("span")].filter((el) => el.shadowRoot);
     const figures = new Set<string>();
     for (let at = 0; at <= 6_000; at += 50) {
       frame(at);
-      figures.add(section.textContent!);
       expect(layout(section)).toBe(before);
+      expect(section.textContent).toBe(words);
+      for (const room of rooms.filter((el) => el.isConnected)) {
+        const counting = room.shadowRoot!.lastElementChild!;
+        figures.add(counting.textContent!);
+        expect(counting.getBoundingClientRect().width).toBeLessThanOrEqual(
+          room.getBoundingClientRect().width + 0.1
+        );
+      }
     }
     expect(figures.size).toBeGreaterThan(5);
     expect(frames).toHaveLength(0);

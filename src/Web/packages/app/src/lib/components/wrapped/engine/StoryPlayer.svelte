@@ -216,6 +216,8 @@
 <svelte:window onkeydown={keyDown} />
 <svelte:document onvisibilitychange={() => (hidden = document.hidden)} />
 
+<!-- The mouse only moves the dots; nothing here is there to be pressed. -->
+<!-- svelte-ignore a11y_no_static_element_interactions -->
 <div
   class="wrapped-story dark"
   data-sky={look.sky.light >= 0.25 ? "dawn" : "night"}

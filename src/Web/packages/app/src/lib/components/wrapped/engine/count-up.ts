@@ -33,13 +33,14 @@ export function countUp(node: HTMLElement, options: CountUpOptions) {
     }
 
     const room = document.createElement("span");
-    room.style.cssText = "display:inline-block;position:relative;white-space:nowrap";
+    room.textContent = show(to);
     const last = document.createElement("span");
     last.style.visibility = "hidden";
-    last.textContent = show(to);
+    last.append(document.createElement("slot"));
     const counting = document.createElement("span");
     counting.style.cssText = "position:absolute;left:0;top:0;transform-origin:left";
-    room.append(last, counting);
+    room.style.cssText = "display:inline-block;position:relative;white-space:nowrap";
+    room.attachShadow({ mode: "open" }).append(last, counting);
     node.replaceChildren(room);
 
     const draw = (value: number) => {

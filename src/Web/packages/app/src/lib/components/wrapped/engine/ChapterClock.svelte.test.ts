@@ -6,7 +6,10 @@ import montserrat from "../../../../../static/fonts/Montserrat-VariableFont_wght
 
 const digits = () => [...document.querySelectorAll<HTMLElement>(".digit")];
 
-/** How much wider digit `d` is than `box`. Page text can round a digit to a whole px; a canvas does not. */
+/**
+ * How much wider digit `d` is than `box`. Page text can round a digit to a whole px; a canvas does
+ * not.
+ */
 function overhang(d: string, box: HTMLElement): number {
   const style = getComputedStyle(box);
   const g = document.createElement("canvas").getContext("2d")!;

@@ -113,7 +113,8 @@ const slideNow = () => document.querySelector("[data-story-slide]")!;
 describe.each([
   [1280, 800],
   [390, 844],
-  [667, 375],
+  [360, 640],
+  [1920, 1080],
 ])("the last pages on a %i by %i screen", (width, height) => {
   beforeEach(async () => {
     await page.viewport(width, height);

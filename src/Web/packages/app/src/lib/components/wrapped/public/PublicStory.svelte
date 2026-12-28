@@ -54,10 +54,9 @@
   {#snippet slide(entry: SlideEntry<PublicSlide>)}
     {#if isCallToAction(entry.slide)}
       <SlideBody class="items-center justify-center pb-16">
-        <!-- The sunrise is too light behind white text; the panel's own ground needs no text shadow. -->
         <CallToAction
           href={entry.slide.href}
-          class="wrapped-rise rounded-2xl border border-(--story-ink)/28 bg-[#0e1534]/78 px-6 py-7 text-shadow-none"
+          class="wrapped-rise rounded-2xl border border-(--story-ink)/28 bg-wrapped-panel/78 px-6 py-7 text-shadow-none"
         />
       </SlideBody>
     {:else if isStoryEntry(entry)}

@@ -214,12 +214,46 @@ describe("StoryPlayer", () => {
     }
   });
 
-  it("moves on with a click of a mouse that pushes the dots", async () => {
-    await player({ index: 2 });
-    const readings = page.getByText("Slide readings");
-    await readings.hover({ position: { x: 280, y: 4 } });
-    await readings.click({ position: { x: 300, y: 4 } });
+  it("pushes the dots away from the mouse, further while pressed, and a click still moves on", async () => {
+    let drawn: number[] = [];
+    vi.spyOn(CanvasRenderingContext2D.prototype, "clearRect").mockImplementation(() => {
+      drawn = [];
+    });
+    vi.spyOn(CanvasRenderingContext2D.prototype, "arc").mockImplementation((x) => {
+      drawn.push(x);
+    });
+    /** How far the dots of the chart are from the place it gives them. */
+    const pushed = () =>
+      drawn.length > 0 ? Math.max(...drawn.map((x) => Math.abs(x - 220))) : Infinity;
+    const at_220: typeof slide_snippet = createRawSnippet(
+      (entry: () => SlideEntry<StorySlide>) => ({
+        render: () => `<div style="position:fixed;inset:0"><p>Slide ${kindOf(entry())}</p></div>`,
+        setup: (el) =>
+          plot(el as HTMLElement, {
+            slide: entry(),
+            build: ({ dots }) => dots.map(() => ({ x: 220, y: 300, r: 2, c: "white", a: 1 })),
+          }).destroy,
+      })
+    );
+    await player({ index: 2, slide: at_220 });
+    await expect.element(page.getByText("Slide readings")).toBeVisible();
+    await expect.poll(pushed, { timeout: 4_000 }).toBeLessThan(1);
+
+    const stage = page.getByRole("region").last();
+    const left = stage.element().getBoundingClientRect();
+    const position = { x: 200 - left.x, y: 300 - left.y };
+    await stage.hover({ position });
+    await expect.poll(pushed).toBeGreaterThan(28);
+    expect(pushed()).toBeLessThan(32);
+
+    const press = { pointerType: "mouse", clientX: 200, clientY: 300, bubbles: true };
+    stage.element().dispatchEvent(new PointerEvent("pointerdown", { ...press, buttons: 1 }));
+    await expect.poll(pushed).toBeGreaterThan(85);
+    stage.element().dispatchEvent(new PointerEvent("pointercancel", press));
+
+    await stage.click({ position });
     await expect.element(page.getByText("Slide kit")).toBeVisible();
+    vi.restoreAllMocks();
   });
 
   it("announces the position politely", async () => {

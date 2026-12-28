@@ -223,7 +223,7 @@
         style:--d="1900ms"
       >
         The taller a column, the more readings near that value. The pink part is the readings that
-        are the same from each end, such as
+        are the same both ways, such as
         {formatList(labels.slice(0, 2).map((label) => shownText(label.value, view.unit)))}.
       </p>
     {:else}
@@ -233,7 +233,8 @@
         style:--d="1900ms"
       >
         The taller a column, the more readings near that value. The pink part is the readings with a
-        double digit, such as {shownText(labels[0]?.value ?? 5.5, view.unit)}.
+        double digit, such as
+        {shownText(ticksOn(scale, repeated.labels ?? [])[0] ?? 5.5, view.unit)}.
       </p>
     {/if}
   </SlideBody>
