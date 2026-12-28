@@ -242,6 +242,11 @@ describe("StoryPlayer", () => {
     const stage = page.getByRole("region").last();
     const left = stage.element().getBoundingClientRect();
     const position = { x: 200 - left.x, y: 300 - left.y };
+    const touch = { pointerType: "touch", clientX: 200, clientY: 300, bubbles: true, buttons: 1 };
+    stage.element().dispatchEvent(new PointerEvent("pointermove", touch));
+    await new Promise((done) => setTimeout(done, 300));
+    expect(pushed()).toBeLessThan(1);
+
     await stage.hover({ position });
     await expect.poll(pushed).toBeGreaterThan(28);
     expect(pushed()).toBeLessThan(32);
