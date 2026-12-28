@@ -140,7 +140,8 @@ function settingsGroups(): SettingsGroup[] {
         },
         {
           title: "Data quality",
-          description: "Sleep schedule, compression low detection, and data cleanup.",
+          description:
+            "Sleep schedule, compression low detection, the source of steps and heart rate, and data cleanup.",
           href: "/settings/data-quality",
           icon: ShieldCheck,
           anyScope: ["alerts.readwrite", "glucose.readwrite"],

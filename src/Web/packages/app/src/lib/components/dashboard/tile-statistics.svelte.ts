@@ -25,7 +25,7 @@ export function tileStatistics(): {
     if (served === null || !isNewDocument(page.data.servedAt, STATISTICS_MAX_AGE_MS)) {
       current = getMultiPeriodStatistics();
     } else if (served instanceof Promise) {
-      current = arrivesWithDocument(served).then(
+      current = arrivesWithDocument(served, page.data.pulse).then(
         (statistics) => statistics ?? getMultiPeriodStatistics()
       );
     }

@@ -56,13 +56,13 @@ internal static class PumpDeliveryStores
             .Setup(r => r.GetAsync(
                 It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(),
                 It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((DateTime? from, DateTime? to, string? _, string? _, int limit, int _, bool descending, CancellationToken _) =>
+            .ReturnsAsync((DateTime? from, DateTime? to, string? _, string? _, int limit, int offset, bool descending, CancellationToken _) =>
                 (IEnumerable<TempBasal>)
                 [
                     .. tempBasals
                         .Where(t => (from is null || t.StartTimestamp >= from) && (to is null || t.StartTimestamp <= to))
                         .OrderBy(t => t.StartTimestamp.Ticks * (descending ? -1 : 1))
-                        .Take(limit),
+                        .Skip(offset).Take(limit),
                 ]);
     }
 
@@ -78,6 +78,25 @@ internal static class PumpDeliveryStores
                         .Where(b => b.Kind == BolusKind.Algorithm && b.Timestamp >= from && b.Timestamp <= to && OfSources(b.DataSource, sources))
                         .Select(b => b.Timestamp)
                         .Order(),
+                ]);
+        store
+            .Setup(r => r.GetExtendedRunningAtAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((DateTime at, CancellationToken _) =>
+                (IEnumerable<Bolus>)
+                [
+                    .. boluses
+                        .Where(b => b.BolusType is Core.Models.V4.BolusType.Square or Core.Models.V4.BolusType.Dual
+                            && b.Timestamp < at && (at - b.Timestamp).TotalMinutes < b.Duration)
+                        .OrderBy(b => b.Timestamp),
+                ]);
+        store
+            .Setup(r => r.GetExtendedStartedWithinAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((DateTime from, DateTime to, CancellationToken _) =>
+                (IEnumerable<Bolus>)
+                [
+                    .. boluses
+                        .Where(b => b.BolusType is Core.Models.V4.BolusType.Square or Core.Models.V4.BolusType.Dual && b.Timestamp >= from && b.Timestamp <= to)
+                        .OrderBy(b => b.Timestamp),
                 ]);
         store
             .Setup(r => r.GetAsync(

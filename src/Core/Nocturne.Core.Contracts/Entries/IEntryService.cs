@@ -33,6 +33,22 @@ public interface IEntryService
     Task<Entry?> GetEntryByIdAsync(string id, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// The entry an upload stored under <paramref name="id"/>, as its own reading holds it, or null. When two sources
+    /// report one reading, <see cref="GetEntryByIdAsync"/> can serve the id with the other source's values. It serves no
+    /// reading the sensor marked as not glucose, and this reads one too.
+    /// It does not find an entry by the ObjectId a text id is served as, since that lookup hashes every stored id
+    /// (<see cref="SettleServedIdsAsync"/>).
+    /// </summary>
+    Task<Entry?> GetUploadedEntryAsync(string id, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Gives each of the uploaded <paramref name="entries"/> whose id is the ObjectId a stored text id is served as that
+    /// stored id. A client's upload is settled before it is looked up or created. <see cref="UpsertUploadAsync"/> settles
+    /// those with <c>isValid: false</c> itself and matches the others by their time.
+    /// </summary>
+    Task SettleServedIdsAsync(IReadOnlyList<Entry> entries, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Find the stored entry an upload would duplicate: one of the same type, from the same device (any
     /// device when <paramref name="device"/> is null), at the same Unix millisecond.
     /// </summary>
@@ -84,7 +100,7 @@ public interface IEntryService
     /// <returns>
     /// The accepted entries, carrying how many of their records were not written because the user
     /// had deleted them, and in <see cref="BulkWrite{TRecord}.Rejected"/> the entries refused for a
-    /// date too far ahead of the server (<see cref="FutureDatedReadings"/>).
+    /// date too far ahead of the server (<see cref="FutureDatedReadings"/>), whose cause is kept in the rejected uploads.
     /// </returns>
     Task<BulkWrite<Entry>> CreateEntriesAsync(
         IEnumerable<Entry> entries,
@@ -118,6 +134,17 @@ public interface IEntryService
     /// </summary>
     /// <returns>Updated entry if successful, null otherwise</returns>
     Task<Entry?> UpdateEntryAsync(
+        string id,
+        Entry entry,
+        CancellationToken cancellationToken = default
+    );
+
+    /// <summary>
+    /// <see cref="UpdateEntryAsync"/> for an upload sent again: it is written onto the reading
+    /// <see cref="GetUploadedEntryAsync"/> reads, also where reads show another source's copy in its place.
+    /// </summary>
+    /// <returns>The replaced entry, or null when none is stored under <paramref name="id"/></returns>
+    Task<Entry?> ReplaceEntryAsync(
         string id,
         Entry entry,
         CancellationToken cancellationToken = default

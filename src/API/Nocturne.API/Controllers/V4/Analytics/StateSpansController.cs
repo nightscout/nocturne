@@ -423,6 +423,9 @@ public class StateSpansController : ControllerBase
         if (missingScope is not null)
             return this.ForbiddenForScope(missingScope);
 
+        var stored = request.Category == StateSpanCategory.PumpMode && !string.IsNullOrEmpty(request.OriginalId)
+            ? await _stateSpanService.GetStateSpanByIdAsync(request.OriginalId, cancellationToken)
+            : null;
         var stateSpan = new StateSpan
         {
             Category = request.Category,
@@ -430,7 +433,7 @@ public class StateSpansController : ControllerBase
             StartTimestamp = request.StartMills!.Value.ToUtcDateTime(),
             EndTimestamp = request.EndMills.HasValue ? request.EndMills.Value.ToUtcDateTime() : null,
             Source = request.Source ?? "manual",
-            Metadata = request.Metadata,
+            Metadata = request.Metadata.WithExpiredEndOf(stored?.Metadata),
             OriginalId = request.OriginalId,
         };
 
@@ -504,14 +507,16 @@ public class StateSpansController : ControllerBase
             EndTimestamp = request.EndMills.HasValue
                 ? request.EndMills.Value.ToUtcDateTime()
                 : existing.EndTimestamp,
-            Metadata = request.Metadata ?? existing.Metadata,
+            Metadata = request.Metadata is { } sent ? sent.WithExpiredEndOf(existing.Metadata) : existing.Metadata,
             OriginalId = existing.OriginalId,
         };
         DropUploadedDurationOf(updated, existing);
 
         try
         {
-            var result = await _stateSpanService.UpdateStateSpanAsync(id, updated, WriteOrigin.Live, cancellationToken);
+            var result = await this.AnnouncingRowsAsync(
+                typeof(StateSpan), existing.RecordId is { } rowId ? [rowId] : [],
+                () => _stateSpanService.UpdateStateSpanAsync(id, updated, WriteOrigin.Live, cancellationToken), cancellationToken);
             return Ok(result);
         }
         catch (StateSpanEndsBeforeStartException refused)
@@ -526,16 +531,13 @@ public class StateSpansController : ControllerBase
 
     /// <summary>
     /// Leaves out the length <paramref name="updated"/> was uploaded with when the edit gave it another end or start.
-    /// v1 and v3 serve that length ahead of the span's bounds.
     /// </summary>
     private static void DropUploadedDurationOf(StateSpan updated, StateSpan existing)
     {
         if (updated.EndTimestamp is not { } end || end - updated.StartTimestamp == existing.EndTimestamp - existing.StartTimestamp)
             return;
 
-        updated.Metadata = updated.Metadata?
-            .Where(field => field.Key is not (StateSpanMetadataExtensions.UploadedDurationKey or UploadedLength.ExactKey))
-            .ToDictionary(field => field.Key, field => field.Value);
+        updated.Metadata = updated.Metadata.WithoutUploadedLength();
     }
 
     /// <summary>
@@ -576,6 +578,7 @@ public class StateSpansController : ControllerBase
     /// the restore. A span that another span superseded before the delete is not re-pointed at.
     /// </remarks>
     [HttpPost("{id}/restore")]
+    [RemoteCommand]
     [ScopeDecidedBy(typeof(StateSpanWriteScopeGuard))]
     [ProducesResponseType(typeof(StateSpan), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -617,6 +620,7 @@ public class StateSpansController : ControllerBase
     /// restored. The caller needs write access to the category of every span restored.
     /// </remarks>
     [HttpPost("restore")]
+    [RemoteCommand]
     [ScopeDecidedBy(typeof(StateSpanWriteScopeGuard))]
     [ProducesResponseType(typeof(StateSpanBulkRestoreResult), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]

@@ -15,6 +15,7 @@ using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Configuration;
+using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 
 namespace Nocturne.API.Tests.Services.Auth;
@@ -39,8 +40,12 @@ public class PendingIdentityLinkServiceTests
     private readonly TaskCompletionSource<AccountLinkMessage> _delivered = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly OidcProvider _gitHub = new()
     {
-        Id = Guid.NewGuid(), Name = "GitHub", IssuerUrl = "https://github.com", ClientId = "nocturne",
-        IsEnabled = true, TrustEmailForAccountMatching = true,
+        Id = Guid.NewGuid(),
+        Name = "GitHub",
+        IssuerUrl = "https://github.com",
+        ClientId = "nocturne",
+        IsEnabled = true,
+        TrustEmailForAccountMatching = true,
     };
     private readonly PendingIdentityLinkService _service;
     private SubjectRecord _account;
@@ -145,7 +150,7 @@ public class PendingIdentityLinkServiceTests
         _subjectService.Verify(s => s.AttachOidcIdentityAsync(
             _memberId, _gitHub.Id, "github-42", _gitHub.IssuerUrl, Address, true, new OidcAccountName("octocat", null), null,
             new OidcLinkAudit(null, OidcIdentityAuditMethod.EmailMatch)), Times.Once);
-        (await _delivered.Task.WaitAsync(TimeSpan.FromSeconds(10))).Should().Be(new AccountLinkMessage(
+        (await _delivered.Task.WaitAsync(Eventually.DefaultPatience)).Should().Be(new AccountLinkMessage(
             AccountLinkKind.SignInMethodAdded, Address, "https://erik.nocturne.example.com/settings/account",
             ExpiresAt: null, "erik", "Erik", "Member", "GitHub"));
         _links.Stored.Should().BeEmpty();

@@ -186,7 +186,8 @@ public class ConnectorConfigurationAddressTests : IDisposable
     public async Task A_guarded_caller_who_leaves_the_addresses_out_is_not_refused(AuthType authType, string role)
     {
         await SeedAsync();
-        await _service.SaveRuntimeSecretsAsync(Nightscout, new Dictionary<string, string> { ["apiSecret"] = "s" });
+        await _service.SaveRuntimeSecretsAsync(
+            Nightscout, readSecrets: new Dictionary<string, string>(), new Dictionary<string, string> { ["apiSecret"] = "s" });
 
         var saved = await SaveAsync(authType, role, """{"maxCount":500}""");
 
@@ -202,7 +203,8 @@ public class ConnectorConfigurationAddressTests : IDisposable
     public async Task A_guarded_caller_who_sends_a_blank_realtime_url_is_refused(AuthType authType, string role)
     {
         await SeedAsync();
-        await _service.SaveRuntimeSecretsAsync(Nightscout, new Dictionary<string, string> { ["apiSecret"] = "s" });
+        await _service.SaveRuntimeSecretsAsync(
+            Nightscout, readSecrets: new Dictionary<string, string>(), new Dictionary<string, string> { ["apiSecret"] = "s" });
 
         var saved = await SaveAsync(authType, role, """{"realtimeUrl":""}""");
 

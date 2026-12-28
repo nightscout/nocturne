@@ -162,6 +162,20 @@ describe("TrackerNotificationEditor", () => {
       .toHaveAttribute("href", "/alerts/22222222-2222-2222-2222-222222222222");
   });
 
+  it("says which threshold has an alert that is off", async () => {
+    const threshold = { urgency: NotificationUrgency.Info, description: "" };
+    await render(TrackerNotificationEditor, {
+      notifications: [
+        { ...threshold, hours: 24, alertRuleId: "r1", alertIsOff: true },
+        { ...threshold, hours: 48, alertRuleId: "r2", alertIsOff: false },
+      ],
+    });
+
+    const rows = page.getByTestId("tracker-threshold");
+    await expect.element(rows.nth(0)).toMatchTextContent("The alert for this threshold is off.");
+    await expect.element(rows.nth(1)).not.toMatchTextContent("is off");
+  });
+
   it("omits the channels link from a viewer without alerts.read", async () => {
     pageState.data = { effectivePermissions: ["glucose.read"] };
     await render(TrackerNotificationEditor, {

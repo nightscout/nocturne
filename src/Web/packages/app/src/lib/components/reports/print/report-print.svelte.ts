@@ -1,6 +1,6 @@
 import { getContext, setContext } from "svelte";
 import { PRINT_LAYOUT_CLASS } from "#lib/components/charts/print/print-mode.svelte.js";
-import { millimetresToPx, PAPER_CONTENT_MM } from "./paper.js";
+import { millimetresToPx, paperContentWidthMm, type PrintOrientation } from "./paper.js";
 
 /**
  * Print-document metadata the reports layout cannot derive itself. A period is needed by a report
@@ -9,6 +9,8 @@ import { millimetresToPx, PAPER_CONTENT_MM } from "./paper.js";
 export interface ReportPrintMeta {
   /** Inclusive YYYY-MM-DD bounds, or free text for periods that are not one range. */
   period?: { from: string; to: string } | { label: string };
+  /** `landscape` for a report whose charts need the width; upright when left out. */
+  orientation?: PrintOrientation;
 }
 
 export class ReportPrintContext {
@@ -60,7 +62,7 @@ export function getReportPrintContext(): ReportPrintContext | undefined {
   return getContext<ReportPrintContext | undefined>(KEY);
 }
 
-/** Declare this report's print period. Call during component init. */
+/** Declare how this report prints. Call during component init. */
 export function setReportPrintMeta(read: () => ReportPrintMeta): void {
   const ctx = getContext<ReportPrintContext | undefined>(KEY);
   if (!ctx) return;
@@ -86,11 +88,12 @@ function settle(): Promise<void> {
  */
 export async function printReport(
   prepare?: () => Promise<void>,
-  isCurrent?: () => boolean
+  isCurrent?: () => boolean,
+  orientation: PrintOrientation = "portrait"
 ): Promise<void> {
   await prepare?.();
   const root = document.documentElement;
-  root.style.setProperty("--report-print-width", `${PAPER_CONTENT_MM}mm`);
+  root.style.setProperty("--report-print-width", `${paperContentWidthMm(orientation)}mm`);
   root.classList.add(PRINT_LAYOUT_CLASS);
   try {
     await settle();
@@ -109,13 +112,16 @@ export async function printReport(
  * wider than the paper is scaled down to it instead. A scaled chart keeps every point, where an
  * unscaled one loses its right edge. Returns the listener teardown.
  */
-export function installPrintFitFallback(container: () => HTMLElement | null): () => void {
+export function installPrintFitFallback(
+  container: () => HTMLElement | null,
+  orientation: () => PrintOrientation = () => "portrait"
+): () => void {
   const restore: (() => void)[] = [];
 
   const fit = () => {
     const root = container();
     if (!root || document.documentElement.classList.contains(PRINT_LAYOUT_CLASS)) return;
-    const paper = millimetresToPx(PAPER_CONTENT_MM);
+    const paper = millimetresToPx(paperContentWidthMm(orientation()));
     for (const svg of root.querySelectorAll<SVGSVGElement>("svg")) {
       const { width, height } = svg.getBoundingClientRect();
       // Small multiples print two to a row, so each has half the paper. A report chart's plot sits in
@@ -175,6 +181,6 @@ export function installPrintFitFallback(container: () => HTMLElement | null): ()
 /**
  * The gap between two small multiples in a row (the charts' `gap-x-6`), also kept clear at each
  * one's right edge: the paper a browser prints on can be a little narrower than
- * {@link PAPER_CONTENT_MM}.
+ * {@link paperContentWidthMm}.
  */
 const MULTIPLES_GAP_PX = 24;

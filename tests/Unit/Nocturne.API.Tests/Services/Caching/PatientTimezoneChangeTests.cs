@@ -79,15 +79,12 @@ public sealed class PatientTimezoneChangeTests : IDisposable
     private PatientRecordController Controller() => new(
         _repo,
         Mock.Of<IPatientDeviceRepository>(),
+        Mock.Of<Nocturne.API.Services.Glucose.IPrimaryCgm>(),
         Mock.Of<IPatientInsulinRepository>(),
-        Mock.Of<IDeviceService>(),
         Mock.Of<ISensorGlucoseRepository>(),
-        Mock.Of<IDeviceReattributionService>(),
-        Mock.Of<ISensorSessionInferenceRunner>(),
+        Mock.Of<IPatientDeviceHistory>(),
         Mock.Of<IDeviceTrackerProvisioner>(),
-        new SettableTenantAccessor(new TenantContext(TenantId, "t", "T", true, IsDemo: false)),
-        _tenantCache.Object,
-        NullLogger<PatientRecordController>.Instance)
+        _tenantCache.Object)
     {
         ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() },
     };
@@ -115,6 +112,7 @@ public sealed class PatientTimezoneChangeTests : IDisposable
     {
         _tenantCache.Verify(c => c.RemoveFamilyAsync(TenantCacheFamily.PatientRecord, It.IsAny<CancellationToken>()), Times.Exactly(patientRecordClears));
         _tenantCache.Verify(c => c.RemoveFamilyAsync(TenantCacheFamily.Statistics, It.IsAny<CancellationToken>()), Times.Exactly(patientRecordClears));
+        _tenantCache.Verify(c => c.RemoveFamilyAsync(TenantCacheFamily.Wrapped, It.IsAny<CancellationToken>()), Times.Exactly(patientRecordClears));
         _reresolver.Verify(r => r.AfterProfilesChangedAsync(It.IsAny<CancellationToken>()), Times.Exactly(times));
         _tenantCache.VerifyNoOtherCalls();
     }

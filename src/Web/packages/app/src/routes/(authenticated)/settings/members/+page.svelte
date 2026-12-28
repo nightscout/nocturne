@@ -21,7 +21,7 @@
   import Lock from "@lucide/svelte/icons/lock";
   import ScrollText from "@lucide/svelte/icons/scroll-text";
   import History from "@lucide/svelte/icons/history";
-  import { EmptyState } from "#lib/components/shared/index.js";
+  import { EmptyState, ReadFailed, ReadPending } from "#lib/components/shared/index.js";
   import { getRoles } from "#lib/api/generated/roles.generated.remote.js";
   import { getShareLink } from "#lib/api/generated/shareLinks.generated.remote.js";
   import {
@@ -250,7 +250,7 @@
       </div>
     </div>
     <div class="flex flex-wrap items-center gap-2">
-      {#if canManageSharing}
+      {#if canManageSharing && shareQuery?.current !== undefined}
         <span
           class="inline-flex h-8 items-center gap-2 rounded-full bg-secondary px-3 text-xs font-medium"
         >
@@ -262,7 +262,7 @@
           {publicStatus}
         </span>
       {/if}
-      {#if canListMembers}
+      {#if canListMembers && membersQuery?.current}
         <span
           class="inline-flex h-8 items-center gap-2 rounded-full bg-secondary px-3 text-xs font-medium"
         >
@@ -304,7 +304,11 @@
           />
         {/if}
 
-        {#if visibleMembers.length === 0}
+        {#if membersQuery?.current === undefined && membersQuery?.error}
+          <ReadFailed message="Could not load the members. Reload the page to try again." />
+        {:else if membersQuery?.current === undefined}
+          <ReadPending />
+        {:else if visibleMembers.length === 0}
           <EmptyState
             art="people-group"
             variant="card"

@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using Nocturne.API.Services.Profiles;
 using Nocturne.Core.Contracts.Audit;
@@ -318,7 +319,7 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
     internal static bool CarriesWritableStore(Profile profile) =>
         profile.Store.Keys.Any(store => !IsProfileSwitchStoreName(store));
 
-    private static readonly Regex ProfileSwitchStoreName = new("@@@@@[0-9]+$", RegexOptions.Compiled);
+    private static readonly Regex ProfileSwitchStoreName = new($"{V4Models.ProfileDisplayName.SwitchMarker}[0-9]+$", RegexOptions.Compiled);
 
     /// <summary>
     /// The ids of the documents of <paramref name="profiles"/> that no live row in <paramref name="stored"/> holds and
@@ -603,6 +604,42 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
         }
     }
 
+    /// <summary>
+    /// Whether <paramref name="sent"/> would store what <paramref name="newest"/>, the newest stored document, holds, and
+    /// start no earlier: both state the same but for their dates.
+    /// </summary>
+    internal static bool Restates(Profile sent, Profile newest)
+    {
+        if (VersionStart(sent) < VersionStart(newest) || sent.DefaultProfile != newest.DefaultProfile)
+            return false;
+
+        var stores = WritableStores(sent);
+        return stores.Count > 0 && stores.SetEquals(WritableStores(newest))
+            && stores.All(store => JsonElement.DeepEquals(Stated(sent, store), Stated(newest, store)));
+
+        static HashSet<string> WritableStores(Profile profile) =>
+            profile.Store.Keys.Where(store => !IsProfileSwitchStoreName(store)).ToHashSet(StringComparer.Ordinal);
+
+        static JsonElement Stated(Profile profile, string store)
+        {
+            var data = profile.Store[store];
+            var settings = MapToTherapySettings(profile, data, store, string.Empty, isDefault: false, correlationId: null);
+            settings.StartDate = null;
+            settings.AdditionalProperties = ProfileUploaderFields.WithoutDates(settings.AdditionalProperties);
+            V4Models.V4RecordBase[] rows =
+            [
+                settings,
+                MapToBasalSchedule(profile, data, store, string.Empty, null),
+                MapToCarbRatioSchedule(profile, data, store, string.Empty, null),
+                MapToSensitivitySchedule(profile, data, store, string.Empty, null),
+                MapToTargetRangeSchedule(profile, data, store, string.Empty, null),
+            ];
+            foreach (var row in rows)
+                (row.Id, row.Timestamp) = (Guid.Empty, default);
+            return JsonSerializer.SerializeToElement(rows.Cast<object>());
+        }
+    }
+
     #region Mapping Methods
 
     /// <summary>
@@ -623,7 +660,8 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
         // is never in force at a time and is read only when it heads the list. Its mills or created_at
         // place it where its client meant it instead. A zone-less startDate is read as UTC where
         // Nightscout reads it in the server's zone, which is UTC in its container image.
-        if (profile.Mills != 0)
+        // One that deletes by its id needs no time a date can hold.
+        if (profile.Mills != 0 && (profile.IsValid != false || RepresentableInstant.Holds(profile.Mills)))
             return profile.Mills.ToUtcDateTime();
 
         return UploaderTimestamp.ParseUtcDateTime(profile.CreatedAt) ?? DateTime.UnixEpoch;

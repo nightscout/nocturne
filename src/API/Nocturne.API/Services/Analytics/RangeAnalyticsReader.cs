@@ -91,7 +91,7 @@ public sealed class RangeAnalyticsReader(
 
         var entries = (await glucoseTask).ToList();
         var readingCounts = await countsTask;
-        var boluses = await treatments.ManualBoluses;
+        var boluses = insulinDelivery.GivenSoFar(await treatments.ManualBoluses);
         var carbs = await treatments.Carbs;
         var devices = await devicesTask;
 

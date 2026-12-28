@@ -4,7 +4,11 @@ import { page } from "$app/state";
 import type { RemoteQuery } from "$app/server";
 import type { Read } from "#lib/hooks/report-range-read.js";
 import { openingKey, type PageOpening } from "#lib/reports/opening.js";
-import { arrivesWithDocument, isNewDocument } from "#lib/utils/served-with-document.js";
+import {
+  arrivesWithDocument,
+  isNewDocument,
+  type DocumentPulse,
+} from "#lib/utils/served-with-document.js";
 import { takeOnce } from "#lib/utils/take-once.js";
 
 /** The answers a query waits for, by {@link openingKey}: a page that opens meanwhile waits too. */
@@ -24,11 +28,13 @@ class SentAnswer {
   #waiting = $state(true);
   #held = $state(false);
   #answer: Promise<unknown>;
+  #pulse: DocumentPulse;
   #handed = false;
 
-  constructor(key: string, answer: Promise<unknown>) {
+  constructor(key: string, answer: Promise<unknown>, pulse: DocumentPulse) {
     this.#key = key;
     this.#answer = answer;
+    this.#pulse = pulse;
   }
 
   #end() {
@@ -45,7 +51,7 @@ class SentAnswer {
     query.set(undefined as T);
     this.#held = true;
 
-    const value = await arrivesWithDocument(this.#answer);
+    const value = await arrivesWithDocument(this.#answer, this.#pulse);
     if (!this.#waiting) return;
     if (!isNewer(query)) {
       // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- the server asked the same query
@@ -113,8 +119,10 @@ export function documentAnswers(): DocumentAnswers {
   const sent: Record<string, SentAnswer | undefined> = {};
   /** By the query's name, the key it was first asked with, or none when that was long after. */
   const firstAsked: Record<string, string | undefined> = {};
-  for (const [key, answer] of Object.entries(opening?.answers ?? {})) {
-    sent[key] = new SentAnswer(key, answer);
+  if (opening) {
+    for (const [key, answer] of Object.entries(opening.answers)) {
+      sent[key] = new SentAnswer(key, answer, opening.pulse);
+    }
   }
 
   return {
@@ -131,7 +139,7 @@ export function documentAnswers(): DocumentAnswers {
       const answer = answers[key];
       answers[key] = undefined;
       // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- the server asked the same query
-      return answer ? ((await arrivesWithDocument(answer)) as T | null) : null;
+      return answer ? ((await arrivesWithDocument(answer, opening?.pulse)) as T | null) : null;
     },
   };
 }
