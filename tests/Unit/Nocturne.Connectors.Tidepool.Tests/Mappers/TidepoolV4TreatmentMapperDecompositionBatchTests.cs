@@ -317,7 +317,8 @@ public class TidepoolV4TreatmentMapperDecompositionBatchTests
         var timestamp = new DateTime(2026, 3, 1, 12, 0, 0, DateTimeKind.Utc);
         TidepoolFood Food(string id, DateTime time) => new()
         {
-            Id = id, Time = time,
+            Id = id,
+            Time = time,
             Nutrition = new TidepoolNutrition { Carbohydrate = new TidepoolCarbohydrate { Net = 40 } }
         };
 
