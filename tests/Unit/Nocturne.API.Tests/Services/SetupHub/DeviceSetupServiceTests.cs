@@ -338,7 +338,7 @@ public class DeviceSetupServiceTests : IDisposable
             AidAlgorithm = (AidAlgorithm?)AidAlgorithm.Loop,
             IsCurrent = true,
         });
-        _deviceHistory.Verify(h => h.ExplainWrittenAsync(It.IsAny<CancellationToken>()), Times.Once);
+        _deviceHistory.Verify(h => h.ExplainWrittenAsync(It.Is<IReadOnlyCollection<Guid>>(ids => ids.Count == 1), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
@@ -347,9 +347,9 @@ public class DeviceSetupServiceTests : IDisposable
         await _service.ConfirmDeviceAsync("dexcom-g6", null, CancellationToken.None);
         List<(string? CatalogId, DateOnly? End)> explained = [];
         _deviceHistory
-            .Setup(h => h.ExplainWrittenAsync(It.IsAny<CancellationToken>()))
-            .Returns(async () => explained.AddRange(
-                (await _db.PatientDevices.AsNoTracking().Where(d => d.UnexplainedSince != null).ToListAsync()).Select(d => (d.CatalogId, d.EndDate))));
+            .Setup(h => h.ExplainWrittenAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .Returns(async (IReadOnlyCollection<Guid> written, CancellationToken _) => explained.AddRange(
+                (await _db.PatientDevices.AsNoTracking().Where(d => d.UnexplainedSince != null && written.Contains(d.Id)).ToListAsync()).Select(d => (d.CatalogId, d.EndDate))));
 
         await _service.ConfirmDeviceAsync("dexcom-g7", null, CancellationToken.None);
 

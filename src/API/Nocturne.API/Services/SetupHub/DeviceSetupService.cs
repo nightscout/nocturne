@@ -148,7 +148,7 @@ public class DeviceSetupService(
             await devices.UpdateAsync(device.Id, device, WriteOrigin.Live, ct);
         }
 
-        await devices.CreateAsync(new PatientDevice
+        var created = await devices.CreateAsync(new PatientDevice
         {
             DeviceCategory = entry.Category,
             Manufacturer = entry.Manufacturer,
@@ -162,7 +162,7 @@ public class DeviceSetupService(
             IsCurrent = true,
         }, WriteOrigin.Live, ct);
 
-        await deviceHistory.ExplainWrittenAsync(ct);
+        await deviceHistory.ExplainWrittenAsync([.. replaced.Select(d => d.Id), created.Id], ct);
     }
 
     /// <summary>

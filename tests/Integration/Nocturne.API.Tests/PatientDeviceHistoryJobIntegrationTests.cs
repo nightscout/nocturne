@@ -65,7 +65,6 @@ public class PatientDeviceHistoryJobIntegrationTests(ApiIntegrationTestFixture f
 
     private async Task<JobLedgerEntry> RunJobAsync()
     {
-        await Ledger.RequestAsync(IPatientDeviceRepository.ExplainRequestedJob, Fixture.TenantId, default);
         IScheduledJob[] jobs = [Fixture.Services.GetServices<IScheduledJob>().Single(j => j.Name == IPatientDeviceRepository.ExplainRequestedJob)];
         var scheduler = ActivatorUtilities.CreateInstance<JobScheduler>(Fixture.Services, (object)jobs);
         (await scheduler.PollAsync(default)).Should().Be(1);
@@ -89,18 +88,16 @@ public class PatientDeviceHistoryJobIntegrationTests(ApiIntegrationTestFixture f
     public async Task A_device_whose_writer_ended_early_is_given_its_records_by_the_job()
     {
         await StoreReadingAsync();
-        var before = DateTimeOffset.UtcNow;
         await WithTenantScopeAsync(services =>
             services.GetRequiredService<IPatientDeviceRepository>().CreateAsync(Cgm(), WriteOrigin.Live));
-        var requested = (await RowAsync())!.NextDueAt!.Value;
-        requested.Should().BeOnOrAfter(before + IPatientDeviceRepository.ExplainDelay - TimeSpan.FromSeconds(1))
-            .And.BeOnOrBefore(DateTimeOffset.UtcNow + IPatientDeviceRepository.ExplainDelay);
 
-        (await RunJobAsync()).NextDueAt.Should().NotBeNull("the writer still has its time");
+        (await RunJobAsync()).NextDueAt.Should().Be(
+            new DateTimeOffset((await StoredAsync()).UnexplainedSince!.Value) + IPatientDeviceRepository.ExplainDelay, "the writer still has its time");
         (await OwnerOfTheReadingAsync()).Should().BeNull();
 
         await using (var db = Fixture.CreateDbContext(Fixture.TenantId))
             await db.PatientDevices.ExecuteUpdateAsync(u => u.SetProperty(d => d.UnexplainedSince, DateTime.UtcNow - IPatientDeviceRepository.ExplainDelay));
+        await Ledger.RequestAsync(IPatientDeviceRepository.ExplainRequestedJob, Fixture.TenantId, default);
         var row = await RunJobAsync();
 
         var device = await StoredAsync();

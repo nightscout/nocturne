@@ -56,7 +56,7 @@ public class PatientRecordControllerTests
             _insulinRepo.Object,
             _sensorGlucoseRepo.Object,
             new PatientDeviceHistory(
-                _deviceService.Object, _deviceRepo.Object, _reattribution.Object, _sessionInference.Object, _tenantAccessor, TimeProvider.System,
+                _deviceService.Object, _deviceRepo.Object, _reattribution.Object, _sessionInference.Object, _tenantAccessor, new CategoryReadContext(), TimeProvider.System,
                 NullLogger<PatientDeviceHistory>.Instance),
             _trackerProvisioner.Object,
             _tenantCache.Object)
@@ -76,6 +76,7 @@ public class PatientRecordControllerTests
         _reattribution
             .Setup(x => x.ReattributeForDeviceAsync(It.IsAny<PatientDevice>(), It.IsAny<CancellationToken>())).ReturnsAsync(0);
         GivenUnexplained();
+        _deviceRepo.Setup(x => x.MarkExplainedAsync(It.IsAny<UnexplainedDevice>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
     }
 
     private void GivenUnexplained(params PatientDevice[] devices) =>
@@ -90,11 +91,7 @@ public class PatientRecordControllerTests
 
     private static PatientDevice Cgm() => new()
     {
-        Id = Guid.NewGuid(),
-        DeviceCategory = DeviceCategory.CGM,
-        Manufacturer = "Dexcom",
-        Model = "G7",
-        CatalogId = "dexcom-g7",
+        Id = Guid.NewGuid(), DeviceCategory = DeviceCategory.CGM, Manufacturer = "Dexcom", Model = "G7", CatalogId = "dexcom-g7",
     };
 
     [Fact]
@@ -504,12 +501,7 @@ public class PatientRecordControllerTests
 
         await _controller.CreateInsulin(new PatientInsulin
         {
-            Id = Guid.NewGuid(),
-            Name = "Humalog",
-            Role = InsulinRole.Bolus,
-            IsCurrent = true,
-            Dia = 4,
-            IsPrimary = askedPrimary,
+            Id = Guid.NewGuid(), Name = "Humalog", Role = InsulinRole.Bolus, IsCurrent = true, Dia = 4, IsPrimary = askedPrimary,
         });
 
         sent!.IsPrimary.Should().Be(expectedPrimary);

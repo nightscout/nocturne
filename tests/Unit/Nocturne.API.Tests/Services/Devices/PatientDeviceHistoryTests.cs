@@ -22,6 +22,7 @@ public sealed class PatientDeviceHistoryTests : IDisposable
     private readonly FakeTimeProvider _clock = new(new DateTimeOffset(2026, 5, 1, 12, 0, 0, TimeSpan.Zero));
     private readonly Mock<IDeviceReattributionService> _reattribution = new();
     private readonly Mock<ISensorSessionInferenceRunner> _inference = new();
+    private readonly CategoryReadContext _reader = new();
     private readonly PatientDeviceRepository _devices;
     private readonly PatientDeviceHistory _history;
 
@@ -32,7 +33,7 @@ public sealed class PatientDeviceHistoryTests : IDisposable
             new SuppliedContextFactory(_db.CreateContext), NullLogger<PatientDeviceRepository>.Instance, _clock);
         _history = new PatientDeviceHistory(
             Mock.Of<IDeviceService>(), _devices, _reattribution.Object, _inference.Object,
-            new SettableTenantAccessor(new TenantContext(Tenant, "one", "One", true, IsDemo: false)), _clock,
+            new SettableTenantAccessor(new TenantContext(Tenant, "one", "One", true, IsDemo: false)), _reader, _clock,
             NullLogger<PatientDeviceHistory>.Instance);
     }
 
@@ -54,6 +55,10 @@ public sealed class PatientDeviceHistoryTests : IDisposable
         _devices.CreateAsync(
             new PatientDevice { DeviceCategory = category, Manufacturer = "Dexcom", Model = "G7", SerialNumber = serial }, WriteOrigin.Live);
 
+    /// <summary>What a writer does once it stored every device the tenant has.</summary>
+    private async Task WriteAsync() =>
+        await _history.ExplainWrittenAsync([.. (await _devices.GetAllAsync()).Select(device => device.Id)], CancellationToken.None);
+
     private async Task<List<Guid>> LeftAsync() => [.. (await _devices.GetUnexplainedAsync()).Select(device => device.Device.Id)];
 
     private List<Guid> GoneThrough() => [.. _reattribution.Invocations.Select(call => ((PatientDevice)call.Arguments[0]!).Id)];
@@ -65,8 +70,8 @@ public sealed class PatientDeviceHistoryTests : IDisposable
     {
         var device = await AddAsync(category);
 
-        await _history.ExplainWrittenAsync(CancellationToken.None);
-        await _history.ExplainWrittenAsync(CancellationToken.None);
+        await WriteAsync();
+        await WriteAsync();
 
         GoneThrough().Should().Equal(device.Id);
         _inference.Invocations.Should().ContainSingle();
@@ -88,14 +93,14 @@ public sealed class PatientDeviceHistoryTests : IDisposable
         var inferred = 0;
         Infers(() => failure == "sessions" && ++inferred == 1 ? Task.FromException(new InvalidOperationException("down")) : Task.CompletedTask);
 
-        await _history.ExplainWrittenAsync(CancellationToken.None);
+        await WriteAsync();
 
         GoneThrough().Should().BeEquivalentTo([first.Id, second.Id]);
         (await LeftAsync()).Should().ContainSingle();
 
         failing = false;
         _clock.Advance(IPatientDeviceRepository.ExplainDelay);
-        (await _history.ExplainOverdueAsync(CancellationToken.None)).Should().BeTrue();
+        (await _history.ExplainOverdueAsync(CancellationToken.None)).Should().BeNull();
         (await LeftAsync()).Should().BeEmpty();
     }
 
@@ -118,9 +123,10 @@ public sealed class PatientDeviceHistoryTests : IDisposable
     public async Task TheJob_LeavesADeviceWrittenJustNowToItsWriter()
     {
         await AddAsync();
+        var due = _clock.GetUtcNow() + IPatientDeviceRepository.ExplainDelay;
         _clock.Advance(IPatientDeviceRepository.ExplainDelay - TimeSpan.FromSeconds(1));
 
-        (await _history.ExplainOverdueAsync(CancellationToken.None)).Should().BeFalse("it has to look again");
+        (await _history.ExplainOverdueAsync(CancellationToken.None)).Should().Be(due);
 
         GoneThrough().Should().BeEmpty();
     }
@@ -132,7 +138,7 @@ public sealed class PatientDeviceHistoryTests : IDisposable
         await AddAsync();
         _clock.Advance(IPatientDeviceRepository.ExplainDelay);
 
-        await _history.ExplainWrittenAsync(CancellationToken.None);
+        await WriteAsync();
 
         GoneThrough().Should().BeEmpty();
     }
@@ -150,11 +156,77 @@ public sealed class PatientDeviceHistoryTests : IDisposable
             return 0;
         });
 
-        await _history.ExplainWrittenAsync(CancellationToken.None);
+        await WriteAsync();
         (await LeftAsync()).Should().Equal(device.Id);
 
-        await _history.ExplainWrittenAsync(CancellationToken.None);
+        await WriteAsync();
         (await LeftAsync()).Should().BeEmpty();
+    }
+
+    /// <summary>Another writer can still have a device to store that shares records with the ones it stored.</summary>
+    [Fact]
+    public async Task AWriter_LeavesTheDevicesOfAnotherOneAlone()
+    {
+        var (own, others) = (await AddAsync(serial: "1"), await AddAsync(serial: "2"));
+
+        await _history.ExplainWrittenAsync([own.Id], CancellationToken.None);
+
+        GoneThrough().Should().Equal(own.Id);
+        (await LeftAsync()).Should().Equal(others.Id);
+    }
+
+    [Fact]
+    public async Task AWriterThatReadsOnlyTheLastDay_LeavesTheOlderRecordsToTheJob()
+    {
+        var device = await AddAsync();
+        _reader.ClampMemberHistory();
+
+        await WriteAsync();
+
+        GoneThrough().Should().Equal(device.Id);
+        (await LeftAsync()).Should().Equal(device.Id);
+    }
+
+    public static TheoryData<bool, bool> Clamps => new() { { false, false }, { false, true }, { true, false }, { true, true } };
+
+    /// <summary>What was inferred after the other writer had finished would otherwise stay for a device that no longer explains it.</summary>
+    [Theory]
+    [MemberData(nameof(Clamps))]
+    public async Task ADeviceThatAnotherWriterFinishedMeanwhile_IsGoneThroughAgain_AndADeletedOneForgotten(bool deleted, bool clamped)
+    {
+        var device = await AddAsync();
+        if (clamped)
+            _reader.ClampMemberHistory();
+        Matches(async read =>
+        {
+            _clock.Advance(TimeSpan.FromSeconds(1));
+            read.EndDate = new DateOnly(2026, 4, 1);
+            await _devices.UpdateAsync(read.Id, read, WriteOrigin.Live);
+            await _devices.MarkExplainedAsync((await _devices.GetUnexplainedAsync()).Single());
+            if (deleted)
+                await _devices.DeleteAsync(read.Id, WriteOrigin.Live);
+            return 0;
+        });
+
+        await WriteAsync();
+
+        (await LeftAsync()).Should().Equal(deleted ? [] : [device.Id]);
+        _inference.Invocations.Should().HaveCount(deleted ? 2 : 1);
+    }
+
+    [Fact]
+    public async Task ADeviceDeletedBeforeItsTurn_IsNotGoneThrough()
+    {
+        var (first, second) = (await AddAsync(serial: "1"), await AddAsync(serial: "2"));
+        Matches(async current =>
+        {
+            await _devices.DeleteAsync(current.Id == first.Id ? second.Id : first.Id, WriteOrigin.Live);
+            return 0;
+        });
+
+        await WriteAsync();
+
+        GoneThrough().Should().ContainSingle();
     }
 
     [Fact]
@@ -168,7 +240,7 @@ public sealed class PatientDeviceHistoryTests : IDisposable
             throw new OperationCanceledException(canceled.Token);
         });
 
-        var explain = () => _history.ExplainWrittenAsync(canceled.Token);
+        var explain = () => _history.ExplainWrittenAsync([device.Id], canceled.Token);
 
         await explain.Should().ThrowAsync<OperationCanceledException>();
         (await LeftAsync()).Should().Equal(device.Id);

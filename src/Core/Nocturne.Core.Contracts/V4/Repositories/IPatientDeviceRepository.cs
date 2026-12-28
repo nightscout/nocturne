@@ -12,14 +12,14 @@ namespace Nocturne.Core.Contracts.V4.Repositories;
 public interface IPatientDeviceRepository
 {
     /// <summary>
-    /// The on-request job that goes through the devices of <see cref="GetUnexplainedAsync"/>. Each write that adds one
-    /// to them requests it in its own transaction.
+    /// The on-request job that goes through the devices of <see cref="GetUnexplainedAsync"/>. Each write that lists one
+    /// there requests it in its own transaction.
     /// </summary>
     const string ExplainRequestedJob = "patient-device-history";
 
     /// <summary>
     /// How long after a write its devices are left to the writer, which goes through their history itself once all of
-    /// them are stored. From then on they are the job's, which is due at that time.
+    /// them are stored. From then on they are the job's.
     /// </summary>
     static readonly TimeSpan ExplainDelay = TimeSpan.FromMinutes(5);
 
@@ -62,10 +62,17 @@ public interface IPatientDeviceRepository
     Task<IReadOnlyList<UnexplainedDevice>> GetUnexplainedAsync(CancellationToken ct = default);
 
     /// <summary>
-    /// Takes <paramref name="device"/> out of <see cref="GetUnexplainedAsync"/>, unless it was changed again since it
-    /// was read from there.
+    /// Takes <paramref name="device"/> out of <see cref="GetUnexplainedAsync"/>, unless it was changed or deleted since
+    /// it was read from there.
     /// </summary>
-    Task MarkExplainedAsync(UnexplainedDevice device, CancellationToken ct = default);
+    /// <returns>Whether it was taken out.</returns>
+    Task<bool> MarkExplainedAsync(UnexplainedDevice device, CancellationToken ct = default);
+
+    /// <summary>
+    /// Lists the device in <see cref="GetUnexplainedAsync"/> again as if it was written now.
+    /// </summary>
+    /// <returns>False when there is no live device <paramref name="id"/>.</returns>
+    Task<bool> MarkUnexplainedAsync(Guid id, CancellationToken ct = default);
 
     /// <summary>
     /// The id this tenant stores the device under that a connector identifies as <paramref name="sourceId"/>,

@@ -47,7 +47,7 @@ public sealed class PatientDeviceRepositoryUnexplainedTests : IDisposable
     private async Task FinishAsync()
     {
         foreach (var device in await _repo.GetUnexplainedAsync())
-            await _repo.MarkExplainedAsync(device);
+            (await _repo.MarkExplainedAsync(device)).Should().BeTrue();
         (await _repo.GetUnexplainedAsync()).Should().BeEmpty();
     }
 
@@ -113,7 +113,7 @@ public sealed class PatientDeviceRepositoryUnexplainedTests : IDisposable
         device.SerialNumber = "SN-2";
         var edited = await _repo.UpdateAsync(device.Id, device, WriteOrigin.Live);
 
-        await _repo.MarkExplainedAsync(first);
+        (await _repo.MarkExplainedAsync(first)).Should().BeFalse();
         (await _repo.GetUnexplainedAsync()).Should().ContainSingle();
 
         await FinishAsync();
@@ -128,6 +128,33 @@ public sealed class PatientDeviceRepositoryUnexplainedTests : IDisposable
         await _repo.DeleteAsync(device.Id, WriteOrigin.Live);
 
         (await _repo.GetUnexplainedAsync()).Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_restored_device_is_listed(bool bulk)
+    {
+        var device = await AddFinishedAsync();
+        await _repo.DeleteAsync(device.Id, WriteOrigin.Live);
+        (await _repo.MarkUnexplainedAsync(device.Id)).Should().BeFalse("it is deleted");
+
+        if (bulk)
+            await _repo.BulkRestoreAsync([device.Id], WriteOrigin.Live);
+        else
+            await _repo.RestoreAsync(device.Id, WriteOrigin.Live);
+
+        (await _repo.GetUnexplainedAsync()).Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task A_finished_device_can_be_listed_again()
+    {
+        var device = await AddFinishedAsync();
+
+        (await _repo.MarkUnexplainedAsync(device.Id)).Should().BeTrue();
+
+        (await _repo.GetUnexplainedAsync()).Should().ContainSingle().Which.Since.Should().Be(_clock.GetUtcNow().UtcDateTime);
     }
 
     [Fact]

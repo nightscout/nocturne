@@ -295,15 +295,9 @@ public class JobLedgerRepository : IJobLedger
     /// ledger and requests nothing.
     /// </summary>
     public static Task RequestInTransactionAsync(NocturneDbContext db, string job, CancellationToken ct) =>
-        RequestInTransactionAsync(db, job, TimeSpan.Zero, ct);
-
-    /// <summary>
-    /// <see cref="RequestInTransactionAsync(NocturneDbContext, string, CancellationToken)"/> with the
-    /// <paramref name="after"/> of <see cref="RequestAsync(string, Guid?, TimeSpan, CancellationToken)"/>.
-    /// </summary>
-    public static Task RequestInTransactionAsync(NocturneDbContext db, string job, TimeSpan after, CancellationToken ct) =>
         db.Database.IsNpgsql()
-            ? db.Database.ExecuteSqlRawAsync(RequestSql, RequestParameters(job, db.TenantId, DateTimeOffset.UtcNow, after), ct)
+            ? db.Database.ExecuteSqlRawAsync(
+                RequestSql, RequestParameters(job, db.TenantId, DateTimeOffset.UtcNow, TimeSpan.Zero), ct)
             : Task.CompletedTask;
 
     private static NpgsqlParameter[] RequestParameters(string job, Guid? tenantId, DateTimeOffset now, TimeSpan after) =>

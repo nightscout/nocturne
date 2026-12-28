@@ -26,7 +26,7 @@ internal sealed class PatientDeviceHistoryJob : IScheduledJob
     public int MaxConcurrency => 1;
 
     public async Task<JobOutcome> RunAsync(JobRun run, CancellationToken ct) =>
-        await run.Services.GetRequiredService<IPatientDeviceHistory>().ExplainOverdueAsync(ct)
-            ? JobOutcome.Done
-            : JobOutcome.Resume(null, run.StartedAt + IPatientDeviceRepository.ExplainDelay);
+        await run.Services.GetRequiredService<IPatientDeviceHistory>().ExplainOverdueAsync(ct) is { } next
+            ? JobOutcome.Resume(null, next)
+            : JobOutcome.Done;
 }

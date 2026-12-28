@@ -116,7 +116,7 @@ internal sealed class DevicePublisher : ConnectorPublisherBase, IDevicePublisher
                                 device.Id, WithStoredValues(device, existing), origin, cancellationToken));
                 }
 
-                await _patientDeviceHistory.ExplainWrittenAsync(cancellationToken);
+                await _patientDeviceHistory.ExplainWrittenAsync([.. list.Select(device => device.Id)], cancellationToken);
             }
 
             Logger.LogSkippedDeleted(nameof(PatientDevice), skippedDeleted);
@@ -181,7 +181,7 @@ internal sealed class DevicePublisher : ConnectorPublisherBase, IDevicePublisher
                 // After the updates above, which write the rank a copy was sent with.
                 await _primaryCgm.KeepFirstAsync(WriteOrigin.Backfill, cancellationToken);
 
-                await _patientDeviceHistory.ExplainWrittenAsync(cancellationToken);
+                await _patientDeviceHistory.ExplainWrittenAsync([.. mirrored.Written.Select(copy => copy.Id)], cancellationToken);
                 return mirrored.Rows;
             }
         }

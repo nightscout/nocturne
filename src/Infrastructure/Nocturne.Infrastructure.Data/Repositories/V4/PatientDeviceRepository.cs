@@ -289,16 +289,34 @@ public class PatientDeviceRepository : IPatientDeviceRepository
     }
 
     /// <inheritdoc />
-    public async Task MarkExplainedAsync(UnexplainedDevice device, CancellationToken ct = default)
+    public async Task<bool> MarkExplainedAsync(UnexplainedDevice device, CancellationToken ct = default)
     {
         await using var ctx = await _contextFactory.CreateAsync(ct);
-        await ctx.PatientDevices
+        return await ctx.PatientDevices
             .Where(e => e.Id == device.Device.Id && e.UnexplainedSince == device.Since)
-            .ExecuteUpdateAsync(u => u.SetProperty(e => e.UnexplainedSince, (DateTime?)null), ct);
+            .ExecuteUpdateAsync(u => u.SetProperty(e => e.UnexplainedSince, (DateTime?)null), ct) > 0;
+    }
+
+    /// <inheritdoc />
+    public async Task<bool> MarkUnexplainedAsync(Guid id, CancellationToken ct = default)
+    {
+        await using var ctx = await _contextFactory.CreateAsync(ct);
+        return await ctx.ExecuteInTransactionAsync(token => ListUnexplainedAsync(ctx, [id], token), ct: ct) > 0;
+    }
+
+    private async Task<int> ListUnexplainedAsync(NocturneDbContext ctx, IReadOnlyCollection<Guid> ids, CancellationToken ct)
+    {
+        var since = _time.GetUtcNow().UtcDateTime;
+        var listed = await ctx.PatientDevices
+            .Where(e => ids.Contains(e.Id))
+            .ExecuteUpdateAsync(u => u.SetProperty(e => e.UnexplainedSince, since), ct);
+        if (listed > 0)
+            await RequestExplainAsync(ctx, ct);
+        return listed;
     }
 
     private static Task RequestExplainAsync(NocturneDbContext ctx, CancellationToken ct) =>
-        JobLedgerRepository.RequestInTransactionAsync(ctx, IPatientDeviceRepository.ExplainRequestedJob, IPatientDeviceRepository.ExplainDelay, ct);
+        JobLedgerRepository.RequestInTransactionAsync(ctx, IPatientDeviceRepository.ExplainRequestedJob, ct);
 
     private static bool IsSameHardware(PatientDevice stored, PatientDevice sent) =>
         (stored.DeviceCategory, stored.Manufacturer, stored.Model, stored.SerialNumber)
@@ -414,6 +432,7 @@ public class PatientDeviceRepository : IPatientDeviceRepository
             if (IsCgm(restored.DeviceCategory))
                 // Stryker disable once Statement,Boolean : the request is a no-op off PostgreSQL, so no SQLite unit test can tell it apart; the PostgreSQL integration tests pin the job it names
                 await GlucoseStreamFlags.RequestHistoryAsync(ctx, stamp: true, token);
+            await ListUnexplainedAsync(ctx, [id], token);
             return PatientDeviceMapper.ToDomainModel(restored);
         }, ct: ct);
     }
@@ -428,6 +447,7 @@ public class PatientDeviceRepository : IPatientDeviceRepository
             if (restored.Restored.Any(d => IsCgm(d.DeviceCategory)))
                 // Stryker disable once Statement,Boolean : the request is a no-op off PostgreSQL, so no SQLite unit test can tell it apart; the PostgreSQL integration tests pin the job it names
                 await GlucoseStreamFlags.RequestHistoryAsync(ctx, stamp: true, token);
+            await ListUnexplainedAsync(ctx, [.. restored.Restored.Select(d => d.Id)], token);
             return restored.Map(PatientDeviceMapper.ToDomainModel);
         }, ct: ct);
     }
@@ -441,10 +461,11 @@ public class PatientDeviceRepository : IPatientDeviceRepository
             ? ctx.ExecuteInTransactionAsync(async token =>
             {
                 await ctx.SaveChangesAsync(token);
-                // Stryker disable once Statement,Boolean : the request is a no-op off PostgreSQL, so no SQLite unit test can tell it apart; the PostgreSQL integration tests pin the job it names
                 if (reranked)
+                    // Stryker disable once Statement,Boolean : the request is a no-op off PostgreSQL, so no SQLite unit test can tell it apart; the PostgreSQL integration tests pin the job it names
                     await GlucoseStreamFlags.RequestHistoryAsync(ctx, stamp: true, token);
                 if (unexplained)
+                    // Stryker disable once Statement,Boolean : the request is a no-op off PostgreSQL, so no SQLite unit test can tell it apart; the PostgreSQL integration tests pin the job it names
                     await RequestExplainAsync(ctx, token);
             }, ct)
             : ctx.SaveChangesAsync(ct);

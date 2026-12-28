@@ -70,7 +70,7 @@ public sealed class MirroredPatientRowsPublishTests(MirroredPatientRowsPublishTe
         return new DevicePublisher(
             Mock.Of<IDeviceStatusService>(), Mock.Of<IDeviceEventRepository>(), Mock.Of<IPatientDeviceStamper>(),
             new PatientDeviceHistory(
-                _deviceService.Object, Devices(tenant), _reattribution.Object, _inference.Object, accessor, _clock, NullLogger<PatientDeviceHistory>.Instance),
+                _deviceService.Object, Devices(tenant), _reattribution.Object, _inference.Object, accessor, new CategoryReadContext(), _clock, NullLogger<PatientDeviceHistory>.Instance),
             _primaryCgm.Object,
             new AuditContext(), Mock.Of<IApsSnapshotRepository>(),
             Devices(tenant),

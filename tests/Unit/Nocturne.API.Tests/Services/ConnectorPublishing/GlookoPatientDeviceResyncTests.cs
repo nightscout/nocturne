@@ -184,8 +184,9 @@ public sealed class GlookoPatientDeviceResyncTests : IDisposable
     {
         List<List<Guid>> asked = [];
         _history
-            .Setup(h => h.ExplainWrittenAsync(It.IsAny<CancellationToken>()))
-            .Returns(async () => asked.Add([.. (await _devices.GetUnexplainedAsync()).Select(device => device.Device.Id)]));
+            .Setup(h => h.ExplainWrittenAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .Returns(async (IReadOnlyCollection<Guid> written, CancellationToken _) => asked.Add(
+                [.. (await _devices.GetUnexplainedAsync()).Select(device => device.Device.Id).Where(written.Contains)]));
         return asked;
     }
 
