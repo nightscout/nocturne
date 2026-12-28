@@ -45,7 +45,10 @@ describe("TreatmentInspectionDialog for one entry", () => {
   });
 
   it.each<[string, EntryRecord]>([
-    ["a bolus that names it", { kind: "bolus", data: { insulin: 4, bolusCalculationId: "own" } }],
+    [
+      "a bolus that names it",
+      { kind: "bolus", data: { insulin: 4, bolusCalculationId: "own", correlationId: "other" } },
+    ],
     ["carbs of its group", { kind: "carbs", data: { carbs: 45, correlationId: "meal" } }],
   ])("has the calculation of %s, not a later one near it", async (_, entry) => {
     const other = { id: "other", correlationId: "other", insulinProgrammed: 5 };

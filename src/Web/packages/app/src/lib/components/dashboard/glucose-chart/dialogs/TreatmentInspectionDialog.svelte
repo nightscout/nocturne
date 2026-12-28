@@ -168,13 +168,11 @@
 
   /** Whether a calculation was made for the entry shown: one near its time can be for another dose. */
   function isOfEntry(calculation: BolusCalculation, of: EntryRecord): boolean {
+    if (of.kind === "bolus" && of.data.bolusCalculationId) {
+      return calculation.id === of.data.bolusCalculationId;
+    }
     const { correlationId } = of.data;
-    if (correlationId && calculation.correlationId === correlationId) return true;
-    return (
-      of.kind === "bolus" &&
-      of.data.bolusCalculationId != null &&
-      calculation.id === of.data.bolusCalculationId
-    );
+    return !!correlationId && calculation.correlationId === correlationId;
   }
 
   // Fetch the bolus calculation behind the treatment on open
