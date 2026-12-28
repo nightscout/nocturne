@@ -262,6 +262,29 @@ public class GoalRepositoryTests
         (await theirGoals.GetAllAsync(CancellationToken.None)).Select(g => g.Id).Should().Equal(theirProposal.Id);
     }
 
+    [Fact]
+    public async Task A_member_has_a_bounded_number_of_open_proposals_and_an_owners_answer_makes_room()
+    {
+        var (tenant, owner, member) = await SeedAsync();
+        await using var provider = BuildProvider();
+        await using var scope = provider.CreateAsyncScope();
+        var goals = NewRepository(scope.ServiceProvider, tenant);
+        Task<GoalWrite> ProposeAsync() => goals.CreateAsync(Draft("cv", 36), member, byOwner: false, Now, CancellationToken.None);
+
+        var proposals = new List<GoalWrite>();
+        for (var i = 0; i < GoalLimits.MaxOpenProposals; i++)
+            proposals.Add(await ProposeAsync());
+
+        proposals.Should().OnlyContain(p => p.Change == GoalChange.Changed);
+        (await ProposeAsync()).Change.Should().Be(GoalChange.TooManyProposals);
+        (await goals.CreateAsync(Draft(TimeInRange, 70), owner, byOwner: true, Now, CancellationToken.None))
+            .Change.Should().Be(GoalChange.Changed);
+
+        await goals.DeclineAsync(proposals[0].Goal!.Id, owner, Now, CancellationToken.None);
+
+        (await ProposeAsync()).Change.Should().Be(GoalChange.Changed);
+    }
+
     // ---- helpers ----
 
     private static GoalDraft Draft(string field, double value, Guid? previous = null) =>

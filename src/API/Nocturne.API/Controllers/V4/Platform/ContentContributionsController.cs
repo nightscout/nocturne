@@ -2,6 +2,7 @@ using System.Text.Json;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
+using Nocturne.API.Authorization;
 using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Extensions;
 using Nocturne.API.Services;
@@ -24,8 +25,13 @@ public class ContentContributionsController(
     internal const int MaxContentBytes = 512 * 1024;
     internal const int MaxTitleLength = 200;
 
+    /// <summary>A page of <see cref="MaxContentBytes"/> whose every character JSON escapes, and the other fields.</summary>
+    private const int MaxBodyBytes = 6 * MaxContentBytes + 64 * 1024;
+
     [HttpPost("contributions")]
+    [DenyDemoSubject]
     [EnableRateLimiting(ServiceRegistrationExtensions.ContributionsRateLimitPolicy)]
+    [RequestSizeLimit(MaxBodyBytes)]
     [ProducesResponseType(typeof(ContentContributionResponse), StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status502BadGateway)]
@@ -50,6 +56,7 @@ public class ContentContributionsController(
     [HttpPost("relay")]
     [AllowAnonymous]
     [EnableRateLimiting(ServiceRegistrationExtensions.ContributionsRateLimitPolicy)]
+    [RequestSizeLimit(MaxBodyBytes)]
     [ApiExplorerSettings(IgnoreApi = true)]
     public async Task<ActionResult<ContentContributionResponse>> AcceptRelayedContribution(
         [FromBody] ContentContributionRequest request, CancellationToken ct)
@@ -105,6 +112,9 @@ public class ContentContributionsController(
         if (string.IsNullOrWhiteSpace(request.Content)
             || System.Text.Encoding.UTF8.GetByteCount(request.Content) > MaxContentBytes)
             return this.BadRequestProblem("Content is required and must be under 512 KB");
+
+        if (ContributedPageRules.Check(request.Content) is { } refusal)
+            return this.BadRequestProblem(refusal);
 
         if (string.IsNullOrWhiteSpace(request.Title)
             || request.Title.Length > MaxTitleLength

@@ -209,11 +209,15 @@ public class OAuthGrantRepositoryTests : IDisposable
             _client, _member, OAuthGrantTypes.App, [Scope.GlucoseRead], null, null, null, null,
             LimitTo24Hours: false, ApprovedByDeviceCode: true)));
 
+        (await Grants().FindRedeemableGuestAsync("code", Now, CancellationToken.None))!.Id.Should().Be(guest);
+        (await Grants().FindRedeemableGuestAsync("code", Now.AddHours(48), CancellationToken.None)).Should().BeNull();
+
         var activated = await Grants().ActivateGuestAsync("code", Now, new GrantPresentation("ip", "ua"), CancellationToken.None);
         activated!.Id.Should().Be(guest);
         activated.ActivatedAt.Should().Be(Now);
         activated.CreatedBySubjectId.Should().Be(_stranger);
         (await Grants().ActivateGuestAsync("code", Now, new GrantPresentation("ip", "ua"), CancellationToken.None)).Should().BeNull();
+        (await Grants().FindRedeemableGuestAsync("code", Now, CancellationToken.None)).Should().BeNull();
         (await GetAsync(guest)).ActivatedIp.Should().Be("ip");
         app.Client!.ClientId.Should().Be("app", "a read by id carries the client");
 
