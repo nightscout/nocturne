@@ -256,11 +256,13 @@ Exactly three kinds are containers: `composite` (N children), `not` (1 child),
 
 A container always has its children: one without them cannot be evaluated (§1.4).
 
-### 2.2 Leaf IDs
+### 2.2 Leaf IDs and node IDs
 
 Pre-order depth-first, left-to-right. Containers are unwrapped (never receive IDs);
 every non-container node gets the next sequential ID starting at 0. ID space is
 per-rule-tree per call.
+
+A **node ID** counts every node in the same order, containers included, so the root is 0.
 
 ### 2.3 Condition paths
 
@@ -344,7 +346,8 @@ would differ between that leaf true and false.
 The replay path additionally force-evaluates **every leaf in isolation** to build the per-leaf
 transition log; leaves are evaluated with the **rule-root context path**, not their tree path (irrelevant for stateless leaves;
 containers are never force-evaluated). A leaf evaluation that throws is recorded `false`. A
-leaf that turns unknown, or known again, is a transition in the log.
+leaf that turns unknown, or known again, is a transition in the log. On request replay also logs
+the truth of **every node** as the root evaluation itself read it, by node ID (§2.2).
 
 ---
 
@@ -1837,10 +1840,19 @@ leaves the excursion open, and an evaluation reads only rules that are on. The b
 (`CloseDisabledRulesAsync`, every 30 s) closes each excursion that a rule that is off still holds,
 with the same reason (`rule_disabled`), and then releases what it silenced (§6.5.6). The close of a rule that
 was turned off (`CloseDisabledAsync`) is written only while the rule, read under its transition
-lock, is still off: a rule turned on again before it keeps its excursion. A delete removes the excursion with
-the rule, so the excursion of a rule that is deleted is closed first, whether the rule is on or off. When
+lock, is still off: a rule turned on again before it keeps its excursion. When
 another process moves the rule between active and hysteresis as it is closed, the close is decided again.
-An excursion that opens between that close and the delete is still removed without a close.
+
+A delete removes the excursion with the rule, so the excursion of a rule that is deleted is closed
+first, whether the rule is on or off. The delete then takes the rule's transition lock, holds it to
+its commit and reads the excursions again. While one is open, or its close is not finished, it lets
+the lock go and closes again; after five closes it fails and the rule stays. While an alert is being
+sent it waits, for at most 5 seconds, so that the send finds the excursion ended and tells the
+clients. A send that is still running then is not told that its alert ended, also
+when its alert opened late in the 5 seconds. An open excursion that is not the
+active one of the rule's tracker state is resolved too, since no close of the rule ends it. An
+evaluation that waited for the lock finds no rule and opens nothing. A notice about the rule (§1.4)
+is resolved with the close; one that is recorded after it goes with the rule.
 
 ### 6.3 Re-arm after auto-resolve
 
@@ -2881,17 +2893,20 @@ after the last tick, is an error (`StepLimit`), not a result cut short.
   `condition_params` is not a payload, is **skipped**: no leaf log, no tracker call. Its
   `alert_state` children never see it fire. The leaf log force-evaluates every leaf alone at the
   root path and records each leaf's first observation and every flip, unknown included
-  (`LeafTransitionPoint(atMs, value)`, unix ms, with `unknown` beside `value`).
+  (`at_ms`, unix ms, and `value`, with `unknown` beside it). The node log records every node in the
+  same way, from the evaluation of the root. So a `sustained` turns true at the evaluation that
+  found its time complete, never between two evaluations.
 - **Events** are the tracker's transitions: `opened` is `superseded` when it was silent (§6.5.6),
   else `suppressed_by_dnd` when the host named the rule for the latest tick, else `fired`; each opening carries its evaluation's `met_by` (§3) when it has one; `hysteresis_started`; `hysteresis_resumed`; a close by
   hysteresis is `closed`; a close by auto-resolve is `auto_resolved`. `continues` and `none` are
   no event.
 - **Output**: the evaluation order; events by instant then evaluation order; the leaf log per
-  rule in evaluation order; and, on request, every evaluation instant with each rule evaluated
+  rule in evaluation order; on request, the node log per rule in the same order; and, on request, every evaluation instant with each rule evaluated
   there: its `met` (with `unknown` beside it when unknown) and `firing`, whether an excursion is
   open after it, or `skipped` on a tick. The backend's API keeps each opening, `closed` and
   `auto_resolved`, so it reports one opening and at most one close per excursion, and gives each
-  opening the instant of its close.
+  opening the instant of its close. It sends the node log (`TruthsByRule`), not the leaf log, so no
+  reader works out a container's truth itself.
 
 **Host side** (`AlertReplayService`; out of the driver's scope):
 
@@ -2908,7 +2923,9 @@ after the last tick, is an error (`StepLimit`), not a result cut short.
 - Do Not Disturb: for each tick, the rules an excursion opening on it, or on a step before the
   next tick, is recorded for as suppressed (the gate live delivery applies on open,
   receipt-gated to the tick).
-- Fact timelines, and mapping the driver's output to the API's events and leaf log.
+- Fact timelines, and mapping the driver's output to the API's events and node log.
+- The rules a caller excludes are left out of the rule set, as a rule that is off is live: such a rule
+  never fires, silences none (§6.5.6), and an `alert_state` leaf over it reads that no alert is open.
 - A dry-run rule (the editor's unsaved rule) carries its own `OnUnknown` and
   `glucose_freshness_minutes`; without one it takes the stored rule's when it names one, else
   `hold` and the 12-minute default, so it replays as the live engine evaluates.

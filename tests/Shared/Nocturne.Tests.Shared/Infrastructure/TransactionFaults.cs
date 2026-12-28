@@ -82,6 +82,10 @@ public sealed class RecordedIsolationLevels : DbTransactionInterceptor
 
 public static class TransactionFaultOptions
 {
+    /// <summary>Lets one commit land and then throws <see cref="IOException"/>, which no strategy retries.</summary>
+    public static FirstTransactionFault LandedCommitThrows() =>
+        new(TransactionFault.AfterCommit, () => throw new IOException("The connection was lost after the commit."));
+
     /// <summary>
     /// SQLite options on <paramref name="connection"/> whose execution strategy retries
     /// <paramref name="fault"/>, fired once across every context built from them, with

@@ -61,12 +61,12 @@ public sealed class GlookoPatientDeviceTenantsPostgresTests(GlookoPatientDeviceT
     private PatientDeviceRepository Devices(Guid tenant) =>
         new(Context(tenant).AsFactory(), NullLogger<PatientDeviceRepository>.Instance, TimeProvider.System);
 
-    private async Task SyncAsync(Guid tenant)
+    private async Task SyncAsync(Guid tenant, IPatientDeviceHistory? history = null, params PatientDevice[] sent)
     {
         var publisher = new DevicePublisher(
             Mock.Of<IDeviceStatusService>(),
             Mock.Of<IDeviceEventRepository>(),
-            Mock.Of<IPatientDeviceStamper>(), Mock.Of<IPatientDeviceHistory>(), Mock.Of<IPrimaryCgm>(),
+            Mock.Of<IPatientDeviceStamper>(), history ?? Mock.Of<IPatientDeviceHistory>(), Mock.Of<IPrimaryCgm>(),
             new AuditContext(),
             Mock.Of<IApsSnapshotRepository>(),
             Devices(tenant),
@@ -78,7 +78,7 @@ public sealed class GlookoPatientDeviceTenantsPostgresTests(GlookoPatientDeviceT
             new SettableTenantAccessor(),
             Mock.Of<IDocumentProcessingService>(),
             NullLogger<DevicePublisher>.Instance);
-        (await publisher.PublishPatientDevicesAsync([Sent()], DataSources.GlookoConnector, WriteOrigin.Live)).Should().BeTrue();
+        (await publisher.PublishPatientDevicesAsync(sent is [] ? [Sent()] : sent, DataSources.GlookoConnector, WriteOrigin.Live)).Should().BeTrue();
     }
 
     private async Task<List<Guid>> StoredIdsAsync(Guid tenant)
@@ -113,6 +113,24 @@ public sealed class GlookoPatientDeviceTenantsPostgresTests(GlookoPatientDeviceT
 
         (await StoredIdsAsync(first)).Should().Equal(Sent().Id);
         (await StoredIdsAsync(second)).Should().ContainSingle().Which.Should().NotBe(Sent().Id);
+    }
+
+    [Fact]
+    public async Task A_device_the_store_refuses_is_given_no_records_and_the_one_after_it_is_given_its_own()
+    {
+        var tenant = await SeedTenantAsync();
+        var refused = new PatientDevice
+        {
+            Id = Guid.CreateVersion7(), DeviceCategory = DeviceCategory.CGM, Manufacturer = "Dexcom", Model = "G7",
+            SerialNumber = new string('x', 257),
+        };
+        var history = new Mock<IPatientDeviceHistory>();
+
+        await SyncAsync(tenant, history.Object, refused, Sent());
+
+        var stored = (await StoredIdsAsync(tenant)).Should().ContainSingle().Subject;
+        history.Verify(h => h.ExplainAsync(null, It.Is<PatientDevice>(d => d.Id == stored), It.IsAny<CancellationToken>()), Times.Once);
+        history.VerifyNoOtherCalls();
     }
 
     [Fact]

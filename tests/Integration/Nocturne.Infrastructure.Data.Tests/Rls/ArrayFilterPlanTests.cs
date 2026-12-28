@@ -948,9 +948,11 @@ public class ArrayFilterPlanTests(SourceDeletePlanTests.NeverAnalysedDatabase db
     }
 
     [Theory]
-    [InlineData(ArrayFilterPlans.HashedArrayLength, true)]
-    [InlineData(ArrayFilterPlans.HashedArrayLength - 1, false)]
-    public async Task DeletingTheAbsentSpansOfASource_PlansForAHashedArrayOfKeptIds(int kept, bool planned)
+    [InlineData(ArrayFilterPlans.HashedArrayLength, true, true)]
+    [InlineData(ArrayFilterPlans.HashedArrayLength, false, true)]
+    [InlineData(ArrayFilterPlans.HashedArrayLength - 1, true, false)]
+    [InlineData(ArrayFilterPlans.HashedArrayLength - 1, false, false)]
+    public async Task DeletingTheAbsentSpansOfASource_PlansForAHashedArrayOfKeptIds(int kept, bool recent, bool planned)
     {
         var tenant = Guid.NewGuid();
         await NpgsqlTestCommands.SeedTenantAsync(db.MigratorConnectionString, tenant);
@@ -966,7 +968,8 @@ public class ArrayFilterPlanTests(SourceDeletePlanTests.NeverAnalysedDatabase db
             NullLogger<TempBasalRepository>.Instance);
 
         (await repository.SoftDeleteAbsentBySourceAndDateRangeAsync(
-            "source-a", start, start.AddDays(1), Enumerable.Range(0, kept).Select(i => $"span-{i}").ToHashSet())).Should().Be(1);
+            "source-a", start, start.AddDays(1), Enumerable.Range(0, kept).Select(i => $"span-{i}").ToHashSet(),
+            nameFrom: recent ? start : start.AddDays(2), WriteOrigin.Live)).Should().Be(1);
 
         (await ctx.TempBasals.AsNoTracking().Select(t => t.LegacyId).ToListAsync())
             .Should().BeEquivalentTo(Enumerable.Range(0, kept).Select(i => $"span-{i}"));

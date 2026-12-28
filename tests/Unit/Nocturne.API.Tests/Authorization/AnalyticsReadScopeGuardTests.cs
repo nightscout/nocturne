@@ -936,7 +936,7 @@ public partial class AnalyticsReadScopeGuardTests
         var service = new Mock<IWidgetSummaryService>();
         service
             .Setup(s => s.GetSummaryAsync(
-                It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<SummaryAlarmViewer?>(), It.IsAny<CancellationToken>()))
+                It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<SummaryAlarmViewer?>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(Summary());
 
         var context = ContextWith(Granted(Scope.TreatmentsRead));
@@ -974,7 +974,7 @@ public partial class AnalyticsReadScopeGuardTests
         var service = new Mock<IWidgetSummaryService>();
         service
             .Setup(s => s.GetSummaryAsync(
-                It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<SummaryAlarmViewer?>(), It.IsAny<CancellationToken>()))
+                It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<SummaryAlarmViewer?>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(Summary());
 
         var context = ContextWith(Granted(Scope.GlucoseRead));

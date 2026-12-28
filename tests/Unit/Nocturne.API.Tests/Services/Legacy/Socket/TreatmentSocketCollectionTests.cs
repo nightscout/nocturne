@@ -55,6 +55,9 @@ public class TreatmentSocketCollectionTests
                 return moved;
             });
 
+        _treatments
+            .Setup(t => t.GetCurrentTreatmentIdAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((string id, CancellationToken _) => id);
         _collection = new TreatmentSocketCollection(
             _treatments.Object,
             new DocumentProcessingService(TimeProvider.System, NullLogger<DocumentProcessingService>.Instance),
@@ -522,8 +525,9 @@ public class TreatmentSocketCollectionTests
 
         (await Change(stored, """{"notes":"after"}""")).Should().BeTrue();
 
-        _saved.Should().BeEquivalentTo(before, options => options.Excluding(t => t.Notes));
+        _saved.Should().BeEquivalentTo(before, options => options.Excluding(t => t.Notes).Excluding(t => t.IsSentAsChange));
         _saved!.Notes.Should().Be("after");
+        _saved.IsSentAsChange.Should().BeTrue();
     }
 
     [Theory]
@@ -535,7 +539,7 @@ public class TreatmentSocketCollectionTests
 
         (await Change(stored, "{}", "notes")).Should().BeTrue();
 
-        _saved.Should().BeEquivalentTo(before, options => options.Excluding(t => t.Notes));
+        _saved.Should().BeEquivalentTo(before, options => options.Excluding(t => t.Notes).Excluding(t => t.IsSentAsChange));
         _saved!.Notes.Should().BeNull();
     }
 
@@ -610,7 +614,8 @@ public class TreatmentSocketCollectionTests
             .Setup(t => t.GetWholeTreatmentToEditAsync(stored.Id!, It.IsAny<CancellationToken>()))
             .ReturnsAsync(stored);
         var service = new LegacySocketWriteService(
-            [_collection], new FakeTimeProvider(), NullLogger<LegacySocketWriteService>.Instance);
+            [_collection], new DocumentProcessingService(TimeProvider.System, NullLogger<DocumentProcessingService>.Instance),
+            new FakeTimeProvider(), NullLogger<LegacySocketWriteService>.Instance);
 
         var answer = await service.HandleAsync(
             socketEvent,
@@ -647,7 +652,8 @@ public class TreatmentSocketCollectionTests
             .ReturnsAsync(read)
             .ReturnsAsync(changedSince);
         var service = new LegacySocketWriteService(
-            [_collection], new FakeTimeProvider(), NullLogger<LegacySocketWriteService>.Instance);
+            [_collection], new DocumentProcessingService(TimeProvider.System, NullLogger<DocumentProcessingService>.Instance),
+            new FakeTimeProvider(), NullLogger<LegacySocketWriteService>.Instance);
 
         var answer = await service.HandleAsync(
             LegacySocketEvent.DbUpdate,

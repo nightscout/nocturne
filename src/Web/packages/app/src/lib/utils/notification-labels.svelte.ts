@@ -38,6 +38,9 @@ const labelTexts = (): Record<NotificationLabel, string> => ({
   [NotificationLabel.MyLifeCloudEnding]: "mylife Cloud ends",
   [NotificationLabel.MyLifeCloudEndingSubtitle]:
     "The end date is December 31, 2026 in Australia and Canada, and soon in other countries. Open the mylife connector to copy your older history while mylife Cloud answers. The page also tells you how to get new data through Glooko.",
+  [NotificationLabel.FingerSticksOnly]: "Glucose alerts need a sensor",
+  [NotificationLabel.FingerSticksOnlySubtitle]:
+    "Nocturne gets finger sticks from Tidepool, but no sensor readings. Glucose alerts and time in range use only sensor readings, so they do not work without a sensor. Nocturne shows your finger sticks as BG checks.",
   [NotificationLabel.OpenAlerts]: "Open alerts",
   [NotificationLabel.AlertUnevaluableSubtitle]:
     "This rule cannot run as set, so it sends no alerts.",

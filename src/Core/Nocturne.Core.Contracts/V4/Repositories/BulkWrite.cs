@@ -82,7 +82,14 @@ public sealed class BulkWrite<TRecord>(IReadOnlyList<TRecord> written, int skipp
 /// <param name="Index">Its zero-based position in the submitted batch.</param>
 /// <param name="Record">The record as submitted.</param>
 /// <param name="Reason">Why it cannot be stored, fit to show the client.</param>
-public sealed record BulkWriteRejection<TRecord>(int Index, TRecord Record, string Reason);
+public sealed record BulkWriteRejection<TRecord>(int Index, TRecord Record, string Reason)
+{
+    /// <summary>
+    /// What a change to the stored <see cref="Record"/> lost, or null for a record sent whole. The change does not repeat
+    /// what an earlier write of the record lost, so it is no resend of that.
+    /// </summary>
+    public string? Change { get; init; }
+}
 
 /// <summary>Builds a <see cref="BulkWrite{TRecord}"/> from a collection expression.</summary>
 public static class BulkWrite

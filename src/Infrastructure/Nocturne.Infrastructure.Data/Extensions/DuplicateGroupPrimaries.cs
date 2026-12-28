@@ -3,6 +3,7 @@ using System.Runtime.CompilerServices;
 using Microsoft.EntityFrameworkCore;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Entities;
+using Nocturne.Infrastructure.Data.Repositories.V4;
 using Nocturne.Infrastructure.Data.Services.Deduplication;
 
 namespace Nocturne.Infrastructure.Data.Extensions;
@@ -153,6 +154,7 @@ internal static class DuplicateGroupPrimaries
             return [];
 
         await LockGroupsAsync(ctx, recordType, canonicals, ct);
+        await StayedCopies.KeepAsync(ctx, recordType, recordIds, ct);
         await ctx.LinkedRecords
             .Where(lr => lr.RecordType == key && recordIds.Contains(lr.RecordId))
             .ExecuteDeleteAsync(ct);
@@ -226,6 +228,31 @@ internal static class DuplicateGroupPrimaries
         }
 
         return reidentified;
+    }
+
+    /// <summary>
+    /// The duplicate groups <paramref name="recordIds"/> are linked into that have a live primary, as v1 and v3 serve them.
+    /// Read with the history clamp lifted, as <see cref="ReidentifiedAsync"/> is.
+    /// </summary>
+    internal static async Task<IReadOnlyList<GroupRows>> ServedGroupsAsync(
+        NocturneDbContext ctx, RecordType recordType, Guid[] recordIds, CancellationToken ct)
+    {
+        var links = await GroupLinksAsync(ctx, recordType, recordIds, ct);
+        if (links.Count == 0)
+            return [];
+
+        Guid[] members = [.. links.Select(l => l.RecordId).Distinct()];
+        var arrivals = await ctx.WriteWithHistoryClampLiftedAsync(token => Table(recordType).ArrivalsAsync(ctx, members, token), ct);
+        var groups = new List<GroupRows>();
+        foreach (var group in links.GroupBy(l => l.CanonicalId))
+        {
+            var live = group.Where(l => arrivals.TryGetValue(l.RecordId, out var arrival) && arrival.Live).ToList();
+            if (live.Where(l => l.IsPrimary).Select(l => (Guid?)l.RecordId).FirstOrDefault() is { } primary
+                && DuplicateGroupServing.IdentityOf(live.Select(l => (l.RecordId, arrivals[l.RecordId].Arrived, l.IsPrimary))) is { } identity)
+                groups.Add(new GroupRows(primary, identity, [.. live.Select(l => l.RecordId)]));
+        }
+
+        return groups;
     }
 
     /// <summary>The groups of <paramref name="canonicals"/> whose primary one of <paramref name="recordIds"/> outranks.</summary>

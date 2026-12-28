@@ -259,6 +259,33 @@ public class NocturneRemoteFollowsDeletesTests
         mirror.Log.Should().NotContain($"publish {shown}").And.Contain($"publish {other}");
     }
 
+    /// <summary>
+    /// The marks of the doses and notes do not name every edit, so a crawl that reads such a record again would write over one. Its
+    /// temp basal is still at the remote, so the sweep of the page does not take it.
+    /// </summary>
+    [Theory]
+    [InlineData(SyncDataType.Glucose, NocturneRemoteConstants.SensorGlucose, false)]
+    [InlineData(SyncDataType.TempBasals, NocturneRemoteConstants.TempBasals, true)]
+    [InlineData(SyncDataType.BasalInjections, NocturneRemoteConstants.BasalInjections, true)]
+    [InlineData(SyncDataType.Notes, NocturneRemoteConstants.Notes, true)]
+    [InlineData(SyncDataType.Boluses, NocturneRemoteConstants.Boluses, false)]
+    public async Task ACrawlOfAnOldRange_LeavesWholeWhatAPersonEdited_WhereTheMarksCanLackAnEdit(
+        SyncDataType type, string endpoint, bool leftWhole)
+    {
+        var mirror = new Mirror(endpoint);
+        var untouched = mirror.Both(Now.AddDays(-100).AddHours(-1));
+        var edited = mirror.OnlyThere(Now.AddDays(-100));
+        mirror.OnlyHere(Now.AddDays(-100), edited: true, id: edited);
+        var last = mirror.Both(Now.AddDays(-100).AddHours(1));
+
+        (await mirror.SyncAsync(type, new SyncRequest { From = Now.AddDays(-101), To = Now.AddDays(-99) })).Success.Should().BeTrue();
+
+        mirror.Log.Should().Contain($"publish {untouched}").And.Contain($"publish {last}");
+        mirror.Log.Contains($"publish {edited}").Should().Be(!leftWhole);
+        if (type == SyncDataType.TempBasals)
+            mirror.KeptFromTheSweep.Should().Contain(edited);
+    }
+
     /// <summary>A record a person edited here that the remote lists elsewhere, such as on the next page, has no replacement.</summary>
     [Fact]
     public async Task ADoseAtTheTimeOfAnEditedOneTheRemoteStillLists_IsStored()
@@ -392,6 +419,89 @@ public class NocturneRemoteFollowsDeletesTests
         mirror.Time.Advance(TimeSpan.FromHours(1));
         await mirror.SyncAsync(SyncDataType.CarbIntake);
         mirror.Log.Should().ContainInOrder($"delete {old}", $"publish {replacement}");
+    }
+
+    /// <summary>
+    /// The remote shows another source's copy at the time a dose had before a person moved it here by hours, and both would
+    /// count. A new dose at the time it was moved to is another one.
+    /// </summary>
+    [Fact]
+    public async Task TheCopyShownOfADoseAPersonMovedFarHere_IsNotStored()
+    {
+        var mirror = new Mirror(Boluses);
+        mirror.Both(Now.AddHours(-20));
+        var moved = mirror.Hidden(Now.AddHours(-8));
+        mirror.MovedHere(moved, from: Now.AddHours(-8), to: Now.AddHours(-3));
+        mirror.Both(Now.AddMinutes(-3));
+
+        await mirror.SyncAsync(SyncDataType.Boluses);
+        mirror.Remote.Lookups.Should().BeEmpty();
+
+        var copy = mirror.OnlyThere(Now.AddHours(-8).AddMinutes(1));
+        var other = mirror.OnlyThere(Now.AddHours(-3));
+        mirror.Time.Advance(TimeSpan.FromHours(1));
+        await mirror.SyncAsync(SyncDataType.Boluses);
+
+        mirror.Log.Should().Contain($"publish {other}").And.NotContain($"publish {copy}");
+        mirror.Deleted.Should().BeEmpty();
+    }
+
+    /// <summary>An edit there can store a new record at the old time, which a person's move here must not bring back.</summary>
+    [Fact]
+    public async Task TheReplacementOfADoseAPersonMovedFarHere_IsNotStored()
+    {
+        var mirror = new Mirror(Boluses);
+        mirror.Both(Now.AddHours(-20));
+        mirror.MovedHere(Guid.CreateVersion7().ToString(), from: Now.AddHours(-8), to: Now.AddHours(-3));
+        var replacement = mirror.OnlyThere(Now.AddHours(-8));
+        var other = mirror.OnlyThere(Now.AddHours(-3));
+        mirror.Both(Now.AddMinutes(-3));
+
+        await mirror.SyncAsync(SyncDataType.Boluses);
+
+        mirror.Log.Should().NotContain($"publish {replacement}").And.Contain($"publish {other}");
+    }
+
+    /// <summary>A small dose can be nearer to a changed one than the copy the remote shows of it.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task TheCopyShownOfADose_IsTheNearestOfItsAmount(bool changedHere)
+    {
+        var mirror = new Mirror(Boluses);
+        mirror.Both(Now.AddHours(-20));
+        var at = Now.AddHours(-5);
+        var dose = mirror.Hidden(at);
+        if (changedHere)
+            mirror.OnlyHere(at, edited: true, id: dose);
+        var small = mirror.OnlyThere(at.AddMinutes(1));
+        var copy = mirror.OnlyThere(at.AddMinutes(4));
+        mirror.Remote.Insulin[dose] = 5;
+        mirror.Remote.Insulin[small] = 0.3;
+        mirror.Remote.Insulin[copy] = 5.04;
+        mirror.Both(Now.AddMinutes(-3));
+
+        await mirror.SyncAsync(SyncDataType.Boluses);
+
+        mirror.Log.Should().Contain($"publish {small}");
+        mirror.Log.Contains($"publish {copy}").Should().Be(!changedHere);
+        mirror.Deleted.Should().Equal(changedHere ? [] : [dose]);
+    }
+
+    /// <summary>The remote joins no doses of different amounts, so the one near it is not its copy.</summary>
+    [Fact]
+    public async Task ADoseIsNotReplacedByOneOfAnotherAmount()
+    {
+        var mirror = new Mirror(Boluses);
+        mirror.Both(Now.AddHours(-20));
+        var dose = mirror.Hidden(Now.AddHours(-5));
+        mirror.Remote.Insulin[dose] = 5;
+        mirror.Remote.Insulin[mirror.OnlyThere(Now.AddHours(-5).AddMinutes(1))] = 0.3;
+        mirror.Both(Now.AddMinutes(-3));
+
+        await mirror.SyncAsync(SyncDataType.Boluses);
+
+        mirror.Deleted.Should().BeEmpty();
     }
 
     /// <summary>A record the store does not take is not sent to it at each comparison.</summary>
@@ -939,6 +1049,39 @@ public class NocturneRemoteFollowsDeletesTests
             return id;
         }
 
+        /// <summary>The temp basals the publishes were told to leave though they are not in the batch.</summary>
+        public HashSet<string> KeptFromTheSweep { get; } = [];
+
+        private readonly Dictionary<string, DateTime> _moved = [];
+
+        /// <summary>A person gives the record copied at <paramref name="from"/> the time <paramref name="to"/>.</summary>
+        public void MovedHere(string id, DateTime from, DateTime to)
+        {
+            OnlyHere(to, edited: true, id: id);
+            _moved[id] = from;
+        }
+
+        public Task<IReadOnlyDictionary<string, DateTime>> GetMovedByPersonAsync<T>(
+            string source, DateTime storedSince, CancellationToken cancellationToken = default)
+            where T : class, IV4Record =>
+            Task.FromResult<IReadOnlyDictionary<string, DateTime>>(_moved);
+
+        public Task<IReadOnlyList<CopiedRow>> GetRowsAsync(
+            CopiedRowKind kind, string source, DateTime from, DateTime to, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<CopiedRow>>([]);
+
+        public Task<IReadOnlyList<CopiedRow>> GetRowsChangedByPersonAsync(
+            CopiedRowKind kind, string source, DateTime from, DateTime to, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<CopiedRow>>([]);
+
+        public Task<IReadOnlySet<string>> GetHeldRowsAsync(
+            CopiedRowKind kind, string source, IReadOnlyCollection<string> keys, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlySet<string>>(new HashSet<string>());
+
+        public Task<int> DeleteRowsAsync(
+            CopiedRowKind kind, string source, IReadOnlyCollection<string> keys, CancellationToken cancellationToken = default) =>
+            Task.FromResult(0);
+
         /// <summary>Records the store does not take.</summary>
         public HashSet<string> Refused { get; } = [];
 
@@ -957,6 +1100,12 @@ public class NocturneRemoteFollowsDeletesTests
                     .Concat(_deletedByPerson.Select(r => (Id: r.Key, At: r.Value)))
                     .Where(r => r.At >= from && r.At <= to)
                     .ToDictionary(r => r.Id, r => r.At));
+
+        public Task<IReadOnlySet<string>> GetLeftWholeAsync<T>(
+            IReadOnlyCollection<string> legacyIds, string source, CancellationToken cancellationToken = default)
+            where T : class, IV4Record =>
+            Task.FromResult<IReadOnlySet<string>>(
+                legacyIds.Where(id => _stored.TryGetValue(id, out var record) && record.EditedByPerson).ToHashSet());
 
         public Task<bool> CorrectAsync<T>(
             IReadOnlyCollection<T> records, string source, CancellationToken cancellationToken = default)
@@ -1027,8 +1176,12 @@ public class NocturneRemoteFollowsDeletesTests
             treatments.Setup(p => p.PublishTempBasalsAsync(
                     It.IsAny<IEnumerable<TempBasal>>(), It.IsAny<string>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>(),
                     It.IsAny<IReadOnlySet<string>?>(), It.IsAny<bool>(), It.IsAny<Func<string, SourcePosition?>?>(), It.IsAny<bool>()))
-                .Returns((IEnumerable<TempBasal> records, string _, WriteOrigin _, CancellationToken _, IReadOnlySet<string>? _, bool _,
-                    Func<string, SourcePosition?>? _, bool _) => StoreAsync(records));
+                .Returns((IEnumerable<TempBasal> records, string _, WriteOrigin _, CancellationToken _, IReadOnlySet<string>? kept, bool _,
+                    Func<string, SourcePosition?>? _, bool _) =>
+                {
+                    KeptFromTheSweep.UnionWith(kept ?? new HashSet<string>());
+                    return StoreAsync(records);
+                });
             treatments.Setup(p => p.PublishBolusCalculationsAsync(It.IsAny<IEnumerable<BolusCalculation>>(), It.IsAny<string>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
                 .Returns((IEnumerable<BolusCalculation> records, string _, WriteOrigin _, CancellationToken _) => StoreAsync(records));
 
@@ -1082,6 +1235,8 @@ public class NocturneRemoteFollowsDeletesTests
         public HashSet<string> Hidden { get; } = [];
 
         public DateTime VisibleFrom { get; set; } = DateTime.MinValue;
+
+        public Dictionary<string, double> Insulin { get; } = [];
 
         public HttpStatusCode? LookupStatus { get; set; }
 
@@ -1149,11 +1304,12 @@ public class NocturneRemoteFollowsDeletesTests
         }
 
         /// <summary>A temp basal names its time by its start, every other record by its timestamp.</summary>
-        private static Dictionary<string, object> Wire(string id, DateTime at) => new()
+        private Dictionary<string, object> Wire(string id, DateTime at) => new()
         {
             ["id"] = id,
             ["timestamp"] = at,
             ["startTimestamp"] = at,
+            ["insulin"] = Insulin.GetValueOrDefault(id),
             ["patientDeviceId"] = Pump,
         };
 

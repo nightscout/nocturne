@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
+using Nocturne.API.Tests.Integration.Infrastructure;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Connectors;
@@ -12,61 +13,17 @@ using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Entities;
 using Xunit;
+using Xunit.Abstractions;
 
 namespace Nocturne.API.Tests.Integration;
 
 /// <summary>What a person or an app writes through the v4 API reaches Nightscout as the treatment v1 serves it as.</summary>
-public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<TNightscout>
+public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNightscout>(
+    ApiIntegrationTestFixture fixture, TNightscout nightscout, ITestOutputHelper output)
+    : WriteBackNightscoutTestBase<TNightscout>(fixture, nightscout, output)
+    where TNightscout : WriteBackFingerprintNightscout
 {
-    private const string Boluses = "insulin/boluses";
-    private const string Carbs = "nutrition/carbs";
     private const string DeviceEvents = "observations/device-events";
-
-    private static Kind Treatments => Kinds["treatment"];
-
-    private Task<List<JsonObject>> TreatmentsUpstreamAsync() => UpstreamAsync(Treatments);
-
-    private async Task<JsonObject> TreatmentUpstreamAsync() => (await TreatmentsUpstreamAsync()).Should().ContainSingle().Subject;
-
-    private async Task<JsonObject> V4Async(HttpMethod method, string route, JsonNode body)
-    {
-        using var request = new HttpRequestMessage(method, $"/api/v4/{route}") { Content = JsonContent.Create(body) };
-        using var response = await AuthenticatedClient.SendAsync(request);
-        var text = await response.Content.ReadAsStringAsync();
-        response.IsSuccessStatusCode.Should().BeTrue("{0} {1} answered {2}", method, route, text);
-        return text.Length == 0 ? [] : JsonNode.Parse(text) as JsonObject ?? [];
-    }
-
-    private async Task<string> CreateV4Async(string route, JsonObject body) => (string)(await V4Async(HttpMethod.Post, route, body))["id"]!;
-
-    private JsonObject V4(Action<JsonObject> fill, int minutes = 0) => And(new JsonObject { ["timestamp"] = Iso(_at.AddMinutes(minutes)) }, fill);
-
-    private JsonObject BolusOf(double units, Guid? group = null) => V4(d =>
-    {
-        d["insulin"] = units;
-        d["correlationId"] = group?.ToString();
-    });
-
-    private JsonObject CarbsOf(double grams, Guid? group = null) => V4(d =>
-    {
-        d["carbs"] = grams;
-        d["correlationId"] = group?.ToString();
-    });
-
-    private static double? Number(JsonObject document, string name) =>
-        document[name] is { } value ? double.Parse(value.ToString(), System.Globalization.CultureInfo.InvariantCulture) : null;
-
-    /// <summary>A pull of what was sent changes nothing and sends nothing.</summary>
-    private async Task AssertPullsBackAsEchoAsync()
-    {
-        var stored = await StoredAsync(Treatments);
-        var writes = _upstream.Writes.Count;
-
-        await SyncAsync();
-
-        (await StoredAsync(Treatments)).Select(d => d.ToJsonString()).Should().Equal(stored.Select(d => d.ToJsonString()));
-        _upstream.Writes.Should().HaveCount(writes);
-    }
 
     public static TheoryData<string, string, string, double, double> V4Records => new()
     {
@@ -220,9 +177,6 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
         Number(meal, "carbs").Should().Be(25);
         await AssertPullsBackAsEchoAsync();
     }
-
-    private async Task<JsonObject> OneV4Async(string route) =>
-        JsonNode.Parse(await AuthenticatedClient.GetStringAsync($"/api/v4/{route}"))!["data"]!.AsArray().Should().ContainSingle().Subject!.AsObject();
 
     [Fact]
     public async Task AnEditOfAWizardsBolus_LeavesItsInsulinUpstream()
@@ -468,6 +422,71 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
         Number(await TreatmentUpstreamAsync(), "carbs").Should().Be(35);
     }
 
+    /// <summary>Another app's extended bolus of 1.5 U over 90 minutes, pulled. Answers its group.</summary>
+    private async Task<Guid> PullExtendedBolusAsync(int? grams = null)
+    {
+        await WriteUpstreamAsync(Treatments, And(Dated(_at), d =>
+        {
+            d["_id"] = MongoObjectId.NewObjectId();
+            d["eventType"] = "Combo Bolus";
+            d["enteredBy"] = "openaps://AndroidAPS";
+            d["enteredinsulin"] = 1.5;
+            d["splitNow"] = 0;
+            d["splitExt"] = 100;
+            d["relative"] = 1;
+            d["duration"] = 90;
+            if (grams is not null)
+                d["carbs"] = grams;
+        }));
+        await SyncAsync();
+        return Guid.Parse((string)(await OneV4Async("insulin/temp-basals"))["correlationId"]!);
+    }
+
+    /// <summary>The length is of the extended part, which upstream has in its own document.</summary>
+    [Fact]
+    public async Task AnEditOfTheExtendedPartOfSuchAMeal_ReachesTheDocumentThatHoldsIt()
+    {
+        await CreateV4Async(Boluses, BolusOf(3, await PullExtendedBolusAsync()));
+        var id = (string)(await StoredAsync(Treatments)).Should().ContainSingle().Subject["_id"]!;
+
+        await SendAsync(AuthenticatedClient, HttpMethod.Patch, $"/api/v3/treatments/{id}", new JsonObject { ["duration"] = 60 });
+
+        var documents = await TreatmentsUpstreamAsync();
+        documents.Should().HaveCount(2);
+        Number(documents.Should().ContainSingle(d => (Number(d, "relative") ?? 0) > 0).Subject, "duration").Should().Be(60);
+        documents.Sum(d => Number(d, "insulin") ?? 0).Should().Be(3);
+        await AssertPullsBackAsEchoAsync();
+    }
+
+    /// <summary>AAPS's extended bolus is a document of its own upstream, with or without carbs, so its insulin goes up with no other.</summary>
+    [Theory]
+    [InlineData(Carbs, null, false)]
+    [InlineData(Carbs, null, true)]
+    [InlineData(Boluses, null, false)]
+    [InlineData(Boluses, null, true)]
+    [InlineData(Boluses, 25, false)]
+    public async Task ADoseAPersonAddsToAPulledExtendedBolus_IsSentWithoutIt(string route, int? grams, bool editThroughV3)
+    {
+        var group = await PullExtendedBolusAsync(grams);
+
+        await CreateV4Async(route, route == Carbs ? CarbsOf(30, group) : BolusOf(3, group));
+        if (editThroughV3)
+        {
+            var id = (string)(await StoredAsync(Treatments)).Should().ContainSingle().Subject["_id"]!;
+            await SendAsync(AuthenticatedClient, HttpMethod.Patch, $"/api/v3/treatments/{id}", new JsonObject { ["notes"] = "synthetic text" });
+        }
+
+        var documents = await TreatmentsUpstreamAsync();
+        documents.Should().HaveCount(2);
+        documents.Should().ContainSingle(d => (Number(d, "relative") ?? 0) > 0)
+            .Which["enteredBy"]!.ToString().Should().Be("openaps://AndroidAPS");
+        documents.Sum(d => Number(d, "insulin") ?? 0).Should().Be(route == Carbs ? 0 : 3);
+        documents.Sum(d => Number(d, "carbs") ?? 0).Should().Be(route == Carbs ? 30 : grams ?? 0);
+
+        await SyncAsync();
+        (await OneV4Async("insulin/temp-basals"))["extendedBolusRate"]!.GetValue<double>().Should().Be(1);
+    }
+
     /// <summary>The meal's document names both, so its carbs stay in it when they are served with another bolus.</summary>
     [Theory]
     [InlineData(true)]
@@ -545,6 +564,41 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
 
         await DeleteAsync($"/api/v4/{Boluses}/{bolus}");
         (await TreatmentsUpstreamAsync()).Should().BeEmpty();
+    }
+
+    /// <summary>The extended part stays here with the bolus its connector stored, or alone when nothing was given at once.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task CarbsAPersonAddsToAConnectorsComboBolus_AreSentWithoutItsExtendedPart(bool withBolus)
+    {
+        const string remote = DataSources.NocturneRemoteConnector;
+        var group = Guid.CreateVersion7();
+        await using (var scope = OpenScope())
+        {
+            var treatments = scope.ServiceProvider.GetRequiredService<IConnectorPublisher>().Treatments;
+            if (withBolus)
+                (await treatments.PublishBolusesAsync(
+                    [new Bolus { Id = Guid.CreateVersion7(), Timestamp = _at.UtcDateTime, Insulin = 1.2, DataSource = remote, LegacyId = "combo-1", CorrelationId = group }],
+                    remote, WriteOrigin.Live)).Should().BeTrue();
+            (await treatments.PublishTempBasalsAsync(
+                [
+                    new TempBasal
+                    {
+                        Id = Guid.CreateVersion7(), StartTimestamp = _at.UtcDateTime, EndTimestamp = _at.UtcDateTime.AddHours(1), Rate = 0.8,
+                        ExtendedBolusRate = 0.8, Origin = TempBasalOrigin.ExtendedBolus, DataSource = remote, LegacyId = "combo-1", CorrelationId = group,
+                    },
+                ],
+                remote, WriteOrigin.Live)).Should().BeTrue();
+        }
+
+        await CreateV4Async(Carbs, CarbsOf(30, group));
+
+        var sent = await TreatmentUpstreamAsync();
+        Number(sent, "carbs").Should().Be(30);
+        (Number(sent, "insulin") ?? 0).Should().Be(0);
+        (Number(sent, "relative") ?? 0).Should().Be(0);
+        (Number((await StoredAsync(Treatments)).Should().ContainSingle().Subject, "relative") ?? 0).Should().Be(0.8);
     }
 
     /// <summary>
@@ -826,3 +880,13 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
         _upstream.Writes.Should().BeEmpty();
     }
 }
+
+[Collection(ApiIntegrationShards.Nine)]
+public sealed class WriteBackTreatmentsPinnedNightscoutIntegrationTests(
+    ApiIntegrationTestFixture fixture, PinnedWriteBackFingerprintNightscout nightscout, ITestOutputHelper output)
+    : WriteBackTreatmentsNightscoutIntegrationTests<PinnedWriteBackFingerprintNightscout>(fixture, nightscout, output);
+
+[Collection(ApiIntegrationShards.Eleven)]
+public sealed class WriteBackTreatmentsOldestNightscoutIntegrationTests(
+    ApiIntegrationTestFixture fixture, OldestWriteBackNightscout nightscout, ITestOutputHelper output)
+    : WriteBackTreatmentsNightscoutIntegrationTests<OldestWriteBackNightscout>(fixture, nightscout, output);

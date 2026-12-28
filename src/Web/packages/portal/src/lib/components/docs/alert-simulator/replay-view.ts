@@ -137,12 +137,12 @@ export function replayResult(
           ]
         : [];
     }),
-    leafTransitionsByRule: Object.fromEntries(
-      replayed.leaf_transitions.map((log) => [
+    truthsByRule: Object.fromEntries(
+      replayed.node_transitions.map((log) => [
         log.rule_id,
-        log.leaves.map((leaf) => ({
-          leafId: leaf.leaf_id,
-          points: leaf.points.map((p) => ({
+        log.nodes.map((node) => ({
+          nodeId: node.node_id,
+          points: node.points.map((p) => ({
             atMs: p.at_ms,
             value: p.value,
             unknown: p.unknown,

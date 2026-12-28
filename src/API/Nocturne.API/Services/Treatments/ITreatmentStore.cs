@@ -31,6 +31,9 @@ internal interface ITreatmentStore
     /// <inheritdoc cref="ITreatmentService.GetTreatmentToEditAsync"/>
     Task<Treatment?> GetToEditAsync(string id, CancellationToken ct = default);
 
+    /// <summary>The intake held in place of the food log <paramref name="id"/> was served as, as a treatment, for <see cref="ITreatmentService.EditHeldFoodLogAsync"/> alone.</summary>
+    Task<Treatment?> GetHeldFoodLogAsync(string id, CancellationToken ct = default);
+
     /// <summary>
     /// The upload stored under <paramref name="legacyId"/> as a dose and an exercise, a fingerstick or another event beside
     /// it, or null when it is stored as one of the two.
@@ -51,6 +54,9 @@ internal interface ITreatmentStore
 
     /// <inheritdoc cref="ITreatmentService.GetUploadsAtAsync"/>
     Task<IReadOnlyList<Treatment>> GetUploadsAtAsync(long mills, CancellationToken ct = default);
+
+    /// <inheritdoc cref="ITreatmentService.GetCurrentTreatmentIdAsync"/>
+    Task<string> GetCurrentIdAsync(string id, CancellationToken ct = default);
 
     /// <summary>
     /// The deleted treatment records <paramref name="id"/> names, under any key
@@ -157,6 +163,9 @@ internal interface ITreatmentStore
 
     /// <inheritdoc cref="IV4ToLegacyProjectionService.GetServedRowsAsync"/>
     Task<ServedByRows> ReadServedRowsAsync(IReadOnlyCollection<Guid> rows, CancellationToken ct = default);
+
+    /// <inheritdoc cref="IV4ToLegacyProjectionService.GetWithheldFromLoopsAsync"/>
+    Task<IReadOnlySet<Guid>> ReadWithheldFromLoopsAsync(IReadOnlyCollection<Guid> rows, CancellationToken ct = default);
 
     /// <inheritdoc cref="IV4ToLegacyProjectionService.GetReshapedAsync"/>
     Task<ServedReshape> ReadReshapedAsync(

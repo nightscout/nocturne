@@ -19,7 +19,7 @@ public class TidepoolSensorGlucoseMapper(ILogger logger, string connectorSource)
         if (bgValues == null || bgValues.Length == 0) return [];
 
         return ConnectorFaults.NonNullRecords(bgValues, _logger, _connectorSource, "Tidepool BG value")
-            .Where(bg => bg.Value > 0 && bg.Time.HasValue)
+            .Where(bg => bg.Type != TidepoolConstants.DataTypes.Smbg && bg.Value > 0 && bg.Time.HasValue)
             .Select(bg => ConvertBgValue(bg))
             .Where(sg => sg != null)
             .Cast<SensorGlucose>()

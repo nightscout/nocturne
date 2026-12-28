@@ -699,11 +699,11 @@ public class AlertDeliveryServiceRelayFallbackTests
         var service = Service();
 
         var one = service.MarkRelayFailedAsync(first.Id, "failed", ChatSendFailure.Unknown, CancellationToken.None);
-        await firstReads.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await firstReads.Task.WaitAsync(Eventually.DefaultPatience);
         var two = service.MarkRelayFailedAsync(second.Id, "failed", ChatSendFailure.Unknown, CancellationToken.None);
         await Task.WhenAny(two, Task.Delay(200));
         release.SetResult();
-        await Task.WhenAll(one, two).WaitAsync(TimeSpan.FromSeconds(10));
+        await Task.WhenAll(one, two).WaitAsync(Eventually.DefaultPatience);
 
         (await DeliveriesAsync()).Should().ContainSingle(d => d.FallbackForDeliveryId != null);
         VerifyOwnerTold(Times.Once());
@@ -797,7 +797,7 @@ public class AlertDeliveryServiceRelayFallbackTests
 
         var sent = (await DeliveriesAsync()).Single();
         if (watched)
-            (await checkedSend.Task.WaitAsync(TimeSpan.FromSeconds(10))).Should().Be(sent.Id);
+            (await checkedSend.Task.WaitAsync(Eventually.DefaultPatience)).Should().Be(sent.Id);
         else
         {
             await Task.Delay(200);
