@@ -253,7 +253,7 @@ public class SleepSessionRepository : ISleepSessionRepository
                     answer.CreatedAt = sentCreatedAt;
                 }
 
-                // A deleted night gives nothing back but what is sent.
+                // Of a deleted night only what a person changed comes back, not what its source measured.
                 await KeepEditsAsync(ctx, existing, entity, session.SentAsActivity && existing.DeletedAt is null, hidden, token);
                 ctx.SleepSessions.Remove(existing);
                 await SaveAsync(ctx, hidden, token);

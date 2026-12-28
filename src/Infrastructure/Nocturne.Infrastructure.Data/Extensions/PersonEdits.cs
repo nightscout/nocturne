@@ -22,11 +22,11 @@ namespace Nocturne.Infrastructure.Data.Extensions;
 /// </summary>
 /// <remarks>
 /// Who writes decides, by the audit actor. A person (<see cref="AuditContextExtensions.IsPerson"/>) marks the fields
-/// they change in <see cref="IPersonEditedEntity.EditedFields"/>. A connector, or other work of the system, leaves
-/// the marked fields as they are. An uploader's or an API client's write is neither: it is stored whole, and a
-/// marked field it changes is no longer the person's. Of a night sent as a Nightscout activity, whoever sends it, only
-/// what an activity can say is written (<see cref="TakeWhatAnActivityCannotSay"/>). A marked field that a later edit leaves out keeps its value,
-/// since no sync would fill it again.
+/// they change in <see cref="IPersonEditedEntity.EditedFields"/>. A connector, or other work of the system, leaves the
+/// marked fields as they are. An uploader's or an API client's write is neither: it is stored whole, and a marked field
+/// it changes is no longer the person's. Of a night sent as a Nightscout activity, whoever sends it, only what an
+/// activity can say is written (<see cref="TakeWhatAnActivityCannotSay"/>). A marked field that a later edit leaves out
+/// keeps its value, since no sync would fill it again.
 /// <para>
 /// A field that no form lets a person change (a key, provenance, a link to another record or to a device, the UTC
 /// offset, which a client can fill in by itself) is never marked, so it follows the source. Values that only mean
