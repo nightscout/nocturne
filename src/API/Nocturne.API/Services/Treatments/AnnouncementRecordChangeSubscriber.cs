@@ -1,3 +1,4 @@
+using Nocturne.API.Services.Caching;
 using Nocturne.API.Services.Realtime;
 using Nocturne.API.Services.V4;
 using Nocturne.Core.Constants;
@@ -15,14 +16,20 @@ namespace Nocturne.API.Services.Treatments;
 /// written on its own by the flag it holds.
 /// </summary>
 /// <remarks>
+/// A copy of another Nocturne writes the records of a treatment on their own, under ids of their own. When text is added
+/// there to a flagged dose, the flag moves to a new Note, which only the correlation id shows to be the treatment sent
+/// before. So the treatments sent are remembered for as long as a record of one can still be recent. The memory is of
+/// one process: after a restart in those minutes the added text is sent.
+/// <para>
 /// NIGHTSCOUT-COMPAT: Nightscout's <c>treatmentnotify</c> plugin sends the announcements of the last ten
 /// minutes, and none a loop entered itself. It lets a BG check or a dose a loop entered through; here one rule holds for
 /// every type. It checks again on every data load, so one stamped slightly ahead
 /// is sent once its time comes; here a write is seen once, so one within <see cref="DeviceClockSkew"/> is sent
 /// at once. Nightscout also sends one that carries a glucose value out of range as an alarm; here it stays an
 /// announcement, since the alert rules raise the alarm for a low or a high.
+/// </para>
 /// </remarks>
-internal sealed class AnnouncementRecordChangeSubscriber(ISignalRBroadcastService broadcast, TimeProvider time)
+internal sealed class AnnouncementRecordChangeSubscriber(ISignalRBroadcastService broadcast, ITenantCache cache, TimeProvider time)
     : IRecordChangeSubscriber
 {
     internal static readonly TimeSpan Recent = TimeSpan.FromMinutes(10);
@@ -48,11 +55,28 @@ internal sealed class AnnouncementRecordChangeSubscriber(ISignalRBroadcastServic
                 .Where(announcement => IsRecent(announcement.Mills, now) && !EnteredByLoop(announcement))
                 .OrderBy(announcement => announcement.Mills);
             foreach (var announcement in announcements)
-                await broadcast.BroadcastTreatmentAnnouncementAsync(ToNotify(announcement));
+            {
+                if (IsFirstOfItsTreatment(announcement))
+                    await broadcast.BroadcastTreatmentAnnouncementAsync(ToNotify(announcement));
+            }
         }
     }
 
-    private sealed record Announcement(string? EventType, string? Text, string? EnteredBy, long Mills);
+    private sealed record Announcement(string? EventType, string? Text, string? EnteredBy, long Mills, Guid? CorrelationId = null);
+
+    /// <remarks>An upload knows itself what it announced, so its announcement names no treatment here.</remarks>
+    private bool IsFirstOfItsTreatment(Announcement announcement)
+    {
+        if (announcement.CorrelationId is not { } treatment)
+            return true;
+
+        var key = $"announced:{treatment}";
+        if (cache.TryGetLocal<bool>(key, out _))
+            return false;
+
+        cache.SetLocal(key, true, Recent + DeviceClockSkew.Tolerance);
+        return true;
+    }
 
     private static Announcement? AnnouncementOf(object record, DateTime now)
     {
@@ -68,7 +92,7 @@ internal sealed class AnnouncementRecordChangeSubscriber(ISignalRBroadcastServic
         if (!IsRecent(record is StateSpan span ? span.StartMills : ((IV4Record)record).Mills, now)
             || LegacyTreatmentTables.ProjectAlone(record) is not { IsAnnouncement: true } treatment)
             return null;
-        return new(record is Note note ? note.EventType : treatment.EventType, treatment.Notes, treatment.EnteredBy, treatment.Mills);
+        return new(record is Note note ? note.EventType : treatment.EventType, treatment.Notes, treatment.EnteredBy, treatment.Mills, KeysOf(record).CorrelationId);
     }
 
     private static (Guid? Row, string? LegacyId, Guid? CorrelationId) KeysOf(object record) => record switch

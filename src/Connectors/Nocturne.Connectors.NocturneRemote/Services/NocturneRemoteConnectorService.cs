@@ -699,21 +699,27 @@ public partial class NocturneRemoteConnectorService : BaseConnectorService<Noctu
 
     /// <summary>
     ///     A remote activation as this instance stores it: keyed by the remote's id, with the end the
-    ///     remote settled it with, and a temporary one's length.
+    ///     remote settled it with, a temporary one's length, and what its uploader said of it.
     /// </summary>
-    private static ProfileActivation ToProfileActivation(ProfileActivationDto remote) => new()
+    private static ProfileActivation ToProfileActivation(ProfileActivationDto remote)
     {
-        StartTimestamp = remote.StartMills.ToUtcDateTime(),
-        EndTimestamp = remote.EndMills is { } end ? end.ToUtcDateTime() : null,
-        RequestedDurationMs = remote.IsTemporary && remote.EndMills is { } temporaryEnd
-            ? temporaryEnd - remote.StartMills
-            : null,
-        BaseProfileName = remote.BaseProfileName,
-        Percentage = remote.Percentage,
-        TimeshiftMs = (long)Math.Round(remote.TimeshiftHours * 3_600_000),
-        App = remote.App,
-        SyncIdentifier = remote.Id.ToString(),
-    };
+        var said = KeptField.Add(null, ProfileActivation.NotesKey, remote.Notes);
+        return new ProfileActivation
+        {
+            StartTimestamp = remote.StartMills.ToUtcDateTime(),
+            EndTimestamp = remote.EndMills is { } end ? end.ToUtcDateTime() : null,
+            RequestedDurationMs = remote.IsTemporary && remote.EndMills is { } temporaryEnd
+                ? temporaryEnd - remote.StartMills
+                : null,
+            BaseProfileName = remote.BaseProfileName,
+            Percentage = remote.Percentage,
+            TimeshiftMs = (long)Math.Round(remote.TimeshiftHours * 3_600_000),
+            App = remote.App,
+            EnteredBy = remote.EnteredBy,
+            SyncIdentifier = remote.Id.ToString(),
+            AdditionalProperties = remote.IsAnnouncement ? UploadedRest.KeepAnnouncement(said) : said,
+        };
+    }
 
     private async Task SyncProfilesAsync(
         NocturneRemoteConnectorConfiguration config, SyncResult result,
