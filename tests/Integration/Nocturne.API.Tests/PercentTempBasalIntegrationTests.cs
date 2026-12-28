@@ -532,7 +532,10 @@ public class PercentTempBasalIntegrationTests : ApiIntegrationTestBase
         var createdAt = At(DaysAgo(0.2));
         Dictionary<string, object> Upload(double insulin) => new()
         {
-            ["_id"] = ObjectIdFor("two versions"), ["eventType"] = "Temp Basal", ["created_at"] = createdAt, ["duration"] = 30,
+            ["_id"] = ObjectIdFor("two versions"),
+            ["eventType"] = "Temp Basal",
+            ["created_at"] = createdAt,
+            ["duration"] = 30,
             ["insulin"] = insulin,
         };
 
