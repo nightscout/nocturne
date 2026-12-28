@@ -464,8 +464,13 @@ public class PercentTempBasalIntegrationTests : ApiIntegrationTestBase
         var id = ObjectIdFor($"unreadable-{field}-{carbs}");
         Dictionary<string, object?> Upload(string rateField, object rate, double? grams) => new()
         {
-            ["_id"] = id, ["eventType"] = "Temp Basal", ["created_at"] = createdAt, ["duration"] = 30, ["insulin"] = 2,
-            ["carbs"] = grams, [rateField] = rate,
+            ["_id"] = id,
+            ["eventType"] = "Temp Basal",
+            ["created_at"] = createdAt,
+            ["duration"] = 30,
+            ["insulin"] = 2,
+            ["carbs"] = grams,
+            [rateField] = rate,
         };
         await PostAsync("/api/v1/treatments", Upload("absolute", 1.0, 24));
 
