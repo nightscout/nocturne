@@ -201,6 +201,7 @@ public class DataPassPinTests
         alert_invites: ce7d4453deb519f6
         alert_rule_channels: 08c6f497793c72cf
         alert_rules: b067a188dadb0734
+        alert_showings: 388b7b5ba22b2a8f
         alert_tracker_state: e9125ea36bddd82e
         app_build_links: e075d8828c3b0fb3
         aps_snapshots: 653dd9d3d3a8467d

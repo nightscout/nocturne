@@ -7,6 +7,7 @@
   import Check from "@lucide/svelte/icons/check";
   import VolumeX from "@lucide/svelte/icons/volume-x";
   import Eye from "@lucide/svelte/icons/eye";
+  import Tv from "@lucide/svelte/icons/tv";
   import { cn } from "#lib/utils/index.js";
   import { timelineEntryText, timelineTimeFormat } from "./receipts.svelte.js";
 
@@ -33,6 +34,7 @@
     [AlertTimelineEntryKind.SupersessionEnded]: BellRing,
     [AlertTimelineEntryKind.SupersederUnheard]: BellRing,
     [AlertTimelineEntryKind.Seen]: Eye,
+    [AlertTimelineEntryKind.Shown]: Tv,
   };
 </script>
 

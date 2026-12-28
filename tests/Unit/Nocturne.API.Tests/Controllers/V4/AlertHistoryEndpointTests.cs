@@ -425,6 +425,30 @@ public class AlertHistoryEndpointTests
     }
 
     [Fact]
+    public async Task GetAlertHistory_Timeline_SaysWhichScreenShowedTheAlarmAndWhetherItPlayedASound()
+    {
+        var excursionId = await SeedEndedExcursionAsync(DateTime.UtcNow.AddMinutes(-1));
+        await using (var db = new NocturneDbContext(_options) { TenantId = _tenantId })
+        {
+            foreach (var (label, sound, minute) in new[] { ("Bedroom", false, 3), ("Living room", true, 1) })
+                db.AlertShowings.Add(new AlertShowingEntity
+                {
+                    Id = Guid.CreateVersion7(), TenantId = _tenantId, AlertExcursionId = excursionId,
+                    ClientDeviceId = Guid.CreateVersion7(), DeviceLabel = label, ShownAt = T0.AddMinutes(minute), SoundPlayed = sound,
+                });
+            db.AlertExcursionReceipts.Add(Receipt(excursionId, AlertActorKind.Screen, Guid.NewGuid(), "Living room", T0.AddMinutes(2)));
+            await db.SaveChangesAsync();
+        }
+
+        var item = Body(await CreateController().GetAlertHistory(ct: CancellationToken.None)).Items.Single();
+
+        item.Timeline.Select(e => (e.Kind, e.At, e.ActorKind, e.ActorName, e.SoundPlayed)).Should().Equal(
+            (AlertTimelineEntryKind.Shown, T0.AddMinutes(1), AlertActorKind.Screen, "Living room", (bool?)true),
+            (AlertTimelineEntryKind.Seen, T0.AddMinutes(2), AlertActorKind.Screen, "Living room", null),
+            (AlertTimelineEntryKind.Shown, T0.AddMinutes(3), AlertActorKind.Screen, "Bedroom", false));
+    }
+
+    [Fact]
     public async Task GetAlertHistory_Timeline_NamesTheRuleThatSilencedTheAlarm()
     {
         var excursionId = await SeedEndedExcursionAsync(DateTime.UtcNow.AddMinutes(-1));

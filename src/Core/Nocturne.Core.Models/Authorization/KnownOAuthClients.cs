@@ -240,6 +240,22 @@ public static class KnownOAuthClients
         },
         new()
         {
+            // The TV app signs in with the device flow, so it registers with no redirect URIs. It asks for
+            // alerts.readwrite instead of alerts.read when the person pairing it lets the TV acknowledge.
+            SoftwareId = "com.nocturne.tv",
+            DisplayName = "Nocturne for TV",
+            Homepage = "https://getnocturne.dev",
+            LogoUri = "/logos/nocturne.png",
+            RedirectUris = [],
+            TypicalScopes =
+            [
+                Scope.GlucoseRead,
+                Scope.AlertsRead,
+                Scope.DeviceNotify,
+            ],
+        },
+        new()
+        {
             SoftwareId = "io.home-assistant.nocturne",
             DisplayName = "Home Assistant",
             Homepage = "https://www.home-assistant.io/",

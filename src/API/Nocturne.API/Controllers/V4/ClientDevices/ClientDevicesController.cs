@@ -4,6 +4,7 @@ using OpenApi.Remote.Attributes;
 using Nocturne.API.Attributes;
 using Nocturne.API.Authorization;
 using Nocturne.API.Extensions;
+using Nocturne.API.Services.Alerts;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.ClientDevices;
 using Nocturne.Core.Contracts.Multitenancy;
@@ -190,4 +191,51 @@ public class ClientDevicesController : ControllerBase
 
         return Ok(intents);
     }
+
+    /// <summary>
+    /// Report that this device drew an alert on its screen, for a device that is an alert screen, such as a
+    /// TV. Send it again when the device plays a sound for an alert it first showed without one. The alert's
+    /// history shows it. It changes nothing about the alert.
+    /// </summary>
+    [HttpPost("{id:guid}/alerts/{excursionId:guid}/shown")]
+    [Authorize]
+    [RequireScope(Scope.DeviceNotify)]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult> ReportShown(
+        Guid id,
+        Guid excursionId,
+        [FromBody] AlertShownRequest request,
+        [FromServices] AlertShowingService showings,
+        CancellationToken cancellationToken) =>
+        HttpContext.GetSubjectId() is not { } subjectId ? Unauthorized()
+        : await showings.RecordShownAsync(id, subjectId, excursionId, request.SoundPlayed, cancellationToken) ? NoContent()
+        : NotFound();
+
+    /// <summary>
+    /// Report that someone hid an alert on this device, for a device that is an alert screen. Members see
+    /// that the alert was seen at the device, with no person named. It does not acknowledge the alert.
+    /// </summary>
+    [HttpPost("{id:guid}/alerts/{excursionId:guid}/seen")]
+    [Authorize]
+    [RequireScope(Scope.DeviceNotify)]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult> ReportSeen(
+        Guid id,
+        Guid excursionId,
+        [FromServices] AlertShowingService showings,
+        CancellationToken cancellationToken) =>
+        HttpContext.GetSubjectId() is not { } subjectId ? Unauthorized()
+        : await showings.RecordSeenAsync(id, subjectId, excursionId, cancellationToken) ? NoContent()
+        : NotFound();
+}
+
+/// <summary>What an alert screen reports after it draws an alert.</summary>
+public class AlertShownRequest
+{
+    /// <summary>Whether the device played a sound for the alert.</summary>
+    public bool SoundPlayed { get; set; }
 }

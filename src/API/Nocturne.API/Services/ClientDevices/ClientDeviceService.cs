@@ -432,7 +432,7 @@ public class ClientDeviceService : IClientDeviceService
         var now = _time.GetUtcNow().UtcDateTime;
         entity.SubjectId = subjectId;
         entity.Kind = request.Kind;
-        entity.Label = request.Label;
+        entity.Label = request.Label ?? entity.Label;
         entity.Capabilities = capabilities;
         entity.GrantId = grantId;
         entity.LastSeenAt = now;

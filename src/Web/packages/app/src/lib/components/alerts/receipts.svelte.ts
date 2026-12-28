@@ -19,6 +19,9 @@ export function actorName(
     case AlertActorKind.Clock:
       // @wc-include
       return `${name || "Clock"} (clock)`;
+    case AlertActorKind.Screen:
+      // @wc-include
+      return `${name || "TV"} (screen)`;
     case AlertActorKind.App:
       return name ? `${name} (app)` : "An app";
     case AlertActorKind.Credential:
@@ -94,7 +97,14 @@ export function timelineEntryText(
       return entry.supersededBy
         ? `Not silenced by "${entry.supersededBy}", because no channel of that alert works`
         : "Not silenced by an alert that replaces this one, because no channel of that alert works";
+    case AlertTimelineEntryKind.Shown:
+      if (!entry.actorName)
+        return entry.soundPlayed ? "Shown on a TV, with sound" : "Shown on a TV, without sound";
+      return entry.soundPlayed
+        ? `Shown on ${entry.actorName}, with sound`
+        : `Shown on ${entry.actorName}, without sound`;
     default:
-      return `Seen by ${actor}`;
+      if (entry.actorKind !== AlertActorKind.Screen) return `Seen by ${actor}`;
+      return entry.actorName ? `Seen at ${entry.actorName}` : "Seen at a TV";
   }
 }

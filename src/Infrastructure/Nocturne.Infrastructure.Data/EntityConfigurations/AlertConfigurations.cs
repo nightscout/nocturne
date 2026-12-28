@@ -218,6 +218,22 @@ internal sealed class AlertExcursionReceiptEntityConfiguration : IEntityTypeConf
     }
 }
 
+internal sealed class AlertShowingEntityConfiguration : IEntityTypeConfiguration<AlertShowingEntity>
+{
+    public void Configure(EntityTypeBuilder<AlertShowingEntity> entity)
+    {
+        entity.HasOne(e => e.AlertExcursion)
+            .WithMany()
+            .HasForeignKey(e => e.AlertExcursionId)
+            .OnDelete(DeleteBehavior.Cascade);
+
+        // Leads with the excursion so it also serves the cascade from alert_excursions.
+        entity.HasIndex(e => new { e.AlertExcursionId, e.ClientDeviceId })
+            .IsUnique()
+            .HasDatabaseName("ux_alert_showings_excursion_device");
+    }
+}
+
 internal sealed class AlertInstanceEntityConfiguration : IEntityTypeConfiguration<AlertInstanceEntity>
 {
     public void Configure(EntityTypeBuilder<AlertInstanceEntity> entity)

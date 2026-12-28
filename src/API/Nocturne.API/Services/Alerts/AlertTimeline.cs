@@ -6,7 +6,7 @@ namespace Nocturne.API.Services.Alerts;
 
 /// <summary>An entry of an alarm's timeline as an alert read returns it.</summary>
 /// <param name="Kind">What happened, or <see cref="AlertTimelineEntryKind.Seen"/> for a receipt.</param>
-/// <param name="At">When it happened; for a receipt, when the actor saw the alarm.</param>
+/// <param name="At">When it happened; for a receipt, when the actor saw the alarm; for a showing, when the screen drew it.</param>
 /// <param name="ActorKind">What kind of actor did it; <see cref="AlertActorKind.System"/> for what Nocturne did.</param>
 /// <param name="ActorId">
 /// The actor as <see cref="AlertActor.Id"/> names it, for merging entries; never returned to a
@@ -19,6 +19,7 @@ namespace Nocturne.API.Services.Alerts;
 /// the name the rule that silenced the alarm, or reached nobody, had then, or null when it was gone; null
 /// for any other entry.
 /// </param>
+/// <param name="SoundPlayed">For <see cref="AlertTimelineEntryKind.Shown"/>, whether the screen played a sound; null for any other entry.</param>
 public sealed record AlertTimelineEntry(
     AlertTimelineEntryKind Kind,
     DateTime At,
@@ -26,11 +27,12 @@ public sealed record AlertTimelineEntry(
     Guid? ActorId,
     string? ActorName,
     DateTime? SnoozedUntil,
-    string? SupersededBy = null);
+    string? SupersededBy = null,
+    bool? SoundPlayed = null);
 
 /// <summary>
-/// Reads an alarm's timeline: its events (<see cref="AlertExcursionEventLog"/>) and its receipts, in
-/// the order they happened.
+/// Reads an alarm's timeline: its events (<see cref="AlertExcursionEventLog"/>), its receipts and
+/// its showings, in the order they happened.
 /// </summary>
 public static class AlertTimeline
 {
@@ -51,12 +53,14 @@ public static class AlertTimeline
         ILookup<Guid, AlertReceipt> receipts,
         CancellationToken ct)
     {
+        var showings = await AlertShowingService.ReadAsync(db, excursionIds, ct);
         var events = (await AlertExcursionEventLog.ReadAsync(db, excursionIds, ct)).ToLookup(e => e.ExcursionId);
 
         return excursionIds
             .SelectMany(id => Merge(
                     events[id].SelectMany(EntriesOf),
-                    receipts[id])
+                    receipts[id],
+                    showings[id])
                 .Select(entry => (Id: id, Entry: entry)))
             .ToLookup(x => x.Id, x => x.Entry);
     }
@@ -67,7 +71,7 @@ public static class AlertTimeline
     /// acknowledgement or a mute by the same actor is left out.
     /// </summary>
     internal static IEnumerable<AlertTimelineEntry> Merge(
-        IEnumerable<AlertTimelineEntry> events, IEnumerable<AlertReceipt> receipts)
+        IEnumerable<AlertTimelineEntry> events, IEnumerable<AlertReceipt> receipts, IEnumerable<AlertShowing> showings)
     {
         var distinct = events.Distinct().ToList();
         var actions = distinct
@@ -82,7 +86,11 @@ public static class AlertTimeline
             .Select(r => new AlertTimelineEntry(
                 AlertTimelineEntryKind.Seen, r.SeenAt, r.ActorKind, r.ActorId, r.ActorLabel, null));
 
-        return distinct.Concat(seen).OrderBy(e => e.At);
+        var shown = showings.Select(s => new AlertTimelineEntry(
+            AlertTimelineEntryKind.Shown, s.ShownAt, AlertActorKind.Screen, s.ClientDeviceId, s.DeviceLabel, null,
+            SoundPlayed: s.SoundPlayed));
+
+        return distinct.Concat(seen).Concat(shown).OrderBy(e => e.At);
     }
 
     /// <summary>

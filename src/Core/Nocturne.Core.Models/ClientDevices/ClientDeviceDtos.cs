@@ -20,7 +20,10 @@ public class RegisterDeviceRequest
     [MaxLength(32)]
     public string Kind { get; set; } = string.Empty;
 
-    /// <summary>User-facing label for this install (e.g. "Rhys's Pixel"). Optional.</summary>
+    /// <summary>
+    /// User-facing label for this install (e.g. "Rhys's Pixel"). Without one, a device registered before keeps the
+    /// label it has.
+    /// </summary>
     [MaxLength(255)]
     public string? Label { get; set; }
 

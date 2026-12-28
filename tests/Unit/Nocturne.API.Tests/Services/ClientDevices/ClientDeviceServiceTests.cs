@@ -90,6 +90,20 @@ public class ClientDeviceServiceTests
     }
 
     [Fact]
+    public async Task RegisterAsync_without_a_label_keeps_the_one_the_device_was_renamed_to()
+    {
+        using var ctx = CreateContext();
+        var svc = CreateService(ctx);
+        var subject = Guid.NewGuid();
+        var first = await svc.RegisterAsync(subject, Req("install-x", DeviceKinds.Prelude, "Old"), FullDeviceScopes, null);
+        await svc.RenameAsync(first.Id, subject, "Living room");
+
+        var second = await svc.RegisterAsync(subject, Req("install-x", DeviceKinds.Prelude, null), FullDeviceScopes, null);
+
+        second.Label.Should().Be("Living room");
+    }
+
+    [Fact]
     public async Task RegisterAsync_stores_the_grant_it_registered_under()
     {
         using var ctx = CreateContext();
