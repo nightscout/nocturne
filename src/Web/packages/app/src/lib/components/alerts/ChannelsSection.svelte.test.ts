@@ -1258,6 +1258,29 @@ describe("ChannelsSection", () => {
     });
   });
 
+  describe("a rule that goes only to a TV", () => {
+    const device = (kind: string): ChannelDef => ({
+      _uid: kind,
+      channelType: ChannelType.DeviceAction,
+      destination: kind,
+      destinationLabel: "",
+      metadata: { capabilities: ["notify"] },
+    });
+
+    it.each([
+      { kinds: ["tv"], warns: true },
+      { kinds: ["tv", "companion"], warns: false },
+      { kinds: ["companion"], warns: false },
+      { kinds: [], warns: false },
+    ])("warns for $kinds: $warns", async ({ kinds, warns }) => {
+      const channels = $state<ChannelDef[]>(kinds.map(device));
+      await render(ChannelsSection, { channels });
+
+      await expect.element(page.getByRole("button", { name: "Add channel" })).toBeVisible();
+      expect(page.getByTestId("screens-only-warning").elements()).toHaveLength(warns ? 1 : 0);
+    });
+  });
+
   describe("channels on Nocturne Relay", () => {
     function relayedStatuses(): ChannelStatusResponse {
       const statuses = loadedStatuses();

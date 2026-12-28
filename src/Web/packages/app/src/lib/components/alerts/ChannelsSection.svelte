@@ -20,6 +20,7 @@
     keepChannel,
   } from "#lib/api/generated/alertRules.generated.remote.js";
   import { describeSubmitError } from "#lib/forms/submit-error.js";
+  import { isAlertScreenKind } from "#lib/utils/device-kind-labels.js";
   import * as Select from "#lib/components/ui/select/index.js";
   import { page } from "$app/state";
   import { canChangeAlertRules } from "#lib/authorization/alert-rules.js";
@@ -163,6 +164,13 @@
 
   const hasNonRelayChannel = $derived(channels.some((c) => !isRelayed(c.channelType)));
   const allOnRelay = $derived(channels.length > 0 && !hasNonRelayChannel);
+
+  const onlyOnScreens = $derived(
+    channels.length > 0 &&
+      channels.every(
+        (c) => c.channelType === ChannelType.DeviceAction && isAlertScreenKind(c.destination)
+      )
+  );
 
   /**
    * The server refuses a rule that needs a channel off the relay first when every channel at the
@@ -630,6 +638,19 @@
       <span>
         All channels of this rule use Nocturne Relay. If the relay stops, this alert goes only to
         the fallback channels.
+      </span>
+    </p>
+  {/if}
+
+  {#if onlyOnScreens}
+    <p
+      class="flex items-start gap-1.5 text-xs text-status-warning"
+      data-testid="screens-only-warning"
+    >
+      <TriangleAlert class="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />
+      <span>
+        This alert goes only to a TV, which can be off or muted. Add a channel that reaches a
+        person.
       </span>
     </p>
   {/if}
