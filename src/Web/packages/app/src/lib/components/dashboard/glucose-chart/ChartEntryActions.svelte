@@ -5,14 +5,14 @@
   import type { EntryRecord } from "#lib/constants/entry-categories.js";
   import { getRealtimeStore } from "#lib/stores/realtime-store.svelte.js";
   import { loadEntryGroup, type EntryGroup } from "#lib/components/entries/entry-group.svelte.js";
-  import { canLogEvents } from "#lib/components/entries/can-log-events.js";
+  import { canLogEvents, canWriteEntryKind } from "#lib/components/entries/can-log-events.js";
   import type { EntryRef } from "./engine/nearby-entries";
   import type { PointInspection } from "./engine/point-inspection.svelte";
   import PointActionsDialog, { type EntriesRead } from "./dialogs/PointActionsDialog.svelte";
 
   interface Props {
     /** The chart's point inspection; its picker step is this component's dialog. */
-    inspection?: PointInspection;
+    inspection: PointInspection;
     /** The records near a time, as the chart's markers show them. */
     findNearby: (time: Date) => EntryRef[];
   }
@@ -25,16 +25,16 @@
   /** Set when a marker click found several entries; the dialog then lists only those. */
   let markerPick = $state<{ time: Date; entries: EntryRecord[]; read: EntriesRead } | null>(null);
 
-  const pickingPoint = $derived(inspection?.activeDialog === "picker");
+  const pickingPoint = $derived(inspection.activeDialog === "picker");
   let actionsOpen = $derived(pickingPoint || markerPick != null);
-  const pointTime = $derived(markerPick?.time ?? inspection?.timestamp ?? null);
-  const inspectOptions = $derived(markerPick ? [] : (inspection?.pickerOptions ?? []));
-  const bgCheck = $derived(markerPick ? null : (inspection?.bgCheckSummary ?? null));
+  const pointTime = $derived(markerPick?.time ?? inspection.timestamp ?? null);
+  const inspectOptions = $derived(markerPick ? [] : (inspection.pickerOptions ?? []));
+  const bgCheck = $derived(markerPick ? null : (inspection.bgCheckSummary ?? null));
 
   const held = ({ id }: EntryRef) => realtimeStore.findEntryById(id);
 
   const pointRefs = $derived(
-    !markerPick && pickingPoint && canLog && inspection?.timestamp
+    !markerPick && pickingPoint && canLog && inspection.timestamp
       ? findNearby(inspection.timestamp)
       : []
   );
@@ -77,7 +77,7 @@
   function closeActions() {
     markerPick = null;
     // A dialog closing because an inspection view replaced it leaves that view open.
-    if (inspection?.activeDialog === "picker") inspection.close();
+    if (inspection.activeDialog === "picker") inspection.close();
   }
 
   function openEditor({ entry, correlated }: EntryGroup) {
@@ -94,14 +94,24 @@
   /** Whether nothing else was opened since the call. */
   function startOpening(): () => boolean {
     const nth = ++opened;
-    const inspected = inspection?.timestamp;
-    return () => nth === opened && inspected === inspection?.timestamp;
+    const inspected = inspection.timestamp;
+    return () => nth === opened && inspected === inspection.timestamp;
   }
 
-  async function edit(entry: EntryRecord) {
+  /** Opens the editor, or the details for a person who may not change the entry. */
+  function show(group: EntryGroup) {
+    if (canWriteEntryKind(group.entry.kind)) {
+      openEditor(group);
+    } else {
+      markerPick = null;
+      inspection.inspectEntry(group);
+    }
+  }
+
+  async function open(entry: EntryRecord) {
     const current = startOpening();
     const group = await loadEntryGroup(realtimeStore, entry);
-    if (group && current()) openEditor(group);
+    if (group && current()) show(group);
   }
 
   function openNewEntry() {
@@ -122,10 +132,10 @@
   }
 
   /**
-   * Edits the entry behind a treatment marker, or, when other entries sit within the marker's
+   * Opens the entry behind a treatment marker, or, when other entries sit within the marker's
    * proximity, lists them all to choose from.
    */
-  export async function editRecord(id: string): Promise<void> {
+  export async function openRecord(id: string): Promise<void> {
     const current = startOpening();
     const group = await loadEntryGroup(realtimeStore, realtimeStore.findEntryById(id) ?? { id });
     if (!group || !current()) return;
@@ -136,7 +146,7 @@
     if (!current()) return;
 
     if (others.entries.length === 0 && others.read === "loaded") {
-      openEditor(group);
+      show(group);
     } else {
       markerPick = { time, entries: [entry, ...others.entries], read: others.read };
     }
@@ -150,12 +160,13 @@
   {bgCheck}
   {entries}
   {entriesRead}
+  editable={entries.every(({ kind }) => canWriteEntryKind(kind))}
   {canLog}
   onInspect={(type) => {
     markerPick = null;
-    inspection?.selectDialog(type);
+    inspection.selectDialog(type);
   }}
-  onEdit={edit}
+  onPick={open}
   onLog={openNewEntry}
   onClose={closeActions}
 />

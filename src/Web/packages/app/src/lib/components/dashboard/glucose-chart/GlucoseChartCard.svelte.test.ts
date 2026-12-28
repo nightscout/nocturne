@@ -1,7 +1,8 @@
 import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import { render } from "vitest-browser-svelte";
 import { page, userEvent } from "vitest/browser";
-import { describe, it, expect, vi, afterEach } from "vitest";
+import { page as pageState } from "$app/state";
+import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
 
 vi.mock("#lib/api/chart-data.remote.js", async () => {
   const { emptyChartDataQuery } = await import("#lib/test-stubs/empty-chart-data.js");
@@ -19,6 +20,13 @@ import { BasalDeliveryOrigin, Direction, MealPeriod } from "#lib/api/index.js";
 import { colorTheme, glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
 import type { RealtimeStore } from "#lib/stores/realtime-store.svelte.js";
 import Harness from "./DeferredPlotHarness.test.svelte";
+
+const mayWrite = () => {
+  pageState.data = { effectivePermissions: ["treatments.readwrite"] };
+};
+afterEach(() => {
+  pageState.data = {};
+});
 
 describe("GlucoseChartCard inspection dialogs", () => {
   it("loads the glucose inspection dialog when a glucose point is first clicked", async () => {
@@ -55,6 +63,8 @@ describe("GlucoseChartCard inspection dialogs", () => {
   });
 
   describe("a click on the marker of a long-acting injection", () => {
+    beforeEach(mayWrite);
+
     const mills = Date.now() - 60 * 60 * 1000;
     const meal = { mills, correlationId: "meal" };
 
@@ -93,7 +103,59 @@ describe("GlucoseChartCard inspection dialogs", () => {
     });
   });
 
+  describe("a click on a marker by a person who may only read", () => {
+    const mills = Date.now() - 60 * 60 * 1000;
+    const meal = { mills, correlationId: "meal" };
+    const injection = { id: "i1", units: 18, dataSource: "a-pen", ...meal };
+    const bolus = { id: "b1", insulin: 4, ...meal };
+
+    async function clickMarker(name: string, props: object) {
+      pageState.data = { effectivePermissions: ["treatments.read"] };
+      await render(Harness, {
+        props: {
+          initiallyDeferred: false,
+          onready: () => {},
+          onstore: (store: RealtimeStore) => {
+            store.boluses = [bolus];
+            store.basalInjections = [injection];
+          },
+          ...props,
+        },
+      });
+      await page.getByText(name, { exact: true }).click();
+      return page.getByRole("dialog");
+    }
+
+    it("opens the details of an injection, with the rest of its meal and no Edit button", async () => {
+      const dialog = await clickMarker("18.0U", {
+        basalInjectionMarkers: [{ id: "i1", time: mills, units: 18 }],
+      });
+
+      await expect
+        .element(dialog.getByRole("heading", { name: "Long-acting injection" }))
+        .toBeVisible();
+      await expect.element(dialog.getByText("18.00u basal")).toBeVisible();
+      await expect.element(dialog.getByText("Related entries")).toBeVisible();
+      await expect.element(dialog.getByText("4.00U", { exact: true })).toBeVisible();
+      expect(dialog.getByRole("button", { name: "Edit" }).elements()).toHaveLength(0);
+      expect(dialog.getByRole("textbox").elements()).toHaveLength(0);
+    });
+
+    it("returns to the details of the entry from the glucose details", async () => {
+      const dialog = await clickMarker("18.0U", {
+        basalInjectionMarkers: [{ id: "i1", time: mills, units: 18 }],
+      });
+      await dialog.getByRole("button", { name: "Glucose" }).click();
+      await dialog.getByRole("button", { name: "Treatments" }).click();
+
+      await expect
+        .element(dialog.getByRole("heading", { name: "Long-acting injection" }))
+        .toBeVisible();
+    });
+  });
+
   it("lists the entries near a marker that the store does not hold, by the kind of each", async () => {
+    mayWrite();
     const mills = Date.now() - 60 * 60 * 1000;
     const injection = { kind: "basalInjection", data: { id: "i1", units: 18, mills } };
     const bolus = { kind: "bolus", data: { id: "b1", insulin: 4, mills } };
@@ -582,6 +644,7 @@ describe("GlucoseChartCard details of the clicked point", () => {
   );
 
   it("opens the record behind a treatment from its details", async () => {
+    mayWrite();
     const dialog = await openView("Treatment", {
       bolusMarkers: [{ time: ago(8), insulin: 5, treatmentId: "upload1", recordId: "b1" }],
       onstore: (store: RealtimeStore) => {
@@ -592,6 +655,17 @@ describe("GlucoseChartCard details of the clicked point", () => {
     await dialog.getByRole("button", { name: /Edit/ }).click();
 
     await expect.element(page.getByRole("dialog").getByLabelText("Insulin (U)")).toHaveValue(5);
+  });
+
+  it("offers no edit in the treatment details to a person who may only read", async () => {
+    pageState.data = { effectivePermissions: ["treatments.read"] };
+    const dialog = await openView("Treatment", {
+      bolusMarkers: [{ time: ago(8), insulin: 5, treatmentId: "upload1", recordId: "b1" }],
+      carbMarkers: [{ time: ago(8), carbs: 40, recordId: "c1" }],
+    });
+
+    await expect.element(dialog.getByRole("heading")).toMatchTextContent(/5\.00U/);
+    expect(dialog.getByRole("button", { name: "Edit" }).elements()).toHaveLength(0);
   });
 
   it("does not name a basal area that the legend hides", async () => {

@@ -12,7 +12,15 @@
     onstore?: (store: RealtimeStore) => void;
   }
 
-  let { inspection, findNearby, onready, onstore }: Props = $props();
+  const closed = {
+    timestamp: null,
+    activeDialog: null,
+    pickerOptions: [],
+    bgCheckSummary: null,
+    close: () => {},
+  } as unknown as PointInspection;
+
+  let { inspection = closed, findNearby, onready, onstore }: Props = $props();
 
   const store = createTestRealtimeStore();
   // svelte-ignore state_referenced_locally
@@ -20,7 +28,7 @@
 
   let actions: ChartEntryActions | undefined = $state();
   $effect(() => {
-    if (actions) onready((id) => actions!.editRecord(id));
+    if (actions) onready((id) => actions!.openRecord(id));
   });
 </script>
 

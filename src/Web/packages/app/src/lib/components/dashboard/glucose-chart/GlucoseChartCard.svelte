@@ -44,7 +44,7 @@
   import { chartTimeHref } from "./day-in-review";
   import { basalMayBeHidden, glucoseChartLabels } from "./chart-labels.svelte";
   import ChartEntryActions from "./ChartEntryActions.svelte";
-  import { canLogEvents } from "#lib/components/entries/can-log-events.js";
+  import { canLogEvents, canWriteEntryKind } from "#lib/components/entries/can-log-events.js";
   import { afterNextPaint } from "#lib/utils/after-next-paint.js";
   import { chartFormat } from "#lib/utils/formatting.js";
   import { getRecordZone } from "#lib/hooks/record-zone.svelte.js";
@@ -204,6 +204,8 @@
       cobMissingSettings: () => engine.cobMissingSettings,
       cobData: () => engine.cobData,
       basalData: () => engine.basalData,
+      bolusMarkers: () => engine.bolusMarkers,
+      carbMarkers: () => engine.carbMarkers,
     },
     () => glucoseUnits,
     canLogEvents,
@@ -294,8 +296,23 @@
   }
 
   function handleMarkerClick(recordId: string) {
-    void entryActions?.editRecord(recordId);
+    void entryActions?.openRecord(recordId);
   }
+
+  const hasTreatmentContext = $derived(
+    inspection.entry != null ||
+      inspection.context?.nearbyBolus != null ||
+      inspection.context?.nearbyCarbs != null
+  );
+
+  /** The record that Edit in the treatment details opens, when the person may change it. */
+  const editableRecordId = $derived.by(() => {
+    const { nearbyBolus, nearbyCarbs } = inspection.context ?? {};
+    if (nearbyBolus?.recordId) {
+      return canWriteEntryKind("bolus") ? nearbyBolus.recordId : undefined;
+    }
+    return canWriteEntryKind("carbs") ? nearbyCarbs?.recordId : undefined;
+  });
 
   function closeAllInspections() {
     inspection.close();
@@ -497,9 +514,7 @@
       profileName={inspection.context.profileName}
       activityStates={inspection.context.activityStates}
       hasDeliveryContext={inspection.context.basalOrigin != null}
-      hasTreatmentContext={
-        inspection.context.nearbyBolus != null || inspection.context.nearbyCarbs != null
-      }
+      {hasTreatmentContext}
       onClose={closeAllInspections}
       onNavigateDelivery={() => inspection.navigateTo("delivery")}
       onNavigateTreatment={() => inspection.navigateTo("treatment")}
@@ -527,9 +542,7 @@
       glucoseData={engine.glucoseData}
       thresholds={engine.thresholds}
       hasGlucoseContext={true}
-      hasTreatmentContext={
-        inspection.context.nearbyBolus != null || inspection.context.nearbyCarbs != null
-      }
+      {hasTreatmentContext}
       onClose={closeAllInspections}
       onNavigateGlucose={() => inspection.navigateTo("glucose")}
       onNavigateTreatment={() => inspection.navigateTo("treatment")}
@@ -541,6 +554,8 @@
       {glucoseUnits}
       bind:open={treatmentInspectionDialog.open}
       timestamp={inspection.timestamp}
+      entry={inspection.entry?.entry}
+      correlatedRecords={inspection.entry?.correlated}
       bolusInsulin={inspection.context.nearbyBolus?.insulin}
       bolusType={inspection.context.nearbyBolus?.bolusType}
       bolusDataSource={inspection.context.nearbyBolus?.dataSource}
@@ -562,12 +577,15 @@
       onClose={closeAllInspections}
       onNavigateGlucose={() => inspection.navigateTo("glucose")}
       onNavigateDelivery={() => inspection.navigateTo("delivery")}
-      onEditEntry={() => {
-        const recordId =
-          inspection.context?.nearbyBolus?.recordId ?? inspection.context?.nearbyCarbs?.recordId;
-        closeAllInspections();
-        if (recordId) handleMarkerClick(recordId);
-      }}
+      onEditEntry={
+        editableRecordId
+          ? () => {
+              const recordId = editableRecordId;
+              closeAllInspections();
+              handleMarkerClick(recordId);
+            }
+          : undefined
+      }
     />
   {/if}
 {/if}

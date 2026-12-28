@@ -38,10 +38,12 @@
     /** The entries recorded near this time. */
     entries: EntryRecord[];
     entriesRead?: EntriesRead;
+    /** The person may change every listed entry. */
+    editable: boolean;
     /** Offers a new entry at this time. */
     canLog: boolean;
     onInspect: (type: InspectionType) => void;
-    onEdit: (entry: EntryRecord) => void;
+    onPick: (entry: EntryRecord) => void;
     onLog: () => void;
     onClose: () => void;
   }
@@ -53,9 +55,10 @@
     bgCheck,
     entries,
     entriesRead = "loaded",
+    editable,
     canLog,
     onInspect,
-    onEdit,
+    onPick,
     onLog,
     onClose,
   }: Props = $props();
@@ -87,9 +90,13 @@
 
   const description = $derived.by(() => {
     const inspectable = inspectOptions.length > 0 || bgCheck != null;
-    if (inspectable && entries.length > 0) return "Select data to inspect or an entry to edit.";
+    if (inspectable && entries.length > 0) {
+      return editable
+        ? "Select data to inspect or an entry to edit."
+        : "Select data to inspect or an entry.";
+    }
     if (inspectable) return "Select data to inspect.";
-    if (entries.length > 0) return "Select an entry to edit.";
+    if (entries.length > 0) return editable ? "Select an entry to edit." : "Select an entry.";
     if (entriesRead !== "loaded") return "";
     return "No data to inspect or entries to edit at this time.";
   });
@@ -167,7 +174,7 @@
     {#if entries.length > 0}
       <section class="space-y-1.5" aria-labelledby="point-actions-entries">
         <h3 id="point-actions-entries" class="text-xs font-medium text-muted-foreground">
-          Edit an entry
+          {#if editable}Edit an entry{:else}Entries{/if}
         </h3>
         <ul class="divide-y overflow-hidden rounded-lg border">
           {#each entries as entry, i (entry.data.id ?? `${entry.data.mills}-${i}`)}
@@ -182,7 +189,7 @@
               ]
                 .filter(Boolean)
                 .join(" · "),
-              () => onEdit(entry)
+              () => onPick(entry)
             )}
           {/each}
         </ul>

@@ -4,6 +4,7 @@ import { page } from "vitest/browser";
 import { page as pageState } from "$app/state";
 import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
 import type { EntryRecord } from "#lib/constants/entry-categories.js";
+import { DeviceEventType, type DeviceEvent } from "#lib/api/index.js";
 import type { PointInspection } from "./engine/point-inspection.svelte";
 
 const lookup = vi.hoisted(() => vi.fn());
@@ -38,9 +39,14 @@ const refTo = ({ kind, data }: EntryRecord): EntryRef => ({ kind, id: data.id! }
 
 describe("ChartEntryActions", () => {
   beforeEach(() => {
+    pageState.data = { effectivePermissions: ["treatments.readwrite"] };
     readEntries.mockReset();
     lookup.mockReset().mockReturnValue(remoteQuery(() => ({ entry: first, correlated: [] })));
     toastError.mockReset();
+  });
+
+  afterEach(() => {
+    pageState.data = {};
   });
 
   describe("a click on one part of a meal", () => {
@@ -58,11 +64,11 @@ describe("ChartEntryActions", () => {
         nearby = [],
       }: { prepare?: (store: RealtimeStore) => void; nearby?: EntryRecord[] } = {}
     ) {
-      let editRecord!: (id: string) => Promise<void>;
+      let openRecord!: (id: string) => Promise<void>;
       await render(Harness, {
         props: {
           findNearby: () => nearby.map(refTo),
-          onready: (edit) => (editRecord = edit),
+          onready: (open) => (openRecord = open),
           onstore: (store) => {
             store.boluses = held ? [bolus.data] : [];
             store.carbIntakes = held ? [carbs.data] : [];
@@ -72,8 +78,8 @@ describe("ChartEntryActions", () => {
           },
         },
       });
-      await vi.waitFor(() => expect(editRecord).toBeDefined());
-      await editRecord(id);
+      await vi.waitFor(() => expect(openRecord).toBeDefined());
+      await openRecord(id);
     }
 
     async function expectWholeMeal() {
@@ -145,11 +151,11 @@ describe("ChartEntryActions", () => {
     it("drops a late answer once another entry was opened", async () => {
       const { query, settle } = deferredQuery();
       lookup.mockReturnValue(query);
-      let editRecord!: (id: string) => Promise<void>;
+      let openRecord!: (id: string) => Promise<void>;
       await render(Harness, {
         props: {
           findNearby: () => [],
-          onready: (edit) => (editRecord = edit),
+          onready: (open) => (openRecord = open),
           onstore: (store) => {
             store.boluses = [{ id: "b9", insulin: 9, mills: time.getTime() }];
             store.carbIntakes = [];
@@ -157,10 +163,10 @@ describe("ChartEntryActions", () => {
           },
         },
       });
-      await vi.waitFor(() => expect(editRecord).toBeDefined());
+      await vi.waitFor(() => expect(openRecord).toBeDefined());
 
-      const late = editRecord("b1");
-      await editRecord("b9");
+      const late = openRecord("b1");
+      await openRecord("b9");
       settle({ entry: bolus, correlated: [] });
       await late;
 
@@ -201,20 +207,20 @@ describe("ChartEntryActions", () => {
     const failure = "Could not load all the entries near this time. Try again.";
 
     async function mount(inspection?: PointInspection) {
-      let editRecord!: (id: string) => Promise<void>;
+      let openRecord!: (id: string) => Promise<void>;
       await render(Harness, {
         props: {
           inspection,
           findNearby: () => [clicked, beside, held].map(refTo),
-          onready: (edit) => (editRecord = edit),
+          onready: (open) => (openRecord = open),
           onstore: (store) => {
             store.boluses = [];
             store.carbIntakes = [held.data];
           },
         },
       });
-      await vi.waitFor(() => expect(editRecord).toBeDefined());
-      return editRecord;
+      await vi.waitFor(() => expect(openRecord).toBeDefined());
+      return openRecord;
     }
 
     const rows = () =>
@@ -235,10 +241,6 @@ describe("ChartEntryActions", () => {
 
     beforeEach(() => {
       lookup.mockReturnValue(remoteQuery(() => ({ entry: clicked, correlated: [] })));
-      pageState.data = { effectivePermissions: ["treatments.readwrite"] };
-    });
-    afterEach(() => {
-      pageState.data = {};
     });
 
     it("lists them beside the marker that was clicked, and reads only those", async () => {
@@ -268,16 +270,31 @@ describe("ChartEntryActions", () => {
     it("drops them once another entry was opened", async () => {
       const { query, settle } = deferredQuery<EntryRecord[]>();
       readEntries.mockReturnValueOnce(query).mockReturnValue(remoteQuery(() => []));
-      const editRecord = await mount();
+      const openRecord = await mount();
 
-      const late = editRecord("b1");
+      const late = openRecord("b1");
       await vi.waitFor(() => expect(readEntries).toHaveBeenCalledOnce());
-      await editRecord("c1");
+      await openRecord("c1");
       settle([beside]);
       await late;
 
       await expect.element(page.getByRole("dialog").getByLabelText("Carbs (g)")).toHaveValue(45);
       expect(rows()).toEqual([]);
+    });
+
+    it("drops them once a point was clicked", async () => {
+      const { query, settle } = deferredQuery<EntryRecord[]>();
+      readEntries.mockReturnValue(query);
+      const inspection = { ...pickerAt(), timestamp: null as Date | null, activeDialog: null };
+      const openRecord = await mount(inspection as unknown as PointInspection);
+
+      const late = openRecord("b1");
+      await vi.waitFor(() => expect(readEntries).toHaveBeenCalledOnce());
+      inspection.timestamp = new Date(mills);
+      settle([beside]);
+      await late;
+
+      expect(page.getByRole("dialog").elements()).toHaveLength(0);
     });
 
     it("lists them in the dialog of a point, once they are read", async () => {
@@ -310,6 +327,66 @@ describe("ChartEntryActions", () => {
     });
   });
 
+  describe("for a person who may not change the kind of the entry", () => {
+    const at = { mills: time.getTime() };
+    const bolus: EntryRecord = { kind: "bolus", data: { id: "b1", insulin: 4, ...at } };
+    const site: EntryRecord = {
+      kind: "deviceEvent",
+      data: { id: "d1", eventType: DeviceEventType.SiteChange, ...at },
+    };
+
+    async function openRecord(id: string, permissions: string[], nearby: EntryRecord[] = []) {
+      pageState.data = { effectivePermissions: permissions };
+      const inspectEntry = vi.fn();
+      let openRecord!: (id: string) => Promise<void>;
+      await render(Harness, {
+        props: {
+          inspection: {
+            timestamp: null,
+            activeDialog: null,
+            pickerOptions: [],
+            bgCheckSummary: null,
+            inspectEntry,
+            close: vi.fn(),
+          } as unknown as PointInspection,
+          findNearby: () => nearby.map(refTo),
+          onready: (open) => (openRecord = open),
+          onstore: (store) => {
+            store.boluses = [bolus.data];
+            store.carbIntakes = [];
+            store.basalInjections = [];
+            store.deviceEvents = [site.data as DeviceEvent];
+          },
+        },
+      });
+      await vi.waitFor(() => expect(openRecord).toBeDefined());
+      await openRecord(id);
+      return inspectEntry;
+    }
+
+    it.each([
+      ["b1", "a read-only member", ["treatments.read", "devices.read"], bolus],
+      ["d1", "a person who may change only doses", ["treatments.readwrite"], site],
+      ["b1", "a person who may change only devices", ["devices.readwrite"], bolus],
+    ])("opens the details of %s, and no form, for %s", async (id, _who, permissions, entry) => {
+      const inspectEntry = await openRecord(id, permissions);
+
+      expect(inspectEntry.mock.calls).toEqual([[{ entry, correlated: [] }]]);
+      expect(page.getByRole("dialog").elements()).toHaveLength(0);
+    });
+
+    it("offers the entries near it to see, not to edit", async () => {
+      const inspectEntry = await openRecord("b1", ["treatments.read"], [site]);
+
+      const dialog = page.getByRole("dialog");
+      await expect.element(dialog.getByText("Select an entry.", { exact: true })).toBeVisible();
+      await dialog.getByRole("button", { name: /Device event/ }).click();
+
+      await expect.poll(() => inspectEntry.mock.calls).toEqual([[{ entry: site, correlated: [] }]]);
+      await expect.element(dialog).not.toBeInTheDocument();
+    });
+  });
+
   it("leaves the fingerstick reading out of the list a marker click opens", async () => {
     const inspection = {
       timestamp: time,
@@ -319,18 +396,18 @@ describe("ChartEntryActions", () => {
       close: vi.fn(),
     } as unknown as PointInspection;
     readEntries.mockReturnValue(remoteQuery(() => [first, second]));
-    let editRecord!: (id: string) => Promise<void>;
+    let openRecord!: (id: string) => Promise<void>;
     await render(Harness, {
       props: {
         inspection,
         findNearby: () => [first, second].map(refTo),
-        onready: (edit) => (editRecord = edit),
+        onready: (open) => (openRecord = open),
       },
     });
 
     await expect.element(page.getByTestId("point-bg-check")).toBeVisible();
 
-    await editRecord("b1");
+    await openRecord("b1");
 
     await expect.element(page.getByTestId("point-bg-check")).not.toBeInTheDocument();
     await expect.element(page.getByRole("dialog")).toBeVisible();
