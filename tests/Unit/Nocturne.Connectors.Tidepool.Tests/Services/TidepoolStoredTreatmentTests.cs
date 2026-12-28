@@ -420,7 +420,7 @@ public class TidepoolStoredTreatmentTests
     [InlineData(false, 1)]
     public async Task ADeletedWizard_LeavesTheFoodThatThePersonKept(bool stillGiven, double foodAt)
     {
-        Deleted("w1", namesGroup: true, stayed: Row("f1", 1));
+        Deleted("w1", namesGroup: true, stayed: Row("f1", foodAt));
 
         await SyncAsync([], [Food(45, At(foodAt), "f2"), Wizard("\"carbInput\": 45", id: stillGiven ? "w1" : "w2")]);
 
@@ -455,16 +455,15 @@ public class TidepoolStoredTreatmentTests
         Carbs.Should().Equal((wizard ? "tidepool_w1" : "tidepool_f1", 45));
     }
 
-    /// <summary>What stayed is a food of other carbs, one whose carbs the person changed, or a wizard of its own.</summary>
+    /// <summary>What stayed is the food, a food of other carbs, another wizard, or a food of the same carbs that is another meal.</summary>
     [Theory]
-    [InlineData(20, false, false, 0)]
-    [InlineData(20, true, false, 45)]
-    [InlineData(45, false, true, 0)]
-    public async Task ADeletedWizard_LeavesItsFoodOnlyWhenThatIsWhatStayed(double grams, bool edited, bool wizard, double total)
+    [InlineData(1, 45, false, 45)]
+    [InlineData(1, 20, false, 0)]
+    [InlineData(4, 45, true, 0)]
+    [InlineData(3, 45, false, 0)]
+    public async Task ADeletedWizard_LeavesItsFoodOnlyWhenThatIsWhatStayed(double minutesLater, double grams, bool wizard, double total)
     {
-        var other = Row("x9", 3, grams, wizard);
-        other.EditedFields = edited ? [nameof(CarbIntake.Carbs)] : null;
-        Deleted("w1", namesGroup: true, stayed: other);
+        Deleted("w1", namesGroup: true, stayed: Row("x9", minutesLater, grams, wizard));
 
         await SyncAsync([], [Food(45, At(1), "f2")]);
 

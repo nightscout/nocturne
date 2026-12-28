@@ -286,6 +286,8 @@ public class TidepoolCopiesIntegrationTests(ApiIntegrationTestFixture fixture, I
     [Theory]
     [InlineData("w1@0 f1@60 f3@200", "|", "w1@0 f1@60 f3@200")]
     [InlineData("f1@0", "f1@0 w1@60 w2@240", "|", "f1@0 w1@60 w2@240")]
+    [InlineData("w1@0 f1@60 f3@200", "|", "w1@0 f1@60 f4@200")]
+    [InlineData("f1@0", "f1@0 w1@60 w2@240", "|", "f1@0 w1@60 w3@240")]
     [InlineData("w1@0 w2@140", "|", "w2@140", "w2@140 f3@200")]
     [InlineData("w1@0 w2@240", "|", "w1@0 w2@240 f1@60")]
     [InlineData("w1@0 w2@240", "|", "w2@240", "w2@240 f1@60")]
