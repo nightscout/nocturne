@@ -2887,6 +2887,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             await UpsertTableAsync(_repositories.Notes, models.Notes, result, takenOver, TreatmentOf, origin, ct);
             await WriteFoodLinesAsync(carbs, models.FoodLines, result, TreatmentOf, ct);
             await ReplaceFoodLinesAsync(followed, carbs, result, TreatmentOf, origin, ct);
+            await SettleFoodLinesAsync(carbs, result, TreatmentOf, ct);
             var splitOff = split.Stored(result.Rejected.ContainsKey);
             await TakeOverSplitCarbsAsync(splitOff);
             await DropAcceptedAsync(t => !WritesAfterFirstDrop(t));
@@ -5549,16 +5550,12 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             .ToHashSet();
         List<TreatmentFood> lines =
             [.. created.Where(c => !lined.Contains(c.Carbs.Id)).Select(c => UploadedFoodLabel.LineOf(c.Carbs, c.Treatment!.FoodType!))];
-        if (lined.Count > 0)
-        {
-            await using var db = await _contexts.CreateAsync(ct);
-            await TreatmentFoodRepository.SettleUploadedAsync(db, [.. lined], ct);
-        }
+        if (lines.Count == 0)
+            return;
 
-        if (lines.Count > 0)
-            await StoreRefusal.WriteEachRefusedAloneAsync(
-                lines, batch => _treatmentFoodService.AddManyAsync(batch, ct), Reject);
-        foreach (var (intake, _) in created)
+        await StoreRefusal.WriteEachRefusedAloneAsync(
+            lines, batch => _treatmentFoodService.AddManyAsync(batch, ct), Reject);
+        foreach (var (intake, _) in created.Where(c => !lined.Contains(c.Carbs.Id)))
             UploadedFoodLabel.Settle(intake);
 
         void Reject(TreatmentFood line, Exception refusal)
@@ -5592,7 +5589,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             else
             {
                 UploadedFoodLabel.Keep(carbs, label);
-                KeepPending(carbs, label is not null);
+                KeepPending(carbs, label, replaced: null);
             }
         }
 
@@ -5609,21 +5606,24 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             var follows = held.Length == 0
                 ? (made is null || UploadedFoodLabel.IsPending(row)) && label is not null && !stored.Clamped
                 : held is [var only] && UploadedFoodLabel.IsTheUploads(only, row);
-            UploadedFoodLabel.Keep(carbs, follows ? label : made);
+            // A label whose line was never written, and that the app dropped since, leaves nothing to tell lines by.
+            var isDropped = held.Length == 0 && label is null && UploadedFoodLabel.IsPending(row);
+            UploadedFoodLabel.Keep(carbs, follows || isDropped ? label : made);
             if (follows && (held is not [var line] || line.Note != label || line.Carbs != carbs.Carbs.ToDecimal()))
             {
                 followed.Add(new(carbs, row.Id, label));
-                KeepPending(carbs, label is not null && held.SingleOrDefault()?.Note != label);
+                if (held.SingleOrDefault()?.Note is var replaced && replaced != label)
+                    KeepPending(carbs, label, replaced);
             }
         }
 
         return followed;
 
         // The clamp can hide the row from the write that settles it.
-        void KeepPending(V4Models.CarbIntake carbs, bool writesLine)
+        void KeepPending(V4Models.CarbIntake carbs, string? label, string? replaced)
         {
-            if (writesLine && !stored.Clamped)
-                UploadedFoodLabel.KeepPending(carbs);
+            if (label is not null && !stored.Clamped)
+                UploadedFoodLabel.KeepPending(carbs, replaced);
         }
     }
 
@@ -5655,6 +5655,23 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         await AnnounceFoodAloneAsync(
             [.. written.Unchanged.IntersectBy(replaced.Where(f => !OfRejected(f.Written, treatmentOf, result)).Select(f => f.RowId), c => c.Id)],
             result, origin);
+    }
+
+    /// <summary>
+    /// Settles the carbs of <paramref name="written"/> that got no line and wait for none: those written onto a row stored
+    /// under another legacy id, whose lines stay as they are.
+    /// </summary>
+    private async Task SettleFoodLinesAsync(
+        BulkWrite<V4Models.CarbIntake> written, TreatmentDecomposition result, Func<V4Models.IV4Record, int?> treatmentOf, CancellationToken ct)
+    {
+        var waiting = written.Concat(written.Unchanged)
+            .Where(c => UploadedFoodLabel.IsPending(c) && !OfRejected(c, treatmentOf, result)).ToList();
+        if (waiting.Count == 0)
+            return;
+
+        await using var db = await _contexts.CreateAsync(ct);
+        await TreatmentFoodRepository.SettleUploadedAsync(db, [.. waiting.Select(c => c.Id).Distinct()], ct);
+        waiting.ForEach(UploadedFoodLabel.Settle);
     }
 
     /// <summary>

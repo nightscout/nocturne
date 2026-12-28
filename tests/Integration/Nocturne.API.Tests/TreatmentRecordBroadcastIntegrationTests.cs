@@ -169,6 +169,65 @@ public class TreatmentRecordBroadcastIntegrationTests(ApiIntegrationTestFixture 
         db.CarbIntakes.Single().AdditionalPropertiesJson.Should().NotContain("ending");
     }
 
+    /// <summary>What a person did to the food of carbs, whose own line failed or was stored, stands at the next sync.</summary>
+    [Theory]
+    [InlineData("their line beside a failed one", "Lasagne")]
+    [InlineData("a line removed after a second document with its sync key", null)]
+    [InlineData("a failed line whose food the app dropped and named again", "stew")]
+    public async Task The_next_sync_leaves_the_food_as_it_stands(string history, string? food)
+    {
+        Task<bool> PublishAsync(IConnectorPublisher publisher, string id, string? label) => publisher.Treatments.PublishTreatmentsAsync(
+            [
+                new Treatment
+                {
+                    Id = $"6a1f0000000000000000f0{id}", EventType = "Carb Correction", Carbs = 30, FoodType = label, EnteredBy = "synthetic",
+                    SyncIdentifier = "one-meal", DataSource = DataSources.NightscoutConnector,
+                    Mills = _at.ToUnixTimeMilliseconds(), Created_at = _at.UtcDateTime.ToString("yyyy-MM-ddTHH:mm:ss.fffZ"),
+                },
+            ],
+            DataSources.NightscoutConnector, WriteOrigin.Live);
+        Task SyncAsync(string id, string? label) => InSyncAsync(publisher => PublishAsync(publisher, id, label));
+        async Task FailAsync(string label)
+        {
+            await using var refusal = await RowRefusal.OfAsync(
+                Fixture.MigratorConnectionString, "INSERT", "treatment_foods", "TRUE", PostgresErrorCodes.TooManyConnections);
+            await InSyncAsync(async publisher => !await PublishAsync(publisher, "11", label));
+        }
+
+        async Task<string> FoodsAsync()
+        {
+            await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+            return $"/api/v4/nutrition/carbs/{db.CarbIntakes.Single().Id}/foods";
+        }
+
+        switch (history)
+        {
+            case "their line beside a failed one":
+                await FailAsync("soup");
+                (await AuthenticatedClient.PostAsJsonAsync(await FoodsAsync(), new { carbs = 30, note = "Lasagne" })).IsSuccessStatusCode.Should().BeTrue();
+                break;
+            case "a line removed after a second document with its sync key":
+                await SyncAsync("11", "soup");
+                await SyncAsync("12", "soup");
+                Guid line;
+                await using (var db = Fixture.CreateDbContext(Fixture.TenantId))
+                    line = db.TreatmentFoods.Single().Id;
+                (await AuthenticatedClient.DeleteAsync($"{await FoodsAsync()}/{line}")).IsSuccessStatusCode.Should().BeTrue();
+                break;
+            default:
+                await FailAsync("soup");
+                await SyncAsync("11", null);
+                break;
+        }
+
+        await SyncAsync("11", food == "stew" ? "stew" : "soup");
+        await SyncAsync("11", food == "stew" ? "stew" : "soup");
+
+        await using var after = Fixture.CreateDbContext(Fixture.TenantId);
+        after.TreatmentFoods.Select(l => l.Note).ToList().Should().Equal(food is null ? [] : [food]);
+        after.CarbIntakes.Single().AdditionalPropertiesJson.Should().NotContain("ending");
+    }
+
     /// <summary>A source that names no amount at first makes no food of the catalog, so the line names none until it does.</summary>
     [Fact]
     public async Task A_food_that_an_import_gives_a_line_is_told_of()

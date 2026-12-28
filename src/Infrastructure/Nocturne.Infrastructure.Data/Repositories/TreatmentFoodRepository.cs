@@ -233,9 +233,11 @@ public class TreatmentFoodRepository : ITreatmentFoodRepository
 
         await using var lease = await OpenAsync(cancellationToken);
         var db = lease.Context;
+        // A replay of a commit that landed must meet its own ids.
+        var rows = entries.Select(TreatmentFoodMapper.ToEntity).ToList();
         await db.ExecuteInTransactionAsync(async ct =>
         {
-            db.Set<TreatmentFoodEntity>().AddRange(entries.Select(TreatmentFoodMapper.ToEntity));
+            db.Set<TreatmentFoodEntity>().AddRange(rows);
             var written = await db.SaveChangesAsync(ct);
             await SettleUploadedAsync(db, [.. entries.Select(line => line.CarbIntakeId).Distinct()], ct);
             return written;
@@ -243,7 +245,7 @@ public class TreatmentFoodRepository : ITreatmentFoodRepository
         await ReportWrittenAsync();
     }
 
-    /// <summary>Notes that the lines of <paramref name="carbIntakeIds"/> are written (<see cref="UploadedFoodLabel.PendingKey"/>).</summary>
+    /// <summary>Notes that no line of <paramref name="carbIntakeIds"/> is still to be written (<see cref="UploadedFoodLabel.PendingKey"/>).</summary>
     public static async Task SettleUploadedAsync(NocturneDbContext db, Guid[] carbIntakeIds, CancellationToken ct)
     {
         if (!db.Database.IsNpgsql() || carbIntakeIds.Length == 0)
