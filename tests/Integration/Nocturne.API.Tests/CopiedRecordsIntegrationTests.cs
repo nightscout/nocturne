@@ -238,7 +238,8 @@ public class CopiedRecordsIntegrationTests(ApiIntegrationTestFixture fixture, IT
             Id = Guid.CreateVersion7().ToString(),
             Mills = _t0.AddMinutes(minutes).ToMills(),
             CreatedAt = IsoTimestamp.Format(_t0.AddMinutes(minutes)),
-            Device = "openaps://phone",
+            Device = "loop://phone",
+            Loop = new LoopStatus { Timestamp = IsoTimestamp.Format(_t0.AddMinutes(minutes)), Iob = new LoopIob { Iob = then ? 4 : 1 } },
             Uploader = new UploaderStatus { Battery = then ? 5 : 80 },
             Override = new OverrideStatus { Active = then, Name = then ? "Run" : null, Timestamp = IsoTimestamp.Format(_t0.AddMinutes(minutes)) },
             Pump = new PumpStatus
@@ -262,6 +263,7 @@ public class CopiedRecordsIntegrationTests(ApiIntegrationTestFixture fixture, IT
             (pump!.Reservoir, pump.Suspended).Should().Be((150, false));
             (await services.GetRequiredService<IUploaderSnapshotRepository>().GetLatestWithUploaderAsync(_t0))!.Battery.Should().Be(80);
             await using var db = await services.GetRequiredService<INocturneDbContextFactory>().CreateAsync();
+            (await db.ApsSnapshots.OrderByDescending(aps => aps.Timestamp).FirstAsync()).Iob.Should().Be(1);
             var spans = await db.StateSpans.Where(span => span.StartTimestamp <= _t0.AddMinutes(100)
                 && (span.EndTimestamp == null || span.EndTimestamp > _t0.AddMinutes(100))).Select(span => $"{span.Category} {span.State}").ToListAsync();
             spans.Should().NotContain(state => state.Contains("Suspended") || state.StartsWith("Override"));
