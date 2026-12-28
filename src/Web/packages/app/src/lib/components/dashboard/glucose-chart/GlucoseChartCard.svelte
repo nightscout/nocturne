@@ -280,6 +280,7 @@
       [
         ["bolus", engine.bolusMarkers],
         ["carbs", engine.carbMarkers],
+        ["bgCheck", engine.bgCheckMarkers],
         ["deviceEvent", engine.deviceEventMarkers],
         [
           "basalInjection",
