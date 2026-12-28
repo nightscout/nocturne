@@ -124,6 +124,17 @@ public class MealCarbsTests
         Expect(write, delete);
     }
 
+    /// <summary><c>m</c> is a copy of <c>n</c> and names 0.4 g more.</summary>
+    [Fact]
+    public void An_entry_a_person_deleted_covers_each_copy_of_the_bolus()
+    {
+        Entry("e1", 30, Named, Named with { LegacyId = "m", CopyOf = "n" });
+        NamedCarbs(30);
+        _records.Add(new CarbIntake { LegacyId = "m", Carbs = 30.4 });
+        _deletedByPerson["e1"] = new HeldCarbs(30, false);
+        Expect("e1", "");
+    }
+
     /// <summary><c>m</c> is a copy of <c>n</c>, which a person changed while <c>e1</c> was stored beside it.</summary>
     [Theory]
     [InlineData(true, "e1 m")]

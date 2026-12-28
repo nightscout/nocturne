@@ -196,7 +196,7 @@ public class TidepoolCopiesIntegrationTests(ApiIntegrationTestFixture fixture, I
             .EnsureSuccessStatusCode();
 
         await SyncMealAsync("f1 f2 w1");
-        await SyncMealAsync("f1 f2 f3 w1 w2");
+        await SyncMealAsync("f1 f2 f3 w1 w2 w4");
 
         (await CarbsCountedAsync()).Should().Equal(delete ? [] : [30]);
     }

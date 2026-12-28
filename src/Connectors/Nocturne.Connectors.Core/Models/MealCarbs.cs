@@ -254,7 +254,12 @@ public sealed record MealCarbs(IReadOnlyList<CarbIntake> Write, IReadOnlySet<str
                 }
             }
 
-            bool IsNamed(IEnumerable<MealEntry> sum) => Math.Abs(sum.DistinctBy(entry => entry.Event).Sum(entry => entry.Carbs) - named.Carbs) < 0.01;
+            // The copies of a bolus can name amounts that differ a little.
+            bool IsNamed(IEnumerable<MealEntry> counted)
+            {
+                var sum = counted.DistinctBy(entry => entry.Event).Sum(entry => entry.Carbs);
+                return records.Any(record => copies.Contains(record.LegacyId!) && Math.Abs(sum - record.Carbs) < 0.01);
+            }
 
             void Replace()
             {
