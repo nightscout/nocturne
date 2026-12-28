@@ -38,6 +38,19 @@ public class WriterStampTests : IDisposable
     }
 
     [Fact]
+    public async Task TheExtrasOfADeviceStatusKeepTheGrantToo()
+    {
+        var grant = Guid.NewGuid();
+        using var context = _db.CreateContext();
+        context.AttributedTo(Actor(AuthType.DirectGrant, grant));
+        var extras = new DeviceStatusExtrasEntity { Id = Guid.CreateVersion7(), CorrelationId = Guid.CreateVersion7(), Timestamp = DateTime.UtcNow };
+        context.DeviceStatusExtras.Add(extras);
+        await context.SaveChangesAsync();
+
+        extras.WriterGrantId.Should().Be(grant);
+    }
+
+    [Fact]
     public async Task ASessionCookiesTokenIdIsNotAGrant()
     {
         var bolus = await InsertAsAsync(Actor(AuthType.SessionCookie, Guid.NewGuid()));

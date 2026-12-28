@@ -127,6 +127,9 @@ public class UploadedInvalidDeviceStatusIntegrationTests : ApiIntegrationTestBas
         IsDeleted(deleted).Should().BeTrue();
         Is(deleted, id).Should().BeTrue();
         deleted!["pump"]!["reservoir"]!.GetValue<double>().Should().Be(120);
+        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        (await db.DeviceStatusExtras.IgnoreQueryFilters().AnyAsync(e => e.TenantId == Fixture.TenantId)).Should().BeFalse(
+            "a deleted status with a snapshot is its snapshots");
     }
 
     [Fact]

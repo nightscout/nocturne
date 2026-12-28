@@ -110,7 +110,7 @@ public class DeviceStatusExtrasRepository : IDeviceStatusExtrasRepository
 
         await using var ctx = await _contextFactory.CreateAsync(ct);
         var deleted = ctx.DeviceStatusExtras.IncludingDeleted().AsNoTracking().Where(e => e.DeletedAt != null);
-        return (await ctx.WriteWithHistoryClampLiftedAsync(token => StoredUnderAsync(ctx, deleted, ranges, token), ct))
+        return (await StoredUnderAsync(ctx, deleted, ranges, ct))
             .Select(row => row.UploadedId)
             .ToHashSet(StringComparer.Ordinal);
     }

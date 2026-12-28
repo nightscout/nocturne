@@ -34,7 +34,7 @@ public interface IDeviceStatusExtrasRepository : IBulkCreateRepository<DeviceSta
 
     /// <summary>
     /// Those of <paramref name="uploadedIds"/> that a deleted row is stored under, whoever deleted it, or an erased one
-    /// blocks. A row the caller's history clamp hides counts too, so the answer may only decide what is written.
+    /// blocks.
     /// </summary>
     Task<IReadOnlySet<string>> GetDeletedUploadedIdsAsync(
         IReadOnlyCollection<string> uploadedIds, CancellationToken ct = default);
