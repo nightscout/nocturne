@@ -79,8 +79,8 @@ public class WrappedTherapyCountsTests
     public void The_teacup_holds_every_unit_delivered_basal_boluses_and_injections()
     {
         var temps = new[] { Temp(From, From + 4 * Day, 1.0) };
-        var doses = new[] { Manual(At(1, 8), 10), Automatic(At(1, 9), 2) };
-        var insulin = WrappedInsulin.Build(temps, doses, To);
+        var boluses = new[] { ManualBolus(At(1, 8), 10), AutomaticBolus(At(1, 9), 2) };
+        var insulin = WrappedInsulin.Build(temps, boluses, To);
 
         var result = WrappedTherapyCounts.Teacup(insulin, [Manual(At(2, 8), 20)], From, To);
 
@@ -90,7 +90,7 @@ public class WrappedTherapyCountsTests
     [Fact]
     public void A_teacup_needs_a_hundred_units()
     {
-        var insulin = WrappedInsulin.Build([Temp(From, From + Day, 1.0)], [Manual(At(0, 8), 10)], To);
+        var insulin = WrappedInsulin.Build([Temp(From, From + Day, 1.0)], [ManualBolus(At(0, 8), 10)], To);
 
         WrappedTherapyCounts.Teacup(insulin, [], From, To).Should().BeNull();
     }
@@ -99,7 +99,7 @@ public class WrappedTherapyCountsTests
     public void A_suspension_between_two_temps_delivers_nothing()
     {
         var temps = new[] { Temp(From, From + 2 * Hour, 1.0), Temp(From + 4 * Hour, From + 6 * Hour, 1.0) };
-        var dose = new[] { Manual(At(1, 8), 100) };
+        var boluses = new[] { ManualBolus(At(1, 8), 100) };
         var suspension = new StateSpan
         {
             Id = Guid.NewGuid().ToString(),
@@ -109,9 +109,9 @@ public class WrappedTherapyCountsTests
             EndTimestamp = DateTimeOffset.FromUnixTimeMilliseconds(From + 4 * Hour).UtcDateTime,
         };
 
-        var inferred = WrappedTherapyCounts.Teacup(WrappedInsulin.Build(temps, dose, To), [], From, To);
+        var inferred = WrappedTherapyCounts.Teacup(WrappedInsulin.Build(temps, boluses, To), [], From, To);
         var suspended = WrappedTherapyCounts.Teacup(
-            WrappedInsulin.Build(temps, dose, To, PumpSuspensions.Of([suspension])), [], From, To);
+            WrappedInsulin.Build(temps, boluses, To, PumpSuspensions.Of([suspension])), [], From, To);
 
         inferred!.Units.Should().Be(106, "the two hours between the temps run the rate they replaced");
         suspended!.Units.Should().Be(104, "a suspended pump delivers nothing between them");
@@ -125,7 +125,7 @@ public class WrappedTherapyCountsTests
             Zone = TimeZoneInfo.Utc,
             From = From,
             To = To,
-            Doses = [Manual(At(1, 8), 100), Automatic(At(1, 2), 1), Manual(At(1, 12), 2)],
+            Boluses = [ManualBolus(At(1, 8), 100), AutomaticBolus(At(1, 2), 1), ManualBolus(At(1, 12), 2)],
             TempBasals = [Temp(From, From + 4 * Day, 1.0)],
             BasalComplete = basalComplete,
         };
@@ -141,9 +141,9 @@ public class WrappedTherapyCountsTests
 
     private static WrappedTherapyResults OnTheSchedule(bool automaticBoluses, bool algorithmTemps)
     {
-        List<InsulinDose> doses = [Manual(At(1, 8), 100), Manual(At(1, 12), 2)];
+        List<Bolus> boluses = [ManualBolus(At(1, 8), 100), ManualBolus(At(1, 12), 2)];
         if (automaticBoluses)
-            doses.AddRange([Automatic(At(1, 2), 1), Automatic(At(1, 14), 0.5)]);
+            boluses.AddRange([AutomaticBolus(At(1, 2), 1), AutomaticBolus(At(1, 14), 0.5)]);
         List<TempBasal> temps = [Temp(From, From + 4 * Day, 1.0, origin: TempBasalOrigin.Scheduled)];
         if (algorithmTemps)
             temps.Add(Temp(At(1, 3), At(1, 4), 2.0));
@@ -152,7 +152,7 @@ public class WrappedTherapyCountsTests
             Zone = TimeZoneInfo.Utc,
             From = From,
             To = To,
-            Doses = doses,
+            Boluses = boluses,
             TempBasals = temps,
         });
     }

@@ -1,3 +1,4 @@
+using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Queries;
 
@@ -28,9 +29,9 @@ public interface IProfileProjectionService
     Task<Profile?> GetProjectedProfileAsync(CancellationToken ct = default);
 
     /// <summary>
-    /// The whole stored profile document <paramref name="id"/> resolves to as <see cref="ResolveDocumentIdsAsync"/> resolves it.
+    /// The whole stored profile document <paramref name="id"/>, a legacy MongoDB ObjectId or a GUID, resolves to as
+    /// <see cref="ResolveDocumentIdsAsync"/> resolves it.
     /// </summary>
-    /// <param name="id">Legacy MongoDB ObjectId or GUID identifier.</param>
     /// <returns>The matching profile, or <c>null</c> if not found.</returns>
     Task<Profile?> GetProfileByIdAsync(string id, CancellationToken ct = default);
 
@@ -48,6 +49,14 @@ public interface IProfileProjectionService
     /// copy the registration into the rows, where its delete does not reach.
     /// </summary>
     Task<Profile?> GetStoredProfileByIdAsync(string id, CancellationToken ct = default);
+
+    /// <summary>
+    /// <see cref="GetStoredProfileByIdAsync"/> for each of <paramref name="ids"/>, resolved and read in the
+    /// batches <see cref="GetProfilesByIdAsync"/> reads them in.
+    /// </summary>
+    /// <returns>The documents keyed by the id asked for; an id that names none is absent.</returns>
+    Task<IReadOnlyDictionary<string, Profile>> GetStoredProfilesByIdAsync(
+        IReadOnlyCollection<string> ids, CancellationToken ct = default);
 
     /// <summary>
     /// The deleted therapy settings rows of the profile document <paramref name="id"/> names: its own
@@ -74,10 +83,12 @@ public interface IProfileProjectionService
     /// when <paramref name="descending"/> is <c>true</c>, otherwise oldest first, the page cut from
     /// that order.
     /// </summary>
-    /// <param name="count">Maximum number of documents to return.</param>
-    /// <param name="skip">Number of documents to skip.</param>
-    /// <param name="descending">Whether the newest document comes first.</param>
     Task<IEnumerable<Profile>> GetProfilesAsync(int count = 10, int skip = 0, bool descending = true, CancellationToken ct = default);
+
+    /// <summary>
+    /// The id, date and start of every stored profile document, in no order, read without assembling any.
+    /// </summary>
+    Task<IReadOnlyList<ProfileDocumentDate>> GetProfileDatesAsync(CancellationToken ct = default);
 
     /// <summary>
     /// <see cref="GetProfilesAsync"/> as the documents' rows store them, without the remote-control registration
@@ -90,16 +101,15 @@ public interface IProfileProjectionService
     /// Profiles whose <c>srvModified</c> — the newest write stamp among the therapy settings and the
     /// schedules they are assembled from — falls after <paramref name="cursorMills"/>, oldest first,
     /// for the v3 <c>history/{lastModified}</c> endpoint. AAPS activates the last profile of a page,
-    /// so another order switches the profile a user has active.
+    /// so another order switches the profile a user has active. A page may exceed <paramref name="limit"/> to finish its
+    /// last millisecond.
     /// </summary>
-    /// <param name="cursorMills">The client's cursor, in Unix milliseconds.</param>
-    /// <param name="limit">The page size; a page may exceed it to finish its last millisecond.</param>
     Task<ModifiedSincePage<Profile>> GetProfilesModifiedSinceAsync(
         long cursorMills, int limit, CancellationToken ct = default);
 
     /// <summary>
-    /// The number of stored profile documents <see cref="GetProfilesAsync"/> pages through.
+    /// The number of stored profile documents <see cref="GetProfilesAsync"/> pages through. <paramref name="find"/>
+    /// is reserved for future use and filters nothing.
     /// </summary>
-    /// <param name="find">Optional filter string (reserved for future use).</param>
     Task<long> CountProfilesAsync(string? find = null, CancellationToken ct = default);
 }

@@ -44,14 +44,16 @@ public class DemoDataHostedServiceTimeoutTests
     [Fact]
     public async Task A_reset_that_times_out_is_retried_a_reset_interval_later_and_the_realtime_stream_goes_on()
     {
-        var api = new TimeoutApi(Now) { LastResetAt = Now.AddMinutes(-59), TimeOutOn = (call, nth) => call == Reset && nth == 1 };
+        var due = Now.AddMinutes(1);
+        var api = new TimeoutApi(Now) { LastResetAt = due.AddMinutes(-60), TimeOutOn = (call, nth) => call == Reset && nth == 1 };
 
         await using var run = await RunAsync(api, new DemoModeConfiguration { ResetIntervalMinutes = 60 });
         await run.AdvanceUntilAsync("the reset after the timed out one", () => api.CountOf(Reset) >= 2);
         await run.AdvanceUntilAsync("a tick after the reset", () => api.CountOf(Entry) >= 2);
 
         run.Service.State.Should().Be(DemoServiceState.Running);
-        api.CalledAt(Reset)[1].Should().BeOnOrAfter(api.CalledAt(Reset)[0].AddMinutes(60));
+        // From when the reset was due: the clock can move between the service's reading of it and the call.
+        api.CalledAt(Reset)[1].Should().BeOnOrAfter(due.AddMinutes(60));
     }
 
     [Fact]

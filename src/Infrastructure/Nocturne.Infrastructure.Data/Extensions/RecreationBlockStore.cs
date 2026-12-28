@@ -40,22 +40,55 @@ public static class RecreationBlockStore
         where TEntity : class =>
         HeldAsync<TEntity>(db, kind, keys, dataSource, ct);
 
+    /// <summary><see cref="HeldKeysFromAsync{TEntity}"/>, each with the latest time a record of it was deleted.</summary>
+    public static Task<IReadOnlyDictionary<string, DateTime>> HeldKeysSinceFromAsync<TEntity>(
+        this NocturneDbContext db,
+        string kind,
+        IEnumerable<string> keys,
+        string dataSource,
+        CancellationToken ct = default)
+        where TEntity : class =>
+        HeldSinceAsync<TEntity>(db, kind, keys, dataSource, ct);
+
+    /// <summary>When the record behind each of <paramref name="legacyIds"/> that a block holds was deleted, by the id in its stored form.</summary>
+    public static async Task<IReadOnlyDictionary<string, DateTime>> ErasedAtAsync<TEntity>(
+        this NocturneDbContext db, IEnumerable<string> legacyIds, CancellationToken ct = default)
+        where TEntity : class
+    {
+        var table = TableOf<TEntity>(db);
+        var asked = LegacyKeyCase.LookupForms<TEntity>(legacyIds);
+        return (await db.RecreationBlocks.AsNoTracking()
+                .Where(b => b.RecordTable == table && b.KeyKind == RecreationBlockKind.LegacyId && asked.Contains(b.Key))
+                .Select(b => new { b.Key, b.DeletedAt })
+                .ToListAsync(ct))
+            .GroupBy(b => LegacyKeyCase.Stored<TEntity>(b.Key)!, StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => g.Min(b => b.DeletedAt), StringComparer.Ordinal);
+    }
+
     private static async Task<IReadOnlySet<string>> HeldAsync<TEntity>(
+        NocturneDbContext db, string kind, IEnumerable<string> keys, string? dataSource, CancellationToken ct)
+        where TEntity : class =>
+        (await HeldSinceAsync<TEntity>(db, kind, keys, dataSource, ct)).Keys.ToHashSet(StringComparer.Ordinal);
+
+    private static async Task<IReadOnlyDictionary<string, DateTime>> HeldSinceAsync<TEntity>(
         NocturneDbContext db, string kind, IEnumerable<string> keys, string? dataSource, CancellationToken ct)
         where TEntity : class
     {
         var wanted = keys.Where(k => !string.IsNullOrEmpty(k)).Distinct(StringComparer.Ordinal).ToList();
         if (wanted.Count == 0)
-            return new HashSet<string>(StringComparer.Ordinal);
+            return new Dictionary<string, DateTime>(StringComparer.Ordinal);
 
         var table = TableOf<TEntity>(db);
-        var asked = kind == RecreationBlockKind.LegacyId ? LegacyIdCase.LookupForms(wanted) : [.. wanted];
+        var asked = kind == RecreationBlockKind.LegacyId ? LegacyKeyCase.LookupForms<TEntity>(wanted) : [.. wanted];
         var blocks = db.RecreationBlocks.AsNoTracking()
             .Where(b => b.RecordTable == table && b.KeyKind == kind && asked.Contains(b.Key));
         if (dataSource is not null)
             blocks = blocks.Where(b => b.DataSource == dataSource);
-        var held = (await blocks.Select(b => b.Key).ToListAsync(ct)).Select(LegacyIdCase.Stored).ToHashSet(StringComparer.Ordinal);
-        return wanted.Where(key => held.Contains(LegacyIdCase.Stored(key))).ToHashSet(StringComparer.Ordinal);
+        var held = (await blocks.Select(b => new { b.Key, b.DeletedAt }).ToListAsync(ct))
+            .GroupBy(b => LegacyKeyCase.Stored<TEntity>(b.Key), StringComparer.Ordinal)
+            .ToDictionary(key => key.Key!, key => key.Max(b => b.DeletedAt), StringComparer.Ordinal);
+        return wanted.Where(key => held.ContainsKey(LegacyKeyCase.Stored<TEntity>(key)!))
+            .ToDictionary(key => key, key => held[LegacyKeyCase.Stored<TEntity>(key)!], StringComparer.Ordinal);
     }
 
     /// <summary>
@@ -64,11 +97,13 @@ public static class RecreationBlockStore
     /// before the first colon, and an id block names the document of a row that had no legacy id by the row's id.
     /// </summary>
     /// <param name="db">The context to read through.</param>
-    /// <param name="documentIds">When given, the only documents asked about, which the database filters by.</param>
+    /// <param name="documentIds">When given, the only documents asked about, which the database filters by in the forms of <see cref="LegacyIdCase.LookupForms(string)"/>.</param>
     /// <param name="ct">Cancels the read.</param>
+    /// <returns>The document ids under <see cref="LegacyIdCase.Stored"/>.</returns>
     /// <remarks>
     /// The cut at the colon is written in SQL here as <c>TherapySettingsRepository.DocumentRows</c> writes it for a row's
-    /// legacy id: this store is generic over the table and a block is not a row, so the expression cannot be shared.
+    /// legacy id (<see cref="LegacyIdCase.DocumentIdOf"/> is the same cut): this store is generic over the table and a
+    /// block is not a row, so the expression cannot be shared.
     /// </remarks>
     // Stryker disable once Block : the lookup is exercised only by the Postgres integration tests, which Stryker.NET does not run
     public static async Task<IReadOnlySet<string>> BlockedDocumentIdsAsync<TEntity>(
@@ -85,11 +120,11 @@ public static class RecreationBlockStore
         // Stryker disable once Equality,Block : the lookup is exercised only by the Postgres integration tests, which Stryker.NET does not run
         if (documentIds is not null)
         {
-            var wanted = documentIds.ToArray();
+            var wanted = LegacyIdCase.LookupForms(documentIds);
             documents = documents.Where(id => wanted.Contains(id));
         }
 
-        return (await documents.Distinct().ToListAsync(ct)).ToHashSet(StringComparer.Ordinal);
+        return (await documents.Distinct().ToListAsync(ct)).Select(LegacyIdCase.Stored).ToHashSet(StringComparer.Ordinal)!;
     }
 
     /// <summary>
@@ -107,7 +142,9 @@ public static class RecreationBlockStore
         var blocks = db.RecreationBlocks.Where(b => b.RecordTable == table);
         var released = selector switch
         {
-            RecordSelector.BySource s => blocks.Where(b => b.DataSource == s.Source || b.Device == s.Source),
+            RecordSelector.BySource s when V4RecordTables.OfKind(V4RecordKind.StateSpan).Any(t => t.Entity == typeof(TEntity)) =>
+                FromSpanSource(s.Source),
+            RecordSelector.BySource s => FromSource(s.Source, SourceFilter.StoredDevice<TEntity>(s.Source)),
             RecordSelector.ByWriters w => blocks.Where(b => b.WriterGrantId != null && w.GrantIds.Contains(b.WriterGrantId.Value)),
             _ => throw new ArgumentOutOfRangeException(nameof(selector)),
         };
@@ -118,6 +155,15 @@ public static class RecreationBlockStore
             .Where(b => b.RecordTable == extras && b.KeyKind == RecreationBlockKind.CorrelationId && correlations.Contains(b.Key))
             .ExecuteDeleteAsync(ct);
         await released.ExecuteDeleteAsync(ct);
+
+        IQueryable<RecreationBlockEntity> FromSource(string source, string device) =>
+            blocks.Where(b => b.DataSource == source || b.Device == device);
+
+        IQueryable<RecreationBlockEntity> FromSpanSource(string source)
+        {
+            var stored = StateSpan.StoredSource(source);
+            return blocks.Where(b => b.DataSource == stored);
+        }
     }
 
     private static string TableOf<TEntity>(NocturneDbContext db) =>
@@ -171,9 +217,14 @@ public static class RecreationBlockStore
             var keys = new List<(string, string)> { (RecreationBlockKind.Id, "d.id::text") };
             if (Column(nameof(ILegacyIdentified.LegacyId)) is { } legacyId)
                 keys.Add((RecreationBlockKind.LegacyId, $"NULLIF({legacyId}, '')"));
+            if (typeof(IWireHashedKey).IsAssignableFrom(type.ClrType))
+                keys.AddRange(WireNames(Column).Select(name => (RecreationBlockKind.LegacyId, name)));
             if (Column(nameof(IOriginalIdentified.OriginalId)) is { } originalId)
                 keys.Add((RecreationBlockKind.OriginalId, $"NULLIF({originalId}, '')"));
-            var dataSource = Column(nameof(ISourcedEntity.DataSource)) ?? Column("Source");
+            // A sleep session has both, and its key is (Source, OriginalId): its data_source is only the connector.
+            var dataSource = typeof(ISourcedEntity).IsAssignableFrom(type.ClrType)
+                ? Column(nameof(ISourcedEntity.DataSource))
+                : Column("Source") ?? Column(nameof(ISourcedEntity.DataSource)) ?? Column("ExternalSource");
             if (typeof(ISyncDedupable).IsAssignableFrom(type.ClrType)
                 && dataSource is not null
                 && Column(nameof(ISyncDedupable.SyncIdentifier)) is { } syncIdentifier)
@@ -189,6 +240,28 @@ public static class RecreationBlockStore
             return new Source(table, keys, dataSource ?? "NULL::text", device ?? "NULL::text", writer ?? "NULL::uuid",
                 columns.Distinct(StringComparer.Ordinal).ToList());
         }
+
+        /// <summary>
+        /// The ids Nightscout may hold a treatment under beside its legacy id: the hash of that id, the prefix of a uuid,
+        /// the hash its split-off carbs go under, and the row's own uuid and its prefix. A block of the legacy id kind holds
+        /// each, since a pull that finds no row for such an id writes the document under that id itself.
+        /// </summary>
+        /// <remarks><see cref="Services.WireHashBackfill"/> gives the blocks stored before this the same ids.</remarks>
+        private static IEnumerable<string> WireNames(Func<string, string?> column)
+        {
+            yield return column(nameof(IWireHashedKey.LegacyIdHash))!;
+            yield return UuidPrefix(column(nameof(ILegacyIdentified.LegacyId))!);
+            yield return "d.id::text";
+            yield return UuidPrefix("d.id::text");
+            if (column(nameof(CarbIntakeEntity.SplitCarbsHash)) is { } splitCarbs)
+                yield return splitCarbs;
+        }
+
+        /// <summary><see cref="MongoObjectId.FromGuid"/> of a uuid in either spelling, or null for any other id.</summary>
+        /// <remarks>It holds no brace, which the statements around it would read as a parameter.</remarks>
+        private static string UuidPrefix(string sql) =>
+            $"CASE WHEN length({sql}) IN (32, 36) AND length(replace({sql}, '-', '')) = 32 AND replace({sql}, '-', '') ~* '^[0-9a-f]+$' "
+            + $"THEN left(replace(lower({sql}), '-', ''), 24) END";
 
         /// <summary>
         /// An <c>INSERT</c> of a block for each identity of the rows of <paramref name="from"/>, aliased

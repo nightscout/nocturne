@@ -1,4 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
+using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.API.Extensions;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -49,13 +50,14 @@ public class LegacyReadCacheInvalidationTests : IDisposable
 
     private static IEnumerable<Type> TreatmentModels =>
         LegacyTreatmentTables.All.Select(t => t.Model)
-            .Append(typeof(TreatmentFood)).Append(typeof(Nocturne.Core.Models.Food)).Distinct();
+            .Append(typeof(TreatmentFood)).Append(typeof(Nocturne.Core.Models.Food)).Append(typeof(SitePlacement)).Distinct();
 
     public static TheoryData<Type> RepositoryModels()
     {
         var data = new TheoryData<Type>();
         foreach (var model in TreatmentModels.Concat(GlucoseModels)
-                     .Where(m => m != typeof(StateSpan) && m != typeof(TreatmentFood) && m != typeof(Nocturne.Core.Models.Food)))
+                     .Where(m => m != typeof(StateSpan) && m != typeof(TreatmentFood) && m != typeof(Nocturne.Core.Models.Food)
+                         && m != typeof(SitePlacement)))
             data.Add(model);
         return data;
     }
@@ -75,24 +77,75 @@ public class LegacyReadCacheInvalidationTests : IDisposable
     }
 
     [Fact]
-    public void Every_profile_scoped_model_maps_to_profile_versions_only()
+    public void Every_profile_scoped_model_maps_to_profile_versions_and_the_families_made_from_them()
     {
         foreach (var model in ProfileScopedModels)
-            LegacyReadCacheInvalidation.FamiliesByModel[model].Should().Equal([TenantCacheFamily.ProfileVersions], model.Name);
+            LegacyReadCacheInvalidation.FamiliesByModel[model].Should().BeEquivalentTo(
+                [TenantCacheFamily.ProfileVersions, TenantCacheFamily.Statistics, TenantCacheFamily.Wrapped], model.Name);
     }
 
     [Fact]
-    public void A_profile_activation_maps_to_treatments_and_profile_activations()
+    public void A_profile_activation_maps_to_treatments_profile_activations_and_the_families_made_from_them()
     {
         LegacyReadCacheInvalidation.FamiliesByModel[typeof(ProfileActivation)]
-            .Should().BeEquivalentTo([TenantCacheFamily.Treatments, TenantCacheFamily.ProfileActivations]);
+            .Should().BeEquivalentTo(
+                [TenantCacheFamily.Treatments, TenantCacheFamily.ProfileActivations, TenantCacheFamily.Statistics, TenantCacheFamily.Wrapped]);
+    }
+
+    [Fact]
+    public void A_patient_record_maps_to_the_patient_record_family_and_the_families_made_from_it()
+    {
+        LegacyReadCacheInvalidation.FamiliesByModel[typeof(PatientRecord)]
+            .Should().BeEquivalentTo([TenantCacheFamily.PatientRecord, TenantCacheFamily.Statistics, TenantCacheFamily.Wrapped]);
+    }
+
+    public static TheoryData<string, Type[]> ScheduleWrites()
+    {
+        var data = new TheoryData<string, Type[]>();
+        foreach (var family in new[] { TenantCacheFamily.Statistics, TenantCacheFamily.Wrapped })
+        {
+            data.Add(family, [typeof(BasalSchedule)]);
+            data.Add(family, [typeof(ProfileActivation)]);
+            data.Add(family, [typeof(PatientRecord)]);
+            data.Add(family, [typeof(BasalSchedule), typeof(ProfileActivation), typeof(PatientRecord), typeof(Bolus)]);
+        }
+        return data;
+    }
+
+    /// <summary>
+    /// A reader that makes a value of the schedule after any one clear makes it from the families not yet cleared, so
+    /// none made before the last of those may stay.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(ScheduleWrites))]
+    public async Task A_value_made_between_two_clears_does_not_hold_the_old_schedule(string made, Type[] written)
+    {
+        string[] sources = [TenantCacheFamily.ProfileVersions, TenantCacheFamily.ProfileActivations, TenantCacheFamily.PatientRecord];
+        var old = written.SelectMany(model => LegacyReadCacheInvalidation.FamiliesByModel[model]).Intersect(sources).ToHashSet();
+        old.Should().NotBeEmpty();
+        var madeIsOld = true;
+        var cache = new Mock<ITenantCache>();
+        cache.Setup(c => c.RemoveFamilyAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .Returns((string family, CancellationToken _) =>
+            {
+                old.Remove(family);
+                if (family == made)
+                    madeIsOld = false;
+                madeIsOld |= old.Count > 0;
+                return Task.CompletedTask;
+            });
+
+        await new LegacyReadCacheInvalidation(cache.Object, NullLogger<LegacyReadCacheInvalidation>.Instance).WrittenAsync(written);
+
+        madeIsOld.Should().BeFalse();
     }
 
     [Fact]
     public void Nothing_else_maps_to_a_family()
     {
         LegacyReadCacheInvalidation.FamiliesByModel.Keys
-            .Should().BeEquivalentTo(TreatmentModels.Concat(GlucoseModels).Concat(ProfileScopedModels));
+            .Should().BeEquivalentTo(
+                TreatmentModels.Concat(GlucoseModels).Concat(ProfileScopedModels).Append(typeof(PatientRecord)));
     }
 
     /// <summary>
@@ -115,6 +168,7 @@ public class LegacyReadCacheInvalidationTests : IDisposable
             .AddLogging()
             .AddSingleton<INocturneDbContextFactory>(new TestNocturneDbContextFactory(_context))
             .AddSingleton(Mock.Of<IDuplicateLinker>())
+            .AddSingleton(Mock.Of<ITenantAccessor>())
             .AddScoped<IRecordChangePublisher, RecordChangePublisher>()
             .AddSingleton<IAuditContext>(new SystemAuditContext())
             .AddSingleton(TimeProvider.System)
@@ -147,6 +201,18 @@ public class LegacyReadCacheInvalidationTests : IDisposable
         var invalidation = new LegacyReadCacheInvalidation(cache.Object, NullLogger<LegacyReadCacheInvalidation>.Instance);
 
         await invalidation.WrittenAsync([typeof(Nocturne.Core.Models.Food)]);
+
+        cache.Verify(c => c.RemoveFamilyAsync(TenantCacheFamily.Treatments, It.IsAny<CancellationToken>()), Times.Once);
+        cache.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task A_placement_write_clears_the_treatments_family_its_event_is_served_through()
+    {
+        var cache = new Mock<ITenantCache>();
+        var invalidation = new LegacyReadCacheInvalidation(cache.Object, NullLogger<LegacyReadCacheInvalidation>.Instance);
+
+        await invalidation.WrittenAsync([typeof(SitePlacement)]);
 
         cache.Verify(c => c.RemoveFamilyAsync(TenantCacheFamily.Treatments, It.IsAny<CancellationToken>()), Times.Once);
         cache.VerifyNoOtherCalls();
@@ -214,6 +280,11 @@ public class LegacyReadCacheInvalidationTests : IDisposable
         await repository.SetDefaultAsync(settings.Id);
 
         _written.Models.Should().Equal(typeof(TherapySettings));
+        _written.Models.Clear();
+
+        await repository.SetDefaultAsync(settings.Id);
+
+        _written.Models.Should().BeEmpty("the row was the default already");
     }
 
     [Fact]
@@ -293,7 +364,9 @@ public class LegacyReadCacheInvalidationTests : IDisposable
             .AddLogging()
             .AddSingleton<INocturneDbContextFactory>(new TestNocturneDbContextFactory(_context))
             .AddSingleton(Mock.Of<IDuplicateLinker>())
+            .AddSingleton(Mock.Of<ITenantAccessor>())
             .AddSingleton<IAuditContext>(new SystemAuditContext())
+            .AddSingleton(TimeProvider.System)
             .AddSingleton<ILegacyReadCacheInvalidation>(_written)
             .AddSingleton(_written.AsRecordChanges())
             .BuildServiceProvider();

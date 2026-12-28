@@ -1,3 +1,5 @@
+using System.Runtime.CompilerServices;
+
 namespace Nocturne.Infrastructure.Data.Extensions;
 
 /// <summary>
@@ -7,7 +9,7 @@ namespace Nocturne.Infrastructure.Data.Extensions;
 /// </summary>
 /// <remarks>
 /// It is taken on a unit pinned to the site after the write it recounts has committed, and that unit takes no
-/// other lock, so it is outside the order <see cref="MembershipLock"/> states. The notices are filed on other
+/// other lock, so it is outside the order <see cref="LockRank"/> gives. The notices are filed on other
 /// connections, under the notification store's own lock, which is taken alone.
 /// </remarks>
 internal static class TeamStaffNoticeLock
@@ -15,6 +17,10 @@ internal static class TeamStaffNoticeLock
     internal const int Class = 0x4E54_534E;
 
     /// <exception cref="InvalidOperationException">No transaction is open on the context.</exception>
-    internal static Task LockTeamStaffNoticesAsync(this NocturneDbContext db, Guid tenantId, Guid teamId, CancellationToken ct) =>
-        db.LockForTransactionAsync(Class, tenantId, teamId, ct);
+    internal static Task LockTeamStaffNoticesAsync(
+        this NocturneDbContext db, Guid tenantId, Guid teamId, CancellationToken ct,
+        [CallerFilePath] string file = "", [CallerLineNumber] int line = 0) =>
+        db.TakeInOrderAsync(
+            new RankedLock(LockRank.StaffNotice, AdvisoryLockExtensions.LockKey(tenantId, teamId), tenantId, teamId),
+            () => db.LockForTransactionAsync(Class, tenantId, teamId, ct), file, line);
 }

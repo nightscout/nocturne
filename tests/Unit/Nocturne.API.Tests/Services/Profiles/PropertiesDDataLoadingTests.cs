@@ -1,8 +1,11 @@
+using Nocturne.API.Tests.Infrastructure;
+using Nocturne.API.Services.Profiles.Resolvers;
 using System.Text.Json;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using Nocturne.API.Configuration;
+using Nocturne.API.Services.Identity;
 using Nocturne.API.Services.Analytics;
 using Nocturne.API.Services.BolusWizard;
 using Nocturne.API.Services.Devices;
@@ -78,31 +81,63 @@ public class PropertiesDDataLoadingTests
             .Setup(r => r.FindBGTargetRangeAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((90, 110));
         _iobCob
-            .Setup(r => r.ReadTotalAsync(It.IsAny<long>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .Setup(r => r.ReadFreshTotalAsync(It.IsAny<long>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(Reading());
         StoreData();
     }
 
     [Fact]
-    public async Task Summary_LoadsEachCollectionOnce()
+    public async Task Summary_LoadsEachCollectionItReadsOnce()
     {
-        var ddata = DDataService();
-        var summary = new SummaryService(
+        await Summary(DDataService()).GetSummaryAsync(6);
+
+        VerifyLoads(sgvs: 1, treatments: 1, mbgs: 0, cals: 0, profiles: 1, deviceStatus: 1, food: 0, activity: 0, dbStats: 0);
+        _iobCob.Verify(
+            r => r.ReadFreshTotalAsync(It.IsAny<long>(), It.IsAny<CancellationToken>()),
+            Times.Once);
+    }
+
+    [Fact]
+    public async Task Summary_IsTheSameAsFromEveryCollection()
+    {
+        var loader = DDataService();
+        var everything = new Mock<IDDataService>();
+        everything
+            .Setup(d => d.GetDDataAsync(It.IsAny<long>(), It.IsAny<DDataCollections>(), It.IsAny<CancellationToken>()))
+            .Returns((long at, DDataCollections _, CancellationToken ct) => loader.GetDDataAsync(at, DDataCollections.All, ct));
+
+        var summary = await Summary(loader).GetSummaryAsync(6);
+
+        summary.Should().BeEquivalentTo(await Summary(everything.Object).GetSummaryAsync(6));
+        summary.State.Battery.Should().Be(75, "the level is the icon step below 85%");
+        summary.State.Bwp.Should().NotBe(0);
+        summary.State.Cage.Should().Be(10);
+    }
+
+    private SummaryService Summary(IDDataService ddata) =>
+        new(
             ddata,
             Properties(ddata),
             _iobCob.Object,
             ActiveProfileResolverMock.WithDefault().Object,
             _therapySettingsRepository.Object,
+            new ProfileVersionCache(TestTenantCache.Create()),
             Mock.Of<IProfileProjectionService>(),
             _time,
             NullLogger<SummaryService>.Instance);
 
-        await summary.GetSummaryAsync(6);
+    [Fact]
+    public async Task AllProperties_LoadOnlyTheCollectionsAPropertyReads()
+    {
+        await Properties(DDataService()).GetAllPropertiesAsync();
 
-        VerifyLoads(sgvs: 1, treatments: 1, mbgs: 1, cals: 1, profiles: 1, deviceStatus: 1, food: 1, activity: 1, dbStats: 1);
-        _iobCob.Verify(
-            r => r.ReadTotalAsync(It.IsAny<long>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()),
-            Times.Once);
+        VerifyLoads(sgvs: 1, treatments: 1, mbgs: 0, cals: 0, profiles: 1, deviceStatus: 1, food: 0, activity: 0, dbStats: 1);
+    }
+
+    [Fact]
+    public async Task AllProperties_AreTheSameAsFromEveryCollection()
+    {
+        Json(await Properties(DDataService()).GetAllPropertiesAsync()).Should().Be(Json(await FromEveryCollectionAsync()));
     }
 
     [Fact]
@@ -124,7 +159,7 @@ public class PropertiesDDataLoadingTests
     [Fact]
     public async Task EveryPropertyBuilt_HasASourceEntry()
     {
-        var built = await Properties(DDataService()).GetAllPropertiesAsync();
+        var built = await FromEveryCollectionAsync();
 
         built.Keys.Should().NotBeEmpty();
         built.Keys
@@ -134,6 +169,7 @@ public class PropertiesDDataLoadingTests
 
     [Theory]
     [InlineData("bgnow")]
+    [InlineData("buckets")]
     [InlineData("delta")]
     [InlineData("direction")]
     [InlineData("rawbg")]
@@ -156,10 +192,8 @@ public class PropertiesDDataLoadingTests
     [InlineData("runtimestate")]
     public async Task AProperty_IsTheSameFromItsOwnCollectionsAsFromAllOfThem(string name)
     {
-        var properties = Properties(DDataService());
-
-        var full = await properties.GetAllPropertiesAsync();
-        var restricted = await properties.GetPropertiesAsync([name]);
+        var full = await FromEveryCollectionAsync();
+        var restricted = await Properties(DDataService()).GetPropertiesAsync([name]);
 
         full.Should().ContainKey(name);
         Json(restricted).Should().Be(Json(new Dictionary<string, object> { [name] = full[name] }));
@@ -175,6 +209,85 @@ public class PropertiesDDataLoadingTests
         Json(new Dictionary<string, object> { ["basal"] = all["basal"] })
             .Should().Contain("\"treatment\":{").And.Contain("\"combobolustreatment\":{");
         Json(new Dictionary<string, object> { ["pump"] = all["pump"] }).Should().Contain("Pump Reservoir");
+    }
+
+    private void StoreSgvs(params (double Mgdl, string Direction, long Mills)[] stored) =>
+        _entries
+            .Setup(e => e.QueryEntriesAsync(It.Is<EntryQuery>(q => q.Type == "sgv"), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((EntryQuery q, CancellationToken _) => stored
+                .Where(s => s.Mills >= (q.FromMills ?? long.MinValue) && s.Mills <= (q.ToMills ?? long.MaxValue))
+                .OrderByDescending(s => s.Mills)
+                .Take(q.Count)
+                .Select(s => new Entry { Type = "sgv", Mgdl = s.Mgdl, Scaled = s.Mgdl, Direction = s.Direction, Mills = s.Mills })
+                .ToList());
+
+    [Fact]
+    public async Task Bgnow_IsTheCurrentReadingWhenAnotherIsDatedHoursAhead()
+    {
+        var mills = Now.ToUnixTimeMilliseconds();
+        StoreSgvs(
+            (300, "DoubleUp", mills + 3 * 60 * 60_000L),
+            (130, "Flat", mills - 5 * 60_000L),
+            (120, "Flat", mills - 10 * 60_000L));
+
+        var properties = await Properties(DDataService()).GetPropertiesAsync(["bgnow", "delta", "direction"]);
+
+        var bgnow = (Dictionary<string, object>)properties["bgnow"];
+        bgnow["mgdl"].Should().Be(130d);
+        bgnow["mills"].Should().Be(mills - 5 * 60_000L);
+        ((Dictionary<string, object>)properties["delta"])["mgdl"].Should().Be(10);
+        ((Dictionary<string, object?>)properties["direction"])["value"].Should().Be("Flat");
+    }
+
+    [Fact]
+    public async Task BgnowDeltaAndDirection_AreOfAReadingDatedThreeMinutesAhead()
+    {
+        var mills = Now.ToUnixTimeMilliseconds();
+        StoreSgvs(
+            (70, "DoubleDown", mills + 3 * 60_000L), (100, "Flat", mills - 2 * 60_000L), (105, "Flat", mills - 7 * 60_000L));
+
+        var properties = await Properties(DDataService()).GetPropertiesAsync(["bgnow", "delta", "direction"]);
+
+        var bgnow = (Dictionary<string, object>)properties["bgnow"];
+        bgnow["mgdl"].Should().Be(70d);
+        bgnow["last"].Should().Be(70d);
+        ((Dictionary<string, object>)properties["delta"])["mgdl"].Should().Be(-30);
+        ((Dictionary<string, object?>)properties["direction"])["value"].Should().Be("DoubleDown");
+    }
+
+    [Theory]
+    [InlineData("flat", "Flat")]
+    [InlineData("NotComputable", "NOT COMPUTABLE")]
+    [InlineData("sideways", "sideways")]
+    [InlineData(null, null)]
+    public async Task Direction_IsNormalizedWhenKnownAndAsUploadedOtherwise(string? uploaded, string? expected)
+    {
+        StoreSgvs((120, uploaded!, Now.ToUnixTimeMilliseconds()));
+
+        var properties = await Properties(DDataService()).GetPropertiesAsync(["direction"]);
+
+        ((Dictionary<string, object?>)properties["direction"]).GetValueOrDefault("value").Should().Be(expected);
+    }
+
+    [Theory]
+    [InlineData("iob", 1)]
+    [InlineData("cob", 1)]
+    [InlineData("bwp", 1)]
+    [InlineData("bgnow", 0)]
+    [InlineData("upbat", 0)]
+    public async Task TheOnBoardTotals_AreCalculatedOnlyForAPropertyBuiltFromThem(string name, int calculations)
+    {
+        await Properties(DDataService()).GetPropertiesAsync([name]);
+
+        _iobCob.Verify(r => r.ReadFreshTotalAsync(Now.ToUnixTimeMilliseconds(), It.IsAny<CancellationToken>()), Times.Exactly(calculations));
+        _iobCob.Verify(r => r.ReadTotalAsync(It.IsAny<long>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    private async Task<Dictionary<string, object>> FromEveryCollectionAsync()
+    {
+        var ddata = DDataService();
+        return await Properties(ddata).GetAllPropertiesAsync(
+            await ddata.GetDDataAsync(Now.ToUnixTimeMilliseconds(), DDataCollections.All), Reading());
     }
 
     private void VerifyLoads(
@@ -234,6 +347,7 @@ public class PropertiesDDataLoadingTests
             ScheduledBasal(),
             new BolusWizardPreviewReader(_therapySettings.Object, _sensitivity.Object, _targetRange.Object, new BolusWizardService()),
             new OpenApsService(),
+            Mock.Of<IDeviceStatusExtrasRepository>(), Mock.Of<ITenantGlucoseUnits>(),
             _time,
             Options.Create(new DbSizeOptions()));
 

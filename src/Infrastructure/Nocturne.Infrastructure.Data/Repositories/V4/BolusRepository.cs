@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Nocturne.Core.Contracts.Audit;
@@ -11,6 +12,7 @@ using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Mappers;
 using Nocturne.Infrastructure.Data.Mappers.V4;
 using Nocturne.Infrastructure.Data.Services;
+using Nocturne.Infrastructure.Data.Services.Deduplication;
 using Nocturne.Core.Contracts.V4;
 
 namespace Nocturne.Infrastructure.Data.Repositories.V4;
@@ -48,6 +50,58 @@ public class BolusRepository : SyncUpsertRepositoryBase<Bolus, BolusEntity>, IBo
     /// <inheritdoc />
     protected override void ApplyUpdate(BolusEntity target, Bolus source) => BolusMapper.UpdateEntity(target, source);
 
+    /// <inheritdoc />
+    protected override bool HoldsAmount(BolusEntity row, double amount) => row.Insulin == amount;
+
+    /// <inheritdoc />
+    protected override async Task<int> SaveWriteAsync(
+        NocturneDbContext ctx, BolusEntity written, DateTime? vacatedAt, StreamFlips flips, CancellationToken ct)
+    {
+        await JoinCalculationsAsync(ctx, [written], ct);
+        return await base.SaveWriteAsync(ctx, written, vacatedAt, flips, ct);
+    }
+
+    /// <inheritdoc />
+    protected override async Task OnBulkSavedAsync(
+        NocturneDbContext ctx, IReadOnlyList<BolusEntity> written, IReadOnlyList<DateTime> vacatedAt,
+        StreamFlips flips, CancellationToken ct)
+    {
+        if (await JoinCalculationsAsync(ctx, written, ct))
+            await ctx.SaveChangesAsync(ct);
+    }
+
+    /// <summary>
+    /// Puts each calculation that one of <paramref name="written"/> names, and that is in no group, in the group of that
+    /// bolus. v1 and v3 serve a calculation with the dose of its group, and a client that stores one through V4 names no
+    /// group for it: served apart, its carbs would count again beside those of the meal.
+    /// </summary>
+    /// <returns>Whether any was, for the caller to save.</returns>
+    private static async Task<bool> JoinCalculationsAsync(
+        NocturneDbContext ctx, IReadOnlyList<BolusEntity> written, CancellationToken ct)
+    {
+        var groups = written.Where(b => b is { BolusCalculationId: not null, CorrelationId: not null })
+            .DistinctBy(b => b.BolusCalculationId)
+            .ToDictionary(b => b.BolusCalculationId!.Value, b => b.CorrelationId);
+        if (groups.Count == 0)
+            return false;
+
+        Guid[] ids = [.. groups.Keys];
+        await ctx.BolusCalculations.Where(c => ids.Contains(c.Id) && c.CorrelationId == null)
+            .ForEachAsync(c => c.CorrelationId = groups[c.Id], ct);
+        return ctx.ChangeTracker.Entries<BolusCalculationEntity>().Any(e => e.State == EntityState.Modified);
+    }
+
+    /// <inheritdoc />
+    public async Task<bool> DeleteUnchangedAsync(
+        string dataSource, Bolus row, WriteOrigin origin, CancellationToken ct = default)
+    {
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        var (id, insulin, wasEdited) = (row.Id, row.Insulin, row.EditedFields is { Length: > 0 });
+        return await AuditedSoftDeleteAndBroadcastAsync(
+            ctx, ctx.Boluses.Where(e => e.Id == id && e.DataSource == dataSource && e.Insulin == insulin && (wasEdited || e.EditedFields == null)),
+            $"data_source={dataSource};id={id}", DuplicateDelete.PromoteSurvivor, origin, ct) > 0;
+    }
+
     /// <summary>
     /// Gets bolus records based on filter criteria.
     /// Hides the non-primary copies of duplicate groups.
@@ -78,11 +132,55 @@ public class BolusRepository : SyncUpsertRepositoryBase<Bolus, BolusEntity>, IBo
         CancellationToken ct = default
     )
     {
+        if (afterTimestamp is null || afterId is null)
+        {
+            var page = await PageAsync(
+                kind is null ? "all" : $"kind {kind}", from, to, device, source, limit, offset, descending, ct, OfKind);
+            return page.Select(BolusMapper.ToDomainModel);
+        }
+
         await using var ctx = await ContextFactory.CreateAsync(ct);
         var entities = await PagedRead(
             ctx.Boluses.AsNoTracking(), from, to, device, source, limit, offset, descending,
-            query => kind.HasValue ? query.Where(e => e.BolusKind == kind.Value.ToString()) : query,
-            afterTimestamp, afterId).ToListAsync(ct);
+            OfKind, afterTimestamp, afterId).ToListAsync(ct);
+        return entities.Select(BolusMapper.ToDomainModel);
+
+        IQueryable<BolusEntity> OfKind(IQueryable<BolusEntity> query) =>
+            kind.HasValue ? query.Where(e => e.BolusKind == kind.Value.ToString()) : query;
+    }
+
+    /// <inheritdoc />
+    public async Task<IEnumerable<DateTime>> GetAlgorithmTimesAsync(
+        DateTime from, DateTime to, IReadOnlyCollection<string>? dataSources, CancellationToken ct = default)
+    {
+        if (dataSources is null && HistoryReadWindow.Current is not null)
+        {
+            return (await GetAsync(
+                from, to, device: null, source: null, int.MaxValue, offset: 0, descending: false, BolusKind.Algorithm, ct: ct))
+                .Select(b => b.Timestamp);
+        }
+
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        var algorithm = BolusKind.Algorithm.ToString();
+        return await PagedRead(
+                ctx.Boluses.AsNoTracking(), from, to, device: null, source: null, int.MaxValue, offset: 0, descending: false,
+                query => OfSources(query.Where(e => e.BolusKind == algorithm), dataSources))
+            .Select(e => e.Timestamp)
+            .ToListAsync(ct);
+    }
+
+    /// <inheritdoc />
+    public async Task<IEnumerable<Bolus>> GetExtendedRunningAtAsync(DateTime at, CancellationToken ct = default) =>
+        (await GetExtendedStartedWithinAsync(at - Bolus.MaxExtendedDuration, at, ct))
+        .Where(b => b.Timestamp < at && (at - b.Timestamp).TotalMinutes < b.Duration);
+
+    /// <inheritdoc />
+    public async Task<IEnumerable<Bolus>> GetExtendedStartedWithinAsync(DateTime from, DateTime to, CancellationToken ct = default)
+    {
+        string?[] extended = [nameof(Core.Models.V4.BolusType.Square), nameof(Core.Models.V4.BolusType.Dual)];
+        var entities = await PageAsync(
+            "extended", from, to, device: null, source: null, int.MaxValue, offset: 0, descending: false, ct,
+            query => query.Where(e => extended.Contains(e.BolusType)));
         return entities.Select(BolusMapper.ToDomainModel);
     }
 
@@ -119,4 +217,84 @@ public class BolusRepository : SyncUpsertRepositoryBase<Bolus, BolusEntity>, IBo
 
         return new SyncKeyCorrelation(correlationId, (await HiddenAsync(ctx, [stored], ct)).Count > 0);
     }
+
+    /// <inheritdoc />
+    public async Task<IEnumerable<StoredGroupBolus>> GetGroupBolusesAsync(
+        IEnumerable<Guid> correlationIds, CancellationToken ct = default)
+    {
+        var ids = correlationIds.Distinct().ToList();
+        if (ids.Count == 0)
+            return [];
+
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        return await ctx.WriteWithHistoryClampLiftedAsync(
+            token => ctx.Boluses.AsNoTracking()
+                .Where(e => e.CorrelationId != null && ids.Contains(e.CorrelationId.Value))
+                .Select(e => new StoredGroupBolus(e.Id, e.CorrelationId!.Value, e.LegacyId, e.DataSource, e.WriterGrantId))
+                .ToListAsync(token),
+            ct);
+    }
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// <see cref="DecomposedTreatmentTables.All"/> deletes the boluses before the carbs, so carbs deleted with their bolus
+    /// are deleted no earlier, and carbs the meal had lost before are.
+    /// </remarks>
+    public async Task<IReadOnlyDictionary<string, DeletedBolusGroup>> GetDeletedGroupsWithCarbsAsync(
+        IReadOnlyCollection<string> ids, CancellationToken ct = default)
+    {
+        var groups = new Dictionary<string, DeletedBolusGroup>(StringComparer.Ordinal);
+        if (ids.Count == 0)
+            return groups;
+
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        foreach (var chunk in ids.Distinct(StringComparer.Ordinal).Chunk(LegacyWireIdLookups.IdsPerStatement))
+        {
+            var forms = LegacyIdCase.LookupForms(chunk);
+            var ranges = chunk.Select(id => (Id: id, Range: OwnIdRange(id))).Where(r => r.Range is not null)
+                .ToDictionary(r => r.Id, r => r.Range!.Value, StringComparer.Ordinal);
+            // Repeated to a fixed number, so the statement has one shape with own ids and one without.
+            var own = ranges.Values.ToList();
+            if (own.Count > 0)
+                own.AddRange(Enumerable.Repeat(own[^1], LegacyWireIdLookups.IdsPerStatement - own.Count));
+            List<Expression<Func<BolusEntity, bool>>> matches = [e => e.LegacyId != null && forms.Contains(e.LegacyId)];
+            foreach (var (low, high) in own)
+                matches.Add(e => e.Id >= low && e.Id <= high);
+
+            var deleted = await ctx.WriteWithHistoryClampLiftedAsync(
+                token => ctx.Boluses.IncludingDeleted().AsNoTracking()
+                    .Where(e => e.DeletedAt != null && !EF.Property<bool>(e, NocturneDbContext.DeletedByUserProperty)
+                        && e.CorrelationId != null && ctx.CarbIntakes.Any(c => c.CorrelationId == e.CorrelationId))
+                    .Where(LegacyWireIdLookups.AnyOf(matches))
+                    .OrderBy(e => e.DeletedAt)
+                    .Select(e => new
+                    {
+                        e.Id,
+                        e.LegacyId,
+                        CorrelationId = e.CorrelationId!.Value,
+                        e.Timestamp,
+                        CarbsDeleted = ctx.CarbIntakes.IncludingDeleted().Any(c => c.CorrelationId == e.CorrelationId
+                            && c.DeletedAt >= e.DeletedAt && !EF.Property<bool>(c, NocturneDbContext.DeletedByUserProperty)),
+                    })
+                    .ToListAsync(token),
+                ct);
+            foreach (var bolus in deleted)
+            {
+                foreach (var id in chunk)
+                {
+                    if (LegacyIdCase.Stored(id) == LegacyIdCase.Stored(bolus.LegacyId)
+                        || (ranges.TryGetValue(id, out var range) && bolus.Id.CompareTo(range.Low) >= 0 && bolus.Id.CompareTo(range.High) <= 0))
+                        groups[id] = new DeletedBolusGroup(bolus.CorrelationId, bolus.Timestamp, bolus.CarbsDeleted);
+                }
+            }
+        }
+
+        return groups;
+    }
+
+    /// <summary>The row ids <paramref name="id"/> names when it is one, or the prefix of one that reads serve.</summary>
+    private static (Guid Low, Guid High)? OwnIdRange(string id) =>
+        Guid.TryParse(id, out var own) ? (own, own)
+        : MongoObjectId.IsGuidPrefixShaped(id) && MongoObjectId.TryGetGuidPrefixRange(id, out var low, out var high) ? (low, high)
+        : null;
 }

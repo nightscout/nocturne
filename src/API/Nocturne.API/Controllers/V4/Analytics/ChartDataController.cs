@@ -5,6 +5,7 @@ using Nocturne.API.Attributes;
 using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Authorization;
 using Nocturne.API.Extensions;
+using Nocturne.API.Services.ChartData;
 using Nocturne.Core.Contracts.Analytics;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
@@ -32,10 +33,12 @@ namespace Nocturne.API.Controllers.V4.Analytics;
 public class ChartDataController : ControllerBase
 {
     private readonly IChartDataService _chartDataService;
+    private readonly IChartNotes _notes;
 
-    public ChartDataController(IChartDataService chartDataService)
+    public ChartDataController(IChartDataService chartDataService, IChartNotes notes)
     {
         _chartDataService = chartDataService;
+        _notes = notes;
     }
 
     /// <summary>
@@ -90,7 +93,11 @@ public class ChartDataController : ControllerBase
             cancellationToken
         );
 
-        var redacted = ChartDataReadScopeGuard.Redact(result, HttpContext.GetGrantedScopes());
+        var grantedScopes = HttpContext.GetGrantedScopes();
+        if (!DenyNoAccountViewerAttribute.Refuses(HttpContext) && Scope.Satisfies(grantedScopes, Scope.TreatmentsRead))
+            result.Notes = await _notes.ReadAsync(startTime, endTime, cancellationToken);
+
+        var redacted = ChartDataReadScopeGuard.Redact(result, grantedScopes);
         if (!TrackerReadAccess.Allows(HttpContext))
             redacted.TrackerMarkers = [];
 
@@ -127,7 +134,9 @@ public class ChartDataController : ControllerBase
         if (this.RejectDateSpan(startTime, endTime) is { } overlong)
             return overlong;
 
-        return Ok(await _chartDataService.GetBasalSeriesWithAxisAsync(startTime, endTime, cancellationToken));
+        var response = await _chartDataService.GetBasalSeriesWithAxisAsync(startTime, endTime, cancellationToken);
+        response.Points = ChartDataReadScopeGuard.NarrowBasalSeries(response.Points, HttpContext.GetGrantedScopes());
+        return Ok(response);
     }
 
     /// <summary>
@@ -139,7 +148,6 @@ public class ChartDataController : ControllerBase
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>Spans that overlap the window, unclipped: one that began before it is returned whole.</returns>
     [HttpGet("basal-delivery-spans")]
-    [RemoteQuery]
     [RequireScope(Scope.TreatmentsRead)]
     [ResponseCache(Duration = 60, Location = ResponseCacheLocation.Client)]
     [ProducesResponseType(typeof(List<BasalDeliverySpanDto>), StatusCodes.Status200OK)]

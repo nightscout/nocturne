@@ -1,6 +1,6 @@
 <script lang="ts">
   import { Button } from "#lib/components/ui/button/index.js";
-  import { stillArtwork } from "#lib/watercolour-deferral.svelte.js";
+  import { deferredArtwork } from "#lib/watercolour-deferral.svelte.js";
   import Check from "@lucide/svelte/icons/check";
 
   interface Props {
@@ -15,8 +15,8 @@
 
   let { steps, current, reached, locked = false, onJump }: Props = $props();
 
-  // With illustrations off it does not arrive, and the plain fill below marks a finished step.
-  const wash = stillArtwork(() => import("#lib/watercolour/avatar-wash.js"));
+  // Until it arrives, and with illustrations off, when it does not, the plain fill below marks a finished step.
+  const wash = deferredArtwork(() => import("#lib/watercolour/avatar-wash.js"));
 
   // The painted disc covers about two thirds of its square, so it is drawn at 1.5x the marker.
   const WASH_PX = 36;

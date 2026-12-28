@@ -40,7 +40,8 @@ public abstract class SyncKeyedRepositoryBase<TModel, TEntity> : V4RepositoryBas
     /// one, because every entity served here carries the partial unique index of
     /// <see cref="NocturneDbContext.SyncDedupedEntities"/>. The global query filter scopes the
     /// lookup to the current tenant and skips rows already soft-deleted, so a repeat call for the
-    /// same key returns 0. Every other source's copy deduplication linked it to goes with it.
+    /// same key returns 0. Every other source's copy deduplication linked it to goes with it, unless
+    /// <see cref="V4RepositoryBase{TModel,TEntity}.UserDeletesOfAsync"/> keeps it.
     /// </summary>
     /// <remarks>
     /// Declared only on the contracts whose callers delete by the upstream key (boluses, carb
@@ -57,11 +58,46 @@ public abstract class SyncKeyedRepositoryBase<TModel, TEntity> : V4RepositoryBas
         string dataSource, string syncIdentifier, WriteOrigin origin, CancellationToken ct = default)
     {
         await using var ctx = await ContextFactory.CreateAsync(ct);
-        return await AuditedSoftDeleteAndBroadcastAsync(
+        return await UserDeleteAndBroadcastAsync(
             ctx,
             ctx.Set<TEntity>().Where(e => e.DataSource == dataSource && e.SyncIdentifier == syncIdentifier),
-            $"sync_identifier={dataSource}/{syncIdentifier}", DuplicateDelete.EveryCopy, origin, ct);
+            $"sync_identifier={dataSource}/{syncIdentifier}", origin, ct);
     }
+
+    /// <inheritdoc cref="Core.Contracts.V4.Repositories.IBolusRepository.WithdrawBySyncIdentifierAsync"/>
+    public async Task<int> WithdrawBySyncIdentifierAsync(
+        string dataSource, string syncIdentifier, WriteOrigin origin, CancellationToken ct = default)
+    {
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        return await AuditedSoftDeleteAndBroadcastAsync(
+            ctx,
+            Withdrawable(ctx.Set<TEntity>()).Where(e => e.DataSource == dataSource && e.SyncIdentifier == syncIdentifier),
+            $"sync_identifier={dataSource}/{syncIdentifier}", DuplicateDelete.PromoteSurvivor, origin, ct);
+    }
+
+    /// <inheritdoc cref="Core.Contracts.V4.Repositories.ISyncKeyedRepository{T}.WithdrawUneditedAsync"/>
+    public async Task<IReadOnlyList<TModel>> WithdrawUneditedAsync(
+        string dataSource, IReadOnlyCollection<string> keys, DateTime? auditedSince, WriteOrigin origin,
+        CancellationToken ct = default)
+    {
+        if (keys.Count == 0)
+            return [];
+
+        string[] syncIdentifiers = [.. keys];
+        var legacyIds = LegacyKeyCase.LookupForms<TEntity>(keys);
+        var deleted = await DeleteUneditedAsync(
+            ctx => WithoutAdditions(ctx, ctx.Set<TEntity>().Where(e => e.DataSource == dataSource
+                && (syncIdentifiers.Contains(e.SyncIdentifier!)
+                    || (e.SyncIdentifier == null && legacyIds.Contains(e.LegacyId!)))), dataSource),
+            $"data_source={dataSource};key={string.Join(",", syncIdentifiers)}", auditedSince, origin, ct);
+        return [.. deleted.Entities.Select(ToDomain)];
+    }
+
+    /// <summary><paramref name="rows"/> of <paramref name="dataSource"/> without those a person added something to that another table holds.</summary>
+    protected virtual IQueryable<TEntity> WithoutAdditions(NocturneDbContext ctx, IQueryable<TEntity> rows, string dataSource) => rows;
+
+    /// <summary>The rows a withdrawal may find, for a type whose reads hide some of its own source's rows.</summary>
+    protected virtual IQueryable<TEntity> Withdrawable(IQueryable<TEntity> rows) => rows;
 
     /// <summary>
     /// Finds a single record by data source and sync identifier. The global query filter

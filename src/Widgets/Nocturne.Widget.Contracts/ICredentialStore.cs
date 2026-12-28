@@ -29,9 +29,10 @@ public record NocturneCredentials
     /// <summary>
     /// Returns true if the access token has expired or will expire within the buffer period
     /// </summary>
+    /// <param name="now">The current time</param>
     /// <param name="bufferSeconds">Buffer time before expiration to consider expired (default 60s)</param>
-    public bool IsExpired(int bufferSeconds = 60) =>
-        DateTimeOffset.UtcNow >= ExpiresAt.AddSeconds(-bufferSeconds);
+    public bool IsExpired(DateTimeOffset now, int bufferSeconds = 60) =>
+        now >= ExpiresAt.AddSeconds(-bufferSeconds);
 }
 
 /// <summary>
@@ -80,14 +81,6 @@ public interface ICredentialStore
     /// </summary>
     /// <param name="credentials">The credentials to store</param>
     Task SaveCredentialsAsync(NocturneCredentials credentials);
-
-    /// <summary>
-    /// Updates the credentials with new tokens from a refresh operation
-    /// </summary>
-    /// <param name="accessToken">The new access token</param>
-    /// <param name="refreshToken">The new refresh token (may be the same)</param>
-    /// <param name="expiresIn">Seconds until the access token expires</param>
-    Task UpdateTokensAsync(string accessToken, string? refreshToken, int expiresIn);
 
     /// <summary>
     /// Deletes the stored credentials

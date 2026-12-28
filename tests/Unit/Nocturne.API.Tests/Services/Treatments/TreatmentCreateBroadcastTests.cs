@@ -37,6 +37,7 @@ public class TreatmentCreateBroadcastTests
     private readonly Mock<IProfileActivationRepository> _activations = new();
     private readonly Mock<ISignalRBroadcastService> _broadcast = new();
     private readonly List<StorageDocumentEvent> _creates = [];
+    private readonly List<StorageDocumentEvent> _updates = [];
     private readonly TreatmentService _service;
 
     public TreatmentCreateBroadcastTests()
@@ -44,6 +45,10 @@ public class TreatmentCreateBroadcastTests
         _broadcast
             .Setup(b => b.BroadcastStorageCreateAsync("treatments", It.IsAny<object>()))
             .Callback<string, object>((_, data) => _creates.Add((StorageDocumentEvent)data))
+            .Returns(Task.CompletedTask);
+        _broadcast
+            .Setup(b => b.BroadcastStorageUpdateAsync("treatments", It.IsAny<object>()))
+            .Callback<string, object>((_, data) => _updates.Add((StorageDocumentEvent)data))
             .Returns(Task.CompletedTask);
 
         _tempBasals.AnswersServedIdsPerKey<ITempBasalRepository, TempBasal>();
@@ -66,7 +71,7 @@ public class TreatmentCreateBroadcastTests
                 bolusCalculations: new Mock<IBolusCalculationRepository>().AnswersServedIdsPerKey<IBolusCalculationRepository, BolusCalculation>().Object,
                 profileActivations: _activations.Object),
             Mock.Of<IStateSpanService>(),
-            new NeverSentUpstream(),
+            new NothingSentRecords(),
             NullLogger<TreatmentReadService>.Instance);
 
         _service = new TreatmentService(
@@ -305,7 +310,6 @@ public class TreatmentCreateBroadcastTests
 
         var announced = _creates.Should().ContainSingle().Which.Doc.Should().BeOfType<Treatment>().Subject;
         announced.DataSource.Should().Be(stored);
-        announced.PulledFromNightscout.Should().BeTrue();
     }
 
     [Fact]
@@ -341,15 +345,14 @@ public class TreatmentCreateBroadcastTests
     }
 
     /// <summary>
-    /// A pull of a record another uploader stored leaves the record its source, so the event says what
-    /// reads say, and carries the mark write-back skips it by.
+    /// An upload of a record another uploader stored leaves the record its source, so the event says what
+    /// reads say.
     /// </summary>
     [Theory]
-    [InlineData("glooko-connector", Connector, true)]
-    [InlineData(null, Connector, true)]
-    [InlineData("glooko-connector", "xdrip", false)]
-    public async Task AnAnnouncedTreatmentHasItsRecordsSource_AndIsMarkedWhenTheUploadIsAPull(
-        string? stored, string uploaded, bool pulled)
+    [InlineData("glooko-connector", Connector)]
+    [InlineData(null, Connector)]
+    [InlineData("glooko-connector", "xdrip")]
+    public async Task AnAnnouncedTreatmentHasItsRecordsSource(string? stored, string uploaded)
     {
         var activation = new ProfileActivation
         {
@@ -373,8 +376,6 @@ public class TreatmentCreateBroadcastTests
 
         var announced = _creates.Should().ContainSingle().Which.Doc.Should().BeOfType<Treatment>().Subject;
         announced.DataSource.Should().Be(stored);
-        announced.PulledFromNightscout.Should().Be(pulled);
-        Wire(announced).TryGetProperty("pulledFromNightscout", out _).Should().BeFalse();
     }
 
     /// <summary>
@@ -412,7 +413,7 @@ public class TreatmentCreateBroadcastTests
     }
 
     [Fact]
-    public async Task APulledTreatmentStoredBeforeItsBatchFailedIsAnnouncedWithItsRecordsSource()
+    public async Task ATreatmentStoredBeforeItsBatchFailedIsAnnouncedWithItsRecordsSource()
     {
         var stored = new DecompositionResult();
         stored.UpdatedRecords.Add(new Note
@@ -434,8 +435,9 @@ public class TreatmentCreateBroadcastTests
         ]);
 
         await act.Should().ThrowAsync<TreatmentBatchFailedException>();
-        var announced = _creates.Should().ContainSingle().Which.Doc.Should().BeOfType<Treatment>().Subject;
-        (announced.DataSource, announced.PulledFromNightscout).Should().Be(("glooko-connector", true));
+        _creates.Should().BeEmpty("the note was stored before");
+        _updates.Should().ContainSingle().Which.Doc.Should().BeOfType<Treatment>()
+            .Which.DataSource.Should().Be("glooko-connector");
     }
 
     [Fact]
@@ -676,8 +678,9 @@ public class TreatmentCreateBroadcastTests
 
         _creates.Select(e => ((Treatment)e.Doc).Id).Should().Equal(tempBasals.Select(t => t.Id.ToString()));
         _tempBasals.Invocations.Should().ContainSingle()
-            .Which.Method.Name.Should().Be(nameof(ITempBasalRepository.GetByIdsAsync));
-        _projection.Invocations.Should().BeEmpty();
+            .Which.Method.Name.Should().Be(nameof(ITempBasalRepository.GetByIdsBesideCopiesAsync));
+        _projection.Invocations.Should().ContainSingle()
+            .Which.Method.Name.Should().Be(nameof(IV4ToLegacyProjectionService.GetWithheldFromLoopsAsync));
     }
 
     private void Decomposes(params object[] records)
@@ -694,8 +697,9 @@ public class TreatmentCreateBroadcastTests
     /// <summary>Serves the temp basals <paramref name="rows"/> returns at the time of the read to a read by their ids.</summary>
     private void StoresTempBasals(Func<IReadOnlyList<TempBasal>> rows) =>
         _tempBasals
-            .Setup(r => r.GetByIdsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((IReadOnlyCollection<Guid> ids, CancellationToken _) => [.. rows().Where(t => ids.Contains(t.Id))]);
+            .Setup(r => r.GetByIdsBesideCopiesAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IReadOnlyCollection<Guid> ids, CancellationToken _) =>
+                [.. rows().Where(t => ids.Contains(t.Id)).Select(t => (t, false))]);
 
     /// <summary>Serves each of <paramref name="treatments"/> to a read of the instant it starts at.</summary>
     private void ServesAtInstants(params Treatment[] treatments) =>

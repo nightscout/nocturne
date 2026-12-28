@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using Microsoft.EntityFrameworkCore;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Infrastructure.Data.Entities;
@@ -28,9 +29,11 @@ public static class PlatformAdminFilter
     /// </summary>
     /// <exception cref="InvalidOperationException">No transaction is open on the context.</exception>
     internal static async Task<bool> IsLastActivePlatformAdminAsync(
-        this NocturneDbContext db, Guid subjectId, CancellationToken ct)
+        this NocturneDbContext db, Guid subjectId, CancellationToken ct,
+        [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
     {
-        await db.LockForTransactionAsync(LockClass, Guid.Empty, ct);
+        await db.TakeInOrderAsync(
+            new RankedLock(LockRank.PlatformAdmin, 0), () => db.LockForTransactionAsync(LockClass, Guid.Empty, ct), file, line);
         var admins = await db.Subjects.ActivePlatformAdmins().Select(s => s.Id).Take(2).ToListAsync(ct);
         return admins is [var only] && only == subjectId;
     }

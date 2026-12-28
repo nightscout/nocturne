@@ -19,6 +19,7 @@
   import { InsulinActionTimeNote } from "#lib/components/patient/index.js";
   import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
   import { getUnitLabel } from "#lib/utils/formatting.js";
+  import { wrongUnitWarning } from "#lib/utils/wrong-unit.svelte.js";
   import type { PatientVoice } from "#lib/onboarding/patient-voice.svelte.js";
 
   interface Props {
@@ -49,20 +50,7 @@
 
   const units = $derived(glucoseUnits.current);
   const unitLabel = $derived(getUnitLabel(units));
-  const otherUnitLabel = $derived(getUnitLabel(units === "mmol" ? "mg/dl" : "mmol"));
   const glucoseStep = $derived(units === "mmol" ? 0.1 : 1);
-
-  function unitWarning(field: TherapyGlucoseField) {
-    return (value: number) =>
-      rules.some(
-        (r) =>
-          r.field === field &&
-          r.glucoseUnits === units &&
-          ((r.below != null && value < r.below) || (r.above != null && value > r.above))
-      )
-        ? `This looks like a value in ${otherUnitLabel}, but these fields are in ${unitLabel}. Check which unit the number from the care team is in.`
-        : undefined;
-  }
 
   async function save() {
     saving = true;
@@ -121,8 +109,9 @@
     </p>
     <p class="text-muted-foreground" data-testid="therapy-defaults">
       Anything left out stays unset. Insulin on board and carbs on board show as not known until the
-      settings they need are set. With no insulin sensitivity, there is no forecast, and Nocturne
-      does not look for compression lows at times with insulin on board.
+      settings they need are set. With no insulin sensitivity or no target range, Nocturne cannot
+      calculate a forecast. With no insulin sensitivity, Nocturne does not look for compression lows
+      at times with insulin on board.
     </p>
     {#if actionTime}
       <InsulinActionTimeNote {actionTime} {voice} />
@@ -184,7 +173,7 @@
     entries={sensitivity}
     onchange={(entries) => (sensitivity = entries)}
     step={glucoseStep}
-    warning={unitWarning(TherapyGlucoseField.Sensitivity)}
+    warning={wrongUnitWarning(rules, TherapyGlucoseField.Sensitivity, units)}
   />
 
   <ScheduleView
@@ -192,12 +181,12 @@
     description="The glucose range the settings aim for."
     unit={unitLabel}
     icon={Target}
-    iconClass="text-glucose-in-range"
+    iconClass="text-glucose-in-range-text"
     entries={targetRange}
     onchange={(entries) => (targetRange = entries)}
     range
     step={glucoseStep}
-    warning={unitWarning(TherapyGlucoseField.Target)}
+    warning={wrongUnitWarning(rules, TherapyGlucoseField.Target, units)}
   />
 
   <div class="flex flex-wrap items-center justify-end gap-3">

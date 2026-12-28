@@ -25,7 +25,7 @@ beforeEach(() => {
 
 describe("CopyInvitationMessageButton", () => {
   it("copies a message naming the inviter and carrying the link", async () => {
-    render(CopyInvitationMessageButton, {
+    await render(CopyInvitationMessageButton, {
       props: {
         url: INVITE_URL,
         inviterName: "Alex Carer",
@@ -42,7 +42,7 @@ describe("CopyInvitationMessageButton", () => {
 
   it("still carries the link when the inviter has no name", async () => {
     // The API sends an empty name, not a missing one, for a subject without a display name.
-    render(CopyInvitationMessageButton, {
+    await render(CopyInvitationMessageButton, {
       props: {
         url: INVITE_URL,
         inviterName: "",
@@ -57,7 +57,7 @@ describe("CopyInvitationMessageButton", () => {
   });
 
   it("does not toast on a successful copy", async () => {
-    render(CopyInvitationMessageButton, { props: { url: INVITE_URL } });
+    await render(CopyInvitationMessageButton, { props: { url: INVITE_URL } });
 
     await page.getByRole("button", { name: "Copy invitation message" }).click();
 
@@ -74,7 +74,7 @@ describe("CopyInvitationMessageButton", () => {
         },
       },
     });
-    render(CopyInvitationMessageButton, { props: { url: INVITE_URL } });
+    await render(CopyInvitationMessageButton, { props: { url: INVITE_URL } });
 
     await page.getByRole("button", { name: "Copy invitation message" }).click();
 

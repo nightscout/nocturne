@@ -7,10 +7,10 @@ import GoalMeasurePicker from "./GoalMeasurePicker.svelte";
 
 const GRANTED = ["glucose.read", "reports.read"];
 
-function show(catalogue: GoalFactsResponse = makeFacts()) {
+async function show(catalogue: GoalFactsResponse = makeFacts()) {
   const onpreset = vi.fn();
   const onfact = vi.fn();
-  render(GoalMeasurePicker, { catalogue, isOwner: true, granted: GRANTED, onpreset, onfact });
+  await render(GoalMeasurePicker, { catalogue, isOwner: true, granted: GRANTED, onpreset, onfact });
   return { onpreset, onfact, search: page.getByTestId("goal-search") };
 }
 
@@ -22,14 +22,14 @@ const olderAdults = (): GoalFactsResponse => {
 
 describe("the goal editor's measure picker", () => {
   it("lists the consensus presets first, then every measure in closed sections by kind of data", async () => {
-    show();
+    await show();
     await expect
       .element(page.getByRole("heading", { name: "Consensus goals", exact: true }))
       .toBeVisible();
     expect(page.getByTestId("goal-preset").elements()).toHaveLength(6);
 
     const glucose = page.getByRole("button", { name: /^Glucose/ });
-    await expect.element(glucose).toHaveTextContent("6");
+    await expect.element(glucose).toMatchTextContent("6");
     await expect.element(glucose).toHaveAttribute("aria-expanded", "false");
     await expect.element(page.getByTestId("goal-fact").first()).not.toBeVisible();
 
@@ -40,14 +40,14 @@ describe("the goal editor's measure picker", () => {
   });
 
   it("lists the presets for the person's target group first and the others last, closed", async () => {
-    show(olderAdults());
+    await show(olderAdults());
     await expect
       .element(page.getByRole("heading", { name: "For older or high-risk adults" }))
       .toBeVisible();
     await expect.element(page.getByTestId("goal-preset").nth(1)).toBeVisible();
 
     const others = page.getByRole("button", { name: /Consensus goals for other target groups/ });
-    await expect.element(others).toHaveTextContent("4");
+    await expect.element(others).toMatchTextContent("4");
     const sections = [...document.querySelectorAll("[data-section]")].map(
       (s) => (s as HTMLElement).dataset.section
     );
@@ -59,38 +59,38 @@ describe("the goal editor's measure picker", () => {
   });
 
   it("finds presets and measures by what the reader types, presets first", async () => {
-    const { search } = show();
+    const { search } = await show();
     await search.fill("time below");
 
     const presets = page.getByTestId("goal-preset");
     expect(presets.elements()).toHaveLength(2);
-    await expect.element(presets.first()).toHaveTextContent("At most 4%, last 14 days");
+    await expect.element(presets.first()).toMatchTextContent("At most 4%, last 14 days");
     await expect
       .element(page.getByTestId("goal-fact"))
-      .toHaveTextContent("Glucose · Time in ranges");
+      .toMatchTextContent("Glucose · Time in ranges");
   });
 
   it("finds a measure by its section, group or unit", async () => {
-    const { search } = show();
+    const { search } = await show();
     await search.fill("statistics");
     const facts = page.getByTestId("goal-fact");
     expect(facts.elements()).toHaveLength(2);
-    await expect.element(facts.first()).toHaveTextContent("CV");
+    await expect.element(facts.first()).toMatchTextContent("CV");
 
     await search.fill("mg/dL");
-    await expect.element(page.getByTestId("goal-fact")).toHaveTextContent("Mean glucose");
+    await expect.element(page.getByTestId("goal-fact")).toMatchTextContent("Mean glucose");
   });
 
   it("says so when nothing matches", async () => {
-    const { search } = show();
+    const { search } = await show();
     await search.fill("ketones");
     await expect
       .element(page.getByTestId("goal-search-none"))
-      .toHaveTextContent("No measure has that name. Try a different word.");
+      .toMatchTextContent("No measure has that name. Try a different word.");
   });
 
   it("takes the first preset found with Enter", async () => {
-    const { search, onpreset, onfact } = show();
+    const { search, onpreset, onfact } = await show();
     await search.fill("cv");
     await userEvent.keyboard("{Enter}");
     expect(onpreset).toHaveBeenCalledOnce();
@@ -99,7 +99,7 @@ describe("the goal editor's measure picker", () => {
   });
 
   it("takes the first measure found with Enter where no preset matches", async () => {
-    const { search, onpreset, onfact } = show();
+    const { search, onpreset, onfact } = await show();
     await search.fill("mean");
     await userEvent.keyboard("{Enter}");
     expect(onpreset).not.toHaveBeenCalled();
@@ -112,7 +112,7 @@ describe("the goal editor's measure picker", () => {
     facts.facts = facts.facts.map((listed) =>
       listed.fact.field.name === "cv" ? { ...listed, goalInForceId: "goal" } : listed
     );
-    const { search, onpreset, onfact } = show(facts);
+    const { search, onpreset, onfact } = await show(facts);
     await search.fill("cv");
     await userEvent.keyboard("{Enter}");
     expect(onpreset).not.toHaveBeenCalled();
@@ -120,11 +120,11 @@ describe("the goal editor's measure picker", () => {
 
     const inForce = page.getByTestId("goal-fact");
     await expect.element(inForce).toBeDisabled();
-    await expect.element(inForce).toHaveTextContent("In force");
+    await expect.element(inForce).toMatchTextContent("In force");
   });
 
   it("passes over a measure whose data the reader's access does not include, and says why", async () => {
-    const { search, onfact } = show();
+    const { search, onfact } = await show();
     await search.fill("own range");
     await userEvent.keyboard("{Enter}");
     expect(onfact).not.toHaveBeenCalled();
@@ -133,7 +133,7 @@ describe("the goal editor's measure picker", () => {
   });
 
   it("moves from the search into the list with the down arrow", async () => {
-    const { search } = show();
+    const { search } = await show();
     await search.fill("cv");
     await userEvent.keyboard("{ArrowDown}");
     expect(document.activeElement?.getAttribute("data-testid")).toBe("goal-preset");

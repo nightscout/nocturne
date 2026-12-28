@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
@@ -24,6 +25,7 @@ using Nocturne.API.Services.Caching;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.API.Tests.Services.Auth;
 using Nocturne.API.Tests.Services.Identity;
+using Nocturne.Tests.Shared.Logging;
 
 namespace Nocturne.API.Tests.Services.Demo;
 
@@ -43,6 +45,9 @@ public class DemoTenantServiceResetTests : IDisposable
     private readonly FakeTimeProvider _time = new(new DateTimeOffset(2031, 5, 6, 7, 8, 9, TimeSpan.Zero));
     private readonly InMemoryGoals _goals;
     private readonly DemoTenantService _service;
+    private readonly Mock<ITenantCache> _tenantCache = new();
+    private readonly MemoryCache _rows = new(new MemoryCacheOptions());
+    private LandedWipeThrows? _wipeFault;
 
     public DemoTenantServiceResetTests()
     {
@@ -51,7 +56,9 @@ public class DemoTenantServiceResetTests : IDisposable
 
         var dbFactory = new Mock<IDbContextFactory<NocturneDbContext>>();
         dbFactory.Setup(f => f.CreateDbContextAsync(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(() => _db.CreateContext());
+            .ReturnsAsync(() => _wipeFault is null
+                ? _db.CreateContext()
+                : new NocturneDbContext(new DbContextOptionsBuilder<NocturneDbContext>(_db.Options).AddInterceptors(_wipeFault).Options));
 
         // Stand in for the real re-seed, which recreates the seed roles and the Public
         // membership that ConfigureAccessAsync then grants on top.
@@ -77,20 +84,52 @@ public class DemoTenantServiceResetTests : IDisposable
         var deletion = new SubjectDeletion(
             contexts, subjects, AccountLinkRoutes.Off,
             new GrantRevocationService(new GuestSessionCacheService(new MemoryCache(new MemoryCacheOptions())), new MemoryCache(new MemoryCacheOptions())),
-            new NoProviderGrants(), Mock.Of<IAuthAuditService>(), _time, InertTeamStaff.Announcer(), InertTeamStaff.Sites(), NullLogger<SubjectDeletion>.Instance);
+            new NoProviderGrants(), _time, InertTeamStaff.Announcer(), InertTeamStaff.Sites(), NullLogger<SubjectDeletion>.Instance);
         _service = new DemoTenantService(
             contexts, new TenantRepository(contexts), members, subjects, deletion,
             new EfFirstPartyTokenRepository(dbFactory.Object.AsNocturneFactory()),
             _tenantService.Object,
-            TestPublicAccessCache.Create(),
-            Mock.Of<ITenantCache>(),
+            new PublicAccessCacheService(_rows, members, NullLogger<PublicAccessCacheService>.Instance),
+            _tenantCache.Object,
             _time,
             _logger.Object, AccountLinkRoutes.Off,
             new Nocturne.API.Services.Auth.GrantRevocationService(new Nocturne.API.Services.Auth.GuestSessionCacheService(new Microsoft.Extensions.Caching.Memory.MemoryCache(new Microsoft.Extensions.Caching.Memory.MemoryCacheOptions())), new Microsoft.Extensions.Caching.Memory.MemoryCache(new Microsoft.Extensions.Caching.Memory.MemoryCacheOptions())),
-            new Microsoft.Extensions.Caching.Memory.MemoryCache(new Microsoft.Extensions.Caching.Memory.MemoryCacheOptions()),
+            _rows,
             views.Object,
             rules.Object,
             _goals.Scopes());
+    }
+
+    /// <summary>Throws once the commit that puts a wiped tenant's row back has landed.</summary>
+    private sealed class LandedWipeThrows : ISaveChangesInterceptor, IDbTransactionInterceptor
+    {
+        private bool _wiping;
+
+        public ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            _wiping |= eventData.Context!.ChangeTracker.Entries<TenantEntity>().Any(e => e.State == EntityState.Deleted);
+            return ValueTask.FromResult(result);
+        }
+
+        public Task TransactionCommittedAsync(
+            System.Data.Common.DbTransaction transaction, TransactionEndEventData eventData, CancellationToken cancellationToken = default) =>
+            _wiping ? throw new IOException("The connection was lost after the commit.") : Task.CompletedTask;
+    }
+
+    [Fact]
+    public async Task AWipeThatLandedAndThrewStillClearsEveryCopyOfTheSite()
+    {
+        var tenantId = SeedDemoTenant();
+        string[] keys = [Nocturne.API.Multitenancy.TenantResolutionMiddleware.TenantCacheKey(DemoSlug), $"share-token:{ShareToken}", $"public-permissions:{tenantId}"];
+        foreach (var key in keys)
+            _rows.Set(key, "stale");
+        _wipeFault = new LandedWipeThrows();
+
+        await FluentActions.Awaiting(() => _service.ResetAsync()).Should().ThrowAsync<IOException>();
+
+        keys.Where(key => _rows.TryGetValue(key, out _)).Should().BeEmpty();
+        _tenantCache.Verify(c => c.RemoveTenantAsync(tenantId, CancellationToken.None), Times.Once);
     }
 
     [Fact]
@@ -320,7 +359,7 @@ public class DemoTenantServiceResetTests : IDisposable
             l => l.Log(
                 LogLevel.Warning,
                 It.IsAny<EventId>(),
-                It.Is<It.IsAnyType>((state, _) => state!.ToString()!.Contains("no owner who can sign in")),
+                It.Is<It.IsAnyType>((state, _) => LoggedState.Text(state).Contains("no owner who can sign in")),
                 null,
                 It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
             Times.Never);
@@ -347,7 +386,7 @@ public class DemoTenantServiceResetTests : IDisposable
             l => l.Log(
                 LogLevel.Warning,
                 It.IsAny<EventId>(),
-                It.Is<It.IsAnyType>((state, _) => state!.ToString()!.Contains(sam.DisplayName)),
+                It.Is<It.IsAnyType>((state, _) => LoggedState.Text(state).Contains(sam.DisplayName)),
                 null,
                 It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
             Times.Once);
@@ -572,7 +611,7 @@ public class DemoTenantServiceResetTests : IDisposable
             l => l.Log(
                 LogLevel.Warning,
                 It.IsAny<EventId>(),
-                It.Is<It.IsAnyType>((state, _) => state!.ToString()!.Contains(tenantId.ToString())),
+                It.Is<It.IsAnyType>((state, _) => LoggedState.Text(state).Contains(tenantId.ToString())),
                 null,
                 It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
             Times.Once);
@@ -591,6 +630,50 @@ public class DemoTenantServiceResetTests : IDisposable
         await using var db = _db.CreateContext();
         (await db.AuthAuditLog.AsNoTracking().Where(a => a.EventType == AuthAuditEventType.RolePermissionsChanged).ToListAsync())
             .Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// One write changes both memberships, the Public one first, and a context here refuses a lock out of order.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ConfigureAccessAsync_RunAgain_ChangesBothMembershipsWhicheverLockComesFirst(bool publicFirst)
+    {
+        var tenantId = Guid.CreateVersion7();
+        Guid[] byKey = [.. new[] { Guid.CreateVersion7(), Guid.CreateVersion7() }
+            .OrderBy(subject => AdvisoryLockExtensions.LockKey(tenantId, subject))];
+        var (publicSubject, demoSubject) = publicFirst ? (byKey[0], byKey[1]) : (byKey[1], byKey[0]);
+        await using (var db = _db.CreateContext(tenantId))
+        {
+            db.Tenants.Add(new TenantEntity { Id = tenantId, Slug = DemoSlug, DisplayName = "Nocturne Demo", IsActive = true, IsDemo = true });
+            if (await db.Subjects.FirstOrDefaultAsync(s => s.IsSystemSubject && s.Name == PublicSubjectFilter.PublicSubjectName) is { } seeded)
+                db.Subjects.Remove(seeded);
+            await db.SaveChangesAsync();
+            db.Subjects.AddRange(
+                new SubjectEntity { Id = publicSubject, Name = PublicSubjectFilter.PublicSubjectName, IsSystemSubject = true, IsActive = true },
+                new SubjectEntity { Id = demoSubject, Name = "Demo", IsDemoSubject = true, IsActive = true });
+            await db.SaveChangesAsync();
+        }
+
+        await SeedRolesAndPublicMemberAsync(tenantId);
+        await using (var db = _db.CreateContext(tenantId))
+            await new TenantMembershipRepository(db.AsFactory(), AccountLinkRoutes.Off).AddMemberAsync(
+                new NewTenantMember(tenantId, demoSubject, [], Username: DemoTenantService.DemoMemberUsername, LimitTo24Hours: true)
+                { How = MembershipJoinHow.System, By = null },
+                CancellationToken.None);
+
+        await _service.ConfigureAccessAsync(tenantId);
+        await _service.ConfigureAccessAsync(tenantId);
+
+        await using var read = _db.CreateContext(tenantId);
+        (await read.TenantMembers.AsNoTracking().Where(m => m.TenantId == tenantId)
+                .Select(m => new { m.SubjectId, m.LimitTo24Hours }).ToListAsync())
+            .Should().BeEquivalentTo(new[]
+            {
+                new { SubjectId = publicSubject, LimitTo24Hours = false },
+                new { SubjectId = demoSubject, LimitTo24Hours = false },
+            });
     }
 
     [Fact]
@@ -768,7 +851,7 @@ public class DemoTenantServiceResetTests : IDisposable
             l => l.Log(
                 LogLevel.Warning,
                 It.IsAny<EventId>(),
-                It.Is<It.IsAnyType>((state, _) => state!.ToString()!.Contains("alice")),
+                It.Is<It.IsAnyType>((state, _) => LoggedState.Text(state).Contains("alice")),
                 null,
                 It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
             Times.Once,
@@ -865,7 +948,7 @@ public class DemoTenantServiceResetTests : IDisposable
             l => l.Log(
                 level,
                 It.IsAny<EventId>(),
-                It.Is<It.IsAnyType>((state, _) => state!.ToString()!.Contains(text)),
+                It.Is<It.IsAnyType>((state, _) => LoggedState.Text(state).Contains(text)),
                 It.Is<Exception?>(e => exceptionType == null || exceptionType.IsInstanceOfType(e)),
                 It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
             times);

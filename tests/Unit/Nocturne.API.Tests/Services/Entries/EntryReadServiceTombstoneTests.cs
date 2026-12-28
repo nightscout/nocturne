@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Logging;
 using Nocturne.API.Services.Entries;
 using Nocturne.API.Services.Platform;
+using Nocturne.Core.Contracts.Entries;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models.V4;
 using Nocturne.Tests.Shared.Infrastructure;

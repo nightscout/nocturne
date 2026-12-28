@@ -9,8 +9,8 @@ namespace Nocturne.API.Services.Connectors;
 /// How a connector's full addresses (<see cref="ConnectorAddresses"/>) are stored: each as ciphertext
 /// by its configuration key in the <c>encrypted_addresses</c> column, through
 /// <see cref="ISecretEncryptionService"/>, while the configuration holds its
-/// <see cref="ConnectorAddress.Shown"/> form. A row with no ciphertext for an address still holds
-/// it in the configuration, as every row did before the column, and reads it from there.
+/// <see cref="ConnectorAddress.Shown"/> form. Only origin-only addresses stored without an
+/// encryption key may be read without ciphertext.
 /// </summary>
 public static class ConnectorAddressStore
 {
@@ -61,18 +61,29 @@ public static class ConnectorAddressStore
     /// <summary>
     /// <paramref name="configurationJson"/> with each address <paramref name="encryptedAddressesJson"/>
     /// holds decrypted in place of its shown form. An address whose ciphertext does not decrypt is
-    /// blank, as an undecryptable secret reads, and is named in <paramref name="unreadable"/>: the
-    /// configuration's value is read only for an address that has no ciphertext.
+    /// blank and named in <paramref name="unreadable"/>, as is a nonblank address with no ciphertext,
+    /// except an origin-only address while encryption is not configured.
     /// </summary>
     public static JsonDocument Reveal(
-        ISecretEncryptionService encryption, string configurationJson, string? encryptedAddressesJson,
+        ISecretEncryptionService encryption, ConnectorAddresses addresses, string configurationJson, string? encryptedAddressesJson,
         out IReadOnlyList<string> unreadable)
     {
         var decrypted = encryption.DecryptEach(encryptedAddressesJson);
         var undecryptable = decrypted.Where(entry => entry.Value is null).Select(entry => entry.Key).ToList();
         unreadable = undecryptable;
-        if (decrypted.Count == 0 || JsonNode.Parse(configurationJson) is not JsonObject configuration)
+        if (JsonNode.Parse(configurationJson) is not JsonObject configuration)
             return JsonDocument.Parse(configurationJson);
+
+        using var stored = JsonDocument.Parse(configurationJson);
+        foreach (var (key, address) in addresses.Named(stored))
+        {
+            if (decrypted.ContainsKey(key)
+                || (!encryption.IsConfigured && ConnectorAddress.HoldsOnlyOrigin(address)))
+                continue;
+
+            configuration[key] = "";
+            undecryptable.Add(key);
+        }
 
         foreach (var (key, address) in decrypted)
         {

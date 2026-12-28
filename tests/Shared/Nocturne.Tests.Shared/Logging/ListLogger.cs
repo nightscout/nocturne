@@ -20,6 +20,26 @@ public class ListLogger : ILogger
 
     public IReadOnlyList<string> Messages => MessagesAt(_ => true);
 
+    /// <summary>Each message with the type and message of its exception and of each inner exception, for naming what happened in a failure.</summary>
+    public IReadOnlyList<string> Described
+    {
+        get
+        {
+            lock (_gate)
+                return Entries
+                    .Select(e => e.Exception is null ? e.Message : $"{e.Message} {Chain(e.Exception)}")
+                    .ToList();
+        }
+    }
+
+    private static string Chain(Exception exception)
+    {
+        var parts = new List<string>();
+        for (Exception? e = exception; e is not null; e = e.InnerException)
+            parts.Add($"[{e.GetType().Name}: {e.Message}]");
+        return string.Join(" <- ", parts);
+    }
+
     public IEnumerable<(string Message, IReadOnlyDictionary<string, object?> Properties)> WarningEvents
     {
         get
@@ -57,6 +77,12 @@ public class ListLogger : ILogger
         return null;
     }
 
+    /// <summary>
+    /// Runs on the writing thread after each message is kept, outside the lock, so a test can hold the code that
+    /// logged at that point.
+    /// </summary>
+    public Action<string>? Written { get; set; }
+
     public bool IsEnabled(LogLevel logLevel) => true;
 
     public void Log<TState>(
@@ -76,6 +102,8 @@ public class ListLogger : ILogger
             Entries.Add((logLevel, message, exception));
             Properties.Add(properties);
         }
+
+        Written?.Invoke(message);
     }
 
     private List<string> MessagesAt(Func<LogLevel, bool> level)

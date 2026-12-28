@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using Microsoft.EntityFrameworkCore;
 using Nocturne.Infrastructure.Data.Services;
 
@@ -32,12 +33,14 @@ internal static class SetupOwnerClaim
     /// </summary>
     /// <exception cref="InvalidOperationException">No transaction is open on the context.</exception>
     internal static async Task<bool> ClaimSetupAsync(
-        this NocturneDbContext db, Guid tenantId, Guid subjectId, CancellationToken ct)
+        this NocturneDbContext db, Guid tenantId, Guid subjectId, CancellationToken ct,
+        [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
     {
         if (db.Database.IsRelational() && db.Database.CurrentTransaction is null)
             throw new InvalidOperationException("The setup is claimed inside a transaction");
 
-        await db.LockForTransactionAsync(Class, tenantId, ct);
+        await db.TakeInOrderAsync(
+            RankedLock.On(LockRank.Setup, tenantId), () => db.LockForTransactionAsync(Class, tenantId, ct), file, line);
         var tenant = await db.Tenants.FirstOrDefaultAsync(t => t.Id == tenantId, ct);
         if (tenant?.SetupOwnerSubjectId is not { } recorded || recorded != subjectId)
             return false;

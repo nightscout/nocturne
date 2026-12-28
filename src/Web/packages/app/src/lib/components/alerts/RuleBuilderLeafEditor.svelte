@@ -1,6 +1,8 @@
 <script lang="ts">
   import { isStringEnumMember } from "#lib/utils/type-guards.js";
   import { Input } from "#lib/components/ui/input/index.js";
+  import ConditionNumberInput from "./ConditionNumberInput.svelte";
+  import { isOutOfReach, MAX_GLUCOSE_MGDL, MIN_GLUCOSE_MGDL } from "./glucoseLimit";
   import * as Select from "#lib/components/ui/select/index.js";
   import * as ToggleGroup from "#lib/components/ui/toggle-group/index.js";
   import { Switch } from "#lib/components/ui/switch/index.js";
@@ -10,10 +12,13 @@
   import {
     bg,
     bgLabel,
+    bgText,
     convertFromDisplayUnits,
     convertRateFromDisplayUnits,
     convertRateToDisplayUnits,
   } from "#lib/utils/formatting.js";
+  import { page } from "$app/state";
+  import { canChangeAlertRules } from "#lib/authorization/alert-rules.js";
   import { conditionIssueSentence } from "./conditionIssues.svelte";
   import { alertWeekdayLabel } from "./summarizeCondition.svelte";
   import { valueStep } from "./valueStep";
@@ -42,7 +47,6 @@
     type ConditionNode,
     type ComparisonOperator,
     type RulePurpose,
-    type StalenessOperator,
     marginedPayload,
     marginPayload,
     TREND_BUCKETS,
@@ -192,7 +196,6 @@
 
   // Stored on the wire as the symbol; shown in words.
   const OPERATORS: readonly ComparisonOperator[] = [">=", ">", "<=", "<"];
-  const STALENESS_OPERATORS: readonly StalenessOperator[] = [">=", ">"];
 
   /** Built per call so wuchale reads it in the current locale. */
   function operatorLabel(operator: string): string {
@@ -228,11 +231,6 @@
     AlertWeekday.Saturday,
     AlertWeekday.Sunday,
   ];
-
-  function parseNumber(value: string, fallback: number): number {
-    const n = Number(value);
-    return Number.isFinite(n) ? n : fallback;
-  }
 
   function leafSuffix(kind: string): string {
     switch (kind) {
@@ -279,34 +277,22 @@
   {#if p.value_from}
     {@const reference = p.value_from}
     <span class="text-xs text-muted-foreground">plus</span>
-    <Input
-      type="number"
-      aria-label="Offset"
+    <ConditionNumberInput
+      label="Offset"
+      wide
       step={valueStep(node.type)}
-      size="sm"
-      class="w-20 text-right tabular-nums"
       value={bg(reference.offset ?? 0)}
-      oninput={(e: Event & { currentTarget: HTMLInputElement }) => {
-        reference.offset = convertFromDisplayUnits(
-          parseNumber(e.currentTarget.value, bg(reference.offset ?? 0)),
-          glucoseUnits.current
-        );
-      }}
+      onChange={(entered) =>
+        (reference.offset = convertFromDisplayUnits(entered, glucoseUnits.current))
+      }
     />
   {:else}
-    <Input
-      type="number"
-      aria-label="Value"
+    <ConditionNumberInput
+      label="Value"
+      wide
       step={valueStep(node.type)}
-      size="sm"
-      class="w-20 text-right tabular-nums"
       value={bg(p.value ?? 0)}
-      oninput={(e: Event & { currentTarget: HTMLInputElement }) => {
-        p.value = convertFromDisplayUnits(
-          parseNumber(e.currentTarget.value, bg(p.value ?? 0)),
-          glucoseUnits.current
-        );
-      }}
+      onChange={(entered) => (p.value = convertFromDisplayUnits(entered, glucoseUnits.current))}
     />
   {/if}
 {/snippet}
@@ -315,6 +301,29 @@
   {#if p.value_from && p.value_from.fact !== AlertLimitFact.LatestGlucose}
     <span class="w-full text-xs text-muted-foreground">
       If your profile has no target range, this condition does not know if it is true.
+    </span>
+  {/if}
+{/snippet}
+
+{#snippet optionalMinutes(p: { for_minutes?: number }, disabled = false)}
+  <span class="text-xs text-muted-foreground">for at least</span>
+  <ConditionNumberInput
+    label="Minutes, optional"
+    min={1}
+    placeholder={/* @wc-include */ "any"}
+    {disabled}
+    value={p.for_minutes}
+    onChange={(entered) => (p.for_minutes = entered)}
+    onClear={() => (p.for_minutes = undefined)}
+  />
+  <span class="text-xs text-muted-foreground">min</span>
+{/snippet}
+
+{#snippet reachNote(operator: string | undefined, limit: number | null | undefined)}
+  {#if limit != null && isOutOfReach(operator, limit)}
+    <span class="w-full text-xs text-status-warning" data-testid="limit-out-of-reach">
+      Most sensors report glucose from {bgText(MIN_GLUCOSE_MGDL)} to {bgText(MAX_GLUCOSE_MGDL)}
+      {bgLabel()}. With this limit, the condition is possibly never true.
     </span>
   {/if}
 {/snippet}
@@ -339,47 +348,32 @@
 {/snippet}
 
 {#snippet glucoseValue(p: { value?: number }, label: string)}
-  <Input
-    type="number"
-    aria-label={label}
+  <ConditionNumberInput
+    {label}
+    wide
     step={valueStep(node.type)}
-    size="sm"
-    class="w-20 text-right tabular-nums"
     value={bg(p.value ?? 0)}
-    oninput={(e: Event & { currentTarget: HTMLInputElement }) => {
-      p.value = convertFromDisplayUnits(
-        parseNumber(e.currentTarget.value, bg(p.value ?? 0)),
-        glucoseUnits.current
-      );
-    }}
+    onChange={(entered) => (p.value = convertFromDisplayUnits(entered, glucoseUnits.current))}
   />
 {/snippet}
 
 {#snippet windowMinutes(p: { window_minutes?: number })}
   <span class="text-xs text-muted-foreground">in</span>
-  <Input
-    type="number"
-    aria-label="Window minutes"
-    min="5"
-    max="180"
-    step="1"
-    size="sm"
-    class="w-16 text-right tabular-nums"
+  <ConditionNumberInput
+    label="Window minutes"
+    min={5}
+    max={180}
+    step={1}
     value={p.window_minutes ?? WINDOW_MINUTES_SHOWN}
-    oninput={(e: Event & { currentTarget: HTMLInputElement }) => {
-      p.window_minutes = parseNumber(
-        e.currentTarget.value,
-        p.window_minutes ?? WINDOW_MINUTES_SHOWN
-      );
-    }}
+    onChange={(entered) => (p.window_minutes = entered)}
   />
   <span class="text-xs text-muted-foreground">min</span>
 {/snippet}
 
 {#snippet windowNote()}
-  <span class="w-full text-xs text-muted-foreground"
-    >The time window ends at the newest reading.</span
-  >
+  <span class="w-full text-xs text-muted-foreground">
+    The time window ends at the newest reading.
+  </span>
 {/snippet}
 
 <div class="flex flex-wrap items-center gap-1.5">
@@ -388,6 +382,7 @@
     {@render glucoseLimit(node.threshold, THRESHOLD_LIMIT_FACTS)}
     <span class="text-xs text-muted-foreground">{bgLabel()}</span>
     {@render targetNote(node.threshold)}
+    {@render reachNote(node.threshold.operator, node.threshold.value)}
   {:else if node.type === "predicted" && node.predicted}
     <Select.Root
       type="single"
@@ -407,19 +402,12 @@
     </Select.Root>
     {@render glucoseLimit(node.predicted, LIMIT_FACTS)}
     <span class="text-xs text-muted-foreground">{bgLabel()} within</span>
-    <Input
-      type="number"
-      aria-label="Minutes"
-      min="1"
-      size="sm"
-      class="w-16 text-right tabular-nums"
+    <ConditionNumberInput
+      label="Minutes"
+      min={1}
       value={node.predicted.within_minutes ?? 0}
-      oninput={(e: Event & { currentTarget: HTMLInputElement }) => {
-        if (node.predicted)
-          node.predicted.within_minutes = parseNumber(
-            e.currentTarget.value,
-            node.predicted.within_minutes ?? 0
-          );
+      onChange={(entered) => {
+        if (node.predicted) node.predicted.within_minutes = entered;
       }}
     />
     <span class="text-xs text-muted-foreground">min</span>
@@ -483,10 +471,16 @@
         </ToggleGroup.Root>
       {/if}
       <span class="w-full text-xs text-muted-foreground">
-        If the loop does not send a curve that you select, the rule waits and shows the cause.
+        {#if choice === "curve"}
+          If the loop does not send this curve, the rule waits and shows the cause.
+        {:else}
+          If the loop does not send one of these curves, the rule uses the others. If it sends none
+          of them, the rule waits and shows the cause.
+        {/if}
       </span>
     {/if}
     {@render targetNote(predicted)}
+    {@render reachNote(predicted.operator, predicted.value)}
     <ForecastOffWarning inline />
   {:else if node.type === "eventual_glucose" && node.eventual_glucose}
     {@const eventual = node.eventual_glucose}
@@ -509,25 +503,18 @@
     {@render glucoseLimit(eventual, LIMIT_FACTS)}
     <span class="text-xs text-muted-foreground">{bgLabel()}</span>
     {@render targetNote(eventual)}
+    {@render reachNote(eventual.operator, eventual.value)}
   {:else if node.type === "rate_of_change" && node.rate_of_change}
     {@const rate = node.rate_of_change}
     {@render comparison(rate, "Comparison")}
-    <Input
-      type="number"
-      aria-label="Value"
+    <ConditionNumberInput
+      label="Value"
+      wide
       step={valueStep(node.type)}
-      size="sm"
-      class="w-20 text-right tabular-nums"
       value={convertRateToDisplayUnits(rate.value ?? 0, glucoseUnits.current)}
-      oninput={(e: Event & { currentTarget: HTMLInputElement }) => {
-        rate.value = convertRateFromDisplayUnits(
-          parseNumber(
-            e.currentTarget.value,
-            convertRateToDisplayUnits(rate.value ?? 0, glucoseUnits.current)
-          ),
-          glucoseUnits.current
-        );
-      }}
+      onChange={(entered) =>
+        (rate.value = convertRateFromDisplayUnits(entered, glucoseUnits.current))
+      }
     />
     <span class="text-xs text-muted-foreground">{bgLabel()} per minute</span>
     <span class="w-full text-xs text-muted-foreground">A fall is a negative number.</span>
@@ -565,6 +552,7 @@
     {@render glucoseValue(extreme, "Value")}
     <span class="text-xs text-muted-foreground">{bgLabel()}</span>
     {@render windowNote()}
+    {@render reachNote(extreme.operator, extreme.value)}
   {:else if node.type === "glucose_count" && node.glucose_count}
     {@const count = node.glucose_count}
     {@const tally = windowTally(count)}
@@ -595,22 +583,20 @@
     {#if compared}
       <span class="text-xs text-muted-foreground">is</span>
       {@render comparison(compared, "Comparison")}
-      <Input
-        type="number"
-        aria-label={tally === "percent" ? "Percent" : "Number of readings"}
-        min="0"
-        max={tally === "percent" ? "100" : undefined}
-        step="1"
-        size="sm"
-        class="w-16 text-right tabular-nums"
+      <ConditionNumberInput
+        label={tally === "percent" ? "Percent" : "Number of readings"}
+        min={0}
+        max={tally === "percent" ? 100 : undefined}
+        step={1}
         value={compared.value ?? 0}
-        oninput={(e: Event & { currentTarget: HTMLInputElement }) => {
-          compared.value = parseNumber(e.currentTarget.value, compared.value ?? 0);
-        }}
+        onChange={(entered) => (compared.value = entered)}
       />
-      <span class="text-xs text-muted-foreground">{tally === "percent" ? "%" : "readings"}</span>
+      <span class="text-xs text-muted-foreground">
+        {tally === "percent" ? "%" : /* @wc-include */ "readings"}
+      </span>
     {/if}
     {@render windowNote()}
+    {@render reachNote(count.reading?.operator, count.reading?.value)}
   {:else if node.type === "trend" && node.trend}
     <Select.Root
       type="single"
@@ -628,7 +614,10 @@
         {/each}
       </Select.Content>
     </Select.Root>
-  {:else if (node.type === "staleness" || node.type === "site_age" || node.type === "sensor_age") && node[node.type]}
+  {:else if
+    (node.type === "staleness" || node.type === "site_age" || node.type === "sensor_age") &&
+    node[node.type]
+  }
     {@const payload = node[node.type]!}
     {@render comparison(payload, "Comparison")}
     <DurationInput
@@ -681,7 +670,16 @@
         <X class="h-3.5 w-3.5" />
       </Button>
     {/if}
-  {:else if (node.type === "iob" || node.type === "cob" || node.type === "reservoir" || node.type === "pump_battery" || node.type === "uploader_battery" || node.type === "sensitivity_ratio" || node.type === "carbs_required") && node[node.type]}
+  {:else if
+    (node.type === "iob" ||
+      node.type === "cob" ||
+      node.type === "reservoir" ||
+      node.type === "pump_battery" ||
+      node.type === "uploader_battery" ||
+      node.type === "sensitivity_ratio" ||
+      node.type === "carbs_required") &&
+    node[node.type]
+  }
     {@const payload = node[node.type]!}
     {@const suffix = leafSuffix(node.type)}
     <Select.Root
@@ -700,63 +698,32 @@
         {/each}
       </Select.Content>
     </Select.Root>
-    <Input
-      type="number"
-      aria-label="Value"
+    <ConditionNumberInput
+      label="Value"
+      wide
       step={valueStep(node.type)}
-      size="sm"
-      class="w-20 text-right tabular-nums"
       value={payload.value ?? 0}
-      oninput={(e: Event & { currentTarget: HTMLInputElement }) => {
-        payload.value = parseNumber(e.currentTarget.value, payload.value ?? 0);
-      }}
+      onChange={(entered) => (payload.value = entered)}
     />
     <span class="text-xs text-muted-foreground">{suffix}</span>
   {:else if (node.type === "loop_stale" || node.type === "loop_enaction_stale") && node[node.type]}
     {@const payload = node[node.type]!}
-    <Select.Root
-      type="single"
-      value={payload.operator ?? ">"}
-      onValueChange={(v) => {
-        payload.operator = v;
-      }}
-    >
-      <Select.Trigger size="sm" class="w-28" aria-label="Comparison">
-        {operatorLabel(payload.operator ?? ">")}
-      </Select.Trigger>
-      <Select.Content>
-        {#each STALENESS_OPERATORS as op (op)}
-          <Select.Item value={op} label={operatorLabel(op)} />
-        {/each}
-      </Select.Content>
-    </Select.Root>
-    <Input
-      type="number"
-      aria-label="Minutes"
-      min="1"
-      size="sm"
-      class="w-16 text-right tabular-nums"
+    {@render comparison(payload, "Comparison")}
+    <ConditionNumberInput
+      label="Minutes"
+      min={1}
       value={payload.minutes ?? 0}
-      oninput={(e: Event & { currentTarget: HTMLInputElement }) => {
-        payload.minutes = parseNumber(e.currentTarget.value, payload.minutes ?? 0);
-      }}
+      onChange={(entered) => (payload.minutes = entered)}
     />
     <span class="text-xs text-muted-foreground">min</span>
   {:else if node.type === "signal_loss" && node.signal_loss}
     <span class="text-xs text-muted-foreground">no data for at least</span>
-    <Input
-      type="number"
-      aria-label="Minutes"
-      min="1"
-      size="sm"
-      class="w-16 text-right tabular-nums"
+    <ConditionNumberInput
+      label="Minutes"
+      min={1}
       value={node.signal_loss.timeout_minutes ?? 0}
-      oninput={(e: Event & { currentTarget: HTMLInputElement }) => {
-        if (node.signal_loss)
-          node.signal_loss.timeout_minutes = parseNumber(
-            e.currentTarget.value,
-            node.signal_loss.timeout_minutes ?? 0
-          );
+      onChange={(entered) => {
+        if (node.signal_loss) node.signal_loss.timeout_minutes = entered;
       }}
     />
     <span class="text-xs text-muted-foreground">min</span>
@@ -793,16 +760,13 @@
         {/each}
       </Select.Content>
     </Select.Root>
-    <Input
-      type="number"
-      aria-label="Value"
+    <ConditionNumberInput
+      label="Value"
+      wide
       step={valueStep(node.type)}
-      size="sm"
-      class="w-20 text-right tabular-nums"
       value={node.temp_basal.value ?? 0}
-      oninput={(e: Event & { currentTarget: HTMLInputElement }) => {
-        if (node.temp_basal)
-          node.temp_basal.value = parseNumber(e.currentTarget.value, node.temp_basal.value ?? 0);
+      onChange={(entered) => {
+        if (node.temp_basal) node.temp_basal.value = entered;
       }}
     />
   {:else if node.type === "transmitter_battery" && node.transmitter_battery}
@@ -839,18 +803,19 @@
         {/each}
       </Select.Content>
     </Select.Root>
-    <Input
-      type="number"
-      aria-label="Value"
+    <ConditionNumberInput
+      label="Value"
+      wide
       step={valueStep(node.type)}
-      size="sm"
-      class="w-20 text-right tabular-nums"
       value={payload.value ?? 0}
-      oninput={(e: Event & { currentTarget: HTMLInputElement }) => {
-        payload.value = parseNumber(e.currentTarget.value, payload.value ?? 0);
-      }}
+      onChange={(entered) => (payload.value = entered)}
     />
-  {:else if (node.type === "pump_suspended" || node.type === "override_active" || node.type === "do_not_disturb") && node[node.type]}
+  {:else if
+    (node.type === "pump_suspended" ||
+      node.type === "override_active" ||
+      node.type === "do_not_disturb") &&
+    node[node.type]
+  }
     {@const payload = node[node.type]!}
     <span class="text-xs text-muted-foreground">is</span>
     <Switch
@@ -861,23 +826,11 @@
         if (!checked) payload.for_minutes = undefined;
       }}
     />
-    <span class="text-xs text-muted-foreground">{payload.is_active ? "active" : "inactive"}</span>
+    <span class="text-xs text-muted-foreground">
+      {/* @wc-include */ payload.is_active ? "active" : "inactive"}
+    </span>
     {#if payload.is_active}
-      <span class="text-xs text-muted-foreground">for at least</span>
-      <Input
-        type="number"
-        aria-label="Minutes, optional"
-        min="1"
-        size="sm"
-        class="w-16 text-right tabular-nums"
-        placeholder="any"
-        value={payload.for_minutes ?? ""}
-        oninput={(e: Event & { currentTarget: HTMLInputElement }) => {
-          const v = e.currentTarget.value;
-          payload.for_minutes = v.length > 0 ? parseNumber(v, 0) : undefined;
-        }}
-      />
-      <span class="text-xs text-muted-foreground">min</span>
+      {@render optionalMinutes(payload)}
     {/if}
   {:else if node.type === "alert_state" && node.alert_state}
     {@const selectedRule = availableRules.find((r) => r.id === node.alert_state?.alert_id)}
@@ -914,22 +867,7 @@
         {/each}
       </Select.Content>
     </Select.Root>
-    <span class="text-xs text-muted-foreground">for at least</span>
-    <Input
-      type="number"
-      aria-label="Minutes, optional"
-      min="1"
-      size="sm"
-      class="w-16 text-right tabular-nums"
-      placeholder="any"
-      value={node.alert_state.for_minutes ?? ""}
-      oninput={(e: Event & { currentTarget: HTMLInputElement }) => {
-        const v = e.currentTarget.value;
-        if (node.alert_state)
-          node.alert_state.for_minutes = v.length > 0 ? parseNumber(v, 0) : undefined;
-      }}
-    />
-    <span class="text-xs text-muted-foreground">min</span>
+    {@render optionalMinutes(node.alert_state)}
   {:else if node.type === "glucose_bucket" && node.glucose_bucket}
     {@const selected = new Set(node.glucose_bucket.buckets ?? [])}
     <ToggleGroup.Root
@@ -949,7 +887,12 @@
         </ToggleGroup.Item>
       {/each}
     </ToggleGroup.Root>
-  {:else if (node.type === "time_since_last_carb" || node.type === "time_since_last_bolus" || node.type === "time_since_last_fluid") && node[node.type]}
+  {:else if
+    (node.type === "time_since_last_carb" ||
+      node.type === "time_since_last_bolus" ||
+      node.type === "time_since_last_fluid") &&
+    node[node.type]
+  }
     {@const payload = node[node.type]!}
     <Select.Root
       type="single"
@@ -967,16 +910,11 @@
         {/each}
       </Select.Content>
     </Select.Root>
-    <Input
-      type="number"
-      aria-label="Minutes"
-      min="1"
-      size="sm"
-      class="w-16 text-right tabular-nums"
+    <ConditionNumberInput
+      label="Minutes"
+      min={1}
       value={payload.minutes ?? 0}
-      oninput={(e: Event & { currentTarget: HTMLInputElement }) => {
-        payload.minutes = parseNumber(e.currentTarget.value, payload.minutes ?? 0);
-      }}
+      onChange={(entered) => (payload.minutes = entered)}
     />
     <span class="text-xs text-muted-foreground">min</span>
     {#if node.type === "time_since_last_fluid"}
@@ -1022,27 +960,11 @@
         </ToggleGroup.Item>
       {/each}
     </ToggleGroup.Root>
-    <span class="text-xs text-muted-foreground">for at least</span>
-    <Input
-      type="number"
-      aria-label="Minutes, optional"
-      min="1"
-      size="sm"
-      class="w-16 text-right tabular-nums"
-      placeholder="any"
-      disabled={!timed}
-      value={node.sensor_state.for_minutes ?? ""}
-      oninput={(e: Event & { currentTarget: HTMLInputElement }) => {
-        const v = e.currentTarget.value;
-        if (node.sensor_state)
-          node.sensor_state.for_minutes = v.length > 0 ? parseNumber(v, 0) : undefined;
-      }}
-    />
-    <span class="text-xs text-muted-foreground">min</span>
+    {@render optionalMinutes(node.sensor_state, !timed)}
     {#if !timed}
-      <span class="text-xs text-muted-foreground"
-        >Only for No value. The other states have no start time.</span
-      >
+      <span class="text-xs text-muted-foreground">
+        Only for No value. The other states have no start time.
+      </span>
     {/if}
   {:else if node.type === "pump_state" && node.pump_state}
     <Select.Root
@@ -1071,26 +993,11 @@
         if (!checked) node.pump_state.for_minutes = undefined;
       }}
     />
-    <span class="text-xs text-muted-foreground"
-      >{node.pump_state.is_active ? "active" : "inactive"}</span
-    >
+    <span class="text-xs text-muted-foreground">
+      {/* @wc-include */ node.pump_state.is_active ? "active" : "inactive"}
+    </span>
     {#if node.pump_state.is_active}
-      <span class="text-xs text-muted-foreground">for at least</span>
-      <Input
-        type="number"
-        aria-label="Minutes, optional"
-        min="1"
-        size="sm"
-        class="w-16 text-right tabular-nums"
-        placeholder="any"
-        value={node.pump_state.for_minutes ?? ""}
-        oninput={(e: Event & { currentTarget: HTMLInputElement }) => {
-          if (!node.pump_state) return;
-          const v = e.currentTarget.value;
-          node.pump_state.for_minutes = v.length > 0 ? parseNumber(v, 0) : undefined;
-        }}
-      />
-      <span class="text-xs text-muted-foreground">min</span>
+      {@render optionalMinutes(node.pump_state)}
     {/if}
   {:else if node.type === "state_span_active" && node.state_span_active}
     <Select.Root
@@ -1115,7 +1022,7 @@
       aria-label="State"
       size="sm"
       class="w-28"
-      placeholder="any state"
+      placeholder={/* @wc-include */ "any state"}
       value={node.state_span_active.state ?? ""}
       oninput={(e: Event & { currentTarget: HTMLInputElement }) => {
         if (!node.state_span_active) return;
@@ -1133,26 +1040,11 @@
         if (!checked) node.state_span_active.for_minutes = undefined;
       }}
     />
-    <span class="text-xs text-muted-foreground"
-      >{node.state_span_active.is_active ? "active" : "inactive"}</span
-    >
+    <span class="text-xs text-muted-foreground">
+      {/* @wc-include */ node.state_span_active.is_active ? "active" : "inactive"}
+    </span>
     {#if node.state_span_active.is_active}
-      <span class="text-xs text-muted-foreground">for at least</span>
-      <Input
-        type="number"
-        aria-label="Minutes, optional"
-        min="1"
-        size="sm"
-        class="w-16 text-right tabular-nums"
-        placeholder="any"
-        value={node.state_span_active.for_minutes ?? ""}
-        oninput={(e: Event & { currentTarget: HTMLInputElement }) => {
-          if (!node.state_span_active) return;
-          const v = e.currentTarget.value;
-          node.state_span_active.for_minutes = v.length > 0 ? parseNumber(v, 0) : undefined;
-        }}
-      />
-      <span class="text-xs text-muted-foreground">min</span>
+      {@render optionalMinutes(node.state_span_active)}
     {/if}
   {:else if node.type === "sleep_session_active" && node.sleep_session_active}
     <span class="text-xs text-muted-foreground">sleep session is</span>
@@ -1163,9 +1055,9 @@
         if (node.sleep_session_active) node.sleep_session_active.is_active = checked;
       }}
     />
-    <span class="text-xs text-muted-foreground"
-      >{node.sleep_session_active.is_active ? "active" : "inactive"}</span
-    >
+    <span class="text-xs text-muted-foreground">
+      {/* @wc-include */ node.sleep_session_active.is_active ? "active" : "inactive"}
+    </span>
   {:else if node.type === "tracker_age" && node.tracker_age}
     {@const selectedDef = trackerDefinitions.find(
       (d) => d.id === node.tracker_age?.tracker_definition_id
@@ -1202,18 +1094,13 @@
         {/each}
       </Select.Content>
     </Select.Root>
-    <Input
-      type="number"
-      aria-label="Hours"
-      step="1"
-      size="sm"
-      class="w-20 text-right tabular-nums"
+    <ConditionNumberInput
+      label="Hours"
+      wide
+      step={1}
       value={(node.tracker_age.minutes ?? 0) / 60}
-      oninput={(e: Event & { currentTarget: HTMLInputElement }) => {
-        if (node.tracker_age)
-          node.tracker_age.minutes = Math.round(
-            parseNumber(e.currentTarget.value, (node.tracker_age.minutes ?? 0) / 60) * 60
-          );
+      onChange={(entered) => {
+        if (node.tracker_age) node.tracker_age.minutes = Math.round(entered * 60);
       }}
     />
     <span class="text-xs text-muted-foreground">
@@ -1223,21 +1110,13 @@
   {#if margined && margined.clear_margin != null}
     {@const payload = margined}
     <span class="text-xs text-muted-foreground">clear margin</span>
-    <Input
-      type="number"
-      aria-label="Clear margin"
-      min="0"
+    <ConditionNumberInput
+      label="Clear margin"
+      wide
+      min={0}
       step={valueStep(node.type)}
-      size="sm"
-      class="w-20 text-right tabular-nums"
       value={marginShown(payload.clear_margin ?? 0)}
-      oninput={(e: Event & { currentTarget: HTMLInputElement }) => {
-        const entered = Math.max(
-          0,
-          parseNumber(e.currentTarget.value, marginShown(payload.clear_margin ?? 0))
-        );
-        payload.clear_margin = marginStored(entered);
-      }}
+      onChange={(entered) => (payload.clear_margin = marginStored(Math.max(0, entered)))}
     />
     <span class="text-xs text-muted-foreground">
       {node.type === "rate_of_change"
@@ -1253,7 +1132,11 @@
   {/if}
   {#if storedUnderSustained}
     <span class="text-xs text-destructive">
-      {conditionIssueSentence("margin_under_sustained", "clear_margin")}
+      {conditionIssueSentence(
+        "margin_under_sustained",
+        "clear_margin",
+        canChangeAlertRules(page.data.effectivePermissions)
+      )}
     </span>
     <Button
       type="button"
@@ -1266,5 +1149,21 @@
     >
       Remove the clear margin
     </Button>
+  {/if}
+  {#if node.type === "iob"}
+    <p class="w-full text-xs text-muted-foreground" data-testid="iob-no-data">
+      {#if purpose === "notify"}
+        If no insulin is recorded for 8 hours and no device reports insulin on board, the rule waits
+        by default. To change this, open Advanced and find “When data is missing”.
+      {:else}
+        If no insulin is recorded for 8 hours and no device reports insulin on board, this condition
+        is not true.
+      {/if}
+    </p>
+  {:else if node.type === "cob"}
+    <p class="w-full text-xs text-muted-foreground" data-testid="cob-no-data">
+      If no carbs are recorded for 6 hours and no device reports carbs on board, the dashboard shows
+      no value. This condition then counts 0 g.
+    </p>
   {/if}
 </div>

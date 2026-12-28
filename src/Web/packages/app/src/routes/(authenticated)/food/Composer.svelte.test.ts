@@ -17,7 +17,7 @@ const addAnother = () => page.getByRole("button", { name: /Save & add another/ }
 describe("food Composer", () => {
   it("paints the food in beside the buttons after save and add another", async () => {
     const onadd = vi.fn(async (food: Food) => ({ ...food, _id: "f1" }));
-    render(Harness, { onadd });
+    await render(Harness, { onadd });
     await fillDraft();
 
     await addAnother().click();
@@ -31,7 +31,7 @@ describe("food Composer", () => {
   it("keeps the draft, paints nothing and says so once when the add fails", async () => {
     toastError.mockReset();
     const onclose = vi.fn();
-    render(Harness, { onadd: () => Promise.reject(new Error("down")), onclose });
+    await render(Harness, { onadd: () => Promise.reject(new Error("down")), onclose });
     await fillDraft();
 
     await addAnother().click();

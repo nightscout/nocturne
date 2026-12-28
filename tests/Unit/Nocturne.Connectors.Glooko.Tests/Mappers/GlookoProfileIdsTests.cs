@@ -64,13 +64,22 @@ public class GlookoProfileIdsTests
         Ssv2.TransformSettingsToProfile([Ssv2Snapshot(PumpA)])!.Id.Should().Be($"glooko_{InstantMills}");
     }
 
+    [Fact]
+    public void A_snapshot_that_names_no_pump_keeps_the_bare_id()
+    {
+        var snapshot = Ssv2Snapshot(PumpA);
+        snapshot.PumpGuid = null;
+
+        Ssv2.TransformSettingsToProfile([snapshot], bareKeyOwner: PumpA)!.Id.Should().Be($"glooko_{InstantMills}");
+    }
+
     [Theory]
     [InlineData(PumpA)]
     [InlineData(PumpB)]
     public void The_v3_and_ssv2_paths_give_one_id_for_one_pump_and_snapshot(string pump)
     {
         var v3 = V3.TransformDeviceSettingsToProfiles(V3Response(PumpA, PumpB), bareKeyOwner: PumpA)
-            .Single(p => p.Id.Contains(pump) || (pump == PumpA && !p.Id.Contains(PumpB)));
+            .Single(p => p.Id is { } id && (id.Contains(pump) || (pump == PumpA && !id.Contains(PumpB))));
         var ssv2 = Ssv2.TransformSettingsToProfile([Ssv2Snapshot(pump)], bareKeyOwner: PumpA)!;
 
         ssv2.Id.Should().Be(v3.Id);

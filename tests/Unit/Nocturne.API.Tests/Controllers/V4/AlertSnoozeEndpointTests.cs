@@ -15,6 +15,7 @@ using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.API.Tests.Services.Alerts;
+using Nocturne.Core.Models.Alerts;
 using Xunit;
 
 namespace Nocturne.API.Tests.Controllers.V4;
@@ -54,6 +55,7 @@ public class AlertSnoozeEndpointTests
             TestDbContextFactory.ForOptions(_options, _tenantId),
             tenantAccessor,
             new Mock<IAlertRepository>().RecordingSnoozesIn(TestDbContextFactory.ForOptions(_options, _tenantId)).Object,
+            StoredSupersession.Of(AlertSupersession.None),
             Mock.Of<ISignalRBroadcastService>(),
             Mock.Of<IEngineAlarmRelay>(),
             new AlertRenotifier(

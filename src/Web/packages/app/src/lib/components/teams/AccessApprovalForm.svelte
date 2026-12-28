@@ -95,8 +95,8 @@
       narrows={false}
     />
 
-    <Button type="submit" size="lg" class="w-full" disabled={!canApprove}
-      >Give the team access</Button
-    >
+    <Button type="submit" size="lg" class="w-full" disabled={!canApprove}>
+      Give the team access
+    </Button>
   {/if}
 </form>

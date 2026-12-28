@@ -1,15 +1,20 @@
 <script lang="ts">
+  import { getRecordZone } from "#lib/hooks/record-zone.svelte.js";
   import { Chart, Svg, Spline, Rule, Circle, Axis, ChartClipPath } from "layerchart";
   import { scaleTime, scaleLinear } from "d3-scale";
   import { curveMonotoneX } from "d3";
   import type { PredictionData } from "#lib/api/predictions.remote.js";
   import { time, bgText } from "#lib/utils/formatting.js";
+  import { rangeSideOf, shownGlucose } from "#lib/utils/shown-glucose.svelte.js";
   import {
+    clockTicks,
     glucoseAxisMaxOrFloor,
     highestGlucose,
     isDrawn,
     withRunBreaks,
+    type GlucoseThresholds,
   } from "@nocturne/charts/core";
+  import { glucoseChartLabels } from "../chart-labels.svelte";
   import type { GlucoseUnits } from "#lib/stores/appearance-store.svelte.js";
 
   interface GlucoseDataPoint {
@@ -17,6 +22,7 @@
     sgv: number;
     color: string;
     startsRun?: boolean;
+    outsideSensorRange?: string;
   }
 
   interface Props {
@@ -24,8 +30,8 @@
     glucoseData: GlucoseDataPoint[];
     centerTime: Date;
     predictionData?: PredictionData | null;
-    highThreshold: number;
-    lowThreshold: number;
+    /** Null while the person's are not known: the chart then draws no limits and a neutral line. */
+    thresholds: GlucoseThresholds | null;
     label?: string;
   }
 
@@ -33,11 +39,14 @@
     glucoseData,
     centerTime,
     predictionData = null,
-    highThreshold,
-    lowThreshold,
+    thresholds,
     label,
     glucoseUnits,
   }: Props = $props();
+
+  const zone = getRecordZone();
+
+  const lineData = $derived(withRunBreaks(glucoseData));
 
   // Compute x domain from glucose data
   const xDomain = $derived.by((): [Date, Date] => {
@@ -99,11 +108,13 @@
   >
     {#snippet children({ context })}
       <Svg>
-        <!-- High threshold line -->
-        <Rule y={highThreshold} class="stroke-glucose-high/40" dashArray="4,4" />
+        {#if thresholds}
+          <!-- High threshold line -->
+          <Rule y={thresholds.high} class="stroke-glucose-high/40" dashArray="4,4" />
 
-        <!-- Low threshold line -->
-        <Rule y={lowThreshold} class="stroke-glucose-very-low/40" dashArray="4,4" />
+          <!-- Low threshold line -->
+          <Rule y={thresholds.low} class="stroke-glucose-low/40" dashArray="4,4" />
+        {/if}
 
         <!-- Center time vertical rule -->
         <Rule x={centerTime} class="stroke-muted-foreground/60" dashArray="6,3" />
@@ -124,11 +135,13 @@
         <ChartClipPath>
           <!-- Glucose line -->
           <Spline
-            data={withRunBreaks(glucoseData)}
+            data={lineData}
             x={(d: GlucoseDataPoint) => d.time}
             defined={isDrawn}
             y="sgv"
-            class="stroke-glucose-in-range stroke-2 fill-none"
+            class="stroke-2 fill-none {thresholds
+              ? 'stroke-glucose-in-range'
+              : 'stroke-muted-foreground'}"
             curve={curveMonotoneX}
           />
 
@@ -157,6 +170,18 @@
           {/if}
         </ChartClipPath>
 
+        {#if predictionData?.isEstimate && predictionCurveData.length > 0}
+          <text
+            x={context.width - 4}
+            y={12}
+            text-anchor="end"
+            class="text-2xs fill-muted-foreground"
+            data-testid="forecast-estimate"
+          >
+            {glucoseChartLabels().forecastEstimate}
+          </text>
+        {/if}
+
         <!-- Peak annotation -->
         {#if peakPoint}
           <text
@@ -166,7 +191,7 @@
             text-anchor="middle"
             class="text-2xs fill-foreground font-medium"
           >
-            {bgText(peakPoint.sgv, glucoseUnits)}
+            {shownGlucose(peakPoint.sgv, rangeSideOf(peakPoint.outsideSensorRange), glucoseUnits)}
           </text>
         {/if}
 
@@ -179,7 +204,7 @@
             text-anchor="middle"
             class="text-2xs fill-foreground font-medium"
           >
-            {bgText(nadirPoint.sgv, glucoseUnits)}
+            {shownGlucose(nadirPoint.sgv, rangeSideOf(nadirPoint.outsideSensorRange), glucoseUnits)}
           </text>
         {/if}
 
@@ -194,8 +219,8 @@
         <!-- Bottom X-axis with time labels -->
         <Axis
           placement="bottom"
-          ticks={4}
-          format={(v) => (v instanceof Date ? time(v) : String(v))}
+          ticks={(scale: Parameters<typeof clockTicks>[0]) => clockTicks(scale, 4, zone.current)}
+          format={(v) => (v instanceof Date ? time(v, { timeZone: zone.current }) : String(v))}
           tickLabelProps={{ class: "text-2xs fill-muted-foreground" }}
         />
       </Svg>

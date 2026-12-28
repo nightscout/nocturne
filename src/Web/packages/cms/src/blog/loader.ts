@@ -1,4 +1,4 @@
-import type { BlogPostMeta, BlogManifest } from './types.ts';
+import type { BlogPostMeta, BlogManifest } from "./types.ts";
 
 interface LoadResult {
   content: unknown;
@@ -16,7 +16,7 @@ interface BlogLoaderResult {
 
 export function createBlogLoader(
   modules: Record<string, () => Promise<{ default: unknown; metadata: Record<string, unknown> }>>,
-  manifest: BlogManifest,
+  manifest: BlogManifest
 ): BlogLoaderResult {
   function entries(): Array<{ slug: string }> {
     return manifest.posts.map((post) => ({ slug: post.slug }));

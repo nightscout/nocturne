@@ -26,7 +26,9 @@
 :root.nightscout-theme,
 :root.nightscout-theme.dark,
 .nightscout-theme .dark {
-  color-scheme: dark;
+  /* Beats the inline `color-scheme: light` mode-watcher writes on <html> for a stored light scheme,
+     which watercolour artwork reads as the page's surface. */
+  color-scheme: dark !important;
 
   --background: #000000;
   --foreground: #bdbdbd;
@@ -61,6 +63,12 @@
   --glucose-in-range-foreground: #000000;
   --glucose-high-foreground: #000000;
   --glucose-very-high-foreground: #000000;
+  /* Nightscout's own colours, legible on black as they are; the limit lifts only another palette's. */
+  --glucose-very-low-text: oklch(from var(--glucose-very-low) max(l, 0.62) c h);
+  --glucose-low-text: oklch(from var(--glucose-low) max(l, 0.62) c h);
+  --glucose-in-range-text: oklch(from var(--glucose-in-range) max(l, 0.62) c h);
+  --glucose-high-text: oklch(from var(--glucose-high) max(l, 0.62) c h);
+  --glucose-very-high-text: oklch(from var(--glucose-very-high) max(l, 0.62) c h);
 
   --insulin: #0099ff;
   --insulin-bolus: #0099ff;
@@ -202,7 +210,7 @@
   color: #ff0000;
 }
 
-/* "Flipped" pills (timeago, delta, battery): value first, then label. */
+/* "Flipped" pills (delta, battery): value first, then label. */
 :root.nightscout-theme [data-pill-flip] [data-pill-value] {
   order: -1;
 }

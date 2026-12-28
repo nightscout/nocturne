@@ -74,8 +74,11 @@ The widget signs in with a short code. There are no tokens or passwords to copy.
 4. Once approved, the widget switches to showing your glucose automatically.
 
 The widget asks only for **read-only** access: glucose, treatments (for IOB/COB),
-device status, and therapy settings used for display. It can never change anything
-on your server.
+device status, therapy settings used for display, and alerts. It can never change
+anything on your server.
+
+A widget that you connected before it had access to alerts does not show them. Sign out
+in the **Customize** panel, then connect again.
 
 <Callout type="tip" title="Connecting more than one widget">
 
@@ -94,13 +97,25 @@ on your server.
   predictions, the predicted values as a dashed line on the graph.
 
 When an alert is active, the Medium and Large sizes show its message. When a
-reading is more than 15 minutes old, the widget marks it as stale so you can tell
+reading is more than 12 minutes old, the widget marks it as stale so you can tell
 the number is not current.
+
+The **Nocturne Loop** widget shows the latest report of your AID system:
+
+- When the report is more than 12 minutes old, the widget shows "--" for IOB and
+  for the eventual glucose.
+- When the report is 30 minutes old, the widget shows "Not recent" in yellow. The
+  text becomes red at 60 minutes.
+- When the report says that the loop failed, or that the pump did not confirm a
+  command, the widget shows "Error" in red. The age of the report does not change this.
 
 ## Refreshing
 
 The widget updates on its own and whenever you reopen the Widgets Board. To force an
 immediate update, use the **Refresh** action on the widget.
+
+When you open the board, a widget that was last updated more than 12 minutes ago can
+show "Loading" until the new data arrive.
 
 ## Disconnecting
 

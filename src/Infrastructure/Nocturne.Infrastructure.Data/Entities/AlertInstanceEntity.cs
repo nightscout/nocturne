@@ -96,21 +96,29 @@ public class AlertInstanceEntity : ITenantScoped
 
     /// <summary>
     /// Why the re-notification at <see cref="RenotifiedAt"/> was sent, one of
-    /// <see cref="AlertRenotifyCauses"/>, which an owed rerun's payload carries. Null until the first.
+    /// <see cref="AlertRenotifyCauses"/>, which an owed rerun's payload carries. Null until the first. While
+    /// <see cref="SuppressionReason"/> holds one back, the level and the cause are already that one's.
     /// </summary>
     [Column("renotify_cause")]
     [MaxLength(16)]
     public string? RenotifyCause { get; set; }
 
     /// <summary>
-    /// Why delivery for this instance was suppressed at fire time, if applicable.
-    /// One of: <c>dnd</c> (tenant Do Not Disturb mode active and the rule was not allowed
-    /// through). Null when delivery proceeded normally. Used by Replay/History so the user
-    /// can see what they would have been notified of had DND been off.
+    /// The Do Not Disturb scope (<c>dnd:lows</c>, <c>dnd:highs</c> or <c>dnd:all</c>) that holds back a
+    /// send of the instance: its opening, or the one due when a snooze, a silence or an acknowledgement
+    /// ended. Null once a send is recorded, and while none is held back.
     /// </summary>
     [Column("suppression_reason")]
     [MaxLength(32)]
     public string? SuppressionReason { get; set; }
+
+    /// <summary>
+    /// What the conditions met on the evaluation that opened the alert, as <see cref="AlertMetPoints"/>
+    /// writes it. Null when none says, on a test instance, and on one raised by a late dispatch, whose
+    /// evaluation died before it raised the instance.
+    /// </summary>
+    [Column("met_by", TypeName = "jsonb")]
+    public string? MetBy { get; set; }
 
     /// <summary>
     /// True when the instance was created by a test-fire endpoint rather than a real

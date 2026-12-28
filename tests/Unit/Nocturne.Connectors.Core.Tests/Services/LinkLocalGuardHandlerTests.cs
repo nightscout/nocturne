@@ -3,6 +3,7 @@ using System.Text;
 using FluentAssertions;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
 using Nocturne.Connectors.Core.Services;
 using Nocturne.Infrastructure.Outbound;
 using Xunit;
@@ -165,6 +166,58 @@ public class LinkLocalGuardHandlerTests
 
         response.StatusCode.Should().Be(HttpStatusCode.OK);
         reachedTransport().Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task TwoRequestsToOneHost_ThroughTheGuardAsDiRegistersIt_ResolveOnce()
+    {
+        var lookups = 0;
+        var cache = new CachedAddressResolver(
+            (_, _) =>
+            {
+                lookups++;
+                return ValueTask.FromResult<IReadOnlyList<IPAddress>>([IPAddress.Parse("93.184.216.34")]);
+            },
+            new FakeTimeProvider());
+        var transport = new ScriptedHandler();
+        var guard = new LinkLocalGuardHandler(NullLogger<LinkLocalGuardHandler>.Instance, cache)
+        {
+            InnerHandler = transport,
+        };
+        var client = new HttpClient(guard);
+
+        await client.GetAsync("https://ns.example/api/v1/status");
+        await client.GetAsync("https://ns.example/api/v1/entries");
+
+        lookups.Should().Be(1);
+        transport.Requested.Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task ARedirectToALinkLocalHost_IsStillRefused_WhenTheFirstHostsAnswerIsCached()
+    {
+        var cache = new CachedAddressResolver(
+            (host, _) => ValueTask.FromResult<IReadOnlyList<IPAddress>>(
+                [IPAddress.Parse(host == "ns.example" ? "93.184.216.34" : "169.254.169.254")]),
+            new FakeTimeProvider());
+        var transport = new ScriptedHandler
+        {
+            Redirects =
+            {
+                ["https://ns.example/start"] = (HttpStatusCode.Found, "https://metadata.example/latest"),
+            },
+        };
+        var client = new HttpClient(new LinkLocalGuardHandler(NullLogger<LinkLocalGuardHandler>.Instance, cache)
+        {
+            InnerHandler = transport,
+        });
+        (await client.GetAsync("https://ns.example/ok")).StatusCode.Should().Be(HttpStatusCode.OK);
+        transport.Requested.Clear();
+
+        var act = async () => await client.GetAsync("https://ns.example/start");
+
+        await act.Should().ThrowAsync<OutboundRefusedException>().WithMessage("*link-local*");
+        transport.Requested.Should().Equal(["https://ns.example/start"]);
     }
 
     #region Redirects

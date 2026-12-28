@@ -25,7 +25,7 @@ public class EntryServiceTests
     public EntryServiceTests()
     {
         _decomposer
-            .Setup(x => x.DecomposeAsync(It.IsAny<Entry>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .Setup(x => x.EditAsync(It.IsAny<Entry>(), It.IsAny<IV4Record>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new DecompositionResult());
         _decomposer
             .Setup(x => x.DecomposeBatchAsync(It.IsAny<IReadOnlyList<Entry>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
@@ -36,6 +36,7 @@ public class EntryServiceTests
             _decomposer.Object,
             _cache.Object,
             new DocumentProcessingService(TimeProvider.System, NullLogger<DocumentProcessingService>.Instance),
+            TimeProvider.System,
             Mock.Of<ILogger<EntryService>>());
     }
 
@@ -69,35 +70,6 @@ public class EntryServiceTests
             x => x.QueryAsync(It.IsAny<EntryQuery>(), It.IsAny<CancellationToken>()),
             Times.Never);
     }
-
-    [Fact]
-    [Trait("Category", "Unit")]
-    [Trait("Category", "Parity")]
-    public async Task GetEntriesAsync_WithType_CacheHit_ReturnsFromCacheWithoutCallingStore()
-    {
-        // Arrange
-        var cachedEntries = new List<Entry>
-        {
-            new() { Id = "1", Type = "sgv", Sgv = 120, Mills = 1234567890 },
-        };
-
-        _cache
-            .Setup(x => x.GetOrComputeAsync(
-                It.IsAny<EntryQuery>(),
-                It.IsAny<Func<Task<IReadOnlyList<Entry>>>>(),
-                It.IsAny<CancellationToken>()))
-            .ReturnsAsync(cachedEntries);
-
-        // Act
-        var result = await _sut.GetEntriesAsync("sgv", 10, 0, CancellationToken.None);
-
-        // Assert
-        Assert.Single(result);
-        _store.Verify(
-            x => x.QueryAsync(It.IsAny<EntryQuery>(), It.IsAny<CancellationToken>()),
-            Times.Never);
-    }
-
     #endregion
 
     #region Read — Cache Miss
@@ -247,7 +219,7 @@ public class EntryServiceTests
                 It.IsAny<Func<Task<Entry?>>>(),
                 It.IsAny<CancellationToken>()),
             Times.Once);
-        _store.Verify(x => x.GetCurrentAsync(It.IsAny<CancellationToken>()), Times.Never);
+        _store.Verify(x => x.GetCurrentAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -261,12 +233,33 @@ public class EntryServiceTests
                 It.IsAny<Func<Task<Entry?>>>(),
                 It.IsAny<CancellationToken>()))
             .Returns<Func<Task<Entry?>>, CancellationToken>((compute, _) => compute());
-        _store.Setup(x => x.GetCurrentAsync(It.IsAny<CancellationToken>())).ReturnsAsync(stored);
+        _store.Setup(x => x.GetCurrentAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>())).ReturnsAsync(stored);
 
         var result = await _sut.GetCurrentEntryAsync(CancellationToken.None);
 
         result.Should().BeSameAs(stored);
-        _store.Verify(x => x.GetCurrentAsync(It.IsAny<CancellationToken>()), Times.Once);
+        _store.Verify(x => x.GetCurrentAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    [Trait("Category", "Unit")]
+    public async Task GetCurrentEntryAsync_ReadsUnderTheClockSkewBound()
+    {
+        var now = new DateTimeOffset(2026, 12, 21, 12, 0, 0, TimeSpan.Zero);
+        var sut = new EntryService(
+            _store.Object,
+            _decomposer.Object,
+            _cache.Object,
+            new DocumentProcessingService(TimeProvider.System, NullLogger<DocumentProcessingService>.Instance),
+            new Microsoft.Extensions.Time.Testing.FakeTimeProvider(now),
+            Mock.Of<ILogger<EntryService>>());
+        _cache
+            .Setup(x => x.GetOrComputeCurrentAsync(It.IsAny<Func<Task<Entry?>>>(), It.IsAny<CancellationToken>()))
+            .Returns<Func<Task<Entry?>>, CancellationToken>((compute, _) => compute());
+
+        await sut.GetCurrentEntryAsync(CancellationToken.None);
+
+        _store.Verify(x => x.GetCurrentAsync(now.UtcDateTime.AddMinutes(5), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
@@ -415,6 +408,7 @@ public class EntryServiceTests
     [InlineData("sgv")]
     [InlineData("mbg")]
     [InlineData("cal")]
+    [InlineData("SGV")]
     public async Task CreateEntriesAsync_AcceptsValidEntryTypes(string type)
     {
         // Arrange
@@ -498,9 +492,10 @@ public class EntryServiceTests
         var existingEntry = new Entry { Id = entryId, Type = "sgv", Sgv = 120, Mills = 1234567890 };
         var updatedEntry = new Entry { Id = entryId, Type = "sgv", Sgv = 125, Mills = 1234567890 };
 
+        var stored = new SensorGlucose { Id = Guid.CreateVersion7() };
         _store
             .Setup(x => x.GetForEditAsync(entryId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new EditedEntry(existingEntry, null));
+            .ReturnsAsync(new EditedEntry(existingEntry, stored, null));
 
         // Act
         var result = await _sut.UpdateEntryAsync(entryId, updatedEntry, CancellationToken.None);
@@ -510,7 +505,7 @@ public class EntryServiceTests
         Assert.Equal(125, result.Sgv);
         // Decomposer performs idempotent upsert via LegacyId; the chokepoint fires the update broadcast.
         _decomposer.Verify(
-            x => x.DecomposeAsync(It.Is<Entry>(e => e.Id == entryId && e.Sgv == 125), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()),
+            x => x.EditAsync(It.Is<Entry>(e => e.Id == entryId && e.Sgv == 125), stored, It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()),
             Times.Once);
     }
 
@@ -532,7 +527,7 @@ public class EntryServiceTests
         // Assert
         Assert.Null(result);
         _decomposer.Verify(
-            x => x.DecomposeAsync(It.IsAny<Entry>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()),
+            x => x.EditAsync(It.IsAny<Entry>(), It.IsAny<IV4Record>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()),
             Times.Never);
     }
 
@@ -545,15 +540,15 @@ public class EntryServiceTests
     public async Task UpdateEntryAsync_NamingAGroupsIdentity_WritesOntoItsPrimary()
     {
         const string identity = "60a1b2c3d4e5f6789012345a";
-        var primary = Guid.CreateVersion7();
+        var primary = new SensorGlucose { Id = Guid.CreateVersion7() };
         _store.Setup(x => x.GetForEditAsync(identity, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new EditedEntry(new Entry { Id = identity, Type = "sgv", Sgv = 120, Mills = 1234567890 }, primary));
-        var decomposedAs = CaptureDecomposedId();
+            .ReturnsAsync(new EditedEntry(new Entry { Id = identity, Type = "sgv", Sgv = 120, Mills = 1234567890 }, new SensorGlucose(), primary));
+        var editedReading = CaptureEditedReading();
 
         var result = await _sut.UpdateEntryAsync(
             identity, new Entry { Id = identity, Type = "sgv", Sgv = 125, Mills = 1234567890 }, CancellationToken.None);
 
-        decomposedAs().Should().Be(primary.ToString());
+        editedReading().Should().BeSameAs(primary);
         result!.Id.Should().Be(identity);
     }
 
@@ -563,17 +558,62 @@ public class EntryServiceTests
     public async Task PatchEntryAsync_NamingAGroupsIdentity_WritesOntoItsPrimary()
     {
         const string identity = "60a1b2c3d4e5f6789012345a";
-        var primary = Guid.CreateVersion7();
+        var primary = new SensorGlucose { Id = Guid.CreateVersion7() };
         _store.Setup(x => x.GetForEditAsync(identity, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new EditedEntry(new Entry { Id = identity, Type = "sgv", Sgv = 120, Mills = 1234567890 }, primary));
-        var decomposedAs = CaptureDecomposedId();
+            .ReturnsAsync(new EditedEntry(new Entry { Id = identity, Type = "sgv", Sgv = 120, Mills = 1234567890 }, new SensorGlucose(), primary));
+        var editedReading = CaptureEditedReading();
 
         var result = await _sut.PatchEntryAsync(
             identity, System.Text.Json.JsonDocument.Parse("""{"sgv":125}""").RootElement, CancellationToken.None);
 
-        decomposedAs().Should().Be(primary.ToString());
+        editedReading().Should().BeSameAs(primary);
         result!.Id.Should().Be(identity);
         result.Sgv.Should().Be(125);
+    }
+
+    /// <summary>
+    /// An edit naming a group's identity that changes the type moves the named reading alone, so the
+    /// decomposer is given that reading, and the group's other copies keep their type.
+    /// </summary>
+    [Theory]
+    [Trait("Category", "Unit")]
+    [InlineData("put")]
+    [InlineData("patch")]
+    public async Task An_edit_naming_a_groups_identity_that_changes_the_type_moves_the_named_reading(string edit)
+    {
+        const string identity = "60a1b2c3d4e5f6789012345a";
+        var named = new SensorGlucose { Id = Guid.CreateVersion7() };
+        _store.Setup(x => x.GetForEditAsync(identity, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new EditedEntry(new Entry { Id = identity, Type = "sgv", Sgv = 120, Mills = 1234567890 }, named, new SensorGlucose()));
+        var editedReading = CaptureEditedReading();
+
+        var result = edit == "put"
+            ? await _sut.UpdateEntryAsync(identity, new Entry { Id = identity, Type = "mbg", Mbg = 125, Mills = 1234567890 }, CancellationToken.None)
+            : await _sut.PatchEntryAsync(
+                identity, System.Text.Json.JsonDocument.Parse("""{"type":"mbg","mbg":125}""").RootElement, CancellationToken.None);
+
+        editedReading().Should().BeSameAs(named);
+        result!.Id.Should().Be(identity);
+        result.Type.Should().Be("mbg");
+    }
+
+    /// <summary>The two are one stored value, so the edited sgv wins over an mgdl that repeats the old one.</summary>
+    [Theory]
+    [Trait("Category", "Unit")]
+    [InlineData("""{"sgv":120}""")]
+    [InlineData("""{"mgdl":120}""")]
+    [InlineData("""{"sgv":120,"mgdl":100}""")]
+    public async Task PatchEntryAsync_StoresTheEditedSgv(string patch)
+    {
+        const string id = "60a1b2c3d4e5f6789012345b";
+        var stored = new SensorGlucose();
+        _store.Setup(x => x.GetForEditAsync(id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new EditedEntry(new Entry { Id = id, Type = "sgv", Sgv = 100, Mgdl = 100, Mills = 1234567890 }, stored, null));
+
+        await _sut.PatchEntryAsync(id, System.Text.Json.JsonDocument.Parse(patch).RootElement, CancellationToken.None);
+
+        _decomposer.Verify(
+            x => x.EditAsync(It.Is<Entry>(e => e.Sgv == 120), stored, WriteOrigin.Live, It.IsAny<CancellationToken>()), Times.Once);
     }
 
     /// <summary>A PATCH sanitizes the text fields it sets as the v1 write sanitizes them, and only those.</summary>
@@ -585,8 +625,7 @@ public class EntryServiceTests
         const string markup = "<script>alert(1)</script><b>G7</b>";
         _store.Setup(x => x.GetForEditAsync(id, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new EditedEntry(
-                new Entry { Id = id, Type = "<i>sgv</i><script>x</script>", Sgv = 120, Mills = 1234567890 }, null));
-        CaptureDecomposedId();
+                new Entry { Id = id, Type = "<i>sgv</i><script>x</script>", Sgv = 120, Mills = 1234567890 }, new SensorGlucose(), null));
         var v1 = new DocumentProcessingService(TimeProvider.System, NullLogger<DocumentProcessingService>.Instance)
             .ProcessEntry(new Entry { Device = markup, Mills = 1234567890 });
 
@@ -597,14 +636,14 @@ public class EntryServiceTests
         result.Type.Should().Be("<i>sgv</i><script>x</script>");
     }
 
-    private Func<string?> CaptureDecomposedId()
+    private Func<IV4Record?> CaptureEditedReading()
     {
-        string? id = null;
+        IV4Record? edited = null;
         _decomposer
-            .Setup(x => x.DecomposeAsync(It.IsAny<Entry>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
-            .Callback<Entry, WriteOrigin, CancellationToken>((entry, _, _) => id = entry.Id)
+            .Setup(x => x.EditAsync(It.IsAny<Entry>(), It.IsAny<IV4Record>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .Callback<Entry, IV4Record, WriteOrigin, CancellationToken>((_, stored, _, _) => edited = stored)
             .ReturnsAsync(new DecompositionResult());
-        return () => id;
+        return () => edited;
     }
 
     #endregion

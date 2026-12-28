@@ -36,6 +36,7 @@ chosen method before you run commands that are not on this page. The docs index 
 | Portainer | The Portainer template | `/docs/installation/portainer` |
 | No server | Free Oracle Cloud server, then the install script | `/docs/installation/oracle-cloud` |
 | A need to control each file, or data in a host directory | Docker Compose by hand | `/docs/installation/docker-compose` |
+| Podman in place of Docker | The Docker Compose files with `podman compose`, never `podman-compose` | `/docs/installation/podman` |
 | An existing PostgreSQL server | Bring your own PostgreSQL | `/docs/installation/byo-postgres` |
 | No wish to run a server | A managed provider | `/docs/managed-service` |
 
@@ -62,6 +63,8 @@ nocturne.example.com      A   <server IP address>
 - On Cloudflare, the proxy must be off for both records (grey cloud). Cloudflare's proxy cannot
   carry the certificates Nocturne issues for its subdomains.
 - For a `duckdns.org` name, the installer sets the record when it gets the DuckDNS token.
+  The server keeps the token in `/opt/nocturne/install.env` (root only) and moves the record when
+  its public address changes. Never ask to see that file.
 - Public share links use `*.share.<domain>`. The wildcard record already answers at that depth.
 
 ## 4. Install with the install script
@@ -130,7 +133,7 @@ file.
 **Backups:** keep a copy of `.env` off the server. Without it the database passwords and the
 instance key are lost. The Docker Compose guide has the procedures to archive the database volume,
 to recover from a lost `.env`, and to move to another server. On an install-script server, run
-`sudo systemctl disable nocturne` on the old server before a move, and put `sudo` before each
+`sudo systemctl disable --now nocturne` on the old server before a move, and put `sudo` before each
 `docker` command.
 
 ## Updates across releases
@@ -154,7 +157,7 @@ The proxy must send three headers. Without them sign-in loads but returns 403:
 | `X-Forwarded-Host` | The original request host |
 
 The certificate must cover the base domain, `*.<base domain>` and, for share links,
-`*.share.<base domain>`. Configurations for nginx, Traefik and Caddy are at
+`*.share.<base domain>`. Configurations for nginx, Traefik, Caddy and Cosmos Cloud are at
 <https://getnocturne.dev/docs/installation/reverse-proxy>.
 
 For problems after the install, use the `nocturne-troubleshooting` skill.

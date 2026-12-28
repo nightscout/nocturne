@@ -1,3 +1,5 @@
+using Nocturne.Connectors.Core.Services;
+using Nocturne.Core.Contracts.Multitenancy;
 using System.Globalization;
 using System.Net;
 using System.Reflection;
@@ -295,7 +297,7 @@ public class NocturneRemoteHeartRateSleepTests
     }
 
     [Fact]
-    public async Task SyncDataAsync_WhenTheHeartRateEndpointRefusesTheScope_FailsOnlyThatType()
+    public async Task SyncDataAsync_WhenTheHeartRateEndpointRefusesTheScope_LeavesTheTypeOutOfAGoodSync()
     {
         var remote = new RemoteFake().WithHeartRates(2);
         remote.HeartRateStatus = HttpStatusCode.Forbidden;
@@ -303,13 +305,14 @@ public class NocturneRemoteHeartRateSleepTests
 
         var result = await fixture.SyncAsync(SyncDataType.HeartRate);
 
-        result.Success.Should().BeFalse();
-        result.Errors.Should().ContainSingle().Which.Should()
-            .StartWith($"Failed to sync {SyncDataType.HeartRate}").And.Contain("403").And.Contain("'heartrate.read'");
+        result.Success.Should().BeTrue();
+        result.Errors.Should().BeEmpty();
+        result.TypesNotPermitted.Should().Equal(SyncDataType.HeartRate);
+        result.ItemsSynced.Should().NotContainKey(SyncDataType.HeartRate);
     }
 
     [Fact]
-    public async Task SyncDataAsync_WhenTheSleepEndpointRefusesTheScope_FailsOnlyThatType()
+    public async Task SyncDataAsync_WhenTheSleepEndpointRefusesTheScope_LeavesTheTypeOutOfAGoodSync()
     {
         var remote = new RemoteFake().WithSleep(2);
         remote.SleepStatus = HttpStatusCode.Forbidden;
@@ -317,9 +320,10 @@ public class NocturneRemoteHeartRateSleepTests
 
         var result = await fixture.SyncAsync(SyncDataType.Sleep);
 
-        result.Success.Should().BeFalse();
-        result.Errors.Should().ContainSingle().Which.Should()
-            .StartWith($"Failed to sync {SyncDataType.Sleep}").And.Contain("403").And.Contain("'sleep.read'");
+        result.Success.Should().BeTrue();
+        result.Errors.Should().BeEmpty();
+        result.TypesNotPermitted.Should().Equal(SyncDataType.Sleep);
+        result.ItemsSynced.Should().NotContainKey(SyncDataType.Sleep);
     }
 
     [Fact]
@@ -362,6 +366,22 @@ public class NocturneRemoteHeartRateSleepTests
         stored.Select(s => s.OriginalId).Should().Equal(Enumerable.Range(0, 3).Select(RemoteFake.SleepId));
         stored.Should().OnlyContain(s => s.Id == null && s.Source == ActivityRouting.SleepSessionSource);
         remote.Requests.Count(u => u.Contains("/sleep/sessions/")).Should().Be(3, "each session is read by id for its stages");
+    }
+
+    [Fact]
+    public async Task SyncDataAsync_ASleepStageOutsideItsSessionOrEndingBeforeItStarts_IsCopiedAsTheRemoteHoldsIt()
+    {
+        var remote = new RemoteFake { StageMinutes = [(-10, 30), (60, 30), (470, 500)] }.WithSleep(2);
+        var fixture = new Fixture(remote);
+
+        var result = await fixture.SyncAsync(SyncDataType.Sleep);
+
+        result.Success.Should().BeTrue();
+        var stored = fixture.Publisher.Stored.Values.Cast<SleepSession>().ToList();
+        stored.Should().HaveCount(2);
+        foreach (var session in stored)
+            session.Stages!.Select(s => ((s.StartTime - session.StartTime).TotalMinutes, (s.EndTime - session.StartTime).TotalMinutes))
+                .Should().Equal((-10d, 30d), (60d, 30d), (470d, 500d));
     }
 
     [Fact]
@@ -472,6 +492,7 @@ public class NocturneRemoteHeartRateSleepTests
         internal Fixture(RemoteFake remote)
         {
             var publisher = new Mock<IConnectorPublisher>();
+            publisher.Setup(p => p.Copied).Returns(new NothingCopied());
             publisher.Setup(p => p.IsAvailable).Returns(true);
             publisher.Setup(p => p.Glucose).Returns(Publisher.Glucose);
             publisher.Setup(p => p.Treatments).Returns(Publisher.Treatments);
@@ -484,6 +505,8 @@ public class NocturneRemoteHeartRateSleepTests
                 Mock.Of<IConnectorServerResolver<NocturneRemoteConnectorConfiguration>>(),
                 NullLogger<NocturneRemoteConnectorService>.Instance,
                 Mock.Of<IRetryDelayStrategy>(),
+                new RecordLookups(),
+                Mock.Of<ITenantAccessor>(),
                 Time,
                 publisher.Object);
         }
@@ -509,6 +532,9 @@ public class NocturneRemoteHeartRateSleepTests
         internal HttpStatusCode? HeartRateStatus { get; set; }
 
         internal HttpStatusCode? SleepStatus { get; set; }
+
+        /// <summary>The stages of every session, in minutes from its start.</summary>
+        internal (int From, int To)[] StageMinutes { get; init; } = [(0, 480)];
 
         internal static string HeartRateId(int index) => $"hr-{index}";
 
@@ -553,7 +579,13 @@ public class NocturneRemoteHeartRateSleepTests
             var path = uri.AbsolutePath;
 
             HttpResponseMessage response;
-            if (path == NocturneRemoteConstants.HeartRate)
+            if (path.EndsWith("/all-sources", StringComparison.Ordinal))
+            {
+                // A remote from before the lists of every source, which NocturneRemoteFollowsRowDeletesTests covers.
+                Requests.RemoveAt(Requests.Count - 1);
+                response = new HttpResponseMessage(HttpStatusCode.NotFound);
+            }
+            else if (path == NocturneRemoteConstants.HeartRate)
                 response = HeartRateStatus is { } status ? Refusal(status, "heartrate.read") : HeartRatePage(query);
             else if (path == NocturneRemoteConstants.SleepSessions)
                 response = SleepStatus is { } refused ? Refusal(refused, "sleep.read") : SleepPage(query);
@@ -632,11 +664,13 @@ public class NocturneRemoteHeartRateSleepTests
             ], 0, 3);
         }
 
-        private static string SessionJson(string id, DateTime start, bool detail)
+        private string SessionJson(string id, DateTime start, bool detail)
         {
             var end = start.AddHours(8);
+            var stages = string.Join(",", StageMinutes.Select((s, i) =>
+                $$"""{"startTime":"{{Iso(start.AddMinutes(s.From))}}","endTime":"{{Iso(start.AddMinutes(s.To))}}","ordinal":{{i}}}"""));
             var children = detail
-                ? $$""","stages":[{"startTime":"{{Iso(start)}}","endTime":"{{Iso(end)}}","ordinal":0}],"biometricSamples":[{"timestamp":"{{Iso(start)}}","heartRate":55}]"""
+                ? $$""","stages":[{{stages}}],"biometricSamples":[{"timestamp":"{{Iso(start)}}","heartRate":55}]"""
                 : string.Empty;
             return $$"""{"id":"{{id}}","startTime":"{{Iso(start)}}","endTime":"{{Iso(end)}}","durationMs":28800000,"totalSleepMs":28800000{{children}}}""";
         }

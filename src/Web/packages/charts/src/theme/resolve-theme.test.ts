@@ -7,7 +7,10 @@ import { paint } from "./static-theme.js";
 
 const MODES = ["light", "dark"] as const;
 
-/** ChartColor values no stylesheet defines: the live chart draws them unset, an image in the muted colour. */
+/**
+ * ChartColor values no stylesheet defines: the live chart draws them unset, an image in the muted
+ * colour.
+ */
 const UNDEFINED_CHART_COLORS = [
   "activity-exercise",
   "activity-illness",
@@ -26,7 +29,10 @@ const UNDEFINED_CHART_COLORS = [
 describe("the static chart theme", () => {
   it.each(MODES)("resolves every custom property themes/nocturne.css declares (%s)", (mode) => {
     const colors = themeColors(mode);
-    const declared = new Set([...clinicalColorNames().light, ...(mode === "dark" ? clinicalColorNames().dark : [])]);
+    const declared = new Set([
+      ...clinicalColorNames().light,
+      ...(mode === "dark" ? clinicalColorNames().dark : []),
+    ]);
     const missing = [...declared].filter((name) => !(name in colors));
     expect(missing).toEqual([]);
   });
@@ -100,7 +106,10 @@ describe("CSS colour expressions", () => {
   });
 
   it("follows var() fallbacks and refuses a cycle", () => {
-    const vars = new Map([["a", "var(--b)"], ["b", "var(--a)"]]);
+    const vars = new Map([
+      ["a", "var(--b)"],
+      ["b", "var(--a)"],
+    ]);
     expect(cssColorToHex("var(--missing, #ff0000)")).toBe("#ff0000");
     expect(cssColorToHex("var(--a)", vars)).toBeNull();
   });
@@ -138,11 +147,16 @@ describe("CSS colour expressions", () => {
       .chart { --lane: red; }
       :root { --a: #fff; .nested { --b: #000; } --c: #111; }
       @theme inline { --color-a: var(--a); }`);
-    expect(unread).toEqual([{ selector: ".chart", name: "lane" }, { selector: ".nested", name: "b" }]);
+    expect(unread).toEqual([
+      { selector: ".chart", name: "lane" },
+      { selector: ".nested", name: "b" },
+    ]);
   });
 
   it("keeps a block's declarations that follow a nested block", () => {
-    expect(readCustomProperties(":root { --a: #fff; .x { --b: #000; } --c: #111; }").root.get("c")).toBe("#111");
+    expect(
+      readCustomProperties(":root { --a: #fff; .x { --b: #000; } --c: #111; }").root.get("c")
+    ).toBe("#111");
   });
 
   it("scales a colour's alpha for a mark that ignores opacity", () => {

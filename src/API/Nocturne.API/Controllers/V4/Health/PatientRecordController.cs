@@ -7,6 +7,7 @@ using Nocturne.API.Extensions;
 using Nocturne.API.Models.Responses;
 using Nocturne.API.Services.Caching;
 using Nocturne.API.Services.Devices;
+using Nocturne.API.Services.Glucose;
 using Nocturne.Core.Contracts.Devices;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.V4.Repositories;
@@ -48,40 +49,31 @@ public class PatientRecordController : ControllerBase
 {
     private readonly IPatientRecordRepository _recordRepo;
     private readonly IPatientDeviceRepository _deviceRepo;
+    private readonly IPrimaryCgm _primaryCgm;
     private readonly IPatientInsulinRepository _insulinRepo;
-    private readonly IDeviceService _deviceService;
     private readonly ISensorGlucoseRepository _sensorGlucoseRepo;
-    private readonly IDeviceReattributionService _reattribution;
-    private readonly ISensorSessionInferenceRunner _sessionInference;
+    private readonly IPatientDeviceHistory _deviceHistory;
     private readonly IDeviceTrackerProvisioner _trackerProvisioner;
-    private readonly ITenantAccessor _tenantAccessor;
     private readonly ITenantCache _tenantCache;
-    private readonly ILogger<PatientRecordController> _logger;
 
     public PatientRecordController(
         IPatientRecordRepository recordRepo,
         IPatientDeviceRepository deviceRepo,
+        IPrimaryCgm primaryCgm,
         IPatientInsulinRepository insulinRepo,
-        IDeviceService deviceService,
         ISensorGlucoseRepository sensorGlucoseRepo,
-        IDeviceReattributionService reattribution,
-        ISensorSessionInferenceRunner sessionInference,
+        IPatientDeviceHistory deviceHistory,
         IDeviceTrackerProvisioner trackerProvisioner,
-        ITenantAccessor tenantAccessor,
-        ITenantCache tenantCache,
-        ILogger<PatientRecordController> logger)
+        ITenantCache tenantCache)
     {
         _recordRepo = recordRepo;
         _deviceRepo = deviceRepo;
+        _primaryCgm = primaryCgm;
         _insulinRepo = insulinRepo;
-        _deviceService = deviceService;
         _sensorGlucoseRepo = sensorGlucoseRepo;
-        _reattribution = reattribution;
-        _sessionInference = sessionInference;
+        _deviceHistory = deviceHistory;
         _trackerProvisioner = trackerProvisioner;
-        _tenantAccessor = tenantAccessor;
         _tenantCache = tenantCache;
-        _logger = logger;
     }
 
     /// <summary>Window scanned for "discovered sources" — distinct unattributed streams seen recently.</summary>
@@ -138,14 +130,7 @@ public class PatientRecordController : ControllerBase
         [FromBody] CarbAbsorptionRateSetting request,
         CancellationToken cancellationToken = default)
     {
-        try
-        {
-            await _recordRepo.SetCarbAbsorptionRateAsync(request.GramsPerHour, cancellationToken);
-        }
-        catch (ArgumentException ex)
-        {
-            return this.BadRequestProblem(ex.Message);
-        }
+        await _recordRepo.SetCarbAbsorptionRateAsync(request.GramsPerHour, cancellationToken);
         return Ok(request);
     }
 
@@ -167,27 +152,20 @@ public class PatientRecordController : ControllerBase
     /// </summary>
     [HttpPut("target-group")]
     [RequireScope(Scope.TherapyReadWrite)]
-    [RemoteCommand(Invalidates =
-    [
-        "GetTargetGroup",
-        "Statistics_GetRangeAnalytics",
-        "Statistics_GetPeriodComparison",
-        "Statistics_GetMultiPeriodStatistics",
-    ])]
+    [RemoteCommand(
+        Invalidates = [
+            "GetTargetGroup",
+            "Statistics_GetRangeAnalytics",
+            "Statistics_GetMultiPeriodStatistics",
+        ]
+    )]
     [ProducesResponseType(typeof(TargetGroupState), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<TargetGroupState>> SetTargetGroup(
         [FromBody] TargetGroupSetting request,
         CancellationToken cancellationToken = default)
     {
-        try
-        {
-            await _recordRepo.SetTargetGroupAsync(request.Group, cancellationToken);
-        }
-        catch (ArgumentException ex)
-        {
-            return this.BadRequestProblem(ex.Message);
-        }
+        await _recordRepo.SetTargetGroupAsync(request.Group, cancellationToken);
         await _tenantCache.RemoveFamilyAsync(TenantCacheFamily.Statistics, cancellationToken);
         return Ok(await TargetGroupStateAsync(cancellationToken));
     }
@@ -232,11 +210,53 @@ public class PatientRecordController : ControllerBase
     }
 
     /// <summary>
+    /// Get the CGM named the primary, what it is doing now, and the CGMs in use that can be named
+    /// </summary>
+    [HttpGet("devices/primary-cgm")]
+    [RequireScope(Scope.DevicesRead)]
+    [RemoteQuery]
+    [ProducesResponseType(typeof(PrimaryCgmStatus), StatusCodes.Status200OK)]
+    public async Task<ActionResult<PrimaryCgmStatus>> GetPrimaryCgm(CancellationToken cancellationToken = default) =>
+        Ok(await _primaryCgm.GetStatusAsync(cancellationToken));
+
+    /// <summary>
+    /// Name a CGM in use the primary, in place of any other
+    /// </summary>
+    /// <remarks>
+    /// While it sends, alerts and the current glucose on Nocturne's own screens read it, even when another CGM has a newer
+    /// reading. It moves before every other CGM in the priority order, so charts and statistics read it too, past days
+    /// included.
+    /// </remarks>
+    [HttpPut("devices/primary-cgm")]
+    [RequireScope(Scope.DevicesReadWrite)]
+    [RemoteCommand(Invalidates = ["GetDevices", "GetPrimaryCgm"])]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    public async Task<ActionResult> SetPrimaryCgm(
+        [FromBody] SetPrimaryCgmRequest request, CancellationToken cancellationToken = default) =>
+        await _primaryCgm.NameAsync(request.PatientDeviceId, WriteOrigin.Live, cancellationToken)
+            ? NoContent()
+            : this.BadRequestProblem("Only a CGM that is in use can be the primary.");
+
+    /// <summary>
+    /// Name no CGM the primary. The priority order stays as it is.
+    /// </summary>
+    [HttpDelete("devices/primary-cgm")]
+    [RequireScope(Scope.DevicesReadWrite)]
+    [RemoteCommand(Invalidates = ["GetPrimaryCgm"])]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    public async Task<ActionResult> ClearPrimaryCgm(CancellationToken cancellationToken = default)
+    {
+        await _primaryCgm.NameAsync(null, WriteOrigin.Live, cancellationToken);
+        return NoContent();
+    }
+
+    /// <summary>
     /// Create a new patient device
     /// </summary>
     [HttpPost("devices")]
     [RequireScope(Scope.DevicesReadWrite)]
-    [RemoteForm(Invalidates = ["GetDevices", "GetDiscoveredSources"])]
+    [RemoteForm(Invalidates = ["GetDevices", "GetDiscoveredSources", "GetPrimaryCgm"])]
     [ProducesResponseType(typeof(PatientDevice), StatusCodes.Status201Created)]
     public async Task<ActionResult<PatientDevice>> CreateDevice(
         [FromBody] PatientDevice model,
@@ -244,10 +264,8 @@ public class PatientRecordController : ControllerBase
     {
         await ResolveDeviceIdAsync(model, cancellationToken);
         var created = await _deviceRepo.CreateAsync(model, WriteOrigin.Live, cancellationToken);
-        // Back-stamp existing unattributed records this device now explains.
-        await _reattribution.ReattributeForDeviceAsync(created, cancellationToken);
-        if (created.DeviceCategory == DeviceCategory.CGM)
-            await InferSensorSessionHistoryAsync(created, cancellationToken);
+        await _primaryCgm.KeepFirstAsync(WriteOrigin.Live, cancellationToken);
+        await _deviceHistory.ExplainAsync(previous: null, created, cancellationToken);
         if (HttpContext.GetSubjectIdString() is { } userId)
             await _trackerProvisioner.ProvisionAsync(created, userId, cancellationToken);
         return CreatedAtAction(nameof(GetDevices), created);
@@ -258,7 +276,7 @@ public class PatientRecordController : ControllerBase
     /// </summary>
     [HttpPut("devices/{id:guid}")]
     [RequireScope(Scope.DevicesReadWrite)]
-    [RemoteForm(Invalidates = ["GetDevices"])]
+    [RemoteForm(Invalidates = ["GetDevices", "GetPrimaryCgm"])]
     [ProducesResponseType(typeof(PatientDevice), StatusCodes.Status200OK)]
     public async Task<ActionResult<PatientDevice>> UpdateDevice(
         Guid id,
@@ -268,12 +286,10 @@ public class PatientRecordController : ControllerBase
         await ResolveDeviceIdAsync(model, cancellationToken);
         var previous = await _deviceRepo.GetByIdAsync(id, cancellationToken);
         var updated = await _deviceRepo.UpdateAsync(id, model, WriteOrigin.Live, cancellationToken);
-        if (previous is not null && ChangesWhatItExplains(previous, updated))
-        {
-            await _reattribution.ReattributeForDeviceAsync(updated, cancellationToken);
-            if (previous?.DeviceCategory == DeviceCategory.CGM || updated.DeviceCategory == DeviceCategory.CGM)
-                await InferSensorSessionHistoryAsync(updated, cancellationToken);
-        }
+        if (await _primaryCgm.KeepFirstAsync(WriteOrigin.Live, cancellationToken) is { } moved && moved.Id == id)
+            updated = moved;
+        if (previous is not null)
+            await _deviceHistory.ExplainAsync(previous, updated, cancellationToken);
         return Ok(updated);
     }
 
@@ -282,12 +298,12 @@ public class PatientRecordController : ControllerBase
     /// </summary>
     [HttpDelete("devices/{id:guid}")]
     [RequireScope(Scope.DevicesReadWrite)]
-    [RemoteCommand(Invalidates = ["GetDevices"])]
+    [RemoteCommand(Invalidates = ["GetDevices", "GetPrimaryCgm"])]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     public async Task<ActionResult> DeleteDevice(Guid id, CancellationToken cancellationToken = default)
     {
-        if (await _deviceRepo.GetByIdAsync(id, cancellationToken) is { DeviceCategory: DeviceCategory.CGM } cgm)
-            await RunSensorSessionInferenceAsync(cgm, (inference, token) => inference.ForgetDeviceAsync(cgm, token), cancellationToken);
+        if (await _deviceRepo.GetByIdAsync(id, cancellationToken) is { } device)
+            await _deviceHistory.ForgetAsync(device, cancellationToken);
         await _deviceRepo.DeleteAsync(id, WriteOrigin.Live, cancellationToken);
         return NoContent();
     }
@@ -295,68 +311,32 @@ public class PatientRecordController : ControllerBase
     /// <summary>
     /// Reassigns device priority in a single batch. Drag-to-reorder in the UI sends the full ordered
     /// list; each entry's position becomes its <see cref="PatientDevice.Rank"/>. One round trip instead
-    /// of one PUT per device. An imperative command (no HTML form), mirroring the delete/restore surface.
+    /// of one PUT per device. The CGM named the primary stays before every other CGM.
+    /// An imperative command (no HTML form), mirroring the delete/restore surface.
     /// </summary>
     [HttpPost("devices/reorder")]
     [RequireScope(Scope.DevicesReadWrite)]
-    [RemoteCommand(Invalidates = ["GetDevices"])]
+    [RemoteCommand(Invalidates = ["GetDevices", "GetPrimaryCgm"])]
     [ProducesResponseType(typeof(IEnumerable<PatientDevice>), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<IEnumerable<PatientDevice>>> ReorderDevices(
         [FromBody] IReadOnlyList<DeviceRankAssignment> ranks,
         CancellationToken cancellationToken = default)
     {
+        if (await this.ValidateEachAsync(ranks, "Device rank", cancellationToken) is { } rejected)
+            return rejected;
+
         var changed = await _deviceRepo.ReorderAsync(
             ranks.Select(r => (r.Id, r.Rank)).ToList(), WriteOrigin.Live, cancellationToken);
+        if (await _primaryCgm.KeepFirstAsync(WriteOrigin.Live, cancellationToken) is { } moved)
+            changed = [.. changed.Where(d => d.Id != moved.Id), moved];
         return Ok(changed);
-    }
-
-    /// <summary>
-    /// Whether an edit changes which records the device explains, so its attribution and sensor
-    /// session history are worth redoing. A rename, a note or a reorder is not.
-    /// </summary>
-    private static bool ChangesWhatItExplains(PatientDevice previous, PatientDevice updated) =>
-        previous.DeviceCategory != updated.DeviceCategory
-        || previous.CatalogId != updated.CatalogId
-        || previous.StartDate != updated.StartDate
-        || previous.EndDate != updated.EndDate
-        || previous.Manufacturer != updated.Manufacturer
-        || previous.SerialNumber != updated.SerialNumber;
-
-    /// <summary>
-    /// Gives a registered or edited CGM its sensor session history
-    /// (<see cref="ISensorSessionInferenceService.InferHistoryAsync"/>). The device is already saved,
-    /// so a failure here is logged rather than failing the request.
-    /// </summary>
-    private Task InferSensorSessionHistoryAsync(PatientDevice device, CancellationToken ct)
-        => RunSensorSessionInferenceAsync(device, (inference, token) => inference.InferHistoryAsync(device, token), ct);
-
-    private async Task RunSensorSessionInferenceAsync(
-        PatientDevice device, Func<ISensorSessionInferenceService, CancellationToken, Task> work, CancellationToken ct)
-    {
-        if (_tenantAccessor.Context is not { } tenant)
-            return;
-
-        try
-        {
-            await _sessionInference.RunAsync(tenant, work, ct);
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            _logger.LogError(ex, "Sensor session inference failed for device {DeviceId}", device.Id);
-        }
     }
 
     private async Task ResolveDeviceIdAsync(PatientDevice model, CancellationToken ct)
     {
         if (!string.IsNullOrWhiteSpace(model.SerialNumber))
-        {
-            model.DeviceId = await _deviceService.ResolveAsync(
-                model.DeviceCategory,
-                model.Manufacturer + " " + model.Model,
-                model.SerialNumber,
-                DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
-                ct);
-        }
+            model.DeviceId = await _deviceHistory.ResolveDeviceIdAsync(model, DateTimeOffset.UtcNow, ct);
     }
 
     #endregion
@@ -382,7 +362,7 @@ public class PatientRecordController : ControllerBase
     /// </summary>
     [HttpPost("insulins")]
     [RequireScope(Scope.TherapyReadWrite)]
-    [RemoteForm(Invalidates = ["GetInsulins"])]
+    [RemoteForm(Invalidates = ["GetInsulins", "Profile_GetProfileSummary"])]
     [ProducesResponseType(typeof(PatientInsulin), StatusCodes.Status201Created)]
     public async Task<ActionResult<PatientInsulin>> CreateInsulin(
         [FromBody] PatientInsulin model,
@@ -401,7 +381,7 @@ public class PatientRecordController : ControllerBase
     /// </summary>
     [HttpPut("insulins/{id:guid}")]
     [RequireScope(Scope.TherapyReadWrite)]
-    [RemoteForm(Invalidates = ["GetInsulins"])]
+    [RemoteForm(Invalidates = ["GetInsulins", "Profile_GetProfileSummary"])]
     [ProducesResponseType(typeof(PatientInsulin), StatusCodes.Status200OK)]
     public async Task<ActionResult<PatientInsulin>> UpdateInsulin(
         Guid id,
@@ -419,7 +399,7 @@ public class PatientRecordController : ControllerBase
     /// </summary>
     [HttpDelete("insulins/{id:guid}")]
     [RequireScope(Scope.TherapyReadWrite)]
-    [RemoteCommand(Invalidates = ["GetInsulins"])]
+    [RemoteCommand(Invalidates = ["GetInsulins", "Profile_GetProfileSummary"])]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     public async Task<ActionResult> DeleteInsulin(Guid id, CancellationToken cancellationToken = default)
     {
@@ -434,3 +414,6 @@ public class PatientRecordController : ControllerBase
 /// <param name="Id">The patient device identifier.</param>
 /// <param name="Rank">Its new priority (lower = higher priority).</param>
 public sealed record DeviceRankAssignment(Guid Id, int Rank);
+
+/// <param name="PatientDeviceId">The CGM to name the primary.</param>
+public sealed record SetPrimaryCgmRequest(Guid PatientDeviceId);

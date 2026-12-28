@@ -22,7 +22,7 @@ internal static class EffectiveProfileSwitch
 {
     /// <summary>Whether <paramref name="treatment"/> is an AAPS effective profile switch.</summary>
     internal static bool Is(Treatment treatment) =>
-        string.Equals(treatment.EventType?.Trim(), TreatmentTypes.Note, StringComparison.OrdinalIgnoreCase)
+        TreatmentTypes.Is(treatment.EventType, TreatmentTypes.Note)
         && !string.IsNullOrEmpty(treatment.OriginalProfileName);
 
     /// <summary>
@@ -82,7 +82,7 @@ internal static class EffectiveProfileSwitch
             OriginalCustomizedName = span.OriginalCustomizedName ?? span.OriginalProfileName,
             OriginalPercentage = span.OriginalPercentage ?? 100,
             OriginalTimeshift = (int)(span.OriginalTimeshift ?? 0),
-            OriginalDuration = (int)(span.OriginalDuration ?? 0),
+            OriginalDuration = span.OriginalDuration ?? 0,
             OriginalEnd = span.OriginalEnd ?? startMills,
         };
 }

@@ -33,10 +33,35 @@ public static class AuditContextExtensions
         nameof(AuthType.Guest),
     ];
 
+    /// <summary>
+    /// True for a write a signed-in person makes: a session, or a platform admin's access to the tenant. A
+    /// credential with a grant behind it is an app or an uploader, whoever owns it.
+    /// </summary>
+    public static bool IsPerson(this IAuditContext? auditContext) =>
+        auditContext is { IsSystem: false } && WasPerson(auditContext.AuthType, auditContext.SubjectId, auditContext.WriterGrantId);
+
+    /// <summary><see cref="IsPerson"/> for the actor a stored audit row names.</summary>
+    public static bool WasPerson(string? authType, Guid? subjectId, Guid? grantId) =>
+        subjectId is not null && grantId is null
+        && Enum.TryParse<AuthType>(authType, out var type)
+        && IsPersonCredential(type);
+
+    /// <summary>Whether a person signs in with <paramref name="authType"/>, as <see cref="IsPerson"/> asks.</summary>
+    public static bool IsPersonCredential(AuthType authType) =>
+        SessionCredentials.IsSession(authType) || authType == AuthType.PlatformAccess;
+
+    /// <summary>
+    /// True for a write a connector or another job of Nocturne's own makes. An uploader's batch, which is
+    /// system-attributed only to stay out of the audit log, keeps its <see cref="IAuditContext.WriterGrantId"/>.
+    /// </summary>
+    public static bool IsSystemWriter(this IAuditContext? auditContext) =>
+        auditContext.IsSystemMutation() && auditContext?.WriterGrantId is null;
+
     /// <summary>The grant the actor's credential authenticates under, or null when it has none.</summary>
     public static Guid? GrantId(this IAuditContext? auditContext) =>
-        auditContext is { IsSystem: false, TokenId: { } tokenId, AuthType: { } authType }
-        && GrantBacked.Contains(authType)
-            ? tokenId
-            : null;
+        auditContext is { IsSystem: false } ? GrantIdOf(auditContext.AuthType, auditContext.TokenId) : null;
+
+    /// <summary><see cref="GrantId"/> for the actor a stored audit row names.</summary>
+    public static Guid? GrantIdOf(string? authType, Guid? tokenId) =>
+        authType is not null && GrantBacked.Contains(authType) ? tokenId : null;
 }

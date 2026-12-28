@@ -40,6 +40,12 @@ public class EntryReadServiceHistoryTests
             .ReturnsAsync([]);
         _calRepo.Setup(r => r.GetModifiedSinceAsync(It.IsAny<long>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
+        _sgRepo.Setup(r => r.GetByServedIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
+        _sgRepo.Setup(r => r.GetByLegacyIdsAsync(It.IsAny<IEnumerable<string>>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
+        _mgRepo.Setup(r => r.GetByServedIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
+        _mgRepo.Setup(r => r.GetByLegacyIdsAsync(It.IsAny<IEnumerable<string>>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
+        _calRepo.Setup(r => r.GetByServedIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
+        _calRepo.Setup(r => r.GetByLegacyIdsAsync(It.IsAny<IEnumerable<string>>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
     }
 
     [Fact]
@@ -121,15 +127,16 @@ public class EntryReadServiceHistoryTests
     }
 
     [Fact]
-    public async Task DeletedCanonicalReading_SendsItsBucketsNewCanonicalReadingAgain_StampedWithTheDelete()
+    public async Task DeletedCanonicalReading_SendsItsBucketsNewCanonicalReadingAgain_StampedWithTheLastDelete()
     {
-        // Two streams reported into one bucket; "a-cgm" won and was delivered, then the user deleted
-        // it. "b-cgm" wins the bucket now, but its row is older than the cursor.
+        // Three streams reported into one bucket; the user deleted "c-cgm", then "a-cgm". "b-cgm" wins the
+        // bucket now, but its row is older than the cursor.
         var at = Cursor.AddHours(-3);
         var deletedAt = Cursor.AddMinutes(2);
+        var earlier = Sg(at.AddSeconds(30), written: Cursor.AddMinutes(1), source: "c-cgm");
         var winner = Sg(at, written: deletedAt, source: "a-cgm");
         var successor = Sg(at.AddMinutes(1), written: Cursor.AddHours(-3), source: "b-cgm");
-        ServeGlucoseHistory(new[] { winner }, deleted: [winner.Id]);
+        ServeGlucoseHistory(new[] { earlier, winner }, deleted: [earlier.Id, winner.Id]);
         _sgRepo.Setup(r => r.GetForEntriesAsync(
                 It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(),
                 It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(),
@@ -142,6 +149,7 @@ public class EntryReadServiceHistoryTests
             .GetModifiedSinceAsync(CursorMills, 1000);
 
         page.Records.Select(e => (e.Id, e.IsValid, e.SrvModified)).Should().Equal(
+            (earlier.Id.ToString(), (bool?)false, Mills(earlier.ModifiedAt)),
             (winner.Id.ToString(), (bool?)false, Mills(deletedAt)),
             (successor.Id.ToString(), (bool?)true, Mills(deletedAt)));
         page.CursorMills.Should().Be(Mills(deletedAt));
@@ -256,8 +264,7 @@ public class EntryReadServiceHistoryTests
         });
 
     private EntryReadService CreateSut() =>
-        new(_sgRepo.Object, _mgRepo.Object, _calRepo.Object, new DemoReadScope(_demoMode.Object, new SettableTenantAccessor()),
-            NullLogger<EntryReadService>.Instance);
+        new(_sgRepo.Object, _mgRepo.Object, _calRepo.Object, new DemoReadScope(_demoMode.Object, new SettableTenantAccessor()), NullLogger<EntryReadService>.Instance);
 
     private static HistoryRecord<T> Live<T>(T record) => new(record, Deleted: false);
 

@@ -1,0 +1,75 @@
+{
+  "schema_version": 1,
+  "scenario": "long-gap-restarts-an-escalation",
+  "steps": [
+    {
+      "result": {
+        "rule_id": "00000000-0000-0000-0000-000000000000",
+        "root": false,
+        "transition": "none",
+        "tracker": {
+          "state": "idle"
+        },
+        "next_change_at": "2026-01-05T12:15:00Z"
+      },
+      "tracker": {
+        "state": "idle"
+      }
+    },
+    {
+      "result": {
+        "rule_id": "00000000-0000-0000-0000-000000000000",
+        "root": false,
+        "transition": "none",
+        "tracker": {
+          "state": "idle"
+        }
+      },
+      "tracker": {
+        "state": "idle"
+      }
+    },
+    {
+      "result": {
+        "rule_id": "00000000-0000-0000-0000-000000000000",
+        "root": false,
+        "transition": "none",
+        "tracker": {
+          "state": "idle"
+        },
+        "next_change_at": "2026-01-05T17:20:00Z"
+      },
+      "tracker": {
+        "state": "idle"
+      }
+    },
+    {
+      "result": {
+        "rule_id": "00000000-0000-0000-0000-000000000000",
+        "root": false,
+        "transition": "none",
+        "tracker": {
+          "state": "idle"
+        },
+        "next_change_at": "2026-01-05T17:20:00Z"
+      },
+      "tracker": {
+        "state": "idle"
+      }
+    },
+    {
+      "result": {
+        "rule_id": "00000000-0000-0000-0000-000000000000",
+        "root": true,
+        "transition": "opened",
+        "tracker": {
+          "state": "active",
+          "excursion": 1
+        }
+      },
+      "tracker": {
+        "state": "active"
+      }
+    }
+  ]
+}

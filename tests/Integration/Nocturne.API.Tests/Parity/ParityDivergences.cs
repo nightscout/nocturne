@@ -55,7 +55,7 @@ public static class ParityDivergences
         "(C) Nightscout 15.0.9 rejects an out-of-tolerance skip (400); Nocturne tolerates it. Out of scope for #1746, behaviour unchanged.";
 
     private const string V3ProfileOrder =
-        "(C) Nightscout 15.0.9 orders a v3 profile search by its uuid identifier after any requested field; Nocturne orders documents by start time and ignores the sort field. Tracked in #1938.";
+        "(C) A chosen difference: Nightscout 15.0.9 orders a v3 profile search that names no sort by identifier, a hash of device and date; Nocturne orders it by start time, oldest first, which a reader can follow.";
 
     private const string SummaryHoursValidated =
         "(C) Nocturne rejects an invalid hours value (400) where Nightscout 15.0.9 answers an empty summary. Out of scope for #1746, behaviour unchanged.";
@@ -65,6 +65,9 @@ public static class ParityDivergences
 
     private const string NoInsulinActionTime =
         "(F) Nightscout 15.0.9 reads insulin on board at a 3 hour DIA when no profile sets one; with no insulin action time, Nocturne leaves iob out and the bolus wizard reports the missing IOB as a second error beside the missing profile, as Nightscout does with its iob plugin off, where Nightscout lists only the missing profile. The bwp display fields are omitted on that error too (E: see BwpWizardError).";
+
+    private const string ProfileNothingToWrite =
+        "(C) Nightscout 15.0.9 refuses the payload (missing app/date/body, 400); Nocturne does not require app or date, and refuses a single document with no store to write instead (400, NIGHTSCOUT-COMPAT, #6107), so both answer 400 with different error bodies.";
 
     private const string UndatedDeviceIob =
         "(E) NIGHTSCOUT-COMPAT safety departure: Nightscout 15.0.9 dates a device IOB with no time of its own at the time of the request (moment(undefined) in fromDeviceStatus of lib/plugins/iob.js), so an undated IOB of an old status sorts as the newest and looks current; Nocturne dates it by its status, as Nightscout already dates an undated COB, so the dated IOB of a newer status holds.";
@@ -100,7 +103,7 @@ public static class ParityDivergences
 
     public static readonly IReadOnlyList<Divergence> All =
     [
-        new("V1.AlexaParityTests.PostAlexa_InvalidRequest_ReturnsSameShape", "POST /api/v1/alexa", 200, JsonValueKind.Object, AlexaNoRequest),
+        new("V1.AlexaParityTests.PostAlexa_InvalidRequest_ReturnsSameShape", "POST /api/v1/alexa", 200, JsonValueKind.String, AlexaNoRequest),
         new("V1.AlexaParityTests.PostAlexa_IntentRequest_NSStatus_ReturnsSameShape", "POST /api/v1/alexa", 200, JsonValueKind.Object, BasalNaN),
         new("V1.CountParityTests.CountGeneric_InvalidStorage_ReturnsSameShape", "GET /api/v1/count/nonexistent/where", 400, JsonValueKind.Object, CountUnknownStorage),
         new("V1.FoodParityTests.DeleteFood_ByCategory_ReturnsSameShape", "DELETE /api/v1/food", 200, JsonValueKind.Object, NoNightscoutRoute),
@@ -173,15 +176,12 @@ public static class ParityDivergences
         new("V3.EntriesParityTests.Create_Single_ReturnsSameShape", "POST /api/v3/entries", 201, JsonValueKind.Object, V3Tolerant),
         new("V3.EntriesParityTests.Create_WithAllFields_ReturnsSameShape", "POST /api/v3/entries", 201, JsonValueKind.Object, V3Tolerant),
         new("V3.EntriesParityTests.Search_InvalidSkip_ReturnsSameShape", "GET /api/v3/entries", 200, JsonValueKind.Object, V3TolerantSkip),
-        new("V3.EntriesParityTests.Update_NotFound_ReturnsSameShape", "PUT /api/v3/entries/nonexistent123456789012", 404, JsonValueKind.Object, V3Tolerant),
-        new("V3.ProfileParityTests.Create_Empty_ReturnsSameShape", "POST /api/v3/profile", 201, JsonValueKind.Object, V3Tolerant),
-        new("V3.ProfileParityTests.Create_MissingStore_ReturnsSameShape", "POST /api/v3/profile", 201, JsonValueKind.Object, V3Tolerant),
+        new("V3.ProfileParityTests.Create_Empty_ReturnsSameShape", "POST /api/v3/profile", 400, JsonValueKind.Object, ProfileNothingToWrite),
+        new("V3.ProfileParityTests.Create_MissingStore_ReturnsSameShape", "POST /api/v3/profile", 400, JsonValueKind.Object, ProfileNothingToWrite),
         new("V3.ProfileParityTests.Create_Simple_ReturnsSameShape", "POST /api/v3/profile", 201, JsonValueKind.Object, V3Tolerant),
         new("V3.ProfileParityTests.Create_WithMmol_ReturnsSameShape", "POST /api/v3/profile", 201, JsonValueKind.Object, V3Tolerant),
         new("V3.ProfileParityTests.Create_WithMultipleTimePeriods_ReturnsSameShape", "POST /api/v3/profile", 201, JsonValueKind.Object, V3Tolerant),
         new("V3.ProfileParityTests.Search_DefaultOrder_ReturnsSameShape", "GET /api/v3/profile", 200, JsonValueKind.Object, V3ProfileOrder),
-        new("V3.ProfileParityTests.Search_WithSort_ReturnsSameShape", "GET /api/v3/profile", 200, JsonValueKind.Object, V3ProfileOrder),
-        new("V3.ProfileParityTests.Update_NotFound_ReturnsSameShape", "PUT /api/v3/profile/nonexistent123456789012", 200, JsonValueKind.Object, V3Tolerant),
         new("V3.TreatmentsParityTests.BulkCreate_Empty_ReturnsSameShape", "POST /api/v3/treatments/bulk", 400, JsonValueKind.Object, NoV3Bulk),
         new("V3.TreatmentsParityTests.BulkCreate_ReturnsSameShape", "POST /api/v3/treatments/bulk", 201, JsonValueKind.Array, NoV3Bulk),
         new("V3.TreatmentsParityTests.Create_Bolus_ReturnsSameShape", "POST /api/v3/treatments", 201, JsonValueKind.Object, V3Tolerant),
@@ -193,7 +193,6 @@ public static class ParityDivergences
         new("V3.TreatmentsParityTests.Create_SensorStart_ReturnsSameShape", "POST /api/v3/treatments", 201, JsonValueKind.Object, V3Tolerant),
         new("V3.TreatmentsParityTests.Create_SiteChange_ReturnsSameShape", "POST /api/v3/treatments", 201, JsonValueKind.Object, V3Tolerant),
         new("V3.TreatmentsParityTests.Create_TempBasal_ReturnsSameShape", "POST /api/v3/treatments", 201, JsonValueKind.Object, V3Tolerant),
-        new("V3.TreatmentsParityTests.Update_NotFound_ReturnsSameShape", "PUT /api/v3/treatments/nonexistent123456789012", 404, JsonValueKind.Object, V3Tolerant),
     ];
 
     /// <summary>The divergence covering <paramref name="request"/> in <paramref name="test"/>, if any.</summary>

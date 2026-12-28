@@ -95,6 +95,20 @@ public class ProfileCreateDeduplicationTests
     }
 
     [Fact]
+    public async Task A_create_of_a_new_id_with_nothing_to_write_answers_400_as_the_PUT_does()
+    {
+        _writes
+            .Setup(w => w.CreateProfilesAsync(It.IsAny<IEnumerable<Profile>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new BulkWrite<Profile>([], 0));
+
+        var result = await Controller().CreateProfile(Json($$$"""{"identifier":"{{{Id}}}","defaultProfile":"Default","created_at":"{{{CreatedAt}}}","store":{}}"""));
+
+        var error = result.Should().BeOfType<ObjectResult>().Subject;
+        error.StatusCode.Should().Be(400);
+        error.Value.Should().BeOfType<V3ErrorResponse>().Which.Description.Should().Be(ProfileUpdate.NothingToWriteMessage);
+    }
+
+    [Fact]
     public async Task A_create_with_an_identifier_stores_a_new_document_under_it()
     {
         var result = await Controller().CreateProfile(Json($$$"""{"identifier":"{{{Id}}}","defaultProfile":"Default","created_at":"{{{CreatedAt}}}","store":{}}"""));

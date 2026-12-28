@@ -10,7 +10,6 @@ import Building from "@lucide/svelte/icons/building";
 import Building2 from "@lucide/svelte/icons/building-2";
 import MailPlus from "@lucide/svelte/icons/mail-plus";
 import FileSearch from "@lucide/svelte/icons/file-search";
-import Hammer from "@lucide/svelte/icons/hammer";
 import HeartHandshake from "@lucide/svelte/icons/heart-handshake";
 import HeartPulse from "@lucide/svelte/icons/heart-pulse";
 import LifeBuoy from "@lucide/svelte/icons/life-buoy";
@@ -99,9 +98,9 @@ function settingsGroups(): SettingsGroup[] {
           needsTeamReads: true,
         },
         {
-          title: "Discord",
-          description: "Link your Discord account to get alerts and data in chat.",
-          href: "/settings/integrations/discord",
+          title: "Chat accounts",
+          description: "Link a chat account to get alerts and data in Discord and other chat apps.",
+          href: "/settings/integrations/chat",
           icon: MessageCircle,
         },
       ],
@@ -141,7 +140,8 @@ function settingsGroups(): SettingsGroup[] {
         },
         {
           title: "Data quality",
-          description: "Sleep schedule, compression low detection, and data cleanup.",
+          description:
+            "Sleep schedule, compression low detection, the source of steps and heart rate, and data cleanup.",
           href: "/settings/data-quality",
           icon: ShieldCheck,
           anyScope: ["alerts.readwrite", "glucose.readwrite"],
@@ -152,13 +152,6 @@ function settingsGroups(): SettingsGroup[] {
             "Data sources, your connected apps and API keys, and the move from Nightscout.",
           href: "/settings/connectors",
           icon: Plug,
-        },
-        {
-          title: "App builds",
-          description: "Build an app in your own GitHub repository.",
-          href: "/settings/app-builds",
-          icon: Hammer,
-          anyScope: ["tenant.settings"],
         },
         {
           title: "Sharing & privacy",

@@ -11,19 +11,22 @@ export default [
     restrictedImports: {
       paths: [{ name: "svelte/store", message: APP_ONLY }],
       patterns: [
-        { group: ["$app", "$app/*", "$lib", "$lib/*", "#lib", "#lib/*", "#routes/*"], message: APP_ONLY },
+        {
+          group: ["$app", "$app/*", "$lib", "$lib/*", "#lib", "#lib/*", "#routes/*"],
+          message: APP_ONLY,
+        },
         { group: ["@sveltejs/kit", "@sveltejs/kit/*"], message: APP_ONLY },
         { group: ["@nocturne/app", "@nocturne/app/*"], message: APP_ONLY },
         { group: ["wuchale", "wuchale/*", "@wuchale/*"], message: APP_ONLY },
         { group: ["**/*.remote", "**/*.remote.js", "**/*.remote.ts"], message: APP_ONLY },
-        { group: ["**/stores/*", "**/*-store", "**/*-store.*"], message: APP_ONLY }
-      ]
-    }
+        { group: ["**/stores/*", "**/*-store", "**/*-store.*"], message: APP_ONLY },
+      ],
+    },
   }),
   {
     // The static charts paint on a canvas with no stylesheet: layerchart's canvas marks take a
     // label's font and a line's dashes only through `style`, and no class reaches them.
     files: ["src/report/static/**/*.svelte", "src/static/**/*.svelte"],
-    rules: { "shadcn/no-inline-styles": "off" }
-  }
+    rules: { "shadcn/no-inline-styles": "off" },
+  },
 ];

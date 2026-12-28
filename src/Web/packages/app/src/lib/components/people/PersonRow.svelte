@@ -36,9 +36,9 @@
 
 {#snippet pumpAge()}
   {#if snapshotAt}
-    <span class="text-xs text-muted-foreground" data-testid="pump-age"
-      >{relativeAge(snapshotAt)}</span
-    >
+    <span class="text-xs text-muted-foreground" data-testid="pump-age">
+      {relativeAge(snapshotAt)}
+    </span>
   {/if}
 {/snippet}
 

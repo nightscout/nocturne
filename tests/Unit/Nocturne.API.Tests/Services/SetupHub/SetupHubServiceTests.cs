@@ -20,12 +20,12 @@ using Xunit;
 
 namespace Nocturne.API.Tests.Services.SetupHub;
 
-public class SetupHubServiceTests
+public class SetupHubServiceTests : IDisposable
 {
     private static readonly Guid TenantId = Guid.CreateVersion7();
     private static readonly Guid OtherTenantId = Guid.CreateVersion7();
 
-    private readonly string _database = $"setup_hub_{Guid.NewGuid()}";
+    private readonly SqliteTestDatabase _sqlite = TestDbContextFactory.CreateSqlite();
     private readonly NocturneDbContext _db;
 
     public SetupHubServiceTests()
@@ -39,9 +39,13 @@ public class SetupHubServiceTests
 
     private NocturneDbContext ContextFor(Guid tenantId)
     {
-        var db = TestDbContextFactory.CreateInMemoryContext(_database);
-        db.TenantId = tenantId;
-        return db;
+        return _sqlite.CreateContext(tenantId);
+    }
+
+    public void Dispose()
+    {
+        _db.Dispose();
+        _sqlite.Dispose();
     }
 
     /// <summary>The items stored per tenant, in hub order; every key but the lasting one.</summary>
@@ -65,7 +69,7 @@ public class SetupHubServiceTests
         {
             // Registered out of order on purpose: the key decides the hub order.
             new AboutItem(factory), new SharingItem(factory, new TenantRepository(factory), new TenantMembershipRepository(factory, AccountLinkRoutes.Off), new MemberInviteRepository(factory), new OAuthGrantRepository(factory), TimeProvider.System), new TherapyItem(factory),
-            DevicesItemOver(db), new AlertsItem(factory, new TenantRepository(factory), new AlertRuleRepository(factory, TimeProvider.System)), new ConnectDataItem(factory, new ConnectorConfigurationRepository(factory, time: TimeProvider.System)),
+            DevicesItemOver(db), new AlertsItem(AlertDeliveryChecks.Over(factory)), new ConnectDataItem(factory, new ConnectorConfigurationRepository(factory, time: TimeProvider.System)),
         }, gaps ?? NoGaps());
     }
 
@@ -82,7 +86,10 @@ public class SetupHubServiceTests
 
     private static SensorGlucoseEntity Reading(Guid tenantId) => new()
     {
-        Id = Guid.CreateVersion7(), TenantId = tenantId, Timestamp = DateTime.UtcNow, Mgdl = 110,
+        Id = Guid.CreateVersion7(),
+        TenantId = tenantId,
+        Timestamp = DateTime.UtcNow,
+        Mgdl = 110,
     };
 
     /// <summary>What makes the Devices item work: a CGM on record and the insulin question answered.</summary>
@@ -90,11 +97,20 @@ public class SetupHubServiceTests
     {
         _db.PatientDevices.Add(new PatientDeviceEntity
         {
-            Id = Guid.CreateVersion7(), TenantId = TenantId, DeviceCategory = "CGM", Manufacturer = "Dexcom", Model = "G7", IsCurrent = true,
+            Id = Guid.CreateVersion7(),
+            TenantId = TenantId,
+            DeviceCategory = "CGM",
+            Manufacturer = "Dexcom",
+            Model = "G7",
+            IsCurrent = true,
         });
         _db.PatientInsulins.Add(new PatientInsulinEntity
         {
-            Id = Guid.CreateVersion7(), TenantId = TenantId, InsulinCategory = "RapidActing", Name = "Humalog", IsCurrent = true,
+            Id = Guid.CreateVersion7(),
+            TenantId = TenantId,
+            InsulinCategory = "RapidActing",
+            Name = "Humalog",
+            IsCurrent = true,
         });
     }
 
@@ -103,22 +119,37 @@ public class SetupHubServiceTests
     {
         var rule = new AlertRuleEntity
         {
-            Id = Guid.CreateVersion7(), TenantId = TenantId, Name = "Low", IsEnabled = enabled, ManagedBy = managedBy,
+            Id = Guid.CreateVersion7(),
+            TenantId = TenantId,
+            Name = "Low",
+            IsEnabled = enabled,
+            ManagedBy = managedBy,
         };
         var excursion = new AlertExcursionEntity
         {
-            Id = Guid.CreateVersion7(), TenantId = TenantId, AlertRuleId = rule.Id,
-            StartedAt = DateTime.UtcNow, EndedAt = DateTime.UtcNow,
+            Id = Guid.CreateVersion7(),
+            TenantId = TenantId,
+            AlertRuleId = rule.Id,
+            StartedAt = DateTime.UtcNow,
+            EndedAt = DateTime.UtcNow,
         };
         var channel = new AlertRuleChannelEntity
         {
-            Id = Guid.CreateVersion7(), TenantId = TenantId, AlertRuleId = rule.Id,
-            ChannelType = ChannelType.Webhook, Destination = "https://example.invalid/alerts",
+            Id = Guid.CreateVersion7(),
+            TenantId = TenantId,
+            AlertRuleId = rule.Id,
+            ChannelType = ChannelType.Webhook,
+            Destination = "https://example.invalid/alerts",
         };
         var instance = new AlertInstanceEntity
         {
-            Id = Guid.CreateVersion7(), TenantId = TenantId, AlertExcursionId = excursion.Id, Status = "test",
-            TriggeredAt = DateTime.UtcNow, IsTest = true, ReceiptConfirmedAt = confirmed ? DateTime.UtcNow : null,
+            Id = Guid.CreateVersion7(),
+            TenantId = TenantId,
+            AlertExcursionId = excursion.Id,
+            Status = "test",
+            TriggeredAt = DateTime.UtcNow,
+            IsTest = true,
+            ReceiptConfirmedAt = confirmed ? DateTime.UtcNow : null,
         };
         _db.AlertRules.Add(rule);
         _db.AlertRuleChannels.Add(channel);
@@ -126,8 +157,14 @@ public class SetupHubServiceTests
         _db.AlertInstances.Add(instance);
         _db.AlertDeliveries.Add(new AlertDeliveryEntity
         {
-            Id = Guid.CreateVersion7(), TenantId = TenantId, AlertInstanceId = instance.Id, AlertRuleChannelId = channel.Id,
-            ChannelType = channel.ChannelType, Destination = channel.Destination, Status = "delivered", IsTest = true,
+            Id = Guid.CreateVersion7(),
+            TenantId = TenantId,
+            AlertInstanceId = instance.Id,
+            AlertRuleChannelId = channel.Id,
+            ChannelType = channel.ChannelType,
+            Destination = channel.Destination,
+            Status = "delivered",
+            IsTest = true,
         });
         return rule;
     }
@@ -155,7 +192,9 @@ public class SetupHubServiceTests
     {
         _db.ConnectorConfigurations.Add(new ConnectorConfigurationEntity
         {
-            Id = Guid.CreateVersion7(), TenantId = TenantId, ConnectorName = "dexcom",
+            Id = Guid.CreateVersion7(),
+            TenantId = TenantId,
+            ConnectorName = "dexcom",
         });
         await _db.SaveChangesAsync();
 
@@ -172,7 +211,9 @@ public class SetupHubServiceTests
 
         _db.ConnectorConfigurations.Add(new ConnectorConfigurationEntity
         {
-            Id = Guid.CreateVersion7(), TenantId = TenantId, ConnectorName = "dexcom",
+            Id = Guid.CreateVersion7(),
+            TenantId = TenantId,
+            ConnectorName = "dexcom",
         });
         await _db.SaveChangesAsync();
 
@@ -213,7 +254,10 @@ public class SetupHubServiceTests
         AddCgmAndInsulin();
         _db.TherapySettings.Add(new TherapySettingsEntity
         {
-            Id = Guid.CreateVersion7(), TenantId = TenantId, ProfileName = "Default", Timestamp = DateTime.UtcNow,
+            Id = Guid.CreateVersion7(),
+            TenantId = TenantId,
+            ProfileName = "Default",
+            Timestamp = DateTime.UtcNow,
             DataSource = DataSources.ManualEntry,
         });
         _db.PatientRecords.Add(new PatientRecordEntity { Id = Guid.CreateVersion7(), TenantId = TenantId, DiabetesType = "Type1" });
@@ -227,13 +271,15 @@ public class SetupHubServiceTests
         hub.ResolvedCount.Should().Be(5);
     }
 
-    [Fact]
-    public async Task Alerts_IsNotDoneByARule_ATestNobodyConfirmed_OrAConfirmedTestOfADisabledOrManagedRule()
+    [Theory]
+    [InlineData(false, true, null)]
+    [InlineData(true, false, null)]
+    [InlineData(true, true, "tracker:x")]
+    public async Task Alerts_IsNotDoneByARule_ATestNobodyConfirmed_OrAConfirmedTestWhenNoRuleOfTheOwnerIsOn(
+        bool confirmed, bool enabled, string? managedBy)
     {
         _db.AlertRules.Add(new AlertRuleEntity { Id = Guid.CreateVersion7(), TenantId = TenantId, Name = "Rule only" });
-        RuleWithTest(confirmed: false);
-        RuleWithTest(confirmed: true, enabled: false);
-        RuleWithTest(confirmed: true, managedBy: "tracker:x");
+        RuleWithTest(confirmed, enabled, managedBy);
         await _db.SaveChangesAsync();
 
         var hub = await Service.GetAsync(null, CancellationToken.None);
@@ -249,19 +295,33 @@ public class SetupHubServiceTests
         return subject.Id;
     }
 
-    private void AddGrant(string grantType, DateTime? expiresAt = null, DateTime? revokedAt = null) =>
+    private void AddGrant(string grantType, DateTime? expiresAt = null, DateTime? revokedAt = null)
+    {
+        var subject = new SubjectEntity { Id = Guid.CreateVersion7(), Name = "Grantee" };
+        _db.Subjects.Add(subject);
         _db.OAuthGrants.Add(new OAuthGrantEntity
         {
-            Id = Guid.CreateVersion7(), TenantId = TenantId, SubjectId = Guid.CreateVersion7(), GrantType = grantType,
-            ExpiresAt = expiresAt, RevokedAt = revokedAt,
+            Id = Guid.CreateVersion7(),
+            TenantId = TenantId,
+            SubjectId = subject.Id,
+            GrantType = grantType,
+            ExpiresAt = expiresAt,
+            RevokedAt = revokedAt,
         });
+    }
 
     /// <summary>An invite <paramref name="maker"/> made; one is live only while its maker is a member in force.</summary>
     private void AddInvite(Guid maker, DateTime expiresAt, DateTime? revokedAt = null, int useCount = 0) =>
         _db.MemberInvites.Add(new MemberInviteEntity
         {
-            Id = Guid.CreateVersion7(), TenantId = TenantId, CreatedBySubjectId = maker, TokenHash = "hash", ExpiresAt = expiresAt,
-            RevokedAt = revokedAt, MaxUses = 1, UseCount = useCount,
+            Id = Guid.CreateVersion7(),
+            TenantId = TenantId,
+            CreatedBySubjectId = maker,
+            TokenHash = Guid.NewGuid().ToString(),
+            ExpiresAt = expiresAt,
+            RevokedAt = revokedAt,
+            MaxUses = 1,
+            UseCount = useCount,
         });
 
     private async Task<SetupHubItemState> SharingStateAsync() =>
@@ -359,7 +419,11 @@ public class SetupHubServiceTests
         {
             _ownerRole = new TenantRoleEntity
             {
-                Id = Guid.CreateVersion7(), TenantId = TenantId, Name = "Owner", Slug = RoleSeeds.Owner, Permissions = [Scope.FullAccess],
+                Id = Guid.CreateVersion7(),
+                TenantId = TenantId,
+                Name = "Owner",
+                Slug = RoleSeeds.Owner,
+                Permissions = [Scope.FullAccess],
             };
             _db.TenantRoles.Add(_ownerRole);
         }
@@ -367,7 +431,9 @@ public class SetupHubServiceTests
         var subject = new SubjectEntity { Id = Guid.CreateVersion7(), Name = name };
         var member = new TenantMemberEntity
         {
-            Id = Guid.CreateVersion7(), TenantId = TenantId, SubjectId = subject.Id,
+            Id = Guid.CreateVersion7(),
+            TenantId = TenantId,
+            SubjectId = subject.Id,
         };
         _db.Subjects.Add(subject);
         _db.TenantMembers.Add(member);
@@ -598,10 +664,12 @@ public class SetupHubServiceTests
                 [
                     TherapyCalculation.InsulinOnBoardChart, TherapyCalculation.InsulinOnBoardRetrospective, TherapyCalculation.InsulinOnBoardWidget,
                     TherapyCalculation.CarbsOnBoardChart, TherapyCalculation.CarbsOnBoardRetrospective, TherapyCalculation.CarbsOnBoardWidget,
+                    TherapyCalculation.CompressionLowDetection,
                 ]),
                 new TherapySettingGap(MissingTherapySetting.AbsorptionRate,
                 [
                     TherapyCalculation.CarbsOnBoardChart, TherapyCalculation.CarbsOnBoardRetrospective, TherapyCalculation.CarbsOnBoardWidget,
+                    TherapyCalculation.CompressionLowDetection,
                 ]),
             ],
             o => o.WithStrictOrdering());

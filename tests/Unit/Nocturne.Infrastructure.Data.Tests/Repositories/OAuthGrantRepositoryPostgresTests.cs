@@ -219,17 +219,18 @@ public class OAuthGrantRepositoryPostgresTests(OAuthGrantRepositoryPostgresTests
     {
         var seeded = await SeedTenantAsync("consent");
         var outsider = await MakerAsync(seeded.Tenant, null, member: false);
-        await using var unit = DbUnitOfWork.Own(TestContexts.Context(database.AppConnectionString, seeded.Tenant));
-        await using var held = await unit.Context.Database.BeginTransactionAsync();
-        var grants = new OAuthGrantRepository(unit);
+        foreach (var (subject, isMember) in new[] { (seeded.Subject, true), (outsider, false) })
+        {
+            await using var unit = DbUnitOfWork.Own(TestContexts.Context(database.AppConnectionString, seeded.Tenant));
+            await using var held = await unit.Context.Database.BeginTransactionAsync();
 
-        (await grants.LockConsentAsync(Guid.NewGuid(), seeded.Subject, default)).Should().BeTrue();
-        (await grants.LockConsentAsync(Guid.NewGuid(), outsider, default)).Should().BeFalse();
-        (await unit.Context.Database.SqlQuery<int>($"""
-            SELECT count(*)::int AS "Value" FROM pg_locks
-             WHERE locktype = 'advisory' AND pid = pg_backend_pid() AND classid = {(long)MembershipLock.Class}
-            """).SingleAsync()).Should().Be(2);
-        await ShouldHoldRowAsync(seeded.Subject);
+            (await new OAuthGrantRepository(unit).LockConsentAsync(Guid.NewGuid(), subject, default)).Should().Be(isMember);
+            (await unit.Context.Database.SqlQuery<int>($"""
+                SELECT count(*)::int AS "Value" FROM pg_locks
+                 WHERE locktype = 'advisory' AND pid = pg_backend_pid() AND classid = {(long)MembershipLock.Class}
+                """).SingleAsync()).Should().Be(1);
+            await ShouldHoldRowAsync(subject);
+        }
     }
 
     /// <summary>Asserts another transaction cannot take <paramref name="subject"/>'s row <c>FOR UPDATE</c>.</summary>

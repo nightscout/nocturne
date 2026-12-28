@@ -29,18 +29,20 @@ public class TreatmentReadServiceFindFilterTests
             new Mock<ITreatmentDecomposer>().Object,
             TestLegacyRepositories.Of(),
             Mock.Of<IStateSpanService>(),
-            new NeverSentUpstream(),
+            new NothingSentRecords(),
             NullLogger<TreatmentReadService>.Instance);
     }
 
     private void SetupProjection(params Treatment[] treatments)
     {
         _projection.SetupWindowRead(treatments, range => !range.IncludeDeleted);
+        _projection.SetupMatchingCount(treatments, includeDeleted: false);
     }
 
     private void SetupProjectionIncludingDeleted(params Treatment[] treatments)
     {
         _projection.SetupWindowRead(treatments, range => range.IncludeDeleted);
+        _projection.SetupMatchingCount(treatments, includeDeleted: true);
     }
 
     [Fact]

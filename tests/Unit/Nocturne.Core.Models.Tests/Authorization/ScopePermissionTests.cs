@@ -172,4 +172,33 @@ public class ScopePermissionTests
             [Scope.GlucoseRead, Scope.AuditManage],
             [Scope.GlucoseRead, Scope.AuditRead])!.Description.Should().Contain("Cannot grant 'audit.manage'");
     }
+
+    [Theory]
+    [InlineData(Scope.FullAccess, true)]
+    [InlineData(Scope.AuditManage, true)]
+    [InlineData(Scope.GlucoseReadWrite, true)]
+    [InlineData(Scope.HealthRead, true)]
+    [InlineData(Scope.GlucoseRead, false)]
+    [InlineData("api:*:read", false)]
+    public void HeldAbove_NamesOnlyWhatGivesMoreThanTheGranterHolds(string held, bool above)
+    {
+        Scope.HeldAbove([held], [Scope.GlucoseRead, Scope.AuditRead]).Should().Equal(above ? [held] : []);
+    }
+
+    [Theory]
+    [InlineData(Scope.FullAccess)]
+    [InlineData(Scope.HealthReadWrite)]
+    [InlineData("api:*:read")]
+    public void HeldAbove_NamesNothingForAGranterWithFullAccess(string held)
+    {
+        Scope.HeldAbove([held], [Scope.FullAccess]).Should().BeEmpty();
+        Scope.AtomsAbove([Scope.FullAccess]).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void AtomsAbove_LeavesOutTheTiersTheGranterHoldsByImplication()
+    {
+        Scope.AtomsAbove([Scope.GlucoseReadWrite]).Should()
+            .NotContain([Scope.GlucoseRead, Scope.GlucoseReadWrite]).And.Contain(Scope.TreatmentsRead);
+    }
 }

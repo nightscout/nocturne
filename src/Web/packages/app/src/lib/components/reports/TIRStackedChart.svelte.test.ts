@@ -5,7 +5,7 @@ import TIRStackedChart from "./TIRStackedChart.svelte";
 
 describe("TIRStackedChart", () => {
   it("renders a tight-range inset within the target segment (horizontal)", async () => {
-    render(TIRStackedChart, {
+    await render(TIRStackedChart, {
       props: {
         percentages: { veryLow: 2, low: 3, target: 70, tightTarget: 40, high: 15, veryHigh: 10 },
         orientation: "horizontal",
@@ -16,7 +16,7 @@ describe("TIRStackedChart", () => {
   });
 
   it("omits the inset when tightTarget is absent", async () => {
-    render(TIRStackedChart, {
+    await render(TIRStackedChart, {
       props: {
         percentages: { veryLow: 2, low: 3, target: 70, high: 15, veryHigh: 10 },
         orientation: "horizontal",
@@ -27,7 +27,7 @@ describe("TIRStackedChart", () => {
   });
 
   it("draws no tight range when told not to, though the API gives one", async () => {
-    render(TIRStackedChart, {
+    await render(TIRStackedChart, {
       props: {
         percentages: {
           veryLow: 2,
@@ -47,7 +47,7 @@ describe("TIRStackedChart", () => {
   });
 
   it("renders a tight-range inset within the target segment (vertical)", async () => {
-    render(TIRStackedChart, {
+    await render(TIRStackedChart, {
       props: {
         percentages: { veryLow: 2, low: 3, target: 70, tightTarget: 40, high: 15, veryHigh: 10 },
         orientation: "vertical",
@@ -67,7 +67,7 @@ describe("TIRStackedChart", () => {
     const percentages = { veryLow: 2, low: 3, target: 70, tightTarget: 40, high: 15, veryHigh: 10 };
 
     it("shows six labelled percentages on screen when keyOnScreen is set", async () => {
-      render(TIRStackedChart, {
+      await render(TIRStackedChart, {
         props: { percentages, orientation: "horizontal", compact: true, keyOnScreen: true },
       });
 
@@ -86,7 +86,7 @@ describe("TIRStackedChart", () => {
     });
 
     it("keeps the key off screen for a default horizontal bar", async () => {
-      render(TIRStackedChart, {
+      await render(TIRStackedChart, {
         props: { percentages, orientation: "horizontal", compact: true },
       });
 
@@ -97,7 +97,7 @@ describe("TIRStackedChart", () => {
       const target = document.body.appendChild(document.createElement("div"));
       target.style.width = "440px";
       try {
-        render(TIRStackedChart, {
+        await render(TIRStackedChart, {
           props: { percentages, orientation: "horizontal", compact: true, keyOnScreen: true },
           target,
         });
@@ -116,7 +116,7 @@ describe("TIRStackedChart", () => {
   });
 
   it("captions the served consensus target range", async () => {
-    render(TIRStackedChart, {
+    await render(TIRStackedChart, {
       props: {
         percentages: { veryLow: 2, low: 3, target: 70, high: 15, veryHigh: 10 },
         thresholds: { low: 63, high: 140 },
@@ -128,7 +128,7 @@ describe("TIRStackedChart", () => {
   });
 
   it("shows no range caption when no thresholds are served", async () => {
-    render(TIRStackedChart, {
+    await render(TIRStackedChart, {
       props: { percentages: { veryLow: 2, low: 3, target: 70, high: 15, veryHigh: 10 } },
     });
 

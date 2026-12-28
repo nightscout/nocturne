@@ -303,8 +303,8 @@
       <Info class="h-4 w-4" />
       <Alert.Title>Tenant created</Alert.Title>
       <Alert.Description>
-        <code class="break-all rounded bg-muted px-1 py-0.5 font-mono text-xs">{createdSlug}</code> is
-        ready. Switch to it from the tenant selector in the sidebar.
+        <code class="break-all rounded bg-muted px-1 py-0.5 font-mono text-xs">{createdSlug}</code>
+        is ready. Switch to it from the tenant selector in the sidebar.
       </Alert.Description>
     </Alert.Root>
   {/if}
@@ -316,9 +316,9 @@
       <Alert.Description class="flex items-start justify-between gap-4">
         <span>
           All app sessions were invalidated. Reconfigure your apps to use
-          <code class="break-all rounded bg-muted px-1 py-0.5 font-mono text-xs"
-            >{"{slug}"}.{transitionStatus?.baseDomain}</code
-          >.
+          <code class="break-all rounded bg-muted px-1 py-0.5 font-mono text-xs">
+            {"{slug}"}.{transitionStatus?.baseDomain}
+          </code>.
         </span>
         <Button
           variant="ghost-muted"
@@ -371,7 +371,7 @@
               </div>
               <p class="text-xs text-muted-foreground">
                 <span class="font-mono">{row.slug}</span>
-                <span aria-hidden="true"> · </span>
+                <span aria-hidden="true">·</span>
                 Created {row.sysCreatedAt ? formatNumericDate(new Date(row.sysCreatedAt)) : "---"}
               </p>
             </div>
@@ -406,8 +406,11 @@
     <CardContent class="space-y-3">
       {#if currentTenant}
         <p class="text-sm">
-          Members of <span class="font-medium">{currentTenant.displayName}</span>
-          (<span class="font-mono">{currentTenant.slug}</span>)
+          Members of <span class="font-medium">{currentTenant.displayName}</span> (<span
+            class="font-mono"
+          >
+            {currentTenant.slug}
+          </span>)
         </p>
       {/if}
       {#if platformAdminError}
@@ -450,9 +453,11 @@
                   () => member.isPlatformAdmin ?? false, () => togglePlatformAdmin(member)
                 }
                 disabled={platformAdminSavingId === member.subjectId}
-                aria-label={member.isPlatformAdmin
-                  ? `Revoke platform admin from ${member.name}`
-                  : `Grant platform admin to ${member.name}`}
+                aria-label={
+                  member.isPlatformAdmin
+                    ? `Revoke platform admin from ${member.name}`
+                    : `Grant platform admin to ${member.name}`
+                }
               />
             </div>
           </div>
@@ -531,13 +536,28 @@
             <dd class="text-right">
               {formatFileSize(capacity.largestTenantBytes ?? 0)}
             </dd>
-            <dt class="text-muted-foreground">Used</dt>
-            <dd class="text-right">
-              {typedPercent(capacity.usedPercent ?? 0)} of {formatFileSize(
-                capacity.budgetBytes ?? 0
-              )}
-            </dd>
+            {#if capacity.disk}
+              <dt class="text-muted-foreground">Used on the database disk</dt>
+              <dd class="text-right">
+                {formatFileSize(capacity.disk.usedBytes ?? 0)} ({typedPercent(
+                  capacity.disk.usedPercent ?? 0
+                )})
+              </dd>
+              <dt class="text-muted-foreground">Free on the database disk</dt>
+              <dd class="text-right">{formatFileSize(capacity.disk.freeBytes ?? 0)}</dd>
+            {:else}
+              <dt class="text-muted-foreground">Used</dt>
+              <dd class="text-right">
+                {typedPercent(capacity.usedPercent ?? 0)} of
+                {formatFileSize(capacity.budgetBytes ?? 0)}
+              </dd>
+            {/if}
           </dl>
+          {#if capacity.disk}
+            <p class="text-xs text-muted-foreground">
+              Everything on this disk shares the free space, not only Nocturne.
+            </p>
+          {/if}
         </div>
       {/if}
 

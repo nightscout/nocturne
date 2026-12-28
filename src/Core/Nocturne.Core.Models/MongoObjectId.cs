@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 
@@ -15,21 +16,61 @@ namespace Nocturne.Core.Models;
 /// </summary>
 public static class MongoObjectId
 {
-    /// <summary>The 24-character lowercase-hex shape AAPS's <c>isObjectId()</c> accepts.</summary>
-    public static bool IsObjectId(string? value)
+    /// <summary>The characters of an ObjectId.</summary>
+    public const int Length = 24;
+
+    /// <summary>
+    /// The 24-character lowercase-hex shape AAPS's <c>isObjectId()</c> accepts. For an id Nocturne
+    /// puts on the wire or sends upstream; an upstream id of another case is matched with
+    /// <see cref="IsObjectIdAnyCase"/>.
+    /// </summary>
+    public static bool IsObjectId(string? value) => IsHex24(value, lowerOnly: true);
+
+    /// <summary>
+    /// The 24-character hex shape in either case, for matching an id an upstream Nightscout or an
+    /// imported document holds, which may be upper or mixed case. An id sent to AAPS is held to
+    /// <see cref="IsObjectId"/>.
+    /// </summary>
+    public static bool IsObjectIdAnyCase(string? value) => IsHex24(value, lowerOnly: false);
+
+    private static bool IsHex24(string? value, bool lowerOnly)
     {
         if (value is null || value.Length != 24)
             return false;
 
         foreach (var c in value)
         {
-            var isHex = c is >= '0' and <= '9' or >= 'a' and <= 'f';
+            var isHex = c is >= '0' and <= '9' or >= 'a' and <= 'f' || (!lowerOnly && c is >= 'A' and <= 'F');
             if (!isHex)
                 return false;
         }
 
         return true;
     }
+
+    /// <summary>
+    /// Whether the document <paramref name="id"/> names was stored before the one <paramref name="than"/> names. False
+    /// when either is no ObjectId a MongoDB driver made, so that the order is not known.
+    /// </summary>
+    /// <remarks>
+    /// Such an id begins with the second it was made in and ends with a counter. The other ids of its shape
+    /// (<see cref="FromGuid"/>, <see cref="NewObjectId"/>, <see cref="Derive"/>) begin with something else, which mostly
+    /// reads as a time before MongoDB existed or after <paramref name="now"/>.
+    /// </remarks>
+    public static bool IsOlder(string? id, string? than, DateTimeOffset now) =>
+        IsMade(id, now) && IsMade(than, now) && string.Compare(id, than, StringComparison.OrdinalIgnoreCase) < 0;
+
+    private static bool IsMade(string? id, DateTimeOffset now)
+    {
+        if (!IsObjectIdAnyCase(id))
+            return false;
+
+        var made = uint.Parse(id.AsSpan(0, 8), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture);
+        return made >= FirstMongoDbRelease && made <= (now + TimeSpan.FromDays(1)).ToUnixTimeSeconds();
+    }
+
+    /// <summary>1 January 2009, in Unix seconds.</summary>
+    private const uint FirstMongoDbRelease = 1_230_768_000;
 
     /// <summary>
     /// The first 24 hex chars of a UUID's canonical (dashless) form. Reversible to a uuid range
@@ -85,11 +126,23 @@ public static class MongoObjectId
         if (Guid.TryParse(id, out var guid))
             return FromGuid(guid);
 
-        // Any other id hashes to a stable 24-hex value so the wire is always AAPS-safe. The hash
-        // does not reverse; a stored record is found by it only by hashing candidate legacy ids, see
-        // ILegacyKeyedRepository.GetByLegacyIdHashAsync and ResolveHashedLegacyIdsAsync.
+        // Any other id hashes to a stable 24-hex value so the wire is always AAPS-safe.
         var hash = SHA256.HashData(Encoding.UTF8.GetBytes(id));
-        return Convert.ToHexStringLower(hash.AsSpan(0, 12));
+        return Convert.ToHexStringLower(hash.AsSpan(0, Length / 2));
+    }
+
+    /// <summary>
+    /// <see cref="Coerce"/> of <paramref name="id"/> where that does not turn back into the id, so a record is found by
+    /// it only where it is stored beside the key; otherwise null. A hash never turns back, nor does the prefix of a
+    /// uuid that is not <see cref="IsGuidPrefixShaped"/> or that is written another way than a legacy id is stored.
+    /// </summary>
+    public static string? HashOf(string? id)
+    {
+        if (string.IsNullOrEmpty(id) || IsObjectId(id))
+            return null;
+
+        var wireId = Coerce(id);
+        return LegacyIdCase.IsUuidShaped(id) && IsGuidPrefixShaped(wireId) ? null : wireId;
     }
 
     /// <summary>
@@ -101,6 +154,17 @@ public static class MongoObjectId
         => IsObjectId(objectId)
            && objectId![12] is >= '1' and <= '8'
            && objectId[16] is '8' or '9' or 'a' or 'b';
+
+    /// <summary>
+    /// Whether <paramref name="id"/> names a row by its version 7 uuid, in canonical form or as what <see cref="FromGuid"/>
+    /// gives it. Such an id begins with a time in milliseconds, <c>01</c> until the year 2039, where one a MongoDB driver
+    /// made since 2009 begins with its seconds, so no upload of such a driver has this shape.
+    /// </summary>
+    public static bool IsStoredRowId(string? id)
+    {
+        var prefix = Guid.TryParse(id, out var uuid) && id == uuid.ToString() ? FromGuid(uuid) : id;
+        return IsGuidPrefixShaped(prefix) && prefix![12] == '7' && prefix.StartsWith("01", StringComparison.Ordinal);
+    }
 
     /// <summary>
     /// Turns a 24-hex ObjectId derived from a UUID back into the uuid range that contains the

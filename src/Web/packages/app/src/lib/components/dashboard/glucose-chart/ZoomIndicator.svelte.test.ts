@@ -11,7 +11,7 @@ describe("ZoomIndicator", () => {
   });
 
   it("renders nothing when not zoomed", async () => {
-    render(ZoomIndicator, {
+    await render(ZoomIndicator, {
       isZoomed: false,
       brushXDomain: null,
       onResetZoom: vi.fn(),
@@ -21,7 +21,7 @@ describe("ZoomIndicator", () => {
   });
 
   it("shows 'Zoomed view' text when zoomed", async () => {
-    render(ZoomIndicator, {
+    await render(ZoomIndicator, {
       isZoomed: true,
       brushXDomain: null,
       onResetZoom: vi.fn(),
@@ -34,7 +34,7 @@ describe("ZoomIndicator", () => {
     const start = new Date(2026, 3, 26, 8, 0);
     const end = new Date(2026, 3, 26, 12, 30);
 
-    render(ZoomIndicator, {
+    await render(ZoomIndicator, {
       isZoomed: true,
       brushXDomain: [start, end],
       onResetZoom: vi.fn(),
@@ -53,7 +53,7 @@ describe("ZoomIndicator", () => {
   ])("honours the $format-hour preference", async ({ format, shown, hidden }) => {
     timeFormat.current = format;
 
-    render(ZoomIndicator, {
+    await render(ZoomIndicator, {
       isZoomed: true,
       brushXDomain: [new Date(2026, 3, 26, 8, 0), new Date(2026, 3, 26, 20, 30)],
       onResetZoom: vi.fn(),
@@ -66,7 +66,7 @@ describe("ZoomIndicator", () => {
   it("calls onResetZoom when reset button is clicked", async () => {
     const on_reset_zoom = vi.fn();
 
-    render(ZoomIndicator, {
+    await render(ZoomIndicator, {
       isZoomed: true,
       brushXDomain: null,
       onResetZoom: on_reset_zoom,
@@ -78,7 +78,7 @@ describe("ZoomIndicator", () => {
   });
 
   it("shows reset zoom button text when zoomed", async () => {
-    render(ZoomIndicator, {
+    await render(ZoomIndicator, {
       isZoomed: true,
       brushXDomain: null,
       onResetZoom: vi.fn(),

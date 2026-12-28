@@ -45,16 +45,16 @@
   {:else if count.kind === "none"}
     <span class="text-xs text-muted-foreground">None set</span>
   {:else if count.kind === "not-judged"}
-    <span class="text-xs text-muted-foreground" title={notJudgedLabel(count.notJudged)}
-      >Not judged</span
-    >
+    <span class="text-xs text-muted-foreground" title={notJudgedLabel(count.notJudged)}>
+      Not judged
+    </span>
   {:else if count.kind === "counted"}
     <span
       class="tabular-nums"
       role="img"
-      aria-label={besidePeriod
-        ? `${goalsCountLabel(count)} ${ownDaysNote()}`
-        : goalsCountLabel(count)}
+      aria-label={
+        besidePeriod ? `${goalsCountLabel(count)} ${ownDaysNote()}` : goalsCountLabel(count)
+      }
       title={besidePeriod ? ownDaysNote() : undefined}
     >
       {formatNumber(count.met)} of {formatNumber(count.judged)}

@@ -14,6 +14,10 @@
       "types": "./dist/alert-text.d.ts",
       "default": "./dist/alert-text.js"
     },
+    "./platform-names": {
+      "types": "./dist/platforms/display-names.d.ts",
+      "default": "./dist/platforms/display-names.js"
+    },
     "./parse-dispatch": {
       "types": "./dist/alerts/parse-dispatch.d.ts",
       "default": "./dist/alerts/parse-dispatch.js"
@@ -35,8 +39,9 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "bot:register-discord-commands": "node dist/scripts/register-discord-commands.js",
-    "lint": "eslint .",
-    "lint:ci": "eslint . --max-warnings 0 --report-unused-disable-directives-severity error && tsc -b tsconfig.test.json"
+    "lint": "eslint . && oxfmt --check .",
+    "lint:ci": "eslint . --max-warnings 0 --report-unused-disable-directives-severity error && oxfmt --check . && tsc -b tsconfig.test.json",
+    "format": "oxfmt ."
   },
   "author": "Nocturne Project",
   "license": "AGPL-3.0-only",
@@ -60,11 +65,11 @@
     "@nocturne/eslint-config": "workspace:*",
     "@types/node": "^20.10.6",
     "@types/pg": "8.15.6",
-    "@vitest/coverage-v8": "4.1.6",
+    "@vitest/coverage-v8": "5.1.2",
     "eslint": "^10.3.0",
     "rimraf": "^5.0.5",
     "typescript": "^6.0.3",
-    "vitest": "^4.1.6"
+    "vitest": "^5.1.2"
   },
   "engines": {
     "node": "^24.22.1 || >=26.12.1"

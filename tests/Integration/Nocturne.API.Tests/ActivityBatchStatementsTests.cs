@@ -50,7 +50,7 @@ public class ActivityBatchStatementsTests(ApiIntegrationTestFixture fixture, ITe
         var recorder = new StatementRecorder();
         await using var context = TestContexts.ContextOver(conn, Fixture.TenantId, recorder);
         var decomposer = new ActivityDecomposer(
-            new ActivityRecordRepository(new TestNocturneDbContextFactory(context), TimeProvider.System), Mock.Of<IStateSpanRepository>(), Mock.Of<ISleepService>(), TimeProvider.System,
+            new ActivityRecordRepository(new TestNocturneDbContextFactory(context), TimeProvider.System), Mock.Of<IStateSpanRepository>(), Mock.Of<ISleepService>(), Mock.Of<IDecomposedActivityKeys>(), TimeProvider.System,
             NullLogger<ActivityDecomposer>.Instance);
 
         if (resend)

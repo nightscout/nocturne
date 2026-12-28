@@ -96,40 +96,71 @@ public interface ITenantService
     Task DeleteAsync(Guid id, CancellationToken ct = default);
 
     /// <summary>
-    /// Adds <paramref name="subjectId"/> to the tenant with its roles in one save. False when the
-    /// subject is already a member, including when another request made it one in the meantime;
-    /// any other failure throws.
+    /// Adds <paramref name="subjectId"/> to the tenant with its roles in one save. A person whose direct
+    /// access has ended is added again, with nothing of what it gave. False when the subject was let in
+    /// directly and that access has not ended, including when another request let them in in the meantime;
+    /// any other failure throws. <paramref name="caller"/> is the member who adds them; null for a caller
+    /// held to no membership.
     /// </summary>
-    Task<bool> AddMemberAsync(Guid tenantId, Guid subjectId, List<Guid> roleIds, List<string>? directPermissions = null, string? label = null, bool limitTo24Hours = false, CancellationToken ct = default);
+    /// <exception cref="CallerAccessLoweredException"><paramref name="caller"/> holds less than the request judged the add on.</exception>
+    /// <exception cref="Nocturne.Core.Models.Authorization.RemoteAccountAccessException">
+    /// The subject has no account on this server and is given more than data access, or does not exist: an
+    /// account that is not found is read as another server's (<see cref="Nocturne.Core.Models.Authorization.AccountOfThisServer"/>), whatever it is given.
+    /// </exception>
+    Task<bool> AddMemberAsync(Guid tenantId, Guid subjectId, List<Guid> roleIds, CallerStanding? caller, List<string>? directPermissions = null, string? label = null, bool limitTo24Hours = false, CancellationToken ct = default);
 
     /// <summary>
     /// Removes a subject's membership from the specified tenant. Refuses to remove a system
     /// subject's membership or the tenant's last owner; a membership that is already absent
-    /// succeeds.
+    /// succeeds. Decided on the membership as it is when it is removed, so a person let in again after the
+    /// caller read them loses the access they have then.
     /// </summary>
-    Task<MemberRemovalResult> RemoveMemberAsync(Guid tenantId, Guid subjectId, CancellationToken ct = default);
+    /// <param name="tenantId">The tenant to remove them from.</param>
+    /// <param name="subjectId">The subject whose membership is removed.</param>
+    /// <param name="allows">
+    /// Whether the caller may remove the member, as read under the locks the removal holds; false changes nothing.
+    /// Null when nothing about the member bounds the caller.
+    /// </param>
+    /// <param name="caller">The member who removes them; null for a caller held to no membership.</param>
+    /// <param name="ct">Stops the removal.</param>
+    /// <exception cref="CallerAccessLoweredException"><paramref name="caller"/> holds less than the request judged the removal on.</exception>
+    /// <returns>A refusal with no reason when <paramref name="allows"/> refused, which knows it.</returns>
+    Task<MemberRemovalResult> RemoveMemberAsync(
+        Guid tenantId, Guid subjectId, Func<TenantMemberRecord, bool>? allows, CallerStanding? caller,
+        CancellationToken ct = default);
 
     /// <summary>
-    /// Sets when a member's access ends, or clears it with null, as
-    /// <c>TenantMembershipRepository.SetAccessEndUnlessOwnerAsync</c> does. When a date is set,
-    /// every live guest link and device credential the member made in the tenant that would outlive
-    /// the membership's end, the sum of its reasons, has its expiry lowered to it, and so does the
-    /// stop of every alert channel they added, in the same transaction; when the sum has no end, none
-    /// is. An expiry only ever shrinks: a later date lengthens none, and clearing the date changes none.
+    /// Changes the roles, direct permissions, 24-hour limit and end date of a member's direct reason in one
+    /// transaction: every part of <paramref name="change"/> or none. A part the member already has as asked
+    /// writes nothing.
     /// </summary>
-    /// <param name="now">The instant the change is made at, which decides which grants are live.</param>
-    Task<OwnerGuardedChange> SetMemberAccessEndAsync(
-        Guid tenantId, Guid memberId, DateTime? accessEndsAt, DateTime now, CancellationToken ct = default);
-
-    /// <summary>
-    /// Replaces the roles of a member's direct reason, as
-    /// <c>TenantMembershipRepository.ReplaceRolesUnlessLastOwnerAsync</c> does, and in the same
-    /// transaction brings the member's team reasons on the tenant into line, since an owner holds none:
-    /// one who loses the owner role gains what the team's rows give, and one who gains it loses them.
-    /// </summary>
-    Task<OwnerGuardedChange> ReplaceMemberRolesAsync(
-        Guid tenantId, Guid memberId, IReadOnlyCollection<Guid> removedRoleIds, IReadOnlyCollection<Guid> addedRoleIds,
-        CancellationToken ct);
+    /// <remarks>
+    /// The same transaction brings the member's team reasons on the tenant into line, since an owner holds
+    /// none: one who loses the owner role gains what the team's rows give, and one who gains it loses them.
+    /// When a date is set, every live guest link and device credential the member made in the tenant that
+    /// would outlive the membership's end, the sum of its reasons, has its expiry lowered to it, and so does
+    /// the stop of every alert channel they added; when the sum has no end, none is. An expiry only ever
+    /// shrinks: a later date lengthens none, and clearing the date changes none.
+    /// The owner rules read the member as the whole change leaves them:
+    /// <see cref="OwnerGuardedChange.LastOwner"/> and <see cref="OwnerGuardedChange.OwnerAccessEnds"/>.
+    /// </remarks>
+    /// <param name="tenantId">
+    /// The tenant the member belongs to; a member of another tenant is not found.
+    /// </param>
+    /// <param name="memberId">The id of the membership, not of its subject.</param>
+    /// <param name="change">The parts to change; a part it does not name stays as it is.</param>
+    /// <param name="at">The instant the change is made at, which decides which grants are live; the clock's, read under the locks, when null.</param>
+    /// <param name="allows">
+    /// Whether the caller may make the change, on what is read under the locks it holds; false changes nothing
+    /// and answers <see cref="OwnerGuardedChange.NotAllowed"/>. It also refuses a change that leaves the member
+    /// with neither a role nor a direct permission. Null when nothing about the member bounds the caller.
+    /// </param>
+    /// <param name="caller">The member who makes the change; null for a caller held to no membership.</param>
+    /// <param name="ct">Stops the change.</param>
+    /// <exception cref="CallerAccessLoweredException"><paramref name="caller"/> holds less than the request judged the change on.</exception>
+    Task<OwnerGuardedChange> ChangeMemberAsync(
+        Guid tenantId, Guid memberId, MemberChange change, DateTime? at, Func<MemberChangeBasis, bool>? allows,
+        CallerStanding? caller, CancellationToken ct = default);
 
     /// <summary>
     /// Returns all tenants that the specified subject is a member of: tenants the subject owns
@@ -174,6 +205,10 @@ public interface ITenantService
 
 public record TenantDto(Guid Id, string Slug, string DisplayName, bool IsActive, DateTime SysCreatedAt);
 
+/// <param name="AllowPublicDocs">Whether the tenant serves its API docs; off, they answer 404.</param>
+/// <param name="Slug">The tenant's subdomain.</param>
+/// <param name="DisplayName">The name people see.</param>
+/// <param name="SysCreatedAt">When the tenant was created, in UTC.</param>
 /// <param name="NextSlugChangeAt">
 /// When the subdomain may next change, while the last change is less than
 /// <see cref="ITenantService.SlugChangeInterval"/> old; otherwise null.
@@ -188,6 +223,21 @@ public record TenantDetailDto(Guid Id, string Slug, string DisplayName, bool IsA
 /// <summary>
 /// Projection of a tenant member, including their assigned roles and direct permissions.
 /// </summary>
+/// <param name="Id">The id of the membership, not of its subject.</param>
+/// <param name="SubjectId">The member's subject.</param>
+/// <param name="Name">The member's display name.</param>
+/// <param name="IsSystemSubject">
+/// Whether the member is a built-in subject, such as Public, and not a person.
+/// </param>
+/// <param name="Roles">The roles the member holds, from every reason.</param>
+/// <param name="DirectPermissions">Permissions the member holds beside the roles, from every reason.</param>
+/// <param name="Label">The label recorded on the membership, when it has one.</param>
+/// <param name="LimitTo24Hours">Whether the member reads only the last 24 hours.</param>
+/// <param name="LastUsedAt">
+/// When the membership was last recorded as used; null when it has not been.
+/// </param>
+/// <param name="SysCreatedAt">When the membership was created, in UTC.</param>
+/// <param name="IsPlatformAdmin">Whether the member administers the whole instance.</param>
 /// <param name="AccessEndsAt">When the membership ends, in UTC; null when it does not.</param>
 /// <param name="HasEnded">Whether the membership has ended, so it grants nothing until the date is moved later.</param>
 /// <param name="OutlastsCaller">
@@ -237,7 +287,42 @@ public record TenantMemberDto(
     List<TenantMemberReasonDto> Reasons,
     bool DirectLiftsTeamLimit,
     bool OutlastsCaller = false,
-    string? HomeServer = null);
+    string? HomeServer = null)
+{
+    /// <summary>
+    /// All the membership holds (<see cref="TenantMemberRecord.HeldAccess"/>), for the server to judge
+    /// against a caller. Never sent.
+    /// </summary>
+    [JsonIgnore]
+    public MemberHeldAccess? HeldAccess { get; init; }
+
+    /// <summary>
+    /// What of the member's access is above what the caller the member was read for could grant, so the
+    /// caller may not remove the member or change their end date or 24-hour limit, nor, for
+    /// <see cref="MemberAboveCaller.History"/>, their roles and direct permissions; null when nothing is.
+    /// </summary>
+    public MemberAboveCaller? AboveCaller { get; init; }
+
+    /// <summary>
+    /// Every permission atom the caller the member was read for could not grant, so may neither give the
+    /// member directly nor take from them. Empty for a system subject.
+    /// </summary>
+    public IReadOnlyList<string> LockedPermissions { get; init; } = [];
+}
+
+/// <summary>What of a member's access a caller could not grant, in the order a change checks.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<MemberAboveCaller>))]
+public enum MemberAboveCaller
+{
+    /// <summary>
+    /// The member reads full history and the caller could give only the last 24 hours, so the caller may
+    /// change nothing of the member's access.
+    /// </summary>
+    History,
+
+    /// <summary>The member holds a permission the caller could not grant.</summary>
+    Permissions,
+}
 
 /// <summary>Why a member holds their access.</summary>
 [JsonConverter(typeof(JsonStringEnumConverter<MemberReasonKind>))]
@@ -251,8 +336,12 @@ public enum MemberReasonKind
 }
 
 /// <summary>One reason a <see cref="TenantMemberDto"/> holds, with what it gives.</summary>
+/// <param name="Kind">Whether the member was let in directly or through a team.</param>
 /// <param name="TeamId">The team, for a team reason.</param>
 /// <param name="TeamName">The team's current name, for a team reason.</param>
+/// <param name="Roles">The roles this reason gives.</param>
+/// <param name="DirectPermissions">The permissions this reason gives beside its roles.</param>
+/// <param name="LimitTo24Hours">Whether this reason limits the member to the last 24 hours.</param>
 /// <param name="AccessEndsAt">When the reason ends, in UTC; null when it does not.</param>
 /// <param name="HasEnded">Whether the reason has ended, so it gives nothing.</param>
 public record TenantMemberReasonDto(

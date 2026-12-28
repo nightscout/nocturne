@@ -79,11 +79,12 @@ log gives the cause and the IDs of the sites whose rows it could not convert.
   conversion again at each start. Until the conversion completes, the alert rules
   of those sites are not evaluated.
 
-With `Verify`, a start does not mark the background jobs of other instances as
-interrupted, because the old version can still run them. Thus if all your
-instances use `Verify`, no start marks a job as interrupted. A job that stopped
-with its instance, for example the reset of a connector, shows as running until
-an instance starts with `Apply`.
+A reset of connector cursors continues after a restart, on any instance. This
+does not apply to a reset that an older version started, because only the
+instance that started it can run it. If that instance stopped, a start with
+`Apply` marks the reset as interrupted. With `Verify`, the old version can still
+run the reset. Thus the reset is marked as interrupted only when it is 6 hours
+old.
 
 If a newer version migrated the database, the API starts but writes a warning
 to its log. The warning names the migrations that are newer than the API. In

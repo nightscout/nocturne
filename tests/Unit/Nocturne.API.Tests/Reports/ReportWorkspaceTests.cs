@@ -104,7 +104,7 @@ public class ReportWorkspaceTests
     private static JsonObject Bindings(CustomReportWorkspaceMark mark) =>
         new(JsonSerializer.SerializeToNode(mark.Bindings, Json)!.AsObject()
             .Where(p => p.Value is not null)
-            .Select(p => KeyValuePair.Create(p.Key, p.Value!.DeepClone())));
+            .Select(p => KeyValuePair.Create<string, JsonNode?>(p.Key, p.Value?.DeepClone())));
 
     [Fact]
     public void Every_cell_mark_and_derived_layer_the_vocabulary_declares_is_a_spec_the_validator_takes_at_every_range()

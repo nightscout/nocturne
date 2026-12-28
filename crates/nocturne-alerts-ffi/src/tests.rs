@@ -224,7 +224,7 @@ fn evaluate_reports_the_next_change_and_omits_none() {
     assert_eq!(reading_driven["ok"], json!(true), "{reading_driven}");
     assert_eq!(
         reading_driven["result"]["next_change_at"],
-        json!("2026-01-05T12:06:00Z")
+        json!("2026-01-05T12:07:00Z")
     );
 
     let constant = evaluate(&request("iob", json!({ "operator": ">", "value": 2 })));

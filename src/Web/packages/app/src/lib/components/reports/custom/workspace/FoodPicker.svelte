@@ -61,7 +61,7 @@
             variant="ghost"
             size="icon-xs"
             onclick={() => onchange(value.filter((v) => v !== foodId))}
-            aria-label="Remove {food.current?.name ?? 'food'}"
+            aria-label={food.current?.name ? `Remove ${food.current.name}` : "Remove food"}
             {disabled}
           >
             <X aria-hidden="true" />

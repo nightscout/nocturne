@@ -38,8 +38,8 @@ below. The single observability.otlp.enabled switch lights up both.
       name: {{ .Values.observability.otlp.headersSecretRef.name }}
       key: {{ .Values.observability.otlp.headersSecretRef.key }}
 {{- end }}
-# Aspire AppHost defaults from aspire-manifest.json — pass through unchanged
-# so production matches local AppHost behavior.
+# Aspire sets these on the projects the AppHost runs; pass them through
+# unchanged so production matches local AppHost behavior.
 - name: OTEL_DOTNET_EXPERIMENTAL_OTLP_EMIT_EXCEPTION_LOG_ATTRIBUTES
   value: "true"
 - name: OTEL_DOTNET_EXPERIMENTAL_OTLP_EMIT_EVENT_LOG_ATTRIBUTES

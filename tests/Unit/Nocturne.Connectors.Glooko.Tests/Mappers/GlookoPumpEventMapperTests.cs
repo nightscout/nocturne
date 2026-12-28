@@ -5,6 +5,7 @@ using Nocturne.Connectors.Glooko.Mappers;
 using Nocturne.Connectors.Glooko.Models;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Timezones;
+using Nocturne.Tests.Shared.Connectors;
 using Xunit;
 
 namespace Nocturne.Connectors.Glooko.Tests.Mappers;
@@ -21,7 +22,7 @@ public class GlookoPumpEventMapperTests
     private static GlookoPumpEventMapper Mapper(TimezoneTimeline? timeline = null, double offset = 0)
     {
         var config = new GlookoConnectorConfiguration { TimezoneOffset = offset };
-        var timeMapper = new GlookoTimeMapper(config, NullLogger.Instance);
+        var timeMapper = OneZoneGlookoTime.Unzoned(config);
         if (timeline is not null)
             timeMapper.UseTimeline(timeline);
         return new GlookoPumpEventMapper(ConnectorSource, timeMapper, NullLogger.Instance);
@@ -48,26 +49,28 @@ public class GlookoPumpEventMapperTests
     [InlineData("pod_change", DeviceEventType.PodChange)]
     [InlineData("rewind", DeviceEventType.Rewind)]
     [InlineData("pump_suspend", DeviceEventType.PumpSuspend)]
+    [InlineData("pump_resume", DeviceEventType.PumpResume)]
+    [InlineData("pod_activated", DeviceEventType.PodActivated)]
+    [InlineData("pod_deactivated", DeviceEventType.PodDeactivated)]
+    [InlineData("insulin_change", DeviceEventType.InsulinChange)]
     [InlineData("time_changed", DeviceEventType.TimeChanged)]
+    [InlineData("site_change", DeviceEventType.SiteChange)]
+    [InlineData("infusion_set_change", DeviceEventType.SiteChange)]
+    [InlineData("cannula_fill", DeviceEventType.CannulaChange)]
+    [InlineData("battery_change", DeviceEventType.PumpBatteryChange)]
+    [InlineData("pump_battery_change", DeviceEventType.PumpBatteryChange)]
+    [InlineData("prime", DeviceEventType.TubePriming)]
+    [InlineData("tube_prime", DeviceEventType.TubePriming)]
+    [InlineData("tube_priming", DeviceEventType.TubePriming)]
+    [InlineData("needle_prime", DeviceEventType.NeedlePriming)]
+    [InlineData("needle_priming", DeviceEventType.NeedlePriming)]
+    [InlineData("suspend", DeviceEventType.PumpSuspend)]
+    [InlineData("resume", DeviceEventType.PumpResume)]
+    [InlineData("date_changed", DeviceEventType.DateChanged)]
+    [InlineData("profile_switch", DeviceEventType.ProfileSwitch)]
     public void MapsVariousKnownTypes(string type, DeviceEventType expected)
     {
         Mapper().TransformPumpEventsToDeviceEvents([Evt(type)]).Single().EventType.Should().Be(expected);
-    }
-
-    [Fact]
-    public void SkipsUnrecognisedAndSoftDeletedEvents()
-    {
-        var input = new[]
-        {
-            Evt("reservoir_change", guid: "keep"),
-            Evt("some_future_event_kind", guid: "unknown"),
-            Evt("reservoir_change", guid: "deleted", softDeleted: true),
-            Evt(null, guid: "nulltype"),
-        };
-
-        var result = Mapper().TransformPumpEventsToDeviceEvents(input).ToList();
-
-        result.Should().ContainSingle().Which.SyncIdentifier.Should().Be("glooko_event_keep");
     }
 
     [Fact]

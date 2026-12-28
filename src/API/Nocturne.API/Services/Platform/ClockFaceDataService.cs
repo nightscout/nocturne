@@ -36,6 +36,7 @@ public class ClockFaceChart
 /// </summary>
 public sealed class ClockFaceDataService(
     IIobCobReader iobCob,
+    CurrentBasalReader currentBasal,
     IChartDataService charts,
     ISensorGlucoseRepository glucose,
     IStatisticsService statistics,
@@ -48,12 +49,6 @@ public sealed class ClockFaceDataService(
     private const long MinuteMs = 60 * 1000;
 
     private const long HourMs = 60 * MinuteMs;
-
-    /// <summary>Pumps step basal in hundredths of a unit per hour.</summary>
-    private const int BasalRateDigits = 2;
-
-    /// <summary>How far back the basal series is read to find the rate in force now.</summary>
-    private const int BasalLookbackHours = 6;
 
     /// <summary>Readings in a day at one every five minutes, with room for a faster sensor.</summary>
     private const int MaxSummaryReadings = 24 * 60;
@@ -70,7 +65,7 @@ public sealed class ClockFaceDataService(
 
         if (types.Contains("iob") || types.Contains("cob"))
         {
-            var reading = await iobCob.ReadTotalAsync(nowMills, live: true, ct);
+            var reading = await iobCob.ReadFreshTotalAsync(nowMills, ct);
             var onBoard = OnBoardFigures.Of(reading);
             if (types.Contains("iob"))
                 data.Iob = onBoard.Insulin;
@@ -78,20 +73,14 @@ public sealed class ClockFaceDataService(
                 data.Cob = onBoard.Carbs;
         }
 
-        if (types.Contains("basal"))
+        if (types.Contains("basal") && await currentBasal.ReadAsync(nowMills, ct) is { } basal)
         {
-            var series = await charts.GetBasalSeriesAsync(nowMills - BasalLookbackHours * HourMs, nowMills, ct);
-            if (series.Where(p => p.Timestamp <= nowMills).MaxBy(p => p.Timestamp) is { } current)
+            data.Basal = new ClockBasalDto
             {
-                data.Basal = new ClockBasalDto
-                {
-                    Rate = ScaledRounding.Round(current.Rate, BasalRateDigits),
-                    ScheduledRate = current.ScheduledRate is { } scheduled
-                        ? ScaledRounding.Round(scheduled, BasalRateDigits)
-                        : null,
-                    Origin = current.Origin,
-                };
-            }
+                Rate = basal.Rate,
+                ScheduledRate = basal.ScheduledRate,
+                Origin = basal.Origin,
+            };
         }
 
         var minutesAhead = elements.Where(e => e.Type == "forecast")
@@ -185,8 +174,8 @@ public sealed class ClockFaceDataService(
     /// <summary>
     /// Only what the forecast track draws, as <see cref="Drawn"/> does for the chart: each curve a
     /// chart's display mode draws, cut at the widest <see cref="ClockChartConfig.PredictionMinutes"/>
-    /// among the charts that draw it, counted from the minute the chart is drawn at, and the time they
-    /// start at. A point is kept when it falls at or before that moment, as the track keeps it. The
+    /// among the charts that draw it, counted from the minute the chart is drawn at, the time they
+    /// start at and whether they are an estimate. A point is kept when it falls at or before that moment, as the track keeps it. The
     /// loop's state behind the curves (IOB, COB, sensitivity, algorithm, the reading it started from)
     /// is not drawn and stays at its default.
     /// </summary>
@@ -213,6 +202,7 @@ public sealed class ClockFaceDataService(
         {
             Timestamp = forecast.Timestamp,
             IntervalMinutes = forecast.IntervalMinutes,
+            IsEstimate = forecast.IsEstimate,
             Predictions = new PredictionCurves
             {
                 Default = Cut(ForecastCurve.Default, forecast.Predictions.Default),
@@ -272,7 +262,7 @@ public sealed class ClockFaceDataService(
 
         if (any(c => c.ShowBasal))
         {
-            drawn.BasalSeries = read.BasalSeries;
+            drawn.BasalSeries = [.. read.BasalSeries.Select(BasalPointAsDrawn)];
             drawn.DefaultBasalRate = read.DefaultBasalRate;
             drawn.MaxBasalRate = read.MaxBasalRate;
             drawn.LastPumpSyncMills = read.LastPumpSyncMills;
@@ -285,7 +275,8 @@ public sealed class ClockFaceDataService(
             [
                 .. read.DeviceEventMarkers.Select(m => new DeviceEventMarkerDto
                 {
-                    Time = m.Time, EventType = m.EventType, Color = m.Color, IsInferred = m.IsInferred,
+                    Time = m.Time, EventType = m.EventType, Color = m.Color, Renewal = m.Renewal,
+                    IsInferred = m.IsInferred,
                 }),
             ];
         }
@@ -304,6 +295,27 @@ public sealed class ClockFaceDataService(
 
         return drawn;
     }
+
+    /// <summary>The point without the record of the bolus, which a clock that shows no bolus must not serve.</summary>
+    private static BasalPoint BasalPointAsDrawn(BasalPoint point) => point.Drawn is not { } drawn ? point : new()
+    {
+        Timestamp = point.Timestamp,
+        Rate = point.Rate,
+        ScheduledRate = point.ScheduledRate,
+        ExtendedBolusRate = point.ExtendedBolusRate,
+        IsMomentary = point.IsMomentary,
+        Origin = point.Origin,
+        FillColor = point.FillColor,
+        StrokeColor = point.StrokeColor,
+        Drawn = new()
+        {
+            Rate = drawn.Rate,
+            ExtendedBolusRate = drawn.ExtendedBolusRate,
+            Origin = drawn.Origin,
+            FillColor = drawn.FillColor,
+            StrokeColor = drawn.StrokeColor,
+        },
+    };
 
     /// <summary>The metadata keys the basal track reads a temp basal's rate from.</summary>
     private static readonly string[] TempBasalRateKeys = ["rate", "absolute", "percent"];
@@ -367,7 +379,9 @@ public sealed class ClockFaceDataService(
 
         try
         {
-            return await predictions.GetPredictionsAsync(profileId: null, asOf: null, ct);
+            var forecast = await predictions.GetPredictionsAsync(cancellationToken: ct);
+            await predictions.MarkEstimateAsync(forecast, ct);
+            return forecast;
         }
         catch (InvalidOperationException ex)
         {
@@ -389,7 +403,7 @@ public sealed class ClockFaceDataService(
         var minutesFromStart = Math.Max(0, (now - forecast.Timestamp).TotalMinutes) + minutesAhead;
         var index = (int)Math.Round(minutesFromStart / interval, MidpointRounding.AwayFromZero);
         return curve is not null && index < curve.Count
-            ? new ClockForecastDto { MinutesAhead = minutesAhead, Mgdl = curve[index] }
+            ? new ClockForecastDto { MinutesAhead = minutesAhead, Mgdl = curve[index], IsEstimate = forecast.IsEstimate }
             : null;
     }
 

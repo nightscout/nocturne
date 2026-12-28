@@ -1,4 +1,3 @@
-using Microsoft.Extensions.Logging;
 using Nocturne.Core.Clinical.Schedules;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.V4.Repositories;

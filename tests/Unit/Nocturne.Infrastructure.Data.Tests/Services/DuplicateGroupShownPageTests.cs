@@ -11,8 +11,8 @@ namespace Nocturne.Infrastructure.Data.Tests.Services;
 /// A page of the spans <see cref="DuplicateGroupServing.ReadShownPageAsync{TResult}"/> shows is the start of what
 /// <see cref="DuplicateGroupServing.ReadShownOnceAsync{TResult}"/> shows of the whole window, at every page size,
 /// for each shape of duplicate group: led by a span the table does not serve, led by a deleted span, shown
-/// through a copy that starts outside every page, hidden by a primary outside the window, a deleted copy, and
-/// copies that tie other spans on the start.
+/// through a copy that starts outside every page, hidden by a primary outside the window, a deleted copy,
+/// copies that tie other spans on the start, and copies stored together, of which the lowest id is shown.
 /// </summary>
 [Trait("Category", "Unit")]
 public sealed class DuplicateGroupShownPageTests : IDisposable
@@ -81,9 +81,9 @@ public sealed class DuplicateGroupShownPageTests : IDisposable
     public async Task The_whole_window_shows_each_group_once()
     {
         (await WholeAsync(descending: true, includingDeleted: false, keepDeleted: false))
-            .Should().Equal("e1", "a", "b1", "x80a", "c2", "x80b", "d2", "g2", "k1", "h30", "h20", "f3");
+            .Should().Equal("e1", "a", "b1", "x80a", "c2", "x80b", "d2", "m3", "g2", "k1", "h30", "h20", "f3");
         (await WholeAsync(descending: false, includingDeleted: true, keepDeleted: true))
-            .Should().Equal("f3", "h20", "h30", "k", "k1", "g2", "d1", "d2", "x80a", "c2", "x80b", "b1", "a", "e1");
+            .Should().Equal("f3", "h20", "h30", "k", "k1", "g2", "m3", "d1", "d2", "x80a", "c2", "x80b", "b1", "a", "e1");
     }
 
     [Theory]
@@ -138,8 +138,8 @@ public sealed class DuplicateGroupShownPageTests : IDisposable
         string Key, int Id, int Start, int Arrived, bool Served = true, bool Copy = false, bool Deleted = false, string? Group = null);
 
     /// <summary>
-    /// <c>e0</c> starts outside the window (150 minutes) and hides its copy <c>e2</c>; the rest as in the
-    /// API's <c>ShownOncePlanFixture.Shapes</c>.
+    /// <c>e0</c> starts outside the window (150 minutes) and hides its copy <c>e2</c>, and only here is
+    /// a group <c>m</c>, whose copies <c>m2</c> and <c>m3</c> were stored in one save; the rest as in the API's <c>ShownOncePlanFixture.Shapes</c>.
     /// </summary>
     private static readonly SpanShape[] Shapes =
     [
@@ -163,6 +163,9 @@ public sealed class DuplicateGroupShownPageTests : IDisposable
         new("g3", 93, 5, 42, Copy: true, Group: "g"),
         new("k1", 71, 35, 35, Group: "k"),
         new("k", 70, 35, 36, Copy: true, Deleted: true, Group: "k"),
+        new("m1", 101, 45, 45, Served: false, Group: "m"),
+        new("m2", 103, 45, 46, Copy: true, Group: "m"),
+        new("m3", 102, 45, 46, Copy: true, Group: "m"),
         new("h30", 80, 30, 30),
         new("h20", 81, 20, 20),
     ];

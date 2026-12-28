@@ -33,20 +33,6 @@ public sealed record ConsumableTrackerSpec(
 /// </summary>
 public static class ConsumableTrackerSpecs
 {
-    /// <summary>
-    /// The device events that renew each kind. Nocturne's own sets, so a pod change renews the site.
-    /// </summary>
-    public static IReadOnlyList<DeviceEventType> EventTypes(LegacyConsumableKind kind) => kind switch
-    {
-        LegacyConsumableKind.Sensor => [DeviceEventType.SensorStart, DeviceEventType.SensorChange],
-        LegacyConsumableKind.Site =>
-            [DeviceEventType.SiteChange, DeviceEventType.CannulaChange, DeviceEventType.PodChange,
-                DeviceEventType.PodActivated],
-        LegacyConsumableKind.Reservoir => [DeviceEventType.InsulinChange, DeviceEventType.ReservoirChange],
-        LegacyConsumableKind.PumpBattery => [DeviceEventType.PumpBatteryChange],
-        _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, null),
-    };
-
     /// <summary>The pump capability <paramref name="kind"/> ages, or null for a CGM sensor.</summary>
     public static PumpCapability? CapabilityOf(LegacyConsumableKind kind) => kind switch
     {
@@ -174,7 +160,7 @@ public static class ConsumableTrackerSpecs
     public static ConsumableTrackerSpec? For(LegacyConsumableKind kind, IEnumerable<PatientDevice> devices)
     {
         var serving = devices
-            .OrderBy(d => d.Rank ?? int.MaxValue)
+            .InPriorityOrder()
             .Select(d => d.CatalogId is { } id ? DeviceCatalog.GetById(id) : null)
             .OfType<DeviceCatalogEntry>()
             .SelectMany(SpecsFor)
@@ -193,7 +179,7 @@ public static class ConsumableTrackerSpecs
     {
         if (spec.Covers is { Count: > 0 } covers)
             return CapabilityOf(kind) is { } capability && covers.Contains(capability);
-        var kindEvents = EventTypes(kind);
+        var kindEvents = DeviceRenewals.Of(kind);
         return TriggerEventTypes(spec).Any(kindEvents.Contains);
     }
 
@@ -213,7 +199,7 @@ public static class ConsumableTrackerSpecs
         var triggers = TriggerEventTypes(spec);
         return Enum.GetValues<LegacyConsumableKind>()
             .Select(kind => (LegacyConsumableKind?)kind)
-            .FirstOrDefault(kind => EventTypes(kind!.Value).Any(triggers.Contains));
+            .FirstOrDefault(kind => DeviceRenewals.Of(kind!.Value).Any(triggers.Contains));
     }
 
     /// <summary>The typed device events that restart <paramref name="spec"/>.</summary>

@@ -83,12 +83,16 @@
     <CardDescription>
       A profile that Nocturne supplies is saved as your own profile when you change it.
     </CardDescription>
+    <CardDescription>
+      Alert rules use these profiles too. A critical alert plays the sound of an urgent profile,
+      such as Urgent Low, also when glucose is high. It also sounds during Do not disturb. A warning
+      alert plays the sound of a warning profile, such as Low, one time. During Do not disturb, a
+      warning alert is silent if its profile is silent then.
+    </CardDescription>
   </CardHeader>
   <CardContent class="space-y-6">
     {#if loadError}
-      <p class="text-sm text-destructive">
-        The default profiles did not load: {loadError}
-      </p>
+      <p class="text-sm text-destructive">The default profiles did not load: {loadError}</p>
     {/if}
     {#each rows as { profile, isDefault } (profile.id)}
       <div class="space-y-3">
@@ -119,7 +123,8 @@
               onSave({
                 ...profile,
                 visual: { ...profile.visual, showEmergencyContacts: on },
-              })}
+              })
+            }
           />
         </div>
         <div class="space-y-1">

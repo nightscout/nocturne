@@ -198,7 +198,7 @@ public sealed class OidcAuthServiceRelayAccountMatchTests : IDisposable
         Offer(relaySignInOn);
 
         (await _pendingLinks.FindOpenAsync(offer!.Token, _tenant.TenantId, default)).Should().BeNull();
-        (await _pendingLinks.AddAsync(offer.Token, offerId, _owner, _tenant, null, null)).Should().Be(IdentityOfferAnswer.NotOpen);
+        (await _pendingLinks.AddAsync(offer.Token, offerId, _owner, _tenant)).Should().Be(IdentityOfferAnswer.NotOpen);
         (await IdentitiesOfOwnerAsync()).Should().Equal("direct-owner");
     }
 }

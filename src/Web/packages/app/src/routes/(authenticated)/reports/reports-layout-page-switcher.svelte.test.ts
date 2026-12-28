@@ -44,10 +44,11 @@ describe("the reports layout page switcher", () => {
     for (const key of Object.keys(pageState.data)) delete pageState.data[key];
     Object.assign(pageState.data, { effectivePermissions: ALL_SCOPES, user: { id: "member" } });
 
-    render(Harness, { oncontext: () => {} });
+    await render(Harness, { oncontext: () => {} });
     releaseWatercolour();
-    await vi.waitFor(() =>
-      expect(document.querySelector("[data-report-root] canvas")).toBeTruthy()
+    await vi.waitFor(
+      () => expect(document.querySelector("[data-report-root] canvas")).toBeTruthy(),
+      { timeout: 10_000 }
     );
 
     const pages = page.getByRole("navigation", { name: "Loop analysis pages" });

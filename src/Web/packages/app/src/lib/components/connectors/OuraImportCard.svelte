@@ -116,13 +116,17 @@
     <CardTitle>Import an Oura data export</CardTitle>
     <CardDescription>
       Request your data export at
-      <a class="underline" href={EXPORT_URL} target="_blank" rel="noreferrer"
-        >membership.ouraring.com/data-export</a
-      >. When the export is ready, download the ZIP file and select it here. To add newer data,
+      <a class="underline" href={EXPORT_URL} target="_blank" rel="noreferrer">
+        membership.ouraring.com/data-export
+      </a>. When the export is ready, download the ZIP file and select it here. To add newer data,
       import a new export.
     </CardDescription>
   </CardHeader>
   <CardContent class="space-y-4">
+    <p class="rounded-lg border p-4 text-sm">
+      The import also adds your heart rate and your steps. If another source sent them for the same
+      days, Nocturne keeps both, and each day shows one source.
+    </p>
     <form
       class="flex flex-wrap items-end gap-3"
       enctype="multipart/form-data"

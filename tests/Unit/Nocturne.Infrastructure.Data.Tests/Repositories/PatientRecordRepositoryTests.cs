@@ -1,3 +1,4 @@
+using Nocturne.Core.Models;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.Core.Contracts.Events;
@@ -31,6 +32,28 @@ public class PatientRecordRepositoryTests : IDisposable
         _context.Dispose();
         _db.Dispose();
         GC.SuppressFinalize(this);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-5)]
+    public async Task ACarbAbsorptionRateOfZeroOrLess_IsRefusedAndStoresNothing(int rate)
+    {
+        var act = () => _repo.SetCarbAbsorptionRateAsync(rate);
+
+        await act.Should().ThrowAsync<InputRefusedException>().WithMessage("Carbs absorbed per hour needs a value above zero.");
+        _context.PatientRecords.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData((DiabetesPopulation)2)]
+    [InlineData((DiabetesPopulation)99)]
+    public async Task ATargetGroupAPersonCannotChoose_IsRefusedAndStoresNothing(DiabetesPopulation group)
+    {
+        var act = () => _repo.SetTargetGroupAsync(group);
+
+        await act.Should().ThrowAsync<InputRefusedException>().WithMessage("The target group is not one a person can choose.");
+        _context.PatientRecords.Should().BeEmpty();
     }
 
     [Fact]

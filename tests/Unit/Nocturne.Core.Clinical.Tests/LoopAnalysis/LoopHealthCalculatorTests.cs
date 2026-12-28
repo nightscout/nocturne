@@ -1,6 +1,8 @@
 using Nocturne.Core.Clinical.LoopAnalysis;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.LoopAnalysis;
 using Nocturne.Core.Models.V4;
+using Nocturne.Tests.Shared.Infrastructure;
 
 namespace Nocturne.Core.Clinical.Tests.LoopAnalysis;
 
@@ -17,7 +19,7 @@ public class LoopHealthCalculatorTests
     private static LoopHealthRange Calculate(
         long from,
         long to,
-        IEnumerable<ApsLoopCycle>? cycles = null,
+        IEnumerable<ApsSuggestedLoopCycle>? cycles = null,
         IEnumerable<DeliveredBasalSegment>? delivered = null,
         IEnumerable<InsulinDose>? doses = null,
         IntervalSet? recorded = null,
@@ -45,7 +47,7 @@ public class LoopHealthCalculatorTests
         return LoopHealthCalculator.Calculate(inputs, mask, from, to);
     }
 
-    private static ApsLoopCycle Cycle(
+    private static ApsSuggestedLoopCycle Cycle(
         long mills,
         AidAlgorithm algorithm = AidAlgorithm.Trio,
         bool enacted = true,
@@ -56,9 +58,11 @@ public class LoopHealthCalculatorTests
         double? sensitivity = null,
         bool? suggestedChange = true,
         Guid? id = null,
-        bool? closedLoop = null) => new()
+        bool? closedLoop = null,
+        Guid[]? otherUploads = null) => new()
         {
             Id = id ?? Guid.NewGuid(),
+            OtherUploads = otherUploads ?? [],
             Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(mills).UtcDateTime,
             AidAlgorithm = algorithm,
             Enacted = enacted,
@@ -81,14 +85,14 @@ public class LoopHealthCalculatorTests
             ApsSnapshotId = setter,
         };
 
-    private static IEnumerable<ApsLoopCycle> EveryFiveMinutes(long from, long to, Func<long, ApsLoopCycle> cycle)
+    private static IEnumerable<ApsSuggestedLoopCycle> EveryFiveMinutes(long from, long to, Func<long, ApsSuggestedLoopCycle> cycle)
     {
         for (var t = from; t < to; t += 5 * Minute)
             yield return cycle(t);
     }
 
     /// <summary>The algorithm temp each enacting cycle set, recorded when it ran, until the next one did.</summary>
-    private static List<DeliveredBasalSegment> TempsSetBy(IReadOnlyList<ApsLoopCycle> cycles, long to)
+    private static List<DeliveredBasalSegment> TempsSetBy(IReadOnlyList<ApsSuggestedLoopCycle> cycles, long to)
     {
         var setters = cycles.Where(c => c.Enacted && c.EnactedRate is not null).ToList();
         return [.. setters.Select((c, i) => new DeliveredBasalSegment(
@@ -104,13 +108,14 @@ public class LoopHealthCalculatorTests
     [InlineData("COB: 0, Dev: 25, BGI: -1.5, ISF: 45, CR: 9, minPredBG 128, minGuardBG 118, IOBpredBG 140; Eventual BG 156 >= 100, insulinReq 0.62. adj. req. rate: 3.24 to maxSafeBasal: 2.8, temp 1.2 < 2.8U/hr. ", true, false, null)]
     [InlineData("COB: 0, Dev: 40, BGI: -0.8, ISF: 45, CR: 9, Target: 100; Eventual BG 210 >= 100, IOB 3.21 > max_iob 3; setting current basal of 0.9 as temp. ", false, true, 3.0)]
     [InlineData("COB: 0, Dev: 31, BGI: -1,2, ISF: 2,5, CR: 9, Target: 5,6, minPredBG 7,1; Eventual BG 9,4 >= 5,6, max_iob 3.5, insulinReq 0,8; maxBolus 1,2. adj. req. rate: 3,2 to maxSafeBasal: 2,4, ", true, true, 3.5)]
+    [InlineData("Eventual BG 9,4 >= 5,6, max_iob 3,5, insulinReq 0,8. ", false, true, 3.5)]
     [InlineData("COB: 0, Dev: 31, BGI: -1.2, ISF: 45, CR: 9, Target: 100; Eventual BG 170 >= 100, max_iob 2,  insulinReq 0.5; maxBolus 1; setting 30m low temp of 0.4U/h. ", false, true, 2.0)]
     [InlineData("Autosens/Dynamic Limit: 1.2 (1.05), AF: 1, SMB Ratio: 0.5; Eventual BG 180 >= 100, insulinReq 0.9. Microbolusing 0.4U. adj. req. rate: 3.1 to maxSafeBasal: 2.6, temp 1.2 < 2.6U/hr. ", true, false, null)]
     [InlineData("Autosens/Dynamic Limit: 1.2 (1.05), AF: 1, SMB Ratio: 0.5; Eventual BG 120 >= 100, temp 1.2 >~ req 1.15U/hr. ", false, false, null)]
     public void OrefReason_ReadsTheLimitsEachSystemNames(string reason, bool capped, bool atMaxIob, double? maxIob)
     {
         OrefReason.Parse(reason).Should().Be(new OrefReason(capped, atMaxIob, maxIob));
-        ApsLoopCycle.NamesALimit(reason).Should().Be(capped || atMaxIob, "the repository keeps a reason only where the parser finds a limit in it");
+        ApsSuggestedLoopCycle.NamesALimit(reason).Should().Be(capped || atMaxIob, "the repository keeps a reason only where the parser finds a limit in it");
     }
 
     [Fact]
@@ -118,7 +123,7 @@ public class LoopHealthCalculatorTests
     {
         var from = Day0;
         var to = Day0 + 2 * Hour;
-        List<ApsLoopCycle> cycles =
+        List<ApsSuggestedLoopCycle> cycles =
         [
             .. EveryFiveMinutes(from, from + Hour, t => Cycle(t, rate: 4.0, hasReason: false)),
             .. EveryFiveMinutes(from + Hour, to, t => Cycle(t, AidAlgorithm.Loop, rate: 4.0)),
@@ -138,7 +143,7 @@ public class LoopHealthCalculatorTests
         // Enact at the cap, hold for half an hour, enact below it, hold again.
         var from = Day0;
         var to = Day0 + Hour;
-        List<ApsLoopCycle> cycles = [.. EveryFiveMinutes(from, to, t => (t - from) switch
+        List<ApsSuggestedLoopCycle> cycles = [.. EveryFiveMinutes(from, to, t => (t - from) switch
         {
             0 => Cycle(t, rate: 2.4, limitReason: Capped),
             30 * Minute => Cycle(t, rate: 1.0),
@@ -167,8 +172,8 @@ public class LoopHealthCalculatorTests
 
     [Theory]
     [InlineData(2.43, true)]
-    [InlineData(2.4498, false)]
-    [InlineData(2.45, false)]
+    [InlineData(2.45, true)]
+    [InlineData(2.46, false)]
     public void AnEnactedRateIsTheDeliveredOne_OnlyWithinTheTolerance_TheOriginCorroboratorUses(double enacted, bool setter)
     {
         var from = Day0;
@@ -177,7 +182,7 @@ public class LoopHealthCalculatorTests
             [Cycle(from, rate: enacted, limitReason: Capped)],
             [new(from, to, 2.40, BasalDeliveryOrigin.Algorithm)]);
 
-        TempBasalOriginProvenance.SameRate(enacted, 2.40).Should().Be(setter);
+        PumpStep.Same(enacted, 2.40).Should().Be(setter);
         result.MaxBasal!.CapKnown.Percent.Should().Be(setter ? 100 : 0);
     }
 
@@ -230,12 +235,25 @@ public class LoopHealthCalculatorTests
         result.MaxBasal.AtCap.Percent.Should().Be(SlotSummary.Round(150.0 / 56));
     }
 
+    /// <summary>The cycle at the delivered rate was at its cap; the nearer one, a pump step lower, was not.</summary>
+    [Fact]
+    public void ATempRecordedAfterACycleAStepAway_IsJudgedByTheCycleAtItsRate()
+    {
+        var from = Day0;
+        var to = Day0 + Hour;
+        var result = Calculate(from, to,
+            [Cycle(from, rate: 2.45, limitReason: Capped), Cycle(from + 5 * Minute, rate: 2.40, limitReason: "COB: 0")],
+            [new(from + 4 * Minute, to, 2.45, BasalDeliveryOrigin.Algorithm)]);
+
+        result.MaxBasal!.AtCap.Percent.Should().Be(100);
+    }
+
     [Fact]
     public void ATempWhoseSetterIsMissing_IsNotJudgedByAnOlderCycleAtTheSameRate()
     {
         var from = Day0;
         var to = Day0 + Hour;
-        List<ApsLoopCycle> cycles = [Cycle(from - 90 * Minute, rate: 2.4), .. EveryFiveMinutes(from - 85 * Minute, to, t =>
+        List<ApsSuggestedLoopCycle> cycles = [Cycle(from - 90 * Minute, rate: 2.4), .. EveryFiveMinutes(from - 85 * Minute, to, t =>
             Cycle(t, enacted: false, suggestedChange: false, limitReason: Capped))];
         var result = Calculate(from, to, cycles, [new(from, to, 2.4, BasalDeliveryOrigin.Algorithm)]);
 
@@ -253,7 +271,9 @@ public class LoopHealthCalculatorTests
         {
             StartTimestamp = DateTimeOffset.FromUnixTimeMilliseconds(start).UtcDateTime,
             EndTimestamp = DateTimeOffset.FromUnixTimeMilliseconds(end).UtcDateTime,
-            Rate = rate, Origin = TempBasalOrigin.Algorithm, Device = "pump",
+            Rate = rate,
+            Origin = TempBasalOrigin.Algorithm,
+            Device = "pump",
         };
         var (clipped, evidence) = NetInsulinAboveSchedule.ClipTempBasals(
             [Temp(from, from + 30 * Minute, 2.4), Temp(from + 30 * Minute, to, 1.0)], PumpSuspensions.None, to);
@@ -287,10 +307,10 @@ public class LoopHealthCalculatorTests
         // The nearest cycle with the rate cut it to maxSafeBasal; the snapshot the temp names did not.
         var from = Day0;
         var to = Day0 + Hour;
-        var named = Guid.NewGuid();
+        var (named, otherUpload) = (Guid.NewGuid(), Guid.NewGuid());
         var cycles = new[]
         {
-            Cycle(from - 4 * Minute, rate: 2.4, limitReason: "temp 1.2 < 2.4U/hr.", id: named),
+            Cycle(from - 4 * Minute, rate: 2.4, limitReason: "temp 1.2 < 2.4U/hr.", id: named, otherUploads: [otherUpload]),
             Cycle(from, rate: 2.4, limitReason: Capped),
         };
         LoopHealthMaxBasal MaxBasal(Guid? setter) => Calculate(from, to, cycles,
@@ -299,6 +319,7 @@ public class LoopHealthCalculatorTests
 
         MaxBasal(null).AtCap.Percent.Should().Be(100, "without a recorded setter the nearest cycle is taken");
         MaxBasal(named).AtCap.Percent.Should().Be(0);
+        MaxBasal(otherUpload).AtCap.Percent.Should().Be(0, "the temp can name any upload of the run");
         MaxBasal(named).CapKnown.Percent.Should().Be(100);
         MaxBasal(Guid.NewGuid()).AtCap.Percent.Should().Be(100, "a setter outside the cycles read falls back to the window");
     }
@@ -380,7 +401,7 @@ public class LoopHealthCalculatorTests
         var from = Day0;
         var to = Day0 + Hour;
         var maximum = StepTimeline<double>.LatestStartedWins([new Step<double>(Day0 - Hour, to, 2.0)]);
-        List<ApsLoopCycle> cycles = [.. EveryFiveMinutes(from, to, t =>
+        List<ApsSuggestedLoopCycle> cycles = [.. EveryFiveMinutes(from, to, t =>
             Cycle(t, AidAlgorithm.Loop, rate: t < from + 30 * Minute ? 1.98 : t < from + 45 * Minute ? 1.97 : 1.0))];
         var result = Calculate(from, to, cycles, TempsSetBy(cycles, to), loopMaximum: maximum);
 
@@ -538,6 +559,20 @@ public class LoopHealthCalculatorTests
         result.ZeroDelivery.AlgorithmZeroTemp.Hours[0].Percent.Should().Be(100);
         result.ZeroDelivery.Suspended.Hours[2].Percent.Should().Be(100);
         result.ZeroDelivery.Suspended.Hours[5].Percent.Should().BeNull("delivery is unknown there");
+    }
+
+    [Fact]
+    public void AnExtendedBolusDeliveredAsATempBasal_IsPumpActivityAndNoZeroTemp()
+    {
+        var from = Day0;
+        var result = Calculate(from, from + 4 * Hour, delivered:
+        [
+            new(from, from + Hour, 2.0, BasalDeliveryOrigin.ExtendedBolus),
+            new(from + Hour, from + 4 * Hour, 1.0, BasalDeliveryOrigin.Inferred),
+        ]);
+
+        result.Activity.Pump!.Percent.Should().Be(25);
+        result.ZeroDelivery!.ManualZeroTemp.Percent.Should().Be(0);
     }
 
     [Fact]
@@ -772,18 +807,9 @@ public class LoopHealthCalculatorTests
     [Fact]
     public void DayDates_AreGregorian_WhateverTheProcessCulture()
     {
-        var culture = System.Globalization.CultureInfo.CurrentCulture;
-        try
-        {
-            System.Globalization.CultureInfo.CurrentCulture = new System.Globalization.CultureInfo("th-TH");
-
-            Calculate(Day0, Day0 + 24 * Hour, cycles: EveryFiveMinutes(Day0, Day0 + 24 * Hour, t => Cycle(t)))
-                .Days.Select(d => d.Date).Should().Equal("2024-06-10");
-        }
-        finally
-        {
-            System.Globalization.CultureInfo.CurrentCulture = culture;
-        }
+        using var _ = new CultureScope("th-TH");
+        Calculate(Day0, Day0 + 24 * Hour, cycles: EveryFiveMinutes(Day0, Day0 + 24 * Hour, t => Cycle(t)))
+            .Days.Select(d => d.Date).Should().Equal("2024-06-10");
     }
 
     [Fact]

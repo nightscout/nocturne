@@ -1,10 +1,12 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
+using Nocturne.API.Services.Audit;
 using Nocturne.API.Services.ConnectorPublishing;
 using Nocturne.API.Tests.Services.Treatments;
 using Nocturne.API.Tests.Services.V4;
 using Nocturne.API.Services.V4;
 using Nocturne.API.Tests.TestDoubles;
+using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Devices;
@@ -40,7 +42,7 @@ public class RecentTreatmentRepublishTests : IDisposable
     private readonly NocturneDbContext _context;
     private readonly PublishSkipTally _tally = new();
     private readonly Mock<IDataEventSink<Treatment>> _events = new();
-    private readonly TreatmentPublisher _publisher;
+    private readonly ITreatmentPublisher _publisher;
     private CarbIntakeRepository _carbIntakes = null!;
     private StateSpanRepository _stateSpans = null!;
     private Nocturne.Core.Contracts.Treatments.ITreatmentService _treatments = null!;
@@ -49,7 +51,7 @@ public class RecentTreatmentRepublishTests : IDisposable
     {
         _db = TestDbContextFactory.CreateSqliteWithTenant(TenantId);
         _context = _db.CreateContext();
-        _publisher = NewPublisher();
+        _publisher = ConnectorStoreFailures<ITreatmentPublisher>.Over(NewPublisher());
     }
 
     public void Dispose()
@@ -108,6 +110,32 @@ public class RecentTreatmentRepublishTests : IDisposable
         (await StoredCarbsAsync()).Should().Be(50, "the source changed the record, so the source wins");
         (await PublishAsync(50)).Should().Be(0);
     }
+
+    [Fact]
+    public async Task A_change_at_the_source_of_only_a_kept_field_is_applied()
+    {
+        await CrawlAsync(35);
+
+        (await PublishAsync(35, madeUp: 1)).Should().Be(1);
+
+        (await StoredMadeUpAsync()).Should().Contain("\"madeUp\":1");
+        (await PublishAsync(35, madeUp: 1)).Should().Be(0);
+    }
+
+    /// <summary>A row stamped before kept fields counted says nothing of them, so what was edited here is not written over.</summary>
+    [Fact]
+    public async Task A_kept_field_on_a_row_stamped_before_they_counted_is_no_change()
+    {
+        await CrawlAsync(35);
+        await _context.CarbIntakes.ExecuteUpdateAsync(u => u.SetProperty(
+            c => c.UpstreamFingerprint, KeptFieldsFingerprint.Without(TreatmentDecomposer.UpstreamFingerprint(Treatment(35)))));
+
+        (await PublishAsync(35, madeUp: 1)).Should().Be(0);
+        (await PublishAsync(50, madeUp: 1)).Should().Be(1);
+    }
+
+    private async Task<string?> StoredMadeUpAsync() =>
+        (await _context.CarbIntakes.AsNoTracking().SingleAsync(c => c.LegacyId == "t-1")).AdditionalPropertiesJson;
 
     /// <summary>
     /// The uploader's restatement reaches the source too, so the copy the source serves next is the record as
@@ -182,9 +210,9 @@ public class RecentTreatmentRepublishTests : IDisposable
     public async Task A_live_pull_of_another_uploaders_record_is_announced_as_a_pull_and_so_is_the_next()
     {
         await _treatments.CreateTreatmentsAsync([UploadedBy("aaps-uploader", 35)], WriteOrigin.Backfill);
-        var announced = new List<Treatment>();
+        var announced = new List<(string? Source, bool Pulled)>();
         _events.Setup(e => e.OnUpdatedAsync(It.IsAny<Treatment>(), It.IsAny<CancellationToken>()))
-            .Callback<Treatment, CancellationToken>((t, _) => announced.Add(t))
+            .Callback<Treatment, CancellationToken>((t, _) => announced.Add((t.DataSource, NightscoutPull.IsUnderWay)))
             .Returns(Task.CompletedTask);
 
         await CrawlAsync(50);
@@ -195,11 +223,7 @@ public class RecentTreatmentRepublishTests : IDisposable
         await CrawlAsync(60);
 
         (await StoredCarbsAsync()).Should().Be(60, "the row was never sent to Nightscout, so its copy is no echo");
-        announced.Should().HaveCount(2).And.AllSatisfy(t =>
-        {
-            t.PulledFromNightscout.Should().BeTrue();
-            t.DataSource.Should().Be("aaps-uploader");
-        });
+        announced.Should().Equal(("aaps-uploader", true), ("aaps-uploader", true));
         _events.Verify(e => e.OnCreatedAsync(It.IsAny<IReadOnlyList<Treatment>>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
@@ -249,6 +273,19 @@ public class RecentTreatmentRepublishTests : IDisposable
         written.Should().Be(1);
         (await ServedAsync()).Duration.Should().Be(30);
         (await StoredSpanAsync()).EndTimestamp.Should().Be(At.AddMinutes(30));
+    }
+
+    [Fact]
+    public async Task A_loop_suspension_a_resume_shortened_is_served_with_its_new_duration()
+    {
+        await CrawlAsync(LoopSuspension(120));
+
+        var written = await PublishAsync(LoopSuspension(20));
+
+        written.Should().Be(1);
+        (await ServedAsync()).Duration.Should().Be(20);
+        (await StoredSpanAsync()).EndTimestamp.Should().Be(At.AddMinutes(20));
+        (await PublishAsync(LoopSuspension(20))).Should().Be(0);
     }
 
     [Fact]
@@ -311,11 +348,17 @@ public class RecentTreatmentRepublishTests : IDisposable
         await _publisher.PublishTreatmentsAsync([Override(60)], Source, WriteOrigin.Backfill);
         (await StoredSpanAsync()).WrittenLive.Should().BeFalse();
 
+        var pulled = false;
+        _events.Setup(e => e.OnUpdatedAsync(It.IsAny<Treatment>(), It.IsAny<CancellationToken>()))
+            .Callback(() => pulled = NightscoutPull.IsUnderWay)
+            .Returns(Task.CompletedTask);
+
         (await _publisher.PublishRecentTreatmentsAsync([Override(30)], Source, WriteOrigin.Live)).Should().Be(1);
 
+        pulled.Should().BeTrue();
         (await StoredSpanAsync()).WrittenLive.Should().BeFalse("write-back sends no pulled treatment");
         _events.Verify(e => e.OnUpdatedAsync(
-            It.Is<Treatment>(t => t.LegacyId == "ov-1" && t.Duration == 30 && t.PulledFromNightscout && t.DataSource == Source), It.IsAny<CancellationToken>()), Times.Once);
+            It.Is<Treatment>(t => t.LegacyId == "ov-1" && t.Duration == 30 && t.DataSource == Source), It.IsAny<CancellationToken>()), Times.Once);
         _events.Verify(e => e.OnCreatedAsync(It.IsAny<IReadOnlyList<Treatment>>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
@@ -501,6 +544,12 @@ public class RecentTreatmentRepublishTests : IDisposable
         return treatment;
     }
 
+    private static Treatment LoopSuspension(double duration) => new()
+    {
+        Id = "ov-1", EventType = "OpenAPS Offline", Duration = duration, Reason = "OTHER",
+        Created_at = "2026-03-01T12:00:00.000Z", DataSource = Source,
+    };
+
     private static Treatment TemporaryTarget(double duration) => new()
     {
         Id = "ov-1", EventType = "Temporary Target", Duration = duration, TargetTop = 140, TargetBottom = 140,
@@ -534,6 +583,13 @@ public class RecentTreatmentRepublishTests : IDisposable
 
     private Task<int?> PublishAsync(double carbs) => PublishAsync(Treatment(carbs));
 
+    private Task<int?> PublishAsync(double carbs, int madeUp)
+    {
+        var treatment = Treatment(carbs);
+        treatment.AdditionalProperties = new() { ["madeUp"] = madeUp };
+        return PublishAsync(treatment);
+    }
+
     private Task<int?> PublishAsync(Treatment treatment) =>
         _publisher.PublishRecentTreatmentsAsync([treatment], Source, WriteOrigin.Live);
 
@@ -551,7 +607,7 @@ public class RecentTreatmentRepublishTests : IDisposable
     private TreatmentPublisher NewPublisher()
     {
         var ctxFactory = new TestNocturneDbContextFactory(_context);
-        var audit = new TestAuditActor();
+        var audit = new AuditContext();
         var dedup = Mock.Of<IDuplicateLinker>();
         var bolus = new BolusRepository(ctxFactory, dedup, audit, NullLogger<BolusRepository>.Instance);
         var carbs = _carbIntakes = new CarbIntakeRepository(ctxFactory, dedup, audit, NullLogger<CarbIntakeRepository>.Instance);
@@ -585,6 +641,7 @@ public class RecentTreatmentRepublishTests : IDisposable
             Mock.Of<IPatientInsulinRepository>(),
             Mock.Of<IBasalRateResolver>(),
             Mock.Of<IPatientDeviceStamper>(),
+            TestAuditHorizon.NeverPurged(),
             audit,
             _tally,
             new SettableTenantAccessor(),

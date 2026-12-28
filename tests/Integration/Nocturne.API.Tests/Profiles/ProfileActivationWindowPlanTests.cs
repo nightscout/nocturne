@@ -63,7 +63,8 @@ public sealed class ProfileActivationWindowPlanTests(ProfileActivationWindowPlan
         new Mock<IBolusCalculationRepository>(MockBehavior.Strict).Object,
         new ProfileActivationRepository(
             new TestNocturneDbContextFactory(ctx), new TestAuditActor(),
-            NullLogger<ProfileActivationRepository>.Instance));
+            NullLogger<ProfileActivationRepository>.Instance),
+        new Mock<ISitePlacementRepository>(MockBehavior.Strict).Object);
 }
 
 /// <summary>

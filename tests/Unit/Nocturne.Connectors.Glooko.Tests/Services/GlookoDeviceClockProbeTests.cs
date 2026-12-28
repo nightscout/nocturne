@@ -19,6 +19,7 @@ using Nocturne.Core.Models.Timezones;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Outbound;
 using Nocturne.Tests.Shared.Connectors;
+using Nocturne.Tests.Shared.Logging;
 using Xunit;
 
 namespace Nocturne.Connectors.Glooko.Tests.Services;
@@ -62,8 +63,8 @@ public class GlookoDeviceClockProbeTests
 
         result.Success.Should().BeFalse();
         result.Errors.Should().Contain(reason);
-        rig.Logger.Invocations.Select(i => i.Arguments[2]!.ToString())
-            .Should().Contain(m => m!.Contains("A Glooko request was not sent"));
+        rig.Logger.Invocations.Select(i => LoggedState.Text(i.Arguments[2]))
+            .Should().Contain(m => m.Contains("A Glooko request was not sent"));
     }
 
     [Fact]
@@ -128,6 +129,28 @@ public class GlookoDeviceClockProbeTests
 
         rig.Handler.UpdatedAtCursorsOf(BolusesPath).Select(ParseCursor).Should()
             .Contain(Instant.UtcDateTime.AddDays(-IDeviceClockService.RetentionDays));
+    }
+
+    /// <summary>A bulk upload gives its boluses one update time, so only the guid tells the pages apart. The clock is 3 hours ahead.</summary>
+    [Fact]
+    public async Task Probe_WithNoStoredEvidence_ReadsOneUploadOverAllItsPages()
+    {
+        static string Page(string clinical, string guid, bool last) =>
+            $"{{\"normalBoluses\":[{{\"pumpTimestamp\":\"2026-01-10T{clinical}:00.000Z\",\"syncTimestamp\":\"2026-01-10T08:00:00.000Z\",\"insulinDelivered\":4}}],"
+            + $"\"lastPage\":{(last ? "true" : "false")},\"lastUpdatedAt\":\"2026-01-10T08:00:00.000Z\",\"lastGuid\":\"{guid}\"}}";
+        var others = Route(egvs: EgvPage(Instant.UtcDateTime.AddHours(-1)));
+        var rig = new Rig(
+            path => !path.Contains(BolusesPath) ? others(path)
+                : path.Contains("lastGuid=g1") ? Json(Page("07:00", "g2", last: false))
+                : path.Contains("lastGuid=g2") ? Json(Page("03:00", "g3", last: true))
+                : Json(Page("11:00", "g1", last: false)),
+            hasStoredEvidence: false);
+
+        await rig.SyncAsync(ssv2: true);
+
+        rig.RecordedObservations().Should().ContainSingle(o => o.SampleCount == 3 && o.OffsetMinutes == 180);
+        rig.DeviceClock.Verify(s => s.GetObservationsAsync("glooko", It.IsAny<CancellationToken>()), Times.Once,
+            "stored evidence is kept under that id");
     }
 
     private static DateTime ParseCursor(string cursor) =>

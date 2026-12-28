@@ -16,9 +16,9 @@ using Xunit;
 namespace Nocturne.Connectors.Nightscout.Tests.Services.WriteBack;
 
 /// <summary>
-/// What treatment write-back keeps of each treatment upstream accepted: the fingerprint of each
-/// document it went as, which the pull of that document will compare. Nothing is kept for a send upstream refused,
-/// so the record still matches what upstream holds.
+/// What treatment write-back keeps of each treatment it sends: the fingerprint of each document it went as, which
+/// the pull of that document will compare, and for an edit the upstream copy it replaces, kept before the request
+/// and not marked accepted until upstream accepts it.
 /// </summary>
 [Trait("Category", "Unit")]
 public class TreatmentWriteBackSentRecordTests
@@ -44,7 +44,7 @@ public class TreatmentWriteBackSentRecordTests
             WriteBackEnabled = true,
             WriteBackBatchSize = 50,
         });
-        var records = new Mock<IWriteBackSentRecords>();
+        var records = SentRecords.Of<IWriteBackSentRecords>();
         records.Setup(r => r.RecordSentAsync(It.IsAny<IReadOnlyList<WriteBackSentRecord>>(), It.IsAny<CancellationToken>()))
             .Callback((IReadOnlyList<WriteBackSentRecord> sent, CancellationToken _) => _recorded.AddRange(sent))
             .Returns(Task.CompletedTask);
@@ -52,7 +52,7 @@ public class TreatmentWriteBackSentRecordTests
             .Callback((IReadOnlyList<WriteBackSentRecord> sending, CancellationToken _) =>
                 _sending.AddRange(sending.Select(r => (r, _requests))))
             .Returns(Task.CompletedTask);
-        records.Setup(r => r.GetPulledCopyLegacyIdAsync(RecordId, It.IsAny<CancellationToken>())).ReturnsAsync(pulledCopy);
+        records.Setup(r => r.GetHeldCopyKeyAsync(RecordId, It.IsAny<CancellationToken>())).ReturnsAsync(pulledCopy);
         return new NightscoutTreatmentWriteBackSink(
             new HttpClient(new Counting(this) { InnerHandler = upstream }), loader.Object, new NightscoutCircuitBreaker(TimeProvider.System), Mock.Of<ITenantAccessor>(), records.Object,
             NullLogger<NightscoutTreatmentWriteBackSink>.Instance);
@@ -96,9 +96,46 @@ public class TreatmentWriteBackSentRecordTests
         var bolus = upstream.Documents.Single(d => d["insulin"] is not null);
         var carbs = upstream.Documents.Single(d => d["carbs"] is not null);
         _recorded.Should().ContainSingle().Which.Should().BeEquivalentTo(
-            new WriteBackSentRecord(Key, RecordId, [FingerprintOf(bolus), FingerprintOf(carbs)]),
+            new WriteBackSentRecord(Key, RecordId,
+                [KeptFieldsFingerprint.Without(FingerprintOf(bolus)), KeptFieldsFingerprint.Without(FingerprintOf(carbs))]),
             o => o.WithStrictOrdering());
         FingerprintOf(bolus).Should().NotBe(FingerprintOf(carbs));
+    }
+
+    /// <summary>One half of a meal is told apart from the other by its row, not by the id they share.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ASend_IsKeptOnTheRowsItCarried(bool half)
+    {
+        var upstream = new PreBolusSplittingNightscout();
+        var sent = Meal(preBolus: null);
+        sent.CarriedRows = [RecordId];
+        sent.IsHalfOfItsId = half;
+
+        await Sink(upstream).OnCreatedAsync([sent]);
+
+        var held = FingerprintOf(upstream.Documents.Single());
+        _recorded.Should().ContainSingle().Which.Should().BeEquivalentTo(
+            new WriteBackSentRecord(half ? null : Key, RecordId, half ? [held, WriteBackFingerprint.UnsentHalf] : [held]) { Rows = [RecordId] });
+    }
+
+    /// <summary>An edit of a record that keeps no fields takes those of the document it replaces, which its stamp cannot name.</summary>
+    [Theory]
+    [InlineData(false, false, true)]
+    [InlineData(true, true, true)]
+    [InlineData(true, false, false)]
+    public async Task AStampNamesTheKeptFields_WhereTheDocumentIsSentAsItIs(bool edit, bool keeps, bool named)
+    {
+        var upstream = new PreBolusSplittingNightscout();
+        var meal = Meal(preBolus: null);
+        meal.KeepsUploadedRest = keeps;
+        meal.AdditionalProperties = new() { ["madeUp"] = 1 };
+
+        await (edit ? Sink(upstream).OnUpdatedAsync(meal) : Sink(upstream).OnCreatedAsync([meal]));
+
+        var held = FingerprintOf(upstream.Documents.Single());
+        _recorded.Should().ContainSingle().Which.Documents.Should().Equal(named ? held : KeptFieldsFingerprint.Without(held));
     }
 
     [Fact]
@@ -145,6 +182,84 @@ public class TreatmentWriteBackSentRecordTests
         edited.LegacyId.Should().Be(Key, "the announced treatment is not changed");
     }
 
+    private static string FingerprintOfServed(PreBolusSplittingNightscout upstream) =>
+        FingerprintOf(JsonNode.Parse(upstream.Served())!.AsArray().Single()!.AsObject());
+
+    [Fact]
+    public async Task AFirstEditOfATreatmentSentBefore_KeepsTheDocumentItReplaced()
+    {
+        var upstream = new PreBolusSplittingNightscout();
+        var sink = Sink(upstream);
+        await sink.OnCreatedAsync([Meal(preBolus: null)]);
+        var held = FingerprintOfServed(upstream);
+        _recorded.Clear();
+        var edited = Meal(preBolus: null);
+        edited.Notes = "dinner";
+
+        await sink.OnUpdatedAsync(edited);
+
+        _recorded.Should().ContainSingle().Which.Replaced.Should().Be(held);
+    }
+
+    [Fact]
+    public async Task AFirstEditOfATreatmentUpstreamHoldsUnderItsId_KeepsTheDocumentItReplaced()
+    {
+        var upstream = new PreBolusSplittingNightscout();
+        upstream.Post(new JsonArray(new JsonObject
+        {
+            ["_id"] = Key,
+            ["eventType"] = "Meal Bolus",
+            ["created_at"] = At,
+            ["insulin"] = 2.0,
+            ["carbs"] = 30.0,
+            ["notes"] = "from the phone",
+        }));
+        var held = FingerprintOfServed(upstream);
+
+        await Sink(upstream).OnUpdatedAsync(Meal(preBolus: null));
+
+        _recorded.Should().ContainSingle().Which.Replaced.Should().Be(held);
+    }
+
+    [Fact]
+    public async Task AFirstEditOfAMealUpstreamHoldsAsItsBolusAndItsCarbs_KeepsBothDocumentsItReplaced()
+    {
+        var upstream = new PreBolusSplittingNightscout();
+        var sink = Sink(upstream);
+        await sink.OnCreatedAsync([Meal(preBolus: 15)]);
+        var held = JsonNode.Parse(upstream.Served())!.AsArray().Select(d => FingerprintOf(d!.AsObject())).ToList();
+        _recorded.Clear();
+        _sending.Clear();
+        var edited = Meal(preBolus: 15);
+        edited.Notes = "dinner";
+
+        await sink.OnUpdatedAsync(edited);
+
+        held.Should().HaveCount(2).And.OnlyHaveUniqueItems();
+        WriteBackFingerprint.Sends(_recorded.Single().Replaced!).Single().Should().BeEquivalentTo(held);
+        WriteBackFingerprint.Sends(_sending.Last().Record.Replaced!).Single().Should().BeEquivalentTo(held);
+    }
+
+    /// <summary>Both halves of a split edit can resolve to the one document upstream holds, which it replaces once.</summary>
+    [Fact]
+    public async Task ASplitEditWhoseHalvesResolveToOneDocument_KeepsThatDocumentOnce()
+    {
+        var held = new JsonObject
+        {
+            ["_id"] = Key,
+            ["identifier"] = Key,
+            ["eventType"] = "Meal Bolus",
+            ["created_at"] = At,
+            ["insulin"] = 2.0,
+            ["carbs"] = 30.0,
+        };
+
+        await Sink(new HoldingOne(held)).OnUpdatedAsync(Meal(preBolus: 15));
+
+        WriteBackFingerprint.Sends(_recorded.Single().Replaced!).Should().ContainSingle()
+            .Which.Should().Equal(FingerprintOf(held));
+    }
+
     [Fact]
     public async Task AnEditWithWriteBackOff_LooksUpNothing()
     {
@@ -168,6 +283,16 @@ public class TreatmentWriteBackSentRecordTests
             test._requests++;
             return base.SendAsync(request, cancellationToken);
         }
+    }
+
+    /// <summary>Answers every read with the one document it holds, and accepts every write.</summary>
+    private sealed class HoldingOne(JsonObject held) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(request.Method == HttpMethod.Get ? new JsonArray(held.DeepClone()).ToJsonString() : "[]"),
+            });
     }
 
     private sealed class Refusing : HttpMessageHandler

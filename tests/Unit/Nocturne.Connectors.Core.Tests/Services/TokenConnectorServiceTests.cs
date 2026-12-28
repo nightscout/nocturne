@@ -1,3 +1,4 @@
+using System.Net;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
@@ -126,6 +127,274 @@ public class TokenConnectorServiceTests
     }
 
     [Fact]
+    public async Task Reauthenticate_AfterARefusedSignIn_DoesNotSendTheCredentialsAgain()
+    {
+        var provider = new ScriptedTokenProvider(
+            refuse: true, tokens: ["old-token", null, "never-asked-for"], ConnectorSyncReason.SignInCredentialsRefused);
+        var service = new ProbeService(provider);
+        await service.RunAsync();
+
+        (await service.Session!.ReauthenticateAsync()).Should().BeFalse();
+        (await service.Session!.ReauthenticateAsync()).Should().BeFalse();
+
+        provider.Acquired.Should().Be(2, "the run's next request meets the same refusal");
+        service.Failed().Reason.Should().Be(ConnectorSyncReason.SignInCredentialsRefused);
+    }
+
+    [Fact]
+    public async Task Reauthenticate_FromTwoRequestsAtOnce_SendsRefusedCredentialsOnce()
+    {
+        var answer = new TaskCompletionSource();
+        var provider = new ScriptedTokenProvider(
+            refuse: true, tokens: ["old-token", null, null], ConnectorSyncReason.SignInCredentialsRefused);
+        var service = new ProbeService(provider);
+        await service.RunAsync();
+        provider.Answers = answer.Task;
+
+        var both = Task.WhenAll(service.Session!.ReauthenticateAsync(), service.Session!.ReauthenticateAsync());
+        answer.SetResult();
+
+        (await both).Should().Equal(false, false);
+        provider.Acquired.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task Reauthenticate_AfterASignInTheSourceDidNotJudge_SignsInAgain()
+    {
+        var provider = new ScriptedTokenProvider(refuse: false, tokens: ["old-token", null, "new-token"]);
+        var service = new ProbeService(provider);
+        await service.RunAsync();
+
+        (await service.Session!.ReauthenticateAsync()).Should().BeFalse();
+        (await service.Session!.ReauthenticateAsync()).Should().BeTrue();
+
+        service.Session.Token.Should().Be("new-token");
+    }
+
+    [Fact]
+    public async Task Requests_RefusedOnTheNewSessionToo_SignInOnceForTheWholeRun()
+    {
+        var (service, provider) = await SignedInAsync();
+
+        for (var request = 0; request < 3; request++)
+            (await service.AskAsync(_ => throw Refusal())).Should().BeNull();
+
+        provider.Acquired.Should().Be(2, "one sign-in starts the run, and one replaces the session that was refused");
+        service.WhyFailed.Should().Be(ConnectorSyncReason.AccessRefused, "the sign-in worked");
+    }
+
+    [Fact]
+    public async Task Requests_OfASessionThatWorkedAndEnded_SignInNoMoreOnceTheNewOneIsRefused()
+    {
+        var (service, provider) = await SignedInAsync();
+        await service.AskAsync(token => token);
+
+        for (var request = 0; request < 3; request++)
+            await service.AskAsync(_ => throw Refusal());
+
+        provider.Acquired.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task Requests_RefusedOnTheNewSessionWhileAnotherIsAnsweredOnIt_SignInNoMore()
+    {
+        var (service, provider) = await SignedInAsync();
+        var answered = new TaskCompletionSource();
+        var refused = service.AskAsync(async token =>
+        {
+            if (token == "token-2")
+                await answered.Task;
+            throw Refusal();
+        });
+        await service.AskAsync(token => token);
+        answered.SetResult();
+        await refused;
+
+        await service.AskAsync(_ => throw Refusal());
+
+        provider.Acquired.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task Requests_RefusedLateOnASessionThatWasReplaced_DoNotBlameTheNewOne()
+    {
+        var (service, provider) = await SignedInAsync();
+        var late = new TaskCompletionSource();
+        var newest = new TaskCompletionSource();
+        var old = Ask("token-3", "token-2", late);
+        await service.AskAsync(token => token);
+        var other = Ask("token-3", "token-3", newest);
+
+        late.SetResult();
+        await old;
+        newest.SetResult();
+        (await other).Should().Be("token-3");
+        (await service.AskAsync(token => token == "token-4" ? token : throw Refusal())).Should().Be("token-4");
+
+        provider.Acquired.Should().Be(4);
+
+        Task<string?> Ask(string accepted, string waitsOn, TaskCompletionSource answer) => service.AskAsync(async token =>
+        {
+            if (token == waitsOn)
+                await answer.Task;
+            return token == accepted ? token : throw Refusal();
+        });
+    }
+
+    [Fact]
+    public async Task Requests_RefusedOnTheNewSessionToo_SignInNoMoreAfterOneThatIsAnswered()
+    {
+        var (service, provider) = await SignedInAsync();
+
+        await service.AskAsync(_ => throw Refusal());
+        (await service.AskAsync(token => token)).Should().Be("token-2", "the run still reads what the session may");
+        (await service.AskAsync(_ => throw Refusal())).Should().BeNull();
+
+        provider.Acquired.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task Requests_OfASessionThatEndsAfterTheNewOneWorked_SignInAgain()
+    {
+        var (service, provider) = await SignedInAsync();
+
+        foreach (var alive in new[] { "token-2", "token-3", "token-4" })
+        {
+            (await service.AskAsync(token => token == alive ? token : throw Refusal())).Should().Be(alive);
+            (await service.AskAsync(token => token)).Should().Be(alive);
+        }
+
+        provider.Acquired.Should().Be(4);
+    }
+
+    [Fact]
+    public async Task Requests_WhoseNewSessionMetAnOutageBeforeItWasRefused_SignInNoMore()
+    {
+        var (service, provider) = await SignedInAsync();
+
+        var outage = () => service.AskAsync(token =>
+            throw (token == "token-1" ? Refusal() : new HttpRequestException("down", null, HttpStatusCode.ServiceUnavailable)));
+        await outage.Should().ThrowAsync<HttpRequestException>();
+        (await service.AskAsync(_ => throw Refusal())).Should().BeNull();
+
+        provider.Acquired.Should().Be(2);
+        service.WhyFailed.Should().Be(ConnectorSyncReason.AccessRefused);
+    }
+
+    [Fact]
+    public async Task Requests_AnsweredWithoutASessionToRenew_DoNotShowThatTheNewSessionWorks()
+    {
+        var (service, provider) = await SignedInAsync();
+
+        (await service.Session!.ReauthenticateAsync()).Should().BeTrue();
+        await service.AskAsync(token => token, renews: false);
+        await service.AskAsync(_ => throw Refusal());
+
+        provider.Acquired.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task Requests_RefusedAtOnce_ShareOneNewSession()
+    {
+        var (service, provider) = await SignedInAsync();
+        var signedIn = new TaskCompletionSource();
+        provider.Answers = signedIn.Task;
+
+        var both = Task.WhenAll(Ask(), Ask());
+        signedIn.SetResult();
+
+        (await both).Should().Equal("token-2", "token-2");
+        provider.Acquired.Should().Be(2);
+
+        Task<string?> Ask() => service.AskAsync(token => token != "token-1" ? token : throw Refusal());
+    }
+
+    [Fact]
+    public async Task Requests_RefusedWhileTheNewSessionAlreadyWorks_TakeIt()
+    {
+        var (service, provider) = await SignedInAsync();
+        // Its continuations run inside SetResult, so the first request is done before the second is refused.
+        var bothSent = new TaskCompletionSource();
+        var sent = 0;
+
+        var answers = await Task.WhenAll(Ask(), Ask());
+
+        answers.Should().Equal("token-2", "token-2");
+        provider.Acquired.Should().Be(2);
+
+        Task<string?> Ask() => service.AskAsync(async token =>
+        {
+            if (token != "token-1")
+                return token;
+            if (Interlocked.Increment(ref sent) == 2)
+                bothSent.SetResult();
+            await bothSent.Task;
+            throw Refusal();
+        });
+    }
+
+    [Fact]
+    public async Task Requests_AnsweredLateOnTheOldSession_DoNotShowThatTheNewOneWorks()
+    {
+        var (service, provider) = await SignedInAsync();
+        var late = new TaskCompletionSource();
+        var old = service.AskAsync(async token =>
+        {
+            await late.Task;
+            return token;
+        });
+
+        (await service.Session!.ReauthenticateAsync()).Should().BeTrue();
+        late.SetResult();
+        (await old).Should().Be("token-1");
+        await service.AskAsync(_ => throw Refusal());
+
+        provider.Acquired.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task Requests_RefusedLateOnTheOldSession_AskWithTheNewOneAndDoNotBlameIt()
+    {
+        var (service, provider) = await SignedInAsync();
+        var late = new TaskCompletionSource();
+        var old = service.AskAsync(async token =>
+        {
+            if (token != "token-1")
+                return token;
+            await late.Task;
+            throw Refusal();
+        });
+
+        (await service.Session!.ReauthenticateAsync()).Should().BeTrue();
+        late.SetResult();
+
+        (await old).Should().Be("token-2");
+        provider.Acquired.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task Sync_OfTheNextRun_MaySignInAgain()
+    {
+        var (service, provider) = await SignedInAsync();
+        await service.AskAsync(_ => throw Refusal());
+
+        await service.RunAsync();
+        (await service.AskAsync(token => token == "token-3" ? token : throw Refusal())).Should().Be("token-3");
+
+        provider.Acquired.Should().Be(3);
+    }
+
+    private static HttpRequestException Refusal() => new("refused", null, HttpStatusCode.Unauthorized);
+
+    private static async Task<(ProbeService Service, ScriptedTokenProvider Provider)> SignedInAsync()
+    {
+        var provider = new ScriptedTokenProvider(refuse: false, tokens: ["token-1", "token-2", "token-3", "token-4", "token-5"]);
+        var service = new ProbeService(provider);
+        await service.RunAsync();
+        return (service, provider);
+    }
+
+    [Fact]
     public async Task ScheduledSync_GlucosePointThatCannotBeRead_FailsBeforeThePrepareAndTheSignIn()
     {
         var provider = new ScriptedTokenProvider(refuse: false, tokens: ["token-1"]);
@@ -195,6 +464,17 @@ public class TokenConnectorServiceTests
 
         public Task<SyncResult> RunScheduledAsync() => SyncDataAsync(_config, CancellationToken.None);
 
+        public ConnectorSyncReason WhyFailed => RequestFailure.Reason;
+
+        public Task<string?> AskAsync(Func<string, string> answer) => AskAsync(token => Task.FromResult(answer(token)));
+
+        public Task<string?> AskAsync(Func<string, string> answer, bool renews) =>
+            AskAsync(token => Task.FromResult(answer(token)), renews);
+
+        public Task<string?> AskAsync(Func<string, Task<string>> answer, bool renews = true) =>
+            ExecuteWithRetryAsync<string>(
+                async () => await answer(Session!.Token), renews ? Session!.ReauthenticateAsync : null);
+
         public SyncResult Failed() => AuthenticationFailedResult();
 
         protected override bool NeedsSignIn(SyncRequest request, TestConnectorConfig config) => SignIn;
@@ -220,7 +500,8 @@ public class TokenConnectorServiceTests
     }
 
     /// <summary>Hands out <paramref name="tokens"/> in order, one per acquisition.</summary>
-    private sealed class ScriptedTokenProvider(bool refuse, string?[] tokens)
+    private sealed class ScriptedTokenProvider(
+        bool refuse, string?[] tokens, ConnectorSyncReason refusal = ConnectorSyncReason.SignInReconnectRequired)
         : AuthTokenProviderBase<TestConnectorConfig>(
             new HttpClient(),
             new ConnectorTokenCache(TimeProvider.System),
@@ -233,15 +514,18 @@ public class TokenConnectorServiceTests
 
         protected override string ConnectorName => "Scripted";
 
-        protected override Task<(string? Token, DateTime ExpiresAt, IReadOnlyDictionary<string, string>? Metadata)> AcquireTokenAsync(
+        /// <summary>When the source answers; at once unless a test holds it.</summary>
+        public Task Answers { get; set; } = Task.CompletedTask;
+
+        protected override async Task<(string? Token, DateTime ExpiresAt, IReadOnlyDictionary<string, string>? Metadata)> AcquireTokenAsync(
             TestConnectorConfig config, CancellationToken cancellationToken)
         {
             var token = tokens[Acquired++];
+            await Answers;
             if (token is null && refuse)
-                RecordSignInRefused(ConnectorSyncReason.SignInReconnectRequired);
+                RecordSignInRefused(refusal);
 
-            return Task.FromResult<(string?, DateTime, IReadOnlyDictionary<string, string>?)>(
-                (token, DateTime.UtcNow.AddHours(1), null));
+            return (token, DateTime.UtcNow.AddHours(1), null);
         }
 
     }

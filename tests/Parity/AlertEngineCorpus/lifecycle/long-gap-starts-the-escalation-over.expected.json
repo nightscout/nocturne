@@ -1,0 +1,171 @@
+{
+  "schema_version": 1,
+  "scenario": "long-gap-starts-the-escalation-over",
+  "steps": [
+    {
+      "result": {
+        "rule_id": "00000000-0000-0000-0000-000000000000",
+        "root": true,
+        "transition": "opened",
+        "tracker": {
+          "state": "active",
+          "excursion": 1,
+          "renotify_from": "2026-01-05T12:00:00Z"
+        },
+        "next_change_at": "2026-01-05T12:10:00Z"
+      },
+      "tracker": {
+        "state": "active",
+        "renotify_from": "2026-01-05T12:00:00Z"
+      }
+    },
+    {
+      "result": {
+        "rule_id": "00000000-0000-0000-0000-000000000000",
+        "root": true,
+        "transition": "continues",
+        "tracker": {
+          "state": "active",
+          "excursion": 1,
+          "renotify_count": 1,
+          "renotify_from": "2026-01-05T12:10:00Z"
+        },
+        "renotify": {
+          "type": "renotify",
+          "interval": true,
+          "count": 1,
+          "level": 1
+        },
+        "next_change_at": "2026-01-05T12:20:00Z"
+      },
+      "tracker": {
+        "state": "active",
+        "renotify_count": 1,
+        "renotify_from": "2026-01-05T12:10:00Z"
+      }
+    },
+    {
+      "result": {
+        "rule_id": "00000000-0000-0000-0000-000000000000",
+        "root": true,
+        "transition": "continues",
+        "tracker": {
+          "state": "active",
+          "excursion": 1,
+          "renotify_count": 2,
+          "renotify_from": "2026-01-05T12:20:00Z"
+        },
+        "renotify": {
+          "type": "renotify",
+          "interval": true,
+          "count": 2,
+          "level": 3
+        },
+        "next_change_at": "2026-01-05T12:30:00Z"
+      },
+      "tracker": {
+        "state": "active",
+        "renotify_count": 2,
+        "renotify_from": "2026-01-05T12:20:00Z"
+      }
+    },
+    {
+      "transition": {
+        "type": "acknowledged"
+      },
+      "tracker": {
+        "state": "active",
+        "acknowledged_at": "2026-01-05T12:21:00Z",
+        "renotify_count": 2,
+        "renotify_from": "2026-01-05T12:20:00Z"
+      }
+    },
+    {
+      "result": {
+        "rule_id": "00000000-0000-0000-0000-000000000000",
+        "root": true,
+        "transition": "continues",
+        "tracker": {
+          "state": "active",
+          "excursion": 1,
+          "acknowledged_at": "2026-01-05T12:21:00Z",
+          "renotify_count": 2,
+          "renotify_from": "2026-01-05T12:20:00Z",
+          "watched_until": "2026-01-05T12:25:00Z"
+        },
+        "next_change_at": "2026-01-05T12:37:00Z"
+      },
+      "tracker": {
+        "state": "active",
+        "acknowledged_at": "2026-01-05T12:21:00Z",
+        "renotify_count": 2,
+        "renotify_from": "2026-01-05T12:20:00Z",
+        "watched_until": "2026-01-05T12:25:00Z"
+      }
+    },
+    {
+      "result": {
+        "rule_id": "00000000-0000-0000-0000-000000000000",
+        "root": true,
+        "transition": "continues",
+        "tracker": {
+          "state": "active",
+          "excursion": 1,
+          "renotify_from": "2026-01-05T13:00:00Z"
+        },
+        "acknowledgement_ended": true,
+        "renotify": {
+          "type": "renotify",
+          "after_gap": true
+        },
+        "next_change_at": "2026-01-05T13:10:00Z"
+      },
+      "tracker": {
+        "state": "active",
+        "renotify_from": "2026-01-05T13:00:00Z"
+      }
+    },
+    {
+      "result": {
+        "rule_id": "00000000-0000-0000-0000-000000000000",
+        "root": true,
+        "transition": "continues",
+        "tracker": {
+          "state": "active",
+          "excursion": 1,
+          "renotify_from": "2026-01-05T13:00:00Z"
+        },
+        "next_change_at": "2026-01-05T13:10:00Z"
+      },
+      "tracker": {
+        "state": "active",
+        "renotify_from": "2026-01-05T13:00:00Z"
+      }
+    },
+    {
+      "result": {
+        "rule_id": "00000000-0000-0000-0000-000000000000",
+        "root": true,
+        "transition": "continues",
+        "tracker": {
+          "state": "active",
+          "excursion": 1,
+          "renotify_count": 1,
+          "renotify_from": "2026-01-05T13:10:00Z"
+        },
+        "renotify": {
+          "type": "renotify",
+          "interval": true,
+          "count": 1,
+          "level": 1
+        },
+        "next_change_at": "2026-01-05T13:20:00Z"
+      },
+      "tracker": {
+        "state": "active",
+        "renotify_count": 1,
+        "renotify_from": "2026-01-05T13:10:00Z"
+      }
+    }
+  ]
+}

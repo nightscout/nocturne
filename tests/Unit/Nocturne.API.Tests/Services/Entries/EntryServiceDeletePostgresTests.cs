@@ -6,6 +6,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.API.Controllers.V1;
+using Nocturne.API.Services.Audit;
 using Nocturne.API.Services.Entries;
 using Nocturne.API.Services.Platform;
 using Nocturne.API.Services.V4;
@@ -59,7 +60,7 @@ public class EntryServiceDeletePostgresTests(EntryServiceDeletePostgresTests.Dat
                 interceptors: [new MutationAuditInterceptor()])
             .AttributedTo(_audit);
 
-    private readonly IAuditContext _audit = new TestAuditActor();
+    private readonly IAuditContext _audit = new AuditContext();
 
     private async Task<Setup> CreateAsync()
     {
@@ -74,7 +75,7 @@ public class EntryServiceDeletePostgresTests(EntryServiceDeletePostgresTests.Dat
         var audit = _audit;
         var events = new Mock<IDataEventSink<Entry>>();
         var sensorGlucose = new SensorGlucoseRepository(
-            factory, Mock.Of<IDuplicateLinker>(), audit, NullLogger<SensorGlucoseRepository>.Instance,
+            factory, Mock.Of<IDuplicateLinker>(), audit, NullLogger<SensorGlucoseRepository>.Instance, TimeProvider.System,
             entrySink: events.Object);
         var meterGlucose = new MeterGlucoseRepository(
             factory, audit, NullLogger<MeterGlucoseRepository>.Instance, entrySink: events.Object);
@@ -90,9 +91,10 @@ public class EntryServiceDeletePostgresTests(EntryServiceDeletePostgresTests.Dat
         var decomposer = EntryDecomposerDoubles.Build(
             sensorGlucose, meterGlucose, calibration, new GlucoseProcessingResolver(config.Object), audit: audit);
         var store = new EntryReadService(
-            sensorGlucose, meterGlucose, calibration, new DemoReadScope(Mock.Of<IDemoModeService>(), new SettableTenantAccessor()), NullLogger<EntryReadService>.Instance);
+            sensorGlucose, meterGlucose, calibration, new DemoReadScope(Mock.Of<IDemoModeService>(), new SettableTenantAccessor()),
+            NullLogger<EntryReadService>.Instance);
         var service = new EntryService(
-            store, decomposer, Mock.Of<IEntryCache>(), Mock.Of<IDocumentProcessingService>(), NullLogger<EntryService>.Instance);
+            store, decomposer, Mock.Of<IEntryCache>(), Mock.Of<IDocumentProcessingService>(), TimeProvider.System, NullLogger<EntryService>.Instance);
 
         var documents = new Mock<IDocumentProcessingService>();
         documents.Setup(d => d.ProcessDocuments(It.IsAny<IEnumerable<Entry>>()))
@@ -346,7 +348,7 @@ public class EntryServiceDeletePostgresTests(EntryServiceDeletePostgresTests.Dat
         await setup.Service.CreateEntriesAsync([new Entry { Id = assigned, Type = "sgv", Sgv = 144, Mills = Mills() }]);
         var served = ServedId((await setup.Service.GetEntryByIdAsync(assigned))!);
         served.Should().Be(assigned[..24]);
-        (await setup.Service.GetEntryByIdAsync(served)).Should().BeNull();
+        (await setup.Service.GetEntryByIdAsync(served)).Should().NotBeNull("the served id prefixes the uuid legacy id");
 
         await StoreAssignedIdsAsRepairedAsync();
 

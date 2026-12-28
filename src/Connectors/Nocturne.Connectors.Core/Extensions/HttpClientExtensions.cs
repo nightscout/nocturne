@@ -96,6 +96,8 @@ public static class HttpClientExtensions
             builder.AddHttpMessageHandler(() => new HeaderValueGuardHandler());
 
             builder.Services.TryAddSingleton(TimeProvider.System);
+            builder.Services.TryAddSingleton(services => new CachedAddressResolver(
+                OutboundDestination.SystemResolver, services.GetRequiredService<TimeProvider>()));
             builder.Services.TryAddSingleton<ConnectorResponseCaptureStore>();
             builder.Services.TryAddTransient<ResponseCaptureHandler>();
             builder.AddHttpMessageHandler<ResponseCaptureHandler>();

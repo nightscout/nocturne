@@ -1,3 +1,5 @@
+using System.Diagnostics.CodeAnalysis;
+
 namespace Nocturne.Core.Models.V4;
 
 /// <summary>
@@ -56,10 +58,15 @@ public record TreatmentInsulinContext
         Dia == formulation.DefaultDia && Peak == formulation.DefaultPeak && Curve == formulation.Curve;
 
     /// <summary>
-    /// Whether <see cref="InsulinName"/> names an insulin: it is neither blank nor the "Unknown" a connector
-    /// sends when it has none.
+    /// Whether <see cref="InsulinName"/> names an insulin (<see cref="IsInsulinName"/>).
     /// </summary>
-    public bool NamesAnInsulin() => !string.IsNullOrWhiteSpace(InsulinName) && InsulinName != "Unknown";
+    public bool NamesAnInsulin() => IsInsulinName(InsulinName);
+
+    /// <summary>
+    /// Whether <paramref name="name"/> is neither blank nor the "Unknown" a connector sends when it has none.
+    /// </summary>
+    public static bool IsInsulinName([NotNullWhen(true)] string? name) =>
+        !string.IsNullOrWhiteSpace(name) && name != "Unknown";
 
     /// <summary>
     /// The snapshot of <paramref name="insulin"/> a record takes when it is written.

@@ -40,7 +40,7 @@ public class TreatmentsBatchFailureLogTests
     private void Fails(Exception inner) =>
         _service
             .Setup(s => s.CreateV1TreatmentsAsync(
-                It.IsAny<IEnumerable<Treatment>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+                It.IsAny<IEnumerable<Treatment>>(), It.IsAny<WriteOrigin>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(Failure(inner));
 
     [Fact]

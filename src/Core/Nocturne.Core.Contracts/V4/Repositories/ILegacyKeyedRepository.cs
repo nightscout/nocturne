@@ -47,7 +47,42 @@ public interface IBulkUpsertRepository<TRecord>
     /// </returns>
     Task<BulkWrite<TRecord>> BulkUpsertAsync(
         IEnumerable<TRecord> records, WriteOrigin origin, CancellationToken ct = default);
+
+    /// <summary>
+    /// As <see cref="BulkUpsertAsync"/>, once the live rows of <paramref name="replaced"/> are soft-deleted in
+    /// the same transaction, so a record may take a sync key one of them holds, and a refused write leaves
+    /// them live. The delete is the system's, so a later upload may write the rows again, but for those
+    /// <see cref="ReplacedRecords.AsWriter"/> names.
+    /// </summary>
+    /// <inheritdoc cref="BulkUpsertAsync" path="/returns"/>
+    Task<BulkWrite<TRecord>> BulkUpsertReplacingAsync(
+        IEnumerable<TRecord> records, IReadOnlyList<ReplacedRecords> replaced, WriteOrigin origin, CancellationToken ct = default);
+
+    /// <summary>
+    /// The ones of <paramref name="records"/> whose upsert the caller's 24 hour history clamp refuses: each would move a
+    /// stored row the clamp hides into the window. None for a caller it does not limit.
+    /// </summary>
+    /// <remarks>
+    /// For a caller that writes one upload to more than one table, so the refusal is known before the first write.
+    /// The upsert refuses such a record whether or not it was asked.
+    /// </remarks>
+    /// <param name="records">The records about to be written.</param>
+    /// <param name="replaced">The rows <see cref="BulkUpsertReplacingAsync"/> deletes first, which refuse nothing.</param>
+    /// <param name="ct">Cancellation token.</param>
+    Task<IEnumerable<TRecord>> FindRefusedMovesAsync(
+        IReadOnlyCollection<TRecord> records, IReadOnlyList<ReplacedRecords> replaced, CancellationToken ct = default);
 }
+
+/// <summary>
+/// The live rows stored under <paramref name="LegacyIds"/> that a write takes the place of
+/// (<see cref="IBulkUpsertRepository{TRecord}.BulkUpsertReplacingAsync"/>), deleted for <paramref name="Reason"/>.
+/// </summary>
+/// <param name="LegacyIds">The legacy ids of the rows the write replaces.</param>
+/// <param name="Reason">The reason the audit log records for the delete.</param>
+/// <param name="WithCopies">Whether the copies deduplication linked the rows to go with them, or one is promoted.</param>
+/// <param name="AsWriter">Whether the delete is attributed to the scope's writer, so a user's stops a re-sync of the rows.</param>
+/// <param name="Kept">The ids of rows the delete leaves, even as copies of the rows it takes.</param>
+public sealed record ReplacedRecords(string[] LegacyIds, string Reason, bool WithCopies, bool AsWriter, IReadOnlyCollection<Guid> Kept);
 
 /// <summary>
 /// One record's outcome from <see cref="ILegacyKeyedRepository{TRecord}.BulkUpsertByLegacyIdAsync"/>:
@@ -92,12 +127,18 @@ public sealed record WireLegacyId(string WireId, string LegacyId);
 /// what <see cref="WriteBackSendable"/> carries for it.
 /// </summary>
 public sealed record UnkeyedOwnId(
-    string WireId, bool WriteBackMaySend, string? DataSource = null, string? SentFingerprint = null, bool Live = true);
+    string WireId, bool WriteBackMaySend, string? DataSource = null, string? SentFingerprint = null, bool Live = true, StoredAt? Row = null);
+
+/// <summary>The row a write-back lookup read.</summary>
+/// <param name="Id">The row's own id, which an earlier write-back may have sent the record as.</param>
+/// <param name="At">The time the record is stored at.</param>
+public sealed record StoredAt(Guid Id, DateTime At);
 
 /// <summary>
 /// A legacy id held by a record Nightscout write-back may have sent upstream, from
 /// <see cref="ILegacyKeyedRepository{TRecord}.GetLegacyIdsWriteBackMaySendAsync"/>.
 /// </summary>
+/// <param name="LegacyId">The legacy id the record is stored under.</param>
 /// <param name="DataSource">The record's <see cref="IV4Record.DataSource"/>, which an upstream edit applied to it keeps.</param>
 /// <param name="SentFingerprint">
 /// The documents of the record a pull may bring back as an echo, in the list
@@ -108,7 +149,13 @@ public sealed record UnkeyedOwnId(
 /// Whether the row is live rather than the user's deletion. A deletion keeps what was sent before it,
 /// which no longer describes the record once a live row of it is sent again.
 /// </param>
-public sealed record WriteBackSendable(string LegacyId, string? DataSource, string? SentFingerprint, bool Live = true);
+/// <param name="Row">The row, or null from a lookup that does not name it.</param>
+/// <param name="Swept">
+/// Whether the system deleted the row, as it does when a connector or an app takes the record back. Such a row holds
+/// nothing against a new record, so it says only that upstream may still hold what was sent of the old one.
+/// </param>
+public sealed record WriteBackSendable(
+    string LegacyId, string? DataSource, string? SentFingerprint, bool Live = true, StoredAt? Row = null, bool Swept = false);
 
 /// <summary>
 /// A V4 repository addressable by the legacy MongoDB <c>_id</c> its records were decomposed from.
@@ -135,11 +182,9 @@ public interface ILegacyKeyedRepository<TRecord>
     /// and throw <see cref="NotSupportedException"/>; their batch path is
     /// <see cref="IBulkUpsertRepository{TRecord}.BulkUpsertAsync"/>, which matches the legacy id
     /// first and the sync key after.
+    /// <paramref name="preserveStoredCorrelationId"/> lets a stored, non-empty correlation id outlive the record's
+    /// own. Only an anchor record whose group is then stamped from what it reads back may ask for this.
     /// </remarks>
-    /// <param name="preserveStoredCorrelationId">
-    /// Whether a stored, non-empty correlation id outlives the record's own. Only an anchor record
-    /// whose group is then stamped from what it reads back may ask for this.
-    /// </param>
     /// <returns>The outcomes keyed by legacy id, and the count withheld.</returns>
     Task<LegacyUpsertBatch<TRecord>> BulkUpsertByLegacyIdAsync(
         IReadOnlyList<TRecord> records,
@@ -180,7 +225,10 @@ public interface ILegacyKeyedRepository<TRecord>
     /// hashes into <paramref name="objectId"/>, the other shape of echoed id
     /// <see cref="GetByLegacyIdUuidPrefixAsync"/> describes.
     /// </summary>
-    /// <remarks>A scan that hashes every row, so it belongs behind every other lookup.</remarks>
+    /// <remarks>
+    /// On a table that stores no hash, and on any until <see cref="IWireHashBackfill"/> has walked the tenant, a scan that
+    /// hashes every row, so it belongs behind every other lookup.
+    /// </remarks>
     Task<TRecord?> GetByLegacyIdHashAsync(string objectId, CancellationToken ct = default);
 
     /// <summary>
@@ -235,11 +283,14 @@ public interface ILegacyKeyedRepository<TRecord>
 
     /// <summary>
     /// The ids among <paramref name="legacyIds"/> held, as <see cref="GetHeldLegacyIdsAsync"/> holds
-    /// them, by a record Nightscout write-back may have sent upstream: one written by a live write at
-    /// least once, and whose <see cref="IV4Record.DataSource"/> is not <paramref name="skippedSource"/>,
-    /// the source write-back skips. A record only ever written by an import (a Nightscout migration,
+    /// them, by a record Nightscout write-back may have sent upstream: one that keeps what was sent, or,
+    /// from before that was kept, one written live whose <see cref="IV4Record.DataSource"/> is not
+    /// <paramref name="skippedSource"/>. A record only ever written by an import (a Nightscout migration,
     /// a connector's initial backfill) was never offered to write-back. A live record governs over
-    /// the user's deletion of the same id, and the latest of several deletions governs over the rest.
+    /// the user's deletion of the same id, and the latest of several deletions governs over the rest. An id that no record
+    /// holds is among them too while a row the system deleted keeps what was sent of it
+    /// (<see cref="WriteBackSendable.Swept"/>), but not a row of <paramref name="skippedSource"/>: upstream had that
+    /// record itself, and serves it again when it is there again.
     /// </summary>
     Task<IEnumerable<WriteBackSendable>> GetLegacyIdsWriteBackMaySendAsync(
         IReadOnlyCollection<string> legacyIds, string skippedSource, CancellationToken ct = default);
@@ -248,9 +299,10 @@ public interface ILegacyKeyedRepository<TRecord>
     /// The ids among <paramref name="ids"/> that name a stored record with no legacy id, live or
     /// deleted, by <see cref="MongoObjectId.TryGetOwnIdRange"/>: the read-only half of
     /// <see cref="AdoptOwnIdsAsync"/>, which may then give each record that id. An id a live record
-    /// already carries as its legacy id is left out, as <see cref="AdoptOwnIdsAsync"/> leaves it.
+    /// already carries as its legacy id is left out, as <see cref="AdoptOwnIdsAsync"/> leaves it. A record is
+    /// answered once for each of its names among <paramref name="ids"/>. <paramref name="skippedSource"/> is the
+    /// source whose rows that keep nothing were never sent, as in <see cref="GetLegacyIdsWriteBackMaySendAsync"/>.
     /// </summary>
-    /// <param name="skippedSource">The source write-back skips, as in <see cref="GetLegacyIdsWriteBackMaySendAsync"/>.</param>
     Task<IEnumerable<UnkeyedOwnId>> FindUnkeyedOwnIdsAsync(
         IReadOnlyCollection<string> ids, string skippedSource, CancellationToken ct = default);
 
@@ -294,15 +346,14 @@ public interface ILegacyKeyedRepository<TRecord>
         IReadOnlyCollection<string> ids, CancellationToken ct = default);
 
     /// <summary>
-    /// The legacy ids, live or deleted, of the records timed within <paramref name="from"/> and
-    /// <paramref name="to"/> that are neither ObjectIds nor uuids and whose hash
-    /// (<see cref="MongoObjectId.Coerce"/>) is one of <paramref name="ids"/>, each paired with it.
+    /// The legacy ids, live or deleted, whose hash (<see cref="MongoObjectId.HashOf"/>) is one of <paramref name="ids"/>, each paired with it.
     /// </summary>
     /// <remarks>
     /// Treatment write-back sends such a legacy id upstream as that hash, as <c>_id</c> and
-    /// <c>identifier</c> alike, so the copy a pull brings back names the record by the hash alone.
-    /// The hash does not reverse, so the candidates are the legacy ids of the window, hashed here;
-    /// a pulled copy carries its record's time, which bounds the window.
+    /// <c>identifier</c> alike, so the copy a pull brings back names the record by the hash alone. The hash is stored
+    /// beside the key, so the record is found whatever time its copy was moved to. A record stored before the hash was
+    /// kept is found only when it is timed within <paramref name="from"/> and <paramref name="to"/>, until its hash is
+    /// filled in. Only the tables a treatment is stored in keep one; a record of any other table is always found by its time.
     /// </remarks>
     Task<IEnumerable<WireLegacyId>> ResolveHashedLegacyIdsAsync(
         IReadOnlyCollection<string> ids, DateTime from, DateTime to, CancellationToken ct = default);
@@ -351,4 +402,52 @@ public interface ILegacyKeyedRepository<TRecord>
     /// <returns>Number of records deleted.</returns>
     Task<int> DeleteFromSourceAsync(
         string source, IReadOnlyCollection<string> legacyIds, WriteOrigin origin, CancellationToken ct = default);
+
+    /// <summary>
+    /// The live records of <paramref name="source"/> stored under a legacy id and timed at or before
+    /// <paramref name="notAfter"/>, or all of them when it is null, newest first and at most <paramref name="limit"/>.
+    /// </summary>
+    /// <param name="source">The source whose records are read.</param>
+    /// <param name="notAfter">The newest time read, or null for no bound.</param>
+    /// <param name="limit">The most records read.</param>
+    /// <param name="auditedSince">
+    /// The earliest time from which the mutation audit log is complete, or null when it is never purged. In a table
+    /// that has no marks, or whose marks do not name every edit (<see cref="IPartlyMarkedEdits"/>), a record changed since
+    /// it was stored, and stored before that, reads as edited: the log can no longer tell.
+    /// </param>
+    /// <param name="ct">Cancels the read.</param>
+    Task<IReadOnlyList<CopiedRecord>> GetNewestCopiedAsync(
+        string source, DateTime? notAfter, int limit, DateTime? auditedSince, CancellationToken ct = default);
+
+    /// <summary>
+    /// The records of <paramref name="source"/> from <paramref name="from"/> to <paramref name="to"/> that a person
+    /// edited or deleted, by legacy id, each with its time.
+    /// </summary>
+    /// <inheritdoc cref="GetNewestCopiedAsync" path="/param[@name='auditedSince']"/>
+    Task<IReadOnlyDictionary<string, DateTime>> GetChangedByPersonAsync(
+        string source, DateTime from, DateTime to, DateTime? auditedSince, CancellationToken ct = default);
+
+    /// <summary>
+    /// Those of <paramref name="legacyIds"/> whose live record of <paramref name="source"/> may hold an edit of a person
+    /// that no mark names, so that a write by the marks could undo it.
+    /// </summary>
+    /// <inheritdoc cref="GetNewestCopiedAsync" path="/param[@name='auditedSince']"/>
+    Task<IReadOnlySet<string>> GetUnmarkedEditsAsync(
+        string source, IReadOnlyCollection<string> legacyIds, DateTime? auditedSince, CancellationToken ct = default);
+
+    /// <summary>
+    /// The records of <paramref name="source"/>, stored from <paramref name="storedSince"/> on, whose time a person
+    /// changed, by legacy id, each with the time it was stored with, as long as the audit log holds it. Those a person
+    /// deleted later too.
+    /// </summary>
+    /// <inheritdoc cref="GetNewestCopiedAsync" path="/param[@name='auditedSince']"/>
+    Task<IReadOnlyDictionary<string, DateTime>> GetMovedByPersonAsync(
+        string source, DateTime storedSince, DateTime? auditedSince, CancellationToken ct = default);
+
+    /// <summary>As <see cref="DeleteFromSourceAsync"/>, but a record a person edited stays.</summary>
+    /// <inheritdoc cref="GetNewestCopiedAsync" path="/param[@name='auditedSince']"/>
+    /// <returns>Number of records deleted.</returns>
+    Task<int> DeleteUneditedFromSourceAsync(
+        string source, IReadOnlyCollection<string> legacyIds, DateTime? auditedSince, WriteOrigin origin,
+        CancellationToken ct = default);
 }

@@ -1,8 +1,8 @@
 import { existsSync } from "node:fs";
 import { availableParallelism } from "node:os";
-import { resolve } from "node:path";
 import type { ReportPanel, ReportResult } from "@nocturne/charts/core";
 import { staticDefaultHeight, staticPanel } from "@nocturne/charts/server";
+import { builtFile } from "../built-file.js";
 import { drawPanel, type DrawJob } from "./draw.js";
 import { RenderPool } from "./pool.js";
 import { reportImageWords } from "./report-image-words.svelte.js";
@@ -109,12 +109,7 @@ function workerScript(): string | null {
   // eslint-disable-next-line security/detect-non-literal-fs-filename -- the operator's setting, not request data
   if (named) return existsSync(named) ? named : null;
   if (import.meta.env.DEV) return null;
-  const candidates = [
-    resolve(process.cwd(), "build/report-image-worker/worker.mjs"),
-    resolve(process.cwd(), "packages/app/build/report-image-worker/worker.mjs"),
-  ];
-  // eslint-disable-next-line security/detect-non-literal-fs-filename -- fixed paths under the working directory
-  return candidates.find((path) => existsSync(path)) ?? null;
+  return builtFile("report-image-worker/worker.mjs");
 }
 
 let pool: RenderPool<DrawJob> | null | undefined;

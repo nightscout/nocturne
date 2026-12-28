@@ -1,7 +1,7 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
-import { describe, it, expect, vi, beforeEach } from "vitest";
-import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
+import { afterEach, describe, it, expect, vi, beforeEach } from "vitest";
+import { pendingQuery, remoteQuery, remoteQueryError } from "#lib/test-stubs/remote-resource.js";
 
 // Mock the generated remote functions before importing the component.
 // The component calls getDevices()/getCapabilityCatalog() as reactive queries
@@ -10,6 +10,7 @@ const rename = vi.fn().mockResolvedValue({});
 const revoke = vi.fn().mockResolvedValue({ success: true });
 
 let devicesCurrent: unknown[] = [];
+let unread: unknown;
 const catalogCurrent = {
   kinds: ["companion", "prelude"],
   capabilities: [
@@ -31,7 +32,7 @@ const catalogCurrent = {
 };
 
 vi.mock("#lib/api/generated/clientDevices.generated.remote.js", () => ({
-  getDevices: () => remoteQuery(() => devicesCurrent),
+  getDevices: () => unread ?? remoteQuery(() => devicesCurrent),
   getCapabilityCatalog: () => remoteQuery(() => catalogCurrent),
   rename: (...args: unknown[]) => rename(...args),
   revoke: (...args: unknown[]) => revoke(...args),
@@ -61,14 +62,14 @@ describe("ClientDevices", () => {
 
   it("shows an empty state when there are no devices", async () => {
     devicesCurrent = [];
-    render(ClientDevices);
+    await render(ClientDevices);
 
     await expect.element(page.getByText("No registered devices")).toBeVisible();
   });
 
   it("lists a device with its kind label and capabilities", async () => {
     devicesCurrent = [makeDevice()];
-    render(ClientDevices);
+    await render(ClientDevices);
 
     await expect.element(page.getByText("My Laptop")).toBeVisible();
     // Kind badge maps "companion" -> "Companion" (exact avoids the intro copy
@@ -81,7 +82,7 @@ describe("ClientDevices", () => {
 
   it("names the app a device is paired through", async () => {
     devicesCurrent = [makeDevice({ appName: "Prelude", linkedToApp: true })];
-    render(ClientDevices);
+    await render(ClientDevices);
 
     await expect.element(page.getByText("Paired through Prelude")).toBeVisible();
     await expect
@@ -91,7 +92,7 @@ describe("ClientDevices", () => {
 
   it("says a linked device whose app reports no name is still paired with an app", async () => {
     devicesCurrent = [makeDevice({ appName: null, linkedToApp: true })];
-    render(ClientDevices);
+    await render(ClientDevices);
 
     await expect
       .element(page.getByText("Paired through an app that reports no name."))
@@ -103,7 +104,7 @@ describe("ClientDevices", () => {
 
   it("says an unlinked device will not be removed by revoking an app", async () => {
     devicesCurrent = [makeDevice()];
-    render(ClientDevices);
+    await render(ClientDevices);
 
     await expect
       .element(page.getByText("Not linked to an app. Revoking an app will not remove this device."))
@@ -115,7 +116,7 @@ describe("ClientDevices", () => {
 
   it("title-cases an unknown device kind in the badge", async () => {
     devicesCurrent = [makeDevice({ kind: "widget", label: undefined, capabilities: [] })];
-    render(ClientDevices);
+    await render(ClientDevices);
 
     // Shared deviceKindLabel falls back to the title-cased kind; it appears as
     // both the display name (no label) and the kind badge.
@@ -124,7 +125,7 @@ describe("ClientDevices", () => {
 
   it("renames a device via inline edit -> rename command", async () => {
     devicesCurrent = [makeDevice()];
-    render(ClientDevices);
+    await render(ClientDevices);
 
     await page.getByRole("button", { name: "Rename" }).click();
 
@@ -142,7 +143,7 @@ describe("ClientDevices", () => {
 
   it("revokes a device after confirming the dialog", async () => {
     devicesCurrent = [makeDevice()];
-    render(ClientDevices);
+    await render(ClientDevices);
 
     await page.getByRole("button", { name: "Revoke" }).first().click();
 
@@ -152,5 +153,29 @@ describe("ClientDevices", () => {
     await vi.waitFor(() => {
       expect(revoke).toHaveBeenCalledWith("dev-1");
     });
+  });
+});
+
+describe("a list that is not read", () => {
+  afterEach(() => {
+    unread = undefined;
+  });
+
+  it("does not say that it is empty while it loads", async () => {
+    unread = pendingQuery();
+    await render(ClientDevices);
+
+    await expect.element(page.getByRole("status", { name: "Loading" }).first()).toBeVisible();
+    expect(page.getByText(/No registered devices/).elements()).toHaveLength(0);
+  });
+
+  it("says that it could not be read after a failure", async () => {
+    unread = remoteQueryError(new Error("no answer"));
+    await render(ClientDevices);
+
+    await expect
+      .element(page.getByText("Could not load the devices. Reload the page to try again."))
+      .toBeVisible();
+    expect(page.getByText(/No registered devices/).elements()).toHaveLength(0);
   });
 });

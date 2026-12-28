@@ -99,7 +99,7 @@ public sealed record ChartDataContext
     public IReadOnlyList<PumpIobPoint> PumpIobPointList { get; init; } = [];
     public IReadOnlyList<BasalInjection> BasalInjectionList { get; init; } = [];
 
-    /// <summary>The newest pump status at or before <see cref="EndTime"/>.</summary>
+    /// <summary>The newest status the pump itself reported at or before <see cref="EndTime"/>.</summary>
     public PumpSnapshot? LatestPumpSnapshot { get; init; }
 
     /// <summary>State spans keyed by category, populated from a batched repository query.</summary>
@@ -122,6 +122,10 @@ public sealed record ChartDataContext
     public List<TimeSeriesPoint> IobSeries { get; init; } = [];
     public List<TimeSeriesPoint> CobSeries { get; init; } = [];
     public IReadOnlyList<MissingTherapySetting>? CobMissingSettings { get; init; }
+
+    /// <inheritdoc cref="DashboardChartData.IobMissingSettings"/>
+    public IReadOnlyList<MissingTherapySetting>? IobMissingSettings { get; init; }
+
     public double MinIob { get; init; }
     public double MaxIob { get; init; }
     public double MaxCob { get; init; }

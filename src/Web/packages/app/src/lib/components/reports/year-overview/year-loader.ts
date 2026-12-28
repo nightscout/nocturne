@@ -84,6 +84,10 @@ export class YearLoader {
           return false;
         }
       })
+      .then((success) => {
+        if (current()) this.#completed.set(year, success);
+        return success;
+      })
       .finally(() => {
         if (current()) {
           this.#pending.delete(year);
@@ -92,9 +96,6 @@ export class YearLoader {
       });
     this.#pending.set(year, run);
     this.#tail = run.catch(() => {});
-    void run.then((success) => {
-      if (current()) this.#completed.set(year, success);
-    });
     return run;
   }
 

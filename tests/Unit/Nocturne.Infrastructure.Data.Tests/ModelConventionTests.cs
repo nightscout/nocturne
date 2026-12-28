@@ -68,36 +68,37 @@ public class ModelConventionTests
     }
 
     /// <summary>
-    /// The family is read off the model's timestamped tables, not off the registry it is derived from,
-    /// so a timestamped table the registry lacks is reported here rather than left without its index.
+    /// Read off the model's timestamped tables, not off the registry the lists are derived from, so a
+    /// timestamped table the registry lacks is reported here rather than left without an index.
     /// </summary>
     [Fact]
-    public void TheTimestampIndexedRecords_AreEveryTimestampedRecordButTheTwoSpanTables()
+    public void EveryTimestampedTable_IsIndexedByTimeWithItsTenant()
     {
-        var timestamped = Marked<IObservationTimestamped>(Model().GetEntityTypes().Select(e => e.ClrType));
-
-        NocturneDbContext.TimestampIndexedEntities.Should().BeEquivalentTo(
-            timestamped.Except([typeof(TempBasalEntity), typeof(ProfileActivationEntity)]),
-            "a timestamped record table gets its timestamp index by its marker, and only a span table is left without it");
-
-        NocturneDbContext.TimestampIndexedEntities.Should().Contain(
-            [typeof(HeartRateEntity), typeof(StepCountEntity), typeof(TherapySettingsEntity), typeof(SensorGlucoseEntity)],
-            "the health series are timestamped records outside the V4 marker, and the profile tables are not event series");
-
-        NocturneDbContext.TimestampIndexedEntities.Should().NotContain(
-            [typeof(TempBasalEntity), typeof(ProfileActivationEntity), typeof(StateSpanEntity), typeof(BodyWeightEntity)],
-            "a span table is indexed on its start, and a table with no observation timestamp has no such column");
+        var model = Model();
+        foreach (var type in Marked<IObservationTimestamped>(model.GetEntityTypes().Select(e => e.ClrType)))
+        {
+            model.FindEntityType(type)!.GetIndexes().Select(i => Columns(i).ToArray()).Should().Contain(
+                c => c.Take(2).SequenceEqual(new[] { nameof(ITenantScoped.TenantId), nameof(IObservationTimestamped.Timestamp) }),
+                $"{type.Name} needs an index its time ranges are read off");
+        }
     }
 
+    /// <summary>
+    /// An index that does not lead with the tenant holds the rows of every tenant, and the planner can walk the others'
+    /// to reach one tenant's. A foreign key's own index is exempt: a delete of the row it points at probes it by a uuid.
+    /// So is one on <c>sys_created_at</c>, which no read of a tenant's records orders or filters by alone.
+    /// </summary>
     [Fact]
-    public void EveryTimestampIndexedRecord_HasANewestFirstTimestampIndex() =>
-        AssertFamily(
-            NocturneDbContext.TimestampIndexedEntities,
-            "_timestamp",
-            i => Columns(i).SequenceEqual([nameof(IObservationTimestamped.Timestamp)])
-                && !i.IsUnique
-                && i.IsDescending is { Count: 0 }
-                && i.GetFilter() is null);
+    public void NoIndexOfARecordTable_LeavesOutTheTenant()
+    {
+        var model = Model();
+        V4RecordTables.All.Select(t => t.Entity).Append(typeof(StateSpanEntity)).Distinct()
+            .SelectMany(type => model.FindEntityType(type)!.GetIndexes()
+                .Where(i => Columns(i).First() is not (nameof(ITenantScoped.TenantId) or nameof(ISystemCreated.SysCreatedAt)))
+                .Where(i => !i.Properties.Any(p => p.IsForeignKey() || p.ClrType == typeof(Guid?)))
+                .Select(i => i.GetDatabaseName()))
+            .Should().BeEmpty();
+    }
 
     [Fact]
     public void EveryLegacyIdKeyedTable_HasTheLiveLegacyIdUniqueIndex() =>
@@ -249,7 +250,9 @@ public class ModelConventionTests
                 typeof(BolusCalculationEntity), typeof(DeviceEventEntity), typeof(BGCheckEntity),
                 typeof(NoteEntity), typeof(TempBasalEntity), typeof(ProfileActivationEntity),
                 typeof(HeartRateEntity), typeof(StepCountEntity), typeof(TherapySettingsEntity),
-                typeof(DeviceStatusExtrasEntity), typeof(FluidIntakeEntity),
+                typeof(DeviceStatusExtrasEntity), typeof(FluidIntakeEntity), typeof(SitePlacementEntity),
+                typeof(BasalInjectionEntity), typeof(BasalScheduleEntity), typeof(CarbRatioScheduleEntity),
+                typeof(SensitivityScheduleEntity), typeof(TargetRangeScheduleEntity),
             },
             "a timestamped record table that takes no list index gets the unfiltered index by the registry, not by where its author declared it");
 
@@ -320,8 +323,8 @@ public class ModelConventionTests
     /// <summary>
     /// A list, not the model, drives the loop above, so a new correlated table would ship without
     /// the lookup index. Discovery is by property name, which only the decomposition correlation
-    /// bears — the request-trace identifier the audit and compatibility-proxy tables carry in
-    /// their own <c>correlation_id</c> columns is <c>TraceId</c> in the model.
+    /// bears — the request-trace identifier the audit tables carry in their own
+    /// <c>correlation_id</c> columns is <c>TraceId</c> in the model.
     /// </summary>
     [Fact]
     public void EveryTableCarryingTheDecompositionCorrelation_IsInTheCorrelationIndexFamily()
@@ -387,16 +390,9 @@ public class ModelConventionTests
                 && i.GetFilter() == "sync_identifier IS NOT NULL AND deleted_at IS NULL");
 
     [Fact]
-    public void EveryProfileTable_HasAProfileNameIndex() =>
+    public void EveryProfileTable_HasTheTenantProfileOrderingIndex() =>
         AssertFamily(
             NocturneDbContext.V4ProfileNamedEntities,
-            "_profile_name",
-            i => Columns(i).SequenceEqual([nameof(BasalScheduleEntity.ProfileName)]) && !i.IsUnique);
-
-    [Fact]
-    public void EveryProfileScheduleTable_HasTheTenantProfileOrderingIndex() =>
-        AssertFamily(
-            NocturneDbContext.V4ProfileScheduleEntities,
             "_tenant_profile_timestamp",
             i => Columns(i).SequenceEqual([
                     nameof(ITenantScoped.TenantId),

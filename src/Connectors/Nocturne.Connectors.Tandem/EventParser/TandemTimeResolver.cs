@@ -57,36 +57,28 @@ public sealed class TandemTimeResolver
         TimezoneTimeline? tenantTimeline = null,
         DateTime asOf = default)
     {
-        _fixedOffset = TimeSpan.FromMinutes(Math.Round(timezoneOffsetHours * 60));
+        _fixedOffset = TenantZone.FixedOffset(timezoneOffsetHours);
 
         if (TimeZoneHelper.TryGetTimeZoneInfoFromId(timeZoneId?.Trim(), out var zone))
         {
             _zone = zone;
-            ResolvedZone = ZoneOf(zone, ConnectorTimeZoneSource.ConnectorZone);
+            ResolvedZone = ConnectorTimeZone.Of(zone.Id, ConnectorTimeZoneSource.ConnectorZone);
         }
         else if (_fixedOffset != TimeSpan.Zero)
         {
-            ResolvedZone = new ConnectorTimeZone
-            {
-                Id = $"UTC{(_fixedOffset < TimeSpan.Zero ? '-' : '+')}{_fixedOffset.Duration():hh':'mm}",
-                Source = ConnectorTimeZoneSource.ConnectorOffset,
-            };
+            ResolvedZone = ConnectorTimeZone.OfOffset(_fixedOffset);
         }
         else if (tenantTimeline is { HasEntries: true } && tenantTimeline.ZoneAt(asOf) is { } timelineZoneId)
         {
             _timeline = tenantTimeline;
             if (TimeZoneHelper.TryGetTimeZoneInfoFromId(tenantTimeZoneId?.Trim(), out var uncovered))
                 _zone = uncovered;
-            ResolvedZone = new ConnectorTimeZone
-            {
-                Id = TimeZoneHelper.ToIanaIdOrNull(timelineZoneId) ?? timelineZoneId,
-                Source = ConnectorTimeZoneSource.TenantTimeline,
-            };
+            ResolvedZone = ConnectorTimeZone.Of(timelineZoneId, ConnectorTimeZoneSource.TenantTimeline);
         }
         else if (TimeZoneHelper.TryGetTimeZoneInfoFromId(tenantTimeZoneId?.Trim(), out zone))
         {
             _zone = zone;
-            ResolvedZone = ZoneOf(zone, ConnectorTimeZoneSource.TenantZone);
+            ResolvedZone = ConnectorTimeZone.Of(zone.Id, ConnectorTimeZoneSource.TenantZone);
         }
         else
         {
@@ -101,11 +93,8 @@ public sealed class TandemTimeResolver
     /// Whether the connector's own settings name no zone, so the tenant's zone decides what they are read in.
     /// </summary>
     public static bool NeedsTenantZone(double timezoneOffsetHours, string? timeZoneId) =>
-        TimeSpan.FromMinutes(Math.Round(timezoneOffsetHours * 60)) == TimeSpan.Zero
+        TenantZone.FixedOffset(timezoneOffsetHours) == TimeSpan.Zero
         && !TimeZoneHelper.TryGetTimeZoneInfoFromId(timeZoneId?.Trim(), out _);
-
-    private static ConnectorTimeZone ZoneOf(TimeZoneInfo zone, ConnectorTimeZoneSource source) =>
-        new() { Id = TimeZoneHelper.ToIanaIdOrNull(zone.Id) ?? zone.Id, Source = source };
 
     /// <summary>
     /// Whether some timestamps are read as UTC for want of any zone: no zone anywhere, or a zone

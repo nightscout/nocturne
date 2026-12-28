@@ -2,6 +2,7 @@ using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
 
 using Nocturne.Core.Constants;
+using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Entities;
 
 namespace Nocturne.Infrastructure.Data.Entities.V4;
@@ -11,8 +12,20 @@ namespace Nocturne.Infrastructure.Data.Entities.V4;
 /// Maps to Nocturne.Core.Models.V4.Bolus
 /// </summary>
 [Table("boluses")]
-public class BolusEntity : V4TimeSeriesEntityBase, ISyncDedupable, IDeviceAttributedEntity, IUpstreamFingerprinted, IDuplicateFlagged, IWriteBackSent
+public class BolusEntity : V4TimeSeriesEntityBase, ISyncDedupable, IDeviceLinkedEntity, IDeviceAttributedEntity, IUpstreamFingerprinted, IDuplicateFlagged, IKeepsStayedCopies, IPersonEditedEntity, IWireHashedKey
 {
+    /// <inheritdoc />
+    [AuditIgnored]
+    [Column("legacy_id_hash")]
+    [MaxLength(MongoObjectId.Length)]
+    public string? LegacyIdHash { get; set; }
+
+    /// <inheritdoc />
+    [AuditIgnored]
+    [ConcurrencyCheck]
+    [Column("edited_fields")]
+    public string[]? EditedFields { get; set; }
+
     /// <inheritdoc />
     [AuditIgnored]
     [Column("is_duplicate")]
@@ -27,6 +40,11 @@ public class BolusEntity : V4TimeSeriesEntityBase, ISyncDedupable, IDeviceAttrib
     [AuditIgnored]
     [Column("write_back_sent_fingerprint")]
     public string? WriteBackSentFingerprint { get; set; }
+
+    /// <inheritdoc />
+    [AuditIgnored]
+    [Column("stayed_copy_ids")]
+    public Guid[]? StayedCopyIds { get; set; }
 
     /// <inheritdoc />
     [AuditIgnored]
@@ -78,6 +96,12 @@ public class BolusEntity : V4TimeSeriesEntityBase, ISyncDedupable, IDeviceAttrib
     public double? Duration { get; set; }
 
     /// <summary>
+    /// Units of <see cref="Insulin"/> a dual bolus gave at once
+    /// </summary>
+    [Column("immediate_insulin")]
+    public double? ImmediateInsulin { get; set; }
+
+    /// <summary>
     /// Unique identifier for synchronization across platforms and devices.
     /// </summary>
     [Column("sync_identifier")]
@@ -97,6 +121,10 @@ public class BolusEntity : V4TimeSeriesEntityBase, ISyncDedupable, IDeviceAttrib
     /// </summary>
     [Column("insulin_context", TypeName = "jsonb")]
     public string? InsulinContextJson { get; set; }
+
+    /// <summary>Carries the flag of the record between the mappers (<see cref="Core.Models.V4.Bolus.KeepsStoredInsulin"/>); no column holds it.</summary>
+    [NotMapped]
+    public bool KeepsStoredInsulin { get; set; }
 
     /// <summary>
     /// Estimated unabsorbed insulin.

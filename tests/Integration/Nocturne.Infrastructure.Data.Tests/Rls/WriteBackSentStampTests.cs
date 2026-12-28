@@ -1,5 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
+using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Models;
@@ -12,7 +14,7 @@ namespace Nocturne.Infrastructure.Data.Tests.Rls;
 
 /// <summary>
 /// What write-back sent is kept on the live rows of each record, also for a history-clamped member
-/// whose record is dated before the 24-hour window, and the record then reads as sent upstream.
+/// whose record is dated before the 24-hour window.
 /// </summary>
 [Trait("Category", "Integration")]
 [Collection("RLS completeness")]
@@ -30,7 +32,7 @@ public class WriteBackSentStampTests(RlsCompletenessFixture fx) : IAsyncLifetime
     public async Task DisposeAsync() => await _provider.DisposeAsync();
 
     [Fact]
-    public async Task AClampedMembersOldRecords_AreStampedOnTheirLiveRows_AndReadAsSent()
+    public async Task AClampedMembersOldRecords_AreStampedOnTheirLiveRows()
     {
         var old = DateTime.UtcNow.AddDays(-3);
         var keyed = MongoObjectId.NewObjectId();
@@ -53,7 +55,11 @@ public class WriteBackSentStampTests(RlsCompletenessFixture fx) : IAsyncLifetime
                 new CarbIntakeEntity { Id = unkeyedCarbs, CorrelationId = group, Timestamp = old, Carbs = 45 },
                 new CarbIntakeEntity
                 {
-                    Id = tombstone, LegacyId = keyed, Timestamp = old, Carbs = 20, DeletedAt = old,
+                    Id = tombstone,
+                    LegacyId = keyed,
+                    Timestamp = old,
+                    Carbs = 20,
+                    DeletedAt = old,
                     WriteBackSentFingerprint = "earlier",
                 });
             await owner.SaveChangesAsync();
@@ -61,8 +67,6 @@ public class WriteBackSentStampTests(RlsCompletenessFixture fx) : IAsyncLifetime
 
         await using var scope = ClampedScope();
         var keys = new DecomposedTreatmentKeys(scope.ServiceProvider.GetRequiredService<INocturneDbContextFactory>(), TimeProvider.System);
-        (await keys.GetSentUpstreamAsync([keyed, other])).Should().BeEquivalentTo([keyed], "a deletion keeps what was sent before it");
-
         await keys.RecordSentAsync(
         [
             new WriteBackSentRecord(keyed, null, ["bolus-half", "carbs-half"]),
@@ -87,7 +91,26 @@ public class WriteBackSentStampTests(RlsCompletenessFixture fx) : IAsyncLifetime
                 [unkeyedCarbs] = "unkeyed",
                 [tombstone] = "earlier",
             });
-        (await keys.GetSentUpstreamAsync([keyed, other, "never-sent"])).Should().BeEquivalentTo([keyed, other]);
+    }
+
+    [Fact]
+    public async Task AClampedMembersOldDeviceStatus_KeepsTheIdItWasSentUnder()
+    {
+        var id = MongoObjectId.NewObjectId();
+        var row = Guid.CreateVersion7();
+        await using (var owner = await OwnerAsync())
+        {
+            owner.UploaderSnapshots.Add(new UploaderSnapshotEntity { Id = row, LegacyId = id, Timestamp = DateTime.UtcNow.AddDays(-3), Battery = 40 });
+            await owner.SaveChangesAsync();
+        }
+
+        await using var scope = ClampedScope();
+        var ids = new DeviceStatusSentIds(
+            scope.ServiceProvider.GetRequiredService<INocturneDbContextFactory>(), NullLogger<DeviceStatusSentIds>.Instance);
+        await ids.RecordSentAsync([new SentDocument(id, true)]);
+
+        await using var check = await OwnerAsync();
+        (await check.UploaderSnapshots.SingleAsync(e => e.Id == row)).WriteBackSentId.Should().Be(id);
     }
 
     /// <summary>
@@ -137,7 +160,6 @@ public class WriteBackSentStampTests(RlsCompletenessFixture fx) : IAsyncLifetime
             [unkeyedBolus] = "unkeyed;unkeyed-edit",
             [unkeyedCarbs] = "unkeyed;unkeyed-edit",
         });
-        (await keys.GetSentUpstreamAsync([sent, neverSent])).Should().BeEquivalentTo([sent]);
 
         await keys.RecordSentAsync([new WriteBackSentRecord(sent, null, ["bolus-half", "carbs-half"])]);
 

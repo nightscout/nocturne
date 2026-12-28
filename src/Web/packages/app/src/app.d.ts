@@ -49,6 +49,8 @@ declare global {
       isWrappedHost: boolean;
       /** A share or wrapped host: no credential is read, forwarded or rotated on it. */
       isAnonymousHost: boolean;
+      /** The X-Forwarded-Host API calls name. See setupHostHandle. */
+      effectiveHost: string | null;
       /**
        * The tenant owner's presentation for a share or guest viewer, set by the root layout's load,
        * which runs before the page chunk the root classes are written into. Unset where the layout

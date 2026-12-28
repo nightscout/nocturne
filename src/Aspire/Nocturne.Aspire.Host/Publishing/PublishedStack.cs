@@ -31,7 +31,19 @@ internal static partial class PublishedStack
     /// with the major version that made it, so a change of major needs an upgrade path for the
     /// compose volume and for the Home Assistant app's <c>/data/postgres</c>.
     /// </summary>
-    public const string PostgresImageTag = "17.6";
+    public const string PostgresImageTag = "17.12";
+
+    /// <summary>
+    /// Where the API finds <see cref="DiskProbeVolume"/>, and its <c>DbSize:DataPath</c>. The volume stays empty: it
+    /// lies on the disk of the Postgres volume, so its file system says how much room the database has, and the API
+    /// gets no way to the database files.
+    /// </summary>
+    public const string DiskProbePath = "/var/lib/nocturne-disk-probe";
+
+    public const string DiskProbeVolume = "nocturne-disk-probe";
+
+    /// <summary>The API setting that names the directory whose disk is reported (<c>DbSizeOptions.DataPath</c>).</summary>
+    public const string DiskProbeVariable = "DbSize__DataPath";
 
     /// <summary>A lower-case domain name of two or more labels, none starting or ending with a hyphen.</summary>
     public const string DomainPattern = @"([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}";

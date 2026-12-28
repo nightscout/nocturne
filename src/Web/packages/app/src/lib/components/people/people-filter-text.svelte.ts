@@ -58,6 +58,10 @@ export function filterSentence(filter: PeopleFilter, names: FilterNames): string
       return "Flagged only";
     case PeopleFilterKind.SourceDirect:
       return "Followed directly";
+    case PeopleFilterKind.GoalNotMet:
+      return "A goal is not met";
+    case PeopleFilterKind.NoGoals:
+      return "No goals set";
     case PeopleFilterKind.SourceTeam:
       if (names.teamName) return `Followed through ${names.teamName}`;
       return names.teamName === null

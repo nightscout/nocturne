@@ -17,25 +17,25 @@ public static class TempBasalToTreatmentMapper
     /// <returns>A Treatment representation of the TempBasal</returns>
     public static Treatment ToTreatment(TempBasal tempBasal)
     {
-        var rate = tempBasal.Origin == TempBasalOrigin.Suspended ? 0 : tempBasal.Rate;
+        if (tempBasal.ExtendedBolusRate is not null)
+            return ToComboBolus(tempBasal);
+
+        var rate = tempBasal.DeliveredRate();
         // A Nightscout client takes absolute over percent, so a relative temp serves none
         var relative = tempBasal.Percent is not null && tempBasal.Origin != TempBasalOrigin.Suspended;
         var durationMs = tempBasal.EndMills.HasValue ? tempBasal.EndMills.Value - tempBasal.StartMills : 0;
-        // The upload truncates its duration to whole milliseconds when it sets the end, so a match is within 1 ms
+        var exact = UploadedLength.ExactOf(tempBasal.AdditionalProperties) is { } sent && sent == durationMs ? durationMs : (long?)null;
+        // The upload truncates its duration to whole milliseconds when it sets the end, so a match is within 1 ms.
+        // One sent beside the exact length was cut to whole minutes and still says the same length.
         var uploadedMinutes = TempBasalUploadedFields.UploadedDuration(tempBasal.AdditionalProperties)
-            is { } minutes && Math.Abs(minutes * 60_000 - durationMs) <= 1
+            is { } minutes && (exact is not null || Math.Abs(minutes * 60_000 - durationMs) <= 1)
             ? minutes
             : (double?)null;
         var durationMinutes = uploadedMinutes ?? durationMs / (1000.0 * 60.0);
 
         var treatment = new Treatment
         {
-            // Emit a resolvable id: a caller-supplied ObjectId round-trips via LegacyId; otherwise
-            // the UUID, which serializes to a range-resolvable ObjectId. Update paths re-key to the
-            // stored LegacyId before re-decomposing, so PATCH updates in place.
-            Id = MongoObjectId.IsObjectId(tempBasal.LegacyId)
-                ? tempBasal.LegacyId
-                : tempBasal.Id.ToString(),
+            Id = ServedId(tempBasal.Id, tempBasal.LegacyId),
             LegacyId = tempBasal.LegacyId,
             RecordId = tempBasal.Id,
             Mills = tempBasal.StartMills,
@@ -44,6 +44,8 @@ public static class TempBasalToTreatmentMapper
             EventType = TreatmentTypes.TempBasal,
             Duration = durationMinutes,
             DurationIsUploaded = uploadedMinutes is not null,
+            // The whole minutes of a computed length say nothing this short, and its insulin is rate times length
+            DurationInMilliseconds = exact ?? (uploadedMinutes is null && tempBasal.IsMomentary ? durationMs : null),
             Absolute = relative ? null : rate,
             Rate = relative && tempBasal.RateFromSchedule ? null : rate,
             DeliveredRate = rate,
@@ -57,6 +59,7 @@ public static class TempBasalToTreatmentMapper
         };
 
         TempBasalUploadedFields.Restore(treatment, tempBasal);
+        UploadedRest.Restore(treatment, tempBasal.AdditionalProperties, UploadedRest.DoseOf(tempBasal));
 
         // TreatmentDecomposer reads the origin and its evidence back when an edit re-decomposes;
         // the rest is for display
@@ -69,6 +72,39 @@ public static class TempBasalToTreatmentMapper
 
         return treatment;
     }
+
+    /// <summary>The Combo Bolus of an extended bolus given with nothing at once, as uploaded.</summary>
+    private static Treatment ToComboBolus(TempBasal extended)
+    {
+        var treatment = new Treatment
+        {
+            Id = extended.Id.ToString(),
+            LegacyId = extended.LegacyId,
+            RecordId = extended.Id,
+            Mills = extended.StartMills,
+            SrvCreated = extended.CreatedAt.ToMills(),
+            SrvModified = extended.ModifiedAt.ToMills(),
+            EventType = TreatmentUploadedEventType.Of(extended.AdditionalProperties) ?? TreatmentTypes.ComboBolus,
+            PreBolus = TreatmentUploadedPreBolus.Of(extended.AdditionalProperties),
+            UtcOffset = extended.UtcOffset,
+            DataSource = extended.DataSource,
+            AdditionalProperties = TreatmentClientId.ToTreatment(extended.AdditionalProperties),
+            RawTimestamp = TreatmentUploadedTimestamp.Of(extended.AdditionalProperties),
+        };
+        TempBasalUploadedFields.Restore(treatment, extended);
+        ExtendedBolusPart.Restore(treatment, extended);
+        UploadedRest.Restore(treatment, extended.AdditionalProperties, UploadedRest.DoseOf(extended));
+        return treatment;
+    }
+
+    /// <summary>
+    /// The id the temp basal of row <paramref name="id"/> is served under. A caller-supplied ObjectId
+    /// round-trips via <paramref name="legacyId"/>; otherwise it is the UUID, which serializes to a
+    /// range-resolvable ObjectId. Update paths re-key to the stored legacy id before re-decomposing, so a
+    /// PATCH updates in place.
+    /// </summary>
+    public static string ServedId(Guid id, string? legacyId) =>
+        MongoObjectId.IsObjectId(legacyId) ? legacyId! : id.ToString();
 
     /// <summary>
     /// Converts multiple TempBasals to Treatments.

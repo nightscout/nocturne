@@ -23,15 +23,15 @@ describe("the confirm-it-is-you prompt", () => {
   });
 
   it("stays closed until something asks for it", async () => {
-    render(ConfirmIdentityDialog);
+    await render(ConfirmIdentityDialog);
 
     await expect.element(browserPage.getByText("Confirm it is you")).not.toBeInTheDocument();
   });
 
   it("opens from the gate, with the reason on the gate and the sign-in returning to this page", async () => {
     page.url = new URL("http://localhost/settings/connectors?tab=apps") as typeof page.url;
-    render(ConfirmIdentityDialog);
-    render(SignInGate, { props: { reason: "Sign in again to see your apps." } });
+    await render(ConfirmIdentityDialog);
+    await render(SignInGate, { props: { reason: "Sign in again to see your apps." } });
 
     await expect.element(browserPage.getByText("Sign in again to see your apps.")).toBeVisible();
     await browserPage.getByRole("button", { name: "Sign in" }).click();
@@ -39,11 +39,11 @@ describe("the confirm-it-is-you prompt", () => {
     await expect.element(browserPage.getByText("Confirm it is you")).toBeVisible();
     await expect
       .element(browserPage.getByTestId("login-form-return-url"))
-      .toHaveTextContent("/settings/connectors?tab=apps");
+      .toMatchTextContent("/settings/connectors?tab=apps");
   });
 
   it("closes and tells the caller the person signed in, so it can do the action again", async () => {
-    render(ConfirmIdentityDialog);
+    await render(ConfirmIdentityDialog);
     const asked = confirmIdentity.request();
 
     await browserPage.getByRole("button", { name: "Finish sign-in" }).click();
@@ -53,7 +53,7 @@ describe("the confirm-it-is-you prompt", () => {
   });
 
   it("tells the caller nothing changed when the person closes it", async () => {
-    render(ConfirmIdentityDialog);
+    await render(ConfirmIdentityDialog);
     const asked = confirmIdentity.request();
     await expect.element(browserPage.getByText("Confirm it is you")).toBeVisible();
 

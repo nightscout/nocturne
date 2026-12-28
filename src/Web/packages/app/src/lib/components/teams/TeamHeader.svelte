@@ -163,8 +163,8 @@
     <p class="text-sm text-muted-foreground" data-testid="team-facts">
       {#if isManager}
         {plural((team.managers ?? []).length, ["# manager", "# managers"])}
-        · {plural(staffCount, ["# staff member", "# staff members"])}
-        · {plural(peopleCount, ["# person", "# people"])}
+        · {plural(staffCount, ["# staff member", "# staff members"])} ·
+        {plural(peopleCount, ["# person", "# people"])}
         {#if waitingCount > 0}
           · {plural(waitingCount, ["# link waits", "# links wait"])}
         {/if}
@@ -188,12 +188,7 @@
     <DropdownMenu.Root>
       <DropdownMenu.Trigger>
         {#snippet child({ props }: { props: Record<string, unknown> })}
-          <Button
-            {...props}
-            variant="ghost"
-            size="icon-touch"
-            aria-label="More actions for the team"
-          >
+          <Button {...props} variant="ghost" size="icon" aria-label="More actions for the team">
             <Ellipsis aria-hidden="true" />
           </Button>
         {/snippet}

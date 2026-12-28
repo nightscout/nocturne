@@ -28,6 +28,7 @@ namespace Nocturne.Infrastructure.Data.Migrations
     /// </para>
     /// </summary>
     /// <remarks><c>Down</c> fails once two tenants hold the same id.</remarks>
+    [WriteBackEffect(WriteBackEffect.ChangesSentRowsLocally, "Sets state_spans.superseded_by_id to null where it names a span of another tenant, and deletes the sleep stages, biometric samples, food links and favourites whose required parent is in another tenant. No insulin, carbs, time, duration or rate and no identity column changes on a sent row.")]
     public partial class ScopeReferencedClientIdKeysToTenant : Migration
     {
         private sealed record Reference(string Table, string Column, string Parent, bool Required, string Index)

@@ -205,6 +205,35 @@ public sealed class RelayStatus
     public bool SignInSwitchOn { get; init; }
 }
 
+/// <summary>What an admin's "Check now" found (<c>RelayPlanCheck</c>).</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<RelayPlanCheckOutcome>))]
+public enum RelayPlanCheckOutcome
+{
+    /// <summary>The plan runs: relay channels deliver, and the socket opens from the fresh token.</summary>
+    [EnumMember(Value = "relaying"), JsonStringEnumMemberName("relaying")]
+    Relaying,
+
+    /// <summary>The relay answered, and the plan is still stopped.</summary>
+    [EnumMember(Value = "stopped"), JsonStringEnumMemberName("stopped")]
+    Stopped,
+
+    /// <summary>The relay did not answer with a token this server accepts.</summary>
+    [EnumMember(Value = "unreachable"), JsonStringEnumMemberName("unreachable")]
+    Unreachable,
+
+    /// <summary>This server has no key the relay accepts, so there is no plan to check. An admin connects again.</summary>
+    [EnumMember(Value = "not_connected"), JsonStringEnumMemberName("not_connected")]
+    NotConnected,
+}
+
+/// <summary>An admin's "Check now", and the status after it.</summary>
+public sealed class RelayPlanCheckResponse
+{
+    public RelayPlanCheckOutcome Outcome { get; init; }
+
+    public RelayStatus Status { get; init; } = new();
+}
+
 /// <summary>How the relay is doing for alert delivery (<c>RelayHealth.Judge</c>).</summary>
 [JsonConverter(typeof(JsonStringEnumConverter<RelayHealthState>))]
 public enum RelayHealthState
@@ -259,7 +288,7 @@ public enum RelayHold
     TransportFailing,
 }
 
-/// <summary>Why an alert went to the fallback channels instead of a channel on Nocturne Relay.</summary>
+/// <summary>Why an alert went to the fallback channels. Only a send through Nocturne Relay falls back for a hold of the relay.</summary>
 [JsonConverter(typeof(JsonStringEnumConverter<RelayFallbackReason>))]
 public enum RelayFallbackReason
 {
@@ -284,7 +313,7 @@ public enum RelayFallbackReason
     [EnumMember(Value = "transport_failing"), JsonStringEnumMemberName("transport_failing")]
     TransportFailing,
 
-    /// <summary>The relay sent no status for the send in <c>RelayDeliveryWatch.Bound</c>.</summary>
+    /// <summary>No status came back for the send in <c>RelayDeliveryWatch.Bound</c>.</summary>
     [EnumMember(Value = "no_status"), JsonStringEnumMemberName("no_status")]
     NoStatus,
 
@@ -292,7 +321,7 @@ public enum RelayFallbackReason
     [EnumMember(Value = "no_report"), JsonStringEnumMemberName("no_report")]
     NoReport,
 
-    /// <summary>The send through the relay failed.</summary>
+    /// <summary>The send failed.</summary>
     [EnumMember(Value = "send_failed"), JsonStringEnumMemberName("send_failed")]
     SendFailed,
 }

@@ -19,6 +19,7 @@
     "e2e:overlap": "node scripts/migration-overlap.ts",
     "test:api": "vitest run",
     "test:web": "playwright test",
+    "test:setup": "playwright test --config playwright.setup.config.ts",
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
@@ -26,6 +27,6 @@
     "@types/node": "^24.10.1",
     "socket.io-client": "4.8.3",
     "typescript": "^5.9.3",
-    "vitest": "^4.1.6"
+    "vitest": "^5.1.2"
   }
 }

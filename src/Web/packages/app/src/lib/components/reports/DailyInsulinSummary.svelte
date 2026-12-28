@@ -38,9 +38,7 @@
       </div>
       <div class="flex justify-between">
         <span class="text-muted-foreground">Total fat:</span>
-        <span class="font-medium">
-          {formatCarbDisplay(treatmentSummary?.totals?.food?.fat)} g
-        </span>
+        <span class="font-medium">{formatCarbDisplay(treatmentSummary?.totals?.food?.fat)} g</span>
       </div>
     </div>
   </div>

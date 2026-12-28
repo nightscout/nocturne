@@ -24,6 +24,17 @@ public class UpsertDeviceEventRequestValidatorTests
     }
 
     [Fact]
+    public void Unknown_event_type_fails()
+    {
+        var request = ValidRequest();
+        request.EventType = DeviceEventType.Unknown;
+
+        var result = _validator.TestValidate(request);
+
+        result.ShouldHaveValidationErrorFor(x => x.EventType);
+    }
+
+    [Fact]
     public void Default_timestamp_fails()
     {
         var request = ValidRequest();

@@ -19,7 +19,9 @@
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <!-- The self-contained WindowsAppSDK unzips its runtime MSIX under obj, and past MAX_PATH
          MSBuild reports those files as missing (MSB3030). The TFM segment is the one this
-         single-target project can drop. -->
+         single-target project can drop. A checkout root of up to about 124 characters then builds;
+         beyond it, set LongPathsEnabled to 1 under
+         HKLM\SYSTEM\CurrentControlSet\Control\FileSystem, or use a shorter path. -->
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
   </PropertyGroup>
 
@@ -35,7 +37,6 @@
     <PackageReference Include="Microsoft.WindowsAppSDK" />
     <PackageReference Include="Microsoft.Windows.SDK.BuildTools" />
     <PackageReference Include="H.NotifyIcon.WinUI" />
-    <PackageReference Include="Microsoft.AspNetCore.SignalR.Client" />
     <PackageReference Include="Microsoft.Graphics.Win2D" />
     <PackageReference Include="CommunityToolkit.Mvvm" />
   </ItemGroup>

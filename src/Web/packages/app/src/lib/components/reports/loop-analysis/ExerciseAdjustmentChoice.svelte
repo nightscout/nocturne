@@ -102,7 +102,8 @@
     counts.
     {#if canSave && list.current.raisedTargetMgdl != null}
       At the start, the list selects temporary targets of {bgText(list.current.raisedTargetMgdl)}
-      {bgLabel()} or higher that are not for a low. It also selects overrides with less than 100% insulin.
+      {bgLabel()} or higher that are not for a low. It also selects overrides with less than 100%
+      insulin.
     {/if}
   </p>
 {/if}

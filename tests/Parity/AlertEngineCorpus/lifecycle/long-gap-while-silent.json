@@ -1,0 +1,128 @@
+{
+  "schema_version": 1,
+  "name": "long-gap-while-silent",
+  "description": "a silent alert's acknowledgement ends in the gap with nothing sent, and the release sends it",
+  "steps": [
+    {
+      "call": "evaluate",
+      "now": "2026-01-05T12:00:00Z",
+      "rule": {
+        "id": "00000000-0000-0000-0000-000000000000",
+        "condition_type": "threshold",
+        "condition_params": {
+          "schema_version": 2,
+          "operator": "<",
+          "value": 70
+        }
+      },
+      "context": {
+        "latest_value": 60,
+        "latest_timestamp": "2026-01-05T12:00:00Z",
+        "last_reading_at": "2026-01-05T12:00:00Z"
+      },
+      "supersession": {
+        "supersedes": {
+          "00000000-0000-0000-0000-000000000001": [
+            "00000000-0000-0000-0000-000000000000"
+          ]
+        },
+        "open": []
+      }
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T12:01:00Z",
+      "action": {
+        "type": "acknowledge"
+      }
+    },
+    {
+      "call": "evaluate",
+      "now": "2026-01-05T12:05:00Z",
+      "rule": {
+        "id": "00000000-0000-0000-0000-000000000000",
+        "condition_type": "threshold",
+        "condition_params": {
+          "schema_version": 2,
+          "operator": "<",
+          "value": 70
+        }
+      },
+      "context": {
+        "latest_value": 60,
+        "latest_timestamp": "2026-01-05T12:05:00Z",
+        "last_reading_at": "2026-01-05T12:05:00Z"
+      },
+      "supersession": {
+        "supersedes": {
+          "00000000-0000-0000-0000-000000000001": [
+            "00000000-0000-0000-0000-000000000000"
+          ]
+        },
+        "open": []
+      }
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T12:06:00Z",
+      "action": {
+        "type": "supersession",
+        "supersession": {
+          "supersedes": {
+            "00000000-0000-0000-0000-000000000001": [
+              "00000000-0000-0000-0000-000000000000"
+            ]
+          },
+          "open": [
+            "00000000-0000-0000-0000-000000000001"
+          ]
+        }
+      },
+      "rule_id": "00000000-0000-0000-0000-000000000000"
+    },
+    {
+      "call": "evaluate",
+      "now": "2026-01-05T13:00:00Z",
+      "rule": {
+        "id": "00000000-0000-0000-0000-000000000000",
+        "condition_type": "threshold",
+        "condition_params": {
+          "schema_version": 2,
+          "operator": "<",
+          "value": 70
+        }
+      },
+      "context": {
+        "latest_value": 60,
+        "latest_timestamp": "2026-01-05T13:00:00Z",
+        "last_reading_at": "2026-01-05T13:00:00Z"
+      },
+      "supersession": {
+        "supersedes": {
+          "00000000-0000-0000-0000-000000000001": [
+            "00000000-0000-0000-0000-000000000000"
+          ]
+        },
+        "open": [
+          "00000000-0000-0000-0000-000000000001"
+        ]
+      }
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T13:01:00Z",
+      "action": {
+        "type": "supersession",
+        "supersession": {
+          "supersedes": {
+            "00000000-0000-0000-0000-000000000001": [
+              "00000000-0000-0000-0000-000000000000"
+            ]
+          },
+          "open": []
+        }
+      },
+      "rule_id": "00000000-0000-0000-0000-000000000000"
+    }
+  ]
+}

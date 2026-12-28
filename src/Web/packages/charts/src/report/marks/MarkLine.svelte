@@ -7,6 +7,7 @@
   import { LinearGradient, Path } from "layerchart";
   import type { GradientStop } from "../../view/glucose-gradient-stops.js";
   import { bandSets, fieldColor, glucoseColoured, linePath } from "../layered/layered-layout.js";
+  import LoneRunDots from "./LoneRunDots.svelte";
   import { boundFields, type ReportLayer } from "../types.js";
 
   interface Props {
@@ -30,7 +31,13 @@
 {#if sets}
   {#each sets as set (set.key)}
     {#each fields as field (field.name)}
-      <Path pathData={linePath(set.rows, xName, field, x, y)} stroke={paint(set.line)} strokeWidth={set.comparison ? 1.5 : 2} fill="none" />
+      <Path
+        pathData={linePath(set.rows, xName, field, x, y)}
+        stroke={paint(set.line)}
+        strokeWidth={set.comparison ? 1.5 : 2}
+        fill="none"
+      />
+      <LoneRunDots rows={set.rows} {xName} {field} {x} {y} ink={paint(set.line)} />
     {/each}
   {/each}
 {:else}
@@ -38,16 +45,49 @@
     {@const path = linePath(layer.rows, xName, field, x, y)}
     {#if glucoseStops && glucoseColoured(layer, field)}
       {#if gradient}
-        <Path pathData={path} stroke={gradient(glucoseStops.map(([o, c]): GradientStop => [o, paint(c)]), plotHeight) ?? paint("var(--glucose-in-range)")} strokeWidth={2} fill="none" />
+        {@const ink =
+          gradient(
+            glucoseStops.map(([o, c]): GradientStop => [o, paint(c)]),
+            plotHeight
+          ) ?? paint("var(--glucose-in-range)")}
+        <Path pathData={path} stroke={ink} strokeWidth={2} fill="none" />
+        <LoneRunDots rows={layer.rows} {xName} {field} {x} {y} {ink} />
       {:else}
-        <LinearGradient stops={glucoseStops} units="userSpaceOnUse" vertical y1="0" y2={String(plotHeight)}>
+        <LinearGradient
+          stops={glucoseStops}
+          units="userSpaceOnUse"
+          vertical
+          y1="0"
+          y2={String(plotHeight)}
+        >
           {#snippet children({ gradient: stroke })}
-            <Path pathData={path} {stroke} strokeWidth={2} fill="none" data-testid="report-layer-line" />
+            <Path
+              pathData={path}
+              {stroke}
+              strokeWidth={2}
+              fill="none"
+              data-testid="report-layer-line"
+            />
+            <LoneRunDots rows={layer.rows} {xName} {field} {x} {y} ink={stroke} />
           {/snippet}
         </LinearGradient>
       {/if}
     {:else}
-      <Path pathData={path} stroke={paint(fieldColor(layer, field))} strokeWidth={2} fill="none" data-testid="report-layer-line" />
+      <Path
+        pathData={path}
+        stroke={paint(fieldColor(layer, field))}
+        strokeWidth={2}
+        fill="none"
+        data-testid="report-layer-line"
+      />
+      <LoneRunDots
+        rows={layer.rows}
+        {xName}
+        {field}
+        {x}
+        {y}
+        ink={paint(fieldColor(layer, field))}
+      />
     {/if}
   {/each}
 {/if}

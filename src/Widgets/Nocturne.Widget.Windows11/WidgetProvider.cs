@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -8,6 +9,7 @@ using Nocturne.Core.Models;
 using Nocturne.Core.Models.Widget;
 using Nocturne.Widget.Contracts;
 using Nocturne.Widget.Contracts.Helpers;
+using Nocturne.Widget.Contracts.Live;
 
 namespace Nocturne.Widget.Windows11;
 
@@ -20,9 +22,13 @@ namespace Nocturne.Widget.Windows11;
 [Guid("B8E3F2A1-5C4D-4E6F-8A9B-1C2D3E4F5A6B")]
 public sealed class NocturneWidgetProvider : IWidgetProvider, IWidgetProvider2
 {
-    private readonly Dictionary<string, WidgetInfo> _activeWidgets = new();
-    private readonly Dictionary<string, string> _templateCache = new();
-    private readonly object _widgetLock = new();
+    private readonly PinnedWidgets _widgets;
+    private readonly ConcurrentDictionary<string, string> _templateCache = new();
+
+    // Held from the check of the link and the reading of the kept loop page to the end of the update, so that an
+    // older card cannot follow a newer one. Never taken on a thread the Widgets host calls on: the host may not
+    // finish an update before its own call returns. See UpdateWidget.
+    private readonly object _pushLock = new();
 
     private ICredentialStore? _credStore;
     private INocturneApiClient? _api;
@@ -30,6 +36,7 @@ public sealed class NocturneWidgetProvider : IWidgetProvider, IWidgetProvider2
     private ILogger<NocturneWidgetProvider>? _log;
     private IWidgetSettingsStore? _settings;
     private IGlucoseFilePublisher? _publisher;
+    private LiveSummary? _liveSummary;
 
     // Services resolve lazily on first use (a background widget update), never on the
     // COM activation thread. Building the DI container is slow on a cold start and the
@@ -40,16 +47,12 @@ public sealed class NocturneWidgetProvider : IWidgetProvider, IWidgetProvider2
     private ILogger<NocturneWidgetProvider> _logger => _log ??= Program.Services.GetRequiredService<ILogger<NocturneWidgetProvider>>();
     private IWidgetSettingsStore _settingsStore => _settings ??= Program.Services.GetRequiredService<IWidgetSettingsStore>();
     private IGlucoseFilePublisher _glucoseFilePublisher => _publisher ??= Program.Services.GetRequiredService<IGlucoseFilePublisher>();
+    private LiveSummary _live => _liveSummary ??= Program.Services.GetRequiredService<LiveSummary>();
 
     // Polling cancellation
     private CancellationTokenSource? _pollCts;
 
-    // Background refresh while widgets are live. Windows tears down the provider process
-    // when no widgets remain, so these are scoped to that lifetime.
-    private Timer? _refreshTimer;
-    private bool _realtimeWired;
-    private int _publishing;  // 0/1 guard so overlapping ticks don't double-publish the glucose file
-    private static readonly TimeSpan RefreshInterval = TimeSpan.FromSeconds(60);
+    private int _liveWired;
 
     private static readonly string TemplatesPath = Path.Combine(AppContext.BaseDirectory, "Templates");
 
@@ -78,77 +81,45 @@ public sealed class NocturneWidgetProvider : IWidgetProvider, IWidgetProvider2
     }
 
     /// <summary>
-    /// Customization states
-    /// </summary>
-    private enum CustomizationState
-    {
-        None,
-        EnterServerUrl,
-        AwaitingAuthorization,
-        Settings,
-    }
-
-    /// <summary>
     /// Initializes a new instance of the NocturneWidgetProvider.
     /// Required parameterless constructor for COM activation.
     /// </summary>
     public NocturneWidgetProvider()
     {
-        // Keep this cheap: no service resolution here (see the lazy properties above).
+        // Keep this cheap: no service resolution and no call to the host here (see the lazy properties above).
+        _widgets = new PinnedWidgets(ReadHostWidgets, TimeProvider.System);
     }
 
-    private void RecoverRunningWidgets()
+    private IReadOnlyList<HostWidgetInfo>? ReadHostWidgets()
     {
         try
         {
-            var widgetManager = WidgetManager.GetDefault();
-            var existingWidgets = widgetManager.GetWidgetInfos();
-
-            foreach (var widgetInfo in existingWidgets)
-            {
-                var widgetId = widgetInfo.WidgetContext.Id;
-                var definitionId = widgetInfo.WidgetContext.DefinitionId;
-
-                lock (_widgetLock)
-                {
-                    if (!_activeWidgets.ContainsKey(widgetId))
-                    {
-                        _activeWidgets[widgetId] = new WidgetInfo(widgetId, definitionId)
-                        {
-                            CustomState = widgetInfo.CustomState,
-                            Size = SizeOf(widgetInfo.WidgetContext),
-                        };
-                    }
-                }
-            }
-
-            Console.WriteLine($"Recovered {existingWidgets.Length} existing widgets");
+            var pinned = WidgetManager.GetDefault().GetWidgetInfos() ?? [];
+            _logger.LogInformation("The host has {Count} pinned widgets", pinned.Length);
+            return pinned
+                .Select(info => new HostWidgetInfo(
+                    HostWidgetOf(info.WidgetContext), info.LastUpdateTime, info.CustomState))
+                .ToArray();
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OutOfMemoryException)
         {
-            Console.WriteLine($"Error recovering widgets: {ex.Message}");
+            _logger.LogError(ex, "Failed to read the pinned widgets from the host");
+            return null;
         }
     }
 
     /// <inheritdoc />
     public void CreateWidget(WidgetContext widgetContext)
     {
-        var widgetId = widgetContext.Id;
-        var definitionId = widgetContext.DefinitionId;
+        _logger.LogInformation("Creating widget {WidgetId} ({DefinitionId})", widgetContext.Id, widgetContext.DefinitionId);
 
-        _logger.LogInformation("Creating widget {WidgetId} ({DefinitionId})", widgetId, definitionId);
-
-        lock (_widgetLock)
-        {
-            _activeWidgets[widgetId] = new WidgetInfo(widgetId, definitionId)
-            {
-                Size = SizeOf(widgetContext),
-            };
-        }
-
-        EnsureBackgroundUpdates();
-        UpdateWidget(widgetId);
+        _widgets.Created(HostWidgetOf(widgetContext));
+        EnsureLive();
+        UpdateWidget(widgetContext.Id);
     }
+
+    private static HostWidget HostWidgetOf(WidgetContext context) =>
+        new(context.Id, context.DefinitionId, SizeOf(context), context.IsActive);
 
     /// <summary>The widget's current size as a lowercase string ("small"/"medium"/"large").</summary>
     private static string SizeOf(WidgetContext widgetContext) =>
@@ -159,23 +130,20 @@ public sealed class NocturneWidgetProvider : IWidgetProvider, IWidgetProvider2
     {
         Console.WriteLine($"Deleting widget: {widgetId}");
 
-        bool empty;
-        lock (_widgetLock)
+        _ = Task.Run(async () =>
         {
-            _activeWidgets.Remove(widgetId);
-            empty = _activeWidgets.Count == 0;
-        }
-
-        if (empty)
-        {
-            _refreshTimer?.Dispose();
-            _refreshTimer = null;
-            if (_realtimeWired)
+            if (!await _widgets.RemoveAsync(widgetId))
             {
-                _ = _apiClient.DisconnectSignalRAsync();
+                return;
             }
+
+            if (Volatile.Read(ref _liveWired) != 0)
+            {
+                _ = _live.StopAsync();
+            }
+
             Program.SignalEmptyWidgetList();
-        }
+        });
     }
 
     /// <inheritdoc />
@@ -186,6 +154,9 @@ public sealed class NocturneWidgetProvider : IWidgetProvider, IWidgetProvider2
         var data = actionInvokedArgs.Data;
 
         _logger.LogInformation("Action invoked on widget {WidgetId}: {Verb}", widgetId, verb);
+
+        _widgets.Seen(HostWidgetOf(actionInvokedArgs.WidgetContext));
+        EnsureLive();
 
         switch (verb)
         {
@@ -206,7 +177,7 @@ public sealed class NocturneWidgetProvider : IWidgetProvider, IWidgetProvider2
                 break;
 
             case "cancelAuth":
-                HandleCancelAuth(widgetId);
+                _ = HandleCancelAuthAsync(widgetId);
                 break;
 
             case "saveSettings":
@@ -218,7 +189,7 @@ public sealed class NocturneWidgetProvider : IWidgetProvider, IWidgetProvider2
                 break;
 
             case "exitCustomization":
-                HandleExitCustomizationAction(widgetId);
+                _ = HandleExitCustomizationActionAsync(widgetId);
                 break;
 
             default:
@@ -230,19 +201,10 @@ public sealed class NocturneWidgetProvider : IWidgetProvider, IWidgetProvider2
     /// <inheritdoc />
     public void OnWidgetContextChanged(WidgetContextChangedArgs contextChangedArgs)
     {
-        var widgetId = contextChangedArgs.WidgetContext.Id;
-
-        // The user resized the widget — record the new size so the glucose widget re-renders
-        // the size-appropriate template.
-        lock (_widgetLock)
-        {
-            if (_activeWidgets.TryGetValue(widgetId, out var widgetInfo))
-            {
-                widgetInfo.Size = SizeOf(contextChangedArgs.WidgetContext);
-            }
-        }
-
-        UpdateWidget(widgetId);
+        // A resize: the glucose widget has a template for each size.
+        _widgets.Seen(HostWidgetOf(contextChangedArgs.WidgetContext));
+        EnsureLive();
+        UpdateWidget(contextChangedArgs.WidgetContext.Id);
     }
 
     /// <inheritdoc />
@@ -251,16 +213,9 @@ public sealed class NocturneWidgetProvider : IWidgetProvider, IWidgetProvider2
         var widgetId = widgetContext.Id;
         Console.WriteLine($"Widget activated: {widgetId}");
 
-        lock (_widgetLock)
-        {
-            if (_activeWidgets.TryGetValue(widgetId, out var widgetInfo))
-            {
-                widgetInfo.IsActive = true;
-                widgetInfo.Size = SizeOf(widgetContext);
-            }
-        }
-
-        EnsureBackgroundUpdates();
+        _widgets.Activated(HostWidgetOf(widgetContext));
+        EnsureLive();
+        RefreshLiveWidgets(fromKept: true);
         UpdateWidget(widgetId);
     }
 
@@ -269,13 +224,7 @@ public sealed class NocturneWidgetProvider : IWidgetProvider, IWidgetProvider2
     {
         Console.WriteLine($"Widget deactivated: {widgetId}");
 
-        lock (_widgetLock)
-        {
-            if (_activeWidgets.TryGetValue(widgetId, out var widgetInfo))
-            {
-                widgetInfo.IsActive = false;
-            }
-        }
+        _widgets.Deactivated(widgetId);
     }
 
     /// <inheritdoc />
@@ -283,6 +232,9 @@ public sealed class NocturneWidgetProvider : IWidgetProvider, IWidgetProvider2
     {
         var widgetId = customizationRequestedArgs.WidgetContext.Id;
         _logger.LogInformation("Customization requested for widget {WidgetId}", widgetId);
+
+        _widgets.Seen(HostWidgetOf(customizationRequestedArgs.WidgetContext));
+        EnsureLive();
 
         // When already connected, Customize opens settings (units, sign out); otherwise it
         // starts the connect flow.
@@ -293,189 +245,125 @@ public sealed class NocturneWidgetProvider : IWidgetProvider, IWidgetProvider2
     {
         var connected = await _credentialStore.HasCredentialsAsync();
 
-        lock (_widgetLock)
+        await _widgets.ChangeAsync(widgetId, widget =>
         {
-            if (_activeWidgets.TryGetValue(widgetId, out var widgetInfo))
-            {
-                widgetInfo.CustomizationApiUrl = null;
-                widgetInfo.CustomizationError = null;
-                widgetInfo.CustomizationMode = connected
-                    ? CustomizationState.Settings
-                    : CustomizationState.EnterServerUrl;
-            }
-        }
+            widget.SetupApiUrl = null;
+            widget.SetupError = null;
+            widget.Setup = connected
+                ? WidgetSetup.Settings
+                : WidgetSetup.EnterServerUrl;
+        });
 
         UpdateWidget(widgetId);
     }
 
-    private void UpdateWidget(string widgetId)
+    /// <summary>
+    /// Draws the widget on the thread pool. The stores can answer without a wait, so a draw started on the
+    /// caller's thread could reach <see cref="_pushLock"/> on it.
+    /// </summary>
+    private void UpdateWidget(string widgetId, bool fromKept = false)
     {
-        _ = UpdateWidgetAsync(widgetId);
+        _ = Task.Run(() => UpdateWidgetAsync(widgetId, fromKept));
     }
 
     /// <summary>
-    /// Starts the periodic refresh timer and (best-effort) the SignalR real-time connection so
-    /// the widget keeps current while it is live, rather than only when the user interacts.
-    /// Idempotent; safe to call from every activation.
+    /// Starts the live summary if it is stopped, and asks for a read. Runs with no one signed in too: a stored
+    /// credential that cannot be read now looks the same, and the live summary asks for the session again.
     /// </summary>
-    private void EnsureBackgroundUpdates()
+    private void EnsureLive()
     {
-        bool firstSetup = false;
-        lock (_widgetLock)
+        try
         {
-            if (_refreshTimer is null)
-            {
-                _refreshTimer = new Timer(_ => OnRefreshTick(), null, RefreshInterval, RefreshInterval);
-                firstSetup = true;
-            }
+            WireLive();
+            _live.Start();
+            _live.RequestRead();
         }
-
-        // Publish the glucose file immediately on first setup so the taskbar mod has fresh data
-        // without waiting a full refresh interval.
-        if (firstSetup)
+        catch (Exception ex) when (ex is not OutOfMemoryException)
         {
-            _ = PublishGlucoseFileAsync();
+            _logger.LogError(ex, "Failed to start the live summary");
         }
-
-        _ = EnsureRealtimeAsync();
     }
 
-    /// <summary>
-    /// Periodic/real-time tick: refresh the live widget UIs and republish the shared glucose file.
-    /// </summary>
-    private void OnRefreshTick()
+    private void WireLive()
     {
-        RefreshLiveWidgets();
-        _ = PublishGlucoseFileAsync();
-    }
-
-    /// <summary>
-    /// Fetches the raw V4 summary and writes it to the local glucose file the taskbar mod reads,
-    /// mirroring the desktop companion so either can supply data. Best-effort: requires credentials,
-    /// fetches the same window the companion does (so the file is equally rich regardless of which
-    /// widgets are pinned), and never throws into the caller.
-    /// </summary>
-    private async Task PublishGlucoseFileAsync()
-    {
-        // Skip if a publish is already in flight: the timer and SignalR pushes can fire together, and
-        // there is no value in two concurrent summary fetches racing to write the same file.
-        if (Interlocked.Exchange(ref _publishing, 1) == 1)
+        if (Interlocked.Exchange(ref _liveWired, 1) != 0)
         {
             return;
         }
 
-        try
-        {
-            if (!await _credentialStore.HasCredentialsAsync())
-            {
-                return;
-            }
-
-            var raw = await _apiClient.GetSummaryRawAsync(hours: 3, includePredictions: true);
-            if (!string.IsNullOrEmpty(raw))
-            {
-                await _glucoseFilePublisher.PublishAsync(raw);
-            }
-        }
-        catch (Exception ex)
-        {
-            _logger.LogDebug(ex, "Glucose file publish skipped");
-        }
-        finally
-        {
-            Interlocked.Exchange(ref _publishing, 0);
-        }
+        _live.ReadFinished += OnReadFinished;
+        _live.BasalEnded += OnBasalEnded;
     }
 
     /// <summary>
-    /// Pushes a fresh update to every active, connected widget (i.e. not mid-setup).
+    /// Redraws after a failed read too, so that the age on the cards grows. The loop cards are also drawn from their
+    /// kept pages, so that a basal the new summary replaced does not stay until the loop request ends. The glucose
+    /// file is written only from a new summary: its readers take its write as news.
     /// </summary>
-    private void RefreshLiveWidgets()
-    {
-        List<string> ids;
-        lock (_widgetLock)
+    private void OnReadFinished(SummaryRead read) =>
+        _ = Task.Run(async () =>
         {
-            ids = _activeWidgets.Values
-                .Where(w => w.IsActive && w.CustomizationMode == CustomizationState.None)
-                .Select(w => w.WidgetId)
-                .ToList();
-        }
+            RefreshLiveWidgets(fromKept: true);
+            RefreshLiveWidgets();
+            if (read is { Succeeded: true, Latest: { } latest })
+            {
+                await _glucoseFilePublisher.PublishAsync(latest.RawJson);
+            }
+        });
 
-        foreach (var id in ids)
-        {
-            UpdateWidget(id);
-        }
-    }
+    private void OnBasalEnded() => _ = Task.Run(() => RefreshLiveWidgets(fromKept: true));
 
     /// <summary>
-    /// Subscribes to SignalR push events (new data, alarms) and connects once, if credentials
-    /// exist. Failure is non-fatal — the periodic timer remains the refresh baseline.
+    /// Pushes a fresh update to every active, connected widget (i.e. not mid-setup). With
+    /// <paramref name="fromKept"/>, only to the loop cards, from the page each of them shows and with no request.
     /// </summary>
-    private async Task EnsureRealtimeAsync()
-    {
-        if (_realtimeWired)
+    private void RefreshLiveWidgets(bool fromKept = false) =>
+        _ = Task.Run(async () =>
         {
-            return;
-        }
-
-        try
-        {
-            if (!await _credentialStore.HasCredentialsAsync())
+            foreach (var widget in await _widgets.ShowingDataAsync())
             {
-                return;
-            }
-
-            _realtimeWired = true;
-            _apiClient.DataUpdated += (_, _) => OnRefreshTick();
-            _apiClient.AlarmReceived += (_, _) => OnRefreshTick();
-            _apiClient.AlarmCleared += (_, _) => OnRefreshTick();
-            await _apiClient.ConnectSignalRAsync();
-            _logger.LogInformation("Realtime updates connected");
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "Realtime updates unavailable; using periodic refresh only");
-        }
-    }
-
-    private async Task UpdateWidgetAsync(string widgetId)
-    {
-        try
-        {
-            WidgetInfo? widgetInfo;
-            lock (_widgetLock)
-            {
-                if (!_activeWidgets.TryGetValue(widgetId, out widgetInfo))
+                if (!fromKept || widget.DefinitionId == WidgetDefinitionIds.Loop)
                 {
-                    _logger.LogWarning("Widget not found: {WidgetId}", widgetId);
-                    return;
+                    UpdateWidget(widget.Id, fromKept);
                 }
+            }
+        });
+
+    private async Task UpdateWidgetAsync(string widgetId, bool fromKept)
+    {
+        try
+        {
+            if (await _widgets.FindAsync(widgetId) is not { } widget)
+            {
+                _logger.LogWarning("Widget not found: {WidgetId}", widgetId);
+                return;
             }
 
             string template;
             JsonObject dataNode;
+            LiveLink? link = null;
 
-            switch (widgetInfo.CustomizationMode)
+            switch (widget.Setup)
             {
-                case CustomizationState.EnterServerUrl:
+                case WidgetSetup.EnterServerUrl:
                     template = GetServerUrlTemplate();
                     var pendingAuth = await _credentialStore.GetDeviceAuthStateAsync();
                     var existingCreds = await _credentialStore.GetCredentialsAsync();
                     var setupSettings = await _settingsStore.GetAsync();
                     dataNode = new JsonObject
                     {
-                        ["apiUrl"] = widgetInfo.CustomizationApiUrl
+                        ["apiUrl"] = widget.SetupApiUrl
                             ?? pendingAuth?.ApiUrl
                             ?? existingCreds?.ApiUrl
                             ?? "",
                         ["hasCredentials"] = existingCreds != null,
                         ["unit"] = setupSettings.Unit.ToString(),
-                        ["hasError"] = !string.IsNullOrWhiteSpace(widgetInfo.CustomizationError),
-                        ["errorMessage"] = widgetInfo.CustomizationError ?? "",
+                        ["hasError"] = !string.IsNullOrWhiteSpace(widget.SetupError),
+                        ["errorMessage"] = widget.SetupError ?? "",
                     };
                     break;
 
-                case CustomizationState.Settings:
+                case WidgetSetup.Settings:
                     template = GetSettingsTemplate();
                     var settingsCreds = await _credentialStore.GetCredentialsAsync();
                     var savedSettings = await _settingsStore.GetAsync();
@@ -486,11 +374,11 @@ public sealed class NocturneWidgetProvider : IWidgetProvider, IWidgetProvider2
                     };
                     break;
 
-                case CustomizationState.AwaitingAuthorization:
+                case WidgetSetup.AwaitingAuthorization:
                     var authState = await _credentialStore.GetDeviceAuthStateAsync();
                     if (authState == null)
                     {
-                        widgetInfo.CustomizationMode = CustomizationState.EnterServerUrl;
+                        await _widgets.ChangeAsync(widgetId, w => w.Setup = WidgetSetup.EnterServerUrl);
                         template = GetServerUrlTemplate();
                         dataNode = new JsonObject { ["apiUrl"] = "" };
                     }
@@ -506,34 +394,81 @@ public sealed class NocturneWidgetProvider : IWidgetProvider, IWidgetProvider2
                     break;
 
                 default:
+                    link = _live.Link;
                     var hasCredentials = await _credentialStore.HasCredentialsAsync();
 
                     if (!hasCredentials)
                     {
                         template = GetSetupTemplate();
                         dataNode = new JsonObject();
+                        break;
                     }
-                    else
+
+                    if (link is null)
                     {
-                        (template, dataNode) = await BuildAuthenticatedContentAsync(widgetInfo);
+                        // Push could not tell that a sign-out came while this card was read.
+                        return;
                     }
+
+                    if (!fromKept && WaitsForServer(widget))
+                    {
+                        Push(widget, link, () => LoadingIfOld(widget));
+                    }
+
+                    if (widget.DefinitionId == WidgetDefinitionIds.Loop)
+                    {
+                        await UpdateLoopWidgetAsync(widget, link, fromKept);
+                        return;
+                    }
+
+                    if (await BuildAuthenticatedContentAsync(widget) is not { } content)
+                    {
+                        return;
+                    }
+
+                    (template, dataNode) = content;
                     break;
             }
 
-            var updateOptions = new WidgetUpdateRequestOptions(widgetId)
-            {
-                Template = template,
-                Data = dataNode.ToJsonString(),
-                CustomState = widgetInfo.CustomState ?? string.Empty,
-            };
-
-            WidgetManager.GetDefault().UpdateWidget(updateOptions);
+            Push(widget, link, () => (template, dataNode));
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Failed to update widget {WidgetId}", widgetId);
         }
     }
+
+    /// <summary>
+    /// Shows what <paramref name="build"/> returns, unless that is null or <paramref name="link"/> has ended. A
+    /// setup card has no link.
+    /// </summary>
+    private void Push(PinnedWidget widget, LiveLink? link, Func<(string Template, JsonObject Data)?> build)
+    {
+        lock (_pushLock)
+        {
+            if ((link is not null && link != _live.Link) || build() is not { } card)
+            {
+                return;
+            }
+
+            WidgetManager.GetDefault().UpdateWidget(new WidgetUpdateRequestOptions(widget.Id)
+            {
+                Template = card.Template,
+                Data = card.Data.ToJsonString(),
+                CustomState = widget.CustomState ?? string.Empty,
+            });
+            _widgets.Drawn(widget);
+        }
+    }
+
+    private (string, JsonObject)? LoadingIfOld(PinnedWidget widget) =>
+        _widgets.ShowsOldCard(widget) ? (GetLoadingTemplate(), new JsonObject()) : null;
+
+    /// <summary>Whether a draw of the widget has nothing to show before the server answers.</summary>
+    private bool WaitsForServer(PinnedWidget widget) =>
+        _live.LastRead is null
+        || widget.DefinitionId is WidgetDefinitionIds.Stats or WidgetDefinitionIds.Tir or WidgetDefinitionIds.TirStacked
+            or WidgetDefinitionIds.Ages or WidgetDefinitionIds.Loop;
 
     private static string GetServerUrlTemplate()
     {
@@ -728,6 +663,34 @@ public sealed class NocturneWidgetProvider : IWidgetProvider, IWidgetProvider2
             """;
     }
 
+    /// <summary>Takes the place of an old card, whose values would pass for current ones, until the data arrive.</summary>
+    private static string GetLoadingTemplate()
+    {
+        return """
+            {
+                "type": "AdaptiveCard",
+                "$schema": "http://adaptivecards.io/schemas/adaptive-card.json",
+                "version": "1.5",
+                "body": [
+                    {
+                        "type": "Container",
+                        "items": [
+                            {
+                                "type": "TextBlock",
+                                "text": "Loading",
+                                "size": "Medium",
+                                "weight": "Bolder",
+                                "horizontalAlignment": "Center"
+                            }
+                        ],
+                        "verticalContentAlignment": "Center",
+                        "height": "stretch"
+                    }
+                ]
+            }
+            """;
+    }
+
     private static string GetErrorTemplate()
     {
         return """
@@ -830,16 +793,19 @@ public sealed class NocturneWidgetProvider : IWidgetProvider, IWidgetProvider2
     }
 
     private static JsonObject CreateGlucoseData(
-        V4SummaryResponse summary,
+        SummarySnapshot snapshot,
         string size,
         GlucoseUnit unit
     )
     {
+        var summary = snapshot.Summary;
         var current = summary.Current;
         var glucose = current is not null
-            ? GlucoseFormatHelper.FormatValue(current.Sgv, unit)
+            ? GlucoseFormatHelper.FormatReading(current, unit)
             : "---";
-        var direction = DirectionHelper.GetArrowText(current?.Direction.ToString());
+        var direction = current is null
+            ? DirectionHelper.UnknownArrow
+            : DirectionHelper.ShownDirection(current) is { } drawn ? DirectionHelper.GetArrowText(drawn) : "";
         var delta = GlucoseFormatHelper.FormatDelta(current?.Delta, unit);
 
         // Calculate staleness and relative time
@@ -847,7 +813,7 @@ public sealed class NocturneWidgetProvider : IWidgetProvider, IWidgetProvider2
         var lastUpdate = "";
         if (current is not null)
         {
-            var ageMs = summary.ServerMills - current.Mills;
+            var ageMs = snapshot.AgeMillsOf(current);
             stale = TimeAgoHelper.IsStaleMilliseconds(ageMs);
             lastUpdate = TimeAgoHelper.FormatMilliseconds(ageMs);
         }
@@ -858,28 +824,33 @@ public sealed class NocturneWidgetProvider : IWidgetProvider, IWidgetProvider2
             ["glucose"] = glucose,
             ["direction"] = direction,
             ["delta"] = delta,
-            ["units"] = unit == GlucoseUnit.MmolL ? "mmol/L" : "mg/dL",
-            ["trendRate"] = rate is not null ? $"{GlucoseFormatHelper.FormatDelta(rate, unit)}/min" : "",
+            ["units"] = current is not null
+                ? GlucoseFormatHelper.FormatReadingUnit(current, unit)
+                : unit == GlucoseUnit.MmolL ? "mmol/L" : "mg/dL",
+            ["trendRate"] = rate is not null && direction.Length > 0 ? $"{GlucoseFormatHelper.FormatDelta(rate, unit)}/min" : "",
             ["lastUpdate"] = lastUpdate,
             ["stale"] = stale,
             ["refreshIcon"] = RefreshIcon.DataUri,
         };
 
-        // Active-alarm banner (suppressed while the alarm is silenced)
-        var alarm = summary.Alarm;
-        var hasAlarm = alarm is not null && !alarm.IsSilenced;
-        data["hasAlarm"] = hasAlarm;
-        data["alarmMessage"] = hasAlarm ? alarm!.Message : "";
-        data["alarmColor"] = IsUrgentAlarm(alarm) ? "Attention" : "Warning";
+        // While reads fail, what has no time of its own on the card stands for the time of the last read.
+        var summaryAge = (long)snapshot.Age.TotalMilliseconds;
+        var summaryStale = TimeAgoHelper.IsStaleMilliseconds(summaryAge);
+
+        var shown = snapshot.ShownAlarm;
+        data["hasAlarm"] = shown is not null;
+        data["alarmMessage"] = shown?.Text ?? "";
+        data["alarmColor"] = IsUrgentAlarm(shown?.Alarm) ? "Attention" : "Warning";
 
         // IOB, COB, and trend sparkline for Medium and Large
         if (size is "medium" or "large")
         {
-            data["iob"] = summary.IobKnown ? $"{summary.Iob:0.##} U" : "--";
-            data["cob"] = summary.CobKnown ? $"{(int)summary.Cob} g" : "--";
+            data["iob"] = summary.IobKnown && !summaryStale ? $"{summary.Iob:0.##} U" : "--";
+            data["cob"] = summary.CobKnown && !summaryStale ? $"{(int)summary.Cob} g" : "--";
 
             var (chartW, chartH) = size == "large" ? (600, 200) : (600, 150);
-            data["chart"] = GlucoseSparkline.RenderDataUri(summary, chartW, chartH) ?? "";
+            data["chart"] = GlucoseSparkline.RenderDataUri(
+                summary, chartW, chartH, drawPredictions: size == "large" && !summaryStale) ?? "";
         }
 
         return data;
@@ -892,19 +863,20 @@ public sealed class NocturneWidgetProvider : IWidgetProvider, IWidgetProvider2
     /// <summary>
     /// Builds the Adaptive Card template and bound data for an authenticated widget, dispatching by
     /// widget type. Each focused widget pulls only the data it shows from its dedicated endpoint.
+    /// Null while the first summary read is running: the widget is updated when it finishes. The loop card has
+    /// its own path, <see cref="UpdateLoopWidgetAsync"/>.
     /// </summary>
-    private async Task<(string Template, JsonObject Data)> BuildAuthenticatedContentAsync(WidgetInfo widgetInfo)
+    private async Task<(string Template, JsonObject Data)?> BuildAuthenticatedContentAsync(PinnedWidget widget)
     {
-        return widgetInfo.DefinitionId switch
+        return widget.DefinitionId switch
         {
             WidgetDefinitionIds.Stats => await BuildStatsContentAsync(),
             WidgetDefinitionIds.Tir => await BuildTirContentAsync("TirTemplate.json"),
             WidgetDefinitionIds.TirStacked => await BuildTirContentAsync("TirStackedTemplate.json"),
             WidgetDefinitionIds.Ages => await BuildAgesContentAsync(),
-            WidgetDefinitionIds.Loop => await BuildLoopContentAsync(),
             // The glucose widget is one definition rendered at three sizes (also the safe default).
-            WidgetDefinitionIds.Glucose => await BuildGlucoseContentAsync(widgetInfo.Size),
-            _ => await BuildGlucoseContentAsync(widgetInfo.Size),
+            WidgetDefinitionIds.Glucose => await BuildGlucoseContentAsync(widget.Size),
+            _ => await BuildGlucoseContentAsync(widget.Size),
         };
     }
 
@@ -912,20 +884,20 @@ public sealed class NocturneWidgetProvider : IWidgetProvider, IWidgetProvider2
     private (string, JsonObject) ConnectionError() =>
         (GetErrorTemplate(), new JsonObject { ["errorMessage"] = "Unable to connect to Nocturne server" });
 
-    private async Task<(string, JsonObject)> BuildGlucoseContentAsync(string size)
+    private async Task<(string, JsonObject)?> BuildGlucoseContentAsync(string size)
     {
-        // Small shows only the current value; Medium/Large render a trend sparkline, so they
-        // request recent history (and Large, predictions to draw the dashed forecast tail).
-        var isLarge = size == "large";
-        var isSmall = size == "small";
-        var summary = await _apiClient.GetSummaryAsync(hours: isSmall ? 0 : 3, includePredictions: isLarge);
-        if (summary is null)
+        if (_live.LastRead is not { } read)
+        {
+            return null;
+        }
+
+        if (read.Latest is not { } snapshot)
         {
             return ConnectionError();
         }
 
         var settings = await _settingsStore.GetAsync();
-        return (GetGlucoseTemplate(size), CreateGlucoseData(summary, size, settings.Unit));
+        return (GetGlucoseTemplate(size), CreateGlucoseData(snapshot, size, settings.Unit));
     }
 
     private async Task<(string, JsonObject)> BuildStatsContentAsync()
@@ -1021,33 +993,50 @@ public sealed class NocturneWidgetProvider : IWidgetProvider, IWidgetProvider2
         });
     }
 
-    private async Task<(string, JsonObject)> BuildLoopContentAsync()
+    /// <summary>
+    /// Draws a loop card, with <paramref name="fromKept"/> without a request. The card is built inside
+    /// <see cref="Push"/> from the page and the summary kept at that moment, so of two draws at the same time the
+    /// last one shown has the newest of both, whichever began first.
+    /// </summary>
+    private async Task UpdateLoopWidgetAsync(PinnedWidget widget, LiveLink link, bool fromKept)
     {
-        var page = await _apiClient.GetLoopStatusAsync();
-        if (page is null)
+        if (!fromKept)
         {
-            return ConnectionError();
+            await link.ReadLoopPageAsync(widget.Id, _apiClient.GetLoopStatusAsync);
         }
 
-        var snapshot = page.Data?.FirstOrDefault();
         var settings = await _settingsStore.GetAsync();
-        var data = new JsonObject { ["hasLoop"] = snapshot is not null, ["refreshIcon"] = RefreshIcon.DataUri };
+        Push(widget, link, () => BuildLoopContent(widget, link.LoopPageOf(widget.Id), settings.Unit, fromKept));
+    }
 
-        if (snapshot is not null)
+    /// <summary>With no page the card shows the error of its request. When none was made it stays, unless it is old.</summary>
+    private (string, JsonObject)? BuildLoopContent(
+        PinnedWidget widget, LoopPage? page, GlucoseUnit unit, bool fromKept)
+    {
+        if (page is null)
         {
-            var ageMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
-                - snapshot.Timestamp.ToMills();
-            var loopStale = ageMs > 15 * 60 * 1000L;
+            return fromKept ? LoadingIfOld(widget) : ConnectionError();
+        }
 
-            data["algorithm"] = snapshot.AidAlgorithm.ToString();
-            data["loopStatus"] = snapshot.Enacted ? "Looping" : "Open loop";
-            data["loopColor"] = loopStale ? "Attention" : (snapshot.Enacted ? "Good" : "Warning");
-            data["lastRun"] = TimeAgoHelper.FormatMilliseconds(ageMs);
-            data["tempBasal"] = snapshot.Enacted && snapshot.EnactedRate is { } r ? $"{r:0.##} U/hr" : "";
-            data["iob"] = snapshot.Iob is { } iob ? $"{iob:0.##} U" : "--";
-            data["eventualBg"] = snapshot.EventualBg is { } ev
-                ? GlucoseFormatHelper.FormatValue(ev, settings.Unit)
-                : "--";
+        var latest = _live.LastRead?.Latest;
+        var card = LoopCard.Of(page, latest, DateTimeOffset.UtcNow);
+        var data = new JsonObject { ["hasLoop"] = card is not null, ["refreshIcon"] = RefreshIcon.DataUri };
+
+        if (card is not null)
+        {
+            data["algorithm"] = page.Cycle!.AidAlgorithm.ToString();
+            data["loopStatus"] = card.Word;
+            data["loopColor"] = card.Tone switch
+            {
+                LoopCardTone.Good => "Good",
+                LoopCardTone.Warning => "Warning",
+                LoopCardTone.Urgent => "Attention",
+                _ => "Default",
+            };
+            data["lastRun"] = TimeAgoHelper.FormatMilliseconds(card.AgeMills);
+            data["basal"] = BasalFormatHelper.FormatNow(latest);
+            data["iob"] = card.Iob is { } iob ? $"{iob:0.##} U" : "--";
+            data["eventualBg"] = card.EventualBg is { } ev ? GlucoseFormatHelper.FormatValue(ev, unit) : "--";
         }
 
         return (GetTemplate("LoopTemplate.json"), data);
@@ -1096,29 +1085,23 @@ public sealed class NocturneWidgetProvider : IWidgetProvider, IWidgetProvider2
             if (!result.Success)
             {
                 _logger.LogWarning("Failed to initiate device authorization: {Error}", result.Error);
-                lock (_widgetLock)
+                await _widgets.ChangeAsync(widgetId, widget =>
                 {
-                    if (_activeWidgets.TryGetValue(widgetId, out var widgetInfo))
-                    {
-                        widgetInfo.CustomizationApiUrl = apiUrl;
-                        widgetInfo.CustomizationError = string.IsNullOrWhiteSpace(result.Error)
-                            ? "Unable to connect to Nocturne server"
-                            : result.Error;
-                    }
-                }
+                    widget.SetupApiUrl = apiUrl;
+                    widget.SetupError = string.IsNullOrWhiteSpace(result.Error)
+                        ? "Unable to connect to Nocturne server"
+                        : result.Error;
+                });
                 UpdateWidget(widgetId);
                 return;
             }
 
-            lock (_widgetLock)
+            await _widgets.ChangeAsync(widgetId, widget =>
             {
-                if (_activeWidgets.TryGetValue(widgetId, out var widgetInfo))
-                {
-                    widgetInfo.CustomizationApiUrl = null;
-                    widgetInfo.CustomizationError = null;
-                    widgetInfo.CustomizationMode = CustomizationState.AwaitingAuthorization;
-                }
-            }
+                widget.SetupApiUrl = null;
+                widget.SetupError = null;
+                widget.Setup = WidgetSetup.AwaitingAuthorization;
+            });
 
             UpdateWidget(widgetId);
 
@@ -1159,14 +1142,10 @@ public sealed class NocturneWidgetProvider : IWidgetProvider, IWidgetProvider2
                 {
                     _logger.LogInformation("OAuth authorization completed successfully");
 
-                    lock (_widgetLock)
-                    {
-                        if (_activeWidgets.TryGetValue(widgetId, out var widgetInfo))
-                        {
-                            widgetInfo.CustomizationMode = CustomizationState.None;
-                        }
-                    }
+                    await _widgets.ChangeAsync(widgetId, widget => widget.Setup = WidgetSetup.None);
 
+                    WireLive();
+                    await _live.RestartAsync();
                     UpdateWidget(widgetId);
                     return;
                 }
@@ -1184,13 +1163,7 @@ public sealed class NocturneWidgetProvider : IWidgetProvider, IWidgetProvider2
 
                     await _credentialStore.ClearDeviceAuthStateAsync();
 
-                    lock (_widgetLock)
-                    {
-                        if (_activeWidgets.TryGetValue(widgetId, out var widgetInfo))
-                        {
-                            widgetInfo.CustomizationMode = CustomizationState.EnterServerUrl;
-                        }
-                    }
+                    await _widgets.ChangeAsync(widgetId, widget => widget.Setup = WidgetSetup.EnterServerUrl);
 
                     UpdateWidget(widgetId);
                     return;
@@ -1238,18 +1211,12 @@ public sealed class NocturneWidgetProvider : IWidgetProvider, IWidgetProvider2
         }
     }
 
-    private void HandleCancelAuth(string widgetId)
+    private async Task HandleCancelAuthAsync(string widgetId)
     {
         _pollCts?.Cancel();
         _ = _credentialStore.ClearDeviceAuthStateAsync();
 
-        lock (_widgetLock)
-        {
-            if (_activeWidgets.TryGetValue(widgetId, out var widgetInfo))
-            {
-                widgetInfo.CustomizationMode = CustomizationState.EnterServerUrl;
-            }
-        }
+        await _widgets.ChangeAsync(widgetId, widget => widget.Setup = WidgetSetup.EnterServerUrl);
 
         UpdateWidget(widgetId);
     }
@@ -1268,13 +1235,7 @@ public sealed class NocturneWidgetProvider : IWidgetProvider, IWidgetProvider2
             _logger.LogError(ex, "Error saving widget settings");
         }
 
-        lock (_widgetLock)
-        {
-            if (_activeWidgets.TryGetValue(widgetId, out var widgetInfo))
-            {
-                widgetInfo.CustomizationMode = CustomizationState.None;
-            }
-        }
+        await _widgets.ChangeAsync(widgetId, widget => widget.Setup = WidgetSetup.None);
 
         UpdateWidget(widgetId);
     }
@@ -1309,18 +1270,15 @@ public sealed class NocturneWidgetProvider : IWidgetProvider, IWidgetProvider2
     {
         try
         {
+            var stopped = _live.StopAsync();
             await _oauthService.SignOutAsync();
+            await stopped;
             _logger.LogInformation("Signed out successfully");
 
-            lock (_widgetLock)
-            {
-                if (_activeWidgets.TryGetValue(widgetId, out var widgetInfo))
-                {
-                    widgetInfo.CustomizationMode = CustomizationState.None;
-                }
-            }
+            await _widgets.ChangeAsync(widgetId, widget => widget.Setup = WidgetSetup.None);
 
             UpdateWidget(widgetId);
+            RefreshLiveWidgets();
         }
         catch (Exception ex)
         {
@@ -1328,45 +1286,14 @@ public sealed class NocturneWidgetProvider : IWidgetProvider, IWidgetProvider2
         }
     }
 
-    private void HandleExitCustomizationAction(string widgetId)
+    private async Task HandleExitCustomizationActionAsync(string widgetId)
     {
         _logger.LogInformation("Exiting customization for widget {WidgetId}", widgetId);
 
         _pollCts?.Cancel();
 
-        lock (_widgetLock)
-        {
-            if (_activeWidgets.TryGetValue(widgetId, out var widgetInfo))
-            {
-                widgetInfo.CustomizationMode = CustomizationState.None;
-            }
-        }
+        await _widgets.ChangeAsync(widgetId, widget => widget.Setup = WidgetSetup.None);
 
         UpdateWidget(widgetId);
-    }
-
-    /// <summary>
-    /// Information about an active widget instance
-    /// </summary>
-    private sealed class WidgetInfo
-    {
-        public string WidgetId { get; }
-        public string DefinitionId { get; }
-        public bool IsActive { get; set; }
-        public string? CustomState { get; set; }
-        public CustomizationState CustomizationMode { get; set; }
-        public string? CustomizationApiUrl { get; set; }
-        public string? CustomizationError { get; set; }
-
-        /// <summary>Current pinned size ("small"/"medium"/"large"); the glucose widget renders by this.</summary>
-        public string Size { get; set; } = "small";
-
-        public WidgetInfo(string widgetId, string definitionId)
-        {
-            WidgetId = widgetId;
-            DefinitionId = definitionId;
-            IsActive = true;
-            CustomizationMode = CustomizationState.None;
-        }
     }
 }

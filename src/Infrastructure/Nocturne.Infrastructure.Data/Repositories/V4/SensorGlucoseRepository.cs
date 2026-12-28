@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Nocturne.Core.Constants;
@@ -30,6 +31,7 @@ namespace Nocturne.Infrastructure.Data.Repositories.V4;
 public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, SensorGlucoseEntity>, ISensorGlucoseRepository
 {
     private readonly IGlucoseReadingBroadcaster? _readingBroadcaster;
+    private readonly TimeProvider _time;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="SensorGlucoseRepository"/> class.
@@ -39,18 +41,21 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
         IDuplicateLinker linker,
         IAuditContext auditContext,
         ILogger<SensorGlucoseRepository> logger,
+        TimeProvider time,
         IRecordChangePublisher? changes = null,
         IDataEventSink<Entry>? entrySink = null,
         IGlucoseReadingBroadcaster? readingBroadcaster = null
     )
         : base(contextFactory, auditContext, logger, changes, entrySink, linker)
     {
+        _time = time;
         _readingBroadcaster = readingBroadcaster;
     }
 
     /// <summary>
-    /// Relays the created readings newer than the tenant's last reading, so a restore, a gap-fill
-    /// or a late upload of older history never reaches a client as the current reading.
+    /// Relays the created readings newer than the tenant's last reading and no later than
+    /// <see cref="DeviceClockSkew.LatestCredible"/>, so a restore, a gap-fill, a late upload of older
+    /// history or a reading stamped hours ahead never reaches a client as the current reading.
     /// </summary>
     /// <remarks>
     /// Runs inside the write, before <see cref="AdvanceTenantLastReadingAsync"/> moves the tenant's
@@ -77,11 +82,18 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
             return;
         }
 
-        var newer = lastReadingAt is { } last
-            ? visibleCreated.Where(r => r.Timestamp > last).ToList()
-            : visibleCreated;
-        if (newer.Count > 0)
-            await _readingBroadcaster.BroadcastAsync(newer, ct);
+        var current = Credible(visibleCreated, _time.GetUtcNow().UtcDateTime)
+            .Where(r => lastReadingAt is not { } last || r.Timestamp > last)
+            .ToList();
+        if (current.Count > 0)
+            await _readingBroadcaster.BroadcastAsync(current, ct);
+    }
+
+    /// <summary>The readings dated no later than <see cref="DeviceClockSkew.LatestCredible"/>.</summary>
+    private static IEnumerable<SensorGlucose> Credible(IEnumerable<SensorGlucose> readings, DateTime now)
+    {
+        var latestCredibleMills = DeviceClockSkew.LatestCredible(now).ToMills();
+        return readings.Where(r => r.Mills <= latestCredibleMills);
     }
 
     /// <inheritdoc />
@@ -90,9 +102,34 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
         int limit = 100, int offset = 0, bool descending = true,
         DateTime? afterTimestamp = null, Guid? afterId = null,
         CancellationToken ct = default, Guid? patientDeviceId = null,
-        GlucoseStreams streams = GlucoseStreams.All) =>
-        Readings(await ReadForEntriesAsync(from, to, device, source, limit, offset, descending,
-            afterTimestamp, afterId, patientDeviceId, streams, orderByValue: false, includeDeleted: false, ct));
+        GlucoseStreams streams = GlucoseStreams.All)
+    {
+        var asked = new HistoryReadWindow.TimePage(from, to, limit, offset, descending);
+        return device is null && afterTimestamp is null && afterId is null && patientDeviceId is null
+            && await HistoryReadWindow.PageAsync(
+                this, $"entries:{streams}:{source}", asked, r => r.Row.Record.Timestamp, ReadAsync) is { } held
+                ? Readings(Served(
+                    [.. held.Select(r => r.Row)],
+                    held.Where(r => r.Group is not null).DistinctBy(r => r.Row.Record.Id).ToDictionary(r => r.Row.Record.Id, r => r.Group!)))
+                : Readings(await ReadForEntriesAsync(from, to, device, source, limit, offset, descending,
+                    afterTimestamp, afterId, patientDeviceId, streams, orderByValue: false, includeDeleted: false, ct));
+
+        async Task<List<EntryRow>> ReadAsync(HistoryReadWindow.TimePage page)
+        {
+            await using var ctx = await ContextFactory.CreateAsync(ct);
+            var rows = await ReadRowsForEntriesAsync(ctx, page.From, page.To, device: null, source, page.Limit, page.Offset,
+                page.Descending, afterTimestamp: null, afterId: null, patientDeviceId: null, streams, orderByValue: false,
+                includeDeleted: false, ct);
+            var groups = await DuplicateGroupServing.LiveGroupsAsync<SensorGlucoseEntity>(ctx, [.. rows.Select(r => r.Record.Id)], ct);
+            return [.. rows.Select(r => new EntryRow(r, groups.GetValueOrDefault(r.Record.Id)))];
+        }
+    }
+
+    /// <summary>
+    /// A reading as stored, with its duplicate group. A group is served once a page, at the first of its records there,
+    /// so what a page serves is worked out from its own rows.
+    /// </summary>
+    private sealed record EntryRow(HistoryRecord<SensorGlucose> Row, DuplicateGroupServing.LiveGroup<SensorGlucoseEntity>? Group);
 
     /// <inheritdoc />
     public async Task<IEnumerable<SensorGlucose>> GetForEntriesByValueAsync(
@@ -125,6 +162,19 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
         GlucoseStreams streams, bool orderByValue, bool includeDeleted, CancellationToken ct)
     {
         await using var ctx = await ContextFactory.CreateAsync(ct);
+        return await ServeForEntriesAsync(
+            ctx,
+            await ReadRowsForEntriesAsync(ctx, from, to, device, source, limit, offset, descending,
+                afterTimestamp, afterId, patientDeviceId, streams, orderByValue, includeDeleted, ct),
+            ct);
+    }
+
+    private static async Task<List<HistoryRecord<SensorGlucose>>> ReadRowsForEntriesAsync(
+        NocturneDbContext ctx, DateTime? from, DateTime? to, string? device, string? source,
+        int limit, int offset, bool descending,
+        DateTime? afterTimestamp, Guid? afterId, Guid? patientDeviceId,
+        GlucoseStreams streams, bool orderByValue, bool includeDeleted, CancellationToken ct)
+    {
         var rows = await BuildReadQuery(ctx, from, to, device, source, limit, offset,
                 descending, afterTimestamp, afterId, patientDeviceId, streams, orderByValue, includeDeleted,
                 narrow: includeDeleted ? null : query => query.Trusted())
@@ -152,19 +202,19 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
                     Rssi = e.Rssi,
                     Quality = SensorGlucoseWireFields.ParseQuality(e.Quality),
                     SensorStatus = e.SensorStatus,
+                    OutsideSensorRange = SensorGlucoseWireFields.ParseRangeSide(e.OutsideSensorRange),
                 },
                 e.AdditionalPropertiesJson,
                 Deleted = e.DeletedAt != null || e.Quality == SensorGlucoseQualityRules.InvalidStored,
             })
             .ToListAsync(ct);
-        var read = rows
+        return rows
             .Select(r =>
             {
                 r.Record.AdditionalProperties = V4RecordHeaderMapper.ReadAdditionalProperties(r.AdditionalPropertiesJson);
                 return new HistoryRecord<SensorGlucose>(r.Record, r.Deleted);
             })
             .ToList();
-        return await ServeForEntriesAsync(ctx, read, ct);
     }
 
     /// <summary>
@@ -172,10 +222,15 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
     /// (<see cref="DuplicateGroupServing"/>), the group's identity carried as the served record's legacy id.
     /// </summary>
     private async Task<IReadOnlyList<HistoryRecord<SensorGlucose>>> ServeForEntriesAsync(
-        NocturneDbContext ctx, IReadOnlyList<HistoryRecord<SensorGlucose>> rows, CancellationToken ct)
+        NocturneDbContext ctx, IReadOnlyList<HistoryRecord<SensorGlucose>> rows, CancellationToken ct) =>
+        Served(rows, await DuplicateGroupServing.LiveGroupsAsync<SensorGlucoseEntity>(ctx, [.. rows.Select(r => r.Record.Id).Distinct()], ct));
+
+    private static IReadOnlyList<HistoryRecord<SensorGlucose>> Served(
+        IReadOnlyList<HistoryRecord<SensorGlucose>> rows,
+        IReadOnlyDictionary<Guid, DuplicateGroupServing.LiveGroup<SensorGlucoseEntity>> groups)
     {
-        var served = await DuplicateGroupServing.ServeAsync<SensorGlucoseEntity, SensorGlucose>(
-            ctx, [.. rows.Select(r => r.Record)], ToDomain, ct);
+        var served = DuplicateGroupServing.Serve<SensorGlucoseEntity, SensorGlucose>(
+            [.. rows.Select(r => r.Record)], groups, SensorGlucoseMapper.ToDomainModel);
         return
         [
             .. rows.Zip(served, (row, record) => (row, record))
@@ -195,7 +250,7 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
     public async Task<SensorGlucose?> GetServedForEntriesAsync(SensorGlucose reading, CancellationToken ct = default)
     {
         await using var ctx = await ContextFactory.CreateAsync(ct);
-        var served = await DuplicateGroupServing.ServeAsync<SensorGlucoseEntity, SensorGlucose>(ctx, [reading], ToDomain, ct);
+        var served = await DuplicateGroupServing.ServeAsync<SensorGlucoseEntity, SensorGlucose>(ctx, [reading], ToDomain, ct, fresh: true);
         return served[0] is { } record && (record.ServedAsAnother || !ReferenceEquals(record.Record, reading))
             ? ServedUnderIdentity(record)
             : null;
@@ -237,7 +292,8 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
             var shown = (await ctx.SensorGlucose.AsNoTracking()
                     .ExcludeDuplicates()
                     .Trusted()
-                    .Where(e => ids.Contains(e.Id) && !e.IsSecondaryStream)
+                    .Where(e => ids.Contains(e.Id))
+                    .Where(Canonical)
                     .Select(e => e.Id)
                     .ToListAsync(ct))
                 .ToHashSet();
@@ -252,27 +308,43 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
         }
     }
 
-    /// <summary>Saves the write and recomputes the buckets it left and reached, in one transaction.</summary>
+    /// <summary>
+    /// Saves the write and recomputes the buckets it left and reached, in one transaction. A commit that
+    /// reported failure is judged by its transaction, as for the bulk write
+    /// (<see cref="V4RepositoryBase{TModel,TEntity}.BulkWriteAsync"/>), so a committed attempt keeps the
+    /// ids it promoted. A single save has no compare-and-set, so no result stands without the check; like the
+    /// bulk write's updates, it is last writer wins.
+    /// </summary>
     protected override Task<int> SaveWriteAsync(
-        NocturneDbContext ctx, SensorGlucoseEntity written, DateTime? vacatedAt, CancellationToken ct) =>
-        ctx.ExecuteInTransactionAsync(async token =>
+        NocturneDbContext ctx, SensorGlucoseEntity written, DateTime? vacatedAt, StreamFlips flips, CancellationToken ct) =>
+        ctx.ExecuteInTransactionJudgedByCommitAsync(async token =>
         {
+            // Stryker disable once Statement : a retry after a rolled-back attempt promotes the same ids again and AnnouncePromotedAsync drops repeats; a lost commit acknowledgement is judged committed on PostgreSQL and not retried
+            flips.Clear();
             await GlucoseStreamFlags.LockAsync(ctx, token);
             var saved = await ctx.SaveChangesAsync(token);
-            await GlucoseStreamFlags.RecomputeAsync(
-                ctx, vacatedAt is { } before ? [written.Timestamp, before] : [written.Timestamp], token);
+            var flipped = await GlucoseStreamFlags.RecomputeAsync(
+                ctx, vacatedAt is { } before ? [written.Timestamp, before] : [written.Timestamp], stamp: true, token);
+            flips.Take(flipped);
             return saved;
-        }, ct: ct);
+        },
+        // Stryker disable once Boolean : true differs from false only when the commit did not land, which only LostCommitAcknowledgementPostgresTests (BeforeCommit), outside the mutation run, exercises for a single write
+        standsWithoutCheck: _ => false,
+        ct: ct);
 
     /// <inheritdoc />
     protected override Task BeginBulkWriteAsync(NocturneDbContext ctx, CancellationToken ct) =>
         GlucoseStreamFlags.LockAsync(ctx, ct);
 
     /// <inheritdoc />
-    protected override Task OnBulkSavedAsync(
+    protected override async Task OnBulkSavedAsync(
         NocturneDbContext ctx, IReadOnlyList<SensorGlucoseEntity> written, IReadOnlyList<DateTime> vacatedAt,
-        CancellationToken ct) =>
-        GlucoseStreamFlags.RecomputeAsync(ctx, [.. written.Select(e => e.Timestamp), .. vacatedAt], ct);
+        StreamFlips flips, CancellationToken ct)
+    {
+        var flipped = await GlucoseStreamFlags.RecomputeAsync(
+            ctx, [.. written.Select(e => e.Timestamp), .. vacatedAt], stamp: true, ct);
+        flips.Take(flipped);
+    }
 
     /// <inheritdoc />
     protected override SensorGlucoseEntity ToEntity(SensorGlucose model) => SensorGlucoseMapper.ToEntity(model);
@@ -337,13 +409,86 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
     }
 
     /// <inheritdoc />
+    /// <remarks>
+    /// Walks <c>ix_sensor_glucose_tenant_visible_timestamp_id</c> back from <paramref name="to"/> and stops
+    /// at the first usable reading, so it passes over only the readings with no value since then.
+    /// </remarks>
+    public async Task<SensorGlucose?> GetLatestUsableAsync(
+        DateTime from, DateTime to, string? source, GlucoseStreams streams, CancellationToken ct = default)
+    {
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        var entity = await BuildReadQuery(ctx, from, to, device: null, source, limit: 1, offset: 0,
+                descending: true, afterTimestamp: null, afterId: null, patientDeviceId: null, streams,
+                narrow: query => query.WithUsableValue())
+            .FirstOrDefaultAsync(ct);
+        return entity is null ? null : SensorGlucoseMapper.ToDomainModel(entity);
+    }
+
+    /// <inheritdoc />
+    public async Task<SensorGlucose?> GetLatestUsableOfDeviceAsync(
+        Guid patientDeviceId, DateTime from, DateTime to, string? source, CancellationToken ct = default) =>
+        (await ReadUsableOfDeviceAsync(patientDeviceId, from, to, source, limit: 1, ct)).FirstOrDefault();
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<SensorGlucose>> GetUsableOfDeviceAsync(
+        Guid patientDeviceId, DateTime from, DateTime to, string? source, CancellationToken ct = default) =>
+        await ReadUsableOfDeviceAsync(patientDeviceId, from, to, source, int.MaxValue, ct);
+
+    private async Task<List<SensorGlucose>> ReadUsableOfDeviceAsync(
+        Guid patientDeviceId, DateTime from, DateTime to, string? source, int limit, CancellationToken ct)
+    {
+        var asked = new HistoryReadWindow.TimePage(from, to, limit, 0, Descending: true);
+        var entities = await HistoryReadWindow.PageAsync(
+                this, $"usable:{patientDeviceId}:{source}", asked, e => e.Timestamp, ReadAsync)
+            ?? await ReadAsync(asked);
+        return entities.ConvertAll(SensorGlucoseMapper.ToDomainModel);
+
+        async Task<List<SensorGlucoseEntity>> ReadAsync(HistoryReadWindow.TimePage page)
+        {
+            await using var ctx = await ContextFactory.CreateAsync(ct);
+            var query = ctx.SensorGlucose.AsNoTracking()
+                .WithUsableValue()
+                .Where(e => e.PatientDeviceId == patientDeviceId)
+                .InWindow(page.From, page.To);
+            query = source is null ? WithoutEphemeral(query) : query.Where(e => e.DataSource == source);
+            // A copy comes after the reading it copies, newest first.
+            var ordered = page.Descending
+                ? query.OrderByDescending(e => e.Timestamp).ThenBy(e => e.IsDuplicate).ThenByDescending(e => e.Id)
+                : query.OrderBy(e => e.Timestamp).ThenByDescending(e => e.IsDuplicate).ThenBy(e => e.Id);
+            return await ordered.Take(page.Limit).ToListAsync(ct);
+        }
+    }
+
+    /// <inheritdoc />
     public async Task<int> CountTrustedAsync(DateTime? from, DateTime? to, CancellationToken ct = default)
     {
         await using var ctx = await ContextFactory.CreateAsync(ct);
-        return await Matching(ctx.SensorGlucose.AsNoTracking(), from, to, device: null, source: null,
-                query => WithAttribution(query, patientDeviceId: null, GlucoseStreams.Canonical).Trusted())
-            .CountAsync(ct);
+        return await TrustedCanonical(ctx, from, to).CountAsync(ct);
     }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<DateTime>> GetTrustedTimesAsync(DateTime from, DateTime to, CancellationToken ct = default)
+    {
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        return await TrustedCanonical(ctx, from, to).Select(e => e.Timestamp).ToListAsync(ct);
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<DateTime>> GetHeldTimesAsync(
+        string source, DateTime from, DateTime to, CancellationToken ct = default)
+    {
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        return await ctx.SensorGlucose.IncludingDeleted().AsNoTracking()
+            .WhereBlocksRecreation()
+            .InWindow(from, to)
+            .Where(e => e.DataSource == source)
+            .Select(e => e.Timestamp)
+            .ToListAsync(ct);
+    }
+
+    private IQueryable<SensorGlucoseEntity> TrustedCanonical(NocturneDbContext ctx, DateTime? from, DateTime? to) =>
+        Matching(ctx.SensorGlucose.AsNoTracking(), from, to, device: null, source: null,
+            query => WithAttribution(query, patientDeviceId: null, GlucoseStreams.Canonical).Trusted());
 
     /// <inheritdoc />
     public async Task<int> CountAsync(
@@ -359,11 +504,12 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
 
     /// <inheritdoc />
     /// <remarks>NIGHTSCOUT-COMPAT: as <see cref="ReadForEntriesAsync"/> leaves the untrusted readings out.</remarks>
-    public async Task<int> CountForEntriesAsync(DateTime? from, DateTime? to, CancellationToken ct = default)
+    public async Task<int> CountForEntriesAsync(
+        DateTime? from, DateTime? to, string? source, GlucoseStreams streams, CancellationToken ct = default)
     {
         await using var ctx = await ContextFactory.CreateAsync(ct);
-        return await Matching(ctx.SensorGlucose.AsNoTracking(), from, to, device: null, source: null,
-                query => query.Trusted())
+        return await Matching(ctx.SensorGlucose.AsNoTracking(), from, to, device: null, source,
+                query => WithAttribution(query, patientDeviceId: null, streams).Trusted())
             .CountAsync(ct);
     }
 
@@ -391,11 +537,12 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
                 Direction = SensorGlucoseMapper.ParseDirection(e.Direction),
                 TrendRate = e.TrendRate,
                 Noise = e.Noise,
+                OutsideSensorRange = SensorGlucoseWireFields.ParseRangeSide(e.OutsideSensorRange),
             })
             .ToListAsync(ct);
     }
 
-    private IQueryable<SensorGlucoseEntity> BuildReadQuery(
+    private static IQueryable<SensorGlucoseEntity> BuildReadQuery(
         NocturneDbContext ctx, DateTime? from, DateTime? to, string? device, string? source,
         int limit, int offset, bool descending,
         DateTime? afterTimestamp, Guid? afterId, Guid? patientDeviceId,
@@ -418,6 +565,14 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
                 : query.InObservationOrder(descending));
     }
 
+    /// <summary>The readings that stand for their bucket: not the secondary stream's.</summary>
+    private static readonly Expression<Func<SensorGlucoseEntity, bool>> Canonical = e => !e.IsSecondaryStream;
+
+    /// <inheritdoc/>
+    /// <remarks>Leaves out a reading a later change of the write made secondary again.</remarks>
+    protected override IQueryable<SensorGlucoseEntity> Announceable(IQueryable<SensorGlucoseEntity> rows) =>
+        rows.Where(Canonical);
+
     /// <remarks>
     /// With <paramref name="includeDeleted"/>, a deleted or untrusted reading is kept whichever stream it was, as
     /// <see cref="GetCanonicalModifiedSinceAsync"/> keeps it.
@@ -430,12 +585,15 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
         if (streams != GlucoseStreams.All)
             query = includeDeleted
                 ? query.CanonicalOrDeliveredAsDeleted()
-                : query.Where(e => !e.IsSecondaryStream);
+                : query.Where(Canonical);
         if (streams == GlucoseStreams.CanonicalExcludingEphemeral)
-            query = query.Where(e => e.DataSource == null
-                || (e.DataSource != DataSources.DemoService && e.DataSource != DataSources.Testing));
+            query = WithoutEphemeral(query);
         return query;
     }
+
+    private static IQueryable<SensorGlucoseEntity> WithoutEphemeral(IQueryable<SensorGlucoseEntity> query) =>
+        query.Where(e => e.DataSource == null
+            || (e.DataSource != DataSources.DemoService && e.DataSource != DataSources.Testing));
 
     /// <inheritdoc />
     public override async Task<SyncUpsert<SensorGlucose>> UpsertAsync(
@@ -448,36 +606,42 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
 
     /// <inheritdoc />
     protected override async Task<BulkWrite<SensorGlucose>> BulkWriteAsync(
-        List<SensorGlucose> records, WriteOrigin origin, bool updateByLegacyId, CancellationToken ct)
+        List<SensorGlucose> records, WriteOrigin origin, bool updateByLegacyId, IReadOnlyList<ReplacedRecords> replaced,
+        CancellationToken ct)
     {
-        var written = await base.BulkWriteAsync(records, origin, updateByLegacyId, ct);
+        var written = await base.BulkWriteAsync(records, origin, updateByLegacyId, replaced, ct);
+        await AdvanceTenantLastReadingAsync([.. written], ct);
+        return written;
+    }
+
+    /// <inheritdoc />
+    public override async Task<BulkWrite<SensorGlucose>> MoveHereAsync(
+        SensorGlucose record, IReadOnlyList<IRecordRetirement> from, WriteOrigin origin, CancellationToken ct = default)
+    {
+        var written = await base.MoveHereAsync(record, from, origin, ct);
         await AdvanceTenantLastReadingAsync([.. written], ct);
         return written;
     }
 
     /// <summary>
-    /// Advances the tenant's LastReadingAt to the newest written reading timestamp (never
-    /// backwards). Maintained here — the one chokepoint every sensor glucose write passes
-    /// through — so uploader POSTs, connector publishes, and imports all keep it current;
-    /// the alert sweep and tenant overview read the column as the cheap "when did CGM data
-    /// last arrive" signal without querying the readings table. Reading time, not ingestion
-    /// time: a backfill of old history must not make a silent sensor look fresh.
+    /// Advances the tenant's LastReadingAt to the newest <see cref="Credible"/> written reading
+    /// timestamp, held at now (never backwards). Maintained here, the one chokepoint every
+    /// sensor glucose write passes through, so uploader POSTs, connector publishes, and imports
+    /// all keep it current; the alert sweep and tenant overview read the column as the cheap
+    /// "when did CGM data last arrive" signal without querying the readings table. Reading time,
+    /// not ingestion time: a backfill of old history must not make a silent sensor look fresh.
     /// </summary>
     private async Task AdvanceTenantLastReadingAsync(
         IReadOnlyCollection<SensorGlucose> written, CancellationToken ct)
     {
-        if (written.Count == 0)
-            return;
-
-        var newest = written.Max(r => r.Timestamp);
+        // A reading stamped far ahead does not say when data last arrived, so counting it as now would
+        // hold off signal loss. One within the tolerance is held at now, or the column, which only
+        // advances, would stay ahead of the clock.
+        var now = _time.GetUtcNow().UtcDateTime;
+        var newest = Credible(written, now).Select(r => r.Timestamp).DefaultIfEmpty().Max();
         if (newest == default)
             return;
 
-        // Clamp to wall clock: advance-only means a single future-dated reading (device clock
-        // skew, a double-applied timezone offset) would otherwise pin the column ahead of now
-        // for good — and the staleness/signal-loss evaluators compare "now - LastReadingAt",
-        // so a pinned-future value silently disables the alerts that watch for silence.
-        var now = DateTime.UtcNow;
         newest = TimeBounds.Earlier(now, newest);
 
         try
@@ -537,7 +701,7 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
         {
             // One device is the overwhelmingly common case (a single uploader): keep it an
             // equality so the plan stays the index seek the multi-device `= ANY` cannot be.
-            var device = devices.First();
+            var device = ColumnText.DeviceOrApp(devices.First());
             query = query.Where(e => e.Device == device);
         }
         else if (devices is { Count: > 1 })
@@ -545,7 +709,8 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
             // `= ANY($1)`, generic-planned once auto-prepare has run it ten times on a connection. The
             // list is a chunk's devices, a handful, which a custom plan searches end to end as well
             // (ArrayFilterPlans.HashedArrayLength).
-            query = query.Where(e => e.Device != null && devices.Contains(e.Device));
+            var stored = devices.Select(d => ColumnText.DeviceOrApp(d)).Distinct(StringComparer.Ordinal).ToList();
+            query = query.Where(e => e.Device != null && stored.Contains(e.Device));
         }
         return query.OrderByDescending(e => e.Timestamp).ThenByDescending(e => e.Id);
     }
@@ -626,7 +791,7 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
         }
         else
         {
-            var device = reading.Device ?? "";
+            var device = ColumnText.DeviceOrApp(reading.Device) ?? "";
             query = query.Where(e => e.PatientDeviceId == null && (e.Device ?? "") == device);
         }
 
@@ -680,6 +845,19 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
         return await ctx.SensorGlucose.AsNoTracking()
             .Where(e => e.Timestamp >= from && e.Timestamp <= to)
             .Select(e => new GlucoseStreamReading(e.Id, e.Timestamp, e.WriterGrantId, e.DataSource, e.Device))
+            .ToListAsync(ct);
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<GlucoseArrival>> GetArrivalsAsync(DateTime from, DateTime to, CancellationToken ct = default)
+    {
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        return await ctx.SensorGlucose.AsNoTracking()
+            .WithUsableValue()
+            .Where(e => e.Timestamp >= from && e.Timestamp < to)
+            .Select(e => new GlucoseArrival(
+                new GlucoseStreamReading(e.Id, e.Timestamp, e.WriterGrantId, e.DataSource, e.Device),
+                e.SysCreatedAt, e.PatientDeviceId, !e.IsDuplicate && !e.IsSecondaryStream))
             .ToListAsync(ct);
     }
 
@@ -746,7 +924,8 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
         {
             var stamped = await ctx.SetPatientDeviceIdsAsync<SensorGlucoseEntity>(patientDeviceIdByRecordId, token);
             if (stamped > 0)
-                await GlucoseStreamFlags.RequestHistoryAsync(ctx, token);
+                // Stryker disable once Statement,Boolean : the request is a no-op off PostgreSQL, so no SQLite unit test can tell it apart; the PostgreSQL integration tests pin the job it names
+                await GlucoseStreamFlags.RequestHistoryAsync(ctx, stamp: true, token);
             return stamped;
         }, ct: ct);
     }
@@ -770,6 +949,11 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
     }
 
     /// <inheritdoc />
+    /// <remarks>
+    /// NIGHTSCOUT-COMPAT: a reading a stream flip makes secondary is not delivered as deleted, so a
+    /// follower that already holds it keeps it beside the reading that took its place, as it would
+    /// with Nightscout. Only the reading a flip makes canonical is sent (<see cref="GlucoseStreamFlags"/>).
+    /// </remarks>
     public async Task<IReadOnlyList<HistoryRecord<SensorGlucose>>> GetCanonicalModifiedSinceAsync(
         long cursorMills, int limit, CancellationToken ct = default)
     {
@@ -788,15 +972,15 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
             ct);
 
         return await ServeForEntriesAsync(ctx, [.. entities
-            .Select(e => (Reading: ToDomain(e), e.DeletedAt))
-            .Select(r => new HistoryRecord<SensorGlucose>(r.Reading, r.DeletedAt is not null || !r.Reading.IsTrusted()))], ct);
+            .Select(e => (Reading: ToDomain(e), e.DeletedAt, e.Moved))
+            .Select(r => new HistoryRecord<SensorGlucose>(r.Reading, r.DeletedAt is not null || !r.Reading.IsTrusted()) { Moved = r.DeletedAt is not null && r.Moved })], ct);
     }
 
     /// <inheritdoc />
-    public async Task<int> RecomputeStreamsAsync(CancellationToken ct = default)
+    public async Task<int> RecomputeStreamsAsync(bool stampPromoted, CancellationToken ct = default)
     {
         await using var ctx = await ContextFactory.CreateAsync(ct);
-        return await GlucoseStreamFlags.RecomputeHistoryAsync(ctx, GlucoseStreamFlags.HistoryPageSize, ct);
+        return await GlucoseStreamFlags.RecomputeHistoryAsync(ctx, GlucoseStreamFlags.HistoryPageSize, stampPromoted, ct);
     }
 
     /// <summary>
@@ -814,5 +998,15 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
 
         return await AuditedSoftDeleteAndBroadcastAsync(
             ctx, query, $"timestamp={from:O}..{to:O}", DuplicateDelete.PromoteSurvivor, origin, ct);
+    }
+
+    /// <inheritdoc />
+    public async Task<int> DeleteAtInstantsAsync(
+        IReadOnlyCollection<DateTime> instants, WriteOrigin origin, CancellationToken ct = default)
+    {
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        return await AuditedSoftDeleteAndBroadcastAsync(
+            ctx, ctx.SensorGlucose.AtInstants(instants), $"timestamp={instants.Count} instants, {instants.Min():O}..{instants.Max():O}",
+            DuplicateDelete.PromoteSurvivor, origin, ct);
     }
 }

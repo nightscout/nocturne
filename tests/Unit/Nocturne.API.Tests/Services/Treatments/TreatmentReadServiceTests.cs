@@ -53,7 +53,7 @@ public class TreatmentReadServiceTests
                 bolusCalculations: _bolusCalcRepo.Object,
                 profileActivations: new Mock<IProfileActivationRepository>().AnswersServedIdsPerKey<IProfileActivationRepository, ProfileActivation>().Object),
             Mock.Of<IStateSpanService>(),
-            new NeverSentUpstream(),
+            new NothingSentRecords(),
             _logs);
     }
 
@@ -264,6 +264,26 @@ public class TreatmentReadServiceTests
     }
 
     [Fact]
+    public async Task GetByIdAsync_TempBasalWithNoCopy_LooksItsGroupUpOnce()
+    {
+        var tempBasal = new TempBasal
+        {
+            Id = Guid.CreateVersion7(),
+            LegacyId = "loop-1",
+            StartTimestamp = DateTimeOffset.FromUnixTimeMilliseconds(1000).UtcDateTime,
+            Rate = 1,
+        };
+        _tempBasalRepo.Setup(r => r.GetByLegacyIdAsync("loop-1", It.IsAny<CancellationToken>())).ReturnsAsync(tempBasal);
+
+        var read = await _service.GetByIdAsync("loop-1");
+
+        read!.Id.Should().Be(tempBasal.Id.ToString());
+        read.Copies.Should().BeNull();
+        _projection.Invocations.Should().ContainSingle()
+            .Which.Method.Name.Should().Be(nameof(IV4ToLegacyProjectionService.GetServedGroupsAsync));
+    }
+
+    [Fact]
     public async Task GetByIdAsync_NotFound_ReturnsNull()
     {
         _bolusRepo.Setup(r => r.GetByIdAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync((Bolus?)null);
@@ -298,6 +318,25 @@ public class TreatmentReadServiceTests
 
         result.Should().HaveCount(1);
         _decomposer.Verify(d => d.DecomposeAsync(treatment, It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Theory]
+    [InlineData(false, nameof(ITreatmentDecomposer.DecomposeBatchAsync))]
+    [InlineData(true, nameof(ITreatmentDecomposer.EditBatchAsync))]
+    public async Task CreateAsync_DecomposesAsTheModeAsks(bool edit, string expected)
+    {
+        var treatment = new Treatment { Id = "t1", Mills = 1000, EventType = "Note", Notes = "test" };
+        _decomposer
+            .Setup(d => d.DecomposeAsync(treatment, It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new DecompositionResult { CorrelationId = Guid.NewGuid() });
+
+        await _service.CreateAsync(
+            [treatment], WriteOrigin.Live, mode: edit ? TreatmentWriteMode.Edit : TreatmentWriteMode.Upload);
+
+        _decomposer.Invocations
+            .Where(i => i.Method.Name is nameof(ITreatmentDecomposer.DecomposeBatchAsync) or nameof(ITreatmentDecomposer.EditBatchAsync))
+            .Select(i => i.Method.Name)
+            .Should().Equal(expected);
     }
 
     [Fact]
@@ -708,6 +747,81 @@ public class TreatmentReadServiceTests
         failed.Written.Select(t => t.Id).Should().Contain("t2");
     }
 
+    /// <summary>A row the write inserted and then wrote again was not there before it.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task CreateAsync_OfARowItInsertedAndThenLeftAsItWas_IsACreate(bool span)
+    {
+        var note = new Treatment { Id = "t1", Mills = 1000, EventType = span ? "Temporary Target" : "Note" };
+        object row = span
+            ? new StateSpan { RecordId = Guid.CreateVersion7(), OriginalId = "t1", Category = StateSpanCategory.TemporaryTarget }
+            : new Note { Id = Guid.CreateVersion7() };
+        var result = new DecompositionResult { CorrelationId = Guid.NewGuid() };
+        result.CreatedRecords.Add(row);
+        result.UnchangedRecords.Add(row);
+        _decomposer
+            .Setup(d => d.DecomposeAsync(note, It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(result);
+        var stored = new List<StoredTreatment>();
+
+        await _service.CreateAsync([note], WriteOrigin.Live, CancellationToken.None, stored);
+
+        stored.Should().ContainSingle().Which.Updated.Should().BeFalse();
+    }
+
+    /// <summary>Whatever ends a batch, a treatment that was stored before it is told of as an update.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task CreateAsync_WhenTheReadOfItsSpansFails_KeepsWhichTreatmentsWereStoredBefore(bool storedBefore)
+    {
+        var span = new Treatment { Id = "t1", Mills = 1000, EventType = "Temporary Target" };
+        var note = new Treatment { Id = "t2", Mills = 2000, EventType = "Note" };
+        Writes(span, new StateSpan { OriginalId = "t1", Category = StateSpanCategory.TemporaryTarget }, storedBefore);
+        Writes(note, new Note { Id = Guid.CreateVersion7() }, storedBefore);
+        ReportingFailsWith(new NpgsqlException("connection broken"));
+        var stored = new List<StoredTreatment>();
+
+        var act = () => _service.CreateAsync([span, note], WriteOrigin.Live, CancellationToken.None, stored);
+
+        await act.Should().ThrowAsync<TreatmentBatchFailedException>();
+        stored.Select(s => s.Updated).Should().Equal(storedBefore, storedBefore);
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    public async Task CreateAsync_WhenTheBatchHitsADefect_KeepsWhichTreatmentsWereStoredBefore(bool storedBefore, bool reportFails)
+    {
+        var (span, bad, _) = ABatchFailingAfterASpanWasWritten();
+        Writes(span, new StateSpan { OriginalId = "t1", Category = StateSpanCategory.TemporaryTarget }, storedBefore);
+        if (reportFails)
+            ReportingFailsWith(new NpgsqlException("connection broken"));
+        else
+            _projection
+                .Setup(p => p.GetProjectedStateSpanTreatmentsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new Dictionary<string, Treatment> { ["t1"] = new() { Id = Guid.CreateVersion7().ToString(), Mills = 1000 } });
+        var stored = new List<StoredTreatment>();
+
+        var act = () => _service.CreateAsync([span, bad], WriteOrigin.Live, CancellationToken.None, stored);
+
+        await act.Should().ThrowAsync<NotSupportedException>();
+        stored.Should().ContainSingle().Which.Updated.Should().Be(storedBefore);
+        (stored[0] is StoredTreatment.Named).Should().Be(!reportFails);
+    }
+
+    private void Writes(Treatment treatment, object record, bool storedBefore)
+    {
+        var result = new DecompositionResult { CorrelationId = Guid.NewGuid() };
+        (storedBefore ? result.UpdatedRecords : result.CreatedRecords).Add(record);
+        _decomposer
+            .Setup(d => d.DecomposeAsync(treatment, It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(result);
+    }
+
     [Fact]
     public async Task CreateAsync_WhenReportingWhatCommittedHitsAStoreFailure_ReportsTheTreatmentUnderItsSentId()
     {
@@ -830,7 +944,7 @@ public class TreatmentReadServiceTests
             .Setup(p => p.DeleteByLegacyIdAsync("t1", It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(3);
 
-        var result = await _service.DeleteAsync("t1", findUpstreamCopies: false);
+        var result = await _service.DeleteAsync("t1");
 
         result.Should().NotBeNull();
         _decomposer.Verify(p => p.DeleteByLegacyIdAsync("t1", It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()), Times.Once);
@@ -839,7 +953,7 @@ public class TreatmentReadServiceTests
     [Fact]
     public async Task DeleteAsync_NothingStoredUnderTheId_DeletesNothing()
     {
-        var result = await _service.DeleteAsync("t1", findUpstreamCopies: false);
+        var result = await _service.DeleteAsync("t1");
 
         result.Should().BeNull();
         _decomposer.Verify(
@@ -1021,7 +1135,7 @@ public class TreatmentReadServiceTests
             .Setup(p => p.DeleteByLegacyIdAsync(storedId, It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(1);
 
-        var result = await _service.DeleteAsync(echoed, findUpstreamCopies: false);
+        var result = await _service.DeleteAsync(echoed);
 
         result.Should().NotBeNull();
     }
@@ -1057,7 +1171,7 @@ public class TreatmentReadServiceTests
             .Setup(p => p.DeleteByLegacyIdAsync(wireId, It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(1);
 
-        await _service.DeleteAsync(wireId, findUpstreamCopies: false);
+        await _service.DeleteAsync(wireId);
 
         _decomposer.Verify(
             p => p.DeleteByLegacyIdAsync("bolus-legacy", It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()),
@@ -1084,7 +1198,7 @@ public class TreatmentReadServiceTests
             .Setup(p => p.DeleteByLegacyIdAsync("syn-meal-1", It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(2); // both siblings
 
-        var result = await _service.DeleteAsync(wireId, findUpstreamCopies: false);
+        var result = await _service.DeleteAsync(wireId);
 
         result.Should().NotBeNull();
         _decomposer.Verify(
@@ -1138,7 +1252,7 @@ public class TreatmentReadServiceTests
     [Fact]
     public async Task DeleteAsync_UnknownObjectId_ScansEachTableOnce()
     {
-        (await _service.DeleteAsync("0123456789abcdef01234567", findUpstreamCopies: false)).Should().BeNull();
+        (await _service.DeleteAsync("0123456789abcdef01234567")).Should().BeNull();
 
         VerifyOneHashScanPerTable();
     }
@@ -1146,7 +1260,7 @@ public class TreatmentReadServiceTests
     [Fact]
     public async Task UpdateAsync_UnknownObjectId_ScansEachTableOnce()
     {
-        (await _service.UpdateAsync("0123456789abcdef01234567", new Treatment { EventType = "Note" })).Should().BeNull();
+        (await _service.UpdateAsync("0123456789abcdef01234567", new Treatment { EventType = "Note" }, TreatmentWriteMode.Edit)).Should().BeNull();
 
         VerifyOneHashScanPerTable();
         _decomposer.Verify(d => d.DecomposeAsync(
@@ -1175,7 +1289,7 @@ public class TreatmentReadServiceTests
             .Setup(d => d.DecomposeAsync(It.IsAny<Treatment>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new DecompositionResult());
 
-        var updated = await _service.UpdateAsync(echoed, new Treatment { EventType = "Carb Correction", Carbs = 25 });
+        var updated = await _service.UpdateAsync(echoed, new Treatment { EventType = "Carb Correction", Carbs = 25 }, TreatmentWriteMode.Edit);
 
         updated!.Id.Should().Be(carb.Id.ToString());
         _decomposer.Verify(d => d.DecomposeAsync(
@@ -1211,7 +1325,7 @@ public class TreatmentReadServiceTests
             .Setup(d => d.DecomposeAsync(It.IsAny<Treatment>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new DbUpdateException("store down"));
 
-        var update = () => _service.UpdateAsync(id, new Treatment { EventType = "Carb Correction", Carbs = 25 });
+        var update = () => _service.UpdateAsync(id, new Treatment { EventType = "Carb Correction", Carbs = 25 }, TreatmentWriteMode.Edit);
 
         await update.Should().ThrowAsync<DbUpdateException>();
     }
@@ -1227,7 +1341,7 @@ public class TreatmentReadServiceTests
             .Setup(d => d.DecomposeAsync(It.IsAny<Treatment>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new OperationCanceledException());
 
-        var update = () => _service.UpdateAsync(id, new Treatment { EventType = "Carb Correction" });
+        var update = () => _service.UpdateAsync(id, new Treatment { EventType = "Carb Correction" }, TreatmentWriteMode.Edit);
 
         await update.Should().ThrowAsync<OperationCanceledException>();
     }

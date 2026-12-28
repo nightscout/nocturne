@@ -1,4 +1,6 @@
+using System.Text.Json.Serialization;
 using Nocturne.Core.Models.Alerts;
+using Nocturne.Core.Models.V4;
 
 namespace Nocturne.Core.Models.ClientDevices;
 
@@ -17,9 +19,9 @@ public class DeviceActionIntent
     /// <summary>
     /// Lifecycle phase: <c>opened</c>, <c>resolved</c>, <c>acknowledged</c>, <c>snoozed</c>, or
     /// <c>silenced</c> while a rule that supersedes its rule is open (docs/alerts/engine-semantics.md
-    /// §6.5.6). Only <c>opened</c> actuates; a <c>snoozed</c> excursion returns to <c>opened</c> when the
-    /// snooze lapses, and a <c>silenced</c> one when it is released, so a device that withdrew on it
-    /// actuates again.
+    /// §6.5.6) or after Do Not Disturb silenced its opening. Only <c>opened</c> actuates; a
+    /// <c>snoozed</c> excursion returns to <c>opened</c> when the snooze lapses, and a <c>silenced</c>
+    /// one when it is released or sent again, so a device that withdrew on it actuates again.
     /// </summary>
     public string Intent { get; set; } = "opened";
 
@@ -59,6 +61,13 @@ public class DeviceActionIntent
     /// Devices must tolerate it being absent.
     /// </summary>
     public decimal? GlucoseValue { get; set; }
+
+    /// <summary>
+    /// Set when glucose was past what the sensor can measure, so <see cref="GlucoseValue"/> is a stand-in and the
+    /// device shows LOW or HIGH. Absent otherwise, and in snapshots.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SensorRangeSide? OutsideSensorRange { get; set; }
 
     /// <summary>Glucose trend direction string. Live-only, like <see cref="GlucoseValue"/>; null in snapshots.</summary>
     public string? Trend { get; set; }

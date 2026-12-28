@@ -67,6 +67,7 @@ vi.mock("#lib/api/generated/tenantSettings.generated.remote.js", () => ({
   getPatientRelationship: () => remoteQuery(() => state.relationship),
 }));
 
+import { tryToLeave } from "#lib/test-stubs/app-navigation.js";
 import AboutPage from "./+page.svelte";
 
 beforeEach(() => {
@@ -77,26 +78,37 @@ beforeEach(() => {
 
 describe("About the patient", () => {
   it("speaks of the patient by name and shows what the core saved, from the same record", async () => {
-    render(AboutPage);
+    await render(AboutPage);
 
     await expect
       .element(page.getByTestId("about-intro"))
-      .toHaveTextContent(/Printed reports show Sam's name and date of birth/);
+      .toMatchTextContent(/Printed reports show Sam's name and date of birth/);
     await expect.element(page.getByLabelText("Preferred Name")).toHaveValue("Sam");
-    await expect.element(page.getByLabelText("Timezone")).toHaveTextContent("Pacific/Auckland");
+    await expect.element(page.getByLabelText("Timezone")).toMatchTextContent("Pacific/Auckland");
   });
 
   it("speaks to the patient when the owner is the patient", async () => {
     state.relationship = { relationship: "Self" };
-    render(AboutPage);
+    await render(AboutPage);
 
     await expect
       .element(page.getByTestId("about-intro"))
-      .toHaveTextContent(/Everything here is optional/);
+      .toMatchTextContent(/Everything here is optional/);
+  });
+
+  it("asks before it loses a change", async () => {
+    await render(AboutPage);
+    await expect.element(page.getByLabelText("Preferred Name")).toHaveValue("Sam");
+    expect(tryToLeave("/setup")).toBe(false);
+
+    await page.getByLabelText("Preferred Name").fill("Alex");
+    expect(tryToLeave("/setup")).toBe(true);
+    await page.getByRole("alertdialog").getByRole("button", { name: "Stay" }).click();
+    await expect.element(page.getByLabelText("Preferred Name")).toHaveValue("Alex");
   });
 
   it("saves without a diabetes type and returns to the hub", async () => {
-    render(AboutPage);
+    await render(AboutPage);
 
     await page.getByRole("button", { name: "Save" }).click();
 
@@ -109,7 +121,7 @@ describe("About the patient", () => {
   });
 
   it("saves the record as shown and returns to the hub", async () => {
-    render(AboutPage);
+    await render(AboutPage);
 
     await page.getByLabelText("Diabetes Type").click();
     await page.getByRole("option", { name: "Type 1" }).click();

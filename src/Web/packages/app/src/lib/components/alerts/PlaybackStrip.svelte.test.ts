@@ -1,6 +1,7 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { describe, it, expect, vi } from "vitest";
+import { AlertReplayEventKind, AlertRuleSeverity } from "@nocturne/api-client";
 import PlaybackStrip from "./PlaybackStrip.svelte";
 
 const WINDOW_START = new Date("2025-01-01T00:00:00Z").getTime();
@@ -18,6 +19,24 @@ function defaultProps() {
       { tMs: WINDOW_START + 5_000_000, severity: "critical", ruleId: "r2" },
       { tMs: WINDOW_START + 9_000_000, severity: "info", ruleId: "r3" },
     ],
+    spans: [
+      {
+        ruleId: "r1",
+        severity: AlertRuleSeverity.Warning,
+        silent: false,
+        startMs: WINDOW_START + (WINDOW_END - WINDOW_START) / 4,
+        endMs: WINDOW_START + (WINDOW_END - WINDOW_START) / 2,
+        open: false,
+      },
+      {
+        ruleId: "r2",
+        severity: AlertRuleSeverity.Critical,
+        silent: false,
+        startMs: WINDOW_START + ((WINDOW_END - WINDOW_START) * 3) / 4,
+        endMs: WINDOW_END,
+        open: true,
+      },
+    ],
     windowStartMs: WINDOW_START,
     windowEndMs: WINDOW_END,
     onPlayPause: () => {},
@@ -28,14 +47,40 @@ function defaultProps() {
 
 describe("PlaybackStrip", () => {
   it("renders one tick per event", async () => {
-    render(PlaybackStrip, { props: defaultProps() });
+    await render(PlaybackStrip, { props: defaultProps() });
     const ticks = document.querySelectorAll('[data-testid="event-tick"]');
     expect(ticks.length).toBe(3);
   });
 
+  it("draws each alert as a bar from its start to its end, and one still active to the edge", async () => {
+    await render(PlaybackStrip, { props: defaultProps() });
+    const bars = Array.from(document.querySelectorAll('[data-testid="event-span"]'));
+
+    expect(
+      bars.map((bar) => ["data-rule-id", "x", "width", "data-open"].map((a) => bar.getAttribute(a)))
+    ).toEqual([
+      ["r1", "25", "25", "false"],
+      ["r2", "75", "25", "true"],
+    ]);
+  });
+
+  it("draws an end shorter than the full height, as both ways an alert can end", async () => {
+    const at = WINDOW_START + 1_000_000;
+    const events = [AlertReplayEventKind.Closed, AlertReplayEventKind.AutoResolved].map((kind) => ({
+      tMs: at,
+      severity: "warning",
+      ruleId: "r1",
+      kind,
+    }));
+    await render(PlaybackStrip, { props: { ...defaultProps(), events } });
+
+    const ticks = Array.from(document.querySelectorAll('[data-testid="event-tick"]'));
+    expect(ticks.map((t) => t.getAttribute("y1"))).toEqual(["8", "8"]);
+  });
+
   it("dims ticks past the playhead", async () => {
     // Push playhead to 0 → all ticks should be dimmed.
-    render(PlaybackStrip, { props: { ...defaultProps(), playPct: 0 } });
+    await render(PlaybackStrip, { props: { ...defaultProps(), playPct: 0 } });
     const ticks = Array.from(
       document.querySelectorAll<SVGLineElement>('[data-testid="event-tick"]')
     );
@@ -47,7 +92,7 @@ describe("PlaybackStrip", () => {
 
   it("calls onSeek when the strip is clicked", async () => {
     const onSeek = vi.fn();
-    render(PlaybackStrip, { props: { ...defaultProps(), onSeek } });
+    await render(PlaybackStrip, { props: { ...defaultProps(), onSeek } });
 
     const strip = document.querySelector<SVGSVGElement>('[data-testid="playback-tick-strip"]');
     expect(strip).not.toBeNull();
@@ -65,12 +110,12 @@ describe("PlaybackStrip", () => {
   });
 
   it("renders the play button label by playing state", async () => {
-    render(PlaybackStrip, { props: { ...defaultProps(), playing: false } });
+    await render(PlaybackStrip, { props: { ...defaultProps(), playing: false } });
     await expect.element(page.getByLabelText("Play", { exact: true })).toBeVisible();
   });
 
   it("renders the pause label while playing", async () => {
-    render(PlaybackStrip, { props: { ...defaultProps(), playing: true } });
+    await render(PlaybackStrip, { props: { ...defaultProps(), playing: true } });
     await expect.element(page.getByLabelText("Pause", { exact: true })).toBeVisible();
   });
 });

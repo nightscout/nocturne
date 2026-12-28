@@ -11,7 +11,7 @@
   import Trash2 from "@lucide/svelte/icons/trash-2";
   import Loader2 from "@lucide/svelte/icons/loader-circle";
   import Clock from "@lucide/svelte/icons/clock";
-  import { EmptyState } from "#lib/components/shared/index.js";
+  import { EmptyState, ReadFailed, ReadPending } from "#lib/components/shared/index.js";
   import { fingerprintArtwork } from "#lib/watercolour-icons.js";
   import { formatMediumDateTime } from "#lib/utils/formatting.js";
   import {
@@ -23,6 +23,8 @@
   import ProviderAccountName from "#lib/components/auth/ProviderAccountName.svelte";
   import { isRecord } from "#lib/utils/type-guards.js";
   import { getProvidersInfo } from "#routes/(unauthenticated)/auth/auth.remote.js";
+  import { choiceKey, choiceLinkAddress } from "#lib/components/auth/provider-choice.js";
+  import { hardNavigate } from "#lib/navigation/hard-navigate.js";
 
   interface Props {
     primaryAuthFactorCount: number;
@@ -39,12 +41,12 @@
 
   const identities = $derived(linkedQuery.current?.identities ?? []);
   const relayNeedsPasskey = $derived(linkedQuery.current?.relayNeedsPasskey ?? false);
-  const isLoading = $derived(linkedQuery.loading);
 
   let showRemoveDialog = $state(false);
   let removeTarget = $state<{
     id?: string;
     providerName?: string;
+    isNocturneRelay?: boolean;
     loginName?: string | null;
     email?: string | null;
   } | null>(null);
@@ -54,41 +56,55 @@
 
   const canRemove = $derived(primaryAuthFactorCount > 1);
 
-  /** A Nocturne Relay link that needs linking again leaves the relay free to pick. */
-  const linkedProviderIds = $derived(
+  /**
+   * The choices already linked, by `choiceKey`. A relay link that needs linking again is left out,
+   * so its upstream is offered again.
+   */
+  const linkedChoices = $derived(
     new Set(
       identities
         .filter((i) => !i.needsRelink)
-        .map((i) => i.providerId)
-        .filter((id): id is string => Boolean(id))
+        .map((i) =>
+          choiceKey({
+            id: i.providerId,
+            upstream: i.isNocturneRelay ? i.upstreamProvider : undefined,
+          })
+        )
     )
   );
 
-  const upstreamNames: Record<string, string> = {
-    google: "Google",
-    microsoft: "Microsoft",
-    github: "GitHub",
-    discord: "Discord",
-  };
-
-  function upstreamName(code: string | null | undefined): string | undefined {
-    return code ? (upstreamNames[code] ?? code) : undefined;
-  }
-
+  /**
+   * A person links one account of each provider, so a linked choice is not offered again. Nocturne
+   * Relay is one choice for each upstream provider it offers, so linking one leaves the others;
+   * while it lists none, it is one choice that leads to its own chooser and stays offered.
+   */
   const availableProviders = $derived(
-    (providersQuery.current?.providers ?? []).filter((p) => p.id && !linkedProviderIds.has(p.id))
+    (providersQuery.current?.providers ?? []).filter(
+      (p) => p.id && ((p.isNocturneRelay && !p.upstream) || !linkedChoices.has(choiceKey(p)))
+    )
   );
+  const offersRelay = $derived(availableProviders.some((p) => p.isNocturneRelay));
+  /**
+   * In its grace period the relay signs in only accounts this server already knows, so it links
+   * none.
+   */
+  const relayInGrace = $derived(
+    availableProviders.some((p) => p.isNocturneRelay && p.admitsOnlyKnownAccounts)
+  );
+  const relayLinkBlocked = $derived(offersRelay && (relayInGrace || relayNeedsPasskey));
+  const relayBlockedNoteId = $props.id();
 
   const removeTargetAccount = $derived(removeTarget?.loginName ?? removeTarget?.email);
 
+  /** A linked sign-in's name: two can share a provider name when one goes through Nocturne Relay. */
+  function methodName(identity: { providerName?: string; isNocturneRelay?: boolean }): string {
+    const name = identity.providerName ?? "Unknown provider";
+    return identity.isNocturneRelay ? `${name} via Nocturne Relay` : name;
+  }
+
   const message = createMessageState({ clearAfterMs: 5000 });
 
-  function confirmRemove(identity: {
-    id?: string;
-    providerName?: string;
-    loginName?: string | null;
-    email?: string | null;
-  }) {
+  function confirmRemove(identity: NonNullable<typeof removeTarget>) {
     removeTarget = identity;
     showRemoveDialog = true;
   }
@@ -126,11 +142,10 @@
     showPickerDialog = true;
   }
 
-  function pickProvider(providerId: string | undefined) {
-    if (!providerId) return;
+  function pickProvider(provider: { id?: string; upstream?: string }) {
+    if (!provider.id) return;
     showPickerDialog = false;
-    const returnUrl = encodeURIComponent("/settings/account");
-    window.location.href = `/api/auth/oidc/link?provider=${encodeURIComponent(providerId)}&returnUrl=${returnUrl}`;
+    hardNavigate(choiceLinkAddress(provider, "/settings/account"));
   }
 </script>
 
@@ -163,10 +178,13 @@
   <Card.Content class="space-y-3">
     <MessageBanner message={message.current} />
 
-    {#if isLoading}
-      <div class="flex items-center justify-center py-8">
-        <Loader2 class="h-6 w-6 animate-spin text-muted-foreground" />
-      </div>
+    {#if linkedQuery.current === undefined && linkedQuery.error}
+      <ReadFailed
+        compact
+        message="Could not load the linked sign-in methods. Reload the page to try again."
+      />
+    {:else if linkedQuery.current === undefined}
+      <ReadPending />
     {:else if identities.length === 0}
       <EmptyState
         art={fingerprintArtwork}
@@ -179,10 +197,8 @@
           <div class="space-y-1 flex-1 min-w-0">
             <p class="flex flex-wrap items-center gap-2 text-sm font-medium">
               {identity.providerName ?? "Unknown provider"}
-              {#if identity.isNocturneRelay && upstreamName(identity.upstreamProvider)}
-                <span class="font-normal text-muted-foreground">
-                  with {upstreamName(identity.upstreamProvider)}
-                </span>
+              {#if identity.isNocturneRelay}
+                <span class="text-xs font-normal text-muted-foreground">via Nocturne Relay</span>
               {/if}
               {#if identity.id === justAddedId}
                 <Badge variant="secondary" size="sm">Added just now</Badge>
@@ -236,14 +252,17 @@
             <Button
               type="button"
               variant="ghost-destructive"
-              size="sm"
+              size="icon-sm"
               class="shrink-0"
+              aria-label={`Remove ${methodName(identity)}`}
               disabled={!canRemove || identity.keptForOwnerSignIn || isRemoving === identity.id}
-              title={!canRemove
-                ? "This is your only sign-in method."
-                : identity.keptForOwnerSignIn
-                  ? "Add a passkey before you remove this sign-in method."
-                  : undefined}
+              title={
+                !canRemove
+                  ? "This is your only sign-in method."
+                  : identity.keptForOwnerSignIn
+                    ? "Add a passkey before you remove this sign-in method."
+                    : undefined
+              }
               onclick={() => confirmRemove(identity)}
             >
               {#if isRemoving === identity.id}
@@ -275,14 +294,15 @@
     <Dialog.Header>
       <Dialog.Title>Remove sign-in method</Dialog.Title>
       <Dialog.Description>
-        {#if removeTargetAccount}
-          Are you sure you want to remove the {removeTarget?.providerName ?? "linked"} sign-in method
-          for
+        {#if removeTarget && removeTargetAccount}
+          Are you sure you want to remove the {methodName(removeTarget)} sign-in method for
           <ProviderAccountName name={removeTargetAccount} />?
+        {:else if removeTarget}
+          Are you sure you want to remove the {methodName(removeTarget)} sign-in method?
         {:else}
-          Are you sure you want to remove the {removeTarget?.providerName ?? "linked"} sign-in method?
+          Are you sure you want to remove the linked sign-in method?
         {/if}
-        You will no longer be able to sign in with this provider.
+        You will no longer be able to sign in with this sign-in method.
       </Dialog.Description>
     </Dialog.Header>
     <Dialog.Footer>
@@ -309,23 +329,35 @@
           title="No providers available to link"
         />
       {:else}
-        {#each availableProviders as provider (provider.id)}
-          {@const needsPasskey = provider.isNocturneRelay && relayNeedsPasskey}
+        {#each availableProviders as provider (choiceKey(provider))}
           <Button
             variant="outline"
             class="w-full justify-start"
-            disabled={needsPasskey}
-            onclick={() => pickProvider(provider.id)}
+            disabled={provider.isNocturneRelay && relayLinkBlocked}
+            aria-describedby={
+              provider.isNocturneRelay && relayLinkBlocked ? relayBlockedNoteId : undefined
+            }
+            onclick={() => pickProvider(provider)}
           >
             <Link2 class="mr-2 h-4 w-4" />
             {provider.name ?? provider.id}
+            {#if provider.isNocturneRelay && provider.upstream}
+              <span class="ml-auto text-xs font-normal text-muted-foreground">
+                via Nocturne Relay
+              </span>
+            {/if}
           </Button>
-          {#if needsPasskey}
-            <p class="text-xs text-muted-foreground">
-              You own a site. Add a passkey before you link Nocturne Relay sign-in.
-            </p>
-          {/if}
         {/each}
+        {#if relayLinkBlocked}
+          <p id={relayBlockedNoteId} class="text-xs text-muted-foreground">
+            {#if relayInGrace}
+              The Nocturne Relay plan of this server is in its grace period. You cannot link a
+              sign-in through Nocturne Relay until the plan is paid.
+            {:else}
+              You own a site. Add a passkey before you link a sign-in through Nocturne Relay.
+            {/if}
+          </p>
+        {/if}
       {/if}
     </div>
     <Dialog.Footer>

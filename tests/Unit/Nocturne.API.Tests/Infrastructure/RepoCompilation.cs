@@ -88,6 +88,20 @@ internal static class RepoCompilation
                 .Prepend(CSharpSyntaxTree.ParseText(BaseImplicitUsings + WebImplicitUsings)),
             [ApiAssembly]);
 
+    /// <summary>
+    /// A compilation of one inline <paramref name="source"/> that references the built API, so a guard
+    /// over the API's own types is pinned against them and not against a stand-in that can drift.
+    /// </summary>
+    public static CSharpCompilation BesideTheApi(SourceFile source, string support = "") =>
+        Of(TestAssembly, [CSharpSyntaxTree.ParseText(BaseImplicitUsings + WebImplicitUsings), CSharpSyntaxTree.ParseText(support), source.Tree], []);
+
+    /// <summary>What <paramref name="find"/> finds in every source under <c>src</c>, the migrations included.</summary>
+    public static MemberUses ScanSrc(Func<CSharpCompilation, SourceFile, MemberUses> find)
+    {
+        var src = Under("src");
+        return MemberUses.Of(RepoSources.Src.AsParallel().AsOrdered().Select(source => find(src, source)));
+    }
+
     /// <summary>The syntax tree of the one inline source of an <see cref="OfSnippet"/> compilation.</summary>
     public static SyntaxTree SnippetTree(CSharpCompilation snippet) => snippet.SyntaxTrees[^1];
 

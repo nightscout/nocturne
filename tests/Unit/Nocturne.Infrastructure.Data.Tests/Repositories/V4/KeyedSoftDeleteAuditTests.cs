@@ -78,7 +78,7 @@ public abstract class KeyedSoftDeleteAuditTests<TEntity> : AuditedSoftDeleteTest
     }
 
     [Fact]
-    public async Task Delete_SystemContext_LeavesRowsReimportable()
+    public async Task Delete_SystemContext_LeavesRowsReimportableAndWritesOneSystemSummary()
     {
         var match = SeedMatch();
         UseAuditContext(SystemAuditContext.ForService("connector:dexcom"));
@@ -89,7 +89,12 @@ public abstract class KeyedSoftDeleteAuditTests<TEntity> : AuditedSoftDeleteTest
         var state = await ReadDeleteStateAsync(match);
         state.DeletedAt.Should().NotBeNull();
         state.DeletedByUser.Should().BeFalse();
-        (await ReadAuditLogAsync()).Should().BeEmpty();
+        var log = (await ReadAuditLogAsync()).Should().ContainSingle("a system delete writes no row per record").Subject;
+        log.Action.Should().Be("bulk_delete");
+        log.EntityType.Should().Be(AuditEntityType);
+        log.ActorSubjectId.Should().BeNull();
+        log.ActorName.Should().BeNull();
+        ReadSummary(log.ChangesJson).Should().Be((1, ExpectedScope));
     }
 }
 
@@ -398,6 +403,57 @@ public class DeviceEventRepositorySyncIdentifierDeleteTests : SyncIdentifierDele
 
     protected override Task<int> DeleteAsync(WriteOrigin origin) =>
         _repository.DeleteBySyncIdentifierAsync(DataSource, SyncIdentifier, origin);
+}
+
+/// <summary>A connector that takes its own records back names them by legacy id, which another source's record can hold too.</summary>
+[Trait("Category", "Unit")]
+[Trait("Category", "Repository")]
+public class BolusRepositorySourceDeleteTests : KeyedSoftDeleteAuditTests<BolusEntity>
+{
+    private const string DataSource = "mylife-connector";
+    private const string LegacyId = "event-42";
+    private const string OtherSourcesLegacyId = "event-43";
+    private const string SourcelessLegacyId = "event-44";
+
+    private BolusRepository _repository = null!;
+
+    protected override string AuditEntityType => "Bolus";
+
+    protected override string ExpectedScope => $"data_source={DataSource};legacy_id={LegacyId},{OtherSourcesLegacyId},{SourcelessLegacyId}";
+
+    protected override void CreateRepository(INocturneDbContextFactory contextFactory, IAuditContext auditContext) =>
+        _repository = new BolusRepository(
+            contextFactory, new Mock<IDuplicateLinker>().Object, auditContext, Logger<BolusRepository>());
+
+    private static BolusEntity NewRow(string? dataSource, string? legacyId) =>
+        new()
+        {
+            Id = Guid.CreateVersion7(),
+            TenantId = TestTenantId,
+            Timestamp = new DateTime(2026, 6, 1, 8, 0, 0, DateTimeKind.Utc),
+            Insulin = 2,
+            DataSource = dataSource,
+            LegacyId = legacyId,
+        };
+
+    protected override Guid SeedMatch() => Add(NewRow(DataSource, LegacyId));
+
+    protected override IReadOnlyList<Guid> SeedNearMisses() =>
+    [
+        Add(NewRow("another-connector", OtherSourcesLegacyId)),
+        Add(NewRow(null, SourcelessLegacyId)),
+        Add(NewRow(DataSource, "event-45")),
+        Add(NewRow(DataSource, null)),
+    ];
+
+    protected override Task<int> DeleteAsync() =>
+        _repository.DeleteFromSourceAsync(DataSource, [LegacyId, OtherSourcesLegacyId, SourcelessLegacyId], WriteOrigin.Live);
+
+    protected override void AssertUserDeleteAuditRow(MutationAuditLogEntity log, Guid match)
+    {
+        log.Action.Should().Be("delete");
+        log.EntityId.Should().Be(match);
+    }
 }
 
 [Trait("Category", "Unit")]

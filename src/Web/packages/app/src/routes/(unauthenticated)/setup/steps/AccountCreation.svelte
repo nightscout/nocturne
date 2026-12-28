@@ -16,6 +16,7 @@
     validateSetupUsername,
   } from "../setup.remote";
   import { getAuthStatus } from "#lib/api/generated/passkeys.generated.remote.js";
+  import { hardNavigate } from "#lib/navigation/hard-navigate.js";
   import { signInAddress } from "#lib/navigation/sign-in-address.js";
   import {
     describeSubmitError,
@@ -30,13 +31,18 @@
   } from "#lib/components/auth/passkey-errors.js";
   import RecoveryCodes from "#lib/components/auth/RecoveryCodes.svelte";
   import OidcProviderButtons from "#lib/components/auth/OidcProviderButtons.svelte";
+  import { choiceKey } from "#lib/components/auth/provider-choice.js";
+  import type { OidcProviderInfo } from "@nocturne/api-client";
   import { Button } from "#lib/components/ui/button/index.js";
   import { Input } from "#lib/components/ui/input/index.js";
 
   let {
     onComplete,
+    onAttempt,
   }: {
     onComplete: () => void;
+    /** A new attempt to create the account started, so an earlier one's refusal is out of date. */
+    onAttempt?: () => void;
   } = $props();
 
   // ── Remote data ───────────────────────────────────────────────────
@@ -76,11 +82,13 @@
   let selectedProvider = $state<string | null>(null);
   let oidcError = $state<string | null>(null);
 
-  async function loginWithProvider(providerId: string) {
-    if (!canSubmit) return;
+  async function loginWithProvider(provider: OidcProviderInfo) {
+    const providerId = provider.id;
+    if (!canSubmit || !providerId) return;
     isRedirecting = true;
-    selectedProvider = providerId;
+    selectedProvider = choiceKey(provider);
     oidcError = null;
+    onAttempt?.();
 
     try {
       const result = await setupOwnerOidc({
@@ -104,6 +112,7 @@
   let isRegistering = $state(false);
   let registrationComplete = $state(false);
   let recoveryCodes = $state<string[]>([]);
+  let hasSession = $state(true);
   let passkeyError = $state<string | null>(null);
   let ownerSignInNeeded = $state(false);
   const loginUrl = signInAddress("/setup");
@@ -134,6 +143,7 @@
     if (!canSubmit || isRedirecting || isRegistering) return;
     isRegistering = true;
     passkeyError = null;
+    onAttempt?.();
 
     try {
       const response = await setupOwnerOptions({
@@ -159,6 +169,7 @@
       }
 
       registrationComplete = true;
+      hasSession = outcome.hasSession;
       recoveryCodes = outcome.recoveryCodes;
     } catch (err) {
       console.error("Owner passkey registration failed:", err);
@@ -209,8 +220,8 @@
 
         <RecoveryCodes
           codes={recoveryCodes}
-          onContinue={onComplete}
-          continueLabel="Continue Setup"
+          onContinue={hasSession ? onComplete : () => hardNavigate(loginUrl)}
+          continueLabel={hasSession ? "Continue Setup" : "Sign in to continue setup"}
         />
       </div>
     {:else if ownerSignInNeeded}

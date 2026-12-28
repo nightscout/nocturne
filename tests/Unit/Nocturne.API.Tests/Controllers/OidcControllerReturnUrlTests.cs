@@ -32,7 +32,7 @@ public class OidcControllerReturnUrlTests
     {
         _authService
             .Setup(s => s.GenerateAuthorizationUrlAsync(
-                It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<string?>()))
+                It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>()))
             .ReturnsAsync(new OidcAuthorizationRequest
             {
                 AuthorizationUrl = "https://idp.example/auth?x=1",

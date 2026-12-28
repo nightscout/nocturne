@@ -197,8 +197,9 @@ public class CustomReportsIntegrationTests : ApiIntegrationTestBase
         string shareHost;
         using (var scope = Fixture.Services.CreateScope())
         {
-            var link = await scope.ServiceProvider.GetRequiredService<IShareLinkService>().RotateAsync(_tenantAId);
-            shareHost = new Uri(link.Url!).Host;
+            var link = await scope.ServiceProvider.GetRequiredService<IShareLinkService>()
+                .RotateAsync(_tenantAId, allows: null, caller: null);
+            shareHost = new Uri(link!.Url!).Host;
         }
 
         using var share = Fixture.CreateHttpClient("nocturne-api", "http");
@@ -734,8 +735,9 @@ public class CustomReportsIntegrationTests : ApiIntegrationTestBase
         string shareHost;
         using (var scope = Fixture.Services.CreateScope())
         {
-            var link = await scope.ServiceProvider.GetRequiredService<IShareLinkService>().RotateAsync(_tenantAId);
-            shareHost = new Uri(link.Url!).Host;
+            var link = await scope.ServiceProvider.GetRequiredService<IShareLinkService>()
+                .RotateAsync(_tenantAId, allows: null, caller: null);
+            shareHost = new Uri(link!.Url!).Host;
         }
 
         using var share = Fixture.CreateHttpClient("nocturne-api", "http");
@@ -751,8 +753,9 @@ public class CustomReportsIntegrationTests : ApiIntegrationTestBase
         string shareHost;
         using (var scope = Fixture.Services.CreateScope())
         {
-            var link = await scope.ServiceProvider.GetRequiredService<IShareLinkService>().RotateAsync(_tenantAId);
-            shareHost = new Uri(link.Url!).Host;
+            var link = await scope.ServiceProvider.GetRequiredService<IShareLinkService>()
+                .RotateAsync(_tenantAId, allows: null, caller: null);
+            shareHost = new Uri(link!.Url!).Host;
         }
 
         using var share = Fixture.CreateHttpClient("nocturne-api", "http");

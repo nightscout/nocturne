@@ -50,13 +50,16 @@
   });
 
   export type EmptyStateSize = VariantProps<typeof emptyStateVariants>["size"];
+
+  /** The `art` slot's edge in CSS px, which picks the still file the server names. */
+  const ART_EDGE_PX: Record<NonNullable<EmptyStateSize>, number> = { default: 160, compact: 64 };
 </script>
 
 <script lang="ts">
-  import { onMount, type Snippet } from "svelte";
+  import type { Snippet } from "svelte";
   import type { ArtworkId, IconArtworkSource, PaletteId } from "water-ui";
-  import { stillArtwork } from "#lib/watercolour-deferral.svelte.js";
-  import { watercolourWanted } from "#lib/stores/illustrations.svelte.js";
+  import { incidentalWatercolour } from "#lib/watercolour-deferral.svelte.js";
+  import EmptyStateArtwork from "./EmptyStateArtwork.svelte";
   import EmptyStatePlainIcon, { hasPlainGlyph } from "./EmptyStatePlainIcon.svelte";
   import * as Card from "#lib/components/ui/card/index.js";
   import { cn } from "#lib/utils/index.js";
@@ -107,15 +110,9 @@
     "data-testid": testId,
   }: Props = $props();
 
-  // Most cards that can be empty are not, so their pages never load the watercolour. The art slot
-  // keeps its size until the painting arrives.
-  const painting = stillArtwork(() => import("./EmptyStateArtwork.svelte"));
-  // After hydration: the server renders the held slot whatever the device's preference.
-  let hydrated = $state(false);
-  onMount(() => {
-    hydrated = true;
-  });
-  const glyphOnly = $derived(hydrated && !watercolourWanted());
+  // The server renders the painting whatever the device's preference, so its still is in the HTML.
+  const painting = incidentalWatercolour();
+  const glyphOnly = $derived(!painting.shown);
   const inCard = $derived(variant === "card" || variant === "dashed");
   const styles = $derived(
     emptyStateVariants({
@@ -132,10 +129,13 @@
       {#if hasPlainGlyph(art)}
         <EmptyStatePlainIcon {art} class={styles.art()} />
       {/if}
-    {:else if painting.component}
-      <painting.component {art} {palette} class={styles.art()} />
     {:else}
-      <div class={styles.art()} aria-hidden="true"></div>
+      <EmptyStateArtwork
+        {art}
+        {palette}
+        sizeHint={ART_EDGE_PX[size ?? "default"]}
+        class={cn(styles.art(), "watercolour-incidental")}
+      />
     {/if}
     <svelte:element this={headingLevel ? `h${headingLevel}` : "p"} class={styles.title()}>
       {title}

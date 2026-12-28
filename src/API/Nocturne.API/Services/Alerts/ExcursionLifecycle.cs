@@ -55,11 +55,15 @@ internal sealed class ExcursionLifecycle(AlertEngineErrors errors)
     /// whose figures are of the calls that decide an alarm, and a rejection reaches the caller
     /// unrecorded.
     /// </summary>
-    public RustTrackerActResponse Ask(RustTrackerState? tracker, RustLifecycleAction action, DateTime now) =>
-        RustAlertEngine.TrackerAct(new RustTrackerActRequest { Tracker = tracker, Now = Utc(now), Action = action });
+    public RustTrackerActResponse Ask(
+        RustTrackerState? tracker, RustLifecycleAction action, DateTime now, Guid? ruleId = null) =>
+        RustAlertEngine.TrackerAct(new RustTrackerActRequest { Tracker = tracker, Now = Utc(now), Action = action, RuleId = ruleId });
 
-    /// <param name="ruleId">The excursion's rule; required by an action that carries a supersession.</param>
-    /// <param name="renotify">The rule's repeat policy, which a repeat and every re-notification's level read.</param>
+    /// <summary>
+    /// What <paramref name="action"/> makes of the excursion, as the engine decides it.
+    /// <paramref name="ruleId"/>, the excursion's rule, is required by an action that carries a supersession.
+    /// <paramref name="renotify"/> is the rule's repeat policy, which a repeat and every re-notification's level read.
+    /// </summary>
     public RustTrackerActResponse Act(
         RustTrackerState? tracker, RustLifecycleAction action, DateTime now, Guid? ruleId = null,
         RustRenotify? renotify = null) =>
@@ -99,15 +103,20 @@ internal sealed class ExcursionLifecycle(AlertEngineErrors errors)
 
     /// <summary>
     /// Writes an acknowledgement the engine recorded. The engine keeps the first instant, so an
-    /// excursion already acknowledged keeps its <c>acknowledged_by</c> with it.
+    /// excursion already acknowledged keeps its <c>acknowledged_by</c> and origin with it.
     /// </summary>
-    public static void Store(RustTrackerActResponse response, AlertExcursionEntity excursion, string acknowledgedBy)
+    public static void Store(
+        RustTrackerActResponse response, AlertExcursionEntity excursion, string acknowledgedBy, AcknowledgementOrigin? origin)
     {
         var post = response.Tracker!;
         if (post.AcknowledgedAt == Utc(excursion.AcknowledgedAt))
             return;
         excursion.AcknowledgedAt = post.AcknowledgedAt;
         excursion.AcknowledgedBy = acknowledgedBy;
+        excursion.AcknowledgedApp = origin?.AppName;
+        excursion.AcknowledgementGivenAt = post.AcknowledgedAt is { } arrivedAt
+            ? origin?.CredibleGivenAt(excursion.StartedAt, arrivedAt)
+            : null;
     }
 
     private static DateTime Utc(DateTime value) => DateTime.SpecifyKind(value, DateTimeKind.Utc);

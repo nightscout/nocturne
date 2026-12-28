@@ -19,6 +19,7 @@ namespace Nocturne.Infrastructure.Data.Migrations
     /// <c>COMMIT</c>. <c>sys_updated_at</c> is left as it is: no served document carries the flag. Running it
     /// again changes nothing. <c>Down</c> clears nothing, since the earlier build reads a null as closed.
     /// </remarks>
+    [WriteBackEffect(WriteBackEffect.ChangesSentRowsLocally, "Sets aps_snapshots.closed_loop, where it was null, from the dosing mode or pump status the uploader reported. The flag is not served and sys_updated_at is left alone; no identity column.")]
     public partial class BackfillOrefClosedLoop : Migration
     {
         internal const int PageSize = 20_000;

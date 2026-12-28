@@ -49,7 +49,10 @@
     formatValue?: (value: number) => string;
     /** A part's value as the tooltip prints it: a text, or a number with a layerchart format. */
     tooltipValue?: (value: number) => { value: number | string; format?: "percent" };
-    /** The key: beside the bar when vertical; when horizontal, under it on paper only unless keyOnScreen. */
+    /**
+     * The key: beside the bar when vertical; when horizontal, under it on paper only unless
+     * keyOnScreen.
+     */
     showLabels?: boolean;
     keyOnScreen?: boolean;
     compact?: boolean;
@@ -76,7 +79,8 @@
   }: Props = $props();
 
   const vertical = $derived(orientation === "vertical");
-  const tip = (value: number) => tooltipValue?.(value) ?? { value: formatValue(value), format: undefined };
+  const tip = (value: number) =>
+    tooltipValue?.(value) ?? { value: formatValue(value), format: undefined };
 
   // Cumulative positions, no minimum size: a 0 part draws nothing, its key still prints it.
   const stacked = $derived.by(() => {
@@ -116,13 +120,19 @@
         <Bar
           data={segment}
           radius={vertical ? 4 : 2}
-          rounded={stacked.length === 1
-            ? "all"
-            : i === 0
-              ? vertical ? "bottom" : "left"
-              : i === stacked.length - 1
-                ? vertical ? "top" : "right"
-                : "none"}
+          rounded={
+            stacked.length === 1
+              ? "all"
+              : i === 0
+                ? vertical
+                  ? "bottom"
+                  : "left"
+                : i === stacked.length - 1
+                  ? vertical
+                    ? "top"
+                    : "right"
+                  : "none"
+          }
           fill={segment.color}
           class={segment.pattern ? patternClass(segment.pattern) : undefined}
           data-testid="stacked-bar-segment"
@@ -166,16 +176,26 @@
   </Svg>
 
   <Tooltip.Root>
-      <Tooltip.List>
-        {#each segments.toReversed() as segment (segment.key)}
-          {@const shown = tip(segment.value)}
-          <Tooltip.Item label={segment.label} value={shown.value} format={shown.format} color={segment.color} />
-          {#if inset && segment.key === inset.within && inset.value > 0}
-            {@const insetShown = tip(inset.value)}
-            <Tooltip.Item label={inset.label} value={insetShown.value} format={insetShown.format} color={inset.color} />
-          {/if}
-        {/each}
-      </Tooltip.List>
+    <Tooltip.List>
+      {#each segments.toReversed() as segment (segment.key)}
+        {@const shown = tip(segment.value)}
+        <Tooltip.Item
+          label={segment.label}
+          value={shown.value}
+          format={shown.format}
+          color={segment.color}
+        />
+        {#if inset && segment.key === inset.within && inset.value > 0}
+          {@const insetShown = tip(inset.value)}
+          <Tooltip.Item
+            label={inset.label}
+            value={insetShown.value}
+            format={insetShown.format}
+            color={inset.color}
+          />
+        {/if}
+      {/each}
+    </Tooltip.List>
   </Tooltip.Root>
 {/snippet}
 
@@ -186,25 +206,47 @@
       {#if row.pattern}
         <TextureSwatch texture={row.pattern} />
       {:else}
-        <span class="inline-block size-2.5 rounded-sm bg-(--swatch)" style:--swatch={row.color}></span>
+        <span
+          class="inline-block size-2.5 rounded-sm bg-(--swatch)"
+          style:--swatch={row.color}
+        ></span>
       {/if}
       <span
-        class={!vertical
-          ? emphasised ? "font-semibold text-foreground" : ""
-          : emphasised
-            ? compact ? "text-base font-bold text-foreground" : "text-xl font-bold text-foreground"
-            : compact ? "text-xs" : "text-sm"}
+        class={
+          !vertical
+            ? emphasised
+              ? "font-semibold text-foreground"
+              : ""
+            : emphasised
+              ? compact
+                ? "text-base font-bold text-foreground"
+                : "text-xl font-bold text-foreground"
+              : compact
+                ? "text-xs"
+                : "text-sm"
+        }
       >
-        {formatValue(row.value)} {row.label}
+        {formatValue(row.value)}
+        {row.label}
       </span>
     </li>
     <!-- A compact bar on screen names the inset in its tooltip; paper has only this key. -->
     {#if inset && row.key === inset.within && inset.value > 0}
-      <li class={["items-center gap-1.5 text-xs", compact && (vertical || !keyOnScreen) ? "hidden print:flex" : "flex", vertical && "-mt-1 pl-5"]}>
+      <li
+        class={[
+          "items-center gap-1.5 text-xs",
+          compact && (vertical || !keyOnScreen) ? "hidden print:flex" : "flex",
+          vertical && "-mt-1 pl-5",
+        ]}
+      >
         {#if inset.pattern}
           <TextureSwatch texture={inset.pattern} />
         {/if}
-        <span>{inset.keyText ? inset.keyText(inset.value) : `${formatValue(inset.value)} ${inset.label}`}</span>
+        <span>
+          {inset.keyText
+            ? inset.keyText(inset.value)
+            : `${formatValue(inset.value)} ${inset.label}`}
+        </span>
       </li>
     {/if}
   {/each}
@@ -232,7 +274,9 @@
       </Chart>
     </div>
     {#if showLabels}
-      <ul class="flex shrink-0 flex-col justify-around whitespace-nowrap tabular-nums text-muted-foreground">
+      <ul
+        class="flex shrink-0 flex-col justify-around whitespace-nowrap tabular-nums text-muted-foreground"
+      >
         {@render keyItems()}
       </ul>
     {/if}

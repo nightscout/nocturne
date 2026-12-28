@@ -1,23 +1,20 @@
 <script lang="ts">
   import { formatNumber, onePlacePercent, wholePercent } from "#lib/utils/formatting.js";
-  import { onMount } from "svelte";
   import WidgetCard from "./WidgetCard.svelte";
   import WidgetStatSkeleton from "./WidgetStatSkeleton.svelte";
+  import LateHydration from "#lib/components/shared/LateHydration.svelte";
   import TIRStackedChart from "#lib/components/reports/TIRStackedChart.svelte";
-  import { getMultiPeriodStatistics } from "#lib/api/generated/statistics.generated.remote.js";
+  import { tileStatistics } from "../tile-statistics.svelte";
   import { Button } from "#lib/components/ui/button/index.js";
   import ReliabilityBadge from "#lib/components/reports/ReliabilityBadge.svelte";
-  import { remoteErrorMessage } from "#lib/api/remote-error.js";
+  import { NotAvailable } from "#lib/components/shared/index.js";
+  import { StatisticsPart } from "#lib/api/index.js";
+  import StatisticsReadFailed from "./StatisticsReadFailed.svelte";
 
   // Toggle between today and 90-day average
   let showAverage = $state(false);
 
-  // Fetch on the client after hydration — the underlying API can be slow and
-  // would otherwise block SSR (timing out and breaking hydration).
-  let statsPromise = $state<ReturnType<typeof getMultiPeriodStatistics> | null>(null);
-  onMount(() => {
-    statsPromise = getMultiPeriodStatistics();
-  });
+  const statistics = tileStatistics();
 
   function toggleView() {
     showAverage = !showAverage;
@@ -31,10 +28,10 @@
     </Button>
   {/snippet}
 
-  {#if !statsPromise}
+  {#if !statistics.current}
     <WidgetStatSkeleton shape="tir" />
   {:else}
-    {#await statsPromise}
+    {#await statistics.current}
       <WidgetStatSkeleton shape="tir" />
     {:then stats}
       {@const tirToday = stats?.lastDay?.analytics?.timeInRange}
@@ -43,9 +40,12 @@
       <!-- Select which data to display based on toggle -->
       {@const tirMetrics = showAverage ? tir90 : tirToday}
       {@const percentages = tirMetrics?.percentages}
-      {@const hasTirData = percentages && (percentages.target ?? 0) > 0}
+      {@const period = showAverage ? stats?.last90Days : stats?.lastDay}
+      {@const totalReadings = period?.entryCount ?? 0}
 
-      {#if hasTirData}
+      {#if period?.withheldParts?.includes(StatisticsPart.Glucose)}
+        <NotAvailable />
+      {:else if percentages && totalReadings > 0}
         {@const inRange = percentages?.target ?? 0}
         {@const veryLow = percentages?.veryLow ?? 0}
         {@const low = percentages?.low ?? 0}
@@ -56,17 +56,19 @@
         {@const comparisonTir = showAverage ? null : (tir90?.percentages?.target ?? null)}
         {@const improvement = comparisonTir !== null ? inRange - comparisonTir : null}
 
-        {@const totalReadings = showAverage
-          ? (stats?.last90Days?.entryCount ?? 0)
-          : (stats?.lastDay?.entryCount ?? 0)}
-
         <!-- Sized by WidgetGrid's @container: vertical while the widgets stack, a bar once they
            share a row. -->
         <div class="mb-2 h-32 @2xl:hidden">
-          <TIRStackedChart {percentages} orientation="vertical" showLabels compact />
+          <LateHydration
+            component={TIRStackedChart}
+            props={{ percentages, orientation: "vertical", showLabels: true, compact: true }}
+          />
         </div>
         <div class="mb-2 hidden h-6 @2xl:block">
-          <TIRStackedChart {percentages} orientation="horizontal" showLabels={false} compact />
+          <LateHydration
+            component={TIRStackedChart}
+            props={{ percentages, orientation: "horizontal", showLabels: false, compact: true }}
+          />
         </div>
 
         <div class="flex items-baseline justify-between gap-2">
@@ -90,7 +92,6 @@
           <span>Below {wholePercent(veryLow + low)}</span>
           <span>Above {wholePercent(high + veryHigh)}</span>
         </div>
-        {@const period = showAverage ? stats?.last90Days : stats?.lastDay}
         <ReliabilityBadge
           compact
           reliability={period?.reliability}
@@ -101,11 +102,11 @@
           <p class="text-xs">{showAverage ? "No 90-day data available" : "No data available"}</p>
         </div>
       {/if}
-    {:catch err}
-      <div class="flex flex-col items-center justify-center text-muted-foreground py-4">
-        <p class="text-xs">Failed to load data</p>
-        <p class="text-xs text-destructive">{remoteErrorMessage(err, "Try again.")}</p>
-      </div>
+    {:catch error}
+      <StatisticsReadFailed
+        {error}
+        message="Could not load the time in range. Reload the page to try again."
+      />
     {/await}
   {/if}
 </WidgetCard>

@@ -11,7 +11,8 @@ namespace Nocturne.Connectors.Tandem.Mappers;
 /// Maps Tandem user-mode change events (exercise start and stop) into <see cref="StateSpan"/>
 /// records by pairing each start with its matching stop within the processed window. Mirrors
 /// <c>tconnectsync</c>'s <c>process_user_mode.py</c>; an unmatched start is left open (no end), and a
-/// start followed by another start ends at it.
+/// start followed by another start ends at it. A start is not matched across a gap in the read
+/// (<see cref="TandemReadGaps"/>), which can hold the event that ended it.
 /// Control-IQ Sleep-mode events are tracked only to close out an open Exercise span on a
 /// "Stop All"; they no longer produce their own span because <c>StateSpanCategory.Sleep</c> was
 /// removed (sleep data lives in the sleep_sessions tables, sourced from wearables/health
@@ -30,7 +31,9 @@ public sealed class TandemUserModeMapper(ILogger logger, TandemPumpClock clock, 
     private readonly ILogger _logger = logger ?? throw new ArgumentNullException(nameof(logger));
     private readonly TandemPumpClock _clock = clock ?? throw new ArgumentNullException(nameof(clock));
 
-    public List<StateSpan> Map(IEnumerable<TandemPumpEvent> events)
+    /// <param name="events">The user-mode events.</param>
+    /// <param name="gaps">Where the read lacks events.</param>
+    public List<StateSpan> Map(IEnumerable<TandemPumpEvent> events, TandemReadGaps? gaps = null)
     {
         var ordered = events.OrderBy(e => (e.SequenceGroup, e.SeqNum)).ToList();
         var spans = new List<StateSpan>();
@@ -39,6 +42,12 @@ public sealed class TandemUserModeMapper(ILogger logger, TandemPumpClock clock, 
 
         foreach (var ev in ordered)
         {
+            if (exerciseStart != null && gaps?.Follows(exerciseStart, ev) == true)
+            {
+                spans.Add(BuildExercise(exerciseStart, null, stoppedByTimer: false));
+                exerciseStart = null;
+            }
+
             var action = ev.EnumName("RequestedAction");
             switch (action)
             {
@@ -65,11 +74,8 @@ public sealed class TandemUserModeMapper(ILogger logger, TandemPumpClock clock, 
         return spans;
     }
 
-    /// <summary>
-    /// Whether <paramref name="ev"/> starts or stops an exercise, so that no exercise before it is still running.
-    /// </summary>
-    public static bool ChangesExercise(TandemPumpEvent ev) =>
-        ev.EnumName("RequestedAction") is StartExercise or StopExercise or StopAll;
+    /// <summary>Whether <paramref name="ev"/> starts an exercise, which ends any exercise before it.</summary>
+    public static bool StartsExercise(TandemPumpEvent ev) => ev.EnumName("RequestedAction") == StartExercise;
 
     /// <summary>The id an exercise is stored under: its start event alone, while it runs and after it ends.</summary>
     public static string ExerciseId(TandemPumpKey pump, TandemPumpEvent start) =>

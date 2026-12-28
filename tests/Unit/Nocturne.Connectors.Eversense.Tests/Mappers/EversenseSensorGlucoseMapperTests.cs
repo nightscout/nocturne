@@ -92,10 +92,13 @@ public class EversenseSensorGlucoseMapperTests
         result.Should().BeNull();
     }
 
-    [Fact]
-    public void Map_SetsCorrectTimestampMills()
+    [Theory]
+    [InlineData("2026-04-24T12:00:00Z")]
+    [InlineData("2026-04-24T12:00:00")]
+    [InlineData("2026-04-24T14:00:00+02:00")]
+    public void Map_SetsCorrectTimestampMills(string cgTime)
     {
-        var patient = CreatePatient(glucose: 100, trend: 3, cgTime: "2026-04-24T12:00:00Z");
+        var patient = CreatePatient(glucose: 100, trend: 3, cgTime: cgTime);
 
         var result = _mapper.Map(patient, "US");
 

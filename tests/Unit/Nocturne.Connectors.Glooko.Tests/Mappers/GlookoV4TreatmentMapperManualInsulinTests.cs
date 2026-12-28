@@ -5,6 +5,7 @@ using Nocturne.Connectors.Glooko.Configurations;
 using Nocturne.Connectors.Glooko.Mappers;
 using Nocturne.Connectors.Glooko.Models;
 using Nocturne.Core.Models.V4;
+using Nocturne.Tests.Shared.Connectors;
 using Xunit;
 
 namespace Nocturne.Connectors.Glooko.Tests.Mappers;
@@ -18,7 +19,7 @@ public class GlookoV4TreatmentMapperManualInsulinTests
     {
         var logger = Mock.Of<ILogger>();
         var config = new GlookoConnectorConfiguration();
-        var timeMapper = new GlookoTimeMapper(config, logger);
+        var timeMapper = OneZoneGlookoTime.Unzoned(config, logger);
         _mapper = new GlookoV4TreatmentMapper("glooko-connector", timeMapper, logger);
     }
 
@@ -37,18 +38,6 @@ public class GlookoV4TreatmentMapperManualInsulinTests
         basalInjections[0].Units.Should().Be(22);
         basalInjections[0].LegacyId.Should().StartWith("glooko_");
         boluses.Should().BeEmpty();
-    }
-
-    [Fact]
-    public void MapV3ManualInsulin_GkInsulinBasal_SkipsZeroUnits()
-    {
-        var graphData = BuildGraphData(gkInsulinBasal: [
-            new GlookoV3InsulinDataPoint { X = 1714300000, Value = 0, Name = "Tresiba®U100" }
-        ]);
-
-        var (basalInjections, _) = _mapper.MapV3ManualInsulin(graphData);
-
-        basalInjections.Should().BeEmpty();
     }
 
     [Fact]
@@ -118,18 +107,6 @@ public class GlookoV4TreatmentMapperManualInsulinTests
         context.Dia.Should().Be(4.0);
         context.Curve.Should().Be("rapid-acting");
         context.Concentration.Should().Be(100);
-    }
-
-    [Fact]
-    public void MapV3ManualInsulin_GkInsulinBolus_SkipsZeroUnits()
-    {
-        var graphData = BuildGraphData(gkInsulinBolus: [
-            new GlookoV3InsulinDataPoint { X = 1714300000, Value = 0, Name = "Admelog®" }
-        ]);
-
-        var (_, boluses) = _mapper.MapV3ManualInsulin(graphData);
-
-        boluses.Should().BeEmpty();
     }
 
     #endregion

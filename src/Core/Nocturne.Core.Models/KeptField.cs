@@ -68,6 +68,18 @@ public static class KeptField
         _ => Convert.ToString(value, CultureInfo.InvariantCulture),
     };
 
+    /// <summary>A number, or text that spells a whole one, as a whole number; 0 for anything else.</summary>
+    public static long LenientLong(object? value) => value switch
+    {
+        long l => l,
+        int i => i,
+        double d => (long)d,
+        JsonElement { ValueKind: JsonValueKind.Number } number => number.TryGetInt64(out var n) ? n : (long)number.GetDouble(),
+        JsonElement { ValueKind: JsonValueKind.String } text when long.TryParse(text.GetString(), out var parsed) => parsed,
+        string s when long.TryParse(s, out var parsed) => parsed,
+        _ => 0,
+    };
+
     /// <summary>
     /// The value under <paramref name="key"/> as text whatever its kind: a string as itself, a JSON
     /// value of any other kind as its raw JSON text, any other CLR value by <c>ToString</c>.

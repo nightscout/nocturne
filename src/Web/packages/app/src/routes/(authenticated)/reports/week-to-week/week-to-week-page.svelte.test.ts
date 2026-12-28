@@ -44,15 +44,25 @@ describe("week-to-week report", () => {
       slots: [],
       timeZoneUnavailableReason: TimeZoneUnavailableReason.NotConfigured,
     };
-    render(WeekToWeekPage);
+    await render(WeekToWeekPage);
 
     await expect.element(page.getByText(NOTE)).toBeVisible();
     await expect.element(page.getByText(EMPTY)).not.toBeInTheDocument();
   });
 
+  it("says when the averages rest on readings past the range of the sensor", async () => {
+    weekday.current = {
+      slots: [{ minuteOfDay: 0, mean: { Monday: 401 } }],
+      outsideSensorRange: { belowPercent: 0, abovePercent: 4 },
+    };
+    await render(WeekToWeekPage);
+
+    await expect.element(page.getByTestId("sensor-range-note")).toBeVisible();
+  });
+
   it("shows the plain empty state when there are no slots and no reason", async () => {
     weekday.current = { slots: [] };
-    render(WeekToWeekPage);
+    await render(WeekToWeekPage);
 
     await expect.element(page.getByText(EMPTY)).toBeVisible();
     await expect.element(page.getByText(NOTE)).not.toBeInTheDocument();
@@ -65,9 +75,9 @@ describe("week-to-week report", () => {
         { minuteOfDay: 425, mean: { Monday: 120 } },
       ],
     };
-    render(WeekToWeekPage);
+    await render(WeekToWeekPage);
 
-    await expect.element(page.getByTestId("chart-rows")).toHaveTextContent("2");
+    await expect.element(page.getByTestId("chart-rows")).toMatchTextContent("2");
     await expect.element(page.getByText(EMPTY)).not.toBeInTheDocument();
     await expect.element(page.getByText(NOTE)).not.toBeInTheDocument();
   });

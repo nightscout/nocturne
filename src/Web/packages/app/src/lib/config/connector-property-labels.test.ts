@@ -33,6 +33,29 @@ describe("getPropertyMeta", () => {
     }
   });
 
+  it("uses a connector's own words on its form and the shared words on the others", () => {
+    const shared = getPropertyMeta("username");
+    const eversense = getPropertyMeta("username", "eversense");
+
+    expect(eversense.description).toContain("Eversense NOW account that follows");
+    expect(eversense).toMatchObject({ label: shared.label, category: shared.category });
+    expect(getPropertyMeta("username", "Eversense")).toEqual(eversense);
+    expect(getPropertyMeta("username", "dexcom")).toEqual(shared);
+    expect(getPropertyMeta("server", "eversense").optionLabels).toEqual({
+      US: "United States (US)",
+      OUS: "Outside the United States (OUS)",
+    });
+    expect(getPropertyMeta("server", "dexcom")).toEqual(getPropertyMeta("server"));
+  });
+
+  it("says when the LibreLinkUp form needs a patient ID", () => {
+    expect(getPropertyMeta("patientId", "LibreLinkUp")).toMatchObject({
+      label: "Patient ID (optional)",
+      description: expect.stringContaining("follows more than one person"),
+    });
+    expect(getPropertyMeta("patientId", "carelink")).toEqual(getPropertyMeta("patientId"));
+  });
+
   it("spells out an unknown key and files it under General", () => {
     expect(getPropertyMeta("someNewKey")).toEqual({
       label: "Some New Key",

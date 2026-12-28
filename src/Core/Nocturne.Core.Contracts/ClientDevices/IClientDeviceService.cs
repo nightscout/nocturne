@@ -58,7 +58,7 @@ public interface IClientDeviceService
 
     /// <summary>
     /// Returns the actuation intents currently active for a push-mode device: the <em>tenant's</em>
-    /// open excursions whose rule has a <c>device_action</c> channel targeting this device's kind,
+    /// open excursions whose latest send reaches a <c>device_action</c> channel targeting this device's kind,
     /// with capabilities narrowed to those the device actually has. Results are tenant-scoped, not
     /// subject-scoped (the alert domain has no subject ownership) — this matches the tenant-broadcast
     /// fan-out design where every device of the kind is alerted. The <paramref name="subjectId"/> is

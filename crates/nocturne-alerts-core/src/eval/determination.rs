@@ -1,7 +1,7 @@
 //! The loop's newest determination: `eventual_glucose` and `carbs_required`
 //! (engine-semantics.md §3).
 
-use chrono::TimeDelta;
+use chrono::{DateTime, TimeDelta, Utc};
 use rust_decimal::Decimal;
 
 use super::elapsed::{Elapsed, Measure};
@@ -84,6 +84,20 @@ fn fresh_value(value: DeterminationValue, env: &mut Env) -> Result<Decimal, Held
         Truth::Unknown => Err(unknown(UnknownReason::AheadOfClock)),
         Truth::False => Ok(actual),
     }
+}
+
+/// The time of the loop's newest determination, at most `now`, when it is
+/// known to be fresh by `bound`.
+pub(crate) fn usable_determination_at(
+    ctx: &SensorContext,
+    bound: TimeDelta,
+    now: DateTime<Utc>,
+) -> Option<DateTime<Utc>> {
+    let d = ctx.aps_determination?;
+    expiry(&d, bound)
+        .truth(now)
+        .is_false()
+        .then(|| d.at.min(now))
 }
 
 /// When a determination leaf whose value is present turns stale with only

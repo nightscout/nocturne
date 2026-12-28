@@ -2,7 +2,9 @@ using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
+using Nocturne.API.Services.Audit;
 using Nocturne.Core.Contracts.Legacy;
+using Nocturne.Tests.Shared.Infrastructure;
 using Npgsql;
 using Nocturne.API.Services.ConnectorPublishing;
 using Nocturne.API.Services.Legacy;
@@ -20,7 +22,6 @@ using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
-using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 
 namespace Nocturne.API.Tests.Services.Treatments;
@@ -54,7 +55,7 @@ public class TreatmentBatchPublishTests
             _decomposer.Object,
             TestLegacyRepositories.Of(),
             Mock.Of<IStateSpanService>(),
-            new NeverSentUpstream(),
+            new NothingSentRecords(),
             NullLogger<TreatmentReadService>.Instance);
         var service = new TreatmentService(
             store,
@@ -71,7 +72,8 @@ public class TreatmentBatchPublishTests
             Mock.Of<IPatientInsulinRepository>(),
             Mock.Of<IBasalRateResolver>(),
             Mock.Of<IPatientDeviceStamper>(),
-            new TestAuditActor(),
+            TestAuditHorizon.NeverPurged(),
+            new AuditContext(),
             new PublishSkipTally(),
             new SettableTenantAccessor(),
             Mock.Of<IDocumentProcessingService>(),

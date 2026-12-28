@@ -60,13 +60,13 @@ public class PendingIdentityLinkControllerTests
         _subjectService
             .Setup(s => s.AttachOidcIdentityAsync(
                 It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(),
-                It.IsAny<string?>(), It.IsAny<bool>(), It.IsAny<OidcAccountName?>()))
+                It.IsAny<string?>(), It.IsAny<bool>(), It.IsAny<OidcAccountName?>(), It.IsAny<string?>(), It.IsAny<OidcLinkAudit?>()))
             .ReturnsAsync((outcome, outcome is OidcLinkOutcome.AlreadyLinkedToOther ? null : Guid.NewGuid()));
 
     private void VerifyAttached(Times times) =>
         _subjectService.Verify(s => s.AttachOidcIdentityAsync(
             It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(),
-            It.IsAny<bool>(), It.IsAny<OidcAccountName?>()), times);
+            It.IsAny<bool>(), It.IsAny<OidcAccountName?>(), It.IsAny<string?>(), It.IsAny<OidcLinkAudit?>()), times);
 
     private async Task<string> OfferAsync() =>
         (await _service.OfferAsync(

@@ -252,6 +252,15 @@ public class AlarmProfileSelectionTests
     }
 
     [Fact]
+    public void AStoredNullRangeIsPassedOver()
+    {
+        var schedule = Schedule("12:00", "13:00");
+        schedule.ActiveRanges.Insert(0, null!);
+
+        Pick(AlarmUrgency.Urgent, UtcAt(12), null, Profile("p", AlarmTriggerType.UrgentLow, schedule: schedule)).Should().Be("p");
+    }
+
+    [Fact]
     public void AnEmptyActiveDaysListMeansEveryDay()
     {
         Pick(AlarmUrgency.Urgent, UtcAt(12), null, Profile("p", AlarmTriggerType.UrgentLow, schedule: Schedule("00:00", "23:59", days: [])))
@@ -719,6 +728,15 @@ public class AlarmProfileSelectionTests
             new EmergencyContactConfig { Name = "Sam" },
             new EmergencyContactConfig { Name = "Off", Enabled = false },
         ];
+
+        Resolve(config).EmergencyContacts.Select(c => c.Name).Should().Equal("Sam");
+    }
+
+    [Fact]
+    public void ResolvePassesOverAStoredNullContact()
+    {
+        var config = WithUrgentProfile(p => p.Visual.ShowEmergencyContacts = true);
+        config.EmergencyContacts = [null!, new EmergencyContactConfig { Name = "Sam" }];
 
         Resolve(config).EmergencyContacts.Select(c => c.Name).Should().Equal("Sam");
     }

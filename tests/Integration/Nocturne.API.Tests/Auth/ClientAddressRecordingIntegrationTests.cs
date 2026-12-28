@@ -1,7 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Security.Cryptography;
-using System.Text;
 using FluentAssertions;
 using Nocturne.API.Tests.Integration.Infrastructure;
 using Nocturne.Core.Constants;
@@ -106,8 +105,8 @@ public class ClientAddressRecordingIntegrationTests : ApiIntegrationTestBase
         client.DefaultRequestHeaders.Add(ServiceNames.Headers.ClientIp, address);
         if (signWith is not null)
         {
-            client.DefaultRequestHeaders.Add(ServiceNames.Headers.ClientIpSignature, Convert.ToHexStringLower(
-                HMACSHA256.HashData(Encoding.UTF8.GetBytes(signWith), Encoding.UTF8.GetBytes(address))));
+            client.DefaultRequestHeaders.Add(ServiceNames.Headers.ClientIpSignature,
+                ClientAddressSignature.Of(address, signWith));
         }
 
         return client;

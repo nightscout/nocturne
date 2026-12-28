@@ -10,10 +10,13 @@ using Nocturne.Connectors.Core.Services;
 using Nocturne.Connectors.MyFitnessPal.Configurations;
 using Nocturne.Connectors.MyFitnessPal.Services;
 using Nocturne.Core.Contracts.Connectors;
+using Nocturne.Core.Contracts.Profiles.Resolvers;
+using Nocturne.Core.Contracts.Timezones;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Xunit;
 using Nocturne.Tests.Shared.Connectors;
+using Nocturne.Tests.Shared.Logging;
 
 namespace Nocturne.Connectors.MyFitnessPal.Tests.Services;
 
@@ -44,7 +47,7 @@ public class MyFitnessPalClockTests
             ("before-window", "2026-07-12"),
             ("lookback-day", "2026-07-14"),
             ("later-today", "2026-07-20"),
-            ("beyond-headroom", "2026-07-22"),
+            ("more-than-a-day-ahead", "2026-07-21"),
         ]);
 
         await fixture.Service.SyncDataAsync(
@@ -121,6 +124,8 @@ public class MyFitnessPalClockTests
 
         internal InMemoryConnectorStateStore State { get; }
 
+        internal ListLogger<MyFitnessPalConnectorService> Logger { get; } = new();
+
         internal Mock<IConnectorConfigurationService> ConfigService { get; } = new();
 
         /// <param name="publisher">
@@ -132,7 +137,9 @@ public class MyFitnessPalClockTests
             TimeProvider clock,
             IReadOnlyList<(string Id, string Date)> entries,
             IConnectorPublisher? publisher = null,
-            HttpMessageHandler? source = null)
+            HttpMessageHandler? source = null,
+            ITherapySettingsResolver? therapySettings = null,
+            ITimezoneTimelineService? timezoneTimeline = null)
         {
             var http = new HttpClient(source ?? new DiaryHandler(entries));
             var tenant = ResolvedTenant.Accessor();
@@ -153,6 +160,9 @@ public class MyFitnessPalClockTests
                 .ReturnsAsync(new Dictionary<string, string>());
 
             var metadata = new Mock<IMetadataPublisher>();
+            metadata.Setup(p => p.GetFoodEntriesByIdAsync(
+                    It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync([]);
             metadata
                 .Setup(p => p.PublishConnectorFoodEntriesAsync(
                     It.IsAny<IEnumerable<ConnectorFoodEntryImport>>(),
@@ -162,6 +172,14 @@ public class MyFitnessPalClockTests
                 .Callback((IEnumerable<ConnectorFoodEntryImport> batch, string _, WriteOrigin _, CancellationToken _) =>
                     Imported.AddRange(batch))
                 .ReturnsAsync(new List<ConnectorFoodEntry>());
+            metadata
+                .Setup(p => p.FindMissingConnectorFoodEntriesAsync(
+                    It.IsAny<IEnumerable<string>>(),
+                    It.IsAny<DateTimeOffset>(),
+                    It.IsAny<DateTimeOffset>(),
+                    It.IsAny<string>(),
+                    It.IsAny<CancellationToken>()))
+                .ReturnsAsync([]);
 
             State = publisher?.State as InMemoryConnectorStateStore ?? new InMemoryConnectorStateStore();
             var recording = new Mock<IConnectorPublisher>();
@@ -172,12 +190,14 @@ public class MyFitnessPalClockTests
             Service = new MyFitnessPalConnectorService(
                 http,
                 resolver,
-                NullLogger<MyFitnessPalConnectorService>.Instance,
+                Logger,
                 Mock.Of<IRetryDelayStrategy>(),
                 TokenProvider,
                 configService.Object,
                 clock,
-                publisher ?? recording.Object);
+                publisher ?? recording.Object,
+                therapySettings,
+                timezoneTimeline);
         }
     }
 
@@ -186,6 +206,9 @@ public class MyFitnessPalClockTests
         IReadOnlyList<(string Id, string Date)> entries,
         (HttpStatusCode Status, string Body)? tokenAnswer = null) : HttpMessageHandler
     {
+        /// <summary>The days whose meal names were asked for.</summary>
+        internal List<string> NamedDays { get; } = [];
+
         protected override Task<HttpResponseMessage> SendAsync(
             HttpRequestMessage request, CancellationToken cancellationToken)
         {
@@ -199,6 +222,10 @@ public class MyFitnessPalClockTests
             if (path == MyFitnessPalConstants.Endpoints.GraphQl)
                 return Task.FromResult(Json(DiaryPage()));
 
+            const string day = "?entry_date=";
+            if (path == MyFitnessPalConstants.Endpoints.Diary && request.RequestUri.Query.StartsWith(day, StringComparison.Ordinal))
+                NamedDays.Add(request.RequestUri.Query[day.Length..]);
+
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
         }
 
@@ -211,7 +238,8 @@ public class MyFitnessPalClockTests
                     "id": "{{e.Id}}",
                     "date": "{{e.Date}}",
                     "consumedAt": "12:00:00",
-                    "quantity": 1
+                    "quantity": 1,
+                    "consumedNutrientSet": { "totalCarbohydrates": 15 }
                   },
                   "syncEdgeInfo": { "operation": "UPSERT" }
                 }

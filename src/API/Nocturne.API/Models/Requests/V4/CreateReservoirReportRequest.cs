@@ -25,8 +25,19 @@ public enum ReservoirReportKind
 /// </remarks>
 /// <seealso cref="Validators.V4.CreateReservoirReportRequestValidator"/>
 /// <seealso cref="Nocturne.API.Controllers.V4.Devices.ReservoirReportsController"/>
-public class CreateReservoirReportRequest
+public class CreateReservoirReportRequest : IRepeatableCreateRequest
 {
+    /// <summary>
+    /// Optional id for the report, chosen by the sender, so that a report whose answer was lost can be sent again.
+    /// </summary>
+    public Guid? RecordId { get; set; }
+
+    /// <summary>
+    /// Set when a report with this <see cref="RecordId"/> was sent before: the stored record takes the values of this
+    /// request. Without it, a report that is already stored stays as it is.
+    /// </summary>
+    public bool IsRepeat { get; set; }
+
     /// <summary>
     /// Insulin in the reservoir, in units.
     /// </summary>

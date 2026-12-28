@@ -47,7 +47,7 @@ describe("ApiTokenCreateDialog", () => {
       Promise.resolve({ id: "grant-1", token: "noc_created" })
     );
     createImpl = create;
-    render(ApiTokenCreateDialog, prefilled);
+    await render(ApiTokenCreateDialog, prefilled);
 
     await page.getByLabelText("Only last 24 hours").click();
     await submit();
@@ -64,7 +64,7 @@ describe("ApiTokenCreateDialog", () => {
 
   it("shows the token with the base URL an app also needs", async () => {
     const onCreated = vi.fn();
-    render(ApiTokenCreateDialog, {
+    await render(ApiTokenCreateDialog, {
       ...prefilled,
       baseUrl: "https://example.test",
       onCreated,
@@ -84,7 +84,7 @@ describe("ApiTokenCreateDialog", () => {
 
   it("keeps the form open with the reason when the create fails", async () => {
     createImpl = async () => error(409, "Label already used.");
-    render(ApiTokenCreateDialog, prefilled);
+    await render(ApiTokenCreateDialog, prefilled);
 
     await submit();
 
@@ -99,7 +99,7 @@ describe("ApiTokenCreateDialog", () => {
       Promise.resolve({ id: "grant-1", token: "noc_created" })
     );
     createImpl = create;
-    render(ApiTokenCreateDialog, { ...prefilled, prefillScopes: [] });
+    await render(ApiTokenCreateDialog, { ...prefilled, prefillScopes: [] });
 
     await page.getByRole("button", { name: "Data sources", exact: true }).click();
     await page.getByRole("option", { name: "Read & write", exact: true }).click();
@@ -115,7 +115,7 @@ describe("ApiTokenCreateDialog", () => {
 
   it("offers no permission and no create until the permissions load", async () => {
     scopeOptions = pendingQuery();
-    render(ApiTokenCreateDialog, prefilled);
+    await render(ApiTokenCreateDialog, prefilled);
 
     await expect.element(page.getByText("Loading permissions")).toBeVisible();
     expect(page.getByRole("button", { name: "Blood glucose" }).elements()).toHaveLength(0);
@@ -136,7 +136,7 @@ describe("ApiTokenCreateDialog", () => {
       ],
       coverage: [{ scope: "health.readwrite", covers: ["health.read"] }],
     }));
-    render(ApiTokenCreateDialog, {
+    await render(ApiTokenCreateDialog, {
       ...prefilled,
       prefillScopes: ["health.readwrite", "glucose.read"],
     });
@@ -159,7 +159,7 @@ describe("ApiTokenCreateDialog", () => {
 
   it("says the permissions did not load and offers no create", async () => {
     scopeOptions = remoteQueryError(new Error("down"));
-    render(ApiTokenCreateDialog, prefilled);
+    await render(ApiTokenCreateDialog, prefilled);
 
     await expect
       .element(page.getByText("Cannot load the permissions. Close this window and try again."))

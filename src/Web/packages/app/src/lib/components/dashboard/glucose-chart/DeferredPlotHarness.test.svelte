@@ -2,8 +2,10 @@
   // Mounts the real chart card with a glucose window on hand, so whether the plot is drawn
   // turns on `deferDrawing` alone.
   import { createTestRealtimeStore } from "#lib/test-stubs/test-realtime-store.js";
+  import { createLegendState } from "@nocturne/charts";
   import { transformChartData } from "@nocturne/charts/core";
-  import type { MealPeriod } from "#lib/api/index.js";
+  import type { BasalDeliveryOrigin, MealPeriod } from "#lib/api/index.js";
+  import type { RealtimeStore } from "#lib/stores/realtime-store.svelte.js";
   import type { PredictionData } from "#lib/api/predictions.remote.js";
   import type { GlucoseUnits } from "#lib/stores/appearance-store.svelte.js";
   import GlucoseChartCard from "./GlucoseChartCard.svelte";
@@ -18,11 +20,44 @@
     glucoseUnits?: GlucoseUnits;
     carbMarkers?: { time: number; carbs: number; mealPeriod?: MealPeriod }[];
     bgCheckMarkers?: { time: number; glucose: number }[];
-    bolusMarkers?: { time: number; insulin: number }[];
+    bolusMarkers?: {
+      time: number;
+      insulin: number;
+      treatmentId?: string;
+      extendedPartInBasal?: boolean;
+    }[];
+    basalInjectionMarkers?: { id: string; time: number; units: number }[];
+    basalSeries?: {
+      timestamp: number;
+      rate: number;
+      scheduledRate: number;
+      origin?: BasalDeliveryOrigin;
+      drawn?: {
+        rate: number;
+        origin: BasalDeliveryOrigin;
+        countedByBolus: { treatmentId: string; time: number; insulin: number };
+      };
+    }[];
+    iobSeries?: { timestamp: number; value: number }[];
+    cobSeries?: { timestamp: number; value: number }[];
+    lastPumpSyncMills?: number;
+    /** The legend shows the basal. */
+    basalShown?: boolean;
+    /** The person's own cuts, as the server sends them. */
+    thresholds?: { veryLow: number; low: number; high: number; veryHigh: number };
     /** The readings in the window; none leaves a plot with nothing for the pointer to find. */
-    glucoseData?: { time: number; sgv: number }[];
+    glucoseData?: {
+      time: number;
+      sgv: number;
+      direction?: string;
+      outsideSensorRange?: string;
+    }[];
+    /** The readings the sensor marked invalid. */
+    invalidGlucoseData?: { time: number; sgv: number }[];
+    plotSnapshot?: string;
     /** Hands the test the setter for `deferDrawing`. */
     onready: (setDeferred: (deferred: boolean) => void) => void;
+    onstore?: (store: RealtimeStore) => void;
   }
 
   let {
@@ -34,26 +69,52 @@
     carbMarkers = [],
     bgCheckMarkers = [],
     bolusMarkers = [],
+    basalInjectionMarkers = [],
+    basalSeries = [],
+    iobSeries = [],
+    cobSeries = [],
+    lastPumpSyncMills,
+    basalShown = true,
+    thresholds,
     glucoseData = [
       { time: Date.now() - 10 * 60 * 1000, sgv: 110 },
       { time: Date.now() - 5 * 60 * 1000, sgv: 120 },
     ],
+    invalidGlucoseData = [],
+    plotSnapshot,
     onready,
+    onstore,
   }: Props = $props();
 
-  createTestRealtimeStore();
+  const store = createTestRealtimeStore();
+  // svelte-ignore state_referenced_locally
+  onstore?.(store);
+
+  const legend = createLegendState();
+  // svelte-ignore state_referenced_locally
+  if (!basalShown) legend.toggle("basal");
 
   // svelte-ignore state_referenced_locally
-  const initialChartData = transformChartData({
-    maxBasalRate: 0,
-    maxIob: 0,
-    minIob: 0,
-    maxCob: 0,
-    glucoseData,
-    bolusMarkers,
-    carbMarkers,
-    bgCheckMarkers,
-  });
+  const initialChartData = {
+    readAt: 0,
+    ...transformChartData({
+      maxBasalRate: Math.max(0, ...basalSeries.map((point) => point.rate)),
+      maxIob: Math.max(0, ...iobSeries.map((point) => point.value)),
+      minIob: 0,
+      maxCob: Math.max(0, ...cobSeries.map((point) => point.value)),
+      glucoseData,
+      invalidGlucoseData,
+      bolusMarkers,
+      carbMarkers,
+      bgCheckMarkers,
+      basalInjectionMarkers,
+      basalSeries,
+      iobSeries,
+      cobSeries,
+      lastPumpSyncMills,
+      thresholds,
+    }),
+  };
 
   // svelte-ignore state_referenced_locally
   let deferred = $state(initiallyDeferred);
@@ -67,6 +128,8 @@
     {showPredictions}
     {externalPredictionData}
     {glucoseUnits}
+    {legend}
+    {plotSnapshot}
     deferDrawing={deferred}
   />
 </div>

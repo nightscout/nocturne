@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "name": "glucose-freshness-trend",
-  "description": "trend reads the reading's bucket only while the reading is at most 11 minutes old; one second past it is unknown",
+  "description": "trend reads the reading's bucket only while the reading is at most 12 minutes old; one second past it is unknown",
   "rules": [
     {
       "id": "00000000-0000-0000-0000-000000000001",
@@ -30,7 +30,7 @@
       }
     },
     {
-      "at": "2026-03-02T12:11:00Z",
+      "at": "2026-03-02T12:12:00Z",
       "context": {
         "latest_value": 100,
         "trend_bucket": "falling_fast",
@@ -44,7 +44,7 @@
       }
     },
     {
-      "at": "2026-03-02T12:11:01Z",
+      "at": "2026-03-02T12:12:01Z",
       "context": {
         "latest_value": 100,
         "trend_bucket": "falling_fast",

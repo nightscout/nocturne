@@ -1,0 +1,93 @@
+{
+  "schema_version": 1,
+  "name": "long-gap-acknowledged-inside-it",
+  "description": "an acknowledgement made in the gap stands when readings come back within 30 minutes of it, and does not when they take longer",
+  "steps": [
+    {
+      "call": "evaluate",
+      "now": "2026-01-05T12:00:00Z",
+      "rule": {
+        "id": "00000000-0000-0000-0000-000000000000",
+        "condition_type": "threshold",
+        "condition_params": {
+          "schema_version": 2,
+          "operator": "<",
+          "value": 70
+        }
+      },
+      "context": {
+        "latest_value": 60,
+        "latest_timestamp": "2026-01-05T12:00:00Z",
+        "last_reading_at": "2026-01-05T12:00:00Z"
+      }
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T12:25:00Z",
+      "action": {
+        "type": "acknowledge"
+      }
+    },
+    {
+      "call": "evaluate",
+      "now": "2026-01-05T12:50:00Z",
+      "rule": {
+        "id": "00000000-0000-0000-0000-000000000000",
+        "condition_type": "threshold",
+        "condition_params": {
+          "schema_version": 2,
+          "operator": "<",
+          "value": 70
+        }
+      },
+      "context": {
+        "latest_value": 60,
+        "latest_timestamp": "2026-01-05T12:50:00Z",
+        "last_reading_at": "2026-01-05T12:50:00Z"
+      }
+    },
+    {
+      "call": "evaluate",
+      "now": "2026-01-05T13:30:00Z",
+      "rule": {
+        "id": "00000000-0000-0000-0000-000000000000",
+        "condition_type": "threshold",
+        "condition_params": {
+          "schema_version": 2,
+          "operator": "<",
+          "value": 70
+        }
+      },
+      "context": {
+        "latest_value": 60,
+        "latest_timestamp": "2026-01-05T13:30:00Z",
+        "last_reading_at": "2026-01-05T13:30:00Z"
+      }
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T13:55:00Z",
+      "action": {
+        "type": "acknowledge"
+      }
+    },
+    {
+      "call": "evaluate",
+      "now": "2026-01-05T14:26:00Z",
+      "rule": {
+        "id": "00000000-0000-0000-0000-000000000000",
+        "condition_type": "threshold",
+        "condition_params": {
+          "schema_version": 2,
+          "operator": "<",
+          "value": 70
+        }
+      },
+      "context": {
+        "latest_value": 60,
+        "latest_timestamp": "2026-01-05T14:26:00Z",
+        "last_reading_at": "2026-01-05T14:26:00Z"
+      }
+    }
+  ]
+}

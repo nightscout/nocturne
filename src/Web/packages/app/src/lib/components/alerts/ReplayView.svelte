@@ -18,23 +18,16 @@
   import { indexBy } from "#lib/utils/collections.js";
   import { time } from "#lib/utils/formatting.js";
   import type { ChartDataView } from "@nocturne/charts";
-  import GlucoseChartShell from "#lib/components/dashboard/glucose-chart/GlucoseChartShell.svelte";
-  import {
-    GlucoseTrack,
-    BasalTrack,
-    IobCobTrack,
-    ThresholdRules,
-    ChartTooltip,
-  } from "@nocturne/charts";
+  import { alertSpans, isEnd, isSilent } from "./replaySpans";
   import { severityVar } from "./severity";
   import { severityLabel } from "./severityLabel.svelte";
-  import ReplayOverlay from "./ReplayOverlay.svelte";
+  import ReplayChartPlot from "./ReplayChartPlot.svelte";
   import PlaybackStrip from "./PlaybackStrip.svelte";
   import RuleSidebar from "./RuleSidebar.svelte";
-  import { LeafTransitionLog, assignLeafIds } from "./leafEval";
+  import { TruthLog, assignNodeIds } from "./replayTruth";
   import { FactSnapshotLog } from "./factSnapshot";
   import { legendForRules } from "./replaySeries";
-  import { nodeFromApi, ensureCompositeRoot, type ConditionNode } from "./types";
+  import { conditionBody, nodeFromApi, type ConditionNode } from "./types";
 
   interface Props {
     result: AlertReplayResult;
@@ -44,18 +37,23 @@
     editingRuleId?: string;
     /** Stands in for the saved tree of `editingRuleId`, so unsaved rows show in the sidebar. */
     editingTree?: ConditionNode;
-    /** Builds the chart for the replay window; called again when the window changes. */
+    /**
+     * Builds the chart for the replay window; called again when the window changes. Call
+     * `onSettled` once the read finishes, with data or with an error.
+     */
     chartEngine: (options: {
       range: { from: Date; to: Date };
-      onDataReady: () => void;
+      onSettled: () => void;
     }) => ChartDataView;
     onSelectionChange?: (domain: [Date, Date] | null) => void;
     /** Draw glucose and only the series the rules read, rather than every series. */
     seriesFromRules?: boolean;
     /** Every rule starts expanded, with no switch to leave it out. */
     fixedRules?: boolean;
-    /** Makes the chart's time label a link. */
-    onTimeClick?: (time: Date | undefined) => void;
+    /** The rules switched off in the sidebar. The replay has to run again without them. */
+    disabledRuleIds?: Set<string>;
+    /** The address the chart's time label links to. */
+    timeHref?: (time: Date | undefined) => string;
   }
 
   let {
@@ -67,18 +65,19 @@
     onSelectionChange,
     seriesFromRules = false,
     fixedRules = false,
-    onTimeClick,
+    disabledRuleIds = $bindable(new Set()),
+    timeHref,
   }: Props = $props();
 
   // The rule under edit substitutes its in-memory tree so the sidebar reflects
   // the editor rather than the saved version.
   const parsedTrees = $derived(
     rules.flatMap((r) => {
-      const parsed =
-        editingRuleId && r.id === editingRuleId && editingTree
-          ? editingTree
-          : nodeFromApi(r.conditionType, r.conditionParams);
-      return r.id && parsed ? [{ id: r.id, tree: ensureCompositeRoot(parsed) }] : [];
+      const { conditionType, conditionParams } =
+        editingRuleId && r.id === editingRuleId && editingTree ? conditionBody(editingTree) : r;
+      // A copy: nodeFromApi writes into the tree, which can be the editor's own state.
+      const tree = nodeFromApi(conditionType, $state.snapshot(conditionParams));
+      return r.id && tree ? [{ id: r.id, tree }] : [];
     })
   );
   const treeByRule = $derived(
@@ -88,19 +87,18 @@
       (t) => t.tree
     )
   );
-  const leafIdsByRule = $derived(
+  const nodeIdsByRule = $derived(
     indexBy(
       parsedTrees,
       (t) => t.id,
-      (t) => assignLeafIds(t.tree)
+      (t) => assignNodeIds(t.tree)
     )
   );
-  const leafLog = $derived(new LeafTransitionLog(result.leafTransitionsByRule ?? {}));
+  const truthLog = $derived(new TruthLog(result.truthsByRule ?? {}));
   const factLog = $derived(new FactSnapshotLog(result.factTimelines ?? {}));
   const legend = $derived(
     seriesFromRules ? legendForRules(parsedTrees.map((t) => t.tree)) : undefined
   );
-  let disabledRuleIds = $state<Set<string>>(new Set());
 
   const xDomain = $derived.by<[Date, Date] | undefined>(() => {
     if (!result.windowStart || !result.windowEnd) return undefined;
@@ -115,6 +113,8 @@
     switch (ev.kind) {
       case AlertReplayEventKind.AutoResolved:
         return "Resolved";
+      case AlertReplayEventKind.Closed:
+        return "Ended";
       case AlertReplayEventKind.SuppressedByDnd:
         return "DND";
       case AlertReplayEventKind.Superseded:
@@ -209,7 +209,7 @@
 
   // A new window plays from its start once its chart has data, so the playhead
   // never sweeps ahead of the trace. A new result over the same window keeps
-  // the playhead where it is.
+  // the playhead where it is. A failed read stops playback and rewinds: the chart shows its error.
   let readyWindow = $state<string | null>(null);
   $effect(() => {
     if (readyWindow === windowKey && windowKey) {
@@ -235,6 +235,10 @@
   const firedMarkers = $derived(
     currentTimeMs != null ? markers.filter((m) => m.tMs <= currentTimeMs) : []
   );
+
+  const events = $derived(markers.map((m) => m.ev));
+  const reachedSpans = $derived(currentTimeMs != null ? alertSpans(events, currentTimeMs) : []);
+  const windowSpans = $derived(xDomain ? alertSpans(events, xDomain[1].getTime()) : []);
 
   // The list grows as the playhead passes each event. Once it is taller than its space it
   // follows the newest one, so the event that just happened is always in view.
@@ -282,22 +286,24 @@
       <div class="rounded-md border bg-background p-1">
         {#key windowKey}
           {@const key = windowKey}
-          {@const engine = chartEngine({
-            range: { from: xDomain[0], to: xDomain[1] },
-            onDataReady: () => (readyWindow = key),
-          })}
-          <GlucoseChartShell {engine} {legend} heightClass="h-[280px]" {onSelectionChange}>
-            {#snippet tracks()}
-              <BasalTrack />
-              <ThresholdRules />
-              <GlucoseTrack />
-              <IobCobTrack />
-              <ReplayOverlay {firedMarkers} {currentDate} highlightRuleId={editingRuleId} />
-            {/snippet}
-            {#snippet overlays()}
-              <ChartTooltip tooltipExtras={replayTooltipExtras} {onTimeClick} />
-            {/snippet}
-          </GlucoseChartShell>
+          <ReplayChartPlot
+            range={{ from: xDomain[0], to: xDomain[1] }}
+            {chartEngine}
+            heightClass="h-[280px]"
+            onSettled={(failed) => {
+              if (failed) resetPlayback();
+              else readyWindow = key;
+            }}
+            {legend}
+            {onSelectionChange}
+            overlay={{
+              firedMarkers,
+              spans: reachedSpans,
+              currentDate,
+              highlightRuleId: editingRuleId,
+            }}
+            tooltip={{ tooltipExtras: replayTooltipExtras, timeHref }}
+          />
         {/key}
       </div>
 
@@ -314,6 +320,7 @@
           ruleId: m.ev.ruleId ?? undefined,
           kind: m.ev.kind,
         }))}
+        spans={windowSpans}
         windowStartMs={xDomain[0].getTime()}
         windowEndMs={xDomain[1].getTime()}
         onPlayPause={togglePlayback}
@@ -341,10 +348,8 @@
         >
           {#each firedMarkers as m, i (`${m.ev.ruleId ?? "x"}:${m.tMs}:${m.ev.kind ?? ""}:${i}`)}
             {@const dimmed = currentTimeMs != null && m.tMs > currentTimeMs}
-            {@const isResolved = m.ev.kind === AlertReplayEventKind.AutoResolved}
-            {@const isSuppressed =
-              m.ev.kind === AlertReplayEventKind.SuppressedByDnd ||
-              m.ev.kind === AlertReplayEventKind.Superseded}
+            {@const isResolved = isEnd(m.ev.kind)}
+            {@const isSuppressed = isSilent(m.ev.kind)}
             {@const isEditing = !!editingRuleId && m.ev.ruleId === editingRuleId}
             <div
               class="flex items-center gap-3 px-3 py-2 text-sm transition-opacity duration-150 {isEditing
@@ -395,8 +400,8 @@
           {rules}
           {editingRuleId}
           {treeByRule}
-          {leafIdsByRule}
-          {leafLog}
+          {nodeIdsByRule}
+          {truthLog}
           {factLog}
           {currentTimeMs}
           expanded={fixedRules}

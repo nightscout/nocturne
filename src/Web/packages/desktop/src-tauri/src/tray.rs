@@ -9,13 +9,13 @@
 //! ownership is coordinated with the glucose poll via shared state so the two don't fight over the
 //! icon and the normal tile is restored when the last flashing excursion clears.
 
-use crate::glucose_poll::{CurrentBg, MGDL_PER_MMOL};
+use crate::glucose_poll::{past_range_text, CurrentBg, MGDL_PER_MMOL};
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Manager, Runtime};
 
 pub const TRAY_ID: &str = "nocturne-companion";
 pub const MAIN_WINDOW_LABEL: &str = "main";
@@ -92,6 +92,12 @@ fn to_display(sgv_mgdl: f64) -> String {
     }
 }
 
+/// The value as the icon shows it.
+fn shown_value(c: &CurrentBg) -> String {
+    past_range_text(c.outside_sensor_range.as_deref())
+        .map_or_else(|| to_display(c.sgv_mgdl), str::to_string)
+}
+
 /// Shown for a reading whose trend we cannot draw: an unknown trend must not read as a stable one.
 const UNKNOWN_DIRECTION_GLYPH: &str = "?";
 
@@ -100,6 +106,7 @@ const UNKNOWN_DIRECTION_GLYPH: &str = "?";
 /// gets [`UNKNOWN_DIRECTION_GLYPH`].
 fn direction_arrow(direction: Option<&str>) -> &'static str {
     match direction.unwrap_or("") {
+        "TripleUp" => "\u{290A}",
         "DoubleUp" => "\u{2191}\u{2191}",
         "SingleUp" => "\u{2191}",
         "FortyFiveUp" => "\u{2197}",
@@ -107,6 +114,7 @@ fn direction_arrow(direction: Option<&str>) -> &'static str {
         "FortyFiveDown" => "\u{2198}",
         "SingleDown" => "\u{2193}",
         "DoubleDown" => "\u{2193}\u{2193}",
+        "TripleDown" => "\u{290B}",
         "" => "",
         _ => UNKNOWN_DIRECTION_GLYPH,
     }
@@ -137,8 +145,17 @@ fn age_label(mills: i64) -> String {
 fn tooltip_text(current: Option<&CurrentBg>) -> String {
     match current {
         Some(c) => {
-            let mut s = format!("{} {}", to_display(c.sgv_mgdl), TRAY_UNIT);
-            let arrow = direction_arrow(c.direction.as_deref());
+            let past_range = past_range_text(c.outside_sensor_range.as_deref());
+            let mut s = shown_value(c);
+            if past_range.is_none() {
+                s.push(' ');
+                s.push_str(TRAY_UNIT);
+            }
+            // A flat arrow beside LOW or HIGH would say that glucose holds still, which the sensor cannot know.
+            let arrow = match c.direction.as_deref() {
+                Some("Flat") if past_range.is_some() => "",
+                direction => direction_arrow(direction),
+            };
             if !arrow.is_empty() {
                 s.push(' ');
                 s.push_str(arrow);
@@ -335,7 +352,7 @@ pub fn build_tray(app: &AppHandle) -> tauri::Result<()> {
 ///
 /// Caches `current` as the last reading. While a flash is active the flash task owns the icon, so
 /// only the tooltip is refreshed here — the icon is left to the pulse (which re-reads the cache).
-pub fn update_tray(app: &AppHandle, current: Option<&CurrentBg>) {
+pub fn update_tray<R: Runtime>(app: &AppHandle<R>, current: Option<&CurrentBg>) {
     let flashing = match tray_state().lock() {
         Ok(mut state) => {
             state.last_reading = current.cloned();
@@ -360,7 +377,7 @@ pub fn update_tray(app: &AppHandle, current: Option<&CurrentBg>) {
 /// Renders the tile for `current` (`--` when `None`) and sets it as the tray icon. When `attention`
 /// is set, the tile uses the attention fill (the flash "on" frame) instead of the glucose-status
 /// color, keeping the value legible. A render failure leaves the existing icon.
-fn render_icon(app: &AppHandle, current: Option<&CurrentBg>, attention: bool) {
+fn render_icon<R: Runtime>(app: &AppHandle<R>, current: Option<&CurrentBg>, attention: bool) {
     let tray = match app.tray_by_id(TRAY_ID) {
         Some(t) => t,
         None => return,
@@ -373,7 +390,7 @@ fn render_icon(app: &AppHandle, current: Option<&CurrentBg>, attention: bool) {
 }
 
 fn tile(current: Option<&CurrentBg>, attention: bool) -> (String, (u8, u8, u8)) {
-    let text = current.map_or_else(|| "--".to_string(), |c| to_display(c.sgv_mgdl));
+    let text = current.map_or_else(|| "--".to_string(), shown_value);
     let color = if attention {
         COLOR_ATTENTION
     } else {
@@ -469,11 +486,37 @@ pub fn set_tray_flash(app: &AppHandle, excursion_id: &str, on: bool) {
     }
 }
 
-/// Stops every flash at once (all actuations withdrawn — e.g. unlink/relink): clears the flashing
-/// set, retires the pulse task, and restores the normal icon. Idempotent: the generation is bumped
-/// even when nothing is flashing, so a pulse task orphaned by any interleaving is retired rather
-/// than left pulsing forever, and the extra restore repaint of the normal tile is harmless.
-pub fn stop_all_flashes(app: &AppHandle) {
+/// Forgets the reading and stops every flash, for a link that ended or was replaced: `--` on the icon
+/// and `No data` in the tooltip until a poll of the next link.
+pub fn clear<R: Runtime>(app: &AppHandle<R>) {
+    update_tray(app, None);
+    stop_all_flashes(app);
+}
+
+/// Shows `current`, a reading of a link that may have ended while it was fetched, and returns whether
+/// `still_linked` held. The second check catches a link that ended during the paint: the credential is
+/// removed before [`clear`] paints, so one of the two always paints last.
+pub fn show_while_linked(
+    current: Option<&CurrentBg>,
+    still_linked: impl Fn() -> bool,
+    mut paint: impl FnMut(Option<&CurrentBg>),
+) -> bool {
+    if !still_linked() {
+        return false;
+    }
+    paint(current);
+    if still_linked() {
+        return true;
+    }
+    paint(None);
+    false
+}
+
+/// Stops every flash at once (all actuations withdrawn): clears the flashing set, retires the pulse
+/// task, and restores the normal icon. Idempotent: the generation is bumped even when nothing is
+/// flashing, so a pulse task orphaned by any interleaving is retired rather than left pulsing forever,
+/// and the extra restore repaint of the normal tile is harmless.
+pub fn stop_all_flashes<R: Runtime>(app: &AppHandle<R>) {
     let reading = {
         let mut state = match tray_state().lock() {
             Ok(s) => s,
@@ -534,6 +577,8 @@ mod tests {
     fn direction_maps_to_arrow() {
         assert_eq!(direction_arrow(Some("Flat")), "\u{2192}");
         assert_eq!(direction_arrow(Some("SingleUp")), "\u{2191}");
+        assert_eq!(direction_arrow(Some("TripleUp")), "\u{290A}");
+        assert_eq!(direction_arrow(Some("TripleDown")), "\u{290B}");
         assert_eq!(direction_arrow(None), "");
     }
 
@@ -624,12 +669,33 @@ mod tests {
             sgv_mgdl: 100.0,
             delta_mgdl: None,
             direction: Some("FortyFiveUp".to_string()),
+            outside_sensor_range: None,
             mills: 0,
             status: None,
+            stale_after_mills: None,
         };
         let t = tooltip_text(Some(&bg));
         assert!(t.starts_with("5.5 mmol/L"));
         assert!(t.contains('\u{2197}'));
+    }
+
+    fn past(side: &str, direction: &str) -> CurrentBg {
+        CurrentBg {
+            direction: Some(direction.to_string()),
+            outside_sensor_range: Some(side.to_string()),
+            ..reading(401.0)
+        }
+    }
+
+    #[test]
+    fn a_reading_past_the_sensors_range_shows_the_word_without_unit_or_flat_arrow() {
+        assert_eq!(tooltip_text(Some(&past("Above", "Flat"))), "HIGH");
+        assert_eq!(tooltip_text(Some(&past("Below", "Flat"))), "LOW");
+        assert_eq!(
+            tooltip_text(Some(&past("Above", "SingleUp"))),
+            "HIGH \u{2191}"
+        );
+        assert_eq!(tile(Some(&past("Above", "Flat")), false).0, "HIGH");
     }
 
     fn fresh_state() -> TrayState {
@@ -686,6 +752,58 @@ mod tests {
         assert!(s.flashing.is_empty());
     }
 
+    /// The one test that touches the shared state: the others would race it.
+    #[test]
+    fn an_unlink_and_a_new_link_forget_the_reading_and_the_flashes() {
+        let app = tauri::test::mock_app();
+        type Hook = fn(&AppHandle<tauri::test::MockRuntime>);
+        let hooks: [(Hook, Option<f64>); 3] = [
+            (crate::alert_actuation::on_unlink, None),
+            (crate::alert_actuation::on_link, None),
+            (crate::alert_actuation::on_capabilities_changed, Some(120.0)),
+        ];
+        for (hook, kept) in hooks {
+            update_tray(app.handle(), Some(&reading(120.0)));
+            apply_flash_change(&mut tray_state().lock().unwrap(), "a", true);
+
+            hook(app.handle());
+
+            let state = tray_state().lock().unwrap();
+            assert_eq!(state.last_reading.as_ref().map(|c| c.sgv_mgdl), kept);
+            assert!(state.flashing.is_empty());
+        }
+    }
+
+    /// The sgv of each paint, for a link that holds for the first `linked_checks` checks.
+    fn paints(linked_checks: usize) -> (bool, Vec<Option<f64>>) {
+        let checks = std::cell::Cell::new(0);
+        let mut painted = Vec::new();
+        let shown = show_while_linked(
+            Some(&reading(120.0)),
+            || {
+                checks.set(checks.get() + 1);
+                checks.get() <= linked_checks
+            },
+            |c| painted.push(c.map(|c| c.sgv_mgdl)),
+        );
+        (shown, painted)
+    }
+
+    #[test]
+    fn a_reading_that_arrives_after_an_unlink_is_not_painted() {
+        assert_eq!(paints(0), (false, vec![]));
+    }
+
+    #[test]
+    fn an_unlink_during_the_paint_leaves_no_data_last() {
+        assert_eq!(paints(1), (false, vec![Some(120.0), None]));
+    }
+
+    #[test]
+    fn a_linked_companion_paints_the_reading_once() {
+        assert_eq!(paints(usize::MAX), (true, vec![Some(120.0)]));
+    }
+
     // ── flash generation: (set, generation) must change atomically ───────────────────────
 
     fn reading(sgv_mgdl: f64) -> CurrentBg {
@@ -693,8 +811,10 @@ mod tests {
             sgv_mgdl,
             delta_mgdl: None,
             direction: None,
+            outside_sensor_range: None,
             mills: 0,
             status: None,
+            stale_after_mills: None,
         }
     }
 

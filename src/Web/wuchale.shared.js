@@ -1,4 +1,11 @@
 // @ts-check
+
+// locales/ is tracked so the catalogues can be read on GitHub: CI syncs the .po files, a build
+// rewrites the compiled ones. `pnpm install` hides both from `git status` with --skip-worktree
+// (`hide-generated`), so a worktree stays clean enough to remove. If git clears the bits on a branch
+// switch, run it again. Commit a translation change with `pnpm run translations:stage`.
+// locales/package.json is written by hand and never hidden.
+
 import { adapter as svelte, svelteKitDefaultHeuristic } from "@wuchale/svelte"
 import { adapter as js } from 'wuchale/adapter-vanilla'
 import { defineConfig, gemini, pofile } from "wuchale"
@@ -13,7 +20,7 @@ import { DEV_LOCALES_DIR_ENV } from "./packages/app/wuchale.dev.js"
 //
 // Every package's files are listed so one extraction writes the complete shared catalogue.
 // An extraction that saw only one package would obsolete the other's messages.
-const PACKAGES = ['app', 'portal', 'cms']
+const PACKAGES = ['app', 'portal', 'cms', 'ui']
 
 const globs = (patterns) =>
     PACKAGES.flatMap(pkg =>

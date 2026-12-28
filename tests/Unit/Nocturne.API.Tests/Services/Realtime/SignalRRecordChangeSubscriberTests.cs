@@ -33,11 +33,12 @@ public class SignalRRecordChangeSubscriberTests
         WriteOrigin origin,
         IReadOnlyList<TModel>? created = null,
         IReadOnlyList<TModel>? updated = null,
-        IReadOnlyList<TModel>? deleted = null) where TModel : class, IV4Record =>
+        IReadOnlyList<TModel>? deleted = null,
+        IReadOnlyCollection<Guid>? hidden = null) where TModel : class, IV4Record =>
         new SignalRRecordChangeSubscriber(_broadcast.Object).OnChangedAsync(
             new RecordsChanged(
             [
-                new RecordTypeChange(typeof(TModel), origin, created ?? [], updated ?? [], deleted ?? []),
+                new RecordTypeChange(typeof(TModel), origin, created ?? [], updated ?? [], deleted ?? []) { Hidden = hidden ?? [] },
             ]),
             CancellationToken.None);
 
@@ -108,6 +109,32 @@ public class SignalRRecordChangeSubscriberTests
             deleted: [new Bolus { Id = Guid.NewGuid() }]);
 
         _sent.Should().Equal("create", "update", "delete");
+    }
+
+    [Fact]
+    public async Task A_hidden_record_goes_out_once_as_the_delete_of_its_id()
+    {
+        var created = new Bolus { Id = Guid.NewGuid() };
+        var updated = new Bolus { Id = Guid.NewGuid() };
+        var deleted = new Bolus { Id = Guid.NewGuid() };
+        var replaced = Guid.NewGuid();
+        List<Guid> ids = [];
+        _broadcast.Setup(b => b.BroadcastStorageDeleteAsync(RealtimeCategories.Care, It.IsAny<object>()))
+            .Callback<string, object>((_, payload) => ids.Add((Guid)GetProp(payload, "id")!)).Returns(Task.CompletedTask);
+
+        await PublishAsync<Bolus>(
+            WriteOrigin.Live, [created], [updated], [deleted], hidden: [created.Id, updated.Id, deleted.Id, replaced]);
+
+        _sent.Should().BeEmpty("no hidden record is announced as a create or an update");
+        ids.Should().BeEquivalentTo([created.Id, updated.Id, deleted.Id, replaced]);
+    }
+
+    [Fact]
+    public async Task A_change_that_only_hides_a_record_is_sent()
+    {
+        await PublishAsync<Bolus>(WriteOrigin.Live, hidden: [Guid.NewGuid()]);
+
+        _sent.Should().Equal("delete");
     }
 
     [Fact]

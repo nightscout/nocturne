@@ -1,13 +1,15 @@
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.Core.Constants;
 using Nocturne.Infrastructure.Shared.Services;
+using Nocturne.Tests.Shared.Logging;
 
 namespace Nocturne.API.Tests.Services;
 
 public class SecretEncryptionServiceTests
 {
-    private static SecretEncryptionService Service(string? instanceKey)
+    private static SecretEncryptionService Service(string? instanceKey, ILogger<SecretEncryptionService>? logger = null)
     {
         var values = new Dictionary<string, string?>();
         if (instanceKey is not null)
@@ -15,7 +17,7 @@ public class SecretEncryptionServiceTests
 
         return new SecretEncryptionService(
             new ConfigurationBuilder().AddInMemoryCollection(values).Build(),
-            NullLogger<SecretEncryptionService>.Instance);
+            logger ?? NullLogger<SecretEncryptionService>.Instance);
     }
 
     [Fact]
@@ -79,5 +81,37 @@ public class SecretEncryptionServiceTests
         service.TryDecrypt(Convert.ToBase64String(new byte[4]), out _).Should().BeFalse();
         Service(null).TryDecrypt(ciphertext, out var unconfigured).Should().BeFalse();
         unconfigured.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData("another-key")]
+    [InlineData(null)]
+    public void DecryptSecrets_GivesEmptyAndOneWarningForEachEntryItCannotDecrypt(string? instanceKey)
+    {
+        var log = new ListLogger<SecretEncryptionService>();
+        var service = Service(instanceKey, log);
+        log.Entries.Clear();
+        log.Properties.Clear();
+
+        var decrypted = service.DecryptSecrets(new Dictionary<string, string>
+        {
+            ["password"] = Service("test-instance-key").Encrypt("p"),
+            ["unset"] = "",
+        });
+
+        decrypted.Should().BeEquivalentTo(new Dictionary<string, string> { ["password"] = "", ["unset"] = "" });
+        log.WarningEvents.Should().ContainSingle().Which.Properties["Key"].Should().Be("password");
+    }
+
+    [Fact]
+    public void DecryptSecrets_GivesThePlaintextOfEachEntryWithoutAWarning()
+    {
+        var log = new ListLogger<SecretEncryptionService>();
+        var service = Service("test-instance-key", log);
+
+        var decrypted = service.DecryptSecrets(new Dictionary<string, string> { ["password"] = service.Encrypt("p"), ["unset"] = "" });
+
+        decrypted.Should().BeEquivalentTo(new Dictionary<string, string> { ["password"] = "p", ["unset"] = "" });
+        log.Warnings.Should().BeEmpty();
     }
 }

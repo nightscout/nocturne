@@ -3,7 +3,7 @@ import { basename, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { sourceFiles } from "../test-utils/source-files";
-import { ONBOARDING_CORE_GATE, sequences } from "./sequences";
+import { GLUCOSE_READ_GATE, ONBOARDING_CORE_GATE, sequences } from "./sequences";
 
 const SRC = fileURLToPath(new URL("../..", import.meta.url));
 
@@ -151,13 +151,15 @@ describe("coach mark sequences", () => {
     }
   });
 
-  it("gates a tour on the onboarding core, never on a sequence", () => {
+  it("gates a tour on what the layout sets, never on a sequence", () => {
+    const gates = [ONBOARDING_CORE_GATE, GLUCOSE_READ_GATE];
     for (const [name, seq] of Object.entries(sequences)) {
-      if (seq.prerequisite !== undefined) expect(seq.prerequisite, name).toBe(ONBOARDING_CORE_GATE);
+      if (seq.prerequisite !== undefined) expect(gates, name).toContain(seq.prerequisite);
     }
     expect(sequences["quick-tour"].prerequisite).toBe(ONBOARDING_CORE_GATE);
     expect(sequences["feature-intro"].prerequisite).toBe(ONBOARDING_CORE_GATE);
-    expect(sequences).not.toHaveProperty(ONBOARDING_CORE_GATE);
+    expect(sequences["share-tour"].prerequisite).toBe(GLUCOSE_READ_GATE);
+    for (const gate of gates) expect(sequences).not.toHaveProperty(gate);
   });
 
   it("names steps within their own sequence", () => {

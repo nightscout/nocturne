@@ -1,4 +1,5 @@
 using Nocturne.Core.Contracts.Repositories;
+using Nocturne.Infrastructure.Data;
 
 namespace Nocturne.API.Services.V4;
 
@@ -7,6 +8,7 @@ namespace Nocturne.API.Services.V4;
 /// <see cref="OverlappingPumpSuspension"/>, stored before the folds kept late data from overlapping a
 /// suspension, on.
 /// </summary>
+[WriteBackEffect(WriteBackEffect.TouchesNoSentRow, "Rebuilds the pump suspensions from the first one that overlaps another, as new rows with new ids (PumpModeSpanRefold): only PumpMode spans, a category neither a treatment nor an activity is stored as (StateSpanCategories.TreatmentSpans, ActivityStateSpanMapper.ActivityCategories), so write-back sends none of them.")]
 internal sealed class RefoldOverlappingPumpSuspensionsJob(
     ILogger<RefoldOverlappingPumpSuspensionsJob> logger, int inputsPerRun = PumpModeSpanRefold.InputsPerRun)
     : PumpSuspensionRefoldJob(logger, inputsPerRun)

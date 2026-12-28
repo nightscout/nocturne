@@ -8,6 +8,7 @@ using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
+using Nocturne.Tests.Shared.Logging;
 
 namespace Nocturne.API.Tests.Services.V4;
 
@@ -27,7 +28,7 @@ public class RefoldCareLinkPumpClockSpansJobTests
     private readonly Mock<IStateSpanRepository> _store = new();
     private readonly Mock<IDeviceStatusService> _statuses = new();
     private readonly Mock<ITreatmentService> _treatments = new();
-    private readonly Mock<ILogger<RefoldCareLinkPumpClockSpansJob>> _logger = new();
+    private readonly ListLogger<RefoldCareLinkPumpClockSpansJob> _written = new();
     private readonly List<string> _calls = [];
     private DateTime? _windowFrom;
 
@@ -50,16 +51,17 @@ public class RefoldCareLinkPumpClockSpansJobTests
             .Callback((IReadOnlyDictionary<string, DateTime> opened, WriteOrigin _, PumpFoldSpans spans, CancellationToken _) =>
                 _calls.Add($"carry {string.Join(",", opened.Keys.Order(StringComparer.Ordinal))} {spans}"))
             .ReturnsAsync(0);
+        _store.Setup(s => s.CarryPumpModeSpansFromAsync(It.IsAny<DateTime>(), It.IsAny<WriteOrigin>(), It.IsAny<PumpFoldSpans>(), It.IsAny<CancellationToken>()))
+            .Callback((DateTime from, WriteOrigin _, PumpFoldSpans spans, CancellationToken _) => _calls.Add($"carry from {from:HH:mm} {spans}"))
+            .ReturnsAsync(0);
         _store.Setup(s => s.KeepPumpModeSpanEndsAsync(It.IsAny<DateTime>(), It.IsAny<WriteOrigin>(), It.IsAny<PumpFoldSpans>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
             .Callback((DateTime from, WriteOrigin _, PumpFoldSpans spans, bool moved, CancellationToken _) =>
                 _calls.Add($"ends {from:HH:mm} {spans}{(moved ? " moved" : "")}"))
             .ReturnsAsync(0);
-        _statuses.Setup(d => d.ReplayPumpModesAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((IReadOnlyCollection<Guid> ids, WriteOrigin _, CancellationToken _) =>
-            {
-                _calls.Add("statuses");
-                return new Dictionary<string, DateTime>();
-            });
+        _statuses.Setup(d => d.ReplayPumpModesAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<WriteOrigin>(), true, It.IsAny<PumpFoldSpans?>(), It.IsAny<CancellationToken>()))
+            .Callback((IReadOnlyCollection<Guid> _, WriteOrigin _, bool _, PumpFoldSpans? rebuilt, CancellationToken _) =>
+                _calls.Add($"statuses {rebuilt}"))
+            .ReturnsAsync(new HashSet<string>());
         _statuses.Setup(d => d.GetPumpSuspensionInputsAsync(It.IsAny<DateTime>(), It.IsAny<DateTime?>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
         _treatments.Setup(d => d.GetPumpSuspensionInputsAsync(It.IsAny<DateTime>(), It.IsAny<DateTime?>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
@@ -85,11 +87,7 @@ public class RefoldCareLinkPumpClockSpansJobTests
             JobOutcome.Resume(null, new DateTimeOffset(Now) + PumpModeSpanRefold.PendingRecheck));
 
         _calls.Should().BeEmpty();
-        _logger.Verify(
-            l => l.Log(
-                LogLevel.Warning, It.IsAny<EventId>(), It.IsAny<It.IsAnyType>(), It.IsAny<Exception?>(),
-                It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
-            Times.Once);
+        _written.Warnings.Should().ContainSingle();
     }
 
     /// <summary>
@@ -157,27 +155,40 @@ public class RefoldCareLinkPumpClockSpansJobTests
     }
 
     [Fact]
-    public async Task A_correction_run_pages_the_clocks_by_row_id_and_resumes_after_the_last_read()
+    public async Task A_correction_run_pages_the_clocks_by_date_and_resumes_after_the_last_read()
     {
-        var after = Guid.CreateVersion7();
-        var last = Guid.CreateVersion7();
+        var after = (First, Guid.CreateVersion7());
+        var last = (First.AddMinutes(15), Guid.CreateVersion7());
         Corrects(after, last);
 
-        var outcome = await RunAsync(new JobCursor(Id: after, Page: FromMinute), clocksPerRun: 3);
+        var outcome = await RunAsync(Correcting(after), clocksPerRun: 3);
 
-        outcome.Should().Be(JobOutcome.Resume(new JobCursor(Id: last, Page: FromMinute), Now));
+        outcome.Should().Be(JobOutcome.Resume(Correcting(last), Now));
         _statuses.Verify(s => s.CorrectCareLinkClocksAsync(after, 3, It.IsAny<CancellationToken>()));
         _calls.Should().BeEmpty("the spans are rebuilt once every clock is corrected");
+        _written.Messages.Should().Equal($"Corrected 2 CareLink pump clock(s) for tenant {Tenant.TenantId}");
+    }
+
+    /// <summary>The second is what a run of an older version left, which walked by row id.</summary>
+    [Theory]
+    [InlineData("00000000-0000-0000-0000-000000000000")]
+    [InlineData("0194c000-0000-7000-8000-000000000001")]
+    public async Task A_cursor_with_no_date_corrects_from_the_first_snapshot(string id)
+    {
+        Corrects(null, null);
+
+        (await RunAsync(new JobCursor(Id: Guid.Parse(id), Page: FromMinute)))
+            .Should().Be(JobOutcome.Resume(new JobCursor(Page: FromMinute), Now));
+        _statuses.Verify(s => s.CorrectCareLinkClocksAsync(null, It.IsAny<int>(), It.IsAny<CancellationToken>()));
     }
 
     [Fact]
     public async Task The_last_correction_page_leaves_the_window_to_be_reset()
     {
-        var after = Guid.CreateVersion7();
+        var after = (First, Guid.CreateVersion7());
         Corrects(after, null);
 
-        (await RunAsync(new JobCursor(Id: after, Page: FromMinute)))
-            .Should().Be(JobOutcome.Resume(new JobCursor(Page: FromMinute), Now));
+        (await RunAsync(Correcting(after))).Should().Be(JobOutcome.Resume(new JobCursor(Page: FromMinute), Now));
     }
 
     [Fact]
@@ -207,8 +218,9 @@ public class RefoldCareLinkPumpClockSpansJobTests
         var keys = string.Join(",", new[] { PumpSuspensionSpanKeys.OfStatus(record.Id), PumpModeSpanKeys.Of(record.Id) }
             .Order(StringComparer.Ordinal));
         _calls.Should().Equal(
-            "statuses",
+            $"statuses {PumpFoldSpans.SuspensionsAndLoopModes}",
             $"carry {keys} {PumpFoldSpans.SuspensionsAndLoopModes}",
+            $"carry from 09:00 {PumpFoldSpans.SuspensionsAndLoopModes}",
             $"ends 09:00 {PumpFoldSpans.SuspensionsAndLoopModes} moved");
     }
 
@@ -231,7 +243,10 @@ public class RefoldCareLinkPumpClockSpansJobTests
         _ledger.Setup(l => l.IsPendingAsync(RefoldCutShortPumpModeSpansJob.JobName, Tenant.TenantId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(pending);
 
-    private void Corrects(Guid after, Guid? last) =>
+    private static JobCursor Correcting((DateTime At, Guid Id) after) =>
+        new(At: new DateTimeOffset(after.At), Id: after.Id, Page: FromMinute);
+
+    private void Corrects((DateTime, Guid)? after, (DateTime, Guid)? last) =>
         _statuses.Setup(s => s.CorrectCareLinkClocksAsync(after, It.IsAny<int>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((last, 2));
 
@@ -248,7 +263,7 @@ public class RefoldCareLinkPumpClockSpansJobTests
             .AddSingleton(_statuses.Object)
             .AddSingleton(_treatments.Object)
             .BuildServiceProvider();
-        return await new RefoldCareLinkPumpClockSpansJob(_logger.Object, clocksPerRun: clocksPerRun)
+        return await new RefoldCareLinkPumpClockSpansJob(_written, clocksPerRun: clocksPerRun)
             .RunAsync(new JobRun(Tenant, cursor, attempts, provider, new DateTimeOffset(Now)), CancellationToken.None);
     }
 }

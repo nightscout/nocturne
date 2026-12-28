@@ -3,6 +3,7 @@ import { page } from "vitest/browser";
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { error } from "@sveltejs/kit";
 import { page as pageState } from "$app/state";
+import { SensorRangeSide } from "#lib/api/index.js";
 import { remoteCommand, remoteQuery, updatedBy } from "#lib/test-stubs/remote-resource.js";
 
 const { toastError } = vi.hoisted(() => ({ toastError: vi.fn() }));
@@ -23,7 +24,7 @@ const suggestion = {
 
 // No entries, so the page skips the glucose chart and renders just the stats and
 // the review actions this test is about.
-const detail = { suggestion, entries: [] };
+const detail = () => ({ suggestion: suggestions[0], entries: [] });
 const otherSuggestion = {
   ...suggestion,
   id: "33333333-3333-3333-3333-333333333333",
@@ -38,7 +39,7 @@ let reviewImpl: (arg: unknown) => Promise<unknown>;
 
 vi.mock("#lib/api/generated/compressionLows.generated.remote.js", () => ({
   getSuggestions: () => suggestionsQuery,
-  getSuggestion: () => remoteQuery(() => detail),
+  getSuggestion: () => remoteQuery(() => detail()),
   reviewSuggestions: remoteCommand((arg) => reviewImpl(arg)),
   triggerDetection: remoteCommand(() => ({})),
 }));
@@ -49,9 +50,10 @@ import { reviewSuggestions } from "#lib/api/generated/compressionLows.generated.
 import CompressionLowsPage from "./+page.svelte";
 
 const detailLoaded = () => page.getByText("Recovery (min)");
-const acceptButton = () => page.getByRole("button", { name: "Accept" });
+const acceptButton = () => page.getByRole("button", { name: "Accept", exact: true });
 const dismissButton = () => page.getByRole("button", { name: "Dismiss" });
 const deleteButton = () => page.getByRole("button", { name: "Delete" });
+const acceptEffect = () => page.getByText(/statistics do not use the readings/);
 
 describe("compression-lows page", () => {
   beforeEach(() => {
@@ -64,7 +66,7 @@ describe("compression-lows page", () => {
   it("hides the review controls from a member without glucose.readwrite", async () => {
     pageState.data = { effectivePermissions: ["glucose.read"] };
 
-    render(CompressionLowsPage, {});
+    await render(CompressionLowsPage, {});
 
     // Anchor on the detail card first: it loads asynchronously, so an absence
     // assertion would otherwise pass before the actions could ever render.
@@ -72,12 +74,13 @@ describe("compression-lows page", () => {
     await expect.element(acceptButton()).not.toBeInTheDocument();
     await expect.element(dismissButton()).not.toBeInTheDocument();
     await expect.element(deleteButton()).not.toBeInTheDocument();
+    await expect.element(acceptEffect()).not.toBeInTheDocument();
   });
 
   it("shows the review controls to a member holding glucose.readwrite", async () => {
     pageState.data = { effectivePermissions: ["glucose.readwrite"] };
 
-    render(CompressionLowsPage, {});
+    await render(CompressionLowsPage, {});
 
     await expect.element(detailLoaded()).toBeVisible();
     await expect.element(acceptButton()).toBeVisible();
@@ -85,11 +88,46 @@ describe("compression-lows page", () => {
     await expect.element(deleteButton()).toBeVisible();
   });
 
+  it("says what accepting does to statistics before a pending one is accepted", async () => {
+    pageState.data = { effectivePermissions: ["glucose.readwrite"] };
+
+    await render(CompressionLowsPage, {});
+
+    await expect.element(acceptButton()).toBeVisible();
+    await expect.element(acceptEffect()).toBeVisible();
+  });
+
+  it("does not say it on a reviewed one, which has no accept", async () => {
+    pageState.data = { effectivePermissions: ["glucose.readwrite"] };
+    suggestions = [{ ...suggestion, status: "Accepted" }];
+
+    await render(CompressionLowsPage, {});
+
+    await expect.element(deleteButton()).toBeVisible();
+    await expect.element(acceptButton()).not.toBeInTheDocument();
+    await expect.element(acceptEffect()).not.toBeInTheDocument();
+  });
+
+  it("says it beside Accept all, also when the open one is reviewed", async () => {
+    pageState.data = { effectivePermissions: ["glucose.readwrite"] };
+    suggestions = [{ ...suggestion, status: "Accepted" }, otherSuggestion];
+
+    await render(CompressionLowsPage, {});
+    await page.getByRole("button", { name: /Pending review/ }).click();
+    await page
+      .getByRole("button", { name: /Accepted/ })
+      .last()
+      .click({ modifiers: ["Shift"] });
+
+    await expect.element(page.getByRole("button", { name: "Accept all" })).toBeVisible();
+    await expect.element(acceptEffect()).toBeVisible();
+  });
+
   it("surfaces a refused accept instead of discarding it", async () => {
     pageState.data = { effectivePermissions: ["glucose.readwrite"] };
     reviewImpl = async () => error(403, "Forbidden");
 
-    render(CompressionLowsPage, {});
+    await render(CompressionLowsPage, {});
 
     await expect.element(acceptButton()).toBeVisible();
     await acceptButton().click();
@@ -106,7 +144,7 @@ describe("compression-lows page", () => {
     let answer!: () => void;
     reviewImpl = () => new Promise<void>((resolve) => (answer = resolve));
 
-    render(CompressionLowsPage, {});
+    await render(CompressionLowsPage, {});
     await expect.element(deleteButton()).toBeVisible();
     await deleteButton().click();
 
@@ -122,7 +160,7 @@ describe("compression-lows page", () => {
     pageState.data = { effectivePermissions: ["glucose.readwrite"] };
     reviewImpl = async () => error(403, "Forbidden");
 
-    render(CompressionLowsPage, {});
+    await render(CompressionLowsPage, {});
     await expect.element(deleteButton()).toBeVisible();
     await deleteButton().click();
 
@@ -139,7 +177,7 @@ describe("compression-lows page", () => {
     const sent = vi.fn(() => Promise.resolve());
     reviewImpl = sent;
 
-    render(CompressionLowsPage, {});
+    await render(CompressionLowsPage, {});
     const rows = page.getByRole("button", { name: /Pending review/ });
     await rows.first().click();
     await rows.last().click({ modifiers: ["Shift"] });
@@ -155,7 +193,7 @@ describe("compression-lows page", () => {
   it("labels each suggestion with the band the API served", async () => {
     suggestionsQuery.set([suggestion, otherSuggestion]);
 
-    render(CompressionLowsPage, {});
+    await render(CompressionLowsPage, {});
 
     const rows = page.getByRole("button", { name: /Pending review/ });
     const high = rows.first().getByText("High", { exact: true });
@@ -169,7 +207,7 @@ describe("compression-lows page", () => {
   it("takes the label from the served band, not from the score", async () => {
     suggestionsQuery.set([{ ...suggestion, confidence: 0.1, confidenceBand: "High" }]);
 
-    render(CompressionLowsPage, {});
+    await render(CompressionLowsPage, {});
 
     await expect
       .element(
@@ -177,4 +215,26 @@ describe("compression-lows page", () => {
       )
       .toBeVisible();
   });
+
+  it.each([
+    [SensorRangeSide.Below, "LOW", "≈3"],
+    [undefined, "52", "3"],
+  ])(
+    "reads a lowest value with the side %s as %s, with a drop rate of %s",
+    async (lowestOutsideSensorRange, lowest, dropRate) => {
+      const low = { ...suggestion, lowestOutsideSensorRange };
+      suggestions = [low];
+      suggestionsQuery.set([low]);
+
+      const { container } = await render(CompressionLowsPage, {});
+
+      await expect.element(detailLoaded()).toBeVisible();
+      await expect.element(page.getByRole("definition").getByText(lowest)).toBeVisible();
+      await expect
+        .element(page.getByRole("definition").getByText(dropRate, { exact: true }))
+        .toBeVisible();
+      const printed = [...container.querySelectorAll("td")].map((c) => c.textContent?.trim());
+      expect(printed).toEqual(expect.arrayContaining([lowest, dropRate]));
+    }
+  );
 });

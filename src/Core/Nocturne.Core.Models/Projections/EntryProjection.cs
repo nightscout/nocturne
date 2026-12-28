@@ -21,7 +21,6 @@ public static class EntryProjection
         entry.Mgdl = sg.Mgdl;
         entry.Sgv = sg.Mgdl;
         entry.Mmol = sg.Mmol;
-        entry.Direction = sg.Direction?.ToWireString();
         entry.Trend = sg.Trend.HasValue ? (int)sg.Trend.Value : null;
         entry.TrendRate = sg.TrendRate;
         entry.Noise = sg.Noise;
@@ -81,6 +80,7 @@ public static class EntryProjection
         var entry = new Entry
         {
             Id = ServedId(id, legacyId),
+            RecordId = id,
             Mills = mills,
             DateString = IsoTimestamp.Format(timestamp),
             Device = device,

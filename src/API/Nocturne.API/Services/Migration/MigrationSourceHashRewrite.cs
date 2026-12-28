@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore.Storage;
 using Nocturne.API.Authorization;
 using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Services;
 
 namespace Nocturne.API.Services.Migration;
@@ -22,6 +23,7 @@ namespace Nocturne.API.Services.Migration;
 /// LEVEL SECURITY requires. A keyed value carries <see cref="HashUtils.HmacSha256Prefix"/> and is left
 /// alone, so a later run writes nothing.
 /// </remarks>
+[WriteBackEffect(WriteBackEffect.TouchesNoSentRow, "Writes only source_identifier and nightscout_api_secret_hash of migration_sources, which write-back never sends. The guard reads the file of the import job, whose key derivation the pass calls, as written, hence the declaration.")]
 internal static class MigrationSourceHashRewrite
 {
     /// <summary>What a run did, for its summary line.</summary>

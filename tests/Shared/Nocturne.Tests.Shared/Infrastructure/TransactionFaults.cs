@@ -1,3 +1,4 @@
+using System.Data;
 using System.Data.Common;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -27,14 +28,16 @@ public sealed class RetryOnTransientFault(ExecutionStrategyDependencies dependen
 }
 
 /// <summary>
-/// Fails the first save or commit once, then lets every later one through. For an
-/// <see cref="TransactionFault.AfterCommit"/> fault, <paramref name="beforeFault"/> runs between the commit and the
-/// thrown fault: a writer that lands before the lost commit is verified.
+/// Fails one save or commit of the kind <paramref name="fault"/> names, then lets every later one through. The
+/// first <paramref name="passing"/> events of that kind go through and the next one fails; events of the other
+/// kinds are not counted, so a commit fault ignores saves. For an <see cref="TransactionFault.AfterCommit"/>
+/// fault, <paramref name="beforeFault"/> runs between the commit and the thrown fault: a writer that lands before
+/// the lost commit is verified.
 /// </summary>
-public sealed class FirstTransactionFault(TransactionFault fault, Func<Task>? beforeFault = null)
+public sealed class FirstTransactionFault(TransactionFault fault, Func<Task>? beforeFault = null, int passing = 0)
     : IDbTransactionInterceptor, ISaveChangesInterceptor
 {
-    private int _remaining = 1;
+    private int _remaining = 1 + passing;
 
     /// <summary>Whether the fault has been thrown.</summary>
     public bool Fired => Volatile.Read(ref _remaining) <= 0;
@@ -61,8 +64,28 @@ public sealed class FirstTransactionFault(TransactionFault fault, Func<Task>? be
     }
 }
 
+/// <summary>The isolation level each transaction was started with, in order.</summary>
+public sealed class RecordedIsolationLevels : DbTransactionInterceptor
+{
+    public List<IsolationLevel> Started { get; } = [];
+
+    public override ValueTask<InterceptionResult<DbTransaction>> TransactionStartingAsync(
+        DbConnection connection,
+        TransactionStartingEventData eventData,
+        InterceptionResult<DbTransaction> result,
+        CancellationToken cancellationToken = default)
+    {
+        Started.Add(eventData.IsolationLevel);
+        return base.TransactionStartingAsync(connection, eventData, result, cancellationToken);
+    }
+}
+
 public static class TransactionFaultOptions
 {
+    /// <summary>Lets one commit land and then throws <see cref="IOException"/>, which no strategy retries.</summary>
+    public static FirstTransactionFault LandedCommitThrows() =>
+        new(TransactionFault.AfterCommit, () => throw new IOException("The connection was lost after the commit."));
+
     /// <summary>
     /// SQLite options on <paramref name="connection"/> whose execution strategy retries
     /// <paramref name="fault"/>, fired once across every context built from them, with

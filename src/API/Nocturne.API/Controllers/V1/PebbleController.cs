@@ -13,7 +13,6 @@ using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Configuration;
-using Nocturne.Core.Models.Queries;
 using Nocturne.Core.Models.V4;
 using Nocturne.Core.Contracts.Entries;
 using Nocturne.Infrastructure.Data;
@@ -51,11 +50,18 @@ public class PebbleController : ControllerBase
     /// How far back the battery is read: the day of device statuses Nightscout loads.
     /// </summary>
     private static readonly TimeSpan UploaderWindow = TimeSpan.FromDays(1);
+    private static readonly TimeSpan CalibrationWindow = TimeSpan.FromDays(2);
 
     /// <summary>
     /// Largest <c>count</c> honoured: 24 hours of readings at 5 minute intervals.
     /// </summary>
     public const int MaxCount = 288;
+
+    /// <summary>
+    /// Fewest readings read for the delta: those of the 17.5 minutes before the newest that
+    /// <see cref="DirectionService.BuildBuckets"/> covers, at up to three readings a minute.
+    /// </summary>
+    private const int DeltaReadings = 60;
 
     /// <summary>
     /// Initializes a new instance of <see cref="PebbleController"/>.
@@ -91,7 +97,7 @@ public class PebbleController : ControllerBase
     /// Returns current glucose, trend, delta, battery, IOB, and COB information
     /// </summary>
     /// <param name="units">Units for glucose display (mg/dl or mmol); the tenant's display units when omitted</param>
-    /// <param name="count">Number of glucose readings to return (default: 1, at most <see cref="MaxCount"/>)</param>
+    /// <param name="count">Number of glucose readings to return (default: 1, at most <see cref="MaxCount"/>): the whole number the text starts with</param>
     /// <param name="cancellationToken">Cancellation token</param>
     /// <returns>Pebble-formatted response with bgs, cals, and status</returns>
     [HttpGet("pebble")]
@@ -101,25 +107,41 @@ public class PebbleController : ControllerBase
     [RequireScope(Scope.GlucoseRead)]
     public async Task<ActionResult<PebbleResponse>> GetPebbleData(
         [FromQuery] string? units = null,
-        [FromQuery] int count = 1,
+        [FromQuery] string? count = null,
         CancellationToken cancellationToken = default
     )
     {
+        var readings = ParseCount(count);
+
         _logger.LogDebug(
             "Pebble endpoint requested with units: {Units}, count: {Count} from {RemoteIpAddress}",
             units,
-            count,
+            readings,
             HttpContext?.GetClientAddress() ?? "unknown"
         );
 
         try
         {
             var useMmol = await ResolveUseMmolAsync(units, cancellationToken);
-            count = Math.Clamp(count, 1, MaxCount);
 
             // Fetch required data in parallel
-            var entriesTask = _entryService.GetEntriesAsync(type: "sgv", count: count + 1, skip: 0, cancellationToken);
-            var calsTask = _entryService.GetEntriesAsync(type: "cal", count: count, skip: 0, cancellationToken);
+            // NIGHTSCOUT-COMPAT: Nightscout 15.0.9 serves the newest sgvs and cals with no upper bound; one dated
+            // hours ahead is left out here so it is not the current one.
+            var latestCredible = DeviceClockSkew.LatestCredible(_time.GetUtcNow().UtcDateTime).ToMills();
+            var entriesTask = _entryService.QueryEntriesAsync(
+                new EntryQuery { Type = "sgv", Count = Math.Max(readings, DeltaReadings), ToMills = latestCredible },
+                cancellationToken);
+            // NIGHTSCOUT-COMPAT: a calibration in the window Nightscout loads turns on cals and the raw counts, where
+            // Nightscout also asks for rawbg in the site's ENABLE list.
+            var calsTask = _entryService.QueryEntriesAsync(
+                new EntryQuery
+                {
+                    Type = "cal",
+                    Count = readings,
+                    FromMills = (_time.GetUtcNow() - CalibrationWindow).ToUnixTimeMilliseconds(),
+                    ToMills = latestCredible,
+                },
+                cancellationToken);
             var iobCobTask = ReadIobCobAsync(cancellationToken);
             var batteryTask = ReadBatteryAsync(cancellationToken);
 
@@ -135,16 +157,25 @@ public class PebbleController : ControllerBase
 
             // Build bgs array
             var bgs = new List<PebbleBg>();
-            for (int i = 0; i < Math.Min(count, entries.Length); i++)
+            for (int i = 0; i < Math.Min(readings, entries.Length); i++)
             {
                 var entry = entries[i];
                 var bg = new PebbleBg
                 {
                     Sgv = FormatGlucose(entry.GlucoseMgdl(), useMmol),
-                    Trend = entry.Trend ?? DirectionExtensions.ParseToTrendNumber(entry.Direction),
-                    Direction = entry.Direction ?? "NONE",
+                    // Nightscout's pebble.js has no number for a triple arrow.
+                    Trend = entry.DirectionEnum is Direction.TripleUp or Direction.TripleDown
+                        ? (int)GlucoseTrend.NotComputable
+                        : entry.Trend ?? (int)GlucoseTrend.NotComputable,
+                    Direction = entry.Direction,
                     Datetime = entry.Mills
                 };
+                if (cals.Length > 0)
+                {
+                    bg.Filtered = entry.Filtered;
+                    bg.Unfiltered = entry.Unfiltered;
+                    bg.Noise = entry.Noise;
+                }
 
                 // Add extra data to first entry (legacy compatibility)
                 if (i == 0)
@@ -157,6 +188,7 @@ public class PebbleController : ControllerBase
 
                     bg.Battery = battery;
                     // NIGHTSCOUT-COMPAT: an unknown IOB is left out; see <see cref="IobResult.Iob"/>. An unknown COB (no carb ratio or no carbs/hr) is left out where Nightscout sends 0.
+                    // With no treatments loaded and no device IOB, Nightscout sends the number 0; here it is the text "0".
                     bg.Iob = iobCob?.Iob.Display;
                     bg.Cob = iobCob?.Cob?.Display;
 
@@ -216,8 +248,8 @@ public class PebbleController : ControllerBase
     {
         try
         {
-            return await _iobCobReader.ReadTotalAsync(
-                _time.GetUtcNow().ToUnixTimeMilliseconds(), live: true, cancellationToken);
+            return await _iobCobReader.ReadFreshTotalAsync(
+                _time.GetUtcNow().ToUnixTimeMilliseconds(), cancellationToken);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -245,7 +277,7 @@ public class PebbleController : ControllerBase
     {
         try
         {
-            var newest = await _uploaderSnapshots.GetLatestWithUploaderBlockAsync(
+            var newest = await _uploaderSnapshots.GetLatestWithUploaderAsync(
                 _time.GetUtcNow().UtcDateTime - UploaderWindow, cancellationToken
             );
             return newest?.Battery is > 0 and var battery
@@ -257,6 +289,27 @@ public class PebbleController : ControllerBase
             _logger.LogWarning(ex, "Pebble battery unavailable");
             return null;
         }
+    }
+
+    /// <summary>The whole number <paramref name="count"/> starts with, from 1 to <see cref="MaxCount"/>; 1 when it has none.</summary>
+    /// <remarks>
+    /// NIGHTSCOUT-COMPAT: a negative count is 1. Nightscout 15.0.9 passes it to <c>slice</c>, which serves
+    /// every reading but that many of the oldest.
+    /// </remarks>
+    private static int ParseCount(string? count)
+    {
+        var text = (count ?? "").AsSpan().TrimStart();
+        if (text is ['+', ..])
+            text = text[1..];
+
+        var end = text.IndexOfAnyExceptInRange('0', '9');
+        var digits = end < 0 ? text : text[..end];
+        if (digits.Length == 0)
+            return 1;
+
+        return int.TryParse(digits, NumberStyles.None, CultureInfo.InvariantCulture, out var parsed)
+            ? Math.Clamp(parsed, 1, MaxCount)
+            : MaxCount;
     }
 
     private async Task<bool> ResolveUseMmolAsync(string? units, CancellationToken cancellationToken)
@@ -273,7 +326,9 @@ public class PebbleController : ControllerBase
         {
             return LegacyMmol.FormatMgdl(mgdl);
         }
-        return mgdl.ToString("F0", CultureInfo.InvariantCulture);
+        // NIGHTSCOUT-COMPAT: Nightscout writes the reading as it was sent. One a connector converted from mmol/L is
+        // stored with every decimal of the product, which no watch face has room for.
+        return ScaledRounding.Round(mgdl, 1, MidpointRounding.AwayFromZero).ToString(CultureInfo.InvariantCulture);
     }
 }
 
@@ -293,7 +348,7 @@ public class PebbleResponse
     public List<PebbleBg> Bgs { get; set; } = new();
 
     /// <summary>
-    /// Calibration readings array
+    /// Calibration readings array, of the last two days
     /// </summary>
     public List<PebbleCal> Cals { get; set; } = new();
 }
@@ -325,9 +380,10 @@ public class PebbleBg
     public int Trend { get; set; }
 
     /// <summary>
-    /// Direction string (Flat, SingleUp, etc.)
+    /// Direction as it was uploaded (Flat, SingleUp, etc.); left out for a reading without one
     /// </summary>
-    public string Direction { get; set; } = "";
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Direction { get; set; }
 
     /// <summary>
     /// Timestamp in milliseconds since epoch
@@ -335,9 +391,29 @@ public class PebbleBg
     public long Datetime { get; set; }
 
     /// <summary>
-    /// Delta from <see cref="DirectionService.CalculateDelta"/>; a JSON number in mg/dL and a
-    /// one decimal string in mmol
+    /// Filtered raw sensor count. Like <see cref="Unfiltered"/> and <see cref="Noise"/>, sent only with a
+    /// calibration of the last two days
     /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? Filtered { get; set; }
+
+    /// <summary>
+    /// Unfiltered raw sensor count
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? Unfiltered { get; set; }
+
+    /// <summary>
+    /// Noise level the sensor or uploader reported
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? Noise { get; set; }
+
+    /// <summary>
+    /// Delta from <see cref="DirectionService.CalculateDelta"/>; a JSON number in mg/dL and a
+    /// one decimal string in mmol. Only the newest reading has one
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public PebbleBgdelta? Bgdelta { get; set; }
 
     /// <summary>

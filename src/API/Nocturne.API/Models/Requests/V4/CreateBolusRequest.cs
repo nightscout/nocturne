@@ -7,8 +7,20 @@ namespace Nocturne.API.Models.Requests.V4;
 /// </summary>
 /// <seealso cref="Validators.V4.CreateBolusRequestValidator"/>
 /// <seealso cref="Nocturne.API.Controllers.V4.Treatments.BolusController"/>
-public class CreateBolusRequest : IBulkUpsertRequest
+public class CreateBolusRequest : IBulkUpsertRequest, IRepeatableCreateRequest
 {
+    /// <summary>
+    /// Optional id for the new record, chosen by the sender, so that a create whose answer was lost can be sent again.
+    /// Not accepted with a sync identifier or in a bulk create.
+    /// </summary>
+    public Guid? RecordId { get; set; }
+
+    /// <summary>
+    /// Set when a create with this <see cref="RecordId"/> was sent before: the stored record takes the values of this
+    /// request. Without it, a record that is already stored stays as it is.
+    /// </summary>
+    public bool IsRepeat { get; set; }
+
     /// <summary>
     /// When the bolus was delivered.
     /// </summary>
@@ -27,7 +39,8 @@ public class CreateBolusRequest : IBulkUpsertRequest
     /// <summary>
     /// Optional reference to the registered <see cref="PatientDevice"/> that delivered the bolus.
     /// Must resolve to one of the caller's registered devices. When omitted, the server attempts
-    /// attribution from <see cref="Device"/> and <see cref="DataSource"/>. Send the empty GUID
+    /// attribution from <see cref="Device"/> and <see cref="DataSource"/>; a create that updates a stored
+    /// bolus keeps its link when the server finds no single device. Send the empty GUID
     /// (<c>00000000-0000-0000-0000-000000000000</c>) to state that the bolus came from no registered
     /// device: the link is cleared and server-side attribution is skipped for this request.
     /// </summary>
@@ -46,7 +59,7 @@ public class CreateBolusRequest : IBulkUpsertRequest
     /// <summary>
     /// Total insulin amount in units.
     /// </summary>
-    public double Insulin { get; set; }
+    public required double Insulin { get; set; }
 
     /// <summary>
     /// Programmed insulin amount in units (may differ from delivered for interrupted boluses).
@@ -76,9 +89,15 @@ public class CreateBolusRequest : IBulkUpsertRequest
     public bool Automatic { get; set; }
 
     /// <summary>
-    /// Extended/square bolus duration in minutes.
+    /// How long the extended part of a square or dual bolus took to give, in minutes.
     /// </summary>
     public double? Duration { get; set; }
+
+    /// <summary>
+    /// For a dual bolus, the units of <see cref="Insulin"/> given at once; the rest is given evenly over
+    /// <see cref="Duration"/>. Null when it is not known.
+    /// </summary>
+    public double? ImmediateInsulin { get; set; }
 
     /// <summary>
     /// Upstream sync identifier for deduplication, paired with <see cref="DataSource"/>.
@@ -93,7 +112,8 @@ public class CreateBolusRequest : IBulkUpsertRequest
     /// <summary>
     /// Optional reference to a <see cref="PatientInsulin"/>. When provided, the server
     /// resolves it to a <see cref="TreatmentInsulinContext"/> snapshot and overwrites
-    /// <see cref="InsulinType"/> with the insulin's name.
+    /// <see cref="InsulinType"/> with the insulin's name. A create that is sent again for a stored bolus keeps the
+    /// stored snapshot when it names the same insulin, or one that is not found.
     /// </summary>
     public Guid? PatientInsulinId { get; set; }
 

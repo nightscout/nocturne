@@ -28,6 +28,7 @@ namespace Nocturne.Infrastructure.Data.Migrations
     /// reads as an algorithm bolus does not match, so running it again changes nothing.
     /// </para>
     /// </remarks>
+    [WriteBackEffect(WriteBackEffect.ChangesSentRowsLocally, "Sets bolus_kind to Algorithm and the automatic flag on boluses an algorithm gave, so the two columns agree. The insulin, time and identity columns are untouched.")]
     public partial class ReclassifyAutomaticBoluses : Migration
     {
         internal const int PageSize = 20_000;

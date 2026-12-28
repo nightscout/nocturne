@@ -38,8 +38,14 @@ public static class PasskeyAssertions
     /// The body of a <c>login/complete</c> call: a fresh discoverable challenge, signed by
     /// <paramref name="key"/> for the passkey seeded for <paramref name="subjectId"/>.
     /// </summary>
-    public static async Task<object> SignInRequestAsync(
-        HttpClient client, Guid subjectId, RSA key, string rpId, bool showsRecoveryCodes = false)
+    public static Task<object> SignInRequestAsync(
+        HttpClient client, Guid subjectId, RSA key, string rpId, bool showsRecoveryCodes = false) =>
+        SignedRequestAsync(
+            client, subjectId, Encoding.UTF8.GetBytes($"cred-{subjectId:N}"),
+            data => key.SignData(data, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1), rpId, showsRecoveryCodes);
+
+    private static async Task<object> SignedRequestAsync(
+        HttpClient client, Guid subjectId, byte[] credentialId, Func<byte[], byte[]> sign, string rpId, bool showsRecoveryCodes)
     {
         var options = await client.PostAsync("/api/auth/passkey/login/discoverable/options", null);
         options.EnsureSuccessStatusCode();
@@ -47,7 +53,7 @@ public static class PasskeyAssertions
         return new
         {
             assertionResponseJson = Assertion(
-                Encoding.UTF8.GetBytes($"cred-{subjectId:N}"), subjectId, key, rpId,
+                credentialId, subjectId, sign, rpId,
                 body.GetProperty("options").GetString()!),
             challengeToken = body.GetProperty("challengeToken").GetString(),
             showsRecoveryCodes,
@@ -62,10 +68,23 @@ public static class PasskeyAssertions
             await SignInRequestAsync(client, subjectId, key, rpId, showsRecoveryCodes));
 
     /// <summary>
-    /// An assertion signed by <paramref name="key"/> over <paramref name="optionsJson"/>'s challenge,
+    /// Signs in once with the P-256 passkey <paramref name="credentialId"/> that a registration ceremony
+    /// stored for <paramref name="subjectId"/>.
+    /// </summary>
+    public static async Task<HttpResponseMessage> SignInAsync(
+        HttpClient client, Guid subjectId, byte[] credentialId, ECDsa key, string rpId, bool showsRecoveryCodes) =>
+        await client.PostAsJsonAsync(
+            "/api/auth/passkey/login/complete",
+            await SignedRequestAsync(
+                client, subjectId, credentialId,
+                data => key.SignData(data, HashAlgorithmName.SHA256, DSASignatureFormat.Rfc3279DerSequence),
+                rpId, showsRecoveryCodes));
+
+    /// <summary>
+    /// An assertion signed by <paramref name="sign"/> over <paramref name="optionsJson"/>'s challenge,
     /// from a browser on the rpId's own host, by an authenticator that reports counter 0.
     /// </summary>
-    private static string Assertion(byte[] credentialId, Guid subjectId, RSA key, string rpId, string optionsJson)
+    private static string Assertion(byte[] credentialId, Guid subjectId, Func<byte[], byte[]> sign, string rpId, string optionsJson)
     {
         using var options = JsonDocument.Parse(optionsJson);
         var clientData = JsonSerializer.SerializeToUtf8Bytes(new
@@ -87,8 +106,7 @@ public static class PasskeyAssertions
             Response = new AuthenticatorAssertionRawResponse.AssertionResponse
             {
                 AuthenticatorData = authenticatorData,
-                Signature = key.SignData(
-                    [.. authenticatorData, .. SHA256.HashData(clientData)], HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1),
+                Signature = sign([.. authenticatorData, .. SHA256.HashData(clientData)]),
                 ClientDataJson = clientData,
                 UserHandle = subjectId.ToByteArray(),
             },

@@ -26,11 +26,10 @@ namespace Nocturne.Core.Models.V4;
 /// <para>
 /// A stream is a registered <see cref="PatientDevice"/> when the reading carries
 /// <see cref="SensorGlucose.PatientDeviceId"/>, otherwise a pseudo-device keyed by
-/// <c>(DataSource, Device)</c>. Registered devices order by <see cref="PatientDevice.Rank"/>
-/// ascending (nulls last), then most recent <see cref="PatientDevice.StartDate"/>, then
-/// <see cref="PatientDevice.CreatedAt"/> descending. Pseudo-devices rank below every registered
-/// device, a relay's (<see cref="DataSources.IsGlucoseRelay"/>) below every other, then by key for
-/// determinism. A user with a single stream, the common case, gets their readings back unchanged.
+/// <c>(DataSource, Device)</c>. A reading shown for its duplicate group carries the device of a copy it hides when it
+/// has none of its own; the caller gives it that device. Registered devices order by <see cref="PatientDevicePriority"/>.
+/// Pseudo-devices rank below every registered device, a relay's (<see cref="DataSources.IsGlucoseRelay"/>)
+/// below every other, then by key for determinism. A user with a single stream, the common case, gets their readings back unchanged.
 /// </para>
 /// </remarks>
 /// <seealso cref="PatientDevice"/>
@@ -133,12 +132,7 @@ public static class CanonicalGlucoseStream
     {
         var rankedDeviceKeys = devices
             .Where(d => d.DeviceCategory == DeviceCategory.CGM)
-            .OrderBy(d => d.Rank == null)
-            .ThenBy(d => d.Rank)
-            .ThenByDescending(d => d.StartDate.HasValue)
-            .ThenByDescending(d => d.StartDate)
-            .ThenByDescending(d => d.CreatedAt)
-            .ThenBy(d => d.Id)
+            .InPriorityOrder()
             .Select(d => d.Id.ToString())
             .ToList();
 

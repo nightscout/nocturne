@@ -2,6 +2,7 @@
 <script lang="ts">
   import type { LoopAnalysisAggregate } from "#lib/api/index.js";
   import { plural } from "#lib/utils/plural.js";
+  import { meanText, percentileText } from "./aggregate-text.js";
 
   interface Props {
     label?: string | null;
@@ -31,20 +32,26 @@
     { key: "p50", label: "Median" },
     { key: "p25", label: "P25" },
     { key: "p10", label: "P10" },
-    { key: "mean", label: "Mean" },
   ] as const);
+  const estimates = $derived(
+    [value, showComparison ? comparison : null].some(
+      (v) => v?.meanIsEstimate || v?.percentilesAreEstimates
+    )
+  );
 
   const show = (v: number | null | undefined) => (v == null ? "–" : format(v));
 </script>
 
 {#snippet count(n: number | undefined)}
-  {#if counts === "days"}{plural(n ?? 0, ["# day", "# days"])}{:else if counts === "events"}{plural(
-      n ?? 0,
-      ["# event", "# events"]
-    )}{:else if counts === "cycles"}{plural(n ?? 0, [
-      "# loop cycle",
-      "# loop cycles",
-    ])}{:else}{plural(n ?? 0, ["# reading", "# readings"])}{/if}
+  {#if counts === "days"}
+    {plural(n ?? 0, ["# day", "# days"])}
+  {:else if counts === "events"}
+    {plural(n ?? 0, ["# event", "# events"])}
+  {:else if counts === "cycles"}
+    {plural(n ?? 0, ["# loop cycle", "# loop cycles"])}
+  {:else}
+    {plural(n ?? 0, ["# reading", "# readings"])}
+  {/if}
 {/snippet}
 
 <div class="space-y-1">
@@ -69,33 +76,52 @@
           <tr class="font-medium">
             <th class="pr-3 text-left font-medium">{headline.label}</th>
             <td class="text-right">{show(headline.value)}</td>
-            {#if showComparison}<td class="pl-3 text-right text-muted-foreground"
-                >{show(headline.comparison)}</td
-              >{/if}
+            {#if showComparison}
+              <td class="pl-3 text-right text-muted-foreground">{show(headline.comparison)}</td>
+            {/if}
           </tr>
         {/if}
         {#each rows as row (row.key)}
           <tr>
             <th class="pr-3 text-left font-normal text-muted-foreground">{row.label}</th>
-            <td class="text-right">{show(value?.[row.key])}</td>
-            {#if showComparison}<td class="pl-3 text-right text-muted-foreground"
-                >{show(comparison?.[row.key])}</td
-              >{/if}
+            <td class="text-right">{value ? percentileText(value, row.key, format) : "–"}</td>
+            {#if showComparison}
+              <td class="pl-3 text-right text-muted-foreground">
+                {comparison ? percentileText(comparison, row.key, format) : "–"}
+              </td>
+            {/if}
           </tr>
         {/each}
         <tr>
+          <th class="pr-3 text-left font-normal text-muted-foreground">Mean</th>
+          <td class="text-right">{value ? meanText(value, format) : "–"}</td>
+          {#if showComparison}
+            <td class="pl-3 text-right text-muted-foreground">
+              {comparison ? meanText(comparison, format) : "–"}
+            </td>
+          {/if}
+        </tr>
+        <tr>
           <th class="pr-3 text-left font-normal text-muted-foreground">n</th>
           <td class="text-right">{@render count(value?.n)}</td>
-          {#if showComparison}<td class="pl-3 text-right text-muted-foreground"
-              >{@render count(comparison?.n)}</td
-            >{/if}
+          {#if showComparison}
+            <td class="pl-3 text-right text-muted-foreground">{@render count(comparison?.n)}</td>
+          {/if}
         </tr>
       </tbody>
     </table>
+    {#if estimates}
+      <p class="text-muted-foreground">
+        ≈ shows an estimate. The sensor showed LOW or HIGH for some readings.
+      </p>
+    {/if}
     {#if value?.sparse}
       <p class="text-muted-foreground">
-        {#if counts === "events"}Too few events to show a pattern{:else}Too few days to show a
-          pattern{/if}
+        {#if counts === "events"}
+          Too few events to show a pattern
+        {:else}
+          Too few days to show a pattern
+        {/if}
       </p>
     {/if}
   {/if}

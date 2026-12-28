@@ -12,7 +12,10 @@ afterEach(() => vi.restoreAllMocks());
 
 describe("CarbBreakdownBar wash", () => {
   it("coalesces chart mutation bursts and follows the final attributed extent", async () => {
-    const { container } = render(CarbBreakdownBar, { totalCarbs: 40, foods: [food("oats", 10)] });
+    const { container } = await render(CarbBreakdownBar, {
+      totalCarbs: 40,
+      foods: [food("oats", 10)],
+    });
     await expect.poll(() => wash(container)).not.toBeNull();
     const attributed = [...container.querySelectorAll("rect")].find(
       (rect) => rect.getAttribute("fill") === "oklch(0.765 0.177 163.223)"
@@ -33,7 +36,7 @@ describe("CarbBreakdownBar wash", () => {
       .toBeLessThan(1);
   });
   it("keeps the wash backing canvas inside the attributed extent", async () => {
-    const { container } = render(CarbBreakdownBar, {
+    const { container } = await render(CarbBreakdownBar, {
       totalCarbs: 40,
       foods: [food("oats", 10), food("milk", 5)],
     });
@@ -54,7 +57,7 @@ describe("CarbBreakdownBar wash", () => {
   });
 
   it("covers exactly the attributed bars", async () => {
-    const { container } = render(CarbBreakdownBar, {
+    const { container } = await render(CarbBreakdownBar, {
       totalCarbs: 40,
       foods: [food("oats", 10), food("milk", 5)],
     });
@@ -75,8 +78,21 @@ describe("CarbBreakdownBar wash", () => {
       .toBe(true);
   });
 
+  it("leaves what the carbs of the foods do not cover unattributed, whatever their portions", async () => {
+    const rice = { ...food("rice", 30), portions: 2, carbsPerPortion: 15 };
+    const { container } = await render(CarbBreakdownBar, { totalCarbs: 40, foods: [rice] });
+
+    const width = (fill: string) =>
+      [...container.querySelectorAll("rect")]
+        .find((rect) => rect.getAttribute("fill") === fill)
+        ?.getBoundingClientRect().width ?? 0;
+    await expect
+      .poll(() => width("oklch(0.765 0.177 163.223)") / width("oklch(0.556 0.046 257.417)"))
+      .toBeCloseTo(3, 1);
+  });
+
   it("paints no wash when nothing is attributed", async () => {
-    const { container } = render(CarbBreakdownBar, { totalCarbs: 40, foods: [] });
+    const { container } = await render(CarbBreakdownBar, { totalCarbs: 40, foods: [] });
 
     await expect.poll(() => container.querySelectorAll("rect").length).toBeGreaterThan(0);
     expect(wash(container)).toBeNull();

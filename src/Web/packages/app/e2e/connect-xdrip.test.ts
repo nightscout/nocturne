@@ -12,7 +12,7 @@ test.describe("/connect/xdrip trampoline", () => {
     // Initial "redirecting" state visible
     await expect(page.getByText("Opening xDrip+")).toBeVisible();
     // After 2 seconds, fallback UI appears
-    await expect(page.getByText("xDrip+ didn't open automatically")).toBeVisible({
+    await expect(page.getByText("xDrip+ did not open automatically")).toBeVisible({
       timeout: 5_000,
     });
   });
@@ -20,7 +20,7 @@ test.describe("/connect/xdrip trampoline", () => {
   test("fallback UI shows the instance URL", async ({ page }) => {
     await page.goto("/connect/xdrip");
     // Wait for fallback
-    await expect(page.getByText("xDrip+ didn't open automatically")).toBeVisible({
+    await expect(page.getByText("xDrip+ did not open automatically")).toBeVisible({
       timeout: 5_000,
     });
     // The code block should contain the origin URL

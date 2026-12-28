@@ -5,6 +5,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Infrastructure.Data.Services.Deduplication;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Entities;
@@ -395,6 +396,25 @@ public class StateSpanDedupSupersessionTests : IDisposable
     }
 
     [Fact]
+    public async Task DeletingATemporaryTarget_ReopensTheOneItsEarlierCopyEnded()
+    {
+        var running = Preset(StateSpanCategory.TemporaryTarget, "running", -3600, "Eating soon");
+        var relayed = Preset(StateSpanCategory.TemporaryTarget, "relayed", 0, "Exercise");
+        relayed.Source = DataSources.TidepoolConnector;
+        var own = Preset(StateSpanCategory.TemporaryTarget, "own", 10, "Exercise");
+        own.Source = DataSources.AndroidAps;
+        await UpsertInOrderAsync([running, relayed, own]);
+        var rows = await _context.StateSpans.AsNoTracking().ToDictionaryAsync(s => s.LegacyId!);
+        rows["running"].SupersededById.Should().Be(rows["relayed"].Id);
+
+        await _repository.DeleteStateSpanAsync("own", WriteOrigin.Live);
+
+        var left = await _context.StateSpans.AsNoTracking().Where(s => s.DeletedAt == null).ToListAsync();
+        var open = left.Should().ContainSingle().Subject;
+        (open.LegacyId, open.EndTimestamp, open.SupersededById).Should().Be(("running", (DateTime?)null, (Guid?)null));
+    }
+
+    [Fact]
     public async Task AnEditEndingTheShownCopyOfALinkedSuspension_EndsEveryCopy_AndTheRepairKeepsItEnded()
     {
         await UpsertInOrderAsync([Suspension("suspend-a", "uploader-a"), Suspension("suspend-b", "uploader-b")]);
@@ -514,6 +534,35 @@ public class StateSpanDedupSupersessionTests : IDisposable
         edited!.EndTimestamp.Should().Be(resumedAt);
         (await _context.StateSpans.AsNoTracking().Select(s => s.EndTimestamp).ToListAsync())
             .Should().Equal(resumedAt, resumedAt);
+    }
+
+    /// <summary>
+    /// Another mode ended the hidden copy between the two reports of one mode. The edit moves the copy past that
+    /// end, so the shown copy does not hold it there.
+    /// </summary>
+    [Fact]
+    public async Task AnEditMovingAHiddenCopyPastItsStoredEnd_DoesNotGetThatEndBack()
+    {
+        var between = PumpMode("pm-between", 5);
+        between.State = PumpModeState.Manual.ToString();
+        await UpsertInOrderAsync([PumpMode("pm-hidden", 0), PumpMode("pm-shown", 10), between]);
+        var copies = (await _repository.GetAllCopiesAsync(StateSpanCategory.PumpMode, T.AddMinutes(-1), T.AddMinutes(1)))
+            .ToDictionary(c => c.OriginalId!);
+        copies["pm-shown"].EndTimestamp = T.AddMinutes(20);
+        await _repository.UpdateStateSpansAsync([copies["pm-shown"]], WriteOrigin.Live);
+        var before = await _context.StateSpans.AsNoTracking().ToDictionaryAsync(s => s.LegacyId!);
+        before["pm-shown"].IsDuplicate.Should().BeFalse();
+        before["pm-hidden"].IsDuplicate.Should().BeTrue();
+        before["pm-hidden"].EndTimestamp.Should().Be(T.AddSeconds(5));
+
+        var moved = copies["pm-hidden"];
+        moved.StartTimestamp = T.AddSeconds(7);
+        moved.EndTimestamp = T.AddSeconds(5);
+        await _repository.UpdateStateSpanAsync(moved.Id!, moved, WriteOrigin.Live);
+
+        var row = await _context.StateSpans.AsNoTracking().SingleAsync(s => s.LegacyId == "pm-hidden");
+        row.StartTimestamp.Should().Be(T.AddSeconds(7));
+        row.EndTimestamp.Should().Be(T.AddSeconds(10), "it opens, and ends at the next span on its line");
     }
 
     /// <summary>

@@ -17,7 +17,7 @@ describe("Headroom", () => {
   afterEach(() => window.scrollTo(0, 0));
 
   it("scrolls away with the page and settles into the flow at the top", async () => {
-    render(Harness);
+    await render(Harness);
     const start = panel().top;
 
     await scrollTo(40);
@@ -32,7 +32,7 @@ describe("Headroom", () => {
   });
 
   it("stays hidden on a small scroll up and slides in once the page has gone up 50px", async () => {
-    render(Harness);
+    await render(Harness);
     await scrollTo(1000);
 
     await scrollTo(980);
@@ -48,7 +48,7 @@ describe("Headroom", () => {
   });
 
   it("starts counting again after any scroll down", async () => {
-    render(Harness);
+    await render(Harness);
     await scrollTo(1000);
     await scrollTo(960);
     await scrollTo(970);
@@ -59,7 +59,7 @@ describe("Headroom", () => {
   });
 
   it("slides away on the next scroll down", async () => {
-    render(Harness);
+    await render(Harness);
     await scrollTo(1000);
     await scrollTo(900);
     await expect.poll(() => panel().top, { timeout: 1000 }).toBeCloseTo(pinnedTop, 0);
@@ -68,7 +68,7 @@ describe("Headroom", () => {
   });
 
   it("reveals itself when focus moves into it", async () => {
-    render(Harness);
+    await render(Harness);
     await scrollTo(1000);
     expect(panel().bottom).toBeLessThanOrEqual(pinnedTop);
     page

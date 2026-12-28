@@ -1,0 +1,174 @@
+{
+  "schema_version": 1,
+  "name": "long-gap-while-signal-loss-holds-the-root",
+  "description": "a root that signal loss holds true through the outage is known all along, and the gap in the readings still ends the acknowledgement at the first low reading",
+  "steps": [
+    {
+      "call": "evaluate",
+      "now": "2026-01-05T12:00:00Z",
+      "rule": {
+        "id": "00000000-0000-0000-0000-000000000000",
+        "condition_type": "composite",
+        "condition_params": {
+          "schema_version": 2,
+          "operator": "or",
+          "conditions": [
+            {
+              "type": "signal_loss",
+              "signal_loss": {
+                "timeout_minutes": 20
+              }
+            },
+            {
+              "type": "threshold",
+              "threshold": {
+                "operator": "<",
+                "value": 70
+              }
+            }
+          ]
+        }
+      },
+      "context": {
+        "latest_value": 60,
+        "latest_timestamp": "2026-01-05T12:00:00Z",
+        "last_reading_at": "2026-01-05T12:00:00Z"
+      }
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T12:01:00Z",
+      "action": {
+        "type": "acknowledge"
+      }
+    },
+    {
+      "call": "evaluate",
+      "now": "2026-01-05T12:05:00Z",
+      "rule": {
+        "id": "00000000-0000-0000-0000-000000000000",
+        "condition_type": "composite",
+        "condition_params": {
+          "schema_version": 2,
+          "operator": "or",
+          "conditions": [
+            {
+              "type": "signal_loss",
+              "signal_loss": {
+                "timeout_minutes": 20
+              }
+            },
+            {
+              "type": "threshold",
+              "threshold": {
+                "operator": "<",
+                "value": 70
+              }
+            }
+          ]
+        }
+      },
+      "context": {
+        "latest_value": 60,
+        "latest_timestamp": "2026-01-05T12:05:00Z",
+        "last_reading_at": "2026-01-05T12:05:00Z"
+      }
+    },
+    {
+      "call": "evaluate",
+      "now": "2026-01-05T12:30:00Z",
+      "rule": {
+        "id": "00000000-0000-0000-0000-000000000000",
+        "condition_type": "composite",
+        "condition_params": {
+          "schema_version": 2,
+          "operator": "or",
+          "conditions": [
+            {
+              "type": "signal_loss",
+              "signal_loss": {
+                "timeout_minutes": 20
+              }
+            },
+            {
+              "type": "threshold",
+              "threshold": {
+                "operator": "<",
+                "value": 70
+              }
+            }
+          ]
+        }
+      },
+      "context": {
+        "latest_value": 60,
+        "latest_timestamp": "2026-01-05T12:05:00Z",
+        "last_reading_at": "2026-01-05T12:05:00Z"
+      }
+    },
+    {
+      "call": "evaluate",
+      "now": "2026-01-05T16:00:00Z",
+      "rule": {
+        "id": "00000000-0000-0000-0000-000000000000",
+        "condition_type": "composite",
+        "condition_params": {
+          "schema_version": 2,
+          "operator": "or",
+          "conditions": [
+            {
+              "type": "signal_loss",
+              "signal_loss": {
+                "timeout_minutes": 20
+              }
+            },
+            {
+              "type": "threshold",
+              "threshold": {
+                "operator": "<",
+                "value": 70
+              }
+            }
+          ]
+        }
+      },
+      "context": {
+        "latest_value": 60,
+        "latest_timestamp": "2026-01-05T12:05:00Z",
+        "last_reading_at": "2026-01-05T12:05:00Z"
+      }
+    },
+    {
+      "call": "evaluate",
+      "now": "2026-01-05T17:05:00Z",
+      "rule": {
+        "id": "00000000-0000-0000-0000-000000000000",
+        "condition_type": "composite",
+        "condition_params": {
+          "schema_version": 2,
+          "operator": "or",
+          "conditions": [
+            {
+              "type": "signal_loss",
+              "signal_loss": {
+                "timeout_minutes": 20
+              }
+            },
+            {
+              "type": "threshold",
+              "threshold": {
+                "operator": "<",
+                "value": 70
+              }
+            }
+          ]
+        }
+      },
+      "context": {
+        "latest_value": 60,
+        "latest_timestamp": "2026-01-05T17:05:00Z",
+        "last_reading_at": "2026-01-05T17:05:00Z"
+      }
+    }
+  ]
+}

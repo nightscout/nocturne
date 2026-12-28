@@ -242,7 +242,7 @@ public partial class TeamAccessEndPostgresTests
             },
             new GrantRevocationService(NewSessions(), new MemoryCache(new MemoryCacheOptions())), Now, Ct);
 
-        (await run.Should().ThrowAsync<InvalidOperationException>()).WithMessage("*probe*");
+        (await run.Should().ThrowAsync<TeamWriteContendedException>()).WithMessage("*probe*");
         attempts.Should().Be(TeamReasonWrites.Attempts);
     }
 

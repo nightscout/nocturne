@@ -15,6 +15,7 @@ namespace Nocturne.Infrastructure.Data.Migrations
     /// whole migration again on the next boot. Every step is re-runnable for that: a column is added
     /// only where it is missing, and the backfill sets only flags still false.
     /// </remarks>
+    [WriteBackEffect(WriteBackEffect.ChangesSentRowsLocally, "Sets is_duplicate on the rows of nine record tables whose deduplication link is not their group's primary. The flag is local; no insulin, carbs, time, duration or rate and no identity column changes.")]
     public partial class AddDuplicateFlagToLinkedRecordTypes : Migration
     {
         /// <summary>Each table and the <c>linked_records.record_type</c> its rows are linked under.</summary>

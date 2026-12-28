@@ -11,7 +11,8 @@ namespace Nocturne.Infrastructure.Data.Entities;
 [Table("step_counts")]
 public class StepCountEntity
     : ITenantScoped, ISoftDeletable, ISyncDedupable, ISystemTimestamped, IOriginalIdentified, IObservationTimestamped, IWriterStamped,
-        IUpstreamFingerprinted
+        IOriginSourced,
+        IUpstreamFingerprinted, IWriteBackFingerprinted
 {
     /// <inheritdoc />
     [AuditIgnored]
@@ -28,6 +29,11 @@ public class StepCountEntity
 
     /// <summary>Row id, unique within its tenant: the primary key is <c>(TenantId, Id)</c>.</summary>
     public Guid Id { get; set; }
+
+    /// <inheritdoc />
+    [AuditIgnored]
+    [Column("write_back_sent_fingerprint")]
+    public string? WriteBackSentFingerprint { get; set; }
 
     /// <summary>
     /// Original MongoDB ObjectId as string for reference/migration tracking
@@ -66,6 +72,7 @@ public class StepCountEntity
     /// </summary>
     [Column("device")]
     [MaxLength(RecordColumnLengths.HealthSampleLabel)]
+    [FitToColumn]
     public string? Device { get; set; }
 
     /// <summary>
@@ -73,6 +80,7 @@ public class StepCountEntity
     /// </summary>
     [Column("entered_by")]
     [MaxLength(RecordColumnLengths.HealthSampleLabel)]
+    [FitToColumn]
     public string? EnteredBy { get; set; }
 
     /// <summary>
@@ -87,6 +95,12 @@ public class StepCountEntity
     [Column("data_source")]
     [MaxLength(RecordColumnLengths.Provenance)]
     public string? DataSource { get; set; }
+
+    /// <inheritdoc />
+    [Column("origin_source")]
+    [MaxLength(RecordColumnLengths.Provenance)]
+    [FitToColumn]
+    public string? OriginSource { get; set; }
 
     /// <inheritdoc />
     [AuditIgnored]

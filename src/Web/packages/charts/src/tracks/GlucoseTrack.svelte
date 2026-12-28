@@ -12,17 +12,25 @@
   import { getGlucoseChartContext } from "../context.svelte.js";
   import type { GlucosePoint } from "../view/chart-data-view.svelte.js";
   import { glucoseText, glucoseTickText } from "../format.js";
-  import { isDrawn, loneRunPoints, withRunBreaks } from "../view/glucose-runs.js";
+  import {
+    dotScale,
+    isDrawn,
+    loneRunPoints,
+    pointsFit,
+    withRunBreaks,
+  } from "../view/glucose-runs.js";
   import {
     distinctRangeStops,
     getGlucoseColor,
     getGlucoseColorContinuous,
+    glucoseColoring,
     type GlucoseRangePalette,
   } from "../colors.js";
   import {
-    lineStopsFor,
-    fillStopsFor,
     areaY0Accessor,
+    drawnAreaMode,
+    fillStopsFor,
+    lineStopsFor,
   } from "../view/glucose-gradient-stops.js";
   import { AreaMode, LineColorMode } from "../enums.js";
 
@@ -30,20 +38,21 @@
    * GlucoseTrack renders the glucose line/area/points layer of a chart.
    *
    * Customisation is composable across four feature axes:
-   *   - `lineColorMode` (default `"continuous"`): line strokes along the
-   *     oklch glucose spectrum unless overridden to `"threshold"` (one colour
-   *     per bucket: very-low/low/in-range/high/very-high) or `"single"`
-   *     (flat `lineColor`).
-   *   - `areaMode` (default `"off"`): adds a filled area below the line
-   *     extending to the chart bottom, at flat opacity (`"full"`) or fading
-   *     out toward the bottom (`"baseline"`), or only where the line
-   *     deviates outside `[low, high]` (`"deviation"`).
-   *   - Points (`showPoints` / `pointColorMode` / `pointColor`): mirror
-   *     the line by default, but can diverge. Passing `pointColor` alone
-   *     (without `pointColorMode`) implicitly switches points to
-   *     `"single"` mode using that colour.
-   *   - `areaOpacity` (default 0.5): top of the vertical opacity fade;
-   *     the fill always fades to transparent at the chart bottom.
+   *
+   * - `lineColorMode` (default `"continuous"`): line strokes along the oklch glucose spectrum unless
+   *   overridden to `"threshold"` (one colour per bucket: very-low/low/in-range/high/very-high) or
+   *   `"single"` (flat `lineColor`).
+   * - `areaMode` (default `"off"`): adds a filled area below the line extending to the chart bottom,
+   *   at flat opacity (`"full"`) or fading out toward the bottom (`"baseline"`), or only where the
+   *   line deviates outside `[low, high]` (`"deviation"`).
+   * - Points (`showPoints` / `pointColorMode` / `pointColor`): mirror the line by default, but can
+   *   diverge. Passing `pointColor` alone (without `pointColorMode`) implicitly switches points to
+   *   `"single"` mode using that colour.
+   * - `areaOpacity` (default 0.5): top of the vertical opacity fade; the fill always fades to
+   *   transparent at the chart bottom.
+   *
+   * While the thresholds are not known all of these give way: the readings draw in one neutral
+   * colour, with no deviation area.
    */
   interface Props {
     showAxis?: boolean;
@@ -54,12 +63,15 @@
     pointColorMode?: LineColorMode;
     pointColor?: string;
     areaOpacity?: number;
-    /** The range palette the continuous colours follow; the chart context's when omitted, and the theme's own when that has none. */
+    /**
+     * The range palette the continuous colours follow; the chart context's when omitted, and the
+     * theme's own when that has none.
+     */
     rangePalette?: GlucoseRangePalette;
     /**
-     * Draw only the readings in the chart's x domain. Two more on each side keep the curve and
-     * the points at its edges as the whole series draws them: a monotone curve's segment reads
-     * the readings either side of it.
+     * Draw only the readings in the chart's x domain. Two more on each side keep the curve and the
+     * points at its edges as the whole series draws them: a monotone curve's segment reads the
+     * readings either side of it.
      */
     visibleOnly?: boolean;
     /** Draw the line (or area); off leaves only the points, as Nightscout draws readings. */
@@ -69,8 +81,8 @@
     /** Classes for the points. */
     pointClass?: string;
     /**
-     * Where the glucose axis sits: "left" in the gutter, or "inside-right" with its labels
-     * just inside the plot's right edge, as cgm-remote-monitor draws it.
+     * Where the glucose axis sits: "left" in the gutter, or "inside-right" with its labels just
+     * inside the plot's right edge, as cgm-remote-monitor draws it.
      */
     axisPlacement?: "left" | "inside-right";
     /** Fixed tick values in mg/dL, in place of the scale's own. */
@@ -100,61 +112,69 @@
 
   const glucoseData = $derived(ctx.view.glucoseData);
   const bisectTime = bisector((d: GlucosePoint) => d.time);
-  function inView(series: GlucosePoint[]): GlucosePoint[] {
-    if (!visibleOnly) return series;
-    const [from, to] = chartCtx.xScale.domain();
-    const start = Math.max(0, bisectTime.left(series, from) - 2);
-    return series.slice(start, bisectTime.right(series, to) + 2);
+  // Numbers, because a mark that is given new data makes the chart build a new x scale: data that
+  // depended on the scale itself, and not on the values of its domain, would never settle.
+  const domainStart = $derived(Number(chartCtx.xScale.domain()[0]));
+  const domainEnd = $derived(Number(chartCtx.xScale.domain()[1]));
+  function inWindow(series: GlucosePoint[], marginMs = 0): GlucosePoint[] {
+    const first = new Date(domainStart - marginMs);
+    const last = new Date(domainEnd + marginMs);
+    const start = Math.max(0, bisectTime.left(series, first) - 2);
+    return series.slice(start, bisectTime.right(series, last) + 2);
   }
+  const inView = (series: GlucosePoint[]) => (visibleOnly ? inWindow(series) : series);
   const drawnData = $derived(inView(glucoseData));
-  const lineData = $derived(withRunBreaks(drawnData));
   const drawnInvalid = $derived(inView(ctx.view.invalidGlucoseData));
   const glucoseScale = $derived(ctx.layout.glucose.scale);
   const glucoseAxisScale = $derived(ctx.layout.glucose.axisScale);
   const thresholds = $derived(ctx.view.thresholds);
 
-  // Only show points when density is reasonable (less than 0.5 points per pixel)
-  const pointDensity = $derived(glucoseData.length / chartCtx.width);
-  const effectiveShowPoints = $derived(showPoints ?? pointDensity < 0.5);
-  // A run of one reading has no line or area, so it stays a point wherever points are hidden.
-  const pointData = $derived(
-    effectiveShowPoints ? drawnData : showLine ? loneRunPoints(drawnData) : [],
+  const effectiveShowPoints = $derived(showPoints ?? pointsFit(glucoseData.length, chartCtx.width));
+  const lineData = $derived(withRunBreaks(drawnData));
+  let drawnLoneRuns: GlucosePoint[] = [];
+  // A run too short for a line keeps its points wherever points are hidden.
+  const loneRuns = $derived.by(() => {
+    const dots = dotScale(domainStart, domainEnd, chartCtx.width, pointRadius);
+    // Two dot widths past each edge, a run that the slice cuts and that reaches the plot is still
+    // longer than a dot is wide.
+    const marginMs = 4 * dots.radius * dots.msPerPixel;
+    const found = loneRunPoints(inWindow(glucoseData, marginMs), (d) => d.sgv, dots);
+    // The same array for the same readings, so a pan does not register the points with the chart
+    // again on each frame.
+    const unchanged =
+      found.length === drawnLoneRuns.length && found.every((d, i) => d === drawnLoneRuns[i]);
+    if (!unchanged) drawnLoneRuns = found;
+    return drawnLoneRuns;
+  });
+  const pointData = $derived(effectiveShowPoints ? drawnData : showLine ? loneRuns : []);
+
+  const line = $derived(glucoseColoring({ mode: lineColorMode, color: lineColor }, thresholds));
+  const points = $derived(
+    glucoseColoring(
+      {
+        mode: pointColorMode ?? (pointColor !== undefined ? LineColorMode.Single : lineColorMode),
+        color: pointColor ?? lineColor,
+      },
+      thresholds
+    )
   );
 
-  const effectivePointMode = $derived(
-    pointColorMode ?? (pointColor !== undefined ? LineColorMode.Single : lineColorMode),
-  );
-  const effectivePointColor = $derived(pointColor ?? lineColor);
-
-  const y0 = $derived(
-    areaMode === AreaMode.Off ? undefined : areaY0Accessor(areaMode, thresholds),
-  );
+  const area = $derived(drawnAreaMode(areaMode, thresholds));
+  const y0 = $derived(area === AreaMode.Off ? undefined : areaY0Accessor(area, thresholds));
 
   const rangeStops = $derived(
-    distinctRangeStops(
-      rangePalette ?? ctx.rangePalette ?? "theme",
-      thresholds,
-    ),
+    distinctRangeStops(rangePalette ?? ctx.rangePalette ?? "theme", thresholds)
   );
 
   const lineStops = $derived(
-    lineStopsFor(
-      lineColorMode,
-      thresholds,
-      glucoseAxisScale,
-      chartCtx.height,
-      rangeStops,
-    ),
+    lineStopsFor(line.mode, thresholds, glucoseAxisScale, chartCtx.height, rangeStops)
   );
 
-  const fillStops = $derived(
-    fillStopsFor(areaMode, lineStops, lineColor, areaOpacity),
-  );
+  const fillStops = $derived(fillStopsFor(area, lineStops, line.color, areaOpacity));
 
   function pointFill(sgv: number): string {
-    if (effectivePointMode === LineColorMode.Single) return effectivePointColor;
-    if (effectivePointMode === LineColorMode.Continuous)
-      return getGlucoseColorContinuous(sgv, rangeStops);
+    if (points.mode === LineColorMode.Single) return points.color;
+    if (points.mode === LineColorMode.Continuous) return getGlucoseColorContinuous(sgv, rangeStops);
     return getGlucoseColor(sgv, thresholds);
   }
 
@@ -186,7 +206,7 @@
 {/if}
 
 {#snippet splineOrArea(stroke: string)}
-  {#if areaMode === AreaMode.Off}
+  {#if area === AreaMode.Off}
     <Spline
       data={lineData}
       x={(d) => d.time}
@@ -224,8 +244,8 @@
 <ChartClipPath>
   {#if !showLine}
     <!-- Points only. -->
-  {:else if lineColorMode === LineColorMode.Single}
-    {@render splineOrArea(lineColor)}
+  {:else if line.mode === LineColorMode.Single}
+    {@render splineOrArea(line.color)}
   {:else}
     <!-- A percentage extent resolves against the whole SVG, padding included,
          so pin it to the plot area the stops were computed against. -->

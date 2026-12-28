@@ -8,7 +8,15 @@
   import { scaleLinear } from "d3-scale";
   import { curveMonotoneX } from "d3-shape";
   import { ClusterConfidence } from "#lib/api/index.js";
-  import { glucoseAxisMax, highestGlucose, patternClass } from "@nocturne/charts/core";
+  import {
+    dotScale,
+    glucoseAxisMax,
+    highestGlucose,
+    isDrawn,
+    loneRunPoints,
+    patternClass,
+    withRunBreaks,
+  } from "@nocturne/charts/core";
   import type { DayBucket } from "./buckets";
   import { tenantChartThresholds } from "#lib/stores/realtime-store.svelte.js";
   import { confidenceKey } from "./format.svelte";
@@ -18,8 +26,11 @@
 
   interface Props {
     bucket: DayBucket;
-    /** Glucose reference thresholds (mg/dL). */
-    thresholds?: { low: number; high: number };
+    /**
+     * Glucose reference thresholds (mg/dL); while neither these nor the tenant's are known, no
+     * line.
+     */
+    thresholds?: { low: number; high: number } | null;
     /** Shared y-axis max so rows are comparable; the day's own when absent. */
     yMax?: number | null;
     /** Expanded view: taller, with reading points and an hour axis. */
@@ -41,6 +52,13 @@
       : glucoseAxisMax(highestGlucose(bucket.points.map((p) => p.y)))
   );
 
+  const lineData = $derived(withRunBreaks(bucket.points));
+
+  /** The radius, in pixels, of a reading's dot. */
+  const DOT_RADIUS = 1.4;
+
+  const DAY_MINUTES = 1440;
+
   const yMin = 40;
 
   // Hour ticks for the detailed axis: 00, 06, 12, 18, 24.
@@ -59,7 +77,7 @@
     x={(d) => d.x}
     y={(d) => d.y}
     xScale={scaleLinear()}
-    xDomain={[0, 1440]}
+    xDomain={[0, DAY_MINUTES]}
     yScale={scaleLinear()}
     yDomain={[yMin, yMax]}
     padding={{ top: 2, bottom: detailed ? 18 : 2, left: 2, right: 2 }}
@@ -83,7 +101,7 @@
         {/each}
 
         <!-- Low/high reference lines -->
-        {#each [thresholds.low, thresholds.high] as level (level)}
+        {#each thresholds ? [thresholds.low, thresholds.high] : [] as level (level)}
           <Line
             x1={0}
             x2={context.width}
@@ -95,19 +113,28 @@
 
         <!-- Glucose trace -->
         <Spline
+          data={lineData}
+          defined={isDrawn}
           curve={curveMonotoneX}
           class="fill-none stroke-muted-foreground [stroke-width:1.4]"
         />
+        {@const dots = detailed
+          ? bucket.points
+          : loneRunPoints(
+              bucket.points,
+              (p) => p.y,
+              dotScale(0, DAY_MINUTES * 60_000, context.width, DOT_RADIUS)
+            )}
+        {#each dots as p, i (i)}
+          <Circle
+            cx={context.xScale(p.x)}
+            cy={context.yScale(p.y)}
+            r={DOT_RADIUS}
+            class="fill-foreground/60"
+          />
+        {/each}
 
         {#if detailed}
-          {#each bucket.points as p, i (i)}
-            <Circle
-              cx={context.xScale(p.x)}
-              cy={context.yScale(p.y)}
-              r={1.4}
-              class="fill-foreground/60"
-            />
-          {/each}
           {#each hourTicks as tick (tick)}
             <text
               x={context.xScale(tick)}

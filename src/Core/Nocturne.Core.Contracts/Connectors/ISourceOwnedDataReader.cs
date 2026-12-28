@@ -1,3 +1,4 @@
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.Connectors;
 
 namespace Nocturne.Core.Contracts.Connectors;
@@ -29,10 +30,17 @@ public interface ISourceOwnedDataReader
     /// The rows of every table a connection is listed by, from <paramref name="windowStart"/> on,
     /// one bucket per table, writer and pair of origin handles. With <paramref name="shownOnly"/>, only
     /// the rows a read shows: none that deduplication marked a copy of another, and of sensor glucose only the
-    /// canonical stream's readings.
+    /// canonical stream's readings. Steps and heart rate that another source's day hides
+    /// (<see cref="Health.HealthSourceOrder"/>) still count.
     /// </summary>
     Task<IReadOnlyList<WriterBucket>> WriterBucketsAsync(
         DateTime windowStart, DateTime last24Hours, bool shownOnly, CancellationToken ct);
+
+    /// <summary>
+    /// Both origin handles of every row a connection is listed by, and the source of every food log entry,
+    /// timed from <paramref name="since"/> on.
+    /// </summary>
+    Task<IReadOnlySet<string>> SourcesSinceAsync(DateTime since, CancellationToken ct);
 
     /// <summary>
     /// Whether any table holds a row whose <c>DataSource</c> is <paramref name="dataSource"/> exactly.
@@ -40,15 +48,31 @@ public interface ISourceOwnedDataReader
     /// </summary>
     Task<bool> HoldsRowsByDataSourceAsync(string dataSource, CancellationToken ct);
 
-    /// <summary>Every row <paramref name="source"/> owns, counted by data type, non-zero only.</summary>
+    /// <summary>Whether any table holds a live row <paramref name="source"/> owns, by either of its handles.</summary>
+    Task<bool> HoldsRowsAsync(string source, CancellationToken ct);
+
+    /// <summary>
+    /// The records <paramref name="source"/> owns, counted by data type, non-zero only. A record that
+    /// several tables hold parts of (a profile store) counts once; every other table counts by its rows.
+    /// The state spans include the override spans its device statuses opened, which a purge of the source
+    /// removes, so the counts are what <see cref="ISourceOwnedDataPurge.SoftDeleteAsync"/> deletes, plus the glucose.
+    /// </summary>
     Task<IReadOnlyDictionary<string, long>> CountsBySourceAsync(string source, CancellationToken ct);
 
     /// <summary>
-    /// The per-type breakdown of a source's statistics: sensor glucose and state spans with their
-    /// latest and oldest times, then meter glucose, the treatment types and APS snapshots.
+    /// Every data type a source stores with its latest time, also a type it holds nothing of. The counts are
+    /// those of <see cref="CountsBySourceAsync"/> and of the food log entries, which are not a record table and
+    /// no source purge deletes. An override span that a status of another source carries too is in these counts
+    /// alone. Sensor glucose, state spans and food have their oldest time too.
     /// </summary>
     Task<IReadOnlyList<SourceTypeStats>> StatsBySourceAsync(
         string source, DateTime last24Hours, CancellationToken ct);
+
+    /// <summary>
+    /// Those of <paramref name="sources"/> for which <see cref="StatsBySourceAsync"/> counts any row, read in one query.
+    /// </summary>
+    /// <remarks>For names no longer than a state span stores (<see cref="StateSpan.StoredSource"/>), as every connector's is.</remarks>
+    Task<IReadOnlySet<string>> SourcesWithStatsAsync(IReadOnlyCollection<string> sources, CancellationToken ct);
 
     /// <summary>
     /// The <see cref="SourceDataTypes"/> names of the treatment types, whose rows a source's treatment

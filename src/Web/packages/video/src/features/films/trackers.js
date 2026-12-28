@@ -1,17 +1,20 @@
-/** Tracker ages quoted here come from src/fixtures/features/trackers.json; re-capturing means re-reading them. */
+/**
+ * Tracker ages quoted here come from src/fixtures/features/trackers.json; re-capturing means
+ * re-reading them.
+ */
 const TABS = '[role="tablist"]';
 
 export default {
   intro: { title: "Trackers", line: "Set up the reminders for your site, sensor and reservoir." },
   scenes: [
     {
-      card: "Active Trackers",
+      card: "Active trackers",
       heading: "What you are wearing now",
       beats: [
         {
           element: '[data-slot="card-content"]',
           at: [0.05, 0.13],
-          note: "Each tracker counts down to when something is due. This infusion site has 2 days 11 hours left.",
+          note: "Each tracker counts down to when something is due. This infusion site has 5 hours left.",
         },
       ],
     },
@@ -21,7 +24,10 @@ export default {
       heading: "How long it lasts",
       beats: [
         {
-          do: [{ click: '[role="tab"]', text: "Definitions" }, { click: 'button[aria-label="Edit Infusion Site"]' }],
+          do: [
+            { click: '[role="tab"][data-value="definitions"]' },
+            { click: '[data-testid="tracker-definition-edit"][aria-label*="Infusion Site"]' },
+          ],
           note: "To set one up, open its definition.",
         },
         {
@@ -36,26 +42,34 @@ export default {
       heading: "When it reminds you",
       beats: [
         {
-          do: [{ click: '[role="dialog"] button', text: "Add" }],
+          do: [{ click: '[data-testid="tracker-thresholds"] button' }],
           note: "Add a reminder. Each one has a level and a time.",
         },
         {
-          do: [
-            { click: '[role="dialog"] [data-slot="select-trigger"]', text: "Info" },
-            { click: '[role="option"]', text: "Warning" },
-          ],
+          do: [{ click: "#threshold-level-0" }, { click: '[role="option"][data-value="Warn"]' }],
           note: "Make it a warning.",
         },
         {
-          do: [{ type: '[role="dialog"] input[placeholder="e.g., 7x24 or -24"]', text: "-6" }],
-          note: "Minus 6 means 6 hours before the site is due.",
+          do: [
+            { type: "#threshold-amount-0", text: "6" },
+            { click: '[data-testid="threshold-unit-0"]' },
+            { click: '[role="option"][data-value="hours"]' },
+          ],
+          note: "Then set the time. Type 6, and change the unit to hours.",
         },
         {
-          do: [{ type: '[role="dialog"] input[placeholder="Message shown when triggered"]', text: "Change your site tonight" }],
+          do: [
+            { click: '[data-testid="threshold-side-0"]' },
+            { click: '[role="option"][data-value="before"]' },
+          ],
+          note: "Count from the end: 6 hours before it ends.",
+        },
+        {
+          do: [{ type: "#threshold-message-0", text: "Change your site tonight" }],
           note: "Write what the reminder says.",
         },
         {
-          do: [{ click: '[role="dialog"] button', text: "Save" }],
+          do: [{ click: '[data-testid="tracker-editor"] button[type="submit"]' }],
           note: "Save it. When the time comes, the reminder arrives as a notification.",
         },
       ],

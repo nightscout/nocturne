@@ -79,6 +79,7 @@ public static class StateSpanMapper
         return new StateSpan
         {
             Id = entity.LegacyId ?? entity.Id.ToString(),
+            RecordId = entity.Id,
             Category = ParseCategory(entity.Category),
             State = entity.State,
             StartTimestamp = entity.StartTimestamp,
@@ -94,8 +95,7 @@ public static class StateSpanMapper
 
     /// <summary>
     /// Maps every field of <paramref name="stateSpan"/> onto <paramref name="entity"/> but the end and
-    /// <see cref="StateSpanEntity.SupersededById"/>, which each caller sets by what its write means: an
-    /// upload by <see cref="Extensions.StateSpanSupersessionExtensions.UploadedEnd"/>.
+    /// <see cref="StateSpanEntity.SupersededById"/>, which <see cref="Extensions.StateSpanSettlement.Take"/> decides.
     /// </summary>
     public static void UpdateEntity(StateSpanEntity entity, StateSpan stateSpan)
     {

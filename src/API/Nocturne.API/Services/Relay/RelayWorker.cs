@@ -14,6 +14,8 @@ namespace Nocturne.API.Services.Relay;
 /// <see cref="RelayProtocol.CloseCodes"/>. The socket opens only with a current token whose state is
 /// not ended: after a close for an ended entitlement (4403) it waits for a token issued later that
 /// says otherwise, and after the relay refused the key (4401) it waits for an admin to connect again.
+/// After a lapse it fetches the token on <see cref="StoppedRecheck"/>'s schedule rather than hourly:
+/// the relay pushes a renewal only down an open socket, and an ended plan has none.
 /// </remarks>
 public sealed class RelayWorker(
     IRelayRegistrationStore store,
@@ -58,10 +60,34 @@ public sealed class RelayWorker(
     /// <summary>How soon a refresh refused in <see cref="RestartProofGrace"/> is tried again.</summary>
     internal static readonly TimeSpan RestartRefreshRetry = TimeSpan.FromSeconds(10);
 
+    /// <summary>For how long after a lapse the token is fetched every <see cref="StoppedRecheckFast"/>.</summary>
+    internal static readonly TimeSpan StoppedFastWindow = TimeSpan.FromMinutes(30);
+
+    /// <summary>For how long after a lapse the token is fetched every <see cref="StoppedRecheckSlow"/> or sooner; hourly after it.</summary>
+    internal static readonly TimeSpan StoppedSlowWindow = TimeSpan.FromHours(24);
+
+    /// <summary>The fetch interval in <see cref="StoppedFastWindow"/>, jittered a quarter either way.</summary>
+    internal static readonly TimeSpan StoppedRecheckFast = TimeSpan.FromMinutes(1);
+
+    /// <summary>The shortest fetch interval after <see cref="StoppedFastWindow"/>, jittered up to twice it.</summary>
+    internal static readonly TimeSpan StoppedRecheckSlow = TimeSpan.FromMinutes(5);
+
+    /// <summary>The shortest time between two fetches of the worker's own, but the one after a 4403.</summary>
+    internal static readonly TimeSpan MinRefreshGap = TimeSpan.FromSeconds(30);
+
     private readonly Guid _holder = Guid.CreateVersion7();
 
     private Session? _session;
-    private DateTimeOffset _nextConnectAt = DateTimeOffset.MinValue;
+
+    /// <summary>When the next socket may open, once a close or a failed attempt set it; null when nothing holds it back.</summary>
+    private DateTimeOffset? _nextConnectAt;
+
+    /// <summary>
+    /// Whether the last tick left only <see cref="_nextConnectAt"/> between here and the next socket. That time
+    /// alone does not say so: it also stands while the plan has ended or another process holds the lease.
+    /// </summary>
+    private bool _reconnectDue;
+
     private int _failures;
     private int _replacedInARow;
     private DateTimeOffset _nextRefreshAt = DateTimeOffset.MinValue;
@@ -79,6 +105,27 @@ public sealed class RelayWorker(
     /// <summary>When the relay last closed the socket for a restart.</summary>
     private DateTimeOffset? _restartedAt;
 
+    /// <summary>
+    /// When the relay closed the socket as ended (4403), until the plan runs again: the start of a
+    /// lapse whose token carries no <c>grace_until</c> (<see cref="LapsedAt"/>).
+    /// </summary>
+    private DateTimeOffset? _endedClosedAt;
+
+    /// <summary>The fetch time <see cref="_stoppedJitter"/> was drawn for, so one fetch's next is not drawn again every tick.</summary>
+    private DateTimeOffset? _stoppedJitterFor;
+
+    private double _stoppedJitter;
+
+    /// <summary>
+    /// Ends when every token the relay pushed so far is stored or refused; never faults. The checks run one
+    /// after the other and outlive the socket the token came down, so neither its reads nor the next socket
+    /// waits for one, and a token pushed just before a close is not lost.
+    /// </summary>
+    private Task _pushedTokens = Task.CompletedTask;
+
+    /// <summary>Cancelled when the worker stops and the checks of <see cref="_pushedTokens"/> did not end in <see cref="CloseWait"/>.</summary>
+    private readonly CancellationTokenSource _abandonPushed = new();
+
     /// <summary>Whether the unreadable key was logged, so it is logged once rather than every tick.</summary>
     private bool _keyUnreadableLogged;
 
@@ -86,6 +133,9 @@ public sealed class RelayWorker(
 
     /// <summary>The running session, for tests.</summary>
     internal Task<int?>? SessionTask => _session?.Task;
+
+    /// <inheritdoc cref="_pushedTokens"/>
+    internal Task PushedTokens => _pushedTokens;
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -102,7 +152,7 @@ public sealed class RelayWorker(
                     logger.LogError(ex, "Error keeping the relay connection");
                 }
 
-                await wakeup.WaitAsync(TickInterval, time, stoppingToken);
+                await wakeup.WaitAsync(UntilNextTick(), time, stoppingToken);
             }
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
@@ -119,11 +169,27 @@ public sealed class RelayWorker(
             {
                 logger.LogWarning(ex, "Could not release the relay socket lease");
             }
+
+            await FinishPushedTokensAsync();
         }
+    }
+
+    /// <summary>
+    /// <see cref="TickInterval"/>, or less when the next socket is due sooner. In whole milliseconds, rounded
+    /// up, as a timer drops the fraction and would tick just before the time.
+    /// </summary>
+    private TimeSpan UntilNextTick()
+    {
+        if (!_reconnectDue || _nextConnectAt is not { } at)
+            return TickInterval;
+
+        var wait = TimeSpan.FromMilliseconds(Math.Ceiling((at - time.GetUtcNow()).TotalMilliseconds));
+        return wait <= TimeSpan.Zero ? TimeSpan.Zero : wait < TickInterval ? wait : TickInterval;
     }
 
     internal async Task TickAsync(CancellationToken ct)
     {
+        _reconnectDue = false;
         if (await KeepConnectionAsync(ct) is { } registration)
             await signIn.ReconcileProviderAsync(registration, ct);
         else
@@ -171,7 +237,7 @@ public sealed class RelayWorker(
         }
 
         var entitlement = entitlements.Stored(registration);
-        if ((NeedsRefresh(registration, entitlement, now) || _endedAsOf is not null) && now >= _nextRefreshAt)
+        if (RefreshDue(registration, entitlement, now))
         {
             var (outcome, retryAfter) = await entitlements.RefreshAsync(registration, ct);
             if (outcome == RelayRefreshOutcome.KeyRefused)
@@ -180,10 +246,13 @@ public sealed class RelayWorker(
                 return registration;
             }
 
+            registration = await store.ReadAsync(ct);
+            entitlement = entitlements.Stored(registration);
+
             if (outcome == RelayRefreshOutcome.Refreshed)
             {
                 _refreshFailures = 0;
-                _nextRefreshAt = now + RelayProtocol.EntitlementRefresh;
+                _nextRefreshAt = now + MinRefreshGap;
             }
             else if (InRestartGrace(now))
             {
@@ -191,15 +260,15 @@ public sealed class RelayWorker(
             }
             else
             {
+                // A failed fetch cannot find a renewal, so it backs off toward the hourly fetch
+                // whatever the schedule, from a minute in the first half hour of a lapse.
                 _refreshFailures++;
+                var first = StoppedFor(entitlement, now) < StoppedFastWindow ? StoppedRecheckFast : RefreshRetry;
                 var backoff = TimeSpan.FromTicks(Math.Min(
-                    RefreshRetry.Ticks * (1L << Math.Min(_refreshFailures - 1, 4)),
+                    first.Ticks * (1L << Math.Min(_refreshFailures - 1, 6)),
                     RelayProtocol.EntitlementRefresh.Ticks));
                 _nextRefreshAt = now + (retryAfter is { } r && r > backoff ? r : backoff);
             }
-
-            registration = await store.ReadAsync(ct);
-            entitlement = entitlements.Stored(registration);
         }
 
         if (entitlement is null || !entitlement.IsCurrent(now) || entitlement.StateAt(now) == RelayEntitlementState.Ended)
@@ -219,6 +288,8 @@ public sealed class RelayWorker(
             _endedAsOf = null;
         }
 
+        _endedClosedAt = null;
+
         if (_session is { } running)
         {
             if (running.Thumbprint == key.Thumbprint)
@@ -226,13 +297,16 @@ public sealed class RelayWorker(
 
             // The key was swapped (a reconnect was approved): the old socket goes, the new key connects.
             await StopSessionAsync();
-            _nextConnectAt = now;
+            _nextConnectAt = null;
         }
 
-        if (now < _nextConnectAt)
-            return registration;
+        if (_nextConnectAt is not { } at || now >= at)
+        {
+            _nextConnectAt = null;
+            await OpenSessionAsync(registration, key, entitlement, ct);
+        }
 
-        await OpenSessionAsync(registration, key, entitlement, ct);
+        _reconnectDue = _nextConnectAt is not null;
         return registration;
     }
 
@@ -253,6 +327,75 @@ public sealed class RelayWorker(
     }
 
     private bool InRestartGrace(DateTimeOffset now) => _restartedAt is { } at && now - at < RestartProofGrace;
+
+    /// <summary>
+    /// Whether to fetch the token this tick: not inside a backoff or <see cref="MinRefreshGap"/>; then
+    /// hourly (<see cref="NeedsRefresh"/>), at once after a 4403 until a token issued since arrives,
+    /// and on <see cref="StoppedRecheck"/>'s schedule after a lapse.
+    /// </summary>
+    /// <remarks>
+    /// The lapse schedule counts from the stored fetch time, so a fetch by "Check now"
+    /// (<see cref="RelayPlanCheck"/>) or another process moves it too, and a process that starts on an
+    /// ended token waits out the interval of the fetch before it rather than fetching at once.
+    /// </remarks>
+    private bool RefreshDue(RelayRegistration registration, RelayEntitlement? entitlement, DateTimeOffset now)
+    {
+        if (now < _nextRefreshAt)
+            return false;
+        if (NeedsRefresh(registration, entitlement, now))
+            return true;
+        if (_endedAsOf is { } endedAsOf && (entitlement is null || entitlement.IssuedAt <= endedAsOf))
+            return true;
+
+        return StoppedFor(entitlement, now) is { } stoppedFor
+               && registration.EntitlementFetchedAt is { } fetchedAt
+               && now - fetchedAt >= StoppedRecheck(stoppedFor, StoppedJitter(fetchedAt));
+    }
+
+    /// <summary>
+    /// How long ago the plan lapsed, when the token in force says it ended and the lapse can be dated;
+    /// null otherwise, and the token is fetched hourly.
+    /// </summary>
+    private TimeSpan? StoppedFor(RelayEntitlement? entitlement, DateTimeOffset now) =>
+        entitlement is { } e && e.IsCurrent(now) && e.StateAt(now) == RelayEntitlementState.Ended
+        && LapsedAt(e, now) is { } lapsedAt
+            ? now - lapsedAt
+            : null;
+
+    /// <summary>
+    /// When the plan of an ended token lapsed: its <c>grace_until</c> once passed, which every process
+    /// and every restart reads the same; without one, the 4403 this process saw. Null for a token that
+    /// ended with <c>grace_until</c> still ahead: the relay issues that only for a plan an operator
+    /// ended (abuse, or a full refund), which a renewal does not bring back.
+    /// </summary>
+    private DateTimeOffset? LapsedAt(RelayEntitlement entitlement, DateTimeOffset now) =>
+        entitlement.GraceUntil switch
+        {
+            { } until when until <= now => until,
+            { } => null,
+            null => _endedClosedAt,
+        };
+
+    /// <summary>
+    /// How long after a fetch the next one is due, <paramref name="stoppedFor"/> after a lapse: about a
+    /// minute for <see cref="StoppedFastWindow"/>, so a renewal relays again within about a minute;
+    /// 5 to 10 minutes until <see cref="StoppedSlowWindow"/>; then hourly, as for a running plan.
+    /// </summary>
+    internal static TimeSpan StoppedRecheck(TimeSpan stoppedFor, double jitter) =>
+        stoppedFor < StoppedFastWindow ? StoppedRecheckFast * (0.75 + 0.5 * jitter)
+        : stoppedFor < StoppedSlowWindow ? StoppedRecheckSlow * (1 + jitter)
+        : RelayProtocol.EntitlementRefresh;
+
+    private double StoppedJitter(DateTimeOffset fetchedAt)
+    {
+        if (_stoppedJitterFor != fetchedAt)
+        {
+            _stoppedJitterFor = fetchedAt;
+            _stoppedJitter = Jitter();
+        }
+
+        return _stoppedJitter;
+    }
 
     private static bool NeedsRefresh(RelayRegistration registration, RelayEntitlement? entitlement, DateTimeOffset now) =>
         entitlement is null
@@ -318,7 +461,7 @@ public sealed class RelayWorker(
         var session = new RelaySocketSession(
             socket,
             state,
-            async (token, token2) => await OnEntitlementAsync(token, token2),
+            token => _pushedTokens = StorePushedAsync(_pushedTokens, token),
             registration.InstanceId!,
             time,
             logger,
@@ -329,6 +472,12 @@ public sealed class RelayWorker(
         logger.LogInformation("Opened the relay socket");
         var task = RunSessionAsync(session, socket, cts.Token);
         _session = new Session(task, session, cts, key.Thumbprint, entitlement, time.GetUtcNow());
+
+        // Only once the task has completed: a tick that a wake from inside it started would find the session
+        // still running, and wait its whole interval.
+        _ = task.ContinueWith(
+            static (_, woken) => ((RelayWakeup)woken!).Wake(),
+            wakeup, CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
     }
 
     private async Task<int?> RunSessionAsync(RelaySocketSession session, System.Net.WebSockets.WebSocket socket, CancellationToken ct)
@@ -340,16 +489,44 @@ public sealed class RelayWorker(
         finally
         {
             socket.Dispose();
-            wakeup.Wake();
         }
     }
 
     /// <summary>
-    /// Runs on the session's task, not the tick's, so it touches nothing of the worker's: the store
-    /// keeps whichever token was issued last, and the tick reads it from there.
+    /// Runs beside the tick, so it touches nothing of the worker's: the store keeps whichever token was
+    /// issued last, and the tick reads it from there.
     /// </summary>
-    private async Task OnEntitlementAsync(string token, CancellationToken ct) =>
-        await entitlements.AcceptPushedAsync(await store.ReadAsync(ct), token, ct);
+    private async Task StorePushedAsync(Task earlier, string token)
+    {
+        await earlier;
+        var ct = _abandonPushed.Token;
+        try
+        {
+            await entitlements.AcceptPushedAsync(await store.ReadAsync(ct), token, ct);
+        }
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
+        {
+            logger.LogError(ex, "Could not check an entitlement token the relay pushed; the next fetch brings a new one");
+        }
+        catch (OperationCanceledException)
+        {
+            logger.LogDebug("An entitlement token the relay pushed was not checked before this server stopped");
+        }
+    }
+
+    /// <summary>Lets the checks of pushed tokens end before the process does, for as long as a socket may take to close.</summary>
+    private async Task FinishPushedTokensAsync()
+    {
+        try
+        {
+            await _pushedTokens.WaitAsync(CloseWait, time);
+        }
+        catch (TimeoutException)
+        {
+            await _abandonPushed.CancelAsync();
+            await _pushedTokens;
+        }
+    }
 
     /// <summary>Acts on the close of a session that ended since the last tick.</summary>
     private async Task SettleEndedSessionAsync(CancellationToken ct)
@@ -385,7 +562,7 @@ public sealed class RelayWorker(
             && (await store.ReadAsync(ct)).Key?.Thumbprint != thumbprint)
         {
             _replacedInARow = 0;
-            _nextConnectAt = time.GetUtcNow();
+            _nextConnectAt = null;
             return;
         }
 
@@ -415,6 +592,7 @@ public sealed class RelayWorker(
             case RelayProtocol.CloseCodes.EntitlementEnded:
                 logger.LogWarning("The relay closed the socket: this instance's relay plan has ended");
                 _endedAsOf = entitlement.IssuedAt;
+                _endedClosedAt ??= time.GetUtcNow();
                 _nextRefreshAt = time.GetUtcNow();
                 break;
 

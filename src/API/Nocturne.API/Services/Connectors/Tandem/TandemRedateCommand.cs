@@ -89,7 +89,8 @@ internal static class TandemRedateCommand
             await using var scope = TenantJobScope.Open(services, tenant.ToContext(), Actor);
             var outcome = await scope.ServiceProvider.GetRequiredService<TandemRedate>()
                 .RunAsync(parsed.Options, window => output.WriteLine(
-                    $"Read pump dates {Day(window.From)} to {Day(window.To)}: {Count(window.Events)} events"),
+                    $"Read pump dates {Day(window.From)} to {Day(window.To)}: "
+                    + (window.Answered ? $"{Count(window.Events)} events" : "not answered")),
                     hold?.Lost ?? CancellationToken.None, ct);
             if (outcome.Report is { } report)
                 Write(report, parsed.Tenant, output);
@@ -148,6 +149,10 @@ internal static class TandemRedateCommand
         output.WriteLine($"Zone: {report.Zone}");
         foreach (var (from, to) in report.PumpDates)
             output.WriteLine($"Pump dates read: {Day(from)} to {Day(to)}");
+        foreach (var window in report.Unanswered)
+            output.WriteLine(
+                $"Warning: Tandem Source did not answer for {Day(DateOnly.FromDateTime(window.From))} to "
+                + $"{Day(DateOnly.FromDateTime(window.Through))}. An apply is refused.");
 
         output.WriteLine($"Clock changes: {report.ClockChanges.Count}");
         foreach (var change in report.ClockChanges)
@@ -187,16 +192,17 @@ internal static class TandemRedateCommand
 
         string[] header =
         [
-            "table", "mapped", "stored", "clock", "zone", "restorable", "zone-restorable", "user-deleted", "unattributed",
-            "not-stored",
+            "table", "mapped", "stored", "clock", "zone", "ended", "restorable", "zone-restorable", "user-deleted", "unattributed",
+            "not-stored", "held-elsewhere",
             "unmatched", "ahead-before", "ahead-after", "written", "skipped",
         ];
         output.WriteLine(Row(header));
         foreach (var table in report.Tables)
             output.WriteLine(Row([
                 table.Table,
-                Count(table.Mapped), Count(table.Stored), Count(table.Clock.Count), Count(table.Zone.Count),
+                Count(table.Mapped), Count(table.Stored), Count(table.Clock.Count), Count(table.Zone.Count), Count(table.Ended),
                 Count(table.Restorable), Count(table.RestorableZone), Count(table.UserDeleted), Count(table.Unattributed), Count(table.NotStored),
+                Count(table.HeldElsewhere),
                 Optional(table.Unmatched), Optional(table.AheadBefore), Optional(table.AheadAfter),
                 Count(table.Written), Count(table.Skipped),
             ]));

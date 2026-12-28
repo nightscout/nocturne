@@ -15,7 +15,8 @@ internal static class TestLegacyRepositories
         IDeviceEventRepository? deviceEvents = null,
         ITempBasalRepository? tempBasals = null,
         IBolusCalculationRepository? bolusCalculations = null,
-        IProfileActivationRepository? profileActivations = null) =>
+        IProfileActivationRepository? profileActivations = null,
+        ISitePlacementRepository? sitePlacements = null) =>
         new(
             boluses ?? Mock.Of<IBolusRepository>(),
             carbIntakes ?? Mock.Of<ICarbIntakeRepository>(),
@@ -24,5 +25,15 @@ internal static class TestLegacyRepositories
             deviceEvents ?? Mock.Of<IDeviceEventRepository>(),
             tempBasals ?? Mock.Of<ITempBasalRepository>(),
             bolusCalculations ?? Mock.Of<IBolusCalculationRepository>(),
-            profileActivations ?? Mock.Of<IProfileActivationRepository>());
+            profileActivations ?? Mock.Of<IProfileActivationRepository>(),
+            sitePlacements ?? NoSitePlacements());
+
+    private static ISitePlacementRepository NoSitePlacements()
+    {
+        var placements = new Mock<ISitePlacementRepository>();
+        placements
+            .Setup(r => r.GetLiveByDeviceEventIdsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+        return placements.Object;
+    }
 }

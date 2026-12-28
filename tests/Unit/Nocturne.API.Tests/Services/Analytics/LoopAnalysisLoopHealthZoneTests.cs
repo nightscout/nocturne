@@ -1,3 +1,4 @@
+using Nocturne.API.Tests.Infrastructure;
 using Nocturne.API.Services.ChartData;
 using Nocturne.Core.Clinical.Treatments;
 using FluentAssertions;
@@ -56,7 +57,7 @@ public class LoopAnalysisLoopHealthZoneTests
 
         var snapshots = new Mock<IApsSnapshotRepository>();
         snapshots
-            .Setup(r => r.GetLoopCyclesAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .Setup(r => r.GetSuggestedLoopCyclesAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
 
         var timeline = new Mock<ITherapyTimelineResolver>();
@@ -71,7 +72,7 @@ public class LoopAnalysisLoopHealthZoneTests
         var series = new Mock<IBasalSeriesBuilder>();
         series
             .Setup(b => b.BuildAsync(
-                It.IsAny<List<TempBasal>>(), It.IsAny<long>(), It.IsAny<long>(), It.IsAny<IReadOnlyList<ScaleFactorInterval>>(), It.IsAny<CancellationToken>()))
+                It.IsAny<List<TempBasal>>(), It.IsAny<long>(), It.IsAny<long>(), It.IsAny<IReadOnlyList<ScaleFactorInterval>>(), It.IsAny<long?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
 
         var spans = new Mock<IStateSpanRepository>();
@@ -94,12 +95,11 @@ public class LoopAnalysisLoopHealthZoneTests
             Mock.Of<ITempBasalRepository>(),
             Mock.Of<IDeviceEventRepository>(),
             Mock.Of<ISensorGlucoseRepository>(),
-            Mock.Of<ITargetRangeScheduleRepository>(),
-            Mock.Of<IActiveProfileResolver>(),
+            Mock.Of<ITargetRangeResolver>(),
             statistics.Object,
             aid.Object,
             deviceDates,
-            TimeProvider.System);
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<AidSystemMetricsReader>.Instance);
 
         var service = new LoopAnalysisService(
             glucoseRepository: Mock.Of<ISensorGlucoseRepository>(),
@@ -118,6 +118,8 @@ public class LoopAnalysisLoopHealthZoneTests
             iobCalculator: Mock.Of<IIobCalculator>(),
             cobCalculator: Mock.Of<ICobCalculator>(),
             therapySettingsRepository: Mock.Of<ITherapySettingsRepository>(),
+            patientRecordRepository: Mock.Of<IPatientRecordRepository>(),
+            profileVersions: new ProfileVersionCache(TestTenantCache.Create()),
             aidSystemMetrics: reader,
             deviceDates: deviceDates,
             deviceEventRepository: Mock.Of<IDeviceEventRepository>(),

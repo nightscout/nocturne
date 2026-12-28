@@ -13,6 +13,20 @@
 }
 
 /*
+ * A still the server painted for watercolour the page could do without (`watercolourWanted`) is
+ * not fetched where the browser saves data: without a box its lazy image never loads. app.html
+ * writes the attribute before first paint; the component takes the artwork out once it hydrates.
+ */
+:root[data-save-data] .watercolour-incidental .nwc-still {
+  display: none;
+}
+
+/* See ServedAtGuard.svelte. */
+:root[data-old-document] .first-reading {
+  visibility: hidden;
+}
+
+/*
  * Global print foundation for report pages.
  *
  * Hides the app chrome (sidebar, mobile header, transient banners/toasts) that
@@ -24,6 +38,14 @@
 @media print {
   @page {
     margin: 1.2cm;
+  }
+
+  @page report-landscape {
+    size: landscape;
+  }
+  /* On the body: a page name on the report alone would break the page after whatever comes before it. */
+  body:has([data-print-orientation="landscape"]) {
+    page: report-landscape;
   }
 
   /* Print colors faithfully — glucose bands and badges encode meaning. */

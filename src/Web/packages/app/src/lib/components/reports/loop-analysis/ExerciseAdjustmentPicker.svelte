@@ -7,7 +7,6 @@
   import { Button } from "#lib/components/ui/button/index.js";
   import * as Dialog from "#lib/components/ui/dialog/index.js";
   import ExerciseAdjustmentChoice from "./ExerciseAdjustmentChoice.svelte";
-  import { exerciseRecords } from "./exercise-adjustment-labels.svelte";
 
   let open = $state(false);
   const offered = $derived(page.data.isShareHost !== true && page.data.isGuestSession !== true);
@@ -27,9 +26,10 @@
       <Dialog.Header>
         <Dialog.Title>What counts as exercise</Dialog.Title>
         <Dialog.Description>
-          Loop Analysis counts the time of {exerciseRecords()} as exercise. It also counts each override
-          that has an exercise word in its name, such as run, gym or swim. To stop one from counting,
-          clear it here. Select the temporary targets and overrides that you also use for exercise.
+          Loop Analysis counts the time of exercise records from connected apps and devices as
+          exercise. It also counts each override that has an exercise word in its name, such as run,
+          gym or swim. To stop one from counting, clear it here. Select the temporary targets and
+          overrides that you also use for exercise.
         </Dialog.Description>
       </Dialog.Header>
       <ExerciseAdjustmentChoice onsaved={() => (open = false)} />

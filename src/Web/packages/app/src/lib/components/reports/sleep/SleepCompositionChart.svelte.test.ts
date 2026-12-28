@@ -32,7 +32,7 @@ describe("SleepCompositionChart", () => {
   it("draws one column per served day, gap days included", async () => {
     const days = ["2026-01-10", "2026-01-11", "2026-01-12"];
 
-    const { container } = render(SleepCompositionChart, {
+    const { container } = await render(SleepCompositionChart, {
       nights: [night("2026-01-10"), night("2026-01-12")],
       days,
     });
@@ -43,7 +43,7 @@ describe("SleepCompositionChart", () => {
   });
 
   it("drops a night whose display day is not in the served list", async () => {
-    const { container } = render(SleepCompositionChart, {
+    const { container } = await render(SleepCompositionChart, {
       nights: [night("2026-01-09"), night("2026-01-10")],
       days: ["2026-01-10", "2026-01-11"],
     });
@@ -55,7 +55,7 @@ describe("SleepCompositionChart", () => {
 
   it("takes focus, click and Enter only on days with a night", async () => {
     goto.mockClear();
-    const { container } = render(SleepCompositionChart, {
+    const { container } = await render(SleepCompositionChart, {
       nights: [night("2026-01-10"), night("2026-01-12")],
       days: ["2026-01-10", "2026-01-11", "2026-01-12"],
     });

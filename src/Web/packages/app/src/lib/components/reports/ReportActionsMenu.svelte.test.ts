@@ -21,8 +21,8 @@ async function choose(name: string) {
 }
 
 describe("ReportActionsMenu", () => {
-  it("lists the report's links, then Print and Filters", async () => {
-    render(ReportActionsMenu, {
+  it("lists the report's links, then printing and Filters", async () => {
+    await render(ReportActionsMenu, {
       print: printFlow,
       openFilters: () => {},
       links: [{ label: "Open as custom report", href: "/reports/custom/new?template=agp" }],
@@ -33,24 +33,24 @@ describe("ReportActionsMenu", () => {
     const items = page.getByRole("menuitem").elements();
     expect(items.map((item) => item.textContent?.trim())).toEqual([
       "Open as custom report",
-      "Print",
+      "Print or save PDF",
       "Filters",
     ]);
     expect(items[0].getAttribute("href")).toBe("/reports/custom/new?template=agp");
   });
 
   it("offers no Filters where the report does not read the shared range", async () => {
-    render(ReportActionsMenu, { print: printFlow });
+    await render(ReportActionsMenu, { print: printFlow });
 
     await page.getByRole("button", { name: "Report actions" }).click();
 
-    await expect.element(page.getByRole("menuitem", { name: "Print" })).toBeVisible();
+    await expect.element(page.getByRole("menuitem", { name: "Print or save PDF" })).toBeVisible();
     expect(page.getByRole("menuitem", { name: "Filters" }).query()).toBeNull();
   });
 
   it("opens the Filters panel", async () => {
     const openFilters = vi.fn();
-    render(ReportActionsMenu, { print: printFlow, openFilters });
+    await render(ReportActionsMenu, { print: printFlow, openFilters });
 
     await choose("Filters");
 
@@ -58,7 +58,7 @@ describe("ReportActionsMenu", () => {
   });
 
   it("says nothing until the print dialog has closed", async () => {
-    render(ReportActionsMenu, { print: printFlow });
+    await render(ReportActionsMenu, { print: printFlow });
 
     await expect.element(page.getByRole("button", { name: "Report actions" })).toBeVisible();
     await expect.element(page.getByText("Sent to print")).not.toBeInTheDocument();
@@ -66,26 +66,26 @@ describe("ReportActionsMenu", () => {
 
   it("notes the print was sent once the dialog returns", async () => {
     const print = vi.spyOn(window, "print").mockImplementation(() => {});
-    render(ReportActionsMenu, { print: printFlow });
+    await render(ReportActionsMenu, { print: printFlow });
 
-    await choose("Print");
+    await choose("Print or save PDF");
 
     await expect.element(page.getByText("Sent to print")).toBeVisible();
     expect(print).toHaveBeenCalledOnce();
   });
 
   it("says nothing when the print dialog never opened", async () => {
-    render(ReportActionsMenu, { print: async () => false });
+    await render(ReportActionsMenu, { print: async () => false });
 
-    await choose("Print");
+    await choose("Print or save PDF");
 
     await expect.element(page.getByText("Sent to print")).not.toBeInTheDocument();
   });
 
   it("keeps the note off the printed page", async () => {
     vi.spyOn(window, "print").mockImplementation(() => {});
-    render(ReportActionsMenu, { print: printFlow });
-    await choose("Print");
+    await render(ReportActionsMenu, { print: printFlow });
+    await choose("Print or save PDF");
     await expect.element(page.getByText("Sent to print")).toBeVisible();
 
     await cdp().send("Emulation.setEmulatedMedia", { media: "print" });

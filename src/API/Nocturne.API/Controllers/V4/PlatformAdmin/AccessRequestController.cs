@@ -58,6 +58,8 @@ public class AccessRequestController(
     [HttpPost("{subjectId:guid}/approve")]
     [RemoteCommand(Invalidates = ["GetPendingRequests"])]
     [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<ActionResult> Approve(
@@ -68,15 +70,29 @@ public class AccessRequestController(
         if (await HttpContext.IsCallerInactiveAsync(ct))
             return Challenge();
 
-        var result = await accessRequests.ApproveAsync(
-            subjectId,
-            tenantAccessor.Context?.TenantId,
-            request.RoleIds,
-            request.DirectPermissions,
-            request.LimitTo24Hours,
-            HttpContext.GetGrantedScopes(),
-            HttpContext.GetSubjectId(),
-            ct);
+        if (HttpContext.CallerGrantCeiling() is not { } ceiling)
+            return this.CallerAccessFromTeamProblem();
+
+        ApproveAccessRequestResult result;
+        try
+        {
+            result = await accessRequests.ApproveAsync(
+                subjectId,
+                tenantAccessor.Context?.TenantId,
+                request.RoleIds,
+                request.DirectPermissions,
+                HttpContext.InheritGivenHistoryClamp(request.LimitTo24Hours),
+                HttpContext.InheritAccessEnd(null),
+                ceiling.Scopes,
+                HttpContext.GetSubjectId(),
+                HttpContext.MemberCaller(),
+                ct);
+        }
+        catch (CallerAccessLoweredException lowered)
+        {
+            return (ActionResult)await this.JudgeAgainAsync(
+                lowered, requiredScope: null, async () => await Approve(subjectId, request, ct));
+        }
 
         switch (result.Outcome)
         {
@@ -84,12 +100,16 @@ public class AccessRequestController(
                 return Ok();
             case ApproveAccessRequestOutcome.NothingGranted:
                 return this.BadRequestProblem("At least one role or direct permission is required");
-            case ApproveAccessRequestOutcome.RoleGrantRefused:
-                var foreignRole = result.RoleGrant!.ErrorCode == RoleGrantValidation.ForeignRole;
+            case ApproveAccessRequestOutcome.GrantRefused when result.Refusal is { } refusal:
+                var exceedsCaller = refusal.Code == GrantCeilingViolation.ExceedsGranter;
                 return Problem(
-                    detail: result.RoleGrant.ErrorDescription,
-                    statusCode: foreignRole ? 400 : 403,
-                    title: foreignRole ? "Bad Request" : "Forbidden");
+                    detail: refusal.Description,
+                    statusCode: exceedsCaller ? 403 : 400,
+                    title: exceedsCaller ? "Forbidden" : "Bad Request");
+            case ApproveAccessRequestOutcome.ExemptFromHistoryClamp:
+                return this.BadRequestProblem(MemberScopeResolver.ExemptFromHistoryClampDetail);
+            case ApproveAccessRequestOutcome.OwnerAccessEnds:
+                return this.BadRequestProblem(AccessEndRequest.OwnerDetail);
             case ApproveAccessRequestOutcome.AlreadyMember:
                 return Problem(detail: "The subject is already a member.", statusCode: 409, title: "Conflict");
             case ApproveAccessRequestOutcome.NotFound:
@@ -128,8 +148,7 @@ public class AccessRequestController(
             return Problem(detail: refusal, statusCode: StatusCodes.Status409Conflict, title: "Conflict");
 
         logger.LogInformation(
-            "Access request denied: subject {SubjectId} ({Name}) deleted",
-            subjectId, subject.Name);
+            "Access request denied: subject {SubjectId} deleted", subjectId);
 
         return Ok();
     }

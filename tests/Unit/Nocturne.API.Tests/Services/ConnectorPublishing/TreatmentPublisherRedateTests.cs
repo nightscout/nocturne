@@ -1,5 +1,6 @@
 using System.Data.Common;
 using Microsoft.Extensions.Logging.Abstractions;
+using Nocturne.API.Services.Audit;
 using Nocturne.API.Services.ConnectorPublishing;
 using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Connectors.Core.Models;
@@ -25,24 +26,28 @@ public class TreatmentPublisherRedateTests
     private readonly Mock<IBolusCalculationRepository> _calculations = new();
     private readonly Mock<ITempBasalRepository> _tempBasals = new();
     private readonly Mock<IBasalRateResolver> _basalRates = new();
+    private readonly List<(Guid Id, DateTime At)[]> _written = [];
+    private readonly List<TempBasal> _writtenSpans = [];
     private readonly TreatmentPublisher _publisher;
 
     public TreatmentPublisherRedateTests()
     {
         _basalRates.Setup(r => r.BuildResolverAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((Func<long, double?>)(_ => 0.8));
-        _calculations.Setup(r => r.UpdateAsync(It.IsAny<Guid>(), It.IsAny<BolusCalculation>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((Guid _, BolusCalculation row, WriteOrigin _, CancellationToken _) => row);
-        _tempBasals.Setup(r => r.UpdateAsync(It.IsAny<Guid>(), It.IsAny<TempBasal>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((Guid _, TempBasal row, WriteOrigin _, CancellationToken _) => row);
+        _calculations.Setup(r => r.BulkUpsertAsync(It.IsAny<IEnumerable<BolusCalculation>>(), WriteOrigin.Backfill, It.IsAny<CancellationToken>()))
+            .Callback((IEnumerable<BolusCalculation> rows, WriteOrigin _, CancellationToken _) =>
+                _written.Add([.. rows.Select(row => (row.Id, row.Timestamp))]));
+        _tempBasals.Setup(r => r.BulkUpsertAsync(It.IsAny<IEnumerable<TempBasal>>(), WriteOrigin.Backfill, It.IsAny<CancellationToken>()))
+            .Callback((IEnumerable<TempBasal> rows, WriteOrigin _, CancellationToken _) => _writtenSpans.AddRange(rows));
         _publisher = new TreatmentPublisher(
-            Mock.Of<ITreatmentService>(),
+            new Mock<ITreatmentService>().RunsConnectorWrites().Object,
             TestLegacyRepositories.Of(bolusCalculations: _calculations.Object, tempBasals: _tempBasals.Object),
             Mock.Of<IBasalInjectionRepository>(),
             Mock.Of<IPatientInsulinRepository>(),
             _basalRates.Object,
             Mock.Of<IPatientDeviceStamper>(),
-            new TestAuditActor(),
+            TestAuditHorizon.NeverPurged(),
+            new AuditContext(),
             new PublishSkipTally(),
             new SettableTenantAccessor(),
             Mock.Of<IDocumentProcessingService>(),
@@ -73,29 +78,24 @@ public class TreatmentPublisherRedateTests
         redated.Should().BeTrue();
         _calculations.Verify(r => r.GetByLegacyIdsAsync(
             It.Is<IEnumerable<string>>(ids => ids.Order().SequenceEqual(new[] { "a", "b", "c", "e" })), It.IsAny<CancellationToken>()), Times.Once);
-        _calculations.Verify(r => r.UpdateAsync(moved.Id, It.Is<BolusCalculation>(c => c.Timestamp == Noon.AddHours(-1)),
-            WriteOrigin.Backfill, It.IsAny<CancellationToken>()), Times.Once);
-        _calculations.Verify(r => r.UpdateAsync(twice.Id, It.Is<BolusCalculation>(c => c.Timestamp == Noon.AddHours(-2)),
-            WriteOrigin.Backfill, It.IsAny<CancellationToken>()), Times.Once);
-        _calculations.Verify(r => r.UpdateAsync(It.IsAny<Guid>(), It.IsAny<BolusCalculation>(), It.IsAny<WriteOrigin>(),
-            It.IsAny<CancellationToken>()), Times.Exactly(2));
+        _written.Should().ContainSingle().Which.Should().BeEquivalentTo(
+            new[] { (moved.Id, Noon.AddHours(-1)), (twice.Id, Noon.AddHours(-2)) });
         anotherSources.Timestamp.Should().Be(Noon);
     }
 
     [Fact]
-    public async Task A_row_deleted_before_its_update_is_left_and_the_rest_are_written()
+    public async Task Moved_rows_are_written_in_batches_newest_first()
     {
-        var deleted = Calculation("a", Noon);
-        var live = Calculation("b", Noon);
-        Stored(deleted, live);
-        _calculations.Setup(r => r.UpdateAsync(deleted.Id, It.IsAny<BolusCalculation>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
-            .ThrowsAsync(new KeyNotFoundException());
+        var hours = Enumerable.Range(0, StoredRedate.WriteChunk + 1).ToList();
+        Stored([.. hours.Select(hour => Calculation($"calculation-{hour}", Noon.AddHours(hour)))]);
 
         var redated = await _publisher.RedateBolusCalculationsAsync(
-            [Calculation("a", Noon.AddHours(-1)), Calculation("b", Noon.AddHours(-1))], Source);
+            hours.Select(hour => Calculation($"calculation-{hour}", Noon.AddHours(hour - 1))), Source);
 
         redated.Should().BeTrue();
-        _calculations.Verify(r => r.UpdateAsync(live.Id, It.IsAny<BolusCalculation>(), WriteOrigin.Backfill, It.IsAny<CancellationToken>()), Times.Once);
+        _written.Select(batch => batch.Length).Should().Equal(StoredRedate.WriteChunk, 1);
+        _written.SelectMany(batch => batch).Select(row => row.At).Should().Equal(
+            hours.Select(hour => Noon.AddHours(hour - 1)).Reverse());
     }
 
     [Fact]
@@ -131,10 +131,9 @@ public class TreatmentPublisherRedateTests
         var redated = await _publisher.RedateTempBasalsAsync([Span("a", Noon.AddHours(-1), Noon.AddMinutes(30))], Source);
 
         redated.Should().BeTrue();
-        _tempBasals.Verify(r => r.UpdateAsync(stored.Id, It.Is<TempBasal>(b =>
-                b.StartTimestamp == Noon.AddHours(-1) && b.EndTimestamp == Noon.AddMinutes(30)
-                && b.OriginEvidence == TempBasalOriginEvidence.Reported),
-            WriteOrigin.Backfill, It.IsAny<CancellationToken>()), Times.Once);
+        _writtenSpans.Should().ContainSingle().Which.Should().Match<TempBasal>(b =>
+            b.Id == stored.Id && b.StartTimestamp == Noon.AddHours(-1) && b.EndTimestamp == Noon.AddMinutes(30)
+            && b.OriginEvidence == TempBasalOriginEvidence.Reported);
     }
 
     [Fact]
@@ -147,15 +146,58 @@ public class TreatmentPublisherRedateTests
 
         var redated = await _publisher.RedateTempBasalsAsync(
             [Span("open", Noon.AddHours(-5), Noon.AddHours(-4)), Span("closed", Noon.AddHours(-6), Noon.AddHours(-5))],
-            Source, keepLengthAt: Noon.AddHours(-5));
+            Source, keepLengthOf: new HashSet<string> { "open" });
 
         redated.Should().BeTrue();
-        _tempBasals.Verify(r => r.UpdateAsync(open.Id, It.Is<TempBasal>(b =>
-                b.StartTimestamp == Noon.AddHours(-5) && b.EndTimestamp == Noon),
-            WriteOrigin.Backfill, It.IsAny<CancellationToken>()), Times.Once);
-        _tempBasals.Verify(r => r.UpdateAsync(closed.Id, It.Is<TempBasal>(b =>
-                b.StartTimestamp == Noon.AddHours(-6) && b.EndTimestamp == Noon.AddHours(-5)),
-            WriteOrigin.Backfill, It.IsAny<CancellationToken>()), Times.Once);
+        _writtenSpans.Select(b => (b.Id, b.StartTimestamp, b.EndTimestamp)).Should().BeEquivalentTo(
+            new (Guid, DateTime, DateTime?)[]
+            {
+                (open.Id, Noon.AddHours(-5), Noon),
+                (closed.Id, Noon.AddHours(-6), Noon.AddHours(-5)),
+            });
+    }
+
+    [Fact]
+    public async Task With_a_start_to_move_from_only_a_row_still_there_moves_and_keeps_its_length()
+    {
+        var there = Span("there", Noon, Noon.AddHours(5));
+        var movedByAPerson = Span("moved", Noon.AddMinutes(7), Noon.AddHours(1));
+        var unnamed = Span("unnamed", Noon, Noon.AddHours(1));
+        _tempBasals.Setup(r => r.GetByLegacyIdsAsync(It.IsAny<IEnumerable<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IEnumerable<string> ids, CancellationToken _) =>
+                [.. new[] { there, movedByAPerson, unnamed }.Where(row => ids.Contains(row.LegacyId))]);
+
+        var redated = await _publisher.RedateTempBasalsAsync(
+            [.. new[] { "there", "moved", "unnamed" }.Select(id => Span(id, Noon.AddHours(-1), Noon))], Source,
+            movesFrom: new Dictionary<string, DateTime> { ["there"] = Noon, ["moved"] = Noon });
+
+        redated.Should().BeTrue();
+        _writtenSpans.Select(b => (b.Id, b.StartTimestamp, b.EndTimestamp)).Should()
+            .Equal((there.Id, Noon.AddHours(-1), Noon.AddHours(4)));
+    }
+
+    /// <summary>The rate of a suspension is stored as 0, so an origin taken from the record would erase the amount.</summary>
+    [Theory]
+    [InlineData(TempBasalOrigin.Manual, TempBasalOrigin.Suspended, TempBasalOrigin.Manual)]
+    [InlineData(TempBasalOrigin.Manual, TempBasalOrigin.Scheduled, TempBasalOrigin.Manual)]
+    [InlineData(TempBasalOrigin.Algorithm, TempBasalOrigin.Scheduled, TempBasalOrigin.Scheduled)]
+    public async Task With_a_start_to_move_from_a_row_keeps_the_origin_a_person_gave_it(
+        TempBasalOrigin stored, TempBasalOrigin sent, TempBasalOrigin settledFrom)
+    {
+        var row = Span("a", Noon, Noon.AddHours(1));
+        row.Origin = stored;
+        _tempBasals.Setup(r => r.GetByLegacyIdsAsync(It.IsAny<IEnumerable<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([row]);
+        var record = Span("a", Noon.AddHours(-1), Noon);
+        record.Origin = sent;
+
+        await _publisher.RedateTempBasalsAsync(
+            [record], Source, movesFrom: new Dictionary<string, DateTime> { ["a"] = Noon });
+
+        var written = _writtenSpans.Should().ContainSingle().Which;
+        written.StartTimestamp.Should().Be(Noon.AddHours(-1));
+        written.Origin.Should().Be(settledFrom);
+        written.Rate.Should().Be(0.8);
     }
 
     [Fact]
@@ -169,7 +211,7 @@ public class TreatmentPublisherRedateTests
 
         redated.Should().BeTrue();
         _basalRates.Verify(r => r.BuildResolverAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>()), Times.Never);
-        _tempBasals.Verify(r => r.UpdateAsync(It.IsAny<Guid>(), It.IsAny<TempBasal>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()), Times.Never);
+        _writtenSpans.Should().BeEmpty();
     }
 
     private sealed class StoreDown() : DbException("The store is down.");

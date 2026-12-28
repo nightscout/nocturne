@@ -32,7 +32,7 @@ public class SensorGlucoseRepositoryDataExclusionTests : IDisposable
             new TestNocturneDbContextFactory(_context),
             new Mock<IDuplicateLinker>().Object,
             new TestAuditActor(),
-            NullLogger<SensorGlucoseRepository>.Instance,
+            NullLogger<SensorGlucoseRepository>.Instance, TimeProvider.System,
             entrySink: new Mock<IDataEventSink<Entry>>().Object);
     }
 
@@ -142,7 +142,7 @@ public class SensorGlucoseRepositoryDataExclusionTests : IDisposable
         (await _repo.GetAsync(null, null, null, null, limit: 100)).Should().HaveCount(13);
         (await _repo.GetForEntriesAsync(null, null, null, null, limit: 100)).Should().HaveCount(13);
         (await _repo.GetTrustedAsync(null, null, limit: 100, offset: 0, descending: true)).Should().HaveCount(13);
-        (await _repo.CountForEntriesAsync(null, null)).Should().Be(13);
+        (await _repo.CountForEntriesAsync(null, null, null, GlucoseStreams.Canonical)).Should().Be(13);
         (await _repo.GetStreamSeriesAsync(newest, Start.AddHours(-1))).Should().HaveCount(13);
         (await _repo.GetCanonicalModifiedSinceAsync(0, 100)).Should().OnlyContain(r => !r.Deleted).And.HaveCount(13);
     }

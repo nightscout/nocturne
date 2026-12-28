@@ -39,7 +39,7 @@ describe("the import that continues in the app", () => {
   });
 
   it("asks the server nothing when no import is watched", async () => {
-    render(Harness);
+    await render(Harness);
 
     await expect.element(notice()).not.toBeInTheDocument();
     expect(statusSpy).not.toHaveBeenCalled();
@@ -48,14 +48,14 @@ describe("the import that continues in the app", () => {
   it("covers the app with the notice while a watched import runs", async () => {
     watchImport("job-1");
 
-    render(Harness);
+    await render(Harness);
 
     await expect.element(notice()).toBeVisible();
     await expect.element(page.getByText("Your recent data is ready.")).toBeVisible();
     await expect
       .element(notice())
-      .toHaveTextContent(/You can use Nocturne while the import continues/);
-    await expect.element(notice()).toHaveTextContent(/40% imported/);
+      .toMatchTextContent(/You can use Nocturne while the import continues/);
+    await expect.element(notice()).toMatchTextContent(/40% imported/);
     await expect.element(banner()).not.toBeInTheDocument();
   });
 
@@ -64,7 +64,7 @@ describe("the import that continues in the app", () => {
   it("leaves the rest of the page able to take a tap", async () => {
     watchImport("job-1");
 
-    render(Harness);
+    await render(Harness);
 
     await expect.element(notice()).toBeVisible();
     expect(document.body.style.pointerEvents).not.toBe("none");
@@ -74,7 +74,7 @@ describe("the import that continues in the app", () => {
   it("closes on Escape", async () => {
     watchImport("job-1");
 
-    render(Harness);
+    await render(Harness);
     await expect.element(notice()).toBeVisible();
 
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
@@ -84,7 +84,7 @@ describe("the import that continues in the app", () => {
   });
 
   it("follows an import named after the app loaded", async () => {
-    render(Harness);
+    await render(Harness);
     await expect.element(banner()).not.toBeInTheDocument();
 
     watchImport("job-late", { acknowledged: true });
@@ -96,14 +96,14 @@ describe("the import that continues in the app", () => {
     status = { ...status, recentDataReady: false };
     watchImport("job-1");
 
-    render(Harness);
+    await render(Harness);
 
     await expect.element(page.getByText("Nocturne is importing your data.")).toBeVisible();
   });
 
   it("leaves a banner once the notice is closed, and does not cover the app again", async () => {
     watchImport("job-1");
-    const first = render(Harness);
+    const first = await render(Harness);
 
     await page.getByRole("button", { name: "Continue to Nocturne" }).click();
 
@@ -111,7 +111,7 @@ describe("the import that continues in the app", () => {
     await expect.element(banner()).toBeVisible();
 
     first.unmount();
-    render(Harness);
+    await render(Harness);
 
     await expect.element(banner()).toBeVisible();
     await expect.element(notice()).not.toBeInTheDocument();
@@ -120,7 +120,7 @@ describe("the import that continues in the app", () => {
   it("shows only the banner for an import started from a page that shows its progress", async () => {
     watchImport("job-1", { acknowledged: true });
 
-    render(Harness);
+    await render(Harness);
 
     await expect.element(banner()).toBeVisible();
     await expect.element(notice()).not.toBeInTheDocument();
@@ -131,7 +131,7 @@ describe("the import that continues in the app", () => {
     watchImport("job-1");
     const ended = vi.fn();
 
-    render(Harness, { ended });
+    await render(Harness, { ended });
 
     await expect
       .poll(() => ended.mock.calls.map((call) => call[0]))
@@ -144,7 +144,7 @@ describe("the import that continues in the app", () => {
     statusError = { status: 403 };
     watchImport("job-other-tenant");
 
-    render(Harness);
+    await render(Harness);
 
     await expect.poll(() => localStorage.getItem(WATCHED_KEY)).toBeNull();
     await expect.element(notice()).not.toBeInTheDocument();

@@ -107,14 +107,7 @@ public partial class TeamRepository
         if (teamId is not { } id)
             return (Refused(TeamAccessRefusal.NotFound), null);
 
-        var locked = (await StaffSubjectsAsync(db, id, ct)).Append(approver.SubjectId).ToHashSet();
-        await db.LockSubjectRowsSharedAsync(locked, ct);
-        await db.LockTenantOwnersAsync(grant.TenantId, ct);
-        await db.LockTeamManagersAsync(id, ct);
-        await db.LockTeamAccessAsync(grant.TenantId, ct);
-
-        var staffSubjects = await StaffSubjectsAsync(db, id, ct);
-        if (!locked.IsSupersetOf(staffSubjects))
+        if (await LockTeamAtSiteAsync(db, grant.TenantId, id, [approver.SubjectId], ct) is not { } staffSubjects)
             return null;
 
         var link = await db.TeamAccessLinks.FirstOrDefaultAsync(l => l.TokenHash == tokenHash, ct);
@@ -250,14 +243,7 @@ public partial class TeamRepository
         CancellationToken ct)
     {
         var db = unit.Context;
-        var locked = (await StaffSubjectsAsync(db, teamId, ct)).ToHashSet();
-        await db.LockSubjectRowsSharedAsync(locked, ct);
-        await db.LockTenantOwnersAsync(tenantId, ct);
-        await db.LockTeamManagersAsync(teamId, ct);
-        await db.LockTeamAccessAsync(tenantId, ct);
-
-        var staff = await StaffSubjectsAsync(db, teamId, ct);
-        if (!locked.IsSupersetOf(staff))
+        if (await LockTeamAtSiteAsync(db, tenantId, teamId, [], ct) is not { } staff)
             return null;
 
         var (owner, direct) = await DirectOwnerAsync(db, tenantId, editor.SubjectId, now, ct);
@@ -328,6 +314,21 @@ public partial class TeamRepository
         return roles.Any(r => Scope.ValidateGrant(r.Permissions, scopes) is not null)
             ? ([], limited, TeamAccessRefusal.RoleWiderThanApprover)
             : (roles, limited, null);
+    }
+
+    /// <summary>
+    /// Takes the rows of the team's staff and of <paramref name="alsoLock"/>, the site's owners lock, the team's
+    /// manager lock and the site's team access lock, and returns the staff read under them; null as
+    /// <see cref="StaffRows.ReadAgainAsync"/> says.
+    /// </summary>
+    private static async Task<List<Guid>?> LockTeamAtSiteAsync(
+        NocturneDbContext db, Guid tenantId, Guid teamId, IEnumerable<Guid> alsoLock, CancellationToken ct)
+    {
+        var rows = await StaffRows.LockAsync(db, () => StaffSubjectsAsync(db, teamId, ct), alsoLock, ct);
+        await db.LockTenantOwnersAsync(tenantId, ct);
+        await db.LockTeamManagersAsync(teamId, ct);
+        await db.LockTeamAccessAsync(tenantId, ct);
+        return await rows.ReadAgainAsync();
     }
 
     private static Task<List<Guid>> StaffSubjectsAsync(NocturneDbContext db, Guid teamId, CancellationToken ct) =>

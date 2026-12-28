@@ -45,6 +45,32 @@ public class GlucoseProcessingResolverTests
         model.Mgdl.Should().Be(125);
     }
 
+    [Theory]
+    [Trait("Category", "Unit")]
+    [InlineData("5", null)]
+    [InlineData("1", null)]
+    [InlineData("5", 118d)]
+    public async Task Resolve_ANumberForAProcessing_IsNoProcessing(string processing, double? smoothedMgdl)
+    {
+        var model = new SensorGlucose { Mgdl = 120 };
+        await _resolver.ResolveAsync(model, processing, smoothedMgdl, null);
+        model.GlucoseProcessing.Should().BeNull();
+        model.SmoothedMgdl.Should().Be(smoothedMgdl);
+        model.UnsmoothedMgdl.Should().BeNull();
+        model.Mgdl.Should().Be(120);
+    }
+
+    [Fact]
+    [Trait("Category", "Unit")]
+    public async Task Resolve_ANumberForAProcessing_LeavesTheSourceRuleToDecide()
+    {
+        _configProvider.Setup(x => x.GetSourceDefaultsAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new() { Match = "Juggluco", Field = "app", Processing = GlucoseProcessing.Unsmoothed }]);
+        var model = new SensorGlucose { Mgdl = 120, App = "Juggluco" };
+        await _resolver.ResolveAsync(model, "5", null, null);
+        model.GlucoseProcessing.Should().Be(GlucoseProcessing.Unsmoothed);
+    }
+
     [Fact]
     [Trait("Category", "Unit")]
     public async Task Resolve_NoProcessingInfo_LeavesFieldsNull()

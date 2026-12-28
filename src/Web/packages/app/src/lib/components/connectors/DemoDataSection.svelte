@@ -1,11 +1,11 @@
 <script lang="ts">
   import { formatNumber } from "#lib/utils/formatting.js";
   import * as Dialog from "#lib/components/ui/dialog/index.js";
+  import { ConfirmDialog } from "#lib/components/ui/confirm-dialog/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import Sparkles from "@lucide/svelte/icons/sparkles";
   import CheckCircle from "@lucide/svelte/icons/circle-check-big";
   import AlertCircle from "@lucide/svelte/icons/circle-alert";
-  import Loader2 from "@lucide/svelte/icons/loader-circle";
   import Trash2 from "@lucide/svelte/icons/trash-2";
   import { deleteDemoData as deleteDemoDataRemote } from "#lib/api/generated/services.generated.remote.js";
   import { describeSubmitError } from "#lib/forms/submit-error.js";
@@ -24,6 +24,7 @@
   );
 
   let isDeletingDemo = $state(false);
+  let showConfirm = $state(false);
   let demoDeleteResult = $state<{
     success?: boolean;
     totalDeleted?: number;
@@ -34,7 +35,6 @@
   $effect(() => {
     if (open) {
       demoDeleteResult = null;
-      isDeletingDemo = false;
     }
   });
 
@@ -48,8 +48,9 @@
         totalDeleted: result.totalDeleted,
         error: result.error ?? undefined,
       };
-      if (result.success && onDeleteComplete) {
-        await onDeleteComplete();
+      if (result.success) {
+        showConfirm = false;
+        await onDeleteComplete?.();
       }
     } catch (e) {
       demoDeleteResult = {
@@ -80,7 +81,7 @@
           <div class="rounded-lg border border-success/30 bg-success/10 p-4">
             <div class="flex items-center gap-2 text-success">
               <CheckCircle class="h-5 w-5" />
-              <span class="font-medium">Demo data cleared successfully</span>
+              <span class="font-medium">Demo data deleted</span>
             </div>
             <p class="text-sm text-success mt-1">
               Deleted {formatNumber(demoDeleteResult.totalDeleted)} records
@@ -121,16 +122,34 @@
     <Dialog.Footer>
       <Button variant="outline" onclick={() => (open = false)}>Close</Button>
       {#if canManage && !demoDeleteResult?.success}
-        <Button variant="destructive" onclick={deleteDemoData} disabled={isDeletingDemo}>
-          {#if isDeletingDemo}
-            <Loader2 class="h-4 w-4 animate-spin" />
-            Deleting...
-          {:else}
-            <Trash2 class="h-4 w-4" />
-            Clear demo data
-          {/if}
+        <Button
+          variant="destructive"
+          onclick={() => (showConfirm = true)}
+          disabled={isDeletingDemo}
+        >
+          <Trash2 class="h-4 w-4" />
+          Delete demo data
         </Button>
       {/if}
     </Dialog.Footer>
   </Dialog.Content>
 </Dialog.Root>
+
+<ConfirmDialog
+  bind:open={showConfirm}
+  title="Permanently delete demo data"
+  confirmLabel="Delete demo data"
+  confirmationPhrase="DELETE"
+  destructive
+  busy={isDeletingDemo}
+  onConfirm={deleteDemoData}
+>
+  {#snippet description()}
+    Nocturne deletes all demo data. Your real health data is not affected. You cannot undo this
+    action.
+  {/snippet}
+
+  {#if demoDeleteResult?.success === false}
+    <p role="alert" class="text-sm text-destructive">{demoDeleteResult.error}</p>
+  {/if}
+</ConfirmDialog>

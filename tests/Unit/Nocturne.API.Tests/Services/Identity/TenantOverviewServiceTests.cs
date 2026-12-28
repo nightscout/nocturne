@@ -30,7 +30,7 @@ using static Nocturne.API.Tests.Services.Identity.TenantOverviewTestKit;
 namespace Nocturne.API.Tests.Services.Identity;
 
 [Trait("Category", "Unit")]
-public partial class TenantOverviewServiceTests
+public partial class TenantOverviewServiceTests : TenantOverviewDatabases
 {
     private static readonly TenantOverviewThresholds Defaults = new(55, 80, 180, 260);
 
@@ -383,6 +383,38 @@ public partial class TenantOverviewServiceTests
         reason.MinutesSinceReading.Should().BeInRange(179, 181);
     }
 
+    [Theory]
+    [InlineData(true, 95, GlucoseStatus.Low)]
+    [InlineData(false, 80, GlucoseStatus.InRange)]
+    public async Task GetOverview_aRuleBelowTheTarget_readsThatPersonsTargetForAReaderOfTheProfile(
+        bool readsProfile, double low, GlucoseStatus status)
+    {
+        var subjectId = Guid.NewGuid();
+        var options = NewOptions();
+        // Every other scope is held, so only the therapy profile's opens the target.
+        List<string> scopes = [Scope.GlucoseRead, Scope.AlertsRead, Scope.TreatmentsRead, Scope.DevicesRead, Scope.ReportsRead];
+        if (readsProfile)
+            scopes.Add(Scope.TherapyRead);
+        var person = SeedMembership(options, subjectId, "person", scopes);
+        var other = SeedMembership(options, subjectId, "other", scopes);
+        const string belowTarget = """{"schema_version":2,"operator":"<","value_from":{"fact":"target_low"}}""";
+        SeedActiveExcursion(options, person, AlertRuleSeverity.Warning, belowTarget);
+        SeedActiveExcursion(options, other, AlertRuleSeverity.Warning, belowTarget);
+
+        var fakes = new Fakes();
+        fakes.Data[person] = new TenantData { Target = (95, 140) };
+        fakes.Data[other] = new TenantData { Target = (72, 140) };
+        var latest = new SensorGlucose { Mgdl = 90, Timestamp = DateTime.UtcNow.AddMinutes(-2) };
+
+        var tenants = (await NewService(options, latest, fakes: fakes)
+            .GetOverviewAsync(subjectId, OverviewRuleSet.All, PeopleQuery.Empty)).Tenants;
+
+        var item = tenants.Single(t => t.TenantId == person);
+        item.Thresholds.Should().Be(Defaults with { Low = low });
+        item.Status.Should().Be(status);
+        tenants.Single(t => t.TenantId == other).Thresholds.Low.Should().Be(readsProfile ? 72 : Defaults.Low);
+    }
+
     [Fact]
     public async Task GetOverview_malformedThresholdRule_isSkippedAndReadingPreserved()
     {
@@ -491,6 +523,7 @@ public partial class TenantOverviewServiceTests
         services.AddScoped<ICategoryReadContext>(_ => new Nocturne.Infrastructure.Data.Services.CategoryReadContext());
         services.AddScoped<ITenantAccessor>(_ => new SettableTenantAccessor());
         services.AddScoped<IAlertRepository>(sp => new AlertRepository(sp.GetRequiredService<INocturneDbContextFactory>()));
+        services.AddScoped(_ => Mock.Of<ITargetRangeResolver>());
         services.AddScoped(sp =>
         {
             var category = sp.GetRequiredService<ICategoryReadContext>();
@@ -565,6 +598,20 @@ public partial class TenantOverviewServiceTests
             new TenantOverviewPoint(bucketStart.AddMinutes(4).AddSeconds(50), 111),
             new TenantOverviewPoint(bucketStart.AddMinutes(5).AddSeconds(10), 120),
             new TenantOverviewPoint(bucketStart.AddMinutes(10).AddSeconds(30), 130));
+    }
+
+    [Fact]
+    public void ThinToBuckets_marksTheBucketAfterAGap_whicheverReadingOfItIsKept()
+    {
+        var start = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        SensorGlucose At(double minutes) => new() { Mgdl = 100, Timestamp = start.AddMinutes(minutes) };
+        // One reading a minute, four minutes without one (shorter than a bucket), then twenty.
+        double[] minutes = [0, 1, 2, 3, 4, 8, 9, 10, 11, 31, 32, 33];
+
+        var points = TenantOverviewService.ThinToBuckets(minutes.Select(At).Reverse());
+
+        points.Select(p => ((p.Timestamp - start).TotalMinutes, p.StartsRun))
+            .Should().Equal((4, false), (9, false), (11, false), (33, true));
     }
 
     [Fact]
@@ -689,17 +736,24 @@ public partial class TenantOverviewServiceTests
         var subjectId = Guid.NewGuid();
         var options = NewOptions();
         SeedMembership(options, subjectId, "with", [Scope.GlucoseRead, Scope.DevicesRead]);
-        var snapshotAt = DateTime.UtcNow.AddMinutes(-4);
+        var uploadedAt = DateTimeOffset.FromUnixTimeSeconds(DateTimeOffset.UtcNow.ToUnixTimeSeconds() - 240).UtcDateTime;
+        var pumpReadAt = uploadedAt.AddHours(-20);
         var fakes = new Fakes();
         fakes.Default = new TenantData
         {
-            Pump = new PumpSnapshot { Reservoir = 87.5, BatteryPercent = 60, Timestamp = snapshotAt },
+            Pump = new PumpSnapshot
+            {
+                Reservoir = 87.5,
+                BatteryPercent = 60,
+                Timestamp = uploadedAt,
+                Clock = pumpReadAt.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'"),
+            },
         };
 
         var service = NewService(options, fakes: fakes);
         var item = (await service.GetOverviewAsync(subjectId, OverviewRuleSet.All, PeopleQuery.Empty))
             .Tenants.Single();
-        item.Devices.Should().Be(new TenantOverviewDevices(87.5, 60, snapshotAt));
+        item.Devices.Should().Be(new TenantOverviewDevices(87.5, 60, pumpReadAt));
 
         fakes.Default = new TenantData();
         item = (await service.GetOverviewAsync(subjectId, OverviewRuleSet.All, PeopleQuery.Empty))
@@ -806,6 +860,42 @@ public partial class TenantOverviewServiceTests
             new SensorGlucose { Mgdl = mgdl, Timestamp = DateTime.UtcNow.AddMinutes(-1) });
 
         item.Attention.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(11, GlucoseStatus.UrgentLow, TenantOverviewAttentionKind.GlucoseOutOfRange, NotificationUrgency.Urgent)]
+    [InlineData(13, GlucoseStatus.Stale, TenantOverviewAttentionKind.NoRecentReading, NotificationUrgency.Warn)]
+    public async Task GetOverview_anUrgentLowPastTwelveMinutes_isNoRecentReading(
+        int minutesAgo, GlucoseStatus status, TenantOverviewAttentionKind kind, NotificationUrgency level)
+    {
+        var item = await OverviewOf(
+            new SensorGlucose { Mgdl = 40, Timestamp = DateTime.UtcNow.AddMinutes(-minutesAgo) });
+
+        item.Status.Should().Be(status);
+        var reason = item.Attention.Should().ContainSingle().Subject;
+        reason.Kind.Should().Be(kind);
+        reason.Level.Should().Be(level);
+    }
+
+    [Fact]
+    public async Task GetOverview_servesTheChangeOfTheReadingsStream_notTheDeltaItCarries()
+    {
+        var latest = new SensorGlucose
+        {
+            Id = Guid.NewGuid(),
+            Mgdl = 120,
+            Delta = 40,
+            Timestamp = DateTime.UtcNow.AddMinutes(-1),
+        };
+        var before = new SensorGlucose
+        {
+            Id = Guid.NewGuid(),
+            Mgdl = 113,
+            Timestamp = latest.Timestamp.AddMinutes(-5),
+        };
+
+        (await OverviewOf(latest, before)).Latest!.Delta.Should().Be(7);
+        (await OverviewOf(latest)).Latest!.Delta.Should().BeNull();
     }
 
     [Fact]
@@ -976,6 +1066,16 @@ public partial class TenantOverviewServiceTests
         response.Tenants.Select(t => t.Slug).Should().Equal("low", "stale", "calm");
     }
 
+    private async Task<TenantOverviewItem> OverviewOf(SensorGlucose latest, SensorGlucose before)
+    {
+        var subjectId = Guid.NewGuid();
+        var options = NewOptions();
+        SeedMembership(options, subjectId, "family", [Scope.GlucoseRead]);
+        var fakes = new Fakes { Default = new TenantData { Latest = latest, Stream = [before, latest] } };
+        return (await NewService(options, latest, fakes: fakes)
+            .GetOverviewAsync(subjectId, OverviewRuleSet.All, PeopleQuery.Empty)).Tenants.Single();
+    }
+
     private async Task<TenantOverviewItem> OverviewOf(SensorGlucose? latest)
     {
         var subjectId = Guid.NewGuid();
@@ -1021,10 +1121,13 @@ public partial class TenantOverviewServiceTests
     private sealed class TenantData
     {
         public SensorGlucose? Latest { get; init; }
+        public SensorGlucose? LatestUsable { get; init; }
         public IReadOnlyList<SensorGlucose>? Recent { get; init; }
+        public IReadOnlyList<SensorGlucose>? Stream { get; init; }
         public IobCobReading? OnBoard { get; init; }
         public PumpSnapshot? Pump { get; init; }
         public TrackerInstance[]? Trackers { get; init; }
+        public (double Low, double High)? Target { get; init; }
     }
 
     /// <summary>
@@ -1067,6 +1170,14 @@ public partial class TenantOverviewServiceTests
             services.AddScoped(sp =>
             {
                 var accessor = sp.GetRequiredService<ITenantAccessor>();
+                var targets = new Mock<ITargetRangeResolver>();
+                targets.Setup(t => t.FindBGTargetRangeAsync(It.IsAny<long>(), null, It.IsAny<CancellationToken>()))
+                    .ReturnsAsync(() => For(accessor.TenantId).Target);
+                return targets.Object;
+            });
+            services.AddScoped(sp =>
+            {
+                var accessor = sp.GetRequiredService<ITenantAccessor>();
                 var canonical = new Mock<ICanonicalGlucoseService>();
                 canonical.Setup(s => s.GetLatestTrustedAsync(It.IsAny<CancellationToken>()))
                     .Returns((CancellationToken ct) =>
@@ -1076,6 +1187,13 @@ public partial class TenantOverviewServiceTests
                             ? Task.FromException<SensorGlucose?>(new InvalidOperationException("boom"))
                             : Task.FromResult(For(accessor.TenantId).Latest ?? latest);
                     });
+                canonical.Setup(s => s.GetLatestUsableAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+                    .Returns((DateTime _, DateTime notAfter, CancellationToken _) =>
+                    {
+                        var data = For(accessor.TenantId);
+                        var newest = data.Recent is [var first, ..] ? first : data.Latest ?? latest;
+                        return Task.FromResult(newest?.Timestamp == notAfter ? data.LatestUsable : null);
+                    });
                 canonical.Setup(s => s.GetRecentAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
                     .Returns((DateTime since, CancellationToken ct) =>
                     {
@@ -1083,6 +1201,9 @@ public partial class TenantOverviewServiceTests
                         return ReadRecent?.Invoke(accessor.TenantId)
                             ?? Task.FromResult<IReadOnlyList<SensorGlucose>>(For(accessor.TenantId).Recent ?? []);
                     });
+                canonical.Setup(s => s.GetStreamSeriesAsync(
+                        It.IsAny<SensorGlucose>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+                    .ReturnsAsync(() => (For(accessor.TenantId).Stream ?? []).Select(r => (r, (Guid?)null)).ToList());
                 return canonical.Object;
             });
             services.AddScoped(sp =>

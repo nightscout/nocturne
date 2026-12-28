@@ -1,4 +1,3 @@
-using System.Globalization;
 using Nocturne.Core.Models;
 
 namespace Nocturne.API.Helpers;
@@ -26,7 +25,7 @@ internal static class LogText
         if (string.IsNullOrEmpty(value))
             return "(none)";
 
-        return Fold(ColumnText.Fit(value, MaxLoggedLength));
+        return FoldedText.Capped(value, MaxLoggedLength);
     }
 
     /// <summary>
@@ -40,9 +39,9 @@ internal static class LogText
         if (value is null)
             return "(none)";
         if (value.Length <= MaxQuotedLength)
-            return Fold(value);
+            return FoldedText.Fold(value);
 
-        return Fold(ColumnText.Fit(value, MaxQuotedLength - CutMarker.Length)) + CutMarker;
+        return FoldedText.Capped(value, MaxQuotedLength - CutMarker.Length) + CutMarker;
     }
 
     /// <summary>
@@ -50,21 +49,4 @@ internal static class LogText
     /// so the list is held to <see cref="MaxQuotedLength"/> however many values the client sent.
     /// </summary>
     public static string QuoteList(IEnumerable<string> values) => Quote(string.Join(", ", values));
-
-    private static string Fold(string text) =>
-        string.Create(text.Length, text, static (span, source) =>
-        {
-            for (var i = 0; i < source.Length; i++)
-                span[i] = IsUnsafe(source[i]) ? ' ' : source[i];
-        });
-
-    /// <summary>
-    /// Control characters (which include ESC, so ANSI sequences are covered), Unicode format
-    /// characters such as the right-to-left override, and the line and paragraph separators.
-    /// </summary>
-    private static bool IsUnsafe(char value) =>
-        char.IsControl(value)
-        || char.GetUnicodeCategory(value) is UnicodeCategory.Format
-            or UnicodeCategory.LineSeparator
-            or UnicodeCategory.ParagraphSeparator;
 }

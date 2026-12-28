@@ -34,6 +34,7 @@ public sealed class ReleaseNoticeJobTests : IDisposable
     private readonly Mock<IInAppNotificationService> _notifications = new();
     private readonly List<InAppNotification> _active = [];
     private readonly List<(string UserId, string Type, string Version, Dictionary<string, object> Metadata)> _sent = [];
+    private readonly Dictionary<string, string> _titles = [];
     private readonly Dictionary<Guid, string[]> _owners = [];
     private readonly HashSet<string> _failingOwners = [];
     private readonly ServiceProvider _provider;
@@ -55,12 +56,13 @@ public sealed class ReleaseNoticeJobTests : IDisposable
                 It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(),
                 It.IsAny<List<NotificationActionDto>?>(), It.IsAny<ResolutionConditions?>(),
                 It.IsAny<Dictionary<string, object>?>(), It.IsAny<CancellationToken>()))
-            .Returns((string userId, InAppNotificationType type, string _, NotificationCategory? _, NotificationUrgency? _,
+            .Returns((string userId, InAppNotificationType type, string title, NotificationCategory? _, NotificationUrgency? _,
                 string? _, string? _, string? _, string? sourceId, List<NotificationActionDto>? _,
                 ResolutionConditions? _, Dictionary<string, object>? metadata, CancellationToken _) =>
             {
                 if (_failingOwners.Contains(userId))
                     throw new InvalidOperationException("send failed");
+                _titles[type.ToWireString()] = title;
                 _sent.Add((userId, type.ToWireString(), sourceId!, metadata!));
                 return Task.FromResult(new InAppNotificationDto());
             });
@@ -109,6 +111,22 @@ public sealed class ReleaseNoticeJobTests : IDisposable
         await CreateService("0.2.7").CheckAsync(CancellationToken.None);
 
         _sent.Should().BeEmpty("the ledger, not the notifications, records what was sent");
+    }
+
+    [Fact]
+    public async Task EachNoticeCarriesItsOwnTitle()
+    {
+        _releases.Setup(r => r.GetLatestAsync(It.IsAny<CancellationToken>())).ReturnsAsync(Release("0.2.8"));
+        _releases.Setup(r => r.GetByVersionAsync(It.IsAny<ReleaseVersion>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Release("0.2.7"));
+        await RanAnEarlierReleaseAsync();
+
+        await CreateService("0.2.7").CheckAsync(CancellationToken.None);
+
+        _titles[InAppNotificationType.SystemUpdateAvailable.ToWireString()]
+            .Should().Be(NotificationLabel.UpdateAvailable.ToWireString());
+        _titles[InAppNotificationType.SystemReleaseInstalled.ToWireString()]
+            .Should().Be(NotificationLabel.ReleaseInstalled.ToWireString());
     }
 
     [Fact]
@@ -308,6 +326,7 @@ public sealed class ReleaseNoticeJobTests : IDisposable
             _provider,
             status,
             Ledger(),
+            new OwnerNotices(_provider, Ledger(), new Mock<ITenantMembershipRepository>().Object, NullLogger<OwnerNotices>.Instance),
             Snapshot(),
             options,
             NullLogger<ReleaseNoticeJob>.Instance);

@@ -170,4 +170,47 @@ public class ProfileDocumentReadCountTests
 
         RowReads(DocumentA).Should().Be(1, "the one read that settles whether the id is a document's own");
     }
+
+    [Fact]
+    public async Task AStoredBatchOfDocumentIds_ReadsTheRowsInOneCall_AndLaysNoRegistrationOverTheNewest()
+    {
+        Stored(DocumentA);
+        Stored(DocumentB);
+        var registrations = new Mock<IRemoteControlRegistrationRepository>();
+        var sut = new ProfileProjectionService(
+            _therapyRepo.Object,
+            Mock.Of<IBasalScheduleRepository>(),
+            Mock.Of<ICarbRatioScheduleRepository>(),
+            Mock.Of<ISensitivityScheduleRepository>(),
+            Mock.Of<ITargetRangeScheduleRepository>(),
+            registrations.Object,
+            Mock.Of<ITenantAccessor>());
+
+        var profiles = await sut.GetStoredProfilesByIdAsync([DocumentA, DocumentB, "unknown"]);
+
+        profiles.Keys.Should().BeEquivalentTo(DocumentA, DocumentB);
+        _therapyRepo.Verify(r => r.GetDocumentRowsAsync(
+            It.Is<IReadOnlyCollection<string>>(ids => ids.Contains(DocumentA) && ids.Contains(DocumentB)), It.IsAny<CancellationToken>()), Times.Once);
+        _therapyRepo.Verify(r => r.GetDocumentRowsAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+        registrations.Verify(r => r.GetLastChangedAsync(It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task ABatchReadForAClient_LaysTheRemoteControlRegistrationOverTheNewestDocument_AsAStoredOneDoesNot()
+    {
+        Stored(DocumentA);
+        var registrations = new Mock<IRemoteControlRegistrationRepository>();
+        var sut = new ProfileProjectionService(
+            _therapyRepo.Object,
+            Mock.Of<IBasalScheduleRepository>(),
+            Mock.Of<ICarbRatioScheduleRepository>(),
+            Mock.Of<ISensitivityScheduleRepository>(),
+            Mock.Of<ITargetRangeScheduleRepository>(),
+            registrations.Object,
+            Mock.Of<ITenantAccessor>());
+
+        await sut.GetProfilesByIdAsync([DocumentA]);
+
+        registrations.Verify(r => r.GetLastChangedAsync(It.IsAny<CancellationToken>()), Times.Once);
+    }
 }

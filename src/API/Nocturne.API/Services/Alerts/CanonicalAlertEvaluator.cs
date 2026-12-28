@@ -78,7 +78,7 @@ internal sealed class CanonicalAlertEvaluator : ICanonicalAlertEvaluator
     /// The base context an evaluation pass starts from for <paramref name="latest"/>, the reading
     /// <see cref="AlertReadings"/> selected, and its <paramref name="trend"/>; the
     /// orchestrator's enricher fills in the rest. The reading's age runs from when it was stored
-    /// (<see cref="SensorGlucose.CreatedAt"/>), so one that arrives late is fresh on arrival.
+    /// (<see cref="V4RecordBase.CreatedAt"/>), so one that arrives late is fresh on arrival.
     /// </summary>
     /// <remarks>
     /// An older reading that arrives later does not displace it, so it does not refresh the age.
@@ -87,6 +87,7 @@ internal sealed class CanonicalAlertEvaluator : ICanonicalAlertEvaluator
     internal static SensorContext ContextFor(SensorGlucose latest, ReadingTrend trend) => new()
     {
         LatestValue = latest.Mgdl.ToDecimal(),
+        LatestOutsideSensorRange = latest.OutsideSensorRange,
         LatestTimestamp = latest.Timestamp,
         LatestReceivedAt = latest.CreatedAt,
         TrendRate = trend.Rate,
@@ -113,6 +114,40 @@ internal sealed class CanonicalAlertEvaluator : ICanonicalAlertEvaluator
         SensorState = new SensorStateSnapshot(SensorState.NoValue, back.ValuelessSince),
         LatestSource = ReadingSource.Of(newest),
     };
+
+    /// <summary>
+    /// The base context of every evaluation, smart snooze and send: <see cref="ContextFor"/> a reading with a value,
+    /// <see cref="ContextForValueless"/> one without, and otherwise no glucose value with the time of the
+    /// last signal, so a stale value is never presented as a current one. A reading marked
+    /// <see cref="StoredAfterSilence"/> is never current, but still names the source whose sensor state counts.
+    /// </summary>
+    /// <remarks>
+    /// The sweep's auto-resolve pass carries no glucose facts on purpose and builds its own, and replay
+    /// fills one per tick from the readings it walks.
+    /// </remarks>
+    /// <param name="last">What the newest selectable reading gives (<see cref="AlertReadings.UsableAsync"/>).</param>
+    /// <param name="trendOf">Reads a reading's trend; asked only for a reading whose value the context carries.</param>
+    /// <param name="freshAt">
+    /// The instant at which the value must be <see cref="AlertReadings.Fresh"/>, for a context that says
+    /// what the glucose is now; null for one whose glucose leaves the engine ages itself.
+    /// </param>
+    internal static async Task<SensorContext> ContextOfAsync(
+        UsableReading last, Func<SensorGlucose, Task<ReadingTrend>> trendOf, DateTime? freshAt = null) => last switch
+        {
+            { Valueless: var (newest, back) } => ContextForValueless(newest, back),
+            { Reading: { } usable } when !StoredAfterSilence.Is(usable)
+                && (freshAt is not { } now || AlertReadings.Fresh(usable, now) is not null) =>
+                ContextFor(usable, await trendOf(usable)),
+            { Reading: { } marked } when freshAt is null =>
+                ContextFor(marked, default) with { LatestValue = null, LatestOutsideSensorRange = null },
+            _ => new SensorContext
+            {
+                LatestValue = null,
+                LatestTimestamp = last.At,
+                TrendRate = null,
+                LastReadingAt = last.At,
+            },
+        };
 
     /// <inheritdoc />
     public async Task<bool> EvaluateAsync(
@@ -169,16 +204,17 @@ internal sealed class CanonicalAlertEvaluator : ICanonicalAlertEvaluator
                     : enabled.Where(rule => moved.Rules.Contains(rule.Id) || (selecting.Count > 0 && ReadsAny(rule, selecting))).ToList();
                 if (selected.Count > 0)
                 {
-                    var context = AlertReadings.HasValue(latest)
-                        ? ContextFor(latest, await ReadingTrend.ForAsync(latest, _canonicalGlucose, ct))
-                        : ContextForValueless(latest, await AlertReadings.LookBackAsync(_canonicalGlucose, latest, ct));
+                    var context = await ContextOfAsync(
+                        await AlertReadings.UsableAsync(_canonicalGlucose, latest, lastSignalAt: null, ct),
+                        reading => ReadingTrend.ForAsync(reading, _canonicalGlucose, ct));
                     outcome = await _alertOrchestrator.EvaluateRulesAsync(
-                        selected, enabled.Select(r => r.Id).ToHashSet(), context, readAt, ct);
+                        selected, enabled.Select(r => r.Id).ToHashSet(), context, readAt, runsAgain: false, ct);
                 }
             }
             // The claim stands even when the orchestrator skipped rules: it skips only a rule a
-            // newer context has decided, which a repeat of this reading would skip too. A rule that
-            // threw is undecided, so its reading is released for the next write or the sweep.
+            // later pass has decided, which a repeat of this reading would skip too. A rule that
+            // threw is undecided, and one decided without a fact that could not be read is worth
+            // deciding again, so the reading is released for the next write or the sweep.
             completed = outcome != AlertPassOutcome.Failed;
         }
         finally

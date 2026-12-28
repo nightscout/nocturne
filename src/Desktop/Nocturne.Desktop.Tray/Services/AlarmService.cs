@@ -1,5 +1,6 @@
 using Microsoft.Windows.AppNotifications;
 using Microsoft.Windows.AppNotifications.Builder;
+using Nocturne.Widget.Contracts.Live;
 
 namespace Nocturne.Desktop.Tray.Services;
 
@@ -21,39 +22,26 @@ public sealed class AlarmService : IDisposable
         _initialized = true;
     }
 
-    public void HandleAlarm(AlarmEventArgs args)
+    public void HandleAlarm(LiveAlarm alarm)
     {
-        if (args.Level == AlarmLevel.Clear)
+        if (alarm.Cleared)
         {
             ClearAlarmToasts();
             return;
         }
 
-        var isUrgent = args.Level == AlarmLevel.Urgent;
-        ShowAlarmToast(args, isUrgent);
+        ShowAlarmToast(alarm);
     }
 
-    private static void ShowAlarmToast(AlarmEventArgs args, bool isUrgent)
+    private static void ShowAlarmToast(LiveAlarm alarm)
     {
-        var title = "Glucose Alarm";
-        var message = "Check your glucose level";
-
-        if (args.Data.TryGetProperty("title", out var titleProp))
-        {
-            title = titleProp.GetString() ?? title;
-        }
-        if (args.Data.TryGetProperty("message", out var msgProp))
-        {
-            message = msgProp.GetString() ?? message;
-        }
-
         var builder = new AppNotificationBuilder()
-            .AddText(title)
-            .AddText(message)
+            .AddText(alarm.Title ?? "Glucose Alarm")
+            .AddText(alarm.Message ?? "Check your glucose level")
             .SetTag("nocturne-alarm")
             .SetGroup("glucose-alarms");
 
-        if (isUrgent)
+        if (alarm.Urgent)
         {
             builder.SetScenario(AppNotificationScenario.Urgent);
         }

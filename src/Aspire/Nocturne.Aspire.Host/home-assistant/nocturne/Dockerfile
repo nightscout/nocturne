@@ -2,27 +2,47 @@
 # because an app is one container. The API and the web app are taken from their published images,
 # so the app runs the same build as the compose bundle of the same tag.
 ARG BUILD_FROM
+ARG BUILD_ARCH
 ARG NOCTURNE_IMAGES=@@IMAGE_REPOSITORY@@
 ARG NOCTURNE_TAG=latest
+# The app of the release the database baseline names, or the base image when no app of that
+# release exists. The API upgrades a database only from that release, and the app store offers only
+# the newest one, so the app carries that release's API to bring an older database up to it.
+ARG BASELINE_APP=@@BASELINE_APP@@
 
 FROM ${NOCTURNE_IMAGES}/nocturne-api:${NOCTURNE_TAG} AS api
 FROM ${NOCTURNE_IMAGES}/nocturne-web:${NOCTURNE_TAG} AS web
 FROM @@CADDY_IMAGE@@ AS caddy
 
 # The web image runs on musl, and its native modules (the report image canvas) only load there,
-# so its production dependencies are installed again for glibc from the same lockfile. The
-# workspace uses pnpm's global virtual store: node_modules holds relative links into the store, so
-# the workspace and the store are installed at the paths the final image keeps them at.
+# so its production dependencies are installed again for glibc from the same lockfile, with the
+# pnpm the web image installs them with. The workspace uses pnpm's global virtual store:
+# node_modules holds relative links into the store, so the workspace and the store are installed
+# at the paths the final image keeps them at.
 FROM docker.io/library/node:@@WEB_NODE_MAJOR@@-trixie-slim AS webapp
-COPY --from=web /usr/local/lib/node_modules/pnpm /usr/local/lib/node_modules/pnpm
+RUN npm install -g pnpm@@@WEB_PNPM_VERSION@@
 COPY --from=web /app /opt/nocturne/web
 WORKDIR /opt/nocturne/web
 RUN find . -name node_modules -type d -prune -exec rm -rf {} + \
-    && node /usr/local/lib/node_modules/pnpm/bin/pnpm.cjs install --prod --frozen-lockfile \
-        --filter '@nocturne/app...' --store-dir /usr/local/share/pnpm
+    && pnpm install --prod --frozen-lockfile --filter '@nocturne/app...' --store-dir /usr/local/share/pnpm
 WORKDIR /opt/nocturne/web/packages/app
 # Dockerfile.web's check of the imports the server makes, copied from it by the publisher.
 @@WEB_IMPORT_CHECK@@
+
+# /baseline holds that API, the settings template it reads, and its .NET when this app has no
+# runtime of that major version. It is empty over the base image.
+FROM ${BASELINE_APP} AS baseline-app
+ARG BASELINE_APP
+ARG BUILD_FROM
+COPY --from=api /usr/share/dotnet/shared/Microsoft.AspNetCore.App /tmp/runtimes
+RUN set -eux; \
+    install -d /baseline; \
+    [ "$BASELINE_APP" != "$BUILD_FROM" ] || exit 0; \
+    mv /opt/nocturne/api /baseline/api; \
+    install -d /baseline/settings; \
+    cp /usr/share/nocturne/api.env /usr/share/nocturne/secrets /usr/share/nocturne/variables /baseline/settings/; \
+    major=$(ls /usr/share/dotnet/shared/Microsoft.AspNetCore.App | cut -d. -f1); \
+    ls /tmp/runtimes | grep -q "^$major\." || mv /usr/share/dotnet /baseline/dotnet
 
 FROM ${BUILD_FROM}
 ARG BUILD_ARCH
@@ -63,6 +83,7 @@ RUN set -eux; \
 
 COPY --from=api /usr/share/dotnet /usr/share/dotnet
 COPY --from=api /app /opt/nocturne/api
+COPY --from=baseline-app /baseline /opt/nocturne/baseline
 COPY --from=webapp /usr/local/bin/node /usr/local/bin/node
 COPY --from=webapp /usr/local/share/pnpm /usr/local/share/pnpm
 COPY --from=webapp /opt/nocturne/web /opt/nocturne/web
@@ -79,7 +100,7 @@ RUN set -eux; \
     /usr/local/bin/node --version; \
     caddy version; \
     /usr/lib/postgresql/@@POSTGRES_MAJOR@@/bin/postgres --version; \
-    for file in api.env web.env postgres.env postgres.args routes.caddy tls-ask.caddy secrets variables postgres-init.sh; do \
+    for file in api.env web.env postgres.env postgres.args routes.caddy tls-ask.caddy secrets variables postgres-init.sh baseline; do \
         test -s "/usr/share/nocturne/$file"; \
     done
 

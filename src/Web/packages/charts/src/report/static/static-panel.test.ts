@@ -15,7 +15,10 @@ function bars(id: string, field: string, rows: { weekday: string; value: number 
     side: "left",
     status: "ok",
     window: { from: 0, to: 1 },
-    fields: [weekday, { name: field, label: field, kind: "number", unit: "U", color: "insulin-bolus" }],
+    fields: [
+      weekday,
+      { name: field, label: field, kind: "number", unit: "U", color: "insulin-bolus" },
+    ],
     rows: rows.map((r) => ({ weekday: r.weekday, [field]: r.value })),
   };
 }
@@ -23,8 +26,14 @@ function bars(id: string, field: string, rows: { weekday: string; value: number 
 describe("a category chart's image", () => {
   it("draws every bars layer, each layer's fields side by side in each category", () => {
     const merged = mergedBars([
-      bars("Bolus", "bolus", [{ weekday: "Mon", value: 10 }, { weekday: "Tue", value: 12 }]),
-      bars("Basal", "basal", [{ weekday: "Tue", value: 20 }, { weekday: "Wed", value: 21 }]),
+      bars("Bolus", "bolus", [
+        { weekday: "Mon", value: 10 },
+        { weekday: "Tue", value: 12 },
+      ]),
+      bars("Basal", "basal", [
+        { weekday: "Tue", value: 20 },
+        { weekday: "Wed", value: 21 },
+      ]),
     ]);
 
     expect(merged?.bindings.y).toEqual(["0.bolus", "1.basal"]);

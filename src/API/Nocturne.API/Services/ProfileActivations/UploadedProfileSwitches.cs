@@ -171,7 +171,7 @@ public sealed class UploadedProfileSwitches
         && stored.UtcOffset == sent.UtcOffset
         && stored.Device == sent.Device
         && stored.App == sent.App
-        && stored.PatientDeviceId == sent.PatientDeviceId
+        && (stored.PatientDeviceId ?? PatientDeviceIds.None) == (sent.PatientDeviceId ?? PatientDeviceIds.None)
         && Notes(stored) == Notes(sent);
 
     private static string? Notes(ProfileActivation activation) =>

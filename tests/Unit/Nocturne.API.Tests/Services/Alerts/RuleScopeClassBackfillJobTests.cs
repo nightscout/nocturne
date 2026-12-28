@@ -53,11 +53,13 @@ public class RuleScopeClassBackfillJobTests
         rules.VerifyNoOtherCalls();
     }
 
-    [Fact]
-    public void Its_name_differs_from_the_name_every_tenant_already_finished()
+    [Theory]
+    [InlineData("alert-rule-scope-class-backfill")]
+    [InlineData("alert-rule-scope-class-backfill-v2")]
+    public void Its_name_differs_from_each_name_every_tenant_already_finished(string finished)
     {
         new RuleScopeClassBackfillJob(NullLogger<RuleScopeClassBackfillJob>.Instance).Name
-            .Should().NotBe("alert-rule-scope-class-backfill");
+            .Should().NotBe(finished);
     }
 
     private static ClassifiedRule Classified(AlertRuleSnapshot rule) =>

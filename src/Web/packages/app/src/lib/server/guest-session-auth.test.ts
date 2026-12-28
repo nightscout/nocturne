@@ -92,6 +92,21 @@ describe("authenticateGuestSession when the API is down", () => {
     expect(event.locals.sessionUnreadable).toBe(true);
   });
 
+  it.each([410, 422])(
+    "does not mark it unreadable when the API refuses the session with a %i",
+    async (status) => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      const event = guestRequest("real-guest-session");
+      const refused = vi.fn<typeof fetch>(async () => new Response("", { status }));
+
+      await authenticateGuestSession(event, "https://api.test", refused);
+
+      expect(event.locals.sessionUnreadable).toBeUndefined();
+      expect(event.locals.isAuthenticated).toBe(false);
+      expect(event.locals.isGuestSession).toBeUndefined();
+    }
+  );
+
   it("does not mark it unreadable when the API says the guest session is not valid", async () => {
     const event = guestRequest("garbage");
 

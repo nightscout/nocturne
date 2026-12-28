@@ -371,6 +371,24 @@ public class TempBasalToTreatmentMapperTests
         result.Rate.Should().BeNull();
     }
 
+    [Theory]
+    [Trait("Category", "Unit")]
+    [InlineData(0.4)]
+    [InlineData(null)]
+    public void ToTreatment_ReportedPercent_IsServedAsAnAbsoluteTempWithNoPercent(double? rate)
+    {
+        var tempBasal = CreateTempBasal(TempBasalOrigin.Manual, 0);
+        tempBasal.Rate = rate;
+        tempBasal.ReportedPercent = -50;
+
+        var result = TempBasalToTreatmentMapper.ToTreatment(tempBasal);
+
+        result.Absolute.Should().Be(rate);
+        result.Rate.Should().Be(rate);
+        result.Percent.Should().BeNull();
+        result.Temp.Should().Be("absolute");
+    }
+
     [Fact]
     [Trait("Category", "Unit")]
     public void ToTreatment_AbsoluteTemp_ServesNoPercent()

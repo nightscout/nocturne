@@ -1,7 +1,9 @@
+using Nocturne.API.Services.Audit;
 using Nocturne.API.Tests.TestDoubles;
 using System.Text.Json;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.API.Controllers.V1;
 using Nocturne.API.Services.Legacy;
@@ -22,9 +24,9 @@ namespace Nocturne.API.Tests.Controllers.V1;
 
 /// <summary>
 /// POST and PUT /api/v1/treatments through the real controller, service, store and decomposer. A
-/// document with no <c>_id</c>, <c>identifier</c> or <c>syncIdentifier</c> replaces the stored
+/// document with no <c>_id</c> or <c>identifier</c> replaces the stored
 /// treatment at its <c>created_at</c> with its <c>eventType</c> that holds each client id
-/// (<c>id</c>, <c>uuid</c>, <c>NSCLIENT_ID</c>) it names, or, when it names none, that holds none
+/// (<c>syncIdentifier</c>, <c>id</c>, <c>uuid</c>, <c>NSCLIENT_ID</c>) it names, or, when it names none, that holds none
 /// and the same amounts, as Nightscout's upsert does.
 /// </summary>
 [Trait("Category", "Unit")]
@@ -44,7 +46,7 @@ public class TreatmentsPostUpsertTests : IDisposable
         _db = TestDbContextFactory.CreateSqliteWithTenant(TenantId);
         _context = _db.CreateContext();
 
-        var audit = new TestAuditActor();
+        var audit = new AuditContext();
         var dedup = new Mock<IDuplicateLinker>().Object;
         var ctxFactory = new TestNocturneDbContextFactory(_context);
         var bolusRepo = new BolusRepository(ctxFactory, dedup, audit, NullLogger<BolusRepository>.Instance);
@@ -414,6 +416,402 @@ public class TreatmentsPostUpsertTests : IDisposable
         (await StoredAsync()).Should().ContainSingle().Which.Carbs.Should().Be(20);
     }
 
+    private const string Loop = "loop";
+    private const string ImportLabel = "mongodb-import";
+
+    private async Task<Dictionary<string, object?>> StoreMealAsync(string? source)
+    {
+        var meal = Fields(null, null, carbs: 30, insulin: 2, preBolus: 15);
+        if (source is not null)
+            meal["data_source"] = source;
+        await SendAsync(Route.Post, meal);
+        return meal;
+    }
+
+    private async Task<List<string?>> PartSourcesAsync()
+    {
+        _context.ChangeTracker.Clear();
+        return
+        [
+            .. await _context.Boluses.AsNoTracking().Select(b => b.DataSource).ToListAsync(),
+            .. await _context.CarbIntakes.AsNoTracking().Select(c => c.DataSource).ToListAsync(),
+        ];
+    }
+
+    private async Task<string> ServedBolusIdAsync() =>
+        MongoObjectId.FromGuid(Guid.Parse(await StoredBolusIdAsync()));
+
+    private async Task<string> StoredBolusIdAsync() =>
+        (await StoredAsync()).Single(t => t.Insulin > 0).Id
+        ?? throw new InvalidOperationException("The stored bolus has no id.");
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(ImportLabel)]
+    public async Task A_v1_put_of_a_meal_by_id_names_a_source_and_claims_none_of_its_parts(string? stored)
+    {
+        var meal = await StoreMealAsync(stored);
+        (await PartSourcesAsync()).Should().OnlyContain(s => s == stored);
+        meal["_id"] = await StoredBolusIdAsync();
+        meal["data_source"] = Loop;
+        meal["notes"] = "edited";
+
+        await SendAsync(Route.Put, meal);
+
+        (await PartSourcesAsync()).Should().NotBeEmpty().And.OnlyContain(s => s == stored);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(ImportLabel)]
+    public async Task A_v1_put_that_splits_a_meal_stored_whole_keeps_every_part_under_the_stored_source(string? stored)
+    {
+        await _service.CreateTreatmentsAsync([new Treatment
+        {
+            EventType = "Meal Bolus",
+            CreatedAt = At,
+            Mills = DateTimeOffset.Parse(At).ToUnixTimeMilliseconds(),
+            Carbs = 30,
+            Insulin = 2,
+            DataSource = stored,
+        }]);
+        (await PartSourcesAsync()).Should().HaveCount(2).And.OnlyContain(s => s == stored);
+        var bolusId = await StoredBolusIdAsync();
+        var meal = Fields(null, null, carbs: 30, insulin: 2, preBolus: 15);
+        meal["_id"] = bolusId;
+        meal["data_source"] = Loop;
+
+        await SendAsync(Route.Put, meal);
+
+        (await PartSourcesAsync()).Should().HaveCount(2).And.OnlyContain(s => s == stored);
+        var bolusLegacyId = (await _context.Boluses.AsNoTracking().SingleAsync()).LegacyId;
+        (await _context.CarbIntakes.AsNoTracking().SingleAsync()).LegacyId.Should().NotBe(bolusLegacyId, "the PUT split the meal");
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(ImportLabel)]
+    public async Task A_v1_post_that_splits_a_meal_stored_whole_claims_both_halves_for_the_uploader(string? stored)
+    {
+        await _service.CreateTreatmentsAsync([new Treatment
+        {
+            EventType = "Meal Bolus",
+            CreatedAt = At,
+            Mills = DateTimeOffset.Parse(At).ToUnixTimeMilliseconds(),
+            Carbs = 30,
+            Insulin = 2,
+            DataSource = stored,
+        }]);
+        var meal = Fields(null, null, carbs: 30, insulin: 2, preBolus: 15);
+        meal["data_source"] = Loop;
+
+        await SendAsync(Route.Post, meal);
+
+        (await PartSourcesAsync()).Should().HaveCount(2).And.OnlyContain(s => s == Loop);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(ImportLabel)]
+    public async Task A_v1_put_of_a_treatment_by_id_names_a_source_and_claims_none_of_its_parts(string? stored)
+    {
+        var fields = Fields(null, null, carbs: 20, notes: "first");
+        if (stored is not null)
+            fields["data_source"] = stored;
+        await SendAsync(Route.Post, fields);
+        fields["_id"] = (await StoredAsync()).Single().Id;
+        fields["data_source"] = Loop;
+        fields["notes"] = "second";
+
+        await SendAsync(Route.Put, fields);
+
+        (await StoredAsync()).Should().ContainSingle().Which.Notes.Should().Be("second");
+        (await PartSourcesAsync()).Should().NotBeEmpty().And.OnlyContain(s => s == stored);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(ImportLabel)]
+    public async Task A_v1_post_replacing_the_same_meal_claims_its_parts_for_the_uploader(string? stored)
+    {
+        var meal = await StoreMealAsync(stored);
+        meal["data_source"] = Loop;
+        meal["notes"] = "again";
+
+        await SendAsync(Route.Post, meal);
+
+        (await PartSourcesAsync()).Should().NotBeEmpty().And.OnlyContain(s => s == Loop);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(ImportLabel)]
+    public async Task A_v1_post_replacing_the_same_treatment_claims_it_for_the_uploader(string? stored)
+    {
+        var fields = Fields(null, null, carbs: 20, notes: "first");
+        if (stored is not null)
+            fields["data_source"] = stored;
+        await SendAsync(Route.Post, fields);
+        fields["data_source"] = Loop;
+        fields["notes"] = "second";
+
+        await SendAsync(Route.Post, fields);
+
+        (await StoredAsync()).Should().ContainSingle().Which.Notes.Should().Be("second");
+        (await PartSourcesAsync()).Should().NotBeEmpty().And.OnlyContain(s => s == Loop);
+    }
+
+    private const string BothIds = "aaaaaaaaaaaaaaaaaaaaaaaa";
+
+    private static Dictionary<string, object?> Synced(
+        double insulin, string? id = null, string syncIdentifier = "s1", string eventType = "Correction Bolus", string at = At)
+    {
+        var fields = new Dictionary<string, object?>
+        {
+            ["eventType"] = eventType,
+            ["created_at"] = at,
+            ["insulin"] = insulin,
+            ["syncIdentifier"] = syncIdentifier,
+        };
+        if (id is not null)
+            fields["_id"] = id;
+        return fields;
+    }
+
+    [Theory]
+    [InlineData(Route.Post, 2)]
+    [InlineData(Route.Post, 3)]
+    [InlineData(Route.PostInBatch, 2)]
+    [InlineData(Route.PostInBatch, 3)]
+    [InlineData(Route.Put, 2)]
+    [InlineData(Route.Put, 3)]
+    public async Task A_dose_stored_under_its_id_and_resent_with_its_syncIdentifier_alone_is_replaced(Route route, double insulin)
+    {
+        await SendAsync(Route.Post, Synced(2, BothIds));
+
+        await SendAsync(route, Synced(insulin));
+
+        (await StoredAsync()).Should().ContainSingle().Which.Insulin.Should().Be(insulin);
+    }
+
+    [Fact]
+    public async Task PostArray_WithADoseUnderBothIdsAndThenItsSyncIdentifierAlone_KeepsTheLast()
+    {
+        var results = await PostAsync(new[] { Synced(2, BothIds), Synced(3), Synced(4) });
+
+        results.Select(t => t.Insulin).Should().Equal(2d, 3d, 4d);
+        (await StoredAsync()).Should().ContainSingle().Which.Insulin.Should().Be(4);
+    }
+
+    [Fact]
+    public async Task PostArray_WithAResendAmongNewDoses_AnswersInTheOrderSentAndStoresEachOnce()
+    {
+        await PostAsync(Synced(2, BothIds));
+
+        var results = await PostAsync(new[]
+        {
+            Synced(1, syncIdentifier: "s0", at: "2026-09-30T09:00:00.000Z"),
+            Synced(3),
+            Synced(5, syncIdentifier: "s2"),
+        });
+
+        results.Select(t => t.Insulin).Should().Equal(1d, 3d, 5d);
+        (await StoredAsync()).Select(t => t.Insulin).Should().BeEquivalentTo([1d, 3d, 5d]);
+    }
+
+    [Fact]
+    public async Task PostArray_WithTheSyncIdentifierAloneBeforeAndAfterBothIds_UpdatesTheOneStoredUnderIt()
+    {
+        await PostAsync(new[] { Synced(1), Synced(2, BothIds), Synced(3) });
+
+        (await StoredAsync()).Select(t => t.Insulin).Should().BeEquivalentTo([2d, 3d]);
+    }
+
+    [Fact]
+    public async Task Post_WithASyncIdentifierAConnectorsRowHolds_LeavesTheConnectorsRow()
+    {
+        var connectors = Synced(2, BothIds);
+        connectors["data_source"] = "tidepool-connector";
+        await PostAsync(connectors);
+
+        await PostAsync(Synced(3));
+
+        _context.ChangeTracker.Clear();
+        (await _context.Boluses.AsNoTracking().Select(b => new { b.LegacyId, b.Insulin }).ToListAsync())
+            .Should().BeEquivalentTo([new { LegacyId = BothIds, Insulin = 2d }, new { LegacyId = "s1", Insulin = 3d }]);
+    }
+
+    [Theory]
+    [InlineData(Route.Post)]
+    [InlineData(Route.Put)]
+    public async Task A_dose_stored_under_both_names_is_updated_under_its_syncIdentifier(Route route)
+    {
+        await PostAsync(Synced(1));
+        await PostAsync(Synced(2, BothIds));
+
+        await SendAsync(route, Synced(3));
+
+        (await StoredAsync()).Select(t => t.Insulin).Should().BeEquivalentTo([2d, 3d]);
+    }
+
+    [Theory]
+    [InlineData(Route.Post)]
+    [InlineData(Route.PostInBatch)]
+    [InlineData(Route.Put)]
+    public async Task A_resend_by_syncIdentifier_keeps_the_client_id_it_omits(Route route)
+    {
+        var first = Synced(2, BothIds);
+        first["id"] = "c1";
+        await PostAsync(first);
+
+        await SendAsync(route, Synced(3));
+
+        TreatmentClientId.Of((await StoredAsync()).Should().ContainSingle().Subject).Should().Be("c1");
+    }
+
+    [Theory]
+    [InlineData(Route.Post, null)]
+    [InlineData(Route.PostInBatch, null)]
+    [InlineData(Route.Put, null)]
+    [InlineData(Route.Post, "uuid")]
+    [InlineData(Route.Put, "uuid")]
+    public async Task An_invalid_preBolus_meal_that_names_no_treatment_leaves_the_stored_bolus_and_carbs(Route route, string? clientIdField)
+    {
+        var meal = Fields(clientIdField, "u1", carbs: 40, insulin: 5, preBolus: 15);
+        await PostAsync(meal);
+
+        meal["isValid"] = false;
+        await SendAsync(route, meal);
+
+        var stored = await StoredAsync();
+        stored.Should().ContainSingle(t => t.Insulin > 0);
+        stored.Should().ContainSingle(t => t.Carbs > 0);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task PostArray_WithAValidAndAnInvalidPreBolusMealOfOneContent_KeepsTheValidOne(bool validFirst)
+    {
+        var valid = Fields(null, null, carbs: 40, insulin: 5, preBolus: 15);
+        var invalid = new Dictionary<string, object?>(valid) { ["isValid"] = false };
+
+        await PostAsync(validFirst ? new[] { valid, invalid } : new[] { invalid, valid });
+
+        var stored = await StoredAsync();
+        stored.Should().ContainSingle(t => t.Insulin > 0);
+        stored.Should().ContainSingle(t => t.Carbs > 0);
+    }
+
+    [Theory]
+    [InlineData(Route.Post)]
+    [InlineData(Route.PostInBatch)]
+    [InlineData(Route.Put)]
+    public async Task A_preBolus_meal_under_the_served_id_of_one_sent_without_an_id_replaces_both_halves(Route route)
+    {
+        await PostAsync(Fields(null, null, carbs: 40, insulin: 5, preBolus: 15));
+
+        var edited = Fields("_id", await ServedBolusIdAsync(), carbs: 50, insulin: 6, preBolus: 15);
+        await SendAsync(route, edited);
+
+        var stored = await StoredAsync();
+        stored.Should().ContainSingle(t => t.Insulin > 0).Which.Insulin.Should().Be(6);
+        stored.Should().ContainSingle(t => t.Carbs > 0).Which.Carbs.Should().Be(50);
+    }
+
+    [Theory]
+    [InlineData(Route.Post)]
+    [InlineData(Route.PostInBatch)]
+    [InlineData(Route.Put)]
+    public async Task An_invalid_preBolus_meal_under_the_served_id_of_one_sent_without_an_id_deletes_both_halves(Route route)
+    {
+        var meal = Fields(null, null, carbs: 40, insulin: 5, preBolus: 15);
+        await PostAsync(meal);
+
+        meal["_id"] = await ServedBolusIdAsync();
+        meal["isValid"] = false;
+        await SendAsync(route, meal);
+
+        (await StoredAsync()).Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("s2", "Correction Bolus", At)]
+    [InlineData("s1", "Snack Bolus", At)]
+    [InlineData("s1", "Correction Bolus", "2026-09-30T10:00:01.000Z")]
+    public async Task Post_WithAnotherSyncIdentifierTypeOrTime_KeepsBoth(string syncIdentifier, string eventType, string at)
+    {
+        await PostAsync(Synced(2, BothIds));
+
+        await PostAsync(Synced(3, syncIdentifier: syncIdentifier, eventType: eventType, at: at));
+
+        (await StoredAsync()).Select(t => t.Insulin).Should().BeEquivalentTo([2d, 3d]);
+    }
+
+    [Fact]
+    public async Task Post_OfADoseStoredUnderItsSyncIdentifier_UpdatesItThoughItsTimeChanged()
+    {
+        await PostAsync(Synced(2));
+
+        await PostAsync(Synced(3, at: "2026-09-30T10:05:00.000Z"));
+
+        (await StoredAsync()).Should().ContainSingle().Which.Insulin.Should().Be(3);
+    }
+
+    [Theory]
+    [InlineData(Route.Post)]
+    [InlineData(Route.PostInBatch)]
+    [InlineData(Route.Put)]
+    public async Task An_invalid_upload_that_names_a_dose_by_its_syncIdentifier_deletes_it(Route route)
+    {
+        await SendAsync(Route.Post, Synced(2, BothIds));
+
+        var invalid = Synced(2);
+        invalid["isValid"] = false;
+        await SendAsync(route, invalid);
+
+        (await StoredAsync()).Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(Route.Post)]
+    [InlineData(Route.PostInBatch)]
+    [InlineData(Route.Put)]
+    public async Task A_preBolus_meal_resent_with_its_syncIdentifier_alone_keeps_one_bolus_and_one_carbs_record(Route route)
+    {
+        var meal = Fields("syncIdentifier", "s1", carbs: 30, insulin: 2, preBolus: 15);
+        meal["_id"] = BothIds;
+        await SendAsync(Route.Post, meal);
+
+        await SendAsync(route, Fields("syncIdentifier", "s1", carbs: 45, insulin: 3, preBolus: 15));
+
+        var stored = await StoredAsync();
+        stored.Should().ContainSingle(t => t.Insulin > 0).Which.Insulin.Should().Be(3);
+        stored.Should().ContainSingle(t => t.Carbs > 0).Which.Carbs.Should().Be(45);
+    }
+
+    [Theory]
+    [InlineData(Route.Post, false)]
+    [InlineData(Route.Post, true)]
+    [InlineData(Route.PostInBatch, false)]
+    [InlineData(Route.PostInBatch, true)]
+    [InlineData(Route.Put, false)]
+    [InlineData(Route.Put, true)]
+    public async Task A_preBolus_meal_sent_with_isValid_false_leaves_no_carbs(Route route, bool stored)
+    {
+        var meal = Fields("_id", "meal-1", carbs: 40, insulin: 5, preBolus: 15);
+        if (stored)
+        {
+            await SendAsync(Route.Post, meal);
+            (await StoredAsync()).Should().HaveCount(2);
+        }
+
+        meal["isValid"] = false;
+        await SendAsync(route, meal);
+
+        (await StoredAsync()).Should().BeEmpty();
+    }
+
     private static object Carbs(string eventType, double carbs, string? notes = null) =>
         new { eventType, created_at = At, carbs, notes };
 
@@ -453,10 +851,10 @@ public class TreatmentsPostUpsertTests : IDisposable
         }
     }
 
-    private async Task PostAsync(object body)
+    private async Task<Treatment[]> PostAsync(object body)
     {
         var result = await _controller.CreateTreatments(JsonSerializer.SerializeToElement(body));
-        result.Result.Should().BeOfType<OkObjectResult>();
+        return result.Result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeAssignableTo<Treatment[]>().Subject;
     }
 
     private async Task<List<Treatment>> StoredAsync() =>

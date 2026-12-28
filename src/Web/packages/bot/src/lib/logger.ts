@@ -9,14 +9,11 @@ export function createLogger(): winston.Logger {
   instance = winston.createLogger({
     level: process.env.LOG_LEVEL ?? "info",
     format: isDev
-      ? winston.format.combine(
-          winston.format.timestamp(),
-          winston.format.simple(),
-        )
+      ? winston.format.combine(winston.format.timestamp(), winston.format.simple())
       : winston.format.combine(
           winston.format.timestamp(),
           winston.format.errors({ stack: true }),
-          winston.format.json(),
+          winston.format.json()
         ),
     transports: [new winston.transports.Console()],
   });

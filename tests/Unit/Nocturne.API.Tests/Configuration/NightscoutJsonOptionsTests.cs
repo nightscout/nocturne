@@ -1,13 +1,17 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 using FluentAssertions;
 using Nocturne.API.Configuration;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Attributes;
+using Nocturne.Core.Models.Projections;
+using Nocturne.Core.Models.V4;
 using Xunit;
 
 namespace Nocturne.API.Tests.Configuration;
 
-/// <summary><see cref="NightscoutJsonOptions.OmitIndefiniteDuration"/>.</summary>
+/// <summary><see cref="NightscoutJsonOptions"/>.</summary>
 public class NightscoutJsonOptionsTests
 {
     private static JsonObject Serialize(Treatment treatment) =>
@@ -129,5 +133,87 @@ public class NightscoutJsonOptionsTests
         var served = ServedProfile($$"""{"overridePresets":[{"targetRange":{{stored}}}]}""");
 
         served["overridePresets"]![0]!.AsObject().ContainsKey("targetRange").Should().BeFalse();
+    }
+
+    [Fact]
+    public void An_entry_is_served_without_the_id_of_its_record()
+    {
+        var entry = EntryProjection.FromSensorGlucose(new SensorGlucose
+        {
+            Id = Guid.Parse("0198c2a4-1f3b-7c2d-9e55-6a1b2c3d4e5f"),
+            Timestamp = new DateTime(2026, 4, 24, 12, 0, 0, DateTimeKind.Utc),
+            Mgdl = 120,
+        });
+
+        var served = JsonNode.Parse(JsonSerializer.Serialize(entry, NightscoutJsonOptions.Create()))!.AsObject();
+
+        entry.RecordId.Should().NotBeNull();
+        served["sgv"]!.GetValue<double>().Should().Be(120);
+        served.ContainsKey("recordId").Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData("\"0198c2a4-1f3b-7c2d-9e55-6a1b2c3d4e5f\"")]
+    [InlineData("\"not-a-uuid\"")]
+    [InlineData("7")]
+    public void An_uploaded_record_id_is_ignored(string recordId)
+    {
+        var entry = JsonSerializer.Deserialize<Entry>($$"""{"type":"sgv","sgv":120,"recordId":{{recordId}}}""")!;
+
+        entry.Sgv.Should().Be(120);
+        entry.RecordId.Should().BeNull();
+    }
+
+    /// <summary>
+    /// The options leave out a number that holds 0 and a boolean that holds false, so a property that cannot be null
+    /// loses the 0 a client sent unless it is served always or says itself whether it was sent.
+    /// </summary>
+    [Fact]
+    public void No_legacy_collection_loses_a_zero_or_a_false_a_client_sent()
+    {
+        var options = NightscoutJsonOptions.Create();
+        var seen = new HashSet<Type>();
+        var lost = new List<string>();
+        foreach (var root in new[] { typeof(Treatment), typeof(Entry), typeof(DeviceStatus), typeof(Profile), typeof(Food), typeof(Settings), typeof(Activity) })
+            Walk(root);
+
+        // The times are never 0, and mgdl is the reading of an entry sent without sgv or mbg.
+        lost.Should().BeEquivalentTo(
+            "Treatment.mills", "Entry.mills", "Entry.date", "Entry.mgdl", "DeviceStatus.mills", "Profile.mills",
+            "Settings.mills", "Activity.mills");
+
+        void Walk(Type type)
+        {
+            type = Nullable.GetUnderlyingType(type) ?? type;
+            foreach (var argument in type.IsArray ? [type.GetElementType()!] : type.GetGenericArguments())
+                Walk(argument);
+            if (type.Namespace?.StartsWith("Nocturne", StringComparison.Ordinal) != true || type.IsEnum || !seen.Add(type))
+                return;
+
+            foreach (var property in options.GetTypeInfo(type).Properties)
+            {
+                var condition = property.AttributeProvider?.GetCustomAttributes(typeof(JsonIgnoreAttribute), true)
+                    .Cast<JsonIgnoreAttribute>().SingleOrDefault()?.Condition;
+                if (condition == JsonIgnoreCondition.Always
+                    || property.AttributeProvider?.GetCustomAttributes(typeof(NocturneOnlyAttribute), true).Length > 0)
+                    continue;
+                if ((property.PropertyType.IsPrimitive || property.PropertyType == typeof(decimal))
+                    && property.Set is not null && property.ShouldSerialize is null && condition != JsonIgnoreCondition.Never)
+                    lost.Add($"{type.Name}.{property.Name}");
+                Walk(property.PropertyType);
+            }
+        }
+    }
+
+    [Fact]
+    public void Numbers_and_flags_whose_default_is_no_zero_are_served_as_zero_and_false()
+    {
+        JsonObject Served<T>(string sent) => JsonNode.Parse(
+            JsonSerializer.Serialize(JsonSerializer.Deserialize<T>(sent), NightscoutJsonOptions.Create()))!.AsObject();
+
+        var food = Served<Food>("""{"type":"quickpick","position":0,"foods":[{"name":"A","portions":0}]}""");
+        food["position"]!.GetValue<int>().Should().Be(0);
+        food["foods"]![0]!["portions"]!.GetValue<double>().Should().Be(0);
+        Served<Settings>("""{"key":"a","isActive":false}""")["isActive"]!.GetValue<bool>().Should().BeFalse();
     }
 }

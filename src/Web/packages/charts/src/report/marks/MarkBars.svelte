@@ -15,7 +15,10 @@
     y: (value: number) => number;
     paint: (css: string) => string;
     plotWidth: number;
-    /** The paint of a texture's ink laid over a mark's own fill; none where the layer cannot draw one (a canvas). */
+    /**
+     * The paint of a texture's ink laid over a mark's own fill; none where the layer cannot draw
+     * one (a canvas).
+     */
     texture?: (key: TextureKey) => string | undefined;
     /** A line, a band or points share the track and are drawn over the bars. */
     behind?: boolean;
@@ -28,8 +31,24 @@
 
 {#each rects as rect (rect.key)}
   {@const ink = rect.texture ? texture?.(rect.texture) : undefined}
-  <Rect x={rect.x} y={rect.y} width={rect.width} height={rect.height} fill={paint(rect.color)} fillOpacity={behind ? 0.35 : 1} data-testid="report-layer-bar" data-texture={ink ? rect.texture : undefined} />
+  <Rect
+    x={rect.x}
+    y={rect.y}
+    width={rect.width}
+    height={rect.height}
+    fill={paint(rect.color)}
+    fillOpacity={behind ? 0.35 : 1}
+    data-testid="report-layer-bar"
+    data-texture={ink ? rect.texture : undefined}
+  />
   {#if ink}
-    <Rect x={rect.x} y={rect.y} width={rect.width} height={rect.height} fill={ink} class="pointer-events-none" />
+    <Rect
+      x={rect.x}
+      y={rect.y}
+      width={rect.width}
+      height={rect.height}
+      fill={ink}
+      class="pointer-events-none"
+    />
   {/if}
 {/each}

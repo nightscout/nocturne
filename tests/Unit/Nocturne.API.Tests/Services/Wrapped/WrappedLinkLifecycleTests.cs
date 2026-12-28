@@ -19,6 +19,7 @@ using Nocturne.Core.Contracts.Platform;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Wrapped;
+using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Infrastructure.Data.Services;
@@ -89,9 +90,12 @@ public sealed class WrappedLinkLifecycleTests : IDisposable
 
     private INocturneDbContextFactory Contexts() => _db.CreateContext().AsFactory();
 
-    private WrappedLinkService Service() => new(
+    private INocturneDbContextFactory Contexts(FirstTransactionFault fault) => new SuppliedContextFactory(
+        () => new NocturneDbContext(TransactionFaultOptions.RetryingSqlite(_db.Connection, fault)) { TenantId = Tenant });
+
+    private WrappedLinkService Service(FirstTransactionFault? fault = null) => new(
         _wrapped.Object,
-        Contexts(),
+        fault is null ? Contexts() : Contexts(fault),
         new SubjectRepository(Contexts(), AccountLinkRoutes.Off, time: TimeProvider.System),
         SettableTenantAccessor.Resolved(Tenant, slug: "test"),
         new ShareTokenGenerator(),
@@ -128,14 +132,14 @@ public sealed class WrappedLinkLifecycleTests : IDisposable
     private WrappedCaller Caller() => new(_subject, new HashSet<string> { Scope.ReportsRead, Scope.GlucoseRead }, true, false);
 
     private Task<WrappedLinkResult> CreateStoryAsync(byte[]? card = null) => Service().CreateAsync(
-        WrappedLinkKind.Story, 2026, null, new WrappedLinkUploads(card ?? CardPng, PreviewPng), Caller(), CancellationToken.None);
+        WrappedLinkKind.Story, 2026, null, new WrappedLinkUploads(card ?? CardPng, PreviewPng), Caller(), maker: null, CancellationToken.None);
 
     private static string TokenOf(WrappedLinkDto link) => link.Url!.Split('/')[^1];
 
-    private async Task PurgeAsync()
+    private async Task PurgeAsync(FirstTransactionFault? fault = null)
     {
         var services = new ServiceCollection()
-            .AddSingleton(Contexts())
+            .AddSingleton(fault is null ? Contexts() : Contexts(fault))
             .AddSingleton<IMemoryCache>(_cache)
             .BuildServiceProvider();
         await new WrappedLinkPurgeJob(NullLogger<WrappedLinkPurgeJob>.Instance).RunAsync(
@@ -296,6 +300,27 @@ public sealed class WrappedLinkLifecycleTests : IDisposable
         (await Reader().ReadAsync(TokenOf(second.Link!), CancellationToken.None)).Should().NotBeNull();
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ARouteWhoseRemovalLandedAndThrewIsNoLongerCached(bool purges)
+    {
+        var link = (await CreateStoryAsync()).Link!;
+        (await Reader().ReadAsync(TokenOf(link), CancellationToken.None)).Should().NotBeNull();
+        _cache.Count.Should().Be(1, "the read cached the route");
+        var fault = TransactionFaultOptions.LandedCommitThrows();
+        if (purges)
+            _time.SetUtcNow(new DateTimeOffset(ExpiresAtUtc.AddDays(1)));
+
+        var remove = purges
+            ? () => PurgeAsync(fault)
+            : (Func<Task>)(() => Service(fault).DeleteAsync(link.Id, _subject, CancellationToken.None));
+
+        await remove.Should().ThrowAsync<IOException>();
+        fault.Fired.Should().BeTrue();
+        _cache.Count.Should().Be(0);
+    }
+
     [Fact]
     public async Task AnExpiredLinkServesNothingIsEndedByThePurgeAndForgottenLater()
     {
@@ -330,7 +355,7 @@ public sealed class WrappedLinkLifecycleTests : IDisposable
     {
         var result = await Service().CreateAsync(
             WrappedLinkKind.Card, 2026, WrappedSlideKind.BestDay, new WrappedLinkUploads(CardPng, PreviewPng), Caller(),
-            CancellationToken.None);
+            maker: null, CancellationToken.None);
 
         result.Refusal.Should().Be(WrappedLinkProblemCodes.SlideNotInStory);
     }
@@ -340,7 +365,7 @@ public sealed class WrappedLinkLifecycleTests : IDisposable
     {
         var result = await Service().CreateAsync(
             WrappedLinkKind.Card, 2026, WrappedSlideKind.Crew, new WrappedLinkUploads(CardPng, PreviewPng), Caller(),
-            CancellationToken.None);
+            maker: null, CancellationToken.None);
 
         var served = await Reader().ReadAsync(TokenOf(result.Link!), CancellationToken.None);
         served!.Story.Should().BeNull();
@@ -440,7 +465,7 @@ public sealed class WrappedLinkLifecycleTests : IDisposable
         var link = (await CreateStoryAsync()).Link!;
         var deleted = (await Service().CreateAsync(
             WrappedLinkKind.Card, 2026, WrappedSlideKind.Crew, new WrappedLinkUploads(CardPng, PreviewPng), Caller(),
-            CancellationToken.None)).Link!;
+            maker: null, CancellationToken.None)).Link!;
         await Service().DeleteAsync(deleted.Id, _subject, CancellationToken.None);
 
         var misses = new (string Token, bool WrappedHost)[]

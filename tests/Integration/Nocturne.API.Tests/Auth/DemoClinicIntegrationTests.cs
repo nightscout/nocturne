@@ -702,9 +702,11 @@ public class DemoClinicIntegrationTests(ApiIntegrationTestFixture fixture, ITest
 
     /// <summary>
     /// How far ahead the reading is dated. The demo clinic's people are fed once a minute (<c>SampleDataFeedScope</c>), and a
-    /// feed reading written after the test's would be the latest and carry no stored rate; no feed reading is dated this far on.
+    /// feed reading written after the test's would be the latest and carry no stored rate. A feed reading is dated before the
+    /// time it is written, so none written during the test is dated this far on; it stays inside
+    /// <see cref="DeviceClockSkew.Tolerance"/>, or the overview would not believe it.
     /// </summary>
-    private static readonly TimeSpan NewestAhead = TimeSpan.FromMinutes(10);
+    private static readonly TimeSpan NewestAhead = DeviceClockSkew.Tolerance / 2;
 
     /// <summary>Gives the person the newest reading, which carries <paramref name="mgdlPerMinute"/> as the rate its device stored.</summary>
     private async Task EndWithAReadingRisingAsync(string key, double mgdlPerMinute)

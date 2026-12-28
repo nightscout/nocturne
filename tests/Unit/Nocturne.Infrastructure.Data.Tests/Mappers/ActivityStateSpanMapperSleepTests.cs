@@ -46,4 +46,12 @@ public class ActivityStateSpanMapperSleepTests
         session.Id = null;
         ActivityStateSpanMapper.SleepSessionToActivity(session).Id.Should().Be("original-id");
     }
+
+    [Fact]
+    public void SleepSessionToActivity_CreatedAt_IsTheStartOfTheSession()
+    {
+        var session = new SleepSession { StartTime = Night, EndTime = Night.AddHours(8), CreatedAt = Night.AddDays(3) };
+
+        ActivityStateSpanMapper.SleepSessionToActivity(session).CreatedAt.Should().Be("2026-06-15T22:00:00.000Z");
+    }
 }

@@ -25,7 +25,13 @@ public class V4SleepColumnCapIntegrationTests(ApiIntegrationTestFixture fixture,
     [InlineData("PUT", "api/v4/sleep/sessions/{id}", false)]
     public async Task ASourceAppLongerThanItsColumn_IsRefused(string method, string route, bool isArray)
     {
-        var session = new SleepSession { SourceApp = new string('a', SourceAppColumnLength + 1) };
+        var start = new DateTime(2026, 3, 10, 22, 0, 0, DateTimeKind.Utc);
+        var session = new SleepSession
+        {
+            StartTime = start,
+            EndTime = start.AddHours(8),
+            SourceApp = new string('a', SourceAppColumnLength + 1),
+        };
         object body = isArray ? new[] { session } : session;
         using var client = CreateAuthenticatedClient();
         using var message = new HttpRequestMessage(new HttpMethod(method), "/" + route.Replace("{id}", Guid.NewGuid().ToString()))

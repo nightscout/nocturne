@@ -7,24 +7,38 @@ vi.mock("$app/server", async () =>
   (await import("#lib/test-utils/app-server-stub.js")).appServerStub(() => event)
 );
 
-const { markSetupComplete } = await import("./setup.remote");
+const { markSetupComplete, setSetupTenantSlug } = await import("./setup.remote");
 
 const completeOnboarding = vi.fn();
 const jar = new Map<string, string>();
+const options = new Map<string, Record<string, unknown>>();
 
 beforeEach(() => {
   vi.spyOn(console, "error").mockImplementation(() => {});
   completeOnboarding.mockReset().mockResolvedValue(undefined);
   jar.clear();
+  options.clear();
   jar.set(SETUP_TENANT_COOKIE, "sleepy");
   event = {
     url: new URL("https://sleepy.nocturne.test/setup"),
     locals: { apiClient: { passkey: { completeOnboarding } } },
     cookies: {
-      set: (name: string, value: string) => jar.set(name, value),
+      set: (name: string, value: string, cookie: Record<string, unknown>) => {
+        jar.set(name, value);
+        options.set(name, cookie);
+      },
       delete: (name: string) => jar.delete(name),
     },
   };
+});
+
+describe("remembering the setup tenant", () => {
+  it("keeps the slug for an hour, which is long enough to finish setup", async () => {
+    await expect(setSetupTenantSlug("sleepy")).resolves.toEqual({ success: true });
+
+    expect(jar.get(SETUP_TENANT_COOKIE)).toBe("sleepy");
+    expect(options.get(SETUP_TENANT_COOKIE)).toMatchObject({ maxAge: 60 * 60 });
+  });
 });
 
 describe("marking setup complete", () => {

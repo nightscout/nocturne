@@ -152,7 +152,7 @@
             <span class="flex flex-col">
               <span>{choice.level.label}</span>
               {#if choice.block === "ceiling"}
-                <span class="text-xs text-muted-foreground"> You do not have this access. </span>
+                <span class="text-xs text-muted-foreground">You do not have this access.</span>
               {/if}
             </span>
           </Select.Item>

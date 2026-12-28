@@ -4,7 +4,7 @@ import type { AlertRuleSettingOptionsResponse } from "@nocturne/api-client";
 export const ALERT_SETTING_OPTIONS: AlertRuleSettingOptionsResponse = {
   onUnknownValues: ["hold", "met", "not_met"],
   defaultOnUnknown: "hold",
-  defaultGlucoseFreshnessMinutes: 11,
+  defaultGlucoseFreshnessMinutes: 12,
   minGlucoseFreshnessMinutes: 1,
   maxGlucoseFreshnessMinutes: 1440,
   minRenotifyIntervalMinutes: 1,

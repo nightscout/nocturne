@@ -1,4 +1,5 @@
 using Nocturne.API.Models.Requests.V4;
+using Nocturne.API.Services.Profiles;
 using Nocturne.API.Services.V4;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Audit;
@@ -48,11 +49,13 @@ public sealed class NativeProfileSwitches
     private readonly IProfileActivationRepository _activations;
     private readonly ProfileActivationWriter _writer;
     private readonly IProfileActivationResolver _resolver;
+    private readonly IActiveProfileResolver _profiles;
     private readonly ITherapySettingsRepository _therapySettings;
     private readonly IBasalScheduleRepository _basal;
     private readonly ICarbRatioScheduleRepository _carbRatio;
     private readonly ISensitivityScheduleRepository _sensitivity;
     private readonly ITargetRangeScheduleRepository _targets;
+    private readonly IProfileOrigins _origins;
     private readonly IAuditContext _audit;
     private readonly TimeProvider _time;
 
@@ -60,22 +63,26 @@ public sealed class NativeProfileSwitches
         IProfileActivationRepository activations,
         ProfileActivationWriter writer,
         IProfileActivationResolver resolver,
+        IActiveProfileResolver profiles,
         ITherapySettingsRepository therapySettings,
         IBasalScheduleRepository basal,
         ICarbRatioScheduleRepository carbRatio,
         ISensitivityScheduleRepository sensitivity,
         ITargetRangeScheduleRepository targets,
+        IProfileOrigins origins,
         IAuditContext audit,
         TimeProvider time)
     {
         _activations = activations;
         _writer = writer;
         _resolver = resolver;
+        _profiles = profiles;
         _therapySettings = therapySettings;
         _basal = basal;
         _carbRatio = carbRatio;
         _sensitivity = sensitivity;
         _targets = targets;
+        _origins = origins;
         _audit = audit;
         _time = time;
     }
@@ -158,7 +165,15 @@ public sealed class NativeProfileSwitches
             Recorded = recorded is null ? null : ProfileActivationDto.From(recorded),
             RecordedSwitchesApply = reported is null,
             RecordedProfileChanged = changed,
+            ProfileInUse = await ProfileInUseAsync(now, ct),
         };
+    }
+
+    private async Task<ProfileInUse> ProfileInUseAsync(DateTime now, CancellationToken ct)
+    {
+        var name = await _profiles.GetProfileNameAsync(now.ToMills(), ct);
+        var origin = await _origins.OfAsync(name, ct);
+        return new ProfileInUse { Name = name, Source = origin.Source, SourceName = origin.SourceName };
     }
 
     private async Task<NativeProfileSwitchResult> RecordAsync(

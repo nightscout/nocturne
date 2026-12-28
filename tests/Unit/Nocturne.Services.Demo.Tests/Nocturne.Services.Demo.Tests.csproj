@@ -22,6 +22,7 @@
     </ItemGroup>
     <ItemGroup>
         <ProjectReference Include="..\..\..\src\Services\Nocturne.Services.Demo\Nocturne.Services.Demo.csproj" />
+        <ProjectReference Include="..\..\..\src\Services\Nocturne.Services.Demo.Generation\Nocturne.Services.Demo.Generation.csproj" />
         <ProjectReference Include="..\..\Shared\Nocturne.Tests.Shared\Nocturne.Tests.Shared.csproj" />
     </ItemGroup>
 </Project>

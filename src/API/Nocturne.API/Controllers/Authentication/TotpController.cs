@@ -12,6 +12,7 @@ using Nocturne.API.RateLimiting;
 using Nocturne.API.Services.Auth;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Configuration;
 
 namespace Nocturne.API.Controllers.Authentication;
@@ -47,12 +48,6 @@ public class TotpController : ControllerBase
     /// from a wrong code, or reveal whether an account exists.
     /// </summary>
     private const string CodeNotAccepted = "That code wasn't accepted. Please sign in again.";
-
-    /// <summary>
-    /// The 403 <c>detail</c> for a verified sign-in that this host will not admit. Both factors
-    /// passed, so the caller is the account holder and learns nothing about anyone else.
-    /// </summary>
-    public const string NotAMember = "not_a_member";
 
     private readonly ITotpService _totpService;
     private readonly ITrustedDeviceService _trustedDevices;
@@ -161,6 +156,7 @@ public class TotpController : ControllerBase
     [HttpPost("verify-setup")]
     [RequireInteractiveSession]
     [DenyDemoSubject]
+    [EnableRateLimiting("passkey-register")]
     [RemoteCommand(Invalidates = ["ListCredentials"])]
     [ProducesResponseType(typeof(TotpVerifySetupResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
@@ -176,7 +172,8 @@ public class TotpController : ControllerBase
 
         try
         {
-            var result = await _totpService.CompleteSetupAsync(request.Code, request.Label, request.ChallengeToken);
+            var result = await _totpService.CompleteSetupAsync(
+                request.Code, request.Label, request.ChallengeToken, expectedSubjectId: auth.SubjectId.Value);
 
             return Ok(new TotpVerifySetupResponse
             {
@@ -186,6 +183,11 @@ public class TotpController : ControllerBase
         }
         catch (TotpSetupException ex)
         {
+            await _auditService.LogAsync(AuthAuditEventType.FailedAuth, auth.SubjectId, success: false,
+                ipAddress: HttpContext.GetClientAddress(),
+                userAgent: Request.Headers.UserAgent.ToString(),
+                errorMessage: ex.Failure.ToString(),
+                detailsJson: JsonSerializer.Serialize(new { method = "totp_setup" }));
             return Refused(ex.Failure);
         }
     }
@@ -323,8 +325,8 @@ public class TotpController : ControllerBase
         {
             await _auditService.LogAsync(AuthAuditEventType.FailedAuth, result.SubjectId, success: false,
                 ipAddress: ip, userAgent: ua,
-                detailsJson: JsonSerializer.Serialize(new { method = "totp", reason = "not_a_member" }));
-            return Problem(detail: NotAMember, statusCode: 403, title: "Forbidden");
+                detailsJson: JsonSerializer.Serialize(new { method = "totp", reason = SignInRefusal.NotAMember.ToWireString() }));
+            return NotAdmitted();
         }
 
         SignInAdmission admission = result switch
@@ -337,18 +339,23 @@ public class TotpController : ControllerBase
         var outcome = await _signIn.CompleteAsync(new SignInAttempt(
             result.SubjectId,
             SignInMethod.Totp,
+            result.Primary,
             admission,
             new SecondFactorProof.CodeVerified(result),
             new SessionContext(DeviceDescription: "TOTP", IpAddress: ip, UserAgent: ua)));
 
+        if (outcome is SignInOutcome.Refused { Reason: SignInRefusal.FactorRemoved })
+            return Problem(detail: CodeNotAccepted, statusCode: 400, title: "Bad Request");
         if (outcome is not SignInOutcome.SignedIn signedIn)
-            return Problem(detail: NotAMember, statusCode: 403, title: "Forbidden");
+            return NotAdmitted();
 
         await HttpContext.ApplySignInAsync(signedIn, _oidcOptions);
 
         if (request.TrustDevice
             && await _trustedDevices.TrustAsync(
                 result.SubjectId,
+                result.AuthenticatorId,
+                signedIn.Session.RefreshToken,
                 Request.Cookies[SessionCookieExtensions.TrustedDeviceCookieName],
                 ua, HttpContext.RequestAborted) is { } grant)
         {
@@ -405,6 +412,16 @@ public class TotpController : ControllerBase
             || (boundTenantId is null
                 && SubdomainParser.Extract(Request.Host.Host, _baseDomain.BaseDomain) is null);
     }
+
+    /// <summary>
+    /// The 403 for a verified sign-in that this host will not admit, whatever the reason. Both factors
+    /// passed, so the caller is the account holder and learns nothing about anyone else.
+    /// </summary>
+    private ObjectResult NotAdmitted() =>
+        Problem(
+            detail: SignInRefusal.NotAMember.ToWireString(),
+            statusCode: StatusCodes.Status403Forbidden,
+            title: "Forbidden");
 
 }
 

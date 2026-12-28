@@ -1,5 +1,7 @@
+using Nocturne.Core.Clinical.Devices;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.LoopAnalysis;
+using Nocturne.Core.Models.V4;
 
 namespace Nocturne.Core.Clinical.LoopAnalysis;
 
@@ -15,10 +17,8 @@ public sealed record EventResponseInputs
     /// <summary>The spans whose starts anchor events, and the data exclusions glucose never qualifies under.</summary>
     public LoopAnalysisMaskSources Sources { get; init; } = new();
 
-    public IReadOnlyList<long> SensorStarts { get; init; } = [];
-
-    /// <summary>Site, cannula and pod changes and pod activations; read only when a cohort asks for site changes.</summary>
-    public IReadOnlyList<long> SiteChanges { get; init; } = [];
+    /// <summary>The device events of any kind; read only when a cohort asks for sensor starts or site changes.</summary>
+    public IReadOnlyList<DeviceEvent> DeviceEvents { get; init; } = [];
 
     /// <summary>Sleep sessions; read only when a cohort asks for sleep starts or wake-ups.</summary>
     public IReadOnlyList<MillsInterval> SleepSessions { get; init; } = [];
@@ -314,9 +314,9 @@ public static class EventResponseCalculator
     /// </summary>
     private sealed class AnchorState(EventSeries series, long[] carbMills)
     {
-        public double? StartGlucose(EventAnchor anchor) => EventEpisode.StartGlucoseOf(anchor, series);
+        public double? StartGlucose(EventAnchor anchor) => EventEpisode.StartReadingOf(anchor, series)?.Mgdl;
 
-        public double? Iob(EventAnchor anchor) => series.IobAt(anchor.Mills);
+        public double? Iob(EventAnchor anchor) => series.IobBefore(anchor.Mills);
 
         /// <summary>
         /// Minutes from the last carb entry strictly before the anchor; null where none was loaded,
@@ -343,7 +343,7 @@ public static class EventResponseCalculator
             Grams = episode.Anchor.Grams is { } grams ? SlotSummary.Round(grams) : null,
             Cohorts = cohorts,
             GlucoseCoverage = GlucoseCoverage(episode),
-            GlucoseTrace = trace ? [.. episode.Slots.Select(s => s.Glucose is { } g ? SlotSummary.Round(g) : (double?)null)] : [],
+            GlucoseTrace = trace ? [.. episode.Slots.Select(s => s.Glucose is { } g ? SlotSummary.Round(g.Mgdl) : (double?)null)] : [],
             Metrics = Rounded(episode.Metrics),
             MinutesSinceMeal = state.MinutesSinceMeal(episode.Anchor) is { } since ? SlotSummary.Round(since) : null,
         };
@@ -366,10 +366,12 @@ public static class EventResponseCalculator
             LoopAnalysisAggregate? Of(Func<EpisodeSlot, double?> pick) =>
                 SlotSummary.Of([.. episodes.Select(e => pick(e.Slots[k])).OfType<double>()]);
 
+            var readings = episodes.Select(e => e.Slots[k].Glucose).OfType<GlucoseFigure>().ToList();
+            var glucose = SlotSummary.OfGlucose(readings, readings.Count);
             slots.Add(new EventResponseSlot
             {
-                GlucoseChange = Of(s => s.GlucoseChange),
-                Glucose = Of(s => s.Glucose),
+                GlucoseChange = SlotSummary.OfChanges([.. episodes.Select(e => e.Slots[k].GlucoseChange).OfType<(double, bool)>()]),
+                Glucose = glucose,
                 NetLoopCorrection = Of(s => s.NetLoopCorrection),
                 NetInsulinSinceAnchor = Of(s => s.NetInsulinSinceAnchor),
                 NetLoopCorrectionSinceAnchor = Of(s => s.NetLoopCorrectionSinceAnchor),
@@ -381,44 +383,65 @@ public static class EventResponseCalculator
     }
 
     /// <summary>
-    /// Every numeric <see cref="EventMetrics"/> figure with its <see cref="EventMetricsSummary"/>
-    /// counterpart; <see cref="EventMetrics.WentBelowRange"/> is counted on the cohort instead.
+    /// One numeric <see cref="EventMetrics"/> figure with its <see cref="EventMetricsSummary"/> counterpart. A reading
+    /// has its <paramref name="Side"/>, and a change in glucose whether it <paramref name="IsEstimate"/>.
     /// </summary>
-    private static readonly (Func<EventMetrics, double?> Get, Action<EventMetrics, double?> Set, Action<EventMetricsSummary, LoopAnalysisAggregate?> Summary)[] MetricFields =
+    private sealed record MetricField(
+        Func<EventMetrics, double?> Get,
+        Action<EventMetrics, double?> Set,
+        Action<EventMetricsSummary, LoopAnalysisAggregate?> Summary,
+        Func<EventMetrics, SensorRangeSide?>? Side = null,
+        Func<EventMetrics, bool>? IsEstimate = null)
+    {
+        public LoopAnalysisAggregate? Spread(List<EventMetrics> metrics) => SlotSummary.OfFigure(metrics, Get, Side, IsEstimate);
+    }
+
+    /// <summary>Every figure but <see cref="EventMetrics.WentBelowRange"/>, which is counted on the cohort instead.</summary>
+    private static readonly MetricField[] MetricFields =
     [
-        (m => m.StartGlucose, (m, v) => m.StartGlucose = v, (s, v) => s.StartGlucose = v),
-        (m => m.PeakRise, (m, v) => m.PeakRise = v, (s, v) => s.PeakRise = v),
-        (m => m.MinutesToPeak, (m, v) => m.MinutesToPeak = v, (s, v) => s.MinutesToPeak = v),
-        (m => m.GlucoseAt2Hours, (m, v) => m.GlucoseAt2Hours = v, (s, v) => s.GlucoseAt2Hours = v),
-        (m => m.GlucoseAt4Hours, (m, v) => m.GlucoseAt4Hours = v, (s, v) => s.GlucoseAt4Hours = v),
-        (m => m.MinutesBackToStart, (m, v) => m.MinutesBackToStart = v, (s, v) => s.MinutesBackToStart = v),
-        (m => m.Drop, (m, v) => m.Drop = v, (s, v) => s.Drop = v),
-        (m => m.Nadir, (m, v) => m.Nadir = v, (s, v) => s.Nadir = v),
-        (m => m.MinutesToNadir, (m, v) => m.MinutesToNadir = v, (s, v) => s.MinutesToNadir = v),
-        (m => m.TotalInsulin, (m, v) => m.TotalInsulin = v, (s, v) => s.TotalInsulin = v),
-        (m => m.NetInsulin, (m, v) => m.NetInsulin = v, (s, v) => s.NetInsulin = v),
-        (m => m.IobAtAnchor, (m, v) => m.IobAtAnchor = v, (s, v) => s.IobAtAnchor = v),
-        (m => m.IobAtEnd, (m, v) => m.IobAtEnd = v, (s, v) => s.IobAtEnd = v),
-        (m => m.GramsPerUnit, (m, v) => m.GramsPerUnit = v, (s, v) => s.GramsPerUnit = v),
-        (m => m.DropPerUnit, (m, v) => m.DropPerUnit = v, (s, v) => s.DropPerUnit = v),
-        (m => m.NetInsulinFirst30, (m, v) => m.NetInsulinFirst30 = v, (s, v) => s.NetInsulinFirst30 = v),
-        (m => m.NetInsulinFirst60, (m, v) => m.NetInsulinFirst60 = v, (s, v) => s.NetInsulinFirst60 = v),
-        (m => m.NetInsulinFirst120, (m, v) => m.NetInsulinFirst120 = v, (s, v) => s.NetInsulinFirst120 = v),
+        new(m => m.StartGlucose, (m, v) => m.StartGlucose = v, (s, v) => s.StartGlucose = v, Side: m => m.StartOutsideSensorRange),
+        new(m => m.PeakRise, (m, v) => m.PeakRise = v, (s, v) => s.PeakRise = v, IsEstimate: m => m.PeakRiseIsEstimate),
+        new(m => m.MinutesToPeak, (m, v) => m.MinutesToPeak = v, (s, v) => s.MinutesToPeak = v),
+        new(m => m.GlucoseAt2Hours, (m, v) => m.GlucoseAt2Hours = v, (s, v) => s.GlucoseAt2Hours = v, Side: m => m.At2HoursOutsideSensorRange),
+        new(m => m.GlucoseAt4Hours, (m, v) => m.GlucoseAt4Hours = v, (s, v) => s.GlucoseAt4Hours = v, Side: m => m.At4HoursOutsideSensorRange),
+        new(m => m.MinutesBackToStart, (m, v) => m.MinutesBackToStart = v, (s, v) => s.MinutesBackToStart = v),
+        new(m => m.Drop, (m, v) => m.Drop = v, (s, v) => s.Drop = v, IsEstimate: m => m.DropIsEstimate),
+        new(m => m.Nadir, (m, v) => m.Nadir = v, (s, v) => s.Nadir = v, Side: m => m.NadirOutsideSensorRange),
+        new(m => m.MinutesToNadir, (m, v) => m.MinutesToNadir = v, (s, v) => s.MinutesToNadir = v),
+        new(m => m.TotalInsulin, (m, v) => m.TotalInsulin = v, (s, v) => s.TotalInsulin = v),
+        new(m => m.NetInsulin, (m, v) => m.NetInsulin = v, (s, v) => s.NetInsulin = v),
+        new(m => m.IobAtAnchor, (m, v) => m.IobAtAnchor = v, (s, v) => s.IobAtAnchor = v),
+        new(m => m.IobAtEnd, (m, v) => m.IobAtEnd = v, (s, v) => s.IobAtEnd = v),
+        new(m => m.GramsPerUnit, (m, v) => m.GramsPerUnit = v, (s, v) => s.GramsPerUnit = v),
+        new(m => m.DropPerUnit, (m, v) => m.DropPerUnit = v, (s, v) => s.DropPerUnit = v, IsEstimate: m => m.DropIsEstimate),
+        new(m => m.NetInsulinFirst30, (m, v) => m.NetInsulinFirst30 = v, (s, v) => s.NetInsulinFirst30 = v),
+        new(m => m.NetInsulinFirst60, (m, v) => m.NetInsulinFirst60 = v, (s, v) => s.NetInsulinFirst60 = v),
+        new(m => m.NetInsulinFirst120, (m, v) => m.NetInsulinFirst120 = v, (s, v) => s.NetInsulinFirst120 = v),
     ];
 
     private static EventMetricsSummary Summarise(List<EventEpisode> episodes)
     {
         var summary = new EventMetricsSummary();
-        foreach (var (get, _, set) in MetricFields)
-            set(summary, SlotSummary.Of([.. episodes.Select(e => get(e.Metrics)).OfType<double>()]));
+        var metrics = episodes.Select(e => e.Metrics).ToList();
+        foreach (var field in MetricFields)
+            field.Summary(summary, field.Spread(metrics));
         return summary;
     }
 
     private static EventMetrics Rounded(EventMetrics metrics)
     {
-        var rounded = new EventMetrics { WentBelowRange = metrics.WentBelowRange };
-        foreach (var (get, set, _) in MetricFields)
-            set(rounded, get(metrics) is { } value ? SlotSummary.Round(value) : null);
+        var rounded = new EventMetrics
+        {
+            WentBelowRange = metrics.WentBelowRange,
+            StartOutsideSensorRange = metrics.StartOutsideSensorRange,
+            At2HoursOutsideSensorRange = metrics.At2HoursOutsideSensorRange,
+            At4HoursOutsideSensorRange = metrics.At4HoursOutsideSensorRange,
+            NadirOutsideSensorRange = metrics.NadirOutsideSensorRange,
+            PeakRiseIsEstimate = metrics.PeakRiseIsEstimate,
+            DropIsEstimate = metrics.DropIsEstimate,
+        };
+        foreach (var field in MetricFields)
+            field.Set(rounded, field.Get(metrics) is { } value ? SlotSummary.Round(value) : null);
         return rounded;
     }
 
@@ -453,14 +476,14 @@ public static class EventResponseCalculator
             {
                 EventAnchorKind.Meal => EventAnchors.Meals(carbs),
                 EventAnchorKind.CorrectionBolus => EventAnchors.CorrectionBoluses(series.Insulin.Doses, carbs),
-                EventAnchorKind.SensorStart => EventAnchors.SensorStarts(inputs.SensorStarts),
+                EventAnchorKind.SensorStart => Changes(LegacyConsumableKind.Sensor, kind),
                 EventAnchorKind.ExerciseStart => EventAnchors.Starts(sources.Exercise, kind),
                 EventAnchorKind.OverrideStart => EventAnchors.Starts(sources.Overrides, kind),
                 EventAnchorKind.TemporaryTargetStart => EventAnchors.Starts(sources.TemporaryTargets, kind),
                 EventAnchorKind.UnannouncedRise => Rises().Anchors,
                 EventAnchorKind.LowStart => Excursions().Lows,
                 EventAnchorKind.HighStart => Excursions().Highs,
-                EventAnchorKind.SiteChange => EventAnchors.Merged(inputs.SiteChanges, EventAnchorKind.SiteChange),
+                EventAnchorKind.SiteChange => Changes(LegacyConsumableKind.Site, kind),
                 EventAnchorKind.SleepStart => EventAnchors.Starts(inputs.SleepSessions, kind),
                 EventAnchorKind.Wake => [.. inputs.SleepSessions.Select(s => s.End).Distinct().Order().Select(m => new EventAnchor(m, kind))],
                 EventAnchorKind.LowTreatment => EventAnchors.LowTreatments(DayConditions.Lows(series.Readings), carbs),
@@ -469,6 +492,13 @@ public static class EventResponseCalculator
                 _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, null),
             };
         }
+
+        /// <summary>
+        /// One anchor per change, at its first record: a sensor's insertion, not the start logged once it has
+        /// warmed up, since <see cref="EventEpisode.SensorWarmUpMs"/> is measured from the insertion.
+        /// </summary>
+        private List<EventAnchor> Changes(LegacyConsumableKind device, EventAnchorKind kind) =>
+            [.. DeviceChanges.Of(device, inputs.DeviceEvents).Select(m => new EventAnchor(m, kind))];
 
         private (List<EventAnchor> Lows, List<EventAnchor> Highs)? _excursions;
 

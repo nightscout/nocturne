@@ -53,6 +53,32 @@ public class RedactionCoverageTests
         shapes.Set.Should().Equal(1);
     }
 
+    public sealed class Scalars
+    {
+        public int Whole { get; set; }
+        public double? Fraction { get; set; }
+        public string? Text { get; set; }
+        public DayOfWeek First { get; set; }
+        public DayOfWeek Second { get; set; }
+        public List<Scalar>? Items { get; set; }
+    }
+
+    public sealed class Scalar
+    {
+        public int Whole { get; set; }
+    }
+
+    [Fact]
+    public void PopulatedDistinct_GivesEachPropertyAValueOfItsOwn()
+    {
+        var scalars = RedactionCoverage.PopulatedDistinct<Scalars>();
+
+        new[] { scalars.Whole, scalars.Fraction!.Value, scalars.Items!.Single().Whole }
+            .Should().OnlyHaveUniqueItems().And.NotContain(0);
+        scalars.Text.Should().NotBeNullOrEmpty();
+        scalars.First.Should().NotBe(scalars.Second);
+    }
+
     [Fact]
     public void Populated_ThrowsOnAShapeItCannotFill()
     {

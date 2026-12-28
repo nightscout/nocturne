@@ -28,6 +28,7 @@ public class ProfileWriteServiceInvalidUploadTests
     private readonly Mock<IProfileProjectionService> _projection = new();
     private readonly RecordingDocumentChanges<Profile> _changes = new();
     private readonly Mock<IDataEventSink<Profile>> _events = new();
+    private readonly HashSet<string> _unstored = new(StringComparer.Ordinal);
     private InvalidatingDecomposition<Profile> _decomposition = new();
 
     public ProfileWriteServiceInvalidUploadTests()
@@ -46,6 +47,12 @@ public class ProfileWriteServiceInvalidUploadTests
         _projection
             .Setup(p => p.GetStoredProfileByIdAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((string id, CancellationToken _) => Document(id, isValid: null));
+        _projection
+            .Setup(p => p.GetStoredProfilesByIdAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IReadOnlyCollection<string> ids, CancellationToken _) => (IReadOnlyDictionary<string, Profile>)ids
+                .Where(id => !_unstored.Contains(id))
+                .Distinct(StringComparer.Ordinal)
+                .ToDictionary(id => id, id => Document(id, isValid: null), StringComparer.Ordinal));
         _projection
             .Setup(p => p.ResolveDocumentIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new Dictionary<string, string>());
@@ -111,11 +118,12 @@ public class ProfileWriteServiceInvalidUploadTests
     public async Task OnlyTheValidDocumentsOfTheBatchAreAnnouncedAsCreated()
     {
         var valid = Document("5f8d0c1e8a7b4c3d9e5f0002", isValid: null);
+        _unstored.Add(valid.Id!);
 
         await Service().CreateProfilesAsync([valid, Document()]);
 
         _events.Verify(e => e.OnCreatedAsync(
-            It.Is<IReadOnlyList<Profile>>(p => p.Single() == valid), It.IsAny<CancellationToken>()), Times.Once);
+            It.Is<IReadOnlyList<Profile>>(p => p.Single().Id == valid.Id), It.IsAny<CancellationToken>()), Times.Once);
         _changes.Created.Should().ContainSingle().Which.Id.Should().Be(valid.Id, "a created document is published as a read serves it");
     }
 }

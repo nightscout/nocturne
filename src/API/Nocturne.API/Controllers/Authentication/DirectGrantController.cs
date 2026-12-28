@@ -62,7 +62,7 @@ public class DirectGrantController : ControllerBase
     /// <param name="request">The create request containing the human-readable label, desired scopes, and optional expiry.</param>
     /// <returns>A <see cref="CreateDirectGrantResponse"/> containing the grant ID and the single-use plaintext token.</returns>
     [HttpPost]
-    [RemoteCommand(Invalidates = ["List", "Services_GetConnections"])]
+    [RemoteCommand(Invalidates = ["Services_GetConnections"])]
     [ProducesResponseType(typeof(CreateDirectGrantResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
@@ -151,7 +151,6 @@ public class DirectGrantController : ControllerBase
     /// </summary>
     /// <returns>A list of <see cref="DirectGrantDto"/> objects representing non-revoked grants for the current user.</returns>
     [HttpGet]
-    [RemoteQuery]
     [ProducesResponseType(typeof(List<DirectGrantDto>), StatusCodes.Status200OK)]
     [ScopeDecidedBy(typeof(DirectGrantController), nameof(SiteTokenHolderAsync))]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
@@ -188,7 +187,7 @@ public class DirectGrantController : ControllerBase
     /// <param name="id">The GUID of the grant to revoke.</param>
     /// <returns><c>204 No Content</c> on success (including when already revoked); <c>404 Not Found</c> if the grant does not belong to the current user.</returns>
     [HttpDelete("{id:guid}")]
-    [RemoteCommand(Invalidates = ["List", "Services_GetConnections"])]
+    [RemoteCommand(Invalidates = ["Services_GetConnections"])]
     [ScopeDecidedBy(typeof(DirectGrantController), nameof(SiteTokenHolderAsync))]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
@@ -243,7 +242,7 @@ public class DirectGrantController : ControllerBase
     [HttpPost("{id:guid}/keep")]
     [RequireScope(Scope.MembersManage)]
     [DenyDemoSubject]
-    [RemoteCommand(Invalidates = ["List", "Services_GetConnections"])]
+    [RemoteCommand(Invalidates = ["Services_GetConnections"])]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
@@ -283,18 +282,12 @@ public class DirectGrantController : ControllerBase
     }
 
     /// <summary>
-    /// The tenant's device-token holder, when the caller may manage it, and nothing otherwise.
+    /// The tenant's device-token holder, when the caller manages its tokens
+    /// (<see cref="HttpContextExtensions.ManagesSiteTokens"/>), and nothing otherwise.
     /// </summary>
-    /// <remarks>
-    /// A site's uploader tokens belong to nobody (see <see cref="ISubjectRepository.FindDeviceSubjectAsync"/>), so no
-    /// person's own list would ever contain them. Revoking a device is the operation someone
-    /// reaches for when a phone is lost, so it cannot be the one thing this screen cannot do.
-    /// Gated on <see cref="Scope.MembersManage"/> rather than shown to every member, because a
-    /// site's tokens are not the business of everyone who can read its data.
-    /// </remarks>
     private async Task<IEnumerable<Guid>> SiteTokenHolderAsync()
     {
-        if (!HttpContext.HasScope(Scope.MembersManage))
+        if (!HttpContext.ManagesSiteTokens())
         {
             return [];
         }

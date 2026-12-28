@@ -113,9 +113,9 @@
           <span class="min-w-0">
             <span class={isStrongLevel(level) ? "font-medium" : ""}>{ruleReasonPhrase(rule)}</span>
             {#if isMarkedLevel(level)}
-              <Badge variant="outline" size={markSize} class="ml-1 align-middle"
-                >{ruleLevelLabel(level)}</Badge
-              >
+              <Badge variant="outline" size={markSize} class="ml-1 align-middle">
+                {ruleLevelLabel(level)}
+              </Badge>
             {/if}
             {#each ruleReasonDetails(rule) as detail (detail)}
               <span class="block text-muted-foreground">{detail}</span>
@@ -153,23 +153,23 @@
             {#if index > 0}
               <span class="mx-1 text-muted-foreground">·</span><wbr />
             {/if}
-            <span class="whitespace-nowrap {isStrongLevel(fact.level) ? 'font-medium' : ''}"
-              >{ruleReasonShort(
+            <span class="whitespace-nowrap {isStrongLevel(fact.level) ? 'font-medium' : ''}">
+              {ruleReasonShort(
                 fact.rule,
                 findFact(catalogue, fact.rule.dataset, fact.rule.field)
-              )}{#if fact.rule.coverage != null}<CircleDashed
+              )}{#if fact.rule.coverage != null}
+                <CircleDashed
                   class="ml-1 inline-block align-text-bottom text-muted-foreground {iconClass}"
                   data-testid="attention-flag-limited"
-                />{/if}{#if isMarkedLevel(fact.level)}<Badge
-                  variant="outline"
-                  size={markSize}
-                  class="ml-1 align-middle">{ruleLevelLabel(fact.level)}</Badge
-                >{/if}{#if fact.yours}<Badge
-                  variant="outline"
-                  size={markSize}
-                  class="ml-1 align-middle">Yours</Badge
-                >{/if}</span
-            >
+                />
+              {/if}{#if isMarkedLevel(fact.level)}
+                <Badge variant="outline" size={markSize} class="ml-1 align-middle">
+                  {ruleLevelLabel(fact.level)}
+                </Badge>
+              {/if}{#if fact.yours}
+                <Badge variant="outline" size={markSize} class="ml-1 align-middle">Yours</Badge>
+              {/if}
+            </span>
           {/each}
         </span>
       </li>

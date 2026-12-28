@@ -119,7 +119,7 @@ public class TrackerSuccessionPostgresTests(TrackerSuccessionPostgresTests.Datab
             startedAt,
             completionNotes: null,
             completeTreatmentId: null,
-            (tx, ct) => tx.StartInstanceAsync(
+            (tx, _, ct) => tx.StartInstanceAsync(
                 definition.Id, OwnerId, startedAt: startedAt, scheduledAt: scheduledAt, cancellationToken: ct),
             CancellationToken.None);
 
@@ -253,14 +253,14 @@ public class TrackerSuccessionPostgresTests(TrackerSuccessionPostgresTests.Datab
             startedAt,
             completionNotes: "Auto-completed",
             completeTreatmentId: eventId,
-            (tx, ct) => tx.StartInstanceAsync(
+            (tx, _, ct) => tx.StartInstanceAsync(
                 definition.Id, OwnerId, startTreatmentId: eventId, startedAt: startedAt, cancellationToken: ct),
             CancellationToken.None);
 
     private static Task<TrackerStartRevert?> RevertAsync(
         TrackerRepository repository, TrackerDefinition definition, string eventId) =>
         repository.ExecuteUnderDefinitionLockAsync(
-            definition.Id, (tx, ct) => tx.RevertStartAsync(definition.Id, eventId, ct), revert => revert is null);
+            definition.Id, (tx, ct) => tx.RevertStartAsync(definition.Id, eventId, cancellationToken: ct), revert => revert is null);
 
     [Fact]
     public async Task RevertingTheRunningRunsStart_DeletesItAndResumesTheRunItReplaced()
@@ -393,7 +393,7 @@ public class TrackerSuccessionPostgresTests(TrackerSuccessionPostgresTests.Datab
             result = await TrackerSuccession.StartAsync(
                 repository, Mock.Of<ISignalRBroadcastService>(), TimeProvider.System, NullLogger.Instance, definition, Now.AddMinutes(-10),
                 completionNotes: null, completeTreatmentId: "recorded",
-                (tx, ct) => tx.StartInstanceAsync(
+                (tx, _, ct) => tx.StartInstanceAsync(
                     definition.Id, OwnerId, startTreatmentId: "recorded", startedAt: Now.AddMinutes(-10), cancellationToken: ct),
                 CancellationToken.None, replay: true);
         }

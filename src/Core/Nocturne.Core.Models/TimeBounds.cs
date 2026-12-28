@@ -2,8 +2,8 @@ namespace Nocturne.Core.Models;
 
 /// <summary>
 /// The later or earlier of two <see cref="DateTime"/>, <see cref="DateTimeOffset"/> or <see cref="DateOnly"/>
-/// bounds, and the longer or shorter of two <see cref="TimeSpan"/> lengths. A null <see cref="DateTime"/> or
-/// <see cref="DateTimeOffset"/> bound is no bound: with one null, the other stands, and with both null the result is null.
+/// bounds, and the longer or shorter of two <see cref="TimeSpan"/> lengths. A null bound is no
+/// bound: with one null, the other stands, and with both null the result is null.
 /// </summary>
 public static class TimeBounds
 {
@@ -36,6 +36,9 @@ public static class TimeBounds
 
     public static DateTimeOffset Earlier(DateTimeOffset value, DateTimeOffset? ceiling) =>
         Earlier((DateTimeOffset?)value, ceiling) ?? value;
+
+    public static DateOnly? Later(DateOnly? a, DateOnly? b) =>
+        a is { } x && b is { } y ? Later(x, y) : a ?? b;
 
     public static DateOnly Later(DateOnly a, DateOnly b) => a > b ? a : b;
 

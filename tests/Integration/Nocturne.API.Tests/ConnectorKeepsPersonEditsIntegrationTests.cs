@@ -1,0 +1,290 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json.Nodes;
+using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Nocturne.API.Services.Audit;
+using Nocturne.API.Tests.Integration.Infrastructure;
+using Nocturne.Connectors.Core.Interfaces;
+using Nocturne.Connectors.Core.Models;
+using Nocturne.Core.Constants;
+using Nocturne.Core.Contracts.Audit;
+using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Contracts.V4;
+using Nocturne.Core.Models;
+using Nocturne.Core.Models.Authorization;
+using Nocturne.Core.Models.V4;
+using Nocturne.Infrastructure.Data.Services;
+using Xunit;
+using Xunit.Abstractions;
+
+namespace Nocturne.API.Tests.Integration;
+
+/// <summary>
+/// A person signs in and moves a record a connector stored; the connector then reads the record again, in a sync and
+/// in a re-import, with another time and another offset.
+/// </summary>
+[Collection(ApiIntegrationShards.Eight)]
+[Trait("Category", "Integration")]
+public class ConnectorKeepsPersonEditsIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutputHelper output)
+    : ApiIntegrationTestBase(fixture, output)
+{
+    private const string Source = DataSources.GlookoConnector;
+    private const int SourceOffset = -300;
+
+    private static readonly DateTime Stored = new(2026, 11, 3, 12, 0, 0, DateTimeKind.Utc);
+    private static readonly DateTime Edited = Stored.AddMinutes(20);
+    private static readonly DateTime Corrected = Stored.AddHours(-5);
+
+    private Task PublishAsync(Func<IConnectorPublisher, Task<bool>> publish) => PublishAsync((_, publisher) => publish(publisher));
+
+    private async Task PublishAsync(Func<IServiceProvider, IConnectorPublisher, Task<bool>> publish)
+    {
+        await using var scope = TenantJobScope.Open(
+            Fixture.Services,
+            new TenantContext(Fixture.TenantId, ApiIntegrationTestFixture.TenantSlug, "Integration", true, false),
+            "test:keeps-person-edits");
+        (await publish(scope.ServiceProvider, scope.ServiceProvider.GetRequiredService<IConnectorPublisher>())).Should().BeTrue();
+    }
+
+    private async Task<(Guid Id, DateTime At, int? Offset, double Value)> RowAsync(string table, string column, string legacyId)
+    {
+        await using var connection = await OpenPostgresAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText =
+            $"SELECT id, \"timestamp\", utc_offset, {column}::double precision FROM {table} " +
+            "WHERE tenant_id = @tenant AND legacy_id = @legacy AND deleted_at IS NULL";
+        command.Parameters.AddWithValue("tenant", Fixture.TenantId);
+        command.Parameters.AddWithValue("legacy", legacyId);
+        await using var reader = await command.ExecuteReaderAsync();
+        (await reader.ReadAsync()).Should().BeTrue($"{table} holds {legacyId}");
+        return (reader.GetGuid(0), reader.GetDateTime(1), reader.IsDBNull(2) ? null : reader.GetInt32(2), reader.GetDouble(3));
+    }
+
+    private async Task<HttpClient> SignedInAsync()
+    {
+        var token = await AuthTestHelpers.IssueSessionTokenAsync(Fixture, Fixture.OwnerSubjectId);
+        var handler = new HttpClientHandler();
+        handler.CookieContainer.Add(Fixture.CookieOrigin, new Cookie(".Nocturne.AccessToken", token));
+        return Fixture.CreateHttpClient(handler);
+    }
+
+    private sealed record Kind(
+        string Table,
+        string Column,
+        string Route,
+        Func<string, DateTime, int, double, V4RecordBase> Make,
+        Func<double, JsonObject> Body,
+        Func<IConnectorPublisher, V4RecordBase, Task<bool>> Publish,
+        Func<IConnectorPublisher, V4RecordBase, Task<bool>>? Redate);
+
+    private static readonly Dictionary<string, Kind> Kinds = new()
+    {
+        ["bolus"] = new(
+            "boluses", "insulin", "/api/v4/insulin/boluses",
+            (id, at, offset, value) => new Bolus { LegacyId = id, SyncIdentifier = id, DataSource = Source, Timestamp = at, UtcOffset = offset, Insulin = value },
+            value => new JsonObject { ["insulin"] = value },
+            (p, r) => p.Treatments.PublishBolusesAsync([(Bolus)r], Source, WriteOrigin.Live),
+            (p, r) => p.Treatments.RedateBolusesAsync([(Bolus)r], Source)),
+        ["carbs"] = new(
+            "carb_intakes", "carbs", "/api/v4/nutrition/carbs",
+            (id, at, offset, value) => new CarbIntake { LegacyId = id, SyncIdentifier = id, DataSource = Source, Timestamp = at, UtcOffset = offset, Carbs = value },
+            value => new JsonObject { ["carbs"] = value },
+            (p, r) => p.Treatments.PublishCarbIntakesAsync([(CarbIntake)r], Source, WriteOrigin.Live),
+            (p, r) => p.Treatments.RedateCarbIntakesAsync([(CarbIntake)r], Source)),
+        ["finger stick"] = new(
+            "bg_checks", "glucose", "/api/v4/observations/bg-checks",
+            (id, at, offset, value) => new BGCheck { LegacyId = id, SyncIdentifier = id, DataSource = Source, Timestamp = at, UtcOffset = offset, Glucose = value },
+            value => new JsonObject { ["glucose"] = value, ["units"] = "MgDl", ["glucoseType"] = "Finger" },
+            (p, r) => p.Treatments.PublishBGChecksAsync([(BGCheck)r], Source, WriteOrigin.Live),
+            (p, r) => p.Treatments.RedateBGChecksAsync([(BGCheck)r], Source)),
+        ["device event"] = new(
+            "device_events", "notes", "/api/v4/observations/device-events",
+            (id, at, offset, value) => new DeviceEvent
+            {
+                LegacyId = id,
+                SyncIdentifier = id,
+                DataSource = Source,
+                Timestamp = at,
+                UtcOffset = offset,
+                EventType = DeviceEventType.SiteChange,
+                Notes = $"{value}",
+            },
+            value => new JsonObject { ["eventType"] = "SiteChange", ["notes"] = $"{value}" },
+            (p, r) => p.Device.PublishDeviceEventsAsync([(DeviceEvent)r], Source, WriteOrigin.Live),
+            (p, r) => p.Device.RedateDeviceEventsAsync([(DeviceEvent)r], Source)),
+        ["note"] = new(
+            "notes", "text", "/api/v4/observations/notes",
+            (id, at, offset, value) => new Note { LegacyId = id, SyncIdentifier = id, DataSource = Source, Timestamp = at, UtcOffset = offset, Text = $"{value}" },
+            value => new JsonObject { ["text"] = $"{value}" },
+            (p, r) => p.Metadata.PublishNotesAsync([(Note)r], Source, WriteOrigin.Live),
+            Redate: null),
+        ["CGM reading"] = new(
+            "sensor_glucose", "mgdl", "/api/v4/glucose/sensor",
+            (id, at, offset, value) => new SensorGlucose { LegacyId = id, SyncIdentifier = id, DataSource = Source, Timestamp = at, UtcOffset = offset, Mgdl = value },
+            value => new JsonObject { ["mgdl"] = value },
+            (p, r) => p.Glucose.PublishSensorGlucoseAsync([(SensorGlucose)r], Source, WriteOrigin.Live),
+            Redate: null),
+        ["basal injection"] = new(
+            "basal_injections", "units", "/api/v4/insulin/basal-injections",
+            (id, at, offset, value) => new BasalInjection { LegacyId = id, SyncIdentifier = id, DataSource = Source, Timestamp = at, UtcOffset = offset, Units = value },
+            value => new JsonObject { ["units"] = value },
+            (p, r) => p.Treatments.PublishBasalInjectionsAsync([(BasalInjection)r], Source, WriteOrigin.Live),
+            (p, r) => p.Treatments.RedateBasalInjectionsAsync([(BasalInjection)r], Source)),
+    };
+
+    public static TheoryData<string, bool> Cases()
+    {
+        var data = new TheoryData<string, bool>();
+        foreach (var (name, kind) in Kinds)
+        {
+            if (kind.Redate is not null)
+                data.Add(name, true);
+            data.Add(name, false);
+        }
+
+        return data;
+    }
+
+    private async Task<(DateTime At, int? Offset, double Value)> EditAndReadAgainAsync(Kind kind, bool signedIn, bool reimport)
+    {
+        var legacyId = $"edited-{Guid.NewGuid():N}";
+        await PublishAsync(p => kind.Publish(p, kind.Make(legacyId, Stored, 0, 40)));
+        var stored = await RowAsync(kind.Table, kind.Column, legacyId);
+
+        var body = kind.Body(40);
+        body["timestamp"] = Edited;
+        body["utcOffset"] = 60;
+        using var client = signedIn ? await SignedInAsync() : CreateAuthenticatedClient();
+        var response = await client.PutAsJsonAsync($"{kind.Route}/{stored.Id}", body);
+        response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+        (await response.Content.ReadAsStringAsync()).Should().NotContainEquivalentOf("editedFields");
+        (await RowAsync(kind.Table, kind.Column, legacyId)).At.Should().Be(Edited);
+
+        var again = kind.Make(legacyId, Corrected, SourceOffset, 50);
+        await PublishAsync(p => reimport ? kind.Redate!(p, again) : kind.Publish(p, again));
+
+        var row = await RowAsync(kind.Table, kind.Column, legacyId);
+        row.Id.Should().Be(stored.Id);
+        return (row.At, row.Offset, row.Value);
+    }
+
+    [Theory]
+    [MemberData(nameof(Cases))]
+    public async Task A_time_a_signed_in_person_set_stays_and_the_rest_follows_the_source(string kind, bool reimport)
+    {
+        var row = await EditAndReadAgainAsync(Kinds[kind], signedIn: true, reimport);
+
+        row.Should().Be((Edited, SourceOffset, reimport ? 40 : 50));
+    }
+
+    [Theory]
+    [MemberData(nameof(Cases))]
+    public async Task A_time_an_uploader_set_with_its_api_secret_follows_the_source(string kind, bool reimport)
+    {
+        var row = await EditAndReadAgainAsync(Kinds[kind], signedIn: false, reimport);
+
+        row.Should().Be((Corrected, SourceOffset, reimport ? 40 : 50));
+    }
+
+    /// <summary>The next sync has to ask the source for what it dated between the record and the time a person gave it.</summary>
+    [Theory]
+    [InlineData("note", SyncDataType.Notes)]
+    [InlineData("basal injection", SyncDataType.BasalInjections)]
+    public async Task A_record_a_person_moved_ahead_does_not_move_the_resume_point(string name, SyncDataType type)
+    {
+        var kind = Kinds[name];
+        string earlier = $"resume-{Guid.NewGuid():N}", moved = $"resume-{Guid.NewGuid():N}";
+        await PublishAsync(p => kind.Publish(p, kind.Make(earlier, Stored.AddHours(-1), 0, 40)));
+        await PublishAsync(p => kind.Publish(p, kind.Make(moved, Stored, 0, 40)));
+        var row = await RowAsync(kind.Table, kind.Column, moved);
+        var body = kind.Body(40);
+        body["timestamp"] = Stored.AddHours(3);
+        using var client = await SignedInAsync();
+        (await client.PutAsJsonAsync($"{kind.Route}/{row.Id}", body)).EnsureSuccessStatusCode();
+
+        await PublishAsync(async p =>
+        {
+            (await p.Treatments.GetLatestTreatmentTimestampAsync(type, Source, Stored.AddDays(1))).Should().Be(Stored.AddHours(-1));
+            (await p.Treatments.GetLatestTreatmentTimestampAsync(Source, Stored.AddDays(1))).Should().Be(Stored.AddHours(-1));
+            return true;
+        });
+    }
+
+    /// <summary>A sync by hand runs in the request of the person who asks for it, and its writes are the connector's all the same.</summary>
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public async Task An_exercise_a_person_corrected_keeps_what_they_changed_and_follows_the_source_in_the_rest(bool activity, bool byHand)
+    {
+        var id = MongoObjectId.NewObjectId();
+        Task SyncAsync(DateTime at, int minutes, string type) => PublishAsync((services, publisher) =>
+        {
+            if (byHand)
+            {
+                var actor = (AuditContext)services.GetRequiredService<IAuditContext>();
+                (actor.IsSystem, actor.SubjectId, actor.AuthType) = (false, Fixture.OwnerSubjectId, nameof(AuthType.SessionCookie));
+            }
+
+            return activity
+                ? publisher.Metadata.PublishActivityAsync(
+                    [new Activity { Id = id, Type = type, Mills = new DateTimeOffset(at).ToUnixTimeMilliseconds(), Duration = minutes }],
+                    Source, WriteOrigin.Live)
+                : publisher.Metadata.PublishStateSpansAsync(
+                    [
+                        new StateSpan
+                        {
+                            Category = StateSpanCategory.Exercise, State = type, StartTimestamp = at, EndTimestamp = at.AddMinutes(minutes),
+                            OriginalId = id,
+                        },
+                    ],
+                    Source, WriteOrigin.Live);
+        });
+        await SyncAsync(Stored, 60, "Cycling");
+        using var client = await SignedInAsync();
+        (await client.PutAsJsonAsync(
+            $"/api/v4/state-spans/{id}", new JsonObject { ["endMills"] = new DateTimeOffset(Stored.AddMinutes(25)).ToUnixTimeMilliseconds() }))
+            .EnsureSuccessStatusCode();
+
+        for (var i = 0; i < 2; i++)
+            await SyncAsync(Corrected, 90, "Running");
+
+        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        var row = await db.StateSpans.AsNoTracking().SingleAsync(s => s.LegacyId == id);
+        (row.StartTimestamp, row.EndTimestamp, row.State).Should().Be((Corrected, Corrected.AddMinutes(25), "Running"));
+        row.EditedFields.Should().Equal("EndTimestamp");
+    }
+
+    private static Treatment Meal(string id, DateTime at, double insulin, double carbs) => new()
+    {
+        Id = id,
+        EventType = "Meal Bolus",
+        Mills = new DateTimeOffset(at).ToUnixTimeMilliseconds(),
+        Insulin = insulin,
+        Carbs = carbs,
+        DataSource = DataSources.NightscoutConnector,
+    };
+
+    [Fact]
+    public async Task A_meal_the_Nightscout_connector_pulled_keeps_the_carbs_a_person_changed_when_its_document_changes()
+    {
+        var id = MongoObjectId.NewObjectId();
+        await PublishAsync(p => p.Treatments.PublishTreatmentsAsync(
+            [Meal(id, Stored, 4, 40)], DataSources.NightscoutConnector, WriteOrigin.Backfill));
+        var carbs = await RowAsync("carb_intakes", "carbs", id);
+        using var client = await SignedInAsync();
+        (await client.PutAsJsonAsync($"/api/v4/nutrition/carbs/{carbs.Id}", new JsonObject { ["timestamp"] = Stored, ["carbs"] = 30 }))
+            .EnsureSuccessStatusCode();
+
+        await PublishAsync(p => p.Treatments.PublishTreatmentsAsync(
+            [Meal(id, Corrected, 5, 50)], DataSources.NightscoutConnector, WriteOrigin.Backfill));
+
+        var after = await RowAsync("carb_intakes", "carbs", id);
+        (after.Id, after.At, after.Value).Should().Be((carbs.Id, Corrected, 30));
+        var bolus = await RowAsync("boluses", "insulin", id);
+        (bolus.At, bolus.Value).Should().Be((Corrected, 5));
+    }
+}

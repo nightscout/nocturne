@@ -8,6 +8,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Nocturne.API.Tests.Integration.Infrastructure;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Core.Constants;
+using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Connectors;
@@ -62,10 +63,12 @@ public class ConnectorProfileDeleteTests : ApiIntegrationTestBase
 
         var summary = await AuthenticatedClient.GetFromJsonAsync<JsonElement>($"/api/v4/services/connectors/{connector}/data-summary");
         var counts = summary.GetProperty("recordCounts");
-        counts.GetProperty(SourceDataTypes.Profiles).GetInt64().Should().Be(Tables.Length, $"the summary counts the five rows under {connector}");
+        counts.GetProperty(SourceDataTypes.Profiles).GetInt64().Should().Be(1, $"the summary counts the one store {connector} published once, not each of its five rows");
 
         var deleted = await AuthenticatedClient.DeleteAsync($"/api/v4/services/connectors/{connector}/data?allowReimport={allowReimport.ToString().ToLowerInvariant()}");
         deleted.IsSuccessStatusCode.Should().BeTrue(await deleted.Content.ReadAsStringAsync());
+        (await deleted.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("deletedCounts").GetProperty(SourceDataTypes.Profiles)
+            .GetInt64().Should().Be(1, "the result counts the store once, as the summary did");
 
         var after = await RowsAsync();
         foreach (var table in Tables)
@@ -108,6 +111,46 @@ public class ConnectorProfileDeleteTests : ApiIntegrationTestBase
             body.Should().NotContain("data_source", $"{read} does not serve a source a body named");
             body.Should().NotContain(DataSources.GlookoConnector);
         }
+    }
+
+    /// <summary>
+    /// The mylife connector sends a basal program it could not read as the default with no rates, so no other
+    /// program stands in for it, and takes the versions it falls back to from this read.
+    /// </summary>
+    [Fact]
+    public async Task ADefaultProgramSentWithNoRates_GivesNoBasalRate_AndTheStoredVersionsReadAreTheConnectorsOwn()
+    {
+        static Profile Document(string id, params (string Name, double[] Rates)[] programs) => new()
+        {
+            Id = id,
+            DefaultProfile = "Day",
+            StartDate = "2026-04-01T10:00:00.000Z",
+            Store = programs.ToDictionary(
+                program => program.Name,
+                program => new ProfileData { Basal = [.. program.Rates.Select(rate => new TimeValue { Time = "00:00", Value = rate })] }),
+        };
+
+        await WithTenantScopeAsync(async sp =>
+        {
+            var publisher = sp.GetRequiredService<IConnectorPublisher>().Metadata;
+            var document = Document("readout-1", ("Day", []), ("Sick", [1.5]));
+            document.PublishedBy(DataSources.MyLifeConnector);
+            (await publisher.PublishProfilesAsync([document], DataSources.MyLifeConnector, WriteOrigin.Live)).Should().BeTrue();
+            return true;
+        });
+
+        await WithTenantScopeAsync(async sp =>
+        {
+            var at = DateTimeOffset.Parse("2026-04-02T10:00:00Z").ToUnixTimeMilliseconds();
+            (await sp.GetRequiredService<IBasalRateResolver>().GetBasalRateAsync(at)).Should().BeNull();
+
+            var publisher = sp.GetRequiredService<IConnectorPublisher>().Metadata;
+            var own = await publisher.GetStoredBasalSchedulesAsync(DataSources.MyLifeConnector, ["Sick"]);
+            own.Should().ContainSingle().Which.LegacyId.Should().Be("readout-1:Sick");
+            own[0].Entries.Select(entry => entry.Value).Should().Equal(1.5);
+            (await publisher.GetStoredBasalSchedulesAsync(DataSources.GlookoConnector, ["Sick"])).Should().BeEmpty();
+            return true;
+        });
     }
 
     [Fact]

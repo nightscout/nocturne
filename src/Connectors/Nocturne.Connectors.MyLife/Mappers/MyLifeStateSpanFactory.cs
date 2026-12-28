@@ -10,10 +10,10 @@ namespace Nocturne.Connectors.MyLife.Mappers;
 /// </summary>
 internal static class MyLifeStateSpanFactory
 {
-    /// <param name="rate">U/h.</param>
+    /// <param name="rate">U/h, or null when it is unknown.</param>
     internal static TempBasal CreateTempBasal(
         MyLifeEvent ev,
-        double rate,
+        double? rate,
         TempBasalOrigin origin)
     {
         var timestamp = MyLifeMapperHelpers.FromInstantTicks(ev.EventDateTime);

@@ -29,7 +29,7 @@ export type LabelSize = VariantProps<typeof labelVariants>["size"];
 export type LabelVariant = VariantProps<typeof labelVariants>["variant"];
 
 export {
-	Root,
-	//
-	Root as Label,
+  Root,
+  //
+  Root as Label,
 };

@@ -1,4 +1,5 @@
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.V4;
 
 namespace Nocturne.API.Services.Monitoring;
 
@@ -53,7 +54,7 @@ public static class LegacyFallbackRules
 
         var triggers = TrackerTriggerService.ParseTriggerEventTypes(definition.TriggerEventTypes);
         if (triggers.Count > 0)
-            return ConsumableTrackerSpecs.EventTypes(kind).Any(triggers.Contains);
+            return DeviceRenewals.Of(kind).Any(triggers.Contains);
 
         return kind != LegacyConsumableKind.PumpBattery
             && definition.Category == ConsumableTrackerSpecs.CategoryOf(kind);

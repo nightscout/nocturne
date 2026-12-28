@@ -1,3 +1,4 @@
+using Nocturne.API.Services.Audit;
 using Nocturne.API.Tests.Infrastructure;
 using Nocturne.API.Services.Caching;
 using Nocturne.API.Services.ProfileActivations;
@@ -7,6 +8,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.API.Services.ConnectorPublishing;
 using Nocturne.API.Services.V4;
+using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Connectors;
@@ -54,7 +56,7 @@ public class RecentActivityPublishTests : IDisposable
         _activities
             .Setup(s => s.CreateActivitiesAsync(It.IsAny<IEnumerable<Activity>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
             .Callback<IEnumerable<Activity>, WriteOrigin, CancellationToken>((batch, _, _) => _created.AddRange(batch))
-            .ReturnsAsync((IEnumerable<Activity> batch, WriteOrigin _, CancellationToken _) => batch);
+            .ReturnsAsync((IEnumerable<Activity> batch, WriteOrigin _, CancellationToken _) => new BulkWrite<Activity>(batch.ToList(), 0));
     }
 
     public void Dispose()
@@ -174,7 +176,7 @@ public class RecentActivityPublishTests : IDisposable
     {
         _activities
             .Setup(s => s.CreateActivitiesAsync(It.IsAny<IEnumerable<Activity>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((IEnumerable<Activity> batch, WriteOrigin _, CancellationToken _) => batch.Take(1).ToList());
+            .ReturnsAsync((IEnumerable<Activity> batch, WriteOrigin _, CancellationToken _) => new BulkWrite<Activity>(batch.Take(1).ToList(), 0));
 
         var written = await Publisher().PublishRecentActivityAsync(
             [Activity("act-late-1"), Activity("act-late-2"), Activity("act-late-3")], Source, WriteOrigin.Live);
@@ -373,6 +375,7 @@ public class RecentActivityPublishTests : IDisposable
         Mock.Of<IFoodService>(),
         Mock.Of<IConnectorFoodEntryService>(),
         _activities.Object,
+        ActivityDecomposerDoubles.Build(),
         Mock.Of<IStateSpanService>(),
         Mock.Of<ISystemEventRepository>(),
         Mock.Of<INoteRepository>(),
@@ -382,10 +385,13 @@ public class RecentActivityPublishTests : IDisposable
         Mock.Of<ISleepService>(),
         Mock.Of<ITenantOwnerResolver>(),
         new SettableTenantAccessor(),
-        keys ?? new DecomposedActivityKeys(_context.AsFactory()),
+        keys ?? new DecomposedActivityKeys(_context.AsFactory(), TimeProvider.System),
         Mock.Of<IProfileActivationRepository>(),
         new ProfileActivationWriter(Mock.Of<IProfileActivationRepository>(), TempBasalTestDeps.NoReresolution()),
-        new TestAuditActor(),
+        Mock.Of<IBasalScheduleRepository>(),
+        Mock.Of<ITherapySettingsRepository>(),
+        TestAuditHorizon.NeverPurged(),
+        new AuditContext(),
         new PublishSkipTally(),
         Mock.Of<IDocumentProcessingService>(), NullLogger<MetadataPublisher>.Instance);
 }

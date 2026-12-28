@@ -78,6 +78,8 @@
   }: Props = $props();
 
   const teamId = $derived(team.teamId ?? "");
+  const stopReasonId = $derived(`team-stop-reason-${teamId}`);
+  const showsStopReason = $derived(canStop && team.onlyOwnersMayStop === true);
 
   let busy = $state<string | null>(null);
   let error = $state<string | null>(null);
@@ -213,10 +215,18 @@
             {/if}
           </p>
           <p class="text-sm text-muted-foreground">
-            Approved by {team.approvedByName ?? "a deleted member"} · {formatMediumDateTime(
-              team.givenAt
-            )}
+            {#if team.approvedByName}
+              Approved by {team.approvedByName}
+            {:else}
+              Approved by a deleted member
+            {/if}
+            · {formatMediumDateTime(team.givenAt)}
           </p>
+          {#if showsStopReason}
+            <p id={stopReasonId} class="text-sm text-muted-foreground">
+              Only an owner of this site can stop the access of a team.
+            </p>
+          {/if}
         </div>
         <div class="flex shrink-0 flex-wrap gap-2">
           {#if canDecide && !editing && roles}
@@ -247,7 +257,8 @@
                   variant="outline-destructive"
                   size="sm"
                   aria-label={`Stop the access of ${team.teamName}`}
-                  disabled={stoppingId !== null || busy !== null}
+                  disabled={stoppingId !== null || busy !== null || showsStopReason}
+                  aria-describedby={showsStopReason ? stopReasonId : undefined}
                 >
                   {#if stoppingId === team.teamId}
                     <Loader2 class="mr-2 h-4 w-4 animate-spin" />

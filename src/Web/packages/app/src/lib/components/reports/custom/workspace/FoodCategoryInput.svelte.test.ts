@@ -18,7 +18,7 @@ describe("FoodCategoryInput", () => {
 
   it("says the access has no food data when the catalogue read answers 403", async () => {
     catalogue.error = { status: 403, message: "Forbidden" };
-    render(FoodCategoryInput, { id: "category", value: undefined, onchange: () => {} });
+    await render(FoodCategoryInput, { id: "category", value: undefined, onchange: () => {} });
 
     await expect
       .element(
@@ -29,7 +29,7 @@ describe("FoodCategoryInput", () => {
 
   it("says the categories could not load for any other failure", async () => {
     catalogue.error = { status: 500, message: "Internal Error" };
-    render(FoodCategoryInput, { id: "category", value: undefined, onchange: () => {} });
+    await render(FoodCategoryInput, { id: "category", value: undefined, onchange: () => {} });
 
     await expect
       .element(

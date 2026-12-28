@@ -60,14 +60,12 @@ public class DeviceStatusAndProfileSocketCollectionTests
     public async Task A_status_update_changes_only_the_fields_it_names_and_keeps_the_state_the_wire_form_does_not_carry()
     {
         var stored = Status(At);
-        stored.DataSource = "connector";
         stored.Uploader = new UploaderStatus { Battery = 50 };
         var before = new DeviceStatus
         {
             Id = StoredId,
             CreatedAt = At,
             Device = "openaps://phone",
-            DataSource = "connector",
             Uploader = stored.Uploader,
         };
         var (collection, service, _) = DeviceStatuses();
@@ -81,7 +79,7 @@ public class DeviceStatusAndProfileSocketCollectionTests
         await collection.ChangeAsync(StoredId, Doc("""{"isCharging":true}"""), [], CancellationToken.None);
 
         saved.Should().BeEquivalentTo(before, options => options.Excluding(s => s.IsCharging).Excluding(s => s.Mills));
-        (saved!.IsCharging, saved.HasUploaderKey, saved.DataSource).Should().Be((true, true, "connector"));
+        saved!.IsCharging.Should().BeTrue();
     }
 
     [Fact]
@@ -99,7 +97,7 @@ public class DeviceStatusAndProfileSocketCollectionTests
 
         await collection.ChangeAsync(StoredId, new JsonObject(), ["uploader"], CancellationToken.None);
 
-        (saved!.Uploader, saved.HasUploaderKey).Should().Be(((UploaderStatus?)null, false));
+        saved!.Uploader.Should().BeNull();
     }
 
     [Fact]
@@ -115,7 +113,7 @@ public class DeviceStatusAndProfileSocketCollectionTests
             .Callback((string _, Profile record, CancellationToken _) => saved = record)
             .ReturnsAsync((string _, Profile record, CancellationToken _) => new ProfileUpdate(record, null));
 
-        await new ProfileSocketCollection(profiles.Object, writes.Object, Processing())
+        await new ProfileSocketCollection(profiles.Object, writes.Object, Processing(), TimeProvider.System)
             .ChangeAsync(StoredId, new JsonObject(), ["store"], CancellationToken.None);
 
         saved!.Store.Should().BeEmpty();
@@ -132,7 +130,7 @@ public class DeviceStatusAndProfileSocketCollectionTests
             .Setup(w => w.UpdateProfileAsync(StoredId, It.IsAny<Profile>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((ProfileUpdate?)null);
 
-        var accepted = await new ProfileSocketCollection(profiles.Object, writes.Object, Processing())
+        var accepted = await new ProfileSocketCollection(profiles.Object, writes.Object, Processing(), TimeProvider.System)
             .ChangeAsync(StoredId, new JsonObject { ["units"] = "mmol" }, [], CancellationToken.None);
 
         accepted.Should().BeFalse();
@@ -149,10 +147,24 @@ public class DeviceStatusAndProfileSocketCollectionTests
             .Setup(w => w.UpdateProfileAsync(StoredId, It.IsAny<Profile>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((string _, Profile record, CancellationToken _) => new ProfileUpdate(record, null, NothingToWrite: true));
 
-        var accepted = await new ProfileSocketCollection(profiles.Object, writes.Object, Processing())
+        var accepted = await new ProfileSocketCollection(profiles.Object, writes.Object, Processing(), TimeProvider.System)
             .ChangeAsync(StoredId, new JsonObject { ["units"] = "mmol" }, [], CancellationToken.None);
 
         accepted.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task A_profile_add_of_a_new_one_with_nothing_to_write_answers_nothing_written()
+    {
+        var (collection, writes) = Profiles();
+        writes
+            .Setup(w => w.CreateProfilesAsync(It.IsAny<IEnumerable<Profile>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new BulkWrite<Profile>([], 0));
+
+        var answer = await collection.AddAsync(Doc("""{"defaultProfile":"Default","store":{}}"""), CancellationToken.None);
+
+        answer.Should().BeEmpty();
+        writes.Verify(w => w.CreateProfilesAsync(It.IsAny<IEnumerable<Profile>>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
@@ -184,7 +196,7 @@ public class DeviceStatusAndProfileSocketCollectionTests
             .Callback((string _, Profile record, CancellationToken _) => saved = record)
             .ReturnsAsync((string _, Profile record, CancellationToken _) => new ProfileUpdate(record, null));
 
-        await new ProfileSocketCollection(profiles.Object, writes.Object, Processing())
+        await new ProfileSocketCollection(profiles.Object, writes.Object, Processing(), TimeProvider.System)
             .ChangeAsync(StoredId, new JsonObject { ["units"] = "mmol" }, [], CancellationToken.None);
 
         saved!.DeviceToken.Should().BeNull("a token copied into the rows would outlive the registration's delete");
@@ -193,8 +205,9 @@ public class DeviceStatusAndProfileSocketCollectionTests
     [Fact]
     public async Task A_status_update_gives_a_status_with_no_device_an_empty_one_as_a_write_does()
     {
-        var stored = Status(At);
-        stored.Device = null;
+        var stored = JsonSerializer.Deserialize<DeviceStatus>($$"""{"_id":"{{StoredId}}","created_at":"{{At}}","device":null}""")
+            ?? throw new InvalidOperationException("the stored status did not deserialize");
+        stored.Device.Should().BeNull("the stored status has no device");
         var (collection, service, _) = DeviceStatuses();
         DeviceStatus? saved = null;
         service.Setup(s => s.GetDeviceStatusByIdAsync(StoredId, It.IsAny<CancellationToken>())).ReturnsAsync(stored);
@@ -222,9 +235,21 @@ public class DeviceStatusAndProfileSocketCollectionTests
     }
 
     [Fact]
-    public async Task A_status_with_an_NSCLIENT_ID_no_stored_one_has_is_stored_with_it()
+    public async Task A_status_sent_with_a_null_device_is_stored_with_an_empty_one()
     {
-        var (collection, _, created) = DeviceStatuses(Status(At, nsClientId: "other"));
+        var (collection, _, created) = DeviceStatuses();
+
+        await collection.AddAsync(Doc($$"""{"created_at":"{{At}}","device":null}"""), CancellationToken.None);
+
+        created.Should().ContainSingle().Which.Device.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("other")]
+    [InlineData(null)]
+    public async Task A_status_with_an_NSCLIENT_ID_no_stored_one_has_is_stored_with_it(string? storedAtTheTime)
+    {
+        var (collection, _, created) = DeviceStatuses(Status(At, storedAtTheTime));
 
         var answer = await collection.AddAsync(
             Doc($$"""{"created_at":"{{At}}","device":"openaps://phone","NSCLIENT_ID":"n1"}"""), CancellationToken.None);
@@ -242,6 +267,18 @@ public class DeviceStatusAndProfileSocketCollectionTests
 
         answer.Should().ContainSingle().Which.Written.Should().BeFalse();
         created.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task An_added_status_is_looked_up_by_the_id_of_an_upload()
+    {
+        var (collection, service, created) = DeviceStatuses();
+
+        await collection.AddAsync(Doc($$"""{"_id":"5e00000000000000000000a1","created_at":"{{At}}","device":"x"}"""), CancellationToken.None);
+
+        created.Should().ContainSingle();
+        service.Verify(s => s.GetDeviceStatusByUploadedIdAsync("5e00000000000000000000a1", It.IsAny<CancellationToken>()), Times.Once);
+        service.Verify(s => s.GetDeviceStatusByIdAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -289,7 +326,7 @@ public class DeviceStatusAndProfileSocketCollectionTests
         writes
             .Setup(w => w.CreateProfilesAsync(It.IsAny<IEnumerable<Profile>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IEnumerable<Profile> sent, CancellationToken _) => new BulkWrite<Profile>(sent.ToList(), 0));
-        return (new ProfileSocketCollection(projection.Object, writes.Object, Processing()), writes);
+        return (new ProfileSocketCollection(projection.Object, writes.Object, Processing(), TimeProvider.System), writes);
     }
 
     [Fact]

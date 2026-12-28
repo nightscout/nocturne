@@ -1,3 +1,5 @@
+using System.Runtime.CompilerServices;
+
 namespace Nocturne.Infrastructure.Data.Extensions;
 
 /// <summary>
@@ -12,6 +14,9 @@ internal static class OidcConfigSyncLock
     internal const int Class = 0x4E4F_4350;
 
     /// <exception cref="InvalidOperationException">No transaction is open on the context.</exception>
-    internal static Task LockOidcConfigSyncAsync(this NocturneDbContext db, CancellationToken ct) =>
-        db.LockForTransactionAsync(Class, "config-sync", ct);
+    internal static Task LockOidcConfigSyncAsync(
+        this NocturneDbContext db, CancellationToken ct,
+        [CallerFilePath] string file = "", [CallerLineNumber] int line = 0) =>
+        db.TakeInOrderAsync(
+            new RankedLock(LockRank.ProviderSync, 0), () => db.LockForTransactionAsync(Class, "config-sync", ct), file, line);
 }

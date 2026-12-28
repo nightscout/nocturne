@@ -22,6 +22,7 @@ public interface IActogramReportService
     /// (inclusive); the whole time range when null.</param>
     /// <param name="summaryEndTime">End of the summary range (exclusive); the end of the time range
     /// when null.</param>
+    /// <param name="cancellationToken">Stops the reads.</param>
     Task<ActogramReportData> GetAsync(
         long startTime,
         long endTime,

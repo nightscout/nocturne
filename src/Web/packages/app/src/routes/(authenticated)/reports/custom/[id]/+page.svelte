@@ -12,6 +12,8 @@
   import { goto } from "$app/navigation";
   import { resolve } from "$app/paths";
   import { page } from "$app/state";
+  import { readReport } from "@nocturne/charts/core";
+  import { runPeriods } from "#lib/components/reports/custom/run-periods.js";
   import { isHandedOffSession } from "#lib/components/auth/handed-off-session.js";
   import SignInGate from "#lib/components/auth/SignInGate.svelte";
   import { toast } from "svelte-sonner";
@@ -21,6 +23,7 @@
     getCustomReportCatalogue,
     updateCustomReport,
   } from "#lib/api/generated/customReports.generated.remote.js";
+  import ExcludedTimeNotice from "#lib/components/reports/ExcludedTimeNotice.svelte";
   import CustomReportRun from "#lib/components/reports/custom/CustomReportRun.svelte";
   import CustomReportQuery from "#lib/components/reports/custom/CustomReportQuery.svelte";
   import SpecErrorList from "#lib/components/reports/custom/SpecErrorList.svelte";
@@ -226,14 +229,14 @@
           <div class="flex flex-wrap gap-2">
             <Button
               variant="outline"
-              size="touch-sm"
+              size="sm"
               disabled={busy}
               onclick={() => (confirmingReplace = true)}
             >
               <Pencil aria-hidden="true" />
               Rename it
             </Button>
-            <Button variant="outline" size="touch-sm" disabled={busy} onclick={cancelRename}>
+            <Button variant="outline" size="sm" disabled={busy} onclick={cancelRename}>
               <RotateCcw aria-hidden="true" />
               Keep the name "{renameConflict.name}"
             </Button>
@@ -290,7 +293,7 @@
                 <Button
                   {...props}
                   variant="outline"
-                  size="sm"
+                  size="icon-sm"
                   aria-label="More actions"
                   data-testid="report-actions"
                 >
@@ -306,12 +309,12 @@
                 nameField?.focus();
               }}
             >
-              <DropdownMenu.Item class="max-sm:min-h-11" onSelect={copyLink}>
+              <DropdownMenu.Item class="pointer-coarse:min-h-11" onSelect={copyLink}>
                 <Link aria-hidden="true" />
                 Copy link
               </DropdownMenu.Item>
               {#if canEdit}
-                <DropdownMenu.Item class="max-sm:min-h-11" onSelect={startRename}>
+                <DropdownMenu.Item class="pointer-coarse:min-h-11" onSelect={startRename}>
                   <Pencil aria-hidden="true" />
                   Rename
                 </DropdownMenu.Item>
@@ -319,7 +322,7 @@
               {#if report.canEdit && !handedOff}
                 <DropdownMenu.Separator />
                 <DropdownMenu.Item
-                  class="max-sm:min-h-11"
+                  class="pointer-coarse:min-h-11"
                   variant="destructive"
                   onSelect={() => (confirmingDelete = true)}
                 >
@@ -344,7 +347,7 @@
           Nocturne could not read the patient's time zone, so it cannot show the dates you chose.
           The report shows its saved range.
         </p>
-        <Button variant="outline" size="touch-sm" onclick={() => void timeZone.refresh()}>
+        <Button variant="outline" size="sm" onclick={() => void timeZone.refresh()}>
           <RotateCcw aria-hidden="true" />
           Try again
         </Button>
@@ -366,9 +369,15 @@
         Reading the patient's time zone for the dates you chose.
       </p>
     {:else}
-      {#key `${id}|${range?.value ?? ""}|${range?.value === CUSTOM_RANGE && span ? `${span.from}/${span.to}` : ""}`}
+      {#key
+        `${id}|${range?.value ?? ""}|${range?.value === CUSTOM_RANGE && span ? `${span.from}/${span.to}` : ""}`
+      }
         <CustomReportQuery request={{ spec: range?.spec ?? report.spec }}>
           {#snippet children(run)}
+            {@const periods = runPeriods(readReport(run.result))}
+            {#if periods.length > 0}
+              <ExcludedTimeNotice {periods} class="mb-4" />
+            {/if}
             <CustomReportRun {run} pageHeading={report.name} />
           {/snippet}
         </CustomReportQuery>

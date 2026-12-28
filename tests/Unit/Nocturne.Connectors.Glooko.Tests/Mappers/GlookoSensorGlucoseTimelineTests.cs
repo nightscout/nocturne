@@ -5,6 +5,7 @@ using Nocturne.Connectors.Glooko.Mappers;
 using Nocturne.Connectors.Glooko.Models;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Models.Timezones;
+using Nocturne.Tests.Shared.Connectors;
 using Xunit;
 
 namespace Nocturne.Connectors.Glooko.Tests.Mappers;
@@ -23,7 +24,7 @@ public class GlookoSensorGlucoseTimelineTests
     private static GlookoSensorGlucoseMapper MapperWithTimeline(TimezoneTimeline? timeline, double offset = 0)
     {
         var config = new GlookoConnectorConfiguration { TimezoneOffset = offset };
-        var timeMapper = new GlookoTimeMapper(config, NullLogger.Instance);
+        var timeMapper = OneZoneGlookoTime.Unzoned(config);
         if (timeline is not null)
             timeMapper.UseTimeline(timeline);
         return new GlookoSensorGlucoseMapper(config, ConnectorSource, timeMapper, NullLogger.Instance);
@@ -45,15 +46,86 @@ public class GlookoSensorGlucoseTimelineTests
     [InlineData("MMOL", 5.0 * GlucoseConstants.MgdlPerMmol)]
     [InlineData("mgdl", 5.0)]
     [InlineData("mg/dL", 5.0)]
-    [InlineData(null, 5.0)]
-    [InlineData("", 5.0)]
     public void V3Cgm_ReadsTheMeterUnitsSpelling(string? meterUnits, double expectedMgdl)
     {
         var mapper = MapperWithTimeline(null);
 
-        var result = mapper.TransformV3ToSensorGlucose(CgmResponse(Unix(new DateTime(2026, 1, 15, 12, 0, 0)), 5.0), meterUnits).Single();
+        var result = mapper.TransformV3ToSensorGlucose(CgmResponse(Unix(new DateTime(2026, 1, 15, 12, 0, 0)), 5.0), meterUnits).Readings.Single();
 
         result.Mgdl.Should().Be(expectedMgdl);
+    }
+
+    private static GlookoV3GraphResponse CgmAnswer(params (double Y, long Value)[] readings) =>
+        new()
+        {
+            Series = new GlookoV3Series
+            {
+                CgmNormal = [.. readings.Select((reading, i) => new GlookoV3GlucoseDataPoint
+                {
+                    X = 1_779_230_416 + i * 300, Y = reading.Y, Value = reading.Value,
+                })],
+            },
+        };
+
+    /// <summary>
+    /// That value is mg/dL × 100 is an assumption no captured answer confirms. Two equal figures of 30 can both be
+    /// mmol/L, and the readings beside them show that they are not.
+    /// </summary>
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("an unknown unit")]
+    public void V3Cgm_WithNoReadableUnit_ReadsEveryReadingInTheUnitTheAnswerProves(string? meterUnits)
+    {
+        var mapper = MapperWithTimeline(null);
+
+        var mgdl = mapper.TransformV3ToSensorGlucose(CgmAnswer((80, 8000), (45, 4500), (30, 3000)), meterUnits);
+        mgdl.Readings.Select(reading => reading.Mgdl).Should().Equal(80, 45, 30);
+        mgdl.WithoutUnit.Should().Be(0);
+
+        var mmol = mapper.TransformV3ToSensorGlucose(CgmAnswer((6.7, 12000), (1.7, 0)), meterUnits);
+        mmol.Readings.Select(reading => reading.Mgdl).Should()
+            .Equal(6.7 * GlucoseConstants.MgdlPerMmol, 1.7 * GlucoseConstants.MgdlPerMmol);
+    }
+
+    [Fact]
+    public void V3Cgm_WithNoReadableUnit_TakesAWholeNumberForItsRoundedValue()
+    {
+        var cgm = MapperWithTimeline(null).TransformV3ToSensorGlucose(CgmAnswer((121, 12071)), null);
+
+        cgm.Readings.Should().ContainSingle().Which.Mgdl.Should().Be(121);
+    }
+
+    [Fact]
+    public void V3Cgm_WithNoReadableUnit_LeavesOutOnlyTheReadingThatProvesTheOtherUnit()
+    {
+        var cgm = MapperWithTimeline(null).TransformV3ToSensorGlucose(
+            CgmAnswer((6.7, 12000), (400, 40000), (5.5, 9900), (8.3, 15000)), null);
+
+        cgm.Readings.Select(reading => reading.Mgdl).Should().Equal(
+            6.7 * GlucoseConstants.MgdlPerMmol, 5.5 * GlucoseConstants.MgdlPerMmol, 8.3 * GlucoseConstants.MgdlPerMmol);
+        cgm.WithoutUnit.Should().Be(0);
+    }
+
+    /// <summary>In the last answer the error code alone proves a unit, and 5.6 mmol/L must not become 5.6 mg/dL.</summary>
+    [Fact]
+    public void V3Cgm_WithNoReadableUnit_LeavesOutAnAnswerWithNoUnitThatMostReadingsProve()
+    {
+        (double Y, long Value)[][] answers =
+        [
+            [(30, 3000)],
+            [(6.7, 670), (6.7, 15000), (6.8, 0)],
+            [(150, 15000), (6.7, 12000)],
+            [(5.6, 560), (5.6, 560), (5.6, 560), (400, 40000)],
+        ];
+
+        foreach (var answer in answers)
+        {
+            var cgm = MapperWithTimeline(null).TransformV3ToSensorGlucose(CgmAnswer(answer), null);
+
+            cgm.Readings.Should().BeEmpty();
+            cgm.WithoutUnit.Should().Be(answer.Length);
+        }
     }
 
     [Fact]
@@ -67,7 +139,7 @@ public class GlookoSensorGlucoseTimelineTests
 
         // Fake-UTC midnight on 2026-01-10 = local midnight Sydney (AEDT +11) -> 2026-01-09 13:00Z.
         var x = Unix(new DateTime(2026, 1, 10, 0, 0, 0));
-        var result = mapper.TransformV3ToSensorGlucose(CgmResponse(x, 120), meterUnits: null).Single();
+        var result = mapper.TransformV3ToSensorGlucose(CgmResponse(x, 120), meterUnits: null).Readings.Single();
 
         result.Timestamp.Should().Be(new DateTime(2026, 1, 9, 13, 0, 0, DateTimeKind.Utc));
         result.Timestamp.Kind.Should().Be(DateTimeKind.Utc);
@@ -80,7 +152,7 @@ public class GlookoSensorGlucoseTimelineTests
         var mapper = MapperWithTimeline(timeline: null, offset: 0);
 
         var x = Unix(new DateTime(2026, 1, 10, 0, 0, 0));
-        var result = mapper.TransformV3ToSensorGlucose(CgmResponse(x, 120), meterUnits: null).Single();
+        var result = mapper.TransformV3ToSensorGlucose(CgmResponse(x, 120), meterUnits: null).Readings.Single();
 
         // Offset 0, no timeline: the fake-UTC value is taken as-is.
         result.Timestamp.Should().Be(new DateTime(2026, 1, 10, 0, 0, 0, DateTimeKind.Utc));

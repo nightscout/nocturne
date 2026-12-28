@@ -6,7 +6,6 @@ import type {
   AlarmEvent,
   AnnouncementEvent,
   Entry,
-  StatusEvent,
   StorageEvent,
   SyncMessageType,
   SyncProgressEvent,
@@ -58,6 +57,7 @@ export function parseStorageEvent(data: unknown): StorageEvent {
     doc: fields.doc || fields.document || data,
     recordType: nonEmptyString(fields.recordType),
     id: nonEmptyString(fields.id),
+    deletedCount: typeof fields.deletedCount === "number" ? fields.deletedCount : undefined,
   };
 }
 
@@ -101,15 +101,6 @@ export function parseUrgentAlarm(data: unknown): AlarmEvent {
     timestamp: timestampOf(fields.timestamp),
     key: nonEmptyString(fields.key),
     level: "urgent",
-  };
-}
-
-export function parseStatus(data: unknown): StatusEvent {
-  const fields = fieldsOf(data);
-  return {
-    status: nonEmptyString(fields.status) ?? nonEmptyString(fields.state) ?? "",
-    message: nonEmptyString(fields.message),
-    timestamp: nonEmptyString(fields.timestamp) ?? isoNow(),
   };
 }
 

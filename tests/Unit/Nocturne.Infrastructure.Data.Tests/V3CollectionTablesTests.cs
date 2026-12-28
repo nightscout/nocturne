@@ -24,4 +24,22 @@ public class V3CollectionTablesTests
     [Fact]
     public void ASettingsErasure_LeavesNoBlock() =>
         V3CollectionTables.Collections[V3Collection.Settings].ErasureLeavesBlock.Should().BeFalse();
+
+    /// <summary>
+    /// A part with no correlation id would never be found, and one the purge skips would be kept for ever.
+    /// </summary>
+    [Fact]
+    public void EveryPurgeablePart_IsCorrelatedAndOutsideTheKeptTables()
+    {
+        using var context = new NocturneDbContext(
+            new DbContextOptionsBuilder<NocturneDbContext>().UseSqlite("DataSource=:memory:").Options);
+        var kept = V3CollectionTables.TableNames(context.Model);
+
+        var parts = V3CollectionTables.Collections.Values.SelectMany(c => c.PurgeableParts)
+            .Select(type => context.Model.FindEntityType(type)!)
+            .ToList();
+
+        parts.Should().NotBeEmpty();
+        parts.Should().OnlyContain(part => part.FindProperty("CorrelationId") != null && !kept.Contains(part.GetTableName()!));
+    }
 }

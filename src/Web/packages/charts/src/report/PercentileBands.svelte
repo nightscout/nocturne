@@ -6,7 +6,11 @@
 <script lang="ts" generics="S extends object">
   import { Area, Spline } from "layerchart";
   import { patternClass } from "../print/patterns.js";
-  import { aggregateRuns, type AggregatePoint, type PercentileAggregate } from "./percentile-bands.js";
+  import {
+    aggregateRuns,
+    type AggregatePoint,
+    type PercentileAggregate,
+  } from "./percentile-bands.js";
 
   interface Props {
     slots: S[];
@@ -21,7 +25,10 @@
     outer?: boolean;
     /** The centre line: the median, or none where the caller draws its own headline. */
     centre?: "p50" | null;
-    /** The comparison's ink; the foreground by default, a series' own colour where several share a panel. */
+    /**
+     * The comparison's ink; the foreground by default, a series' own colour where several share a
+     * panel.
+     */
     comparisonColor?: string;
   }
 

@@ -230,11 +230,7 @@ public class TenantSettingsController : ControllerBase
     /// </summary>
     [DenyDemoSubject]
     [HttpPut("units-and-timezone")]
-    [RemoteCommand(Invalidates = [
-        "GetUnitsAndTimezone",
-        "PatientRecord_GetPatientRecord",
-        "UserPreferences_GetPreferences",
-    ])]
+    [RemoteCommand(Invalidates = ["GetUnitsAndTimezone", "PatientRecord_GetPatientRecord"])]
     [RequireScope(Scope.FullAccess)]
     [ProducesResponseType(typeof(UnitsAndTimezoneDto), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]

@@ -34,6 +34,7 @@ const GUEST: NavViewer = {
 const OWNER_ONLY = [
   "Food",
   "Meals",
+  "Notes",
   "Tools",
   "Alerts",
   "Trackers",
@@ -136,6 +137,14 @@ describe("buildAppNavigation", () => {
     expect(titles({ ...MEMBER, grantedScopes: ["reports.read"] })).toContain("Reports");
   });
 
+  it("offers Notes to a member who reads treatments, and to no share or guest link", () => {
+    const grantedScopes = ["glucose.read", "reports.read", "treatments.read"];
+    expect(titles({ ...MEMBER, grantedScopes })).toContain("Notes");
+    expect(titles({ ...MEMBER, grantedScopes: ["glucose.read"] })).not.toContain("Notes");
+    expect(titles({ ...REPORTING_SHARE, grantedScopes })).not.toContain("Notes");
+    expect(titles({ ...GUEST, grantedScopes })).not.toContain("Notes");
+  });
+
   it("offers Goals, after Reports, to a member holding reports.read, and to no one else", () => {
     const visible = titles(MEMBER);
     expect(visible.indexOf("Goals")).toBe(visible.indexOf("Reports") + 1);
@@ -220,12 +229,8 @@ describe("trackers, community and legacy", () => {
     expect(hrefs("community")).toEqual(["/community"]);
   });
 
-  it("files the Nightscout move and the compatibility pages under Legacy", () => {
-    expect(hrefs("legacy")).toEqual([
-      "/settings/migration",
-      "/compatibility",
-      "/compatibility/test",
-    ]);
+  it("files the Nightscout move under Legacy", () => {
+    expect(hrefs("legacy")).toEqual(["/settings/migration"]);
   });
 });
 

@@ -206,9 +206,9 @@
             <div class="space-y-1">
               <p class="font-medium">3. They get their own site</p>
               <p class="text-sm text-muted-foreground">
-                The site has its own address, for example <span class="font-mono"
-                  >name.{baseDomain ?? "example.com"}</span
-                >. Their data is in their site only.
+                The site has its own address, for example
+                <span class="font-mono">name.{baseDomain ?? "example.com"}</span>. Their data is in
+                their site only.
               </p>
             </div>
           </li>
@@ -234,9 +234,9 @@
     {#if notice}
       <Alert.Root variant="destructive">
         <AlertTriangle class="h-4 w-4" />
-        <Alert.Title
-          >WARNING: Move your apps to the site address before you invite people</Alert.Title
-        >
+        <Alert.Title>
+          WARNING: Move your apps to the site address before you invite people
+        </Alert.Title>
         <Alert.Description>
           <div class="flex flex-col gap-3">
             <p>
@@ -245,8 +245,9 @@
               server.
             </p>
             <p>
-              When a second site exists, <span class="font-mono">{notice.bareAddress}</span> does not
-              open a site. Apps that use it stop sending and showing data, and alarms in them do not sound.
+              When a second site exists, <span class="font-mono">{notice.bareAddress}</span> does
+              not open a site. Apps that use it stop sending and showing data, and alarms in them do
+              not sound.
             </p>
             <div class="flex items-center gap-2">
               <Input readonly value={notice.tenantAddress} class="font-mono" />
@@ -268,9 +269,9 @@
     <Card.Root>
       <Card.Header>
         <Card.Title>Make a link</Card.Title>
-        <Card.Description
-          >We show the link one time only. Copy it before you leave this page.</Card.Description
-        >
+        <Card.Description>
+          We show the link one time only. Copy it before you leave this page.
+        </Card.Description>
       </Card.Header>
       <Card.Content>
         <form
@@ -304,9 +305,9 @@
             </RadioGroup.Root>
             {#if usage === "multiple"}
               <div class="space-y-1 pl-6">
-                <Label for="invite-max-uses" variant="option"
-                  >Maximum number of sites (optional)</Label
-                >
+                <Label for="invite-max-uses" variant="option">
+                  Maximum number of sites (optional)
+                </Label>
                 <Input
                   id="invite-max-uses"
                   type="number"
@@ -330,7 +331,14 @@
           <div class="space-y-2">
             <Label>The link stops working after</Label>
             <RadioGroup.Root bind:value={expiresInDays} class="flex flex-wrap gap-4">
-              {#each [["1", "1 day"], ["7", "7 days"], ["30", "30 days"], ["90", "90 days"]] as [value, text] (value)}
+              {#each
+                [
+                  ["1", "1 day"],
+                  ["7", "7 days"],
+                  ["30", "30 days"],
+                  ["90", "90 days"],
+                ] as [value, text] (value)
+              }
                 <div class="flex items-center gap-2">
                   <RadioGroup.Item {value} id={`expiry-${value}`} />
                   <Label for={`expiry-${value}`} variant="option">{text}</Label>
@@ -343,8 +351,8 @@
             <div class="flex items-start gap-2">
               <Checkbox id="confirm-subdomain" bind:checked={confirmed} />
               <Label for="confirm-subdomain" variant="option">
-                I put <span class="font-mono">{notice.tenantAddress}</span> into each app, watch face,
-                and bookmark.
+                I put <span class="font-mono">{notice.tenantAddress}</span> into each app, watch
+                face, and bookmark.
               </Label>
             </div>
           {/if}
@@ -394,26 +402,27 @@
                   <div class="flex items-center gap-2">
                     <span class="font-medium">{invite.label ?? "No label"}</span>
                     <Badge
-                      variant={invite.status === TenantCreationInviteStatus.Active
-                        ? "default"
-                        : "secondary"}
+                      variant={
+                        invite.status === TenantCreationInviteStatus.Active
+                          ? "default"
+                          : "secondary"
+                      }
                     >
                       {statusLabel(invite.status)}
                     </Badge>
                   </div>
                   <p class="text-sm text-muted-foreground">
-                    {usesLabel(invite)} · Stops working {invite.expiresAt
-                      ? formatNumericDate(new Date(invite.expiresAt))
-                      : "---"}
+                    {usesLabel(invite)} · Stops working
+                    {invite.expiresAt ? formatNumericDate(new Date(invite.expiresAt)) : "---"}
                   </p>
                   {#each invite.uses ?? [] as use (use.redeemedAt)}
                     <p class="flex items-center gap-1 text-sm">
                       <UserRound class="h-3.5 w-3.5 text-muted-foreground" />
                       {#if use.address}
                         <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- another site's origin -->
-                        <a class="underline" href={use.address} target="_blank" rel="noreferrer"
-                          >{use.displayName}</a
-                        >
+                        <a class="underline" href={use.address} target="_blank" rel="noreferrer">
+                          {use.displayName}
+                        </a>
                       {:else}
                         <span class="text-muted-foreground">Deleted site</span>
                       {/if}
@@ -473,9 +482,9 @@
       <Card.Content class="space-y-2">
         <div class="flex items-start justify-between gap-4">
           <div class="space-y-1">
-            <Label for="restrict-team-creation"
-              >Only platform administrators can create a team</Label
-            >
+            <Label for="restrict-team-creation">
+              Only platform administrators can create a team
+            </Label>
             <p class="text-sm text-muted-foreground">
               When this is on, other people cannot create a team. Their teams stay as they are.
             </p>

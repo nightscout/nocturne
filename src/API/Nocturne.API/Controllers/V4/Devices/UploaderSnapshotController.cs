@@ -6,6 +6,7 @@ using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.V4;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
+using Nocturne.Infrastructure.Data;
 
 namespace Nocturne.API.Controllers.V4.Devices;
 
@@ -52,6 +53,7 @@ public class UploaderSnapshotController(IUploaderSnapshotRepository repo)
     [RequireScope(Scope.DevicesReadWrite)]
     [ProducesResponseType(typeof(UploaderSnapshot[]), StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<ActionResult<UploaderSnapshot[]>> CreateUploaderSnapshots(
         [FromBody] UpsertUploaderSnapshotRequest[] requests,
         CancellationToken ct = default)
@@ -60,7 +62,8 @@ public class UploaderSnapshotController(IUploaderSnapshotRepository repo)
             return invalid;
 
         var models = requests.Select(MapToModel).ToList();
-        var persisted = await Repository.BulkCreateAsync(models, WriteOrigin.Live, ct);
+        var persisted = await StoreRefusal.LeaveOutClampRefusalsAsync(
+            models, async batch => await Repository.BulkCreateAsync(batch, WriteOrigin.Live, ct));
         return StatusCode(201, persisted.ToArray());
     }
 

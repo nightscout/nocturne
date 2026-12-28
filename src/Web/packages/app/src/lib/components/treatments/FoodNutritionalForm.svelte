@@ -32,9 +32,7 @@
         <div class="text-sm">
           <span class="font-medium">{draft.portion}{draft.unit}</span>
           <span class="text-muted-foreground">=</span>
-          <span class="font-semibold text-success">
-            {draft.carbs}g carbs
-          </span>
+          <span class="font-semibold text-success">{draft.carbs}g carbs</span>
         </div>
         {#if (draft.fat ?? 0) > 0 || (draft.protein ?? 0) > 0}
           <div class="text-xs text-muted-foreground">

@@ -1,3 +1,5 @@
+using Nocturne.Core.Contracts.Entries;
+using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.API.Services.Health;
 using System.Reflection;
 using System.Runtime.CompilerServices;
@@ -45,7 +47,7 @@ public class V4BulkValidationTests
 
     private readonly Mock<IApsSnapshotRepository> _aps = new();
 
-    private ApsSnapshotController ApsController() => WithContext(new ApsSnapshotController(_aps.Object, Mock.Of<ILoopClosedLoopStamper>()));
+    private ApsSnapshotController ApsController() => WithContext(new ApsSnapshotController(_aps.Object, Mock.Of<ILoopClosedLoopStamper>(), Mock.Of<IEntryService>(), NullLogger<ApsSnapshotController>.Instance));
 
     private static TController WithContext<TController>(TController controller)
         where TController : ControllerBase
@@ -308,7 +310,7 @@ public class V4BulkValidationTests
     {
         var service = new Mock<IHeartRateService>();
 
-        var result = await HeartRates(service).CreateHeartRates(Fill(1001, () => new UpsertHeartRateRequest()));
+        var result = await HeartRates(service).CreateHeartRates(Fill(1001, () => new UpsertHeartRateRequest { Bpm = 70 }));
 
         Rejected(result.Result, "Bulk operations are limited to 1000 heart rate records per request");
         service.Verify(
@@ -334,7 +336,7 @@ public class V4BulkValidationTests
     {
         var service = new Mock<IStepCountService>();
 
-        var result = await StepCounts(service).CreateStepCounts(Fill(1001, () => new UpsertStepCountRequest()));
+        var result = await StepCounts(service).CreateStepCounts(Fill(1001, () => new UpsertStepCountRequest { Metric = 100 }));
 
         Rejected(result.Result, "Bulk operations are limited to 1000 step count records per request");
         service.Verify(
@@ -360,7 +362,7 @@ public class V4BulkValidationTests
     {
         var service = new Mock<IBodyWeightService>();
 
-        var result = await BodyWeights(service).CreateBodyWeights(Fill(1001, () => new BodyWeight()));
+        var result = await BodyWeights(service).CreateBodyWeights(Fill(1001, () => new BodyWeight { WeightKg = 70 }));
 
         Rejected(result.Result, "Bulk operations are limited to 1000 body weight records per request");
         service.Verify(
@@ -397,15 +399,34 @@ public class V4BulkValidationTests
     [Fact]
     public async Task SleepBulk_RejectsASessionWithASourceAppLongerThanItsColumn()
     {
+        var start = T0.UtcDateTime;
         var service = new Mock<ISleepService>();
 
         var result = await RegisteredValidators.On(Sleep(service)).CreateSessionsBulk(
         [
-            new SleepSession { SourceApp = "health-connect" },
-            new SleepSession { SourceApp = new string('a', 201) },
+            new SleepSession { StartTime = start, EndTime = start.AddHours(8), SourceApp = "health-connect" },
+            new SleepSession { StartTime = start, EndTime = start.AddHours(8), SourceApp = new string('a', 201) },
         ]);
 
         Rejected(result.Result, "Sleep session at index 1 is invalid: SourceApp: The length of 'Source App' must be 200 characters or fewer. You entered 201 characters.");
+        service.Verify(
+            s => s.UpsertSessionAsync(It.IsAny<SleepSession>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+    }
+
+    [Fact]
+    public async Task SleepBulk_NamesTheSessionThatEndsBeforeItStarts_AndSavesNone()
+    {
+        var start = T0.UtcDateTime;
+        var service = new Mock<ISleepService>();
+
+        var result = await RegisteredValidators.On(Sleep(service)).CreateSessionsBulk(
+        [
+            new SleepSession { StartTime = start, EndTime = start.AddHours(8) },
+            new SleepSession { StartTime = start, EndTime = start.AddHours(-1) },
+        ]);
+
+        Rejected(result.Result, "Sleep session at index 1 is invalid: EndTime: EndTime must not be before StartTime");
         service.Verify(
             s => s.UpsertSessionAsync(It.IsAny<SleepSession>(), It.IsAny<CancellationToken>()),
             Times.Never);
@@ -500,7 +521,7 @@ public class V4BulkValidationTests
         var service = new Mock<IHeartRateService>();
 
         var result = await RegisteredValidators.On(HeartRates(service)).CreateHeartRates(
-            [new UpsertHeartRateRequest { Timestamp = T0, SyncIdentifier = new string('a', 257) }]);
+            [new UpsertHeartRateRequest { Timestamp = T0, Bpm = 70, SyncIdentifier = new string('a', 257) }]);
 
         Rejected(result.Result, "Heart rate at index 0 is invalid: SyncIdentifier: The length of 'Sync Identifier' must be 256 characters or fewer. You entered 257 characters.");
         service.Verify(
@@ -514,7 +535,7 @@ public class V4BulkValidationTests
         var service = new Mock<IStepCountService>();
 
         var result = await RegisteredValidators.On(StepCounts(service)).CreateStepCounts(
-            [new UpsertStepCountRequest { Timestamp = T0, DataSource = new string('a', 257) }]);
+            [new UpsertStepCountRequest { Timestamp = T0, Metric = 100, DataSource = new string('a', 257) }]);
 
         Rejected(result.Result, "Step count at index 0 is invalid: DataSource: The length of 'Data Source' must be 256 characters or fewer. You entered 257 characters.");
         service.Verify(
@@ -528,7 +549,7 @@ public class V4BulkValidationTests
         var service = new Mock<IBodyWeightService>();
 
         var result = await RegisteredValidators.On(BodyWeights(service)).CreateBodyWeights(
-            [new BodyWeight { SyncIdentifier = new string('a', 257) }]);
+            [new BodyWeight { WeightKg = 70, SyncIdentifier = new string('a', 257) }]);
 
         Rejected(result.Result, "Body weight at index 0 is invalid: SyncIdentifier: The length of 'Sync Identifier' must be 256 characters or fewer. You entered 257 characters.");
         service.Verify(
@@ -556,7 +577,7 @@ public class V4BulkValidationTests
         [.. Enumerable.Range(0, count).Select(_ => item())];
 
     private static PumpSnapshotController PumpController() =>
-        WithContext(new PumpSnapshotController(Mock.Of<IPumpSnapshotRepository>()));
+        WithContext(new PumpSnapshotController(Mock.Of<IPumpSnapshotRepository>(), Mock.Of<IPumpModeFolder>()));
 
     private static UploaderSnapshotController UploaderController() =>
         WithContext(new UploaderSnapshotController(Mock.Of<IUploaderSnapshotRepository>()));
@@ -581,5 +602,6 @@ public class V4BulkValidationTests
             (repo ?? new Mock<ISensorGlucoseRepository>()).Object,
             Mock.Of<IGlucoseProcessingResolver>(),
             Mock.Of<IPatientDeviceRepository>(),
-            Mock.Of<IPatientDeviceStamper>()));
+            Mock.Of<IPatientDeviceStamper>(),
+            TimeProvider.System));
 }

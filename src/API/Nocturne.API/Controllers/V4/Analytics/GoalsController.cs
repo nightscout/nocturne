@@ -142,6 +142,7 @@ public class GoalsController(
     /// <param name="days">The last N days the figure covers, 1 to 90.</param>
     /// <param name="dataset">The dataset of the fact, as the goal facts list names it.</param>
     /// <param name="field">The fact: a period fact of the dataset.</param>
+    /// <param name="ct">Stops the read.</param>
     [HttpGet("figure")]
     [RequireScope(Scope.ReportsRead)]
     [RemoteQuery]

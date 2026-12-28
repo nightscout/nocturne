@@ -8,16 +8,34 @@
   import { scaleLinear, scaleTime } from "d3-scale";
   import type { ChartFormat } from "../../format.js";
   import type { ChartLabels } from "../../labels.js";
-  import { gradientStroke, paint, staticText, type StaticRender } from "../../theme/static-theme.js";
+  import {
+    gradientStroke,
+    paint,
+    staticText,
+    type StaticRender,
+  } from "../../theme/static-theme.js";
   import type { GradientStop } from "../../view/glucose-gradient-stops.js";
   import type { LineColorMode } from "../../enums.js";
   import CategoryBars from "../CategoryBars.svelte";
   import LayeredPlot from "../layered/LayeredPlot.svelte";
   import { formatAxisValue } from "../layered/axis-format.js";
-  import { axisGroups, drawnLayers, isTimeAxis, legend, slots, toDomain, xExtent, xFieldOf } from "../layered/layered-layout.js";
+  import {
+    axisGroups,
+    drawnLayers,
+    isTimeAxis,
+    legend,
+    slots,
+    toDomain,
+    xExtent,
+    xFieldOf,
+  } from "../layered/layered-layout.js";
   import type { ReportPanel } from "../types.js";
   import { mergedBars } from "./static-panel.js";
-  import StaticFrame, { staticKeyRows, staticPadding, type StaticKeyItem } from "./StaticFrame.svelte";
+  import StaticFrame, {
+    staticKeyRows,
+    staticPadding,
+    type StaticKeyItem,
+  } from "./StaticFrame.svelte";
 
   interface Props {
     still: StaticRender;
@@ -35,7 +53,9 @@
   const groups = $derived(axisGroups(panel));
   const kind = $derived(groups[0]?.kind ?? panel.xKind ?? "time");
   const extent = $derived(xExtent(groups[0]?.panel ?? panel));
-  const points = $derived(slots(groups[0]?.panel ?? panel).map((raw) => ({ raw, x: toDomain(kind, raw) })));
+  const points = $derived(
+    slots(groups[0]?.panel ?? panel).map((raw) => ({ raw, x: toDomain(kind, raw) }))
+  );
   const hasRight = $derived(panel.tracks.some((t) => t.layers.some((l) => l.side === "right")));
   const key = $derived<StaticKeyItem[]>(
     legend(panel).length > 1 || legend(panel).some((e) => e.context)
@@ -51,21 +71,28 @@
             shape: part.shape === "fill" ? "square" : "line",
           })),
         ])
-      : [],
+      : []
   );
-  const padding = $derived(staticPadding({ key: staticKeyRows(key, still.width), left: 60, right: hasRight ? 56 : 20 }));
-  const bars = $derived(mergedBars(panel.tracks.flatMap((t) => drawnLayers(t)).filter((l) => l.mark === "bars")));
+  const padding = $derived(
+    staticPadding({ key: staticKeyRows(key, still.width), left: 60, right: hasRight ? 56 : 20 })
+  );
+  const bars = $derived(
+    mergedBars(panel.tracks.flatMap((t) => drawnLayers(t)).filter((l) => l.mark === "bars"))
+  );
   /**
-   * The axis a scatter, a lag or minutes from an event lies along, named where the panel has no range
-   * line, as LayeredChart names it: values, lags and offsets are not times.
+   * The axis a scatter, a lag or minutes from an event lies along, named where the panel has no
+   * range line, as LayeredChart names it: values, lags and offsets are not times.
    */
   const caption = $derived.by(() => {
     if (groups.length > 1 || (kind !== "value" && kind !== "lag" && kind !== "offset")) return null;
     const first = panel.tracks.flatMap((t) => drawnLayers(t))[0];
     const field = first?.fields.find((f) => f.name === xFieldOf(first));
-    return field ? `${field.label}${field.unit && kind !== "offset" ? ` (${field.unit})` : ""}` : null;
+    return field
+      ? `${field.label}${field.unit && kind !== "offset" ? ` (${field.unit})` : ""}`
+      : null;
   });
-  const gradient = (stops: GradientStop[], height: number) => (still.gradient ? gradientStroke(still.gradient(0, height, stops)) : undefined);
+  const gradient = (stops: GradientStop[], height: number) =>
+    still.gradient ? gradientStroke(still.gradient(0, height, stops)) : undefined;
 </script>
 
 {#if kind === "category" && bars}
@@ -91,7 +118,10 @@
         paint={(css) => paint(theme, css)}
         {gradient}
         tickLabels={{ fill: text.muted, fontSize: 12, style: text.font }}
-        text={{ muted: { fill: text.muted, style: text.font }, strong: { fill: text.foreground, style: text.strong } }}
+        text={{
+          muted: { fill: text.muted, style: text.font },
+          strong: { fill: text.foreground, style: text.strong },
+        }}
         {format}
         formatTick={(value, along) => formatAxisValue(along, value, format)}
       />

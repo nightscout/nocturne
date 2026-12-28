@@ -1,4 +1,3 @@
-using System.Data.Common;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -13,7 +12,7 @@ using Xunit;
 namespace Nocturne.Infrastructure.Data.Tests.Repositories;
 
 /// <summary>
-/// <see cref="EfFirstPartyTokenRepository.TryRotateAsync"/> on PostgreSQL as the runtime role: the
+/// <see cref="EfFirstPartyTokenRepository.RedeemSessionTokenAsync"/> on PostgreSQL as the runtime role: the
 /// session a rotation is under way in reads live from another connection at every point of the
 /// rotation, because the old token is revoked and its successor stored in one transaction.
 /// </summary>
@@ -22,29 +21,6 @@ public class RefreshTokenRotationLivenessPostgresTests(RefreshTokenRotationLiven
     : IClassFixture<RefreshTokenRotationLivenessPostgresTests.Database>
 {
     public sealed class Database() : MigratedDatabase("refresh_token_rotation_liveness");
-
-    /// <summary>
-    /// Holds the transaction open once the statement that revokes a refresh token has run, until
-    /// the test releases it.
-    /// </summary>
-    private sealed class AfterTheRevoke : DbCommandInterceptor
-    {
-        public TaskCompletionSource Reached { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
-
-        public override async ValueTask<int> NonQueryExecutedAsync(
-            DbCommand command, CommandExecutedEventData eventData, int result, CancellationToken cancellationToken = default)
-        {
-            if (command.CommandText.Contains("UPDATE", StringComparison.OrdinalIgnoreCase)
-                && command.CommandText.Contains("refresh_tokens", StringComparison.Ordinal))
-            {
-                Reached.TrySetResult();
-                await Release.Task.WaitAsync(Eventually.DefaultPatience, cancellationToken);
-            }
-
-            return result;
-        }
-    }
 
     private SuppliedContextFactory Contexts(params IInterceptor[] interceptors) =>
         new(() => TestContexts.Context(database.AppConnectionString, null, interceptors));
@@ -75,14 +51,14 @@ public class RefreshTokenRotationLivenessPostgresTests(RefreshTokenRotationLiven
         var sessionId = Guid.CreateVersion7().ToString();
         var presented = Token(subjectId, sessionId);
         await Tokens().CreateAsync(presented);
-        var gate = new AfterTheRevoke();
+        var gate = new HoldAfterStatement(BeforeStatement.UpdateOf("refresh_tokens"));
 
-        var rotation = Tokens(gate).TryRotateAsync(presented.Id, Token(subjectId, sessionId));
+        var rotation = Tokens(gate).RedeemSessionTokenAsync(presented.Id, Token(subjectId, sessionId));
         await gate.Reached.Task.WaitAsync(Eventually.DefaultPatience);
         var liveMidway = await Tokens().HasLiveSessionAsync(subjectId, sessionId, DateTime.UtcNow);
         gate.Release.SetResult();
 
-        (await rotation).Should().BeTrue();
+        (await rotation).Should().Be(RefreshTokenStanding.Live);
         liveMidway.Should().BeTrue("the revoke is not seen before the successor is");
         (await Tokens().HasLiveSessionAsync(subjectId, sessionId, DateTime.UtcNow)).Should().BeTrue();
     }

@@ -370,14 +370,14 @@ fn freshness_leaves() -> Vec<(ConditionKind, Value, SensorContext)> {
 }
 
 #[test]
-fn a_glucose_fact_is_fresh_up_to_exactly_eleven_minutes_and_unknown_after() {
+fn a_glucose_fact_is_fresh_up_to_exactly_twelve_minutes_and_unknown_after() {
     for (kind, payload, ctx) in freshness_leaves() {
         let at = |age: TimeDelta| eval_payload_at(kind, &payload, &ctx, base() + age);
         assert_eq!(True, at(TimeDelta::zero()), "{kind:?} new");
-        assert_eq!(True, at(TimeDelta::minutes(11)), "{kind:?} at the bound");
+        assert_eq!(True, at(TimeDelta::minutes(12)), "{kind:?} at the bound");
         assert_eq!(
             Unknown,
-            at(TimeDelta::minutes(11) + TimeDelta::nanoseconds(1)),
+            at(TimeDelta::minutes(12) + TimeDelta::nanoseconds(1)),
             "{kind:?} past the bound"
         );
     }
@@ -421,10 +421,10 @@ fn a_late_reading_is_fresh_from_its_arrival() {
         };
         let at = |age: TimeDelta| eval_payload_at(kind, &payload, &late, arrived + age);
         assert_eq!(True, at(TimeDelta::zero()), "{kind:?} on arrival");
-        assert_eq!(True, at(TimeDelta::minutes(11)), "{kind:?} at the bound");
+        assert_eq!(True, at(TimeDelta::minutes(12)), "{kind:?} at the bound");
         assert_eq!(
             Unknown,
-            at(TimeDelta::minutes(11) + TimeDelta::nanoseconds(1)),
+            at(TimeDelta::minutes(12) + TimeDelta::nanoseconds(1)),
             "{kind:?} past the bound"
         );
     }
@@ -479,6 +479,7 @@ fn held_rule(condition_type: ConditionKind, condition_params: Value) -> Rule {
         glucose_freshness: DEFAULT_GLUCOSE_FRESHNESS,
         enabled_at: None,
         supersedes: Vec::new(),
+        severity: None,
         renotify: None,
     }
 }
@@ -729,6 +730,29 @@ fn time_since_last_carb_missing_anchor_is_positive_infinity() {
 }
 
 #[test]
+fn a_missing_temp_basal_is_false_and_an_unknown_one_is_unknown() {
+    let unknown_temp: SensorContext =
+        serde_json::from_value(json!({ "active_temp_basal_unknown": true })).unwrap();
+    for metric in ["rate", "percent_of_scheduled"] {
+        for operator in ["<=", ">"] {
+            let payload = json!({"metric": metric, "operator": operator, "value": 0});
+            assert_eq!(
+                Truth::False,
+                eval_payload(
+                    ConditionKind::TempBasal,
+                    &payload,
+                    &SensorContext::default()
+                )
+            );
+            assert_eq!(
+                Unknown,
+                eval_payload(ConditionKind::TempBasal, &payload, &unknown_temp)
+            );
+        }
+    }
+}
+
+#[test]
 fn temp_basal_percent_with_zero_scheduled_rate_is_unknown() {
     let ctx = SensorContext {
         active_temp_basal: Some(nocturne_alerts_core::context::TempBasalSnapshot {
@@ -746,6 +770,79 @@ fn temp_basal_percent_with_zero_scheduled_rate_is_unknown() {
             &ctx
         )
     );
+}
+
+/// Curves that agree at the point that met the rule are told apart by their
+/// order in the rule: the first listed is named.
+#[test]
+fn an_even_forecast_names_the_first_listed_curve() {
+    let point = json!([{ "offset_minutes": 5, "mgdl": 60 }]);
+    let ctx: SensorContext = serde_json::from_value(json!({
+        "prediction_curves": { "iob": point, "cob": point }
+    }))
+    .unwrap();
+    for selector in ["min_of", "max_of"] {
+        for (first, second) in [("iob", "cob"), ("cob", "iob")] {
+            let params = json!({
+                "schema_version": 2, "operator": "<", "value": 70, "within_minutes": 30,
+                selector: [first, second],
+            });
+            let rule = held_rule(ConditionKind::Predicted, params);
+            let outcome = evaluate_rule(&rule, &ctx, base(), &mut EngineState::new(), false);
+            assert_eq!(outcome.to_json()["met_by"][0]["curve"], first, "{selector}");
+        }
+    }
+}
+
+/// A run that starts under an `or` starts with the earliest child that is
+/// true; one that is false has no start to give.
+#[test]
+fn a_run_over_an_or_starts_with_its_true_child_only() {
+    let start = start_over(
+        json!({ "type": "composite", "composite": { "operator": "or", "conditions": [
+            leaf("temp_basal", json!({ "metric": "rate", "operator": ">", "value": 3 })),
+            leaf("override_active", json!({ "is_active": true })),
+        ] } }),
+        json!({
+            "active_temp_basal": { "rate": 1, "started_at": ago(60) },
+            "active_override": { "started_at": ago(20) },
+        }),
+    );
+    assert_eq!(start, base() - TimeDelta::minutes(20));
+}
+
+/// `[from, to)` in the resolved zone, midnight inside the window or not.
+#[test]
+fn time_of_day_opens_at_its_first_instant_and_is_closed_at_its_last() {
+    let ctx = SensorContext {
+        tenant_time_zone_id: Some("Australia/Sydney".into()),
+        ..Default::default()
+    };
+    // Sydney is ten hours ahead of UTC in June.
+    let utc = |hour, minute, second| {
+        Utc.with_ymd_and_hms(2026, 6, 10, hour, minute, second)
+            .unwrap()
+    };
+    let truth = |window: &Value, now| eval_payload_at(ConditionKind::TimeOfDay, window, &ctx, now);
+    let day = json!({ "from": "08:00", "to": "17:30" });
+    let night = json!({ "from": "22:00", "to": "07:00" });
+    for (window, first, last) in [
+        (day, utc(22, 0, 0), utc(7, 30, 0)),
+        (night, utc(12, 0, 0), utc(21, 0, 0)),
+    ] {
+        assert_eq!(
+            truth(&window, first - TimeDelta::seconds(1)),
+            False,
+            "{window}"
+        );
+        assert_eq!(truth(&window, first), True, "{window}");
+        assert_eq!(
+            truth(&window, last - TimeDelta::seconds(1)),
+            True,
+            "{window}"
+        );
+        assert_eq!(truth(&window, last), False, "{window}");
+    }
 }
 
 #[test]
@@ -1363,6 +1460,7 @@ fn relapsing_low_rule() -> Rule {
         glucose_freshness: DEFAULT_GLUCOSE_FRESHNESS,
         enabled_at: None,
         supersedes: Vec::new(),
+        severity: None,
         renotify: None,
     }
 }
@@ -1380,6 +1478,25 @@ fn evaluation(rule: &Rule, state: &mut EngineState, minutes: i64, mgdl: i64) -> 
     evaluate_rule(rule, &reading_ctx(minutes, mgdl), at(minutes), state, false)
         .evaluation
         .unwrap()
+}
+
+#[test]
+fn a_stored_resolve_tree_closes_nothing_while_auto_resolve_is_off() {
+    let rule = Rule {
+        auto_resolve_enabled: false,
+        auto_resolve_params: Some(json!({
+            "schema_version": 2,
+            "type": "threshold",
+            "threshold": { "operator": ">", "value": 60 },
+        })),
+        ..relapsing_low_rule()
+    };
+    let mut state = EngineState::new();
+    for minute in [0, 5, 10] {
+        let e = evaluation(&rule, &mut state, minute, 65);
+        assert!(!e.auto_resolved, "at {minute}");
+        assert!(state.tracker.excursion_open(rule_id()), "at {minute}");
+    }
 }
 
 #[test]
@@ -2207,6 +2324,40 @@ fn a_state_span_of_a_category_the_crate_cannot_name_matches_no_leaf() {
             }
         }
     }
+}
+
+#[test]
+fn a_state_span_past_its_longest_run_is_unknown_only_for_its_own_key() {
+    let ctx = context_with(json!({
+        "active_state_spans": [
+            { "category": "Illness", "state": null, "started_at": "2026-01-05T11:00:00Z" },
+        ],
+        "overrun_state_spans": [
+            { "category": "Exercise", "state": null },
+            { "category": "Illness", "state": null },
+            { "category": "NotACategory", "state": null },
+        ],
+    }));
+    let at = |category: &str, state: Value, is_active: bool, for_minutes: Value| {
+        eval_payload(
+            ConditionKind::StateSpanActive,
+            &json!({
+                "category": category, "state": state,
+                "is_active": is_active, "for_minutes": for_minutes
+            }),
+            &ctx,
+        )
+    };
+    for is_active in [true, false] {
+        for for_minutes in [Value::Null, json!(30), json!(2880)] {
+            let truth = at("Exercise", Value::Null, is_active, for_minutes);
+            assert_eq!(Unknown, truth);
+        }
+    }
+    assert_eq!(False, at("Exercise", json!("run"), true, Value::Null));
+    assert_eq!(True, at("Exercise", json!("run"), false, Value::Null));
+    assert_eq!(True, at("Illness", Value::Null, true, Value::Null));
+    assert_eq!(False, at("Travel", Value::Null, true, Value::Null));
 }
 
 #[test]
@@ -3148,4 +3299,238 @@ fn an_exact_reservoir_compares_and_a_lower_bound_outranks_an_upper_bound() {
     assert_eq!(truth("25", Some("15"), false, false), False);
     assert_eq!(truth("19", Some("5"), false, false), True);
     assert_eq!(truth("19", Some("15"), false, false), True);
+}
+
+const LOW_ALERT: Uuid = Uuid::from_u128(0xa1);
+const OTHER_ALERT: Uuid = Uuid::from_u128(0xa2);
+const THIRD_ALERT: Uuid = Uuid::from_u128(0xa3);
+const FOURTH_ALERT: Uuid = Uuid::from_u128(0xa4);
+
+fn unless(alert: Uuid, state: &str) -> Value {
+    json!({ "type": "not", "not": { "child":
+        { "type": "alert_state", "alert_state": { "alert_id": alert, "state": state } } } })
+}
+
+/// The alerts that hold back a rule with `body` at 60 mg/dL, while `firing` fire.
+fn held_back(body: Value, firing: &[Uuid]) -> Vec<Uuid> {
+    let mut rule = relapsing_low_rule();
+    rule.auto_resolve_enabled = false;
+    rule.condition_type = ConditionKind::Composite;
+    rule.condition_params = json!({ "schema_version": 2, "operator": "and", "conditions": [body] });
+    let mut ctx = reading_ctx(0, 60);
+    for &alert in firing {
+        let snapshot = json!({ "active_alerts": [
+            { "alert_id": alert, "state": "firing", "triggered_at": at(-10) }] });
+        ctx.active_alerts.extend(
+            serde_json::from_value::<SensorContext>(snapshot)
+                .unwrap()
+                .active_alerts,
+        );
+    }
+    let mut state = EngineState::new();
+    let e = evaluate_rule(&rule, &ctx, at(0), &mut state, false)
+        .evaluation
+        .unwrap();
+    assert!(
+        e.held_back_by.is_empty() || e.root.is_false(),
+        "a rule that holds is not held back"
+    );
+    e.held_back_by
+}
+
+#[test]
+fn a_rule_names_the_alerts_without_which_it_would_be_true() {
+    let below = |limit: i64| json!({ "type": "threshold", "threshold": { "operator": "<", "value": limit } });
+    let group = |operator: &str, conditions: Vec<Value>| json!({ "type": "composite", "composite": { "operator": operator, "conditions": conditions } });
+    let low = || unless(LOW_ALERT, "firing");
+    let other = || unless(OTHER_ALERT, "firing");
+    let both = [LOW_ALERT, OTHER_ALERT];
+    let sustained = |child: Value| json!({ "type": "sustained", "sustained": { "minutes": 10, "child": child } });
+
+    let cases: Vec<(&str, Value, &[Uuid], &[Uuid])> = vec![
+        (
+            "held",
+            group("and", vec![below(70), low()]),
+            &[LOW_ALERT],
+            &[LOW_ALERT],
+        ),
+        (
+            "nothing fires",
+            group("and", vec![below(70), low()]),
+            &[],
+            &[],
+        ),
+        (
+            "glucose is fine",
+            group("and", vec![below(55), low()]),
+            &[LOW_ALERT],
+            &[],
+        ),
+        (
+            "both hold it",
+            group("and", vec![below(70), low(), other()]),
+            &both,
+            &both,
+        ),
+        (
+            "one of two fires",
+            group("and", vec![below(70), low(), other()]),
+            &both[1..],
+            &both[1..],
+        ),
+        (
+            "either would do",
+            group("and", vec![below(70), group("or", vec![low(), other()])]),
+            &both,
+            &both,
+        ),
+        (
+            "one is needed, and either of two would complete it",
+            group(
+                "and",
+                vec![
+                    below(70),
+                    low(),
+                    group("or", vec![other(), unless(THIRD_ALERT, "firing")]),
+                ],
+            ),
+            &[LOW_ALERT, OTHER_ALERT, THIRD_ALERT],
+            &[LOW_ALERT, OTHER_ALERT, THIRD_ALERT],
+        ),
+        (
+            "an alert that only another branch waits for does not count",
+            group(
+                "or",
+                vec![
+                    group(
+                        "and",
+                        vec![
+                            below(70),
+                            low(),
+                            group("or", vec![other(), unless(THIRD_ALERT, "firing")]),
+                        ],
+                    ),
+                    group("and", vec![below(55), unless(FOURTH_ALERT, "firing")]),
+                ],
+            ),
+            &[LOW_ALERT, OTHER_ALERT, THIRD_ALERT, FOURTH_ALERT],
+            &[LOW_ALERT, OTHER_ALERT, THIRD_ALERT],
+        ),
+        (
+            "a rule that waits for data is not said to be held back",
+            group(
+                "or",
+                vec![
+                    json!({ "type": "iob", "iob": { "operator": ">", "value": 1 } }),
+                    low(),
+                ],
+            ),
+            &[LOW_ALERT],
+            &[],
+        ),
+        (
+            "a rule that is true is not held back",
+            group("or", vec![below(70), low()]),
+            &[LOW_ALERT],
+            &[],
+        ),
+        (
+            "the other branch waits for the glucose",
+            group(
+                "or",
+                vec![
+                    group("and", vec![below(70), low()]),
+                    group("and", vec![below(55), other()]),
+                ],
+            ),
+            &both,
+            &[LOW_ALERT],
+        ),
+        (
+            "a rule that waits for the alert to fire is not held back by it",
+            json!({ "type": "alert_state", "alert_state":
+                { "alert_id": LOW_ALERT, "state": "firing", "for_minutes": 30 } }),
+            &[LOW_ALERT],
+            &[],
+        ),
+        (
+            "read both ways, only the wait is released",
+            group(
+                "and",
+                vec![
+                    json!({ "type": "alert_state", "alert_state": { "alert_id": LOW_ALERT, "state": "firing" } }),
+                    unless(LOW_ALERT, "unacknowledged"),
+                ],
+            ),
+            &[LOW_ALERT],
+            &[LOW_ALERT],
+        ),
+        (
+            "a run around the wait has not started",
+            sustained(group("and", vec![below(70), low()])),
+            &[LOW_ALERT],
+            &[],
+        ),
+    ];
+    for (case, body, firing, expected) in cases {
+        assert_eq!(held_back(body, firing), expected, "{case}");
+    }
+}
+
+/// What the rule would have been is worked out beside the evaluation, which it leaves as it was.
+#[test]
+fn asking_what_holds_a_rule_back_moves_no_timer() {
+    let mut rule = relapsing_low_rule();
+    rule.auto_resolve_enabled = false;
+    rule.condition_type = ConditionKind::Sustained;
+    rule.condition_params = json!({ "schema_version": 2, "minutes": 10, "child": {
+        "type": "composite", "composite": { "operator": "and", "conditions": [
+            { "type": "threshold", "threshold": { "operator": "<", "value": 70 } },
+            unless(LOW_ALERT, "firing"),
+        ] } } });
+    let mut ctx = reading_ctx(0, 60);
+    ctx.active_alerts = serde_json::from_value::<SensorContext>(json!({ "active_alerts": [
+        { "alert_id": LOW_ALERT, "state": "firing", "triggered_at": at(-10) }] }))
+    .unwrap()
+    .active_alerts;
+    let mut state = EngineState::new();
+    let e = evaluate_rule(&rule, &ctx, at(0), &mut state, false)
+        .evaluation
+        .unwrap();
+    assert_eq!(e.timer_ops.len(), 1, "{:?}", e.timer_ops);
+    assert_eq!(
+        state
+            .timers
+            .snapshot_for_rule(rule.id)
+            .map(|(_, s)| s)
+            .collect::<Vec<_>>(),
+        [TimerState::NotTrue(at(0))]
+    );
+}
+
+#[test]
+fn a_run_beside_the_wait_counts_from_its_own_start() {
+    let mut rule = relapsing_low_rule();
+    rule.auto_resolve_enabled = false;
+    rule.condition_type = ConditionKind::Composite;
+    rule.condition_params = json!({ "schema_version": 2, "operator": "and", "conditions": [
+        { "type": "sustained", "sustained": { "minutes": 10, "child":
+            { "type": "threshold", "threshold": { "operator": "<", "value": 70 } } } },
+        unless(LOW_ALERT, "firing"),
+    ] });
+    let mut state = EngineState::new();
+    let mut held = |minutes: i64| {
+        let mut ctx = reading_ctx(minutes, 60);
+        ctx.active_alerts = serde_json::from_value::<SensorContext>(json!({ "active_alerts": [
+            { "alert_id": LOW_ALERT, "state": "firing", "triggered_at": at(-10) }] }))
+        .unwrap()
+        .active_alerts;
+        evaluate_rule(&rule, &ctx, at(minutes), &mut state, false)
+            .evaluation
+            .unwrap()
+            .held_back_by
+    };
+    assert!(held(0).is_empty());
+    assert!(held(5).is_empty());
+    assert_eq!(held(10), [LOW_ALERT]);
 }

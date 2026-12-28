@@ -19,6 +19,7 @@ namespace Nocturne.Infrastructure.Data.Migrations
     /// duplicate group a loser heads gets the primary <c>DuplicateGroupPrimaries.RepointAwayFromAsync</c>
     /// would pick, with the winner first, and each moved record's duplicate flag is set from its link.
     /// </remarks>
+    [WriteBackEffect(WriteBackEffect.ChangesSentRowsLocally, "Soft-deletes, as a system delete that stays local, all but one live state span of each original_id, and points superseded_by_id, the duplicate group's primary and is_duplicate at the survivor. original_id is read and not written; no insulin, carbs, time, duration or rate changes.")]
     public partial class KeyStateSpansOnLegacyId : Migration
     {
         /// <inheritdoc />

@@ -5,7 +5,13 @@
 <script lang="ts">
   import { Key } from "@nocturne/ui/keys";
   import type { ChartFormat } from "../format.js";
-  import { formatReportValue, type ReportPanel, type ReportRow } from "./types.js";
+  import {
+    formatReportValue,
+    wordOf,
+    type ReportField,
+    type ReportPanel,
+    type ReportRow,
+  } from "./types.js";
 
   interface Props {
     panel: ReportPanel;
@@ -19,7 +25,17 @@
     emptyText?: string;
   }
 
-  let { panel, format, heightClass = "max-h-[280px]", onselect, selected = null, emptyText = "No data in this range." }: Props = $props();
+  let {
+    panel,
+    format,
+    heightClass = "max-h-[280px]",
+    onselect,
+    selected = null,
+    emptyText = "No data in this range.",
+  }: Props = $props();
+
+  const cell = (row: ReportRow, field: ReportField) =>
+    wordOf(row, field) ?? formatReportValue(row[field.name], field, format);
 
   function onkeydown(event: KeyboardEvent, row: ReportRow, index: number) {
     if (event.key !== Key.Enter && event.key !== Key.Space) return;
@@ -53,13 +69,13 @@
               onkeydown={(event) => onkeydown(event, row, i)}
             >
               {#each panel.fields as field (field.name)}
-                <td class="px-2 py-1">{formatReportValue(row[field.name], field, format)}</td>
+                <td class="px-2 py-1">{cell(row, field)}</td>
               {/each}
             </tr>
           {:else}
             <tr class="border-b border-border/50 last:border-0">
               {#each panel.fields as field (field.name)}
-                <td class="px-2 py-1">{formatReportValue(row[field.name], field, format)}</td>
+                <td class="px-2 py-1">{cell(row, field)}</td>
               {/each}
             </tr>
           {/if}

@@ -44,14 +44,14 @@ const administratorRoles: TenantRoleDto[] = [
 
 describe("CreateInviteCard", () => {
   it("offers only the roles the inviter can grant", async () => {
-    render(CreateInviteCard, { roles: administratorRoles, onCancel: () => {} });
+    await render(CreateInviteCard, { roles: administratorRoles, onCancel: () => {} });
 
     await expect.element(page.getByRole("checkbox", { name: "Caretaker" })).toBeVisible();
     expect(page.getByRole("checkbox", { name: "Owner" }).elements()).toHaveLength(0);
   });
 
   it("does not offer a role that gives no access", async () => {
-    render(CreateInviteCard, {
+    await render(CreateInviteCard, {
       roles: [
         ...administratorRoles,
         { id: deniedRoleId, name: "Denied", slug: "denied", permissions: [], canGrant: true },
@@ -83,17 +83,17 @@ describe("CreateInviteCard", () => {
         status,
         body: { message: "English detail", code },
       });
-      render(CreateInviteCard, { roles: administratorRoles, onCancel: () => {} });
+      await render(CreateInviteCard, { roles: administratorRoles, onCancel: () => {} });
 
       await page.getByRole("checkbox", { name: "Caretaker" }).click();
       await page.getByRole("button", { name: "Create link" }).click();
 
-      await expect.element(page.getByRole("alert")).toHaveTextContent(sentence);
+      await expect.element(page.getByRole("alert")).toMatchTextContent(sentence);
     }
   );
 
   it("offers only the access levels whose role the inviter can grant", async () => {
-    render(CreateInviteCard, {
+    await render(CreateInviteCard, {
       roles: administratorRoles,
       roleChoices: [
         { roleId: ownerRoleId, label: "Can do everything", description: "Owner" },
@@ -124,7 +124,7 @@ describe("CreateInviteCard access end", () => {
   }
 
   it("sends the instant the picked day ends", async () => {
-    render(CreateInviteCard, { roles: allRoles, onCancel: () => {} });
+    await render(CreateInviteCard, { roles: allRoles, onCancel: () => {} });
 
     await page.getByLabelText(accessEndLabel).fill("2099-07-14");
     await create();
@@ -136,7 +136,7 @@ describe("CreateInviteCard access end", () => {
   });
 
   it("sends no end when the field is empty", async () => {
-    render(CreateInviteCard, { roles: allRoles, onCancel: () => {} });
+    await render(CreateInviteCard, { roles: allRoles, onCancel: () => {} });
 
     await expect.element(page.getByLabelText(accessEndLabel)).toBeVisible();
     await create();
@@ -146,7 +146,7 @@ describe("CreateInviteCard access end", () => {
   });
 
   it("offers today as the earliest day", async () => {
-    render(CreateInviteCard, { roles: allRoles, onCancel: () => {} });
+    await render(CreateInviteCard, { roles: allRoles, onCancel: () => {} });
 
     await expect
       .element(page.getByLabelText(accessEndLabel))
@@ -158,7 +158,7 @@ describe("CreateInviteCard access end", () => {
 
   it("limits the day to the inviter's own last day, leaves the field empty and states what that means", async () => {
     const last = dayFromToday(30);
-    render(CreateInviteCard, {
+    await render(CreateInviteCard, {
       roles: allRoles,
       callerAccessEndsAt: accessEndInstant(last),
       onCancel: () => {},
@@ -175,7 +175,7 @@ describe("CreateInviteCard access end", () => {
   });
 
   it("sends no end for an empty field under a ceiling, which gives the inviter's own end", async () => {
-    render(CreateInviteCard, {
+    await render(CreateInviteCard, {
       roles: allRoles,
       callerAccessEndsAt: accessEndInstant(dayFromToday(30)),
       onCancel: () => {},
@@ -189,7 +189,7 @@ describe("CreateInviteCard access end", () => {
 
   it("leaves a cleared field empty under a ceiling and still creates", async () => {
     const last = dayFromToday(30);
-    render(CreateInviteCard, {
+    await render(CreateInviteCard, {
       roles: allRoles,
       callerAccessEndsAt: accessEndInstant(last),
       onCancel: () => {},
@@ -206,7 +206,7 @@ describe("CreateInviteCard access end", () => {
 
   it("still offers today and creates on the inviter's last day when the end is at midnight", async () => {
     const last = dayFromToday(0);
-    render(CreateInviteCard, {
+    await render(CreateInviteCard, {
       roles: allRoles,
       callerAccessEndsAt: accessEndInstant(last),
       onCancel: () => {},
@@ -226,7 +226,7 @@ describe("CreateInviteCard access end", () => {
 
     it("disables the field, states the end as the day it falls in, and still creates", async () => {
       const ceiling = new Date(2099, 0, 10, 18, 0).toISOString();
-      render(CreateInviteCard, {
+      await render(CreateInviteCard, {
         roles: allRoles,
         callerAccessEndsAt: ceiling,
         onCancel: () => {},
@@ -247,7 +247,7 @@ describe("CreateInviteCard access end", () => {
   });
 
   it("does not create an invite for a day past the inviter's own", async () => {
-    render(CreateInviteCard, {
+    await render(CreateInviteCard, {
       roles: allRoles,
       callerAccessEndsAt: accessEndInstant(dayFromToday(30)),
       onCancel: () => {},
@@ -260,7 +260,7 @@ describe("CreateInviteCard access end", () => {
   });
 
   it("removes the field and its value when the owner role is chosen", async () => {
-    render(CreateInviteCard, { roles: allRoles, onCancel: () => {} });
+    await render(CreateInviteCard, { roles: allRoles, onCancel: () => {} });
 
     await page.getByLabelText(accessEndLabel).fill("2099-07-14");
     await page.getByRole("checkbox", { name: "Owner" }).click();

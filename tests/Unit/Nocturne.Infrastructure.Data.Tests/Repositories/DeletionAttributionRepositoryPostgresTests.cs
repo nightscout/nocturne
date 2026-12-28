@@ -1,4 +1,5 @@
 using Nocturne.Core.Contracts.Audit;
+using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Tests.Shared.Infrastructure;
 using Npgsql;
 
@@ -39,15 +40,16 @@ public class DeletionAttributionRepositoryPostgresTests(DeletionAttributionRepos
         await command.ExecuteNonQueryAsync();
     }
 
-    private async Task<Guid> BasalAsync(Guid tenant, DateTime? deletedAt, bool byUser = false)
+    private async Task<Guid> BasalAsync(Guid tenant, DateTime? deletedAt, bool byUser = false, string? source = null)
     {
         var id = Guid.CreateVersion7();
         await ExecuteAsync(tenant,
             """
-            INSERT INTO temp_basals (id, tenant_id, origin, start_timestamp, deleted_at, deleted_by_user)
-            VALUES (@id, @tenant::uuid, 'Backfill', @start, @deletedAt, @byUser)
+            INSERT INTO temp_basals (id, tenant_id, origin, start_timestamp, deleted_at, deleted_by_user, data_source)
+            VALUES (@id, @tenant::uuid, 'Backfill', @start, @deletedAt, @byUser, @source)
             """,
-            ("id", id), ("start", Horizon.AddHours(-6)), ("deletedAt", (object?)deletedAt ?? DBNull.Value), ("byUser", byUser));
+            ("id", id), ("start", Horizon.AddHours(-6)), ("deletedAt", (object?)deletedAt ?? DBNull.Value), ("byUser", byUser),
+            ("source", (object?)source ?? DBNull.Value));
         return id;
     }
 
@@ -69,7 +71,7 @@ public class DeletionAttributionRepositoryPostgresTests(DeletionAttributionRepos
         var named = await BasalAsync(tenant, day.AddDays(1));
         var namedForAnotherType = await BasalAsync(tenant, day.AddDays(1));
         var bulkMissed = await BasalAsync(tenant, day.AddDays(2));
-        var bulk = await BasalAsync(tenant, day.AddDays(3));
+        var bulk = await BasalAsync(tenant, day.AddDays(3), source: "a-connector");
         var live = await BasalAsync(tenant, deletedAt: null);
         await AuditAsync(tenant, "TempBasal", "allow_reimport", null, day.AddHours(1));
         await AuditAsync(tenant, "TempBasal", "delete", named, day.AddDays(1));
@@ -91,7 +93,52 @@ public class DeletionAttributionRepositoryPostgresTests(DeletionAttributionRepos
             [bulkMissed] = DeletionActor.System,
             [bulk] = DeletionActor.Person,
         });
-        found[bulk].Should().Be(new DeletedRow(DeletionActor.Person, Horizon.AddHours(-6), day.AddDays(3)));
+        found[bulk].Should().Be(new DeletedRow(DeletionActor.Person, Horizon.AddHours(-6), day.AddDays(3), "a-connector"));
+        found[named].Source.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData("Timestamp", true)]
+    [InlineData("Carbs,Timestamp", true)]
+    [InlineData("Carbs", false)]
+    [InlineData(null, false)]
+    public async Task A_time_a_person_set_is_told_apart(string? editedFields, bool byPerson)
+    {
+        var tenant = await SeedTenantAsync();
+        var id = Guid.CreateVersion7();
+        await ExecuteAsync(tenant,
+            """
+            INSERT INTO carb_intakes (id, tenant_id, carbs, "timestamp", deleted_at, edited_fields)
+            VALUES (@id, @tenant::uuid, 1, @at, @at, @edited)
+            """,
+            ("id", id), ("at", Horizon.AddDays(1)), ("edited", (object?)editedFields ?? DBNull.Value));
+
+        var found = await Attribution(tenant).AttributeAsync("carb_intakes", "timestamp", [id], Horizon, CancellationToken.None);
+
+        found[id].TimeByPerson.Should().Be(byPerson);
+    }
+
+    /// <summary>Each deletes through the helper, whose summary row is written beside the delete it describes.</summary>
+    [Fact]
+    public async Task A_bulk_delete_is_a_persons_or_the_systems_by_the_actor_its_summary_names()
+    {
+        IAuditContext?[] systems = [null, new TestAuditActor { IsSystem = true }, SystemAuditContext.ForService("test")];
+        foreach (var system in systems)
+            (await DeletedByAsync(system)).Should().Be(DeletionActor.System);
+
+        (await DeletedByAsync(new TestAuditActor { SubjectName = "tester", AuthType = "SessionCookie" })).Should().Be(DeletionActor.Person);
+
+        async Task<DeletionActor> DeletedByAsync(IAuditContext? actor)
+        {
+            var tenant = await SeedTenantAsync();
+            var id = await BasalAsync(tenant, deletedAt: null);
+            await using (var context = TestContexts.Context(database.AppConnectionString, tenant))
+                (await context.AuditedSoftDeleteAsync(context.TempBasals.Where(t => t.Id == id), actor, "test")).Should().Be(1);
+            await ExecuteAsync(tenant, "UPDATE temp_basals SET deleted_by_user = false WHERE id = @id", ("id", id));
+
+            var found = await Attribution(tenant).AttributeAsync("temp_basals", "start_timestamp", [id], null, CancellationToken.None);
+            return found[id].Actor;
+        }
     }
 
     [Fact]

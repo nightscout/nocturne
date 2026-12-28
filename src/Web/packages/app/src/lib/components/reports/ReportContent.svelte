@@ -9,9 +9,9 @@
 </script>
 
 <div
-  class={padded
-    ? "relative mx-auto w-full max-w-7xl p-3 @md:p-6 print:max-w-none print:p-3"
-    : "relative"}
+  class={
+    padded ? "relative mx-auto w-full max-w-7xl p-3 @md:p-6 print:max-w-none print:p-3" : "relative"
+  }
 >
   {@render children()}
 </div>

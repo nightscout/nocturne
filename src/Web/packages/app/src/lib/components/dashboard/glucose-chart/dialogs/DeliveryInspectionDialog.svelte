@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { getRecordZone } from "#lib/hooks/record-zone.svelte.js";
+  import { page } from "$app/state";
   import { DEFAULT_PROFILE_NAME } from "#lib/constants/profile-names.js";
   import * as Dialog from "#lib/components/ui/dialog/index.js";
   import { Badge } from "#lib/components/ui/badge/index.js";
@@ -6,10 +8,24 @@
   import Syringe from "@lucide/svelte/icons/syringe";
   import AlertTriangle from "@lucide/svelte/icons/triangle-alert";
   import { BasalDeliveryOrigin } from "@nocturne/charts/core";
-  import { bgLabel, formatLocale, time, bgText, typedPercent } from "#lib/utils/formatting.js";
+  import {
+    bgLabel,
+    formatInsulinDisplay,
+    formatShortDate,
+    time,
+    bgText,
+    typedPercent,
+  } from "#lib/utils/formatting.js";
+  import { basalCountedByBolusText } from "#lib/utils/extended-bolus-text.svelte.js";
+  import { estimated, loopGlucoseText } from "#lib/utils/shown-glucose.svelte.js";
   import { missingSettingLabels } from "#lib/utils/missing-therapy-setting.svelte.js";
-  import type { MissingTherapySetting } from "@nocturne/charts/core";
+  import type { GlucoseThresholds, MissingTherapySetting } from "@nocturne/charts/core";
   import { getDataSourceDisplayName } from "#lib/utils/data-source-display.svelte.js";
+  import {
+    basalMayBeHidden,
+    chartSpanStateLabel,
+    noBasalScheduleLabel,
+  } from "../chart-labels.svelte";
   import { useApsPrediction } from "./aps-prediction.svelte";
   import InspectionChart from "./InspectionChart.svelte";
   import type { GlucoseUnits } from "#lib/stores/appearance-store.svelte.js";
@@ -22,6 +38,8 @@
     basalRate?: number;
     scheduledBasalRate?: number;
     basalOrigin?: BasalDeliveryOrigin;
+    /** The bolus that is the same insulin as the extended bolus in the basal. */
+    basalCountedByBolus?: { insulin: number; time: Date };
     tempBasalRate?: number | null;
     tempBasalPercent?: number | null;
     pumpMode?: string;
@@ -29,13 +47,19 @@
     profileName?: string;
     activityStates?: string[];
     iob?: number;
-    noInsulinActionTime?: boolean;
+    iobMissingSettings?: readonly MissingTherapySetting[];
     cobMissingSettings?: readonly MissingTherapySetting[];
     isStaleBasal: boolean;
     dataSource?: string;
-    glucoseData: { time: Date; sgv: number; color: string; startsRun?: boolean }[];
-    highThreshold: number;
-    lowThreshold: number;
+    glucoseData: {
+      time: Date;
+      sgv: number;
+      color: string;
+      startsRun?: boolean;
+      outsideSensorRange?: string;
+    }[];
+    /** Null while the person's are not known. */
+    thresholds: GlucoseThresholds | null;
     hasGlucoseContext: boolean;
     hasTreatmentContext: boolean;
     onClose: () => void;
@@ -49,6 +73,7 @@
     basalRate,
     scheduledBasalRate,
     basalOrigin,
+    basalCountedByBolus,
     tempBasalRate,
     tempBasalPercent,
     pumpMode,
@@ -56,13 +81,12 @@
     profileName,
     activityStates,
     iob,
-    noInsulinActionTime = false,
+    iobMissingSettings = [],
     cobMissingSettings = [],
     isStaleBasal,
     dataSource,
     glucoseData,
-    highThreshold,
-    lowThreshold,
+    thresholds,
     hasGlucoseContext,
     hasTreatmentContext,
     onClose,
@@ -70,6 +94,8 @@
     onNavigateTreatment,
     glucoseUnits,
   }: Props = $props();
+
+  const zone = getRecordZone();
 
   const sourceDisplayName = $derived(getDataSourceDisplayName(dataSource));
 
@@ -86,14 +112,18 @@
         return "Auto";
       case BasalDeliveryOrigin.Manual:
         return "Manual";
+      case BasalDeliveryOrigin.ExtendedBolus:
+        return "Extended bolus";
       case BasalDeliveryOrigin.Suspended:
         return "Suspended";
       case BasalDeliveryOrigin.Scheduled:
         return "Scheduled";
       case BasalDeliveryOrigin.Inferred:
         return "Inferred";
+      case BasalDeliveryOrigin.Unknown:
+        return noBasalScheduleLabel(basalMayBeHidden(page.data));
       default:
-        return pumpMode ?? "Unknown";
+        return pumpMode ? chartSpanStateLabel(pumpMode) : "Unknown";
     }
   });
 
@@ -104,13 +134,14 @@
       case BasalDeliveryOrigin.Suspended:
         return "destructive" as const;
       case BasalDeliveryOrigin.Manual:
+      case BasalDeliveryOrigin.ExtendedBolus:
         return "warning" as const;
       default:
         return "secondary" as const;
     }
   });
 
-  // Format sensitivity ratio as percentage deviation with semantic label
+  // A ratio above 1 means the loop needs more insulin than its settings say, so less sensitivity.
   function formatSensitivity(ratio: number | undefined | null): string | null {
     if (ratio == null) return null;
     const deviation = Math.round((ratio - 1) * 100);
@@ -118,9 +149,9 @@
     if (deviation === 0) return "0% (nominal)";
     const prefix = typedPercent(deviation, true);
     // @wc-include
-    if (deviation > 0) return `${prefix} (more sensitive)`;
+    if (deviation > 0) return `${prefix} (less sensitive)`;
     // @wc-include
-    return `${prefix} (less sensitive)`;
+    return `${prefix} (more sensitive)`;
   }
 
   // Whether we have active modifiers to show
@@ -138,9 +169,7 @@
       <Dialog.Title class="flex items-center gap-3">
         <Syringe class="h-5 w-5 text-muted-foreground" />
         {#if basalRate != null}
-          <span class="text-3xl font-bold">
-            {basalRate.toFixed(2)} U/hr
-          </span>
+          <span class="text-3xl font-bold">{basalRate.toFixed(2)} U/hr</span>
         {:else}
           <span class="text-3xl font-bold text-muted-foreground">--</span>
         {/if}
@@ -149,12 +178,9 @@
         </Badge>
       </Dialog.Title>
       <Dialog.Description>
-        {time(timestamp, { seconds: true })}
+        {time(timestamp, { seconds: true, timeZone: zone.current })}
         &mdash;
-        {timestamp.toLocaleDateString(formatLocale(), {
-          month: "short",
-          day: "numeric",
-        })}
+        {formatShortDate(timestamp, false, zone.current)}
         {#if tempBasalRate != null}
           <span class="block text-xs mt-1">
             Temp: {tempBasalRate.toFixed(2)} U/hr{tempBasalPercent != null
@@ -164,9 +190,19 @@
               &middot; Scheduled: {scheduledBasalRate.toFixed(2)} U/hr
             {/if}
           </span>
-        {:else if scheduledBasalRate != null && basalOrigin === BasalDeliveryOrigin.Algorithm}
+        {:else if
+          scheduledBasalRate != null &&
+          (basalOrigin === BasalDeliveryOrigin.Algorithm ||
+            basalOrigin === BasalDeliveryOrigin.ExtendedBolus)
+        }
+          <span class="block text-xs mt-1">Scheduled: {scheduledBasalRate.toFixed(2)} U/hr</span>
+        {/if}
+        {#if basalCountedByBolus}
           <span class="block text-xs mt-1">
-            Scheduled: {scheduledBasalRate.toFixed(2)} U/hr
+            {basalCountedByBolusText(
+              formatInsulinDisplay(basalCountedByBolus.insulin),
+              time(basalCountedByBolus.time, { timeZone: zone.current })
+            )}
           </span>
         {/if}
       </Dialog.Description>
@@ -205,23 +241,28 @@
 
           {#if snapshot.currentBg != null}
             <span class="text-muted-foreground">Current BG</span>
-            <span class="font-medium"
-              >{bgText(snapshot.currentBg, glucoseUnits)} {bgLabel(glucoseUnits)}</span
-            >
+            <span class="font-medium">
+              {loopGlucoseText(
+                snapshot.currentBg,
+                snapshot.currentBgOutsideSensorRange,
+                glucoseUnits
+              )}
+            </span>
           {/if}
 
           {#if snapshot.eventualBg != null}
             <span class="text-muted-foreground">Eventual BG</span>
-            <span class="font-medium"
-              >{bgText(snapshot.eventualBg, glucoseUnits)} {bgLabel(glucoseUnits)}</span
-            >
+            <span class="font-medium">
+              {estimated(bgText(snapshot.eventualBg, glucoseUnits), snapshot.forecastIsEstimate)}
+              {bgLabel(glucoseUnits)}
+            </span>
           {/if}
 
           {#if snapshot.targetBg != null}
             <span class="text-muted-foreground">Target BG</span>
-            <span class="font-medium"
-              >{bgText(snapshot.targetBg, glucoseUnits)} {bgLabel(glucoseUnits)}</span
-            >
+            <span class="font-medium">
+              {bgText(snapshot.targetBg, glucoseUnits)} {bgLabel(glucoseUnits)}
+            </span>
           {/if}
 
           {#if snapshot.iob != null}
@@ -230,9 +271,10 @@
               {snapshot.iob.toFixed(2)} U
               {#if snapshot.basalIob != null || snapshot.bolusIob != null}
                 <span class="text-xs text-muted-foreground">
-                  ({#if snapshot.basalIob != null}basal {snapshot.basalIob.toFixed(
-                      2
-                    )}{/if}{#if snapshot.basalIob != null && snapshot.bolusIob != null},
+                  ({#if snapshot.basalIob != null}basal {snapshot.basalIob.toFixed(2)}{/if}{#if
+                    snapshot.basalIob != null && snapshot.bolusIob != null
+                  }
+                    ,
                   {/if}{#if snapshot.bolusIob != null}bolus {snapshot.bolusIob.toFixed(2)}{/if})
                 </span>
               {/if}
@@ -256,10 +298,10 @@
         <span class="text-muted-foreground">IOB</span>
         <span class="font-medium">{iob.toFixed(2)} U</span>
       </div>
-    {:else if noInsulinActionTime}
+    {:else if iobMissingSettings.length > 0}
       <div class="grid grid-cols-2 gap-x-4 gap-y-2 text-sm py-3">
         <span class="text-muted-foreground">IOB</span>
-        <span class="font-medium">No insulin action time</span>
+        <span class="font-medium">{missingSettingLabels(iobMissingSettings)}</span>
       </div>
     {/if}
 
@@ -277,8 +319,7 @@
       {glucoseData}
       centerTime={timestamp}
       predictionData={aps.predictionData}
-      {highThreshold}
-      {lowThreshold}
+      {thresholds}
       beforeMs={30 * 60 * 1000}
       afterMs={30 * 60 * 1000}
     />
@@ -293,7 +334,9 @@
           {#if overrideState}
             <div class="flex items-center gap-2">
               <Activity class="h-3.5 w-3.5 text-muted-foreground" />
-              <span>Override: <span class="font-medium">{overrideState}</span></span>
+              <span>
+                Override: <span class="font-medium">{chartSpanStateLabel(overrideState)}</span>
+              </span>
             </div>
           {/if}
 
@@ -308,7 +351,8 @@
             <div class="flex items-center gap-2">
               <Syringe class="h-3.5 w-3.5 text-muted-foreground" />
               <span>
-                Temp basal: <span class="font-medium">
+                Temp basal:
+                <span class="font-medium">
                   {tempBasalRate.toFixed(2)} U/hr{tempBasalPercent != null
                     ? ` (${typedPercent(tempBasalPercent)})`
                     : ""}
@@ -321,7 +365,7 @@
             {#each activityStates as activity, i (i)}
               <div class="flex items-center gap-2">
                 <Activity class="h-3.5 w-3.5 text-muted-foreground" />
-                <span class="font-medium">{activity}</span>
+                <span class="font-medium">{chartSpanStateLabel(activity)}</span>
               </div>
             {/each}
           {/if}

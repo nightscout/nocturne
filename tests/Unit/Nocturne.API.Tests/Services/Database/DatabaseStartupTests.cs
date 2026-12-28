@@ -40,9 +40,9 @@ public class DatabaseStartupTests
                 Calls.Add("reconcile");
                 return Task.FromResult(UnfinishedReconcile);
             },
-            MarkInterruptedJobs: _ =>
+            MarkInterruptedJobs: (mode, _) =>
             {
-                Calls.Add("mark-interrupted");
+                Calls.Add($"mark-interrupted-{mode}");
                 return Task.CompletedTask;
             },
             ProtectKeyRing: _ =>
@@ -58,6 +58,11 @@ public class DatabaseStartupTests
             SyncConfigProviders: _ =>
             {
                 Calls.Add("oidc");
+                return Task.CompletedTask;
+            },
+            CheckProviderSecrets: _ =>
+            {
+                Calls.Add("oidc-secrets");
                 return Task.CompletedTask;
             },
             RunDataPasses: _ =>
@@ -77,7 +82,7 @@ public class DatabaseStartupTests
 
         await StartAsync(recorder, StartupMigrations.Apply);
 
-        recorder.Calls.Should().Equal("migrate", "reconcile", "mark-interrupted", "key-ring", "validate", "oidc", "passes");
+        recorder.Calls.Should().Equal("migrate", "reconcile", "mark-interrupted-Apply", "key-ring", "validate", "oidc", "oidc-secrets", "passes");
     }
 
     [Fact]
@@ -91,13 +96,13 @@ public class DatabaseStartupTests
     }
 
     [Fact]
-    public async Task A_Verify_start_runs_every_idempotent_step_but_the_migrations_and_leaves_other_processes_jobs_alone()
+    public async Task A_Verify_start_runs_every_idempotent_step_but_the_migrations_and_marks_orphans_as_Verify_does()
     {
         var recorder = new Recorder();
 
         await StartAsync(recorder, StartupMigrations.Verify);
 
-        recorder.Calls.Should().Equal("verify", "reconcile", "key-ring", "validate", "oidc", "passes");
+        recorder.Calls.Should().Equal("verify", "reconcile", "mark-interrupted-Verify", "key-ring", "validate", "oidc", "oidc-secrets", "passes");
     }
 
     [Fact]

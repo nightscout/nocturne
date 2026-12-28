@@ -4,6 +4,8 @@ import {
   extractTenantSlug,
   getEffectiveHost,
   isShareHost,
+  setupSlugToPrepend,
+  withSetupSlug,
 } from "./request-host";
 
 describe("isShareHost", () => {
@@ -90,12 +92,7 @@ describe("extractTenantSlug", () => {
   });
 });
 
-describe("getEffectiveHost", () => {
-  /** A request as it reaches the app behind the gateway, on `host`. */
-  function requestOn(host: string): Request {
-    return new Request("http://internal/", { headers: { "x-forwarded-host": host } });
-  }
-
+describe("setupSlugToPrepend", () => {
   /** A browser presenting the setup cookie left by whoever last ran the wizard here. */
   const setupCookie = {
     get: (name: string) => (name === SETUP_TENANT_COOKIE ? "acme" : undefined),
@@ -103,24 +100,58 @@ describe("getEffectiveHost", () => {
 
   const noCookies = { get: () => undefined };
 
-  it("prepends the setup tenant slug on the apex, so the API resolves that tenant", () => {
-    expect(getEffectiveHost(requestOn("nocturne.run"), setupCookie)).toBe("acme.nocturne.run");
+  it("names the setup tenant on a host that does not start with it", () => {
+    expect(setupSlugToPrepend("nocturne.run", setupCookie)).toBe("acme");
+  });
+
+  it("names nothing without the setup cookie", () => {
+    expect(setupSlugToPrepend("nocturne.run", noCookies)).toBeNull();
+  });
+
+  it("names nothing on the setup tenant's own host", () => {
+    expect(setupSlugToPrepend("acme.nocturne.run", setupCookie)).toBeNull();
+  });
+
+  it("still names the setup tenant on a host that only shares its first letters", () => {
+    expect(setupSlugToPrepend("acmeco.nocturne.run", setupCookie)).toBe("acme");
+  });
+
+  it("names nothing without a host", () => {
+    expect(setupSlugToPrepend(null, setupCookie)).toBeNull();
   });
 
   it("leaves a share host alone, whatever the browser carries", () => {
-    const share = "k7m2q9x4r3wt.share.nocturne.run";
-    expect(getEffectiveHost(requestOn(share), setupCookie)).toBe(share);
-    expect(getEffectiveHost(requestOn(share), noCookies)).toBe(share);
+    expect(setupSlugToPrepend("k7m2q9x4r3wt.share.nocturne.run", setupCookie)).toBeNull();
   });
 
   it("leaves the wrapped host alone, so the API sees the exact host it serves links on", () => {
     vi.stubEnv("BASE_DOMAIN", "nocturne.run");
     try {
-      expect(getEffectiveHost(requestOn("wrapped.nocturne.run"), setupCookie)).toBe(
-        "wrapped.nocturne.run"
-      );
+      expect(setupSlugToPrepend("wrapped.nocturne.run", setupCookie)).toBeNull();
     } finally {
       vi.unstubAllEnvs();
     }
+  });
+});
+
+describe("withSetupSlug", () => {
+  it("keeps the apex of a single-site install, which already resolves the setup tenant", () => {
+    expect(withSetupSlug("nocturne.run", "acme", "acme")).toBe("nocturne.run");
+  });
+
+  it("names the setup tenant's host on an apex that resolves no tenant (multi-site)", () => {
+    expect(withSetupSlug("nocturne.run", "acme", null)).toBe("acme.nocturne.run");
+    expect(withSetupSlug("nocturne.run", "acme", undefined)).toBe("acme.nocturne.run");
+  });
+
+  it("names the setup tenant's host on an apex that resolves another tenant", () => {
+    expect(withSetupSlug("nocturne.run", "acme", "other")).toBe("acme.nocturne.run");
+  });
+});
+
+describe("getEffectiveHost", () => {
+  it("is the host the hooks resolved for the request", () => {
+    expect(getEffectiveHost({ effectiveHost: "acme.nocturne.run" })).toBe("acme.nocturne.run");
+    expect(getEffectiveHost({ effectiveHost: null })).toBeNull();
   });
 });

@@ -100,9 +100,7 @@
                   {#if item.acknowledgedAt}
                     {formatDate(item.acknowledgedAt)}
                     {#if item.acknowledgedBy}
-                      <span class="text-xs ml-1">
-                        by {item.acknowledgedBy}
-                      </span>
+                      <span class="text-xs ml-1">by {item.acknowledgedBy}</span>
                     {/if}
                   {:else}
                     <span class="text-muted-foreground/50">-</span>
@@ -118,8 +116,7 @@
       {#if (history.totalPages ?? 1) > 1}
         <div class="flex items-center justify-between mt-4 pt-4 border-t">
           <p class="text-sm text-muted-foreground">
-            Page {history.page ?? 1} of {history.totalPages ?? 1}
-            ({history.totalCount ?? 0} total)
+            Page {history.page ?? 1} of {history.totalPages ?? 1} ({history.totalCount ?? 0} total)
           </p>
           <div class="flex gap-2">
             <Button

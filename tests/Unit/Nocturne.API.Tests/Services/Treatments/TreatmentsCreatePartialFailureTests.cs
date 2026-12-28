@@ -38,11 +38,11 @@ public class TreatmentsCreatePartialFailureTests
     public TreatmentsCreatePartialFailureTests()
     {
         var store = new TreatmentReadService(
-            Mock.Of<IV4ToLegacyProjectionService>(),
+            new Mock<IV4ToLegacyProjectionService>().AnswersNoDuplicateGroups().Object,
             _decomposer.Object,
             TestLegacyRepositories.Of(),
             Mock.Of<IStateSpanService>(),
-            new NeverSentUpstream(),
+            new NothingSentRecords(),
             NullLogger<TreatmentReadService>.Instance);
 
         var service = new TreatmentService(

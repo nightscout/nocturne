@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.API.Services.V4;
+using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.Sleep;
 using Nocturne.Core.Contracts.V4;
@@ -35,8 +36,8 @@ public class ActivityDecomposerTombstoneTests : IDisposable
         _otherTenantContext.TenantId = OtherTenantId;
     }
 
-    private static ActivityDecomposer DecomposerFor(NocturneDbContext context) => new(
-        new ActivityRecordRepository(context.AsFactory(), TimeProvider.System), Mock.Of<IStateSpanRepository>(), Mock.Of<ISleepService>(), TimeProvider.System, NullLogger<ActivityDecomposer>.Instance);
+    private static ActivityDecomposer DecomposerFor(NocturneDbContext context) =>
+        ActivityDecomposerDoubles.Build(new ActivityRecordRepository(context.AsFactory(), TimeProvider.System));
 
     public void Dispose()
     {

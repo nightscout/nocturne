@@ -1,6 +1,7 @@
 import type { InAppNotificationDto } from "@nocturne/api-client";
 import { createSystemNotification } from "#lib/audio/alarm-sounds.js";
-import { resolveNotificationLabel } from "#lib/utils/notification-labels.js";
+import { chartFormat } from "#lib/utils/formatting.js";
+import { notificationSubtitle, notificationTitle } from "#lib/utils/notification-labels.svelte.js";
 import { WebSocketClient } from "#lib/websocket/websocket-client.svelte.js";
 import { BROWSER_SOCKET_TIMING } from "#lib/websocket/socket-options.js";
 
@@ -10,14 +11,19 @@ const shown = new Map<string, Notification>();
 /**
  * Raises a newly created notification the server marks `raisedOnDevice` as a system notification:
  * the "this device" delivery of an alert. Called for a create only, so an alert marked read or
- * updated elsewhere is not raised again.
+ * updated elsewhere is not raised again. `granted` is the reader's scopes, as
+ * `notificationSubtitle` takes them.
  */
-export function raiseAlertNotification(notification: InAppNotificationDto): void {
+export function raiseAlertNotification(
+  notification: InAppNotificationDto,
+  granted?: readonly string[]
+): void {
   const id = notification.id;
   if (!notification.raisedOnDevice || !id || shown.has(id)) return;
+  const format = chartFormat();
   const raised = createSystemNotification(
-    notification.title ?? "",
-    resolveNotificationLabel(notification.subtitle),
+    notificationTitle(notification, format),
+    notificationSubtitle(notification, format, granted),
     `alert-${id}`,
     false
   );
@@ -36,12 +42,14 @@ export function closeAlertNotification(notification: InAppNotificationDto): void
  * realtime store does this everywhere else, so a test alert reaches the page the way a real one
  * reaches the app. Returns the function that stops listening.
  */
-export function listenForAlertNotifications(): () => void {
+export function listenForAlertNotifications(
+  granted: () => readonly string[] | undefined
+): () => void {
   const client = new WebSocketClient({
     url: window.location.origin,
     ...BROWSER_SOCKET_TIMING,
   });
-  client.on("notificationCreated", raiseAlertNotification);
+  client.on("notificationCreated", (created) => raiseAlertNotification(created, granted()));
   client.on("notificationArchived", closeAlertNotification);
   client.connect();
   return () => client.destroy();

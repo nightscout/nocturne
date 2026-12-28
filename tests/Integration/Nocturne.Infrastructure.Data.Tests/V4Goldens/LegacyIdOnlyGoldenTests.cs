@@ -107,7 +107,7 @@ public class LegacyIdOnlyGoldenTests
     }
 
     [Fact]
-    public async Task UploaderSnapshot_LatestWithUploaderBlock_SkipsLegacyOnlyAndOldRows()
+    public async Task UploaderSnapshot_LatestWithUploader_CountsAFlatBatteryAndSkipsOldRowsAndRowsWithNeither()
     {
         var tenant = Guid.NewGuid();
         using var scope = await _fx.BeginTenantScopeAsync(tenant);
@@ -118,13 +118,14 @@ public class LegacyIdOnlyGoldenTests
             new UploaderSnapshot { Timestamp = T0.AddMinutes(-2), DataSource = "x", LegacyId = "u-keyed", Battery = 60 },
             new UploaderSnapshot { Timestamp = T0.AddMinutes(-3), DataSource = "x", LegacyId = "u-older-keyed", Battery = 70 },
             new UploaderSnapshot { Timestamp = T0, DataSource = "x", LegacyId = "u-legacy", Battery = 90, HasUploaderBlock = false },
+            new UploaderSnapshot { Timestamp = T0.AddSeconds(30), DataSource = "x", LegacyId = "u-neither", IsCharging = true, HasUploaderBlock = false },
         }, WriteOrigin.Live, CancellationToken.None);
 
-        var newest = await repo.GetLatestWithUploaderBlockAsync(T0.AddMinutes(-5), CancellationToken.None);
-        var none = await repo.GetLatestWithUploaderBlockAsync(T0.AddMinutes(1), CancellationToken.None);
+        var newest = await repo.GetLatestWithUploaderAsync(T0.AddMinutes(-5), CancellationToken.None);
+        var none = await repo.GetLatestWithUploaderAsync(T0.AddMinutes(1), CancellationToken.None);
 
         newest.Should().NotBeNull();
-        newest!.Battery.Should().Be(60);
+        newest!.Battery.Should().Be(90);
         none.Should().BeNull();
     }
 

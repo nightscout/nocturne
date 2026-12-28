@@ -52,6 +52,10 @@ public class AlertRepeatCheckTests
                 It.IsAny<RepeatCandidate>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(),
                 It.IsAny<CancellationToken>()))
             .ReturnsAsync(QuietEnd.EndedHoldingOpening);
+        StoredRule();
+    }
+
+    private void StoredRule(bool enabled = true, AlertRuleUnreadableValues unreadable = AlertRuleUnreadableValues.None) =>
         _repository
             .Setup(r => r.GetRuleAsync(Rule, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new AlertRuleRecord(
@@ -59,8 +63,7 @@ public class AlertRepeatCheckTests
                     Rule, Tenant, "Low", AlertConditionType.Threshold,
                     """{"schema_version":2,"operator":"<","value":70}""",
                     AlertRuleSeverity.Warning, "{}", 0, AutoResolveEnabled: false, AutoResolveParams: null),
-                null, true, null, null, []));
-    }
+                null, enabled, null, null, [], unreadable));
 
     private AlertRepeatCheck Check() => new(
         _repository.Object,
@@ -129,20 +132,20 @@ public class AlertRepeatCheckTests
     }
 
     [NativeTheory]
-    [InlineData(null, 61)]
-    [InlineData(SensorGlucoseQuality.Invalid, null)]
-    public async Task A_repeat_carries_the_reading_only_when_it_has_a_usable_value(
-        SensorGlucoseQuality? quality, int? sent)
+    [InlineData(null, 61, -10)]
+    [InlineData(SensorGlucoseQuality.Invalid, null, 0)]
+    public async Task A_repeat_carries_the_reading_and_its_time_only_when_it_has_a_usable_value(
+        SensorGlucoseQuality? quality, int? sent, int timedAtMinutes)
     {
         _canonical
             .Setup(c => c.GetLatestAsync(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new SensorGlucose { Timestamp = Now.AddMinutes(-2), Mgdl = 61, Quality = quality });
+            .ReturnsAsync(new SensorGlucose { Timestamp = Now.AddMinutes(-10), Mgdl = 61, Quality = quality });
         var alert = Candidate(renotifyFrom: Now.AddMinutes(-15));
 
         await Check().CheckAsync(CancellationToken.None);
 
         _delivery.Verify(d => d.RenotifyAsync(alert.InstanceId, It.IsAny<IReadOnlyList<AlertRuleChannelSnapshot>>(),
-            It.Is<AlertPayload>(p => p.GlucoseValue == sent), It.IsAny<CancellationToken>()), Times.Once);
+            It.Is<AlertPayload>(p => p.GlucoseValue == sent && p.ReadingTimestamp == Now.AddMinutes(timedAtMinutes)), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [NativeFact]
@@ -205,6 +208,38 @@ public class AlertRepeatCheckTests
 
         VerifyNotRecorded();
         VerifyNoSend();
+    }
+
+    /// <summary>A rule this build cannot read has a stand-in severity, so its repeat would be sent as a guess.</summary>
+    [NativeTheory]
+    [InlineData(false, AlertRuleUnreadableValues.None)]
+    [InlineData(true, AlertRuleUnreadableValues.Severity)]
+    public async Task An_alert_of_a_rule_that_is_off_or_unreadable_is_not_repeated(
+        bool enabled, AlertRuleUnreadableValues unreadable)
+    {
+        Candidate(renotifyFrom: Now.AddMinutes(-15));
+        StoredRule(enabled, unreadable);
+
+        await Check().CheckAsync(CancellationToken.None);
+
+        VerifyNotRecorded();
+        VerifyNoSend();
+    }
+
+    [NativeFact]
+    public async Task A_rule_deleted_since_its_alert_was_read_does_not_stop_the_repeats_of_the_others()
+    {
+        var gone = Candidate(renotifyFrom: Now.AddMinutes(-15), rule: Guid.NewGuid());
+        var sound = Candidate(renotifyFrom: Now.AddMinutes(-15));
+        _repository
+            .Setup(r => r.GetRepeatCandidatesAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync([gone, sound]);
+
+        await Check().CheckAsync(CancellationToken.None);
+
+        _delivery.Verify(d => d.RenotifyAsync(sound.InstanceId, It.IsAny<IReadOnlyList<AlertRuleChannelSnapshot>>(),
+            It.IsAny<AlertPayload>(), It.IsAny<CancellationToken>()), Times.Once);
+        _delivery.VerifyNoOtherCalls();
     }
 
     [NativeFact]

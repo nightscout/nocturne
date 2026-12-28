@@ -31,8 +31,10 @@ internal static class LoopAnalysisDatasetRun
         CancellationToken ct) =>
         ResolveAsync(request.Services, request.From, request.To, request.GrantedScopes, request.HistoryClamped, parameters, comparison, ct, request.Now);
 
-    /// <summary>The request for the local days <paramref name="from"/> to <paramref name="to"/> touch, for a caller outside a report panel.</summary>
-    /// <param name="asOf">The instant <paramref name="from"/> and <paramref name="to"/> were resolved against.</param>
+    /// <summary>
+    /// The request for the local days <paramref name="from"/> to <paramref name="to"/> touch, for a caller outside a report
+    /// panel. <paramref name="asOf"/> is the instant the two were resolved against; null for the clock's now.
+    /// </summary>
     public static async Task<LoopAnalysisRequest> ResolveAsync(
         IServiceProvider services,
         DateTimeOffset from,

@@ -1,7 +1,7 @@
-using System.Globalization;
 using System.Text.Json;
 using FluentAssertions;
 using Nocturne.Core.Models;
+using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 
 namespace Nocturne.Core.Models.Tests;
@@ -207,16 +207,8 @@ public class KeptFieldTests
     [Fact]
     public void LenientString_writes_a_number_with_the_invariant_culture()
     {
-        var current = CultureInfo.CurrentCulture;
-        CultureInfo.CurrentCulture = new CultureInfo("de-DE");
-        try
-        {
-            KeptField.LenientString(2.5).Should().Be("2.5");
-        }
-        finally
-        {
-            CultureInfo.CurrentCulture = current;
-        }
+        using var _ = new CultureScope("de-DE");
+        KeptField.LenientString(2.5).Should().Be("2.5");
     }
 
     [Theory]
@@ -261,4 +253,25 @@ public class KeptFieldTests
         KeptField.Value(Held(3), Key).Should().Be(3);
         KeptField.Value(Held(Json("\"x\"")), Key).Should().BeOfType<JsonElement>();
     }
+
+    public static TheoryData<object?, long> WholeNumbers => new()
+    {
+        { 7L, 7 },
+        { 7, 7 },
+        { 7.9, 7 },
+        { "7", 7 },
+        { "7.5", 0 },
+        { true, 0 },
+        { null, 0 },
+        { Json("7"), 7 },
+        { Json("7.9"), 7 },
+        { Json("\"7\""), 7 },
+        { Json("\"x\""), 0 },
+        { Json("true"), 0 },
+    };
+
+    [Theory]
+    [MemberData(nameof(WholeNumbers))]
+    public void LenientLong_reads_a_number_of_any_kind_and_text_that_spells_a_whole_one(object? value, long expected) =>
+        KeptField.LenientLong(value).Should().Be(expected);
 }

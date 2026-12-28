@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using Nocturne.Core.Clinical.Treatments;
+using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.API.Services.Caching;
@@ -45,6 +46,7 @@ internal sealed class IobCobComputeStage(
     ITherapyTimelineResolver therapyTimelineResolver,
     IBasalSegmentService basalSegments,
     ITenantCache cache,
+    ICategoryReadContext readContext,
     ILogger<IobCobComputeStage> logger
 ) : IChartDataStage
 {
@@ -61,10 +63,10 @@ internal sealed class IobCobComputeStage(
 
         var window = context.SeriesWindow;
         var timeline = await therapyTimelineResolver.BuildAsync(window.TherapyStart, window.TimelineEnd, ct: cancellationToken);
-        var schedule = await basalSegments.GetSegmentsAsync(window.TherapyStart, window.TimelineEnd, cancellationToken)
+        var schedule = await basalSegments.GetSegmentsAsync(window.TherapyStart, window.ScheduleEnd, cancellationToken)
             .ToListAsync(cancellationToken);
 
-        var (iobSeries, cobSeries, minIob, maxIob, maxCob, cobMissingSettings) = BuildIobCobSeries(
+        var (iobSeries, cobSeries, minIob, maxIob, maxCob, cobMissingSettings, iobMissingSettings) = BuildIobCobSeries(
             bolusList, carbIntakeList, startTime, endTime, context.NowMills, intervalMinutes,
             tempBasalList, context.Suspensions, timeline, schedule, context.Overrides, context.ApsSnapshotList, context.PumpIobPointList, cancellationToken
         );
@@ -74,6 +76,7 @@ internal sealed class IobCobComputeStage(
             startTime,
             endTime,
             context.Overrides,
+            readContext.HistoryVisibleFrom(context.NowMills),
             cancellationToken
         );
 
@@ -85,6 +88,7 @@ internal sealed class IobCobComputeStage(
             MaxIob = maxIob,
             MaxCob = maxCob,
             CobMissingSettings = cobMissingSettings,
+            IobMissingSettings = iobMissingSettings,
             BasalSeries = basalSeries,
             MaxBasalRate = BasalAxis.MaxRate(basalSeries),
         };
@@ -96,7 +100,8 @@ internal sealed class IobCobComputeStage(
         double minIob,
         double maxIob,
         double maxCob,
-        IReadOnlyList<MissingTherapySetting>? cobMissingSettings
+        IReadOnlyList<MissingTherapySetting>? cobMissingSettings,
+        IReadOnlyList<MissingTherapySetting>? iobMissingSettings
     ) BuildIobCobSeries(
         List<Bolus> boluses,
         List<CarbIntake> carbIntakes,
@@ -126,7 +131,8 @@ internal sealed class IobCobComputeStage(
                     double minIob,
                     double maxIob,
                     double maxCob,
-                    IReadOnlyList<MissingTherapySetting>? cobMissingSettings
+                    IReadOnlyList<MissingTherapySetting>? cobMissingSettings,
+                    IReadOnlyList<MissingTherapySetting>? iobMissingSettings
                 ) cached
             )
         )
@@ -145,7 +151,8 @@ internal sealed class IobCobComputeStage(
             iobCalculator, cobCalculator, boluses, carbIntakes, tempBasals, suspensions, timeline,
             new ScheduledBasal(schedule, overrides),
             DeviceReadings.Of(apsSnapshots, pumpIobPoints),
-            startTime, endTime, nowMills, intervalMinutes * 60 * 1000L, ct: ct);
+            startTime, endTime, nowMills, intervalMinutes * 60 * 1000L, ct,
+            readContext.HistoryVisibleFrom(nowMills));
 
         var iobSeries = new List<TimeSeriesPoint>(ticks.Count);
         var cobSeries = new List<TimeSeriesPoint>(ticks.Count);
@@ -155,7 +162,12 @@ internal sealed class IobCobComputeStage(
         var missing = new SortedSet<MissingTherapySetting>();
         foreach (var tick in ticks)
         {
-            iobSeries.Add(new TimeSeriesPoint { Timestamp = tick.Mills, Value = tick.Iob });
+            iobSeries.Add(new TimeSeriesPoint
+            {
+                Timestamp = tick.Mills,
+                Value = tick.Iob,
+                ExtendedBolusCountedWhole = tick.ExtendedBolusCountedWhole,
+            });
             cobSeries.Add(new TimeSeriesPoint { Timestamp = tick.Mills, Value = tick.Cob });
             missing.UnionWith(tick.CobMissingSettings ?? []);
             if (tick.Iob > maxIob)
@@ -167,7 +179,9 @@ internal sealed class IobCobComputeStage(
         }
 
         IReadOnlyList<MissingTherapySetting>? cobMissingSettings = missing.Count > 0 ? [.. missing] : null;
-        var result = (iobSeries, cobSeries, minIob, maxIob, maxCob, cobMissingSettings);
+        IReadOnlyList<MissingTherapySetting>? iobMissingSettings =
+            ticks.Any(tick => tick is { Iob: null, IobNeedsHiddenHistory: false }) ? [MissingTherapySetting.InsulinActionTime] : null;
+        var result = (iobSeries, cobSeries, minIob, maxIob, maxCob, cobMissingSettings, iobMissingSettings);
         cache.SetLocal(cacheKey, result, IobCobCacheExpiration);
 
         return result;
@@ -212,7 +226,9 @@ internal sealed class IobCobComputeStage(
         var sb = new StringBuilder();
         foreach (var b in boluses.Where(b => b.Insulin > 0))
         {
-            sb.Append(b.Mills).Append(':').Append(b.Insulin).Append(':');
+            sb.Append(b.Mills).Append(':').Append(b.Insulin).Append(':')
+                .Append(BolusDelivery.Of(b)).Append(':')
+                .Append(BolusDelivery.LatestEnd(b)).Append(':');
             AppendInsulinContext(sb, b.InsulinContext);
             sb.Append('|');
         }
@@ -230,13 +246,15 @@ internal sealed class IobCobComputeStage(
             {
                 sb.Append(tb.StartMills)
                     .Append(':')
-                    .Append(tb.Rate?.ToString() ?? "~")
+                    .Append(tb.DeliveredRate()?.ToString() ?? "~")
                     .Append(':')
                     .Append(tb.EndMills?.ToString() ?? "~")
                     .Append(':')
                     .Append(tb.Origin)
                     .Append(':')
                     .Append(tb.ScheduledRate?.ToString() ?? "~")
+                    .Append(':')
+                    .Append(tb.ExtendedBolusRate?.ToString() ?? "~")
                     .Append(':');
                 AppendInsulinContext(sb, tb.InsulinContext);
                 sb.Append(':')

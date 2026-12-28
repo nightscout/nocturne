@@ -36,12 +36,12 @@ public class AlertSurfaceWriteScopeTests
 
     /// <summary>
     /// The scopes the desktop Companion's OAuth grant holds (<c>DEFAULT_SCOPES</c> in
-    /// <c>src/Web/packages/desktop/src-tauri/src/auth.rs</c>). No alert scope: the companion is a
-    /// read-scoped poller that additionally registers as an actuation target.
+    /// <c>src/Web/packages/desktop/src-tauri/src/auth.rs</c>). Its one alert scope only reads: the
+    /// companion is a read-scoped poller that additionally registers as an actuation target.
     /// </summary>
     private static readonly string[] CompanionGrantScopes =
     [
-        Scope.GlucoseRead, Scope.TherapyRead, Scope.DevicesRead,
+        Scope.GlucoseRead, Scope.TherapyRead, Scope.DevicesRead, Scope.AlertsRead,
         Scope.DeviceNotify, Scope.DeviceActuate,
     ];
 
@@ -318,7 +318,7 @@ public class AlertSurfaceWriteScopeTests
     {
         // Even a tenant OWNER's companion token resolves without alerts.readwrite: an OAuth access
         // token is a scoped credential, so membership is intersected with the grant rather than
-        // replacing it, and the grant never asked for an alert scope.
+        // replacing it, and the grant never asked for a write scope.
         var companionScopes = MemberScopeResolver.Resolve(
             new HashSet<string>(RoleSeeds.Permissions[RoleSeeds.Owner]),
             AuthType.OAuthAccessToken,

@@ -64,15 +64,15 @@ afterEach(() => {
 
 describe("the Goals widget", () => {
   it("shows the first goal in force, and counts only goals in force", async () => {
-    render(GoalsWidget);
-    await expect.element(slide()).toHaveTextContent("Time in consensus range");
-    await expect.element(position()).toHaveTextContent("1 of 3");
-    await expect.element(slide()).toHaveTextContent("At least 60%, last 14 days");
+    await render(GoalsWidget);
+    await expect.element(slide()).toMatchTextContent("Time in consensus range");
+    await expect.element(position()).toMatchTextContent("1 of 3");
+    await expect.element(slide()).toMatchTextContent("At least 60%, last 14 days");
     expect(page.getByTestId("goals-widget-dots").getByRole("button").all()).toHaveLength(3);
   });
 
   it("opens the shown goal on the Goals page", async () => {
-    render(GoalsWidget);
+    await render(GoalsWidget);
     await expect
       .element(page.getByTestId("goals-widget-link"))
       .toHaveAttribute("href", `/goals?goal=${TIR}`);
@@ -83,25 +83,25 @@ describe("the Goals widget", () => {
   });
 
   it("moves with the arrows, round from the last goal to the first and back", async () => {
-    render(GoalsWidget);
+    await render(GoalsWidget);
     const next = page.getByRole("button", { name: "Next goal" });
     const previous = page.getByRole("button", { name: "Previous goal" });
 
     await next.click();
-    await expect.element(slide()).toHaveTextContent("Time below consensus range");
+    await expect.element(slide()).toMatchTextContent("Time below consensus range");
     await next.click();
-    await expect.element(slide()).toHaveTextContent("CV");
+    await expect.element(slide()).toMatchTextContent("CV");
     await next.click();
-    await expect.element(position()).toHaveTextContent("1 of 3");
+    await expect.element(position()).toMatchTextContent("1 of 3");
     await previous.click();
-    await expect.element(position()).toHaveTextContent("3 of 3");
+    await expect.element(position()).toMatchTextContent("3 of 3");
   });
 
   it("shows the goal of the dot the reader picks, and marks that dot as current", async () => {
-    render(GoalsWidget);
+    await render(GoalsWidget);
     const dot = page.getByRole("button", { name: "Show goal 3: CV" });
     await dot.click();
-    await expect.element(slide()).toHaveTextContent("CV");
+    await expect.element(slide()).toMatchTextContent("CV");
     await expect.element(dot).toHaveAttribute("aria-current", "true");
     await expect
       .element(page.getByRole("button", { name: /^Show goal 1:/ }))
@@ -109,39 +109,39 @@ describe("the Goals widget", () => {
   });
 
   it("moves with the arrow keys", async () => {
-    render(GoalsWidget);
+    await render(GoalsWidget);
     await page
       .getByRole("button", { name: "Show goal 1: Time in consensus range, 70–180 mg/dL" })
       .click();
     await userEvent.keyboard("{ArrowRight}");
-    await expect.element(position()).toHaveTextContent("2 of 3");
+    await expect.element(position()).toMatchTextContent("2 of 3");
     await userEvent.keyboard("{ArrowLeft}{ArrowLeft}");
-    await expect.element(position()).toHaveTextContent("3 of 3");
+    await expect.element(position()).toMatchTextContent("3 of 3");
   });
 
   it("never moves on its own", async () => {
     vi.useFakeTimers();
-    render(GoalsWidget);
-    await expect.element(position()).toHaveTextContent("1 of 3");
+    await render(GoalsWidget);
+    await expect.element(position()).toMatchTextContent("1 of 3");
     await vi.advanceTimersByTimeAsync(60_000);
     vi.useRealTimers();
-    await expect.element(position()).toHaveTextContent("1 of 3");
-    await expect.element(slide()).toHaveTextContent("Time in consensus range");
+    await expect.element(position()).toMatchTextContent("1 of 3");
+    await expect.element(slide()).toMatchTextContent("Time in consensus range");
   });
 
   it("shows no arrows or dots for a single goal", async () => {
     goals.data = makeGoals([makeGoal({ id: TIR })]);
-    render(GoalsWidget);
-    await expect.element(slide()).toHaveTextContent("Time in consensus range");
+    await render(GoalsWidget);
+    await expect.element(slide()).toMatchTextContent("Time in consensus range");
     expect(page.getByRole("button", { name: "Next goal" }).query()).toBeNull();
     expect(page.getByTestId("goals-widget-dots").query()).toBeNull();
   });
 
   it("offers to add a goal when none is in force", async () => {
     goals.data = makeGoals([makeGoal({ id: PROPOSED, state: GoalState.Proposed })]);
-    render(GoalsWidget);
+    await render(GoalsWidget);
     const empty = page.getByTestId("goals-widget-empty");
-    await expect.element(empty).toHaveTextContent("No goals in force.");
+    await expect.element(empty).toMatchTextContent("No goals in force.");
     await expect
       .element(empty.getByRole("link", { name: "Add a goal" }))
       .toHaveAttribute("href", "/goals");
@@ -149,14 +149,14 @@ describe("the Goals widget", () => {
 
   it("does not read goals for a reader without reports.read, or with no account", async () => {
     pageState.data = { user: { subjectId: "viewer" }, effectivePermissions: ["glucose.read"] };
-    const { unmount } = render(GoalsWidget);
+    const { unmount } = await render(GoalsWidget);
     await expect
       .element(page.getByTestId("goals-widget-unavailable"))
-      .toHaveTextContent("Goals are not available on this page.");
+      .toMatchTextContent("Goals are not available on this page.");
     unmount();
 
     pageState.data = { effectivePermissions: ["reports.read"] };
-    render(GoalsWidget);
+    await render(GoalsWidget);
     await expect.element(page.getByTestId("goals-widget-unavailable")).toBeVisible();
   });
 });

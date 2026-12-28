@@ -1,3 +1,4 @@
+using System.Net;
 using System.Collections.Concurrent;
 using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
@@ -18,8 +19,10 @@ using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Jobs;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Models.Configuration;
 using Nocturne.Core.Models.Connectors;
 using Nocturne.Infrastructure.Data.Services;
+using Nocturne.Tests.Shared.Connectors;
 using Nocturne.Tests.Shared.Infrastructure;
 using Nocturne.Tests.Shared.Logging;
 
@@ -51,7 +54,6 @@ public class ConnectorBackgroundServiceTests
     /// </summary>
     private class TestConnectorBackgroundService : ConnectorBackgroundService<TestConnectorConfig>
     {
-        private readonly SyncResult _syncResult;
         private readonly Action? _onSync;
         private readonly Action<IServiceProvider>? _onSyncScope;
         private readonly Action? _onSyncCompleted;
@@ -79,7 +81,7 @@ public class ConnectorBackgroundServiceTests
             TimeProvider? timeProvider = null)
             : base(budget ?? new ConnectorSyncBudget(), ledger ?? Mock.Of<IJobLedger>(), logger, timeProvider ?? TimeProvider.System, nudge, metrics, runGuard)
         {
-            _syncResult = syncResult;
+            Result = syncResult;
             _onSync = onSync;
             _onSyncScope = onSyncScope;
             _perTenantTimeout = perTenantTimeout;
@@ -102,6 +104,8 @@ public class ConnectorBackgroundServiceTests
                 ? base.GetAlignedSyncTimeAsync(scopeProvider, config, now, cancellationToken)
                 : Task.FromResult(_alignedSync(now));
 
+        public SyncResult Result { get; set; }
+
         /// <summary>Number of times PerformSyncAsync has been entered (across all tenants).</summary>
         public int CallCount => _callCount;
 
@@ -121,7 +125,7 @@ public class ConnectorBackgroundServiceTests
 
             cancellationToken.ThrowIfCancellationRequested();
             _onSyncCompleted?.Invoke();
-            return _syncResult;
+            return Result;
         }
 
         public new void RequestImmediateSync(Guid tenantId) => base.RequestImmediateSync(tenantId);
@@ -156,15 +160,22 @@ public class ConnectorBackgroundServiceTests
         TestConnectorConfig config,
         Action? onConfigLoad = null,
         IConnectorTokenCache? tokenCache = null,
-        Exception? configLoadFailure = null)
+        Exception? configLoadFailure = null,
+        StoredSignInHolds? holds = null,
+        IGlucosePublisher? glucose = null)
     {
         var services = new ServiceCollection();
+        if (glucose is not null)
+            services.AddSingleton(glucose);
 
         // Registered unconditionally, as production does: a harness that leaves it out would let
         // every test that does not pass one run down a path production never takes.
         services.AddSingleton(tokenCache ?? new ConnectorTokenCache(TimeProvider.System));
 
         db.AddToServices(services);
+
+        var stored = holds ?? new StoredSignInHolds();
+        services.AddScoped(_ => stored.Open());
 
         services.AddScoped<ITenantAccessor, HttpContextTenantAccessor>();
         services.AddScoped(sp => new TenantReadContext(
@@ -193,7 +204,7 @@ public class ConnectorBackgroundServiceTests
             .ReturnsAsync(new Dictionary<string, string>());
         mock.Setup(x => x.UpdateHealthStateAsync(
                 It.IsAny<string>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(),
-                It.IsAny<string?>(), It.IsAny<ConnectorSyncReason?>(), It.IsAny<DateTime?>(), It.IsAny<bool?>(),
+                It.IsAny<string?>(), It.IsAny<ConnectorSyncReason?>(), It.IsAny<ConnectorFailedRead?>(), It.IsAny<DateTime?>(), It.IsAny<bool?>(),
                 It.IsAny<CancellationToken>()))
             .Returns(Task.CompletedTask);
         return mock;
@@ -215,7 +226,7 @@ public class ConnectorBackgroundServiceTests
         mock.Verify(
             x => x.UpdateHealthStateAsync(
                 "TestConnector", It.IsAny<DateTime?>(), It.IsAny<DateTime?>(),
-                message, reason, It.IsAny<DateTime?>(), healthy, It.IsAny<CancellationToken>()),
+                message, reason, It.IsAny<ConnectorFailedRead?>(), It.IsAny<DateTime?>(), healthy, It.IsAny<CancellationToken>()),
             Times.Once,
             because);
     }
@@ -231,6 +242,7 @@ public class ConnectorBackgroundServiceTests
         mock.Verify(
             x => x.UpdateHealthStateAsync(
                 "TestConnector", null, null, message, reason,
+                It.IsAny<ConnectorFailedRead?>(),
                 It.Is<DateTime?>(at => at.HasValue && at.Value != DateTime.MinValue), false, token),
             Times.Once);
     }
@@ -330,6 +342,33 @@ public class ConnectorBackgroundServiceTests
         VerifyHealth(configServiceMock, "detail", healthy: false, reason: reason);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task FailedSync_StoresTheFailedReadUnlessTheSignInFailed(bool signInFailed)
+    {
+        var (tenant, db) = Tenant();
+        using var _ = db;
+        var configServiceMock = BuildEnabledConfigMock();
+        var tokenCache = new ConnectorTokenCache(TimeProvider.System);
+        var read = new ConnectorFailedRead(ConnectorRead.Profiles, 400);
+        var sut = FailingSync(
+            tenant,
+            new SyncResult { Success = false, Reason = ConnectorSyncReason.FetchFailed, FailedRead = read, Errors = ["detail"] },
+            onSync: () => tokenCache.SetSignInFailure(
+                "TestConnector", tenant, signInFailed ? ConnectorSyncReason.SignInUnavailable : null));
+
+        await RunAsync(sut, BuildServiceProvider(db, configServiceMock, Enabled(), tokenCache: tokenCache), tenant);
+
+        configServiceMock.Verify(
+            x => x.UpdateHealthStateAsync(
+                "TestConnector", null, null, It.IsAny<string?>(),
+                signInFailed ? ConnectorSyncReason.SignInUnavailable : ConnectorSyncReason.FetchFailed,
+                signInFailed ? null : read,
+                It.IsAny<DateTime?>(), false, It.IsAny<CancellationToken>()),
+            Times.Once);
+    }
+
     [Fact]
     public async Task FailedSync_WithNoErrors_FallsBackToMessage()
     {
@@ -360,21 +399,203 @@ public class ConnectorBackgroundServiceTests
         VerifyHealth(configServiceMock, "Sync failed", healthy: false, reason: ConnectorSyncReason.Failed);
     }
 
+    private static TestConnectorBackgroundService FailingSync(
+        Guid tenant, SyncResult? result = null, IJobLedger? ledger = null, Action? onSync = null) =>
+        new(
+            result ?? new SyncResult { Success = false, Message = "down" },
+            NullLogger.Instance,
+            onSync: onSync,
+            ledger: ledger,
+            timeProvider: new FakeTimeProvider(Start + PhaseOf(tenant)));
+
     /// <summary>
-    /// A sync that ran and reported failure is not a failed run: the tenant's health says what went
-    /// wrong and its interval stands, rather than the ledger's backoff.
+    /// A sync that ran and reported failure is not a failed run: its health says what went wrong, and
+    /// while the backoff is shorter than the interval the interval stands.
     /// </summary>
     [Fact]
-    public async Task FailedSync_ComesDueAgainAfterItsInterval()
+    public async Task FirstFailedSync_ComesDueAgainAfterItsInterval()
     {
         var (tenant, db) = Tenant();
         using var _ = db;
-        var sut = new TestConnectorBackgroundService(
-            new SyncResult { Success = false, Message = "down" }, NullLogger.Instance);
+        var sut = FailingSync(tenant);
 
         var outcome = await RunAsync(sut, BuildServiceProvider(db, BuildEnabledConfigMock(), Enabled()), tenant);
 
         DueAt(outcome).Should().Be(Start + TimeSpan.FromMinutes(5) + PhaseOf(tenant));
+    }
+
+    /// <summary>
+    /// Failures in a row back off as a thrown sync does, from the scheduler's first backoff and up to
+    /// <see cref="ConnectorBackgroundService{TConfig}.ConnectorMaxBackoff"/>.
+    /// </summary>
+    [Theory]
+    [InlineData(1, 1)]
+    [InlineData(2, 2)]
+    [InlineData(3, 4)]
+    [InlineData(4, 8)]
+    [InlineData(5, 15)]
+    [InlineData(9, 15)]
+    public async Task FailedSyncsInARow_ComeDueAfterTheSchedulersBackoff(int failures, int minutes)
+    {
+        var (tenant, db) = Tenant();
+        using var _ = db;
+        var sut = FailingSync(tenant);
+        var root = BuildServiceProvider(db, BuildEnabledConfigMock(), Enabled(1));
+
+        JobOutcome? outcome = null;
+        for (var i = 0; i < failures; i++)
+            outcome = await RunAsync(sut, root, tenant);
+
+        DueAt(outcome!).Should().Be(Start + PhaseOf(tenant) + TimeSpan.FromMinutes(minutes));
+    }
+
+    [Fact]
+    public async Task ABackoffShorterThanTheInterval_LeavesTheIntervalInCharge()
+    {
+        var (tenant, db) = Tenant();
+        using var _ = db;
+        var sut = FailingSync(tenant);
+        var root = BuildServiceProvider(db, BuildEnabledConfigMock(), Enabled(60));
+
+        JobOutcome? outcome = null;
+        for (var i = 0; i < 4; i++)
+            outcome = await RunAsync(sut, root, tenant);
+
+        DueAt(outcome!).Should().Be(Start + TimeSpan.FromHours(1) + PhaseOf(tenant));
+    }
+
+    /// <summary>
+    /// A run that saved current glucose and failed on something else keeps its pace, or the readings, and
+    /// the alerts on them, would come later because of data that has nothing to do with them. A run also
+    /// saves the last readings again after the sensor stopped, which keeps no pace.
+    /// </summary>
+    [Theory]
+    [InlineData(1, 15, ConnectorSyncReason.FetchFailed, 1)]
+    [InlineData(1, 16, ConnectorSyncReason.FetchFailed, 8)]
+    [InlineData(1, null, ConnectorSyncReason.FetchFailed, 8)]
+    [InlineData(0, 5, ConnectorSyncReason.FetchFailed, 8)]
+    [InlineData(1, 5, ConnectorSyncReason.RateLimited, 8)]
+    public async Task FailedSyncsThatSavedCurrentGlucose_ComeDueAfterTheInterval(
+        int glucose, int? newestMinutesAgo, ConnectorSyncReason reason, int minutes)
+    {
+        var (tenant, db) = Tenant();
+        using var _ = db;
+        var sut = FailingSync(tenant, new SyncResult
+        {
+            Success = false,
+            Reason = reason,
+            ItemsSynced = { [SyncDataType.Glucose] = glucose, [SyncDataType.Boluses] = 3 },
+        });
+        var publisher = new Mock<IGlucosePublisher>();
+        publisher.Setup(p => p.GetLatestSensorGlucoseTimestampAsync(
+                It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(newestMinutesAgo is { } ago ? (Start + PhaseOf(tenant)).UtcDateTime.AddMinutes(-ago) : null);
+        var root = BuildServiceProvider(db, BuildEnabledConfigMock(), Enabled(1), glucose: publisher.Object);
+
+        JobOutcome? outcome = null;
+        for (var i = 0; i < 4; i++)
+            outcome = await RunAsync(sut, root, tenant);
+
+        DueAt(outcome!).Should().Be(Start + PhaseOf(tenant) + TimeSpan.FromMinutes(minutes));
+    }
+
+    [Fact]
+    public async Task AFailedSignIn_CountsAsAFailureInARow()
+    {
+        var (tenant, db) = Tenant();
+        using var _ = db;
+        var tokenCache = new ConnectorTokenCache(TimeProvider.System);
+        var sut = FailingSync(
+            tenant, new SyncResult { Success = true },
+            onSync: () => tokenCache.SetSignInFailure("TestConnector", tenant, ConnectorSyncReason.SignInUnavailable));
+        var root = BuildServiceProvider(db, BuildEnabledConfigMock(), Enabled(1), tokenCache: tokenCache);
+
+        await RunAsync(sut, root, tenant);
+        var outcome = await RunAsync(sut, root, tenant);
+
+        DueAt(outcome).Should().Be(Start + PhaseOf(tenant) + TimeSpan.FromMinutes(2));
+    }
+
+    [Fact]
+    public async Task ASuccessfulSync_ClearsTheFailuresInARow()
+    {
+        var (tenant, db) = Tenant();
+        using var _ = db;
+        var sut = FailingSync(tenant);
+        var root = BuildServiceProvider(db, BuildEnabledConfigMock(), Enabled(1));
+        await RunAsync(sut, root, tenant);
+        await RunAsync(sut, root, tenant);
+        sut.Result = new SyncResult { Success = true };
+        await RunAsync(sut, root, tenant);
+        sut.Result = new SyncResult { Success = false, Message = "down" };
+
+        var outcome = await RunAsync(sut, root, tenant);
+
+        DueAt(outcome).Should().Be(Start + PhaseOf(tenant) + TimeSpan.FromMinutes(1));
+    }
+
+    [Fact]
+    public async Task AFailureCount_BelongsToOneTenant()
+    {
+        var (tenant, db) = Tenant();
+        using var _ = db;
+        var other = Guid.NewGuid();
+        var clock = new FakeTimeProvider(Start + TimeSpan.FromMinutes(1));
+        var sut = new TestConnectorBackgroundService(
+            new SyncResult { Success = false, Message = "down" }, NullLogger.Instance, timeProvider: clock);
+        var root = BuildServiceProvider(db, BuildEnabledConfigMock(), Enabled(1));
+        await RunAsync(sut, root, tenant);
+        await RunAsync(sut, root, tenant);
+
+        var outcome = await RunAsync(sut, root, other, slug: "other-tenant");
+
+        DueAt(outcome).Should().Be(Start + TimeSpan.FromMinutes(2));
+    }
+
+    [Fact]
+    public async Task ASkippedSync_KeepsItsIntervalAndDoesNotCountAsAFailure()
+    {
+        var (tenant, db) = Tenant();
+        using var _ = db;
+        var guard = new TenantRunGuard();
+        var sut = new TestConnectorBackgroundService(
+            new SyncResult { Success = false, Message = "down" }, NullLogger.Instance,
+            runGuard: guard, timeProvider: new FakeTimeProvider(Start + PhaseOf(tenant)));
+        var root = BuildServiceProvider(db, BuildEnabledConfigMock(), Enabled(1));
+        await RunAsync(sut, root, tenant);
+        await RunAsync(sut, root, tenant);
+
+        JobOutcome skipped;
+        using (guard.TryAcquire(tenant, "testconnector"))
+            skipped = await RunAsync(sut, root, tenant);
+        var next = await RunAsync(sut, root, tenant);
+
+        DueAt(skipped).Should().Be(Start + TimeSpan.FromMinutes(1) + PhaseOf(tenant));
+        DueAt(next).Should().Be(Start + PhaseOf(tenant) + TimeSpan.FromMinutes(4));
+    }
+
+    /// <summary>
+    /// The write that fixes what made the sync fail starts the count again, so the next failure
+    /// after it is not made to wait out the backoff the old settings earned.
+    /// </summary>
+    [Fact]
+    public async Task AConfigurationWrite_ClearsTheFailuresInARow()
+    {
+        var (tenant, db) = Tenant();
+        using var _ = db;
+        var nudge = new ConnectorPollerNudge();
+        var ledger = new Mock<IJobLedger>();
+        var sut = new TestConnectorBackgroundService(
+            new SyncResult { Success = false, Message = "down" }, NullLogger.Instance,
+            nudge: nudge, ledger: ledger.Object, timeProvider: new FakeTimeProvider(Start + PhaseOf(tenant)));
+        var root = BuildServiceProvider(db, BuildEnabledConfigMock(), Enabled(1));
+        await RunAsync(sut, root, tenant);
+        await RunAsync(sut, root, tenant);
+
+        nudge.Invalidate("testconnector", tenant);
+        var outcome = await RunAsync(sut, root, tenant);
+
+        DueAt(outcome).Should().Be(Start + PhaseOf(tenant) + TimeSpan.FromMinutes(1));
     }
 
     [Fact]
@@ -506,9 +727,10 @@ public class ConnectorBackgroundServiceTests
         var (tenant, db) = Tenant();
         using var _ = db;
         var tokenCache = new ConnectorTokenCache(TimeProvider.System);
-        tokenCache.SetSignInFailure("TestConnector", tenant, ConnectorSyncReason.SignInAccountLocked);
         var configServiceMock = BuildEnabledConfigMock();
-        var sut = new TestConnectorBackgroundService(new SyncResult { Success = true, Message = "OK" }, NullLogger.Instance);
+        var sut = new TestConnectorBackgroundService(
+            new SyncResult { Success = true, Message = "OK" }, NullLogger.Instance,
+            onSync: () => tokenCache.SetSignInFailure("TestConnector", tenant, ConnectorSyncReason.SignInAccountLocked));
 
         await RunAsync(sut, BuildServiceProvider(db, configServiceMock, Enabled(), tokenCache: tokenCache), tenant);
 
@@ -529,10 +751,15 @@ public class ConnectorBackgroundServiceTests
             .SeedTenant(tenantIds[0], "tenant-a")
             .SeedTenant(tenantIds[1], "tenant-b");
         var tokenCache = new ConnectorTokenCache(TimeProvider.System);
-        tokenCache.SetSignInFailure("TestConnector", tenantIds[0], ConnectorSyncReason.SignInUnavailable);
         var configServiceMock = BuildEnabledConfigMock();
         var root = BuildServiceProvider(db, configServiceMock, Enabled(), tokenCache: tokenCache);
-        var sut = new TestConnectorBackgroundService(new SyncResult { Success = true, Message = "OK" }, NullLogger.Instance);
+        var sut = new TestConnectorBackgroundService(
+            new SyncResult { Success = true, Message = "OK" }, NullLogger.Instance,
+            onSyncScope: scope =>
+            {
+                if (scope.GetRequiredService<ITenantAccessor>().TenantId == tenantIds[0])
+                    tokenCache.SetSignInFailure("TestConnector", tenantIds[0], ConnectorSyncReason.SignInUnavailable);
+            });
 
         await RunAsync(sut, root, tenantIds[0], slug: "tenant-a");
         await RunAsync(sut, root, tenantIds[1], slug: "tenant-b");
@@ -583,7 +810,8 @@ public class ConnectorBackgroundServiceTests
         using var _ = db;
         var tokenCache = new ConnectorTokenCache(TimeProvider.System);
         var configServiceMock = BuildEnabledConfigMock();
-        var root = BuildServiceProvider(db, configServiceMock, Enabled(), tokenCache: tokenCache);
+        var holds = new StoredSignInHolds();
+        var root = BuildServiceProvider(db, configServiceMock, Enabled(), tokenCache: tokenCache, holds: holds);
 
         TestConnectorBackgroundService SigningIn(System.Net.HttpStatusCode answer, SyncResult result) =>
             new(result, NullLogger.Instance, onSyncScope: scope =>
@@ -594,6 +822,7 @@ public class ConnectorBackgroundServiceTests
             });
 
         await RunAsync(SigningIn(System.Net.HttpStatusCode.Unauthorized, new SyncResult { Success = true }), root, tenant);
+        holds.Rows.Clear();
         await RunAsync(
             SigningIn(
                 System.Net.HttpStatusCode.ServiceUnavailable,
@@ -613,6 +842,194 @@ public class ConnectorBackgroundServiceTests
             configServiceMock, "Sign-in failed: SignInUnavailable", healthy: false,
             "the second run ran out of attempts on 503s, which proves nothing about the credentials",
             ConnectorSyncReason.SignInUnavailable);
+    }
+
+    /// <summary>
+    ///     Scheduled runs of one tenant against a source that answers each sign-in with what
+    ///     <see cref="Answer"/> says. Every run has its own poller, token cache and scope, as after a
+    ///     restart or on another instance.
+    /// </summary>
+    private sealed class HeldRuns : IDisposable
+    {
+        private readonly SqliteTestDatabase _db;
+        private readonly Guid _tenant;
+
+        public HeldRuns() => (_tenant, _db) = Tenant();
+
+        public FakeTimeProvider Clock { get; } = new(Start);
+        public TestConnectorConfig Config { get; set; } = Enabled();
+        public Mock<IConnectorConfigurationService> Health { get; } = BuildEnabledConfigMock();
+        public ConnectorHealthStateDto Shown { get; } = new() { IsHealthy = true };
+
+        /// <summary>Why the source refuses a sign-in, or null when it accepts it.</summary>
+        public ConnectorSyncReason? Answer { get; set; }
+
+        /// <summary>Whether the failure is the run's own reason, as of a connector with no token provider.</summary>
+        public bool WithoutTokenProvider { get; init; }
+
+        /// <summary>What the run throws after its sign-in.</summary>
+        public Exception? Throws { get; init; }
+
+        public int SignIns { get; private set; }
+
+        public StoredSignInHolds Holds => _holds ??= new StoredSignInHolds(Clock);
+        private StoredSignInHolds? _holds;
+
+        public async Task<JobOutcome> RunAsync(int times = 1)
+        {
+            Health.Setup(h => h.GetHealthStateAsync("TestConnector", It.IsAny<CancellationToken>())).ReturnsAsync(Shown);
+            JobOutcome? outcome = null;
+            for (var i = 0; i < times; i++)
+            {
+                var cache = new ConnectorTokenCache(Clock);
+                var result = new SyncResult { Success = Answer is null, Reason = WithoutTokenProvider ? Answer : null };
+                var poller = new TestConnectorBackgroundService(
+                    result, NullLogger.Instance, timeProvider: Clock, onSync: () =>
+                    {
+                        SignIns++;
+                        if (!WithoutTokenProvider)
+                            cache.SetSignInFailure("TestConnector", _tenant, Answer);
+                        if (Throws is { } thrown)
+                            throw thrown;
+                    });
+                var root = BuildServiceProvider(_db, Health, Config, tokenCache: cache, holds: Holds);
+                outcome = await ConnectorBackgroundServiceTests.RunAsync(poller, root, _tenant, Clock.GetUtcNow());
+                Clock.Advance(TimeSpan.FromMinutes(5));
+            }
+
+            return outcome!;
+        }
+
+        public void Dispose() => _db.Dispose();
+    }
+
+    [Theory]
+    [InlineData(ConnectorSyncReason.SignInCredentialsRefused, false)]
+    [InlineData(ConnectorSyncReason.SignInWrongServer, false)]
+    [InlineData(ConnectorSyncReason.SignInSecretRefused, true)]
+    public async Task ARefusedCredential_IsSentOnceOverManyScheduledRuns(ConnectorSyncReason refusal, bool withoutTokenProvider)
+    {
+        using var runs = new HeldRuns { Answer = refusal, WithoutTokenProvider = withoutTokenProvider };
+
+        var outcome = await runs.RunAsync(times: 300);
+
+        runs.SignIns.Should().Be(1);
+        DueAt(outcome).Should().BeAfter(runs.Clock.GetUtcNow() - TimeSpan.FromMinutes(5), "the row stays scheduled, so it sees the hold end");
+        DueAt(outcome).Should().BeBefore(runs.Clock.GetUtcNow() + TimeSpan.FromMinutes(2));
+    }
+
+    [Theory]
+    [InlineData(ConnectorSyncReason.SignInUnavailable)]
+    [InlineData(ConnectorSyncReason.SignInBlocked)]
+    [InlineData(ConnectorSyncReason.SignInAccountActionRequired)]
+    [InlineData(ConnectorSyncReason.AccessRefused)]
+    [InlineData(ConnectorSyncReason.SourceUnreachable)]
+    [InlineData(ConnectorSyncReason.TimedOut)]
+    public async Task AFailureThatIsNoRefusedSignIn_IsTriedAgain(ConnectorSyncReason reason)
+    {
+        using var runs = new HeldRuns { Answer = reason, WithoutTokenProvider = true };
+
+        await runs.RunAsync(times: 3);
+
+        runs.SignIns.Should().Be(3);
+    }
+
+    [Fact]
+    public async Task ALockedAccount_IsAskedOnceMoreAfterTheWait_ThenNeverAgain()
+    {
+        using var runs = new HeldRuns { Answer = ConnectorSyncReason.SignInAccountLocked };
+
+        await runs.RunAsync(times: 7);
+        runs.SignIns.Should().Be(1, "35 minutes have not passed at the seventh run");
+
+        await runs.RunAsync(times: 300);
+        runs.SignIns.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task ALockThatEnded_LetsTheConnectorRunOn_AndALaterLockGetsItsOwnWait()
+    {
+        using var runs = new HeldRuns { Answer = ConnectorSyncReason.SignInAccountLocked };
+        await runs.RunAsync(times: 7);
+        runs.Answer = null;
+        await runs.RunAsync(times: 3);
+        runs.SignIns.Should().Be(4);
+
+        runs.Answer = ConnectorSyncReason.SignInAccountLocked;
+        await runs.RunAsync(times: 7);
+        runs.SignIns.Should().Be(5);
+
+        runs.Answer = null;
+        await runs.RunAsync();
+        runs.SignIns.Should().Be(6);
+    }
+
+    [Fact]
+    public async Task AnUnreachableSourceAfterALock_DoesNotUseUpTheOneAttempt()
+    {
+        using var runs = new HeldRuns { Answer = ConnectorSyncReason.SignInAccountLocked };
+        await runs.RunAsync(times: 7);
+        runs.Answer = ConnectorSyncReason.SignInUnavailable;
+        await runs.RunAsync(times: 2);
+        runs.SignIns.Should().Be(3);
+
+        runs.Answer = ConnectorSyncReason.SignInAccountLocked;
+        await runs.RunAsync(times: 50);
+
+        runs.SignIns.Should().Be(4);
+    }
+
+    [Fact]
+    public async Task ARunThatThrowsAfterARefusal_IsHeld_AndShowsTheRefusal()
+    {
+        using var runs = new HeldRuns
+        {
+            Answer = ConnectorSyncReason.SignInCredentialsRefused,
+            Throws = new HttpRequestException("later request failed"),
+        };
+
+        await FluentActions.Awaiting(() => runs.RunAsync()).Should().ThrowAsync<HttpRequestException>();
+        await runs.RunAsync(times: 3);
+
+        runs.SignIns.Should().Be(1);
+        runs.Health.Verify(h => h.UpdateHealthStateAsync(
+            "TestConnector", null, null, "HttpRequestException: later request failed",
+            ConnectorSyncReason.SignInCredentialsRefused, It.IsAny<ConnectorFailedRead?>(), It.IsAny<DateTime?>(), false, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    /// <summary>A manual sync records no health, so without this the connector would read as healthy and never sync.</summary>
+    [Fact]
+    public async Task AHoldTheHealthDoesNotNameYet_IsShownOnce_AndIsNoSyncAttempt()
+    {
+        using var runs = new HeldRuns { Answer = ConnectorSyncReason.SignInCredentialsRefused };
+        await runs.Holds.Open().StartIfRefusedAsync(
+            runs.Config, ConnectorSyncReason.SignInCredentialsRefused, earlier: null);
+
+        await runs.RunAsync();
+        runs.Shown.IsHealthy = false;
+        runs.Shown.LastErrorReason = ConnectorSyncReason.SignInCredentialsRefused;
+        await runs.RunAsync(times: 3);
+
+        runs.SignIns.Should().Be(0);
+        HealthWrites(runs.Health).Should().Be(1);
+        runs.Health.Verify(h => h.UpdateHealthStateAsync(
+            "TestConnector", null, null, "Sign-in failed: SignInCredentialsRefused",
+            ConnectorSyncReason.SignInCredentialsRefused, It.IsAny<ConnectorFailedRead?>(), It.IsAny<DateTime?>(), false, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task ARunThatNeverSignsIn_IsNotHeldForAnEarlierRunsRefusal()
+    {
+        var (tenant, db) = Tenant();
+        using var _ = db;
+        var tokenCache = new ConnectorTokenCache(TimeProvider.System);
+        tokenCache.SetSignInFailure("TestConnector", tenant, ConnectorSyncReason.SignInCredentialsRefused);
+        var holds = new StoredSignInHolds();
+        var sut = new TestConnectorBackgroundService(new SyncResult { Success = true }, NullLogger.Instance);
+
+        await RunAsync(sut, BuildServiceProvider(db, BuildEnabledConfigMock(), Enabled(), tokenCache: tokenCache, holds: holds), tenant);
+
+        holds.Rows.Should().BeEmpty();
     }
 
     /// <summary>A sign-in whose source answers every attempt with <paramref name="answer"/>.</summary>
@@ -841,7 +1258,7 @@ public class ConnectorBackgroundServiceTests
         HealthWrites(configServiceMock).Should().Be(1);
         configServiceMock.Verify(
             x => x.UpdateHealthStateAsync(
-                "TestConnector", It.Is<DateTime?>(at => at.HasValue), null, null, null, null, null, It.IsAny<CancellationToken>()),
+                "TestConnector", It.Is<DateTime?>(at => at.HasValue), null, null, null, It.IsAny<ConnectorFailedRead?>(), null, null, It.IsAny<CancellationToken>()),
             Times.Once);
     }
 
@@ -859,7 +1276,7 @@ public class ConnectorBackgroundServiceTests
         var sut = new TestConnectorBackgroundService(
             new SyncResult { Success = true },
             logger,
-            onSync: () => throw new OperationCanceledException("The request was canceled due to the configured HttpClient.Timeout."));
+            onSync: () => throw new OperationCanceledException("The operation was canceled."));
 
         var run = () => RunAsync(sut, BuildServiceProvider(db, configServiceMock, Enabled()), tenant);
 
@@ -867,17 +1284,21 @@ public class ConnectorBackgroundServiceTests
         logger.Messages.Should().NotContain(m => m.Contains("exceeded"));
         VerifyUnhealthyWrite(
             configServiceMock,
-            "OperationCanceledException: The request was canceled due to the configured HttpClient.Timeout.",
+            "OperationCanceledException: The operation was canceled.",
             ConnectorSyncReason.Failed);
     }
 
-    [Fact]
-    public async Task ASyncThatThrows_FailsTheRunAndRecordsTheErrorOnTheHealthRow()
+    [Theory]
+    [InlineData(HttpStatusCode.Unauthorized, ConnectorSyncReason.AccessRefused)]
+    [InlineData(HttpStatusCode.TooManyRequests, ConnectorSyncReason.RateLimited)]
+    [InlineData(null, ConnectorSyncReason.Failed)]
+    public async Task ASyncThatThrows_FailsTheRunAndRecordsTheErrorOnTheHealthRow(
+        HttpStatusCode? status, ConnectorSyncReason expected)
     {
         var (tenant, db) = Tenant();
         using var _ = db;
         var configServiceMock = BuildEnabledConfigMock();
-        var failure = new HttpRequestException("Response status code does not indicate success: 401 (Unauthorized).");
+        var failure = new HttpRequestException("The source refused.", null, status);
         var sut = new TestConnectorBackgroundService(
             new SyncResult { Success = true },
             NullLogger.Instance,
@@ -888,8 +1309,8 @@ public class ConnectorBackgroundServiceTests
         (await run.Should().ThrowAsync<HttpRequestException>()).Which.Should().BeSameAs(failure);
         VerifyUnhealthyWrite(
             configServiceMock,
-            "HttpRequestException: Response status code does not indicate success: 401 (Unauthorized).",
-            ConnectorSyncReason.Failed);
+            "HttpRequestException: The source refused.",
+            expected);
     }
 
     /// <summary>A configuration that cannot be read fails the run, which the ledger retries after its backoff.</summary>
@@ -1058,7 +1479,8 @@ public class ConnectorBackgroundServiceTests
         var sut = AlignedPoller(
             now => { asked++; return now; },
             syncResult: new SyncResult { Success = false, Message = "down" },
-            minAlignedSpacing: TimeSpan.Zero);
+            minAlignedSpacing: TimeSpan.Zero,
+            timeProvider: new FakeTimeProvider(Start + PhaseOf(tenant)));
 
         var outcome = await RunAsync(sut, BuildServiceProvider(db, BuildEnabledConfigMock(), Enabled(60)), tenant);
 

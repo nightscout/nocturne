@@ -79,7 +79,7 @@ impl World {
     }
 
     /// The fact's value, or why it is unknown, worked out from the world
-    /// rather than by the evaluator: a reading is fresh up to 11 minutes
+    /// rather than by the evaluator: a reading is fresh up to 12 minutes
     /// after it arrived, and a sensor other than ok hides it.
     fn fact(&self, fact: LimitFact) -> Result<Decimal, UnknownFacts> {
         let absent = |f| UnknownFacts::of(f, UnknownReason::Absent);
@@ -92,7 +92,7 @@ impl World {
                     UnknownReason::SensorNotOk,
                 )),
                 (_, None) => Err(absent(ContextFact::Glucose)),
-                (_, Some(_)) if self.reading_age > 11 => {
+                (_, Some(_)) if self.reading_age > 12 => {
                     Err(UnknownFacts::of(ContextFact::Glucose, UnknownReason::Stale))
                 }
                 (_, Some(value)) => Ok(value),

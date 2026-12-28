@@ -28,7 +28,7 @@ public class ConnectorRegionResolutionTests
     public void TheMappedConnectors_AreFound()
     {
         MappedInstallers().Select(ConnectorInstallers.NameOf)
-            .Should().Contain(["CareLink", "Dexcom", "Eversense", "Tidepool"]);
+            .Should().Contain(["CareLink", "Dexcom", "Eversense", "LibreLinkUp", "Tidepool"]);
     }
 
     [Theory]
@@ -49,6 +49,22 @@ public class ConnectorRegionResolutionTests
         var expected = options.ServerMapping!.Single(e => e.Key.Equals(region, StringComparison.OrdinalIgnoreCase)).Value;
         resolved.Should().NotBeNull();
         resolved!.AbsoluteUri.TrimEnd('/').Should().Be(ConnectorUrl.ResolveBase(expected, connectorName));
+    }
+
+    /// <summary>An account on a server that no offered region names could never sign in.</summary>
+    [Fact]
+    public void EveryMappedServer_IsNamedByAnAllowedRegion()
+    {
+        var unreachable = MappedInstallers().SelectMany(installer =>
+        {
+            var mapping = OptionsOf(installer).ServerMapping!;
+            var offered = mapping
+                .Where(e => AllowedRegions(installer).Contains(e.Key, StringComparer.OrdinalIgnoreCase))
+                .Select(e => e.Value);
+            return mapping.Where(e => !offered.Contains(e.Value)).Select(e => $"{ConnectorInstallers.NameOf(installer)} {e.Key}");
+        });
+
+        unreachable.Should().BeEmpty();
     }
 
     private static List<Nocturne.Connectors.Core.Interfaces.IConnectorInstaller> MappedInstallers() =>

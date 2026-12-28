@@ -15,7 +15,6 @@ permissions:
 env:
   DOTNET_VERSION: "11.0.x"
   NODE_VERSION: "24"
-  PNPM_VERSION: "11.5.0"
 
 jobs:
   # A missing registry secret skips that target instead of failing the release run. Untagged runs
@@ -70,22 +69,10 @@ jobs:
         with:
           dotnet-version: ${{ env.DOTNET_VERSION }}
 
-      - name: Setup pnpm
-        uses: pnpm/action-setup@v5
+      - name: Set up Node and pnpm
+        uses: ./.github/actions/setup-pnpm
         with:
-          version: ${{ env.PNPM_VERSION }}
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v5
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-          check-latest: true
-          cache: "pnpm"
-          cache-dependency-path: src/Web/pnpm-lock.yaml
-
-      - name: Install web dependencies
-        working-directory: src/Web
-        run: pnpm install --frozen-lockfile
+          install: src/Web
 
       - name: Build bridge package
         working-directory: src/Web/packages/bridge
@@ -132,7 +119,7 @@ jobs:
         uses: actions/checkout@v5
 
       - name: Download V4 spec
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@v8
         with:
           name: openapi-v4-spec
           path: sdk/
@@ -188,7 +175,7 @@ jobs:
         uses: actions/checkout@v5
 
       - name: Download V4 spec
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@v8
         with:
           name: openapi-v4-spec
           path: sdk/
@@ -262,7 +249,7 @@ jobs:
         uses: actions/checkout@v5
 
       - name: Download V4 spec
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@v8
         with:
           name: openapi-v4-spec
           path: sdk/
@@ -344,7 +331,7 @@ jobs:
         uses: actions/checkout@v5
 
       - name: Download V4 spec
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@v8
         with:
           name: openapi-v4-spec
           path: sdk/
@@ -434,7 +421,7 @@ jobs:
         uses: actions/checkout@v5
 
       - name: Download V4 spec
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@v8
         with:
           name: openapi-v4-spec
           path: sdk/
@@ -528,7 +515,7 @@ jobs:
         uses: actions/checkout@v5
 
       - name: Download V4 spec
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@v8
         with:
           name: openapi-v4-spec
           path: sdk/
@@ -636,7 +623,7 @@ jobs:
         uses: actions/checkout@v5
 
       - name: Download V4 spec
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@v8
         with:
           name: openapi-v4-spec
           path: sdk/

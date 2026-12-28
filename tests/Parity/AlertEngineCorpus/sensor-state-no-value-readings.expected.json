@@ -34,7 +34,7 @@
             "state": "active",
             "excursion": 1
           },
-          "next_change_at": "2026-01-05T12:11:00Z"
+          "next_change_at": "2026-01-05T12:12:00Z"
         },
         {
           "rule_id": "00000000-0000-0000-0000-000000000003",
@@ -326,7 +326,7 @@
             "state": "active",
             "excursion": 1
           },
-          "next_change_at": "2026-01-05T12:36:00Z"
+          "next_change_at": "2026-01-05T12:37:00Z"
         },
         {
           "rule_id": "00000000-0000-0000-0000-000000000003",

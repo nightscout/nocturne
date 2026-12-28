@@ -15,10 +15,9 @@ public interface IPropertiesService
     );
 
     /// <summary>
-    /// All properties, built from a <see cref="DData"/> and IOB/COB reading the caller already holds
+    /// All properties, built from the loaded collections and the IOB/COB reading the caller already holds, null when it could
+    /// not be read. A property that reads a collection left out is missing, empty or zero.
     /// </summary>
-    /// <param name="ddata">Every collection of the DData, loaded</param>
-    /// <param name="iobCob">The live IOB/COB reading, or null when it could not be read</param>
     Task<Dictionary<string, object>> GetAllPropertiesAsync(
         DData ddata,
         IobCobReading? iobCob,

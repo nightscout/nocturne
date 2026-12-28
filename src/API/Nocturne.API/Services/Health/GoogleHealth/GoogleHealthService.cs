@@ -17,6 +17,7 @@ using Nocturne.Core.Contracts.Health;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.Health;
 using Nocturne.Core.Models.V4;
@@ -140,7 +141,7 @@ public sealed class GoogleHealthService(
                 ? ConnectorSyncReason.GoogleHealthUnsupportedType
                 : missingScopes.Length > 0 ? ConnectorSyncReason.GoogleHealthPartialConsent : storedReason;
         var errorCode = errorReason is { } reason ? GoogleHealthErrorCode.CodeOf(reason) : null;
-        var errorDataTypes = missingScopes.Length > 0 ? missingScopes : GoogleHealthErrorCode.DataTypes(stored.LastErrorMessage);
+        var errorDataTypes = missingScopes.Length > 0 ? missingScopes : await FailedTypesAsync(errorReason, ct);
         string[] lacking = session is null
             ? []
             : [.. GoogleHealthClient.SupportedScopes.Except(session.Scopes, StringComparer.Ordinal)];
@@ -288,8 +289,7 @@ public sealed class GoogleHealthService(
                 .Select(GoogleHealthClient.ScopeFor).Distinct()),
             ["state"] = state,
             ["code_challenge_method"] = "S256",
-            ["code_challenge"] = WebEncoders.Base64UrlEncode(
-                SHA256.HashData(Encoding.ASCII.GetBytes(verifier)))
+            ["code_challenge"] = PkceValidator.ComputeCodeChallenge(verifier)
         };
         return new GoogleHealthAuthorize
         {
@@ -363,14 +363,7 @@ public sealed class GoogleHealthService(
                 ex is JsonException ? "invalid_google_response" : "google_unavailable",
                 stage: ex is JsonException ? "token_response" : "network");
             LogFailure(ex, error);
-            await connectorConfigurations.UpdateHealthStateAsync(
-                GoogleHealthConnectorService.ConnectorName,
-                lastErrorMessage: GoogleHealthErrorCode.Detail(
-                    error.Message, error.DataType is null ? null : [error.DataType]),
-                lastErrorReason: GoogleHealthErrorCode.ReasonOf(error.Message) ?? ConnectorSyncReason.Failed,
-                lastErrorAt: time.GetUtcNow().UtcDateTime,
-                isHealthy: false,
-                ct: CancellationToken.None);
+            await RecordFailureAsync(error, CancellationToken.None);
             throw error;
         }
     }
@@ -560,11 +553,8 @@ public sealed class GoogleHealthService(
         }
         catch (GoogleHealthException ex) when (ex.RequiresReconnect)
         {
-            await sessions.ClearAsync(removeAccount: false, subject, revoke: ex.Message == "client_changed", ct);
-            await connectorConfigurations.UpdateHealthStateAsync(GoogleHealthConnectorService.ConnectorName,
-                lastErrorMessage: GoogleHealthErrorCode.Detail(ex.Message, ex.DataType is null ? null : [ex.DataType]),
-                lastErrorReason: GoogleHealthErrorCode.ReasonOf(ex.Message) ?? ConnectorSyncReason.Failed,
-                lastErrorAt: time.GetUtcNow().UtcDateTime, isHealthy: false, ct: ct);
+            await sessions.ClearAsync(removeAccount: false, subject, revoke: ex.Code == "client_changed", ct);
+            await RecordFailureAsync(ex, ct);
             throw;
         }
         return await StatusAsync(ct);
@@ -580,9 +570,9 @@ public sealed class GoogleHealthService(
             {
                 return new GoogleHealthInventoryItem(type, await google.CountAsync(accessToken, type, from, to, ct), null);
             }
-            catch (GoogleHealthException ex) when (ex.Message != "access_token_rejected")
+            catch (GoogleHealthException ex) when (ex.Code != "access_token_rejected")
             {
-                return new GoogleHealthInventoryItem(type, 0, ex.Message);
+                return new GoogleHealthInventoryItem(type, 0, ex.Code);
             }
         }));
 
@@ -645,6 +635,35 @@ public sealed class GoogleHealthService(
     private async Task<bool> IncludeCycleTrackingAsync(CancellationToken ct) =>
         (await patientRecords.GetAsync(ct))?.Sex != BiologicalSex.Male;
 
+    private async Task RecordFailureAsync(GoogleHealthException error, CancellationToken ct)
+    {
+        var reason = GoogleHealthErrorCode.ReasonOf(error.Code) ?? ConnectorSyncReason.Failed;
+        string[] types = error.DataType is null ? [] : [error.DataType];
+        await connectorConfigurations.UpdateHealthStateAsync(
+            GoogleHealthConnectorService.ConnectorName,
+            lastErrorMessage: GoogleHealthErrorCode.Detail(error.Code, types),
+            lastErrorReason: reason,
+            lastErrorAt: time.GetUtcNow().UtcDateTime,
+            isHealthy: false,
+            ct: ct);
+        try
+        {
+            await connectorState.SetVendorAsync(
+                Source, GoogleHealthState.FailedTypes, GoogleHealthFailedTypes.Of(reason, types), ct);
+        }
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
+        {
+            // The caller is about to raise the failure itself, which this one must not replace.
+            logger.LogWarning(ex, "Could not keep the data types a Google Health failure names for tenant {TenantId}", TenantId);
+        }
+    }
+
+    private async Task<string[]> FailedTypesAsync(ConnectorSyncReason? reason, CancellationToken ct) =>
+        reason is null
+            ? []
+            : GoogleHealthFailedTypes.Read(
+                await connectorState.VendorAsync(Source, GoogleHealthState.FailedTypes, ct), reason);
+
     /// <summary>A scan belongs to the session that ran it; a new or ended session has none.</summary>
     private Task ForgetInventoryAsync(CancellationToken ct) =>
         connectorState.SetVendorAsync(Source, GoogleHealthState.Inventory, null, ct);
@@ -673,7 +692,7 @@ public sealed class GoogleHealthService(
 
     private void LogFailure(Exception ex, GoogleHealthException error) => logger.LogError(ex,
         "Google Health request failed for tenant {TenantId} with code {Code} at stage {Stage} for data type {DataType}; provider status {ProviderStatus}, provider reason {ProviderReason}",
-        TenantId, error.Message, error.Stage, error.DataType,
+        TenantId, error.Code, error.Stage, error.DataType,
         error.ProviderStatus, error.ProviderReason);
 
     private static DateTimeOffset? AsOffset(DateTime? value) => value is null

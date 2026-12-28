@@ -26,6 +26,7 @@ using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Extensions;
+using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Services.Demo.Configuration;
 using Nocturne.Services.Demo.Services;
 using Nocturne.Infrastructure.Data.Services;
@@ -731,13 +732,23 @@ internal sealed class SampleDataSeeder
         }
         foreach (var referencedId in referencedRuleIds)
             await _alertRules.SetManagedFieldsAsync(referencedId, new AlertRuleManagedFields(IsEnabled: false), ct);
-        if (seeded.StrandedRuleIds.Count > 0)
-            await _alertRetirement.CloseAsync(seeded.StrandedRuleIds, tenantId, ct);
-        await db.AlertInstances.PurgeAsync(
-            i => i.AlertExcursion != null && strandedRuleIds.Contains(i.AlertExcursion.AlertRuleId), ct);
-        await db.AlertExcursions.PurgeAsync(e => strandedRuleIds.Contains(e.AlertRuleId), ct);
-        foreach (var strandedId in strandedRuleIds)
-            await _alertRules.DeleteAsync(strandedId, ct);
+        if (referencedRuleIds.Count > 0)
+            await _alertRetirement.CloseDisabledAsync(referencedRuleIds, tenantId, ct);
+        if (strandedRuleIds.Count > 0)
+        {
+            await using var unit = await DbUnitOfWork.OpenAsync(_contexts, ct);
+            await unit.CommitAsync(async token =>
+            {
+                await _alertRetirement.CloseForDeleteAsync(unit, strandedRuleIds, token);
+                await unit.Context.AlertInstances.PurgeAsync(
+                    i => i.AlertExcursion != null && strandedRuleIds.Contains(i.AlertExcursion.AlertRuleId), token);
+                await unit.Context.AlertExcursions.PurgeAsync(e => strandedRuleIds.Contains(e.AlertRuleId), token);
+                var rules = new AlertRuleRepository(unit, _time);
+                foreach (var strandedId in strandedRuleIds)
+                    await rules.DeleteAsync(strandedId, token);
+                await unit.Context.SaveChangesAsync(token);
+            }, ct);
+        }
 
         await db.AlertInstances.PurgeAsync(
             i => i.AlertExcursion != null && seededRuleIds.Contains(i.AlertExcursion.AlertRuleId), ct);
@@ -803,7 +814,11 @@ internal sealed class SampleDataSeeder
                 Icon = "bell",
                 Source = SeededNotificationSource,
                 Title = StarterAlertRules.Of(episode.Kind).Name,
-                Subtitle = $"Resolved after {(episode.EndUtc - episode.StartUtc).TotalMinutes:0} minutes",
+                Subtitle = NotificationLabel.AlertResolvedAfterSubtitle.ToWireString(),
+                Metadata = new Dictionary<string, object>
+                {
+                    [NotificationParameters.ResolvedAfterMinutes] = (int)Math.Round((episode.EndUtc - episode.StartUtc).TotalMinutes),
+                },
                 CreatedAt = episode.NotifiedAtUtc!.Value,
                 ReadAt = episode.AcknowledgedAtUtc,
             })
@@ -1015,7 +1030,7 @@ internal sealed class SampleDataSeeder
 
     internal static PatientDeviceEntity BuildDevice(DeviceSeed seed, Guid tenantId, DateOnly today) => new()
     {
-        Id = Guid.CreateVersion7(),
+        Id = Nocturne.Core.Models.V4.PatientDeviceIds.Next(),
         TenantId = tenantId,
         DeviceCategory = seed.Category.ToString(),
         Manufacturer = seed.Manufacturer,
@@ -1032,7 +1047,8 @@ internal sealed class SampleDataSeeder
     /// the current insulin — the /settings/patient page and device attribution
     /// context. Only unset fields are filled. A report read during seeding
     /// creates an empty record through the API's get-or-create, and a re-seed
-    /// must not overwrite the user's own edits.
+    /// must not overwrite the user's own edits. A CGM given a rank by a re-seed
+    /// requests the glucose stream's history walk.
     /// </summary>
     private async Task SeedPatientProfileAsync(
         NocturneDbContext db, SeedingClock clock, DemoArchetype? archetype, CancellationToken ct)
@@ -1049,14 +1065,23 @@ internal sealed class SampleDataSeeder
         record.DateOfBirth ??= new DateOnly(1992, 4, 17);
         record.Timezone ??= clock.ZoneId;
 
+        var cgmReranked = false;
         foreach (var seed in DevicesFor(archetype))
         {
             var existing = await db.PatientDevices
                 .FirstOrDefaultAsync(d => d.Manufacturer == seed.Manufacturer && d.Model == seed.Model, ct);
             if (existing is null)
                 db.PatientDevices.Add(BuildDevice(seed, db.TenantId, DateOnly.FromDateTime(clock.LocalToday)));
-            else if (existing.SerialNumber is null && seed.Serial is not null)
-                existing.SerialNumber = seed.Serial;
+            else
+            {
+                if (existing.SerialNumber is null && seed.Serial is not null)
+                    existing.SerialNumber = seed.Serial;
+                if (existing.Rank is null && seed.Rank is not null)
+                {
+                    existing.Rank = seed.Rank;
+                    cgmReranked |= seed.Category == Nocturne.Core.Models.V4.DeviceCategory.CGM;
+                }
+            }
         }
 
         if (!await db.PatientInsulins.AnyAsync(ct))
@@ -1077,7 +1102,13 @@ internal sealed class SampleDataSeeder
             });
         }
 
-        await db.SaveChangesAsync(ct);
+        await db.ExecuteInTransactionAsync(async token =>
+        {
+            // Stryker disable once Statement : a later save of this context writes the same rows, so no test can tell this save apart
+            await db.SaveChangesAsync(token);
+            if (cgmReranked)
+                await JobLedgerRepository.RequestInTransactionAsync(db, ISensorGlucoseRepository.RecomputeStreamsRequestedJob, token);
+        }, ct);
     }
 
     /// <summary>

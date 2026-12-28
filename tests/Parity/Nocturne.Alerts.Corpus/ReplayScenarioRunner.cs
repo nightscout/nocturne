@@ -39,7 +39,7 @@ public static class ReplayScenarioRunner
         {
             Scenario = scenario.Name,
             Order = run.Order.ToList(),
-            Events = run.Events.Select(e => new ReplayExpectedEvent(Utc(e.At), e.RuleId, KindWire(e.Kind))).ToList(),
+            Events = run.Events.Select(e => new ReplayExpectedEvent(Utc(e.At), e.RuleId, KindWire(e.Kind), ExpectedMetPoint.From(e.MetBy))).ToList(),
             LeafTransitions = run.LeafTransitions
                 .Select(log => new ReplayExpectedLeafLog(
                     log.RuleId,
@@ -65,7 +65,7 @@ public static class ReplayScenarioRunner
         var alertRule = ScenarioConversions.ToAlertRule(rule);
         return new AlertRuleSnapshot(
             alertRule.Id, Guid.Empty, alertRule.Name, alertRule.ConditionType, alertRule.ConditionParams,
-            AlertRuleSeverity.Warning, "{}", 0, alertRule.AutoResolveEnabled, alertRule.AutoResolveParams,
+            rule.Severity ?? AlertRuleSeverity.Warning, "{}", 0, alertRule.AutoResolveEnabled, alertRule.AutoResolveParams,
             OnUnknown: alertRule.OnUnknown, GlucoseFreshnessMinutes: alertRule.GlucoseFreshnessMinutes,
             Supersedes: rule.Supersedes);
     }

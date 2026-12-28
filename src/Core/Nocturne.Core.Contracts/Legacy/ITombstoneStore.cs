@@ -24,7 +24,10 @@ public interface ITombstoneStore
     /// <param name="collection">The collection the document belongs to.</param>
     /// <param name="permanent">Whether the document is erased rather than kept as a tombstone.</param>
     /// <param name="deleteLive">Deletes the document's live rows by the collection's own path; whether there were any.</param>
-    /// <param name="tombstones">The tombstones the document's id names, read after <paramref name="deleteLive"/>.</param>
+    /// <param name="tombstones">
+    /// The tombstones the document's id names, read after <paramref name="deleteLive"/>, each row once. For an erasure
+    /// they may include rows of another collection's table that go with the document.
+    /// </param>
     /// <param name="ct">Cancels the operation.</param>
     /// <returns>Whether the id named a document, live or deleted.</returns>
     Task<bool> DeleteAsync(
@@ -33,4 +36,10 @@ public interface ITombstoneStore
         Func<CancellationToken, Task<bool>> deleteLive,
         Func<CancellationToken, Task<IReadOnlyList<StoredTombstone>>> tombstones,
         CancellationToken ct);
+
+    /// <summary>
+    /// Whether <paramref name="id"/> names a document of <paramref name="collection"/> that was erased: the id it was
+    /// stored under, or the one a read served its record by (<see cref="MongoObjectId.FromGuid"/>).
+    /// </summary>
+    Task<bool> IsErasedAsync(V3Collection collection, string id, CancellationToken ct);
 }

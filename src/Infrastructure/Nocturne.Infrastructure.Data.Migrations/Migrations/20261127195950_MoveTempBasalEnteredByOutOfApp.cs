@@ -17,6 +17,7 @@ namespace Nocturne.Infrastructure.Data.Migrations
     /// walked a page at a time (<see cref="PagedTenantSql"/>). A moved row no longer matches, so running
     /// it again changes nothing.
     /// </remarks>
+    [WriteBackEffect(WriteBackEffect.ChangesSentRowsLocally, "Moves the enteredBy of temp basals that have a legacy id from the app column into additional_properties. Both serve the same enteredBy; no insulin, carbs, time, duration or rate and no identity column changes.")]
     public partial class MoveTempBasalEnteredByOutOfApp : Migration
     {
         internal const int PageSize = 20_000;

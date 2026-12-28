@@ -1,5 +1,6 @@
 using Nocturne.Core.Contracts.Infrastructure;
 using Nocturne.Core.Contracts.Jobs;
+using Nocturne.Infrastructure.Data;
 
 namespace Nocturne.API.Services.BackgroundServices;
 
@@ -11,6 +12,7 @@ namespace Nocturne.API.Services.BackgroundServices;
 /// The run stores its own status, failure included, so a failed run ends rather than being retried.
 /// One run at a time per process: a run reads and links a tenant's whole history.
 /// </remarks>
+[WriteBackEffect(WriteBackEffect.ChangesSentRowsLocally, "Runs a requested full deduplication run (IDeduplicationAdmin.RunAsync), which the same reconciler as DeduplicationReconciliationJob walks over a tenant's whole history: it links duplicate groups, moves a group's primary and sets is_duplicate on the record tables, and prunes singleton links. It changes no insulin, carbs, time, duration, rate or identity column of a record row.")]
 internal sealed class DeduplicationRunJob : IScheduledJob
 {
     public string Name => IDeduplicationAdmin.RunJob;

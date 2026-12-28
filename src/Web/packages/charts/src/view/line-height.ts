@@ -1,19 +1,17 @@
-import { bisector, curveMonotoneX, path } from "d3";
-import type { RunPoint } from "./glucose-runs.js";
+import { curveMonotoneX, path } from "d3";
+import { drawnSegmentEnd, type RunPoint } from "./glucose-runs.js";
 
 type LinePoint = RunPoint & { sgv: number };
 
-const byTime = bisector((point: LinePoint) => point.time.getTime());
-
 /**
  * The height in mg/dL at `mills` of the line drawn through `points`, oldest first, or null where
- * none is drawn: before the first point, after the last, and between two runs. Read off
- * `curveMonotoneX`, which the tracks draw with, because the curve can stand far above the straight
- * line between two readings. It never leaves their range.
+ * `drawnSegmentEnd` finds none drawn. Read off `curveMonotoneX`, which the tracks draw with,
+ * because the curve can stand far above the straight line between two readings. It never leaves
+ * their range.
  */
 export function lineHeightAt(points: readonly LinePoint[], mills: number): number | null {
-  const next = byTime.left(points, mills);
-  if (next === 0 || next === points.length || points[next].startsRun) return null;
+  const next = drawnSegmentEnd(points, mills);
+  if (next === null) return null;
 
   const from = points[next - 1];
   const to = points[next];

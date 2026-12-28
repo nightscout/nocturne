@@ -14,6 +14,7 @@ using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Mappers;
+using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Infrastructure.Data.Security;
 using Nocturne.Infrastructure.Data.Services;
 
@@ -36,10 +37,11 @@ public sealed record WrappedLinkResult(WrappedLinkDto? Link, bool Created, strin
 /// What a link of one kind would store, composed from the caller's story as a create composes it; or the problem
 /// code of the refusal.
 /// </summary>
-/// <param name="Composed">The caller's story as composed, before the strip: its zone and whether it is final.</param>
+/// <param name="Composed">The caller's story as composed, before the strip, with its zone.</param>
 /// <param name="Story">The stripped story: what a story link stores, and what a card is cut from.</param>
 /// <param name="Card">What a card link stores; null for a story link.</param>
 /// <param name="Payload">The JSON the link stores.</param>
+/// <param name="Refusal">The problem code of the refusal, with nothing else set; null when the link can be stored.</param>
 public sealed record WrappedLinkComposition(
     WrappedStory? Composed, WrappedStory? Story, WrappedPublicCard? Card, string? Payload, string? Refusal)
 {
@@ -66,8 +68,14 @@ public interface IWrappedLinkService
     /// Makes a public link to the caller's own story of <paramref name="year"/>, or to its <paramref name="slideKind"/>
     /// card, or returns the caller's link to it that still works.
     /// </summary>
+    /// <remarks>
+    /// <paramref name="maker"/> is the caller to read again under their membership lock before the link is stored; null for
+    /// one held to no membership, whose access is the request's.
+    /// </remarks>
+    /// <exception cref="CallerAccessLoweredException">The caller holds less than the request read; no link is stored.</exception>
     Task<WrappedLinkResult> CreateAsync(
-        WrappedLinkKind kind, int year, WrappedSlideKind? slideKind, WrappedLinkUploads uploads, WrappedCaller caller, CancellationToken ct);
+        WrappedLinkKind kind, int year, WrappedSlideKind? slideKind, WrappedLinkUploads uploads, WrappedCaller caller,
+        CallerStanding? maker, CancellationToken ct);
 
     /// <summary>Deletes a link of the request's tenant; false when it has no link of that id. Deleting a deleted link changes nothing.</summary>
     Task<bool> DeleteAsync(Guid id, Guid deletedBy, CancellationToken ct);
@@ -83,9 +91,9 @@ public interface IWrappedLinkService
 /// <remarks>
 /// A person has one live link per story and per slide (<c>ux_wrapped_links_live</c>): making it again returns that
 /// one, unless the instance kept no copy of its token, when it is replaced, since a create always hands back a URL.
-/// The link, its images and its route are written in one transaction, which counts the tenant's live links under a
-/// per-tenant lock, and a delete removes the route and the images and nulls the snapshot in one transaction before
-/// evicting the route kept in memory.
+/// The link, its images and its route are written in one transaction, which reads the maker again under their
+/// membership lock and counts the tenant's live links under a per-tenant lock, and a delete removes the route and
+/// the images and nulls the snapshot in one transaction before evicting the route kept in memory.
 /// <para>
 /// The referral link is asked for once, when a link is made, and stored, so a public view never reaches the
 /// operator. A live link returned without one is asked again, so a failed call does not leave it without one for
@@ -115,7 +123,10 @@ public sealed class WrappedLinkService(
     /// <summary>How long a deleted or expired link stays in the list.</summary>
     public static readonly TimeSpan DeletedRetention = TimeSpan.FromDays(30);
 
-    /// <summary>Serialises the creates of one tenant, so the count of its live links holds to the insert.</summary>
+    /// <summary>
+    /// Serialises the creates of one tenant, so the count of its live links holds to the insert. Taken after the
+    /// maker's membership lock (<c>MembershipLock</c>).
+    /// </summary>
     private const int CreateLockClass = 0x4E57_4C4B;
 
     private const int MaxTokenAttempts = 5;
@@ -185,6 +196,7 @@ public sealed class WrappedLinkService(
         WrappedSlideKind? slideKind,
         WrappedLinkUploads uploads,
         WrappedCaller caller,
+        CallerStanding? maker,
         CancellationToken ct)
     {
         var subject = caller.SubjectId ?? throw new InvalidOperationException("A public link is made by a person.");
@@ -213,7 +225,7 @@ public sealed class WrappedLinkService(
             Kind = key.Kind,
             Year = year,
             SlideKind = key.SlideKind,
-            Final = story.Final,
+            Final = true,
             FormatVersion = WrappedLinkEntity.CurrentFormatVersion,
             Payload = composed.Payload,
             ReferralLink = referral,
@@ -231,6 +243,9 @@ public sealed class WrappedLinkService(
                 async t =>
                 {
                     var db = unit.Context;
+                    await unit.LockSubjectRowsSharedAsync([subject], t);
+                    await unit.LockMembershipAsync(tenantId, subject, t);
+                    await TenantMembershipRepository.RequireCallerAsync(unit, tenantId, maker, t);
                     await db.LockForTransactionAsync(CreateLockClass, tenantId, t);
                     if (await db.WrappedLinks.CountAsync(l => l.RevokedAt == null && l.ExpiresAt > now, t) >= MaxLiveLinks)
                         return null;
@@ -248,6 +263,8 @@ public sealed class WrappedLinkService(
                     await db.SaveChangesAsync(t);
                     return minted;
                 },
+                verifySucceeded: async (minted, t) =>
+                    minted is not null && await unit.Context.WrappedLinks.AsNoTracking().AnyAsync(l => l.Id == link.Id, t),
                 detachBeforeEachAttempt: e => e is WrappedLinkEntity or WrappedLinkImageEntity or WrappedLinkRouteEntity,
                 ct: ct);
         }
@@ -274,33 +291,28 @@ public sealed class WrappedLinkService(
     public async Task<bool> DeleteAsync(Guid id, Guid deletedBy, CancellationToken ct)
     {
         await using var unit = await DbUnitOfWork.OpenAsync(contexts, ct);
-        var hashes = await unit.CommitAsync(async t =>
+        return await unit.CommitAsync(async t =>
         {
             var link = await unit.Context.WrappedLinks.FirstOrDefaultAsync(l => l.Id == id, t);
             if (link is null)
-                return null;
-            return await RevokeAsync(unit.Context, link, deletedBy, t);
+                return false;
+            await RevokeAsync(unit, link, deletedBy, t);
+            return true;
         }, ct: ct);
-
-        if (hashes is null)
-            return false;
-        foreach (var hash in hashes)
-            WrappedPublicReader.Evict(cache, hash);
-        return true;
     }
 
-    private async Task<IReadOnlyList<string>> RevokeAsync(NocturneDbContext db, WrappedLinkEntity link, Guid? by, CancellationToken ct)
+    private async Task RevokeAsync(DbUnitOfWork unit, WrappedLinkEntity link, Guid? by, CancellationToken ct)
     {
-        var hashes = await StageRevokeAsync(db, link, by, Now, ct);
-        await db.SaveChangesAsync(ct);
-        return hashes;
+        foreach (var hash in await StageRevokeAsync(unit.Context, link, by, Now, ct))
+            unit.EvictAtEnd(() => WrappedPublicReader.Evict(cache, hash));
+        await unit.Context.SaveChangesAsync(ct);
     }
 
     /// <summary>
     /// Stamps the tracked <paramref name="link"/> revoked by <paramref name="by"/> at <paramref name="now"/> and nulls its
     /// snapshot, for the caller's save, and deletes its images and route at once on <paramref name="db"/>'s open
-    /// transaction. Returns the hashes of the routes removed, which the caller evicts
-    /// (<see cref="WrappedPublicReader.Evict"/>) once the transaction commits. A revoked link changes nothing.
+    /// transaction. Returns the hashes of the routes removed, whose eviction
+    /// (<see cref="WrappedPublicReader.Evict"/>) the caller registers with <see cref="DbUnitOfWork.EvictAtEnd"/>. A revoked link changes nothing.
     /// </summary>
     internal static async Task<IReadOnlyList<string>> StageRevokeAsync(
         NocturneDbContext db, WrappedLinkEntity link, Guid? by, DateTime now, CancellationToken ct)
@@ -332,17 +344,16 @@ public sealed class WrappedLinkService(
                     l.CreatedBySubjectId == key.Subject && l.Year == key.Year && l.Kind == key.Kind
                     && l.SlideKind == key.SlideKind && l.RevokedAt == null, t);
                 if (link is null)
-                    return new Reuse(null, null, []);
+                    return new Reuse(null, null);
 
                 if (link.ExpiresAt > Now && Decrypt(link.TokenEncrypted) is { } token)
-                    return new Reuse(link, token, []);
+                    return new Reuse(link, token);
 
-                return new Reuse(null, null, await RevokeAsync(unit.Context, link, key.Subject, t));
+                await RevokeAsync(unit, link, key.Subject, t);
+                return new Reuse(null, null);
             }, ct: ct);
         }
 
-        foreach (var hash in reuse.Hashes)
-            WrappedPublicReader.Evict(cache, hash);
         if (reuse is not { Link: { } l, Token: { } liveToken })
             return null;
 
@@ -377,7 +388,7 @@ public sealed class WrappedLinkService(
         return true;
     }
 
-    private sealed record Reuse(WrappedLinkEntity? Link, string? Token, IReadOnlyList<string> Hashes);
+    private sealed record Reuse(WrappedLinkEntity? Link, string? Token);
 
     private async Task<string> UniqueTokenAsync(NocturneDbContext db, CancellationToken ct)
     {

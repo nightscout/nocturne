@@ -10,6 +10,7 @@ import {
   PumpModeState,
   SensorState,
   StateSpanCategory,
+  TempBasalMetric,
   TransmitterBatteryMetric,
   type ConditionNode,
   type PredictedCondition,
@@ -636,6 +637,37 @@ describe("summarizeCondition", () => {
     expect(summarizeCondition(node)).toBe("Do not disturb on for 30 minutes");
   });
 
+  it.each<[string, ConditionNode]>([
+    [
+      "Temp basal rate > 1.5 U/h",
+      {
+        type: "temp_basal",
+        temp_basal: { metric: TempBasalMetric.Rate, operator: ">", value: 1.5 },
+      },
+    ],
+    [
+      "Temp basal > 120% of scheduled",
+      {
+        type: "temp_basal",
+        temp_basal: { metric: TempBasalMetric.PercentOfScheduled, operator: ">", value: 120 },
+      },
+    ],
+    [
+      "Pump suspended for 30 minutes",
+      { type: "pump_suspended", pump_suspended: { is_active: true, for_minutes: 30 } },
+    ],
+    [
+      "Sleep session active",
+      { type: "sleep_session_active", sleep_session_active: { is_active: true } },
+    ],
+    [
+      "No sleep session active",
+      { type: "sleep_session_active", sleep_session_active: { is_active: false } },
+    ],
+  ])("says the unit, the time held and the opposite: %s", (summary, node) => {
+    expect(summarizeCondition(node)).toBe(summary);
+  });
+
   it("renders a pump mode from the wire enum member, not the raw value", () => {
     const node: ConditionNode = {
       type: "pump_state",
@@ -692,19 +724,18 @@ describe("summarizeCondition", () => {
   it("gives wuchale a chip it can extract for every state of every leaf", () => {
     const both = [true, false];
     const stateSpans = Object.values(StateSpanCategory).flatMap((category) =>
-      both.map(
-        (is_active): ConditionNode => ({
-          type: "state_span_active",
-          state_span_active: { category, is_active },
-        })
-      )
+      both.map((is_active): ConditionNode => ({
+        type: "state_span_active",
+        state_span_active: { category, is_active },
+      }))
     );
     const pumpModes = Object.values(PumpModeState).flatMap((mode) =>
-      both.map(
-        (is_active): ConditionNode => ({ type: "pump_state", pump_state: { mode, is_active } })
-      )
+      both.map((is_active): ConditionNode => ({
+        type: "pump_state",
+        pump_state: { mode, is_active },
+      }))
     );
-    const alertStates = ["firing", "unacknowledged", "acknowledged", "other"].map(
+    const alertStates = ["firing", "delivered", "unacknowledged", "acknowledged", "other"].map(
       (state): ConditionNode => ({
         type: "alert_state",
         alert_state: { alert_id: "abc-123", state },
@@ -713,18 +744,18 @@ describe("summarizeCondition", () => {
     const trends = ["falling_fast", "falling", "flat", "rising", "rising_fast", "other"].map(
       (bucket): ConditionNode => ({ type: "trend", trend: { bucket } })
     );
-    const sleep = both.map(
-      (is_active): ConditionNode => ({
-        type: "sleep_session_active",
-        sleep_session_active: { is_active },
-      })
-    );
-    const buckets = Object.values(GlucoseBucket).map(
-      (bucket): ConditionNode => ({ type: "glucose_bucket", glucose_bucket: { buckets: [bucket] } })
-    );
-    const sensorStates = Object.values(SensorState).map(
-      (state): ConditionNode => ({ type: "sensor_state", sensor_state: { states: [state] } })
-    );
+    const sleep = both.map((is_active): ConditionNode => ({
+      type: "sleep_session_active",
+      sleep_session_active: { is_active },
+    }));
+    const buckets = Object.values(GlucoseBucket).map((bucket): ConditionNode => ({
+      type: "glucose_bucket",
+      glucose_bucket: { buckets: [bucket] },
+    }));
+    const sensorStates = Object.values(SensorState).map((state): ConditionNode => ({
+      type: "sensor_state",
+      sensor_state: { states: [state] },
+    }));
     const defaults = LEAF_FACTS.map((fact) => defaultPayload(fact.kind));
     const nodes = [
       ...defaults,

@@ -6,17 +6,25 @@ internal static class LocalDayGrouping
 {
     // .NET owns the report's timezone rules. PostgreSQL's timezone database can disagree,
     // particularly for historical dates, so SQL receives the same UTC day boundaries.
-    internal static Expression<Func<DateTime, DateTime>>? Create(int year, TimeZoneInfo timezone)
+    internal static Expression<Func<DateTime, DateTime>>? Create(int year, TimeZoneInfo timezone) =>
+        Create(new DateTime(year, 1, 1), new DateTime(year + 1, 1, 1), timezone);
+
+    /// <summary>The local days from <paramref name="start"/> up to, not including, <paramref name="end"/>.</summary>
+    internal static Expression<Func<DateTime, DateTime>>? Create(DateTime start, DateTime end, TimeZoneInfo timezone)
     {
         var boundaries = new List<(DateTime Utc, DateTime Day)>();
-        var end = new DateTime(year + 1, 1, 1);
-        for (var day = new DateTime(year, 1, 1); day <= end; day = day.AddDays(1))
+        for (var day = start; day <= end; day = day.AddDays(1))
         {
             if (timezone.IsInvalidTime(day) || timezone.IsAmbiguousTime(day))
                 return null;
 
             var utc = TimeZoneInfo.ConvertTimeToUtc(day, timezone);
             if (boundaries.Count > 0 && utc <= boundaries[^1].Utc)
+                return null;
+
+            // A Windows zone can change its rules at New Year with no invalid or ambiguous time to show for it.
+            if (TimeZoneInfo.ConvertTimeFromUtc(utc, timezone).Date != day
+                || TimeZoneInfo.ConvertTimeFromUtc(utc.AddTicks(-1), timezone).Date != day.AddDays(-1))
                 return null;
 
             boundaries.Add((utc, DateTime.SpecifyKind(day, DateTimeKind.Utc)));

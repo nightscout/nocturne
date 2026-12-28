@@ -22,6 +22,7 @@ public static class RelayServiceRegistration
         services.AddSingleton<RelayWakeup>();
         services.AddSingleton<RelayConnector>();
         services.AddSingleton<RelayStatusReader>();
+        services.AddSingleton<RelayPlanCheck>();
         services.AddSingleton<RelayHealthService>();
         services.AddSingleton<IRelayChannelGate, RelayChannelGate>();
         services.AddSingleton<IRelaySignInSwitch, RelaySignInSwitch>();
@@ -41,6 +42,7 @@ public static class RelayServiceRegistration
         services.AddSingleton<RelayWorker>();
         services.AddHostedService(provider => provider.GetRequiredService<RelayWorker>());
         services.AddScheduledJob<RelayEndingNoticeJob>();
+        services.AddScoped<IRelayNoticeOutbox, RelayNoticeOutbox>();
         services.AddSingleton<RelayOutageNoticeJob>();
         services.AddSingleton<IScheduledJob>(provider => provider.GetRequiredService<RelayOutageNoticeJob>());
         services.AddSingleton<IRelayOutageNotices>(provider => provider.GetRequiredService<RelayOutageNoticeJob>());

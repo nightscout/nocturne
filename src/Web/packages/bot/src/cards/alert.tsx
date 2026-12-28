@@ -1,53 +1,88 @@
 import { Card, CardText, Fields, Field, Actions, Button } from "chat";
-import { AlertConditionType, AlertPayloadKind, AlertRuleSeverity, type ActiveExcursionResponse } from "@nocturne/api-client";
-import type { AlertPayload } from "../types.js";
-import { formatGlucose, timeAgo, trendArrow } from "../lib/format.js";
+import {
+  AlertConditionType,
+  AlertPayloadKind,
+  AlertRuleSeverity,
+  StateSpanCategory,
+  type ActiveExcursionResponse,
+} from "@nocturne/api-client";
+import type { AlertPayload, AlertRecipient } from "../types.js";
+import { formatRate, readingText, timeAgo } from "../lib/format.js";
+import { UNKNOWN_DISPLAY, clockTime, type ReaderClock } from "../lib/reader-display.js";
 import { encodeActionValue } from "../lib/action-value.js";
 import { SEVERITY_TITLES, isKnownSeverity } from "../lib/severity.js";
-import { CARD_TEXT } from "../lib/alert-card-text.js";
-import { forecastOffText } from "../lib/missing-setting-text.js";
+import { CARD_TEXT, ruleNoticeText } from "../lib/alert-card-text.js";
+import { UNKNOWN_RECIPIENT, forecastOffText } from "../lib/missing-setting-text.js";
 import { describeHeldFacts } from "../lib/held-facts.js";
 import { describeMetBy } from "../lib/met-by.js";
 
 /**
- * The condition kinds that fire on readings stopping, so a payload of one with no glucose value
- * is an alert about having no reading rather than a reading the card failed to get.
+ * The condition kinds that fire on readings stopping, so a payload of one with no glucose value is
+ * an alert about having no reading rather than a reading the card failed to get.
  */
 const NO_READING_KINDS: ReadonlySet<string> = new Set<AlertConditionType>([
   AlertConditionType.SignalLoss,
   AlertConditionType.Staleness,
 ]);
 
-export function AlertCard(props: {
-  payload: AlertPayload;
-  unit?: "mg/dL" | "mmol/L";
-}) {
-  const { payload, unit = "mg/dL" } = props;
-  if (payload.kind === AlertPayloadKind.Unevaluable) return UnevaluableCard({ payload, text: CARD_TEXT.unevaluable });
+function openStateNotice(state: AlertPayload["openState"]) {
+  switch (state?.category) {
+    case StateSpanCategory.Exercise:
+      return state.ruleCannotAlert ? "openExerciseSilent" : "openExercise";
+    case StateSpanCategory.PumpConnectivity:
+      return state.ruleCannotAlert ? "openPumpConnectionSilent" : "openPumpConnection";
+    default:
+      return "unevaluable";
+  }
+}
+
+export function AlertCard(props: { payload: AlertPayload; recipient?: AlertRecipient }) {
+  const { payload, recipient = UNKNOWN_RECIPIENT } = props;
+  const display = recipient.display ?? UNKNOWN_DISPLAY;
+  const { unit } = display;
+  if (payload.kind === AlertPayloadKind.Unevaluable) {
+    return UnevaluableCard({ payload, text: ruleNoticeText("unevaluable", recipient) });
+  }
   if (payload.kind === AlertPayloadKind.PartlyUnevaluable) {
-    return UnevaluableCard({ payload, text: CARD_TEXT.partlyUnevaluable });
+    return UnevaluableCard({ payload, text: ruleNoticeText("partlyUnevaluable", recipient) });
   }
   if (payload.kind === AlertPayloadKind.RepeatUnevaluable) {
-    return UnevaluableCard({ payload, text: CARD_TEXT.repeatUnevaluable });
+    return UnevaluableCard({ payload, text: ruleNoticeText("repeatUnevaluable", recipient) });
   }
   if (payload.kind === AlertPayloadKind.NoLevelZeroChannel) {
-    return UnevaluableCard({ payload, text: CARD_TEXT.noLevelZeroChannel });
+    return UnevaluableCard({ payload, text: ruleNoticeText("noLevelZeroChannel", recipient) });
+  }
+  if (payload.kind === AlertPayloadKind.OpenState) {
+    return UnevaluableCard({
+      payload,
+      text: ruleNoticeText(openStateNotice(payload.openState), recipient),
+    });
   }
   if (payload.kind === AlertPayloadKind.ForecastOff) {
-    return UnevaluableCard({ payload, text: forecastOffText(payload.missingSetting) });
+    return UnevaluableCard({ payload, text: forecastOffText(payload.missingSetting, recipient) });
   }
   if (payload.kind === AlertPayloadKind.Held || payload.kind === AlertPayloadKind.HeldClosed) {
     return HeldCard({ payload, closed: payload.kind === AlertPayloadKind.HeldClosed });
   }
-  const noReading = payload.glucoseValue == null && payload.alertType != null && NO_READING_KINDS.has(payload.alertType);
+  const noReading =
+    payload.glucoseValue == null &&
+    payload.alertType != null &&
+    NO_READING_KINDS.has(payload.alertType);
   const value =
     payload.glucoseValue != null
-      ? formatGlucose(payload.glucoseValue, unit)
+      ? readingText(
+          {
+            mgdl: payload.glucoseValue,
+            direction: payload.trend,
+            outsideSensorRange: payload.outsideSensorRange,
+          },
+          unit
+        )
       : "N/A";
-  const arrow = payload.trend ? trendArrow(payload.trend) : "";
   const text = noReading
     ? `There is no glucose reading for ${payload.subjectName}.`
-    : `${payload.subjectName} is ${value} ${arrow}`;
+    : `${payload.subjectName} is ${value}`;
+  const readAt = noReading ? null : clockTime(payload.readingTimestamp, display);
   const target = encodeActionValue({
     tenantId: payload.tenantId,
     excursionId: payload.excursionId,
@@ -58,21 +93,11 @@ export function AlertCard(props: {
 
   return (
     <Card title={`${titlePrefix}: ${payload.ruleName}`}>
-      <CardText style={severity === AlertRuleSeverity.Critical ? "bold" : "plain"}>
-        {text}
-      </CardText>
+      <CardText style={severity === AlertRuleSeverity.Critical ? "bold" : "plain"}>{text}</CardText>
       <Fields>
-        {!noReading && (
-          <Field
-            label="Time"
-            value={new Date(payload.readingTimestamp).toLocaleTimeString()}
-          />
-        )}
+        {readAt && <Field label="Time" value={readAt} />}
         {payload.trendRate != null && (
-          <Field
-            label="Rate"
-            value={`${payload.trendRate > 0 ? "+" : ""}${payload.trendRate.toFixed(1)}/min`}
-          />
+          <Field label="Rate" value={formatRate(payload.trendRate, unit)} />
         )}
         {describeMetBy(payload.metBy, unit).map((met) => (
           <Field key={met.key} label={met.label} value={met.value} />
@@ -118,10 +143,9 @@ function HeldCard(props: { payload: AlertPayload; closed: boolean }) {
 }
 
 /**
- * Posted in the thread once Acknowledge is tapped. The alert card is left
- * standing rather than edited: an `ActionEvent` carries the message id but
- * none of the card's content, so an edit would have to replace the reading,
- * trend, subject and timestamp with this summary.
+ * Posted in the thread once Acknowledge is tapped. The alert card is left standing rather than
+ * edited: an `ActionEvent` carries the message id but none of the card's content, so an edit would
+ * have to replace the reading, trend, subject and timestamp with this summary.
  */
 export function AcknowledgedCard(props: { title?: string; detail: string }) {
   return (
@@ -131,15 +155,16 @@ export function AcknowledgedCard(props: { title?: string; detail: string }) {
   );
 }
 
-function status(excursion: ActiveExcursionResponse): string {
+function status(excursion: ActiveExcursionResponse, clock: ReaderClock): string {
   if (excursion.acknowledgedAt) return "Acknowledged";
-  if (excursion.snoozedUntil) {
-    return `Snoozed until ${new Date(excursion.snoozedUntil).toLocaleTimeString()}`;
-  }
-  return "Firing";
+  const snoozedUntil = clockTime(excursion.snoozedUntil, clock);
+  return snoozedUntil ? `Snoozed until ${snoozedUntil}` : "Firing";
 }
 
-export function ActiveAlertsCard(props: { excursions: ActiveExcursionResponse[] }) {
+export function ActiveAlertsCard(props: {
+  excursions: ActiveExcursionResponse[];
+  clock: ReaderClock;
+}) {
   return (
     <Card title="Active alerts">
       <Fields>
@@ -147,7 +172,7 @@ export function ActiveAlertsCard(props: { excursions: ActiveExcursionResponse[] 
           <Field
             key={excursion.id}
             label={excursion.ruleName ?? "Alert"}
-            value={`${status(excursion)}, started ${
+            value={`${status(excursion, props.clock)}, started ${
               excursion.startedAt
                 ? timeAgo(new Date(excursion.startedAt).getTime())
                 : "at an unknown time"

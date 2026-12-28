@@ -48,7 +48,7 @@ describe("readOverReportRange", () => {
   it("asks for the window of the page's input with the report's default", () => {
     range.read = pending();
 
-    readOverReportRange({ days: 14 }, () => settled({}), 14);
+    readOverReportRange({ days: 14 }, () => settled({}), { defaultDays: 14 });
 
     expect(range.asked).toEqual([{ days: 14, defaultDays: 14 }]);
   });
@@ -72,12 +72,12 @@ describe("readOverReportRange", () => {
   });
 
   it("reads the figures over the resolved window and states that window as the date range", () => {
-    range.read = settled(WINDOW);
+    range.read = settled({ ...WINDOW, reachesToday: true });
     const read = vi.fn((_window: typeof WINDOW) => settled({ mean: 140 }));
 
     const result = readOverReportRange({ days: 14 }, read);
 
-    expect(read).toHaveBeenCalledWith(WINDOW);
+    expect(read).toHaveBeenCalledExactlyOnceWith(WINDOW);
     expect(result.current).toMatchObject({
       mean: 140,
       dateRange: { from: WINDOW.startDate, to: WINDOW.endDate },

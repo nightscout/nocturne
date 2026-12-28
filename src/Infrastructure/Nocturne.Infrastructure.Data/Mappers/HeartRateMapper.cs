@@ -1,5 +1,4 @@
 using Nocturne.Core.Models;
-using Nocturne.Infrastructure.Data.Common;
 using Nocturne.Infrastructure.Data.Entities;
 
 namespace Nocturne.Infrastructure.Data.Mappers;
@@ -17,7 +16,7 @@ public static class HeartRateMapper
         return new HeartRateEntity
         {
             Id = RecordIdKey.ParseIdToGuid(heartRate.Id),
-            OriginalId = MongoIdUtils.IsValidMongoId(heartRate.Id) ? heartRate.Id : null,
+            OriginalId = MongoObjectId.IsObjectIdAnyCase(heartRate.Id) ? heartRate.Id : null,
             Timestamp = heartRate.Timestamp,
             Bpm = heartRate.Bpm,
             Accuracy = heartRate.Accuracy,
@@ -26,6 +25,7 @@ public static class HeartRateMapper
             EnteredBy = heartRate.EnteredBy,
             UtcOffset = heartRate.UtcOffset,
             DataSource = heartRate.DataSource,
+            OriginSource = OriginSourced.StoredWith(heartRate.DataSource, heartRate.OriginSource),
             SyncIdentifier = heartRate.SyncIdentifier,
         };
     }
@@ -47,6 +47,7 @@ public static class HeartRateMapper
             EnteredBy = entity.EnteredBy,
             UtcOffset = entity.UtcOffset,
             DataSource = entity.DataSource,
+            OriginSource = entity.OriginSource,
             SyncIdentifier = entity.SyncIdentifier,
         };
     }
@@ -64,6 +65,7 @@ public static class HeartRateMapper
         entity.EnteredBy = heartRate.EnteredBy;
         entity.UtcOffset = heartRate.UtcOffset;
         entity.DataSource = heartRate.DataSource;
+        entity.OriginSource = OriginSourced.StoredWith(heartRate.DataSource, heartRate.OriginSource) ?? entity.OriginSource;
         entity.SyncIdentifier = heartRate.SyncIdentifier;
     }
 }

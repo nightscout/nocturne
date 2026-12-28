@@ -21,20 +21,20 @@ public class ChatBotProviderTests
 {
     private static AlertPayload CreateTestPayload(
         AlertRuleSeverity severity = AlertRuleSeverity.Critical) => new()
-    {
-        AlertType = AlertConditionType.Threshold,
-        RuleName = "Low glucose",
-        GlucoseValue = 55m,
-        Trend = "Flat",
-        TrendRate = -0.5m,
-        ReadingTimestamp = DateTime.UtcNow,
-        ExcursionId = Guid.NewGuid(),
-        InstanceId = Guid.NewGuid(),
-        TenantId = Guid.NewGuid(),
-        SubjectName = "Test",
-        ActiveExcursionCount = 1,
-        Severity = severity,
-    };
+        {
+            AlertType = AlertConditionType.Threshold,
+            RuleName = "Low glucose",
+            GlucoseValue = 55m,
+            Trend = "Flat",
+            TrendRate = -0.5m,
+            ReadingTimestamp = DateTime.UtcNow,
+            ExcursionId = Guid.NewGuid(),
+            InstanceId = Guid.NewGuid(),
+            TenantId = Guid.NewGuid(),
+            SubjectName = "Test",
+            ActiveExcursionCount = 1,
+            Severity = severity,
+        };
 
     private const string TestInstanceKey = "test-instance-key";
     private const string TestTenantSlug = "acme";
@@ -72,15 +72,17 @@ public class ChatBotProviderTests
             logger);
     }
 
-    [Fact]
-    public async Task SendAsync_PostsToCorrectUrl()
+    [Theory]
+    [InlineData("https://web.example.com")]
+    [InlineData("https://web.example.com/")]
+    public async Task SendAsync_PostsToCorrectUrl(string webUrl)
     {
         // Arrange
         var handler = new MockHttpMessageHandler(HttpStatusCode.OK);
-        var provider = CreateProvider(handler, "https://web.example.com");
+        var provider = CreateProvider(handler, webUrl);
 
         // Act
-        await provider.SendAsync(Guid.NewGuid(), ChannelType.DiscordDm, "user-1", CreateTestPayload(), CancellationToken.None);
+        await provider.SendAsync(Guid.NewGuid(), ChannelType.DiscordDm, "user-1", CreateTestPayload(), ChatAlertRecipient.Unknown, CancellationToken.None);
 
         // Assert
         handler.CapturedRequest.Should().NotBeNull();
@@ -98,7 +100,7 @@ public class ChatBotProviderTests
         var deliveryId = Guid.NewGuid();
 
         // Act
-        await provider.SendAsync(deliveryId, ChannelType.SlackDm, "dest-1", CreateTestPayload(), CancellationToken.None);
+        await provider.SendAsync(deliveryId, ChannelType.SlackDm, "dest-1", CreateTestPayload(), ChatAlertRecipient.Unknown, CancellationToken.None);
 
         // Assert
         handler.CapturedContent.Should().NotBeNullOrEmpty();
@@ -126,7 +128,7 @@ public class ChatBotProviderTests
 
         // Act
         await provider.SendAsync(
-            Guid.NewGuid(), ChannelType.DiscordDm, "u1", CreateTestPayload(severity), CancellationToken.None);
+            Guid.NewGuid(), ChannelType.DiscordDm, "u1", CreateTestPayload(severity), ChatAlertRecipient.Unknown, CancellationToken.None);
 
         // Assert
         var payload = JsonDocument.Parse(handler.CapturedContent!).RootElement.GetProperty("payload");
@@ -152,7 +154,7 @@ public class ChatBotProviderTests
         var provider = CreateProvider(handler);
 
         // Act
-        await provider.SendAsync(Guid.NewGuid(), ChannelType.DiscordDm, "u1", CreateTestPayload(), CancellationToken.None);
+        await provider.SendAsync(Guid.NewGuid(), ChannelType.DiscordDm, "u1", CreateTestPayload(), ChatAlertRecipient.Unknown, CancellationToken.None);
 
         // Assert
         handler.CapturedRequest.Should().NotBeNull();
@@ -172,7 +174,7 @@ public class ChatBotProviderTests
         var provider = CreateProvider(handler);
 
         // Act
-        await provider.SendAsync(Guid.NewGuid(), ChannelType.DiscordDm, "u1", CreateTestPayload(), CancellationToken.None);
+        await provider.SendAsync(Guid.NewGuid(), ChannelType.DiscordDm, "u1", CreateTestPayload(), ChatAlertRecipient.Unknown, CancellationToken.None);
 
         // Assert -- the route scopes its API calls to this slug rather than a forwarded host
         handler.CapturedContent.Should().NotBeNullOrEmpty();
@@ -190,7 +192,7 @@ public class ChatBotProviderTests
 
         // Act
         var act = () => provider.SendAsync(
-            Guid.NewGuid(), ChannelType.DiscordDm, "u1", CreateTestPayload(), CancellationToken.None);
+            Guid.NewGuid(), ChannelType.DiscordDm, "u1", CreateTestPayload(), ChatAlertRecipient.Unknown, CancellationToken.None);
 
         // Assert -- an unauthenticated dispatch would be rejected, so none is sent. The throw
         // reaches AlertDeliveryService's MarkFailedAsync; a silent return would leave the
@@ -209,7 +211,7 @@ public class ChatBotProviderTests
 
         // Act
         var act = () => provider.SendAsync(
-            Guid.NewGuid(), ChannelType.DiscordDm, "u1", CreateTestPayload(), CancellationToken.None);
+            Guid.NewGuid(), ChannelType.DiscordDm, "u1", CreateTestPayload(), ChatAlertRecipient.Unknown, CancellationToken.None);
 
         // Assert
         (await act.Should().ThrowAsync<InvalidOperationException>())
@@ -226,7 +228,7 @@ public class ChatBotProviderTests
         var provider = CreateProvider(handler, webUrl: "http://nocturne-web:5173");
 
         // Act
-        await provider.SendAsync(Guid.NewGuid(), ChannelType.DiscordDm, "u1", CreateTestPayload(), CancellationToken.None);
+        await provider.SendAsync(Guid.NewGuid(), ChannelType.DiscordDm, "u1", CreateTestPayload(), ChatAlertRecipient.Unknown, CancellationToken.None);
 
         // Assert
         handler.CapturedRequest!.RequestUri!.ToString()
@@ -244,7 +246,7 @@ public class ChatBotProviderTests
 
         // Act
         var act = () => provider.SendAsync(
-            Guid.NewGuid(), ChannelType.DiscordDm, "u1", CreateTestPayload(), CancellationToken.None);
+            Guid.NewGuid(), ChannelType.DiscordDm, "u1", CreateTestPayload(), ChatAlertRecipient.Unknown, CancellationToken.None);
 
         // Assert -- no request at all, rather than one to the public URL
         await act.Should().ThrowAsync<InvalidOperationException>();
@@ -260,7 +262,7 @@ public class ChatBotProviderTests
 
         // Act
         var act = () => provider.SendAsync(
-            Guid.NewGuid(), ChannelType.DiscordDm, "u1", CreateTestPayload(), CancellationToken.None);
+            Guid.NewGuid(), ChannelType.DiscordDm, "u1", CreateTestPayload(), ChatAlertRecipient.Unknown, CancellationToken.None);
 
         // Assert -- no HTTP request, and the reason reaches the delivery row
         (await act.Should().ThrowAsync<InvalidOperationException>())
@@ -277,7 +279,7 @@ public class ChatBotProviderTests
 
         // Act
         var act = () => provider.SendAsync(
-            Guid.NewGuid(), ChannelType.TelegramDm, "u1", CreateTestPayload(), CancellationToken.None);
+            Guid.NewGuid(), ChannelType.TelegramDm, "u1", CreateTestPayload(), ChatAlertRecipient.Unknown, CancellationToken.None);
 
         // Assert
         await act.Should().ThrowAsync<HttpRequestException>();
@@ -290,7 +292,7 @@ public class ChatBotProviderTests
         var provider = CreateProvider(new MockHttpMessageHandler(HttpStatusCode.InternalServerError), logger: logger);
 
         var act = () => provider.SendAsync(
-            Guid.NewGuid(), ChannelType.TelegramDm, "u1", CreateTestPayload(), CancellationToken.None);
+            Guid.NewGuid(), ChannelType.TelegramDm, "u1", CreateTestPayload(), ChatAlertRecipient.Unknown, CancellationToken.None);
 
         await act.Should().ThrowAsync<HttpRequestException>();
         logger.Entries.Should().NotContain(e => e.Level >= LogLevel.Warning, "the delivery service logs the failure once");
@@ -303,7 +305,7 @@ public class ChatBotProviderTests
         var provider = CreateProvider(new TimesOut(), logger: logger);
 
         var act = () => provider.SendAsync(
-            Guid.NewGuid(), ChannelType.TelegramDm, "u1", CreateTestPayload(), CancellationToken.None);
+            Guid.NewGuid(), ChannelType.TelegramDm, "u1", CreateTestPayload(), ChatAlertRecipient.Unknown, CancellationToken.None);
 
         (await act.Should().ThrowAsync<TimeoutException>()).WithMessage("*did not answer*");
         logger.Entries.Should().NotContain(e => e.Level >= LogLevel.Warning, "the delivery service logs the failure once");
@@ -316,8 +318,9 @@ public class ChatBotProviderTests
         var provider = CreateProvider(handler);
         var deliveryId = Guid.NewGuid();
         var payload = CreateTestPayload();
+        var recipient = new ChatAlertRecipient { CanSetTherapy = true, CanChangeRule = true, HasFullAccess = true };
 
-        await provider.SendAsync(deliveryId, ChannelType.TelegramGroup, "chat-9", payload, CancellationToken.None);
+        await provider.SendAsync(deliveryId, ChannelType.TelegramGroup, "chat-9", payload, recipient, CancellationToken.None);
 
         var sent = JsonSerializer.Deserialize<ChatAlertDispatch>(
             handler.CapturedContent!, new JsonSerializerOptions(JsonSerializerDefaults.Web));
@@ -328,6 +331,7 @@ public class ChatBotProviderTests
             Destination = "chat-9",
             TenantSlug = TestTenantSlug,
             Payload = payload,
+            Recipient = recipient,
         });
     }
 
@@ -344,7 +348,7 @@ public class ChatBotProviderTests
         var provider = CreateProvider(new Answers(HttpStatusCode.BadRequest, body));
 
         var act = () => provider.SendAsync(
-            Guid.NewGuid(), ChannelType.DiscordDm, "u1", CreateTestPayload(), CancellationToken.None);
+            Guid.NewGuid(), ChannelType.DiscordDm, "u1", CreateTestPayload(), ChatAlertRecipient.Unknown, CancellationToken.None);
 
         var refusal = (await act.Should().ThrowAsync<HttpRequestException>()).Which;
         refusal.Message.Should().Be(expected);
@@ -359,7 +363,7 @@ public class ChatBotProviderTests
             HttpStatusCode.BadRequest, JsonSerializer.Serialize(new { error = reason })));
 
         var act = () => provider.SendAsync(
-            Guid.NewGuid(), ChannelType.DiscordDm, "u1", CreateTestPayload(), CancellationToken.None);
+            Guid.NewGuid(), ChannelType.DiscordDm, "u1", CreateTestPayload(), ChatAlertRecipient.Unknown, CancellationToken.None);
 
         (await act.Should().ThrowAsync<HttpRequestException>()).Which.Message
             .Should().Be("400: " + new string('r', 199) + "s");
@@ -373,7 +377,7 @@ public class ChatBotProviderTests
             HttpStatusCode.BadRequest, JsonSerializer.Serialize(new { error = reason })));
 
         var act = () => provider.SendAsync(
-            Guid.NewGuid(), ChannelType.DiscordDm, "u1", CreateTestPayload(), CancellationToken.None);
+            Guid.NewGuid(), ChannelType.DiscordDm, "u1", CreateTestPayload(), ChatAlertRecipient.Unknown, CancellationToken.None);
 
         (await act.Should().ThrowAsync<HttpRequestException>()).Which.Message
             .Should().Be("400: " + new string('r', 199));
@@ -387,7 +391,7 @@ public class ChatBotProviderTests
             HttpStatusCode.BadRequest, JsonSerializer.Serialize(new { error = reason })));
 
         var act = () => provider.SendAsync(
-            Guid.NewGuid(), ChannelType.DiscordDm, "u1", CreateTestPayload(), CancellationToken.None);
+            Guid.NewGuid(), ChannelType.DiscordDm, "u1", CreateTestPayload(), ChatAlertRecipient.Unknown, CancellationToken.None);
 
         (await act.Should().ThrowAsync<HttpRequestException>()).Which.Message.Should().Be("400: " + reason);
     }

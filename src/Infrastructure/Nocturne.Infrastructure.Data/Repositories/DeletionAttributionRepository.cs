@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Nocturne.Core.Contracts.Audit;
+using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Interceptors;
 using Nocturne.Infrastructure.Data.Services;
@@ -28,6 +29,8 @@ public class DeletionAttributionRepository(INocturneDbContextFactory contexts) :
         if (!entity.GetProperties().Any(property => property.GetColumnName() == timeColumn))
             throw new ArgumentException($"'{timeColumn}' is not a column of '{table}'.", nameof(timeColumn));
 
+        var editedFields = typeof(IPersonEditedEntity).IsAssignableFrom(entity.ClrType) ? "r.edited_fields" : "NULL::text";
+        var source = entity.GetProperties().Any(property => property.GetColumnName() == "data_source") ? "r.data_source" : "NULL::text";
         var sql = $"""
             SELECT r.id, r."{timeColumn}",
               r.deleted_by_user OR EXISTS (
@@ -35,10 +38,13 @@ public class DeletionAttributionRepository(INocturneDbContextFactory contexts) :
                 WHERE a.entity_type = @type
                   AND ((a.action = 'delete' AND a.entity_id = r.id)
                     OR (a.action = 'bulk_delete' AND a.entity_id IS NULL
+                        AND a.auth_type IS DISTINCT FROM '{SystemAuditContext.SystemAuthType}'
                         AND a.created_at BETWEEN r.deleted_at - interval '1 minute' AND r.deleted_at + interval '1 minute')
                     OR (a.action = 'allow_reimport' AND a.created_at >= r.deleted_at - interval '1 minute'))),
               @since::timestamptz IS NULL OR r.deleted_at >= @since::timestamptz + interval '1 minute',
-              r.deleted_at
+              r.deleted_at,
+              COALESCE('{nameof(V4RecordBase.Timestamp)}' = ANY(string_to_array({editedFields}, ',')), false),
+              {source}
             FROM {table} r
             WHERE r.id = ANY(@ids) AND r.deleted_at IS NOT NULL
             """;
@@ -66,7 +72,9 @@ public class DeletionAttributionRepository(INocturneDbContextFactory contexts) :
                 found[reader.GetGuid(0)] = new DeletedRow(
                     actor,
                     DateTime.SpecifyKind(reader.GetDateTime(1), DateTimeKind.Utc),
-                    DateTime.SpecifyKind(reader.GetDateTime(4), DateTimeKind.Utc));
+                    DateTime.SpecifyKind(reader.GetDateTime(4), DateTimeKind.Utc),
+                    Source: reader.IsDBNull(6) ? null : reader.GetString(6),
+                    TimeByPerson: reader.GetBoolean(5));
             }
         }
 

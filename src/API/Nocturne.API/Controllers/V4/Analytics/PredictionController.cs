@@ -67,7 +67,6 @@ public class PredictionController : ControllerBase
     /// <param name="cancellationToken">Cancellation token</param>
     /// <returns>Glucose predictions including IOB, UAM, COB, and zero-temp curves</returns>
     [HttpGet]
-    [RemoteQuery]
     [RequireScope(Scope.GlucoseRead, Scope.TreatmentsRead)]
     [ProducesResponseType(typeof(GlucosePredictionResponse), 200)]
     [ProducesResponseType(typeof(ProblemDetails), 404)]
@@ -87,7 +86,8 @@ public class PredictionController : ControllerBase
 
         try
         {
-            var result = await _predictionService.GetPredictionsAsync(profileId, asOf: null, cancellationToken);
+            var result = await _predictionService.GetPredictionsAsync(profileId, cancellationToken: cancellationToken);
+            await _predictionService.MarkEstimateAsync(result, cancellationToken);
             return Ok(PredictionReadScopeGuard.Redact(result, HttpContext.GetGrantedScopes()));
         }
         catch (NoForecastException ex)
@@ -113,7 +113,6 @@ public class PredictionController : ControllerBase
     /// </summary>
     /// <returns>Status of the prediction service including configured source</returns>
     [HttpGet("status")]
-    [RemoteQuery]
     [RequireScope(Scope.GlucoseRead, Scope.TreatmentsRead)]
     [ProducesResponseType(typeof(PredictionStatusResponse), 200)]
     public async Task<ActionResult<PredictionStatusResponse>> GetStatus(CancellationToken cancellationToken = default)
@@ -162,7 +161,6 @@ public class PredictionController : ControllerBase
     /// <param name="profileId">Optional profile name. The device omits it (resolves the active profile).</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     [HttpGet("profile-snapshot")]
-    [RemoteQuery]
     [RequireScope(Scope.TherapyRead)]
     [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     [ProducesResponseType(typeof(ProfileSnapshotResponse), 200)]
@@ -190,6 +188,7 @@ public class PredictionController : ControllerBase
     {
         MissingTherapySetting.InsulinActionTime => "no_insulin_set",
         MissingTherapySetting.Sensitivity => "no_sensitivity_set",
+        MissingTherapySetting.Targets => "no_targets_set",
         _ => throw new ArgumentOutOfRangeException(nameof(missing), missing, "No forecast is refused for this setting."),
     };
 
@@ -199,6 +198,8 @@ public class PredictionController : ControllerBase
             "No insulin action time is set, so there is no forecast. Set a rapid-acting insulin and its action time.",
         MissingTherapySetting.Sensitivity =>
             "No insulin sensitivity is set, so there is no forecast. Set an insulin sensitivity in your profile.",
+        MissingTherapySetting.Targets =>
+            "No target range is set, so there is no forecast. Set a target range in your profile.",
         _ => throw new ArgumentOutOfRangeException(nameof(missing), missing, "No forecast is refused for this setting."),
     };
 }

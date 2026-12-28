@@ -93,7 +93,10 @@ public class AuthorizationService : IAuthorizationService, IDisposable
     public async Task<AuthorizationResponse?> GenerateJwtFromAccessTokenAsync(string accessToken)
     {
         _logger.LogDebug("Generating JWT for access token");
-        return await GenerateJwtFromDirectGrantAsync(accessToken);
+        // Nightguard sends the whole "token=..." of a token link as the path segment.
+        const string linkPrefix = "token=";
+        return await GenerateJwtFromDirectGrantAsync(
+            accessToken.StartsWith(linkPrefix, StringComparison.Ordinal) ? accessToken[linkPrefix.Length..] : accessToken);
     }
 
     /// <summary>
@@ -372,7 +375,6 @@ public class AuthorizationService : IAuthorizationService, IDisposable
         try
         {
             var label = subject.Name ?? "Unknown";
-            _logger.LogDebug("Creating new subject: {Name}", label);
 
             var deviceSubjectId = await _subjects.EnsureDeviceSubjectAsync(CancellationToken.None);
             var scopes = await ResolveScopesAsync(subject.Roles);
@@ -404,7 +406,7 @@ public class AuthorizationService : IAuthorizationService, IDisposable
                 throw new InputRefusedException(result.Error ?? "The subject could not be created.");
             }
 
-            _logger.LogDebug("Successfully created subject: {Name} with ID: {Id}", label, created.Id);
+            _logger.LogDebug("Successfully created subject: {Id}", created.Id);
 
             return new Subject
             {
@@ -419,7 +421,7 @@ public class AuthorizationService : IAuthorizationService, IDisposable
         }
         catch (Exception ex) when (ex is not MemberAccessChangedException)
         {
-            _logger.LogError(ex, "Error creating subject: {Name}", subject.Name);
+            _logger.LogError(ex, "Error creating subject");
             throw;
         }
     }

@@ -107,9 +107,8 @@
             <div class="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
               <span class="flex items-center gap-1">
                 <Clock class="h-3 w-3" />
-                Created {credential.createdAt
-                  ? formatMediumDateTime(credential.createdAt)
-                  : "Unknown"}
+                Created
+                {credential.createdAt ? formatMediumDateTime(credential.createdAt) : "Unknown"}
               </span>
               {#if credential.lastUsedAt}
                 <span class="flex items-center gap-1">
@@ -123,7 +122,7 @@
             <Button
               type="button"
               variant="ghost-destructive"
-              size="sm"
+              size="icon-sm"
               class="shrink-0"
               disabled={!canRemove || removingId === credential.id}
               onclick={() => onRemove(credential)}

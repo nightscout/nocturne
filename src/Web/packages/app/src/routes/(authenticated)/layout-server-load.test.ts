@@ -8,8 +8,20 @@ vi.mock("$app/env", () => ({
   building: false,
   dev: false,
 }));
+vi.mock("#lib/api/generated/dataOverviews.generated.remote.js", async () => {
+  const { remoteQuery } = await import("#lib/test-stubs/remote-resource.js");
+  return {
+    getAvailableYears: () => remoteQuery(() => ({ years: [2025] })),
+    getYearSummary: () => remoteQuery(() => ({ dailySummary: { days: [] } })),
+  };
+});
+vi.mock("#lib/api/generated/sleepReports.generated.remote.js", async () => {
+  const { remoteQuery } = await import("#lib/test-stubs/remote-resource.js");
+  return { getSingleNightByDate: (date: string) => remoteQuery(() => ({ night: date })) };
+});
 import { isRedirect, type Cookies } from "@sveltejs/kit";
 import { classifyHost, isTenantlessHost } from "#lib/server/tenantless-host.js";
+import { openingKey, type PageOpening } from "#lib/reports/opening.js";
 import { SHELL_DATA_KEY } from "#lib/constants/shell-data.js";
 import { SHARE_UNAVAILABLE_PATH } from "#lib/share-host.js";
 import { signInAddressForRequest } from "#lib/server/request-sign-in.js";
@@ -62,11 +74,16 @@ interface Situation {
   recoveryEmailPrompt?: { show: boolean; hasAddress?: boolean } | number;
   /** The caller's tenant memberships; a number rejects with that HTTP status. */
   myTenants?: { slug: string; displayName?: string }[] | number;
+  /** The id of the requested route; the dashboard's when unset. */
+  routeId?: string;
+  params?: Record<string, string>;
+  /** Whether the browser asks for the data alone, as a revalidation does. */
+  isDataRequest?: boolean;
   /** Whether the hooks found a guest link this browser held that has ended. */
   guestLinkExpired?: boolean;
 }
 
-/** URL properties the server load read outside `untrack`, which SvelteKit would re-run it on. */
+/** URL and route properties the load read outside `untrack`, which SvelteKit would re-run it on. */
 let trackedUrlReads: string[] = [];
 let backupSignInPromptReads = 0;
 let myTenantsReachableOnly: (boolean | undefined)[] = [];
@@ -75,17 +92,17 @@ let apiCalls: string[] = [];
 /** The invalidation keys the server load registered. */
 let declaredDependencies: string[] = [];
 
-function trackingUrl(href: string): { url: URL; untrack: <T>(fn: () => T) => T } {
+function trackingUrl(href: string, routeId: string, params: Record<string, string>) {
   trackedUrlReads = [];
   let untracked = false;
-  const target = new URL(href);
-  const url = new Proxy(target, {
-    get(obj, prop) {
-      if (!untracked) trackedUrlReads.push(String(prop));
-      const value: unknown = Reflect.get(obj, prop, obj);
-      return typeof value === "function" ? value.bind(obj) : value;
-    },
-  });
+  const tracked = <T extends object>(target: T): T =>
+    new Proxy(target, {
+      get(obj, prop) {
+        if (!untracked) trackedUrlReads.push(String(prop));
+        const value: unknown = Reflect.get(obj, prop, obj);
+        return typeof value === "function" ? value.bind(obj) : value;
+      },
+    });
   const untrack = <T>(fn: () => T): T => {
     untracked = true;
     try {
@@ -94,7 +111,12 @@ function trackingUrl(href: string): { url: URL; untrack: <T>(fn: () => T) => T }
       untracked = false;
     }
   };
-  return { url, untrack };
+  return {
+    url: tracked(new URL(href)),
+    route: tracked({ id: routeId }),
+    params: tracked(params),
+    untrack,
+  };
 }
 
 async function runLoad(situation: Situation) {
@@ -164,6 +186,12 @@ async function runLoad(situation: Situation) {
           return answer;
         },
       },
+      patientTimezone: {
+        getPatientTimezone: async () => {
+          apiCalls.push("patientTimezone");
+          return { timezone: "Pacific/Kiritimati" };
+        },
+      },
       passkey: {
         getAuthStatus: async () => {
           if (typeof situation.authStatus === "number") throw { status: situation.authStatus };
@@ -173,11 +201,18 @@ async function runLoad(situation: Situation) {
     },
   };
 
-  const { url, untrack } = trackingUrl(`https://${situation.host}${situation.pathname ?? "/"}`);
+  const { url, route, params, untrack } = trackingUrl(
+    `https://${situation.host}${situation.pathname ?? "/"}`,
+    situation.routeId ?? "/(authenticated)",
+    situation.params ?? {}
+  );
   const event = {
     locals,
     cookies,
     url,
+    route,
+    params,
+    isDataRequest: situation.isDataRequest ?? false,
     untrack,
     depends: (key: string) => declaredDependencies.push(key),
     parent: async () => ({ tenantless }),
@@ -194,11 +229,13 @@ async function runLoad(situation: Situation) {
 /** The page data the load returned, for situations that render rather than redirect. */
 async function loadedData(situation: Situation): Promise<{
   canViewRealtimeData: boolean;
+  opening: PageOpening | null;
   user: { name: string } | null;
   tenantTargets: { slug: string; displayName: string | null }[];
 }> {
   return (await runLoad(situation)) as {
     canViewRealtimeData: boolean;
+    opening: PageOpening | null;
     user: { name: string } | null;
     tenantTargets: { slug: string; displayName: string | null }[];
   };
@@ -563,6 +600,46 @@ describe("(authenticated) layout load — the onboarding core gate on the coach 
   });
 });
 
+describe("(authenticated) layout load — the reads a page opens with", () => {
+  const yearOverview = {
+    host: `acme.${BASE}`,
+    pathname: "/reports/year-overview",
+    routeId: "/(authenticated)/reports/year-overview",
+    status: { status: "ok", tenantSlug: "acme" },
+    authStatus: { onboardingCompleted: true },
+  };
+
+  it("sends them with the document of the page", async () => {
+    const { opening } = await loadedData(yearOverview);
+
+    await expect(opening?.answers[openingKey("getAvailableYears")]).resolves.toEqual({
+      years: [2025],
+    });
+    expect(trackedUrlReads).toEqual([]);
+  });
+
+  it("sends those of the day in the page's path, read untracked", async () => {
+    const date = "2026-02-10";
+    const { opening } = await loadedData({
+      ...yearOverview,
+      pathname: `/reports/sleep/${date}`,
+      routeId: "/(authenticated)/reports/sleep/[date]",
+      params: { date },
+    });
+
+    await expect(opening?.answers[openingKey("getSingleNightByDate", { date })]).resolves.toEqual({
+      night: date,
+    });
+    expect(trackedUrlReads).toEqual([]);
+  });
+
+  it("sends none when the shell is read again", async () => {
+    const { opening } = await loadedData({ ...yearOverview, isDataRequest: true });
+
+    expect(opening).toBeNull();
+  });
+});
+
 describe("(authenticated) layout load — client navigation", () => {
   it("reads the URL only untracked, so navigating does not re-run the server load", async () => {
     await loadedData({
@@ -766,7 +843,12 @@ describe("(authenticated) layout load: backup sign-in prompt", () => {
   it("starts the read with the status call rather than after it", async () => {
     await runLoad({ host: `sam.${BASE}`, ...tenant, backupSignInPrompt: { show: true } });
 
-    expect(apiCalls.slice(0, 3).sort()).toEqual(["myTenants", "prompt", "status"]);
+    expect(apiCalls.slice(0, 4).sort()).toEqual([
+      "myTenants",
+      "patientTimezone",
+      "prompt",
+      "status",
+    ]);
   });
 
   it("hides the prompt rather than failing the shell when the read fails", async () => {
@@ -888,5 +970,23 @@ describe("(authenticated) layout load: the sidebar's open state", () => {
     const data = await runLoad({ ...tenant, cookies: { "sidebar:state": "true" } });
 
     expect(data).toMatchObject({ sidebarOpen: true });
+  });
+});
+
+describe("(authenticated) layout load — the zone reports cut their days on", () => {
+  it("is the patient's, for the page's own range", async () => {
+    const data = (await runLoad({
+      host: `acme.${BASE}`,
+      status: { status: "ok", tenantSlug: "acme" },
+      authStatus: { onboardingCompleted: true },
+    })) as { reportTimeZone: string | null };
+
+    expect(data.reportTimeZone).toBe("Pacific/Kiritimati");
+  });
+
+  it("is not asked for on a host with no patient behind it", async () => {
+    await runLoad({ host: BASE, ...populatedTenantless });
+
+    expect(apiCalls).not.toContain("patientTimezone");
   });
 });

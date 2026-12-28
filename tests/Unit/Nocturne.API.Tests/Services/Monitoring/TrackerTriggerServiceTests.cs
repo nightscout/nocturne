@@ -112,12 +112,27 @@ public class TrackerTriggerServiceTests
             .Returns((Guid _, Func<ITrackerRepository, CancellationToken, Task<IReadOnlyList<TrackerInstance>>> work,
                 Func<IReadOnlyList<TrackerInstance>, bool> _, CancellationToken ct) => work(_repository.Object, ct));
 
+        _repository
+            .Setup(r => r.ExecuteUnderDefinitionLockAsync(
+                It.IsAny<Guid>(), It.IsAny<Func<ITrackerRepository, CancellationToken, Task<(IReadOnlyList<TrackerInstance>, List<TrackerInstance>, List<TrackerInstance>)>>>(),
+                It.IsAny<Func<(IReadOnlyList<TrackerInstance>, List<TrackerInstance>, List<TrackerInstance>), bool>>(), It.IsAny<CancellationToken>()))
+            .Returns((Guid _, Func<ITrackerRepository, CancellationToken, Task<(IReadOnlyList<TrackerInstance>, List<TrackerInstance>, List<TrackerInstance>)>> work,
+                Func<(IReadOnlyList<TrackerInstance>, List<TrackerInstance>, List<TrackerInstance>), bool> _, CancellationToken ct) => work(_repository.Object, ct));
+
+        _repository
+            .Setup(r => r.ReopenCompletedByAsync(It.IsAny<Guid>(), It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+
         _duplicates
             .Setup(d => d.GetSurvivorsAsync(
                 RecordType.DeviceEvent, It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((RecordType _, IReadOnlyCollection<Guid> ids, CancellationToken _) =>
                 ids.Where(id => !_outranked.Contains(id))
                     .ToDictionary(id => id, id => (IReadOnlyList<Guid>)(_copiesOf.GetValueOrDefault(id) ?? [])));
+
+        _repository
+            .Setup(r => r.GetDeviceEventCopiesAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((Guid id, CancellationToken _) => _outranked.Contains(id) ? null : _copiesOf.GetValueOrDefault(id) ?? []);
 
         _sut = new TrackerTriggerService(
             _repository.Object,
@@ -623,8 +638,8 @@ public class TrackerTriggerServiceTests
             .Returns((Guid _, Func<ITrackerRepository, CancellationToken, Task<TrackerStartRevert?>> work,
                 Func<TrackerStartRevert?, bool> _, CancellationToken ct) => work(_repository.Object, ct));
         _repository
-            .Setup(r => r.RevertStartAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((Guid definitionId, string startTreatmentId, CancellationToken _) =>
+            .Setup(r => r.RevertStartAsync(It.IsAny<Guid>(), It.IsAny<string>(), null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync((Guid definitionId, string startTreatmentId, DateTime? _, CancellationToken _) =>
             {
                 _reverts.Add((definitionId, startTreatmentId));
                 var run = running.FirstOrDefault(r => r.DefinitionId == definitionId && r.StartTreatmentId == startTreatmentId);
@@ -738,11 +753,12 @@ public class TrackerTriggerServiceTests
     public async Task Replay_StartsNothingOnATrackerEndedSinceTheEvent()
     {
         var definition = GivenDefinition();
+        var offered = Event(T0);
         _repository
-            .Setup(r => r.HasRunEndedAfterAsync(definition.Id, T0, It.IsAny<CancellationToken>()))
+            .Setup(r => r.HasRunEndedAfterAsync(definition.Id, T0, offered.Id.ToString(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(true);
 
-        await _sut.OnReplayedAsync([Event(T0)]);
+        await _sut.OnReplayedAsync([offered]);
 
         _started.Should().BeEmpty();
     }
@@ -756,7 +772,7 @@ public class TrackerTriggerServiceTests
     {
         var definition = GivenDefinition();
         _repository
-            .Setup(r => r.HasRunEndedAfterAsync(definition.Id, T0, It.IsAny<CancellationToken>()))
+            .Setup(r => r.HasRunEndedAfterAsync(definition.Id, T0, It.IsAny<string?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(false);
 
         await _sut.OnReplayedAsync([Event(T0)]);
@@ -769,7 +785,7 @@ public class TrackerTriggerServiceTests
     {
         var definition = GivenDefinition();
         _repository
-            .Setup(r => r.HasRunEndedAfterAsync(definition.Id, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .Setup(r => r.HasRunEndedAfterAsync(definition.Id, It.IsAny<DateTime>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(true);
 
         await _sut.OnCreatedAsync([Event(T0)]);

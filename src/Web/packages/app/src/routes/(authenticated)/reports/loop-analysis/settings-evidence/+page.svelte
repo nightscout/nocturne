@@ -6,7 +6,8 @@
   import SettingsEvidenceBody from "#lib/components/reports/loop-analysis/SettingsEvidenceBody.svelte";
 
   const analysis = getLoopAnalysis();
-  const resource = contextResource(() => getSettingsEvidence(analysis.query), {
+  const read = analysis.sent.over("getSettingsEvidence", getSettingsEvidence);
+  const resource = contextResource(() => read(analysis.query), {
     errorTitle: "Cannot load the settings evidence",
   });
 </script>

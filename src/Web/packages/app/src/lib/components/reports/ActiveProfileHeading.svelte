@@ -19,9 +19,10 @@
 
 {#if multiple || percentage != null || timeshift != null}
   <p class="text-xs font-medium text-muted-foreground">
-    <span class="text-foreground">{profile.profileName}</span>
+    <span class="text-foreground">{profile.displayName}</span>
     {#if multiple}
-      · {sharePercent === 0 && (profile.share ?? 0) > 0
+      ·
+      {sharePercent === 0 && (profile.share ?? 0) > 0
         ? `<${wholePercent(1)}`
         : wholePercent(sharePercent)}
     {/if}

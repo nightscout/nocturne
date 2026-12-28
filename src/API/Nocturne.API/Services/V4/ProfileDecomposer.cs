@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using Nocturne.API.Services.Profiles;
 using Nocturne.Core.Contracts.Audit;
@@ -163,7 +164,7 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
             {
                 var stores = profiles
                     .Where(p => p.Id is not null && unstored.Contains(p.Id))
-                    .SelectMany(p => p.Store.Keys.Select(store => (LegacyId: $"{p.Id}:{store}", DocumentId: p.Id!)))
+                    .SelectMany(p => p.Store.Keys.Select(store => (LegacyId: LegacyIdCase.DocumentKey(p.Id!, store), DocumentId: p.Id!)))
                     .DistinctBy(s => s.LegacyId, StringComparer.Ordinal)
                     .ToDictionary(s => s.LegacyId, s => s.DocumentId, StringComparer.Ordinal);
                 var deleted = await _therapySettingsRepo.GetDeletedLegacyIdsAsync(stores.Keys, token);
@@ -318,7 +319,7 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
     internal static bool CarriesWritableStore(Profile profile) =>
         profile.Store.Keys.Any(store => !IsProfileSwitchStoreName(store));
 
-    private static readonly Regex ProfileSwitchStoreName = new("@@@@@[0-9]+$", RegexOptions.Compiled);
+    private static readonly Regex ProfileSwitchStoreName = new($"{V4Models.ProfileDisplayName.SwitchMarker}[0-9]+$", RegexOptions.Compiled);
 
     /// <summary>
     /// The ids of the documents of <paramref name="profiles"/> that no live row in <paramref name="stored"/> holds and
@@ -454,8 +455,10 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
         return (echoes, ids.Where(stored.ContainsKey).ToHashSet(StringComparer.Ordinal));
     }
 
-    /// <summary>The stores of <paramref name="profiles"/>, leaving out profile-switch snapshots.</summary>
-    /// <param name="firstMinted">The correlation id minted for the first profile with a store.</param>
+    /// <summary>
+    /// The stores of <paramref name="profiles"/>, leaving out profile-switch snapshots. <paramref name="firstMinted"/> is the
+    /// correlation id minted for the first profile with a store.
+    /// </summary>
     private List<StoreEntry> StoreEntries(IReadOnlyList<Profile> profiles, Guid firstMinted)
     {
         var entries = new List<StoreEntry>();
@@ -480,7 +483,7 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
                     continue;
                 }
 
-                entries.Add(new StoreEntry(profile, storeName, profileData, $"{profile.Id}:{storeName}", minted));
+                entries.Add(new StoreEntry(profile, storeName, profileData, LegacyIdCase.DocumentKey(profile.Id!, storeName), minted));
             }
         }
 
@@ -552,11 +555,11 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
         var storedNewest = await _therapySettingsRepo.GetNewestDocumentRowAsync(ct);
         var claims = storedNewest is null
             || storedNewest.Timestamp <= VersionStart(newest)
-            || storedNewest.LegacyId?.StartsWith($"{newest.Id}:", StringComparison.Ordinal) == true;
+            || storedNewest.LegacyId?.StartsWith(LegacyIdCase.DocumentKey(newest.Id!, string.Empty), StringComparison.Ordinal) == true;
         if (!claims)
             return new DefaultClaim(false, null);
 
-        return new DefaultClaim(true, DefaultStoreOf(newest) is { } store ? $"{newest.Id}:{store}" : null);
+        return new DefaultClaim(true, DefaultStoreOf(newest) is { } store ? LegacyIdCase.DocumentKey(newest.Id!, store) : null);
     }
 
     /// <summary>The store <paramref name="profile"/> names as its default among those it carries, an exact match.</summary>
@@ -564,7 +567,7 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
         profile.Store.Keys.FirstOrDefault(k => string.Equals(k, profile.DefaultProfile, StringComparison.Ordinal));
 
     private static bool IsUnwritten(Profile profile, string store, IReadOnlySet<string> refused) =>
-        IsProfileSwitchStoreName(store) || refused.Contains($"{profile.Id}:{store}");
+        IsProfileSwitchStoreName(store) || refused.Contains(LegacyIdCase.DocumentKey(profile.Id!, store));
 
     /// <summary>The outcome of <see cref="ResolveDefaultClaimAsync"/>.</summary>
     private sealed record DefaultClaim(bool Claims, string? LegacyId);
@@ -601,6 +604,42 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
         }
     }
 
+    /// <summary>
+    /// Whether <paramref name="sent"/> would store what <paramref name="newest"/>, the newest stored document, holds, and
+    /// start no earlier: both state the same but for their dates.
+    /// </summary>
+    internal static bool Restates(Profile sent, Profile newest)
+    {
+        if (VersionStart(sent) < VersionStart(newest) || sent.DefaultProfile != newest.DefaultProfile)
+            return false;
+
+        var stores = WritableStores(sent);
+        return stores.Count > 0 && stores.SetEquals(WritableStores(newest))
+            && stores.All(store => JsonElement.DeepEquals(Stated(sent, store), Stated(newest, store)));
+
+        static HashSet<string> WritableStores(Profile profile) =>
+            profile.Store.Keys.Where(store => !IsProfileSwitchStoreName(store)).ToHashSet(StringComparer.Ordinal);
+
+        static JsonElement Stated(Profile profile, string store)
+        {
+            var data = profile.Store[store];
+            var settings = MapToTherapySettings(profile, data, store, string.Empty, isDefault: false, correlationId: null);
+            settings.StartDate = null;
+            settings.AdditionalProperties = ProfileUploaderFields.WithoutDates(settings.AdditionalProperties);
+            V4Models.V4RecordBase[] rows =
+            [
+                settings,
+                MapToBasalSchedule(profile, data, store, string.Empty, null),
+                MapToCarbRatioSchedule(profile, data, store, string.Empty, null),
+                MapToSensitivitySchedule(profile, data, store, string.Empty, null),
+                MapToTargetRangeSchedule(profile, data, store, string.Empty, null),
+            ];
+            foreach (var row in rows)
+                (row.Id, row.Timestamp) = (Guid.Empty, default);
+            return JsonSerializer.SerializeToElement(rows.Cast<object>());
+        }
+    }
+
     #region Mapping Methods
 
     /// <summary>
@@ -621,7 +660,8 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
         // is never in force at a time and is read only when it heads the list. Its mills or created_at
         // place it where its client meant it instead. A zone-less startDate is read as UTC where
         // Nightscout reads it in the server's zone, which is UTC in its container image.
-        if (profile.Mills != 0)
+        // One that deletes by its id needs no time a date can hold.
+        if (profile.Mills != 0 && (profile.IsValid != false || RepresentableInstant.Holds(profile.Mills)))
             return profile.Mills.ToUtcDateTime();
 
         return UploaderTimestamp.ParseUtcDateTime(profile.CreatedAt) ?? DateTime.UnixEpoch;
@@ -681,7 +721,7 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
             DocumentDefaultProfile = profile.DefaultProfile,
             EnteredBy = profile.EnteredBy,
             IsExternallyManaged = profile.IsExternallyManaged,
-            StartDate = profile.StartDate,
+            StartDate = RecordTime.FitUploaded(profile.StartDate, ColumnLengths.TherapySettings.StartDate),
         });
     }
 
@@ -823,9 +863,10 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
     }
 
     /// <summary>
-    /// Merges separate low- and high-target <see cref="TimeValue"/> lists into a single list of
-    /// <see cref="V4Models.TargetRangeEntry"/> records. When a matching high entry is not found for a
-    /// given time slot, the low value is used as the high value as a safe fallback.
+    /// Merges the separate low- and high-target <see cref="TimeValue"/> lists into one list of
+    /// <see cref="V4Models.TargetRangeEntry"/> records, with an entry at each time of day either list starts a
+    /// block at. Each holds the low and the high in force then, each list read on its own as Nightscout reads it.
+    /// Without a high list the low is the high too; without a low list there is no target.
     /// </summary>
     /// <remarks>
     /// Nightscout profile target ranges are stored in the profile's display units, but the V4
@@ -862,19 +903,34 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
         var toMgdl = V4Models.GlucoseUnits.Parse(units) == V4Models.GlucoseUnit.Mmol
             ? (Func<double, double>)(value => Math.Round(value * GlucoseConstants.MgdlPerMmol))
             : value => value;
-        var highLookup = highs.ToDictionary(h => h.Time, h => h.Value);
+        if (lows.Count == 0)
+            return [];
+        if (highs.Count == 0)
+            highs = lows;
 
-        return lows.Select(low =>
-        {
-            low.EnsureTimeAsSeconds();
-            return new V4Models.TargetRangeEntry
+        return [.. lows.Concat(highs)
+            .Select(tv =>
             {
-                Time = low.Time,
-                Low = toMgdl(low.Value),
-                High = toMgdl(highLookup.TryGetValue(low.Time, out var high) ? high : low.Value),
-                TimeAsSeconds = low.TimeAsSeconds,
-            };
-        }).ToList();
+                tv.EnsureTimeAsSeconds();
+                return tv;
+            })
+            .DistinctBy(SecondsOf)
+            .OrderBy(SecondsOf)
+            .Select(start => new V4Models.TargetRangeEntry
+            {
+                Time = start.Time,
+                Low = toMgdl(ValueAt(lows, SecondsOf(start))),
+                High = toMgdl(ValueAt(highs, SecondsOf(start))),
+                TimeAsSeconds = start.TimeAsSeconds,
+            })];
+
+        static int SecondsOf(TimeValue tv) => V4Models.ScheduleEntryTime.SecondsOf(tv.TimeAsSeconds, tv.Time);
+
+        static double ValueAt(List<TimeValue> list, int seconds)
+        {
+            V4Models.ScheduleEntryTime.TryEntryAt(list, seconds, SecondsOf, out var inForce);
+            return inForce.Value;
+        }
     }
 
     /// <summary>
@@ -987,7 +1043,7 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
             document => document.Id,
             document => document.Written!.Store.Keys
                 .Where(store => !IsProfileSwitchStoreName(store))
-                .Select(store => $"{document.Id}:{store}")
+                .Select(store => LegacyIdCase.DocumentKey(document.Id, store))
                 .ToHashSet(StringComparer.Ordinal),
             StringComparer.Ordinal);
 
@@ -1095,7 +1151,7 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
     }
 
     private static bool IsKeyedUnder(V4Models.TherapySettings row, string documentId) =>
-        row.LegacyId?.StartsWith(documentId + ":", StringComparison.Ordinal) == true;
+        row.LegacyId?.StartsWith(LegacyIdCase.DocumentKey(documentId, string.Empty), StringComparison.Ordinal) == true;
 
     /// <summary>
     /// Keys each of the unkeyed settings <paramref name="rows"/>, and the schedules
@@ -1113,7 +1169,7 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
         await KeySiblingsAsync(_targetRangeScheduleRepo, rows, documentId, origin, ct);
         foreach (var row in rows)
         {
-            row.LegacyId = $"{documentId}:{row.ProfileName}";
+            row.LegacyId = LegacyIdCase.DocumentKey(documentId, row.ProfileName);
             await _therapySettingsRepo.UpdateAsync(row.Id, row, origin, ct);
         }
     }
@@ -1127,7 +1183,7 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
         {
             foreach (var sibling in siblings)
             {
-                sibling.LegacyId = $"{documentId}:{row.ProfileName}";
+                sibling.LegacyId = LegacyIdCase.DocumentKey(documentId, row.ProfileName);
                 await repository.UpdateAsync(sibling.Id, sibling, origin, ct);
             }
         }
@@ -1190,7 +1246,7 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
     /// <inheritdoc />
     public async Task<int> DeleteByLegacyIdAsync(string legacyId, WriteOrigin origin, CancellationToken ct = default)
     {
-        var prefix = legacyId + ":";
+        var prefix = LegacyIdCase.DocumentKey(legacyId, string.Empty);
         var deleted = 0;
 
         deleted += await _therapySettingsRepo.DeleteByLegacyIdPrefixAsync(prefix, origin, ct);

@@ -3,6 +3,7 @@ using Nocturne.API.Services.Alerts.Conditions;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.V4;
@@ -27,7 +28,14 @@ public interface IGlucoseStatusClassifier
     /// <see cref="Defaults"/> and does not call this; see
     /// <see cref="GlucoseStatusClassifierExtensions.ClassifyForReaderAsync"/>.
     /// </summary>
-    TenantOverviewThresholds ResolveThresholds(IEnumerable<AlertRuleSnapshot> enabledRules);
+    /// <param name="enabledRules">The tenant's enabled rules.</param>
+    /// <param name="targets">Reads the tenant's target range for a limit that names it, from the scope the rules
+    /// were read in. Null for a reader without <see cref="Core.Models.Authorization.Scope.TherapyRead"/>: the
+    /// thresholds would tell the target, so a rule whose limit names it is left out, as it is when the target is unknown.</param>
+    /// <param name="nowUtc">The instant whose target is in effect.</param>
+    /// <param name="ct">Stops the read.</param>
+    Task<TenantOverviewThresholds> ResolveThresholdsAsync(
+        IEnumerable<AlertRuleSnapshot> enabledRules, ITargetRangeResolver? targets, DateTime nowUtc, CancellationToken ct);
 
     /// <summary>
     /// Classifies a reading. <paramref name="lastReadingAt"/> stands in for the reading's time
@@ -48,7 +56,8 @@ public static class GlucoseStatusClassifierExtensions
     /// Classifies a reading against the thresholds the reader may see: the tenant's rules when the caller says
     /// its reader <paramref name="mayReadAlertRules"/> and the reader is not a public share, which never may;
     /// otherwise <see cref="IGlucoseStatusClassifier.Defaults"/>, so the status tells nothing of where the rules
-    /// sit. Null when the classification fails, so the reading is served without its status rather than not at all.
+    /// sit. A rule whose limit names a target is left out, because no clock face, the one reader here, serves the therapy
+    /// profile. Null when the classification fails, so the reading is served without its status rather than not at all.
     /// </summary>
     public static async Task<GlucoseStatus?> ClassifyForReaderAsync(
         this IGlucoseStatusClassifier classifier,
@@ -65,7 +74,8 @@ public static class GlucoseStatusClassifierExtensions
         {
             var thresholds = reader.IsShare || !mayReadAlertRules
                 ? classifier.Defaults
-                : classifier.ResolveThresholds(await alertRepository.GetEnabledRulesAsync(cancellationToken));
+                : await classifier.ResolveThresholdsAsync(
+                    await alertRepository.GetEnabledRulesAsync(cancellationToken), targets: null, nowUtc, cancellationToken);
             return classifier.Classify(mgdl, readingTimestamp, lastReadingAt: null, thresholds, nowUtc);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -79,7 +89,6 @@ public static class GlucoseStatusClassifierExtensions
 /// <inheritdoc />
 public class GlucoseStatusClassifier : IGlucoseStatusClassifier
 {
-    private readonly TimeSpan _staleAfter;
     private readonly ILogger<GlucoseStatusClassifier> _logger;
 
     public GlucoseStatusClassifier(IConfiguration configuration, ILogger<GlucoseStatusClassifier> logger)
@@ -89,18 +98,53 @@ public class GlucoseStatusClassifier : IGlucoseStatusClassifier
             Low: configuration.GetValue("Thresholds:BgTargetBottom", ApplicationConstants.Web.Thresholds.BgTargetBottom),
             High: configuration.GetValue("Thresholds:BgTargetTop", ApplicationConstants.Web.Thresholds.BgTargetTop),
             UrgentHigh: configuration.GetValue("Thresholds:BgHigh", ApplicationConstants.Web.Thresholds.BgHigh));
-        _staleAfter = TimeSpan.FromMinutes(configuration.GetValue("Overview:StaleAfterMinutes", 25));
         _logger = logger;
     }
 
     public TenantOverviewThresholds Defaults { get; }
 
-    public TimeSpan StaleAfter => _staleAfter;
+    public TimeSpan StaleAfter { get; } = TimeSpan.FromMinutes(GlucoseConstants.StaleAfterMinutes);
 
-    public TenantOverviewThresholds ResolveThresholds(IEnumerable<AlertRuleSnapshot> enabledRules) =>
-        ResolveThresholds(
+    public async Task<TenantOverviewThresholds> ResolveThresholdsAsync(
+        IEnumerable<AlertRuleSnapshot> enabledRules, ITargetRangeResolver? targets, DateTime nowUtc, CancellationToken ct)
+    {
+        var rules = ParseThresholdRules(enabledRules.Where(r => r.ConditionType == AlertConditionType.Threshold)).ToList();
+        var target = targets is not null && rules.Any(r => r.Condition is { Value: null, ValueFrom: not null })
+            ? await FindTargetAsync(targets, nowUtc, ct)
+            : null;
+
+        return ResolveThresholds(
             Defaults,
-            ParseThresholdRules(enabledRules.Where(r => r.ConditionType == AlertConditionType.Threshold)));
+            from rule in rules
+            let limit = LimitOf(rule.Condition, target)
+            where limit is not null
+            select (rule.Direction, (double)limit.Value, rule.Severity));
+    }
+
+    /// <summary>The target in effect; null when there is none or it cannot be read, as the alert engine has it.</summary>
+    private async Task<(decimal Low, decimal High)?> FindTargetAsync(
+        ITargetRangeResolver targets, DateTime nowUtc, CancellationToken ct)
+    {
+        try
+        {
+            return await targets.FindBGTargetRangeAsync(nowUtc.ToMills(), ct: ct) is { } target
+                ? (target.Low.ToDecimal(), target.High.ToDecimal())
+                : null;
+        }
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
+        {
+            _logger.LogWarning(ex, "Failed to resolve the target range; threshold rules whose limit names it are left out");
+            return null;
+        }
+    }
+
+    private static decimal? LimitOf(ThresholdCondition condition, (decimal Low, decimal High)? target) =>
+        condition.Value ?? condition.ValueFrom switch
+        {
+            { Fact: AlertLimitFact.TargetLow } from => target?.Low + (from.Offset ?? 0),
+            { Fact: AlertLimitFact.TargetHigh } from => target?.High + (from.Offset ?? 0),
+            _ => null,
+        };
 
     public GlucoseStatus Classify(
         double? mgdl,
@@ -108,9 +152,9 @@ public class GlucoseStatusClassifier : IGlucoseStatusClassifier
         DateTime? lastReadingAt,
         TenantOverviewThresholds thresholds,
         DateTime nowUtc) =>
-        Classify(mgdl, readingTimestamp, lastReadingAt, thresholds, _staleAfter, nowUtc);
+        Classify(mgdl, readingTimestamp, lastReadingAt, thresholds, StaleAfter, nowUtc);
 
-    private IEnumerable<(string Direction, double Value, AlertRuleSeverity Severity)> ParseThresholdRules(
+    private IEnumerable<(string Direction, ThresholdCondition Condition, AlertRuleSeverity Severity)> ParseThresholdRules(
         IEnumerable<AlertRuleSnapshot> rules)
     {
         foreach (var rule in rules)
@@ -135,11 +179,7 @@ public class GlucoseStatusClassifier : IGlucoseStatusClassifier
                 continue;
             }
 
-            // A limit from a fact (a target, the newest reading) has no fixed value to bucket by.
-            if (condition.Value is not { } value)
-                continue;
-
-            yield return (direction, (double)value, rule.Severity);
+            yield return (direction, condition, rule.Severity);
         }
     }
 

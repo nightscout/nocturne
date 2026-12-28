@@ -39,6 +39,7 @@ public interface IOAuthClientService
     /// <param name="redirectUris">Allowed redirect URIs (must already be validated).</param>
     /// <param name="scope">Space-delimited scope string.</param>
     /// <param name="createdFromIp">IP address that performed the registration request.</param>
+    /// <param name="ct">Stops the registration.</param>
     /// <returns>The registered <see cref="OAuthClientInfo"/>.</returns>
     Task<OAuthClientInfo> RegisterClientAsync(
         string? softwareId,

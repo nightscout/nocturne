@@ -13,6 +13,7 @@ using Nocturne.API.Controllers.V1;
 using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.Platform;
 using Nocturne.Core.Contracts.Profiles;
+using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 using Xunit;
@@ -72,6 +73,34 @@ public class ProfileWriteRoutesTests
         var result = await NewController(service.Object, "").UpdateProfile(sent);
 
         result.Result.Should().BeOfType<BadRequestObjectResult>().Which.Value.Should().Be(ProfileUpdate.NothingToWriteMessage);
+    }
+
+    [Fact]
+    public async Task CreateProfiles_OfASingleDocumentWithNothingToWrite_AnswersBadRequest()
+    {
+        var service = new Mock<IProfileWriteService>();
+        service
+            .Setup(s => s.CreateProfilesAsync(It.IsAny<IEnumerable<Profile>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new BulkWrite<Profile>([], 0));
+
+        var result = await NewController(service.Object, "").CreateProfiles(
+            JsonDocument.Parse("""{"defaultProfile":"Default","store":{}}""").RootElement.Clone());
+
+        result.Result.Should().BeOfType<BadRequestObjectResult>().Which.Value.Should().Be(ProfileUpdate.NothingToWriteMessage);
+    }
+
+    [Fact]
+    public async Task CreateProfiles_OfAnArrayWithNothingToWrite_AnswersOkWithoutIt()
+    {
+        var service = new Mock<IProfileWriteService>();
+        service
+            .Setup(s => s.CreateProfilesAsync(It.IsAny<IEnumerable<Profile>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new BulkWrite<Profile>([], 0));
+
+        var result = await NewController(service.Object, "").CreateProfiles(
+            JsonDocument.Parse("""[{"defaultProfile":"Default","store":{}}]""").RootElement.Clone());
+
+        result.Result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeAssignableTo<Profile[]>().Which.Should().BeEmpty();
     }
 
     [Fact]

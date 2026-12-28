@@ -71,7 +71,7 @@ describe("insulin dosing profile report", () => {
     "says why range figures are limited when range analytics carries %s",
     async (reason, sentence) => {
       respond(reason);
-      render(IdpPage);
+      await render(IdpPage);
 
       await expect.element(page.getByText(NOTE)).toBeVisible();
       await expect.element(page.getByText(sentence)).toBeVisible();
@@ -80,7 +80,7 @@ describe("insulin dosing profile report", () => {
 
   it("shows no time zone note when range analytics carries no reason", async () => {
     respond();
-    render(IdpPage);
+    await render(IdpPage);
 
     await expect.element(page.getByText("0 readings")).toBeVisible();
     await expect.element(page.getByText(NOTE)).not.toBeInTheDocument();
@@ -89,14 +89,14 @@ describe("insulin dosing profile report", () => {
 
   it("says the hourly bolus chart cannot be drawn instead of drawing it empty", async () => {
     respond(TimeZoneUnavailableReason.NotConfigured);
-    render(IdpPage);
+    await render(IdpPage);
 
     await expect.element(page.getByText(BOLUS_HOURS)).toBeVisible();
   });
 
   it("states the cause once and folds the UTC days into the note when reliability falls short", async () => {
     respond(TimeZoneUnavailableReason.NotConfigured);
-    render(IdpPage);
+    await render(IdpPage);
 
     await expect
       .element(page.getByText(/Days\s+of\s+data\s+are\s+counted\s+on\s+UTC\s+days\./))

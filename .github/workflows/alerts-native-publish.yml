@@ -24,6 +24,9 @@ concurrency:
   cancel-in-progress: false
 
 env:
+  # As in tests.yml: a fetch over a dead connection ends, and is tried again.
+  GIT_HTTP_LOW_SPEED_LIMIT: "100000"
+  GIT_HTTP_LOW_SPEED_TIME: "60"
   RELEASE_TAG: alerts-native
   # Assets are kept for the crates/ trees of this many most recent crates/ commits on main.
   KEEP_TREES: 30
@@ -34,7 +37,7 @@ jobs:
     # history that lacks main's latest trees.
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 20
     outputs:
       tree: ${{ steps.tree.outputs.tree }}
       published: ${{ steps.tree.outputs.published }}
@@ -111,12 +114,12 @@ jobs:
   publish:
     needs: [tree, build]
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
-        with:
-          fetch-depth: 0
-      - uses: actions/download-artifact@v7
+      - name: History
+        run: .github/scripts/fetch-history.sh
+      - uses: actions/download-artifact@v8
         with:
           path: dist
           merge-multiple: true

@@ -1,26 +1,29 @@
-import { createHash } from 'crypto';
-import { Server as HttpServer } from 'http';
-import type { BridgeConfig, BridgeInstance } from './types.js';
-import { buildConfig } from './lib/config-builder.js';
-import SocketIOServer from './lib/socketio-server.js';
-import SignalRClient from './lib/signalr-client.js';
-import MessageTranslator from './lib/message-translator.js';
-import TenantRegistry, { type DiscoveredTenant, type TenantDirectory } from './lib/tenant-registry.js';
-import logger from './lib/logger.js';
-import { isRecord, stringField } from './lib/payload.js';
+import { createHash } from "crypto";
+import { Server as HttpServer } from "http";
+import type { BridgeConfig, BridgeInstance } from "./types.js";
+import { buildConfig } from "./lib/config-builder.js";
+import SocketIOServer from "./lib/socketio-server.js";
+import SignalRClient from "./lib/signalr-client.js";
+import MessageTranslator from "./lib/message-translator.js";
+import TenantRegistry, {
+  type DiscoveredTenant,
+  type TenantDirectory,
+} from "./lib/tenant-registry.js";
+import logger from "./lib/logger.js";
+import { isRecord, stringField } from "./lib/payload.js";
 
 const DISCOVERY_TIMEOUT_MS = 10_000;
 const DEFAULT_TENANT_REFRESH_INTERVAL_MS = 5_000;
 
 /** Derive the API base URL from a SignalR hub URL (".../hubs/data" -> "..."). */
 function apiBaseFromHubUrl(hubUrl: string): string {
-  return hubUrl.replace(/\/hubs\/\w+$/, '');
+  return hubUrl.replace(/\/hubs\/\w+$/, "");
 }
 
 /** Discover active tenants from the Nocturne admin API. */
 async function discoverTenants(
   apiBaseUrl: string,
-  instanceKeyHash: string,
+  instanceKeyHash: string
 ): Promise<DiscoveredTenant[]> {
   const url = `${apiBaseUrl}/api/v4/admin/tenants`;
   logger.info(`Discovering tenants from ${url}`);
@@ -29,51 +32,48 @@ async function discoverTenants(
     // X-Instance-Service marks this as a genuine service call so the API's
     // InstanceKeyHandler honors the instance key (a bare key is ignored).
     headers: {
-      'X-Instance-Key': instanceKeyHash,
-      'X-Instance-Service': 'nocturne-bridge',
+      "X-Instance-Key": instanceKeyHash,
+      "X-Instance-Service": "nocturne-bridge",
     },
     signal: AbortSignal.timeout(DISCOVERY_TIMEOUT_MS),
   });
 
   if (!response.ok) {
-    throw new Error(
-      `Tenant discovery failed: ${response.status} ${response.statusText}`,
-    );
+    throw new Error(`Tenant discovery failed: ${response.status} ${response.statusText}`);
   }
 
   const tenants: unknown = await response.json();
   if (!Array.isArray(tenants)) {
-    throw new Error('Tenant discovery returned no tenant list');
+    throw new Error("Tenant discovery returned no tenant list");
   }
   const active = tenants.flatMap((t) => {
-    const id = stringField(t, 'id');
-    const slug = stringField(t, 'slug');
+    const id = stringField(t, "id");
+    const slug = stringField(t, "slug");
     return isRecord(t) && t.isActive && id && slug ? [{ id, slug }] : [];
   });
 
-  logger.info(`Discovered ${active.length} active tenant(s): ${active.map((t) => t.slug).join(', ')}`);
+  logger.info(
+    `Discovered ${active.length} active tenant(s): ${active.map((t) => t.slug).join(", ")}`
+  );
   return active;
 }
 
-/** The tenant the API serves on the apex domain, or null when it serves none.
- *  Asked of the API rather than counted from the tenant list, so the bridge
- *  never disagrees with it about which tenants make an apex ambiguous. */
-async function discoverApexTenant(
-  apiBaseUrl: string,
-  baseDomain: string,
-): Promise<string | null> {
+/**
+ * The tenant the API serves on the apex domain, or null when it serves none. Asked of the API
+ * rather than counted from the tenant list, so the bridge never disagrees with it about which
+ * tenants make an apex ambiguous.
+ */
+async function discoverApexTenant(apiBaseUrl: string, baseDomain: string): Promise<string | null> {
   const response = await fetch(`${apiBaseUrl}/api/v4/status`, {
-    headers: { 'X-Forwarded-Host': baseDomain },
+    headers: { "X-Forwarded-Host": baseDomain },
     signal: AbortSignal.timeout(DISCOVERY_TIMEOUT_MS),
   });
 
   if (!response.ok) {
-    throw new Error(
-      `Apex tenant discovery failed: ${response.status} ${response.statusText}`,
-    );
+    throw new Error(`Apex tenant discovery failed: ${response.status} ${response.statusText}`);
   }
 
-  return stringField(await response.json(), 'tenantSlug') ?? null;
+  return stringField(await response.json(), "tenantSlug") ?? null;
 }
 
 /** Create a SignalR client for a specific tenant. */
@@ -83,7 +83,7 @@ function createTenantClient(
   tenantSlug: string,
   tenantId: string,
   baseDomain: string,
-  confirmReconnect: () => Promise<boolean>,
+  confirmReconnect: () => Promise<boolean>
 ): SignalRClient {
   const tenantHost = `${tenantSlug}.${baseDomain}`;
   const messageTranslator = new MessageTranslator(socketIOServer, tenantSlug, tenantId);
@@ -97,7 +97,7 @@ function createTenantClient(
     maxReconnectDelay: config.signalr.maxReconnectDelay,
     instanceKey: config.instanceKey,
     // See TenantAwareHub.ExpectedTenantHeader in the API.
-    connectionHeaders: { 'X-Forwarded-Host': tenantHost, 'X-Expected-Tenant-Id': tenantId },
+    connectionHeaders: { "X-Forwarded-Host": tenantHost, "X-Expected-Tenant-Id": tenantId },
     confirmReconnect,
   });
 }
@@ -106,7 +106,7 @@ export async function setupBridge(
   httpServer: HttpServer,
   userConfig: Partial<BridgeConfig>
 ): Promise<BridgeInstance> {
-  logger.info('Setting up WebSocket Bridge...');
+  logger.info("Setting up WebSocket Bridge...");
 
   const config = buildConfig(userConfig);
 
@@ -116,7 +116,7 @@ export async function setupBridge(
   // broadcast tenant data unauthenticated. Callers catch this and keep the web
   // app running with real-time updates disabled.
   if (!config.baseDomain) {
-    throw new Error('BASE_DOMAIN is required to run the WebSocket bridge');
+    throw new Error("BASE_DOMAIN is required to run the WebSocket bridge");
   }
   const baseDomain = config.baseDomain;
 
@@ -133,7 +133,7 @@ export async function setupBridge(
   // policy. Both sides share INSTANCE_KEY as the HMAC secret.
   if (!config.instanceKey) {
     logger.warn(
-      'INSTANCE_KEY is not set — every Socket.IO handshake ticket will fail verification, so realtime will be disabled until it is configured.',
+      "INSTANCE_KEY is not set — every Socket.IO handshake ticket will fail verification, so realtime will be disabled until it is configured."
     );
   }
 
@@ -149,15 +149,15 @@ export async function setupBridge(
     baseDomain,
     null,
     config.instanceKey,
-    apiBaseUrl,
+    apiBaseUrl
   );
 
   await socketIOServer.start();
-  logger.info('Socket.IO server started');
+  logger.info("Socket.IO server started");
 
-  const instanceKeyHash = createHash('sha256')
+  const instanceKeyHash = createHash("sha256")
     .update(config.instanceKey)
-    .digest('hex')
+    .digest("hex")
     .toLowerCase();
 
   const registry: TenantRegistry<SignalRClient> = new TenantRegistry({
@@ -170,7 +170,13 @@ export async function setupBridge(
     },
     createConnection: (slug, id) => {
       const client: SignalRClient = createTenantClient(
-        socketIOServer, config, slug, id, baseDomain, () => registry.confirm(slug, client));
+        socketIOServer,
+        config,
+        slug,
+        id,
+        baseDomain,
+        () => registry.confirm(slug, client)
+      );
       return client;
     },
     refreshIntervalMs: userConfig.tenantRefreshIntervalMs ?? DEFAULT_TENANT_REFRESH_INTERVAL_MS,
@@ -193,9 +199,7 @@ export async function setupBridge(
     if (client) {
       void client.invokeAlarmAck(level, group, silenceTime, subscriber);
     } else {
-      logger.warn(
-        `/alarm ack for tenant ${tenantSlug} has no connected SignalR client`,
-      );
+      logger.warn(`/alarm ack for tenant ${tenantSlug} has no connected SignalR client`);
     }
   };
 

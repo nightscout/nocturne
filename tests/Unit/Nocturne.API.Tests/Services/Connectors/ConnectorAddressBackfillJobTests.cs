@@ -1,4 +1,6 @@
 using System.Text.Json;
+using Moq;
+using Nocturne.Connectors.Core.Interfaces;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -36,6 +38,7 @@ public class ConnectorAddressBackfillJobTests : IDisposable
     private readonly TenantContext _tenant;
     private readonly CountingRepository _repository;
     private readonly ListLogger<ConnectorAddressBackfillJob> _logger = new();
+    private readonly Mock<IConnectorCacheInvalidator> _invalidator = new();
 
     public ConnectorAddressBackfillJobTests()
     {
@@ -79,7 +82,27 @@ public class ConnectorAddressBackfillJobTests : IDisposable
         });
         (await RowAsync("dexcom")).ConfigurationJson.Should().Be("""{"server":"US"}""");
         _repository.Seals.Should().Be(1, "a configuration with no address has nothing to move");
+        _invalidator.Verify(i => i.Invalidate("nightscout", _tenant.TenantId), Times.Once);
+        _invalidator.VerifyNoOtherCalls();
         _logger.Text.Should().NotContain(text => text.Contains(PathSecret) || text.Contains("synthetic-token"));
+    }
+
+    [Fact]
+    public async Task A_partially_encrypted_row_keeps_the_full_encrypted_address_and_seals_the_raw_legacy_one()
+    {
+        var stored = JsonSerializer.Serialize(new { url = "mine.example/…", realtimeUrl = RealtimeUrl });
+        var encrypted = JsonSerializer.Serialize(new Dictionary<string, string> { ["url"] = MarkingSecrets.Mark + Url });
+        await SeedAsync("nightscout", stored, encrypted);
+
+        (await RunAsync(new MarkingSecrets())).Should().Be(JobOutcome.Done);
+
+        var row = await RowAsync("nightscout");
+        SecretMap.Parse(row.EncryptedAddressesJson).Should().BeEquivalentTo(new Dictionary<string, string>
+        {
+            ["url"] = MarkingSecrets.Mark + Url,
+            ["realtimeUrl"] = MarkingSecrets.Mark + RealtimeUrl,
+        });
+        row.ConfigurationJson.Should().NotContain(PathSecret);
     }
 
     [Fact]
@@ -96,6 +119,7 @@ public class ConnectorAddressBackfillJobTests : IDisposable
         var second = await RowAsync("nightscout");
         second.ConfigurationJson.Should().Be(first.ConfigurationJson);
         second.EncryptedAddressesJson.Should().Be(first.EncryptedAddressesJson);
+        _invalidator.Verify(i => i.Invalidate("nightscout", _tenant.TenantId), Times.Once);
     }
 
     [Fact]
@@ -109,34 +133,69 @@ public class ConnectorAddressBackfillJobTests : IDisposable
         (await RunAsync(encryption)).Should().Be(JobOutcome.Done);
 
         _repository.Seals.Should().Be(0);
+        _invalidator.VerifyNoOtherCalls();
     }
 
     [Fact]
-    public async Task Without_encryption_a_row_with_a_hidden_address_is_left_and_reported_and_the_job_comes_due_again()
+    public async Task Without_encryption_a_row_with_a_hidden_address_is_left_while_the_job_waits_for_a_key()
     {
         var stored = JsonSerializer.Serialize(new { url = Url });
         await SeedAsync("nightscout", stored);
 
         var outcome = await RunAsync(new MarkingSecrets(configured: false));
 
-        outcome.Should().Be(JobOutcome.Resume(null, StartedAt + ConnectorAddressBackfillJob.RetryAfter));
+        outcome.Should().Be(JobOutcome.Resume(null, StartedAt + ConnectorAddressBackfillJob.MissingKeyRetryAfter));
         var row = await RowAsync("nightscout");
         row.ConfigurationJson.Should().Be(stored);
         row.EncryptedAddressesJson.Should().BeNull();
-        _logger.WarningEvents.Should().ContainSingle().Which.Properties.Should()
-            .Contain("ConnectorName", "nightscout").And.Contain("TenantId", _tenant.TenantId);
+        _logger.Warnings.Should().BeEmpty();
         _logger.Text.Should().NotContain(text => text.Contains(PathSecret) || text.Contains("synthetic-token"));
     }
 
     [Fact]
-    public async Task Without_encryption_an_address_with_nothing_after_its_origin_is_left_without_a_report()
+    public async Task A_plain_http_origin_is_encrypted_at_the_next_run_after_a_key_is_configured()
     {
-        await SeedAsync("nightscout", JsonSerializer.Serialize(new { url = RealtimeUrl }));
+        var configurationJson = JsonSerializer.Serialize(new { url = RealtimeUrl });
+        await SeedAsync("nightscout", configurationJson);
 
-        (await RunAsync(new MarkingSecrets(configured: false))).Should().Be(JobOutcome.Done);
-
+        var pending = (await RunAsync(new MarkingSecrets(configured: false)))
+            .Should().BeOfType<JobOutcome.Resumed>().Subject;
+        pending.NextDueAt.Should().Be(StartedAt + TimeSpan.FromMinutes(1));
+        var before = await RowAsync("nightscout");
+        before.ConfigurationJson.Should().Be(configurationJson);
+        before.EncryptedAddressesJson.Should().BeNull();
         _repository.Seals.Should().Be(0);
         _logger.Warnings.Should().BeEmpty();
+        _invalidator.VerifyNoOtherCalls();
+
+        var encryption = new MarkingSecrets();
+        (await RunAsync(encryption, pending.NextDueAt)).Should().Be(JobOutcome.Done);
+
+        var row = await RowAsync("nightscout");
+        SecretMap.Parse(row.EncryptedAddressesJson)["url"].Should().Be(MarkingSecrets.Mark + RealtimeUrl);
+        using var revealed = ConnectorAddressStore.Reveal(
+            encryption, ConnectorAddresses.Of("nightscout"), row.ConfigurationJson, row.EncryptedAddressesJson, out var unreadable);
+        revealed.RootElement.GetProperty("url").GetString().Should().Be(RealtimeUrl);
+        unreadable.Should().BeEmpty();
+        _invalidator.Verify(i => i.Invalidate("nightscout", _tenant.TenantId), Times.Once);
+    }
+
+    [Fact]
+    public async Task Without_a_key_an_empty_tenant_stays_due_and_a_later_connector_is_encrypted_when_a_key_is_configured()
+    {
+        var pending = (await RunAsync(new MarkingSecrets(configured: false)))
+            .Should().BeOfType<JobOutcome.Resumed>().Subject;
+        pending.NextDueAt.Should().Be(StartedAt + TimeSpan.FromMinutes(1));
+        await SeedAsync("nightscout", JsonSerializer.Serialize(new { url = RealtimeUrl }));
+
+        var stillPending = (await RunAsync(new MarkingSecrets(configured: false), pending.NextDueAt))
+            .Should().BeOfType<JobOutcome.Resumed>().Subject;
+        stillPending.NextDueAt.Should().Be(pending.NextDueAt + TimeSpan.FromMinutes(1));
+        (await RowAsync("nightscout")).EncryptedAddressesJson.Should().BeNull();
+
+        (await RunAsync(new MarkingSecrets(), stillPending.NextDueAt)).Should().Be(JobOutcome.Done);
+        SecretMap.Parse((await RowAsync("nightscout")).EncryptedAddressesJson)["url"]
+            .Should().Be(MarkingSecrets.Mark + RealtimeUrl);
     }
 
     [Fact]
@@ -168,6 +227,7 @@ public class ConnectorAddressBackfillJobTests : IDisposable
         var toggled = await RowAsync("nightscout");
         toggled.ConfigurationJson.Should().Contain(PathSecret);
         toggled.EncryptedAddressesJson.Should().BeNull();
+        _invalidator.VerifyNoOtherCalls();
 
         _repository.BeforeSeal = null;
         (await RunAsync(new MarkingSecrets())).Should().Be(JobOutcome.Done);
@@ -187,19 +247,20 @@ public class ConnectorAddressBackfillJobTests : IDisposable
     }
 
     [Fact]
-    public void Its_name_is_stable()
+    public void Its_name_enrols_tenants_separately_from_the_finished_v1_job()
     {
-        new ConnectorAddressBackfillJob(_logger).Name.Should().Be("connector-address-encryption-backfill");
+        new ConnectorAddressBackfillJob(_logger).Name.Should().Be("connector-address-encryption-backfill-v2");
     }
 
-    private async Task<JobOutcome> RunAsync(ISecretEncryptionService encryption)
+    private async Task<JobOutcome> RunAsync(ISecretEncryptionService encryption, DateTimeOffset? startedAt = null)
     {
         await using var provider = new ServiceCollection()
             .AddSingleton<IConnectorConfigurationRepository>(_repository)
             .AddSingleton(encryption)
+            .AddSingleton(_invalidator.Object)
             .BuildServiceProvider();
         return await new ConnectorAddressBackfillJob(_logger)
-            .RunAsync(new JobRun(_tenant, null, 0, provider, StartedAt), CancellationToken.None);
+            .RunAsync(new JobRun(_tenant, null, 0, provider, startedAt ?? StartedAt), CancellationToken.None);
     }
 
     private async Task SeedAsync(string connectorName, string configurationJson, string? encryptedAddressesJson = null)

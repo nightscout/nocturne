@@ -21,7 +21,7 @@
   import Lock from "@lucide/svelte/icons/lock";
   import ScrollText from "@lucide/svelte/icons/scroll-text";
   import History from "@lucide/svelte/icons/history";
-  import { EmptyState } from "#lib/components/shared/index.js";
+  import { EmptyState, ReadFailed, ReadPending } from "#lib/components/shared/index.js";
   import { getRoles } from "#lib/api/generated/roles.generated.remote.js";
   import { getShareLink } from "#lib/api/generated/shareLinks.generated.remote.js";
   import {
@@ -29,10 +29,7 @@
     listInvites,
     revokeInvite,
     removeMember,
-    setMemberRoles,
-    setMemberPermissions,
-    setMemberLimitTo24Hours,
-    setMemberAccessEnd,
+    updateMember,
     getTeamAccess,
     getTeamStaffBlocks,
     stopTeamAccess,
@@ -166,28 +163,18 @@
   async function saveMemberChanges(memberId: string, changes: MemberChanges) {
     isSavingMember = true;
     memberSaveError = null;
-    const { access, limitTo24Hours, accessEndsAt } = changes;
+    const { roleIds, permissions, limitTo24Hours, accessEndsAt } = changes;
     try {
-      if (accessEndsAt === null) {
-        await setMemberAccessEnd({ id: memberId, request: { accessEndsAt } });
-      }
-      await Promise.all([
-        ...(access
-          ? [
-              setMemberRoles({ id: memberId, request: { roleIds: access.roleIds } }),
-              setMemberPermissions({
-                id: memberId,
-                request: { directPermissions: access.permissions },
-              }),
-            ]
-          : []),
-        ...(limitTo24Hours !== undefined
-          ? [setMemberLimitTo24Hours({ id: memberId, request: { limitTo24Hours } })]
-          : []),
-      ]);
-      if (typeof accessEndsAt === "string") {
-        await setMemberAccessEnd({ id: memberId, request: { accessEndsAt } });
-      }
+      await updateMember({
+        id: memberId,
+        request: {
+          roleIds,
+          directPermissions: permissions,
+          limitTo24Hours,
+          accessEndsAt: accessEndsAt ?? undefined,
+          clearAccessEnd: accessEndsAt === null,
+        },
+      });
       message.success("Member updated successfully.", { wash: true });
       expandedMember = null;
     } catch (e) {
@@ -263,7 +250,7 @@
       </div>
     </div>
     <div class="flex flex-wrap items-center gap-2">
-      {#if canManageSharing}
+      {#if canManageSharing && shareQuery?.current !== undefined}
         <span
           class="inline-flex h-8 items-center gap-2 rounded-full bg-secondary px-3 text-xs font-medium"
         >
@@ -275,7 +262,7 @@
           {publicStatus}
         </span>
       {/if}
-      {#if canListMembers}
+      {#if canListMembers && membersQuery?.current}
         <span
           class="inline-flex h-8 items-center gap-2 rounded-full bg-secondary px-3 text-xs font-medium"
         >
@@ -317,7 +304,11 @@
           />
         {/if}
 
-        {#if visibleMembers.length === 0}
+        {#if membersQuery?.current === undefined && membersQuery?.error}
+          <ReadFailed message="Could not load the members. Reload the page to try again." />
+        {:else if membersQuery?.current === undefined}
+          <ReadPending />
+        {:else if visibleMembers.length === 0}
           <EmptyState
             art="people-group"
             variant="card"
@@ -331,7 +322,7 @@
                 {member}
                 roles={allRoles}
                 canEditRoles={canEditMemberRoles}
-                canManage={true}
+                canManage={canEditMemberRoles}
                 canViewHistory={canViewMemberHistory}
                 canSeeRecoveryEmail={canEditMemberRoles}
                 currentSubjectId={page.data.user?.subjectId}
@@ -470,7 +461,14 @@
     />
   {/if}
 
-  {#if !canInvite && !canManageMembers && !canManageSharing && !canManageRoles && !canCreateGuestLinks && !canViewAudit}
+  {#if
+    !canInvite &&
+    !canManageMembers &&
+    !canManageSharing &&
+    !canManageRoles &&
+    !canCreateGuestLinks &&
+    !canViewAudit
+  }
     <Card.Root>
       <Card.Content class="flex flex-col items-center justify-center py-12 text-center">
         <div

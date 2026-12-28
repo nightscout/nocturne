@@ -33,6 +33,6 @@ internal static class WritingEntryService
             sensorGlucose, meterGlucose, calibration, new GlucoseProcessingResolver(config.Object), audit: audit);
 
         return new EntryService(
-            Mock.Of<IEntryStore>(), decomposer, Mock.Of<IEntryCache>(), Mock.Of<IDocumentProcessingService>(), NullLogger<EntryService>.Instance);
+            Mock.Of<IEntryStore>(), decomposer, Mock.Of<IEntryCache>(), Mock.Of<IDocumentProcessingService>(), TimeProvider.System, NullLogger<EntryService>.Instance);
     }
 }

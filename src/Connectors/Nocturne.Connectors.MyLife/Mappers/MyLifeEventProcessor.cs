@@ -1,3 +1,4 @@
+using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.MyLife.Mappers.Handlers;
 using Nocturne.Connectors.MyLife.Models;
 using Nocturne.Core.Models.V4;
@@ -35,17 +36,10 @@ public class MyLifeEventProcessor
     /// </summary>
     public MyLifeResult MapRecords(
         IEnumerable<MyLifeEvent> events,
-        bool enableMealCarbConsolidation,
-        bool enableTempBasalConsolidation,
-        int tempBasalConsolidationWindowMinutes)
+        bool enableMealCarbConsolidation)
     {
         var eventList = events.ToList();
-        var context = MyLifeContext.Create(
-            eventList,
-            enableMealCarbConsolidation,
-            enableTempBasalConsolidation,
-            tempBasalConsolidationWindowMinutes
-        );
+        var context = MyLifeContext.Create(eventList, enableMealCarbConsolidation);
 
         return MapRecords(eventList, context);
     }
@@ -60,7 +54,11 @@ public class MyLifeEventProcessor
 
         foreach (var ev in events)
         {
+            if (BolusHandler.IsBolus(ev))
+                result.BolusEvents.Add(BolusHandler.ServedRecordOf(ev));
+
             if (ev.Deleted) continue;
+            result.UnreadDualBolusFields.UnionWith(BolusHandler.UnreadDualFields(ev));
 
             foreach (var handler in Handlers)
             {
@@ -88,6 +86,13 @@ public class MyLifeResult
 {
     public List<DecompositionBatch> DecompositionBatches { get; } = [];
     public List<Bolus> Boluses { get; } = [];
+
+    /// <summary>Every bolus event, the deleted ones included. One whose insulin could not be read is not among <see cref="Boluses"/>.</summary>
+    public List<FeedRecord> BolusEvents { get; } = [];
+
+    /// <inheritdoc cref="BolusHandler.UnreadDualFields"/>
+    public SortedSet<string> UnreadDualBolusFields { get; } = new(StringComparer.Ordinal);
+
     public List<CarbIntake> CarbIntakes { get; } = [];
     public List<BGCheck> BGChecks { get; } = [];
     public List<BolusCalculation> BolusCalculations { get; } = [];

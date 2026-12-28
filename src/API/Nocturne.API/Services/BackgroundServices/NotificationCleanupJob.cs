@@ -35,7 +35,7 @@ public class NotificationCleanupJob(ILogger<NotificationCleanupJob> logger) : IS
         {
             logger.LogInformation(
                 "Cleaned up {Count} archived notifications of tenant {TenantId} older than {Cutoff}",
-                deleted, run.Tenant!.TenantId, cutoff);
+                deleted, run.RequiredTenant.TenantId, cutoff);
         }
 
         return JobOutcome.Resume(null, run.StartedAt + Interval);

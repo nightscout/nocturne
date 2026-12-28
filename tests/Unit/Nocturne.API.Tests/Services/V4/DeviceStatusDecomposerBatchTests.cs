@@ -213,6 +213,22 @@ public class DeviceStatusDecomposerBatchTests : IDisposable
     }
 
     [Fact]
+    public async Task DecomposeBatchAsync_NamesTheStatusesThatWereStoredBefore()
+    {
+        var stored = FullStatus("ds-stored", 1700000000000, reservoir: 100.0);
+        var fresh = FullStatus("ds-fresh", 1700000300000, reservoir: 99.0);
+        var unnamed = FullStatus("", 1700000600000, reservoir: 98.0);
+        unnamed.Id = null;
+        _pumpRepoMock
+            .Setup(x => x.GetCorrelationIdsByLegacyIdAsync(It.IsAny<IEnumerable<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new LegacyCorrelation(stored.Id!, Guid.CreateVersion7())]);
+
+        var result = await _decomposer.DecomposeBatchAsync([fresh, stored, unnamed], source: null, WriteOrigin.Live);
+
+        result.Stored.Should().ContainSingle().Which.Should().BeSameAs(stored);
+    }
+
+    [Fact]
     public async Task DecomposeBatchAsync_StatusWhoseSnapshotsAreHeld_WritesNoExtras()
     {
         var held = FullStatus("ds-held", 1700000000000, reservoir: 100.0);
@@ -429,7 +445,7 @@ public class DeviceStatusDecomposerBatchTests : IDisposable
 
     /// <summary>
     /// A batch costs a fixed set of repository and service calls whatever its size: one stored
-    /// correlation-id read per snapshot table, one device resolution, one patient-device read, one
+    /// correlation-id read and one check of the history clamp per snapshot table, one device resolution, one patient-device read, one
     /// span read per category and one of the pump-mode spans the guards look for, one bulk write per table,
     /// one stored-extras read for the statuses that write no snapshot, one pump timeline and one APS marks
     /// read, one span update and one span upsert.
@@ -444,20 +460,25 @@ public class DeviceStatusDecomposerBatchTests : IDisposable
         one.Should().Equal(new Dictionary<string, int>
         {
             ["aps.GetCorrelationIdsByLegacyIdAsync"] = 1,
+            ["aps.FindRefusedMovesAsync"] = 1,
             ["aps.BulkUpsertAsync"] = 1,
             ["aps.GetMarksAsync"] = 1,
             ["pump.GetCorrelationIdsByLegacyIdAsync"] = 1,
+            ["pump.FindRefusedMovesAsync"] = 1,
             ["pump.BulkUpsertAsync"] = 1,
             ["pump.GetTimelineAsync"] = 1,
             ["uploader.GetCorrelationIdsByLegacyIdAsync"] = 1,
+            ["uploader.FindRefusedMovesAsync"] = 1,
             ["uploader.BulkUpsertAsync"] = 1,
             ["extras.FindStoredAsync"] = 1,
             ["extras.BulkCreateAsync"] = 1,
             ["sensorStates.BulkCreateAsync"] = 1,
             ["devices.ResolveManyAsync"] = 1,
             ["devices.GetPatientDeviceLinksAsync"] = 1,
-            ["spans.GetStateSpansAroundAsync"] = 2,
-            ["spans.GetStateSpansKeyedOrEndingAsync"] = 1,
+            ["spans.GetStateSpansAroundAsync"] = 1,
+            ["spans.GetStateSpansAroundPastClampAsync"] = 1,
+            ["spans.GetStateSpansKeyedOrEndingPastClampAsync"] = 1,
+            ["spans.GetDeletedOverridesAsync"] = 1,
             ["spans.UpdateStateSpansAsync"] = 1,
             ["spans.UpsertStateSpansAsync"] = 1,
             ["loop.AfterSnapshotsWrittenAsync"] = 1,

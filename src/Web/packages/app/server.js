@@ -8,6 +8,7 @@
 // instruments. Without this the OTLP SDK never starts and the web emits no telemetry.
 import { setServerClose } from "./build/server/instrumentation.server.js";
 
+import { compressResponse } from "./server-compression.js";
 import { warnOnOriginMismatch } from "./server-origin-warning.js";
 
 // Hardcoded WebSocket bridge tuning. These were previously env vars but are
@@ -54,7 +55,7 @@ async function start() {
     req.headers["x-forwarded-proto"] ??= req.socket.encrypted ? "https" : "http";
     req.headers["x-forwarded-host"] ??= req.headers.host;
     warnOnOriginMismatch(req, res);
-    return handler(req, res);
+    compressResponse(req, res, () => handler(req, res));
   });
 
   // The one stop (lib/server/shutdown.ts) calls this on a stop signal, and is

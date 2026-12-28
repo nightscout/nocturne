@@ -81,9 +81,9 @@
 <Card.Root size="flush">
   <Card.Header class="border-b py-5">
     <Card.Title>Basics</Card.Title>
-    <Card.Description
-      >What you told us at the start. You can change these any time.</Card.Description
-    >
+    <Card.Description>
+      What you told us at the start. You can change these any time.
+    </Card.Description>
   </Card.Header>
 
   <dl class="divide-y">
@@ -95,7 +95,9 @@
             Not answered yet
           {:else if stored?.relationship === PatientRelationship.Self}
             You
-          {:else if stored?.relationship === PatientRelationship.Caregiver && voice.kind === "named"}
+          {:else if
+            stored?.relationship === PatientRelationship.Caregiver && voice.kind === "named"
+          }
             {voice.name}, someone you care for
           {:else if stored?.relationship === PatientRelationship.Caregiver}
             Someone you care for

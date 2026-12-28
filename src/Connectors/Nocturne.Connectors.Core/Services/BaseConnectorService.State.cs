@@ -6,6 +6,7 @@ using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Connectors;
 
 namespace Nocturne.Connectors.Core.Services;
 
@@ -33,6 +34,13 @@ public abstract partial class BaseConnectorService<TConfig>
     /// </summary>
     protected bool Recorrecting => _recorrecting;
 
+    /// <summary>
+    ///     Whether the run moves the stored rows of the records it publishes to the time it reads for them
+    ///     (<see cref="PublishRoute{T}.Redate"/>), as a re-correction does, and publishes as any other run. A
+    ///     connector sets it once it knows that it reads its source in a zone the stored rows were not read in.
+    /// </summary>
+    protected bool MovesStoredRecords { get; set; }
+
     private readonly HashSet<Type> _redatedRecordTypes = [];
 
     /// <summary>
@@ -51,8 +59,9 @@ public abstract partial class BaseConnectorService<TConfig>
 
     /// <remarks>
     ///     The crawl writes with <see cref="CancellationToken.None"/>: <c>CatchUpAsync</c> and
-    ///     <c>ResumeGapAsync</c> record what they owe from their <c>catch</c>, where the run's token
-    ///     may already be cancelled and would throw before the owed range was written.
+    ///     <c>ResumeGapAsync</c> record what they owe from their <c>catch</c>, and <c>CrawlFullAsync</c>
+    ///     from its <c>finally</c>, where the run's token may already be cancelled and would throw
+    ///     before the owed range was written.
     /// </remarks>
     private async Task WriteResumeStateAsync(
         Dictionary<string, DateTime?> changes, CancellationToken cancellationToken)
@@ -152,6 +161,27 @@ public abstract partial class BaseConnectorService<TConfig>
         return owner;
     }
 
+    /// <summary>
+    ///     Since when every record is stored from <paramref name="account"/> (<see cref="AccountRead"/>), or null when the
+    ///     state cannot tell. Call it before the records of a run are published.
+    /// </summary>
+    protected Task<DateTime?> AccountSinceAsync(string? account, CancellationToken cancellationToken) =>
+        string.IsNullOrEmpty(account)
+            ? Task.FromResult<DateTime?>(null)
+            : ReadStateBestEffortAsync<DateTime?>(
+                "tell which account the stored records are from; deleting none", null,
+                async () =>
+                {
+                    var hash = HashUtils.Sha256Hex(account);
+                    if (await VendorStateAsync<AccountRead>(AccountRead.VendorStateKey, cancellationToken) is { } known
+                        && known.Account == hash)
+                        return known.Since;
+
+                    var now = Clock.GetUtcNow().UtcDateTime;
+                    await SetVendorStateAsync(AccountRead.VendorStateKey, new AccountRead(hash, now), cancellationToken);
+                    return now;
+                }, cancellationToken);
+
     /// <summary>Stores <paramref name="value"/> under <paramref name="key"/> in the vendor state, or removes the key when it is the default.</summary>
     protected Task SetVendorStateAsync<T>(string key, T? value, CancellationToken cancellationToken) =>
         State is { } state
@@ -205,6 +235,20 @@ public abstract partial class BaseConnectorService<TConfig>
             return false;
         }
     }
+
+    /// <summary>Keeps the zone the run reads its source's clock in where the connection list finds it.</summary>
+    protected Task RememberTimeZoneAsync(ConnectorTimeZone zone, CancellationToken cancellationToken) =>
+        WriteStateBestEffortAsync(
+            "record the time zone in use",
+            async () =>
+            {
+                if (await VendorStateAsync<ConnectorTimeZone>(ConnectorTimeZone.VendorStateKey, cancellationToken) is { } known
+                    && known.Id == zone.Id && known.Source == zone.Source)
+                    return;
+
+                await SetVendorStateAsync(ConnectorTimeZone.VendorStateKey, zone, cancellationToken);
+            },
+            cancellationToken);
 
     /// <summary>
     ///     Whether a cursor reset that re-pulls every data type the connector fetches also clears its
@@ -275,7 +319,7 @@ public abstract partial class BaseConnectorService<TConfig>
             return;
 
         var active = ResolveActiveTypes(request, config);
-        var enabled = config.GetEnabledDataTypes(SupportedDataTypes).ToHashSet();
+        var enabled = EnabledTypes(config);
         bool Repulls(IEnumerable<SyncDataType> types)
         {
             var governed = types.Where(enabled.Contains).ToList();

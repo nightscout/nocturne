@@ -19,7 +19,7 @@ public class OidcProviderServiceDiscoveryUrlTests
             Requested.Add(request.RequestUri!);
             return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK)
             {
-                Content = new StringContent("""{"issuer":"https://idp.example"}"""),
+                Content = new StringContent("""{"issuer":"https://idp.example","code_challenge_methods_supported":["plain","S256"]}"""),
             });
         }
     }
@@ -45,9 +45,10 @@ public class OidcProviderServiceDiscoveryUrlTests
             Options.Create(new OidcOptions { Providers = [config] }),
             ids, Mock.Of<IRelaySignIn>());
 
-        await service.GetDiscoveryDocumentAsync(id);
+        var document = await service.GetDiscoveryDocumentAsync(id);
 
         handler.Requested.Should().ContainSingle().Which.AbsoluteUri
             .Should().Be("https://idp.example/.well-known/openid-configuration");
+        document!.CodeChallengeMethodsSupported.Should().Equal("plain", "S256");
     }
 }

@@ -43,8 +43,9 @@ public class TenantEntity : ISystemTimestamped
     public bool IsActive { get; set; } = true;
 
     /// <summary>
-    /// Timestamp of the most recent glucose reading for this tenant.
-    /// Updated on every glucose ingest. Used by signal loss detection.
+    /// When glucose data last arrived, by reading time: the newest reading written that was not dated
+    /// too far ahead to believe, and never later than the clock at that write. It only advances.
+    /// Used by signal loss detection.
     /// </summary>
     [Column("last_reading_at")]
     public DateTime? LastReadingAt { get; set; }

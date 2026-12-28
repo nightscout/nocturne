@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { GlucoseStatus } from "@nocturne/api-client";
+import { GlucoseStatus, SensorRangeSide } from "@nocturne/api-client";
 import { glucoseReadingText } from "./glucose-reading-text.svelte.js";
 
 const reading = (
@@ -23,6 +23,32 @@ describe("glucoseReadingText", () => {
     const text = glucoseReadingText(reading(status), "mg/dl", true);
 
     expect(text.announcement).toBe(`142 mg/dL, trend stable, ${label}`);
+  });
+
+  it.each([
+    [SensorRangeSide.Below, "Below the range of the sensor, Very low"],
+    [SensorRangeSide.Above, "Above the range of the sensor, Very low"],
+  ])("speaks the side of the sensor's range, not the stand-in value: %s", (side, spoken) => {
+    expect(
+      glucoseReadingText(
+        { ...reading(GlucoseStatus.UrgentLow), outsideSensorRange: side },
+        "mg/dl",
+        true
+      ).announcement
+    ).toBe(spoken);
+  });
+
+  it("speaks a trend that is not flat beside the side of the sensor's range", () => {
+    expect(
+      glucoseReadingText(
+        {
+          ...reading(GlucoseStatus.UrgentHigh, "SingleUp"),
+          outsideSensorRange: SensorRangeSide.Above,
+        },
+        "mg/dl",
+        true
+      ).announcement
+    ).toBe("Above the range of the sensor, trend rising, Very high");
   });
 
   it("takes the range from the status, never from the value", () => {

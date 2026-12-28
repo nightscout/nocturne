@@ -15,7 +15,9 @@ namespace Nocturne.Infrastructure.Data.Services;
 /// share. It is for work no caller is waiting on (a hosted loop, startup) or work that returns nothing
 /// it read; <c>ChildScopeGuardTests</c> pins its callers. Work done for a caller uses
 /// <see cref="OpenFor(IServiceProvider, TenantReader, string)"/>, so it cannot read more there than in
-/// the caller's own scope.
+/// the caller's own scope. A request that works for other tenants opens such a scope per tenant
+/// rather than calling <see cref="ITenantAccessor.SetTenant"/> on its own, which every context of the
+/// request would follow.
 /// <para>
 /// System attribution matters beyond the audit log: the mutation interceptor derives
 /// <c>DeletedByUser</c> from it, and a row soft-deleted by a user-attributed sync blocks a later

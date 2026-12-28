@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace Nocturne.Core.Models.Alerts;
 
 /// <summary>
@@ -38,8 +40,8 @@ public record AlertAcknowledgedEvent
     /// <summary>
     /// Every <see cref="AlertExcursion"/> the acknowledgement newly acknowledged: one for a single
     /// acknowledgement, each active excursion of the tenant not yet acknowledged for an
-    /// acknowledge-all. An excursion already acknowledged keeps its first acknowledgement and is
-    /// not named again.
+    /// acknowledge-all, except one that opened after it was given. An excursion already acknowledged
+    /// keeps its first acknowledgement and is not named again.
     /// </summary>
     public required IReadOnlyList<Guid> ExcursionIds { get; init; }
 
@@ -48,4 +50,18 @@ public record AlertAcknowledgedEvent
 
     /// <summary>When the acknowledgement was recorded.</summary>
     public required DateTime AcknowledgedAt { get; init; }
+
+    /// <summary>
+    /// The app that sent the acknowledgement; null when it did not name itself. Omitted when null, as
+    /// <see cref="V4.SensorGlucose.Rssi"/> is.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? AcknowledgedApp { get; init; }
+
+    /// <summary>
+    /// When the person gave the acknowledgement, earlier than <see cref="AcknowledgedAt"/> when it was given
+    /// offline; null when the client did not say, or said a time that cannot be true for these excursions.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateTime? AcknowledgementGivenAt { get; init; }
 }

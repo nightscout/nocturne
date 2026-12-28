@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Infrastructure.Data.Entities;
+using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Services;
 
 namespace Nocturne.Infrastructure.Data.Repositories;
@@ -122,51 +123,198 @@ public class OAuthTokenRepository : IOAuthTokenRepository
     }
 
     /// <inheritdoc/>
-    public virtual async Task<OAuthRefreshTokenRecord?> GetRefreshTokenAsync(Guid tokenId, CancellationToken ct)
+    public virtual async Task<RefreshTokenStanding> JudgeRefreshTokenAsync(
+        Guid tokenId, RefreshReuseGrace grace, DateTime now, CancellationToken ct)
     {
         await using var lease = await OpenAsync(ct);
-        return ToRecord(await TokensWithGrant(lease.Context).FirstOrDefaultAsync(t => t.Id == tokenId, ct));
+        return Judge(await ReadChainAsync(lease.Context, tokenId, ct), grace, now);
     }
 
     /// <inheritdoc/>
-    public virtual async Task<bool> TryRotateRefreshTokenAsync(
-        Guid tokenId, Guid successorId, DateTime now, CancellationToken ct)
+    public virtual async Task<RefreshTokenStanding> RedeemRefreshTokenAsync(
+        Guid tokenId, NewOAuthRefreshToken successor, RefreshReuseGrace grace, DateTime now, CancellationToken ct)
     {
         await using var lease = await OpenAsync(ct);
-        var claimed = await lease.Context.OAuthRefreshTokens
-            .Where(t => t.Id == tokenId && t.RevokedAt == null)
-            .ExecuteUpdateAsync(s => s
-                .SetProperty(t => t.RevokedAt, now)
-                .SetProperty(t => t.ReplacedById, successorId), ct);
-        return claimed == 1;
-    }
+        var db = lease.Context;
+        var successorId = Guid.CreateVersion7();
+        return await db.ExecuteInTransactionAsync(
+            async token =>
+            {
+                var standing = Judge(await LockChainAsync(db, tokenId, token), grace, now);
+                if (!standing.IsRedeemable())
+                    return standing;
 
-    /// <inheritdoc/>
-    public virtual async Task<bool> TryRedeemRefreshTokenGraceAsync(Guid tokenId, int maxRedemptions, CancellationToken ct)
-    {
-        await using var lease = await OpenAsync(ct);
-        var claimed = await lease.Context.OAuthRefreshTokens
-            .Where(t => t.Id == tokenId && t.GraceRedemptions < maxRedemptions)
-            .ExecuteUpdateAsync(s => s.SetProperty(t => t.GraceRedemptions, t => t.GraceRedemptions + 1), ct);
-        return claimed == 1;
-    }
+                db.OAuthRefreshTokens.Add(new OAuthRefreshTokenEntity
+                {
+                    Id = successorId,
+                    TenantId = successor.TenantId,
+                    GrantId = successor.GrantId,
+                    TokenHash = successor.TokenHash,
+                    ExpiresAt = successor.ExpiresAt,
+                    RotatedFromId = tokenId,
+                });
+                await db.SaveChangesAsync(token);
 
-    /// <inheritdoc/>
-    public virtual async Task<bool> IsRefreshTokenSignedOutAsync(Guid tokenId, CancellationToken ct)
-    {
-        await using var lease = await OpenAsync(ct);
-        return await lease.Context.OAuthRefreshTokens.AnyAsync(
-            t => t.Id == tokenId && t.RevokedAt != null && t.ReplacedById == null, ct);
+                var presented = db.OAuthRefreshTokens.Where(t => t.Id == tokenId);
+                if (standing == RefreshTokenStanding.Concurrent)
+                {
+                    await presented.ExecuteUpdateAsync(
+                        s => s.SetProperty(t => t.GraceRedemptions, t => t.GraceRedemptions + 1), token);
+                    return standing;
+                }
+
+                await db.OAuthRefreshTokens
+                    .Where(t => t.GrantId == successor.GrantId && t.RotatedFromId == tokenId
+                        && t.Id != successorId && t.RevokedAt == null)
+                    .ExecuteUpdateAsync(s => s
+                        .SetProperty(t => t.RevokedAt, now)
+                        .SetProperty(t => t.ReplacedById, successorId), token);
+                await presented.ExecuteUpdateAsync(s => s
+                    .SetProperty(t => t.RevokedAt, now)
+                    .SetProperty(t => t.ReplacedById, successorId)
+                    .SetProperty(t => t.GraceRedemptions, 0), token);
+                return standing;
+            },
+            verifySucceeded: async (standing, token) =>
+                standing.IsRedeemable() && await db.OAuthRefreshTokens.AnyAsync(t => t.Id == successorId, token),
+            ct: ct);
     }
 
     /// <inheritdoc/>
     public virtual async Task<bool> RevokeRefreshTokenAsync(Guid tokenId, DateTime now, CancellationToken ct)
     {
         await using var lease = await OpenAsync(ct);
-        var revoked = await lease.Context.OAuthRefreshTokens
-            .Where(t => t.Id == tokenId && t.RevokedAt == null)
-            .ExecuteUpdateAsync(s => s.SetProperty(t => t.RevokedAt, now), ct);
-        return revoked == 1;
+        var db = lease.Context;
+        return await db.ExecuteInTransactionJudgedByCommitAsync(
+            async token =>
+            {
+                var chain = await LockChainAsync(db, tokenId, token);
+                var ended = chain switch
+                {
+                    { RevokedAt: null } => [tokenId],
+                    { ReplacementsAreUnused: true } => chain.Replacements.Select(r => r.Id).ToList(),
+                    _ => new List<Guid>(),
+                };
+                return await db.OAuthRefreshTokens
+                    .Where(t => ended.Contains(t.Id) && t.RevokedAt == null)
+                    .ExecuteUpdateAsync(s => s.SetProperty(t => t.RevokedAt, now), token) > 0;
+            },
+            standsWithoutCheck: signedOut => !signedOut,
+            ct: ct);
+    }
+
+    /// <summary>
+    /// A stored token with the replacements it was rotated into that a later rotation of it has not
+    /// retired. <c>IsRetired</c> says that the token was itself a replacement retired before any use:
+    /// what replaced it was rotated from another token.
+    /// </summary>
+    private sealed record RefreshTokenChain(
+        DateTime? RevokedAt,
+        Guid? ReplacedById,
+        int GraceRedemptions,
+        bool IsRetired,
+        bool ReplacementIsSignedOut,
+        IReadOnlyList<Replacement> Replacements)
+    {
+        /// <summary>
+        /// Whether every replacement is on record and none was refreshed or signed out. A replacement
+        /// that a version before <see cref="OAuthRefreshTokenEntity.RotatedFromId"/> stored is not on
+        /// record, so a use of it would go unseen.
+        /// </summary>
+        public bool ReplacementsAreUnused => AreOnRecord && Replacements.All(r => r.RevokedAt is null);
+
+        /// <summary>Whether every replacement is on record and signed out, so nobody holds a live one.</summary>
+        public bool ReplacementsAreSignedOut => AreOnRecord && Replacements.All(r => r.IsSignedOut);
+
+        private bool AreOnRecord => Replacements.Count == 1 + GraceRedemptions;
+    }
+
+    private sealed record Replacement(Guid Id, DateTime? RevokedAt, Guid? ReplacedById)
+    {
+        public bool IsSignedOut => RevokedAt is not null && ReplacedById is null;
+    }
+
+    private static RefreshTokenStanding Judge(RefreshTokenChain? chain, RefreshReuseGrace grace, DateTime now) =>
+        chain switch
+        {
+            null => RefreshTokenStanding.SignedOut,
+            { RevokedAt: null } => RefreshTokenStanding.Live,
+            { ReplacedById: null } => RefreshTokenStanding.SignedOut,
+            { IsRetired: true } => RefreshTokenStanding.Retired,
+            { ReplacementsAreSignedOut: true } => RefreshTokenStanding.SignedOut,
+            // Whoever signed one out may still hold the other, so the grant does not outlive this.
+            _ when chain.Replacements.Any(r => r.IsSignedOut) => RefreshTokenStanding.Reused,
+            _ when chain.RevokedAt < now - grace.Window => chain.ReplacementsAreUnused
+                ? RefreshTokenStanding.AnswerLost
+                : RefreshTokenStanding.Reused,
+            { ReplacementIsSignedOut: true } => RefreshTokenStanding.SignedOut,
+            _ when chain.GraceRedemptions < grace.Redemptions => RefreshTokenStanding.Concurrent,
+            { ReplacementsAreUnused: true } => RefreshTokenStanding.AnswerLost,
+            _ => RefreshTokenStanding.Reused,
+        };
+
+    /// <summary>
+    /// <see cref="ReadChainAsync"/> with the token and then its replacements locked to the commit, so
+    /// a replacement is not refreshed between the judgement and the write that follows from it. A
+    /// token comes before its replacements in id order, the order a revocation of the grant's tokens
+    /// saves them in.
+    /// </summary>
+    private static async Task<RefreshTokenChain?> LockChainAsync(NocturneDbContext db, Guid tokenId, CancellationToken ct)
+    {
+        if (db.Database.IsNpgsql())
+        {
+            await db.Database.ExecuteSqlAsync(
+                $"SELECT 1 FROM oauth_refresh_tokens WHERE id = {tokenId} FOR UPDATE", ct);
+            var presented = await ReadChainAsync(db, tokenId, ct);
+            if (presented?.ReplacedById is null)
+                return presented;
+
+            await db.Database.ExecuteSqlAsync(
+                $"""
+                SELECT 1 FROM oauth_refresh_tokens
+                WHERE rotated_from_id = {tokenId}
+                  AND grant_id = (SELECT grant_id FROM oauth_refresh_tokens WHERE id = {tokenId})
+                ORDER BY id
+                FOR UPDATE
+                """, ct);
+        }
+
+        return await ReadChainAsync(db, tokenId, ct);
+    }
+
+    private static async Task<RefreshTokenChain?> ReadChainAsync(NocturneDbContext db, Guid tokenId, CancellationToken ct)
+    {
+        var presented = await db.OAuthRefreshTokens
+            .Where(t => t.Id == tokenId)
+            .Select(t => new
+            {
+                t.GrantId,
+                t.RevokedAt,
+                t.ReplacedById,
+                t.GraceRedemptions,
+                ReplacementOrigin = t.ReplacedBy!.RotatedFromId,
+                ReplacementIsSignedOut = t.ReplacedBy != null
+                    && t.ReplacedBy.RevokedAt != null && t.ReplacedBy.ReplacedById == null,
+            })
+            .FirstOrDefaultAsync(ct);
+        if (presented is null)
+            return null;
+
+        var replacements = presented.ReplacedById is null
+            ? []
+            : await db.OAuthRefreshTokens
+                .Where(t => t.GrantId == presented.GrantId && t.RotatedFromId == tokenId
+                    && (t.ReplacedById == null || t.ReplacedBy!.RotatedFromId != tokenId))
+                .Select(t => new Replacement(t.Id, t.RevokedAt, t.ReplacedById))
+                .ToListAsync(ct);
+
+        return new RefreshTokenChain(
+            presented.RevokedAt,
+            presented.ReplacedById,
+            presented.GraceRedemptions,
+            presented.ReplacementOrigin is { } origin && origin != tokenId,
+            presented.ReplacementIsSignedOut,
+            replacements);
     }
 
     /// <inheritdoc/>
@@ -174,9 +322,10 @@ public class OAuthTokenRepository : IOAuthTokenRepository
     /// Runs only over a unit of work, where the owner has staged the grants' revocation on the same
     /// context: the two save together, so no token is revoked under a grant that stays live, and the
     /// grants' <c>RevokedAt</c>, unsaved at this point, cannot be in the predicate. The token's own
-    /// <c>RevokedAt</c> is, so a rotation that won meanwhile keeps its stamp. Tracked rows rather
-    /// than a bulk update: the callers' tests run on the EF InMemory provider, which has no
-    /// <c>ExecuteUpdate</c>.
+    /// <c>RevokedAt</c> is, so a rotation that won meanwhile keeps its stamp. An expired token is left
+    /// out, since <see cref="DeleteExpiredRefreshTokensAsync"/> may delete it before the save, which
+    /// would fail the revocation of the grant. Tracked rows rather than a bulk update: the callers'
+    /// tests run on the EF InMemory provider, which has no <c>ExecuteUpdate</c>.
     /// </remarks>
     public virtual async Task<int> RevokeRefreshTokensOfGrantsAsync(
         IReadOnlyCollection<Guid> grantIds, DateTime now, CancellationToken ct)
@@ -188,7 +337,7 @@ public class OAuthTokenRepository : IOAuthTokenRepository
 
         var ids = grantIds.ToList();
         var tokens = await db.OAuthRefreshTokens
-            .Where(t => ids.Contains(t.GrantId) && t.RevokedAt == null)
+            .Where(t => ids.Contains(t.GrantId) && t.RevokedAt == null && t.ExpiresAt > now)
             .ToListAsync(ct);
         foreach (var token in tokens)
         {
@@ -330,6 +479,44 @@ public class OAuthTokenRepository : IOAuthTokenRepository
         return new ExpiredCodeDeletion(deviceCodes, authorizationCodes);
     }
 
+    /// <inheritdoc/>
+    /// <remarks>
+    /// Pinned as <see cref="DeleteExpiredCodesAsync"/> is. It waits for no other transaction: a token that one
+    /// holds is skipped, and so is its successor, whose delete would clear <c>replaced_by_id</c> of the held row.
+    /// A later token of the chain may still go, which unlinks the expired one before it.
+    /// </remarks>
+    public virtual async Task<int> DeleteExpiredRefreshTokensAsync(
+        Guid tenantId, DateTime cutoff, int batchSize, CancellationToken ct)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(batchSize, 1);
+
+        await using var db = await OpenForTenantAsync(tenantId, ct);
+        if (!db.Database.IsNpgsql())
+        {
+            return await db.OAuthRefreshTokens
+                .Where(t => t.ExpiresAt < cutoff)
+                .OrderBy(t => t.ExpiresAt).ThenBy(t => t.Id)
+                .Take(batchSize)
+                .ExecuteDeleteAsync(ct);
+        }
+
+        return await db.Database.ExecuteSqlAsync(
+            $"""
+            WITH unheld AS (
+                SELECT id FROM oauth_refresh_tokens
+                WHERE tenant_id = {tenantId} AND expires_at < {cutoff}
+                ORDER BY expires_at, id
+                LIMIT {batchSize}
+                FOR UPDATE SKIP LOCKED)
+            DELETE FROM oauth_refresh_tokens t USING unheld u
+            WHERE t.id = u.id
+              AND NOT EXISTS (SELECT 1 FROM oauth_refresh_tokens replaced
+                              WHERE replaced.replaced_by_id = t.id
+                                AND replaced.id NOT IN (SELECT id FROM unheld))
+            """,
+            ct);
+    }
+
     private static IQueryable<OAuthRefreshTokenEntity> TokensWithGrant(NocturneDbContext db) =>
         db.OAuthRefreshTokens
             .AsNoTracking()
@@ -343,8 +530,6 @@ public class OAuthTokenRepository : IOAuthTokenRepository
             token.GrantId,
             token.ExpiresAt,
             token.RevokedAt,
-            token.ReplacedById,
-            token.GraceRedemptions,
             token.Grant is null ? null : new OAuthRefreshTokenGrant(
                 token.Grant.Id,
                 token.Grant.TenantId,

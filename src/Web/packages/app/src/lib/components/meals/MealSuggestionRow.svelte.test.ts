@@ -1,6 +1,7 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { describe, it, expect, vi } from "vitest";
+import { isBelow, onPhone } from "#lib/test-stubs/touch-device.js";
 import MealSuggestionRow from "./MealSuggestionRow.svelte";
 import type { SuggestedMealMatch } from "#lib/api/index.js";
 
@@ -21,7 +22,7 @@ function make_suggestion(overrides: SuggestionOverrides = {}) {
 
 describe("MealSuggestionRow", () => {
   it("renders food name and carb info", async () => {
-    render(MealSuggestionRow, {
+    await render(MealSuggestionRow, {
       suggestion: make_suggestion(),
       onAccept: () => {},
       onDismiss: () => {},
@@ -34,7 +35,7 @@ describe("MealSuggestionRow", () => {
   });
 
   it("falls back to mealName when foodName is null", async () => {
-    render(MealSuggestionRow, {
+    await render(MealSuggestionRow, {
       suggestion: make_suggestion({ foodName: null, mealName: "Lunch" }),
       onAccept: () => {},
       onDismiss: () => {},
@@ -45,7 +46,7 @@ describe("MealSuggestionRow", () => {
   });
 
   it("falls back to 'Food entry' when both names are null", async () => {
-    render(MealSuggestionRow, {
+    await render(MealSuggestionRow, {
       suggestion: make_suggestion({ foodName: null, mealName: null }),
       onAccept: () => {},
       onDismiss: () => {},
@@ -56,7 +57,7 @@ describe("MealSuggestionRow", () => {
   });
 
   it("renders Dismiss, Review, and Accept buttons", async () => {
-    render(MealSuggestionRow, {
+    await render(MealSuggestionRow, {
       suggestion: make_suggestion(),
       onAccept: () => {},
       onDismiss: () => {},
@@ -72,7 +73,7 @@ describe("MealSuggestionRow", () => {
     const on_accept = vi.fn();
     const suggestion = make_suggestion();
 
-    render(MealSuggestionRow, {
+    await render(MealSuggestionRow, {
       suggestion,
       onAccept: on_accept,
       onDismiss: () => {},
@@ -87,7 +88,7 @@ describe("MealSuggestionRow", () => {
     const on_dismiss = vi.fn();
     const suggestion = make_suggestion();
 
-    render(MealSuggestionRow, {
+    await render(MealSuggestionRow, {
       suggestion,
       onAccept: () => {},
       onDismiss: on_dismiss,
@@ -102,7 +103,7 @@ describe("MealSuggestionRow", () => {
     const on_review = vi.fn();
     const suggestion = make_suggestion();
 
-    render(MealSuggestionRow, {
+    await render(MealSuggestionRow, {
       suggestion,
       onAccept: () => {},
       onDismiss: () => {},
@@ -114,7 +115,7 @@ describe("MealSuggestionRow", () => {
   });
 
   it("rounds match score to nearest integer", async () => {
-    render(MealSuggestionRow, {
+    await render(MealSuggestionRow, {
       suggestion: make_suggestion({ matchScore: 0.876 }),
       onAccept: () => {},
       onDismiss: () => {},
@@ -125,7 +126,7 @@ describe("MealSuggestionRow", () => {
   });
 
   it("handles zero match score", async () => {
-    render(MealSuggestionRow, {
+    await render(MealSuggestionRow, {
       suggestion: make_suggestion({ matchScore: 0 }),
       onAccept: () => {},
       onDismiss: () => {},
@@ -136,7 +137,7 @@ describe("MealSuggestionRow", () => {
   });
 
   it("handles null match score", async () => {
-    render(MealSuggestionRow, {
+    await render(MealSuggestionRow, {
       suggestion: make_suggestion({ matchScore: null }),
       onAccept: () => {},
       onDismiss: () => {},
@@ -144,5 +145,22 @@ describe("MealSuggestionRow", () => {
     });
 
     await expect.element(page.getByText(/0% match/)).toBeVisible();
+  });
+});
+
+describe("on a phone", () => {
+  onPhone();
+
+  it("puts the answers below the name of the food", async () => {
+    await render(MealSuggestionRow, {
+      suggestion: make_suggestion(),
+      onAccept: () => {},
+      onDismiss: () => {},
+      onReview: () => {},
+    });
+
+    const name = page.getByText(make_suggestion().foodName!, { exact: true }).element();
+    for (const answer of ["Dismiss", "Review", "Accept"])
+      expect(isBelow(page.getByRole("button", { name: answer }).element(), name)).toBe(true);
   });
 });

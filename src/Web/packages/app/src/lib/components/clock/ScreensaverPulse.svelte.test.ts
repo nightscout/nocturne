@@ -30,7 +30,7 @@ describe("ScreensaverPulse", () => {
 
   it("grows the ring when motion is allowed", async () => {
     await emulateReducedMotion("no-preference");
-    const { container } = render(ScreensaverPulse, {
+    const { container } = await render(ScreensaverPulse, {
       x: 10,
       y: 20,
       ondone: vi.fn(),
@@ -44,7 +44,7 @@ describe("ScreensaverPulse", () => {
   it("holds the ring at one size under reduced motion, and still ends its animation", async () => {
     await emulateReducedMotion("reduce");
     const ondone = vi.fn();
-    const { container } = render(ScreensaverPulse, { x: 10, y: 20, ondone });
+    const { container } = await render(ScreensaverPulse, { x: 10, y: 20, ondone });
 
     const animations = ringOf(container).getAnimations();
     expect(animations).toHaveLength(1);
@@ -58,7 +58,7 @@ describe("ScreensaverPulse", () => {
   it("reports done when the animation is cancelled", async () => {
     await emulateReducedMotion("no-preference");
     const ondone = vi.fn();
-    const { container } = render(ScreensaverPulse, { x: 10, y: 20, ondone });
+    const { container } = await render(ScreensaverPulse, { x: 10, y: 20, ondone });
     const [animation] = ringOf(container).getAnimations();
     await animation.ready;
     await new Promise((resolve) => requestAnimationFrame(resolve));

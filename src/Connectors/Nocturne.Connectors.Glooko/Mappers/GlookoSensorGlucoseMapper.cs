@@ -2,6 +2,7 @@ using System.Globalization;
 using Microsoft.Extensions.Logging;
 using Nocturne.Connectors.Glooko.Configurations;
 using Nocturne.Connectors.Glooko.Models;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Models.V4;
 using Nocturne.Connectors.Core.Utilities;
 
@@ -68,11 +69,7 @@ public class GlookoSensorGlucoseMapper
                 // mg/dL × 100, same integer encoding as the v2 cgm/readings feed.
                 var mgdl = egv.GlucoseValue.Value / 100.0;
 
-                // Prefer Glooko's guid; else the RAW fake-UTC display string (stable across timezone
-                // re-correction, unlike corrected ticks) so a re-sync upserts rather than duplicates.
-                var key = !string.IsNullOrEmpty(egv.Guid)
-                    ? LegacyIds.Of("egv", egv.Guid)
-                    : LegacyIds.Of("egv_raw", egv.DisplayTime);
+                var key = IdOf(egv);
 
                 results.Add(new SensorGlucose
                 {
@@ -97,41 +94,94 @@ public class GlookoSensorGlucoseMapper
         return results;
     }
 
-    public IEnumerable<SensorGlucose> TransformV3ToSensorGlucose(GlookoV3GraphResponse graphData, string? meterUnits)
+    /// <summary>
+    /// Maps the V3 CGM series to SensorGlucose. Y is in the account's units. Without a readable unit, the
+    /// readings name it for the whole answer (<see cref="UnitOfAnswer"/>), and one that proves the other unit is
+    /// left out; when they name none, no reading is mapped. The graph sends no trend, so none has a direction.
+    /// </summary>
+    public GlookoV3Cgm TransformV3ToSensorGlucose(GlookoV3GraphResponse graphData, string? meterUnits)
     {
-        var results = new List<SensorGlucose>();
-        if (graphData?.Series == null) return results;
+        if (graphData?.Series is not { } series)
+            return new GlookoV3Cgm([], 0);
 
-        var series = graphData.Series;
-        var allCgm = Records(series.CgmHigh, "V3 cgmHigh")
+        var measured = Records(series.CgmHigh, "V3 cgmHigh")
             .Concat(Records(series.CgmNormal, "V3 cgmNormal"))
             .Concat(Records(series.CgmLow, "V3 cgmLow"))
-            .OrderBy(p => p.X);
+            .Where(reading => reading is { Calculated: false, Y: > 0 })
+            .OrderBy(reading => reading.X)
+            .ToList();
 
-        foreach (var reading in allCgm.Where(r => !r.Calculated))
+        var accountUnit = GlucoseUnits.Parse(meterUnits);
+        if ((accountUnit ?? UnitOfAnswer(measured)) is not { } unit)
+            return new GlookoV3Cgm([], measured.Count);
+
+        if (accountUnit is null)
         {
-            var timestamp = _timeMapper.GetCorrectedGlookoTime(reading.X);
-            var mgdl = ConvertToMgdl(reading.Y, meterUnits);
-            if (mgdl <= 0) continue;
-
-            results.Add(new SensorGlucose
-            {
-                Timestamp = timestamp,
-                LegacyId = LegacyIds.Of("v3", reading.X),
-                // Keyed on the raw fake-UTC unix (stable across timezone re-correction), so re-imports
-                // update the row in place rather than duplicating it.
-                SyncIdentifier = LegacyIds.Of("v3", reading.X),
-                Device = _connectorSource,
-                Mgdl = mgdl,
-                Direction = GlucoseDirection.Flat,
-            });
+            var disagreeing = measured.RemoveAll(reading => UnitProvenBy(reading) is { } proven && proven != unit);
+            if (disagreeing > 0)
+                _logger.LogWarning(
+                    "[{ConnectorSource}] Left out {Count} v3 CGM readings that are not in {Unit}, the unit of the readings beside them",
+                    _connectorSource, disagreeing, unit);
         }
+
+        var results = measured.Select(reading => new SensorGlucose
+        {
+            Timestamp = _timeMapper.GetCorrectedGlookoTime(reading.X),
+            LegacyId = LegacyIds.Of("v3", reading.X),
+            // Keyed on the raw fake-UTC unix (stable across timezone re-correction), so re-imports
+            // update the row in place rather than duplicating it.
+            SyncIdentifier = LegacyIds.Of("v3", reading.X),
+            Device = _connectorSource,
+            Mgdl = GlucoseUnits.ToMgdl(reading.Y, unit),
+        }).ToList();
 
         _logger.LogInformation(
             "[{ConnectorSource}] Transformed {Count} CGM sensor glucose records from v3 data",
             _connectorSource, results.Count);
 
-        return results;
+        return new GlookoV3Cgm(results, 0);
+    }
+
+    /// <summary>
+    /// The unit of Y that most readings of one answer prove, or null when fewer than half of the readings prove it.
+    /// </summary>
+    /// <remarks>
+    /// An answer covers up to 14 days, so an error code among its readings must neither name their unit nor keep
+    /// them out.
+    /// </remarks>
+    private static GlucoseUnit? UnitOfAnswer(IReadOnlyList<GlookoV3GlucoseDataPoint> readings)
+    {
+        var proven = readings.Select(UnitProvenBy).ToList();
+        var mgdl = proven.Count(unit => unit == GlucoseUnit.MgDl);
+        var mmol = proven.Count(unit => unit == GlucoseUnit.Mmol);
+        if (mgdl == mmol || Math.Max(mgdl, mmol) * 2 < readings.Count)
+            return null;
+
+        return mgdl > mmol ? GlucoseUnit.MgDl : GlucoseUnit.Mmol;
+    }
+
+    /// <summary>
+    /// mg/dL when Value ÷ 100 is Y within rounding to a whole number, mmol/L when it is Y in mg/dL within rounding
+    /// to one decimal; else null.
+    /// </summary>
+    /// <remarks>
+    /// No captured answer confirms that Value is mg/dL × 100. Two equal figures low enough to be mmol/L name no
+    /// unit, so they prove nothing.
+    /// </remarks>
+    private static GlucoseUnit? UnitProvenBy(GlookoV3GlucoseDataPoint reading)
+    {
+        const double rounding = 1e-9;
+        const double halfOfAWhole = 0.5 + rounding;
+        const double halfOfTheLastDecimal = 0.05 + rounding;
+        const double highestMmol = GlucoseConstants.MaxPlausibleMgdl / GlucoseConstants.MgdlPerMmol;
+
+        var mgdl = reading.Value / 100.0;
+        if (Math.Min(mgdl, reading.Y) > highestMmol && Math.Abs(mgdl - reading.Y) <= halfOfAWhole)
+            return GlucoseUnit.MgDl;
+
+        return mgdl > 0 && Math.Abs(mgdl / GlucoseConstants.MgdlPerMmol - reading.Y) <= halfOfTheLastDecimal
+            ? GlucoseUnit.Mmol
+            : null;
     }
 
     /// <summary>
@@ -232,11 +282,7 @@ public class GlookoSensorGlucoseMapper
             // Glooko V2 CGM values are mg/dL × 100 (integer encoding for 2-decimal precision)
             var mgdl = reading.Value / 100.0;
 
-            // Stable across timezone re-correction: prefer Glooko's guid, else the RAW fake-UTC string
-            // (not the corrected ticks, which move when the timeline changes) — so re-imports upsert.
-            var key = !string.IsNullOrEmpty(reading.Guid)
-                ? LegacyIds.Of("cgm", reading.Guid)
-                : LegacyIds.Of("cgm_raw", reading.Timestamp);
+            var key = IdOf(reading);
 
             return new SensorGlucose
             {
@@ -266,16 +312,10 @@ public class GlookoSensorGlucoseMapper
             // Glooko meter values are mg/dL × 100 (integer encoding for 2-decimal precision)
             var mgdl = reading.Value / 100.0;
 
-            // Raw ticks have a kind of their own: they can equal the corrected ticks in an id stored as "meter",
-            // and a reading whose id is already stored is skipped.
-            var legacyId = !string.IsNullOrEmpty(reading.Guid)
-                ? LegacyIds.Of("meter", reading.Guid)
-                : LegacyIds.Of("meter_raw", rawTimestamp.Ticks);
-
             return new BGCheck
             {
                 Timestamp = _timeMapper.GetCorrectedGlookoTime(rawTimestamp),
-                LegacyId = legacyId,
+                LegacyId = IdOf(reading),
                 Device = _connectorSource,
                 Glucose = mgdl,
                 Units = GlucoseUnit.MgDl,
@@ -288,6 +328,42 @@ public class GlookoSensorGlucoseMapper
             return null;
         }
     }
+
+    /// <summary>
+    /// The ids of the CGM readings that Glooko deleted. An egv without a guid is left out: the row can be that of a live
+    /// one, and the feed ignores the start date by which other feeds are read again to tell.
+    /// </summary>
+    public IReadOnlySet<string> DeletedIds(IReadOnlyList<GlookoEgv> egvs) =>
+        GlookoDeletions.RowIds([.. egvs.Where(egv => !string.IsNullOrEmpty(egv?.Guid))], IdOf);
+
+    /// <summary>The ids of the CGM readings that Glooko deleted.</summary>
+    public IReadOnlySet<string> DeletedIds(IReadOnlyList<GlookoCgmReading> readings) => GlookoDeletions.RowIds(readings, IdOf);
+
+    /// <summary>The ids of the BG checks whose meter readings Glooko deleted.</summary>
+    public IReadOnlySet<string> DeletedIds(IReadOnlyList<GlookoMeterReading> readings) => GlookoDeletions.RowIds(readings, IdOf);
+
+    /// <inheritdoc cref="GlookoDeletions.UnsettledFrom{T}"/>
+    public DateTime? UnsettledFrom(IEnumerable<GlookoMeterReading?> readings) => GlookoDeletions.UnsettledFrom(readings, RawTime);
+
+    private DateTime RawTime(GlookoMeterReading reading) => _timeMapper.GetRawGlookoDate(reading.Timestamp, null);
+
+    /// <remarks>
+    /// Glooko's guid, else the RAW fake-UTC string, which is stable across timezone re-correction, unlike corrected
+    /// ticks, so a re-sync upserts rather than duplicates.
+    /// </remarks>
+    private static string IdOf(GlookoEgv egv) =>
+        !string.IsNullOrEmpty(egv.Guid) ? LegacyIds.Of("egv", egv.Guid) : LegacyIds.Of("egv_raw", egv.DisplayTime);
+
+    /// <inheritdoc cref="IdOf(GlookoEgv)"/>
+    private static string IdOf(GlookoCgmReading reading) =>
+        !string.IsNullOrEmpty(reading.Guid) ? LegacyIds.Of("cgm", reading.Guid) : LegacyIds.Of("cgm_raw", reading.Timestamp);
+
+    /// <remarks>
+    /// Raw ticks have a kind of their own: they can equal the corrected ticks in an id stored as "meter", and a reading
+    /// whose id is already stored is skipped.
+    /// </remarks>
+    private string IdOf(GlookoMeterReading reading) =>
+        !string.IsNullOrEmpty(reading.Guid) ? LegacyIds.Of("meter", reading.Guid) : LegacyIds.Of("meter_raw", RawTime(reading).Ticks);
 
     private GlucoseDirection? ParseTrendToDirection(string? trend)
     {
@@ -316,7 +392,4 @@ public class GlookoSensorGlucoseMapper
 
         return direction;
     }
-
-    private static double ConvertToMgdl(double value, string? meterUnits) =>
-        GlucoseUnits.ToMgdl(value, GlucoseUnits.Parse(meterUnits) ?? GlucoseUnit.MgDl);
 }

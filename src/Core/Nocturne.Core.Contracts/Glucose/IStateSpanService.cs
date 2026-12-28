@@ -1,5 +1,7 @@
 using Nocturne.Core.Contracts.Health;
 using Nocturne.Core.Contracts.V4;
+using Nocturne.Core.Contracts.V4.Repositories;
+using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 
@@ -73,12 +75,16 @@ public interface IStateSpanService
         string id,
         CancellationToken cancellationToken = default);
 
-    /// <summary>
-    /// Create or update a state span (upsert by originalId)
-    /// </summary>
-    /// <returns>Created or updated state span</returns>
+    /// <inheritdoc cref="Nocturne.Core.Contracts.Repositories.IStateSpanRepository.UpsertStateSpanAsync(StateSpan, WriteOrigin, CancellationToken)"/>
     Task<StateSpan> UpsertStateSpanAsync(
         StateSpan stateSpan,
+        WriteOrigin origin,
+        CancellationToken cancellationToken = default);
+
+    /// <inheritdoc cref="Nocturne.Core.Contracts.Repositories.IStateSpanRepository.UpsertStateSpanAsync(StateSpan, IReadOnlySet{StateSpanCategory}, WriteOrigin, CancellationToken)"/>
+    Task<StateSpan> UpsertStateSpanAsync(
+        StateSpan stateSpan,
+        IReadOnlySet<StateSpanCategory> writable,
         WriteOrigin origin,
         CancellationToken cancellationToken = default);
 
@@ -92,6 +98,14 @@ public interface IStateSpanService
     Task<IReadOnlyList<StateSpan?>> UpdateStateSpansAsync(
         IReadOnlyList<StateSpan> stateSpans,
         WriteOrigin origin,
+        CancellationToken cancellationToken = default);
+
+    /// <inheritdoc cref="Nocturne.Core.Contracts.Repositories.IStateSpanRepository.WriteRefoldedPumpModeSpansAsync"/>
+    Task WriteRefoldedPumpModeSpansAsync(
+        IReadOnlyList<StateSpan> changed,
+        IReadOnlyList<StateSpan> opened,
+        WriteOrigin origin,
+        Nocturne.Core.Contracts.Repositories.PumpFoldSpans spans = Nocturne.Core.Contracts.Repositories.PumpFoldSpans.Suspensions,
         CancellationToken cancellationToken = default);
 
     /// <inheritdoc cref="Nocturne.Core.Contracts.Repositories.IStateSpanRepository.RewriteFromUpstreamAsync"/>
@@ -110,8 +124,33 @@ public interface IStateSpanService
         int following,
         CancellationToken cancellationToken = default);
 
+    /// <inheritdoc cref="Nocturne.Core.Contracts.Repositories.IStateSpanRepository.GetStateSpansAroundPastClampAsync"/>
+    Task<IReadOnlyList<StateSpan>> GetStateSpansAroundPastClampAsync(
+        StateSpanCategory category,
+        DateTime from,
+        DateTime through,
+        IReadOnlyCollection<string?> followingSources,
+        int following,
+        CancellationToken cancellationToken = default);
+
+    /// <inheritdoc cref="Nocturne.Core.Contracts.Repositories.IStateSpanRepository.GetResetPumpModeSpanAsync"/>
+    Task<(DateTime Start, DateTime? End, bool Expired)?> GetResetPumpModeSpanAsync(string key, CancellationToken cancellationToken = default);
+
+    /// <inheritdoc cref="Nocturne.Core.Contracts.Repositories.IStateSpanRepository.GetStateSpansKeyedAsync"/>
+    Task<IReadOnlyList<StateSpan>> GetStateSpansKeyedAsync(
+        IReadOnlyCollection<string> originalIds,
+        CancellationToken cancellationToken = default);
+
     /// <inheritdoc cref="Nocturne.Core.Contracts.Repositories.IStateSpanRepository.GetStateSpansKeyedOrEndingAsync"/>
     Task<IReadOnlyList<StateSpan>> GetStateSpansKeyedOrEndingAsync(
+        StateSpanCategory category,
+        IReadOnlyCollection<string> originalIds,
+        IReadOnlyCollection<DateTime> endingAt,
+        IReadOnlyCollection<DateTime> firstSuspensionAfter,
+        CancellationToken cancellationToken = default);
+
+    /// <inheritdoc cref="Nocturne.Core.Contracts.Repositories.IStateSpanRepository.GetStateSpansKeyedOrEndingPastClampAsync"/>
+    Task<IReadOnlyList<StateSpan>> GetStateSpansKeyedOrEndingPastClampAsync(
         StateSpanCategory category,
         IReadOnlyCollection<string> originalIds,
         IReadOnlyCollection<DateTime> endingAt,
@@ -122,6 +161,51 @@ public interface IStateSpanService
     Task<IReadOnlyList<StateSpan>> DeleteStateSpanAsync(
         string id,
         WriteOrigin origin,
+        CancellationToken cancellationToken = default);
+
+    /// <inheritdoc cref="Nocturne.Core.Contracts.Repositories.IStateSpanRepository.WithdrawStateSpanAsync"/>
+    Task<IReadOnlyList<StateSpan>> WithdrawStateSpanAsync(
+        string id,
+        WriteOrigin origin,
+        CancellationToken cancellationToken = default);
+
+    /// <inheritdoc cref="Nocturne.Core.Contracts.Repositories.IStateSpanRepository.EraseWithdrawnAsync"/>
+    Task<bool> EraseWithdrawnAsync(Guid recordId, CancellationToken cancellationToken = default);
+
+    /// <inheritdoc cref="Nocturne.Core.Contracts.Repositories.IStateSpanRepository.GetDeletedPumpSuspensionsAsync"/>
+    Task<IReadOnlySet<string>> GetDeletedPumpSuspensionsAsync(
+        IReadOnlyCollection<string> keys, CancellationToken cancellationToken = default);
+
+    /// <inheritdoc cref="Nocturne.Core.Contracts.Repositories.IStateSpanRepository.RestoreEditedPumpSuspensionsAsync"/>
+    Task<IReadOnlyList<RestoredPumpSuspension>> RestoreEditedPumpSuspensionsAsync(
+        IReadOnlyCollection<string> keys, WriteOrigin origin, CancellationToken cancellationToken = default);
+
+    /// <inheritdoc cref="Nocturne.Core.Contracts.Repositories.IStateSpanRepository.IsPumpSuspensionCorrectedAsync"/>
+    Task<bool> IsPumpSuspensionCorrectedAsync(
+        IReadOnlyCollection<string> statusKeys, DateTime from, DateTime through, DateTime openSince, DateTime since,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// The latest <paramref name="limit"/> temporary targets that ran between <paramref name="from"/> and
+    /// <paramref name="to"/>, latest first, each with the end it ran to in place of the planned one
+    /// (<see cref="TemporaryTargetRuns"/>). A cancel is not one of them.
+    /// </summary>
+    Task<IReadOnlyList<StateSpan>> GetTemporaryTargetRunsAsync(
+        DateTime from, DateTime to, int limit, CancellationToken cancellationToken = default);
+
+    /// <inheritdoc cref="Nocturne.Core.Contracts.Repositories.IStateSpanRepository.GetDeletedOverridesAsync"/>
+    Task<IReadOnlyList<StateSpan>> GetDeletedOverridesAsync(
+        IReadOnlyCollection<string?> sources, DateTime from, DateTime through, int around,
+        CancellationToken cancellationToken = default);
+
+    /// <inheritdoc cref="Nocturne.Core.Contracts.Repositories.IStateSpanRepository.GetTakenKeysAsync"/>
+    Task<IReadOnlySet<string>> GetTakenKeysAsync(
+        IReadOnlyCollection<string> originalIds,
+        CancellationToken cancellationToken = default);
+
+    /// <inheritdoc cref="Nocturne.Core.Contracts.Repositories.IStateSpanRepository.GetDeletedStatusOverridesAsync"/>
+    Task<IReadOnlyList<Nocturne.Core.Contracts.Repositories.DeletedStatusOverride>> GetDeletedStatusOverridesAsync(
+        IReadOnlyCollection<StoredTombstone> snapshots,
         CancellationToken cancellationToken = default);
 
     /// <inheritdoc cref="Nocturne.Core.Contracts.Repositories.IStateSpanRepository.ResolveDeletedAsync"/>
@@ -141,22 +225,30 @@ public interface IStateSpanService
         WriteOrigin origin,
         CancellationToken cancellationToken = default);
 
-    /// <returns>Updated state span if successful, null otherwise</returns>
+    /// <inheritdoc cref="Nocturne.Core.Contracts.Repositories.IStateSpanRepository.UpdateStateSpanAsync"/>
     Task<StateSpan?> UpdateStateSpanAsync(
         string id,
         StateSpan stateSpan,
         WriteOrigin origin,
         CancellationToken cancellationToken = default);
 
-    /// <summary>
-    /// Returns the <see cref="StateSpan"/> of <paramref name="category"/> that contains
-    /// <paramref name="at"/> (<c>StartTimestamp &lt;= at &lt; EndTimestamp</c>),
-    /// filtered by <paramref name="state"/> unless it is <c>null</c>, which matches any state.
-    /// Latest <c>StartTimestamp</c> wins on overlap; returns <c>null</c> if no span is active.
-    /// </summary>
+    /// <inheritdoc cref="Nocturne.Core.Contracts.Repositories.IStateSpanRepository.GetActiveAtAsync"/>
     Task<StateSpan?> GetActiveAtAsync(
         StateSpanCategory category,
         string? state,
+        DateTime at,
+        CancellationToken cancellationToken = default);
+
+    /// <inheritdoc cref="Nocturne.Core.Contracts.Repositories.IStateSpanRepository.IsOverrunAtAsync"/>
+    Task<bool> IsOverrunAtAsync(
+        StateSpanCategory category,
+        string? state,
+        DateTime at,
+        CancellationToken cancellationToken = default);
+
+    /// <inheritdoc cref="Nocturne.Core.Contracts.Repositories.IStateSpanRepository.GetOpenAtAsync"/>
+    Task<IReadOnlyList<StateSpan>> GetOpenAtAsync(
+        StateSpanCategory category,
         DateTime at,
         CancellationToken cancellationToken = default);
 
@@ -182,20 +274,18 @@ public interface IStateSpanService
     /// <summary>
     /// Returns the latest start timestamp across activity-category state spans written by
     /// <paramref name="source"/>, or <c>null</c> when it has written none at or before
-    /// <paramref name="notAfter"/>.
+    /// <paramref name="notAfter"/> (<see cref="DeviceClockSkew.LatestCredible"/>).
     /// </summary>
-    /// <param name="notAfter">Records dated later are not read (<see cref="DeviceClockSkew.LatestCredible"/>).</param>
     Task<DateTime?> GetLatestActivityTimestampAsync(
         string source,
         DateTime notAfter,
         CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Returns the latest start timestamp across the state spans written by
-    /// <paramref name="source"/> outside the activity categories, or <c>null</c> when it has
-    /// written none at or before <paramref name="notAfter"/>.
+    /// Returns the latest start timestamp across the state spans written by <paramref name="source"/>
+    /// outside the activity categories, or <c>null</c> when it has written none at or before
+    /// <paramref name="notAfter"/> (<see cref="DeviceClockSkew.LatestCredible"/>).
     /// </summary>
-    /// <param name="notAfter">Records dated later are not read (<see cref="DeviceClockSkew.LatestCredible"/>).</param>
     Task<DateTime?> GetLatestNonActivityTimestampAsync(
         string source,
         DateTime notAfter,
@@ -216,7 +306,7 @@ public interface IStateSpanService
     /// Stores each activity as a <see cref="StateSpan"/> and returns the activities as stored. An activity whose
     /// original id the user deleted is neither written nor returned.
     /// </summary>
-    Task<IEnumerable<Activity>> CreateActivitiesAsync(
+    Task<BulkWrite<Activity>> CreateActivitiesAsync(
         IEnumerable<Activity> activities,
         WriteOrigin origin,
         CancellationToken cancellationToken = default);

@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
+using Nocturne.API.Services.Audit;
 using Nocturne.API.Services.Entries;
 using Nocturne.API.Services.V4;
 using Nocturne.API.Tests.TestDoubles;
@@ -7,7 +8,9 @@ using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Entries;
 using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.V4;
+using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data;
+using Nocturne.Infrastructure.Data.Mappers.V4;
 using Nocturne.Infrastructure.Data.Repositories.V4;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Infrastructure;
@@ -33,10 +36,10 @@ public class EntryDecomposerRestatedFingerprintTests : IDisposable
         _db = TestDbContextFactory.CreateSqliteWithTenant(Guid.Parse("00000000-0000-0000-0000-000000000001"));
         _context = _db.CreateContext();
         var factory = new TestNocturneDbContextFactory(_context);
-        var audit = new TestAuditActor();
+        var audit = new AuditContext();
         _decomposer = EntryDecomposerDoubles.Build(
             sensorGlucose: new SensorGlucoseRepository(
-                factory, Mock.Of<IDuplicateLinker>(), audit, NullLogger<SensorGlucoseRepository>.Instance),
+                factory, Mock.Of<IDuplicateLinker>(), audit, NullLogger<SensorGlucoseRepository>.Instance, TimeProvider.System),
             meterGlucose: new MeterGlucoseRepository(factory, audit, NullLogger<MeterGlucoseRepository>.Instance),
             calibration: new CalibrationRepository(factory, audit, NullLogger<CalibrationRepository>.Instance),
             audit: audit);
@@ -66,15 +69,15 @@ public class EntryDecomposerRestatedFingerprintTests : IDisposable
     [InlineData("sgv")]
     [InlineData("mbg")]
     [InlineData("cal")]
-    public async Task AnEditOfADuplicateGroupsServedIdentity_ClearsThePrimarysFingerprint(string type)
+    public async Task AnEditByAnotherIdThanTheReadingsLegacyId_ClearsItsFingerprint(string type)
     {
         const string identity = "507f1f77bcf86cd799439011";
         await PulledAsync(type);
         var store = new Mock<IEntryStore>();
         store.Setup(s => s.GetForEditAsync(identity, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new EditedEntry(new Entry { Id = identity }, await RowIdAsync(type)));
+            .ReturnsAsync(new EditedEntry(new Entry { Id = identity, Type = type }, await RowAsync(type), null));
         var entries = new EntryService(
-            store.Object, _decomposer, Mock.Of<IEntryCache>(), Mock.Of<IDocumentProcessingService>(), NullLogger<EntryService>.Instance);
+            store.Object, _decomposer, Mock.Of<IEntryCache>(), Mock.Of<IDocumentProcessingService>(), TimeProvider.System, NullLogger<EntryService>.Instance);
 
         await entries.UpdateEntryAsync(identity, Reading(type, identity, 130, "xdrip"));
 
@@ -105,11 +108,11 @@ public class EntryDecomposerRestatedFingerprintTests : IDisposable
         Slope = type == "cal" ? value : null,
     };
 
-    private Task<Guid> RowIdAsync(string type) => type switch
+    private async Task<IV4Record> RowAsync(string type) => type switch
     {
-        "sgv" => _context.SensorGlucose.Select(e => e.Id).SingleAsync(),
-        "mbg" => _context.MeterGlucose.Select(e => e.Id).SingleAsync(),
-        _ => _context.Calibrations.Select(e => e.Id).SingleAsync(),
+        "sgv" => SensorGlucoseMapper.ToDomainModel(await _context.SensorGlucose.AsNoTracking().SingleAsync()),
+        "mbg" => MeterGlucoseMapper.ToDomainModel(await _context.MeterGlucose.AsNoTracking().SingleAsync()),
+        _ => CalibrationMapper.ToDomainModel(await _context.Calibrations.AsNoTracking().SingleAsync()),
     };
 
     private async Task<(double? Value, string? DataSource, string? Fingerprint)> StoredAsync(string type)

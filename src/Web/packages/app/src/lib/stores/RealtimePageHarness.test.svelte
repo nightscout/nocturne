@@ -5,11 +5,19 @@
   import { createTestRealtimeStore } from "#lib/test-stubs/test-realtime-store.js";
   import type { RealtimeStore } from "./realtime-store.svelte";
 
-  let { Page, onstore }: { Page: Component; onstore: (store: RealtimeStore) => void } = $props();
+  let {
+    Page,
+    onstore,
+    pageData,
+  }: { Page: Component<never>; onstore: (store: RealtimeStore) => void; pageData?: object } =
+    $props();
+
+  // `never` takes every page's props type; a page reads only the route data a test gives it.
+  const Rendered = $derived(Page as Component<{ data?: object }>);
 
   const store = createTestRealtimeStore();
   // svelte-ignore state_referenced_locally
   onstore(store);
 </script>
 
-<Page />
+<Rendered data={pageData} />

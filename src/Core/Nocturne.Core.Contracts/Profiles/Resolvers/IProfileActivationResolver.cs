@@ -12,6 +12,12 @@ public interface IProfileActivationResolver
     Task<ResolvedProfileActivation?> GetAtAsync(long timeMills, CancellationToken ct = default);
 
     /// <summary>
+    /// As <see cref="GetAtAsync(long, CancellationToken)"/> among the permanent activations only: the one a
+    /// temporary activation in force at <paramref name="timeMills"/> runs over.
+    /// </summary>
+    Task<ResolvedProfileActivation?> GetPermanentAtAsync(long timeMills, CancellationToken ct = default);
+
+    /// <summary>
     /// <see cref="GetAtAsync(long, CancellationToken)"/> at each of <paramref name="timesMills"/>, in order,
     /// from one read of the activations spanning them, split where one read would reach its cap.
     /// </summary>
@@ -20,7 +26,8 @@ public interface IProfileActivationResolver
 
     /// <summary>
     /// The stretches of [<paramref name="fromMills"/>, <paramref name="toMills"/>) an activation applies
-    /// over, oldest first, without overlap. A stretch no activation covers is left out.
+    /// over, oldest first, without overlap. A stretch no activation covers is left out. An activation's
+    /// stretch is cut where a profile document changes its <see cref="ResolvedProfileActivation.Source"/>.
     /// </summary>
     Task<IReadOnlyList<ResolvedProfileSegment>> GetRangeAsync(
         long fromMills, long toMills, CancellationToken ct = default);
@@ -43,7 +50,9 @@ public enum ProfileScheduleSource
 }
 
 /// <summary>A <see cref="ProfileActivation"/> as the profile resolvers apply it.</summary>
+/// <param name="Activation">The activation this resolves.</param>
 /// <param name="ProfileName">The stored profile the activation names.</param>
+/// <param name="Source">Where the schedules come from.</param>
 /// <param name="Schedules">
 /// The schedules to read in place of the store's, for <see cref="ProfileScheduleSource.CustomizedSnapshot"/>
 /// and <see cref="ProfileScheduleSource.BaseSnapshot"/>.

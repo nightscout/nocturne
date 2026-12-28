@@ -27,7 +27,10 @@ public sealed record LockRetry(TimeSpan Timeout, int Attempts, TimeSpan FirstDel
     /// Runs <paramref name="work"/> until it does not fail on a lock timeout, at most
     /// <see cref="Attempts"/> times. Any other failure is thrown at once.
     /// </summary>
+    /// <param name="work">The work to run, given <paramref name="ct"/>.</param>
     /// <param name="what">The work, as the subject of the log and error messages.</param>
+    /// <param name="logger">Receives a warning for each attempt that timed out and is tried again.</param>
+    /// <param name="ct">Stops the work and the wait before the next attempt.</param>
     /// <exception cref="InvalidOperationException">The last attempt failed on a lock timeout.</exception>
     internal async Task<T> RunAsync<T>(
         Func<CancellationToken, Task<T>> work, string what, ILogger logger, CancellationToken ct)

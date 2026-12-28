@@ -27,18 +27,19 @@
   import { describeSubmitError } from "#lib/forms/submit-error.js";
   import { dataTypeLabel } from "#lib/utils/data-type-labels.svelte.js";
   import { formatList } from "#lib/utils/formatting.js";
+  import { plural } from "#lib/utils/plural.js";
   import { syncReasonText } from "#lib/connectors/connector-sync-reason.svelte.js";
+  import { SkippedRecordsNote } from "#lib/components/shared/index.js";
+  import TypesNotPermittedNote from "#lib/components/connectors/TypesNotPermittedNote.svelte";
+  import SyncedTotal from "#lib/components/connectors/SyncedTotal.svelte";
+  import { canRepullHistory, REPULL_HISTORY_ID } from "./repull-history.js";
 
   let { connectorId }: { connectorId: string } = $props();
 
   const FALLBACK_ERROR = "We could not start the re-download. Try again.";
 
   const effectivePermissions: string[] = $derived(page.data.effectivePermissions ?? []);
-  // The endpoint behind this card is [RequireAdmin]. Gating on the same permissions keeps an
-  // ordinary member from being offered a button that can only 403.
-  const canRepull = $derived(
-    effectivePermissions.includes("*") || effectivePermissions.includes("admin")
-  );
+  const canRepull = $derived(canRepullHistory(effectivePermissions));
 
   const allDataTypes: SyncDataType[] = Object.values(SyncDataType);
   const capabilities = $derived(getConnectorCapabilities(connectorId).current ?? null);
@@ -108,7 +109,7 @@
 </script>
 
 {#if canRepull}
-  <Card data-testid="repull-history">
+  <Card id={REPULL_HISTORY_ID} data-testid="repull-history" class="scroll-mt-20">
     <CardHeader>
       <CardTitle class="flex items-center gap-2">
         <History class="h-5 w-5" />
@@ -158,7 +159,8 @@
                 id="repull-type-{type}"
                 checked={!excludedTypes.has(type)}
                 onCheckedChange={(checked: boolean) =>
-                  checked ? excludedTypes.delete(type) : excludedTypes.add(type)}
+                  checked ? excludedTypes.delete(type) : excludedTypes.add(type)
+                }
                 data-testid="repull-type-{type}"
               />
               <Label for="repull-type-{type}" variant="option">
@@ -184,9 +186,7 @@
           {/if}
         </Button>
         {#if isRunning}
-          <span class="text-sm text-muted-foreground">
-            {elapsedSeconds}s elapsed
-          </span>
+          <span class="text-sm text-muted-foreground">{elapsedSeconds}s elapsed</span>
         {/if}
       </div>
 
@@ -194,8 +194,8 @@
         <Alert.Root variant="destructive" data-testid="repull-error">
           <AlertTriangle class="h-4 w-4" />
           <Alert.Description>
-            {errorMessage} If it ran for a long time before this, it may still be finishing on the server.
-            Check your data before trying again.
+            {errorMessage} If it ran for a long time before this, it may still be finishing on the
+            server. Check your data before trying again.
           </Alert.Description>
         </Alert.Root>
       {:else if result}
@@ -214,8 +214,23 @@
                 Nothing new was found for that range.
               {/if}
             {:else}
-              {syncReasonText(result.reason)}
+              {syncReasonText(result.reason, result.sourceEnd, result.failedRead)}
+              <SyncedTotal items={result.itemsSynced} />
             {/if}
+            <TypesNotPermittedNote types={result.typesNotPermitted} />
+            <SkippedRecordsNote
+              deleted={result.itemsSkipped}
+              refused={result.itemsRefused}
+              unreadable={result.itemsUnreadable}
+              dosesUnreadable={result.dosesUnreadable}
+              carbsLeftOut={result.carbsLeftOut}
+              foodsNotToldApart={result.foodsNotToldApart}
+              carbsInExchanges={result.carbsInExchanges}
+              unreadableBasalPrograms={result.unreadableBasalPrograms}
+              unansweredDays={result.unansweredDays}
+              heldByAnotherSource={result.itemsHeldByAnotherSource}
+              historyToCome={result.historyToCome}
+            />
           </Alert.Description>
         </Alert.Root>
       {/if}
@@ -230,10 +245,14 @@
     onConfirm={runRepull}
   >
     {#snippet description()}
-      This downloads {selectedDataTypes.length === dataTypes.length
-        ? "every kind of data"
-        : `${selectedDataTypes.length} kind(s) of data`} from {fromDate} up to now. It runs while you
-      wait and can take several minutes, so keep this tab open until it finishes.
+      {#if selectedDataTypes.length === dataTypes.length}
+        This downloads every kind of data from {fromDate} up to now.
+      {:else}
+        This downloads
+        {plural(selectedDataTypes.length, ["# kind of data", "# kinds of data"])} from {fromDate} up
+        to now.
+      {/if}
+      It runs while you wait and can take several minutes, so keep this tab open until it finishes.
     {/snippet}
   </ConfirmDialog>
 {/if}

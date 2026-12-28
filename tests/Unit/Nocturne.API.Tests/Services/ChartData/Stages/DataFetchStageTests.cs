@@ -1,3 +1,4 @@
+using Nocturne.Infrastructure.Data.Services;
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using Microsoft.Extensions.Caching.Memory;
@@ -71,6 +72,7 @@ public class DataFetchStageTests
             _mockApsSnapshotRepo.Object,
             _mockPumpSnapshotRepo.Object,
             _mockStateSpanRepo.Object,
+            Nocturne.Tests.Shared.Mocks.MockBasalSegments.None().Object,
             _mockProfileActivations.Object,
             _mockSystemEventRepo.Object,
             _mockTrackerRepo.Object,
@@ -211,6 +213,33 @@ public class DataFetchStageTests
     }
 
     [Fact]
+    public async Task ExecuteAsync_AnExtendedBolusStillRunningAtTheReadStart_IsAmongTheBoluses()
+    {
+        var context = new ChartDataContext { StartTime = StartTime, EndTime = EndTime, IntervalMinutes = 5 };
+        var running = new Bolus { Insulin = 6 };
+        _mockBolusRepo
+            .Setup(r => r.GetExtendedRunningAtAsync(context.SeriesWindow.InsulinReadStart.ToUtcDateTime(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([running]);
+
+        (await _stage.ExecuteAsync(context, CancellationToken.None)).BolusList.Should().Equal(running);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_ReadsBolusesAndCarbsFromADayBeforeTheChart_UnderTheLimitOfTheSeries()
+    {
+        await _stage.ExecuteAsync(
+            new ChartDataContext { StartTime = StartTime, EndTime = EndTime, IntervalMinutes = 5 }, CancellationToken.None);
+
+        var start = StartTime.ToUtcDateTime();
+        _mockBolusRepo.Verify(r => r.GetAsync(
+            start.AddHours(-24), EndTime.ToUtcDateTime(), null, null, SeriesWindow.TreatmentLimit, 0, true,
+            It.IsAny<BolusKind?>(), It.IsAny<DateTime?>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()), Times.Once);
+        _mockCarbIntakeRepo.Verify(r => r.GetAsync(
+            start.AddHours(-24), EndTime.ToUtcDateTime(), null, null, SeriesWindow.TreatmentLimit, 0, true,
+            It.IsAny<DateTime?>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
     public async Task ExecuteAsync_FetchesAllRepositoriesAndPopulatesContext()
     {
         // Arrange
@@ -269,7 +298,23 @@ public class DataFetchStageTests
     }
 
     [Fact]
-    public async Task ExecuteAsync_ReadsPumpModeOverrideTemporaryTargetDataExclusionAndTheDrawnActivityCategories()
+    public async Task ExecuteAsync_ReadsTheNewestStatusOfThePumpItself()
+    {
+        var reported = new PumpSnapshot { Id = Guid.NewGuid() };
+        _mockPumpSnapshotRepo
+            .Setup(r => r.GetLatestFromPumpAsync(
+                DateTimeOffset.FromUnixTimeMilliseconds(EndTime).UtcDateTime, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(reported);
+
+        var result = await _stage.ExecuteAsync(
+            new ChartDataContext { StartTime = StartTime, EndTime = EndTime, IntervalMinutes = 5 },
+            CancellationToken.None);
+
+        result.LatestPumpSnapshot.Should().BeSameAs(reported);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_ReadsPumpModeLoopSuspensionOverrideTemporaryTargetDataExclusionAndTheDrawnActivityCategories()
     {
         var inputContext = new ChartDataContext
         {
@@ -282,7 +327,7 @@ public class DataFetchStageTests
 
         _mockStateSpanRepo.Verify(r => r.GetByCategories(
             It.Is<IEnumerable<StateSpanCategory>>(c => c.OrderBy(x => x).SequenceEqual(
-                new[] { StateSpanCategory.PumpMode, StateSpanCategory.Override, StateSpanCategory.TemporaryTarget, StateSpanCategory.DataExclusion }
+                new[] { StateSpanCategory.PumpMode, StateSpanCategory.Override, StateSpanCategory.TemporaryTarget, StateSpanCategory.LoopSuspension, StateSpanCategory.DataExclusion }
                     .Concat(StateSpanCategories.DrawnActivities).OrderBy(x => x))),
             It.IsAny<DateTime?>(),
             It.IsAny<DateTime?>(),
@@ -433,7 +478,7 @@ public class DataFetchStageTests
                 StartTime = StartTime,
                 EndTime = EndTime,
                 IntervalMinutes = 5,
-                },
+            },
             CancellationToken.None);
 
         var waited = Stopwatch.StartNew();
@@ -506,7 +551,7 @@ public class DataFetchStageTests
                 StartTime = StartTime,
                 EndTime = EndTime,
                 IntervalMinutes = 5,
-                },
+            },
             CancellationToken.None);
 
         requestedFrom.Should().Be(DateTimeOffset.FromUnixTimeMilliseconds(SeriesWindow.TempBasalReadStart).UtcDateTime);
@@ -556,6 +601,9 @@ public class DataFetchStageTests
             [], Mock.Of<IChartDataAssembler>(), Mock.Of<IBasalSeriesBuilder>(),
             _mockTempBasalRepo.Object, _mockBolusRepo.Object,
             _mockStateSpanRepo.Object,
+            Nocturne.Tests.Shared.Mocks.MockBasalSegments.None().Object,
+            Nocturne.API.Tests.TestDoubles.InsulinDeliveryReaders.Over(),
+            new CategoryReadContext(),
             new FakeTimeProvider(DateTimeOffset.FromUnixTimeMilliseconds(EndTime)),
             NullLogger<Nocturne.API.Services.Analytics.ChartDataService>.Instance);
 
@@ -618,14 +666,14 @@ public class DataFetchStageTests
         basalSeries
             .Setup(b => b.BuildAsync(
                 It.IsAny<List<TempBasal>>(), It.IsAny<long>(), It.IsAny<long>(),
-                It.IsAny<IReadOnlyList<ScaleFactorInterval>>(), It.IsAny<CancellationToken>()))
+                It.IsAny<IReadOnlyList<ScaleFactorInterval>>(), It.IsAny<long?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
         return new IobCobComputeStage(
             new IobCalculator(
                 Mock.Of<ITherapySettingsResolver>(), Mock.Of<ISensitivityResolver>(), MockBasalSegments.None().Object,
                 Mock.Of<IApsSnapshotRepository>(), Mock.Of<IPumpSnapshotRepository>(), MockStateSpans.Empty().Object),
             Mock.Of<ICobCalculator>(), basalSeries.Object, timelines.Object, MockBasalSegments.Flat(1.0).Object,
-            TestTenantCache.Create(new MemoryCache(new MemoryCacheOptions())), NullLogger<IobCobComputeStage>.Instance);
+            TestTenantCache.Create(new MemoryCache(new MemoryCacheOptions())), new CategoryReadContext(), NullLogger<IobCobComputeStage>.Instance);
     }
 
     private async Task<List<double>> ChartIob(StateSpan suspension, params TempBasal[] temps)

@@ -25,7 +25,7 @@ describe("NoTimeZone", () => {
   ])(
     "replaces the page with the page sentence and the cause for %s",
     async (reason, cause, remedy) => {
-      render(NoTimeZone, { props: { reason, children: pageSentence } });
+      await render(NoTimeZone, { props: { reason, children: pageSentence } });
 
       await expect.element(page.getByText("This report needs a time zone")).toBeVisible();
       await expect.element(page.getByText("This page sentence stays.")).toBeVisible();

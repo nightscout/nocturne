@@ -1,3 +1,5 @@
+using Nocturne.Core.Constants;
+
 namespace Nocturne.Widget.Contracts.Helpers;
 
 /// <summary>
@@ -45,8 +47,8 @@ public static class TimeAgoHelper
     /// Returns true if the reading is considered stale (older than the specified threshold).
     /// </summary>
     /// <param name="timestamp">The timestamp of the reading.</param>
-    /// <param name="staleMinutes">Number of minutes after which a reading is considered stale. Defaults to 15.</param>
-    public static bool IsStale(DateTimeOffset timestamp, int staleMinutes = 15)
+    /// <param name="staleMinutes">Number of minutes after which a reading is considered stale.</param>
+    public static bool IsStale(DateTimeOffset timestamp, int staleMinutes = GlucoseConstants.StaleAfterMinutes)
     {
         return (DateTimeOffset.UtcNow - timestamp).TotalMinutes > staleMinutes;
     }
@@ -55,8 +57,8 @@ public static class TimeAgoHelper
     /// Returns true if the age in milliseconds exceeds the staleness threshold.
     /// </summary>
     /// <param name="ageMilliseconds">Age of the reading in milliseconds.</param>
-    /// <param name="staleMinutes">Number of minutes after which a reading is considered stale. Defaults to 15.</param>
-    public static bool IsStaleMilliseconds(long ageMilliseconds, int staleMinutes = 15)
+    /// <param name="staleMinutes">Number of minutes after which a reading is considered stale.</param>
+    public static bool IsStaleMilliseconds(long ageMilliseconds, int staleMinutes = GlucoseConstants.StaleAfterMinutes)
     {
         return ageMilliseconds > staleMinutes * 60 * 1000L;
     }

@@ -25,8 +25,8 @@ public class PlatformSettingsController : ControllerBase
     public PlatformSettingsController(PlatformSettingsService service) => _service = service;
 
     /// <summary>
-    /// Returns all platform setting categories with enabled status and configured field names.
-    /// Secrets are never returned — only which fields have been set.
+    /// Returns all platform setting categories with enabled status, configured field names and the
+    /// values of the plain fields. Secrets are never returned, only which fields have been set.
     /// </summary>
     [HttpGet]
     [RemoteQuery]
@@ -41,7 +41,6 @@ public class PlatformSettingsController : ControllerBase
     /// Returns a single platform setting category.
     /// </summary>
     [HttpGet("{category}")]
-    [RemoteQuery]
     [ProducesResponseType(typeof(PlatformSettingsSummary), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> Get(string category)
@@ -52,11 +51,12 @@ public class PlatformSettingsController : ControllerBase
     }
 
     /// <summary>
-    /// Upserts platform settings for a category. Blank fields preserve existing values.
+    /// Upserts platform settings for a category. A field left out, or a blank secret, keeps the stored
+    /// value; a blank plain field clears it, and is refused when the field is required and has no default.
     /// Google Health takes effect on the next request; bot settings require a frontend restart.
     /// </summary>
     [HttpPut("{category}")]
-    [RemoteCommand(Invalidates = ["GetAll", "Get"])]
+    [RemoteCommand(Invalidates = ["GetAll"])]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public async Task<IActionResult> Upsert(string category, [FromBody] UpsertPlatformSettingsRequest request)
@@ -72,7 +72,7 @@ public class PlatformSettingsController : ControllerBase
     /// Deletes platform settings for a category, removing all stored credentials.
     /// </summary>
     [HttpDelete("{category}")]
-    [RemoteCommand(Invalidates = ["GetAll", "Get"])]
+    [RemoteCommand(Invalidates = ["GetAll"])]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> Delete(string category)

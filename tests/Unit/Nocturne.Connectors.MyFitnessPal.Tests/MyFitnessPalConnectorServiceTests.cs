@@ -48,6 +48,46 @@ public class MyFitnessPalConnectorServiceTests
         (session == null).Should().Be(expectTokenDropped);
     }
 
+    /// <summary>The GraphQL host refuses the run's first request, so the diary host is never asked.</summary>
+    [Theory]
+    [InlineData(HttpStatusCode.Unauthorized, true)]
+    [InlineData(HttpStatusCode.Forbidden, false)]
+    public async Task SyncDataAsync_DropsTheCachedToken_OnlyWhenTheGraphQlHostRejectsIt(
+        HttpStatusCode graphStatus, bool expectTokenDropped)
+    {
+        var handler = new MfpStubHandler(new DateOnly(2026, 7, 18), HttpStatusCode.OK, graphStatus: graphStatus);
+        var fixture = new ServiceFixture(handler);
+
+        var result = await fixture.Service.SyncDataAsync(
+            new SyncRequest { DataTypes = [SyncDataType.Food] }, fixture.Config, CancellationToken.None);
+
+        result.Success.Should().BeFalse();
+        handler.DiaryRequests.Should().Be(0);
+        var session = await fixture.TokenProvider.GetCachedSessionAsync();
+        (session == null).Should().Be(expectTokenDropped);
+    }
+
+    [Theory]
+    [InlineData("null")]
+    [InlineData("0")]
+    public async Task SyncDataAsync_CountsNoEntryWithNoCarbsValueAsUnreadable(string carbs)
+    {
+        var handler = new MfpStubHandler(DateOnly.FromDateTime(DateTime.UtcNow), HttpStatusCode.OK, carbs);
+        var fixture = new ServiceFixture(handler);
+
+        var result = await fixture.Service.SyncDataAsync(
+            new SyncRequest
+            {
+                DataTypes = [SyncDataType.Food],
+                From = DateTime.UtcNow.AddDays(-2),
+                To = DateTime.UtcNow.AddDays(2),
+            },
+            fixture.Config,
+            CancellationToken.None);
+
+        result.ItemsUnreadable.Should().Be(0);
+    }
+
     /// <summary>
     /// A scheduled run with food switched off has nothing to fetch, so it succeeds and makes no call,
     /// not even a sign-in.
@@ -107,11 +147,13 @@ public class MyFitnessPalConnectorServiceTests
     }
 
     /// <summary>
-    /// Serves the token endpoint and a single-page GraphQL diary holding one entry for
-    /// <paramref name="entryDate"/>, then answers the legacy per-day diary with
+    /// Serves the token endpoint and, with <paramref name="graphStatus"/>, a single-page GraphQL diary
+    /// holding one entry for <paramref name="entryDate"/>, then answers the legacy per-day diary with
     /// <paramref name="diaryStatus"/>.
     /// </summary>
-    private sealed class MfpStubHandler(DateOnly entryDate, HttpStatusCode diaryStatus) : HttpMessageHandler
+    private sealed class MfpStubHandler(
+        DateOnly entryDate, HttpStatusCode diaryStatus, string carbs = "15", HttpStatusCode graphStatus = HttpStatusCode.OK)
+        : HttpMessageHandler
     {
         internal int Requests { get; private set; }
 
@@ -129,7 +171,7 @@ public class MyFitnessPalConnectorServiceTests
                     """));
 
             if (url.Contains(MyFitnessPalConstants.Endpoints.GraphQl, StringComparison.Ordinal))
-                return Task.FromResult(Json(HttpStatusCode.OK, DiaryPage()));
+                return Task.FromResult(Json(graphStatus, DiaryPage()));
 
             if (url.Contains(MyFitnessPalConstants.Endpoints.Diary, StringComparison.Ordinal))
             {
@@ -152,7 +194,7 @@ public class MyFitnessPalConnectorServiceTests
                     "quantity": 1,
                     "servingSize": { "amount": 1, "nutritionMultiplier": 1, "isFraction": false, "unit": "slice" },
                     "food": { "__typename": "IndividualFood", "id": "food-1", "description": "Wholemeal Bread" },
-                    "consumedNutrientSet": { "calories": 90, "protein": 4, "totalCarbohydrates": 15, "fat": 1 }
+                    "consumedNutrientSet": { "calories": 90, "protein": 4, "totalCarbohydrates": {{carbs}}, "fat": 1 }
                   },
                   "syncEdgeInfo": { "operation": "UPSERT" }
                 } ],

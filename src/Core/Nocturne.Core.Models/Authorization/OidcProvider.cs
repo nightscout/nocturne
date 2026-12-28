@@ -21,6 +21,12 @@ public class OidcProvider
     public bool IsNocturneRelay { get; set; }
 
     /// <summary>
+    /// For Nocturne Relay while its plan is in grace: the relay signs in only the accounts it already
+    /// knows, so it links no new sign-in. Read from the relay's offer, not stored.
+    /// </summary>
+    public bool AdmitsOnlyKnownAccounts { get; set; }
+
+    /// <summary>
     /// The authentication protocol this provider speaks. Defaults to standards-compliant OIDC;
     /// <see cref="OidcProviderType.OAuth2"/> selects the plain-OAuth2 flow driven by <see cref="OAuth2"/>.
     /// </summary>
@@ -53,6 +59,12 @@ public class OidcProvider
     /// OAuth2 client secret (decrypted)
     /// </summary>
     public string? ClientSecret { get; set; }
+
+    /// <summary>
+    /// A client secret is stored but cannot be decrypted, so <see cref="ClientSecret"/> is null and
+    /// nobody can sign in through this provider until the secret is entered again.
+    /// </summary>
+    public bool ClientSecretUnreadable { get; set; }
 
     /// <summary>
     /// OAuth2 scopes to request
@@ -138,4 +150,16 @@ public class OidcDiscoveryDocument
     public List<string> ScopesSupported { get; set; } = new();
 
     public List<string> IdTokenSigningAlgValuesSupported { get; set; } = new();
+
+    /// <summary>
+    /// The PKCE challenge methods (RFC 7636). Empty when the document lists none, and for a document
+    /// cached before this was read, until the cache is refreshed.
+    /// </summary>
+    public List<string> CodeChallengeMethodsSupported { get; set; } = new();
+
+    /// <summary>
+    /// The upstream providers a broker federates (<c>idps_supported</c>), as Nocturne Relay publishes
+    /// them; null when the document does not list them.
+    /// </summary>
+    public List<string>? IdpsSupported { get; set; }
 }

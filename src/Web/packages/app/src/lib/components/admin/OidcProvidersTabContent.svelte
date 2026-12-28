@@ -19,7 +19,7 @@
   import ToggleRight from "@lucide/svelte/icons/toggle-right";
   import { EmptyState } from "#lib/components/shared/index.js";
   import { fingerprintArtwork } from "#lib/watercolour-icons.js";
-  import type { OidcProviderResponse } from "#lib/api/index.js";
+  import { OidcProviderType, type OidcProviderResponse } from "#lib/api/index.js";
   import ProviderIcon from "#lib/components/auth/ProviderIcon.svelte";
   import MessageBanner from "#lib/forms/MessageBanner.svelte";
 
@@ -79,8 +79,8 @@
         {:else}
           <div class="space-y-2">
             {#each providers as provider (provider.id)}
-              <div class="flex items-center justify-between gap-3 rounded-md border p-3">
-                <div class="flex items-center gap-3 min-w-0">
+              <div class="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md border p-3">
+                <div class="flex min-w-0 grow basis-48 items-center gap-3">
                   <ProviderIcon slug={provider.icon} />
                   <div class="min-w-0">
                     <div class="flex items-center gap-2">
@@ -94,12 +94,24 @@
                     <div class="text-xs text-muted-foreground truncate">
                       {provider.issuerUrl}
                     </div>
+                    {#if provider.clientSecretUnreadable}
+                      <p class="flex items-center gap-1 text-xs text-destructive">
+                        <AlertTriangle class="h-3 w-3 shrink-0" />
+                        {#if provider.providerType === OidcProviderType.Apple}
+                          Nocturne cannot read the private key. Nobody can sign in with this
+                          provider until you enter the key again.
+                        {:else}
+                          Nocturne cannot read the client secret. Nobody can sign in with this
+                          provider until you enter the secret again.
+                        {/if}
+                      </p>
+                    {/if}
                   </div>
                 </div>
-                <div class="flex items-center gap-1 shrink-0">
+                <div class="ml-auto flex shrink-0 items-center gap-1">
                   <Button
                     variant="ghost"
-                    size="sm"
+                    size="icon-sm"
                     onclick={() => onToggle(provider)}
                     title={provider.isEnabled ? "Disable" : "Enable"}
                   >
@@ -109,12 +121,17 @@
                       <ToggleLeft class="h-4 w-4" />
                     {/if}
                   </Button>
-                  <Button variant="ghost" size="sm" onclick={() => onEdit(provider)} title="Edit">
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    onclick={() => onEdit(provider)}
+                    title="Edit"
+                  >
                     <Pencil class="h-4 w-4" />
                   </Button>
                   <Button
                     variant="ghost"
-                    size="sm"
+                    size="icon-sm"
                     onclick={() => onDelete(provider)}
                     title="Delete"
                   >

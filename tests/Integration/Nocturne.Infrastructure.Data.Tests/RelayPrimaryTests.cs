@@ -1,7 +1,9 @@
+using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Events;
+using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models.Connectors;
 using Nocturne.Infrastructure.Data.Entities.V4;
@@ -99,10 +101,21 @@ public class RelayPrimaryTests(RelayPrimaryTests.Database database) : IClassFixt
             await seed.SaveChangesAsync();
         }
 
+        await using var before = Context(tenant);
+        await before.SensorGlucose.Where(e => e.DataSource == Device)
+            .ExecuteUpdateAsync(set => set.SetProperty(e => e.IsSecondaryStream, true));
+        var readingStamps = await before.SensorGlucose.AsNoTracking().OrderBy(e => e.Id).Select(e => e.SysUpdatedAt).ToListAsync();
+        (await before.SensorGlucose.AsNoTracking().Where(e => e.DataSource == Device).Select(e => e.IsSecondaryStream).SingleAsync())
+            .Should().BeTrue("the reading starts hidden behind the other stream's");
+
         (await RepickToEndAsync(tenant, Mock.Of<IRecordChangePublisher>())).Should().Equal(
             [typeof(Nocturne.Core.Models.V4.SensorGlucose)]);
 
         await using var check = Context(tenant);
+        (await check.SensorGlucose.AsNoTracking().Where(e => e.DataSource == Device).Select(e => e.IsSecondaryStream).SingleAsync())
+            .Should().BeFalse("the reading the repick shows is the bucket's only reading, so it is canonical");
+        (await check.SensorGlucose.AsNoTracking().OrderBy(e => e.Id).Select(e => e.SysUpdatedAt).ToListAsync())
+            .Should().Equal(readingStamps, "a repair writes the flag only, so no follower is sent the reading it makes canonical");
         var primaries = await check.LinkedRecords.AsNoTracking().Where(l => l.IsPrimary).ToListAsync();
         primaries.Should().HaveCount(2);
         primaries.Single(l => l.RecordType == RecordTypeKeys.Key(RecordType.SensorGlucose)).DataSource.Should().Be(Device);
@@ -141,6 +154,68 @@ public class RelayPrimaryTests(RelayPrimaryTests.Database database) : IClassFixt
         (await again.MutationAuditLog.AsNoTracking().CountAsync(a => a.Action == RelayPrimaryRepick.AuditAction))
             .Should().Be(1, "a second run moves nothing");
         relay.Id.Should().NotBe(device.Id);
+    }
+
+    /// <summary>
+    /// More groups than one batch moves and one page of links holds, walked in slices that each stop after a page, and in
+    /// one slice.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task The_repick_moves_and_records_every_group_of_a_type_however_often_it_stops(bool stopsAfterEachPage)
+    {
+        const int groups = RelayPrimaryRepick.LinksPerPage / 2 + 1;
+        var tenant = await SeedTenantAsync();
+        await using (var seed = Context(tenant))
+        {
+            var copies = new Guid[groups];
+            for (var i = 0; i < groups; i++)
+            {
+                var relay = Bolus(tenant, Relay, _at.AddMinutes(-i));
+                var device = Bolus(tenant, Device, _at.AddMinutes(-i).AddSeconds(5));
+                var canonical = Guid.CreateVersion7();
+                seed.Boluses.AddRange(relay, device);
+                seed.LinkedRecords.AddRange(
+                    Link(tenant, canonical, relay, isPrimary: true), Link(tenant, canonical, device, isPrimary: false));
+                copies[i] = device.Id;
+            }
+
+            await DuplicateGroups.FlagAsync(seed, RecordType.Bolus, copies);
+        }
+
+        await RepickToEndAsync(tenant, Mock.Of<IRecordChangePublisher>(), stopsAfterEachPage ? TimeSpan.Zero : null);
+
+        await using var check = Context(tenant);
+        (await check.LinkedRecords.AsNoTracking().CountAsync(l => l.IsPrimary && l.DataSource == Device))
+            .Should().Be(groups, "no dose is still shown as the relay's copy");
+        (await check.MutationAuditLog.AsNoTracking()
+                .Where(a => a.Action == RelayPrimaryRepick.AuditAction).Select(a => a.ChangesJson!).ToListAsync())
+            .Sum(json => System.Text.Json.JsonDocument.Parse(json).RootElement.GetProperty("counts").GetProperty("bolus").GetInt32())
+            .Should().Be(groups, "the audit rows count every group moved");
+    }
+
+    [Fact]
+    public async Task The_repick_moves_a_bolus_group_older_than_the_glucose_groups_it_walked_first()
+    {
+        var tenant = await SeedTenantAsync();
+        await SeedRelayLedGroupAsync(tenant);
+        await using (var seed = Context(tenant))
+        {
+            var relay = Reading(tenant, Relay, _at);
+            var device = Reading(tenant, Device, _at.AddSeconds(5));
+            var newer = Guid.CreateVersion7(DateTimeOffset.UtcNow.AddMinutes(1));
+            seed.SensorGlucose.AddRange(relay, device);
+            seed.LinkedRecords.AddRange(
+                ReadingLink(tenant, newer, relay, isPrimary: true), ReadingLink(tenant, newer, device, isPrimary: false));
+            await DuplicateGroups.FlagAsync(seed, RecordType.SensorGlucose, device.Id);
+        }
+
+        await RepickToEndAsync(tenant, Mock.Of<IRecordChangePublisher>());
+
+        await using var check = Context(tenant);
+        (await check.LinkedRecords.AsNoTracking().Where(l => l.IsPrimary).ToListAsync())
+            .Should().HaveCount(2).And.OnlyContain(l => l.DataSource == Device);
     }
 
     /// <summary>A relay's copy whose link names its source in another case still ranks as a relay's.</summary>
@@ -196,7 +271,7 @@ public class RelayPrimaryTests(RelayPrimaryTests.Database database) : IClassFixt
         }
 
         await using var ctx = Context(tenant);
-        var shown = await new SourceOwnedDataRepository(ctx.AsFactory(), SystemAuditContext.ForService("test"))
+        var shown = await new SourceOwnedDataRepository(ctx.AsFactory(), SystemAuditContext.ForService("test"), Mock.Of<IStatusOverrideKeeper>())
             .WriterBucketsAsync(_at.AddDays(-1), _at.AddDays(-1), shownOnly: true, default);
 
         shown.Where(b => b.DataType == SourceDataTypes.Glucose).Should().ContainSingle()
@@ -264,10 +339,12 @@ public class RelayPrimaryTests(RelayPrimaryTests.Database database) : IClassFixt
     };
 
     /// <returns>The model types the slices moved, each once.</returns>
-    private async Task<IReadOnlyList<Type>> RepickToEndAsync(Guid tenant, IRecordChangePublisher changes)
+    private async Task<IReadOnlyList<Type>> RepickToEndAsync(Guid tenant, IRecordChangePublisher changes, TimeSpan? sliceLength = null)
     {
         await using var ctx = Context(tenant);
-        var reconciler = DeduplicationModules.Reconciler(ctx.AsFactory(), changes: changes);
+        var reconciler = sliceLength is { } length
+            ? new DuplicateReconciler(ctx.AsFactory(), DeduplicationModules.Linker(ctx.AsFactory()), NullLogger<DuplicateReconciler>.Instance, changes) { RepickSliceLength = length }
+            : DeduplicationModules.Reconciler(ctx.AsFactory(), changes: changes);
         var slice = await reconciler.RepickRelayPrimariesAsync(null);
         List<Type> moved = [.. slice.MovedModels];
         while (slice.Next is { } next)
@@ -291,7 +368,7 @@ public class RelayPrimaryTests(RelayPrimaryTests.Database database) : IClassFixt
         await conn.OpenAsync();
         await using var command = new NpgsqlCommand(
             "SELECT count(*) FROM job_ledger WHERE job = @job AND tenant_id = @tenant", conn);
-        command.Parameters.AddWithValue("job", ISensorGlucoseRepository.RecomputeStreamsJob);
+        command.Parameters.AddWithValue("job", ISensorGlucoseRepository.RecomputeStreamsRepairJob);
         command.Parameters.AddWithValue("tenant", tenant);
         return (long)(await command.ExecuteScalarAsync())!;
     }

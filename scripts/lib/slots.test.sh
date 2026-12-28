@@ -7,6 +7,7 @@ ROOT=$(mktemp -d)
 trap 'rm -rf "$ROOT"' EXIT
 # shellcheck source=slots.sh
 . "$LIB"
+unset SLOT_HELD_BY
 SLOT_POLL_SEC=0.1
 
 failures=0
@@ -207,6 +208,26 @@ check "release fails for a lost slot" test "$(cat "$ROOT/f/status")" = 1
 check "release says when the slot was lost" grep -Eq '^[0-9]{2}:[0-9]{2}$' "$ROOT/f/at"
 check "release clears the heartbeat's marker" test -e "$ROOT/f/mark"
 check "release leaves another's slot alone" test "$(owner_of "$ROOT/f/slot-1")" = "$intruder"
+
+# A command run inside a held slot is nested: its take refuses at once, with a message and its own
+# status, instead of waiting for the slot its parent holds.
+in_bash "set -u; slot_take n outer '$ROOT/n/slot-1'; touch '$ROOT/n-got'; bash -c '. \"\$1\"; slot_take n inner \"\$2\" 2>\"\$3\"; echo \$? > \"\$4\"' _ '$LIB' '$ROOT/n/slot-2' '$ROOT/n.log' '$ROOT/n.status'; slot_release_all"
+check "a take inside a held slot refuses with its own status" test "$(cat "$ROOT/n.status")" = "${SLOT_NESTED_STATUS-unset}"
+check "the refusal names the slot and its holder" grep -Eq "already inside a heavy slot \(.*/n/slot-1, held by pid [0-9]+\)" "$ROOT/n.log"
+check "the refused take makes no slot" test ! -e "$ROOT/n/slot-2"
+check "the holder released its slot" test ! -e "$ROOT/n/slot-1"
+
+# An inherited holder that is gone, or whose slot now has another owner, does not refuse.
+out=$(SLOT_HELD_BY="$(dead_pid) $ROOT/s/slot-1" in_bash "set -u; slot_take s gone '$ROOT/s/slot-2'; echo \$?; slot_release_all" 2>&1)
+check "an inherited slot that is gone does not refuse" test "$out" = 0
+make_slot "$ROOT/s/slot-3" "$(line_for 1 "$SLOT_RT" other)" 0
+out=$(SLOT_HELD_BY="$(dead_pid) $ROOT/s/slot-3" in_bash "set -u; slot_take s reused '$ROOT/s/slot-4'; echo \$?; slot_release_all" 2>&1)
+check "an inherited slot with another owner does not refuse" test "$out" = 0
+
+# Release clears the variable, so the same shell can take again, and a holder's second take
+# (the worktree lock, then a machine slot) is not nested.
+out=$(in_bash "set -u; slot_take r one '$ROOT/r/slot-1'; slot_take r two '$ROOT/r/slot-2'; echo \$?; slot_release_all; echo \"[\${SLOT_HELD_BY:-}]\"; slot_take r three '$ROOT/r/slot-3'; echo \$?; slot_release_all" 2>&1)
+check "a holder takes a second slot, and a third after release" test "$out" = "$(printf '0\n[]\n0')"
 
 if [ "$failures" -gt 0 ]; then
   echo "$failures failed"

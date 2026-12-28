@@ -1,4 +1,5 @@
 using Nocturne.API.Services.Auth;
+using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Identity;
 using Nocturne.Infrastructure.Data;
@@ -40,16 +41,14 @@ internal static class TeamReasonWrites
     /// <summary>How many times <see cref="RunAsync{T}"/> runs a write that wrote nothing before it gives up.</summary>
     internal const int Attempts = 5;
 
-    /// <summary>Stops the team's access to <paramref name="tenantId"/>. False when it has none.</summary>
-    public static async Task<Written<bool>> StopAsync(
-        INocturneDbContextFactory contexts, GrantRevocationService grantRevocation, Guid tenantId, Guid teamId, DateTime now,
-        CancellationToken ct) =>
-        await RunWithNoticesAsync<bool>(
+    /// <inheritdoc cref="TeamRepository.LockAccessStopAsync"/>
+    public static Task<Written<OwnerDecision>> StopAsync(
+        INocturneDbContextFactory contexts, GrantRevocationService grantRevocation, Guid tenantId, Guid teamId, Guid? stoppedBy,
+        DateTime now, CancellationToken ct) =>
+        RunWithNoticesAsync<OwnerDecision>(
             "stop",
             token => DbUnitOfWork.OpenForTenantAsync(contexts, tenantId, token),
-            async (unit, token) => await TeamRepository.LockAccessStopAsync(unit, tenantId, teamId, token) is { } changes
-                ? (true, changes)
-                : (false, null),
+            async (unit, token) => await TeamRepository.LockAccessStopAsync(unit, tenantId, teamId, stoppedBy, now, token),
             grantRevocation, now, ct);
 
     /// <summary>
@@ -209,22 +208,25 @@ internal static class TeamReasonWrites
     /// <inheritdoc cref="TenantMembershipRepository.LockRoleEditAsync"/>
     public static Task<TenantRoleUpdate> EditRoleAsync(
         INocturneDbContextFactory contexts, GrantRevocationService grantRevocation, Guid tenantId, Guid roleId,
-        TenantRoleEdit edit, Guid? editorSubjectId, DateTime now, CancellationToken ct) =>
+        TenantRoleEdit edit, CallerStanding? editor, DateTime now, CancellationToken ct) =>
         RunAsync(
             "role edit",
             token => DbUnitOfWork.OpenForTenantAsync(contexts, tenantId, token),
-            (unit, token) => TenantMembershipRepository.LockRoleEditAsync(unit, tenantId, roleId, edit, editorSubjectId, now, token),
+            (unit, token) =>
+            {
+                unit.EvictAtEnd(() => grantRevocation.EvictPublicAccess(tenantId));
+                return TenantMembershipRepository.LockRoleEditAsync(unit, tenantId, roleId, edit, editor, now, token);
+            },
             grantRevocation, now, ct);
 
     /// <summary>
     /// Brings <paramref name="subjectId"/>'s team reasons on <paramref name="tenantId"/> into line with the
     /// team's rows (<see cref="TeamReasonChanges.SyncAsync"/>) and applies them (<see cref="ApplyAsync"/>),
     /// after a write on <paramref name="unit"/> that can change whether the subject owns the site, since an
-    /// owner holds none. The caller has saved its write, holds what
-    /// <see cref="TenantMembershipRepository.LockOwnerChangeAsync"/> takes, and evicts the sessions of the
-    /// grants returned once the unit commits.
+    /// owner holds none. The caller has saved its write and holds what
+    /// <see cref="TenantMembershipRepository.LockOwnerChangeAsync"/> takes.
     /// </summary>
-    public static async Task<IReadOnlyList<OAuthGrantRecord>> SyncOwnerChangeAsync(
+    public static async Task SyncOwnerChangeAsync(
         DbUnitOfWork unit, GrantRevocationService grantRevocation, Guid tenantId, Guid subjectId, DateTime now,
         CancellationToken ct) =>
         await ApplyAsync(unit, await TeamReasonChanges.SyncAsync(unit, [(tenantId, subjectId)], now, ct), grantRevocation, now, ct);
@@ -235,43 +237,36 @@ internal static class TeamReasonWrites
     /// (<see cref="MadeByStop"/>), the reasons, and the rest of what those members lose; then the write the
     /// reasons stood on.
     /// </summary>
-    /// <returns>The grants revoked or capped, for <see cref="GrantRevocationService.EvictSessions"/> once the unit commits.</returns>
-    public static async Task<IReadOnlyList<OAuthGrantRecord>> ApplyAsync(
+    public static async Task ApplyAsync(
         DbUnitOfWork unit, TeamReasonChanges changes, GrantRevocationService grantRevocation, DateTime now, CancellationToken ct)
     {
-        var lost = new List<OAuthGrantRecord>();
         foreach (var site in changes.Sites)
         {
-            lost.AddRange(await unit.Context.InTenantForTransactionAsync(site, async token =>
+            await unit.Context.InTenantForTransactionAsync(site, async token =>
             {
                 var stops = new List<(Guid SubjectId, MadeByStop Made)>();
                 foreach (var subjectId in changes.EndingAt(site))
                     stops.Add((subjectId, await MadeByStop.StageAsync(unit, site, subjectId, now, token)));
 
-                var capped = await changes.StageReasonsAtAsync(site, now, token);
-                grantRevocation.StageRouteEviction(capped.RouteHashes);
-                List<OAuthGrantRecord> lostHere = [.. capped.Grants];
+                grantRevocation.EvictAtEnd(unit, await changes.StageReasonsAtAsync(site, now, token));
                 foreach (var (subjectId, made) in stops)
-                    lostHere.AddRange(await MembershipRemoval.StageLossAsync(unit, made, grantRevocation, site, subjectId, capAt: now, token));
+                    await MembershipRemoval.StageLossAsync(unit, made, grantRevocation, site, subjectId, capAt: now, token);
 
-                await unit.Context.SaveChangesAsync(token);
-                return lostHere;
-            }, ct));
+                return await unit.Context.SaveChangesAsync(token);
+            }, ct);
         }
 
         await changes.StageAsync(ct);
         await unit.Context.SaveChangesAsync(ct);
-        return lost;
     }
 
     /// <summary>
     /// Runs <paramref name="write"/> on a unit <paramref name="open"/> opens and applies the changes it
-    /// returns (<see cref="ApplyAsync"/>) in the same commit, then evicts the sessions of what they revoked
-    /// or capped. A write that returns null wrote nothing and runs again on a new unit, up to
+    /// returns (<see cref="ApplyAsync"/>) in the same commit. A write that returns null wrote nothing and runs again on a new unit, up to
     /// <see cref="Attempts"/> times. Returns with the outcome the notices the committed write owes the owners
     /// of the sites (<see cref="TeamReasonChanges.WithStaffNotices"/>), which the caller files.
     /// </summary>
-    /// <exception cref="InvalidOperationException">
+    /// <exception cref="TeamWriteContendedException">
     /// <paramref name="write"/> wrote nothing on every attempt: a staff member joined between each read and
     /// its locks, which only a flood of joins sustains.
     /// </exception>
@@ -284,22 +279,21 @@ internal static class TeamReasonWrites
         for (var attempt = 0; attempt < Attempts; attempt++)
         {
             await using var unit = await open(ct);
-            var done = await unit.CommitAsync<(T Outcome, IReadOnlyList<OAuthGrantRecord> Lost, StaffNotices Notices)?>(
-                async token => await write(unit, token) is { } written
-                    ? (
-                        written.Outcome,
-                        written.Changes is { } changes ? await ApplyAsync(unit, changes, grantRevocation, now, token) : [],
-                        written.Changes?.Notices ?? StaffNotices.None)
-                    : null,
+            var done = await unit.CommitAsync<(T Outcome, StaffNotices Notices)?>(
+                async token =>
+                {
+                    if (await write(unit, token) is not { } written)
+                        return null;
+                    if (written.Changes is { } changes)
+                        await ApplyAsync(unit, changes, grantRevocation, now, token);
+                    return (written.Outcome, written.Changes?.Notices ?? StaffNotices.None);
+                },
                 ct: ct);
             if (done is { } result)
-            {
-                grantRevocation.EvictSessions(result.Lost);
                 return new Written<T>(result.Outcome, result.Notices);
-            }
         }
 
-        throw new InvalidOperationException($"The {name} found a new staff member under its locks on each of {Attempts} attempts.");
+        throw new TeamWriteContendedException(name, Attempts);
     }
 
     /// <summary><see cref="RunWithNoticesAsync{T}"/> for a write that owes no notice.</summary>

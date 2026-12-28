@@ -204,6 +204,16 @@ internal sealed class ReportSpecRunner(IReportDatasetRegistry registry, TimeProv
         }
     }
 
+    /// <summary>What <paramref name="row"/> holds for <paramref name="fields"/>: their values, and a word where one shows in place of a value.</summary>
+    private static IReadOnlyDictionary<string, object?> RowOf(IReadOnlyDictionary<string, object?> row, IReadOnlyList<ReportField> fields)
+    {
+        var kept = fields.ToDictionary(f => f.Name, f => row.GetValueOrDefault(f.Name));
+        foreach (var name in fields.Select(f => f.WordField).OfType<string>())
+            if (row.GetValueOrDefault(name) is { } word)
+                kept[name] = word;
+        return kept;
+    }
+
     private async Task<ReportPanelResult> RunDatasetPanelAsync(ReportPanelSpec panel, Run run)
     {
         var dataset = registry.Find(panel.Dataset!.DatasetName)
@@ -225,12 +235,11 @@ internal sealed class ReportSpecRunner(IReportDatasetRegistry registry, TimeProv
         var bound = panel.Bindings!.Columns ?? [];
         var colours = bound.Select(name => catalogue.Single(f => f.Name == name).ColorField).OfType<string>()
             .Where(name => catalogue.Any(f => f.Name == name));
-        var companions = catalogue.Where(f => f.Companion).Select(f => f.Name);
+        var companions = catalogue.Where(f => f.Companion && f.Name != ReportField.StartsRunField).Select(f => f.Name);
         var fields = bound.Concat(colours).Concat(companions).Distinct(StringComparer.Ordinal)
             .Where(name => !omitted.Contains(name))
-            .Select(name => Labelled(catalogue.Single(f => f.Name == name).ResolveUnit(useMmol, run.Context.A1cMmolMol), output))
+            .Select(name => OfRun(catalogue.Single(f => f.Name == name).ResolveUnit(useMmol, run.Context.A1cMmolMol), output))
             .ToList();
-        var names = fields.Select(f => f.Name).ToList();
 
         var result = new ReportPanelResult
         {
@@ -243,8 +252,9 @@ internal sealed class ReportSpecRunner(IReportDatasetRegistry registry, TimeProv
             Bindings = panel.Bindings,
             Status = ReportPanelStatus.Ok,
             Window = output.Window ?? new ReportWindow(from.ToUnixTimeMilliseconds(), to.ToUnixTimeMilliseconds()),
+            Periods = output.Periods,
             Fields = fields,
-            Rows = [.. output.Rows.Select(row => (IReadOnlyDictionary<string, object?>)names.ToDictionary(n => n, n => row.GetValueOrDefault(n)))],
+            Rows = [.. output.Rows.Select(row => RowOf(row, fields))],
             Thresholds = output.Thresholds ?? (fields.Any(f => f.GlucoseScale) ? ReportThresholds.Of(null, useMmol) : null),
             Summary = output.Summary,
             Omitted = output.Omitted,
@@ -258,8 +268,12 @@ internal sealed class ReportSpecRunner(IReportDatasetRegistry registry, TimeProv
         return limited ? result with { Summary = result.Summary + '\n' + LimitedNote, Limited = true } : result;
     }
 
-    private static ReportField Labelled(ReportField field, ReportDatasetOutput output) =>
-        output.FieldLabels?.GetValueOrDefault(field.Name) is { } label ? field with { Label = label } : field;
+    /// <summary><paramref name="field"/> with what <paramref name="output"/> says of it for this run: its label and its axis limit.</summary>
+    private static ReportField OfRun(ReportField field, ReportDatasetOutput output) => field with
+    {
+        Label = output.FieldLabels?.GetValueOrDefault(field.Name) ?? field.Label,
+        AxisMax = output.AxisMaxima.TryGetValue(field.Name, out var max) ? max : null,
+    };
 
     private static IReadOnlyList<ReportFact> Facts(ReportDatasetOutput output) =>
         output.Facts.Count > ReportFacts.Max ? [.. output.Facts.Take(ReportFacts.Max)] : output.Facts;
@@ -619,16 +633,19 @@ internal sealed class ReportSpecRunner(IReportDatasetRegistry registry, TimeProv
         var colours = boundNames.Select(n => catalogue.FirstOrDefault(f => f.Name == n)?.ColorField).OfType<string>();
         var drawnNames = layer.Mark == ReportMark.Spans ? boundNames : valueNames;
         var companions = catalogue.Where(f => f.Companion).Select(f => f.Name)
-            .Where(n => n != ReportField.SentenceField || dataset.RowSentenceAbout is not { } about || ReportAbout.DrawnBy(about, drawnNames));
+            .Where(n => n switch
+            {
+                ReportField.SentenceField => dataset.RowSentenceAbout is not { } about || ReportAbout.DrawnBy(about, drawnNames),
+                ReportField.StartsRunField => catalogue.Any(f => f.RunField == n && drawnNames.Contains(f.Name)),
+                _ => true,
+            });
         var fields = boundNames.Concat(colours).Concat(companions).Distinct(StringComparer.Ordinal)
             .Where(n => !omitted.Contains(n))
-            .Select(n => Labelled(catalogue.Single(f => f.Name == n).ResolveUnit(useMmol, run.Context.A1cMmolMol), output))
+            .Select(n => OfRun(catalogue.Single(f => f.Name == n).ResolveUnit(useMmol, run.Context.A1cMmolMol), output))
             .ToList();
-        var names = fields.Select(f => f.Name).ToList();
         // A fold reads only the fields it is given from each row, so a read's rows go to it as they are: a whole read
         // is every row of the range, and a copy of each would double what the run holds.
-        IReadOnlyList<IReadOnlyDictionary<string, object?>> rows = folded ? output.Rows : [.. output.Rows.Select(row =>
-            (IReadOnlyDictionary<string, object?>)names.ToDictionary(n => n, n => row.GetValueOrDefault(n)))];
+        IReadOnlyList<IReadOnlyDictionary<string, object?>> rows = folded ? output.Rows : [.. output.Rows.Select(row => RowOf(row, fields))];
 
         var step = folded ? ReportGrid.Step(layer.XKind, panel.Grid!.Value, from, to) : 0;
         string? context = null;
@@ -739,30 +756,25 @@ internal sealed class ReportSpecRunner(IReportDatasetRegistry registry, TimeProv
     internal static IReadOnlyList<ReportMarker> Markers(
         IEnumerable<IReadOnlyDictionary<string, object?>> rows, ReportLayerBindings bindings, IReadOnlyList<ReportField> fields)
     {
-        static double? Number(object? value) => value switch
-        {
-            double d => d,
-            int i => i,
-            long l => l,
-            _ => null,
-        };
         var marked = (bindings.Y ?? []).Select(n => fields.FirstOrDefault(f => f.Name == n)).OfType<ReportField>().Where(f => f.Marker is not null).ToList();
         var markers = new List<ReportMarker>();
         foreach (var row in rows)
         {
-            if (Number(row.GetValueOrDefault(bindings.X!)) is not { } at)
+            if (SourceNumber.Of(row.GetValueOrDefault(bindings.X!)) is not { } at)
                 continue;
             foreach (var field in marked)
-                if (Number(row.GetValueOrDefault(field.Name)) is { } amount and > 0)
+                if (SourceNumber.Of(row.GetValueOrDefault(field.Name)) is { } amount and > 0)
                     markers.Add(new ReportMarker((long)at, field.Marker!.Value, ScaledRounding.Round(amount, 2),
                         Equals(row.GetValueOrDefault(ReportField.AutomaticField), "yes")));
         }
         return [.. markers.OrderBy(m => m.Time)];
     }
 
-    /// <summary>What a derived series computed, or why it did not.</summary>
-    /// <param name="Cuts">Sentences saying where a source's rows were cut, so the series starts later than the range.</param>
-    /// <param name="Cohorts">The event groups each source of grouped data offers, by the source's key (a, b), with the API's words.</param>
+    /// <summary>
+    /// What a derived series computed, or why it did not. <paramref name="Cuts"/> are sentences saying where a source's rows
+    /// were cut, so the series starts later than the range. <paramref name="Cohorts"/> are the event groups each source of
+    /// grouped data offers, by the source's key (a, b), with the API's words.
+    /// </summary>
     private sealed record Derivation(
         ReportPanelStatus Status,
         string? Note,
@@ -847,6 +859,7 @@ internal sealed class ReportSpecRunner(IReportDatasetRegistry registry, TimeProv
             series.Add(new GridSeries(
                 ReportGrid.Values([.. dataset.SeriesRows(output.Rows, source.Series ?? 1)], axis.Name, sourceField, sourceKind.Value, step, fromMs, toMs, zone),
                 sourceField.Step && sourceField.Aggregate == ReportAggregate.Last,
+                sourceField.NullEnds,
                 sourceField.Aggregate == ReportAggregate.Sum ? (zeroFrom, window.To) : null));
             infos.Add(new ReportSourceInfo(sourceField, sourceKind.Value, sourceField.Label));
         }
@@ -886,8 +899,9 @@ internal sealed class ReportSpecRunner(IReportDatasetRegistry registry, TimeProv
     /// <summary>
     /// A derived layer's name from its op and sources: "Glucose median, days with a low minus Glucose median, all other
     /// days", "Rolling mean of Glucose", "IOB median, Meal: Pizza against Glucose median, Meal: Pizza".
+    /// <paramref name="cohorts"/> are each source's event groups, by its key (a, b), once read; a group is "group n" until
+    /// then.
     /// </summary>
-    /// <param name="cohorts">Each source's event groups, by its key (a, b), once read; a group is "group n" until then.</param>
     internal string DerivedTitle(ReportDerivedSpec derived, IReadOnlyDictionary<string, IReadOnlyList<ReportCohort>> cohorts)
     {
         var words = derived.Sources.Zip(new[] { "a", "b" })

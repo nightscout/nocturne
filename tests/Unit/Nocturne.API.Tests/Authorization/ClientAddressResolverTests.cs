@@ -1,10 +1,9 @@
 using System.Net;
-using System.Security.Cryptography;
-using System.Text;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Configuration;
 using Nocturne.API.Authorization;
 using Nocturne.Core.Constants;
+using Nocturne.Tests.Shared.Infrastructure;
 
 namespace Nocturne.API.Tests.Authorization;
 
@@ -97,8 +96,7 @@ public class ClientAddressResolverTests
         var context = new DefaultHttpContext();
         context.Connection.RemoteIpAddress = IPAddress.Parse(WebContainer);
         context.Request.Headers[ServiceNames.Headers.ClientIp] = clientAddress;
-        context.Request.Headers[ServiceNames.Headers.ClientIpSignature] = Convert.ToHexStringLower(
-            HMACSHA256.HashData(Encoding.UTF8.GetBytes(signWith), Encoding.UTF8.GetBytes(clientAddress)));
+        context.Request.Headers[ServiceNames.Headers.ClientIpSignature] = ClientAddressSignature.Of(clientAddress, signWith);
         return context;
     }
 }

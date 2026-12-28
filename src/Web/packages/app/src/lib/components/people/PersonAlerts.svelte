@@ -51,9 +51,9 @@
   >
     {#snippet trigger()}
       {#if count > 1}
-        <span class="tabular-nums {tone}" aria-hidden="true" data-testid="alert-count"
-          >{formatNumber(count)}</span
-        >
+        <span class="tabular-nums {tone}" aria-hidden="true" data-testid="alert-count">
+          {formatNumber(count)}
+        </span>
       {/if}
       <TriangleAlert class="size-4 {tone}" aria-hidden="true" data-testid="alert-mark" />
     {/snippet}

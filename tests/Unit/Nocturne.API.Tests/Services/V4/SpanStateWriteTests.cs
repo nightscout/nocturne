@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using Nocturne.API.Services.V4;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Repositories;
@@ -5,6 +6,7 @@ using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
+using Nocturne.Infrastructure.Data;
 
 namespace Nocturne.API.Tests.Services.V4;
 
@@ -56,5 +58,72 @@ public class SpanStateWriteTests
         service.Verify(
             s => s.UpsertStateSpansAsync(It.IsAny<IReadOnlyList<StateSpan>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()),
             Times.Once);
+    }
+
+    [Fact]
+    public async Task ASpanARowOfAnotherSourceHolds_IsNeitherWrittenNorCountedAsDeleted()
+    {
+        var held = Span("held", 0);
+        var written = Span("written", 1);
+        var spans = new SpanState([]);
+        spans.Open(held);
+        spans.Open(written);
+        var service = new Mock<IStateSpanService>();
+        service
+            .Setup(s => s.UpsertStateSpansAsync(It.IsAny<IReadOnlyList<StateSpan>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IReadOnlyList<StateSpanUpsert>)
+            [
+                new StateSpanUpsert(new StateSpan { OriginalId = "held", Source = "another" }, null, HeldByAnotherSource: true),
+                new StateSpanUpsert(written, UpsertOutcome.Created),
+            ]);
+        var result = new DecompositionResult();
+
+        await spans.WriteAsync(service.Object, result, [], WriteOrigin.Live, default);
+
+        result.CreatedRecords.Should().Equal(written);
+        result.UpdatedRecords.Should().BeEmpty();
+        result.UnchangedRecords.Should().BeEmpty();
+        result.SkippedDeleted.Should().Be(0);
+    }
+
+    private static Mock<IStateSpanService> Refusing(string id, DbUpdateException refusal)
+    {
+        var service = new Mock<IStateSpanService>();
+        service
+            .Setup(s => s.UpsertStateSpansAsync(It.IsAny<IReadOnlyList<StateSpan>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IReadOnlyList<StateSpan> sent, WriteOrigin _, CancellationToken _) => sent.Any(s => s.OriginalId == id)
+                ? throw refusal
+                : [.. sent.Select(s => new StateSpanUpsert(s, UpsertOutcome.Created))]);
+        return service;
+    }
+
+    [Fact]
+    public async Task WithNoRefusalHandler_ASpanTheHistoryClampRefusesStaysAsStored_AndTheRestAreWritten()
+    {
+        var written = Span("written", 1);
+        var spans = new SpanState([]);
+        spans.Open(Span("hidden", 0));
+        spans.Open(written);
+        var result = new DecompositionResult();
+
+        await spans.WriteAsync(Refusing("hidden", new HistoryClampRefusalException()).Object, result, [], WriteOrigin.Live, default);
+
+        result.CreatedRecords.Should().Equal(written);
+        result.SkippedDeleted.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task WithNoRefusalHandler_AnyOtherRefusalFailsTheWrite()
+    {
+        var refusal = new DbUpdateException("refused", new Npgsql.PostgresException("too long", "ERROR", "ERROR", "22001"));
+        var spans = new SpanState([]);
+        spans.Open(Span("long", 0));
+        spans.Open(Span("written", 1));
+        var result = new DecompositionResult();
+
+        var act = () => spans.WriteAsync(Refusing("long", refusal).Object, result, [], WriteOrigin.Live, default);
+
+        (await act.Should().ThrowAsync<DbUpdateException>()).Which.Should().BeSameAs(refusal);
+        result.CreatedRecords.Should().BeEmpty();
     }
 }

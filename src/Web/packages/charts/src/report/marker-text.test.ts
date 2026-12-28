@@ -2,8 +2,17 @@ import { describe, expect, it } from "vitest";
 import { bgCheckText } from "./marks/marker-amount.js";
 import type { ReportField } from "./types.js";
 
-const bgCheck: ReportField = { name: "bgCheck", label: "BG check", kind: "number", unit: "mmol/L", marker: "bg_check" };
-const layer = (field: ReportField, unit = field.unit) => ({ fields: [{ name: "offset", label: "Offset", kind: "offset" as const }, field], unit });
+const bgCheck: ReportField = {
+  name: "bgCheck",
+  label: "BG check",
+  kind: "number",
+  unit: "mmol/L",
+  marker: "bg_check",
+};
+const layer = (field: ReportField, unit = field.unit) => ({
+  fields: [{ name: "offset", label: "Offset", kind: "offset" as const }, field],
+  unit,
+});
 const english = { locale: "en", hour12: false };
 const german = { locale: "de-DE", hour12: false };
 

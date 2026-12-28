@@ -7,6 +7,7 @@ using Microsoft.Extensions.Time.Testing;
 using Moq;
 using Nocturne.API.Services.Glucose;
 using Nocturne.API.Services.Identity;
+using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Multitenancy;
@@ -98,7 +99,7 @@ public partial class TeamAccessEndPostgresTests
         foreach (var site in new[] { flagged, calm, pending, declined, blocked, narrowed, stopped, readElsewhere, followedElsewhere })
             await PutSiteAsync(team, group, site);
         foreach (var site in new[] { stopped, readElsewhere, followedElsewhere })
-            (await Service(site.Tenant, site.Owner).StopAsync(site.Tenant, team.Id, Ct)).Should().BeTrue();
+            (await Service(site.Tenant, site.Owner).StopAsync(site.Tenant, team.Id, site.Owner, Ct)).Should().Be(OwnerDecision.Decided);
 
         var hidden = new[] { pending, declined, blocked, narrowed };
         foreach (var site in hidden)
@@ -280,6 +281,7 @@ public partial class TeamAccessEndPostgresTests
         services.AddScoped<ScopeConnection>();
         services.AddScoped<INocturneDbContextFactory>(sp => Contexts(sp.GetRequiredService<ITenantAccessor>().TenantId));
         services.AddScoped<IAlertRepository>(sp => new AlertRepository(sp.GetRequiredService<INocturneDbContextFactory>()));
+        services.AddScoped(_ => Mock.Of<ITargetRangeResolver>());
         services.AddScoped(sp =>
         {
             var accessor = sp.GetRequiredService<ITenantAccessor>();

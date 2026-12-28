@@ -53,7 +53,7 @@ public sealed class TenantServiceMemberAuditTests : IDisposable
     public async Task AddMemberAsync_AuditsEachRolePermissionAndTheClampAgainstTheMember_AttributedToTheAdmin()
     {
         var added = await Service().AddMemberAsync(
-            _tenantId, _memberSubjectId, [_roleId], [Scope.DevicesRead], limitTo24Hours: true);
+            _tenantId, _memberSubjectId, [_roleId], caller: null, [Scope.DevicesRead], limitTo24Hours: true);
 
         added.Should().BeTrue();
         var rows = await _context.AuthAuditLog.AsNoTracking().Where(a => a.TargetSubjectId == _memberSubjectId).ToListAsync();
@@ -70,10 +70,10 @@ public sealed class TenantServiceMemberAuditTests : IDisposable
     [Fact]
     public async Task RemoveMemberAsync_AuditsEachRoleAndPermissionTheMemberLoses_AttributedToTheAdmin()
     {
-        await Service().AddMemberAsync(_tenantId, _memberSubjectId, [_roleId], [Scope.DevicesRead]);
+        await Service().AddMemberAsync(_tenantId, _memberSubjectId, [_roleId], caller: null, [Scope.DevicesRead]);
         var before = await _context.AuthAuditLog.AsNoTracking().Select(a => a.Id).ToListAsync();
 
-        await Service().RemoveMemberAsync(_tenantId, _memberSubjectId);
+        await Service().RemoveMemberAsync(_tenantId, _memberSubjectId, allows: null, caller: null);
 
         var rows = await _context.AuthAuditLog.AsNoTracking().Where(a => !before.Contains(a.Id)).ToListAsync();
         rows.Should().OnlyContain(a => (a.EventType == AuthAuditEventType.RoleRemoved || a.EventType == AuthAuditEventType.MemberRemoved)
@@ -142,11 +142,11 @@ public sealed class TenantServiceMemberAuditTests : IDisposable
     [Fact]
     public async Task AddMemberAsync_ForAnExistingMember_AuditsNothing()
     {
-        await Service().AddMemberAsync(_tenantId, _memberSubjectId, [_roleId]);
+        await Service().AddMemberAsync(_tenantId, _memberSubjectId, [_roleId], caller: null);
         var before = await _context.AuthAuditLog.AsNoTracking().CountAsync();
 
         var added = await Service().AddMemberAsync(
-            _tenantId, _memberSubjectId, [_roleId], [Scope.DevicesRead], limitTo24Hours: true);
+            _tenantId, _memberSubjectId, [_roleId], caller: null, [Scope.DevicesRead], limitTo24Hours: true);
 
         added.Should().BeFalse();
         (await _context.AuthAuditLog.AsNoTracking().CountAsync()).Should().Be(before);

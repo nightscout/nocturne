@@ -16,6 +16,7 @@ namespace Nocturne.Infrastructure.Data.Migrations
     /// column is added only where it is missing, the backfill writes only rows still to do, and the index
     /// build drops its own invalid remains first.
     /// </remarks>
+    [WriteBackEffect(WriteBackEffect.ChangesSentRowsLocally, "Copies created_at and updated_at into the new sys_created_at and sys_updated_at of state_spans, the history stamps. No other field and no identity column.")]
     public partial class AddStateSpanSysUpdatedAt : Migration
     {
         internal const int PageSize = 20_000;

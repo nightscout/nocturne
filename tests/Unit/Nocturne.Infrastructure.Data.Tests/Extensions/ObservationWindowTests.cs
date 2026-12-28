@@ -187,6 +187,14 @@ public class ObservationWindowTests
     }
 
     [Fact]
+    public void OverlapsWindow_ReadingOpenSpansOnlyWhenStartedInTheWindow_WithNoLowerBound_AppliesOnlyTheUpperBound()
+    {
+        Named(AllSpans().OverlapsWindow(
+                s => s.Start, s => s.End, null, To, open: OpenSpanRule.OnlyWhenStartedInWindow))
+            .Should().Equal("ended-before", "ends-at-from", "inside", "starts-at-to", "open-before", "open-inside");
+    }
+
+    [Fact]
     public void OverlapsWindow_WithOneBoundOrNone_AppliesOnlyThatBound()
     {
         Named(AllSpans().OverlapsWindow(s => s.Start, s => s.End, From, null)).Should().Equal(

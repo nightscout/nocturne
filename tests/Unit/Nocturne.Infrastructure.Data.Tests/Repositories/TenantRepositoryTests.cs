@@ -139,7 +139,8 @@ public class TenantRepositoryTests : IDisposable
         (await Tenants().ShareTokenHashExistsAsync("hash", CancellationToken.None)).Should().BeTrue();
         (await Tenants().ShareTokenHashExistsAsync("other", CancellationToken.None)).Should().BeFalse();
 
-        (await Tenants().RecordShareAccessAsync(_tenant, Now, CancellationToken.None)).Should().BeTrue();
+        (await Tenants().RecordShareAccessAsync(_tenant, "hash", Now, CancellationToken.None)).Should().BeTrue();
+        (await Tenants().RecordShareAccessAsync(_tenant, "other", Now.AddDays(1), CancellationToken.None)).Should().BeFalse();
         (await Tenants().GetAsync(_tenant, CancellationToken.None))!.ShareLastAccessedAt.Should().Be(Now);
 
         (await Tenants().SetShareTokenAsync(_tenant, ShareTokenState.Off, CancellationToken.None)).Should().BeTrue();
@@ -148,7 +149,7 @@ public class TenantRepositoryTests : IDisposable
         {
             ShareTokenHash = (string?)null, ShareTokenEncrypted = (string?)null, ShareTokenSetAt = (DateTime?)null,
         });
-        (await Tenants().RecordShareAccessAsync(Guid.CreateVersion7(), Now, CancellationToken.None)).Should().BeFalse();
+        (await Tenants().RecordShareAccessAsync(_tenant, "hash", Now, CancellationToken.None)).Should().BeFalse();
     }
 
     [Fact]

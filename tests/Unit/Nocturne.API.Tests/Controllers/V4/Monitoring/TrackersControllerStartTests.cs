@@ -7,6 +7,7 @@ using Moq;
 using Nocturne.API.Controllers.V4.Monitoring;
 using Nocturne.API.Services.Monitoring;
 using Nocturne.API.Services.Realtime;
+using Nocturne.API.Tests.TestDoubles;
 using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Alerts;
@@ -59,6 +60,7 @@ public class TrackersControllerStartTests
         var controller = new TrackersController(
             new TrackerService(
                 _repository.Object,
+                new UnlockedTrackers(_repository.Object),
                 _broadcast.Object,
                 Mock.Of<ITrackerAlertRuleSyncService>(),
                 Mock.Of<IAlertRepository>(),
@@ -132,13 +134,15 @@ public class TrackersControllerStartTests
             .Setup(r => r.StartInstanceAsync(
                 definition.Id, It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<string?>(),
                 It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((Guid _, string userId, string? _, string? _, DateTime? startedAt, DateTime? scheduledAt, CancellationToken _) =>
+            .ReturnsAsync((Guid _, string userId, string? startNotes, string? _, DateTime? startedAt, DateTime? scheduledAt, CancellationToken _) =>
                 new TrackerInstance
                 {
                     Id = Guid.NewGuid(),
                     Definition = definition,
                     CreatedBy = userId,
+                    StartNotes = startNotes,
                     StartedAt = startedAt ?? Now,
+                    RecordedAt = Now,
                     ScheduledAt = scheduledAt,
                 });
         return definition;
@@ -198,6 +202,25 @@ public class TrackersControllerStartTests
         _repository.Verify(r => r.StartInstanceAsync(
             definition.Id, MemberId, It.IsAny<string?>(), It.IsAny<string?>(),
             It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task StartInstance_EnteredAfterTheFact_AnswersAndBroadcastsWhenItWasRecorded()
+    {
+        var definition = ArrangeDefinition(TrackerMode.Duration);
+        TrackerInstanceDto? sent = null;
+        _broadcast
+            .Setup(b => b.BroadcastTrackerUpdateAsync(TrackerRealtimeAction.Create, It.IsAny<TrackerInstanceDto>()))
+            .Callback((TrackerRealtimeAction _, TrackerInstanceDto dto) => sent = dto)
+            .Returns(Task.CompletedTask);
+
+        var result = await CreateController().StartInstance(
+            new StartTrackerInstanceRequest { DefinitionId = definition.Id, StartedAt = Now.AddDays(-2) });
+
+        var answered = result.Result.Should().BeOfType<CreatedAtActionResult>()
+            .Which.Value.Should().BeOfType<TrackerInstanceDto>().Subject;
+        (answered.StartedAt, answered.RecordedAt).Should().Be((Now.AddDays(-2), Now));
+        sent!.RecordedAt.Should().Be(Now);
     }
 
     private Run ArrangeAdminStartedRun()

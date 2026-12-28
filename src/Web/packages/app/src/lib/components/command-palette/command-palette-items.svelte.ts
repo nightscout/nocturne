@@ -28,7 +28,6 @@ import Clock from "@lucide/svelte/icons/clock";
 import Cpu from "@lucide/svelte/icons/cpu";
 import Droplet from "@lucide/svelte/icons/droplet";
 import FileSearch from "@lucide/svelte/icons/file-search";
-import Hammer from "@lucide/svelte/icons/hammer";
 import House from "@lucide/svelte/icons/house";
 import LifeBuoy from "@lucide/svelte/icons/life-buoy";
 import Link from "@lucide/svelte/icons/link";
@@ -42,6 +41,7 @@ import HeartHandshake from "@lucide/svelte/icons/heart-handshake";
 import Languages from "@lucide/svelte/icons/languages";
 import Shield from "@lucide/svelte/icons/shield";
 import Stethoscope from "@lucide/svelte/icons/stethoscope";
+import StickyNote from "@lucide/svelte/icons/sticky-note";
 import Sun from "@lucide/svelte/icons/sun";
 import Target from "@lucide/svelte/icons/target";
 import Timer from "@lucide/svelte/icons/timer";
@@ -53,6 +53,7 @@ import UsersRound from "@lucide/svelte/icons/users-round";
 import UtensilsCrossed from "@lucide/svelte/icons/utensils-crossed";
 import Wrench from "@lucide/svelte/icons/wrench";
 import ZoomIn from "@lucide/svelte/icons/zoom-in";
+import type { StatusPills } from "#lib/stores/status-pills.svelte.js";
 import { filterTenantlessNav } from "#lib/navigation/tenantless-navigation.js";
 
 export type CommandPaletteGroup =
@@ -102,6 +103,7 @@ const ENGLISH_PALETTE_KEYWORDS = {
   pageDashboard: ["dashboard", "home", "main", "overview"],
   pageFood: ["food", "nutrition", "carbs"],
   pageMeals: ["meals", "eating", "dining"],
+  pageNotes: ["notes", "announcements", "journal", "comments"],
   pageCalendar: ["calendar", "schedule", "dates", "monthly"],
   pageTools: ["tools", "utilities"],
   pageNotifications: ["notifications", "alerts", "messages"],
@@ -120,9 +122,17 @@ const ENGLISH_PALETTE_KEYWORDS = {
   settingsConnectors: ["connectors", "dexcom", "libre", "glooko"],
   settingsMigration: ["nightscout", "migration", "import", "transition", "mongodb"],
   settingsSite: ["site", "tenant", "name", "display name", "address"],
-  settingsAppBuilds: ["aaps", "build", "apk", "github", "keystore", "signing key"],
-  settingsIntegrations: ["discord", "bot", "chat", "integrations", "alerts"],
-  settingsDataQuality: ["data quality", "gaps", "thresholds"],
+  settingsIntegrations: [
+    "chat",
+    "bot",
+    "discord",
+    "slack",
+    "telegram",
+    "whatsapp",
+    "integrations",
+    "alerts",
+  ],
+  settingsDataQuality: ["data quality", "gaps", "thresholds", "steps", "heart rate", "source"],
   settingsTherapy: ["therapy", "treatment", "insulin type"],
   settingsPatient: ["patient", "demographic", "details", "target group", "consensus"],
   settingsSharingPrivacy: [
@@ -179,6 +189,8 @@ export function paletteKeywordWords(): Record<PaletteKeywordKey, string[]> {
     // @wc-include
     pageMeals: ["meals", "eating", "dining"],
     // @wc-include
+    pageNotes: ["notes", "announcements", "journal", "comments"],
+    // @wc-include
     pageCalendar: ["calendar", "schedule", "dates", "monthly"],
     // @wc-include
     pageTools: ["tools", "utilities"],
@@ -215,11 +227,18 @@ export function paletteKeywordWords(): Record<PaletteKeywordKey, string[]> {
     // @wc-include
     settingsSite: ["site", "tenant", "name", "display name", "address"],
     // @wc-include
-    settingsAppBuilds: ["AAPS", "build", "APK", "GitHub", "keystore", "signing key"],
+    settingsIntegrations: [
+      "chat",
+      "bot",
+      "Discord",
+      "Slack",
+      "Telegram",
+      "WhatsApp",
+      "integrations",
+      "alerts",
+    ],
     // @wc-include
-    settingsIntegrations: ["Discord", "bot", "chat", "integrations", "alerts"],
-    // @wc-include
-    settingsDataQuality: ["data quality", "gaps", "thresholds"],
+    settingsDataQuality: ["data quality", "gaps", "thresholds", "steps", "heart rate", "source"],
     // @wc-include
     settingsTherapy: ["therapy", "treatment", "insulin type"],
     // @wc-include
@@ -277,12 +296,13 @@ export interface PaletteStatValues {
   sage?: string;
 }
 
-/** The stats' live values, read from the realtime store. */
+/** The stats' live values: the status pills' figures and the store's consumable ages. */
 export function paletteStatValues(
   store: Pick<
     RealtimeStore,
-    "pillsData" | "legacyFallbacks" | "legacyCoverage" | "trackerInstances" | "nowMinute"
-  >
+    "legacyFallbacks" | "legacyCoverage" | "trackerInstances" | "nowMinute"
+  >,
+  pills: Pick<StatusPills, "iob" | "cob">
 ): PaletteStatValues {
   const age = (kind: LegacyConsumableKind) => {
     const hours = consumableAgeHours(
@@ -295,8 +315,8 @@ export function paletteStatValues(
     return hours === undefined ? undefined : formatAge(hours);
   };
   return {
-    iob: store.pillsData.iob?.display ?? undefined,
-    cob: store.pillsData.cob?.display ?? undefined,
+    iob: pills.iob?.display,
+    cob: pills.cob?.display,
     cage: age(LegacyConsumableKind.Site),
     sage: age(LegacyConsumableKind.Sensor),
   };
@@ -400,6 +420,15 @@ export function paletteItems(
       keywords: paletteKeywords("pageMeals", words),
       icon: UtensilsCrossed,
       href: "/meals",
+    },
+    {
+      id: "page-notes",
+      label: "Notes",
+      group: "pages",
+      keywords: paletteKeywords("pageNotes", words),
+      icon: StickyNote,
+      href: "/notes",
+      scope: "treatments.read",
     },
     {
       id: "page-calendar",
@@ -558,24 +587,15 @@ export function paletteItems(
       scope: "tenant.settings",
     },
     {
-      id: "settings-app-builds",
-      label: "App builds",
-      group: "settings",
-      keywords: paletteKeywords("settingsAppBuilds", words),
-      icon: Hammer,
-      href: "/settings/app-builds",
-      scope: "tenant.settings",
-    },
-    {
       // Kept while the label and href moved on: pinned and recent ids persist in local storage,
       // and one that no longer matches an item is dropped from a user's pins without a word.
       id: "settings-integrations",
       // The parent /settings/integrations has no page of its own; only this child does.
-      label: "Discord",
+      label: "Chat accounts",
       group: "settings",
       keywords: paletteKeywords("settingsIntegrations", words),
       icon: Link,
-      href: "/settings/integrations/discord",
+      href: "/settings/integrations/chat",
     },
     {
       id: "settings-data-quality",
@@ -724,4 +744,17 @@ export function paletteItemsFor(
 ): CommandPaletteItem[] {
   const all = [...paletteItems(words, stats), ...reportItems(viewer)];
   return tenantless ? filterTenantlessNav(all) : all;
+}
+
+/**
+ * Whether a viewer who may only read is offered an entry: one that their menu leads to
+ * (`readOnlyMenu`), or a setting of their own device. Every action writes.
+ */
+export function offeredReadOnly(
+  item: CommandPaletteItem,
+  inMenu: (href: string) => boolean
+): boolean {
+  if (item.group === "actions") return false;
+  const destination = item.href ?? item.linkedHref;
+  return destination === undefined || inMenu(destination);
 }

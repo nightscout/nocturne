@@ -3,6 +3,8 @@ using FluentAssertions;
 using Microsoft.AspNetCore.SignalR;
 using Nocturne.API.Services.Realtime;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Projections;
+using Nocturne.Core.Models.V4;
 using Xunit;
 
 namespace Nocturne.API.Tests.Services.Realtime;
@@ -28,5 +30,27 @@ public class StorageDocumentEventTests
         var presets = settings.GetProperty("overridePresets");
         presets[0].GetProperty("targetRange").GetRawText().Should().Be("[100,110]");
         presets[1].TryGetProperty("targetRange", out _).Should().BeFalse();
+    }
+
+    [Fact]
+    public void An_entry_carries_the_id_of_its_record_beside_the_uploaders()
+    {
+        var id = Guid.Parse("0198c2a4-1f3b-7c2d-9e55-6a1b2c3d4e5f");
+        var entry = EntryProjection.FromSensorGlucose(
+            new SensorGlucose { Id = id, LegacyId = "5f1a2b3c4d5e6f7a8b9c0d1e", Mgdl = 120 });
+
+        var doc = OnWire(entry);
+
+        doc.GetProperty("_id").GetString().Should().Be("5f1a2b3c4d5e6f7a8b9c0d1e");
+        doc.GetProperty("recordId").GetString().Should().Be("0198c2a4-1f3b-7c2d-9e55-6a1b2c3d4e5f");
+    }
+
+    [Fact]
+    public void A_food_document_carries_the_zeros_it_states_and_no_other()
+    {
+        var doc = OnWire(new Food { Name = "Water", Carbs = 0 });
+
+        doc.GetProperty("carbs").GetDouble().Should().Be(0);
+        doc.TryGetProperty("fat", out _).Should().BeFalse();
     }
 }

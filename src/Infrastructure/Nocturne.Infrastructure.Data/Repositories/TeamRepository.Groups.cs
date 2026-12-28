@@ -69,7 +69,7 @@ public partial class TeamRepository
         CancellationToken ct)
     {
         var db = unit.Context;
-        if (await LockGroupAsync(db, teamId, callerSubjectId, groupId, ct) is not { } locked)
+        if (await LockGroupAsync(db, teamId, callerSubjectId, groupId, [], ct) is not { } locked)
             return null;
         if (locked is not { Team: { } team, Group: not null })
             return (TeamGroupChange.NotFound, null);
@@ -148,18 +148,10 @@ public partial class TeamRepository
         IReadOnlyCollection<Guid> staffSubjectIds, DateTime now, CancellationToken ct)
     {
         var db = unit.Context;
-        var locked = (await StaffOfGroupAsync(db, groupId, ct)).Concat(staffSubjectIds).ToHashSet();
-        await db.LockSubjectRowsSharedAsync(locked, ct);
-        await db.LockTeamManagersAsync(teamId, ct);
-        if (!await IsManagerAsync(db, teamId, callerSubjectId, ct))
-            return (TeamGroupChange.NotFound, null);
-
-        var team = await db.Teams.AsNoTracking().FirstAsync(t => t.Id == teamId, ct);
-        if (!await db.TeamGroups.AnyAsync(g => g.Id == groupId && g.TeamId == teamId, ct))
-            return (TeamGroupChange.NotFound, null);
-        var groupStaff = await StaffOfGroupAsync(db, groupId, ct);
-        if (!locked.IsSupersetOf(groupStaff))
+        if (await LockGroupAsync(db, teamId, callerSubjectId, groupId, staffSubjectIds, ct) is not { } locked)
             return null;
+        if (locked is not { Team: { } team, Group: not null })
+            return (TeamGroupChange.NotFound, null);
 
         var people = tenantIds.Distinct().ToList();
         var live = await db.TeamTenantAccess.AsNoTracking()
@@ -212,7 +204,7 @@ public partial class TeamRepository
             return (TeamGroupChange.Changed, null);
 
         var addedStaff = newStaff.Select(m => m.SubjectId).ToList();
-        var pairs = newPeople.SelectMany(site => groupStaff.Concat(addedStaff).Select(subject => (site, subject)))
+        var pairs = newPeople.SelectMany(site => locked.Staff.Concat(addedStaff).Select(subject => (site, subject)))
             .Concat(sites.Except(newPeople).SelectMany(site => addedStaff.Select(subject => (site, subject))));
         return (TeamGroupChange.Changed, (await TeamReasonChanges.SyncAsync(unit, pairs, now, ct))
             .WithRecounts(sites.Select(site => new TeamSiteKey(site, teamId))));
@@ -227,7 +219,7 @@ public partial class TeamRepository
         DbUnitOfWork unit, Guid teamId, Guid callerSubjectId, Guid groupId, DateTime now, CancellationToken ct)
     {
         var db = unit.Context;
-        if (await LockGroupAsync(db, teamId, callerSubjectId, groupId, ct) is not { } locked)
+        if (await LockGroupAsync(db, teamId, callerSubjectId, groupId, [], ct) is not { } locked)
             return null;
         if (locked is not { Team: { } team, Group: { } group })
             return (TeamGroupChange.NotFound, null);
@@ -263,14 +255,12 @@ public partial class TeamRepository
             throw new ArgumentException($"{staffReach} is not a staff reach.", nameof(staffReach));
 
         var db = unit.Context;
-        var locked = (await StaffSubjectsAsync(db, teamId, ct)).ToHashSet();
-        await db.LockSubjectRowsSharedAsync(locked, ct);
+        var rows = await StaffRows.LockAsync(db, () => StaffSubjectsAsync(db, teamId, ct), [], ct);
         await db.LockTeamManagersAsync(teamId, ct);
         if (!await IsManagerAsync(db, teamId, callerSubjectId, ct))
             return (TeamGroupChange.NotFound, null);
 
-        var staff = await StaffSubjectsAsync(db, teamId, ct);
-        if (!locked.IsSupersetOf(staff))
+        if (await rows.ReadAgainAsync() is not { } staff)
             return null;
 
         var team = await db.Teams.FirstAsync(t => t.Id == teamId, ct);
@@ -312,16 +302,15 @@ public partial class TeamRepository
     private sealed record LockedGroup(TeamEntity? Team, TeamGroupEntity? Group, IReadOnlyList<Guid> Staff);
 
     /// <summary>
-    /// Takes the rows of the group's staff and the team's manager lock, checks the caller manages the team and
-    /// reads the team, the group and its staff under them. Null when a staff member was put in the group
-    /// between the first read and the locks; a group of none when the caller does not manage the team or it has
-    /// no such group.
+    /// Takes the rows of the group's staff and of <paramref name="alsoLock"/> and the team's manager lock,
+    /// checks the caller manages the team and reads the team, the group and its staff under them. Null when a
+    /// staff member was put in the group between the first read and the locks; a group of none when the caller
+    /// does not manage the team or it has no such group.
     /// </summary>
     private static async Task<LockedGroup?> LockGroupAsync(
-        NocturneDbContext db, Guid teamId, Guid callerSubjectId, Guid groupId, CancellationToken ct)
+        NocturneDbContext db, Guid teamId, Guid callerSubjectId, Guid groupId, IEnumerable<Guid> alsoLock, CancellationToken ct)
     {
-        var locked = (await StaffOfGroupAsync(db, groupId, ct)).ToHashSet();
-        await db.LockSubjectRowsSharedAsync(locked, ct);
+        var rows = await StaffRows.LockAsync(db, () => StaffOfGroupAsync(db, groupId, ct), alsoLock, ct);
         await db.LockTeamManagersAsync(teamId, ct);
 
         if (!await IsManagerAsync(db, teamId, callerSubjectId, ct))
@@ -332,8 +321,7 @@ public partial class TeamRepository
         if (group is null)
             return new LockedGroup(team, null, []);
 
-        var staff = await StaffOfGroupAsync(db, groupId, ct);
-        return locked.IsSupersetOf(staff) ? new LockedGroup(team, group, staff) : null;
+        return await rows.ReadAgainAsync() is { } staff ? new LockedGroup(team, group, staff) : null;
     }
 
     private static Task<List<Guid>> StaffOfGroupAsync(NocturneDbContext db, Guid groupId, CancellationToken ct) =>

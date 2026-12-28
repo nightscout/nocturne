@@ -18,6 +18,9 @@
     pointColorMode?: LineColorMode;
     pointColor?: string;
     areaOpacity?: number;
+    visibleOnly?: boolean;
+    /** The first to the last reading when omitted. */
+    xDomain?: [Date, Date];
     width?: number;
     height?: number;
   }
@@ -51,6 +54,8 @@
     pointColorMode,
     pointColor,
     areaOpacity,
+    visibleOnly = false,
+    xDomain: xDomainProp,
     width = 400,
     height = 300,
   }: Props = $props();
@@ -101,10 +106,12 @@
   });
   setGlucoseChartContext(ctx);
 
-  const xDomain = $derived<[Date, Date]>([
-    glucoseData[0]?.time ?? new Date(baseTime),
-    glucoseData[glucoseData.length - 1]?.time ?? new Date(baseTime + 1),
-  ]);
+  const xDomain = $derived<[Date, Date]>(
+    xDomainProp ?? [
+      glucoseData[0]?.time ?? new Date(baseTime),
+      glucoseData[glucoseData.length - 1]?.time ?? new Date(baseTime + 1),
+    ]
+  );
 </script>
 
 <div
@@ -132,6 +139,7 @@
         {pointColorMode}
         {pointColor}
         areaOpacity={areaOpacity ?? 0.5}
+        {visibleOnly}
       />
     </Svg>
   </Chart>

@@ -88,6 +88,9 @@ internal static class TeamAudit
     public static void StageDeleted(NocturneDbContext db, Guid teamId, string name) =>
         Stage(db, AuthAuditEventType.TeamDeleted, teamId, null, new() { [NameKey] = name });
 
+    /// <param name="db">The context the audit row is staged on.</param>
+    /// <param name="teamId">The team the manager was added to.</param>
+    /// <param name="managerSubjectId">The new manager.</param>
     /// <param name="inviteId">The invite the manager accepted, or null for the team's creator.</param>
     public static void StageManagerAdded(NocturneDbContext db, Guid teamId, Guid managerSubjectId, Guid? inviteId) =>
         Stage(db, AuthAuditEventType.TeamManagerAdded, teamId, managerSubjectId,
@@ -243,7 +246,10 @@ internal static class TeamAudit
     public static void StageFlagRuleCreated(NocturneDbContext db, Guid teamId, FlagRuleEntity rule) =>
         Stage(db, AuthAuditEventType.TeamFlagRuleCreated, teamId, null, new() { [FlagRuleKey] = FlagRuleDetails(rule) });
 
+    /// <param name="db">The context the audit row is staged on.</param>
+    /// <param name="teamId">The team the rule belongs to.</param>
     /// <param name="before">The rule as <see cref="FlagRuleDetails"/> read it before the change.</param>
+    /// <param name="rule">The rule after the change.</param>
     public static void StageFlagRuleChanged(
         NocturneDbContext db, Guid teamId, IReadOnlyDictionary<string, object?> before, FlagRuleEntity rule) =>
         Stage(db, AuthAuditEventType.TeamFlagRuleChanged, teamId, null,

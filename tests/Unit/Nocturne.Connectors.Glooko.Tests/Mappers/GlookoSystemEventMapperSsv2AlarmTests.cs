@@ -1,10 +1,10 @@
 using FluentAssertions;
 using Microsoft.Extensions.Logging;
 using Moq;
-using Nocturne.Connectors.Glooko.Configurations;
 using Nocturne.Connectors.Glooko.Mappers;
 using Nocturne.Connectors.Glooko.Models;
 using Nocturne.Core.Models;
+using Nocturne.Tests.Shared.Connectors;
 using Xunit;
 
 namespace Nocturne.Connectors.Glooko.Tests.Mappers;
@@ -22,7 +22,7 @@ public class GlookoSystemEventMapperSsv2AlarmTests
     public GlookoSystemEventMapperSsv2AlarmTests()
     {
         var logger = Mock.Of<ILogger>();
-        var timeMapper = new GlookoTimeMapper(new GlookoConnectorConfiguration(), logger);
+        var timeMapper = OneZoneGlookoTime.Unzoned(logger: logger);
         _mapper = new GlookoSystemEventMapper("glooko-connector", timeMapper, logger);
     }
 
@@ -61,6 +61,15 @@ public class GlookoSystemEventMapperSsv2AlarmTests
     {
         var events = _mapper.TransformSsv2AlarmsToSystemEvents([Alarm(severity)]);
         events.Should().ContainSingle().Which.EventType.Should().Be(expected);
+    }
+
+    [Fact]
+    public void Transform_WithoutAValue_TakesTheTypeAsTheCode()
+    {
+        var alarm = Alarm("hazard", value: null);
+        alarm.AlarmType = "occlusion";
+
+        _mapper.TransformSsv2AlarmsToSystemEvents([alarm]).Should().ContainSingle().Which.Code.Should().Be("occlusion");
     }
 
     [Fact]

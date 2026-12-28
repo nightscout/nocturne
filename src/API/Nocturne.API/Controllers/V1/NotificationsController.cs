@@ -58,8 +58,9 @@ public class NotificationsController : ControllerBase
     /// <param name="group">Alarm group, defaulting to <c>default</c>. An engine alarm's group is its excursion id.</param>
     /// <param name="time">Milliseconds to silence the alarm. Absent, zero or not a number means 30 minutes.</param>
     /// <param name="cancellationToken">Cancellation token</param>
-    /// <response code="200">The body is <c>OK</c> whatever the outcome.</response>
+    /// <response code="200">The body is <c>OK</c>: no alarm that was acknowledged still sounds.</response>
     /// <response code="400">The level is not 1 or 2.</response>
+    /// <response code="409">An alarm that was acknowledged still sounds: it is at its snooze limit, or the group names one more severe than the level.</response>
     [HttpGet("notifications/ack")]
     [Authorize]
     [RequireScope(Scope.AlertsAcknowledge)]
@@ -67,6 +68,7 @@ public class NotificationsController : ControllerBase
     [Produces("text/plain")]
     [ProducesResponseType(typeof(string), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(string), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(string), StatusCodes.Status409Conflict)]
     public async Task<IActionResult> AckNotification(
         [FromQuery] int level,
         [FromQuery] string? group,
@@ -81,15 +83,19 @@ public class NotificationsController : ControllerBase
             return PlainText(StatusCodes.Status400BadRequest, "Level must be 1 (WARN) or 2 (URGENT)");
         }
 
-        await _ackHandler.AckAsync(
+        var ack = await _ackHandler.AckAsync(
             level,
-            string.IsNullOrEmpty(group) ? "default" : group,
+            group,
             ParseSilenceTime(time),
             actingFor: null,
             cancellationToken
         );
 
-        return PlainText(StatusCodes.Status200OK, "OK");
+        // NIGHTSCOUT-COMPAT: Nightscout has no snooze limit, so its OK always means silenced. An alarm
+        // that still sounds here is refused, so the caller does not believe otherwise.
+        return ack.StillSounds
+            ? PlainText(StatusCodes.Status409Conflict, ack.Message)
+            : PlainText(StatusCodes.Status200OK, "OK");
     }
 
     private static int ParseSilenceTime(string? time)

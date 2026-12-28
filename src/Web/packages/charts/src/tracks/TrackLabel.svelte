@@ -21,7 +21,13 @@
 </script>
 
 {#if ctx.printing}
-  <text x={-6} y={middle} dy="0.35em" text-anchor="end" class="text-2xs fill-foreground font-medium">
+  <text
+    x={-6}
+    y={middle}
+    dy="0.35em"
+    text-anchor="end"
+    class="text-2xs fill-foreground font-medium"
+  >
     {label}
   </text>
 {:else}

@@ -13,7 +13,7 @@
   import { toggled } from "#lib/utils/collections.js";
   import { categoriesIn } from "./data-categories";
   import { dataCategoryDescription, dataCategoryName } from "./data-category-labels.svelte";
-  import { EmptyState } from "#lib/components/shared/index.js";
+  import { EmptyState, ReadFailed, ReadPending } from "#lib/components/shared/index.js";
   import UserAvatar from "#lib/components/account/UserAvatar.svelte";
   import { slide } from "svelte/transition";
   import { flip } from "svelte/animate";
@@ -329,7 +329,7 @@
                 <Input
                   id="guest-label"
                   type="text"
-                  placeholder="e.g., Dr. Smith - endocrinologist"
+                  placeholder="For example, Dr. Smith - endocrinologist"
                   bind:value={label}
                 />
               </div>
@@ -362,7 +362,8 @@
                         <Switch
                           checked={on}
                           onCheckedChange={() =>
-                            (pickedScopes = [...toggled(new Set(chosenScopes), cat.scope)])}
+                            (pickedScopes = [...toggled(new Set(chosenScopes), cat.scope)])
+                          }
                           aria-label={dataCategoryName(cat)}
                         />
                       </label>
@@ -396,7 +397,11 @@
     {/if}
 
     <!-- Guest Links List -->
-    {#if allLinks.length === 0 && !showCreateForm && !signInRequired}
+    {#if guestLinksQuery?.current === undefined && guestLinksQuery?.error}
+      <ReadFailed compact message="Could not load the guest links. Reload the page to try again." />
+    {:else if guestLinksQuery && guestLinksQuery.current === undefined}
+      <ReadPending />
+    {:else if allLinks.length === 0 && !showCreateForm && !signInRequired}
       <EmptyState
         art="key"
         variant="dashed"
@@ -413,9 +418,9 @@
             animate:flip={{ duration: 300 }}
           >
             <Card.Root>
-              <Card.Content class="flex items-center gap-4 py-3">
+              <Card.Content class="flex flex-wrap items-center gap-x-4 gap-y-2 py-3">
                 <UserAvatar name={link.label || "Untitled"} />
-                <div class="flex-1 min-w-0">
+                <div class="min-w-0 grow basis-48">
                   <div class="flex items-center gap-2">
                     <span class="font-medium text-sm truncate">
                       {link.label || "Untitled"}
@@ -428,13 +433,16 @@
                     <span>Created {formatDate(link.createdAt)}</span>
                     {#if categoriesIn(link.scopes).length > 0}
                       <span>
-                        Sees: {formatList(
-                          categoriesIn(link.scopes).map((c) => dataCategoryName(c))
-                        )}
+                        Sees:
+                        {formatList(categoriesIn(link.scopes).map((c) => dataCategoryName(c)))}
                       </span>
                     {/if}
                     <span>{formatRelativeExpiry(link.expiresAt)}</span>
-                    {#if (link.status === GuestLinkStatus.Active || link.status === GuestLinkStatus.Revoked) && link.activatedAt}
+                    {#if
+                      (link.status === GuestLinkStatus.Active ||
+                        link.status === GuestLinkStatus.Revoked) &&
+                      link.activatedAt
+                    }
                       <span>
                         Accessed {formatDate(link.activatedAt)}{link.activatedIp
                           ? ` from ${maskIp(link.activatedIp)}`
@@ -443,54 +451,60 @@
                     {/if}
                   </div>
                 </div>
-                {#if !signInRequired && (link.status === GuestLinkStatus.Active || (isTerminal(link) && !link.dismissedAt))}
-                  <Button
-                    variant="ghost-muted"
-                    size="sm"
-                    class="shrink-0"
-                    disabled={reissuingId === link.id}
-                    onclick={() => handleReissue(link)}
-                  >
-                    {#if reissuingId === link.id}
-                      <Loader2 class="mr-1 h-3.5 w-3.5 animate-spin" />
-                    {:else}
-                      <RotateCcw class="mr-1 h-3.5 w-3.5" />
-                    {/if}
-                    New code
-                  </Button>
-                {/if}
-                {#if canRevoke(link)}
-                  <Button
-                    variant="ghost-destructive"
-                    size="sm"
-                    class="shrink-0"
-                    disabled={pendingIds.has(link.id!)}
-                    onclick={() => handleRevoke(link.id!)}
-                  >
-                    <X class="mr-1 h-3.5 w-3.5" />
-                    Revoke
-                  </Button>
-                {:else if isTerminal(link) && !link.dismissedAt}
-                  <Button
-                    variant="ghost-muted"
-                    size="sm"
-                    class="shrink-0"
-                    disabled={pendingIds.has(link.id!)}
-                    onclick={() => handleDismiss(link.id!)}
-                  >
-                    <EyeOff class="mr-1 h-3.5 w-3.5" />
-                    Dismiss
-                  </Button>
-                {/if}
+                <div class="ml-auto flex shrink-0 items-center gap-2">
+                  {#if
+                    !signInRequired &&
+                    (link.status === GuestLinkStatus.Active ||
+                      (isTerminal(link) && !link.dismissedAt))
+                  }
+                    <Button
+                      variant="ghost-muted"
+                      size="sm"
+                      class="shrink-0"
+                      disabled={reissuingId === link.id}
+                      onclick={() => handleReissue(link)}
+                    >
+                      {#if reissuingId === link.id}
+                        <Loader2 class="mr-1 h-3.5 w-3.5 animate-spin" />
+                      {:else}
+                        <RotateCcw class="mr-1 h-3.5 w-3.5" />
+                      {/if}
+                      New code
+                    </Button>
+                  {/if}
+                  {#if canRevoke(link)}
+                    <Button
+                      variant="ghost-destructive"
+                      size="sm"
+                      class="shrink-0"
+                      disabled={pendingIds.has(link.id!)}
+                      onclick={() => handleRevoke(link.id!)}
+                    >
+                      <X class="mr-1 h-3.5 w-3.5" />
+                      Revoke
+                    </Button>
+                  {:else if isTerminal(link) && !link.dismissedAt}
+                    <Button
+                      variant="ghost-muted"
+                      size="sm"
+                      class="shrink-0"
+                      disabled={pendingIds.has(link.id!)}
+                      onclick={() => handleDismiss(link.id!)}
+                    >
+                      <EyeOff class="mr-1 h-3.5 w-3.5" />
+                      Dismiss
+                    </Button>
+                  {/if}
+                </div>
               </Card.Content>
             </Card.Root>
           </div>
         {/each}
       </div>
       {#if dismissedCount > 0}
-        <Button variant="ghost-muted" size="xs" onclick={() => (showDismissed = !showDismissed)}
-          >{showDismissed ? "Hide" : "Show"} {dismissedCount} dismissed</Button
-        >
+        <Button variant="ghost-muted" size="xs" onclick={() => (showDismissed = !showDismissed)}>
+          {showDismissed ? "Hide" : "Show"} {dismissedCount} dismissed
+        </Button>
       {/if}
     {/if}
   </div>

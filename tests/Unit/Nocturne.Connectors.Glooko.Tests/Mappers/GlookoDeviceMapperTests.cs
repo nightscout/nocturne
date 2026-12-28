@@ -4,13 +4,14 @@ using Nocturne.Connectors.Glooko.Configurations;
 using Nocturne.Connectors.Glooko.Mappers;
 using Nocturne.Connectors.Glooko.Models;
 using Nocturne.Core.Models.V4;
+using Nocturne.Tests.Shared.Connectors;
 using Xunit;
 
 namespace Nocturne.Connectors.Glooko.Tests.Mappers;
 
 /// <summary>
 /// Verifies the SSV2 pumps / cgm_devices → PatientDevice mapping: pump vs CGM categorisation, the
-/// preference of the per-feed properties model over the record-level model, serial/guid fallback,
+/// preference of the per-feed properties model over the record-level model, a missing serial,
 /// soft-deleted records being skipped, and a stable (deterministic, guid-keyed) Id for upserts.
 /// </summary>
 public class GlookoDeviceMapperTests
@@ -20,7 +21,7 @@ public class GlookoDeviceMapperTests
     private static GlookoDeviceMapper Mapper(double offset = 0)
     {
         var config = new GlookoConnectorConfiguration { TimezoneOffset = offset };
-        var timeMapper = new GlookoTimeMapper(config, NullLogger.Instance);
+        var timeMapper = OneZoneGlookoTime.Unzoned(config);
         return new GlookoDeviceMapper(ConnectorSource, timeMapper, NullLogger.Instance, TimeProvider.System);
     }
 
@@ -92,34 +93,20 @@ public class GlookoDeviceMapperTests
     }
 
     [Fact]
-    public void FallsBackToGuidForSerialWhenSerialMissing()
+    public void A_missing_serial_stays_unknown()
     {
         var result = Mapper().TransformPumpsToPatientDevices([Pump(serial: null, guid: "abc-123")]).Single();
 
-        result.SerialNumber.Should().Be("abc-123");
+        result.SerialNumber.Should().BeNull();
     }
 
     [Fact]
-    public void SkipsSoftDeletedDevices()
+    public void ADeviceWithOnlyASerial_IsKeptWithEmptyTexts()
     {
-        var input = new[]
-        {
-            Pump(guid: "keep"),
-            Pump(guid: "deleted", softDeleted: true),
-        };
+        var device = Mapper().TransformPumpsToPatientDevices([Pump(guid: null, serial: "S1", brand: null, model: null, pumpModel: null)])
+            .Should().ContainSingle().Subject;
 
-        var result = Mapper().TransformPumpsToPatientDevices(input);
-
-        result.Should().HaveCount(1);
-        result.Single().Id.Should().Be(DeriveId(DeviceCategory.InsulinPump, "keep"));
-    }
-
-    [Fact]
-    public void SkipsDevicesWithNeitherGuidNorSerial()
-    {
-        var result = Mapper().TransformPumpsToPatientDevices([Pump(guid: null, serial: null)]);
-
-        result.Should().BeEmpty();
+        (device.SerialNumber, device.Manufacturer, device.Model).Should().Be(("S1", "", ""));
     }
 
     [Fact]
@@ -130,6 +117,13 @@ public class GlookoDeviceMapperTests
 
         first.Id.Should().Be(second.Id);
         first.Id.Should().Be(DeriveId(DeviceCategory.InsulinPump, "stable"));
+    }
+
+    [Fact]
+    public void TheIdOfAStoredDeviceDoesNotChange()
+    {
+        Mapper().TransformPumpsToPatientDevices([Pump(guid: "device-a")]).Single().Id
+            .Should().Be(new Guid("fe442df6-f7a2-7554-ad32-6dfc43bab092"));
     }
 
     [Fact]

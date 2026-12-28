@@ -18,10 +18,16 @@ namespace Nocturne.Core.Models;
 public class Profile
 {
     /// <summary>
-    /// MongoDB ObjectId
+    /// MongoDB ObjectId, or a uuid in lower case (<see cref="LegacyIdCase.Stored"/>).
     /// </summary>
+    /// <remarks>
+    /// NIGHTSCOUT-COMPAT: Nightscout 15.0.9 keeps the <c>_id</c> as sent, so it holds one profile document for each
+    /// case of one uuid. This is one document, as every other record type's uuid id is.
+    /// </remarks>
     [JsonPropertyName("_id")]
-    public string? Id { get; set; }
+    public string? Id { get => _id; set => _id = LegacyIdCase.Stored(value); }
+
+    private string? _id;
 
     /// <summary>
     /// Name of the default profile in the store
@@ -40,7 +46,7 @@ public class Profile
     /// Nightscout may send this as either a number or a string
     /// </summary>
     [JsonPropertyName("mills")]
-    [JsonConverter(typeof(FlexibleLongConverter))]
+    [JsonConverter(typeof(FlexibleMillsConverter))]
     public long Mills { get; set; }
 
     /// <summary>
@@ -74,8 +80,22 @@ public class Profile
     private long? FallbackTimestampMills() =>
         V3Timestamps.Resolve(Mills, StartDate, CreatedAt);
 
+    private string? _createdAt;
+
     [JsonPropertyName("created_at")]
-    public string? CreatedAt { get; set; }
+    public string? CreatedAt
+    {
+        get => _createdAt;
+        set => (_createdAt, CreatedAtIsFilled) = (value, false);
+    }
+
+    /// <summary>Whether <see cref="CreatedAt"/> is the server's own time, set for a document that carried none.</summary>
+    [JsonIgnore]
+    public bool CreatedAtIsFilled { get; private set; }
+
+    /// <summary>Gives a document that carried no <c>created_at</c> the server's <paramref name="time"/>.</summary>
+    public void FillCreatedAt(DateTime time) =>
+        (_createdAt, CreatedAtIsFilled) = (IsoTimestamp.Format(time), true);
 
     /// <summary>
     /// <c>false</c> on a deleted document, which a v3 history read still returns so a syncing client
@@ -92,7 +112,7 @@ public class Profile
 
     /// <summary>The document's time in Unix milliseconds, served as uploaded; null when it sent none.</summary>
     [JsonPropertyName("date")]
-    [JsonConverter(typeof(FlexibleNullableLongConverter))]
+    [JsonConverter(typeof(FlexibleNullableMillsConverter))]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public long? Date { get; set; }
 
@@ -366,6 +386,7 @@ public class TimeValue
     public string Time { get; set; } = "00:00";
 
     [JsonPropertyName("value")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     [JsonConverter(typeof(FlexibleDoubleConverter))]
     public double Value { get; set; }
 

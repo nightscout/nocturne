@@ -17,6 +17,7 @@ public static class BGCheckMapper
     {
         return new BGCheckEntity
         {
+            EditedFields = model.EditedFields,
             Glucose = model.Glucose,
             GlucoseType = model.GlucoseType?.ToString(),
             Units = model.Units?.ToString(),
@@ -33,6 +34,7 @@ public static class BGCheckMapper
     {
         return new BGCheck
         {
+            EditedFields = entity.EditedFields,
             Glucose = entity.Glucose,
             GlucoseType = Enum.TryParse<GlucoseType>(entity.GlucoseType, out var gt) ? gt : null,
             Units = Enum.TryParse<GlucoseUnit>(entity.Units, out var u) ? u : null,

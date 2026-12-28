@@ -1,3 +1,5 @@
+using Nocturne.Core.Models.Connectors;
+using Nocturne.Tests.Shared.Connectors;
 using System.Collections.Concurrent;
 using System.Net;
 using System.Net.WebSockets;
@@ -16,6 +18,7 @@ using Microsoft.Extensions.Http;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Time.Testing;
 using Moq;
 using Nocturne.API.Services.BackgroundServices;
 using Nocturne.API.Tests.TestDoubles;
@@ -98,6 +101,33 @@ public class NocturneRemoteRealtimeListenerTests
         // Act & Assert — should not throw on repeated calls
         await InvokeStopRealtimeListenersAsync(sut);
         await InvokeStopRealtimeListenersAsync(sut);
+    }
+
+    [Fact]
+    public async Task StartRealtimeListenersAsync_CredentialsTheSourceRefused_AreNotSent()
+    {
+        using var db = TestDbContextFactory.CreateSqlite().SeedTenant(Guid.NewGuid(), "test-tenant");
+        var sent = new ConcurrentQueue<string>();
+        var config = new NocturneRemoteConnectorConfiguration { Enabled = true, Url = "http://127.0.0.1:1", AccessToken = "refused" };
+        var holds = new StoredSignInHolds();
+        var serviceProvider = BuildServiceProvider(db, config, sent, holds: holds);
+
+        async Task PassAsync() => await InvokeStartRealtimeListenersAsync(
+            new NocturneRemoteConnectorBackgroundService(
+                serviceProvider,
+                new ConnectorSyncBudget(),
+                Mock.Of<IJobLedger>(),
+                serviceProvider.GetRequiredService<ActiveTenantSnapshot>(),
+                NullLogger<NocturneRemoteConnectorBackgroundService>.Instance, TimeProvider.System),
+            CancellationToken.None);
+
+        await holds.Open().StartIfRefusedAsync(config, ConnectorSyncReason.SignInSecretRefused, earlier: null);
+        await PassAsync();
+        sent.Should().BeEmpty();
+
+        holds.Rows.Clear();
+        await PassAsync();
+        sent.Should().NotBeEmpty("without the hold the listener asks the site");
     }
 
     /// <summary>
@@ -287,6 +317,329 @@ public class NocturneRemoteRealtimeListenerTests
         await act.Should().ThrowAsync<OperationCanceledException>();
         logger.Entries.Should().NotContain(e => e.Message.Contains("Failed to connect SignalR"));
         logger.Entries.Should().NotContain(e => e.Message.Contains("Unexpected error starting real-time listener"));
+        HubConnections(sut).Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// The next pass reads the stored settings, with no word from the save: any instance may have taken it.
+    /// </summary>
+    [Fact]
+    public async Task StartRealtimeListenersAsync_TokenChanged_ConnectsAgainWithTheNewOne()
+    {
+        var seen = new ConcurrentQueue<SeenRequest>();
+        await using var remote = await StartRemoteAsync(seen);
+        await using var listening = await ListeningAsync(remote.Urls.Single());
+
+        listening.Config.AccessToken = "new-token";
+        seen.Clear();
+        await listening.PassAsync();
+
+        listening.First.State.Should().Be(HubConnectionState.Disconnected);
+        var current = listening.Current.Should().ContainSingle().Subject;
+        current.Should().NotBeSameAs(listening.First);
+        current.State.Should().Be(HubConnectionState.Connected);
+        seen.Where(r => r.PathAndQuery.Contains("/negotiate", StringComparison.Ordinal))
+            .Should().ContainSingle().Which.Authorization.Should().Be("Bearer new-token");
+    }
+
+    [Fact]
+    public async Task StartRealtimeListenersAsync_AddressChanged_LeavesTheOldRemoteForTheNew()
+    {
+        var newSeen = new ConcurrentQueue<SeenRequest>();
+        await using var oldRemote = await StartRemoteAsync(new ConcurrentQueue<SeenRequest>());
+        await using var newRemote = await StartRemoteAsync(newSeen);
+        await using var listening = await ListeningAsync(oldRemote.Urls.Single());
+
+        listening.Config.Url = newRemote.Urls.Single();
+        await listening.PassAsync();
+
+        listening.First.State.Should().Be(HubConnectionState.Disconnected);
+        listening.Current.Should().ContainSingle().Which.State.Should().Be(HubConnectionState.Connected);
+        newSeen.Should().NotBeEmpty();
+    }
+
+    /// <summary>A lost connection retries for ever with the token it was made with, so a new token replaces it too.</summary>
+    [Fact]
+    public async Task StartRealtimeListenersAsync_TokenChangedWhileTheConnectionIsRetried_ConnectsWithTheNewOne()
+    {
+        var oldRemote = await StartRemoteAsync(new ConcurrentQueue<SeenRequest>());
+        var seen = new ConcurrentQueue<SeenRequest>();
+        await using var newRemote = await StartRemoteAsync(seen);
+        await using var listening = await ListeningAsync(oldRemote.Urls.Single());
+
+        await oldRemote.DisposeAsync();
+        await Eventually.UntilAsync(
+            "the connection to be retried", () => listening.First.State == HubConnectionState.Reconnecting);
+        listening.Config.Url = newRemote.Urls.Single();
+        listening.Config.AccessToken = "new-token";
+        await listening.PassAsync();
+
+        listening.First.State.Should().Be(HubConnectionState.Disconnected);
+        listening.Current.Should().ContainSingle().Which.State.Should().Be(HubConnectionState.Connected);
+        seen.Should().Contain(r => r.Authorization == "Bearer new-token");
+    }
+
+    [Theory]
+    [InlineData("turned off")]
+    [InlineData("no address")]
+    [InlineData("unreadable address")]
+    [InlineData("unusable token")]
+    public async Task StartRealtimeListenersAsync_SettingsNoLongerWantAListener_StopsIt(string change)
+    {
+        await using var remote = await StartRemoteAsync(new ConcurrentQueue<SeenRequest>());
+        await using var listening = await ListeningAsync(remote.Urls.Single());
+
+        switch (change)
+        {
+            case "turned off": listening.Config.Enabled = false; break;
+            case "no address": listening.Config.Url = ""; break;
+            case "unreadable address": listening.Config.Url = "ftp://remote.example"; break;
+            default: listening.Config.AccessToken = "to\nken"; break;
+        }
+
+        await listening.PassAsync();
+
+        listening.First.State.Should().Be(HubConnectionState.Disconnected);
+        listening.Current.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task StartRealtimeListenersAsync_AnotherSettingChanged_KeepsTheListener()
+    {
+        await using var remote = await StartRemoteAsync(new ConcurrentQueue<SeenRequest>());
+        await using var listening = await ListeningAsync(remote.Urls.Single());
+
+        listening.Config.SyncIntervalMinutes = 30;
+        listening.Config.SyncBoluses = false;
+        await listening.PassAsync();
+
+        listening.Current.Should().ContainSingle().Which.Should().BeSameAs(listening.First);
+        listening.First.State.Should().Be(HubConnectionState.Connected);
+    }
+
+    /// <summary>A store that is down says nothing about the settings.</summary>
+    [Fact]
+    public async Task StartRealtimeListenersAsync_StoreDownOnALaterPass_KeepsTheListener()
+    {
+        await using var remote = await StartRemoteAsync(new ConcurrentQueue<SeenRequest>());
+        await using var listening = await ListeningAsync(remote.Urls.Single());
+
+        listening.Loader.Failure = new ConnectorStoreUnavailableException("connection refused", new InvalidOperationException());
+        await listening.PassAsync();
+
+        listening.Current.Should().ContainSingle().Which.Should().BeSameAs(listening.First);
+        listening.First.State.Should().Be(HubConnectionState.Connected);
+    }
+
+    [Fact]
+    public async Task StartRealtimeListenersAsync_TenantNoLongerActive_StopsTheListener()
+    {
+        await using var remote = await StartRemoteAsync(new ConcurrentQueue<SeenRequest>());
+        await using var listening = await ListeningAsync(remote.Urls.Single());
+        // Tracked for a tenant the active list does not hold, as one deactivated since it connected is.
+        var connections = HubConnections(listening.Service);
+        connections.TryRemove(connections.Keys.Single(), out _);
+        connections[Guid.NewGuid()] = listening.First;
+
+        await listening.PassAsync();
+
+        listening.First.State.Should().Be(HubConnectionState.Disconnected);
+        listening.Current.Should().ContainSingle().Which.Should().NotBeSameAs(listening.First);
+    }
+
+    /// <summary>
+    /// Two remotes answer the negotiation and then nothing. Both connects are under way at once, the
+    /// third site's listener starts meanwhile, and the pass ends when the connects run out of time.
+    /// </summary>
+    [Fact]
+    public async Task StartRealtimeListenersAsync_RemotesThatNeverAnswerTheTransport_HoldNoOtherSiteAndEnd()
+    {
+        var silentSeen = new ConcurrentQueue<SeenRequest>();
+        await using var silentA = await StartRemoteAsync(silentSeen, intercept: NeverAnsweredAsync);
+        await using var silentB = await StartRemoteAsync(silentSeen, intercept: NeverAnsweredAsync);
+        await using var answering = await StartRemoteAsync(new ConcurrentQueue<SeenRequest>());
+        var answeringId = Guid.NewGuid();
+        using var db = TestDbContextFactory.CreateSqlite()
+            .SeedTenant(Guid.NewGuid(), "silent-a")
+            .SeedTenant(answeringId, "answering")
+            .SeedTenant(Guid.NewGuid(), "silent-b");
+        var urls = new Dictionary<string, string>
+        {
+            ["silent-a"] = silentA.Urls.Single(),
+            ["silent-b"] = silentB.Urls.Single(),
+            ["answering"] = answering.Urls.Single(),
+        };
+        var clock = new FakeTimeProvider();
+        var logger = new ListLogger<NocturneRemoteConnectorBackgroundService>();
+        var sut = NewService(BuildServiceProvider(db, urls: urls), logger, clock);
+
+        var pass = InvokeStartRealtimeListenersAsync(sut, CancellationToken.None);
+        try
+        {
+            await Eventually.UntilAsync(
+                "both silent remotes to be asked for a WebSocket and the other site to be connected",
+                () => silentSeen.Count(r => r.Transport == HttpTransportType.WebSockets) == 2
+                    && HubConnections(sut).Count == 1);
+            pass.IsCompleted.Should().BeFalse();
+
+            clock.Advance(sut.ConnectTimeout);
+            await pass.WaitAsync(Eventually.DefaultPatience);
+
+            HubConnections(sut).Should().ContainSingle().Which.Key.Should().Be(answeringId);
+            logger.Entries.Where(e => e.Message.Contains("Failed to connect SignalR"))
+                .Should().HaveCount(2).And.OnlyContain(e => e.Message.Contains("will rely on polling"));
+            logger.Entries.Should().NotContain(e => e.Message.Contains("Unexpected error"));
+        }
+        finally
+        {
+            clock.Advance(sut.ConnectTimeout);
+            await InvokeStopRealtimeListenersAsync(sut);
+        }
+    }
+
+    /// <summary>
+    /// The transport opens and the remote never answers the message sent over it, which the SignalR client waits for
+    /// also once its start is cancelled.
+    /// </summary>
+    [Theory]
+    [InlineData(HttpTransportType.ServerSentEvents)]
+    [InlineData(HttpTransportType.LongPolling)]
+    public async Task StartRealtimeListenersAsync_RemoteThatNeverAnswersTheHandshake_EndsAtTheLimit(HttpTransportType transport)
+    {
+        var seen = new ConcurrentQueue<SeenRequest>();
+        await using var remote = await StartRemoteAsync(seen, transport, silent: request => request.Method == "POST");
+        using var db = TestDbContextFactory.CreateSqlite().SeedTenant(Guid.NewGuid(), "test-tenant");
+        var clock = new FakeTimeProvider();
+        var logger = new ListLogger<NocturneRemoteConnectorBackgroundService>();
+        var sut = NewService(
+            BuildServiceProvider(db, urls: new Dictionary<string, string> { ["test-tenant"] = remote.Urls.Single() }),
+            logger, clock);
+
+        var pass = InvokeStartRealtimeListenersAsync(sut, CancellationToken.None);
+        await Eventually.UntilAsync("the remote to get the handshake", () => seen.Any(r =>
+            r.Method == "POST" && !r.PathAndQuery.Contains("/negotiate", StringComparison.Ordinal)));
+        clock.Advance(sut.ConnectTimeout);
+
+        await pass.WaitAsync(Eventually.DefaultPatience);
+        logger.Entries.Should().Contain(e => e.Message.Contains("Failed to connect SignalR"));
+        HubConnections(sut).Should().BeEmpty();
+    }
+
+    /// <summary>The caller's cancellation of a connect that is under way is no failed connect.</summary>
+    [Fact]
+    public async Task StartRealtimeListenersAsync_CancelledWhileARemoteDoesNotAnswer_PropagatesAndLogsNothing()
+    {
+        var seen = new ConcurrentQueue<SeenRequest>();
+        await using var silent = await StartRemoteAsync(seen, intercept: NeverAnsweredAsync);
+        using var db = TestDbContextFactory.CreateSqlite().SeedTenant(Guid.NewGuid(), "silent");
+        using var cts = new CancellationTokenSource();
+        var logger = new ListLogger<NocturneRemoteConnectorBackgroundService>();
+        var sut = NewService(
+            BuildServiceProvider(db, urls: new Dictionary<string, string> { ["silent"] = silent.Urls.Single() }),
+            logger, new FakeTimeProvider());
+
+        var pass = InvokeStartRealtimeListenersAsync(sut, cts.Token);
+        await Eventually.UntilAsync(
+            "the remote to be asked for a WebSocket", () => seen.Any(r => r.Transport == HttpTransportType.WebSockets));
+        await cts.CancelAsync();
+
+        await FluentActions.Awaiting(() => pass.WaitAsync(Eventually.DefaultPatience))
+            .Should().ThrowAsync<OperationCanceledException>();
+        logger.Entries.Should().BeEmpty();
+        HubConnections(sut).Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// A proxy that swallows the WebSocket upgrade still passes server-sent events. The first connect
+    /// and the SignalR client's own reconnect both get past the upgrade.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task StartRealtimeListenersAsync_UpgradeNeverAnswered_ListensOnServerSentEvents(bool onReconnect)
+    {
+        var seen = new ConcurrentQueue<SeenRequest>();
+        var swallow = !onReconnect;
+        HttpContext? opened = null;
+        await using var remote = await StartRemoteAsync(seen, intercept: context =>
+        {
+            if (!context.WebSockets.IsWebSocketRequest)
+                return Task.FromResult(false);
+            if (Volatile.Read(ref swallow))
+                return NeverAnsweredAsync(context);
+            opened = context;
+            return Task.FromResult(false);
+        });
+        using var db = TestDbContextFactory.CreateSqlite().SeedTenant(Guid.NewGuid(), "test-tenant");
+        var clock = new FakeTimeProvider();
+        var sut = NewService(
+            BuildServiceProvider(db, urls: new Dictionary<string, string> { ["test-tenant"] = remote.Urls.Single() }),
+            new ListLogger<NocturneRemoteConnectorBackgroundService>(), clock);
+
+        var pass = InvokeStartRealtimeListenersAsync(sut, CancellationToken.None);
+        try
+        {
+            if (onReconnect)
+            {
+                await pass.WaitAsync(Eventually.DefaultPatience);
+                seen.Clear();
+                Volatile.Write(ref swallow, true);
+                opened!.Abort();
+            }
+
+            await Eventually.UntilAsync(
+                "the remote to be asked for a WebSocket", () => seen.Any(r => r.Transport == HttpTransportType.WebSockets));
+            clock.Advance(sut.ConnectTimeout / 2);
+
+            await pass.WaitAsync(Eventually.DefaultPatience);
+            await Eventually.UntilAsync(
+                "the listener to be connected",
+                () => HubConnections(sut).Values.SingleOrDefault()?.State == HubConnectionState.Connected);
+            seen.Should().Contain(r => r.Transport == HttpTransportType.ServerSentEvents);
+        }
+        finally
+        {
+            await InvokeStopRealtimeListenersAsync(sut);
+        }
+    }
+
+    /// <summary>
+    /// A client on long polling tells the remote that it ends the connection. A remote that does not answer
+    /// that holds neither the pass nor the shutdown.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task StoppingAListener_RemoteThatDoesNotAnswerTheEnd_IsNotWaitedForWithoutLimit(bool atShutdown)
+    {
+        var seen = new ConcurrentQueue<SeenRequest>();
+        var isSilent = false;
+        await using var remote = await StartRemoteAsync(
+            seen, HttpTransportType.LongPolling, silent: _ => Volatile.Read(ref isSilent));
+        using var db = TestDbContextFactory.CreateSqlite().SeedTenant(Guid.NewGuid(), "test-tenant");
+        var loader = new ChangingConfigLoader(new NocturneRemoteConnectorConfiguration
+        {
+            Enabled = true,
+            Url = remote.Urls.Single(),
+            AccessToken = "test-token",
+        });
+        var clock = new FakeTimeProvider();
+        var sut = NewService(
+            BuildServiceProvider(db, loader: loader), new ListLogger<NocturneRemoteConnectorBackgroundService>(), clock);
+        await InvokeStartRealtimeListenersAsync(sut, CancellationToken.None);
+        HubConnections(sut).Should().ContainSingle();
+
+        loader.Config.Enabled = false;
+        seen.Clear();
+        Volatile.Write(ref isSilent, true);
+        var stopping = atShutdown
+            ? InvokeStopRealtimeListenersAsync(sut)
+            : InvokeStartRealtimeListenersAsync(sut, CancellationToken.None);
+        await Eventually.UntilAsync("the remote to be told of the end", () => seen.Any(r => r.Method != "GET"));
+        stopping.IsCompleted.Should().BeFalse();
+        clock.Advance(sut.ConnectTimeout);
+
+        await stopping.WaitAsync(Eventually.DefaultPatience);
         HubConnections(sut).Should().BeEmpty();
     }
 
@@ -589,7 +942,9 @@ public class NocturneRemoteRealtimeListenerTests
                     options,
                     serviceProvider.GetRequiredService<IHttpClientFactory>(),
                     serviceProvider.GetRequiredService<IHttpMessageHandlerFactory>(),
-                    StoredToken(options.Url!));
+                    StoredToken(options.Url!),
+                    Eventually.DefaultPatience,
+                    TimeProvider.System);
                 options.SkipNegotiation = true;
                 options.Transports = HttpTransportType.WebSockets;
             })
@@ -622,7 +977,9 @@ public class NocturneRemoteRealtimeListenerTests
                     options,
                     serviceProvider.GetRequiredService<IHttpClientFactory>(),
                     serviceProvider.GetRequiredService<IHttpMessageHandlerFactory>(),
-                    StoredToken(options.Url!));
+                    StoredToken(options.Url!),
+                    Eventually.DefaultPatience,
+                    TimeProvider.System);
                 options.SkipNegotiation = true;
                 options.Transports = HttpTransportType.WebSockets;
             })
@@ -665,7 +1022,7 @@ public class NocturneRemoteRealtimeListenerTests
             options,
             serviceProvider.GetRequiredService<IHttpClientFactory>(),
             serviceProvider.GetRequiredService<IHttpMessageHandlerFactory>(),
-            StoredToken(new Uri(remote.Urls.Single())));
+            StoredToken(new Uri(remote.Urls.Single())), Eventually.DefaultPatience, TimeProvider.System);
         var address = new UriBuilder(remote.Urls.Single()) { Scheme = "ws", Path = "/hubs/data" }.Uri;
 
         var open = async () =>
@@ -725,6 +1082,43 @@ public class NocturneRemoteRealtimeListenerTests
         {
             await InvokeStopRealtimeListenersAsync(sut);
         }
+    }
+
+    [Fact]
+    public async Task StartRealtimeListenersAsync_ALostListenerWhoseTokenIsRefused_IsStopped()
+    {
+        var remote = await StartRemoteAsync(new ConcurrentQueue<SeenRequest>());
+        var tenant = Guid.NewGuid();
+        using var db = TestDbContextFactory.CreateSqlite().SeedTenant(tenant, "test-tenant");
+        var config = new NocturneRemoteConnectorConfiguration
+        {
+            Enabled = true,
+            Url = remote.Urls.Single(),
+            AccessToken = "test-token",
+        };
+        var holds = new StoredSignInHolds();
+        var sut = NewService(
+            BuildServiceProvider(db, config, new ConcurrentQueue<string>(), holds: holds),
+            new ListLogger<NocturneRemoteConnectorBackgroundService>());
+        await InvokeStartRealtimeListenersAsync(sut, CancellationToken.None);
+        var listener = HubConnections(sut)[tenant];
+        var lost = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        listener.Reconnecting += _ =>
+        {
+            lost.TrySetResult();
+            return Task.CompletedTask;
+        };
+        await remote.DisposeAsync();
+        await lost.Task.WaitAsync(Eventually.DefaultPatience);
+
+        await InvokeStartRealtimeListenersAsync(sut, CancellationToken.None);
+        HubConnections(sut).Should().ContainKey(tenant, "a lost listener whose token is good reconnects by itself");
+
+        await holds.Open().StartIfRefusedAsync(config, ConnectorSyncReason.SignInSecretRefused, earlier: null);
+        await InvokeStartRealtimeListenersAsync(sut, CancellationToken.None);
+
+        HubConnections(sut).Should().BeEmpty();
+        listener.State.Should().Be(HubConnectionState.Disconnected);
     }
 
     /// <summary>
@@ -1054,6 +1448,7 @@ public class NocturneRemoteRealtimeListenerTests
         const string name = "pinned-client";
         var services = new ServiceCollection();
         services.AddLogging();
+        services.AddSingleton(new CachedAddressResolver(OutboundDestination.SystemResolver, TimeProvider.System));
         services.AddTransient<Nocturne.Connectors.Core.Services.LinkLocalGuardHandler>();
         var client = services.AddHttpClient(name);
         if (headerGuard && headerGuardAbove)
@@ -1145,7 +1540,9 @@ public class NocturneRemoteRealtimeListenerTests
                     options,
                     serviceProvider.GetRequiredService<IHttpClientFactory>(),
                     serviceProvider.GetRequiredService<IHttpMessageHandlerFactory>(),
-                    StoredToken(options.Url!));
+                    StoredToken(options.Url!),
+                    Eventually.DefaultPatience,
+                    TimeProvider.System);
                 cookies[remote] = options.Cookies;
             })
             .Build();
@@ -1184,7 +1581,9 @@ public class NocturneRemoteRealtimeListenerTests
                     options,
                     serviceProvider.GetRequiredService<IHttpClientFactory>(),
                     serviceProvider.GetRequiredService<IHttpMessageHandlerFactory>(),
-                    StoredToken(options.Url!));
+                    StoredToken(options.Url!),
+                    Eventually.DefaultPatience,
+                    TimeProvider.System);
                 var address = new Uri(remote.Urls.Single());
                 options.Cookies.SetCookies(address, "control=node\u0001a; path=/");
                 options.Cookies.SetCookies(address, "affinity=node-a; path=/");
@@ -1211,14 +1610,79 @@ public class NocturneRemoteRealtimeListenerTests
 
     private static NocturneRemoteConnectorBackgroundService NewService(
         IServiceProvider serviceProvider,
-        ILogger<NocturneRemoteConnectorBackgroundService> logger) =>
+        ILogger<NocturneRemoteConnectorBackgroundService> logger,
+        TimeProvider? clock = null) =>
         new(
             serviceProvider,
             new ConnectorSyncBudget(),
             Mock.Of<IJobLedger>(),
             serviceProvider.GetRequiredService<ActiveTenantSnapshot>(),
             logger,
-            TimeProvider.System);
+            clock ?? TimeProvider.System);
+
+    /// <summary>A service whose one tenant has a connected listener, and the settings its next pass reads.</summary>
+    private static async Task<Listening> ListeningAsync(string url)
+    {
+        var db = TestDbContextFactory.CreateSqlite().SeedTenant(Guid.NewGuid(), "test-tenant");
+        var loader = new ChangingConfigLoader(
+            new NocturneRemoteConnectorConfiguration { Enabled = true, Url = url, AccessToken = "test-token" });
+        var service = NewService(
+            BuildServiceProvider(db, loader: loader), new ListLogger<NocturneRemoteConnectorBackgroundService>());
+        await InvokeStartRealtimeListenersAsync(service, CancellationToken.None);
+        return new Listening(db, service, loader, HubConnections(service).Values.Should().ContainSingle().Subject);
+    }
+
+    private sealed record Listening(
+        SqliteTestDatabase Db,
+        NocturneRemoteConnectorBackgroundService Service,
+        ChangingConfigLoader Loader,
+        HubConnection First) : IAsyncDisposable
+    {
+        public NocturneRemoteConnectorConfiguration Config => Loader.Config;
+
+        public ICollection<HubConnection> Current => HubConnections(Service).Values;
+
+        public Task PassAsync() => InvokeStartRealtimeListenersAsync(Service, CancellationToken.None);
+
+        public async ValueTask DisposeAsync()
+        {
+            await InvokeStopRealtimeListenersAsync(Service);
+            Db.Dispose();
+        }
+    }
+
+    /// <summary>Gives each tenant the address stored for its slug.</summary>
+    private sealed class PerTenantConfigLoader(ITenantAccessor tenant, IReadOnlyDictionary<string, string> urls)
+        : IConnectorConfigurationLoader<NocturneRemoteConnectorConfiguration>
+    {
+        public Task<NocturneRemoteConnectorConfiguration> LoadForTenantAsync(CancellationToken ct) =>
+            Task.FromResult(new NocturneRemoteConnectorConfiguration
+            {
+                Enabled = true,
+                Url = urls[tenant.Context!.Slug],
+                AccessToken = "test-token",
+            });
+    }
+
+    /// <summary>Holds a request open until the client gives it up, as a remote that never answers it.</summary>
+    private static async Task<bool> NeverAnsweredAsync(HttpContext context)
+    {
+        var givenUp = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var registration = context.RequestAborted.Register(() => givenUp.TrySetResult());
+        await givenUp.Task;
+        return true;
+    }
+
+    private sealed class ChangingConfigLoader(NocturneRemoteConnectorConfiguration config)
+        : IConnectorConfigurationLoader<NocturneRemoteConnectorConfiguration>
+    {
+        public NocturneRemoteConnectorConfiguration Config => config;
+
+        public Exception? Failure { get; set; }
+
+        public Task<NocturneRemoteConnectorConfiguration> LoadForTenantAsync(CancellationToken ct) =>
+            Failure is null ? Task.FromResult(config) : Task.FromException<NocturneRemoteConnectorConfiguration>(Failure);
+    }
 
     private static NocturneRemoteConnectorBackgroundService.ConfiguredOriginToken StoredToken(Uri configured) =>
         NocturneRemoteConnectorBackgroundService.ConfiguredOriginToken.For(configured, "test-token")!;
@@ -1234,6 +1698,7 @@ public class NocturneRemoteRealtimeListenerTests
     /// config loader is registered (used for the "no tenants" scenario where it's never resolved).
     /// </summary>
     /// <param name="loader">Replaces the loader <paramref name="config"/> would register.</param>
+    /// <param name="urls">The address of each tenant's remote by slug, in place of one <paramref name="config"/> for all.</param>
     /// <param name="sent">
     /// Takes the method and path of each request the realtime client sends, a WebSocket handshake
     /// included. It is recorded beneath the guard, so each hop of a redirect is one.
@@ -1247,7 +1712,9 @@ public class NocturneRemoteRealtimeListenerTests
         NocturneRemoteConnectorConfiguration? config = null,
         ConcurrentQueue<string>? sent = null,
         bool connectorClient = true,
-        IConnectorConfigurationLoader<NocturneRemoteConnectorConfiguration>? loader = null)
+        IConnectorConfigurationLoader<NocturneRemoteConnectorConfiguration>? loader = null,
+        StoredSignInHolds? holds = null,
+        IReadOnlyDictionary<string, string>? urls = null)
     {
         var services = new ServiceCollection();
 
@@ -1279,9 +1746,15 @@ public class NocturneRemoteRealtimeListenerTests
         }
 
         services.AddScoped<ITenantAccessor, Nocturne.API.Multitenancy.HttpContextTenantAccessor>();
+        services.AddScoped(_ => (holds ?? new StoredSignInHolds()).Open());
 
         // After the installer, whose own loader reads the tenant's stored configuration.
-        if (loader != null)
+        if (urls != null)
+        {
+            services.AddScoped<IConnectorConfigurationLoader<NocturneRemoteConnectorConfiguration>>(
+                provider => new PerTenantConfigLoader(provider.GetRequiredService<ITenantAccessor>(), urls));
+        }
+        else if (loader != null)
         {
             services.AddScoped(_ => loader);
         }
@@ -1313,13 +1786,15 @@ public class NocturneRemoteRealtimeListenerTests
     /// <param name="intercept">
     /// Answers a transport request itself when it returns true, in place of the hub.
     /// </param>
+    /// <param name="silent">Which requests are never answered. The negotiation always is.</param>
     private static async Task<WebApplication> StartRemoteAsync(
         ConcurrentQueue<SeenRequest> seen,
         HttpTransportType transports =
             HttpTransportType.WebSockets | HttpTransportType.ServerSentEvents | HttpTransportType.LongPolling,
         Action<WebApplication>? routes = null,
         string? affinity = null,
-        Func<HttpContext, Task<bool>>? intercept = null)
+        Func<HttpContext, Task<bool>>? intercept = null,
+        Func<SeenRequest, bool>? silent = null)
     {
         var builder = WebApplication.CreateSlimBuilder();
         builder.WebHost.UseUrls("http://127.0.0.1:0");
@@ -1339,6 +1814,9 @@ public class NocturneRemoteRealtimeListenerTests
                 context.Request.Headers.Accept.ToString(),
                 context.Request.Headers.Cookie.ToString());
             seen.Enqueue(request);
+
+            if (silent?.Invoke(request) == true && !context.Request.Path.Value!.EndsWith("/negotiate", StringComparison.Ordinal))
+                return NeverAnsweredAsync(context);
 
             if (intercept is not null && request.Transport is not null)
             {

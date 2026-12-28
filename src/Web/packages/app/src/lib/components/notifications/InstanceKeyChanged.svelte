@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { InAppNotificationDto, UndecryptableAlertChannel } from "@nocturne/api-client";
   import { formatList } from "#lib/utils/formatting.js";
-  import { platformCategoryName } from "#lib/utils/platform-categories.js";
+  import { platformCategoryName } from "#lib/utils/platform-categories.svelte.js";
 
   interface Props {
     metadata: InAppNotificationDto["metadata"];
@@ -28,9 +28,8 @@
 
 {#if platform}
   <p>
-    The instance key changed. Nocturne cannot read the saved credentials for {formatList(
-      platforms
-    )}. Enter them again in the platform settings.
+    The instance key changed. Nocturne cannot read the saved credentials for
+    {formatList(platforms)}. Enter them again in the platform settings.
   </p>
 {:else}
   <p>

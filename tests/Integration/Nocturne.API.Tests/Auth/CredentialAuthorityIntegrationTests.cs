@@ -345,11 +345,14 @@ public class CredentialAuthorityIntegrationTests : ApiIntegrationTestBase
         var handoff = await HandOffAsync(issuing, _memberId);
         using var handedOff = CookieClient(handoff);
 
+        SignInFactor primary;
+        await using (var conn = await OpenPostgresAsync())
+            primary = await AuthTestHelpers.PrimaryFactorOfAsync(conn, _memberId);
         string stepUpToken;
         using (var scope = Fixture.Services.CreateScope())
         {
             stepUpToken = await scope.ServiceProvider.GetRequiredService<ITotpService>()
-                .CreateStepUpTokenAsync(_memberId, _tenantId, admittedByInvite: false);
+                .CreateStepUpTokenAsync(_memberId, _tenantId, admittedByInvite: false, primary);
         }
 
         // The setup consumed the current step, so the sign-in uses the next one.

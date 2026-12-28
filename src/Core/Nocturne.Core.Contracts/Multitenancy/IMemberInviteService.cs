@@ -29,6 +29,9 @@ public interface IMemberInviteService
     /// validated against this set, so an invite cannot carry more access than its creator has.
     /// </param>
     /// <param name="roleIds">Roles the invite assigns; must belong to <paramref name="tenantId"/>.</param>
+    /// <param name="accessEndsAt">
+    /// When the membership the invite creates ends, in UTC; null when it does not.
+    /// </param>
     /// <param name="directPermissions">Direct permission atoms the invite assigns.</param>
     /// <param name="label">Optional label recorded on the invite and the resulting membership.</param>
     /// <param name="expiresInDays">Days until the invite expires.</param>
@@ -37,6 +40,7 @@ public interface IMemberInviteService
     /// <param name="baseUrl">
     /// Origin the invite URL is built on: the site origin the API's <c>PublicSiteOriginExtensions.PublicSiteOrigin</c> names for the request.
     /// </param>
+    /// <param name="maker"><paramref name="createdBySubjectId"/> as the member the request read; null for a caller held to no membership.</param>
     /// <returns>
     /// The invite, or with nothing stored, <see cref="MemberInviteCreationRefusal.MakerNotInForce"/> or
     /// <see cref="MemberInviteCreationRefusal.MakerAccessFromTeam"/>.
@@ -46,6 +50,7 @@ public interface IMemberInviteService
     /// the grant exceeds <paramref name="granterPermissions"/>, or an invite that gives the owner role
     /// would end.
     /// </exception>
+    /// <exception cref="CallerAccessLoweredException"><paramref name="maker"/> holds less than the invite was judged on.</exception>
     Task<MemberInviteOutcome> CreateInviteAsync(
         Guid tenantId,
         Guid createdBySubjectId,
@@ -53,6 +58,7 @@ public interface IMemberInviteService
         List<Guid> roleIds,
         DateTime? accessEndsAt,
         string baseUrl,
+        CallerStanding? maker,
         List<string>? directPermissions = null,
         string? label = null,
         int expiresInDays = 7,
@@ -110,6 +116,7 @@ public record MemberInviteOutcome(MemberInviteResult? Invite, MemberInviteCreati
 /// <summary>
 /// Result returned when a new invite link is created via <see cref="IMemberInviteService.CreateInviteAsync"/>.
 /// </summary>
+/// <param name="Id">The invite's id, which revokes it.</param>
 /// <param name="Token">The opaque token embedded in the invite URL.</param>
 /// <param name="InviteUrl">The full URL that the invitee should visit to accept.</param>
 /// <param name="ExpiresAt">The UTC timestamp after which the invite is no longer valid.</param>
@@ -126,15 +133,30 @@ public record MemberInviteResult(
 /// <summary>
 /// Detailed view of an invite, including its current validity state and usage history.
 /// </summary>
+/// <param name="Id">The invite's id, which revokes it.</param>
+/// <param name="TenantId">The tenant the invite joins.</param>
+/// <param name="TenantName">The tenant's display name; empty when it is not known.</param>
 /// <param name="CreatedByName">The display name of the member who made the invite; empty when they have none.</param>
+/// <param name="RoleIds">The roles the invite was made with, including any deleted since.</param>
+/// <param name="DirectPermissions">Permissions the invite gives directly, beside its roles.</param>
+/// <param name="Label">The label the invite was given.</param>
+/// <param name="LimitTo24Hours">
+/// Whether the membership the invite creates reads only the last 24 hours.
+/// </param>
+/// <param name="ExpiresAt">The UTC time after which the invite can no longer be accepted.</param>
+/// <param name="MaxUses">How many times the invite can be accepted; null for no cap.</param>
+/// <param name="UseCount">How many times it has been accepted.</param>
 /// <param name="IsValid">
 /// Whether the invite can be accepted: unexpired, unrevoked, under its cap and made by a subject who is a
 /// member in force.
 /// </param>
+/// <param name="IsExpired">Whether <paramref name="ExpiresAt"/> has passed.</param>
 /// <param name="IsRevoked">
 /// Whether the invite was revoked, or its maker is no longer a member in force, so it reads as the
 /// revoked invite an accept refuses.
 /// </param>
+/// <param name="CreatedAt">When the invite was made, in UTC.</param>
+/// <param name="UsedBy">Who accepted the invite, and when.</param>
 /// <param name="RoleNames">Names of the invite's roles that still exist.</param>
 /// <param name="Permissions">
 /// What accepting the invite grants: the permissions of <paramref name="RoleNames"/> unioned with

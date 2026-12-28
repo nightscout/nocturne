@@ -36,10 +36,8 @@
         manage the team.
       </p>
       <p>
-        Your access: <StaffNarrowing
-          narrowing={invite.narrowing}
-          roles={invite.suggestableRoles ?? []}
-        />
+        Your access:
+        <StaffNarrowing narrowing={invite.narrowing} roles={invite.suggestableRoles ?? []} />
       </p>
       <p class="text-muted-foreground">
         At some sites, an owner must approve you before you can see the site.

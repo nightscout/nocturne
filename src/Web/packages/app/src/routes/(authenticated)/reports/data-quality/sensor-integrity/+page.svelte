@@ -12,6 +12,10 @@
   import Info from "@lucide/svelte/icons/info";
   import { getDataQualityReport } from "#lib/api/reports.remote.js";
   import { requireDateParamsContext } from "#lib/hooks/date-params.svelte.js";
+  import { documentAnswers } from "#lib/reports/document-answers.svelte.js";
+  import { setRecordZone } from "#lib/hooks/record-zone.svelte.js";
+  import { reportTimeZone } from "#lib/reports/report-day.js";
+  import TimeZoneLine from "#lib/components/shared/TimeZoneLine.svelte";
   import { contextResource } from "#lib/hooks/resource-context.svelte.js";
   import {
     buildDayBuckets,
@@ -28,8 +32,10 @@
   import { plural } from "#lib/utils/plural.js";
 
   const params = requireDateParamsContext(14);
+  setRecordZone(reportTimeZone);
 
-  const resource = contextResource(() => getDataQualityReport(params.dateRangeInput), {
+  const readReport = documentAnswers().over("getDataQualityReport", getDataQualityReport);
+  const resource = contextResource(() => readReport(params.dateRangeInput), {
     errorTitle: "Error loading data quality report",
   });
 
@@ -87,6 +93,8 @@
       </div>
     </div>
 
+    <TimeZoneLine />
+
     <DataQualityHeadline {summary} />
 
     <!-- Daily overview: taller than a page at 28 days, so it may break between rows -->
@@ -95,10 +103,9 @@
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div>
             <CardTitle class="text-base">Daily overview</CardTitle>
-            <CardDescription
-              >Each row is one day. <span class="print:hidden">Select a day to expand it.</span
-              ></CardDescription
-            >
+            <CardDescription>
+              Each row is one day. <span class="print:hidden">Select a day to expand it.</span>
+            </CardDescription>
           </div>
           <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
             <ChartKey
@@ -108,7 +115,12 @@
                 { texture: "cluster-high", label: "High confidence" },
               ]}
             />
-            {#each [{ nocturnal: true, label: "Overnight hypo nadir" }, { nocturnal: false, label: "Daytime hypo nadir" }] as marker (marker.label)}
+            {#each
+              [
+                { nocturnal: true, label: "Overnight hypo nadir" },
+                { nocturnal: false, label: "Daytime hypo nadir" },
+              ] as marker (marker.label)
+            }
               <span class="flex items-center gap-1.5">
                 <svg viewBox="0 0 10 8" class="h-2.5 w-3" aria-hidden="true">
                   <HypoMarker x={5} y={7} nocturnal={marker.nocturnal} />
@@ -158,8 +170,9 @@
     <Card>
       <CardHeader class="pb-3">
         <CardTitle class="text-base">Flagged windows</CardTitle>
-        <CardDescription class="print:hidden">Select a row to expand its day above.</CardDescription
-        >
+        <CardDescription class="print:hidden">
+          Select a row to expand its day above.
+        </CardDescription>
       </CardHeader>
       <CardContent>
         <div class="overflow-x-auto print:overflow-visible">

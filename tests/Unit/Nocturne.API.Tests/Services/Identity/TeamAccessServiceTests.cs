@@ -171,7 +171,7 @@ public class TeamAccessServiceTests
         _roles.Setup(r => r.ValidateRoleGrantAsync(
                 SiteId, It.IsAny<IReadOnlyCollection<Guid>>(),
                 It.Is<IReadOnlyCollection<string>>(s => s.Contains(Scope.FullAccess)), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new RoleGrantValidation(false, code, "no"));
+            .ReturnsAsync(RoleGrantValidation.Refused(code, "no"));
 
         (await Service().ApproveAsync(Token, Session(), Grant(), default)).Refusal.Should().Be(refusal);
     }

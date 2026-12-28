@@ -31,7 +31,7 @@ public class LoopAnalysisLoopHealthBudgetTests(ITestOutputHelper output)
         var from = to - 90 * Day;
         var compareFrom = from - 90 * Day;
 
-        var cycles = new List<ApsLoopCycle>();
+        var cycles = new List<ApsSuggestedLoopCycle>();
         var temps = new List<TempBasal>();
         var doses = new List<InsulinDose>();
         var glucose = new List<SensorGlucose>();
@@ -41,7 +41,7 @@ public class LoopAnalysisLoopHealthBudgetTests(ITestOutputHelper output)
             var step = t / (5 * Minute);
             var rate = 0.4 + step % 7 * 0.2;
             var id = Guid.NewGuid();
-            cycles.Add(new ApsLoopCycle
+            cycles.Add(new ApsSuggestedLoopCycle
             {
                 Id = id,
                 Timestamp = at, AidAlgorithm = AidAlgorithm.Trio, Enacted = step % 50 != 0, EnactedRate = rate,

@@ -149,6 +149,9 @@ public record MigrationJobInfo
     /// a run in any other state.
     /// </summary>
     public bool HasUnimportedCollections { get; init; }
+
+    /// <summary>How many documents the run could not import, over all its collections.</summary>
+    public long DocumentsFailed { get; init; }
 }
 
 
@@ -208,8 +211,9 @@ public record CollectionProgress
     public long TotalDocuments { get; init; }
 
     /// <summary>
-    /// Documents Nocturne took in. Excludes <see cref="DocumentsSkippedUnsupported"/> and
-    /// <see cref="DocumentsSkippedDeleted"/>.
+    /// Documents Nocturne took in. Excludes <see cref="DocumentsSkippedUnsupported"/>,
+    /// <see cref="DocumentsSkippedEmptyDose"/>, <see cref="DocumentsSkippedUnreadDose"/>,
+    /// <see cref="DocumentsSkippedDeleted"/> and <see cref="DocumentsSkippedUndated"/>.
     /// </summary>
     public long DocumentsMigrated { get; init; }
 
@@ -221,6 +225,24 @@ public record CollectionProgress
     public long DocumentsSkippedUnsupported { get; init; }
 
     /// <summary>
+    /// Doses that name neither insulin nor carbohydrates and nothing else to store, so nothing was written for
+    /// them. A dose that names an insulin of zero is stored.
+    /// </summary>
+    public long DocumentsSkippedEmptyDose { get; init; }
+
+    /// <summary>
+    /// Treatments with nothing else to store than a dose that could not be read. Each is one of
+    /// <see cref="DosesNotTaken"/>.
+    /// </summary>
+    public long DocumentsSkippedUnreadDose { get; init; }
+
+    /// <summary>
+    /// Treatments that hold a dose Nocturne could not read (<see cref="Nocturne.Core.Models.Treatment.UnreadDoses"/>), whether or not
+    /// another part of them, such as the carbs of a meal, was stored.
+    /// </summary>
+    public long DosesNotTaken { get; init; }
+
+    /// <summary>
     /// Documents whose one record was not written because the user had deleted it. Only a collection
     /// whose documents each become a single record can say this; elsewhere see
     /// <see cref="RecordsSkippedDeleted"/>.
@@ -228,10 +250,18 @@ public record CollectionProgress
     public long DocumentsSkippedDeleted { get; init; }
 
     /// <summary>
+    /// Documents that carry no time of their own, so nothing was written for them: an import does not
+    /// date a record by when it arrived.
+    /// </summary>
+    public long DocumentsSkippedUndated { get; init; }
+
+    /// <summary>
     /// Documents that need no further work: migrated or skipped. What the collection's progress is
     /// measured by.
     /// </summary>
-    public long DocumentsProcessed => DocumentsMigrated + DocumentsSkippedUnsupported + DocumentsSkippedDeleted;
+    public long DocumentsProcessed =>
+        DocumentsMigrated + DocumentsSkippedUnsupported + DocumentsSkippedEmptyDose + DocumentsSkippedUnreadDose
+        + DocumentsSkippedDeleted + DocumentsSkippedUndated;
 
     /// <summary>
     /// <see cref="DocumentsProcessed"/> as a share of <see cref="TotalDocuments"/>; a finished
@@ -257,9 +287,10 @@ public record CollectionProgress
     public bool IsComplete { get; init; }
 
     /// <summary>
-    /// Why this collection stopped short, or <see langword="null"/> when it finished. A collection
-    /// can end complete and failed at the same time: <see cref="IsComplete"/> only means nothing
-    /// more will be attempted for it. The text of the failure is in the server log, not here.
+    /// Why this collection stopped short or lost documents that a new import can store, or
+    /// <see langword="null"/> when it did neither. A collection can end complete and failed at the
+    /// same time: <see cref="IsComplete"/> only means nothing more will be attempted for it. The
+    /// text of the failure is in the server log, not here.
     /// </summary>
     public MigrationFailureCause? FailureCause { get; init; }
 
@@ -326,7 +357,12 @@ public enum MigrationFailureCause
     /// </summary>
     PartialAccess,
 
-    /// <summary>A run stored a failure before it kept a cause.</summary>
+    /// <summary>
+    /// Whoever started the run is no longer a member, so it may adopt no access token in their name.
+    /// </summary>
+    StarterRemoved,
+
+    /// <summary>A run stored a failure, or lost a page of documents, before it kept a cause.</summary>
     Unknown,
 }
 

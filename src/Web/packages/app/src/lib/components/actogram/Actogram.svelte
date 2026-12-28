@@ -11,6 +11,7 @@
     HOURS_PER_ROW,
   } from "./actogram";
   import ActogramRow from "./ActogramRow.svelte";
+  import TimeZoneLine from "#lib/components/shared/TimeZoneLine.svelte";
   import { untrack } from "svelte";
   import { fly } from "svelte/transition";
   import { flip } from "svelte/animate";
@@ -18,6 +19,7 @@
   import ChevronUp from "@lucide/svelte/icons/chevron-up";
   import ChevronDown from "@lucide/svelte/icons/chevron-down";
   import { Button } from "#lib/components/ui/button/index.js";
+  import { afterNextPaint } from "#lib/utils/after-next-paint.js";
   import { bgRange } from "#lib/utils/formatting.js";
   import { PrintMode } from "#lib/components/charts/print/print-mode.svelte.js";
   import ChartKey, { type ChartKeyItem } from "#lib/components/charts/print/ChartKey.svelte";
@@ -78,6 +80,16 @@
   const visibleDataRows = $derived(dataRows.slice(...shownRange));
   const visibleBgRows = $derived(bgRows.slice(...shownRange));
 
+  // Each row is a chart of its own with hundreds of dots. All at once they hold back every figure
+  // of the page.
+  const ROWS_PER_FRAME = 2;
+  let drawnRows = $state(ROWS_PER_FRAME);
+  const rowCount = $derived(visibleDataRows.length);
+  $effect(() => {
+    if (drawnRows >= rowCount) return;
+    return afterNextPaint(() => (drawnRows += ROWS_PER_FRAME));
+  });
+
   // X-axis hour labels at 6-hour intervals across 48h double-plot.
   // Labels show hours mod 24, so both 0h and 24h display as "0h" (midnight).
   const hourLabels = [0, 6, 12, 18, 24, 30, 36, 42, 48];
@@ -123,6 +135,7 @@
   <ChartSummary
     text={`Actogram with one row for each of ${days.length} days. Each row covers 48 hours, so a day shows twice.`}
   />
+  <TimeZoneLine />
   <!-- X-axis labels (top) -->
   <div class="flex">
     <div class="w-14 @md/actogram:w-20 shrink-0 flex items-center justify-center">
@@ -182,16 +195,18 @@
       </div>
       <!-- Chart row -->
       <div class="flex-1 h-full border-b border-border/30">
-        <ActogramRow
-          day={dataRow.day}
-          data={dataRow.data}
-          bgData={visibleBgRows[i]?.bgData ?? []}
-          {thresholds}
-          {glucoseMax}
-          height={rowHeight}
-          {row}
-          {tooltipValue}
-        />
+        {#if print.active || i < drawnRows}
+          <ActogramRow
+            day={dataRow.day}
+            data={dataRow.data}
+            bgData={visibleBgRows[i]?.bgData ?? []}
+            {thresholds}
+            {glucoseMax}
+            height={rowHeight}
+            {row}
+            {tooltipValue}
+          />
+        {/if}
       </div>
     </div>
   {/each}

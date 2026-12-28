@@ -1,7 +1,10 @@
 using System.Net;
 using System.Text;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using FluentAssertions;
+using Microsoft.Extensions.DependencyInjection;
+using Nocturne.API.Services.Legacy.Socket;
 using Nocturne.API.Tests.Integration.Infrastructure;
 using Nocturne.Core.Models;
 using Xunit;
@@ -65,6 +68,62 @@ public class ProfileUnknownFieldsIntegrationTests : ApiIntegrationTestBase
                 $"{key} is served as uploaded, not as {served[key]?.ToJsonString()} ({path})");
             served[key]!.GetValueKind().Should().Be(value!.GetValueKind(), $"{key} keeps its JSON type ({path})");
         }
+    }
+
+    /// <summary>AAPS reads <c>created_at</c> before <c>date</c>, and takes a later one for a newer profile to import.</summary>
+    [Theory]
+    [InlineData("v1", """ "created_at": "{0}" """)]
+    [InlineData("v3", """ "date": {1}, "created_at": "{0}" """)]
+    [InlineData("v3", """ "date": {1} """)]
+    public async Task ACreatedAt_IsServedAsUploaded_AndStaysAfterAPatch(string version, string times)
+    {
+        var client = CreateAuthenticatedClient();
+        var at = DateTimeOffset.UtcNow.AddMinutes(-5);
+        var createdAt = IsoTimestamp.Format(at);
+        var sent = times.Replace("{0}", createdAt).Replace("{1}", at.ToUnixTimeMilliseconds().ToString());
+        const string id = "5f8d0c1e8a7b4c3d9e5f7207";
+        (await client.PostAsync($"/api/{version}/profile", Json(Profile(id, $"\"app\": \"AAPS\", {sent}")))).IsSuccessStatusCode.Should().BeTrue();
+
+        async Task ServesItAsync()
+        {
+            JsonNode.Parse(await client.GetStringAsync($"/api/v3/profile/{id}"))!["result"]!["created_at"]!.GetValue<string>().Should().Be(createdAt);
+            JsonNode.Parse(await client.GetStringAsync("/api/v1/profile/current"))!["created_at"]!.GetValue<string>().Should().Be(createdAt);
+        }
+
+        await ServesItAsync();
+        (await client.PatchAsync($"/api/v3/profile/{id}", Json("""{"units":"mmol"}"""))).StatusCode.Should().Be(HttpStatusCode.OK);
+        await ServesItAsync();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AProfileSentAgainWithoutACreatedAt_IsUnchanged_AndServesTheTimeItCame(bool bySocket)
+    {
+        var client = CreateAuthenticatedClient();
+        const string id = "5f8d0c1e8a7b4c3d9e5f7208";
+        async Task<(string CreatedAt, long Modified)> UploadAsync()
+        {
+            if (bySocket)
+            {
+                var answer = await WithTenantScopeAsync(services => services.GetRequiredService<LegacySocketWriteService>().HandleAsync(
+                    LegacySocketEvent.DbAdd,
+                    JsonDocument.Parse($$"""{"collection":"profile","data":{{Profile(id)}}}""").RootElement,
+                    authorized: true, new LegacySocketPermissions(Read: true, Write: true, WriteTreatment: true), CancellationToken.None));
+                answer.AsArray().Should().ContainSingle().Which!["created_at"].Should().NotBeNull("upstream answers the document with its time");
+            }
+            else
+                (await client.PostAsync("/api/v1/profile", Json(Profile(id)))).StatusCode.Should().Be(HttpStatusCode.OK);
+
+            var served = JsonNode.Parse(await client.GetStringAsync($"/api/v3/profile/{id}"))!["result"]!;
+            return (served["created_at"]!.GetValue<string>(), served["srvModified"]!.GetValue<long>());
+        }
+
+        var first = await UploadAsync();
+        var second = await UploadAsync();
+
+        second.Should().Be(first);
+        DateTimeOffset.Parse(first.CreatedAt).Should().BeCloseTo(DateTimeOffset.UtcNow, TimeSpan.FromMinutes(1));
     }
 
     [Fact]

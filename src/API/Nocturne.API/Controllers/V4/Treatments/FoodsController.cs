@@ -144,15 +144,11 @@ public class FoodsController : ControllerBase, IWriteScopedController
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<Food>> CreateFood([FromBody] Food food, CancellationToken ct = default)
     {
-        try
-        {
-            var created = await _foodService.CreateNativeFoodAsync(food, ct);
-            return StatusCode(StatusCodes.Status201Created, created);
-        }
-        catch (FoodNameRequiredException ex)
-        {
-            return NameRequired(ex);
-        }
+        if (await RejectNullQuickPickItemAsync(food, ct) is { } rejected)
+            return rejected;
+
+        var created = await _foodService.CreateNativeFoodAsync(food, ct);
+        return StatusCode(StatusCodes.Status201Created, created);
     }
 
     /// <summary>
@@ -167,19 +163,19 @@ public class FoodsController : ControllerBase, IWriteScopedController
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<Food>> UpdateFood(string foodId, [FromBody] Food food, CancellationToken ct = default)
     {
-        try
-        {
-            var updated = await _foodService.UpdateFoodAsync(foodId, food, FoodWriteMode.Native, ct);
-            return updated is null ? NotFound() : Ok(updated);
-        }
-        catch (FoodNameRequiredException ex)
-        {
-            return NameRequired(ex);
-        }
+        if (await RejectNullQuickPickItemAsync(food, ct) is { } rejected)
+            return rejected;
+
+        var updated = await _foodService.UpdateFoodAsync(foodId, food, FoodWriteMode.Native, ct);
+        return updated is null ? NotFound() : Ok(updated);
     }
 
-    private ActionResult NameRequired(FoodNameRequiredException ex) =>
-        this.BadRequestProblem(ex.Message);
+    /// <summary>
+    /// Checked here and not in <see cref="Validators.V4.FoodValidator"/>: the v1 food update binds the same type,
+    /// and it stores a null item as sent.
+    /// </summary>
+    private async Task<ObjectResult?> RejectNullQuickPickItemAsync(Food food, CancellationToken ct) =>
+        food.Foods is { } items ? await this.ValidateEachAsync(items, "Quick pick item", ct) : null;
 
     #endregion
 
@@ -332,7 +328,6 @@ public class FoodsController : ControllerBase, IWriteScopedController
     /// <param name="attributionMode">How to handle existing attributions: "clear" (default) sets them to Other, "remove" deletes them.</param>
     [HttpDelete("{foodId}")]
     [RequireDeclaredWriteScope]
-    [RemoteCommand(Invalidates = ["GetFavorites", "GetRecentFoods"])]
     [Authorize]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]

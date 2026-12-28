@@ -1,8 +1,8 @@
-using System.Globalization;
 using System.Text.Json;
 using FluentAssertions;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Serializers;
+using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 
 namespace Nocturne.Core.Models.Tests.Serializers;
@@ -116,6 +116,40 @@ public class FlexibleDeserializationTests
     // Number converters — AAPS writes fractional values into integer wire fields,
     // and one unrepresentable value must never fail the payload around it
     // ========================================================================
+
+    [Theory]
+    [InlineData("\"0,8\"", true)]
+    [InlineData("\"NaN\"", true)]
+    [InlineData("1e999", true)]
+    [InlineData("true", true)]
+    [InlineData("{\"a\":1}", true)]
+    [InlineData("[1]", true)]
+    [InlineData("null", false)]
+    [InlineData("\" \"", false)]
+    [InlineData("\"0.8\"", false)]
+    [InlineData("0", false)]
+    public void ARateOrDurationThatIsThereAndIsNotANumber_IsMarkedUnread(string value, bool unread)
+    {
+        var treatment = JsonSerializer.Deserialize<Treatment>($$"""{"rate":{{value}},"duration":{{value}},"notes":"after"}""")!;
+
+        (treatment.RateIsUnread, treatment.DurationIsUnread).Should().Be((unread, unread));
+        (double.IsNaN(treatment.Rate ?? 0), double.IsNaN(treatment.Duration ?? 0)).Should().Be((false, false));
+        treatment.Notes.Should().Be("after");
+    }
+
+    [Fact]
+    public void AnUnreadRateOrDuration_LeavesTheValueHeld_UntilANumberReplacesIt()
+    {
+        var treatment = new Treatment { Rate = 0.8, Duration = 30 };
+
+        treatment.Rate = double.NaN;
+        treatment.DurationOnWire = double.NaN;
+        (treatment.Rate, treatment.Duration, treatment.RateIsUnread, treatment.DurationIsUnread).Should().Be((0.8, 30d, true, true));
+
+        treatment.Rate = 1.2;
+        treatment.DurationOnWire = 45;
+        (treatment.Rate, treatment.Duration, treatment.RateIsUnread, treatment.DurationIsUnread).Should().Be((1.2, 45d, false, false));
+    }
 
     private static readonly JsonSerializerOptions NumberOptions = new()
     {
@@ -460,18 +494,10 @@ public class FlexibleDeserializationTests
     [Fact]
     public void NumberConverters_ParseStringsInvariantlyUnderACommaDecimalCulture()
     {
-        var original = CultureInfo.CurrentCulture;
-        CultureInfo.CurrentCulture = new CultureInfo("de-DE");
-        try
-        {
-            JsonSerializer.Deserialize<int?>("\"29.999999966\"", NumberOptions).Should().Be(30);
-            JsonSerializer.Deserialize<long?>("\"29.999999966\"", NumberOptions).Should().Be(30);
-            JsonSerializer.Deserialize<double?>("\"1.5\"", NumberOptions).Should().Be(1.5);
-            JsonSerializer.Deserialize<decimal?>("\"29.5\"", NumberOptions).Should().Be(29.5m);
-        }
-        finally
-        {
-            CultureInfo.CurrentCulture = original;
-        }
+        using var _ = new CultureScope("de-DE");
+        JsonSerializer.Deserialize<int?>("\"29.999999966\"", NumberOptions).Should().Be(30);
+        JsonSerializer.Deserialize<long?>("\"29.999999966\"", NumberOptions).Should().Be(30);
+        JsonSerializer.Deserialize<double?>("\"1.5\"", NumberOptions).Should().Be(1.5);
+        JsonSerializer.Deserialize<decimal?>("\"29.5\"", NumberOptions).Should().Be(29.5m);
     }
 }

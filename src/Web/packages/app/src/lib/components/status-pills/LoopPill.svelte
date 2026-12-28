@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { LoopFailureKind } from "@nocturne/api-client";
+  import { estimated } from "#lib/utils/shown-glucose.svelte.js";
   import StatusPill from "./StatusPill.svelte";
   import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
   import { bgLabel, relativeAge, time, bgText } from "#lib/utils/formatting.js";
@@ -40,23 +42,30 @@
         lead = "Temp basal canceled";
       } else if (enacted.rate != null) {
         lead = "Temp basal started";
-        // @wc-include
-        value = `${enacted.rate.toFixed(2)}U/h for ${enacted.duration} mins`;
+        if (enacted.duration != null) {
+          // @wc-include
+          value = `${enacted.rate.toFixed(2)}U/h for ${enacted.duration} mins`;
+        } else {
+          value = `${enacted.rate.toFixed(2)}U/h`;
+        }
       }
 
       items.push({ label: relativeAge(enacted.time), lead, value });
-      if (enacted.reason) items.push({ label: "Reason", value: enacted.reason });
       if (data.iob != null) items.push({ label: "IOB", value: `${data.iob.toFixed(2)}U` });
       if (data.cob != null) items.push({ label: "COB", value: `${Math.round(data.cob)}g` });
       if (data.eventualBG != null)
-        items.push({ label: "Eventual BG", value: bgText(data.eventualBG) });
+        items.push({ label: "Eventual BG", value: eventual(data.eventualBG) });
     }
 
     // Error information
-    if (data.status === LoopStatus.Error && data.failureReason) {
+    if (data.status === LoopStatus.Error) {
+      let value = data.failureReason;
+      if (!value && data.failure === LoopFailureKind.CommandNotReceived) {
+        value = "The pump did not receive the command";
+      }
       items.push({
         label: "Error",
-        value: data.failureReason,
+        value: value ?? "No reason available",
         tone: "destructive",
       });
     }
@@ -70,10 +79,6 @@
         // @wc-include
         // @wc-context: loop-status
         return "enacted";
-      case LoopStatus.Recommendation:
-        // @wc-include
-        // @wc-context: loop-status
-        return "suggested";
       case LoopStatus.Looping:
         // @wc-include
         // @wc-context: loop-status
@@ -94,8 +99,6 @@
     switch (data?.status) {
       case LoopStatus.Enacted:
         return "⌁";
-      case LoopStatus.Recommendation:
-        return "⏀";
       case LoopStatus.Looping:
         return "↻";
       case LoopStatus.Warning:
@@ -113,34 +116,36 @@
       : `${data?.loopName ?? "Loop"} · ${statusWord}`
   );
 
+  const eventual = (mgdl: number) => estimated(bgText(mgdl), data?.eventualIsEstimate);
+
   /** Build display value with time and eventual BG */
   const display = $derived.by(() => {
     if (!data?.lastLoopTime) return null;
 
     if (variant === "nightscout") {
       const age = relativeAge(data.lastLoopTime);
-      return data.eventualBG != null ? `${age} ↝ ${bgText(data.eventualBG)}` : age;
+      return data.eventualBG != null ? `${age} ↝ ${eventual(data.eventualBG)}` : age;
     }
 
     const at = time(data.lastLoopTime);
 
     if (data.eventualBG != null) {
-      return `${at} · eventual ${bgText(data.eventualBG)} ${bgLabel()}`;
+      return `${at} · eventual ${eventual(data.eventualBG)} ${bgLabel()}`;
     }
 
     return at;
   });
 
   const level = $derived<AlertLevel>(data?.level ?? "none");
-  const isStale = $derived(data?.isStale ?? !data?.lastLoopTime);
+  const isStale = $derived(!data?.lastLoopTime);
 </script>
 
 <StatusPill
   value={display ?? "---"}
   label={pillLabel}
-  labelIcon={variant === "nightscout" && data?.status === LoopStatus.Warning
-    ? TriangleAlert
-    : undefined}
+  labelIcon={
+    variant === "nightscout" && data?.status === LoopStatus.Warning ? TriangleAlert : undefined
+  }
   {info}
   {level}
   {isStale}

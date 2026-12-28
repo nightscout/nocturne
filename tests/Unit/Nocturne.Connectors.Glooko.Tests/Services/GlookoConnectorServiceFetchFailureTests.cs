@@ -50,7 +50,7 @@ public class GlookoConnectorServiceFetchFailureTests
         // The whole batch is fetched before anything publishes, so a publish rejection can never be
         // the failure that named the run.
         result.Message.Should().Be("Sync failed while fetching data");
-        result.Reason.Should().Be(ConnectorSyncReason.FetchFailed);
+        result.Reason.Should().Be(ConnectorSyncReason.SourceUnavailable);
         result.Errors
             .Where(error => error.StartsWith("Failed to fetch ", StringComparison.Ordinal))
             .Should().BeEquivalentTo(
@@ -72,6 +72,7 @@ public class GlookoConnectorServiceFetchFailureTests
             Request(SyncDataType.Glucose, SyncDataType.StateSpans),
             GlookoSyncHarness.Config(useV3Api: false), CancellationToken.None);
 
+        result.Reason.Should().Be(ConnectorSyncReason.AnswerUnreadable);
         result.Success.Should().BeFalse();
         result.Errors.Should().ContainSingle().Which.Should().Be("Failed to fetch Glucose");
         service.Published.Should().Contain(PublishKind.StateSpans);
@@ -113,13 +114,14 @@ public class GlookoConnectorServiceFetchFailureTests
 
         result.Success.Should().BeFalse();
         result.Errors.Should().ContainSingle().Which.Should().Be("Failed to fetch Profiles");
+        result.Reason.Should().Be(ConnectorSyncReason.SourceUnavailable);
         service.Published.Should().NotContain(PublishKind.Profiles);
         service.Published.Should().Contain(PublishKind.StateSpans);
     }
 
     /// <summary>
-    /// Histories carry the meals the V3 path draws carbs from; without them carbs silently fall back
-    /// to the coarser carbAll series. <see cref="SyncResult.Message"/> is what a reader with no
+    /// Histories carry the meals the V3 path draws carbs from.
+    /// <see cref="SyncResult.Message"/> is what a reader with no
     /// <see cref="SyncResult.Errors"/> is shown, so it must name the fetch and not a publish.
     /// </summary>
     [Fact]
@@ -134,7 +136,23 @@ public class GlookoConnectorServiceFetchFailureTests
         result.Success.Should().BeFalse();
         result.Errors.Should().ContainSingle().Which.Should().Be("Failed to fetch CarbIntake");
         result.Message.Should().Be("Sync failed while fetching data");
-        result.Reason.Should().Be(ConnectorSyncReason.FetchFailed);
+        result.Reason.Should().Be(ConnectorSyncReason.SourceUnavailable);
+    }
+
+    /// <summary>Glooko answers 422 where another source answers 429.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task SyncDataAsync_WhenGlookoLimitsTheRate_SaysSo(bool useV3Api)
+    {
+        var service = GlookoSyncHarness.Service(new GlookoEndpointHandler(
+            failingPaths: useV3Api ? [GlookoConstants.V3GraphDataPath] : [GlookoConstants.CgmReadingsPath],
+            failingStatus: System.Net.HttpStatusCode.UnprocessableEntity));
+
+        var result = await service.SyncDataAsync(
+            Request(SyncDataType.Glucose, SyncDataType.Boluses), GlookoSyncHarness.Config(useV3Api), CancellationToken.None);
+
+        result.Reason.Should().Be(ConnectorSyncReason.RateLimited);
     }
 
     /// <summary>
@@ -158,13 +176,18 @@ public class GlookoConnectorServiceFetchFailureTests
     /// The V2 foods endpoint only enriches V3 food entries with externalId and brand, so its failure
     /// is sticky rather than fatal: the entries still publish, and still count.
     /// </summary>
-    [Fact]
-    public async Task SyncDataAsync_WhenTheFoodMetadataFetchFails_ReportsFailureAndStillPublishesFood()
+    [Theory]
+    [InlineData(false, ConnectorSyncReason.SourceUnavailable)]
+    [InlineData(true, ConnectorSyncReason.AccessRefused)]
+    public async Task SyncDataAsync_WhenTheFoodMetadataFetchFails_ReportsFailureAndStillPublishesFood(
+        bool forbidden, ConnectorSyncReason reason)
     {
         var (publisher, metadata) = BuildFoodPublisher();
         var service = GlookoSyncHarness.Service(
             new GlookoEndpointHandler(
-                failingPaths: [GlookoConstants.FoodsPath], withHistoryMeals: true),
+                failingPaths: forbidden ? [] : [GlookoConstants.FoodsPath],
+                forbiddenPaths: forbidden ? [GlookoConstants.FoodsPath] : [],
+                withHistoryMeals: true),
             rejected: null, publisher);
 
         var result = await service.SyncDataAsync(
@@ -179,7 +202,23 @@ public class GlookoConnectorServiceFetchFailureTests
             "the entries must still reach the catalog, or the assertions below prove nothing");
         result.Success.Should().BeFalse();
         result.Errors.Should().ContainSingle().Which.Should().Be("Failed to fetch Food");
+        result.Reason.Should().Be(reason);
         result.ItemsSynced[SyncDataType.Food].Should().Be(1);
+    }
+
+    /// <summary>A sign-in on V2 can succeed without the code that names the patient in every request.</summary>
+    [Fact]
+    public async Task SyncDataAsync_WhenTheSessionNamesNoPatient_AsksForNothingAndFails()
+    {
+        var handler = new GlookoEndpointHandler();
+        var service = GlookoSyncHarness.Service(handler, tokenProvider: new StaticGlookoTokenProvider(withoutPatient: true));
+
+        var result = await service.SyncDataAsync(
+            Request(SyncDataType.Boluses), GlookoSyncHarness.Config(useV3Api: false), CancellationToken.None);
+
+        result.Success.Should().BeFalse();
+        result.Reason.Should().Be(ConnectorSyncReason.FetchFailed);
+        handler.WindowCount.Should().Be(0);
     }
 
     // ── Test infrastructure ─────────────────────────────────────────────
@@ -202,7 +241,7 @@ public class GlookoConnectorServiceFetchFailureTests
 
     private static (IConnectorPublisher Publisher, Mock<IMetadataPublisher> Metadata) BuildFoodPublisher()
     {
-        var metadata = new Mock<IMetadataPublisher>();
+        var metadata = GlookoSyncHarness.MetadataWithNoFoodLinks();
         metadata
             .Setup(m => m.PublishConnectorFoodEntriesAsync(
                 It.IsAny<IEnumerable<ConnectorFoodEntryImport>>(), It.IsAny<string>(),

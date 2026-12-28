@@ -8,6 +8,7 @@
   import { prefersReducedMotion } from "svelte/motion";
   import { replaceState } from "$app/navigation";
   import { page } from "$app/state";
+  import { DisclosureSummary } from "#lib/components/ui/disclosure/index.js";
   import Target from "@lucide/svelte/icons/target";
   import History from "@lucide/svelte/icons/history";
   import Plus from "@lucide/svelte/icons/plus";
@@ -93,7 +94,7 @@
     return [selectedGoal, ...followed.reverse()];
   });
   const stepReached = $derived(selectedGoal?.steps.some((step) => step.reachedAt) ?? false);
-  const fadeIn = $derived({ duration: prefersReducedMotion.current ? 0 : 180 });
+  const crossfade = $derived({ duration: prefersReducedMotion.current ? 0 : 180 });
 
   const canSet = $derived(response?.canSet ?? false);
   const canWrite = $derived(canSet || (response?.canPropose ?? false));
@@ -207,31 +208,39 @@
       <Tabs.Root value={selectedGoal.id} onValueChange={pick} activationMode="manual" class="gap-6">
         <GoalStrip goals={inForce} />
 
-        <Tabs.Content
-          value={selectedGoal.id}
-          class="grid gap-6 @5xl:grid-cols-[minmax(0,1fr)_20rem]"
-        >
+        <Tabs.Content value={selectedGoal.id} class="grid grid-cols-[minmax(0,1fr)]">
+          <!-- The old and the new goal share one grid cell, so one fades out while the other fades in. -->
           {#key selectedGoal.id}
-            <Card class="min-w-0" data-testid="goal-trajectory-card">
-              <div in:fade={fadeIn} class="contents">
+            <div
+              class="col-start-1 row-start-1 grid min-w-0 content-start gap-6 @5xl:grid-cols-[minmax(0,1fr)_20rem]"
+              in:fade={crossfade}
+              out:fade={crossfade}
+            >
+              <Card class="min-w-0" data-testid="goal-trajectory-card">
                 <CardHeader>
                   <CardTitle>
                     <h2 class="leading-snug text-balance">{measureName(selectedGoal)}</h2>
                   </CardTitle>
-                  <CardDescription>{trajectoryWindow(selectedGoal.days)}</CardDescription>
+                  <CardDescription class="col-start-1">
+                    {trajectoryWindow(selectedGoal.days)}
+                  </CardDescription>
                   {#if !unchecked}
-                    <CardAction>
+                    <CardAction
+                      class="col-start-1 row-span-1 row-start-3 justify-self-start @lg/card-header:col-start-2 @lg/card-header:row-span-2 @lg/card-header:row-start-1 @lg/card-header:justify-self-end"
+                    >
                       <ul
-                        class="flex flex-wrap justify-end gap-x-4 gap-y-1 text-xs text-muted-foreground"
+                        class="flex flex-wrap gap-x-4 @lg/card-header:justify-end gap-y-1 text-xs text-muted-foreground"
                         aria-label="Key"
                         data-testid="goal-trajectory-key"
                       >
                         <li class="flex items-center gap-1.5">
                           <span
                             class="h-0.5 w-4 rounded-full bg-(--line)"
-                            style:--line={selectedGoal.color
-                              ? `var(--${selectedGoal.color})`
-                              : "var(--muted-foreground)"}
+                            style:--line={
+                              selectedGoal.color
+                                ? `var(--${selectedGoal.color})`
+                                : "var(--muted-foreground)"
+                            }
                             aria-hidden="true"
                           ></span>
                           Measured
@@ -245,7 +254,9 @@
                         </li>
                         {#if stepReached}
                           <li class="flex items-center gap-1.5">
-                            <span class="size-2 rounded-full bg-foreground" aria-hidden="true"
+                            <span
+                              class="size-2 rounded-full bg-foreground"
+                              aria-hidden="true"
                             ></span>
                             Step reached
                           </li>
@@ -269,10 +280,8 @@
                     />
                   {/if}
                 </CardContent>
-              </div>
-            </Card>
-            <Card>
-              <div in:fade={fadeIn} class="contents">
+              </Card>
+              <Card>
                 <CardHeader>
                   <CardTitle><h2>Record</h2></CardTitle>
                 </CardHeader>
@@ -312,8 +321,8 @@
                     {/if}
                   </CardFooter>
                 {/if}
-              </div>
-            </Card>
+              </Card>
+            </div>
           {/key}
         </Tabs.Content>
       </Tabs.Root>
@@ -365,11 +374,7 @@
               {goalRule(goal)}. {declinedLine(goal, viewerId)}
             </p>
             <details class="pt-1">
-              <summary
-                class="w-fit cursor-pointer rounded-sm text-xs text-muted-foreground outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
-              >
-                Record
-              </summary>
+              <DisclosureSummary size="xs">Record</DisclosureSummary>
               <div class="pt-2"><GoalRecord goals={[goal]} {viewerId} /></div>
             </details>
           </li>

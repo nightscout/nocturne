@@ -35,13 +35,14 @@ public class SleepSessionSourceAppOperationsTests : IDisposable
     private SleepSessionRepository Repository(Guid tenant) => new(_db.CreateContext(tenant).AsFactory(), time: TimeProvider.System);
 
     private Guid AddSession(Guid tenant, string originalId, DateTime end, string source = "Google", string app = App,
-        DateTime? deletedAt = null, bool deletedByUser = false)
+        DateTime? deletedAt = null, bool deletedByUser = false, string? dataSource = null)
     {
         using var db = _db.CreateContext(tenant);
         var session = new SleepSessionEntity
         {
             Id = Guid.CreateVersion7(), TenantId = tenant, StartTime = end.AddHours(-8), EndTime = end,
             Source = source, SourceApp = app, OriginalId = originalId, DeletedAt = deletedAt,
+            DataSource = dataSource,
         };
         db.SleepSessions.Add(session);
         db.Entry(session).Property<bool>(NocturneDbContext.DeletedByUserProperty).CurrentValue = deletedByUser;
@@ -186,6 +187,48 @@ public class SleepSessionSourceAppOperationsTests : IDisposable
 
         released.Should().Be(1);
         Sessions(_tenant).Should().ContainSingle(s => s.Deleted).Which.Should().Be(("live", true, false));
+        Sessions(_otherTenant).Should().Contain(("other-tenant-tombstone", true, true));
+    }
+
+    private const string Connector = "nightscout-connector";
+
+    [Fact]
+    public async Task DescribeDataSourceAsync_CountsTheLiveSessionsTheConnectorStored()
+    {
+        AddNeighbours();
+        AddSession(_tenant, "older", From, dataSource: Connector);
+        AddSession(_tenant, "newer", To, dataSource: Connector);
+        AddSession(_tenant, "swept", To, deletedAt: From, dataSource: Connector);
+        AddSession(_tenant, "other-connector", To, dataSource: "nocturne-remote-connector");
+        AddSession(_otherTenant, "other-tenant-connector", To, dataSource: Connector);
+
+        var stats = await Repository(_tenant).DescribeDataSourceAsync(Connector, null, To.AddHours(-9));
+
+        stats.Should().Be(new SleepSessionStats(2, 1, To.AddHours(-8), From.AddHours(-8)));
+        (await Repository(_tenant).DescribeDataSourceAsync(Connector, To, To)).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task DeleteAndAllowReimportOfADataSource_TouchOnlyTheConnectorsSessions()
+    {
+        AddNeighbours();
+        AddSession(_tenant, "live", From, dataSource: Connector);
+        AddSession(_tenant, "other-tombstone", From, deletedAt: From, deletedByUser: true);
+        AddSession(_otherTenant, "other-tenant-connector", From, dataSource: Connector);
+        AddSession(_otherTenant, "other-tenant-tombstone", From, deletedAt: From, deletedByUser: true, dataSource: Connector);
+        var owner = new TestAuditActor { SubjectId = Guid.CreateVersion7() };
+        var scope = $"data_source={Connector}";
+
+        (await Repository(_tenant).DeleteDataSourceAsync(Connector, owner, scope)).Should().Be(1);
+
+        Sessions(_tenant).Where(s => s.Deleted).Should().BeEquivalentTo(
+            [("live", true, true), ("other-tombstone", true, true)]);
+        Sessions(_otherTenant).Should().Contain(("other-tenant-connector", false, false));
+
+        (await Repository(_tenant).AllowDataSourceReimportAsync(Connector, owner, scope)).Should().Be(1);
+
+        Sessions(_tenant).Where(s => s.Deleted).Should().BeEquivalentTo(
+            [("live", true, false), ("other-tombstone", true, true)]);
         Sessions(_otherTenant).Should().Contain(("other-tenant-tombstone", true, true));
     }
 }

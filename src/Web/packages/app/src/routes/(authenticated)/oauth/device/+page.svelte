@@ -67,7 +67,7 @@
 </svelte:head>
 
 <div class="flex min-h-screen items-center justify-center bg-background p-4">
-  <Card.Root class="w-full max-w-md">
+  <Card.Root class="w-full max-w-md" data-testid="device-code-card">
     {#if approved}
       <!-- State 3: Success -->
       <Card.Header class="space-y-1 text-center">

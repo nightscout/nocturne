@@ -183,14 +183,11 @@ public class V4WriteScopeGatingTests
             ["PlatformPolicyController"] = V4ScopeGuardExemptions.PlatformAdminRole,
             ["PeerAdminController"] = V4ScopeGuardExemptions.PlatformAdminRole,
             ["RelayAdminController"] = V4ScopeGuardExemptions.PlatformAdminRole,
+            ["UsageReportAdminController"] = V4ScopeGuardExemptions.PlatformAdminRole,
             ["TenantNotificationsController"] = V4ScopeGuardExemptions.PlatformAdminRole,
 
             ["DeduplicationController"] = NotDataCategory.SuperuserAttribute,
             ["MigrationController"] = NotDataCategory.SuperuserAttribute,
-
-            // CompatibilityController repeats [RequireSuperuser] per action rather than carrying it on
-            // the class.
-            ["CompatibilityController"] = NotDataCategory.SuperuserAttribute,
             ["RejectedUploadsController"] = NotDataCategory.TenantSettingsScope,
 
             ["DevAdminController"] = NotDataCategory.DevelopmentOnly,
@@ -223,7 +220,6 @@ public class V4WriteScopeGatingTests
             // for the whole tenant, applied to every member's analysis.
             ["ExerciseAdjustmentsController"] = NotDataCategory.TenantSettingsScope,
             ["WebhookSettingsController"] = NotDataCategory.TenantSettingsScope,
-            ["AppBuildsController"] = NotDataCategory.TenantSettingsScope,
 
             ["CareLinkConnectController"] = NotDataCategory.ConnectorHandlerGuard,
 
@@ -245,7 +241,6 @@ public class V4WriteScopeGatingTests
             ["CoachMarkController"] = NotDataCategory.PresentationState,
             ["UserPreferencesController"] = NotDataCategory.PresentationState,
 
-            ["AnalyticsController"] = NotDataCategory.TenantOperationalConfig,
             ["AuditController"] = NotDataCategory.TenantOperationalConfig,
             ["TenantSettingsController"] = NotDataCategory.TenantOperationalConfig,
 
@@ -273,10 +268,6 @@ public class V4WriteScopeGatingTests
     private static readonly IReadOnlyDictionary<string, string> GateExemptWriteActions =
         new Dictionary<string, string>(StringComparer.Ordinal)
         {
-            // The rest of DiscrepancyController is [RequireSuperuser]; the ingest route is deliberately
-            // [AllowAnonymous], so there is no credential whose scopes could be checked.
-            ["DiscrepancyController.IngestDiscrepancy"] = NotDataCategory.AnonymousByDeclaration,
-
             // The caller's own notification bookkeeping: MarkAsRead / MarkAllAsRead set read_at,
             // DismissNotification sets the archive flags. Each is confined to a row whose UserId is
             // the caller's subject (InAppNotificationService checks it, and the mark-all repository
@@ -498,6 +489,7 @@ public class V4WriteScopeGatingTests
             // connectors: a connector's configuration and secrets. ConnectorConfigurationScopeTests
             // pins who keeps it.
             ["ConfigurationController"] = Scope.ConnectorsReadWrite,
+            ["ConnectorStatusController"] = Scope.ConnectorsReadWrite,
             ["OuraController"] = Scope.TenantSettings,
 
             // treatments: state_spans is the decomposed form of the legacy treatment events
@@ -591,6 +583,8 @@ public class V4WriteScopeGatingTests
             ["PatientRecordController.UpdateDevice"] = Scope.DevicesReadWrite,
             ["PatientRecordController.DeleteDevice"] = Scope.DevicesReadWrite,
             ["PatientRecordController.ReorderDevices"] = Scope.DevicesReadWrite,
+            ["PatientRecordController.SetPrimaryCgm"] = Scope.DevicesReadWrite,
+            ["PatientRecordController.ClearPrimaryCgm"] = Scope.DevicesReadWrite,
 
             // Accepting a match writes a treatment_foods row keyed by the carb intake — a COB input,
             // the same table NutritionController gates on treatments.readwrite. Dismissing writes

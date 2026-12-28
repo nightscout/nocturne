@@ -13,6 +13,12 @@ namespace Nocturne.Infrastructure.Data.Security;
 /// is fully classified, so the C# category map (<c>ShareDataCategories</c>) and the live
 /// database policies cannot drift.
 /// </summary>
+/// <remarks>
+/// The policy narrows what <c>tenant_isolation</c> admits. It restricts a reader only on a setting that says so: a
+/// connection that sets none, as one of a build from before the policy, reads as an owner rather than as no one, so a
+/// rollback locks nobody out. <see cref="Interceptors.TenantConnectionInterceptor"/> writes the settings;
+/// <see cref="Nocturne.Core.Contracts.Multitenancy.ICategoryReadContext"/> says what each means and when it is known.
+/// </remarks>
 public static class ShareRlsPolicy
 {
     private static readonly string ClampInterval = $"interval '{HistoryClamp.WindowHours} hours'";
@@ -49,7 +55,8 @@ public static class ShareRlsPolicy
     /// history-clamped connection sees only rows from the last 24 hours. A share is clamped unless <c>app.share_full_history</c> is
     /// 'true' (fail-closed); any other connection is clamped only when <c>app.history_clamped</c>
     /// is 'true' (fail-open, so a connection that never sets it reads full history). The policy is
-    /// FOR SELECT only, so writes (background ingest) are unaffected.
+    /// FOR SELECT, which PostgreSQL also tests on the rows some writes give back: see
+    /// <see cref="Extensions.HistoryClampLiftExtensions"/>.
     /// </summary>
     /// <param name="table">The snake_case table name.</param>
     /// <param name="governingScope">The OAuth read scope that unlocks the table for a share,
@@ -138,14 +145,13 @@ public static class ShareRlsPolicy
             throw new ArgumentException("A parent clamp column needs a parent.", nameof(parent));
         }
 
-        var usingExpr = "current_setting('app.is_share', true) IS DISTINCT FROM 'true'";
-        if (shareScope is not null)
-        {
-            var granted = $"'{shareScope}' = ANY(string_to_array(current_setting('app.visible_categories', true), ','))";
-            if (sharedRows is not null)
-                granted = $"(\"{sharedRows.Column}\" = '{sharedRows.Category}' AND {granted})";
-            usingExpr = $"({usingExpr} OR {granted})";
-        }
+        const string notShare = "current_setting('app.is_share', true) IS DISTINCT FROM 'true'";
+        var granted = $"'{shareScope}' = ANY(string_to_array(current_setting('app.visible_categories', true), ','))";
+        var usingExpr = shareScope is null
+            ? OncePerQuery(notShare)
+            : sharedRows is null
+                ? OncePerQuery($"{notShare} OR {granted}")
+                : $"({OncePerQuery(notShare)} OR (\"{sharedRows.Column}\" = '{sharedRows.Category}' AND {OncePerQuery(granted)}))";
 
         var windowStart = recencyIsUnixMillis
             ? $"(extract(epoch from now() - {ClampInterval}) * 1000)::bigint"
@@ -165,15 +171,15 @@ public static class ShareRlsPolicy
 
         // IS [NOT] DISTINCT FROM keeps the clamp test non-null when a GUC is unset, so an
         // unset app.history_clamped leaves a non-share unclamped instead of hiding the row.
-        const string clamped =
-            "(current_setting('app.is_share', true) IS NOT DISTINCT FROM 'true'" +
+        var unclamped = OncePerQuery(
+            "NOT ((current_setting('app.is_share', true) IS NOT DISTINCT FROM 'true'" +
             " AND current_setting('app.share_full_history', true) IS DISTINCT FROM 'true')" +
-            " OR current_setting('app.history_clamped', true) IS NOT DISTINCT FROM 'true'";
+            " OR current_setting('app.history_clamped', true) IS NOT DISTINCT FROM 'true')");
 
         if (recent is not null)
         {
             // "timestamp" is quoted: it is a type keyword in PostgreSQL.
-            usingExpr += $" AND ({recent} OR NOT ({clamped}))";
+            usingExpr += $" AND ({unclamped} OR {recent})";
         }
         else if (parent is not null)
         {
@@ -183,7 +189,7 @@ public static class ShareRlsPolicy
             var parentShown = parentRecencyColumn is not null
                 ? $"p.\"{parentRecencyColumn}\" >= now() - {ClampInterval}"
                 : $"(p.\"{parentSpanEndColumn}\" IS NULL OR p.\"{parentSpanEndColumn}\" >= now() - {ClampInterval})";
-            usingExpr += $" AND (NOT ({clamped}) OR EXISTS (SELECT 1 FROM {parent.Table} p" +
+            usingExpr += $" AND ({unclamped} OR EXISTS (SELECT 1 FROM {parent.Table} p" +
                 $" WHERE p.tenant_id = {table}.tenant_id AND p.id = {table}.\"{parent.ForeignKeyColumn}\" AND {parentShown}))";
         }
 
@@ -194,6 +200,18 @@ public static class ShareRlsPolicy
             CREATE POLICY {PolicyName} ON {table} AS RESTRICTIVE FOR SELECT USING ({usingExpr});
             """;
     }
+
+    /// <summary>
+    /// Wraps a test of the connection's settings in a sub-select that reads no column, which PostgreSQL
+    /// evaluates once per query; written bare in a policy, it is evaluated again for every row read, which
+    /// made a year of sensor glucose four to six times slower. <c>tenant_isolation</c> stays bare: beside the
+    /// <c>tenant_id</c> filter every EF tenant query carries, PostgreSQL tests its setting once.
+    /// <c>CASE … IS NOT NULL</c> rather than the bare sub-select because the planner guesses that an
+    /// unknown boolean halves the rows and that an <c>IS NOT NULL</c> keeps nearly all of them, which is
+    /// right for every reader but a share or a clamped member. A null test reads as false, as in a policy.
+    /// </summary>
+    private static string OncePerQuery(string settingsTest) =>
+        $"(SELECT CASE WHEN {settingsTest} THEN true END) IS NOT NULL";
 
     /// <summary>
     /// The comment the reconciler leaves on a policy it made: a hash of the DDL that made it and a

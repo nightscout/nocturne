@@ -76,19 +76,21 @@
       )
     )
   );
+
+  function changeTitle(info: ScheduleChangeInfo): string {
+    const count = plural(info.changeCount ?? 0, [
+      "# change during this period",
+      "# changes during this period",
+    ]);
+    return info.lastChangedAt
+      ? `Changed ${formatNumericDate(new Date(info.lastChangedAt))} (${count})`
+      : `Changed on an unknown date (${count})`;
+  }
 </script>
 
 {#snippet changeIndicator(info: ScheduleChangeInfo | undefined)}
   {#if info?.changedDuringPeriod}
-    <span
-      class="inline-flex items-center text-muted-foreground ml-1"
-      title="Changed {info.lastChangedAt
-        ? formatNumericDate(new Date(info.lastChangedAt))
-        : 'during period'} ({plural(info.changeCount ?? 0, [
-        '# change during this period',
-        '# changes during this period',
-      ])})"
-    >
+    <span class="inline-flex items-center text-muted-foreground ml-1" title={changeTitle(info)}>
       <History class="w-3 h-3" />
     </span>
   {/if}
@@ -96,14 +98,19 @@
 
 {#if sections.length > 0}
   <div class="@container space-y-2 text-xs">
-    {#each sections as { profile, targetSegments, carbSegments, sensitivitySegments } (profile.profileName)}
+    {#each
+      sections as {
+        profile,
+        targetSegments,
+        carbSegments,
+        sensitivitySegments,
+      } (profile.profileName)
+    }
       <ActiveProfileHeading {profile} multiple={profiles.length > 1} />
 
       {#if targetSegments.length > 0}
         <div class="flex flex-wrap items-center gap-x-2 gap-y-1 @md:flex-nowrap">
-          <span class="shrink-0 text-muted-foreground font-medium @md:w-28">
-            Correction range
-          </span>
+          <span class="shrink-0 text-muted-foreground font-medium @md:w-28">Correction range</span>
           <div
             class="order-last flex h-8 w-full basis-full rounded overflow-hidden border border-border @md:order-none @md:w-auto @md:flex-1 @md:basis-auto"
           >
@@ -132,7 +139,7 @@
 
       {#if carbSegments.length > 0}
         <div class="flex flex-wrap items-center gap-x-2 gap-y-1 @md:flex-nowrap">
-          <span class="shrink-0 text-muted-foreground font-medium @md:w-28"> Carb ratio </span>
+          <span class="shrink-0 text-muted-foreground font-medium @md:w-28">Carb ratio</span>
           <div
             class="order-last flex h-8 w-full basis-full rounded overflow-hidden border border-border @md:order-none @md:w-auto @md:flex-1 @md:basis-auto"
           >
@@ -161,9 +168,7 @@
 
       {#if sensitivitySegments.length > 0}
         <div class="flex flex-wrap items-center gap-x-2 gap-y-1 @md:flex-nowrap">
-          <span class="shrink-0 text-muted-foreground font-medium @md:w-28">
-            Correction factor
-          </span>
+          <span class="shrink-0 text-muted-foreground font-medium @md:w-28">Correction factor</span>
           <div
             class="order-last flex h-8 w-full basis-full rounded overflow-hidden border border-border @md:order-none @md:w-auto @md:flex-1 @md:basis-auto"
           >

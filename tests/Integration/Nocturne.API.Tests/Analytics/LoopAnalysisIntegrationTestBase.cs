@@ -6,6 +6,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Nocturne.API.Tests.Integration.Infrastructure;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.Authorization;
+using Nocturne.Tests.Shared.Infrastructure;
 using Npgsql;
 using Xunit.Abstractions;
 
@@ -55,7 +56,10 @@ public abstract class LoopAnalysisIntegrationTestBase(ApiIntegrationTestFixture 
             {
                 ["Default"] = new
                 {
-                    dia = 4, carbs_hr = 20, timezone, units = "mg/dl",
+                    dia = 4,
+                    carbs_hr = 20,
+                    timezone,
+                    units = "mg/dl",
                     basal = Values(1.0),
                     carbratio = Values(10),
                     sens = Values(50),
@@ -68,20 +72,43 @@ public abstract class LoopAnalysisIntegrationTestBase(ApiIntegrationTestFixture 
         response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
     }
 
-    protected async Task<HttpClient> CreateShareClientAsync()
+    /// <summary>A visitor of a new share link of <paramref name="scopes"/>: glucose, treatments and reports when none are given.</summary>
+    protected async Task<HttpClient> CreateShareClientAsync(bool fullHistory = true, params string[] scopes)
     {
         using var owner = AuthTestHelpers.CreateBearerClient(
             Fixture, await AuthTestHelpers.IssueSessionTokenAsync(Fixture, Fixture.OwnerSubjectId));
         var link = await (await owner.PostAsync("/api/v4/share/rotate", null))
             .EnsureSuccessStatusCode().Content.ReadFromJsonAsync<JsonElement>();
-        (await owner.PutAsJsonAsync("/api/v4/share/scopes", new { scopes = new[] { Scope.GlucoseRead, Scope.TreatmentsRead, Scope.ReportsRead } }))
+        (await owner.PutAsJsonAsync("/api/v4/share/scopes", new { scopes = scopes.Length > 0 ? scopes : [Scope.GlucoseRead, Scope.TreatmentsRead, Scope.ReportsRead] }))
             .EnsureSuccessStatusCode();
-        (await owner.PutAsJsonAsync("/api/v4/share/full-history", new { fullHistory = true }))
+        (await owner.PutAsJsonAsync("/api/v4/share/full-history", new { fullHistory }))
             .EnsureSuccessStatusCode();
 
         var client = Fixture.CreateApexClient();
         client.DefaultRequestHeaders.Host = new Uri(link.GetProperty("url").GetString()!).Authority;
         return client;
+    }
+
+    /// <summary>A guest who has opened a new guest link of <paramref name="scopes"/>.</summary>
+    protected async Task<HttpClient> CreateGuestClientAsync(bool fullHistory, params string[] scopes)
+    {
+        using var owner = AuthTestHelpers.CreateBearerClient(
+            Fixture, await AuthTestHelpers.IssueSessionTokenAsync(Fixture, Fixture.OwnerSubjectId));
+        var link = await (await owner.PostAsJsonAsync("/api/v4/guest-links", new { label = "Analytics guest", scopes }))
+            .EnsureSuccessStatusCode().Content.ReadFromJsonAsync<JsonElement>();
+        if (!fullHistory)
+        {
+            await using var conn = await OpenPostgresAsync();
+            await conn.PinTenantAsync(Fixture.TenantId);
+            await conn.ExecuteAsync(
+                "UPDATE oauth_grants SET limit_to_24_hours = true WHERE id = @id",
+                ("id", link.GetProperty("info").GetProperty("id").GetGuid()));
+        }
+
+        var guest = Fixture.CreateHttpClient(new HttpClientHandler { UseCookies = true });
+        (await guest.PostAsJsonAsync("/api/v4/guest-links/activate", new { code = link.GetProperty("code").GetString() }))
+            .EnsureSuccessStatusCode();
+        return guest;
     }
 
     protected async Task<HttpClient> CreateTokenClientAsync(params string[] scopes)

@@ -65,11 +65,7 @@ describe("isClockReadingStale", () => {
 });
 
 describe("readingAgeLabel", () => {
-  it("reads 'now' under a minute", () => {
-    expect(readingAgeLabel(lastUpdated, lastUpdated + 30_000)).toBe("now");
-  });
-
-  it("reads whole minutes above a minute", () => {
+  it("reads whole minutes", () => {
     expect(readingAgeLabel(lastUpdated, lastUpdated + MIN)).toBe("1m");
     expect(readingAgeLabel(lastUpdated, lastUpdated + 125 * MIN)).toBe("125m");
   });

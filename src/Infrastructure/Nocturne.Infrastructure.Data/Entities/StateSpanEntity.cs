@@ -1,6 +1,8 @@
 using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
 using Nocturne.Core.Constants;
+using Nocturne.Core.Models;
+using Nocturne.Core.Models.V4;
 
 namespace Nocturne.Infrastructure.Data.Entities;
 
@@ -9,8 +11,20 @@ namespace Nocturne.Infrastructure.Data.Entities;
 /// Maps to Nocturne.Core.Models.StateSpan
 /// </summary>
 [Table("state_spans")]
-public class StateSpanEntity : ILegacyIdentified, IAuditable, IEntityTimestamped, ISystemTimestamped, IDuplicateFlagged, IWriterStamped, IWriteBackTracked, IUpstreamFingerprinted
+public class StateSpanEntity : ILegacyIdentified, IAuditable, IEntityTimestamped, ISystemTimestamped, IDuplicateFlagged, IWriterStamped, IWriteBackSent, IUpstreamFingerprinted, IWireHashedKey, IPersonEditedEntity, IPartlyMarkedEdits
 {
+    /// <inheritdoc />
+    [AuditIgnored]
+    [ConcurrencyCheck]
+    [Column("edited_fields")]
+    public string[]? EditedFields { get; set; }
+
+    /// <inheritdoc />
+    [AuditIgnored]
+    [Column("legacy_id_hash")]
+    [MaxLength(MongoObjectId.Length)]
+    public string? LegacyIdHash { get; set; }
+
     /// <inheritdoc />
     [AuditIgnored]
     [Column("upstream_fingerprint")]
@@ -27,6 +41,11 @@ public class StateSpanEntity : ILegacyIdentified, IAuditable, IEntityTimestamped
     [AuditIgnored]
     [Column("written_live")]
     public bool WrittenLive { get; set; }
+
+    /// <inheritdoc />
+    [AuditIgnored]
+    [Column("write_back_sent_fingerprint")]
+    public string? WriteBackSentFingerprint { get; set; }
 
     /// <summary>
     /// Identifier of the tenant this state span belongs to
@@ -96,6 +115,15 @@ public class StateSpanEntity : ILegacyIdentified, IAuditable, IEntityTimestamped
     /// </summary>
     [Column("superseded_by_id")]
     public Guid? SupersededById { get; set; }
+
+    /// <summary>
+    /// Whether the 24 hour history clamp shows the span only because a history-limited writer moved or removed the
+    /// span that had ended it before the window, or opened it from a record the clamp hides
+    /// (<see cref="Extensions.WithheldSpanSources"/>).
+    /// </summary>
+    [AuditIgnored]
+    [Column("reopened_into_window")]
+    public bool ReopenedIntoWindow { get; set; }
 
     /// <summary>
     /// Soft-delete timestamp. When non-null the record is treated as deleted

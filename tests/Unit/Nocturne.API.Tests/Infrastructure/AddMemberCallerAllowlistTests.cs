@@ -1,3 +1,5 @@
+using Nocturne.Core.Contracts.Multitenancy;
+
 namespace Nocturne.API.Tests.Infrastructure;
 
 /// <summary>
@@ -7,14 +9,14 @@ namespace Nocturne.API.Tests.Infrastructure;
 /// reason, and a new one is added deliberately or not at all.
 /// </summary>
 /// <remarks>
-/// The scan matches the name, so it also lists the callers of <c>ITenantService.AddMemberAsync</c>,
-/// which is a manager's direct add and goes through <c>AddDirectMemberAsync</c> itself.
+/// The callers of <see cref="ITenantService.AddMemberAsync"/>, a manager's direct add that goes through
+/// <c>AddDirectMemberAsync</c> itself, are listed too.
 /// </remarks>
 [Trait("Category", "Unit")]
 [Trait("Category", "Guard")]
 public class AddMemberCallerAllowlistTests
 {
-    private const string Method = "AddMemberAsync";
+    private const string Method = nameof(ITenantMembershipRepository.AddMemberAsync);
 
     private static readonly string[] Allowed =
     [
@@ -34,21 +36,36 @@ public class AddMemberCallerAllowlistTests
         "src/API/Nocturne.API/Services/Identity/TenantService.cs: TenantService.CreatePublicSubjectMembershipAsync",
     ];
 
-    private static readonly IReadOnlyList<string> Callers = Scan();
+    private static readonly AllowlistFence Callers = new(
+        $"{Method} refuses a team's staff member; a path that lets a person in directly calls AddDirectMemberAsync",
+        Allowed,
+        AllowlistFence.Using(
+            [Method],
+            symbol => symbol.IsMemberOrImplementation(typeof(ITenantMembershipRepository), Method)
+                || symbol.IsMemberOrImplementation(typeof(ITenantService), Method)));
 
     [Fact]
-    public void OnlyTheAllowlistAddsAMemberWithoutAskingForADirectReason()
-    {
-        Callers.Except(Allowed).Should().BeEmpty(
-            $"{Method} refuses a team's staff member; a path that lets a person in directly calls AddDirectMemberAsync");
-    }
+    public void OnlyTheAllowlistAddsAMemberWithoutAskingForADirectReason() => Callers.ShouldAdmitOnlyTheListed();
 
     [Fact]
-    public void EveryAllowlistEntryStillCallsIt()
+    public void EveryAllowlistEntryStillCallsIt() => Callers.ShouldHaveNoStaleEntry();
+
+    [Theory]
+    [InlineData("using M = Nocturne.Core.Contracts.Multitenancy.ITenantMembershipRepository;\nclass C { Task<bool> M(M m, NewTenantMember n) => m.AddMemberAsync(n, default); }")]
+    [InlineData("class C { Func<NewTenantMember, CancellationToken, Task<bool>> M(Nocturne.Infrastructure.Data.Repositories.TenantMembershipRepository m) => m.AddMemberAsync; }")]
+    [InlineData("class C { Task<bool>? M(ITenantService? t) => t?.AddMemberAsync(default, default, [], null); }")]
+    public void TheGuardSeesACallHoweverTheTypeIsSpelt(string source) =>
+        Callers.Unlisted(new SourceFile("src/X.cs", source), Support).Should().Equal("src/X.cs: C.M");
+
+    [Fact]
+    public void AMethodOfTheSameNameOnAnotherTypeIsNotACall()
     {
-        Allowed.Except(Callers).Should().BeEmpty("a stale entry would silently cover a future call in that member");
+        var found = Callers.FoundIn(new SourceFile(
+            "src/X.cs", "class Other { public Task AddMemberAsync() => Task.CompletedTask; } class C { Task M(Other o) => o.AddMemberAsync(); }"));
+
+        found.Unbound.Should().BeEmpty();
+        found.Members.Should().BeEmpty();
     }
 
-    private static List<string> Scan() =>
-        RepoSources.Src.SelectMany(source => SourceMentions.Calling(source, [Method])).ToList();
+    private const string Support = "global using Nocturne.Core.Contracts.Multitenancy;";
 }

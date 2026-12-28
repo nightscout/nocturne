@@ -5,12 +5,15 @@
   let {
     path,
     currentStep,
+    furthestStep,
     steps,
     voice,
     onJumpToStep,
   }: {
     path: "fresh" | "migration";
     currentStep: number;
+    /** The last step reached; the steps after it cannot be jumped to. */
+    furthestStep: number;
     steps: readonly { id: string; label: string }[];
     voice: PatientVoice;
     onJumpToStep: (index: number) => void;
@@ -65,6 +68,7 @@
         <button
           type="button"
           onclick={() => onJumpToStep(index)}
+          disabled={index > furthestStep}
           aria-current={isCurrent ? "step" : undefined}
           data-testid="step-{step.id}"
           class="group flex items-center gap-3 rounded-md text-left text-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
@@ -87,7 +91,7 @@
             data-step-label
             class="transition-colors {isCurrent
               ? 'font-medium text-foreground'
-              : 'text-muted-foreground group-hover:text-foreground'}"
+              : 'text-muted-foreground group-enabled:group-hover:text-foreground'}"
           >
             {step.label}
           </span>

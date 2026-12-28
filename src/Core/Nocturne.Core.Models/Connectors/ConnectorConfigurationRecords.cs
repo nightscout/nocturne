@@ -8,6 +8,7 @@ namespace Nocturne.Core.Models.Connectors;
 /// <see cref="ConfigurationJson"/> holds each in its shown form; null when none is held.
 /// </param>
 /// <param name="LastErrorReason">Why the last sync failed, for the web app to translate; <paramref name="LastErrorMessage"/> is detail for logs.</param>
+/// <param name="LastErrorRead">The read that <paramref name="LastErrorReason"/> is about, when it is about one.</param>
 /// <param name="VendorStateJson">The connector's vendor state, a JSON object keyed by the connector; null when none is held.</param>
 /// <param name="ResumeStateJson">The connector's resume state, a JSON map of named UTC times; null when none is held.</param>
 public sealed record ConnectorConfigurationRecord(
@@ -23,6 +24,7 @@ public sealed record ConnectorConfigurationRecord(
     DateTime? LastSuccessfulSync,
     string? LastErrorMessage,
     ConnectorSyncReason? LastErrorReason,
+    ConnectorFailedRead? LastErrorRead,
     DateTime? LastErrorAt,
     bool IsHealthy,
     string? VendorStateJson,
@@ -55,20 +57,35 @@ public sealed record ConnectorConfigurationRecord(
 /// The health fields a sync run reports. A null field is left as stored; a <c>Clear</c> flag empties
 /// its field and outranks the value beside it.
 /// </summary>
+/// <param name="LastErrorRead">
+/// The read <paramref name="LastErrorReason"/> is about. It is written and cleared with the reason, so a null
+/// beside a reason empties it.
+/// </param>
 public sealed record ConnectorHealthUpdate(
     DateTime? LastSyncAttempt = null,
     DateTime? LastSuccessfulSync = null,
     string? LastErrorMessage = null,
     bool ClearLastErrorMessage = false,
     ConnectorSyncReason? LastErrorReason = null,
+    ConnectorFailedRead? LastErrorRead = null,
     bool ClearLastErrorReason = false,
     DateTime? LastErrorAt = null,
     bool ClearLastErrorAt = false,
     bool? IsHealthy = null);
 
-/// <summary>The stored record of a platform-admin connector cursor reset job.</summary>
+/// <summary>
+/// The stored record of a job that runs a tenant's connectors one after another: a platform admin's cursor
+/// reset, or a re-import after a change to the time zone history, which has a <paramref name="RecorrectionJson"/>.
+/// </summary>
 /// <param name="State">The job state by name, as the startup sweep matches it.</param>
 /// <param name="ConnectorsJson">The per-connector progress snapshot, serialized.</param>
+/// <param name="RequestJson">
+/// The lower bound and data types a reset was asked for, serialized, and nothing else; null on a re-import, and
+/// on a reset an older version stored, which cannot be run again.
+/// </param>
+/// <param name="Revision">How many times the record has been written since it was stored.</param>
+/// <param name="Interruptions">The runs in a row that were cut off part way through a connector and could not store it.</param>
+/// <param name="RecorrectionJson">Where the re-import of each connector starts, serialized; null on a reset.</param>
 public sealed record ConnectorResetJobRecord(
     Guid Id,
     Guid TenantId,
@@ -80,4 +97,8 @@ public sealed record ConnectorResetJobRecord(
     string? ErrorMessage,
     int TotalConnectors,
     int CompletedConnectors,
-    string? ConnectorsJson);
+    string? ConnectorsJson,
+    string? RequestJson = null,
+    int Revision = 0,
+    int Interruptions = 0,
+    string? RecorrectionJson = null);

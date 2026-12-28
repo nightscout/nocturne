@@ -85,6 +85,43 @@ public partial class StatisticsControllerTests
         response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
     }
 
+    private static string SiteChangeQuery(string field, int value) =>
+        $"{SiteChangeRoute}?startDate=2026-03-01T00:00:00Z&endDate=2026-03-08T00:00:00Z&{field}={value}";
+
+    public static TheoryData<string, int, bool> SiteChangeQueryIntegers()
+    {
+        var data = new TheoryData<string, int, bool>();
+        foreach (var (field, min, max) in new[]
+        {
+            ("hoursBeforeChange", SiteChangeImpactRequest.MinHours, SiteChangeImpactRequest.MaxHours),
+            ("hoursAfterChange", SiteChangeImpactRequest.MinHours, SiteChangeImpactRequest.MaxHours),
+            ("bucketSizeMinutes", SiteChangeImpactRequest.MinBucketSizeMinutes, SiteChangeImpactRequest.MaxBucketSizeMinutes),
+        })
+        {
+            data.Add(field, 0, false);
+            data.Add(field, min - 1, false);
+            data.Add(field, max + 1, false);
+            data.Add(field, min, true);
+            data.Add(field, max, true);
+        }
+        return data;
+    }
+
+    [Theory]
+    [MemberData(nameof(SiteChangeQueryIntegers))]
+    public async Task ASiteChangeQueryInteger_IsAcceptedAtItsBound_AndRefusedPastIt(string field, int value, bool accepted)
+    {
+        using var host = ControllerPipelineHost.For(
+            CreateController(statisticsService: new StatisticsService(TimeProvider.System)));
+
+        var response = await host.GetTestClient().GetAsync(SiteChangeQuery(field, value));
+
+        if (accepted)
+            response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+        else
+            await ProblemBody.AssertRefusedAsync(response, field);
+    }
+
     [Theory]
     [InlineData(SiteChangeRoute)]
     [InlineData(SufficiencyRoute)]

@@ -54,24 +54,52 @@ public class ReportSignalEdgeAgreementPostgresTests(ReportSignalEdgeAgreementPos
         /// <summary>One span of each signal, each ending a second after the start of the window.</summary>
         public Guid EndingAfterTheStart { get; private set; }
 
+        /// <summary>An exercise and a pump connection problem with no end, whose longest runs end at the start of the window.</summary>
+        public Guid OverrunAtTheStart { get; private set; }
+
+        /// <summary>The same, whose longest runs end a second after the start of the window.</summary>
+        public Guid OverrunAfterTheStart { get; private set; }
+
         public override async Task InitializeAsync()
         {
             await base.InitializeAsync();
             EndingAtTheStart = await SeedAsync(From.UtcDateTime);
             EndingAfterTheStart = await SeedAsync(From.UtcDateTime.AddSeconds(1));
+            OverrunAtTheStart = await SeedOpenAsync(From.UtcDateTime.AddHours(-24));
+            OverrunAfterTheStart = await SeedOpenAsync(From.UtcDateTime.AddHours(-24).AddSeconds(1));
         }
 
         public DbContextOptions<NocturneDbContext> Options => TestContexts.Options(AppConnectionString);
 
-        private async Task<Guid> SeedAsync(DateTime end)
+        private async Task<Guid> SeedTenantAsync()
         {
             var tenant = Guid.NewGuid();
-            await using (var conn = new NpgsqlConnection(MigratorConnectionString))
-            {
-                await conn.OpenAsync();
-                await conn.SeedTenantAsync(tenant, $"report-signal-edges-{tenant:N}", "report-signal-edges");
-            }
+            await using var conn = new NpgsqlConnection(MigratorConnectionString);
+            await conn.OpenAsync();
+            await conn.SeedTenantAsync(tenant, $"report-signal-edges-{tenant:N}", "report-signal-edges");
+            return tenant;
+        }
 
+        private async Task<Guid> SeedOpenAsync(DateTime start)
+        {
+            var tenant = await SeedTenantAsync();
+            await using var seed = new NocturneDbContext(Options) { TenantId = tenant };
+            seed.StateSpans.AddRange(
+                new StateSpanEntity
+                {
+                    Id = Guid.CreateVersion7(), Category = nameof(StateSpanCategory.Exercise), State = "Active", Source = "a", StartTimestamp = start,
+                },
+                new StateSpanEntity
+                {
+                    Id = Guid.CreateVersion7(), Category = nameof(StateSpanCategory.PumpConnectivity), State = "BluetoothOff", Source = "a", StartTimestamp = start,
+                });
+            await seed.SaveChangesAsync();
+            return tenant;
+        }
+
+        private async Task<Guid> SeedAsync(DateTime end)
+        {
+            var tenant = await SeedTenantAsync();
             var start = From.UtcDateTime.AddHours(-2);
             long Mills(DateTime at) => new DateTimeOffset(at).ToUnixTimeMilliseconds();
             await using var seed = new NocturneDbContext(Options) { TenantId = tenant };
@@ -188,6 +216,24 @@ public class ReportSignalEdgeAgreementPostgresTests(ReportSignalEdgeAgreementPos
         (await AvailabilityAsync(database.EndingAfterTheStart))[signal].Should().Be(ReportSignalAvailability.Data);
     }
 
+    [Theory]
+    [InlineData("activities")]
+    [InlineData("pumpConnection")]
+    public async Task A_span_with_no_end_is_available_only_while_its_longest_run_reaches_into_the_window(string signal)
+    {
+        (await AvailabilityAsync(database.OverrunAtTheStart))[signal].Should().Be(ReportSignalAvailability.None);
+        (await AvailabilityAsync(database.OverrunAfterTheStart))[signal].Should().Be(ReportSignalAvailability.Data);
+    }
+
+    [Fact]
+    public async Task A_pump_connection_problem_with_no_end_is_drawn_only_while_its_longest_run_reaches_into_the_window()
+    {
+        var kinds = new StateSpansParameters { Kinds = [ReportSpanKind.PumpConnectivity] };
+
+        (await DrawnAsync(new StateSpansDataset(), kinds, database.OverrunAtTheStart)).Should().Be(0);
+        (await DrawnAsync(new StateSpansDataset(), kinds, database.OverrunAfterTheStart)).Should().Be(1);
+    }
+
     [Fact]
     public async Task Alert_periods_are_neither_available_nor_drawn_for_a_period_ending_at_the_window_start()
     {
@@ -264,6 +310,17 @@ public class ReportSignalEdgeAgreementPostgresTests(ReportSignalEdgeAgreementPos
         StateSpansDataset.Spans(
                 ChartSpansEndingAt(From.AddSeconds(1)), ChartKinds, From.ToUnixTimeMilliseconds(), Now.ToUnixTimeMilliseconds())
             .Select(span => span.Kind).Should().BeEquivalentTo(ChartKinds);
+    }
+
+    /// <summary>The pump-mode signal says which data it reads by the stored pump modes, which no loop suspension is one of.</summary>
+    [Fact]
+    public void A_loop_suspension_in_the_charts_pump_mode_lane_is_no_pump_mode()
+    {
+        var data = ChartSpansEndingAt(From.AddSeconds(1));
+        data.PumpModeSpans.Single().Category = StateSpanCategory.LoopSuspension;
+
+        StateSpansDataset.Spans(data, [ReportSpanKind.PumpMode], From.ToUnixTimeMilliseconds(), Now.ToUnixTimeMilliseconds())
+            .Should().BeEmpty();
     }
 
     [Fact]

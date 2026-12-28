@@ -43,7 +43,7 @@ public enum ProfileActivationOrigin
 /// treatments; a connector's rows carry their upstream key in <see cref="SyncIdentifier"/> instead.
 /// </remarks>
 [JsonSchemaFlatten]
-public class ProfileActivation : V4RecordBase, IDeviceAttributed
+public class ProfileActivation : V4RecordBase, IDeviceAttributed, ISyncIdentified
 {
     /// <summary>
     /// The <see cref="IV4Record.AdditionalProperties"/> key an activation's notes are kept under, the
@@ -77,7 +77,7 @@ public class ProfileActivation : V4RecordBase, IDeviceAttributed
     /// <summary>The shift in milliseconds, as uploaded once converted from its unit; not reduced to a day.</summary>
     public long TimeshiftMs { get; set; }
 
-    /// <summary>The length asked for; null or zero for a permanent activation.</summary>
+    /// <summary>The length asked for; null or zero for a permanent activation, below zero for one never in force (<see cref="IsNeverInForce"/>).</summary>
     public long? RequestedDurationMs { get; set; }
 
     /// <summary>The requested activation an effective one confirms; several may confirm the same one.</summary>
@@ -109,9 +109,17 @@ public class ProfileActivation : V4RecordBase, IDeviceAttributed
     [JsonIgnore]
     public bool IsTemporary => RequestedDurationMs is > 0;
 
-    /// <summary>Whether it ends on its own: temporary, or ended by a person.</summary>
+    /// <summary>
+    /// Whether it was sent with a length below zero, so it applies at no moment and ends no other. Nightscout 15.0.9
+    /// (<c>lib/profilefunctions.js</c>) does so for minutes below zero. It does not read milliseconds below zero sent
+    /// alone, and the switch is then permanent there; here they are a length like any other.
+    /// </summary>
     [JsonIgnore]
-    public bool IsBounded => IsTemporary || EndedAt is not null;
+    public bool IsNeverInForce => RequestedDurationMs is < 0;
+
+    /// <summary>Whether it ends on its own: temporary, never in force, or ended by a person.</summary>
+    [JsonIgnore]
+    public bool IsBounded => IsTemporary || IsNeverInForce || EndedAt is not null;
 }
 
 /// <summary>

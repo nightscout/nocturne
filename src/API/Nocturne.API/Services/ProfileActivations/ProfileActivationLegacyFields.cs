@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Text.Json;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
@@ -22,6 +21,12 @@ internal static class ProfileActivationLegacyFields
     /// without one rather than with the 100 its column holds.
     /// </summary>
     internal const string PercentageOmittedKey = "percentageOmitted";
+
+    /// <summary>
+    /// The length of a switch uploaded with minutes below zero (<see cref="ProfileActivation.IsNeverInForce"/>), which
+    /// in milliseconds could round to zero or overflow. The residue keeps the uploaded minutes.
+    /// </summary>
+    internal const long NeverInForceMs = -1;
 
     private const double MillisPerHour = 3_600_000;
 
@@ -156,23 +161,13 @@ internal static class ProfileActivationLegacyFields
             return null;
 
         var originalEnd = activation.AdditionalProperties is { } residue
-            && residue.TryGetValue(ProfileSpanMetadata.OriginalEndKey, out var value) && value is not null
-                ? (long?)ReadDecimal(value)
+            && residue.TryGetValue(ProfileSpanMetadata.OriginalEndKey, out var value)
+                ? (long?)SourceNumber.Of(value)
                 : null;
         return EffectiveEnd(
             new ProfileSpanMetadata { OriginalDuration = activation.RequestedDurationMs, OriginalEnd = originalEnd },
             activation.Mills);
     }
-
-    private static decimal? ReadDecimal(object value) => value switch
-    {
-        JsonElement { ValueKind: JsonValueKind.Number } element when element.TryGetDecimal(out var d) => d,
-        JsonElement => null,
-        double value64 when double.IsFinite(value64) => value64.ToDecimal(),
-        float value32 when float.IsFinite(value32) => value32.ToDecimal(),
-        IConvertible convertible => convertible.ToDecimal(CultureInfo.InvariantCulture),
-        _ => null,
-    };
 
     private static int RoundPercentage(double? percentage) =>
         percentage is { } value && double.IsFinite(value) ? (int)Math.Round(value) : 100;
@@ -202,16 +197,20 @@ internal static class ProfileActivationLegacyFields
     }
 
     /// <remarks>
-    /// The uploaded <c>duration</c> in minutes, else <c>durationInMilliseconds</c>. A span written
+    /// The uploaded <c>durationInMilliseconds</c>, else <c>duration</c> in minutes
+    /// (<see cref="Treatment.LengthInMilliseconds"/>). Milliseconds below zero count only without minutes, which
+    /// Nightscout reads. A span written
     /// before either was kept carries its length only as its end, unless a later switch set that end.
     /// </remarks>
     private static long? RequestedDurationOf(
         IDictionary<string, object> metadata, ProfileSpanMetadata span, DateTime start, DateTime? end, bool superseded)
     {
+        if (span.DurationInMilliseconds is > 0 and var durationMs)
+            return durationMs;
         if (metadata.TryReadDecimal(StateSpanMetadataExtensions.UploadedDurationKey) is { } minutes)
-            return minutes > 0 ? (long)Math.Round(minutes * 60_000) : null;
-        if (span.DurationInMilliseconds is { } durationMs)
-            return durationMs > 0 ? durationMs : null;
+            return minutes < 0 ? NeverInForceMs : minutes > 0 ? (long)Math.Round(minutes * 60_000) : null;
+        if (span.DurationInMilliseconds is { } uploaded)
+            return uploaded < 0 ? uploaded : null;
         if (end is { } stored && !superseded && stored > start)
             return (long)Math.Round((stored - start).TotalMilliseconds);
         return null;

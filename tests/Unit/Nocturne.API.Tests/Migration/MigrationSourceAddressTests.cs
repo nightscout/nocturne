@@ -45,7 +45,7 @@ public class MigrationSourceAddressTests
                 "/api/v1/devicestatus.json" => """[{"_id":"d1","device":"synthetic","created_at":"2026-02-02T02:40:00Z"}]""",
                 "/api/v1/profile.json" => """[{"_id":"p1","defaultProfile":"Default","store":{}}]""",
                 "/api/v1/food.json" => "[]",
-                "/api/v2/authorization/subjects" => "[]",
+                "/api/v2/authorization/subjects" => """[{"_id":"s1","name":"Synthetic","roles":[]}]""",
                 "/api/v2/authorization/roles" => "[]",
                 var p when p.StartsWith("/api/v1/count/", StringComparison.Ordinal) => """[{"count":1}]""",
                 _ => null,

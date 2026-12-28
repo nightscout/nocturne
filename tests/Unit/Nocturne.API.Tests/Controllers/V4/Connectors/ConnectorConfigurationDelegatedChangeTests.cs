@@ -48,6 +48,7 @@ public class ConnectorConfigurationDelegatedChangeTests : IDisposable
     private readonly ConnectorConfigurationService _service;
     private readonly Mock<IConnectorCacheInvalidator> _invalidator = new();
     private readonly MarkingSecrets _encryption = new();
+    private readonly IConfigurationRoot _instance = new ConfigurationBuilder().AddInMemoryCollection().Build();
 
     public ConnectorConfigurationDelegatedChangeTests()
     {
@@ -75,7 +76,7 @@ public class ConnectorConfigurationDelegatedChangeTests : IDisposable
             _encryption,
             Mock.Of<ISignalRBroadcastService>(),
             new TestAuditActor(),
-            new ConfigurationBuilder().Build(),
+            _instance,
             Mock.Of<IHostEnvironment>(),
             [_invalidator.Object],
             TimeProvider.System,
@@ -87,6 +88,73 @@ public class ConnectorConfigurationDelegatedChangeTests : IDisposable
         _dbContext.Dispose();
         _db.Dispose();
         GC.SuppressFinalize(this);
+    }
+
+    // ---- What the refusal tells the caller to do ----
+
+    private const string SetUpAgain = "delete the connector and set it up again";
+    private const string HeldByTheServer = "The settings of this server already hold a secret or send records for this connector.";
+
+    [Theory]
+    [InlineData("CONNECT_NIGHTSCOUT_API_SECRET", "instance-secret")]
+    [InlineData("CONNECT_NIGHTSCOUT_WRITE_BACK_ENABLED", "true")]
+    public async Task ARefusedFirstSetup_SaysTheServerHoldsWhatLocksTheAddress(string variable, string value)
+    {
+        _instance[variable] = value;
+
+        var result = await SaveAsync(AuthType.OAuthAccessToken, Nightscout, """{"url":"https://mine.example"}""");
+
+        ShouldBeRefused(result, "url").Should().EndWith(HeldByTheServer)
+            .And.NotContain(SetUpAgain).And.NotContain("CONNECT_").And.NotContain("instance-secret");
+        (await _service.GetConfigurationAsync(Nightscout)).Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData("""{"url":"https://other.example"}""")]
+    [InlineData("""{"url":"https://instance.example"}""")]
+    public async Task ARefusedChangeOverAStoredRow_SaysTheServerHoldsTheSecret(string proposed)
+    {
+        _instance["CONNECT_NIGHTSCOUT_API_SECRET"] = "instance-secret";
+        _instance["CONNECT_NIGHTSCOUT_URL"] = "https://instance.example";
+        await SeedAsync(Nightscout, """{"url":"https://mine.example"}""", new() { ["apiSecret"] = "s" });
+
+        var result = await SaveAsync(AuthType.OAuthAccessToken, Nightscout, proposed);
+
+        ShouldBeRefused(result, "url").Should().EndWith(HeldByTheServer)
+            .And.NotContain(SetUpAgain).And.NotContain("instance-secret");
+    }
+
+    [Fact]
+    public async Task ARefusedChangeWhileOnlyAStoredSecretLocksTheAddress_SaysToSetTheConnectorUpAgain()
+    {
+        await SeedAsync(Nightscout, """{"url":"https://mine.example"}""", new() { ["apiSecret"] = "s" });
+
+        var result = await SaveAsync(AuthType.OAuthAccessToken, Nightscout, """{"url":"https://other.example"}""");
+
+        ShouldBeRefused(result, "url").Should().Be(
+            "Only a member who can change this site's settings, at their own sign-in, can change url. "
+            + "To use another address, delete the connector and set it up again: it then holds no secret until one is saved.");
+    }
+
+    /// <summary>The server's secret locks the address, and the address is not what was refused.</summary>
+    [Fact]
+    public async Task ARefusedWriteBackOverAnUnchangedAddress_DoesNotNameTheServersSettings()
+    {
+        _instance["CONNECT_NIGHTSCOUT_API_SECRET"] = "instance-secret";
+        await SeedAsync(Nightscout, """{"url":"https://mine.example"}""", []);
+
+        var result = await SaveAsync(AuthType.OAuthAccessToken, Nightscout, """{"url":"https://mine.example","writeBackEnabled":true}""");
+
+        ShouldBeRefused(result, "writeBackEnabled").Should().EndWith("can change writeBackEnabled.");
+    }
+
+    /// <summary>The same save is refused with nothing stored too, and nothing on the server is the reason.</summary>
+    [Fact]
+    public async Task ARefusedSaveThatItselfSendsRecords_GivesNoAdviceThatCannotWork()
+    {
+        var result = await SaveAsync(AuthType.OAuthAccessToken, Nightscout, """{"url":"https://mine.example","writeBackEnabled":true}""");
+
+        ShouldBeRefused(result, "writeBackEnabled").Should().EndWith("can change url, writeBackEnabled.");
     }
 
     // ---- A: the destination of a connector that holds a secret ----
@@ -494,7 +562,7 @@ public class ConnectorConfigurationDelegatedChangeTests : IDisposable
         AuthType authType, string connector, string configuration) =>
         Controller(authType).SaveConfiguration(connector, JsonDocument.Parse(configuration), default);
 
-    private static void ShouldBeRefused(ActionResult<ConnectorConfigurationResponse> result, string key)
+    private static string ShouldBeRefused(ActionResult<ConnectorConfigurationResponse> result, string key)
     {
         var refusal = result.Result.Should().BeOfType<ObjectResult>().Subject;
         refusal.StatusCode.Should().Be(StatusCodes.Status403Forbidden);
@@ -502,6 +570,7 @@ public class ConnectorConfigurationDelegatedChangeTests : IDisposable
         problem.Extensions[ProblemCodeExtensions.CodeExtension]
             .Should().Be(ConfigurationController.DelegatedChangeRefusedCode);
         problem.Detail.Should().Contain(key);
+        return problem.Detail!;
     }
 
     private ConfigurationController Controller(AuthType authType) => Controller(authType, RoleSeeds.Owner);

@@ -122,7 +122,7 @@ public class TreatmentServicePreBolusSplitTests : IDisposable
                 bolusCalculations: bolusCalcRepo,
                 profileActivations: ProfileActivationTestDeps.Repository(_context)),
             Mock.Of<IStateSpanService>(),
-            new NeverSentUpstream(),
+            new NothingSentRecords(),
             NullLogger<TreatmentReadService>.Instance);
 
         _service = new TreatmentService(
@@ -228,6 +228,7 @@ public class TreatmentServicePreBolusSplitTests : IDisposable
     }
 
     [Theory]
+    [InlineData("""{"eventType":"Meal Bolus ","created_at":"2026-09-30T10:00:00Z","carbs":30,"insulin":2,"preBolus":15}""")]
     [InlineData("""{"_id":"6a1f000000000000000000aa","eventType":"Meal Bolus","created_at":"2026-09-30T10:00:00Z","carbs":30,"insulin":2,"preBolus":15}""")]
     [InlineData(Repro)]
     public async Task Re_sending_the_same_meal_upserts_both_halves(string document)
@@ -445,6 +446,19 @@ public class TreatmentServicePreBolusSplitTests : IDisposable
             It.IsAny<CancellationToken>()), Times.Once);
     }
 
+    /// <summary>The carbs half takes the meal's sync key, which the carbs it replaces still hold.</summary>
+    [Fact]
+    public async Task A_v1_put_of_a_sync_keyed_meal_stored_before_the_split_keeps_one_carb_intake_under_the_carbs_id()
+    {
+        var stored = Parse(MealWithId);
+        (stored.DataSource, stored.SyncIdentifier) = ("aaps", "sync-1");
+        await _service.CreateTreatmentsAsync([stored]);
+
+        await PutAsync(MealWithId);
+
+        await OneSplitMealAsync("6a1f000000000000000000dd");
+    }
+
     [Fact]
     public async Task A_v1_put_editing_a_split_meal_announces_both_halves_as_updates()
     {
@@ -568,6 +582,19 @@ public class TreatmentServicePreBolusSplitTests : IDisposable
 
     [Theory]
     [MemberData(nameof(V1Writes))]
+    public async Task A_no_insulin_meal_stored_whole_under_an_id_and_re_sent_without_one_holds_one_carb_intake(string how)
+    {
+        await _service.CreateTreatmentsAsync(
+            [Parse(NoInsulinMeal.Replace("{", """{"_id":"6a1f000000000000000000ab",""", StringComparison.Ordinal))]);
+
+        await WriteToV1Async(how, NoInsulinMeal);
+
+        var (_, carbs) = await LiveRowsAsync();
+        carbs.Select(c => (c.Timestamp, c.Carbs)).Should().Equal((At.AddMinutes(15), 30.0));
+    }
+
+    [Theory]
+    [MemberData(nameof(V1Writes))]
     public async Task A_no_insulin_meal_posted_where_another_meals_carbs_lie_leaves_them_there(string how)
     {
         await PostToV1Async(
@@ -593,6 +620,18 @@ public class TreatmentServicePreBolusSplitTests : IDisposable
         await _controller.SaveTreatments(JsonDocument.Parse(document).RootElement);
 
         (await ReadAsync()).Should().BeEmpty();
+        var (boluses, carbs) = await LiveRowsAsync();
+        (boluses.Count, carbs.Count).Should().Be((0, 0));
+    }
+
+    [Fact]
+    public async Task A_v1_put_with_isValid_false_of_a_meal_stored_whole_deletes_its_bolus_and_its_carbs()
+    {
+        await _service.CreateTreatmentsAsync([Parse(MealWithId)]);
+
+        await _controller.SaveTreatments(
+            JsonDocument.Parse(MealWithId.Replace("}", ""","isValid":false}""")).RootElement);
+
         var (boluses, carbs) = await LiveRowsAsync();
         (boluses.Count, carbs.Count).Should().Be((0, 0));
     }

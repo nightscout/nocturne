@@ -175,7 +175,7 @@ public class ReportRunCacheRecordTests
     }
 
     [Fact]
-    public async Task The_schedule_in_force_is_read_once_and_refused_to_another_reader()
+    public async Task The_schedule_in_force_is_read_once_per_end_and_refused_to_another_reader()
     {
         var cache = new ReportRunCache();
         var first = new ServiceCollection().BuildServiceProvider();
@@ -189,11 +189,13 @@ public class ReportRunCacheRecordTests
 
         var a = await cache.ScheduleAsync(Request(first, Now.AddDays(-14), Now, cache), Read);
         var b = await cache.ScheduleAsync(Request(first, Now.AddDays(-2), Now, cache), Read);
+        var earlier = await cache.ScheduleAsync(Request(first, Now.AddDays(-14), Now.AddDays(-7), cache), Read);
         var c = () => cache.ScheduleAsync(Request(second, Now.AddDays(-2), Now, cache), Read);
 
-        b.Should().BeSameAs(a, "the schedule active now is the same for every range");
+        b.Should().BeSameAs(a, "ranges that end together are scored against one schedule");
+        earlier.Should().NotBeSameAs(a, "a range that ends earlier reads the schedule in force then");
         await c.Should().ThrowAsync<InvalidOperationException>();
-        reads.Should().Be(1);
+        reads.Should().Be(2);
     }
 
     [Fact]

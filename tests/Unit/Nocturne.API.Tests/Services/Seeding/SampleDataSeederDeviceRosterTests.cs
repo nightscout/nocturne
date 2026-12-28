@@ -68,4 +68,15 @@ public class SampleDataSeederDeviceRosterTests
 
         kept.Should().ContainSingle().Which.PatientDeviceId.Should().Be(primary.Id);
     }
+
+    [Fact]
+    public void The_roster_s_devices_are_minted_ids_in_roster_order()
+    {
+        var today = new DateOnly(2026, 3, 15);
+
+        var ids = SampleDataSeeder.DeviceRoster.Select(seed => SampleDataSeeder.BuildDevice(seed, Guid.NewGuid(), today).Id).ToList();
+
+        ids.Should().BeInAscendingOrder();
+        ids.Should().OnlyHaveUniqueItems();
+    }
 }

@@ -33,6 +33,15 @@ public class SetupHubItemEntity : ITenantScoped, ISystemTimestamped
     [Column("confirmed_record_id")]
     public Guid? ConfirmedRecordId { get; set; }
 
+    /// <summary>
+    /// For the therapy item, the <c>TherapyReview.Revision</c> of the values the owner confirmed. A source can write
+    /// other values onto the same record, which the id alone does not show. Null on a confirmation from before this
+    /// was stored, which then holds for no values.
+    /// </summary>
+    [Column("confirmed_revision")]
+    [MaxLength(64)]
+    public string? ConfirmedRevision { get; set; }
+
     [Column("sys_created_at")]
     public DateTime SysCreatedAt { get; set; } = DateTime.UtcNow;
 

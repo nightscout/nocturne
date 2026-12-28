@@ -9,6 +9,8 @@
   import { retainQuery } from "#lib/api/retain-query.svelte.js";
   import { describeSubmitError, errorStatus } from "#lib/forms/submit-error.js";
   import SignInGate from "#lib/components/auth/SignInGate.svelte";
+  import { linkRetryMessage } from "#lib/components/auth/redeem-retry.svelte.js";
+  import RetryLinkButton from "#lib/components/auth/RetryLinkButton.svelte";
   import {
     confirmDiscordLink,
     confirmRelayDiscordLink,
@@ -51,7 +53,8 @@
     if (relayed?.purpose === "link") return { discordUsername: relayed.discordUsername };
     return relayed === null ? null : undefined;
   });
-  const claimFailed = $derived(Boolean(claimQuery?.error || relayQuery?.error));
+  const readQuery = $derived(claimQuery ?? relayQuery);
+  const retryReason = $derived(linkRetryMessage(readQuery?.error));
 
   let linked = $state<{ label: string; displayName: string } | null>(null);
   let isConfirming = $state(false);
@@ -92,7 +95,7 @@
       {/if}
     </p>
     <a
-      href={resolve("settings/integrations/discord")}
+      href={resolve("settings/integrations/chat")}
       class="px-6 py-2 bg-primary text-primary-foreground rounded-md hover:bg-primary/90"
     >
       Back to settings
@@ -108,7 +111,7 @@
       (label <code>{linked.label}</code>). Run <code>/bg</code> in Discord to get started.
     </p>
     <a
-      href={resolve("settings/integrations/discord")}
+      href={resolve("settings/integrations/chat")}
       class="px-6 py-2 bg-primary text-primary-foreground rounded-md hover:bg-primary/90"
     >
       Back to settings
@@ -119,23 +122,27 @@
   {:else if installedGuild}
     <h1 class="text-2xl font-bold">Bot added to your Discord server</h1>
     <p class="text-muted-foreground max-w-md">
-      Nocturne Relay added the Nocturne bot to your Discord server. Run <code>/bg</code> there to get
-      started.
+      Nocturne Relay added the Nocturne bot to your Discord server. Run <code>/bg</code> there to
+      get started.
     </p>
     <a
-      href={resolve("settings/integrations/discord")}
+      href={resolve("settings/integrations/chat")}
       class="px-6 py-2 bg-primary text-primary-foreground rounded-md hover:bg-primary/90"
     >
       Back to settings
     </a>
-  {:else if pending === null || claimFailed}
+  {:else if retryReason}
+    <h1 class="text-2xl font-bold">Could not open the link</h1>
+    <p class="text-destructive max-w-md" role="alert">{retryReason}</p>
+    <RetryLinkButton query={readQuery} />
+  {:else if pending === null || readQuery?.error}
     <h1 class="text-2xl font-bold">Cannot complete this link</h1>
     <p class="text-destructive max-w-md">
       This link has expired, or was started from another browser or account. Start linking your
       Discord account again from Settings.
     </p>
     <a
-      href={resolve("settings/integrations/discord")}
+      href={resolve("settings/integrations/chat")}
       class="px-6 py-2 bg-primary text-primary-foreground rounded-md hover:bg-primary/90"
     >
       Back to settings

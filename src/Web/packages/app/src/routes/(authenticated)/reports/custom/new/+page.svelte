@@ -166,7 +166,8 @@
         onstart={(starter) => begin(new Report(current, starter, minuteLabel, spanLabel))}
         templates={templates.current ?? []}
         ontemplate={(template) =>
-          begin(Report.fromSpec(current, template.spec, minuteLabel, spanLabel))}
+          begin(Report.fromSpec(current, template.spec, minuteLabel, spanLabel))
+        }
       />
     {:else}
       {@const made = report}

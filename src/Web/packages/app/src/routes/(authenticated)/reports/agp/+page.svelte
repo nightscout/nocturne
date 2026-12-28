@@ -9,7 +9,7 @@
   } from "#lib/components/ui/card/index.js";
   import TemplateChart from "#lib/components/reports/TemplateChart.svelte";
   import { openAsCustomQuery } from "#lib/components/reports/custom/workspace/open-as-custom.js";
-  import { satisfiesAllScopes } from "#lib/authorization/scopes.js";
+  import { canOpenReport, reportViewer } from "#lib/navigation/report-navigation.svelte.js";
   import { page } from "$app/state";
   import { resolve } from "$app/paths";
   import TIRStackedChart from "#lib/components/reports/TIRStackedChart.svelte";
@@ -18,7 +18,9 @@
   import { reportGoals } from "#lib/components/reports/report-goals.svelte.js";
   import { STRIP_FACTS } from "#lib/components/reports/goal-note.svelte.js";
   import ReliabilityBadge from "#lib/components/reports/ReliabilityBadge.svelte";
+  import SensorRangeNote from "#lib/components/reports/SensorRangeNote.svelte";
   import TimeZoneNote from "#lib/components/reports/TimeZoneNote.svelte";
+  import { sparklineEntries } from "#lib/components/calendar/sparkline-entry.js";
   import GlucoseSparkline from "#lib/components/calendar/GlucoseSparkline.svelte";
   import { daysGlucoseCeiling } from "#lib/utils/days-glucose-ceiling.js";
   import { formatCalendarDate } from "#lib/components/calendar/calendar-date.js";
@@ -45,6 +47,7 @@
   import { plural } from "#lib/utils/plural.js";
   import { requireDateParamsContext } from "#lib/hooks/date-params.svelte.js";
   import { contextResource } from "#lib/hooks/resource-context.svelte.js";
+  import { documentAnswers } from "#lib/reports/document-answers.svelte.js";
   import { useReportMenuLinks } from "#lib/hooks/report-slots.svelte.js";
   import LayoutDashboard from "@lucide/svelte/icons/layout-dashboard";
 
@@ -52,10 +55,15 @@
 
   // The AGP states the standard's own targets, so it is judged against the fixed consensus ranges
   // whatever the person's target group.
+  const sent = documentAnswers();
+  const readAnalytics = sent.over("getRangeAnalytics", getRangeAnalytics);
+  const readDays = sent.over("getReportDays", getReportDays);
   const analysisResource = contextResource(
     () =>
-      readOverReportRange(reportsParams.dateRangeInput, (window) =>
-        getRangeAnalytics({ ...window, population: DiabetesPopulation.Type1Adult })
+      readOverReportRange(
+        reportsParams.dateRangeInput,
+        (window) => readAnalytics({ ...window, population: DiabetesPopulation.Type1Adult }),
+        { sent }
       ),
     {
       errorTitle: "Error loading AGP report",
@@ -64,17 +72,14 @@
   );
 
   const subject = getReportSubject();
-  const dailyProfiles = $derived(getReportDays(reportsParams.dateRangeInput));
+  const dailyProfiles = $derived(readDays(reportsParams.dateRangeInput));
   setReportPrintPreparation(async () => {
-    await Promise.allSettled([dailyProfiles]);
+    if (!dailyProfiles.current) await Promise.allSettled([dailyProfiles.refresh()]);
   });
 
   const goals = reportGoals();
 
-  /** The builder is a member's, and reads the reports a member may read. */
-  const canOpenAsCustom = $derived(
-    !!page.data.user && satisfiesAllScopes(page.data.effectivePermissions ?? [], ["reports.read"])
-  );
+  const canOpenAsCustom = $derived(canOpenReport("/reports/custom/new", reportViewer(page.data)));
   const openAsCustomHref = $derived(
     resolve("/(authenticated)/reports/custom/new") +
       openAsCustomQuery("agp", {
@@ -310,29 +315,34 @@
                       <span class={band.combined ? "" : "font-medium"}>
                         {band.label}
                       </span>
-                      {#if band.range}<span
-                          class="text-xs text-muted-foreground"
-                          data-testid="agp-band-range"
-                        >
+                      {#if band.range}
+                        <span class="text-xs text-muted-foreground" data-testid="agp-band-range">
                           {band.range}
-                        </span>{/if}
+                        </span>
+                      {/if}
                     </dt>
                     <dd class="font-semibold tabular-nums" data-testid="agp-band-value">
                       {percent(hasReadings ? band.value : undefined)}
                     </dd>
                   </div>
-                  {#if band.goal}<p
+                  {#if band.goal}
+                    <p
                       class="text-xs text-muted-foreground print:text-2xs"
                       data-testid="agp-band-goal"
                     >
                       {band.goal}
-                    </p>{/if}
-                  {#if band.detail}<p class="text-xs text-muted-foreground print:text-2xs">
+                    </p>
+                  {/if}
+                  {#if band.detail}
+                    <p class="text-xs text-muted-foreground print:text-2xs">
                       {band.detail}
-                    </p>{/if}
-                  {#if band.personal}<p class="text-xs text-muted-foreground print:text-2xs">
+                    </p>
+                  {/if}
+                  {#if band.personal}
+                    <p class="text-xs text-muted-foreground print:text-2xs">
                       {band.personal}
-                    </p>{/if}
+                    </p>
+                  {/if}
                   {#if band.pin}<GoalPin goal={band.pin} decorative size="sm" class="mt-1" />{/if}
                 </div>
               {/each}
@@ -354,6 +364,7 @@
       >
         <h2 id="agp-glucose-metrics" class="text-base font-semibold">Glucose metrics</h2>
         <FigureStrip figures={metrics} />
+        <SensorRangeNote share={analysis?.timeInRange?.outsideSensorRange} />
       </section>
     </div>
 
@@ -419,10 +430,7 @@
                     >
                       {#if day.entries?.length && consensusThresholds}
                         <GlucoseSparkline
-                          entries={day.entries.map((e) => ({
-                            mills: e.mills ?? 0,
-                            mgdl: e.mgdl ?? 0,
-                          }))}
+                          entries={sparklineEntries(day.entries)}
                           day={{
                             startMills: day.timestamp ?? 0,
                             endMills: day.endTimestamp ?? 0,

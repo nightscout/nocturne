@@ -16,6 +16,14 @@ public class CobResult
     [JsonIgnore]
     public bool ReportedByDevice { get; set; }
 
+    /// <inheritdoc cref="IobResult.DeviceAlgorithm"/>
+    [JsonIgnore]
+    public AidAlgorithm? DeviceAlgorithm { get; set; }
+
+    /// <inheritdoc cref="IobResult.DeviceHoldsUntil"/>
+    [JsonIgnore]
+    public long? DeviceHoldsUntil { get; set; }
+
     public long? Mills { get; set; }
 
     /// <summary><see cref="Cob"/> to one decimal, by JavaScript's half-up <c>Math.round</c>, as Nightscout shows it.</summary>

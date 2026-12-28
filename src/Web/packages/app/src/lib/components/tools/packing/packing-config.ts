@@ -1,3 +1,5 @@
+import { LegacyConsumableKind } from "#lib/api/index.js";
+
 export const SUPPLY_CATEGORY_IDS = ["insulin", "cgm", "pump", "testing", "emergency"] as const;
 
 export type SupplyCategoryId = (typeof SUPPLY_CATEGORY_IDS)[number];
@@ -34,8 +36,8 @@ export interface SupplyItemConfig {
   defaultBuffer: number;
   /** Default container size in units (insulin mode only) */
   defaultContainerSize?: number;
-  /** Which device event types provide a hint for this item's interval */
-  hintEventTypes?: string[];
+  /** The kind of change whose average interval is this item's hint */
+  hintRenewal?: LegacyConsumableKind;
   /** Whether this item is enabled by default */
   defaultEnabled: boolean;
 }
@@ -70,7 +72,7 @@ export const categories: SupplyCategoryConfig[] = [
         mode: "interval",
         defaultInterval: 3,
         defaultBuffer: 1,
-        hintEventTypes: ["InsulinChange", "ReservoirChange"],
+        hintRenewal: LegacyConsumableKind.Reservoir,
         defaultEnabled: false,
       },
     ],
@@ -84,7 +86,7 @@ export const categories: SupplyCategoryConfig[] = [
         mode: "interval",
         defaultInterval: 10,
         defaultBuffer: 1,
-        hintEventTypes: ["SensorStart", "SensorChange"],
+        hintRenewal: LegacyConsumableKind.Sensor,
         defaultEnabled: true,
       },
       {
@@ -104,7 +106,7 @@ export const categories: SupplyCategoryConfig[] = [
         mode: "interval",
         defaultInterval: 3,
         defaultBuffer: 1,
-        hintEventTypes: ["SiteChange"],
+        hintRenewal: LegacyConsumableKind.Site,
         defaultEnabled: true,
       },
       {
@@ -112,7 +114,7 @@ export const categories: SupplyCategoryConfig[] = [
         mode: "interval",
         defaultInterval: 3,
         defaultBuffer: 1,
-        hintEventTypes: ["CannulaChange"],
+        hintRenewal: LegacyConsumableKind.Site,
         defaultEnabled: true,
       },
       {

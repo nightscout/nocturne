@@ -1,7 +1,7 @@
 import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import { render } from "vitest-browser-svelte";
-import { page } from "vitest/browser";
-import { describe, it, expect, beforeEach, vi } from "vitest";
+import { cdp, page } from "vitest/browser";
+import { afterEach, describe, it, expect, beforeEach, vi } from "vitest";
 import { page as pageState } from "$app/state";
 import type { TenantAlertSettingsResponse } from "@nocturne/api-client";
 
@@ -12,11 +12,12 @@ let settings: TenantAlertSettingsResponse = {
   dndScheduleEnabled: false,
 } as TenantAlertSettingsResponse;
 
-let updateImpl: () => Promise<TenantAlertSettingsResponse>;
+let updateImpl: (request: unknown) => Promise<TenantAlertSettingsResponse>;
 
 vi.mock("#lib/api/generated/tenantAlertSettings.generated.remote.js", () => ({
-  get: () => remoteQuery(() => settings),
-  update: () => updateImpl(),
+  // A refresh reads `settings` again and shows what it then holds.
+  get: () => remoteQuery(() => settings, { refresh: () => {} }),
+  update: (request: unknown) => updateImpl(request),
 }));
 
 import DndPage from "./+page.svelte";
@@ -34,7 +35,7 @@ describe("alerts/dnd page", () => {
   it("shows the access-denied card for a member without alerts.readwrite", async () => {
     pageState.data = { effectivePermissions: ["alerts.read"] };
 
-    render(DndPage, {});
+    await render(DndPage, {});
 
     await expect.element(accessDenied()).toBeVisible();
     await expect.element(saveButton()).not.toBeInTheDocument();
@@ -43,7 +44,7 @@ describe("alerts/dnd page", () => {
   it("shows the settings form for a member holding alerts.readwrite", async () => {
     pageState.data = { effectivePermissions: ["alerts.readwrite"] };
 
-    render(DndPage, {});
+    await render(DndPage, {});
 
     await expect.element(saveButton()).toBeVisible();
     await expect.element(page.getByText("Do not disturb is currently")).toBeVisible();
@@ -54,7 +55,7 @@ describe("alerts/dnd page", () => {
     pageState.data = { effectivePermissions: ["alerts.readwrite"] };
     settings = { dndManualActive: false, dndScheduleEnabled: true, dndScheduleActiveNow: true };
 
-    render(DndPage, {});
+    await render(DndPage, {});
 
     await expect.element(page.getByText("Scheduled, on now")).toBeVisible();
   });
@@ -63,7 +64,7 @@ describe("alerts/dnd page", () => {
     pageState.data = { effectivePermissions: ["alerts.readwrite"] };
     settings = { dndManualActive: false, dndScheduleEnabled: true, dndScheduleActiveNow: false };
 
-    render(DndPage, {});
+    await render(DndPage, {});
 
     await expect.element(page.getByText("Scheduled", { exact: true })).toBeVisible();
     await expect.element(page.getByText("Scheduled, on now")).not.toBeInTheDocument();
@@ -72,7 +73,7 @@ describe("alerts/dnd page", () => {
   it("shows no schedule status when none is configured", async () => {
     pageState.data = { effectivePermissions: ["alerts.readwrite"] };
 
-    render(DndPage, {});
+    await render(DndPage, {});
 
     await expect.element(saveButton()).toBeVisible();
     await expect.element(page.getByText("Scheduled", { exact: true })).not.toBeInTheDocument();
@@ -88,7 +89,7 @@ describe("alerts/dnd page", () => {
         body: { message: "The schedule must end after it starts." },
       });
 
-    render(DndPage, {});
+    await render(DndPage, {});
     await saveButton().click();
 
     await expect.element(page.getByText("The schedule must end after it starts.")).toBeVisible();
@@ -102,10 +103,65 @@ describe("alerts/dnd page", () => {
         body: { message: "npgsql: connection reset" },
       });
 
-    render(DndPage, {});
+    await render(DndPage, {});
     await saveButton().click();
 
     await expect.element(page.getByText("Failed to save DND settings")).toBeVisible();
     await expect.element(page.getByText("npgsql: connection reset")).not.toBeInTheDocument();
+  });
+
+  describe("for a person in New York", () => {
+    const expiry = () => page.getByLabelText("Auto-expire (optional)");
+    const from = () => page.getByLabelText("From");
+    const to = () => page.getByLabelText("To", { exact: true });
+
+    beforeEach(async () => {
+      await cdp().send("Emulation.setTimezoneOverride", { timezoneId: "America/New_York" });
+      pageState.data = { effectivePermissions: ["alerts.readwrite"] };
+      settings = {
+        dndManualActive: true,
+        dndManualUntil: "2026-12-24T02:30:00Z",
+        dndScheduleEnabled: true,
+        dndScheduleActiveNow: false,
+        dndScheduleStart: "22:00",
+        dndScheduleEnd: "06:00",
+      };
+    });
+
+    afterEach(() => cdp().send("Emulation.setTimezoneOverride", { timezoneId: "" }));
+
+    it("shows the end in local time and saves what is entered: the end as an instant, the quiet hours as typed", async () => {
+      const update = vi.fn((_request: unknown) => Promise.resolve(settings));
+      updateImpl = update;
+
+      await render(DndPage, {});
+      await expect.element(expiry()).toHaveValue("2026-12-23T21:30");
+      await expiry().fill("2026-12-24T07:15");
+      await from().fill("21:45");
+      await to().fill("07:30");
+      await saveButton().click();
+
+      await vi.waitFor(() => expect(update).toHaveBeenCalledOnce());
+      expect(update.mock.calls[0][0]).toEqual({
+        dndManualActive: true,
+        dndManualUntil: "2026-12-24T12:15:00.000Z",
+        dndScheduleEnabled: true,
+        dndScheduleStart: "21:45",
+        dndScheduleEnd: "07:30",
+      });
+    });
+
+    it("keeps unsaved changes when the settings are read again on return to the page", async () => {
+      await render(DndPage, {});
+      await expiry().fill("2026-12-24T07:15");
+      await from().fill("21:45");
+
+      settings = { ...settings, dndScheduleActiveNow: true };
+      document.dispatchEvent(new Event("visibilitychange"));
+
+      await expect.element(page.getByText("Scheduled, on now")).toBeVisible();
+      await expect.element(expiry()).toHaveValue("2026-12-24T07:15");
+      await expect.element(from()).toHaveValue("21:45");
+    });
   });
 });

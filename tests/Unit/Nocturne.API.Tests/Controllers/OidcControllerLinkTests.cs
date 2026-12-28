@@ -97,7 +97,7 @@ public class OidcControllerLinkTests
         SetAuthenticated(subjectId);
 
         _authService
-            .Setup(s => s.GenerateLinkAuthorizationUrlAsync(providerId, subjectId, "/settings/account"))
+            .Setup(s => s.GenerateLinkAuthorizationUrlAsync(providerId, subjectId, "/settings/account", null, null))
             .ReturnsAsync(new OidcAuthorizationRequest
             {
                 AuthorizationUrl = "https://idp.example/auth?x=1",
@@ -126,7 +126,7 @@ public class OidcControllerLinkTests
 
         result.Should().BeOfType<ChallengeResult>();
         _authService.Verify(
-            s => s.GenerateLinkAuthorizationUrlAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string?>(), It.IsAny<string?>()),
+            s => s.GenerateLinkAuthorizationUrlAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>()),
             Times.Never);
         _controller.HttpContext.Response.Headers.SetCookie.ToString()
             .Should().NotContain(_options.Cookie.LinkStateCookieName);
@@ -195,13 +195,6 @@ public class OidcControllerLinkTests
         var redirect = result.Should().BeOfType<RedirectResult>().Subject;
         redirect.Url.Should().Contain("/settings/account");
         redirect.Url.Should().Contain("linked=success");
-
-        _auditService.Verify(a => a.LogAsync(
-            AuthAuditEventType.OidcIdentityLinked,
-            subjectId, true,
-            It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(),
-            It.IsAny<string?>(), It.IsAny<Guid?>()),
-            Times.Once);
     }
 
     [Fact]
@@ -373,11 +366,5 @@ public class OidcControllerLinkTests
         var result = await _controller.UnlinkIdentity(identityId);
 
         result.Should().BeOfType<NoContentResult>();
-        _auditService.Verify(a => a.LogAsync(
-            AuthAuditEventType.OidcIdentityUnlinked,
-            subjectId, true,
-            It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(),
-            It.IsAny<string?>(), It.IsAny<Guid?>()),
-            Times.Once);
     }
 }

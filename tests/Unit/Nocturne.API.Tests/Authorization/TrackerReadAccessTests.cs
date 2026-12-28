@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
+using Nocturne.API.Services.ChartData;
 using Nocturne.API.Authorization;
 using Nocturne.API.Controllers.V4.Analytics;
 using Nocturne.API.Extensions;
@@ -108,7 +109,7 @@ public class TrackerReadAccessTests
                 It.IsAny<long>(), It.IsAny<long>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new DashboardChartData { TrackerMarkers = [new TrackerMarkerDto()] });
 
-        var controller = new ChartDataController(service.Object)
+        var controller = new ChartDataController(service.Object, Mock.Of<IChartNotes>())
         {
             ControllerContext = new ControllerContext { HttpContext = ContextFor(caller) },
         };
@@ -123,11 +124,13 @@ public class TrackerReadAccessTests
     [Theory]
     [InlineData(Caller.MemberWithAlertsRead, 1)]
     [InlineData(Caller.MemberWithGlucoseOnly, 0)]
+    [InlineData(Caller.Guest, 0)]
+    [InlineData(Caller.Share, 0)]
     public async Task WidgetSummary_KeepsTrackerStatusesOnlyForATrackerReader(Caller caller, int statuses)
     {
         var service = new Mock<IWidgetSummaryService>();
         service
-            .Setup(s => s.GetSummaryAsync(It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .Setup(s => s.GetSummaryAsync(It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<SummaryAlarmViewer?>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new V4SummaryResponse { Trackers = [new V4TrackerStatus()] });
 
         var controller = new SummaryController(service.Object, NullLogger<SummaryController>.Instance)

@@ -45,7 +45,6 @@ const dots: FieldDot[] = Array.from({ length: 480 }, (_, i) => ({
 
 const story: WrappedStory = {
   year: 2026,
-  final: false,
   unit: WrappedUnit.Mmol,
   hour12: false,
   rangeLowMgdl: 70,

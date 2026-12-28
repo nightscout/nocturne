@@ -54,7 +54,7 @@ test('no current reading sends nothing', () => {
 
 test('a server without the window or bounds falls back to the default and no band', () => {
   const message = summary.toWatchMessage(response({ staleAfterMills: undefined, thresholds: null }), GlucoseUnit.MgDl);
-  assert.equal(message[Key.StaleAfter], 25 * 60);
+  assert.equal(message[Key.StaleAfter], 12 * 60);
   assert.equal(message[Key.RangeLow], 0);
   assert.equal(message[Key.RangeHigh], 0);
 });
@@ -85,4 +85,16 @@ test('the next read is due just after the next reading, within bounds', () => {
   const late = response({ current: { sgv: 100, mills: NOW - 20 * MINUTE } });
   assert.equal(summary.nextPollDelay(late, NOW), MINUTE);
   assert.equal(summary.nextPollDelay(null, NOW), MINUTE);
+});
+
+test('a reading past the range of the sensor is the word, with no flat arrow', () => {
+  const past = (outsideSensorRange, direction) => summary.toWatchMessage(
+    response({ current: { sgv: 401, mills: NOW, direction, outsideSensorRange } }), GlucoseUnit.MgDl);
+
+  assert.equal(past('Above', 'Flat')[Key.ValueText], 'HIGH');
+  assert.equal(past('Below', 'Flat')[Key.ValueText], 'LOW');
+  assert.equal(past('Above', 'Flat')[Key.Trend], Trend.None);
+  assert.equal(past('Above', 'SingleUp')[Key.Trend], Trend.SingleUp);
+  assert.equal(past(undefined, 'Flat')[Key.ValueText], '401');
+  assert.equal(past(undefined, 'Flat')[Key.Trend], Trend.Flat);
 });

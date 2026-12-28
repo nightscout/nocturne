@@ -1,7 +1,6 @@
 <!--
   The year in review's card on the dashboard, until the person dismisses it. A dismissal is kept
-  with the coach marks, per person per tenant, for one version of one year: a story whose period
-  is still running and the final one are each announced.
+  with the coach marks, per person per tenant, for one year.
 -->
 <script lang="ts">
   import { resolve } from "$app/paths";
@@ -14,14 +13,13 @@
 
   interface Props {
     year: number;
-    /** Whether the story's period is over, so its numbers no longer change. */
-    final: boolean;
   }
 
-  let { year, final }: Props = $props();
+  let { year }: Props = $props();
 
   const marksQuery = getAll();
-  const markKey = $derived(final ? `wrapped.entry.${year}.final` : `wrapped.entry.${year}`);
+  // The dismissals already stored end in ".final".
+  const markKey = $derived(`wrapped.entry.${year}.final`);
 
   /** Hidden at once on dismissal, ahead of the refreshed coach marks that agree. */
   let dismissedHere = $state<string | null>(null);

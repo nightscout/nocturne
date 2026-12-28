@@ -20,18 +20,18 @@
 </script>
 
 {#if markers.length > 0}
-    {#each markers as marker, i (markerKey(marker.treatmentId, marker.time, i))}
-      {@const xPos = chartCtx.xScale(marker.time)}
-      {@const yPos = chartCtx.yScale(glucoseScale(marker.glucose))}
-      {@const color = getGlucoseColor(marker.glucose, thresholds)}
-      <!-- Diamond marker for fingerprick BG readings -->
-      <Group x={xPos} y={yPos} {...markerHover(chartCtx, ctx, marker.time)}>
-        <polygon
-          points="0,-7 7,0 0,7 -7,0"
-          fill={color}
-          class={outlined ? "stroke-foreground" : "stroke-background"}
-          stroke-width={outlined ? 1.5 : 2}
-        />
-      </Group>
-    {/each}
+  {#each markers as marker, i (markerKey(marker.treatmentId, marker.time, i))}
+    {@const xPos = chartCtx.xScale(marker.time)}
+    {@const yPos = chartCtx.yScale(glucoseScale(marker.glucose))}
+    {@const color = getGlucoseColor(marker.glucose, thresholds)}
+    <!-- Diamond marker for fingerprick BG readings -->
+    <Group x={xPos} y={yPos} {...markerHover(chartCtx, ctx, marker.time)}>
+      <polygon
+        points="0,-7 7,0 0,7 -7,0"
+        fill={color}
+        class={outlined ? "stroke-foreground" : "stroke-background"}
+        stroke-width={outlined ? 1.5 : 2}
+      />
+    </Group>
+  {/each}
 {/if}

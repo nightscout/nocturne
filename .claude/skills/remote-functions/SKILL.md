@@ -7,7 +7,7 @@ description: Use when adding API endpoints, creating frontend data fetching, wri
 
 ## Overview
 
-Nocturne uses a three-stage code generation pipeline that turns C# controller attributes into type-safe SvelteKit remote functions. **The generated remote functions are the primary way the frontend fetches data and executes mutations.** Never use raw `fetch`, hand-roll API calls, or write `+page.server.ts` load functions when a remote function can do the job.
+Nocturne uses a four-stage code generation pipeline that turns C# controller attributes into type-safe SvelteKit remote functions. **The generated remote functions are the primary way the frontend fetches data and executes mutations.** Never use raw `fetch`, hand-roll API calls, or write `+page.server.ts` load functions when a remote function can do the job.
 
 ## The Pipeline
 
@@ -17,13 +17,14 @@ C# Controller + [RemoteQuery/Command/Form] attribute
         v
   1. NSwag generates OpenAPI spec + TypeScript client
   2. Zod generator creates validation schemas
-  3. openapi-remote-codegen generates .generated.remote.ts files
+  3. Known clients generator writes the list of known OAuth clients
+  4. openapi-remote-codegen generates .generated.remote.ts files
         |
         v
   src/Web/packages/app/src/lib/api/generated/{tag}.generated.remote.ts
 ```
 
-All three stages run automatically on `dotnet build` (or Aspire startup using `aspire start`) via MSBuild targets in `Nocturne.API.csproj`. Manual: `pnpm run generate-api` from the Web root.
+The build runs each stage that is out of date (`dotnet build`, or Aspire startup using `aspire start`) via MSBuild targets in `Nocturne.API.csproj`. To force all four: `pnpm run generate-api` from the Web root.
 
 ## Step 1: Add the Attribute (Backend)
 
@@ -70,7 +71,7 @@ export const saveConfiguration = command(
 
 ```bash
 dotnet build                              # Full pipeline, when the public surface changed
-pnpm run generate-api                     # Force all three stages, from the Web root
+pnpm run generate-api                     # Force all four stages, from the Web root
 ```
 
 Output lands in `src/Web/packages/app/src/lib/api/generated/`. **Never edit generated files.**

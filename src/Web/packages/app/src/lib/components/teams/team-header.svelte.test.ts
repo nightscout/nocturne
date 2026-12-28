@@ -71,18 +71,18 @@ describe("TeamHeader", () => {
   });
 
   it("states the team's facts and opens the invite for a manager", async () => {
-    render(TeamHeader, props(managerTeam));
+    await render(TeamHeader, props(managerTeam));
 
     await expect
       .element(page.getByTestId("team-facts"))
-      .toHaveTextContent("2 managers · 1 staff member · 1 person · 1 link waits");
+      .toMatchTextContent("2 managers · 1 staff member · 1 person · 1 link waits");
     await page.getByTestId("team-invite").click();
     expect(onInvite).toHaveBeenCalledOnce();
   });
 
   it("renames the team in place on change", async () => {
     mocks.renameTeam.mockResolvedValue(undefined);
-    render(TeamHeader, props(managerTeam));
+    await render(TeamHeader, props(managerTeam));
 
     const name = page.getByLabelText("Team name");
     await name.fill("  Camp clinic ");
@@ -94,7 +94,7 @@ describe("TeamHeader", () => {
   });
 
   it("does not rename to an empty name", async () => {
-    render(TeamHeader, props(managerTeam));
+    await render(TeamHeader, props(managerTeam));
 
     await page.getByLabelText("Team name").fill("   ");
     await userEvent.tab();
@@ -104,30 +104,30 @@ describe("TeamHeader", () => {
   });
 
   it("shows the name as a heading, with no invite, to staff", async () => {
-    render(TeamHeader, props(staffTeam));
+    await render(TeamHeader, props(staffTeam));
 
     await expect.element(page.getByRole("heading", { name: "Clinic", level: 1 })).toBeVisible();
     await expect
       .element(page.getByTestId("team-facts"))
-      .toHaveTextContent("You are staff of this team.");
+      .toMatchTextContent("You are staff of this team.");
     expect(page.getByTestId("team-invite").elements()).toHaveLength(0);
   });
 
   it("offers the flag rules", async () => {
-    render(TeamHeader, props(managerTeam));
+    await render(TeamHeader, props(managerTeam));
     await openMenu();
     await expect.element(menuItem("Flag rules")).toBeVisible();
   });
 
   it("will not let the last manager leave, and says why", async () => {
-    render(TeamHeader, props({ ...managerTeam, isLastManager: true }));
+    await render(TeamHeader, props({ ...managerTeam, isLastManager: true }));
 
     await openMenu();
     const leave = menuItem(/Leave team/);
     await expect.element(leave).toHaveAttribute("aria-disabled", "true");
     await expect
       .element(leave)
-      .toHaveTextContent("A team must keep one manager. Invite another manager before you leave.");
+      .toMatchTextContent("A team must keep one manager. Invite another manager before you leave.");
   });
 
   it("will not let the demo's staff persona leave, and says why", async () => {
@@ -137,17 +137,17 @@ describe("TeamHeader", () => {
       refusedStaffWritesAsDemoSubject: false,
       demoPersona: "clinic",
     };
-    render(TeamHeader, props(staffTeam));
+    await render(TeamHeader, props(staffTeam));
 
     await openMenu();
     const leave = menuItem(/Leave team/);
     await expect.element(leave).toHaveAttribute("aria-disabled", "true");
-    await expect.element(leave).toHaveTextContent("You cannot leave a team in the demo.");
+    await expect.element(leave).toMatchTextContent("You cannot leave a team in the demo.");
   });
 
   it("lets a manager leave after the confirmation", async () => {
     mocks.removeManager.mockResolvedValue(undefined);
-    render(TeamHeader, props(managerTeam));
+    await render(TeamHeader, props(managerTeam));
 
     await openMenu();
     await menuItem(/Leave team/).click();
@@ -162,7 +162,7 @@ describe("TeamHeader", () => {
 
   it("lets staff leave through the staff command", async () => {
     mocks.removeStaff.mockResolvedValue(undefined);
-    render(TeamHeader, props(staffTeam));
+    await render(TeamHeader, props(staffTeam));
 
     await openMenu();
     await menuItem(/Leave team/).click();
@@ -174,7 +174,7 @@ describe("TeamHeader", () => {
   });
 
   it("offers delete only when the API allows it", async () => {
-    const first = render(TeamHeader, props(managerTeam));
+    const first = await render(TeamHeader, props(managerTeam));
     await openMenu();
     await expect.element(menuItem(/Leave team/)).toBeVisible();
     expect(menuItem("Delete team").elements()).toHaveLength(0);
@@ -182,7 +182,7 @@ describe("TeamHeader", () => {
     await first.unmount();
 
     mocks.deleteTeam.mockResolvedValue(undefined);
-    render(TeamHeader, props({ ...managerTeam, canDelete: true }));
+    await render(TeamHeader, props({ ...managerTeam, canDelete: true }));
     await openMenu();
     await menuItem("Delete team").click();
     await page.getByRole("alertdialog").getByRole("button", { name: "Delete team" }).click();

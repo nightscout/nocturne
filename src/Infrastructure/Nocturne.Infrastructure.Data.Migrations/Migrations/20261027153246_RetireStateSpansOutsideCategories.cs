@@ -14,6 +14,7 @@ namespace Nocturne.Infrastructure.Data.Migrations
     /// spans retired: no stored category maps them back, so bringing them back would put rows every
     /// state span read fails on.
     /// </summary>
+    [WriteBackEffect(WriteBackEffect.ChangesSentRowsLocally, "Soft-deletes, as a system delete that stays local, the live state spans whose category is no longer a StateSpanCategory name (the removed TempBasal and BasalDelivery categories). It writes deleted_at and deleted_by_user only: no insulin, carbs, time, duration or rate, and no identity column.")]
     public partial class RetireStateSpansOutsideCategories : Migration
     {
         /// <inheritdoc />

@@ -62,7 +62,7 @@ public class OidcControllerProviderFailureTests
     public async Task Login_WhenTheProviderCannotStartASignIn_IsAFixed400ThatCarriesNoExceptionText()
     {
         _authService
-            .Setup(s => s.GenerateAuthorizationUrlAsync(It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<string?>()))
+            .Setup(s => s.GenerateAuthorizationUrlAsync(It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>()))
             .ThrowsAsync(new InvalidOperationException(Leak));
 
         var result = await _controller.Login();

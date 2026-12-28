@@ -2,12 +2,22 @@ import { describe, expect, it } from "vitest";
 import { barLayout, NEUTRAL_BAR } from "./bar-layout.js";
 import type { ReportField } from "./types.js";
 
-const field = (name: string, extra: Partial<ReportField> = {}): ReportField => ({ name, label: name, kind: "percent", unit: "%", ...extra });
+const field = (name: string, extra: Partial<ReportField> = {}): ReportField => ({
+  name,
+  label: name,
+  kind: "percent",
+  unit: "%",
+  ...extra,
+});
 
 describe("barLayout", () => {
   it("colours each band's bar from the colour its row carries, not from the view", () => {
     const layout = barLayout({
-      fields: [field("band", { kind: "category", unit: null, colorField: "color" }), field("percent"), field("color", { kind: "category" })],
+      fields: [
+        field("band", { kind: "category", unit: null, colorField: "color" }),
+        field("percent"),
+        field("color", { kind: "category" }),
+      ],
       bindings: { x: "band", y: ["percent"] },
       rows: [
         { band: "Low", percent: 2, color: "glucose-low" },
@@ -46,7 +56,10 @@ describe("barLayout", () => {
     const layout = barLayout({
       fields: [field("day", { kind: "category", unit: null }), field("a"), field("b")],
       bindings: { x: "day", y: ["a", "b"] },
-      rows: [{ day: "Mon", a: 3, b: null }, { day: "Tue", a: 1, b: 4 }],
+      rows: [
+        { day: "Mon", a: 3, b: null },
+        { day: "Tue", a: 1, b: 4 },
+      ],
     });
 
     expect(layout.segments.map((s) => [s.category, s.slot, s.start, s.end])).toEqual([
@@ -59,7 +72,11 @@ describe("barLayout", () => {
 
   it("draws a value that is not a theme colour as neutral, so no row can reach another CSS variable", () => {
     const layout = barLayout({
-      fields: [field("band", { kind: "category", unit: null, colorField: "color" }), field("percent"), field("color", { kind: "category" })],
+      fields: [
+        field("band", { kind: "category", unit: null, colorField: "color" }),
+        field("percent"),
+        field("color", { kind: "category" }),
+      ],
       bindings: { x: "band", y: ["percent"] },
       rows: [
         { band: "A", percent: 10, color: "background); fill: url(https://example.com/x" },

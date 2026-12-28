@@ -12,6 +12,7 @@ using Nocturne.API.Services.Glucose;
 using Nocturne.API.Tests.Services.Alerts;
 using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Contracts.Alerts;
+using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Platform;
 using Nocturne.Core.Contracts.V4.Repositories;
@@ -312,7 +313,7 @@ public class ClockFaceAlertsGateTests
         httpContext.SetAuthContext(new AuthContext { IsAuthenticated = true, SubjectId = _owner });
         httpContext.SetGrantedScopes(new HashSet<string>(scopes));
         return new ClockFacesController(
-            _faces.Object, Mock.Of<ISensorGlucoseRepository>(), Mock.Of<ITenantMemberService>(),
+            _faces.Object, Mock.Of<ISensorGlucoseRepository>(), Mock.Of<ICanonicalGlucoseService>(), Mock.Of<ITenantMemberService>(),
             SettableTenantAccessor.Resolved(_tenant), Mock.Of<IGlucoseStatusClassifier>(),
             Mock.Of<IAlertRepository>(), Mock.Of<ICategoryReadContext>(), TimeProvider.System,
             Mock.Of<ILogger<ClockFacesController>>())

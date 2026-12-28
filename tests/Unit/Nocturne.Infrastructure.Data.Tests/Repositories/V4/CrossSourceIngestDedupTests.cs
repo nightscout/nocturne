@@ -2,9 +2,13 @@ using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using Moq;
 using Nocturne.Core.Contracts.Audit;
+using Nocturne.Core.Contracts.Infrastructure;
 using Nocturne.Core.Contracts.V4;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
+using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Repositories.V4;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Infrastructure.Data.Services.Deduplication;
@@ -50,7 +54,7 @@ public class CrossSourceIngestDedupTests : IDisposable
         var audit = new TestAuditActor();
         _boluses = new BolusRepository(factory, _dedup, audit, NullLogger<BolusRepository>.Instance);
         _carbs = new CarbIntakeRepository(factory, _dedup, audit, NullLogger<CarbIntakeRepository>.Instance);
-        _glucose = new SensorGlucoseRepository(factory, _dedup, audit, NullLogger<SensorGlucoseRepository>.Instance);
+        _glucose = new SensorGlucoseRepository(factory, _dedup, audit, NullLogger<SensorGlucoseRepository>.Instance, TimeProvider.System);
         _tempBasals = new TempBasalRepository(factory, _dedup, audit, NullLogger<TempBasalRepository>.Instance);
         _notes = new NoteRepository(factory, _dedup, audit, NullLogger<NoteRepository>.Instance);
     }
@@ -266,10 +270,89 @@ public class CrossSourceIngestDedupTests : IDisposable
     }
 
     [Fact]
-    public async Task TwoTidepoolBolusesOfOneSizeAtOneSecond_StayTwoDoses()
+    public async Task ATidepoolBolusSeveralAppsUploaded_IsOneDose()
     {
         await _boluses.BulkCreateAsync(
             [Bolus(1.2, EventTime, Connector, "tidepool_b1"), Bolus(1.2, EventTime, Connector, "tidepool_b2")],
+            WriteOrigin.Live);
+        await _boluses.BulkCreateAsync([Bolus(1.2, EventTime, Connector, "tidepool_b3")], WriteOrigin.Live);
+
+        (await VisibleBolusesAsync()).Should().ContainSingle().Which.LegacyId.Should().Be("tidepool_b1");
+    }
+
+    [Theory]
+    [InlineData(1, 1.2)]
+    [InlineData(1000, 1.2)]
+    [InlineData(0, 1.25)]
+    [InlineData(0, 1.201)]
+    public async Task TwoTidepoolBolusesAtAnotherTimeOrOfAnotherSize_StayTwoDoses(int millis, double insulin)
+    {
+        await _boluses.BulkCreateAsync(
+            [Bolus(1.2, EventTime, Connector, "tidepool_b1"), Bolus(insulin, EventTime.AddMilliseconds(millis), Connector, "tidepool_b2")],
+            WriteOrigin.Live);
+
+        (await VisibleBolusesAsync()).Should().HaveCount(2);
+    }
+
+    /// <summary>The write commits before the groups are judged, and the next sync finds the row as it sends it.</summary>
+    [Fact]
+    public async Task ACorrectionWhoseJudgingFailed_IsJudgedAtTheNextSync()
+    {
+        var linker = new Mock<IDuplicateLinker>();
+        var fails = false;
+        linker.Setup(l => l.DeduplicateBatchAsync(It.IsAny<RecordType>(), It.IsAny<IReadOnlyList<DeduplicationInput>>(), It.IsAny<CancellationToken>()))
+            .Returns((RecordType type, IReadOnlyList<DeduplicationInput> rows, CancellationToken ct) => _dedup.DeduplicateBatchAsync(type, rows, ct));
+        linker.Setup(l => l.RelinkAsync(It.IsAny<RecordType>(), It.IsAny<IReadOnlyList<DeduplicationInput>>(), It.IsAny<CancellationToken>()))
+            .Returns((RecordType type, IReadOnlyList<DeduplicationInput> rows, CancellationToken ct) =>
+                fails ? throw new InvalidOperationException("The store is away.") : _dedup.RelinkAsync(type, rows, ct));
+        var boluses = new BolusRepository(
+            new TestNocturneDbContextFactory(_context), linker.Object, new TestAuditActor(), NullLogger<BolusRepository>.Instance);
+        Bolus Copy(string id, double insulin)
+        {
+            var bolus = Bolus(insulin, EventTime, Connector, id);
+            bolus.SyncIdentifier = id;
+            return bolus;
+        }
+
+        await boluses.BulkCreateAsync([Copy("b1", 2), Copy("b2", 2)], WriteOrigin.Live);
+        fails = true;
+        await boluses.BulkCreateAsync([Copy("b1", 2), Copy("b2", 0.5)], WriteOrigin.Live);
+        (await VisibleBolusesAsync()).Should().ContainSingle();
+
+        fails = false;
+        await boluses.BulkCreateAsync([Copy("b1", 2), Copy("b2", 0.5)], WriteOrigin.Live);
+
+        (await VisibleBolusesAsync()).Select(b => b.Insulin).Should().BeEquivalentTo([2, 0.5]);
+        linker.Invocations.Clear();
+        await boluses.BulkCreateAsync([Copy("b1", 2), Copy("b2", 0.5)], WriteOrigin.Live);
+        await boluses.BulkCreateAsync([Copy("b1", 2), Copy("b2", 0.5)], WriteOrigin.Live);
+        linker.Invocations.Count.Should().BeLessThanOrEqualTo(1, "a row judged since it was written is not judged at each sync");
+    }
+
+    private sealed class FailsToReadWhatToJudge(NocturneDbContext context, IDuplicateLinker linker)
+        : BolusRepository(new TestNocturneDbContextFactory(context), linker, new TestAuditActor(), NullLogger<BolusRepository>.Instance)
+    {
+        protected override Task<IReadOnlyList<BolusEntity>> JudgedAgainAsync(
+            NocturneDbContext ctx, IReadOnlyList<BolusEntity> read, IReadOnlyList<BolusEntity> changed, CancellationToken ct) =>
+            throw new InvalidOperationException("The store is away.");
+    }
+
+    [Fact]
+    public async Task ANewCopyIsLinked_WhenWhichRowsToJudgeAgainCannotBeRead()
+    {
+        var boluses = new FailsToReadWhatToJudge(_context, _dedup);
+
+        await boluses.BulkCreateAsync([Bolus(2, EventTime, Connector, "b1")], WriteOrigin.Live);
+        await boluses.BulkCreateAsync([Bolus(2, EventTime, Connector, "b2")], WriteOrigin.Live);
+
+        (await VisibleBolusesAsync()).Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task TwoBolusesOfOneSizeAtOneTime_FromAnotherConnector_StayTwoDoses()
+    {
+        await _boluses.BulkCreateAsync(
+            [Bolus(1.2, EventTime, "glooko-connector", "g1"), Bolus(1.2, EventTime, "glooko-connector", "g2")],
             WriteOrigin.Live);
 
         (await VisibleBolusesAsync()).Should().HaveCount(2);
@@ -306,6 +389,32 @@ public class CrossSourceIngestDedupTests : IDisposable
             WriteOrigin.Live);
 
         (await _notes.GetAsync(EventTime.AddHours(-1), EventTime.AddHours(1), null, null)).Should().ContainSingle();
+    }
+
+    [Theory]
+    [InlineData(-10, true)]
+    [InlineData(10, true)]
+    [InlineData(-11, false)]
+    [InlineData(11, false)]
+    public async Task ATempBasal_IsBesideACopyThatStartsWithinTheWideWindow(int minutes, bool beside)
+    {
+        TempBasal Temp(DateTime at, double rate, string source) => new()
+        {
+            StartTimestamp = at,
+            EndTimestamp = at.AddMinutes(30),
+            Rate = rate,
+            DataSource = source,
+        };
+        var lone = await _tempBasals.CreateAsync(Temp(EventTime, 2, Connector), WriteOrigin.Live);
+        var copied = EventTime.AddMinutes(minutes);
+        var first = await _tempBasals.CreateAsync(Temp(copied, 1, "glooko-connector"), WriteOrigin.Live);
+        var second = await _tempBasals.CreateAsync(Temp(copied, 1, "mylife-connector"), WriteOrigin.Live);
+
+        var read = await _tempBasals.GetByIdsBesideCopiesAsync([lone.Id, first.Id, second.Id]);
+
+        read.Should().HaveCount(3);
+        read.Single(t => t.Record.Id == lone.Id).BesideCopy.Should().Be(beside);
+        read.Where(t => t.Record.Id != lone.Id).Should().OnlyContain(t => t.BesideCopy);
     }
 
     [Fact]

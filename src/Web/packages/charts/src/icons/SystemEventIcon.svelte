@@ -13,13 +13,7 @@
     color?: string;
   }
 
-  let {
-    eventType,
-    class: className = "",
-    size = 16,
-    strokeWidth = 2,
-    color,
-  }: Props = $props();
+  let { eventType, class: className = "", size = 16, strokeWidth = 2, color }: Props = $props();
 </script>
 
 {#if eventType === SystemEventType.Alarm}

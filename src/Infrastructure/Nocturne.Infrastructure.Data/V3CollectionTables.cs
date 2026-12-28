@@ -32,7 +32,10 @@ public static class V3CollectionTables
                     typeof(ApsSnapshotEntity), typeof(PumpSnapshotEntity), typeof(UploaderSnapshotEntity),
                     typeof(DeviceStatusExtrasEntity),
                 ],
-                ErasureLeavesBlock: true),
+                ErasureLeavesBlock: true)
+            {
+                PurgeableParts = [typeof(SensorStateReportEntity)],
+            },
             [V3Collection.Food] = new([typeof(FoodEntity)], ErasureLeavesBlock: true),
             [V3Collection.Profile] = new(
                 [
@@ -44,7 +47,9 @@ public static class V3CollectionTables
             [V3Collection.Settings] = new([typeof(SettingsEntity)], ErasureLeavesBlock: false),
         };
 
-    /// <summary>The table of every entity in <see cref="Collections"/>.</summary>
+    /// <summary>
+    /// The table of every entity in <see cref="V3CollectionStorage.Entities"/>, the tables no purge reaches.
+    /// </summary>
     public static IReadOnlySet<string> TableNames(IModel model) =>
         Collections.Values.SelectMany(collection => collection.Entities)
             .Select(type => model.FindEntityType(type)!.GetTableName()!)
@@ -58,4 +63,11 @@ public static class V3CollectionTables
 /// connector resync stores it again. A collection whose clients erase a document and then write the
 /// same identifier again on purpose leaves none.
 /// </param>
-public sealed record V3CollectionStorage(IReadOnlyList<Type> Entities, bool ErasureLeavesBlock);
+public sealed record V3CollectionStorage(IReadOnlyList<Type> Entities, bool ErasureLeavesBlock)
+{
+    /// <summary>
+    /// The entities whose rows share a document's correlation id and are deleted and erased with it,
+    /// but which no v3 read serves, so the retention purge still takes their deleted rows.
+    /// </summary>
+    public IReadOnlyList<Type> PurgeableParts { get; init; } = [];
+}

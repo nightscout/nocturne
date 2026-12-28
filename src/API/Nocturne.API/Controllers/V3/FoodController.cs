@@ -5,6 +5,8 @@ using Nocturne.API.Attributes;
 using Nocturne.API.Configuration;
 using Nocturne.API.Authorization;
 using Nocturne.API.Extensions;
+using Nocturne.API.Filters;
+using Nocturne.API.Helpers;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Models;
@@ -54,7 +56,6 @@ public class FoodController : BaseV3Controller<Food>
     [NightscoutEndpoint("/api/v3/food")]
     [ProducesResponseType(typeof(V3CollectionResponse<object>), 200)]
     [ProducesResponseType(typeof(V3ErrorResponse), 400)]
-    [ProducesResponseType(304)]
     [ProducesResponseType(500)]
     [RequireScope(Scope.FoodRead)]
     [ErrorEnvelope]
@@ -62,37 +63,19 @@ public class FoodController : BaseV3Controller<Food>
     {
         var parameters = ParseV3QueryParameters();
 
-        // Extract type filter from V3 filter criteria (type$eq=food or type$eq=quickpick)
-        var typeFilter = parameters.FilterCriteria.FirstOrDefault(f =>
-            f.Field.Equals("type", StringComparison.OrdinalIgnoreCase) && f.Operator == "eq"
-        );
-        var type = typeFilter?.Value?.ToString();
+        var foodRecords = await _foods.GetFoodWithAdvancedFilterAsync(count: int.MaxValue, cancellationToken: cancellationToken);
 
-        // Get all food records - we'll apply V3 filtering in memory
-        var foodRecords = await _foods.GetFoodWithAdvancedFilterAsync(
-            count: int.MaxValue, // Get all, filter later
-            skip: 0,
-            findQuery: null,
-            type: type,
-            cancellationToken: cancellationToken
-        );
+        var find = FindQuery.Parse(FindOf(parameters));
+        var matching = foodRecords
+            .Where(food => find.Matches(JsonSerializer.SerializeToElement(ToFilterDocument(food, food.Id))))
+            .ToList();
+        if (find.HasAbandonedRegex)
+            _logger.LogWarning("A food $re filter ran out of its time budget; matches may be incomplete");
 
-        var foodList = foodRecords.ToList();
-
-        // Apply V3 filter criteria
-        foodList = ApplyV3FilterCriteria(foodList, parameters.FilterCriteria);
-        foodList = OrderFood(foodList, parameters.Sort);
+        var foodList = OrderFood(matching, parameters.Sort);
 
         // Apply pagination
         foodList = foodList.Skip(parameters.Offset).Take(parameters.Limit).ToList();
-
-        // Check for conditional requests (304 Not Modified)
-        var lastModified = GetLastModified(foodList.Cast<object>());
-
-        if (lastModified.HasValue && ShouldReturn304(lastModified.Value, parameters))
-        {
-            return StatusCode(304);
-        }
 
         _logger.LogDebug(
             "Successfully returned {Count} food records with V3 format",
@@ -103,7 +86,7 @@ public class FoodController : BaseV3Controller<Food>
         return (ActionResult)CreateV3CollectionResponse(
             foodList.Select(f => ToV3Document(f, f.Id)).ToList(),
             parameters,
-            lastModified
+            GetLastModified(foodList)
         );
     }
 
@@ -130,10 +113,31 @@ public class FoodController : BaseV3Controller<Food>
     [ErrorEnvelope]
     public Task<ActionResult> GetFoodHistory(
         long lastModified,
-        [FromQuery] int limit = 1000,
+        [FromQuery] int limit = MaxLimit,
         CancellationToken cancellationToken = default
-    )
-        =>
+    ) => HistoryAsync(lastModified, limit, cancellationToken);
+
+    /// <summary>
+    /// Get foods written or deleted at or after the time in the <c>Last-Modified</c> request header, cut to the
+    /// whole second. The answer is that of the form with the time in the path.
+    /// </summary>
+    /// <param name="limit">Maximum number of foods to return (1-1000, default 1000).</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <response code="200">Changes at or after the given time.</response>
+    /// <response code="400">The header is missing or holds no time.</response>
+    [HttpGet("history")]
+    [NightscoutEndpoint("/api/v3/food/history")]
+    [ProducesResponseType(typeof(object), 200)]
+    [ProducesResponseType(typeof(V3ErrorResponse), 400)]
+    [ProducesResponseType(500)]
+    [RequireScope(Scope.FoodRead)]
+    [ErrorEnvelope]
+    public Task<ActionResult> GetFoodHistorySinceHeader(
+        [FromQuery] int limit = MaxLimit,
+        CancellationToken cancellationToken = default
+    ) => HistoryAsync(lastModified: null, limit, cancellationToken);
+
+    private Task<ActionResult> HistoryAsync(long? lastModified, int limit, CancellationToken cancellationToken) =>
         CreateV3HistoryResponseAsync(
             "food",
             lastModified,
@@ -143,9 +147,6 @@ public class FoodController : BaseV3Controller<Food>
             echoRequestCursorWhenEmpty: true
         );
 
-    /// <summary>
-    /// Apply V3 filter criteria to a list of food records
-    /// </summary>
     private static readonly IReadOnlyDictionary<string, Func<Food, object?>> SortKeys =
         new Dictionary<string, Func<Food, object?>>
         {
@@ -162,6 +163,7 @@ public class FoodController : BaseV3Controller<Food>
             ["gi"] = f => f.Gi,
             ["position"] = f => f.Position,
             ["created_at"] = f => f.CreatedAt,
+            ["date"] = f => f.Date,
             ["srvModified"] = f => f.SrvModified,
             ["srvCreated"] = f => f.SrvCreated,
         };
@@ -195,105 +197,6 @@ public class FoodController : BaseV3Controller<Food>
             _ => ((IComparable)left).CompareTo(right),
         };
 
-    private List<Food> ApplyV3FilterCriteria(List<Food> foods, List<V3FilterCriteria> criteria)
-    {
-        if (criteria == null || criteria.Count == 0)
-            return foods;
-
-        foreach (var filter in criteria)
-        {
-            // Skip type filter as it's already applied at the database level
-            if (filter.Field.Equals("type", StringComparison.OrdinalIgnoreCase))
-                continue;
-
-            var regex = filter is { Operator: "re", Value: string pattern } ? BoundedRegex.Create(pattern) : null;
-            foods = foods.Where(f => MatchesFilter(f, filter, regex)).ToList();
-            if (regex?.Abandoned == true)
-                _logger.LogWarning("A food $re filter ran out of its time budget; matches may be incomplete");
-        }
-
-        return foods;
-    }
-
-    /// <summary>
-    /// Check if a food record matches a filter criterion
-    /// </summary>
-    private bool MatchesFilter(Food food, V3FilterCriteria filter, BoundedRegex? regex)
-    {
-        var fieldValue = GetFieldValue(food, filter.Field);
-        if (fieldValue == null && filter.Value == null)
-            return true;
-        if (fieldValue == null || filter.Value == null)
-            return false;
-
-        return filter.Operator switch
-        {
-            "eq" => CompareValues(fieldValue, filter.Value) == 0,
-            "ne" => CompareValues(fieldValue, filter.Value) != 0,
-            "gt" => CompareValues(fieldValue, filter.Value) > 0,
-            "gte" => CompareValues(fieldValue, filter.Value) >= 0,
-            "lt" => CompareValues(fieldValue, filter.Value) < 0,
-            "lte" => CompareValues(fieldValue, filter.Value) <= 0,
-            "in" => filter.Value is string s && s.Split(',').Contains(fieldValue.ToString()),
-            "nin" => filter.Value is string s2 && !s2.Split(',').Contains(fieldValue.ToString()),
-            "re" => regex?.IsMatch(fieldValue.ToString() ?? "") == true,
-            _ => true,
-        };
-    }
-
-    /// <summary>
-    /// Get field value from a food object using reflection
-    /// </summary>
-    private object? GetFieldValue(Food food, string fieldName)
-    {
-        if (fieldName.Equals("_id", StringComparison.OrdinalIgnoreCase)
-            || fieldName.Equals("identifier", StringComparison.OrdinalIgnoreCase))
-            return MongoObjectId.Coerce(food.Id);
-
-        // Map lowercase field names to property names
-        var propertyMap = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
-        {
-            ["type"] = "Type",
-            ["category"] = "Category",
-            ["subcategory"] = "Subcategory",
-            ["name"] = "Name",
-            ["portion"] = "Portion",
-            ["carbs"] = "Carbs",
-            ["fat"] = "Fat",
-            ["protein"] = "Protein",
-            ["energy"] = "Energy",
-            ["gi"] = "Gi",
-            ["unit"] = "Unit",
-            ["hidden"] = "Hidden",
-            ["hideafteruse"] = "HideAfterUse",
-            ["position"] = "Position",
-        };
-
-        if (!propertyMap.TryGetValue(fieldName, out var propName))
-            propName = fieldName;
-
-        var prop = typeof(Food).GetProperty(propName);
-        return prop?.GetValue(food);
-    }
-
-    /// <summary>
-    /// Compare two values for filtering
-    /// </summary>
-    private int CompareValues(object a, object b)
-    {
-        // Try numeric comparison
-        if (
-            double.TryParse(a.ToString(), out var numA)
-            && double.TryParse(b.ToString(), out var numB)
-        )
-        {
-            return numA.CompareTo(numB);
-        }
-
-        // String comparison (case-insensitive)
-        return string.Compare(a.ToString(), b.ToString(), StringComparison.OrdinalIgnoreCase);
-    }
-
     /// <summary>
     /// Get a specific food record by ID with V3 format
     /// </summary>
@@ -303,6 +206,7 @@ public class FoodController : BaseV3Controller<Food>
     [HttpGet("{id}")]
     [NightscoutEndpoint("/api/v3/food/{id}")]
     [ProducesResponseType(typeof(V3Envelope<object>), 200)]
+    [ProducesResponseType(304)]
     [ProducesResponseType(typeof(V3ErrorResponse), 404)]
     [ProducesResponseType(410)]
     [ProducesResponseType(500)]
@@ -324,7 +228,10 @@ public class FoodController : BaseV3Controller<Food>
         if (food == null)
             return await FoodMissingAsync(id, cancellationToken);
 
-        var parameters = ParseV3QueryParameters(readSort: false); // Apply field selection if specified
+        if (DocumentNotModified(food.SrvModified) is { } notModified)
+            return notModified;
+
+        var parameters = ParseV3QueryParameters(isSearch: false); // Apply field selection if specified
         var result = ApplyFieldSelection(new[] { ToV3Document(food, food.Id) }, parameters.Fields)
             .FirstOrDefault();
 
@@ -341,9 +248,11 @@ public class FoodController : BaseV3Controller<Food>
     /// <param name="cancellationToken">Cancellation token</param>
     /// <returns>The <see cref="V3CreateResponse"/> for one document; the created records for an array.</returns>
     [HttpPost]
+    [V3UploadDate]
     [Authorize]
     [RequireScope(Scope.FoodReadWrite)]
     [NightscoutEndpoint("/api/v3/food")]
+    [ProducesResponseType(typeof(V3CreateResponse), 200)]
     [ProducesResponseType(typeof(V3CreateResponse), 201)]
     [ProducesResponseType(typeof(V3ErrorResponse), 400)]
     [ProducesResponseType(500)]
@@ -392,6 +301,19 @@ public class FoodController : BaseV3Controller<Food>
             );
         }
 
+        var single = foodData.ValueKind == JsonValueKind.Object ? foodRecords.Single() : null;
+        if (single is { Id: null or "" })
+        {
+            single.Id = DerivedId(foodData, single);
+            // The uploader did not choose this id, so an erased food does not keep the same one from being added again
+            if (await IsErasedAsync(V3Collection.Food, single.Id, cancellationToken))
+                single.Id = null;
+        }
+        else if (await IsErasedAsync(V3Collection.Food, single?.Id, cancellationToken))
+        {
+            return V3Deduplicated(single!.Id, srvModified: null);
+        }
+
         // Process each food record (date parsing, validation, etc.)
         foreach (var food in foodRecords)
         {
@@ -401,17 +323,33 @@ public class FoodController : BaseV3Controller<Food>
             }
         }
 
+        if (single is { IsValid: not false }
+            && await _foods.GetFoodByIdAsync(single.Id!, cancellationToken) is { } stored)
+        {
+            if (UnwrittenUpdateAnswer(
+                    V3Collection.Food, foodData, ToV3Document(stored, stored.Id), single.Id!,
+                    replace: true, deduplication: true) is { } unwritten)
+                return unwritten;
+
+            _documentProcessingService.PurifyDocument(single);
+            if (await _foodService.UpdateFoodAsync(single.Id!, single, FoodWriteMode.Legacy, cancellationToken) is { } replaced)
+                return V3Deduplicated(replaced.Id, replaced.SrvModified);
+        }
+
         var createdRecords = await _foodService.CreateFoodAsync(
             foodRecords,
             FoodWriteMode.Legacy,
             cancellationToken
         );
 
+        if (createdRecords is { Count: 0, Rejected: [{ Reason: var reason }, ..] })
+            return CreateV3ErrorResponse(400, reason);
+
         _logger.LogDebug("Successfully created {Count} food records", createdRecords.Count());
 
         if (foodData.ValueKind == JsonValueKind.Array)
         {
-            return StatusCode(201, createdRecords.ToArray());
+            return StatusCode(201, createdRecords.Rejected.Count == 0 ? createdRecords.ToArray() : UploadEcho.InSubmittedOrder(createdRecords));
         }
 
         if (createdRecords.Invalidated is [var invalidated])
@@ -433,11 +371,13 @@ public class FoodController : BaseV3Controller<Food>
     /// <returns><c>{"status": 200, "lastModified": ...}</c> on success</returns>
     /// <response code="400">The body is invalid, or changes a field the client may not modify, such as <c>isValid</c>.</response>
     [HttpPut("{id}")]
+    [V3UploadDate]
     [Authorize]
     [RequireScope(Scope.FoodReadWrite)]
     [NightscoutEndpoint("/api/v3/food/{id}")]
     [ProducesResponseType(200)]
-    [ProducesResponseType(typeof(V3ErrorResponse), 404)]
+    [ProducesResponseType(412)]
+    [ProducesResponseType(typeof(V3CreateResponse), 201)]
     [ProducesResponseType(410)]
     [ProducesResponseType(typeof(V3ErrorResponse), 400)]
     [ProducesResponseType(500)]
@@ -499,7 +439,16 @@ public class FoodController : BaseV3Controller<Food>
         var updatedFood = await _foodService.UpdateFoodAsync(id, food, FoodWriteMode.Legacy, cancellationToken);
 
         if (updatedFood == null)
-            return await FoodMissingAsync(id, cancellationToken);
+        {
+            if (await IsErasedAsync(V3Collection.Food, id, cancellationToken)
+                || (await _foods.GetFoodTombstonesAsync(id, cancellationToken)).Count > 0)
+                return await FoodMissingAsync(id, cancellationToken);
+
+            // Stored under the id its path names, as Nightscout does.
+            food.Id = id;
+            var created = await _foodService.CreateFoodAsync([food], FoodWriteMode.Legacy, cancellationToken);
+            return V3Created(nameof(GetFoodById), created.First().Id);
+        }
 
         _logger.LogDebug("Successfully updated food with ID {Id}", id);
 
@@ -569,8 +518,63 @@ public class FoodController : BaseV3Controller<Food>
             $"Food with ID '{id}' was not found",
             cancellationToken);
 
+    /// <summary>
+    /// Change the fields of a food that the body names, and leave the rest as they are.
+    /// </summary>
+    /// <param name="id">Food ID</param>
+    /// <param name="patchData">The fields to set. An object or an array replaces the stored one whole.</param>
+    /// <param name="cancellationToken">Cancellation token</param>
+    /// <returns><c>{"status": 200}</c> on success</returns>
+    /// <response code="400">The body names no field, changes one the client may not modify, such as <c>date</c>, or cannot be read.</response>
+    /// <response code="404">No food is stored under the ID.</response>
+    /// <response code="410">The food was deleted.</response>
+    [HttpPatch("{id}")]
+    [Authorize]
+    [RequireScope(Scope.FoodReadWrite)]
+    [NightscoutEndpoint("/api/v3/food/{id}")]
+    [ProducesResponseType(200)]
+    [ProducesResponseType(412)]
+    [ProducesResponseType(typeof(V3ErrorResponse), 400)]
+    [ProducesResponseType(typeof(V3ErrorResponse), 404)]
+    [ProducesResponseType(410)]
+    [ProducesResponseType(typeof(V3ErrorResponse), 422)]
+    [ProducesResponseType(500)]
+    [ErrorEnvelope]
+    public async Task<ActionResult> PatchFood(
+        string id,
+        [FromBody] JsonElement patchData,
+        CancellationToken cancellationToken = default
+    )
+    {
+        if (EmptyBodyRefusal(patchData) is { } empty)
+            return empty;
+
+        if (await _foods.GetFoodByIdAsync(id, cancellationToken) is not { } stored)
+            return await FoodMissingAsync(id, cancellationToken);
+
+        if (UnwrittenUpdateAnswer(V3Collection.Food, patchData, ToV3Document(stored, stored.Id), id, replace: false) is { } unwritten)
+            return unwritten;
+
+        JsonMergePatch.ApplyClientPatch(stored, patchData);
+        _documentProcessingService.SanitizeNamed(stored, JsonMergePatch.NamesOf(patchData));
+        if (ProcessFoodForCreation(stored) is { } refused)
+            return refused;
+
+        return await _foodService.UpdateFoodAsync(id, stored, FoodWriteMode.Legacy, cancellationToken) is null
+            ? await FoodMissingAsync(id, cancellationToken)
+            : V3Patched();
+    }
+
     private Task<ActionResult> FoodMissingAsync(string id, CancellationToken ct) =>
         V3MissingAsync(_foods.GetFoodTombstonesAsync(id, ct), "Food not found", $"Food with ID '{id}' was not found");
+
+    /// <summary>The id of a food sent without one, the same for each time it is sent, so a repeat replaces it.</summary>
+    /// <remarks>
+    /// NIGHTSCOUT-COMPAT: Nightscout takes foods of one <c>date</c> for the same document. Here they are the same only
+    /// with the same type and name, or a list sent with one date would keep its last food alone.
+    /// </remarks>
+    private static string DerivedId(JsonElement document, Food food) =>
+        MongoObjectId.Derive($"v3/food\0{document.GetProperty("date").GetInt64()}\0{food.Type}\0{food.Name}");
 
     /// <summary>
     /// Fills what a v3 create or replace of a food may leave out, the id and the type.
@@ -589,21 +593,27 @@ public class FoodController : BaseV3Controller<Food>
             food.Type = "food";
         }
 
+        if (food.Date is not null)
+            food.UtcOffset ??= 0;
+
         return string.IsNullOrEmpty(food.Name)
             ? CreateV3ErrorResponse(400, "Invalid request data", "Food name is required")
             : null;
     }
+
+    private static Food? ReadFood(JsonElement document) =>
+        NightscoutJsonBody.ReadObject<Food>(document, (food, identifier) => food.Id = identifier);
 
     /// <summary>
     /// Parse create request from JsonElement for Food objects
     /// </summary>
     /// <param name="jsonElement">JsonElement containing food data (single object or array)</param>
     /// <returns>Collection of Food objects</returns>
-    private IEnumerable<Food> ParseCreateRequestFromJsonElement(JsonElement jsonElement)
+    private List<Food> ParseCreateRequestFromJsonElement(JsonElement jsonElement)
     {
         try
         {
-            return NightscoutJsonBody.ReadObjects<Food>(jsonElement) ?? [];
+            return NightscoutJsonBody.ReadObjects(jsonElement, ReadFood) ?? [];
         }
         catch (JsonException ex)
         {

@@ -27,6 +27,7 @@ public static class HomeAssistantAppPublisherExtensions
         var initScriptPath = Path.Combine(solutionRoot, "docs", "postgres", "container-init", "00-init.sh");
         var caddyfilePath = Path.Combine(builder.AppHostDirectory, "caddy", "Caddyfile");
         var webDockerfilePath = Path.Combine(solutionRoot, "Dockerfile.web");
+        var migrationsDirectory = Path.Combine(solutionRoot, MigrationBaseline.Directory);
 
         builder.Pipeline.AddStep(HomeAssistantApp.Step(
             async ctx =>
@@ -34,17 +35,20 @@ public static class HomeAssistantAppPublisherExtensions
                 var outputPath = ctx.Services.GetRequiredService<IPipelineOutputService>().GetOutputDirectory();
                 var webImage = WebImage.Read(await File.ReadAllTextAsync(webDockerfilePath, ctx.CancellationToken));
 
+                var baseline = MigrationBaseline.Read(migrationsDirectory);
+
                 var rendered = HomeAssistantApp.Render(
                     await File.ReadAllTextAsync(Path.Combine(outputPath, "docker-compose.yaml"), ctx.CancellationToken),
                     await HomeAssistantApp.DefaultsAsync(ctx.Model.Resources, ctx.CancellationToken),
                     InstallScripts.GeneratedSecrets(ctx.Model),
                     await File.ReadAllTextAsync(caddyfilePath, ctx.CancellationToken),
-                    webImage);
+                    webImage,
+                    baseline);
 
                 var target = Path.Combine(outputPath, HomeAssistantApp.DirectoryName);
                 if (Directory.Exists(target))
                     Directory.Delete(target, recursive: true);
-                CopyTree(sourceDirectory, target, HomeAssistantApp.Placeholders(webImage));
+                CopyTree(sourceDirectory, target, HomeAssistantApp.Placeholders(webImage, baseline));
 
                 var generated = Path.Combine(target, HomeAssistantApp.GeneratedDirectory);
                 Directory.CreateDirectory(generated);
@@ -80,11 +84,49 @@ public static class HomeAssistantAppPublisherExtensions
 internal sealed record RenderedHomeAssistantApp(IReadOnlyDictionary<string, string> Files);
 
 /// <summary>
+/// The migration the database baseline is and the release it squashes up to, the oldest one this
+/// build upgrades from (see <c>scripts/squash-migrations.cs</c>), read from the migrations' source.
+/// </summary>
+internal sealed partial record MigrationBaseline(string MigrationId, string Release)
+{
+    public static readonly string Directory = Path.Combine(
+        "src", "Infrastructure", "Nocturne.Infrastructure.Data.Migrations", "Migrations");
+
+    [GeneratedRegex(@"\[MigrationBaseline\(""(?<release>v\d+\.\d+\.\d+)""\)\]", RegexOptions.CultureInvariant)]
+    private static partial Regex ReleaseAttribute();
+
+    [GeneratedRegex(@"\[Migration\(""(?<id>\w+)""\)\]", RegexOptions.CultureInvariant)]
+    private static partial Regex IdAttribute();
+
+    public static MigrationBaseline Read(string migrationsDirectory)
+    {
+        var sources = System.IO.Directory.GetFiles(migrationsDirectory, "*_Baseline.cs");
+        if (sources is not [var source])
+            throw new InvalidOperationException($"[home-assistant-app] {migrationsDirectory} has {sources.Length} baselines; it has exactly one.");
+        return Parse(File.ReadAllText(source), File.ReadAllText(Path.ChangeExtension(source, ".Designer.cs")));
+    }
+
+    public static MigrationBaseline Parse(string source, string designer)
+    {
+        var release = ReleaseAttribute().Match(source);
+        var id = IdAttribute().Match(designer);
+        return release.Success && id.Success
+            ? new MigrationBaseline(id.Groups["id"].Value, release.Groups["release"].Value)
+            : throw new InvalidOperationException("[home-assistant-app] The baseline migration does not name its release (vX.Y.Z) and its id.");
+    }
+}
+
+/// <summary>
 /// What the runtime stage of <c>Dockerfile.web</c> gives the web app, which the app's one image
 /// has to give it too: the major version of Node, the environment other than PORT, which the app
-/// chooses, and the import check its build runs.
+/// chooses, and the import check its build runs. The app installs the production dependencies
+/// again, for glibc, with the pnpm of the stage that installs them for the image.
 /// </summary>
-internal sealed partial record WebImage(string NodeMajor, IReadOnlyDictionary<string, string> Environment, string ImportCheck)
+internal sealed partial record WebImage(
+    string NodeMajor,
+    IReadOnlyDictionary<string, string> Environment,
+    string ImportCheck,
+    string PnpmVersion)
 {
     [GeneratedRegex(@"^FROM\s+(--platform=\S+\s+)?(docker\.io/library/)?node:(?<major>\d+)\b", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
     private static partial Regex NodeStage();
@@ -99,6 +141,12 @@ internal sealed partial record WebImage(string NodeMajor, IReadOnlyDictionary<st
 
     [GeneratedRegex(@"^RUN\s+node\s+-e\s", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
     private static partial Regex ImportCheckInstruction();
+
+    [GeneratedRegex(@"^RUN\s+pnpm\s+install\s(.*\s)?--prod(\s|$)", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
+    private static partial Regex ProductionInstall();
+
+    [GeneratedRegex(@"^RUN\s+npm\s+install\s+-g\s+pnpm@(?<version>\d[\w.+-]*)$", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
+    private static partial Regex PnpmInstall();
 
     public static WebImage Read(string dockerfile)
     {
@@ -129,7 +177,30 @@ internal sealed partial record WebImage(string NodeMajor, IReadOnlyDictionary<st
             throw new InvalidOperationException(
                 $"[home-assistant-app] Dockerfile.web's runtime stage has {checks.Count} import checks (RUN node -e lines); the app runs exactly one.");
 
-        return new WebImage(node.Groups["major"].Value, environment, checks[0]);
+        return new WebImage(node.Groups["major"].Value, environment, checks[0], PnpmOf(instructions));
+    }
+
+    private static string PnpmOf(List<string> instructions)
+    {
+        var starts = instructions
+            .Select((line, index) => (line, index))
+            .Where(instruction => instruction.line.StartsWith("FROM ", StringComparison.OrdinalIgnoreCase))
+            .Select(instruction => instruction.index)
+            .Append(instructions.Count)
+            .ToList();
+        var installing = starts.Zip(starts.Skip(1), (start, end) => instructions[(start + 1)..end])
+            .Where(stage => stage.Any(line => ProductionInstall().IsMatch(line)))
+            .ToList();
+        if (installing.Count != 1)
+            throw new InvalidOperationException(
+                $"[home-assistant-app] Dockerfile.web has {installing.Count} stages that install the production dependencies (RUN pnpm install --prod); the app installs them again with the pnpm of exactly one.");
+
+        var pnpm = installing[0].Select(line => PnpmInstall().Match(line)).Where(match => match.Success).ToList();
+        if (pnpm.Count != 1)
+            throw new InvalidOperationException(
+                $"[home-assistant-app] The Dockerfile.web stage that installs the production dependencies has {pnpm.Count} RUN npm install -g pnpm@<version> lines; the app installs exactly that one.");
+
+        return pnpm[0].Groups["version"].Value;
     }
 
     /// <summary>
@@ -186,10 +257,16 @@ internal static class HomeAssistantApp
     public const string PostgresInitName = "postgres-init.sh";
 
     private const string Loopback = "127.0.0.1";
+
+    /// <summary>The app's one volume, which holds the database.</summary>
+    private const string Data = "/data";
     private const string Api = "nocturne-api";
     private const string Web = "nocturne-web";
     private const string Postgres = "nocturne-postgres-server";
     private const string Gateway = "gateway";
+
+    /// <summary>The app was first published after this release, so an earlier baseline has no app to carry.</summary>
+    private static readonly Version LastReleaseWithoutTheApp = new(0, 4, 1);
 
     private const string GeneratedNotice =
         "# GENERATED by scripts/publish-release.cs from the Aspire AppHost. Do not edit this copy by hand.\n";
@@ -204,12 +281,13 @@ internal static class HomeAssistantApp
 
     /// <summary>
     /// The keys of each compose service the app reads or reproduces otherwise: the Postgres data
-    /// volume is <c>/data/postgres</c> and its init script config is <see cref="PostgresInitName"/>.
+    /// volume is <c>/data/postgres</c>, the API's disk probe is <see cref="Data"/>, and the init script config is
+    /// <see cref="PostgresInitName"/>.
     /// A key outside these (a new volume, a command, an env_file) is something the app would drop.
     /// </summary>
     private static readonly Dictionary<string, HashSet<string>> ReadKeys = new()
     {
-        [Api] = ["environment", "expose"],
+        [Api] = ["environment", "expose", "volumes"],
         [Web] = ["environment", "expose"],
         [Postgres] = ["environment", "expose", "command", "configs", "volumes"],
         [Gateway] = ["environment", "expose", "command", "entrypoint"],
@@ -240,13 +318,20 @@ internal static class HomeAssistantApp
     ];
 
     /// <summary>What a <c>@@NAME@@</c> in the app's hand-written files stands for.</summary>
-    public static IReadOnlyDictionary<string, string> Placeholders(WebImage web)
+    public static IReadOnlyDictionary<string, string> Placeholders(WebImage web, MigrationBaseline baseline)
         => new Dictionary<string, string>(PublishedStack.Placeholders, StringComparer.Ordinal)
         {
+            ["BASELINE_APP"] = BaselineApp(baseline.Release.TrimStart('v')),
             ["WEB_IMPORT_CHECK"] = web.ImportCheck,
             ["WEB_NODE_MAJOR"] = web.NodeMajor,
+            ["WEB_PNPM_VERSION"] = web.PnpmVersion,
             ["POSTGRES_PORT"] = AppPorts[Postgres].ToString(System.Globalization.CultureInfo.InvariantCulture),
         };
+
+    private static string BaselineApp(string version)
+        => Version.Parse(version) > LastReleaseWithoutTheApp
+            ? $"{PublishedStack.ImageRepository}/nocturne-home-assistant-${{BUILD_ARCH}}:{version}"
+            : "${BUILD_FROM}";
 
     /// <summary>What the container needs that the compose leaves to the images it no longer runs.</summary>
     private static void Adjust(string service, Dictionary<string, string> env, WebImage web)
@@ -258,6 +343,8 @@ internal static class HomeAssistantApp
                 env.Remove("HTTP_PORTS");
                 env["ASPNETCORE_URLS"] = $"http://{Loopback}:{AppPorts[Api]}";
                 env["DOTNET_RUNNING_IN_CONTAINER"] = "true";
+                env[Nocturne.Core.Constants.ServiceNames.ConfigKeys.InstallType] = "home-assistant";
+                env[PublishedStack.DiskProbeVariable] = Data;
                 break;
             case Web:
                 env["PORT"] = AppPorts[Web].ToString(System.Globalization.CultureInfo.InvariantCulture);
@@ -295,7 +382,8 @@ internal static class HomeAssistantApp
         IReadOnlyDictionary<string, string> defaults,
         IReadOnlyList<string> secrets,
         string caddyfile,
-        WebImage web)
+        WebImage web,
+        MigrationBaseline baseline)
     {
         // A secret of a feature the app does not offer stays empty rather than generated.
         secrets = [.. secrets.Where(secret => !Unset.Contains(secret))];
@@ -330,6 +418,7 @@ internal static class HomeAssistantApp
             ["postgres.args"] = PostgresArgs(postgres),
             ["routes.caddy"] = Routes(Service(services, Gateway), ports),
             ["tls-ask.caddy"] = TlsAsk(caddyfile, ports[Api]),
+            ["baseline"] = $"{baseline.MigrationId} {baseline.Release}\n",
             ["secrets"] = string.Concat(secrets.Select(secret => secret + "\n")),
             ["variables"] = string.Concat(runtime.Select(name => name + "\n")),
         };
@@ -372,8 +461,18 @@ internal static class HomeAssistantApp
                     throw new InvalidOperationException(
                         $"[home-assistant-app] {name} sets {setting} in the compose, which the app does not reproduce.");
             }
+
+            if (name == Api && ((YamlMappingNode)node).Children.TryGetValue("volumes", out var volumes)
+                && ((YamlSequenceNode)volumes).FirstOrDefault(v => !IsDiskProbe(v)) is { } unread)
+                throw new InvalidOperationException(
+                    $"[home-assistant-app] {name} mounts {unread} in the compose, which the app does not reproduce.");
         }
     }
+
+    private static bool IsDiskProbe(YamlNode volume)
+        => volume is YamlMappingNode mount
+            && mount.Children.TryGetValue("target", out var target)
+            && target is YamlScalarNode { Value: PublishedStack.DiskProbePath };
 
     private static YamlMappingNode Service(YamlMappingNode services, string name)
         => services.Children.TryGetValue(new YamlScalarNode(name), out var node)

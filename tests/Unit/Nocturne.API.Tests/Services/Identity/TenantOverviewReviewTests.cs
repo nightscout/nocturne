@@ -16,6 +16,7 @@ using Nocturne.Core.Contracts.Analytics;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Identity;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Contracts.Reports;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models.Authorization;
@@ -29,7 +30,7 @@ using static Nocturne.API.Tests.Services.Identity.TenantOverviewTestKit;
 namespace Nocturne.API.Tests.Services.Identity;
 
 [Trait("Category", "Unit")]
-public partial class TenantOverviewReviewTests
+public partial class TenantOverviewReviewTests : TenantOverviewDatabases
 {
     private static readonly DateTime Now = new(2026, 11, 20, 12, 0, 0, DateTimeKind.Utc);
 
@@ -212,7 +213,7 @@ public partial class TenantOverviewReviewTests
 
         harness.MostAtOnce.Should().BeInRange(2, 8, "people are read several at a time, and never more than eight");
         review.People.Should().HaveCount(Crowd);
-        review.People.Select(p => p.TenantId).Should().Equal(people, "people keep the order they were given though their reads finish out of order");
+        review.People.Select(p => p.TenantId).Should().Equal(people, "people keep their membership order though their reads finish out of order");
         var byMean = review.People.OrderBy(p => meanOf[p.TenantId]).ToList();
         byMean.Select(p => p.Statistics!.Gmi).Should().BeInAscendingOrder().And.OnlyHaveUniqueItems(
             "each person's figures come from their own readings");
@@ -663,6 +664,7 @@ public partial class TenantOverviewReviewTests
                 return records.Object;
             });
             services.AddScoped<IAlertRepository>(sp => new AlertRepository(sp.GetRequiredService<INocturneDbContextFactory>()));
+            services.AddScoped(_ => Mock.Of<ITargetRangeResolver>());
             services.AddScoped(_ =>
             {
                 var canonical = new Mock<ICanonicalGlucoseService>();
@@ -709,6 +711,12 @@ public partial class TenantOverviewReviewTests
                         return (IEnumerable<SensorGlucose>)readings;
                     });
                 return glucose.Object;
+            });
+            services.AddScoped(_ =>
+            {
+                var goals = new Mock<IGoalRepository>();
+                goals.Setup(g => g.GetAllAsync(It.IsAny<CancellationToken>())).ReturnsAsync([]);
+                return goals.Object;
             });
             AddUntouched<IBolusRepository>(services);
             AddUntouched<ICarbIntakeRepository>(services);

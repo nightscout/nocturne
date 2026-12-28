@@ -73,6 +73,10 @@ independently:
 | Food & meals | Your saved food items and the meals you have logged |
 | Reports | The report pages, such as the day-by-day and profile reports |
 
+The dashboard shows the insulin on board and the carbs on board only when
+**Treatments** and **Device status** are both on, and only when your pump or closed
+loop reported them.
+
 When public access is first switched on, only **Blood glucose** is shared. Every
 other category stays private until you deliberately switch it on, so a link you
 turn on and forget about never quietly widens.
@@ -119,7 +123,9 @@ of the link is the exception: the link has only the part of that day that it sho
 There is no expiry: the link works until you turn public access off. Two controls
 end it:
 
-- **Switch public access off.** The link stops working immediately.
+- **Switch public access off.** The link stops working immediately. If you turn
+  public access on again, you get a new link. It does not keep your earlier choices:
+  it shares only **Blood glucose**, for the last 24 hours, until you change it.
 - **Regenerate.** Nocturne issues a brand-new link and the old one stops working
   immediately. Use this when a link has spread further than you meant it to, but
   you still want the daycare (or whoever) to have one. You just have to hand out

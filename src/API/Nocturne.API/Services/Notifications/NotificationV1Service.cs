@@ -42,9 +42,15 @@ public class NotificationV1Service : INotificationV1Service
         _time = timeProvider;
     }
 
-    public async Task<NotificationAckResponse> AckNotificationAsync(
+    public Task<NotificationAckResponse> AckNotificationAsync(
         NotificationAckRequest request,
         CancellationToken cancellationToken = default
+    ) => AckNotificationAsync(request, _time.GetUtcNow(), cancellationToken);
+
+    private async Task<NotificationAckResponse> AckNotificationAsync(
+        NotificationAckRequest request,
+        DateTimeOffset now,
+        CancellationToken cancellationToken
     )
     {
         try
@@ -55,10 +61,10 @@ public class NotificationV1Service : INotificationV1Service
                 request.Group
             );
 
-            var currentTime = _time.GetUtcNow().ToUnixTimeMilliseconds();
+            var currentTime = now.ToUnixTimeMilliseconds();
             var silenceTime = request.Time ?? NotificationAckRequest.DefaultSilenceTimeMs;
 
-            if (!_snoozes.TrySnooze(_tenantAccessor.TenantId, request.Level, request.Group, silenceTime))
+            if (!_snoozes.TrySnooze(_tenantAccessor.TenantId, request.Level, request.Group, silenceTime, now))
             {
                 var message =
                     $"Alarm has already been snoozed, don't snooze it again, level: {request.Level}, group: {request.Group}";
@@ -79,19 +85,19 @@ public class NotificationV1Service : INotificationV1Service
             );
 
             // Send clear alarm notification if requested (replaces legacy ctx.bus.emit('notification', notify))
-            if (request.SendClear == true)
+            if (request.Clear is { } reach)
             {
                 var clearNotification = new NotificationBase
                 {
                     Clear = true,
                     Group = request.Group,
                     Level = request.Level,
-                    Title = $"Alarm Cleared - {request.Group}",
-                    Message = $"Level {request.Level} alarm has been acknowledged and cleared",
+                    Title = "All Clear",
+                    Message = $"{request.Group} - {(request.Level == 2 ? "Urgent" : "Warning")} was ack'd",
                     Timestamp = currentTime,
                 };
 
-                await _signalRBroadcastService.BroadcastClearAlarmAsync(clearNotification);
+                await _signalRBroadcastService.BroadcastClearAlarmAsync(clearNotification, reach);
             }
 
             // If level 2 (URGENT), also acknowledge level 1 (WARN) - legacy behavior
@@ -104,6 +110,7 @@ public class NotificationV1Service : INotificationV1Service
                         Group = request.Group,
                         Time = request.Time,
                     },
+                    now,
                     cancellationToken
                 );
             }

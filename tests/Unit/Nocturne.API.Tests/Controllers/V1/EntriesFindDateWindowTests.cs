@@ -24,6 +24,7 @@ public class EntriesFindDateWindowTests
 {
     private static readonly DateTimeOffset Now = new(2026, 9, 27, 12, 0, 0, TimeSpan.Zero);
     private static readonly long WindowStartMills = Now.AddDays(-4).ToUnixTimeMilliseconds();
+    private static readonly long NewestBoundMills = Now.AddMinutes(5).ToUnixTimeMilliseconds();
 
     [Theory]
     [InlineData("")]
@@ -39,6 +40,56 @@ public class EntriesFindDateWindowTests
 
         FindQuery.Parse(query().Find).FromMills.Should().Be(WindowStartMills);
     }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("count=5")]
+    [InlineData("find[sgv][$gte]=180")]
+    public async Task GetEntries_WithNoDateConstraint_LeavesOutAReadingDatedAfterTheClockSkewBound(string queryString)
+    {
+        var (controller, query) = NewController(queryString);
+
+        await controller.GetEntries(count: 5);
+
+        var window = FindQuery.Parse(query().Find);
+        window.ToMills.Should().Be(NewestBoundMills);
+        window.Matches(EntryAt(Now.AddHours(3))).Should().BeFalse();
+        window.Matches(EntryAt(Now.AddMinutes(4))).Should().BeTrue();
+        window.Matches(EntryAt(Now.AddMinutes(-5))).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task GetEntries_WithAFindParameterAndNoDateConstraint_BoundsTheNewestToo()
+    {
+        var (controller, query) = NewController("");
+
+        await controller.GetEntries(find: "{\"sgv\":{\"$gte\":180}}");
+
+        FindQuery.Parse(query().Find).ToMills.Should().Be(NewestBoundMills);
+    }
+
+    [Fact]
+    public async Task GetEntry_TypeSpecWithNoDateConstraint_BoundsTheNewestToo()
+    {
+        var (controller, query) = NewController("count=5");
+
+        await controller.GetEntry("sgv", count: 5);
+
+        FindQuery.Parse(query().Find).ToMills.Should().Be(NewestBoundMills);
+    }
+
+    [Fact]
+    public async Task GetEntries_WithADateLowerBound_ReadsAReadingDatedAheadWhenItsTimeIsNamed()
+    {
+        var (controller, query) = NewController("find[date][$gte]=1700000000000");
+
+        await controller.GetEntries();
+
+        FindQuery.Parse(query().Find).ToMills.Should().BeNull();
+    }
+
+    private static Entry EntryAt(DateTimeOffset at) =>
+        new() { Type = "sgv", Sgv = 200, Mills = at.ToUnixTimeMilliseconds() };
 
     [Fact]
     public async Task GetEntries_WithNoQueryAtAll_ReadsOnlyTheLastFourDays()
@@ -150,6 +201,39 @@ public class EntriesFindDateWindowTests
             .Should().Contain("&find[date][$gte]=");
         LegacyFindDateWindow.Apply("{\"sgv\":1}", Now, "date", windowUnfiltered: true)
             .Should().Contain("\"date\":{\"$gte\":");
+        LegacyFindDateWindow.Apply(null, Now, "date", windowUnfiltered: true, boundNewest: true)
+            .Should().Contain("&find[date][$lte]=");
+        LegacyFindDateWindow.Apply("a=b", Now, "date", windowUnfiltered: true, boundNewest: true)
+            .Should().Contain("&find[date][$lte]=");
+        LegacyFindDateWindow.Apply("{\"sgv\":1}", Now, "date", windowUnfiltered: true, boundNewest: true)
+            .Should().Contain("\"$lte\":");
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("a=b")]
+    [InlineData("{\"sgv\":1}")]
+    public void Apply_WithoutBoundNewest_NamesNoUpperEnd(string? find)
+    {
+        var result = LegacyFindDateWindow.Apply(find, Now, "date", windowUnfiltered: true);
+
+        result.Should().NotContain("$lte");
+        var parsed = FindQuery.Parse(result);
+        parsed.FromMills.Should().Be(WindowStartMills);
+        parsed.ToMills.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("a=b")]
+    [InlineData("{\"sgv\":1}")]
+    public void Apply_WithBoundNewest_EndsTheWindowAtTheClockSkewBoundInEveryWireForm(string? find)
+    {
+        var parsed = FindQuery.Parse(
+            LegacyFindDateWindow.Apply(find, Now, "date", windowUnfiltered: true, boundNewest: true));
+
+        parsed.FromMills.Should().Be(WindowStartMills);
+        parsed.ToMills.Should().Be(NewestBoundMills);
     }
 
     private static (EntriesController Controller, Func<EntryQuery> Query) NewController(string queryString)

@@ -6,12 +6,13 @@
 import { GlucoseStatus } from "@nocturne/api-client";
 import { glucoseStatusTileVariant, type GlucoseTileVariant } from "@nocturne/ui/glucose";
 
+/** The colour of each status as text on the page; a tile takes {@link getGlucoseTileVariant}. */
 export const glucoseStatusStyles: Record<GlucoseStatus, string> = {
-  [GlucoseStatus.UrgentLow]: "text-glucose-very-low",
-  [GlucoseStatus.Low]: "text-glucose-low",
-  [GlucoseStatus.InRange]: "text-glucose-in-range",
-  [GlucoseStatus.High]: "text-glucose-high",
-  [GlucoseStatus.UrgentHigh]: "text-glucose-very-high",
+  [GlucoseStatus.UrgentLow]: "text-glucose-very-low-text",
+  [GlucoseStatus.Low]: "text-glucose-low-text",
+  [GlucoseStatus.InRange]: "text-glucose-in-range-text",
+  [GlucoseStatus.High]: "text-glucose-high-text",
+  [GlucoseStatus.UrgentHigh]: "text-glucose-very-high-text",
   [GlucoseStatus.Stale]: "text-muted-foreground",
   [GlucoseStatus.Unknown]: "text-muted-foreground",
 };
@@ -44,8 +45,22 @@ export function getGlucoseVariantProperty(variant: GlucoseTileVariant): string |
   return variant === "neutral" ? undefined : `--glucose-${variant}`;
 }
 
-/** The colour a status fills its tile with, for a surface coloured inline. */
-export function getGlucoseStatusColor(status: GlucoseStatus | undefined): string | undefined {
+/**
+ * The colour of a status, for a surface coloured inline: the fill of its tile, its name or value as
+ * text on the page, or the ink on that fill. Undefined for a status that names no range.
+ */
+export function getGlucoseStatusColor(
+  status: GlucoseStatus | undefined,
+  use: "fill" | "text" | "foreground" = "fill"
+): string | undefined {
   const property = getGlucoseVariantProperty(getGlucoseTileVariant(status));
-  return property && `var(${property})`;
+  return property && `var(${property}${use === "fill" ? "" : `-${use}`})`;
+}
+
+/** The text grade of a range's fill, as a chart colours its readings; any other colour as it is. */
+export function glucoseTextColor(fill: string): string {
+  return fill.replace(
+    /^var\((--glucose-(?:very-low|low|in-range|high|very-high))\)$/,
+    "var($1-text)"
+  );
 }

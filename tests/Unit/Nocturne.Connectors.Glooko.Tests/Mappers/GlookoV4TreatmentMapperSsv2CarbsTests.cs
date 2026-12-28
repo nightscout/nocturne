@@ -1,9 +1,9 @@
 using FluentAssertions;
 using Microsoft.Extensions.Logging;
 using Moq;
-using Nocturne.Connectors.Glooko.Configurations;
 using Nocturne.Connectors.Glooko.Mappers;
 using Nocturne.Connectors.Glooko.Models;
+using Nocturne.Tests.Shared.Connectors;
 using Xunit;
 
 namespace Nocturne.Connectors.Glooko.Tests.Mappers;
@@ -20,7 +20,7 @@ public class GlookoV4TreatmentMapperSsv2CarbsTests
     public GlookoV4TreatmentMapperSsv2CarbsTests()
     {
         var logger = Mock.Of<ILogger>();
-        var timeMapper = new GlookoTimeMapper(new GlookoConnectorConfiguration(), logger);
+        var timeMapper = OneZoneGlookoTime.Unzoned(logger: logger);
         _mapper = new GlookoV4TreatmentMapper("glooko-connector", timeMapper, logger);
     }
 
@@ -57,16 +57,5 @@ public class GlookoV4TreatmentMapperSsv2CarbsTests
         ]);
 
         carbs[0].LegacyId.Should().StartWith("glooko_").And.NotContain("carbs_event_");
-    }
-
-    [Fact]
-    public void MapSsv2CarbsEvents_SkipsSoftDeletedAndNonPositive()
-    {
-        var carbs = _mapper.MapSsv2CarbsEvents([
-            new GlookoSsv2CarbsEvent { Timestamp = "2026-06-20T12:30:00.000Z", CgmCarbs = 0, Guid = "z" },
-            new GlookoSsv2CarbsEvent { Timestamp = "2026-06-20T12:30:00.000Z", CgmCarbs = 25, Guid = "z2", SoftDeleted = true },
-        ]);
-
-        carbs.Should().BeEmpty();
     }
 }

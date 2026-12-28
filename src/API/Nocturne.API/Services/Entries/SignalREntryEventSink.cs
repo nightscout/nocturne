@@ -15,6 +15,9 @@ namespace Nocturne.API.Services.Entries;
 /// The only cache this clears is eHbA1c: the years a written reading reaches (<see cref="OnWrittenAsync"/>),
 /// or all of them after a bulk delete. The entry reads are cleared by
 /// <see cref="Nocturne.Core.Contracts.V4.ILegacyReadCacheInvalidation"/>.
+/// A reading dated past <see cref="DeviceClockSkew.LatestCredible"/> is left out of the DataHub's <c>dataUpdate</c>,
+/// and its storage events carry <see cref="StorageDocumentEvent.BeyondClockSkew"/>, which the bridge reads to leave
+/// it out of its category rooms while classic deltas and v3 clients still hear of it.
 /// <c>dataUpdate</c> broadcasts are suppressed on single-record updates to avoid duplicate client refreshes.
 /// A broadcast does not throw (<see cref="ISignalRBroadcastService"/>), and a failed cache clear is logged,
 /// so nothing here fails the write that has already committed.
@@ -25,7 +28,9 @@ internal class SignalREntryEventSink : IDataEventSink<Entry>
 {
     private readonly ITenantCache _cache;
     private readonly ISignalRBroadcastService _broadcast;
+    private readonly TimeProvider _time;
     private readonly ILogger<SignalREntryEventSink> _logger;
+    private readonly ServedDocuments? _served;
     private const string CollectionName = "entries";
 
     /// <summary>
@@ -33,24 +38,53 @@ internal class SignalREntryEventSink : IDataEventSink<Entry>
     /// </summary>
     /// <param name="cache">The tenant cache whose eHbA1c families a write clears.</param>
     /// <param name="broadcast">Sends the storage events.</param>
+    /// <param name="time">The clock the credible bound is read from.</param>
     /// <param name="logger">The logger instance.</param>
+    /// <param name="served">None in tests of one write.</param>
     public SignalREntryEventSink(
         ITenantCache cache,
         ISignalRBroadcastService broadcast,
-        ILogger<SignalREntryEventSink> logger)
+        TimeProvider time,
+        ILogger<SignalREntryEventSink> logger,
+        ServedDocuments? served = null)
     {
         _cache = cache;
         _broadcast = broadcast;
+        _time = time;
         _logger = logger;
+        _served = served;
     }
 
-    public async Task OnCreatedAsync(IReadOnlyList<Entry> entries, CancellationToken ct = default)
+    public Task OnCreatedAsync(IReadOnlyList<Entry> entries, CancellationToken ct = default) =>
+        AnnounceAsync(entries, deleted: null, () => CreateAsync(entries));
+
+    private Task AnnounceAsync(IReadOnlyList<Entry> written, Entry? deleted, Func<Task> send) =>
+        _served is null
+            ? send()
+            : _served.AnnounceAsync(
+                typeof(Entry),
+                written,
+                deleted is null || ServedDocuments.IdOf(deleted) is not { } id ? [] : [(id, deleted)],
+                send,
+                new DocumentSends(
+                    entry => CreateAsync([(Entry)entry]), entry => UpdateAsync((Entry)entry), (_, entry) => DeleteAsync((Entry)entry!)));
+
+    private async Task CreateAsync(IReadOnlyList<Entry> entries)
     {
+        var latestCredibleMills = LatestCredibleMills();
         foreach (var entry in entries)
-            await _broadcast.BroadcastStorageCreateAsync(CollectionName, new StorageDocumentEvent(CollectionName, entry));
+            await _broadcast.BroadcastStorageCreateAsync(CollectionName, StorageEvent(entry, latestCredibleMills));
 
-        await _broadcast.BroadcastDataUpdateAsync(entries.ToArray());
+        var credible = entries.Where(e => e.Mills <= latestCredibleMills).ToArray();
+        if (credible.Length > 0)
+            await _broadcast.BroadcastDataUpdateAsync(credible);
     }
+
+    private long LatestCredibleMills() =>
+        DeviceClockSkew.LatestCredible(_time.GetUtcNow().UtcDateTime).ToMills();
+
+    private static StorageDocumentEvent StorageEvent(Entry entry, long latestCredibleMills) =>
+        new(CollectionName, entry) { BeyondClockSkew = entry.Mills > latestCredibleMills };
 
     /// <summary>
     /// Clears the eHbA1c years the written readings feed, for every write origin: a completed year's
@@ -69,23 +103,21 @@ internal class SignalREntryEventSink : IDataEventSink<Entry>
         await ClearAsync(DataOverviewService.EHbA1cCacheFamilies(readings), ct);
     }
 
-    public async Task OnUpdatedAsync(Entry entry, CancellationToken ct = default)
-    {
-        await _broadcast.BroadcastStorageUpdateAsync(CollectionName, new StorageDocumentEvent(CollectionName, entry));
-    }
+    public Task OnUpdatedAsync(Entry entry, CancellationToken ct = default) =>
+        AnnounceAsync([entry], deleted: null, () => UpdateAsync(entry));
+
+    private Task UpdateAsync(Entry entry) =>
+        _broadcast.BroadcastStorageUpdateAsync(CollectionName, StorageEvent(entry, LatestCredibleMills()));
 
     /// <remarks>
     /// Without the deleted entry nothing is sent: a bulk path that did not read the entry it removed
     /// has no identifier to give.
     /// </remarks>
-    public async Task OnDeletedAsync(Entry? entry, CancellationToken ct = default)
-    {
-        if (entry is null)
-            return;
+    public Task OnDeletedAsync(Entry? entry, CancellationToken ct = default) =>
+        entry is null ? Task.CompletedTask : AnnounceAsync([], entry, () => DeleteAsync(entry));
 
-        await _broadcast.BroadcastStorageDeleteAsync(
-            CollectionName, new StorageDeleteEvent(CollectionName, (entry as IProcessableDocument)?.Id, entry));
-    }
+    private Task DeleteAsync(Entry entry) =>
+        _broadcast.BroadcastStorageDeleteAsync(CollectionName, new StorageDeleteEvent(CollectionName, entry.Id, entry));
 
     public async Task OnBulkDeletedAsync(long deletedCount, CancellationToken ct = default)
     {

@@ -1,5 +1,7 @@
 using Microsoft.Extensions.DependencyInjection;
+using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Infrastructure.Data.Extensions;
+using Nocturne.Infrastructure.Data.Repositories.V4;
 using Nocturne.Infrastructure.Data.Services;
 
 namespace Nocturne.Infrastructure.Data.Tests.Extensions;
@@ -25,4 +27,10 @@ public class ServiceCollectionExtensionsTests
         scope.ServiceProvider.GetService<NocturneDbContext>().Should().BeNull(
             "every context comes from the factory and is disposed by the method that opened it");
     }
+
+    [Fact]
+    public void AddV4Repositories_RegistersTheSitePlacementStorePerScope() =>
+        new ServiceCollection().AddV4Repositories().Should().ContainSingle(d => d.ServiceType == typeof(ISitePlacementRepository))
+            .Which.Should().Match<ServiceDescriptor>(d =>
+                d.ImplementationType == typeof(SitePlacementRepository) && d.Lifetime == ServiceLifetime.Scoped);
 }

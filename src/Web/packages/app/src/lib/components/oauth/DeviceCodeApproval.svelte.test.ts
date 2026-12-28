@@ -16,6 +16,7 @@ vi.mock("#lib/api/generated/oAuths.generated.remote.js", () => ({
 }));
 
 import { getOAuthScopeDescription } from "#lib/constants/oauth-scopes.js";
+import { deviceCodeInvalid } from "#lib/api/sign-in-messages.svelte.js";
 import DeviceCodeApproval from "./DeviceCodeApproval.svelte";
 import { createQueryResource } from "#lib/test-stubs/remote-resource.js";
 
@@ -27,9 +28,9 @@ const DEVICE = {
   deletionAccess: "None",
 };
 
-function renderApproval() {
+async function renderApproval() {
   const onApproved = vi.fn();
-  render(DeviceCodeApproval, { props: { onApproved } });
+  await render(DeviceCodeApproval, { props: { onApproved } });
   return onApproved;
 }
 
@@ -48,14 +49,14 @@ describe("DeviceCodeApproval", () => {
   });
 
   it("looks the code up and asks for consent naming the claimed app and its permissions", async () => {
-    renderApproval();
+    await renderApproval();
 
     await reachConsent();
 
     expect(mocks.lookup).toHaveBeenCalledWith({ userCode: "ABCD-EFGH" });
     await expect
       .element(page.getByRole("note"))
-      .toHaveTextContent("This request says it is from Trio");
+      .toMatchTextContent("This request says it is from Trio");
     await expect
       .element(page.getByText("This application is requesting permission to:"))
       .toBeVisible();
@@ -68,7 +69,7 @@ describe("DeviceCodeApproval", () => {
       scopes: ["glucose.read", "device.actuate"],
       deletionAccess: "ReadWrite",
     });
-    renderApproval();
+    await renderApproval();
 
     await reachConsent();
 
@@ -84,20 +85,41 @@ describe("DeviceCodeApproval", () => {
   });
 
   it("says the code is invalid and stays on the entry step when the lookup fails", async () => {
-    mocks.lookup.mockRejectedValue(new Error("network down"));
-    renderApproval();
+    mocks.lookup.mockRejectedValue({
+      status: 400,
+      body: { message: deviceCodeInvalid() },
+    });
+    await renderApproval();
 
     await page.getByPlaceholder("XXXX-YYYY").fill("ZZZZ-ZZZZ");
     await page.getByRole("button", { name: "Continue" }).click();
 
-    await expect
-      .element(page.getByText("Invalid or expired device code. Check the code and try again."))
-      .toBeVisible();
+    await expect.element(page.getByText(deviceCodeInvalid())).toBeVisible();
     await expect.element(page.getByPlaceholder("XXXX-YYYY")).toBeVisible();
   });
 
+  it.each([
+    ["the API is down", { status: 503, body: { message: "Could not look up the device code" } }],
+    ["the network drops", new TypeError("Failed to fetch")],
+  ])(
+    "does not call the code expired when %s, and keeps it for another try",
+    async (_name, failure) => {
+      mocks.lookup.mockRejectedValueOnce(failure);
+      await renderApproval();
+
+      await page.getByPlaceholder("XXXX-YYYY").fill("ABCD-EFGH");
+      await page.getByRole("button", { name: "Continue" }).click();
+      await expect
+        .element(page.getByText("Nocturne could not check the code. Wait a minute and try again."))
+        .toBeVisible();
+
+      await page.getByRole("button", { name: "Continue" }).click();
+      await expect.element(page.getByText("A device wants access")).toBeVisible();
+    }
+  );
+
   it("confirms the approval and tells the surface once", async () => {
-    const onApproved = renderApproval();
+    const onApproved = await renderApproval();
     await reachConsent();
 
     await page.getByRole("button", { name: "Approve" }).click();
@@ -109,8 +131,8 @@ describe("DeviceCodeApproval", () => {
   });
 
   it("keeps the consent step and says why when the approval fails", async () => {
-    mocks.deviceApprove.mockRejectedValue(new Error("network down"));
-    const onApproved = renderApproval();
+    mocks.deviceApprove.mockRejectedValue({ status: 404, body: { message: "Not found" } });
+    const onApproved = await renderApproval();
     await reachConsent();
 
     await page.getByRole("button", { name: "Approve" }).click();
@@ -123,7 +145,7 @@ describe("DeviceCodeApproval", () => {
   });
 
   it("records a denial without telling the surface it was approved", async () => {
-    const onApproved = renderApproval();
+    const onApproved = await renderApproval();
     await reachConsent();
 
     await page.getByRole("button", { name: "Deny" }).click();
@@ -136,8 +158,8 @@ describe("DeviceCodeApproval", () => {
   });
 
   it("keeps the consent step and says why when the denial fails", async () => {
-    mocks.deviceApprove.mockRejectedValue(new Error("network down"));
-    renderApproval();
+    mocks.deviceApprove.mockRejectedValue({ status: 404, body: { message: "Not found" } });
+    await renderApproval();
     await reachConsent();
 
     await page.getByRole("button", { name: "Deny" }).click();
@@ -145,4 +167,22 @@ describe("DeviceCodeApproval", () => {
     await expect.element(page.getByText("Failed to deny the request.")).toBeVisible();
     await expect.element(page.getByRole("button", { name: "Deny" })).toBeEnabled();
   });
+
+  it.each(["Approve", "Deny"])(
+    "says that the answer was not saved when the API is down on %s",
+    async (name) => {
+      mocks.deviceApprove.mockRejectedValue({ status: 503, body: { message: "internal" } });
+      await renderApproval();
+      await reachConsent();
+
+      await page.getByRole("button", { name }).click();
+
+      await expect
+        .element(
+          page.getByText("Nocturne could not save your answer. Wait a minute and try again.")
+        )
+        .toBeVisible();
+      await expect.element(page.getByRole("button", { name })).toBeEnabled();
+    }
+  );
 });

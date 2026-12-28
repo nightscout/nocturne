@@ -1,5 +1,4 @@
 using Nocturne.Core.Models;
-using Nocturne.Infrastructure.Data.Common;
 using Nocturne.Infrastructure.Data.Entities;
 
 namespace Nocturne.Infrastructure.Data.Mappers;
@@ -17,7 +16,7 @@ public static class StepCountMapper
         return new StepCountEntity
         {
             Id = RecordIdKey.ParseIdToGuid(stepCount.Id),
-            OriginalId = MongoIdUtils.IsValidMongoId(stepCount.Id) ? stepCount.Id : null,
+            OriginalId = MongoObjectId.IsObjectIdAnyCase(stepCount.Id) ? stepCount.Id : null,
             Timestamp = stepCount.Timestamp,
             Metric = stepCount.Metric,
             Source = stepCount.Source,
@@ -26,6 +25,7 @@ public static class StepCountMapper
             EnteredBy = stepCount.EnteredBy,
             UtcOffset = stepCount.UtcOffset,
             DataSource = stepCount.DataSource,
+            OriginSource = OriginSourced.StoredWith(stepCount.DataSource, stepCount.OriginSource),
             SyncIdentifier = stepCount.SyncIdentifier,
         };
     }
@@ -47,6 +47,7 @@ public static class StepCountMapper
             EnteredBy = entity.EnteredBy,
             UtcOffset = entity.UtcOffset,
             DataSource = entity.DataSource,
+            OriginSource = entity.OriginSource,
             SyncIdentifier = entity.SyncIdentifier,
         };
     }
@@ -64,6 +65,7 @@ public static class StepCountMapper
         entity.EnteredBy = stepCount.EnteredBy;
         entity.UtcOffset = stepCount.UtcOffset;
         entity.DataSource = stepCount.DataSource;
+        entity.OriginSource = OriginSourced.StoredWith(stepCount.DataSource, stepCount.OriginSource) ?? entity.OriginSource;
         entity.SyncIdentifier = stepCount.SyncIdentifier;
     }
 }

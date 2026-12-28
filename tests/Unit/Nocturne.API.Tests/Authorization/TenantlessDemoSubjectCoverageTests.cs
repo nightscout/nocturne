@@ -118,6 +118,7 @@ public class TenantlessDemoSubjectCoverageTests
         {
             ["AvatarController.Get"] = "serves any subject's picture by id to anyone; with no id it falls back to the caller's own subject, which for a demo session is the demo account's own picture",
 
+            ["DevAdminController.AddMember"] = DevOnly,
             ["DevAdminController.CreateTenant"] = DevOnly,
             ["DevAdminController.DeleteTenant"] = DevOnly,
             ["DevAdminController.EnterRecoveryMode"] = DevOnly,
@@ -152,6 +153,7 @@ public class TenantlessDemoSubjectCoverageTests
 
             ["OidcController.Logout"] = "revokes the refresh token the caller presented and clears the caller's own cookies; it reads the subject only to attribute the audit row, so a demo visitor signing themselves out reaches nothing another visitor holds",
             ["PageViewController.RecordPageView"] = "adds one to an instance-wide count of a known route id; reads no session and stores nothing about the caller or the tenant",
+            ["UsageTrackingController.GetUsageTracking"] = "reports one instance setting, whether usage tracking is on, for the public privacy page; reads no session and names no tenant",
             ["StatusController.GetStatus"] = "reports the deployment's version, settings and setup state to any caller, signed in or not; reads no session",
             ["StatusController.GetProbe"] = "reports the product name and version to any caller, from any origin; reads no session",
             ["SupportController.AcceptRelayedIssue"] = "files the posted form as a GitHub issue on the operator's PAT, for another instance's server; reads no session and names no tenant, and is 404 unless the instance opted in to relaying",

@@ -1,12 +1,16 @@
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
+using OpenApi.Remote.Attributes;
 using Nocturne.API.Attributes;
+using Nocturne.API.Authorization;
 using Nocturne.API.Controllers.V4.Base;
+using Nocturne.API.Models;
 using Nocturne.API.Models.Requests.V4;
+using Nocturne.API.Services.Health;
 using Nocturne.Core.Contracts.Health;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
-using OpenApi.Remote.Attributes;
 
 namespace Nocturne.API.Controllers.V4.Health;
 
@@ -51,7 +55,7 @@ public class StepCountController(IStepCountService stepCountService)
     protected override StepCount ToModel(UpsertStepCountRequest request) => new()
     {
         Timestamp = request.Timestamp.UtcDateTime,
-        UtcOffset = request.UtcOffset,
+        UtcOffset = request.UtcOffset ?? request.Timestamp.WrittenOffsetMinutes(),
         Metric = request.Metric,
         Source = request.Source,
         Device = request.Device,
@@ -63,6 +67,7 @@ public class StepCountController(IStepCountService stepCountService)
     /// <summary>
     /// Get step count records with optional pagination and date filtering.
     /// A date range without <c>count</c> returns at most the maximum page size of records; page through the rest with <c>skip</c>.
+    /// When several sources sent records for one local day, the day shows the records of one source: see <c>sources</c>.
     /// </summary>
     /// <param name="count">Maximum number of records to return (default: 10, or up to the ceiling when from/to are specified)</param>
     /// <param name="skip">Number of records to skip for pagination (default: 0)</param>
@@ -76,7 +81,6 @@ public class StepCountController(IStepCountService stepCountService)
     /// cannot load the table into memory. Page through the rest with <paramref name="skip"/>.
     /// </remarks>
     [HttpGet]
-    [RemoteQuery]
     [RequireScope(Scope.StepCountRead)]
     [ProducesResponseType(typeof(IEnumerable<StepCount>), 200)]
     [ProducesResponseType(500)]
@@ -90,12 +94,51 @@ public class StepCountController(IStepCountService stepCountService)
     ) => ListResponseAsync(count, skip, from, to, cancellationToken);
 
     /// <summary>
+    /// Get the step count records of every source in a date range, oldest first, for a copy of this site. A day that several
+    /// sources sent holds the records of each, so a sum over them can count it more than once: use the list for a total.
+    /// </summary>
+    /// <param name="from">Start of date range (inclusive).</param>
+    /// <param name="to">End of date range (exclusive).</param>
+    /// <param name="count">Maximum number of records to return, by default the maximum page size.</param>
+    /// <param name="skip">Number of records to skip for pagination (default: 0)</param>
+    /// <param name="cancellationToken">Cancellation token</param>
+    [HttpGet("all-sources")]
+    [DenyNoAccountViewer]
+    [RequireScope(Scope.StepCountRead)]
+    [ProducesResponseType(typeof(IEnumerable<StepCount>), 200)]
+    [ProducesResponseType(400)]
+    [ProducesResponseType(500)]
+    [ErrorEnvelope]
+    public async Task<ActionResult<IEnumerable<StepCount>>> GetStepCountsOfEverySource(
+        [FromQuery, BindRequired] DateTime from,
+        [FromQuery, BindRequired] DateTime to,
+        [FromQuery] int count = V4ReadLimits.MaxPageSize,
+        [FromQuery] int skip = 0,
+        CancellationToken cancellationToken = default
+    ) => Ok(await stepCountService.GetStoredStepCountsByDateRangeAsync(
+        from, to, V4ReadLimits.ClampLimit(count), V4ReadLimits.ClampOffset(skip), cancellationToken));
+
+    /// <summary>
+    /// Get the sources that sent step count records, and which of them a day with several sources shows.
+    /// The choice is <c>healthSources</c> of the data quality settings.
+    /// </summary>
+    [HttpGet("sources")]
+    [DenyNoAccountViewer]
+    [RequireScope(Scope.StepCountRead)]
+    [RemoteQuery]
+    [ProducesResponseType(typeof(HealthSourceList), 200)]
+    [ProducesResponseType(500)]
+    [ErrorEnvelope]
+    public async Task<ActionResult<HealthSourceList>> GetStepCountSources(
+        [FromServices] IHealthSourceRule sources, CancellationToken cancellationToken = default) =>
+        Ok(await sources.ListAsync(HealthMetric.Steps, cancellationToken));
+
+    /// <summary>
     /// Get a specific step count record by ID
     /// </summary>
     /// <param name="id">Record ID</param>
     /// <param name="cancellationToken">Cancellation token</param>
     [HttpGet("{id}")]
-    [RemoteQuery]
     [RequireScope(Scope.StepCountRead)]
     [ProducesResponseType(typeof(StepCount), 200)]
     [ProducesResponseType(404)]

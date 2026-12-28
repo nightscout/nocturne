@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { DeviceEventType } from "#lib/api/index.js";
+  import { DeviceEventType } from "#lib/api/index.js";
   import * as Command from "#lib/components/ui/command/index.js";
   import * as Popover from "#lib/components/ui/popover/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
@@ -22,6 +22,8 @@
   }
 
   let { form = $bindable() }: Props = $props();
+
+  const readOnly = $derived(form.eventType === DeviceEventType.Unknown);
 
   let popoverOpen = $state(false);
   let searchValue = $state("");
@@ -46,6 +48,11 @@
     <Smartphone class="h-3.5 w-3.5 text-entry-device-event" />
     Event type
   </Label>
+  {#if readOnly}
+    <p class="text-sm text-muted-foreground" data-testid="device-event-read-only">
+      This device event has a type that this version does not know. You cannot change it.
+    </p>
+  {/if}
   <Popover.Root bind:open={popoverOpen}>
     <Popover.Trigger>
       {#snippet child({ props }: { props: Record<string, unknown> })}
@@ -54,6 +61,7 @@
           role="combobox"
           aria-expanded={popoverOpen}
           class="w-full justify-between"
+          disabled={readOnly}
           {...props}
         >
           {#if form.eventType}
@@ -88,5 +96,11 @@
 
 <div class="space-y-2">
   <Label for="deviceNotes">Notes</Label>
-  <Textarea id="deviceNotes" bind:value={form.notes} placeholder="Additional notes..." rows={3} />
+  <Textarea
+    id="deviceNotes"
+    bind:value={form.notes}
+    disabled={readOnly}
+    placeholder="Additional notes..."
+    rows={3}
+  />
 </div>

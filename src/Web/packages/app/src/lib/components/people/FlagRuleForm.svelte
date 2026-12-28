@@ -144,7 +144,9 @@
         {/if}
       </p>
       <ul class="space-y-1">
-        {#each presetChoices as { preset, fact: presetFact } (factKey(preset.dataset, preset.field))}
+        {#each
+          presetChoices as { preset, fact: presetFact } (factKey(preset.dataset, preset.field))
+        }
           <li>
             <Item.Root
               variant="ghost"
@@ -261,9 +263,9 @@
               if (draft && level) draft.level = level;
             }}
           >
-            <Select.Trigger id="flag-rule-level" class="w-36"
-              >{ruleLevelLabel(draft.level)}</Select.Trigger
-            >
+            <Select.Trigger id="flag-rule-level" class="w-36">
+              {ruleLevelLabel(draft.level)}
+            </Select.Trigger>
             <Select.Content>
               {#each RULE_LEVELS as level (level)}
                 <Select.Item value={level} label={ruleLevelLabel(level)} />

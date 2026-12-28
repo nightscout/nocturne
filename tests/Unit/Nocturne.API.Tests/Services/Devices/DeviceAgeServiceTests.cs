@@ -44,6 +44,7 @@ public class DeviceAgeServiceTests
                     types.Contains(DeviceEventType.SiteChange) &&
                     types.Contains(DeviceEventType.CannulaChange)),
                 It.IsAny<Guid?>(),
+                It.IsAny<DateTime?>(),
                 It.IsAny<CancellationToken>()))
             .ReturnsAsync(deviceEvent);
 
@@ -70,6 +71,7 @@ public class DeviceAgeServiceTests
             .Setup(r => r.GetLatestByEventTypesAsync(
                 It.IsAny<DeviceEventType[]>(),
                 It.IsAny<Guid?>(),
+                It.IsAny<DateTime?>(),
                 It.IsAny<CancellationToken>()))
             .ReturnsAsync((DeviceEvent?)null);
 
@@ -113,6 +115,7 @@ public class DeviceAgeServiceTests
             .Setup(r => r.GetLatestByEventTypesAsync(
                 It.Is<DeviceEventType[]>(types => types.Contains(DeviceEventType.SensorStart)),
                 It.IsAny<Guid?>(),
+                It.IsAny<DateTime?>(),
                 It.IsAny<CancellationToken>()))
             .ReturnsAsync(sensorStartEvent);
 
@@ -120,6 +123,7 @@ public class DeviceAgeServiceTests
             .Setup(r => r.GetLatestByEventTypesAsync(
                 It.Is<DeviceEventType[]>(types => types.Contains(DeviceEventType.SensorChange)),
                 It.IsAny<Guid?>(),
+                It.IsAny<DateTime?>(),
                 It.IsAny<CancellationToken>()))
             .ReturnsAsync(sensorChangeEvent);
 
@@ -155,6 +159,7 @@ public class DeviceAgeServiceTests
                     types.Contains(DeviceEventType.InsulinChange) &&
                     types.Contains(DeviceEventType.ReservoirChange)),
                 It.IsAny<Guid?>(),
+                It.IsAny<DateTime?>(),
                 It.IsAny<CancellationToken>()))
             .ReturnsAsync(deviceEvent);
 
@@ -190,6 +195,7 @@ public class DeviceAgeServiceTests
                 It.Is<DeviceEventType[]>(types =>
                     types.Contains(DeviceEventType.PumpBatteryChange)),
                 It.IsAny<Guid?>(),
+                It.IsAny<DateTime?>(),
                 It.IsAny<CancellationToken>()))
             .ReturnsAsync(deviceEvent);
 
@@ -220,6 +226,7 @@ public class DeviceAgeServiceTests
             .Setup(r => r.GetLatestByEventTypesAsync(
                 It.IsAny<DeviceEventType[]>(),
                 It.IsAny<Guid?>(),
+                It.IsAny<DateTime?>(),
                 It.IsAny<CancellationToken>()))
             .ReturnsAsync(deviceEvent);
 
@@ -236,6 +243,7 @@ public class DeviceAgeServiceTests
             .Setup(r => r.GetLatestByEventTypesAsync(
                 It.IsAny<DeviceEventType[]>(),
                 It.IsAny<Guid?>(),
+                It.IsAny<DateTime?>(),
                 It.IsAny<CancellationToken>()))
             .ReturnsAsync((DeviceEvent?)null);
 
@@ -256,12 +264,14 @@ public class DeviceAgeServiceTests
             .Setup(r => r.GetLatestByEventTypesAsync(
                 It.Is<DeviceEventType[]>(types => types.Contains(DeviceEventType.SensorStart)),
                 It.IsAny<Guid?>(),
+                It.IsAny<DateTime?>(),
                 It.IsAny<CancellationToken>()))
             .ReturnsAsync(new DeviceEvent { Id = Guid.NewGuid(), Timestamp = instant, EventType = DeviceEventType.SensorStart });
         _repositoryMock
             .Setup(r => r.GetLatestByEventTypesAsync(
                 It.Is<DeviceEventType[]>(types => types.Contains(DeviceEventType.SensorChange)),
                 It.IsAny<Guid?>(),
+                It.IsAny<DateTime?>(),
                 It.IsAny<CancellationToken>()))
             .ReturnsAsync(new DeviceEvent { Id = Guid.NewGuid(), Timestamp = instant, EventType = DeviceEventType.SensorChange });
 
@@ -297,6 +307,7 @@ public class DeviceAgeServiceTests
             .Setup(r => r.GetLatestByEventTypesAsync(
                 It.IsAny<DeviceEventType[]>(),
                 It.IsAny<Guid?>(),
+                It.IsAny<DateTime?>(),
                 It.IsAny<CancellationToken>()))
             .ReturnsAsync(otherPumpEvent);
 
@@ -304,6 +315,7 @@ public class DeviceAgeServiceTests
             .Setup(r => r.GetLatestByEventTypesAsync(
                 It.IsAny<DeviceEventType[]>(),
                 pumpId,
+                It.IsAny<DateTime?>(),
                 It.IsAny<CancellationToken>()))
             .ReturnsAsync(scopedEvent);
 
@@ -325,6 +337,7 @@ public class DeviceAgeServiceTests
             .Setup(r => r.GetLatestByEventTypesAsync(
                 It.IsAny<DeviceEventType[]>(),
                 It.IsAny<Guid?>(),
+                It.IsAny<DateTime?>(),
                 It.IsAny<CancellationToken>()))
             .ReturnsAsync(new DeviceEvent
             {
@@ -338,6 +351,7 @@ public class DeviceAgeServiceTests
             .Setup(r => r.GetLatestByEventTypesAsync(
                 It.Is<DeviceEventType[]>(types => types.Contains(DeviceEventType.SensorStart)),
                 sensorId,
+                It.IsAny<DateTime?>(),
                 It.IsAny<CancellationToken>()))
             .ReturnsAsync(new DeviceEvent
             {
@@ -351,6 +365,7 @@ public class DeviceAgeServiceTests
             .Setup(r => r.GetLatestByEventTypesAsync(
                 It.Is<DeviceEventType[]>(types => types.Contains(DeviceEventType.SensorChange)),
                 sensorId,
+                It.IsAny<DateTime?>(),
                 It.IsAny<CancellationToken>()))
             .ReturnsAsync((DeviceEvent?)null);
 
@@ -373,6 +388,7 @@ public class DeviceAgeServiceTests
             .Setup(r => r.GetLatestByEventTypesAsync(
                 It.IsAny<DeviceEventType[]>(),
                 It.IsAny<Guid?>(),
+                It.IsAny<DateTime?>(),
                 It.IsAny<CancellationToken>()))
             .ReturnsAsync((DeviceEvent?)null);
 
@@ -384,7 +400,27 @@ public class DeviceAgeServiceTests
             r => r.GetLatestByEventTypesAsync(
                 It.IsAny<DeviceEventType[]>(),
                 null,
+                It.IsAny<DateTime?>(),
                 It.IsAny<CancellationToken>()),
             Times.Once);
+    }
+
+    [Fact]
+    [Trait("Category", "Unit")]
+    public async Task EveryAge_ReadsNoEventDatedPastTheClockSkewBound()
+    {
+        var cutoffs = new List<DateTime?>();
+        _repositoryMock
+            .Setup(r => r.GetLatestByEventTypesAsync(
+                It.IsAny<DeviceEventType[]>(), It.IsAny<Guid?>(), Capture.In(cutoffs), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((DeviceEvent?)null);
+        var prefs = new DeviceAgePreferences();
+
+        await _service.GetCannulaAgeAsync(prefs);
+        await _service.GetSensorAgeAsync(prefs);
+        await _service.GetInsulinAgeAsync(prefs);
+        await _service.GetBatteryAgeAsync(prefs);
+
+        cutoffs.Should().HaveCount(5).And.AllBeEquivalentTo(_clock.GetUtcNow().UtcDateTime.AddMinutes(5));
     }
 }

@@ -21,6 +21,7 @@ namespace Nocturne.Infrastructure.Data.Migrations
     /// again changes nothing: a cleared row no longer holds 3, and a cleared snapshot no longer holds the key.
     /// </remarks>
     [NotOverlapSafe("Rewrites existing therapy_settings and profile_activations rows. A v0.3 build still serving stores a DIA of 3 for a profile written without one, and this migration does not revisit the rows it writes meanwhile.")]
+    [WriteBackEffect(WriteBackEffect.ChangesSentDoseOrTimeLocally, "Sets therapy_settings.dia (the duration of insulin action) to 0 on connector rows (MyLife, Glooko) and guided-setup rows, and removes Dia from the snapshot of native profile switches. A connector publishes its profiles as live writes, so write-back may have sent a connector row as a Nightscout profile document holding dia 3, which upstream keeps. A guided-setup row has no legacy id and a native switch is written by the v4 profile endpoints, neither of which write-back sends. The migration does not filter on written_live. No identity column is written.")]
     public partial class ClearInventedDiaFromTherapySettings : Migration
     {
         internal const string RepairSql = """

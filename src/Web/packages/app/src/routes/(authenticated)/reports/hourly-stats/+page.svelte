@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { shownGlucose } from "#lib/utils/shown-glucose.svelte.js";
+  import SensorRangeNote from "#lib/components/reports/SensorRangeNote.svelte";
   import * as Card from "#lib/components/ui/card/index.js";
   import * as Table from "#lib/components/ui/table/index.js";
   import { Badge } from "#lib/components/ui/badge/index.js";
@@ -16,6 +18,7 @@
   } from "#lib/api/index.js";
   import { requireDateParamsContext } from "#lib/hooks/date-params.svelte.js";
   import { contextResource } from "#lib/hooks/resource-context.svelte.js";
+  import { documentAnswers } from "#lib/reports/document-answers.svelte.js";
   import {
     bgEdges,
     bgLabel,
@@ -34,8 +37,14 @@
 
   const reportsParams = requireDateParamsContext(14);
 
+  const sent = documentAnswers();
   const patternsResource = contextResource(
-    () => readOverReportRange(reportsParams.dateRangeInput, getHourlyPatterns),
+    () =>
+      readOverReportRange(
+        reportsParams.dateRangeInput,
+        sent.over("getHourlyPatterns", getHourlyPatterns),
+        { sent }
+      ),
     {
       errorTitle: "Error loading hourly patterns",
       dateParams: reportsParams,
@@ -95,6 +104,7 @@
       </Card.Root>
     {:else}
       <HourlyGlance {report} />
+      <SensorRangeNote share={report.outsideSensorRange} />
 
       <Card.Root>
         <Card.Header>
@@ -150,6 +160,7 @@
               <Table.Body>
                 {#each hours as hour (hour.hour)}
                   {@const hasData = (hour.count ?? 0) > 0}
+                  {@const sides = hour.percentiles?.outsideSensorRange}
                   <Table.Row>
                     <Table.Cell class="whitespace-nowrap">
                       <span class="tabular-nums">{hourSpan(hour.hour ?? 0)}</span>
@@ -170,22 +181,29 @@
                         {percent(hour.aboveRange, 1)}
                       </Table.Cell>
                       <Table.Cell class="text-right tabular-nums">
-                        {bgText(hour.median ?? 0)}
+                        {shownGlucose(hour.median ?? 0, sides?.p50)}
                       </Table.Cell>
                       <Table.Cell class="text-right tabular-nums whitespace-nowrap">
-                        {bgEdges(hour.percentiles?.p25 ?? 0, hour.percentiles?.p75 ?? 0)}
+                        {#if sides?.p25 || sides?.p75}
+                          {shownGlucose(hour.percentiles?.p25 ?? 0, sides.p25)}–{shownGlucose(
+                            hour.percentiles?.p75 ?? 0,
+                            sides.p75
+                          )}
+                        {:else}
+                          {bgEdges(hour.percentiles?.p25 ?? 0, hour.percentiles?.p75 ?? 0)}
+                        {/if}
                       </Table.Cell>
                     {:else}
-                      <Table.Cell colspan={5} variant="muted" class="text-center"
-                        >No readings</Table.Cell
-                      >
+                      <Table.Cell colspan={5} variant="muted" class="text-center">
+                        No readings
+                      </Table.Cell>
                     {/if}
-                    <Table.Cell class="text-right tabular-nums"
-                      >{formatNumber(hour.count)}</Table.Cell
-                    >
-                    <Table.Cell class="text-right tabular-nums"
-                      >{formatNumber(hour.dayCount)}</Table.Cell
-                    >
+                    <Table.Cell class="text-right tabular-nums">
+                      {formatNumber(hour.count)}
+                    </Table.Cell>
+                    <Table.Cell class="text-right tabular-nums">
+                      {formatNumber(hour.dayCount)}
+                    </Table.Cell>
                   </Table.Row>
                 {/each}
               </Table.Body>
@@ -202,9 +220,8 @@
               {#if edges}
                 <p class="text-muted-foreground">
                   In range is {bgRange(edges.low, edges.targetTop)}, the international consensus
-                  target. Below range is under {bgText(edges.low)}
-                  {bgLabel()}, and very low is under {bgText(edges.veryLow)}
-                  {bgLabel()}. Tight range,
+                  target. Below range is under {bgText(edges.low)} {bgLabel()}, and very low is
+                  under {bgText(edges.veryLow)} {bgLabel()}. Tight range,
                   {bgRange(edges.low, edges.tightTop)}, is a narrower part of the target that some
                   people and care teams also look at.
                 </p>
@@ -224,10 +241,10 @@
               <h3 class="font-semibold">Which hours are compared</h3>
               <p class="text-muted-foreground">
                 An hour is only compared with the others once it has readings on at least
-                {minimumDays} different days, and at least {minimumReadings} readings in all. With less
-                data, a single unusual day can make an hour look much better or worse than it usually
-                is. Those hours still appear in the chart and table. Best and worst hours are only named
-                when they differ by at least {spread}
+                {minimumDays} different days, and at least {minimumReadings} readings in all. With
+                less data, a single unusual day can make an hour look much better or worse than it
+                usually is. Those hours still appear in the chart and table. Best and worst hours
+                are only named when they differ by at least {spread}
                 percentage points of time in range.
               </p>
             </div>

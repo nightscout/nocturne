@@ -37,8 +37,8 @@ public class RuleDataNeedsTests
     }
 
     /// <summary>
-    /// A target is read as the bucket reads its entry, at the tenant's local time; the newest reading
-    /// as a threshold reads it, through the sensor's state.
+    /// A target is read as the bucket reads its entry; the newest reading as a threshold reads it,
+    /// through the sensor's state.
     /// </summary>
     [NativeFact]
     public void A_limit_from_a_fact_needs_what_the_fact_reads()
@@ -49,7 +49,6 @@ public class RuleDataNeedsTests
             {
                 NeedsSensorState = true,
                 NeedsTargetRange = true,
-                NeedsTenantTimeZone = true,
             });
         RuleDataNeeds.Walk([MakeRule(AlertConditionType.EventualGlucose,
                 """{"schema_version":2,"operator":">","value_from":{"fact":"target_high"}}""")])
@@ -57,7 +56,6 @@ public class RuleDataNeedsTests
             {
                 NeedsApsDetermination = true,
                 NeedsTargetRange = true,
-                NeedsTenantTimeZone = true,
             });
         RuleDataNeeds.Walk([MakeRule(AlertConditionType.Predicted,
                 """{"schema_version":2,"operator":"<","within_minutes":30,"value_from":{"fact":"latest_glucose","offset":-30}}""")])

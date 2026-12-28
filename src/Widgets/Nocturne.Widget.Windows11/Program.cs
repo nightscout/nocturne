@@ -4,6 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Windows.Widgets.Providers;
 using Nocturne.Widget.Contracts;
+using Nocturne.Widget.Contracts.Live;
 using Nocturne.Widget.Infrastructure;
 using Nocturne.Widget.Infrastructure.Windows;
 using WinRT;
@@ -135,8 +136,7 @@ internal static class Program
             builder.SetMinimumLevel(LogLevel.Debug);
         });
 
-        // HTTP client
-        services.AddHttpClient();
+        services.AddSingleton(_ => new OAuthHttpClient());
 
         // Credential store
         services.AddSingleton<ICredentialStore, WindowsCredentialStore>();
@@ -148,7 +148,15 @@ internal static class Program
         services.AddSingleton<IOAuthService, OAuthService>();
 
         // API client
-        services.AddSingleton<INocturneApiClient, NocturneApiClient>();
+        services.AddSingleton<NocturneApiClient>();
+        services.AddSingleton<INocturneApiClient>(sp => sp.GetRequiredService<NocturneApiClient>());
+
+        services.AddSingleton(sp => new LiveSummary(
+            sp.GetRequiredService<NocturneApiClient>(),
+            new SignalRHubConnectionFactory(),
+            new LiveSummaryOptions("Nocturne.Widget.Windows11"),
+            TimeProvider.System,
+            sp.GetRequiredService<ILogger<LiveSummary>>()));
 
         // Publishes the raw V4 summary to the shared glucose file the taskbar mod reads.
         services.AddSingleton<IGlucoseFilePublisher, GlucoseFilePublisher>();
@@ -158,13 +166,17 @@ internal static class Program
 }
 
 /// <summary>
-/// COM class factory for creating widget provider instances
+/// COM class factory for the widget provider
 /// </summary>
 [ComVisible(true)]
 internal sealed class WidgetProviderFactory<T> : IClassFactory where T : IWidgetProvider, new()
 {
     private const int CLASS_E_NOAGGREGATION = unchecked((int)0x80040110);
     private const int E_NOINTERFACE = unchecked((int)0x80004002);
+
+    // One provider for every activation: its list of widgets, the order of its updates and its sign-in belong to
+    // the process.
+    private readonly Lazy<T> _provider = new(() => new T());
 
     public int CreateInstance(IntPtr pUnkOuter, ref Guid riid, out IntPtr ppvObject)
     {
@@ -185,7 +197,7 @@ internal sealed class WidgetProviderFactory<T> : IClassFactory where T : IWidget
             try
             {
                 // Use MarshalInspectable to create a COM-callable wrapper for the WinRT interface
-                ppvObject = MarshalInspectable<IWidgetProvider>.FromManaged(new T());
+                ppvObject = MarshalInspectable<IWidgetProvider>.FromManaged(_provider.Value);
                 return 0; // S_OK
             }
             catch (Exception ex)

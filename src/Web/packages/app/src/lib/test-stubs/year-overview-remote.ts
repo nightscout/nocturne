@@ -11,9 +11,6 @@ export const yearOverviewMocks = {
 };
 
 export const getAvailableYears = () => createQueryResource(yearOverviewMocks.years);
-export const getDailySummary = (request: { year: number; dataSources?: string[] }) =>
-  createQueryResource(() => yearOverviewMocks.days(request));
-export const getGriTimeline = () => createQueryResource(yearOverviewMocks.gri);
 
 export const getYearSummary = (request: { year: number; dataSources?: string[] }) =>
   createQueryResource(async () => ({

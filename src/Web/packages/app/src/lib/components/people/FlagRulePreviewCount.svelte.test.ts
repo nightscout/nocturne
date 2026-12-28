@@ -61,56 +61,56 @@ describe("FlagRulePreviewCount", () => {
   });
 
   it("keeps its live region in place, empty, before there is a draft to count", async () => {
-    render(FlagRulePreviewCount, { props: { request: null, teamId: null } });
+    await render(FlagRulePreviewCount, { props: { request: null, teamId: null } });
     await settle();
 
     const region = page.getByTestId("flag-rule-preview-count");
     await expect.element(region).toBeInTheDocument();
     await expect.element(region).toHaveAttribute("aria-live", "polite");
-    await expect.element(region).toHaveTextContent("");
+    await expect.element(region).toMatchTextContent("");
   });
 
   it("says no people are in scope when there is nobody to check", async () => {
-    render(FlagRulePreviewCount, { props: { request, teamId: null } });
+    await render(FlagRulePreviewCount, { props: { request, teamId: null } });
     await settle();
 
     await expect
       .element(page.getByTestId("flag-rule-preview-count"))
-      .toHaveTextContent("You follow no people.");
+      .toMatchTextContent("You follow no people.");
   });
 
   it("says a team follows no people the viewer can see", async () => {
-    render(FlagRulePreviewCount, {
+    await render(FlagRulePreviewCount, {
       props: { request, teamId: "0193b6a0-0000-7000-8000-0000000000b1" },
     });
     await settle();
 
     await expect
       .element(page.getByTestId("flag-rule-preview-count"))
-      .toHaveTextContent("This team follows no people that you can see.");
+      .toMatchTextContent("This team follows no people that you can see.");
   });
 
   it("says the rule cannot be checked for anyone when everyone in scope is out of reach", async () => {
     state.preview = { flagged: 0, checked: 0, pending: 0, cannotCheck: 2 };
-    render(FlagRulePreviewCount, { props: { request, teamId: null } });
+    await render(FlagRulePreviewCount, { props: { request, teamId: null } });
     await settle();
 
     await expect
       .element(page.getByTestId("flag-rule-preview-count"))
-      .toHaveTextContent("This rule cannot be checked for any of these people.");
+      .toMatchTextContent("This rule cannot be checked for any of these people.");
   });
 
   it("keeps the loading line out of the live region", async () => {
     state.preview = { flagged: 1, checked: 2, pending: 3, cannotCheck: 0 };
-    render(FlagRulePreviewCount, { props: { request, teamId: null } });
+    await render(FlagRulePreviewCount, { props: { request, teamId: null } });
     await settle();
 
     await expect
       .element(page.getByTestId("flag-rule-preview-count"))
-      .toHaveTextContent("This rule flags 1 of 2 people.");
+      .toMatchTextContent("This rule flags 1 of 2 people.");
     await expect
       .element(page.getByTestId("flag-rule-preview"))
-      .toHaveTextContent("The data of 3 more people is loading.");
+      .toMatchTextContent("The data of 3 more people is loading.");
     expect(page.getByTestId("flag-rule-preview-count").element().textContent).not.toContain(
       "loading"
     );
@@ -118,7 +118,7 @@ describe("FlagRulePreviewCount", () => {
 
   it("counts again while some data is loading, at most six times, then says the count is not complete", async () => {
     state.preview = { flagged: 1, checked: 2, pending: 3, cannotCheck: 0 };
-    render(FlagRulePreviewCount, { props: { request, teamId: null } });
+    await render(FlagRulePreviewCount, { props: { request, teamId: null } });
     await settle();
 
     await vi.advanceTimersByTimeAsync(RULES_PENDING_REREAD_MS - 1);
@@ -135,12 +135,12 @@ describe("FlagRulePreviewCount", () => {
     expect(state.refreshes).toBe(6);
     await expect
       .element(page.getByTestId("flag-rule-preview"))
-      .toHaveTextContent("The count is not complete. The data of 3 more people did not load.");
+      .toMatchTextContent("The count is not complete. The data of 3 more people did not load.");
   });
 
   it("does not count again while the page is hidden", async () => {
     state.preview = { flagged: 1, checked: 2, pending: 3, cannotCheck: 0 };
-    render(FlagRulePreviewCount, { props: { request, teamId: null } });
+    await render(FlagRulePreviewCount, { props: { request, teamId: null } });
     await settle();
 
     setHidden(true);
@@ -156,7 +156,7 @@ describe("FlagRulePreviewCount", () => {
 
   it("does not count again once no one is pending", async () => {
     state.preview = { flagged: 1, checked: 2, pending: 0, cannotCheck: 0 };
-    render(FlagRulePreviewCount, { props: { request, teamId: null } });
+    await render(FlagRulePreviewCount, { props: { request, teamId: null } });
     await settle();
 
     await vi.advanceTimersByTimeAsync(RULES_PENDING_REREAD_MS * 4);

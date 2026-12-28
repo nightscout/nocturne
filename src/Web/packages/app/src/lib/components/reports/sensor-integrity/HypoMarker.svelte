@@ -19,7 +19,7 @@
   d={`M ${x - 3.5} ${y - 6} L ${x + 3.5} ${y - 6} L ${x} ${y} Z`}
   stroke-width="1.2"
   stroke-linejoin="round"
-  class={nocturnal
-    ? "fill-cluster-high stroke-cluster-high"
-    : "fill-background stroke-glucose-very-low"}
+  class={
+    nocturnal ? "fill-cluster-high stroke-cluster-high" : "fill-background stroke-glucose-very-low"
+  }
 />

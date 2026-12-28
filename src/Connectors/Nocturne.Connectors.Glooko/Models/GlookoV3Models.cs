@@ -1,4 +1,6 @@
+using Nocturne.Connectors.Core.Utilities;
 using System.Text.Json.Serialization;
+using Nocturne.Core.Models.Serializers;
 
 namespace Nocturne.Connectors.Glooko.Models;
 
@@ -103,7 +105,6 @@ public class GlookoV3Series
     [JsonPropertyName("pumpCamapsPumpDeliverySuspendedMode")] public GlookoV3PumpModeDataPoint[]? PumpCamapsPumpDeliverySuspendedMode { get; set; }
     [JsonPropertyName("pumpCamapsNoPumpConnectivityMode")] public GlookoV3PumpModeDataPoint[]? PumpCamapsNoPumpConnectivityMode { get; set; }
     [JsonPropertyName("pumpCamapsBluetoothTurnedOffMode")] public GlookoV3PumpModeDataPoint[]? PumpCamapsBluetoothTurnedOffMode { get; set; }
-    [JsonPropertyName("pumpCamapsNoCgmMode")] public GlookoV3PumpModeDataPoint[]? PumpCamapsNoCgmMode { get; set; }
 
     // Pump mode series — Control-IQ
     [JsonPropertyName("pumpControliqAutomaticMode")] public GlookoV3PumpModeDataPoint[]? PumpControliqAutomaticMode { get; set; }
@@ -142,6 +143,16 @@ public abstract class GlookoV3DataPointBase
     /// </summary>
     [JsonPropertyName("timestamp")]
     public string Timestamp { get; set; } = string.Empty;
+}
+
+/// <summary>What the points of the graph that run for a time share.</summary>
+public interface IGlookoV3Span
+{
+    long X { get; }
+
+    int? Duration { get; }
+
+    bool Interpolated => false;
 }
 
 /// <summary>
@@ -192,10 +203,10 @@ public class GlookoV3GlucoseDataPoint : GlookoV3DataPointBase
 public class GlookoV3BolusDataPoint : GlookoV3DataPointBase
 {
     /// <summary>
-    ///     Insulin units delivered
+    ///     The value Glooko draws for the bolus. No captured answer shows if it is the delivered amount.
     /// </summary>
     [JsonPropertyName("y")]
-    public double Y { get; set; }
+    public double? Y { get; set; }
 
     /// <summary>
     ///     Bolus type label
@@ -270,9 +281,9 @@ public class GlookoV3InsulinDataPoint : GlookoV3DataPointBase
     public bool? Delivered { get; set; }
 
     /// <summary>
-    ///     Gets the insulin dose, preferring Value, then Y.
+    ///     Gets the insulin dose, preferring Value, then Y. Null when Glooko sent neither.
     /// </summary>
-    public double ActualUnits => Value ?? Y ?? 0;
+    public double? ActualUnits => Value ?? Y;
 
     /// <summary>
     ///     Gets the insulin name, preferring Name, then Label.
@@ -283,13 +294,18 @@ public class GlookoV3InsulinDataPoint : GlookoV3DataPointBase
 /// <summary>
 ///     Basal data point
 /// </summary>
-public class GlookoV3BasalDataPoint : GlookoV3DataPointBase
+public class GlookoV3BasalDataPoint : GlookoV3DataPointBase, IGlookoV3Span
 {
     /// <summary>
     ///     Basal rate (U/hr)
     /// </summary>
     [JsonPropertyName("y")]
-    public double? Y { get; set; }
+    [JsonConverter(typeof(UnreadableAsNaNConverter))]
+    public double? Y { get; set => (field, RateIsUnread) = (ReportedBasalRate.Known(value), value is not null && ReportedBasalRate.Known(value) is null); }
+
+    /// <summary>Whether Glooko sent a rate that cannot be read, and not none.</summary>
+    [JsonIgnore]
+    public bool RateIsUnread { get; private set; }
 
     /// <summary>
     ///     Duration in seconds
@@ -412,7 +428,7 @@ public class GlookoV3ConsumableData
 /// <summary>
 ///     LGS/PLGS event data point
 /// </summary>
-public class GlookoV3LgsPlgsDataPoint : GlookoV3DataPointBase
+public class GlookoV3LgsPlgsDataPoint : GlookoV3DataPointBase, IGlookoV3Span
 {
     [JsonPropertyName("label")] public string? Label { get; set; }
 
@@ -434,7 +450,7 @@ public class GlookoV3TargetDataPoint : GlookoV3DataPointBase
 /// <summary>
 ///     Pump mode data point (CamAPS, Control-IQ, Op5, Basal-iQ, generic)
 /// </summary>
-public class GlookoV3PumpModeDataPoint : GlookoV3DataPointBase
+public class GlookoV3PumpModeDataPoint : GlookoV3DataPointBase, IGlookoV3Span
 {
     /// <summary>
     ///     Mode type string (e.g., "automatic", "ease_off", "boost", "no_pump_connectivity")

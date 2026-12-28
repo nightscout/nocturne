@@ -1,4 +1,5 @@
 <script lang="ts">
+  import SensorRangeNote from "#lib/components/reports/SensorRangeNote.svelte";
   import { LineChart } from "layerchart";
   import { parseDate } from "@internationalized/date";
   import { Button } from "#lib/components/ui/button/index.js";
@@ -11,6 +12,7 @@
   import type { DayOfWeek } from "#lib/api/index.js";
   import { requireDateParamsContext } from "#lib/hooks/date-params.svelte.js";
   import { contextResource } from "#lib/hooks/resource-context.svelte.js";
+  import { documentAnswers } from "#lib/reports/document-answers.svelte.js";
   import {
     bg,
     bgLabel,
@@ -55,7 +57,7 @@
       // Darkened in print, where the pale weekday hues (Thursday's yellow) vanish on paper.
       color: `color-mix(in oklab, var(--weekday-${short}) var(--weekday-ink, 100%), black)`,
       texture,
-      props: { class: `${dashClass(texture)} print:stroke-2` },
+      props: { class: `print:stroke-2 ${dashClass(texture)}` },
     };
   });
 
@@ -64,8 +66,14 @@
   const reportsParams = requireDateParamsContext(7);
 
   // Create resource with automatic layout registration
+  const sent = documentAnswers();
   const weekdayResource = contextResource(
-    () => readOverReportRange(reportsParams.dateRangeInput, getWeekdayAverages),
+    () =>
+      readOverReportRange(
+        reportsParams.dateRangeInput,
+        sent.over("getWeekdayAverages", getWeekdayAverages),
+        { sent }
+      ),
     {
       errorTitle: "Error loading week comparison",
     }
@@ -159,6 +167,7 @@
             shape: "line",
           }))}
         />
+        <SensorRangeNote share={weekdayResource.current?.outsideSensorRange} />
       {:else if weekdayResource.current?.timeZoneUnavailableReason}
         <p class="text-sm text-muted-foreground">
           <TimeZoneNote reason={weekdayResource.current.timeZoneUnavailableReason}>

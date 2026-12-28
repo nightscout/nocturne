@@ -1,3 +1,5 @@
+using Nocturne.Core.Models.V4;
+
 namespace Nocturne.Core.Clinical.Wrapped;
 
 // Glucose values are mg/dL unless named "displayed": those are in the person's unit, mmol/L to
@@ -45,7 +47,8 @@ public sealed record GlucoseHistogram(double From, double Step, IReadOnlyList<in
 
 public sealed record ReadingsFact(int Count);
 
-public sealed record GlucosePoint(double Mgdl, int Minute);
+/// <param name="OutsideSensorRange">See <see cref="SensorGlucose.OutsideSensorRange"/>.</param>
+public sealed record GlucosePoint(double Mgdl, int Minute, SensorRangeSide? OutsideSensorRange = null);
 
 public sealed record BestDayFact(
     DateOnly Date,
@@ -133,7 +136,7 @@ public sealed record FiveInARowFact(int Count, IReadOnlyList<SameValueRun> Runs,
 
 /// <param name="Nth">100,000, 50,000 or 25,000.</param>
 /// <param name="At">Local time of that reading.</param>
-public sealed record MilestoneFact(int Nth, DateTime At, double Mgdl);
+public sealed record MilestoneFact(int Nth, DateTime At, double Mgdl, SensorRangeSide? OutsideSensorRange = null);
 
 public sealed record FlattestHourFact(
     DateOnly Date,

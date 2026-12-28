@@ -250,7 +250,8 @@
                 value={entry.time ?? "00:00"}
                 class="w-28"
                 onchange={(e: Event & { currentTarget: HTMLInputElement }) =>
-                  updateEntryTime(i, e.currentTarget.value)}
+                  updateEntryTime(i, e.currentTarget.value)
+                }
               />
             </Table.Cell>
             <Table.Cell class="align-top">

@@ -7,6 +7,7 @@
   import { supplyCategoryLabel } from "./packing-labels.svelte";
   import SupplyItem from "./supply-item.svelte";
   import type { SupplyCategoryConfig } from "./packing-config";
+  import type { DeviceRenewalInterval } from "#lib/api/index.js";
   import type { Component } from "svelte";
   import { plural } from "#lib/utils/plural.js";
 
@@ -20,7 +21,7 @@
     icon: Component<{ class?: string }>;
     tripDays: number;
     avgTdd: number | null;
-    eventIntervals: Record<string, number>;
+    renewalIntervals: DeviceRenewalInterval[];
     itemStates: ItemState[];
   }
 
@@ -29,7 +30,7 @@
     icon: Icon,
     tripDays,
     avgTdd,
-    eventIntervals,
+    renewalIntervals,
     itemStates = $bindable([]),
   }: Props = $props();
 
@@ -40,13 +41,8 @@
   );
 
   function getHintInterval(item: SupplyCategoryConfig["items"][number]): number | null {
-    if (!item.hintEventTypes) return null;
-    for (const eventType of item.hintEventTypes) {
-      if (eventIntervals[eventType] != null) {
-        return eventIntervals[eventType];
-      }
-    }
-    return null;
+    if (!item.hintRenewal) return null;
+    return renewalIntervals.find((i) => i.renewal === item.hintRenewal)?.averageDays ?? null;
   }
 </script>
 

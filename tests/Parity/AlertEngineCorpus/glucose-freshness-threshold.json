@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "name": "glucose-freshness-threshold",
-  "description": "threshold reads a reading at most 11 minutes old: fresh at 5 minutes and at exactly 11, unknown one second past 11, and the unknown root holds the open excursion",
+  "description": "threshold reads a reading at most 12 minutes old: fresh at 5 minutes and at exactly 12, unknown one second past 12, and the unknown root holds the open excursion",
   "rules": [
     {
       "id": "00000000-0000-0000-0000-000000000001",
@@ -30,7 +30,7 @@
       }
     },
     {
-      "at": "2026-03-02T12:11:00Z",
+      "at": "2026-03-02T12:12:00Z",
       "context": {
         "latest_value": 60,
         "latest_timestamp": "2026-03-02T12:00:00Z",
@@ -43,7 +43,7 @@
       }
     },
     {
-      "at": "2026-03-02T12:11:01Z",
+      "at": "2026-03-02T12:12:01Z",
       "context": {
         "latest_value": 60,
         "latest_timestamp": "2026-03-02T12:00:00Z",

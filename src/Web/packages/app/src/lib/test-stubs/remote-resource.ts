@@ -49,21 +49,25 @@ export interface RemoteCommandStub<T> {
   updated: unknown[][];
 }
 
-/** The queries each `updates()` call on a mocked command named, in call order. */
+/**
+ * The queries each `updates()` call on a mocked command named, or on a submit of a mocked form or
+ * of one of its `.for(key)` instances, in call order.
+ */
 export function updatedBy(command: unknown): unknown[][] {
   return (command as RemoteCommandStub<unknown>).updated;
 }
 
 /**
  * What a test reads live off a settled query, in place of the snapshot it holds: `error`, `loading`
- * and `ready` are read on every access, and `refresh` runs in place of reading the source again.
- * `then` still follows the read.
+ * and `ready` are read on every access, `refresh` runs in place of reading the source again, and
+ * `set` in place of holding the value. `then` still follows the read.
  */
 export interface LiveQueryState {
   error?: () => unknown;
   loading?: () => boolean;
   ready?: () => boolean;
   refresh?: () => void | Promise<void>;
+  set?: (value: unknown) => void;
 }
 
 const overrideReleases = new WeakSet<() => void>();
@@ -189,6 +193,7 @@ class QueryResource<T> implements RemoteQueryStub<T> {
   }
 
   set(value: T) {
+    if (this.#live.set) return this.#live.set(value);
     this.settle(() => value);
   }
 
@@ -453,6 +458,9 @@ function formInput(data: FormData): Record<string, unknown> {
  * `fields.allIssues()`, and `submit()` resolves false. Otherwise the handler's return value becomes
  * `result` and `submit()` resolves true, and a handler that throws rejects `submit()`. A rejection
  * the enhance callback lets through is left unhandled, as kit hands it to its error page.
+ *
+ * Kit refreshes the page after a submit unless the callback calls `submit().updates()`. The stub
+ * refreshes nothing, and `updatedBy` tells whether the callback called it.
  */
 export function remoteForm(
   schemaOrHandler?: StandardSchema | "unchecked" | FormHandler,
@@ -461,6 +469,7 @@ export function remoteForm(
   const schema = typeof schemaOrHandler === "object" ? schemaOrHandler : undefined;
   const run = typeof schemaOrHandler === "function" ? schemaOrHandler : handler;
   const keyed = new Map<string, Record<string, unknown>>();
+  const updated: unknown[][] = [];
 
   const create = (key?: string | number | boolean) => {
     const action = key === undefined ? "?/remote=stub" : `?/remote=stub/${JSON.stringify(key)}`;
@@ -512,9 +521,19 @@ export function remoteForm(
     }
 
     type EnhanceCallback = (helpers: {
-      submit: () => Promise<boolean>;
+      submit: () => RemoteCommandCall<boolean>;
       element: HTMLFormElement;
     }) => unknown;
+
+    function call(data: Record<string, unknown>): RemoteCommandCall<boolean> {
+      const submitted: RemoteCommandCall<boolean> = Object.assign(submit(data), {
+        updates: (...queries: unknown[]) => {
+          updated.push(queries);
+          return submitted;
+        },
+      });
+      return submitted;
+    }
 
     // `method` and `action` are the framework's only enumerable own properties
     // on the instance, and the two the caller spreads onto a <form>.
@@ -529,7 +548,7 @@ export function remoteForm(
             const element = event.currentTarget as HTMLFormElement;
             const data = formInput(new FormData(element, event.submitter));
             if (key !== undefined && !("id" in data)) data.id = key;
-            void callback({ submit: () => submit(data), element });
+            void callback({ submit: () => call(data), element });
           },
         }),
       },
@@ -542,6 +561,7 @@ export function remoteForm(
       },
       result: { get: read(() => result) },
       pending: { get: read(() => pending) },
+      updated: { value: updated },
       preflight: { value: () => instance },
       validate: { value: async () => {} },
       for: {

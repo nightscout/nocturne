@@ -17,7 +17,7 @@ x-base-domain: &base-domain "nocturne.localhost:${E2E_WEB_PORT:-1631}"
 
 services:
   postgres:
-    image: postgres:17.6-alpine
+    image: postgres:17.12-alpine
     # Durability is pointless on a tmpfs data directory that dies with the container.
     command: >-
       postgres

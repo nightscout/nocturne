@@ -216,6 +216,8 @@ public class RecordHeaderRulesTests
         { typeof(TherapySettingsValidator), "LegacyId", 255 },
         { typeof(TherapySettingsValidator), "Timezone", 64 },
         { typeof(TherapySettingsValidator), "Units", 10 },
+        { typeof(UpsertActivityRequestValidator), "Type", ColumnLengths.StateSpan.State },
+        { typeof(UpsertActivityRequestValidator), "EnteredBy", RecordColumnLengths.HealthSampleLabel },
         { typeof(CreateBolusRequestValidator), "InsulinType", ColumnLengths.Bolus.InsulinType },
         { typeof(UpdateBolusRequestValidator), "InsulinType", ColumnLengths.Bolus.InsulinType },
         { typeof(CreateMealRequestValidator), "InsulinType", ColumnLengths.Bolus.InsulinType },
@@ -248,20 +250,10 @@ public class RecordHeaderRulesTests
         { typeof(ConnectorFoodImportValidator), "BrandName", 200 },
         { typeof(UpdateCoachMarkRequestValidator), "Status", 50 },
         { typeof(AcknowledgeRequestValidator), "AcknowledgedBy", 256 },
+        { typeof(AcknowledgeRequestValidator), "App", 256 },
         { typeof(MarkDeliveredRequestValidator), "PlatformMessageId", 256 },
         { typeof(MarkDeliveredRequestValidator), "PlatformThreadId", 256 },
         { typeof(MarkFailedRequestValidator), "PlatformMessageId", 256 },
-        { typeof(DiscrepancyAnalysisDtoValidator), "TraceId", 128 },
-        { typeof(DiscrepancyAnalysisDtoValidator), "RequestMethod", 10 },
-        { typeof(DiscrepancyAnalysisDtoValidator), "RequestPath", 2048 },
-        { typeof(DiscrepancyAnalysisDtoValidator), "Summary", 1000 },
-        { typeof(DiscrepancyAnalysisDtoValidator), "SelectedResponseTarget", 50 },
-        { typeof(DiscrepancyAnalysisDtoValidator), "SelectionReason", 500 },
-        { typeof(DiscrepancyAnalysisDtoValidator), "ErrorMessage", 2000 },
-        { typeof(DiscrepancyDetailDtoValidator), "Field", 500 },
-        { typeof(DiscrepancyDetailDtoValidator), "NightscoutValue", 2000 },
-        { typeof(DiscrepancyDetailDtoValidator), "NocturneValue", 2000 },
-        { typeof(DiscrepancyDetailDtoValidator), "Description", 1000 },
     };
 
     [Theory]
@@ -270,15 +262,6 @@ public class RecordHeaderRulesTests
     {
         Errors(validatorType, (property, new string('a', length + 1))).Should().Contain(property);
         Errors(validatorType, (property, new string('a', length))).Should().NotContain(property);
-    }
-
-    [Theory]
-    [InlineData("Type", 100)]
-    [InlineData("EnteredBy", 50)]
-    public void An_activity_text_longer_than_its_state_span_column_is_refused(string property, int length)
-    {
-        Errors(typeof(UpsertActivityRequestValidator), (property, new string('a', length + 1))).Should().Contain(property);
-        Errors(typeof(UpsertActivityRequestValidator), (property, new string('a', length))).Should().NotContain(property);
     }
 
     private static Type RequestTypeOf(Type validatorType) => validatorType.BaseType!.GetGenericArguments()[0];

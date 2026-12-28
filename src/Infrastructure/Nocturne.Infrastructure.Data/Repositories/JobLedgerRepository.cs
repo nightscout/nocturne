@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.EntityFrameworkCore;
@@ -332,8 +333,35 @@ public class JobLedgerRepository : IJobLedger
     public async Task<bool> IsPendingAsync(string job, Guid? tenantId, CancellationToken ct)
     {
         await using var db = await _contexts.CreatePlatformAsync(ct);
-        return await db.JobLedger.AnyAsync(j => j.Job == job && j.TenantId == tenantId && j.NextDueAt != null, ct);
+        return await db.JobLedger.AnyAsync(Pending(job, tenantId), ct);
     }
+
+    /// <summary>
+    /// <see cref="IsPendingAsync"/> for <paramref name="db"/>'s tenant, read in the context's open
+    /// transaction, so a request the transaction sees is pending.
+    /// </summary>
+    public static Task<bool> IsPendingInTransactionAsync(NocturneDbContext db, string job, CancellationToken ct) =>
+        db.JobLedger.AnyAsync(Pending(job, db.TenantId), ct);
+
+    /// <summary>
+    /// Whether <paramref name="job"/> is finished for <paramref name="db"/>'s tenant, or is to resume from a cursor that
+    /// meets <paramref name="reached"/>. A job the tenant has no row of has reached nothing.
+    /// </summary>
+    public static async Task<bool> HasReachedAsync(
+        NocturneDbContext db, string job, Func<JobCursor, bool> reached, CancellationToken ct)
+    {
+        var row = await db.JobLedger.AsNoTracking()
+            .Where(j => j.Job == job && j.TenantId == db.TenantId)
+            .Select(j => new { j.NextDueAt, j.Cursor })
+            .FirstOrDefaultAsync(ct);
+        return row is not null
+            && (row.NextDueAt is null
+                || (row.Cursor is not null && JsonSerializer.Deserialize<JobCursor>(row.Cursor, CursorJson) is { } cursor && reached(cursor)));
+    }
+
+    /// <summary>A row not finished: due, or held by a run whose own due time stays until it completes.</summary>
+    private static Expression<Func<JobLedgerEntity, bool>> Pending(string job, Guid? tenantId) =>
+        j => j.Job == job && j.TenantId == tenantId && j.NextDueAt != null;
 
     /// <inheritdoc/>
     public async Task<JobLedgerEntry?> FindAsync(string job, Guid? tenantId, CancellationToken ct)

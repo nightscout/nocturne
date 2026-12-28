@@ -282,6 +282,38 @@ public class ConnectorConfigurationRepositoryTests : IDisposable
     }
 
     [Fact]
+    public async Task TheFailedReadIsWrittenAndClearedWithTheReason()
+    {
+        Seed("gluroo");
+        var read = new ConnectorFailedRead(ConnectorRead.Profiles, 400);
+
+        async Task<ConnectorFailedRead?> After(ConnectorHealthUpdate update)
+        {
+            await Configurations().RecordHealthAsync("gluroo", update, CancellationToken.None);
+            return (await Configurations().FindAsync("gluroo", CancellationToken.None))!.LastErrorRead;
+        }
+
+        var failed = new ConnectorHealthUpdate(LastErrorReason: ConnectorSyncReason.FetchFailed, LastErrorRead: read, IsHealthy: false);
+        (await After(failed)).Should().Be(read);
+        (await After(new(LastSyncAttempt: DateTime.UtcNow))).Should().Be(read, "a write without a reason keeps the error");
+        (await After(new(LastErrorReason: ConnectorSyncReason.SourceUnreachable, LastErrorRead: new(ConnectorRead.Glucose))))
+            .Should().Be(new ConnectorFailedRead(ConnectorRead.Glucose), "a read without an answer keeps no earlier number");
+        (await After(new(LastErrorReason: ConnectorSyncReason.SignInUnavailable))).Should().BeNull();
+
+        await After(failed);
+        await using (var older = _db.CreateContext(_tenant))
+        {
+            var row = await older.ConnectorConfigurations.SingleAsync(c => c.ConnectorName == "gluroo");
+            row.LastErrorReason = ConnectorSyncReason.SignInSecretRefused;
+            await older.SaveChangesAsync();
+        }
+
+        (await Configurations().FindAsync("gluroo", CancellationToken.None))!.LastErrorRead
+            .Should().BeNull("an older version writes the reason alone");
+        (await After(new(ClearLastErrorReason: true, IsHealthy: true))).Should().BeNull();
+    }
+
+    [Fact]
     public async Task AnOverLongErrorIsCutToTheColumnOutsideASurrogatePairAndMarked()
     {
         Seed("dexcom");
@@ -384,6 +416,37 @@ public class ConnectorConfigurationRepositoryTests : IDisposable
 
         Row("glooko").ResumeStateJson.Should().Be(resumeAfter);
         Row("glooko").VendorStateJson.Should().Be(vendorAfter);
+    }
+
+    /// <summary>
+    /// The zones say how history was read. Without them a re-import would read all of it in today's zone.
+    /// </summary>
+    [Fact]
+    public async Task ClearingVendorStateKeepsTheProfileZones()
+    {
+        const string zones = "[{\"Zone\":\"Europe/London\",\"SeenAt\":\"2026-07-20T10:00:00Z\"}]";
+        Seed("glooko", syncCursors: "{\"cgm\":1,\"" + ConnectorVendorStateKeys.ProfileZones + "\":" + zones + "}");
+
+        await Configurations().ClearStateAsync("glooko", ConnectorStateSlots.Vendor, CancellationToken.None);
+
+        JsonNode.DeepEquals(
+                JsonNode.Parse(Row("glooko").VendorStateJson!),
+                JsonNode.Parse("{\"" + ConnectorVendorStateKeys.ProfileZones + "\":" + zones + "}"))
+            .Should().BeTrue();
+    }
+
+    /// <summary>The connector stores nothing while the list does not read, so a purge must be the way out.</summary>
+    [Theory]
+    [InlineData("5")]
+    [InlineData("[]")]
+    [InlineData("[{\"Zone\":\"No/Where\",\"SeenAt\":\"2026-07-20T10:00:00Z\"}]")]
+    public async Task ClearingVendorStateDropsProfileZonesThatDoNotRead(string zones)
+    {
+        Seed("glooko", syncCursors: "{\"" + ConnectorVendorStateKeys.ProfileZones + "\":" + zones + "}");
+
+        await Configurations().ClearStateAsync("glooko", ConnectorStateSlots.Vendor, CancellationToken.None);
+
+        Row("glooko").VendorStateJson.Should().BeNull();
     }
 
     [Fact]

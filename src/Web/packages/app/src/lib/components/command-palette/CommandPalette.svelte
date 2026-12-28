@@ -1,11 +1,13 @@
 <script lang="ts">
   import * as Command from "#lib/components/ui/command/index.js";
   import { getRealtimeStore } from "#lib/stores/realtime-store.svelte.js";
+  import { statusPills } from "#lib/stores/status-pills.svelte.js";
   import { computeCommandScore } from "bits-ui";
   import { goto } from "$app/navigation";
   import { resolve } from "$app/paths";
   import { page } from "$app/state";
   import { demoSubjectAccess } from "#lib/authorization/demo-subject.js";
+  import { navViewer, readOnlyMenu } from "#lib/navigation/app-navigation.svelte.js";
   import { satisfiesScope } from "#lib/authorization/scopes.js";
   import {
     glucoseChartLookback,
@@ -19,9 +21,11 @@
     paletteKeywordWords,
     paletteStatValues,
     groupMeta,
+    offeredReadOnly,
     type CommandPaletteItem,
     type CommandPaletteGroup,
   } from "./command-palette-items.svelte.js";
+  import { reportViewer } from "#lib/navigation/report-navigation.svelte.js";
   import {
     pinnedItemIds,
     recentItemIds,
@@ -66,20 +70,31 @@
 
   const realtimeStore = getRealtimeStore();
 
+  const inReadOnlyMenu = $derived(
+    readOnlyMenu(
+      navViewer(
+        {
+          user: page.data.user ?? null,
+          isGuestSession: !!page.data.isGuestSession,
+          isPlatformAdmin: !!page.data.isPlatformAdmin,
+        },
+        page.data
+      )
+    )
+  );
+
   const visibleItems = $derived(
     paletteItemsFor(
       tenantless,
-      {
-        grantedScopes: page.data.effectivePermissions ?? [],
-        anonymous: !page.data.user,
-      },
+      reportViewer(page.data),
       paletteKeywordWords(),
-      paletteStatValues(realtimeStore)
+      paletteStatValues(realtimeStore, statusPills(realtimeStore, realtimeStore.nowMinute))
     ).filter(
       (item) =>
         (!item.scope || satisfiesScope(page.data.effectivePermissions ?? [], item.scope)) &&
         (!item.platformAdmin || page.data.isPlatformAdmin) &&
-        !(item.needsTeamReads && !demoSubjectAccess(page.data).canReadTeams)
+        !(item.needsTeamReads && !demoSubjectAccess(page.data).canReadTeams) &&
+        (!inReadOnlyMenu || offeredReadOnly(item, inReadOnlyMenu))
     )
   );
 

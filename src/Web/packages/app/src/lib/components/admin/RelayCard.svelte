@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onDestroy, tick } from "svelte";
   import {
     Card,
     CardContent,
@@ -12,18 +13,22 @@
   import { Label } from "#lib/components/ui/label/index.js";
   import { Switch } from "#lib/components/ui/switch/index.js";
   import * as Alert from "#lib/components/ui/alert/index.js";
+  import { ConfirmRequest, ConfirmRequestDialog } from "#lib/components/ui/confirm-dialog/index.js";
   import RadioTower from "@lucide/svelte/icons/radio-tower";
   import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
   import ExternalLink from "@lucide/svelte/icons/external-link";
   import CircleCheck from "@lucide/svelte/icons/circle-check";
   import CircleX from "@lucide/svelte/icons/circle-x";
+  import RefreshCw from "@lucide/svelte/icons/refresh-cw";
   import { toast } from "svelte-sonner";
   import {
     RelayConnectionPhase,
     RelayEntitlementStanding,
     RelayEntitlementState,
+    RelayPlanCheckOutcome,
     RelayProblem,
     type RelayDisconnectResponse,
+    type RelayPlanCheckResponse,
     type RelayStatus,
   } from "#lib/api/index.js";
   import { errorCode } from "#lib/forms/submit-error.js";
@@ -36,11 +41,25 @@
     onCancel: () => Promise<void>;
     onDisconnect: () => Promise<RelayDisconnectResponse>;
     onSetSignIn: (on: boolean) => Promise<void>;
+    /** Fetches the plan token now. The page takes the status in the response. */
+    onCheck: () => Promise<RelayPlanCheckResponse>;
   }
 
-  let { status, onConnect, onCancel, onDisconnect, onSetSignIn }: Props = $props();
+  let { status, onConnect, onCancel, onDisconnect, onSetSignIn, onCheck }: Props = $props();
+
+  /** How long "Check now" stays off after a check: the server's shortest time between two fetches. */
+  const CHECK_COOLDOWN_MS = 60_000;
 
   let busy = $state(false);
+  let checking = $state(false);
+  let checkCoolingDown = $state(false);
+  let checkOutcome = $state<RelayPlanCheckOutcome | null>(null);
+  /**
+   * The status the check answered with. A later read of the status replaces it, and the outcome
+   * goes.
+   */
+  let checkedStatus = $state.raw<RelayStatus | null>(null);
+  let checkResult = $state<HTMLElement | null>(null);
 
   const phase = $derived(status?.phase ?? RelayConnectionPhase.NotConnected);
   const entitlement = $derived(status?.entitlement);
@@ -57,6 +76,50 @@
         status?.problem === RelayProblem.ExpiredToken ||
         status?.problem === RelayProblem.InvalidResponse)
   );
+
+  /** The plan stopped, or this server has no current plan token: a check can show it runs again. */
+  const canCheck = $derived(
+    phase === RelayConnectionPhase.Connected &&
+      !keyUnreadable &&
+      (entitlement?.state === RelayEntitlementState.Ended ||
+        entitlement?.standing === RelayEntitlementStanding.Expired)
+  );
+
+  const shownOutcome = $derived(
+    checkOutcome !== null && status === checkedStatus ? checkOutcome : null
+  );
+
+  const checkText: Record<RelayPlanCheckOutcome, string> = {
+    [RelayPlanCheckOutcome.Relaying]: "Relaying again.",
+    [RelayPlanCheckOutcome.Stopped]: "Still stopped. The relay says that the plan is stopped.",
+    [RelayPlanCheckOutcome.Unreachable]:
+      "Could not get a plan token from the relay. This server tries again automatically.",
+    [RelayPlanCheckOutcome.NotConnected]:
+      "This server is not connected to the relay. Connect again.",
+  };
+
+  let cooldownTimer: ReturnType<typeof setTimeout> | undefined;
+  onDestroy(() => clearTimeout(cooldownTimer));
+
+  async function check() {
+    if (checking || checkCoolingDown) return;
+    checking = true;
+    checkOutcome = null;
+    try {
+      const result = await onCheck();
+      checkOutcome = result.outcome ?? RelayPlanCheckOutcome.Unreachable;
+    } catch {
+      checkOutcome = RelayPlanCheckOutcome.Unreachable;
+    } finally {
+      checkedStatus = status;
+      checking = false;
+      checkCoolingDown = true;
+      cooldownTimer = setTimeout(() => (checkCoolingDown = false), CHECK_COOLDOWN_MS);
+    }
+    // The button goes once the plan runs, so focus moves to the outcome rather than to the page.
+    await tick();
+    checkResult?.focus();
+  }
 
   const problemText: Record<RelayProblem, string> = {
     [RelayProblem.AccessDenied]: "The connection was refused in your Nocturne account.",
@@ -92,10 +155,16 @@
       : "People who sign in through Nocturne Relay must link it again after you connect."
   );
 
-  function connect() {
+  const request = new ConfirmRequest();
+
+  async function connect() {
     if (
       phase === RelayConnectionPhase.KeyRefused &&
-      !confirm(`Connect this server again as a new server? ${signInWarning}`)
+      !(await request.ask({
+        title: "Connect this server again as a new server?",
+        description: signInWarning,
+        confirmLabel: "Connect again",
+      }))
     )
       return;
     return run(async () => {
@@ -124,14 +193,18 @@
     });
   }
 
-  function setSignIn(on: boolean) {
+  async function setSignIn(on: boolean) {
     if (
       !on &&
-      !confirm(
-        signInOnlyWayIn > 0
-          ? `Stop sign-in through Nocturne Relay? People who can sign in only through Nocturne Relay: ${signInOnlyWayIn}. They cannot sign in until you turn it on again or an administrator gives them a recovery code. Alerts continue to go through the relay.`
-          : "Stop sign-in through Nocturne Relay? Alerts continue to go through the relay."
-      )
+      !(await request.ask({
+        title: "Stop sign-in through Nocturne Relay?",
+        description:
+          signInOnlyWayIn > 0
+            ? `People who can sign in only through Nocturne Relay: ${signInOnlyWayIn}. They cannot sign in until you turn it on again or an administrator gives them a recovery code. Alerts continue to go through the relay.`
+            : "Alerts continue to go through the relay.",
+        confirmLabel: "Stop sign-in",
+        destructive: true,
+      }))
     )
       return;
     return run(async () => {
@@ -143,11 +216,14 @@
     });
   }
 
-  function disconnect() {
+  async function disconnect() {
     if (
-      !confirm(
-        `Disconnect this server from Nocturne Relay? Alerts that go through the relay stop until you connect again. ${signInWarning}`
-      )
+      !(await request.ask({
+        title: "Disconnect this server from Nocturne Relay?",
+        description: `Alerts that go through the relay stop until you connect again. ${signInWarning}`,
+        confirmLabel: "Disconnect",
+        destructive: true,
+      }))
     )
       return;
     return run(async () => {
@@ -299,6 +375,47 @@
           {/if}
         </dl>
 
+        {#if canCheck || shownOutcome}
+          <div class="flex flex-wrap items-center gap-3" data-testid="relay-check">
+            {#if canCheck}
+              <Button
+                variant="outline"
+                size="sm"
+                onclick={check}
+                disabled={busy || checking || checkCoolingDown}
+              >
+                <RefreshCw class={checking ? "h-4 w-4 animate-spin" : "h-4 w-4"} />
+                Check now
+              </Button>
+            {/if}
+            {#if shownOutcome}
+              <p
+                bind:this={checkResult}
+                tabindex="-1"
+                class="flex items-center gap-2 text-sm outline-none"
+                role="status"
+                data-testid="relay-check-result"
+              >
+                {#if shownOutcome === RelayPlanCheckOutcome.Relaying}
+                  <CircleCheck class="h-4 w-4 text-success" />
+                {:else}
+                  <CircleX class="h-4 w-4 text-destructive" />
+                {/if}
+                {checkText[shownOutcome]}
+              </p>
+            {:else if canCheck}
+              <p class="text-sm text-muted-foreground">
+                This server checks the plan again automatically. If you paid, select Check now.
+              </p>
+            {/if}
+            {#if canCheck && checkCoolingDown}
+              <p class="w-full text-xs text-muted-foreground" data-testid="relay-check-wait">
+                You can check again after one minute.
+              </p>
+            {/if}
+          </div>
+        {/if}
+
         {#if entitlement?.standing === RelayEntitlementStanding.Expired}
           <Alert.Root variant="destructive">
             <TriangleAlert class="h-4 w-4" />
@@ -307,7 +424,10 @@
               the relay are not sent until it gets one.
             </Alert.Description>
           </Alert.Root>
-        {:else if entitlement?.standing === RelayEntitlementStanding.None && phase === RelayConnectionPhase.Connected}
+        {:else if
+          entitlement?.standing === RelayEntitlementStanding.None &&
+          phase === RelayConnectionPhase.Connected
+        }
           <p class="text-sm text-muted-foreground">This server does not have a plan token yet.</p>
         {/if}
 
@@ -334,7 +454,11 @@
 
   {#if status !== null}
     <CardFooter class="flex justify-between">
-      {#if phase === RelayConnectionPhase.Connected || phase === RelayConnectionPhase.KeyRefused || keyUnreadable}
+      {#if
+        phase === RelayConnectionPhase.Connected ||
+        phase === RelayConnectionPhase.KeyRefused ||
+        keyUnreadable
+      }
         <Button variant="destructive" size="sm" onclick={disconnect} disabled={busy}>
           Disconnect
         </Button>
@@ -351,3 +475,5 @@
     </CardFooter>
   {/if}
 </Card>
+
+<ConfirmRequestDialog {request} />

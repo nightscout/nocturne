@@ -5,12 +5,15 @@ using Nocturne.Connectors.Core.Extensions;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Core.Services;
+using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Connectors.Twiist.Configurations;
 using Nocturne.Connectors.Twiist.Mappers;
 using Nocturne.Connectors.Twiist.Models;
 using Nocturne.Connectors.Twiist.Utilities;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Connectors;
+using Nocturne.Core.Models.V4;
 
 namespace Nocturne.Connectors.Twiist.Services;
 
@@ -87,10 +90,11 @@ public class TwiistConnectorService
 
         try
         {
-            var (pwdId, resolveError) = await ResolvePatientIdAsync(config, session, cancellationToken);
+            var (pwdId, reason, resolveError) = await ResolvePatientIdAsync(config, session, cancellationToken);
             if (pwdId == null)
             {
                 result.Success = false;
+                result.Reason = reason;
                 result.Errors.Add(resolveError!);
                 return result;
             }
@@ -100,35 +104,41 @@ public class TwiistConnectorService
             {
                 _logger.LogWarning("[{Source}] Twiist returned empty package for PWD {PwdId}",
                     ConnectorSource, pwdId);
-                result.Success = false;
-                result.Errors.Add(
+                RecordFetchFailure(
+                    result,
                     "Connected to Twiist, but no data was returned for the followed patient. " +
-                    "If this persists, confirm the Twiist app is set up and sharing data.");
+                    "If this persists, confirm the Twiist app is set up and sharing data.",
+                    package is null ? RequestFailure : ConnectorSyncReason.FetchFailed);
                 return result;
             }
 
-            // Glucose from binary blob
-            if (activeTypes.Contains(SyncDataType.Glucose))
-            {
-                await SyncGlucoseAsync(package.Status, result, activeTypes, config, cancellationToken);
-            }
+            var status = package.Status;
+            var accountSince = await AccountSinceAsync(pwdId.ToLowerInvariant(), cancellationToken);
+            // A null can be any record that is stored.
+            var namesEveryDose = status.InsulinHistory?.Contains(null!) != true;
+            var namesEveryMeal = status.MealHistory?.Contains(null!) != true;
+            status.InsulinHistory = [.. ConnectorFaults.NonNullRecords(
+                status.InsulinHistory, _logger, ConnectorSource, "Twiist insulin dose")];
+            status.MealHistory = [.. ConnectorFaults.NonNullRecords(
+                status.MealHistory, _logger, ConnectorSource, "Twiist meal")];
 
-            // Boluses from insulin history
-            if (activeTypes.Contains(SyncDataType.Boluses))
+            (SyncDataType Type, Func<Task> Sync)[] parts =
+            [
+                (SyncDataType.Glucose, () => SyncGlucoseAsync(status, result, activeTypes, config, cancellationToken)),
+                (SyncDataType.Boluses, () => SyncBolusesAsync(status, namesEveryDose, accountSince, result, activeTypes, config, cancellationToken)),
+                (SyncDataType.CarbIntake, () => SyncCarbIntakeAsync(status, namesEveryMeal, accountSince, result, activeTypes, config, cancellationToken)),
+                (SyncDataType.TempBasals, () => SyncTempBasalsAsync(status, result, activeTypes, config, cancellationToken)),
+            ];
+            foreach (var (type, sync) in parts.Where(part => activeTypes.Contains(part.Type)))
             {
-                await SyncBolusesAsync(package.Status, result, activeTypes, config, cancellationToken);
-            }
-
-            // Carbs from meal history
-            if (activeTypes.Contains(SyncDataType.CarbIntake))
-            {
-                await SyncCarbIntakeAsync(package.Status, result, activeTypes, config, cancellationToken);
-            }
-
-            // Temp basals from the insulin-delivery blob (closed-loop enacted rates)
-            if (activeTypes.Contains(SyncDataType.TempBasals))
-            {
-                await SyncTempBasalsAsync(package.Status, result, activeTypes, config, cancellationToken);
+                try
+                {
+                    await sync();
+                }
+                catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
+                {
+                    RecordTypeSyncError(result, type, ex);
+                }
             }
         }
         catch (OperationCanceledException ex) when (!CallerCancellation.IsTimeout(ex, cancellationToken))
@@ -155,34 +165,44 @@ public class TwiistConnectorService
             return;
         }
 
-        var sensorGlucose = _glucoseMapper.MapGlucoseRecords(
-            glucoseRecords, status.Summary?.LastGlucoseTrend).ToList();
-
-        // Apply trend to the most recent reading if available
-        if (sensorGlucose.Count > 0 && status.Summary?.LastGlucoseTrend != null)
-        {
-            var latest = sensorGlucose[^1];
-            latest.Direction = TwiistGlucoseMapper.ParseTrend(status.Summary.LastGlucoseTrend);
-        }
-
         await PublishRecordTypeAsync(result, activeTypes,
-            sensorGlucose, config, cancellationToken);
+            _glucoseMapper.MapGlucoseRecords(glucoseRecords, status.Summary).ToList(), config, cancellationToken);
     }
 
     private async Task SyncBolusesAsync(
-        TwiistStatus status, SyncResult result, HashSet<SyncDataType> activeTypes,
+        TwiistStatus status, bool namesEveryDose, DateTime? accountSince, SyncResult result, HashSet<SyncDataType> activeTypes,
         TwiistConnectorConfiguration config, CancellationToken cancellationToken)
     {
-        await PublishRecordTypeAsync(result, activeTypes,
-            _insulinMapper.MapBoluses(status.InsulinHistory).ToList(), config, cancellationToken);
+        if (Unread.Take(
+                UnreadRecordKind.Insulin,
+                _insulinMapper.BolusRecords(status.InsulinHistory, Clock.GetUtcNow().UtcDateTime)) is > 0 and var unread)
+            _logger.LogWarning("[{Source}] Left out {Count} boluses with no amount or time", ConnectorSource, unread);
+
+        var ids = _insulinMapper.StoredIds(status.InsulinHistory);
+        var stored = ids.Count > 0 && Publisher is { IsAvailable: true } publisher
+            ? await publisher.Treatments.GetStoredBolusesAsync(ConnectorSource, ids, cancellationToken)
+            : null;
+        var boluses = _insulinMapper.MapBoluses(status.InsulinHistory, stored).ToList();
+        var landed = await PublishRecordTypeAsync(result, activeTypes, boluses, config, cancellationToken);
+        await DeleteBolusesOfNothingAsync(_insulinMapper.BolusesOfNothing(status.InsulinHistory), cancellationToken);
+        if (namesEveryDose && (landed || boluses.Count == 0))
+            await DeleteRemovedBolusesAsync(_insulinMapper.AnswerOf(status.InsulinHistory, boluses), accountSince, cancellationToken);
     }
 
     private async Task SyncCarbIntakeAsync(
-        TwiistStatus status, SyncResult result, HashSet<SyncDataType> activeTypes,
+        TwiistStatus status, bool namesEveryMeal, DateTime? accountSince, SyncResult result, HashSet<SyncDataType> activeTypes,
         TwiistConnectorConfiguration config, CancellationToken cancellationToken)
     {
-        await PublishRecordTypeAsync(result, activeTypes,
-            _mealMapper.MapMeals(status.MealHistory).ToList(), config, cancellationToken);
+        var ids = _mealMapper.StoredIds(status.MealHistory);
+        var stored = ids.Count > 0 && Publisher is { IsAvailable: true } publisher
+            ? await publisher.Treatments.GetStoredCarbIntakesAsync(ids, cancellationToken)
+            : null;
+        var meals = _mealMapper.MapMeals(status.MealHistory, stored).ToList();
+        var landed = await PublishRecordTypeAsync(result, activeTypes, meals, config, cancellationToken);
+        if (namesEveryMeal && (landed || meals.Count == 0))
+            await DeleteRemovedCarbIntakesAsync(
+                _mealMapper.AnswerOf(status.MealHistory, meals, TwiistInsulinMapper.LastDose(status.InsulinHistory)),
+                accountSince, cancellationToken);
     }
 
     private async Task SyncTempBasalsAsync(
@@ -190,32 +210,56 @@ public class TwiistConnectorService
         TwiistConnectorConfiguration config, CancellationToken cancellationToken)
     {
         var scheduledRate = _tempBasalMapper.ParseScheduledRate(status.Details?.BasalRateUnitsPerHour);
-        var tempBasals = _tempBasalMapper.MapTempBasals(status.InsulinDelivery?.Data, scheduledRate)
-            .Concat(_tempBasalMapper.MapSuspensions(status.InsulinHistory))
-            .ToList();
+        var suspensions = _tempBasalMapper.MapSuspensions(status.InsulinHistory);
+        var resumedAt = _tempBasalMapper.LoneResume(status.InsulinHistory);
+        List<TempBasal> tempBasals;
+        try
+        {
+            tempBasals = [.. _tempBasalMapper.MapTempBasals(status.InsulinDelivery?.Data, scheduledRate), .. suspensions];
+        }
+        catch (InvalidDataException ex)
+        {
+            RecordTypeSyncError(result, SyncDataType.TempBasals, ex);
+            tempBasals = [.. suspensions];
+            // A resume ends a stored suspension only when no delivery lies between the two, which is not known here.
+            resumedAt = null;
+            if (tempBasals.Count == 0)
+                return;
+        }
 
-        await PublishRecordTypeAsync(result, activeTypes,
-            tempBasals, config, cancellationToken);
+        var positionOf = _tempBasalMapper.PositionReader(status.InsulinHistory);
+
+        // Every package holds the last hours again, so an interval first read without a scheduled rate can still get
+        // its rate, and a suspension first read while it ran its end.
+        await PublishRecordTypeAsync(result, activeTypes, tempBasals, config, cancellationToken,
+            publish: async (publisher, spans, source, origin, token) =>
+            {
+                var completed = await publisher.Treatments.CompleteTempBasalsAsync(
+                    spans, source, origin, token, resumedAt);
+                return await publisher.Treatments.PublishTempBasalsAsync(
+                    spans, source, origin, token, positionOf: positionOf, scheduleAsRead: true) && completed;
+            });
     }
 
     /// <summary>
     /// Resolves the PWD id to follow. Uses the configured id when present (advanced override),
-    /// otherwise auto-discovers it from the follower overviews endpoint. Returns an instructive
-    /// error message (for the connector health state) when no single patient can be determined.
+    /// otherwise auto-discovers it from the follower overviews endpoint. When no
+    /// single patient can be determined, returns the reason the web app words and the detail for the log.
     /// </summary>
-    private async Task<(string? PwdId, string? Error)> ResolvePatientIdAsync(
+    private async Task<(string? PwdId, ConnectorSyncReason? Reason, string? Error)> ResolvePatientIdAsync(
         TwiistConnectorConfiguration config, TokenSession session, CancellationToken cancellationToken)
     {
         if (!string.IsNullOrWhiteSpace(config.PatientId))
-            return (config.PatientId, null);
+            return (config.PatientId, null, null);
 
         var overviews = await FetchOverviewsAsync(config, session, cancellationToken);
 
         if (overviews == null)
-            return (null, "Could not reach Twiist. Nocturne will try again at the next sync.");
+            return (null, RequestFailure.Reason,
+                "Could not reach Twiist. Nocturne will try again at the next sync.");
 
         if (overviews.Count == 0)
-            return (null,
+            return (null, ConnectorSyncReason.TwiistFollowsNobody,
                 "Connected to Twiist, but this account is not following anyone. In the Twiist app, " +
                 "share data with this account (or sign in with the account the data is shared with), then sync again.");
 
@@ -224,16 +268,16 @@ public class TwiistConnectorService
         if (withId.Count == 1)
         {
             _logger.LogInformation("[{Source}] Auto-discovered Twiist patient from overviews", ConnectorSource);
-            return (withId[0].PwdId, null);
+            return (withId[0].PwdId, null, null);
         }
 
         if (withId.Count == 0)
-            return (null,
+            return (null, ConnectorSyncReason.FetchFailed,
                 "Connected to Twiist, but no shared patient id was returned. Confirm data sharing is active in the Twiist app, then sync again.");
 
         // More than one followed patient: we can't pick automatically.
         var names = string.Join(", ", withId.Select(o => o.PwdNickname ?? o.PwdId));
-        return (null,
+        return (null, ConnectorSyncReason.TwiistFollowsSeveral,
             $"This Twiist account follows multiple people ({names}). Following more than one person isn't supported yet.");
     }
 
@@ -262,7 +306,11 @@ public class TwiistConnectorService
 
         await response.EnsureSuccessWithBodyAsync(cancellationToken);
 
-        return await DeserializeResponseAsync<List<TwiistOverview>>(response) ?? [];
+        return
+        [
+            .. ConnectorFaults.NonNullRecords(
+                await DeserializeResponseAsync<List<TwiistOverview>>(response), _logger, ConnectorSource, "Twiist overview"),
+        ];
     }
 
     private async Task<TwiistPackage?> FetchPackageAsync(

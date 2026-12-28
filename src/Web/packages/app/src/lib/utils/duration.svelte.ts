@@ -38,8 +38,8 @@ export function formatCountdown(endsAt: Date | string, now: number): string | nu
 }
 
 /**
- * Time between two instants, as {@link formatMinutesDuration}. Anything under a minute reads "< 1m",
- * so a span that exists is never rendered as "0m".
+ * Time between two instants, as {@link formatMinutesDuration}. Anything under a minute reads "<
+ * 1m", so a span that exists is never rendered as "0m".
  *
  * A missing `end` means still running, and measures to now; a missing `start` means there is
  * nothing to measure and yields `absent`.
@@ -59,18 +59,4 @@ export function formatElapsedDuration(
     return "< 1m";
   }
   return formatMinutesDuration(minutes);
-}
-
-/**
- * Sub-second-precision elapsed time: "820ms" / "1.20s". For latencies, where the interesting
- * differences are smaller than the minute the other two round to.
- */
-export function formatElapsedMs(ms: number | undefined | null, absent = "N/A"): string {
-  if (ms == null) return absent;
-  if (ms < 1000) {
-    // @wc-include
-    return `${ms}ms`;
-  }
-  // @wc-include
-  return `${(ms / 1000).toFixed(2)}s`;
 }

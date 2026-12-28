@@ -28,13 +28,9 @@ export function isClockReadingStale(
   return readingAgeMinutes(lastUpdated, now) >= staleMinutes;
 }
 
-function isJustNow(lastUpdated: number, now: number): boolean {
-  return readingAgeMinutes(lastUpdated, now) < 1;
-}
-
-/** Compact age label for a clock face: "now", "7m". */
+/** The age of a stale reading, to put in a sentence: "7m". */
 export function readingAgeLabel(lastUpdated: number, now: number): string {
-  return isJustNow(lastUpdated, now) ? "now" : `${readingAgeMinutes(lastUpdated, now)}m`;
+  return `${readingAgeMinutes(lastUpdated, now)}m`;
 }
 
 /** Reading age for a clock's age element, in the regional format's own words. */

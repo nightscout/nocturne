@@ -8,9 +8,10 @@
     lineBottom: number;
     units: number;
     insulinName?: string;
+    onclick?: () => void;
   }
 
-  let { xPos, lineTop, lineBottom, units, insulinName }: Props = $props();
+  let { xPos, lineTop, lineBottom, units, insulinName, onclick }: Props = $props();
 
   const ctx = getGlucoseChartContext();
   const lineHeight = $derived(lineBottom - lineTop);
@@ -31,7 +32,9 @@
 </g>
 
 <!-- Icon and label at the top -->
-<g transform="translate({xPos}, {lineTop - 2})">
+<!-- svelte-ignore a11y_click_events_have_key_events -->
+<!-- svelte-ignore a11y_no_static_element_interactions -->
+<g transform="translate({xPos}, {lineTop - 2})" {onclick} class={onclick ? "cursor-pointer" : ""}>
   <!-- Background pill -->
   <rect
     x={-26}
@@ -45,10 +48,7 @@
     opacity={0.9}
   />
   <!-- Triangle pointing along the time axis, sized to sit inside the pill -->
-  <polygon
-    points={trianglePoints("right", 5, 9, -10, 0)}
-    class="fill-entry-basal-injection"
-  />
+  <polygon points={trianglePoints("right", 5, 9, -10, 0)} class="fill-entry-basal-injection" />
   <!-- Units label -->
   <text
     x={2}
@@ -64,13 +64,7 @@
 
 <!-- Tooltip-style hover area -->
 <g transform="translate({xPos}, {lineTop})">
-  <rect
-    x={-8}
-    y={0}
-    width={16}
-    height={lineHeight}
-    class="fill-transparent cursor-default"
-  >
+  <rect x={-8} y={0} width={16} height={lineHeight} class="fill-transparent cursor-default">
     <title>{ctx.labels.basalInjection(amount, insulinName)}</title>
   </rect>
 </g>
