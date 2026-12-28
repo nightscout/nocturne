@@ -443,7 +443,7 @@ public partial class TidepoolConnectorService
             return treatments;
 
         var entries = (await publisher.Treatments.GetStoredCarbIntakesAsync(ids, cancellationToken)).Values
-            .Select(stored => TidepoolV4TreatmentMapper.EntryOfStored(stored, treatments.Wizards)).OfType<MealEntry>();
+            .Select(stored => TidepoolV4TreatmentMapper.EntryOfStored(stored, treatments)).OfType<MealEntry>();
         return treatments with { MealEntries = [.. treatments.MealEntries, .. entries] };
     }
 

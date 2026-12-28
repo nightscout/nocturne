@@ -188,20 +188,33 @@ public class TidepoolV4TreatmentMapper(ILogger logger, string connectorSource)
         wizard.Any(copy => IsBeside(food, copy) && Math.Abs(food.Carbs - copy.Carbs) < 0.01);
 
     /// <summary>
-    /// The entry of carbs that are stored and that Tidepool no longer has, when they are of a meal of <paramref name="wizards"/>:
-    /// a copy of a wizard, or a food that repeats one. An amount that a person changed says nothing of what it was.
+    /// The entry of carbs that are stored and that Tidepool no longer has, when they are of a meal of <paramref name="treatments"/>:
+    /// a copy of a food or of a wizard there, or a food that repeats a wizard. An amount that a person changed says nothing of
+    /// what it was.
     /// </summary>
-    internal static MealEntry? EntryOfStored(CarbIntake stored, IReadOnlyList<IReadOnlyList<CarbIntake>> wizards)
+    internal static MealEntry? EntryOfStored(CarbIntake stored, TidepoolTreatments treatments)
     {
         var edited = stored.EditedFields?.Contains(nameof(CarbIntake.Carbs)) == true;
-        if (wizards.FirstOrDefault(copies =>
-                (stored.Timestamp - copies[0].Timestamp).Duration() <= DuplicateMatchingWindow.Width
-                && (edited || copies.All(copy => IsAboutAsMuch(stored, copy)))) is { } own)
+        var food = treatments.MealEntries.GroupBy(entry => entry.CopyOf ?? entry.LegacyId)
+            .Select(copies => (Entry: copies.First(), Copies: copies.Select(RecordOf).ToList()))
+            .Where(food => IsCopyOf(food.Copies)).OrderBy(food => DistanceTo(food.Copies)).FirstOrDefault();
+        var own = treatments.Wizards.Where(IsCopyOf).MinBy(DistanceTo);
+        if (food.Entry is not null && (own is null || DistanceTo(food.Copies) <= DistanceTo(own)))
+            return food.Entry with { LegacyId = stored.LegacyId!, CopyOf = food.Entry.CopyOf ?? food.Entry.LegacyId };
+        if (own is not null)
             return EntryOf(stored, own) with { CopyOf = own[0].LegacyId };
 
-        return wizards.FirstOrDefault(copies => edited ? copies.Any(copy => IsBeside(stored, copy)) : Repeats(stored, copies)) is { } wizard
+        return treatments.Wizards.FirstOrDefault(copies => edited ? copies.Any(copy => IsBeside(stored, copy)) : Repeats(stored, copies))
+            is { } wizard
             ? EntryOf(stored, wizard)
             : null;
+
+        CarbIntake RecordOf(MealEntry entry) => treatments.CarbIntakes.First(carbs => carbs.LegacyId == entry.LegacyId);
+
+        TimeSpan DistanceTo(IReadOnlyList<CarbIntake> copies) => copies.Min(copy => (stored.Timestamp - copy.Timestamp).Duration());
+
+        bool IsCopyOf(IReadOnlyList<CarbIntake> copies) =>
+            DistanceTo(copies) <= DuplicateMatchingWindow.Width && (edited || copies.All(copy => IsAboutAsMuch(stored, copy)));
     }
 
     private static MealEntry EntryOf(CarbIntake food, IReadOnlyList<CarbIntake> wizard) =>

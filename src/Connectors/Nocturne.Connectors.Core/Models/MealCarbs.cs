@@ -169,7 +169,10 @@ public sealed record MealCarbs(IReadOnlyList<CarbIntake> Write, IReadOnlySet<str
             var unstored = present.Where(entry => places[entry.LegacyId].Row is null).ToList();
             if (deletedByPerson.ContainsKey(bolus.LegacyId) && !live.ContainsKey(bolus.LegacyId))
             {
-                leftOut.UnionWith(unstored.Select(entry => entry.LegacyId));
+                // A copy of what is stored goes beside it. It is what is left when the source drops the stored one.
+                var stored = present.Where(entry => places[entry.LegacyId].Row is { Edited: false })
+                    .Select(entry => entry.Event).ToHashSet(StringComparer.Ordinal);
+                leftOut.UnionWith(unstored.Where(entry => !stored.Contains(entry.Event)).Select(entry => entry.LegacyId));
                 return;
             }
 

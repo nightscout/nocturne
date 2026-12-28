@@ -452,6 +452,19 @@ public class TidepoolStoredTreatmentTests
         Carbs.Should().Equal(("tidepool_f1", 45), ("tidepool_w1", 45), ("tidepool_w2", 7));
     }
 
+    /// <summary>The food that was dropped is as near to the wizard as to its copy, which a person changed.</summary>
+    [Fact]
+    public async Task AStoredFoodAtTheTimeOfAWizard_IsStillACopyOfItsFood()
+    {
+        string[] foods = [Food(45, "2026-03-01T12:00:20Z", "f2"), Food(45, "2026-03-01T12:00:40Z")];
+        await SyncAsync([], foods);
+        _store.Stored.Values.OfType<CarbIntake>().Single(c => c.LegacyId == "tidepool_f1").EditedFields = [nameof(CarbIntake.Carbs)];
+
+        await SyncAsync([], [foods[1], Wizard("\"carbInput\": 45")]);
+
+        Carbs.Select(row => row.Id).Should().Equal("tidepool_f1");
+    }
+
     /// <summary>One copy of the wizard names the bolus. Any of the copies can be the one that lists show.</summary>
     [Fact]
     public async Task TheCopiesOfAWizard_AreInTheGroupOfItsBolus()

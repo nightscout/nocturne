@@ -69,6 +69,7 @@ public class MealCarbsTests
     [InlineData("", "c1", "c1 e2", "")]
     [InlineData("e2", "c1", "c1 e2", "")]
     [InlineData("", "n", "n", "")]
+    [InlineData("c1", "n", "e1 c1 c2 n", "")]
     public void The_copies_of_an_entry_are_in_its_meal_once(string live, string deleted, string write, string delete)
     {
         Entry("e1", 20, Named);
