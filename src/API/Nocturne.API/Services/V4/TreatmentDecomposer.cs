@@ -163,6 +163,18 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         }
     }
 
+    /// <summary>
+    /// Every id a write of <paramref name="treatment"/> may be stored under: those it names, or for one that
+    /// names none those <see cref="SettleIdentitiesAsync"/> chooses from.
+    /// </summary>
+    internal static IEnumerable<string> IdentitiesOf(Treatment treatment)
+    {
+        string[] named = [.. new[] { treatment.Id, treatment.SyncIdentifier }.OfType<string>().Where(id => !string.IsNullOrWhiteSpace(id))];
+        return named.Length > 0 || treatment.Mills <= 0 || string.IsNullOrEmpty(treatment.EventType)
+            ? named
+            : [ComputeSyntheticId(treatment), ContentId(treatment)];
+    }
+
     /// <inheritdoc />
     /// <remarks>
     /// <see cref="NormalizeIdentity"/>, then a read window for the rows stored before client ids were
@@ -453,7 +465,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             Write<V4Models.TempBasal>();
             delegateToStateSpan = true;
         }
-        else if (IsProfileSwitch(treatment))
+        else if (EffectiveProfileSwitch.IsAnySwitch(treatment))
         {
             Write<V4Models.ProfileActivation>();
             isProfileSwitch = true;
@@ -1658,9 +1670,6 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     private static string? UploadedDevice(Treatment treatment) =>
         treatment.EnteredBy ?? UploadedAppFields.DeviceOf(treatment);
 
-    private static bool IsProfileSwitch(Treatment treatment) =>
-        TreatmentTypes.Is(treatment.EventType, TreatmentTypes.ProfileSwitch)
-        || EffectiveProfileSwitch.Is(treatment);
 
     /// <summary>
     /// Removes what an earlier upload of each treatment wrote under its id that its classification
@@ -5538,7 +5547,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     {
         var created = carbs.Created
             .Select(c => (Carbs: c, Treatment: c.CorrelationId is { } group ? foodLines.GetValueOrDefault(group) : null))
-            .Where(c => c.Treatment is { Carbs: > 0, FoodType: { } food } && !string.IsNullOrWhiteSpace(food))
+            .Where(c => c.Treatment is { Carbs: > 0 and <= ValueLimits.Grams, FoodType: { } food } && !string.IsNullOrWhiteSpace(food))
             .Where(c => !OfRejected(c.Carbs, treatmentOf, result))
             .ToList();
         if (created.Count == 0)
@@ -5580,7 +5589,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         foreach (var carbs in models.CarbIntakes)
         {
             var sent = carbs.CorrelationId is { } group ? models.FoodLines.GetValueOrDefault(group) : null;
-            var label = sent is { Carbs: > 0 } ? UploadedFoodLabel.Read(sent.FoodType) : null;
+            var label = sent is { Carbs: > 0 and <= ValueLimits.Grams } ? UploadedFoodLabel.Read(sent.FoodType) : null;
             if (StoredUnder(stored.Of<V4Models.CarbIntake>(), carbs.LegacyId) is { } row)
                 edits.Add((carbs, label, row));
             else
@@ -6772,7 +6781,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             t.Percent, t.Notes, t.Reason, t.TargetTop, t.TargetBottom, t.Profile, t.PreBolus,
             t.SplitNow, t.SplitExt, t.BolusType, t.Automatic, t.InsulinDelivered, t.InsulinProgrammed,
         ];
-        if (IsProfileSwitch(t))
+        if (EffectiveProfileSwitch.IsAnySwitch(t))
             fields = [.. fields, t.Percentage, t.Timeshift, t.ProfileJson];
         if (t.Location is not null || t.Arrow is not null)
             fields = [.. fields, t.Location, t.Arrow];

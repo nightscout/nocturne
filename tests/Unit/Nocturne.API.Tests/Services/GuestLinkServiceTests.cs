@@ -9,6 +9,7 @@ using Microsoft.Extensions.Time.Testing;
 using Nocturne.API.Services.Auth;
 using Nocturne.API.Tests.Infrastructure;
 using Nocturne.Core.Contracts.Auth;
+using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Infrastructure.Data;
@@ -23,6 +24,7 @@ public class GuestLinkServiceTests : IDisposable
     private readonly NocturneDbContext _dbContext;
     private readonly FakeTimeProvider _time = new(new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero));
     private readonly GuestSessionCacheService _sessionCache;
+    private readonly LinkMaker _maker = new();
     private readonly GuestLinkService _service;
     private readonly Guid _tenantId = Guid.CreateVersion7();
     private readonly Guid _dataOwnerId = Guid.CreateVersion7();
@@ -52,11 +54,96 @@ public class GuestLinkServiceTests : IDisposable
         _sessionCache = new GuestSessionCacheService(new MemoryCache(new MemoryCacheOptions()));
 
         _service = new GuestLinkService(
-            _dbContext.AsFactory(), new OAuthGrantRepository(_dbContext.AsFactory()),
+            _dbContext.AsFactory(), new OAuthGrantRepository(_dbContext.AsFactory()), _maker.Members,
             _sessionCache,
             new GrantRevocationService(_sessionCache, new MemoryCache(new MemoryCacheOptions())),
             _time,
             NullLogger<GuestLinkService>.Instance);
+    }
+
+    private async Task<Guid> ActivatedAsync(params string[] scopes)
+    {
+        var created = await _service.CreateGuestLinkAsync(
+            _dataOwnerId, Creator(null), "Follows", "https://example.com", Unbounded(), scopes);
+        (await _service.ActivateAsync(created.Code, null, null)).Success.Should().BeTrue();
+        return created.Info.Id;
+    }
+
+    [Fact]
+    public async Task ALinkShowsNoMoreThanItsMakerMayGiveNow()
+    {
+        var link = await ActivatedAsync(Scope.GlucoseRead, Scope.TreatmentsRead);
+        var ends = _time.GetUtcNow().UtcDateTime.AddHours(3);
+
+        _maker.Holds([Scope.GlucoseReadWrite, Scope.MembersInvite], limitTo24Hours: true, endsAt: ends);
+
+        var session = (await _service.ValidateSessionAsync(link))!;
+        session.Scopes.Should().Equal(Scope.GlucoseRead);
+        session.LimitTo24Hours.Should().BeTrue();
+        session.ExpiresAt.Should().Be(ends);
+    }
+
+    [Fact]
+    public async Task ALinkIsAsItWasMadeWhileItsMakerHoldsAsMuch()
+    {
+        var link = await ActivatedAsync(Scope.GlucoseRead, Scope.TreatmentsRead);
+        var made = (await _service.ValidateSessionAsync(link))!;
+
+        _maker.Holds([Scope.FullAccess]);
+
+        var session = (await _service.ValidateSessionAsync(link))!;
+        session.Scopes.Should().BeEquivalentTo(made.Scopes);
+        session.LimitTo24Hours.Should().BeFalse();
+        session.ExpiresAt.Should().Be(made.ExpiresAt);
+    }
+
+    [Fact]
+    public async Task ALinkShowsMoreAgainWhenItsMakerDoes()
+    {
+        var link = await ActivatedAsync(Scope.GlucoseRead, Scope.TreatmentsRead);
+        _maker.Holds([Scope.GlucoseRead]);
+        (await _service.ValidateSessionAsync(link))!.Scopes.Should().Equal(Scope.GlucoseRead);
+
+        _maker.Holds([Scope.GlucoseRead, Scope.TreatmentsRead]);
+
+        (await _service.ValidateSessionAsync(link))!.Scopes.Should().BeEquivalentTo([Scope.GlucoseRead, Scope.TreatmentsRead]);
+    }
+
+    public static TheoryData<string> MakersWithNothingToGive() => ["no-account", "no-membership", "inactive", "team-only", "other-category"];
+
+    [Theory]
+    [MemberData(nameof(MakersWithNothingToGive))]
+    public async Task ALinkOfAMakerWithNothingToGiveShowsNothing(string maker)
+    {
+        var link = await ActivatedAsync(Scope.GlucoseRead);
+        var unopened = await _service.CreateGuestLinkAsync(
+            _dataOwnerId, Creator(null), "Unopened", "https://example.com", Unbounded(), [Scope.GlucoseRead]);
+        var full = new TenantMemberAccess(new HashSet<string> { Scope.FullAccess }, false, null);
+        switch (maker)
+        {
+            case "no-account":
+                _maker.Is(null);
+                break;
+            case "no-membership":
+                _maker.Is(new SubjectMembershipRead(false, true, SubjectKind.Local, null));
+                break;
+            case "inactive":
+                _maker.Holds([Scope.FullAccess], isActive: false);
+                break;
+            case "team-only":
+                _maker.Is(new SubjectMembershipRead(
+                    false, true, SubjectKind.Local, new TenantMembershipFacts(Guid.NewGuid(), full, Direct: null, null)));
+                break;
+            default:
+                _maker.Holds([Scope.TherapyRead]);
+                break;
+        }
+
+        (await _service.ValidateSessionAsync(link)).Should().BeNull();
+        (await _service.ActivateAsync(unopened.Code, null, null)).Success.Should().BeFalse();
+
+        _maker.Holds([Scope.GlucoseRead]);
+        (await _service.ActivateAsync(unopened.Code, null, null)).Success.Should().BeTrue("the refusal left the code unused");
     }
 
     [Fact]

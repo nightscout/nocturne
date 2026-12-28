@@ -117,25 +117,28 @@ internal class ActivityService : IActivityService
 
     /// <inheritdoc />
     public Task<IEnumerable<Activity>> GetActivitiesAsync(
+        IReadOnlySet<string> categories,
         string? find = null,
         int? count = null,
         int? skip = null,
         DateTime? from = null,
         DateTime? to = null,
         CancellationToken cancellationToken = default
-    ) => ReadPageAsync(find, count, skip, from, to, oldestFirst: false, everySource: true, cancellationToken);
+    ) => ReadPageAsync(categories, find, count, skip, from, to, oldestFirst: false, everySource: true, cancellationToken);
 
     /// <inheritdoc />
     public Task<IEnumerable<Activity>> GetShownActivitiesAsync(
-        int count, int skip, DateTime? from, DateTime? to, CancellationToken cancellationToken = default) =>
-        ReadPageAsync(find: null, count, skip, from, to, oldestFirst: false, everySource: false, cancellationToken);
+        IReadOnlySet<string> categories, int count, int skip, DateTime? from, DateTime? to,
+        CancellationToken cancellationToken = default) =>
+        ReadPageAsync(categories, find: null, count, skip, from, to, oldestFirst: false, everySource: false, cancellationToken);
 
     /// <inheritdoc />
     public Task<IEnumerable<Activity>> GetOldestActivitiesAsync(
-        string? find, int count, int skip, CancellationToken cancellationToken = default) =>
-        ReadPageAsync(find, count, skip, from: null, to: null, oldestFirst: true, everySource: true, cancellationToken);
+        IReadOnlySet<string> categories, string? find, int count, int skip, CancellationToken cancellationToken = default) =>
+        ReadPageAsync(categories, find, count, skip, from: null, to: null, oldestFirst: true, everySource: true, cancellationToken);
 
     private async Task<IEnumerable<Activity>> ReadPageAsync(
+        IReadOnlySet<string> categories,
         string? find,
         int? count,
         int? skip,
@@ -203,10 +206,11 @@ internal class ActivityService : IActivityService
                 .Select(ActivityStateSpanMapper.SleepSessionToActivity)
                 .Where(a => StartsWithin(a, from, to));
 
-            var matching = Matching(stateSpanActivities, query)
-                .Concat(Matching(heartRateActivities, OfHealthSamples(query)))
-                .Concat(Matching(stepCountActivities, OfHealthSamples(query)))
-                .Concat(Matching(sleepActivities, query));
+            var matching = Matching(stateSpanActivities, query, cancellationToken)
+                .Concat(Matching(heartRateActivities, OfHealthSamples(query), cancellationToken))
+                .Concat(Matching(stepCountActivities, OfHealthSamples(query), cancellationToken))
+                .Concat(Matching(sleepActivities, query, cancellationToken))
+                .Where(a => categories.Contains(ActivityDecomposer.ReadScopeOf(a)));
             var merged = (oldestFirst ? matching.OrderBy(a => a.Mills) : matching.OrderByDescending(a => a.Mills))
                 .Skip(actualSkip)
                 .Take(actualCount)
@@ -701,47 +705,51 @@ internal class ActivityService : IActivityService
             if (!TryWindow(query, ref from, ref to))
                 return categories.Where(CountableCategories.Contains).ToDictionary(c => c, _ => 0L, StringComparer.Ordinal);
 
-            var structured = !query.IsEmpty || from is not null || to is not null;
+            // A field filter is matched against the served document, so it reads the records it counts.
+            var matches = query.HasFieldFilters;
 
             // Sequential: the services share one DbContext.
             var counts = new Dictionary<string, long>(StringComparer.Ordinal);
             if (categories.Contains(Scope.TreatmentsRead))
             {
-                counts[Scope.TreatmentsRead] = await CountPagesAsync(
-                    async (bound, limit) => await _stateSpanService.GetActivitiesAsync(
-                        count: limit, skip: 0, from: from, to: bound, cancellationToken: cancellationToken),
-                    query);
+                counts[Scope.TreatmentsRead] = matches
+                    ? await CountPagesAsync(
+                        async (bound, limit) => await _stateSpanService.GetActivitiesAsync(
+                            count: limit, skip: 0, from: from, to: bound, cancellationToken: cancellationToken),
+                        query)
+                    : await _stateSpanService.CountActivitiesAsync(from, to, cancellationToken);
             }
 
             if (categories.Contains(Scope.HeartRateRead))
             {
-                counts[Scope.HeartRateRead] = await CountPagesAsync(
-                    async (bound, limit) => (await ReadHeartRatesAsync(limit, from, bound, everySource, cancellationToken))
-                        .Select(ActivityDecomposer.HeartRateToActivity),
-                    OfHealthSamples(query));
+                counts[Scope.HeartRateRead] = matches
+                    ? await CountPagesAsync(
+                        async (bound, limit) => (await ReadHeartRatesAsync(limit, from, bound, everySource, cancellationToken))
+                            .Select(ActivityDecomposer.HeartRateToActivity),
+                        OfHealthSamples(query))
+                    : await _heartRateService.CountHeartRatesAsync(from, to, everySource, cancellationToken);
             }
 
             if (categories.Contains(Scope.StepCountRead))
             {
-                counts[Scope.StepCountRead] = await CountPagesAsync(
-                    async (bound, limit) => (await ReadStepCountsAsync(limit, from, bound, everySource, cancellationToken))
-                        .Select(ActivityDecomposer.StepCountToActivity),
-                    OfHealthSamples(query));
+                counts[Scope.StepCountRead] = matches
+                    ? await CountPagesAsync(
+                        async (bound, limit) => (await ReadStepCountsAsync(limit, from, bound, everySource, cancellationToken))
+                            .Select(ActivityDecomposer.StepCountToActivity),
+                        OfHealthSamples(query))
+                    : await _stepCountService.CountStepCountsAsync(from, to, everySource, cancellationToken);
             }
 
             if (categories.Contains(Scope.SleepRead))
             {
-                if (!structured)
-                    counts[Scope.SleepRead] = await _sleepService.CountSessionsAsync(cancellationToken: cancellationToken);
-                else
-                {
-                    counts[Scope.SleepRead] = await CountPagesAsync(
+                counts[Scope.SleepRead] = matches
+                    ? await CountPagesAsync(
                         async (bound, limit) => (await _sleepService.GetSessionsAsync(
                                 from: from, to: bound, limit: limit, offset: 0, descending: true,
                                 cancellationToken: cancellationToken))
                             .Select(ActivityStateSpanMapper.SleepSessionToActivity),
-                        query);
-                }
+                        query)
+                    : await _sleepService.CountSessionsStartingInAsync(from, to, cancellationToken);
             }
 
             if (query.HasAbandonedRegex)
@@ -754,7 +762,7 @@ internal class ActivityService : IActivityService
                 FindFilteredFetch.CountAsync<Activity>(
                     async (bound, limit) => [.. await fetchNewest(bound, limit)],
                     activity => activity.Mills,
-                    activity => StartsWithin(activity, from, to) && (!find.HasFieldFilters || find.MatchesResidual(activity)),
+                    activity => StartsWithin(activity, from, to) && find.MatchesResidual(activity),
                     to,
                     CountPageSize);
         }
@@ -784,8 +792,8 @@ internal class ActivityService : IActivityService
         (from is not { } lower || activity.Mills >= lower.ToMills())
         && (to is not { } upper || activity.Mills <= upper.ToMills());
 
-    private static IEnumerable<Activity> Matching(IEnumerable<Activity> activities, FindQuery query) =>
-        query.HasFieldFilters ? activities.Where(a => query.MatchesResidual(a)) : activities;
+    private static IEnumerable<Activity> Matching(IEnumerable<Activity> activities, FindQuery query, CancellationToken ct) =>
+        query.HasFieldFilters ? activities.Until(ct).Where(a => query.MatchesResidual(a)) : activities;
 
     /// <summary><paramref name="query"/> as heart rates and step counts match it: they keep a device name cut, where the other activities keep it whole.</summary>
     private static FindQuery OfHealthSamples(FindQuery query) =>

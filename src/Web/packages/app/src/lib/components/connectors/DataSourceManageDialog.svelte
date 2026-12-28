@@ -129,6 +129,12 @@
       title: "Nothing left to delete",
       message: "This data source has no data left to delete.",
     }}
+    refusals={{
+      sync_running:
+        "A sync or a delete is in progress for this connector. Wait until it is complete, then try again.",
+      import_running:
+        "An import or a delete is in progress for this connector. Wait until it is complete, then try again.",
+    }}
     onDelete={(allowReimport) => deleteDataSourceDataRemote({ id: key, allowReimport })}
     onDeleted={async (stillShown) => {
       if (stillShown) open = false;

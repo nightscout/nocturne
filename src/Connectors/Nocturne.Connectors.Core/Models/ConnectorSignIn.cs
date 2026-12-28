@@ -14,13 +14,18 @@ namespace Nocturne.Connectors.Core.Models;
 ///     <see cref="BaseConnectorConfiguration.StoredSecrets"/> move on and the session stays valid. A token
 ///     that could not be stored leaves them as they are, so that the next run can still store it.
 /// </remarks>
-public sealed class ConnectorSignIn(BaseConnectorConfiguration run)
+/// <param name="run">The configuration that signed in.</param>
+/// <param name="person">Whose data the session reads (<see cref="AuthTokenProviderBase{TConfig}.PersonOf"/>).</param>
+public sealed class ConnectorSignIn(BaseConnectorConfiguration run, string? person)
 {
     private readonly string _settings = ConnectorSignInHold.Fingerprint(run);
 
-    /// <summary>Whether <paramref name="config"/> signs in with the same settings and stored secrets.</summary>
-    public bool IsOf(BaseConnectorConfiguration config) =>
-        _settings == ConnectorSignInHold.Fingerprint(config)
+    /// <summary>
+    ///     Whether <paramref name="config"/> signs in with the same settings and stored secrets, for the same person.
+    /// </summary>
+    public bool IsOf(BaseConnectorConfiguration config, string? itsPerson) =>
+        person == itsPerson
+        && _settings == ConnectorSignInHold.Fingerprint(config)
         && (run.StoredSecrets is not { } used
             || config.StoredSecrets is not { } loaded
             || ConnectorSecretExtensions.SameSecrets(used, loaded));

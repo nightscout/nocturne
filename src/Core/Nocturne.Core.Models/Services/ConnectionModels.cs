@@ -267,6 +267,13 @@ public class Connection
     public ConnectorTimeZone? TimeZone { get; set; }
 
     /// <summary>
+    /// The person a connector's account lists in place of the one whose data the site holds, while the sync waits
+    /// for an answer (<see cref="FollowedPerson"/>). Null for a caller who cannot give it.
+    /// </summary>
+    [JsonPropertyName("otherPerson")]
+    public ListedPerson? OtherPerson { get; set; }
+
+    /// <summary>
     /// The data types a connector does not copy because its token has no right to read them, by <c>SyncDataType</c>
     /// name. Its syncs are good without them.
     /// </summary>

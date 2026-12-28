@@ -36,7 +36,7 @@ public class MemberInviteMakerPostgresTests(MemberInviteMakerPostgresTests.Datab
 
     public sealed class Database() : MigratedDatabase("member_invite_maker");
 
-    private sealed record Seeded(Guid Tenant, Guid Owner, Guid Maker, Guid Joiner, Guid CaretakerRole);
+    private sealed record Seeded(Guid Tenant, Guid Owner, Guid Maker, Guid Joiner, Guid CaretakerRole, Guid AdminRole);
 
     private sealed record AuditRow(string EventType, Guid? Target, string? Details)
     {
@@ -125,6 +125,7 @@ public class MemberInviteMakerPostgresTests(MemberInviteMakerPostgresTests.Datab
         await members.SeedRolesAsync(tenant, Ct);
         var caretaker = (await members.FindRoleIdBySlugAsync(tenant, RoleSeeds.Caretaker, Ct))!.Value;
         var owner = (await members.FindRoleIdBySlugAsync(tenant, RoleSeeds.Owner, Ct))!.Value;
+        var admin = (await members.FindRoleIdBySlugAsync(tenant, RoleSeeds.Admin, Ct))!.Value;
         var subjects = new SubjectRepository(contexts, AccountLinkRoutes.Off, time: TimeProvider.System);
         var ownerSubject = await subjects.CreateAsync(new NewSubject($"{slug}-owner"), Ct);
         var maker = await subjects.CreateAsync(new NewSubject($"{slug}-maker"), Ct);
@@ -133,11 +134,11 @@ public class MemberInviteMakerPostgresTests(MemberInviteMakerPostgresTests.Datab
         if (makerJoins)
         {
             (await members.AddMemberAsync(
-                new NewTenantMember(tenant, maker, [caretaker], AccessEndsAt: makerAccessEndsAt) { How = MembershipJoinHow.Direct, By = null }, Ct))
+                new NewTenantMember(tenant, maker, [admin], AccessEndsAt: makerAccessEndsAt) { How = MembershipJoinHow.Direct, By = null }, Ct))
                 .Should().BeTrue();
         }
 
-        return new Seeded(tenant, ownerSubject, maker, joiner, caretaker);
+        return new Seeded(tenant, ownerSubject, maker, joiner, caretaker, admin);
     }
 
     private static GrantRevocationService Revocation() =>
@@ -354,6 +355,108 @@ public class MemberInviteMakerPostgresTests(MemberInviteMakerPostgresTests.Datab
         (await StoredAsync(s, id)).RevokedAt.Should().BeNull();
         (await RevokedAuditAsync(s)).Should().BeEmpty();
         (await InviteService(Contexts(s.Tenant)).AcceptInviteAsync(token, s.Joiner, s.Tenant)).Success.Should().BeTrue();
+    }
+
+    private async Task ChangeMakerAsync(Seeded s, MemberChange change)
+    {
+        var memberId = (await new TenantMembershipRepository(Contexts(s.Tenant), AccountLinkRoutes.Off).FindMemberAsync(s.Tenant, s.Maker, Ct))!.Id;
+        (await TenantService(Contexts(s.Tenant, s.Owner)).ChangeMemberAsync(
+            s.Tenant, memberId, change, Now.UtcDateTime, allows: null, caller: null, Ct)).Should().Be(OwnerGuardedChange.Changed);
+    }
+
+    private static MemberChange ToCaretaker(Seeded s) => new() { AddedRoleIds = [s.CaretakerRole], RemovedRoleIds = [s.AdminRole] };
+
+    [Fact]
+    public async Task AnInviteWhoseMakerMayNoLongerGiveItIsRefusedAndListedWithTheReason()
+    {
+        var s = await SeedAsync("lowered");
+        var (id, token) = await InviteByAsync(s, s.Maker);
+        await ChangeMakerAsync(s, ToCaretaker(s));
+        var service = InviteService(Contexts(s.Tenant));
+
+        (await service.AcceptInviteAsync(token, s.Joiner, s.Tenant)).ErrorCode.Should().Be(IMemberInviteService.MakerMayNotGiveCode);
+
+        (await IsMemberAsync(s, s.Joiner)).Should().BeFalse();
+        (await service.GetInviteByTokenAsync(token, s.Tenant)).Should().Match<MemberInviteInfo>(i => !i.IsValid && i.MakerMayNotGive && !i.IsRevoked);
+        (await service.GetInvitesForTenantAsync(s.Tenant)).Single(i => i.Id == id).Should().Match<MemberInviteInfo>(i => !i.IsValid && i.MakerMayNotGive);
+    }
+
+    [Fact]
+    public async Task AMakerLoweredWhileTheAcceptWaitedIsReadUnderItsLocks()
+    {
+        var s = await SeedAsync("lowered-race");
+        var (id, token) = await InviteByAsync(s, s.Maker);
+        var before = await new TenantMembershipRepository(Contexts(s.Tenant), AccountLinkRoutes.Off)
+            .ReadSubjectMembershipAsync(s.Maker, s.Tenant, Now.UtcDateTime, Ct);
+        await ChangeMakerAsync(s, ToCaretaker(s));
+
+        (await InviteService(Contexts(s.Tenant), new MakerReadBefore(Contexts(s.Tenant), before)).AcceptInviteAsync(token, s.Joiner, s.Tenant))
+            .ErrorCode.Should().Be(IMemberInviteService.MakerMayNotGiveCode);
+
+        (await StoredAsync(s, id)).UseCount.Should().Be(0);
+    }
+
+    private sealed class MakerReadBefore(INocturneDbContextFactory contexts, SubjectMembershipRead? before)
+        : TenantMembershipRepository(contexts, AccountLinkRoutes.Off)
+    {
+        public override Task<SubjectMembershipRead?> ReadSubjectMembershipAsync(
+            Guid subjectId, Guid tenantId, DateTime now, CancellationToken ct) => Task.FromResult(before);
+    }
+
+    [Fact]
+    public async Task AnInviteOfATurnedOffAccountIsRefused()
+    {
+        var s = await SeedAsync("turned-off");
+        var (_, token) = await InviteByAsync(s, s.Maker);
+        await using (var db = Context(s.Tenant, null))
+            await db.Subjects.Where(x => x.Id == s.Maker).ExecuteUpdateAsync(x => x.SetProperty(y => y.IsActive, false));
+
+        (await InviteService(Contexts(s.Tenant)).AcceptInviteAsync(token, s.Joiner, s.Tenant)).ErrorCode.Should().Be(IMemberInviteService.MakerMayNotGiveCode);
+    }
+
+    [Fact]
+    public async Task AnInviteGivesNoLongerThanItsMakersAccessLastsNow()
+    {
+        var s = await SeedAsync("shortened");
+        var (_, token) = await InviteByAsync(s, s.Maker);
+        var end = Now.UtcDateTime.AddDays(2);
+        (await EndMakersAccessAsync(Contexts(s.Tenant, s.Owner), s, end)).Should().Be(OwnerGuardedChange.Changed);
+
+        (await InviteService(Contexts(s.Tenant)).AcceptInviteAsync(token, s.Joiner, s.Tenant)).Success.Should().BeTrue();
+
+        (await new TenantMembershipRepository(Contexts(s.Tenant), AccountLinkRoutes.Off).FindMemberAsync(s.Tenant, s.Joiner, Ct))!
+            .AccessEndsAt.Should().Be(end);
+    }
+
+    [Fact]
+    public async Task ARemovedMemberCannotUseTheSameInviteAgainAndOthersCan()
+    {
+        var s = await SeedAsync("removed-again");
+        var (_, token) = await InviteByAsync(s, s.Owner);
+        var service = InviteService(Contexts(s.Tenant));
+        (await service.AcceptInviteAsync(token, s.Joiner, s.Tenant)).Success.Should().BeTrue();
+        (await TenantService(Contexts(s.Tenant, s.Owner)).RemoveMemberAsync(s.Tenant, s.Joiner, allows: null, caller: null)).Ok.Should().BeTrue();
+
+        (await service.AcceptInviteAsync(token, s.Joiner, s.Tenant)).ErrorCode.Should().Be(IMemberInviteService.RemovedSinceCode);
+
+        (await IsMemberAsync(s, s.Joiner)).Should().BeFalse();
+        var invite = (await service.GetInviteByTokenAsync(token, s.Tenant))!;
+        (await service.WasRemovedSinceAsync(invite, s.Joiner)).Should().BeTrue();
+        (await service.WasRemovedSinceAsync(invite, s.Maker)).Should().BeFalse();
+        var other = await new SubjectRepository(Contexts(s.Tenant), AccountLinkRoutes.Off, time: TimeProvider.System).CreateAsync(new NewSubject("other"), Ct);
+        (await service.AcceptInviteAsync(token, other, s.Tenant)).Success.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task AMemberWhoLeftMayComeBackWithTheSameInvite()
+    {
+        var s = await SeedAsync("left-again");
+        var (_, token) = await InviteByAsync(s, s.Owner);
+        var service = InviteService(Contexts(s.Tenant));
+        (await service.AcceptInviteAsync(token, s.Joiner, s.Tenant)).Success.Should().BeTrue();
+        (await TenantService(Contexts(s.Tenant, s.Joiner)).RemoveMemberAsync(s.Tenant, s.Joiner, allows: null, caller: null)).Ok.Should().BeTrue();
+
+        (await service.AcceptInviteAsync(token, s.Joiner, s.Tenant)).Success.Should().BeTrue();
     }
 
     [Fact]

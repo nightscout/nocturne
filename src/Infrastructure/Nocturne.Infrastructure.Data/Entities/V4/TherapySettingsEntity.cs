@@ -9,6 +9,7 @@ namespace Nocturne.Infrastructure.Data.Entities.V4;
 /// Maps to Nocturne.Core.Models.V4.TherapySettings
 /// </summary>
 [Table("therapy_settings")]
+[AuditRedactedInherited(nameof(AdditionalPropertiesJson))]
 public class TherapySettingsEntity : V4TimeSeriesEntityBase, IProfileScopedEntity, IWriteBackSentId
 {
     /// <inheritdoc />
@@ -100,6 +101,8 @@ public class TherapySettingsEntity : V4TimeSeriesEntityBase, IProfileScopedEntit
     /// <summary>
     /// Loop/APS system settings stored as JSONB
     /// </summary>
+    /// <remarks>Redacted, as are the additional properties: a profile carries the uploading phone's push token in either.</remarks>
+    [AuditRedacted]
     [Column("loop_settings_json", TypeName = "jsonb")]
     public string? LoopSettingsJson { get; set; }
 

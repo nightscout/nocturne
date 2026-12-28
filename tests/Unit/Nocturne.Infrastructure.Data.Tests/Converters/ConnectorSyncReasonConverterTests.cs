@@ -3,10 +3,9 @@ using Nocturne.Infrastructure.Data.Converters;
 
 namespace Nocturne.Infrastructure.Data.Tests.Converters;
 
-public class FallbackEnumToStringConverterTests
+public class ConnectorSyncReasonConverterTests
 {
-    private static readonly FallbackEnumToStringConverter<ConnectorSyncReason> Converter =
-        new(ConnectorSyncReason.Failed);
+    private static readonly ConnectorSyncReasonConverter Converter = new();
 
     private static ConnectorSyncReason FromProvider(string value) =>
         Converter.ConvertFromProviderExpression.Compile()(value);

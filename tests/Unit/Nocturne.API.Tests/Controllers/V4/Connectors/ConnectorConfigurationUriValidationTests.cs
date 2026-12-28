@@ -84,8 +84,8 @@ public class ConnectorConfigurationUriValidationTests
             .Setup(s => s.GetSchemaAsync(ConnectorName, It.IsAny<CancellationToken>()))
             .ReturnsAsync(schema);
         service
-            .Setup(s => s.SaveConfigurationAsync(
-                ConnectorName, It.IsAny<JsonDocument>(), It.IsAny<string?>(), It.IsAny<IReadOnlyCollection<UnreadableAddress>?>(), It.IsAny<CancellationToken>()))
+            .Setup(s => s.SaveConfigurationUnchangedAsync(
+                ConnectorName, It.IsAny<JsonDocument>(), It.IsAny<StoredConnectorConfiguration?>(), It.IsAny<string?>(), It.IsAny<IReadOnlyCollection<UnreadableAddress>?>(), It.IsAny<IReadOnlyCollection<string>?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new StoredConnectorConfiguration(new ConnectorConfigurationResponse { ConnectorName = ConnectorName }, [], false));
 
         var controller = new ConfigurationController(
@@ -98,6 +98,6 @@ public class ConnectorConfigurationUriValidationTests
         var configuration = JsonDocument.Parse(
             JsonSerializer.Serialize(new Dictionary<string, object> { ["enabled"] = true, ["url"] = url }));
 
-        return await controller.SaveConfiguration(ConnectorName, configuration, CancellationToken.None);
+        return await controller.SaveConfiguration(ConnectorName, configuration, approvedOrigins: null, CancellationToken.None);
     }
 }

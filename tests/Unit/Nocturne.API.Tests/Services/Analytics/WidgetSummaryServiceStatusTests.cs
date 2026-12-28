@@ -248,6 +248,29 @@ public class WidgetSummaryServiceStatusTests
     }
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task TheCurrentReadingAlone_isTheOneOfTheSummary(bool primarySends)
+    {
+        if (primarySends)
+        {
+            _canonical.Setup(c => c.GetPrimaryAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new SensorGlucose { Mgdl = 112, Timestamp = DateTime.UtcNow.AddMinutes(-4) });
+        }
+        var service = NewService(Reading(160, minutesAgo: 1));
+
+        var alone = (await service.GetCurrentReadingAsync())!;
+
+        var ofTheSummary = (await service.GetSummaryAsync()).Current!;
+        (alone.Sgv, alone.Mills).Should().Be((ofTheSummary.Sgv, ofTheSummary.Mills));
+        alone.Sgv.Should().Be(primarySends ? 112 : 160);
+    }
+
+    [Fact]
+    public async Task TheCurrentReadingAlone_isNullWithoutAReading() =>
+        (await NewService().GetCurrentReadingAsync()).Should().BeNull();
+
+    [Theory]
     [InlineData("mbg")]
     [InlineData("cal")]
     public async Task Current_isTheNewestSgv_whenANewerNonSensorEntryExists(string type)

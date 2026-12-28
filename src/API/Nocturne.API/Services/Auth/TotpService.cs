@@ -109,7 +109,10 @@ public class TotpService : ITotpService
                 now,
                 // The code proving setup is consumed, so it cannot also be used to sign in.
                 LastUsedStep: setupStep,
-                LastUsedAt: now),
+                LastUsedAt: now)
+            {
+                Id = payload.CredentialId,
+            },
             CancellationToken.None);
 
         _logger.LogInformation(
@@ -402,6 +405,8 @@ public class TotpService : ITotpService
 
     private sealed class TotpChallengePayload
     {
+        /// <summary>The credential the setup stores, so that one setup completed twice stores one.</summary>
+        public Guid CredentialId { get; set; } = Guid.CreateVersion7();
         public byte[] Secret { get; set; } = [];
         public Guid SubjectId { get; set; }
         public DateTime ExpiresAt { get; set; }

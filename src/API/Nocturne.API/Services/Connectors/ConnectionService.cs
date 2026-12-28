@@ -112,6 +112,9 @@ public class ConnectionService(
                 await ReadVendorStateAsync(status, ConnectorTypesNotPermitted.VendorStateKey, ct));
             connection.LastPumpUploadAt = ConnectorLastUpload.FromStored(
                 await ReadVendorStateAsync(status, ConnectorLastUpload.VendorStateKey, ct))?.UploadedAt;
+            if (status.StateReason == ConnectorSyncReason.OtherPersonListed)
+                connection.OtherPerson = FollowedPerson.FromStored(
+                    await ReadVendorStateAsync(status, FollowedPerson.VendorStateKey, ct))?.Other;
             connections.Add(connection);
         }
 
@@ -224,7 +227,7 @@ public class ConnectionService(
             Name = ConnectionKeys.NameOf(newest),
             // A self-registered client names its own logo, and loading it tells that host who opened
             // the page; only the member who authorized the app has already accepted that.
-            LogoUri = newest.ClientIdentity == OAuthClientIdentity.Verified || access.Owns(newest)
+            LogoUri = newest.ClientIdentity is OAuthClientIdentity.Verified or OAuthClientIdentity.Claimed || access.Owns(newest)
                 ? newest.Client?.LogoUri
                 : null,
             ClientUri = newest.Client?.ClientUri,

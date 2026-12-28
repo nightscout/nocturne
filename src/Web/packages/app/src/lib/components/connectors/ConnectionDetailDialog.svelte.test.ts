@@ -21,6 +21,8 @@ const revokeAppGrant = vi.hoisted(() =>
   vi.fn((_grantId: string): Promise<unknown> => Promise.resolve())
 );
 
+const acceptOtherPerson = vi.hoisted(() => vi.fn((_args: unknown) => Promise.resolve()));
+vi.mock("#lib/api/generated/configurations.generated.remote.js", () => ({ acceptOtherPerson }));
 vi.mock("#lib/api/generated/services.generated.remote.js", () => ({
   deleteConnectionRecords: (args: unknown) => {
     deleteArgs.push(args);
@@ -56,6 +58,17 @@ const token: Connection = {
   canDeleteRecords: true,
 };
 
+const waitsForAPerson: Connection = {
+  id: "connector:eversense",
+  kind: ConnectionKind.Connector,
+  direction: ConnectionDirection.Fetches,
+  status: ConnectionStatus.Error,
+  name: "Eversense",
+  connectorId: "eversense",
+  errorReason: ConnectorSyncReason.OtherPersonListed,
+  otherPerson: { id: "p2", name: "Bob" },
+};
+
 /** What the viewer may do: manage the site's settings, only set up data sources, or neither. */
 const SETTINGS = { canManage: true, canSetUp: true };
 const CARETAKER = { canManage: false, canSetUp: true };
@@ -64,7 +77,8 @@ const VIEWER = { canManage: false, canSetUp: false };
 async function renderDialog(
   connection: Connection,
   access: { canManage: boolean; canSetUp: boolean },
-  signInRequired = false
+  signInRequired = false,
+  onQuickSync: (connectorId: string) => void = () => {}
 ) {
   return render(ConnectionDetailDialog, {
     props: {
@@ -74,7 +88,7 @@ async function renderDialog(
       activeWithinMinutes: 15,
       ...access,
       signInRequired,
-      onQuickSync: () => {},
+      onQuickSync,
       onDeleteStream: () => {},
     },
   });
@@ -107,6 +121,27 @@ describe("ConnectionDetailDialog", () => {
     await expect
       .poll(() => toastSuccess.mock.calls)
       .toEqual([["Deleted 3 records from Phone uploader"]]);
+  });
+
+  it("asks whose data to use when the account shows a different person, then syncs", async () => {
+    const onQuickSync = vi.fn();
+    await renderDialog(waitsForAPerson, CARETAKER, false, onQuickSync);
+
+    await expect.element(page.getByText(/now shows Bob\./)).toBeVisible();
+    await page.getByRole("button", { name: "Use this person" }).click();
+    await page.getByRole("alertdialog").getByRole("button", { name: "Use this person" }).click();
+
+    await expect
+      .poll(() => acceptOtherPerson.mock.calls)
+      .toEqual([[{ connectorName: "eversense", request: { personId: "p2" } }]]);
+    await expect.poll(() => onQuickSync.mock.calls).toEqual([["eversense"]]);
+  });
+
+  it("does not ask a viewer who cannot set up connectors", async () => {
+    await renderDialog(waitsForAPerson, VIEWER);
+
+    await expect.element(page.getByText(/different person/)).toBeVisible();
+    expect(page.getByRole("button", { name: "Use this person" }).elements()).toHaveLength(0);
   });
 
   it("allows re-import when the option is checked", async () => {

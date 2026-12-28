@@ -1,3 +1,4 @@
+using Nocturne.Infrastructure.Outbound;
 using Nocturne.API.Multitenancy;
 using Microsoft.AspNetCore.Http.Connections.Client;
 using Microsoft.AspNetCore.SignalR.Client;
@@ -92,6 +93,9 @@ public class NocturneRemoteConnectorBackgroundService
                 tenant.Slug);
             return;
         }
+
+        // The connection goes on after this method, under the permit it was opened under.
+        using var reach = PrivateAddressPermit.Enter(config.ApprovedOrigins);
 
         var baseUrl = config.Enabled && !string.IsNullOrWhiteSpace(config.Url)
             && !await IsHeldAsync(tenantScope.ServiceProvider, config, cancellationToken)
@@ -274,7 +278,7 @@ public class NocturneRemoteConnectorBackgroundService
             socket.HttpResponseHeaders = null;
 
             connected = true;
-            return socket;
+            return new HubMessageLimitWebSocket(socket);
         }
         finally
         {
