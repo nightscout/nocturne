@@ -10,6 +10,7 @@ using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Xunit;
+using Nocturne.Tests.Shared.Mocks;
 
 namespace Nocturne.API.Tests.Services.Profiles.Resolvers;
 
@@ -24,7 +25,7 @@ public sealed class ProfileHistoryServiceTests : IDisposable
     private const long To = From + 24 * Hour;
 
     private readonly Mock<IActiveProfileResolver> _activeProfile = new();
-    private readonly Mock<IProfileActivationResolver> _activations = new();
+    private readonly Mock<IProfileActivationResolver> _activations = MockProfileActivations.None();
     private readonly Mock<IBasalScheduleRepository> _basal = new();
     private readonly Mock<ISensitivityScheduleRepository> _sensitivity = new();
     private readonly Mock<ICarbRatioScheduleRepository> _carbRatio = new();
@@ -37,9 +38,6 @@ public sealed class ProfileHistoryServiceTests : IDisposable
 
     public ProfileHistoryServiceTests()
     {
-        _activations
-            .Setup(a => a.GetRangeAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>()))
-            .Returns(AsyncEnumerable.Empty<ResolvedProfileSegment>());
         _aps.Setup(a => a.GetLoopCyclesAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
         TargetsStored();
