@@ -332,21 +332,20 @@ public class TidepoolStoredTreatmentTests
         ["w2"] = Wizard("\"carbInput\": 45", id: "w2"),
     };
 
+    /// <summary>Stores 45 g under each id, as an earlier release did beside a wizard.</summary>
+    private Task StoreAsync(params (string Id, string Time)[] carbs) => _store.PublishCarbIntakesAsync(
+        carbs.Select(row => new CarbIntake
+        {
+            LegacyId = $"tidepool_{row.Id}", SyncIdentifier = $"tidepool_{row.Id}", Carbs = 45,
+            Timestamp = DateTimeOffset.Parse(row.Time, CultureInfo.InvariantCulture).UtcDateTime,
+        }), "tidepool-connector", WriteOrigin.Live);
+
     [Fact]
     public async Task CopiesOfAFoodStoredBesideItsWizard_AreRemovedForIt()
     {
         var records = CopiedMeal();
-        await _store.PublishCarbIntakesAsync(
-            [.. new[] { "f1", "f2", "f3" }.Select(id => new CarbIntake
-            {
-                LegacyId = $"tidepool_{id}", SyncIdentifier = $"tidepool_{id}", Carbs = 45,
-                Timestamp = new DateTime(2026, 3, 1, 12, 4, 50, DateTimeKind.Utc),
-            }).Append(new CarbIntake
-            {
-                LegacyId = "tidepool_w1", SyncIdentifier = "tidepool_w1", Carbs = 45,
-                Timestamp = new DateTime(2026, 3, 1, 12, 0, 0, DateTimeKind.Utc),
-            })],
-            "tidepool-connector", WriteOrigin.Live);
+        const string later = "2026-03-01T12:04:50Z";
+        await StoreAsync(("f1", later), ("f2", later), ("f3", later), ("w1", Noon));
         Carbs.Should().HaveCount(4);
 
         await SyncAsync([], [records["f1"], records["f2"], records["f3"], records["w1"]]);
@@ -382,6 +381,57 @@ public class TidepoolStoredTreatmentTests
         await SyncAsync([], [records["w1"], records["w2"]]);
 
         Carbs.Select(row => row.Id).Should().Equal("tidepool_f1");
+    }
+
+    /// <summary>Only the copy that repeats the wizard says what the food is.</summary>
+    [Fact]
+    public async Task AStoredCopyOfNearlyTheSameCarbs_StandsForTheMeal()
+    {
+        var copy = Food(45.4, "2026-03-01T12:01:00Z", "f1");
+        await SyncAsync([], [copy]);
+        await SyncAsync([], [copy, Food(45, "2026-03-01T12:01:10Z", "f2"), Wizard("\"carbInput\": 45")]);
+
+        Carbs.Should().Equal(("tidepool_f1", 45.4));
+    }
+
+    /// <summary>The range starts between two copies of the wizard. Its food is before both.</summary>
+    [Fact]
+    public async Task AWizardWithACopyBeforeTheRange_StillHasItsFood()
+    {
+        string[] carbs =
+        [
+            Food(45, "2026-03-01T11:58:00Z"), Wizard("\"carbInput\": 45", "2026-03-01T11:59:40Z"),
+            Wizard("\"carbInput\": 45", "2026-03-01T11:59:50Z", "w2"),
+        ];
+        await SyncAsync([], carbs[..1]);
+
+        _from = new DateTime(2026, 3, 1, 11, 59, 45, DateTimeKind.Utc);
+        await SyncAsync([], carbs);
+
+        Carbs.Should().Equal(("tidepool_f1", 45));
+    }
+
+    [Fact]
+    public async Task AnEditedFoodThatTidepoolNoLongerHas_HoldsBackAWizardAtTheStartOfTheRange()
+    {
+        await SyncAsync([], [Food(45, "2026-03-01T12:04:00Z")]);
+        _store.Stored.Values.OfType<CarbIntake>().Single().EditedFields = [nameof(CarbIntake.Carbs)];
+
+        _from = new DateTime(2026, 3, 1, 11, 59, 45, DateTimeKind.Utc);
+        await SyncAsync([], [Wizard("\"carbInput\": 45", "2026-03-01T11:59:40Z"), Wizard("\"carbInput\": 45", Noon, "w2")]);
+
+        Carbs.Select(row => row.Id).Should().Equal("tidepool_f1");
+    }
+
+    [Fact]
+    public async Task AMealBeforeTheRange_IsLeftAsItIsStored()
+    {
+        await StoreAsync(("f1", "2026-03-01T11:57:00Z"), ("w1", "2026-03-01T11:56:00Z"));
+
+        _from = new DateTime(2026, 3, 1, 11, 59, 45, DateTimeKind.Utc);
+        await SyncAsync([], [Wizard("\"carbInput\": 45", "2026-03-01T11:56:00Z"), Wizard("\"carbInput\": 7", Noon, "w2")]);
+
+        Carbs.Should().Equal(("tidepool_f1", 45), ("tidepool_w1", 45), ("tidepool_w2", 7));
     }
 
     /// <summary>One copy of the wizard names the bolus. Any of the copies can be the one that lists show.</summary>
