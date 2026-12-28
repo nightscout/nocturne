@@ -340,8 +340,12 @@ public class V4TreatmentWritesTests
         { Id = carbs.Id.ToString(), LegacyId = "copy", Mills = carbs.Mills, EventType = TreatmentTypes.CarbCorrection, Carbs = 25 };
         _servedOtherwise[_bolus.Id] = new Treatment
         {
-            Id = _bolus.Id.ToString(), RecordId = _bolus.Id, Mills = _bolus.Mills, EventType = TreatmentTypes.MealBolus,
-            LegacyId = _bolus.LegacyId, Insulin = _bolus.Insulin,
+            Id = _bolus.Id.ToString(),
+            RecordId = _bolus.Id,
+            Mills = _bolus.Mills,
+            EventType = TreatmentTypes.MealBolus,
+            LegacyId = _bolus.LegacyId,
+            Insulin = _bolus.Insulin,
         };
         await SendAsync(carbs, changes);
 
