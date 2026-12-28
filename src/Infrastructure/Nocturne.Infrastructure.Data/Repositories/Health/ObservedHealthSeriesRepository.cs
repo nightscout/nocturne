@@ -17,7 +17,7 @@ namespace Nocturne.Infrastructure.Data.Repositories.Health;
 public abstract class ObservedHealthSeriesRepository<TModel, TEntity>
     : HealthSeriesRepository<TModel, TEntity>, IObservedHealthSeriesRepository<TModel>
     where TModel : class, IProcessableDocument
-    where TEntity : class, IOriginalIdentified, ITenantScoped, ISoftDeletable, ISyncDedupable, IObservationTimestamped
+    where TEntity : class, IOriginalIdentified, ITenantScoped, ISoftDeletable, ISyncDedupable, ISystemTimestamped, IObservationTimestamped, IPersonEditedEntity
 {
     protected ObservedHealthSeriesRepository(
         INocturneDbContextFactory contexts, TimeProvider time, IRecordChangePublisher? changes = null)
@@ -94,10 +94,14 @@ public abstract class ObservedHealthSeriesRepository<TModel, TEntity>
     public async Task<DateTime?> GetLatestTimestampAsync(string source, DateTime notAfter, CancellationToken ct = default)
     {
         await using var lease = await OpenAsync(ct);
-        var db = lease.Context;
-        return await Set(db)
-            .AsNoTracking()
-            .Where(e => e.DataSource == source && e.Timestamp <= notAfter)
-            .MaxAsync(e => (DateTime?)e.Timestamp, ct);
+        var rows = Set(lease.Context).AsNoTracking().Where(e => e.DataSource == source);
+        return await rows
+                .Where(e => e.Timestamp <= notAfter)
+                .Where(PersonEdits.IsMoved<TEntity>(false))
+                .MaxAsync(e => (DateTime?)e.Timestamp, ct)
+            // A person moved every record of the source, which had each at the latest when it was stored.
+            ?? await rows
+                .Where(PersonEdits.IsMoved<TEntity>(true))
+                .MinAsync(e => (DateTime?)(e.Timestamp < e.SysCreatedAt ? e.Timestamp : e.SysCreatedAt), ct);
     }
 }

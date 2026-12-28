@@ -245,6 +245,7 @@ public class SleepSessionRepository : ISleepSessionRepository
 
                 if (existing.DeletedAt is null && !StoredDataSourceExtensions.UpsertClaims(existing.Source, entity.Source))
                     (entity.Source, entity.OriginalId) = (existing.Source, existing.OriginalId);
+                await KeepEditsAsync(ctx, existing, entity, hidden, token);
                 ctx.SleepSessions.Remove(existing);
                 await SaveAsync(ctx, hidden, token);
             }
@@ -258,6 +259,22 @@ public class SleepSessionRepository : ISleepSessionRepository
         }, ct: cancellationToken);
         await lease.WroteAsync(_changes, typeof(SleepSession));
         return upserted;
+    }
+
+    /// <summary>Settles the fields a person changed on <paramref name="stored"/> in <paramref name="replacement"/>, which takes its place.</summary>
+    private static async Task KeepEditsAsync(
+        NocturneDbContext ctx, SleepSessionEntity stored, SleepSessionEntity replacement, bool hidden, CancellationToken ct)
+    {
+        if (!PersonEdits.ReadsWhole(stored, ctx.AuditContext))
+            return;
+
+        var whole = hidden ? await ctx.WriteWithHistoryClampLiftedAsync(ReadAsync, ct) : await ReadAsync(ct);
+        PersonEdits.Onto(whole, replacement, ctx.AuditContext);
+
+        // Untracked, so the save of the removed row leaves its stages and samples to the database.
+        Task<SleepSessionEntity> ReadAsync(CancellationToken token) =>
+            WithSoftDeleted(ctx).AsNoTracking().Include(s => s.Stages).Include(s => s.BiometricSamples).AsSplitQuery()
+                .SingleAsync(s => s.Id == stored.Id, token);
     }
 
     /// <summary>
@@ -335,6 +352,7 @@ public class SleepSessionRepository : ISleepSessionRepository
             entity.CreatedAt = existing.CreatedAt;
             entity.WriteBackSentFingerprint = existing.WriteBackSentFingerprint;
             (entity.DataSource, entity.UpstreamFingerprint) = (existing.DataSource, existing.UpstreamFingerprint);
+            await KeepEditsAsync(ctx, existing, entity, hidden: false, token);
             ctx.SleepSessions.Remove(existing);
             await ctx.SaveChangesAsync(token);
 
