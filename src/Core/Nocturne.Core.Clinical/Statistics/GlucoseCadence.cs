@@ -177,8 +177,8 @@ internal static class GlucoseCadence
     private const double SourceIntervalShare = 0.75;
 
     /// <summary>
-    /// How many of the sensor's own intervals one must be longer than to be the source's: two are one lost reading, which
-    /// a two-minute sensor leaves four minutes after.
+    /// How many of the sensor's own intervals one must be longer than to be the source's: two are one lost reading:
+    /// four minutes for a two-minute sensor.
     /// </summary>
     private const double LostReadingIntervals = 2.25;
 
