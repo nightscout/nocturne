@@ -3689,7 +3689,10 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         {
             if (treatment.Id is { } id && kinds.TryGetValue(id, out var held) && held.Overlaps(DoseModels) && !extended.Contains(id)
                 && (held.Overlaps(EventModels) || stored.SpanKeys.ContainsKey(id)))
+            {
                 treatment.HasDoseBeside = true;
+                UnreadDoseFields.MarkRateBesideDose(treatment);
+            }
         }
     }
 

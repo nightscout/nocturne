@@ -64,7 +64,7 @@ public class TempBasalDoseTests
     [InlineData(null)]
     public void TheFingerprintOfASentDocumentStays(double? percent)
     {
-        Treatment Sent(double? rate, double? duration, double? absolute = null) => new()
+        Treatment Sent(double? rate, double? duration) => new()
         {
             EventType = "Temp Basal",
             Mills = 1700000000000,
@@ -73,7 +73,6 @@ public class TempBasalDoseTests
             Carbs = 24,
             Rate = rate,
             Duration = duration,
-            Absolute = absolute,
         };
 
         WriteBackFingerprint.Of(Sent(null, 30)).Should().Be(WriteBackFingerprint.Of(Sent(4, 30)));

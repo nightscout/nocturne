@@ -366,8 +366,8 @@ public class Treatment : ProcessableDocumentBase
     }
 
     /// <summary>
-    /// <see cref="Duration"/> as it read when any insulin stood for what a temp basal delivered, which stored ids and
-    /// fingerprints were hashed from; <see cref="RateWithAnyInsulin"/> likewise. For those hashes alone.
+    /// The value with any insulin taken for what the temp basal delivered. Stored ids and fingerprints were hashed from
+    /// it, so those hashes read it for a dose too (<see cref="InsulinIsDoseBesideTempBasal"/>).
     /// </summary>
     [JsonIgnore]
     public double? DurationWithAnyInsulin =>

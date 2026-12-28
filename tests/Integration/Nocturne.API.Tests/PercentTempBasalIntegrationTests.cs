@@ -449,6 +449,32 @@ public class PercentTempBasalIntegrationTests : ApiIntegrationTestBase
         }
     }
 
+    /// <summary>
+    /// A rate that cannot be read leaves the stored one, also where only the bolus stored beside it says that the insulin
+    /// is a dose.
+    /// </summary>
+    [Theory]
+    [InlineData("absolute", 24.0)]
+    [InlineData("absolute", null)]
+    [InlineData("percent", null)]
+    [InlineData("rate", null)]
+    public async Task AnUnreadableRateBesideADose_KeepsTheStoredRate(string field, double? carbs)
+    {
+        var createdAt = At(DaysAgo(0.2));
+        var id = ObjectIdFor($"unreadable-{field}-{carbs}");
+        Dictionary<string, object?> Upload(string rateField, object rate, double? grams) => new()
+        {
+            ["_id"] = id, ["eventType"] = "Temp Basal", ["created_at"] = createdAt, ["duration"] = 30, ["insulin"] = 2,
+            ["carbs"] = grams, [rateField] = rate,
+        };
+        await PostAsync("/api/v1/treatments", Upload("absolute", 1.0, 24));
+
+        await PostAsync("/api/v1/treatments", Upload(field, "no number", carbs));
+
+        (await StoredAtAsync(createdAt)).Rate.Should().Be(1.0);
+        (await StoredBolusesAsync(createdAt)).Should().Equal(2);
+    }
+
     /// <summary>Insulin sent with no carbs is what the temp basal delivered.</summary>
     [Theory]
     [InlineData(-50.0)]

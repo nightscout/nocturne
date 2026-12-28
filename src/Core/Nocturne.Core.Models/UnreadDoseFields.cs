@@ -157,6 +157,17 @@ public static class UnreadDoseFields
             || (treatment.Insulin is null && Given(document, "insulin") is not null));
 
     /// <summary>
+    /// Marks the rate of a temp basal whose insulin turned out to be a dose stored beside it, when the rate it was sent is
+    /// no number. As it was read, that insulin still gave it one, so <see cref="LacksSentRate"/> did not.
+    /// </summary>
+    public static void MarkRateBesideDose(Treatment treatment)
+    {
+        if (treatment is { InsulinIsDoseBesideTempBasal: true, Rate: null, Percent: null, UnreadDosesAsSent: { } unread }
+            && RateFields.Any(unread.ContainsKey))
+            treatment.Rate = double.NaN;
+    }
+
+    /// <summary>
     ///     A temp basal is stored by its rate, or its percent of the scheduled one, so it loses insulin only when it
     ///     has neither.
     /// </summary>
