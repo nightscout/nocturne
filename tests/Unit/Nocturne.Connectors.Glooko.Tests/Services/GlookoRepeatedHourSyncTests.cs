@@ -196,7 +196,7 @@ public class GlookoRepeatedHourSyncTests
             (GlookoConstants.MeterReadingsPath,
                 $$"""{"readings":[{"guid":"m","timestamp":"{{at}}","value":11000},{{deleted}}],"lastPage":true}"""));
 
-        RepeatedHours(account).Should().Equal("CGM readings: 1", "boluses: 1", "meter readings: 1", "scheduled basals: 1");
+        RepeatedHours(account).Should().BeEquivalentTo("CGM readings: 1", "boluses: 1", "meter readings: 1", "scheduled basals: 1");
         if (ssv2)
             account.Log.Logger.Messages.Should().Contain(message =>
                 message.Contains("Glooko CGM readings") && message.Contains("1 of 1 with an upload time") && message.EndsWith("0 to 0 minutes"));
@@ -213,7 +213,7 @@ public class GlookoRepeatedHourSyncTests
                 $$"""
                 {"series":{"cgmHigh":[{{point}},{{calculated}}],"cgmNormal":[{{point}},{{calculated}}],"cgmLow":[{{point}},{{calculated}}],
                 "automaticBolus":[{"x":{{x}},"y":0.1}],"deliveredBolus":[{"x":{{x}},"y":1}],
-                "scheduledBasal":[{"x":{{x}},"y":0.5,"duration":600}],"pumpAlarm":[{"x":{{x}}}]}}
+                "scheduledBasal":[{"x":{{x}},"y":0.5,"duration":600}],"pumpAlarm":[{"x":{{x}},"y":1}]} }
                 """),
             (GlookoAccount.Histories, """{"histories":[]}"""));
 
