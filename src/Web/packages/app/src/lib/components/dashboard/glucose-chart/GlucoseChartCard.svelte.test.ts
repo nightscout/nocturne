@@ -7,6 +7,9 @@ vi.mock("#lib/api/chart-data.remote.js", async () => {
   const { emptyChartDataQuery } = await import("#lib/test-stubs/empty-chart-data.js");
   return { getChartData: vi.fn(() => emptyChartDataQuery()) };
 });
+const lookup = vi.hoisted(() => vi.fn());
+const readEntries = vi.hoisted(() => vi.fn());
+vi.mock("#lib/api/entries.remote.js", () => ({ getEntryById: lookup, getEntries: readEntries }));
 vi.mock("#lib/api/predictions.remote.js", () => ({
   getPredictions: vi.fn(() => remoteQuery(() => null)),
   getPredictionStatus: vi.fn(() => remoteQuery(() => ({ available: false }))),
@@ -88,6 +91,35 @@ describe("GlucoseChartCard inspection dialogs", () => {
       await expect.element(dialog.getByRole("button", { name: /Long-acting/ })).toBeVisible();
       await expect.element(dialog.getByRole("button", { name: /Insulin/ })).toBeVisible();
     });
+  });
+
+  it("lists the entries near a marker that the store does not hold, by the kind of each", async () => {
+    const mills = Date.now() - 60 * 60 * 1000;
+    const injection = { kind: "basalInjection", data: { id: "i1", units: 18, mills } };
+    const bolus = { kind: "bolus", data: { id: "b1", insulin: 4, mills } };
+    lookup.mockReturnValue(remoteQuery(() => ({ entry: injection, correlated: [] })));
+    readEntries.mockReturnValue(remoteQuery(() => [bolus]));
+    await render(Harness, {
+      props: {
+        initiallyDeferred: false,
+        basalInjectionMarkers: [{ id: "i1", time: mills, units: 18 }],
+        bolusMarkers: [{ time: mills, insulin: 4, treatmentId: "legacy", recordId: "b1" }],
+        carbMarkers: [{ time: mills - 10 * 60 * 1000, carbs: 40 }],
+        onready: () => {},
+        // One store serves every test of this file.
+        onstore: (store) => {
+          store.boluses = [];
+          store.basalInjections = [];
+        },
+      },
+    });
+
+    await page.getByText("18.0U", { exact: true }).click();
+
+    const dialog = page.getByRole("dialog");
+    await expect.element(dialog.getByRole("button", { name: /18\.00U Long-acting/ })).toBeVisible();
+    await expect.element(dialog.getByRole("button", { name: /4\.00U Insulin/ })).toBeVisible();
+    expect(readEntries).toHaveBeenCalledWith({ refs: [{ kind: "bolus", id: "b1" }] });
   });
 
   it("drops its chrome below @2xl without redrawing the plot", async () => {

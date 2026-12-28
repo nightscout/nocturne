@@ -1,6 +1,12 @@
+<script lang="ts" module>
+  /** How the read of the entries that the store does not hold stands. */
+  export type EntriesRead = "loaded" | "pending" | "failed";
+</script>
+
 <script lang="ts">
   import * as Dialog from "#lib/components/ui/dialog/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
+  import { ReadFailed, ReadPending } from "#lib/components/shared/index.js";
   import { Item } from "#lib/components/ui/item/index.js";
   import type { EntryRecord } from "#lib/constants/entry-categories.js";
   import { entryCategoryName } from "#lib/constants/entry-category-labels.svelte.js";
@@ -31,6 +37,7 @@
     bgCheck: string | null;
     /** The entries recorded near this time. */
     entries: EntryRecord[];
+    entriesRead?: EntriesRead;
     /** Offers a new entry at this time. */
     canLog: boolean;
     onInspect: (type: InspectionType) => void;
@@ -45,6 +52,7 @@
     inspectOptions,
     bgCheck,
     entries,
+    entriesRead = "loaded",
     canLog,
     onInspect,
     onEdit,
@@ -82,6 +90,7 @@
     if (inspectable && entries.length > 0) return "Select data to inspect or an entry to edit.";
     if (inspectable) return "Select data to inspect.";
     if (entries.length > 0) return "Select an entry to edit.";
+    if (entriesRead !== "loaded") return "";
     return "No data to inspect or entries to edit at this time.";
   });
 </script>
@@ -178,6 +187,12 @@
           {/each}
         </ul>
       </section>
+    {/if}
+
+    {#if entriesRead === "pending"}
+      <ReadPending />
+    {:else if entriesRead === "failed"}
+      <ReadFailed compact message="Could not load all the entries near this time. Try again." />
     {/if}
 
     <Dialog.Footer>

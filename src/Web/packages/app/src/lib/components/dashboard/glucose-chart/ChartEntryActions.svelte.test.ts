@@ -1,11 +1,13 @@
 import { deferredQuery, remoteQuery, remoteQueryError } from "#lib/test-stubs/remote-resource.js";
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
-import { beforeEach, describe, it, expect, vi } from "vitest";
+import { page as pageState } from "$app/state";
+import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
 import type { EntryRecord } from "#lib/constants/entry-categories.js";
 import type { PointInspection } from "./engine/point-inspection.svelte";
 
 const lookup = vi.hoisted(() => vi.fn());
+const readEntries = vi.hoisted(() => vi.fn());
 const toastError = vi.hoisted(() => vi.fn());
 vi.mock("svelte-sonner", () => ({ toast: { error: toastError } }));
 
@@ -21,6 +23,7 @@ const second: EntryRecord = {
 
 vi.mock("#lib/api/entries.remote.js", () => ({
   getEntryById: lookup,
+  getEntries: readEntries,
 }));
 vi.mock("#lib/api/fresh-query.js", () => ({
   fresh: async <T>(value: T) => value,
@@ -28,10 +31,14 @@ vi.mock("#lib/api/fresh-query.js", () => ({
 
 import { setListRead } from "#lib/test-stubs/test-realtime-store.js";
 import type { RealtimeStore } from "#lib/stores/realtime-store.svelte.js";
+import type { EntryRef } from "./engine/nearby-entries";
 import Harness from "./ChartEntryActionsHarness.test.svelte";
+
+const refTo = ({ kind, data }: EntryRecord): EntryRef => ({ kind, id: data.id! });
 
 describe("ChartEntryActions", () => {
   beforeEach(() => {
+    readEntries.mockReset();
     lookup.mockReset().mockReturnValue(remoteQuery(() => ({ entry: first, correlated: [] })));
     toastError.mockReset();
   });
@@ -54,7 +61,7 @@ describe("ChartEntryActions", () => {
       let editRecord!: (id: string) => Promise<void>;
       await render(Harness, {
         props: {
-          findNearby: () => nearby,
+          findNearby: () => nearby.map(refTo),
           onready: (edit) => (editRecord = edit),
           onstore: (store) => {
             store.boluses = held ? [bolus.data] : [];
@@ -182,6 +189,127 @@ describe("ChartEntryActions", () => {
     });
   });
 
+  describe("near entries that the store does not hold", () => {
+    const mills = time.getTime() - 30 * 60 * 60 * 1000;
+    const older = (id: string, insulin: number): EntryRecord => ({
+      kind: "bolus",
+      data: { id, mills, insulin },
+    });
+    const clicked = older("b1", 1.5);
+    const beside = older("b2", 2.5);
+    const held: EntryRecord = { kind: "carbs", data: { id: "c1", mills, carbs: 45 } };
+    const failure = "Could not load all the entries near this time. Try again.";
+
+    async function mount(inspection?: PointInspection) {
+      let editRecord!: (id: string) => Promise<void>;
+      await render(Harness, {
+        props: {
+          inspection,
+          findNearby: () => [clicked, beside, held].map(refTo),
+          onready: (edit) => (editRecord = edit),
+          onstore: (store) => {
+            store.boluses = [];
+            store.carbIntakes = [held.data];
+          },
+        },
+      });
+      await vi.waitFor(() => expect(editRecord).toBeDefined());
+      return editRecord;
+    }
+
+    const rows = () =>
+      page
+        .getByRole("dialog")
+        .getByRole("listitem")
+        .elements()
+        .map((row) => /[\d.]+(?=U|g)/.exec(row.textContent ?? "")?.[0]);
+
+    const pickerAt = () =>
+      ({
+        timestamp: new Date(mills),
+        activeDialog: "picker",
+        pickerOptions: [],
+        bgCheckSummary: null,
+        close: vi.fn(),
+      }) as unknown as PointInspection;
+
+    beforeEach(() => {
+      lookup.mockReturnValue(remoteQuery(() => ({ entry: clicked, correlated: [] })));
+      pageState.data = { effectivePermissions: ["treatments.readwrite"] };
+    });
+    afterEach(() => {
+      pageState.data = {};
+    });
+
+    it("lists them beside the marker that was clicked, and reads only those", async () => {
+      readEntries.mockReturnValue(remoteQuery(() => [beside]));
+
+      await (
+        await mount()
+      )("b1");
+
+      await vi.waitFor(() => expect(rows()).toEqual(["1.50", "2.50", "45"]));
+      expect(readEntries.mock.calls).toEqual([[{ refs: [refTo(beside)] }]]);
+    });
+
+    it("lists the marker that was clicked, and says so, when the others cannot be read", async () => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      readEntries.mockReturnValue(remoteQueryError({ status: 500 }));
+
+      await (
+        await mount()
+      )("b1");
+
+      await expect.element(page.getByText(failure)).toBeVisible();
+      expect(rows()).toEqual(["1.50", "45"]);
+      vi.mocked(console.error).mockRestore();
+    });
+
+    it("drops them once another entry was opened", async () => {
+      const { query, settle } = deferredQuery<EntryRecord[]>();
+      readEntries.mockReturnValueOnce(query).mockReturnValue(remoteQuery(() => []));
+      const editRecord = await mount();
+
+      const late = editRecord("b1");
+      await vi.waitFor(() => expect(readEntries).toHaveBeenCalledOnce());
+      await editRecord("c1");
+      settle([beside]);
+      await late;
+
+      await expect.element(page.getByRole("dialog").getByLabelText("Carbs (g)")).toHaveValue(45);
+      expect(rows()).toEqual([]);
+    });
+
+    it("lists them in the dialog of a point, once they are read", async () => {
+      const { query, settle } = deferredQuery<EntryRecord[]>();
+      readEntries.mockReturnValue(query);
+      await mount(pickerAt());
+
+      await expect.element(page.getByRole("status", { name: "Loading" })).toBeVisible();
+      expect(rows()).toEqual(["45"]);
+      settle([beside, clicked]);
+
+      await vi.waitFor(() => expect(rows()).toEqual(["1.50", "2.50", "45"]));
+      await expect.element(page.getByRole("status", { name: "Loading" })).not.toBeInTheDocument();
+      expect(readEntries).toHaveBeenCalledWith({ refs: [clicked, beside].map(refTo) });
+    });
+
+    it("says in the dialog of a point that they cannot be read", async () => {
+      readEntries.mockReturnValue(remoteQueryError({ status: 500 }));
+      await mount(pickerAt());
+
+      await expect.element(page.getByText(failure)).toBeVisible();
+    });
+
+    it("reads none for the dialog of a point that offers no entries", async () => {
+      pageState.data = { effectivePermissions: ["treatments.read"] };
+      await mount(pickerAt());
+
+      await expect.element(page.getByRole("dialog")).toBeVisible();
+      expect(readEntries).not.toHaveBeenCalled();
+    });
+  });
+
   it("leaves the fingerstick reading out of the list a marker click opens", async () => {
     const inspection = {
       timestamp: time,
@@ -190,11 +318,12 @@ describe("ChartEntryActions", () => {
       bgCheckSummary: "126 mg/dL",
       close: vi.fn(),
     } as unknown as PointInspection;
+    readEntries.mockReturnValue(remoteQuery(() => [first, second]));
     let editRecord!: (id: string) => Promise<void>;
     await render(Harness, {
       props: {
         inspection,
-        findNearby: () => [first, second],
+        findNearby: () => [first, second].map(refTo),
         onready: (edit) => (editRecord = edit),
       },
     });

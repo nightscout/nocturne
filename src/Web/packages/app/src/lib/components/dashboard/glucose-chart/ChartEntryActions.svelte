@@ -1,17 +1,20 @@
 <script lang="ts">
   import { lazyComponent } from "#lib/utils/lazy-component.svelte.js";
+  import { getEntries } from "#lib/api/entries.remote.js";
+  import { fresh } from "#lib/api/fresh-query.js";
   import type { EntryRecord } from "#lib/constants/entry-categories.js";
   import { getRealtimeStore } from "#lib/stores/realtime-store.svelte.js";
   import { loadEntryGroup, type EntryGroup } from "#lib/components/entries/entry-group.svelte.js";
   import { canLogEvents } from "#lib/components/entries/can-log-events.js";
+  import type { EntryRef } from "./engine/nearby-entries";
   import type { PointInspection } from "./engine/point-inspection.svelte";
-  import PointActionsDialog from "./dialogs/PointActionsDialog.svelte";
+  import PointActionsDialog, { type EntriesRead } from "./dialogs/PointActionsDialog.svelte";
 
   interface Props {
     /** The chart's point inspection; its picker step is this component's dialog. */
     inspection?: PointInspection;
-    /** The entries recorded near a time, as the chart's markers show them. */
-    findNearby: (time: Date) => EntryRecord[];
+    /** The records near a time, as the chart's markers show them. */
+    findNearby: (time: Date) => EntryRef[];
   }
 
   let { inspection, findNearby }: Props = $props();
@@ -20,18 +23,48 @@
   const canLog = $derived(canLogEvents());
 
   /** Set when a marker click found several entries; the dialog then lists only those. */
-  let markerPick = $state<{ time: Date; entries: EntryRecord[] } | null>(null);
+  let markerPick = $state<{ time: Date; entries: EntryRecord[]; read: EntriesRead } | null>(null);
 
   const pickingPoint = $derived(inspection?.activeDialog === "picker");
   let actionsOpen = $derived(pickingPoint || markerPick != null);
   const pointTime = $derived(markerPick?.time ?? inspection?.timestamp ?? null);
   const inspectOptions = $derived(markerPick ? [] : (inspection?.pickerOptions ?? []));
   const bgCheck = $derived(markerPick ? null : (inspection?.bgCheckSummary ?? null));
-  const entries = $derived.by(() => {
-    if (markerPick) return markerPick.entries;
-    if (pickingPoint && canLog && inspection?.timestamp) return findNearby(inspection.timestamp);
-    return [];
+
+  const held = ({ id }: EntryRef) => realtimeStore.findEntryById(id);
+
+  const pointRefs = $derived(
+    !markerPick && pickingPoint && canLog && inspection?.timestamp
+      ? findNearby(inspection.timestamp)
+      : []
+  );
+  // The store holds a day, and the chart shows more.
+  const unheldRefs = $derived(pointRefs.filter((ref) => !held(ref)));
+  const unheld = $derived(unheldRefs.length > 0 ? getEntries({ refs: unheldRefs }) : null);
+  const entries = $derived(markerPick?.entries ?? inOrder(pointRefs, unheld?.current ?? []));
+  const entriesRead = $derived.by((): EntriesRead => {
+    if (markerPick) return markerPick.read;
+    if (!unheld || unheld.current) return "loaded";
+    return unheld.error ? "failed" : "pending";
   });
+
+  function inOrder(refs: EntryRef[], read: EntryRecord[]): EntryRecord[] {
+    return refs.flatMap((ref) => held(ref) ?? read.find(({ data }) => data.id === ref.id) ?? []);
+  }
+
+  /** The records from the store, and from the server those it does not hold. */
+  async function readEntries(
+    refs: EntryRef[]
+  ): Promise<{ entries: EntryRecord[]; read: EntriesRead }> {
+    const missing = refs.filter((ref) => !held(ref));
+    try {
+      const older = missing.length > 0 ? await fresh(getEntries({ refs: missing })) : [];
+      return { entries: inOrder(refs, older), read: "loaded" };
+    } catch (err) {
+      console.error("Failed to load the entries near a marker:", err);
+      return { entries: inOrder(refs, []), read: "failed" };
+    }
+  }
 
   let editEntry = $state<EntryRecord | null>(null);
   let correlatedRecords = $state<EntryRecord[]>([]);
@@ -58,15 +91,17 @@
   /** Counts what the person opened, so that a late answer does not replace a newer dialog. */
   let opened = 0;
 
-  async function load(entry: Parameters<typeof loadEntryGroup>[1]): Promise<EntryGroup | null> {
+  /** Whether nothing else was opened since the call. */
+  function startOpening(): () => boolean {
     const nth = ++opened;
-    const group = await loadEntryGroup(realtimeStore, entry);
-    return nth === opened ? group : null;
+    const inspected = inspection?.timestamp;
+    return () => nth === opened && inspected === inspection?.timestamp;
   }
 
   async function edit(entry: EntryRecord) {
-    const group = await load(entry);
-    if (group) openEditor(group);
+    const current = startOpening();
+    const group = await loadEntryGroup(realtimeStore, entry);
+    if (group && current()) openEditor(group);
   }
 
   function openNewEntry() {
@@ -91,18 +126,19 @@
    * proximity, lists them all to choose from.
    */
   export async function editRecord(id: string): Promise<void> {
-    const held = realtimeStore.findEntryById(id);
-    const group = await load(held ?? { id });
-    if (!group) return;
+    const current = startOpening();
+    const group = await loadEntryGroup(realtimeStore, realtimeStore.findEntryById(id) ?? { id });
+    if (!group || !current()) return;
 
     const { entry } = group;
     const time = new Date(entry.data.mills ?? 0);
-    const others = findNearby(time).filter(({ data }) => data.id !== entry.data.id);
+    const others = await readEntries(findNearby(time).filter((ref) => ref.id !== entry.data.id));
+    if (!current()) return;
 
-    if (others.length === 0) {
+    if (others.entries.length === 0 && others.read === "loaded") {
       openEditor(group);
     } else {
-      markerPick = { time, entries: [entry, ...others] };
+      markerPick = { time, entries: [entry, ...others.entries], read: others.read };
     }
   }
 </script>
@@ -113,6 +149,7 @@
   {inspectOptions}
   {bgCheck}
   {entries}
+  {entriesRead}
   {canLog}
   onInspect={(type) => {
     markerPick = null;

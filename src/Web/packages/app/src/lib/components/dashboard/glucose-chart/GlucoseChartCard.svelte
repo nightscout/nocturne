@@ -1,8 +1,7 @@
 <script lang="ts">
   import { page } from "$app/state";
   import { lazyComponent } from "#lib/utils/lazy-component.svelte.js";
-  import { findNearbyEntries } from "./engine/nearby-entries";
-  import type { EntryRecord } from "#lib/constants/entry-categories.js";
+  import { findNearbyEntries, type EntryRef } from "./engine/nearby-entries";
   import { Card, CardContent, CardHeader, CardTitle } from "#lib/components/ui/card/index.js";
   import { Badge } from "#lib/components/ui/badge/index.js";
   import { IsMobile } from "#lib/hooks/is-mobile.svelte.js";
@@ -273,19 +272,24 @@
   // ===== ENTRY EDIT / MARKER CLICK =====
   let entryActions = $state<ReturnType<typeof ChartEntryActions>>();
 
-  function findAllNearbyEntries(time: Date): EntryRecord[] {
+  function findAllNearbyEntries(time: Date): EntryRef[] {
     return findNearbyEntries(
       [
-        ...engine.bolusMarkers,
-        ...engine.carbMarkers,
-        ...engine.deviceEventMarkers,
-        ...engine.basalInjectionMarkers.map(({ id, time: at }) => ({ recordId: id, time: at })),
-        ...engine.notes
-          .filter((note) => note.standsAlone)
-          .map(({ id, time: at }) => ({ recordId: id, time: at })),
+        ["bolus", engine.bolusMarkers],
+        ["carbs", engine.carbMarkers],
+        ["deviceEvent", engine.deviceEventMarkers],
+        [
+          "basalInjection",
+          engine.basalInjectionMarkers.map(({ id, time: at }) => ({ recordId: id, time: at })),
+        ],
+        [
+          "note",
+          engine.notes
+            .filter((note) => note.standsAlone)
+            .map(({ id, time: at }) => ({ recordId: id, time: at })),
+        ],
       ],
-      time,
-      (id) => realtimeStore.findEntryById(id)
+      time
     );
   }
 
