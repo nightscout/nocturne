@@ -366,10 +366,30 @@ public sealed class FlaggedTreatmentAnnouncementTests : IDisposable
         _sent.Should().HaveCount(2, "another treatment is sent");
     }
 
+    /// <summary>A person can add flagged notes of their own to the group of a dose.</summary>
+    [Theory]
+    [InlineData(DataSources.NocturneRemoteConnector)]
+    [InlineData(null)]
+    public async Task Flagged_notes_of_one_group_are_each_sent(string? source)
+    {
+        var group = Guid.CreateVersion7();
+        Note Of(string text, string eventType, double minutesAgo) => new()
+        {
+            Id = Guid.CreateVersion7(), CorrelationId = group, DataSource = source, IsAnnouncement = true, Text = text,
+            EventType = eventType, Timestamp = Now.UtcDateTime.AddMinutes(-minutesAgo),
+        };
+        foreach (var note in new[] { Of("", "Correction Bolus", 3), Of("Give 10 g", "Announcement", 3), Of("Give 20 g", "Announcement", 3), Of("Call me", "Correction Bolus", 1) })
+            await _announcer.OnChangedAsync(new RecordsChanged([new RecordTypeChange(typeof(Note), WriteOrigin.Live, [note], [], [])]), default);
+
+        _sent.Select(n => n.Message).Should().Equal(".", "Give 10 g", "Give 20 g", "Call me");
+    }
+
     /// <summary>Reports the records stored since the last call as a follower stores them, and nothing of the uploads themselves.</summary>
     private async Task CopyCreatedAsync()
     {
         var records = _created.ToList();
+        foreach (var record in records.OfType<IV4Record>())
+            record.DataSource = DataSources.NocturneRemoteConnector;
         _created.Clear();
         _sent.RemoveRange(_copiesSent, _sent.Count - _copiesSent);
         await _announcer.OnChangedAsync(

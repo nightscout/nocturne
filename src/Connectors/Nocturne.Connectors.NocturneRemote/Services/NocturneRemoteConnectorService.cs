@@ -599,10 +599,16 @@ public partial class NocturneRemoteConnectorService : BaseConnectorService<Noctu
 
         // A crawl that resumed below its bound replayed spans there, so the activations reach as far.
         var activationsFrom = spans.Oldest < from ? spans.Oldest : from;
-        if (await FetchAppliedProfileActivationsAsync(activationsFrom, to, config, ct) is { } activations)
-            await PublishRecordTypeAsync(result, activeTypes,
+        // A mirror that holds no span has no point to resume from, though its switches were copied before.
+        var isFirst = activationsFrom is null && to is null && await ResumeStampAsync(ActivationsCopiedKey, ct) is null;
+        if (activationsFrom is null && to is null && !isFirst)
+            activationsFrom = Clock.GetUtcNow().UtcDateTime - MonthWindow;
+        if (await FetchAppliedProfileActivationsAsync(activationsFrom, to, config, ct) is { } activations
+            && await PublishRecordTypeAsync(result, activeTypes,
                 activations.Select(ToProfileActivation).ToList(), config, ct,
-                "profile activations");
+                "profile activations")
+            && isFirst)
+            await SetResumeStampAsync(ActivationsCopiedKey, Clock.GetUtcNow().UtcDateTime, ct);
 
         if (from is not null && to is null && !_glucoseRefused)
             await PublishRecordTypeAsync(result, activeTypes,
@@ -666,8 +672,8 @@ public partial class NocturneRemoteConnectorService : BaseConnectorService<Noctu
     }
 
     /// <summary>
-    ///     The activations in force on the remote during the window, from its first one when <paramref name="from"/> is
-    ///     null, or null from a remote that predates them, whose profile switches arrive as the Profile spans
+    ///     The activations in force on the remote during the window, as far back as it reads for one request when
+    ///     <paramref name="from"/> is null, or null from a remote that predates them, whose profile switches arrive as the Profile spans
     ///     <see cref="SyncStateSpansAsync"/> already replayed.
     /// </summary>
     private async Task<List<ProfileActivationDto>?> FetchAppliedProfileActivationsAsync(

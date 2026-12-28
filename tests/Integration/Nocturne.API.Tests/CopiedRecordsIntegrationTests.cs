@@ -270,6 +270,9 @@ public class CopiedRecordsIntegrationTests(ApiIntegrationTestFixture fixture, IT
             (await services.GetRequiredService<IConnectorPublisher>().Copied.GetHeldRowsAsync(CopiedRowKind.DeviceStatus, Source, [late.Id!]))
                 .Should().ContainSingle("the status itself is stored");
         });
+
+        await AsPersonAsync(tenant, services => services.GetRequiredService<IDeviceStatusService>().DeleteDeviceStatusAsync(late.Id!));
+        await PublishAsync(async device => (await device.PublishRecentDeviceStatusAsync([late], Source, origin)).Should().Be(0, "a person deleted it"));
     }
 
     /// <summary>Copies four rows, of which a person edits the second and deletes the third, then deletes them all as the connector does.</summary>

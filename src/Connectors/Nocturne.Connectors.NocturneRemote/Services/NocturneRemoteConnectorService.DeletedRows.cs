@@ -32,8 +32,8 @@ public partial class NocturneRemoteConnectorService
     /// <param name="Type">The type its failures are logged as.</param>
     /// <param name="Kind">What is stored here.</param>
     /// <param name="Pages">
-    ///     What the remote lists from a time, or from its first record, to another, newest first. With a category, only
-    ///     that one.
+    ///     What the remote lists from a time to another, newest first. With no start it goes back far enough to find an
+    ///     older row. With a category, only that one.
     /// </param>
     /// <param name="ExistsAsync">
     ///     Whether the remote has the row of a key, listed or not. Null for a kind it cannot be asked for by a key: what it
@@ -49,6 +49,9 @@ public partial class NocturneRemoteConnectorService
 
         /// <summary>Whether the mirror can hold too many rows to read them all at once.</summary>
         public bool IsSeries { get; init; }
+
+        /// <summary>Whether the comparison lists more than the crawl of a range, which reads one source of a series.</summary>
+        public bool ListsMoreThanTheCrawl { get; init; }
 
         /// <summary>Whether a row was copied from the remote and its type is synced.</summary>
         public Func<CopiedRow, bool> IsFollowed { get; init; } = _ => true;
@@ -251,6 +254,7 @@ public partial class NocturneRemoteConnectorService
         {
             Slice = RecentWindow,
             IsSeries = true,
+            ListsMoreThanTheCrawl = true,
             IsServedAsync = ct => ServesEverySourceAsync(everySource, config, ct),
             StoreAsync = (records, ct) => PublishByRouteAsync(records.Cast<T>().ToList(), config, ct),
         };
@@ -294,7 +298,7 @@ public partial class NocturneRemoteConnectorService
             try
             {
                 if (await source.IsServedAsync(ct))
-                    await CollectServedAsync(from, to ?? now, stores: source.IsSeries || to is null, ct);
+                    await CollectServedAsync(from, to ?? now, stores: source.ListsMoreThanTheCrawl || to is null, ct);
             }
             catch (TokenLacksRightException)
             {
@@ -314,6 +318,9 @@ public partial class NocturneRemoteConnectorService
         private async Task CollectServedAsync(DateTime? from, DateTime to, bool stores, CancellationToken ct)
         {
             stores &= source.StoreAsync is not null;
+            if (!stores && source.ExistsAsync is null)
+                return;
+
             var missing = new List<CopiedRow>();
             var proofs = new Dictionary<StateSpanCategory, (string Key, DateTime Until)>();
             var lowest = from ?? (source.IsSeries ? to - MonthWindow : DateTime.UnixEpoch);
@@ -419,7 +426,7 @@ public partial class NocturneRemoteConnectorService
                 return;
 
             var lowest = _uncopied.Values.Min(row => row.At);
-            if (_oldestShared <= lowest || await OlderSharedAsync(null, lowest, ct) is not null)
+            if (_oldestShared <= lowest || await OlderSharedAsync(null, lowest, ct, over: false) is not null)
                 return;
 
             foreach (var (key, row) in _uncopied.ToList())
@@ -495,12 +502,19 @@ public partial class NocturneRemoteConnectorService
             }
         }
 
-        /// <summary>The key of a row that was over at <paramref name="at"/>, which the remote lists and the mirror holds, or null.</summary>
-        private async Task<string?> OlderSharedAsync(StateSpanCategory? category, DateTime at, CancellationToken ct)
+        /// <summary>The key of a row from before <paramref name="at"/>, which the remote lists and the mirror holds, or null.</summary>
+        /// <param name="category">The category of the row, or null for any.</param>
+        /// <param name="at">The latest time of the row.</param>
+        /// <param name="ct">Cancels the read.</param>
+        /// <param name="over">
+        ///     Whether the row must have ended by then, as the proof of a delete needs. That the remote is the instance the
+        ///     mirror copied is shown by one that still runs too, such as the switch a temporary one was set over.
+        /// </param>
+        private async Task<string?> OlderSharedAsync(StateSpanCategory? category, DateTime at, CancellationToken ct, bool over = true)
         {
             await foreach (var page in source.Pages(category, null, at, ct))
             {
-                string[] keys = [.. page.Where(row => row.Until <= at).Select(row => row.Key).OfType<string>()];
+                string[] keys = [.. page.Where(row => over ? row.Until <= at : row.At <= at).Select(row => row.Key).OfType<string>()];
                 return (await copied.GetHeldRowsAsync(source.Kind, connector.ConnectorSource, keys, ct)).FirstOrDefault();
             }
 

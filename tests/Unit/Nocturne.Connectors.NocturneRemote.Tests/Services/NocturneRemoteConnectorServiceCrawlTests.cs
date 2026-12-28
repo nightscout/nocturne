@@ -960,6 +960,12 @@ public class NocturneRemoteConnectorServiceCrawlTests
         var served = ProfileActivationDto.From(activation);
         (served.IsAnnouncement, served.Notes).Should().Be((true, "Sick day"));
         result.Errors.Should().BeEmpty();
+
+        handler.Requests.Clear();
+        await fixture.Service.SyncDataAsync(
+            new SyncRequest { DataTypes = [SyncDataType.StateSpans] }, fixture.Config, CancellationToken.None);
+        handler.Requests.Should().ContainSingle(u => u.Contains(NocturneRemoteConstants.ProfileActivations))
+            .Which.Should().NotContain("from=1970", "the whole history is copied once, though no span gives a point to resume from");
     }
 
     [Fact]

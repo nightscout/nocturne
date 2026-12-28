@@ -434,13 +434,29 @@ public class NocturneRemoteFollowsRowDeletesTests
     {
         var mirror = new Mirror(CopiedRowKind.ProfileActivation);
         mirror.Both(Now.AddDays(-20));
+        mirror.Both(Now.AddHours(-12));
         mirror.OnlyHere(Now.AddHours(-9));
         mirror.Both(Now.AddHours(-1));
 
         (await mirror.SyncAsync(SyncDataType.StateSpans)).Errors.Should().BeEmpty();
 
         mirror.Deleted.Should().BeEmpty();
-        mirror.Rows.Should().Be(3);
+        mirror.Rows.Should().Be(4);
+    }
+
+    /// <summary>A temporary switch leaves the one under it running, which can have started long before the time compared.</summary>
+    [Fact]
+    public async Task ALateTemporarySwitch_OverOneFromMonthsAgo_IsCopied()
+    {
+        var mirror = new Mirror(CopiedRowKind.ProfileActivation);
+        mirror.Remote.Lasting[mirror.Both(Now.AddDays(-60))] = null;
+        mirror.Both(Now.AddHours(-1));
+        var late = mirror.OnlyThere(Now.AddHours(-20));
+        mirror.Remote.Lasting[late] = 2;
+
+        await mirror.SyncAsync(SyncDataType.StateSpans);
+
+        mirror.CopiedIds(CopiedRowKind.ProfileActivation).Should().Equal(late);
     }
 
     /// <summary>The remote recorded the switch again under a new id. The person here deleted it, so it stays deleted.</summary>
@@ -1090,11 +1106,12 @@ public class NocturneRemoteFollowsRowDeletesTests
             };
         }
 
-        /// <summary>The switches in force at some moment of the range, each until the next one.</summary>
+        /// <summary>The switches in force at some moment of the range, each until the next one or as <see cref="Lasting"/> says.</summary>
         private HttpResponseMessage Applied(DateTime from, DateTime to)
         {
             var rows = Listed(CopiedRowKind.ProfileActivation).Reverse().ToList();
-            return Ok(rows.Zip(rows.Skip(1).Select(next => (DateTime?)next.At).Append(null), (row, end) => (Row: row, End: end))
+            return Ok(rows.Zip(rows.Skip(1).Select(next => (DateTime?)next.At).Append(null), (row, end) =>
+                    (Row: row, End: Lasting.TryGetValue(row.Id, out var hours) ? row.At.AddHours(hours ?? 24 * 365) : end))
                 .Where(shown => shown.Row.At <= to && (shown.End is null || shown.End > from))
                 .Select(shown => new
                 {

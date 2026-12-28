@@ -17,9 +17,10 @@ namespace Nocturne.API.Services.Treatments;
 /// </summary>
 /// <remarks>
 /// A copy of another Nocturne writes the records of a treatment on their own, under ids of their own. When text is added
-/// there to a flagged dose, the flag moves to a new Note, which only the correlation id shows to be the treatment sent
-/// before. So the treatments sent are remembered for as long as a record of one can still be recent. The memory is of
-/// one process: after a restart in those minutes the added text is sent.
+/// there to a flagged dose, the flag moves to a new Note of the same group, time and type. So a treatment sent without
+/// text is remembered for as long as a record of it can still be recent. A group can hold flagged notes that are
+/// treatments of their own, and those are sent. The memory is of one process: after a restart in those minutes the added
+/// text is sent.
 /// <para>
 /// NIGHTSCOUT-COMPAT: Nightscout's <c>treatmentnotify</c> plugin sends the announcements of the last ten
 /// minutes, and none a loop entered itself. It lets a BG check or a dose a loop entered through; here one rule holds for
@@ -56,26 +57,25 @@ internal sealed class AnnouncementRecordChangeSubscriber(ISignalRBroadcastServic
                 .OrderBy(announcement => announcement.Mills);
             foreach (var announcement in announcements)
             {
-                if (IsFirstOfItsTreatment(announcement))
+                if (!IsTextOfOneSent(announcement))
                     await broadcast.BroadcastTreatmentAnnouncementAsync(ToNotify(announcement));
             }
         }
     }
 
-    private sealed record Announcement(string? EventType, string? Text, string? EnteredBy, long Mills, Guid? CorrelationId = null);
+    private sealed record Announcement(string? EventType, string? Text, string? EnteredBy, long Mills, Guid? CopiedGroup = null);
 
-    /// <remarks>An upload knows itself what it announced, so its announcement names no treatment here.</remarks>
-    private bool IsFirstOfItsTreatment(Announcement announcement)
+    private bool IsTextOfOneSent(Announcement announcement)
     {
-        if (announcement.CorrelationId is not { } treatment)
-            return true;
-
-        var key = $"announced:{treatment}";
-        if (cache.TryGetLocal<bool>(key, out _))
+        if (announcement.CopiedGroup is not { } group)
             return false;
 
+        var key = $"announced-without-text:{group}:{announcement.Mills}:{announcement.EventType}";
+        if (!string.IsNullOrEmpty(announcement.Text))
+            return cache.TryGetLocal<bool>(key, out _);
+
         cache.SetLocal(key, true, Recent + DeviceClockSkew.Tolerance);
-        return true;
+        return false;
     }
 
     private static Announcement? AnnouncementOf(object record, DateTime now)
@@ -92,7 +92,8 @@ internal sealed class AnnouncementRecordChangeSubscriber(ISignalRBroadcastServic
         if (!IsRecent(record is StateSpan span ? span.StartMills : ((IV4Record)record).Mills, now)
             || LegacyTreatmentTables.ProjectAlone(record) is not { IsAnnouncement: true } treatment)
             return null;
-        return new(record is Note note ? note.EventType : treatment.EventType, treatment.Notes, treatment.EnteredBy, treatment.Mills, KeysOf(record).CorrelationId);
+        return new(record is Note note ? note.EventType : treatment.EventType, treatment.Notes, treatment.EnteredBy, treatment.Mills,
+            record is IV4Record { DataSource: DataSources.NocturneRemoteConnector } copy ? copy.CorrelationId : null);
     }
 
     private static (Guid? Row, string? LegacyId, Guid? CorrelationId) KeysOf(object record) => record switch
