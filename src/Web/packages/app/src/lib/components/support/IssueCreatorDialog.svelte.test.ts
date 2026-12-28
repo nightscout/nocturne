@@ -1,7 +1,7 @@
-import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { updatedBy } from "#lib/test-stubs/remote-resource.js";
+import { renderDialog } from "#lib/test-utils/overlay-focus.js";
 import type { ComponentProps } from "svelte";
 import type { SupportReporterResponse } from "@nocturne/api-client";
 
@@ -55,7 +55,7 @@ const previewButton = () => page.getByRole("button", { name: "Preview issue" });
 
 /** Opens the bug form with the settings of the server read, unless `props` says otherwise. */
 function show(props: Partial<ComponentProps<typeof IssueCreatorDialog>> = {}) {
-  return render(IssueCreatorDialog, {
+  return renderDialog(IssueCreatorDialog, {
     open: true,
     template: "bug",
     supportConfigRead: true,

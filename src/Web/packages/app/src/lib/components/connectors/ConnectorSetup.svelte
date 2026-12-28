@@ -1,6 +1,6 @@
 <script lang="ts">
   import { createMessageState } from "#lib/hooks/message-state.svelte.js";
-  import type { Snippet } from "svelte";
+  import { untrack, type Snippet } from "svelte";
   import type { AvailableConnector } from "@nocturne/api-client";
   import {
     getAllConnectorStatus,
@@ -23,7 +23,6 @@
     getConnectorDataSummary,
   } from "#lib/api/generated/services.generated.remote.js";
   import { getMyPermissions } from "#lib/api/generated/myPermissions.generated.remote.js";
-  import { canChangeTenantSettings } from "#lib/authorization/tenant-settings.js";
   import { canSetUpConnectors } from "#lib/authorization/connector-setup.js";
   import { satisfiesScope } from "#lib/authorization/scopes.js";
   import { describeSubmitError, errorFields } from "#lib/forms/submit-error.js";
@@ -125,12 +124,6 @@
   // Asked here rather than read from the layout: the setup wizard signs the owner in without a
   // navigation, so the layout's grant is the anonymous one until the next page load.
   const permissionsQuery = getMyPermissions();
-  const canManage = $derived(
-    canChangeTenantSettings(
-      permissionsQuery.current?.scopes,
-      permissionsQuery.current?.refusedAsDemoSubject
-    )
-  );
   const canSetUp = $derived(
     canSetUpConnectors(
       permissionsQuery.current?.scopes,
@@ -226,25 +219,54 @@
     server: "EU" | "US";
     username?: string | null;
     country?: string | null;
+    typed?: boolean;
   }) {
     const entered = String(configuration.username ?? "").trim();
     careLinkNameReplaced =
-      !!info.username && !!entered && entered.toLowerCase() !== info.username.toLowerCase();
-    careLinkSignedIn = true;
+      !info.typed &&
+      !!info.username &&
+      !!entered &&
+      entered.toLowerCase() !== info.username.toLowerCase();
 
-    // The token is stored for this account and region, and the server has put both in the settings.
-    // An older value left in the form would be saved over them, and the token would not be used.
-    const stored: Record<string, unknown> = { server: info.server };
-    if (info.username) stored.username = info.username;
-    if (info.country) stored.countryCode = info.country.toLowerCase();
-    if (configForm) configForm.takeStored(stored);
-    else configuration = { ...configuration, ...stored };
+    const account: Record<string, unknown> = { server: info.server };
+    if (info.username) account.username = info.username;
+    if (info.country) account.countryCode = info.country.toLowerCase();
+    takeCareLinkAccount(account);
+  }
+
+  /**
+   * Shows an account that the server has stored beside its token. An older value left in the form
+   * would be saved over it, and the token would not be used.
+   */
+  function takeCareLinkAccount(account: Record<string, unknown>) {
+    careLinkSignedIn = true;
+    if (configForm) configForm.takeStored(account);
+    else configuration = { ...configuration, ...account };
   }
 
   function forgetCareLinkSignIn() {
     careLinkNameReplaced = false;
     careLinkSignedIn = false;
   }
+
+  /** The stored CareLink account the form last took. */
+  let takenAccount: string | undefined;
+
+  // The desktop app stores the account it signed in without this page, so a refreshed configuration
+  // can name another account than the form does.
+  $effect(() => {
+    if (!isCareLink || seededConnectorId !== activeId) return;
+    const { server, username, countryCode } = storedConfiguration;
+    const account = JSON.stringify([server, username, countryCode]);
+    if (takenAccount !== undefined && takenAccount !== account && username) {
+      untrack(() => {
+        const shown = [configuration.server, configuration.username, configuration.countryCode];
+        if (JSON.stringify(shown) !== account)
+          takeCareLinkAccount({ server, username, countryCode });
+      });
+    }
+    takenAccount = account;
+  });
 
   // --- UI state ---
   let isSaving = $state(false);
@@ -521,12 +543,11 @@
       {/if}
 
       <!-- CareLink browser-based sign-in -->
-      {#if isCareLink && canManage}
-        <CareLinkConnectPanel onConnected={onCareLinkConnected} />
-      {:else if isCareLink && canSetUp}
-        <ReadOnlyNotice data-testid="carelink-read-only">
-          Only members who can manage this site's settings can sign in to CareLink.
-        </ReadOnlyNotice>
+      {#if isCareLink && canSetUp}
+        <CareLinkConnectPanel
+          onConnected={onCareLinkConnected}
+          onReturn={() => void configQuery?.refresh().catch(() => {})}
+        />
       {/if}
 
       <!-- Configuration Form -->
