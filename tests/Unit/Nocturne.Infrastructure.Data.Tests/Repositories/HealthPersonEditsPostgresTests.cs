@@ -693,6 +693,21 @@ public sealed class HealthPersonEditsPostgresTests(HealthPersonEditsPostgresTest
     }
 
     [Fact]
+    public async Task A_night_its_source_withdrew_and_an_app_sends_as_an_activity_holds_only_what_the_app_sent()
+    {
+        var night = await StoredNightAsync();
+        (await Nights(Connector).RetireAsync(night.Source, night.SourceApp!, [Guid.Parse(night.Id!)], Noon)).Should().Be(1);
+        var copy = ActivityStateSpanMapper.ToSleepSession(ActivityStateSpanMapper.SleepSessionToActivity(night));
+        copy.Id = night.Id;
+
+        await Nights(App()).UpsertSessionAsync(copy);
+
+        var stored = await NightAsync(night.Id!);
+        (stored.SleepScore, stored.DeepSleepMs, stored.Timezone, stored.SourceApp).Should().Be((null, null, null, null));
+        (stored.Stages!.Count, stored.BiometricSamples!.Count).Should().Be((0, 0));
+    }
+
+    [Fact]
     public async Task An_app_that_edits_a_night_as_an_activity_changes_what_an_activity_says()
     {
         var night = await StoredNightAsync();

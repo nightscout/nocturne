@@ -253,7 +253,8 @@ public class SleepSessionRepository : ISleepSessionRepository
                     answer.CreatedAt = sentCreatedAt;
                 }
 
-                await KeepEditsAsync(ctx, existing, entity, session.SentAsActivity, hidden, token);
+                // A deleted night gives nothing back but what is sent.
+                await KeepEditsAsync(ctx, existing, entity, session.SentAsActivity && existing.DeletedAt is null, hidden, token);
                 ctx.SleepSessions.Remove(existing);
                 await SaveAsync(ctx, hidden, token);
             }

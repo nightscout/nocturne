@@ -24,7 +24,8 @@ namespace Nocturne.Infrastructure.Data.Extensions;
 /// Who writes decides, by the audit actor. A person (<see cref="AuditContextExtensions.IsPerson"/>) marks the fields
 /// they change in <see cref="IPersonEditedEntity.EditedFields"/>. A connector, or other work of the system, leaves
 /// the marked fields as they are. An uploader's or an API client's write is neither: it is stored whole, and a
-/// marked field it changes is no longer the person's. A marked field that a later edit leaves out keeps its value,
+/// marked field it changes is no longer the person's. Of a night sent as a Nightscout activity, whoever sends it, only
+/// what an activity can say is written (<see cref="TakeWhatAnActivityCannotSay"/>). A marked field that a later edit leaves out keeps its value,
 /// since no sync would fill it again.
 /// <para>
 /// A field that no form lets a person change (a key, provenance, a link to another record or to a device, the UTC
@@ -503,7 +504,7 @@ public static class PersonEdits
     /// </summary>
     /// <param name="stored">Read with its stages and samples when <see cref="ReadsWhole"/> says so.</param>
     /// <param name="replacement">The night as the writer sent it.</param>
-    /// <param name="sentAsActivity"><see cref="SleepSession.SentAsActivity"/>.</param>
+    /// <param name="sentAsActivity"><see cref="SleepSession.SentAsActivity"/>, onto a night that is not deleted.</param>
     /// <param name="writer">Who writes.</param>
     internal static void Onto(SleepSessionEntity stored, SleepSessionEntity replacement, bool sentAsActivity, IAuditContext? writer)
     {
@@ -536,7 +537,7 @@ public static class PersonEdits
     /// Gives <paramref name="edit"/>, a night sent as a Nightscout activity
     /// (<see cref="ActivityStateSpanMapper.ToSleepSession"/>), what an activity cannot say from <paramref name="stored"/>: it knows
     /// the times, whether the night is a nap, and the notes, and gives the time from start to end for the length and for
-    /// the time asleep. Whoever sends it, what it leaves out is not theirs to clear.
+    /// the time asleep.
     /// </summary>
     private static void TakeWhatAnActivityCannotSay(SleepSessionEntity stored, SleepSessionEntity edit)
     {
@@ -557,14 +558,12 @@ public static class PersonEdits
         ];
         foreach (var field in SleepSessionFields.Where(field => taken.Contains(field.Name)))
             field.Copy(stored, edit);
-        (edit.DetectionMethod, edit.SourceDevice) = (stored.DetectionMethod, stored.SourceDevice);
-        if (edit.Source == stored.Source)
-            edit.SourceApp = stored.SourceApp;
+        (edit.DetectionMethod, edit.SourceDevice, edit.SourceApp) = (stored.DetectionMethod, stored.SourceDevice, stored.SourceApp);
 
         var metadata = MetadataOf(edit.MetadataJson);
         foreach (var (key, value) in MetadataOf(stored.MetadataJson))
             if (!ActivityStateSpanMapper.SleepMetadataKeys.Contains(key))
-                metadata[key] = value?.DeepClone();
+                metadata.TryAdd(key, value?.DeepClone());
         edit.MetadataJson = metadata.Count == 0 ? null : metadata.ToJsonString();
     }
 
