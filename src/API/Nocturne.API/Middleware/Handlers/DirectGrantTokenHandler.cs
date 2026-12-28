@@ -9,7 +9,7 @@ namespace Nocturne.API.Middleware.Handlers;
 /// <summary>
 /// Authentication handler for opaque direct grant tokens.
 /// Validates tokens by SHA-256 hashing and looking up the grant in the database, falling back to
-/// the digest-prefix rule for a token imported from a classic Nightscout instance.
+/// the digest-prefix rule for a token of Nightscout's form.
 /// Accepts the token via the <c>Authorization: Bearer</c> header or the Nightscout-style
 /// <c>?token=</c> query parameter (how xDrip4iOS and other Nightscout uploaders send it).
 /// Skips JWT-formatted tokens (starting with "eyJ") to let other handlers process them.
@@ -157,9 +157,7 @@ public class DirectGrantTokenHandler : IAuthHandler
         // a LIKE pattern below.
         var digestPrefix = LegacyNightscoutToken.ExtractDigestPrefix(legacyToken ?? token);
 
-        // Two lookups rather than one OR'd predicate. The hash match is what almost every request
-        // takes; the digest match is a filtered-index range scan only an imported Nightscout token
-        // can satisfy, and OR-ing the two would deny the planner the digest index on every request.
+        // Two lookups rather than one OR'd predicate, for the reason on OAuthGrantRepository.Match.
         var byHash = await grants.FindLiveDirectGrantAsync(
             tenantId, new DirectGrantLookup.ByTokenHash(candidateHashes), now, ct);
         if (byHash != null || digestPrefix == null)

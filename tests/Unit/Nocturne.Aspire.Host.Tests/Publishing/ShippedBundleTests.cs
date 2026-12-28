@@ -43,6 +43,37 @@ public class ShippedBundleTests
         Text(environment["DOTNET_GCConserveMemory"]).Should().Be("5");
     }
 
+    private static readonly string[] PostgresSettings = ["max_connections=130", $"random_page_cost={SharedPostgres.RandomPageCost}"];
+
+    [Theory]
+    [MemberData(nameof(Bundles))]
+    public void PostgresRunsWithTheShippedSettings(string bundle)
+    {
+        var command = (YamlSequenceNode)ShippedService(bundle, "nocturne-postgres-server")["command"];
+
+        command.Select(Text).Should().Equal(PostgresSettings.SelectMany(setting => new[] { "-c", setting }));
+    }
+
+    [Fact]
+    public void TheHomeAssistantAppRunsPostgresWithTheShippedSettings()
+    {
+        var args = File.ReadAllLines(Path.Combine(
+            RepoTree.Root, "deploy", "home-assistant", "nocturne", "rootfs", "usr", "share", "nocturne", "postgres.args"));
+
+        args.Should().Equal(PostgresSettings.SelectMany(setting => new[] { "-c", setting }));
+    }
+
+    [Fact]
+    public void TheHelmChartsBundledDatabaseRunsWithTheShippedSettings()
+    {
+        var values = Root(File.ReadAllText(Path.Combine(RepoTree.Root, "deploy", "helm", "nocturne", "values.yaml")));
+        var configuration = Text(values["postgresql"]["primary"]["extendedConfiguration"])!;
+
+        configuration.Split('\n', StringSplitOptions.RemoveEmptyEntries)
+            .Select(line => line.Replace(" = ", "="))
+            .Should().Equal(PostgresSettings);
+    }
+
     [Theory]
     [MemberData(nameof(Bundles))]
     public void TheApiTakesTheDataProtectionKeyFromTheEnvFile(string bundle)
@@ -70,6 +101,19 @@ public class ShippedBundleTests
             .Where(line => line.StartsWith("Strict-Transport-Security", StringComparison.Ordinal));
 
         hsts.Should().ContainSingle().Which.Should().Be("Strict-Transport-Security \"max-age=31536000\"");
+    }
+
+    [Theory]
+    [MemberData(nameof(Bundles))]
+    public void WatchtowerReachesTheSocketThatTheEnvFileNames(string bundle)
+    {
+        var watchtower = ShippedService(bundle, "watchtower");
+
+        var mount = (YamlMappingNode)((YamlSequenceNode)watchtower["volumes"]).Children.Should().ContainSingle().Which;
+        Text(mount["source"]).Should().Be("${DOCKER_SOCKET_PATH:-/var/run/docker.sock}");
+        Text(mount["target"]).Should().Be("/var/run/docker.sock");
+        ((YamlSequenceNode)watchtower["security_opt"]).Select(Text).Should().Equal("label=disable");
+        Text(((YamlMappingNode)watchtower["environment"])["WATCHTOWER_DISABLE_MEMORY_SWAPPINESS"]).Should().Be("true");
     }
 
     /// <summary>The reason is on <c>GatewayHost</c> in <c>src/Gateway</c>.</summary>
@@ -117,6 +161,41 @@ public class ShippedBundleTests
 
         unset.Should().BeEmpty(
             "Compose prints a warning for each variable it reads that is neither set nor given a default, on every command");
+    }
+
+    /// <summary>
+    /// The API reads the free space of the database's disk from an empty volume of its own. A mount of the database
+    /// files would give it every tenant's rows past row level security.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(Bundles))]
+    public void TheApiMountsTheEmptyDiskProbeAndNothingElse(string bundle)
+    {
+        var api = ShippedService(bundle, "nocturne-api");
+
+        var volume = ((YamlSequenceNode)api["volumes"]).Should().ContainSingle().Which;
+        Text(volume["source"]).Should().Be("nocturne-disk-probe");
+        Text(volume["type"]).Should().Be("volume");
+        Text(volume["read_only"]).Should().Be("true");
+        Text(((YamlMappingNode)api["environment"])["DbSize__DataPath"]).Should().Be(Text(volume["target"]));
+        var declared = (YamlMappingNode)Root(File.ReadAllText(Path.Combine(RepoTree.Root, bundle)))["volumes"];
+        declared.Children.Keys.Select(Text).Should().Contain("nocturne-disk-probe");
+    }
+
+    /// <summary>
+    /// With the data in a directory of the operator's, Docker's own disk is the wrong one to report: the API reads the
+    /// directory the operator names beside it, or none.
+    /// </summary>
+    [Fact]
+    public void TheBindDataOverrideReadsTheOperatorsDiskOrNone()
+    {
+        var bundle = Path.Combine("deploy", "docker-compose", "docker-compose.bind-data.yaml");
+        var api = ShippedService(bundle, "nocturne-api");
+        var target = Text(((YamlMappingNode)ShippedService(BundlePaths[0], "nocturne-api")["environment"])["DbSize__DataPath"]);
+
+        Text(((YamlMappingNode)api["environment"])["DbSize__DataPath"]).Should().Be($"${{POSTGRES_DISK_PROBE_PATH:+{target}}}");
+        ((YamlSequenceNode)api["volumes"]).Select(Text).Should().Equal(
+            $"${{POSTGRES_DISK_PROBE_PATH:-nocturne-disk-probe}}:{target}:ro");
     }
 
     private static YamlMappingNode ShippedService(string bundle, string name)

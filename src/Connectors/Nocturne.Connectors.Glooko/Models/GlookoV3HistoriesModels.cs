@@ -15,15 +15,13 @@ public class GlookoV3HistoriesResponse
 ///     A single typed history entry. The <see cref="Type"/> field indicates the data type
 ///     (e.g., "meals", "medications") and the corresponding item property contains the data.
 /// </summary>
-public class GlookoV3HistoryEntry
+public class GlookoV3HistoryEntry : GlookoStampedRecord
 {
     [JsonPropertyName("type")] public string? Type { get; set; }
 
     [JsonPropertyName("guid")] public string? Guid { get; set; }
 
     [JsonPropertyName("softDeleted")] public bool? SoftDeleted { get; set; }
-
-    [JsonPropertyName("updatedAt")] public string? UpdatedAt { get; set; }
 
     [JsonPropertyName("updatedBy")] public string? UpdatedBy { get; set; }
 
@@ -39,7 +37,7 @@ public class GlookoV3HistoryEntry
 ///     A meal entry containing one or more food items with per-food nutritional data.
 ///     Used as the <see cref="GlookoV3HistoryEntry.Item"/> when type == "meals".
 /// </summary>
-public class GlookoV3HistoryMeal
+public class GlookoV3HistoryMeal : GlookoStampedRecord
 {
     [JsonPropertyName("guid")] public string? Guid { get; set; }
 
@@ -61,8 +59,6 @@ public class GlookoV3HistoryMeal
     [JsonPropertyName("foods")] public GlookoV3HistoryFood[]? Foods { get; set; }
 
     [JsonPropertyName("softDeleted")] public bool? SoftDeleted { get; set; }
-
-    [JsonPropertyName("updatedAt")] public string? UpdatedAt { get; set; }
 
     [JsonPropertyName("updatedBy")] public string? UpdatedBy { get; set; }
 }

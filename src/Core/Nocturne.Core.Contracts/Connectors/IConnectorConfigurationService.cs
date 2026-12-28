@@ -101,6 +101,9 @@ public class ConnectorConfigurationResponse
     /// <summary>Why the most recent sync failed, which the web app words.</summary>
     public ConnectorSyncReason? LastErrorReason { get; set; }
 
+    /// <summary>The read that <see cref="LastErrorReason"/> is about, when it is about one.</summary>
+    public ConnectorFailedRead? LastErrorRead { get; set; }
+
     public DateTime? LastErrorAt { get; set; }
 
     public bool IsHealthy { get; set; } = true;
@@ -195,6 +198,20 @@ public interface IConnectorConfigurationService
         CancellationToken ct = default);
 
     /// <summary>
+    /// Saves a configuration and the secrets that belong to it in one write, for a sign-in whose tokens
+    /// work only with the account and region the configuration names. Each is stored as
+    /// <see cref="SaveConfigurationAsync"/> and <see cref="SaveSecretsAsync"/> store it, but no secret is
+    /// adopted as a credential.
+    /// </summary>
+    /// <exception cref="SecretEncryptionNotConfiguredException">Thrown when secret encryption is not configured.</exception>
+    Task SaveConfigurationWithSecretsAsync(
+        string connectorName,
+        JsonDocument configuration,
+        Dictionary<string, string> secrets,
+        string? modifiedBy,
+        CancellationToken ct = default);
+
+    /// <summary>
     /// The top-level keys a connector's configuration type binds, secrets and sync toggles
     /// included, each with its property type, or null when the connector or its type is unknown.
     /// The enabled flag is in the map only as <c>enabled</c>; <see cref="ConnectorEnabledKey"/>
@@ -276,6 +293,12 @@ public interface IConnectorConfigurationService
     Task<ConnectorHistoryReach?> GetHistoryReachAsync(string connectorName, CancellationToken ct = default);
 
     /// <summary>
+    /// Whether the connector has asked its source for profiles and none ever came
+    /// (<see cref="ConnectorVendorStateKeys.ProfileCame"/>). False while its profiles are turned off.
+    /// </summary>
+    Task<bool> NoProfileCameAsync(string connectorName, CancellationToken ct = default);
+
+    /// <summary>
     /// The tenant's enabled connectors that read local clock time through its time zone history under
     /// their stored configuration, each bound over the instance's settings as a run binds it. One with none
     /// of its supported data types turned on reads nothing, so it is left out. Reads no secret or address. A
@@ -296,6 +319,7 @@ public interface IConnectorConfigurationService
     /// <param name="lastSuccessfulSync">When the connector last successfully completed a sync</param>
     /// <param name="lastErrorMessage">The detail of the most recent failure, for logs</param>
     /// <param name="lastErrorReason">Why the most recent failure happened; cleared with an empty <paramref name="lastErrorMessage"/>, and both are cleared by a healthy write that passes neither</param>
+    /// <param name="lastErrorRead">The read <paramref name="lastErrorReason"/> is about; stored and cleared with it</param>
     /// <param name="lastErrorAt">When the error occurred</param>
     /// <param name="isHealthy">Current health status</param>
     /// <param name="ct">Cancels the operation</param>
@@ -305,6 +329,7 @@ public interface IConnectorConfigurationService
         DateTime? lastSuccessfulSync = null,
         string? lastErrorMessage = null,
         ConnectorSyncReason? lastErrorReason = null,
+        ConnectorFailedRead? lastErrorRead = null,
         DateTime? lastErrorAt = null,
         bool? isHealthy = null,
         CancellationToken ct = default

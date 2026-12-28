@@ -113,6 +113,22 @@ public class CareLinkSystemEventMapperTests
     }
 
     [Fact]
+    public void MapNotifications_LeavesOutOnlyTheNotification_WithoutATime()
+    {
+        var history = new CareLinkNotificationHistory
+        {
+            ActiveNotifications =
+            [
+                new CareLinkNotification { ReferenceGUID = "a", Type = "ALERT" },
+                new CareLinkNotification { ReferenceGUID = "b", Type = "ALERT", TriggeredDateTime = "2026-06-10T11:00:00" },
+            ],
+        };
+
+        CareLinkSystemEventMapper.MapNotifications(history, 0)
+            .Should().ContainSingle().Which.OriginalId.Should().Be("carelink_notification_b");
+    }
+
+    [Fact]
     public void MapNotifications_ReturnsEmpty_WhenHistoryIsNull()
     {
         CareLinkSystemEventMapper.MapNotifications(null, 0).Should().BeEmpty();

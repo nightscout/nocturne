@@ -3,6 +3,7 @@ import type { PageServerLoad } from "./$types";
 import { getOriginalProto } from "#lib/server/request-host.js";
 import { resolveSingleTenantLanding } from "#lib/utils/tenant-host.js";
 import { withinLimit } from "#lib/server/document-limit.js";
+import { pulseUntil } from "#lib/server/document-pulse.js";
 import { classifyRequestHost } from "#lib/server/tenantless-host.js";
 import { readChart, type ChartRead } from "#lib/utils/chart-read.js";
 import { hasPlotSize, renderPlotSnapshot } from "#lib/server/plot-snapshot.js";
@@ -82,6 +83,11 @@ export const load: PageServerLoad = async ({ locals, request, parent, cookies, i
     statistics && ready(statistics),
   ]);
 
+  const streamed = [
+    ...(chartData === PENDING ? [loadedChart] : []),
+    ...(statistics && readyStatistics === PENDING ? [statistics] : []),
+  ];
+
   // A share or guest viewer reads the owner's presentation, which this load does not fetch. Without
   // both settings the snapshot could change its window or its forecast room once they are read.
   const plotSnapshot =
@@ -113,6 +119,7 @@ export const load: PageServerLoad = async ({ locals, request, parent, cookies, i
     firstReading: firstSummary && firstReadingOf(firstSummary),
     firstSummary,
     statistics: readyStatistics === PENDING ? statistics : readyStatistics,
+    pulse: streamed.length > 0 ? pulseUntil(streamed) : null,
     servedAt: summary ? Date.now() : null,
   };
 };

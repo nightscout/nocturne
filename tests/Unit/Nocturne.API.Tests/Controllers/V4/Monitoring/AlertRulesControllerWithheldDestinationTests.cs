@@ -55,6 +55,7 @@ public class AlertRulesControllerWithheldDestinationTests
             new SubjectRepository(contexts, AccountLinkRoutes.Off, TimeProvider.System),
             new AlertRepository(contexts),
             new AlertRuleRepository(contexts, TimeProvider.System),
+            new DndWindowRepository(contexts, TimeProvider.System),
             SettableTenantAccessor.Resolved(Tenant),
             Mock.Of<IAlertReferenceService>(),
             Mock.Of<IAlertDeliveryService>(),

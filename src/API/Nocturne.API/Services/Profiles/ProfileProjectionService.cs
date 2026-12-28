@@ -254,6 +254,10 @@ public class ProfileProjectionService : IProfileProjectionService
     }
 
     /// <inheritdoc />
+    public Task<IReadOnlyList<ProfileDocumentDate>> GetProfileDatesAsync(CancellationToken ct = default) =>
+        _therapyRepo.GetDocumentDatesAsync(ct);
+
+    /// <inheritdoc />
     public async Task<IEnumerable<Profile>> GetStoredProfilesAsync(
         int count = 10, int skip = 0, bool descending = true, CancellationToken ct = default)
     {
@@ -757,11 +761,7 @@ public class ProfileProjectionService : IProfileProjectionService
         ProfileStoreTimeline timeline,
         RemoteControlServed? remoteControl)
     {
-        var ordered = rows
-            .OrderByDescending(r => r.IsDefault)
-            .ThenByDescending(r => r.Timestamp)
-            .ThenBy(r => r.ProfileName, StringComparer.Ordinal)
-            .ToList();
+        var ordered = TherapySettings.HeadFirst(rows, r => (r.IsDefault, r.Timestamp, r.ProfileName)).ToList();
         var head = ordered[0];
 
         var store = new Dictionary<string, ProfileData>();
@@ -792,7 +792,6 @@ public class ProfileProjectionService : IProfileProjectionService
                 ? head.StartDate
                 : IsoTimestamp.Format(head.Timestamp),
             Mills = head.Mills,
-            CreatedAt = IsoTimestamp.Format(head.CreatedAt),
             SrvModified = srvModified,
             Units = head.Units ?? MgdlUnits,
             EnteredBy = head.EnteredBy,
@@ -807,13 +806,18 @@ public class ProfileProjectionService : IProfileProjectionService
         if (!ReferenceEquals(uploader, head))
             (profile.Date, profile.NsClientId) = (null, null);
 
+        if (ProfileUploaderFields.CreatedAtOf(head.AdditionalProperties) is { } uploadedAt)
+            profile.CreatedAt = uploadedAt;
+        else
+            profile.FillCreatedAt(head.CreatedAt);
+
         if (remoteControl is null)
             return profile;
 
         if (remoteControl.Registration is { } registration
             && (!ProfileUploaderFields.CarriesRemoteControl(profile)
-                || ProfileUploaderFields.RemoteControlWrittenAt(uploader.AdditionalProperties) is not { } uploadedAt
-                || registration.ModifiedAt.ToMills() >= uploadedAt))
+                || ProfileUploaderFields.RemoteControlWrittenAt(uploader.AdditionalProperties) is not { } writtenAt
+                || registration.ModifiedAt.ToMills() >= writtenAt))
             ProfileUploaderFields.Overlay(profile, registration);
 
         if (remoteControl.ChangedAt is { } changedAt)

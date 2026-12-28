@@ -6,7 +6,7 @@ namespace Nocturne.Connectors.Nightscout.Services.WriteBack;
 
 /// <summary>
 /// The <see cref="UpstreamIdentityJson"/> modifiers for the treatment fields Nightscout holds otherwise than
-/// Nocturne: <c>preBolus</c> and <c>amount</c> are left out of a treatment written back, and a pulled
+/// Nocturne: <c>preBolus</c>, <c>amount</c> and an empty <c>absolute</c> are left out of a treatment written back, and a pulled
 /// treatment reads its insulin from <c>insulin</c> alone unless it is a temp basal.
 /// </summary>
 /// <remarks>
@@ -26,6 +26,10 @@ namespace Nocturne.Connectors.Nightscout.Services.WriteBack;
 /// <c>insulin</c> would leave the dose in <c>amount</c> for the pull to read back. A temp basal keeps
 /// <c>amount</c> as an uploader such as Loop sends it.
 /// </para>
+/// <para>
+/// Nightscout stores a null <c>absolute</c> as 0. Beside the insulin and duration of a bolus, that reads back as another
+/// rate than the one the two give, so a pull would take the document for an edit made there.
+/// </para>
 /// </remarks>
 internal static class TreatmentWriteBackJson
 {
@@ -40,6 +44,8 @@ internal static class TreatmentWriteBackJson
         {
             if (UnsentNames.Contains(property.Name))
                 property.ShouldSerialize = static (_, _) => false;
+            else if (property.Name == "absolute")
+                property.ShouldSerialize = static (document, value) => value is not null || TreatmentTypes.IsTempBasal(((Treatment)document).EventType);
         }
     }
 

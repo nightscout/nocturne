@@ -10,6 +10,7 @@
   import Syringe from "@lucide/svelte/icons/syringe";
   import X from "@lucide/svelte/icons/x";
   import ChevronDown from "@lucide/svelte/icons/chevron-down";
+  import { isExtended } from "./extended-bolus-parts.svelte.js";
 
   interface Props {
     bolus: Partial<Bolus>;
@@ -29,15 +30,15 @@
 
   let showAdvanced = $state(false);
 
-  let showDuration = $derived(
-    bolus.bolusType === BolusType.Square || bolus.bolusType === BolusType.Dual
-  );
+  const showDuration = $derived(isExtended(bolus.bolusType));
 
-  let calculatedRate = $derived.by(() => {
-    if (!bolus.insulin || !bolus.duration || bolus.duration <= 0) {
+  /** The rate of the extended part; 0 while it is not known. */
+  const calculatedRate = $derived.by(() => {
+    const atOnce = bolus.bolusType === BolusType.Dual ? bolus.immediateInsulin : 0;
+    if (atOnce == null || !bolus.insulin || !bolus.duration || bolus.duration <= 0) {
       return 0;
     }
-    return bolus.insulin / (bolus.duration / 60);
+    return Math.max(0, bolus.insulin - atOnce) / (bolus.duration / 60);
   });
 
   const bolusTypeLabels: Record<BolusType, string> = {
@@ -106,6 +107,20 @@
 
   {#if showDuration}
     <div class="grid grid-cols-2 gap-3">
+      {#if bolus.bolusType === BolusType.Dual}
+        <div class="space-y-1.5">
+          <Label for="bolus-immediate">Given at once (U)</Label>
+          <Input
+            id="bolus-immediate"
+            type="number"
+            step="0.05"
+            min="0"
+            bind:value={bolus.immediateInsulin}
+            placeholder="0.00"
+          />
+        </div>
+      {/if}
+
       <div class="space-y-1.5">
         <Label for="bolus-duration">Duration (min)</Label>
         <Input

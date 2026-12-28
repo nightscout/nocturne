@@ -269,10 +269,15 @@ NocturneClient.prototype.summary = function (server, hours) {
   return this._get(server, '/api/v4/summary?hours=' + hours);
 };
 
-// The tenant's display units, as a GlucoseUnit.
+// The tenant's display units, as a GlucoseUnit. The server always names them, so an answer without
+// them is not the server's own (a captive portal's page), and a guess would show the wrong number.
 NocturneClient.prototype.units = function (server) {
   return this._get(server, '/api/v1/status').then(function (status) {
-    return models.parseGlucoseUnit(status && status.settings && status.settings.units);
+    var unit = models.parseGlucoseUnit(status && status.settings && status.settings.units);
+    if (!unit) {
+      throw new Error('no units in the status');
+    }
+    return unit;
   });
 };
 

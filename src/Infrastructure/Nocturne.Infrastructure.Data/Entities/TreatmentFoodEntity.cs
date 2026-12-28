@@ -48,6 +48,12 @@ public class TreatmentFoodEntity : ITenantScoped, ISystemTimestamped
     public decimal Carbs { get; set; }
 
     /// <summary>
+    /// Whether the carbs of the food are not known (<see cref="Core.Models.TreatmentFood.CarbsUnknown"/>)
+    /// </summary>
+    [Column("carbs_unknown")]
+    public bool CarbsUnknown { get; set; }
+
+    /// <summary>
     /// Offset from carb intake timestamp in minutes
     /// </summary>
     [Column("time_offset_minutes")]

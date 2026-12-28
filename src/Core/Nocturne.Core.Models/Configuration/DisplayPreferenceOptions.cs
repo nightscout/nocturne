@@ -46,7 +46,7 @@ public enum CarbRatioFormatPreference
 
 /// <summary>
 /// The units food energy is displayed in. The wire names are what a saved preference holds; the
-/// empty name follows the region format (<see cref="EnergyUnits.Resolve"/>).
+/// empty name follows the region format (<see cref="EnergyUnits.OfRegion"/>).
 /// </summary>
 [JsonConverter(typeof(JsonStringEnumConverter<EnergyUnitPreference>))]
 public enum EnergyUnitPreference
@@ -110,7 +110,7 @@ public enum RegionFormatPreference
 
 /// <summary>
 /// Pulls the enums of the constrained display preferences into the generated client, which is where
-/// the web reads their values from; the web never reads this response.
+/// the web reads their values from. Of the response the web reads only <see cref="RegionEnergyUnits"/>.
 /// </summary>
 public class DisplayPreferenceOptionsMetadata
 {
@@ -131,4 +131,12 @@ public class DisplayPreferenceOptionsMetadata
     public IReadOnlyList<GlucoseRangePalettePreference> GlucoseRangePalettes { get; set; } = Enum.GetValues<GlucoseRangePalettePreference>();
 
     public IReadOnlyList<RegionFormatPreference> RegionFormats { get; set; } = Enum.GetValues<RegionFormatPreference>();
+
+    /// <summary>
+    /// The energy unit of every region format. Served whole rather than resolved per person: the
+    /// format on screen can be one the server does not hold (a guest's own) or one chosen a moment ago
+    /// in another tab.
+    /// </summary>
+    public IReadOnlyList<RegionEnergyUnit> RegionEnergyUnits { get; set; } =
+        [.. Enum.GetValues<RegionFormatPreference>().Select(region => new RegionEnergyUnit(region, Configuration.EnergyUnits.OfRegion(region)))];
 }

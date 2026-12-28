@@ -1,6 +1,7 @@
 using Nocturne.Core.Contracts.Health;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
+using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 
@@ -99,6 +100,14 @@ public interface IStateSpanService
         WriteOrigin origin,
         CancellationToken cancellationToken = default);
 
+    /// <inheritdoc cref="Nocturne.Core.Contracts.Repositories.IStateSpanRepository.WriteRefoldedPumpModeSpansAsync"/>
+    Task WriteRefoldedPumpModeSpansAsync(
+        IReadOnlyList<StateSpan> changed,
+        IReadOnlyList<StateSpan> opened,
+        WriteOrigin origin,
+        Nocturne.Core.Contracts.Repositories.PumpFoldSpans spans = Nocturne.Core.Contracts.Repositories.PumpFoldSpans.Suspensions,
+        CancellationToken cancellationToken = default);
+
     /// <inheritdoc cref="Nocturne.Core.Contracts.Repositories.IStateSpanRepository.RewriteFromUpstreamAsync"/>
     Task<IReadOnlyList<string>> RewriteFromUpstreamAsync(
         string source,
@@ -125,7 +134,7 @@ public interface IStateSpanService
         CancellationToken cancellationToken = default);
 
     /// <inheritdoc cref="Nocturne.Core.Contracts.Repositories.IStateSpanRepository.GetResetPumpModeSpanAsync"/>
-    Task<(DateTime Start, DateTime? End)?> GetResetPumpModeSpanAsync(string key, CancellationToken cancellationToken = default);
+    Task<(DateTime Start, DateTime? End, bool Expired)?> GetResetPumpModeSpanAsync(string key, CancellationToken cancellationToken = default);
 
     /// <inheritdoc cref="Nocturne.Core.Contracts.Repositories.IStateSpanRepository.GetStateSpansKeyedAsync"/>
     Task<IReadOnlyList<StateSpan>> GetStateSpansKeyedAsync(
@@ -166,6 +175,10 @@ public interface IStateSpanService
     /// <inheritdoc cref="Nocturne.Core.Contracts.Repositories.IStateSpanRepository.GetDeletedPumpSuspensionsAsync"/>
     Task<IReadOnlySet<string>> GetDeletedPumpSuspensionsAsync(
         IReadOnlyCollection<string> keys, CancellationToken cancellationToken = default);
+
+    /// <inheritdoc cref="Nocturne.Core.Contracts.Repositories.IStateSpanRepository.RestoreEditedPumpSuspensionsAsync"/>
+    Task<IReadOnlyList<RestoredPumpSuspension>> RestoreEditedPumpSuspensionsAsync(
+        IReadOnlyCollection<string> keys, WriteOrigin origin, CancellationToken cancellationToken = default);
 
     /// <inheritdoc cref="Nocturne.Core.Contracts.Repositories.IStateSpanRepository.IsPumpSuspensionCorrectedAsync"/>
     Task<bool> IsPumpSuspensionCorrectedAsync(
@@ -230,6 +243,12 @@ public interface IStateSpanService
     Task<bool> IsOverrunAtAsync(
         StateSpanCategory category,
         string? state,
+        DateTime at,
+        CancellationToken cancellationToken = default);
+
+    /// <inheritdoc cref="Nocturne.Core.Contracts.Repositories.IStateSpanRepository.GetOpenAtAsync"/>
+    Task<IReadOnlyList<StateSpan>> GetOpenAtAsync(
+        StateSpanCategory category,
         DateTime at,
         CancellationToken cancellationToken = default);
 

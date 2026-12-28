@@ -1,5 +1,7 @@
 import type { StateAdapter } from "chat";
+import type { ChatSendFailure } from "@nocturne/api-client";
 import { WhatsAppApiError } from "@chat-adapter/whatsapp";
+import type { GlucoseUnitLabel } from "../lib/reader-display.js";
 
 /**
  * Meta delivers a free-form message only within 24 hours of the user's last message to the business
@@ -53,6 +55,8 @@ export interface SentAlert {
    * state holds no health data.
    */
   fallback?: boolean;
+  /** The units the recipient reads, which that payload does not say. */
+  unit?: GlucoseUnitLabel;
 }
 
 const inboundKey = (threadId: string) => `nocturne:whatsapp:last-inbound:${threadId}`;
@@ -67,6 +71,8 @@ const fallbackKey = (cardId: string) => `nocturne:whatsapp:fallback:${cardId}`;
  */
 export interface EarlyFailure {
   reason: string;
+  /** Absent on one that a version before this field remembered. */
+  failure?: ChatSendFailure;
   windowClosed: boolean;
 }
 
@@ -152,6 +158,11 @@ export class WhatsAppWindow {
    */
   async claimFallback(cardId: string): Promise<boolean> {
     return await this.state.setIfNotExists(fallbackKey(cardId), true, SENT_TTL_MS);
+  }
+
+  /** Whether a template goes out in place of the card, whose own outcome then no longer counts. */
+  async isFallbackClaimed(cardId: string): Promise<boolean> {
+    return (await this.state.get(fallbackKey(cardId))) !== null;
   }
 
   /** Gives up a claim whose template did not go out, so a retry of the webhook can send it. */

@@ -1,0 +1,174 @@
+{
+  "schema_version": 1,
+  "name": "alert-state-delivered",
+  "description": "delivered needs an open alert with delivered_at, for_minutes counts from it and not from the trigger, an acknowledgement does not end it, and a rule that waits for it is not held back by an alert that reached nobody",
+  "rules": [
+    {
+      "id": "00000000-0000-0000-0000-000000000001",
+      "name": "rule-1",
+      "condition_type": "alert_state",
+      "condition_params": {
+        "schema_version": 2,
+        "alert_id": "00000000-0000-0000-0000-000000000900",
+        "state": "delivered",
+        "for_minutes": null
+      },
+      "auto_resolve_enabled": false
+    },
+    {
+      "id": "00000000-0000-0000-0000-000000000002",
+      "name": "rule-2",
+      "condition_type": "alert_state",
+      "condition_params": {
+        "schema_version": 2,
+        "alert_id": "00000000-0000-0000-0000-000000000900",
+        "state": "delivered",
+        "for_minutes": 15
+      },
+      "auto_resolve_enabled": false
+    },
+    {
+      "id": "00000000-0000-0000-0000-000000000003",
+      "name": "rule-3",
+      "condition_type": "not",
+      "condition_params": {
+        "schema_version": 2,
+        "child": {
+          "type": "alert_state",
+          "alert_state": {
+            "alert_id": "00000000-0000-0000-0000-000000000900",
+            "state": "delivered",
+            "for_minutes": null
+          }
+        }
+      },
+      "auto_resolve_enabled": false
+    }
+  ],
+  "ticks": [
+    {
+      "at": "2026-01-05T12:00:00Z",
+      "context": {
+        "latest_value": 100,
+        "latest_timestamp": "2026-01-05T12:00:00Z",
+        "trend_rate": 0,
+        "last_reading_at": "2026-01-05T12:00:00Z",
+        "active_alerts": [
+          {
+            "alert_id": "00000000-0000-0000-0000-000000000900",
+            "state": "firing",
+            "triggered_at": "2026-01-05T11:40:00Z"
+          }
+        ],
+        "has_ever_aps_cycled": false,
+        "has_ever_pump_snapshot": false,
+        "has_ever_uploader_snapshot": false,
+        "has_ever_aps_sensitivity": false,
+        "sleep_session_active": false
+      }
+    },
+    {
+      "at": "2026-01-05T12:05:00Z",
+      "context": {
+        "latest_value": 100,
+        "latest_timestamp": "2026-01-05T12:05:00Z",
+        "trend_rate": 0,
+        "last_reading_at": "2026-01-05T12:05:00Z",
+        "active_alerts": [
+          {
+            "alert_id": "00000000-0000-0000-0000-000000000900",
+            "state": "firing",
+            "triggered_at": "2026-01-05T11:40:00Z",
+            "delivered_at": "2026-01-05T12:02:00Z"
+          }
+        ],
+        "has_ever_aps_cycled": false,
+        "has_ever_pump_snapshot": false,
+        "has_ever_uploader_snapshot": false,
+        "has_ever_aps_sensitivity": false,
+        "sleep_session_active": false
+      }
+    },
+    {
+      "at": "2026-01-05T12:17:00Z",
+      "context": {
+        "latest_value": 100,
+        "latest_timestamp": "2026-01-05T12:17:00Z",
+        "trend_rate": 0,
+        "last_reading_at": "2026-01-05T12:17:00Z",
+        "active_alerts": [
+          {
+            "alert_id": "00000000-0000-0000-0000-000000000900",
+            "state": "firing",
+            "triggered_at": "2026-01-05T11:40:00Z",
+            "delivered_at": "2026-01-05T12:02:00Z"
+          }
+        ],
+        "has_ever_aps_cycled": false,
+        "has_ever_pump_snapshot": false,
+        "has_ever_uploader_snapshot": false,
+        "has_ever_aps_sensitivity": false,
+        "sleep_session_active": false
+      }
+    },
+    {
+      "at": "2026-01-05T12:20:00Z",
+      "context": {
+        "latest_value": 100,
+        "latest_timestamp": "2026-01-05T12:20:00Z",
+        "trend_rate": 0,
+        "last_reading_at": "2026-01-05T12:20:00Z",
+        "active_alerts": [
+          {
+            "alert_id": "00000000-0000-0000-0000-000000000900",
+            "state": "firing",
+            "triggered_at": "2026-01-05T11:40:00Z",
+            "delivered_at": "2026-01-05T12:02:00Z",
+            "acknowledged_at": "2026-01-05T12:18:00Z"
+          }
+        ],
+        "has_ever_aps_cycled": false,
+        "has_ever_pump_snapshot": false,
+        "has_ever_uploader_snapshot": false,
+        "has_ever_aps_sensitivity": false,
+        "sleep_session_active": false
+      }
+    },
+    {
+      "at": "2026-01-05T12:25:00Z",
+      "context": {
+        "latest_value": 100,
+        "latest_timestamp": "2026-01-05T12:25:00Z",
+        "trend_rate": 0,
+        "last_reading_at": "2026-01-05T12:25:00Z",
+        "active_alerts": [
+          {
+            "alert_id": "00000000-0000-0000-0000-000000000900",
+            "state": "resolved",
+            "triggered_at": "2026-01-05T11:40:00Z",
+            "delivered_at": "2026-01-05T12:02:00Z"
+          }
+        ],
+        "has_ever_aps_cycled": false,
+        "has_ever_pump_snapshot": false,
+        "has_ever_uploader_snapshot": false,
+        "has_ever_aps_sensitivity": false,
+        "sleep_session_active": false
+      }
+    },
+    {
+      "at": "2026-01-05T12:30:00Z",
+      "context": {
+        "latest_value": 100,
+        "latest_timestamp": "2026-01-05T12:30:00Z",
+        "trend_rate": 0,
+        "last_reading_at": "2026-01-05T12:30:00Z",
+        "has_ever_aps_cycled": false,
+        "has_ever_pump_snapshot": false,
+        "has_ever_uploader_snapshot": false,
+        "has_ever_aps_sensitivity": false,
+        "sleep_session_active": false
+      }
+    }
+  ]
+}

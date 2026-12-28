@@ -14,6 +14,7 @@ public class UpsertActivityRequestValidator : AbstractValidator<UpsertActivityRe
 {
     public UpsertActivityRequestValidator()
     {
+        RuleFor(x => x.Mills).Representable();
         RuleFor(x => x.Type).MaximumLength(ColumnLengths.StateSpan.State);
         RuleFor(x => x.EnteredBy).MaximumLength(RecordColumnLengths.HealthSampleLabel);
         RuleFor(x => x.Duration).GreaterThanOrEqualTo(0).When(x => x.Duration is not null)

@@ -3,6 +3,7 @@
   import { Button } from "#lib/components/ui/button/index.js";
   import { Input } from "#lib/components/ui/input/index.js";
   import { Label } from "#lib/components/ui/label/index.js";
+  import { Switch } from "#lib/components/ui/switch/index.js";
   import * as DropdownMenu from "#lib/components/ui/dropdown-menu/index.js";
   import Plus from "@lucide/svelte/icons/plus";
   import Bell from "@lucide/svelte/icons/bell";
@@ -12,7 +13,6 @@
   import RadioTower from "@lucide/svelte/icons/radio-tower";
   import { Debounced } from "runed";
   import { getLinkedPlatforms } from "#lib/api/generated/linkedPlatforms.generated.remote.js";
-  import { getChannelStatuses } from "#lib/api/generated/systems.generated.remote.js";
   import { getCapabilityCatalog } from "#lib/api/generated/clientDevices.generated.remote.js";
   import {
     classifyRelayChannelRequirement,
@@ -31,6 +31,7 @@
     RelayChannelRequirement,
   } from "@nocturne/api-client";
   import type {
+    AlertRenotify,
     AlertRuleChannelResponse,
     ChannelStatusEntry,
     DeviceCapabilityCatalog,
@@ -45,16 +46,20 @@
     currentChannelState,
     isDestinationWithheld,
     isStoredChannel,
+    keepsStoredSecret,
+    savedLevel,
     type ChannelDef,
     type ConditionNode,
   } from "./types";
   import { channelStateLine } from "./channelState.svelte";
+  import { liveChannelStatuses } from "./channelStatuses.svelte";
   import { CHANNEL_META, findChannelMeta, type ChannelMetaEntry } from "./channelMeta";
   import {
     channelDescription,
     channelDestinationHelper,
     channelDestinationLabel,
     channelLabel,
+    channelUnavailableText,
     destinationError,
   } from "./channelText.svelte";
 
@@ -79,6 +84,8 @@
      * Nocturne Relay, and the menu shows that before a channel is picked.
      */
     condition?: ConditionNode | null;
+    /** The rule's repeat settings, which say at which level each channel starts. */
+    renotify?: AlertRenotify | null;
     /**
      * What the rules these channels go to need of channels on Nocturne Relay, when the server gave
      * it already. The server is asked about the condition when this is omitted.
@@ -94,6 +101,7 @@
     onKeep,
     busy = false,
     condition = null,
+    renotify = null,
     requirement,
   }: Props = $props();
 
@@ -104,7 +112,7 @@
 
   // The API decides which kinds may be added and which of them need a destination
   // typed in; this table only says how to present them.
-  const statusQuery = getChannelStatuses();
+  const statusQuery = liveChannelStatuses();
   const statuses = $derived<Map<string, ChannelStatusEntry>>(
     new Map(
       (statusQuery.current?.channels ?? []).flatMap((c): [string, ChannelStatusEntry][] =>
@@ -156,12 +164,28 @@
   const hasNonRelayChannel = $derived(channels.some((c) => !isRelayed(c.channelType)));
   const allOnRelay = $derived(channels.length > 0 && !hasNonRelayChannel);
 
-  /** A relayed kind waits for a channel off the relay on a rule that needs one first. */
+  /**
+   * The server refuses a rule that needs a channel off the relay first when every channel at the
+   * lowest level uses the relay.
+   */
+  function firstLevelOnRelay(of: Pick<ChannelDef, "channelType" | "fromLevel">[]): boolean {
+    const levels = of.map((c) => savedLevel(c, renotify));
+    const lowest = Math.min(...levels);
+    return of.every((c, i) => levels[i] > lowest || isRelayed(c.channelType));
+  }
+
+  const lacksNonRelayFirst = $derived(
+    relayRequirement === RelayChannelRequirement.NonRelayFirst && firstLevelOnRelay(channels)
+  );
+
+  /**
+   * A relayed kind waits while the rule, with it added at level 0, would still lack a channel off
+   * the relay.
+   */
   function needsNonRelayFirst(type: ChannelType): boolean {
     return (
       relayRequirement === RelayChannelRequirement.NonRelayFirst &&
-      isRelayed(type) &&
-      !hasNonRelayChannel
+      firstLevelOnRelay([...channels, { channelType: type }])
     );
   }
 
@@ -173,15 +197,18 @@
     return !opt.platform || !linkedPlatforms || linkedPlatforms.includes(opt.platform);
   }
 
-  /**
-   * Email needs a mail service on the server, and no account link or channel state says it is
-   * absent.
-   */
-  function lacksMailService(channelType: ChannelType | undefined): boolean {
-    return (
-      channelType === ChannelType.ResendEmail &&
-      statuses.get(channelType)?.reason === ChannelUnavailableReason.AdapterNotConfigured
-    );
+  function isNotSetUp(type: ChannelType): boolean {
+    return statuses.get(type)?.reason === ChannelUnavailableReason.AdapterNotConfigured;
+  }
+
+  function unavailableText(opt: ChannelMetaEntry): string | null {
+    return channelUnavailableText(opt.type, statuses.get(opt.type));
+  }
+
+  /** Why the server does not deliver on this channel, unless the channel's own state says it. */
+  function channelWarning(ch: ChannelDef, opt: ChannelMetaEntry | undefined): string | null {
+    if (!opt || currentChannelState(ch).state === AlertChannelState.RelayUnavailable) return null;
+    return unavailableText(opt);
   }
 
   function isOffered(opt: ChannelMetaEntry): boolean {
@@ -330,11 +357,16 @@
     {@const opt = findChannelMeta(ch.channelType)}
     {@const Glyph = opt?.icon ?? Bell}
     {@const line = channelStateLine(currentChannelState(ch))}
+    {@const warning = channelWarning(ch, opt)}
     <div
       class="flex items-start gap-2 rounded-md border bg-background p-3"
       role="group"
       aria-labelledby="channel-name-{i}"
-      aria-describedby={line ? `channel-state-${i}` : undefined}
+      aria-describedby={
+        [warning && `channel-unavailable-${i}`, line && `channel-state-${i}`]
+          .filter(Boolean)
+          .join(" ") || undefined
+      }
     >
       <span
         class="mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded bg-muted text-muted-foreground overflow-hidden"
@@ -363,14 +395,18 @@
             {#if opt}
               <div class="text-xs text-muted-foreground">{channelDescription(opt.type)}</div>
             {/if}
-            {#if opt?.platform && !isStoredChannel(ch) && !isLinked(opt)}
+            {#if opt?.platform && !isStoredChannel(ch) && !isLinked(opt) && !isNotSetUp(opt.type)}
               <div class="text-xs text-status-warning mt-0.5">
                 {platformName(opt.platform)} not linked. Nothing is delivered until it is connected.
               </div>
             {/if}
-            {#if lacksMailService(ch.channelType)}
-              <div class="text-xs text-status-warning mt-0.5">
-                Email is not set up on this server. Nothing is delivered.
+            {#if warning}
+              <div
+                id="channel-unavailable-{i}"
+                class="text-xs text-status-warning mt-0.5"
+                data-testid="channel-unavailable"
+              >
+                {warning}
               </div>
             {/if}
             {#if line}
@@ -499,7 +535,7 @@
                   autocomplete="off"
                   size="sm"
                   placeholder={
-                    ch.hasSecret ? "Saved. Type to replace" : "Shared with your receiver"
+                    keepsStoredSecret(ch) ? "Saved. Type to replace" : "Shared with your receiver"
                   }
                   aria-describedby="channel-secret-helper-{i}"
                   value={ch.secret ?? ""}
@@ -507,7 +543,7 @@
                     channels[i].secret = e.currentTarget.value;
                   }}
                 />
-                {#if ch.hasSecret}
+                {#if keepsStoredSecret(ch)}
                   <Button
                     type="button"
                     variant="ghost"
@@ -526,11 +562,30 @@
                 Set this to have Nocturne sign each request with an
                 <code>X-Nocturne-Signature</code> header your receiver can verify. Leave blank if
                 your receiver does not check signatures.{#if
-                  ch.hasSecret && !isDestinationWithheld(ch)
+                  keepsStoredSecret(ch) && !isDestinationWithheld(ch)
                 }
                   Changing the URL above does not carry the saved secret over. Enter it again.
                 {/if}
               </p>
+            </div>
+            <div class="flex items-start gap-3">
+              <Switch
+                id="channel-follow-ups-{i}"
+                class="mt-0.5"
+                aria-describedby="channel-follow-ups-helper-{i}"
+                checked={ch.sendsFollowUps ?? false}
+                onCheckedChange={(on) => {
+                  channels[i].sendsFollowUps = on;
+                }}
+              />
+              <div class="space-y-1">
+                <Label size="sm" for="channel-follow-ups-{i}">
+                  Also send a message when the alert ends or is acknowledged
+                </Label>
+                <p id="channel-follow-ups-helper-{i}" class="text-xs text-muted-foreground">
+                  Keep this off if your receiver treats each message as a new alert.
+                </p>
+              </div>
             </div>
           {/if}
           <div class="space-y-1.5">
@@ -551,7 +606,7 @@
     </div>
   {/each}
 
-  {#if relayRequirement === RelayChannelRequirement.NonRelayFirst && !hasNonRelayChannel}
+  {#if lacksNonRelayFirst}
     <p
       class="flex items-start gap-1.5 text-xs text-status-warning"
       data-testid="relay-non-relay-first"
@@ -559,7 +614,9 @@
       <TriangleAlert class="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />
       <span>
         An urgent low alert needs a channel that does not use Nocturne Relay.
-        {#if canEdit}
+        {#if canEdit && hasNonRelayChannel}
+          Under Repeat, set a channel that does not use Nocturne Relay to level 0, or add one here.
+        {:else if canEdit}
           Add a channel that does not use Nocturne Relay first.
         {/if}
       </span>
@@ -591,14 +648,15 @@
     >
       {#each channelOptions as o (o.type)}
         {@const Glyph = o.icon ?? Bell}
-        {@const linked = isLinked(o)}
+        {@const notSetUp = isNotSetUp(o.type)}
+        {@const linked = notSetUp || isLinked(o)}
+        {@const warning = unavailableText(o)}
         {@const catalogFailed =
           o.isDeviceAction === true && catalog === null && catalogQuery.error != null}
         {@const catalogPending = o.isDeviceAction === true && catalog === null && !catalogFailed}
         {@const pending = statusPending || catalogPending}
         {@const unavailable = statusFailed || catalogFailed}
         {@const waitsForNonRelay = needsNonRelayFirst(o.type)}
-        {@const noMailService = lacksMailService(o.type)}
         <DropdownMenu.Item
           class="items-start"
           disabled={pending || unavailable || waitsForNonRelay}
@@ -629,7 +687,7 @@
                 >
                   Loading
                 </span>
-              {:else if unavailable}
+              {:else if unavailable || notSetUp}
                 <span
                   class="rounded bg-muted px-1.5 py-0.5 text-2xs uppercase tracking-wide text-muted-foreground"
                 >
@@ -640,12 +698,6 @@
                   class="rounded bg-muted px-1.5 py-0.5 text-2xs uppercase tracking-wide text-muted-foreground"
                 >
                   Not linked
-                </span>
-              {:else if noMailService}
-                <span
-                  class="rounded bg-muted px-1.5 py-0.5 text-2xs uppercase tracking-wide text-muted-foreground"
-                >
-                  Not set up
                 </span>
               {:else if isRelayed(o.type)}
                 <span
@@ -658,9 +710,21 @@
             <span class="text-xs text-muted-foreground leading-tight">
               {channelDescription(o.type)}
             </span>
+            {#if warning}
+              <span
+                class="text-xs text-status-warning leading-tight"
+                data-testid="channel-option-unavailable"
+              >
+                {warning}
+              </span>
+            {/if}
             {#if waitsForNonRelay}
               <span class="text-xs text-status-warning leading-tight">
-                Add a channel that does not use Nocturne Relay first.
+                {#if hasNonRelayChannel}
+                  Under Repeat, set a channel that does not use Nocturne Relay to level 0 first.
+                {:else}
+                  Add a channel that does not use Nocturne Relay first.
+                {/if}
               </span>
             {/if}
           </span>

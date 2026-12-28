@@ -4,6 +4,7 @@ using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
+using Nocturne.Infrastructure.Data.Services;
 
 namespace Nocturne.API.Services.Profiles.Resolvers;
 
@@ -82,7 +83,8 @@ internal sealed class ProfileVersionCache
 
     private Task<T> ReadAsync<T>(string key, Func<Task<T>> load, CancellationToken ct)
         where T : class =>
-        _scopeLoads is null ? _cache.GetOrSetAsync(key, load, Ttl, ct) : LoadOnce(key, load);
+        _scopeLoads is not null ? LoadOnce(key, load)
+        : HistoryReadWindow.HeldAsync(this, key, () => _cache.GetOrSetAsync(key, load, Ttl, ct));
 
     private Task<T> LoadOnce<T>(string key, Func<Task<T>> load)
     {

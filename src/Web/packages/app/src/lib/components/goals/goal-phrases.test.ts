@@ -20,7 +20,6 @@ import {
   setStepLine,
   changeLine,
   declinedLine,
-  dueDate,
   endedLine,
   figureParts,
   goalRule,
@@ -158,27 +157,6 @@ describe("a goal's value in words", () => {
 });
 
 describe("a goal's due date", () => {
-  it("is the calendar date the API gives, for a reader west of UTC too", () => {
-    expect(dueDate("2027-03-01")).toBe("Mar 1, 2027");
-    expect(dueDate("2027-01-01")).toBe("Jan 1, 2027");
-    expect(dueDate("2027-03-01T00:00:00")).toBe("Mar 1, 2027");
-  });
-
-  it.each(["Pacific/Pago_Pago", "America/Los_Angeles", "Europe/Berlin", "Pacific/Kiritimati"])(
-    "is the written day in %s",
-    (zone) => {
-      const original = process.env.TZ;
-      process.env.TZ = zone;
-      try {
-        expect(dueDate("2027-03-01")).toBe("Mar 1, 2027");
-        expect(dueDate("2027-01-01T00:00:00")).toBe("Jan 1, 2027");
-      } finally {
-        if (original === undefined) delete process.env.TZ;
-        else process.env.TZ = original;
-      }
-    }
-  );
-
   it("is the same date in the rule, the record and the pin's label", () => {
     const goal = makeGoal({ comparison: GoalComparison.AtMost, value: 4, dueOn: "2027-03-01" });
 

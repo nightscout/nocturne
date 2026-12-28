@@ -31,7 +31,8 @@ public partial class DeviceSetupService(
     IPatientDeviceRepository devices,
     IPatientInsulinRepository insulins,
     IPatientRecordRepository patientRecords,
-    IDeviceReattributionService reattribution,
+    IPatientDeviceHistory deviceHistory,
+    DeviceDateClockResolver deviceDates,
     ITrackerRepository trackers,
     ITrackerConsumableLock consumableLock,
     ITrackerAlertRuleSyncService trackerRuleSync,
@@ -138,12 +139,16 @@ public partial class DeviceSetupService(
             throw new InputRefusedException($"'{catalogId}' is not a CGM or pump in the device catalogue.");
 
         var replaced = (await devices.GetCurrentAsync(ct)).Where(d => d.DeviceCategory == entry.Category).ToList();
-        DateOnly? today = replaced.Count > 0 ? await PatientTodayAsync(ct) : null;
-        foreach (var previous in replaced)
+        DateOnly? today = replaced.Count > 0
+            ? (await deviceDates.ResolveAsync(ct)).LocalDate(time.GetUtcNow().UtcDateTime)
+            : null;
+        List<(PatientDevice? Previous, PatientDevice Current)> written = [];
+        foreach (var device in replaced)
         {
-            previous.IsCurrent = false;
-            previous.EndDate = TimeBounds.Later(today, previous.StartDate);
-            await devices.UpdateAsync(previous.Id, previous, WriteOrigin.Live, ct);
+            var previous = await devices.GetByIdAsync(device.Id, ct);
+            device.IsCurrent = false;
+            device.EndDate = TimeBounds.Later(today, device.StartDate);
+            written.Add((previous, await devices.UpdateAsync(device.Id, device, WriteOrigin.Live, ct)));
         }
 
         var created = await devices.CreateAsync(new PatientDevice
@@ -159,16 +164,10 @@ public partial class DeviceSetupService(
             StartDate = today,
             IsCurrent = true,
         }, WriteOrigin.Live, ct);
-        await reattribution.ReattributeForDeviceAsync(created, ct);
-    }
+        written.Add((null, created));
 
-    /// <summary>Today on the patient's clock; device usage windows are the patient's local dates.</summary>
-    private async Task<DateOnly> PatientTodayAsync(CancellationToken ct)
-    {
-        var zone = TimeZoneInfo.TryFindSystemTimeZoneById(await therapySettings.GetTimezoneAsync(ct: ct) ?? "", out var found)
-            ? found
-            : TimeZoneInfo.Utc;
-        return DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(time.GetUtcNow().UtcDateTime, zone));
+        foreach (var (previous, device) in written)
+            await deviceHistory.ExplainAsync(previous, device, ct);
     }
 
     /// <summary>
@@ -289,8 +288,8 @@ public partial class DeviceSetupService(
     }
 
     /// <summary>
-    /// Deletes a tracker this item created, with its record, in one transaction under the consumable
-    /// lock. A tracker the owner had before is never touched.
+    /// Deletes a tracker this item created, with its managed rules and its record, in one transaction under the
+    /// consumable lock. A tracker the owner had before is never touched.
     /// </summary>
     /// <exception cref="InputRefusedException">No tracker of that kind is offered for the recorded devices.</exception>
     /// <exception cref="ConflictRefusedException">The tracker was not created here.</exception>
@@ -301,24 +300,24 @@ public partial class DeviceSetupService(
             {
                 var (offer, _) = await OfferAsync(kind, token, tx, unit.Context);
                 if (offer.State == TrackerOfferState.Off)
-                    return (Guid?)null;
+                    return null;
                 if (offer.State != TrackerOfferState.AddedHere)
                     throw new ConflictRefusedException("This tracker was there before; change it in tracker settings.");
 
                 var id = offer.DefinitionId!.Value;
+                var rules = await trackerRuleSync.DeleteRulesAsync(unit, id, token);
                 await tx.DeleteDefinitionAsync(id, token);
                 unit.Context.SetupHubAdditions.RemoveRange(await unit.Context.SetupHubAdditions
                     .Where(a => a.ItemKey == SetupHubItemKey.Devices && a.RecordId == id)
                     .ToListAsync(token));
                 await unit.Context.SaveChangesAsync(token);
-                return id;
+                return rules;
             },
             standsWithoutCheck: attempt => attempt is null,
             ct);
 
-        // TrackersController.DeleteDefinition gives the order: the definition, then its rules.
-        if (removed is { } definitionId)
-            await trackerRuleSync.DeleteRulesForDefinitionAsync(definitionId, CancellationToken.None);
+        if (removed is not null)
+            await trackerRuleSync.FinishAsync(removed, CancellationToken.None);
     }
 
     /// <summary>The offer of <paramref name="kind"/> and the tracker it stands for.</summary>

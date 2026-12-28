@@ -69,6 +69,8 @@ public class DeviceActionProviderTests
         captured.ExcursionId.Should().Be(payload.ExcursionId);
         captured.RuleName.Should().Be("Urgent Low");
         captured.Severity.Should().Be(AlertRuleSeverity.Critical);
+        captured.GlucoseValue.Should().Be(54);
+        captured.Trend.Should().Be("SingleDown");
         captured.Capabilities.Should().BeEquivalentTo(["notify", "tray_flash"]);
     }
 
@@ -106,6 +108,23 @@ public class DeviceActionProviderTests
         broadcast.Verify(
             b => b.BroadcastDeviceActionAsync(It.IsAny<DeviceActionIntent>()),
             Times.Exactly(DeviceActionProvider.MaxNudgesPerWindow));
+    }
+
+    [Fact]
+    public async Task SendAsync_rate_limit_of_one_tenant_leaves_another_tenants_alert()
+    {
+        var broadcast = new Mock<ISignalRBroadcastService>();
+        var provider = CreateProvider(
+            broadcast, new FakeTimeProvider(new DateTimeOffset(2026, 3, 4, 5, 0, 0, TimeSpan.Zero)));
+        var busy = Payload(Guid.NewGuid());
+        var other = Payload(Guid.NewGuid());
+        for (var i = 0; i < DeviceActionProvider.MaxNudgesPerWindow + 1; i++)
+            await provider.SendAsync(DeviceKinds.Companion, busy, null, default);
+
+        await provider.SendAsync(DeviceKinds.Companion, other, null, default);
+
+        broadcast.Verify(
+            b => b.BroadcastDeviceActionAsync(It.Is<DeviceActionIntent>(i => i.ExcursionId == other.ExcursionId)), Times.Once);
     }
 
     [Fact]

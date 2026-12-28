@@ -3,8 +3,10 @@
   import { DropSurface } from "water-ui";
   import ChevronRight from "@lucide/svelte/icons/chevron-right";
   import Check from "@lucide/svelte/icons/check";
+  import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
   import { Badge } from "#lib/components/ui/badge/index.js";
   import { SetupHubItemState, type SetupHubItem } from "#lib/api/index.js";
+  import { alertsProblemLabel, alertsProblemText } from "#lib/setup-hub/alerts-problem.svelte.js";
   import { setupHubItems } from "#lib/setup-hub/items.svelte.js";
   import type { PatientVoice } from "#lib/onboarding/patient-voice.svelte.js";
   import TherapySettingGapList from "#lib/setup-hub/TherapySettingGapList.svelte";
@@ -38,6 +40,11 @@
     <span data-drop-obstacle class="text-sm text-muted-foreground">
       {view.description(voice)}
     </span>
+    {#if item.alertsProblem}
+      <span data-drop-obstacle class="text-sm text-warning" data-testid="alerts-problem">
+        {alertsProblemText(item.alertsProblem)}
+      </span>
+    {/if}
     {#if item.gaps?.length}
       <TherapySettingGapList
         gaps={item.gaps}
@@ -47,7 +54,9 @@
     {/if}
   </span>
   <span class="flex items-center gap-2">
-    {#if done}
+    {#if item.alertsProblem}
+      <Badge variant="warning"><TriangleAlert />{alertsProblemLabel(item.alertsProblem)}</Badge>
+    {:else if done}
       <Badge variant="success"><Check />Done</Badge>
     {:else if item.state === SetupHubItemState.NotForMe}
       <Badge variant="outline">Not for me</Badge>

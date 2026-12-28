@@ -97,7 +97,8 @@ internal static class ReportGrid
     /// <paramref name="fields"/> by its aggregate, the series and <paramref name="carried"/> fields from the
     /// slot's first row. Only slots with a row are given; rows outside the range are left out. A slot starts a run
     /// (<see cref="ReportField.StartsRunField"/>) only after a gap of a step or more
-    /// (<see cref="Core.Clinical.Statistics.GlucoseGaps.StartsAcrossBuckets"/>).
+    /// (<see cref="Core.Clinical.Statistics.GlucoseGaps.StartsAcrossBuckets"/>), and shows a word in place of a number
+    /// (<see cref="ReportField.WordField"/>) only when each of its rows does.
     /// </summary>
     public static List<IReadOnlyDictionary<string, object?>> FoldRows(
         IReadOnlyList<IReadOnlyDictionary<string, object?>> rows,
@@ -135,6 +136,9 @@ internal static class ReportGrid
             var row = new Dictionary<string, object?> { [xName] = slot };
             foreach (var field in fields)
                 row[field.Name] = Fold(field, members.Select(m => SourceNumber.Of(m.GetValueOrDefault(field.Name)))) is { } v ? Rounded(v, field) : null;
+            foreach (var name in fields.Select(f => f.WordField).OfType<string>())
+                if (members[0].GetValueOrDefault(name) is { } word && members.All(m => word.Equals(m.GetValueOrDefault(name))))
+                    row[name] = word;
             foreach (var name in carried.Append(series).OfType<string>())
                 row[name] = name == ReportField.StartsRunField && afterShortGap.Contains(members[0])
                     ? null
@@ -195,22 +199,22 @@ internal static class ReportGrid
         switch (kind)
         {
             case ReportXKind.Time:
-            {
-                var slots = new List<long>();
-                for (var slot = TimeSlot(fromMills, step, zone); slot < toMills; slot = NextTimeSlot(slot, step, zone))
-                    slots.Add(slot);
-                keys = [.. slots];
-                break;
-            }
+                {
+                    var slots = new List<long>();
+                    for (var slot = TimeSlot(fromMills, step, zone); slot < toMills; slot = NextTimeSlot(slot, step, zone))
+                        slots.Add(slot);
+                    keys = [.. slots];
+                    break;
+                }
             case ReportXKind.TimeOfDay:
                 keys = [.. Enumerable.Range(0, (1440 + step - 1) / step).Select(i => (long)i * step)];
                 break;
             case ReportXKind.Offset:
-            {
-                var all = series.SelectMany(s => s.Values.Keys).ToList();
-                keys = all.Count == 0 ? [] : [.. Enumerable.Range(0, (int)((all.Max() - all.Min()) / step) + 1).Select(i => all.Min() + (long)i * step)];
-                break;
-            }
+                {
+                    var all = series.SelectMany(s => s.Values.Keys).ToList();
+                    keys = all.Count == 0 ? [] : [.. Enumerable.Range(0, (int)((all.Max() - all.Min()) / step) + 1).Select(i => all.Min() + (long)i * step)];
+                    break;
+                }
             default:
                 keys = [.. series.SelectMany(s => s.Values.Keys).Distinct().Order()];
                 break;

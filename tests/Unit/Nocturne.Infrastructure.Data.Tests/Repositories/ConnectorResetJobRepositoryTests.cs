@@ -95,4 +95,43 @@ public class ConnectorResetJobRepositoryTests : IDisposable
         (await Jobs(_tenant).OldestLiveAsync(_tenant, CancellationToken.None)).Should().Be(oldest);
         (await Jobs(_tenant).OldestLiveAsync(Guid.CreateVersion7(), CancellationToken.None)).Should().BeNull();
     }
+
+    private ConnectorResetJobRecord Reimport(DateTime created) =>
+        Pending(created) with { RequestJson = null, RecorrectionJson = """{"glooko":"2026-01-01T00:00:00Z"}""" };
+
+    private Task<ConnectorResetJobRecord> StartReimportAsync(ConnectorResetJobRecord job) =>
+        Jobs(_tenant).StartRecorrectionAsync(job, "a-job", CancellationToken.None);
+
+    [Fact]
+    public async Task AReimport_IsStoredOnlyWhileNoneIsLive()
+    {
+        var first = Reimport(Created);
+
+        (await StartReimportAsync(first)).Should().Be(first);
+        (await StartReimportAsync(Reimport(Created.AddMinutes(1)))).Should().Be(first);
+
+        await Jobs(_tenant).EndAsync(first.Id, ConnectorResetJobState.Failed, null, Created, CancellationToken.None);
+        var second = Reimport(Created.AddMinutes(2));
+        (await StartReimportAsync(second)).Should().Be(second);
+        using var db = _db.CreateContext();
+        db.ConnectorResetJobs.Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task TheLatestReimport_IsTheLiveOne_ElseTheLastStarted_AndNoReset()
+    {
+        (await Jobs(_tenant).LatestRecorrectionAsync(_tenant, CancellationToken.None)).Should().BeNull();
+        await StartedAsync(Pending(Created.AddHours(1)));
+        var older = Reimport(Created.AddMinutes(1)) with { State = "Completed" };
+        var last = Reimport(Created.AddMinutes(2)) with { State = "Failed" };
+        await StartReimportAsync(last);
+        await StartReimportAsync(older);
+
+        (await Jobs(_tenant).LatestRecorrectionAsync(_tenant, CancellationToken.None)).Should().Be(last);
+
+        // Started by a process whose clock is behind.
+        var live = await StartReimportAsync(Reimport(Created));
+        (await Jobs(_tenant).LatestRecorrectionAsync(_tenant, CancellationToken.None)).Should().Be(live);
+        (await Jobs(_tenant).LatestRecorrectionAsync(Guid.CreateVersion7(), CancellationToken.None)).Should().BeNull();
+    }
 }

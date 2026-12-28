@@ -23,6 +23,7 @@ const capabilities = vi.hoisted(() => ({
   savedSecretStopsAt: undefined as string | undefined,
   savedSecretMakesNoCredential: false,
   adoptsSecret: false,
+  noProfileCame: false,
 }));
 const stored = vi.hoisted(() => ({
   lockedKeys: [] as string[],
@@ -88,6 +89,7 @@ vi.mock("#lib/api/generated/configurations.generated.remote.js", async () => {
             ? { configuration: stored.configuration, lockedKeys: stored.lockedKeys }
             : undefined,
         {
+          refresh: () => {},
           loading: () => loads.configuration === "loading",
           error: () =>
             typeof loads.configuration === "number"
@@ -123,6 +125,8 @@ vi.mock("#lib/api/generated/services.generated.remote.js", async () => {
         availableConnectors: [
           { id: "nightscout", name: "Nightscout" },
           { id: "carelink", name: "CareLink" },
+          { id: "mylife", name: "MyLife" },
+          { id: "tidepool", name: "Tidepool" },
         ],
       })),
     getConnectorCapabilities: () =>
@@ -137,6 +141,7 @@ vi.mock("#lib/api/generated/services.generated.remote.js", async () => {
                 savedSecretStopsAt: capabilities.savedSecretStopsAt,
                 savedSecretMakesNoCredential: capabilities.savedSecretMakesNoCredential,
                 adoptsSecret: capabilities.adoptsSecret,
+                noProfileCame: capabilities.noProfileCame,
               }
             : undefined,
         { loading: () => loads.capabilities === "loading" || loads.capabilities === "reloading" }
@@ -149,9 +154,16 @@ vi.mock("#lib/api/generated/services.generated.remote.js", async () => {
 vi.mock("#lib/api/generated/careLinkConnects.generated.remote.js", async () => {
   const { remoteCommand } = await import("#lib/test-stubs/remote-resource.js");
   return {
-    start: remoteCommand(() => Promise.resolve({})),
-    complete: remoteCommand(() => Promise.resolve({})),
-    desktopToken: remoteCommand(() => Promise.resolve({})),
+    start: remoteCommand(() => Promise.resolve({ authorizeUrl: "about:blank", state: "s" })),
+    complete: remoteCommand(() =>
+      Promise.resolve({ success: false, confirmationRequired: true, username: "new-account" })
+    ),
+    confirm: remoteCommand(() =>
+      Promise.resolve({ connected: true, username: "new-account", country: "US" })
+    ),
+    desktopToken: remoteCommand(() =>
+      Promise.resolve({ linkCode: "nocturne-connect://link", expiresInSeconds: 600 })
+    ),
   };
 });
 
@@ -202,6 +214,7 @@ describe("ConnectorSetup", () => {
     capabilities.supportsHistoricalSync = true;
     capabilities.savedSecretStopsAt = undefined;
     capabilities.savedSecretMakesNoCredential = false;
+    capabilities.noProfileCame = false;
     stored.lockedKeys = [];
     stored.configuration = { url: "https://old.example" };
     stored.address = false;
@@ -530,20 +543,85 @@ describe("ConnectorSetup", () => {
       expect(page.getByTestId("locked-url").elements()).toHaveLength(0);
     });
 
-    it("is told CareLink sign-in needs the site's settings, and a settings holder gets the sign-in", async () => {
-      grant.scopes = CARETAKER;
-      const caretaker = await render(ConnectorSetup, {
-        props: { connectorId: "carelink", primaryAction: "save-only" },
-      });
-      await expect.element(page.getByTestId("carelink-read-only")).toBeVisible();
-      caretaker.unmount();
-
-      grant.scopes = ["tenant.settings"];
+    it.each([
+      ["a Caretaker", CARETAKER],
+      ["a settings holder", ["tenant.settings"]],
+    ])("gets the CareLink sign-in as %s", async (_, scopes) => {
+      grant.scopes = scopes;
       await render(ConnectorSetup, {
         props: { connectorId: "carelink", primaryAction: "save-only" },
       });
-      await expect.element(page.getByRole("textbox").first()).toBeVisible();
-      expect(page.getByTestId("carelink-read-only").elements()).toHaveLength(0);
+
+      await expect.element(page.getByRole("button", { name: "Connect CareLink" })).toBeVisible();
+      await expect.element(page.getByRole("button", { name: "Generate link code" })).toBeVisible();
+    });
+
+    it("gets no CareLink sign-in without the right to set up data sources", async () => {
+      grant.scopes = VIEWER;
+      await render(ConnectorSetup, {
+        props: { connectorId: "carelink", primaryAction: "save-only" },
+      });
+
+      await expect.element(page.getByTestId("connector-read-only")).toBeVisible();
+      expect(page.getByRole("button", { name: "Connect CareLink" }).elements()).toHaveLength(0);
+    });
+
+    it("takes the account the desktop app signed in, and keeps an edit of another field", async () => {
+      grant.scopes = CARETAKER;
+      stored.configuration = { url: "https://a.example", server: "EU", username: "old-account" };
+      await render(ConnectorSetup, {
+        props: { connectorId: "carelink", primaryAction: "save-only" },
+      });
+      await page.getByRole("button", { name: "Generate link code" }).click();
+      await expect.element(page.getByText("nocturne-connect://link")).toBeVisible();
+      await page.getByRole("textbox").first().fill("https://b.example");
+
+      stored.configuration = { url: "https://a.example", server: "US", username: "new-account" };
+      window.dispatchEvent(new Event("focus"));
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      await page.getByRole("button", { name: "Save" }).click();
+      await expect.poll(() => calls.saved).toBe(1);
+
+      expect(calls.request).toMatchObject({
+        url: "https://b.example",
+        server: "US",
+        username: "new-account",
+      });
+    });
+
+    it("saves the confirmed CareLink account over the one the form held", async ({
+      onTestFinished,
+    }) => {
+      const open = vi.spyOn(window, "open").mockReturnValue(null);
+      onTestFinished(() => open.mockRestore());
+      grant.scopes = CARETAKER;
+      stored.configuration = {
+        url: "https://a.example",
+        server: "EU",
+        username: "old-account",
+        countryCode: "gb",
+      };
+      await render(ConnectorSetup, {
+        props: { connectorId: "carelink", primaryAction: "save-only" },
+      });
+
+      await page.getByRole("button", { name: "US", exact: true }).click();
+      await page.getByRole("button", { name: "Connect CareLink" }).click();
+      await page.getByLabelText("Paste the copied link (or just the code)").fill("abc123");
+      await page.getByRole("button", { name: "Finish connecting" }).click();
+      await page.getByRole("button", { name: "Yes, use this account" }).click();
+      await expect.element(page.getByText("CareLink connected.")).toBeVisible();
+
+      await page.getByRole("textbox").first().fill("https://b.example");
+      await page.getByRole("button", { name: "Save" }).click();
+      await expect.poll(() => calls.saved).toBe(1);
+
+      expect(calls.request).toEqual({
+        url: "https://b.example",
+        server: "US",
+        username: "new-account",
+        countryCode: "us",
+      });
     });
   });
 
@@ -764,5 +842,96 @@ describe("ConnectorSetup", () => {
 
     await expect.element(page.getByRole("textbox").first()).toBeVisible();
     expect(page.getByTestId("sign-in-gate").elements()).toHaveLength(0);
+  });
+
+  it("says that no profile came, and links a person who may change therapy to Profiles", async () => {
+    capabilities.noProfileCame = true;
+    grant.scopes = ["tenant.settings", "therapy.readwrite"];
+    await render(ConnectorSetup, { props: { connectorId: "nightscout" } });
+
+    const note = page.getByTestId("connector-no-profile");
+    await expect.element(note).toMatchTextContent("No profile came from Nightscout");
+    await expect
+      .element(note.getByRole("link", { name: "Profiles" }))
+      .toHaveAttribute("href", expect.stringMatching(/\/settings\/profile$/));
+  });
+
+  it("says only that no profile came to a person who may not change therapy", async () => {
+    capabilities.noProfileCame = true;
+    grant.scopes = ["tenant.settings", "therapy.read"];
+    await render(ConnectorSetup, { props: { connectorId: "nightscout" } });
+
+    const note = page.getByTestId("connector-no-profile");
+    await expect.element(note).toBeVisible();
+    expect(note.element().textContent?.trim()).toBe("No profile came from Nightscout");
+    expect(note.getByRole("link").elements()).toHaveLength(0);
+  });
+
+  it("says nothing about profiles when the API does not", async () => {
+    await render(ConnectorSetup, { props: { connectorId: "nightscout" } });
+
+    await expect.element(page.getByRole("textbox").first()).toBeVisible();
+    expect(page.getByTestId("connector-no-profile").elements()).toHaveLength(0);
+  });
+
+  it("says on the Tidepool page that glucose alerts need a sensor", async () => {
+    await render(ConnectorSetup, { props: { connectorId: "tidepool" } });
+
+    await expect
+      .element(page.getByTestId("tidepool-finger-sticks"))
+      .toMatchTextContent(/Glucose alerts and time in range use only sensor readings/);
+  });
+
+  it("says nothing about finger sticks on another page", async () => {
+    await render(ConnectorSetup, { props: { connectorId: "nightscout" } });
+
+    await expect.element(page.getByRole("textbox").first()).toBeVisible();
+    expect(page.getByTestId("tidepool-finger-sticks").elements()).toHaveLength(0);
+  });
+
+  describe("the end of mylife Cloud", () => {
+    const setup = (props: { connectorId: string; historyCardId?: string | null }) =>
+      render(ConnectorSetup, { props: { primaryAction: "save-only", ...props } });
+
+    it("is on the mylife page, with the link to the missing history and the way on", async () => {
+      await setup({ connectorId: "mylife", historyCardId: "history" });
+
+      const notice = page.getByTestId("mylife-ending");
+      await expect.element(notice).toMatchTextContent(/December 31, 2026/);
+      await expect.element(notice).toMatchTextContent(/use the Glooko connector/);
+      await expect.element(notice).toMatchTextContent(/about 2 hours late/);
+      await expect
+        .element(notice)
+        .toMatchTextContent(/in the reservoir, or the level of the pump battery/);
+      await expect.element(notice).toMatchTextContent(/Include CGM backfill/);
+      await expect
+        .element(notice.getByRole("link", { name: "Fill in missing history" }))
+        .toHaveAttribute("href", "#history");
+    });
+
+    it("says during setup where the history is after the person connects", async () => {
+      await setup({ connectorId: "mylife" });
+
+      const notice = page.getByTestId("mylife-ending");
+      await expect.element(notice).toMatchTextContent(/After you connect, open mylife/);
+      expect(notice.getByRole("link").elements()).toHaveLength(0);
+      await expect.element(page.getByRole("textbox").first()).toBeVisible();
+    });
+
+    it("sends a reader who does not get the card to an owner", async () => {
+      await setup({ connectorId: "mylife", historyCardId: null });
+
+      const notice = page.getByTestId("mylife-ending");
+      await expect.element(notice).toMatchTextContent(/Ask an owner of this site/);
+      await expect.element(notice).not.toMatchTextContent(/After you connect/);
+      expect(notice.getByRole("link").elements()).toHaveLength(0);
+    });
+
+    it("is on no other connector", async () => {
+      await setup({ connectorId: "nightscout", historyCardId: "history" });
+
+      await expect.element(page.getByRole("textbox").first()).toBeVisible();
+      expect(page.getByTestId("mylife-ending").elements()).toHaveLength(0);
+    });
   });
 });
