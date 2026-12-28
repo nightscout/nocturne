@@ -300,9 +300,8 @@ public class PatientRecordController : ControllerBase
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     public async Task<ActionResult> DeleteDevice(Guid id, CancellationToken cancellationToken = default)
     {
-        if (await _deviceRepo.GetByIdAsync(id, cancellationToken) is { } device)
-            await _deviceHistory.ForgetAsync(device, cancellationToken);
         await _deviceRepo.DeleteAsync(id, WriteOrigin.Live, cancellationToken);
+        await _deviceHistory.ExplainWrittenAsync([id], cancellationToken);
         return NoContent();
     }
 

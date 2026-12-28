@@ -206,7 +206,7 @@ public sealed class PatientDeviceHistoryTests : IDisposable
     /// <summary>What was inferred after the other writer had finished would otherwise stay for a device that no longer explains it.</summary>
     [Theory]
     [MemberData(nameof(Ends))]
-    public async Task ADeviceThatAnotherWriterFinishedMeanwhile_IsListedAgain_AndADeletedOneForgotten(bool deleted, string end)
+    public async Task ADeviceThatAnotherWriterFinishedMeanwhile_IsListedAgain(bool deleted, string end)
     {
         var device = await AddAsync();
         using var canceled = new CancellationTokenSource();
@@ -225,7 +225,11 @@ public sealed class PatientDeviceHistoryTests : IDisposable
             await _devices.UpdateAsync(read.Id, read, WriteOrigin.Live);
             await _devices.MarkExplainedAsync((await _devices.GetUnexplainedAsync()).Single());
             if (deleted)
+            {
                 await _devices.DeleteAsync(read.Id, WriteOrigin.Live);
+                await _devices.MarkExplainedAsync((await _devices.GetUnexplainedAsync()).Single());
+            }
+
             if (end == "canceled")
             {
                 await canceled.CancelAsync();
@@ -241,8 +245,14 @@ public sealed class PatientDeviceHistoryTests : IDisposable
         else
             await explain();
 
-        (await LeftAsync()).Should().Equal(deleted ? [] : [device.Id]);
+        (await LeftAsync()).Should().Equal(device.Id);
+
+        _clock.Advance(IPatientDeviceRepository.ExplainDelay);
+        Matches(_ => Task.FromResult<int?>(0));
+        work.Invocations.Clear();
+        (await _history.ExplainOverdueAsync(CancellationToken.None)).Should().BeNull();
         work.Verify(i => i.ForgetDeviceAsync(It.IsAny<PatientDevice>(), It.IsAny<CancellationToken>()), deleted ? Times.Once : Times.Never);
+        work.Verify(i => i.InferHistoryAsync(It.IsAny<PatientDevice>(), It.IsAny<CancellationToken>()), deleted ? Times.Never : Times.Once);
     }
 
     /// <summary>The job starts on it at that time, and two runs side by side would each make the other's do over.</summary>
@@ -282,6 +292,37 @@ public sealed class PatientDeviceHistoryTests : IDisposable
 
         GoneThrough().Should().ContainSingle();
         (await LeftAsync()).Should().ContainSingle();
+    }
+
+    /// <summary>The writer takes the sessions back at once, and the job once more, for a pass that read the device before the delete.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ADeletedDevice_LosesItsSessionsAtOnce_AndIsGivenNoRecords(bool writerFails)
+    {
+        var device = await AddAsync();
+        await WriteAsync();
+        _reattribution.Invocations.Clear();
+        await _devices.DeleteAsync(device.Id, WriteOrigin.Live);
+        var forgotten = 0;
+        var work = new Mock<ISensorSessionInferenceService>(MockBehavior.Strict);
+        work.Setup(i => i.ForgetDeviceAsync(It.Is<PatientDevice>(d => d.Id == device.Id), It.IsAny<CancellationToken>()))
+            .Returns(() => ++forgotten == 1 && writerFails ? Task.FromException(new InvalidOperationException("down")) : Task.CompletedTask);
+        _inference
+            .Setup(i => i.RunAsync(
+                It.IsAny<TenantContext>(), It.IsAny<Func<ISensorSessionInferenceService, CancellationToken, Task>>(),
+                It.IsAny<CancellationToken>()))
+            .Returns((TenantContext _, Func<ISensorSessionInferenceService, CancellationToken, Task> run, CancellationToken ct) => run(work.Object, ct));
+
+        await _history.ExplainWrittenAsync([device.Id], CancellationToken.None);
+        forgotten.Should().Be(1);
+        (await LeftAsync()).Should().Equal(device.Id);
+
+        _clock.Advance(IPatientDeviceRepository.ExplainDelay);
+        (await _history.ExplainOverdueAsync(CancellationToken.None)).Should().BeNull();
+        forgotten.Should().Be(2);
+        (await LeftAsync()).Should().BeEmpty();
+        GoneThrough().Should().BeEmpty();
     }
 
     [Fact]
