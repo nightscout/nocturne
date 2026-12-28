@@ -1,5 +1,6 @@
 using FluentAssertions;
 using Nocturne.Core.Clinical.Statistics;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Xunit;
 
@@ -118,5 +119,24 @@ public class SiteChangeImpactTests
             (-60, null, null), (0, null, SensorRangeSide.Above), (30, SensorRangeSide.Below, SensorRangeSide.Below));
         result.Summary.BeforeOutsideSensorRange.Should().BeNull();
         result.Summary.AfterOutsideSensorRange.Should().Be(new Nocturne.Core.Models.SensorRangeShare(25, 50));
+    }
+
+    private static SiteChangeImpactAnalysis ManyWindows(int readingCount, int changeCount)
+    {
+        var start = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        var readings = Enumerable.Repeat(new SensorGlucose { Timestamp = start.AddHours(100), Mgdl = 120 }, readingCount);
+        var events = Enumerable.Range(0, changeCount)
+            .Select(i => new DeviceEvent { Timestamp = start.AddHours(3 * i), EventType = DeviceEventType.SiteChange });
+        return new StatisticsService(TimeProvider.System).CalculateSiteChangeImpact(readings, events, 168, 168, 30);
+    }
+
+    [Fact]
+    public void TheWindowsOfAllChanges_HoldTheirMostReadings_AndNoMore()
+    {
+        const int changes = 50;
+        const int readings = StatisticsService.MaxSiteChangeReadings / changes;
+
+        ManyWindows(readings, changes).DataPoints.Sum(p => p.Count).Should().Be(StatisticsService.MaxSiteChangeReadings);
+        FluentActions.Invoking(() => ManyWindows(readings + 1, changes)).Should().Throw<InputRefusedException>();
     }
 }

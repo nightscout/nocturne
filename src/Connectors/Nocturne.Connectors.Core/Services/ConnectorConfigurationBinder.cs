@@ -79,6 +79,10 @@ public static class ConnectorConfigurationBinder
             .ToList();
     }
 
+    /// <summary>
+    ///     Binds <paramref name="secrets"/>. An address (<see cref="DelegatedConfigurationGuard.ChoosesDestination"/>)
+    ///     comes from the configuration alone, so a secret under its key is not bound.
+    /// </summary>
     public static void ApplySecretsToConfig<TConfig>(
         Dictionary<string, string> secrets, TConfig config)
         where TConfig : class
@@ -86,7 +90,8 @@ public static class ConnectorConfigurationBinder
         var properties = config.GetType()
             .GetProperties(BindingFlags.Public | BindingFlags.Instance);
 
-        foreach (var property in properties.Where(p => p.CanWrite && p.PropertyType == typeof(string)))
+        foreach (var property in properties.Where(p => p.CanWrite && p.PropertyType == typeof(string)
+                     && !DelegatedConfigurationGuard.ChoosesDestination(p)))
         {
             var camelName = GetBoundKeyName(property);
             if (secrets.TryGetValue(camelName, out var value))

@@ -319,7 +319,16 @@ public static class SessionCookieExtensions
         response.Cookies.Delete(options.Cookie.AccessTokenName, cookieOptions);
         response.Cookies.Delete(options.Cookie.RefreshTokenName, cookieOptions);
         response.Cookies.Delete(IsAuthenticatedCookieName, cookieOptions);
+        response.DeletePlatformAccessCookie(options);
     }
+
+    /// <summary>Delete the platform-access grant, with the domain and path <c>PlatformAccessController</c> writes it with.</summary>
+    public static void DeletePlatformAccessCookie(this HttpResponse response, OidcOptions options) =>
+        response.Cookies.Delete(options.Cookie.PlatformAccessName, new CookieOptions
+        {
+            Path = options.Cookie.Path,
+            Domain = options.Cookie.Domain,
+        });
 
     /// <summary>
     /// Expire the host-only variants of the session cookies, i.e. the same names written without a

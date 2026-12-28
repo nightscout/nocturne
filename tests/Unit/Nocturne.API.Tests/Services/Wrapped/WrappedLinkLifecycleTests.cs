@@ -480,6 +480,7 @@ public sealed class WrappedLinkLifecycleTests : IDisposable
 
         result.Result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeOfType<WrappedPublicLink>()
             .Which.Story.Should().NotBeNull();
+        typeof(WrappedPublicLink).GetProperties().Select(p => p.Name).Should().NotContain("ExpiresAt");
         controller.Response.Headers.CacheControl.ToString().Should().Be("private, no-store");
         controller.Response.Headers["X-Robots-Tag"].ToString().Should().Be(WrappedPublicController.RobotsTag);
     }

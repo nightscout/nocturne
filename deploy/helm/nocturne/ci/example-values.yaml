@@ -6,6 +6,9 @@ baseDomain: nocturne.example.com
 instanceKey:
   existingSecret: nocturne-instance-key
 
+dataProtectionKey:
+  existingSecret: nocturne-data-protection-key
+
 externalDatabase:
   host: postgres.databases.svc.cluster.local
   port: 5432

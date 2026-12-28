@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Nocturne.API.Controllers.V4.Identity;
 using Nocturne.API.Extensions;
@@ -333,6 +334,40 @@ public class MemberPausePostgresTests(MemberPausePostgresTests.Database database
         sessions.TryGet(s.Tenant, open, out _).Should().BeFalse("a cached refusal does not outlast the resume");
         (await Grants(s.Tenant).IsMadeByPausedMemberAsync(open, Ct)).Should().BeFalse();
         (await Grants(s.Tenant).ActivateGuestAsync(theirs, UtcNow, presentation, Ct)).Should().NotBeNull("the pause spent no code");
+    }
+
+    /// <summary>
+    /// A link shows only what its maker may give now, and a paused maker may give nothing. The guest must still be told
+    /// apart from one whose maker is gone, who loses the cookie.
+    /// </summary>
+    [Fact]
+    public async Task An_open_guest_link_of_a_paused_maker_reads_paused_and_one_of_a_removed_maker_reads_gone()
+    {
+        var s = await SeedAsync("reading");
+        var (redeemed, unused) = ("ABCDEFG", "HJKMNPQ");
+        var open = await GuestLinkAsync(s, s.Sam, CredentialHash.GuestCode(redeemed));
+        await GuestLinkAsync(s, s.Sam, CredentialHash.GuestCode(unused));
+        var sessions = new GuestSessionCacheService(new MemoryCache(new MemoryCacheOptions()));
+        var links = new GuestLinkService(
+            Contexts(s.Tenant), Grants(s.Tenant), Members(s.Tenant), sessions,
+            new GrantRevocationService(sessions, new MemoryCache(new MemoryCacheOptions())), _clock, NullLogger<GuestLinkService>.Instance);
+        (await links.ActivateAsync(redeemed, null, null, Ct)).Success.Should().BeTrue();
+        (await links.ReadSessionAsync(open, Ct)).Session!.LimitTo24Hours.Should().BeTrue("the maker sees no more themselves");
+
+        await PauseAsync(s);
+
+        (await links.ReadSessionAsync(open, Ct)).Should().Be(new GuestSessionReading(null, Paused: true));
+        (await links.ActivateAsync(unused, null, null, Ct)).Error.Should().Be("This guest link does not work now. Try again later.");
+
+        await SetAsync(s, paused: false);
+
+        (await links.ReadSessionAsync(open, Ct)).Session.Should().NotBeNull();
+        (await links.ActivateAsync(unused, null, null, Ct)).Success.Should().BeTrue("the pause spent no code");
+
+        await using (var admin = await NpgsqlTestCommands.OpenAsync(database.MigratorConnectionString))
+            await admin.ExecuteAsync($"DELETE FROM tenant_members WHERE subject_id = '{s.Sam}'");
+
+        (await links.ReadSessionAsync(open, Ct)).Should().Be(new GuestSessionReading(null, Paused: false));
     }
 
     [Fact]

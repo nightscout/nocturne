@@ -13,10 +13,19 @@ import type {
   MarkDeliveredRequest,
   MarkFailedRequest,
   PendingLinkResponse,
-  ActiveExcursionResponse,
-  V4SummaryResponse,
+  ChatActiveAlert,
+  V4GlucoseReading,
 } from "@nocturne/api-client";
 import type { ReaderClock, ReaderDisplay } from "./lib/reader-display.js";
+
+/** The chat account an event came from, checked against the one on the link. */
+export interface ChatAccount {
+  platform: string;
+  platformUserId: string;
+}
+
+/** What a link's member reads. `permitted` is false when that member may not read it. */
+export type LinkedMemberRead<T> = { permitted: true; data: T } | { permitted: false };
 
 /**
  * Minimal interface matching the NSwag-generated ApiClient shape, whose date-times are ISO 8601
@@ -24,17 +33,24 @@ import type { ReaderClock, ReaderDisplay } from "./lib/reader-display.js";
  * `locals.apiClient` which satisfies this interface.
  */
 export interface BotApiClient {
-  summary: {
-    /** Its `current` is the reading that alerts and Nocturne's own screens show as the glucose now. */
-    getSummary(
-      hours?: number,
-      includePredictions?: boolean,
+  sensorGlucose: {
+    /**
+     * The reading that alerts and Nocturne's own screens show as the glucose now, as the member
+     * behind the chat link may read it, never as the bot. Call it on the link's tenant client.
+     */
+    getLatestAsLinkedMember(
+      linkId: string,
+      account: ChatAccount,
       signal?: AbortSignal
-    ): Promise<V4SummaryResponse>;
+    ): Promise<LinkedMemberRead<V4GlucoseReading | null>>;
   };
   alerts: {
-    /** Null when the response body is empty or its status is unmapped. */
-    getActiveAlerts(signal?: AbortSignal): Promise<ActiveExcursionResponse[] | null>;
+    /** The active alerts, read as {@link BotApiClient.sensorGlucose} reads the glucose. */
+    getActiveAsLinkedMember(
+      linkId: string,
+      account: ChatAccount,
+      signal?: AbortSignal
+    ): Promise<LinkedMemberRead<ChatActiveAlert[]>>;
     /**
      * Acknowledges as the member behind the chat link, never as the bot: the API decides on that
      * member's authority whether this stops the alert for everyone or mutes it for them alone. Call

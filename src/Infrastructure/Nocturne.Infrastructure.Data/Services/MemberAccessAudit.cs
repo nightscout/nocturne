@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Json;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Identity;
@@ -153,6 +154,19 @@ internal static class MemberAccessAudit
     public static void StagePause(NocturneDbContext db, Guid tenantId, Guid subjectId, bool paused) =>
         Add(db, paused ? AuthAuditEventType.MemberPaused : AuthAuditEventType.MemberResumed, tenantId, subjectId,
             new Dictionary<string, object?> { [AuthAuditKind.Key] = AuthAuditKind.Tenant }, source: null);
+
+    /// <summary>Whether <paramref name="details"/> of a <see cref="StageRemoved"/> row say that somebody else removed the member.</summary>
+    public static bool IsRemoval(string? details)
+    {
+        if (details is null)
+            return false;
+
+        using var document = JsonDocument.Parse(details);
+        return document.RootElement is { ValueKind: JsonValueKind.Object } root
+            && root.TryGetProperty(HowKey, out var how)
+            && how.ValueKind == JsonValueKind.String
+            && how.GetString() == RemovedHow[MembershipEndHow.Removed];
+    }
 
     /// <summary>Stages a row for each role slug in <paramref name="removed"/>, then each in <paramref name="added"/>.</summary>
     public static void StageRoles(

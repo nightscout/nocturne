@@ -319,7 +319,7 @@ public sealed class DirectMembership(
         await using var unit = await DbUnitOfWork.OpenForTenantAsync(contexts, tenantId, ct);
         var writers = new DirectMembershipWriters(
             unit, new TenantMembershipRepository(unit, linkRoute), new SubjectRepository(unit, linkRoute, time));
-        await unit.CommitAsync(async token =>
+        await unit.CommitJudgedByCommitAsync<object?>(async token =>
         {
             await TenantMembershipRepository.LockOwnerChangeAsync(unit, tenantId, subjectId, token);
             await unit.LockMembershipAsync(tenantId, subjectId, token);
@@ -330,7 +330,8 @@ public sealed class DirectMembership(
             await change(writers, now, token);
             await unit.Context.SaveChangesAsync(token);
             await TeamReasonWrites.SyncOwnerChangeAsync(unit, grantRevocation, tenantId, subjectId, now, token);
-        }, ct);
+            return null;
+        }, standsWithoutCheck: _ => false, ct);
 
         await teamStaff.RecountOwnerChangeAsync(tenantId, subjectId);
     }

@@ -67,6 +67,7 @@ public class GuestSessionHandlerTests
         services.AddDataServices();
         services.AddSingleton<TimeProvider>(_time);
         services.AddSingleton(AccountLinkRoutes.Off);
+        services.AddSingleton(new LinkMaker().Members);
         services.AddScoped<IGuestLinkService, GuestLinkService>();
         services.AddScoped<GrantRevocationService>();
         var provider = services.BuildServiceProvider();
@@ -275,7 +276,7 @@ public class GuestSessionHandlerTests
         await using (var ctx = new NocturneDbContext(_dbOptions) { TenantId = _tenantId })
         {
             var service = new GuestLinkService(
-                ctx.AsFactory(), new OAuthGrantRepository(ctx.AsFactory()), _sessionCache, new GrantRevocationService(_sessionCache, new MemoryCache(new MemoryCacheOptions())), _time, NullLogger<GuestLinkService>.Instance);
+                ctx.AsFactory(), new OAuthGrantRepository(ctx.AsFactory()), new LinkMaker().Members, _sessionCache, new GrantRevocationService(_sessionCache, new MemoryCache(new MemoryCacheOptions())), _time, NullLogger<GuestLinkService>.Instance);
             (await service.RevokeAsync(grantId, _dataOwnerId)).Should().BeTrue();
         }
 
@@ -300,7 +301,7 @@ public class GuestSessionHandlerTests
     }
 
     private GuestLinkService Links(NocturneDbContext ctx) => new(
-        ctx.AsFactory(), new OAuthGrantRepository(ctx.AsFactory()), _sessionCache,
+        ctx.AsFactory(), new OAuthGrantRepository(ctx.AsFactory()), new LinkMaker().Members, _sessionCache,
         new GrantRevocationService(_sessionCache, new MemoryCache(new MemoryCacheOptions())), _time, NullLogger<GuestLinkService>.Instance);
 
     [Fact]
@@ -384,7 +385,7 @@ public class GuestSessionHandlerTests
     {
         await using var ctx = new NocturneDbContext(_dbOptions) { TenantId = tenantId };
         var service = new GuestLinkService(
-            ctx.AsFactory(), new OAuthGrantRepository(ctx.AsFactory()), _sessionCache, new GrantRevocationService(_sessionCache, new MemoryCache(new MemoryCacheOptions())), _time, NullLogger<GuestLinkService>.Instance);
+            ctx.AsFactory(), new OAuthGrantRepository(ctx.AsFactory()), new LinkMaker().Members, _sessionCache, new GrantRevocationService(_sessionCache, new MemoryCache(new MemoryCacheOptions())), _time, NullLogger<GuestLinkService>.Instance);
 
         var created = await service.CreateGuestLinkAsync(
             _dataOwnerId, new CredentialMaker(_dataOwnerId, null, ReadAsMember: false), "Caregiver", "https://acme.example.test",

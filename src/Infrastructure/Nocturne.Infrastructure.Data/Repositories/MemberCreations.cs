@@ -22,7 +22,8 @@ namespace Nocturne.Infrastructure.Data.Repositories;
 /// <remarks>
 /// It caps the guest links and device credentials the member made
 /// (<see cref="OAuthGrantRepository.CapGrantsCreatedByAsync"/>, one audit row each) and the alert
-/// channels they added (<see cref="Core.Models.AlertRuleChannelSnapshot.StopsAt"/>), and the end their
+/// channels they added (<see cref="Core.Models.AlertRuleChannelSnapshot.StopsAt"/>), those of the relay fallback
+/// (<see cref="RelayFallbackChannel.StopsAt"/>), and the end their
 /// live Nightscout imports stamp on the tokens they have still to adopt
 /// (<see cref="Entities.MigrationRunEntity.StarterAccessEndsAt"/>), the alert invites they made that are
 /// still unredeemed (their expiry), and the public year-in-review links they
@@ -48,6 +49,7 @@ public static class MemberCreations
     {
         var lowered = await new OAuthGrantRepository(unit).CapGrantsCreatedByAsync(subjectId, end, now, ct);
         await CapAlertChannelsAsync(unit.Context, subjectId, end, ct);
+        await TenantAlertSettingsRepository.CapFallbackChannelsAsync(unit.Context, subjectId, end, ct);
         await CapImportsAsync(unit.Context, subjectId, end, ct);
         await new AlertInviteRepository(unit).CapLiveMadeByAsync(subjectId, end, ct);
         var routes = await CapWrappedLinksAsync(unit.Context, subjectId, end, now, ct);
