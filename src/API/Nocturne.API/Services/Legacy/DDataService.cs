@@ -2,7 +2,9 @@ using Nocturne.API.Services.Realtime;
 using System.Globalization;
 using System.Reflection;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Nocturne.API.Helpers;
+using Nocturne.API.Authorization;
 using Nocturne.Core.Clinical.Schedules;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Entries;
@@ -37,6 +39,10 @@ public class DDataService : IDDataService
     private const int FrameEntriesLimit = 2 * 2 * 24 * 60;
     private static readonly long FrameTreatmentsWindowMills = (long)CurrentTreatments.Window.TotalMilliseconds;
     private const long LiveFrameWindowMills = 5L * 60 * 1000;
+
+    /// <summary>Copies a stored infinity as it is; the serializer throws on one otherwise.</summary>
+    private static readonly JsonSerializerOptions CloneJson =
+        new() { NumberHandling = JsonNumberHandling.AllowNamedFloatingPointLiterals };
 
     private readonly IEntryService _entries;
     private readonly ITreatmentService _treatments;
@@ -462,7 +468,7 @@ public class DDataService : IDDataService
         where T : class
     {
         // Deep clone the data
-        var obj = JsonSerializer.Deserialize<T>(JsonSerializer.Serialize(data));
+        var obj = JsonSerializer.Deserialize<T>(JsonSerializer.Serialize(data, CloneJson), CloneJson);
 
         if (obj == null)
             return data;
@@ -655,7 +661,7 @@ public class DDataService : IDDataService
     /// </summary>
     private static List<T> DeepClone<T>(List<T> source)
     {
-        var clone = JsonSerializer.Deserialize<List<T>>(JsonSerializer.Serialize(source)) ?? [];
+        var clone = JsonSerializer.Deserialize<List<T>>(JsonSerializer.Serialize(source, CloneJson), CloneJson) ?? [];
         for (var i = 0; i < clone.Count; i++)
         {
             if (clone[i] is IProcessableDocument copy && source[i] is IProcessableDocument original)
@@ -903,6 +909,7 @@ public class DDataService : IDDataService
         try
         {
             var activities = await _activities.GetActivitiesAsync(
+                ActivityReadScopeGuard.EveryCategory,
                 find: null,
                 count: 1000,
                 skip: 0,
@@ -924,6 +931,6 @@ public class DDataService : IDDataService
     public DData Clone(DData ddata)
     {
         // Create a deep clone using JSON serialization
-        return JsonSerializer.Deserialize<DData>(JsonSerializer.Serialize(ddata)) ?? new DData();
+        return JsonSerializer.Deserialize<DData>(JsonSerializer.Serialize(ddata, CloneJson), CloneJson) ?? new DData();
     }
 }

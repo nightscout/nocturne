@@ -126,6 +126,9 @@ opens. Name your first site and create the owner account, with a passkey or a
 sign-in provider. If you use a passkey, register a second device as soon as you can,
 because there is no password to fall back on.
 
+Do this as soon as Nocturne runs. The first person who opens the address of a new
+server can create the owner account.
+
 ## Next steps
 
 - [Connect your apps and devices](/docs/connecting-apps).

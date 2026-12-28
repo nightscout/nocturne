@@ -13,7 +13,7 @@ public class CreateSystemEventRequestValidator : AbstractValidator<CreateSystemE
 {
     public CreateSystemEventRequestValidator()
     {
-        RuleFor(x => x.Mills).Representable();
+        RuleFor(x => x.Mills).WithinCalendar();
         RuleFor(x => x.Code).MaximumLength(ColumnLengths.SystemEvent.Code);
         RuleFor(x => x.Description).MaximumLength(ColumnLengths.SystemEvent.Description);
         RuleFor(x => x.Source).MaximumLength(ColumnLengths.SystemEvent.Source);

@@ -16,6 +16,15 @@ public static class LegacySocketUpdate
     };
 
     /// <summary>
+    /// The most segments a path may have: the depth the JSON serializer reads and writes, so a deeper
+    /// document could not be stored. MongoDB stops at 100.
+    /// </summary>
+    public const int MaxSegments = 64;
+
+    /// <summary>The most fields one update may name. A client sends a whole record, which has fewer than 100.</summary>
+    public const int MaxFields = 1_000;
+
+    /// <summary>
     /// Whether no part of <paramref name="path"/> is empty. MongoDB refuses one that has an empty part whether
     /// or not the update matches a document; every other refusal is of a document it matched.
     /// </summary>
@@ -25,10 +34,14 @@ public static class LegacySocketUpdate
     /// Sets each field of <paramref name="fields"/> on <paramref name="document"/>. False, with the
     /// document unchanged, when a path runs through a value that is not an object, changes the
     /// <c>_id</c>, starts with an operator (<c>$set</c>) or names a position in an array (<c>$</c>, <c>$[]</c>), all of
-    /// which MongoDB refuses.
+    /// which MongoDB refuses, or has over <see cref="MaxSegments"/> segments, or when there are over
+    /// <see cref="MaxFields"/> fields.
     /// </summary>
     public static bool Set(JsonObject document, JsonObject fields)
     {
+        if (fields.Count > MaxFields || fields.Any(field => field.Key.AsSpan().Count('.') >= MaxSegments))
+            return false;
+
         var updated = (JsonObject)document.DeepClone();
         foreach (var (path, value) in fields)
         {
@@ -48,12 +61,13 @@ public static class LegacySocketUpdate
     /// <summary>
     /// Removes each field <paramref name="paths"/> names that is not a server field; a missing one is
     /// passed over. False, with the document unchanged, when a path names the <c>_id</c> or a position
-    /// in an array (<c>$</c>, <c>$[]</c>), which MongoDB refuses to remove.
+    /// in an array (<c>$</c>, <c>$[]</c>), which MongoDB refuses to remove, or when there are over
+    /// <see cref="MaxFields"/> paths.
     /// </summary>
     public static bool Unset(JsonObject document, IEnumerable<string> paths)
     {
         var removed = paths.Where(path => !ServerFields.Contains(path)).ToList();
-        if (removed.Any(path => NamesId(path) || NamesPosition(path)))
+        if (removed.Count > MaxFields || removed.Any(path => NamesId(path) || NamesPosition(path)))
             return false;
 
         foreach (var path in removed)
@@ -121,10 +135,9 @@ public static class LegacySocketUpdate
     private static void Replace(JsonObject document, JsonObject updated)
     {
         document.Clear();
-        foreach (var (key, value) in updated.ToList())
-        {
-            updated.Remove(key);
-            document[key] = value;
-        }
+        var fields = updated.ToList();
+        updated.Clear();
+        foreach (var (key, value) in fields)
+            document.Add(key, value);
     }
 }

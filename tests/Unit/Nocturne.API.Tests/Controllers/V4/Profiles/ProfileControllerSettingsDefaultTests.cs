@@ -29,6 +29,7 @@ public class ProfileControllerSettingsDefaultTests
     public ProfileControllerSettingsDefaultTests()
     {
         var repo = new Mock<ITherapySettingsRepository>();
+        repo.Setup(r => r.GetStoreIndexAsync(It.IsAny<CancellationToken>())).ReturnsAsync([]);
         repo.Setup(r => r.GetByIdAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((Guid id, CancellationToken _) => Clone(_rows.FirstOrDefault(r => r.Id == id)));
         repo.Setup(r => r.CreateAsync(It.IsAny<TherapySettings>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))

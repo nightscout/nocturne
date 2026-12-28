@@ -55,6 +55,28 @@ function createSlashEvent(text: string, platform: string) {
   return { event, postEphemeral };
 }
 
+it("names a site in a way that mentions nobody", async () => {
+  const names = [
+    { ...HOME, displayName: "@everyone" },
+    { ...WORK, displayName: "<@&1> <!channel>" },
+  ];
+  const one = createContext([names[0]]);
+  const seen: string[] = [];
+  await runWithContext(one.context, () =>
+    requireLink(createSlashEvent("", "discord").event, async (link) => {
+      seen.push(link.displayName);
+    })
+  );
+  const both = createContext(names);
+  const { event, postEphemeral } = createSlashEvent("", "discord");
+  await runWithContext(both.context, () => requireLink(event, async () => {}));
+
+  expect(seen).toEqual(["@\u200Beveryone"]);
+  expect(postEphemeral.mock.calls[0][1]).toContain(
+    "(@\u200Beveryone), `work` (<\u200B@\u200B&1> <\u200B!channel>)"
+  );
+});
+
 async function runSlash(
   candidates: DirectoryCandidate[] | null,
   text: string,
