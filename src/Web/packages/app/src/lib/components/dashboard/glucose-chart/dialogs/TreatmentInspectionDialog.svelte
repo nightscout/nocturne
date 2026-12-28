@@ -166,17 +166,28 @@
     }
   });
 
+  /** Whether a calculation was made for the entry shown: one near its time can be for another dose. */
+  function isOfEntry(calculation: BolusCalculation, of: EntryRecord): boolean {
+    const { correlationId } = of.data;
+    if (correlationId && calculation.correlationId === correlationId) return true;
+    return (
+      of.kind === "bolus" &&
+      of.data.bolusCalculationId != null &&
+      calculation.id === of.data.bolusCalculationId
+    );
+  }
+
   // Fetch the bolus calculation behind the treatment on open
   $effect(() => {
     bolusCalc = null;
     if (!open || plainEntry) return;
     let cancelled = false;
     const { from, to } = inspectionSearchWindow(timestamp);
-    getBolusCalculations({ from, to, limit: 1, sort: "timestamp_desc" })
+    getBolusCalculations({ from, to, limit: entry ? 100 : 1, sort: "timestamp_desc" })
       .then((result) => {
-        if (!cancelled && result?.data?.length) {
-          bolusCalc = result.data[0];
-        }
+        if (cancelled) return;
+        const found = result?.data ?? [];
+        bolusCalc = (entry ? found.find((one) => isOfEntry(one, entry)) : found[0]) ?? null;
       })
       .catch(() => {
         /* Bolus calculation data is optional */

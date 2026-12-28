@@ -38,11 +38,31 @@ describe("TreatmentInspectionDialog for one entry", () => {
   it.each<[EntryRecord, RegExp]>([
     [{ kind: "bolus", data: { id: "b1", mills, insulin: 4 } }, /^\s*4\.00U\s*$/],
     [{ kind: "carbs", data: { id: "c1", mills, carbs: 45 } }, /^\s*45g carbs\s*$/],
-  ])("has the amount of a $kind entry, and its calculation", async (entry, heading) => {
+  ])("has the amount of a $kind entry", async (entry, heading) => {
     const dialog = await open(entry);
 
     await expect.element(dialog.getByRole("heading")).toMatchTextContent(heading);
-    await expect.element(dialog.getByText("Decision audit")).toBeVisible();
+  });
+
+  it.each<[string, EntryRecord]>([
+    ["a bolus that names it", { kind: "bolus", data: { insulin: 4, bolusCalculationId: "own" } }],
+    ["carbs of its group", { kind: "carbs", data: { carbs: 45, correlationId: "meal" } }],
+  ])("has the calculation of %s, not a later one near it", async (_, entry) => {
+    const other = { id: "other", correlationId: "other", insulinProgrammed: 5 };
+    const own = { id: "own", correlationId: "meal", insulinProgrammed: 4 };
+    calculations.mockReturnValue(remoteQuery(() => ({ data: [other, own] })));
+
+    const dialog = await open(entry);
+
+    await expect.element(dialog).toMatchTextContent(/Programmed\s*4\.00 U/);
+  });
+
+  it("has no calculation for a dose when the only one near it is not its own", async () => {
+    const dialog = await open({ kind: "bolus", data: { id: "b1", mills, insulin: 1.5 } });
+
+    await vi.waitFor(() => expect(calculations).toHaveBeenCalled());
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(dialog.getByText("Decision audit").elements()).toHaveLength(0);
   });
 
   it("has the whole text of a note and its source, and no calculation of a dose near it", async () => {

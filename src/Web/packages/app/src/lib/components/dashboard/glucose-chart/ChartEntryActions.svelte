@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import { lazyComponent } from "#lib/utils/lazy-component.svelte.js";
   import { getEntries } from "#lib/api/entries.remote.js";
   import { fresh } from "#lib/api/fresh-query.js";
@@ -17,13 +18,20 @@
     findNearby: (time: Date) => EntryRef[];
   }
 
+  interface EntriesAnswer {
+    entries: EntryRecord[];
+    read: EntriesRead;
+  }
+
   let { inspection, findNearby }: Props = $props();
+
+  const PENDING: EntriesAnswer = { entries: [], read: "pending" };
 
   const realtimeStore = getRealtimeStore();
   const canLog = $derived(canLogEvents());
 
   /** Set when a marker click found several entries; the dialog then lists only those. */
-  let markerPick = $state<{ time: Date; entries: EntryRecord[]; read: EntriesRead } | null>(null);
+  let markerPick = $state<(EntriesAnswer & { time: Date }) | null>(null);
 
   const pickingPoint = $derived(inspection.activeDialog === "picker");
   let actionsOpen = $derived(pickingPoint || markerPick != null);
@@ -40,22 +48,34 @@
   );
   // The store holds a day, and the chart shows more.
   const unheldRefs = $derived(pointRefs.filter((ref) => !held(ref)));
-  const unheld = $derived(unheldRefs.length > 0 ? getEntries({ refs: unheldRefs }) : null);
-  const entries = $derived(markerPick?.entries ?? inOrder(pointRefs, unheld?.current ?? []));
-  const entriesRead = $derived.by((): EntriesRead => {
-    if (markerPick) return markerPick.read;
-    if (!unheld || unheld.current) return "loaded";
-    return unheld.error ? "failed" : "pending";
+  const unheldKey = $derived(unheldRefs.map(({ kind, id }) => `${kind} ${id}`).join());
+  let pointRead = $state.raw(PENDING);
+
+  // Read on each opening, not from a query's `current`: that keeps an old answer, or an error, for
+  // as long as the browser keeps the query.
+  $effect(() => {
+    void [inspection.timestamp, unheldKey];
+    let replaced = false;
+    pointRead = PENDING;
+    void untrack(() => readEntries(unheldRefs)).then((read) => {
+      if (!replaced) pointRead = read;
+    });
+    return () => {
+      replaced = true;
+    };
   });
+
+  const entries = $derived(markerPick?.entries ?? inOrder(pointRefs, pointRead.entries));
+  const entriesRead = $derived(
+    markerPick?.read ?? (unheldRefs.length > 0 ? pointRead.read : "loaded")
+  );
 
   function inOrder(refs: EntryRef[], read: EntryRecord[]): EntryRecord[] {
     return refs.flatMap((ref) => held(ref) ?? read.find(({ data }) => data.id === ref.id) ?? []);
   }
 
   /** The records from the store, and from the server those it does not hold. */
-  async function readEntries(
-    refs: EntryRef[]
-  ): Promise<{ entries: EntryRecord[]; read: EntriesRead }> {
+  async function readEntries(refs: EntryRef[]): Promise<EntriesAnswer> {
     const missing = refs.filter((ref) => !held(ref));
     try {
       const older = missing.length > 0 ? await fresh(getEntries({ refs: missing })) : [];
@@ -77,6 +97,7 @@
   const timeOf = ({ data }: EntryRecord) => new Date(data.mills ?? 0);
 
   function closeActions() {
+    opened++;
     markerPick = null;
     // A dialog closing because an inspection view replaced it leaves that view open.
     if (inspection.activeDialog === "picker") inspection.close();
@@ -93,7 +114,7 @@
   /** Counts what the person opened, so that a late answer does not replace a newer dialog. */
   let opened = 0;
 
-  /** Whether nothing else was opened since the call. */
+  /** Whether the person opened and closed nothing since the call. */
   function startOpening(): () => boolean {
     const nth = ++opened;
     const inspected = inspection.timestamp;
@@ -110,9 +131,13 @@
     }
   }
 
+  /** The entry as it is stored now, with its group. */
+  const loadStored = (id: string) =>
+    loadEntryGroup(realtimeStore, realtimeStore.findEntryById(id) ?? { id });
+
   async function open(entry: EntryRecord) {
     const current = startOpening();
-    const group = await loadEntryGroup(realtimeStore, entry);
+    const group = await loadStored(entry.data.id ?? "");
     if (group && current()) show(group);
   }
 
@@ -139,7 +164,7 @@
    */
   export async function openRecord(id: string): Promise<void> {
     const current = startOpening();
-    const group = await loadEntryGroup(realtimeStore, realtimeStore.findEntryById(id) ?? { id });
+    const group = await loadStored(id);
     if (!group || !current()) return;
 
     const { entry } = group;
@@ -165,6 +190,7 @@
   editable={entries.every(({ kind }) => canWriteEntryKind(kind))}
   {canLog}
   onInspect={(type) => {
+    opened++;
     markerPick = null;
     inspection.selectDialog(type);
   }}

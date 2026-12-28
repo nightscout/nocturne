@@ -1,4 +1,10 @@
-import { deferredQuery, remoteQuery, remoteQueryError } from "#lib/test-stubs/remote-resource.js";
+import {
+  createQueryResource,
+  deferredQuery,
+  remoteQuery,
+  remoteQueryError,
+} from "#lib/test-stubs/remote-resource.js";
+import { flushSync } from "svelte";
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { page as pageState } from "$app/state";
@@ -25,9 +31,6 @@ const second: EntryRecord = {
 vi.mock("#lib/api/entries.remote.js", () => ({
   getEntryById: lookup,
   getEntries: readEntries,
-}));
-vi.mock("#lib/api/fresh-query.js", () => ({
-  fresh: async <T>(value: T) => value,
 }));
 
 import { setListRead } from "#lib/test-stubs/test-realtime-store.js";
@@ -206,6 +209,8 @@ describe("ChartEntryActions", () => {
     const held: EntryRecord = { kind: "carbs", data: { id: "c1", mills, carbs: 45 } };
     const failure = "Could not load all the entries near this time. Try again.";
 
+    let live!: RealtimeStore;
+
     async function mount(inspection?: PointInspection) {
       let openRecord!: (id: string) => Promise<void>;
       await render(Harness, {
@@ -214,6 +219,7 @@ describe("ChartEntryActions", () => {
           findNearby: () => [clicked, beside, held].map(refTo),
           onready: (open) => (openRecord = open),
           onstore: (store) => {
+            live = store;
             store.boluses = [];
             store.carbIntakes = [held.data];
           },
@@ -282,6 +288,27 @@ describe("ChartEntryActions", () => {
       expect(rows()).toEqual([]);
     });
 
+    it.each(["Cancel", "Glucose"])("opens nothing for a pick after %s", async (name) => {
+      const inspection = {
+        ...pickerAt(),
+        pickerOptions: [{ type: "glucose", label: "Glucose", preview: "" }],
+        selectDialog: vi.fn(),
+      } as unknown as PointInspection;
+      readEntries.mockReturnValue(remoteQuery(() => [clicked, beside]));
+      const { query, settle } = deferredQuery();
+      lookup.mockReturnValue(query);
+      await mount(inspection);
+      const dialog = page.getByRole("dialog");
+
+      await dialog.getByRole("button", { name: /2\.50U/ }).click();
+      await vi.waitFor(() => expect(lookup).toHaveBeenCalledWith({ id: "b2" }));
+      await dialog.getByRole("button", { name }).click();
+      settle({ entry: beside, correlated: [] });
+
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      expect(page.getByLabelText("Insulin (U)").elements()).toHaveLength(0);
+    });
+
     it("drops them once a point was clicked", async () => {
       const { query, settle } = deferredQuery<EntryRecord[]>();
       readEntries.mockReturnValue(query);
@@ -309,6 +336,45 @@ describe("ChartEntryActions", () => {
       await vi.waitFor(() => expect(rows()).toEqual(["1.50", "2.50", "45"]));
       await expect.element(page.getByRole("status", { name: "Loading" })).not.toBeInTheDocument();
       expect(readEntries).toHaveBeenCalledWith({ refs: [clicked, beside].map(refTo) });
+    });
+
+    it("does not read them again when the store takes a new record", async () => {
+      readEntries.mockReturnValue(remoteQuery(() => [clicked, beside]));
+      await mount(pickerAt());
+      await vi.waitFor(() => expect(rows()).toEqual(["1.50", "2.50", "45"]));
+
+      live.boluses = [{ id: "b9", mills: time.getTime(), insulin: 9 }];
+      flushSync();
+
+      expect(readEntries).toHaveBeenCalledOnce();
+    });
+
+    it("reads them again for each point that is opened, after a failure too", async () => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      // One query for every call, as SvelteKit gives for the same argument.
+      const answers = [
+        Promise.reject({ status: 500 }),
+        ...[5, 2].map(async (insulin) => [clicked, older("b2", insulin)]),
+      ];
+      const answer = vi.fn(() => answers.shift()!);
+      readEntries.mockReturnValue(createQueryResource(answer));
+      const inspection = $state(pickerAt()) as {
+        -readonly [K in keyof PointInspection]: PointInspection[K];
+      };
+      await mount(inspection);
+      await expect.element(page.getByText(failure)).toBeVisible();
+
+      for (const insulin of [5, 2]) {
+        inspection.activeDialog = null;
+        inspection.timestamp = null;
+        flushSync();
+        inspection.timestamp = new Date(mills);
+        inspection.activeDialog = "picker";
+
+        await vi.waitFor(() => expect(rows()).toEqual(["1.50", `${insulin}.00`, "45"]));
+      }
+      expect(page.getByText(failure).elements()).toHaveLength(0);
+      vi.mocked(console.error).mockRestore();
     });
 
     it("says in the dialog of a point that they cannot be read", async () => {
