@@ -503,16 +503,24 @@ public static class PersonEdits
     /// <paramref name="writer"/> would have written onto it, with the edits it then holds.
     /// </summary>
     /// <param name="stored">Read with its stages and samples when <see cref="ReadsWhole"/> says so.</param>
-    /// <param name="replacement">The night as the writer sent it.</param>
-    /// <param name="activity">The night as sent when that was as an activity (<see cref="SleepSession.SentAsActivity"/>), onto one that is not deleted.</param>
+    /// <param name="replacement">The row of <paramref name="sent"/>.</param>
+    /// <param name="sent">The night as the writer sent it.</param>
     /// <param name="writer">Who writes.</param>
-    internal static void Onto(SleepSessionEntity stored, SleepSessionEntity replacement, SleepSession? activity, IAuditContext? writer)
+    internal static void Onto(SleepSessionEntity stored, SleepSessionEntity replacement, SleepSession sent, IAuditContext? writer)
     {
-        if (!ReadsWhole(stored, activity is not null, writer))
+        if (!ReadsWhole(stored, sent, writer))
             return;
 
-        if (activity is not null)
-            TakeWhatAnActivityCannotSay(stored, replacement, activity.SentWithoutLength);
+        // Of a deleted night only what a person changed comes back, not what its source measured.
+        var isLive = stored.DeletedAt is null;
+        if (sent is { SentAsActivity: true, SentWithoutLength: true }
+            && (isLive || stored.EditedFields?.Contains(nameof(V4RecordBase.Timestamp)) == true))
+        {
+            replacement.EndTime = replacement.StartTime + (stored.EndTime - stored.StartTime);
+            replacement.DurationMs = replacement.TotalSleepMs = stored.DurationMs;
+        }
+        if (sent.SentAsActivity && isLive)
+            TakeWhatAnActivityCannotSay(stored, replacement);
         var fields = SleepFieldsOf(stored.EditedFields, stored.MetadataJson, replacement.MetadataJson);
         var row = new SleepSessionEntity { EditedFields = stored.EditedFields };
         CopyAll(stored, row);
@@ -537,16 +545,10 @@ public static class PersonEdits
     /// Gives <paramref name="edit"/>, a night sent as a Nightscout activity
     /// (<see cref="ActivityStateSpanMapper.ToSleepSession"/>), what an activity cannot say from <paramref name="stored"/>: it knows
     /// the times, whether the night is a nap, and the notes, and gives the time from start to end for the length and for
-    /// the time asleep. One <paramref name="withoutLength"/> keeps the length of the night, from the start it gives.
+    /// the time asleep.
     /// </summary>
-    private static void TakeWhatAnActivityCannotSay(SleepSessionEntity stored, SleepSessionEntity edit, bool withoutLength)
+    private static void TakeWhatAnActivityCannotSay(SleepSessionEntity stored, SleepSessionEntity edit)
     {
-        if (withoutLength)
-        {
-            edit.EndTime = edit.StartTime + (stored.EndTime - stored.StartTime);
-            edit.DurationMs = edit.TotalSleepMs = stored.DurationMs;
-        }
-
         if (!IsAnotherTime(stored.StartTime, edit.StartTime) && !IsAnotherEnd(stored.EndTime, edit.EndTime))
             edit.DurationMs = stored.DurationMs;
         var saysTheKind = MetadataOf(edit.MetadataJson).ContainsKey(ActivityStateSpanMapper.SleepActivityTypeKey);
@@ -577,8 +579,8 @@ public static class PersonEdits
     /// Whether a write of <paramref name="writer"/> onto <paramref name="stored"/> sets or meets a person's edit, or leaves
     /// out what the night holds because it was sent as an activity.
     /// </summary>
-    internal static bool ReadsWhole(SleepSessionEntity stored, bool sentAsActivity, IAuditContext? writer) =>
-        sentAsActivity || stored.EditedFields is not null || writer.IsPerson();
+    internal static bool ReadsWhole(SleepSessionEntity stored, SleepSession sent, IAuditContext? writer) =>
+        (sent.SentAsActivity && stored.DeletedAt is null) || stored.EditedFields is not null || writer.IsPerson();
 
     /// <summary><see cref="Write(object, IAuditContext, Action)"/> for a write of <paramref name="sent"/> onto a time span.</summary>
     internal static void Write(StateSpanEntity row, StateSpan sent, IAuditContext? writer, Action write)

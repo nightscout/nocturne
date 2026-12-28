@@ -253,8 +253,7 @@ public class SleepSessionRepository : ISleepSessionRepository
                     answer.CreatedAt = sentCreatedAt;
                 }
 
-                // Of a deleted night only what a person changed comes back, not what its source measured.
-                await KeepEditsAsync(ctx, existing, entity, existing.DeletedAt is null ? session : null, hidden, token);
+                await KeepEditsAsync(ctx, existing, entity, session, hidden, token);
                 ctx.SleepSessions.Remove(existing);
                 await SaveAsync(ctx, hidden, token);
             }
@@ -268,17 +267,15 @@ public class SleepSessionRepository : ISleepSessionRepository
     }
 
     /// <summary>Gives <paramref name="replacement"/> what it keeps of <paramref name="stored"/>, whose place it takes (<see cref="PersonEdits"/>).</summary>
-    /// <param name="sent">The night sent, or null when <paramref name="stored"/> is deleted, whose values are not kept for it.</param>
     private static async Task KeepEditsAsync(
-        NocturneDbContext ctx, SleepSessionEntity stored, SleepSessionEntity replacement, SleepSession? sent, bool hidden,
+        NocturneDbContext ctx, SleepSessionEntity stored, SleepSessionEntity replacement, SleepSession sent, bool hidden,
         CancellationToken ct)
     {
-        var activity = sent is { SentAsActivity: true } ? sent : null;
-        if (!PersonEdits.ReadsWhole(stored, activity is not null, ctx.AuditContext))
+        if (!PersonEdits.ReadsWhole(stored, sent, ctx.AuditContext))
             return;
 
         var whole = hidden ? await ctx.WriteWithHistoryClampLiftedAsync(ReadAsync, ct) : await ReadAsync(ct);
-        PersonEdits.Onto(whole, replacement, activity, ctx.AuditContext);
+        PersonEdits.Onto(whole, replacement, sent, ctx.AuditContext);
 
         // Untracked, so the save of the removed row leaves its stages and samples to the database.
         Task<SleepSessionEntity> ReadAsync(CancellationToken token) =>
