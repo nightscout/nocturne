@@ -1,6 +1,7 @@
 using System.Net.Sockets;
 using FluentAssertions;
 using Nocturne.Tests.Shared.Connectors;
+using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 
 namespace Nocturne.Infrastructure.Outbound.Tests;
@@ -20,7 +21,7 @@ public class WireRecordingServerTests
             using var client = new TcpClient();
             await client.ConnectAsync("127.0.0.1", new Uri(server.Url).Port);
 
-            var stopping = async () => await server.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(30));
+            var stopping = async () => await server.DisposeAsync().AsTask().WaitAsync(Eventually.DefaultPatience);
 
             await stopping.Should().NotThrowAsync($"round {i} stops as any other");
         }

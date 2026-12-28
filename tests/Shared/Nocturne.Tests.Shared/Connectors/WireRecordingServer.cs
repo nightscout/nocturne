@@ -42,7 +42,7 @@ public sealed class WireRecordingServer : IAsyncDisposable
 
     public string Url => $"http://127.0.0.1:{((IPEndPoint)_listener.LocalEndpoint).Port}";
 
-    /// <summary>How many connections were made, those that sent nothing included.</summary>
+    /// <summary>How many connections were accepted, those that sent nothing included.</summary>
     public int Connections => Volatile.Read(ref _connections);
 
     /// <summary>
