@@ -157,6 +157,24 @@ public class ClassicSocketWriteIntegrationTests(ApiIntegrationTestFixture fixtur
         (stored["insulin"]!.GetValue<double>(), stored["carbs"]?.GetValue<double?>()).Should().Be((2, null));
     }
 
+    [Fact]
+    public async Task CarbsAPersonDeleted_SentAgainAsAMeal_LeaveItsInsulin()
+    {
+        var meal = Treatment("Carb Correction");
+        meal["_id"] = MongoObjectId.NewObjectId();
+        meal.Remove("notes");
+        await PostAsync(meal);
+        using var deleted = await AuthenticatedClient.DeleteAsync($"/api/v4/nutrition/carbs/{await CarbsAsync()}");
+        deleted.IsSuccessStatusCode.Should().BeTrue();
+        (await StoredAsync("treatments")).Should().BeEmpty();
+
+        (meal["eventType"], meal["insulin"]) = ("Meal Bolus", 2);
+        await PostAsync(meal);
+
+        var stored = (await StoredAsync("treatments")).Should().ContainSingle().Subject!;
+        (stored["insulin"]!.GetValue<double>(), stored["carbs"]?.GetValue<double?>()).Should().Be((2, null));
+    }
+
     /// <summary>The app took the note back and a person deleted nothing, so it may be sent again as what it was.</summary>
     [Fact]
     public async Task ATreatmentItsAppTookBackAfterItsEventTypeChanged_IsStoredWhenItIsSentAgain()
