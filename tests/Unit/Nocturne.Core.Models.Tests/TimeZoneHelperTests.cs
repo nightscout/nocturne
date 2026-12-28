@@ -49,6 +49,22 @@ public class TimeZoneHelperTests
         TimeZoneHelper.GetTimeZoneInfoFromId(id).Should().Be(TimeZoneInfo.Utc);
     }
 
+    /// <summary>Each is a directory or no zone file of the IANA database, which only Linux reads from files.</summary>
+    [Theory]
+    [InlineData("America")]
+    [InlineData("America/")]
+    [InlineData("Etc")]
+    [InlineData("America/New_York/Extra")]
+    [InlineData("zone.tab")]
+    [InlineData(".")]
+    public void AnIdThatNamesNoZone_AnswersFalseAndUtc(string id)
+    {
+        TimeZoneHelper.TryGetTimeZoneInfoFromId(id, out var zone).Should().BeFalse();
+        zone.Should().Be(TimeZoneInfo.Utc);
+        TimeZoneHelper.ToIanaIdOrNull(id).Should().BeNull();
+        TimeZoneHelper.ToIanaIdIfWindows(id).Should().Be(id);
+    }
+
     [Fact]
     public void TryGetTimeZoneInfoFromId_MisCasedId_ReturnsTrue()
     {

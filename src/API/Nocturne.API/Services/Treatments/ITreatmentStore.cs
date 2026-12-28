@@ -72,6 +72,12 @@ internal interface ITreatmentStore
     Task<Treatment?> GetByIdAsync(string id, CancellationToken ct = default);
 
     /// <summary>
+    /// Whether one of <paramref name="ids"/> names a stored profile switch the caller may read. For
+    /// <paramref name="create"/> see <see cref="ITreatmentService.ReachesAProfileSwitchAsync"/>.
+    /// </summary>
+    Task<bool> NamesAProfileSwitchAsync(IReadOnlyCollection<string> ids, bool create, CancellationToken ct = default);
+
+    /// <summary>
     /// Runs <paramref name="write"/> on the treatment stored under <paramref name="id"/>, re-keyed to the
     /// <c>LegacyId</c> the decomposer upserts it on, so decomposing it again updates the stored record
     /// in place. A record stored without a legacy id is first given the id the wire shows for it, and

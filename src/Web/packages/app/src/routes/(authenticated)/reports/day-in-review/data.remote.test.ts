@@ -9,6 +9,7 @@ vi.mock("$app/server", () => ({
         sensorGlucose: { getAll: () => Promise.resolve({ data: [] }) },
         bolus: { getAll: () => Promise.resolve({ data: [{ id: "bolus-1" }] }) },
         carbIntake: { getAll: () => Promise.resolve({ data: [] }) },
+        note: { getAll: () => Promise.resolve({ data: [] }) },
         statistics: { calculateTreatmentSummary: () => Promise.resolve({ bolusCount: 1 }) },
       },
     },

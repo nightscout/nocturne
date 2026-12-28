@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Identity;
 using Nocturne.Core.Models.Identity;
 using Nocturne.Infrastructure.Data.Entities;
@@ -312,7 +313,8 @@ public partial class TeamRepository(INocturneDbContextFactory contexts) : ITeamR
             return null;
 
         var refusal = await RefusalAsync(db, invite.Invite, now, ct)
-            ?? (invite.IsMember ? TeamInviteRefusal.AlreadyMember : null);
+            ?? (invite.IsMember ? TeamInviteRefusal.AlreadyMember : (TeamInviteRefusal?)null)
+            ?? await RemovalRefusalAsync(db, invite.Invite.TeamId, subjectId, invite.Invite.SysCreatedAt, ct);
         return new TeamInviteInfo(invite.Invite.TeamId, invite.TeamName, invite.CreatedByName, invite.Invite.Kind, refusal);
     }
 
@@ -340,6 +342,8 @@ public partial class TeamRepository(INocturneDbContextFactory contexts) : ITeamR
                 return new TeamInviteAcceptance(id, refusal);
             if (await db.TeamMembers.AnyAsync(m => m.TeamId == id && m.SubjectId == subjectId, token))
                 return new TeamInviteAcceptance(id, TeamInviteRefusal.AlreadyMember);
+            if (await RemovalRefusalAsync(db, id, subjectId, invite.SysCreatedAt, token) is { } removed)
+                return new TeamInviteAcceptance(id, removed);
 
             invite.UseCount++;
             db.TeamMembers.Add(new TeamMemberEntity
@@ -483,4 +487,22 @@ public partial class TeamRepository(INocturneDbContextFactory contexts) : ITeamR
         : link.MaxUses is { } cap && link.UseCount >= cap ? TeamInviteRefusal.UsedUp
         : !await IsManagerAsync(db, link.TeamId, link.CreatedBySubjectId, ct) ? TeamInviteRefusal.NoLongerValid
         : null;
+
+    /// <summary>
+    /// <see cref="TeamInviteRefusal.RemovedSince"/> when the last end of <paramref name="subjectId"/>'s place in the
+    /// team after <paramref name="since"/>, when the invite was made, was somebody else's doing; null otherwise. Read
+    /// from the audit row of the removal, the only thing that outlives the place.
+    /// </summary>
+    private static async Task<TeamInviteRefusal?> RemovalRefusalAsync(
+        NocturneDbContext db, Guid teamId, Guid subjectId, DateTime since, CancellationToken ct)
+    {
+        var last = await db.AuthAuditLog.AsNoTracking()
+            .Where(a => a.TeamId == teamId && a.TargetSubjectId == subjectId && a.CreatedAt > since
+                && (a.EventType == AuthAuditEventType.TeamManagerRemoved || a.EventType == AuthAuditEventType.TeamStaffRemoved))
+            .OrderByDescending(a => a.CreatedAt)
+            .ThenByDescending(a => a.Id)
+            .Select(a => new { a.ActorSubjectId })
+            .FirstOrDefaultAsync(ct);
+        return last is not null && last.ActorSubjectId != subjectId ? TeamInviteRefusal.RemovedSince : null;
+    }
 }

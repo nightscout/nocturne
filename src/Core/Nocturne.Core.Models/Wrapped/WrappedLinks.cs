@@ -138,8 +138,6 @@ public sealed class WrappedPublicLink
     /// <summary>The snapshot covers the whole period; false for one made while its period was still running.</summary>
     public bool Final { get; init; }
 
-    public DateTimeOffset ExpiresAt { get; init; }
-
     /// <summary>
     /// The stripped story of a <see cref="WrappedLinkKind.Story"/> link; null for a card. Its
     /// <see cref="WrappedStory.TimeZone"/> and <see cref="WrappedStory.Reason"/> are null, it has no time-zones

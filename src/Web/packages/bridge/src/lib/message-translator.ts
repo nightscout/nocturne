@@ -132,39 +132,42 @@ class MessageTranslator {
     }
   }
 
-  handleNotificationCreated(data: unknown, subjectId?: string): void {
+  handleNotificationCreated(data: unknown, subjectId?: string, kind?: string): void {
     try {
       this.socketIOServer.broadcastInAppNotification(
         "notificationCreated",
         data,
         this.tenantSlug,
-        subjectId
+        subjectId,
+        kind
       );
     } catch (error) {
       logger.error("Error handling notification created:", error);
     }
   }
 
-  handleNotificationArchived(data: unknown, subjectId?: string): void {
+  handleNotificationArchived(data: unknown, subjectId?: string, kind?: string): void {
     try {
       this.socketIOServer.broadcastInAppNotification(
         "notificationArchived",
         data,
         this.tenantSlug,
-        subjectId
+        subjectId,
+        kind
       );
     } catch (error) {
       logger.error("Error handling notification archived:", error);
     }
   }
 
-  handleNotificationUpdated(data: unknown, subjectId?: string): void {
+  handleNotificationUpdated(data: unknown, subjectId?: string, kind?: string): void {
     try {
       this.socketIOServer.broadcastInAppNotification(
         "notificationUpdated",
         data,
         this.tenantSlug,
-        subjectId
+        subjectId,
+        kind
       );
     } catch (error) {
       logger.error("Error handling notification updated:", error);

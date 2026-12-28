@@ -96,7 +96,7 @@ public class DataHub : TenantAwareHub
             HubAuthorizationState.Grant(Context, authorization);
 
             // The tenant-wide groups carry more than the glucose read this method gates on —
-            // tracker state, device action intents, arbitrary dataUpdate payloads — so only a
+            // device action intents, arbitrary dataUpdate payloads — so only a
             // credential that belongs to the tenant joins them. [HubTenantGroup] declares that
             // requirement; HubAuthorizationFilter cannot enforce it on an authentication entry
             // point, because the credential arrives in this invocation, so the check is here. A
@@ -107,12 +107,24 @@ public class DataHub : TenantAwareHub
                 await Groups.AddToGroupAsync(
                     Context.ConnectionId, TenantGroup(RealtimeGroups.Authorized));
 
+                if (authorization.MayReceiveTrackers)
+                {
+                    await Groups.AddToGroupAsync(
+                        Context.ConnectionId, TenantGroup(RealtimeGroups.Trackers));
+                }
+
                 // Per-subject payloads (in-app notifications, device notification mirrors) go to the
                 // owning subject's group, so one member's notifications never reach another's client.
                 if (authorization.OwnSubjectId is { } subjectId)
                 {
                     await Groups.AddToGroupAsync(
                         Context.ConnectionId, TenantGroup(RealtimeGroups.ForSubject(subjectId)));
+                    foreach (var kind in authorization.NotificationKinds)
+                    {
+                        await Groups.AddToGroupAsync(
+                            Context.ConnectionId,
+                            TenantGroup(RealtimeGroups.ForNotifications(subjectId.ToString(), kind)));
+                    }
                 }
 
                 // The bridge consumes no payload itself; it relays every subject's to its own

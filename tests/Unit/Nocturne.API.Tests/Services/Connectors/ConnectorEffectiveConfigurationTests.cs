@@ -7,6 +7,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.API.Services.Connectors;
 using Nocturne.API.Services.Realtime;
+using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Glooko.Configurations;
 using Nocturne.Core.Contracts.Audit;
@@ -46,7 +47,7 @@ public class ConnectorEffectiveConfigurationTests : IDisposable
         _db.Dispose();
     }
 
-    private ConnectorConfigurationService CreateService(IConfiguration configuration) =>
+    private ConnectorConfigurationService CreateService(IConfiguration configuration, bool onlySite = true) =>
         new(
             new ConnectorConfigurationRepository(_dbContext.AsFactory(), time: TimeProvider.System),
             new SubjectRepository(_dbContext.AsFactory(), AccountLinkRoutes.Off, time: TimeProvider.System),
@@ -55,10 +56,31 @@ public class ConnectorEffectiveConfigurationTests : IDisposable
             Mock.Of<ISignalRBroadcastService>(),
             new TestAuditActor(),
             configuration,
+            new FixedOnlySite(onlySite),
+            NoPrivateOrigins.Instance,
             Mock.Of<IHostEnvironment>(),
             Enumerable.Empty<IConnectorCacheInvalidator>(),
             TimeProvider.System,
             NullLogger<ConnectorConfigurationService>.Instance);
+
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData("false", false)]
+    public async Task GetEffectiveConfiguration_OnAServerWithSeveralSites_HoldsTheServersSwitchAlone(string? enabled, bool expected)
+    {
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["Connectors:Glooko:Email"] = "connector-user@example.test",
+                ["CONNECT_GLOOKO_ENABLED"] = enabled,
+            })
+            .Build();
+
+        var effective = await CreateService(configuration, onlySite: false).GetEffectiveConfigurationAsync("Glooko");
+
+        ((string?)effective!["email"]).Should().BeNullOrEmpty();
+        effective["enabled"].Should().Be(expected);
+    }
 
     [Fact]
     public async Task GetEffectiveConfiguration_IncludesAccountIdentifier_ExcludesSecret()

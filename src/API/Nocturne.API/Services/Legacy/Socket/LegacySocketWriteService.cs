@@ -61,8 +61,8 @@ public sealed class LegacySocketWriteService(
 
     /// <summary>
     /// Stores each document in turn, with upstream's defaults, and answers the stored documents. A
-    /// document that cannot be stored adds nothing to the answer. A document the credential may not
-    /// store refuses the whole message before any is stored, as the v1 POST refuses the whole batch.
+    /// document that cannot be stored adds nothing to the answer, and neither does one the credential may
+    /// not store. A message with no other document is refused, as the v1 POST refuses such a batch.
     /// </summary>
     private async Task<JsonNode> AddAsync(
         ILegacySocketCollection collection,
@@ -70,13 +70,19 @@ public sealed class LegacySocketWriteService(
         LegacySocketPermissions permissions,
         CancellationToken cancellationToken)
     {
-        var documents = LegacySocketConditions.Documents(data).Select(Purified).ToList();
-        foreach (var document in documents)
+        var documents = new List<JsonObject>();
+        var refused = false;
+        foreach (var document in LegacySocketConditions.Documents(data).Select(Purified))
         {
             ApplyDefaults(collection.Name, document);
-            if (!Permits(collection.Name, () => collection.Permits(document, permissions.WriteScopes)))
-                return Result(NotPermitted);
+            if (await PermitsAsync(collection.Name, () => collection.PermitsAddAsync(document, permissions.WriteScopes, cancellationToken)))
+                documents.Add(document);
+            else
+                refused = true;
         }
+
+        if (refused && documents.Count == 0)
+            return Result(NotPermitted);
 
         var answer = new JsonArray();
         foreach (var document in documents)
@@ -117,13 +123,13 @@ public sealed class LegacySocketWriteService(
         if (!data.All(field => LegacySocketUpdate.IsPath(field.Key)))
             return Task.FromResult<JsonNode>(Result(UnableToUpdate));
 
-        var fields = new JsonObject();
-        foreach (var (path, value) in data)
-        {
-            var resolved = Resolve(collection, path);
-            fields.Remove(resolved);
-            fields[resolved] = value?.DeepClone();
-        }
+        var named = new HashSet<string>(StringComparer.Ordinal);
+        var fields = new JsonObject(data
+            .Select(field => (Path: Resolve(collection, field.Key), field.Value))
+            .Reverse()
+            .Where(field => named.Add(field.Path))
+            .Reverse()
+            .Select(field => KeyValuePair.Create(field.Path, field.Value?.DeepClone())));
         return UpdateAsync(
             collection, id, fields.Select(field => field.Key).ToList(),
             stored => LegacySocketUpdate.Set(stored, fields), permissions, cancellationToken);
@@ -177,7 +183,7 @@ public sealed class LegacySocketWriteService(
             return Result(UnableToUpdate);
 
         var removes = stored["isValid"]?.GetValueKind() == JsonValueKind.False;
-        if (!Permits(collection.Name, () => found.Permits(removes ? null : stored, permissions.WriteScopes)))
+        if (!await PermitsAsync(collection.Name, () => Task.FromResult(found.Permits(removes ? null : stored, permissions.WriteScopes))))
             return Result(NotPermitted);
 
         try
@@ -211,7 +217,11 @@ public sealed class LegacySocketWriteService(
         LegacySocketPermissions permissions,
         CancellationToken cancellationToken)
     {
-        if (!Permits(collection.Name, () => collection.Permits(null, permissions.WriteScopes)))
+        if (!await PermitsAsync(collection.Name, () => Task.FromResult(collection.Permits(null, permissions.WriteScopes))))
+            return Result(NotPermitted);
+
+        if (await collection.FindAsync(id, cancellationToken) is { } found
+            && !await PermitsAsync(collection.Name, () => Task.FromResult(found.Permits(null, permissions.WriteScopes))))
             return Result(NotPermitted);
 
         await collection.RemoveAsync(id, cancellationToken);
@@ -222,11 +232,11 @@ public sealed class LegacySocketWriteService(
     /// The collection's <paramref name="check"/> (<see cref="ILegacySocketCollection.Permits"/>). A document
     /// it cannot read is let through, since the write reads it the same way and stores nothing.
     /// </summary>
-    private bool Permits(string collection, Func<bool> check)
+    private async Task<bool> PermitsAsync(string collection, Func<Task<bool>> check)
     {
         try
         {
-            if (check())
+            if (await check())
                 return true;
         }
         catch (JsonException ex)

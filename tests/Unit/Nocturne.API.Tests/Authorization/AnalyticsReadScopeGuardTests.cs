@@ -1076,7 +1076,11 @@ public partial class AnalyticsReadScopeGuardTests
     {
         var withGlucose = CurrentTherapyStateReadScopeGuard.Redact(
             TherapyState(), Granted(Scope.GlucoseRead));
-        withGlucose.Thresholds.Should().Be(TherapyState().Thresholds);
+        withGlucose.Thresholds.Should().Be(new ChartThresholdsDto { Low = 70, High = 180 }, "the target lines are the profile's");
+
+        var withTherapy = CurrentTherapyStateReadScopeGuard.Redact(
+            TherapyState(), Granted(Scope.GlucoseRead, Scope.TherapyRead));
+        withTherapy.Thresholds.Should().Be(TherapyState().Thresholds);
 
         var withoutGlucose = CurrentTherapyStateReadScopeGuard.Redact(
             TherapyState(), Granted(Scope.TherapyRead, Scope.DevicesRead));
@@ -1088,7 +1092,7 @@ public partial class AnalyticsReadScopeGuardTests
     {
         var data = CurrentTherapyStateReadScopeGuard.Redact(TherapyState(), Granted(Scope.GlucoseRead));
 
-        data.Thresholds.Should().Be(TherapyState().Thresholds);
+        data.Thresholds.Should().Be(new ChartThresholdsDto { Low = 70, High = 180 });
         data.CurrentPumpMode.Should().BeNull();
         data.Reservoir.Should().BeNull();
         data.PumpBatteryPercent.Should().BeNull();
@@ -1112,11 +1116,11 @@ public partial class AnalyticsReadScopeGuardTests
     }
 
     /// <summary>
-    /// The Viewer role holds glucose and reports only, so it is admitted for the thresholds and
+    /// The Viewer role holds glucose and reports only, so it is admitted for the thresholds but the therapy target, and
     /// reaches neither the device nor the therapy fields.
     /// </summary>
     [Fact]
-    public void CurrentTherapyState_ViewerScopes_SeeOnlyTheThresholds()
+    public void CurrentTherapyState_ViewerScopes_SeeOnlyTheGlucoseThresholds()
     {
         var viewer = Scope.NormalizeMemberPermissions(
             RoleSeeds.Permissions[RoleSeeds.Viewer]);
@@ -1125,7 +1129,7 @@ public partial class AnalyticsReadScopeGuardTests
             .Should().Contain(s => Scope.Satisfies(viewer, s));
 
         var data = CurrentTherapyStateReadScopeGuard.Redact(TherapyState(), viewer);
-        data.Thresholds.Should().Be(TherapyState().Thresholds);
+        data.Thresholds.Should().Be(TherapyState().Thresholds with { TargetLow = null, TargetHigh = null });
         data.CurrentPumpMode.Should().BeNull();
         data.Reservoir.Should().BeNull();
         data.SensitivityPercent.Should().BeNull();
@@ -1705,6 +1709,24 @@ public partial class AnalyticsReadScopeGuardTests
             Insulin = new DailyInsulinSummary { Total = Aggregate(40), DeliveredBasal = 20 },
         },
     };
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void LoopAnalysis_TheExerciseCounts_NeedTreatments(bool treatments)
+    {
+        var response = new LoopAnalysisResponse
+        {
+            AppliedExercise = new AppliedExerciseAdjustments { MarkedTemporaryTargets = 1, MarkedOverrides = 2, ClearedOverrides = 3 },
+        };
+
+        var data = LoopAnalysisReadScopeGuard.Redact(
+            response, Granted([Scope.ReportsRead, .. treatments ? new[] { Scope.TreatmentsRead } : []]));
+
+        data.AppliedExercise.Should().BeEquivalentTo(treatments
+            ? new AppliedExerciseAdjustments { MarkedTemporaryTargets = 1, MarkedOverrides = 2, ClearedOverrides = 3 }
+            : new AppliedExerciseAdjustments());
+    }
 
     private static DailyProfileResponse DailyProfile() => new()
     {

@@ -938,7 +938,9 @@ public class StateSpanRepository : IStateSpanRepository
                     continue;
                 }
 
-                var write = guarded ? KeyedWriteOver(governing, stateSpan)
+                var write = !NightscoutPull.IsUnderWay && (!guarded || hidden.Contains(governing)) && IsAnotherKindOfRecord(governing, stateSpan)
+                        ? KeyedWrite.Nothing
+                    : guarded ? KeyedWriteOver(governing, stateSpan)
                     : movedByAPerson.Contains(governing.Id) && governing.Category != stateSpan.Category.ToString() ? KeyedWrite.TimesAndState
                     : KeyedWrite.Whole;
                 if (write == KeyedWrite.Nothing)
@@ -1253,6 +1255,27 @@ public class StateSpanRepository : IStateSpanRepository
         : KeyedWrite.Whole;
 
     /// <summary>
+    /// Whether <paramref name="span"/> was uploaded as a record that is written with another scope than
+    /// <paramref name="row"/>, the live row that holds its original id: one of a category another scope writes
+    /// (<see cref="StateSpanCategoryScopes"/>), or an override of a device status over one of any other origin.
+    /// The upload was authorized for its own kind, and the id is all it says about the row. A pull and a
+    /// connector publish write every kind; a v4 create names the categories its caller writes instead.
+    /// </summary>
+    private static bool IsAnotherKindOfRecord(StateSpanEntity row, StateSpan span)
+    {
+        if (!Enum.TryParse<StateSpanCategory>(row.Category, out var category)
+            || !StateSpanCategoryScopes.ShareAWriteScope(category, span.Category))
+            return true;
+
+        var stored = StateSpanMapper.ToDomainModel(row).Metadata;
+        return category == StateSpanCategory.Override
+            && span.Metadata.IsFromDeviceStatus()
+            && !stored.IsFromDeviceStatus()
+            // A span a device status wrote before spans named their collection.
+            && (stored?.ContainsKey(StateSpanMetadataExtensions.CollectionKey) == true || row.Source != span.Source);
+    }
+
+    /// <summary>
     /// Whether a Nightscout pull writing over <paramref name="row"/> applies an edit made upstream to a record
     /// write-back may have sent, which keeps the record's own source and so never claims it. The pull writes only
     /// the edits of such a record, never its echoes (<see cref="LegacyWireIdLookups.MaySend"/>).
@@ -1551,7 +1574,7 @@ public class StateSpanRepository : IStateSpanRepository
                 if (hidden is false)
                 {
                     var group = await SoftDeleteGroupAsync(db, entity, token);
-                    return (group.Deleted, [], group.Released);
+                    return (group.Deleted, AsStored(group.Promoted), group.Released);
                 }
 
                 var deletedAt = db.NowAtStoredPrecision();
@@ -1641,28 +1664,42 @@ public class StateSpanRepository : IStateSpanRepository
     private async Task<IReadOnlyList<StateSpan>> SoftDeleteWithCopiesAsync(
         NocturneDbContext db, StateSpanEntity entity, WriteOrigin origin, CancellationToken cancellationToken)
     {
-        var (deleted, released) = await db.ExecuteInTransactionAsync(
+        var (deleted, promoted, released) = await db.ExecuteInTransactionAsync(
             token => SoftDeleteGroupAsync(db, entity, token), ct: cancellationToken);
         if (deleted.Count > 0)
-            await PublishAsync(ChangeOf(origin, deleted: deleted, neighbours: released));
+            await PublishAsync(ChangeOf(origin, updated: AsStored(promoted), deleted: deleted, neighbours: released));
         return deleted;
     }
 
-    /// <summary>Soft-deletes <paramref name="entity"/> with its group's other copies, in the caller's transaction.</summary>
-    /// <returns>The spans deleted, <paramref name="entity"/> first, and the live spans they had ended, as released.</returns>
-    private static async Task<(IReadOnlyList<StateSpan> Deleted, IReadOnlyList<StateSpanEntity> Released)> SoftDeleteGroupAsync(
+    /// <summary>
+    /// Soft-deletes <paramref name="entity"/> with its group's other copies, in the caller's transaction. Spans are
+    /// linked within one category, so one an edit gave another category since is no copy: it stays, and is shown.
+    /// </summary>
+    /// <returns>
+    /// The spans deleted, <paramref name="entity"/> first, the spans of its group now shown in their place, and the
+    /// live spans they had ended, as released.
+    /// </returns>
+    private static async Task<(IReadOnlyList<StateSpan> Deleted, IReadOnlyList<StateSpanEntity> Promoted, IReadOnlyList<StateSpanEntity> Released)> SoftDeleteGroupAsync(
         NocturneDbContext db, StateSpanEntity entity, CancellationToken ct)
     {
         var (saved, copies, copyIds, _) = await DuplicateGroupPrimaries.SoftDeleteAsync(
-            db, entity, RecordType.StateSpan, ct);
+            db, entity, RecordType.StateSpan, ct, stillCopy: s => s.Category == entity.Category);
         if (saved == 0)
-            return ([], []);
+            return ([], [], []);
 
+        Guid[] deletedIds = [entity.Id, .. copyIds];
         var reopened = await db.ReopenSupersededAsync(
-            [entity.Id, .. copyIds], StateSpanSupersessionExtensions.ReleaseCause.Deleted, ct);
+            deletedIds, StateSpanSupersessionExtensions.ReleaseCause.Deleted, ct);
+        var mates = await DuplicateGroupPrimaries.GroupMatesAsync(db, RecordType.StateSpan, deletedIds, ct);
+        // A group deleted whole keeps its primary, which a restore shows again.
+        var repoint = (await DuplicateGroupPrimaries.LiveIdsAsync(db, RecordType.StateSpan, mates, ct)).Count == 0
+            ? GroupRepoint.None
+            : await DuplicateGroupPrimaries.RepointAwayFromAsync(
+                db, RecordType.StateSpan, deletedIds, entity.DeletedAt!.Value.AddMilliseconds(1), ct);
         return (
             [StateSpanMapper.ToDomainModel(entity), .. copies.Select(StateSpanMapper.ToDomainModel)],
-            await StoredAsync(db, reopened.Keys, ct));
+            await StoredAsync(db, repoint.Promoted, ct),
+            await StoredAsync(db, reopened.Keys.Union(repoint.Reidentified), ct));
     }
 
     /// <inheritdoc />
@@ -3048,6 +3085,16 @@ public class StateSpanRepository : IStateSpanRepository
             .ToListAsync(cancellationToken);
 
         return entities.Select(s => Served(db, s)).ToList();
+    }
+
+    /// <inheritdoc />
+    public async Task<int> CountActivityStateSpansAsync(
+        DateTime? from, DateTime? to, CancellationToken cancellationToken = default)
+    {
+        await using var db = await _contexts.CreateAsync(cancellationToken);
+        return db.IsShareContext
+            ? 0
+            : await Activities(Readable(db)).InWindow(s => s.StartTimestamp, from, to).ExcludeDuplicates().CountAsync(cancellationToken);
     }
 
     /// <inheritdoc />

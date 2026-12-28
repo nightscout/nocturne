@@ -54,9 +54,9 @@ public class NotificationsControllerServedActionsTests
     /// <summary>Credentials the action endpoint's gate admits.</summary>
     public static TheoryData<string[]> Credentials => new()
     {
-        new[] { Scope.GlucoseRead, Scope.AlertsRead, Scope.DeviceNotify },
-        new[] { Scope.AlertsReadWrite },
-        new[] { Scope.AlertsReadWrite, Scope.FoodReadWrite, Scope.TreatmentsReadWrite },
+        new[] { Scope.GlucoseRead, Scope.FoodRead, Scope.AlertsRead, Scope.DeviceNotify },
+        new[] { Scope.GlucoseRead, Scope.FoodRead, Scope.AlertsReadWrite },
+        new[] { Scope.GlucoseRead, Scope.AlertsReadWrite, Scope.FoodReadWrite, Scope.TreatmentsReadWrite },
     };
 
     /// <summary><see cref="Credentials"/>, and one the gate refuses, such as an OAuth app reading alerts.</summary>
@@ -70,7 +70,7 @@ public class NotificationsControllerServedActionsTests
         }
     }
 
-    private static readonly string[] GatedOut = [Scope.GlucoseRead, Scope.AlertsRead];
+    private static readonly string[] GatedOut = [Scope.GlucoseRead, Scope.FoodRead, Scope.AlertsRead];
 
     private NotificationsController CreateController(IReadOnlySet<string> grantedScopes)
     {
@@ -147,7 +147,7 @@ public class NotificationsControllerServedActionsTests
             .Setup(a => a.AcknowledgesForEveryoneAsync(
                 It.IsAny<Guid>(), It.IsAny<AlertAcknowledgementAuthority>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(false);
-        var controller = CreateController(new HashSet<string> { Scope.GlucoseRead, Scope.AlertsRead, Scope.DeviceNotify });
+        var controller = CreateController(new HashSet<string> { Scope.GlucoseRead, Scope.FoodRead, Scope.AlertsRead, Scope.DeviceNotify });
 
         var served = Listed(await controller.GetNotifications());
 
@@ -170,8 +170,8 @@ public class NotificationsControllerServedActionsTests
     {
         var stray = Stored.Single(n => n.Actions.Any(a => a.ActionId == "open_platform_settings"));
 
-        var refused = Listed(await CreateController(new HashSet<string> { Scope.AlertsRead, Scope.DeviceNotify }).GetNotifications());
-        var admitted = Listed(await CreateController(new HashSet<string> { Scope.AlertsReadWrite }).GetNotifications());
+        var refused = Listed(await CreateController(new HashSet<string> { Scope.GlucoseRead, Scope.AlertsRead, Scope.DeviceNotify }).GetNotifications());
+        var admitted = Listed(await CreateController(new HashSet<string> { Scope.GlucoseRead, Scope.AlertsReadWrite }).GetNotifications());
 
         refused.Single(n => n.Id == stray.Id).Actions.Select(a => a.ActionId).Should().Equal("dismiss");
         admitted.Single(n => n.Id == stray.Id).Actions.Should().Contain(
@@ -197,6 +197,20 @@ public class NotificationsControllerServedActionsTests
             .ReturnsAsync([stored]);
 
         Listed(await controller.GetNotifications()).Single().Actions.Single().Destination.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(Scope.HeartRateRead, "api-key-rotation,system.release_installed,team.staff_waiting")]
+    [InlineData(Scope.TreatmentsRead, "meal_matching.suggested_match,api-key-rotation,system.release_installed,team.staff_waiting")]
+    [InlineData(Scope.GlucoseRead, "alert.firing,glucose.compression_low_review,api-key-rotation,system.release_installed,glucose.compression_low_review,team.staff_waiting")]
+    [InlineData(Scope.DeviceNotify, "alert.firing,external.app,api-key-rotation,system.release_installed,alerts.channelNotSending,team.staff_waiting")]
+    public async Task ACredentialIsServedTheNotificationsWhoseRecordsItReads(string scope, string types)
+    {
+        var controller = CreateController(new HashSet<string> { scope });
+
+        var served = Listed(await controller.GetNotifications());
+
+        served.Select(n => n.Type).Should().Equal(types.Split(','));
     }
 
     [Fact]

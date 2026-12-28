@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.IO.Compression;
+using Nocturne.Connectors.Core.Services;
 using Nocturne.Connectors.Twiist.Configurations;
 
 namespace Nocturne.Connectors.Twiist.Utilities;
@@ -11,6 +12,9 @@ public static class TwiistBlobDecoder
 {
     /// <summary>A flush, which is a stored block without data (5 bytes), and an empty last block.</summary>
     private const int LongestEmptyStream = 7;
+
+    /// <summary>The longest decoded blob: more than three years of records, one every five minutes.</summary>
+    public const int MaxBytes = 4 * 1024 * 1024;
 
     /// <summary>
     /// Decodes a base64+deflate blob into the bytes of whole records of <paramref name="recordSize"/>.
@@ -37,7 +41,7 @@ public static class TwiistBlobDecoder
 
         // Raw deflate (no zlib header) — use DeflateStream
         using var input = new MemoryStream(compressed);
-        using var deflate = new DeflateStream(input, CompressionMode.Decompress);
+        using var deflate = new BoundedStream(new DeflateStream(input, CompressionMode.Decompress), new AnswerLimit(MaxBytes));
         using var output = new MemoryStream();
         deflate.CopyTo(output);
         if (output.Length == 0 && compressed.Length > LongestEmptyStream)

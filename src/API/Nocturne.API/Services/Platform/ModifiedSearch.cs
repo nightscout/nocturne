@@ -69,7 +69,7 @@ internal static class ModifiedSearch
         while (read < maxRead && (needed is null || liveCount < needed))
         {
             var page = await fetch(cursor, PageSize, ct);
-            foreach (var record in page.Records)
+            foreach (var record in page.Records.Until(ct))
             {
                 var order = read++;
                 var deleted = isDeleted(record);

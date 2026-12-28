@@ -179,7 +179,7 @@ public class CareLinkAuthTokenProviderRetryTests
     [Fact]
     public async Task GetValidTokenAsync_RefreshRefused_IsSentOnceAndNamesTheRefusal()
     {
-        const string refusal = "Refusing to reach 'carelink-login.example': the address is link-local, which no connector target should be.";
+        const string refusal = "Refusing to reach 'carelink-login.minimed.eu': the address is link-local, which no connector target should be.";
         var handler = new FakeHttpHandler(_ => throw new OutboundRefusedException(refusal, isFinal: true));
 
         var run = await AuthenticateAsync(handler, refreshToken: "seed-refresh-token");
@@ -251,7 +251,7 @@ public class CareLinkAuthTokenProviderRetryTests
     /// </summary>
     private sealed class CareLinkLoginHandler : HttpMessageHandler
     {
-        private const string LoginHost = "carelink-login.example";
+        private const string LoginHost = "carelink-login.minimed.eu";
         private const string SsoConfigUrl = $"https://{LoginHost}/configs/carepartner_auth0_sso_config.json";
         private const string FormActionUrl = $"https://{LoginHost}/u/login";
 
