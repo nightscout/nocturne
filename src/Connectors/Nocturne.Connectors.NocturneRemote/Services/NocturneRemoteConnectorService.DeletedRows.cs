@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using Microsoft.Extensions.Logging;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
@@ -34,11 +35,14 @@ public partial class NocturneRemoteConnectorService
     ///     What the remote lists from a time, or from its first record, to another, newest first. With a category, only
     ///     that one.
     /// </param>
-    /// <param name="ExistsAsync">Whether the remote has the row of a key, listed or not.</param>
+    /// <param name="ExistsAsync">
+    ///     Whether the remote has the row of a key, listed or not. Null for a kind it cannot be asked for by a key: what it
+    ///     does not list is then no proof of a delete, so none of it is deleted here.
+    /// </param>
     private sealed record RowSource(
         SyncDataType Type, CopiedRowKind Kind,
         Func<StateSpanCategory?, DateTime?, DateTime, CancellationToken, IAsyncEnumerable<ListedRow[]>> Pages,
-        Func<string, CancellationToken, Task<bool>> ExistsAsync)
+        Func<string, CancellationToken, Task<bool>>? ExistsAsync)
     {
         /// <summary>The longest range one list covers.</summary>
         public TimeSpan Slice { get; init; } = MonthWindow;
@@ -59,7 +63,7 @@ public partial class NocturneRemoteConnectorService
         /// <summary>
         ///     Those of some keys that a row here is or was stored under, where a person can have moved a row out of the
         ///     time compared or deleted it. What a person did stays, so none of these is stored again. Null for a kind that
-        ///     no page edits.
+        ///     no page edits, which is stored without the proof of an older row too.
         /// </summary>
         public Func<IReadOnlyCollection<string>, CancellationToken, Task<IReadOnlySet<string>>>? TakenAsync { get; init; }
 
@@ -102,13 +106,18 @@ public partial class NocturneRemoteConnectorService
                 yield return new RowSource(
                     SyncDataType.DeviceStatus, CopiedRowKind.DeviceStatus,
                     (_, from, to, ct) => Rows(
-                        FetchV1DeviceStatusPagesAsync(from, to, config, ct), status => new ListedRow(status.Id, DeviceStatusTime(status) ?? now, DeviceStatusTime(status))),
+                        FetchV1DeviceStatusPagesAsync(from, to, config, ct), status => new ListedRow(
+                            status.Id, DeviceStatusTime(status) ?? now, DeviceStatusTime(status),
+                            Record: DeviceStatusTime(status) is null ? null : status)),
                     async (id, ct) => (await FetchOrFailAsync<DeviceStatus[]>(
                             $"{V1DeviceStatusEndpoint}?count=1&find[_id]={Uri.EscapeDataString(id)}", V1DeviceStatusEndpoint, config, ct))
                         .Any(status => string.Equals(status.Id, id, StringComparison.OrdinalIgnoreCase)))
                 {
                     Slice = RecentWindow,
                     IsSeries = true,
+                    StoreAsync = (records, ct) => StoreLateDeviceStatusesAsync(records.Cast<DeviceStatus>().ToList(), config, now, ct),
+                    // The store itself leaves out one that a person deleted.
+                    TakenAsync = (keys, ct) => publisher.Copied.GetHeldRowsAsync(CopiedRowKind.DeviceStatus, ConnectorSource, keys, ct),
                 };
             yield break;
         }
@@ -141,6 +150,17 @@ public partial class NocturneRemoteConnectorService
                 ShownForAsync = SpanShownForAsync,
             };
 
+        if (spans)
+            yield return new RowSource(
+                SyncDataType.StateSpans, CopiedRowKind.ProfileActivation,
+                (_, from, to, ct) => ActivationRowsAsync(from ?? to - MonthWindow, to, config, ct),
+                ExistsAsync: null)
+            {
+                StoreAsync = (records, ct) => PublishByRouteAsync(records.Cast<ProfileActivation>().ToList(), config, ct),
+                // The store itself refuses a switch that a person deleted.
+                TakenAsync = (keys, ct) => publisher.Copied.GetHeldRowsAsync(CopiedRowKind.ProfileActivation, ConnectorSource, keys, ct),
+            };
+
         if (activity || types.Contains(SyncDataType.Sleep))
             yield return new RowSource(
                 SyncDataType.Sleep, CopiedRowKind.SleepSession,
@@ -166,6 +186,34 @@ public partial class NocturneRemoteConnectorService
                 SyncDataType.Food, CopiedRowKind.Food,
                 (_, _, _, _) => new[] { _remoteFoods.Select(id => new ListedRow(id, default, default(DateTime))).ToArray() }.ToAsyncEnumerable(),
                 async (id, ct) => await FindOnRemoteAsync<Food>(NocturneRemoteConstants.Foods, id, ct) is not null);
+    }
+
+    /// <remarks>A remote that predates activations lists none.</remarks>
+    private async IAsyncEnumerable<ListedRow[]> ActivationRowsAsync(
+        DateTime from, DateTime to, NocturneRemoteConnectorConfiguration config, [EnumeratorCancellation] CancellationToken ct)
+    {
+        if (await FetchAppliedProfileActivationsAsync(from, to, config, ct) is { } activations)
+            yield return
+            [
+                .. activations.Select(ToProfileActivation).Select(activation => new ListedRow(
+                    activation.SyncIdentifier, activation.StartTimestamp, activation.EndTimestamp, Record: activation)),
+            ];
+    }
+
+    /// <summary>
+    ///     Stores what the crawl went past. A status can hold nothing that is stored, which the publish of recent ones
+    ///     leaves out, and one from before <see cref="BaseConnectorService{TConfig}.LiveSpan"/> is news to no client.
+    /// </summary>
+    private async Task<bool> StoreLateDeviceStatusesAsync(
+        List<DeviceStatus> statuses, NocturneRemoteConnectorConfiguration config, DateTime now, CancellationToken ct)
+    {
+        foreach (var part in statuses.GroupBy(status => DeviceStatusTime(status) >= now - LiveSpan))
+        {
+            if (await PublishRecentByRouteAsync(part.ToList(), config, ct, part.Key ? null : WriteOrigin.Backfill) is null)
+                return false;
+        }
+
+        return true;
     }
 
     /// <summary>The listed span that another source sent of the same event, as the deduplication of an instance joins spans.</summary>
@@ -330,7 +378,8 @@ public partial class NocturneRemoteConnectorService
                         && (!proofs.TryGetValue(row.Category ?? default, out var proof) || until < proof.Until))
                         proofs[row.Category ?? default] = (row.Key, until);
                 }
-                else if (!row.EditedByPerson && (row.SyncIdentifier is not { } identifier || !identifiers.Contains(identifier))
+                else if (source.ExistsAsync is not null && !row.EditedByPerson
+                    && (row.SyncIdentifier is not { } identifier || !identifiers.Contains(identifier))
                     && !connector._lookups.LookedUpRecently(connector.LookupSource, LookupKey(row.Key), now))
                     missing.Add(row);
             }
@@ -485,7 +534,7 @@ public partial class NocturneRemoteConnectorService
 
                 try
                 {
-                    if (await source.ExistsAsync(key, ct))
+                    if (await source.ExistsAsync!(key, ct))
                         connector._lookups.Remember(connector.LookupSource, LookupKey(key), now + LookUpAgainAfter);
                     else
                         _gone.Add(key);
@@ -508,7 +557,7 @@ public partial class NocturneRemoteConnectorService
         {
             foreach (var key in _shared)
             {
-                if (!await source.ExistsAsync(key, ct))
+                if (!await source.ExistsAsync!(key, ct))
                     throw connector.FetchFailed(
                         source.Kind.ToString(), "the remote does not find a record it lists by its id", ConnectorSyncReason.AnswerUnreadable);
             }

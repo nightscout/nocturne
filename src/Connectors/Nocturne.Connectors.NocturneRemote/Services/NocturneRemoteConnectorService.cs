@@ -666,16 +666,15 @@ public partial class NocturneRemoteConnectorService : BaseConnectorService<Noctu
     }
 
     /// <summary>
-    ///     The activations in force on the remote during the window, or null from a remote that predates
-    ///     them, whose profile switches arrive as the Profile spans <see cref="SyncStateSpansAsync"/>
-    ///     already replayed.
+    ///     The activations in force on the remote during the window, from its first one when <paramref name="from"/> is
+    ///     null, or null from a remote that predates them, whose profile switches arrive as the Profile spans
+    ///     <see cref="SyncStateSpansAsync"/> already replayed.
     /// </summary>
     private async Task<List<ProfileActivationDto>?> FetchAppliedProfileActivationsAsync(
         DateTime? from, DateTime? to, NocturneRemoteConnectorConfiguration config, CancellationToken ct)
     {
-        var url = $"{NocturneRemoteConstants.ProfileActivations}?applied=true";
-        if (from.HasValue)
-            url += $"&from={from.Value.ToUniversalTime():o}";
+        // Left out, the remote reads it as a month before the end.
+        var url = $"{NocturneRemoteConstants.ProfileActivations}?applied=true&from={(from ?? DateTime.UnixEpoch).ToUniversalTime():o}";
         if (to.HasValue)
             url += $"&to={to.Value.ToUniversalTime():o}";
 
