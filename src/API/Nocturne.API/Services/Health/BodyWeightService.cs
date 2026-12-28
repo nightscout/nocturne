@@ -11,14 +11,15 @@ namespace Nocturne.API.Services.Health;
 /// <see cref="IBodyWeightService"/> over <see cref="IHealthSeriesRepository{T}"/>, broadcasting each
 /// committed write.
 /// </summary>
-public class BodyWeightService(
+internal class BodyWeightService(
     IHealthSeriesRepository<BodyWeight> repository,
     IDocumentProcessingService documentProcessingService,
-    ISignalRBroadcastService signalRBroadcastService
+    ISignalRBroadcastService signalRBroadcastService,
+    ServedDocuments? served = null
 ) : IBodyWeightService
 {
     private readonly HealthSeriesWriter<BodyWeight> _series =
-        new(repository, documentProcessingService, signalRBroadcastService, "bodyweight");
+        new(repository, documentProcessingService, signalRBroadcastService, "bodyweight", served: served);
 
     public async Task<IEnumerable<BodyWeight>> GetBodyWeightsAsync(
         int count = 10,

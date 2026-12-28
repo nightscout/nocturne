@@ -12,16 +12,17 @@ namespace Nocturne.API.Services.Health;
 /// <see cref="IStepCountService"/> over <see cref="IObservedHealthSeriesRepository{T}"/>, broadcasting
 /// each committed write.
 /// </summary>
-public class StepCountService(
+internal class StepCountService(
     IObservedHealthSeriesRepository<StepCount> repository,
     IDocumentProcessingService documentProcessingService,
     ISignalRBroadcastService signalRBroadcastService,
     IHealthSourceRule sources,
-    IUpstreamDeletion<Activity>? upstreamDeletion = null
+    IUpstreamDeletion<Activity>? upstreamDeletion = null,
+    ServedDocuments? served = null
 ) : IStepCountService
 {
     private readonly HealthSeriesWriter<StepCount> _series =
-        new(repository, documentProcessingService, signalRBroadcastService, "stepcount", upstreamDeletion);
+        new(repository, documentProcessingService, signalRBroadcastService, "stepcount", upstreamDeletion, served);
 
     public async Task<IEnumerable<StepCount>> GetStepCountsAsync(
         int count = 10,

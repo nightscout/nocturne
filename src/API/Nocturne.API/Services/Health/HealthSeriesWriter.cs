@@ -18,7 +18,8 @@ internal sealed class HealthSeriesWriter<T>(
     IDocumentProcessingService documentProcessingService,
     ISignalRBroadcastService signalRBroadcastService,
     string collection,
-    IUpstreamDeletion<Activity>? upstreamDeletion = null)
+    IUpstreamDeletion<Activity>? upstreamDeletion = null,
+    ServedDocuments? served = null)
     where T : class, IProcessableDocument
 {
     public async Task<IEnumerable<T>> CreateAsync(IEnumerable<T> records, WriteOrigin origin, CancellationToken ct)
@@ -27,11 +28,7 @@ internal sealed class HealthSeriesWriter<T>(
         var result = (await repository.UpsertAsync(processed, ct)).ToList();
 
         if (origin == WriteOrigin.Live)
-        {
-            await signalRBroadcastService.BroadcastStorageCreateAsync(
-                collection,
-                new { collection, data = result, count = result.Count });
-        }
+            await AnnounceAsync(result, [], () => BroadcastCreatedAsync(result));
 
         return result;
     }
@@ -42,9 +39,7 @@ internal sealed class HealthSeriesWriter<T>(
         if (result is null)
             return null;
 
-        await signalRBroadcastService.BroadcastStorageUpdateAsync(
-            collection,
-            new { collection, data = result, id });
+        await AnnounceAsync([result], [], () => BroadcastUpdatedAsync(result, id));
         return result;
     }
 
@@ -57,10 +52,30 @@ internal sealed class HealthSeriesWriter<T>(
             if (!await repository.DeleteAsync(id, ct))
                 return false;
 
-            await signalRBroadcastService.BroadcastStorageDeleteAsync(
-                collection,
-                new StorageDeleteEvent(collection, id));
+            await AnnounceAsync([], [(id, null)], () => BroadcastDeletedAsync(id));
             return true;
         }
     }
+
+    private Task AnnounceAsync(IReadOnlyList<T> written, IReadOnlyList<(string Id, object? Record)> deleted, Func<Task> send) =>
+        served is null
+            ? send()
+            : served.AnnounceAsync(
+                typeof(T),
+                written,
+                deleted,
+                send,
+                new DocumentSends(
+                    record => BroadcastCreatedAsync([(T)record]),
+                    record => BroadcastUpdatedAsync((T)record, ((T)record).Id!),
+                    (id, _) => BroadcastDeletedAsync(id)));
+
+    private Task BroadcastCreatedAsync(IReadOnlyList<T> records) =>
+        signalRBroadcastService.BroadcastStorageCreateAsync(collection, new { collection, data = records, count = records.Count });
+
+    private Task BroadcastUpdatedAsync(T record, string id) =>
+        signalRBroadcastService.BroadcastStorageUpdateAsync(collection, new { collection, data = record, id });
+
+    private Task BroadcastDeletedAsync(string id) =>
+        signalRBroadcastService.BroadcastStorageDeleteAsync(collection, new StorageDeleteEvent(collection, id));
 }

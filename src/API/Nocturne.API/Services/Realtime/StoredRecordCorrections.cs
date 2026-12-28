@@ -16,8 +16,7 @@ namespace Nocturne.API.Services.Realtime;
 /// the same records meanwhile (<see cref="OverlappingWrites"/>).
 /// </summary>
 /// <remarks>
-/// It covers the types whose duplicate copies a client is told to drop. Glucose is not one: a client follows every
-/// stream, and is not told of the stored readings a write links.
+/// Reads show a sensor reading that is a copy, so it is gone only when it is deleted.
 /// </remarks>
 internal sealed class StoredRecordCorrections(OverlappingWrites writes, INocturneDbContextFactory contexts)
 {
@@ -28,14 +27,21 @@ internal sealed class StoredRecordCorrections(OverlappingWrites writes, INocturn
 
     private static readonly IReadOnlyDictionary<Type, Read> Reads = new Dictionary<Type, Read>
     {
-        [typeof(Bolus)] = ReadOf<BolusEntity>(BolusMapper.ToDomainModel),
-        [typeof(CarbIntake)] = ReadOf<CarbIntakeEntity>(CarbIntakeMapper.ToDomainModel),
-        [typeof(BGCheck)] = ReadOf<BGCheckEntity>(BGCheckMapper.ToDomainModel),
-        [typeof(BolusCalculation)] = ReadOf<BolusCalculationEntity>(BolusCalculationMapper.ToDomainModel),
-        [typeof(DeviceEvent)] = ReadOf<DeviceEventEntity>(DeviceEventMapper.ToDomainModel),
-        [typeof(Note)] = ReadOf<NoteEntity>(NoteMapper.ToDomainModel),
-        [typeof(TempBasal)] = ReadOf<TempBasalEntity>(TempBasalMapper.ToDomainModel),
-        [typeof(StateSpan)] = ReadOf<StateSpanEntity>(StateSpanMapper.ToDomainModel),
+        [typeof(Bolus)] = ReadWithoutCopiesOf<BolusEntity>(BolusMapper.ToDomainModel),
+        [typeof(CarbIntake)] = ReadWithoutCopiesOf<CarbIntakeEntity>(CarbIntakeMapper.ToDomainModel),
+        [typeof(BGCheck)] = ReadWithoutCopiesOf<BGCheckEntity>(BGCheckMapper.ToDomainModel),
+        [typeof(BolusCalculation)] = ReadWithoutCopiesOf<BolusCalculationEntity>(BolusCalculationMapper.ToDomainModel),
+        [typeof(DeviceEvent)] = ReadWithoutCopiesOf<DeviceEventEntity>(DeviceEventMapper.ToDomainModel),
+        [typeof(Note)] = ReadWithoutCopiesOf<NoteEntity>(NoteMapper.ToDomainModel),
+        [typeof(TempBasal)] = ReadWithoutCopiesOf<TempBasalEntity>(TempBasalMapper.ToDomainModel),
+        [typeof(StateSpan)] = ReadWithoutCopiesOf<StateSpanEntity>(StateSpanMapper.ToDomainModel),
+        [typeof(SensorGlucose)] = ReadOf<SensorGlucoseEntity>(SensorGlucoseMapper.ToDomainModel),
+        [typeof(MeterGlucose)] = ReadOf<MeterGlucoseEntity>(MeterGlucoseMapper.ToDomainModel),
+        [typeof(Calibration)] = ReadOf<CalibrationEntity>(CalibrationMapper.ToDomainModel),
+        [typeof(BasalInjection)] = ReadOf<BasalInjectionEntity>(BasalInjectionMapper.ToDomainModel),
+        [typeof(ApsSnapshot)] = ReadOf<ApsSnapshotEntity>(ApsSnapshotMapper.ToDomainModel),
+        [typeof(PumpSnapshot)] = ReadOf<PumpSnapshotEntity>(PumpSnapshotMapper.ToDomainModel),
+        [typeof(UploaderSnapshot)] = ReadOf<UploaderSnapshotEntity>(UploaderSnapshotMapper.ToDomainModel),
     };
 
     /// <summary>
@@ -70,14 +76,19 @@ internal sealed class StoredRecordCorrections(OverlappingWrites writes, INocturn
         return await read(db, rows);
     }
 
-    private static Read ReadOf<TEntity>(Func<TEntity, object> toRecord)
-        where TEntity : class, IDuplicateFlagged, ISoftDeletable =>
+    private static Read ReadWithoutCopiesOf<TEntity>(Func<TEntity, object> toRecord)
+        where TEntity : class, IDuplicateFlagged, ISoftDeletable => ReadOf(toRecord, e => !e.IsDuplicate);
+
+    /// <param name="toRecord">Maps a row.</param>
+    /// <param name="served">Whether reads show a row that is not deleted; all of them when not given.</param>
+    private static Read ReadOf<TEntity>(Func<TEntity, object> toRecord, Func<TEntity, bool>? served = null)
+        where TEntity : class, IIdentified, ISoftDeletable =>
         async (db, rows) =>
         [
             .. (await db.LookUpPlannedForAsync(
                     rows.Count,
                     ct => db.Set<TEntity>().IncludingDeleted().AsNoTracking().Where(e => rows.Contains(e.Id)).ToListAsync(ct),
                     CancellationToken.None))
-                .Select(e => new StoredRecord(toRecord(e), e.DeletedAt is null && !e.IsDuplicate)),
+                .Select(e => new StoredRecord(toRecord(e), e.DeletedAt is null && served?.Invoke(e) != false)),
         ];
 }
