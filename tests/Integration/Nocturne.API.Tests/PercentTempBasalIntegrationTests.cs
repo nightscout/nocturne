@@ -56,7 +56,11 @@ public class PercentTempBasalIntegrationTests : ApiIntegrationTestBase
 
     private static object CareportalTemp(string createdAt, double percent) => new
     {
-        eventType = "Temp Basal", duration = 30, percent, created_at = createdAt, enteredBy = "careportal",
+        eventType = "Temp Basal",
+        duration = 30,
+        percent,
+        created_at = createdAt,
+        enteredBy = "careportal",
     };
 
     private static object AapsTemp(string createdAt, double percent, double rate) => new Dictionary<string, object>
@@ -232,15 +236,24 @@ public class PercentTempBasalIntegrationTests : ApiIntegrationTestBase
 
         await Import(new Treatment
         {
-            Id = ObjectIdFor(createdAt), EventType = "Temp Basal", Duration = 30, Percent = -50,
-            Created_at = createdAt, EnteredBy = "careportal",
+            Id = ObjectIdFor(createdAt),
+            EventType = "Temp Basal",
+            Duration = 30,
+            Percent = -50,
+            Created_at = createdAt,
+            EnteredBy = "careportal",
         });
         (await StoredAtAsync(createdAt)).Rate.Should().BeApproximately(0.5, 1e-9);
 
         await Import(new Treatment
         {
-            Id = ObjectIdFor(At(switchAt)), EventType = "Profile Switch", Profile = store, Percentage = 150,
-            Duration = 60, Created_at = At(switchAt), EnteredBy = "careportal",
+            Id = ObjectIdFor(At(switchAt)),
+            EventType = "Profile Switch",
+            Profile = store,
+            Percentage = 150,
+            Duration = 60,
+            Created_at = At(switchAt),
+            EnteredBy = "careportal",
         });
 
         (await StoredAtAsync(createdAt)).Rate.Should().BeApproximately(0.75, 1e-9);
@@ -264,20 +277,34 @@ public class PercentTempBasalIntegrationTests : ApiIntegrationTestBase
 
         await Import(new Treatment
         {
-            Id = ObjectIdFor(At(temporaryAt)), EventType = "Profile Switch", Profile = store, Percentage = 50,
-            Duration = 60, Created_at = At(temporaryAt), EnteredBy = "careportal",
+            Id = ObjectIdFor(At(temporaryAt)),
+            EventType = "Profile Switch",
+            Profile = store,
+            Percentage = 50,
+            Duration = 60,
+            Created_at = At(temporaryAt),
+            EnteredBy = "careportal",
         });
         await Import(new Treatment
         {
-            Id = ObjectIdFor(createdAt), EventType = "Temp Basal", Duration = 30, Percent = -50,
-            Created_at = createdAt, EnteredBy = "careportal",
+            Id = ObjectIdFor(createdAt),
+            EventType = "Temp Basal",
+            Duration = 30,
+            Percent = -50,
+            Created_at = createdAt,
+            EnteredBy = "careportal",
         });
         (await StoredAtAsync(createdAt)).Rate.Should().BeApproximately(0.5, 1e-9);
 
         await Import(new Treatment
         {
-            Id = ObjectIdFor(At(permanentAt)), EventType = "Profile Switch", Profile = store, Percentage = 150,
-            Duration = 0, Created_at = At(permanentAt), EnteredBy = "careportal",
+            Id = ObjectIdFor(At(permanentAt)),
+            EventType = "Profile Switch",
+            Profile = store,
+            Percentage = 150,
+            Duration = 0,
+            Created_at = At(permanentAt),
+            EnteredBy = "careportal",
         });
 
         (await StoredAtAsync(createdAt)).Rate.Should().BeApproximately(0.75, 1e-9);
@@ -381,8 +408,15 @@ public class PercentTempBasalIntegrationTests : ApiIntegrationTestBase
         var id = ObjectIdFor($"dose-{percent}-{rate}-{duration}");
         Dictionary<string, object?> Upload(double insulin, double? carbs) => new Dictionary<string, object?>
         {
-            ["_id"] = id, ["eventType"] = "Temp Basal", ["created_at"] = createdAt, ["enteredBy"] = "synthetic",
-            ["percent"] = percent, ["rate"] = rate, ["duration"] = duration, ["insulin"] = insulin, ["carbs"] = carbs,
+            ["_id"] = id,
+            ["eventType"] = "Temp Basal",
+            ["created_at"] = createdAt,
+            ["enteredBy"] = "synthetic",
+            ["percent"] = percent,
+            ["rate"] = rate,
+            ["duration"] = duration,
+            ["insulin"] = insulin,
+            ["carbs"] = carbs,
         }.Where(field => field.Value is not null).ToDictionary();
 
         await PostAsync("/api/v1/treatments", Upload(2, 24));
@@ -425,8 +459,12 @@ public class PercentTempBasalIntegrationTests : ApiIntegrationTestBase
         var createdAt = At(DaysAgo(0.2));
         var upload = new Dictionary<string, object?>
         {
-            ["_id"] = ObjectIdFor($"delivered-{percent}"), ["eventType"] = "Temp Basal", ["created_at"] = createdAt,
-            ["percent"] = percent, ["duration"] = 30, ["insulin"] = 0.25,
+            ["_id"] = ObjectIdFor($"delivered-{percent}"),
+            ["eventType"] = "Temp Basal",
+            ["created_at"] = createdAt,
+            ["percent"] = percent,
+            ["duration"] = 30,
+            ["insulin"] = 0.25,
         }.Where(field => field.Value is not null).ToDictionary();
 
         for (var sent = 0; sent < 2; sent++)

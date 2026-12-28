@@ -66,8 +66,14 @@ public class TempBasalDoseTests
     {
         Treatment Sent(double? rate, double? duration, double? absolute = null) => new()
         {
-            EventType = "Temp Basal", Mills = 1700000000000, Percent = percent, Insulin = 2, Carbs = 24,
-            Rate = rate, Duration = duration, Absolute = absolute,
+            EventType = "Temp Basal",
+            Mills = 1700000000000,
+            Percent = percent,
+            Insulin = 2,
+            Carbs = 24,
+            Rate = rate,
+            Duration = duration,
+            Absolute = absolute,
         };
 
         WriteBackFingerprint.Of(Sent(null, 30)).Should().Be(WriteBackFingerprint.Of(Sent(4, 30)));

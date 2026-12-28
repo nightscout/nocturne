@@ -11,8 +11,13 @@ public class TreatmentDecomposerTempBasalDoseTests
 {
     private static Treatment Sent(double? rate, double? duration, double? percent = null, double? carbs = 24) => new()
     {
-        EventType = "Temp Basal", Mills = 1700000000000, Percent = percent, Insulin = 2, Carbs = carbs,
-        Rate = rate, Duration = duration,
+        EventType = "Temp Basal",
+        Mills = 1700000000000,
+        Percent = percent,
+        Insulin = 2,
+        Carbs = carbs,
+        Rate = rate,
+        Duration = duration,
     };
 
     /// <summary>An upload with no id sent again must find its rows, or its insulin is stored twice.</summary>
