@@ -62,7 +62,7 @@ public sealed class SiteSignal : ISiteSignal
     {
         var hub = new HubConnectionBuilder()
             .WithUrl(new Uri(client.Link.Address, path), options =>
-                options.AccessTokenProvider = async () => await client.AccessTokenAsync(CancellationToken.None).ConfigureAwait(false))
+                options.AccessTokenProvider = async () => await client.AccessTokenAsync(_stopped.Token).ConfigureAwait(false))
             .Build();
         foreach (var name in events)
             hub.On(name, [typeof(object)], _ =>

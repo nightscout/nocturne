@@ -171,6 +171,25 @@ public class AlertScreenTests
     }
 
     [Fact]
+    public void An_alert_that_goes_on_after_its_acknowledgement_comes_back()
+    {
+        var alert = Alert();
+        Show(alert);
+        After(2);
+        Press(RemoteKey.Right);
+        Press(RemoteKey.Ok);
+        var pressed = _now;
+        _screen.Acknowledged(alert.Key, _now);
+
+        After(1);
+        _screen.Update(alert.Key.Person, [alert], _now, askedAt: pressed);
+        After(0).Cards.Should().BeEmpty("the site was asked before it took the acknowledgement");
+
+        _screen.Update(alert.Key.Person, [alert], _now);
+        After(0).Cards.Should().ContainSingle().Which.AcknowledgeFailed.Should().BeTrue();
+    }
+
+    [Fact]
     public void A_TV_that_may_not_acknowledge_for_everyone_offers_only_to_hide()
     {
         var alert = Alert(canAcknowledge: false);
@@ -272,10 +291,26 @@ public class AlertScreenTests
         Show(alert);
         _screen.TakeRequests();
 
-        foreach (var sound in new[] { false, false, true, true, false })
-            _screen.Drawn(alert.Key, sound);
+        _screen.Drawn(alert.Key);
+        _screen.Drawn(alert.Key);
+        _screen.Sounded(alert.Key);
+        _screen.Sounded(alert.Key);
 
         _screen.TakeRequests().Should().Equal(new ReportShown(alert.Key, false), new ReportShown(alert.Key, true));
+    }
+
+    [Fact]
+    public void An_alert_that_was_only_heard_is_not_reported_as_shown()
+    {
+        var alert = Alert();
+        Show(alert);
+        _screen.TakeRequests();
+
+        _screen.Sounded(alert.Key);
+        _screen.TakeRequests().Should().BeEmpty();
+
+        _screen.Drawn(alert.Key);
+        _screen.TakeRequests().Should().Equal(new ReportShown(alert.Key, true));
     }
 
     [Fact]

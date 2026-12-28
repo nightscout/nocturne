@@ -14,8 +14,16 @@ public enum RemoteKey
     Back,
     Left,
     Right,
+    Up,
+    Down,
     Other,
 }
+
+/// <summary>Someone whose alerts the TV shows.</summary>
+/// <param name="Person">What the TV knows them by.</param>
+/// <param name="Name">The name it shows.</param>
+/// <param name="InContact">Whether their site answered recently.</param>
+public sealed record FollowedPerson(Guid Person, string Name, bool InContact);
 
 /// <summary>A card over what is playing.</summary>
 /// <param name="Alert">The alert it shows.</param>
@@ -44,7 +52,7 @@ public sealed record ScreenView(IReadOnlyList<AlertCard> Cards, IReadOnlyList<Al
 /// <summary>Something the screen asks its host to do.</summary>
 public abstract record ScreenRequest(AlertKey Alert);
 
-/// <summary>Play the alert sound, then report it with <see cref="AlertScreen.Drawn"/>.</summary>
+/// <summary>Play the alert sound, then report it with <see cref="AlertScreen.Sounded"/>.</summary>
 public sealed record PlaySound(AlertKey Alert) : ScreenRequest(Alert);
 
 /// <summary>Tell the site that the alert was shown here.</summary>

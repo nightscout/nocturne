@@ -78,11 +78,10 @@ public sealed class SitePairing
     /// Waits until someone approves or refuses the code, or it expires. A link comes only with
     /// <see cref="PairingOutcome.Connected"/>.
     /// </summary>
-    /// <param name="installId">Names this TV to the site.</param>
     /// <param name="clock">The time now.</param>
     /// <param name="ct">Stops waiting.</param>
     public async Task<(PairingOutcome Outcome, SiteLink? Link)> WaitAsync(
-        string installId, Func<DateTimeOffset> clock, CancellationToken ct)
+        Func<DateTimeOffset> clock, CancellationToken ct)
     {
         var interval = TimeSpan.FromSeconds(Math.Max(_device.Interval, 1));
         while (clock() < _expiresAt)
@@ -105,7 +104,10 @@ public sealed class SitePairing
                 {
                     var token = await SiteJson.ReadAsync<TokenIssued>(answer).ConfigureAwait(false);
                     return token.RefreshToken is { } refresh
-                        ? (PairingOutcome.Connected, new SiteLink(Guid.NewGuid(), NameFrom(_address), _address, _clientId, refresh, installId))
+                        ? (PairingOutcome.Connected, new SiteLink(
+                            // A name of its own for each link: the site refuses a device that belongs to someone else.
+                            Guid.NewGuid(), NameFrom(_address), _address, _clientId, refresh, Guid.NewGuid().ToString(),
+                            token.MayAcknowledge() == true))
                         : throw new JsonException("The site gave no refresh token.");
                 }
 
@@ -149,6 +151,6 @@ public sealed class SitePairing
     private static string NameFrom(Uri address)
     {
         var first = address.Host.Split('.')[0];
-        return first.Length == 0 ? address.Host : char.ToUpperInvariant(first[0]) + first.Substring(1);
+        return first.Length == 0 || address.HostNameType != UriHostNameType.Dns ? address.Host : char.ToUpperInvariant(first[0]) + first.Substring(1);
     }
 }

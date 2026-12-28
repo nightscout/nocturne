@@ -1,0 +1,134 @@
+using Nocturne.Tv.Core.Alerts;
+using Nocturne.Tv.Core.Setup;
+using Tizen.NUI;
+using Tizen.NUI.BaseComponents;
+
+namespace Nocturne.Tv;
+
+/// <summary>Draws the app's own screen, in its main window.</summary>
+internal sealed class SetupWindow
+{
+    private readonly Window _window;
+    private readonly SetupScreen _setup;
+    private readonly View _content = Look.Box(0, 0, 1920, 1080, Look.Background);
+    private TextField? _field;
+    private string _shown = "";
+    private bool _open;
+
+    public SetupWindow(Window window, SetupScreen setup)
+    {
+        (_window, _setup) = (window, setup);
+        _window.SetTransparency(true);
+        _window.Add(_content);
+        _window.KeyEvent += (_, e) =>
+        {
+            if (_open && Remote.KeyOf(e) is { } key)
+                OnRemote(key);
+        };
+    }
+
+    /// <summary>Brings the app's screen to the front.</summary>
+    public void Open()
+    {
+        _open = true;
+        _content.Show();
+        _window.SetOpaqueState(true);
+        _window.SetAcceptFocus(true);
+        _window.Raise();
+        _window.Activate();
+    }
+
+    public void Draw()
+    {
+        if (!_open)
+            return;
+        var page = _setup.View;
+        var shown = $"{page.Title}\n{page.Text}\n{page.Code}\n{page.Field}\n{page.Selected}\n{string.Join("\n", page.Rows)}";
+        if (shown == _shown)
+            return;
+        Rebuild(page);
+        _shown = shown;
+    }
+
+    /// <summary>
+    /// Leaves the screen to what is playing. The window stays, behind everything: an app that hides its
+    /// main window is ended.
+    /// </summary>
+    private void Leave()
+    {
+        _open = false;
+        _content.Hide();
+        _window.BackgroundColor = Color.Transparent;
+        _window.SetOpaqueState(false);
+        _window.SetAcceptFocus(false);
+        _window.Lower();
+    }
+
+    private void OnRemote(RemoteKey key)
+    {
+        if (_field is { } field && key == RemoteKey.Ok)
+            _setup.Enter(field.Text);
+        else if (!_setup.Press(key))
+            Leave();
+    }
+
+    private void Rebuild(SetupPage page)
+    {
+        _field = null;
+        while (_content.ChildCount > 0)
+        {
+            var old = _content.GetChildAt(0);
+            _content.Remove(old);
+            old.Dispose();
+        }
+
+        _content.Add(Look.Line(page.Title, 160, 110, 1600, 100, 76, Look.Text, bold: true));
+        if (page.Text is { } text)
+            _content.Add(Look.Words(text, 160, 230, 1500, 110, 38, Look.Muted));
+        var y = 380;
+        if (page.Code is { } code)
+        {
+            _content.Add(Look.Line(code, 160, y, 1600, 170, 130, Look.Text, bold: true));
+            y += 220;
+        }
+
+        if (page.Field is { } start)
+        {
+            var frame = Look.Box(160, y, 1100, 100, Look.Row, 20);
+            _field = new TextField
+            {
+                Position2D = new Position2D(32, 0),
+                Size2D = new Size2D(1036, 100),
+                Text = start,
+                PixelSize = 44,
+                TextColor = Look.Text,
+                PrimaryCursorColor = new Vector4(1, 1, 1, 1),
+                VerticalAlignment = VerticalAlignment.Center,
+                MaxLength = 200,
+                Focusable = true,
+            };
+            frame.Add(_field);
+            _content.Add(frame);
+            _content.Add(Look.Words("Press OK when you are done, or Back to cancel.", 160, y + 130, 1500, 60, 32, Look.Muted));
+            FocusManager.Instance.SetCurrentFocusView(_field);
+        }
+
+        for (var i = 0; i < page.Rows.Count; i++, y += 104)
+            _content.Add(Row(page.Rows[i], y, i == page.Selected));
+    }
+
+    private static View Row(SetupRow row, int y, bool selected)
+    {
+        var view = Look.Box(160, y, 1100, 88, selected ? Look.Selected : Look.Row, 20);
+        var color = selected ? Look.OnSelected : Look.Text;
+        view.Add(Look.Line(row.Label, 32, 0, row.Value is null ? 1036 : 600, 88, 38, color, selected));
+        if (row.Value is { } value)
+        {
+            var label = Look.Line(value, 640, 0, 428, 88, 34, selected ? Look.OnSelected : Look.Muted);
+            label.HorizontalAlignment = HorizontalAlignment.End;
+            view.Add(label);
+        }
+
+        return view;
+    }
+}

@@ -13,7 +13,7 @@ public class SiteTests
 {
     private static readonly Uri Address = new("https://alex.example.test");
     private static readonly Guid Device = Guid.NewGuid();
-    private static readonly SiteLink Link = new(Guid.NewGuid(), "Alex", Address, "client-1", "refresh-0", "install-1");
+    private static readonly SiteLink Link = new(Guid.NewGuid(), "Alex", Address, "client-1", "refresh-0", "install-1", MayAcknowledge: true);
 
     private readonly FakeSite _site = new();
     private readonly Links _links = new();
@@ -96,7 +96,7 @@ public class SiteTests
             });
         pairing.Code.Should().Be(new PairingCode(
             "ABCD-EFGH", "https://alex.example.test/device", "https://alex.example.test/device?code=ABCD-EFGH", _now.AddMinutes(10)));
-        var (outcome, link) = await pairing.WaitAsync("install-1", () => _now, CancellationToken.None);
+        var (outcome, link) = await pairing.WaitAsync(() => _now, CancellationToken.None);
         return (outcome, link, waits);
     }
 
@@ -105,12 +105,12 @@ public class SiteTests
     {
         Device_flow(
             Refusal("authorization_pending"), Refusal("slow_down"), (HttpStatusCode.BadGateway, "no JSON object"),
-            (HttpStatusCode.OK, new { access_token = "a", expires_in = 3600, refresh_token = "refresh-0" }));
+            (HttpStatusCode.OK, new { access_token = "a", expires_in = 3600, refresh_token = "refresh-0", scope = SitePairing.ScopesFor(true) }));
 
         var (outcome, link, waits) = await PairAsync();
 
         outcome.Should().Be(PairingOutcome.Connected);
-        link.Should().BeEquivalentTo(Link, o => o.Excluding(l => l.Person));
+        link.Should().BeEquivalentTo(Link, o => o.Excluding(l => l.Person).Excluding(l => l.InstallId));
         waits.Should().Equal(5, 5, 10, 10);
     }
 
@@ -152,6 +152,26 @@ public class SiteTests
         alerts.Select(a => (a.Severity, a.CanAcknowledge, a.RequestedByRule)).Should().Equal(
             (AlertSeverity.Warning, true, true), (AlertSeverity.Critical, false, false));
         alerts.Should().OnlyContain(a => a.Key.Person == Link.Person);
+    }
+
+    [Fact]
+    public async Task A_TV_follows_what_the_site_allows_it_and_offers_to_acknowledge_only_then()
+    {
+        Device_flow((HttpStatusCode.OK, new
+        {
+            access_token = "a", expires_in = 3600, refresh_token = "refresh-0", scope = SitePairing.ScopesFor(false),
+        }));
+        var (_, link, _) = await PairAsync(mayAcknowledge: true);
+        link!.MayAcknowledge.Should().BeFalse();
+
+        Intents(Intent("opened", "critical"));
+        _site.Answers["/api/oauth/token"] = _ => (HttpStatusCode.OK, new
+        {
+            access_token = "b", expires_in = 3600, refresh_token = "refresh-1", scope = SitePairing.ScopesFor(false),
+        });
+
+        (await Client().ActiveAsync(CancellationToken.None)).Single().CanAcknowledge.Should().BeFalse();
+        _links.Saved.Last().MayAcknowledge.Should().BeFalse();
     }
 
     [Fact]

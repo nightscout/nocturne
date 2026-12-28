@@ -5,39 +5,91 @@ namespace Nocturne.Tv.Core.Sites;
 
 internal static class SiteJson
 {
-    public static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.Web);
+    public static readonly JsonSerializerOptions Options = new()
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        PropertyNameCaseInsensitive = true,
+    };
 
     public static async Task<T> ReadAsync<T>(HttpResponseMessage response) =>
         JsonSerializer.Deserialize<T>(await response.Content.ReadAsStringAsync().ConfigureAwait(false), Options)
         ?? throw new JsonException("The site answered with nothing.");
 }
 
-internal sealed record ClientRegistered([property: JsonPropertyName("client_id")] string ClientId);
+/// <summary>
+/// Marks a type that is read from JSON. The TV's own System.Text.Json fills only properties that can be set,
+/// of a type it can make without arguments; anything else fails there and nowhere else.
+/// </summary>
+internal interface IReadFromJson;
 
-internal sealed record DeviceAuthorization(
-    [property: JsonPropertyName("device_code")] string DeviceCode,
-    [property: JsonPropertyName("user_code")] string UserCode,
-    [property: JsonPropertyName("verification_uri")] string VerificationUri,
-    [property: JsonPropertyName("verification_uri_complete")] string? VerificationUriComplete,
-    [property: JsonPropertyName("expires_in")] int ExpiresIn,
-    [property: JsonPropertyName("interval")] int Interval);
+internal sealed record ClientRegistered : IReadFromJson
+{
+    [JsonPropertyName("client_id")]
+    public string ClientId { get; init; } = "";
+}
 
-internal sealed record TokenIssued(
-    [property: JsonPropertyName("access_token")] string AccessToken,
-    [property: JsonPropertyName("expires_in")] int ExpiresIn,
-    [property: JsonPropertyName("refresh_token")] string? RefreshToken);
+internal sealed record DeviceAuthorization : IReadFromJson
+{
+    [JsonPropertyName("device_code")]
+    public string DeviceCode { get; init; } = "";
 
-internal sealed record OAuthRefusal([property: JsonPropertyName("error")] string? Error);
+    [JsonPropertyName("user_code")]
+    public string UserCode { get; init; } = "";
 
-internal sealed record DeviceRegistered(Guid Id);
+    [JsonPropertyName("verification_uri")]
+    public string VerificationUri { get; init; } = "";
 
-internal sealed record AcknowledgementAnswer(string? Outcome);
+    [JsonPropertyName("verification_uri_complete")]
+    public string? VerificationUriComplete { get; init; }
 
-internal sealed record DeviceIntent(
-    string Intent,
-    Guid ExcursionId,
-    string? RuleName,
-    string? Severity,
-    bool RequestedByRule,
-    bool? AcknowledgesForEveryone,
-    DateTimeOffset StartedAt);
+    [JsonPropertyName("expires_in")]
+    public int ExpiresIn { get; init; }
+
+    [JsonPropertyName("interval")]
+    public int Interval { get; init; }
+}
+
+internal sealed record TokenIssued : IReadFromJson
+{
+    [JsonPropertyName("access_token")]
+    public string AccessToken { get; init; } = "";
+
+    [JsonPropertyName("expires_in")]
+    public int ExpiresIn { get; init; }
+
+    [JsonPropertyName("refresh_token")]
+    public string? RefreshToken { get; init; }
+
+    [JsonPropertyName("scope")]
+    public string? Scope { get; init; }
+
+    /// <summary>Whether the site let the TV acknowledge alerts, or null when it did not say.</summary>
+    public bool? MayAcknowledge() => Scope?.Split(' ').Contains("alerts.readwrite");
+}
+
+internal sealed record OAuthRefusal : IReadFromJson
+{
+    [JsonPropertyName("error")]
+    public string? Error { get; init; }
+}
+
+internal sealed record DeviceRegistered : IReadFromJson
+{
+    public Guid Id { get; init; }
+}
+
+internal sealed record AcknowledgementAnswer : IReadFromJson
+{
+    public string? Outcome { get; init; }
+}
+
+internal sealed record DeviceIntent : IReadFromJson
+{
+    public string Intent { get; init; } = "";
+    public Guid ExcursionId { get; init; }
+    public string? RuleName { get; init; }
+    public string? Severity { get; init; }
+    public bool RequestedByRule { get; init; }
+    public bool? AcknowledgesForEveryone { get; init; }
+    public DateTimeOffset StartedAt { get; init; }
+}

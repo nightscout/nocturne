@@ -1,0 +1,206 @@
+using System.Globalization;
+using Nocturne.Tv.Core.Alerts;
+using Tizen.NUI;
+using Tizen.NUI.BaseComponents;
+using Tizen.System;
+
+namespace Nocturne.Tv;
+
+/// <summary>
+/// Draws the cards and pills over what is playing, in a window that takes the remote only while a card
+/// needs it.
+/// </summary>
+/// <remarks>
+/// The window is made once, then hidden and shown. Of windows made for each card, up to half never appeared.
+/// The way the window is made follows Tizen Notifier (MIT), see <c>THIRD-PARTY.md</c>.
+/// </remarks>
+internal sealed class AlertOverlay
+{
+    /// <summary>
+    /// How long a card has to be up before it counts as shown. The display confirms no frame: the callback for
+    /// that is never called on Tizen 6.5.
+    /// </summary>
+    private static readonly TimeSpan DrawnAfter = TimeSpan.FromSeconds(1);
+
+    private const int Width = 760;
+    private const int Height = 1000;
+    private const int Edge = 40;
+    private const int Gap = 20;
+
+    private readonly Window _window;
+    private readonly View _content = Look.Box(0, 0, Width, Height, Color.Transparent);
+    private readonly Action<AlertKey> _onDrawn;
+    private readonly List<(AlertKey Alert, DateTimeOffset At)> _drawing = [];
+    private bool _visible;
+    private string _shown = "";
+    private bool _holdsRemote;
+
+    /// <param name="onRemote">Takes the keys of the remote while a card holds it.</param>
+    /// <param name="onDrawn">Called with an alert once its card has been up for <see cref="DrawnAfter"/> on a display that is on.</param>
+    public AlertOverlay(Action<RemoteKey> onRemote, Action<AlertKey> onDrawn)
+    {
+        _onDrawn = onDrawn;
+        _window = new Window("nocturne-alerts", new Rectangle(1920 - Width - Edge, Edge, Width, Height), true)
+        {
+            Type = WindowType.Notification,
+            BackgroundColor = Color.Transparent,
+        };
+        _window.SetTransparency(true);
+        _window.SetOpaqueState(false);
+        _window.SetAcceptFocus(false);
+        _window.SetNotificationLevel(NotificationLevel.High);
+        _window.Add(_content);
+        _window.KeyEvent += (_, e) =>
+        {
+            if (Remote.KeyOf(e) is { } key)
+                onRemote(key);
+        };
+        _window.VisibilityChanged += (_, e) => _visible = e.Visibility;
+        _window.Hide();
+    }
+
+    /// <summary>Brings the window in line with <paramref name="view"/>.</summary>
+    public void Draw(ScreenView view, DateTimeOffset now)
+    {
+        // The remote goes back at once, also when the drawing below fails.
+        if (_holdsRemote && !view.HoldsRemote)
+            HoldRemote(false);
+
+        var shown = string.Join("\n", view.Cards.Select(c => $"{c} {Started(c.Alert)}").Concat(view.Pills.Select(p => p.ToString())));
+        if (shown != _shown)
+        {
+            Rebuild(view);
+            _shown = shown;
+        }
+
+        _drawing.RemoveAll(d => view.Cards.All(c => c.Alert.Key != d.Alert));
+        foreach (var card in view.Cards.Where(c => _drawing.All(d => d.Alert != c.Alert.Key)))
+            _drawing.Add((card.Alert.Key, now));
+        if (_visible && Display.State != DisplayState.Off)
+        {
+            foreach (var (alert, _) in _drawing.Where(d => now - d.At >= DrawnAfter))
+                _onDrawn(alert);
+        }
+
+        if (!_holdsRemote && view.HoldsRemote)
+            HoldRemote(true);
+    }
+
+    private void HoldRemote(bool hold)
+    {
+        _window.SetAcceptFocus(hold);
+        if (hold)
+            _window.Raise();
+        _holdsRemote = hold;
+    }
+
+    private void Rebuild(ScreenView view)
+    {
+        while (_content.ChildCount > 0)
+        {
+            var old = _content.GetChildAt(0);
+            _content.Remove(old);
+            old.Dispose();
+        }
+
+        var y = 0;
+        foreach (var card in view.Cards)
+            y = Place(card.Large ? LargeCard(card) : SmallCard(card), y);
+        foreach (var pill in view.Pills)
+            y = Place(Pill(pill), y);
+
+        if (y == 0)
+        {
+            _window.Hide();
+            return;
+        }
+
+        _window.Show();
+    }
+
+    private int Place(View view, int y)
+    {
+        view.Position2D = new Position2D(Width - view.Size2D.Width, y);
+        _content.Add(view);
+        return y + view.Size2D.Height + Gap;
+    }
+
+    private static View LargeCard(AlertCard card)
+    {
+        var view = Look.Box(0, 0, Width, card.PersonName is null ? 290 : 350, Look.Card, 24);
+        var y = 28;
+        view.Add(Look.Box(0, 24, 10, view.Size2D.Height - 48, ColorOf(card.Alert)));
+        if (card.PersonName is { } name)
+        {
+            view.Add(Look.Line(name, 44, y, Width - 80, 72, 60, Look.Text, bold: true));
+            y += 76;
+        }
+
+        view.Add(Look.Line(card.Alert.RuleName, 44, y, Width - 80, 64, card.PersonName is null ? 52 : 42, Look.Text, bold: card.PersonName is null));
+        y += 68;
+        view.Add(Look.Line(Detail(card), 44, y, Width - 80, 44, 30, card.AcknowledgeFailed || card.Stale ? Look.Warning : Look.Muted));
+
+        if (card.Selected is { } selected)
+        {
+            var row = view.Size2D.Height - 96;
+            view.Add(Button("Hide", 44, row, 200, selected == CardChoice.Hide));
+            if (card.Alert.CanAcknowledge)
+                view.Add(Button("Acknowledge", 264, row, 300, selected == CardChoice.Acknowledge));
+        }
+
+        return view;
+    }
+
+    private static View SmallCard(AlertCard card)
+    {
+        var view = Look.Box(0, 0, 600, 132, Look.Card, 20);
+        view.Add(Look.Box(0, 20, 8, 92, ColorOf(card.Alert)));
+        view.Add(Look.Line(Heading(card.PersonName, card.Alert), 36, 16, 540, 56, 40, Look.Text, bold: true));
+        view.Add(Look.Line(Detail(card), 36, 72, 540, 40, 28, card.Stale ? Look.Warning : Look.Muted));
+        return view;
+    }
+
+    private static View Pill(AlertPill pill)
+    {
+        var view = Look.Box(0, 0, 460, 72, Look.Card, 36);
+        view.Add(Look.Box(28, 26, 20, 20, pill.Stale ? Look.Muted : ColorOf(pill.Alert), 10));
+        view.Add(Look.Line(Heading(pill.PersonName, pill.Alert), 68, 10, 364, 52, 32, pill.Stale ? Look.Muted : Look.Text, bold: true));
+        return view;
+    }
+
+    private static View Button(string text, int x, int y, int width, bool selected)
+    {
+        var button = Look.Box(x, y, width, 68, selected ? Look.Selected : Look.Row, 34);
+        button.Add(Look.Line(text, 0, 0, width, 68, 32, selected ? Look.OnSelected : Look.Text, selected, centered: true));
+        return button;
+    }
+
+    private static string Heading(string? person, TvAlert alert) =>
+        person is null ? alert.RuleName : $"{person}: {alert.RuleName}";
+
+    private static string Detail(AlertCard card)
+    {
+        if (card.AcknowledgeFailed)
+            return "Could not acknowledge. The alert is still active.";
+        return card.Stale ? "No contact with Nocturne. This can be out of date." : Started(card.Alert);
+    }
+
+    private static string Started(TvAlert alert)
+    {
+        // The time of the site, so not the clock the screen runs on.
+        var minutes = (int)(DateTimeOffset.UtcNow - alert.StartedAt).TotalMinutes;
+        return minutes switch
+        {
+            < 1 => "Started just now",
+            < 60 => $"Started {minutes.ToString(CultureInfo.InvariantCulture)} min ago",
+            _ => $"Started {(minutes / 60).ToString(CultureInfo.InvariantCulture)} h ago",
+        };
+    }
+
+    private static Color ColorOf(TvAlert alert) => alert.Severity switch
+    {
+        AlertSeverity.Critical => Look.Critical,
+        AlertSeverity.Warning => Look.Warning,
+        _ => Look.Info,
+    };
+}

@@ -45,6 +45,10 @@ public sealed class AlertScreen(AlertScreenSettings settings)
             _people[person] = new Person { Name = name, LastContact = now };
     }
 
+    /// <summary>The people the TV follows, and whether it has contact with the site of each.</summary>
+    public IReadOnlyList<FollowedPerson> People(DateTimeOffset now) =>
+        [.. _people.Select(p => new FollowedPerson(p.Key, p.Value.Name, p.Value.Heard && !IsStale(p.Value, now)))];
+
     /// <summary>Stops following a person and takes their alerts off the screen.</summary>
     public void Unfollow(Guid person) => _people.Remove(person);
 
@@ -52,12 +56,17 @@ public sealed class AlertScreen(AlertScreenSettings settings)
     /// Takes all the alerts of <paramref name="person"/> that are active and unanswered now. One that is no
     /// longer among them leaves the screen, wherever it was answered.
     /// </summary>
-    public void Update(Guid person, IReadOnlyCollection<TvAlert> active, DateTimeOffset now)
+    /// <param name="person">Whose alerts they are.</param>
+    /// <param name="active">All of them.</param>
+    /// <param name="now">The time now.</param>
+    /// <param name="askedAt">When the site was asked for them, if that was earlier.</param>
+    public void Update(Guid person, IReadOnlyCollection<TvAlert> active, DateTimeOffset now, DateTimeOffset? askedAt = null)
     {
         if (!_people.TryGetValue(person, out var followed))
             return;
 
         followed.LastContact = now;
+        followed.Heard = true;
         var gone = followed.Alerts.Keys.Except(active.Select(a => a.Key.Alert)).ToList();
         foreach (var alert in gone)
             followed.Alerts.Remove(alert);
@@ -73,6 +82,10 @@ public sealed class AlertScreen(AlertScreenSettings settings)
             if (alert.Severity > tracked.Alert.Severity)
                 tracked.CardSince = null;
             tracked.Alert = alert;
+
+            // The site took the acknowledgement, and the alert goes on.
+            if (tracked.AcknowledgedAt < (askedAt ?? now))
+                AcknowledgeFailed(alert.Key);
         }
     }
 
@@ -116,16 +129,28 @@ public sealed class AlertScreen(AlertScreenSettings settings)
     }
 
     /// <summary>
-    /// Takes note that the host drew the card of <paramref name="alert"/>, and whether it played the sound.
-    /// The site is told once, and again when a sound follows.
+    /// Takes note that the display has the card of <paramref name="alert"/>. The site is told once, and again
+    /// when a sound follows.
     /// </summary>
-    public void Drawn(AlertKey alert, bool soundPlayed)
+    public void Drawn(AlertKey alert)
     {
-        if (Find(alert) is not { } tracked || (tracked.ShownReported && (!soundPlayed || tracked.SoundReported)))
+        if (Find(alert) is not { Drawn: false } tracked)
             return;
-        tracked.ShownReported = true;
-        tracked.SoundReported |= soundPlayed;
-        _requests.Add(new ReportShown(alert, tracked.SoundReported));
+        tracked.Drawn = true;
+        _requests.Add(new ReportShown(alert, tracked.Sounded));
+    }
+
+    /// <summary>
+    /// Takes note that the sound of <paramref name="alert"/> played. That says nothing about the card, so an
+    /// alert that was only heard is not reported as shown.
+    /// </summary>
+    public void Sounded(AlertKey alert)
+    {
+        if (Find(alert) is not { Sounded: false } tracked)
+            return;
+        tracked.Sounded = true;
+        if (tracked.Drawn)
+            _requests.Add(new ReportShown(alert, SoundPlayed: true));
     }
 
     /// <summary>
@@ -160,12 +185,20 @@ public sealed class AlertScreen(AlertScreenSettings settings)
         return true;
     }
 
+    /// <summary>Takes note that the site took an acknowledgement from here. The card stays away while the alert does.</summary>
+    public void Acknowledged(AlertKey alert, DateTimeOffset now)
+    {
+        if (Find(alert) is { Acknowledging: true } tracked)
+            tracked.AcknowledgedAt = now;
+    }
+
     /// <summary>Puts the card back as a new one, saying so, when the site did not take an acknowledgement from here.</summary>
     public void AcknowledgeFailed(AlertKey alert)
     {
         if (Find(alert) is not { Acknowledging: true } tracked)
             return;
         tracked.Acknowledging = false;
+        tracked.AcknowledgedAt = null;
         tracked.AcknowledgeFailed = true;
         tracked.CardSince = null;
         if (_controlled == alert)
@@ -233,6 +266,7 @@ public sealed class AlertScreen(AlertScreenSettings settings)
     {
         public required string Name { get; set; }
         public required DateTimeOffset LastContact { get; set; }
+        public bool Heard { get; set; }
         public Dictionary<Guid, Tracked> Alerts { get; } = [];
     }
 
@@ -241,10 +275,11 @@ public sealed class AlertScreen(AlertScreenSettings settings)
         public required TvAlert Alert { get; set; }
         public DateTimeOffset? CardSince { get; set; }
         public bool SoundAsked { get; set; }
-        public bool ShownReported { get; set; }
-        public bool SoundReported { get; set; }
+        public bool Drawn { get; set; }
+        public bool Sounded { get; set; }
         public bool Hidden { get; set; }
         public bool Acknowledging { get; set; }
+        public DateTimeOffset? AcknowledgedAt { get; set; }
         public bool AcknowledgeFailed { get; set; }
     }
 }

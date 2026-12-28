@@ -16,7 +16,7 @@ public class AlertFollowerTests : IAsyncLifetime
     private static readonly TimeSpan Soon = TimeSpan.FromSeconds(20);
     private static readonly Guid Alert = Guid.NewGuid();
     private static readonly SiteLink Link =
-        new(Guid.NewGuid(), "Alex", new Uri("https://alex.example.test"), "client-1", "refresh-0", "install-1");
+        new(Guid.NewGuid(), "Alex", new Uri("https://alex.example.test"), "client-1", "refresh-0", "install-1", MayAcknowledge: true);
 
     private readonly AlertScreen _screen = new(new AlertScreenSettings());
     private readonly BlockingCollection<Action> _posted = [];
@@ -24,13 +24,14 @@ public class AlertFollowerTests : IAsyncLifetime
     private readonly Site _site = new();
     private readonly Links _links = new();
     private readonly AlertFollower _follower;
+    private DateTimeOffset _now = DateTimeOffset.UtcNow;
 
     public AlertFollowerTests() =>
         _follower = new AlertFollower(_screen, _links, () => DateTimeOffset.UtcNow, _posted.Add);
 
     public Task InitializeAsync()
     {
-        var client = new SiteClient(new HttpClient(_site), Link, _links, () => DateTimeOffset.UtcNow);
+        var client = new SiteClient(new HttpClient(_site), Link, _links, () => _now);
         _follower.Follow(client, _signal);
         return Task.CompletedTask;
     }
@@ -68,11 +69,14 @@ public class AlertFollowerTests : IAsyncLifetime
         private readonly Guid _device = Guid.NewGuid();
         public volatile bool Down;
         public volatile bool LinkEnded;
+        public volatile bool Hangs;
         public volatile bool Active = true;
         public ConcurrentQueue<string> Posts { get; } = [];
 
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
+            if (Hangs)
+                await Task.Delay(Timeout.Infinite, ct);
             var path = request.RequestUri!.AbsolutePath;
             if (request.Method == HttpMethod.Post)
                 Posts.Enqueue(path);
@@ -90,7 +94,7 @@ public class AlertFollowerTests : IAsyncLifetime
                     """),
                 _ => (HttpStatusCode.NoContent, ""),
             };
-            return Task.FromResult(new HttpResponseMessage(status) { Content = new StringContent(body, Encoding.UTF8, "application/json") });
+            return new HttpResponseMessage(status) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
         }
     }
 
@@ -136,6 +140,21 @@ public class AlertFollowerTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_site_that_hangs_during_a_renewal_holds_up_neither_an_acknowledgement_nor_the_end_of_the_app()
+    {
+        _site.Active = true;
+        RunUntil(() => View().Cards.Count == 1);
+        _now += TimeSpan.FromHours(2);
+        _site.Hangs = true;
+        _signal.Changed.Release();
+        SpinWait.SpinUntil(() => _signal.Changed.CurrentCount == 0, Soon).Should().BeTrue();
+
+        await _follower.DoAsync(new Acknowledge(new AlertKey(Link.Person, Alert))).WaitAsync(Soon);
+
+        await _follower.DisposeAsync().AsTask().WaitAsync(Soon);
+    }
+
+    [Fact]
     public void A_link_the_site_ended_is_forgotten_with_its_alerts()
     {
         Guid? ended = null;
@@ -159,7 +178,7 @@ public class AlertFollowerTests : IAsyncLifetime
 
         await _follower.DisconnectAsync(Link.Person);
 
-        _links.Removed.Should().Equal(Link.Person);
+        _links.Removed.Should().NotBeEmpty().And.OnlyContain(p => p == Link.Person);
         View().Cards.Should().BeEmpty();
     }
 

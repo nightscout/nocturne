@@ -34,6 +34,18 @@ public sealed class AlertFollower(
         _followed[person] = new Followed(client, signal, stop, Task.Run(() => ReadAsync(client, signal, stop.Token)));
     }
 
+    /// <summary>Changes the name the TV shows a person with.</summary>
+    public Task RenameAsync(Guid person, string name)
+    {
+        if (!_followed.TryGetValue(person, out var followed))
+            return Task.CompletedTask;
+        screen.Follow(person, name, clock());
+        return followed.Client.RenameAsync(name);
+    }
+
+    /// <summary>The addresses of the sites the TV follows.</summary>
+    public IEnumerable<Uri> Addresses => _followed.Values.Select(f => f.Client.Link.Address);
+
     /// <summary>Stops following a person and removes everything the TV keeps about them.</summary>
     public async Task DisconnectAsync(Guid person)
     {
@@ -43,6 +55,7 @@ public sealed class AlertFollower(
         {
             _followed.Remove(person);
             await followed.StopAsync().ConfigureAwait(false);
+            await followed.Client.ForgetAsync().ConfigureAwait(false);
         }
     }
 
@@ -63,8 +76,7 @@ public sealed class AlertFollower(
 
     public async ValueTask DisposeAsync()
     {
-        foreach (var followed in _followed.Values)
-            await followed.StopAsync().ConfigureAwait(false);
+        await Task.WhenAll(_followed.Values.Select(f => f.StopAsync())).ConfigureAwait(false);
         _followed.Clear();
     }
 
@@ -75,11 +87,12 @@ public sealed class AlertFollower(
         {
             try
             {
+                var askedAt = clock();
                 var alerts = await client.ActiveAsync(ct).ConfigureAwait(false);
                 post(() =>
                 {
                     if (!ct.IsCancellationRequested)
-                        screen.Update(person, alerts, clock());
+                        screen.Update(person, alerts, clock(), askedAt);
                 });
             }
             catch (SiteLinkEndedException)
@@ -88,6 +101,12 @@ public sealed class AlertFollower(
                 {
                     store.Remove(person);
                     screen.Unfollow(person);
+                    if (_followed.TryGetValue(person, out var ended) && ended.Client == client)
+                    {
+                        _followed.Remove(person);
+                        _ = ended.StopAsync();
+                    }
+
                     LinkEnded?.Invoke(person);
                 });
                 return;
@@ -119,6 +138,7 @@ public sealed class AlertFollower(
             using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
             limit.CancelAfter(TimeSpan.FromSeconds(10));
             await client.AcknowledgeAsync(alert.Alert, limit.Token).ConfigureAwait(false);
+            post(() => screen.Acknowledged(alert, clock()));
         }
         catch (Exception) when (!ct.IsCancellationRequested)
         {

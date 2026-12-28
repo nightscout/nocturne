@@ -10,14 +10,15 @@ namespace Nocturne.Tv.Core.Sites;
 /// <param name="ClientId">The client this TV registered as on the site.</param>
 /// <param name="RefreshToken">Gets a new access token. The site replaces it with each one.</param>
 /// <param name="InstallId">Names this TV to the site, the same through every registration.</param>
+/// <param name="MayAcknowledge">Whether the site lets this TV acknowledge alerts.</param>
 public sealed record SiteLink(
-    Guid Person, string Name, Uri Address, string ClientId, string RefreshToken, string InstallId)
+    Guid Person, string Name, Uri Address, string ClientId, string RefreshToken, string InstallId, bool MayAcknowledge = false)
 {
     /// <summary>Keeps the token out of anything that prints the link.</summary>
     public override string ToString() => $"{nameof(SiteLink)} {Person}";
 }
 
-/// <summary>Keeps the links between runs, in storage only this app can read.</summary>
+/// <summary>Keeps the links between runs, in storage only this app can read. Called from several threads.</summary>
 public interface ISiteLinkStore
 {
     void Save(SiteLink link);

@@ -1,0 +1,154 @@
+using System.Collections.Concurrent;
+using Nocturne.Tv.Core;
+using Nocturne.Tv.Core.Alerts;
+using Nocturne.Tv.Core.Setup;
+using Nocturne.Tv.Core.Sites;
+using Tizen.NUI;
+using Timer = Tizen.NUI.Timer;
+
+namespace Nocturne.Tv;
+
+/// <summary>
+/// The TV app. Its own screen shows only when someone opens it. After that it stays behind what is playing,
+/// and draws alerts over it.
+/// </summary>
+internal sealed class TvApp : NUIApplication, ISetupActions
+{
+    internal const string LogTag = "NOCTURNETV";
+
+    private const uint TickMilliseconds = 50;
+
+    private readonly ConcurrentQueue<Action> _posted = new();
+    private readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(15) };
+
+    private TvStorage _storage = null!;
+    private AlertScreen _alerts = null!;
+    private AlertFollower _follower = null!;
+    private AlertOverlay _overlay = null!;
+    private SetupWindow _setup = null!;
+    private Timer _tick = null!;
+
+    private static readonly DateTimeOffset StartedAt = DateTimeOffset.UtcNow;
+    private static readonly System.Diagnostics.Stopwatch SinceStart = System.Diagnostics.Stopwatch.StartNew();
+
+    /// <summary>
+    /// A clock that only goes forward. A TV sets its own after it starts, and a card that is up then would stay
+    /// or go by the difference.
+    /// </summary>
+    private static DateTimeOffset Now => StartedAt + SinceStart.Elapsed;
+
+    protected override void OnCreate()
+    {
+        base.OnCreate();
+        TizenLog($"Started on .NET {Environment.Version}");
+        _storage = new TvStorage(Tizen.Applications.Application.Current.DirectoryInfo.Data);
+        _alerts = new AlertScreen(_storage.Settings);
+        _follower = new AlertFollower(_alerts, _storage, () => Now, _posted.Enqueue);
+        _overlay = new AlertOverlay(key => _alerts.Press(key, Now), _alerts.Drawn);
+        _setup = new SetupWindow(GetDefaultWindow(), new SetupScreen(this, _posted.Enqueue));
+        foreach (var link in _storage.Links)
+            StartFollowing(link);
+        _setup.Open();
+
+        _tick = new Timer(TickMilliseconds);
+        _tick.Tick += (_, _) =>
+        {
+            Tick();
+            return true;
+        };
+        _tick.Start();
+    }
+
+    protected override void OnAppControlReceived(Tizen.Applications.AppControlReceivedEventArgs e)
+    {
+        base.OnAppControlReceived(e);
+        _setup.Open();
+    }
+
+    protected override void OnTerminate()
+    {
+        _tick.Stop();
+        base.OnTerminate();
+    }
+
+    private void Tick()
+    {
+        try
+        {
+            while (_posted.TryDequeue(out var action))
+                action();
+            _overlay.Draw(_alerts.View(Now), Now);
+            foreach (var request in _alerts.TakeRequests())
+                Do(request);
+            _setup.Draw();
+        }
+        catch (Exception ex)
+        {
+            // An exception that leaves a timer ends the app, and with it every later alert.
+            TizenLog($"Tick failed: {ex}");
+        }
+    }
+
+    private void Do(ScreenRequest request)
+    {
+        if (request is not PlaySound sound)
+        {
+            _ = _follower.DoAsync(request);
+            return;
+        }
+
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                AlertSound.Play();
+                _posted.Enqueue(() => _alerts.Sounded(sound.Alert));
+            }
+            catch (Exception ex)
+            {
+                TizenLog($"No sound: {ex.Message}");
+            }
+        });
+    }
+
+    private void StartFollowing(SiteLink link)
+    {
+        var client = new SiteClient(_http, link, _storage, () => Now);
+        _follower.Follow(client, new SiteSignal(client));
+    }
+
+    /// <summary>Never takes a token, an address or a name: other apps can read the log.</summary>
+    internal static void TizenLog(string text) => Tizen.Log.Info(LogTag, text);
+
+    IReadOnlyList<FollowedPerson> ISetupActions.People => _alerts.People(Now);
+
+    AlertScreenSettings ISetupActions.Settings
+    {
+        get => _alerts.Settings;
+        set
+        {
+            _alerts.Settings = value;
+            _storage.Settings = value;
+        }
+    }
+
+    bool ISetupActions.Follows(Uri address) => _follower.Addresses.Contains(address);
+
+    Task<SitePairing> ISetupActions.StartPairingAsync(Uri address, bool mayAcknowledge, CancellationToken ct) =>
+        SitePairing.StartAsync(_http, address, mayAcknowledge, Now, ct);
+
+    Task<(PairingOutcome Outcome, SiteLink? Link)> ISetupActions.WaitForPairingAsync(SitePairing pairing, CancellationToken ct) =>
+        pairing.WaitAsync(() => Now, ct);
+
+    void ISetupActions.Follow(SiteLink link)
+    {
+        _storage.Save(link);
+        StartFollowing(link);
+    }
+
+    void ISetupActions.Rename(Guid person, string name) => _ = _follower.RenameAsync(person, name);
+
+    void ISetupActions.Disconnect(Guid person) => _ = _follower.DisconnectAsync(person);
+
+    private static void Main(string[] args) => new TvApp().Run(args);
+}

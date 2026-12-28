@@ -1,0 +1,269 @@
+using Nocturne.Tv.Core.Alerts;
+using Nocturne.Tv.Core.Sites;
+
+namespace Nocturne.Tv.Core.Setup;
+
+/// <summary>A line the remote can select.</summary>
+/// <param name="Label">What it is.</param>
+/// <param name="Value">What it is set to, if it is a setting.</param>
+public sealed record SetupRow(string Label, string? Value = null);
+
+/// <summary>One page of the app's own screen.</summary>
+/// <param name="Title">Its heading.</param>
+/// <param name="Text">An explanation under the heading.</param>
+/// <param name="Code">A pairing code to show large.</param>
+/// <param name="Field">
+/// The text to start from when the page asks for text, or null when it does not. The host shows a text field
+/// and gives the answer to <see cref="SetupScreen.Enter"/>.
+/// </param>
+/// <param name="Rows">What the remote can select.</param>
+/// <param name="Selected">The row it is on.</param>
+public sealed record SetupPage(
+    string Title, string? Text, string? Code, string? Field, IReadOnlyList<SetupRow> Rows, int Selected);
+
+/// <summary>What the setup pages do to the rest of the app.</summary>
+public interface ISetupActions
+{
+    IReadOnlyList<FollowedPerson> People { get; }
+
+    AlertScreenSettings Settings { get; set; }
+
+    bool Follows(Uri address);
+
+    /// <summary>Asks a site for a pairing code.</summary>
+    Task<SitePairing> StartPairingAsync(Uri address, bool mayAcknowledge, CancellationToken ct);
+
+    /// <summary>Waits until the code is answered. The link it gives is not followed yet.</summary>
+    Task<(PairingOutcome Outcome, SiteLink? Link)> WaitForPairingAsync(SitePairing pairing, CancellationToken ct);
+
+    /// <summary>Stores a new link and starts following it.</summary>
+    void Follow(SiteLink link);
+
+    void Rename(Guid person, string name);
+
+    void Disconnect(Guid person);
+}
+
+/// <summary>
+/// The app's own screen: who the TV follows, and its settings. Like <see cref="AlertScreen"/> it draws
+/// nothing, and belongs to the thread that draws.
+/// </summary>
+public sealed class SetupScreen
+{
+    /// <summary>The most people one TV follows, so that the names on it stay large enough to read.</summary>
+    public const int MostPeople = 4;
+
+    private readonly ISetupActions _actions;
+    private readonly Action<Action> _post;
+    private Func<Page> _page;
+    private int _selected;
+    private CancellationTokenSource? _pairing;
+
+    public SetupScreen(ISetupActions actions, Action<Action> post) =>
+        (_actions, _post, _page) = (actions, post, Home);
+
+    /// <summary>What to draw now.</summary>
+    public SetupPage View
+    {
+        get
+        {
+            var page = _page();
+            _selected = Math.Max(0, Math.Min(_selected, page.Rows.Length - 1));
+            return new SetupPage(page.Title, page.Text, page.Code, page.Field, [.. page.Rows.Select(r => r.Row)], _selected);
+        }
+    }
+
+    /// <summary>Handles a key of the remote. False when it leaves the app, whose alerts go on.</summary>
+    public bool Press(RemoteKey key)
+    {
+        var page = _page();
+        switch (key)
+        {
+            case RemoteKey.Up:
+                _selected = Math.Max(0, _selected - 1);
+                break;
+            case RemoteKey.Down:
+                _selected = Math.Min(page.Rows.Length - 1, _selected + 1);
+                break;
+            case RemoteKey.Ok when _selected < page.Rows.Length:
+                page.Rows[_selected].Choose();
+                break;
+            case RemoteKey.Back:
+                if (page.Back is null)
+                    return false;
+                page.Back();
+                break;
+        }
+
+        return true;
+    }
+
+    /// <summary>Takes the text that a page asked for.</summary>
+    public void Enter(string text) => _page().Entered?.Invoke(text.Trim());
+
+    private void Go(Func<Page> page) => (_page, _selected) = (page, 0);
+
+    private void GoHome()
+    {
+        _pairing?.Cancel();
+        _pairing = null;
+        Go(Home);
+    }
+
+    private Page Home()
+    {
+        var people = _actions.People;
+        var settings = _actions.Settings;
+        List<(SetupRow, Action)> rows =
+        [
+            .. people.Select(p => (new SetupRow(p.Name, p.InContact ? "Connected" : "No contact"), (Action)(() => Go(() => PersonPage(p.Person))))),
+        ];
+        if (people.Count < MostPeople)
+            rows.Add((new SetupRow(people.Count == 0 ? "Connect to Nocturne" : "Add a person"), () => Go(() => AddressPage(null, ""))));
+        rows.Add((
+            new SetupRow("Alerts to show", settings.From == AlertSeverity.Critical ? "Critical" : "Warning and critical"),
+            () => _actions.Settings = settings with
+            {
+                From = settings.From == AlertSeverity.Critical ? AlertSeverity.Warning : AlertSeverity.Critical,
+            }));
+        rows.Add((
+            new SetupRow("Sound for critical alerts", settings.Sound ? "On" : "Off"),
+            () => _actions.Settings = settings with { Sound = !settings.Sound }));
+        return new Page(
+            "Nocturne",
+            people.Count == 0
+                ? "This TV shows alerts over what is playing. Keep your phone near you: a TV can be off or muted."
+                : "Alerts show over what is playing. Press Back to return to it.",
+            [.. rows]);
+    }
+
+    private Page PersonPage(Guid person)
+    {
+        if (_actions.People.FirstOrDefault(p => p.Person == person) is not { } followed)
+            return Message("Disconnected", "The TV no longer shows alerts for this person.");
+        return new Page(followed.Name, followed.InContact ? "Connected" : "No contact with Nocturne. The TV keeps trying.",
+        [
+            (new SetupRow("Change name"), () => Go(() => NamePage(followed))),
+            (new SetupRow("Disconnect"), () => Go(() => DisconnectPage(followed))),
+        ])
+        { Back = GoHome };
+    }
+
+    private Page NamePage(FollowedPerson person) =>
+        new("Name on this TV", null, [])
+        {
+            Field = person.Name,
+            Entered = name =>
+            {
+                if (name.Length > 0)
+                    _actions.Rename(person.Person, name);
+                Go(() => PersonPage(person.Person));
+            },
+            Back = () => Go(() => PersonPage(person.Person)),
+        };
+
+    private Page DisconnectPage(FollowedPerson person) =>
+        new($"Disconnect {person.Name}?", "This TV will not show their alerts, and removes what it stored.",
+        [
+            (new SetupRow("Cancel"), () => Go(() => PersonPage(person.Person))),
+            (new SetupRow("Disconnect"), () =>
+            {
+                _actions.Disconnect(person.Person);
+                GoHome();
+            }),
+        ])
+        { Back = () => Go(() => PersonPage(person.Person)) };
+
+    private Page AddressPage(string? problem, string text) =>
+        new("Nocturne address", problem ?? "Enter the address you open Nocturne with, for example alex.example.com", [])
+        {
+            Field = text,
+            Entered = entered =>
+            {
+                if (AddressFrom(entered) is not { } address)
+                    Go(() => AddressPage("That is not a web address. Check it and try again.", entered));
+                else if (_actions.Follows(address))
+                    Go(() => AddressPage("This TV is already connected to that address.", entered));
+                else
+                    Go(() => AcknowledgePage(address, entered));
+            },
+            Back = GoHome,
+        };
+
+    private Page AcknowledgePage(Uri address, string entered) =>
+        new("Acknowledge from this TV?", "Acknowledging stops an alert for everyone. Anyone with the remote could do it.",
+        [
+            (new SetupRow("No, only hide alerts here"), () => Pair(address, entered, mayAcknowledge: false)),
+            (new SetupRow("Yes, allow it"), () => Pair(address, entered, mayAcknowledge: true)),
+        ])
+        { Back = () => Go(() => AddressPage(null, entered)) };
+
+    private Page Message(string title, string text) =>
+        new(title, text, [(new SetupRow("OK"), GoHome)]) { Back = GoHome };
+
+    private void Pair(Uri address, string entered, bool mayAcknowledge)
+    {
+        var pairing = _pairing = new CancellationTokenSource();
+        Go(() => new Page("Connecting", address.Host, [(new SetupRow("Cancel"), GoHome)]) { Back = GoHome });
+        _ = Task.Run(() => PairAsync(address, entered, mayAcknowledge, pairing));
+    }
+
+    private async Task PairAsync(Uri address, string entered, bool mayAcknowledge, CancellationTokenSource stop)
+    {
+        // Someone who left the page does not get it back, nor a link they no longer wait for.
+        void Show(Action action) => _post(() =>
+        {
+            if (_pairing == stop)
+                action();
+        });
+
+        try
+        {
+            var pairing = await _actions.StartPairingAsync(address, mayAcknowledge, stop.Token).ConfigureAwait(false);
+            var code = pairing.Code;
+            Show(() => Go(() => new Page(
+                "Approve this TV", $"On your phone or computer, open {code.Address} and enter this code:",
+                [(new SetupRow("Cancel"), GoHome)])
+            { Code = code.Code, Back = GoHome }));
+
+            var (outcome, link) = await _actions.WaitForPairingAsync(pairing, stop.Token).ConfigureAwait(false);
+            Show(() =>
+            {
+                if (link is not null)
+                    _actions.Follow(link);
+                Go(() => outcome switch
+                {
+                    PairingOutcome.Connected => Message("Connected", "This TV now shows alerts over what is playing."),
+                    PairingOutcome.Refused => Message("Not connected", "The request was refused."),
+                    _ => Message("Not connected", "The code expired. Start again to get a new one."),
+                });
+            });
+        }
+        catch (Exception) when (!stop.IsCancellationRequested)
+        {
+            Show(() => Go(() => AddressPage($"Could not connect to {address.Host}. Check the address and try again.", entered)));
+        }
+        catch (Exception)
+        {
+            // Someone left the page.
+        }
+    }
+
+    /// <summary>The address of a site as someone types it with a remote, usually without a scheme.</summary>
+    private static Uri? AddressFrom(string text)
+    {
+        var full = text.Contains("://") ? text : "https://" + text;
+        return Uri.TryCreate(full, UriKind.Absolute, out var address)
+               && address.Scheme is "https" or "http" && address.Host.Length > 0 && !text.Contains(' ')
+            ? new Uri(address.GetLeftPart(UriPartial.Authority))
+            : null;
+    }
+
+    private sealed record Page(string Title, string? Text, (SetupRow Row, Action Choose)[] Rows)
+    {
+        public string? Code { get; init; }
+        public string? Field { get; init; }
+        public Action<string>? Entered { get; init; }
+        public Action? Back { get; init; }
+    }
+}

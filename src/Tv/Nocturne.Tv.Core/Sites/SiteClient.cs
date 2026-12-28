@@ -22,36 +22,45 @@ public sealed class SiteClient(HttpClient http, SiteLink link, ISiteLinkStore st
     private SiteLink _link = link;
     private (string Token, DateTimeOffset ExpiresAt)? _access;
     private (Guid Id, DateTimeOffset RegisterAgainAt)? _device;
+    private bool _forgotten;
 
     public SiteLink Link => _link;
 
     /// <summary>
     /// A token that works now. The site replaces the refresh token with each access token and takes the
-    /// old one as stolen, so only one renewal runs at a time, and the new one is stored before it is used.
+    /// old one as stolen once the new one was used, so only one renewal runs at a time, and the new one is
+    /// stored before it is used. One that is cut off does no harm: the old token still works.
     /// </summary>
+    /// <param name="ct">Stops the renewal.</param>
+    /// <param name="refused">A token the site refused before its time, which is not given out again.</param>
     /// <exception cref="SiteLinkEndedException">The site no longer accepts this TV.</exception>
-    public async Task<string> AccessTokenAsync(CancellationToken ct)
+    public async Task<string> AccessTokenAsync(CancellationToken ct, string? refused = null)
     {
         await _renewing.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            if (_access is { } access && clock() < access.ExpiresAt - RenewBefore)
+            if (_forgotten)
+                throw new SiteLinkEndedException();
+            if (_access is { } access && access.Token != refused && clock() < access.ExpiresAt - RenewBefore)
                 return access.Token;
 
             using var request = SitePairing.Form(
                 ("grant_type", "refresh_token"), ("client_id", _link.ClientId), ("refresh_token", _link.RefreshToken));
-            // Not cancelled by the caller: a renewal the site carried out and this TV did not read ends the link.
-            using var answer = await http.PostAsync(new Uri(_link.Address, "/api/oauth/token"), request, CancellationToken.None)
-                .ConfigureAwait(false);
+            using var answer = await http.PostAsync(new Uri(_link.Address, "/api/oauth/token"), request, ct).ConfigureAwait(false);
             if (answer.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.Unauthorized
                 && await SitePairing.RefusalOf(answer).ConfigureAwait(false) is "invalid_grant" or "invalid_client")
                 throw new SiteLinkEndedException();
             answer.EnsureSuccessStatusCode();
 
             var token = await SiteJson.ReadAsync<TokenIssued>(answer).ConfigureAwait(false);
-            if (token.RefreshToken is { } refresh && refresh != _link.RefreshToken)
+            var renewed = _link with
             {
-                _link = _link with { RefreshToken = refresh };
+                RefreshToken = token.RefreshToken ?? _link.RefreshToken,
+                MayAcknowledge = token.MayAcknowledge() ?? _link.MayAcknowledge,
+            };
+            if (renewed != _link)
+            {
+                _link = renewed;
                 store.Save(_link);
             }
 
@@ -61,6 +70,51 @@ public sealed class SiteClient(HttpClient http, SiteLink link, ISiteLinkStore st
         finally
         {
             _renewing.Release();
+        }
+    }
+
+    /// <summary>Changes the name the TV shows the person with.</summary>
+    public async Task RenameAsync(string name)
+    {
+        await _renewing.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            if (_forgotten)
+                return;
+            _link = _link with { Name = name };
+            store.Save(_link);
+        }
+        finally
+        {
+            _renewing.Release();
+        }
+    }
+
+    /// <summary>
+    /// Forgets the link, and asks the site to end it. It waits for a renewal that is under way, which would
+    /// otherwise store the link again.
+    /// </summary>
+    public async Task ForgetAsync()
+    {
+        await _renewing.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            _forgotten = true;
+            store.Remove(_link.Person);
+        }
+        finally
+        {
+            _renewing.Release();
+        }
+
+        try
+        {
+            using var request = SitePairing.Form(("token", _link.RefreshToken), ("token_type_hint", "refresh_token"));
+            using var answer = await http.PostAsync(new Uri(_link.Address, "/api/oauth/revoke"), request).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (SitePairing.IsNetworkFailure(ex, CancellationToken.None))
+        {
+            // The TV keeps no credential. The site still lists the TV, where its owner can remove it.
         }
     }
 
@@ -122,17 +176,19 @@ public sealed class SiteClient(HttpClient http, SiteLink link, ISiteLinkStore st
 
     private async Task<HttpResponseMessage> SendAsync(HttpMethod method, string path, object? body, CancellationToken ct)
     {
-        for (var again = false; ; again = true)
+        string? refused = null;
+        while (true)
         {
+            var token = await AccessTokenAsync(ct, refused).ConfigureAwait(false);
             using var request = new HttpRequestMessage(method, new Uri(_link.Address, path));
-            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", await AccessTokenAsync(ct).ConfigureAwait(false));
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
             if (body is not null)
                 request.Content = new StringContent(JsonSerializer.Serialize(body, SiteJson.Options), Encoding.UTF8, "application/json");
             var answer = await http.SendAsync(request, ct).ConfigureAwait(false);
-            if (answer.StatusCode != HttpStatusCode.Unauthorized || again)
+            if (answer.StatusCode != HttpStatusCode.Unauthorized || refused is not null)
                 return answer;
             answer.Dispose();
-            _access = null;
+            refused = token;
         }
     }
 
@@ -148,5 +204,5 @@ public sealed class SiteClient(HttpClient http, SiteLink link, ISiteLinkStore st
         },
         intent.StartedAt,
         intent.RequestedByRule,
-        intent.AcknowledgesForEveryone == true);
+        _link.MayAcknowledge && intent.AcknowledgesForEveryone == true);
 }
