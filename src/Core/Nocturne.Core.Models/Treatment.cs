@@ -220,6 +220,11 @@ public class Treatment : ProcessableDocumentBase
     public bool InsulinIsDoseBesideTempBasal =>
         TreatmentTypes.IsTempBasal(EventType) && (HasDoseBeside || TreatmentFallbackKey.HoldsFood(this));
 
+    /// <summary>Whether <see cref="Rate"/> or <see cref="Duration"/> of this temp basal is worked out from its insulin.</summary>
+    [JsonIgnore]
+    public bool DeliveryIsFromInsulin =>
+        TreatmentTypes.IsTempBasal(EventType) && (Rate != (_rate ?? _absolute) || Duration != (_duration ?? 0));
+
     /// <summary>
     /// The doses the Nightscout document this was read from holds and this does not. Each reads as null here, as a
     /// dose the document leaves out does. Set by the reads of a Nightscout site alone; never on the wire.
@@ -617,13 +622,14 @@ public class Treatment : ProcessableDocumentBase
     /// <summary>
     /// Basal rate (used for temp basal treatments).
     /// If not explicitly set, checks Absolute, or attempts to calculate from Insulin / (Duration/60), unless
-    /// <see cref="InsulinIsDoseBesideTempBasal"/>.
+    /// <see cref="InsulinIsDoseBesideTempBasal"/>. NIGHTSCOUT-COMPAT: Nightscout drops an insulin of 0, so it is no
+    /// insulin here, not a delivery of nothing.
     /// Setting <see cref="double.NaN"/> marks one that cannot be read (<see cref="RateIsUnread"/>).
     /// </summary>
     [JsonIgnore]
     public double? Rate
     {
-        get => InsulinIsDoseBesideTempBasal ? _rate ?? _absolute : RateWithAnyInsulin;
+        get => InsulinIsDoseBesideTempBasal || Insulin is not > 0 ? _rate ?? _absolute : RateWithAnyInsulin;
         set
         {
             RateIsUnread = value is double.NaN;
