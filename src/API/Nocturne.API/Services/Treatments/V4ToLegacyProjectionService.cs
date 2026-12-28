@@ -791,7 +791,7 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
     public async Task<ServedByRows> GetServedRowsAsync(IReadOnlyCollection<Guid> rows, CancellationToken ct = default)
     {
         await using var db = await _contexts.CreateAsync(ct);
-        return await db.LookUpPlannedForAsync(rows.Count, token => ReadServedRowsAsync(db, _ => rows, token), ct);
+        return await db.LookUpPlannedForAsync(rows.Count, token => ReadServedRowsAsync(db, _ => rows, withGoneParts: true, token), ct);
     }
 
     /// <inheritdoc />
@@ -799,11 +799,11 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
     {
         await using var db = await _contexts.CreateAsync(ct);
         return await db.LookUpPlannedForAsync(
-            rows.Count, token => ReadServedRowsAsync(db, table => IdsOf(rows, table), token), ct);
+            rows.Count, token => ReadServedRowsAsync(db, table => IdsOf(rows, table), withGoneParts: false, token), ct);
     }
 
     private async Task<ServedByRows> ReadServedRowsAsync(
-        NocturneDbContext db, Func<ILegacyTreatmentTable, IReadOnlyCollection<Guid>> rowsOf, CancellationToken ct)
+        NocturneDbContext db, Func<ILegacyTreatmentTable, IReadOnlyCollection<Guid>> rowsOf, bool withGoneParts, CancellationToken ct)
     {
         var none = new HashSet<Guid>();
         var groups = new List<ShownCopies>();
@@ -855,6 +855,7 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
                 shown.AddRange(await table.LiveByCorrelationAsync(db, doses, ct));
         }
 
+        IReadOnlyList<FetchedRecord> goneParts = withGoneParts ? await GonePartsAsync(db, doses, ct) : [];
         shown = [.. shown.DistinctBy(RecordId)];
         // A Note or a part of a dose is served apart only since the record it was written with is gone.
         foreach (var part in shown.Where(row => row.Record is Note || LegacyTreatmentTables.IsPartOfDose(row.Record)))
@@ -883,19 +884,60 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
         var withDose = shown.Where(row => row.Record is Bolus or CarbIntake && apart.Contains(row.Id))
             .SelectMany(dose => doseParts[((IV4Record)dose.Record).CorrelationId].Select(id => (Dose: dose.Id, Part: id)))
             .ToLookup(pair => pair.Dose, pair => pair.Part);
+        var goneApart = deleted.Select(d => d.Row)
+            .Where(row => row.Record is CarbIntake || LegacyTreatmentTables.IsPartOfDose(row.Record))
+            .Concat(goneParts).SelectMany(row => new[] { Apart(row), Apart(row with { ServedAs = null }) })
+            .DistinctBy(t => (t.RecordId, t.Id)).ToList();
+        // The extended part of a dose can be a copy of a temp basal, whose legacy id a row stored since can hold too.
+        var heldSince = goneApart.Count == 0
+            ? []
+            : (await LegacyTreatmentTables.KeyedTableOf<TempBasal>()
+                .LiveByTreatmentKeyAsync(db, [.. goneApart.Select(t => t.Id!).Distinct()], ct)).Select(row => Apart(row).Id).ToHashSet();
         return new ServedByRows(treatments, RowsOf(groups), gone, inPlaceOf, folded, withDose)
         {
             CarbsApart = (await ServeAsync(db, [.. shown.Where(row => row.Record is CarbIntake && folded.Contains(row.Id))], ct))
                 .ToDictionary(RecordId, Apart),
+            GoneApart = [.. goneApart.Where(t => !heldSince.Contains(t.Id))],
         };
 
-        // Clients hold a duplicate group under the id of the copy that names it.
+        // Clients hold a duplicate group under the id of the copy that names it. When copies of it were deleted at several
+        // times, which one named it when clients were told is not known.
         static Treatment Apart(FetchedRecord row)
         {
             var treatment = row.Table.Project(row.Record, CarbFoodIndex.Empty);
             treatment.Id = row.ServedAs ?? treatment.Id;
             return treatment;
         }
+    }
+
+    /// <summary>
+    /// The deleted carb intakes and parts of doses of <paramref name="correlations"/>, a duplicate group as clients held it.
+    /// An upload stores the bolus of a meal first, so a delete can take the stored carbs before the upload comes to them.
+    /// The upload then stores new ones, and the deleted ones are none of its rows.
+    /// </summary>
+    private static async Task<IReadOnlyList<FetchedRecord>> GonePartsAsync(
+        NocturneDbContext db, IReadOnlyCollection<Guid> correlations, CancellationToken ct)
+    {
+        var gone = new List<FetchedRecord>();
+        if (correlations.Count == 0)
+            return gone;
+
+        foreach (var table in LegacyTreatmentTables.CorrelatedTables.Where(table => table.Model != typeof(Bolus)))
+        {
+            Guid[] shown =
+            [
+                .. (await table.InWindowByCorrelationAsync(db, correlations, from: null, to: null, includeDeleted: true, ct))
+                    .Where(row => row.Deleted).Select(RecordId),
+            ];
+            if (shown.Length == 0)
+                continue;
+            Guid[] deleted = [.. (await table.WithCopiesAsync(db, shown, ct)).Where(row => row.Deleted).Select(RecordId)];
+            // A copy restored since the deleted ones were read is served in the document clients hold.
+            foreach (var before in (await table.BeforeDeleteAsync(db, deleted, copies: new HashSet<Guid>(), ct)).Where(before => before.Left is null))
+                gone.AddRange([before.Shown, .. before.Hidden]);
+        }
+
+        return gone;
     }
 
     /// <inheritdoc />

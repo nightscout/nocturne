@@ -62,13 +62,12 @@ public class Treatment : ProcessableDocumentBase
     [JsonIgnore]
     public Guid? CarbsRecordId { get; set; }
 
-    /// <summary>The uuid of the stored bolus calculation the treatment is served with. Never on the wire.</summary>
+    /// <summary>
+    /// The uuids of the stored calculations and extended parts of the dose the treatment is served from, also of those
+    /// it does not show, as it has the fields of one. None is a treatment of its own. Never on the wire.
+    /// </summary>
     [JsonIgnore]
-    public Guid? CalculationRecordId { get; set; }
-
-    /// <summary>The uuid of the stored extended part a bolus or carbs are served with. Never on the wire.</summary>
-    [JsonIgnore]
-    public Guid? ExtendedRecordId { get; set; }
+    public IReadOnlyList<Guid> DosePartIds { get; set; } = [];
 
     /// <summary>
     /// Whether v3 clients are not told of the treatment: a loop app that recorded the dose keeps its own record. Never on

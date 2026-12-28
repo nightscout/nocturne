@@ -613,7 +613,7 @@ internal sealed class LegacyTreatmentStore(
             return new Dictionary<Guid, Treatment>();
 
         return (await _projection.GetProjectedOfCorrelationsAsync(groups, ct))
-            .SelectMany(t => new[] { t.RecordId, t.CarbsRecordId, t.CalculationRecordId }.OfType<Guid>().Select(row => (Row: row, Treatment: t)))
+            .SelectMany(t => new[] { t.RecordId, t.CarbsRecordId }.OfType<Guid>().Concat(t.DosePartIds).Select(row => (Row: row, Treatment: t)))
             .DistinctBy(part => part.Row)
             .ToDictionary(part => part.Row, part => part.Treatment);
     }
