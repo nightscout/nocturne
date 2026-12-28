@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Nocturne.API.Helpers;
 using Nocturne.API.Services.Alerts;
+using Nocturne.API.Services.Alerts.Providers;
 using Nocturne.API.Services.Relay;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.ClientDevices;
@@ -344,7 +345,47 @@ public class ClientDeviceService : IClientDeviceService
             });
         }
 
+        await RecordReachedAsync(
+            db, kind, [.. intents.Where(i => i.Intent == "opened").Select(i => i.ExcursionId)], now, cancellationToken);
         return intents;
+    }
+
+    /// <summary>
+    /// Records the latest send of each alert the device now opens as delivered when it was recorded as
+    /// <see cref="DeviceActionProvider.NotConnected"/>. A device that was away, or one that polls because
+    /// its live connection failed, takes the alert here. A failure to record it does not keep the alert
+    /// from the device: the next snapshot records it.
+    /// </summary>
+    private async Task RecordReachedAsync(
+        NocturneDbContext db, string kind, IReadOnlyCollection<Guid> opened, DateTime now, CancellationToken ct)
+    {
+        if (opened.Count == 0)
+            return;
+
+        try
+        {
+            var missed = await db.AlertDeliveries
+                .Where(d => d.ChannelType == ChannelType.DeviceAction && d.Destination == kind
+                    && d.Status == "failed" && d.LastError == DeviceActionProvider.NotConnected
+                    && opened.Contains(d.AlertInstance!.AlertExcursionId)
+                    && (d.AlertInstance!.RenotifiedAt == null || d.CreatedAt >= d.AlertInstance!.RenotifiedAt))
+                .ToListAsync(ct);
+            if (missed.Count == 0)
+                return;
+
+            foreach (var delivery in missed)
+            {
+                delivery.Status = "delivered";
+                delivery.DeliveredAt = now;
+                delivery.LastError = null;
+            }
+
+            await db.SaveChangesAsync(ct);
+        }
+        catch (Exception ex) when (StoreFailure.Is(ex))
+        {
+            _logger.LogWarning(ex, "Could not record that a {Kind} device took {Count} alerts", kind, opened.Count);
+        }
     }
 
     /// <summary>

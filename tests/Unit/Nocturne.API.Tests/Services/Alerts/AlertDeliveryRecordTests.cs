@@ -9,6 +9,7 @@ using Nocturne.API.Hubs;
 using Nocturne.API.Services.Alerts;
 using Nocturne.API.Services.Alerts.Providers;
 using Nocturne.API.Services.Realtime;
+using Nocturne.API.Tests.Services.Alerts.Providers;
 using Nocturne.API.Tests.Services.Alerts.Webhooks;
 using Nocturne.API.Tests.Services.Relay;
 using Nocturne.Core.Contracts.Notifications;
@@ -106,9 +107,7 @@ public sealed class AlertDeliveryRecordTests
                 .AddSingleton(new WebhookProvider(
                     WebhookTestHarness.Sender(_webhook), WebhookTestHarness.Encryption(), NullLogger<WebhookProvider>.Instance))
                 .AddSingleton(new HomeAssistantProvider(hub.Object, connections, NullLogger<HomeAssistantProvider>.Instance))
-                .AddSingleton(new DeviceActionProvider(
-                    _broadcast.Object, new MemoryCache(new MemoryCacheOptions()),
-                    NullLogger<DeviceActionProvider>.Instance, TimeProvider.System))
+                .AddSingleton(DeviceActionProviders.WithCompanion(_factory, Tenant, _broadcast.Object))
                 .BuildServiceProvider(),
             broadcast: _broadcast.Object,
             logger: _log,

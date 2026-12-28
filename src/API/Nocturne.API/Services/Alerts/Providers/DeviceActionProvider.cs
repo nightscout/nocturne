@@ -1,9 +1,31 @@
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
+using Nocturne.API.Hubs;
 using Nocturne.API.Services.Realtime;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.ClientDevices;
+using Nocturne.Infrastructure.Data;
+using Nocturne.Infrastructure.Data.Services;
 
 namespace Nocturne.API.Services.Alerts.Providers;
+
+/// <summary>What became of an intent handed to <see cref="DeviceActionProvider"/>.</summary>
+internal enum DeviceActionOutcome
+{
+    /// <summary>A device of the kind was connected to receive it.</summary>
+    Sent,
+
+    /// <summary>The kind runs its own engine, so the server pushes it nothing.</summary>
+    LeftToLocalEngine,
+
+    /// <summary>No device of the kind was connected.</summary>
+    NotConnected,
+
+    /// <summary>It was pushed, and whether a device was connected could not be read.</summary>
+    Unconfirmed,
+
+    UnknownKind,
+}
 
 /// <summary>
 /// Delivers alert actuation intents to registered client devices. The channel's destination is the
@@ -25,6 +47,8 @@ namespace Nocturne.API.Services.Alerts.Providers;
 /// </remarks>
 internal sealed class DeviceActionProvider(
     ISignalRBroadcastService broadcastService,
+    INocturneDbContextFactory contexts,
+    ClientDeviceConnections connections,
     IMemoryCache cache,
     ILogger<DeviceActionProvider> logger,
     TimeProvider timeProvider)
@@ -35,18 +59,22 @@ internal sealed class DeviceActionProvider(
     private static readonly TimeSpan RateWindow = TimeSpan.FromSeconds(60);
 
     /// <summary>
-    /// Sends an actuation intent for a channel targeting <paramref name="targetKind"/>. Returns
-    /// <c>true</c> when handled — either broadcast to push-mode devices, or correctly suppressed for
-    /// a local-engine kind; <c>false</c> when the target kind is unknown.
+    /// The reason a delivery records when no device of its kind was connected. A device that then reads the
+    /// alert from its active-intents snapshot turns the row to delivered
+    /// (<c>ClientDeviceService.GetActiveIntentsAsync</c>).
     /// </summary>
-    public Task<bool> SendAsync(string targetKind, AlertPayload payload, string? channelMetadata, CancellationToken ct)
+    internal const string NotConnected = "No device of this kind was connected";
+
+    /// <summary>Sends an actuation intent for a channel targeting <paramref name="targetKind"/>.</summary>
+    public async Task<DeviceActionOutcome> SendAsync(
+        string targetKind, AlertPayload payload, string? channelMetadata, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(targetKind) || !DeviceKinds.IsValid(targetKind))
         {
             // The only raw user string logged in this path; strip newlines to keep log records intact.
             var sanitizedKind = targetKind?.ReplaceLineEndings(" ");
             logger.LogWarning("device_action channel has unknown target kind '{Kind}'; skipping.", sanitizedKind);
-            return Task.FromResult(false);
+            return DeviceActionOutcome.UnknownKind;
         }
 
         if (DeviceKinds.HasLocalEngine(targetKind))
@@ -55,13 +83,44 @@ internal sealed class DeviceActionProvider(
             logger.LogDebug(
                 "Suppressing device_action push to local-engine kind {Kind} for excursion {ExcursionId}.",
                 targetKind, payload.ExcursionId);
-            return Task.FromResult(true);
+            return DeviceActionOutcome.LeftToLocalEngine;
         }
 
-        return BroadcastAsync(targetKind, payload, channelMetadata);
+        var connected = await AnyConnectedAsync(targetKind, payload.TenantId, ct);
+        await BroadcastAsync(targetKind, payload, channelMetadata);
+        return connected switch
+        {
+            true => DeviceActionOutcome.Sent,
+            false => DeviceActionOutcome.NotConnected,
+            null => DeviceActionOutcome.Unconfirmed,
+        };
     }
 
-    private async Task<bool> BroadcastAsync(string targetKind, AlertPayload payload, string? channelMetadata)
+    /// <summary>
+    /// Whether a device of <paramref name="kind"/> is connected, or null when the devices cannot be read,
+    /// which must not keep the alert from being pushed.
+    /// </summary>
+    private async Task<bool?> AnyConnectedAsync(string kind, Guid tenantId, CancellationToken ct)
+    {
+        try
+        {
+            await using var db = await contexts.CreateAsync(ct);
+            var grants = await db.ClientDevices
+                .AsNoTracking()
+                .Where(d => d.Kind == kind && d.GrantId != null)
+                .Select(d => d.GrantId!.Value)
+                .Distinct()
+                .ToListAsync(ct);
+            return grants.Exists(grant => connections.IsConnected(tenantId, grant));
+        }
+        catch (Exception ex) when (StoreFailure.Is(ex))
+        {
+            logger.LogWarning(ex, "Could not read which {Kind} devices are connected; pushing the alert anyway", kind);
+            return null;
+        }
+    }
+
+    private async Task BroadcastAsync(string targetKind, AlertPayload payload, string? channelMetadata)
     {
         if (!WithinRateLimit(payload.TenantId, targetKind))
         {
@@ -71,7 +130,7 @@ internal sealed class DeviceActionProvider(
             logger.LogWarning(
                 "device_action nudge rate limit hit for tenant {TenantId} kind {Kind}; suppressing the live push (snapshot still delivers on reconcile).",
                 payload.TenantId, targetKind);
-            return true;
+            return;
         }
 
         var intent = new DeviceActionIntent
@@ -90,7 +149,6 @@ internal sealed class DeviceActionProvider(
         };
 
         await broadcastService.BroadcastDeviceActionAsync(intent);
-        return true;
     }
 
     /// <summary>

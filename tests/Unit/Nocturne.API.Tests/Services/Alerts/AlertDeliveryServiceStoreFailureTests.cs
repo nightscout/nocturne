@@ -7,6 +7,7 @@ using Moq;
 using Nocturne.API.Services.Alerts;
 using Nocturne.API.Services.Alerts.Providers;
 using Nocturne.API.Services.Realtime;
+using Nocturne.API.Tests.Services.Alerts.Providers;
 using Nocturne.API.Tests.Services.Alerts.Webhooks;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
@@ -53,9 +54,7 @@ public class AlertDeliveryServiceStoreFailureTests
         var services = new ServiceCollection()
             .AddSingleton(new WebhookProvider(
                 WebhookTestHarness.Sender(_webhook), WebhookTestHarness.Encryption(), NullLogger<WebhookProvider>.Instance))
-            .AddSingleton(new DeviceActionProvider(
-                Mock.Of<ISignalRBroadcastService>(), new MemoryCache(new MemoryCacheOptions()),
-                NullLogger<DeviceActionProvider>.Instance, TimeProvider.System))
+            .AddSingleton(DeviceActionProviders.Build(_factory.AsNocturneFactory(), Mock.Of<ISignalRBroadcastService>()))
             .BuildServiceProvider();
 
         return DeliveryServices.Build(

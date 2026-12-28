@@ -1203,14 +1203,15 @@ internal sealed class AlertDeliveryService(
             case ChannelType.DeviceAction:
                 if (serviceProvider.GetService<Providers.DeviceActionProvider>() is not { } deviceActionProvider)
                     return SendOutcome.Unsettled;
-                // Destination is the target device kind. The provider suppresses local-engine
-                // kinds and broadcasts to push-mode devices; either of those is "handled" (the
-                // active-intents snapshot is the source of truth for reconcile). A false result
-                // means a misconfigured channel (unknown kind), recorded as failed so History
-                // doesn't show a silent success.
-                return await deviceActionProvider.SendAsync(delivery.Destination, payload, channel.Metadata, ct)
-                    ? SendOutcome.Delivered
-                    : SendOutcome.Failed($"Unknown device_action target kind '{delivery.Destination}'");
+                return await deviceActionProvider.SendAsync(delivery.Destination, payload, channel.Metadata, ct) switch
+                {
+                    Providers.DeviceActionOutcome.Sent or Providers.DeviceActionOutcome.LeftToLocalEngine =>
+                        SendOutcome.Delivered,
+                    Providers.DeviceActionOutcome.Unconfirmed => SendOutcome.Unsettled,
+                    Providers.DeviceActionOutcome.NotConnected =>
+                        SendOutcome.Failed(Providers.DeviceActionProvider.NotConnected),
+                    _ => SendOutcome.Failed($"Unknown device_action target kind '{delivery.Destination}'"),
+                };
 
             default:
                 logger.LogWarning("Unsupported channel type '{ChannelType}' for delivery {DeliveryId}",

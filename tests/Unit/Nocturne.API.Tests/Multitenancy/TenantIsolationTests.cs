@@ -916,7 +916,7 @@ public class TenantIsolationTests
     {
         var mockLogger = new Mock<ILogger<DataHub>>();
         var mockTokenAuthorizer = new Mock<Nocturne.API.Services.Identity.IHubTokenAuthorizer>();
-        var hub = new DataHub(mockLogger.Object, mockTokenAuthorizer.Object);
+        var hub = new DataHub(mockLogger.Object, mockTokenAuthorizer.Object, new ClientDeviceConnections());
 
         var httpContext = new DefaultHttpContext();
         httpContext.Items["TenantContext"] = tenantContext;

@@ -1,7 +1,9 @@
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
+using Nocturne.API.Services.Alerts.Providers;
 using Nocturne.API.Services.ClientDevices;
 using Nocturne.API.Tests.Services.Relay;
 using Nocturne.Core.Contracts.Multitenancy;
@@ -505,6 +507,94 @@ public class ClientDeviceServiceTests
             intents.Should().ContainSingle().Which.Intent.Should().Be("opened");
         else
             intents.Should().BeEmpty("the latest send went to the lower channel");
+    }
+
+    private static async Task<Guid> SeedDeliveryAsync(
+        NocturneDbContext ctx, string error, string kind = DeviceKinds.Companion, int minutesAgo = 0)
+    {
+        var id = Guid.NewGuid();
+        ctx.AlertDeliveries.Add(new AlertDeliveryEntity
+        {
+            Id = id,
+            AlertInstanceId = ctx.AlertInstances.Single().Id,
+            ChannelType = ChannelType.DeviceAction,
+            Destination = kind,
+            Status = "failed",
+            LastError = error,
+            CreatedAt = DateTime.UtcNow.AddMinutes(-minutesAgo),
+        });
+        await ctx.SaveChangesAsync();
+        return id;
+    }
+
+    [Fact]
+    public async Task GetActiveIntentsAsync_records_an_alert_the_device_missed_as_delivered_once_it_takes_it()
+    {
+        using var ctx = CreateContext();
+        var (svc, deviceId, subject) = await CompanionWithExcursionAsync(ctx);
+        var missed = await SeedDeliveryAsync(ctx, DeviceActionProvider.NotConnected);
+        var otherKind = await SeedDeliveryAsync(ctx, DeviceActionProvider.NotConnected, DeviceKinds.Prelude);
+        var otherReason = await SeedDeliveryAsync(ctx, "The channel was muted");
+
+        await svc.GetActiveIntentsAsync(deviceId, subject);
+
+        var rows = ctx.AlertDeliveries.AsNoTracking().ToDictionary(d => d.Id);
+        rows[missed].Should().Match<AlertDeliveryEntity>(d => d.Status == "delivered" && d.LastError == null && d.DeliveredAt != null);
+        rows[otherKind].Status.Should().Be("failed");
+        rows[otherReason].Status.Should().Be("failed");
+    }
+
+    [Theory]
+    [InlineData("acknowledged")]
+    [InlineData("snoozed")]
+    [InlineData("sent again since")]
+    public async Task GetActiveIntentsAsync_leaves_a_missed_send_failed_when_the_device_does_not_alert_for_it(string because)
+    {
+        using var ctx = CreateContext();
+        var (svc, deviceId, subject) = await CompanionWithExcursionAsync(
+            ctx,
+            acknowledged: because == "acknowledged",
+            snoozedUntil: because == "snoozed" ? DateTime.UtcNow.AddMinutes(15) : null,
+            sentAgainAtLevel: because == "sent again since" ? 0 : null);
+        await SeedDeliveryAsync(ctx, DeviceActionProvider.NotConnected, minutesAgo: 5);
+
+        await svc.GetActiveIntentsAsync(deviceId, subject);
+
+        ctx.AlertDeliveries.AsNoTracking().Single().Status.Should().Be("failed");
+    }
+
+    [Fact]
+    public async Task GetActiveIntentsAsync_gives_the_device_its_alert_when_the_record_of_it_cannot_be_saved()
+    {
+        var failing = new FailingSaves();
+        using var ctx = new NocturneDbContext(new DbContextOptionsBuilder<NocturneDbContext>()
+            .UseInMemoryDatabase($"client_devices_{Guid.NewGuid()}").AddInterceptors(failing).Options)
+        {
+            TenantId = Guid.NewGuid(),
+        };
+        var (svc, deviceId, subject) = await CompanionWithExcursionAsync(ctx);
+        await SeedDeliveryAsync(ctx, DeviceActionProvider.NotConnected);
+        failing.Fail = true;
+
+        var intents = await svc.GetActiveIntentsAsync(deviceId, subject);
+
+        intents.Should().ContainSingle().Which.Intent.Should().Be("opened");
+        failing.Failed.Should().Be(1);
+    }
+
+    private sealed class FailingSaves : SaveChangesInterceptor
+    {
+        public bool Fail { get; set; }
+        public int Failed { get; private set; }
+
+        public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            if (!Fail)
+                return ValueTask.FromResult(result);
+            Failed++;
+            throw new NpgsqlException("The connection was closed");
+        }
     }
 
     [Fact]
