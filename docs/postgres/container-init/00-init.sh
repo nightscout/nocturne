@@ -20,9 +20,8 @@
 #   NOCTURNE_APP_PASSWORD        password for nocturne_app
 #   NOCTURNE_WEB_PASSWORD        password for nocturne_web (bot state)
 #
-# Passwords are passed to psql via -v variables (not shell interpolation
-# inside the SQL text) so that values containing quotes or dollar signs are
-# handled safely by psql's :'var' quoting.
+# psql reads the passwords from its environment with \getenv, so its command
+# line holds none, and its :'var' quoting takes any quote or dollar sign.
 
 set -euo pipefail
 
@@ -37,10 +36,11 @@ psql \
     --dbname "$POSTGRES_DB" \
     --set ON_ERROR_STOP=on \
     --set DBNAME="$POSTGRES_DB" \
-    --set migrator_password="$NOCTURNE_MIGRATOR_PASSWORD" \
-    --set app_password="$NOCTURNE_APP_PASSWORD" \
-    --set web_password="$NOCTURNE_WEB_PASSWORD" \
     <<'SQL'
+\getenv migrator_password NOCTURNE_MIGRATOR_PASSWORD
+\getenv app_password NOCTURNE_APP_PASSWORD
+\getenv web_password NOCTURNE_WEB_PASSWORD
+
 CREATE ROLE nocturne_migrator LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE PASSWORD :'migrator_password';
 CREATE ROLE nocturne_app      LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE PASSWORD :'app_password';
 CREATE ROLE nocturne_web      LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE PASSWORD :'web_password';

@@ -41,6 +41,24 @@ public sealed class RelayDiscordLinksTests : IAsyncLifetime
             $$"""{"purpose":"link","return_to":"{{ReturnTo}}","state":"{{State}}"}""");
     }
 
+    [Theory]
+    [InlineData("http://discord.com/oauth2/authorize")]
+    [InlineData("https://discord.com.night.example/oauth2/authorize")]
+    [InlineData("https://night.example/discord.com")]
+    [InlineData("https://discord.com@night.example/oauth2/authorize")]
+    [InlineData("https://discord.com:8443/oauth2/authorize")]
+    [InlineData("javascript:discord.com")]
+    [InlineData("/oauth2/authorize")]
+    public async Task AnAddressThatIsNotDiscordsIsNotHandedOn(string address)
+    {
+        _rig.Relay.DiscordAuthorizeAddress = address;
+
+        var outcome = await _rig.Links.AuthorizeAsync(RelayDiscordPurposes.Link, ReturnTo, State, CancellationToken.None);
+
+        outcome.Url.Should().BeNull();
+        outcome.Error.Should().NotBeNullOrEmpty();
+    }
+
     [Fact]
     public async Task NoAuthorizationIsAskedForWhenTheRelayOffersNoDiscord()
     {

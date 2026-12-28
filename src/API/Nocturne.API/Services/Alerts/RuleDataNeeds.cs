@@ -95,6 +95,20 @@ public static class RuleDataNeeds
         return b.Build();
     }
 
+    /// <summary>
+    /// How many conditions the body and the auto-resolve tree hold, and how many different states they name.
+    /// </summary>
+    /// <exception cref="Nocturne.Core.Alerts.Native.RustAlertEngineException">The engine rejected the request.</exception>
+    internal static (int Conditions, int States) SizeOf(
+        AlertConditionType type, string conditionParams, string? autoResolveParams)
+    {
+        var leaves = RuleTrees.Leaves(type, conditionParams, autoResolveParams);
+        var b = new NeedsBuilder();
+        foreach (var leaf in leaves)
+            VisitLeaf(leaf, b);
+        return (leaves.Count, b.StateSpans.Count);
+    }
+
     private static void VisitLeaf(ConditionLeaf leaf, NeedsBuilder b)
     {
         if (leaf.Kind is not { } kind) return;

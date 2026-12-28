@@ -1,12 +1,20 @@
+using System.Reflection;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.Abstractions;
+using Microsoft.AspNetCore.Mvc.Filters;
+using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Logging;
 using Moq;
+using Nocturne.API.Attributes;
 using Nocturne.API.Controllers.V2;
+using Nocturne.API.Extensions;
 using Nocturne.Core.Contracts.Notifications;
+using Nocturne.Core.Models;
+using Nocturne.Core.Models.Authorization;
 using Xunit;
 
 namespace Nocturne.API.Tests.Controllers.V2;
@@ -49,6 +57,25 @@ public class NotificationsControllerTests
             )
             .Callback<LoopNotificationData, string, CancellationToken>((data, _, _) => _sent = data)
             .ReturnsAsync(new LoopNotificationResponse { Success = success, Message = message });
+
+    [Theory]
+    [InlineData(new[] { Scope.AlertsReadWrite }, false)]
+    [InlineData(new[] { Scope.TreatmentsReadWrite }, false)]
+    [InlineData(new[] { Scope.AlertsReadWrite, Scope.TreatmentsReadWrite }, true)]
+    [InlineData(new[] { Scope.FullAccess }, true)]
+    public void SendLoopNotification_NeedsTheNotificationAndTheTreatmentScope(string[] granted, bool admitted)
+    {
+        var http = new DefaultHttpContext();
+        http.Items["AuthContext"] = new AuthContext { IsAuthenticated = true, AuthType = AuthType.DirectGrant };
+        http.Items[AuthContextKeys.GrantedScopes] = new HashSet<string>(granted);
+        var context = new AuthorizationFilterContext(new ActionContext(http, new RouteData(), new ActionDescriptor()), []);
+
+        typeof(NotificationsController).GetMethod(nameof(NotificationsController.SendLoopNotification))!
+            .GetCustomAttribute<RequireScopeAttribute>()!
+            .OnAuthorization(context);
+
+        Assert.Equal(admitted, context.Result is null);
+    }
 
     [Fact]
     public async Task SendLoopNotification_NightscoutJsonBody_IsSentAndAnswersOk()

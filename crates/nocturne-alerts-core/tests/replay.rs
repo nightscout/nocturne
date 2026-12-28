@@ -135,6 +135,28 @@ fn a_child_listed_first_runs_after_its_parent_and_sees_its_fire_on_the_same_tick
 }
 
 #[test]
+fn a_chain_of_rules_of_any_length_runs_parents_first() {
+    const LENGTH: u128 = 5_000;
+    let mut rules: Vec<Rule> = (2..=LENGTH)
+        .rev()
+        .map(|n| rule(n, ConditionKind::AlertState, firing_of(n - 1)))
+        .collect();
+    rules.push(rule(1, ConditionKind::Threshold, below(70)));
+
+    let ordered_on_a_small_stack = std::thread::Builder::new()
+        .stack_size(256 * 1024)
+        .spawn(move || {
+            replay(&rules, [reading(0, 60)], ReplayOptions::default())
+                .unwrap()
+                .order
+        })
+        .unwrap();
+
+    let parents_first: Vec<Uuid> = (1..=LENGTH).map(id).collect();
+    assert_eq!(ordered_on_a_small_stack.join().unwrap(), parents_first);
+}
+
+#[test]
 fn a_cycle_keeps_the_given_order() {
     let rules = [
         rule(1, ConditionKind::AlertState, firing_of(2)),

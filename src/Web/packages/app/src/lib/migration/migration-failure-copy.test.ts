@@ -131,6 +131,8 @@ describe("migration problem copy", () => {
     const messages = migrationProblemMessages();
 
     expect(messages).toEqual({
+      private_address_not_approved:
+        "The connector uses an address on the private network of the server. Open the connector settings, save them and allow the address. Then try again.",
       migration_url_invalid: connectionFailureText(MigrationConnectionFailure.NightscoutUrlInvalid),
       migration_url_missing: connectionFailureText(MigrationConnectionFailure.NightscoutUrlMissing),
       migration_mongo_connection_missing: connectionFailureText(
@@ -138,6 +140,15 @@ describe("migration problem copy", () => {
       ),
       migration_mongo_database_missing: connectionFailureText(
         MigrationConnectionFailure.MongoDatabaseNameMissing
+      ),
+      migration_mongo_database_invalid: connectionFailureText(
+        MigrationConnectionFailure.MongoDatabaseNameInvalid
+      ),
+      migration_mongo_connection_invalid: connectionFailureText(
+        MigrationConnectionFailure.MongoConnectionStringInvalid
+      ),
+      migration_mongo_sign_in_unsupported: connectionFailureText(
+        MigrationConnectionFailure.MongoSignInUnsupported
       ),
       migration_connector_not_saved: "Your Nightscout connection is not saved yet.",
       migration_connector_no_url:

@@ -5,6 +5,7 @@ import {
   MigrationSkipCause,
 } from "#lib/api/index.js";
 import type { ProblemCodeMessages } from "#lib/forms/submit-error.js";
+import { privateAddressMessages } from "#lib/connectors/private-address.svelte.js";
 import { ownMessage } from "#lib/utils/own-message.js";
 
 const connectionMessages: Record<MigrationConnectionFailure, string> = {
@@ -15,6 +16,12 @@ const connectionMessages: Record<MigrationConnectionFailure, string> = {
     "The Nightscout URL must start with http:// or https://.",
   [MigrationConnectionFailure.MongoConnectionStringMissing]: "Enter the MongoDB connection string.",
   [MigrationConnectionFailure.MongoDatabaseNameMissing]: "Enter the MongoDB database name.",
+  [MigrationConnectionFailure.MongoDatabaseNameInvalid]:
+    "The MongoDB database name has a character that MongoDB does not allow. Check the name.",
+  [MigrationConnectionFailure.MongoConnectionStringInvalid]:
+    "Nocturne could not read the MongoDB connection string. Check it and try again.",
+  [MigrationConnectionFailure.MongoSignInUnsupported]:
+    "Nocturne does not support the sign-in method in this MongoDB connection string. Use a user name and password.",
   [MigrationConnectionFailure.ApiSecretRejected]:
     "Nightscout did not accept the API secret. Check the secret and try again.",
   [MigrationConnectionFailure.ApiSecretMissing]: "Enter the API secret.",
@@ -24,6 +31,8 @@ const connectionMessages: Record<MigrationConnectionFailure, string> = {
     "Nocturne could not reach Nightscout. Check the URL and that the site is online.",
   [MigrationConnectionFailure.NotSent]:
     "Nocturne did not send the request because the address is not allowed. Check the URL.",
+  [MigrationConnectionFailure.PrivateAddressNotAllowed]:
+    "This address is on the private network of the server, and the server has more than one site. Ask a platform administrator to start the import.",
   [MigrationConnectionFailure.SourceError]:
     "Nightscout answered with an error. Check that the URL is a Nightscout site.",
 };
@@ -35,6 +44,8 @@ const failureMessages: Record<MigrationFailureCause, string> = {
     "Nocturne could not reach Nightscout. Start the import again later.",
   [MigrationFailureCause.NotSent]:
     "Nocturne did not send the request because the address is not allowed. Check the URL.",
+  [MigrationFailureCause.PrivateAddressNotAllowed]:
+    "This address is on the private network of the server, and the server has more than one site. Ask a platform administrator to start the import.",
   [MigrationFailureCause.Status]:
     "Nightscout answered with an error for this data. Start the import again later.",
   [MigrationFailureCause.Internal]: "Nocturne could not save this data. Start the import again.",
@@ -75,12 +86,19 @@ export function collectionSkipText(cause: MigrationSkipCause | string | null | u
 /** The sentence for each problem code a refused start of a migration carries. */
 export function migrationProblemMessages(): ProblemCodeMessages {
   return {
+    ...privateAddressMessages(),
     migration_url_invalid: connectionMessages[MigrationConnectionFailure.NightscoutUrlInvalid],
     migration_url_missing: connectionMessages[MigrationConnectionFailure.NightscoutUrlMissing],
     migration_mongo_connection_missing:
       connectionMessages[MigrationConnectionFailure.MongoConnectionStringMissing],
     migration_mongo_database_missing:
       connectionMessages[MigrationConnectionFailure.MongoDatabaseNameMissing],
+    migration_mongo_database_invalid:
+      connectionMessages[MigrationConnectionFailure.MongoDatabaseNameInvalid],
+    migration_mongo_connection_invalid:
+      connectionMessages[MigrationConnectionFailure.MongoConnectionStringInvalid],
+    migration_mongo_sign_in_unsupported:
+      connectionMessages[MigrationConnectionFailure.MongoSignInUnsupported],
     migration_connector_not_saved: "Your Nightscout connection is not saved yet.",
     migration_connector_no_url:
       "Your Nightscout connection has no URL. Enter it in the connection settings.",

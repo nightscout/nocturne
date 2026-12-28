@@ -29,8 +29,8 @@ public class JwtCredentialValidatorTests
     private JwtCredentialValidator CreateValidator()
     {
         _grants
-            .Setup(g => g.IsGrantLiveAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(true);
+            .Setup(g => g.FindLiveGrantAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new OAuthGrantState(null, null, [Scope.FullAccess], false, null));
         _revocation
             .Setup(r => r.IsRevokedAsync(It.IsAny<string>()))
             .ReturnsAsync(false);
@@ -86,12 +86,65 @@ public class JwtCredentialValidatorTests
     {
         TokenValidatesAs(TenantId, GrantId);
         var validator = CreateValidator();
-        _grants.Setup(g => g.IsGrantLiveAsync(GrantId, TenantId)).ReturnsAsync(false);
+        _grants.Setup(g => g.FindLiveGrantAsync(GrantId, TenantId)).ReturnsAsync((OAuthGrantState?)null);
 
         var result = await validator.ValidateAsync(Token);
 
         result.IsValid.Should().BeFalse("a revoked grant must not keep authorizing its tokens");
         result.Rejection.Should().Be(JwtCredentialRejection.Revoked);
+    }
+
+    private async Task<JwtCredentialResult> ValidateAgainstAsync(
+        IReadOnlyList<string> tokenScopes, IReadOnlyList<string> grantScopes, bool grantLimited = false)
+    {
+        _jwt.Setup(j => j.ValidateAccessToken(Token))
+            .Returns(JwtValidationResult.Success(new JwtClaims
+            {
+                SubjectId = SubjectId, Scopes = [.. tokenScopes], Permissions = ["as-minted"], TenantId = TenantId, GrantId = GrantId,
+            }));
+        var validator = CreateValidator();
+        _grants.Setup(g => g.FindLiveGrantAsync(GrantId, TenantId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new OAuthGrantState(null, null, grantScopes, grantLimited, null));
+        return await validator.ValidateAsync(Token);
+    }
+
+    [Fact]
+    public async Task A_token_gives_no_more_than_its_grant_gives_now()
+    {
+        var result = await ValidateAgainstAsync([Scope.GlucoseReadWrite, Scope.TreatmentsRead], [Scope.GlucoseRead, Scope.AlertsRead]);
+
+        result.IsValid.Should().BeTrue();
+        result.Claims!.Scopes.Should().Equal(Scope.GlucoseRead);
+        result.Claims.Permissions.Should().NotContain("as-minted");
+        result.Claims.LimitTo24Hours.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(Scope.GlucoseRead)]
+    [InlineData(Scope.GlucoseReadWrite)]
+    [InlineData(Scope.FullAccess)]
+    public async Task A_token_its_grant_still_covers_is_left_as_minted(string grantScope)
+    {
+        var result = await ValidateAgainstAsync([Scope.GlucoseRead], [grantScope]);
+
+        result.Claims!.Scopes.Should().Equal(Scope.GlucoseRead);
+        result.Claims.Permissions.Should().Equal("as-minted");
+    }
+
+    [Fact]
+    public async Task A_token_its_grant_gives_nothing_of_any_more_is_refused()
+    {
+        var result = await ValidateAgainstAsync([Scope.TreatmentsRead], [Scope.GlucoseRead]);
+
+        result.Rejection.Should().Be(JwtCredentialRejection.Revoked);
+    }
+
+    [Fact]
+    public async Task A_token_reads_only_24_hours_once_its_grant_does()
+    {
+        var result = await ValidateAgainstAsync([Scope.GlucoseRead], [Scope.GlucoseRead], grantLimited: true);
+
+        result.Claims!.LimitTo24Hours.Should().BeTrue();
     }
 
     /// <summary>
@@ -118,7 +171,7 @@ public class JwtCredentialValidatorTests
         await validator.ValidateAsync(Token);
 
         _grants.Verify(
-            g => g.IsGrantLiveAsync(It.IsAny<Guid>(), It.IsAny<Guid>()),
+            g => g.FindLiveGrantAsync(It.IsAny<Guid>(), It.IsAny<Guid>()),
             Times.Never,
             "there is no tenant to look the grant up on");
     }
@@ -150,7 +203,7 @@ public class JwtCredentialValidatorTests
 
         result.IsValid.Should().BeTrue();
         _grants.Verify(
-            g => g.IsGrantLiveAsync(It.IsAny<Guid>(), It.IsAny<Guid>()), Times.Never);
+            g => g.FindLiveGrantAsync(It.IsAny<Guid>(), It.IsAny<Guid>()), Times.Never);
     }
 
     /// <summary>
@@ -196,7 +249,7 @@ public class JwtCredentialValidatorTests
         await validator.ValidateAsync(Token, cts.Token);
 
         _grants.Verify(
-            g => g.IsGrantLiveAsync(GrantId, TenantId, cts.Token), Times.Once);
+            g => g.FindLiveGrantAsync(GrantId, TenantId, cts.Token), Times.Once);
         _revocation.Verify(
             r => r.IsRevokedAsync("jti-1", cts.Token), Times.Once);
     }

@@ -1,3 +1,4 @@
+using Nocturne.Tests.Shared.Infrastructure;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -36,7 +37,7 @@ public class LoopServiceParityTests
             Mock.Of<ILogger<LoopService>>(),
             Options.Create(configuration),
             mockFactory,
-            TimeProvider.System
+            new SettableTenantAccessor(), FixedOnlySite.Yes, TimeProvider.System
         );
         return (service, mockFactory);
     }
@@ -56,7 +57,7 @@ public class LoopServiceParityTests
                 }
             ),
             factory,
-            TimeProvider.System
+            new SettableTenantAccessor(), FixedOnlySite.Yes, TimeProvider.System
         );
 
         var result = await service.SendNotificationAsync(
@@ -71,6 +72,40 @@ public class LoopServiceParityTests
         Assert.False(factory.LastPush!.SentToDevelopmentServer);
 
         service.Dispose();
+    }
+
+    [Theory]
+    [InlineData(new string[0], true, null)]
+    [InlineData(new string[0], false, "This server has more than one site. Set Loop:Tenants")]
+    [InlineData(new[] { "Test-Tenant" }, false, null)]
+    [InlineData(new[] { "another" }, true, "This site is not in Loop:Tenants")]
+    public async Task SendNotificationAsync_PushesOnlyForTheTenantsTheKeyIsFor(string[] tenants, bool onlySite, string? refusal)
+    {
+        var factory = new MockApnsClientFactory();
+        using var service = new LoopService(
+            Mock.Of<ILogger<LoopService>>(),
+            Options.Create(new LoopConfiguration
+            {
+                ApnsKey = "mock-key",
+                ApnsKeyId = "ABC123DEFG",
+                DeveloperTeamId = "TEAM123456",
+                Tenants = tenants,
+            }),
+            factory,
+            SettableTenantAccessor.Resolved(),
+            new FixedOnlySite(onlySite),
+            TimeProvider.System);
+
+        var result = await service.SendNotificationAsync(
+            new LoopNotificationData { EventType = "Temporary Override Cancel" },
+            CreateValidLoopSettings(), "127.0.0.1", null, CancellationToken.None);
+
+        var pushed = refusal is null;
+        Assert.Equal(pushed, result.Success);
+        if (!pushed)
+            Assert.Contains(refusal!, result.Message);
+        Assert.Equal(pushed, factory.LastPush is not null);
+        Assert.Equal(pushed, await service.IsConfigurationValidAsync());
     }
 
     private static LoopProfileSettings CreateValidLoopSettings() =>
