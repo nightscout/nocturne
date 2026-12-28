@@ -22,6 +22,8 @@ public class NightscoutKeyedDeleteTests
     private const string OtherId = "65a1b2c3d4e5f60718293a4c";
 
     private readonly ListLogger<NightscoutActivityWriteBackSink> _logger = new();
+    private static readonly Guid Row = Guid.Parse("0198c2a4-1f3b-7c2d-9e55-6a1b2c3d4e5f");
+
     private readonly List<string> _steps = [];
 
     private static SentDocument[] Own(params string[] ids) => [.. ids.Select(id => new SentDocument(id, IsNocturnes: true))];
@@ -36,10 +38,15 @@ public class NightscoutKeyedDeleteTests
         NullLogger<NightscoutEntryWriteBackSink>.Instance);
 
     private T Keys<T>(HeldUpstream upstream, SentDocument[] sent) where T : class, IWriteBackSentKeys =>
-        upstream.Record<T>(keys => keys
-            .Setup(k => k.GetSentDocumentsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
-            .Callback(() => _steps.Add("asked"))
-            .ReturnsAsync(sent));
+        upstream.Record<T>(keys =>
+        {
+            keys.Setup(k => k.GetRowsOfDeleteAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+                .Callback(() => _steps.Add("found"))
+                .ReturnsAsync(new Dictionary<Guid, string> { [Row] = "legacy" });
+            keys.Setup(k => k.GetSentDocumentsOfDeletedAsync(It.Is<IReadOnlyCollection<Guid>>(rows => rows.Single() == Row), It.IsAny<CancellationToken>()))
+                .Callback(() => _steps.Add("asked"))
+                .ReturnsAsync(sent);
+        });
 
     private Task<bool> Delete(HeldUpstream upstream, bool found = true)
     {
@@ -80,13 +87,14 @@ public class NightscoutKeyedDeleteTests
     }
 
     [Fact]
-    public async Task What_was_sent_is_asked_before_the_delete_and_every_copy_removed_after_it()
+    public async Task What_was_sent_is_asked_once_a_send_under_way_can_find_the_delete_and_every_copy_removed_after_it()
     {
         var upstream = new HeldUpstream { ById = Held(Id), ByIdentifier = Held(OtherId) };
 
-        (await Activities(upstream, Id).DeletingAsync(["row"], () => Delete(upstream), d => d)).Should().BeTrue();
+        (await Activities(upstream, Id).DeletingAsync(
+            ["row"], () => Delete(upstream), d => d, committed: ids => _steps.Add($"told of {string.Join(',', ids)}"))).Should().BeTrue();
 
-        _steps.Should().Equal("asked", "deleted after 0 requests");
+        _steps.Should().Equal("found", "deleted after 0 requests", $"told of row,legacy,{Row}", "asked");
         upstream.Writes.Should().Equal($"DELETE /api/v1/activity/{Id}", $"DELETE /api/v1/activity/{OtherId}");
     }
 

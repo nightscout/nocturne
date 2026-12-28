@@ -15,8 +15,8 @@ using Npgsql;
 namespace Nocturne.Infrastructure.Data.Tests.Repositories.V4;
 
 /// <summary>
-/// What write-back sent is kept on the live rows of the record it sent, or on a treatment's own row deleted during
-/// the send, and on no others, on PostgreSQL under the runtime role: over the tables an entry, an activity and a treatment are stored in.
+/// What write-back sent is kept on the live rows of the record it sent, or on its rows deleted during the send, and on
+/// no others, on PostgreSQL under the runtime role: over the tables an entry, an activity and a treatment are stored in.
 /// </summary>
 [Trait("Category", "Integration")]
 public class WriteBackSentStampPostgresTests(WriteBackSentStampPostgresTests.Database database)
@@ -165,13 +165,43 @@ public class WriteBackSentStampPostgresTests(WriteBackSentStampPostgresTests.Dat
         ]);
 
         (await KeptAsync(table, named)).Should().Be(Sent);
-        foreach (var other in (IWriteBackFingerprinted[])[neighbour, unnamed, deleted])
+        foreach (var other in (IWriteBackFingerprinted[])[neighbour, unnamed])
             (await KeptAsync(table, other)).Should().BeNull();
+        (await KeptAsync(table, deleted)).Should().Be(table == "bolus" ? null : Sent, "a delete asks its deleted rows what was sent, and one of a treatment names the row");
         _statements.Sql.Should().Contain(s => s.Contains("pg_advisory_xact_lock", StringComparison.Ordinal),
             "two sends of one record would otherwise each write over what the other added");
     }
 
     public static TheoryData<string> KeyedTables => ["sgv", "mbg", "cal", "span", "heart rate", "steps", "sleep"];
+
+    /// <summary>A row deleted earlier says nothing of a document that belongs to the live row under its id.</summary>
+    [Theory]
+    [MemberData(nameof(KeyedTables))]
+    public async Task A_send_is_kept_on_a_deleted_row_only_once_accepted_and_with_no_live_one(string table)
+    {
+        var (live, before) = (Row(table, "again"), Row(table, "again"));
+        var (gone, own) = (Row(table, "gone"), Row(table, null));
+        foreach (var row in (IWriteBackFingerprinted[])[before, gone, own])
+            ((ISoftDeletable)row).DeletedAt = Now.UtcDateTime;
+        await StoreAsync(before);
+        await StoreAsync(live, gone, own);
+        var keys = Keys(table);
+        WriteBackSentRecord[] sent =
+        [
+            new("again", null, [Sent]), new("gone", null, [Sent]),
+            new(own.Id.ToString(), null, [Sent]), new(null, own.Id, [Sent]),
+        ];
+
+        await keys.RecordSendingAsync(sent);
+        await keys.RecordAppliedAsync(sent);
+        (await KeptAsync(table, gone)).Should().BeNull();
+        await keys.RecordSentAsync(sent);
+
+        (await KeptAsync(table, live)).Should().Be(Sent);
+        (await KeptAsync(table, before)).Should().BeNull();
+        (await KeptAsync(table, gone)).Should().Be(Sent);
+        (await KeptAsync(table, own)).Should().Be(Sent);
+    }
 
     [Theory]
     [MemberData(nameof(KeyedTables))]
@@ -188,9 +218,18 @@ public class WriteBackSentStampPostgresTests(WriteBackSentStampPostgresTests.Dat
         await StoreAsync(named, inUuid, own, never, refused, deleted);
         var keys = (IWriteBackSentKeys)Keys(table);
 
-        (await keys.GetSentDocumentsAsync(["named", uuid.Contains('-') ? uuid.ToUpperInvariant() : uuid, own.Id.ToString(), "never", "refused", "deleted"]))
+        var taken = await keys.GetRowsOfDeleteAsync(["named", uuid.Contains('-') ? uuid.ToUpperInvariant() : uuid, own.Id.ToString(), "never", "refused", "deleted"]);
+
+        taken.Should().BeEquivalentTo(new Dictionary<Guid, string>
+        {
+            [named.Id] = "named", [inUuid.Id] = uuid, [own.Id] = own.Id.ToString(), [never.Id] = "never", [refused.Id] = "refused",
+        });
+        (await keys.GetRowsOfDeleteAsync([named.Id.ToString()])).Should().Equal(
+            new Dictionary<Guid, string> { [named.Id] = "named" }, "a V4 delete names the row, and upstream its legacy id");
+        (await keys.GetSentDocumentsOfDeletedAsync([.. taken.Keys])).Should().BeEmpty("the delete is not committed");
+        await DeleteAsync(named, inUuid, own, never, refused);
+        (await keys.GetSentDocumentsOfDeletedAsync([.. taken.Keys]))
             .Should().BeEquivalentTo([Own("named"), Own(uuid), Own(own.Id.ToString())]);
-        (await keys.GetSentDocumentsAsync([named.Id.ToString()])).Should().Equal([Own("named")], "a V4 delete names the row, and upstream its legacy id");
     }
 
     [Theory]
@@ -211,9 +250,23 @@ public class WriteBackSentStampPostgresTests(WriteBackSentStampPostgresTests.Dat
             await StoreAsync(sent, never);
             await SetSourceAsync(table, source, sent, never);
 
-            (await ((IWriteBackSentKeys)Keys(table)).GetSentDocumentsAsync([sentId, neverId]))
+            await DeleteAsync(sent, never);
+
+            (await ((IWriteBackSentKeys)Keys(table)).GetSentDocumentsOfDeletedAsync([sent.Id, never.Id]))
                 .Should().Equal(Original(sentId));
         }
+    }
+
+    private async Task DeleteAsync(params IWriteBackFingerprinted[] rows)
+    {
+        await using var db = Context();
+        foreach (var row in rows)
+        {
+            var stored = await db.FindAsync(row.GetType(), row.Id);
+            ((ISoftDeletable)stored!).DeletedAt = Now.UtcDateTime;
+        }
+
+        await db.SaveChangesAsync();
     }
 
     private static SentDocument Own(string key) => new(key, IsNocturnes: true);
@@ -243,7 +296,8 @@ public class WriteBackSentStampPostgresTests(WriteBackSentStampPostgresTests.Dat
         await StoreAsync(shown, hidden);
         await LinkAsync(recordType, shown, hidden);
 
-        (await ((IWriteBackSentKeys)Keys(table)).GetSentDocumentsAsync(["shown"])).Should().Equal(Own("hidden"));
+        (await ((IWriteBackSentKeys)Keys(table)).GetRowsOfDeleteAsync(["shown"])).Should().BeEquivalentTo(
+            new Dictionary<Guid, string> { [shown.Id] = "shown", [hidden.Id] = "hidden" });
     }
 
     /// <summary>What a connector deleted leaves upstream, whatever another source says of the same time.</summary>

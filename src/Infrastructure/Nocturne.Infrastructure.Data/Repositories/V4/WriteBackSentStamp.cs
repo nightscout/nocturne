@@ -26,22 +26,33 @@ internal static class WriteBackSendAcceptedQuery
         await rows.AsNoTracking().WhereSendAccepted().Select(read).ToListAsync(ct);
 
     /// <summary>
-    /// <see cref="IWriteBackSentKeys.GetSentDocumentsAsync"/> over one table, of which <paramref name="named"/> are the
+    /// <see cref="IWriteBackSentKeys.GetRowsOfDeleteAsync"/> over one table, of which <paramref name="named"/> are the
     /// live rows the delete names. A person's delete takes the copies of those with it, also what a history clamp hides.
     /// </summary>
-    public static async Task<IEnumerable<SentDocument>> SentDocumentsAsync<T>(
-        this NocturneDbContext db, IQueryable<T> live, Expression<Func<T, bool>> named, Expression<Func<T, KeptSend>> read, CancellationToken ct)
+    public static async Task<Dictionary<Guid, string>> RowsOfDeleteAsync<T>(
+        this NocturneDbContext db, IQueryable<T> live, Expression<Func<T, bool>> named, Expression<Func<T, KeyValuePair<Guid, string?>>> read,
+        CancellationToken ct)
         where T : class, IWriteBackFingerprinted
     {
         Guid[] ids = await live.AsNoTracking().Where(named).Select(e => e.Id).ToArrayAsync(ct);
-        if (ids.Length > 0 && V4RecordTables.RecordTypeOf(typeof(T)) is { } recordType)
+        if (ids.Length == 0)
+            return [];
+
+        if (V4RecordTables.RecordTypeOf(typeof(T)) is { } recordType)
             ids = [.. ids.Union((await DuplicateGroupPrimaries.GroupLinksAsync(db, recordType, ids, ct)).Select(l => l.RecordId))];
-        return ids.Length == 0
-            ? []
-            : (await db.WriteWithHistoryClampLiftedAsync(token => live.Where(e => ids.Contains(e.Id)).KeptSendsAsync(read, token), ct))
-                .Where(send => !send.HeldBefore || WriteBackFingerprint.OwnSendAccepted(send.Kept))
-                .Select(send => send.Document);
+        var rows = await db.WriteWithHistoryClampLiftedAsync(
+            token => live.AsNoTracking().Where(e => ids.Contains(e.Id)).Select(read).ToListAsync(token), ct);
+        return rows.ToDictionary(row => row.Key, row => row.Value ?? row.Key.ToString());
     }
+
+    /// <summary><see cref="IWriteBackSentKeys.GetSentDocumentsOfDeletedAsync"/> over one table.</summary>
+    public static async Task<IEnumerable<SentDocument>> SentDocumentsOfDeletedAsync<T>(
+        this NocturneDbContext db, IQueryable<T> rows, IReadOnlyCollection<Guid> rowIds, Expression<Func<T, KeptSend>> read, CancellationToken ct)
+        where T : class, IWriteBackFingerprinted, ISoftDeletable =>
+        (await db.WriteWithHistoryClampLiftedAsync(
+            token => rows.IncludingDeleted().Where(e => e.DeletedAt != null && rowIds.Contains(e.Id)).KeptSendsAsync(read, token), ct))
+        .Where(send => !send.HeldBefore || WriteBackFingerprint.OwnSendAccepted(send.Kept))
+        .Select(send => send.Document);
 
     /// <summary><see cref="IWriteBackSentKeys.IsHeldBeforeAsync"/> over the sources of the rows each table reads.</summary>
     public static Task<bool> AnyOfASiteAsync(this NocturneDbContext db, IReadOnlyList<IQueryable<string?>> sources, CancellationToken ct) =>
@@ -150,6 +161,23 @@ internal sealed class WriteBackSentStamp
     public string[] KeysWithoutARow() => [.. ByLegacyId.Keys.Where(key => !_keys.Contains(key))];
 
     /// <summary>
+    /// The names of the records none of whose rows are among those written so far. A record is written live first, so
+    /// what is left of a send upstream accepted is of records that were deleted while it was on its way. A sink that
+    /// cannot tell a legacy id from a row's uuid names a record by both.
+    /// </summary>
+    public RowNames Unwritten() => new(
+        [.. KeysWithoutARow().Where(key => !Guid.TryParse(key, out var row) || !_rows.Contains(row))],
+        [.. ByRow.Keys.Where(row => !_rows.Contains(row) && !_keys.Contains(row.ToString()))]);
+
+    /// <summary>What names rows to stamp.</summary>
+    /// <param name="Keys">Their legacy or original ids.</param>
+    /// <param name="Rows">Their own ids.</param>
+    public sealed record RowNames(string[] Keys, Guid[] Rows)
+    {
+        public bool Any => Keys.Length + Rows.Length > 0;
+    }
+
+    /// <summary>
     /// Stamps the deleted rows of <paramref name="rows"/> under <paramref name="keys"/> that hold a send upstream accepted.
     /// </summary>
     public async Task WriteTakenBackAsync<T>(IQueryable<T> rows, string[] keys, CancellationToken ct)
@@ -231,13 +259,16 @@ internal sealed class WriteBackSentStamp
     public static Task LockAsync(NocturneDbContext db, CancellationToken ct) =>
         db.LockForTransactionAsync(LockClass, db.TenantId, ct);
 
-    /// <summary>Stamps the live rows among <paramref name="rows"/> a record names by its legacy id or its own.</summary>
-    public async Task WriteAsync<T>(IQueryable<T> rows, CancellationToken ct)
+    /// <summary>
+    /// Stamps the live rows among <paramref name="rows"/> a record names by its legacy id or its own, or the deleted ones
+    /// <paramref name="deleted"/> names.
+    /// </summary>
+    public async Task WriteAsync<T>(IQueryable<T> rows, CancellationToken ct, RowNames? deleted = null)
         where T : class, IIdentified, IWriteBackSent
     {
-        var ids = LegacyIdCase.LookupForms(ByLegacyId.Keys);
-        Guid[] rowIds = [.. ByRow.Keys];
-        var found = await rows.AsNoTracking()
+        var ids = LegacyIdCase.LookupForms(deleted?.Keys ?? [.. ByLegacyId.Keys]);
+        Guid[] rowIds = deleted?.Rows ?? [.. ByRow.Keys];
+        var found = await (deleted is null ? rows : rows.IncludingDeleted().Where(e => e.DeletedAt != null)).AsNoTracking()
             .Where(e => (e.LegacyId != null && ids.Contains(e.LegacyId)) || rowIds.Contains(e.Id))
             .Select(e => new { e.Id, e.LegacyId, e.WriteBackSentFingerprint })
             .ToListAsync(ct);
@@ -270,22 +301,23 @@ internal sealed class WriteBackSentStamp
     }
 
     /// <summary>
-    /// Stamps the live rows among <paramref name="rows"/> a record names by their original id or their own.
-    /// An original id is not read under <see cref="LegacyIdCase.Stored"/>, so it is looked up in that form.
+    /// <see cref="WriteAsync{T}(IQueryable{T}, CancellationToken, RowNames?)"/> for rows a record names by their original id.
+    /// It is not read under <see cref="LegacyIdCase.Stored"/>, so it is looked up in that form.
     /// </summary>
-    public async Task WriteByOriginalIdAsync<T>(IQueryable<T> rows, CancellationToken ct)
-        where T : class, IOriginalIdentified, IWriteBackFingerprinted
+    public async Task WriteByOriginalIdAsync<T>(IQueryable<T> rows, CancellationToken ct, RowNames? deleted = null)
+        where T : class, IOriginalIdentified, IWriteBackFingerprinted, ISoftDeletable
     {
-        var ids = LegacyIdCase.LookupForms(ByLegacyId.Keys);
-        Guid[] rowIds = [.. ByRow.Keys];
-        var found = await rows.AsNoTracking()
+        var ids = LegacyIdCase.LookupForms(deleted?.Keys ?? [.. ByLegacyId.Keys]);
+        Guid[] rowIds = deleted?.Rows ?? [.. ByRow.Keys];
+        var found = await (deleted is null ? rows : rows.IncludingDeleted().Where(e => e.DeletedAt != null)).AsNoTracking()
             .Where(e => (e.OriginalId != null && ids.Contains(e.OriginalId)) || rowIds.Contains(e.Id))
             .Select(e => new { e.Id, e.OriginalId, e.WriteBackSentFingerprint })
             .ToListAsync(ct);
         await WriteAsync(
-            rows,
+            rows.IncludingDeleted(),
             found.Select(r => new SentRow(
-                r.Id, ByRow.GetValueOrDefault(r.Id) ?? NamedBy(LegacyIdCase.Stored(r.OriginalId))!, r.WriteBackSentFingerprint)),
+                r.Id, ByRow.GetValueOrDefault(r.Id) ?? NamedBy(LegacyIdCase.Stored(r.OriginalId))!, r.WriteBackSentFingerprint,
+                LegacyIdCase.Stored(r.OriginalId))),
             ct);
     }
 

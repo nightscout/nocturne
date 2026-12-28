@@ -69,8 +69,10 @@ public class WriteBackConnectorNotSyncingTests
     private NightscoutEntryWriteBackSink Entries()
     {
         var keys = SentRecords.Of<IDecomposedEntryKeys>();
-        keys.Setup(k => k.GetSentDocumentsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((IReadOnlyCollection<string> ids, CancellationToken _) => [.. ids.Select(id => new SentDocument(id, IsNocturnes: true))]);
+        keys.Setup(k => k.GetRowsOfDeleteAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IReadOnlyCollection<string> ids, CancellationToken _) => ids.ToDictionary(_ => Guid.NewGuid()));
+        keys.Setup(k => k.GetSentDocumentsOfDeletedAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new SentDocument(Reading.Id!, IsNocturnes: true)]);
         keys.Setup(k => k.GetRetypedAsync(It.IsAny<IReadOnlyList<Entry>>(), It.IsAny<CancellationToken>())).ReturnsAsync(new HashSet<string>());
         return new(
             new HttpClient(_upstream), Loader(), new NightscoutCircuitBreaker(TimeProvider.System), Mock.Of<ITenantAccessor>(),

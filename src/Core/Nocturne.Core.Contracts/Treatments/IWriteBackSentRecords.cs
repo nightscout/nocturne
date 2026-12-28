@@ -52,14 +52,20 @@ public interface IWriteBackSends
 public interface IWriteBackSentKeys : IWriteBackSends
 {
     /// <summary>
-    /// The documents a delete of the records <paramref name="ids"/> name removes upstream: one for each live row it takes
-    /// that holds a send upstream accepted (<see cref="WriteBackFingerprint.SendAccepted"/>), by the row's legacy id, or
-    /// its uuid when it has none. An accepted edit makes the original of a record that was pulled or imported one of them
-    /// (<see cref="SentDocument.IsNocturnes"/> is then false); one Nocturne never sent back is not.
+    /// The live rows a delete of the records <paramref name="ids"/> name takes, each with the key upstream has its record
+    /// under: the row's legacy id, or its uuid when it has none. A delete takes the copies of the record with it.
     /// </summary>
-    /// <param name="ids">A legacy id, or a row's own uuid. A delete takes the copies of the record with it.</param>
+    /// <param name="ids">A legacy id, or a row's own uuid.</param>
     /// <param name="ct">Cancels the operation.</param>
-    Task<IReadOnlyList<SentDocument>> GetSentDocumentsAsync(IReadOnlyCollection<string> ids, CancellationToken ct = default);
+    Task<IReadOnlyDictionary<Guid, string>> GetRowsOfDeleteAsync(IReadOnlyCollection<string> ids, CancellationToken ct = default);
+
+    /// <summary>
+    /// The documents upstream holds of the deleted rows among <paramref name="rowIds"/>: one for each that keeps a send
+    /// upstream accepted (<see cref="WriteBackFingerprint.SendAccepted"/>). An accepted edit makes the original of a record
+    /// that was pulled or imported one of them (<see cref="SentDocument.IsNocturnes"/> is then false); one Nocturne never
+    /// sent back is not.
+    /// </summary>
+    Task<IReadOnlyList<SentDocument>> GetSentDocumentsOfDeletedAsync(IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default);
 
     /// <summary>
     /// Whether a row <paramref name="key"/> names, live or deleted, says that upstream held the record before Nocturne
