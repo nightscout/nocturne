@@ -11,6 +11,10 @@ namespace Nocturne.Aspire.Host.Tests.Publishing;
 /// The Helm chart has no gateway: its Ingress splits the paths between the API and the web app, and the
 /// split has to be the one of the gateway in the Compose bundle.
 /// </summary>
+/// <remarks>
+/// But for the routes the gateway takes only from requests without a cookie: an Ingress matches no header, and the web app
+/// forwards those paths itself.
+/// </remarks>
 [Trait("Category", "Unit")]
 [Trait("Category", "Guard")]
 public class HelmIngressPathsTests
@@ -26,7 +30,8 @@ public class HelmIngressPathsTests
             .ToDictionary(entry => Text(entry.Key)!, entry => Text(entry.Value)!);
         var toTheApi = environment
             .Where(entry => entry.Key.EndsWith("__MATCH__PATH", StringComparison.Ordinal)
-                && environment[entry.Key.Replace("__MATCH__PATH", "__CLUSTERID")] == "cluster_nocturne-api")
+                && environment[entry.Key.Replace("__MATCH__PATH", "__CLUSTERID")] == "cluster_nocturne-api"
+                && !environment.ContainsKey(entry.Key.Replace("__MATCH__PATH", "__MATCH__HEADERS__0__NAME")))
             .Select(entry => Regex.Replace(entry.Value, @"/\{\*\*[^}]+\}$", ""))
             .Distinct()
             .ToList();

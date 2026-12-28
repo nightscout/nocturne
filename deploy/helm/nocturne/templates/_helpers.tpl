@@ -158,7 +158,8 @@ answers on. A wildcard matches one label, so share links need one of their own.
 
 {{/*
 The paths that the API serves itself, one per line. The web app serves the rest, and forwards the
-other /api paths. The gateway of the Compose bundle has the same list (HelmIngressPathsTests).
+other /api paths. The gateway of the Compose bundle has the same list, and routes for requests without
+a cookie, which an Ingress cannot match (HelmIngressPathsTests).
 */}}
 {{- define "nocturne.ingress.apiPaths" -}}
 /api/auth/oidc

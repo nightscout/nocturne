@@ -138,7 +138,7 @@ ingress:
   # The web service gets every path but the ones the API serves itself (the list is
   # nocturne.ingress.apiPaths in templates/_helpers.tpl).
   api:
-    externalPath: ""            # one more path for the API, e.g. "/api"
+    externalPath: ""            # one more path for the API; not "/api", which the web app serves
     pathType: Prefix            # ImplementationSpecific for an ingress-nginx that refuses
                                 # /.well-known (see the README, "Ingress")
   tls:
