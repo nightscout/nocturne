@@ -60,6 +60,12 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
     public const string LoopWithholdingProperty = "LoopWithholding";
 
     /// <summary>
+    /// Name of the shadow property holding the <see cref="ISoftDeletable.DeletedAt"/> of a delete that a person
+    /// asked for and that blocks no re-import, on the entities <see cref="PatientRecordRetention"/> covers.
+    /// </summary>
+    public const string ReleasedDeleteAtProperty = "ReleasedDeleteAt";
+
+    /// <summary>
     /// The most rows of one entity type a single save will stamp with the same
     /// <see cref="ISystemTimestamped.SysUpdatedAt"/> millisecond. A bulk import of one type wider
     /// than this spreads onto successive milliseconds, so one tie group can never drag a
@@ -1497,6 +1503,9 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
                 .Property<bool>(DeletedByUserProperty)
                 .HasColumnName("deleted_by_user")
                 .HasDefaultValue(false);
+
+            if (PatientRecordRetention.Covers(entityType.ClrType))
+                entityBuilder.Property<DateTime?>(ReleasedDeleteAtProperty).HasColumnName("released_delete_at");
 
             if (LoopRecords.Entities.Contains(entityType.ClrType))
             {

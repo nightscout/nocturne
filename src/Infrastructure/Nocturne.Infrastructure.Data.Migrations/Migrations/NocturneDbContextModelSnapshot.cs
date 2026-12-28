@@ -1229,6 +1229,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("character varying(24)")
                         .HasColumnName("original_id");
 
+                    b.Property<DateTime?>("ReleasedDeleteAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("released_delete_at");
+
                     b.Property<string>("SyncIdentifier")
                         .HasMaxLength(256)
                         .HasColumnType("character varying(256)")
@@ -2539,6 +2543,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("character varying(24)")
                         .HasColumnName("original_id");
 
+                    b.Property<DateTime?>("ReleasedDeleteAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("released_delete_at");
+
                     b.Property<string>("SyncIdentifier")
                         .HasMaxLength(256)
                         .HasColumnType("character varying(256)")
@@ -3092,6 +3100,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("character varying(24)")
                         .HasColumnName("original_id");
 
+                    b.Property<DateTime?>("ReleasedDeleteAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("released_delete_at");
+
                     b.Property<string>("SyncIdentifier")
                         .HasMaxLength(256)
                         .HasColumnType("character varying(256)")
@@ -3431,6 +3443,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)")
                         .HasColumnName("note");
+
+                    b.Property<DateTime?>("ReleasedDeleteAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("released_delete_at");
 
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid")
@@ -4400,9 +4416,17 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("boolean")
                         .HasColumnName("limit_to_24_hours");
 
+                    b.Property<string>("Notes")
+                        .HasColumnType("text")
+                        .HasColumnName("notes");
+
                     b.Property<DateTime?>("RevokedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("revoked_at");
+
+                    b.PrimitiveCollection<List<string>>("RoleNames")
+                        .HasColumnType("text[]")
+                        .HasColumnName("role_names");
 
                     b.PrimitiveCollection<List<string>>("Scopes")
                         .IsRequired()
@@ -6427,6 +6451,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("character varying(255)")
                         .HasColumnName("original_id");
 
+                    b.Property<DateTime?>("ReleasedDeleteAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("released_delete_at");
+
                     b.Property<long?>("RemSleepMs")
                         .HasColumnType("bigint")
                         .HasColumnName("rem_sleep_ms");
@@ -6791,6 +6819,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasMaxLength(24)
                         .HasColumnType("character varying(24)")
                         .HasColumnName("original_id");
+
+                    b.Property<DateTime?>("ReleasedDeleteAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("released_delete_at");
 
                     b.Property<int>("Source")
                         .HasColumnType("integer")
@@ -9877,6 +9909,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("patient_device_id");
 
+                    b.Property<DateTime?>("ReleasedDeleteAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("released_delete_at");
+
                     b.Property<string>("SyncIdentifier")
                         .HasMaxLength(256)
                         .HasColumnType("character varying(256)")
@@ -11039,6 +11075,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("last_seen_timestamp");
 
+                    b.Property<DateTime?>("ReleasedDeleteAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("released_delete_at");
+
                     b.Property<string>("Serial")
                         .IsRequired()
                         .HasMaxLength(128)
@@ -11736,6 +11776,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("rank");
 
+                    b.Property<DateTime?>("ReleasedDeleteAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("released_delete_at");
+
                     b.Property<string>("SerialNumber")
                         .HasMaxLength(256)
                         .HasColumnType("character varying(256)")
@@ -11846,6 +11890,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("peak");
 
+                    b.Property<DateTime?>("ReleasedDeleteAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("released_delete_at");
+
                     b.Property<string>("Role")
                         .IsRequired()
                         .HasMaxLength(16)
@@ -11933,6 +11981,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)")
                         .HasColumnName("pronouns");
+
+                    b.Property<DateTime?>("ReleasedDeleteAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("released_delete_at");
 
                     b.Property<string>("Sex")
                         .HasMaxLength(16)
@@ -12957,6 +13009,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("character varying(255)")
                         .HasColumnName("legacy_id");
 
+                    b.Property<DateTime?>("ReleasedDeleteAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("released_delete_at");
+
                     b.Property<string>("ReportedField")
                         .IsRequired()
                         .HasMaxLength(64)
@@ -13147,6 +13203,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasMaxLength(256)
                         .HasColumnType("character varying(256)")
                         .HasColumnName("raw_orientation");
+
+                    b.Property<DateTime?>("ReleasedDeleteAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("released_delete_at");
 
                     b.Property<DateTime?>("RemovedAt")
                         .HasColumnType("timestamp with time zone")

@@ -103,6 +103,14 @@ public interface IOAuthGrantRepository
     /// <summary>The token hashes of every grant of the tenant that has one.</summary>
     Task<IReadOnlySet<string>> GetTokenHashesAsync(CancellationToken ct);
 
+    /// <summary>
+    /// The Nightscout token digest of each of <paramref name="grantIds"/> that has one. A digest is a
+    /// working credential and <see cref="OAuthGrantRecord"/> carries none, so a caller asks for it only
+    /// to show the token to someone who could create it.
+    /// </summary>
+    Task<IReadOnlyDictionary<Guid, string>> GetLegacyTokenDigestsAsync(
+        IReadOnlyCollection<Guid> grantIds, CancellationToken ct);
+
     /// <summary>The guest links of <paramref name="dataOwnerSubjectId"/>, newest first.</summary>
     Task<IReadOnlyList<OAuthGrantRecord>> GetGuestLinksAsync(
         Guid dataOwnerSubjectId, bool includeDismissed, CancellationToken ct);
