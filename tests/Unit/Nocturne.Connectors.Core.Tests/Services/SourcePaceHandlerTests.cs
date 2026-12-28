@@ -8,6 +8,7 @@ using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Core.Services;
 using Nocturne.Connectors.Core.Services.ResponseCapture;
 using Nocturne.Core.Models.Connectors;
+using Nocturne.Infrastructure.Outbound;
 using Nocturne.Tests.Shared.Connectors;
 using Xunit;
 
@@ -102,6 +103,20 @@ public class SourcePaceHandlerTests
 
         _pace.RetryAt(new SourceConnection(new Guid(1, 0, 0, new byte[8]), "pacetest"))
             .Should().BeOnOrAfter(_clock.GetUtcNow().AddMinutes(3));
+    }
+
+    /// <summary>One site may reach a private address that another is refused.</summary>
+    [Fact]
+    public async Task ATenantWhoseRequestIsNeverSent_DoesNotShareTheAddress()
+    {
+        _source.Otherwise = _ => throw new OutboundRefusedException("not permitted", isFinal: true);
+        var refused = () => ShareAsync(2);
+        await refused.Should().ThrowAsync<OutboundRefusedException>();
+        Answer(HttpStatusCode.TooManyRequests);
+
+        await ShareAsync(1);
+
+        _pace.RetryAt(new SourceConnection(new Guid(1, 0, 0, new byte[8]), "pacetest")).Should().BeNull();
     }
 
     /// <summary>The retry handler of a connector client keeps to the same rule as the loop.</summary>

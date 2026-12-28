@@ -127,15 +127,15 @@ public class CareLinkAuthFlowServiceTests
     {
         var handler = new CareLinkFakeHandler
         {
-            CredentialPostUrl = "https://carelink-login.example/login",
+            CredentialPostUrl = "https://carelink-login.minimed.eu/login",
             AuthorizeResponses =
             [
                 new CareLinkFakeHandler.AuthorizeResponse(
-                    HttpStatusCode.Found, "https://carelink-login.example/authorize?step=2", null),
+                    HttpStatusCode.Found, "https://carelink-login.minimed.eu/authorize?step=2", null),
                 new CareLinkFakeHandler.AuthorizeResponse(
-                    HttpStatusCode.Found, "https://carelink-login.example/authorize?step=3", null),
+                    HttpStatusCode.Found, "https://carelink-login.minimed.eu/authorize?step=3", null),
                 new CareLinkFakeHandler.AuthorizeResponse(HttpStatusCode.OK, null,
-                    "<form action=\"https://carelink-login.example/login\">" +
+                    "<form action=\"https://carelink-login.minimed.eu/login\">" +
                     "<input type=\"hidden\" name=\"state\" value=\"abc\"></form>"),
             ],
         };
@@ -156,13 +156,13 @@ public class CareLinkAuthFlowServiceTests
     {
         var handler = new CareLinkFakeHandler
         {
-            CredentialPostUrl = "https://carelink-login.example/login",
+            CredentialPostUrl = "https://carelink-login.minimed.eu/login",
             AuthorizeResponses =
             [
                 new CareLinkFakeHandler.AuthorizeResponse(
-                    status, "https://carelink-login.example/authorize?step=2", null),
+                    status, "https://carelink-login.minimed.eu/authorize?step=2", null),
                 new CareLinkFakeHandler.AuthorizeResponse(HttpStatusCode.OK, null,
-                    "<form action=\"https://carelink-login.example/login\">" +
+                    "<form action=\"https://carelink-login.minimed.eu/login\">" +
                     "<input type=\"hidden\" name=\"state\" value=\"abc\"></form>"),
             ],
         };
@@ -242,7 +242,7 @@ public class CareLinkAuthFlowServiceTests
             AuthorizeResponses =
             [
                 new CareLinkFakeHandler.AuthorizeResponse(
-                    HttpStatusCode.Found, "https://carelink-login.example/authorize?loop=1", null),
+                    HttpStatusCode.Found, "https://carelink-login.minimed.eu/authorize?loop=1", null),
             ],
         };
         using var flow = new CareLinkAuthFlowService(NullLogger.Instance, handler);

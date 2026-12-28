@@ -6,6 +6,9 @@ namespace Nocturne.Core.Models.V4;
 public sealed record GlucoseProcessingSettings(
     GlucoseProcessing? Preferred, IReadOnlyList<GlucoseProcessingSourceDefault> SourceDefaults)
 {
+    /// <summary>The most source rules a site can have: more than the devices and apps that upload glucose to one.</summary>
+    public const int MaxSourceDefaults = 100;
+
     public static readonly GlucoseProcessingSettings Unset = new(null, []);
 }
 

@@ -1,3 +1,4 @@
+using Nocturne.Infrastructure.Outbound;
 using System.Text.Json;
 using Nocturne.API.Services.Caching;
 using Nocturne.API.Services.Migration;
@@ -110,6 +111,7 @@ public class UnitsAndTimezoneService(
         if (string.IsNullOrEmpty(source?.Url))
             return (null, false);
 
+        using var reach = PrivateAddressPermit.Enter(source.ApprovedOrigins);
         try
         {
             return (await migrations.ReadDisplaySettingsAsync(source.Url, source.ApiSecret, ct), false);

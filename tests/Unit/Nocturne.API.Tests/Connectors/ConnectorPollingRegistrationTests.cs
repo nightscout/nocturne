@@ -182,13 +182,6 @@ public class ConnectorPollingRegistrationTests
     }
 
     /// <summary>
-    /// A poller subclassing the abstract base without closing the generic compiles and reads as
-    /// registered, but neither the scan nor the executor loop reaches it and its connector is polled
-    /// by the generic instead, without the overrides the subclass declares. That is the shape the ten
-    /// per-vendor classes had, so it is what rebasing an old branch or copying the old pattern
-    /// reintroduces.
-    /// </summary>
-    /// <summary>
     /// A poller asks for the pace on each run, whichever connectors the instance has turned on, and a
     /// configuration save has to reach the same one.
     /// </summary>
@@ -206,6 +199,13 @@ public class ConnectorPollingRegistrationTests
         provider.GetServices<IConnectorCacheInvalidator>().Should().Contain(pace);
     }
 
+    /// <summary>
+    /// A poller subclassing the abstract base without closing the generic compiles and reads as
+    /// registered, but neither the scan nor the executor loop reaches it and its connector is polled
+    /// by the generic instead, without the overrides the subclass declares. That is the shape the ten
+    /// per-vendor classes had, so it is what rebasing an old branch or copying the old pattern
+    /// reintroduces.
+    /// </summary>
     [Fact]
     public void APollerThatStopsAtTheAbstractBase_FailsStartup()
     {

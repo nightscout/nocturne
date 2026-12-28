@@ -281,6 +281,26 @@ public class ConnectorBackgroundServiceTests
         during.IsScheduled.Should().BeTrue("a run the scheduler brings back ends on a limit instead of waiting it out");
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AScheduledSync_HoldsThePrivateAddressPermit_WhereItsAddressesAreApproved(bool approved)
+    {
+        var (tenant, db) = Tenant();
+        using var _ = db;
+        IReadOnlyCollection<string>? during = null;
+        var sut = new TestConnectorBackgroundService(
+            new SyncResult { Success = true }, NullLogger.Instance,
+            onSync: () => during = Nocturne.Infrastructure.Outbound.PrivateAddressPermit.Origins);
+        var config = Enabled();
+        if (approved)
+            config.ApproveOrigins(["http://192.168.1.20:1337"]);
+
+        await RunAsync(sut, BuildServiceProvider(db, BuildEnabledConfigMock(), config), tenant);
+
+        during.Should().Equal(approved ? ["http://192.168.1.20:1337"] : []);
+    }
+
     [Fact]
     public async Task FailedSync_WithErrors_PropagatesErrorMessagesToHealthState()
     {

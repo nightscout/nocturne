@@ -1,6 +1,7 @@
 using System.Net;
 using Nocturne.Connectors.Core.Extensions;
 using Nocturne.Connectors.Core.Services.ResponseCapture;
+using Nocturne.Infrastructure.Outbound;
 
 namespace Nocturne.Connectors.Core.Services;
 
@@ -25,7 +26,18 @@ internal sealed class SourcePaceHandler(SourcePace pace, TimeProvider clock) : D
         call.IsLimited = false;
 
         var askedAt = clock.GetUtcNow();
-        var response = await base.SendAsync(request, cancellationToken);
+        HttpResponseMessage response;
+        try
+        {
+            response = await base.SendAsync(request, cancellationToken);
+        }
+        catch (OutboundRefusedException ex) when (ex.IsFinal)
+        {
+            // Not sent, so its tenant is none of those that ask the address.
+            pace.Invalidate(call.ConnectorId, call.TenantId);
+            throw;
+        }
+
         if (response.StatusCode == HttpStatusCode.TooManyRequests)
         {
             call.IsLimited = call.EndsOnLimit;

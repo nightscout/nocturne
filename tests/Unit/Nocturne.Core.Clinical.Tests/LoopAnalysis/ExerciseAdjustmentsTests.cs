@@ -266,4 +266,23 @@ public class ExerciseAdjustmentsTests
         ExerciseAdjustments.Exercise(exercise, marked).Should().Equal(
             new MillsInterval(5, 20), new MillsInterval(50, 60), new MillsInterval(100, 110), new MillsInterval(105, 120));
     }
+
+    [Fact]
+    public void ANumberNoOverrideHas_IsUnknown()
+    {
+        var preset = new LoopOverridePreset
+        {
+            Name = "Running",
+            InsulinNeedsScaleFactor = 1e300,
+            TargetRange = new LoopTargetRange { MinValue = 140, MaxValue = 1e300 },
+        };
+
+        ExerciseAdjustments.Preset(preset, out var values);
+        var span = Read(Span(StateSpanCategory.Override, 0, Hour, new() { ["insulinNeedsScaleFactor"] = 5e28m, ["targetTop"] = decimal.MaxValue }));
+
+        values.InsulinPercent.Should().BeNull();
+        values.TargetLowMgdl.Should().Be(140);
+        values.TargetHighMgdl.Should().Be(140, "a target with one known end is that number");
+        span.Should().NotBeNull();
+    }
 }

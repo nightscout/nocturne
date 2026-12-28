@@ -1,6 +1,8 @@
-using Nocturne.Core.Contracts.Multitenancy;
 using FluentAssertions;
 using Moq;
+using Nocturne.API.Services.Alerts.Webhooks;
+using Nocturne.Core.Constants;
+using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.API.Models.Requests.V4;
 using Nocturne.API.Services.Alerts;
 using Nocturne.Core.Contracts.Auth;
@@ -89,5 +91,44 @@ public class AlertRuleChannelWriterTests
             DateTime.UtcNow, CancellationToken.None);
 
         error.Should().EndWith(instruction);
+    }
+
+    private static async Task<string?> RefusalOf(params CreateAlertRuleChannelRequest[] channels)
+    {
+        await using var db = TestDbContextFactory.CreateInMemoryContext($"channel_writer_{Guid.NewGuid()}");
+        db.TenantId = Tenant;
+        return await new AlertRuleChannelWriter(Mock.Of<ISecretEncryptionService>()).ResolveAndValidateAsync(
+            [.. channels], AlertRuleChannelWriter.NoStoredRecipients, db, Mock.Of<ITenantMembershipRepository>(),
+            subjectId: null, DateTime.UtcNow, CancellationToken.None);
+    }
+
+    private static CreateAlertRuleChannelRequest Webhook(string destination) =>
+        new() { ChannelType = ChannelType.Webhook, Destination = destination };
+
+    [Fact]
+    public async Task A_rule_holds_its_most_channels_and_no_more()
+    {
+        var most = Enumerable.Range(0, AlertRuleLimits.MaxChannels).Select(i => Webhook($"https://a.example/{i}")).ToArray();
+
+        (await RefusalOf(most)).Should().BeNull();
+        (await RefusalOf([.. most, Webhook("https://a.example/more")])).Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task A_webhook_channel_names_its_most_addresses_and_no_more()
+    {
+        var most = string.Join(',', Enumerable.Range(0, WebhookRequestSender.MaxUrls).Select(i => $"http://a.co/{i}"));
+
+        (await RefusalOf(Webhook(most))).Should().BeNull();
+        (await RefusalOf(Webhook(most + ",http://b"))).Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task A_destination_is_as_long_as_its_column_and_no_longer()
+    {
+        var longest = "https://a.example/".PadRight(ColumnLengths.AlertRuleChannel.Destination, 'x');
+
+        (await RefusalOf(Webhook(longest))).Should().BeNull();
+        (await RefusalOf(Webhook(longest + "x"))).Should().NotBeNull();
     }
 }

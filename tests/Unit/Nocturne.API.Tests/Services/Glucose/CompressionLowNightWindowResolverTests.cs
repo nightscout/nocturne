@@ -209,7 +209,7 @@ public class CompressionLowNightWindowResolverTests
             tenantAccessor,
             TimeProvider.System,
             NullLogger<CompressionLowService>.Instance);
-        await detail.GetSuggestionWithEntriesAsync(suggestion.Id);
+        await detail.GetSuggestionWithEntriesAsync(suggestion.Id, withTreatments: true);
 
         _windowQueries.Should().ContainSingle().Which.Should().Be(detectionQuery);
         var offsetZone = TimeZoneInfo.CreateCustomTimeZone("t", TimeSpan.FromMinutes(OffsetMinutes), "t", "t");

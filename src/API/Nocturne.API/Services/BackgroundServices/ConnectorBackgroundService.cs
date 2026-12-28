@@ -1,3 +1,4 @@
+using Nocturne.Infrastructure.Outbound;
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using Nocturne.API.Services.Connectors;
@@ -783,6 +784,7 @@ public abstract class ConnectorBackgroundService<TConfig> : IScheduledJob
         try
         {
             using var call = ConnectorCall.Enter(tenantId, config, scheduled: true);
+            using var reach = PrivateAddressPermit.Enter(config.ApprovedOrigins);
             result = await PerformSyncAsync(run.Services, config, stoppingToken, progressReporter);
         }
         catch (Exception ex)

@@ -181,7 +181,7 @@ public class MakersDecideUnderLocksPostgresTests(MakersDecideUnderLocksPostgresT
         var members = Members(s.Tenant);
         return new MemberRecoveryController(
             Contexts(s.Tenant, fault), members, SettableTenantAccessor.Resolved(s.Tenant), AccountLinkRoutes.Off,
-            new MemberRecoveryEligibility(new TenantMemberService(members, _clock), AccountLinkRoutes.Off),
+            new MemberRecoveryEligibility(new TenantMemberService(members, _clock), new TeamRepository(Contexts(s.Tenant)), AccountLinkRoutes.Off),
             Mock.Of<IRecoveryCodeService>(), LoginCodes())
         {
             ControllerContext = request,
@@ -345,7 +345,7 @@ public class MakersDecideUnderLocksPostgresTests(MakersDecideUnderLocksPostgresT
         var contexts = Contexts(s.Tenant, fault);
         var sessions = new GuestSessionCacheService(_cache);
         var links = new GuestLinkService(
-            contexts, new OAuthGrantRepository(contexts), sessions, new GrantRevocationService(sessions, _cache), _clock,
+            contexts, new OAuthGrantRepository(contexts), new TenantMembershipRepository(contexts, AccountLinkRoutes.Off), sessions, new GrantRevocationService(sessions, _cache), _clock,
             NullLogger<GuestLinkService>.Instance);
         return new GuestLinkController(links, guestSessionHandler: null!) { ControllerContext = request }
             .CreateGuestLink(new CreateGuestLinkRequest("Camp nurse", scopes), Ct);

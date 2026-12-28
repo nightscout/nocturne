@@ -16,6 +16,8 @@ const calls = vi.hoisted(() => ({
   activated: 0,
   failActivation: false,
   refusal: undefined as unknown,
+  toApprove: [] as string[],
+  approved: [] as unknown[],
   request: undefined as Record<string, unknown> | undefined,
 }));
 const capabilities = vi.hoisted(() => ({
@@ -108,7 +110,19 @@ vi.mock("#lib/api/generated/configurations.generated.remote.js", async () => {
     getEffectiveConfiguration: () => remoteQuery(() => ({})),
     saveConfiguration: remoteCommand((arg) => {
       calls.saved++;
-      calls.request = (arg as { request: Record<string, unknown> }).request;
+      const sent = arg as { request: Record<string, unknown>; approvedOrigins?: string[] };
+      calls.request = sent.request;
+      calls.approved.push(sent.approvedOrigins);
+      if (calls.toApprove.some((origin) => !sent.approvedOrigins?.includes(origin))) {
+        return Promise.reject({
+          status: 400,
+          body: {
+            message: "English",
+            code: "private_address_not_approved",
+            origins: calls.toApprove,
+          },
+        });
+      }
       return calls.refusal ? Promise.reject(calls.refusal) : Promise.resolve({});
     }),
     saveSecrets: remoteCommand(() => Promise.resolve(secretsSave.result)),
@@ -219,6 +233,8 @@ describe("ConnectorSetup", () => {
     calls.activated = 0;
     calls.failActivation = false;
     calls.refusal = undefined;
+    calls.toApprove = [];
+    calls.approved = [];
     calls.request = undefined;
     status.hasSecrets = false;
     careLink.reportedName = undefined;
@@ -388,6 +404,39 @@ describe("ConnectorSetup", () => {
 
     await expect.poll(() => calls.activated).toBe(1);
     expect(onComplete).not.toHaveBeenCalled();
+  });
+
+  describe("a private address that the server wants approved", () => {
+    it("is named by its host, asked about once, and approved by its origin", async () => {
+      calls.toApprove = ["http://192.168.1.20:1337"];
+      const onComplete = await save("save-and-finish");
+
+      const dialog = page.getByRole("alertdialog", { name: "Allow a private address?" });
+      await expect
+        .element(dialog.getByTestId("private-addresses"))
+        .toMatchTextContent("192.168.1.20:1337");
+      expect(calls.activated).toBe(0);
+      await dialog.getByRole("button", { name: "Allow and save" }).click();
+
+      await expect.poll(() => calls.activated).toBe(1);
+      expect(calls.approved).toEqual([undefined, ["http://192.168.1.20:1337"]]);
+      expect(calls.request).toEqual({ url: "https://new.example" });
+      expect(onComplete).toHaveBeenCalledTimes(1);
+      await expect.element(dialog).not.toBeInTheDocument();
+    });
+
+    it("is not saved when the answer is no, and what was typed stays", async () => {
+      calls.toApprove = ["http://192.168.1.20:1337"];
+      const onComplete = await save("save-and-finish");
+
+      await page.getByRole("alertdialog").getByRole("button", { name: "Cancel" }).click();
+
+      await expect.element(page.getByText("Nocturne did not save the connector.")).toBeVisible();
+      expect(calls.saved).toBe(1);
+      expect(calls.activated).toBe(0);
+      expect(onComplete).not.toHaveBeenCalled();
+      await expect.element(page.getByRole("textbox").first()).toHaveValue("https://new.example");
+    });
   });
 
   it("puts each refused field's message under that field", async () => {
