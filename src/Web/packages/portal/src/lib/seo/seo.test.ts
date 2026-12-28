@@ -7,7 +7,7 @@ import type { BlogPostMeta } from "@nocturne/cms/blog/types";
 import { SITE_PAGES, postPage, sitePage } from "./pages.js";
 import { sitemapXml } from "./sitemap.js";
 import { SOCIAL_CARDS, SOCIAL_IMAGE_SIZE, cardText, socialImage } from "./social-image.js";
-import { structuredData } from "./structured-data.js";
+import { pageGraph, structuredData } from "./structured-data.js";
 
 const SITE = "https://getnocturne.dev";
 const src = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
@@ -30,14 +30,10 @@ function pathsUnder(dir: string, file: RegExp): string[] {
     .map((name) => name.replace(file, "").replace(/\/$/, ""));
 }
 
-/** The JSON-LD graph of a page, read back from the element that is put in its head. */
-function graphOf(path: string): Record<string, unknown>[] {
+function graphOf(path: string) {
   const page = sitePage(path, []);
   if (!page) throw new Error(`No page at ${path}`);
-  const json = structuredData(SITE, page).replace(/^<script[^>]*>|<\/script>$/g, "");
-  const parsed: { "@context": string; "@graph": Record<string, unknown>[] } = JSON.parse(json);
-  expect(parsed["@context"]).toBe("https://schema.org");
-  return parsed["@graph"];
+  return pageGraph(SITE, page);
 }
 
 const thing = (path: string, type: string) =>
@@ -126,11 +122,21 @@ describe("the structured data", () => {
     ]);
   });
 
-  it("cannot be ended early by a text in it", () => {
+  it("is one script element that no text in it can end early", () => {
     const page = sitePage("/docs", []);
     if (!page) throw new Error("No docs page");
-    const html = structuredData(SITE, { ...page, description: "</script><b>" });
-    expect(html.indexOf("</script>")).toBe(html.length - "</script>".length);
+    const hostile = { ...page, description: "</script><b>" };
+    const [start, end] = ['<script type="application/ld+json">', "</script>"];
+
+    const html = structuredData(SITE, hostile);
+
+    expect(html.startsWith(start)).toBe(true);
+    expect(html.indexOf("<", 1)).toBe(html.length - end.length);
+    expect(html.endsWith(end)).toBe(true);
+    expect(JSON.parse(html.slice(start.length, -end.length))).toEqual({
+      "@context": "https://schema.org",
+      "@graph": pageGraph(SITE, hostile),
+    });
   });
 });
 

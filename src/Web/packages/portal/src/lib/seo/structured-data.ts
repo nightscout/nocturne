@@ -67,14 +67,15 @@ function docsGraph(site: string, page: SitePage): Thing[] {
   ];
 }
 
+/** What a page says of itself in schema.org terms; empty where it says nothing. */
+export function pageGraph(site: string, page: SitePage): Thing[] {
+  if (page.kind === "home") return homeGraph(site, page);
+  return page.kind === "docs" ? docsGraph(site, page) : [];
+}
+
 /** The JSON-LD script element of a page, or an empty string where the page has none. */
 export function structuredData(site: string, page: SitePage): string {
-  const graph =
-    page.kind === "home"
-      ? homeGraph(site, page)
-      : page.kind === "docs"
-        ? docsGraph(site, page)
-        : [];
+  const graph = pageGraph(site, page);
   if (graph.length === 0) return "";
   // A `<` in a text could close the script element.
   const json = JSON.stringify({ "@context": "https://schema.org", "@graph": graph }).replaceAll(
