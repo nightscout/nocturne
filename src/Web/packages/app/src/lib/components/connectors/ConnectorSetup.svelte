@@ -209,20 +209,44 @@
   const isMyLife = $derived(connectorInfo?.id?.toLowerCase() === "mylife");
   const isTidepool = $derived(connectorInfo?.id?.toLowerCase() === "tidepool");
 
+  /** Whether the last CareLink sign-in put another username in the form. */
+  let careLinkNameReplaced = $state(false);
+  /** Whether a CareLink sign-in waits for the save that completes the setup. */
+  let careLinkSignedIn = $state(false);
+  let configForm = $state<ReturnType<typeof ConnectorConfigForm>>();
+
   function onCareLinkConnected(info: {
     server: "EU" | "US";
     username?: string | null;
     country?: string | null;
+    typed?: boolean;
   }) {
-    // The server has already stored these beside the tokens they belong to. Leaving a stale value in
-    // the form would let the next save put the old account or region back, and CareLink refuses
-    // those tokens for it.
-    configuration = {
-      ...configuration,
-      server: info.server,
-      ...(info.username ? { username: info.username } : {}),
-      ...(info.country ? { countryCode: info.country.toLowerCase() } : {}),
-    };
+    const entered = String(configuration.username ?? "").trim();
+    careLinkNameReplaced =
+      !info.typed &&
+      !!info.username &&
+      !!entered &&
+      entered.toLowerCase() !== info.username.toLowerCase();
+
+    const account: Record<string, unknown> = { server: info.server };
+    if (info.username) account.username = info.username;
+    if (info.country) account.countryCode = info.country.toLowerCase();
+    takeCareLinkAccount(account);
+  }
+
+  /**
+   * Shows an account that the server has stored beside its token. An older value left in the form
+   * would be saved over it, and the token would not be used.
+   */
+  function takeCareLinkAccount(account: Record<string, unknown>) {
+    careLinkSignedIn = true;
+    if (configForm) configForm.takeStored(account);
+    else configuration = { ...configuration, ...account };
+  }
+
+  function forgetCareLinkSignIn() {
+    careLinkNameReplaced = false;
+    careLinkSignedIn = false;
   }
 
   /** The stored CareLink account the form last took. */
@@ -235,7 +259,11 @@
     const { server, username, countryCode } = storedConfiguration;
     const account = JSON.stringify([server, username, countryCode]);
     if (takenAccount !== undefined && takenAccount !== account && username) {
-      configuration = { ...untrack(() => configuration), server, username, countryCode };
+      untrack(() => {
+        const shown = [configuration.server, configuration.username, configuration.countryCode];
+        if (JSON.stringify(shown) !== account)
+          takeCareLinkAccount({ server, username, countryCode });
+      });
     }
     takenAccount = account;
   });
@@ -311,6 +339,7 @@
       configuration = getDefaultsFromSchema(s);
     }
     secrets = {};
+    forgetCareLinkSignIn();
     seededConnectorId = id;
   });
 
@@ -376,6 +405,7 @@
 
       // Secrets are write-only — drop the entered values once they're stored.
       secrets = {};
+      forgetCareLinkSignIn();
       message.success("Configuration saved", { wash: true });
 
       if (primaryAction === "save-and-finish") onComplete?.();
@@ -416,6 +446,7 @@
     seededConnectorId = undefined;
     configuration = {};
     secrets = {};
+    forgetCareLinkSignIn();
     message.clear();
   }
 </script>
@@ -537,6 +568,16 @@
             </span>
           </p>
         {/if}
+        {#if careLinkNameReplaced}
+          <p
+            class="flex items-start gap-2 text-sm text-muted-foreground"
+            data-testid="carelink-name-replaced"
+            role="status"
+          >
+            <Info class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+            <span>CareLink gave this username. It replaces the name that you entered.</span>
+          </p>
+        {/if}
         {#if secretInUseStopsAt}
           <p
             class="flex items-start gap-2 text-sm text-muted-foreground"
@@ -560,6 +601,7 @@
           <SettingsPageSkeleton cardCount={1} />
         {:else if seededConnectorId === activeId}
           <ConnectorConfigForm
+            bind:this={configForm}
             connectorId={activeId}
             {schema}
             bind:configuration
@@ -574,6 +616,7 @@
             {storedConfiguration}
             {fieldErrors}
             {variant}
+            needsSave={careLinkSignedIn && primaryAction === "save-and-finish"}
             onSave={handleSave}
           />
         {:else}

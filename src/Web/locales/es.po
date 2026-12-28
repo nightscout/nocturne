@@ -72289,3 +72289,7 @@ msgstr ""
 #: src/lib/components/reports/loop-analysis/settings-evidence-labels.svelte.ts
 msgid "The sensor showed LOW or HIGH near the start or end"
 msgstr ""
+
+#: src/lib/components/connectors/ConnectorSetup.svelte
+msgid "CareLink gave this username. It replaces the name that you entered."
+msgstr ""
