@@ -383,7 +383,8 @@ public class AuthorizationService : IAuthorizationService, IDisposable
             var label = subject.Name ?? "Unknown";
 
             var deviceSubjectId = await _subjects.EnsureDeviceSubjectAsync(CancellationToken.None);
-            var scopes = await ResolveScopesAsync(subject.Roles);
+            var roles = SentRoles(subject);
+            var scopes = await ResolveScopesAsync(roles);
 
             // Nightscout will create a subject that holds nothing; a grant needs at least one
             // scope, so the caller has to be told rather than handed a token that refuses every
@@ -398,6 +399,8 @@ public class AuthorizationService : IAuthorizationService, IDisposable
                 deviceSubjectId,
                 label,
                 [.. scopes],
+                roles,
+                subject.Notes,
                 // A clamped caller may not mint a token wider than itself; see
                 // HttpContextExtensions.IsCallerHistoryClamped.
                 limitTo24Hours: _categoryReadContext.IsHistoryClamped,
@@ -416,7 +419,7 @@ public class AuthorizationService : IAuthorizationService, IDisposable
                 Id = created.Id.ToString(),
                 Name = created.Label,
                 Notes = subject.Notes,
-                Roles = [.. ScopeTranslator.ToPermissions(created.Scopes)],
+                Roles = roles,
                 Created = created.CreatedAt,
                 Modified = created.CreatedAt,
                 AccessToken = created.Token,
@@ -459,13 +462,14 @@ public class AuthorizationService : IAuthorizationService, IDisposable
                 return null;
             }
 
-            var edit = new OAuthGrantEdit(Label: string.IsNullOrWhiteSpace(subject.Name) ? null : subject.Name);
+            var edit = new OAuthGrantEdit(
+                Label: string.IsNullOrWhiteSpace(subject.Name) ? null : subject.Name, Notes: subject.Notes);
 
             // An absent roles list leaves the grant's authority alone; an empty one would otherwise
             // read as "revoke every scope", which no Nightscout client means by omitting the field.
-            if (subject.Roles is { Count: > 0 })
+            if (SentRoles(subject) is { Count: > 0 } roles)
             {
-                var scopes = await ResolveScopesAsync(subject.Roles);
+                var scopes = await ResolveScopesAsync(roles);
 
                 // Same refusal as the create path. Writing an empty list would answer 200 and leave
                 // a token that authenticates and then 403s every request it is used for, with
@@ -476,7 +480,7 @@ public class AuthorizationService : IAuthorizationService, IDisposable
                         "A subject needs at least one role that maps to a Nocturne permission.");
                 }
 
-                edit = edit with { Scopes = Scope.NormalizeForStorage(scopes) };
+                edit = edit with { Scopes = Scope.NormalizeForStorage(scopes), RoleNames = roles };
             }
 
             var updated = await _grants.UpdateAsync(grant.Id, edit, CancellationToken.None);
@@ -532,16 +536,19 @@ public class AuthorizationService : IAuthorizationService, IDisposable
     private bool IsDeviceToken(OAuthGrantRecord grant, Guid deviceSubjectId) =>
         grant.SubjectId == deviceSubjectId && grant.IsLiveDirectGrantAt(_time.GetUtcNow().UtcDateTime);
 
+    /// <summary>The roles a client sent, without the null entries JSON lets it put in the list, which Nightscout ignores.</summary>
+    private static List<string> SentRoles(Subject subject) => [.. (subject.Roles ?? []).OfType<string>()];
+
     /// <summary>
     /// The scopes a Nightscout <c>roles</c> list confers. Each entry is looked up as a role name
     /// first, covering both the seeded roles and any the instance defines itself, and is otherwise
-    /// taken as a bare permission string. That is the shape
-    /// <see cref="ScopeTranslator.ToPermissions"/> emits, so a list read off
-    /// <see cref="GetAllSubjectsAsync"/> can be written straight back without losing authority.
+    /// taken as a bare permission string, the shape <see cref="ScopeTranslator.ToPermissions"/> emits.
+    /// A list of permission strings written back keeps its authority; a list of role names gets what
+    /// those roles confer now, so a role that is gone confers nothing.
     /// </summary>
-    private async Task<IReadOnlySet<string>> ResolveScopesAsync(List<string>? roleNames)
+    private async Task<IReadOnlySet<string>> ResolveScopesAsync(List<string> roleNames)
     {
-        if (roleNames is not { Count: > 0 })
+        if (roleNames.Count == 0)
         {
             return new HashSet<string>();
         }
@@ -574,16 +581,19 @@ public class AuthorizationService : IAuthorizationService, IDisposable
     }
 
     /// <summary>
-    /// Presents a direct grant in the shape the Nightscout subjects API returns. Scopes are
-    /// rendered back as legacy permission strings so the list round-trips through
-    /// <see cref="UpdateSubjectAsync"/>.
+    /// Presents a direct grant in the shape the Nightscout subjects API returns. A grant with no stored
+    /// role names has its scopes rendered as legacy permission strings instead. What either list confers
+    /// when it is written back is on <see cref="ResolveScopesAsync"/>.
     /// </summary>
     private static Subject MapGrantToLegacySubject(OAuthGrantRecord grant, string? digest) =>
         new()
         {
             Id = grant.Id.ToString(),
             Name = grant.Label ?? "Unnamed",
-            Roles = [.. ScopeTranslator.ToPermissions(Scope.ForDisplay(grant.Scopes, grant.GrantType))],
+            Notes = grant.Notes,
+            Roles = grant.RoleNames is { } names
+                ? [.. names]
+                : [.. ScopeTranslator.ToPermissions(Scope.ForDisplay(grant.Scopes, grant.GrantType))],
             Created = grant.CreatedAt,
             Modified = grant.CreatedAt,
             AccessToken = digest is null ? null : LegacyNightscoutToken.Of(grant.Label ?? "Unnamed", digest),
