@@ -210,6 +210,14 @@ internal sealed class V4TreatmentWrites(
                 .Where(gone => !gone.HeldLive && takenBack.All(r => r.Key != gone.Document.Id)).Select(gone => (stillReported[gone.Row], gone.Document)),
         ];
 
+        // First, since up to 15.0.6 the POST of what is left of a dose upserts onto a document of the same time and event
+        // type, which would then be deleted with it.
+        foreach (var (row, document) in absorbedByNone.DistinctBy(gone => gone.Document))
+        {
+            await to.DeleteUpstreamAsync(
+                new Treatment { LegacyId = document.Id, RecordId = row.Id, Mills = row.Mills, DataSource = row.DataSource }, [document], ct);
+        }
+
         // A v1 or v3 write can store new rows for a treatment upstream holds as another kind, so it looks for the document.
         var created = changes.Touched is not null
             ? []
@@ -218,12 +226,6 @@ internal sealed class V4TreatmentWrites(
             await to.OnCreatedAsync([.. created.Select(o => o.Treatment)], ct);
         foreach (var update in outgoing.Except(created))
             await to.AbsorbAsync(update.Treatment, update.Absorbs, ct);
-
-        foreach (var (row, document) in absorbedByNone.DistinctBy(gone => gone.Document))
-        {
-            await to.DeleteUpstreamAsync(
-                new Treatment { LegacyId = document.Id, RecordId = row.Id, Mills = row.Mills, DataSource = row.DataSource }, [document], ct);
-        }
 
         await KeepStoredAgainAsync(
             changes, rows, [.. outgoing.SelectMany(o => o.Absorbs).Concat(absorbedByNone.Select(gone => gone.Document)).Select(d => d.Id).Distinct()], ct);

@@ -2721,10 +2721,12 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
     }
 
     /// <summary>Reads show another source's copy of the temp basal, under whose id clients hold it.</summary>
-    [Fact]
-    public async Task A_change_of_a_dose_whose_temp_basal_reads_hide_tells_of_the_one_shown()
+    [Theory]
+    [InlineData(Relay)]
+    [InlineData(Pump)]
+    public async Task A_change_of_a_dose_whose_temp_basal_has_a_copy_tells_of_the_one_shown(string first)
     {
-        await UploadAsync(Dose("Temp Basal", Relay));
+        await UploadAsync(Dose("Temp Basal", first));
         var sent = DoseAs("Temp Basal", OtherPump);
         await UploadAsync(sent);
         await ReloadAsync();

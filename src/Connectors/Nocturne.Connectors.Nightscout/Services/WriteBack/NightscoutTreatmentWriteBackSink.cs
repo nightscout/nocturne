@@ -99,12 +99,15 @@ public class NightscoutTreatmentWriteBackSink(
         if (item.StaysUnderItsId)
             return held;
 
-        // Carbs left of a dose sent as another event go with that event, which another app's document of them does not hold.
+        // Carbs left of a dose sent as another event stay in the document of that event, which would keep the deleted
+        // insulin if they were written elsewhere.
         var isCarbsOfEvent = item is { HasDoseBeside: true, Insulin: null };
         if (item.RecordId is { } recordId && await sentRecords.GetHeldCopyKeyAsync(recordId, ct) is { } key
-            && (!isCarbsOfEvent || await sentRecords.IsWrittenOntoAsync(key, ct) || await HasStayedAsync(recordId, key, ct)))
+            && !(isCarbsOfEvent && item.LegacyId is { } own && await sentRecords.IsWrittenOntoAsync(own, ct)))
             held.LegacyId = key;
-        if ((item.CarbsRecordId ?? (isCarbsOfEvent ? item.RecordId : null)) is { } carbs && item.Carbs is not null
+        // The other document can be the copy Nightscout split off the meal, which this write removes.
+        if (PreBolusSplitCopy.CreatedAt(item) is null
+            && (item.CarbsRecordId ?? (isCarbsOfEvent ? item.RecordId : null)) is { } carbs && item.Carbs is not null
             && await sentRecords.GetHeldCopyKeyAsync(carbs, ct) is { } other && other != held.LegacyId && !await HasStayedAsync(carbs, other, ct))
             (held.Carbs, held.Fat, held.Protein) = (null, null, null);
         return held;

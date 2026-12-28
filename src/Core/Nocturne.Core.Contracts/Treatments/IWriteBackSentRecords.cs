@@ -139,8 +139,8 @@ public interface IWriteBackSentRecords : IWriteBackSends
     Task<string?> GetHeldCopyKeyAsync(Guid recordId, CancellationToken ct = default);
 
     /// <summary>
-    /// Whether a live record under <paramref name="key"/> says that its document upstream holds a send of Nocturne's, and not
-    /// only what the app that created it stored there.
+    /// Whether a live record under <paramref name="key"/> says that a send of Nocturne's under that key was accepted, so
+    /// upstream has a document of its own for it. A record that went in the document of another key does not count.
     /// </summary>
     Task<bool> IsWrittenOntoAsync(string key, CancellationToken ct = default);
 }

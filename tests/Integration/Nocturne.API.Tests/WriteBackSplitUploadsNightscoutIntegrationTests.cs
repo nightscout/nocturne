@@ -104,6 +104,7 @@ public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNig
 
         await ChangeUploadWithDoseAsync(eventType, change);
 
+
         await AssertHeldAsync(change == "bolus over v4" ? 3 : 2);
 
         async Task AssertHeldAsync(double insulin)
@@ -123,8 +124,8 @@ public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNig
     {
         var data = new TheoryData<string, string, string, double, double, double>();
         void Add(string type, string held, string change, double insulin, double carbs) =>
-            data.Add(type, held, change, insulin, carbs, held is "carbs" or "bolus and carbs" ? 24 : carbs);
-        foreach (var held in new[] { "upload", "bolus", "carbs", "bolus and carbs" })
+            data.Add(type, held, change, insulin, carbs, held == "carbs" || (held == "bolus and carbs" && change != "both doses deleted") ? 24 : carbs);
+        foreach (var held in new[] { "upload", "bolus", "carbs", "bolus and carbs", "carbs, edited here" })
         {
             Add(TempBasal, held, "sent once", 2, 24);
             Add(TempBasal, held, "sent again as it was", 2, 24);
@@ -142,6 +143,7 @@ public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNig
         foreach (var type in new[] { TreatmentTypes.BgCheck, TreatmentTypes.Exercise })
         {
             Add(type, "upload", "sent again", 3, 30);
+            Add(type, "bolus", "bolus deleted", 0, 24);
             Add(type, "bolus", "notes over v3", 2, 24);
             Add(type, "carbs", "notes over v3", 2, 24);
             Add(type, "upload", "bolus deleted", 0, 24);
@@ -164,6 +166,12 @@ public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNig
         if (held.Contains("carbs"))
             await WriteUpstreamAsync(Treatments, And(Dated(_at), d => (d["eventType"], d["carbs"]) = (TreatmentTypes.CarbCorrection, 24)));
         await SyncAsync();
+        if (held == "carbs, edited here")
+        {
+            var pulled = (await StoredAsync(Treatments)).Should().ContainSingle().Subject;
+            (await AuthenticatedClient.PatchAsJsonAsync($"/api/v3/treatments/{pulled["_id"]}", new { fat = 5 })).EnsureSuccessStatusCode();
+        }
+
         await UploadWithDoseAsync(eventType, 2, 24);
 
         await ChangeUploadWithDoseAsync(eventType, change);
