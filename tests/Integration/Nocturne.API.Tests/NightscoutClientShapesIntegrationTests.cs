@@ -132,6 +132,117 @@ public class NightscoutClientShapesIntegrationTests(ApiIntegrationTestFixture fi
         (await GetAsync("/api/v2/properties/bgnow" + query)).ValueKind.Should().Be(JsonValueKind.Object);
     }
 
+    private const string RigStatus =
+        """
+        {"device":"xdripjs://rig","created_at":"CREATED",
+         "xdripjs":{"state":6,"txId":"80AB12","stateStringShort":"OK","rssi":-65},
+         "radioAdapter":{"hardware":"mmeowlink","frequency":916.5,"pumpRSSI":-70}}
+        """;
+
+    /// <summary>A rig's status holds no loop, pump or uploader, so no snapshot carries its device or offset.</summary>
+    [Fact]
+    public async Task ARigStatus_IsServedAsItWasSentAndFoundByItsDevice()
+    {
+        await PostRigStatusAsync("+02:00");
+
+        var served = (await GetAsync("/api/v1/devicestatus?find[device]=xdripjs://rig")).EnumerateArray()
+            .Should().ContainSingle().Subject;
+
+        served.GetProperty("device").GetString().Should().Be("xdripjs://rig");
+        served.GetProperty("utcOffset").GetInt32().Should().Be(120);
+        var xdripjs = served.GetProperty("xdripjs");
+        xdripjs.GetProperty("state").GetInt32().Should().Be(6);
+        xdripjs.GetProperty("txId").GetString().Should().Be("80AB12");
+        xdripjs.GetProperty("stateStringShort").GetString().Should().Be("OK");
+        xdripjs.GetProperty("rssi").GetInt32().Should().Be(-65);
+        var radio = served.GetProperty("radioAdapter");
+        radio.GetProperty("hardware").GetString().Should().Be("mmeowlink");
+        radio.GetProperty("frequency").GetDouble().Should().Be(916.5);
+        radio.GetProperty("pumpRSSI").GetInt32().Should().Be(-70);
+        (await GetAsync("/api/v1/devicestatus?find[device]=xdripjs://other")).GetArrayLength().Should().Be(0);
+        (await GetAsync("/api/v1/count/devicestatus/where?find[device]=xdripjs://rig"))[0]
+            .GetProperty("count").GetInt32().Should().Be(1);
+        (await GetAsync("/api/v1/count/devicestatus/where?find[device]=xdripjs://other")).GetArrayLength().Should().Be(0);
+    }
+
+    [Fact]
+    public async Task ARigStatusSentAgain_IsStoredOnce()
+    {
+        await PostRigStatusAsync("+02:00");
+        await PostRigStatusAsync("+02:00");
+
+        (await GetAsync("/api/v1/devicestatus")).GetArrayLength().Should().Be(1);
+    }
+
+    [Theory]
+    [InlineData("+02:00", null, 120)]
+    [InlineData("-05:30", 60, -330)]
+    [InlineData("Z", 60, 60)]
+    [InlineData("Z", null, 0)]
+    public async Task AStatusWithASnapshot_TakesTheOffsetItsCreatedAtNames(string zone, int? sent, int served)
+    {
+        await PostAsync("/api/v1/devicestatus", sent is { } offset
+            ? new { device = "phone", created_at = CreatedAt(zone), utcOffset = offset, uploader = new { battery = 50 } }
+            : new { device = "phone", created_at = CreatedAt(zone), uploader = new { battery = 50 } });
+
+        var status = (await GetAsync("/api/v1/devicestatus")).EnumerateArray().Should().ContainSingle().Subject;
+
+        status.GetProperty("utcOffset").GetInt32().Should().Be(served);
+    }
+
+    [Fact]
+    public async Task XDripSteps_AreServedWithTheFieldsXDripSends()
+    {
+        var mills = Recent.ToUnixTimeMilliseconds();
+        await PostAsync("/api/v1/activity", new object[]
+        {
+            new { type = "steps-total", steps = 1234, timeStamp = mills, created_at = Recent.ToString("O") },
+        });
+
+        var served = (await GetAsync("/api/v1/activity")).EnumerateArray().ToDictionary(a => a.GetProperty("type").GetString()!);
+
+        served["steps-total"].GetProperty("steps").GetInt32().Should().Be(1234);
+        served["steps-total"].GetProperty("timeStamp").GetInt64().Should().Be(mills);
+    }
+
+    [Fact]
+    public async Task SummaryTargets_RunOldestFirst()
+    {
+        foreach (var minutes in new[] { 0, 10, 5 })
+            await PostAsync("/api/v1/treatments", new
+            {
+                eventType = "Temporary Target", duration = 1, targetTop = 100 + minutes, targetBottom = 100,
+                created_at = Recent.AddMinutes(-minutes).ToString("O"),
+            });
+
+        (await GetAsync("/api/v2/summary")).GetProperty("treatments").GetProperty("targets").EnumerateArray()
+            .Select(t => t.GetProperty("targetTop").GetInt32()).Should().Equal(110, 105, 100);
+    }
+
+    [Fact]
+    public async Task Upbat_NamesEachUploaderByItsUri()
+    {
+        await PostAsync("/api/v1/devicestatus", new
+        {
+            device = "openaps://rig", created_at = DateTimeOffset.UtcNow.AddMinutes(-1).ToString("O"),
+            uploader = new { battery = 25 },
+        });
+
+        var upbat = (await GetAsync("/api/v2/properties/upbat")).GetProperty("upbat");
+
+        upbat.GetProperty("status").GetString().Should().Be("warn");
+        upbat.GetProperty("min").GetProperty("battery").GetInt32().Should().Be(25);
+        var device = upbat.GetProperty("devices").GetProperty("openaps://rig");
+        device.GetProperty("name").GetString().Should().Be("rig");
+        device.GetProperty("statuses").GetArrayLength().Should().Be(1);
+        device.GetProperty("min").GetProperty("display").GetString().Should().Be("25%");
+    }
+
+    private static string CreatedAt(string zone) => Recent.ToString("yyyy-MM-ddTHH:mm:ss") + zone;
+
+    private Task<JsonElement> PostRigStatusAsync(string zone) =>
+        PostAsync("/api/v1/devicestatus", JsonSerializer.Deserialize<JsonElement>(RigStatus.Replace("CREATED", CreatedAt(zone))));
+
     private async Task<JsonElement> PostAsync(string path, object body)
     {
         using var response = await AuthenticatedClient.PostAsJsonAsync(path, body);

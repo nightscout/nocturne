@@ -155,6 +155,20 @@ public class MyLifeManualProgramRateTests
             .Should().Be(TempBasalOrigin.Manual);
 
     [Fact]
+    public void AMarkedRateFromBeforeAProgramIsNotTheRateOfTheSchedule() =>
+        OriginAt(20, Rate("0.8", -60), Rate("0.4", -30, temporary: true), Percentage(50, 0, 60), Rate("0.4", 20))
+            .Should().Be(TempBasalOrigin.Manual);
+
+    [Fact]
+    public void AnUnreadableRateFromBeforeAProgramLeavesTheProgramItsRates() =>
+        OriginAt(20, Rate("\"none\"", -60), Percentage(50, 0, 60), Rate("0.6", 20)).Should().Be(TempBasalOrigin.Manual);
+
+    [Fact]
+    public void TheRateThatShowedTheStopOfAProgramAlsoShowsTheStopOfTheNext() =>
+        OriginAt(50, Rate("0.8", -60), Absolute("0.5", 0, 60), Rate("1.0", 20), Percentage(50, 30, 60), Rate("1.0", 50))
+            .Should().Be(TempBasalOrigin.Scheduled);
+
+    [Fact]
     public void AnUnreadableRateAfterAMarkedOneLeavesTheNextToStopTheProgram()
     {
         MyLifeEvent[] events =

@@ -6,8 +6,9 @@ using Xunit;
 namespace Nocturne.Infrastructure.Data.Tests.Repositories;
 
 /// <summary>
-/// <see cref="EfFirstPartyTokenRepository.PruneExpiredAsync"/> on PostgreSQL as the runtime role: which
-/// tokens it deletes, how many at a time, and which it leaves.
+/// <see cref="EfFirstPartyTokenRepository.PruneExpiredAsync"/> and
+/// <see cref="EfFirstPartyTokenRepository.ClearExpiredClientDetailsAsync"/> on PostgreSQL as the runtime
+/// role: which tokens go, how many at a time, and what is left of the others.
 /// </summary>
 [Trait("Category", "Integration")]
 public class RefreshTokenPrunePostgresTests(RefreshTokenPrunePostgresTests.Database database)
@@ -43,10 +44,18 @@ public class RefreshTokenPrunePostgresTests(RefreshTokenPrunePostgresTests.Datab
         return subject;
     }
 
+    private sealed record ClientDetails(string? Address, string? UserAgent, string? Device);
+
+    private static readonly ClientDetails NoDetails = new(null, null, null);
+
+    private static readonly ClientDetails AllDetails = new("192.0.2.1", "Test browser", "Test device");
+
     private async Task<Guid> TokenAsync(
-        Guid subjectId, DateTime expiresAt, DateTime? revokedAt = null, Guid? replacedBy = null)
+        Guid subjectId, DateTime expiresAt, DateTime? revokedAt = null, Guid? replacedBy = null,
+        ClientDetails? details = null)
     {
         var id = Guid.CreateVersion7();
+        var client = details ?? AllDetails;
         await using var db = Context();
         db.RefreshTokens.Add(new RefreshTokenEntity
         {
@@ -58,6 +67,9 @@ public class RefreshTokenPrunePostgresTests(RefreshTokenPrunePostgresTests.Datab
             ExpiresAt = expiresAt,
             RevokedAt = revokedAt,
             ReplacedByTokenId = replacedBy,
+            IpAddress = client.Address,
+            UserAgent = client.UserAgent,
+            DeviceDescription = client.Device,
         });
         await db.SaveChangesAsync(Ct);
         return id;
@@ -135,15 +147,93 @@ public class RefreshTokenPrunePostgresTests(RefreshTokenPrunePostgresTests.Datab
     }
 
     [Fact]
-    public async Task The_last_token_of_a_session_stays_when_the_subject_has_no_recorded_login()
+    public async Task Of_every_session_of_a_subject_with_no_recorded_login_the_one_token_that_expired_last_stays()
     {
         var subject = await SubjectAsync(signedIn: false);
-        var last = await TokenAsync(subject, Cutoff.AddDays(-1));
-        await TokenAsync(subject, Cutoff.AddDays(-2), revokedAt: Cutoff.AddDays(-3), replacedBy: last);
+        var (tied, alsoTied) = (await TokenAsync(subject, Cutoff.AddDays(-1)), await TokenAsync(subject, Cutoff.AddDays(-1)));
+        await TokenAsync(subject, Cutoff.AddDays(-2), revokedAt: Cutoff.AddDays(-3), replacedBy: tied);
+        await TokenAsync(subject, Cutoff.AddDays(-4));
+        var other = await SubjectAsync(signedIn: false);
+        var others = await TokenAsync(other, Cutoff.AddDays(-9));
+
+        (await Tokens().PruneExpiredAsync(Cutoff, batchSize: 100, Ct)).Should().Be(3);
+        (await Tokens().PruneExpiredAsync(Cutoff, batchSize: 100, Ct)).Should().Be(0);
+
+        var left = await LeftAsync();
+        left.Should().HaveCount(2).And.Contain(others);
+        left.Should().ContainSingle(id => id == tied || id == alsoTied);
+    }
+
+    [Fact]
+    public async Task An_expired_token_goes_when_a_subject_with_no_recorded_login_has_a_later_one()
+    {
+        var subject = await SubjectAsync(signedIn: false);
+        var live = await TokenAsync(subject, Now.AddDays(7));
+        await TokenAsync(subject, Cutoff.AddDays(-1));
 
         (await Tokens().PruneExpiredAsync(Cutoff, batchSize: 100, Ct)).Should().Be(1);
 
-        (await LeftAsync()).Should().Equal(last);
+        (await LeftAsync()).Should().Equal(live);
+    }
+
+    [Fact]
+    public async Task Prunes_at_once_leave_a_subject_with_no_recorded_login_its_one_token()
+    {
+        var subject = await SubjectAsync(signedIn: false);
+        for (var day = 1; day <= 20; day++)
+            await TokenAsync(subject, Cutoff.AddDays(-day));
+
+        var deleted = await Task.WhenAll(
+            Enumerable.Range(0, 4).Select(_ => Task.Run(() => Tokens().PruneExpiredAsync(Cutoff, batchSize: 100, Ct))))
+            .WaitAsync(Eventually.DefaultPatience);
+        var rest = await Tokens().PruneExpiredAsync(Cutoff, batchSize: 100, Ct);
+
+        (deleted.Sum() + rest).Should().Be(19);
+        (await LeftAsync()).Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task A_kept_token_loses_its_client_details_and_one_that_expired_lately_or_is_held_does_not()
+    {
+        var kept = await TokenAsync(await SubjectAsync(signedIn: false), Cutoff.AddDays(-1));
+        var held = await TokenAsync(await SubjectAsync(signedIn: false), Cutoff.AddDays(-1));
+        var expiredLately = await TokenAsync(await SubjectAsync(), Cutoff.AddDays(1));
+
+        await using (var holding = Context())
+        {
+            await using var transaction = await holding.Database.BeginTransactionAsync(Ct);
+            await holding.Database.ExecuteSqlAsync($"SELECT 1 FROM refresh_tokens WHERE id = {held} FOR UPDATE", Ct);
+
+            (await Tokens().ClearExpiredClientDetailsAsync(Cutoff, Ct).WaitAsync(Eventually.DefaultPatience)).Should().Be(1);
+        }
+
+        (await ClientDetailsAsync(kept)).Should().Be(NoDetails);
+        (await ClientDetailsAsync(held)).Should().Be(AllDetails);
+        (await ClientDetailsAsync(expiredLately)).Should().Be(AllDetails);
+
+        (await Tokens().ClearExpiredClientDetailsAsync(Cutoff, Ct)).Should().Be(1);
+        (await Tokens().ClearExpiredClientDetailsAsync(Cutoff, Ct)).Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData("192.0.2.1", null, null)]
+    [InlineData(null, "Test browser", null)]
+    [InlineData(null, null, "Test device")]
+    public async Task A_kept_token_that_holds_one_client_detail_loses_it(string? address, string? userAgent, string? device)
+    {
+        var kept = await TokenAsync(
+            await SubjectAsync(signedIn: false), Cutoff.AddDays(-1), details: new(address, userAgent, device));
+
+        (await Tokens().ClearExpiredClientDetailsAsync(Cutoff, Ct)).Should().Be(1);
+
+        (await ClientDetailsAsync(kept)).Should().Be(NoDetails);
+    }
+
+    private async Task<ClientDetails> ClientDetailsAsync(Guid token)
+    {
+        await using var db = Context();
+        var row = await db.RefreshTokens.AsNoTracking().SingleAsync(t => t.Id == token, Ct);
+        return new(row.IpAddress, row.UserAgent, row.DeviceDescription);
     }
 
     [Fact]

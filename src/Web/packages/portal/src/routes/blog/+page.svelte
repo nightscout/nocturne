@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { resolve } from '$app/paths';
-  import manifest from 'virtual:blog-manifest';
+  import { resolve } from "$app/paths";
+  import manifest from "virtual:blog-manifest";
 </script>
 
 <div class="container mx-auto px-4 py-8 max-w-3xl">
@@ -11,7 +11,10 @@
       <article class="border-b border-border/40 pb-8">
         <time class="text-sm text-muted-foreground">{post.date}</time>
         <h2 class="text-2xl font-bold mt-1 mb-2">
-          <a href={resolve('/blog/[slug]', { slug: post.slug })} class="hover:text-primary transition-colors">
+          <a
+            href={resolve("/blog/[slug]", { slug: post.slug })}
+            class="hover:text-primary transition-colors"
+          >
             {post.title}
           </a>
         </h2>
@@ -20,7 +23,9 @@
           <span class="text-sm text-muted-foreground">By {post.author}</span>
           <div class="flex gap-2">
             {#each post.tags as tag (tag)}
-              <span class="text-xs px-2 py-0.5 rounded-full bg-muted text-muted-foreground">{tag}</span>
+              <span class="text-xs px-2 py-0.5 rounded-full bg-muted text-muted-foreground">
+                {tag}
+              </span>
             {/each}
           </div>
         </div>

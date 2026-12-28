@@ -41,6 +41,7 @@ public sealed record WrappedLinkResult(WrappedLinkDto? Link, bool Created, strin
 /// <param name="Story">The stripped story: what a story link stores, and what a card is cut from.</param>
 /// <param name="Card">What a card link stores; null for a story link.</param>
 /// <param name="Payload">The JSON the link stores.</param>
+/// <param name="Refusal">The problem code of the refusal, with nothing else set; null when the link can be stored.</param>
 public sealed record WrappedLinkComposition(
     WrappedStory? Composed, WrappedStory? Story, WrappedPublicCard? Card, string? Payload, string? Refusal)
 {
@@ -67,10 +68,10 @@ public interface IWrappedLinkService
     /// Makes a public link to the caller's own story of <paramref name="year"/>, or to its <paramref name="slideKind"/>
     /// card, or returns the caller's link to it that still works.
     /// </summary>
-    /// <param name="maker">
-    /// The caller to read again under their membership lock before the link is stored; null for one held to no
-    /// membership, whose access is the request's.
-    /// </param>
+    /// <remarks>
+    /// <paramref name="maker"/> is the caller to read again under their membership lock before the link is stored; null for
+    /// one held to no membership, whose access is the request's.
+    /// </remarks>
     /// <exception cref="CallerAccessLoweredException">The caller holds less than the request read; no link is stored.</exception>
     Task<WrappedLinkResult> CreateAsync(
         WrappedLinkKind kind, int year, WrappedSlideKind? slideKind, WrappedLinkUploads uploads, WrappedCaller caller,
@@ -290,33 +291,28 @@ public sealed class WrappedLinkService(
     public async Task<bool> DeleteAsync(Guid id, Guid deletedBy, CancellationToken ct)
     {
         await using var unit = await DbUnitOfWork.OpenAsync(contexts, ct);
-        var hashes = await unit.CommitAsync(async t =>
+        return await unit.CommitAsync(async t =>
         {
             var link = await unit.Context.WrappedLinks.FirstOrDefaultAsync(l => l.Id == id, t);
             if (link is null)
-                return null;
-            return await RevokeAsync(unit.Context, link, deletedBy, t);
+                return false;
+            await RevokeAsync(unit, link, deletedBy, t);
+            return true;
         }, ct: ct);
-
-        if (hashes is null)
-            return false;
-        foreach (var hash in hashes)
-            WrappedPublicReader.Evict(cache, hash);
-        return true;
     }
 
-    private async Task<IReadOnlyList<string>> RevokeAsync(NocturneDbContext db, WrappedLinkEntity link, Guid? by, CancellationToken ct)
+    private async Task RevokeAsync(DbUnitOfWork unit, WrappedLinkEntity link, Guid? by, CancellationToken ct)
     {
-        var hashes = await StageRevokeAsync(db, link, by, Now, ct);
-        await db.SaveChangesAsync(ct);
-        return hashes;
+        foreach (var hash in await StageRevokeAsync(unit.Context, link, by, Now, ct))
+            unit.EvictAtEnd(() => WrappedPublicReader.Evict(cache, hash));
+        await unit.Context.SaveChangesAsync(ct);
     }
 
     /// <summary>
     /// Stamps the tracked <paramref name="link"/> revoked by <paramref name="by"/> at <paramref name="now"/> and nulls its
     /// snapshot, for the caller's save, and deletes its images and route at once on <paramref name="db"/>'s open
-    /// transaction. Returns the hashes of the routes removed, which the caller evicts
-    /// (<see cref="WrappedPublicReader.Evict"/>) once the transaction commits. A revoked link changes nothing.
+    /// transaction. Returns the hashes of the routes removed, whose eviction
+    /// (<see cref="WrappedPublicReader.Evict"/>) the caller registers with <see cref="DbUnitOfWork.EvictAtEnd"/>. A revoked link changes nothing.
     /// </summary>
     internal static async Task<IReadOnlyList<string>> StageRevokeAsync(
         NocturneDbContext db, WrappedLinkEntity link, Guid? by, DateTime now, CancellationToken ct)
@@ -348,17 +344,16 @@ public sealed class WrappedLinkService(
                     l.CreatedBySubjectId == key.Subject && l.Year == key.Year && l.Kind == key.Kind
                     && l.SlideKind == key.SlideKind && l.RevokedAt == null, t);
                 if (link is null)
-                    return new Reuse(null, null, []);
+                    return new Reuse(null, null);
 
                 if (link.ExpiresAt > Now && Decrypt(link.TokenEncrypted) is { } token)
-                    return new Reuse(link, token, []);
+                    return new Reuse(link, token);
 
-                return new Reuse(null, null, await RevokeAsync(unit.Context, link, key.Subject, t));
+                await RevokeAsync(unit, link, key.Subject, t);
+                return new Reuse(null, null);
             }, ct: ct);
         }
 
-        foreach (var hash in reuse.Hashes)
-            WrappedPublicReader.Evict(cache, hash);
         if (reuse is not { Link: { } l, Token: { } liveToken })
             return null;
 
@@ -393,7 +388,7 @@ public sealed class WrappedLinkService(
         return true;
     }
 
-    private sealed record Reuse(WrappedLinkEntity? Link, string? Token, IReadOnlyList<string> Hashes);
+    private sealed record Reuse(WrappedLinkEntity? Link, string? Token);
 
     private async Task<string> UniqueTokenAsync(NocturneDbContext db, CancellationToken ct)
     {

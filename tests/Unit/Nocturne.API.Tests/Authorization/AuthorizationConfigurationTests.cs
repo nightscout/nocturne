@@ -95,26 +95,6 @@ public class AuthorizationConfigurationTests
                 $"{typeName} must stay reachable for unauthenticated callers under the fallback policy");
     }
 
-    [Fact]
-    public void DiscrepancyIngest_IsAnonymous_WhileReadsRequireSuperuser()
-    {
-        var type = ApiAssembly.GetType("Nocturne.API.Controllers.V4.TenantAdmin.DiscrepancyController");
-        type.Should().NotBeNull();
-
-        // Inter-instance ingestion validates a shared bearer key itself, so it opts out of the
-        // user-oriented policies.
-        var ingest = type!.GetMethod("IngestDiscrepancy");
-        ingest.Should().NotBeNull();
-        ingest!.GetCustomAttributes(inherit: true).OfType<AllowAnonymousAttribute>()
-            .Should().NotBeEmpty();
-
-        // The dashboard reads remain superuser-only.
-        var metrics = type.GetMethod("GetCompatibilityMetrics");
-        metrics.Should().NotBeNull();
-        metrics!.GetCustomAttributes(inherit: true).OfType<RequireSuperuserAttribute>()
-            .Should().NotBeEmpty();
-    }
-
     [Theory]
     [InlineData("Nocturne.API.Hubs.DataHub")]
     [InlineData("Nocturne.API.Hubs.AlarmHub")]

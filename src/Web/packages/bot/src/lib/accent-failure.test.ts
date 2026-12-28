@@ -1,9 +1,9 @@
 import { describe, it, expect, vi } from "vitest";
 
 /**
- * A colour that cannot be resolved must cost the alert its colour, never its
- * delivery. The tokens are compile-time constants, so this is latent rather
- * than live; it is guarded because the failure mode is an undelivered alert.
+ * A colour that cannot be resolved must cost the alert its colour, never its delivery. The tokens
+ * are compile-time constants, so this is latent rather than live; it is guarded because the failure
+ * mode is an undelivered alert.
  */
 vi.mock("@nocturne/ui/tokens", () => ({
   statusHex: () => {

@@ -46,16 +46,21 @@ internal enum FlagUncheckable
     MissingScope,
 }
 
-/// <summary>The person's own target range a figure was measured against, in mg/dL.</summary>
-/// <param name="VariesOverDay">The range changes over the day, so <paramref name="Low"/> and <paramref name="High"/> are its widest edges.</param>
+/// <summary>
+/// The person's own target range a figure was measured against, in mg/dL. With <paramref name="VariesOverDay"/> the range
+/// changes over the day, so <paramref name="Low"/> and <paramref name="High"/> are its widest edges.
+/// </summary>
 internal sealed record FlagBound(double Low, double High, bool VariesOverDay);
 
 /// <summary>One condition judged for one person.</summary>
+/// <param name="Outcome">What the condition found: a match or none, no or too little data, or that it cannot be checked.</param>
 /// <param name="Matches">Whether the figure met the comparison; true only for a match, or too little data that matched.</param>
 /// <param name="Value">The figure, in the fact's unit (mg/dL for glucose); null when there is none.</param>
 /// <param name="Window">The range a period fact was read over; null for a live fact and where nothing was read.</param>
 /// <param name="Bound">For an own-range fact, the range it was measured against.</param>
 /// <param name="Coverage">For a fact with a coverage field, the percent of the range the data covers.</param>
+/// <param name="Uncheckable">Why the caller cannot check the fact; null when they can.</param>
+/// <param name="MissingScope">The scope the caller lacks, when <paramref name="Uncheckable"/> is a missing scope.</param>
 internal sealed record FlagJudgement(
     FlagOutcome Outcome,
     bool Matches,
@@ -95,7 +100,7 @@ internal sealed record FlagJudgement(
 /// The reads the People overview already made for a person, which the current status facts and the pump's device
 /// status facts are judged on.
 /// </summary>
-/// <param name="Latest">The newest glucose reading; null where there is none.</param>
+/// <param name="Latest">The newest glucose reading with a value; null where there is none.</param>
 /// <param name="ActiveTrackers">The running trackers; null where the caller may not read them.</param>
 /// <param name="Pump">The newest pump snapshot; null where there is none or the caller may not read it.</param>
 /// <param name="OnBoard">Insulin and carbs on board now; null where the caller may not read treatments.</param>
@@ -226,7 +231,10 @@ internal sealed class FlagFactEvaluator(
 
     private FlagFactReads Reads => reads;
 
-    /// <summary>The longest a period read's figures are kept.</summary>
+    /// <summary>
+    /// The longest a period read's figures are kept, and so the longest an insulin figure made from the old basal stays
+    /// after a profile save. A save clears no keep, since that would leave the person pending.
+    /// </summary>
     internal static readonly TimeSpan PeriodKeep = TimeSpan.FromMinutes(15);
 
     /// <summary>The longest the figures of a live fact the overview does not read itself are kept.</summary>

@@ -1,4 +1,6 @@
 using Nocturne.Core.Constants;
+using Nocturne.Core.Models.V4;
+using Nocturne.Core.Models.Widget;
 
 namespace Nocturne.Widget.Contracts.Helpers;
 
@@ -21,6 +23,21 @@ public static class GlucoseFormatHelper
             _ => ((int)mgdl).ToString(),
         };
     }
+
+    /// <summary>
+    /// The text of <paramref name="reading"/>'s value: LOW or HIGH, as the CGM shows it, when glucose was past what
+    /// the sensor can measure, and else the number in <paramref name="unit"/>. The number too when the server names
+    /// a side that this client does not know.
+    /// </summary>
+    public static string FormatReading(V4GlucoseReading reading, GlucoseUnit unit) =>
+        ShownSide(reading)?.ToShownText() ?? FormatValue(reading.Sgv, unit);
+
+    /// <summary>The unit written beside <see cref="FormatReading"/>; LOW and HIGH take none.</summary>
+    public static string FormatReadingUnit(V4GlucoseReading reading, GlucoseUnit unit) =>
+        ShownSide(reading) is not null ? "" : unit == GlucoseUnit.MmolL ? "mmol/L" : "mg/dL";
+
+    private static SensorRangeSide? ShownSide(V4GlucoseReading reading) =>
+        reading.OutsideSensorRange is { } side && Enum.IsDefined(side) ? side : null;
 
     /// <summary>
     /// Converts a glucose value from mg/dL to mmol/L.

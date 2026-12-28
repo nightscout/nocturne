@@ -2,14 +2,9 @@
   import { invoke } from "@tauri-apps/api/core";
   import { listen } from "@tauri-apps/api/event";
   import { onMount } from "svelte";
-  import {
-    Card,
-    CardContent,
-    CardDescription,
-    CardHeader,
-    CardTitle,
-  } from "@nocturne/ui/ui/card";
+  import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@nocturne/ui/ui/card";
   import { Button } from "@nocturne/ui/ui/button";
+  import { Input } from "@nocturne/ui/ui/input";
   import { Textarea } from "@nocturne/ui/ui/textarea";
   import { Label } from "@nocturne/ui/ui/label";
   import { Alert, AlertDescription } from "@nocturne/ui/ui/alert";
@@ -23,11 +18,14 @@
   type LinkInfo = { serverUrl: string };
   type CompleteResponse = {
     success: boolean;
+    confirmationRequired: boolean;
     username?: string | null;
     country?: string | null;
   };
 
-  type Phase = "link" | "ready" | "signing-in" | "completing" | "done";
+  type ConfirmResponse = { connected: boolean; username?: string | null };
+
+  type Phase = "link" | "ready" | "signing-in" | "completing" | "confirming" | "done";
 
   let phase = $state<Phase>("link");
   let linkCodeInput = $state("");
@@ -35,7 +33,11 @@
   let region = $state<"EU" | "US">("EU");
   let busy = $state(false);
   let error = $state<string | null>(null);
+  /** The account CareLink named, or null when the person must type the name. */
+  let signedInUsername = $state<string | null>(null);
+  let typedUsername = $state("");
   let connectedUsername = $state<string | null>(null);
+  const username = $derived(signedInUsername ?? typedUsername.trim());
   /** Server address of a link opened from the browser, held until the user confirms it. */
   let pendingServer = $state<string | null>(null);
 
@@ -106,9 +108,18 @@
 
   async function completeConnect(code: string) {
     phase = "completing";
+    // A link opened now would replace the site this sign-in belongs to.
+    busy = true;
     error = null;
     try {
       const res = await invoke<CompleteResponse>("complete_connect", { code });
+      if (res.confirmationRequired) {
+        signedInUsername = res.username ?? null;
+        typedUsername = "";
+        phase = "confirming";
+        return;
+      }
+      // A server older than the confirmation has already stored the account.
       if (!res.success) {
         error = "Sign-in could not be completed. Please try again.";
         phase = "ready";
@@ -120,6 +131,51 @@
       const expired = commandErrorStatus(e) === 401;
       handleApiError(e);
       if (!expired) phase = "ready";
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function acceptAccount() {
+    if (!username) return;
+    busy = true;
+    error = null;
+    try {
+      const res = await invoke<ConfirmResponse>("confirm_connect", {
+        useAccount: true,
+        username: signedInUsername ? null : username,
+      });
+      connectedUsername = res.username ?? null;
+      phase = "done";
+    } catch (e) {
+      if (commandErrorStatus(e) === 400) {
+        error = "The sign-in expired. Connect CareLink again.";
+        phase = "ready";
+      } else {
+        // A 401 returns to the link step. Any other failure keeps the question.
+        handleApiError(e);
+      }
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function refuseAccount() {
+    busy = true;
+    error = null;
+    try {
+      const res = await invoke<ConfirmResponse>("confirm_connect", {
+        useAccount: false,
+        username: null,
+      });
+      // An earlier Yes whose answer was lost has already stored the account.
+      connectedUsername = res.username ?? null;
+      phase = res.connected ? "done" : "ready";
+    } catch {
+      // The server drops an unanswered sign-in by itself.
+      phase = "ready";
+    } finally {
+      busy = false;
     }
   }
 
@@ -191,7 +247,9 @@
         <Button onclick={acceptPendingLink} disabled={busy}>
           {busy ? "Linking…" : "Link this site"}
         </Button>
-        <Button variant="ghost" size="sm" onclick={rejectPendingLink} disabled={busy}>Cancel</Button>
+        <Button variant="ghost" size="sm" onclick={rejectPendingLink} disabled={busy}>
+          Cancel
+        </Button>
       </div>
     </CardContent>
   </Card>
@@ -204,8 +262,8 @@
         <Link2 class="h-4 w-4" /> Link your Nocturne site
       </CardTitle>
       <CardDescription>
-        In Nocturne, open Connectors → CareLink and choose “Generate link code”, then paste it
-        here. The code is valid for 10 minutes.
+        In Nocturne, open Connectors → CareLink and choose “Generate link code”, then paste it here.
+        The code is valid for 10 minutes.
       </CardDescription>
     </CardHeader>
     <CardContent class="space-y-3">
@@ -232,8 +290,8 @@
         <KeyRound class="h-4 w-4" /> Connect your CareLink account
       </CardTitle>
       <CardDescription>
-        A CareLink sign-in window will open. Sign in and solve the captcha there — this app
-        captures the result automatically. Your password never leaves Medtronic's page.
+        A CareLink sign-in window will open. Sign in and solve the captcha there — this app captures
+        the result automatically. Your password never leaves Medtronic's page.
       </CardDescription>
     </CardHeader>
     <CardContent class="space-y-4">
@@ -247,14 +305,18 @@
             variant={region === "EU" ? "default" : "outline"}
             size="sm"
             onclick={() => (region = "EU")}
-            disabled={busy}>EU / Outside-US</Button
+            disabled={busy}
           >
+            EU / Outside-US
+          </Button>
           <Button
             variant={region === "US" ? "default" : "outline"}
             size="sm"
             onclick={() => (region = "US")}
-            disabled={busy}>US</Button
+            disabled={busy}
           >
+            US
+          </Button>
         </div>
         <p class="text-muted-foreground text-xs">
           Australia, NZ, Europe and most of the world use EU. Choose US only for a US CareLink
@@ -285,6 +347,65 @@
       {:else}
         <p class="text-sm">Code captured — finishing the connection…</p>
       {/if}
+    </CardContent>
+  </Card>
+{/if}
+
+{#if phase === "confirming"}
+  <Card>
+    <CardHeader>
+      <CardTitle class="flex items-center gap-2">
+        <KeyRound class="h-4 w-4" /> Confirm the CareLink account
+      </CardTitle>
+      <CardDescription>
+        <span class="text-foreground font-mono">{serverUrl}</span> does not use the account until
+        you confirm it. You have less than 10 minutes.
+      </CardDescription>
+    </CardHeader>
+    <CardContent>
+      <form
+        class="space-y-4"
+        onsubmit={(event) => {
+          event.preventDefault();
+          acceptAccount();
+        }}
+      >
+        {#if signedInUsername}
+          <p
+            class="text-sm font-medium wrap-anywhere outline-none"
+            tabindex="-1"
+            {@attach (node: HTMLElement) => node.focus()}
+          >
+            You signed in as {signedInUsername}. Use it?
+          </p>
+        {:else}
+          <p
+            class="text-sm outline-none"
+            tabindex="-1"
+            {@attach (node: HTMLElement) => node.focus()}
+          >
+            Nocturne could not read the account name. Enter the name that you signed in with.
+          </p>
+          <div class="space-y-2">
+            <Label for="carelink-username">CareLink account name</Label>
+            <Input
+              id="carelink-username"
+              bind:value={typedUsername}
+              maxlength={256}
+              autocomplete="off"
+              autocapitalize="none"
+              spellcheck={false}
+              disabled={busy}
+            />
+          </div>
+        {/if}
+        <div class="flex items-center gap-2">
+          <Button type="submit" disabled={busy || !username}>
+            {busy ? "Saving…" : "Yes, use this account"}
+          </Button>
+          <Button variant="outline" onclick={refuseAccount} disabled={busy}>No</Button>
+        </div>
+      </form>
     </CardContent>
   </Card>
 {/if}

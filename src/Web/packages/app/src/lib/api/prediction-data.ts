@@ -21,6 +21,7 @@ export function toPredictionData(response: GlucosePredictionResponse): Predictio
     cob: response.cob ?? null,
     sensitivityRatio: response.sensitivityRatio ?? null,
     intervalMinutes: response.intervalMinutes || 5,
+    isEstimate: response.isEstimate ?? false,
     curves: {
       main: toPoints(response.predictions?.default),
       iobOnly: toPoints(response.predictions?.iobOnly),

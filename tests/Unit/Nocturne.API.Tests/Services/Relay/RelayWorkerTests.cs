@@ -17,7 +17,7 @@ namespace Nocturne.API.Tests.Services.Relay;
 [Trait("Category", "Unit")]
 public sealed class RelayWorkerTests : IAsyncLifetime
 {
-    private static readonly TimeSpan Wait = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan Wait = Eventually.DefaultPatience;
 
     private readonly RelayRig _rig = new();
 

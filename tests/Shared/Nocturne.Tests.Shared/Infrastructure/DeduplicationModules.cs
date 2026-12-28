@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.Core.Contracts.Events;
+using Nocturne.Core.Contracts.Infrastructure;
 using Nocturne.Core.Contracts.Jobs;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
@@ -17,8 +18,8 @@ public static class DeduplicationModules
 
     public static DuplicateReconciler Reconciler(
         INocturneDbContextFactory contexts, ILogger<DuplicateReconciler>? logger = null,
-        IRecordChangePublisher? changes = null, IDeviceEventReactor? reactor = null) =>
-        new(contexts, logger ?? NullLogger<DuplicateReconciler>.Instance, changes, reactor);
+        IRecordChangePublisher? changes = null, IDeviceEventReactor? reactor = null, IDuplicateLinker? linker = null) =>
+        new(contexts, linker ?? Linker(contexts), logger ?? NullLogger<DuplicateReconciler>.Instance, changes, reactor);
 
     /// <summary>The admin surface for <paramref name="tenantId"/>, as an unclamped caller.</summary>
     public static DeduplicationAdmin Admin(

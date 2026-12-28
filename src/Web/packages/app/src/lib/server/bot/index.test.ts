@@ -203,6 +203,7 @@ describe("the bot an alert is delivered by", { timeout: 60_000 }, () => {
     expect(sent).toEqual([]);
     expect(api.alerts.markFailed).toHaveBeenCalledExactlyOnceWith("delivery-1", {
       error: "The bot is still starting",
+      failure: "not_sent",
     });
   });
 
@@ -223,6 +224,7 @@ describe("the bot an alert is delivered by", { timeout: 60_000 }, () => {
 
     expect(api.alerts.markFailed).toHaveBeenCalledExactlyOnceWith("delivery-1", {
       error: "The bot is still starting",
+      failure: "not_sent",
     });
     expect(error).toHaveBeenCalled();
     expect(api.alerts.markDelivered).not.toHaveBeenCalled();
@@ -257,6 +259,24 @@ describe("the bot an alert is delivered by", { timeout: 60_000 }, () => {
     expect(api.alerts.markFailed).not.toHaveBeenCalled();
   });
 
+  it("leaves a sent alert whose report is still under way out of what a stop records as failed", async () => {
+    const { startBot, handleBotDispatch } = await import("./index");
+    const { drainDeliveries } = await import("./in-flight-deliveries");
+    startBot();
+    const reporting = new Promise<void>((resolve) => {
+      vi.mocked(api.alerts.markDelivered).mockImplementation(() => {
+        resolve();
+        return new Promise(() => {});
+      });
+    });
+
+    void handleBotDispatch(alert(), api);
+    await reporting;
+    await drainDeliveries(10);
+
+    expect(api.alerts.markFailed).not.toHaveBeenCalled();
+  });
+
   it("does not reject when recording the failure fails too", async () => {
     const { handleBotDispatch, BOT_WAIT_MS } = await import("./index");
     vi.spyOn(console, "error").mockImplementation(() => {});
@@ -264,9 +284,34 @@ describe("the bot an alert is delivered by", { timeout: 60_000 }, () => {
     vi.useFakeTimers();
 
     const dispatched = handleBotDispatch(alert(), api);
-    await vi.advanceTimersByTimeAsync(BOT_WAIT_MS);
+    await vi.advanceTimersByTimeAsync(BOT_WAIT_MS + 5 * 60_000);
 
     await expect(dispatched).resolves.toBeUndefined();
+  });
+
+  it("records the failure again when the API did not take it, also from a stop", async () => {
+    const { handleBotDispatch, BOT_WAIT_MS } = await import("./index");
+    const { drainDeliveries } = await import("./in-flight-deliveries");
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    (api.alerts.markFailed as Mock).mockRejectedValueOnce(new Error("API restarting"));
+    vi.useFakeTimers();
+    const failure = { error: "The bot is still starting", failure: "not_sent" };
+
+    const dispatched = handleBotDispatch(alert(), api);
+    await vi.advanceTimersByTimeAsync(BOT_WAIT_MS);
+    expect(api.alerts.markFailed).toHaveBeenCalledTimes(1);
+    const drained = drainDeliveries(0);
+    await vi.advanceTimersByTimeAsync(0);
+    await drained;
+    expect(api.alerts.markFailed).toHaveBeenLastCalledWith("delivery-1", failure);
+    await vi.advanceTimersByTimeAsync(1_000);
+    await dispatched;
+
+    expect((api.alerts.markFailed as Mock).mock.calls).toEqual([
+      ["delivery-1", failure],
+      ["delivery-1", failure],
+      ["delivery-1", failure],
+    ]);
   });
 
   it("tries again from the start-up chain after a start that failed, rather than hand out the failure for ever", async () => {

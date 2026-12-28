@@ -6,8 +6,11 @@ namespace Nocturne.API.Reports.Derived;
 /// <summary>A resolved source of a derived layer: its field (unit resolved), the axis it lies along and its words.</summary>
 internal sealed record ReportSourceInfo(ReportField Field, ReportXKind XKind, string Label);
 
-/// <summary>The sources of a derived layer folded onto one grid: the slot keys and each source's value in each slot.</summary>
-/// <param name="Keys">The slots' x values: Unix milliseconds for time and day, minutes for an offset or a time of day.</param>
+/// <summary>
+/// The sources of a derived layer folded onto one grid: the slot keys and each source's value in each slot.
+/// <paramref name="Keys"/> are the slots' x values: Unix milliseconds for time and day, minutes for an offset or a time of
+/// day.
+/// </summary>
 internal sealed record ReportDerivedInput(
     long[] Keys,
     double?[] A,

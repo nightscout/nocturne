@@ -1,3 +1,5 @@
+using Nocturne.Core.Models;
+
 namespace Nocturne.API.Services.ConnectorPublishing;
 
 /// <summary>What a record a source already holds needs, by the fingerprints its stored rows carry.</summary>
@@ -27,7 +29,7 @@ internal sealed class RepublishByFingerprint
         if (prior.All(f => f is null))
             return FingerprintVerdict.Stamp;
 
-        return prior.All(f => f == fingerprint) ? FingerprintVerdict.Keep : FingerprintVerdict.Write;
+        return prior.All(f => KeptFieldsFingerprint.Names(f, fingerprint)) ? FingerprintVerdict.Keep : FingerprintVerdict.Write;
     }
 
     /// <summary>Judges one record, and queues its baseline when the verdict is <see cref="FingerprintVerdict.Stamp"/>.</summary>

@@ -1,17 +1,26 @@
-/** Figures quoted here come from src/fixtures/executive-summary.json; re-capturing means re-reading them. */
+/**
+ * Figures quoted here come from src/fixtures/executive-summary.json; re-capturing means re-reading
+ * them.
+ */
 const STRIP = 'div[data-slot="card"]:has(> dl)';
 const FIGURE = (n) => `dl > div:nth-child(${n})`;
 const SHEET = '[role="dialog"] button';
 
 export default {
-  intro: { title: "Executive Summary", line: "Your most important numbers on one page, for the period you choose." },
+  intro: {
+    title: "Executive Summary",
+    line: "Your most important numbers on one page, for the period you choose.",
+  },
   scenes: [
     {
       selector: STRIP,
       fill: 0.96,
       heading: "The key numbers",
       beats: [
-        { element: FIGURE(1), note: "The report opens on the last 14 days. Your time in range is 80%, and its target is 70% or more." },
+        {
+          element: FIGURE(1),
+          note: "The report opens on the last 14 days. Your time in range is 80%, and its target is 70% or more.",
+        },
       ],
     },
     {
@@ -19,9 +28,18 @@ export default {
       fill: 0.9,
       heading: "Choose the period",
       beats: [
-        { do: [{ click: 'button[aria-label="Change date range"]' }], note: "To see a longer time, open the date range at the top of the report." },
-        { do: [{ click: SHEET, text: "30 Days" }], note: "Choose 30 days. The calendar shows the days it covers." },
-        { do: [{ click: SHEET, text: "Apply filters" }], note: "Apply, and the whole report loads again." },
+        {
+          do: [{ click: 'button[aria-label="Change date range"]' }],
+          note: "To see a longer time, open the date range at the top of the report.",
+        },
+        {
+          do: [{ click: SHEET, text: "30 Days" }],
+          note: "Choose 30 days. The calendar shows the days it covers.",
+        },
+        {
+          do: [{ click: SHEET, text: "Apply filters" }],
+          note: "Apply, and the whole report loads again.",
+        },
       ],
     },
     {
@@ -29,7 +47,10 @@ export default {
       fill: 0.96,
       heading: "The same page, for 30 days",
       beats: [
-        { element: FIGURE(1), note: "Every figure now covers 30 days. Your time in range is 79%, against 80% over 14 days." },
+        {
+          element: FIGURE(1),
+          note: "Every figure now covers 30 days. Your time in range is 79%, against 80% over 14 days.",
+        },
       ],
     },
     {

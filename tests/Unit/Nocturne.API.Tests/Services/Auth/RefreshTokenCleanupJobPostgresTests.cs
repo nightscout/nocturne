@@ -61,7 +61,7 @@ public class RefreshTokenCleanupJobPostgresTests(RefreshTokenCleanupJobPostgresT
         var subject = await SubjectAsync();
         var service = Service();
         var rotated = await service.CreateRefreshTokenAsync(subject, "session");
-        var successor = await service.RotateRefreshTokenAsync(rotated);
+        var successor = await service.RotateRefreshTokenAsync((await service.RotateRefreshTokenAsync(rotated))!);
         await using (var db = Context())
         {
             await db.RefreshTokens.Where(t => t.TokenHash == $"hash:{rotated}")

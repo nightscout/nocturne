@@ -117,13 +117,11 @@ public sealed record ClockAnomaly(string Fact, TimeSpan Ahead);
 public interface IAlertEvaluationEngine
 {
     /// <summary>
-    /// Evaluates one rule for one tick, mirroring the orchestrator contract: root
-    /// condition eval (rooted at the rule's canonical wire-string path) → excursion
-    /// tracker advance → unconditional auto-resolve under the <c>auto_resolve</c> path
-    /// root (skipped after a close, gated on an active excursion).
+    /// Evaluates one rule for one tick against the enriched <paramref name="context"/>, mirroring the
+    /// orchestrator contract: root condition eval (rooted at the rule's canonical wire-string path) →
+    /// excursion tracker advance → unconditional auto-resolve under the <c>auto_resolve</c> path root
+    /// (skipped after a close, gated on an active excursion).
     /// </summary>
-    /// <param name="context">Enriched sensor context for the tick.</param>
-    /// <param name="options">Per-call options (leaf log).</param>
     Task<AlertEngineEvaluation> EvaluateRuleAsync(
         AlertRuleSnapshot rule,
         SensorContext context,
@@ -131,21 +129,19 @@ public interface IAlertEvaluationEngine
         CancellationToken ct);
 
     /// <summary>
-    /// Whether an evaluation of the rule now would find its condition true and keep its open alert open.
+    /// Whether an evaluation of the rule now, against the enriched <paramref name="context"/>, would find its
+    /// condition true and keep its open alert open.
     /// It decides nothing and stores nothing. False when the condition is unknown or cannot be evaluated,
     /// when auto-resolve would close the alert, and when the rule has no alert open.
     /// </summary>
-    /// <param name="context">Enriched sensor context.</param>
     Task<bool> HoldsAsync(AlertRuleSnapshot rule, SensorContext context, CancellationToken ct);
 
     /// <summary>
-    /// Evaluates a rule's smart-snooze conditions, outside the per-rule driver (no tracker, no
-    /// auto-resolve), under the reserved <c>snooze</c> path root. Sustained timers inside them are
-    /// keyed by <c>(ruleId, path)</c> exactly like rule-body timers.
+    /// Evaluates a rule's smart-snooze <paramref name="conditions"/>, as read from the stored rule, against
+    /// the enriched <paramref name="context"/>, outside the per-rule driver (no tracker, no auto-resolve),
+    /// under the reserved <c>snooze</c> path root. Sustained timers inside them are keyed by <c>(ruleId,
+    /// path)</c> exactly like rule-body timers.
     /// </summary>
-    /// <param name="ruleId">The rule the conditions were read from.</param>
-    /// <param name="conditions">The rule's stored snooze <c>conditions</c> list, as read.</param>
-    /// <param name="context">Enriched sensor context.</param>
     /// <returns>
     /// Whether the conditions hold. False, with no timer written, when the rule no longer stores
     /// <paramref name="conditions"/>: an extension decided on a replaced tree is not trusted, so the
@@ -158,15 +154,13 @@ public interface IAlertEvaluationEngine
         CancellationToken ct);
 
     /// <summary>
-    /// Evaluates the rule's auto-resolve tree (under the <c>auto_resolve</c> path root)
-    /// and force-closes the active excursion when it fires — the sweep's periodic
-    /// counterpart of the per-reading auto-resolve step inside
+    /// Evaluates the rule's auto-resolve tree (under the <c>auto_resolve</c> path root) against the
+    /// enriched <paramref name="context"/> and force-closes the active excursion when it fires — the
+    /// sweep's periodic counterpart of the per-reading auto-resolve step inside
     /// <see cref="EvaluateRuleAsync"/>. Returns the close transition, or a
-    /// <see cref="ExcursionTransitionType.None"/> transition when auto-resolve is not
-    /// configured, no excursion is active, the tree is malformed, or it did not fire.
+    /// <see cref="ExcursionTransitionType.None"/> transition when auto-resolve is not configured, no
+    /// excursion is active, the tree is malformed, or it did not fire.
     /// </summary>
-    /// <param name="rule">The rule whose auto-resolve params are evaluated.</param>
-    /// <param name="context">Enriched sensor context.</param>
     Task<ExcursionTransition> EvaluateAutoResolveAsync(
         AlertRuleSnapshot rule,
         SensorContext context,

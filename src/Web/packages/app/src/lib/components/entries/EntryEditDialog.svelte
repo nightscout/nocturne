@@ -1,6 +1,8 @@
 <script lang="ts">
+  import { getRecordZone } from "#lib/hooks/record-zone.svelte.js";
+  import TimeZoneLine from "#lib/components/shared/TimeZoneLine.svelte";
+  import { clockInputMills, clockInputValue } from "#lib/utils/clock-input.js";
   import { tick } from "svelte";
-  import { refreshAll } from "$app/navigation";
   import { isRecord, nonEmptyString } from "#lib/utils/type-guards.js";
   import { FormError, useSubmission, type Submission } from "#lib/forms/index.js";
   import type {
@@ -46,14 +48,23 @@
   import { tryGetRealtimeStore } from "#lib/stores/realtime-store.svelte.js";
   import { untrack } from "svelte";
   import { randomUUID } from "#lib/utils/index.js";
+  import { utcOffsetAt } from "#lib/utils/timezone.js";
   import { canWriteEntryKind } from "./can-log-events";
-  import { unreadableNumbers, type NumberFields } from "./unreadable-numbers";
+  import { keepsInsulin, toUpdateRequest } from "./entry-update-request";
+  import { missingBolusParts } from "./extended-bolus-parts.svelte";
+  import RequestFields from "./RequestFields.svelte";
+  import { numberFields as readNumberFields, type NumberFields } from "./number-fields";
+  import { isEntered, lacksAmount, missingAmountReason, holdReasons } from "./held-save.svelte";
+  import { ownGlucoseUnit } from "./own-glucose-unit";
   import {
     amountOf,
     deleteEntries,
     lockedText,
+    mayHaveWorked,
     offerUndo,
+    refreshPage,
     removalText,
+    type Deletion,
     type StoredEntry,
   } from "./entry-deletion.svelte";
   import {
@@ -126,6 +137,8 @@
     onClose,
   }: Props = $props();
 
+  const zone = getRecordZone();
+
   // On mobile, present the editor as a bottom sheet instead of a centered dialog.
   const isMobile = new IsMobile();
 
@@ -181,10 +194,16 @@
 
   // The dialog has one time for records that can each have their own, so a stored record moves by what the
   // person changed.
-  function timestampOf(kind: EntryCategoryId): string {
+  function millsOf(kind: EntryCategoryId): number {
     const stored = openedRecord(kind)?.data.mills;
     const moved = openedMills === null ? 0 : mills - openedMills;
-    return new Date(stored === undefined ? mills : stored + moved).toISOString();
+    return stored === undefined ? mills : stored + moved;
+  }
+  const timestampOf = (kind: EntryCategoryId) => new Date(millsOf(kind)).toISOString();
+  /** A record the dialog opened on keeps its offset, also when it has none. */
+  function utcOffsetOf(kind: EntryCategoryId): number | undefined {
+    const opened = openedRecord(kind);
+    return opened ? opened.data.utcOffset : utcOffsetAt(millsOf(kind), zone.current);
   }
 
   let carbsPendingFoods = $state<PendingFood[]>([]);
@@ -229,10 +248,20 @@
   );
 
   type StoredRecord = Pick<EntryRecord["data"], "id" | "correlationId"> &
-    Pick<Bolus, "duration"> & { amount?: number };
+    Pick<Bolus, "duration" | "immediateInsulin" | "insulinType" | "insulinContext"> & {
+      amount?: number;
+    };
 
   /** The sections saved since the dialog opened, so that a second save updates them. */
   let savedRecords = $state<Partial<Record<EntryCategoryId, StoredRecord>>>({});
+
+  /**
+   * The records whose create lost its answer, as they were sent. Each may be stored, so a delete
+   * includes it: one that finds nothing means that it never was.
+   */
+  let possibleRecords = $state<
+    Partial<Record<EntryCategoryId, { stored: StoredEntry; sent: EntryRecord }>>
+  >({});
 
   /** The ids of the records this dialog deleted since it opened. */
   let deletedIds = $state<string[]>([]);
@@ -280,12 +309,16 @@
     return [...opened, ...saved];
   });
 
-  const deletable = $derived(storedEntries.filter(({ kind }) => canWriteEntryKind(kind)));
+  const deletable = $derived([
+    ...storedEntries.filter(({ kind }) => canWriteEntryKind(kind)),
+    ...Object.values(possibleRecords).flatMap((possible) => possible?.stored ?? []),
+  ]);
   const locked = $derived(storedEntries.filter(({ kind }) => !canWriteEntryKind(kind)));
 
   function removedEntry(kind: EntryCategoryId): StoredEntry | undefined {
-    const id = removals.includes(kind) ? openedRecord(kind)?.data.id : undefined;
-    return storedEntries.find((stored) => stored.id === id);
+    if (!removals.includes(kind)) return undefined;
+    const id = openedRecord(kind)?.data.id;
+    return storedEntries.find((stored) => stored.id === id) ?? possibleRecords[kind]?.stored;
   }
 
   /** The apps that uploaded a dose or carbs of this entry, which they count from their own copy. */
@@ -298,48 +331,25 @@
   // Determine which form to use per section (create vs update)
   const existingBolus = $derived(storedRecord("bolus"));
   const activeBolusForm = $derived(existingBolus?.id ? updateBolusForm : createBolusForm);
-  // An update form takes the record's fields under `request`; a create form takes them flat.
-  const bolusPayload = $derived(
-    existingBolus?.id ? updateBolusForm.fields.request : createBolusForm.fields
-  );
 
   const existingCarbs = $derived(storedRecord("carbs"));
   const activeCarbsForm = $derived(existingCarbs?.id ? updateCarbIntakeForm : createCarbIntakeForm);
-  const carbsPayload = $derived(
-    existingCarbs?.id ? updateCarbIntakeForm.fields.request : createCarbIntakeForm.fields
-  );
 
   const existingBGCheck = $derived(storedRecord("bgCheck"));
   const activeBGCheckForm = $derived(existingBGCheck?.id ? updateBGCheckForm : createBGCheckForm);
-  const bgCheckPayload = $derived(
-    existingBGCheck?.id ? updateBGCheckForm.fields.request : createBGCheckForm.fields
-  );
 
   const existingNote = $derived(storedRecord("note"));
   const activeNoteForm = $derived(existingNote?.id ? updateNoteForm : createNoteForm);
-  const notePayload = $derived(
-    existingNote?.id ? updateNoteForm.fields.request : createNoteForm.fields
-  );
 
   const existingDeviceEvent = $derived(storedRecord("deviceEvent"));
   const activeDeviceEventForm = $derived(
     existingDeviceEvent?.id ? updateDeviceEventForm : createDeviceEventForm
-  );
-  const deviceEventPayload = $derived(
-    existingDeviceEvent?.id ? updateDeviceEventForm.fields.request : createDeviceEventForm.fields
   );
 
   const existingBasalInjection = $derived(storedRecord("basalInjection"));
   const activeBasalInjectionForm = $derived(
     existingBasalInjection?.id ? updateBasalInjectionForm : createBasalInjectionForm
   );
-  const basalInjectionPayload = $derived(
-    existingBasalInjection?.id
-      ? updateBasalInjectionForm.fields.request
-      : createBasalInjectionForm.fields
-  );
-
-  const isEntered = (value: unknown) => value != null && value !== "";
 
   // A new bolus or carbs section with no amount is not saved: a blank stored as 0 would record a
   // dose or carbs nobody entered. One that holds something else needs an amount first.
@@ -353,11 +363,23 @@
     (sections.bolus?.bolusType ?? BolusType.Normal) === BolusType.Normal
   );
   // The duration field is hidden for a Normal bolus, so what was entered in it does not count. A
-  // stored bolus keeps the duration it has: an update cannot change its type, and one sent without
-  // a duration clears it.
+  // stored bolus keeps the duration it has.
   const bolusDuration = $derived(
     bolusIsNormal ? existingBolus?.duration : sections.bolus?.duration
   );
+  const bolusImmediateInsulin = $derived(
+    sections.bolus?.bolusType === BolusType.Dual ? sections.bolus.immediateInsulin : undefined
+  );
+  const bolusKeepsInsulin = $derived(
+    keepsInsulin(existingBolus ?? {}, sections.bolus?.insulinType)
+  );
+  const bolusInsulinContext = $derived(
+    bolusKeepsInsulin ? existingBolus?.insulinContext : undefined
+  );
+  const bolusLosesActionTime = $derived.by(() => {
+    const { dia, peak } = existingBolus?.insulinContext ?? {};
+    return !bolusKeepsInsulin && (!!dia || !!peak);
+  });
   const bolusIncomplete = $derived.by(() => {
     if (!bolusBlank || !sections.bolus) return false;
     const { programmed, delivered, insulinType, unabsorbed } = sections.bolus;
@@ -370,46 +392,27 @@
 
   const numberFields = $state<Partial<Record<EntryCategoryId, NumberFields>>>({});
 
-  /** Whether a section takes an amount and has none. */
-  function lacksAmount(key: EntryCategoryId): boolean {
-    switch (key) {
-      case "bolus":
-        return !isEntered(sections.bolus?.insulin);
-      case "carbs":
-        return !isEntered(sections.carbs?.carbs);
-      case "bgCheck":
-        return !isEntered(sections.bgCheck?.glucose);
-      case "basalInjection":
-        return !isEntered(sections.basalInjection?.units);
-      default:
-        return false;
-    }
+  /** Why a section holds the save, or undefined when it does not. */
+  function heldReason(key: EntryCategoryId): string[] | undefined {
+    if (!canWriteEntryKind(key)) return undefined;
+    const reasons = holdReasons(numberFields[key], missingFrom(key));
+    return reasons.length > 0 ? reasons : undefined;
   }
 
-  /** Why a section holds the save, or undefined when it does not. */
-  function heldReason(key: EntryCategoryId): string | string[] | undefined {
-    if (!canWriteEntryKind(key)) return undefined;
-    const labels = numberFields[key]?.unreadable ?? [];
-    if (labels.length > 0) {
-      return labels.map((label) => `Nocturne cannot read the number in ${label}. Enter it again.`);
+  /** What a section still needs before it can be saved. */
+  function missingFrom(key: EntryCategoryId): string | string[] | undefined {
+    const record = recordOf(sections, key);
+    if (!record) return undefined;
+    if (!lacksAmount(record)) {
+      return record.kind === "bolus" ? missingBolusParts(record.data, existingBolus) : undefined;
     }
-    // Every stored record of these kinds has an amount, which a blank would replace with 0.
-    if (storedRecord(key)?.id && lacksAmount(key)) {
-      return "This record is stored with an amount. You cannot save it without one.";
-    }
-    if (key === "bgCheck" && lacksAmount(key)) {
-      return "Enter the glucose for this BG check. You cannot save it without a value.";
-    }
-    if (key === "basalInjection" && lacksAmount(key)) {
-      return "Enter the units for this injection. You cannot save it without an amount.";
-    }
-    if (key === "bolus" && bolusIncomplete) {
-      return "Enter the insulin for this bolus. You cannot save it without an amount.";
-    }
-    if (key === "carbs" && carbsIncomplete) {
+    const stored = !!(storedRecord(key)?.id || possibleRecords[key]);
+    if (!stored && key === "carbs" && carbsIncomplete) {
       return "Enter the carbs for these foods. You cannot save them without an amount.";
     }
-    return undefined;
+    // A new bolus or carbs section that holds nothing at all is left out of the save.
+    if (!stored && (key === "carbs" || (key === "bolus" && !bolusIncomplete))) return undefined;
+    return missingAmountReason(record, stored);
   }
 
   const saveHeld = $derived(activeSectionKeys.some((key) => heldReason(key) !== undefined));
@@ -462,6 +465,7 @@
     if (!open) return;
 
     savedRecords = {};
+    possibleRecords = {};
     savedAs = {};
     deletedIds = [];
     removals = [];
@@ -531,12 +535,41 @@
     }
   }
 
-  /** Adds a section, with the stored values when the dialog opened on a record of its kind. */
+  /** A section as the record it is sent as. */
+  function recordOf(source: Sections, kind: EntryCategoryId): EntryRecord | undefined {
+    switch (kind) {
+      case "bolus":
+        return source.bolus ? { kind, data: source.bolus } : undefined;
+      case "carbs":
+        return source.carbs ? { kind, data: source.carbs } : undefined;
+      case "bgCheck":
+        return source.bgCheck ? { kind, data: source.bgCheck } : undefined;
+      case "note":
+        return source.note ? { kind, data: source.note } : undefined;
+      case "deviceEvent":
+        return source.deviceEvent ? { kind, data: source.deviceEvent } : undefined;
+      case "basalInjection":
+        return source.basalInjection ? { kind, data: source.basalInjection } : undefined;
+    }
+  }
+
+  /**
+   * Adds a section, with the stored values when the dialog opened on a record of its kind. The
+   * others start with the values their fields show, so that a second save sends what the first one
+   * stored.
+   */
   function addSection(key: EntryCategoryId) {
-    const stored = openedRecord(key);
+    const stored = openedRecord(key) ?? possibleRecords[key]?.sent;
     removals = removals.filter((kind) => kind !== key);
-    if (stored) populateSection(sections, stored);
-    else sections[key] = {};
+    if (stored) {
+      populateSection(sections, stored);
+    } else if (key === "bgCheck") {
+      sections.bgCheck = { glucoseType: GlucoseType.Finger, units: ownGlucoseUnit() };
+    } else if (key === "deviceEvent") {
+      sections.deviceEvent = { eventType: DeviceEventType.SiteChange };
+    } else {
+      sections[key] = {};
+    }
   }
 
   /** A section saved since the dialog opened stays: removing it would not take its record back. */
@@ -546,25 +579,11 @@
   function removeSection(key: EntryCategoryId) {
     if (!canRemoveSection(key)) return;
     sections[key] = null;
-    if (openedRecord(key)?.data.id) removals = [...removals, key];
-  }
-
-  function millsToInputValue(ms: number): string {
-    const date = new Date(ms);
-    const year = date.getFullYear();
-    const month = (date.getMonth() + 1).toString().padStart(2, "0");
-    const day = date.getDate().toString().padStart(2, "0");
-    const hours = date.getHours().toString().padStart(2, "0");
-    const minutes = date.getMinutes().toString().padStart(2, "0");
-    return `${year}-${month}-${day}T${hours}:${minutes}`;
-  }
-
-  function inputValueToMills(value: string): number {
-    return new Date(value).getTime();
+    if (openedRecord(key)?.data.id || possibleRecords[key]) removals = [...removals, key];
   }
 
   /** The kinds whose requests take a correlation id. */
-  const GROUPED_KINDS = ["bolus", "carbs", "basalInjection"] as const;
+  const GROUPED_KINDS = ["bolus", "carbs", "basalInjection", "note"] as const;
 
   /**
    * The correlation id the sections of this dialog share: that of the entry it opened on, else the
@@ -594,11 +613,17 @@
     basalInjection: basalInjectionFormRef,
   });
 
-  /**
-   * Settles the section being submitted with the record it stored, if it stored one, and whether
-   * all of it worked.
-   */
-  let finishSection: (stored: StoredRecord | undefined, complete: boolean) => void = () => {};
+  interface Submitted {
+    /** The record the section stored, if it stored one. */
+    stored?: StoredRecord;
+    /** Whether all of it worked. */
+    complete: boolean;
+    /** Whether the save failed in a way that can have stored the record all the same. */
+    lost: boolean;
+  }
+
+  /** Settles the section being submitted. */
+  let finishSection: (result: Submitted) => void = () => {};
 
   /** What each section held when all of it was saved, so that a second save skips it. */
   let savedAs: Partial<Record<EntryCategoryId, string>> = {};
@@ -611,7 +636,10 @@
     return savedAs[key] === contentOf(key) && !(grouped && correlationIdToSend(grouped));
   }
 
-  /** Whether a record was stored since the last refresh of the page. */
+  /**
+   * Whether a record was stored or deleted since the last refresh of the page, or may have been:
+   * the page then has to show what is stored.
+   */
   let wroteRecord = false;
 
   async function handleSave() {
@@ -649,13 +677,21 @@
       }
       const content = contentOf(key);
       delete savedAs[key];
-      const [stored, complete] = await new Promise<[StoredRecord | undefined, boolean]>(
-        (resolve) => {
-          finishSection = (...result) => resolve(result);
-          form.requestSubmit();
-        }
-      );
-      if (stored) savedRecords[key] = stored;
+      const creates = !storedRecord(key)?.id;
+      const sent = recordOf($state.snapshot(sections), key);
+      const id = newRecordIds[key];
+      const { stored, complete, lost } = await new Promise<Submitted>((resolve) => {
+        finishSection = resolve;
+        form.requestSubmit();
+      });
+      if (stored) {
+        savedRecords[key] = stored;
+        delete possibleRecords[key];
+      } else if (creates && lost && sent) {
+        wroteRecord = true;
+        realtimeStore?.noteTreatmentWrite();
+        possibleRecords[key] = { stored: { kind: key, id, amount: amountOf(sent) }, sent };
+      }
       if (complete) savedAs[key] = content;
     }
   }
@@ -668,21 +704,31 @@
     const records = removals.map(removedEntry).filter((record) => record !== undefined);
     const outcome = await deleteEntries(records, unsure);
     unsure = outcome.unsure;
-    noteDeleted(outcome.gone);
+    noteDeleted(outcome);
     saveError = outcome.error;
   }
 
   /** Takes deleted records out of the dialog, so that no later save writes to them. */
-  function noteDeleted(records: StoredEntry[]) {
+  function noteDeleted({ gone: records, taken }: Deletion) {
     const ids = records.map((record) => record.id);
     for (const { kind, id } of records) {
-      if (storedRecord(kind)?.id === id) sections[kind] = null;
+      const wasPossible = possibleRecords[kind]?.stored.id === id;
+      // One that was never stored keeps its id: its create can still arrive, and a new id would then
+      // store it twice.
+      const wasStored = !wasPossible || taken.some((record) => record.id === id);
+      if (storedRecord(kind)?.id === id || (wasPossible && wasStored)) sections[kind] = null;
+      if (wasPossible && wasStored) delete possibleRecords[kind];
       if (savedRecords[kind]?.id === id) delete savedRecords[kind];
       delete savedAs[kind];
-      if (openedRecord(kind)?.data.id === id) removals = removals.filter((k) => k !== kind);
+      // The server refuses a create under the id of a deleted record.
+      if (wasStored && newRecordIds[kind] === id) {
+        newRecordIds[kind] = randomUUID();
+        attempted = attempted.filter((k) => k !== kind);
+      }
+      if (wasPossible || openedRecord(kind)?.data.id === id)
+        removals = removals.filter((k) => k !== kind);
     }
     deletedIds = [...deletedIds, ...ids];
-    // Also for a delete that may have worked, so that the page shows what is stored.
     if (records.length === 0 && unsure.length === 0) return;
     wroteRecord = true;
     realtimeStore?.noteTreatmentWrite();
@@ -698,21 +744,6 @@
   });
 
   /**
-   * The refresh that SvelteKit runs after each form by itself, which {@link saveSection} turns off.
-   *
-   * It brings the remote queries up to date. The `load` results can be dropped: closing the dialog
-   * also steps the history back, and SvelteKit discards the page data of a refresh that a history
-   * step overtakes.
-   */
-  async function refreshPage() {
-    try {
-      await refreshAll();
-    } catch (err) {
-      console.error("Failed to refresh the page after a save:", err);
-    }
-  }
-
-  /**
    * Opens or closes the dialog. It stays open during a save or a delete: its parent drops the entry
    * when it closes, and a section still to be saved would then create a record instead of updating
    * one.
@@ -723,10 +754,7 @@
     if (next) return;
     onClose();
     if (taken.length === 0) return;
-    offerUndo(taken, () => {
-      realtimeStore?.noteTreatmentWrite();
-      void refreshPage();
-    });
+    offerUndo(taken, realtimeStore);
     taken = [];
   }
 
@@ -746,10 +774,18 @@
   ) {
     let stored: StoredRecord | undefined;
     let complete = false;
+    let lost = false;
     try {
       let saved: unknown;
       await section.run(
-        () => submit().updates(),
+        async () => {
+          try {
+            return await submit().updates();
+          } catch (err) {
+            lost = mayHaveWorked(err);
+            throw err;
+          }
+        },
         async () => {
           saved = result();
           if (!saved) return false;
@@ -763,6 +799,10 @@
             amount: typeof amount === "number" ? amount : undefined,
             correlationId: nonEmptyString(saved.correlationId),
             duration: typeof saved.duration === "number" ? saved.duration : undefined,
+            immediateInsulin:
+              typeof saved.immediateInsulin === "number" ? saved.immediateInsulin : undefined,
+            insulinType: nonEmptyString(saved.insulinType),
+            insulinContext: isRecord(saved.insulinContext) ? saved.insulinContext : undefined,
           };
           await onSaved?.(id);
         }
@@ -773,7 +813,7 @@
         saveError = saveError ? `${saveError} ${reason}` : reason;
       }
     } finally {
-      finishSection(stored, complete);
+      finishSection({ stored, complete, lost });
     }
   }
 
@@ -785,7 +825,7 @@
       const outcome = await deleteEntries(deletable, unsure);
       unsure = outcome.unsure;
       taken.push(...outcome.taken);
-      noteDeleted(outcome.gone);
+      noteDeleted(outcome);
       error = outcome.error;
     } finally {
       isDeleting = false;
@@ -794,7 +834,7 @@
       toast.error(error);
       return;
     }
-    if (taken.length === 0) toast.success("This entry was already deleted.");
+    if (taken.length === 0) toast.success("This entry is not stored.");
     setOpen(false);
   }
 </script>
@@ -811,36 +851,55 @@
   >
     {#if existingBolus?.id}
       <input {...updateBolusForm.fields.id.as("hidden", existingBolus.id)} />
-    {/if}
-    <input {...bolusPayload.timestamp.as("hidden", timestampOf("bolus"))} />
-    {#if correlationId}
-      <input {...bolusPayload.correlationId.as("hidden", correlationId)} />
-    {/if}
-    <input {...bolusPayload.insulin.as("hidden", sections.bolus?.insulin ?? 0)} />
-    {#if !existingBolus?.id}
+      <RequestFields
+        fields={updateBolusForm.fields.request}
+        request={{
+          ...toUpdateRequest.bolus({
+            ...sections.bolus,
+            mills: millsOf("bolus"),
+            utcOffset: utcOffsetOf("bolus"),
+            duration: bolusDuration,
+            insulinContext: bolusInsulinContext,
+          }),
+          correlationId,
+        }}
+      />
+    {:else}
+      <input {...createBolusForm.fields.timestamp.as("hidden", timestampOf("bolus"))} />
+      <input
+        {...createBolusForm.fields.utcOffset.as(
+          "hidden",
+          utcOffsetAt(millsOf("bolus"), zone.current)
+        )}
+      />
+      {#if correlationId}
+        <input {...createBolusForm.fields.correlationId.as("hidden", correlationId)} />
+      {/if}
+      <input {...createBolusForm.fields.insulin.as("hidden", sections.bolus?.insulin ?? 0)} />
       <input
         {...createBolusForm.fields.bolusType.as(
           "hidden",
           sections.bolus?.bolusType ?? BolusType.Normal
         )}
       />
-    {/if}
-    {#if bolusDuration != null}
-      <input {...bolusPayload.duration.as("hidden", bolusDuration)} />
-    {/if}
-    {#if sections.bolus?.programmed != null}
-      <input {...bolusPayload.programmed.as("hidden", sections.bolus.programmed)} />
-    {/if}
-    {#if sections.bolus?.delivered != null}
-      <input {...bolusPayload.delivered.as("hidden", sections.bolus.delivered)} />
-    {/if}
-    {#if sections.bolus?.insulinType}
-      <input {...bolusPayload.insulinType.as("hidden", sections.bolus.insulinType)} />
-    {/if}
-    {#if sections.bolus?.unabsorbed != null}
-      <input {...bolusPayload.unabsorbed.as("hidden", sections.bolus.unabsorbed)} />
-    {/if}
-    {#if activeBolusForm === createBolusForm}
+      {#if bolusDuration != null}
+        <input {...createBolusForm.fields.duration.as("hidden", bolusDuration)} />
+      {/if}
+      {#if bolusImmediateInsulin != null}
+        <input {...createBolusForm.fields.immediateInsulin.as("hidden", bolusImmediateInsulin)} />
+      {/if}
+      {#if sections.bolus?.programmed != null}
+        <input {...createBolusForm.fields.programmed.as("hidden", sections.bolus.programmed)} />
+      {/if}
+      {#if sections.bolus?.delivered != null}
+        <input {...createBolusForm.fields.delivered.as("hidden", sections.bolus.delivered)} />
+      {/if}
+      {#if sections.bolus?.insulinType}
+        <input {...createBolusForm.fields.insulinType.as("hidden", sections.bolus.insulinType)} />
+      {/if}
+      {#if sections.bolus?.unabsorbed != null}
+        <input {...createBolusForm.fields.unabsorbed.as("hidden", sections.bolus.unabsorbed)} />
+      {/if}
       <input {...createBolusForm.fields.recordId.as("hidden", newRecordIds.bolus)} />
       <input {...createBolusForm.fields.isRepeat.as("hidden", attempted.includes("bolus"))} />
     {/if}
@@ -870,19 +929,40 @@
   >
     {#if existingCarbs?.id}
       <input {...updateCarbIntakeForm.fields.id.as("hidden", existingCarbs.id)} />
-    {/if}
-    <input {...carbsPayload.timestamp.as("hidden", timestampOf("carbs"))} />
-    {#if correlationId}
-      <input {...carbsPayload.correlationId.as("hidden", correlationId)} />
-    {/if}
-    <input {...carbsPayload.carbs.as("hidden", sections.carbs?.carbs ?? 0)} />
-    {#if sections.carbs?.carbTime != null}
-      <input {...carbsPayload.carbTime.as("hidden", sections.carbs.carbTime)} />
-    {/if}
-    {#if sections.carbs?.absorptionTime != null}
-      <input {...carbsPayload.absorptionTime.as("hidden", sections.carbs.absorptionTime)} />
-    {/if}
-    {#if activeCarbsForm === createCarbIntakeForm}
+      <RequestFields
+        fields={updateCarbIntakeForm.fields.request}
+        request={{
+          ...toUpdateRequest.carbs({
+            ...sections.carbs,
+            mills: millsOf("carbs"),
+            utcOffset: utcOffsetOf("carbs"),
+          }),
+          correlationId,
+        }}
+      />
+    {:else}
+      <input {...createCarbIntakeForm.fields.timestamp.as("hidden", timestampOf("carbs"))} />
+      <input
+        {...createCarbIntakeForm.fields.utcOffset.as(
+          "hidden",
+          utcOffsetAt(millsOf("carbs"), zone.current)
+        )}
+      />
+      {#if correlationId}
+        <input {...createCarbIntakeForm.fields.correlationId.as("hidden", correlationId)} />
+      {/if}
+      <input {...createCarbIntakeForm.fields.carbs.as("hidden", sections.carbs?.carbs ?? 0)} />
+      {#if sections.carbs?.carbTime != null}
+        <input {...createCarbIntakeForm.fields.carbTime.as("hidden", sections.carbs.carbTime)} />
+      {/if}
+      {#if sections.carbs?.absorptionTime != null}
+        <input
+          {...createCarbIntakeForm.fields.absorptionTime.as(
+            "hidden",
+            sections.carbs.absorptionTime
+          )}
+        />
+      {/if}
       <input {...createCarbIntakeForm.fields.recordId.as("hidden", newRecordIds.carbs)} />
       <input {...createCarbIntakeForm.fields.isRepeat.as("hidden", attempted.includes("carbs"))} />
     {/if}
@@ -905,17 +985,35 @@
   >
     {#if existingBGCheck?.id}
       <input {...updateBGCheckForm.fields.id.as("hidden", existingBGCheck.id)} />
-    {/if}
-    <input {...bgCheckPayload.timestamp.as("hidden", timestampOf("bgCheck"))} />
-    <input {...bgCheckPayload.glucose.as("hidden", sections.bgCheck?.glucose ?? 0)} />
-    <input
-      {...bgCheckPayload.glucoseType.as(
-        "hidden",
-        sections.bgCheck?.glucoseType ?? GlucoseType.Finger
-      )}
-    />
-    <input {...bgCheckPayload.units.as("hidden", sections.bgCheck?.units ?? GlucoseUnit.MgDl)} />
-    {#if activeBGCheckForm === createBGCheckForm}
+      <RequestFields
+        fields={updateBGCheckForm.fields.request}
+        request={toUpdateRequest.bgCheck({
+          ...sections.bgCheck,
+          mills: millsOf("bgCheck"),
+          utcOffset: utcOffsetOf("bgCheck"),
+        })}
+      />
+    {:else}
+      <input {...createBGCheckForm.fields.timestamp.as("hidden", timestampOf("bgCheck"))} />
+      <input
+        {...createBGCheckForm.fields.utcOffset.as(
+          "hidden",
+          utcOffsetAt(millsOf("bgCheck"), zone.current)
+        )}
+      />
+      <input {...createBGCheckForm.fields.glucose.as("hidden", sections.bgCheck?.glucose ?? 0)} />
+      <input
+        {...createBGCheckForm.fields.glucoseType.as(
+          "hidden",
+          sections.bgCheck?.glucoseType ?? GlucoseType.Finger
+        )}
+      />
+      <input
+        {...createBGCheckForm.fields.units.as(
+          "hidden",
+          sections.bgCheck?.units ?? GlucoseUnit.MgDl
+        )}
+      />
       <input {...createBGCheckForm.fields.recordId.as("hidden", newRecordIds.bgCheck)} />
       <input {...createBGCheckForm.fields.isRepeat.as("hidden", attempted.includes("bgCheck"))} />
     {/if}
@@ -924,6 +1022,7 @@
 
 <!-- Hidden note form -->
 {#if sections.note != null}
+  {@const correlationId = correlationIdToSend("note")}
   <form
     bind:this={noteFormRef}
     class="hidden"
@@ -933,11 +1032,35 @@
   >
     {#if existingNote?.id}
       <input {...updateNoteForm.fields.id.as("hidden", existingNote.id)} />
-    {/if}
-    <input {...notePayload.timestamp.as("hidden", timestampOf("note"))} />
-    <input {...notePayload.text.as("hidden", sections.note?.text ?? "")} />
-    <input {...notePayload.isAnnouncement.as("hidden", sections.note?.isAnnouncement ?? false)} />
-    {#if activeNoteForm === createNoteForm}
+      <RequestFields
+        fields={updateNoteForm.fields.request}
+        request={{
+          ...toUpdateRequest.note({
+            ...sections.note,
+            mills: millsOf("note"),
+            utcOffset: utcOffsetOf("note"),
+          }),
+          correlationId,
+        }}
+      />
+    {:else}
+      {#if correlationId}
+        <input {...createNoteForm.fields.correlationId.as("hidden", correlationId)} />
+      {/if}
+      <input {...createNoteForm.fields.timestamp.as("hidden", timestampOf("note"))} />
+      <input
+        {...createNoteForm.fields.utcOffset.as(
+          "hidden",
+          utcOffsetAt(millsOf("note"), zone.current)
+        )}
+      />
+      <input {...createNoteForm.fields.text.as("hidden", sections.note?.text ?? "")} />
+      <input
+        {...createNoteForm.fields.isAnnouncement.as(
+          "hidden",
+          sections.note?.isAnnouncement ?? false
+        )}
+      />
       <input {...createNoteForm.fields.recordId.as("hidden", newRecordIds.note)} />
       <input {...createNoteForm.fields.isRepeat.as("hidden", attempted.includes("note"))} />
     {/if}
@@ -960,18 +1083,31 @@
   >
     {#if existingDeviceEvent?.id}
       <input {...updateDeviceEventForm.fields.id.as("hidden", existingDeviceEvent.id)} />
-    {/if}
-    <input {...deviceEventPayload.timestamp.as("hidden", timestampOf("deviceEvent"))} />
-    <input
-      {...deviceEventPayload.eventType.as(
-        "hidden",
-        sections.deviceEvent?.eventType ?? DeviceEventType.SiteChange
-      )}
-    />
-    {#if sections.deviceEvent?.notes}
-      <input {...deviceEventPayload.notes.as("hidden", sections.deviceEvent.notes)} />
-    {/if}
-    {#if activeDeviceEventForm === createDeviceEventForm}
+      <RequestFields
+        fields={updateDeviceEventForm.fields.request}
+        request={toUpdateRequest.deviceEvent({
+          ...sections.deviceEvent,
+          mills: millsOf("deviceEvent"),
+          utcOffset: utcOffsetOf("deviceEvent"),
+        })}
+      />
+    {:else}
+      <input {...createDeviceEventForm.fields.timestamp.as("hidden", timestampOf("deviceEvent"))} />
+      <input
+        {...createDeviceEventForm.fields.utcOffset.as(
+          "hidden",
+          utcOffsetAt(millsOf("deviceEvent"), zone.current)
+        )}
+      />
+      <input
+        {...createDeviceEventForm.fields.eventType.as(
+          "hidden",
+          sections.deviceEvent?.eventType ?? DeviceEventType.SiteChange
+        )}
+      />
+      {#if sections.deviceEvent?.notes}
+        <input {...createDeviceEventForm.fields.notes.as("hidden", sections.deviceEvent.notes)} />
+      {/if}
       <input {...createDeviceEventForm.fields.recordId.as("hidden", newRecordIds.deviceEvent)} />
       <input
         {...createDeviceEventForm.fields.isRepeat.as("hidden", attempted.includes("deviceEvent"))}
@@ -997,24 +1133,47 @@
   >
     {#if existingBasalInjection?.id}
       <input {...updateBasalInjectionForm.fields.id.as("hidden", existingBasalInjection.id)} />
-    {/if}
-    <input {...basalInjectionPayload.timestamp.as("hidden", timestampOf("basalInjection"))} />
-    {#if correlationId}
-      <input {...basalInjectionPayload.correlationId.as("hidden", correlationId)} />
-    {/if}
-    {#if sections.basalInjection?.insulinContext?.patientInsulinId}
+      <RequestFields
+        fields={updateBasalInjectionForm.fields.request}
+        request={{
+          ...toUpdateRequest.basalInjection({
+            ...sections.basalInjection,
+            mills: millsOf("basalInjection"),
+            utcOffset: utcOffsetOf("basalInjection"),
+            units: sections.basalInjection?.units ?? 0,
+          }),
+          correlationId,
+        }}
+      />
+    {:else}
       <input
-        {...basalInjectionPayload.patientInsulinId.as(
+        {...createBasalInjectionForm.fields.timestamp.as("hidden", timestampOf("basalInjection"))}
+      />
+      <input
+        {...createBasalInjectionForm.fields.utcOffset.as(
           "hidden",
-          sections.basalInjection.insulinContext.patientInsulinId
+          utcOffsetAt(millsOf("basalInjection"), zone.current)
         )}
       />
-    {/if}
-    <input {...basalInjectionPayload.units.as("hidden", sections.basalInjection?.units ?? 0)} />
-    {#if sections.basalInjection?.notes}
-      <input {...basalInjectionPayload.notes.as("hidden", sections.basalInjection.notes)} />
-    {/if}
-    {#if activeBasalInjectionForm === createBasalInjectionForm}
+      {#if correlationId}
+        <input {...createBasalInjectionForm.fields.correlationId.as("hidden", correlationId)} />
+      {/if}
+      {#if sections.basalInjection?.insulinContext?.patientInsulinId}
+        <input
+          {...createBasalInjectionForm.fields.patientInsulinId.as(
+            "hidden",
+            sections.basalInjection.insulinContext.patientInsulinId
+          )}
+        />
+      {/if}
+      <input
+        {...createBasalInjectionForm.fields.units.as("hidden", sections.basalInjection?.units ?? 0)}
+      />
+      {#if sections.basalInjection?.notes}
+        <input
+          {...createBasalInjectionForm.fields.notes.as("hidden", sections.basalInjection.notes)}
+        />
+      {/if}
       <input
         {...createBasalInjectionForm.fields.recordId.as("hidden", newRecordIds.basalInjection)}
       />
@@ -1063,12 +1222,15 @@
         <Input
           id="entry-timestamp"
           type="datetime-local"
-          value={millsToInputValue(mills)}
+          value={clockInputValue(mills, zone.current)}
           onchange={(e: Event & { currentTarget: HTMLInputElement }) => {
-            const val = e.currentTarget.value;
-            if (val) mills = inputValueToMills(val);
+            const at = clockInputMills(e.currentTarget.value, zone.current);
+            if (!Number.isNaN(at)) mills = at;
           }}
         />
+        {#if zone.current}
+          <TimeZoneLine />
+        {/if}
       </div>
 
       {#if isEditing && sourceDisplayName}
@@ -1098,11 +1260,13 @@
           <div
             class="space-y-4"
             inert={!canWriteEntryKind(key)}
-            {@attach unreadableNumbers((fields) => (numberFields[key] = fields))}
+            {@attach readNumberFields((fields) => (numberFields[key] = fields))}
           >
             {#if key === "bolus" && sections.bolus != null}
               <BolusSection
                 bind:bolus={sections.bolus}
+                typeLocked={!!existingBolus?.id}
+                losesActionTime={bolusLosesActionTime}
                 onRemove={canRemoveSection("bolus") ? () => removeSection("bolus") : undefined}
               />
             {:else if key === "carbs" && sections.carbs != null}
@@ -1132,6 +1296,8 @@
             {:else if key === "basalInjection" && sections.basalInjection != null}
               <BasalInjectionSection
                 bind:injection={sections.basalInjection}
+                mills={millsOf("basalInjection")}
+                utcOffset={utcOffsetOf("basalInjection")}
                 onRemove={
                   canRemoveSection("basalInjection")
                     ? () => removeSection("basalInjection")

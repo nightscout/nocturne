@@ -1,3 +1,4 @@
+using Nocturne.API.Services.Audit;
 using Nocturne.API.Tests.TestDoubles;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -38,7 +39,7 @@ public class PreBolusWriteBackPullBackTests : IDisposable
     private readonly SqliteTestDatabase _db;
     private readonly NocturneDbContext _context;
     private readonly TestNocturneDbContextFactory _factory;
-    private readonly IAuditContext _audit = new TestAuditActor();
+    private readonly IAuditContext _audit = new AuditContext();
     private readonly IDuplicateLinker _dedup = Mock.Of<IDuplicateLinker>();
     private readonly PreBolusSplittingNightscout _upstream = new(v15_0_8: false);
 
@@ -146,7 +147,11 @@ public class PreBolusWriteBackPullBackTests : IDisposable
             loader.Object,
             new NightscoutCircuitBreaker(new FakeTimeProvider()),
             Mock.Of<ITenantAccessor>(),
-            Mock.Of<IWriteBackSentRecords>(),
+            Mock.Of<IWriteBackSentRecords>(r =>
+                r.GetStayedDocumentsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>())
+                == Task.FromResult<IReadOnlyDictionary<Guid, IReadOnlyList<SentDocument>>>(new Dictionary<Guid, IReadOnlyList<SentDocument>>())
+                && r.GetSentRowsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>())
+                == Task.FromResult<IReadOnlySet<Guid>>(new HashSet<Guid>())),
             NullLogger<NightscoutTreatmentWriteBackSink>.Instance);
 
         if (edited)

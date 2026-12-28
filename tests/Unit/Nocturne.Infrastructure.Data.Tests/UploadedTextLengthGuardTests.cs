@@ -10,10 +10,9 @@ namespace Nocturne.Infrastructure.Data.Tests;
 /// </summary>
 /// <remarks>
 /// The tables are those of <see cref="V4RecordTables"/> and <see cref="OtherUploadTables"/>. A new upload table
-/// outside both is not seen, and neither is whether a reason is true. Three tables are left out because no legacy
-/// upload writes them: <c>patient_devices</c>, <c>device_clock_observations</c> and <c>timezone_timeline</c>. A
-/// connector can store a text of its service there unchecked, so a longer one fails that write. The V4 bodies are
-/// guarded by <c>ValidatorColumnCapTests</c>.
+/// outside both is not seen, and neither is whether a reason is true. <c>timezone_timeline</c> is left out: an upload
+/// and a connector write only the id of a known time zone there, and every known id fits. The V4 bodies are guarded by
+/// <c>ValidatorColumnCapTests</c>.
 /// </remarks>
 [Trait("Category", "Unit")]
 [Trait("Category", "Guard")]
@@ -23,10 +22,16 @@ public class UploadedTextLengthGuardTests
     [
         typeof(DeviceStatusExtrasEntity), typeof(DeviceEntity), typeof(FoodEntity), typeof(TreatmentFoodEntity),
         typeof(SettingsEntity), typeof(ConnectorFoodEntryEntity), typeof(SystemEventEntity), typeof(SleepSessionEntity),
+        typeof(AidConfigurationEntity), typeof(PatientDeviceEntity), typeof(DeviceClockObservationEntity),
     ];
 
-    /// <summary>Refused with the whole upload today, second pull request. That one empties this list.</summary>
-    private static readonly string[] RefusedWithTheWholeUpload =
+    /// <summary>
+    /// Identities and texts something reads whole, which are never cut. A legacy upload with a longer one is refused
+    /// alone: <c>UnstorableText</c> in the API leaves the record out before the write, and a treatment's write tells
+    /// which record the store refused. A v3 array of settings is refused whole. A V4 body is capped by its validator. A
+    /// record a connector builds is refused alone by <c>ConnectorPublisherBase</c>.
+    /// </summary>
+    private static readonly string[] RefusedAlone =
     [
         .. Column("legacy_id",
             "sensor_glucose", "meter_glucose", "calibrations", "boluses", "carb_intakes", "bolus_calculations",
@@ -50,20 +55,34 @@ public class UploadedTextLengthGuardTests
             "target_range_schedules"),
         "therapy_settings.timezone", "therapy_settings.units", "therapy_settings.start_date",
         "profile_activations.base_profile_name",
-        "foods.external_id",
+        "foods.external_id", "foods.external_source",
         "connector_food_entries.external_entry_id", "connector_food_entries.external_food_id",
         "system_events.original_id",
         "settings.key", "settings.created_at",
+        "patient_devices.serial_number",
     ];
 
     private const string ParsedValue = "the name of a value the upload is parsed to";
+
+    private const string Hash = "24 hex characters the save works out of the legacy id";
     private const string ObjectId = "only a 24-character ObjectId is stored in it";
     private const string ConnectorConstant = "a constant of the connector";
+    private const string ConfigurationText = "AapsConfigurationReader cuts it";
     private const string SleepLabel = "written by a health import or a V4 body, not by a legacy upload";
 
     /// <summary>Columns no text of an upload reaches at a length of its sender's choice, each with the reason.</summary>
     private static readonly Dictionary<string, string> NotTooLong = new()
     {
+        ["boluses.legacy_id_hash"] = Hash,
+        ["temp_basals.legacy_id_hash"] = Hash,
+        ["carb_intakes.legacy_id_hash"] = Hash,
+        ["bg_checks.legacy_id_hash"] = Hash,
+        ["notes.legacy_id_hash"] = Hash,
+        ["device_events.legacy_id_hash"] = Hash,
+        ["bolus_calculations.legacy_id_hash"] = Hash,
+        ["profile_activations.legacy_id_hash"] = Hash,
+        ["state_spans.legacy_id_hash"] = Hash,
+        ["carb_intakes.split_carbs_hash"] = Hash,
         ["devices.type"] = "DeviceService resolves a longer type to no device",
         ["devices.serial"] = "DeviceService resolves a longer serial to no device",
         ["devices.category"] = ParsedValue,
@@ -99,12 +118,22 @@ public class UploadedTextLengthGuardTests
         ["foods.original_id"] = ObjectId,
         ["settings.original_id"] = ObjectId,
         ["body_weights.created_at"] = "a time a connector formats, or a V4 body",
-        ["foods.external_source"] = ConnectorConstant,
         ["connector_food_entries.connector_source"] = ConnectorConstant,
         ["system_events.event_type"] = ParsedValue,
         ["system_events.category"] = ParsedValue,
         ["system_events.code"] = "a code of the connector's service, or a V4 body",
         ["system_events.source"] = ConnectorConstant,
+        ["aid_configurations.app"] = ConfigurationText,
+        ["aid_configurations.version"] = ConfigurationText,
+        ["aid_configurations.aps_plugin"] = ConfigurationText,
+        ["aid_configurations.sensitivity_plugin"] = ConfigurationText,
+        ["aid_configurations.insulin_plugin"] = ConfigurationText,
+        ["aid_configurations.smoothing_plugin"] = ConfigurationText,
+        ["aid_configurations.pump"] = ConfigurationText,
+        ["patient_devices.device_category"] = ParsedValue,
+        ["patient_devices.aid_algorithm"] = ParsedValue,
+        ["patient_devices.catalog_id"] = "written by a V4 body, not by a connector",
+        ["device_clock_observations.connector"] = ConnectorConstant,
         ["sleep_sessions.timezone"] = SleepLabel,
         ["sleep_sessions.source_device"] = SleepLabel,
         ["sleep_sessions.source_app"] = SleepLabel,
@@ -131,20 +160,20 @@ public class UploadedTextLengthGuardTests
     [Fact]
     public void EveryLimitedTextColumnAnUploadWritesIsCutOrListedWithAReason()
     {
-        UncutColumns().Except(RefusedWithTheWholeUpload).Except(NotTooLong.Keys).Should().BeEmpty(
+        UncutColumns().Except(RefusedAlone).Except(NotTooLong.Keys).Should().BeEmpty(
             "a longer text in one of these refuses every record of its upload: cut it with [FitToColumn] when it is only read, or check it before the write");
     }
 
     [Fact]
     public void EveryListedColumnIsStillAnUncutColumnOfAnUploadTable()
     {
-        RefusedWithTheWholeUpload.Concat(NotTooLong.Keys).Except(UncutColumns()).Should().BeEmpty(
+        RefusedAlone.Concat(NotTooLong.Keys).Except(UncutColumns()).Should().BeEmpty(
             "a column that is cut now, or is gone, leaves the list");
     }
 
     [Fact]
     public void NoColumnIsInBothLists()
     {
-        RefusedWithTheWholeUpload.Intersect(NotTooLong.Keys).Should().BeEmpty();
+        RefusedAlone.Intersect(NotTooLong.Keys).Should().BeEmpty();
     }
 }

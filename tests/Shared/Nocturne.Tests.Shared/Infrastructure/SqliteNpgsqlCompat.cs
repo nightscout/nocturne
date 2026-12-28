@@ -1,22 +1,27 @@
 using System.Data.Common;
 using System.Reflection;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Query;
 using Microsoft.EntityFrameworkCore.Query.SqlExpressions;
 using Microsoft.EntityFrameworkCore.Sqlite.Query.Internal;
+using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 using Nocturne.Infrastructure.Data;
 
 namespace Nocturne.Tests.Shared.Infrastructure;
 
 /// <summary>
 /// What a SQLite test database needs to run the queries PostgreSQL runs: the <c>"C"</c> collation
-/// (the byte order), <c>array_position</c> over the JSON array a parameter array is bound as, and
+/// (the byte order), <c>array_position</c> over the JSON array a parameter array is bound as, the functions a legacy id is hashed with, and
 /// translators for the Npgsql JSON functions, <see cref="Array.IndexOf{T}(T[], T)"/> and
-/// <see cref="double.IsNaN(double)"/>. Every
+/// <see cref="double.IsNaN(double)"/>, and each <see cref="DateTimeOffset"/> kept as its UTC instant, as
+/// <c>timestamptz</c> keeps it: SQLite's provider compares and aggregates no <see cref="DateTimeOffset"/>. A
 /// SQLite harness applies it through <see cref="Apply"/>, and defines it on a connection it opened
 /// itself through <see cref="Define"/>.
 /// </summary>
@@ -33,12 +38,16 @@ public static class SqliteNpgsqlCompat
     public static DbContextOptionsBuilder<NocturneDbContext> Apply(DbContextOptionsBuilder<NocturneDbContext> options) =>
         options
             .AddInterceptors(Interceptor)
-            .ReplaceService<IMethodCallTranslatorProvider, TranslatingProvider>();
+            .ReplaceService<IMethodCallTranslatorProvider, TranslatingProvider>()
+            .ReplaceService<IModelCustomizer, InstantCustomizer>();
 
     public static void Define(SqliteConnection connection)
     {
         connection.CreateCollation("C", string.CompareOrdinal);
         connection.CreateFunction<string?, string?, int?>(ArrayPositionFunction, ArrayPosition, isDeterministic: true);
+        connection.CreateFunction<string, string, byte[]>("convert_to", (text, _) => Encoding.UTF8.GetBytes(text), isDeterministic: true);
+        connection.CreateFunction<byte[], byte[]>("sha256", SHA256.HashData, isDeterministic: true);
+        connection.CreateFunction<byte[], string, string>("encode", (bytes, _) => Convert.ToHexStringLower(bytes), isDeterministic: true);
     }
 
     /// <summary>
@@ -78,6 +87,21 @@ public static class SqliteNpgsqlCompat
         {
             if (connection is SqliteConnection sqlite)
                 Define(sqlite);
+        }
+    }
+
+    private sealed class InstantCustomizer(ModelCustomizerDependencies dependencies)
+        : RelationalModelCustomizer(dependencies)
+    {
+        private static readonly ValueConverter<DateTimeOffset, DateTime> Instant = new(
+            at => at.UtcDateTime, at => new DateTimeOffset(DateTime.SpecifyKind(at, DateTimeKind.Utc)));
+
+        public override void Customize(ModelBuilder modelBuilder, DbContext context)
+        {
+            base.Customize(modelBuilder, context);
+            foreach (var property in modelBuilder.Model.GetEntityTypes().SelectMany(entity => entity.GetProperties())
+                .Where(p => (Nullable.GetUnderlyingType(p.ClrType) ?? p.ClrType) == typeof(DateTimeOffset)))
+                property.SetValueConverter(Instant);
         }
     }
 

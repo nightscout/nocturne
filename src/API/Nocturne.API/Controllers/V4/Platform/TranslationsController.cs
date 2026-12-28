@@ -126,10 +126,6 @@ public partial class TranslationsController(
         {
             return StatusCode(201, await submit());
         }
-        catch (ContributionRejectedException ex)
-        {
-            return this.BadRequestProblem(ex.Message);
-        }
         // A caller that went away is not an upstream failure, and answering it is pointless. The
         // guard is on the token rather than the exception type because an HttpClient timeout also
         // surfaces as OperationCanceledException, and that one is a gateway failure.
@@ -186,14 +182,7 @@ public partial class TranslationsController(
         if (entriesError is not null)
             return entriesError;
 
-        try
-        {
-            return Ok(await draftService.UpsertDraftsAsync(request.Locale, request.Entries, ct));
-        }
-        catch (TranslationDraftLimitExceededException ex)
-        {
-            return this.BadRequestProblem(ex.Message);
-        }
+        return Ok(await draftService.UpsertDraftsAsync(request.Locale, request.Entries, ct));
     }
 
     [HttpDelete("drafts")]
@@ -234,10 +223,6 @@ public partial class TranslationsController(
         {
             var result = await draftService.SubmitDraftsAsync(request.Locale, request.Contributor, request.Note, ct);
             return StatusCode(201, result);
-        }
-        catch (ContributionRejectedException ex)
-        {
-            return this.BadRequestProblem(ex.Message);
         }
         // Same policy as the contribution ingresses above, for the same reasons.
         catch (OperationCanceledException) when (ct.IsCancellationRequested)

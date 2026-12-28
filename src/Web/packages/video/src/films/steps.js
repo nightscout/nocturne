@@ -1,11 +1,19 @@
 /** Figures quoted here come from src/fixtures/steps.json; re-capturing means re-reading them. */
 export default {
-  intro: { title: "Step Count", line: "Your steps through each day, with your glucose on the same line." },
+  intro: {
+    title: "Step Count",
+    line: "Your steps through each day, with your glucose on the same line.",
+  },
   scenes: [
     {
       selector: 'div[data-slot="card"]:has(dl)',
       heading: "Your steps in numbers",
-      beats: [{ element: "dl > div:nth-child(2)", note: "You took 122,918 steps in these 14 days: 8,780 on an average day." }],
+      beats: [
+        {
+          element: "dl > div:nth-child(2)",
+          note: "You took 122,918 steps in these 14 days: 8,780 on an average day.",
+        },
+      ],
     },
     {
       card: "Step count actogram",

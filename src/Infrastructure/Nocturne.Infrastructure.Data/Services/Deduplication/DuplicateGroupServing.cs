@@ -18,8 +18,11 @@ public sealed record ServedRecord<TModel>(TModel Record, Guid RecordId, Guid Id,
     public bool ServedAsAnother => Id != RecordId;
 }
 
-/// <summary>A duplicate group with two or more live <paramref name="Members"/> and its live <paramref name="Primary"/>, one of them.</summary>
-public sealed record LiveDuplicateGroup<TEntity>(TEntity Primary, IReadOnlyList<TEntity> Members);
+/// <summary>
+/// A duplicate group with two or more live <paramref name="Members"/>, its live <paramref name="Primary"/> and the
+/// <paramref name="Identity"/> it is served under, both among them.
+/// </summary>
+public sealed record LiveDuplicateGroup<TEntity>(TEntity Primary, TEntity Identity, IReadOnlyList<TEntity> Members);
 
 /// <summary>
 /// What v1 and v3 served before a delete took records of a duplicate group, or a record linked with no other.
@@ -30,6 +33,9 @@ public sealed record LiveDuplicateGroup<TEntity>(TEntity Primary, IReadOnlyList<
 /// <param name="Left">Its records that are live after the delete; none when it is no longer served.</param>
 public sealed record ServedBeforeDelete<TEntity>(
     TEntity Shown, TEntity Identity, IReadOnlyList<TEntity> Members, IReadOnlyList<TEntity> Left);
+
+/// <summary>A duplicate group by row: its live primary, the live member it is served under the id of, and its live members.</summary>
+internal sealed record GroupRows(Guid Primary, Guid Identity, IReadOnlyList<Guid> Members);
 
 /// <summary>When a member of a duplicate group was stored, and whether it is live and may be served.</summary>
 internal readonly record struct GroupArrival(DateTime Arrived, bool Live);
@@ -54,7 +60,7 @@ public sealed record ShownPage(
 /// A group's primary can move to a copy that arrived later (a device's own record taking it from a
 /// relay's copy, <see cref="DuplicateMatching.RankOf(Nocturne.Core.Models.RecordType, Nocturne.Core.Models.MatchCriteria?, string?)"/>),
 /// and a client that already holds the group under one id must go on being sent that id, or it would
-/// count the record twice. A by-id read, update or delete that names that id reaches the primary
+/// count the record twice. A by-id read, edit or delete that names that id reaches the primary
 /// (<see cref="ServedPrimaryIdsAsync{TEntity}"/>). A state span group is shown through a member the
 /// reading table serves (<see cref="ReadShownOnceAsync{TResult}"/>), which need not be its primary.
 /// </summary>
@@ -84,11 +90,16 @@ public static class DuplicateGroupServing
         where TEntity : class, ILegacyIdentified, IDuplicateFlagged, IWriterStamped
         where TModel : class, IV4Record
     {
-        ServedRecord<TModel>?[] result = [.. records.Select(r => new ServedRecord<TModel>(r, r.Id, r.Id, r.LegacyId))];
-        if (records.Count == 0 || TableOf<TEntity>() is not { } table)
-            return result;
+        return Serve(records, await LiveGroupsAsync<TEntity>(ctx, [.. records.Select(r => r.Id).Distinct()], ct), toModel, fresh);
+    }
 
-        var groups = await LiveGroupsAsync(ctx, table, [.. records.Select(r => r.Id).Distinct()], ct);
+    /// <summary><see cref="ServeAsync{TEntity, TModel}"/> of records whose <paramref name="groups"/> are read.</summary>
+    public static IReadOnlyList<ServedRecord<TModel>?> Serve<TEntity, TModel>(
+        IReadOnlyList<TModel> records, IReadOnlyDictionary<Guid, LiveGroup<TEntity>> groups, Func<TEntity, TModel> toModel, bool fresh = false)
+        where TEntity : class, ILegacyIdentified, IDuplicateFlagged, IWriterStamped
+        where TModel : class, IV4Record
+    {
+        ServedRecord<TModel>?[] result = [.. records.Select(r => new ServedRecord<TModel>(r, r.Id, r.Id, r.LegacyId))];
         Dictionary<Guid, TModel> given = fresh ? [] : records.DistinctBy(r => r.Id).ToDictionary(r => r.Id);
         var served = new HashSet<Guid>();
         for (var i = 0; i < records.Count; i++)
@@ -345,16 +356,13 @@ public static class DuplicateGroupServing
 
     /// <summary>
     /// For each of <paramref name="recordIds"/> that is the identity of a live duplicate group whose primary
-    /// is another row, that primary: the row a by-id read, update or delete naming the identity reaches.
+    /// is another row, that primary: the row a by-id read, edit or delete naming the identity reaches.
     /// </summary>
     public static async Task<IReadOnlyDictionary<Guid, Guid>> ServedPrimaryIdsAsync<TEntity>(
         NocturneDbContext ctx, IReadOnlyCollection<Guid> recordIds, CancellationToken ct)
         where TEntity : class, ILegacyIdentified, IDuplicateFlagged, IWriterStamped
     {
-        if (recordIds.Count == 0 || TableOf<TEntity>() is not { } table)
-            return new Dictionary<Guid, Guid>();
-
-        var groups = await LiveGroupsAsync(ctx, table, [.. recordIds.Distinct()], ct);
+        var groups = await LiveGroupsAsync<TEntity>(ctx, [.. recordIds.Distinct()], ct);
         return recordIds
             .Distinct()
             .Where(id => groups.TryGetValue(id, out var group) && group.Identity.Id == id && group.Primary.Id != id)
@@ -383,7 +391,7 @@ public static class DuplicateGroupServing
         [
             .. groups.Values.Distinct()
                 .Where(g => g.Primary is not null)
-                .Select(g => new LiveDuplicateGroup<TEntity>(g.Primary!, g.Members)),
+                .Select(g => new LiveDuplicateGroup<TEntity>(g.Primary!, g.Identity, g.Members)),
         ];
     }
 
@@ -457,6 +465,26 @@ public static class DuplicateGroupServing
         return served;
     }
 
+    /// <inheritdoc cref="DuplicateGroupPrimaries.AnyMisflaggedAsync"/>
+    public static Task<bool> AnyMisflaggedAsync(
+        NocturneDbContext ctx, IReadOnlyCollection<RecordType> recordTypes, Guid[] hidden, Guid[] shown, CancellationToken ct) =>
+        DuplicateGroupPrimaries.AnyMisflaggedAsync(ctx, recordTypes, hidden, shown, ct);
+
+    /// <summary>The type records of <typeparamref name="TEntity"/> are linked as, or null when they never are.</summary>
+    public static RecordType? LinkedAs<TEntity>() => DuplicateGroupPrimaries.RecordTypeOf<TEntity>();
+
+    /// <summary><paramref name="recordIds"/> and every record linked with one of them, live or deleted.</summary>
+    public static async Task<IReadOnlyCollection<Guid>> WithLinkedAsync<TEntity>(
+        NocturneDbContext ctx, IReadOnlyCollection<Guid> recordIds, CancellationToken ct)
+        where TEntity : class, ILegacyIdentified, IDuplicateFlagged, IWriterStamped
+    {
+        if (recordIds.Count == 0 || TableOf<TEntity>() is not { } table)
+            return recordIds;
+
+        var links = await DuplicateGroupPrimaries.GroupLinksAsync(ctx, table.RecordType, [.. recordIds.Distinct()], ct);
+        return [.. recordIds.Union(links.Select(l => l.RecordId))];
+    }
+
     /// <summary>
     /// The legacy id of a live copy <paramref name="source"/> stored in the duplicate group of
     /// <paramref name="recordId"/>, other than the record itself, or null when the group holds none.
@@ -501,7 +529,8 @@ public static class DuplicateGroupServing
             ? V4RecordTables.Of(recordType) as DeduplicatedTable<TEntity>
             : null;
 
-    private sealed record LiveGroup<TEntity>(TEntity Primary, TEntity Identity, IReadOnlyList<TEntity> Copies);
+    /// <summary>A duplicate group as it is served: its live primary, the member whose id it is served under, and the other live members.</summary>
+    public sealed record LiveGroup<TEntity>(TEntity Primary, TEntity Identity, IReadOnlyList<TEntity> Copies);
 
     private sealed record LiveMembers<TEntity>(IReadOnlyList<TEntity> Members, TEntity Identity, TEntity? Primary);
 
@@ -509,11 +538,14 @@ public static class DuplicateGroupServing
     /// The live duplicate group of each of <paramref name="ids"/> that is the primary or the identity of
     /// one with another live member and a live primary, keyed by that id.
     /// </summary>
-    private static async Task<Dictionary<Guid, LiveGroup<TEntity>>> LiveGroupsAsync<TEntity>(
-        NocturneDbContext ctx, DeduplicatedTable<TEntity> table, Guid[] ids, CancellationToken ct)
+    public static async Task<Dictionary<Guid, LiveGroup<TEntity>>> LiveGroupsAsync<TEntity>(
+        NocturneDbContext ctx, Guid[] ids, CancellationToken ct)
         where TEntity : class, ILegacyIdentified, IDuplicateFlagged, IWriterStamped
     {
         var byId = new Dictionary<Guid, LiveGroup<TEntity>>();
+        if (ids.Length == 0 || TableOf<TEntity>() is not { } table)
+            return byId;
+
         foreach (var group in (await LiveMembersAsync(ctx, table, ids, ct)).Values.Distinct())
         {
             if (group.Primary is not { } primary)

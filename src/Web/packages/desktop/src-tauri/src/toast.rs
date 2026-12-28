@@ -15,7 +15,7 @@
 //! so a fresh token is resolved when the button is clicked.
 
 use crate::client_devices::DeviceActionIntent;
-use crate::glucose_poll::MGDL_PER_MMOL;
+use crate::glucose_poll::{past_range_text, MGDL_PER_MMOL};
 use crate::signalr::InAppNotification;
 use tauri_winrt_notification::{Duration, Scenario, Toast};
 
@@ -235,9 +235,11 @@ fn body_line(intent: &DeviceActionIntent) -> String {
         other if !other.is_empty() => other,
         _ => "Alert",
     };
-    match intent.glucose_value {
-        Some(mgdl) => format!("{severity} \u{00b7} {:.1} mmol/L", mgdl / MGDL_PER_MMOL),
-        None => severity.to_string(),
+    let past_range = past_range_text(intent.outside_sensor_range.as_deref());
+    match (past_range, intent.glucose_value) {
+        (Some(word), _) => format!("{severity} \u{00b7} {word}"),
+        (None, Some(mgdl)) => format!("{severity} \u{00b7} {:.1} mmol/L", mgdl / MGDL_PER_MMOL),
+        (None, None) => severity.to_string(),
     }
 }
 
@@ -255,6 +257,7 @@ mod tests {
             acknowledged: false,
             acknowledges_for_everyone: None,
             glucose_value: glucose,
+            outside_sensor_range: None,
             trend: None,
         }
     }
@@ -264,6 +267,13 @@ mod tests {
         let b = body_line(&intent("critical", Some(54.0)));
         assert!(b.starts_with("Critical"));
         assert!(b.contains("3.0 mmol/L"));
+    }
+
+    #[test]
+    fn body_says_the_word_for_a_reading_past_the_sensors_range() {
+        let mut i = intent("critical", Some(401.0));
+        i.outside_sensor_range = Some("Above".into());
+        assert_eq!(body_line(&i), "Critical \u{00b7} HIGH");
     }
 
     #[test]

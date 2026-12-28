@@ -4,7 +4,7 @@
   import { timeDay } from "d3-time";
   import { EmptyState } from "#lib/components/shared/index.js";
   import { distinct } from "#lib/utils/collections.js";
-  import { goto } from "$app/navigation";
+  import { goto, refreshAll } from "$app/navigation";
   import { resolve } from "$app/paths";
   import { page } from "$app/state";
   import type { Bolus, CarbIntake } from "#lib/api/index.js";
@@ -28,8 +28,10 @@
   import X from "@lucide/svelte/icons/x";
   import { getChartData } from "#lib/api/chart-data.remote.js";
   import { getDayInReviewData } from "./data.remote";
+  import { saveEntry } from "../treatments/save-entry.svelte";
   import { formatGmi } from "#lib/utils/a1c-formatting.js";
   import { formatLongDate, time } from "#lib/utils/formatting.js";
+  import SensorRangeNote from "#lib/components/reports/SensorRangeNote.svelte";
   import { glucoseFigure, glucoseSpan, percentText } from "./day-figures.js";
   import {
     getRowTypeStyle,
@@ -44,17 +46,20 @@
   import TreatmentEditDialog from "#lib/components/treatments/TreatmentEditDialog.svelte";
   import { GlucoseChartCard } from "#lib/components/dashboard/glucose-chart/index.js";
   import { documentAnswers } from "#lib/reports/document-answers.svelte.js";
+  import { setRecordZone } from "#lib/hooks/record-zone.svelte.js";
+  import TimeZoneLine from "#lib/components/shared/TimeZoneLine.svelte";
   import { contextResource } from "#lib/hooks/resource-context.svelte.js";
   import { apsSnapshotToPrediction } from "#lib/utils/aps-snapshot-to-prediction.js";
   import {
     dayPart,
     endOfDay,
     isDayString,
+    isTimeZone,
     startOfDay,
     timeOnDay,
     toDayString,
   } from "#lib/utils/date-range.js";
-  import { reportInstants, reportToday } from "#lib/reports/report-day.js";
+  import { reportInstants, reportTimeZone, reportToday } from "#lib/reports/report-day.js";
   import { setReportPrintMeta } from "#lib/components/reports/print/report-print.svelte.js";
 
   const today = reportToday();
@@ -178,6 +183,25 @@
   let editDialogRecord = $state<EntryRecord | null>(null);
   let editCorrelatedRecords = $state<EntryRecord[]>([]);
 
+  function linkedNotes(correlationId: string | undefined): EntryRecord[] {
+    if (!correlationId) return [];
+    return (dayData?.notes ?? [])
+      .filter((note) => note.correlationId === correlationId)
+      .map((note) => ({ kind: "note", data: note }));
+  }
+
+  let editSaving = $state(false);
+
+  async function handleEditSave(record: EntryRecord) {
+    editSaving = true;
+    const saved = await saveEntry(record);
+    editSaving = false;
+    if (!saved) return;
+    editDialogOpen = false;
+    // The chart holds a day of the past and does not follow writes, so it is read again too.
+    await refreshAll().catch((err) => console.error("Failed to refresh the day:", err));
+  }
+
   function openBolusDialog(bolus: Bolus) {
     const record: EntryRecord = { kind: "bolus", data: bolus };
     const correlated: EntryRecord[] = [];
@@ -188,7 +212,7 @@
       if (linkedCarb) correlated.push({ kind: "carbs", data: linkedCarb });
     }
     editDialogRecord = record;
-    editCorrelatedRecords = correlated;
+    editCorrelatedRecords = [...correlated, ...linkedNotes(bolus.correlationId)];
     editDialogOpen = true;
   }
 
@@ -204,7 +228,7 @@
         );
         if (linkedBolus) correlated.push({ kind: "bolus", data: linkedBolus });
       }
-      editCorrelatedRecords = correlated;
+      editCorrelatedRecords = [...correlated, ...linkedNotes(row.correlationId)];
       editDialogOpen = true;
     }
   }
@@ -236,7 +260,11 @@
   // Primitives, so a refetch of the same day leaves a scrubbed position alone.
   const timeParam = $derived(page.url.searchParams.get("time"));
   const loadedDay = $derived(dayData?.date === dateParam ? dayData.date : null);
-  const loadedZone = $derived(dayData?.timeZone);
+  // The browser can lack a zone that the server knows.
+  const loadedZone = $derived(
+    dayData && !isTimeZone(dayData.timeZone) ? reportTimeZone() : dayData?.timeZone
+  );
+  setRecordZone(() => loadedZone);
 
   // The day's boundaries in the zone its data was loaded in; `currentDate` stays the viewer's
   // midnight, which only names the day.
@@ -304,6 +332,8 @@
 {#if dayDataResource.current}
   <div class="@container space-y-6">
     <ExcludedTimeNotice periods={[reportInstants({ from: dateParam, to: dateParam })]} />
+
+    <TimeZoneLine />
 
     <div
       class="flex flex-col gap-3 print:hidden @2xl:flex-row @2xl:flex-wrap @2xl:items-center @2xl:justify-between"
@@ -393,6 +423,8 @@
             </div>
           </div>
 
+          <SensorRangeNote share={analysis?.timeInRange?.outsideSensorRange} />
+
           <ReliabilityBadge
             reliability={analysis?.reliability}
             timeZoneUnavailableReason={analysis?.timeZoneUnavailableReason}
@@ -415,6 +447,7 @@
               totalInsulin={delivery?.totalInsulin ?? 0}
               carbIntakes={dayData?.carbIntakes ?? []}
               onBolusClick={openBolusDialog}
+              timeZone={loadedZone}
             />
           {/key}
           <BasalScheduleNote hours={delivery?.basalScheduleMissingHours} />
@@ -461,7 +494,7 @@
           onTimeChange={handleScrubberTimeChange}
           stepMinutes={5}
         />
-        <ApsStateCard snapshot={selectedSnapshot} />
+        <ApsStateCard snapshot={selectedSnapshot} timeZone={loadedZone} />
       </div>
     {/if}
 
@@ -527,7 +560,7 @@
                   {@const style = getRowTypeStyle(row.rowType)}
                   <Table.Row class="cursor-pointer" onclick={() => handleTreatmentClick(row)}>
                     <Table.Cell class="font-medium">
-                      {row.mills ? time(row.mills) : "—"}
+                      {row.mills ? time(row.mills, { timeZone: loadedZone }) : "—"}
                     </Table.Cell>
                     <Table.Cell>
                       <Badge variant={style.badge}>
@@ -591,8 +624,7 @@
     onClose={() => {
       editDialogOpen = false;
     }}
-    onSave={() => {
-      editDialogOpen = false;
-    }}
+    isLoading={editSaving}
+    onSave={handleEditSave}
   />
 {/if}

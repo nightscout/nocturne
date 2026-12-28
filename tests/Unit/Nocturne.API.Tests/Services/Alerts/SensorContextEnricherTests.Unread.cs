@@ -185,6 +185,10 @@ public partial class SensorContextEnricherTests
         enriched.ActiveOverrideUnknown.Should().BeTrue();
     }
 
+    /// <summary>Its leaf reads the tenant's time zone, so the enricher reads it before Do Not Disturb does.</summary>
+    private static AlertRuleSnapshot RuleOnTheTimeOfDay() => MakeRule(
+        AlertConditionType.TimeOfDay, """{"schema_version":2,"from":"22:00","to":"06:00","timezone":null}""");
+
     /// <summary>
     /// The clock reads 12:00 UTC. The schedule is in effect in UTC in the first case and not in the second,
     /// and either is a guess. Delivery is gated by the guess as it always was.
@@ -200,7 +204,7 @@ public partial class SensorContextEnricherTests
         _therapySettingsResolver.Setup(s => s.GetTimezoneAsync(It.IsAny<string?>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(StoreDown);
 
-        var zoned = MakeRule(AlertConditionType.GlucoseBucket, """{"schema_version":2,"buckets":["low"]}""");
+        var zoned = RuleOnTheTimeOfDay();
         foreach (var (isActive, leafReadsZone) in new[] { ("true", false), ("false", false), ("true", true) })
         {
             var rule = MakeRule(AlertConditionType.DoNotDisturb, $$"""{"schema_version":2,"is_active":{{isActive}}}""");
@@ -219,9 +223,9 @@ public partial class SensorContextEnricherTests
     {
         _therapySettingsResolver.Setup(s => s.GetTimezoneAsync(It.IsAny<string?>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(StoreDown);
-        var bucket = MakeRule(AlertConditionType.GlucoseBucket, """{"schema_version":2,"buckets":["low"]}""");
+        var zoned = RuleOnTheTimeOfDay();
 
-        (await EnrichedAsync(bucket)).ActiveDoNotDisturbUnknown.Should().BeFalse();
+        (await EnrichedAsync(zoned)).ActiveDoNotDisturbUnknown.Should().BeFalse();
     }
 
     [Fact]
@@ -233,9 +237,9 @@ public partial class SensorContextEnricherTests
             .ThrowsAsync(StoreDown);
         _dndWindows.Setup(r => r.GetUnexpiredSnapshotsAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([new DndWindowSnapshot(DndScope.All, started, null, null, started)]);
-        var bucket = MakeRule(AlertConditionType.GlucoseBucket, """{"schema_version":2,"buckets":["low"]}""");
+        var zoned = RuleOnTheTimeOfDay();
 
-        var enriched = await EnrichedAsync(bucket);
+        var enriched = await EnrichedAsync(zoned);
 
         enriched.ActiveDoNotDisturb!.StartedAt.Should().Be(started);
         enriched.ActiveDoNotDisturbUnknown.Should().BeFalse();

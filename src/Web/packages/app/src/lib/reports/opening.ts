@@ -1,8 +1,12 @@
+import type { DocumentPulse } from "#lib/utils/served-with-document.js";
+
 /** The answers a document brings behind the page, each null where its read failed. */
 export interface PageOpening {
   servedAt: number;
   /** By {@link openingKey}. */
   answers: Record<string, Promise<unknown>>;
+  /** Beats until every answer is read. */
+  pulse: DocumentPulse;
 }
 
 /**

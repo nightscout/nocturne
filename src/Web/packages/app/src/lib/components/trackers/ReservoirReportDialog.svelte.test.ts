@@ -6,6 +6,7 @@ const { create, toastError } = vi.hoisted(() => ({ create: vi.fn(), toastError: 
 vi.mock("svelte-sonner", () => ({ toast: { success: vi.fn(), error: toastError } }));
 vi.mock("#lib/api/generated/reservoirReports.generated.remote.js", () => ({ create }));
 
+import { overlayFocused } from "#lib/test-utils/overlay-focus.js";
 import ReservoirReportDialog from "./ReservoirReportDialog.svelte";
 
 it("repeats a report under its id after a lost answer, and gives the next report its own", async () => {
@@ -13,6 +14,7 @@ it("repeats a report under its id after a lost answer, and gives the next report
   const { rerender } = await render(ReservoirReportDialog, { open: true });
   const record = page.getByRole("button", { name: "Record", exact: true });
   const report = async () => {
+    await overlayFocused();
     await page.getByLabelText("Units").fill("85");
     await record.click();
   };

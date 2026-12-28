@@ -94,6 +94,9 @@ pub struct DeviceActionIntent {
     pub acknowledges_for_everyone: Option<bool>,
     #[serde(default)]
     pub glucose_value: Option<f64>,
+    /// The side of the sensor's range glucose was past, so `glucose_value` is a stand-in.
+    #[serde(default)]
+    pub outside_sensor_range: Option<String>,
     #[serde(default)]
     pub trend: Option<String>,
 }
@@ -273,10 +276,11 @@ mod tests {
         let json = r#"{
             "intent":"opened","excursionId":"22222222-2222-2222-2222-222222222222",
             "ruleName":"High","severity":"warning","acknowledged":false,
-            "glucoseValue":250.0,"trend":"SingleUp"
+            "glucoseValue":250.0,"trend":"SingleUp","outsideSensorRange":"Above"
         }"#;
         let i: DeviceActionIntent = serde_json::from_str(json).unwrap();
         assert_eq!(i.glucose_value, Some(250.0));
+        assert_eq!(i.outside_sensor_range.as_deref(), Some("Above"));
         assert_eq!(i.trend.as_deref(), Some("SingleUp"));
         assert!(i.is_active());
     }
@@ -292,6 +296,7 @@ mod tests {
             acknowledged: true,
             acknowledges_for_everyone: None,
             glucose_value: None,
+            outside_sensor_range: None,
             trend: None,
         };
         assert!(!acked.is_active());

@@ -213,16 +213,17 @@ public class GlookoCredentialVerifierTests
     }
 
     [Theory]
-    [InlineData(HttpStatusCode.Unauthorized)]
-    [InlineData(HttpStatusCode.Forbidden)]
-    public async Task VerifyAsync_GlookoRefusesTheSignIn_IsRefusedCredentials(HttpStatusCode refusal)
+    [InlineData(HttpStatusCode.Unauthorized, ConnectorSyncReason.SignInCredentialsRefused)]
+    [InlineData(HttpStatusCode.Forbidden, ConnectorSyncReason.SignInUnavailable)]
+    public async Task VerifyAsync_GlookoRefusesTheSignIn_NamesTheCredentialsOnlyFor401(
+        HttpStatusCode refusal, ConnectorSyncReason expected)
     {
         var verifier = BuildVerifier(new ScriptedHandler(_ => new HttpResponseMessage(refusal)));
 
         var result = await verifier.VerifyAsync(BuildConfigurationJson(), BuildSecrets(), [], CancellationToken.None);
 
         result.Success.Should().BeFalse();
-        result.Reason.Should().Be(ConnectorSyncReason.SignInCredentialsRefused);
+        result.Reason.Should().Be(expected);
     }
 
     [Fact]

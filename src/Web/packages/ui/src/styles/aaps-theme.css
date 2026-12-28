@@ -5,33 +5,33 @@
 /* Light mode */
 :root.aaps-theme {
   /* shadcn/ui Base Colors - AAPS Material 3 Style */
-  --background: oklch(0.99 0.002 250);     /* #FFFBFC - AAPS light background */
-  --foreground: oklch(0.18 0.02 280);      /* #1D1B1E - AAPS onBackground */
+  --background: oklch(0.99 0.002 250); /* #FFFBFC - AAPS light background */
+  --foreground: oklch(0.18 0.02 280); /* #1D1B1E - AAPS onBackground */
   --card: oklch(1 0 0);
   --card-foreground: oklch(0.18 0.02 280);
   --popover: oklch(1 0 0);
   --popover-foreground: oklch(0.18 0.02 280);
-  --primary: oklch(0.45 0.12 240);         /* #006493 - AAPS primary blue */
+  --primary: oklch(0.45 0.12 240); /* #006493 - AAPS primary blue */
   --primary-foreground: oklch(1 0 0);
-  --secondary: oklch(0.45 0.10 175);       /* #006A5F - AAPS teal secondary */
+  --secondary: oklch(0.45 0.1 175); /* #006A5F - AAPS teal secondary */
   --secondary-foreground: oklch(1 0 0);
   --muted: oklch(0.95 0.008 240);
   --muted-foreground: oklch(0.5 0.02 240);
   --accent: oklch(0.95 0.008 240);
   --accent-foreground: oklch(0.18 0.02 280);
-  --destructive: oklch(0.5 0.2 25);        /* #B3261E - AAPS Material error */
+  --destructive: oklch(0.5 0.2 25); /* #B3261E - AAPS Material error */
   --destructive-foreground: oklch(1 0 0);
   --border: oklch(0.9 0.005 240);
   --input: oklch(0.9 0.005 240);
   --ring: oklch(0.45 0.12 240);
 
   /* Glucose Levels - AAPS traffic light: green/yellow/red */
-  --glucose-in-range: oklch(0.75 0.3 142);   /* #00FF00 - AAPS bright green */
+  --glucose-in-range: oklch(0.75 0.3 142); /* #00FF00 - AAPS bright green */
   --glucose-tight-range: oklch(0.68 0.2 150); /* #6BD16B - tempTargetConfirmation */
-  --glucose-low: oklch(0.8 0.2 100);         /* #FFFF00 - AAPS yellow */
-  --glucose-very-low: oklch(0.55 0.25 29);   /* #FF0000 - AAPS red */
-  --glucose-high: oklch(0.8 0.2 100);        /* #FFFF00 - AAPS yellow (high=warning) */
-  --glucose-very-high: oklch(0.55 0.25 29);  /* #FF0000 - AAPS red */
+  --glucose-low: oklch(0.8 0.2 100); /* #FFFF00 - AAPS yellow */
+  --glucose-very-low: oklch(0.55 0.25 29); /* #FF0000 - AAPS red */
+  --glucose-high: oklch(0.8 0.2 100); /* #FFFF00 - AAPS yellow (high=warning) */
+  --glucose-very-high: oklch(0.55 0.25 29); /* #FF0000 - AAPS red */
   --glucose-very-low-foreground: oklch(0.985 0.002 247.839);
   --glucose-low-foreground: oklch(0.21 0.034 264.665);
   --glucose-in-range-foreground: oklch(0.21 0.034 264.665);
@@ -40,7 +40,7 @@
 
   /* Insulin Types - AAPS blue (#3378C5) */
   --insulin: rgb(51, 120, 197);
-  --insulin-bolus: rgba(51, 120, 197, 1.0);
+  --insulin-bolus: rgba(51, 120, 197, 1);
   --insulin-basal: rgba(51, 120, 197, 0.4);
   --insulin-temp-basal: rgba(64, 187, 170, 0.4); /* AAPS accent teal */
   --insulin-manual-temp-basal: rgba(51, 120, 197, 0.9);
@@ -50,47 +50,47 @@
 
   /* Carbohydrates - warm orange */
   --carbs: oklch(0.75 0.17 60);
-  --carbs-on-board: oklch(0.70 0.15 55);
+  --carbs-on-board: oklch(0.7 0.15 55);
 
   /* OpenAPS Prediction Lines - AAPS standard */
-  --pred-iob: rgb(51, 120, 197);            /* AAPS primary blue */
-  --pred-cob: rgb(251, 140, 0);             /* #FB8C00 - standard orange */
+  --pred-iob: rgb(51, 120, 197); /* AAPS primary blue */
+  --pred-cob: rgb(251, 140, 0); /* #FB8C00 - standard orange */
   --pred-acob: rgb(251, 140, 0);
-  --pred-zt: rgb(64, 187, 170);             /* AAPS accent teal */
-  --pred-uam: rgb(201, 189, 96);            /* #c9bd60 - standard UAM */
+  --pred-zt: rgb(64, 187, 170); /* AAPS accent teal */
+  --pred-uam: rgb(201, 189, 96); /* #c9bd60 - standard UAM */
   /* Prediction bias: a prediction that ran high or low, as the Loop Analysis heatmap tints it. */
   --bias-high: #3b7fd1;
   --bias-low: #d04a3c;
 
   /* Status Colors. Chat cards and e-mail use the default theme's values
      (see @nocturne/ui/tokens); overrides here apply in-browser only. */
-  --status-warning: oklch(0.8 0.2 100);     /* Yellow */
-  --status-critical: oklch(0.55 0.25 29);   /* Red */
-  --status-normal: oklch(0.75 0.3 142);     /* Green */
-  --status-info: oklch(0.7 0.16 250);       /* Blue */
+  --status-warning: oklch(0.8 0.2 100); /* Yellow */
+  --status-critical: oklch(0.55 0.25 29); /* Red */
+  --status-normal: oklch(0.75 0.3 142); /* Green */
+  --status-info: oklch(0.7 0.16 250); /* Blue */
 
   /* IOB (Insulin on Board) */
   --iob-basal: rgba(51, 120, 197, 0.5);
-  --iob-bolus: rgba(51, 120, 197, 1.0);
+  --iob-bolus: rgba(51, 120, 197, 1);
   --iob-temporary: rgba(64, 187, 170, 0.6);
 
   /* Pump Mode States - AAPS Material palette */
-  --pump-mode-automatic: oklch(0.75 0.3 142);   /* Bright green */
-  --pump-mode-limited: oklch(0.6 0.12 240);     /* AAPS primary blue */
-  --pump-mode-manual: oklch(0.55 0.02 240);     /* Grey */
-  --pump-mode-boost: oklch(0.7 0.18 60);        /* Orange */
-  --pump-mode-ease-off: oklch(0.72 0.15 100);   /* Yellow-green */
-  --pump-mode-sleep: oklch(0.45 0.12 290);      /* Purple */
-  --pump-mode-exercise: oklch(0.6 0.14 175);    /* AAPS teal */
-  --pump-mode-suspended: oklch(0.55 0.25 29);   /* Red */
-  --pump-mode-off: oklch(0.4 0.02 240);         /* Dark grey */
-  --pump-mode-liberty: oklch(0.65 0.13 200);   /* Cyan - liberty */
+  --pump-mode-automatic: oklch(0.75 0.3 142); /* Bright green */
+  --pump-mode-limited: oklch(0.6 0.12 240); /* AAPS primary blue */
+  --pump-mode-manual: oklch(0.55 0.02 240); /* Grey */
+  --pump-mode-boost: oklch(0.7 0.18 60); /* Orange */
+  --pump-mode-ease-off: oklch(0.72 0.15 100); /* Yellow-green */
+  --pump-mode-sleep: oklch(0.45 0.12 290); /* Purple */
+  --pump-mode-exercise: oklch(0.6 0.14 175); /* AAPS teal */
+  --pump-mode-suspended: oklch(0.55 0.25 29); /* Red */
+  --pump-mode-off: oklch(0.4 0.02 240); /* Dark grey */
+  --pump-mode-liberty: oklch(0.65 0.13 200); /* Cyan - liberty */
 
   /* System Event Severity */
-  --system-event-alarm: oklch(0.55 0.25 29);    /* Red */
-  --system-event-hazard: oklch(0.7 0.18 60);    /* Orange */
-  --system-event-warning: oklch(0.8 0.2 100);   /* Yellow */
-  --system-event-info: oklch(0.75 0.3 142);     /* Green */
+  --system-event-alarm: oklch(0.55 0.25 29); /* Red */
+  --system-event-hazard: oklch(0.7 0.18 60); /* Orange */
+  --system-event-warning: oklch(0.8 0.2 100); /* Yellow */
+  --system-event-info: oklch(0.75 0.3 142); /* Green */
 
   /* Glycemia Risk Index (GRI) Zones */
   --gri-zone-a: oklch(0.65 0.2 145);
@@ -118,13 +118,13 @@
   --sidebar-ring: oklch(0.45 0.12 240);
 
   /* Chart Colors - AAPS palette */
-  --chart-1: rgb(51, 120, 197);     /* Primary blue */
-  --chart-2: rgb(64, 187, 170);     /* Accent teal */
-  --chart-3: rgb(251, 140, 0);      /* Orange */
-  --chart-4: rgb(0, 100, 147);      /* Dark primary */
-  --chart-5: rgb(201, 189, 96);     /* UAM yellow-green */
-  --percentile-outer: oklch(0.90 0.04 240);
-  --percentile-inner: oklch(0.72 0.10 240);
+  --chart-1: rgb(51, 120, 197); /* Primary blue */
+  --chart-2: rgb(64, 187, 170); /* Accent teal */
+  --chart-3: rgb(251, 140, 0); /* Orange */
+  --chart-4: rgb(0, 100, 147); /* Dark primary */
+  --chart-5: rgb(201, 189, 96); /* UAM yellow-green */
+  --percentile-outer: oklch(0.9 0.04 240);
+  --percentile-inner: oklch(0.72 0.1 240);
   --percentile-median: oklch(0.45 0.15 240);
 
   /* Loop Status - AAPS specific */
@@ -136,63 +136,63 @@
 
 /* Dark mode */
 @media not print {
-:root.aaps-theme.dark,
-.aaps-theme .dark {
-  /* Prediction bias: a prediction that ran high or low, as the Loop Analysis heatmap tints it. */
-  --bias-high: #5b97e0;
-  --bias-low: #e0665a;
-  /* shadcn/ui Base Colors - AAPS Dark Mode */
-  --background: oklch(0.12 0.01 280);      /* #0F0F0F - AAPS dark surface */
-  --foreground: oklch(0.95 0.005 250);
-  --card: oklch(0.18 0.015 280);
-  --card-foreground: oklch(0.95 0.005 250);
-  --popover: oklch(0.18 0.015 280);
-  --popover-foreground: oklch(0.95 0.005 250);
-  --primary: oklch(0.72 0.10 230);         /* #96CAF2 - AAPS dark primary */
-  --primary-foreground: oklch(0.15 0.02 280);
-  --secondary: oklch(0.72 0.14 175);       /* #17DECA - AAPS dark teal */
-  --secondary-foreground: oklch(0.15 0.02 280);
-  --muted: oklch(0.22 0.015 280);
-  --muted-foreground: oklch(0.6 0.02 240);
-  --accent: oklch(0.22 0.015 280);
-  --accent-foreground: oklch(0.95 0.005 250);
-  --destructive: oklch(0.6 0.2 25);
-  --destructive-foreground: oklch(0.95 0.005 250);
-  --border: oklch(0.28 0.02 280);
-  --input: oklch(0.28 0.02 280);
-  --ring: oklch(0.72 0.10 230);
+  :root.aaps-theme.dark,
+  .aaps-theme .dark {
+    /* Prediction bias: a prediction that ran high or low, as the Loop Analysis heatmap tints it. */
+    --bias-high: #5b97e0;
+    --bias-low: #e0665a;
+    /* shadcn/ui Base Colors - AAPS Dark Mode */
+    --background: oklch(0.12 0.01 280); /* #0F0F0F - AAPS dark surface */
+    --foreground: oklch(0.95 0.005 250);
+    --card: oklch(0.18 0.015 280);
+    --card-foreground: oklch(0.95 0.005 250);
+    --popover: oklch(0.18 0.015 280);
+    --popover-foreground: oklch(0.95 0.005 250);
+    --primary: oklch(0.72 0.1 230); /* #96CAF2 - AAPS dark primary */
+    --primary-foreground: oklch(0.15 0.02 280);
+    --secondary: oklch(0.72 0.14 175); /* #17DECA - AAPS dark teal */
+    --secondary-foreground: oklch(0.15 0.02 280);
+    --muted: oklch(0.22 0.015 280);
+    --muted-foreground: oklch(0.6 0.02 240);
+    --accent: oklch(0.22 0.015 280);
+    --accent-foreground: oklch(0.95 0.005 250);
+    --destructive: oklch(0.6 0.2 25);
+    --destructive-foreground: oklch(0.95 0.005 250);
+    --border: oklch(0.28 0.02 280);
+    --input: oklch(0.28 0.02 280);
+    --ring: oklch(0.72 0.1 230);
 
-  /* Sidebar - AAPS Dark Mode */
-  --sidebar: oklch(0.16 0.012 280);
-  --sidebar-foreground: oklch(0.95 0.005 250);
-  --sidebar-primary: oklch(0.72 0.10 230);
-  --sidebar-primary-foreground: oklch(0.15 0.02 280);
-  --sidebar-accent: oklch(0.22 0.015 280);
-  --sidebar-accent-foreground: oklch(0.95 0.005 250);
-  --sidebar-border: oklch(0.28 0.02 280);
-  --sidebar-ring: oklch(0.72 0.10 230);
+    /* Sidebar - AAPS Dark Mode */
+    --sidebar: oklch(0.16 0.012 280);
+    --sidebar-foreground: oklch(0.95 0.005 250);
+    --sidebar-primary: oklch(0.72 0.1 230);
+    --sidebar-primary-foreground: oklch(0.15 0.02 280);
+    --sidebar-accent: oklch(0.22 0.015 280);
+    --sidebar-accent-foreground: oklch(0.95 0.005 250);
+    --sidebar-border: oklch(0.28 0.02 280);
+    --sidebar-ring: oklch(0.72 0.1 230);
 
-  /* Insulin Types - Dark Mode */
-  --insulin-basal: rgba(150, 202, 242, 0.4);
-  --insulin-temp-basal: rgba(23, 222, 202, 0.5);
-  --insulin-manual-temp-basal: rgba(150, 202, 242, 0.9);
+    /* Insulin Types - Dark Mode */
+    --insulin-basal: rgba(150, 202, 242, 0.4);
+    --insulin-temp-basal: rgba(23, 222, 202, 0.5);
+    --insulin-manual-temp-basal: rgba(150, 202, 242, 0.9);
 
-  /* IOB - Dark Mode */
-  --iob-basal: rgba(150, 202, 242, 0.6);
-  --iob-temporary: rgba(23, 222, 202, 0.7);
+    /* IOB - Dark Mode */
+    --iob-basal: rgba(150, 202, 242, 0.6);
+    --iob-temporary: rgba(23, 222, 202, 0.7);
 
-  /* Data Exclusion - Dark Mode */
-  --data-exclusion-compression-low: rgba(255, 165, 0, 0.2);
-  --data-exclusion-sensor-error: rgba(255, 0, 0, 0.15);
+    /* Data Exclusion - Dark Mode */
+    --data-exclusion-compression-low: rgba(255, 165, 0, 0.2);
+    --data-exclusion-sensor-error: rgba(255, 0, 0, 0.15);
 
-  /* Chart Colors - Dark Mode */
-  --chart-1: rgb(150, 202, 242);    /* Light primary blue */
-  --chart-2: rgb(23, 222, 202);     /* AAPS dark teal */
-  --chart-3: rgb(251, 170, 60);     /* Lighter orange */
-  --chart-4: rgb(100, 170, 230);    /* Mid blue */
-  --chart-5: rgb(220, 210, 120);    /* Lighter UAM */
-  --percentile-outer: oklch(0.25 0.05 240);
-  --percentile-inner: oklch(0.38 0.10 240);
-  --percentile-median: oklch(0.72 0.12 230);
-}
+    /* Chart Colors - Dark Mode */
+    --chart-1: rgb(150, 202, 242); /* Light primary blue */
+    --chart-2: rgb(23, 222, 202); /* AAPS dark teal */
+    --chart-3: rgb(251, 170, 60); /* Lighter orange */
+    --chart-4: rgb(100, 170, 230); /* Mid blue */
+    --chart-5: rgb(220, 210, 120); /* Lighter UAM */
+    --percentile-outer: oklch(0.25 0.05 240);
+    --percentile-inner: oklch(0.38 0.1 240);
+    --percentile-median: oklch(0.72 0.12 230);
+  }
 }

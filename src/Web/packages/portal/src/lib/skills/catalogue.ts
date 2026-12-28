@@ -2,9 +2,9 @@
  * The agent skills kept in the repository's `skills/` folder, which the docs site publishes at
  * `/.well-known/agent-skills/` (see `discovery.ts`) and lists on `/docs/ai-skills`.
  */
-const sources = import.meta.glob<string>('../../../../../../../skills/*/SKILL.md', {
-  query: '?raw',
-  import: 'default',
+const sources = import.meta.glob<string>("../../../../../../../skills/*/SKILL.md", {
+  query: "?raw",
+  import: "default",
   eager: true,
 });
 
@@ -28,13 +28,13 @@ export function frontmatter(source: string): Record<string, string> {
   for (const line of block[1].split(/\r?\n/)) {
     const field = line.match(/^([a-z][a-z-]*):[ \t]*(.*)$/);
     if (!field) continue;
-    fields[field[1]] = field[2].trim().replace(/^(["'])(.*)\1$/, '$2');
+    fields[field[1]] = field[2].trim().replace(/^(["'])(.*)\1$/, "$2");
   }
   return fields;
 }
 
 function folderOf(path: string): string {
-  const parts = path.split('/');
+  const parts = path.split("/");
   return parts[parts.length - 2];
 }
 
@@ -43,8 +43,8 @@ export const SKILLS: AgentSkill[] = Object.entries(sources)
     const fields = frontmatter(source);
     return {
       folder: folderOf(path),
-      name: fields.name ?? '',
-      description: fields.description ?? '',
+      name: fields.name ?? "",
+      description: fields.description ?? "",
       source,
     };
   })

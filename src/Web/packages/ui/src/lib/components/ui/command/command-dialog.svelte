@@ -1,8 +1,5 @@
 <script lang="ts">
-  import type {
-    Command as CommandPrimitive,
-    Dialog as DialogPrimitive,
-  } from "bits-ui";
+  import type { Command as CommandPrimitive, Dialog as DialogPrimitive } from "bits-ui";
   import type { Snippet } from "svelte";
   import Command from "./command.svelte";
   import * as Dialog from "../dialog/index.js";

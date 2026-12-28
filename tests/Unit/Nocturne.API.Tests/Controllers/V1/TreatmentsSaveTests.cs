@@ -75,6 +75,20 @@ public class TreatmentsSaveTests
             It.Is<IEnumerable<Treatment>>(t => t.Single().Id == StoredLoopId), It.IsAny<WriteOrigin>(), false, It.IsAny<CancellationToken>()), Times.Once);
     }
 
+    /// <summary>Loop resends after any other status, and the resend would store a second meal.</summary>
+    [Fact]
+    public async Task Put_OvertakenByAnotherEdit_AnswersThatNothingWasSaved()
+    {
+        _service
+            .Setup(s => s.UpdateV1TreatmentAsync(StoredLoopId, It.IsAny<Treatment>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(RecreationBlockedException.ForSyncKey("CarbIntake", "source", "key"));
+
+        var result = await _controller.SaveTreatments(Body(Override(duration: 30)));
+
+        result.Result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeEquivalentTo(Array.Empty<Treatment>());
+        VerifyNothingCreated();
+    }
+
     [Theory]
     [InlineData("[]")]
     [InlineData("[{\"_id\":\"507f1f77bcf86cd799439011\",\"eventType\":\"Note\"}]")]
@@ -213,7 +227,7 @@ public class TreatmentsSaveTests
         var replaced = new Treatment { Id = sameEvent, EventType = "Note", Notes = "edited" };
         _service
             .Setup(s => s.FindSameEventIdAsync(
-                It.Is<Treatment>(t => t.Mills == mills && t.EventType == "Note"), It.IsAny<CancellationToken>()))
+                It.Is<Treatment>(t => t.Mills == mills && t.EventType == "Note"), false, It.IsAny<CancellationToken>()))
             .ReturnsAsync(sameEvent);
         _service
             .Setup(s => s.UpdateV1TreatmentAsync(sameEvent, It.IsAny<Treatment>(), It.IsAny<CancellationToken>()))
@@ -232,7 +246,7 @@ public class TreatmentsSaveTests
     public async Task Put_WithoutAnId_CreatesWhenNothingIsStoredAtThatTimeWithThatEventType()
     {
         _service
-            .Setup(s => s.FindSameEventIdAsync(It.IsAny<Treatment>(), It.IsAny<CancellationToken>()))
+            .Setup(s => s.FindSameEventIdAsync(It.IsAny<Treatment>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((string?)null);
 
         var result = await _controller.SaveTreatments(

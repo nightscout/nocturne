@@ -7,8 +7,8 @@ using Nocturne.Core.Models.V4;
 namespace Nocturne.Connectors.MyLife.Mappers.Handlers;
 
 /// <summary>
-/// Handles standalone MyLife carb correction events, creating CarbIntake records.
-/// Carb events that are consolidated with boluses are handled by BolusHandler instead.
+/// Handles MyLife carb correction events, creating CarbIntake records under the id of the event. Those of a meal have the
+/// group and the time of its bolus. Entries that repeat the carbs a bolus names are left to <see cref="BolusHandler"/>.
 /// </summary>
 internal sealed class CarbIntakeHandler : IMyLifeHandler
 {
@@ -17,17 +17,21 @@ internal sealed class CarbIntakeHandler : IMyLifeHandler
         return ev.EventTypeId == MyLifeEventType.CarbCorrection;
     }
 
-    public IEnumerable<IV4Record> Handle(MyLifeEvent ev, MyLifeContext context)
+    public IEnumerable<IV4Record> Handle(MyLifeEvent ev, MyLifeContext context) =>
+        context.RepeatedCarbEntries.Contains(MyLifeMapperHelpers.BuildEventKey(ev)) || RecordOf(ev, context) is not { } record
+            ? []
+            : [record];
+
+    /// <summary>The carbs of the entry, also when it repeats those of a bolus, or null when they cannot be read.</summary>
+    internal static CarbIntake? RecordOf(MyLifeEvent ev, MyLifeContext context)
     {
         if (!SourceNumber.TryParse(ev.Value, out var carbs))
-            return [];
+            return null;
 
-        // If meal carb consolidation is enabled and this carb event was
-        // matched to a bolus, suppress it (the carbs are in the bolus handler)
-        if (context.JoinedCarbEntries.Contains(MyLifeMapperHelpers.BuildEventKey(ev)))
-            return [];
-
-        var carbIntake = MyLifeFactory.CreateCarbIntake(ev, carbs);
-        return [carbIntake];
+        var bolus = context.BolusOfEntry.GetValueOrDefault(MyLifeMapperHelpers.BuildEventKey(ev));
+        var record = MyLifeFactory.CreateCarbIntake(ev, carbs, bolus is null ? null : BolusHandler.GroupOf(bolus));
+        if (bolus is not null && bolus.EventDateTime <= context.LastTicks)
+            record.Timestamp = MyLifeMapperHelpers.FromInstantTicks(bolus.EventDateTime).UtcDateTime;
+        return record;
     }
 }

@@ -59,14 +59,15 @@ export function updatedBy(command: unknown): unknown[][] {
 
 /**
  * What a test reads live off a settled query, in place of the snapshot it holds: `error`, `loading`
- * and `ready` are read on every access, and `refresh` runs in place of reading the source again.
- * `then` still follows the read.
+ * and `ready` are read on every access, `refresh` runs in place of reading the source again, and
+ * `set` in place of holding the value. `then` still follows the read.
  */
 export interface LiveQueryState {
   error?: () => unknown;
   loading?: () => boolean;
   ready?: () => boolean;
   refresh?: () => void | Promise<void>;
+  set?: (value: unknown) => void;
 }
 
 const overrideReleases = new WeakSet<() => void>();
@@ -192,6 +193,7 @@ class QueryResource<T> implements RemoteQueryStub<T> {
   }
 
   set(value: T) {
+    if (this.#live.set) return this.#live.set(value);
     this.settle(() => value);
   }
 

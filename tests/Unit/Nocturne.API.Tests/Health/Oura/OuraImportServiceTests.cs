@@ -3,6 +3,7 @@ using System.Text;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
+using Nocturne.API.Services.Audit;
 using Nocturne.API.Services.Health.Oura;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Oura.Export;
@@ -13,7 +14,6 @@ using Nocturne.Core.Contracts.Sleep;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
-using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 
 namespace Nocturne.API.Tests.Health.Oura;
@@ -118,7 +118,7 @@ public class OuraImportServiceTests
     [Fact]
     public async Task ThePurge_DeletesTheSleepTheSourcePurgeCannotReach_AndReleasesItOnlyForAReimport()
     {
-        var audit = new TestAuditActor();
+        var audit = new AuditContext();
         _sleepSessions.Setup(r => r.DeleteSourceAppAsync(
                 SleepSource.Oura, "Oura", audit, "data_source=oura-connector", It.IsAny<CancellationToken>()))
             .ReturnsAsync(7);

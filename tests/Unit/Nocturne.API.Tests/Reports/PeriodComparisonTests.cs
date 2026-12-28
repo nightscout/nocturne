@@ -8,6 +8,7 @@ using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.V4;
 using Xunit;
 using static Nocturne.API.Tests.Reports.RecordDatasetTests;
+using static Nocturne.API.Tests.Reports.ReportSpecs;
 
 namespace Nocturne.API.Tests.Reports;
 
@@ -19,9 +20,6 @@ public class PeriodComparisonTests
         Assert.IsType<PeriodComparisonParameters>(Spec($$"""
             { "version": 1, "panels": [ { "dataset": { "name": "period_comparison", {{json}} }, "kind": "comparison" } ] }
             """).Panels[0].Dataset);
-
-    private static ReportSpec Spec(string json) =>
-        Validator.Validate(JsonDocument.Parse(json).RootElement).Spec ?? throw new InvalidOperationException("invalid spec");
 
     [Theory]
     [InlineData("last7-prior7", "Prior 7 days", "2026-10-16", "2026-10-22", "Last 7 days", "2026-10-23", "2026-10-29")]
@@ -119,8 +117,26 @@ public class PeriodComparisonTests
     /// <summary>The dataset's rows over the calculator's comparison of two periods, by figure key.</summary>
     private static Dictionary<string, IReadOnlyDictionary<string, object?>> Rows(
         PeriodComparisonCalculator.PeriodFigures a, PeriodComparisonCalculator.PeriodFigures b, bool treatments, bool useMmol = false) =>
-        PeriodComparisonDataset.Rows(PeriodComparisonCalculator.Build(a, b, useMmol ? GlucoseUnit.Mmol : GlucoseUnit.MgDl), treatments, basalEstimated: false)
+        PeriodComparisonDataset.Rows(PeriodComparisonCalculator.Build(a, b, useMmol ? GlucoseUnit.Mmol : GlucoseUnit.MgDl), treatments, new(), new())
             .ToDictionary(r => (string)r["metric"]!);
+
+    [Fact]
+    public void A_figure_that_one_period_cannot_give_is_neither_better_nor_worse()
+    {
+        var a = Side(60, 160, 38);
+        a.Analysis.Analysis.GlycemicVariability!.MeanAmplitudeGlycemicExcursions = 80;
+
+        var rows = Rows(a, Side(70, 150, 34), treatments: false);
+
+        rows["mage"].Should().Contain(new Dictionary<string, object?>
+        {
+            ["a"] = 80.0,
+            ["b"] = null,
+            ["delta"] = null,
+            ["direction"] = null,
+            ["verdict"] = null,
+        });
+    }
 
     [Fact]
     public void Each_figure_is_a_row_with_both_values_the_change_and_a_verdict_only_where_one_way_is_better()
@@ -129,8 +145,14 @@ public class PeriodComparisonTests
 
         rows["inRange"].Should().Contain(new Dictionary<string, object?>
         {
-            ["group"] = "Time in each range", ["a"] = 60.0, ["b"] = 70.0, ["delta"] = 10.0, ["changePercent"] = 16.7, ["unit"] = "%",
-            ["verdict"] = "better", ["color"] = ChartColor.GlucoseInRange,
+            ["group"] = "Time in each range",
+            ["a"] = 60.0,
+            ["b"] = 70.0,
+            ["delta"] = 10.0,
+            ["changePercent"] = 16.7,
+            ["unit"] = "%",
+            ["verdict"] = "better",
+            ["color"] = ChartColor.GlucoseInRange,
         });
         rows["high"]["verdict"].Should().Be("better", "less time high is better");
         rows["cv"]["verdict"].Should().Be("better");
@@ -143,6 +165,22 @@ public class PeriodComparisonTests
     }
 
     [Fact]
+    public void A_median_that_is_a_stand_in_carries_its_word_and_no_change()
+    {
+        var a = Side(60, 160, 38);
+        a.Analysis.Analysis.BasicStats.Percentiles.OutsideSensorRange = new GlucosePercentileSides { P50 = SensorRangeSide.Above };
+
+        var rows = Rows(a, Side(70, 150, 34), treatments: false);
+
+        rows["median"]["aSensorRange"].Should().Be("HIGH");
+        rows["median"]["bSensorRange"].Should().BeNull();
+        rows["median"]["delta"].Should().BeNull();
+        rows["median"]["changePercent"].Should().BeNull();
+        rows["mean"]["aSensorRange"].Should().BeNull();
+        rows["mean"]["delta"].Should().Be(-10.0);
+    }
+
+    [Fact]
     public void Every_number_of_a_row_is_the_calculators()
     {
         var insulin = new InsulinDeliveryStatistics { InsulinEventCount = 30, Tdd = 42.04, IcRatio = 9.876, CarbCount = 12, CarbsPerDay = 180.4 };
@@ -150,7 +188,7 @@ public class PeriodComparisonTests
         var b = Side(70, 150.6, 34, insulin, veryLow: 2, gmi: 6.91, ownRange: 61.2);
         var comparison = PeriodComparisonCalculator.Build(a, b, GlucoseUnit.MgDl);
 
-        var rows = PeriodComparisonDataset.Rows(comparison, treatments: true, basalEstimated: false);
+        var rows = PeriodComparisonDataset.Rows(comparison, treatments: true, new(), new());
 
         var figures = PeriodComparisonDataset.Figures.ToDictionary(f => f.Key, f => f.Metric);
         foreach (var row in rows)
@@ -169,12 +207,16 @@ public class PeriodComparisonTests
         var insulin = new InsulinDeliveryStatistics { InsulinEventCount = 30, Tdd = 42.04, TotalBasalPerDay = 20, BasalPercent = 48, IcRatio = 9.876, CarbCount = 12, CarbsPerDay = 180.4 };
         var comparison = PeriodComparisonCalculator.Build(Side(60, 160.4, 38, insulin), Side(70, 150.6, 34, insulin), GlucoseUnit.MgDl);
 
-        var rows = PeriodComparisonDataset.Rows(comparison, treatments: true, basalEstimated).ToDictionary(r => (string)r["metric"]!);
+        var rows = PeriodComparisonDataset.Rows(comparison, treatments: true,
+            new() { BasalScheduleMissingHours = 2.5 }, new() { IsBasalEstimated = basalEstimated, BasalScheduleMissingHours = 7 }).ToDictionary(r => (string)r["metric"]!);
 
         rows["insulinPerDay"]["basalEstimated"].Should().Be(basalEstimated);
         rows["basalPerDay"]["basalEstimated"].Should().Be(basalEstimated);
         rows["basalPercent"]["basalEstimated"].Should().Be(basalEstimated);
         rows["icr"]["basalEstimated"].Should().BeNull("the carb ratio counts no basal");
+        foreach (var basal in new[] { "insulinPerDay", "basalPerDay", "basalPercent" })
+            (rows[basal]["basalScheduleMissingHoursA"], rows[basal]["basalScheduleMissingHoursB"]).Should().Be((2.5, 7.0));
+        rows["icr"]["basalScheduleMissingHoursA"].Should().BeNull();
         rows["inRange"]["basalEstimated"].Should().BeNull();
     }
 
@@ -206,7 +248,12 @@ public class PeriodComparisonTests
 
         rows["veryLow"].Should().Contain(new Dictionary<string, object?>
         {
-            ["a"] = 0.0, ["b"] = 2.0, ["delta"] = 2.0, ["changePercent"] = null, ["direction"] = "up", ["verdict"] = "worse",
+            ["a"] = 0.0,
+            ["b"] = 2.0,
+            ["delta"] = 2.0,
+            ["changePercent"] = null,
+            ["direction"] = "up",
+            ["verdict"] = "worse",
         });
     }
 
@@ -217,8 +264,14 @@ public class PeriodComparisonTests
 
         rows["inOwnRange"].Should().Contain(new Dictionary<string, object?>
         {
-            ["group"] = "Time in each range", ["label"] = "In own range", ["a"] = 55.4, ["b"] = 61.2, ["delta"] = 5.8, ["unit"] = "%",
-            ["verdict"] = "better", ["color"] = null,
+            ["group"] = "Time in each range",
+            ["label"] = "In own range",
+            ["a"] = 55.4,
+            ["b"] = 61.2,
+            ["delta"] = 5.8,
+            ["unit"] = "%",
+            ["verdict"] = "better",
+            ["color"] = null,
         });
     }
 

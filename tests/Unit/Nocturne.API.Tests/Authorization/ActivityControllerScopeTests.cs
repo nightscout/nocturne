@@ -126,7 +126,6 @@ public class ActivityControllerScopeTests
             s => s.CountActivitiesByCategoryAsync(
                 It.Is<IReadOnlySet<string>>(asked =>
                     asked.SetEquals(new[] { Scope.HeartRateRead })),
-                It.IsAny<string?>(),
                 It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()),
             Times.Once);
     }
@@ -205,8 +204,8 @@ public class ActivityControllerScopeTests
             .Which.Value.Should().BeOfType<PaginatedResponse<Activity>>().Subject;
 
     private static void StubPage(Mock<IActivityService> service, IEnumerable<Activity> page) =>
-        service.Setup(s => s.GetActivitiesAsync(
-                It.IsAny<string?>(), It.IsAny<int?>(), It.IsAny<int?>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
+        service.Setup(s => s.GetShownActivitiesAsync(
+                It.IsAny<int>(), It.IsAny<int>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(page);
 
     /// <summary>
@@ -216,8 +215,8 @@ public class ActivityControllerScopeTests
     /// </summary>
     private static void StubCounts(Mock<IActivityService> service) =>
         service.Setup(s => s.CountActivitiesByCategoryAsync(
-                It.IsAny<IReadOnlySet<string>>(), It.IsAny<string?>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((IReadOnlySet<string> asked, string? _, DateTime? _, DateTime? _, CancellationToken _) =>
+                It.IsAny<IReadOnlySet<string>>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IReadOnlySet<string> asked, DateTime? _, DateTime? _, CancellationToken _) =>
                 (IReadOnlyDictionary<string, long>)CategoryCounts
                     .Where(c => asked.Contains(c.Key))
                     .ToDictionary(c => c.Key, c => c.Value));

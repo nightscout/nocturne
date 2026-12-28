@@ -4,10 +4,22 @@
     <meta charset="utf-8" />
     <link rel="icon" href="%sveltekit.assets%/logos/nocturne.png" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <!--
+      The placeholders are filled by head-scripts.ts. Zod compiles its schemas with `Function` unless
+      told not to, and even the probe for it is a violation of the content security policy. Both
+      copies of zod in the bundle read this global, which has to be set before either one loads.
+    -->
+    <script nonce="%sveltekit.nonce%">
+      globalThis.__zod_globalConfig = { jitless: true };
+      %nocturne.theme%
+    </script>
+    <script nonce="%sveltekit.nonce%">
+      %nocturne.initialReads%
+    </script>
     %sveltekit.head%
     <!--
       Before first paint, for the watercolour stills in the server's HTML: which surface CSS shows,
-      read after mode-watcher's script above has set the theme class, unless the server named the
+      read after the theme script above has set the theme class, unless the server named the
       dark surface for a theme that is dark by itself; this device's stored
       presentation (illustrations.svelte.ts), so `off` never shows one; and whether the browser
       saves data, which hides the incidental ones (app.css).

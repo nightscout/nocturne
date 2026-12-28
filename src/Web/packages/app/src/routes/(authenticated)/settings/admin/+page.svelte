@@ -5,19 +5,27 @@
   import { Button } from "#lib/components/ui/button/index.js";
   import { Badge } from "#lib/components/ui/badge/index.js";
   import * as Tabs from "#lib/components/ui/tabs/index.js";
+  import {
+    ConfirmRequest,
+    ConfirmRequestDialog,
+    type ConfirmQuestion,
+  } from "#lib/components/ui/confirm-dialog/index.js";
   import Shield from "@lucide/svelte/icons/shield";
   import Loader2 from "@lucide/svelte/icons/loader-circle";
   import AlertTriangle from "@lucide/svelte/icons/triangle-alert";
   import Bot from "@lucide/svelte/icons/bot";
   import ListChecks from "@lucide/svelte/icons/list-checks";
+  import Send from "@lucide/svelte/icons/send";
   import * as rolesRemote from "#lib/api/generated/roles.generated.remote.js";
   import * as oidcRemote from "#lib/api/generated/oidcProviderAdmins.generated.remote.js";
   import * as platformSettingsRemote from "#lib/api/generated/platformSettings.generated.remote.js";
   import * as jobLedgerRemote from "#lib/api/generated/jobLedgers.generated.remote.js";
+  import * as usageReportRemote from "#lib/api/generated/usageReportAdmins.generated.remote.js";
   import * as relayRemote from "#lib/api/generated/relayAdmins.generated.remote.js";
   import IntegrationsTabContent from "#lib/components/admin/IntegrationsTabContent.svelte";
   import OidcProvidersTabContent from "#lib/components/admin/OidcProvidersTabContent.svelte";
   import JobsTabContent from "#lib/components/admin/JobsTabContent.svelte";
+  import UsageReportTabContent from "#lib/components/admin/UsageReportTabContent.svelte";
   import OidcProviderDialog from "#lib/components/admin/OidcProviderDialog.svelte";
   import { withLockoutOverride } from "#lib/components/admin/lockout-override.svelte.js";
   import { runProviderAction } from "#lib/components/admin/provider-action.svelte.js";
@@ -29,6 +37,7 @@
     CreateOidcProviderRequest,
     JobLedgerListing,
     RelayStatus,
+    UsageReportStatus,
   } from "#lib/api/index.js";
   import { RelayConnectionPhase } from "#lib/api/index.js";
   import { fresh } from "#lib/api/fresh-query.js";
@@ -37,7 +46,9 @@
   // State
   const requestedTab = page.url.searchParams.get("tab");
   let activeTab = $state(
-    requestedTab === "integrations" || requestedTab === "jobs" ? requestedTab : "identity-providers"
+    requestedTab === "integrations" || requestedTab === "jobs" || requestedTab === "usage-report"
+      ? requestedTab
+      : "identity-providers"
   );
   let loading = $state(true);
   let error = $state<string | null>(null);
@@ -58,6 +69,11 @@
   // Provider dialog
   let isProviderDialogOpen = $state(false);
   let editingProvider = $state<OidcProviderResponse | null>(null);
+
+  const deletion = new ConfirmRequest();
+  // Apart from the deletion: a refusal can arrive while the person answers about another provider.
+  const lockout = new ConfirmRequest();
+  const askLockout = (question: ConfirmQuestion) => lockout.ask(question);
 
   function openCreateProviderDialog() {
     editingProvider = null;
@@ -96,8 +112,10 @@
     try {
       const id = editingProvider?.id;
       if (id) {
-        const saved = await withLockoutOverride(editingProvider?.name, (force) =>
-          oidcRemote.update({ id, request: providerData, force })
+        const saved = await withLockoutOverride(
+          editingProvider?.name,
+          (force) => oidcRemote.update({ id, request: providerData, force }),
+          askLockout
         );
         if (!saved) return false;
       } else {
@@ -114,9 +132,14 @@
   async function deleteProvider(p: OidcProviderResponse) {
     const id = p.id;
     if (!id) return;
-    if (!confirm(`Delete provider "${p.name}"?`)) return;
+    const confirmed = await deletion.ask({
+      title: `Delete provider "${p.name}"?`,
+      confirmLabel: "Delete",
+      destructive: true,
+    });
+    if (!confirmed) return;
     await providerAction(
-      () => withLockoutOverride(p.name, (force) => oidcRemote.remove({ id, force })),
+      () => withLockoutOverride(p.name, (force) => oidcRemote.remove({ id, force }), askLockout),
       "Failed to delete provider."
     );
   }
@@ -129,7 +152,7 @@
         await oidcRemote.enable(id);
         return true;
       }
-      return withLockoutOverride(p.name, (force) => oidcRemote.disable({ id, force }));
+      return withLockoutOverride(p.name, (force) => oidcRemote.disable({ id, force }), askLockout);
     }, "Failed to change whether this provider is enabled.");
   }
 
@@ -152,6 +175,28 @@
     } finally {
       jobsLoading = false;
     }
+  }
+
+  let usageReport = $state<UsageReportStatus | null>(null);
+  let usageReportLoading = $state(false);
+  let usageReportError = $state<string | null>(null);
+
+  async function loadUsageReport() {
+    usageReportLoading = true;
+    usageReportError = null;
+    try {
+      usageReport = await fresh(usageReportRemote.getUsageReport());
+    } catch (err) {
+      console.error("Failed to load the usage report:", err);
+      usageReportError = remoteErrorMessage(err, "Could not load the usage report.");
+    } finally {
+      usageReportLoading = false;
+    }
+  }
+
+  async function setUsageTrackingOptOut(optedOut: boolean) {
+    await usageReportRemote.setUsageTrackingOptOut({ optedOut });
+    await loadUsageReport();
   }
 
   // Load data
@@ -231,6 +276,13 @@
       });
   });
 
+  $effect(() => {
+    if (activeTab === "usage-report")
+      untrack(() => {
+        if (usageReport === null && !usageReportLoading) void loadUsageReport();
+      });
+  });
+
   // ============================================================================
   // Platform settings handlers
   // ============================================================================
@@ -265,7 +317,7 @@
     <div>
       <h1 class="text-2xl font-bold tracking-tight">Administration</h1>
       <p class="text-muted-foreground">
-        Manage identity providers, integrations, and background jobs
+        Manage identity providers, integrations, background jobs, and the usage report
       </p>
     </div>
   </div>
@@ -302,6 +354,10 @@
           <ListChecks class="h-4 w-4" />
           Jobs
         </Tabs.Trigger>
+        <Tabs.Trigger value="usage-report">
+          <Send class="h-4 w-4" />
+          Usage report
+        </Tabs.Trigger>
       </Tabs.List>
 
       <OidcProvidersTabContent
@@ -330,6 +386,14 @@
         error={jobsError}
         onRefresh={loadJobs}
       />
+
+      <UsageReportTabContent
+        status={usageReport}
+        loading={usageReportLoading}
+        error={usageReportError}
+        onSetOptOut={setUsageTrackingOptOut}
+        onRetry={loadUsageReport}
+      />
     </Tabs.Root>
   {/if}
 
@@ -342,3 +406,6 @@
     onCancel={() => {}}
   />
 </div>
+
+<ConfirmRequestDialog request={deletion} />
+<ConfirmRequestDialog request={lockout} />

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { getRecordZone } from "#lib/hooks/record-zone.svelte.js";
   import { rangeSideOf, shownGlucose } from "#lib/utils/shown-glucose.svelte.js";
   import { missingSettingLabels } from "#lib/utils/missing-therapy-setting.svelte.js";
   import type { GlucoseThresholds, MissingTherapySetting } from "@nocturne/charts/core";
@@ -11,9 +12,10 @@
     bgLabel,
     formatCarbDisplay,
     formatInsulinDisplay,
-    formatLocale,
+    formatShortDate,
     time,
   } from "#lib/utils/formatting.js";
+  import { extendedPartInBasalText } from "#lib/utils/extended-bolus-text.svelte.js";
   import { getDataSourceDisplayName } from "#lib/utils/data-source-display.svelte.js";
   import { entrySummary } from "#lib/utils/entry-summary.svelte.js";
   import type { BolusCalculation } from "#lib/api/index.js";
@@ -37,6 +39,8 @@
     bolusInsulin?: number;
     bolusType?: string;
     bolusDataSource?: string;
+    /** The basal area shows when the extended part of the bolus was given. */
+    extendedPartInBasal?: boolean;
     carbGrams?: number;
     carbLabel?: string;
     carbMealPeriod?: MealPeriod;
@@ -44,7 +48,7 @@
     entry?: EntryRecord | null;
     correlatedRecords?: EntryRecord[];
     iob?: number;
-    noInsulinActionTime?: boolean;
+    iobMissingSettings?: readonly MissingTherapySetting[];
     cob?: number;
     cobMissingSettings?: readonly MissingTherapySetting[];
     glucoseValue?: number;
@@ -73,6 +77,7 @@
     bolusInsulin,
     bolusType,
     bolusDataSource,
+    extendedPartInBasal = false,
     carbGrams,
     carbLabel,
     carbMealPeriod,
@@ -80,7 +85,7 @@
     entry: _entry,
     correlatedRecords,
     iob,
-    noInsulinActionTime = false,
+    iobMissingSettings = [],
     cob,
     cobMissingSettings = [],
     glucoseValue,
@@ -95,6 +100,8 @@
     onEditEntry,
     glucoseUnits,
   }: Props = $props();
+
+  const zone = getRecordZone();
 
   const bolusSourceName = $derived(getDataSourceDisplayName(bolusDataSource));
   const carbName = $derived(carbMarkerName({ label: carbLabel, mealPeriod: carbMealPeriod }));
@@ -188,14 +195,14 @@
         {/if}
       </Dialog.Title>
       <Dialog.Description>
-        {time(timestamp, { seconds: true })}
+        {time(timestamp, { seconds: true, timeZone: zone.current })}
         &mdash;
-        {timestamp.toLocaleDateString(formatLocale(), {
-          month: "short",
-          day: "numeric",
-        })}
+        {formatShortDate(timestamp, false, zone.current)}
         {#if treatmentSummary}
           <span class="block text-xs mt-1">{treatmentSummary}</span>
+        {/if}
+        {#if extendedPartInBasal}
+          <span class="block text-xs mt-1">{extendedPartInBasalText()}</span>
         {/if}
       </Dialog.Description>
     </Dialog.Header>
@@ -203,7 +210,7 @@
     <!-- Context row: IOB, COB, glucose, source -->
     {#if
       iob != null ||
-      noInsulinActionTime ||
+      iobMissingSettings.length > 0 ||
       cob != null ||
       cobMissingSettings.length > 0 ||
       glucoseValue != null ||
@@ -224,9 +231,9 @@
         {#if iob != null}
           <span class="text-muted-foreground">IOB</span>
           <span class="font-medium">{iob.toFixed(1)} U</span>
-        {:else if noInsulinActionTime}
+        {:else if iobMissingSettings.length > 0}
           <span class="text-muted-foreground">IOB</span>
-          <span class="font-medium">{missingSettingLabels(["insulin_action_time"])}</span>
+          <span class="font-medium">{missingSettingLabels(iobMissingSettings)}</span>
         {/if}
 
         {#if cob != null && cob > 0}
@@ -288,6 +295,19 @@
           {#if bolusCalc.insulinRecommendation != null}
             <span class="text-muted-foreground">Recommended</span>
             <span class="font-medium">{bolusCalc.insulinRecommendation.toFixed(2)} U</span>
+          {:else}
+            {#if bolusCalc.insulinRecommendationForCarbs != null}
+              <span class="text-muted-foreground">Recommended for carbs</span>
+              <span class="font-medium">
+                {bolusCalc.insulinRecommendationForCarbs.toFixed(2)} U
+              </span>
+            {/if}
+            {#if bolusCalc.insulinRecommendationForCorrection != null}
+              <span class="text-muted-foreground">Recommended for correction</span>
+              <span class="font-medium">
+                {bolusCalc.insulinRecommendationForCorrection.toFixed(2)} U
+              </span>
+            {/if}
           {/if}
 
           {#if bolusCalc.insulinProgrammed != null}
@@ -350,7 +370,7 @@
                   {entrySummary(record)}
                 </div>
                 <div class="text-xs text-muted-foreground">
-                  {record.data.mills ? time(record.data.mills) : ""}
+                  {record.data.mills ? time(record.data.mills, { timeZone: zone.current }) : ""}
                 </div>
               </div>
               <Badge variant={category.badge}>

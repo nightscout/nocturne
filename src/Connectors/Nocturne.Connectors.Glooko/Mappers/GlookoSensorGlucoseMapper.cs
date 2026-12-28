@@ -69,11 +69,7 @@ public class GlookoSensorGlucoseMapper
                 // mg/dL × 100, same integer encoding as the v2 cgm/readings feed.
                 var mgdl = egv.GlucoseValue.Value / 100.0;
 
-                // Prefer Glooko's guid; else the RAW fake-UTC display string (stable across timezone
-                // re-correction, unlike corrected ticks) so a re-sync upserts rather than duplicates.
-                var key = !string.IsNullOrEmpty(egv.Guid)
-                    ? LegacyIds.Of("egv", egv.Guid)
-                    : LegacyIds.Of("egv_raw", egv.DisplayTime);
+                var key = IdOf(egv);
 
                 results.Add(new SensorGlucose
                 {
@@ -101,7 +97,7 @@ public class GlookoSensorGlucoseMapper
     /// <summary>
     /// Maps the V3 CGM series to SensorGlucose. Y is in the account's units. Without a readable unit, the
     /// readings name it for the whole answer (<see cref="UnitOfAnswer"/>), and one that proves the other unit is
-    /// left out; when they name none, no reading is mapped.
+    /// left out; when they name none, no reading is mapped. The graph sends no trend, so none has a direction.
     /// </summary>
     public GlookoV3Cgm TransformV3ToSensorGlucose(GlookoV3GraphResponse graphData, string? meterUnits)
     {
@@ -137,7 +133,6 @@ public class GlookoSensorGlucoseMapper
             SyncIdentifier = LegacyIds.Of("v3", reading.X),
             Device = _connectorSource,
             Mgdl = GlucoseUnits.ToMgdl(reading.Y, unit),
-            Direction = GlucoseDirection.Flat,
         }).ToList();
 
         _logger.LogInformation(
@@ -287,11 +282,7 @@ public class GlookoSensorGlucoseMapper
             // Glooko V2 CGM values are mg/dL × 100 (integer encoding for 2-decimal precision)
             var mgdl = reading.Value / 100.0;
 
-            // Stable across timezone re-correction: prefer Glooko's guid, else the RAW fake-UTC string
-            // (not the corrected ticks, which move when the timeline changes) — so re-imports upsert.
-            var key = !string.IsNullOrEmpty(reading.Guid)
-                ? LegacyIds.Of("cgm", reading.Guid)
-                : LegacyIds.Of("cgm_raw", reading.Timestamp);
+            var key = IdOf(reading);
 
             return new SensorGlucose
             {
@@ -321,16 +312,10 @@ public class GlookoSensorGlucoseMapper
             // Glooko meter values are mg/dL × 100 (integer encoding for 2-decimal precision)
             var mgdl = reading.Value / 100.0;
 
-            // Raw ticks have a kind of their own: they can equal the corrected ticks in an id stored as "meter",
-            // and a reading whose id is already stored is skipped.
-            var legacyId = !string.IsNullOrEmpty(reading.Guid)
-                ? LegacyIds.Of("meter", reading.Guid)
-                : LegacyIds.Of("meter_raw", rawTimestamp.Ticks);
-
             return new BGCheck
             {
                 Timestamp = _timeMapper.GetCorrectedGlookoTime(rawTimestamp),
-                LegacyId = legacyId,
+                LegacyId = IdOf(reading),
                 Device = _connectorSource,
                 Glucose = mgdl,
                 Units = GlucoseUnit.MgDl,
@@ -343,6 +328,42 @@ public class GlookoSensorGlucoseMapper
             return null;
         }
     }
+
+    /// <summary>
+    /// The ids of the CGM readings that Glooko deleted. An egv without a guid is left out: the row can be that of a live
+    /// one, and the feed ignores the start date by which other feeds are read again to tell.
+    /// </summary>
+    public IReadOnlySet<string> DeletedIds(IReadOnlyList<GlookoEgv> egvs) =>
+        GlookoDeletions.RowIds([.. egvs.Where(egv => !string.IsNullOrEmpty(egv?.Guid))], IdOf);
+
+    /// <summary>The ids of the CGM readings that Glooko deleted.</summary>
+    public IReadOnlySet<string> DeletedIds(IReadOnlyList<GlookoCgmReading> readings) => GlookoDeletions.RowIds(readings, IdOf);
+
+    /// <summary>The ids of the BG checks whose meter readings Glooko deleted.</summary>
+    public IReadOnlySet<string> DeletedIds(IReadOnlyList<GlookoMeterReading> readings) => GlookoDeletions.RowIds(readings, IdOf);
+
+    /// <inheritdoc cref="GlookoDeletions.UnsettledFrom{T}"/>
+    public DateTime? UnsettledFrom(IEnumerable<GlookoMeterReading?> readings) => GlookoDeletions.UnsettledFrom(readings, RawTime);
+
+    private DateTime RawTime(GlookoMeterReading reading) => _timeMapper.GetRawGlookoDate(reading.Timestamp, null);
+
+    /// <remarks>
+    /// Glooko's guid, else the RAW fake-UTC string, which is stable across timezone re-correction, unlike corrected
+    /// ticks, so a re-sync upserts rather than duplicates.
+    /// </remarks>
+    private static string IdOf(GlookoEgv egv) =>
+        !string.IsNullOrEmpty(egv.Guid) ? LegacyIds.Of("egv", egv.Guid) : LegacyIds.Of("egv_raw", egv.DisplayTime);
+
+    /// <inheritdoc cref="IdOf(GlookoEgv)"/>
+    private static string IdOf(GlookoCgmReading reading) =>
+        !string.IsNullOrEmpty(reading.Guid) ? LegacyIds.Of("cgm", reading.Guid) : LegacyIds.Of("cgm_raw", reading.Timestamp);
+
+    /// <remarks>
+    /// Raw ticks have a kind of their own: they can equal the corrected ticks in an id stored as "meter", and a reading
+    /// whose id is already stored is skipped.
+    /// </remarks>
+    private string IdOf(GlookoMeterReading reading) =>
+        !string.IsNullOrEmpty(reading.Guid) ? LegacyIds.Of("meter", reading.Guid) : LegacyIds.Of("meter_raw", RawTime(reading).Ticks);
 
     private GlucoseDirection? ParseTrendToDirection(string? trend)
     {

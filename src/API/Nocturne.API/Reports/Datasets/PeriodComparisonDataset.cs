@@ -92,13 +92,18 @@ internal sealed class PeriodComparisonDataset : ReportDataset<PeriodComparisonPa
 
     public override string RequiredScope => Scope.GlucoseRead;
 
+    private const string WordA = "aSensorRange";
+    private const string WordB = "bSensorRange";
+    private const string MissingA = "basalScheduleMissingHoursA";
+    private const string MissingB = "basalScheduleMissingHoursB";
+
     private static readonly IReadOnlyList<ReportField> RowFields =
     [
         new("metric", "Figure key", ReportFieldKind.Category, null, "The figure's key: tirTarget, gmi, cv and so on."),
         new("group", "Group", ReportFieldKind.Category, null, "The group the figure is listed under."),
         new("label", "Figure", ReportFieldKind.Category, null, "The figure's name."),
-        new("a", "Period A", ReportFieldKind.Number, null, "The figure over period A, in the row's unit; empty where A has no data."),
-        new("b", "Period B", ReportFieldKind.Number, null, "The figure over period B, in the row's unit; empty where B has no data."),
+        new("a", "Period A", ReportFieldKind.Number, null, "The figure over period A, in the row's unit; empty where A has no data, or too little for it.", WordField: WordA),
+        new("b", "Period B", ReportFieldKind.Number, null, "The figure over period B, in the row's unit; empty where B has no data, or too little for it.", WordField: WordB),
         new("delta", "Change", ReportFieldKind.Number, null, "B minus A, in the row's unit."),
         new("changePercent", "Change (%)", ReportFieldKind.Number, "%", "The change as a percent of A."),
         new("direction", "Direction", ReportFieldKind.Category, null,
@@ -108,7 +113,17 @@ internal sealed class PeriodComparisonDataset : ReportDataset<PeriodComparisonPa
             "better or worse: whether B's value is better than A's for this figure; empty where neither a rise nor a fall is better, or nothing changed."),
         new("color", "Color", ReportFieldKind.Category, null, "A glucose range's theme color, for the time in each range rows; their bar is drawn in it."),
         GlucoseStatisticsDataset.BasalEstimatedField with { Scope = null },
+        ScheduleMissingField(MissingA, "A"),
+        ScheduleMissingField(MissingB, "B"),
     ];
+
+    /// <summary><see cref="GlucoseStatisticsDataset.BasalScheduleMissingField"/> of one period.</summary>
+    private static ReportField ScheduleMissingField(string name, string period) => GlucoseStatisticsDataset.BasalScheduleMissingField with
+    {
+        Name = name,
+        Label = $"{GlucoseStatisticsDataset.BasalScheduleMissingField.Label}, period {period}",
+        Scope = null,
+    };
 
     public override IReadOnlyList<ReportField> Fields => RowFields;
 
@@ -185,8 +200,11 @@ internal sealed class PeriodComparisonDataset : ReportDataset<PeriodComparisonPa
     /// <summary>Which way a figure is better, or neither.</summary>
     internal enum Better { Neither, Higher, Lower }
 
-    /// <summary>How one figure of the comparison is shown: its row key, group, words, unit and which way is better.</summary>
-    /// <param name="Insulin">Read from insulin and carb records, so left out without <see cref="Scope.TreatmentsRead"/>.</param>
+    /// <summary>
+    /// How one figure of the comparison is shown: its row key, group, words, unit and which way is better. An
+    /// <paramref name="Insulin"/> figure is read from insulin and carb records, so it is left out without
+    /// <see cref="Scope.TreatmentsRead"/>.
+    /// </summary>
     internal sealed record Figure(
         PeriodComparisonMetric Metric,
         string Key,
@@ -231,8 +249,8 @@ internal sealed class PeriodComparisonDataset : ReportDataset<PeriodComparisonPa
 
         new(PeriodComparisonMetric.Gmi, "gmi", "Overview", "GMI", "%", Better.Lower),
         new(PeriodComparisonMetric.Cv, "cv", "Overview", "Variability (CV)", "%", Better.Lower),
-        new(PeriodComparisonMetric.Gri, "gri", "Overview", "Glycemic risk index", "", Better.Lower)
-            { Description = "Glycemic risk index: a score from 0 to 100 computed from the percent of time very low, low, high and very high." },
+        new(PeriodComparisonMetric.Gri, "gri", "Overview", "Glycemia Risk Index", "", Better.Lower)
+            { Description = "Glycemia Risk Index: a score from 0 to 100 computed from the percent of time very low, low, high and very high." },
         new(PeriodComparisonMetric.Mean, "mean", "Overview", "Mean glucose", GlucoseUnitToken, Better.Neither),
         new(PeriodComparisonMetric.HyperMinutesPerDay, "highMinutesPerDay", "Overview", "Time high per day", "min", Better.Lower)
             { Description = "Minutes per day with glucose above the consensus range (high and very high), over the days the readings cover." },
@@ -302,15 +320,22 @@ internal sealed class PeriodComparisonDataset : ReportDataset<PeriodComparisonPa
         var treatments = request.HasScope(Scope.TreatmentsRead);
         var (periodA, periodB) = (await FiguresAsync(request, a, zone, cancellationToken), await FiguresAsync(request, b, zone, cancellationToken));
         var comparison = PeriodComparisonCalculator.Build(periodA, periodB, request.UseMmol ? GlucoseUnit.Mmol : GlucoseUnit.MgDl);
-        var rows = Rows(comparison, treatments, periodA.Insulin.IsBasalEstimated || periodB.Insulin.IsBasalEstimated);
+        var rows = Rows(comparison, treatments, periodA.Insulin, periodB.Insulin);
+        var estimates = new[]
+        {
+            SensorRangeShareFields.Note(comparison.PeriodA.OutsideSensorRange, "The mean of A"),
+            SensorRangeShareFields.Note(comparison.PeriodB.OutsideSensorRange, "The mean of B"),
+        }.OfType<string>().ToList();
 
         return new ReportDatasetOutput
         {
             Rows = rows,
-            Summary = Summarise(a, b, rows, comparison.PeriodA.HasData, comparison.PeriodB.HasData, treatments, clock.Zone is null),
+            Summary = Summarise(a, b, rows, comparison.PeriodA.HasData, comparison.PeriodB.HasData, treatments, clock.Zone is null)
+                + string.Concat(estimates.Select(e => "\n" + e)),
             Facts = FactsOf(rows),
             Sentence = $"A is {a.Describe(dates)}; B is {b.Describe(dates)}."
-                + (treatments ? "" : " Insulin and carb figures need the treatments.read scope, which this token does not hold."),
+                + (treatments ? "" : " Insulin and carb figures need the treatments.read scope, which this token does not hold.")
+                + string.Concat(estimates.Select(e => " " + e)),
             Context = context,
             Window = window,
             Periods = [WindowOf(a, a, zone), WindowOf(b, b, zone)],
@@ -380,9 +405,10 @@ internal sealed class PeriodComparisonDataset : ReportDataset<PeriodComparisonPa
     /// <summary>
     /// One row per figure the calculator compared, insulin figures only for a token that reads treatments. The
     /// percent change is rounded to one decimal for the cell. A figure that counts basal says whether the basal of
-    /// either period is not exact (<paramref name="basalEstimated"/>).
+    /// either period is not exact, and the hours each leaves out.
     /// </summary>
-    internal static IReadOnlyList<IReadOnlyDictionary<string, object?>> Rows(PeriodComparison comparison, bool treatments, bool basalEstimated)
+    internal static IReadOnlyList<IReadOnlyDictionary<string, object?>> Rows(
+        PeriodComparison comparison, bool treatments, InsulinDeliveryStatistics insulinA, InsulinDeliveryStatistics insulinB)
     {
         var compared = comparison.Metrics.ToDictionary(m => m.Metric);
         var glucoseUnit = comparison.Units == GlucoseUnit.Mmol ? "mmol/L" : "mg/dL";
@@ -407,13 +433,17 @@ internal sealed class PeriodComparisonDataset : ReportDataset<PeriodComparisonPa
                 ["label"] = figure.Label,
                 ["a"] = Finite(metric.ValueA),
                 ["b"] = Finite(metric.ValueB),
+                [WordA] = metric.ValueAOutsideSensorRange?.ToShownText(),
+                [WordB] = metric.ValueBOutsideSensorRange?.ToShownText(),
                 ["delta"] = delta,
                 ["changePercent"] = change,
                 ["direction"] = delta switch { null => null, 0 => "flat", > 0 => "up", _ => "down" },
                 ["unit"] = figure.Unit == GlucoseUnitToken ? glucoseUnit : figure.Unit,
                 ["verdict"] = verdict,
                 ["color"] = figure.Color,
-                [GlucoseStatisticsDataset.BasalEstimatedField.Name] = figure.Basal ? basalEstimated : null,
+                [GlucoseStatisticsDataset.BasalEstimatedField.Name] = figure.Basal ? insulinA.IsBasalEstimated || insulinB.IsBasalEstimated : null,
+                [MissingA] = figure.Basal ? insulinA.BasalScheduleMissingHours : null,
+                [MissingB] = figure.Basal ? insulinB.BasalScheduleMissingHours : null,
             });
         }
         return rows;
@@ -464,10 +494,14 @@ internal sealed class PeriodComparisonDataset : ReportDataset<PeriodComparisonPa
             if (row["a"] is null && row["b"] is null)
                 continue;
             var unit = row["unit"] is string { Length: > 0 } u ? (u == "%" ? "%" : " " + u) : "";
+            string Side(string key, string word) =>
+                row.GetValueOrDefault(word) as string ?? F(row[key]) + (row[key] is null ? "" : unit);
             var change = row["delta"] is double d
                 ? $" (change {(d > 0 ? "+" : "")}{F(d)}{unit}{(row["verdict"] is string v ? $", {v}" : "")})"
                 : "";
-            lines.Add($"{row["label"]}: {F(row["a"])}{(row["a"] is null ? "" : unit)} in A, {F(row["b"])}{(row["b"] is null ? "" : unit)} in B{change}.");
+            lines.Add($"{row["label"]}: {Side("a", WordA)} in A, {Side("b", WordB)} in B{change}."
+                + GlucoseStatisticsDataset.ScheduleMissingNote(row.GetValueOrDefault(MissingA), " in A")
+                + GlucoseStatisticsDataset.ScheduleMissingNote(row.GetValueOrDefault(MissingB), " in B"));
         }
         if (!treatments)
             lines.Add("Insulin and carb figures are not shown: they need the treatments.read scope, which this token does not hold.");

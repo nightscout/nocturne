@@ -1,4 +1,6 @@
+using System.Text.Json.Serialization;
 using Nocturne.Core.Models.Alerts;
+using Nocturne.Core.Models.V4;
 
 namespace Nocturne.Core.Models.ClientDevices;
 
@@ -59,6 +61,13 @@ public class DeviceActionIntent
     /// Devices must tolerate it being absent.
     /// </summary>
     public decimal? GlucoseValue { get; set; }
+
+    /// <summary>
+    /// Set when glucose was past what the sensor can measure, so <see cref="GlucoseValue"/> is a stand-in and the
+    /// device shows LOW or HIGH. Absent otherwise, and in snapshots.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SensorRangeSide? OutsideSensorRange { get; set; }
 
     /// <summary>Glucose trend direction string. Live-only, like <see cref="GlucoseValue"/>; null in snapshots.</summary>
     public string? Trend { get; set; }

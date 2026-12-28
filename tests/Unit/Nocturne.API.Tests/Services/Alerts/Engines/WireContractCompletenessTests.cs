@@ -39,6 +39,11 @@ public class WireContractCompletenessTests
             // The host matches a reported sensor state to the reading's source before it sends
             // the state; the engine reads only the state.
             nameof(SensorContext.LatestSource),
+            // Only the texts of an alert say LOW or HIGH; the engine compares the stand-in as the value.
+            nameof(SensorContext.LatestOutsideSensorRange),
+            // Computed from it, for the replay.
+            nameof(SensorContext.LatestIsBelowSensorRange),
+            nameof(SensorContext.LatestIsAboveSensorRange),
             // The host reports a pump-mode span or an override the engine was not sent; the engine
             // reads only the spans it is sent.
             nameof(SensorContext.PumpModesRead),

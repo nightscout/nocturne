@@ -87,6 +87,7 @@ public class TrackerLegacyFallbacksControllerTests
 
         body.Fallbacks.Should().BeEmpty();
         body.Covered.Should().ContainSingle().Which.DefinitionIds.Should().Equal(SensorTrackerId);
+        body.TrackersWithheld.Should().BeFalse();
         _service.Verify(s => s.GetAsync(true, It.IsAny<CancellationToken>()), Times.Never);
     }
 
@@ -97,6 +98,7 @@ public class TrackerLegacyFallbacksControllerTests
 
         body.Fallbacks.Should().BeEmpty();
         body.Covered.Should().BeEmpty();
+        body.TrackersWithheld.Should().BeTrue();
         _service.Verify(s => s.GetAsync(It.IsAny<bool>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 

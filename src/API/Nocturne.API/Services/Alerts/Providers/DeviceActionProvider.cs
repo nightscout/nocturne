@@ -85,6 +85,7 @@ internal sealed class DeviceActionProvider(
             Acknowledged = false,
             StartedAt = payload.ReadingTimestamp,
             GlucoseValue = payload.GlucoseValue,
+            OutsideSensorRange = payload.OutsideSensorRange,
             Trend = payload.Trend,
         };
 

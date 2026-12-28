@@ -120,7 +120,8 @@ internal sealed class RustBackedAlertEngine(
                 result.Renotify is { AfterGap: true },
                 response.Tracker!.WatchedUntil,
                 response.Tracker.RenotifyFrom),
-            stored);
+            stored,
+            result.HeldBackBy ?? []);
         if (write.StateMoved)
             return null;
 
@@ -139,7 +140,7 @@ internal sealed class RustBackedAlertEngine(
             ClockAnomalies = result.ClockAnomaly?
                 .Select(a => new ClockAnomaly(a.Fact, TimeSpan.FromMilliseconds(a.AheadMs)))
                 .ToList() ?? [],
-            MetBy = RustEnvelopeMapper.MetByFromWire(result.MetBy),
+            MetBy = RustEnvelopeMapper.MetByFromWire(result.MetBy, context.LatestOutsideSensorRange),
         };
     }
 

@@ -18,6 +18,7 @@
   import { AmbulatoryGlucoseProfile } from "#lib/components/ambulatory-glucose-profile/index.js";
   import TIRStackedChart from "#lib/components/reports/TIRStackedChart.svelte";
   import ReliabilityBadge from "#lib/components/reports/ReliabilityBadge.svelte";
+  import SensorRangeNote from "#lib/components/reports/SensorRangeNote.svelte";
   import TimeZoneNote from "#lib/components/reports/TimeZoneNote.svelte";
   import FigureStrip from "#lib/components/reports/FigureStrip.svelte";
   import GlycemicRiskIndexChart from "#lib/components/reports/GlycemicRiskIndexChart.svelte";
@@ -197,6 +198,7 @@
       ]}
     />
 
+    <SensorRangeNote share={analysis?.timeInRange?.outsideSensorRange} />
     {#if analysis?.reliability}
       <ReliabilityBadge reliability={analysis.reliability} />
     {/if}
@@ -333,7 +335,7 @@
         <CardHeader>
           <CardTitle class="flex items-center gap-2">
             <Target class="w-5 h-5" />
-            Glycemic risk index
+            Glycemia Risk Index
           </CardTitle>
           <CardDescription>Composite metric of hypo and hyperglycemia risk</CardDescription>
         </CardHeader>

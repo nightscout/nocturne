@@ -128,6 +128,21 @@ describe("plain and secret fields", () => {
     await expect.element(token).toHaveAttribute("placeholder", "Leave blank to keep current value");
   });
 
+  it("removes the credentials of a platform only once the person confirms", async () => {
+    const onDelete = vi.fn().mockResolvedValue(undefined);
+    await render(IntegrationsTabContent, { platforms: [whatsapp], onSave: vi.fn(), onDelete });
+    const question = page.getByRole("alertdialog");
+
+    await page.getByRole("button", { name: "Remove" }).click();
+    await question.getByRole("button", { name: "Cancel" }).click();
+    await expect.element(question).not.toBeInTheDocument();
+    expect(onDelete).not.toHaveBeenCalled();
+
+    await page.getByRole("button", { name: "Remove" }).click();
+    await question.getByRole("button", { name: "Remove" }).click();
+    await expect.poll(() => onDelete.mock.calls).toEqual([["whatsapp"]]);
+  });
+
   it("asks for a plain value again when the stored one cannot be read", async () => {
     await render(IntegrationsTabContent, {
       platforms: [{ ...whatsapp, fields: whatsapp.fields!.map(({ value: _, ...field }) => field) }],

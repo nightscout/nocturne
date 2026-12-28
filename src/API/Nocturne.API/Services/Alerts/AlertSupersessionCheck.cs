@@ -119,7 +119,7 @@ internal sealed class AlertSupersessionCheck(
                         alert.ExcursionId, alert.SilencedAt!.Value, now, alert.HysteresisStartedAt, renotifyAt: null, level: 0,
                         renotifyFrom: null, mutedBy: null, ct)
                     != QuietEnd.Lost)
-                    await BroadcastAsync("alert_released", alert);
+                    await BroadcastAsync(HubEvent.AlertReleased, alert);
                 break;
 
             case RustLifecycleOutcome.Renotify:
@@ -134,7 +134,7 @@ internal sealed class AlertSupersessionCheck(
         if (alert.InstanceId is { } instanceId)
             await repository.ExpirePendingDeliveriesAsync([instanceId], ct);
         await alarmRelay.ClearIfQuietAsync([alert.ExcursionId], ct);
-        await BroadcastAsync("alert_silenced", alert);
+        await BroadcastAsync(HubEvent.AlertSilenced, alert);
         logger.LogInformation(
             "Excursion {ExcursionId} of rule {AlertRuleId} is silent while a rule that supersedes it is open",
             alert.ExcursionId, alert.AlertRuleId);
@@ -157,7 +157,7 @@ internal sealed class AlertSupersessionCheck(
             if (await repository.EndSilenceAsync(
                     alert.ExcursionId, silencedSince, now, alert.HysteresisStartedAt, renotifyAt: null, level: 0,
                     renotifyFrom: null, mutedBy: null, ct) != QuietEnd.Lost)
-                await BroadcastAsync("alert_released", alert);
+                await BroadcastAsync(HubEvent.AlertReleased, alert);
             return;
         }
 
@@ -166,7 +166,7 @@ internal sealed class AlertSupersessionCheck(
             (renotifyAt, mutedBy) => repository.EndSilenceAsync(
                 alert.ExcursionId, silencedSince, now, alert.HysteresisStartedAt, renotifyAt, level, renotifyFrom, mutedBy, ct),
             ct);
-        await BroadcastAsync("alert_released", alert);
+        await BroadcastAsync(HubEvent.AlertReleased, alert);
         if (sent == Renotification.EndedWhileSending)
             await resolutionHandler.CloseAgainIfEndedAsync(alert.ExcursionId, tenantAccessor.TenantId, ct);
         if (sent != Renotification.NotSent)
@@ -177,8 +177,8 @@ internal sealed class AlertSupersessionCheck(
         }
     }
 
-    private Task BroadcastAsync(string eventName, SupersessionCandidate alert) =>
-        broadcastService.BroadcastAlertEventAsync(eventName, new
+    private Task BroadcastAsync(HubEvent hubEvent, SupersessionCandidate alert) =>
+        broadcastService.BroadcastAlertEventAsync(hubEvent, new
         {
             tenantId = tenantAccessor.TenantId,
             excursionId = alert.ExcursionId,

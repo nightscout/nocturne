@@ -10,7 +10,7 @@ namespace Nocturne.API.Services.Profiles;
 /// <summary>
 /// The <c>pump</c>, <c>loop</c> and <c>openaps</c> properties, as Nightscout's <c>pump.js</c>,
 /// <c>loop.js</c> and <c>openaps.js</c> offer them, read from the device statuses as
-/// <c>/api/v1/devicestatus</c> serves them.
+/// Nightscout loads them (<see cref="DeviceStatus.LoadUploaderBattery"/>).
 /// </summary>
 /// <remarks>
 /// Nightscout's plugins stamp <c>moment</c> fields onto the statuses they read, and the pump
@@ -49,21 +49,14 @@ internal static class DeviceStatusProperties
     }
 
     /// <summary>
-    /// The status as <c>/api/v1/devicestatus</c> serves it, with the battery fields Nightscout's
-    /// <c>upbat.js</c> stamps onto its uploader (see <see cref="PropertiesService.UpbatLevel"/>).
+    /// The status in the wire form of <c>/api/v1/devicestatus</c>, with the battery fields Nightscout's
+    /// <c>upbat.js</c> stamps onto its uploader (see <see cref="UploaderBatteryProperty"/>).
     /// </summary>
-    private static JsonObject Document(DeviceStatus status)
+    internal static JsonObject Document(DeviceStatus status)
     {
         var document = JsonSerializer.SerializeToNode(status, DocumentJson)!.AsObject();
-        if (status.Uploader?.Battery is not null
-            && document["uploader"] is JsonObject uploader
-            && PropertiesService.ToBatteryReading(status) is var reading
-            && PropertiesService.UpbatLevel(reading) is { } level)
-        {
-            uploader["value"] = status.Uploader.Battery;
-            uploader["display"] = PropertiesService.UpbatDisplay(reading);
-            uploader["level"] = level;
-        }
+        if (document["uploader"] is JsonObject uploader)
+            UploaderBatteryProperty.Stamp(uploader, status);
         return document;
     }
 
@@ -262,7 +255,16 @@ internal static class DeviceStatusProperties
 
     private static Stamped? PredBgs(JsonObject command, long moment, Stamped? last)
     {
-        if (command["predBGs"] is not JsonObject predBgs || (last is not null && moment <= last.Moment))
+        if (last is not null && moment <= last.Moment)
+            return last;
+        var predBgs = command["predBGs"] switch
+        {
+            JsonObject curves => curves,
+            // Not stamped onto the command, which keeps the array it was sent.
+            JsonArray values => new JsonObject { ["values"] = values.DeepClone() },
+            _ => null,
+        };
+        if (predBgs is null)
             return last;
 
         predBgs["moment"] = IsoTimestamp.FromUnixMilliseconds(moment);

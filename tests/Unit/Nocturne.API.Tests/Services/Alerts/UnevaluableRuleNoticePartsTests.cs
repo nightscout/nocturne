@@ -4,6 +4,7 @@ using Moq;
 using Nocturne.API.Services.Alerts;
 using Nocturne.API.Services.Alerts.Engines;
 using Nocturne.Core.Alerts.Native;
+using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
@@ -291,6 +292,7 @@ public class UnevaluableRuleNoticePartsTests
             Mock.Of<IExcursionResolutionHandler>(),
             new ConditionVersionLog(),
             validator.Object,
+            Mock.Of<IStateSpanService>(),
             TimeProvider.System,
             NullLogger<UnevaluableRuleNotice>.Instance);
         return (notice, repository);

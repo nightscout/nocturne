@@ -120,13 +120,13 @@ describe("alerts/sounds page", () => {
   });
 
   it("names the profile once its custom sound is deleted from the page", async () => {
-    vi.stubGlobal("confirm", () => true);
     const custom = await storeCustomSound(`Doomed ${crypto.randomUUID()}`);
     config = { enabled: true, profiles: [profile("night", "Night high", custom.id)] };
     await render(SoundsPage, {});
     await expect.element(page.getByText(missingNotice)).not.toBeInTheDocument();
 
     await page.getByRole("button", { name: `Delete ${custom.name}` }).click();
+    await page.getByRole("alertdialog").getByRole("button", { name: "Delete" }).click();
 
     await expect.element(page.getByText(missingNotice)).toBeVisible();
   });

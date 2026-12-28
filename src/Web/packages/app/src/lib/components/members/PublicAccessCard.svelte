@@ -30,7 +30,11 @@
   import { dataCategoryDescription, dataCategoryName } from "./data-category-labels.svelte";
   import { accessEndDate } from "./access-end";
   import { retainQuery } from "#lib/api/retain-query.svelte.js";
-  import { describeSubmitError, errorCode } from "#lib/forms/submit-error.js";
+  import {
+    describeSubmitError,
+    errorCode,
+    type ProblemCodeMessages,
+  } from "#lib/forms/submit-error.js";
   import SignInGate from "#lib/components/auth/SignInGate.svelte";
   import { confirmIdentity } from "#lib/components/auth/confirm-identity.svelte.js";
   import { FormError } from "#lib/forms/index.js";
@@ -65,22 +69,39 @@
   const fullHistory = $derived(pendingFullHistory ?? share?.fullHistory ?? false);
 
   let busy = $state(false);
-  let confirmingRotate = $state(false);
+  /**
+   * The link the person is asked to replace, as `linkCreatedAt`, so that a later link closes the
+   * question.
+   */
+  let confirmingFor = $state<{ linkCreatedAt: string | undefined } | null>(null);
   const copy = createCopyFeedback();
   let errorMessage = $state<string | null>(null);
   let scopeWritesInFlight = $state(0);
 
-  // The read that loads this card deliberately does not carry the URL; it travels only when asked
-  // for, and each reveal is audited.
-  let revealedUrl = $state<string | null>(null);
+  type ShareLink = Awaited<ReturnType<typeof revealShareLink>>;
+
+  /**
+   * What the last reveal or new link gave. The read that loads this card deliberately does not
+   * carry the URL; it travels only when asked for, and each reveal is audited.
+   */
+  let held = $state<{ url: string | null; canReveal: boolean; linkCreatedAt?: string } | null>(
+    null
+  );
+  /** `held`, until the card reads that a later link took its place. */
+  const revealed = $derived(held && linkTime(share) > linkTime(held) ? null : held);
+  /**
+   * The `linkCreatedAt` of the link on the card. One this card made can be later than the last
+   * read.
+   */
+  const shownLinkCreatedAt = $derived((revealed ?? share)?.linkCreatedAt ?? undefined);
+  const confirmingRotate = $derived(
+    confirmingFor !== null && confirmingFor.linkCreatedAt === shownLinkCreatedAt
+  );
+  const revealedUrl = $derived(revealed?.url ?? null);
   let revealing = $state(false);
   /** Whether the URL is on screen, as opposed to merely fetched. Copying does not show it. */
   let plainVisible = $state(false);
-  /**
-   * What a reveal found, once one has run. It outranks the query's answer, which is read off the
-   * columns and so cannot see a link whose stored copy no longer decrypts.
-   */
-  let revealSucceeded = $state<boolean | null>(null);
+  const plainShown = $derived(plainVisible && revealedUrl != null);
 
   const loadFailed = $derived(share == null && !!shareQuery?.error);
   const callerAccessEndsAt = $derived(share?.callerAccessEndsAt);
@@ -120,7 +141,11 @@
   }
 
   const redactedUrl = $derived(share?.redactedUrl ?? null);
-  const canReveal = $derived(revealSucceeded ?? share?.canReveal ?? false);
+  /**
+   * What a reveal found outranks the query's answer, which is read off the columns and so cannot
+   * see a link whose stored copy no longer decrypts.
+   */
+  const canReveal = $derived(revealed?.canReveal ?? share?.canReveal ?? false);
   /** Whether there is a link to show or copy at all, as opposed to only to regenerate. */
   const recoverable = $derived(canReveal || revealedUrl != null);
 
@@ -146,20 +171,24 @@
     pendingEnabled = on;
     try {
       if (on) {
+        held = null;
+        plainVisible = false;
         await mint({ replace: false });
         onEnabled?.();
       } else {
         await disableShareLink();
-        revealedUrl = null;
+        held = null;
         plainVisible = false;
-        revealSucceeded = null;
       }
     } catch (err) {
-      confirmIdentity.askAfterRefusal(err);
-      errorMessage = describeSubmitError(
+      await showRefusal(
         err,
-        on ? "Could not create the link. Try again." : "Could not disable public access. Try again."
+        on
+          ? "Could not create the link. Try again."
+          : "Could not disable public access. Try again.",
+        { share_link_on: "Public access is already on, so the link was not replaced." }
       );
+      if (errorCode(err) === "share_link_on") onEnabled?.();
     } finally {
       busy = false;
       pendingEnabled = null;
@@ -169,48 +198,100 @@
   async function regenerate() {
     busy = true;
     errorMessage = null;
-    confirmingRotate = false;
+    confirmingFor = null;
+    const meant = shownLinkCreatedAt;
     try {
-      await mint({ replace: true });
+      await mint({ replace: true, linkCreatedAt: meant });
     } catch (err) {
-      await showRefusal(
-        err,
-        "Could not regenerate the link. Try again.",
-        "Public access is off, so there is no link to replace."
-      );
+      const readByRefusal = await showRefusal(err, "Could not regenerate the link. Try again.", {
+        share_link_off: "Public access is off, so there is no link to replace.",
+        share_link_replaced: "The link was replaced elsewhere, so nothing was changed.",
+      });
+      explainNotReplaced(errorCode(err), meant, readByRefusal ?? (await readShare()));
     } finally {
       busy = false;
     }
   }
 
-  /** Takes a freshly minted link onto the screen: the owner just asked for it. */
-  async function mint({ replace }: { replace: boolean }) {
-    revealedUrl = (await rotateShareLink({ replace })).url ?? null;
-    plainVisible = revealedUrl != null;
-    revealSucceeded = null;
+  /**
+   * Completes why the link the person `meant` was not replaced with what the read after it brought.
+   * A failure without a known code can be a lost answer to a link that was made, so a new link is
+   * then either the person's own or one made elsewhere.
+   */
+  function explainNotReplaced(code: string | undefined, meant: string | undefined, read: boolean) {
+    const refused = code === "share_link_replaced";
+    if (!read) {
+      if (refused)
+        errorMessage =
+          "The link was replaced elsewhere, so nothing was changed. The new link could not be loaded. Reload the page.";
+      return;
+    }
+    if (share?.enabled === false) {
+      errorMessage = "Public access is off, so there is no link to replace.";
+      return;
+    }
+    if (shownLinkCreatedAt === meant) return;
+    const mayReplace = !locked && !handOutLocked;
+    if (refused) {
+      if (mayReplace)
+        errorMessage =
+          "The link was replaced elsewhere, so nothing was changed. To replace the link that is on now, select Regenerate again.";
+    } else {
+      errorMessage = mayReplace
+        ? "The link was replaced. To replace the link that is on now, select Regenerate again."
+        : "The link was replaced.";
+    }
   }
 
-  /** The URL, fetched once per visit and then reused. */
-  async function loadUrl(): Promise<string | null> {
-    if (revealedUrl) return revealedUrl;
+  /** Takes a freshly minted link onto the screen: the owner just asked for it. */
+  async function mint(intent: { replace: boolean; linkCreatedAt?: string }) {
+    hold(await rotateShareLink(intent));
+    plainVisible = revealedUrl != null;
+  }
 
+  /** When a link was made, or NaN, which equals and precedes nothing, when that is not known. */
+  function linkTime(link: { linkCreatedAt?: string } | null): number {
+    return new Date(link?.linkCreatedAt ?? NaN).getTime();
+  }
+
+  /**
+   * Keeps what the server answered of the link that is on. A server that cannot show the link again
+   * answers with no URL, so the URL of the same link, held since it was made, stays.
+   */
+  function hold(link: ShareLink) {
+    const url = link.url ?? (held && linkTime(held) === linkTime(link) ? held.url : null);
+    held = { url, canReveal: link.canReveal ?? url != null, linkCreatedAt: link.linkCreatedAt };
+  }
+
+  /**
+   * The URL of the link that works now. It is asked for each time, since the link can be replaced
+   * elsewhere while the card holds one.
+   */
+  async function loadUrl(fallback: string): Promise<string | null> {
     revealing = true;
     errorMessage = null;
     try {
       const link = await revealShareLink();
-      if (link.enabled === false) {
+      const madeAt = linkTime(link);
+      const isAnother = () => !Number.isNaN(madeAt) && madeAt !== linkTime(share);
+      // Another link can share more than the card says, so it is handed out only once the card describes it.
+      if (isAnother()) await shareQuery?.refresh().catch(() => {});
+      if (link.enabled === false || share?.enabled === false) {
         errorMessage = "Public access is off, so there is no link to show or copy.";
-        await showAsOff();
+        await readAgain();
         return null;
       }
-      revealedUrl = link.url ?? null;
-      // Settles what the card could only guess at until now, which is what withdraws the show and
-      // copy controls when the stored copy turns out not to decrypt.
-      revealSucceeded = link.canReveal ?? revealedUrl != null;
+      if (isAnother()) {
+        held = null;
+        plainVisible = false;
+        errorMessage = fallback;
+        return null;
+      }
+      hold(link);
       return revealedUrl;
     } catch (err) {
       confirmIdentity.askAfterRefusal(err);
-      errorMessage = describeSubmitError(err, "Could not show the link. Try again.");
+      errorMessage = describeSubmitError(err, fallback);
       return null;
     } finally {
       revealing = false;
@@ -218,32 +299,54 @@
   }
 
   async function togglePlain() {
-    if (plainVisible) {
+    if (plainShown) {
       plainVisible = false;
       return;
     }
-    plainVisible = (await loadUrl()) != null;
+    plainVisible = (await loadUrl("Could not show the link. Try again.")) != null;
   }
 
-  /** Says why a change was refused, with `whenOff` for a link that was turned off elsewhere. */
-  async function showRefusal(err: unknown, fallback: string, whenOff: string) {
+  /**
+   * Says why a change was refused, with `changed` for a link that was turned on or off or replaced
+   * elsewhere. Answers whether the read that such a change asks for worked, or undefined when none
+   * was asked for.
+   */
+  async function showRefusal(
+    err: unknown,
+    fallback: string,
+    changed: ProblemCodeMessages
+  ): Promise<boolean | undefined> {
     confirmIdentity.askAfterRefusal(err);
-    errorMessage = describeSubmitError(err, fallback, { share_link_off: whenOff });
-    if (errorCode(err) === "share_link_off") await showAsOff();
+    errorMessage = describeSubmitError(err, fallback, changed);
+    const code = errorCode(err);
+    return code !== undefined && code in changed ? readAgain() : undefined;
   }
 
   async function showChangeRefusal(err: unknown, fallback: string) {
-    await showRefusal(err, fallback, "Public access is off, so your change was not saved.");
+    await showRefusal(err, fallback, {
+      share_link_off: "Public access is off, so your change was not saved.",
+    });
   }
 
-  /** Reads a link that was turned off elsewhere again, and drops what the card holds of it. */
-  async function showAsOff() {
-    revealedUrl = null;
+  /**
+   * Reads a link that was turned on or off or replaced elsewhere again, and drops what the card
+   * holds of it.
+   */
+  async function readAgain(): Promise<boolean> {
+    held = null;
     plainVisible = false;
-    revealSucceeded = null;
-    confirmingRotate = false;
+    confirmingFor = null;
     pendingFullHistory = null;
-    await shareQuery?.refresh().catch(() => {});
+    return readShare();
+  }
+
+  /** Reads the link again, and answers whether that worked. */
+  async function readShare(): Promise<boolean> {
+    if (!shareQuery) return false;
+    return shareQuery.refresh().then(
+      () => true,
+      () => false
+    );
   }
 
   async function toggleScope(scope: string) {
@@ -275,10 +378,19 @@
     }
   }
 
+  // The copy starts in the click with the link still to come (see `copyDeferredToClipboard`).
   async function copyLink() {
-    const url = await loadUrl();
-    if (!url) return;
-    await copy.copy(url);
+    // A replaced link has left the screen, and the copy must not put the new one there.
+    plainVisible = plainShown;
+    const loaded = loadUrl("Could not copy the link. Try again.");
+    const copied = await copy.copyDeferred(
+      loaded.then((url) => url ?? Promise.reject(new Error("There is no link to copy.")))
+    );
+    if ((await loaded) && !copied) {
+      errorMessage = plainShown
+        ? "Could not copy to the clipboard. Select the link and copy it manually."
+        : "Could not copy to the clipboard. Show the link, then select it and copy it manually.";
+    }
   }
 
   function formatDate(date: Date | string | undefined | null): string {
@@ -375,7 +487,7 @@
               class="flex h-11 min-w-0 flex-1 items-center gap-2 rounded-lg border border-border bg-background px-3 font-mono text-sm"
             >
               <LinkIcon class="h-4 w-4 shrink-0 text-muted-foreground" />
-              {#if plainVisible && revealedUrl}
+              {#if plainShown}
                 <span class="truncate" data-testid="public-access-url">{revealedUrl}</span>
               {:else if redactedUrl}
                 <span class="truncate" data-testid="public-access-url-redacted">
@@ -393,15 +505,15 @@
                   variant="ghost"
                   size="icon"
                   class="shrink-0"
-                  disabled={revealing || (handOutLocked && !plainVisible)}
+                  disabled={busy || revealing || (handOutLocked && !plainShown)}
                   aria-describedby={handOutLocked ? handOutDescribedBy : undefined}
                   onclick={togglePlain}
-                  aria-label={plainVisible ? "Hide the link" : "Show the link"}
+                  aria-label={plainShown ? "Hide the link" : "Show the link"}
                   data-testid="public-access-reveal"
                 >
                   {#if revealing}
                     <Loader2 class="h-4 w-4 animate-spin" />
-                  {:else if plainVisible}
+                  {:else if plainShown}
                     <EyeOff class="h-4 w-4" />
                   {:else}
                     <Eye class="h-4 w-4" />
@@ -410,7 +522,7 @@
                 <Button
                   variant="outline"
                   class="shrink-0"
-                  disabled={revealing || handOutLocked}
+                  disabled={busy || revealing || handOutLocked}
                   aria-describedby={handOutLocked ? handOutDescribedBy : undefined}
                   onclick={copyLink}
                 >
@@ -427,7 +539,7 @@
                 class="shrink-0"
                 disabled={busy || revealing || locked || handOutLocked}
                 aria-describedby={handOutDescribedBy}
-                onclick={() => (confirmingRotate = true)}
+                onclick={() => (confirmingFor = { linkCreatedAt: shownLinkCreatedAt })}
               >
                 <RefreshCw class="mr-1.5 h-4 w-4" />
                 Regenerate
@@ -443,7 +555,7 @@
                 Regenerating invalidates the current link immediately.
               </span>
               <div class="flex shrink-0 gap-2">
-                <Button variant="ghost" size="sm" onclick={() => (confirmingRotate = false)}>
+                <Button variant="ghost" size="sm" onclick={() => (confirmingFor = null)}>
                   Cancel
                 </Button>
                 <Button

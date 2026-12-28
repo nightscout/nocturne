@@ -10,7 +10,7 @@ namespace Nocturne.API.Services.V4;
 
 /// <summary>
 /// Re-resolves the schedule-derived rates of percent temp basals (resolved from the schedule, or
-/// still unknown) in the span a schedule, profile or activation change governs. Uploaded rates are
+/// still unknown), and of extended boluses given beside the basal, in the span a schedule, profile or activation change governs. Uploaded rates are
 /// never touched.
 /// </summary>
 public interface ITempBasalRateReresolver
@@ -109,7 +109,11 @@ internal sealed class TempBasalRateReresolver(
                 changed += await ReresolveAsync(window, rates, tempBasals, ct);
 
             if (changed > 0)
-                await services.GetRequiredService<ITenantCache>().RemoveFamilyAsync(TenantCacheFamily.Statistics, ct);
+            {
+                var cache = services.GetRequiredService<ITenantCache>();
+                foreach (var family in LegacyReadCacheInvalidation.MadeFromSchedule)
+                    await cache.RemoveFamilyAsync(family, CancellationToken.None);
+            }
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -127,11 +131,11 @@ internal sealed class TempBasalRateReresolver(
             var page = await tempBasals.GetScheduleDerivedAsync(window.From, window.To, after, PageSize, ct);
             foreach (var (tempBasal, (rate, scheduled)) in page.Zip(await rates.RatesAtAsync(page, ct)))
             {
-                var percent = tempBasal.Percent!.Value;
                 if (rate == tempBasal.Rate && scheduled == tempBasal.ScheduledRate)
                     continue;
 
-                if (await tempBasals.SetScheduleDerivedRateAsync(tempBasal.Id, percent, tempBasal.Rate, rate, scheduled, ct))
+                if (await tempBasals.SetScheduleDerivedRateAsync(
+                        tempBasal.Id, tempBasal.Percent, tempBasal.Rate, rate, scheduled, ct))
                     changed++;
             }
 

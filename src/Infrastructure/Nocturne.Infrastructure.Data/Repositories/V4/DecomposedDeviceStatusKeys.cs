@@ -67,9 +67,9 @@ public sealed class DecomposedDeviceStatusKeys(INocturneDbContextFactory context
         => StampAsync(source, fingerprints, carrying: null, ct);
 
     /// <inheritdoc />
-    public Task FinishRewriteAsync(string source, string legacyId, string fingerprint, CancellationToken ct = default)
-        => StampAsync(
-            source, new Dictionary<string, string> { [legacyId] = fingerprint }, IDecomposedDeviceStatusKeys.RewriteUnderWay, ct);
+    public Task FinishWriteAsync(
+        string source, IReadOnlyDictionary<string, string> fingerprints, CancellationToken ct = default)
+        => StampAsync(source, fingerprints, IDecomposedDeviceStatusKeys.WriteUnderWay, ct);
 
     private async Task StampAsync(
         string source, IReadOnlyDictionary<string, string> fingerprints, string? carrying, CancellationToken ct)

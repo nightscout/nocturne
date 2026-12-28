@@ -7,6 +7,7 @@ using Nocturne.API.Configuration;
 using Nocturne.API.Authorization;
 using Nocturne.API.Extensions;
 using Nocturne.API.Filters;
+using Nocturne.API.Helpers;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Contracts.DeviceStatuses;
 using Nocturne.Core.Contracts.Legacy;
@@ -50,7 +51,6 @@ public class DeviceStatusController : BaseV3Controller<DeviceStatus>
     [NightscoutEndpoint("/api/v3/devicestatus")]
     [ProducesResponseType(typeof(V3CollectionResponse<object>), 200)]
     [ProducesResponseType(typeof(V3ErrorResponse), 400)]
-    [ProducesResponseType(304)]
     [ProducesResponseType(500)]
     [RequireScope(Scope.DevicesRead)]
     [ErrorEnvelope]
@@ -59,10 +59,8 @@ public class DeviceStatusController : BaseV3Controller<DeviceStatus>
         var parameters = ParseV3QueryParameters();
 
         var find = FindQuery
-            .ParseDeviceStatus(
-                ConvertFilterCriteriaToFindQuery(parameters.FilterCriteria)
-                    ?? ConvertV3FilterToV1Find(parameters.Filter))
-            .WithFieldRenamed("identifier", "_id")
+            .ParseDeviceStatus(FindOf(parameters))
+            .WithIdentifierAsId()
             .OnlyValid();
 
         var deviceStatusList = (
@@ -78,20 +76,11 @@ public class DeviceStatusController : BaseV3Controller<DeviceStatus>
 
         var mappedData = deviceStatusList.Select(ToDocument).ToList();
 
-        // Check for conditional requests (304 Not Modified)
-        var lastModified = GetLastModified(deviceStatusList.Cast<object>());
-
-        if (lastModified.HasValue && ShouldReturn304(lastModified.Value, parameters))
-        {
-            return this.NotModified();
-        }
-
-        // The documents are JSON nodes the timestamp reflection can't read, and the emitted
-        // ETag must match the one the 304 check above compares against.
+        // The documents are JSON nodes, which the timestamp reflection can't read.
         var response = CreateV3CollectionResponse(
             mappedData,
             parameters,
-            lastModified
+            GetLastModified(deviceStatusList)
         );
 
         _logger.LogDebug(
@@ -195,42 +184,45 @@ public class DeviceStatusController : BaseV3Controller<DeviceStatus>
             {
                 return CreateV3ErrorResponse(400, "Bad or missing app field"); // Exact Nightscout error message
             }
-            ProcessDeviceStatusForCreation(deviceStatus);
         }
 
-        // For single record POSTs, check for deduplication (AAPS expects isDeduplication response)
         var recordsList = deviceStatusRecords.ToList();
-        DeviceStatus? existing = null;
-        if (recordsList.Count == 1)
-        {
-            var single = recordsList[0];
-            if (!string.IsNullOrEmpty(single.Id))
-            {
-                existing = await _deviceStatuses.GetDeviceStatusByIdAsync(
-                    single.Id,
-                    cancellationToken
-                );
-                // A create with isValid: false is not a duplicate of the status its id names: it
-                // deletes it, when the write names it (InvalidUploads in Services/V4).
-                if (existing is { Id: { } existingId } && single.IsValid != false)
-                {
-                    var sent = deviceStatusData.ValueKind == JsonValueKind.Array
-                        ? deviceStatusData[0]
-                        : deviceStatusData;
-                    if (UnwrittenUpdateAnswer(
-                            V3Collection.DeviceStatus, sent, ToDocument(existing), existingId,
-                            replace: true, deduplication: true) is { } refused)
-                        return refused;
+        var single = recordsList is [var only] ? only : null;
+        var existing = single is null ? null : await FindStoredAsync(single, cancellationToken);
+        if (existing is null && await IsErasedAsync(V3Collection.DeviceStatus, single?.Id, cancellationToken))
+            return V3Deduplicated(single!.Id, srvModified: null);
 
-                    return V3Deduplicated(existingId, existing.SrvModified);
-                }
+        var named = !string.IsNullOrEmpty(single?.Id);
+        foreach (var deviceStatus in recordsList)
+            ProcessDeviceStatusForCreation(deviceStatus);
+
+        // A create with isValid: false is not a duplicate of the status its id names: it deletes it, when the
+        // write names it (InvalidUploads in Services/V4).
+        if (existing is { Id: { } existingId } && single!.IsValid != false)
+        {
+            var sent = deviceStatusData.ValueKind == JsonValueKind.Array
+                ? deviceStatusData[0]
+                : deviceStatusData;
+            var refused = UnwrittenUpdateAnswer(
+                V3Collection.DeviceStatus, sent, ToDocument(existing), existingId, replace: true, deduplication: true);
+            // As for a treatment: one matched to a status that names no app is a status of its own.
+            if (refused is not null && (named || AppOf(existing) == AppOf(single)))
+                return refused;
+
+            if (refused is null)
+            {
+                _documentProcessingService.PurifyDocument(single);
+                if (await _deviceStatuses.ReplaceDeviceStatusAsync(existingId, single, cancellationToken) is { } replaced)
+                    return V3Deduplicated(existingId, replaced.SrvModified);
+
+                single.Id = existingId;
             }
         }
 
         var projectedResults = await _deviceStatuses.CreateDeviceStatusesAsync(
             recordsList, cancellationToken: cancellationToken);
 
-        if (recordsList.Count == 1 && projectedResults.Rejected is [{ Reason: var reason }])
+        if (projectedResults.Rejected is [{ Reason: var reason }, ..] && (recordsList.Count == 1 || projectedResults.Count == 0))
             return CreateV3ErrorResponse(400, reason);
 
         if (existing != null && projectedResults.Invalidated.Count > 0)
@@ -241,7 +233,7 @@ public class DeviceStatusController : BaseV3Controller<DeviceStatus>
             return CreatedAtAction(
                 nameof(GetDeviceStatusById),
                 new { id = projectedResults.First().Id },
-                new V3Envelope<object> { Result = projectedResults.Select(ToDocument).ToList() }
+                new V3Envelope<object> { Result = UploadEcho.InSubmittedOrder(projectedResults, ToDocument) }
             );
         }
 
@@ -265,7 +257,7 @@ public class DeviceStatusController : BaseV3Controller<DeviceStatus>
     [ProducesResponseType(200)]
     [ProducesResponseType(412)]
     [ProducesResponseType(typeof(V3ErrorResponse), 400)]
-    [ProducesResponseType(typeof(V3ErrorResponse), 404)]
+    [ProducesResponseType(typeof(V3CreateResponse), 201)]
     [ProducesResponseType(410)]
     [ErrorEnvelope]
     public async Task<IActionResult> UpdateDeviceStatus(
@@ -277,7 +269,7 @@ public class DeviceStatusController : BaseV3Controller<DeviceStatus>
         _logger.LogInformation("Updating device status {Id}", id);
 
         // Nightscout V3 Strict Validation: app field is required for PUT
-        if (!request.TryGetProperty("app", out _))
+        if (request.ValueKind != JsonValueKind.Object || !request.TryGetProperty("app", out _))
         {
             return CreateV3ErrorResponse(400, "Bad or missing app field");
         }
@@ -308,25 +300,32 @@ public class DeviceStatusController : BaseV3Controller<DeviceStatus>
             return ImmutableFieldRefusal("isValid");
 
         if (stored is not null
-            && UnwrittenUpdateAnswer(V3Collection.DeviceStatus, request, ToDocument(stored), id, replace: true) is { } refused)
+            && (UnwrittenUpdateAnswer(V3Collection.DeviceStatus, request, ToDocument(stored), id, replace: true)
+                ?? UndatedReplaceRefusal(request)) is { } refused)
             return refused;
 
-        // Ensure ID matches
-        if (deviceStatus.Id != null && deviceStatus.Id != id)
+        if (deviceStatus.Id is { } sentId && !IsServedAs(sentId, id) && !IsServedAs(sentId, stored?.Id))
         {
             return CreateV3ErrorResponse(400, "ID mismatch");
         }
 
-        if (string.IsNullOrEmpty(deviceStatus.CreatedAt))
-        {
-            deviceStatus.CreatedAt = IsoTimestamp.Format(DateTime.UtcNow);
-        }
+        if (await _deviceStatuses.ReplaceDeviceStatusAsync(id, deviceStatus, cancellationToken) is not null)
+            return V3Replaced();
 
-        var updated = await _deviceStatuses.ReplaceDeviceStatusAsync(id, deviceStatus, cancellationToken);
-        if (updated is null)
+        if (await IsErasedAsync(V3Collection.DeviceStatus, id, cancellationToken)
+            || (await _deviceStatuses.GetDeviceStatusTombstonesAsync(id, cancellationToken)).Count > 0)
             return await DeviceStatusMissingAsync(id, cancellationToken);
 
-        return V3Replaced();
+        // Stored under the id its path names, as Nightscout does.
+        if (UndatedReplaceRefusal(request) is { } undated)
+            return undated;
+
+        deviceStatus.Id = id;
+        var created = await _deviceStatuses.CreateDeviceStatusesAsync([deviceStatus], cancellationToken: cancellationToken);
+        if (created.Rejected is [{ Reason: var reason }])
+            return CreateV3ErrorResponse(400, reason);
+
+        return V3Created(nameof(GetDeviceStatusById), created.Single().Id);
     }
 
     /// <summary>
@@ -365,6 +364,85 @@ public class DeviceStatusController : BaseV3Controller<DeviceStatus>
             $"Device status with ID '{id}' was not found",
             cancellationToken);
 
+    /// <summary>
+    /// Change the fields of a device status that the body names, and leave the rest as they are.
+    /// </summary>
+    /// <param name="id">Device status ID</param>
+    /// <param name="patchData">The fields to set. An object or an array replaces the stored one whole.</param>
+    /// <param name="cancellationToken">Cancellation token</param>
+    /// <returns><c>{"status": 200}</c> on success</returns>
+    /// <response code="400">The body names no field, changes one the client may not modify, such as <c>date</c>, or cannot be read.</response>
+    /// <response code="404">No device status is stored under the ID.</response>
+    /// <response code="410">The device status was deleted.</response>
+    [HttpPatch("{id}")]
+    [Authorize]
+    [RequireScope(Scope.DevicesReadWrite)]
+    [NightscoutEndpoint("/api/v3/devicestatus/{id}")]
+    [ProducesResponseType(200)]
+    [ProducesResponseType(412)]
+    [ProducesResponseType(typeof(V3ErrorResponse), 400)]
+    [ProducesResponseType(typeof(V3ErrorResponse), 404)]
+    [ProducesResponseType(410)]
+    [ProducesResponseType(typeof(V3ErrorResponse), 422)]
+    [ProducesResponseType(500)]
+    [ErrorEnvelope]
+    public async Task<ActionResult> PatchDeviceStatus(
+        string id,
+        [FromBody] JsonElement patchData,
+        CancellationToken cancellationToken = default
+    )
+    {
+        if (EmptyBodyRefusal(patchData) is { } empty)
+            return empty;
+
+        if (await _deviceStatuses.GetDeviceStatusByIdAsync(id, cancellationToken) is not { } stored)
+            return await DeviceStatusMissingAsync(id, cancellationToken);
+
+        if (UnwrittenUpdateAnswer(V3Collection.DeviceStatus, patchData, ToDocument(stored), id, replace: false) is { } refused)
+            return refused;
+
+        JsonMergePatch.ApplyClientPatch(stored, patchData);
+        _documentProcessingService.SanitizeNamed(stored, JsonMergePatch.NamesOf(patchData));
+
+        return await _deviceStatuses.ReplaceDeviceStatusAsync(id, stored, cancellationToken) is null
+            ? await DeviceStatusMissingAsync(id, cancellationToken)
+            : V3Patched();
+    }
+
+    /// <summary>
+    /// The stored status a create is of: the one its id names, else, as in Nightscout, the one of the same device and
+    /// time. Two apps that name one device each keep theirs, where Nightscout refuses the second.
+    /// </summary>
+    private async Task<DeviceStatus?> FindStoredAsync(DeviceStatus status, CancellationToken ct)
+    {
+        if (!string.IsNullOrEmpty(status.Id))
+        {
+            await _deviceStatuses.SettleServedIdsAsync([status], ct);
+            return await _deviceStatuses.GetDeviceStatusByUploadedIdAsync(status.Id, ct);
+        }
+
+        var mills = status.Date is > 0 and var date ? date : ParseCreatedAtMills(status.CreatedAt);
+        if (status.IsValid == false || mills is null)
+            return null;
+
+        var sameTime = FindQuery.ParseDeviceStatus(JsonSerializer.Serialize(new Dictionary<string, object?>
+        {
+            ["device"] = status.Device,
+            ["date"] = mills,
+        }));
+        return (await _deviceStatuses.GetDeviceStatusesAsync(sameTime, count: 10, skip: 0, ct))
+            .Where(stored => AppOf(stored) is not { } app || app == AppOf(status))
+            .OrderByDescending(stored => AppOf(stored) == AppOf(status))
+            .FirstOrDefault();
+    }
+
+    /// <summary>Whether two ids of a status are served as one identifier, as a uuid and its 24-hex prefix are.</summary>
+    private static bool IsServedAs(string id, string? other) =>
+        other is not null && MongoObjectId.Coerce(id) == MongoObjectId.Coerce(other);
+
+    private static string? AppOf(DeviceStatus status) =>
+        status.ExtensionData?.GetValueOrDefault("app") is { ValueKind: JsonValueKind.String } app ? app.GetString() : null;
+
     private Task<ActionResult> DeviceStatusMissingAsync(string id, CancellationToken ct) =>
         V3MissingAsync(_deviceStatuses.GetDeviceStatusTombstonesAsync(id, ct), "Device status not found");
 
@@ -383,10 +461,31 @@ public class DeviceStatusController : BaseV3Controller<DeviceStatus>
     [ErrorEnvelope]
     public Task<ActionResult> GetDeviceStatusHistory(
         long lastModified,
-        [FromQuery] int limit = 1000,
+        [FromQuery] int limit = MaxLimit,
         CancellationToken cancellationToken = default
-    )
-        =>
+    ) => HistoryAsync(lastModified, limit, cancellationToken);
+
+    /// <summary>
+    /// Get device status records written or deleted at or after the time in the <c>Last-Modified</c> request header, cut to the
+    /// whole second. The answer is that of the form with the time in the path.
+    /// </summary>
+    /// <param name="limit">Maximum number of device status records to return (1-1000, default 1000).</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <response code="200">Changes at or after the given time.</response>
+    /// <response code="400">The header is missing or holds no time.</response>
+    [HttpGet("history")]
+    [NightscoutEndpoint("/api/v3/devicestatus/history")]
+    [ProducesResponseType(typeof(object), 200)]
+    [ProducesResponseType(typeof(V3ErrorResponse), 400)]
+    [ProducesResponseType(500)]
+    [RequireScope(Scope.DevicesRead)]
+    [ErrorEnvelope]
+    public Task<ActionResult> GetDeviceStatusHistorySinceHeader(
+        [FromQuery] int limit = MaxLimit,
+        CancellationToken cancellationToken = default
+    ) => HistoryAsync(lastModified: null, limit, cancellationToken);
+
+    private Task<ActionResult> HistoryAsync(long? lastModified, int limit, CancellationToken cancellationToken) =>
         CreateV3ClockHistoryResponseAsync(
             "devicestatus",
             lastModified,
@@ -445,7 +544,9 @@ public class DeviceStatusController : BaseV3Controller<DeviceStatus>
 
         try
         {
-            return NightscoutJsonBody.ReadObjects<DeviceStatus>(jsonElement) ?? [];
+            return NightscoutJsonBody.ReadObjects(
+                jsonElement,
+                element => NightscoutJsonBody.ReadObject<DeviceStatus>(element, (status, identifier) => status.Id = identifier)) ?? [];
         }
         catch (JsonException ex)
         {

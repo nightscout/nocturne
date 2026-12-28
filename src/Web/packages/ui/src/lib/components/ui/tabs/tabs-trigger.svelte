@@ -11,11 +11,14 @@
     children,
     ...restProps
   }: Omit<TabsPrimitive.TriggerProps, "tabindex"> & {
-    /** Decoration drawn inside the trigger, positioned against it; told whether this tab is selected. */
+    /**
+     * Decoration drawn inside the trigger, positioned against it; told whether this tab is
+     * selected.
+     */
     indicator?: Snippet<[{ active: boolean }]>;
     /**
-     * Wins over the roving tabindex bits-ui gives. With no tab selected bits-ui puts every tab in the tab
-     * order, so a list that can have none selected passes 0 to one tab and -1 to the rest.
+     * Wins over the roving tabindex bits-ui gives. With no tab selected bits-ui puts every tab in
+     * the tab order, so a list that can have none selected passes 0 to one tab and -1 to the rest.
      */
     tabindex?: number;
   } = $props();
@@ -42,5 +45,11 @@
     {/snippet}
   </TabsPrimitive.Trigger>
 {:else}
-  <TabsPrimitive.Trigger bind:ref data-slot="tabs-trigger" class={triggerClass} {children} {...restProps} />
+  <TabsPrimitive.Trigger
+    bind:ref
+    data-slot="tabs-trigger"
+    class={triggerClass}
+    {children}
+    {...restProps}
+  />
 {/if}

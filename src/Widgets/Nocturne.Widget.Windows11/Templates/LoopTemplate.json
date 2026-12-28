@@ -51,7 +51,7 @@
                             "width": "auto",
                             "verticalContentAlignment": "Center",
                             "items": [
-                                { "type": "TextBlock", "text": "${loopStatus}", "weight": "Bolder", "color": "${loopColor}" }
+                                { "type": "TextBlock", "text": "${loopStatus}", "weight": "Bolder", "color": "${loopColor}", "$when": "${loopStatus != ''}" }
                             ]
                         }
                     ]

@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.API.Helpers;
+using Nocturne.API.Services.Audit;
 using Nocturne.API.Services.Legacy;
 using Nocturne.API.Services.Treatments;
 using Nocturne.API.Services.V4;
@@ -52,7 +53,7 @@ public class TreatmentDecomposerSitePlacementTests : IDisposable
         _context = _db.CreateContext();
 
         var dedup = Mock.Of<IDuplicateLinker>();
-        var audit = new TestAuditActor();
+        var audit = new AuditContext();
         var contexts = new TestNocturneDbContextFactory(_context);
         var deviceEvents = _deviceEvents = new DeviceEventRepository(contexts, dedup, audit, NullLogger<DeviceEventRepository>.Instance);
         var boluses = new BolusRepository(contexts, dedup, audit, NullLogger<BolusRepository>.Instance);
@@ -359,7 +360,7 @@ public class TreatmentDecomposerSitePlacementTests : IDisposable
 
     [Fact]
     public void A_device_event_with_no_site_keeps_its_upstream_fingerprint() =>
-        TreatmentDecomposer.UpstreamFingerprint(Fingerprinted())
+        KeptFieldsFingerprint.Without(TreatmentDecomposer.UpstreamFingerprint(Fingerprinted()))
             .Should().Be("f807bc29dd09426aade245f10c3e674cbabace79243e517f04a7d69178453d76");
 
     [Theory]

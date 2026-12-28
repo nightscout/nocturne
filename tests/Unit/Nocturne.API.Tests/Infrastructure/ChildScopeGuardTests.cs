@@ -46,9 +46,8 @@ public class ChildScopeGuardTests
         "src/API/Nocturne.API/Services/Auth/OidcProviderService.cs: OidcProviderService.SyncConfigProvidersAsync",
         "src/API/Nocturne.API/Services/BackgroundServices/DemoServiceHealthMonitor.cs: DemoServiceHealthMonitor.CleanupDemoDataAsync",
         "src/API/Nocturne.API/Services/BackgroundServices/NightscoutConnectorBackgroundService.cs: NightscoutConnectorBackgroundService.StartListenerCoreAsync",
-        "src/API/Nocturne.API/Services/BackgroundServices/NocturneRemoteConnectorBackgroundService.cs: NocturneRemoteConnectorBackgroundService.StartRealtimeListenersAsync",
+        "src/API/Nocturne.API/Services/BackgroundServices/NocturneRemoteConnectorBackgroundService.cs: NocturneRemoteConnectorBackgroundService.StartListenerForTenantAsync",
         "src/API/Nocturne.API/Services/Chat/ChatIdentityPendingLinkCleanupService.cs: ChatIdentityPendingLinkCleanupService.SweepAsync",
-        "src/API/Nocturne.API/Services/Compatibility/DiscrepancyMaintenanceService.cs: DiscrepancyMaintenanceService.PerformMaintenanceAsync",
         "src/API/Nocturne.API/Services/Connectors/Tandem/TandemDedupeSnapshotsCommand.cs: TandemDedupeSnapshotsCommand.RunAsync",
         "src/API/Nocturne.API/Services/Connectors/Tandem/TandemRedateCommand.cs: TandemRedateCommand.RunAsync",
         "src/API/Nocturne.API/Services/Database/DatabaseStartup.cs: DatabaseStartup.Production",
@@ -60,8 +59,11 @@ public class ChildScopeGuardTests
         "src/API/Nocturne.API/Services/Notifications/OwnerNotices.cs: OwnerNotices.ReconcilePlatformAdminsAsync",
         "src/API/Nocturne.API/Services/Platform/InstanceKey/InstanceKeyChangeService.cs: InstanceKeyChangeService.ReconcilePlatformAsync",
         "src/API/Nocturne.API/Services/Platform/InstanceKey/InstanceKeyChangeService.cs: InstanceKeyChangeService.ReconcileTenantAsync",
+        "src/API/Nocturne.API/Services/Connectors/ConnectorOwnerNoticeJob.cs: ConnectorOwnerNoticeJob.NotifyOwnersAsync",
         "src/API/Nocturne.API/Services/Platform/Releases/ReleaseNoticeJob.cs: ReleaseNoticeJob.NotifyOwnersAsync",
+        "src/API/Nocturne.API/Services/Telemetry/UsageReportComposer.cs: UsageReportComposer.UploadersOfAsync",
         "src/API/Nocturne.API/Services/Alerts/RelayDeliveryWatch.cs: RelayDeliveryWatch.CheckAsync",
+        "src/API/Nocturne.API/Services/Notifications/HeldAlarms.cs: HeldAlarms.SendAtEndAsync",
         "src/API/Nocturne.API/Services/Relay/RelayDiscordNoticeSweep.cs: RelayDiscordNoticeSweep.ClearLinkedAsync",
         "src/API/Nocturne.API/Services/Relay/RelayDiscordNoticeSweep.cs: RelayDiscordNoticeSweep.OpenTenantScope",
         "src/API/Nocturne.API/Services/Relay/RelayDiscordNoticeSweep.cs: RelayDiscordNoticeSweep.SweepAsync",
@@ -94,17 +96,31 @@ public class ChildScopeGuardTests
         "src/API/Nocturne.API/Services/Analytics/ShareClockReader.cs: ShareClockReader.ReadTimelineAsync",
         "src/API/Nocturne.API/Services/Analytics/ShareClockReader.cs: ShareClockReader.ReadZoneAsync",
 
+        // Which source of steps or heart rate owns a day, which depends on the whole day, the zone and the settings. Each
+        // returns when a source is hidden, or the name and the newest time of each source whose newest record the caller
+        // sees too. Neither returns a record.
+        "src/API/Nocturne.API/Services/Health/HealthSourceRule.cs: HealthSourceRule.HiddenAsync",
+        "src/API/Nocturne.API/Services/Health/HealthSourceRule.cs: HealthSourceRule.ListAsync",
+
+        // What a live event or a write-back says of a document two writes overlapped on. It goes to clients and upstream,
+        // as the events of both writes do, and the caller is answered nothing of it.
+        "src/API/Nocturne.API/Services/Realtime/ServedDocuments.cs: ServedDocuments.ReadAsync",
+
+        // Which CGM is the primary, so a share is shown the current glucose the members are. It returns only the
+        // device's id, which the readings a share sees already carry.
+        "src/API/Nocturne.API/Services/Glucose/PrimaryCgm.cs: PrimaryCgm.InUseAsync",
+
         // Work a request starts that returns nothing it read. It writes as the system, and the caller
         // reads what it wrote back under the caller's own policies. Read as the caller, a sync or an
         // inference would take the rows the caller cannot see for missing ones.
         "src/API/Nocturne.API/Controllers/Authentication/PasskeyController.cs: PasskeyController.AccessRequestComplete",
         "src/API/Nocturne.API/Controllers/V4/DevOnly/DevAdminController.cs: DevAdminController.SyncAll",
-        "src/API/Nocturne.API/Middleware/CompatibilityProxyMiddleware.cs: CompatibilityProxyMiddleware.InvokeAsync",
         "src/API/Nocturne.API/Middleware/Handlers/ApiKeyHandler.cs: ApiKeyHandler.SendRotationNudgeAsync",
         "src/API/Nocturne.API/Services/Alerts/AlertFactEvaluationScheduler.cs: AlertFactEvaluationScheduler.RunAsync",
+        "src/API/Nocturne.API/Services/Alerts/WebhookFollowUps.cs: WebhookFollowUps.TellAsync",
         "src/API/Nocturne.API/Services/Auth/AccountLinkService.cs: RecoveryLinkRequests.RequestAsync",
         "src/API/Nocturne.API/Services/Auth/ShareLinkRotatedNotifier.cs: ShareLinkRotatedNotifier.NotifyAsync",
-        "src/API/Nocturne.API/Services/Connectors/ConnectorSyncService.cs: ConnectorSyncService.TriggerSyncAsync",
+        "src/API/Nocturne.API/Services/Connectors/ConnectorSyncService.cs: ConnectorSyncService.RunAsync",
         "src/API/Nocturne.API/Services/Demo/DemoTenantService.cs: DemoTenantService.WriteGoalsAsync",
         "src/API/Nocturne.API/Services/Devices/SensorSessionInferenceRunner.cs: SensorSessionInferenceRunner.RunAsync",
         "src/API/Nocturne.API/Services/Identity/SiteNotices.cs: SiteNotices.RunAsync",
@@ -117,9 +133,9 @@ public class ChildScopeGuardTests
         "src/API/Nocturne.API/Services/Migration/MigrationJobService.cs: MigrationJob.TransformProfileAsync",
         "src/API/Nocturne.API/Services/Profiles/ProfileMoveStamper.cs: ProfileMoveStamper.RunAsync",
         "src/API/Nocturne.API/Services/Seeding/SampleDataSeeder.cs: SampleDataSeeder.SeedInTenantScopeAsync",
-        "src/API/Nocturne.API/Services/Treatments/V4TreatmentChanges.cs: V4TreatmentChanges.SendAsync",
         "src/API/Nocturne.API/Services/V4/LoopClosedLoopStamper.cs: LoopClosedLoopStamper.RunAsync",
         "src/API/Nocturne.API/Services/V4/TempBasalRateReresolver.cs: TempBasalRateReresolver.RunAsync",
+        "src/API/Nocturne.API/Services/WriteBack/DetachedUpstreamSend.cs: DetachedUpstreamSend.RunAsync",
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/DemoDataPurgeRepository.cs: DemoDataPurgeRepository.ReportInTenantAsync",
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/DemoDataPurgeRepository.cs: DemoDataPurgeRepository.KeepHeldInTenantAsync",
 
@@ -129,6 +145,16 @@ public class ChildScopeGuardTests
         // the matched meal's id (TreatmentService.HiddenMatchEcho).
         "src/API/Nocturne.API/Services/V4/TreatmentDecomposer.cs: TreatmentDecomposer.DropAbsentAsync",
         "src/API/Nocturne.API/Services/Treatments/TreatmentService.cs: TreatmentService.ReplaceHiddenSameEventAsync",
+        // The settle of the pump suspensions after a delete, a move or a new type of a pump record, in the same way.
+        "src/API/Nocturne.API/Services/V4/TreatmentDecomposer.cs: TreatmentDecomposer.SettleAsNoOneAsync",
+
+        // What the clamp hides of a treatment another write overlapped goes into the document upstream holds, and never into
+        // the answer.
+        "src/API/Nocturne.API/Services/Treatments/TreatmentService.cs: TreatmentService.ReadingForUpstreamAsync",
+
+        // Reads what every client of the tenant holds around rows a history-clamped caller deletes or restores, to
+        // send them the difference; the caller is answered nothing of it.
+        "src/API/Nocturne.API/Services/Treatments/ServedRowChanges.cs: ServedRowChanges.ReadAsync",
 
         // Notices a sender outside the tenant puts in members' trays. The operator's request has no
         // tenant of its own to read as; each returns only the ids of the notices the sender wrote.

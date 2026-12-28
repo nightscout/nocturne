@@ -16,7 +16,8 @@ import {
   type IOBPillData,
   type LoopPillData,
 } from "#lib/types/status-pills.js";
-import { keptSummary, serverTime } from "./current-glucose-status.svelte";
+import { keptSummary } from "./current-glucose-status.svelte";
+import { serverTime } from "./server-clock.svelte";
 import { DAY_MS } from "./initial-reads";
 
 const MINUTE_MS = 60_000;
@@ -27,8 +28,11 @@ export interface StatusPills {
   cob: COBPillData | null;
   basal: BasalPillData | null;
   loop: LoopPillData | null;
-  /** The server has no IOB because no insulin action time is set. */
-  noInsulinActionTime: boolean;
+  /**
+   * The settings the server has no IOB without; empty when it has one or lacks it for another
+   * reason.
+   */
+  iobMissingSettings: readonly MissingTherapySetting[];
   /** The settings whose absence leaves the server with no COB. */
   cobMissingSettings: readonly MissingTherapySetting[];
 }
@@ -190,6 +194,7 @@ function loopPill({ loop }: V4SummaryResponse, now: number): LoopPillData | null
     lastLoopTime: cycleMills,
     loopName: loop.dataSource === "rockit" ? "Rockit" : algorithmLabel(loop.algorithm),
     eventualBG: loop.eventualBg ?? undefined,
+    eventualIsEstimate: loop.eventualBgIsEstimate ?? false,
     iob: loop.iob ?? undefined,
     cob: loop.cob ?? undefined,
     failure: failure ?? undefined,
@@ -221,7 +226,7 @@ export function pillsOf(
     cob: summary ? cobPill(summary, records, now) : null,
     basal: summary ? basalPill(summary, now) : null,
     loop: summary ? loopPill(summary, now) : null,
-    noInsulinActionTime: summary?.noInsulinActionTime === true,
+    iobMissingSettings: summary?.iobMissingSettings ?? [],
     cobMissingSettings: summary?.cobMissingSettings ?? [],
   };
 }

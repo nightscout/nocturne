@@ -1,6 +1,7 @@
 using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
 using Nocturne.Core.Constants;
+using Nocturne.Core.Models;
 
 namespace Nocturne.Infrastructure.Data.Entities.V4;
 
@@ -9,8 +10,14 @@ namespace Nocturne.Infrastructure.Data.Entities.V4;
 /// Maps to Nocturne.Core.Models.V4.BolusCalculation
 /// </summary>
 [Table("bolus_calculations")]
-public class BolusCalculationEntity : V4TimeSeriesEntityBase, IUpstreamFingerprinted, IDuplicateFlagged, IWriteBackSent
+public class BolusCalculationEntity : V4TimeSeriesEntityBase, IUpstreamFingerprinted, IDuplicateFlagged, IWriteBackSent, IWireHashedKey
 {
+    /// <inheritdoc />
+    [AuditIgnored]
+    [Column("legacy_id_hash")]
+    [MaxLength(MongoObjectId.Length)]
+    public string? LegacyIdHash { get; set; }
+
     /// <inheritdoc />
     [AuditIgnored]
     [Column("is_duplicate")]
@@ -58,10 +65,16 @@ public class BolusCalculationEntity : V4TimeSeriesEntityBase, IUpstreamFingerpri
     public double? InsulinOnBoard { get; set; }
 
     /// <summary>
-    /// Recommended insulin dose from the calculator
+    /// The whole dose the calculator recommended. Null when the source does not tell it.
     /// </summary>
     [Column("insulin_recommendation")]
     public double? InsulinRecommendation { get; set; }
+
+    /// <summary>
+    /// Recommended amount of insulin for the correction of glucose. Null on a record that does not tell it apart.
+    /// </summary>
+    [Column("insulin_recommendation_for_correction")]
+    public double? InsulinRecommendationForCorrection { get; set; }
 
     /// <summary>
     /// Carb-to-insulin ratio used in the calculation

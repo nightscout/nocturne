@@ -6,7 +6,8 @@ namespace Nocturne.Core.Models;
 /// <summary>
 /// A title, subtitle or action label of an in-app notification that the backend names and the web
 /// app words. The backend has no copy layer, so it stores the wire value and the web app maps it
-/// to text; a value that is not a member renders as it is.
+/// to text; a value that is not a member renders as it is. A label worded with values takes them from
+/// the notification's metadata (<see cref="NotificationParameters"/>).
 /// </summary>
 [JsonConverter(typeof(JsonStringEnumConverter<NotificationLabel>))]
 public enum NotificationLabel
@@ -38,6 +39,12 @@ public enum NotificationLabel
     [EnumMember(Value = "key_ring_unencrypted_subtitle"), JsonStringEnumMemberName("key_ring_unencrypted_subtitle")]
     KeyRingUnencryptedSubtitle,
 
+    [EnumMember(Value = "database_disk_low"), JsonStringEnumMemberName("database_disk_low")]
+    DatabaseDiskLow,
+
+    [EnumMember(Value = "database_disk_low_subtitle"), JsonStringEnumMemberName("database_disk_low_subtitle")]
+    DatabaseDiskLowSubtitle,
+
     [EnumMember(Value = "relay_ending"), JsonStringEnumMemberName("relay_ending")]
     RelayEnding,
 
@@ -47,11 +54,29 @@ public enum NotificationLabel
     [EnumMember(Value = "relay_restored"), JsonStringEnumMemberName("relay_restored")]
     RelayRestored,
 
+    [EnumMember(Value = "fallback_failed"), JsonStringEnumMemberName("fallback_failed")]
+    FallbackFailed,
+
     [EnumMember(Value = "relay_discord_not_linked"), JsonStringEnumMemberName("relay_discord_not_linked")]
     RelayDiscordNotLinked,
 
     [EnumMember(Value = "open_connectors"), JsonStringEnumMemberName("open_connectors")]
     OpenConnectors,
+
+    [EnumMember(Value = "open_connector"), JsonStringEnumMemberName("open_connector")]
+    OpenConnector,
+
+    [EnumMember(Value = "mylife_cloud_ending"), JsonStringEnumMemberName("mylife_cloud_ending")]
+    MyLifeCloudEnding,
+
+    [EnumMember(Value = "mylife_cloud_ending_subtitle"), JsonStringEnumMemberName("mylife_cloud_ending_subtitle")]
+    MyLifeCloudEndingSubtitle,
+
+    [EnumMember(Value = "finger_sticks_only"), JsonStringEnumMemberName("finger_sticks_only")]
+    FingerSticksOnly,
+
+    [EnumMember(Value = "finger_sticks_only_subtitle"), JsonStringEnumMemberName("finger_sticks_only_subtitle")]
+    FingerSticksOnlySubtitle,
 
     [EnumMember(Value = "open_alerts"), JsonStringEnumMemberName("open_alerts")]
     OpenAlerts,
@@ -80,6 +105,18 @@ public enum NotificationLabel
     /// </summary>
     [EnumMember(Value = "alert_forecast_off_subtitle"), JsonStringEnumMemberName("alert_forecast_off_subtitle")]
     AlertForecastOffSubtitle,
+
+    [EnumMember(Value = "alert_open_exercise_subtitle"), JsonStringEnumMemberName("alert_open_exercise_subtitle")]
+    AlertOpenExerciseSubtitle,
+
+    [EnumMember(Value = "alert_open_exercise_silent_subtitle"), JsonStringEnumMemberName("alert_open_exercise_silent_subtitle")]
+    AlertOpenExerciseSilentSubtitle,
+
+    [EnumMember(Value = "alert_open_pump_connection_subtitle"), JsonStringEnumMemberName("alert_open_pump_connection_subtitle")]
+    AlertOpenPumpConnectionSubtitle,
+
+    [EnumMember(Value = "alert_open_pump_connection_silent_subtitle"), JsonStringEnumMemberName("alert_open_pump_connection_silent_subtitle")]
+    AlertOpenPumpConnectionSilentSubtitle,
 
     [EnumMember(Value = "alert_channel_stopped"), JsonStringEnumMemberName("alert_channel_stopped")]
     AlertChannelStopped,
@@ -147,6 +184,18 @@ public enum NotificationLabel
     [EnumMember(Value = "rejected_uploads_subtitle"), JsonStringEnumMemberName("rejected_uploads_subtitle")]
     RejectedUploadsSubtitle,
 
+    [EnumMember(Value = "doses_unread"), JsonStringEnumMemberName("doses_unread")]
+    DosesUnread,
+
+    [EnumMember(Value = "doses_unread_subtitle"), JsonStringEnumMemberName("doses_unread_subtitle")]
+    DosesUnreadSubtitle,
+
+    [EnumMember(Value = "basal_program_unread"), JsonStringEnumMemberName("basal_program_unread")]
+    BasalProgramUnread,
+
+    [EnumMember(Value = "basal_program_unread_subtitle"), JsonStringEnumMemberName("basal_program_unread_subtitle")]
+    BasalProgramUnreadSubtitle,
+
     [EnumMember(Value = "raw_mmol_profile_values"), JsonStringEnumMemberName("raw_mmol_profile_values")]
     RawMmolProfileValues,
 
@@ -170,11 +219,35 @@ public enum NotificationLabel
     [EnumMember(Value = "manage_keys"), JsonStringEnumMemberName("manage_keys")]
     ManageKeys,
 
+    [EnumMember(Value = "rotate_api_key"), JsonStringEnumMemberName("rotate_api_key")]
+    RotateApiKey,
+
+    [EnumMember(Value = "rotate_api_key_subtitle"), JsonStringEnumMemberName("rotate_api_key_subtitle")]
+    RotateApiKeySubtitle,
+
     [EnumMember(Value = "membership_approved"), JsonStringEnumMemberName("membership_approved")]
     MembershipApproved,
 
     [EnumMember(Value = "membership_denied"), JsonStringEnumMemberName("membership_denied")]
     MembershipDenied,
+
+    [EnumMember(Value = "membership_requested"), JsonStringEnumMemberName("membership_requested")]
+    MembershipRequested,
+
+    [EnumMember(Value = "meal_match_suggested"), JsonStringEnumMemberName("meal_match_suggested")]
+    MealMatchSuggested,
+
+    [EnumMember(Value = "meal_match_suggested_subtitle"), JsonStringEnumMemberName("meal_match_suggested_subtitle")]
+    MealMatchSuggestedSubtitle,
+
+    [EnumMember(Value = "alert_resolved_after_subtitle"), JsonStringEnumMemberName("alert_resolved_after_subtitle")]
+    AlertResolvedAfterSubtitle,
+
+    [EnumMember(Value = "edit_alert"), JsonStringEnumMemberName("edit_alert")]
+    EditAlert,
+
+    [EnumMember(Value = "open_team"), JsonStringEnumMemberName("open_team")]
+    OpenTeam,
 }
 
 public static class NotificationLabelExtensions

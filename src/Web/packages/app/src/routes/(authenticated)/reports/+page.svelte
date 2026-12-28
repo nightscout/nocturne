@@ -18,11 +18,13 @@
   import { page } from "$app/state";
   import {
     reportsOverviewScopes,
+    reportViewer,
     visibleReportCategories,
   } from "#lib/navigation/report-navigation.svelte.js";
   import { satisfiesAllScopes } from "#lib/authorization/scopes.js";
   import TIRStackedChart from "#lib/components/reports/TIRStackedChart.svelte";
   import ReliabilityBadge from "#lib/components/reports/ReliabilityBadge.svelte";
+  import SensorRangeNote from "#lib/components/reports/SensorRangeNote.svelte";
   import TimeZoneNote from "#lib/components/reports/TimeZoneNote.svelte";
   import { AmbulatoryGlucoseProfile } from "#lib/components/ambulatory-glucose-profile/index.js";
   import { requireDateParamsContext } from "#lib/hooks/date-params.svelte.js";
@@ -46,11 +48,7 @@
   const reportsParams = requireDateParamsContext(14);
 
   const grantedScopes = $derived(page.data.effectivePermissions ?? []);
-  const viewer = $derived({
-    grantedScopes,
-    anonymous: !page.data.user,
-  });
-  const categories = $derived(visibleReportCategories(viewer));
+  const categories = $derived(visibleReportCategories(reportViewer(page.data)));
   const visibleHrefs = $derived(new Set(categories.flatMap((c) => c.reports).map((r) => r.href)));
 
   const canLoadSummary = $derived(satisfiesAllScopes(grantedScopes, reportsOverviewScopes));
@@ -247,6 +245,7 @@
                     </TimeZoneNote>
                   </p>
                 {/if}
+                <SensorRangeNote share={analysis?.timeInRange?.outsideSensorRange} />
                 {#if analysis?.reliability?.meetsReliabilityCriteria === false}
                   <ReliabilityBadge reliability={analysis.reliability} />
                 {/if}

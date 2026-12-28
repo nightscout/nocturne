@@ -21,6 +21,14 @@ public sealed class EntrySocketCollection(IEntryService entries, IDocumentProces
 
     protected override Entry Prepare(Entry record) => processing.ProcessEntry(record);
 
+    protected override void Merge(
+        Entry record, IReadOnlyCollection<string> named, IReadOnlyCollection<string> unset, Action merge)
+    {
+        var storedType = record.Type;
+        base.Merge(record, named, unset, merge);
+        EntryTypePatch.SettleCalibration(record, storedType, named.Contains("isCalibration"));
+    }
+
     protected override void PrepareChange(Entry record, IReadOnlyCollection<string> named, bool retimed)
     {
         if (retimed)
@@ -43,6 +51,13 @@ public sealed class EntrySocketCollection(IEntryService entries, IDocumentProces
     protected override async Task<IReadOnlyList<Entry>> GetAsync(string id, CancellationToken cancellationToken) =>
         NoneOrOne(await entries.GetEntryByIdAsync(id, cancellationToken));
 
+    protected override async Task<IReadOnlyList<Entry>> GetUploadedAsync(
+        Entry record, string id, CancellationToken cancellationToken)
+    {
+        await entries.SettleServedIdsAsync([record], cancellationToken);
+        return NoneOrOne(await entries.GetUploadedEntryAsync(record.Id ?? id, cancellationToken));
+    }
+
     protected override async Task<IReadOnlyList<Entry>> CreateAsync(Entry record, CancellationToken cancellationToken) =>
         Stored(await entries.CreateEntriesAsync([record], cancellationToken: cancellationToken));
 
@@ -64,6 +79,15 @@ public sealed class FoodSocketCollection(IFoodService foods, IDocumentProcessing
     {
         record.ApplyUnitAndGiDefaults();
         return record;
+    }
+
+    /// <remarks>The merge sets a removed number to 0, which would state it.</remarks>
+    protected override void Merge(
+        Food record, IReadOnlyCollection<string> named, IReadOnlyCollection<string> unset, Action merge)
+    {
+        base.Merge(record, named, unset, merge);
+        foreach (var amount in Food.Amounts.Where(amount => unset.Contains(amount.Name)))
+            amount.Set(record, null);
     }
 
     protected override void PrepareChange(Food record, IReadOnlyCollection<string> named, bool retimed)
@@ -118,7 +142,7 @@ public sealed class ActivitySocketCollection(IActivityService activities, IActiv
 
     protected override async Task<IReadOnlyList<Activity>> CreateAsync(
         Activity record, CancellationToken cancellationToken) =>
-        [.. await activities.CreateActivitiesAsync([record], WriteOrigin.Live, cancellationToken)];
+        Stored(await activities.CreateActivitiesAsync([record], WriteOrigin.Live, cancellationToken));
 
     protected override Task<bool> UpdateAsync(string id, Activity record, CancellationToken cancellationToken) =>
         Accepted(activities.UpdateActivityAsync(id, record, WriteOrigin.Live, cancellationToken));

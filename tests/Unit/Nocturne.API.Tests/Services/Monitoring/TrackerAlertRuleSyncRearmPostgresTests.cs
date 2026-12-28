@@ -262,7 +262,7 @@ public class TrackerAlertRuleSyncRearmPostgresTests(TrackerAlertRuleSyncRearmPos
 
         (await StoredAsync(setup.Tenant, setup.Rule)).Should().Be((24 * 60, false, false));
         setup.Excursions.Verify(
-            e => e.ForceCloseAsync(setup.Rule, ExcursionCloseReason.RuleDisabled, It.IsAny<CancellationToken>()), Times.Once);
+            e => e.CloseDisabledAsync(setup.Rule, It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
@@ -739,7 +739,7 @@ public class TrackerAlertRuleSyncRearmPostgresTests(TrackerAlertRuleSyncRearmPos
 
         setup.Interleaving.Fired.Should().BeTrue();
         setup.Excursions.Verify(
-            e => e.ForceCloseAsync(setup.Rule, It.IsAny<ExcursionCloseReason>(), It.IsAny<CancellationToken>()), Times.Never);
+            e => e.CloseDisabledAsync(setup.Rule, It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]

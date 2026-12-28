@@ -1,3 +1,4 @@
+using Nocturne.Core.Models.V4;
 using System.Text.Json;
 using FluentAssertions;
 using Nocturne.API.Services.Alerts;
@@ -105,12 +106,40 @@ public class AlertPayloadsMetByTests
             new RustMetPoint(3, "future_leaf", null, null, 1m),
             new RustMetPoint(4, "threshold", null, null, 66m, 70m, "target_low", -10m),
             new RustMetPoint(5, "threshold", null, null, 76m, 80m, "max_iob"),
-        ]);
+        ], latestOutside: null);
 
         points.Should().Equal(
             new AlertMetPoint(0, AlertConditionType.Predicted, ForecastCurve.Zt, 25, 62.5m),
             new AlertMetPoint(1, AlertConditionType.EventualGlucose, null, null, 75m),
             new AlertMetPoint(4, AlertConditionType.Threshold, null, null, 66m, 70m, AlertLimitFact.TargetLow, -10m));
-        RustEnvelopeMapper.MetByFromWire(null).Should().BeEmpty();
+        RustEnvelopeMapper.MetByFromWire(null, null).Should().BeEmpty();
+    }
+
+    /// <summary>A flat rate between two stand-ins says nothing about glucose, so only a rate that draws a slope is sent.</summary>
+    [Theory]
+    [InlineData(SensorRangeSide.Above, 0.0, null)]
+    [InlineData(SensorRangeSide.Below, -1.0, null)]
+    [InlineData(SensorRangeSide.Above, 2.5, 2.5)]
+    [InlineData(null, 0.0, 0.0)]
+    public void The_payload_says_the_side_and_no_flat_rate_beside_it(SensorRangeSide? side, double rate, double? sent)
+    {
+        var payload = AlertPayloads.Build(
+            Rule, Sensor with { LatestValue = 401m, LatestOutsideSensorRange = side, TrendRate = (decimal)rate },
+            Tenant, Guid.NewGuid(), Guid.NewGuid(), null, 1, Now);
+
+        payload.GlucoseValue.Should().Be(401m, "a receiver of the payload still gets the number");
+        payload.OutsideSensorRange.Should().Be(side);
+        payload.TrendRate.Should().Be((decimal?)sent);
+    }
+
+    [Fact]
+    public void Every_glucose_point_takes_the_side_of_the_reading_and_carbs_do_not()
+    {
+        var points = RustEnvelopeMapper.MetByFromWire(
+            [new RustMetPoint(0, "threshold", null, null, 401m, 180m, "target_high"), new RustMetPoint(1, "predicted", "iob", 20, 390m), new RustMetPoint(2, "carbs_required", null, null, 12m)],
+            SensorRangeSide.Above);
+
+        points.Select(p => p.OutsideSensorRange).Should().Equal(SensorRangeSide.Above, SensorRangeSide.Above, null);
+        AlertMetPoints.Read(AlertMetPoints.ToJson(points)!.Value.GetRawText()).Should().Equal(points);
     }
 }

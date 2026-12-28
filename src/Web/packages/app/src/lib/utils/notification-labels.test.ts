@@ -1,6 +1,10 @@
-import { describe, expect, it } from "vitest";
-import { NotificationLabel } from "@nocturne/api-client";
-import { resolveNotificationLabel } from "./notification-labels.svelte";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { InAppNotificationType, NotificationLabel } from "@nocturne/api-client";
+import {
+  notificationSubtitle,
+  notificationTitle,
+  resolveNotificationLabel,
+} from "./notification-labels.svelte";
 
 describe("resolveNotificationLabel", () => {
   it("words every label the backend files", () => {
@@ -30,6 +34,22 @@ describe("resolveNotificationLabel", () => {
       [NotificationLabel.AlertPartlyUnevaluableSubtitle, checkSettings],
       [NotificationLabel.AlertRepeatUnevaluableSubtitle, checkSettings],
       [NotificationLabel.AlertNoLevelZeroChannelSubtitle, " Open the rule and check its channels."],
+      [
+        NotificationLabel.AlertOpenExerciseSubtitle,
+        " Open the rule to set the end. You must have the treatments.readwrite permission.",
+      ],
+      [
+        NotificationLabel.AlertOpenExerciseSilentSubtitle,
+        " Open the rule to set the end. You must have the treatments.readwrite permission.",
+      ],
+      [
+        NotificationLabel.AlertOpenPumpConnectionSubtitle,
+        " Open the rule to set the end. You must have the devices.readwrite permission.",
+      ],
+      [
+        NotificationLabel.AlertOpenPumpConnectionSilentSubtitle,
+        " Open the rule to set the end. You must have the devices.readwrite permission.",
+      ],
       [NotificationLabel.AlertHeldSubtitle, " Open the rule to see the cause."],
     ] as const;
 
@@ -74,5 +94,140 @@ describe("resolveNotificationLabel", () => {
   it("returns nothing for nothing", () => {
     expect(resolveNotificationLabel(undefined)).toBe("");
     expect(resolveNotificationLabel(null)).toBe("");
+  });
+
+  describe("for a label worded with values", () => {
+    const at = (day: number, hour: number) => new Date(2026, 6, day, hour, 30).getTime();
+    const british = { locale: "en-GB", hour12: false };
+    const text = (label: NotificationLabel, metadata?: Record<string, unknown>, format = british) =>
+      resolveNotificationLabel(label, [], { metadata, format });
+
+    beforeEach(() => {
+      vi.useFakeTimers({ now: at(21, 15) });
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it("words the meal's time on the reader's own clock and in their format", () => {
+      const meal = (carbIntakeMills: number, format = british) =>
+        text(NotificationLabel.MealMatchSuggested, { foodName: "Toast", carbIntakeMills }, format);
+
+      expect(meal(at(21, 0))).toBe('Confirm you ate "Toast" at 0:30');
+      expect(meal(at(20, 23))).toBe('Confirm you ate "Toast" yesterday at 23:30');
+      expect(meal(at(19, 7))).toBe('Confirm you ate "Toast" on 19 Jul at 7:30');
+      expect(meal(at(19, 7), { locale: "en-US", hour12: true })).toMatch(
+        /^Confirm you ate "Toast" on Jul 19 at 7:30\sAM$/
+      );
+    });
+
+    it("words the values of every other label", () => {
+      expect(
+        text(NotificationLabel.MealMatchSuggestedSubtitle, {
+          mealName: "Breakfast",
+          foodEntryCarbs: 30.4,
+        })
+      ).toBe("Breakfast · 30g carbs · via MyFitnessPal");
+      expect(text(NotificationLabel.MealMatchSuggestedSubtitle, { mealName: "Breakfast" })).toBe(
+        "Breakfast · carbs unknown · via MyFitnessPal"
+      );
+      expect(text(NotificationLabel.MembershipRequested, { requesterName: "Ada" })).toBe(
+        "Membership request from Ada"
+      );
+      expect(text(NotificationLabel.AlertResolvedAfterSubtitle, { resolvedAfterMinutes: 40 })).toBe(
+        "Resolved after 40 min"
+      );
+      expect(text(NotificationLabel.UpdateAvailable, { Version: "1.2.3" })).toBe(
+        "Nocturne 1.2.3 is available"
+      );
+      expect(text(NotificationLabel.ReleaseInstalled, { Version: "1.2.3" })).toBe(
+        "Nocturne is now on version 1.2.3"
+      );
+      expect(text(NotificationLabel.TeamRenamed, { oldName: "A", newName: "B" })).toBe(
+        "The team A is now named B."
+      );
+    });
+
+    it("says how many doses of which connector, and what the basal rate is now", () => {
+      expect(text(NotificationLabel.DosesUnread, { connectorName: "Glooko", unreadCount: 2 })).toBe(
+        "Doses from Glooko that Nocturne could not read: 2"
+      );
+      const program = { connectorName: "mylife", basalProgramName: "Day" };
+      expect(
+        text(NotificationLabel.BasalProgramUnreadSubtitle, {
+          ...program,
+          keepsEarlierVersion: true,
+        })
+      ).toContain(
+        "It uses the last version that it could read, and the pump possibly runs other rates."
+      );
+      expect(
+        text(NotificationLabel.BasalProgramUnreadSubtitle, {
+          ...program,
+          keepsEarlierVersion: false,
+        })
+      ).toContain("There is no basal rate for this program.");
+      expect(text(NotificationLabel.DosesUnread, {})).toBe("Nocturne could not read a dose");
+    });
+
+    it("words the label without a value that is missing or not of its kind", () => {
+      expect(text(NotificationLabel.MembershipRequested, {})).toBe("You have a membership request");
+      expect(
+        text(NotificationLabel.MealMatchSuggested, { foodName: "Toast", carbIntakeMills: "soon" })
+      ).toBe("Confirm a meal");
+      expect(text(NotificationLabel.TeamRenamed, { newName: "B" })).toBe("A team has a new name");
+    });
+  });
+
+  it("shows the text of a sender outside Nocturne as written, also when it looks like a label", () => {
+    const notice = {
+      type: InAppNotificationType.ExternalApp,
+      title: NotificationLabel.MembershipRequested,
+      subtitle: NotificationLabel.Dismiss,
+      metadata: { requesterName: "Ada" },
+      shownInBell: true,
+      raisedOnDevice: false,
+    };
+    const format = { locale: "en-GB", hour12: false };
+    expect(notificationTitle(notice, format)).toBe("membership_requested");
+    expect(notificationSubtitle(notice, format)).toBe("dismiss");
+    expect(
+      notificationTitle({ ...notice, type: InAppNotificationType.MembershipRequested }, format)
+    ).toBe("Membership request from Ada");
+  });
+
+  describe("for a field that holds a person's words", () => {
+    const format = { locale: "en-GB", hour12: false };
+    const notice = (type: InAppNotificationType) => ({
+      type,
+      title: NotificationLabel.Review,
+      subtitle: NotificationLabel.Accept,
+      shownInBell: true,
+      raisedOnDevice: false,
+    });
+    const typesWhere = (asWritten: (type: InAppNotificationType) => boolean) =>
+      Object.values(InAppNotificationType).filter(asWritten).sort();
+
+    it("shows the title as written for the name of a rule and for a sender outside Nocturne", () => {
+      expect(typesWhere((type) => notificationTitle(notice(type), format) === "review")).toEqual([
+        "alert.firing",
+        "alert.held",
+        "alert.unevaluable",
+        "external.app",
+        "external.operator",
+      ]);
+    });
+
+    it("shows the subtitle as written for a message with a request to join and for a sender outside Nocturne", () => {
+      expect(typesWhere((type) => notificationSubtitle(notice(type), format) === "accept")).toEqual(
+        ["external.app", "external.operator", "membership.requested"]
+      );
+    });
+
+    it("names an alert with no title as a notification", () => {
+      expect(
+        notificationTitle({ ...notice(InAppNotificationType.AlertFiring), title: "" }, format)
+      ).toBe("Notification");
+    });
   });
 });

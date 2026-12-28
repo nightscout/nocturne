@@ -58,7 +58,9 @@ public class AuditConfigRepositoryTests : IDisposable
         {
             db.TenantAuditConfig.Add(new TenantAuditConfigEntity
             {
-                Id = Guid.CreateVersion7(), TenantId = _otherTenant, ReadAuditEnabled = true,
+                Id = Guid.CreateVersion7(),
+                TenantId = _otherTenant,
+                ReadAuditEnabled = true,
             });
             await db.SaveChangesAsync();
         }
@@ -71,13 +73,37 @@ public class AuditConfigRepositoryTests : IDisposable
     }
 
     [Fact]
+    public async Task ReadingReturnsTheScopesTenantsConfigAndNoOthers()
+    {
+        await using (var db = _db.CreateContext(_otherTenant))
+        {
+            db.TenantAuditConfig.Add(new TenantAuditConfigEntity
+            {
+                Id = Guid.CreateVersion7(),
+                TenantId = _otherTenant,
+                ReadAuditEnabled = true,
+                MutationAuditRetentionDays = 7,
+            });
+            await db.SaveChangesAsync();
+        }
+
+        (await Repository().GetAsync()).Should().Be(new TenantAuditConfig(false, null, null));
+
+        await Repository().SaveAsync(new TenantAuditConfig(true, 30, 120));
+
+        (await Repository().GetAsync()).Should().Be(new TenantAuditConfig(true, 30, 120));
+    }
+
+    [Fact]
     public async Task TheSoftDeleteWindowIsTheScopesTenantsAndNoOthers()
     {
         await using (var db = _db.CreateContext(_otherTenant))
         {
             db.TenantDataRetentionConfig.Add(new TenantDataRetentionConfigEntity
             {
-                Id = Guid.CreateVersion7(), TenantId = _otherTenant, SoftDeleteRetentionDays = 45,
+                Id = Guid.CreateVersion7(),
+                TenantId = _otherTenant,
+                SoftDeleteRetentionDays = 45,
             });
             await db.SaveChangesAsync();
         }

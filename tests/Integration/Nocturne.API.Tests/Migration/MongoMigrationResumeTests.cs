@@ -199,6 +199,37 @@ public class MongoMigrationResumeTests : ApiIntegrationTestBase, IClassFixture<M
         (await StoredAsync(collection)).Should().BeEquivalentTo(stored);
     }
 
+    /// <summary>The copy an older write-back left under a uuid gives way to the one sent since, wherever each lies.</summary>
+    [Theory]
+    [InlineData("profile")]
+    [InlineData("food")]
+    public async Task AnOlderCopyOfADocumentWriteBackSentSince_IsNotImported(string collection)
+    {
+        const string uuid = "0194f6a0-7c1e-7d3a-9b2f-5e4d3c2b1a09";
+        await SeedAsync(collection);
+        var source = Source.GetCollection<BsonDocument>(collection);
+        var older = await source.Find(d => d["_id"] == ObjectIdOf(1)).SingleAsync();
+        await source.DeleteOneAsync(d => d["_id"] == ObjectIdOf(1));
+        older["_id"] = uuid.ToUpperInvariant();
+        var sent = older.DeepClone().AsBsonDocument;
+        sent["_id"] = ObjectId.Parse("0194f6a07c1e7d3a9b2f5e4d");
+        sent["identifier"] = uuid;
+        if (collection == "food")
+            sent["carbs"] = 20;
+        else
+            sent["store"]["Day"]["dia"] = 6;
+        await source.InsertManyAsync([older, sent]);
+
+        await StartAsync(collection);
+        await RunToEndAsync();
+
+        await using var db = Database();
+        if (collection == "food")
+            (await db.Foods.Select(f => f.Carbs).ToListAsync()).Should().BeEquivalentTo([10d, 20d]);
+        else
+            (await db.TherapySettings.Select(t => t.Dia).ToListAsync()).Should().BeEquivalentTo(new double?[] { 5, 6 });
+    }
+
     /// <summary>
     /// The store is held while a batch waits to be written, and the host stops there. The batch was not stored, so
     /// the run may not count it as read or as failed.
@@ -236,6 +267,79 @@ public class MongoMigrationResumeTests : ApiIntegrationTestBase, IClassFixture<M
         progress.DocumentsMigrated.Should().Be(2);
         progress.DocumentsFailed.Should().Be(0);
         (await StoredAsync(collection)).Should().HaveCount(2);
+    }
+
+    /// <summary>
+    /// The store takes no write of one document. Its part, or it alone where each document is stored on its own, is
+    /// left out and the collection says so, and the next import brings it across.
+    /// </summary>
+    [Theory]
+    [InlineData("entries", "sensor_glucose", "legacy_id", 2 * MigrationJob.StorePartSize + 5, MigrationJob.StorePartSize)]
+    [InlineData("profile", "therapy_settings", "legacy_id", 2, 1)]
+    [InlineData("food", "foods", "original_id", 2, 1)]
+    public async Task DocumentsThatCouldNotBeStored_GiveACauseAndAreImportedAgain(
+        string collection, string table, string idColumn, int documents, int failed)
+    {
+        if (collection == "entries")
+        {
+            await Source.GetCollection<BsonDocument>(collection).InsertManyAsync(Enumerable.Range(1, documents).Select(n => new BsonDocument
+            {
+                ["_id"] = ObjectIdOf(n),
+                ["type"] = "sgv",
+                ["sgv"] = 120,
+                ["date"] = new DateTimeOffset(Start.AddMinutes(-5 * n)).ToUnixTimeMilliseconds(),
+            }));
+        }
+        else
+        {
+            await SeedAsync(collection);
+        }
+
+        MigrationJobStatus status;
+        await ExecuteAsMigratorAsync(
+            $"ALTER TABLE {table} ADD CONSTRAINT takes_no_second CHECK ({idColumn} NOT LIKE '{ObjectIdOf(2)}%') NOT VALID");
+        try
+        {
+            var job = await StartAsync(collection);
+            await RunToEndAsync();
+            status = await Service.GetStatusAsync(Fixture.TenantId, job);
+        }
+        finally
+        {
+            await ExecuteAsMigratorAsync($"ALTER TABLE {table} DROP CONSTRAINT takes_no_second");
+        }
+
+        status.State.Should().Be(MigrationJobState.Completed);
+        status.HasUnimportedCollections.Should().BeTrue();
+        var progress = status.CollectionProgress[collection];
+        progress.FailureCause.Should().Be(MigrationFailureCause.Internal);
+        (progress.DocumentsMigrated, progress.DocumentsFailed).Should().Be((documents - failed, failed));
+        (await CountAsync()).Should().Be(documents - failed);
+
+        var again = await StartAsync(collection);
+        await RunToEndAsync();
+
+        (await CompletedAsync(again, collection)).DocumentsFailed.Should().Be(0);
+        (await CountAsync()).Should().Be(documents);
+
+        async Task<int> CountAsync()
+        {
+            await using var db = Database();
+            return collection switch
+            {
+                "entries" => await db.SensorGlucose.CountAsync(),
+                "profile" => await db.TherapySettings.CountAsync(),
+                _ => await db.Foods.CountAsync(),
+            };
+        }
+    }
+
+    private async Task ExecuteAsMigratorAsync(string sql)
+    {
+        await using var connection = new NpgsqlConnection(Fixture.MigratorConnectionString);
+        await connection.OpenAsync();
+        await using var command = new NpgsqlCommand(sql, connection);
+        await command.ExecuteNonQueryAsync();
     }
 
     /// <summary>

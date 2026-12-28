@@ -12,10 +12,6 @@
   } = $props();
 </script>
 
-<span
-  bind:this={ref}
-  class={cn("text-sm font-medium leading-none", className)}
-  {...restProps}
->
+<span bind:this={ref} class={cn("text-sm font-medium leading-none", className)} {...restProps}>
   {@render children?.()}
 </span>

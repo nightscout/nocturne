@@ -135,6 +135,8 @@ internal sealed class GlucoseStatisticsDataset : ReportDataset<GlucoseStatistics
             Scope.TreatmentsRead, ChartColor.Carbs) { FlagFact = ReportFlagFact.Period },
         .. ComparisonFigures.Select(ComparisonField),
         BasalEstimatedField,
+        BasalScheduleMissingField,
+        .. SensorRangeShareFields.Of("covered time"),
     ];
 
     /// <summary>
@@ -152,12 +154,33 @@ internal sealed class GlucoseStatisticsDataset : ReportDataset<GlucoseStatistics
     };
 
     /// <summary>
+    /// How long the insulin figures of a row leave out (<see cref="DeliveredBasal.ScheduleMissingHours"/>), beside
+    /// <see cref="BasalEstimatedField"/>.
+    /// </summary>
+    internal static readonly ReportField BasalScheduleMissingField = new(
+        "basalScheduleMissingHours", "Time without a basal schedule", ReportFieldKind.Number, "h",
+        "Hours whose basal could only come from the basal schedule, where no schedule is set. The insulin figures leave "
+        + "them out. 0 for a token that does not read therapy settings.",
+        Scope.TreatmentsRead,
+        Setting: ReportSetting.Profile)
+    {
+        OnRequest = true,
+    };
+
+    /// <summary>What a text that gives an insulin figure adds when the figure leaves time out; empty when it leaves none.</summary>
+    internal static string ScheduleMissingNote(object? hours, string? of = null) =>
+        hours is double missing and > 0 ? $" Basal schedule missing for {ReportFacts.Number(missing)} h{of}." : "";
+
+    /// <summary>
     /// The figures of the comparison report served as fields here, each under its row key there, with that report's
     /// words and <see cref="PeriodComparisonCalculator"/>'s value and precision. Each is a period flag fact, and a
     /// panel shows it only by name (<see cref="ReportField.OnRequest"/>).
     /// </summary>
     internal static readonly IReadOnlyList<PeriodComparisonDataset.Figure> ComparisonFigures =
         [.. PeriodComparisonDataset.Figures.Where(f => f.Description is not null)];
+
+    /// <summary>The word a median that is a stand-in shows in place of its number.</summary>
+    private const string MedianWord = "medianSensorRange";
 
     /// <summary>
     /// A figure of how much data there is, like <see cref="CoverageField"/>, and an insulin figure, like <c>tdd</c>,
@@ -175,7 +198,8 @@ internal sealed class GlucoseStatisticsDataset : ReportDataset<GlucoseStatistics
         },
         figure.Description!,
         figure.Insulin ? Scope.TreatmentsRead : null,
-        figure.Color)
+        figure.Color,
+        WordField: figure.Metric == PeriodComparisonMetric.Median ? MedianWord : null)
     {
         OnRequest = true,
         FlagFact = figure.Insulin || figure.Group == PeriodComparisonDataset.DataQualityGroup ? ReportFlagFact.Period : GlucoseFact,
@@ -204,10 +228,11 @@ internal sealed class GlucoseStatisticsDataset : ReportDataset<GlucoseStatistics
         [.. ComparisonFigures.Where(f => f.Insulin).Select(f => f.Key)];
 
     /// <summary>
-    /// The insulin fields a panel shows only by name: <see cref="ComparisonInsulinFields"/> and <see cref="BasalEstimatedField"/>.
+    /// The insulin fields a panel shows only by name: <see cref="ComparisonInsulinFields"/>, <see cref="BasalEstimatedField"/>
+    /// and <see cref="BasalScheduleMissingField"/>.
     /// Without <see cref="Scope.TreatmentsRead"/>, a read names as omitted only those it was asked for.
     /// </summary>
-    private static readonly IReadOnlyList<string> OnRequestInsulinFields = [.. ComparisonInsulinFields, BasalEstimatedField.Name];
+    private static readonly IReadOnlyList<string> OnRequestInsulinFields = [.. ComparisonInsulinFields, BasalEstimatedField.Name, BasalScheduleMissingField.Name];
 
     /// <summary>
     /// The fields measured against the person's target range schedule, read only for a read that names one of them
@@ -289,6 +314,8 @@ internal sealed class GlucoseStatisticsDataset : ReportDataset<GlucoseStatistics
             ["targetHigh"] = ReportGlucose.Scale(thresholds.TargetTop, useMmol),
         };
 
+        SensorRangeShareFields.Put(row, analysis.TimeInRange.OutsideSensorRange, count > 0);
+        var estimate = SensorRangeShareFields.Note(analysis.TimeInRange.OutsideSensorRange);
         row[CoverageField] = IfAny(ScaledRounding.Round(analysis.DataQuality.CgmActivePercent, 1));
 
         if (therapy && ownRange)
@@ -311,6 +338,7 @@ internal sealed class GlucoseStatisticsDataset : ReportDataset<GlucoseStatistics
             row["tdd"] = insulin is null ? null : ScaledRounding.Round(insulin.Tdd, 1);
             row["basalPercent"] = insulin is null || insulin.TotalInsulin <= 0 ? null : ScaledRounding.Round(insulin.BasalPercent, 1);
             row[BasalEstimatedField.Name] = insulin?.IsBasalEstimated;
+            row[BasalScheduleMissingField.Name] = insulin?.BasalScheduleMissingHours;
             row["carbsPerDay"] = insulin is null ? null : ScaledRounding.Round(insulin.CarbsPerDay, 0);
         }
 
@@ -319,6 +347,8 @@ internal sealed class GlucoseStatisticsDataset : ReportDataset<GlucoseStatistics
         var units = useMmol ? GlucoseUnit.Mmol : GlucoseUnit.MgDl;
         foreach (var figure in ComparisonFigures.Where(f => insulinRead || !f.Insulin))
             row[figure.Key] = PeriodComparisonDataset.Finite(PeriodComparisonCalculator.Value(period, figure.Metric, units));
+
+        row[MedianWord] = analysis.BasicStats.Percentiles.OutsideSensorRange?.P50?.ToShownText();
 
         IReadOnlyList<ReportOmittedField> omitted =
         [
@@ -329,9 +359,10 @@ internal sealed class GlucoseStatisticsDataset : ReportDataset<GlucoseStatistics
         return new ReportDatasetOutput
         {
             Rows = [row],
-            Summary = Summarise(row, request.From, request.To, useMmol, [.. omitted.Select(o => o.Field)], request.Clock),
+            Summary = Summarise(row, request.From, request.To, useMmol, [.. omitted.Select(o => o.Field)], request.Clock)
+                + (estimate is null ? "" : "\n" + estimate),
             Facts = FactsOf(row, useMmol),
-            Sentence = SentenceOf(row, useMmol, insulinRead),
+            Sentence = SentenceOf(row, useMmol, insulinRead) + (estimate is null ? "" : " " + estimate),
             Context = $"{ReportFacts.Window(request.From, request.To, request.Clock)}. {ReportFacts.Plural(count, "reading")}.",
             Omitted = omitted,
         };
@@ -426,6 +457,7 @@ internal sealed class GlucoseStatisticsDataset : ReportDataset<GlucoseStatistics
                 ? $" Insulin per day {ReportFacts.Number(tdd)} U"
                     + (row.GetValueOrDefault("basalPercent") is double basal ? $", {ReportFacts.Number(basal, "0")}% of it basal" : "")
                     + (row.GetValueOrDefault("carbsPerDay") is double carbs ? $"; carbs per day {ReportFacts.Number(carbs, "0")} g." : ".")
+                    + ScheduleMissingNote(row.GetValueOrDefault(BasalScheduleMissingField.Name))
                 : " No insulin or carb records in this period.";
         return text;
     }
@@ -470,7 +502,8 @@ internal sealed class GlucoseStatisticsDataset : ReportDataset<GlucoseStatistics
         if (row.ContainsKey("tdd"))
             lines.Add(row["tdd"] is null
                 ? "Insulin and carbs: no records in this period."
-                : $"Insulin per day {F("tdd", "0.#")} U, {F("basalPercent", "0")}% of it basal. Carbs per day {F("carbsPerDay", "0")} g.");
+                : $"Insulin per day {F("tdd", "0.#")} U, {F("basalPercent", "0")}% of it basal. Carbs per day {F("carbsPerDay", "0")} g."
+                    + ScheduleMissingNote(row.GetValueOrDefault(BasalScheduleMissingField.Name)));
         if (omitted is { Count: > 0 })
             lines.Add(ReportOmittedField.Line(omitted));
         return string.Join('\n', lines);

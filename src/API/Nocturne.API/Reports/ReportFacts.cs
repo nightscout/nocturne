@@ -8,11 +8,9 @@ namespace Nocturne.API.Reports;
 /// <summary>
 /// One figure the view prints under a panel, label above value: its words, its value, its unit (printed muted, apart
 /// from the value) and an optional short note under it. <see cref="ReportFacts"/> builds it.
+/// <paramref name="About"/> are the fields the figure is about (<see cref="ReportAbout"/>): a chart layer prints it only
+/// when it draws every one of them. Null for a figure only a table or tiles panel prints.
 /// </summary>
-/// <param name="About">
-/// The fields the figure is about (<see cref="ReportAbout"/>): a chart layer prints it only when it draws
-/// every one of them. Null for a figure only a table or tiles panel prints.
-/// </param>
 internal sealed record ReportFact(
     string Label,
     [property: JsonIgnore] ReportText ValueText,
@@ -41,7 +39,11 @@ internal sealed record ReportFact(
     public ReportFact AgainstSettings() => this with { ComparesSettings = true };
 }
 
-/// <summary>A piece of a <see cref="ReportText"/>: its <paramref name="Text"/>, or a number with the fewest and the most decimals to write.</summary>
+/// <summary>A piece of a <see cref="ReportText"/>: its words, or a number with the fewest and the most decimals to write.</summary>
+/// <param name="Text">The words; null for a number.</param>
+/// <param name="Number">The number; null for words.</param>
+/// <param name="MinPlaces">The fewest decimals to write.</param>
+/// <param name="MaxPlaces">The most decimals to write.</param>
 /// <param name="Percent">The number has its percent sign with it, where the reader's region puts it.</param>
 /// <param name="Signed">A number above zero has a "+".</param>
 internal sealed record ReportTextPart(
@@ -53,6 +55,7 @@ internal sealed record ReportTextPart(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Signed = false);
 
 /// <summary>A number inside a <see cref="ReportText"/>.</summary>
+/// <param name="Value">The number, not rounded. One that is not finite prints as no value.</param>
 /// <param name="Format">Its places, as zeros and number signs after the point: "0.0#" is one or two.</param>
 /// <param name="Percent"><inheritdoc cref="ReportTextPart" path="/param[@name='Percent']"/></param>
 /// <param name="Signed"><inheritdoc cref="ReportTextPart" path="/param[@name='Signed']"/></param>
@@ -204,9 +207,9 @@ internal static class ReportFacts
 /// <summary>
 /// How a report writes the dates and times in its sentences, facts and subtitles: in the tenant's zone, in the order
 /// the reader's region writes a date (with English month names, as the sentences are English) and with the reader's
-/// clock. A reader with no region gets ISO dates, and one with no clock a 24-hour clock.
+/// clock. A reader with no region gets ISO dates, and one with no clock a 24-hour clock. <paramref name="Region"/> is a
+/// region format tag, as the display preferences hold it (<c>en-US</c>, <c>de-DE</c>).
 /// </summary>
-/// <param name="Region">A region format tag, as the display preferences hold it (<c>en-US</c>, <c>de-DE</c>).</param>
 internal sealed record ReportClock(TimeZoneInfo? Zone = null, bool? Hour12 = null, string? Region = null)
 {
     public static readonly ReportClock Utc = new();

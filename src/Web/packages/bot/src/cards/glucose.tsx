@@ -1,19 +1,19 @@
 import { Card, Fields, Field } from "chat";
-import type { SensorGlucose } from "@nocturne/api-client";
-import { formatGlucose, timeAgo, trendArrow } from "../lib/format.js";
+import { Direction, type V4GlucoseReading } from "@nocturne/api-client";
+import { readingText, timeAgo } from "../lib/format.js";
+import type { GlucoseUnitLabel } from "../lib/reader-display.js";
 
-export function GlucoseCard(props: {
-  reading: SensorGlucose;
-  unit?: "mg/dL" | "mmol/L";
-}) {
-  const { reading, unit = "mg/dL" } = props;
-  const value = reading.mgdl != null ? formatGlucose(reading.mgdl, unit) : "N/A";
-  const arrow = reading.direction ? trendArrow(reading.direction) : "";
+export function GlucoseCard(props: { reading: V4GlucoseReading; unit: GlucoseUnitLabel }) {
+  const { reading, unit } = props;
+  // The summary sends NONE also for a reading that came without a trend, which is not an unknown one.
+  const direction = reading.direction === Direction.NONE ? undefined : reading.direction;
+  const value =
+    reading.sgv != null ? readingText({ ...reading, direction, mgdl: reading.sgv }, unit) : "N/A";
 
   return (
     <Card title="Glucose Reading">
       <Fields>
-        <Field label="BG" value={`${value} ${arrow}`} />
+        <Field label="BG" value={value} />
         <Field label="Updated" value={reading.mills != null ? timeAgo(reading.mills) : "N/A"} />
       </Fields>
     </Card>

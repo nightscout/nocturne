@@ -1,3 +1,5 @@
+using Nocturne.Core.Models.Widget;
+using Nocturne.Core.Models.V4;
 using FluentAssertions;
 using Nocturne.Core.Models;
 using Nocturne.Widget.Contracts.Helpers;
@@ -96,5 +98,20 @@ public class DirectionHelperTests
                     .Should().NotBe(DirectionHelper.GetFluentRotation(nameof(Direction.Flat)), spelling);
             }
         }
+    }
+
+    [Theory]
+    [InlineData(SensorRangeSide.Above, Direction.Flat, "HIGH", "", null)]
+    [InlineData(SensorRangeSide.Below, Direction.SingleDown, "LOW", "", "SingleDown")]
+    [InlineData(SensorRangeSide.Above, Direction.NONE, "HIGH", "", "NONE")]
+    [InlineData(null, Direction.Flat, "401", "mg/dL", "Flat")]
+    public void A_reading_past_the_sensors_range_shows_the_word_without_unit_or_flat_arrow(
+        SensorRangeSide? side, Direction sent, string value, string unit, string? drawn)
+    {
+        var reading = new V4GlucoseReading { Sgv = 401, Direction = sent, OutsideSensorRange = side };
+
+        GlucoseFormatHelper.FormatReading(reading, GlucoseUnit.MgDl).Should().Be(value);
+        GlucoseFormatHelper.FormatReadingUnit(reading, GlucoseUnit.MgDl).Should().Be(unit);
+        DirectionHelper.ShownDirection(reading).Should().Be(drawn);
     }
 }

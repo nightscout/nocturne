@@ -7,6 +7,7 @@ using Nocturne.API.Attributes;
 using Nocturne.API.Authorization;
 using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Extensions;
+using Nocturne.API.Models.Responses;
 using Nocturne.API.Services.Analytics;
 using Nocturne.Core.Clinical.LoopAnalysis;
 using Nocturne.Core.Models.LoopAnalysis;
@@ -30,8 +31,8 @@ namespace Nocturne.API.Controllers.V4.Analytics;
 /// </summary>
 /// <remarks>
 /// <c>GET /periods</c> caches for five minutes through <see cref="ITenantCache"/>;
-/// <c>GET /range-analytics</c>, <c>GET /period-comparison</c>, <c>GET /weekday-averages</c> and
-/// <c>GET /hourly-patterns</c> carry a 60-second client-only <see cref="ResponseCacheAttribute"/>. No other action caches.
+/// <c>GET /range-analytics</c>, <c>GET /period-comparison</c>, <c>GET /weekday-averages</c>,
+/// <c>GET /hourly-patterns</c> and <c>GET /time-in-range-trend</c> carry a 60-second client-only <see cref="ResponseCacheAttribute"/>. No other action caches.
 ///
 /// Repositories create their own DbContext per call from <c>INocturneDbContextFactory</c>, so
 /// independent reads within one request are issued together under <c>Task.WhenAll</c>.
@@ -65,6 +66,7 @@ public class StatisticsController : ControllerBase
     private readonly RangeAnalyticsReader _rangeAnalytics;
     private readonly InsulinDeliveryReader _insulinDelivery;
     private readonly PunchCardReader _punchCard;
+    private readonly TimeInRangeTrendReader _timeInRangeTrend;
     private readonly IDeviceEventRepository _deviceEventRepository;
     private readonly TenantClockResolver _tenantClock;
     private readonly ITenantGlucoseUnits _glucoseUnits;
@@ -81,6 +83,7 @@ public class StatisticsController : ControllerBase
         RangeAnalyticsReader rangeAnalytics,
         InsulinDeliveryReader insulinDelivery,
         PunchCardReader punchCard,
+        TimeInRangeTrendReader timeInRangeTrend,
         IDeviceEventRepository deviceEventRepository,
         TenantClockResolver tenantClock,
         ITenantGlucoseUnits glucoseUnits,
@@ -97,6 +100,7 @@ public class StatisticsController : ControllerBase
         _rangeAnalytics = rangeAnalytics;
         _insulinDelivery = insulinDelivery;
         _punchCard = punchCard;
+        _timeInRangeTrend = timeInRangeTrend;
         _deviceEventRepository = deviceEventRepository;
         _timeProvider = timeProvider;
         _patientRecords = patientRecords;
@@ -441,6 +445,7 @@ public class StatisticsController : ControllerBase
         return Ok(new WeekdayAveragesResponse
         {
             Slots = _statisticsService.CalculateWeekdayAverages(entries, tz).ToList(),
+            OutsideSensorRange = _statisticsService.CalculateTimeInRange(entries).OutsideSensorRange,
         });
     }
 
@@ -475,6 +480,30 @@ public class StatisticsController : ControllerBase
     }
 
     /// <summary>
+    /// Time in range, CV and SD for each day, week or month up to today, on the tenant's calendar. Backs the
+    /// Trends report. The first bucket is the earliest that starts within the period, so only the last can be partial.
+    /// </summary>
+    /// <param name="period">How far back from today the buckets go.</param>
+    /// <param name="bucketSize">What each bucket covers. A day only for a period of up to three months.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The buckets, oldest first, or none and why when the tenant has no timezone.</returns>
+    [HttpGet("time-in-range-trend")]
+    [RequireScope(Scope.ReportsRead)]
+    [RemoteQuery]
+    [ResponseCache(Duration = 60, Location = ResponseCacheLocation.Client)]
+    public async Task<ActionResult<TimeInRangeTrend>> GetTimeInRangeTrend(
+        [FromQuery] TrendPeriod period = TrendPeriod.ThreeMonths,
+        [FromQuery] TrendBucketSize bucketSize = TrendBucketSize.Week,
+        CancellationToken cancellationToken = default
+    )
+    {
+        if (!TimeInRangeTrendReader.Allows(period, bucketSize))
+            return this.BadRequestProblem("Daily buckets are available for a period of up to three months.");
+
+        return Ok(await _timeInRangeTrend.ReadAsync(period, bucketSize, cancellationToken));
+    }
+
+    /// <summary>
     /// Calculate Glucose Management Indicator (GMI)
     /// </summary>
     /// <param name="meanGlucose">Mean glucose in mg/dL</param>
@@ -488,7 +517,7 @@ public class StatisticsController : ControllerBase
     }
 
     /// <summary>
-    /// Calculate Glycemic Risk Index (GRI) from time in range metrics
+    /// Calculate Glycemia Risk Index (GRI) from time in range metrics
     /// </summary>
     /// <param name="timeInRange">Time in range metrics</param>
     /// <returns>GRI with score, zone, and interpretation</returns>
@@ -642,7 +671,8 @@ public class StatisticsController : ControllerBase
     /// stands in for the time a period's pump reported nothing. GMI reliability is
     /// assessed per period against a recommended-days minimum suited to the period's length. Time in range
     /// is judged by the person's target group, which a public share never reads (it gets the default
-    /// 70-180 group). Each response is narrowed to the caller's read scopes.
+    /// 70-180 group). Each response is narrowed to the caller's read scopes, and each period lists what
+    /// that left out in `withheldParts`.
     /// </summary>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>A <see cref="MultiPeriodStatistics"/> containing a <see cref="PeriodStatistics"/>
@@ -670,7 +700,8 @@ public class StatisticsController : ControllerBase
             TimeSpan.FromMinutes(5),
             cancellationToken);
 
-        return Ok(StatisticsReadScopeGuard.Redact(result, HttpContext.GetGrantedScopes()));
+        return Ok(StatisticsReadScopeGuard.Redact(
+            result, HttpContext.GetGrantedScopes(), HttpContext.IsShareAccess()));
     }
 
     private async Task<MultiPeriodStatistics> ComputeMultiPeriodStatisticsAsync(CancellationToken cancellationToken)
@@ -686,7 +717,7 @@ public class StatisticsController : ControllerBase
         // inclusive lower bound on Timestamp is reproduced by the slices below.
         var widestStart = now.AddDays(-periods.Max());
         var glucoseTask = RangeAnalyticsReader.ReadGlucoseAsync(_sensorGlucoseRepository, widestStart, now, cancellationToken);
-        var carbTask    = _carbIntakeRepository.GetAsync(from: (DateTime?)widestStart, to: (DateTime?)now, device: null, source: null, limit: int.MaxValue, descending: false, ct: cancellationToken);
+        var carbTask = _carbIntakeRepository.GetAsync(from: (DateTime?)widestStart, to: (DateTime?)now, device: null, source: null, limit: int.MaxValue, descending: false, ct: cancellationToken);
         var sessionTask = _deviceEventRepository.GetAllCopiesAsync(widestStart, now, SensorSessionInference.SessionEventTypes, cancellationToken);
         var insulin = await _insulinDelivery.ReadRecordsAsync(widestStart, now, cancellationToken, glucoseTask, carbTask, sessionTask);
         var schedule = _insulinDelivery.ScheduleOver(widestStart, now);
@@ -702,10 +733,10 @@ public class StatisticsController : ControllerBase
             var startDate = now.AddDays(-days);
             var endDate = now;
 
-            var filteredBoluses  = insulin.ManualBoluses.Where(b => b.Timestamp >= startDate).ToList();
+            var filteredBoluses = insulin.ManualBoluses.Where(b => b.Timestamp >= startDate).ToList();
             var algorithmBoluses = insulin.AlgorithmBoluses.Where(b => b.Timestamp >= startDate).ToList();
-            var filteredEntries  = allGlucose.Where(g => g.Timestamp >= startDate).ToList();
-            var filteredCarbs    = allCarbs.Where(c => c.Timestamp >= startDate).ToList();
+            var filteredEntries = allGlucose.Where(g => g.Timestamp >= startDate).ToList();
+            var filteredCarbs = allCarbs.Where(c => c.Timestamp >= startDate).ToList();
 
             var basal = await _insulinDelivery.DeliverAsync(
                 insulin.Basal,
@@ -872,6 +903,7 @@ public class StatisticsController : ControllerBase
             carbs
         );
         result.IsBasalEstimated = basal.IsEstimated;
+        result.BasalScheduleMissingHours = basal.ScheduleMissingHours;
         // A clamped caller is served part of yesterday, and nothing in the records says so.
         if (!HttpContext.IsCallerHistoryClamped())
             CompleteDayDose.AddTo(result, insulin, basal, startDt, _timeProvider.GetUtcNow(), tz);
@@ -1070,6 +1102,7 @@ public class StatisticsController : ControllerBase
             profileSegments
         );
         result.IsBasalEstimated = basal.IsEstimated;
+        result.BasalScheduleMissingHours = basal.ScheduleMissingHours;
         return Ok(result);
     }
 

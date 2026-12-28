@@ -9,6 +9,7 @@ using Nocturne.Core.Contracts.Multitenancy;
 using System.Collections.Concurrent;
 using System.Collections.Specialized;
 using System.Net.WebSockets;
+using System.Runtime.CompilerServices;
 using System.Web;
 using SocketIOClient;
 using SocketIOClient.Common;
@@ -31,6 +32,12 @@ public class NightscoutConnectorBackgroundService
     private readonly ActiveTenantSnapshot _activeTenants;
 
     private readonly ConcurrentDictionary<Guid, SocketIO> _socketClients = new();
+
+    /// <summary>
+    /// The clients this service stopped itself. SocketIOClient can report the end of such a connection as a
+    /// transport error, which would otherwise read as one lost and be connected again.
+    /// </summary>
+    private readonly ConditionalWeakTable<SocketIO, object> _stopped = new();
 
     /// <summary>
     /// The address, and when, of each tenant's last failed WebSocket upgrade. Held in memory only: the
@@ -65,16 +72,6 @@ public class NightscoutConnectorBackgroundService
     /// <summary>Cancels the reconnects of lost connections that are still waiting, at shutdown.</summary>
     private CancellationTokenSource _reconnects = new();
 
-    /// <summary>
-    /// Per-tenant cap on establishing the initial Socket.IO connection. Tenants are connected
-    /// concurrently and a failure falls back to polling, so this only bounds how long service
-    /// startup waits on unreachable Nightscout instances.
-    /// </summary>
-    internal TimeSpan ConnectTimeout { get; init; } = TimeSpan.FromSeconds(10);
-
-    /// <summary>How many tenants' listeners connect at once.</summary>
-    private const int ConcurrentConnects = 8;
-
     /// <param name="serviceProvider">Root provider each listener's configuration scope is opened from.</param>
     /// <param name="budget">The process-wide budget.</param>
     /// <param name="ledger">The job ledger.</param>
@@ -106,31 +103,13 @@ public class NightscoutConnectorBackgroundService
     public async Task StartRealtimeListenersAsync(CancellationToken cancellationToken)
     {
         var tenants = await _activeTenants.GetAsync(cancellationToken);
+        await StopInactiveListenersAsync(_socketClients, tenants, DisconnectAndDisposeAsync);
 
-        // Connect tenants concurrently: each tenant waits up to ConnectTimeout, so connecting them in
-        // sequence would hold the supervision pass for the sum of every unreachable instance's timeout.
-        await Parallel.ForEachAsync(
+        await StartListenersAsync(
             tenants,
-            new ParallelOptions
-            {
-                MaxDegreeOfParallelism = ConcurrentConnects,
-                CancellationToken = cancellationToken
-            },
-            async (tenant, ct) =>
-            {
-                try
-                {
-                    await StartListenerForTenantAsync(
-                        new ListenerTenant(tenant.Id, tenant.Slug, tenant.DisplayName), series: null, ct);
-                }
-                catch (Exception ex) when (ex is not OperationCanceledException)
-                {
-                    Logger.LogWarning(
-                        ex,
-                        "Unexpected error starting real-time listener for tenant {TenantSlug}",
-                        tenant.Slug);
-                }
-            });
+            (tenant, ct) => StartListenerForTenantAsync(
+                new ListenerTenant(tenant.Id, tenant.Slug, tenant.DisplayName), series: null, ct),
+            cancellationToken);
     }
 
     /// <summary>What an attempt to start a tenant's listener came to.</summary>
@@ -144,7 +123,8 @@ public class NightscoutConnectorBackgroundService
     }
 
     /// <summary>
-    /// Connects the tenant's listener unless one is connected or being connected. A supervision pass
+    /// Connects the tenant's listener unless one is connected with the stored settings or being
+    /// connected, and stops one connected with other settings. A supervision pass
     /// honours the tenant's hold and records a failed connect in it; a connect of a
     /// <paramref name="series"/> does neither, as the series records its own outcome, and it waits for a
     /// connect under way, which can be the end of the one whose connection the series retries.
@@ -179,9 +159,8 @@ public class NightscoutConnectorBackgroundService
         if (series is null && _reconnecting.ContainsKey(tenantId))
             return ListenerStart.Settled;
 
-        if (!await ListenerNeedsStartAsync(
-                _socketClients, tenantId, tenantSlug, c => c.Connected, DisconnectAndDisposeAsync))
-            return ListenerStart.Settled;
+        await ListenerNeedsStartAsync(
+            _socketClients, tenantId, tenantSlug, c => c.Connected, DisconnectAndDisposeAsync);
 
         await using var tenantScope = TenantJobScope.Open(
             _serviceProvider,
@@ -205,9 +184,6 @@ public class NightscoutConnectorBackgroundService
             return ListenerStart.Settled;
         }
 
-        if (!config.Enabled || string.IsNullOrWhiteSpace(config.Url))
-            return ListenerStart.Settled;
-
         // A deployment may expose bounded REST reads through an adapter while the original
         // Nightscout origin still provides Socket.IO. Keep Url as the polling source and use the
         // optional real-time origin only for the listener. Existing configurations fall back to
@@ -217,11 +193,17 @@ public class NightscoutConnectorBackgroundService
             ? config.Url
             : config.RealtimeUrl;
 
-        if (ResolveListenerBaseUrl(realtimeUrl, tenantSlug) is not { } resolvedUrl)
-            return ListenerStart.Settled;
+        var address = config.Enabled
+            && !string.IsNullOrWhiteSpace(config.Url)
+            && !await IsHeldAsync(tenantScope.ServiceProvider, config, cancellationToken)
+            && ResolveListenerBaseUrl(realtimeUrl, tenantSlug) is { } resolvedUrl
+                ? NightscoutAddress.Resolve(resolvedUrl)
+                : null;
+        var target = address is null ? null : ListenerTarget.Of(address, config.ApiSecret);
 
-        var address = NightscoutAddress.Resolve(resolvedUrl);
-        var target = ListenerTarget.Of(address, config.ApiSecret);
+        if (await ListenerIsCurrentAsync(_socketClients, tenantId, tenantSlug, target, DisconnectAndDisposeAsync)
+            || address is null || target is null)
+            return ListenerStart.Settled;
 
         if (series is null && _backoff.HeldUntil(tenantId, target) is { } heldUntil)
         {
@@ -302,7 +284,7 @@ public class NightscoutConnectorBackgroundService
         if (series is not null)
             EndSeries(tenantId, series);
 
-        if (!_socketClients.TryAdd(tenantId, client))
+        if (!TrackListener(_socketClients, tenantId, client, target))
         {
             await DisconnectAndDisposeAsync(client);
             return ListenerStart.Settled;
@@ -364,6 +346,9 @@ public class NightscoutConnectorBackgroundService
         };
         client.OnDisconnected += (_, reason) =>
         {
+            if (_stopped.TryGetValue(client, out _))
+                return;
+
             var ticks = Volatile.Read(ref connectedAtTicks);
             ListenerLost(
                 listener,
@@ -598,13 +583,25 @@ public class NightscoutConnectorBackgroundService
 
     /// <summary>
     /// Disposes <paramref name="client"/>, telling the site first only while it is connected: a client
-    /// that lost its connection would post the disconnect to a session the site has dropped.
+    /// that lost its connection would post the disconnect to a session the site has dropped. The site gets
+    /// <see cref="ConnectorBackgroundService{TConfig}.ConnectTimeout"/> to answer: the client waits for its Close frame, and one that sends
+    /// anything but that would hold the supervision pass of every tenant.
     /// </summary>
-    private static async Task DisconnectAndDisposeAsync(SocketIO client)
+    private async Task DisconnectAndDisposeAsync(SocketIO client)
     {
-        if (client.Connected)
-            await client.DisconnectAsync();
-        client.Dispose();
+        _stopped.TryAdd(client, client);
+        try
+        {
+            if (client.Connected)
+            {
+                using var deadline = new CancellationTokenSource(ConnectTimeout, Clock);
+                await client.DisconnectAsync(deadline.Token);
+            }
+        }
+        finally
+        {
+            client.Dispose();
+        }
     }
 
     /// <inheritdoc />

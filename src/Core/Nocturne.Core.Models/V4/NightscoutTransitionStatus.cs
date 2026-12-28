@@ -5,11 +5,10 @@ namespace Nocturne.Core.Models.V4;
 /// <summary>
 /// Aggregated status of the transition from the legacy Nightscout v1/v3 API to V4.
 /// Returned by the admin transition-status endpoint to help operators decide when it is safe
-/// to disconnect the legacy write-back proxy.
+/// to disconnect the legacy Nightscout site.
 /// </summary>
 /// <seealso cref="MigrationStatusInfo"/>
 /// <seealso cref="WriteBackHealthInfo"/>
-/// <seealso cref="CompatibilityInfo"/>
 /// <seealso cref="DisconnectRecommendation"/>
 public class NightscoutTransitionStatus
 {
@@ -24,40 +23,9 @@ public class NightscoutTransitionStatus
     public WriteBackHealthInfo WriteBack { get; set; } = new();
 
     /// <summary>
-    /// Compatibility comparison results between the legacy and V4 APIs (null if not yet computed).
-    /// </summary>
-    public CompatibilityInfo? Compatibility { get; set; }
-
-    /// <summary>
-    /// Operator recommendation for whether it is safe to disable the legacy proxy.
+    /// Operator recommendation for whether it is safe to disconnect the legacy Nightscout site.
     /// </summary>
     public DisconnectRecommendation Recommendation { get; set; } = new();
-}
-
-/// <summary>
-/// Compatibility score derived by comparing responses from the legacy and V4 APIs.
-/// </summary>
-public class CompatibilityInfo
-{
-    /// <summary>
-    /// Whether the legacy write-back proxy is currently enabled.
-    /// </summary>
-    public bool ProxyEnabled { get; set; }
-
-    /// <summary>
-    /// Percentage (0–100) of API response fields that matched between legacy and V4 (null if not computed).
-    /// </summary>
-    public double? CompatibilityScore { get; set; }
-
-    /// <summary>What <see cref="CompatibilityScore"/> means over <see cref="TotalComparisons"/> comparisons.</summary>
-    public CompatibilityBand Band { get; set; }
-
-    public int TotalComparisons { get; set; }
-
-    /// <summary>
-    /// Number of fields that differed between legacy and V4 responses.
-    /// </summary>
-    public int Discrepancies { get; set; }
 }
 
 /// <summary>
@@ -101,7 +69,7 @@ public class WriteBackHealthInfo
 }
 
 /// <summary>
-/// Recommendation on whether it is safe to disconnect the legacy Nightscout write-back proxy.
+/// Recommendation on whether it is safe to disconnect the legacy Nightscout site.
 /// </summary>
 public class DisconnectRecommendation
 {
@@ -111,7 +79,7 @@ public class DisconnectRecommendation
     public string Status { get; set; } = "not-ready";
 
     /// <summary>
-    /// Reasons the proxy cannot yet be safely disconnected.
+    /// Reasons the site cannot yet be safely disconnected.
     /// Empty when <see cref="Status"/> is <c>"safe"</c>.
     /// </summary>
     public List<DisconnectBlocker> Blockers { get; set; } = [];

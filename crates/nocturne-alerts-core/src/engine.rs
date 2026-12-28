@@ -11,7 +11,7 @@ use crate::context::{SensorContext, opt_ts};
 use crate::enums::{WireEnum, wire_enum};
 use crate::eval::{
     DEFAULT_GLUCOSE_FRESHNESS, Env, MAX_GLUCOSE_FRESHNESS_MINUTES, MetPoint, eval_node,
-    eval_payload_unknown, met_point,
+    eval_payload, eval_payload_unknown, met_point,
 };
 use crate::excursion::{
     CloseReason, ExcursionTracker, TrackerState, TrackerStateKind, Transition, TransitionType,
@@ -20,7 +20,7 @@ use crate::excursion::{
 use crate::leaf_identity::collect_leaves_with_polarity;
 use crate::lifecycle::{GapOutcome, Renotification};
 use crate::long_gap::{Arrival, Judged};
-use crate::model::{ConditionKind, Node, ParseResult, parse_payload};
+use crate::model::{ConditionKind, Node, ParseResult, Payload, parse_payload};
 use crate::next_change::next_change_at;
 use crate::paths::AUTO_RESOLVE_ROOT;
 use crate::renotify::Renotify;
@@ -220,11 +220,18 @@ pub struct Evaluation {
     pub unknown: UnknownFacts,
     /// Each leaf evaluated alone, indexed by leaf id, when requested.
     pub leaves: Option<Vec<Truth>>,
+    /// The truth of every node of the body as the root read it, containers
+    /// included, indexed by node id (engine-semantics.md §2.2).
+    pub nodes: Vec<Truth>,
     /// What each true `predicted`, `eventual_glucose` and `carbs_required`
     /// leaf of the body under an even number of `not`s met its comparison
     /// with, by leaf id, whether or not leaves are logged
     /// (engine-semantics.md §3).
     pub met_by: Vec<(usize, ConditionKind, MetPoint)>,
+    /// The alerts the rule waits for: the root is false, and would be true now
+    /// if the rule did not wait for them (engine-semantics.md §7.1). In id
+    /// order.
+    pub held_back_by: Vec<Uuid>,
     pub transition: Transition,
     /// This evaluation's hold reached [`HOLD_BOUND`](crate::excursion::HOLD_BOUND):
     /// once per hold (engine-semantics.md §6.4).
@@ -303,6 +310,15 @@ impl RuleOutcome {
         }
         if !e.met_by.is_empty() {
             o.insert("met_by".into(), met_by_json(&e.met_by));
+        }
+        if !e.held_back_by.is_empty() {
+            o.insert(
+                "held_back_by".into(),
+                e.held_back_by
+                    .iter()
+                    .map(|id| Value::from(id.to_string()))
+                    .collect(),
+            );
         }
         o.insert("transition".into(), e.transition.kind.wire().into());
         if let Some(reason) = e.transition.close_reason {
@@ -495,7 +511,9 @@ pub fn evaluate_parsed_rule(
             root: outcome.root,
             unknown: outcome.unknown,
             leaves: outcome.leaves,
+            nodes: outcome.nodes,
             met_by: outcome.met_by,
+            held_back_by: outcome.held_back_by,
             transition,
             held_too_long,
             tracker: state.tracker.state(rule.id).copied(),
@@ -515,7 +533,9 @@ pub(crate) struct BodyOutcome {
     /// The facts that leave the root unknown.
     pub(crate) unknown: UnknownFacts,
     pub(crate) leaves: Option<Vec<Truth>>,
+    pub(crate) nodes: Vec<Truth>,
     pub(crate) met_by: Vec<(usize, ConditionKind, MetPoint)>,
+    pub(crate) held_back_by: Vec<Uuid>,
     pub(crate) clock_anomaly: ClockAnomalies,
 }
 
@@ -541,7 +561,9 @@ pub(crate) fn evaluate_body(
     let mut env = rule_env(rule, ctx, now, timers)
         .with_first_evaluation_bound(first_evaluation_bound)
         .with_excursion_open(excursion_open);
+    env.nodes = Some(Vec::new());
     let (root, unknown) = eval_payload_unknown(body.payload(), wire, &mut env);
+    let nodes = env.nodes.take().unwrap_or_default();
 
     // Leaves evaluate alone, at the rule's root path, each with its polarity
     // in the tree so a margined leaf logs the limit the root read;
@@ -567,13 +589,72 @@ pub(crate) fn evaluate_body(
             met_point(leaf.payload(), &mut env).map(|point| (leaf_id, leaf.kind(), point))
         })
         .collect();
+    let mut blocking: Vec<Uuid> = Vec::new();
+    if root.is_false() {
+        env.negated = true;
+        for &(leaf, _) in polarized.iter().filter(|&&(_, negated)| negated) {
+            if let Payload::AlertState(p) = leaf.payload()
+                && eval_node(leaf, wire, &mut env).is_true()
+            {
+                blocking.push(p.alert_id);
+            }
+        }
+        blocking.sort_unstable();
+        blocking.dedup();
+    }
+    let clock_anomaly = env.into_clock_anomaly();
     BodyOutcome {
         root,
         unknown,
         leaves,
+        nodes,
         met_by,
-        clock_anomaly: env.into_clock_anomaly(),
+        held_back_by: held_back_by(blocking, |released| {
+            let mut scratch = timers.scratch(rule.id);
+            let mut env = rule_env(rule, ctx, now, &mut scratch)
+                .with_first_evaluation_bound(first_evaluation_bound)
+                .with_excursion_open(excursion_open)
+                .with_released(released);
+            eval_payload(body.payload(), wire, &mut env).is_true()
+        }),
+        clock_anomaly,
     }
+}
+
+/// Of the alerts in `blocking`, those that keep the body from being true;
+/// `met` is whether it is with the given alerts released. An alert the body
+/// needs released whatever the others do counts, and where that is not
+/// enough, so does each that would complete it: "not A, and (not B or not C)"
+/// names all three.
+fn held_back_by(blocking: Vec<Uuid>, met: impl Fn(&[Uuid]) -> bool) -> Vec<Uuid> {
+    if blocking.is_empty() || !met(&blocking) {
+        return Vec::new();
+    }
+    let without =
+        |id: Uuid| -> Vec<Uuid> { blocking.iter().copied().filter(|&o| o != id).collect() };
+    let mut needed: Vec<Uuid> = blocking
+        .iter()
+        .copied()
+        .filter(|&id| !met(&without(id)))
+        .collect();
+    if met(&needed) {
+        return needed;
+    }
+    let completing: Vec<Uuid> = blocking
+        .iter()
+        .copied()
+        .filter(|&id| {
+            let mut released = needed.clone();
+            released.push(id);
+            !needed.contains(&id) && met(&released)
+        })
+        .collect();
+    if completing.is_empty() {
+        return blocking;
+    }
+    needed.extend(completing);
+    needed.sort_unstable();
+    needed
 }
 
 /// Only while an excursion is active or in hysteresis; one that the

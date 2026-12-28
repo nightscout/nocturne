@@ -1,12 +1,14 @@
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
+using Nocturne.API.Services.Audit;
 using Nocturne.API.Services.ConnectorPublishing;
 using Nocturne.API.Services.Entries;
 using Nocturne.API.Services.Legacy;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Core.Contracts.Devices;
 using Nocturne.Core.Contracts.Entries;
+using Nocturne.Core.Contracts.Uploads;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
@@ -83,9 +85,10 @@ public class EntryStoragePurificationTests
     {
         var (service, written) = Entries();
         var publisher = new GlucosePublisher(
-            service, Mock.Of<IDecomposedEntryKeys>(), Mock.Of<ISensorGlucoseRepository>(), Mock.Of<IMeterGlucoseRepository>(),
-            Mock.Of<ICalibrationRepository>(), Mock.Of<IPatientDeviceStamper>(), new TestAuditActor(), new PublishSkipTally(),
-            new SettableTenantAccessor(), Processing, TimeProvider.System, NullLogger<GlucosePublisher>.Instance);
+            service, Mock.Of<IDecomposedEntryKeys>(), new WithdrawnReadings(Mock.Of<IDecomposedEntryKeys>(), NullLogger<WithdrawnReadings>.Instance),
+            Mock.Of<ISensorGlucoseRepository>(), Mock.Of<IMeterGlucoseRepository>(),
+            Mock.Of<ICalibrationRepository>(), Mock.Of<IPatientDeviceStamper>(), new AuditContext(), new PublishSkipTally(),
+            new SettableTenantAccessor(), Processing, TimeProvider.System, Mock.Of<IRejectedUploadRecorder>(), NullLogger<GlucosePublisher>.Instance);
 
         (await publisher.PublishEntriesAsync([NewEntry(sent)], "test-source", WriteOrigin.Backfill)).Should().BeTrue();
 

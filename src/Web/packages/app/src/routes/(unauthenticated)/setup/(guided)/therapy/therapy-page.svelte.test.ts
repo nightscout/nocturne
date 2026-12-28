@@ -50,11 +50,14 @@ const RULES = [
 ];
 
 function reviewOf(source: TherapySource, extra: Partial<TherapyReview> = {}): TherapyReview {
-  if (source === TherapySource.None) return { source, confirmed: false, wrongUnitRules: RULES };
+  if (source === TherapySource.None || source === TherapySource.Unresolved)
+    return { source, confirmed: false, wrongUnitRules: RULES };
   return {
     source,
     confirmed: false,
+    revision: "shown",
     settings: { profileName: "Default" } as TherapyReview["settings"],
+    displayName: "Default",
     basal: { entries: [{ time: "00:00", value: 0.8 }] } as TherapyReview["basal"],
     carbRatio: { entries: [{ time: "00:00", value: 10 }] } as TherapyReview["carbRatio"],
     sensitivity: { entries: [{ time: "00:00", value: 54 }] } as TherapyReview["sensitivity"],
@@ -192,6 +195,22 @@ describe("therapy settings, nothing yet", () => {
     await expect.element(page.getByText(/This looks like a value in/).nth(1)).toBeVisible();
   });
 
+  it("checks each field against its own limit, in mg/dL", async () => {
+    glucoseUnits.current = "mg/dl";
+    await render(TherapyPage);
+
+    await userEvent.fill(
+      page.getByRole("spinbutton", { name: "Insulin sensitivity from 00:00" }),
+      "20"
+    );
+    await userEvent.fill(page.getByRole("spinbutton", { name: "Low from 00:00" }), "8.3");
+    await userEvent.tab();
+
+    const looksWrong = /This looks like a value in mmol\/L/;
+    await vi.waitFor(() => expect(section("Target range").textContent).toMatch(looksWrong));
+    expect(section("Insulin sensitivity").textContent).not.toMatch(looksWrong);
+  });
+
   it("sends the carbs absorbed per hour that was typed", async () => {
     await render(TherapyPage);
 
@@ -216,7 +235,7 @@ describe("therapy settings, nothing yet", () => {
     await expect
       .element(page.getByTestId("therapy-defaults"))
       .toMatchTextContent(
-        "Anything left out stays unset. Insulin on board and carbs on board show as not known until the settings they need are set. With no insulin sensitivity, there is no forecast, and Nocturne does not look for compression lows at times with insulin on board."
+        "Anything left out stays unset. Insulin on board and carbs on board show as not known until the settings they need are set. With no insulin sensitivity or no target range, Nocturne cannot calculate a forecast. With no insulin sensitivity, Nocturne does not look for compression lows at times with insulin on board."
       );
     await expect.element(page.getByTestId("action-time")).toHaveAttribute("data-source", "Unset");
     await expect
@@ -294,6 +313,25 @@ describe("therapy settings, nothing yet", () => {
     await expect.poll(() => hubRefresh.mock.calls.length).toBe(1);
     expect(actionTime.refresh).toHaveBeenCalledOnce();
   });
+
+  it("sends the low as low and the high as high, and a basal rate left blank as unset", async () => {
+    await render(TherapyPage);
+
+    await userEvent.fill(page.getByRole("spinbutton", { name: "Low from 00:00" }), "5");
+    await userEvent.fill(page.getByRole("spinbutton", { name: "High from 00:00" }), "7");
+    await userEvent.tab();
+    await page.getByRole("button", { name: "Save these settings" }).click();
+
+    await expect.poll(() => therapy.enter.mock.calls.length).toBe(1);
+    expect(therapy.enter).toHaveBeenCalledWith({
+      glucoseUnits: "mmol",
+      basal: [{ time: "00:00", value: undefined }],
+      carbRatio: [{ time: "00:00", value: undefined }],
+      sensitivity: [{ time: "00:00", value: undefined }],
+      targetRange: [{ time: "00:00", low: 5, high: 7 }],
+      carbsHr: undefined,
+    });
+  });
 });
 
 describe("therapy settings, synced from an app", () => {
@@ -331,7 +369,53 @@ describe("therapy settings, synced from an app", () => {
     await page.getByRole("button", { name: "This matches my app" }).click();
 
     await expect.poll(() => therapy.confirm.mock.calls.length).toBe(1);
+    expect(therapy.confirm).toHaveBeenCalledWith({ revision: "shown" });
     await expect.poll(() => hubRefresh.mock.calls.length).toBe(1);
+  });
+
+  it("shows the new values and confirms nothing when a sync changed them", async () => {
+    therapy.confirm.mockImplementation(async () => {
+      reviewState = reviewOf(TherapySource.Synced, {
+        sourceName: "Loop",
+        revision: "synced",
+        settings: { profileName: "Night@@@@@1700000000000" } as TherapyReview["settings"],
+        displayName: "Night",
+      });
+      throw Object.assign(new Error("Conflict"), { status: 409 });
+    });
+    await render(TherapyPage);
+
+    await page.getByRole("button", { name: "This matches my app" }).click();
+
+    await expect
+      .element(page.getByTestId("therapy-changed"))
+      .toMatchTextContent("nothing was confirmed. Check the values below again.");
+    await expect.element(page.getByTestId("therapy-profile-name")).toMatchTextContent(/Night$/);
+    expect(hubRefresh).not.toHaveBeenCalled();
+  });
+
+  it("names the profile in use when a profile switch replaces the default", async () => {
+    reviewState = reviewOf(TherapySource.Synced, { profileInUse: "Sport" });
+    await render(TherapyPage);
+
+    await expect.element(page.getByTestId("therapy-profile-name")).toMatchTextContent("Default");
+    await expect
+      .element(page.getByTestId("therapy-profile-in-use"))
+      .toMatchTextContent("the calculations use the profile “Sport” now");
+  });
+
+  it("shows no values and no confirmation when the default profile cannot be found", async () => {
+    reviewState = reviewOf(TherapySource.Unresolved);
+    await render(TherapyPage);
+
+    await expect
+      .element(page.getByTestId("therapy-unresolved"))
+      .toMatchTextContent("Nocturne cannot find the default profile");
+    await expect.element(page.getByRole("button", { name: "Read again" })).toBeVisible();
+    await expect
+      .element(page.getByRole("button", { name: "This matches my app" }))
+      .not.toBeInTheDocument();
+    await expect.element(page.getByTestId("therapy-entry")).not.toBeInTheDocument();
   });
 
   it("says that a mismatch is fixed in the app", async () => {

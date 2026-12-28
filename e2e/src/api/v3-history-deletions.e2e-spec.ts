@@ -232,10 +232,13 @@ describe("v3 history after a delete", () => {
     expect(tombstone!.srvModified).toBeGreaterThan(cursor);
   });
 
-  /** Creates a meal through v3, syncs history, and returns its history id, the cursor and its V4 halves. */
-  async function syncMeal(insulin: number, carbs: number) {
+  /**
+   * Creates a meal through v3, syncs history, and returns its history id, the cursor and its V4 halves. Each meal has a
+   * time of its own: a second one of the same device and time would be the first sent again.
+   */
+  async function syncMeal(insulin: number, carbs: number, at: number) {
     const created = await tenant.api.request("POST", "/api/v3/treatments", {
-      eventType: "Meal Bolus", insulin, carbs, date, app: "AAPS", device: "AAPS-e2e-delete", utcOffset: 0,
+      eventType: "Meal Bolus", insulin, carbs, date: at, app: "AAPS", device: "AAPS-e2e-delete", utcOffset: 0,
     });
     expect(created.status).toBe(201);
 
@@ -254,7 +257,7 @@ describe("v3 history after a delete", () => {
   }
 
   it("re-sends a meal whose carbs were deleted in v4 under its id, without the carbs", async () => {
-    const { meal, cursor, carbId } = await syncMeal(3.3, 33);
+    const { meal, cursor, carbId } = await syncMeal(3.3, 33, date);
     expect((await tenant.api.delete(`/api/v4/nutrition/carbs/${carbId}`)).status).toBeLessThan(300);
 
     const next = await history(tenant, "treatments", cursor);
@@ -268,7 +271,7 @@ describe("v3 history after a delete", () => {
   });
 
   it("tombstones a meal whose bolus was deleted in v4 and re-sends its carbs under their own id", async () => {
-    const { meal, cursor, bolusId } = await syncMeal(4.4, 44);
+    const { meal, cursor, bolusId } = await syncMeal(4.4, 44, date - 5 * MINUTE);
     expect((await tenant.api.delete(`/api/v4/insulin/boluses/${bolusId}`)).status).toBeLessThan(300);
 
     const next = await history(tenant, "treatments", cursor);

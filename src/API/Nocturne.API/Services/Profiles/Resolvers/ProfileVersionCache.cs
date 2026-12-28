@@ -4,6 +4,7 @@ using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
+using Nocturne.Infrastructure.Data.Services;
 
 namespace Nocturne.API.Services.Profiles.Resolvers;
 
@@ -82,7 +83,8 @@ internal sealed class ProfileVersionCache
 
     private Task<T> ReadAsync<T>(string key, Func<Task<T>> load, CancellationToken ct)
         where T : class =>
-        _scopeLoads is null ? _cache.GetOrSetAsync(key, load, Ttl, ct) : LoadOnce(key, load);
+        _scopeLoads is not null ? LoadOnce(key, load)
+        : HistoryReadWindow.HeldAsync(this, key, () => _cache.GetOrSetAsync(key, load, Ttl, ct));
 
     private Task<T> LoadOnce<T>(string key, Func<Task<T>> load)
     {
@@ -129,6 +131,14 @@ internal sealed class ProfileVersionCache
     private static TRecord? BeforeFirst<TRecord>(TRecord[] newestFirst)
         where TRecord : class, IV4Record =>
         newestFirst.LastOrDefault() is { DataSource: DataSources.ManualEntry } first ? first : newestFirst.FirstOrDefault();
+
+    /// <summary>
+    /// The version <see cref="ActiveAt{TRecord}"/> picks, read from <paramref name="repo"/> without the cache.
+    /// </summary>
+    public static async Task<TRecord?> ReadActiveAtAsync<TRecord>(
+        IProfileScopedRepository<TRecord> repo, string profileName, DateTime timestamp, CancellationToken ct)
+        where TRecord : class, IV4Record, IProfileScoped =>
+        ActiveAt(await LoadAsync(repo, profileName, ct), timestamp);
 
     /// <summary>
     /// <c>[fromMills, toMills)</c> cut at every start of <paramref name="newestFirst"/> inside it, each

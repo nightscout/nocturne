@@ -85,7 +85,10 @@ describe("DeviceCodeApproval", () => {
   });
 
   it("says the code is invalid and stays on the entry step when the lookup fails", async () => {
-    mocks.lookup.mockRejectedValue(new Error("network down"));
+    mocks.lookup.mockRejectedValue({
+      status: 400,
+      body: { message: deviceCodeInvalid() },
+    });
     await renderApproval();
 
     await page.getByPlaceholder("XXXX-YYYY").fill("ZZZZ-ZZZZ");
@@ -94,6 +97,26 @@ describe("DeviceCodeApproval", () => {
     await expect.element(page.getByText(deviceCodeInvalid())).toBeVisible();
     await expect.element(page.getByPlaceholder("XXXX-YYYY")).toBeVisible();
   });
+
+  it.each([
+    ["the API is down", { status: 503, body: { message: "Could not look up the device code" } }],
+    ["the network drops", new TypeError("Failed to fetch")],
+  ])(
+    "does not call the code expired when %s, and keeps it for another try",
+    async (_name, failure) => {
+      mocks.lookup.mockRejectedValueOnce(failure);
+      await renderApproval();
+
+      await page.getByPlaceholder("XXXX-YYYY").fill("ABCD-EFGH");
+      await page.getByRole("button", { name: "Continue" }).click();
+      await expect
+        .element(page.getByText("Nocturne could not check the code. Wait a minute and try again."))
+        .toBeVisible();
+
+      await page.getByRole("button", { name: "Continue" }).click();
+      await expect.element(page.getByText("A device wants access")).toBeVisible();
+    }
+  );
 
   it("confirms the approval and tells the surface once", async () => {
     const onApproved = await renderApproval();
@@ -108,7 +131,7 @@ describe("DeviceCodeApproval", () => {
   });
 
   it("keeps the consent step and says why when the approval fails", async () => {
-    mocks.deviceApprove.mockRejectedValue(new Error("network down"));
+    mocks.deviceApprove.mockRejectedValue({ status: 404, body: { message: "Not found" } });
     const onApproved = await renderApproval();
     await reachConsent();
 
@@ -135,7 +158,7 @@ describe("DeviceCodeApproval", () => {
   });
 
   it("keeps the consent step and says why when the denial fails", async () => {
-    mocks.deviceApprove.mockRejectedValue(new Error("network down"));
+    mocks.deviceApprove.mockRejectedValue({ status: 404, body: { message: "Not found" } });
     await renderApproval();
     await reachConsent();
 
@@ -144,4 +167,22 @@ describe("DeviceCodeApproval", () => {
     await expect.element(page.getByText("Failed to deny the request.")).toBeVisible();
     await expect.element(page.getByRole("button", { name: "Deny" })).toBeEnabled();
   });
+
+  it.each(["Approve", "Deny"])(
+    "says that the answer was not saved when the API is down on %s",
+    async (name) => {
+      mocks.deviceApprove.mockRejectedValue({ status: 503, body: { message: "internal" } });
+      await renderApproval();
+      await reachConsent();
+
+      await page.getByRole("button", { name }).click();
+
+      await expect
+        .element(
+          page.getByText("Nocturne could not save your answer. Wait a minute and try again.")
+        )
+        .toBeVisible();
+      await expect.element(page.getByRole("button", { name })).toBeEnabled();
+    }
+  );
 });

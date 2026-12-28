@@ -1,7 +1,9 @@
+using Nocturne.API.Services.Uploads;
 using Nocturne.API.Services.V4;
 using Nocturne.Core.Contracts.Profiles;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Legacy;
+using Nocturne.Core.Contracts.Uploads;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
@@ -36,6 +38,8 @@ public class ProfileWriteService : IProfileWriteService
     private readonly IDataEventSink<Profile> _events;
     private readonly IDocumentProcessingService _processing;
     private readonly ILogger<ProfileWriteService> _logger;
+    private readonly IRejectedUploadRecorder? _rejected;
+    private readonly IUpstreamDeletion<Profile>? _upstreamDeletion;
 
     public ProfileWriteService(
         IProfileDecomposer decomposer,
@@ -44,7 +48,9 @@ public class ProfileWriteService : IProfileWriteService
         IRecordChangePublisher changes,
         IDataEventSink<Profile> events,
         IDocumentProcessingService processing,
-        ILogger<ProfileWriteService> logger
+        ILogger<ProfileWriteService> logger,
+        IRejectedUploadRecorder? rejected = null,
+        IUpstreamDeletion<Profile>? upstreamDeletion = null
     )
     {
         _decomposer = decomposer;
@@ -54,6 +60,8 @@ public class ProfileWriteService : IProfileWriteService
         _events = events;
         _processing = processing;
         _logger = logger;
+        _rejected = rejected;
+        _upstreamDeletion = upstreamDeletion;
     }
 
     /// <inheritdoc />
@@ -88,6 +96,8 @@ public class ProfileWriteService : IProfileWriteService
     {
         var profileList = profiles.ToList();
         _processing.PurifyDocuments(profileList);
+        (profileList, var refused) = UnstorableText.Split(profileList, p => UnstorableText.ReasonFor(p) ?? StampReasonFor(p, stamp));
+        await UnstorableText.RecordAsync(refused, UnstorableText.Of, _rejected);
 
         if (resolveServedIds)
             await ResolveIdsAsync(profileList, cancellationToken);
@@ -112,8 +122,15 @@ public class ProfileWriteService : IProfileWriteService
         return new BulkWrite<Profile>(profileList.Where(p => !IsUnwritten(p) || result.Refused.Contains(p)).ToList(), result.Refused.Count)
         {
             Invalidated = invalidated,
+            Rejected = refused,
         };
     }
+
+    /// <summary>Why the time a copied document's remote-control fields count as written at refuses it, or null.</summary>
+    private static string? StampReasonFor(Profile profile, RemoteControlStamp stamp) =>
+        stamp == RemoteControlStamp.DocumentTime && profile.IsValid != false
+            ? RepresentableInstant.RefusalOf(profile.SrvModified ?? 0)
+            : null;
 
     /// <inheritdoc />
     // NIGHTSCOUT-COMPAT: Nightscout 15.0.9's v1 PUT saves the sent document as it is, whatever its isValid. Here
@@ -132,6 +149,7 @@ public class ProfileWriteService : IProfileWriteService
 
         profile.Id = id;
         await ResolveIdsAsync([profile], cancellationToken);
+        await UnstorableText.RefuseEditAsync(profile, UnstorableText.ReasonFor, UnstorableText.Of, _rejected);
 
         var named = await ReadNamedAsync([profile], cancellationToken);
 
@@ -186,7 +204,11 @@ public class ProfileWriteService : IProfileWriteService
     {
         var documentId = (await _projection.ResolveDocumentIdsAsync([id], cancellationToken)).GetValueOrDefault(id, id);
         var stored = await _projection.GetStoredProfileByIdAsync(documentId, cancellationToken);
-        var deleted = await _decomposer.DeleteDocumentAsync(documentId, WriteOrigin.Live, cancellationToken) > 0;
+        var deleted = await _upstreamDeletion.AroundAsync(
+            documentId,
+            () => _decomposer.DeleteDocumentAsync(documentId, WriteOrigin.Live, cancellationToken),
+            count => count > 0,
+            cancellationToken) > 0;
 
         if (deleted)
         {

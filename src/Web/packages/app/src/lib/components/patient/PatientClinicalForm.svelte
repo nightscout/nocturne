@@ -7,6 +7,7 @@
   import { DiabetesType } from "#lib/api/index.js";
   import { diabetesTypeLabels, biologicalSexLabels } from "./labels.svelte";
   import { ClinicalState } from "./state.svelte";
+  import UnsavedGuard from "#lib/components/shared/UnsavedGuard.svelte";
   import TimezoneCombobox from "./TimezoneCombobox.svelte";
 
   interface Props {
@@ -205,7 +206,7 @@
           <Input
             {...field}
             type="number"
-            step="0.1"
+            step="any"
             min="0"
             bind:value={clinical.weight.weightKg}
             placeholder="For example, 70"
@@ -215,3 +216,5 @@
     </FormField>
   </div>
 </form>
+
+<UnsavedGuard dirty={clinical.guard.dirty && clinical.guard.touched} />

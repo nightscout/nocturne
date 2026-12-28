@@ -30,7 +30,8 @@ public interface ISourceOwnedDataReader
     /// The rows of every table a connection is listed by, from <paramref name="windowStart"/> on,
     /// one bucket per table, writer and pair of origin handles. With <paramref name="shownOnly"/>, only
     /// the rows a read shows: none that deduplication marked a copy of another, and of sensor glucose only the
-    /// canonical stream's readings.
+    /// canonical stream's readings. Steps and heart rate that another source's day hides
+    /// (<see cref="Health.HealthSourceOrder"/>) still count.
     /// </summary>
     Task<IReadOnlyList<WriterBucket>> WriterBucketsAsync(
         DateTime windowStart, DateTime last24Hours, bool shownOnly, CancellationToken ct);
@@ -59,8 +60,10 @@ public interface ISourceOwnedDataReader
     Task<IReadOnlyDictionary<string, long>> CountsBySourceAsync(string source, CancellationToken ct);
 
     /// <summary>
-    /// The per-type breakdown of a source's statistics: sensor glucose and state spans with their
-    /// latest and oldest times, then meter glucose, the treatment types and APS snapshots.
+    /// Every data type a source stores with its latest time, also a type it holds nothing of. The counts are
+    /// those of <see cref="CountsBySourceAsync"/> and of the food log entries, which are not a record table and
+    /// no source purge deletes. An override span that a status of another source carries too is in these counts
+    /// alone. Sensor glucose, state spans and food have their oldest time too.
     /// </summary>
     Task<IReadOnlyList<SourceTypeStats>> StatsBySourceAsync(
         string source, DateTime last24Hours, CancellationToken ct);

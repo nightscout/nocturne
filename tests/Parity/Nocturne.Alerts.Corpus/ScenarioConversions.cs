@@ -83,7 +83,7 @@ public static class ScenarioConversions
             ActiveAlertsUnknown = ctx.ActiveAlertsUnknown ?? false,
             ActiveAlerts = ctx.ActiveAlerts?.ToDictionary(
                     a => a.AlertId,
-                    a => new ActiveAlertSnapshot(a.State, Utc(a.TriggeredAt)!.Value, Utc(a.AcknowledgedAt), Utc(a.UnacknowledgedSince)))
+                    a => new ActiveAlertSnapshot(a.State, Utc(a.TriggeredAt)!.Value, Utc(a.AcknowledgedAt), Utc(a.UnacknowledgedSince), Utc(a.DeliveredAt)))
                 ?? new Dictionary<Guid, ActiveAlertSnapshot>(),
             LastApsCycleAt = Utc(ctx.LastApsCycleAt),
             LastApsEnactedAt = Utc(ctx.LastApsEnactedAt),
@@ -137,6 +137,9 @@ public static class ScenarioConversions
                         s.State,
                         Utc(s.StartedAt)!.Value))
                 ?? new Dictionary<(StateSpanCategory, string?), StateSpanSnapshot>(),
+            OverrunStateSpans = (ctx.OverrunStateSpans ?? [])
+                .Select(s => (ParseWireEnum<StateSpanCategory>(s.Category)!.Value, s.State))
+                .ToHashSet(),
             ActiveTrackersUnknown = ctx.ActiveTrackersUnknown ?? false,
             ActiveTrackers = ctx.ActiveTrackers?.ToDictionary(
                     t => t.TrackerDefinitionId,

@@ -1,8 +1,20 @@
 /* Fallbacks the app's font stacks name; a report draws no glyph from them. */
-@font-face { font-family: "Apple Color Emoji"; src: local("Apple Color Emoji"); }
-@font-face { font-family: "Segoe UI Emoji"; src: local("Segoe UI Emoji"); }
-@font-face { font-family: "Segoe UI Symbol"; src: local("Segoe UI Symbol"); }
-@font-face { font-family: "SFMono-Regular"; src: local("SFMono-Regular"); }
+@font-face {
+  font-family: "Apple Color Emoji";
+  src: local("Apple Color Emoji");
+}
+@font-face {
+  font-family: "Segoe UI Emoji";
+  src: local("Segoe UI Emoji");
+}
+@font-face {
+  font-family: "Segoe UI Symbol";
+  src: local("Segoe UI Symbol");
+}
+@font-face {
+  font-family: "SFMono-Regular";
+  src: local("SFMono-Regular");
+}
 
 html,
 body {

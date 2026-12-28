@@ -35,6 +35,16 @@ public interface IAccessRequestService
     /// request are archived after the commit. With no tenant the subject is approved and joins
     /// none; a request it filed stays pending for that tenant's owner to decide.
     /// </summary>
+    /// <param name="subjectId">The pending subject.</param>
+    /// <param name="tenantId">The tenant the subject joins; null to approve without joining one.</param>
+    /// <param name="roleIds">
+    /// The roles the membership has. Empty is allowed only with direct permissions.
+    /// </param>
+    /// <param name="directPermissions">Permissions given to the member directly, beside the roles.</param>
+    /// <param name="limitTo24Hours">
+    /// Whether the new member may read only the last 24 hours. Refused when what they are given would
+    /// exempt them.
+    /// </param>
     /// <param name="accessEndsAt">When the membership ends, in UTC; null when it does not.</param>
     /// <param name="granterScopes">
     /// The scopes the approving caller may give: the grant ceiling the requested roles and direct permissions are checked against.
@@ -44,6 +54,7 @@ public interface IAccessRequestService
     /// administrator credential that names no subject.
     /// </param>
     /// <param name="caller">The member who approves; null for a caller held to no membership.</param>
+    /// <param name="ct">Stops the approval.</param>
     /// <exception cref="CallerAccessLoweredException"><paramref name="caller"/> holds less than the approval was judged on.</exception>
     Task<ApproveAccessRequestResult> ApproveAsync(
         Guid subjectId,

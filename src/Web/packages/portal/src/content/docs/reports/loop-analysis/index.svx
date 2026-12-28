@@ -73,6 +73,7 @@ The panel has these filters:
 
 **Time not in closed loop** uses the dates when each of your pumps was in use.
 These dates are days in your time zone, from local midnight to local midnight.
+It also includes the time when you suspended or disabled the loop in AAPS.
 
 The report always removes glucose readings that your data marks as not
 reliable. Examples are compression lows (a false low when you lie on your

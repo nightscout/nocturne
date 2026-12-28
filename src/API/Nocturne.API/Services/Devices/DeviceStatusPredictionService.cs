@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Nocturne.Core.Contracts.Entries;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
@@ -17,15 +18,18 @@ namespace Nocturne.API.Services.Devices;
 public class DeviceStatusPredictionService : IPredictionService
 {
     private readonly IApsSnapshotRepository _apsSnapshots;
+    private readonly IEntryService _entries;
     private readonly TimeProvider _time;
     private readonly ILogger<DeviceStatusPredictionService> _logger;
 
     public DeviceStatusPredictionService(
         IApsSnapshotRepository apsSnapshots,
+        IEntryService entries,
         TimeProvider timeProvider,
         ILogger<DeviceStatusPredictionService> logger)
     {
         _apsSnapshots = apsSnapshots;
+        _entries = entries;
         _time = timeProvider;
         _logger = logger;
     }
@@ -35,9 +39,15 @@ public class DeviceStatusPredictionService : IPredictionService
     public Task<MissingTherapySetting?> MissingSettingAsync(CancellationToken cancellationToken = default) =>
         Task.FromResult<MissingTherapySetting?>(null);
 
+    /// <inheritdoc />
+    public async Task MarkEstimateAsync(GlucosePredictionResponse forecast, CancellationToken cancellationToken = default) =>
+        forecast.IsEstimate = await ForecastEstimate.OfLoopAsync(
+            _entries, forecast.Timestamp.ToUnixTimeMilliseconds(), _logger, cancellationToken);
+
     public async Task<GlucosePredictionResponse> GetPredictionsAsync(
         string? profileId = null,
         DateTimeOffset? asOf = null,
+        SensorGlucose? latest = null,
         CancellationToken cancellationToken = default)
     {
         // For replay we want the snapshot active at-or-before the anchor — the AID system
@@ -49,7 +59,7 @@ public class DeviceStatusPredictionService : IPredictionService
         var anchor = asOf ?? _time.GetUtcNow();
         var snapshots = await _apsSnapshots.GetAsync(
             from: anchor.UtcDateTime.AddMilliseconds(-DeviceReportedValues.RecencyThresholdMs),
-            to: asOf?.UtcDateTime,
+            to: asOf?.UtcDateTime ?? DeviceClockSkew.LatestCredible(anchor.UtcDateTime),
             device: null,
             source: null,
             limit: 1,
@@ -57,17 +67,16 @@ public class DeviceStatusPredictionService : IPredictionService
             descending: true,
             ct: cancellationToken);
 
-        var latest = snapshots.FirstOrDefault();
-        if (latest == null)
+        var snapshot = snapshots.FirstOrDefault();
+        if (snapshot == null)
         {
             throw new NoForecastToGiveException("No device status data available for predictions");
         }
 
-        if (latest.AidAlgorithm == AidAlgorithm.Loop)
-            return ExtractFromLoopSnapshot(latest);
-
         // OpenAPS / AAPS / Trio all use the same prediction column layout
-        return ExtractFromOpenApsSnapshot(latest);
+        return snapshot.AidAlgorithm == AidAlgorithm.Loop
+            ? ExtractFromLoopSnapshot(snapshot)
+            : ExtractFromOpenApsSnapshot(snapshot);
     }
 
     private GlucosePredictionResponse ExtractFromOpenApsSnapshot(ApsSnapshot snapshot)
@@ -101,7 +110,7 @@ public class DeviceStatusPredictionService : IPredictionService
             Timestamp = timestamp,
             CurrentBg = snapshot.CurrentBg,
             Delta = null,
-            EventualBg = snapshot.EventualBg ?? snapshot.CurrentBg,
+            EventualBg = snapshot.EventualBg,
             Iob = snapshot.Iob,
             Cob = snapshot.Cob,
             SensitivityRatio = snapshot.SensitivityRatio,

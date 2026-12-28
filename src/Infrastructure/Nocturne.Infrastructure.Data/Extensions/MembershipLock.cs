@@ -27,8 +27,8 @@ namespace Nocturne.Infrastructure.Data.Extensions;
 /// <para>
 /// A subject's sessions (<c>refresh_tokens</c>) are ordered by the subject's row, which comes before any row of
 /// theirs. A refresh takes it <c>FOR KEY SHARE</c>, the lock its successor's foreign key would take later, and
-/// then revokes the presented token and inserts the successor
-/// (<see cref="Repositories.EfFirstPartyTokenRepository.TryRotateAsync"/>). An end of all the subject's sessions,
+/// then locks the presented token, then the replacement it was rotated into, revokes them and inserts the successor
+/// (<see cref="Repositories.EfFirstPartyTokenRepository.RedeemSessionTokenAsync"/>). An end of all the subject's sessions,
 /// of one or of all others, and the delete of their tokens, take it <c>FOR UPDATE</c> before they read the tokens.
 /// So an end waits for each refresh or sign-in under way and then reads the token it stored, and a refresh that
 /// waits for an end finds its token revoked and stores none. A sign-in takes the row <c>FOR KEY SHARE</c> before it
@@ -43,10 +43,10 @@ namespace Nocturne.Infrastructure.Data.Extensions;
 /// commits during the wait changed nothing the adoption writes and stays unseen, so the adoption ends the holder's
 /// sessions once more, read committed, after its commit
 /// (<see cref="Repositories.SubjectRepository.AdoptForSetupAsync"/>). Taken after the token, the row would make a refresh wait
-/// for an account deletion that waits for the token. The prune of old tokens and the trim of the demo visitor's
-/// tokens do not hold the subject's row <c>FOR UPDATE</c>, and a refresh that trims already holds its presented
+/// for an account deletion that waits for the token. The prune of old tokens, the clearing of their client
+/// details and the trim of the demo visitor's tokens do not hold the subject's row <c>FOR UPDATE</c>, and a refresh that trims already holds its presented
 /// token, so no order of the tokens would keep two of them apart: each skips a token that another transaction
-/// holds, and waits for none. An end locks the tokens as it reads them, so neither can delete one before the end
+/// holds, and waits for none. An end locks the tokens as it reads them, so none can delete one before the end
 /// writes it.
 /// </para>
 /// <para>

@@ -5,7 +5,6 @@
 import { z } from "zod";
 import { getRequestEvent, query } from "$app/server";
 import { ClusterConfidence, SleepSource } from "#lib/api/index.js";
-import { fetchAllGlucose } from "./glucose-pagination";
 import {
   DateRangeSchema,
   reachesToday,
@@ -162,8 +161,8 @@ export const getSleepTrends = query(
 );
 
 /**
- * Sensor data-quality / integrity report for a date range: the raw glucose trace plus the
- * server-computed sensor-integrity analysis (noise clusters + cluster-linked hypo events). The
+ * Sensor data-quality / integrity report for a date range: the glucose trace the analysis read plus
+ * the server-computed sensor-integrity analysis (noise clusters + cluster-linked hypo events). The
  * frontend renders this verbatim — all detection and scoring happens backend-side.
  */
 export const getDataQualityReport = query(DateRangeSchema.optional(), async (input) => {
@@ -171,8 +170,8 @@ export const getDataQualityReport = query(DateRangeSchema.optional(), async (inp
   const { apiClient } = locals;
   const { startDate, endDate, timeZone, days } = await resolveReportRange(input);
 
-  const [readings, integrity] = await Promise.all([
-    fetchAllGlucose(apiClient, startDate, endDate),
+  const [entries, integrity] = await Promise.all([
+    apiClient.sensorIntegrity.getTrace(startDate, endDate),
     apiClient.sensorIntegrity.analyze(
       startDate,
       endDate,
@@ -186,9 +185,7 @@ export const getDataQualityReport = query(DateRangeSchema.optional(), async (inp
   ]);
 
   return {
-    // The page draws a dot per reading. A whole record is over ten times the size, for tens of
-    // thousands of readings.
-    entries: readings.map(({ mills, mgdl }) => ({ mills, mgdl })),
+    entries,
     integrity,
     timeZone,
     days,
@@ -208,6 +205,16 @@ export const getErroneousReadingsReport = query(DateRangeSchema.optional(), asyn
   const { apiClient } = getRequestEvent().locals;
   const { startDate, endDate } = await resolveReportRange(input, 14);
   return apiClient.erroneousReadings.getErroneousReadings(startDate, endDate);
+});
+
+/**
+ * Glucose coverage at the time and now, and the gaps of a date range, open or filled by late
+ * readings.
+ */
+export const getGlucoseGapsReport = query(DateRangeSchema.optional(), async (input) => {
+  const { apiClient } = getRequestEvent().locals;
+  const { startDate, endDate } = await resolveReportRange(input, 14);
+  return apiClient.glucoseGaps.getGlucoseGaps(startDate, endDate);
 });
 
 /** Glucose patterns around pump site changes over the patient's days. */

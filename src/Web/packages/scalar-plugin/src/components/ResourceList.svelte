@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { resourcesOf } from '../spec';
-  import SpecBlock from './SpecBlock.svelte';
+  import { resourcesOf } from "../spec";
+  import SpecBlock from "./SpecBlock.svelte";
 
   let { group }: { group: string } = $props();
 </script>

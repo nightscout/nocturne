@@ -53,6 +53,10 @@ public sealed record TenantZone(TimezoneTimeline? Timeline, string? ZoneId)
     /// <summary>The instant a wall-clock time names in this tenant's zone, or null when the tenant has none for it.</summary>
     public TimelineInstant? Resolve(DateTime wallClock) => Resolve(Timeline, ProfileZone, wallClock);
 
+    /// <summary>The offset in minutes this tenant's zone has at <paramref name="utc"/>, or null when the tenant has none for it.</summary>
+    public int? OffsetMinutesAt(DateTime utc) =>
+        Timeline?.OffsetMinutesAtUtc(utc, ProfileZone) ?? (int?)ProfileZone?.GetUtcOffset(utc).TotalMinutes;
+
     /// <summary>The profile's zone, or null when it names none or an id that does not resolve.</summary>
     public TimeZoneInfo? ProfileZone =>
         TimeZoneHelper.TryGetTimeZoneInfoFromId(ZoneId?.Trim(), out var zone) ? zone : null;
