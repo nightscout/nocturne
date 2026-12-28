@@ -46,13 +46,6 @@ internal interface ITreatmentStore
     /// </summary>
     Task<Treatment> WithBesideAsync(Treatment dose, string legacyId, CancellationToken ct = default);
 
-    /// <summary>
-    /// <paramref name="whole"/>, a document to create upstream (<see cref="SplitUpload.Whole"/>), without the insulin and
-    /// the carbs that upstream holds in another app's document (<see cref="IWriteBackSentRecords.GetHeldCopyKeyAsync"/>):
-    /// an app can send one upload to both sites, and the dose would count twice there.
-    /// </summary>
-    Task<Treatment> WithoutDosesHeldUpstreamAsync(Treatment whole, CancellationToken ct = default);
-
     /// <inheritdoc cref="ITreatmentService.GetWholeTreatmentToEditAsync"/>
     Task<Treatment?> GetWholeToEditAsync(string id, CancellationToken ct = default);
 

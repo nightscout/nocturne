@@ -113,40 +113,86 @@ public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNig
         }
     }
 
-    /// <summary>The app sends its upload to Nightscout and to Nocturne, each of which gives it an id.</summary>
-    [Theory]
-    [InlineData(TempBasal, "sent once", 2, 24)]
-    [InlineData(TempBasal, "sent again", 3, 30)]
-    [InlineData(TempBasal, "notes over v3", 2, 24)]
-    [InlineData(TreatmentTypes.BgCheck, "sent once", 2, 24)]
-    [InlineData(TreatmentTypes.BgCheck, "sent again", 3, 30)]
-    [InlineData(TreatmentTypes.Exercise, "sent once", 2, 24)]
-    [InlineData(TreatmentTypes.Exercise, "sent again", 3, 30)]
-    public async Task AnUploadWithADose_ThatNightscoutHoldsAlready_CountsItsDosesOnce(
-        string eventType, string change, double insulin, double carbs)
+    /// <summary>
+    /// Nightscout has the dose from the app itself, in the documents named, before the upload reaches Nocturne. Whatever
+    /// changes then, it holds each half once.
+    /// </summary>
+    public static TheoryData<string, string, string, double, double> ChangesOfADoseNightscoutHolds()
     {
-        await WriteUpstreamAsync(Treatments, Without(SentWithDose(eventType, 2, 24), "_id"));
+        var data = new TheoryData<string, string, string, double, double>();
+        foreach (var held in new[] { "upload", "bolus", "carbs", "bolus and carbs" })
+        {
+            data.Add(TempBasal, held, "sent once", 2, 24);
+            data.Add(TempBasal, held, "sent again as it was", 2, 24);
+            data.Add(TempBasal, held, "notes over v3", 2, 24);
+            data.Add(TempBasal, held, "bolus over v4", 3, 24);
+        }
+
+        foreach (var type in new[] { TreatmentTypes.BgCheck, TreatmentTypes.Exercise })
+        {
+            data.Add(type, "upload", "sent again", 3, 30);
+            data.Add(type, "bolus", "notes over v3", 2, 24);
+            data.Add(type, "carbs", "notes over v3", 2, 24);
+        }
+
+        return data;
+    }
+
+    [Theory]
+    [MemberData(nameof(ChangesOfADoseNightscoutHolds))]
+    public async Task AnUploadWithADose_ThatNightscoutHoldsAlready_CountsEachHalfOnce(
+        string eventType, string held, string change, double insulin, double carbs)
+    {
+        if (held == "upload")
+            await WriteUpstreamAsync(Treatments, Without(SentWithDose(eventType, 2, 24), "_id"));
+        if (held.Contains("bolus"))
+            await WriteUpstreamAsync(Treatments, And(Dated(_at), d => (d["eventType"], d["insulin"]) = (TreatmentTypes.CorrectionBolus, 2)));
+        if (held.Contains("carbs"))
+            await WriteUpstreamAsync(Treatments, And(Dated(_at), d => (d["eventType"], d["carbs"]) = (TreatmentTypes.CarbCorrection, 24)));
         await SyncAsync();
         await UploadWithDoseAsync(eventType, 2, 24);
 
         await ChangeUploadWithDoseAsync(eventType, change);
 
-        var held = await HeldAsync();
-        (held.Sum(d => d.Insulin), held.Sum(d => d.Carbs)).Should().Be((insulin, carbs));
+        var documents = await TreatmentsUpstreamAsync();
+        (documents.Sum(d => DoseOf(d).Insulin), documents.Sum(d => DoseOf(d).Carbs)).Should().Be((insulin, carbs));
+        documents.Should().ContainSingle(d => (string?)d["eventType"] == eventType);
     }
 
-    /// <summary>Another app logged the bolus alone at Nightscout, so the carbs are new there and the insulin is not.</summary>
-    [Fact]
-    public async Task AnUploadWithADose_WhoseBolusNightscoutHolds_AddsItsCarbsAlone()
+    /// <summary>The document of a bolus the app took back stays for the pump's report of it, and the upload takes its place.</summary>
+    [Theory]
+    [InlineData(TempBasal)]
+    [InlineData(TreatmentTypes.BgCheck)]
+    public async Task AnUploadWithADose_ThatJoinsABolusWhoseDocumentStayed_BringsItsInsulin(string eventType)
     {
-        await WriteUpstreamAsync(Treatments, And(Dated(_at), d => (d["eventType"], d["insulin"]) = (TreatmentTypes.CorrectionBolus, 2)));
+        await UploadAsync("v1 POST", Uploaded(2));
+        await ReportFromPumpAsync(2);
+        await UploadAsync("v1 POST", Uploaded(2, isValid: false));
+        (await HeldAsync()).Should().Equal((2, 0));
+
+        await UploadWithDoseAsync(eventType, 2, 24);
+
+        (await HeldAsync()).Should().Equal((2, 24));
+    }
+
+    /// <summary>One half of the dose was deleted, so the document holds a temp basal or a fingerstick with the other alone.</summary>
+    [Theory]
+    [InlineData(TempBasal, "carbs deleted", "insulin", 3)]
+    [InlineData(TempBasal, "bolus deleted", "carbs", 30)]
+    [InlineData(TreatmentTypes.BgCheck, "carbs deleted", "insulin", 3)]
+    [InlineData(TreatmentTypes.Exercise, "bolus deleted", "carbs", 30)]
+    public async Task AChangeAtNightscout_OfTheHalfOfADoseThatIsLeft_IsApplied(string eventType, string deleted, string field, double value)
+    {
+        await UploadWithDoseAsync(eventType, 2, 24);
+        await ChangeUploadWithDoseAsync(eventType, deleted);
+        var document = await TreatmentUpstreamAsync();
+        (document[field], document["notes"]) = (value, "changed there");
+
+        await SendAsync(Nightscout.Client, HttpMethod.Put, "/api/v1/treatments", document);
         await SyncAsync();
 
-        await UploadWithDoseAsync(TempBasal, 2, 24);
-
-        var held = await TreatmentsUpstreamAsync();
-        (held.Sum(d => DoseOf(d).Insulin), held.Sum(d => DoseOf(d).Carbs)).Should().Be((2, 24));
-        Number(held.Single(d => (string?)d["eventType"] == TempBasal), "absolute").Should().Be(1.2);
+        var served = (await StoredAsync(Treatments)).Select(DoseOf).ToList();
+        (served.Sum(d => d.Insulin), served.Sum(d => d.Carbs)).Should().Be(field == "insulin" ? (value, 0) : (0, value));
     }
 
     /// <summary>A canceled temp basal says so by its length, which is not the length its insulin and rate would give.</summary>
