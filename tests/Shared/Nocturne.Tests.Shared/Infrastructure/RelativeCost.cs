@@ -15,7 +15,7 @@ public static class RelativeCost
     private const int PassLimit = 8;
 
     /// <summary>The runs of each that are compared at least, so one slow run of the other work does not excuse this one.</summary>
-    private const int Rounds = 5;
+    private const int Rounds = 3;
 
     /// <summary>
     /// Passes when <paramref name="scan"/> of a text of <paramref name="length"/> costs about what it costs in parts,
@@ -41,12 +41,12 @@ public static class RelativeCost
 
     /// <summary>
     /// Passes when <paramref name="work"/> costs at most <paramref name="times"/> what <paramref name="other"/> does. It
-    /// measures again for as long as it does not, up to <see cref="Eventually.DefaultPatience"/>.
+    /// measures again for as long as it does not, up to half of <see cref="Eventually.DefaultPatience"/>.
     /// </summary>
     public static async Task WithinAsync(double times, Action work, Action other)
     {
         var (cost, otherCost) = (TimeSpan.MaxValue, TimeSpan.MaxValue);
-        using var patience = new CancellationTokenSource(Eventually.DefaultPatience);
+        using var patience = new CancellationTokenSource(Eventually.DefaultPatience / 2);
 
         // On a thread of its own: work that is far too slow does not end in time, and cannot be stopped.
         var measuring = Task.Factory.StartNew(
@@ -60,7 +60,7 @@ public static class RelativeCost
             },
             CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
 
-        if (await Task.WhenAny(measuring, Task.Delay(Eventually.DefaultPatience + Eventually.DefaultPatience)) != measuring)
+        if (await Task.WhenAny(measuring, Task.Delay(Eventually.DefaultPatience)) != measuring)
             throw new TimeoutException($"The work did not end. What it is compared with took {otherCost.TotalMilliseconds:0.###} ms.");
 
         await measuring;

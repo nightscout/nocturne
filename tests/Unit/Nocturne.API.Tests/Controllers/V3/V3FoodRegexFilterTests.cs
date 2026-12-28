@@ -20,7 +20,7 @@ public class V3FoodRegexFilterTests
     [
         new() { Id = "1", Name = "banana" },
         new() { Id = "2", Name = "Bread" },
-        new() { Id = "3", Name = new string('a', 30) },
+        new() { Id = "3", Name = new string('a', 40) + "!" },
         new() { Id = "4", Name = "fizz" },
     ];
 
@@ -36,9 +36,9 @@ public class V3FoodRegexFilterTests
     }
 
     [Fact]
-    public async Task Re_NestedAlternation_MatchesInLinearTime()
+    public async Task Re_NestedQuantifier_MatchesInLinearTime()
     {
-        var names = await NamesFor("^(.|.)*z$");
+        var names = await NamesFor("^((a+)+|fizz)$");
 
         names.Should().Equal(["fizz"], "a pattern that runs out of time on the long name before it matches nothing after it");
     }
