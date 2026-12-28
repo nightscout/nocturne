@@ -3687,19 +3687,16 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     {
         var kinds = stored.Kinds();
         var extended = stored.Group.Where(r => r.IsExtendedBolus).Select(r => r.LegacyId).ToHashSet(StringComparer.Ordinal);
+        var asked = new List<(Treatment Treatment, Type Model)>();
         var classifications = Classify((treatment, _) => ClassifyTreatment(treatment));
 
-        var losing = treatments.Zip(classifications)
-            .Where(t => LosesStoredDose(t.First, t.Second))
-            .Select(t => (Treatment: t.First, Asked: EventOf(t.Second)!));
-        var delivered = treatments.Where(t => t is { Id: not null, DeliveryIsFromInsulin: true })
-            .Select(t => (Treatment: t, Asked: typeof(V4Models.Bolus)));
+        asked.AddRange(treatments.Where(t => t is { Id: not null, DeliveryIsFromInsulin: true }).Select(t => (t, typeof(V4Models.Bolus))));
         var marked = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var group in losing.Concat(delivered).ToLookup(t => t.Asked, t => t.Treatment))
+        foreach (var group in asked.ToLookup(t => t.Model, t => t.Treatment))
         {
             var held = await HeldAsync(group.Key, [.. group.Select(t => t.Id!).Distinct(StringComparer.Ordinal)], ct);
-            // An event found live here is a span the caller's history clamp hides, which the stored rows leave out.
-            var ids = group.Key == typeof(V4Models.Bolus) ? held.DeletedByUser : held.Held;
+            // The stored rows leave out a live span that the caller's history clamp hides.
+            var ids = stored.Clamped && group.Key == typeof(StateSpan) ? held.Held : held.DeletedByUser;
             foreach (var treatment in group.Where(t => ids.Contains(t.Id!)))
             {
                 Mark(treatment);
@@ -3715,40 +3712,36 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
 
         List<TreatmentClassification> Classify(Func<Treatment, int, TreatmentClassification> classify)
         {
-            var left = new Dictionary<string, (bool Beside, bool InTempBasal)>(StringComparer.Ordinal);
+            var left = new Dictionary<string, HashSet<Type>>(StringComparer.Ordinal);
             var classified = new List<TreatmentClassification>(treatments.Count);
             foreach (var treatment in treatments)
             {
-                var state = treatment.Id is { } id ? left.TryGetValue(id, out var by) ? by : StoredUnderId(id) : default;
-                if (state.Beside)
+                var held = treatment.Id is { } id ? left.GetValueOrDefault(id) ?? StoredUnderId(id) : [];
+                if (held.Overlaps(DoseModels) && (held.Overlaps(EventModels) || held.Contains(typeof(StateSpan))))
                     Mark(treatment);
                 var c = classify(treatment, classified.Count);
                 classified.Add(c);
                 // As Writing has it: these write nothing, so the next version still finds what was there.
                 if (treatment.Id is not { } written || c.ProducesNothing || echoes.Contains(treatment)
-                    || (state.InTempBasal && WritesDoseAlone(c)))
+                    || (held.Contains(typeof(V4Models.TempBasal)) && WritesDoseAlone(c)))
                     continue;
 
-                var kept = c.Keeps.Count > 0;
-                left[written] = treatment.IsValid == false
-                    ? default
-                    : ((EventOf(c) is not null && c.Tables.Overlaps(DoseModels)) || (kept && state.Beside),
-                        EventOf(c) == typeof(V4Models.TempBasal) || (kept && state.InTempBasal));
+                if (!treatment.HasDoseBeside && EventOf(c) is { } sent
+                    && (treatment.Insulin is > 0 || TreatmentFallbackKey.HoldsFood(treatment))
+                    && held.Intersect(DoseModels).Except(c.Tables).Except(c.Keeps).Any())
+                    asked.Add((treatment, sent));
+                left[written] = treatment.IsValid == false || c.Extended is not null
+                    ? []
+                    : [.. c.Tables, .. held.Intersect(c.Keeps), .. c.WritesSpan ? [typeof(StateSpan)] : Type.EmptyTypes];
             }
 
             return classified;
         }
 
-        (bool Beside, bool InTempBasal) StoredUnderId(string id) =>
-            extended.Contains(id) || !kinds.TryGetValue(id, out var held) ? default
-                : (held.Overlaps(DoseModels) && (held.Overlaps(EventModels) || stored.SpanKeys.ContainsKey(id)),
-                    held.Contains(typeof(V4Models.TempBasal)));
-
-        bool LosesStoredDose(Treatment treatment, TreatmentClassification c) =>
-            treatment is { HasDoseBeside: false, Id: { } id } && EventOf(c) is not null
-            && (treatment.Insulin is > 0 || TreatmentFallbackKey.HoldsFood(treatment))
-            && !extended.Contains(id) && kinds.TryGetValue(id, out var held)
-            && held.Intersect(DoseModels).Except(c.Tables).Except(c.Keeps).Any();
+        // The extended part of a Combo Bolus is no event, and its dose none that was sent with one.
+        HashSet<Type> StoredUnderId(string id) =>
+            extended.Contains(id) ? []
+                : [.. kinds.GetValueOrDefault(id) ?? [], .. stored.SpanKeys.ContainsKey(id) ? [typeof(StateSpan)] : Type.EmptyTypes];
 
         static void Mark(Treatment treatment)
         {

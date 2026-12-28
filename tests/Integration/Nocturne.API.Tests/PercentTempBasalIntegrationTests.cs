@@ -552,7 +552,10 @@ public class PercentTempBasalIntegrationTests : ApiIntegrationTestBase
         var createdAt = At(DaysAgo(0.2));
         Dictionary<string, object> Upload(string eventType) => new()
         {
-            ["_id"] = ObjectIdFor("retyped"), ["eventType"] = eventType, ["created_at"] = createdAt, ["insulin"] = 2,
+            ["_id"] = ObjectIdFor("retyped"),
+            ["eventType"] = eventType,
+            ["created_at"] = createdAt,
+            ["insulin"] = 2,
         };
         await PostAsync("/api/v1/treatments", Upload("Correction Bolus"));
 

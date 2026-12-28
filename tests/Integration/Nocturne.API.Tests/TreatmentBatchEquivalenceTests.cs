@@ -398,10 +398,14 @@ public partial class TreatmentBatchEquivalenceTests : ApiIntegrationTestBase
                 1 => new() { ["eventType"] = "SMB", ["insulin"] = Math.Round(random.NextDouble() + 0.05, 2), ["automatic"] = true },
                 2 => new()
                 {
-                    ["eventType"] = "Bolus Wizard", ["insulin"] = Math.Round(random.NextDouble() * 5 + 0.5, 2),
-                    ["carbs"] = random.Next(10, 80), ["bloodGlucoseInput"] = random.Next(80, 250), ["CR"] = 10,
+                    ["eventType"] = "Bolus Wizard",
+                    ["insulin"] = Math.Round(random.NextDouble() * 5 + 0.5, 2),
+                    ["carbs"] = random.Next(10, 80),
+                    ["bloodGlucoseInput"] = random.Next(80, 250),
+                    ["CR"] = 10,
                     ["insulinOnBoard"] = Math.Round(random.NextDouble(), 2),
-                    ["notes"] = random.NextDouble() < 0.5 ? "lunch" : null, ["foodType"] = random.NextDouble() < 0.5 ? "pasta" : null,
+                    ["notes"] = random.NextDouble() < 0.5 ? "lunch" : null,
+                    ["foodType"] = random.NextDouble() < 0.5 ? "pasta" : null,
                 },
                 3 => new() { ["eventType"] = "Bolus Wizard", ["carbs"] = random.Next(10, 40), ["bloodGlucoseInput"] = random.Next(80, 250) },
                 4 => new() { ["eventType"] = "Meal Bolus", ["insulin"] = Math.Round(random.NextDouble() * 4 + 0.5, 2), ["carbs"] = random.Next(10, 60), ["foodType"] = random.NextDouble() < 0.5 ? "rice" : null },
@@ -417,8 +421,10 @@ public partial class TreatmentBatchEquivalenceTests : ApiIntegrationTestBase
                 },
                 9 => new()
                 {
-                    ["eventType"] = "Profile Switch", ["profile"] = random.NextDouble() < 0.5 ? "Default" : "Sport",
-                    ["duration"] = random.NextDouble() < 0.5 ? 0 : 60, ["percentage"] = new[] { 80, 100, 110 }[random.Next(0, 3)],
+                    ["eventType"] = "Profile Switch",
+                    ["profile"] = random.NextDouble() < 0.5 ? "Default" : "Sport",
+                    ["duration"] = random.NextDouble() < 0.5 ? 0 : 60,
+                    ["percentage"] = new[] { 80, 100, 110 }[random.Next(0, 3)],
                 },
                 10 => new() { ["eventType"] = "Temporary Override", ["duration"] = random.Next(20, 90), ["reason"] = "Workout", ["insulinNeedsScaleFactor"] = 0.6 },
                 11 => random.NextDouble() < 0.8
@@ -447,9 +453,12 @@ public partial class TreatmentBatchEquivalenceTests : ApiIntegrationTestBase
                 var effectiveAt = at.AddSeconds(30);
                 items.Add((effectiveAt, Document($"{id[..20]}eff0", effectiveAt, new()
                 {
-                    ["eventType"] = "Note", ["notes"] = $"{profile} ({percentage}%)",
-                    ["originalProfileName"] = profile, ["originalPercentage"] = percentage,
-                    ["originalDuration"] = (int)body["duration"]! * 60_000, ["originalTimeshift"] = 0,
+                    ["eventType"] = "Note",
+                    ["notes"] = $"{profile} ({percentage}%)",
+                    ["originalProfileName"] = profile,
+                    ["originalPercentage"] = percentage,
+                    ["originalDuration"] = (int)body["duration"]! * 60_000,
+                    ["originalTimeshift"] = 0,
                 }).ToJsonString()));
             }
             else if (roll == 8 && oldBatchCases && random.NextDouble() < 0.3)
