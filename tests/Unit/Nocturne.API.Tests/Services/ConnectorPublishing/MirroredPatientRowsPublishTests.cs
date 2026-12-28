@@ -39,9 +39,16 @@ public sealed class MirroredPatientRowsPublishTests(MirroredPatientRowsPublishTe
 
     private readonly FakeTimeProvider _clock = new(Now);
     private readonly Mock<IDeviceService> _deviceService = new();
-    private readonly Mock<IDeviceReattributionService> _reattribution = new();
+    private readonly Mock<IDeviceReattributionService> _reattribution = Matching();
     private readonly Mock<ISensorSessionInferenceRunner> _inference = new();
     private readonly Mock<IPrimaryCgm> _primaryCgm = new();
+
+    private static Mock<IDeviceReattributionService> Matching()
+    {
+        var mock = new Mock<IDeviceReattributionService>();
+        mock.Setup(r => r.ReattributeForDeviceAsync(It.IsAny<PatientDevice>(), It.IsAny<CancellationToken>())).ReturnsAsync(0);
+        return mock;
+    }
 
     private NocturneDbContext Context(Guid tenant) => TestContexts.Context(database.AppConnectionString, tenant);
 

@@ -452,6 +452,7 @@ public class PatientRecordControllerTests
         _deviceRepo
             .Setup(x => x.CreateAsync(It.IsAny<PatientDevice>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((PatientDevice m, WriteOrigin _, CancellationToken _) => { created = m; return m; });
+        GivenUnexplained(model);
 
         await _controller.CreateDevice(model);
 
