@@ -441,7 +441,7 @@ public partial class TidepoolConnectorService
         var deleted = (await publisher.Treatments.GetDeletedCarbIntakesAsync(
                 ConnectorSource, carbs.Min(record => record.Timestamp) - window, carbs.Max(record => record.Timestamp) + window,
                 cancellationToken))
-            .Where(row => !answered.Contains(row.LegacyId!) && IsBeside(row.Timestamp, carbs)).ToList();
+            .Where(row => !answered.Contains(row.LegacyId!)).ToList();
         if (deleted.Count > 0)
             treatments = TidepoolV4TreatmentMapper.WithDeleted(treatments, deleted);
 
@@ -452,7 +452,7 @@ public partial class TidepoolConnectorService
         var ids = (await publisher.Treatments.GetStoredTreatmentIdsAsync(
                 ConnectorSource, wizards.Min(wizard => wizard.Timestamp) - window, wizards.Max(wizard => wizard.Timestamp) + window,
                 cancellationToken))
-            .Where(row => !answered.Contains(row.Key) && IsBeside(row.Value, wizards))
+            .Where(row => !answered.Contains(row.Key) && wizards.Any(wizard => (wizard.Timestamp - row.Value).Duration() <= window))
             .Select(row => row.Key).ToList();
         if (ids.Count == 0)
             return treatments;
@@ -460,9 +460,6 @@ public partial class TidepoolConnectorService
         var entries = (await publisher.Treatments.GetStoredCarbIntakesAsync(ids, cancellationToken)).Values
             .Select(stored => TidepoolV4TreatmentMapper.EntryOfStored(stored, treatments)).OfType<MealEntry>();
         return treatments with { MealEntries = [.. treatments.MealEntries, .. entries] };
-
-        bool IsBeside(DateTime time, List<CarbIntake> records) =>
-            records.Exists(record => (record.Timestamp - time).Duration() <= window);
     }
 
     /// <summary>

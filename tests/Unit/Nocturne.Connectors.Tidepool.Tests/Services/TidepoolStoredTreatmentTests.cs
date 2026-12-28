@@ -380,6 +380,37 @@ public class TidepoolStoredTreatmentTests
         Carbs.Sum(row => row.Carbs).Should().Be(total);
     }
 
+    /// <summary>The deleted food is only near the first wizard, and the other food is near both.</summary>
+    [Fact]
+    public async Task ADeletedFood_TakesItsOwnWizard_AndLeavesTheNextOneItsFood()
+    {
+        Deleted("f1", 1);
+
+        await SyncAsync([], [Wizard("\"carbInput\": 45"), Wizard("\"carbInput\": 45", At(8), "w2"), Food(45, At(5), "f2")]);
+
+        Carbs.Sum(row => row.Carbs).Should().Be(45);
+    }
+
+    [Fact]
+    public async Task ADeletedWizard_TakesItsOwnFood_AndLeavesTheNextOneItsWizard()
+    {
+        Deleted("x1", namesGroup: true);
+
+        await SyncAsync([], [Food(45, At(1)), Food(45, At(5.4), "f2"), Wizard("\"carbInput\": 45", At(5.5), "w2")]);
+
+        Carbs.Sum(row => row.Carbs).Should().Be(45);
+    }
+
+    [Fact]
+    public async Task ADeletedFoodThatTidepoolStillGives_HoldsBackItsWizard()
+    {
+        Deleted("f1", 1);
+
+        await SyncAsync([], [Wizard("\"carbInput\": 45"), Food(45, At(1))]);
+
+        Carbs.Should().BeEmpty();
+    }
+
     /// <summary>One entry of the calculator beside the deleted meal has another amount, and is another meal.</summary>
     [Fact]
     public async Task AnotherMealBesideADeletedOne_Counts()
