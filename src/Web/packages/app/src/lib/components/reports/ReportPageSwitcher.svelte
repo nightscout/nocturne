@@ -10,6 +10,7 @@
   import {
     reportCategories,
     reportPagePath,
+    reportViewer,
     visibleReportCategories,
   } from "#lib/navigation/report-navigation.svelte.js";
   import { cn } from "#lib/utils/index.js";
@@ -26,11 +27,7 @@
   );
   const reachable = $derived(
     family
-      ? (visibleReportCategories({
-          grantedScopes: page.data.effectivePermissions ?? [],
-          anonymous: !page.data.user,
-          share: !!page.data.isShareHost,
-        })
+      ? (visibleReportCategories(reportViewer(page.data))
           .find((c) => c.id === family.id)
           ?.reports.filter((r) => r.status === "available") ?? [])
       : []
@@ -40,7 +37,7 @@
   );
   const saved = $derived(customPages ? getCustomReports() : null);
   const linkClass =
-    "rounded-md px-2.5 py-1 text-sm pointer-coarse:py-2 font-medium whitespace-nowrap text-muted-foreground transition-colors hover:bg-muted hover:text-foreground max-sm:inline-flex max-sm:min-h-11 max-sm:items-center";
+    "rounded-md px-2.5 py-1 text-sm pointer-coarse:py-3 font-medium whitespace-nowrap text-muted-foreground transition-colors hover:bg-muted hover:text-foreground";
 </script>
 
 {#if customPages}
@@ -89,7 +86,7 @@
             <Button
               {...props}
               variant="ghost-muted"
-              size="touch-sm"
+              size="sm"
               class="ml-auto shrink-0"
               data-testid="report-switcher"
             >
@@ -104,7 +101,7 @@
         >
           {#each saved?.current ?? [] as report (report.id)}
             <DropdownMenu.Item
-              class="max-sm:min-h-11"
+              class="pointer-coarse:min-h-11"
               onSelect={() =>
                 goto(resolve("/(authenticated)/reports/custom/[id]", { id: report.id ?? "" }))
               }
@@ -114,7 +111,7 @@
           {/each}
           <DropdownMenu.Separator />
           <DropdownMenu.Item
-            class="max-sm:min-h-11"
+            class="pointer-coarse:min-h-11"
             onSelect={() => goto(resolve("/(authenticated)/reports/custom/new"))}
           >
             <Plus aria-hidden="true" />
@@ -140,7 +137,7 @@
           href={reportPagePath(report.href, page.url.search)}
           aria-current={current ? "page" : undefined}
           class={cn(
-            "rounded-md px-2.5 py-1 text-sm pointer-coarse:py-2 font-medium whitespace-nowrap text-muted-foreground transition-colors hover:bg-muted hover:text-foreground",
+            "rounded-md px-2.5 py-1 text-sm pointer-coarse:py-3 font-medium whitespace-nowrap text-muted-foreground transition-colors hover:bg-muted hover:text-foreground",
             current && "bg-muted text-foreground"
           )}
         >

@@ -1,3 +1,4 @@
+using Nocturne.API.Tests.TestDoubles;
 using System.Text.Json;
 using FluentAssertions;
 using Microsoft.AspNetCore.Mvc;
@@ -8,6 +9,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Moq;
 using Nocturne.API.Tests.Services.Relay;
+using Nocturne.API.Tests.Services.SetupHub;
 using Nocturne.Alerts.Corpus;
 using Nocturne.API.Controllers.V4.Monitoring;
 using Nocturne.API.Models.Requests.V4;
@@ -198,6 +200,7 @@ public class RuleSaveEvaluationPostgresTests(RuleSaveEvaluationPostgresTests.Dat
                 new SubjectRepository(Contexts, AccountLinkRoutes.Off, time: TimeProvider.System),
                 new AlertRepository(Contexts),
                 new AlertRuleRepository(Contexts, TimeProvider.System),
+                new DndWindowRepository(Contexts, TimeProvider.System),
                 SettableTenantAccessor.Resolved(Id),
                 Mock.Of<IAlertReferenceService>(),
                 Mock.Of<IAlertDeliveryService>(),
@@ -206,7 +209,7 @@ public class RuleSaveEvaluationPostgresTests(RuleSaveEvaluationPostgresTests.Dat
                 Mock.Of<ISecretEncryptionService>(),
                 Rearm,
                 Retirement(),
-                Mock.Of<ILogger<AlertRulesController>>(), Time);
+                Mock.Of<ILogger<AlertRulesController>>(), Time).AsOwner();
         }
 
         public TrackerAlertRuleSyncService TrackerSync()
@@ -233,7 +236,8 @@ public class RuleSaveEvaluationPostgresTests(RuleSaveEvaluationPostgresTests.Dat
             Rearm,
             Retirement(),
             Time,
-            TestRelayGate.Off);
+            TestRelayGate.Off,
+            AlertDeliveryChecks.Over(Contexts));
 
         public void Dispose() => _services.Dispose();
     }
@@ -482,7 +486,7 @@ public class RuleSaveEvaluationPostgresTests(RuleSaveEvaluationPostgresTests.Dat
             Channels = [new CreateAlertRuleChannelRequest { ChannelType = ChannelType.TelegramDm, Destination = TelegramUserId }],
         };
 
-        await tenant.Setup().SaveAsync(Guid.NewGuid(), null, request, CancellationToken.None);
+        await tenant.Setup().SaveAsync(new(Guid.NewGuid(), null, ReadAsMember: false), request, CancellationToken.None);
         await tenant.SettledAsync();
 
         var starters = await new AlertRuleRepository(tenant.Contexts, TimeProvider.System).GetStarterRulesAsync(CancellationToken.None);

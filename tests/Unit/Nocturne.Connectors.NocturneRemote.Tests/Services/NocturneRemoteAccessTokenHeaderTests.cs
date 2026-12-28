@@ -1,3 +1,4 @@
+using Nocturne.Core.Contracts.Multitenancy;
 using System.Text.Json;
 using FluentAssertions;
 using Microsoft.Extensions.Configuration;
@@ -36,7 +37,7 @@ public class NocturneRemoteAccessTokenHeaderTests
         var logger = new ListLogger<NocturneRemoteConnectorService>();
 
         var result = await NewService(logger).SyncDataAsync(
-            new SyncRequest { DataTypes = [SyncDataType.Glucose] },
+            new SyncRequest { DataTypes = [SyncDataType.Notes] },
             NewConfig(remote.Url, accessToken),
             CancellationToken.None);
 
@@ -57,7 +58,7 @@ public class NocturneRemoteAccessTokenHeaderTests
         var logger = new ListLogger<NocturneRemoteConnectorService>();
 
         var result = await NewService(logger).SyncDataAsync(
-            new SyncRequest { DataTypes = [SyncDataType.Glucose] },
+            new SyncRequest { DataTypes = [SyncDataType.Notes] },
             await LoadStoredAsync(remote.Url, stored),
             CancellationToken.None);
 
@@ -72,7 +73,7 @@ public class NocturneRemoteAccessTokenHeaderTests
         var logger = new ListLogger<NocturneRemoteConnectorService>();
 
         var result = await NewService(logger).SyncDataAsync(
-            new SyncRequest { DataTypes = [SyncDataType.Glucose] },
+            new SyncRequest { DataTypes = [SyncDataType.Notes] },
             await LoadStoredAsync(remote.Url, " test\r\ntoken\n"),
             CancellationToken.None);
 
@@ -95,7 +96,7 @@ public class NocturneRemoteAccessTokenHeaderTests
         var logger = new ListLogger<NocturneRemoteConnectorService>();
 
         var result = await NewService(logger).SyncDataAsync(
-            new SyncRequest { DataTypes = [SyncDataType.Glucose] },
+            new SyncRequest { DataTypes = [SyncDataType.Notes] },
             NewConfig(remote.Url, accessToken),
             CancellationToken.None);
 
@@ -184,6 +185,8 @@ public class NocturneRemoteAccessTokenHeaderTests
             Mock.Of<IConnectorServerResolver<NocturneRemoteConnectorConfiguration>>(),
             logger,
             Mock.Of<IRetryDelayStrategy>(),
+            new RecordLookups(),
+            Mock.Of<ITenantAccessor>(),
             TimeProvider.System,
             new StoringConnectorPublisher());
     }

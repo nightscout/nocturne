@@ -42,6 +42,22 @@ public interface IConnectorConfigurationRepository
         string connectorName, string configurationJson, string? encryptedAddressesJson, string? modifiedBy, CancellationToken ct);
 
     /// <summary>
+    /// <see cref="SaveConfigurationAsync"/> while the row is still the one last modified at
+    /// <paramref name="readLastModified"/>, or there is still none when that is null. Null, with nothing
+    /// written, when a configuration, a secret or the enabled flag was saved, or the row deleted, since.
+    /// </summary>
+    Task<ConnectorConfigurationRecord?> SaveConfigurationUnchangedAsync(
+        string connectorName, string configurationJson, string? encryptedAddressesJson, string? modifiedBy,
+        DateTimeOffset? readLastModified, CancellationToken ct);
+
+    /// <summary>
+    /// <see cref="SaveConfigurationAsync"/> together with <see cref="SaveSecretsAsync"/>, in one write.
+    /// </summary>
+    Task<ConnectorConfigurationRecord> SaveConfigurationWithSecretsAsync(
+        string connectorName, string configurationJson, string? encryptedAddressesJson, string secretsJson, string? modifiedBy,
+        CancellationToken ct);
+
+    /// <summary>
     /// Replaces the connector's configuration and full addresses while its configuration is still
     /// <paramref name="readConfigurationJson"/>, leaving who modified it and when as they are; false
     /// when the row is gone or its configuration has changed since it was read.
@@ -55,6 +71,13 @@ public interface IConnectorConfigurationRepository
     /// </summary>
     Task<ConnectorConfigurationRecord> SaveSecretsAsync(
         string connectorName, string secretsJson, string? modifiedBy, CancellationToken ct);
+
+    /// <summary>
+    /// Replaces the connector's encrypted secrets while they are still <paramref name="readSecretsJson"/>;
+    /// false when the row is gone or its secrets have changed since they were read.
+    /// </summary>
+    Task<bool> ReplaceSecretsAsync(
+        string connectorName, string readSecretsJson, string secretsJson, string? modifiedBy, CancellationToken ct);
 
     /// <summary>
     /// Sets the <c>enabled</c> key of the connector's configuration, keeping its other keys, and

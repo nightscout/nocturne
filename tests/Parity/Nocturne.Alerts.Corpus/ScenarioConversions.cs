@@ -80,11 +80,11 @@ public static class ScenarioConversions
                 : null,
             GlucoseSeries = ctx.GlucoseSeries?.Select(p => new GlucoseSeriesPoint(Utc(p.At)!.Value, p.Mgdl)).ToList()
                 ?? (IReadOnlyList<GlucoseSeriesPoint>)[],
-            ActiveAlertsUnknown = ctx.ActiveAlertsUnknown ?? false,
             ActiveAlerts = ctx.ActiveAlerts?.ToDictionary(
                     a => a.AlertId,
-                    a => new ActiveAlertSnapshot(a.State, Utc(a.TriggeredAt)!.Value, Utc(a.AcknowledgedAt), Utc(a.UnacknowledgedSince)))
+                    a => new ActiveAlertSnapshot(a.State, Utc(a.TriggeredAt)!.Value, Utc(a.AcknowledgedAt), Utc(a.UnacknowledgedSince), Utc(a.DeliveredAt)))
                 ?? new Dictionary<Guid, ActiveAlertSnapshot>(),
+            ActiveAlertsUnknown = ctx.ActiveAlertsUnknown ?? false,
             LastApsCycleAt = Utc(ctx.LastApsCycleAt),
             LastApsEnactedAt = Utc(ctx.LastApsEnactedAt),
             PumpBatteryPercent = ctx.PumpBatteryPercent,
@@ -119,8 +119,10 @@ public static class ScenarioConversions
             TargetHigh = ctx.TargetHigh,
             TargetRangeHoldsUntil = ctx.TargetRangeHoldsUntil,
             LastCarbAt = Utc(ctx.LastCarbAt),
+            LastCarbUnknown = ctx.LastCarbUnknown ?? false,
             LastFluidAt = Utc(ctx.LastFluidAt),
             LastBolusAt = Utc(ctx.LastBolusAt),
+            LastBolusUnknown = ctx.LastBolusUnknown ?? false,
             TenantTimeZoneId = ctx.TenantTimeZoneId,
             ActivePumpModes = ctx.ActivePumpModes?
                     .Select(m => new PumpModeSnapshot(m.Mode, Utc(m.StartedAt)!.Value))
@@ -140,11 +142,11 @@ public static class ScenarioConversions
             OverrunStateSpans = (ctx.OverrunStateSpans ?? [])
                 .Select(s => (ParseWireEnum<StateSpanCategory>(s.Category)!.Value, s.State))
                 .ToHashSet(),
-            ActiveTrackersUnknown = ctx.ActiveTrackersUnknown ?? false,
             ActiveTrackers = ctx.ActiveTrackers?.ToDictionary(
                     t => t.TrackerDefinitionId,
                     t => new ActiveTrackerReference(Utc(t.ReferenceAt)!.Value, Utc(t.RecordedAt), t.Scheduled))
                 ?? new Dictionary<Guid, ActiveTrackerReference>(),
+            ActiveTrackersUnknown = ctx.ActiveTrackersUnknown ?? false,
             SleepSessionActive = ctx.SleepSessionActive,
             SleepSessionUnknown = ctx.SleepSessionUnknown ?? false,
             SensorState = ctx.SensorState is { } sensor

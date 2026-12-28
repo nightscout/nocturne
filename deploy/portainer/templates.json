@@ -61,7 +61,7 @@
           "name": "TRUSTED_PROXIES",
           "label": "Trusted proxy ranges",
           "default": "127.0.0.1/32",
-          "description": "Space-separated CIDRs of a CDN in front of this deployment, e.g. Cloudflare\u0027s published ranges. Decides whose CF-Connecting-IP header is believed; leave as-is unless a CDN is present, and never set it empty."
+          "description": "Space-separated CIDRs of a CDN in front of this deployment, e.g. Cloudflare\u0027s published ranges. Decides whose X-Forwarded-For header is believed; leave as-is unless a CDN is present, and never set it empty."
         },
         {
           "name": "ALLOWED_FRAME_ANCESTORS",
@@ -71,8 +71,13 @@
         {
           "name": "PAGE_COUNTS_ENABLED",
           "label": "Count page views",
-          "default": "false",
-          "description": "true to count how often each page of the app is opened per day, summed across all sites, with nothing about who opened it. Off by default; update your privacy policy before turning it on."
+          "description": "Leave empty to count how often each page of the app is opened per day, summed across all sites, with nothing about who opened it, until an administrator opts out of usage tracking. false never counts; true keeps counting on this server after an opt-out."
+        },
+        {
+          "name": "NOCTURNE_INSTALL_TYPE",
+          "label": "Install type",
+          "default": "docker",
+          "description": "How this server was installed, for the usage report. Leave as-is; Podman is detected."
         },
         {
           "name": "OTEL_EXPORTER_OTLP_ENDPOINT",
@@ -110,6 +115,12 @@
           "label": "Watchtower poll interval",
           "default": "86400",
           "description": "Seconds between Watchtower\u0027s checks for new images. The API uses it to tell owners when an update installs."
+        },
+        {
+          "name": "DOCKER_SOCKET_PATH",
+          "label": "Docker socket path",
+          "default": "/var/run/docker.sock",
+          "description": "The socket on the host that Watchtower uses to update the containers. For Podman as root: /run/podman/podman.sock. For Podman without root: /run/user/\u003Cyour user ID\u003E/podman/podman.sock."
         }
       ]
     }

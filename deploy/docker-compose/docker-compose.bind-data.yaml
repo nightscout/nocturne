@@ -7,3 +7,8 @@ services:
         read_only: false
         bind:
           create_host_path: false
+  nocturne-api:
+    environment:
+      DbSize__DataPath: "${POSTGRES_DISK_PROBE_PATH:+/var/lib/nocturne-disk-probe}"
+    volumes:
+      - "${POSTGRES_DISK_PROBE_PATH:-nocturne-disk-probe}:/var/lib/nocturne-disk-probe:ro"

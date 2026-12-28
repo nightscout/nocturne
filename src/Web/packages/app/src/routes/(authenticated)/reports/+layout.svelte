@@ -83,6 +83,10 @@
   );
 
   const printCtx = createReportPrintContext();
+  const printOrientation = $derived(printCtx.meta.orientation ?? "portrait");
+
+  /** A report that prints sooner shows no progress note. */
+  const PROGRESS_AFTER_MS = 600;
 
   /** Resolves true once the print dialog has run, false when it never opened. */
   async function handlePrint(): Promise<boolean> {
@@ -90,10 +94,16 @@
     printCtx.printing = true;
     const url = page.url.href;
     const preparationVersion = printCtx.preparationVersion;
+    let progress: string | number | undefined;
+    const slow = setTimeout(
+      () => (progress = toast.loading("The report is loading for print")),
+      PROGRESS_AFTER_MS
+    );
     try {
       await printReport(
         () => printCtx.prepare(),
-        () => page.url.href === url && printCtx.preparationVersion === preparationVersion
+        () => page.url.href === url && printCtx.preparationVersion === preparationVersion,
+        printOrientation
       );
       return true;
     } catch (error) {
@@ -101,6 +111,8 @@
       toast.error("Could not load the complete report. Try again before printing.");
       return false;
     } finally {
+      clearTimeout(slow);
+      if (progress !== undefined) toast.dismiss(progress);
       printCtx.printing = false;
     }
   }
@@ -149,7 +161,12 @@
       ? (savedReports?.current ?? []).find((r) => r.id === at)?.name
       : undefined;
   });
-  $effect(() => installPrintFitFallback(() => reportRoot));
+  $effect(() =>
+    installPrintFitFallback(
+      () => reportRoot,
+      () => printOrientation
+    )
+  );
 
   const registryTitles = $derived(
     new Map(reportCategories().flatMap((c) => c.reports.map((r) => [r.href, reportTitle(c, r)])))
@@ -203,6 +220,7 @@
     : headerFallback})"
   bind:this={reportRoot}
   data-report-root
+  data-print-orientation={printOrientation}
 >
   {#if page.url.pathname !== "/reports"}
     <ReportPrintHeader title={reportName} period={printPeriod} />
@@ -246,7 +264,7 @@
     </div>
   {/if}
 
-  <HistoryLimitNotice class="mx-3 mt-3 w-auto @md:mx-6 print:hidden" />
+  <HistoryLimitNotice class="mx-3 mt-3 w-auto @md:mx-6 print:mx-3" />
   {#if showFilters}
     <!-- Printed too: paper is the only export of a report's statistics. -->
     <ExcludedTimeNotice

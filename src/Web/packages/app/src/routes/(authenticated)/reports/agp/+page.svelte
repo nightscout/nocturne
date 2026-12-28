@@ -9,7 +9,7 @@
   } from "#lib/components/ui/card/index.js";
   import TemplateChart from "#lib/components/reports/TemplateChart.svelte";
   import { openAsCustomQuery } from "#lib/components/reports/custom/workspace/open-as-custom.js";
-  import { satisfiesAllScopes } from "#lib/authorization/scopes.js";
+  import { canOpenReport, reportViewer } from "#lib/navigation/report-navigation.svelte.js";
   import { page } from "$app/state";
   import { resolve } from "$app/paths";
   import { dayReport } from "#lib/components/dashboard/glucose-chart/day-in-review.js";
@@ -81,10 +81,7 @@
   const goals = reportGoals();
   const openedReport = $derived(dayReport());
 
-  /** The builder is a member's, and reads the reports a member may read. */
-  const canOpenAsCustom = $derived(
-    !!page.data.user && satisfiesAllScopes(page.data.effectivePermissions ?? [], ["reports.read"])
-  );
+  const canOpenAsCustom = $derived(canOpenReport("/reports/custom/new", reportViewer(page.data)));
   const openAsCustomHref = $derived(
     resolve("/(authenticated)/reports/custom/new") +
       openAsCustomQuery("agp", {

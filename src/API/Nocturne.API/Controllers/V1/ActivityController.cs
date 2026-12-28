@@ -110,14 +110,16 @@ public class ActivityController : ControllerBase
             _timeProvider.GetUtcNow(),
             windowUnfiltered: true);
 
+        var categories = ActivityReadScopeGuard.GrantedCategories(HttpContext);
         var activities = LegacyReadSort.Of(Request, "activity").Descending
             ? await _activityService.GetActivitiesAsync(
+                categories,
                 find: find,
                 count: pageCount,
                 skip: skip,
                 cancellationToken: cancellationToken
             )
-            : await _activityService.GetOldestActivitiesAsync(find, pageCount, skip, cancellationToken);
+            : await _activityService.GetOldestActivitiesAsync(categories, find, pageCount, skip, cancellationToken);
 
         var activitiesList = ActivityReadScopeGuard.Filter(
             activities, _activityDecomposer, HttpContext.GetGrantedScopes());
@@ -332,8 +334,8 @@ public class ActivityController : ControllerBase
     /// The scope gate covers every record the id names as well as the payload, so a caller cannot
     /// edit sleep, heart-rate or step data without that category's scope by sending another type.
     /// An id that names an activity the user deleted is refused with the 409 every other refused
-    /// recreation gets (<see cref="Filters.RecreationBlockedFilter"/>), as a PUT of a deleted sleep
-    /// session already was.
+    /// recreation gets (<see cref="Filters.RecreationBlockedFilter"/>). Sleep is refused by the update itself,
+    /// which also stores it when the id names nothing.
     /// </remarks>
     /// <exception cref="RecreationBlockedException">The id names an activity the user deleted.</exception>
     private async Task<ActionResult<Activity>> SaveAsync(

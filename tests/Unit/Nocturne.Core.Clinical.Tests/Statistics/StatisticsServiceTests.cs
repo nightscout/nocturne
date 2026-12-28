@@ -198,7 +198,7 @@ public class StatisticsServiceTests
     }
 
     [Fact]
-    public void CalculateMAGE_WithInsufficientData_ShouldReturnZero()
+    public void CalculateMAGE_WithInsufficientData_ShouldReturnNull()
     {
         // Arrange
         var values = new double[] { 100, 110 };
@@ -207,7 +207,7 @@ public class StatisticsServiceTests
         var result = _statisticsService.CalculateMAGE(values);
 
         // Assert
-        result.Should().Be(0);
+        result.Should().BeNull();
     }
 
     #endregion
@@ -1362,6 +1362,34 @@ public class StatisticsServiceTests
         result.Sum(r => r.Percent).Should().Be(100.0);
         result.All(r => r.Count == 1).Should().BeTrue();
         result.All(r => r.Percent == 25.0).Should().BeTrue();
+    }
+
+    [Fact]
+    public void CalculateGlucoseDistribution_CountsBothEndsOfEachBin_AndLeavesOutABinWithNoReadings()
+    {
+        var entries = new double[] { 180, 70, 100, 70, 181 }.Select(mgdl => new SensorGlucose { Mgdl = mgdl });
+        DistributionBin[] bins =
+        [
+            new() { Range = "low", Min = 40, Max = 69.9 },
+            new() { Range = "in", Min = 70, Max = 180 },
+            new() { Range = "one", Min = 70, Max = 70 },
+            new() { Range = "backwards", Min = 180, Max = 70 },
+            new() { Range = "high", Min = 180, Max = 400 },
+        ];
+
+        _statisticsService.CalculateGlucoseDistribution(entries, bins)
+            .Select(b => (b.Range, b.Count)).Should().Equal(("in", 4), ("one", 2), ("high", 2));
+    }
+
+    [Fact]
+    public void CalculateGlucoseDistribution_WithManyBins_IsQuick()
+    {
+        var entries = Enumerable.Repeat(new SensorGlucose { Mgdl = 100 }, 100_000).ToList();
+        var bins = Enumerable.Repeat(new DistributionBin { Range = "in", Min = 70, Max = 180 }, 100_000).ToList();
+
+        var count = () => { _statisticsService.CalculateGlucoseDistribution(entries, bins).Count(); };
+
+        count.ExecutionTime().Should().BeLessThan(TimeSpan.FromSeconds(10));
     }
 
     [Fact]

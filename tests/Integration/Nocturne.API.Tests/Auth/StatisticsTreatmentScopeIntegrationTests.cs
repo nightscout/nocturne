@@ -41,6 +41,18 @@ public class StatisticsTreatmentScopeIntegrationTests(ApiIntegrationTestFixture 
     }
 
     [Fact]
+    public async Task The_root_page_shows_the_latest_entry_to_a_token_that_reads_glucose_alone()
+    {
+        await SeedGlucoseAndTreatmentsAsync();
+        using var glucose = await CreateTokenClientAsync(Scope.GlucoseRead);
+        using var food = await CreateTokenClientAsync(Scope.FoodRead);
+        ClearCaches();
+
+        Absent(await glucose.GetFromJsonAsync<JsonElement>("/"), "latest_entry").Should().BeFalse();
+        Absent(await food.GetFromJsonAsync<JsonElement>("/"), "latest_entry").Should().BeTrue();
+    }
+
+    [Fact]
     public async Task Token_with_treatments_read_still_reads_treatment_fields()
     {
         await SeedGlucoseAndTreatmentsAsync();

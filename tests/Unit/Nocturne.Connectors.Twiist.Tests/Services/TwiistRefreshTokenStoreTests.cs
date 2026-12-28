@@ -8,6 +8,7 @@ using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Core.Services;
 using Nocturne.Connectors.Twiist.Configurations;
 using Nocturne.Connectors.Twiist.Services;
+using Nocturne.Core.Models.Connectors;
 using Nocturne.Tests.Shared.Connectors;
 using Xunit;
 
@@ -18,13 +19,17 @@ public class TwiistRefreshTokenStoreTests
     private const string Token = TwiistConnectorConfiguration.RefreshTokenSecretKey;
     private const string TokenUser = AccountBoundRefreshToken.UsernameKey;
 
+    /// <summary>The reason of a run that went on after the sign-in: <see cref="SignIn"/> answers that the account follows nobody.</summary>
+    private const ConnectorSyncReason ReachedTheOverviews = ConnectorSyncReason.TwiistFollowsNobody;
+
     [Fact]
     public async Task ARefreshTokenFromCognitoIsStoredWithItsUsernameBesideTheMembersOtherSecrets()
     {
-        var store = new TwiistSecretStore(new() { ["password"] = "hunter2" });
+        var store = new ConnectorSecretStore(new() { ["password"] = "hunter2" });
 
-        await SignIn(store, storedToken: null, storedFor: null, Cognito(loginRefresh: "login-refresh"));
+        var result = await SignIn(store, storedToken: null, storedFor: null, Cognito(loginRefresh: "login-refresh"));
 
+        result.Reason.Should().Be(ReachedTheOverviews);
         store.Saved.Should().ContainSingle().Which.Should().BeEquivalentTo(new Dictionary<string, string>
         {
             ["password"] = "hunter2",
@@ -36,7 +41,7 @@ public class TwiistRefreshTokenStoreTests
     [Fact]
     public async Task ARefusedRefreshTokenIsRemovedWithItsUsernameWhenTheLoginIssuesNone()
     {
-        var store = new TwiistSecretStore(new()
+        var store = new ConnectorSecretStore(new()
         {
             ["password"] = "hunter2",
             [Token] = "refused-refresh",
@@ -52,7 +57,7 @@ public class TwiistRefreshTokenStoreTests
     [Fact]
     public async Task AStoredTokenThatStillWorksIsNotWrittenAgain()
     {
-        var store = new TwiistSecretStore(new()
+        var store = new ConnectorSecretStore(new()
         {
             [Token] = "stored-refresh",
             [TokenUser] = "someone@example.com",
@@ -67,7 +72,7 @@ public class TwiistRefreshTokenStoreTests
     public async Task ATokenStoredForAnotherAccountIsNotUsedAndIsReplacedByTheNewAccountsToken()
     {
         var requests = new List<string>();
-        var store = new TwiistSecretStore(new()
+        var store = new ConnectorSecretStore(new()
         {
             ["password"] = "hunter2",
             [Token] = "old-account-refresh",
@@ -88,7 +93,7 @@ public class TwiistRefreshTokenStoreTests
     [Fact]
     public async Task ATokenStoredForAnotherAccountIsRemovedWhenTheLoginIssuesNone()
     {
-        var store = new TwiistSecretStore(new()
+        var store = new ConnectorSecretStore(new()
         {
             ["password"] = "hunter2",
             [Token] = "old-account-refresh",
@@ -105,7 +110,7 @@ public class TwiistRefreshTokenStoreTests
     public async Task ATokenStoredByTheEarlierVersionWithNoUsernameIsNotUsed()
     {
         var requests = new List<string>();
-        var store = new TwiistSecretStore(new() { [Token] = "unbound-refresh" });
+        var store = new ConnectorSecretStore(new() { [Token] = "unbound-refresh" });
 
         await SignIn(store, storedToken: "unbound-refresh", storedFor: null,
             Cognito(loginRefresh: "login-refresh"), requests);
@@ -115,15 +120,29 @@ public class TwiistRefreshTokenStoreTests
     }
 
     [Fact]
+    public async Task ASessionOfTheUsernameTheSettingsNamedBeforeIsNotUsed()
+    {
+        var requests = new List<string>();
+        var cache = new ConnectorTokenCache(TimeProvider.System);
+        var store = new ConnectorSecretStore(new() { ["password"] = "hunter2" });
+        await SignIn(store, storedToken: null, storedFor: null, Cognito(loginRefresh: "first"), requests, cache);
+
+        await SignIn(store, storedToken: "first", storedFor: "someone@example.com",
+            Cognito(loginRefresh: "second"), requests, cache, username: "other@example.com");
+
+        requests.Should().HaveCount(2).And.NotContain(b => b.Contains("REFRESH_TOKEN_AUTH"));
+        store.Current.Should().Contain(Token, "second").And.Contain(TokenUser, "other@example.com");
+    }
+
+    [Fact]
     public async Task AStoreThatIsDownDoesNotFailTheSignIn()
     {
-        var store = new TwiistSecretStore(new());
+        var store = new ConnectorSecretStore(new());
         store.Down();
 
         var result = await SignIn(store, storedToken: null, storedFor: null, Cognito(loginRefresh: "login-refresh"));
 
-        result.Message.Should().NotBe("Authentication failed");
-        result.Errors.Should().NotContain(e => e.StartsWith("Authentication failed"));
+        result.Reason.Should().Be(ReachedTheOverviews);
     }
 
     [Fact]
@@ -155,22 +174,24 @@ public class TwiistRefreshTokenStoreTests
         };
 
     private static async Task<SyncResult> SignIn(
-        TwiistSecretStore store,
+        ConnectorSecretStore store,
         string? storedToken,
         string? storedFor,
         Func<HttpRequestMessage, HttpResponseMessage> answer,
-        List<string>? cognitoBodies = null)
+        List<string>? cognitoBodies = null,
+        ConnectorTokenCache? cache = null,
+        string username = "someone@example.com")
     {
         using var authClient = new HttpClient(new FakeHttpHandler(request =>
         {
             cognitoBodies?.Add(request.Content!.ReadAsStringAsync().GetAwaiter().GetResult());
             return answer(request);
         }));
-        using var serviceClient = new HttpClient(new FakeHttpHandler());
+        using var serviceClient = new HttpClient(new FakeHttpHandler(_ => FakeHttpHandler.Json("[]")));
         var resolver = new ConnectorServerResolver<TwiistConnectorConfiguration>(null, null, null);
         using var provider = new TwiistAuthTokenProvider(
             authClient,
-            new ConnectorTokenCache(TimeProvider.System),
+            cache ?? new ConnectorTokenCache(TimeProvider.System),
             resolver,
             ResolvedTenant.Accessor(),
             NullLogger<TwiistAuthTokenProvider>.Instance,
@@ -186,13 +207,13 @@ public class TwiistRefreshTokenStoreTests
 
         return await service.SyncDataAsync(
             new SyncRequest { DataTypes = [SyncDataType.Glucose] },
-            new TwiistConnectorConfiguration
+            store.ReadInto(new TwiistConnectorConfiguration
             {
-                Username = "someone@example.com",
+                Username = username,
                 Password = "hunter2",
                 RefreshToken = storedToken,
                 RefreshTokenUsername = storedFor,
-            },
+            }),
             CancellationToken.None);
     }
 }

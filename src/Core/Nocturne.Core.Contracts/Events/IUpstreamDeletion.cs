@@ -5,8 +5,8 @@ namespace Nocturne.Core.Contracts.Events;
 /// </summary>
 /// <remarks>
 /// The counterpart of <see cref="ITreatmentUpstreamDeletion"/> for records an upstream finds by one id. The
-/// caller wraps each single delete in it and no other: a bulk delete, a source's sweep and any other system
-/// delete stay local. A failure upstream, or in reading its configuration, is logged and never reaches the
+/// caller wraps each single delete in it and no other: a bulk delete stays local, and what a connector deletes goes
+/// through <see cref="RemoveAsync"/>. A failure upstream, or in reading its configuration, is logged and never reaches the
 /// caller; a failure of the delete itself does.
 /// </remarks>
 /// <typeparam name="T">The document the records go upstream as.</typeparam>
@@ -23,6 +23,18 @@ public interface IUpstreamDeletion<T>
     /// <param name="ct">Cancels the operation up to the delete, and nothing after it.</param>
     Task<TResult> DeletingAsync<TResult>(
         IReadOnlyCollection<string> ids, Func<Task<TResult>> delete, Func<TResult, bool> deleted, CancellationToken ct = default);
+
+    /// <summary>Removes the upstream copies of records that are deleted already, by the ids upstream accepted them under.</summary>
+    Task RemoveAsync(IReadOnlyCollection<string> sentIds, CancellationToken ct = default);
+
+    /// <summary>
+    /// Removes the copy a send of <paramref name="sent"/> by this instance left upstream, when another write deleted the
+    /// record meanwhile. Nothing is removed when upstream accepted no such send, or when the document may be one another
+    /// writer stored.
+    /// </summary>
+    /// <param name="sent">The document, as the same object the send was given.</param>
+    /// <param name="ct">Cancels the operation.</param>
+    Task RemoveAcceptedAsync(T sent, CancellationToken ct = default);
 }
 
 public static class UpstreamDeletionExtensions

@@ -3,6 +3,7 @@ using System.Runtime.CompilerServices;
 using Microsoft.EntityFrameworkCore;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Entities;
+using Nocturne.Infrastructure.Data.Repositories.V4;
 using Nocturne.Infrastructure.Data.Services.Deduplication;
 
 namespace Nocturne.Infrastructure.Data.Extensions;
@@ -128,6 +129,46 @@ internal static class DuplicateGroupPrimaries
             await ReidentifiedAsync(ctx, recordType, ids, deleted: false, repicked.Live, ct), touchAt, ct);
     }
 
+    /// <summary>
+    /// Takes each of <paramref name="recordIds"/>, live rows whose values no longer match their duplicate group, out
+    /// of it. Each group left behind gets a live primary. That primary is stamped whether or not it is a new one,
+    /// because the group may have been served under the identity of the record that left. The caller links
+    /// the records again and then derives their flags (<see cref="RepairFlagsAsync"/>), in this transaction and under
+    /// the dedup write lock.
+    /// </summary>
+    /// <returns>The live primaries of the groups left behind.</returns>
+    public static async Task<IReadOnlyList<Guid>> LeaveGroupsAsync(
+        NocturneDbContext ctx, RecordType recordType, Guid[] recordIds, CancellationToken ct)
+    {
+        RequireTransaction(ctx);
+        if (recordIds.Length == 0)
+            return [];
+
+        var key = RecordTypeKeys.Key(recordType);
+        var canonicals = await ctx.LinkedRecords.AsNoTracking()
+            .Where(lr => lr.RecordType == key && recordIds.Contains(lr.RecordId))
+            .Select(lr => lr.CanonicalId)
+            .Distinct()
+            .ToArrayAsync(ct);
+        if (canonicals.Length == 0)
+            return [];
+
+        await LockGroupsAsync(ctx, recordType, canonicals, ct);
+        await StayedCopies.KeepAsync(ctx, recordType, recordIds, ct);
+        await ctx.LinkedRecords
+            .Where(lr => lr.RecordType == key && recordIds.Contains(lr.RecordId))
+            .ExecuteDeleteAsync(ct);
+        await RepickLockedAsync(ctx, recordType, canonicals, ct);
+
+        var primaries = await ctx.LinkedRecords.AsNoTracking()
+            .Where(lr => lr.RecordType == key && lr.IsPrimary && canonicals.Contains(lr.CanonicalId))
+            .Select(lr => lr.RecordId)
+            .ToArrayAsync(ct);
+        Guid[] live = [.. await LiveIdsAsync(ctx, recordType, primaries, ct)];
+        await TouchAsync(ctx, recordType, live, ctx.NowAtStoredPrecision(), ct);
+        return live;
+    }
+
     private static async Task<GroupRepoint> StampAsync(
         NocturneDbContext ctx, RecordType recordType, Repicked repicked, IReadOnlyList<Guid> reidentified,
         DateTime touchAt, CancellationToken ct)
@@ -189,6 +230,31 @@ internal static class DuplicateGroupPrimaries
         return reidentified;
     }
 
+    /// <summary>
+    /// The duplicate groups <paramref name="recordIds"/> are linked into that have a live primary, as v1 and v3 serve them.
+    /// Read with the history clamp lifted, as <see cref="ReidentifiedAsync"/> is.
+    /// </summary>
+    internal static async Task<IReadOnlyList<GroupRows>> ServedGroupsAsync(
+        NocturneDbContext ctx, RecordType recordType, Guid[] recordIds, CancellationToken ct)
+    {
+        var links = await GroupLinksAsync(ctx, recordType, recordIds, ct);
+        if (links.Count == 0)
+            return [];
+
+        Guid[] members = [.. links.Select(l => l.RecordId).Distinct()];
+        var arrivals = await ctx.WriteWithHistoryClampLiftedAsync(token => Table(recordType).ArrivalsAsync(ctx, members, token), ct);
+        var groups = new List<GroupRows>();
+        foreach (var group in links.GroupBy(l => l.CanonicalId))
+        {
+            var live = group.Where(l => arrivals.TryGetValue(l.RecordId, out var arrival) && arrival.Live).ToList();
+            if (live.Where(l => l.IsPrimary).Select(l => (Guid?)l.RecordId).FirstOrDefault() is { } primary
+                && DuplicateGroupServing.IdentityOf(live.Select(l => (l.RecordId, arrivals[l.RecordId].Arrived, l.IsPrimary))) is { } identity)
+                groups.Add(new GroupRows(primary, identity, [.. live.Select(l => l.RecordId)]));
+        }
+
+        return groups;
+    }
+
     /// <summary>The groups of <paramref name="canonicals"/> whose primary one of <paramref name="recordIds"/> outranks.</summary>
     private static async Task<IEnumerable<Guid>> OutrankedByAsync(
         NocturneDbContext ctx, RecordType recordType, Guid[] canonicals, Guid[] recordIds, CancellationToken ct)
@@ -218,31 +284,38 @@ internal static class DuplicateGroupPrimaries
     /// <param name="entity">The row to delete.</param>
     /// <param name="recordType">The record type its links are under; null deletes the row alone.</param>
     /// <param name="ct">The cancellation token.</param>
+    /// <param name="stillCopy">
+    /// Which of the group's records are still copies of the row, for a type whose edit can make one another record
+    /// and leave it linked. The others stay, and the caller gives them a primary
+    /// (<see cref="RepointAwayFromAsync"/>). Null takes every one.
+    /// </param>
     /// <returns>
     /// What the saves wrote, the other copies deleted with the row that the caller's history clamp
     /// shows it, the ids of every other copy deleted, those the clamp hides included, and the glucose
     /// readings the delete made canonical (<see cref="GlucoseStreamFlags"/>).
     /// </returns>
     public static Task<(int Saved, IReadOnlyList<TEntity> Copies, IReadOnlyList<Guid> CopyIds, IReadOnlyList<Guid> StreamPromoted)> SoftDeleteAsync<TEntity>(
-        NocturneDbContext ctx, TEntity entity, RecordType? recordType, CancellationToken ct)
+        NocturneDbContext ctx, TEntity entity, RecordType? recordType, CancellationToken ct,
+        Expression<Func<TEntity, bool>>? stillCopy = null)
         where TEntity : class, IIdentified, ISoftDeletable =>
         ctx.ExecuteInTransactionAsync<(int, IReadOnlyList<TEntity>, IReadOnlyList<Guid>, IReadOnlyList<Guid>)>(async token =>
         {
             var deletedAt = ctx.NowAtStoredPrecision();
             entity.DeletedAt = deletedAt;
+            var rows = stillCopy is null ? ctx.Set<TEntity>() : ctx.Set<TEntity>().Where(stillCopy);
             List<TEntity> copies = [];
             Guid[] copyIds = [];
             if (recordType is { } type)
             {
                 copyIds = await GroupMatesAsync(ctx, type, [entity.Id], token);
                 if (copyIds.Length > 0)
-                    copies = await GroupCopies(ctx.Set<TEntity>()).Where(e => copyIds.Contains(e.Id)).ToListAsync(token);
+                    copies = await GroupCopies(rows).Where(e => copyIds.Contains(e.Id)).ToListAsync(token);
                 foreach (var copy in copies)
                     copy.DeletedAt = deletedAt;
             }
 
             var saved = await ctx.SaveChangesAsync(token);
-            var hidden = await HiddenRowsAsync(ctx, ctx.Set<TEntity>(), copyIds, copies.Select(c => c.Id), token);
+            var hidden = await HiddenRowsAsync(ctx, rows, copyIds, copies.Select(c => c.Id), token);
             saved += await SaveHiddenAsync(ctx, hidden, e => e.DeletedAt = deletedAt, token);
             IReadOnlyList<Guid> deletedCopyIds = [.. copies.Select(c => c.Id), .. hidden.Select(h => h.Id)];
             // Stryker disable once Conditional : the true variant runs the call for another type, which finds no reading among its ids and returns none, and on PostgreSQL differs only in the walk a wide delete or restore requests, which no SQLite test sees; the false variant is killed by the glucose delete and restore tests
@@ -325,7 +398,9 @@ internal static class DuplicateGroupPrimaries
         var ids = await query.Where(e => e.DeletedAt == null)
             .Select(e => EF.Property<Guid>(e, "Id")).ToArrayAsync(ct);
         await ctx.PlanForEachArrayAsync(ids.Length, ct);
-        var mates = await GroupMatesAsync(ctx, recordType, ids, ct);
+        var mates = typeof(T) == typeof(StateSpanEntity)
+            ? await SameCategoryMatesAsync(ctx, ids, ct)
+            : await GroupMatesAsync(ctx, recordType, ids, ct);
         if (mates.Length == 0)
             return (query, []);
 
@@ -340,6 +415,52 @@ internal static class DuplicateGroupPrimaries
             .Select(e => EF.Property<Guid>(e, "Id")).ToArrayAsync(ct);
         var hidden = await LiveIdsAsync(ctx, recordType, [.. mates.Except(shown)], ct);
         return (rows, [.. hidden]);
+    }
+
+    /// <summary>
+    /// The live state spans linked beside one of <paramref name="ids"/> of their own category. Spans are linked
+    /// within one category, so one an edit gave another category since is no copy.
+    /// </summary>
+    private static async Task<Guid[]> SameCategoryMatesAsync(NocturneDbContext ctx, Guid[] ids, CancellationToken ct)
+    {
+        var links = await GroupLinksAsync(ctx, RecordType.StateSpan, ids, ct);
+        Guid[] members = [.. links.Select(l => l.RecordId).Distinct()];
+        if (members.Length == 0)
+            return [];
+
+        await ctx.PlanForEachArrayAsync(members.Length, ct);
+        var categoryOf = await ctx.StateSpans.Where(s => members.Contains(s.Id))
+            .Select(s => new { s.Id, s.Category }).ToDictionaryAsync(s => s.Id, s => s.Category, ct);
+        foreach (var hidden in await HiddenRowsAsync(ctx, ctx.StateSpans.AsNoTracking(), members, categoryOf.Keys, ct))
+            categoryOf[hidden.Id] = hidden.Category;
+        var own = ids.ToHashSet();
+        return
+        [
+            .. links.GroupBy(l => l.CanonicalId).SelectMany(group =>
+                {
+                    var categories = group.Where(l => own.Contains(l.RecordId))
+                        .Select(l => categoryOf.GetValueOrDefault(l.RecordId)).ToHashSet();
+                    return group.Where(l => !own.Contains(l.RecordId)
+                        && categoryOf.TryGetValue(l.RecordId, out var category) && categories.Contains(category));
+                })
+                .Select(l => l.RecordId)
+                .Distinct(),
+        ];
+    }
+
+    /// <summary>
+    /// Those of <paramref name="deletedIds"/> whose duplicate group still holds a live record, which needs a primary
+    /// of its own. A group deleted whole keeps its primary, which a restore shows again.
+    /// </summary>
+    internal static async Task<IReadOnlyCollection<Guid>> BesideLiveMatesAsync(
+        NocturneDbContext ctx, RecordType recordType, IReadOnlyCollection<Guid> deletedIds, CancellationToken ct)
+    {
+        var links = await GroupLinksAsync(ctx, recordType, [.. deletedIds], ct);
+        var deleted = deletedIds.ToHashSet();
+        Guid[] mates = [.. links.Select(l => l.RecordId).Where(id => !deleted.Contains(id)).Distinct()];
+        var live = mates.Length == 0 ? [] : (await LiveIdsAsync(ctx, recordType, mates, ct)).ToHashSet();
+        var standing = links.Where(l => live.Contains(l.RecordId)).Select(l => l.CanonicalId).ToHashSet();
+        return [.. links.Where(l => standing.Contains(l.CanonicalId) && deleted.Contains(l.RecordId)).Select(l => l.RecordId).Distinct()];
     }
 
     /// <summary>
@@ -403,6 +524,34 @@ internal static class DuplicateGroupPrimaries
                 .Select(lr => new GroupLink(lr.RecordType, lr.CanonicalId, lr.RecordId, lr.IsPrimary, lr.DataSource))
                 .ToListAsync(ct))
             .Where(l => held.Contains((l.RecordType, l.CanonicalId)))];
+    }
+
+    /// <summary>
+    /// Whether a record of <paramref name="hidden"/> leads its duplicate group, or one of <paramref name="shown"/> does
+    /// not, which their flags deny. One statement over <paramref name="recordTypes"/> together, so an id that two types
+    /// share can answer true for the other type.
+    /// </summary>
+    /// <remarks>
+    /// The links are read and not tested with <c>EXISTS</c>: PostgreSQL costs that as if it stops at the first match, and
+    /// here there is almost never one.
+    /// </remarks>
+    internal static async Task<bool> AnyMisflaggedAsync(
+        NocturneDbContext ctx, IReadOnlyCollection<RecordType> recordTypes, Guid[] hidden, Guid[] shown, CancellationToken ct)
+    {
+        Guid[] ids = [.. hidden, .. shown];
+        if (ids.Length == 0)
+            return false;
+
+        var links = await ctx.LookUpPlannedForAsync(
+            ids.Length,
+            token => ctx.LinkedRecords.AsNoTracking()
+                .Where(OfTypes([.. recordTypes.Select(RecordTypeKeys.Key)]))
+                .Where(lr => ids.Contains(lr.RecordId))
+                .Select(lr => new { lr.RecordId, lr.IsPrimary })
+                .ToListAsync(token),
+            ct);
+        var (hiddenIds, shownIds) = (hidden.ToHashSet(), shown.ToHashSet());
+        return links.Any(l => (l.IsPrimary ? hiddenIds : shownIds).Contains(l.RecordId));
     }
 
     private static Expression<Func<LinkedRecordEntity, bool>> OfTypes(string[] keys)
@@ -675,14 +824,17 @@ internal static class DuplicateGroupPrimaries
     /// committed is invisible to every other transaction, so it needs no lock and no primary change
     /// (<see cref="SetPrimariesAsync"/>).
     /// </summary>
+    /// <returns>The glucose readings the flags made canonical.</returns>
     /// <exception cref="InvalidOperationException">No transaction is open on a relational context.</exception>
-    public static async Task FlagInsertedLinksAsync(
+    public static async Task<IReadOnlyList<Guid>> FlagInsertedLinksAsync(
         NocturneDbContext ctx, RecordType recordType, IReadOnlyCollection<Guid> recordIds, CancellationToken ct)
     {
         RequireTransaction(ctx);
         await LockStreamsAsync(ctx, recordType, ct);
+        List<Guid> streamPromoted = [];
         foreach (var chunk in recordIds.Order().Chunk(SetPrimariesChunkSize))
-            _ = await DeriveAndRecomputeStreamsAsync(ctx, recordType, chunk, ct);
+            streamPromoted.AddRange((await DeriveAndRecomputeStreamsAsync(ctx, recordType, chunk, ct)).StreamPromoted);
+        return streamPromoted;
     }
 
     /// <summary>

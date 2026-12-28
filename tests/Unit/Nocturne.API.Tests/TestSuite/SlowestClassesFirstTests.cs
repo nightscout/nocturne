@@ -17,7 +17,7 @@ public class SlowestClassesFirstTests
             factory.Get(Reflector.Wrap(typeof(TestCategoryTraitTests))),
             factory.Get(Reflector.Wrap(typeof(DemoHostTimelineTests))),
         ];
-        var slowest = SlowestClassesFirst.Slowest.Select(type => factory.Get(Reflector.Wrap(type))).ToArray();
+        var slowest = SlowestClassesFirst.Slowest.Select(slow => factory.Get(Reflector.Wrap(slow.Class))).ToArray();
 
         var ordered = new SlowestClassesFirst()
             .OrderTestCollections([.. others, .. slowest.Reverse()])

@@ -97,6 +97,27 @@
   const browserTimezone =
     typeof Intl !== "undefined" ? Intl.DateTimeFormat().resolvedOptions().timeZone : "UTC";
 
+  // A person's switches last from one replay to the next, within the tab.
+  const DISABLED_RULES_KEY = "nocturne.alertSim.disabledRules";
+
+  function storedDisabledRules(): Set<string> {
+    try {
+      const parsed: unknown = JSON.parse(sessionStorage.getItem(DISABLED_RULES_KEY) ?? "[]");
+      return new Set(Array.isArray(parsed) ? parsed.filter((x) => typeof x === "string") : []);
+    } catch {
+      return new Set();
+    }
+  }
+
+  let disabledRuleIds = $state.raw(storedDisabledRules());
+  $effect(() => {
+    try {
+      sessionStorage.setItem(DISABLED_RULES_KEY, JSON.stringify([...disabledRuleIds]));
+    } catch {
+      // No storage, or none left: the switches last as long as the panel.
+    }
+  });
+
   let running = $state(false);
   let runError = $state<string | null>(null);
   let result = $state<AlertReplayResult | null>(null);
@@ -171,8 +192,7 @@
   // explicitly picked date; falls back to the day of the result window so the
   // link still works for a rolling last-24h / brushed window.
   const replayDay = $derived(
-    selectedDate?.toDate(getLocalTimeZone()) ??
-      (result?.windowStart ? new Date(result.windowStart) : undefined)
+    selectedDate?.toString() ?? (result?.windowStart ? new Date(result.windowStart) : undefined)
   );
 
   function clearDate(): void {
@@ -212,13 +232,25 @@
     toTime = toHHmm(to);
   }
 
-  async function handleRun(): Promise<void> {
+  /** The switches `result` was run with. */
+  let shownDisabledRuleIds = new Set<string>();
+
+  const excludedKeyOf = (ids: Set<string>) => [...ids].sort().join();
+
+  /** `again` replays the window on screen, which stays there meanwhile, playhead included. */
+  async function handleRun(again: boolean): Promise<void> {
     if (running) return;
     running = true;
     runError = null;
-    result = null;
+    const shown = again ? result : null;
+    if (!shown) result = null;
     try {
-      const range = computeRange();
+      const range =
+        shown?.windowStart && shown.windowEnd
+          ? { from: new Date(shown.windowStart), to: new Date(shown.windowEnd) }
+          : computeRange();
+      const disabled = disabledRuleIds;
+      const excludedRuleIds = disabled.size > 0 ? [...disabled] : undefined;
       const date = !range && selectedDate ? selectedDate.toString() : undefined;
       // Fetched alongside the replay rather than after it; falls back to the seeded
       // availableRules prop on error. A microtask later, so the effect below that calls this
@@ -237,17 +269,25 @@
             from: range?.from.toISOString(),
             to: range?.to.toISOString(),
             rule: tested,
+            excludedRuleIds,
           })
         : await replay({
             date,
             timezone: browserTimezone,
             from: range?.from.toISOString(),
             to: range?.to.toISOString(),
+            excludedRuleIds,
           });
 
       allRules = withUnsavedRule(await rulesList, tested);
       result = replayResult ?? null;
+      shownDisabledRuleIds = disabled;
     } catch (err) {
+      // The old replay stays, so the switches have to say again what it was run with.
+      if (shown) {
+        disabledRuleIds = shownDisabledRuleIds;
+        lastExcludedKey = excludedKeyOf(shownDisabledRuleIds);
+      }
       runError = describeSubmitError(err, "Failed to run replay. Try again.");
     } finally {
       running = false;
@@ -256,24 +296,29 @@
 
   let hasRun = $derived(result !== null);
 
-  // Auto-run on mount and on every window-selection change. We track the
-  // serialised window inputs so a re-pick of the same value doesn't re-fire,
+  // Auto-run on mount, on every window-selection change and on every switch
+  // of a rule. We track the serialised window inputs so a re-pick of the same value doesn't re-fire,
   // but any actual change (date, from, to) triggers a fresh replay without
   // the user clicking anything. Runs that error out clear `running` in the
   // finally block, so the next change still fires.
   let lastRunKey = $state<string | null>(null);
+  let lastExcludedKey = "";
   $effect(() => {
     const brushKey = brushDomain ? `${brushDomain[0].getTime()}-${brushDomain[1].getTime()}` : "";
     const key = `${selectedDate?.toString() ?? ""}|${fromTime}|${toTime}|${brushKey}`;
+    const excludedKey = excludedKeyOf(disabledRuleIds);
     if (running) return;
-    if (key === lastRunKey) return;
+    const sameWindow = key === lastRunKey;
+    if (sameWindow && excludedKey === lastExcludedKey) return;
     // Partial range — wait until the user has filled both endpoints rather
-    // than firing a half-baked replay every keystroke.
-    if (!brushDomain && ((fromTime && !toTime) || (!fromTime && toTime))) {
-      return;
-    }
-    lastRunKey = key;
-    untrack(() => handleRun());
+    // than firing a half-baked replay every keystroke. A switch still replays
+    // the window on screen.
+    const partial = !brushDomain && !fromTime !== !toTime;
+    const switched = excludedKey !== lastExcludedKey && untrack(() => result !== null);
+    if (partial && !switched) return;
+    if (!partial) lastRunKey = key;
+    lastExcludedKey = excludedKey;
+    untrack(() => handleRun(sameWindow || partial));
   });
 </script>
 
@@ -366,6 +411,7 @@
       rules={allRules}
       {editingRuleId}
       {editingTree}
+      bind:disabledRuleIds
       onSelectionChange={handleBrushSelection}
       timeHref={reviewHref}
       chartEngine={({ range, onSettled }) =>

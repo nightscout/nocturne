@@ -26,7 +26,7 @@ namespace Nocturne.API.Tests.Controllers.V4.Connectors;
 /// subject, carry only the connect scope, and the link code must point at the host the user
 /// actually used, which the forwarded-headers middleware has already resolved onto the request.
 /// </summary>
-public sealed class CareLinkConnectControllerTests
+public sealed partial class CareLinkConnectControllerTests
 {
     private static readonly Guid TenantId = Guid.CreateVersion7();
     private static readonly Guid SubjectId = Guid.CreateVersion7();
@@ -51,6 +51,7 @@ public sealed class CareLinkConnectControllerTests
         if (auth != null)
         {
             httpContext.Items["AuthContext"] = auth;
+            httpContext.Items["GrantedScopes"] = new HashSet<string> { Scope.TenantSettings };
         }
 
         controller.ControllerContext = new ControllerContext { HttpContext = httpContext };
@@ -89,7 +90,7 @@ public sealed class CareLinkConnectControllerTests
                 It.IsAny<bool>(),
                 It.IsAny<Guid?>()))
             .Callback((SubjectInfo s, IEnumerable<string> p, IEnumerable<string> _, IEnumerable<string> sc,
-                string? _, bool _, Guid? t, TimeSpan? l, bool _, Guid? _) =>
+                string? _, bool _, Guid? t, TimeSpan? l, bool _, Guid? _, string? _) =>
             {
                 subject = s;
                 permissions = p;
@@ -123,7 +124,7 @@ public sealed class CareLinkConnectControllerTests
             .Setup(j => j.GenerateAccessToken(
                 It.IsAny<SubjectInfo>(), It.IsAny<IEnumerable<string>>(), It.IsAny<IEnumerable<string>>(),
                 It.IsAny<IEnumerable<string>>(), It.IsAny<string?>(), It.IsAny<bool>(),
-                It.IsAny<Guid?>(), It.IsAny<TimeSpan?>(), It.IsAny<bool>(), It.IsAny<Guid?>()))
+                It.IsAny<Guid?>(), It.IsAny<TimeSpan?>(), It.IsAny<bool>(), It.IsAny<Guid?>(), It.IsAny<string?>()))
             .Returns("t");
 
         var controller = Build(Tenant(), Auth());
@@ -144,7 +145,7 @@ public sealed class CareLinkConnectControllerTests
             .Setup(j => j.GenerateAccessToken(
                 It.IsAny<SubjectInfo>(), It.IsAny<IEnumerable<string>>(), It.IsAny<IEnumerable<string>>(),
                 It.IsAny<IEnumerable<string>>(), It.IsAny<string?>(), It.IsAny<bool>(),
-                It.IsAny<Guid?>(), It.IsAny<TimeSpan?>(), It.IsAny<bool>(), It.IsAny<Guid?>()))
+                It.IsAny<Guid?>(), It.IsAny<TimeSpan?>(), It.IsAny<bool>(), It.IsAny<Guid?>(), It.IsAny<string?>()))
             .Returns("t");
         var controller = Build(Tenant(), Auth());
         controller.HttpContext.RequestServices =
@@ -202,7 +203,7 @@ public sealed class CareLinkConnectControllerTests
         _jwtService.Setup(j => j.GenerateAccessToken(
                 It.IsAny<SubjectInfo>(), It.IsAny<IEnumerable<string>>(), It.IsAny<IEnumerable<string>>(),
                 It.IsAny<IEnumerable<string>>(), It.IsAny<string?>(), It.IsAny<bool>(), It.IsAny<Guid?>(),
-                It.IsAny<TimeSpan?>(), It.IsAny<bool>(), It.IsAny<Guid?>()))
+                It.IsAny<TimeSpan?>(), It.IsAny<bool>(), It.IsAny<Guid?>(), It.IsAny<string?>()))
             .Returns("token");
 
         var result = await controller.DesktopToken(CancellationToken.None);
@@ -261,12 +262,13 @@ public sealed class CareLinkConnectControllerTests
     }
 
     [Fact]
-    public void MergeSignedInAccount_WithNoStoredConfiguration_StillRecordsTheRegion()
+    public void MergeSignedInAccount_WithNoStoredConfiguration_RecordsTheRegionAndTheName()
     {
-        using var merged = CareLinkConnectController.MergeSignedInAccount(null, "EU", null, null);
+        using var merged = CareLinkConnectController.MergeSignedInAccount(null, "EU", "carer@example.com", null);
 
         merged.RootElement.GetProperty("server").GetString().Should().Be("EU");
-        merged.RootElement.TryGetProperty("username", out _).Should().BeFalse(
-            "a username the profile did not report must not be invented");
+        merged.RootElement.GetProperty("username").GetString().Should().Be("carer@example.com");
+        merged.RootElement.TryGetProperty("countryCode", out _).Should().BeFalse(
+            "a country the profile did not report must not be invented");
     }
 }

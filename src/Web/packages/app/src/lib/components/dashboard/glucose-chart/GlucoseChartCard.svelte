@@ -43,13 +43,14 @@
   import { activeProfileManager } from "#lib/utils/profile-manager.svelte.js";
   import { PrintMode } from "#lib/components/charts/print/print-mode.svelte.js";
   import { chartTimeHref } from "./day-in-review";
-  import { glucoseChartLabels } from "./chart-labels.svelte";
+  import { basalMayBeHidden, glucoseChartLabels } from "./chart-labels.svelte";
   import ChartEntryActions from "./ChartEntryActions.svelte";
   import { omittedTracks } from "./omitted-tracks";
   import ChartAccessNote from "./ChartAccessNote.svelte";
   import { canLogEvents } from "#lib/components/entries/can-log-events.js";
   import { afterNextPaint } from "#lib/utils/after-next-paint.js";
   import { chartFormat } from "#lib/utils/formatting.js";
+  import { getRecordZone } from "#lib/hooks/record-zone.svelte.js";
   import { writePlotSize } from "./plot-size";
 
   interface Props {
@@ -81,6 +82,10 @@
     plotSnapshot?: string | null;
     /** Keep the plot's size where the server reads it, to render the next document's snapshot. */
     recordsPlotSize?: boolean;
+    /** The legend's toggles, for a page whose charts share them; the chart's own when left out. */
+    legend?: ReturnType<typeof createLegendState>;
+    /** Heads the card in place of "Blood glucose". */
+    title?: string;
   }
 
   let {
@@ -98,9 +103,12 @@
     glucoseUnits,
     plotSnapshot,
     recordsPlotSize = false,
+    legend = createLegendState(),
+    title,
   }: Props = $props();
 
   const realtimeStore = getRealtimeStore();
+  const zone = getRecordZone();
 
   // svelte-ignore state_referenced_locally
   let plotDrawn = $state(!deferDrawing);
@@ -193,21 +201,17 @@
   // ===== POINT INSPECTION =====
   const inspection = createPointInspection(
     engine.finders,
-    () => engine.glucoseData,
     {
       iobData: () => engine.iobData,
-      noInsulinActionTime: () => engine.noInsulinActionTime,
+      iobMissingSettings: () => engine.iobMissingSettings,
       cobMissingSettings: () => engine.cobMissingSettings,
       cobData: () => engine.cobData,
       basalData: () => engine.basalData,
     },
     () => glucoseUnits,
     canLogEvents,
-    () => !!page.data.isShareHost
+    () => basalMayBeHidden(page.data)
   );
-
-  // ===== LEGEND STATE =====
-  const legend = createLegendState();
 
   // ===== BRUSH / ZOOM =====
   let brushDomain = $state<[Date, Date] | null>(null);
@@ -273,7 +277,15 @@
 
   function findAllNearbyEntries(time: Date): EntryRecord[] {
     return findNearbyEntries(
-      [...engine.bolusMarkers, ...engine.carbMarkers, ...engine.deviceEventMarkers],
+      [
+        ...engine.bolusMarkers,
+        ...engine.carbMarkers,
+        ...engine.deviceEventMarkers,
+        ...engine.basalInjectionMarkers.map(({ id, time: at }) => ({ treatmentId: id, time: at })),
+        ...engine.notes
+          .filter((note) => note.standsAlone)
+          .map(({ id, time: at }) => ({ treatmentId: id, time: at })),
+      ],
       time,
       (id) => realtimeStore.findEntryByTreatmentId(id)
     );
@@ -331,7 +343,7 @@
     <CardHeader class="pb-2 px-1 @2xl/chart-card:px-6">
       <div class="flex items-center justify-between flex-wrap gap-2">
         <CardTitle class="flex items-center gap-2">
-          Blood glucose
+          {#if title}{title}{:else}Blood glucose{/if}
           {#if displayDemoMode}
             <Badge variant="demo">Demo</Badge>
           {/if}
@@ -377,8 +389,8 @@
       {legend}
       glucoseUnits={glucoseUnits ?? glucoseUnitsPreference.current}
       rangePalette={glucoseRangePalette.current}
-      labels={glucoseChartLabels(!!page.data.isShareHost)}
-      format={chartFormat()}
+      labels={glucoseChartLabels(basalMayBeHidden(page.data))}
+      format={{ ...chartFormat(), timeZone: zone.current }}
       printing={print.active}
       padding={chartPadding}
       {brushDomain}
@@ -447,7 +459,7 @@
       {@render chartBody()}
     </div>
   {:else}
-    <Card bareWhenNarrow class="@container">
+    <Card bareWhenNarrow size="compactPrint" class="@container">
       {@render chartBody()}
     </Card>
   {/if}
@@ -456,28 +468,30 @@
 <!-- The picker step of point inspection, marker disambiguation, and the entry editor. -->
 <ChartEntryActions bind:this={entryActions} {inspection} findNearby={findAllNearbyEntries} />
 
-{#if inspection.timestamp && inspection.glucosePoint && inspection.context}
+{#if inspection.timestamp && inspection.context}
   {#if glucoseInspectionDialog.component}
     <glucoseInspectionDialog.component
       {glucoseUnits}
       bind:open={glucoseInspectionDialog.open}
       timestamp={inspection.timestamp}
-      glucoseValue={inspection.glucosePoint.sgv}
-      outsideSensorRange={inspection.glucosePoint.outsideSensorRange}
-      glucoseColor={inspection.glucosePoint.color}
-      invalid={inspection.glucosePoint.invalid}
-      direction={inspection.glucosePoint.direction}
+      glucoseValue={inspection.glucosePoint?.sgv}
+      outsideSensorRange={inspection.glucosePoint?.outsideSensorRange}
+      glucoseColor={inspection.glucosePoint?.color}
+      invalid={inspection.glucosePoint?.invalid}
+      direction={inspection.glucosePoint?.direction}
       previousGlucoseValue={inspection.context.previousGlucoseValue}
+      minutesSincePrevious={inspection.context.minutesSincePrevious}
       dataSource={inspection.context.dataSource}
       glucoseData={engine.glucoseData}
       thresholds={engine.thresholds}
       iob={inspection.context.iob}
-      noInsulinActionTime={inspection.context.noInsulinActionTime}
+      iobMissingSettings={inspection.context.iobMissingSettings}
       cobMissingSettings={inspection.context.cobMissingSettings}
       cob={inspection.context.cob}
       basalRate={inspection.context.basalRate}
       scheduledBasalRate={inspection.context.scheduledBasalRate}
       basalOrigin={inspection.context.basalOrigin}
+      basalCountedByBolus={inspection.context.basalCountedByBolus}
       pumpMode={inspection.context.pumpMode}
       overrideState={inspection.context.overrideState}
       profileName={inspection.context.profileName}
@@ -500,12 +514,13 @@
       basalRate={inspection.context.basalRate}
       scheduledBasalRate={inspection.context.scheduledBasalRate}
       basalOrigin={inspection.context.basalOrigin}
+      basalCountedByBolus={inspection.context.basalCountedByBolus}
       pumpMode={inspection.context.pumpMode}
       overrideState={inspection.context.overrideState}
       profileName={inspection.context.profileName}
       activityStates={inspection.context.activityStates}
       iob={inspection.context.iob}
-      noInsulinActionTime={inspection.context.noInsulinActionTime}
+      iobMissingSettings={inspection.context.iobMissingSettings}
       cobMissingSettings={inspection.context.cobMissingSettings}
       isStaleBasal={inspection.context.isStaleBasal}
       dataSource={inspection.context.dataSource}
@@ -529,16 +544,17 @@
       bolusInsulin={inspection.context.nearbyBolus?.insulin}
       bolusType={inspection.context.nearbyBolus?.bolusType}
       bolusDataSource={inspection.context.nearbyBolus?.dataSource}
+      extendedPartInBasal={legend.basal && inspection.context.nearbyBolus?.extendedPartInBasal}
       carbGrams={inspection.context.nearbyCarbs?.carbs}
       carbLabel={inspection.context.nearbyCarbs?.label}
       carbMealPeriod={inspection.context.nearbyCarbs?.mealPeriod}
       carbDataSource={inspection.context.nearbyCarbs?.dataSource}
       iob={inspection.context.iob}
-      noInsulinActionTime={inspection.context.noInsulinActionTime}
+      iobMissingSettings={inspection.context.iobMissingSettings}
       cobMissingSettings={inspection.context.cobMissingSettings}
       cob={inspection.context.cob}
-      glucoseValue={inspection.glucosePoint.invalid ? undefined : inspection.glucosePoint.sgv}
-      outsideSensorRange={inspection.glucosePoint.outsideSensorRange}
+      glucoseValue={inspection.glucosePoint?.invalid ? undefined : inspection.glucosePoint?.sgv}
+      outsideSensorRange={inspection.glucosePoint?.outsideSensorRange}
       glucoseData={engine.glucoseData}
       thresholds={engine.thresholds}
       hasGlucoseContext={true}

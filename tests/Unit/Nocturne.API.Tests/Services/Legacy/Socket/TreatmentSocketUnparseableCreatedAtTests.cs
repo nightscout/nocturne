@@ -21,7 +21,7 @@ public class TreatmentSocketUnparseableCreatedAtTests
     public TreatmentSocketUnparseableCreatedAtTests()
     {
         _treatments
-            .Setup(t => t.GetTreatmentToEditAsync(StoredId, It.IsAny<CancellationToken>()))
+            .Setup(t => t.GetWholeTreatmentToEditAsync(StoredId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(() => new Treatment
             {
                 Id = StoredId,
@@ -35,6 +35,9 @@ public class TreatmentSocketUnparseableCreatedAtTests
             .Setup(t => t.UpdateTreatmentAsync(It.IsAny<string>(), It.IsAny<Treatment>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((string _, Treatment moved, CancellationToken _) => _saved = moved);
 
+        _treatments
+            .Setup(t => t.GetCurrentTreatmentIdAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((string id, CancellationToken _) => id);
         _collection = new TreatmentSocketCollection(
             _treatments.Object,
             new DocumentProcessingService(new FakeTimeProvider(Now), NullLogger<DocumentProcessingService>.Instance),
@@ -44,7 +47,8 @@ public class TreatmentSocketUnparseableCreatedAtTests
     private async Task<string> DbUpdate(string data)
     {
         var service = new LegacySocketWriteService(
-            [_collection], new FakeTimeProvider(Now), NullLogger<LegacySocketWriteService>.Instance);
+            [_collection], new DocumentProcessingService(new FakeTimeProvider(Now), NullLogger<DocumentProcessingService>.Instance),
+            new FakeTimeProvider(Now), NullLogger<LegacySocketWriteService>.Instance);
 
         var answer = await service.HandleAsync(
             LegacySocketEvent.DbUpdate,

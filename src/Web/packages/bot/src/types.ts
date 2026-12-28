@@ -4,16 +4,28 @@ import type {
   AlertPayload as GeneratedAlertPayload,
   ChatAlertDispatch as GeneratedChatAlertDispatch,
   ChatAlertRecipient,
+  ChatRelayNoticeDispatch as GeneratedChatRelayNoticeDispatch,
+  RelayNoticeKind,
+  ChatDisplay,
   ChatAcknowledgeRequest,
   DirectoryCandidate as GeneratedDirectoryCandidate,
   HeartbeatRequest,
   MarkDeliveredRequest,
   MarkFailedRequest,
-  PaginatedResponseOfSensorGlucose,
-  PendingDeliveryResponse,
   PendingLinkResponse,
-  ActiveExcursionResponse,
+  ChatActiveAlert,
+  V4GlucoseReading,
 } from "@nocturne/api-client";
+import type { ReaderClock, ReaderDisplay } from "./lib/reader-display.js";
+
+/** The chat account an event came from, checked against the one on the link. */
+export interface ChatAccount {
+  platform: string;
+  platformUserId: string;
+}
+
+/** What a link's member reads. `permitted` is false when that member may not read it. */
+export type LinkedMemberRead<T> = { permitted: true; data: T } | { permitted: false };
 
 /**
  * Minimal interface matching the NSwag-generated ApiClient shape, whose date-times are ISO 8601
@@ -22,19 +34,23 @@ import type {
  */
 export interface BotApiClient {
   sensorGlucose: {
-    /** The readings that count, newest first: never one the sensor or uploader marked invalid. */
-    getTrusted(
-      from?: string | null,
-      to?: string | null,
-      limit?: number,
-      offset?: number,
-      sort?: string,
+    /**
+     * The reading that alerts and Nocturne's own screens show as the glucose now, as the member
+     * behind the chat link may read it, never as the bot. Call it on the link's tenant client.
+     */
+    getLatestAsLinkedMember(
+      linkId: string,
+      account: ChatAccount,
       signal?: AbortSignal
-    ): Promise<PaginatedResponseOfSensorGlucose>;
+    ): Promise<LinkedMemberRead<V4GlucoseReading | null>>;
   };
   alerts: {
-    /** Null when the response body is empty or its status is unmapped. */
-    getActiveAlerts(signal?: AbortSignal): Promise<ActiveExcursionResponse[] | null>;
+    /** The active alerts, read as {@link BotApiClient.sensorGlucose} reads the glucose. */
+    getActiveAsLinkedMember(
+      linkId: string,
+      account: ChatAccount,
+      signal?: AbortSignal
+    ): Promise<LinkedMemberRead<ChatActiveAlert[]>>;
     /**
      * Acknowledges as the member behind the chat link, never as the bot: the API decides on that
      * member's authority whether this stops the alert for everyone or mutes it for them alone. Call
@@ -51,10 +67,6 @@ export interface BotApiClient {
       signal?: AbortSignal
     ): Promise<void>;
     markFailed(deliveryId: string, request: MarkFailedRequest, signal?: AbortSignal): Promise<void>;
-    getPendingDeliveries(
-      channelType?: string[],
-      signal?: AbortSignal
-    ): Promise<PendingDeliveryResponse[]>;
     /** The payload a delivery was dispatched with, read again to send it in another form. */
     getDeliveryPayload(deliveryId: string, signal?: AbortSignal): Promise<GeneratedAlertPayload>;
   };
@@ -76,6 +88,18 @@ export interface BotApiClient {
       platformUserId: string,
       signal?: AbortSignal
     ): Promise<void>;
+
+    /**
+     * How the link's member reads glucose and times, or, with `forGroup`, how a group on the site
+     * does. Call it on the link's tenant client.
+     */
+    getLinkDisplay(
+      linkId: string,
+      platform: string,
+      platformUserId: string,
+      forGroup?: boolean,
+      signal?: AbortSignal
+    ): Promise<ChatDisplay>;
   };
   pendingLinks: {
     create(
@@ -94,9 +118,10 @@ export interface BotApiClient {
 
 /**
  * `acknowledged` stopped the alert for everyone, `muted` for the linked member only, and `closed`
- * means it had already ended.
+ * means it had already ended. `sent_again` answers only a request that says when it was given,
+ * which a chat button does not.
  */
-export type AcknowledgementOutcome = `${AlertAcknowledgementOutcome}`;
+export type AcknowledgementOutcome = Exclude<`${AlertAcknowledgementOutcome}`, "sent_again">;
 
 /**
  * An `acknowledged` result names who the API recorded as acknowledging, which is someone other than
@@ -148,11 +173,27 @@ export type MetPoint = Omit<
   limitFact?: string;
 };
 
-/** What the person an alert goes to may change; all false when they are not known, as in a group. */
-export type AlertRecipient = Required<Omit<ChatAlertRecipient, "profileSource" | "profileApp">> & {
+/**
+ * What the person an alert goes to may change, all false when they are not known, as in a group;
+ * and how they read it.
+ */
+export type AlertRecipient = Required<
+  Omit<ChatAlertRecipient, "profileSource" | "profileApp" | "display">
+> & {
   /** Where the therapy profile in use comes from, a plain string as the payload's enum fields are. */
   profileSource?: string;
   profileApp?: string;
+  /** Undefined when the server did not send it. */
+  display?: ReaderDisplay;
+};
+
+/** A message about Nocturne Relay for a fallback channel, as the API posts it. */
+export type ChatRelayNoticeDispatch = Required<
+  Omit<GeneratedChatRelayNoticeDispatch, "channelType" | "kind" | "timeZone" | "timeFormat">
+> & {
+  channelType: string;
+  kind: RelayNoticeKind;
+  clock: ReaderClock;
 };
 
 /**

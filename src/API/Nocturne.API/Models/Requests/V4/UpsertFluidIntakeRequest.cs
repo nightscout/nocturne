@@ -11,7 +11,7 @@ public class UpsertFluidIntakeRequest
     public int? UtcOffset { get; set; }
 
     /// <summary>The volume taken in, in millilitres.</summary>
-    public decimal VolumeMl { get; set; }
+    public required decimal VolumeMl { get; set; }
 
     /// <summary>Identifier of the device that recorded the drink.</summary>
     public string? Device { get; set; }

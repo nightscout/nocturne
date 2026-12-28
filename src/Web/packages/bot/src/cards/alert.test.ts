@@ -3,14 +3,17 @@ import { AcknowledgedCard, ActiveAlertsCard, AlertCard } from "./alert.js";
 import { cardButtons, cardFields, cardStyles, cardTexts, cardTitle } from "./card.test-utils.js";
 import { decodeActionValue, encodeTenantKey } from "../lib/action-value.js";
 import {
-  GlucoseDirection,
+  AlertPayloadKind,
+  Direction,
   MissingTherapySetting,
   SensorRangeSide,
+  StateSpanCategory,
   TherapySource,
-  type ActiveExcursionResponse,
+  type ChatActiveAlert,
 } from "@nocturne/api-client";
 import { parseAlertPayload } from "../alerts/parse-dispatch.js";
 import { GlucoseCard } from "./glucose.js";
+import { clockTime } from "../lib/reader-display.js";
 import { CARD_TEXT } from "../lib/alert-card-text.js";
 import { MISSING_SETTING_PHRASES } from "../lib/missing-setting-text.js";
 import type { AlertPayload, AlertRecipient } from "../types.js";
@@ -39,6 +42,13 @@ const payload: AlertPayload = {
   readingTimestamp: "2026-01-01T00:00:00.000Z",
 };
 
+const inMmol: AlertRecipient = {
+  canSetTherapy: false,
+  canChangeRule: false,
+  hasFullAccess: false,
+  display: { unit: "mmol/L" },
+};
+
 const buttons = () => cardButtons(AlertCard({ payload }));
 
 const ago = (minutes: number) =>
@@ -46,6 +56,26 @@ const ago = (minutes: number) =>
     style: "narrow",
     numeric: "auto",
   }).format(-minutes, "minute");
+
+describe("names on a card", () => {
+  const name = "<!here> @everyone";
+  const shown = "<\u200B!here> @\u200Beveryone";
+
+  it("names nobody in the chat by the names of a rule and a site", () => {
+    const card = AlertCard({ payload: { ...payload, ruleName: name, subjectName: name } });
+
+    expect(cardTitle(card)).toContain(shown);
+    expect(cardTexts(card)[0]).toContain(shown);
+    expect(
+      cardTitle(AlertCard({ payload: { ...payload, kind: AlertPayloadKind.Held, ruleName: name } }))
+    ).toContain(shown);
+    expect(
+      cardFields(
+        ActiveAlertsCard({ excursions: [{ id: EXCURSION, ruleName: name }], clock: {} })
+      )[0]
+    ).toContain(shown);
+  });
+});
 
 describe("AlertCard button values", () => {
   it("puts every button inside Telegram's callback_data budget", () => {
@@ -155,6 +185,18 @@ describe("AlertCard for a rule that cannot run", () => {
     ]);
     expect(text("no_level_zero_channel")).toEqual([
       "No level 0 channel of this rule sends, so the first alert goes to the next level that has a channel that sends.",
+    ]);
+    const open = (category: StateSpanCategory, ruleCannotAlert: boolean) =>
+      cardTexts(
+        AlertCard({
+          payload: { ...notice, kind: "open_state", openState: { category, ruleCannotAlert } },
+        })
+      );
+    expect(open(StateSpanCategory.Exercise, false)).toEqual([CARD_TEXT.openExercise]);
+    expect(open(StateSpanCategory.Exercise, true)).toEqual([CARD_TEXT.openExerciseSilent]);
+    expect(open(StateSpanCategory.PumpConnectivity, false)).toEqual([CARD_TEXT.openPumpConnection]);
+    expect(open(StateSpanCategory.PumpConnectivity, true)).toEqual([
+      CARD_TEXT.openPumpConnectionSilent,
     ]);
     expect(text("forecast_off")).toEqual([CARD_TEXT.forecastOff]);
   });
@@ -385,6 +427,36 @@ describe("AlertCard with no glucose reading", () => {
   });
 });
 
+describe("AlertCard in the reader's units", () => {
+  it.each([
+    ["mmol/L", inMmol, "Alex is 3.0 mmol/L v", "Rate: -0.08 mmol/L/min"],
+    ["mg/dL when they are not known", undefined, "Alex is 54 mg/dL v", "Rate: -1.4 mg/dL/min"],
+  ])("writes the reading and its rate in %s", (_units, recipient, text, rate) => {
+    const card = AlertCard({ payload, recipient });
+
+    expect(cardTexts(card)).toContain(text);
+    expect(cardFields(card)).toContain(rate);
+  });
+
+  it.each([0.05, 0, -0.05])("gives a rate of %d, which rounds to zero, no sign", (trendRate) => {
+    const card = AlertCard({ payload: { ...payload, trendRate }, recipient: inMmol });
+
+    expect(cardFields(card)).toContain("Rate: 0.00 mmol/L/min");
+  });
+
+  it("marks a rise with a plus", () => {
+    const card = AlertCard({ payload: { ...payload, trendRate: 2 }, recipient: inMmol });
+
+    expect(cardFields(card)).toContain("Rate: +0.11 mmol/L/min");
+  });
+
+  it("leaves out a reading time that is not a date", () => {
+    const card = AlertCard({ payload: { ...payload, readingTimestamp: "" } });
+
+    expect(cardFields(card)).toEqual(["Rate: -1.4 mg/dL/min"]);
+  });
+});
+
 describe("AlertCard for an alert a forecast or loop condition started", () => {
   it("names the curve, the time ahead and the value that met the condition", () => {
     const card = AlertCard({
@@ -408,13 +480,24 @@ describe("AlertCard for an alert a forecast or loop condition started", () => {
     );
   });
 
+  it("says now for a forecast point of the current minute", () => {
+    const card = AlertCard({
+      payload: {
+        ...payload,
+        metBy: [{ leafId: 0, kind: "predicted", curve: "cob", offsetMinutes: 0, value: 65 }],
+      },
+    });
+
+    expect(cardFields(card)).toContain("COB forecast: 65 mg/dL now");
+  });
+
   it("shows the forecast in the reader's unit, and a curve this build does not know as it was sent", () => {
     const card = AlertCard({
       payload: {
         ...payload,
         metBy: [{ leafId: 0, kind: "predicted", curve: "ar2", offsetMinutes: 5, value: 72 }],
       },
-      unit: "mmol/L",
+      recipient: inMmol,
     });
 
     expect(cardFields(card)).toContain("ar2: 4.0 mmol/L in 5 minutes");
@@ -515,8 +598,8 @@ describe("ActiveAlertsCard", () => {
   const excursion = (
     id: string,
     ruleName: string,
-    over: Partial<ActiveExcursionResponse> = {}
-  ): ActiveExcursionResponse => ({
+    over: Partial<ChatActiveAlert> = {}
+  ): ChatActiveAlert => ({
     id,
     ruleName,
     startedAt: new Date(Date.now() - 12 * 60_000).toISOString(),
@@ -525,6 +608,7 @@ describe("ActiveAlertsCard", () => {
 
   it("renders one row per active excursion, acknowledged ones marked", () => {
     const card = ActiveAlertsCard({
+      clock: {},
       excursions: [
         excursion("e1", "Urgent low"),
         excursion("e2", "High", { acknowledgedAt: new Date().toISOString() }),
@@ -539,18 +623,20 @@ describe("ActiveAlertsCard", () => {
   });
 
   it("marks a snoozed excursion with the time the server resumes it", () => {
-    const until = new Date(Date.now() + 20 * 60_000);
+    const until = new Date(Date.now() + 20 * 60_000).toISOString();
     const card = ActiveAlertsCard({
-      excursions: [excursion("e1", "Low", { snoozedUntil: until.toISOString() })],
+      excursions: [excursion("e1", "Low", { snoozedUntil: until })],
+      clock: { timeZone: "Australia/Adelaide", hourCycle: "h23" },
     });
 
     expect(cardFields(card)).toEqual([
-      `Low: Snoozed until ${until.toLocaleTimeString()}, started ${ago(12)}`,
+      `Low: Snoozed until ${clockTime(until, { timeZone: "Australia/Adelaide", hourCycle: "h23" })}, started ${ago(12)}`,
     ]);
   });
 
   it("reads an acknowledged excursion as acknowledged even while snoozed", () => {
     const card = ActiveAlertsCard({
+      clock: {},
       excursions: [
         excursion("e1", "Low", {
           acknowledgedAt: new Date().toISOString(),
@@ -564,6 +650,7 @@ describe("ActiveAlertsCard", () => {
 
   it("says so rather than printing a bogus age when the start time is missing", () => {
     const card = ActiveAlertsCard({
+      clock: {},
       excursions: [excursion("e1", "Urgent low", { startedAt: undefined })],
     });
 
@@ -666,10 +753,11 @@ describe("a reading past the sensor's range", () => {
 
   it("is HIGH on the glucose card", () => {
     const card = GlucoseCard({
+      unit: "mg/dL",
       reading: {
-        mgdl: 401,
+        sgv: 401,
         mills: Date.now(),
-        direction: GlucoseDirection.Flat,
+        direction: Direction.Flat,
         outsideSensorRange: SensorRangeSide.Above,
       },
     });

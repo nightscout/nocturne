@@ -31,6 +31,7 @@
   setPreferencesContext(() => ({
     layers: data.displayPreferences ?? [],
     language: data.displayLanguage,
+    regionEnergyUnits: data.regionEnergyUnits,
   }));
 
   // Top level, so the preference is in the library before any child mounts.

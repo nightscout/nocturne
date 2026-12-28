@@ -14,8 +14,8 @@ namespace Nocturne.API.Services.Identity;
 /// <para>
 /// One quiet notification per owner in force at the site (<see cref="ITenantMembershipRepository.ListLivePeopleAsync"/>)
 /// and team, so a large team fills no more of the app's limit on active notices of one source than a small
-/// one. Its title is a key the web words, so it never reaches a device
-/// (<see cref="Nocturne.Core.Models.ClientDevices.DeviceNotificationMirror"/>). The waiting and the joined notice
+/// one. It is informational, so it never reaches a device
+/// (<see cref="Nocturne.Core.Models.ClientDevices.DeviceNotificationMirror.Qualifies"/>). The waiting and the joined notice
 /// each have a source of their own, apart from <see cref="TeamRenameAnnouncer"/>'s, so no notice of one kind can
 /// push out a notice of another. Best-effort, as that announcer: a site whose notices cannot be filed is logged
 /// and skipped.

@@ -12,6 +12,7 @@ using Nocturne.Core.Constants;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.Treatments;
+using Nocturne.Core.Contracts.Uploads;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data;
@@ -37,6 +38,7 @@ public class TreatmentsController : ControllerBase
     private readonly IDocumentProcessingService _documentProcessingService;
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<TreatmentsController> _logger;
+    private readonly IRejectedUploadRecorder? _rejected;
 
     /// <summary>
     /// Initializes a new instance of <see cref="TreatmentsController"/>.
@@ -45,13 +47,16 @@ public class TreatmentsController : ControllerBase
     /// <param name="treatmentProcessingService">Service for async document ingestion and processing.</param>
     /// <param name="timeProvider">Clock for the legacy default find window.</param>
     /// <param name="logger">Logger instance.</param>
+    /// <param name="rejected">Keeps the treatments an upload may not write.</param>
     public TreatmentsController(
         ITreatmentService treatmentService,
         IDocumentProcessingService treatmentProcessingService,
         TimeProvider timeProvider,
-        ILogger<TreatmentsController> logger
+        ILogger<TreatmentsController> logger,
+        IRejectedUploadRecorder? rejected = null
     )
     {
+        _rejected = rejected;
         _treatmentService = treatmentService;
         _documentProcessingService = treatmentProcessingService;
         _timeProvider = timeProvider;
@@ -179,6 +184,7 @@ public class TreatmentsController : ControllerBase
     [AcceptsFormBody]
     [Authorize]
     [RequireScope(Scope.TreatmentsReadWrite)]
+    [ScopeDecidedBy(typeof(ProfileSwitchWriteScopeGuard))]
     [NightscoutEndpoint("/api/v1/treatments")]
     [ProducesResponseType(typeof(Treatment[]), 200)]
     [ProducesResponseType(400)]
@@ -213,10 +219,16 @@ public class TreatmentsController : ControllerBase
                     : BadRequest("No treatments provided");
             }
 
-            var resultArray = await CreateOrReplaceAsync(
-                PrepareTreatments(treatmentsToCreate),
-                cancellationToken
-            );
+            var prepared = PrepareTreatments(treatmentsToCreate);
+            IReadOnlySet<Treatment> refused = new HashSet<Treatment>();
+            if (await MissingScopeAsync(prepared, create: true, cancellationToken) is { } missingScope)
+            {
+                refused = await ProfileSwitchWriteScopeGuard.RefusedAsync(_treatmentService, prepared, cancellationToken);
+                if (refused.Count == prepared.Count)
+                    return this.ForbiddenForScope(missingScope);
+            }
+
+            var resultArray = await CreateOrReplaceAsync(prepared, refused, cancellationToken);
 
             _logger.LogDebug("Successfully created {Count} treatments", resultArray.Length);
 
@@ -246,6 +258,7 @@ public class TreatmentsController : ControllerBase
     [AcceptsFormBody]
     [Authorize]
     [RequireScope(Scope.TreatmentsReadWrite)]
+    [ScopeDecidedBy(typeof(ProfileSwitchWriteScopeGuard))]
     [NightscoutEndpoint("/api/v1/treatments")]
     [ProducesResponseType(typeof(Treatment), 200)]
     [ProducesResponseType(400)]
@@ -280,6 +293,7 @@ public class TreatmentsController : ControllerBase
     [AcceptsFormBody]
     [Authorize]
     [RequireScope(Scope.TreatmentsReadWrite)]
+    [ScopeDecidedBy(typeof(ProfileSwitchWriteScopeGuard))]
     [NightscoutEndpoint("/api/v1/treatments/:id")]
     [ProducesResponseType(typeof(Treatment), 200)]
     [ProducesResponseType(400)]
@@ -322,6 +336,7 @@ public class TreatmentsController : ControllerBase
     [LegacyQuery("treatments")]
     [Authorize]
     [RequireScope(Scope.TreatmentsReadWrite)]
+    [ScopeDecidedBy(typeof(ProfileSwitchWriteScopeGuard))]
     [ScopeDecidedBy(typeof(LegacyDeleteStatus), nameof(LegacyDeleteStatus.AnyId))]
     [NightscoutEndpoint("/api/v1/treatments/:id")]
     [ProducesResponseType(typeof(object), 200)]
@@ -351,6 +366,10 @@ public class TreatmentsController : ControllerBase
                 ? await BulkDeleteTreatments(cancellationToken)
                 : Forbid();
         }
+
+        if (await ProfileSwitchWriteScopeGuard.FindMissingScopeAsync(
+                HttpContext!, _treatmentService, [], [id], create: false, cancellationToken) is { } missingScope)
+            return this.ForbiddenForScope(missingScope);
 
         var deleted = await _treatmentService.DeleteTreatmentAsync(id, cancellationToken);
 
@@ -414,6 +433,9 @@ public class TreatmentsController : ControllerBase
     )
     {
         var prepared = PrepareTreatments([treatment]).Single();
+        if (await MissingScopeAsync([prepared], create: false, cancellationToken) is { } missingScope)
+            return this.ForbiddenForScope(missingScope);
+
         try
         {
             return await SavePreparedAsync(prepared, cancellationToken);
@@ -474,10 +496,14 @@ public class TreatmentsController : ControllerBase
     /// </summary>
     /// <remarks>
     /// Documents with an identity are written in runs, so a replaced treatment is stored before a later
-    /// document of the same request looks for it.
+    /// document of the same request looks for it. A run ends before a document that names one of it by its
+    /// <c>syncIdentifier</c> alone: the two are one treatment, and a refusal of the second keeps the first. A
+    /// replacement the store refuses is answered as a refused create is (<see cref="TreatmentEcho"/>), and the
+    /// documents after it are stored. Those <paramref name="refused"/> are not stored and are answered the same way.
     /// </remarks>
     private async Task<Treatment[]> CreateOrReplaceAsync(
         List<Treatment> treatments,
+        IReadOnlySet<Treatment> refused,
         CancellationToken cancellationToken
     )
     {
@@ -494,19 +520,38 @@ public class TreatmentsController : ControllerBase
             withIdentity.Clear();
         }
 
+        await RefusedSwitches.KeepAsync(_rejected, _logger, treatments, refused);
         foreach (var treatment in treatments)
         {
+            if (refused.Contains(treatment))
+            {
+                await FlushAsync();
+                results.Add(TreatmentEcho.Refused(treatment, ProfileSwitchWriteScopeGuard.RefusalReason));
+                continue;
+            }
+
             if (!string.IsNullOrWhiteSpace(treatment.Id) || !string.IsNullOrWhiteSpace(treatment.SyncIdentifier))
             {
+                if (string.IsNullOrWhiteSpace(treatment.Id)
+                    && withIdentity.Exists(t => !string.IsNullOrWhiteSpace(t.Id) && t.SyncIdentifier == treatment.SyncIdentifier))
+                    await FlushAsync();
                 withIdentity.Add(treatment);
                 continue;
             }
 
             await FlushAsync();
 
-            if (await ReplaceSameEventAsync(treatment, upload: true, cancellationToken) is { } replaced)
+            try
             {
-                results.Add(replaced);
+                if (await ReplaceSameEventAsync(treatment, upload: true, cancellationToken) is { } replaced)
+                {
+                    results.Add(replaced);
+                    continue;
+                }
+            }
+            catch (TreatmentRefusedException ex)
+            {
+                results.Add(TreatmentEcho.Refused(treatment, ex.Message));
                 continue;
             }
 
@@ -530,16 +575,22 @@ public class TreatmentsController : ControllerBase
     {
         // NIGHTSCOUT-COMPAT: Nightscout replaces that document with one sent with isValid: false,
         // which deletes it. A time and an event type do not name a treatment, and a dose deleted by
-        // another record's upload leaves IOB and COB, so such a document replaces nothing.
+        // another record's upload leaves IOB and COB, so such a document replaces nothing here. One with a
+        // syncIdentifier does name a treatment, which the create path deletes.
         if (treatment.IsValid == false)
             return null;
 
-        return await _treatmentService.FindSameEventIdAsync(treatment, cancellationToken) is { } id
+        return await _treatmentService.FindSameEventIdAsync(treatment, upload, cancellationToken) is { } id
             ? await (upload
                 ? _treatmentService.ReplaceV1TreatmentAsync(id, treatment, cancellationToken)
                 : _treatmentService.UpdateV1TreatmentAsync(id, treatment, cancellationToken))
             : await _treatmentService.ReplaceHiddenSameEventAsync(treatment, upload, cancellationToken);
     }
+
+    private Task<string?> MissingScopeAsync(
+        IReadOnlyCollection<Treatment> treatments, bool create, CancellationToken cancellationToken) =>
+        ProfileSwitchWriteScopeGuard.FindMissingScopeAsync(
+            HttpContext, _treatmentService, treatments, [], create, cancellationToken);
 
     private OkObjectResult NothingSaved(string? id)
     {

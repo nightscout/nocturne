@@ -1,6 +1,5 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using System.Text.Json.Serialization.Metadata;
 
 namespace Nocturne.Core.Models.Configuration;
 
@@ -20,24 +19,13 @@ public class UserDisplayPreferences
 
     /// <summary>
     /// JSON options for (de)serializing the stored preferences blob (camelCase / web defaults).
-    /// <see cref="EffectiveEnergyUnit"/> is left out: it is resolved on every response, and a stored
-    /// copy would go stale when the region format changes. Enum lists read leniently (see
-    /// <see cref="LenientEnumListConverterFactory"/>), so a blob a newer build wrote still loads.
+    /// Enum lists read leniently (see <see cref="LenientEnumListConverterFactory"/>), so a blob a newer
+    /// build wrote still loads.
     /// </summary>
     public static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
     {
-        TypeInfoResolver = new DefaultJsonTypeInfoResolver { Modifiers = { OmitResolvedValues } },
         Converters = { new LenientEnumListConverterFactory() },
     };
-
-    private static void OmitResolvedValues(JsonTypeInfo typeInfo)
-    {
-        if (typeInfo.Type != typeof(UserDisplayPreferences))
-            return;
-
-        var resolved = typeInfo.Properties.Single(p => p.Name == "effectiveEnergyUnit");
-        typeInfo.Properties.Remove(resolved);
-    }
 
     /// <summary>
     /// Deserializes a stored preferences blob, returning an empty (all-null) instance when the
@@ -99,7 +87,9 @@ public class UserDisplayPreferences
             ?? Check("prediction.displayMode", Prediction?.DisplayMode, AllowedPredictionModes)
             ?? Check("chart.lineColorMode", Chart?.LineColorMode, AllowedColorModes)
             ?? Check("chart.pointColorMode", Chart?.PointColorMode, AllowedColorModes)
-            ?? Check("chart.areaMode", Chart?.AreaMode, AllowedAreaModes);
+            ?? Check("chart.areaMode", Chart?.AreaMode, AllowedAreaModes)
+            ?? CheckColor("chart.lineColor", Chart?.LineColor)
+            ?? CheckColor("chart.pointColor", Chart?.PointColor);
         if (stringError != null)
         {
             return stringError;
@@ -152,6 +142,15 @@ public class UserDisplayPreferences
         }
         return null;
     }
+
+    /// <summary>
+    /// Bounds the length of a color and not its form: the web app sends a hex string, and an older one synced any
+    /// CSS color. Every page of a share carries it.
+    /// </summary>
+    private static string? CheckColor(string field, string? value) =>
+        value?.Length > MaxColorLength ? $"{field}: must not be longer than {MaxColorLength} characters" : null;
+
+    private const int MaxColorLength = 64;
 
     internal static string? Check(string field, string? value, HashSet<string> allowed) =>
         value != null && !allowed.Contains(value)
@@ -269,16 +268,9 @@ public class UserDisplayPreferences
     [JsonPropertyName("regionFormat")]
     public string? RegionFormat { get; set; }
 
-    /// <summary>Food energy display unit, one of <see cref="EnergyUnitPreference"/>. Null or empty follows the region format.</summary>
+    /// <summary>Food energy display unit, one of <see cref="EnergyUnitPreference"/>. Null or empty follows the region format (<see cref="EnergyUnits.OfRegion"/>).</summary>
     [JsonPropertyName("energyUnit")]
     public string? EnergyUnit { get; set; }
-
-    /// <summary>
-    /// The energy unit to display, resolved by <see cref="EnergyUnits.Resolve"/>. Served so the
-    /// frontend never applies the region rule itself; never stored (see <see cref="JsonOptions"/>).
-    /// </summary>
-    [JsonPropertyName("effectiveEnergyUnit")]
-    public string EffectiveEnergyUnit => EnergyUnits.Resolve(EnergyUnit, RegionFormat);
 
     /// <summary>Color theme, one of <see cref="ColorThemePreference"/>.</summary>
     [JsonPropertyName("colorTheme")]

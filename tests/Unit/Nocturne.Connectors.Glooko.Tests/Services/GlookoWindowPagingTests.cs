@@ -139,4 +139,14 @@ public class GlookoWindowPagingTests
         result.Errors.Should().Equal(NotAll);
         stored.Should().Be(3);
     }
+
+    [Fact]
+    public async Task A_later_last_page_without_a_list_ends_the_feed()
+    {
+        var (result, stored, _) = await SyncAsync(
+            Page(0, 3, Cursor("a")), _ => FakeHttpHandler.Json("""{"lastPage":true}"""));
+
+        result.Success.Should().BeTrue();
+        stored.Should().Be(3);
+    }
 }

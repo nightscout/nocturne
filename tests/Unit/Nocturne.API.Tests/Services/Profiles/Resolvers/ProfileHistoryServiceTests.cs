@@ -169,6 +169,27 @@ public sealed class ProfileHistoryServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task ASwitchAapsNamedAfterAnother_IsShownByTheNameBothHave()
+    {
+        const string first = "Base@@@@@1700000000000";
+        const string second = "Base@@@@@1700000900000";
+        const string third = "Base@@@@@1700001800000";
+        Spans(
+            new ProfileSpan(first, From, From + 6 * Hour, null),
+            new ProfileSpan(second, From + 6 * Hour, From + 12 * Hour, null),
+            new ProfileSpan(third, From + 12 * Hour, To, null));
+        BasalVersions(first, Basal(first, From - 24 * Hour, (0, 1.0)));
+        BasalVersions(second, Basal(second, From - 24 * Hour, (0, 1.0)));
+        BasalVersions(third, Basal(third, From - 24 * Hour, (0, 1.2)));
+
+        var history = await Service().GetHistoryAsync(From, To);
+
+        history.Versions.Select(v => (v.ProfileName, v.StartMills)).Should().Equal(("Base", From), ("Base", From + 12 * Hour));
+        var change = history.Changes.Should().ContainSingle("a new name for the same values changes nothing a person can see").Subject;
+        (change.PreviousProfileName, change.ProfileName).Should().Be(("Base", "Base"));
+    }
+
+    [Fact]
     public async Task APercentageSwitch_ScalesBasalForwardAndSensitivityInverse()
     {
         Spans(
@@ -484,6 +505,24 @@ public sealed class ProfileHistoryServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task Lanes_GiveNoLoopPointToACycleOutsideEverySensitivityStep()
+    {
+        var basalOnly = new ProfileActivationSnapshot { Basal = Entries((0, 0.8)) };
+        Spans(
+            new ProfileSpan("Default", From, From + 3 * Hour, null, basalOnly),
+            new ProfileSpan("Default", From + 3 * Hour, From + 6 * Hour, null),
+            new ProfileSpan("Default", From + 6 * Hour, From + 9 * Hour, null, basalOnly),
+            new ProfileSpan("Default", From + 9 * Hour, From + 12 * Hour, null),
+            new ProfileSpan("Default", From + 12 * Hour, To, null, basalOnly));
+        Sensitivity((0, 40));
+        Cycles([.. new[] { 1, 4, 7, 10, 12, 18 }.Select(h => Cycle(From + h * Hour, 0.8))]);
+
+        var lanes = await Service().GetLanesAsync(From, To, loop: true, temporaryTargets: false);
+
+        lanes.Loop!.Select(p => ((p.Mills - From) / Hour, p.Sensitivity)).Should().Equal((4, 50), (10, 50));
+    }
+
+    [Fact]
     public async Task Lanes_StartANewRunOfLoopPoints_OnlyWhereTwoAreFurtherApartThanTheLoopGap()
     {
         Spans(new ProfileSpan("Default", From, To, null));
@@ -650,5 +689,28 @@ public sealed class ProfileHistoryServiceTests : IDisposable
 
         lanes.Targets.Select(t => (t.StartMills, t.EndMills, t.Value, t.High)).Should().Equal(
             (From, From + 12 * Hour, 90, 110), (From + 12 * Hour, To, 90, 140));
+    }
+
+    [Fact]
+    public async Task TwoLongVersions_AreComparedInOneWalkOverTheirRows()
+    {
+        const int Entries = 16_000;
+        BasalSchedule Version(long from, double value) => new()
+        {
+            ProfileName = "Default",
+            Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(from).UtcDateTime,
+            Entries = [.. Enumerable.Range(0, Entries).Select(i => new ScheduleEntry { TimeAsSeconds = i * 5, Value = value + i % 2 })],
+        };
+        BasalVersions("Default", Version(From + 12 * Hour, 2), Version(From - Hour, 1));
+        Spans(new ProfileSpan("Default", From, To, null));
+        var service = Service();
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+
+        var history = await service.GetHistoryAsync(From, To);
+
+        clock.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(3));
+        var rows = history.Changes.Should().ContainSingle().Subject.Attributes.Should().ContainSingle().Subject.Rows;
+        rows.Should().HaveCount(Entries);
+        rows[^1].Should().BeEquivalentTo(new { TimeAsSeconds = (Entries - 1) * 5, Before = 2.0, After = 3.0, Changed = true });
     }
 }

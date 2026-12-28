@@ -34,6 +34,10 @@ public abstract class TokenConnectorService<TConfig, TTokenProvider> : BaseConne
     /// </summary>
     protected TTokenProvider TokenProvider { get; }
 
+    private TokenSession? _session;
+
+    private protected sealed override TokenSession? RunSession => _session;
+
     /// <summary>
     ///     Whether this run signs in at all. A run with nothing to fetch answers <c>false</c>, so it
     ///     neither asks the source for a token nor fails on a bad one, and its sync must not read the
@@ -60,6 +64,13 @@ public abstract class TokenConnectorService<TConfig, TTokenProvider> : BaseConne
     protected virtual Task<bool> CompleteSignInAsync(
         TConfig config, TokenSession session, CancellationToken cancellationToken) =>
         Task.FromResult(true);
+
+    /// <summary>
+    ///     Stores what the source rotated or gave in the sign-in just done, read off the provider's cached
+    ///     session. Runs after every sign-in of the run, a repeated one too, and before
+    ///     <see cref="CompleteSignInAsync"/>, so that a spent refresh token never stays the stored one.
+    /// </summary>
+    protected virtual Task StoreSignInAsync(TConfig config, CancellationToken cancellationToken) => Task.CompletedTask;
 
     /// <summary>The sign-in is <see cref="PerformSyncInternalAsync"/>'s, so the run has signed in only once it says so.</summary>
     protected sealed override bool SignsInBeforeSync => false;
@@ -100,36 +111,53 @@ public abstract class TokenConnectorService<TConfig, TTokenProvider> : BaseConne
         if (token is null)
             return null;
 
-        // A run asks for several things, some at once, and each one whose session is refused signs in again.
-        // Refused credentials are not sent a second time.
-        var renewing = new SemaphoreSlim(1, 1);
+        // Refused credentials are not sent a second time in a run.
         ConnectorSyncReason? refusal = null;
         var session = new TokenSession(token, async () =>
         {
-            await renewing.WaitAsync(cancellationToken);
-            try
+            if (refusal is { } refused)
             {
-                if (refusal is { } refused)
-                {
-                    TrackFailedAuthentication(refused);
-                    return null;
-                }
+                TrackFailedAuthentication(refused);
+                return null;
+            }
 
-                var renewed = await SignInAgainAsync(config, cancellationToken);
-                if (string.IsNullOrEmpty(renewed) && ConnectorSignInHold.Refuses(TokenProvider.SignInFailureReason))
-                    refusal = TokenProvider.SignInFailureReason;
-                return renewed;
-            }
-            finally
+            // The next run signs in with what is stored now.
+            if (config.StoredSecretsReplaced)
             {
-                renewing.Release();
+                TrackFailedAuthentication(ConnectorSyncReason.SignInUnavailable);
+                return null;
             }
+
+            var renewed = await SignInAgainAsync(config, cancellationToken);
+            if (!string.IsNullOrEmpty(renewed))
+            {
+                await StoreSignInAsync(config, cancellationToken);
+                DropReplacedSession(config);
+            }
+
+            if (string.IsNullOrEmpty(renewed) && ConnectorSignInHold.Refuses(TokenProvider.SignInFailureReason))
+                refusal = TokenProvider.SignInFailureReason;
+            return renewed;
         });
-        if (!await CompleteSignInAsync(config, session, cancellationToken))
+        _session = session;
+        await StoreSignInAsync(config, cancellationToken);
+        var completed = await CompleteSignInAsync(config, session, cancellationToken);
+        DropReplacedSession(config);
+        if (!completed)
             return null;
 
         await SignedInAsync(config, cancellationToken);
         return session;
+    }
+
+    /// <summary>
+    ///     Keeps a session of replaced secrets (<see cref="BaseConnectorConfiguration.StoredSecretsReplaced"/>)
+    ///     from the next run. This run goes on with the token it holds.
+    /// </summary>
+    private void DropReplacedSession(TConfig config)
+    {
+        if (config.StoredSecretsReplaced)
+            TokenProvider.InvalidateToken();
     }
 
     /// <summary>

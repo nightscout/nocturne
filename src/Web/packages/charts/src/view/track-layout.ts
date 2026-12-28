@@ -140,7 +140,7 @@ export function computeTrackLayout(
           bottom: basalTrackBottom,
           height: basalTrackHeight,
           scale: (rate: number) => {
-            const pixelY = basalTrackTop + (rate / basalLimit) * basalTrackHeight;
+            const pixelY = basalTrackTop + Math.min(rate / basalLimit, 1) * basalTrackHeight;
             return pixelToGlucoseDomain(pixelY);
           },
           axisScale: scaleLinear().domain([0, basalLimit]).range([basalTrackTop, basalTrackBottom]),
@@ -264,7 +264,8 @@ export function computeNightscoutTrackLayout(
             top: 0,
             bottom: basalHeight,
             height: basalHeight,
-            scale: (rate: number) => pixelToGlucoseDomain((rate / basalMax) * basalHeight),
+            scale: (rate: number) =>
+              pixelToGlucoseDomain(Math.min(rate / basalMax, 1) * basalHeight),
             axisScale: scaleLinear().domain([0, basalMax]).range([0, basalHeight]),
             zero: pixelToGlucoseDomain(0),
           };

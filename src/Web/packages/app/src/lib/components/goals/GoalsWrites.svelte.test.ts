@@ -192,12 +192,7 @@ async function openEditor(button = "Add goal", title = "Add a goal") {
   await add.click();
   const sheet = editor(title);
   await expect.element(sheet).toBeVisible();
-  await Promise.all(
-    sheet
-      .element()
-      .getAnimations()
-      .map((animation) => animation.finished)
-  );
+  await overlayFocused();
   return sheet;
 }
 

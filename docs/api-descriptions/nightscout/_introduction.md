@@ -8,7 +8,7 @@ For a new app, use the Nocturne API, version 4. Select it at the top of the side
 | --- | --- |
 | V1 | The app is an existing uploader or follower. Most of them use v1. |
 | V2 | The app needs the authorization, properties or ddata operations. |
-| V3 | The app wants the same operations on each collection, and conditional requests. |
+| V3 | The app wants the same operations on each collection, or only the changes since its last read. |
 
 ## Base URL
 

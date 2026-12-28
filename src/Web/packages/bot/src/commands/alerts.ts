@@ -4,6 +4,7 @@ import { createLogger } from "../lib/logger.js";
 import { settled } from "../lib/settled.js";
 import { getApi } from "../lib/request-context.js";
 import { requireLink, requireLinkForAction } from "../lib/require-link.js";
+import { audienceDisplay } from "../lib/link-display.js";
 import { decodeActionValue } from "../lib/action-value.js";
 import type { AcknowledgementResult } from "../types.js";
 
@@ -110,14 +111,28 @@ export function registerAlertCommands(bot: Chat) {
     settled("/alerts", async (event) => {
       await requireLink(event, async (link) => {
         try {
-          const excursions = (await getApi().alerts.getActiveAlerts()) ?? [];
+          const result = await getApi().alerts.getActiveAsLinkedMember(link.id, {
+            platform: event.adapter.name,
+            platformUserId: event.user.userId,
+          });
 
+          if (!result.permitted) {
+            await event.channel.postEphemeral(
+              event.user,
+              `You do not have permission to see the alerts of ${link.displayName}.`,
+              { fallbackToDM: true }
+            );
+            return;
+          }
+
+          const excursions = result.data;
           if (!excursions.length) {
             await event.channel.post(`No active alerts for ${link.displayName}.`);
             return;
           }
 
-          await event.channel.post(ActiveAlertsCard({ excursions }));
+          const clock = await audienceDisplay(link, event);
+          await event.channel.post(ActiveAlertsCard({ excursions, clock }));
         } catch (err) {
           logger.error("Error handling /alerts command:", err);
           await event.channel.post(failed("fetch alerts"));

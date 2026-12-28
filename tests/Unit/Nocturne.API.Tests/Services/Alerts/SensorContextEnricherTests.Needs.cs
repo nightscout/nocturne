@@ -300,7 +300,7 @@ public partial class SensorContextEnricherTests
         var halfHourAgo = Now.AddMinutes(-30);
 
         _iobCalculator.Setup(s => s.CalculateTotalAsync(It.IsAny<List<Bolus>>(), It.IsAny<List<TempBasal>?>(), It.IsAny<PumpSuspensions>(), It.IsAny<long>(), It.IsAny<long?>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new IobResult { Iob = 3 });
+            .ReturnsAsync(new IobResult { Iob = 3, ReportedByDevice = true });
         _cobCalculator.Setup(s => s.CalculateTotalAsync(It.IsAny<List<CarbIntake>>(), It.IsAny<List<Bolus>?>(), It.IsAny<List<TempBasal>?>(), It.IsAny<PumpSuspensions>(), It.IsAny<long>(), It.IsAny<bool>(), It.IsAny<Action<IReadOnlyList<MissingTherapySetting>>?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new CobResult { Cob = 20 });
         _treatmentService.Setup(s => s.GetTreatmentsByRangeAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>()))
@@ -310,9 +310,10 @@ public partial class SensorContextEnricherTests
             _tempBasalRepository,
             new TempBasal { StartTimestamp = halfHourAgo, EndTimestamp = Now.AddMinutes(30), Rate = 2, ScheduledRate = 1 });
 
-        _predictionService.Setup(p => p.GetPredictionsAsync(It.IsAny<string?>(), It.IsAny<DateTimeOffset?>(), It.IsAny<CancellationToken>()))
+        _predictionService.Setup(p => p.GetPredictionsAsync(It.IsAny<string?>(), It.IsAny<DateTimeOffset?>(), It.IsAny<Nocturne.Core.Models.V4.SensorGlucose?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new GlucosePredictionResponse
             {
+                Timestamp = _timeProvider.GetUtcNow(),
                 IntervalMinutes = 5,
                 Predictions = new PredictionCurves { Default = [50, 50, 50], IobOnly = [50, 50, 50], Cob = [50, 50, 50] },
             });
@@ -327,9 +328,9 @@ public partial class SensorContextEnricherTests
         _therapySettingsResolver.Setup(s => s.GetTimezoneAsync(It.IsAny<string?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync("Pacific/Auckland");
 
-        _apsSnapshotRepository.Setup(r => r.GetLatestTimestampAsOfAsync(null, It.IsAny<CancellationToken>())).ReturnsAsync(halfHourAgo);
-        _apsSnapshotRepository.Setup(r => r.GetLatestEnactedTimestampAsync(null, It.IsAny<CancellationToken>())).ReturnsAsync(halfHourAgo);
-        _apsSnapshotRepository.Setup(r => r.GetLatestSensitivityRatioAsync(null, It.IsAny<CancellationToken>())).ReturnsAsync(1.2m);
+        _apsSnapshotRepository.Setup(r => r.GetLatestTimestampAsOfAsync(It.IsAny<DateTime?>(), It.IsAny<CancellationToken>())).ReturnsAsync(halfHourAgo);
+        _apsSnapshotRepository.Setup(r => r.GetLatestEnactedTimestampAsync(It.IsAny<DateTime?>(), It.IsAny<CancellationToken>())).ReturnsAsync(halfHourAgo);
+        _apsSnapshotRepository.Setup(r => r.GetLatestSensitivityRatioAsync(It.IsAny<DateTime?>(), It.IsAny<CancellationToken>())).ReturnsAsync(1.2m);
         var determination = Snapshot(AidAlgorithm.AndroidAps);
         determination.EventualBg = 50;
         determination.SuggestedJson = """{"timestamp":"2026-03-22T11:58:00Z","eventualBG":50,"carbsReq":20}""";
@@ -338,10 +339,10 @@ public partial class SensorContextEnricherTests
         PumpIsFresh();
         _reservoirEstimator.Setup(e => e.GetEstimateAsync(null, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new ReservoirEstimate(10m, IsLowerBound: false, IsEstimated: false, IsUpperBound: false, Floor: null));
-        _uploaderSnapshotRepository.Setup(r => r.GetLatestAsync(null, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new UploaderSnapshot { Timestamp = Now.AddMinutes(-2), Battery = 15 });
+        _uploaderSnapshotRepository.Setup(r => r.GetWeakestBatteryAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(15);
         _uploaderSnapshotRepository
-            .Setup(r => r.GetLatestOfTypeAsync(TransmitterStatus.UploaderType, null, It.IsAny<CancellationToken>()))
+            .Setup(r => r.GetLatestOfTypeAsync(TransmitterStatus.UploaderType, It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new UploaderSnapshot
             {
                 Timestamp = Now.AddDays(-1),

@@ -144,6 +144,22 @@ public class MembershipReasonsPostgresTests(MembershipReasonsPostgresTests.Datab
     }
 
     [Fact]
+    public async Task OfTwoDeletionsAtOnce_TheOneThatWouldLeaveAMemberWithNothingIsRefused()
+    {
+        var s = await SeedTenantAsync("two-deletions");
+        var subject = await NewSubjectAsync(s, "two-roles");
+        (await s.Members.AddMemberAsync(
+            new NewTenantMember(s.Tenant, subject, [s.ViewerRole, s.CaretakerRole]) { How = MembershipJoinHow.Direct, By = null }, Ct)).Should().BeTrue();
+
+        var outcomes = await Task.WhenAll(
+            s.Members.DeleteRoleAsync(s.Tenant, s.ViewerRole, caller: null, Now, Ct),
+            s.Members.DeleteRoleAsync(s.Tenant, s.CaretakerRole, caller: null, Now, Ct));
+
+        outcomes.Should().BeEquivalentTo([RoleChangeOutcome.Changed, RoleChangeOutcome.LeavesMembersWithNone]);
+        (await s.Members.GetMemberAsync(s.Tenant, await MemberIdAsync(s, subject), Ct))!.EffectivePermissions().Should().NotBeEmpty();
+    }
+
+    [Fact]
     public async Task DeletingASubjectEvenAsLastOwner_RemovesTheirReasons()
     {
         var a = await SeedTenantAsync("subject-a");

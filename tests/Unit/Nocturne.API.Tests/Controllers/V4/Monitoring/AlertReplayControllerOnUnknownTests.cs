@@ -4,7 +4,9 @@ using Microsoft.AspNetCore.Mvc;
 using Moq;
 using Nocturne.API.Controllers.V4.Monitoring;
 using Nocturne.Core.Contracts.Alerts;
+using Nocturne.API.Extensions;
 using Nocturne.Core.Models.Alerts;
+using Nocturne.Core.Models.Authorization;
 using Xunit;
 
 namespace Nocturne.API.Tests.Controllers.V4.Monitoring;
@@ -24,6 +26,7 @@ public class AlertReplayControllerOnUnknownTests
         {
             ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() },
         };
+        controller.HttpContext.SetGrantedScopes(Scope.Normalize([Scope.AlertsRead, Scope.GlucoseRead]));
         return (controller, service);
     }
 
@@ -67,7 +70,7 @@ public class AlertReplayControllerOnUnknownTests
         var (controller, service) = Create();
         service.Setup(s => s.ReplayDryRunAsync(
                 It.IsAny<DateOnly?>(), It.IsAny<string?>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(),
-                It.IsAny<ReplayRuleOverride>(), It.IsAny<CancellationToken>()))
+                It.IsAny<ReplayRuleOverride>(), It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new AlertReplayResult(DateTime.UnixEpoch, DateTime.UnixEpoch, []));
 
         await controller.ReplayDryRun(
@@ -76,7 +79,7 @@ public class AlertReplayControllerOnUnknownTests
         service.Verify(s => s.ReplayDryRunAsync(
             null, null, null, null,
             It.Is<ReplayRuleOverride>(o => o.GlucoseFreshnessMinutes == 30),
-            It.IsAny<CancellationToken>()));
+            It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()));
     }
 
     [Fact]
@@ -85,7 +88,7 @@ public class AlertReplayControllerOnUnknownTests
         var (controller, service) = Create();
         service.Setup(s => s.ReplayDryRunAsync(
                 It.IsAny<DateOnly?>(), It.IsAny<string?>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(),
-                It.IsAny<ReplayRuleOverride>(), It.IsAny<CancellationToken>()))
+                It.IsAny<ReplayRuleOverride>(), It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new AlertReplayResult(DateTime.UnixEpoch, DateTime.UnixEpoch, []));
 
         await controller.ReplayDryRun(
@@ -94,6 +97,30 @@ public class AlertReplayControllerOnUnknownTests
         service.Verify(s => s.ReplayDryRunAsync(
             null, null, null, null,
             It.Is<ReplayRuleOverride>(o => o.OnUnknown == AlertRuleOnUnknown.NotMet),
-            It.IsAny<CancellationToken>()));
+            It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()));
+    }
+
+    [Fact]
+    public async Task Both_replays_pass_the_excluded_rules_and_none_when_the_request_names_none()
+    {
+        var (controller, service) = Create();
+        var answer = new AlertReplayResult(DateTime.UnixEpoch, DateTime.UnixEpoch, []);
+        var passed = new List<IReadOnlyCollection<Guid>>();
+        service.Setup(s => s.ReplayAsync(null, null, null, null, Capture.In(passed), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(answer);
+        service.Setup(s => s.ReplayDryRunAsync(
+                null, null, null, null, It.IsAny<ReplayRuleOverride>(), Capture.In(passed), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(answer);
+        Guid[] excluded = [Guid.NewGuid(), Guid.NewGuid()];
+
+        await controller.Replay(new AlertReplayRequest(null, null, ExcludedRuleIds: excluded), CancellationToken.None);
+        await controller.ReplayDryRun(
+            new AlertReplayDryRunRequest(null, null, Rule(null), ExcludedRuleIds: excluded), CancellationToken.None);
+        await controller.Replay(new AlertReplayRequest(null, null), CancellationToken.None);
+        await controller.ReplayDryRun(new AlertReplayDryRunRequest(null, null, Rule(null)), CancellationToken.None);
+
+        passed.Should().HaveCount(4);
+        passed.Take(2).Should().AllSatisfy(ids => ids.Should().Equal(excluded));
+        passed.Skip(2).Should().AllSatisfy(ids => ids.Should().BeEmpty());
     }
 }

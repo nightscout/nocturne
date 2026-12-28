@@ -29,6 +29,11 @@ vi.mock("#lib/api/generated/statistics.generated.remote.js", () => ({
   },
 }));
 
+const setupsAsked = vi.hoisted(() => vi.fn());
+vi.mock("#lib/api/generated/aidConfigurations.generated.remote.js", () => ({
+  compareAidConfigurations: setupsAsked,
+}));
+
 const urlParams = vi.hoisted(() => ({
   preset: "custom",
   aFrom: "2026-09-01",
@@ -196,6 +201,29 @@ describe("the comparison page", () => {
     ]);
   });
 
+  it("compares the AAPS setups of the same periods, over the patient's days", async () => {
+    const side = { from: 0, to: 1, recorded: true, configurations: [], unknown: [] };
+    setupsAsked.mockImplementation(() =>
+      remoteQuery(() => ({ a: side, b: side, differences: [] }))
+    );
+    pageState.data = {
+      user: USER,
+      effectivePermissions: [...READER, "therapy.read"],
+      reportTimeZone: "Pacific/Kiritimati",
+    };
+    await render(ComparisonReport, { today: "2026-09-28" });
+
+    await expect.element(page.getByText("AAPS setup")).toBeVisible();
+    await expect.element(page.getByRole("heading", { name: "Before" })).toBeVisible();
+    await expect.element(page.getByRole("heading", { name: "After" })).toBeVisible();
+    expect(setupsAsked).toHaveBeenLastCalledWith({
+      aFrom: "2026-08-31T10:00:00.000Z",
+      aTo: "2026-09-14T10:00:00.000Z",
+      bFrom: "2026-09-14T10:00:00.000Z",
+      bTo: "2026-09-28T10:00:00.000Z",
+    });
+  });
+
   it("runs the comparison template over the periods it shows, with their names, in the viewer's unit", async () => {
     glucoseUnits.current = "mmol";
     await render(ComparisonReport, { today: "2026-09-28" });
@@ -313,6 +341,10 @@ describe("the comparison page", () => {
       data: { user: USER, effectivePermissions: ["glucose.read"] },
     },
     { reader: "on a share or guest link", data: { user: null, effectivePermissions: READER } },
+    {
+      reader: "limited to 24 hours",
+      data: { user: USER, effectivePermissions: READER, limitTo24Hours: true },
+    },
   ])("offers no builder to a reader $reader", async ({ data }) => {
     pageState.data = data;
     await render(ReportMenuHarness, {
@@ -321,7 +353,7 @@ describe("the comparison page", () => {
     });
     await cells("In range");
     await page.getByRole("button", { name: "Report actions" }).click();
-    await expect.element(page.getByRole("menuitem", { name: "Print" })).toBeVisible();
+    await expect.element(page.getByRole("menuitem", { name: "Print or save PDF" })).toBeVisible();
     expect(page.getByRole("menuitem", { name: "Open as custom report" }).query()).toBeNull();
   });
 });

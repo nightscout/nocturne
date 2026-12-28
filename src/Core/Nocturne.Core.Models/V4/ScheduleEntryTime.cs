@@ -5,6 +5,13 @@ namespace Nocturne.Core.Models.V4;
 /// <summary>When in the day a <see cref="ScheduleEntry"/> or <see cref="TargetRangeEntry"/> starts.</summary>
 public static class ScheduleEntryTime
 {
+    /// <summary>
+    /// The most entries one schedule holds: one for every five minutes of the day. Pumps and apps hold at most
+    /// 48, one for each half hour. A report cuts every day of its range at every entry, so a schedule's length
+    /// multiplies the size of a year.
+    /// </summary>
+    public const int MaxEntries = 288;
+
     private const int SecondsPerDay = 86_400;
 
     private static readonly string[] Formats = ["H:mm", "H:mm:ss"];

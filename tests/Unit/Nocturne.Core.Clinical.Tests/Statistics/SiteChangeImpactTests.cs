@@ -1,5 +1,6 @@
 using FluentAssertions;
 using Nocturne.Core.Clinical.Statistics;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Xunit;
 
@@ -15,7 +16,8 @@ public class SiteChangeImpactTests
         var change = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
         var readings = Enumerable.Range(0, 100).Select(i => new SensorGlucose
         {
-            Timestamp = change.AddDays(30).AddMinutes(i), Mgdl = 200,
+            Timestamp = change.AddDays(30).AddMinutes(i),
+            Mgdl = 200,
         }).ToList();
         foreach (var (timestamp, glucose) in new[]
         {
@@ -94,5 +96,47 @@ public class SiteChangeImpactTests
         result.Thresholds.TargetBottom.Should().Be(70);
         result.Thresholds.TargetTop.Should().Be(180);
         result.Thresholds.VeryHigh.Should().Be(250);
+    }
+
+    [Fact]
+    public void AMedianAndAnAverage_SayWhenTheyRestOnReadingsPastTheSensorsRange()
+    {
+        var change = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        SensorGlucose At(int minute, double mgdl, SensorRangeSide? side = null) =>
+            new() { Timestamp = change.AddMinutes(minute), Mgdl = mgdl, OutsideSensorRange = side };
+        var readings = Enumerable.Range(0, 100).Select(i => At(30 * 24 * 60 + i, 200)).ToList();
+        readings.AddRange([At(-50, 100), At(-45, 110), At(-40, 120)]);
+        readings.AddRange([At(5, 100), At(10, 401, SensorRangeSide.Above), At(15, 401, SensorRangeSide.Above), At(40, 39, SensorRangeSide.Below)]);
+        var events = new[]
+        {
+            new DeviceEvent { Timestamp = change, EventType = DeviceEventType.SiteChange },
+            new DeviceEvent { Timestamp = change.AddDays(10), EventType = DeviceEventType.SiteChange },
+        };
+
+        var result = new StatisticsService(TimeProvider.System).CalculateSiteChangeImpact(readings, events, 1, 1, 30);
+
+        result.DataPoints.Select(p => (p.MinutesFromChange, p.OutsideSensorRange?.P10, p.OutsideSensorRange?.P50)).Should().Equal(
+            (-60, null, null), (0, null, SensorRangeSide.Above), (30, SensorRangeSide.Below, SensorRangeSide.Below));
+        result.Summary.BeforeOutsideSensorRange.Should().BeNull();
+        result.Summary.AfterOutsideSensorRange.Should().Be(new Nocturne.Core.Models.SensorRangeShare(25, 50));
+    }
+
+    private static SiteChangeImpactAnalysis ManyWindows(int readingCount, int changeCount)
+    {
+        var start = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        var readings = Enumerable.Repeat(new SensorGlucose { Timestamp = start.AddHours(100), Mgdl = 120 }, readingCount);
+        var events = Enumerable.Range(0, changeCount)
+            .Select(i => new DeviceEvent { Timestamp = start.AddHours(3 * i), EventType = DeviceEventType.SiteChange });
+        return new StatisticsService(TimeProvider.System).CalculateSiteChangeImpact(readings, events, 168, 168, 30);
+    }
+
+    [Fact]
+    public void TheWindowsOfAllChanges_HoldTheirMostReadings_AndNoMore()
+    {
+        const int changes = 50;
+        const int readings = StatisticsService.MaxSiteChangeReadings / changes;
+
+        ManyWindows(readings, changes).DataPoints.Sum(p => p.Count).Should().Be(StatisticsService.MaxSiteChangeReadings);
+        FluentActions.Invoking(() => ManyWindows(readings + 1, changes)).Should().Throw<InputRefusedException>();
     }
 }

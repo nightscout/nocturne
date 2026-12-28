@@ -184,7 +184,7 @@ public class RelaySignIn(
             document = null;
         }
         if (document is not null)
-            await providers.CacheDiscoveryDocumentAsync(row.Id, JsonSerializer.Serialize(document), now.UtcDateTime, ct);
+            await providers.CacheDiscoveryDocumentAsync(row.Id, row.IssuerUrl, JsonSerializer.Serialize(document), now.UtcDateTime, ct);
         _nextDiscoveryAt = now + (document is null ? DiscoveryRetry : DiscoveryRefresh);
     }
 

@@ -103,11 +103,15 @@ public static class PeriodComparisonCalculator
             if (metric.Key == PeriodComparisonMetric.PersonalRangePercent && valueA is null && valueB is null)
                 continue;
 
-            comparison.Metrics.Add(Compare(metric, valueA, valueB, units));
+            comparison.Metrics.Add(Compare(metric, valueA, valueB, SideOf(metric, a), SideOf(metric, b), units));
         }
 
         return comparison;
     }
+
+    /// <summary>The mean has none: stand-ins make it an estimate, which <see cref="ComparedPeriod.OutsideSensorRange"/> says.</summary>
+    private static SensorRangeSide? SideOf(Metric metric, PeriodFigures period) =>
+        metric.Key == PeriodComparisonMetric.Median ? period.Analysis.Analysis.BasicStats.Percentiles.OutsideSensorRange?.P50 : null;
 
     private static bool HasReadings(PeriodFigures period) => period.Analysis.Analysis.BasicStats.Count > 0;
 
@@ -128,6 +132,7 @@ public static class PeriodComparisonCalculator
     {
         HasData = hasData,
         TimeInRange = hasData ? period.Analysis.Analysis.TimeInRange.Percentages : null,
+        OutsideSensorRange = hasData ? period.Analysis.Analysis.TimeInRange.OutsideSensorRange : null,
         BasalScheduleMissingHours = period.Insulin.BasalScheduleMissingHours,
         BasalScheduleWithheldHours = period.Insulin.BasalScheduleWithheldHours,
     };
@@ -135,7 +140,7 @@ public static class PeriodComparisonCalculator
     private static double? WhenInsulin(PeriodFigures period, Func<InsulinDeliveryStatistics, double?> pick) =>
         period.Insulin.InsulinEventCount > 0 ? pick(period.Insulin) : null;
 
-    private static MetricComparison Compare(Metric metric, double? valueA, double? valueB, GlucoseUnit units)
+    private static MetricComparison Compare(Metric metric, double? valueA, double? valueB, SensorRangeSide? sideA, SensorRangeSide? sideB, GlucoseUnit units)
     {
         var precision = PrecisionOf(metric, units);
 
@@ -144,11 +149,13 @@ public static class PeriodComparisonCalculator
             Metric = metric.Key,
             ValueA = valueA is { } a ? Shown(metric, a, units) : null,
             ValueB = valueB is { } b ? Shown(metric, b, units) : null,
+            ValueAOutsideSensorRange = sideA,
+            ValueBOutsideSensorRange = sideB,
             ValueDecimals = precision.Value,
             DeltaDecimals = precision.Delta,
         };
 
-        if (valueA is not { } from || valueB is not { } to)
+        if (valueA is not { } from || valueB is not { } to || sideA is not null || sideB is not null)
             return comparison;
 
         comparison.Delta = Round(Display(metric, to - from, units), precision.Delta);

@@ -108,7 +108,7 @@ public class OAuthDeviceCodeService : IOAuthDeviceCodeService
         var scopesList = scopes.ToList();
         var normalizedUserCode = NormalizeUserCode(userCode);
 
-        await _tokens.StoreDeviceCodeAsync(
+        var id = await _tokens.StoreDeviceCodeAsync(
             new NewDeviceCode(
                 clientId,
                 deviceCodeHash,
@@ -119,9 +119,9 @@ public class OAuthDeviceCodeService : IOAuthDeviceCodeService
             ct);
 
         _logger.LogInformation(
-            "Created device code for client {ClientId} with user code {UserCode}",
-            clientId,
-            userCode
+            "Created device code {DeviceCodeId} for client {ClientId}",
+            id,
+            clientId
         );
 
         return new DeviceCodeResult
@@ -141,17 +141,11 @@ public class OAuthDeviceCodeService : IOAuthDeviceCodeService
     {
         var normalized = NormalizeUserCode(userCode);
 
-        _logger.LogInformation(
-            "Looking up device code: input={Input}, normalized={Normalized}",
-            userCode,
-            normalized
-        );
-
         var entity = await _tokens.FindDeviceCodeByUserCodeAsync(normalized, ct);
 
         if (entity == null)
         {
-            _logger.LogWarning("Device code not found for user code {UserCode}", normalized);
+            _logger.LogWarning("No device code has the user code that was entered");
             return null;
         }
 
@@ -195,24 +189,21 @@ public class OAuthDeviceCodeService : IOAuthDeviceCodeService
 
         if (entity == null)
         {
-            _logger.LogWarning(
-                "Attempted to approve non-existent device code {UserCode}",
-                normalized
-            );
+            _logger.LogWarning("Attempted to approve a device code that does not exist");
             return false;
         }
 
         if (IsExpired(entity))
         {
-            _logger.LogWarning("Attempted to approve expired device code {UserCode}", normalized);
+            _logger.LogWarning("Attempted to approve expired device code {DeviceCodeId}", entity.Id);
             return false;
         }
 
         if (entity.IsApproved)
         {
             _logger.LogWarning(
-                "Attempted to approve already-approved device code {UserCode}",
-                normalized
+                "Attempted to approve already-approved device code {DeviceCodeId}",
+                entity.Id
             );
             return false;
         }
@@ -220,8 +211,8 @@ public class OAuthDeviceCodeService : IOAuthDeviceCodeService
         if (entity.IsDenied)
         {
             _logger.LogWarning(
-                "Attempted to approve already-denied device code {UserCode}",
-                normalized
+                "Attempted to approve already-denied device code {DeviceCodeId}",
+                entity.Id
             );
             return false;
         }
@@ -231,8 +222,8 @@ public class OAuthDeviceCodeService : IOAuthDeviceCodeService
         if (client == null)
         {
             _logger.LogWarning(
-                "Cannot approve device code {UserCode}: client {ClientId} no longer registered",
-                normalized, entity.ClientId);
+                "Cannot approve device code {DeviceCodeId}: client {ClientId} no longer registered",
+                entity.Id, entity.ClientId);
             return false;
         }
 
@@ -240,8 +231,8 @@ public class OAuthDeviceCodeService : IOAuthDeviceCodeService
         if (scopes.Count == 0)
         {
             _logger.LogWarning(
-                "Cannot approve device code {UserCode}: the approver holds none of the requested scopes",
-                normalized);
+                "Cannot approve device code {DeviceCodeId}: the approver holds none of the requested scopes",
+                entity.Id);
             return false;
         }
 
@@ -274,8 +265,8 @@ public class OAuthDeviceCodeService : IOAuthDeviceCodeService
         catch (RefusedCommitException<ApprovalRefusal> refused)
         {
             _logger.LogWarning(
-                "Cannot approve device code {UserCode}: {Refusal}",
-                normalized,
+                "Cannot approve device code {DeviceCodeId}: {Refusal}",
+                entity.Id,
                 refused.Refusal == ApprovalRefusal.NotAMember
                     ? "the approver holds no membership of the tenant"
                     : "it is no longer pending");
@@ -286,8 +277,8 @@ public class OAuthDeviceCodeService : IOAuthDeviceCodeService
         var grant = consent.Grant;
 
         _logger.LogInformation(
-            "Device code {UserCode} approved by subject {SubjectId} for client {ClientId}, created grant {GrantId} of type {GrantType}",
-            normalized,
+            "Device code {DeviceCodeId} approved by subject {SubjectId} for client {ClientId}, created grant {GrantId} of type {GrantType}",
+            entity.Id,
             subjectId,
             entity.ClientId,
             grant.Id,
@@ -306,21 +297,21 @@ public class OAuthDeviceCodeService : IOAuthDeviceCodeService
 
         if (entity == null)
         {
-            _logger.LogWarning("Attempted to deny non-existent device code {UserCode}", normalized);
+            _logger.LogWarning("Attempted to deny a device code that does not exist");
             return false;
         }
 
         if (IsExpired(entity))
         {
-            _logger.LogWarning("Attempted to deny expired device code {UserCode}", normalized);
+            _logger.LogWarning("Attempted to deny expired device code {DeviceCodeId}", entity.Id);
             return false;
         }
 
         if (entity.IsApproved)
         {
             _logger.LogWarning(
-                "Attempted to deny already-approved device code {UserCode}",
-                normalized
+                "Attempted to deny already-approved device code {DeviceCodeId}",
+                entity.Id
             );
             return false;
         }
@@ -328,8 +319,8 @@ public class OAuthDeviceCodeService : IOAuthDeviceCodeService
         if (entity.IsDenied)
         {
             _logger.LogWarning(
-                "Attempted to deny already-denied device code {UserCode}",
-                normalized
+                "Attempted to deny already-denied device code {DeviceCodeId}",
+                entity.Id
             );
             return false;
         }
@@ -337,14 +328,14 @@ public class OAuthDeviceCodeService : IOAuthDeviceCodeService
         if (!await _tokens.DenyDeviceCodeAsync(entity.Id, _time.GetUtcNow().UtcDateTime, ct))
         {
             _logger.LogWarning(
-                "Cannot deny device code {UserCode}: it is no longer pending",
-                normalized);
+                "Cannot deny device code {DeviceCodeId}: it is no longer pending",
+                entity.Id);
             return false;
         }
 
         _logger.LogInformation(
-            "Device code {UserCode} denied for client {ClientId}",
-            normalized,
+            "Device code {DeviceCodeId} denied for client {ClientId}",
+            entity.Id,
             entity.ClientId
         );
 

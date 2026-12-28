@@ -3,6 +3,7 @@ using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Primitives;
+using Nocturne.Infrastructure.Cache.Abstractions;
 using Nocturne.Infrastructure.Cache.Configuration;
 using Nocturne.Infrastructure.Cache.Services;
 using Xunit;
@@ -32,6 +33,18 @@ public class MemoryCacheServicePatternRemovalTests
         await _cache.RemoveByPatternAsync("tenant-a:*", ct);
 
         (await _cache.GetAsync<string>("tenant-a:full:live:entries:current", ct)).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_pattern_of_many_wildcards_is_matched_at_once()
+    {
+        var pattern = CacheKeyPattern.ToRegex(string.Concat(Enumerable.Repeat("*a", 25)) + "b");
+
+        var matched = await Task.Run(() => pattern.IsMatch(new string('a', 300)))
+            .WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+
+        matched.Should().BeFalse();
+        CacheKeyPattern.ToRegex("tenant-a:*:x?").IsMatch("TENANT-A:one:two:x1").Should().BeTrue();
     }
 
     [Fact]

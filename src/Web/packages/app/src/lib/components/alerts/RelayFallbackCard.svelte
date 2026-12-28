@@ -1,5 +1,10 @@
 <script lang="ts">
-  import { ChannelType, type RelayFallbackChannelDto } from "@nocturne/api-client";
+  import {
+    ChannelType,
+    ChannelUnavailableReason,
+    type ChannelStatusEntry,
+    type RelayFallbackChannelDto,
+  } from "@nocturne/api-client";
   import Plus from "@lucide/svelte/icons/plus";
   import X from "@lucide/svelte/icons/x";
   import { toast } from "svelte-sonner";
@@ -14,8 +19,14 @@
   } from "#lib/api/generated/tenantAlertSettings.generated.remote.js";
   import { getInAppRecipients } from "#lib/api/generated/alertRules.generated.remote.js";
   import { describeSubmitError } from "#lib/forms/submit-error.js";
-  import { findChannelMeta, isChannelKind } from "./channelMeta";
-  import { channelDestinationLabel, channelLabel, destinationError } from "./channelText.svelte";
+  import { liveChannelStatuses } from "./channelStatuses.svelte";
+  import { findChannelMeta, isChannelKind, type ChannelKind } from "./channelMeta";
+  import {
+    channelDestinationLabel,
+    channelLabel,
+    channelUnavailableText,
+    destinationError,
+  } from "./channelText.svelte";
 
   interface Props {
     /** Whether the caller may change the fallback channels. */
@@ -35,8 +46,20 @@
   const recipientsQuery = $derived(canEdit ? getInAppRecipients() : null);
   const recipients = $derived(recipientsQuery?.current ?? []);
 
+  const statusQuery = liveChannelStatuses();
+
+  function statusOf(type: ChannelKind): ChannelStatusEntry | undefined {
+    return statusQuery.current?.channels?.find((c) => c.channelType === type);
+  }
+
+  function unavailableText(type: ChannelKind): string | null {
+    return channelUnavailableText(type, statusOf(type));
+  }
+
   let draft = $state<RelayFallbackChannelDto[] | null>(null);
   let saving = $state(false);
+  // The read can fail after an earlier answer, which then stays on the card.
+  const loaded = $derived(fallbackQuery.current !== undefined);
   const channels = $derived(draft ?? fallbackQuery.current?.channels ?? []);
 
   function memberName(subjectId: string | undefined): string {
@@ -63,9 +86,11 @@
   async function save(): Promise<void> {
     if (!draft) return;
     saving = true;
+    const sent = $state.snapshot(draft);
     try {
-      await updateRelayFallback({ channels: draft });
-      draft = null;
+      await updateRelayFallback({ channels: sent });
+      // What was changed since the save began is not saved yet.
+      if (JSON.stringify(draft) === JSON.stringify(sent)) draft = null;
       toast.success("Fallback channels saved");
     } catch (err) {
       toast.error(describeSubmitError(err, "Could not save the fallback channels. Try again."));
@@ -77,14 +102,23 @@
 
 <Card data-testid="relay-fallback-card">
   <CardHeader>
-    <CardTitle>When Nocturne Relay does not send alerts</CardTitle>
+    <CardTitle>When a chat channel does not send alerts</CardTitle>
   </CardHeader>
   <CardContent class="space-y-3">
     <p class="text-sm text-muted-foreground">
-      If a channel that uses Nocturne Relay cannot send an alert, the alert goes to these channels.
-      The owners of this site also get it in the app.
+      If a chat channel or email cannot send an alert, the alert goes to these channels at once. The
+      owners of this site also get it in the app. If Nocturne Relay stops, these channels get a
+      message about it.
     </p>
-    {#if channels.length === 0}
+    {#if !loaded}
+      {#if fallbackQuery.error}
+        <p class="text-sm text-destructive" role="alert">
+          Could not load the fallback channels. Reload the page to try again.
+        </p>
+      {:else}
+        <p class="text-sm text-muted-foreground" role="status">Loading fallback channels…</p>
+      {/if}
+    {:else if channels.length === 0}
       <p class="text-sm" data-testid="relay-fallback-default">
         No fallback channel is set. The owners of this site get the alert in the app.
       </p>
@@ -99,9 +133,15 @@
           <div class="text-sm font-medium">
             {isChannelKind(type) ? channelLabel(type) : "Channel"}
           </div>
+          {#if isChannelKind(type) && unavailableText(type)}
+            <p class="text-xs text-status-warning" data-testid="relay-fallback-unavailable">
+              {unavailableText(type)}
+            </p>
+          {/if}
           {#if type && throughWebApp.has(type)}
             <p class="text-xs text-muted-foreground" data-testid="relay-fallback-web-app">
-              This channel uses the web app of this server. It can stop when Nocturne Relay stops.
+              This channel uses the web app of this server. It can fail together with your other
+              chat channels.
             </p>
           {/if}
           {#if canEdit && type === ChannelType.InApp}
@@ -155,13 +195,16 @@
         {/if}
       </div>
     {/each}
-    {#if canEdit}
+    {#if canEdit && loaded}
       <div class="flex flex-wrap items-center gap-2">
         {#if channels.length < MAX_CHANNELS}
           {#each allowed as type (type)}
             <Button type="button" variant="dashed" size="sm" onclick={() => add(type)}>
               <Plus class="mr-1 h-4 w-4" />
               {channelLabel(type)}
+              {#if statusOf(type)?.reason === ChannelUnavailableReason.AdapterNotConfigured}
+                <span class="text-xs text-muted-foreground">(unavailable)</span>
+              {/if}
             </Button>
           {/each}
         {:else}

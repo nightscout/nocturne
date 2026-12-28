@@ -1,3 +1,4 @@
+using System.Data.Common;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.API.Services.Auth;
@@ -43,6 +44,24 @@ public class AccessRequestApprovalUsernamePostgresTests(AccessRequestApprovalUse
         }
     }
 
+    /// <summary>Runs <paramref name="first"/> once, before the first transaction of any context it is on begins.</summary>
+    private sealed class BeforeTheTransaction(Func<Task> first) : DbTransactionInterceptor
+    {
+        private bool _fired;
+
+        public override async ValueTask<InterceptionResult<DbTransaction>> TransactionStartingAsync(
+            DbConnection connection, TransactionStartingEventData eventData, InterceptionResult<DbTransaction> result,
+            CancellationToken cancellationToken = default)
+        {
+            if (!_fired)
+            {
+                _fired = true;
+                await first();
+            }
+            return result;
+        }
+    }
+
     private sealed record Seeded(Guid Tenant, Guid Caretaker, Guid Requestor);
 
     private SuppliedContextFactory Contexts(Guid tenant, params IInterceptor[] interceptors) =>
@@ -60,7 +79,8 @@ public class AccessRequestApprovalUsernamePostgresTests(AccessRequestApprovalUse
         await Members(tenant).SeedRolesAsync(tenant, Ct);
         var caretaker = (await Members(tenant).FindRoleIdBySlugAsync(tenant, RoleSeeds.Caretaker, Ct))!.Value;
         var requestor = await Subjects(tenant).CreateAsync(
-            new NewSubject("Sam", Username: "sam", IsActive: false, ApprovalStatus: nameof(ApprovalStatus.Pending)), Ct);
+            new NewSubject("Sam", Username: "sam", IsActive: false, ApprovalStatus: nameof(ApprovalStatus.Pending),
+                AccessRequestTenantId: tenant), Ct);
         return new Seeded(tenant, caretaker, requestor);
     }
 
@@ -86,7 +106,7 @@ public class AccessRequestApprovalUsernamePostgresTests(AccessRequestApprovalUse
         if (path == "admin")
         {
             var result = await new AccessRequestService(
-                    Subjects(s.Tenant), Members(s.Tenant), Roles(), TimeProvider.System,
+                    Subjects(s.Tenant), Members(s.Tenant), new TenantRepository(Contexts(s.Tenant)), Roles(), TimeProvider.System,
                     NullLogger<AccessRequestService>.Instance, TestDirectMembership.Build(Contexts(s.Tenant, interceptors), TimeProvider.System))
                 .ApproveAsync(s.Requestor, s.Tenant, [s.Caretaker], null, false, null, ["*"], null, caller: null, Ct);
             return result.Outcome == ApproveAccessRequestOutcome.Approved;
@@ -131,6 +151,24 @@ public class AccessRequestApprovalUsernamePostgresTests(AccessRequestApprovalUse
         approved.Should().BeTrue();
         (await UsernamesAsync(s, s.Requestor)).Should().Be(("sam-2", "sam-2"));
         (await UsernamesAsync(s, holder)).Membership.Should().Be("sam");
+    }
+
+    [Fact]
+    public async Task An_approval_that_a_denial_beat_admits_nobody()
+    {
+        var s = await SeedAsync("denied");
+        var request = await Members(s.Tenant).CreateRequestAsync(new NewMembershipRequest(s.Tenant, s.Requestor, null, DateTime.UtcNow), Ct);
+        var denies = new MembershipRequestService(
+            new TenantRepository(Contexts(s.Tenant)), Members(s.Tenant), Subjects(s.Tenant), Contexts(s.Tenant),
+            Roles(), Mock.Of<IInAppNotificationService>(), Mock.Of<IAuthAuditService>(), TimeProvider.System,
+            NullLogger<MembershipRequestService>.Instance, AccountLinkRoutes.Off, TestDirectMembership.Build(Contexts(s.Tenant), TimeProvider.System));
+
+        var approved = await ApproveAsync(s, "admin", new BeforeTheTransaction(async () =>
+            (await denies.DenyRequestAsync(request, s.Tenant, Guid.NewGuid(), Ct)).Success.Should().BeTrue()));
+
+        approved.Should().BeFalse();
+        (await Members(s.Tenant).FindMemberAsync(s.Tenant, s.Requestor, Ct)).Should().BeNull();
+        (await Subjects(s.Tenant).GetAsync(s.Requestor, Ct))!.ApprovalStatus.Should().Be(nameof(ApprovalStatus.Denied));
     }
 
     [Fact]

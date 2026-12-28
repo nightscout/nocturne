@@ -60,7 +60,10 @@ public class RealtimeAdmissionController : ControllerBase
             mayAck ? audit.GrantId() : null,
             classic.Read,
             classic.Write,
-            classic.WriteTreatment));
+            classic.WriteTreatment,
+            authorization?.MayReceiveTrackers ?? false,
+            authorization?.MayReceiveConnectors ?? false,
+            authorization is { OwnSubjectId: not null } ? authorization.NotificationKinds : []));
     }
 }
 
@@ -107,6 +110,11 @@ public class RealtimeAdmissionController : ControllerBase
 /// Whether the caller writes treatments, the <c>write_treatment</c> the ack reports. AAPS's legacy NSClient
 /// uploads only while both this and <paramref name="Write"/> are true.
 /// </param>
+/// <param name="Trackers">Whether the caller may receive the tenant's tracker updates.</param>
+/// <param name="Connectors">Whether the caller may receive the tenant's live connector updates.</param>
+/// <param name="NotificationKinds">
+/// The kinds of <paramref name="SubjectId"/>'s notifications the caller reads (<see cref="NotificationReadScopes"/>).
+/// </param>
 public record RealtimeAdmission(
     Guid TenantId,
     bool TenantRelay,
@@ -117,4 +125,7 @@ public record RealtimeAdmission(
     Guid? GrantId,
     bool Read,
     bool Write,
-    bool WriteTreatment);
+    bool WriteTreatment,
+    bool Trackers,
+    bool Connectors,
+    IReadOnlyList<string> NotificationKinds);
