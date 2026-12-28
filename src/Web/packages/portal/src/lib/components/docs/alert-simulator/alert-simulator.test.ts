@@ -112,6 +112,23 @@ describe("carbs and insulin on board", () => {
     });
     expect(ticksFor(scenario([[0, 100]]))[0].context.last_carb_at).toBeUndefined();
   });
+
+  it("leaves the insulin on board out with no bolus in the last 8 hours, as the app does, and gives 0 g of carbs", () => {
+    const [none] = ticksFor(scenario([[0, 100]]));
+    expect(none.context.iob_units).toBeUndefined();
+    expect(none.context.cob_grams).toBe(0);
+    const bolusAgo = (minutes: number) =>
+      ticksFor({ ...scenario([[0, 100]]), boluses: [{ at: -minutes * MINUTE, units: 4 }] })[0]
+        .context.iob_units;
+    expect(bolusAgo(8 * 60)).toBe(0);
+    expect(bolusAgo(8 * 60 + 1)).toBeUndefined();
+  });
+
+  it("knows the insulin on board through the whole missed-bolus day, and draws no bolus from before it", () => {
+    const day = SCENARIOS["missed-bolus"];
+    expect(ticksFor(day).every((t) => t.context.iob_units !== undefined)).toBe(true);
+    expect(chartData(day).bolusMarkers).toHaveLength(1);
+  });
 });
 
 describe("replay in the shape the app reads", () => {
@@ -134,31 +151,32 @@ describe("replay in the shape the app reads", () => {
     expect(high.autoResolveParams.sustained.child).not.toHaveProperty("schema_version");
   });
 
-  it("names and colours each event by its rule, and leaves out the hysteresis transitions", () => {
+  it("names each event by its rule, gives each alert its own end, and leaves out the hysteresis transitions", () => {
     const trace = SCENARIOS["overnight-low"];
     const result = replayResult(trace, rules, [], {
       order: [],
       events: [
         { at: "2026-01-06T01:00:00Z", rule_id: rules[0].id, kind: "fired" },
         { at: "2026-01-06T01:30:00Z", rule_id: rules[0].id, kind: "hysteresis_started" },
+        { at: "2026-01-06T01:20:00Z", rule_id: rules[1].id, kind: "suppressed_by_dnd" },
+        { at: "2026-01-06T01:25:00Z", rule_id: rules[1].id, kind: "auto_resolved" },
         { at: "2026-01-06T01:30:00.0000001Z", rule_id: rules[0].id, kind: "closed" },
+        { at: "2026-01-06T02:00:00Z", rule_id: rules[0].id, kind: "fired" },
       ],
-      leaf_transitions: [
-        { rule_id: rules[0].id, leaves: [{ leaf_id: 0, points: [{ at_ms: 1, value: true }] }] },
+      node_transitions: [
+        { rule_id: rules[0].id, nodes: [{ node_id: 0, points: [{ at_ms: 1, value: true }] }] },
       ],
-      ticks: [],
     });
-    expect(result.events).toEqual([
-      {
-        at: "2026-01-06T01:00:00Z",
-        ruleId: rules[0].id,
-        ruleName: "Low",
-        severity: "warning",
-        kind: "fired",
-      },
+    expect(result.events?.map((e) => [e.ruleId, e.kind, e.at, e.endedAt])).toEqual([
+      [rules[0].id, "fired", "2026-01-06T01:00:00Z", "2026-01-06T01:30:00.0000001Z"],
+      [rules[1].id, "suppressed_by_dnd", "2026-01-06T01:20:00Z", "2026-01-06T01:25:00Z"],
+      [rules[1].id, "auto_resolved", "2026-01-06T01:25:00Z", undefined],
+      [rules[0].id, "closed", "2026-01-06T01:30:00.0000001Z", undefined],
+      [rules[0].id, "fired", "2026-01-06T02:00:00Z", undefined],
     ]);
-    expect(result.leafTransitionsByRule?.[rules[0].id]).toEqual([
-      { leafId: 0, points: [{ atMs: 1, value: true }] },
+    expect(result.events?.[0]).toMatchObject({ ruleName: "Low", severity: "warning" });
+    expect(result.truthsByRule?.[rules[0].id]).toEqual([
+      { nodeId: 0, points: [{ atMs: 1, value: true }] },
     ]);
     expect(result.windowStart).toBe(new Date(trace.start).toISOString());
   });
@@ -209,8 +227,7 @@ describe("replay in the shape the app reads", () => {
     const { factTimelines } = replayResult(trace, [], ticksFor(trace), {
       order: [],
       events: [],
-      leaf_transitions: [],
-      ticks: [],
+      node_transitions: [],
     });
     expect(factTimelines?.latest_glucose.map((p) => p.value)).toEqual([100, 90, 90, 90, 90]);
     expect(factTimelines?.trend_rate).toHaveLength(5);

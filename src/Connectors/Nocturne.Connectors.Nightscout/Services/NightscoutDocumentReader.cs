@@ -42,7 +42,10 @@ public sealed class NightscoutDocumentReader<T>
                     if (document is Entry entry)
                         TakeEditedReading(entry);
                     if (document is Treatment treatment)
+                    {
                         treatment.UnreadDoses = UnreadDoseFields.Of(documents[i], treatment);
+                        UnreadDoseFields.KeepSent(treatment, documents[i]);
+                    }
                     if (TakeRecordId(document, documents[i]))
                         sent.Add(document);
                     read.Add(document);
@@ -132,7 +135,7 @@ public sealed class NightscoutDocumentReader<T>
     /// </summary>
     private static void TakeEditedReading(Entry entry)
     {
-        if ((entry.Type == "mbg" ? entry.Mbg : entry.Sgv) is > 0 and var shown && entry.Mgdl != 0)
+        if ((string.Equals(entry.Type, "mbg", StringComparison.OrdinalIgnoreCase) ? entry.Mbg : entry.Sgv) is > 0 and var shown && entry.Mgdl != 0)
             entry.Mgdl = shown;
     }
 }

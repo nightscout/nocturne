@@ -95,7 +95,8 @@ public class HeldNoticePostgresTests(HeldNoticePostgresTests.Database database)
     /// notice's instances as the real close does.
     /// </summary>
     private Sent Process(
-        Guid tenant, Guid rule, Mock<IAlertDeliveryService>? delivery = null, AlertRepository? repository = null)
+        Guid tenant, Guid rule, Mock<IAlertDeliveryService>? delivery = null, AlertRepository? repository = null,
+        bool doNotDisturb = false)
     {
         delivery ??= new Mock<IAlertDeliveryService>();
         var rules = new Mock<IAlertRuleRepository>();
@@ -104,7 +105,11 @@ public class HeldNoticePostgresTests(HeldNoticePostgresTests.Database database)
                 ids.ToDictionary(id => id, IReadOnlyList<AlertRuleChannelSnapshot> (_) => []));
         var enricher = new Mock<ISensorContextEnricher>();
         enricher.Setup(e => e.EnrichAsync(It.IsAny<SensorContext>(), It.IsAny<IEnumerable<AlertRuleSnapshot>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new SensorContext { LatestValue = null, LatestTimestamp = null, TrendRate = null, LastReadingAt = null });
+            .ReturnsAsync(new SensorContext
+            {
+                LatestValue = null, LatestTimestamp = null, TrendRate = null, LastReadingAt = null,
+                ActiveDndScopes = doNotDisturb ? new HashSet<DndScope> { DndScope.All } : new HashSet<DndScope>(),
+            });
         var resolution = new Mock<IExcursionResolutionHandler>();
         resolution
             .Setup(h => h.HandleClosedAsync(It.IsAny<ExcursionTransition>(), tenant, It.IsAny<CancellationToken>()))
@@ -252,10 +257,15 @@ public class HeldNoticePostgresTests(HeldNoticePostgresTests.Database database)
             .Should().ContainSingle().Which.Should().Match<StandingHeldNotice>(n => n.InstanceId == recorded.InstanceId && n.Dispatched);
     }
 
-    [Fact]
-    public async Task The_notice_of_a_hold_that_closed_an_open_alert_says_so()
+    [Theory]
+    [InlineData("glucose:stale")]
+    [InlineData("state_spans:absent")]
+    [InlineData("predictions:absent")]
+    public async Task The_notice_of_a_hold_that_closed_an_open_alert_says_so_whatever_named_its_cause(string heldFacts)
     {
-        var (tenant, rule) = await SeedAsync();
+        var (tenant, rule) = await SeedAsync(heldFacts: heldFacts);
+        await ToldAsync(tenant, rule, UnevaluableRuleNotice.OpenStateVersion(new AlertOpenState(StateSpanCategory.Exercise, true)));
+        await ToldTheForecastIsOffAsync(tenant, rule);
         await using (var db = Context(tenant))
         {
             db.AlertExcursions.Add(new AlertExcursionEntity
@@ -433,11 +443,23 @@ public class HeldNoticePostgresTests(HeldNoticePostgresTests.Database database)
             "an active state past the bound is one this engine never leaves while it holds");
     }
 
-    /// <summary>Records a standing notice that the rule's forecast is off for want of its sensitivity.</summary>
-    private async Task ToldTheForecastIsOffAsync(Guid tenant, Guid rule) =>
-        (await Instance(tenant).RecordUnevaluableNoticeAsync(
-            Snapshot(tenant, rule), "forecast:sensitivity", HeldSince, CancellationToken.None))
-            .Should().NotBeNull();
+    /// <summary>Records a standing notice for <paramref name="version"/> of the rule, sent, or silenced and still owed when <paramref name="muted"/>.</summary>
+    private async Task ToldAsync(Guid tenant, Guid rule, string version, bool muted = false)
+    {
+        var repository = Instance(tenant);
+        var notice = await repository.RecordUnevaluableNoticeAsync(
+            Snapshot(tenant, rule), version, HeldSince, CancellationToken.None);
+        if (muted)
+        {
+            await repository.MarkInstanceSuppressedAsync(notice!.InstanceId, "dnd:all", CancellationToken.None);
+            return;
+        }
+        await Delivering(tenant).Object.DispatchAsync(notice!.InstanceId, [], null!, CancellationToken.None);
+        await repository.SettleTransitionAsync(
+            notice.ExcursionId, ExcursionTransitionType.ExcursionOpened, notice.OpenedOwedAt!.Value, CancellationToken.None);
+    }
+
+    private Task ToldTheForecastIsOffAsync(Guid tenant, Guid rule) => ToldAsync(tenant, rule, "forecast:sensitivity");
 
     [Fact]
     public async Task A_hold_only_on_the_forecast_is_not_sent_while_the_rule_is_told_the_forecast_is_off()
@@ -480,5 +502,91 @@ public class HeldNoticePostgresTests(HeldNoticePostgresTests.Database database)
         await Process(tenant, rule).Notice.CheckAsync([Snapshot(tenant, rule)], CancellationToken.None);
 
         (await Instance(tenant).GetStandingHeldNoticesAsync(rule, CancellationToken.None)).Should().ContainSingle();
+    }
+
+    [Theory]
+    [InlineData("state_spans:absent", true, false, false)]
+    [InlineData("state_spans:absent", false, true, true)]
+    [InlineData("state_spans:absent,predictions:absent", true, false, true)]
+    [InlineData("state_spans:absent,predictions:absent", true, true, false)]
+    [InlineData("state_spans:absent,glucose:stale", true, true, true)]
+    public async Task A_hold_is_sent_unless_a_standing_notice_names_the_cause_of_each_fact_it_waits_for(
+        string heldFacts, bool toldOfTheOpenState, bool toldTheForecastIsOff, bool sent)
+    {
+        var (tenant, rule) = await SeedAsync(heldFacts: heldFacts);
+        if (toldTheForecastIsOff)
+            await ToldTheForecastIsOffAsync(tenant, rule);
+        if (toldOfTheOpenState)
+            await ToldAsync(tenant, rule, UnevaluableRuleNotice.OpenStateVersion(new AlertOpenState(StateSpanCategory.Exercise, true)));
+
+        await Process(tenant, rule).Notice.CheckAsync([Snapshot(tenant, rule)], CancellationToken.None);
+
+        (await Instance(tenant).GetStandingHeldNoticesAsync(rule, CancellationToken.None)).Should().HaveCount(sent ? 1 : 0);
+    }
+
+    [Fact]
+    public async Task A_hold_is_sent_while_do_not_disturb_keeps_the_notice_that_names_its_cause()
+    {
+        var (tenant, rule) = await SeedAsync(heldFacts: "state_spans:absent");
+        await ToldAsync(
+            tenant, rule, UnevaluableRuleNotice.OpenStateVersion(new AlertOpenState(StateSpanCategory.Exercise, true)), muted: true);
+
+        await Process(tenant, rule).Notice.CheckAsync([Snapshot(tenant, rule)], CancellationToken.None);
+
+        (await Instance(tenant).GetStandingHeldNoticesAsync(rule, CancellationToken.None)).Should().ContainSingle();
+    }
+
+    [Theory]
+    [InlineData(true, false, AlertPayloadKind.Held)]
+    [InlineData(true, true, AlertPayloadKind.HeldClosed)]
+    [InlineData(false, false, null)]
+    [InlineData(false, true, null)]
+    public async Task A_held_notice_waits_for_do_not_disturb_to_end_and_is_sent_only_if_the_hold_goes_on(
+        bool goesOn, bool closedAnAlert, AlertPayloadKind? sent)
+    {
+        var (tenant, rule) = await SeedAsync();
+        if (closedAnAlert)
+        {
+            await using var db = Context(tenant);
+            db.AlertExcursions.Add(new AlertExcursionEntity
+            {
+                Id = Guid.CreateVersion7(), TenantId = tenant, AlertRuleId = rule,
+                StartedAt = HeldSince.AddMinutes(-5), EndedAt = Bound,
+            });
+            await db.SaveChangesAsync();
+        }
+        var delivery = Delivering(tenant);
+        AlertRuleSnapshot[] rules = [Snapshot(tenant, rule) with { Severity = AlertRuleSeverity.Warning }];
+
+        await Process(tenant, rule, delivery, doNotDisturb: true).Notice.CheckAsync(rules, CancellationToken.None);
+        VerifySent(delivery, Times.Never());
+        if (!goesOn)
+        {
+            await using var db = Context(tenant);
+            await db.AlertTrackerState.ExecuteUpdateAsync(s => s
+                .SetProperty(t => t.HeldSince, (DateTime?)null).SetProperty(t => t.HeldFacts, (string?)null));
+        }
+        await Process(tenant, rule, delivery).Notice.CheckAsync(rules, CancellationToken.None);
+        await Process(tenant, rule, delivery).Notice.CheckAsync(rules, CancellationToken.None);
+
+        delivery.Invocations.Select(i => (AlertPayloadKind?)((AlertPayload)i.Arguments[2]!).Kind)
+            .Should().Equal(sent is null ? [] : new[] { sent });
+    }
+
+    /// <summary>The sweep sends the notice of the cause before it looks at the holds.</summary>
+    [Fact]
+    public async Task A_hold_and_its_cause_that_waited_for_do_not_disturb_send_only_the_cause()
+    {
+        var (tenant, rule) = await SeedAsync(heldFacts: "predictions:absent");
+        var delivery = Delivering(tenant);
+        AlertRuleSnapshot[] rules = [Snapshot(tenant, rule) with { Severity = AlertRuleSeverity.Warning }];
+        await ToldAsync(tenant, rule, "forecast:sensitivity", muted: true);
+        await Process(tenant, rule, delivery, doNotDisturb: true).Notice.CheckAsync(rules, CancellationToken.None);
+        (await Instance(tenant).GetStandingHeldNoticesAsync(rule, CancellationToken.None)).Should().ContainSingle();
+
+        await ToldTheForecastIsOffAsync(tenant, rule);
+        await Process(tenant, rule, delivery).Notice.CheckAsync(rules, CancellationToken.None);
+
+        VerifySent(delivery, Times.Never());
     }
 }

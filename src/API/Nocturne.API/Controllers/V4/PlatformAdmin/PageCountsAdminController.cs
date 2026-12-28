@@ -9,8 +9,7 @@ namespace Nocturne.API.Controllers.V4.PlatformAdmin;
 
 /// <summary>
 /// How many times each page of the web app was opened on each UTC day, summed over every tenant.
-/// Empty unless the operator turned page counts on. Counts reach the store every few minutes, so
-/// today's are a little behind.
+/// Counts reach the store every few minutes, so today's are a little behind.
 /// </summary>
 [ApiController]
 [Tags("PlatformAdmin")]

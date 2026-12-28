@@ -3,8 +3,10 @@ using FluentAssertions;
 using Moq;
 using Nocturne.API.Reports;
 using Nocturne.API.Reports.Datasets;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.LoopAnalysis;
+using Nocturne.Core.Models.V4;
 using Xunit;
 
 namespace Nocturne.API.Tests.Reports;
@@ -188,5 +190,116 @@ public class EventReadSharingTests
             + """{"number":2,"label":"Meal: all others","omitted":{"reason":"sibling","group":1}},"""
             + """{"number":3,"label":"Sleep start: all","omitted":{"reason":"scope","scope":"sleep.read"}},"""
             + """{"number":4,"label":"Low start: all"}]""");
+    }
+
+    /// <summary>One panel over three low starts, two of them past the sensor's range at the start and at the lowest.</summary>
+    private static async Task<ReportPanelResult> LowsPanel(string panel, int events = 3)
+    {
+        var harness = new RecordDatasetTests.Harness();
+        EventResponseEvent Low(int day, double start, double nadir, bool past) => new()
+        {
+            Date = $"2026-10-{day}",
+            Time = "08:00",
+            Anchor = EventAnchorKind.LowStart,
+            Response = EventResponseKind.Fall,
+            Cohorts = [1],
+            Metrics = new EventMetrics
+            {
+                StartGlucose = start,
+                StartOutsideSensorRange = past ? SensorRangeSide.Below : null,
+                Nadir = nadir,
+                NadirOutsideSensorRange = past ? SensorRangeSide.Below : null,
+                Drop = start - nadir,
+                DropIsEstimate = past,
+            },
+        };
+        harness.Loop.Setup(l => l.GetEventResponseAsync(It.IsAny<LoopAnalysisFilter>(), It.IsAny<EventResponseDefinition>(), It.IsAny<TimeZoneInfo>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() => new EventResponseReport
+            {
+                Primary = new EventResponseRange
+                {
+                    Cohorts =
+                    [
+                        new EventCohortResult
+                        {
+                            Cohort = 1,
+                            Events = 3,
+                            Response = EventResponseKind.Fall,
+                            Slots = [new EventResponseSlot { Glucose = StandInAt(new() { P50 = SensorRangeSide.Below }) }],
+                        },
+                    ],
+                    Events = [.. new[] { Low(20, 39, 39, true), Low(21, 40, 39, true), Low(22, 69, 60, false) }.Take(events)],
+                },
+            });
+        var (runner, context, _) = harness.Arrange(Scope.GlucoseRead, Scope.TreatmentsRead);
+        var spec = Validate($$"""{ "version": 1, "range": { "hours": 336 }, "panels": [ {{panel}} ] }""").Spec!;
+        return (await runner.RunAsync(spec, context, CancellationToken.None)).Panels[0];
+    }
+
+    private static LoopAnalysisAggregate StandInAt(GlucosePercentileSides sides) => new() { P50 = 39, P90 = 401, N = 3, OutsideSensorRange = sides };
+
+    private static async Task<ReportLayerResult> LowsLayer(string dataset, string mark, string parameters = "", string bindings = "", int events = 3) =>
+        (await LowsPanel($$"""
+            { "kind": "chart", "tracks": [ { "layers": [
+              { "dataset": { "name": "{{dataset}}", "cohorts": [ { "anchor": "LowStart" } ] {{parameters}} }, "mark": "{{mark}}" {{bindings}} } ] } ] }
+            """, events)).Tracks![0].Layers[0];
+
+    [Fact]
+    public async Task The_event_rows_say_LOW_for_a_start_a_lowest_and_a_median_that_are_stand_ins()
+    {
+        var table = await LowsPanel("""{ "kind": "table", "dataset": { "name": "event_response", "cohorts": [ { "anchor": "LowStart" } ] } }""");
+        table.Rows!.Select(r => (r.GetValueOrDefault("startGlucoseSensorRange"), r.GetValueOrDefault("nadirSensorRange")))
+            .Should().Equal(("LOW", "LOW"), ("LOW", "LOW"), (null, null));
+
+        var curve = await LowsLayer("event_response", "band");
+        curve.Rows![0].GetValueOrDefault("glucoseP50SensorRange").Should().Be("LOW");
+    }
+
+    [Fact]
+    public async Task Each_event_as_a_point_says_LOW_and_names_the_estimates_and_a_line_only_where_one_is_fitted()
+    {
+        var fitted = await LowsLayer("event_outcomes", "points", bindings: """, "bindings": { "x": "startGlucose", "y": ["nadir"], "fit": "nadirFit" }""");
+        fitted.Rows!.Select(r => (r.GetValueOrDefault("startGlucoseSensorRange"), r.GetValueOrDefault("nadirSensorRange")))
+            .Should().Equal(("LOW", "LOW"), ("LOW", "LOW"), (null, null));
+        fitted.Sentence.Should().EndWith("so some points and the line are estimates.");
+
+        var tooFew = await LowsLayer(
+            "event_outcomes", "points", bindings: """, "bindings": { "x": "startGlucose", "y": ["nadir"], "fit": "nadirFit" }""", events: 2);
+        tooFew.Sentence.Should().Contain("a line needs at least").And.EndWith("so some points are estimates.");
+
+        var byTime = await LowsLayer("event_outcomes", "points", bindings: """, "bindings": { "x": "timeOfDay", "y": ["drop"] }""");
+        byTime.Sentence.Should().EndWith("so some points are estimates.");
+    }
+
+    [Fact]
+    public async Task The_spread_of_a_figure_says_LOW_for_a_stand_in_and_about_for_a_change()
+    {
+        var nadir = await LowsLayer("event_outcome_spread", "bars", """, "outcome": "nadir" """);
+        nadir.Sentence.Should().Contain("median LOW, middle half LOW to 50 mg/dL, 3 events.");
+        nadir.Facts![0].Value.Should().Be("LOW");
+
+        var drop = await LowsLayer("event_outcome_spread", "bars", """, "outcome": "drop" """);
+        drop.Sentence.Should().Contain("median about 1 mg/dL, middle half about");
+        drop.Facts![0].Note.Should().StartWith("median (estimate)");
+    }
+
+    [Fact]
+    public async Task The_daily_profile_rows_say_HIGH_for_a_percentile_that_is_a_stand_in()
+    {
+        var harness = new RecordDatasetTests.Harness();
+        harness.Loop.Setup(l => l.GetDailyProfileAsync(It.IsAny<LoopAnalysisFilter>(), It.IsAny<TimeZoneInfo>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() => new DailyProfileResponse
+            {
+                Primary = new DailyProfileRange { Slots = [new DailyProfileSlot { Glucose = StandInAt(new() { P90 = SensorRangeSide.Above }) }] },
+            });
+        var (runner, context, _) = harness.Arrange(Scope.GlucoseRead);
+
+        var result = await runner.RunAsync(
+            Validate("""{ "version": 1, "range": { "hours": 336 }, "panels": [ { "kind": "table", "dataset": { "name": "daily_profile" } } ] }""").Spec!,
+            context, CancellationToken.None);
+
+        var row = result.Panels[0].Rows!.Single();
+        row.GetValueOrDefault("glucoseP90SensorRange").Should().Be("HIGH");
+        row.GetValueOrDefault("glucoseP50SensorRange").Should().BeNull();
     }
 }

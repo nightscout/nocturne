@@ -105,8 +105,11 @@ A repeat of a key sends nothing, also when the repeat has a different `urgency`.
 Each member receives a key from a sender one time only. Nocturne keeps a record of each key it delivers, and that record stays after the notice is gone. Because of this, you can send again safely after a timeout:
 
 - `created` with a `notificationId`: the member has the notice. This is the result of the first send, and also of a repeat while the notice is still there.
+- `created` with no `notificationId`: another send of the key is still at work, or it stopped before it made the notice for this member. Send the key again after 5 minutes: Nocturne then makes the notice if it is still missing, unless you withdrew the key.
 - `alreadySent`: the member received this key before, and the notice is no longer there (for example, the member dismissed it, or it expired). Nocturne does not send it again.
 - `muted`: the member muted this sender, so the member did not get the notice. `recipientCount` does not include this member. A repeat of the key does not send it either, also when the member ended the mute.
+
+A send that fails can leave some members without the notice. Send the same key again: the members who have the notice do not get it twice.
 
 A repeat send can add members who joined after the first send. To send new text, use a new key.
 
@@ -117,7 +120,7 @@ DELETE /api/v4/notifications/external/{key}
 DELETE /api/v4/admin/tenants/{tenantId}/notifications/{key}
 ```
 
-This archives the notice of `key` for each member who has it, and gives `{ "withdrawnCount": n }`. A sender can withdraw only its own keys. The key stays used: a send with it after a withdrawal sends nothing.
+This archives the notice of `key` for each member who has it, and gives `{ "withdrawnCount": n }`. A sender can withdraw only its own keys. The key stays used: a send with it after a withdrawal sends nothing, and its response names only the members the key was sent to before.
 
 ## Links
 

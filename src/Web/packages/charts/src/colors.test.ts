@@ -162,3 +162,20 @@ describe("while the thresholds are not known", () => {
     expect(glucoseColoring(asked, thresholds)).toEqual(asked);
   });
 });
+
+describe("a reading at a threshold", () => {
+  const thresholds = { veryLow: 54, low: 70, high: 180, veryHigh: 250 };
+
+  it.each([
+    [53, "very-low"],
+    [54, "low"],
+    [69, "low"],
+    [70, "in-range"],
+    [180, "in-range"],
+    [181, "high"],
+    [250, "high"],
+    [251, "very-high"],
+  ])("colours %s as %s", (mgdl, range) => {
+    expect(getGlucoseColor(mgdl, thresholds)).toBe(`var(--glucose-${range})`);
+  });
+});

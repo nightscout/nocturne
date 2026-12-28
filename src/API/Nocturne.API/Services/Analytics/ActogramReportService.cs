@@ -85,11 +85,11 @@ public sealed class ActogramReportService : IActogramReportService
             includeStages: true,
             cancellationToken: cancellationToken);
 
-        var stepRecords = (await _stepCountService.GetStepCountsByDateRangeAsync(
+        var storedSteps = (await _stepCountService.GetStepCountsByDateRangeAsync(
             fromDt,
             toDt,
             cancellationToken: cancellationToken
-        )).Where(s => !s.IsPossibleRunningTotal()).ToList();
+        )).ToList();
 
         var heartRateRecords = await _heartRateService.GetHeartRateMinuteAveragesByDateRangeAsync(
             fromDt,
@@ -116,7 +116,10 @@ public sealed class ActogramReportService : IActogramReportService
             })
             .ToList();
 
+        var stepRecords = storedSteps.Where(s => !s.IsPossibleRunningTotal()).ToList();
+        var stepDayTotals = DailyStepTotals.Of(storedSteps, zone);
         var stepCounts = stepRecords
+            .Where(s => !stepDayTotals.Contains(s))
             .Select(s => new StepBubbleDto
             {
                 Time = s.Mills,
@@ -167,10 +170,11 @@ public sealed class ActogramReportService : IActogramReportService
             StepCounts = stepCounts,
             Days = days,
             StepDayTotals = SumStepsByDay(stepRecords, days, zone),
+            DaysWithUntimedSteps = DaysOf(stepRecords.Where(s => s.Metric > 0 && stepDayTotals.Contains(s)), days, zone),
             TimeZoneUnavailableReason = clock.Reason,
             SleepSpans = sleepSpans,
             HeartRateSummary = SummariseHeartRates(heartRates, summaryStart, summaryEnd),
-            StepSummary = SummariseSteps(stepCounts, summaryStart, summaryEnd),
+            StepSummary = SummariseSteps(stepRecords, summaryStart, summaryEnd),
         };
     }
 
@@ -199,12 +203,12 @@ public sealed class ActogramReportService : IActogramReportService
     }
 
     private static ActogramStepSummary SummariseSteps(
-        IEnumerable<StepBubbleDto> stepCounts,
+        IEnumerable<StepCount> steps,
         long start,
         long end
     )
     {
-        var total = stepCounts.Where(s => s.Time >= start && s.Time < end).Sum(s => s.Steps);
+        var total = steps.Where(s => s.Mills >= start && s.Mills < end).Sum(s => s.Metric);
         var dayCount = StatisticsService.WindowDays(
             start.ToUtcDateTime(),
             end.ToUtcDateTime());
@@ -226,13 +230,22 @@ public sealed class ActogramReportService : IActogramReportService
         var totals = days.ToDictionary(day => day.Date, _ => 0, StringComparer.Ordinal);
         foreach (var step in steps)
         {
-            var key = LocalSlotBinning.LocalDay(step.Mills, zone).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+            var key = DayKey(step, zone);
             if (totals.ContainsKey(key))
                 totals[key] += step.Metric;
         }
 
         return totals;
     }
+
+    private static List<string> DaysOf(IEnumerable<StepCount> steps, IReadOnlyList<ActogramDay> days, TimeZoneInfo zone)
+    {
+        var keys = steps.Select(step => DayKey(step, zone)).ToHashSet(StringComparer.Ordinal);
+        return days.Select(day => day.Date).Where(keys.Contains).ToList();
+    }
+
+    private static string DayKey(StepCount step, TimeZoneInfo zone) =>
+        LocalSlotBinning.LocalDay(step.Mills, zone).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 
     private static List<ActogramDay> BuildDays(long startTime, long endTime, TimeZoneInfo zone)
     {

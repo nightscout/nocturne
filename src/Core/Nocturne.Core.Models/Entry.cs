@@ -69,7 +69,7 @@ public class Entry : ProcessableDocumentBase
     /// Nightscout entries use "date" as their primary timestamp; "mills" is not always present.
     /// </summary>
     [JsonPropertyName("date")]
-    [JsonConverter(typeof(FlexibleLongConverter))]
+    [JsonConverter(typeof(FlexibleMillsConverter))]
     public long DateMills
     {
         // Nightscout emits "date" and "mills" with the same value on every entry it returns, and
@@ -92,7 +92,7 @@ public class Entry : ProcessableDocumentBase
             // If date is not set but we have mills, calculate it
             if (_date == null && _mills > 0)
             {
-                return _mills.ToUtcDateTime();
+                return RepresentableInstant.Of(_mills);
             }
             // If date is not set but we have dateString, parse it
             if (_date == null && UploaderTimestamp.TryParse(_dateString, out var parsedDate))
@@ -119,9 +119,9 @@ public class Entry : ProcessableDocumentBase
                 return IsoTimestamp.Format(_date.Value);
             }
             // If dateString is not set but we have mills, format it
-            if (string.IsNullOrEmpty(_dateString) && _mills > 0)
+            if (string.IsNullOrEmpty(_dateString) && _mills > 0 && RepresentableInstant.Of(_mills) is { } at)
             {
-                return IsoTimestamp.Format(DateTimeOffset.FromUnixTimeMilliseconds(_mills));
+                return IsoTimestamp.Format(at);
             }
             return _dateString;
         }

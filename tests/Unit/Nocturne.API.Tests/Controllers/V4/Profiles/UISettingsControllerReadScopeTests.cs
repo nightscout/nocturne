@@ -83,6 +83,28 @@ public class UISettingsControllerReadScopeTests
     }
 
     [Fact]
+    public async Task AGuest_ReadsTheDataQualitySectionWithoutTheChosenSources()
+    {
+        var database = NewDatabase();
+        await Controller(database, Scope.FullAccess).SaveUISettings(new UISettingsConfiguration
+        {
+            DataQuality = new DataQualitySettings { HealthSources = new HealthSourceSettings { Steps = "watch", HeartRate = "strap" } },
+        });
+        var guest = Controller(database, Scope.GlucoseRead);
+        guest.HttpContext.SetAuthContext(new AuthContext { IsAuthenticated = true, AuthType = AuthType.Guest });
+        var member = Controller(database, Scope.GlucoseRead);
+
+        foreach (var (controller, steps, heartRate) in new[] { (guest, null, null), (member, "watch", "strap") })
+        {
+            var whole = OkValue<UISettingsConfiguration>((await controller.GetUISettings()).Result).DataQuality.HealthSources;
+            var section = OkValue<DataQualitySettings>((await controller.GetSectionSettings("dataQuality")).Result).HealthSources;
+
+            (whole.Steps, whole.HeartRate).Should().Be((steps, heartRate));
+            (section.Steps, section.HeartRate).Should().Be((steps, heartRate));
+        }
+    }
+
+    [Fact]
     public async Task GetSectionSettings_servesAPresentationSectionToAnyMember()
     {
         var controller = Controller(NewDatabase(), Scope.GlucoseRead);

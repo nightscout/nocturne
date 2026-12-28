@@ -65,6 +65,8 @@ public class RoleService : IRoleService
                 "api:trackers:*",
             }
         ),
+        ["devicestatus-upload"] = ("Upload of device statuses", new[] { "api:devicestatus:create" }),
+        ["activity"] = ("Upload of activities", new[] { "api:activity:create" }),
         ["denied"] = ("No access", Array.Empty<string>()),
     };
 

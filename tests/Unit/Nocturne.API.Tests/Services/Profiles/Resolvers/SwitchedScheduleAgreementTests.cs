@@ -205,6 +205,8 @@ public sealed class SwitchedScheduleAgreementTests : IDisposable
     [Fact]
     public async Task TheEndOfATimelineOfANamedProfile_ReadsTheVersionInForceThere()
     {
+        _active.Setup(a => a.GetProfileSpansForRangeAsync(From, To, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new ProfileSpan("Default", From, To, null)]);
         _sensitivity.Setup(r => r.GetByProfileNameAsync("Default", It.IsAny<CancellationToken>()))
             .ReturnsAsync([Version(To - Hour, 70), Version(From - Hour, 35)]);
 

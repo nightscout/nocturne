@@ -136,6 +136,10 @@ other channel, save the tracker, reopen it, and press **Channels** next to the
 step. That opens its alert rule. Your channel choices stay in place when you
 edit the tracker later. Only removing the step removes its rule.
 
+If you turn off a step's alert rule, it stays off when you edit the tracker. The
+**Definitions** tab then shows **Alert off** next to the tracker, and the step
+says so when you edit it.
+
 A threshold only fires while its tracker is running. Completing the tracker
 ends any reminder it has raised.
 
@@ -227,7 +231,8 @@ Deleting a definition deletes its history too, along with its alert rules.
 There is one exception for the rules. If another of your alert rules is built
 on one of them, such as an escalation that fires when a tracker reminder goes
 unanswered, the tracker's rule is kept but switched off. That way the rule built
-on it visibly stops, instead of quietly never firing again.
+on it visibly stops, instead of quietly never firing again. The same applies when
+you remove one step. The kept rule is then your own, to delete or turn on.
 
 To stop using a tracker but keep its history, complete it, set its dashboard
 visibility to **Never show**, and do not start it again.

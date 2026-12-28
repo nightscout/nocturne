@@ -30,6 +30,7 @@ public class ProfileControllerNameResolutionTests
 
     public ProfileControllerNameResolutionTests()
     {
+        _therapyRepo.Setup(r => r.SetDefaultAsync(It.IsAny<Guid?>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
         _sut = new ProfileController(
             _therapyRepo.Object,
             Mock.Of<IBasalScheduleRepository>(),
@@ -136,6 +137,15 @@ public class ProfileControllerNameResolutionTests
     }
 
     [Fact]
+    public async Task SetDefault_OfAProfileDeletedMeanwhile_IsNotFound()
+    {
+        Stored(Profile("Night"));
+        _therapyRepo.Setup(r => r.SetDefaultAsync(It.IsAny<Guid?>(), It.IsAny<CancellationToken>())).ReturnsAsync(false);
+
+        (await _sut.SetDefaultProfile("Night", _time)).Should().BeOfType<NotFoundResult>();
+    }
+
+    [Fact]
     public async Task SetDefault_ReportsAnUnknownNameAsNotFound()
     {
         Stored(Profile("Default"));
@@ -148,19 +158,20 @@ public class ProfileControllerNameResolutionTests
     [Theory]
     [InlineData(ProfileDeletionRefusal.DefaultProfile)]
     [InlineData(ProfileDeletionRefusal.DefaultLater)]
+    [InlineData(ProfileDeletionRefusal.DefaultPlanned)]
     [InlineData(ProfileDeletionRefusal.OnlyProfile)]
     public async Task Delete_TranslatesARefusalIntoAConflictNamingTheProfile(ProfileDeletionRefusal refusal)
     {
         _deletionService
-            .Setup(s => s.DeleteByProfileNameAsync("Default", It.IsAny<CancellationToken>()))
+            .Setup(s => s.DeleteByProfileNameAsync("Default@@@@@1700000000000 (90%)", It.IsAny<CancellationToken>()))
             .ReturnsAsync(new ProfileDeletionResult(refusal, 0));
 
-        var result = await _sut.DeleteProfileByName("Default");
+        var result = await _sut.DeleteProfileByName("Default@@@@@1700000000000 (90%)");
 
         var problem = result.Should().BeOfType<ObjectResult>().Subject;
         problem.StatusCode.Should().Be(StatusCodes.Status409Conflict);
         problem.Value.Should().BeOfType<ProblemDetails>()
-            .Which.Detail.Should().Contain("Default");
+            .Which.Detail.Should().Contain("'Default' ").And.NotContain("@@@@@");
     }
 
     [Fact]
@@ -177,6 +188,23 @@ public class ProfileControllerNameResolutionTests
             .Which.Detail.Should().Be(
                 "'Night' becomes the default profile at 2026-05-03 08:30 UTC. "
                 + "Make another profile the default first, then delete this one.");
+    }
+
+    [Fact]
+    public async Task Delete_OfAPlannedDefault_SaysUntilWhenItStays()
+    {
+        _deletionService
+            .Setup(s => s.DeleteByProfileNameAsync("Night", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ProfileDeletionResult(
+                ProfileDeletionRefusal.DefaultPlanned, 0, DefaultUntil: new DateTime(2026, 5, 6, 7, 0, 0, DateTimeKind.Utc)));
+
+        var result = await _sut.DeleteProfileByName("Night");
+
+        var problem = result.Should().BeOfType<ObjectResult>().Subject;
+        problem.StatusCode.Should().Be(StatusCodes.Status409Conflict);
+        problem.Value.Should().BeOfType<ProblemDetails>().Which.Detail.Should().Be(
+            "A profile upload with a later start date has 'Night' as its default. "
+            + "The profile cannot be deleted before 2026-05-06 07:00 UTC.");
     }
 
     [Fact]

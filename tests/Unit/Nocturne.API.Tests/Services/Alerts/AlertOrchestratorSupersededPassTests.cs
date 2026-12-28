@@ -304,11 +304,19 @@ public sealed class AlertOrchestratorSupersededPassTests
         _evaluated.Should().Equal((First.Id, 80m), (First.Id, 52m));
     }
 
-    [Fact]
-    public void An_older_reading_read_before_the_newer_was_decided_is_superseded_and_does_not_supersede_it()
+    /// <summary>
+    /// Any difference makes it another reading: the glucose, the time over a flat 65, or the rate alone,
+    /// which a backfilled earlier reading changes.
+    /// </summary>
+    [Theory]
+    [InlineData(5, 52, -1)]
+    [InlineData(5, 65, -1)]
+    [InlineData(0, 65, -3)]
+    public void An_older_reading_read_before_the_newer_was_decided_is_superseded_and_does_not_supersede_it(
+        int minutes, double mgdl, int rate)
     {
-        var older = Stamp(Reading(0, 80), _decisions.BeginRead().Sequence);
-        var newer = Stamp(Reading(5, 52), _decisions.BeginRead().Sequence);
+        var older = Stamp(Reading(0, 65), _decisions.BeginRead().Sequence, rate: -1);
+        var newer = Stamp(Reading(minutes, mgdl), _decisions.BeginRead().Sequence, rate);
         _decisions.Decided(First.Id, newer);
 
         _decisions.DecidedByLater(First.Id, older, runsAgain: false).Should().BeTrue();
@@ -353,6 +361,6 @@ public sealed class AlertOrchestratorSupersededPassTests
         public override DateTimeOffset GetUtcNow() => new(Now, TimeSpan.Zero);
     }
 
-    private static ContextStamp Stamp(SensorGlucose reading, long readAt) =>
-        AlertRuleDecisions.StampOf(CanonicalAlertEvaluator.ContextFor(reading, default), readAt);
+    private static ContextStamp Stamp(SensorGlucose reading, long readAt, decimal? rate = null) =>
+        AlertRuleDecisions.StampOf(CanonicalAlertEvaluator.ContextFor(reading, new ReadingTrend(rate, Bucket: null)), readAt);
 }

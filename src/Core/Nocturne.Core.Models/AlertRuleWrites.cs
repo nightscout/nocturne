@@ -207,6 +207,10 @@ public sealed record NewAlertRule(
 /// same type and destination.
 /// </param>
 /// <param name="FromLevel"><see cref="AlertRuleChannelSnapshot.FromLevel"/>.</param>
+/// <param name="SendsFollowUps">
+/// <see cref="AlertRuleChannelSnapshot.SendsFollowUps"/>; null, when the caller did not say, keeps the value of the
+/// stored channel of the same type and destination, and is off for a new one.
+/// </param>
 public sealed record AlertRuleChannelWrite(
     ChannelType ChannelType,
     string Destination,
@@ -217,7 +221,8 @@ public sealed record AlertRuleChannelWrite(
     string? Metadata = null,
     string? Secret = null,
     bool KeepsStoredSecret = false,
-    int FromLevel = 0);
+    int FromLevel = 0,
+    bool? SendsFollowUps = null);
 
 /// <summary>
 /// A starter rule to seed, and the names an older seed gave it. <paramref name="Rule"/> carries the

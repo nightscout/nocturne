@@ -6,6 +6,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Moq;
 using Nocturne.API.Tests.Services.Relay;
+using Nocturne.API.Tests.Services.SetupHub;
 using Nocturne.Alerts.Corpus;
 using Nocturne.API.Models.Requests.V4;
 using Nocturne.API.Services.Alerts;
@@ -16,6 +17,7 @@ using Nocturne.API.Services.SetupHub;
 using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Tests.Shared.Logging;
 using Nocturne.Core.Alerts.Native;
+using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Jobs;
 using Nocturne.Core.Contracts.Multitenancy;
@@ -130,6 +132,7 @@ public sealed class UnreadableRuleNoticePostgresTests(UnreadableRuleNoticePostgr
                 resolution.Object,
                 new ConditionVersionLog(),
                 validator.Object,
+                Mock.Of<IStateSpanService>(),
                 new FakeTimeProvider(new DateTimeOffset(Now)),
                 new ListLogger<UnevaluableRuleNotice>()),
         };
@@ -220,6 +223,9 @@ public sealed class UnreadableRuleNoticePostgresTests(UnreadableRuleNoticePostgr
         VerifyNoticeSent(harness, Times.Once(), "Legacy type", AlertRuleSeverity.Warning);
         harness.Delivery.Verify(d => d.DispatchAsync(It.IsAny<Guid>(), It.IsAny<IReadOnlyList<AlertRuleChannelSnapshot>>(),
             It.IsAny<AlertPayload>(), It.IsAny<CancellationToken>()), Times.Once, "the readable rule is not told");
+        harness.Resolution.Verify(h => h.HandleClosedAsync(
+            It.IsAny<ExcursionTransition>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never,
+            "the notice stands while the rule cannot be read");
         (await harness.Repository.GetStandingUnevaluableNoticesAsync(null, CancellationToken.None))
             .Should().ContainSingle().Which.AlertRuleId.Should().NotBe(readable);
     }
@@ -597,7 +603,8 @@ public sealed class UnreadableRuleNoticePostgresTests(UnreadableRuleNoticePostgr
             Rearms.Unannounced(),
             Retirement(),
             TimeProvider.System,
-            TestRelayGate.Off);
+            TestRelayGate.Off,
+            AlertDeliveryChecks.Over(contexts));
         var request = new SaveAlertSetupRequest
         {
             Rules = [new StarterAlertRuleRequest { Kind = StarterAlertKind.Low, IsEnabled = true, Threshold = 70 }],

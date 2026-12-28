@@ -1,6 +1,7 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { describe, it, expect, vi } from "vitest";
+import { isBelow, onPhone } from "#lib/test-stubs/touch-device.js";
 import { getLocalTimeZone, today } from "@internationalized/date";
 import {
   MemberAboveCaller,
@@ -769,5 +770,31 @@ describe("MemberCard reasons", () => {
     await expect
       .element(page.getByRole("list", { name: "Reasons for access" }).getByRole("listitem").nth(1))
       .toMatchTextContent(`Until ${formatShortDate(accessEndDate(accessEndInstant(day)), true)}`);
+  });
+});
+
+describe("on a phone", () => {
+  onPhone();
+
+  it("puts the buttons of a member below the name", async () => {
+    await render(MemberCard, {
+      member: ownerMember,
+      roles: administratorRoles,
+      canEditRoles: true,
+      canManage: true,
+      canViewHistory: true,
+      isExpanded: false,
+      isSaving: false,
+      onToggleExpand: () => {},
+      onSave: () => {},
+      onRemove: () => {},
+    });
+
+    const name = page.getByText("Alex", { exact: true }).element();
+    for (const button of [
+      page.getByRole("link", { name: "View history for Alex" }),
+      page.getByRole("button", { name: "Edit" }),
+    ])
+      expect(isBelow(button.element(), name)).toBe(true);
   });
 });

@@ -102,7 +102,7 @@ public class GoogleHealthWorkerTests
         var configurations = new Mock<IConnectorConfigurationService>();
         configurations.Setup(service => service.UpdateHealthStateAsync(
                 "GoogleHealth", It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string>(),
-                It.IsAny<ConnectorSyncReason?>(), It.IsAny<DateTime?>(), It.IsAny<bool?>(), It.IsAny<CancellationToken>()))
+                It.IsAny<ConnectorSyncReason?>(), It.IsAny<ConnectorFailedRead?>(), It.IsAny<DateTime?>(), It.IsAny<bool?>(), It.IsAny<CancellationToken>()))
             .Callback(() => healthUpdated.TrySetResult()).Returns(Task.CompletedTask);
         var calls = 0;
         var sync = new Mock<IConnectorSyncService>();
@@ -264,7 +264,7 @@ public class GoogleHealthWorkerTests
         var configurations = new Mock<IConnectorConfigurationService>();
         configurations.Setup(service => service.UpdateHealthStateAsync(
                 "GoogleHealth", It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string>(),
-                It.IsAny<ConnectorSyncReason?>(), It.IsAny<DateTime?>(), It.IsAny<bool?>(), It.IsAny<CancellationToken>()))
+                It.IsAny<ConnectorSyncReason?>(), It.IsAny<ConnectorFailedRead?>(), It.IsAny<DateTime?>(), It.IsAny<bool?>(), It.IsAny<CancellationToken>()))
             .Returns(() => Fail<bool>());
         var services = new ServiceCollection();
         services.AddSingleton(ConfiguredPlatform);
@@ -350,9 +350,9 @@ public class GoogleHealthWorkerTests
         var configurations = new Mock<IConnectorConfigurationService>();
         configurations.Setup(service => service.UpdateHealthStateAsync(
                 "GoogleHealth", It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string>(),
-                It.IsAny<ConnectorSyncReason?>(), It.IsAny<DateTime?>(), It.IsAny<bool?>(), It.IsAny<CancellationToken>()))
-            .Callback<string, DateTime?, DateTime?, string?, ConnectorSyncReason?, DateTime?, bool?, CancellationToken>(
-                (_, _, _, message, reason, _, healthy, _) => written.TrySetResult((message, reason, healthy)))
+                It.IsAny<ConnectorSyncReason?>(), It.IsAny<ConnectorFailedRead?>(), It.IsAny<DateTime?>(), It.IsAny<bool?>(), It.IsAny<CancellationToken>()))
+            .Callback<string, DateTime?, DateTime?, string?, ConnectorSyncReason?, ConnectorFailedRead?, DateTime?, bool?, CancellationToken>(
+                (_, _, _, message, reason, _, _, healthy, _) => written.TrySetResult((message, reason, healthy)))
             .Returns(Task.CompletedTask);
         var sync = new Mock<IConnectorSyncService>();
         sync.Setup(service => service.TriggerSyncAsync("googlehealth", It.IsAny<SyncRequest>(), It.IsAny<CancellationToken>()))

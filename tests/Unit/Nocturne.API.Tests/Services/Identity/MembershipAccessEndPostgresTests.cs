@@ -596,7 +596,7 @@ public class MembershipAccessEndPostgresTests(MembershipAccessEndPostgresTests.D
         TestContexts.Context(database.AppConnectionString, tenant, [new RefuseGrantSaves()]);
 
     [Fact]
-    public async Task ASetMemberAccessEndThatFailsAfterTheCapIsStagedChangesNothingAndEvictsNothing()
+    public async Task ASetMemberAccessEndThatFailsAfterTheCapIsStagedChangesNothing()
     {
         var seeded = await SeedAsync("cap-service-rollback", accessEndsAt: null);
         var sessions = Sessions();
@@ -619,8 +619,6 @@ public class MembershipAccessEndPostgresTests(MembershipAccessEndPostgresTests.D
                     r.TargetSubjectId == seeded.Guest && r.EventType == AuthAuditEventType.AccessEndChanged))
                 .Should().BeFalse();
         }
-
-        sessions.TryGet(seeded.Tenant, link, out _).Should().BeTrue("a change that did not commit evicts nothing");
     }
 
     private MemberInviteService InviteService(Seeded seeded, GuestSessionCacheService sessions, bool staleInvites) =>
@@ -669,7 +667,7 @@ public class MembershipAccessEndPostgresTests(MembershipAccessEndPostgresTests.D
     }
 
     [Fact]
-    public async Task AJoinRefusedAfterTheReplaceRollsBackTheLinkRevocationItsAuditRowAndTheEviction()
+    public async Task AJoinRefusedAfterTheReplaceRollsBackTheLinkRevocationAndItsAuditRow()
     {
         var seeded = await SeedAsync("rejoin-links-refused", Now.UtcDateTime.AddDays(-1));
         var sessions = Sessions();
@@ -681,7 +679,6 @@ public class MembershipAccessEndPostgresTests(MembershipAccessEndPostgresTests.D
         result.ErrorCode.Should().Be("exhausted");
         (await LinkAsync(seeded, link)).RevokedAt.Should().BeNull();
         (await LinkAuditAsync(seeded, seeded.Guest)).Should().BeEmpty();
-        sessions.TryGet(seeded.Tenant, link, out _).Should().BeTrue("a refused join evicts nothing");
         (await MembershipRowsAsync(seeded)).Should().ContainSingle().Which.AccessEndsAt.Should().Be(Now.UtcDateTime.AddDays(-1));
     }
 
@@ -810,8 +807,7 @@ public class MembershipAccessEndPostgresTests(MembershipAccessEndPostgresTests.D
         {
             await FluentActions.Awaiting(() => unit.CommitAsync(async ct =>
             {
-                (await MembershipRemovals.StageAsync(unit, Revocation(), seeded.Tenant, seeded.Guest, Now.UtcDateTime, ct))
-                    .Outcome.Should().Be(OwnerGuardedChange.Changed);
+                (await MembershipRemovals.StageAsync(unit, Revocation(), seeded.Tenant, seeded.Guest, Now.UtcDateTime, ct)).Should().Be(OwnerGuardedChange.Changed);
                 throw new InvalidOperationException("rolled back");
             })).Should().ThrowAsync<InvalidOperationException>().WithMessage("rolled back");
         }

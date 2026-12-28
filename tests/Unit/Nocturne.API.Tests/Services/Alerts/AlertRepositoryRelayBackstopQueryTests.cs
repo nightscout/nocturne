@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Nocturne.API.Services.Alerts.Providers;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Infrastructure.Data;
@@ -9,7 +10,7 @@ using Nocturne.Tests.Shared.Infrastructure;
 namespace Nocturne.API.Tests.Services.Alerts;
 
 /// <summary>
-/// The rows the alert sweep's relay backstop acts on: sends through Nocturne Relay that still owe a
+/// The rows the alert sweep's fallback backstop acts on: chat sends that still owe a
 /// fallback, and fallbacks never handed to their channel.
 /// </summary>
 [Trait("Category", "Unit")]
@@ -18,6 +19,8 @@ public class AlertRepositoryRelayBackstopQueryTests
     private static readonly Guid Tenant = Guid.CreateVersion7();
     private static readonly DateTime Now = new(2026, 12, 15, 9, 0, 0, DateTimeKind.Utc);
     private static readonly DateTime Since = Now.AddHours(-1);
+    private static readonly RuleScope Scope = new(
+        RuleScopeClass.Undirected, AlertConditionType.GlucoseChange, """{"schema_version":2,"operator":"<=","value":-30,"window_minutes":15}""");
 
     private readonly IDbContextFactory<NocturneDbContext> _factory =
         TestDbContextFactory.ForInMemoryDatabase($"relay_backstop_queries_{Guid.NewGuid()}", Tenant);
@@ -27,7 +30,16 @@ public class AlertRepositoryRelayBackstopQueryTests
     private async Task<Guid> SeedAlertAsync(bool resolved = false, bool acknowledged = false)
     {
         await using var db = await _factory.CreateDbContextAsync();
-        var rule = new AlertRuleEntity { Id = Guid.NewGuid(), TenantId = Tenant, Name = "Urgent low", Severity = AlertRuleSeverity.Critical };
+        var rule = new AlertRuleEntity
+        {
+            Id = Guid.NewGuid(),
+            TenantId = Tenant,
+            Name = "Urgent low",
+            Severity = AlertRuleSeverity.Critical,
+            ScopeClass = Scope.ScopeClass,
+            ConditionType = Scope.ConditionType,
+            ConditionParams = Scope.ConditionParams
+        };
         var excursion = new AlertExcursionEntity
         {
             Id = Guid.NewGuid(),
@@ -77,26 +89,13 @@ public class AlertRepositoryRelayBackstopQueryTests
         d.FallbackReason = "send_failed";
     }
 
-    private Task<IReadOnlyList<RelaySendOwingFallback>> OwingAsync() =>
-        Repository().GetRelaySendsOwingFallbackAsync(Now.AddSeconds(-60), Since, "no report", CancellationToken.None);
+    private Task<IReadOnlyList<SendOwingFallback>> OwingAsync() =>
+        Repository().GetSendsOwingFallbackAsync(ChatBotProvider.SupportedChannelTypes, Now.AddSeconds(-60), Since, CancellationToken.None);
 
     [Fact]
     public async Task A_failed_relay_send_owing_a_fallback_is_found()
     {
         var send = await AddDeliveryAsync(await SeedAlertAsync(), FailedRelaySend);
-
-        (await OwingAsync()).Select(o => o.DeliveryId).Should().Equal(send.Id);
-    }
-
-    [Fact]
-    public async Task A_relay_send_failed_with_no_report_is_found()
-    {
-        var send = await AddDeliveryAsync(await SeedAlertAsync(), d =>
-        {
-            d.ViaRelay = true;
-            d.Status = "failed";
-            d.LastError = "no report";
-        });
 
         (await OwingAsync()).Select(o => o.DeliveryId).Should().Equal(send.Id);
     }
@@ -112,7 +111,16 @@ public class AlertRepositoryRelayBackstopQueryTests
             d.CreatedAt = Now.AddSeconds(-30);
         });
 
-        (await OwingAsync()).Should().ContainSingle().Which.Should().Match<RelaySendOwingFallback>(o => o.DeliveryId == late.Id && o.Pending);
+        (await OwingAsync()).Should().ContainSingle().Which.Should().Match<SendOwingFallback>(o => o.DeliveryId == late.Id && o.Pending && o.Rule == Scope);
+    }
+
+    [Fact]
+    public async Task The_scope_of_an_alerts_rule_is_read_with_the_body_it_came_from()
+    {
+        var rules = new AlertRuleRepository(_factory.AsNocturneFactory(), TimeProvider.System);
+
+        (await rules.GetScopeOfInstanceAsync(await SeedAlertAsync(), CancellationToken.None)).Should().Be(Scope);
+        (await rules.GetScopeOfInstanceAsync(Guid.NewGuid(), CancellationToken.None)).Should().BeNull();
     }
 
     [Fact]
@@ -189,7 +197,19 @@ public class AlertRepositoryRelayBackstopQueryTests
     }
 
     [Fact]
-    public async Task A_test_send_or_a_send_not_through_the_relay_is_not_found()
+    public async Task A_failed_send_of_the_servers_own_bot_is_found()
+    {
+        var send = await AddDeliveryAsync(await SeedAlertAsync(), d =>
+        {
+            FailedRelaySend(d);
+            d.ViaRelay = false;
+        });
+
+        (await OwingAsync()).Select(o => o.DeliveryId).Should().Equal(send.Id);
+    }
+
+    [Fact]
+    public async Task A_test_send_or_a_send_of_another_channel_type_is_not_found()
     {
         await AddDeliveryAsync(await SeedAlertAsync(), d =>
         {
@@ -199,7 +219,7 @@ public class AlertRepositoryRelayBackstopQueryTests
         await AddDeliveryAsync(await SeedAlertAsync(), d =>
         {
             FailedRelaySend(d);
-            d.ViaRelay = false;
+            d.ChannelType = ChannelType.Webhook;
         });
 
         (await OwingAsync()).Should().BeEmpty();

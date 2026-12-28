@@ -1,5 +1,6 @@
 using System.Text.Json;
 using FluentAssertions;
+using Nocturne.Alerts.Corpus;
 using Nocturne.API.Services.Alerts.Engines;
 using Nocturne.Core.Alerts.Native;
 using Nocturne.Core.Models;
@@ -42,6 +43,18 @@ public class RustEnvelopeMapperTests
     {
         RustEnvelopeMapper.BuildRule(Rule(autoResolveEnabled: false, AutoResolveNode))
             .AutoResolveParams.Should().BeNull();
+    }
+
+    [NativeFact]
+    public void BuildRule_switches_auto_resolve_off_only_for_a_tree_that_reads_a_deleted_rule()
+    {
+        var deleted = Guid.NewGuid();
+        bool Resolves(string tree) => RustEnvelopeMapper
+            .BuildRule(Rule(autoResolveEnabled: true, tree), deletedRules: new HashSet<Guid> { deleted }).AutoResolveEnabled;
+
+        Resolves(AlertStateTrees.NotFiring(deleted)).Should().BeFalse();
+        Resolves(AlertStateTrees.NotFiring(Guid.NewGuid())).Should().BeTrue();
+        Resolves(AutoResolveNode).Should().BeTrue();
     }
 
     [Theory]

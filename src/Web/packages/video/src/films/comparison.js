@@ -49,7 +49,7 @@ export default {
       beats: [
         {
           element: BAR,
-          note: "Your Glycemic Risk Index rose from 21 to 24. A bar to the right means higher, and here lower is better.",
+          note: "Your Glycemia Risk Index rose from 21 to 24. A bar to the right means higher, and here lower is better.",
         },
       ],
     },

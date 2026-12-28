@@ -242,6 +242,17 @@ public class DeduplicationReconcileTests : IDisposable
     }
 
     [Fact]
+    public async Task MergeDuplicateGroupsAsync_TidepoolCarbsEachCloseToTheNext_Merge()
+    {
+        var t = DateTime.UtcNow;
+        foreach (var at in new[] { t, t.AddSeconds(25), t.AddSeconds(50) })
+            AddPrimaryLink(RecordType.CarbIntake, await AddCarb(at, "tidepool-connector", 20), at.ToMills(), "tidepool-connector");
+        await _context.SaveChangesAsync();
+
+        (await _service.MergeAllAsync(RecordType.CarbIntake, CancellationToken.None)).Should().Be(2);
+    }
+
+    [Fact]
     public async Task MergeDuplicateGroupsAsync_ChainThroughAConnectorCopy_KeepsTwoUnknownRecordsApart()
     {
         var t = DateTime.UtcNow;
@@ -781,8 +792,8 @@ public class DeduplicationReconcileTests : IDisposable
     /// </summary>
     private static LinkedRecordEntity[] TiedRows(Guid first, Guid second) =>
     [
-        new() { RecordId = first, SourceTimestamp = 1_700_000_000_000, IsPrimary = true },
-        new() { RecordId = second, SourceTimestamp = 1_700_000_000_000 }
+        new() { RecordId = first, SourceTimestamp = 1_700_000_000_000, DataSource = "mylife-connector", IsPrimary = true },
+        new() { RecordId = second, SourceTimestamp = 1_700_000_000_000, DataSource = "tandem-connector" }
     ];
 
     /// <summary>
@@ -1668,7 +1679,7 @@ public class DeduplicationReconcileTests : IDisposable
     }
 
     [Fact]
-    public async Task ReconcileNewLinksAsync_ASplitTidepoolDoseRestampedPastTheCursor_StaysApartFromItsTwin()
+    public async Task ReconcileNewLinksAsync_ASplitTidepoolDoseRestampedPastTheCursor_JoinsItsCopy()
     {
         var now = DateTime.UtcNow;
         var t = now.AddHours(-2);
@@ -1681,9 +1692,9 @@ public class DeduplicationReconcileTests : IDisposable
 
         var result = await _service.ReconcileNewLinksAsync(5000, 10, skipBatchAfterFailures: null, CancellationToken.None);
 
-        result.GroupsMerged.Should().Be(0);
-        (await _context.LinkedRecords.CountAsync(l => l.RecordType == "bolus" && l.IsPrimary)).Should().Be(2,
-            "two Tidepool boluses of one size at one second are two doses");
+        result.GroupsMerged.Should().Be(1);
+        (await _context.LinkedRecords.SingleAsync(l => l.RecordType == "bolus" && l.IsPrimary)).RecordId.Should().Be(
+            tp1.CompareTo(tp2) < 0 ? tp1 : tp2);
     }
 
     [Fact]

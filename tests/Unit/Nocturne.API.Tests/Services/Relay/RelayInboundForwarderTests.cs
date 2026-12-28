@@ -9,6 +9,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Nocturne.API.Services.Relay;
 using Nocturne.Core.Constants;
+using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 
 namespace Nocturne.API.Tests.Services.Relay;
@@ -112,9 +113,7 @@ public sealed class RelayInboundForwarderTests
             sink.Inbound(Frame(withProof: true));
             sink.Inbound(Frame(withProof: false));
 
-            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-            while (_bot.Requests.Count < 1)
-                await Task.Delay(10, timeout.Token);
+            await Eventually.UntilAsync("the second message to be forwarded", () => _bot.Requests.Count >= 1);
             forwarder.ExecuteTask!.IsFaulted.Should().BeFalse();
             forwarder.ExecuteTask.IsCompleted.Should().BeFalse();
         }

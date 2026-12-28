@@ -109,11 +109,13 @@ public class DemoSubjectGatedEndpointsTests
         { typeof(ExerciseAdjustmentsController), nameof(ExerciseAdjustmentsController.SaveExerciseAdjustments) },
         { typeof(PasskeyController), nameof(PasskeyController.CompleteOnboarding) },
 
-        // Completing the CareLink flow writes the signed-in Medtronic username and country into
-        // the tenant's connector configuration, which GET returns in the clear. The service also
-        // guards the write, but this flow stores a refresh token as a connector secret on the way
-        // and its persist step swallows exceptions, so it has to be refused at the edge too.
+        // The CareLink flow ends by writing the signed-in Medtronic username and country into the
+        // tenant's connector configuration, which GET returns in the clear. The service guards that
+        // write too, but Complete exchanges the visitor's code with Medtronic before it.
         { typeof(CareLinkConnectController), nameof(CareLinkConnectController.Start) },
+        { typeof(CareLinkConnectController), nameof(CareLinkConnectController.Complete) },
+        { typeof(CareLinkConnectController), nameof(CareLinkConnectController.Confirm) },
+        { typeof(CareLinkConnectController), nameof(CareLinkConnectController.DesktopToken) },
 
         // The webhook tester posts to a caller-named destination from inside the deployment's
         // network. It carries no permission attribute at all, so [Authorize] is the whole gate.
