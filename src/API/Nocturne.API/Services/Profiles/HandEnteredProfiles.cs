@@ -181,6 +181,9 @@ internal sealed class HandEnteredProfiles(
                 .ToListAsync(token);
             if (taken.Contains(name, StringComparer.OrdinalIgnoreCase))
                 throw new ConflictRefusedException("A profile with this name already exists. Use another name.");
+            if (await db.TherapySettings.Where(t => t.LegacyId == null).Select(t => t.ProfileName).Distinct().CountAsync(token)
+                >= ProfileStoreLimits.MaxStores)
+                throw ProfileStoreLimits.NoRoom();
 
             var now = Now();
             var settings = await NewestAsync(db, profileName, token);

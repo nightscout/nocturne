@@ -26,6 +26,19 @@ internal static class EffectiveProfileSwitch
         && !string.IsNullOrEmpty(treatment.OriginalProfileName);
 
     /// <summary>
+    /// Whether <paramref name="treatment"/> is stored as a profile activation: a Profile Switch, or an effective one.
+    /// </summary>
+    internal static bool IsAnySwitch(Treatment treatment) =>
+        TreatmentTypes.Is(treatment.EventType, TreatmentTypes.ProfileSwitch)
+        || Is(treatment);
+
+    /// <summary>
+    /// Whether a match by time and event type may take <paramref name="stored"/> for <paramref name="written"/>.
+    /// An effective switch reads back as a Note, and a Note somebody wrote at its time is another event.
+    /// </summary>
+    internal static bool AreAlike(Treatment written, Treatment stored) => IsAnySwitch(written) == IsAnySwitch(stored);
+
+    /// <summary>
     /// The span metadata of an effective profile switch, which
     /// <see cref="ProfileActivations.ProfileActivationLegacyFields.FromSpanMetadata"/> converts: the
     /// activation's fields, and every uploaded field the Note document is read back with.

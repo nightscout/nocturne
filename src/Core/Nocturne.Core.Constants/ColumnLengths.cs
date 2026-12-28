@@ -211,6 +211,12 @@ public static class ColumnLengths
         public const int SenderId = 255;
     }
 
+    /// <summary>The string columns of an alert rule's channel.</summary>
+    public static class AlertRuleChannel
+    {
+        public const int Destination = 512;
+    }
+
     /// <summary>The string columns of an in-app notification.</summary>
     public static class InAppNotification
     {

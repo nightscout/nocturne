@@ -134,7 +134,6 @@ public class ReadEndpointScopeEnforcementTests
             ["MyTenantsController.GetGroups"] = V4Reason.OwnData,
             ["OverviewAdmissionController.GetOverviewAdmission"] = V4Reason.ActionChecksAccess,
             ["PlatformController.GetTenants"] = V4Reason.OwnData,
-            ["FoodsController.GetFavorites"] = V4Reason.OwnData,
             ["NotificationsController.GetNotifications"] = V4Reason.OwnData,
             ["NotificationsController.GetBellSettings"] = V4Reason.OwnData,
             ["NotificationsController.GetExternalSenders"] = V4Reason.OwnDataInteractiveOnly,

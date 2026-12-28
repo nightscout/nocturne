@@ -1,9 +1,7 @@
 using System.Reflection;
-using System.Runtime.CompilerServices;
 using System.Text.Json.Serialization;
 using FluentAssertions;
 using FluentValidation;
-using Nocturne.API.Tests.Controllers.V4.Base;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.Configuration;
@@ -81,16 +79,13 @@ public class NullItemInBodyGuardTests
         Accepted(typeof(Outer), validator).Should().Equal("Items[0].Parts[0]");
     }
 
-    private static IValidator? RegisteredValidatorOf(Type body) =>
-        (IValidator?)RegisteredValidators.Provider.GetService(typeof(IValidator<>).MakeGenericType(body));
-
     /// <summary>The places of the null items <paramref name="validator"/> does not refuse in a <paramref name="body"/>.</summary>
     private static IEnumerable<string> Accepted(Type body, IValidator? validator)
     {
         foreach (var path in ListsIn(body).Where(path => !RefusedElsewhere.ContainsKey(KeyOf(path[^1]))))
         {
-            var place = string.Join('.', path.Select(p => IsList(p) ? $"{p.Name}[0]" : p.Name));
-            var refused = validator?.Validate(new ValidationContext<object>(WithANullIn(body, path)))
+            var place = PlaceOf(path);
+            var refused = validator?.Validate(new ValidationContext<object>(BodyWith(body, path, value: null)))
                 .Errors.Any(failure => failure.PropertyName == place);
             if (refused != true)
             {
@@ -100,82 +95,8 @@ public class NullItemInBodyGuardTests
     }
 
     /// <summary>The properties that lead from <paramref name="body"/> to each list of objects it can carry.</summary>
-    private static IEnumerable<PropertyInfo[]> ListsIn(Type body) => ListsIn(body, [], [body]);
-
-    private static IEnumerable<PropertyInfo[]> ListsIn(Type type, PropertyInfo[] path, Type[] entered)
-    {
-        foreach (var property in type.GetProperties(BindingFlags.Public | BindingFlags.Instance)
-                     .Where(p => p.SetMethod is { IsPublic: true }
-                                 && p.GetIndexParameters().Length == 0
-                                 && p.GetCustomAttribute<JsonIgnoreAttribute>() is not { Condition: JsonIgnoreCondition.Always }))
-        {
-            var child = ElementTypeOf(property.PropertyType);
-            if (!IsCarriedType(child) || child.IsAbstract)
-            {
-                continue;
-            }
-
-            PropertyInfo[] reached = [.. path, property];
-            if (IsList(property))
-            {
-                yield return reached;
-            }
-
-            if (entered.Contains(child))
-            {
-                continue;
-            }
-
-            foreach (var deeper in ListsIn(child, reached, [.. entered, child]))
-            {
-                yield return deeper;
-            }
-        }
-    }
-
-    /// <summary>A body whose list at the end of <paramref name="path"/> holds one null, with one item in each list before it.</summary>
-    private static object WithANullIn(Type body, PropertyInfo[] path)
-    {
-        var root = NewOf(body);
-        var current = root;
-        foreach (var property in path)
-        {
-            var child = ElementTypeOf(property.PropertyType);
-            if (!IsList(property))
-            {
-                var held = property.GetValue(current) ?? NewOf(child);
-                property.SetValue(current, held);
-                current = held;
-                continue;
-            }
-
-            var items = Array.CreateInstance(child, 1);
-            if (property == path[^1])
-            {
-                property.SetValue(current, ListOf(property.PropertyType, items));
-                break;
-            }
-
-            var item = NewOf(child);
-            items.SetValue(item, 0);
-            property.SetValue(current, ListOf(property.PropertyType, items));
-            current = item;
-        }
-
-        return root;
-    }
-
-    private static object ListOf(Type listType, Array items) =>
-        listType.IsInstanceOfType(items) ? items : Activator.CreateInstance(listType, items)!;
-
-    private static object NewOf(Type type) =>
-        type.GetConstructor(Type.EmptyTypes) is not null
-            ? Activator.CreateInstance(type)!
-            : RuntimeHelpers.GetUninitializedObject(type);
-
-    private static bool IsList(PropertyInfo property) => ElementTypeOf(property.PropertyType) != property.PropertyType;
-
-    private static string KeyOf(PropertyInfo property) => $"{property.DeclaringType!.Name}.{property.Name}";
+    private static IEnumerable<PropertyInfo[]> ListsIn(Type body) =>
+        PathsIn(body, p => IsList(p) && ElementTypeOf(p.PropertyType) is { IsAbstract: false } item && IsCarriedType(item));
 
     private static string Key<T>(string property) => $"{typeof(T).Name}.{property}";
 

@@ -1,4 +1,5 @@
 using FluentValidation;
+using Nocturne.Core.Models;
 using Nocturne.API.Models.Requests.V4;
 using Nocturne.Core.Constants;
 
@@ -28,6 +29,7 @@ public class UpsertSensorGlucoseRequestValidator : AbstractValidator<UpsertSenso
     public UpsertSensorGlucoseRequestValidator()
     {
         RuleFor(x => x.Timestamp).TimestampRequired();
+        RuleFor(x => x.UtcOffset).WithinLimit(ValueLimits.UtcOffsetMinutes);
         RuleFor(x => x.Device).WithinProvenance();
         RuleFor(x => x.App).WithinProvenance();
         RuleFor(x => x.DataSource).WithinProvenance();
@@ -51,5 +53,9 @@ public class UpsertSensorGlucoseRequestValidator : AbstractValidator<UpsertSenso
         RuleFor(x => x.UnsmoothedMgdl)
             .InclusiveBetween(0, 10000)
             .When(x => x.UnsmoothedMgdl is not null);
+        RuleFor(x => x.TrendRate).WithinLimit(ValueLimits.GlucoseMgdlPerMinute);
+        RuleFor(x => x.Delta).WithinLimit(ValueLimits.GlucoseMgdl);
+        RuleFor(x => x.Filtered).WithinLimit(ValueLimits.Unscaled);
+        RuleFor(x => x.Unfiltered).WithinLimit(ValueLimits.Unscaled);
     }
 }

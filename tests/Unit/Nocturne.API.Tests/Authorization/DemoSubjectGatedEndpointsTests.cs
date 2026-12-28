@@ -8,6 +8,7 @@ using Nocturne.API.Controllers.V4.Account;
 using Nocturne.API.Controllers.V4.Analytics;
 using Nocturne.API.Controllers.V4.Connectors;
 using Nocturne.API.Controllers.V4.Identity;
+using Nocturne.API.Controllers.V4.Platform;
 using Nocturne.API.Controllers.V4.Profiles;
 using Xunit;
 using V4NotificationsController = Nocturne.API.Controllers.V4.Monitoring.NotificationsController;
@@ -48,6 +49,7 @@ public class DemoSubjectGatedEndpointsTests
         { typeof(MemberInviteController), nameof(MemberInviteController.AcceptInvite) },
         { typeof(MembershipRequestController), nameof(MembershipRequestController.CreateRequest) },
         { typeof(AuthorizationController), nameof(AuthorizationController.CreateSubject) },
+        { typeof(AuthorizationController), nameof(AuthorizationController.UpdateSubject) },
 
         // Teams. The shared subject would be a manager of every team any visitor made or joined,
         // and every later visitor could run them. What is open is in DemoSubjectTeamSurfaceTests.
@@ -120,6 +122,12 @@ public class DemoSubjectGatedEndpointsTests
         // The webhook tester posts to a caller-named destination from inside the deployment's
         // network. It carries no permission attribute at all, so [Authorize] is the whole gate.
         { typeof(WebhookSettingsController), nameof(WebhookSettingsController.TestWebhookSettings) },
+
+        // An issue or a pull request is opened under the operator's own GitHub account.
+        { typeof(SupportController), nameof(SupportController.CreateIssue) },
+        { typeof(TranslationsController), nameof(TranslationsController.SubmitContribution) },
+        { typeof(TranslationsController), nameof(TranslationsController.SubmitDrafts) },
+        { typeof(ContentContributionsController), nameof(ContentContributionsController.SubmitContribution) },
 
         // Session management on a shared subject acts on other visitors' sessions, not the
         // caller's. List stays open — see TheSessionListStaysOpenWhileRevocationDoesNot.

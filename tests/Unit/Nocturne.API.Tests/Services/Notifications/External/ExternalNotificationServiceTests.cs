@@ -403,14 +403,14 @@ public sealed class ExternalNotificationServiceTests : IDisposable
         await SendAsync(Operator, Request("other", ExternalNotificationAudience.Members));
         var maintenance = _stored.Values.Where(n => n.SourceId == "maintenance").Select(n => n.Id).ToList();
 
-        var withdrawn = await Service().WithdrawAsync(Operator, Context, "maintenance", CancellationToken.None);
+        var withdrawn = await Service().WithdrawAsync(Operator, Context, "maintenance", null, CancellationToken.None);
 
         withdrawn.Result!.WithdrawnCount.Should().Be(3);
         _archived.Select(a => a.Id).Should().BeEquivalentTo(maintenance);
         _archived.Should().OnlyContain(a => a.Reason == NotificationArchiveReason.Withdrawn
             && Recipients[a.Id] == a.UserId);
 
-        var again = await Service().WithdrawAsync(Operator, Context, "maintenance", CancellationToken.None);
+        var again = await Service().WithdrawAsync(Operator, Context, "maintenance", null, CancellationToken.None);
         again.Result!.WithdrawnCount.Should().Be(0);
 
         var resent = await SendAsync(Operator, Request("maintenance", ExternalNotificationAudience.Members));
@@ -418,10 +418,31 @@ public sealed class ExternalNotificationServiceTests : IDisposable
         _stored.Should().HaveCount(6, "a withdrawn key stays used");
     }
 
+    [Theory]
+    [InlineData("owner", 3)]
+    [InlineData("admin", 3)]
+    [InlineData("viewer", 1)]
+    [InlineData("gone", 0)]
+    public async Task AnAppWithdrawsWhatItsGranterMayReach(string granter, int withdrawn)
+    {
+        var subject = granter switch { "owner" => Owner, "admin" => Admin, "viewer" => Viewer, _ => Guid.NewGuid() };
+        await SendAsync(App, Request("a", ExternalNotificationAudience.Members), grantingSubjectId: Owner);
+
+        var outcome = await Service().WithdrawAsync(App, Context, "a", subject, CancellationToken.None);
+
+        _archived.Should().HaveCount(withdrawn);
+        if (withdrawn == 0)
+            outcome.Refusal!.Error.Should().Be("unknown_key");
+        else
+            outcome.Result!.WithdrawnCount.Should().Be(withdrawn);
+        if (granter == "viewer")
+            _archived.Should().OnlyContain(a => a.UserId == Viewer.ToString());
+    }
+
     [Fact]
     public async Task WithdrawingAKeyNeverSentIsNotFound()
     {
-        var outcome = await Service().WithdrawAsync(Operator, Context, "never", CancellationToken.None);
+        var outcome = await Service().WithdrawAsync(Operator, Context, "never", null, CancellationToken.None);
 
         outcome.Refusal!.StatusCode.Should().Be(404);
         outcome.Refusal.Error.Should().Be("unknown_key");
@@ -714,7 +735,7 @@ public sealed class ExternalNotificationServiceTests : IDisposable
         var failing = () => SendAsync(Operator, Maintenance);
         await failing.Should().ThrowAsync<InvalidOperationException>();
         _beforeStore = null;
-        await Service().WithdrawAsync(Operator, Context, "maintenance", CancellationToken.None);
+        await Service().WithdrawAsync(Operator, Context, "maintenance", grantingSubjectId: null, CancellationToken.None);
 
         var repeated = await SendAsync(Operator, Maintenance);
 
@@ -728,7 +749,7 @@ public sealed class ExternalNotificationServiceTests : IDisposable
         _beforeStore = userId =>
         {
             if (userId == Admin.ToString())
-                Service().WithdrawAsync(Operator, Context, "maintenance", CancellationToken.None).GetAwaiter().GetResult();
+                Service().WithdrawAsync(Operator, Context, "maintenance", grantingSubjectId: null, CancellationToken.None).GetAwaiter().GetResult();
         };
 
         await SendAsync(Operator, Maintenance);
@@ -744,7 +765,7 @@ public sealed class ExternalNotificationServiceTests : IDisposable
         {
             if (userId != Admin.ToString())
                 return;
-            Service().WithdrawAsync(Operator, Context, "maintenance", CancellationToken.None).GetAwaiter().GetResult();
+            Service().WithdrawAsync(Operator, Context, "maintenance", grantingSubjectId: null, CancellationToken.None).GetAwaiter().GetResult();
             throw new InvalidOperationException("down");
         };
         var failing = () => SendAsync(Operator, Maintenance);
@@ -855,10 +876,52 @@ public sealed class ExternalNotificationServiceTests : IDisposable
         await MuteAsync(Viewer, Operator);
         await SendAsync(Operator, Request("maintenance", ExternalNotificationAudience.Members));
 
-        var outcome = await Service().WithdrawAsync(Operator, Context, "maintenance", CancellationToken.None);
+        var outcome = await Service().WithdrawAsync(Operator, Context, "maintenance", null, CancellationToken.None);
 
         outcome.Result!.WithdrawnCount.Should().Be(2);
         _archived.Select(a => a.UserId).Should().BeEquivalentTo([Owner.ToString(), Admin.ToString()]);
+    }
+
+    [Fact]
+    public async Task ANoticeHeldBackByAMuteIsNoStoppedClaim()
+    {
+        await MuteAsync(Owner, Operator);
+        await SendAsync(Operator, Request("while-muted", ExternalNotificationAudience.Owners));
+        await MuteAsync(Owner, Operator, muted: false);
+        _clock.Advance(ExternalNotificationLedger.ClaimBound);
+
+        var repeat = await SendAsync(Operator, Request("while-muted", ExternalNotificationAudience.Owners));
+
+        repeat.Recipients.Single().Status.Should().Be(ExternalNotificationDelivery.Muted);
+        _stored.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task ASendThatFailsKeepsTheMuteOnRecord()
+    {
+        await MuteAsync(Viewer, Operator);
+        _beforeStore = _ => throw new InvalidOperationException("down");
+        var failing = () => SendAsync(Operator, Maintenance);
+        await failing.Should().ThrowAsync<InvalidOperationException>();
+        _beforeStore = null;
+        await MuteAsync(Viewer, Operator, muted: false);
+
+        await SendAsync(Operator, Maintenance);
+
+        Recipients.Values.Should().BeEquivalentTo([Owner.ToString(), Admin.ToString()]);
+    }
+
+    [Fact]
+    public async Task AWithdrawnKeyThatEveryoneHadMutedReachesNoOneElse()
+    {
+        await MuteAsync(Owner, Operator);
+        await SendAsync(Operator, Request("maintenance", ExternalNotificationAudience.Owners));
+
+        var outcome = await Service().WithdrawAsync(Operator, Context, "maintenance", null, CancellationToken.None);
+        await SendAsync(Operator, Maintenance);
+
+        outcome.Result!.WithdrawnCount.Should().Be(0);
+        _stored.Should().BeEmpty();
     }
 
     private static TestRequest Request(string key, ExternalNotificationAudience? audience, bool link = false) =>

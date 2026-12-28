@@ -62,7 +62,7 @@ public sealed class ExternalNoticeMutes(
 
         var now = clock.GetUtcNow().UtcDateTime;
         var reachesEveryone = (await memberships.ListLivePeopleAsync(tenant.TenantId, now, ct))
-            .Where(p => ExternalNotificationService.MayNameAnAudience(p))
+            .Where(ExternalNotificationService.ReachesOtherMembers)
             .Select(p => p.SubjectId)
             .ToHashSet();
         var apps = (await grants.ListUnrevokedAppGrantsAsync(ct))

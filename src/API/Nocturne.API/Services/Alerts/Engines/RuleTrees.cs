@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Text.Json;
 using Nocturne.API.Services.Alerts.Conditions;
 using Nocturne.Core.Alerts.Native;
@@ -68,21 +67,18 @@ internal readonly record struct ConditionLeaf(AlertConditionType? Kind, JsonElem
 /// <para>
 /// Every evaluation pass reads every rule's leaves, twice (<see cref="RuleReferenceResolver"/> and
 /// <see cref="RuleDataNeeds"/>), so a description is kept per condition, keyed by the columns it
-/// was read from. The cache is cleared whole when it outgrows <see cref="CacheLimit"/>.
+/// was read from (<see cref="RuleTextCache{TKey,TValue}"/>).
 /// </para>
 /// </remarks>
 internal static class RuleTrees
 {
-    /// <summary>Descriptions kept before the cache is cleared.</summary>
-    internal const int CacheLimit = 4096;
+    private static readonly RuleTextCache<DescriptionKey, Description> Descriptions = new(k => k.Length);
 
-    private static readonly ConcurrentDictionary<DescriptionKey, Description> Descriptions = new();
+    private static readonly RuleTextCache<NextChangeKey, bool> NextChangeVerdicts = new(k => k.Conditions.Length);
 
-    private static readonly ConcurrentDictionary<NextChangeKey, bool> NextChangeVerdicts = new();
+    private static readonly RuleTextCache<NextChangeKey, bool> FollowsRangeVerdicts = new(k => k.Conditions.Length);
 
-    private static readonly ConcurrentDictionary<NextChangeKey, bool> FollowsRangeVerdicts = new();
-
-    private static readonly ConcurrentDictionary<DescriptionKey, IReadOnlyList<string>> FactsRead = new();
+    private static readonly RuleTextCache<DescriptionKey, IReadOnlyList<string>> FactsRead = new(k => k.Length);
 
     /// <summary>
     /// The leaves of the rule's body in pre-order, then those of its auto-resolve tree when
@@ -116,6 +112,12 @@ internal static class RuleTrees
         return [.. Leaves(AlertConditionType.Composite, SmartSnoozeConditions.AndBody(conditions))
             .Select(leaf => leaf with { Path = AlertConditionTypeNames.SnoozePathRoot + leaf.Path[root.Length..] })];
     }
+
+    /// <summary>The leaves of a body, then those of <paramref name="autoResolveParams"/>, enabled or not.</summary>
+    /// <exception cref="RustAlertEngineException">The engine rejected the request.</exception>
+    public static IReadOnlyList<ConditionLeaf> Leaves(
+        AlertConditionType type, string conditionParams, string? autoResolveParams) =>
+        Describe(type, conditionParams, autoResolveParams).All;
 
     /// <summary>
     /// Whether the body stored as <paramref name="conditionParams"/> cannot be true while every leaf of
@@ -156,9 +158,7 @@ internal static class RuleTrees
             return kept;
 
         var reads = RustAlertEngine.RuleReads(ConditionsRequest(rule));
-        if (FactsRead.Count >= CacheLimit)
-            FactsRead.Clear();
-        FactsRead[key] = reads;
+        FactsRead.Keep(key, reads);
         return reads;
     }
 
@@ -180,9 +180,7 @@ internal static class RuleTrees
 
         var waits = RustAlertEngine.ReferencesWallClock(ConditionsRequest(rule))
                     && Reads(rule).All(ContextFactWrites.SweepMayWaitFor);
-        if (NextChangeVerdicts.Count >= CacheLimit)
-            NextChangeVerdicts.Clear();
-        NextChangeVerdicts[key] = waits;
+        NextChangeVerdicts.Keep(key, waits);
         return waits;
     }
 
@@ -204,9 +202,7 @@ internal static class RuleTrees
             return kept;
 
         var follows = !ReferencesWallClock(rule);
-        if (FollowsRangeVerdicts.Count >= CacheLimit)
-            FollowsRangeVerdicts.Clear();
-        FollowsRangeVerdicts[key] = follows;
+        FollowsRangeVerdicts.Keep(key, follows);
         return follows;
     }
 
@@ -293,10 +289,8 @@ internal static class RuleTrees
         if (response.AutoResolveTree is { ValueKind: JsonValueKind.Object } autoResolveTree)
             Collect(autoResolveTree, all);
 
-        if (Descriptions.Count >= CacheLimit)
-            Descriptions.Clear();
         var description = new Description(body, all, bodyTree);
-        Descriptions[key] = description;
+        Descriptions.Keep(key, description);
         return description;
     }
 
@@ -378,7 +372,10 @@ internal static class RuleTrees
     }
 
     private readonly record struct DescriptionKey(
-        AlertConditionType Type, string ConditionParams, string? AutoResolveParams);
+        AlertConditionType Type, string ConditionParams, string? AutoResolveParams)
+    {
+        public int Length => ConditionParams.Length + (AutoResolveParams?.Length ?? 0);
+    }
 
     /// <summary>A rule's <c>on_unknown</c> decides whether it is wall-clock, so it keys the verdict.</summary>
     private readonly record struct NextChangeKey(DescriptionKey Conditions, string OnUnknown);

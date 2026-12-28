@@ -553,6 +553,9 @@ public class StateSpanRepositoryTests : IDisposable
         var spans = await _repository.GetActivityStateSpansAsync();
 
         spans.Should().ContainSingle().Which.Source.Should().Be("primary");
+        (await _repository.CountActivityStateSpansAsync(null, null)).Should().Be(1);
+        (await _repository.CountActivityStateSpansAsync(start, start)).Should().Be(1);
+        (await _repository.CountActivityStateSpansAsync(start.AddMinutes(1), null)).Should().Be(0);
     }
 
     [Fact]

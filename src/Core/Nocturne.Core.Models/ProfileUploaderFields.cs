@@ -286,6 +286,11 @@ public static class ProfileUploaderFields
     /// <summary>Whether <paramref name="key"/> is one no uploaded field may be served under.</summary>
     public static bool IsReserved(string key) => ReservedKeys.Contains(key);
 
+    /// <summary>What <see cref="Keep"/> kept, less the fields <see cref="Profile.WithoutPushTarget"/> leaves out.</summary>
+    public static Dictionary<string, object?>? WithoutPushTarget(Dictionary<string, object?>? record) =>
+        record?.Where(field => field.Key is not (DeviceTokenKey or BundleIdentifierKey or TeamIdKey or ExtensionDataKey))
+            .ToDictionary();
+
     /// <summary>Serves on <paramref name="profile"/> what <see cref="Keep"/> kept.</summary>
     public static void Restore(Profile profile, IReadOnlyDictionary<string, object?>? record)
     {

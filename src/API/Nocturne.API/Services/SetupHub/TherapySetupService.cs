@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Microsoft.EntityFrameworkCore;
 using Nocturne.API.Services.Profiles;
 using Nocturne.API.Services.Profiles.Resolvers;
@@ -85,6 +86,10 @@ public class TherapySetupService(
             TherapyUnitPlausibility.Rules);
     }
 
+    /// <summary>Writes a stored infinity by its name; the serializer throws on one otherwise.</summary>
+    private static readonly JsonSerializerOptions RevisionJson =
+        new() { NumberHandling = JsonNumberHandling.AllowNamedFloatingPointLiterals };
+
     /// <remarks>
     /// Stored with a confirmation, so a change to what it is made from, or to how a schedule entry is written as
     /// JSON, asks every owner to confirm again.
@@ -106,7 +111,7 @@ public class TherapySetupService(
             CarbRatio = carbRatio?.Entries,
             Sensitivity = sensitivity?.Entries,
             TargetRange = targetRange?.Entries,
-        })))[..32];
+        }, RevisionJson)))[..32];
 
     public async Task<TherapyReview> ConfirmAsync(string revision, CancellationToken ct)
     {
