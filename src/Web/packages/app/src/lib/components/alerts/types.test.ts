@@ -1671,6 +1671,12 @@ describe("markChannelsSaved", () => {
     expect(toChannelRequest(state.channels[0]).secret).toBe(next);
   });
 
+  it("keeps a secret that another save stored in between", () => {
+    const state = withChannels(added({ secret: undefined }));
+    markChannelsSaved(state, structuredClone(state), [stopped]);
+    expect(toChannelRequest(state.channels[0]).secret).toBeUndefined();
+  });
+
   it("does not bring back a secret that was removed while the save ran", () => {
     const sent = withChannels(added({ secret: undefined, hasSecret: true }));
     const state = withChannels(added({ secret: "", hasSecret: false }));
