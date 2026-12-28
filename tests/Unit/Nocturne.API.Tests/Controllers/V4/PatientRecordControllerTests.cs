@@ -19,6 +19,7 @@ using Nocturne.Core.Models.V4;
 using Xunit;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Tests.Shared.Infrastructure;
+using Nocturne.Infrastructure.Data.Services;
 
 namespace Nocturne.API.Tests.Controllers.V4;
 

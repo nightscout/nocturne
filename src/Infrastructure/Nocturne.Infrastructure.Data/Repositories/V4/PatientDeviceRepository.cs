@@ -266,6 +266,7 @@ public class PatientDeviceRepository : IPatientDeviceRepository
             if (reranked)
                 await GlucoseStreamFlags.RequestHistoryAsync(ctx, stamp: true, token);
             if (unexplained)
+                // Stryker disable once Statement,Boolean : the request is a no-op off PostgreSQL, so no SQLite unit test can tell it apart; the PostgreSQL integration tests pin the job it names
                 await RequestExplainAsync(ctx, token);
         }, ct);
 
@@ -311,6 +312,7 @@ public class PatientDeviceRepository : IPatientDeviceRepository
             .Where(e => ids.Contains(e.Id))
             .ExecuteUpdateAsync(u => u.SetProperty(e => e.UnexplainedSince, since), ct);
         if (listed > 0)
+            // Stryker disable once Statement,Boolean : the request is a no-op off PostgreSQL, so no SQLite unit test can tell it apart; the PostgreSQL integration tests pin the job it names
             await RequestExplainAsync(ctx, ct);
         return listed;
     }

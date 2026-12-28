@@ -552,6 +552,9 @@ public sealed class StoringConnectorPublisher(IConnectorStateStore? state = null
     /// <summary>Whether a publish of patient devices reports that the store failed.</summary>
     public bool FailDevices { get; set; }
 
+    /// <summary>The <c>copiedBefore</c> argument of each publish of patient devices that sent any.</summary>
+    public List<IReadOnlyCollection<Guid>> DevicesCopiedBefore { get; } = [];
+
     /// <summary>Whether a publish of patient insulins reports that the store failed.</summary>
     public bool FailInsulins { get; set; }
 
@@ -571,6 +574,8 @@ public sealed class StoringConnectorPublisher(IConnectorStateStore? state = null
 
     public Task<MirroredRows?> MirrorPatientDevicesAsync(IReadOnlyList<PatientDevice> devices, IReadOnlyCollection<Guid> copiedBefore, string source, CancellationToken cancellationToken = default)
     {
+        if (devices.Count > 0)
+            DevicesCopiedBefore.Add(copiedBefore);
         return FailDevices && devices.Count > 0 ? Task.FromResult<MirroredRows?>(null) : Mirror(devices, copiedBefore, CopiedDevices, device => device.Id);
     }
 

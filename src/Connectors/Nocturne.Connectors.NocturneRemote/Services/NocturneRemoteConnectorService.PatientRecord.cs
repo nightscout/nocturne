@@ -16,6 +16,12 @@ public partial class NocturneRemoteConnectorService
     internal const string CopiedDevicesKey = "copiedPatientDevices";
 
     /// <summary>
+    ///     Where a version before the store kept it itself listed the devices that were stored and not given their records.
+    ///     Read until a publish took them over.
+    /// </summary>
+    internal const string UnfinishedDevicesKey = "unfinishedPatientDevices";
+
+    /// <summary>
     ///     The types copied before every other but glucose. A reading waits only for the devices, and only when it
     ///     names a new one (<see cref="NamesANewDevice"/>).
     /// </summary>
@@ -128,7 +134,7 @@ public partial class NocturneRemoteConnectorService
             ? (await CopyRowsAsync<PatientDevice>(
                 SyncDataType.PatientDevices, NocturneRemoteConstants.PatientDevices, CopiedDevicesKey, row => row.Id,
                 (publisher, sent, before) => publisher.Device.MirrorPatientDevicesAsync(sent, before, ConnectorSource, ct),
-                access, config, result, ct)).Rows
+                access, config, result, ct, unfinishedKey: UnfinishedDevicesKey)).Rows
             : MirroredRows.None;
 
     private enum CopiesUnknown
@@ -143,13 +149,15 @@ public partial class NocturneRemoteConnectorService
         Lost,
     }
 
+    /// <param name="unfinishedKey"><see cref="UnfinishedDevicesKey"/>, whose rows are sent as not copied before, which has the store list them.</param>
     /// <returns>
     ///     What the tenant holds, which is what earlier syncs copied when this one could read or store nothing.
     /// </returns>
     private async Task<(MirroredRows Rows, CopiesUnknown Unknown)> CopyRowsAsync<T>(
         SyncDataType type, string endpoint, string copiedKey, Func<T, Guid> idOf,
         Func<IConnectorPublisher, IReadOnlyList<T>, IReadOnlyCollection<Guid>, Task<MirroredRows?>> mirror,
-        ReadAccess access, NocturneRemoteConnectorConfiguration config, SyncResult result, CancellationToken ct)
+        ReadAccess access, NocturneRemoteConnectorConfiguration config, SyncResult result, CancellationToken ct,
+        string? unfinishedKey = null)
         where T : class
     {
         var publisher = Publisher is { IsAvailable: true } available ? available : null;
@@ -159,6 +167,7 @@ public partial class NocturneRemoteConnectorService
         {
             var stored = await VendorStateAsync<List<Guid>>(copiedKey, ct);
             before = stored ?? [];
+            var unfinished = unfinishedKey is null ? null : await VendorStateAsync<List<Guid>>(unfinishedKey, ct);
             // A copy of a row with no id cannot be recognized, so every sync would add another.
             T[] sent =
             [
@@ -168,7 +177,7 @@ public partial class NocturneRemoteConnectorService
             access.Read.Add(type);
 
             // As for every other type, an empty answer publishes nothing and so cannot fail to.
-            var rows = publisher is not null ? await mirror(publisher, sent, before)
+            var rows = publisher is not null ? await mirror(publisher, sent, [.. before.Except((unfinished ?? []).Intersect(sent.Select(idOf)))])
                 : sent.Length == 0 ? MirroredRows.None
                 : null;
             if (rows is { Follows: false } && stored is null && sent.Length > 0)
@@ -184,6 +193,11 @@ public partial class NocturneRemoteConnectorService
                         $"record which {type} were copied",
                         () => SetVendorStateAsync<List<Guid>>(copiedKey, [.. before, .. added], ct), ct);
             }
+
+            if (rows is not null && unfinished is not null && sent.Length > 0)
+                await WriteStateBestEffortAsync(
+                    $"record that the store lists the unfinished {type}",
+                    () => SetVendorStateAsync<List<Guid>>(unfinishedKey!, null, ct), ct);
 
             if (rows is not null)
                 return (rows, CopiesUnknown.No);

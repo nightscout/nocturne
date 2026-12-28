@@ -66,13 +66,12 @@ internal sealed class PatientDeviceHistory(
                 seenAt.ToUnixTimeMilliseconds(),
                 ct);
 
-    public async Task ExplainWrittenAsync(IReadOnlyCollection<Guid> written, CancellationToken ct) =>
-        await ExplainEachAsync(
-            (await patientDevices.GetUnexplainedAsync(ct)).Where(device => written.Contains(device.Device.Id) && !IsOverdue(device)), ct);
+    public Task ExplainWrittenAsync(IReadOnlyCollection<Guid> written, CancellationToken ct) =>
+        ExplainEachAsync(device => written.Contains(device.Device.Id) && !IsOverdue(device), ct);
 
     public async Task<DateTimeOffset?> ExplainOverdueAsync(CancellationToken ct)
     {
-        var failed = await ExplainEachAsync((await patientDevices.GetUnexplainedAsync(ct)).Where(IsOverdue), ct);
+        var failed = await ExplainEachAsync(IsOverdue, ct);
         if (failed > 0)
             throw new InvalidOperationException($"{failed} device(s) could not be given their records.");
 
@@ -84,51 +83,67 @@ internal sealed class PatientDeviceHistory(
     private bool IsOverdue(UnexplainedDevice device) =>
         device.Since <= time.GetUtcNow().UtcDateTime - IPatientDeviceRepository.ExplainDelay;
 
+    /// <param name="isOwn">
+    /// Which devices are the caller's. Asked again before each one's turn: the devices before it can take minutes, in
+    /// which a writer's become the job's.
+    /// </param>
+    /// <param name="ct">Cancels the work.</param>
     /// <returns>How many could not be finished.</returns>
-    private async Task<int> ExplainEachAsync(IEnumerable<UnexplainedDevice> devices, CancellationToken ct)
+    private async Task<int> ExplainEachAsync(Func<UnexplainedDevice, bool> isOwn, CancellationToken ct)
     {
         var failed = 0;
-        foreach (var listed in devices.ToList())
+        foreach (var device in (await patientDevices.GetUnexplainedAsync(ct)).Where(isOwn).ToList())
         {
-            try
-            {
-                // The devices before it can take minutes, in which this one can be changed, deleted or finished.
-                if (!await IsStillListedAsync(listed, ct))
-                    continue;
-
-                if (await ExplainAsync(listed.Device, ct))
-                {
-                    var current = reader.IsHistoryClamped
-                        ? await IsStillListedAsync(listed, ct)
-                        : await patientDevices.MarkExplainedAsync(listed, ct);
-                    if (!current)
-                        await RedoAsync(listed.Device, ct);
-                    continue;
-                }
-            }
-            catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
-            {
-                logger.LogError(ex, "Failed to give device {DeviceId} its records", listed.Device.Id);
-            }
-
-            failed++;
+            if (isOwn(device) && !await TryExplainAsync(device, ct))
+                failed++;
         }
 
         return failed;
     }
 
-    private async Task<bool> IsStillListedAsync(UnexplainedDevice device, CancellationToken ct) =>
-        (await patientDevices.GetUnexplainedAsync(ct)).Any(d => d.Device.Id == device.Device.Id && d.Since == device.Since);
+    private async Task<bool> TryExplainAsync(UnexplainedDevice listed, CancellationToken ct)
+    {
+        try
+        {
+            if (!await IsStillListedAsync(listed, ct))
+                return true;
+
+            var finished = false;
+            try
+            {
+                finished = await ExplainAsync(listed.Device, ct);
+            }
+            finally
+            {
+                // Also for a run that failed or was canceled, which can have written some of the sessions.
+                await SettleAsync(listed, finished && !reader.IsHistoryClamped, CancellationToken.None);
+            }
+
+            return finished;
+        }
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
+        {
+            logger.LogError(ex, "Failed to give device {DeviceId} its records", listed.Device.Id);
+            return false;
+        }
+    }
 
     /// <summary>
-    /// Undoes what was done for <paramref name="device"/> as it was before a write that came meanwhile: that writer can
-    /// have finished first, and the sensor sessions inferred here after it would stay.
+    /// Takes the device out of the list when <paramref name="finished"/>. One that is no longer listed as
+    /// <paramref name="listed"/> was changed, deleted or finished by another run meanwhile, so sensor sessions of the
+    /// older version can have been written last: it is listed again, or loses its sessions when it was deleted.
     /// </summary>
-    private async Task RedoAsync(PatientDevice device, CancellationToken ct)
+    private async Task SettleAsync(UnexplainedDevice listed, bool finished, CancellationToken ct)
     {
-        if (!await patientDevices.MarkUnexplainedAsync(device.Id, ct))
-            await ForgetAsync(device, ct);
+        var asListed = finished
+            ? await patientDevices.MarkExplainedAsync(listed, ct)
+            : await IsStillListedAsync(listed, ct);
+        if (!asListed && !await patientDevices.MarkUnexplainedAsync(listed.Device.Id, ct))
+            await ForgetAsync(listed.Device, ct);
     }
+
+    private async Task<bool> IsStillListedAsync(UnexplainedDevice device, CancellationToken ct) =>
+        (await patientDevices.GetUnexplainedAsync(ct)).Any(d => d.Device.Id == device.Device.Id && d.Since == device.Since);
 
     /// <remarks>
     /// The inference runs for a device of every category: one that was a CGM before the change still has sensor

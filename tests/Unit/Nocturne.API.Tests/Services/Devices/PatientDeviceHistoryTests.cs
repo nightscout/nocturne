@@ -8,6 +8,7 @@ using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Repositories.V4;
+using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Infrastructure;
 
 namespace Nocturne.API.Tests.Services.Devices;
@@ -187,16 +188,36 @@ public sealed class PatientDeviceHistoryTests : IDisposable
         (await LeftAsync()).Should().Equal(device.Id);
     }
 
-    public static TheoryData<bool, bool> Clamps => new() { { false, false }, { false, true }, { true, false }, { true, true } };
+    public static TheoryData<bool, string> Ends
+    {
+        get
+        {
+            var data = new TheoryData<bool, string>();
+            foreach (var end in new[] { "done", "last day only", "unmatched", "canceled" })
+            {
+                data.Add(false, end);
+                data.Add(true, end);
+            }
+
+            return data;
+        }
+    }
 
     /// <summary>What was inferred after the other writer had finished would otherwise stay for a device that no longer explains it.</summary>
     [Theory]
-    [MemberData(nameof(Clamps))]
-    public async Task ADeviceThatAnotherWriterFinishedMeanwhile_IsGoneThroughAgain_AndADeletedOneForgotten(bool deleted, bool clamped)
+    [MemberData(nameof(Ends))]
+    public async Task ADeviceThatAnotherWriterFinishedMeanwhile_IsListedAgain_AndADeletedOneForgotten(bool deleted, string end)
     {
         var device = await AddAsync();
-        if (clamped)
+        using var canceled = new CancellationTokenSource();
+        if (end == "last day only")
             _reader.ClampMemberHistory();
+        var work = new Mock<ISensorSessionInferenceService>();
+        _inference
+            .Setup(i => i.RunAsync(
+                It.IsAny<TenantContext>(), It.IsAny<Func<ISensorSessionInferenceService, CancellationToken, Task>>(),
+                It.IsAny<CancellationToken>()))
+            .Returns((TenantContext _, Func<ISensorSessionInferenceService, CancellationToken, Task> run, CancellationToken ct) => run(work.Object, ct));
         Matches(async read =>
         {
             _clock.Advance(TimeSpan.FromSeconds(1));
@@ -205,13 +226,62 @@ public sealed class PatientDeviceHistoryTests : IDisposable
             await _devices.MarkExplainedAsync((await _devices.GetUnexplainedAsync()).Single());
             if (deleted)
                 await _devices.DeleteAsync(read.Id, WriteOrigin.Live);
+            if (end == "canceled")
+            {
+                await canceled.CancelAsync();
+                throw new OperationCanceledException(canceled.Token);
+            }
+
+            return end == "unmatched" ? null : 0;
+        });
+
+        var explain = () => _history.ExplainWrittenAsync([device.Id], canceled.Token);
+        if (end == "canceled")
+            await explain.Should().ThrowAsync<OperationCanceledException>();
+        else
+            await explain();
+
+        (await LeftAsync()).Should().Equal(deleted ? [] : [device.Id]);
+        work.Verify(i => i.ForgetDeviceAsync(It.IsAny<PatientDevice>(), It.IsAny<CancellationToken>()), deleted ? Times.Once : Times.Never);
+    }
+
+    /// <summary>The job starts on it at that time, and two runs side by side would each make the other's do over.</summary>
+    [Fact]
+    public async Task AWriter_StopsWhenItsNextDeviceHasBecomeTheJobs()
+    {
+        await AddAsync(serial: "1");
+        await AddAsync(serial: "2");
+        Matches(_ =>
+        {
+            _clock.Advance(IPatientDeviceRepository.ExplainDelay);
+            return Task.FromResult<int?>(0);
+        });
+
+        await WriteAsync();
+
+        GoneThrough().Should().ContainSingle();
+        (await LeftAsync()).Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task ADeviceChangedBeforeItsTurn_IsLeftToTheWriterThatChangedIt()
+    {
+        await AddAsync(serial: "1");
+        await AddAsync(serial: "2");
+        Matches(async current =>
+        {
+            Matches(_ => Task.FromResult<int?>(0));
+            _clock.Advance(TimeSpan.FromSeconds(1));
+            var other = (await _devices.GetAllAsync()).Single(d => d.Id != current.Id);
+            other.SerialNumber = "3";
+            await _devices.UpdateAsync(other.Id, other, WriteOrigin.Live);
             return 0;
         });
 
         await WriteAsync();
 
-        (await LeftAsync()).Should().Equal(deleted ? [] : [device.Id]);
-        _inference.Invocations.Should().HaveCount(deleted ? 2 : 1);
+        GoneThrough().Should().ContainSingle();
+        (await LeftAsync()).Should().ContainSingle();
     }
 
     [Fact]

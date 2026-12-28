@@ -82,6 +82,9 @@ public class PatientDeviceExplainRequestPostgresTests() : MigratedDatabase("pati
         (await TakeRequestAsync(tenant)).Should().BeFalse("it is deleted");
         await devices.RestoreAsync(device.Id, WriteOrigin.Live);
         (await TakeRequestAsync(tenant)).Should().BeTrue("it is restored");
+        await devices.DeleteAsync(device.Id, WriteOrigin.Live);
+        await devices.BulkRestoreAsync([device.Id], WriteOrigin.Live);
+        (await TakeRequestAsync(tenant)).Should().BeTrue("it is restored");
     }
 
     [Fact]

@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using System.Net;
 using System.Text;
 using System.Text.Json;
@@ -90,6 +91,25 @@ public class NocturneRemotePatientRecordTests
         var basal = Stored<TempBasal>().Should().ContainSingle().Subject;
         basal.InsulinContext!.PatientInsulinId.Should().Be(StoringConnectorPublisher.CopyIdOf(Insulin));
         basal.PatientDeviceId.Should().Be(StoringConnectorPublisher.CopyIdOf(Pump));
+    }
+
+    /// <summary>An earlier version listed the device, and the store lists one that was not copied before.</summary>
+    [Fact]
+    public async Task ADeviceAnEarlierVersionLeftUnfinishedIsSentAsNotCopiedBeforeUntilAPublishSucceeds()
+    {
+        await SyncAsync(SyncDataType.PatientDevices);
+        await _publisher.State.SetVendorAsync(
+            "nocturne-remote-connector", NocturneRemoteConnectorService.UnfinishedDevicesKey, new JsonArray(Pump.ToString()));
+        _publisher.DevicesCopiedBefore.Clear();
+
+        _publisher.FailDevices = true;
+        await SyncAsync(SyncDataType.PatientDevices);
+        _publisher.FailDevices = false;
+        await SyncAsync(SyncDataType.PatientDevices);
+        await SyncAsync(SyncDataType.PatientDevices);
+
+        _publisher.DevicesCopiedBefore.Select(ids => ids.Contains(Pump)).Should().Equal(false, false, true);
+        (await _publisher.State.VendorAsync("nocturne-remote-connector", NocturneRemoteConnectorService.UnfinishedDevicesKey)).Should().BeNull();
     }
 
     [Fact]
