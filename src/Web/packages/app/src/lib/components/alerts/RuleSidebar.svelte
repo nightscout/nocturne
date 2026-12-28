@@ -1,7 +1,6 @@
 <script lang="ts">
   import { unnamedLabel } from "./alert-labels.svelte";
   import { toggled } from "#lib/utils/collections.js";
-  import { onMount, untrack } from "svelte";
   import * as Collapsible from "#lib/components/ui/collapsible/index.js";
   import { Switch } from "#lib/components/ui/switch/index.js";
   import { Badge } from "#lib/components/ui/badge/index.js";
@@ -32,7 +31,7 @@
   import GlassWater from "@lucide/svelte/icons/glass-water";
   import type { AlertRuleResponse } from "@nocturne/api-client";
   import type { ConditionNode } from "./types";
-  import { RuleTruths, type LeafTransitionLog } from "./leafEval";
+  import type { TruthLog } from "./replayTruth";
   import { FactSnapshotLog, leafFactText } from "./factSnapshot";
   import { rowLeafNode, rowLeafKind, rowWrappers } from "./ruleTree";
   import { FACT_GROUP_COLOURS, getFact, type LucideIconName } from "./factCatalog";
@@ -43,8 +42,9 @@
     rules: AlertRuleResponse[];
     editingRuleId?: string;
     treeByRule: Map<string, ConditionNode>;
-    leafIdsByRule: Map<string, Map<string, number>>;
-    leafLog: LeafTransitionLog;
+    /** `assignNodeIds` of each tree in `treeByRule`. */
+    nodeIdsByRule: Map<string, Map<ConditionNode, number>>;
+    truthLog: TruthLog;
     /**
      * Per-tick numeric fact snapshots used to annotate comparison leaves with the underlying value
      * at the playhead (e.g. "Site age < 3d · 1.2d"). Optional — the sidebar renders without
@@ -54,7 +54,7 @@
     currentTimeMs: number;
     /** Every rule starts expanded, not only the one under edit. */
     expanded?: boolean;
-    /** Each rule has a switch to leave it out; off, the selection is neither shown nor stored. */
+    /** Each rule has a switch to leave it out of the replay. */
     toggleable?: boolean;
     disabledRuleIds: Set<string>;
     availableRules: { id: string; name: string }[];
@@ -64,8 +64,8 @@
     rules,
     editingRuleId,
     treeByRule,
-    leafIdsByRule,
-    leafLog,
+    nodeIdsByRule,
+    truthLog,
     factLog,
     currentTimeMs,
     expanded = false,
@@ -83,38 +83,6 @@
     if (!factLog) return null;
     return leafFactText(node, factLog, currentTimeMs);
   }
-
-  const STORAGE_KEY = "nocturne.alertSim.disabledRules";
-
-  // Hydrate disabled-rule selection from sessionStorage on mount so the user's
-  // ON/OFF preferences persist across replay runs within a tab.
-  onMount(() => {
-    if (!toggleable || typeof sessionStorage === "undefined") return;
-    try {
-      const raw = sessionStorage.getItem(STORAGE_KEY);
-      if (!raw) return;
-      const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed)) {
-        disabledRuleIds = new Set(parsed.filter((x) => typeof x === "string"));
-      }
-    } catch {
-      // Ignore malformed storage payloads.
-    }
-  });
-
-  // Persist on every change. untrack prevents the writer from re-subscribing
-  // to its own write (which would flip the set's identity needlessly).
-  $effect(() => {
-    const ids = [...disabledRuleIds];
-    untrack(() => {
-      if (!toggleable || typeof sessionStorage === "undefined") return;
-      try {
-        sessionStorage.setItem(STORAGE_KEY, JSON.stringify(ids));
-      } catch {
-        // Quota / private mode — silently drop.
-      }
-    });
-  });
 
   const ICONS: Record<LucideIconName, typeof Droplet> = {
     droplet: Droplet,
@@ -161,34 +129,26 @@
     node: ConditionNode;
     /** The condition without them, or `undefined` for a group. */
     leaf: ConditionNode | undefined;
-    leafId: number | undefined;
+    nodeId: number;
     depth: number;
   }
 
   function rowsOf(
     node: ConditionNode,
-    ids: ReadonlyMap<string, number> | undefined,
+    ids: ReadonlyMap<ConditionNode, number> | undefined,
     depth = 0
   ): Row[] {
     const inner = rowLeafNode(node);
-    if (inner.type !== "composite") {
-      const leafId = inner._uid ? ids?.get(inner._uid) : undefined;
-      return leafId === undefined ? [] : [{ node, leaf: inner, leafId, depth }];
-    }
+    const nodeId = ids?.get(node);
+    if (inner.type !== "composite")
+      return nodeId === undefined ? [] : [{ node, leaf: inner, nodeId, depth }];
     const wrapped = inner !== node;
     const conditions = (inner.composite?.conditions ?? []).flatMap((child) =>
       rowsOf(child, ids, wrapped ? depth + 1 : depth)
     );
-    if (!wrapped || conditions.length === 0) return conditions;
-    return [{ node, leaf: undefined, leafId: undefined, depth }, ...conditions];
-  }
-
-  const truths = $derived(
-    new RuleTruths({ rules, treeByRule, leafIdsByRule, log: leafLog, disabledRuleIds })
-  );
-
-  function isTrue(node: ConditionNode): boolean {
-    return truths.at(node, currentTimeMs) === true;
+    return wrapped && nodeId !== undefined
+      ? [{ node, leaf: undefined, nodeId, depth }, ...conditions]
+      : conditions;
   }
 
   function toggleDisabled(id: string, enabled: boolean): void {
@@ -221,8 +181,8 @@
     {@const id = rule.id ?? ""}
     {@const disabled = disabledRuleIds.has(id)}
     {@const tree = treeByRule.get(id)}
-    {@const truth = !disabled && tree !== undefined && isTrue(tree)}
-    {@const rows = tree ? rowsOf(tree, leafIdsByRule.get(id)) : []}
+    {@const truth = !disabled && truthLog.isTrue(id, 0, currentTimeMs)}
+    {@const rows = tree ? rowsOf(tree, nodeIdsByRule.get(id)) : []}
     {@const isEditing = editingRuleId === id}
     {@const hasEditing = orderedRules[0]?.id === editingRuleId && !!editingRuleId}
 
@@ -290,12 +250,12 @@
           {:else}
             <ul class="space-y-1">
               {#each rows as row (row.node)}
-                {@const met = isTrue(row.node)}
+                {@const met = !disabled && truthLog.isTrue(id, row.nodeId, currentTimeMs)}
                 {@const wrappers = rowWrappers(row.node)}
                 {@const currentValue = row.leaf ? leafCurrentValue(row.leaf) : null}
                 <li
                   data-testid={row.leaf ? "rule-leaf" : "rule-group"}
-                  data-leaf-id={row.leafId}
+                  data-node-id={row.nodeId}
                   data-truth={met ? "true" : "false"}
                   class="flex items-center gap-2 pl-(--indent) text-xs"
                   class:opacity-30={disabled}

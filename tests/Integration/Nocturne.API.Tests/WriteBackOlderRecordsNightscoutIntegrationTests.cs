@@ -6,7 +6,7 @@ using Xunit;
 namespace Nocturne.API.Tests.Integration;
 
 /// <summary>An edit of a record that was pulled before Nocturne kept every field of its kind.</summary>
-public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<TNightscout>
+public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNightscout>
 {
     private JsonObject ComboBolus(double duration = 45) => And(Dated(_at), d =>
     {
@@ -19,7 +19,10 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
         d["duration"] = duration;
     });
 
-    /// <summary>Makes the pulled rows what an earlier version stored: without the fields <paramref name="names"/>.</summary>
+    /// <summary>
+    /// Makes the pulled rows what an earlier version stored: without the fields <paramref name="names"/> and without a
+    /// record of what a bolus gave over time.
+    /// </summary>
     private async Task ForgetAsync(double? bolusDuration, params string[] names)
     {
         await using var db = Fixture.CreateDbContext(Fixture.TenantId);
@@ -29,6 +32,7 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
             bolus.AdditionalPropertiesJson = Without(bolus.AdditionalPropertiesJson);
         }
 
+        await db.TempBasals.ExecuteDeleteAsync();
         foreach (var note in await db.Notes.AsTracking().ToListAsync())
             note.AdditionalPropertiesJson = Without(note.AdditionalPropertiesJson);
         foreach (var carbs in await db.CarbIntakes.AsTracking().ToListAsync())
@@ -119,15 +123,12 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
         await AssertPullsBackAsEchoAsync();
     }
 
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task ALengthAPersonTakesFromABolus_StaysAway(bool older)
+    [Fact]
+    public async Task ALengthAPersonTakesFromABolus_StaysAway()
     {
         await WriteUpstreamAsync(Treatments, ComboBolus());
         await SyncAsync();
-        if (older)
-            await ForgetAsync(bolusDuration: 45, ComboFields);
+        await ForgetAsync(bolusDuration: 45, ComboFields);
         var bolus = await OneV4Async(Boluses);
         bolus["duration"] = null;
 

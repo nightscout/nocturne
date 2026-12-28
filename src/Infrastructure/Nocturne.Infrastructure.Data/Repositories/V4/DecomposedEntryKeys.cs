@@ -115,6 +115,18 @@ public sealed class DecomposedEntryKeys(INocturneDbContextFactory contexts, Time
     }
 
     /// <inheritdoc />
+    public async Task<bool> IsHeldBeforeAsync(string key, CancellationToken ct = default)
+    {
+        var forms = LegacyIdCase.LookupForms(key);
+        var rowIds = WriteBackSendAcceptedQuery.RowIds([key]);
+        await using var db = await contexts.CreateAsync(ct);
+        return await db.AnyOfASiteAsync([Sources(db.SensorGlucose), Sources(db.MeterGlucose), Sources(db.Calibrations)], ct);
+
+        IQueryable<string?> Sources<T>(IQueryable<T> rows) where T : V4TimeSeriesEntityBase =>
+            rows.IncludingDeleted().Where(e => (e.LegacyId != null && forms.Contains(e.LegacyId)) || rowIds.Contains(e.Id)).Select(e => e.DataSource);
+    }
+
+    /// <inheritdoc />
     public async Task<IReadOnlyList<SentDocument>> GetSentDocumentsAsync(IReadOnlyCollection<string> ids, CancellationToken ct = default)
     {
         await using var db = await contexts.CreateAsync(ct);
@@ -131,6 +143,34 @@ public sealed class DecomposedEntryKeys(INocturneDbContextFactory contexts, Time
             return db.SentDocumentsAsync(
                 live, e => (e.LegacyId != null && forms.Contains(e.LegacyId)) || rowIds.Contains(e.Id),
                 e => new KeptSend(e.Id, e.LegacyId, e.DataSource, e.WriteBackSentFingerprint!), ct);
+        }
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyCollection<string>> GetSentIdsOfDeletedAsync(
+        string source, IReadOnlyCollection<string> legacyIds, CancellationToken ct = default)
+    {
+        await using var db = await contexts.CreateAsync(ct);
+        var forms = LegacyIdCase.LookupForms(legacyIds);
+        var deleted = new HashSet<string>(StringComparer.Ordinal);
+        var live = new HashSet<string>(StringComparer.Ordinal);
+        await ReadAsync(db.SensorGlucose);
+        await ReadAsync(db.MeterGlucose);
+        await ReadAsync(db.Calibrations);
+        deleted.ExceptWith(live);
+        return deleted;
+
+        async Task ReadAsync<T>(IQueryable<T> rows) where T : V4TimeSeriesEntityBase, IWriteBackSent
+        {
+            var named = rows.Where(e => e.LegacyId != null && forms.Contains(e.LegacyId));
+            var sent = await db.LookUpPlannedForAsync(
+                forms.Length,
+                token => named.IncludingDeleted().Where(e => e.DeletedAt != null && e.DataSource == source)
+                    .KeptSendsAsync(e => new KeptSend(e.Id, e.LegacyId, e.DataSource, e.WriteBackSentFingerprint!), token),
+                ct);
+            deleted.UnionWith(sent.Where(send => !send.HeldBefore).Select(send => send.Key));
+            live.UnionWith(await db.LookUpPlannedForAsync(
+                forms.Length, token => named.Select(e => e.LegacyId!).ToListAsync(token), ct));
         }
     }
 

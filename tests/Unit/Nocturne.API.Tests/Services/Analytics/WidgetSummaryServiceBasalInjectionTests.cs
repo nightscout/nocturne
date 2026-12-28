@@ -2,6 +2,7 @@ using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Moq;
+using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.API.Services.Alerts;
@@ -82,6 +83,7 @@ public class WidgetSummaryServiceBasalInjectionTests
             Mock.Of<IEngineAlarmRelay>(),
             Mock.Of<IGlucoseStatusClassifier>(),
             Mock.Of<IAlertRepository>(),
+            Mock.Of<ITargetRangeResolver>(),
             Mock.Of<ICategoryReadContext>(),
             time,
             NullLogger<WidgetSummaryService>.Instance);

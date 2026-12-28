@@ -72,6 +72,12 @@ public enum NotificationLabel
     [EnumMember(Value = "mylife_cloud_ending_subtitle"), JsonStringEnumMemberName("mylife_cloud_ending_subtitle")]
     MyLifeCloudEndingSubtitle,
 
+    [EnumMember(Value = "finger_sticks_only"), JsonStringEnumMemberName("finger_sticks_only")]
+    FingerSticksOnly,
+
+    [EnumMember(Value = "finger_sticks_only_subtitle"), JsonStringEnumMemberName("finger_sticks_only_subtitle")]
+    FingerSticksOnlySubtitle,
+
     [EnumMember(Value = "open_alerts"), JsonStringEnumMemberName("open_alerts")]
     OpenAlerts,
 

@@ -18,28 +18,6 @@ namespace Nocturne.API.Tests.Integration;
 /// </summary>
 public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<TNightscout>
 {
-    /// <summary>Every combination of a value of each of <paramref name="axes"/>.</summary>
-    private static IEnumerable<object[]> Cross(params object[][] axes) =>
-        axes.Aggregate(Enumerable.Repeat(Array.Empty<object>(), 1), (rows, axis) => rows.SelectMany(row => axis.Select(value => (object[])[.. row, value])));
-
-    /// <summary>Deletes the one record of <paramref name="kind"/> reads serve.</summary>
-    private async Task DeleteTheOneStoredAsync(Kind kind, string api = "v1")
-    {
-        var id = (string)(await StoredAsync(kind)).Should().ContainSingle().Subject["_id"]!;
-        if (api != "v4")
-        {
-            await DeleteAsync($"/api/{api}/{kind.Collection}/{id}");
-        }
-        else
-        {
-            await using var db = Fixture.CreateDbContext(Fixture.TenantId);
-            var row = await db.Boluses.Where(b => !b.IsDuplicate).Select(b => b.Id).SingleAsync();
-            await DeleteAsync($"/api/v4/{Boluses}/{row}");
-        }
-
-        (await StoredAsync(kind)).Should().BeEmpty();
-    }
-
     public static IEnumerable<object[]> ADeleteOfAPulledRecord_RemovesItsDocument_OnlyOnceAnEditWasAccepted_Cases => Cross(
         ["sgv", "treatment", "target", "activity", "heart rate", "steps", "sleep"],
         ["accepted", "accepted, then changed there", "refused", "only there", "none"]);

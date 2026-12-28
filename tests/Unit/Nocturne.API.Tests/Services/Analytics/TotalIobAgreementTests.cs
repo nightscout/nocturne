@@ -502,7 +502,7 @@ public class TotalIobAgreementTests
         var service = new WidgetSummaryService(
             entries.Object, Mock.Of<ICanonicalGlucoseService>(), Mock.Of<Nocturne.API.Services.Glucose.IPrimaryCgm>(), Reader(now), InsulinDeliveryReaders.Over(),
             CurrentBasalReaders.Over(InsulinDeliveryReaders.Over(), _aps.Object), trackers.Object, Mock.Of<IEngineAlarmRelay>(),
-            Mock.Of<IGlucoseStatusClassifier>(), Mock.Of<IAlertRepository>(),
+            Mock.Of<IGlucoseStatusClassifier>(), Mock.Of<IAlertRepository>(), Mock.Of<ITargetRangeResolver>(),
             Mock.Of<ICategoryReadContext>(),
             TimeProvider.System, NullLogger<WidgetSummaryService>.Instance);
 

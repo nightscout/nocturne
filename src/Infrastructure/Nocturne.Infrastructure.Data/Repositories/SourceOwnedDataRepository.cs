@@ -362,6 +362,18 @@ public class SourceOwnedDataRepository : ISourceOwnedDataReader, ISourceOwnedDat
     }
 
     /// <inheritdoc/>
+    public virtual async Task<ILookup<Type, Guid>> CurrentTreatmentRowsAsync(
+        RecordSelector selector, DateTime since, DateTime now, CancellationToken ct)
+    {
+        await using var db = await _contexts.CreateAsync(ct);
+        await db.HoldConnectionOpenAsync(ct);
+        var rows = new List<(Type Model, Guid Id)>();
+        foreach (var table in PurgedTables.Where(t => LoopRecords.Entities.Contains(t.Entity)))
+            rows.AddRange((await table.CurrentAsync(db, selector, since, now, ct)).Select(id => (table.Model, id)));
+        return rows.ToLookup(row => row.Model, row => row.Id);
+    }
+
+    /// <inheritdoc/>
     public virtual async Task<SourcePurgeResult> SoftDeleteAsync(RecordSelector selector, CancellationToken ct)
     {
         await using var db = await _contexts.CreateAsync(ct);
@@ -419,17 +431,22 @@ public class SourceOwnedDataRepository : ISourceOwnedDataReader, ISourceOwnedDat
     /// of such a span is not deleted with it.
     /// </summary>
     private async Task<int> DeleteSpansAsync(
-        NocturneDbContext db, IQueryable<StateSpanEntity> spans, int ids, string scope, ISet<Guid> reopened, CancellationToken ct) =>
-        ids == 0
-            ? 0
-            : await db.ExecuteInTransactionJudgedByCommitAsync(
-                async token =>
-                {
-                    await db.PlanForEachArrayAsync(ids, token);
-                    return await db.AuditedSoftDeleteAsync(spans, _audit, scope, reopened: reopened, ct: token);
-                },
-                standsWithoutCheck: _ => false,
-                ct: ct);
+        NocturneDbContext db, IQueryable<StateSpanEntity> spans, int ids, string scope, ISet<Guid> reopened, CancellationToken ct)
+    {
+        if (ids == 0)
+            return 0;
+
+        var (count, kept) = await db.ExecuteInTransactionJudgedByCommitAsync(
+            async token =>
+            {
+                await db.PlanForEachArrayAsync(ids, token);
+                return await V4RecordTable<StateSpanEntity>.DeleteMarkingAsync(db, spans, _audit, scope, reopened, token);
+            },
+            standsWithoutCheck: _ => false,
+            ct: ct);
+        await LoopRecords.WithholdCopiesAsync<StateSpanEntity>(db, kept, CancellationToken.None);
+        return count;
+    }
 
     /// <inheritdoc/>
     public virtual async Task AllowReimportAsync(RecordSelector selector, CancellationToken ct)

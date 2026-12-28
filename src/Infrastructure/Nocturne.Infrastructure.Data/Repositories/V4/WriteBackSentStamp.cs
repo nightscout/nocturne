@@ -43,6 +43,19 @@ internal static class WriteBackSendAcceptedQuery
                 .Select(send => send.Document);
     }
 
+    /// <summary><see cref="IWriteBackSentKeys.IsHeldBeforeAsync"/> over the sources of the rows each table reads.</summary>
+    public static Task<bool> AnyOfASiteAsync(this NocturneDbContext db, IReadOnlyList<IQueryable<string?>> sources, CancellationToken ct) =>
+        db.WriteWithHistoryClampLiftedAsync(async token =>
+        {
+            foreach (var table in sources)
+            {
+                if ((await table.Distinct().ToListAsync(token)).Any(KeptSend.IsOfASite))
+                    return true;
+            }
+
+            return false;
+        }, ct);
+
     /// <summary>The ids among <paramref name="ids"/> that are a row's uuid.</summary>
     public static Guid[] RowIds(IEnumerable<string> ids) =>
         [.. ids.Select(id => Guid.TryParse(id, out var row) ? row : (Guid?)null).OfType<Guid>()];
@@ -64,7 +77,10 @@ internal sealed record KeptSend(Guid Id, string? LegacyId, string? Source, strin
     /// Whether upstream held the record's document before Nocturne had the record, because the Nightscout connector pulled
     /// it or a migration imported it.
     /// </summary>
-    public bool HeldBefore => DataSources.IsNightscoutConnector(Source) || (Source is not null && DataSources.NamesNoSingleUploader.Contains(Source));
+    public bool HeldBefore => IsOfASite(Source);
+
+    public static bool IsOfASite(string? source) =>
+        DataSources.IsNightscoutConnector(source) || (source is not null && DataSources.NamesNoSingleUploader.Contains(source));
 
     public SentDocument Document => new(Key, IsNocturnes: !HeldBefore);
 }

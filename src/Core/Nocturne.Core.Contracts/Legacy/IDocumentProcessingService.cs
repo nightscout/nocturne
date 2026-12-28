@@ -45,7 +45,8 @@ public interface IDocumentProcessingService
     /// <c>created_at</c>, as in Nightscout. For a treatment or activity, a <c>created_at</c> that names
     /// an offset sets the time and offset, and one that names none never moves a time it already
     /// holds. A <c>created_at</c> that does not parse never overrides a record's own time; a record
-    /// with no time of its own and such a <c>created_at</c> is dated now.
+    /// with no time of its own and such a <c>created_at</c> is dated now. An own time no date can hold
+    /// stays as sent, for the write to refuse (<see cref="RepresentableInstant"/>).
     /// </summary>
     void ProcessTimestamp(IProcessableDocument document);
 

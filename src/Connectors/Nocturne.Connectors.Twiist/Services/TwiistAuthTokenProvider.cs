@@ -76,7 +76,7 @@ public class TwiistAuthTokenProvider(
                     }
 
                     if (refresh.Refused)
-                        await ForgetRefusedTokenAsync(refreshToken, cancellationToken);
+                        await ForgetRefusedTokenAsync(config, refreshToken, cancellationToken);
 
                     _logger.LogInformation("Refresh token could not be used, falling back to password auth");
                     refreshToken = null;
@@ -148,12 +148,13 @@ public class TwiistAuthTokenProvider(
     /// </summary>
     private readonly record struct RefreshAttempt(string? AccessToken, string? RefreshToken, bool Refused);
 
-    private async Task ForgetRefusedTokenAsync(string refusedToken, CancellationToken cancellationToken)
+    private async Task ForgetRefusedTokenAsync(
+        TwiistConnectorConfiguration config, string refusedToken, CancellationToken cancellationToken)
     {
         _refused[_tenantAccessor.TenantId] = refusedToken;
         if (await AccountBoundRefreshToken.ClearIfStoredAsync(
                 configService,
-                ConnectorName,
+                config,
                 TwiistConnectorConfiguration.RefreshTokenSecretKey,
                 refusedToken,
                 _logger,

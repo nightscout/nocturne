@@ -16,10 +16,19 @@ namespace Nocturne.Infrastructure.Data;
 /// A writer that accepts a unit runs on <see cref="Context"/> and never saves outside the owner's
 /// commit, disposes it or opens a transaction of its own; it may call
 /// <c>SaveChangesAsync</c> inside the work, which the commit's transaction then holds.
+/// <para>
+/// A writer that changes a row a cache holds a copy of registers the eviction with <see cref="EvictAtEnd"/>, inside
+/// the work: the keys of the row as read under the lock that orders its writers, since one read before it may be
+/// replaced by then, and the keys of the row as written, unless they are new with it. The unit runs every eviction
+/// of every attempt however the commit ends, since one that landed can still throw or be cancelled. An eviction for
+/// a write that did not land costs one read. A write that commits on a context of its own evicts in a
+/// <c>finally</c> around it.
+/// </para>
 /// </remarks>
 public sealed class DbUnitOfWork : IAsyncDisposable
 {
     private readonly HashSet<Type> _written = [];
+    private readonly List<Action> _evictions = [];
 
     private DbUnitOfWork(NocturneDbContext context) => Context = context;
 
@@ -70,7 +79,7 @@ public sealed class DbUnitOfWork : IAsyncDisposable
         Func<T, CancellationToken, Task<bool>>? verifySucceeded = null,
         Func<object, bool>? detachBeforeEachAttempt = null,
         CancellationToken ct = default) =>
-        Context.ExecuteInTransactionAsync(work, verifySucceeded, detachBeforeEachAttempt, ct: ct);
+        ThenEvictAsync(() => Context.ExecuteInTransactionAsync(work, verifySucceeded, detachBeforeEachAttempt, ct: ct));
 
     /// <summary>
     /// <see cref="CommitAsync{T}"/> judged by the transaction itself
@@ -81,11 +90,45 @@ public sealed class DbUnitOfWork : IAsyncDisposable
         Func<CancellationToken, Task<T>> work,
         Func<T, bool> standsWithoutCheck,
         CancellationToken ct = default) =>
-        Context.ExecuteInTransactionJudgedByCommitAsync(work, standsWithoutCheck, ct: ct);
+        ThenEvictAsync(() => Context.ExecuteInTransactionJudgedByCommitAsync(work, standsWithoutCheck, ct: ct));
 
     /// <inheritdoc cref="CommitAsync{T}"/>
     public Task CommitAsync(Func<CancellationToken, Task> work, CancellationToken ct = default) =>
-        Context.ExecuteInTransactionAsync(work, ct);
+        CommitAsync<object?>(
+            async token =>
+            {
+                await work(token);
+                return null;
+            },
+            ct: ct);
+
+    /// <summary>
+    /// Runs <paramref name="evict"/>, which drops cached copies of what the unit replaces or writes, once the outermost
+    /// commit has ended, whatever its outcome, or when the unit is disposed if none ran after it. The class remarks say
+    /// which keys to drop.
+    /// </summary>
+    public void EvictAtEnd(Action evict) => _evictions.Add(evict);
+
+    private async Task<T> ThenEvictAsync<T>(Func<Task<T>> commit)
+    {
+        var joinsOuterCommit = Context.Database.CurrentTransaction is not null;
+        try
+        {
+            return await commit();
+        }
+        finally
+        {
+            if (!joinsOuterCommit)
+                Evict();
+        }
+    }
+
+    private void Evict()
+    {
+        foreach (var evict in _evictions)
+            evict();
+        _evictions.Clear();
+    }
 
     /// <summary>
     /// Holds the subjects' rows <c>FOR KEY SHARE</c> to the commit
@@ -132,7 +175,17 @@ public sealed class DbUnitOfWork : IAsyncDisposable
         _written.Count == 0 ? Task.CompletedTask : changes.PublishWrittenAsync([.. _written]);
 
     /// <inheritdoc />
-    public ValueTask DisposeAsync() => Context.DisposeAsync();
+    public async ValueTask DisposeAsync()
+    {
+        try
+        {
+            await Context.DisposeAsync();
+        }
+        finally
+        {
+            Evict();
+        }
+    }
 }
 
 /// <summary>

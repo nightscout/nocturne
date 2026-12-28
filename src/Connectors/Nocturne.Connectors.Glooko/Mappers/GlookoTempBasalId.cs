@@ -24,7 +24,7 @@ public sealed class GlookoTempBasalId
     public static readonly GlookoTempBasalId V2Temporary = Ticks("v2_tempbasal");
     public static readonly GlookoTempBasalId V2Suspend = Ticks("v2_suspend_basal");
 
-    /// <summary>Ends the id of a span whose raw start another span of its feed holds the id of (<see cref="GlookoV2Spans"/>).</summary>
+    /// <summary>Ends the id of a span whose raw start another span of its feed holds the id of (<see cref="GlookoRepeatedHour"/>).</summary>
     public const string Again = "_again";
 
     private readonly string _kind;
@@ -40,6 +40,14 @@ public sealed class GlookoTempBasalId
     /// <param name="start">The raw start, in the unit of the kind.</param>
     /// <param name="again">Whether the id ends in <see cref="Again"/>.</param>
     public string Of(long start, bool again = false) => LegacyIds.Of(_kind, start) + (again ? Again : "");
+
+    /// <summary>The ids ending in <see cref="Again"/> that would belong to <paramref name="ids"/> and are not among them.</summary>
+    public static IReadOnlySet<string> WithoutSecond(IEnumerable<string> ids)
+    {
+        var sent = ids.ToHashSet(StringComparer.Ordinal);
+        return sent.Where(id => !id.EndsWith(Again, StringComparison.Ordinal)).Select(id => id + Again)
+            .Where(id => !sent.Contains(id)).ToHashSet(StringComparer.Ordinal);
+    }
 
     /// <summary>
     ///     The raw start an id of any kind holds, in ticks, or null for any other id. All kinds are one sequence,

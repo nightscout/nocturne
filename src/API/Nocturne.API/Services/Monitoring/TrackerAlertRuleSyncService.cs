@@ -23,7 +23,7 @@ public interface ITrackerAlertRuleSyncService
     /// Reconciles the managed alert rules for <paramref name="definitionId"/> against its
     /// current notification thresholds: creates rules for new thresholds, overwrites the
     /// sync-owned fields (name, description, condition, severity, scope class) on existing
-    /// ones, and deletes rules whose threshold is gone. User-editable fields (channels,
+    /// ones, and deletes rules whose threshold is gone, as <see cref="DeleteRulesAsync"/> does. User-editable fields (channels,
     /// client configuration, enabled state, DND opt-out, sort order) survive re-syncs.
     /// </summary>
     /// <remarks>
@@ -44,7 +44,23 @@ public interface ITrackerAlertRuleSyncService
     /// so the rules commit with the definition the caller wrote there, or neither does. The caller passes
     /// the result to <see cref="FinishAsync"/> once it commits.
     /// </summary>
-    Task<TrackerRuleChanges> SyncRulesAsync(DbUnitOfWork unit, Guid definitionId, CancellationToken ct = default);
+    /// <param name="unit">The caller's unit, inside its transaction.</param>
+    /// <param name="definitionId">The definition whose rules are synced.</param>
+    /// <param name="adopt">
+    /// Whether a threshold linked to no rule takes over one that no threshold is linked to. False when the caller
+    /// linked each threshold that stays, so that a new one always gets a new rule, which is on.
+    /// </param>
+    /// <param name="ct">Cancels the operation.</param>
+    Task<TrackerRuleChanges> SyncRulesAsync(
+        DbUnitOfWork unit, Guid definitionId, bool adopt = true, CancellationToken ct = default);
+
+    /// <summary>
+    /// Releases the managed rules of <paramref name="stored"/> that are off and that it does not ask for, so that
+    /// a threshold or level added to it now gets a rule that works. A writer that edits a stored definition calls
+    /// it after <see cref="LockRulesAsync"/> and before its writes: once the thresholds are replaced, such a rule
+    /// looks like the one a person turned off for a threshold that stays, which keeps it.
+    /// </summary>
+    Task ReleaseUnaskedOffRulesAsync(DbUnitOfWork unit, TrackerDefinition stored, CancellationToken ct = default);
 
     /// <summary>
     /// Creates the managed alert rules of <paramref name="definitionId"/>, a definition that has
@@ -142,7 +158,7 @@ public sealed class TrackerAlertRuleSyncService : ITrackerAlertRuleSyncService
     public async Task SyncDefinitionAsync(Guid definitionId, CancellationToken ct = default)
     {
         await using var unit = await DbUnitOfWork.OpenAsync(_contextFactory, ct);
-        var changes = await unit.CommitAsync(token => SyncRulesAsync(unit, definitionId, token), ct: ct);
+        var changes = await unit.CommitAsync(token => SyncRulesAsync(unit, definitionId, ct: token), ct: ct);
         await FinishAsync(changes, CancellationToken.None);
     }
 
@@ -157,10 +173,11 @@ public sealed class TrackerAlertRuleSyncService : ITrackerAlertRuleSyncService
     /// owner's save waits for the sync or the sync for it, so a stand-in or review reason the sync
     /// keeps is judged on the value it writes over.
     /// </remarks>
-    public async Task<TrackerRuleChanges> SyncRulesAsync(DbUnitOfWork unit, Guid definitionId, CancellationToken ct = default)
+    public async Task<TrackerRuleChanges> SyncRulesAsync(
+        DbUnitOfWork unit, Guid definitionId, bool adopt = true, CancellationToken ct = default)
     {
         await LockRulesAsync(unit, ct);
-        return await SyncAsync(unit, definitionId, ct);
+        return await SyncAsync(unit, definitionId, adopt, ct);
     }
 
     /// <inheritdoc />
@@ -172,14 +189,14 @@ public sealed class TrackerAlertRuleSyncService : ITrackerAlertRuleSyncService
         if ((await rules.GetManagedRulesAsync(tag, ct)).Count > 0)
             throw new InvalidOperationException($"Tracker definition {definitionId} already has managed rules");
 
-        await SyncAsync(unit, definitionId, ct);
+        await SyncAsync(unit, definitionId, adopt: false, ct);
     }
 
     /// <summary>
     /// Syncs the definition's managed rules on <paramref name="unit"/>, whose transaction holds the
     /// relation lock.
     /// </summary>
-    private async Task<TrackerRuleChanges> SyncAsync(DbUnitOfWork unit, Guid definitionId, CancellationToken ct)
+    private async Task<TrackerRuleChanges> SyncAsync(DbUnitOfWork unit, Guid definitionId, bool adopt, CancellationToken ct)
     {
         var tenantId = unit.Context.TenantId;
         var trackers = new TrackerRepository(unit, _time);
@@ -209,7 +226,7 @@ public sealed class TrackerAlertRuleSyncService : ITrackerAlertRuleSyncService
             await trackers.LinkThresholdRuleAsync(threshold.Id, ruleId, ct);
         }
 
-        // The threshold editor replaces the whole threshold list (new row ids), which
+        // A client that does not name the thresholds it keeps replaces the whole list, which
         // clears the AlertRuleId links. Adopt orphaned managed rules so a threshold keeps
         // its rule — and with it the user's channel edits and the rule's open excursion
         // (deleting a rule cascade-deletes its excursions, which would re-dispatch an
@@ -226,7 +243,7 @@ public sealed class TrackerAlertRuleSyncService : ITrackerAlertRuleSyncService
             .Select(p => p.Threshold.AlertRuleId!.Value)
             .ToHashSet();
         var adoptable = managedRules.Values
-            .Where(r => !claimedRuleIds.Contains(r.Rule.Id))
+            .Where(r => adopt && !claimedRuleIds.Contains(r.Rule.Id))
             .Select(r => (Rule: r, Minutes: RuleMinutes(r)))
             .Where(r => r.Minutes is not null)
             .OrderBy(r => r.Minutes)
@@ -309,11 +326,9 @@ public sealed class TrackerAlertRuleSyncService : ITrackerAlertRuleSyncService
 
         var orphaned = managedRules.Values.Where(r => !keptRuleIds.Contains(r.Rule.Id)).ToList();
         var deleted = new List<Guid>();
-        await RemoveOrDisableAsync(rules, orphaned, disabled, deleted, ct);
+        await RemoveOrReleaseAsync(rules, orphaned, disabled, deleted, ct);
 
-        // AlertRuleRetirement's remarks: a delete closes before the save that removes the rule.
-        if (deleted.Count > 0)
-            await _retirement.CloseAsync(deleted, tenantId, ct);
+        await _retirement.CloseForDeleteAsync(unit, deleted, ct);
 
         await _rearm.SaveAndClearAsync(unit, [.. changed, .. disabled], ct);
 
@@ -335,12 +350,8 @@ public sealed class TrackerAlertRuleSyncService : ITrackerAlertRuleSyncService
 
         var disabled = new List<Guid>();
         var deleted = new List<Guid>();
-        await RemoveOrDisableAsync(rules, managed, disabled, deleted, ct);
-        foreach (var kept in managed.Select(r => r.Rule.Id).Except(deleted))
-            await rules.ReleaseAsync(kept, ct);
-        // AlertRuleRetirement's remarks: a delete closes before the save that removes the rule.
-        if (deleted.Count > 0)
-            await _retirement.CloseAsync(deleted, unit.Context.TenantId, ct);
+        await RemoveOrReleaseAsync(rules, managed, disabled, deleted, ct);
+        await _retirement.CloseForDeleteAsync(unit, deleted, ct);
         await _rearm.SaveAndClearAsync(unit, disabled, ct);
 
         _logger.LogInformation(
@@ -368,8 +379,8 @@ public sealed class TrackerAlertRuleSyncService : ITrackerAlertRuleSyncService
     /// <remarks>
     /// Compares which rules exist, not what they say: a person can edit a managed rule, and a tracker that has
     /// every rule it asks for is left to the next save. An unlinked rule counts as the reservoir rule whatever
-    /// its condition is now, unless that is a tracker age, which is what a removed threshold leaves. A rule another rule names is not counted:
-    /// a sync cannot delete it, and would turn it off again each time a person turns it on.
+    /// its condition is now, unless that is a tracker age, which is what a removed threshold leaves. A rule
+    /// another rule names is not counted: a sync would turn it off, and it can be one that a person turned on.
     /// </remarks>
     public async Task<IReadOnlyList<Guid>> GetDefinitionsOutOfStepAsync(CancellationToken ct = default)
     {
@@ -378,21 +389,47 @@ public sealed class TrackerAlertRuleSyncService : ITrackerAlertRuleSyncService
         var outOfStep = new List<Guid>();
         foreach (var definition in await new TrackerRepository(unit, _time).GetAllDefinitionsAsync(ct))
         {
-            var linked = definition.NotificationThresholds.Select(t => t.AlertRuleId).ToHashSet();
-            var unlinked = (await rules.GetManagedRulesAsync(ManagedByTag(definition.Id), ct)).Values
-                .Where(r => !linked.Contains(r.Rule.Id))
-                .ToLookup(r => r.Rule.ConditionType == AlertConditionType.TrackerAge);
-            var reservoirRules = unlinked[false].ToList();
-            var wantsReservoirRule = WantsReservoirRule(definition);
-
-            if (linked.Contains(null)
-                || (wantsReservoirRule && reservoirRules.Count == 0)
-                || await AnyUnnamedAsync(wantsReservoirRule ? unlinked[true] : [.. unlinked[true], .. reservoirRules], ct))
+            var (reservoir, unasked) = Unlinked(definition, (await rules.GetManagedRulesAsync(ManagedByTag(definition.Id), ct)).Values);
+            if (HasUnlinkedThreshold(definition)
+                || (WantsReservoirRule(definition) && reservoir.Count == 0)
+                || await AnyUnnamedAsync(unasked, ct))
                 outOfStep.Add(definition.Id);
         }
 
         return outOfStep;
     }
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// With a threshold that has no rule yet, one of the rules can be the one it lost, so none is released.
+    /// </remarks>
+    public async Task ReleaseUnaskedOffRulesAsync(DbUnitOfWork unit, TrackerDefinition stored, CancellationToken ct = default)
+    {
+        if (HasUnlinkedThreshold(stored))
+            return;
+
+        var rules = new AlertRuleRepository(unit, _time);
+        var (_, unasked) = Unlinked(stored, (await rules.GetManagedRulesAsync(ManagedByTag(stored.Id), ct)).Values);
+        foreach (var rule in unasked.Where(r => !r.IsEnabled))
+            await rules.ReleaseAsync(rule.Rule.Id, ct);
+    }
+
+    /// <summary>
+    /// The <paramref name="managed"/> rules of <paramref name="definition"/> that no threshold is linked to: those
+    /// that stand for its reservoir level, none when it asks for no level, and those it does not ask for.
+    /// </summary>
+    internal static (IReadOnlyList<AlertRuleRecord> Reservoir, IReadOnlyList<AlertRuleRecord> Unasked) Unlinked(
+        TrackerDefinition definition, IEnumerable<AlertRuleRecord> managed)
+    {
+        var linked = definition.NotificationThresholds.Select(t => t.AlertRuleId).ToHashSet();
+        var ofReservoir = managed
+            .Where(r => !linked.Contains(r.Rule.Id))
+            .ToLookup(r => WantsReservoirRule(definition) && r.Rule.ConditionType != AlertConditionType.TrackerAge);
+        return ([.. ofReservoir[true]], [.. ofReservoir[false]]);
+    }
+
+    private static bool HasUnlinkedThreshold(TrackerDefinition definition) =>
+        definition.NotificationThresholds.Any(t => t.AlertRuleId is null);
 
     /// <summary>Whether one of <paramref name="rules"/> is named by no other rule, so a sync can delete it.</summary>
     private async Task<bool> AnyUnnamedAsync(IEnumerable<AlertRuleRecord> rules, CancellationToken ct)
@@ -433,13 +470,14 @@ public sealed class TrackerAlertRuleSyncService : ITrackerAlertRuleSyncService
     /// Deletes the given managed rules — except rules that another rule's
     /// <c>alert_state</c> condition references. Deleting those would silently drop the
     /// referencing (escalation) rule from every evaluation pass, so they are kept but
-    /// disabled: the referencing rule visibly stops (disabled-parent semantics, the same
+    /// disabled and no longer managed: the referencing rule visibly stops (disabled-parent semantics, the same
     /// state a user creates by toggling the parent off) instead of dying invisibly, and
-    /// the stale condition can no longer fire. Each disabled rule is added to
+    /// the stale condition can no longer fire. A rule kept managed would be adopted by the next
+    /// threshold, which would then never alert. Each disabled rule is added to
     /// <paramref name="disabled"/>; each rule removed is added to
     /// <paramref name="deleted"/> so the caller can close its excursion before the save.
     /// </summary>
-    private async Task RemoveOrDisableAsync(
+    private async Task RemoveOrReleaseAsync(
         IAlertRuleRepository rules, IReadOnlyList<AlertRuleRecord> managed,
         List<Guid> disabled, List<Guid> deleted, CancellationToken ct)
     {
@@ -452,10 +490,11 @@ public sealed class TrackerAlertRuleSyncService : ITrackerAlertRuleSyncService
                 if (!await rules.SetManagedFieldsAsync(ruleId, AlertRuleManagedFields.ReasonsOf(rule) with { IsEnabled = false }, ct))
                     continue;
 
+                await rules.ReleaseAsync(ruleId, ct);
                 if (rule.IsEnabled)
                     disabled.Add(ruleId);
                 _logger.LogWarning(
-                    "Managed rule {RuleId} ('{RuleName}') is referenced by alert_state rule(s) {ReferencingIds}; disabled instead of deleted",
+                    "Managed rule {RuleId} ('{RuleName}') is referenced by alert_state rule(s) {ReferencingIds}; disabled and released instead of deleted",
                     ruleId, rule.Rule.Name, string.Join(", ", referencing));
                 continue;
             }
@@ -471,9 +510,8 @@ public sealed class TrackerAlertRuleSyncService : ITrackerAlertRuleSyncService
     /// Synthesises the single reservoir-level rule for a definition that holds insulin
     /// (<see cref="TrackerCoverage.HoldsInsulin(TrackerDefinition)"/>) with
     /// <see cref="TrackerDefinition.LowReservoirUnits"/> set. The rule is
-    /// identified within the definition's managed set by its Reservoir condition type
-    /// (there is at most one, besides a threshold's rule that a person gave that type, which the
-    /// threshold keeps), so edits adopt the existing rule and preserve user edits
+    /// the managed one that no threshold keeps and that is no tracker-age rule, whatever condition
+    /// a person gave it since (one of the Reservoir type first), so edits adopt the existing rule and preserve user edits
     /// exactly like the tracker_age rules. When the units are cleared — or the definition
     /// stops holding insulin — the rule is not marked kept, so the shared orphan
     /// pass removes it.
@@ -498,13 +536,17 @@ public sealed class TrackerAlertRuleSyncService : ITrackerAlertRuleSyncService
         var scopeClass = _scopeClassifier.Classify(AlertConditionType.Reservoir, conditionParams);
 
         var existing = managedRules.Values
-            .FirstOrDefault(r => r.Rule.ConditionType == AlertConditionType.Reservoir && !keptRuleIds.Contains(r.Rule.Id));
+            .Where(r => r.Rule.ConditionType != AlertConditionType.TrackerAge && !keptRuleIds.Contains(r.Rule.Id))
+            .OrderByDescending(r => r.Rule.ConditionType == AlertConditionType.Reservoir)
+            .FirstOrDefault();
         if (existing is not null)
         {
-            var same = ConditionTreeEquality.Same(existing.Rule.ConditionParams, conditionParams);
+            var same = existing.Rule.ConditionType == AlertConditionType.Reservoir
+                && ConditionTreeEquality.Same(existing.Rule.ConditionParams, conditionParams);
             var owned = (AlertRuleWrite.Of(existing) with
             {
                 Name = name,
+                ConditionType = AlertConditionType.Reservoir,
                 ConditionParams = same ? existing.Rule.ConditionParams : conditionParams,
                 ScopeClass = scopeClass,
                 Severity = severity,

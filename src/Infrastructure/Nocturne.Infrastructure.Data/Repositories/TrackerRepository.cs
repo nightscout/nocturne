@@ -183,18 +183,23 @@ public class TrackerRepository : ITrackerRepository, ITrackerConsumableLock
         var db = lease.Context;
         var existing = await db
             .TrackerNotificationThresholds.Where(t => t.TrackerDefinitionId == definitionId)
-            .ToListAsync(cancellationToken);
-
-        db.TrackerNotificationThresholds.RemoveRange(existing);
+            .ToDictionaryAsync(t => t.Id, cancellationToken);
 
         foreach (var threshold in thresholds)
         {
+            if (existing.Remove(threshold.Id, out var kept))
+            {
+                TrackerMapper.Apply(threshold, kept);
+                continue;
+            }
+
             var row = TrackerMapper.ToEntity(threshold);
             row.Id = Guid.CreateVersion7();
             row.TrackerDefinitionId = definitionId;
             db.TrackerNotificationThresholds.Add(row);
         }
 
+        db.TrackerNotificationThresholds.RemoveRange(existing.Values);
         await db.SaveChangesAsync(cancellationToken);
     }
 

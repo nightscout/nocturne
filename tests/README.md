@@ -205,8 +205,8 @@ fixture seeds its own tenant the same way, with Nightscout's `API_SECRET` as a l
 over the API: the API's entry point also carries NSwag's static `CreateHostBuilder`, which
 `WebApplicationFactory` otherwise prefers, and that host has no endpoints.
 
-**API integration shards.** The classes deriving `ApiIntegrationTestBase` are split across ten
-xUnit collections, `ApiIntegrationShards.One` to `Ten` (`Infrastructure/IntegrationTestCollection.cs`).
+**API integration shards.** The classes deriving `ApiIntegrationTestBase` are split across eleven
+xUnit collections, `ApiIntegrationShards.One` to `Eleven` (`Infrastructure/IntegrationTestCollection.cs`).
 Each has its own `ApiIntegrationTestFixture`, so its own API host on its own port and its own
 database. The shards run in parallel; the tests inside one run one after another. A class names its
 shard on itself, `[Collection(ApiIntegrationShards.Two)]`; the remarks on `ApiIntegrationShards`
@@ -226,8 +226,9 @@ shard on a runner; a class in no shard runs on runner 1.
 pays the containers, the template migration and the hosts once, so balance the runners' totals as
 well as the shards; a runner's job time is the measure, as a runner of many collections slows more
 than its shards' totals say. A runner also takes at least as long as its longest class, which no
-placement shortens: `WriteBackPulledRecordsOldestNightscoutIntegrationTests` fills shard `Nine` alone,
-so put no other class there. With up to five shards on four cores, `xunit.runner.json` allows six
+placement shortens, so split a class by subject before it sets the time of its runner: the write-back
+tests against a real Nightscout are two classes on one base (`WriteBackNightscoutTestBase`), each run
+against two releases. With up to six shards on four cores, `xunit.runner.json` allows six
 threads, so no shard waits for another to end before it starts. To run one runner's share locally,
 use the same filter:
 

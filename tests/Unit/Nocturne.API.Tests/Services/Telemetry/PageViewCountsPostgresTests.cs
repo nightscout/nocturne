@@ -149,7 +149,7 @@ public sealed class PageViewCountsPostgresTests(PageViewCountsPostgresTests.Data
         var store = _provider.GetRequiredService<IPageViewCountStore>();
         var counter = new PageViewCounter(Options.Create(new PageCountsOptions { Enabled = enabled }), _clock);
         var flusher = new PageViewCountFlusher(
-            counter, store, new UsageReportStore(_provider.GetRequiredService<INocturneDbContextFactory>(), _clock), _clock, NullLogger<PageViewCountFlusher>.Instance);
+            counter, store, new UsageReportStore(_provider.GetRequiredService<INocturneDbContextFactory>(), _clock), new UsageReportReceiver(null), _clock, NullLogger<PageViewCountFlusher>.Instance);
         return (counter, flusher, store);
     }
 }

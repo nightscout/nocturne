@@ -2,6 +2,7 @@ using System.Net;
 using FluentAssertions;
 using Nocturne.API.Models.Relay;
 using Nocturne.API.Services.Relay;
+using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 
 namespace Nocturne.API.Tests.Services.Relay;
@@ -13,7 +14,7 @@ namespace Nocturne.API.Tests.Services.Relay;
 [Trait("Category", "Unit")]
 public sealed class RelayWorkerLoopTests : IAsyncLifetime
 {
-    private static readonly TimeSpan Wait = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan Wait = Eventually.DefaultPatience;
 
     /// <summary>The first backoff, 0.5 to 1 second, at the middle of the jitter.</summary>
     private static readonly TimeSpan FirstBackoff = TimeSpan.FromMilliseconds(750);

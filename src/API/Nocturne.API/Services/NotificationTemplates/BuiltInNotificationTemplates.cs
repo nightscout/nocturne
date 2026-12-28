@@ -333,6 +333,16 @@ public static class BuiltInNotificationTemplates
 
         registry.Register(new NotificationTemplate
         {
+            Type = InAppNotificationType.ConnectorFingerSticksOnly,
+            Category = NotificationCategory.ActionRequired,
+            NamesSubject = false,
+            DefaultUrgency = NotificationUrgency.Warn,
+            Icon = "droplet",
+            Source = FingerSticksOnlyNoticeJob.Source
+        });
+
+        registry.Register(new NotificationTemplate
+        {
             Type = InAppNotificationType.ConnectorInsulinUnread,
             Category = NotificationCategory.ActionRequired,
             DefaultUrgency = NotificationUrgency.Warn,

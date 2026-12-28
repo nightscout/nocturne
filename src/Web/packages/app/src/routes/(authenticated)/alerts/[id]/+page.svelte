@@ -103,6 +103,7 @@
     passesDnd,
     buildBody,
     freshnessIssue,
+    markChannelsSaved,
     markSaved,
     renotifyIssue,
     toReplayRule,
@@ -129,7 +130,13 @@
   // As text, so that no edit in the editor can reach it.
   let savedBody = $state<string | null>(null);
   let savedEnabled = $state(true);
-  const isDirty = $derived(savedBody === null || JSON.stringify(buildBody(editor)) !== savedBody);
+  // A stored channel that is removed and added again sends the same body, but only the answer to a
+  // save says whether it has stopped.
+  const isDirty = $derived(
+    savedBody === null ||
+      JSON.stringify(buildBody(editor)) !== savedBody ||
+      editor.channels.some((c) => c.id === undefined)
+  );
 
   // Queries — fire on the server during SSR, results land in cache for hydration.
   const rulesQuery = getRules();
@@ -252,10 +259,12 @@
     // The person can go on editing, or open another alert, until the answer comes.
     const sent = $state.snapshot(editor);
     try {
-      await updateRule({ id, request: buildBody(sent) });
+      const stored = await updateRule({ id, request: buildBody(sent) });
       if (seededId === id) {
         markSaved(editor, sent);
         markSaved(sent, sent);
+        markChannelsSaved(editor, sent, stored?.channels);
+        markChannelsSaved(sent, sent, stored?.channels);
         savedBody = JSON.stringify(buildBody(sent));
         savedEnabled = sent.isEnabled;
         toChange = [];

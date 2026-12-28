@@ -276,7 +276,7 @@ public class WidgetSummaryShareViewTests
     {
         var service = new Mock<IWidgetSummaryService>();
         service
-            .Setup(s => s.GetSummaryAsync(It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<SummaryAlarmViewer?>(), It.IsAny<CancellationToken>()))
+            .Setup(s => s.GetSummaryAsync(It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<SummaryAlarmViewer?>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(() => Full());
 
         var result = await ControllerFor(service, scope, isShare: true).GetSummary();
@@ -298,7 +298,7 @@ public class WidgetSummaryShareViewTests
     {
         var service = new Mock<IWidgetSummaryService>();
         service
-            .Setup(s => s.GetSummaryAsync(It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<SummaryAlarmViewer?>(), It.IsAny<CancellationToken>()))
+            .Setup(s => s.GetSummaryAsync(It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<SummaryAlarmViewer?>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(() => Full());
 
         var result = await ControllerFor(service, Scope.AlertsRead, isShare: false).GetSummary();
@@ -323,6 +323,23 @@ public class WidgetSummaryShareViewTests
     }
 
     [Theory]
+    [InlineData(true, Scope.TherapyRead)]
+    [InlineData(false, Scope.AlertsRead, Scope.TreatmentsRead, Scope.DevicesRead)]
+    public async Task TheTherapyProfile_IsReadOnlyForAMemberWithItsScope(bool read, params string[] otherScopes)
+    {
+        var service = new Mock<IWidgetSummaryService>();
+        service
+            .Setup(s => s.GetSummaryAsync(It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<SummaryAlarmViewer?>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() => Full());
+
+        await ControllerFor(service, Scope.GlucoseRead, isShare: false, otherScopes).GetSummary();
+
+        service.Verify(
+            s => s.GetSummaryAsync(It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<SummaryAlarmViewer?>(), read, It.IsAny<CancellationToken>()),
+            Times.Once);
+    }
+
+    [Theory]
     [InlineData(Scope.AlertsRead, false, true)]
     [InlineData(Scope.GlucoseRead, false, false)]
     [InlineData(Scope.GlucoseRead, true, false)]
@@ -332,7 +349,7 @@ public class WidgetSummaryShareViewTests
     {
         var service = new Mock<IWidgetSummaryService>();
         service
-            .Setup(s => s.GetSummaryAsync(It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<SummaryAlarmViewer?>(), It.IsAny<CancellationToken>()))
+            .Setup(s => s.GetSummaryAsync(It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<SummaryAlarmViewer?>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(() => Full());
         var controller = ControllerFor(service, scope, isShare, otherScopes);
         var subject = controller.HttpContext.GetSubjectId();
@@ -341,6 +358,6 @@ public class WidgetSummaryShareViewTests
 
         var expected = asked ? new SummaryAlarmViewer(subject) : null;
         service.Verify(
-            s => s.GetSummaryAsync(It.IsAny<int>(), It.IsAny<bool>(), expected, It.IsAny<CancellationToken>()), Times.Once);
+            s => s.GetSummaryAsync(It.IsAny<int>(), It.IsAny<bool>(), expected, It.IsAny<bool>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 }

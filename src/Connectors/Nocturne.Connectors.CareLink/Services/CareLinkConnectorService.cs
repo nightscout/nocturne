@@ -37,7 +37,6 @@ public class CareLinkConnectorService
     private readonly CareLinkSensorGlucoseMapper _sgMapper;
 
     private string? _cachedBleVersion;
-    private string? _initialRefreshToken;
     private TokenSession? _session;
 
     public CareLinkConnectorService(
@@ -64,24 +63,6 @@ public class CareLinkConnectorService
 
     public override string ServiceName => ServiceNames.CareLinkConnector;
 
-    protected override async Task PrepareSignInAsync(
-        CareLinkConnectorConfiguration config, CancellationToken cancellationToken)
-    {
-        // Seed the token provider with persisted secrets so refresh is available immediately
-        var secrets = await _configService.GetSecretsAsync("CareLink");
-        secrets.TryGetValue("refresh_token", out var savedRefreshToken);
-        secrets.TryGetValue("client_id", out var savedClientId);
-        secrets.TryGetValue("token_url", out var savedTokenUrl);
-        secrets.TryGetValue("audience", out var savedAudience);
-
-        TokenProvider.InitializeFromSecrets(
-            savedRefreshToken,
-            savedClientId,
-            savedTokenUrl,
-            savedAudience);
-        _initialRefreshToken = TokenProvider.CurrentRefreshToken;
-    }
-
     /// <inheritdoc />
     protected override async Task<SyncResult> SyncWithTokenAsync(
         SyncRequest request,
@@ -94,10 +75,6 @@ public class CareLinkConnectorService
         // Held for per-request use; never mutate DefaultRequestHeaders
         _session = session;
         TrackSuccessfulRequest();
-
-        // Authentication is where Auth0 rotates the refresh token, and a sync that then finds no
-        // readable data still has to keep the new one: the old one is spent.
-        await PersistRefreshTokenIfChangedAsync(cancellationToken);
 
         var userInfo = await FetchUserInfoAsync(config, cancellationToken);
         var role = userInfo?.Role ?? string.Empty;
@@ -885,34 +862,22 @@ public class CareLinkConnectorService
     }
 
     /// <summary>
-    ///     Persists the refresh token to secrets storage if it changed since the secrets were loaded.
+    ///     Stores the refresh token the sign-in ended with, which Auth0 rotates, and what it is redeemed with.
     /// </summary>
-    private async Task PersistRefreshTokenIfChangedAsync(CancellationToken ct)
+    protected override async Task StoreSignInAsync(CareLinkConnectorConfiguration config, CancellationToken cancellationToken)
     {
-        var cached = await TokenProvider.GetCachedSessionAsync();
-        var currentRefreshToken = cached?.Metadata?.GetValueOrDefault("RefreshToken");
-        if (string.IsNullOrEmpty(currentRefreshToken) || currentRefreshToken == _initialRefreshToken)
-            return;
+        var signedIn = (await TokenProvider.GetCachedSessionAsync())?.Metadata;
+        var updates = signedIn?.GetValueOrDefault("RefreshToken") is { Length: > 0 } refreshToken
+            ? CareLinkSignInSecrets.Updates(
+                refreshToken,
+                config.Username,
+                signedIn.GetValueOrDefault("ClientId"),
+                signedIn.GetValueOrDefault("TokenUrl"),
+                signedIn.GetValueOrDefault("Audience"))
+            : new Dictionary<string, string?>();
 
-        // Merge rather than save outright: the stored secrets are one document, so writing
-        // only the session's own keys would drop the user's configured password.
-        var updates = new Dictionary<string, string?>
-        {
-            ["refresh_token"] = currentRefreshToken,
-            ["client_id"] = cached?.Metadata?.GetValueOrDefault("ClientId"),
-            ["token_url"] = cached?.Metadata?.GetValueOrDefault("TokenUrl"),
-            ["audience"] = cached?.Metadata?.GetValueOrDefault("Audience"),
-        };
-
-        // A missing value means the session simply did not carry it, so leave what is stored.
-        foreach (var key in updates.Where(u => string.IsNullOrEmpty(u.Value)).Select(u => u.Key).ToList())
-            updates.Remove(key);
-
-        if (!await _configService.TryPersistSecretsAsync("CareLink", updates, _logger, ct))
-            return;
-
-        _logger.LogInformation("[{ConnectorSource}] Persisted updated refresh token", ConnectorSource);
-        _initialRefreshToken = currentRefreshToken;
+        if (await _configService.TryPersistSecretsAsync(config, updates, _logger, cancellationToken))
+            _logger.LogInformation("[{ConnectorSource}] Persisted updated refresh token", ConnectorSource);
     }
 
     /// <summary>

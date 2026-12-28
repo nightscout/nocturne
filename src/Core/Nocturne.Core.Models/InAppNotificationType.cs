@@ -140,6 +140,10 @@ public enum InAppNotificationType
     /// </summary>
     [EnumMember(Value = "connector.insulin_unread"), JsonStringEnumMemberName("connector.insulin_unread")]
     ConnectorInsulinUnread,
+
+    /// <summary>The notice that a site gets finger sticks and no sensor readings, so glucose alerts do not work. Sent to owners.</summary>
+    [EnumMember(Value = "connector.fingerSticksOnly"), JsonStringEnumMemberName("connector.fingerSticksOnly")]
+    ConnectorFingerSticksOnly,
 }
 
 public static class InAppNotificationTypeExtensions

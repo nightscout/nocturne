@@ -156,6 +156,7 @@ public class TreatmentsController : BaseV3Controller<Treatment>
     [ProducesResponseType(500)]
     [ErrorEnvelope]
     [BufferRequestBody]
+    [KeepsUnreadDoses]
     public async Task<ActionResult> CreateTreatment(
         [FromBody] Treatment treatment,
         CancellationToken cancellationToken = default
@@ -255,6 +256,7 @@ public class TreatmentsController : BaseV3Controller<Treatment>
     [ProducesResponseType(500)]
     [ErrorEnvelope]
     [BufferRequestBody]
+    [KeepsUnreadDoses]
     public async Task<ActionResult<Treatment[]>> CreateTreatments(
         [FromBody] Treatment[] treatments,
         CancellationToken cancellationToken = default
@@ -323,6 +325,7 @@ public class TreatmentsController : BaseV3Controller<Treatment>
     [V3UploadDate]
     [Authorize]
     [BufferRequestBody]
+    [KeepsUnreadDoses]
     [RequireScope(Scope.TreatmentsReadWrite)]
     [NightscoutEndpoint("/api/v3/treatments/:id")]
     [ProducesResponseType(200)]
@@ -518,7 +521,10 @@ public class TreatmentsController : BaseV3Controller<Treatment>
             return empty;
 
         if (await _treatmentService.GetTreatmentToEditAsync(id, cancellationToken) is not { } stored)
+        {
+            await _treatmentService.EditHeldFoodLogAsync(id, treatment: null, patchData, cancellationToken);
             return await TreatmentMissingAsync(id, cancellationToken);
+        }
 
         if (patchData.ValueKind == JsonValueKind.Object && patchData.TryGetProperty("eventType", out var sentType) && sentType.ValueKind == JsonValueKind.String)
             stored = await UploadBesideDoseAsync(stored, sentType.GetString(), cancellationToken) ?? stored;
@@ -582,7 +588,7 @@ public class TreatmentsController : BaseV3Controller<Treatment>
             return await FindUploadAsync(treatment.Id, treatment.EventType, ct);
 
         // A time and an event type name no treatment to delete (V1 TreatmentsController.ReplaceSameEventAsync).
-        if (treatment.IsValid == false || treatment.Mills <= 0)
+        if (treatment.IsValid == false || treatment.Mills <= 0 || !RepresentableInstant.Holds(treatment.Mills))
             return null;
 
         var typed = treatment.ShallowCopy();
@@ -606,7 +612,11 @@ public class TreatmentsController : BaseV3Controller<Treatment>
     {
         if (await IsErasedAsync(V3Collection.Treatments, id, ct)
             || (await _treatmentService.GetTreatmentTombstonesAsync(id, ct)).Count > 0)
+        {
+            if (UndatedReplaceRefusal(sent) is null)
+                await _treatmentService.EditHeldFoodLogAsync(id, treatment, patchData: default, ct);
             return await TreatmentMissingAsync(id, ct);
+        }
 
         if (UndatedReplaceRefusal(sent) is { } undated)
             return undated;

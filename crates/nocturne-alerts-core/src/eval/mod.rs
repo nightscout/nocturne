@@ -56,6 +56,8 @@ pub struct Env<'a> {
     pub(crate) released: &'a [Uuid],
     pub(crate) ctx: &'a SensorContext,
     pub(crate) timers: &'a mut TimerStore,
+    /// The truth of every node evaluated, in pre-order; `None` records none.
+    pub(crate) nodes: Option<Vec<Truth>>,
     clock_anomaly: ClockAnomalies,
 }
 
@@ -79,6 +81,7 @@ impl<'a> Env<'a> {
             released: &[],
             ctx,
             timers,
+            nodes: None,
             clock_anomaly: ClockAnomalies::default(),
         }
     }
@@ -323,7 +326,21 @@ pub(crate) fn eval_held(node: &Node, path: &str, env: &mut Env) -> Held {
     eval_payload_held(node.payload(), path, env)
 }
 
+/// Records the node in [`Env::nodes`], its place taken before its children
+/// take theirs.
 fn eval_payload_held(payload: &Payload, path: &str, env: &mut Env) -> Held {
+    let id = env.nodes.as_ref().map(Vec::len);
+    if let Some(nodes) = &mut env.nodes {
+        nodes.push(Truth::Unknown);
+    }
+    let held = dispatch(payload, path, env);
+    if let Some(node) = id.and_then(|id| env.nodes.as_mut()?.get_mut(id)) {
+        *node = held.truth;
+    }
+    held
+}
+
+fn dispatch(payload: &Payload, path: &str, env: &mut Env) -> Held {
     match payload {
         Payload::Threshold(p) => glucose::threshold(p, env),
         Payload::RateOfChange(p) => glucose::rate_of_change(p, env),

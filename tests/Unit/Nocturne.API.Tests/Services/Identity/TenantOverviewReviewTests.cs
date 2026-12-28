@@ -664,6 +664,7 @@ public partial class TenantOverviewReviewTests : TenantOverviewDatabases
                 return records.Object;
             });
             services.AddScoped<IAlertRepository>(sp => new AlertRepository(sp.GetRequiredService<INocturneDbContextFactory>()));
+            services.AddScoped(_ => Mock.Of<ITargetRangeResolver>());
             services.AddScoped(_ =>
             {
                 var canonical = new Mock<ICanonicalGlucoseService>();

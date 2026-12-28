@@ -12,14 +12,13 @@ namespace Nocturne.API.Services.BackgroundServices;
 /// </summary>
 /// <remarks>
 /// An older version can still serve during an update and write rows with no hash behind the walk, so the tenant is walked a
-/// second time after <see cref="OverlapEndsAfter"/>. A cursor of the second walk
-/// holds the complement of its table as the page, which is negative.
+/// second time after <see cref="OverlapEndsAfter"/>.
 /// </remarks>
 [WriteBackEffect(WriteBackEffect.ChangesSentRowsLocally, "Writes legacy_id_hash and split_carbs_hash alone, which are derived from the legacy id and never sent.")]
 internal sealed class WireHashBackfillJob(ILogger<WireHashBackfillJob> logger, int stepsPerRun = WireHashBackfillJob.StepsPerRun)
     : IScheduledJob
 {
-    internal const string JobName = "wire-hash-backfill-v2";
+    internal const string JobName = IWireHashBackfill.JobName;
 
     internal const int StepsPerRun = 20;
 

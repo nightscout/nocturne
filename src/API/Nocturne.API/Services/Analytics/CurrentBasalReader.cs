@@ -132,7 +132,7 @@ public sealed class CurrentBasalReader(
         try
         {
             return await ReadAsync(
-                inputs.TempBasals, inputs.Suspensions, () => newestCycle, now, cancellationToken);
+                WithoutExtendedBoluses(inputs.TempBasals), inputs.Suspensions, () => newestCycle, now, cancellationToken);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -155,14 +155,18 @@ public sealed class CurrentBasalReader(
         long windowStart, long now, CancellationToken cancellationToken, bool stored = false)
     {
         var (from, to) = (windowStart.ToUtcDateTime(), now.ToUtcDateTime());
-        var tempBasals = stored
+        var tempBasals = WithoutExtendedBoluses(stored
             ? await insulinDelivery.ReadStoredTempBasalsAsync(from, to, cancellationToken)
-            : await insulinDelivery.ReadTempBasalsAsync(from, to, cancellationToken);
+            : await insulinDelivery.ReadTempBasalsAsync(from, to, cancellationToken));
         var suspensions = categoryReadContext.IsShare
             ? PumpSuspensions.None
             : await insulinDelivery.ReadPumpSuspensionsAsync(from, to, cancellationToken);
         return (tempBasals, suspensions);
     }
+
+    /// <summary>An extended bolus the pump gives beside its basal does not change the basal that runs.</summary>
+    private static List<TempBasal> WithoutExtendedBoluses(IEnumerable<TempBasal> temps) =>
+        [.. temps.Where(t => t.ExtendedBolusRate is null)];
 
     private static long ActingWindowStart(long now) => now - IIobCobReader.InsulinLookbackHours * LocalSlotBinning.HourMs;
 

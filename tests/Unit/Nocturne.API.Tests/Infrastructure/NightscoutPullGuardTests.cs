@@ -102,6 +102,7 @@ public class NightscoutPullGuardTests
     [
         $"{nameof(IGlucosePublisher)}.{nameof(IGlucosePublisher.GetStoredEntryIdsAsync)}",
         $"{nameof(IGlucosePublisher)}.{nameof(IGlucosePublisher.GetHeldSensorGlucoseTimesAsync)}",
+        $"{nameof(IGlucosePublisher)}.{nameof(IGlucosePublisher.GetHeldSensorGlucoseIdsAsync)}",
         $"{nameof(IGlucosePublisher)}.{nameof(IGlucosePublisher.GetLatestEntryTimestampAsync)}",
         $"{nameof(IGlucosePublisher)}.{nameof(IGlucosePublisher.GetLatestSensorGlucoseTimestampAsync)}",
         $"{nameof(ITreatmentPublisher)}.{nameof(ITreatmentPublisher.GetLatestTreatmentTimestampAsync)}",
@@ -127,6 +128,7 @@ public class NightscoutPullGuardTests
         $"{nameof(ICopiedRecords)}.{nameof(ICopiedRecords.GetNewestAsync)}",
         $"{nameof(ICopiedRecords)}.{nameof(ICopiedRecords.GetChangedByPersonAsync)}",
         $"{nameof(ICopiedRecords)}.{nameof(ICopiedRecords.GetHeldAsync)}",
+        $"{nameof(ICopiedRecords)}.{nameof(ICopiedRecords.GetLeftWholeAsync)}",
     ];
 
     private static IEnumerable<(Type Store, MethodInfo Method)> Methods =>

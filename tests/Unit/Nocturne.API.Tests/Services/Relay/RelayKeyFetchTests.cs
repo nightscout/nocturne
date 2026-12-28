@@ -1,6 +1,7 @@
 using System.Net;
 using FluentAssertions;
 using Nocturne.API.Services.Relay;
+using Nocturne.Tests.Shared.Infrastructure;
 using Nocturne.Tests.Shared.Logging;
 using Xunit;
 
@@ -10,7 +11,7 @@ namespace Nocturne.API.Tests.Services.Relay;
 [Trait("Category", "Unit")]
 public sealed class RelayKeyFetchTests : IAsyncLifetime
 {
-    private static readonly TimeSpan Wait = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan Wait = Eventually.DefaultPatience;
     private static readonly TimeSpan Tick = TimeSpan.FromTicks(1);
 
     private readonly RelayRig _rig = new();

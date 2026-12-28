@@ -24,6 +24,9 @@ public static class BolusUploadedFields
     {
         record = UploadedPumpFields.Keep(record, treatment);
         record = UploadedAppFields.KeepAll(record, treatment);
+        // The row of the extended part keeps what describes it.
+        if (ExtendedBolusPart.Of(treatment) is not null)
+            return KeptField.Add(record, IsBasalInsulin, treatment.IsBasalInsulin);
         record = KeptField.Add(record, StateSpanMetadataExtensions.UploadedDurationKey, StateSpanMetadataExtensions.UploadedDurationOf(treatment));
         record = KeptField.Add(record, EnteredInsulin, treatment.EnteredInsulin);
         record = KeptField.Add(record, SplitNow, treatment.SplitNow);
@@ -56,6 +59,15 @@ public static class BolusUploadedFields
                 && KeptField.Value(model.AdditionalProperties, field) is null))
             model.AdditionalProperties = UploadedRest.KeepNoMore(model.AdditionalProperties);
     }
+
+    /// <summary>
+    /// Marks <paramref name="model"/>, the write of a bolus that takes away its extended <paramref name="part"/>, as
+    /// <see cref="AfterEdit"/> and <see cref="MarkTakenAway"/> do one that loses its length and its split.
+    /// </summary>
+    public static void MarkPartTakenAway(Bolus model, TempBasal part) =>
+        model.AdditionalProperties = UploadedRest.KeepNoMore(KeptField.Add(
+            model.AdditionalProperties, StateSpanMetadataExtensions.UploadedDurationKey,
+            (part.EndMills - part.StartMills) / 60_000.0));
 
     public static void Restore(Treatment treatment, Bolus bolus)
     {
