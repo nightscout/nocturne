@@ -11336,6 +11336,7 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnName("deleted_by_user");
 
                     b.Property<string>("Device")
+                        .HasMaxLength(256)
                         .HasColumnType("text")
                         .HasColumnName("device");
 
@@ -11383,6 +11384,15 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     b.HasIndex("TenantId", "Timestamp")
                         .IsDescending(false, true)
                         .HasDatabaseName("ix_device_status_extras_tenant_timestamp");
+
+                    b.HasIndex("TenantId", "DataSource", "Timestamp")
+                        .IsDescending(false, false, true)
+                        .HasDatabaseName("ix_device_status_extras_tenant_source_timestamp")
+                        .HasFilter("deleted_at IS NULL");
+
+                    b.HasIndex("TenantId", "Device", "DataSource")
+                        .HasDatabaseName("ix_device_status_extras_tenant_device_source")
+                        .HasFilter("deleted_at IS NULL");
 
                     b.HasIndex("TenantId", "SysUpdatedAt", "Id")
                         .HasDatabaseName("ix_device_status_extras_tenant_history");

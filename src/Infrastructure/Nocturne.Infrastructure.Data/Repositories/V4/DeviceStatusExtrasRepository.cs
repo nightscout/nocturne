@@ -234,7 +234,7 @@ public class DeviceStatusExtrasRepository : IDeviceStatusExtrasRepository
 
         static bool HoldsSame(DeviceStatusExtrasEntity held, DeviceStatusExtrasEntity sent) =>
             held.Timestamp == sent.Timestamp
-            && (held.Device is null || held.Device == sent.Device)
+            && (held.Device is null || held.Device == SourceFilter.StoredDevice<DeviceStatusExtrasEntity>(sent.Device ?? ""))
             && (held.UtcOffset is null || held.UtcOffset == sent.UtcOffset)
             && JsonbStringComparer.Instance.Equals(held.ExtrasJson, sent.ExtrasJson);
 
@@ -323,7 +323,7 @@ public class DeviceStatusExtrasRepository : IDeviceStatusExtrasRepository
 
             return stored[candidate.Timestamp].FirstOrDefault(e => e.Device is null
                     ? JsonNode.DeepEquals(Parse(e.ExtrasJson), modelledOnly)
-                    : e.Device == (candidate.Device ?? "") && JsonNode.DeepEquals(Parse(e.ExtrasJson), extras))
+                    : e.Device == SourceFilter.StoredDevice<DeviceStatusExtrasEntity>(candidate.Device ?? "") && JsonNode.DeepEquals(Parse(e.ExtrasJson), extras))
                 is { } match ? DeviceStatusExtrasMapper.ToDomainModel(match) : null;
         })];
 

@@ -898,35 +898,82 @@ public class SourceOwnedDataRepositoryPostgresTests(SourceOwnedDataRepositoryPos
         return correlationId;
     }
 
+    /// <summary>
+    /// The rows that <paramref name="byWriter"/> or <see cref="Source"/> names of statuses without a snapshot, and rows
+    /// it must leave: another's, one that names nobody, and the extras beside another source's live snapshot.
+    /// </summary>
+    private async Task<(Guid[] Named, Guid[] Kept)> SeedAloneAndOthersAsync(Guid tenant, Guid? byWriter)
+    {
+        var other = Guid.NewGuid();
+        Guid[] named = byWriter is { } writer
+            ? [await SeedAloneAsync(tenant, writer: writer)]
+            : [await SeedAloneAsync(tenant, Source), await SeedAloneAsync(tenant, device: Source), await SeedAloneAsync(tenant, OtherSource, Source)];
+        return (named,
+        [
+            await SeedAloneAsync(tenant, OtherSource, OtherSource, other),
+            await SeedAloneAsync(tenant),
+            await SeedAloneAsync(tenant, Source, Source, byWriter, withLiveSnapshot: true),
+        ]);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task AStatusWithoutASnapshotIsReleasedByItsOwnRowAndLeftByThePurge(bool byWriter)
+    public async Task APurgeDeletesAndCountsTheStatusesWithoutASnapshot_AndTheReleaseFreesThem(bool byWriter)
     {
         var tenant = await InsertTenantAsync();
-        Guid writer = Guid.NewGuid(), other = Guid.NewGuid();
-        Guid[] named = byWriter
-            ? [await SeedAloneAsync(tenant, writer: writer)]
-            : [await SeedAloneAsync(tenant, Source), await SeedAloneAsync(tenant, device: Source)];
-        Guid[] kept =
-        [
-            await SeedAloneAsync(tenant, OtherSource, OtherSource, other), await SeedAloneAsync(tenant),
-            await SeedAloneAsync(tenant, Source, Source, writer, withLiveSnapshot: true),
-        ];
-        var selector = byWriter ? RecordSelector.ForWriters([writer]) : RecordSelector.ForSource(Source);
-        await Repository(tenant).SoftDeleteAsync(selector, CancellationToken.None);
-        await using (var db = Context(tenant))
-        {
-            (await db.DeviceStatusExtras.CountAsync()).Should().Be(named.Length + kept.Length);
-            await db.AuditedSoftDeleteAsync(db.DeviceStatusExtras, User(), "test");
-        }
+        Guid? writer = byWriter ? Guid.NewGuid() : null;
+        var (named, kept) = await SeedAloneAndOthersAsync(tenant, writer);
+        var withSnapshots = byWriter ? await SeedWrittenAsync(tenant, writer) : await SeedStatusAsync(tenant, Source, Source, Source);
+        var snapshots = byWriter ? 2 : 3;
+        var selector = byWriter ? RecordSelector.ForWriters([writer!.Value]) : RecordSelector.ForSource(Source);
+        var preview = await Repository(tenant).CountsBySourceAsync(Source, CancellationToken.None);
+
+        var result = await Repository(tenant).SoftDeleteAsync(selector, CancellationToken.None);
+
+        result.DeletedCounts[SourceDataTypes.DeviceStatus].Should().Be(named.Length + snapshots, "the extras beside a snapshot are no status of their own");
+        if (!byWriter)
+            preview[SourceDataTypes.DeviceStatus].Should().Be(named.Length + snapshots);
+        (await ServedStatusesAsync(tenant)).Should().BeEquivalentTo(kept);
+        (await HeldExtrasAsync(tenant)).Should().BeEquivalentTo([.. named, withSnapshots], "a person's delete holds them against a re-upload");
 
         await Repository(tenant).AllowReimportAsync(selector, CancellationToken.None);
 
-        await using var read = Context(tenant);
-        var held = await read.DeviceStatusExtras.IgnoreQueryFilters().Where(e => EF.Property<bool>(e, "DeletedByUser"))
+        (await HeldExtrasAsync(tenant)).Should().BeEmpty();
+        (await ServedStatusesAsync(tenant)).Should().BeEquivalentTo(kept);
+    }
+
+    [Fact]
+    public async Task ASourceWithOnlyStatusesWithoutASnapshotIsFoundAndDescribed()
+    {
+        var tenant = await InsertTenantAsync();
+        var writer = Guid.NewGuid();
+        await SeedAloneAsync(tenant, Source, writer: writer);
+        await SeedAloneAsync(tenant, Source, writer: writer);
+        await SeedAloneAsync(tenant, device: "rig://alone");
+        await SeedAloneAsync(tenant, "beside", withLiveSnapshot: true);
+        var repository = Repository(tenant);
+        var (window, day) = (DateTime.UtcNow.AddDays(-30), DateTime.UtcNow.AddDays(-1));
+
+        (await repository.HoldsRowsAsync(Source, default)).Should().BeTrue();
+        (await repository.HoldsRowsAsync("rig://alone", default)).Should().BeTrue();
+        (await repository.HoldsRowsByDataSourceAsync(Source, default)).Should().BeTrue();
+        (await repository.HoldsRowsAsync("beside", default)).Should().BeFalse("its only row is a part of another source's status");
+        (await repository.SourcesWithStatsAsync([Source, "rig://alone", "beside"], default)).Should().BeEquivalentTo([Source, "rig://alone"]);
+        var stats = (await repository.StatsBySourceAsync(Source, day, default)).Single(s => s.DataType == SourceDataTypes.DeviceStatus);
+        (stats.Count, stats.CountLast24Hours).Should().Be((2, 2));
+        stats.Latest.Should().NotBeNull();
+        (await repository.BucketsAsync(window, day, default)).Where(b => b.DataType == SourceDataTypes.DeviceStatus)
+            .Select(b => (b.Key, b.Count)).Should().BeEquivalentTo([(Source, 2L), ("rig://alone", 1L)]);
+        (await repository.WriterBucketsAsync(window, day, shownOnly: false, default)).Where(b => b.WriterGrantId == writer)
+            .Select(b => (b.DataType, b.Count)).Should().Equal((SourceDataTypes.DeviceStatus, 2L));
+    }
+
+    private async Task<List<Guid>> HeldExtrasAsync(Guid tenant)
+    {
+        await using var db = Context(tenant);
+        return await db.DeviceStatusExtras.IgnoreQueryFilters().Where(e => EF.Property<bool>(e, "DeletedByUser"))
             .Select(e => e.CorrelationId).ToListAsync();
-        held.Should().BeEquivalentTo(kept);
     }
 
     private static TestAuditActor User() => new() { SubjectName = "tester" };

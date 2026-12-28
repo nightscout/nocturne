@@ -18,7 +18,7 @@ public class V4RecordTablesGuardTests
         .Distinct()
         .ToArray();
 
-    private static readonly Type[] Registered = [.. V4RecordTables.All.Select(t => t.Entity)];
+    private static readonly Type[] Registered = [.. V4RecordTables.Attributed.Select(t => t.Entity)];
 
     private static bool IsSourcedRecord(Type entity) =>
         typeof(IV4TimeSeriesEntity).IsAssignableFrom(entity)
@@ -59,6 +59,22 @@ public class V4RecordTablesGuardTests
         Registered.Should().Contain(V4RecordTables.UnattributedInOverview.Keys);
         V4RecordTables.OutsideOverview.Values.Concat(V4RecordTables.UnattributedInOverview.Values)
             .Should().OnlyContain(reason => !string.IsNullOrWhiteSpace(reason));
+    }
+
+    [Fact]
+    public void EveryTableARowIsAttributedInIsARecordTableButTheStatusesWithoutASnapshot()
+    {
+        V4RecordTables.Attributed.Except(V4RecordTables.All).Should().Equal(V4RecordTables.StatusesWithoutSnapshot);
+    }
+
+    [Fact]
+    public async Task AHardDeleteOfTheStatusesWithoutASnapshotIsRefused()
+    {
+        using var context = OfflineDbContext.Create();
+
+        var purge = () => V4RecordTables.StatusesWithoutSnapshot.PurgeAsync(context, "src", new HashSet<Guid>(), default);
+
+        await purge.Should().ThrowAsync<NotSupportedException>("it would take the extras of every other status too");
     }
 
     [Fact]
