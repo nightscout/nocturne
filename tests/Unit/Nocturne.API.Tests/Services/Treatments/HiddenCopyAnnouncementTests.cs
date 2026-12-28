@@ -2726,6 +2726,21 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
         HoldsOnce(2.35, 24);
     }
 
+    /// <summary>A temp basal that does not read back is told of as its row held it, which is without the dose.</summary>
+    [Fact]
+    public async Task A_dose_sent_with_a_temp_basal_that_does_not_read_back_is_told_of_once()
+    {
+        var writer = Writer(new Between(WriteStep.BeforeTheEvent, async () =>
+        {
+            await using var db = await _contexts.CreateAsync();
+            await db.TempBasals.ExecuteDeleteAsync();
+        }, typeof(TempBasal)));
+
+        await writer.CreateTreatmentsAsync([DoseAs("Temp Basal", OtherPump)]);
+
+        HoldsOnce(2.35, 24);
+    }
+
     [Theory]
     [InlineData("BG Check")]
     [InlineData("Site Change")]

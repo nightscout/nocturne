@@ -133,10 +133,7 @@ public class BolusWizardIntegrationTests(ApiIntegrationTestFixture fixture, ITes
 
         var calculation = (await SendAsync(HttpMethod.Post, "/api/v4/insulin/calculations", new
         {
-            timestamp = At,
-            carbInput = 30,
-            bloodGlucoseInput = 180,
-            dataSource = "a-v4-client",
+            timestamp = At, carbInput = 30, bloodGlucoseInput = 180, dataSource = "a-v4-client",
         }))["id"]!.GetValue<Guid>();
         (await ReadAsync("/api/v1/treatments.json?count=10")).Should().ContainSingle("no dose names it yet");
         object Dose(Guid? named) => new { timestamp = At, insulin = 2, bolusCalculationId = named, dataSource = "a-v4-client" };
@@ -146,11 +143,7 @@ public class BolusWizardIntegrationTests(ApiIntegrationTestFixture fixture, ITes
             case "meal":
                 await SendAsync(HttpMethod.Post, "/api/v4/nutrition/meals", new
                 {
-                    timestamp = At,
-                    insulin = 2,
-                    carbs = 30,
-                    bolusCalculationId = calculation,
-                    dataSource = "a-v4-client",
+                    timestamp = At, insulin = 2, carbs = 30, bolusCalculationId = calculation, dataSource = "a-v4-client",
                 });
                 break;
             case "bolus":
