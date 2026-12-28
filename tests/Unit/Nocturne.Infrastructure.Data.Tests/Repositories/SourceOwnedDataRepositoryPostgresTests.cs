@@ -867,7 +867,7 @@ public class SourceOwnedDataRepositoryPostgresTests(SourceOwnedDataRepositoryPos
     }
 
     private async Task<Guid> SeedAloneAsync(
-        Guid tenant, string? source = null, string? device = null, Guid? writer = null, bool withLiveSnapshot = false)
+        Guid tenant, string? source = null, string? device = null, Guid? writer = null, bool withLiveSnapshot = false, bool ownSnapshot = false)
     {
         var correlationId = Guid.CreateVersion7();
         await using var db = Context(tenant);
@@ -889,7 +889,8 @@ public class SourceOwnedDataRepositoryPostgresTests(SourceOwnedDataRepositoryPos
                 Id = Guid.CreateVersion7(),
                 TenantId = tenant,
                 CorrelationId = correlationId,
-                DataSource = OtherSource,
+                DataSource = ownSnapshot ? source : OtherSource,
+                WriterGrantId = ownSnapshot ? writer : null,
                 Timestamp = DateTime.UtcNow,
             });
         }
@@ -924,18 +925,17 @@ public class SourceOwnedDataRepositoryPostgresTests(SourceOwnedDataRepositoryPos
         var tenant = await InsertTenantAsync();
         Guid? writer = byWriter ? Guid.NewGuid() : null;
         var (named, kept) = await SeedAloneAndOthersAsync(tenant, writer);
-        var withSnapshots = byWriter ? await SeedWrittenAsync(tenant, writer) : await SeedStatusAsync(tenant, Source, Source, Source);
-        var snapshots = byWriter ? 2 : 3;
+        var withSnapshot = await SeedAloneAsync(tenant, Source, writer: writer, withLiveSnapshot: true, ownSnapshot: true);
         var selector = byWriter ? RecordSelector.ForWriters([writer!.Value]) : RecordSelector.ForSource(Source);
         var preview = await Repository(tenant).CountsBySourceAsync(Source, CancellationToken.None);
 
         var result = await Repository(tenant).SoftDeleteAsync(selector, CancellationToken.None);
 
-        result.DeletedCounts[SourceDataTypes.DeviceStatus].Should().Be(named.Length + snapshots, "the extras beside a snapshot are no status of their own");
+        result.DeletedCounts[SourceDataTypes.DeviceStatus].Should().Be(named.Length + 1, "the extras beside a snapshot are no status of their own");
         if (!byWriter)
-            preview[SourceDataTypes.DeviceStatus].Should().Be(named.Length + snapshots);
+            preview[SourceDataTypes.DeviceStatus].Should().Be(named.Length + 1);
         (await ServedStatusesAsync(tenant)).Should().BeEquivalentTo(kept);
-        (await HeldExtrasAsync(tenant)).Should().BeEquivalentTo([.. named, withSnapshots], "a person's delete holds them against a re-upload");
+        (await HeldExtrasAsync(tenant)).Should().BeEquivalentTo([.. named, withSnapshot], "a person's delete holds them against a re-upload");
 
         await Repository(tenant).AllowReimportAsync(selector, CancellationToken.None);
 
