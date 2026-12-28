@@ -122,7 +122,7 @@ internal sealed class V4TreatmentWrites(
                 var documents = await sentRecords.GetDeletedDocumentsAsync([id], ct: ct);
                 if (documents.Count > 0)
                     changes.Deleted[id] = sent[id].Rows.First(row => row.Id == id);
-                gone.AddRange(documents.Where(document => !document.HeldLive));
+                gone.AddRange(documents);
             }
 
             foreach (var document in gone)

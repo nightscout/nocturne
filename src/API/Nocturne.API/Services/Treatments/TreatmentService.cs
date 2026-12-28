@@ -647,7 +647,6 @@ internal class TreatmentService : ITreatmentService
         // Before the creates: up to 15.0.6 Nightscout refuses a dose at the time and of the type of one it holds.
         await SendTakenBackAsync(linked, row => row.LegacyId is { } id && takenBack.Contains(id));
 
-        NoteTakenOutUpstream(linked);
         var doseTookCarbs = stored.Any(s => s.Records.Any(r => r is Core.Models.V4.Bolus && s.InsertedRows.Contains(r.Id))
             && s.Records.Any(r => r is Core.Models.V4.CarbIntake && !s.InsertedRows.Contains(r.Id)));
         var apart = await SendMealsApartAsync(distinct, linked, byRow: t => doseTookCarbs && LacksItsCarbs(t));
@@ -776,13 +775,6 @@ internal class TreatmentService : ITreatmentService
             && (half.Key != (written.LegacyId ?? written.RecordId?.ToString())
                 || V4TreatmentChanges.IsOfAConnector(half.DataSource) || V4TreatmentChanges.IsOfAConnector(written.DataSource))),
     ];
-
-    /// <summary>
-    /// <see cref="OverlappingWrites.NoteUpstreamDelete"/> of the rows an edit or upload took out of what it is about to send:
-    /// upstream loses them with that.
-    /// </summary>
-    private void NoteTakenOutUpstream(LinkedCopies? copies) =>
-        _overlapping?.NoteUpstreamDelete([.. copies?.Deleted.SelectMany(ids => ids) ?? []]);
 
     /// <summary>Forgets what earlier writes of the scope did, so <see cref="WrittenCopies"/> answers for the write that follows.</summary>
     /// <returns><see cref="OverlappingWrites.Begin"/>.</returns>
@@ -1270,7 +1262,6 @@ internal class TreatmentService : ITreatmentService
             told = told with { Changes = [.. told.Changes, .. beside.Select(other => new ServedChange(other, Created: false))] };
         var reshaped = await _told.TellWriteAsync(told, [], copies, began, inserted, inserted);
         var leadInserted = written.RecordId is { } lead && inserted?.Contains(lead) == true;
-        NoteTakenOutUpstream(copies);
         await SendUpdatedUpstreamAsync(
             whole ?? written, copies, TakenOutOf(written, copies), GroupsByRow(told), began,
             byRow: leadInserted && written.EventType != TreatmentTypes.TempBasal && LacksItsCarbs(written));
