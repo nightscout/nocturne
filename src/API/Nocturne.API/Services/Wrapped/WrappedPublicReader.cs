@@ -55,7 +55,7 @@ public sealed class WrappedPublicReader(
         await using var db = await OpenLinkContextAsync(route, ct);
         var row = await db.WrappedLinks.AsNoTracking()
             .Where(l => l.Id == route.LinkId && l.RevokedAt == null && l.ExpiresAt > now && l.Payload != null)
-            .Select(l => new { l.Kind, l.FormatVersion, l.Year, l.Final, l.ExpiresAt, l.Payload, l.ReferralLink })
+            .Select(l => new { l.Kind, l.FormatVersion, l.Year, l.Final, l.Payload, l.ReferralLink })
             .FirstOrDefaultAsync(ct);
         if (row is null)
             return null;
@@ -68,7 +68,6 @@ public sealed class WrappedPublicReader(
             FormatVersion = row.FormatVersion,
             Year = row.Year,
             Final = row.Final,
-            ExpiresAt = new DateTimeOffset(DateTime.SpecifyKind(row.ExpiresAt, DateTimeKind.Utc)),
             Story = readable && kind == WrappedLinkKind.Story ? WrappedLinkPayload.Read<WrappedStory>(row.Payload!) : null,
             Card = readable && kind == WrappedLinkKind.Card ? WrappedLinkPayload.Read<WrappedPublicCard>(row.Payload!) : null,
             ReferralLink = row.ReferralLink,

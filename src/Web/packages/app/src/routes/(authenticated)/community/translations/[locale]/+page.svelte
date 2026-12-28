@@ -217,6 +217,7 @@
   }
 
   // Submission
+  const isDemo = $derived(page.data.refusedAsDemoSubject === true);
   let submitOpen = $state(false);
   let submitting = $state(false);
   let submitError = $state<string | null>(null);
@@ -347,7 +348,7 @@
           </Button>
 
           <Button
-            disabled={drafts.size === 0}
+            disabled={isDemo || drafts.size === 0}
             onclick={() => {
               submitResult = null;
               submitError = null;
@@ -359,6 +360,9 @@
           </Button>
         </div>
       </div>
+      {#if isDemo}
+        <p class="text-sm text-muted-foreground">You cannot submit translations in the demo.</p>
+      {/if}
 
       {#if catalogLoading}
         <div class="flex items-center gap-2 py-12 justify-center text-muted-foreground">

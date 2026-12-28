@@ -49,9 +49,9 @@ public class OAuthControllerIntrospectTests
             .Setup(c => c.IsRevokedAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(false);
         _grantService
-            .Setup(g => g.IsGrantLiveAsync(
+            .Setup(g => g.FindLiveGrantAsync(
                 It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(true);
+            .ReturnsAsync(new OAuthGrantState(null, null, [Scope.FullAccess], false, null));
     }
 
     private OAuthController CreateController(AuthContext? authContext)
@@ -214,15 +214,42 @@ public class OAuthControllerIntrospectTests
             .Setup(c => c.IsRevokedAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(false);
         _grantService
-            .Setup(g => g.IsGrantLiveAsync(
+            .Setup(g => g.FindLiveGrantAsync(
                 It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(true);
+            .ReturnsAsync(new OAuthGrantState(null, null, [Scope.FullAccess], false, null));
 
         var result = await AuthenticatedAs(_callerSubjectId).Introspect(Token);
 
         var response = ResponseOf(result);
         response.Active.Should().BeFalse();
         response.Sub.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_token_whose_grant_was_narrowed_reads_with_the_scopes_left()
+    {
+        TokenBelongsTo(_callerSubjectId);
+        _jwtService
+            .Setup(s => s.ValidateAccessToken(Token))
+            .Returns(JwtValidationResult.Success(new JwtClaims
+            {
+                SubjectId = _callerSubjectId,
+                TenantId = _tenantId,
+                GrantId = Guid.CreateVersion7(),
+                ClientId = "test-client-id",
+                JwtId = "test-jwt-id",
+                Scopes = [Scope.GlucoseRead, Scope.TreatmentsRead],
+                IssuedAt = DateTimeOffset.UtcNow.AddMinutes(-1),
+                ExpiresAt = DateTimeOffset.UtcNow.AddHours(1),
+            }));
+        _grantService
+            .Setup(g => g.FindLiveGrantAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new OAuthGrantState(null, null, [Scope.GlucoseRead], false, null));
+
+        var response = ResponseOf(await AuthenticatedAs(_callerSubjectId).Introspect(Token));
+
+        response.Active.Should().BeTrue();
+        response.Scope.Should().Be(Scope.GlucoseRead);
     }
 
     [Fact]

@@ -540,7 +540,7 @@ public sealed class GoogleHealthNutritionWriter(
     internal static ConnectorFoodEntryImport ToImport(string key, GoogleHealthNutritionLog log)
     {
         var consumed = DateTimeOffset.FromUnixTimeMilliseconds(log.StartMills)
-            .ToOffset(TimeSpan.FromMinutes(log.UtcOffsetMinutes ?? 0));
+            .ToOffset(ValueLimits.UtcOffsetOf(log.UtcOffsetMinutes));
         var servings = log.ServingAmount is > 0 ? log.ServingAmount.Value : 1m;
         var energy = log.EnergyKcal * NutritionConstants.KilojoulesPerKilocalorieDecimal;
         var foodId = FoodExternalId(log);

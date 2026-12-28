@@ -2,6 +2,7 @@ using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using System.Text;
 using Microsoft.IdentityModel.Tokens;
+using Nocturne.API.Authorization;
 using Nocturne.API.Services.Auth;
 using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Core.Contracts.Auth;
@@ -16,6 +17,8 @@ using DirectGrantLookup = Nocturne.Core.Models.Authorization.DirectGrantLookup;
 using OAuthGrantEdit = Nocturne.Core.Models.Authorization.OAuthGrantEdit;
 using OAuthGrantRecord = Nocturne.Core.Models.Authorization.OAuthGrantRecord;
 using OAuthGrantTypes = Nocturne.Core.Models.Authorization.OAuthGrantTypes;
+using GrantCeilingViolation = Nocturne.Core.Models.Authorization.GrantCeilingViolation;
+using GrantCeilingViolationException = Nocturne.Core.Models.Authorization.GrantCeilingViolationException;
 using InputRefusedException = Nocturne.Core.Models.InputRefusedException;
 using Scope = Nocturne.Core.Models.Authorization.Scope;
 using ScopeTranslator = Nocturne.Core.Models.Authorization.ScopeTranslator;
@@ -142,7 +145,7 @@ public class AuthorizationService : IAuthorizationService, IDisposable
         {
             Id = subject.Id,
             Name = subject.Name,
-            Email = subject.Email,
+            Email = OwnIdentityReads.Allowed(grant.Scopes) ? subject.Email : null,
         };
 
         var issuedAt = _time.GetUtcNow();
@@ -436,8 +439,12 @@ public class AuthorizationService : IAuthorizationService, IDisposable
     /// Update an existing subject
     /// </summary>
     /// <param name="subject">Subject to update</param>
-    /// <param name="tokens">Which tokens the caller may be shown; null for none.</param>
+    /// <param name="tokens">Which tokens the caller may be shown, and may give more permissions; null for none.</param>
     /// <returns>Updated subject or null if not found</returns>
+    /// <exception cref="GrantCeilingViolationException">
+    /// The edit gives the token a scope it does not hold, and the token reads more history or lasts longer than
+    /// the caller.
+    /// </exception>
     public async Task<Subject?> UpdateSubjectAsync(Subject subject, SubjectTokenCeiling? tokens)
     {
         try
@@ -480,6 +487,14 @@ public class AuthorizationService : IAuthorizationService, IDisposable
                         "A subject needs at least one role that maps to a Nocturne permission.");
                 }
 
+                var held = Scope.Normalize(grant.Scopes);
+                if (scopes.Any(scope => !Scope.Satisfies(held, scope)) && !IsWithin(grant, tokens))
+                {
+                    throw new GrantCeilingViolationException(new GrantCeilingViolation(
+                        GrantCeilingViolation.ExceedsGranter,
+                        "This token reads more history or lasts longer than your own access, so you cannot add permissions to it."));
+                }
+
                 edit = edit with { Scopes = Scope.NormalizeForStorage(scopes), RoleNames = roles };
             }
 
@@ -487,7 +502,7 @@ public class AuthorizationService : IAuthorizationService, IDisposable
 
             return updated == null ? null : (await MapGrantsToLegacySubjectsAsync([updated], tokens))[0];
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not GrantCeilingViolationException)
         {
             _logger.LogError(ex, "Error updating subject: {Id}", subject.Id);
             throw;
@@ -540,6 +555,15 @@ public class AuthorizationService : IAuthorizationService, IDisposable
     private static List<string> SentRoles(Subject subject) => [.. (subject.Roles ?? []).OfType<string>()];
 
     /// <summary>
+    /// Whether <paramref name="grant"/> reads no more history and lasts no longer than a token the caller could make
+    /// (<see cref="CreateSubjectAsync"/>). The token itself, or a scope added to another one, would reach past them.
+    /// </summary>
+    private static bool IsWithin(OAuthGrantRecord grant, SubjectTokenCeiling? tokens) =>
+        tokens is not null
+        && (grant.LimitTo24Hours || !tokens.HistoryClamped)
+        && !MembershipLiveness.Outlasts(tokens.AccessEndsAt, grant.ExpiresAt);
+
+    /// <summary>
     /// The scopes a Nightscout <c>roles</c> list confers. Each entry is looked up as a role name
     /// first, covering both the seeded roles and any the instance defines itself, and is otherwise
     /// taken as a bare permission string, the shape <see cref="ScopeTranslator.ToPermissions"/> emits.
@@ -570,12 +594,7 @@ public class AuthorizationService : IAuthorizationService, IDisposable
     private async Task<List<Subject>> MapGrantsToLegacySubjectsAsync(
         IReadOnlyList<OAuthGrantRecord> grants, SubjectTokenCeiling? tokens)
     {
-        List<Guid> shown = tokens is null
-            ? []
-            : [.. grants
-                .Where(g => (g.LimitTo24Hours || !tokens.HistoryClamped)
-                            && !MembershipLiveness.Outlasts(tokens.AccessEndsAt, g.ExpiresAt))
-                .Select(g => g.Id)];
+        List<Guid> shown = [.. grants.Where(g => IsWithin(g, tokens)).Select(g => g.Id)];
         var digests = await _grants.GetLegacyTokenDigestsAsync(shown, CancellationToken.None);
         return [.. grants.Select(g => MapGrantToLegacySubject(g, digests.GetValueOrDefault(g.Id)))];
     }

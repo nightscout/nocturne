@@ -18,6 +18,7 @@
     testFire,
   } from "#lib/api/generated/alertRules.generated.remote.js";
   import { describeSubmitError } from "#lib/forms/submit-error.js";
+  import { ruleRefusalCodes } from "#lib/components/alerts/ruleRefusal.svelte.js";
   import { toast } from "svelte-sonner";
   import {
     conditionIssuesMessage,
@@ -273,7 +274,7 @@
     } catch (e) {
       const refusal =
         conditionIssuesMessage(e, settingOptionsQuery.current) ??
-        describeSubmitError(e, "Failed to save the alert rule. Try again.");
+        describeSubmitError(e, "Failed to save the alert rule. Try again.", ruleRefusalCodes(e));
       if (seededId !== id) {
         toast.error(`${sent.name || unnamedLabel()}: ${refusal}`);
         return;

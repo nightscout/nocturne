@@ -25,6 +25,7 @@ using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Health;
 using Nocturne.Infrastructure.Data.Services;
+using Nocturne.Infrastructure.Outbound;
 using Nocturne.Infrastructure.Shared.Services;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Infrastructure.Data;
@@ -221,6 +222,8 @@ public sealed class GoogleHealthGrantHoldersTests(GoogleHealthPostgresFixture fi
         services.AddScoped<IAuditContext, AuditContext>();
         services.AddLogging();
         services.AddSingleton(TimeProvider.System);
+        services.AddScoped<IOnlySite, OnlySite>();
+        services.AddSingleton(new PrivateOrigins(OutboundDestination.SystemResolver));
         services.AddScoped<IConnectorConfigurationService, ConnectorConfigurationService>();
         return services.BuildServiceProvider();
     }

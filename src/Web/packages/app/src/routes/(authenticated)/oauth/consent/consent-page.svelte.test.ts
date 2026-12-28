@@ -65,6 +65,62 @@ describe("consent approval", () => {
     await expect.element(approve()).toBeEnabled();
   });
 
+  it.each([
+    { app: "a phone app", isKnown: false, isClaimed: true, claimed: true, unknown: false },
+    { app: "a web app", isKnown: true, isClaimed: false, claimed: false, unknown: false },
+    {
+      app: "an app of no directory",
+      isKnown: false,
+      isClaimed: false,
+      claimed: false,
+      unknown: true,
+    },
+  ])("says what is known of $app", async ({ isKnown, isClaimed, claimed, unknown }) => {
+    clientInfo.answer = {
+      clientId: "trio",
+      displayName: "Trio",
+      isKnown,
+      isClaimed,
+      deletionAccess: "ReadWrite",
+    };
+    await render(ConsentPage);
+
+    await expect.element(approve()).toBeEnabled();
+    expect(browserPage.getByText(/Any app can say that it is/).elements()).toHaveLength(
+      claimed ? 1 : 0
+    );
+    expect(
+      browserPage.getByText(/not in the Nocturne known app directory/).elements()
+    ).toHaveLength(unknown ? 1 : 0);
+  });
+
+  it("takes what was approved before from the API, not from the address", async () => {
+    page.url = new URL(
+      "http://localhost/oauth/consent?client_id=trio&redirect_uri=trio%3A%2F%2Fcb&scope=glucose.read%20treatments.readwrite&code_challenge=abc&existing_scopes=treatments.readwrite"
+    ) as typeof page.url;
+    clientInfo.answer = { clientId: "trio", isKnown: true, deletionAccess: "ReadWrite" };
+    await render(ConsentPage);
+
+    await expect.element(browserPage.getByText("Authorize application")).toBeVisible();
+    await expect.element(browserPage.getByText("Previously approved")).not.toBeInTheDocument();
+  });
+
+  it("shows apart what the API says was approved before", async () => {
+    page.url = new URL(
+      "http://localhost/oauth/consent?client_id=trio&redirect_uri=trio%3A%2F%2Fcb&scope=glucose.read%20treatments.readwrite&code_challenge=abc"
+    ) as typeof page.url;
+    clientInfo.answer = {
+      clientId: "trio",
+      isKnown: true,
+      deletionAccess: "ReadWrite",
+      approvedScopes: ["glucose.read"],
+    };
+    await render(ConsentPage);
+
+    await expect.element(browserPage.getByText("Additional permissions")).toBeVisible();
+    await expect.element(browserPage.getByText("Previously approved")).toBeVisible();
+  });
+
   it("shows the error state, with nothing to approve, when the app details do not load", async () => {
     clientInfo.failure = new Error("client-info failed");
     await render(ConsentPage);

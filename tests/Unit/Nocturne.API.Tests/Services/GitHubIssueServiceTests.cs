@@ -34,6 +34,63 @@ public class GitHubIssueServiceTests
         body.Should().Contain("**Actual:** Crashes");
     }
 
+    [Theory]
+    [InlineData("ask @octocat", "ask @\u200Boctocat")]
+    [InlineData("_@octocat_ and (@o/team)", "_@\u200Boctocat_ and (@\u200Bo/team)")]
+    [InlineData("&#64;octocat &commat;octocat &#x40;octocat", "&#64;\u200Boctocat &commat;\u200Boctocat &#x40;\u200Boctocat")]
+    [InlineData("mail me@night.example", "mail me@night.example")]
+    [InlineData("see https://npm.example/package/@types/node", "see https://npm.example/package/@types/node")]
+    [InlineData("5 @ 6", "5 @ 6")]
+    public void BuildIssueBody_FreeTextNamesNobody(string written, string expected)
+    {
+        var request = new CreateIssueRequest
+        {
+            Template = "bug",
+            Title = "Test bug",
+            Description = "D: " + written,
+            StepsToReproduce = "S: " + written,
+            ExpectedBehavior = "E: " + written,
+            ActualBehavior = "A: " + written,
+            DiagnosticInfo = "I: " + written,
+        };
+
+        var body = GitHubIssueService.BuildIssueBody(request, []);
+
+        body.Should().Contain("D: " + expected).And.Contain("S: " + expected)
+            .And.Contain("E: " + expected).And.Contain("A: " + expected)
+            .And.Contain("I: " + written);
+        GitHubIssueService.BuildIssueBody(
+                request with { Template = "data-issue", CgmSource = "C: " + written, TimeRange = "T: " + written }, [])
+            .Should().Contain("C: " + expected).And.Contain("T: " + expected);
+    }
+
+    /// <summary>The time to read a report grows with its length, and the length counts before the text is read.</summary>
+    [Theory]
+    [InlineData("@", 60_000, true)]
+    [InlineData("a@", 30_000, true)]
+    [InlineData("https://a", 6_000, true)]
+    [InlineData("@", 4_000_000, false)]
+    public void Fits_ReadsALongReportInAMoment(string repeated, int count, bool fits)
+    {
+        var request = new CreateIssueRequest
+        {
+            Template = "feature",
+            Title = "t",
+            Description = string.Concat(Enumerable.Repeat(repeated, count)),
+            DiagnosticInfo = "{}",
+        };
+
+        var answer = false;
+        FluentActions.Invoking(() => { answer = GitHubIssueService.Fits(request, 0); }).ExecutionTime()
+            .Should().BeLessThan(TimeSpan.FromSeconds(1));
+        answer.Should().Be(fits);
+    }
+
+    [Fact]
+    public void SanitizeFileName_KeepsTheEndOfALongName() =>
+        GitHubIssueService.SanitizeFileName(new string('a', 5000) + ".png")
+            .Should().EndWith(".png").And.Subject.Length.Should().BeLessThanOrEqualTo(60);
+
     [Fact]
     public void BuildIssueBody_FeatureTemplate_IncludesDescriptionOnly()
     {

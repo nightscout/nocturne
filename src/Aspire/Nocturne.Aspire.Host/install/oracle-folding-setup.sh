@@ -16,16 +16,20 @@ cat > /etc/fah-client/config.xml <<EOF
 </config>
 EOF
 
+package_dir=$(mktemp -d)
+# apt reads the package as its own user.
+chmod 755 "$package_dir"
+package="$package_dir/fah-client.deb"
 for try in $(seq 1 10); do
-  if curl -fsSL -o /tmp/fah-client.deb https://download.foldingathome.org/releases/public/fah-client/debian-stable-arm64/release/latest.deb; then
+  if curl -fsSL -o "$package" https://download.foldingathome.org/releases/public/fah-client/debian-stable-arm64/release/latest.deb; then
     break
   fi
   echo "[nocturne] Folding@home download failed (attempt $try); retrying in 30s"
   sleep 30
 done
-[[ -f /tmp/fah-client.deb ]] || { echo "[nocturne] could not download the Folding@home client"; exit 1; }
-DEBIAN_FRONTEND=noninteractive apt-get install -y /tmp/fah-client.deb
-rm -f /tmp/fah-client.deb
+[[ -f "$package" ]] || { echo "[nocturne] could not download the Folding@home client"; exit 1; }
+DEBIAN_FRONTEND=noninteractive apt-get install -y "$package"
+rm -rf "$package_dir"
 
 cat > /etc/systemd/system/nocturne-folding-start.service <<EOF
 [Unit]

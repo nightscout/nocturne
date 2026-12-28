@@ -1,4 +1,5 @@
 using FluentValidation;
+using Nocturne.Core.Models;
 using Nocturne.API.Controllers.V4.Treatments;
 using Nocturne.API.Models.Requests.V4;
 using Nocturne.Core.Constants;
@@ -15,5 +16,8 @@ public class CarbIntakeFoodRequestValidator : AbstractValidator<CarbIntakeFoodRe
     {
         RuleFor(x => x.RecordId).ChosenRecordId();
         RuleFor(x => x.Note).MaximumLength(ColumnLengths.TreatmentFood.Note);
+        RuleFor(x => x.Portions).WithinLimit(ValueLimits.Unscaled);
+        RuleFor(x => x.Carbs).WithinLimit(ValueLimits.Grams);
+        RuleFor(x => x.TimeOffsetMinutes).WithinLimit(ValueLimits.Minutes);
     }
 }

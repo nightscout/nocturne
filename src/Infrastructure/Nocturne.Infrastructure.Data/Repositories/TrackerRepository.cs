@@ -339,7 +339,7 @@ public class TrackerRepository : ITrackerRepository, ITrackerConsumableLock
 
         return ToDomain(instances.Where(i =>
         {
-            var expectedEnd = i.StartedAt.AddHours(i.Definition.LifespanHours!.Value);
+            var expectedEnd = i.StartedAt.AddHoursOrNull(i.Definition.LifespanHours!.Value);
             return expectedEnd >= from && expectedEnd <= to;
         }));
     }

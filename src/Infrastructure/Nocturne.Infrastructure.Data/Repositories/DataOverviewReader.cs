@@ -144,7 +144,7 @@ public sealed class DataOverviewReader(INocturneDbContextFactory contexts, ILogg
 
         private async Task<IQueryable<GlucoseRow>> SensorAsync(DataOverviewPeriod period, CancellationToken ct)
         {
-            var readings = Within(db.SensorGlucose, period).Where(e => e.Mgdl > 0 && !double.IsNaN(e.Mgdl));
+            var readings = Within(db.SensorGlucose, period).Where(e => e.Mgdl > 0 && e.Mgdl <= ValueLimits.GlucoseMgdl);
             if (period.DataSources is not { Length: > 0 })
                 readings = readings.Where(e => !e.IsSecondaryStream);
 
@@ -156,7 +156,7 @@ public sealed class DataOverviewReader(INocturneDbContextFactory contexts, ILogg
 
         private IQueryable<GlucoseRow> Meter(DataOverviewPeriod period) =>
             Within(db.MeterGlucose, period)
-                .Where(e => e.Mgdl > 0 && !double.IsNaN(e.Mgdl))
+                .Where(e => e.Mgdl > 0 && e.Mgdl <= ValueLimits.GlucoseMgdl)
                 .Select(e => new GlucoseRow { Timestamp = e.Timestamp, Mgdl = e.Mgdl, OutsideSensorRange = null });
 
         private static IQueryable<T> Within<T>(IQueryable<T> rows, DataOverviewPeriod period)

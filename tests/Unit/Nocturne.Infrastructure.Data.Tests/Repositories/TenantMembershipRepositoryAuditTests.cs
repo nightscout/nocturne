@@ -318,7 +318,10 @@ public class TenantMembershipRepositoryAuditTests : IDisposable
         {
             db.Subjects.Add(new SubjectEntity { Id = other, Name = "Other" });
             var otherMember = Guid.CreateVersion7();
-            db.TenantMembers.Add(new TenantMemberEntity { Id = otherMember, TenantId = _tenant, SubjectId = other });
+            db.TenantMembers.Add(new TenantMemberEntity
+            {
+                Id = otherMember, TenantId = _tenant, SubjectId = other, DirectPermissions = [Scope.GlucoseRead],
+            });
             db.TenantMemberRoles.Add(new TenantMemberRoleEntity
             {
                 Id = Guid.CreateVersion7(), TenantMemberId = otherMember, TenantRoleId = _viewer,

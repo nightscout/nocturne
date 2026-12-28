@@ -59,7 +59,7 @@ public class OutboundHttpClientTests
         Transport(client).Should().BeOfType<SocketsHttpHandler>().Subject;
 
     /// <summary>
-    /// The handler an <see cref="HttpClient"/> was constructed with. Private, and there is no
+    /// The handler beneath the <see cref="ResponseSizeHandler"/> an <see cref="HttpClient"/> was constructed with. Private, and there is no
     /// public way to ask — but a client that does not expose its transport cannot be checked for
     /// having a pinned one either.
     /// </summary>
@@ -68,6 +68,7 @@ public class OutboundHttpClientTests
             .GetFields(BindingFlags.Instance | BindingFlags.NonPublic)
             .Where(field => typeof(HttpMessageHandler).IsAssignableFrom(field.FieldType))
             .Select(field => field.GetValue(client) as HttpMessageHandler)
+            .Select(handler => handler is ResponseSizeHandler limited ? limited.InnerHandler : null)
             .FirstOrDefault(handler => handler is not null)
             ?? throw new InvalidOperationException(
                 "HttpMessageInvoker no longer holds its handler in a field this can read.");
