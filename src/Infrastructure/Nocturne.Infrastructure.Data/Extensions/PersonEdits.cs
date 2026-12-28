@@ -504,15 +504,15 @@ public static class PersonEdits
     /// </summary>
     /// <param name="stored">Read with its stages and samples when <see cref="ReadsWhole"/> says so.</param>
     /// <param name="replacement">The night as the writer sent it.</param>
-    /// <param name="sentAsActivity"><see cref="SleepSession.SentAsActivity"/>, onto a night that is not deleted.</param>
+    /// <param name="activity">The night as sent when that was as an activity (<see cref="SleepSession.SentAsActivity"/>), onto one that is not deleted.</param>
     /// <param name="writer">Who writes.</param>
-    internal static void Onto(SleepSessionEntity stored, SleepSessionEntity replacement, bool sentAsActivity, IAuditContext? writer)
+    internal static void Onto(SleepSessionEntity stored, SleepSessionEntity replacement, SleepSession? activity, IAuditContext? writer)
     {
-        if (!ReadsWhole(stored, sentAsActivity, writer))
+        if (!ReadsWhole(stored, activity is not null, writer))
             return;
 
-        if (sentAsActivity)
-            TakeWhatAnActivityCannotSay(stored, replacement);
+        if (activity is not null)
+            TakeWhatAnActivityCannotSay(stored, replacement, activity.SentWithoutLength);
         var fields = SleepFieldsOf(stored.EditedFields, stored.MetadataJson, replacement.MetadataJson);
         var row = new SleepSessionEntity { EditedFields = stored.EditedFields };
         CopyAll(stored, row);
@@ -537,10 +537,16 @@ public static class PersonEdits
     /// Gives <paramref name="edit"/>, a night sent as a Nightscout activity
     /// (<see cref="ActivityStateSpanMapper.ToSleepSession"/>), what an activity cannot say from <paramref name="stored"/>: it knows
     /// the times, whether the night is a nap, and the notes, and gives the time from start to end for the length and for
-    /// the time asleep.
+    /// the time asleep. One <paramref name="withoutLength"/> keeps the length of the night, from the start it gives.
     /// </summary>
-    private static void TakeWhatAnActivityCannotSay(SleepSessionEntity stored, SleepSessionEntity edit)
+    private static void TakeWhatAnActivityCannotSay(SleepSessionEntity stored, SleepSessionEntity edit, bool withoutLength)
     {
+        if (withoutLength)
+        {
+            edit.EndTime = edit.StartTime + (stored.EndTime - stored.StartTime);
+            edit.DurationMs = edit.TotalSleepMs = stored.DurationMs;
+        }
+
         if (!IsAnotherTime(stored.StartTime, edit.StartTime) && !IsAnotherEnd(stored.EndTime, edit.EndTime))
             edit.DurationMs = stored.DurationMs;
         var saysTheKind = MetadataOf(edit.MetadataJson).ContainsKey(ActivityStateSpanMapper.SleepActivityTypeKey);

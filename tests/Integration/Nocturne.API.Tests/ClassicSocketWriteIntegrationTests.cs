@@ -281,6 +281,21 @@ public class ClassicSocketWriteIntegrationTests(ApiIntegrationTestFixture fixtur
     }
 
     [Theory]
+    [InlineData("dbUpdate", """{"notes":"slept badly"}""")]
+    [InlineData("dbUpdate", """{"duration":null}""")]
+    [InlineData("dbUpdateUnset", """{"duration":1}""")]
+    public async Task ANightChangedWithoutALength_KeepsItsOwn(string socketEvent, string data)
+    {
+        var id = (await AddAsync("activity", new JsonObject { ["type"] = "sleep", ["created_at"] = At, ["duration"] = 390 }))
+            .AsArray().Should().ContainSingle().Subject!["_id"]!.GetValue<string>();
+
+        (await SendAsync(socketEvent, new JsonObject { ["collection"] = "activity", ["_id"] = id, ["data"] = JsonNode.Parse(data) }))
+            ["result"]!.GetValue<string>().Should().Be("success");
+
+        (await StoredAsync("activity")).Should().ContainSingle().Which!["duration"]!.GetValue<double>().Should().Be(390);
+    }
+
+    [Theory]
     [InlineData("treatments")]
     [InlineData("entries")]
     [InlineData("devicestatus")]

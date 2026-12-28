@@ -359,16 +359,18 @@ public class ConnectorKeepsPersonEditsIntegrationTests(ApiIntegrationTestFixture
     }
 
     [Theory]
-    [InlineData("/api/v1/activity")]
-    [InlineData("/api/v4/activity/{0}")]
-    public async Task An_app_that_edits_a_night_as_an_activity_leaves_its_stages_and_score(string route)
+    [InlineData("/api/v1/activity", true)]
+    [InlineData("/api/v1/activity", false)]
+    [InlineData("/api/v4/activity/{0}", true)]
+    [InlineData("/api/v4/activity/{0}", false)]
+    public async Task An_app_that_edits_a_night_as_an_activity_leaves_its_stages_and_score(string route, bool saysTheLength)
     {
         var id = $"night-{Guid.NewGuid():N}";
         await PublishAsync(p => p.Metadata.PublishSleepSessionsAsync(
             [
                 new SleepSession
                 {
-                    StartTime = Stored, EndTime = Stored.AddHours(8), DurationMs = 28_800_000, TotalSleepMs = 25_000_000, SleepScore = 81,
+                    StartTime = Stored, EndTime = Stored.AddHours(6), DurationMs = 21_600_000, TotalSleepMs = 20_000_000, SleepScore = 81,
                     Source = SleepSource.Oura, OriginalId = id,
                     Stages = [new() { StartTime = Stored, EndTime = Stored.AddHours(1), Stage = SleepStageType.Deep }],
                 },
@@ -388,14 +390,16 @@ public class ConnectorKeepsPersonEditsIntegrationTests(ApiIntegrationTestFixture
             ["type"] = "sleep",
             ["mills"] = new DateTimeOffset(Stored).ToUnixTimeMilliseconds(),
             ["created_at"] = "2026-11-03T12:00:00.000Z",
-            ["duration"] = 480,
+            ["duration"] = saysTheLength ? 360 : null,
             ["notes"] = "slept badly",
         });
 
         response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
         var after = await NightAsync();
         after.MetadataJson.Should().Contain("slept badly");
-        (after.Id, after.SleepScore, after.TotalSleepMs).Should().Be((night.Id, night.SleepScore, night.TotalSleepMs));
+        (after.Id, after.SleepScore, after.TotalSleepMs, after.EndTime, after.DurationMs)
+            .Should().Be((night.Id, night.SleepScore, night.TotalSleepMs, night.EndTime, night.DurationMs));
+        (await response.Content.ReadFromJsonAsync<JsonObject>())!["duration"]!.GetValue<double>().Should().Be(360);
         after.Stages.Should().ContainSingle().Which.Stage.Should().Be(nameof(SleepStageType.Deep));
     }
 

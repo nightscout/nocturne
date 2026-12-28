@@ -654,6 +654,16 @@ public sealed class HealthPersonEditsPostgresTests(HealthPersonEditsPostgresTest
         (await NightAsync(night.Id!)).TotalSleepMs.Should().Be(5 * 3_600_000);
     }
 
+    public static TheoryData<string, bool, bool, double?, int> NightsWithoutALength()
+    {
+        var data = new TheoryData<string, bool, bool, double?, int>();
+        foreach (var (writer, copy) in new[] { ("person", false), ("app", false), ("app", true), ("connector", true) })
+            foreach (var cameAsActivity in new[] { false, true })
+                foreach (var (duration, laterBy) in new (double?, int)[] { (null, 0), (null, 25), (0, 0) })
+                    data.Add(writer, copy, cameAsActivity, duration, laterBy);
+        return data;
+    }
+
     public static readonly TheoryData<string, bool> ActivityWriters = new()
     {
         { "person", false }, { "person", true }, { "app", false }, { "app", true }, { "connector", true },
@@ -690,6 +700,34 @@ public sealed class HealthPersonEditsPostgresTests(HealthPersonEditsPostgresTest
         (stored.Source, stored.SourceApp, stored.SourceDevice, stored.OriginalId, stored.DataSource)
             .Should().Be((night.Source, night.SourceApp, "ring", night.OriginalId, night.DataSource));
         $"{stored.Metadata!["googleSleepType"]}".Should().Be("STAGES");
+    }
+
+    [Theory]
+    [MemberData(nameof(NightsWithoutALength))]
+    public async Task A_night_sent_as_an_activity_without_a_length_keeps_its_own(
+        string writer, bool copy, bool cameAsActivity, double? duration, int laterBy)
+    {
+        IAuditContext actor = writer switch { "person" => Person(), "app" => App(), _ => Connector };
+        var sent = cameAsActivity
+            ? ActivityStateSpanMapper.ToSleepSession(new Activity { Type = "sleep", Mills = Noon.ToMills(), Duration = 390 })
+            : Night(1);
+        (sent.OriginalId, sent.DataSource) = ("night-1", DataSources.NightscoutConnector);
+        var night = await NightAsync((await Nights(Connector).UpsertSessionAsync(sent)).Id!);
+        var activity = ActivityStateSpanMapper.SleepSessionToActivity(night);
+        (activity.Notes, activity.Duration, activity.Mills) = ("slept badly", duration, night.StartMills + laterBy * 60_000);
+        var edit = ActivityStateSpanMapper.ToSleepSession(activity);
+        edit.Id = night.Id;
+
+        if (copy)
+            await Nights(actor).UpsertSessionAsync(edit);
+        else
+            await Nights(actor).UpdateSessionAsync(Guid.Parse(night.Id!), edit);
+
+        var stored = await NightAsync(night.Id!);
+        (stored.StartTime, stored.EndTime, stored.DurationMs, stored.TotalSleepMs).Should().Be(
+            (night.StartTime.AddMinutes(laterBy), night.EndTime.AddMinutes(laterBy), night.DurationMs, night.TotalSleepMs));
+        string[] marks = laterBy == 0 ? ["Metadata/notes"] : ["Metadata/notes", "Timestamp"];
+        (await MarksOfTheNightAsync()).Should().BeEquivalentTo(writer == "person" ? marks : null);
     }
 
     [Fact]
