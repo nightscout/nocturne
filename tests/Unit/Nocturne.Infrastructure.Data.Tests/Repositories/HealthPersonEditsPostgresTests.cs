@@ -10,6 +10,7 @@ using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Mappers;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Infrastructure.Data.Repositories.Health;
+using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Infrastructure;
 using Npgsql;
 
@@ -104,7 +105,7 @@ public sealed class HealthPersonEditsPostgresTests(HealthPersonEditsPostgresTest
 
         public override async Task EditAsync(
             Func<IAuditContext, NocturneDbContext> open, IAuditContext actor, Guid id, DateTime at, int value) =>
-            (await By(open, actor).UpdateAsync(id.ToString(), Make(at, value, DataSources.Manual))).Should().NotBeNull();
+            (await By(open, actor).UpdateAsync(id.ToString(), Make(at, value, "another-source"))).Should().NotBeNull();
 
         public override async Task DeleteAsync(Func<IAuditContext, NocturneDbContext> open, IAuditContext actor, Guid id) =>
             (await By(open, actor).DeleteAsync(id.ToString())).Should().BeTrue();
