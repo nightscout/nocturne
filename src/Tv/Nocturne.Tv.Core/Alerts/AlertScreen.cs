@@ -214,8 +214,9 @@ public sealed class AlertScreen(AlertScreenSettings settings)
     }
 
     /// <summary>
-    /// Whether an alert has a place on the screen. Hiding one lasts until it ends, and for that time only a
-    /// more serious alert of the same person appears.
+    /// Whether an alert has a place on the screen. Hiding one lasts until it ends, and for that time a less
+    /// serious alert of the same person stays away. Another critical one still appears: a hidden "No data"
+    /// must not keep back an "Urgent low".
     /// </summary>
     private bool Shows(Person person, Tracked tracked)
     {
@@ -224,7 +225,8 @@ public sealed class AlertScreen(AlertScreenSettings settings)
             return false;
         if (!alert.RequestedByRule && (alert.Severity == AlertSeverity.Info || alert.Severity < Settings.From))
             return false;
-        return !person.Alerts.Values.Any(other => other.Hidden && other.Alert.Severity >= alert.Severity);
+        return alert.Severity == AlertSeverity.Critical
+            || !person.Alerts.Values.Any(other => other.Hidden && other.Alert.Severity >= alert.Severity);
     }
 
     /// <summary>Gives the remote to a card. A new one starts on Hide and ignores the keys at first.</summary>

@@ -105,9 +105,10 @@ public class AlertScreenTests
 
     [Theory]
     [InlineData(AlertSeverity.Warning, AlertSeverity.Critical, true)]
-    [InlineData(AlertSeverity.Critical, AlertSeverity.Critical, false)]
+    [InlineData(AlertSeverity.Critical, AlertSeverity.Critical, true)]
     [InlineData(AlertSeverity.Critical, AlertSeverity.Warning, false)]
-    public void After_an_alert_is_hidden_only_a_more_serious_one_of_the_same_person_appears(
+    [InlineData(AlertSeverity.Warning, AlertSeverity.Warning, false)]
+    public void After_an_alert_is_hidden_only_a_critical_or_more_serious_one_of_the_same_person_appears(
         AlertSeverity hidden, AlertSeverity next, bool appears)
     {
         _screen.Follow(Sam, "Sam", _now);
@@ -119,6 +120,24 @@ public class AlertScreenTests
 
         CardsOf(Show(first, Alert(next))).Should().HaveCount(appears ? 1 : 0);
         CardsOf(Show(Alert(next, Sam))).Should().HaveCount(appears ? 2 : 1, "what was hidden was Alex's");
+    }
+
+    [Fact]
+    public void Hiding_one_of_two_critical_alerts_leaves_the_other_with_the_remote_and_its_own_sound()
+    {
+        var (noData, urgentLow) = (Alert(startedMinutesAgo: 20), Alert());
+        Show(noData);
+        After(2);
+        Press(RemoteKey.Back);
+        _screen.TakeRequests();
+
+        Show(noData, urgentLow).Cards.Should().ContainSingle()
+            .Which.Should().Match<AlertCard>(c => c.Alert == urgentLow && c.Selected == CardChoice.Hide);
+        _screen.TakeRequests().Should().Equal(new PlaySound(urgentLow.Key));
+
+        After(2);
+        Press(RemoteKey.Back);
+        Show(noData, urgentLow).Should().BeEquivalentTo(new ScreenView([], []));
     }
 
     [Fact]
