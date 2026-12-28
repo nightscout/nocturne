@@ -4,7 +4,7 @@ namespace Nocturne.Core.Models.Widget;
 
 /// <summary>
 /// The glucose bounds, in mg/dL, that a summary's current reading was classified against. A reading of exactly a bound
-/// is beyond it only when the alert rule that sets the bound includes its limit, which only the status of the reading tells.
+/// can be on either side of it, as the alert rules have it. The status of the reading tells which.
 /// </summary>
 public class V4GlucoseThresholds
 {

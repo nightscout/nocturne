@@ -318,6 +318,34 @@ public class GlucoseStatusClassifierTests
         StatusOf(120, ("<=", 120, severity), (">=", 120, severity)).Should().Be(expected);
     }
 
+    [Theory]
+    [InlineData("<", 200, AlertRuleSeverity.Warning, 180, GlucoseStatus.Low)]
+    [InlineData("<", 200, AlertRuleSeverity.Critical, 200, GlucoseStatus.High)]
+    [InlineData(">", 75, AlertRuleSeverity.Critical, 75, GlucoseStatus.Low)]
+    [InlineData(">", 60, AlertRuleSeverity.Warning, 60, GlucoseStatus.Low)]
+    public void Classify_aReadingWhereALowAndAHighBoundMeet_isOnOneSideOfThem(
+        string @operator, double limit, AlertRuleSeverity severity, double mgdl, GlucoseStatus expected)
+    {
+        StatusOf(mgdl, (@operator, limit, severity)).Should().Be(expected);
+    }
+
+    [Fact]
+    public void Classify_criticalLimitsThatCross_showAReadingOnTheMeetingPointAsTheLowAlertOpenForIt()
+    {
+        StatusOf(150, ("<", 200, AlertRuleSeverity.Critical), (">", 150, AlertRuleSeverity.Critical))
+            .Should().Be(GlucoseStatus.UrgentLow);
+    }
+
+    /// <summary>5.0 and 4.3 mmol/L as a connector stores them, in mg/dL.</summary>
+    [Theory]
+    [InlineData("<=", 90.091, 90.09100000000001, GlucoseStatus.Low)]
+    [InlineData("<", 77.47826, 77.47825999999999, GlucoseStatus.InRange)]
+    public void Classify_aReadingConvertedFromMmol_isComparedAsTheAlertCompares(
+        string @operator, double limit, double mgdl, GlucoseStatus expected)
+    {
+        StatusOf(mgdl, (@operator, limit, AlertRuleSeverity.Warning)).Should().Be(expected);
+    }
+
     [Fact]
     public async Task ResolveThresholds_showsTheNumberOfALimitThatIsIncluded()
     {

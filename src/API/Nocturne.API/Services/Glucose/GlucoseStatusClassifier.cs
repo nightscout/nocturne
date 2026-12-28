@@ -252,7 +252,8 @@ public class GlucoseStatusClassifier : IGlucoseStatusClassifier
         if (nowUtc - freshness.Value > staleAfter) return GlucoseStatus.Stale;
         if (mgdl is null) return GlucoseStatus.Unknown;
 
-        return mgdl.Value switch
+        // The alert engine compares decimals, and a reading converted from mmol/L can carry a binary tail.
+        return (double)mgdl.Value.ToDecimal() switch
         {
             var v when bounds.UrgentLow.IsAbove(v) => GlucoseStatus.UrgentLow,
             var v when bounds.Low.IsAbove(v) => GlucoseStatus.Low,
