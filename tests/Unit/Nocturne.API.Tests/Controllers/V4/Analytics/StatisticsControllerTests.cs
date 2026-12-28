@@ -1084,6 +1084,7 @@ public partial class StatisticsControllerTests
     {
         var start = new DateTime(2026, 3, 1, 0, 0, 0, DateTimeKind.Utc);
         SetupEmptyTreatments();
+        SetupCarbs(start.AddHours(2));
         SetupProfileOf(1.0, start);
         MockStateSpans.Hold(_stateSpanRepoMock);
         var controller = CreateController(statisticsService: new StatisticsService(TimeProvider.System));
