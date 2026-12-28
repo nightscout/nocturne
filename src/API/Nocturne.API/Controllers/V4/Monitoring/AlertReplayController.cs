@@ -44,7 +44,7 @@ public class AlertReplayController : ControllerBase
         [FromBody] AlertReplayRequest request, CancellationToken ct)
     {
         var result = await _replayService.ReplayAsync(
-            request.Date, request.Timezone, request.From, request.To, ct);
+            request.Date, request.Timezone, request.From, request.To, request.ExcludedRuleIds ?? [], ct);
         return Ok(AlertReplayReadScopeGuard.Redact(result, HttpContext.GetGrantedScopes()));
     }
 
@@ -64,7 +64,7 @@ public class AlertReplayController : ControllerBase
             return invalid;
 
         var result = await _replayService.ReplayDryRunAsync(
-            request.Date, request.Timezone, request.From, request.To, ToOverride(request.Rule), ct);
+            request.Date, request.Timezone, request.From, request.To, ToOverride(request.Rule), request.ExcludedRuleIds ?? [], ct);
         return Ok(AlertReplayReadScopeGuard.Redact(result, HttpContext.GetGrantedScopes()));
     }
 
@@ -118,26 +118,29 @@ public record AlertFiringSearchRequest(ReplayRuleDefinition Rule);
 /// Request body for the alerts replay endpoint. <paramref name="From"/> and
 /// <paramref name="To"/> are absolute UTC instants and take precedence over
 /// <paramref name="Date"/> + <paramref name="Timezone"/> when set, allowing replay of an
-/// arbitrary window (not just a calendar day).
+/// arbitrary window (not just a calendar day). The rules <paramref name="ExcludedRuleIds"/> names
+/// are replayed as if they were off.
 /// </summary>
 public record AlertReplayRequest(
     DateOnly? Date,
     string? Timezone,
     DateTime? From = null,
-    DateTime? To = null);
+    DateTime? To = null,
+    IReadOnlyList<Guid>? ExcludedRuleIds = null);
 
 /// <summary>
 /// Request body for the dry-run replay endpoint. <see cref="ReplayRuleDefinition.Id"/> is
 /// optional: when present and matching an existing rule it replaces it for the simulation;
-/// otherwise the rule is appended for the call. <paramref name="From"/>/<paramref name="To"/>
-/// behave the same as on <see cref="AlertReplayRequest"/>.
+/// otherwise the rule is appended for the call. <paramref name="From"/>/<paramref name="To"/> and
+/// <paramref name="ExcludedRuleIds"/>, which can name the rule itself, behave the same as on <see cref="AlertReplayRequest"/>.
 /// </summary>
 public record AlertReplayDryRunRequest(
     DateOnly? Date,
     string? Timezone,
     ReplayRuleDefinition Rule,
     DateTime? From = null,
-    DateTime? To = null);
+    DateTime? To = null,
+    IReadOnlyList<Guid>? ExcludedRuleIds = null);
 
 /// <summary>
 /// In-memory rule definition used by the dry-run endpoint. Mirrors the editor's pre-save

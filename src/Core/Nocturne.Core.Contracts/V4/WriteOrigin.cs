@@ -19,7 +19,8 @@ public enum WriteOrigin
 
     /// <summary>
     /// A bulk/historical import — MongoDB migration or a connector's initial full-history sync. The
-    /// chokepoint suppresses broadcasts so clients aren't flooded with data that isn't new.
+    /// chokepoint suppresses broadcasts so clients aren't flooded with data that isn't new. Of a connector's sync, v1
+    /// and v3 clients are still told of the treatments in force.
     /// </summary>
     Backfill,
 }

@@ -249,7 +249,7 @@
               <div class="flex shrink-0 gap-1">
                 <Button
                   variant="ghost"
-                  size="touch-sm"
+                  size="sm"
                   aria-label={`Edit ${member.displayName}`}
                   aria-expanded={editingId === member.subjectId}
                   data-staff-edit={member.subjectId}
@@ -268,7 +268,7 @@
                     <Button
                       {...props}
                       variant="ghost-destructive"
-                      size="touch-sm"
+                      size="sm"
                       aria-label={`Remove ${member.displayName}`}
                       disabled={saving || removingId !== null}
                     >

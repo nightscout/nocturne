@@ -5,29 +5,14 @@ using Nocturne.Connectors.MyLife.Models;
 
 namespace Nocturne.Connectors.MyLife.Services;
 
-public record MyLifeMonthBatch(string Month, IReadOnlyList<MyLifeEvent> Events);
+/// <param name="Unreadable">
+/// Why the answer for the month could not be read, or null. Its events are then unknown, which is not the same as none.
+/// </param>
+public record MyLifeMonthBatch(
+    string Month, IReadOnlyList<MyLifeEvent> Events, InvalidDataException? Unreadable = null);
 
 public class MyLifeSyncService(MyLifeSoapClient soapClient, ILogger<MyLifeSyncService> logger)
 {
-    public virtual async Task<IReadOnlyList<MyLifeEvent>> FetchEventsAsync(
-        string serviceUrl,
-        string authToken,
-        string patientId,
-        DateTime since,
-        DateTime until,
-        CancellationToken cancellationToken)
-    {
-        var results = new List<MyLifeEvent>();
-        await foreach (var batch in FetchEventsPerMonthAsync(
-            serviceUrl, authToken, patientId, since, until, cancellationToken))
-        {
-            results.AddRange(batch.Events);
-        }
-
-        logger.LogInformation("MyLife total events fetched: {Count}", results.Count);
-        return results;
-    }
-
     public virtual async IAsyncEnumerable<MyLifeMonthBatch> FetchEventsPerMonthAsync(
         string serviceUrl,
         string authToken,
@@ -45,33 +30,24 @@ public class MyLifeSyncService(MyLifeSoapClient soapClient, ILogger<MyLifeSyncSe
         {
             logger.LogDebug("MyLife fetching month {Month}", month);
 
-            var encrypted = await soapClient.SyncEventsAsync(
-                serviceUrl,
-                patientId,
-                authToken,
-                month,
-                cancellationToken
-            );
-
-            if (string.IsNullOrWhiteSpace(encrypted))
+            MyLifeMonthBatch batch;
+            try
             {
-                logger.LogDebug("MyLife month {Month} returned empty", month);
-                continue;
+                var events = await ReadAsync<MyLifeEvent>(
+                    soapClient.SyncEventsAsync(serviceUrl, patientId, authToken, month, cancellationToken),
+                    $"month {month}");
+                batch = new MyLifeMonthBatch(month, events);
+            }
+            catch (InvalidDataException ex)
+            {
+                batch = new MyLifeMonthBatch(month, [], ex);
             }
 
-            var decrypted = MyLifeDecryptor.Decrypt(encrypted);
-            if (!IsZip(decrypted))
-            {
-                logger.LogWarning("MyLife month {Month} decrypted data is not a ZIP", month);
-                continue;
-            }
-
-            var events = MyLifeArchiveReader.ReadEvents(decrypted);
-            logger.LogInformation("MyLife month {Month} returned {Count} events", month, events.Count);
-            yield return new MyLifeMonthBatch(month, events);
+            yield return batch;
         }
     }
 
+    /// <exception cref="InvalidDataException">The answer cannot be read.</exception>
     public virtual async Task<IReadOnlyList<MyLifePumpSettingsReadout>> FetchPumpSettingsAsync(
         string serviceUrl,
         string authToken,
@@ -80,29 +56,24 @@ public class MyLifeSyncService(MyLifeSoapClient soapClient, ILogger<MyLifeSyncSe
     {
         logger.LogInformation("MyLife fetching pump settings for patient {PatientId}", patientId);
 
-        var encrypted = await soapClient.SyncPumpSettingsAsync(
-            serviceUrl,
-            patientId,
-            authToken,
-            cancellationToken
-        );
+        return await ReadAsync<MyLifePumpSettingsReadout>(
+            soapClient.SyncPumpSettingsAsync(serviceUrl, patientId, authToken, cancellationToken),
+            "the pump settings");
+    }
 
-        if (string.IsNullOrWhiteSpace(encrypted))
+    private async Task<IReadOnlyList<T>> ReadAsync<T>(Task<string?> answer, string what)
+    {
+        try
         {
-            logger.LogDebug("MyLife pump settings returned empty");
-            return [];
+            var encrypted = await answer;
+            IReadOnlyList<T> records = string.IsNullOrWhiteSpace(encrypted) ? [] : MyLifeArchiveReader.Read<T>(encrypted);
+            logger.LogInformation("MyLife returned {Count} records for {What}", records.Count, what);
+            return records;
         }
-
-        var decrypted = MyLifeDecryptor.Decrypt(encrypted);
-        if (!IsZip(decrypted))
+        catch (InvalidDataException ex)
         {
-            logger.LogWarning("MyLife pump settings decrypted data is not a ZIP");
-            return [];
+            throw new InvalidDataException($"The MyLife answer for {what} cannot be read: {ex.Message}", ex);
         }
-
-        var readouts = MyLifeArchiveReader.ReadPumpSettings(decrypted);
-        logger.LogInformation("MyLife pump settings returned {Count} readouts", readouts.Count);
-        return readouts;
     }
 
     private static List<string> BuildMonths(DateTime since, DateTime now)
@@ -118,12 +89,5 @@ public class MyLifeSyncService(MyLifeSoapClient soapClient, ILogger<MyLifeSyncSe
         }
 
         return months;
-    }
-
-    private static bool IsZip(byte[] data)
-    {
-        if (data.Length < 2) return false;
-
-        return data[0] == (byte)'P' && data[1] == (byte)'K';
     }
 }

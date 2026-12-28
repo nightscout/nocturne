@@ -798,7 +798,7 @@ public class ProfileDecomposerTests
             therapyMock
                 .Setup(x => x.SetDefaultAsync(It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
                 .Callback((Guid? id, CancellationToken _) => SetDefaultCalls.Add(id))
-                .Returns(Task.CompletedTask);
+                .ReturnsAsync(true);
 
             Decomposer = new ProfileDecomposer(
                 therapy,
@@ -1123,6 +1123,15 @@ public class ProfileDecomposerTests
         result.Should().ContainSingle();
         result[0].Low.Should().Be(90);
         result[0].High.Should().Be(144);
+    }
+
+    [Fact]
+    public void MergeTargets_OfTwoTargetsAtOneTimeKeepsTheLast()
+    {
+        List<TimeValue> At(params double[] values) => [.. values.Select(value => new TimeValue { Time = "00:00", Value = value })];
+
+        ProfileDecomposer.MergeTargets(At(150, 100), At(150, 120), "mg/dl")
+            .Should().ContainSingle().Which.Should().BeEquivalentTo(new { Time = "00:00", Low = 100.0, High = 120.0 });
     }
 
     [Theory]

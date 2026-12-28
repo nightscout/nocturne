@@ -15,14 +15,14 @@ namespace Nocturne.API.Services.BackgroundServices;
 [WriteBackEffect(WriteBackEffect.ChangesSentRowsLocally, "Rewrites the stored APS snapshots into the shape the API writes: the predicted curves move into the predicted_* columns and Loop's copies and null keys leave the command blobs. No treatment field and no identity column.")]
 internal sealed class ApsSnapshotCurvesJob(
     ILogger<ApsSnapshotCurvesJob> logger,
-    Func<NocturneDbContext, Guid, (DateTime At, Guid Id)?, CancellationToken, Task<ApsSnapshotCurvesRewriter.Pass>>? rewrite = null)
+    Func<NocturneDbContext, Guid, (DateTime At, Guid Id)?, CancellationToken, Task<ApsSnapshotWalk.Pass>>? rewrite = null)
     : IScheduledJob
 {
     internal const string JobName = "aps-snapshot-curves-v2";
 
     internal const int PagesPerRun = 20;
 
-    private readonly Func<NocturneDbContext, Guid, (DateTime At, Guid Id)?, CancellationToken, Task<ApsSnapshotCurvesRewriter.Pass>> _rewrite =
+    private readonly Func<NocturneDbContext, Guid, (DateTime At, Guid Id)?, CancellationToken, Task<ApsSnapshotWalk.Pass>> _rewrite =
         rewrite ?? ((db, tenantId, after, ct) => ApsSnapshotCurvesRewriter.RewriteTenantAsync(
             db, tenantId, after, PagesPerRun, TenantSweepPaging.PageSize, TenantSweepPaging.PauseAfterWrite, TenantSweepPaging.PauseAfterRead, ct));
 
@@ -35,7 +35,7 @@ internal sealed class ApsSnapshotCurvesJob(
         var tenantId = run.RequiredTenant.TenantId;
         var after = run.Cursor is { At: { } at, Id: { } id } ? (at.UtcDateTime, id) : ((DateTime, Guid)?)null;
 
-        ApsSnapshotCurvesRewriter.Pass pass;
+        ApsSnapshotWalk.Pass pass;
         await using (var db = await run.Services.GetRequiredService<INocturneDbContextFactory>().CreateAsync(ct))
         {
             pass = await _rewrite(db, tenantId, after, ct);

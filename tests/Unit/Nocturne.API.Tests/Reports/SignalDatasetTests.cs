@@ -283,6 +283,23 @@ public class SignalDatasetTests
         spans[0].End.Should().BeGreaterThan(spans[0].Start);
     }
 
+    [Theory]
+    [InlineData(39, SensorRangeSide.Below, "Very low, lowest LOW")]
+    [InlineData(401, SensorRangeSide.Above, "Very high, highest HIGH")]
+    public void A_glucose_episode_says_that_its_extreme_was_past_the_range_of_the_sensor(double mgdl, SensorRangeSide side, string label)
+    {
+        var start = To.AddHours(-3).UtcDateTime;
+        var readings = Enumerable.Range(0, 36).Select(i => new SensorGlucose
+        {
+            Timestamp = start.AddMinutes(i * 5),
+            Mgdl = i is >= 6 and < 12 ? mgdl : 120,
+            OutsideSensorRange = i is >= 6 and < 12 ? side : null,
+        }).ToList();
+
+        GlucoseEpisodesDataset.Spans(GlucoseEpisodes.Find(readings, new GlycemicThresholds()), useMmol: true)
+            .Should().ContainSingle().Which.Label.Should().Be(label);
+    }
+
     [Fact]
     public void Each_sleep_session_is_a_row_on_the_night_it_ended_and_its_body_figures_are_left_out_without_the_scope()
     {
@@ -453,6 +470,36 @@ public class SignalDatasetTests
     }
 
     [Theory]
+    [InlineData(StateSpanCategory.Exercise, 24)]
+    [InlineData(StateSpanCategory.Illness, 72)]
+    public void An_activity_the_chart_sends_with_no_end_runs_to_its_longest_run_in_a_range_that_ends_later(
+        StateSpanCategory category, int hours)
+    {
+        var (from, to) = (Ms(To.AddDays(-3)), Ms(To));
+        var data = new DashboardChartData { ActivitySpans = [new() { Category = category, State = "Active", StartMills = from }] };
+
+        StateSpansDataset.Spans(data, [ReportSpanKind.Activity], from, to)
+            .Should().ContainSingle().Which.End.Should().Be(from + hours * 3_600_000L);
+    }
+
+    [Fact]
+    public void A_stored_pump_connection_problem_with_no_end_is_drawn_for_its_longest_run()
+    {
+        var (from, to) = (Ms(To.AddDays(-3)), Ms(To));
+        static DateTime At(long mills) => DateTimeOffset.FromUnixTimeMilliseconds(mills).UtcDateTime;
+
+        var spans = StateSpansDataset.Stored(
+            [
+                new StateSpan { Category = StateSpanCategory.PumpConnectivity, State = "BluetoothOff", StartTimestamp = At(from) },
+                new StateSpan { Category = StateSpanCategory.Motion, State = "Walking", StartTimestamp = At(from) },
+            ],
+            [ReportSpanKind.PumpConnectivity, ReportSpanKind.Motion], from, to);
+
+        spans.Select(s => (s.Kind, s.End)).Should().Equal(
+            (ReportSpanKind.PumpConnectivity, Ms(To.AddDays(-2))), (ReportSpanKind.Motion, to));
+    }
+
+    [Theory]
     [InlineData("Active")]
     [InlineData("active")]
     [InlineData("ACTIVE")]
@@ -562,7 +609,7 @@ public class SignalDatasetTests
         overview.Setup(o => o.GetEHbA1cTimelineAsync(2026, null, It.IsAny<CancellationToken>())).ReturnsAsync(new EHbA1cTimelineResponse
         {
             Year = 2026,
-            Points = [new EHbA1cPoint { Date = "2026-01-02", EstimatedA1cPercent = 6.5, WeightedAverageGlucoseMgdl = 140 }],
+            Points = [new EHbA1cPoint { Date = "2026-01-02", EstimatedA1cPercent = 6.5, WeightedAverageGlucoseMgdl = 140, OutsideSensorRange = new(0.4, 3) }],
         });
         var services = new ServiceCollection().AddSingleton(overview.Object).BuildServiceProvider();
         var log = new ReportReadLog();
@@ -576,6 +623,8 @@ public class SignalDatasetTests
         output.Rows[0]["day"].Should().Be(new DateTimeOffset(2025, 12, 31, 0, 0, 0, TimeSpan.Zero).ToUnixTimeMilliseconds());
         output.Rows[1]["weightedMean"].Should().Be(140.0);
         output.Facts.Single(f => f.Label == "Latest").Value.Should().Be("6.5");
+        output.Rows.Select(r => (r["sensorLowPercent"], r["sensorHighPercent"])).Should().Equal((0.0, 0.0), (0.4, 3.0));
+        output.Sentence.Should().EndWith("The mean behind it is an estimate: the sensor showed LOW for less than 1% and HIGH for 3% of the readings.");
         log.Datasets.Should().Equal("glucose", "meter_glucose");
     }
 

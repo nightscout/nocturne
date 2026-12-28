@@ -30,6 +30,45 @@ public class DocumentProcessingServiceClockTests
         activity.UtcOffset.Should().Be(0);
     }
 
+    /// <summary>A time in microseconds, sent as if it were in milliseconds.</summary>
+    private const long Microseconds = 1_767_268_800_000_000;
+
+    [Theory]
+    [InlineData(Microseconds, null)]
+    [InlineData(-Microseconds, null)]
+    [InlineData(Microseconds, "not a timestamp")]
+    [InlineData(Microseconds, "2026-01-01T12:00:00Z")]
+    [InlineData(Microseconds, "2026-01-01T12:00:00")]
+    public void ProcessTimestamp_WithATimeNoDateCanHold_LeavesItForTheWriteToRefuse(long mills, string? createdAt)
+    {
+        IProcessableDocument[] documents =
+        [
+            new Treatment { Mills = mills, CreatedAt = createdAt },
+            new Entry { Mills = mills, CreatedAt = createdAt },
+            new Activity { Mills = mills, CreatedAt = createdAt },
+        ];
+
+        foreach (var document in documents)
+        {
+            _service.ProcessTimestamp(document);
+
+            document.Mills.Should().Be(mills);
+            document.CreatedAt.Should().Be(createdAt);
+        }
+    }
+
+    [Theory]
+    [InlineData(0, Microseconds, "2026-01-01T12:00:00Z")]
+    [InlineData(Microseconds, 0, "2026-01-01T14:00:00+02:00")]
+    public void ProcessTimestamp_WithACreatedAtThatRulesOverABadTime_DatesATreatmentByIt(long mills, long date, string createdAt)
+    {
+        var treatment = new Treatment { Mills = mills, Date = date, CreatedAt = createdAt };
+
+        _service.ProcessTimestamp(treatment);
+
+        treatment.Mills.Should().Be(new DateTimeOffset(2026, 1, 1, 12, 0, 0, TimeSpan.Zero).ToUnixTimeMilliseconds());
+    }
+
     [Fact]
     public void ProcessTimestamp_WithAnUnparseableCreatedAt_FallsBackToTheClock()
     {
@@ -380,20 +419,5 @@ public class DocumentProcessingServiceClockTests
                 null,
                 It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
             Times.Once);
-    }
-
-    [Fact]
-    public void ProcessTimestamp_WhenReadingTheDocumentThrows_DatesItNow()
-    {
-        var document = new Mock<IProcessableDocument>();
-        document.SetupSequence(d => d.CreatedAt)
-            .Throws<InvalidOperationException>()
-            .Returns((string?)null);
-
-        _service.ProcessTimestamp(document.Object);
-
-        document.VerifySet(d => d.Mills = Now.ToUnixTimeMilliseconds());
-        document.VerifySet(d => d.CreatedAt = "2026-10-20T12:34:56.789Z");
-        document.VerifySet(d => d.UtcOffset = 0);
     }
 }

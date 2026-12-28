@@ -243,13 +243,14 @@ public static class DemoDeviceStatusGenerator
         return Math.Clamp(glucose - insulinEffect + carbEffect, 40, 320);
     }
 
+    /// <summary>As oref gives it: below 1 the person is more sensitive to insulin, above 1 less.</summary>
     private static double SensitivityRatioFor(DayScenario scenario) => scenario switch
     {
-        DayScenario.Exercise => 1.25,
-        DayScenario.LowDay => 1.15,
-        DayScenario.SickDay => 0.78,
-        DayScenario.StressDay => 0.88,
-        DayScenario.HighDay => 0.9,
+        DayScenario.Exercise => 0.8,
+        DayScenario.LowDay => 0.87,
+        DayScenario.SickDay => 1.28,
+        DayScenario.StressDay => 1.14,
+        DayScenario.HighDay => 1.11,
         _ => 1.0,
     };
 

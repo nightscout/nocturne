@@ -8,6 +8,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using Nocturne.API.Configuration;
+using Nocturne.API.Services.Identity;
 using Nocturne.API.Services.BolusWizard;
 using Nocturne.API.Services.Devices;
 using Nocturne.API.Services.Glucose;
@@ -29,6 +30,8 @@ namespace Nocturne.API.Tests.Services.Profiles;
 /// </summary>
 public class PropertiesServiceTests
 {
+    private readonly Mock<IDeviceStatusExtrasRepository> _statusExtras = new();
+    private readonly Mock<ITenantGlucoseUnits> _glucoseUnits = new();
     private readonly Mock<IDDataService> _mockDDataService;
     private readonly Mock<ILogger<PropertiesService>> _mockLogger;
     private readonly Mock<IDeviceAgeService> _mockDeviceAgeService;
@@ -83,6 +86,8 @@ public class PropertiesServiceTests
             _basalRates.Object,
             new BolusWizardPreviewReader(_therapySettings.Object, _sensitivity.Object, _targetRange.Object, new BolusWizardService()),
             new OpenApsService(),
+            _statusExtras.Object,
+            _glucoseUnits.Object,
             TimeProvider.System,
             Options.Create(new DbSizeOptions())
         );
@@ -232,6 +237,8 @@ public class PropertiesServiceTests
             _basalRates.Object,
             new BolusWizardPreviewReader(_therapySettings.Object, _sensitivity.Object, _targetRange.Object, new BolusWizardService()),
             new OpenApsService(),
+            _statusExtras.Object,
+            _glucoseUnits.Object,
             TimeProvider.System,
             Options.Create(budget)
         );
@@ -491,6 +498,8 @@ public class PropertiesServiceTests
             _basalRates.Object,
             new BolusWizardPreviewReader(_therapySettings.Object, _sensitivity.Object, _targetRange.Object, new BolusWizardService()),
             new OpenApsService(),
+            _statusExtras.Object,
+            _glucoseUnits.Object,
             TimeProvider.System,
             Options.Create(new DbSizeOptions())
         );
@@ -711,6 +720,23 @@ public class PropertiesServiceTests
         cob.GetProperty("mills").GetInt64().Should().Be(1_700_000_000_000);
     }
 
+    [Theory]
+    [InlineData("Pump", "connect", "MM Connect")]
+    [InlineData("Pump", "cgm", "Pump")]
+    [InlineData("Loop", "connect", "Loop")]
+    public async Task ADeviceIob_NamesItsSource_AndAPumpStatusWithConnectIsMmConnect(string source, string extra, string expected)
+    {
+        var status = Guid.NewGuid();
+        _statusExtras
+            .Setup(r => r.GetByCorrelationIdsAsync(It.Is<IEnumerable<Guid>>(ids => ids.SequenceEqual(new[] { status })), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new DeviceStatusExtras { CorrelationId = status, Extras = new() { [extra] = "{}" } }]);
+        var reported = new IobResult { Iob = 1.5, ReportedByDevice = true, Source = source, DeviceCorrelationId = status };
+
+        var iob = await PropertyReadingAsync("iob", reported, new CobResult(), new DData());
+
+        iob.GetProperty("source").GetString().Should().Be(expected);
+    }
+
     [Fact]
     public async Task GetAllPropertiesAsync_DeviceIob_SendsTheDeviceAndMillsItCameFrom()
     {
@@ -828,6 +854,30 @@ public class PropertiesServiceTests
         var cob = await PropertyReadingAsync(
             "cob", new IobResult { Iob = 0 }, new CobResult { Cob = 5, ReportedByDevice = true }, WithATreatment());
 
+        cob.TryGetProperty("treatmentCOB", out _).Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task GetAllPropertiesAsync_DeviceIob_LeavesOutATreatmentIobThatHiddenInsulinCouldRaise(bool lacksHiddenInsulin)
+    {
+        var iob = SerializeProperty(await PropertiesReadingAsync(
+            "iob", new IobResult { Iob = 2, ReportedByDevice = true }, new CobResult(), WithATreatment(), lacksHiddenInsulin: lacksHiddenInsulin), "iob");
+
+        iob.GetProperty("iob").GetDouble().Should().Be(2);
+        iob.TryGetProperty("treatmentIob", out _).Should().Be(!lacksHiddenInsulin);
+    }
+
+    [Fact]
+    public async Task GetAllPropertiesAsync_DeviceCob_LeavesOutATreatmentCobThatHiddenCarbsCouldRaise()
+    {
+        SetTreatmentCob(12.5);
+
+        var cob = SerializeProperty(await PropertiesReadingAsync(
+            "cob", new IobResult { Iob = 0 }, new CobResult { Cob = 5, ReportedByDevice = true }, WithATreatment(), lacksHiddenCarbs: true), "cob");
+
+        cob.GetProperty("cob").GetDouble().Should().Be(5);
         cob.TryGetProperty("treatmentCOB", out _).Should().BeFalse();
     }
 
@@ -976,12 +1026,17 @@ public class PropertiesServiceTests
     private async Task<JsonElement> PropertyReadingAsync(string name, IobResult iob, CobResult cob, DData ddata) =>
         SerializeProperty(await PropertiesReadingAsync(name, iob, cob, ddata), name);
 
-    private async Task<Dictionary<string, object>> PropertiesReadingAsync(string name, IobResult iob, CobResult? cob, DData ddata)
+    private async Task<Dictionary<string, object>> PropertiesReadingAsync(
+        string name, IobResult iob, CobResult? cob, DData ddata, bool lacksHiddenCarbs = false, bool lacksHiddenInsulin = false)
     {
         var reader = new Mock<IIobCobReader>();
         reader
-            .Setup(r => r.ReadTotalAsync(It.IsAny<long>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new IobCobReading(iob, cob, new IobCobInputs([], [], [], PumpSuspensions.None)));
+            .Setup(r => r.ReadFreshTotalAsync(It.IsAny<long>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new IobCobReading(iob, cob, new IobCobInputs([], [], [], PumpSuspensions.None)
+            {
+                LacksHiddenCarbs = lacksHiddenCarbs,
+                LacksHiddenInsulin = lacksHiddenInsulin,
+            }));
         _mockDDataService
             .Setup(x => x.GetDDataAsync(It.IsAny<long>(), It.IsAny<DDataCollections>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(ddata);
@@ -998,6 +1053,8 @@ public class PropertiesServiceTests
             _basalRates.Object,
             new BolusWizardPreviewReader(_therapySettings.Object, _sensitivity.Object, _targetRange.Object, new BolusWizardService()),
             new OpenApsService(),
+            _statusExtras.Object,
+            _glucoseUnits.Object,
             TimeProvider.System,
             Options.Create(new DbSizeOptions())
         );
@@ -1124,6 +1181,48 @@ public class PropertiesServiceTests
         Assert.False(change.GetProperty("found").GetBoolean());
         Assert.False(change.TryGetProperty("level", out _));
         Assert.False(change.TryGetProperty("display", out _));
+    }
+
+    [Fact]
+    public async Task ASensorStartALaterChangeReplaced_KeepsItsAgeBesideNotFound()
+    {
+        _mockDeviceAgeService
+            .Setup(x => x.GetSensorAgeAsync(It.IsAny<DeviceAgePreferences>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new SensorAgeInfo
+            {
+                SensorStart = new DeviceAgeInfo { Found = false, Age = 120, Days = 5, Hours = 0, MinFractions = 7, TreatmentDate = 1000, Notes = "left arm", Display = "5d0h" },
+                SensorChange = new DeviceAgeInfo { Found = true, Age = 20, Hours = 20, TreatmentDate = 2000, Display = "20h" },
+                Min = "Sensor Change",
+            });
+
+        var start = (await GetAllAsJsonAsync(CreateTestDData())).GetProperty("sage").GetProperty("Sensor Start");
+
+        start.GetProperty("found").GetBoolean().Should().BeFalse();
+        start.GetProperty("treatmentDate").GetInt64().Should().Be(1000);
+        start.GetProperty("age").GetInt32().Should().Be(120);
+        start.GetProperty("days").GetInt32().Should().Be(5);
+        start.GetProperty("hours").GetInt32().Should().Be(0);
+        start.GetProperty("minFractions").GetInt32().Should().Be(7);
+        start.GetProperty("notes").GetString().Should().Be("left arm");
+        start.GetProperty("display").GetString().Should().Be("5d0h");
+        start.GetProperty("displayLong").GetString().Should().Be("5 days 0 hours");
+        start.TryGetProperty("level", out _).Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(null, "-", "&#45;")]
+    [InlineData("CGM ERROR", "-", "&#45;")]
+    [InlineData("NONE", "⇼", "&#8700;")]
+    public async Task ADirection_IsSentAsUploaded_AndOneNightscoutDoesNotKnowIsADash(string? sent, string label, string entity)
+    {
+        var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+
+        var direction = (await GetAllAsJsonAsync(new DData { Sgvs = [new() { Type = "sgv", Mills = now, Mgdl = 120, Direction = sent }] }))
+            .GetProperty("direction");
+
+        direction.GetProperty("label").GetString().Should().Be(label);
+        direction.GetProperty("entity").GetString().Should().Be(entity);
+        (direction.TryGetProperty("value", out var value) ? value.GetString() : null).Should().Be(sent);
     }
 
     [Fact]
@@ -1278,6 +1377,94 @@ public class PropertiesServiceTests
         adjustment.GetProperty("onehour").GetInt32().Should().Be(-270);
     }
 
+    private void SiteInMmol() =>
+        _glucoseUnits.Setup(u => u.UsesMmolAsync(It.IsAny<CancellationToken>())).ReturnsAsync(true);
+
+    [Fact]
+    public async Task OnAMmolSite_EveryGlucoseWithoutAUnitInItsNameIsInMmol()
+    {
+        SiteInMmol();
+        var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+
+        var root = await GetAllAsJsonAsync(new DData
+        {
+            Sgvs =
+            [
+                new() { Type = "sgv", Mills = now, Mgdl = 150, Noise = 1, Scaled = 150 },
+                new() { Type = "sgv", Mills = now - 5 * 60 * 1000, Mgdl = 147 },
+            ],
+        });
+
+        var bgnow = root.GetProperty("bgnow");
+        bgnow.GetProperty("sgvs")[0].GetProperty("scaled").GetString().Should().Be("8.3");
+        bgnow.GetProperty("scaled").GetDouble().Should().Be(8.3);
+        bgnow.GetProperty("displayLine").GetString().Should().Be("BG Now: 8.3 mmol/L");
+        bgnow.GetProperty("mean").GetDouble().Should().Be(150);
+        root.GetProperty("buckets")[1].GetProperty("sgvs")[0].GetProperty("scaled").GetString().Should().Be("8.2");
+        var delta = root.GetProperty("delta");
+        delta.GetProperty("display").GetString().Should().Be("+0.1");
+        delta.GetProperty("scaled").GetDouble().Should().Be(0.1);
+        delta.GetProperty("mgdl").GetDouble().Should().Be(3);
+        delta.GetProperty("mean5MinsAgo").GetDouble().Should().Be(147);
+        delta.GetProperty("previous").GetProperty("sgvs")[0].GetProperty("scaled").GetString().Should().Be("8.2");
+        root.GetProperty("rawbg").GetProperty("displayLine").GetString().Should().Be("Raw BG: 8.3 mmol/L");
+        root.GetProperty("rawbg").GetProperty("mgdl").GetDouble().Should().Be(150);
+    }
+
+    /// <summary>120 is 6.7 mmol/L, a sensitivity of 99 is 5.5 and a low target of 100 is 5.5. The insulin is that of a mg/dL site.</summary>
+    [Fact]
+    public async Task Bwp_OnAMmolSite_HasItsGlucoseInMmolAndTheSameInsulin()
+    {
+        SiteInMmol();
+
+        var bwp = await BwpAsync(readingAgeMinutes: 0, iob: 3.9, hasProfile: true, sensitivity: 99);
+
+        bwp.GetProperty("scaledSGV").GetDouble().Should().Be(6.7);
+        bwp.GetProperty("effect").GetDouble().Should().BeApproximately(3.9 * 5.5, 1e-9);
+        bwp.GetProperty("outcome").GetDouble().Should().BeApproximately(6.7 - 3.9 * 5.5, 1e-9);
+        bwp.GetProperty("effectDisplay").GetDouble().Should().Be(21.5);
+        bwp.GetProperty("outcomeDisplay").GetDouble().Should().Be(-14.7);
+        bwp.GetProperty("aimTarget").GetDouble().Should().Be(5.5);
+        bwp.GetProperty("bolusEstimateDisplay").GetString().Should().Be("-3.70");
+    }
+
+    /// <summary>1.5 mmol/L under a switch at 130% is 1.1538, which Nightscout does not round: 10 U take 11.5 off 15.0.</summary>
+    [Fact]
+    public async Task Bwp_OnAMmolSiteUnderAPercentageSwitch_DoesNotRoundTheSensitivity()
+    {
+        SiteInMmol();
+
+        var bwp = await BwpAsync(readingAgeMinutes: 0, iob: 10, hasProfile: true, mgdl: 270, sensitivity: 27 * 100.0 / 130, lowTarget: 72);
+
+        bwp.GetProperty("effectDisplay").GetDouble().Should().Be(11.5);
+        bwp.GetProperty("outcomeDisplay").GetDouble().Should().Be(3.5);
+    }
+
+    [Fact]
+    public async Task ThePropertiesWithoutAGlucose_DoNotReadTheUnits()
+    {
+        _mockDDataService
+            .Setup(x => x.GetDDataAsync(It.IsAny<long>(), It.IsAny<DDataCollections>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(CreateTestDData());
+
+        await _service.GetPropertiesAsync(["iob", "cob"], CancellationToken.None);
+        _glucoseUnits.VerifyNoOtherCalls();
+        await _service.GetPropertiesAsync(["delta"], CancellationToken.None);
+        _glucoseUnits.Verify(u => u.UsesMmolAsync(It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task Bwp_OnAMmolSiteWithAnError_KeepsTheZeroOutcome()
+    {
+        SiteInMmol();
+
+        var bwp = await BwpAsync(readingAgeMinutes: 16, iob: 0, hasProfile: true);
+
+        bwp.GetProperty("scaledSGV").GetDouble().Should().Be(6.7);
+        bwp.GetProperty("effect").GetDouble().Should().Be(0);
+        bwp.GetProperty("outcome").GetDouble().Should().Be(0);
+    }
+
     [Fact]
     public async Task Bwp_WithATempBasalRunning_AdjustsAPercentageOfTheScheduledBasalNotTheTempRate()
     {
@@ -1341,6 +1528,8 @@ public class PropertiesServiceTests
             _basalRates.Object,
             new BolusWizardPreviewReader(_therapySettings.Object, _sensitivity.Object, _targetRange.Object, new BolusWizardService()),
             openAps.Object,
+            _statusExtras.Object,
+            _glucoseUnits.Object,
             TimeProvider.System,
             Options.Create(new DbSizeOptions())
         );
@@ -1427,7 +1616,7 @@ public class PropertiesServiceTests
             .ReturnsAsync(hasTargets ? (lowTarget, highTarget) : null);
         var reader = new Mock<IIobCobReader>();
         reader
-            .Setup(r => r.ReadTotalAsync(It.IsAny<long>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .Setup(r => r.ReadFreshTotalAsync(It.IsAny<long>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new IobCobReading(new IobResult { Iob = iob }, new CobResult(), new IobCobInputs([], [], [], PumpSuspensions.None)));
         var service = new PropertiesService(
             _mockDDataService.Object,
@@ -1442,6 +1631,8 @@ public class PropertiesServiceTests
             _basalRates.Object,
             new BolusWizardPreviewReader(_therapySettings.Object, _sensitivity.Object, _targetRange.Object, new BolusWizardService()),
             new OpenApsService(),
+            _statusExtras.Object,
+            _glucoseUnits.Object,
             new FakeTimeProvider(now),
             Options.Create(new DbSizeOptions())
         );
@@ -1824,8 +2015,11 @@ public class PropertiesServiceTests
         Assert.Equal($"Battery: {expected}", upbat["displayLine"]);
     }
 
-    [Fact]
-    public async Task GetAllPropertiesAsync_ACharger_IsShownOnUpbatAndOnThePumpsUploader()
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData(true, null)]
+    [InlineData(true, false)]
+    public async Task GetAllPropertiesAsync_ACharger_IsShownOnUpbatAndOnThePumpsUploader(bool? topLevel, bool? ofUploader)
     {
         var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         var ddata = CreateTestDData();
@@ -1835,7 +2029,8 @@ public class PropertiesServiceTests
             {
                 Device = "phone-a",
                 Mills = now - 60_000,
-                Uploader = new UploaderStatus { Battery = 64, IsCharging = true },
+                IsCharging = topLevel,
+                Uploader = new UploaderStatus { Battery = 64, IsCharging = ofUploader },
                 Pump = new PumpStatus { Reservoir = 50 },
             },
         ];
@@ -2090,6 +2285,8 @@ public class PropertiesServiceTests
                 NullLogger<BasalRateResolver>.Instance),
             new BolusWizardPreviewReader(_therapySettings.Object, _sensitivity.Object, _targetRange.Object, new BolusWizardService()),
             new OpenApsService(),
+            _statusExtras.Object,
+            _glucoseUnits.Object,
             new FakeTimeProvider(now),
             Options.Create(new DbSizeOptions()));
         _mockDDataService

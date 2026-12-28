@@ -354,9 +354,8 @@ public class OwnIdAdoptionGoldenTests(V4GoldenFixture fx)
 
     /// <summary>
     /// Treatment write-back sends a legacy id that is neither an ObjectId nor a uuid as the hash
-    /// <see cref="MongoObjectId.Coerce"/> gives it. The legacy ids timed within the window resolve by
-    /// it, live rows and deleted alike, tenant-scoped; a uuid or an ObjectId never answers for one,
-    /// nor does a record outside the window.
+    /// <see cref="MongoObjectId.Coerce"/> gives it. The legacy ids resolve by it, live rows and
+    /// deleted alike and whatever their time, tenant-scoped; a uuid or an ObjectId never answers for one.
     /// </summary>
     [Fact]
     public async Task HashedLegacyIds_ResolveToTheLegacyIdTheirHashNames()
@@ -389,6 +388,7 @@ public class OwnIdAdoptionGoldenTests(V4GoldenFixture fx)
             new WireLegacyId(MongoObjectId.Coerce("5F1A2B3C4D5E6F7A8B9C0D1E")!, "5F1A2B3C4D5E6F7A8B9C0D1E"),
             new WireLegacyId(MongoObjectId.Coerce("café-ü-1")!, "café-ü-1"),
             new WireLegacyId(MongoObjectId.Coerce("deleted-bolus")!, "deleted-bolus"),
+            new WireLegacyId(MongoObjectId.Coerce("outside-the-window")!, "outside-the-window"),
         });
     }
 

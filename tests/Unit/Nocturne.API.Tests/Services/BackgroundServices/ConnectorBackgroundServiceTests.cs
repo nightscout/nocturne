@@ -208,7 +208,7 @@ public class ConnectorBackgroundServiceTests
             .ReturnsAsync(new Dictionary<string, string>());
         mock.Setup(x => x.UpdateHealthStateAsync(
                 It.IsAny<string>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(),
-                It.IsAny<string?>(), It.IsAny<ConnectorSyncReason?>(), It.IsAny<DateTime?>(), It.IsAny<bool?>(),
+                It.IsAny<string?>(), It.IsAny<ConnectorSyncReason?>(), It.IsAny<ConnectorFailedRead?>(), It.IsAny<DateTime?>(), It.IsAny<bool?>(),
                 It.IsAny<CancellationToken>()))
             .Returns(Task.CompletedTask);
         return mock;
@@ -230,7 +230,7 @@ public class ConnectorBackgroundServiceTests
         mock.Verify(
             x => x.UpdateHealthStateAsync(
                 "TestConnector", It.IsAny<DateTime?>(), It.IsAny<DateTime?>(),
-                message, reason, It.IsAny<DateTime?>(), healthy, It.IsAny<CancellationToken>()),
+                message, reason, It.IsAny<ConnectorFailedRead?>(), It.IsAny<DateTime?>(), healthy, It.IsAny<CancellationToken>()),
             Times.Once,
             because);
     }
@@ -246,6 +246,7 @@ public class ConnectorBackgroundServiceTests
         mock.Verify(
             x => x.UpdateHealthStateAsync(
                 "TestConnector", null, null, message, reason,
+                It.IsAny<ConnectorFailedRead?>(),
                 It.Is<DateTime?>(at => at.HasValue && at.Value != DateTime.MinValue), false, token),
             Times.Once);
     }
@@ -343,6 +344,33 @@ public class ConnectorBackgroundServiceTests
         await RunAsync(sut, BuildServiceProvider(db, configServiceMock, Enabled()), tenant);
 
         VerifyHealth(configServiceMock, "detail", healthy: false, reason: reason);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task FailedSync_StoresTheFailedReadUnlessTheSignInFailed(bool signInFailed)
+    {
+        var (tenant, db) = Tenant();
+        using var _ = db;
+        var configServiceMock = BuildEnabledConfigMock();
+        var tokenCache = new ConnectorTokenCache(TimeProvider.System);
+        var read = new ConnectorFailedRead(ConnectorRead.Profiles, 400);
+        var sut = FailingSync(
+            tenant,
+            new SyncResult { Success = false, Reason = ConnectorSyncReason.FetchFailed, FailedRead = read, Errors = ["detail"] },
+            onSync: () => tokenCache.SetSignInFailure(
+                "TestConnector", tenant, signInFailed ? ConnectorSyncReason.SignInUnavailable : null));
+
+        await RunAsync(sut, BuildServiceProvider(db, configServiceMock, Enabled(), tokenCache: tokenCache), tenant);
+
+        configServiceMock.Verify(
+            x => x.UpdateHealthStateAsync(
+                "TestConnector", null, null, It.IsAny<string?>(),
+                signInFailed ? ConnectorSyncReason.SignInUnavailable : ConnectorSyncReason.FetchFailed,
+                signInFailed ? null : read,
+                It.IsAny<DateTime?>(), false, It.IsAny<CancellationToken>()),
+            Times.Once);
     }
 
     [Fact]
@@ -972,7 +1000,7 @@ public class ConnectorBackgroundServiceTests
         runs.SignIns.Should().Be(1);
         runs.Health.Verify(h => h.UpdateHealthStateAsync(
             "TestConnector", null, null, "HttpRequestException: later request failed",
-            ConnectorSyncReason.SignInCredentialsRefused, It.IsAny<DateTime?>(), false, It.IsAny<CancellationToken>()), Times.Once);
+            ConnectorSyncReason.SignInCredentialsRefused, It.IsAny<ConnectorFailedRead?>(), It.IsAny<DateTime?>(), false, It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
@@ -1090,7 +1118,7 @@ public class ConnectorBackgroundServiceTests
         HealthWrites(runs.Health).Should().Be(1);
         runs.Health.Verify(h => h.UpdateHealthStateAsync(
             "TestConnector", null, null, "Sign-in failed: SignInCredentialsRefused",
-            ConnectorSyncReason.SignInCredentialsRefused, It.IsAny<DateTime?>(), false, It.IsAny<CancellationToken>()), Times.Once);
+            ConnectorSyncReason.SignInCredentialsRefused, It.IsAny<ConnectorFailedRead?>(), It.IsAny<DateTime?>(), false, It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
@@ -1334,7 +1362,7 @@ public class ConnectorBackgroundServiceTests
         HealthWrites(configServiceMock).Should().Be(1);
         configServiceMock.Verify(
             x => x.UpdateHealthStateAsync(
-                "TestConnector", It.Is<DateTime?>(at => at.HasValue), null, null, null, null, null, It.IsAny<CancellationToken>()),
+                "TestConnector", It.Is<DateTime?>(at => at.HasValue), null, null, null, It.IsAny<ConnectorFailedRead?>(), null, null, It.IsAny<CancellationToken>()),
             Times.Once);
     }
 

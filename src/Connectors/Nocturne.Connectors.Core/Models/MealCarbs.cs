@@ -2,14 +2,21 @@ using Nocturne.Core.Models.V4;
 
 namespace Nocturne.Connectors.Core.Models;
 
-/// <summary>A bolus beside a carb entry, whose legacy id can hold the carbs of the entry.</summary>
+/// <summary>A bolus beside a carb entry, or another place, whose legacy id can hold the carbs of the entry.</summary>
 /// <param name="LegacyId">The legacy id of the bolus, which its own carbs are stored under too.</param>
 /// <param name="NamesCarbs">
-///     Whether the source gives the bolus carbs, which then stand for all the entries beside it. For any other bolus only
-///     an earlier release stored an entry there, one at most.
+///     Whether the source gives the bolus carbs, which then stand for all the entries beside it. Any other place
+///     holds one entry at most, which an earlier release or a sync that could not read the entry stored there.
 /// </param>
 /// <param name="Deleted">Whether the source has deleted the bolus, and this sync deletes its records.</param>
-public sealed record MealBolus(string LegacyId, bool NamesCarbs, bool Deleted);
+/// <param name="GivesWay">
+///     Whether the entry takes the place of carbs stored here that no person changed, rather than being left out for them.
+/// </param>
+/// <param name="TakesOver">
+///     Whether carbs that the bolus names take the place of entries of the same sum that are stored already and that no
+///     person changed, for a source whose entries cannot be read in every sync that reads the bolus.
+/// </param>
+public sealed record MealBolus(string LegacyId, bool NamesCarbs, bool Deleted, bool GivesWay = false, bool TakesOver = false);
 
 /// <summary>A carb entry of the source, also one it has deleted or that this publish does not write.</summary>
 /// <param name="LegacyId">The legacy id of the entry.</param>
@@ -37,6 +44,12 @@ public readonly record struct HeldCarbs(double? Carbs, bool Edited);
 /// <param name="Delete">The legacy ids of the carbs to delete once those are written.</param>
 public sealed record MealCarbs(IReadOnlyList<CarbIntake> Write, IReadOnlySet<string> Delete)
 {
+    /// <summary>
+    ///     The legacy id that holds the carbs of a record of <see cref="Delete"/> from then on, by the legacy id of that
+    ///     record, where one does. The foods linked to the record go to it.
+    /// </summary>
+    public IReadOnlyDictionary<string, string> Successors { get; private init; } = new Dictionary<string, string>();
+
     /// <param name="records">The carbs of entries and boluses that may be written.</param>
     /// <param name="entries">Every entry of these meals.</param>
     /// <param name="live">What is stored, by legacy id.</param>
@@ -54,54 +67,88 @@ public sealed record MealCarbs(IReadOnlyList<CarbIntake> Write, IReadOnlySet<str
     {
         var leftOut = new HashSet<string>(StringComparer.Ordinal);
         var delete = new HashSet<string>(StringComparer.Ordinal);
+        var successors = new Dictionary<string, string>(StringComparer.Ordinal);
         var places = entries.ToDictionary(entry => entry.LegacyId, entry => new Place(
             !entry.Deleted && live.TryGetValue(entry.LegacyId, out var own) ? (entry.LegacyId, own.Edited) : null,
             deletedByPerson.ContainsKey(entry.LegacyId)));
+
+        var outcomes = entries.ToDictionary(entry => entry.LegacyId, OutcomeOf);
 
         SettleEarlierReleases();
         foreach (var bolus in entries.SelectMany(entry => entry.Boluses).Where(bolus => bolus.NamesCarbs).Distinct())
             SettleNamed(bolus, [.. entries.Where(entry => entry.Boluses.Contains(bolus))]);
 
-        return new MealCarbs([.. records.Where(record => !leftOut.Contains(record.LegacyId!))], delete);
+        foreach (var id in successors.Keys.ToList())
+            while (successors.TryGetValue(successors[id], out var next))
+                successors[id] = next;
+
+        return new MealCarbs([.. records.Where(record => !leftOut.Contains(record.LegacyId!))], delete) { Successors = successors };
 
         // The carbs under a bolus that names none are an entry's only when the amount says so. Others were added to it.
+        // The first entry that fits can be the only one another record fits, so records move on to let each have one.
         void SettleEarlierReleases()
         {
-            var matched = new HashSet<string>(StringComparer.Ordinal);
+            var earlier = new List<Earlier>();
             foreach (var bolus in entries.SelectMany(entry => entry.Boluses).Where(bolus => !bolus.NamesCarbs).Distinct())
             {
                 var isLive = live.TryGetValue(bolus.LegacyId, out var held);
-                if (isLive ? bolus.Deleted : !deletedByPerson.TryGetValue(bolus.LegacyId, out held))
-                    continue;
-
-                var fitting = entries
-                    .Where(entry => !matched.Contains(entry.LegacyId)
-                        && entry.Boluses.Contains(bolus)
-                        && (held.Edited || held.Carbs is null || held.Carbs == entry.Carbs))
-                    .OrderBy(entry => entry.Boluses.TakeWhile(other => other != bolus).Count())
-                    .ToList();
-                if (fitting.Find(entry => !entry.Deleted && places[entry.LegacyId] is { Row: null, DeletedByPerson: false }) is { } covered)
-                {
-                    matched.Add(covered.LegacyId);
-                    leftOut.Add(covered.LegacyId);
-                    places[covered.LegacyId] = new Place(isLive ? (bolus.LegacyId, held.Edited) : null, !isLive);
-                }
-                else if (!isLive || held.Edited)
-                {
-                    // Nothing else can be said to be the same carbs.
-                }
-                else if (fitting.Find(entry => places[entry.LegacyId].Row is { Edited: false }) is { } twice)
-                {
-                    matched.Add(twice.LegacyId);
-                    delete.Add(bolus.LegacyId);
-                }
-                else if (fitting.Find(entry => entry.Deleted && !deletedBefore.Contains(entry.LegacyId)) is { } gone)
-                {
-                    matched.Add(gone.LegacyId);
-                    delete.Add(bolus.LegacyId);
-                }
+                if (isLive ? !bolus.Deleted : deletedByPerson.TryGetValue(bolus.LegacyId, out held))
+                    earlier.Add(new Earlier(bolus, held, isLive));
             }
+
+            var recordOf = new Dictionary<string, Earlier>(StringComparer.Ordinal);
+            // Entries to cover come first: a record that goes because its entry is gone takes the foods linked to it along.
+            foreach (var last in (Settled[])[Settled.Covered, Settled.Gone])
+            {
+                foreach (var record in earlier.Except(recordOf.Values).ToList())
+                    TryAssign(record, last, new HashSet<string>(StringComparer.Ordinal));
+            }
+
+            foreach (var (entryId, (bolus, held, isLive)) in recordOf)
+            {
+                var givesWay = bolus.GivesWay && isLive && !held.Edited && records.Any(record => record.LegacyId == entryId);
+                if (outcomes[entryId] is not Settled.Covered || givesWay)
+                {
+                    delete.Add(bolus.LegacyId);
+                    if (outcomes[entryId] is not Settled.Gone)
+                        successors[bolus.LegacyId] = entryId;
+                    continue;
+                }
+
+                leftOut.Add(entryId);
+                places[entryId] = new Place(isLive ? (bolus.LegacyId, held.Edited) : null, !isLive);
+            }
+
+            bool TryAssign(Earlier record, Settled last, HashSet<string> tried)
+            {
+                var fitting = entries
+                    .Where(entry => outcomes[entry.LegacyId] <= last && Fits(record, entry))
+                    .OrderBy(entry => outcomes[entry.LegacyId])
+                    .ThenBy(entry => entry.Boluses.TakeWhile(other => other != record.Bolus).Count())
+                    .Select(entry => entry.LegacyId)
+                    .ToList();
+                var given = fitting.Find(id => !recordOf.ContainsKey(id))
+                    ?? fitting.Find(id => tried.Add(id) && TryAssign(recordOf[id], last, tried));
+                if (given is null)
+                    return false;
+
+                recordOf[given] = record;
+                return true;
+            }
+
+            bool Fits(Earlier record, MealEntry entry) =>
+                entry.Boluses.Contains(record.Bolus)
+                && (record.Held.Edited || record.Held.Carbs is null || record.Held.Carbs == entry.Carbs)
+                && (outcomes[entry.LegacyId] is Settled.Covered || record is { IsLive: true, Held.Edited: false });
         }
+
+        Settled? OutcomeOf(MealEntry entry) => places[entry.LegacyId] switch
+        {
+            { Row.Edited: false } => Settled.StoredTwice,
+            { Row: null, DeletedByPerson: false } when !entry.Deleted => Settled.Covered,
+            _ when entry.Deleted && !deletedBefore.Contains(entry.LegacyId) => Settled.Gone,
+            _ => null,
+        };
 
         void SettleNamed(MealBolus bolus, List<MealEntry> beside)
         {
@@ -119,7 +166,7 @@ public sealed record MealCarbs(IReadOnlyList<CarbIntake> Write, IReadOnlySet<str
 
             if (live.TryGetValue(bolus.LegacyId, out var own))
             {
-                leftOut.UnionWith(unstored);
+                LeaveOutUnstored();
                 if (!own.Edited && !rows.Any(row => row.Edited))
                     Replace();
                 return;
@@ -135,24 +182,53 @@ public sealed record MealCarbs(IReadOnlyList<CarbIntake> Write, IReadOnlySet<str
             var deleted = beside.Where(entry => places[entry.LegacyId].DeletedByPerson).ToList();
             if (rows.Any(row => row.Edited)
                 || (deleted.Count > 0 && IsNamed(deleted))
-                || (deleted.Count + rows.Count > 0 && IsNamed(counted)))
+                || (!bolus.TakesOver && deleted.Count + rows.Count > 0 && IsNamed(counted)))
             {
                 leftOut.Add(bolus.LegacyId);
                 return;
             }
 
-            leftOut.UnionWith(unstored);
+            LeaveOutUnstored();
             Replace();
+
+            void LeaveOutUnstored()
+            {
+                foreach (var id in unstored)
+                {
+                    leftOut.Add(id);
+                    successors.TryAdd(id, bolus.LegacyId);
+                }
+            }
 
             bool IsNamed(IEnumerable<MealEntry> sum) => Math.Abs(sum.Sum(entry => entry.Carbs) - named.Carbs) < 0.01;
 
             void Replace()
             {
                 leftOut.UnionWith(present.Select(entry => entry.LegacyId));
-                delete.UnionWith(rows.Select(row => row.LegacyId));
+                foreach (var row in rows)
+                {
+                    delete.Add(row.LegacyId);
+                    successors.TryAdd(row.LegacyId, bolus.LegacyId);
+                }
             }
         }
     }
+
+    /// <summary>What a record of an earlier release does for the entry it is given to, the most wanted first.</summary>
+    private enum Settled
+    {
+        /// <summary>It stands for the entry, which is not written.</summary>
+        Covered,
+
+        /// <summary>It is deleted: the entry is stored under its own id too.</summary>
+        StoredTwice,
+
+        /// <summary>It is deleted: the source has deleted the entry.</summary>
+        Gone,
+    }
+
+    /// <summary>Carbs that an earlier release stored under a bolus.</summary>
+    private sealed record Earlier(MealBolus Bolus, HeldCarbs Held, bool IsLive);
 
     private sealed record Place((string LegacyId, bool Edited)? Row, bool DeletedByPerson);
 }

@@ -199,7 +199,7 @@ public class MadeAlertInvitePostgresTests(MadeAlertInvitePostgresTests.Database 
         {
             await unit.CommitAsync(async ct =>
             {
-                var (outcome, _) = await MembershipRemovals.StageAsync(
+                var outcome = await MembershipRemovals.StageAsync(
                     unit, Revocation(), s.Tenant, s.Owner, Now.UtcDateTime, ct);
 
                 outcome.Should().NotBe(OwnerGuardedChange.Changed);

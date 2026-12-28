@@ -185,44 +185,32 @@ public class DocumentProcessingService : IDocumentProcessingService
     /// <inheritdoc />
     public void ProcessTimestamp(IProcessableDocument document)
     {
-        try
-        {
-            var hasExplicitMills = document.Mills > 0;
+        var hasOwnTime = document.Mills > 0 || !RepresentableInstant.Holds(document.Mills);
 
-            if (string.IsNullOrWhiteSpace(document.CreatedAt))
-            {
-                if (hasExplicitMills)
-                {
-                    UseOwnTime(document);
-                }
-                else
-                {
-                    SetToNow(document);
-                }
-            }
-            else if (!UploaderTimestamp.TryParse(document.CreatedAt, out var parsed, out var zone))
-            {
-                KeepOwnTimeOrNow(document, hasExplicitMills);
-            }
-            // A created_at that names no offset never moves a held time, and Nightscout 15.0.9 never
-            // reads created_at for an entry's time or offset at all.
-            else if (hasExplicitMills && (zone != TimestampZone.Offset || document is Entry))
+        if (string.IsNullOrWhiteSpace(document.CreatedAt))
+        {
+            if (hasOwnTime)
             {
                 UseOwnTime(document);
             }
             else
             {
-                ApplyCreatedAt(document, parsed, zone);
+                SetToNow(document);
             }
         }
-        catch (Exception ex)
+        else if (!UploaderTimestamp.TryParse(document.CreatedAt, out var parsed, out var zone))
         {
-            _logger.LogWarning(
-                ex,
-                "Error processing timestamp for document: {Timestamp}",
-                document.CreatedAt
-            );
-            SetToNow(document);
+            KeepOwnTimeOrNow(document, hasOwnTime);
+        }
+        // A created_at that names no offset never moves a held time, and Nightscout 15.0.9 never
+        // reads created_at for an entry's time or offset at all.
+        else if (hasOwnTime && (zone != TimestampZone.Offset || document is Entry))
+        {
+            UseOwnTime(document);
+        }
+        else
+        {
+            ApplyCreatedAt(document, parsed, zone);
         }
     }
 
@@ -246,10 +234,10 @@ public class DocumentProcessingService : IDocumentProcessingService
     /// in insulin on board, so a record that holds a time of its own keeps it, and only one with no
     /// time is dated now.
     /// </remarks>
-    private void KeepOwnTimeOrNow(IProcessableDocument document, bool hasExplicitMills)
+    private void KeepOwnTimeOrNow(IProcessableDocument document, bool hasOwnTime)
     {
         _logger.LogWarning("Invalid timestamp format: {Timestamp}", document.CreatedAt);
-        if (hasExplicitMills)
+        if (hasOwnTime)
         {
             UseOwnTime(document);
         }
@@ -265,9 +253,10 @@ public class DocumentProcessingService : IDocumentProcessingService
     /// </summary>
     private static void UseOwnTime(IProcessableDocument document)
     {
-        document.CreatedAt = IsoTimestamp.Format(
-            DateTimeOffset.FromUnixTimeMilliseconds(document.Mills)
-        );
+        if (RepresentableInstant.Of(document.Mills) is not { } at)
+            return;
+
+        document.CreatedAt = IsoTimestamp.Format(at);
         document.UtcOffset ??= 0;
     }
 

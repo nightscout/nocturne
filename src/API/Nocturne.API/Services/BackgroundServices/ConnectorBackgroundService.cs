@@ -383,6 +383,46 @@ public abstract class ConnectorBackgroundService<TConfig> : IScheduledJob
     }
 
     /// <summary>
+    /// How long a source has to connect one tenant's real-time listener, and to answer when one is
+    /// stopped. A tenant whose source takes longer relies on polling.
+    /// </summary>
+    internal TimeSpan ConnectTimeout { get; init; } = TimeSpan.FromSeconds(10);
+
+    /// <summary>How many tenants' listeners connect at once.</summary>
+    private const int ConcurrentConnects = 8;
+
+    /// <summary>
+    /// Runs <paramref name="start"/> for each tenant, several at once: in sequence, a pass would take the
+    /// sum of the <see cref="ConnectTimeout"/> of every source that does not answer. A failure of one
+    /// tenant is logged and does not reach the others.
+    /// </summary>
+    protected Task StartListenersAsync(
+        IReadOnlyList<ActiveTenant> tenants,
+        Func<ActiveTenant, CancellationToken, Task> start,
+        CancellationToken cancellationToken) =>
+        Parallel.ForEachAsync(
+            tenants,
+            new ParallelOptions
+            {
+                MaxDegreeOfParallelism = ConcurrentConnects,
+                CancellationToken = cancellationToken
+            },
+            async (tenant, ct) =>
+            {
+                try
+                {
+                    await start(tenant, ct);
+                }
+                catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
+                {
+                    Logger.LogWarning(
+                        ex,
+                        "Unexpected error starting real-time listener for tenant {TenantSlug}",
+                        tenant.Slug);
+                }
+            });
+
+    /// <summary>
     /// Reports whether a real-time listener must be started for a tenant, evicting and disposing a
     /// tracked client that <paramref name="isAlive"/> rejects so the caller can replace it. The loss of
     /// real-time delivery is logged at the point of eviction.
@@ -545,6 +585,7 @@ public abstract class ConnectorBackgroundService<TConfig> : IScheduledJob
         DateTime? lastSuccessfulSync = null,
         string? lastErrorMessage = null,
         ConnectorSyncReason? lastErrorReason = null,
+        ConnectorFailedRead? lastErrorRead = null,
         DateTime? lastErrorAt = null,
         bool? isHealthy = null,
         CancellationToken cancellationToken = default
@@ -560,6 +601,7 @@ public abstract class ConnectorBackgroundService<TConfig> : IScheduledJob
                 lastSuccessfulSync,
                 lastErrorMessage,
                 lastErrorReason,
+                lastErrorRead,
                 lastErrorAt,
                 isHealthy,
                 cancellationToken
@@ -801,6 +843,7 @@ public abstract class ConnectorBackgroundService<TConfig> : IScheduledJob
             isHealthy: false,
             lastErrorMessage: errorMessage,
             lastErrorReason: signInFailure ?? result.Reason ?? ConnectorSyncReason.Failed,
+            lastErrorRead: signInFailure is null ? result.FailedRead : null,
             lastErrorAt: UtcNow,
             cancellationToken: stoppingToken);
 

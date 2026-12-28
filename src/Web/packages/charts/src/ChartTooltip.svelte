@@ -18,6 +18,7 @@
     fluidTooltipRow,
     glucoseTooltipRow,
     invalidReadingTooltipRow,
+    noteTooltipRows,
   } from "./tooltip-rows.js";
   import { isBasalAdjusted } from "./view/basal-presentation.js";
   import type { GlucosePoint } from "./view/chart-data-view.svelte.js";
@@ -130,6 +131,11 @@
           color="var(--insulin-bolus)"
           class="font-medium"
         />
+        {#if showBasal && nearbyBolus.extendedPartInBasal}
+          <div class="col-span-full max-w-56 whitespace-normal text-muted-foreground">
+            {labels.extendedPartInBasal}
+          </div>
+        {/if}
       {/if}
       {#if showCarbs && nearbyCarbs}
         <Tooltip.Item
@@ -178,6 +184,11 @@
           format="decimal"
           color="var(--iob-basal)"
         />
+        {#if activeIob.extendedBolusCountedWhole}
+          <div class="col-span-full max-w-56 whitespace-normal text-muted-foreground">
+            {labels.extendedBolus}: {labels.extendedBolusCountedWhole}
+          </div>
+        {/if}
       {/if}
       {#if showCob && activeCob?.value != null && activeCob.value > 0}
         <Tooltip.Item
@@ -200,6 +211,14 @@
             format="decimal"
             color="var(--insulin-extended-bolus)"
           />
+          {#if activeBasal.countedByBolus}
+            <div class="col-span-full max-w-56 whitespace-normal text-muted-foreground">
+              {labels.basalCountedByBolus(
+                formatInsulinDisplay(activeBasal.countedByBolus.insulin),
+                formatClockTime(activeBasal.countedByBolus.time, ctx.format)
+              )}
+            </div>
+          {/if}
           <Tooltip.Item
             label={labels.basal}
             value={activeBasal.scheduledRate}
@@ -341,6 +360,17 @@
           class="font-medium"
         />
       {/if}
+      {#each noteTooltipRows(ctx, data.time) as note (note.id)}
+        <Tooltip.Item
+          label={note.label}
+          value={note.value}
+          color={note.color}
+          classes={{
+            label: "max-w-32 whitespace-normal wrap-anywhere",
+            value: "max-w-56 whitespace-normal wrap-anywhere line-clamp-6",
+          }}
+        />
+      {/each}
       {@render tooltipExtras?.({ time: data.time })}
     </Tooltip.List>
   {/snippet}

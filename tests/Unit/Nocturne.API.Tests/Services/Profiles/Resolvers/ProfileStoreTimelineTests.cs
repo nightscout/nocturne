@@ -77,20 +77,87 @@ public class ProfileStoreTimelineTests
     }
 
     [Fact]
-    public void TheNewestDefault_IsNamedOnlyWhileItsDocumentStartsLater()
+    public void TheLaterDefaults_AreThoseOfDocumentsStillToStart_AndOnlyTheNewestFollowsAChoice()
     {
         var timeline = ProfileStoreTimeline.From(
         [
             Document("a", -72 * Hour, "Day", documentDefault: "Day"),
             Document("a", -72 * Hour, "Night", documentDefault: "Day"),
-            Document("b", 2 * Hour, "Night", isDefault: true, documentDefault: "Night"),
+            Document("b", 2 * Hour, "Sport", documentDefault: "Sport"),
+            Document("c", 5 * Hour, "Night", isDefault: true, documentDefault: "Night"),
         ]);
+        var sport = new ProfileStoreTimeline.LaterDefault("Sport", T0 + 2 * Hour, T0 + 5 * Hour, false);
+        var night = new ProfileStoreTimeline.LaterDefault("Night", T0 + 5 * Hour, null, true);
 
         timeline.DefaultAt(T0).Should().Be("Day");
-        timeline.NewestDefaultAfter(T0).Should().Be(("Night", T0 + 2 * Hour));
-        timeline.NewestDefaultAfter(T0 + 2 * Hour).Should().BeNull();
-        timeline.Names.Should().BeEquivalentTo("Day", "Night");
-        ProfileStoreTimeline.From([]).NewestDefaultAfter(T0).Should().BeNull();
+        timeline.DefaultsAfter(T0).Should().Equal(sport, night);
+        timeline.DefaultsAfter(T0 + 2 * Hour).Should().Equal(night);
+        timeline.DefaultsAfter(T0 + 5 * Hour).Should().BeEmpty();
+        timeline.Names.Should().BeEquivalentTo("Day", "Night", "Sport");
+        ProfileStoreTimeline.From([]).DefaultsAfter(T0).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void ALaterDocumentHoldingTheMark_FollowsAChoiceUnlessItRecordsThatDefaultItself()
+    {
+        ProfileStoreTimeline Marked(string recorded) => ProfileStoreTimeline.From(
+        [
+            Document("a", -72 * Hour, "Day", documentDefault: "Day"),
+            Document("b", 2 * Hour, "Night", isDefault: true, documentDefault: recorded),
+            Document("b", 2 * Hour, "Day", documentDefault: recorded),
+            Document("c", 5 * Hour, "Day", documentDefault: "Day"),
+        ]);
+
+        Marked("Day").DefaultsAfter(T0).First().Should().Match<ProfileStoreTimeline.LaterDefault>(d => d.Store == "Night" && d.FollowsChoice);
+        Marked("Night").DefaultsAfter(T0).First().Should().Match<ProfileStoreTimeline.LaterDefault>(d => d.Store == "Night" && !d.FollowsChoice);
+    }
+
+    [Theory]
+    [InlineData("Night")]
+    [InlineData("Day")]
+    public void TheLastUpload_FollowsAChoice_WhenOnlyRowsWrittenThroughV4ComeAfterIt(string marked)
+    {
+        ProfileStoreTimeline With(string choice, bool onLater) => ProfileStoreTimeline.From(
+        [
+            Document("a", -72 * Hour, "Day", isDefault: choice == "Day" && !onLater, documentDefault: "Day"),
+            Document("a", -72 * Hour, "Night", isDefault: choice == "Night" && !onLater, documentDefault: "Day"),
+            Document("b", 2 * Hour, "Day", isDefault: choice == "Day" && onLater, documentDefault: marked),
+            Document("b", 2 * Hour, "Night", isDefault: choice == "Night" && onLater, documentDefault: marked),
+            new ProfileStoreRow("row", false, "Sport", DateTimeOffset.FromUnixTimeMilliseconds(T0 + 5 * Hour).UtcDateTime, false),
+        ]);
+
+        With(marked, onLater: true).DefaultsAfter(T0).Should().OnlyContain(d => d.Store == marked && d.FollowsChoice);
+        var other = marked == "Day" ? "Night" : "Day";
+        With(other, onLater: false).DefaultsAfter(T0).Should().OnlyContain(d => d.Store == other);
+    }
+
+    [Fact]
+    public void ALaterRowWrittenThroughV4_BeforeAnUpload_KeepsTheDefaultOfTheDocumentBeforeIt()
+    {
+        var timeline = ProfileStoreTimeline.From(
+        [
+            Document("a", -72 * Hour, "Day", isDefault: true, documentDefault: "Day"),
+            Document("b", Hour, "Night", documentDefault: "Night"),
+            new ProfileStoreRow("row", false, "Sport", DateTimeOffset.FromUnixTimeMilliseconds(T0 + 2 * Hour).UtcDateTime, false),
+            Document("c", 5 * Hour, "Day", documentDefault: "Day"),
+        ]);
+
+        timeline.DefaultsAfter(T0).Select(d => (d.Store, d.FollowsChoice))
+            .Should().Equal(("Night", false), ("Night", false), ("Day", true));
+    }
+
+    [Fact]
+    public void ALaterRowWrittenThroughV4_FollowsAChoiceToo()
+    {
+        var timeline = ProfileStoreTimeline.From(
+        [
+            Document("a", -72 * Hour, "Day", isDefault: true, documentDefault: "Day"),
+            Document("a", -72 * Hour, "Night", documentDefault: "Day"),
+            new ProfileStoreRow("b", false, "Night", DateTimeOffset.FromUnixTimeMilliseconds(T0 + 2 * Hour).UtcDateTime, false),
+            new ProfileStoreRow("c", false, "Sport", DateTimeOffset.FromUnixTimeMilliseconds(T0 + 5 * Hour).UtcDateTime, false),
+        ]);
+
+        timeline.DefaultsAfter(T0).Select(d => (d.Store, d.FollowsChoice)).Should().Equal(("Day", true), ("Day", true));
     }
 
     [Fact]

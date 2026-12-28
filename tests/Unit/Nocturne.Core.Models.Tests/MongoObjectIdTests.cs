@@ -197,6 +197,20 @@ public class MongoObjectIdTests
     }
 
     [Fact]
+    public void IsStoredRowId_HoldsForTheIdOfARowAndForNoOther()
+    {
+        for (var i = 0; i < 50; i++)
+            MongoObjectId.IsStoredRowId(MongoObjectId.FromGuid(Guid.CreateVersion7())).Should().BeTrue();
+        MongoObjectId.IsStoredRowId(Guid.CreateVersion7().ToString()).Should().BeTrue();
+        MongoObjectId.IsStoredRowId(Guid.NewGuid().ToString()).Should().BeFalse();
+        MongoObjectId.IsStoredRowId(MongoObjectId.NewObjectId()).Should().BeFalse();
+        MongoObjectId.IsStoredRowId("6a0000000000700080000001").Should().BeFalse("it begins with the seconds of a MongoDB driver");
+        MongoObjectId.IsStoredRowId("01a2a9d3801f4adc8c3ebd37").Should().BeFalse("it is of a version 4 uuid");
+        MongoObjectId.IsStoredRowId("tandem_boluscalc_7").Should().BeFalse();
+        MongoObjectId.IsStoredRowId(null).Should().BeFalse();
+    }
+
+    [Fact]
     public void IsGuidPrefixShaped_HoldsForEveryFromGuidResult()
     {
         for (var i = 0; i < 64; i++)
@@ -264,6 +278,10 @@ public class MongoObjectIdTests
         MongoObjectId.IsOlder(second.ToUpperInvariant(), third, Now).Should().BeTrue();
         MongoObjectId.IsOlder(third, second.ToUpperInvariant(), Now).Should().BeFalse();
         MongoObjectId.IsOlder(second, second.ToUpperInvariant(), Now).Should().BeFalse();
+
+        var last = MadeAt(Now.AddSeconds(-1), "ffffffffffffffff").ToUpperInvariant();
+        MongoObjectId.IsOlder(last, third, Now).Should().BeFalse();
+        MongoObjectId.IsOlder(third, last, Now).Should().BeTrue();
     }
 
     public static TheoryData<string?> NotMadeByMongoDb() =>
@@ -281,4 +299,20 @@ public class MongoObjectIdTests
         MongoObjectId.IsOlder(id, made, Now).Should().BeFalse();
         MongoObjectId.IsOlder(made, id, Now).Should().BeFalse();
     }
+
+    [Theory]
+    [InlineData("pump-history-42")]
+    [InlineData("5F1A2B3C4D5E6F7A8B9C0D1E")]
+    [InlineData("0190a5c2-7b1e-0c3d-8e4f-5a6b7c8d9e0f")]
+    [InlineData("{0190a5c2-7b1e-7c3d-8e4f-5a6b7c8d9e0f}")]
+    public void HashOf_IsTheWireIdOfAnIdItDoesNotTurnBackInto(string id) =>
+        MongoObjectId.HashOf(id).Should().Be(MongoObjectId.Coerce(id));
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("65a1b2c3d4e5f60718293a4b")]
+    [InlineData("0190a5c2-7b1e-7c3d-8e4f-5a6b7c8d9e0f")]
+    [InlineData("0190A5C27B1E7C3D8E4F5A6B7C8D9E0F")]
+    public void HashOf_IsNoneForAnIdFoundWithoutIt(string? id) => MongoObjectId.HashOf(id).Should().BeNull();
 }

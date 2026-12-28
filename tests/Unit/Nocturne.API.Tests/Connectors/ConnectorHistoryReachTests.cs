@@ -1,3 +1,4 @@
+using Nocturne.API.Tests.TestDoubles;
 using System.Reflection;
 using FluentAssertions;
 using Microsoft.Extensions.Configuration;
@@ -140,15 +141,18 @@ public class ConnectorHistoryReachTests
             TimeProvider.System,
             NullLogger<ConnectorConfigurationService>.Instance);
 
-    private static DataSourceService CreateService(
-        NocturneDbContext context, IConnectorConfigurationService? configurations = null) => new(
+    internal static DataSourceService CreateService(
+        NocturneDbContext context, IConnectorConfigurationService? configurations = null,
+        ITherapySettingsRepository? therapySettings = null) => new(
         Mock.Of<ISourceOwnedDataReader>(),
         Mock.Of<ISourceOwnedDataPurge>(),
         Mock.Of<IDemoDataPurge>(),
+        PurgingTreatments.Service,
         Mock.Of<IConnectorConfigurationRepository>(),
         Mock.Of<ISensorGlucoseRepository>(),
         Mock.Of<IMeterGlucoseRepository>(),
         Mock.Of<ICalibrationRepository>(),
+        therapySettings ?? Mock.Of<ITherapySettingsRepository>(),
         Mock.Of<IRemoteControlRegistrationPurge>(),
         new TestAuditActor(),
         configurations ?? Mock.Of<IConnectorConfigurationService>(),

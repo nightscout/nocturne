@@ -99,7 +99,7 @@ sides check the numbers.
 | 10000 | JsReady   | phone > watch | PebbleKit JS has started |
 | 10001 | Refresh   | watch > phone | Send the current data now. The watch sends it on start, when the phone link comes back, and on `JsReady` |
 | 10002 | Source    | phone > watch | `0` none, `1` Nocturne (PebbleKit JS), `2` Prelude |
-| 10003 | ReadingTime | phone > watch | Unix seconds of the reading. A message without it carries no reading. An older reading than the one held is ignored, and one more than 5 minutes ahead of the watch clock is refused |
+| 10003 | ReadingTime | phone > watch | Unix seconds of the reading. A message without it carries no reading. An older reading than the one held is ignored, and one more than 5 minutes ahead of the watch clock is refused: the footer then says "Watch clock is behind" until a reading is accepted |
 | 10004 | ValueText | phone > watch | cstring, the value in the reader's units ("6.4", "117") |
 | 10005 | DeltaText | phone > watch | cstring, signed change ("+0.2", "-4"), or empty |
 | 10006 | Trend     | phone > watch | `0` none, `1` TripleUp, `2` DoubleUp, `3` SingleUp, `4` FortyFiveUp, `5` Flat, `6` FortyFiveDown, `7` SingleDown, `8` DoubleDown, `9` TripleDown |
@@ -118,7 +118,7 @@ sides check the numbers.
 | 10019 | ServerUrl | settings only | The Nocturne server (Clay) |
 | 10020 | Units     | settings only | `Server`, `Mmol` or `MgDl` |
 | 10021 | SignOut   | settings only | Sign out when the settings are saved |
-| 10022 | Forget    | phone > watch | A Source: drop the held reading and graph if that feeder sent them. PebbleKit JS sends it on a new server or a sign-out |
+| 10022 | Forget    | phone > watch | A Source: drop the held reading and graph if that feeder sent them; one another feeder sent stays. From Prelude, which alone sends alerts, it also drops the alert. Every feeder should send its own Source on a sign-out or a new server, or the old account's reading stays on the face. PebbleKit JS sends it |
 
 The watch persists the last reading and graph, so the face shows them, aged, after a restart.
 
@@ -130,8 +130,9 @@ Prelude's `:wear:pebble` module (its ADR 0015) sends the keys above to this app'
 server category, else Prelude's fixed bands), `RangeLow` and `RangeHigh` are its chart's target
 band, and its stale window gives `StaleAfter`. `LoopText` carries IOB and COB from a fresh forecast.
 Warning and urgent alerts map to `AlertLevel`. Prelude sends no info alerts and never clears one, so
-an alert leaves the footer when it lapses, ten minutes after it arrived. Change the contract on both
-sides at once.
+an alert leaves the footer when it lapses, ten minutes after it arrived. It is not
+confirmed that Prelude sends `Forget`; if it does not, its last reading stays on the face after
+a sign-out there, and its alert until it lapses. Change the contract on both sides at once.
 
 ## Why not the Rust SDK
 
