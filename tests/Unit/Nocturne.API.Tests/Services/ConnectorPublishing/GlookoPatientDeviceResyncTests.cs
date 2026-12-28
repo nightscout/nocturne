@@ -90,7 +90,7 @@ public sealed class GlookoPatientDeviceResyncTests : IDisposable
             .Returns((PatientDevice? previous, PatientDevice current, CancellationToken _) =>
             {
                 _explained.Add((previous is null, current.Id));
-                return Task.FromResult(outcome());
+                return Task.FromResult((previous is not null && !PatientDeviceHistory.ChangesWhatItExplains(previous, current)) || outcome());
             });
 
     private readonly List<(bool AsNew, Guid Id)> _explained = [];
@@ -261,7 +261,7 @@ public sealed class GlookoPatientDeviceResyncTests : IDisposable
         if (interruption == "canceled")
             await first.Should().ThrowAsync<OperationCanceledException>();
         else
-            (await first()).Should().Be(interruption == "sessions");
+            (await first()).Should().BeFalse("the connector then sends the device again");
         var id = _explained.Should().ContainSingle().Subject.Id;
 
         Explains(() => true);
@@ -315,6 +315,19 @@ public sealed class GlookoPatientDeviceResyncTests : IDisposable
 
         _explained.Should().HaveCount(2).And.Contain((true, unfinished));
         _state.Vendor.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_device_that_fails_does_not_keep_the_next_one_from_its_records()
+    {
+        var calls = 0;
+        Explains(() => ++calls == 1 ? throw new DbUpdateException("down") : true);
+
+        (await PublishAsync(Sent("a"), Sent("b"))).Should().BeFalse();
+
+        _explained.Should().HaveCount(2);
+        _state.Vendor.Values.Should().ContainSingle().Which.AsArray().Select(id => Guid.Parse(id!.ToString()))
+            .Should().Equal(_explained[0].Id);
     }
 
     [Fact]

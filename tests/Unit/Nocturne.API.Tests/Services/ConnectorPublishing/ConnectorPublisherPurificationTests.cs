@@ -170,7 +170,7 @@ public class ConnectorPublisherPurificationTests
             .Callback((PatientDevice device, WriteOrigin _, CancellationToken _) => written.Add(device))
             .ReturnsAsync((PatientDevice device, WriteOrigin _, CancellationToken _) => device);
         var publisher = new DevicePublisher(
-            Mock.Of<IDeviceStatusService>(), Mock.Of<IDeviceEventRepository>(), Mock.Of<IPatientDeviceStamper>(), Mock.Of<IPatientDeviceHistory>(), Mock.Of<IPrimaryCgm>(),
+            Mock.Of<IDeviceStatusService>(), Mock.Of<IDeviceEventRepository>(), Mock.Of<IPatientDeviceStamper>(), Mock.Of<IPatientDeviceHistory>(h => h.ExplainAsync(It.IsAny<PatientDevice?>(), It.IsAny<PatientDevice>(), It.IsAny<CancellationToken>()) == Task.FromResult(true)), Mock.Of<IPrimaryCgm>(),
             new AuditContext(), Mock.Of<IApsSnapshotRepository>(), devices.Object,
             Mock.Of<IPumpSnapshotRepository>(), Mock.Of<IUploaderSnapshotRepository>(), Mock.Of<ITreatmentService>(), Mock.Of<IDecomposedDeviceStatusKeys>(), TimeProvider.System, new InMemoryConnectorStateStore(), new PublishSkipTally(),
             new SettableTenantAccessor(), PurifyingMetadataPublisher.Processing, NullLogger<DevicePublisher>.Instance);

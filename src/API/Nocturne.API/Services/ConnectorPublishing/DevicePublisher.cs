@@ -92,8 +92,9 @@ internal sealed class DevicePublisher : ConnectorPublisherBase, IDevicePublisher
     /// (<see cref="WithStoredValues"/>). A connector can send its devices after the records they explain, so a new or
     /// changed one is given those (<see cref="IPatientDeviceHistory.ExplainAsync"/>). Once a device is stored, the next
     /// publish sees no change in it, so those devices are listed under <see cref="UnfinishedDevicesKey"/> before the
-    /// first is stored, and each publish goes through the listed ones again until they are done. A device that is
-    /// neither new nor changed is not listed: its old records stay as they are.
+    /// first is stored. The publish fails while one is left, so the connector sends them again, and the next one goes
+    /// through the listed ones as if they were new. A device that is neither new nor changed is not listed: its old
+    /// records stay as they are.
     /// </remarks>
     public async Task<bool> PublishPatientDevicesAsync(
         IEnumerable<PatientDevice> devices,
@@ -135,17 +136,25 @@ internal sealed class DevicePublisher : ConnectorPublisherBase, IDevicePublisher
 
                 foreach (var id in unfinished.Except(list.Select(device => device.Id)))
                 {
-                    if (await _patientDeviceRepository.GetByIdAsync(id, cancellationToken) is { } stored)
-                        written.Add((null, stored));
+                    if (await _patientDeviceRepository.GetByIdAsync(id, cancellationToken) is { } earlier)
+                        written.Add((null, earlier));
                 }
 
-                var left = await ExplainAsync(written, cancellationToken);
-                if (listed.Count > 0)
+                // Nothing of a refused or deleted one was stored, so there is nothing to finish.
+                var stored = listed.Intersect(written.Select(device => device.Current.Id)).ToList();
+                if (stored.Count < listed.Count)
+                    await ListUnfinishedDevicesAsync(source, stored, cancellationToken);
+
+                Logger.LogSkippedDeleted(nameof(PatientDevice), skippedDeleted);
+                RecordSkippedDeleted(skippedDeleted);
+
+                var left = await UnexplainedAsync(written, source, cancellationToken);
+                if (left.Count != stored.Count)
                     await ListUnfinishedDevicesAsync(source, left, cancellationToken);
+                if (left.Count > 0)
+                    return false;
             }
 
-            Logger.LogSkippedDeleted(nameof(PatientDevice), skippedDeleted);
-            RecordSkippedDeleted(skippedDeleted);
             Logger.LogDebug("Published {Count} PatientDevice records for {Source}", list.Count, source);
             return true;
         }
@@ -254,15 +263,33 @@ internal sealed class DevicePublisher : ConnectorPublisherBase, IDevicePublisher
     /// Gives each written device the records it explains. Called once all are stored: a record that two of them could
     /// have sent is given to neither.
     /// </summary>
-    /// <returns>The ids of those it could not finish.</returns>
-    private async Task<IReadOnlyCollection<Guid>> ExplainAsync(
-        IEnumerable<(PatientDevice? Previous, PatientDevice Current)> written, CancellationToken ct)
+    private async Task ExplainAsync(IEnumerable<(PatientDevice? Previous, PatientDevice Current)> written, CancellationToken ct)
+    {
+        foreach (var (previous, current) in written)
+            await _patientDeviceHistory.ExplainAsync(previous, current, ct);
+    }
+
+    /// <summary>
+    /// <see cref="ExplainAsync"/>, where one device that fails does not keep the ones after it from their records.
+    /// </summary>
+    /// <returns>The ids of those that are not finished.</returns>
+    private async Task<IReadOnlyCollection<Guid>> UnexplainedAsync(
+        IEnumerable<(PatientDevice? Previous, PatientDevice Current)> written, string source, CancellationToken ct)
     {
         var left = new HashSet<Guid>();
         foreach (var (previous, current) in written)
         {
-            if (!await _patientDeviceHistory.ExplainAsync(previous, current, ct))
-                left.Add(current.Id);
+            try
+            {
+                if (await _patientDeviceHistory.ExplainAsync(previous, current, ct))
+                    continue;
+            }
+            catch (Exception ex) when (StoreFailure.Is(ex))
+            {
+                Logger.LogError(ex, "Failed to give device {DeviceId} from {Source} its records", current.Id, source);
+            }
+
+            left.Add(current.Id);
         }
 
         return left;

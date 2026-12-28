@@ -218,12 +218,13 @@ public static partial class DeviceCatalog
 
     /// <summary>
     /// The CGM that <paramref name="model"/> names in full, or null. A name that only holds the one of an entry does not
-    /// match: "Dexcom G7 15 Day" is not the G7, whose sensor lasts 10 days.
+    /// match: "Dexcom G7 15 Day" is not the G7, whose sensor lasts 10 days. "FreeStyle Libre" matches none, since it is the
+    /// name of the first Libre and of the whole family.
     /// </summary>
     public static DeviceCatalogEntry? FindCgm(string? model)
     {
         var name = ModelName(model ?? "");
-        return name.Length == 0 ? null : _entries.FirstOrDefault(entry => entry.Cgm is not null && ModelName(entry.Name) == name);
+        return name.Length == 0 ? null : _entries.FirstOrDefault(entry => entry.Cgm is not null && entry.Id != "libre-1" && ModelName(entry.Name) == name);
 
         static string ModelName(string text)
         {

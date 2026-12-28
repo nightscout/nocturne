@@ -222,6 +222,8 @@ public class DeviceCatalogTests
     [InlineData("Dexcom G7 Pro", null)]
     [InlineData("CamAPS Dexcom G6", null)]
     [InlineData("FreeStyle Libre 2/3", null)]
+    [InlineData("FreeStyle Libre", null)]
+    [InlineData("Libre", null)]
     [InlineData("Custom CGM", null)]
     [InlineData("YpsoPump", null)]
     [InlineData(" ", null)]
@@ -230,9 +232,9 @@ public class DeviceCatalogTests
         (DeviceCatalog.FindCgm(model)?.Id).Should().Be(id);
 
     [Fact]
-    public void FindCgm_FindsEveryCgmByItsOwnName()
+    public void FindCgm_FindsEveryCgmButTheFirstLibreByItsOwnName()
     {
-        var cgms = DeviceCatalog.GetAll().Where(entry => entry.Cgm is not null).ToList();
+        var cgms = DeviceCatalog.GetAll().Where(entry => entry.Cgm is not null && entry.Id != "libre-1").ToList();
 
         cgms.Select(entry => DeviceCatalog.FindCgm(entry.Name)?.Id).Should().Equal(cgms.Select(entry => entry.Id));
     }

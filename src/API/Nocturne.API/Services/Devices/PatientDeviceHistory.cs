@@ -22,8 +22,8 @@ public interface IPatientDeviceHistory
     /// null) or an edit changed which those are.
     /// </summary>
     /// <returns>
-    /// Whether all of it was done. False when only the sensor sessions could not be inferred, which is logged; a failure
-    /// to give the records throws.
+    /// Whether all of it was done. False when records could not be matched or the sensor sessions not be inferred, both
+    /// of which are logged. A failure to read or write the records throws.
     /// </returns>
     Task<bool> ExplainAsync(PatientDevice? previous, PatientDevice device, CancellationToken ct);
 
@@ -57,9 +57,10 @@ internal sealed class PatientDeviceHistory(
         if (previous is not null && !ChangesWhatItExplains(previous, device))
             return true;
 
-        await reattribution.ReattributeForDeviceAsync(device, ct);
-        return (previous?.DeviceCategory != DeviceCategory.CGM && device.DeviceCategory != DeviceCategory.CGM)
+        var given = await reattribution.ReattributeForDeviceAsync(device, ct) is not null;
+        var inferred = (previous?.DeviceCategory != DeviceCategory.CGM && device.DeviceCategory != DeviceCategory.CGM)
             || await RunInferenceAsync(device, (inference, token) => inference.InferHistoryAsync(device, token), ct);
+        return given && inferred;
     }
 
     public Task ForgetAsync(PatientDevice device, CancellationToken ct) =>
