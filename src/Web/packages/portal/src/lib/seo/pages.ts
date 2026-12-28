@@ -2,6 +2,7 @@
  * What search engines and link previews are told about each page. Docs pages come from the sidebar
  * data, so a new docs page needs no entry here.
  */
+import { listedPosts } from "@nocturne/cms/blog/manifest";
 import type { BlogPostMeta } from "@nocturne/cms/blog/types";
 import { DOCS_NAV_SECTIONS, DOCS_PAGES_OUTSIDE_NAV } from "#lib/data/docs-nav.js";
 
@@ -145,7 +146,12 @@ export function postPage(post: BlogPostMeta): SitePage {
 /** The page at `path`, or undefined where the site has none (its 404 page). */
 export function sitePage(path: string, posts: BlogPostMeta[]): SitePage | undefined {
   const post = posts.find(({ slug }) => path === `/blog/${slug}`);
-  return post ? postPage(post) : BY_PATH.get(path);
+  if (post) return postPage(post);
+  const page = BY_PATH.get(path);
+  // An index with nothing in it stays out of search until a post is published.
+  return page?.path === "/blog" && listedPosts(posts).length === 0
+    ? { ...page, kind: "unlisted" }
+    : page;
 }
 
 /** The one address search engines are told to use for a page. */

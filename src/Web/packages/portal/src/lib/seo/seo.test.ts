@@ -93,6 +93,16 @@ describe("the sitemap", () => {
     for (const path of ["/scalar", "/studio", "/blog/quiet"]) expect(xml).not.toContain(path);
   });
 
+  it("has the blog only while a post is listed, and search skips the empty blog", () => {
+    const index = `<loc>${SITE}/blog</loc>`;
+    expect(xml).toContain(index);
+    expect(sitePage("/blog", [post])?.kind).toBe("page");
+    for (const posts of [[], [{ ...post, unlisted: true }]]) {
+      expect(sitemapXml(SITE, posts)).not.toContain(index);
+      expect(sitePage("/blog", posts)?.kind).toBe("unlisted");
+    }
+  });
+
   it("is the one that robots.txt names, and robots.txt turns no crawler away", () => {
     const robots = readFileSync(resolve(portal, "static/robots.txt"), "utf8");
     expect(robots).toContain(`Sitemap: ${SITE}/sitemap.xml`);
