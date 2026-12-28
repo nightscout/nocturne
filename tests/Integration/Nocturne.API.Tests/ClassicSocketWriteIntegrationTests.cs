@@ -281,12 +281,15 @@ public class ClassicSocketWriteIntegrationTests(ApiIntegrationTestFixture fixtur
     }
 
     [Theory]
-    [InlineData("dbUpdate", """{"notes":"slept badly"}""")]
-    [InlineData("dbUpdate", """{"duration":null}""")]
-    [InlineData("dbUpdateUnset", """{"duration":1}""")]
-    public async Task ANightChangedWithoutALength_KeepsItsOwn(string socketEvent, string data)
+    [InlineData("sleep", "dbUpdate", """{"notes":"slept badly"}""")]
+    [InlineData("sleep", "dbUpdate", """{"duration":null}""")]
+    [InlineData("sleep", "dbUpdateUnset", """{"duration":1}""")]
+    [InlineData("exercise", "dbUpdate", """{"duration":null}""")]
+    [InlineData("exercise", "dbUpdateUnset", """{"duration":1}""")]
+    [InlineData("illness", "dbUpdateUnset", """{"duration":1}""")]
+    public async Task AnActivityChangedWithoutALength_KeepsItsOwn(string type, string socketEvent, string data)
     {
-        var id = (await AddAsync("activity", new JsonObject { ["type"] = "sleep", ["created_at"] = At, ["duration"] = 390 }))
+        var id = (await AddAsync("activity", new JsonObject { ["type"] = type, ["created_at"] = At, ["duration"] = 390 }))
             .AsArray().Should().ContainSingle().Subject!["_id"]!.GetValue<string>();
 
         (await SendAsync(socketEvent, new JsonObject { ["collection"] = "activity", ["_id"] = id, ["data"] = JsonNode.Parse(data) }))

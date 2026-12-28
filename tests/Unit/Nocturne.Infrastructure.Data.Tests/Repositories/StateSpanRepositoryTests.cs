@@ -1043,6 +1043,133 @@ public class StateSpanRepositoryTests : IDisposable
         (await RowsForAsync("exercise-1")).Single().EndTimestamp.Should().Be(closes ? start : (DateTime?)null);
     }
 
+    private static readonly DateTime ActivityStart = new(2026, 4, 30, 9, 0, 0, DateTimeKind.Utc);
+
+    private static StateSpan AsActivity(string type, double? duration, int laterBy = 0, string? source = null) =>
+        ActivityStateSpanMapper.ToStateSpan(new Activity
+        {
+            Id = "activity-1",
+            Type = type,
+            Mills = ActivityStart.AddMinutes(laterBy).ToMills(),
+            Duration = duration,
+            DataSource = source,
+            Notes = "edited",
+        });
+
+    private async Task<StateSpanEntity> StoredActivityAsync(
+        StateSpanCategory category, int? minutes, string? source = DataSources.GlookoConnector)
+    {
+        var row = SpanEntity(
+            TestTenantId, category, "stored", ActivityStart, minutes is { } length ? ActivityStart.AddMinutes(length) : null);
+        (row.LegacyId, row.Source) = ("activity-1", source);
+        _context.StateSpans.Add(row);
+        await _context.SaveChangesAsync();
+        _context.ChangeTracker.Clear();
+        return row;
+    }
+
+    private async Task<StateSpanEntity> WrittenOverAsync(StateSpan activity, bool upload)
+    {
+        if (upload)
+            await _repository.CreateActivitiesAsStateSpansAsync([activity], WriteOrigin.Live);
+        else
+            await _repository.UpdateActivityStateSpanAsync("activity-1", activity, WriteOrigin.Live);
+        _context.ChangeTracker.Clear();
+        return (await RowsForAsync("activity-1")).Single();
+    }
+
+    private void WriteAs(string writer)
+    {
+        _auditContext.IsSystem = writer == "connector";
+        if (writer == "app")
+            (_auditContext.AuthType, _auditContext.TokenId) = (nameof(Nocturne.Core.Models.Authorization.AuthType.DirectGrant), Guid.NewGuid());
+    }
+
+    public static TheoryData<string, bool, StateSpanCategory, string, double?, int> ActivitiesWithoutALength()
+    {
+        var data = new TheoryData<string, bool, StateSpanCategory, string, double?, int>();
+        foreach (var (writer, upload) in new[] { ("person", false), ("person", true), ("app", false), ("app", true), ("connector", true) })
+        {
+            data.Add(writer, upload, StateSpanCategory.Exercise, "exercise", null, 0);
+            data.Add(writer, upload, StateSpanCategory.Exercise, "exercise", 0, 20);
+            data.Add(writer, upload, StateSpanCategory.Illness, "illness", null, 0);
+            data.Add(writer, upload, StateSpanCategory.Travel, "travel", null, 20);
+            data.Add(writer, upload, StateSpanCategory.Exercise, "illness", null, 0);
+            data.Add(writer, upload, StateSpanCategory.Illness, "exercise", null, 0);
+        }
+        return data;
+    }
+
+    [Theory]
+    [MemberData(nameof(ActivitiesWithoutALength))]
+    public async Task AnActivitySentWithoutADuration_KeepsTheLengthOfTheOneItIsWrittenOver(
+        string writer, bool upload, StateSpanCategory stored, string type, double? duration, int laterBy)
+    {
+        await StoredActivityAsync(stored, 45);
+        WriteAs(writer);
+
+        var row = await WrittenOverAsync(AsActivity(type, duration, laterBy), upload);
+
+        (row.StartTimestamp, row.EndTimestamp).Should().Be(
+            (ActivityStart.AddMinutes(laterBy), ActivityStart.AddMinutes(laterBy + 45)));
+        row.MetadataJson.Should().Contain("edited");
+        if (laterBy == 0)
+            (row.EditedFields ?? []).Should().NotContain(["Timestamp", "EndTimestamp"]);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AnActivitySentWithADuration_TakesIt(bool upload)
+    {
+        await StoredActivityAsync(StateSpanCategory.Exercise, 45);
+        WriteAs("app");
+
+        (await WrittenOverAsync(AsActivity("exercise", 30), upload)).EndTimestamp.Should().Be(ActivityStart.AddMinutes(30));
+    }
+
+    /// <summary>The writer's own upload is an edit of what it sent before, as another's is.</summary>
+    [Fact]
+    public async Task AnUploadersOwnEndedExerciseSentAgainWithoutADuration_KeepsItsLength()
+    {
+        await StoredActivityAsync(StateSpanCategory.Exercise, 45, "uploader");
+        WriteAs("app");
+
+        (await WrittenOverAsync(AsActivity("exercise", null, source: "uploader"), upload: true))
+            .EndTimestamp.Should().Be(ActivityStart.AddMinutes(45));
+    }
+
+    [Theory]
+    [InlineData(StateSpanCategory.Exercise, 0, "exercise", 0)]
+    [InlineData(StateSpanCategory.Exercise, 0, "illness", null)]
+    [InlineData(StateSpanCategory.Illness, null, "illness", null)]
+    [InlineData(StateSpanCategory.Illness, null, "exercise", 0)]
+    [InlineData(StateSpanCategory.Motion, 45, "motion-class", null)]
+    [InlineData(StateSpanCategory.Motion, 45, "exercise", 0)]
+    public async Task ARecordWithNoLengthToKeep_EndsAsANewOneDoes(StateSpanCategory stored, int? minutes, string type, int? expected)
+    {
+        await StoredActivityAsync(stored, minutes);
+        WriteAs("app");
+
+        (await WrittenOverAsync(AsActivity(type, null), upload: false)).EndTimestamp
+            .Should().Be(expected is { } length ? ActivityStart.AddMinutes(length) : (DateTime?)null);
+    }
+
+    [Fact]
+    public async Task ASourceThatSendsNoDuration_LeavesTheEndOfAnExerciseWhoseStartAPersonMoved()
+    {
+        await StoredActivityAsync(StateSpanCategory.Exercise, 45);
+        var moved = AsActivity("exercise", 25, laterBy: 20);
+        (await WrittenOverAsync(moved, upload: false)).EditedFields.Should().Contain("Timestamp").And.NotContain("EndTimestamp");
+        WriteAs("connector");
+
+        for (var i = 0; i < 3; i++)
+        {
+            var row = await WrittenOverAsync(AsActivity("exercise", null), upload: true);
+            (row.StartTimestamp, row.EndTimestamp).Should().Be((ActivityStart.AddMinutes(20), ActivityStart.AddMinutes(45)));
+        }
+    }
+
     [Fact]
     public async Task CreateActivitiesAsStateSpansAsync_AnExerciseSentAgainWithADuration_TakesItsEnd()
     {

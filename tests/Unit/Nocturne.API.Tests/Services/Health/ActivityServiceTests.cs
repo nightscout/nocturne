@@ -1278,6 +1278,37 @@ public class ActivityServiceTests
         System.Text.Json.JsonSerializer.Serialize(broadcast.Arguments[1]).Should().Contain($"\"duration\":{announced}");
     }
 
+    [Theory]
+    [Trait("Category", "Unit")]
+    [InlineData(true, 45d)]
+    [InlineData(false, null)]
+    public async Task ExercisesAClampedWriterSendsAgain_AreAnsweredAsSentAndAnnouncedAsStored(bool clamped, double? announced)
+    {
+        Activity[] sent =
+        [
+            .. new[] { "5f0c0c0c0c0c0c0c0c0c0c01", "5f0c0c0c0c0c0c0c0c0c0c02" }
+                .Select(id => new Activity { Id = id, Type = "exercise", Mills = 1_780_000_000_000 }),
+        ];
+        _mockStateSpanService
+            .Setup(s => s.CreateActivitiesAsync(It.IsAny<IEnumerable<Activity>>(), WriteOrigin.Live, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new BulkWrite<Activity>(sent, 0) { Updated = sent });
+        var served = new ServedDocumentsDouble { WriterIsClamped = clamped };
+        foreach (var activity in sent)
+            served.Served[activity.Id!] = new Activity { Id = activity.Id, Type = "exercise", Mills = activity.Mills, Duration = 45 };
+        var events = new Mock<IDataEventSink<Activity>>();
+        var service = new ActivityService(
+            _mockStateSpanService.Object, _mockSleepService.Object, _mockDocumentProcessingService.Object,
+            _mockSignalRBroadcastService.Object, events.Object, _mockActivityDecomposer.Object,
+            _mockHeartRateService.Object, _mockStepCountService.Object, _mockLogger.Object, served: served.OfARequest());
+
+        var answer = await service.CreateActivitiesAsync(sent, WriteOrigin.Live);
+
+        answer.Select(a => a.Duration).Should().Equal(null, null);
+        foreach (var activity in sent)
+            events.Verify(e => e.OnUpdatedAsync(
+                It.Is<Activity>(a => a.Id == activity.Id && a.Duration == announced), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
     [Fact]
     [Trait("Category", "Unit")]
     public async Task AnnounceDeletedAsync_BroadcastsEachIdOnceAndTellsTheSinksOnce()

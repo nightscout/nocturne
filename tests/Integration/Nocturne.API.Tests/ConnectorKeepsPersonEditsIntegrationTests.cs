@@ -256,6 +256,40 @@ public class ConnectorKeepsPersonEditsIntegrationTests(ApiIntegrationTestFixture
         row.EditedFields.Should().Equal("EndTimestamp");
     }
 
+    [Theory]
+    [InlineData("/api/v1/activity", "Exercise", false)]
+    [InlineData("/api/v1/activity", "Exercise", true)]
+    [InlineData("/api/v1/activity", "Illness", false)]
+    [InlineData("/api/v1/activity", "Travel", true)]
+    [InlineData("/api/v4/activity/{0}", "Exercise", false)]
+    [InlineData("/api/v4/activity/{0}", "Exercise", true)]
+    [InlineData("/api/v4/activity/{0}", "Illness", true)]
+    [InlineData("/api/v4/activity/{0}", "Travel", false)]
+    public async Task An_edit_of_an_ended_activity_without_a_duration_leaves_its_length(string route, string type, bool signedIn)
+    {
+        var id = MongoObjectId.NewObjectId();
+        await PublishAsync(p => p.Metadata.PublishActivityAsync(
+            [new Activity { Id = id, Type = type, Mills = Stored.ToMills(), Duration = 45 }], Source, WriteOrigin.Live));
+        using var client = signedIn ? await SignedInAsync() : CreateAuthenticatedClient();
+
+        var response = await client.PutAsJsonAsync(string.Format(route, id), new JsonObject
+        {
+            ["_id"] = id,
+            ["type"] = type,
+            ["mills"] = Stored.ToMills(),
+            ["created_at"] = "2026-11-03T12:00:00.000Z",
+            ["notes"] = "edited",
+        });
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+        (await response.Content.ReadFromJsonAsync<JsonObject>())!["duration"]!.GetValue<double>().Should().Be(45);
+        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        var row = await db.StateSpans.AsNoTracking().SingleAsync(s => s.LegacyId == id);
+        (row.StartTimestamp, row.EndTimestamp).Should().Be((Stored, Stored.AddMinutes(45)));
+        row.MetadataJson.Should().Contain("edited");
+        row.EditedFields.Should().BeEquivalentTo(signedIn ? ["Metadata/notes"] : null);
+    }
+
     /// <summary>The actor of the request in which a person starts a sync.</summary>
     private void ActAsTheOwner(IServiceProvider services)
     {

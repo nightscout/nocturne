@@ -147,6 +147,33 @@ public class ClampedKeyedUpsertTests(RlsCompletenessFixture fx) : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Activity_StoredBeforeTheWindow_KeepsItsLengthAndDoesNotAnswerIt()
+    {
+        var start = RecordTime.AtMillisecond(DateTime.UtcNow.AddDays(-5));
+        await SeedAsync(db => db.StateSpans.Add(new StateSpanEntity
+        {
+            Id = Guid.CreateVersion7(),
+            TenantId = _tenant,
+            LegacyId = "exercise-hidden",
+            Category = nameof(StateSpanCategory.Exercise),
+            State = "exercise",
+            StartTimestamp = start,
+            EndTimestamp = start.AddMinutes(45),
+        }));
+        await using var scope = ClampedScope();
+        StateSpan Sent(string notes) => ActivityStateSpanMapper.ToStateSpan(
+            new Activity { Id = "exercise-hidden", Type = "exercise", Mills = start.ToMills(), Notes = notes });
+
+        var answered = await StateSpans(scope).CreateActivitiesAsStateSpansAsync([Sent("first"), Sent("second")], WriteOrigin.Live);
+
+        answered.Select(span => ($"{span.Metadata!["notes"]}", span.EndTimestamp)).Should().Equal(("first", start), ("second", start));
+        await using var owner = await OwnerAsync();
+        var row = await owner.StateSpans.AsNoTracking().SingleAsync(s => s.LegacyId == "exercise-hidden");
+        row.EndTimestamp.Should().Be(start.AddMinutes(45));
+        row.MetadataJson.Should().Contain("second");
+    }
+
+    [Fact]
     public async Task StateSpan_UserDeletedBeforeTheWindow_IsNotRecreatedOrRevealed()
     {
         var now = DateTime.UtcNow;
