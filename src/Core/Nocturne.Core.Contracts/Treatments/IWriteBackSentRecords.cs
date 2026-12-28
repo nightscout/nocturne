@@ -16,8 +16,9 @@ public interface IWriteBackSends
 {
     /// <summary>
     /// Stamps the live rows of each of <paramref name="records"/> with the documents upstream accepted
-    /// it as (<see cref="WriteBackFingerprint.Accepted"/>). A treatment deleted during its send, with no live
-    /// row under its legacy id left, is stamped on its own deleted row, so the copy upstream then holds can be removed.
+    /// it as (<see cref="WriteBackFingerprint.Accepted"/>). A record deleted during its send, with no live row under
+    /// its id left, is stamped on its deleted rows, so the copy upstream then holds can be removed: a treatment on its own
+    /// row only, an entry or activity on each its id names.
     /// A send of the record under the key of a document that had stayed for it (<see cref="IWriteBackSentRecords.GetHeldCopyKeyAsync"/>)
     /// is stamped on the deleted row of that key.
     /// </summary>
@@ -54,10 +55,11 @@ public interface IWriteBackSentKeys : IWriteBackSends
     /// <summary>
     /// The live rows a delete of the records <paramref name="ids"/> name takes, each with the key upstream has its record
     /// under: the row's legacy id, or its uuid when it has none. A delete takes the copies of the record with it.
+    /// Rows of two tables can share a uuid.
     /// </summary>
     /// <param name="ids">A legacy id, or a row's own uuid.</param>
     /// <param name="ct">Cancels the operation.</param>
-    Task<IReadOnlyDictionary<Guid, string>> GetRowsOfDeleteAsync(IReadOnlyCollection<string> ids, CancellationToken ct = default);
+    Task<IReadOnlyList<RowOfDelete>> GetRowsOfDeleteAsync(IReadOnlyCollection<string> ids, CancellationToken ct = default);
 
     /// <summary>
     /// The documents upstream holds of the deleted rows among <paramref name="rowIds"/>: one for each that keeps a send
@@ -73,6 +75,10 @@ public interface IWriteBackSentKeys : IWriteBackSends
     /// </summary>
     Task<bool> IsHeldBeforeAsync(string key, CancellationToken ct = default);
 }
+
+/// <param name="Id">The row's uuid.</param>
+/// <param name="Key">The key upstream has its record under.</param>
+public sealed record RowOfDelete(Guid Id, string Key);
 
 /// <summary><see cref="IWriteBackSends"/> over the rows of treatments, with what an edit and a delete of one ask of them.</summary>
 public interface IWriteBackSentRecords : IWriteBackSends

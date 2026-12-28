@@ -221,15 +221,16 @@ public class WriteBackSentStampPostgresTests(WriteBackSentStampPostgresTests.Dat
 
         var taken = await keys.GetRowsOfDeleteAsync(["named", uuid.Contains('-') ? uuid.ToUpperInvariant() : uuid, own.Id.ToString(), "never", "refused", "deleted"]);
 
-        taken.Should().BeEquivalentTo(new Dictionary<Guid, string>
-        {
-            [named.Id] = "named", [inUuid.Id] = uuid, [own.Id] = own.Id.ToString(), [never.Id] = "never", [refused.Id] = "refused",
-        });
+        taken.Should().BeEquivalentTo(
+        [
+            new RowOfDelete(named.Id, "named"), new RowOfDelete(inUuid.Id, uuid), new RowOfDelete(own.Id, own.Id.ToString()),
+            new RowOfDelete(never.Id, "never"), new RowOfDelete(refused.Id, "refused"),
+        ]);
         (await keys.GetRowsOfDeleteAsync([named.Id.ToString()])).Should().Equal(
-            new Dictionary<Guid, string> { [named.Id] = "named" }, "a V4 delete names the row, and upstream its legacy id");
-        (await keys.GetSentDocumentsOfDeletedAsync([.. taken.Keys])).Should().BeEmpty("the delete is not committed");
+            [new RowOfDelete(named.Id, "named")], "a V4 delete names the row, and upstream its legacy id");
+        (await keys.GetSentDocumentsOfDeletedAsync([.. taken.Select(row => row.Id)])).Should().BeEmpty("the delete is not committed");
         await DeleteAsync(named, inUuid, own, never, refused);
-        (await keys.GetSentDocumentsOfDeletedAsync([.. taken.Keys]))
+        (await keys.GetSentDocumentsOfDeletedAsync([.. taken.Select(row => row.Id)]))
             .Should().BeEquivalentTo([Own("named"), Own(uuid), Own(own.Id.ToString())]);
     }
 
@@ -286,6 +287,20 @@ public class WriteBackSentStampPostgresTests(WriteBackSentStampPostgresTests.Dat
         await db.SaveChangesAsync();
     }
 
+    [Fact]
+    public async Task A_heart_rate_and_a_step_count_uploaded_under_one_id_are_both_named()
+    {
+        var (rate, steps) = (Row("heart rate", "shared"), Row("steps", "shared"));
+        steps.Id = rate.Id;
+        rate.WriteBackSentFingerprint = Sent;
+        await StoreAsync(rate, steps);
+        var keys = (IWriteBackSentKeys)Keys("steps");
+
+        (await keys.GetRowsOfDeleteAsync(["shared"])).Should().Equal(new RowOfDelete(rate.Id, "shared"), new RowOfDelete(rate.Id, "shared"));
+        await DeleteAsync(rate, steps);
+        (await keys.GetSentDocumentsOfDeletedAsync([rate.Id])).Should().Equal(Own("shared"));
+    }
+
     /// <summary>A person's delete takes the copies other sources reported, which lists do not show.</summary>
     [Theory]
     [InlineData("sgv", "sensorglucose")]
@@ -298,7 +313,7 @@ public class WriteBackSentStampPostgresTests(WriteBackSentStampPostgresTests.Dat
         await LinkAsync(recordType, shown, hidden);
 
         (await ((IWriteBackSentKeys)Keys(table)).GetRowsOfDeleteAsync(["shown"])).Should().BeEquivalentTo(
-            new Dictionary<Guid, string> { [shown.Id] = "shown", [hidden.Id] = "hidden" });
+            [new RowOfDelete(shown.Id, "shown"), new RowOfDelete(hidden.Id, "hidden")]);
     }
 
     /// <summary>What a connector deleted leaves upstream, whatever another source says of the same time.</summary>

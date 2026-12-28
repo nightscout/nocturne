@@ -133,26 +133,47 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
         }
     }
 
-    /// <summary>The V4 delete names the activity by its row, and the send under way by its legacy id.</summary>
-    [Fact]
-    public async Task AFirstSendOfAnActivityThatAV4DeleteOvertakes_LeavesNothingInNightscout()
+    /// <summary>The V4 delete names the record by its row, and the send under way by its legacy id.</summary>
+    [Theory]
+    [MemberData(nameof(NativeDeletes))]
+    public async Task AFirstSendThatAV4DeleteOvertakes_LeavesNothingInNightscout(string name, string route)
     {
         if (IsOldest)
             return;
 
-        var kind = Kinds["activity"];
+        var kind = Kinds[name];
         var document = kind.Document(_at, 40);
         document["_id"] = "65a1b2c3d4e5f60718293a4b";
-        WhileFirstWriting(async () =>
-        {
-            await using var db = Fixture.CreateDbContext(Fixture.TenantId);
-            await DeleteAsync($"/api/v4/state-spans/{(await db.StateSpans.SingleAsync()).Id}");
-        });
+        WhileFirstWriting(() => DeleteNativelyAsync(route));
 
-        await SendAsync(AuthenticatedClient, HttpMethod.Post, "/api/v1/activity", new JsonArray(document));
+        await SendAsync(AuthenticatedClient, HttpMethod.Post, $"/api/v1/{kind.Collection}", new JsonArray(document));
 
         (await StoredAsync(kind)).Should().BeEmpty();
         (await UpstreamAsync(kind)).Should().BeEmpty();
+    }
+
+    /// <summary>Both are stored, each in its own table, under one uuid.</summary>
+    [Fact]
+    public async Task ADeleteOfAHeartRateAndAStepCountUnderOneId_LeavesNothingInNightscout()
+    {
+        if (IsOldest)
+            return;
+
+        foreach (var name in (string[])["heart rate", "steps"])
+        {
+            var document = Kinds[name].Document(_at, 40);
+            document["_id"] = "65a1b2c3d4e5f60718293a4b";
+            await SendAsync(AuthenticatedClient, HttpMethod.Post, "/api/v1/activity", new JsonArray(document));
+        }
+
+        await using (var db = Fixture.CreateDbContext(Fixture.TenantId))
+            (await db.HeartRates.SingleAsync()).Id.Should().Be((await db.StepCounts.SingleAsync()).Id);
+
+        await DeleteAsync("/api/v1/activity/65a1b2c3d4e5f60718293a4b");
+
+        (await StoredAsync(Kinds["heart rate"])).Should().BeEmpty();
+        (await StoredAsync(Kinds["steps"])).Should().BeEmpty();
+        (await UpstreamAsync(Kinds["heart rate"])).Should().BeEmpty();
     }
 
     /// <summary>Another writer can hold a document under an ObjectId, so the send has to prove that this one is Nocturne's.</summary>

@@ -42,7 +42,7 @@ public class NightscoutKeyedDeleteTests
         {
             keys.Setup(k => k.GetRowsOfDeleteAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
                 .Callback(() => _steps.Add("found"))
-                .ReturnsAsync(new Dictionary<Guid, string> { [Row] = "legacy" });
+                .ReturnsAsync([new RowOfDelete(Row, "legacy")]);
             keys.Setup(k => k.GetSentDocumentsOfDeletedAsync(It.Is<IReadOnlyCollection<Guid>>(rows => rows.Single() == Row), It.IsAny<CancellationToken>()))
                 .Callback(() => _steps.Add("asked"))
                 .ReturnsAsync(sent);

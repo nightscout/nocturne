@@ -29,7 +29,7 @@ internal static class WriteBackSendAcceptedQuery
     /// <see cref="IWriteBackSentKeys.GetRowsOfDeleteAsync"/> over one table, of which <paramref name="named"/> are the
     /// live rows the delete names. A person's delete takes the copies of those with it, also what a history clamp hides.
     /// </summary>
-    public static async Task<Dictionary<Guid, string>> RowsOfDeleteAsync<T>(
+    public static async Task<IEnumerable<RowOfDelete>> RowsOfDeleteAsync<T>(
         this NocturneDbContext db, IQueryable<T> live, Expression<Func<T, bool>> named, Expression<Func<T, KeyValuePair<Guid, string?>>> read,
         CancellationToken ct)
         where T : class, IWriteBackFingerprinted
@@ -42,7 +42,7 @@ internal static class WriteBackSendAcceptedQuery
             ids = [.. ids.Union((await DuplicateGroupPrimaries.GroupLinksAsync(db, recordType, ids, ct)).Select(l => l.RecordId))];
         var rows = await db.WriteWithHistoryClampLiftedAsync(
             token => live.AsNoTracking().Where(e => ids.Contains(e.Id)).Select(read).ToListAsync(token), ct);
-        return rows.ToDictionary(row => row.Key, row => row.Value ?? row.Key.ToString());
+        return rows.Select(row => new RowOfDelete(row.Key, row.Value ?? row.Key.ToString()));
     }
 
     /// <summary><see cref="IWriteBackSentKeys.GetSentDocumentsOfDeletedAsync"/> over one table.</summary>

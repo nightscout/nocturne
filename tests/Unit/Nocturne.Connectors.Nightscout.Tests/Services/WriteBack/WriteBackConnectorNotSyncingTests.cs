@@ -70,7 +70,7 @@ public class WriteBackConnectorNotSyncingTests
     {
         var keys = SentRecords.Of<IDecomposedEntryKeys>();
         keys.Setup(k => k.GetRowsOfDeleteAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((IReadOnlyCollection<string> ids, CancellationToken _) => ids.ToDictionary(_ => Guid.NewGuid()));
+            .ReturnsAsync((IReadOnlyCollection<string> ids, CancellationToken _) => [.. ids.Select(id => new RowOfDelete(Guid.NewGuid(), id))]);
         keys.Setup(k => k.GetSentDocumentsOfDeletedAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([new SentDocument(Reading.Id!, IsNocturnes: true)]);
         keys.Setup(k => k.GetRetypedAsync(It.IsAny<IReadOnlyList<Entry>>(), It.IsAny<CancellationToken>())).ReturnsAsync(new HashSet<string>());

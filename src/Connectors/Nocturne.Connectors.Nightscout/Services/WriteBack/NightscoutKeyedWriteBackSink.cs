@@ -35,8 +35,8 @@ public abstract class NightscoutKeyedWriteBackSink<T>(
                 // A sleep session is named by its uuid also when it has a legacy id.
                 var rows = await keys.GetRowsOfDeleteAsync(ids, ct);
                 return new ToDelete(
-                    [.. rows.Values, .. rows.Keys.Select(row => row.ToString())],
-                    async () => rows.Count == 0 ? [] : await keys.GetSentDocumentsOfDeletedAsync([.. rows.Keys], CancellationToken.None));
+                    [.. rows.Select(row => row.Key), .. rows.Select(row => row.Id.ToString())],
+                    async () => rows.Count == 0 ? [] : await keys.GetSentDocumentsOfDeletedAsync([.. rows.Select(row => row.Id)], CancellationToken.None));
             },
             ids, delete, deleted, ct, committed);
 

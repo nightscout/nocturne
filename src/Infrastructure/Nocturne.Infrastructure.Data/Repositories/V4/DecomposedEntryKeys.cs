@@ -127,15 +127,14 @@ public sealed class DecomposedEntryKeys(INocturneDbContextFactory contexts, Time
     }
 
     /// <inheritdoc />
-    public async Task<IReadOnlyDictionary<Guid, string>> GetRowsOfDeleteAsync(IReadOnlyCollection<string> ids, CancellationToken ct = default)
+    public async Task<IReadOnlyList<RowOfDelete>> GetRowsOfDeleteAsync(IReadOnlyCollection<string> ids, CancellationToken ct = default)
     {
         await using var db = await contexts.CreateAsync(ct);
         var forms = LegacyIdCase.LookupForms(ids);
         var rowIds = WriteBackSendAcceptedQuery.RowIds(ids);
-        return new Dictionary<Guid, string>(
-            [.. await FromAsync(db.SensorGlucose), .. await FromAsync(db.MeterGlucose), .. await FromAsync(db.Calibrations)]);
+        return [.. await FromAsync(db.SensorGlucose), .. await FromAsync(db.MeterGlucose), .. await FromAsync(db.Calibrations)];
 
-        Task<Dictionary<Guid, string>> FromAsync<T>(IQueryable<T> live) where T : V4TimeSeriesEntityBase, IWriteBackSent =>
+        Task<IEnumerable<RowOfDelete>> FromAsync<T>(IQueryable<T> live) where T : V4TimeSeriesEntityBase, IWriteBackSent =>
             db.RowsOfDeleteAsync(
                 live, e => (e.LegacyId != null && forms.Contains(e.LegacyId)) || rowIds.Contains(e.Id),
                 e => new KeyValuePair<Guid, string?>(e.Id, e.LegacyId), ct);

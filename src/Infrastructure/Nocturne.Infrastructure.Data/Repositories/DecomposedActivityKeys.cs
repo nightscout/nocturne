@@ -290,20 +290,20 @@ public sealed class DecomposedActivityKeys(
         StateSpanRepository.Activities(db.StateSpans.IncludingDeleted()).Where(s => s.LegacyId == null && ids.Contains(s.Id));
 
     /// <inheritdoc />
-    public async Task<IReadOnlyDictionary<Guid, string>> GetRowsOfDeleteAsync(IReadOnlyCollection<string> ids, CancellationToken ct = default)
+    public async Task<IReadOnlyList<RowOfDelete>> GetRowsOfDeleteAsync(IReadOnlyCollection<string> ids, CancellationToken ct = default)
     {
         await using var db = await contexts.CreateAsync(ct);
         var forms = LegacyIdCase.LookupForms(ids);
         var rowIds = WriteBackSendAcceptedQuery.RowIds(ids);
-        return new Dictionary<Guid, string>(
+        return
         [
             .. await db.RowsOfDeleteAsync(
                 Spans(db), s => (s.LegacyId != null && forms.Contains(s.LegacyId)) || rowIds.Contains(s.Id),
                 s => new KeyValuePair<Guid, string?>(s.Id, s.LegacyId), ct),
             .. await FromAsync(db.HeartRates), .. await FromAsync(db.StepCounts), .. await FromAsync(Sessions(db)),
-        ]);
+        ];
 
-        Task<Dictionary<Guid, string>> FromAsync<T>(IQueryable<T> live) where T : class, IOriginalIdentified, IWriteBackFingerprinted =>
+        Task<IEnumerable<RowOfDelete>> FromAsync<T>(IQueryable<T> live) where T : class, IOriginalIdentified, IWriteBackFingerprinted =>
             db.RowsOfDeleteAsync(
                 live, r => (r.OriginalId != null && forms.Contains(r.OriginalId)) || rowIds.Contains(r.Id),
                 r => new KeyValuePair<Guid, string?>(r.Id, r.OriginalId), ct);
