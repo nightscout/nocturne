@@ -1,6 +1,7 @@
 using FluentAssertions;
 using Nocturne.API.Models.Relay;
 using Nocturne.API.Services.Relay;
+using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 
 namespace Nocturne.API.Tests.Services.Relay;
@@ -13,7 +14,7 @@ namespace Nocturne.API.Tests.Services.Relay;
 [Trait("Category", "Unit")]
 public sealed class RelayPushedTokenTests : IAsyncLifetime
 {
-    private static readonly TimeSpan Wait = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan Wait = Eventually.DefaultPatience;
 
     private readonly RelayRig _rig = new();
     private string _instanceId = null!;

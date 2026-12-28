@@ -32,12 +32,19 @@ vi.mock("#lib/api/generated/statistics.generated.remote.js", () => ({
 vi.mock("#lib/api/chart-data.remote.js", () => ({ getChartData: () => remoteQuery(() => null) }));
 vi.mock("#lib/components/dashboard/glucose-chart/index.js", () => ({ GlucoseChartCard: () => {} }));
 vi.mock("#lib/components/reports/RetrospectiveTimeScrubber.svelte", () => ({ default: () => {} }));
-const dialog = vi.hoisted(() => ({ props: undefined as Record<string, unknown> | undefined }));
-vi.mock("#lib/components/treatments/TreatmentEditDialog.svelte", () => ({
-  default: (_anchor: unknown, props: Record<string, unknown>) => {
-    dialog.props = props;
-  },
+const dialog = vi.hoisted(() => ({
+  props: undefined as Record<string, unknown> | undefined,
+  zone: undefined as { readonly current: string | undefined } | undefined,
 }));
+vi.mock("#lib/components/treatments/TreatmentEditDialog.svelte", async () => {
+  const { getRecordZone } = await import("#lib/hooks/record-zone.svelte.js");
+  return {
+    default: (_anchor: unknown, props: Record<string, unknown>) => {
+      dialog.props = props;
+      dialog.zone = getRecordZone();
+    },
+  };
+});
 const updateEntry = vi.hoisted(() => vi.fn());
 vi.mock("../treatments/data.remote", () => ({
   updateEntry: remoteCommand((input: unknown) => updateEntry(input)),
@@ -87,7 +94,7 @@ it("shows the times of the treatments and of the loop's decision on the patient'
   await expect.element(row.getByRole("cell").first()).toMatchTextContent(/^\s*(0?0|12):30/);
   await expect.element(page.getByText(/decision at (0?0|12):45/)).toBeVisible();
   await row.getByRole("button", { name: "Edit treatment" }).click();
-  await expect.poll(() => dialog.props?.timeZone).toBe("Pacific/Kiritimati");
+  await expect.poll(() => dialog.zone?.current).toBe("Pacific/Kiritimati");
 });
 
 it("stores a change made in the dialog, and keeps the dialog open when that fails", async () => {

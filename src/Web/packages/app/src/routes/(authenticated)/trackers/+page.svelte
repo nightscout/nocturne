@@ -111,6 +111,22 @@
     });
   });
 
+  /**
+   * Reads again which alerts are off. An open editor takes only that, and keeps what the person
+   * typed.
+   */
+  async function rereadAlertStates() {
+    await definitionsQuery.refresh().catch(() => {});
+    const stored = definitions.find((d) => d.id === editingDefinition?.id);
+    if (!editDraft || !stored) return;
+    const read = draftFrom(stored);
+    const states = new Map(read.notifications.map((n) => [n.id, n.alertIsOff]));
+    editDraft.lowReservoirAlertIsOff = read.lowReservoirAlertIsOff;
+    editDraft.notifications = editDraft.notifications.map((n) =>
+      n.id === undefined ? n : { ...n, alertIsOff: states.get(n.id) }
+    );
+  }
+
   function openStartDialog(definition: TrackerDefinitionDto) {
     startDefinition = definition;
     isStartDialogOpen = true;
@@ -330,6 +346,13 @@
     }
   }
 </script>
+
+<!-- Channels opens an alert in a new tab, so an alert can be turned on or off there while this page waits. -->
+<svelte:document
+  onvisibilitychange={() => {
+    if (!document.hidden) void rereadAlertStates();
+  }}
+/>
 
 <svelte:head>
   <title>Trackers - Nocturne</title>

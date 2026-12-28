@@ -40,8 +40,7 @@ namespace Nocturne.API.Services.Identity;
 internal static class MembershipRemoval
 {
     /// <summary>
-    /// Stages and saves the removal on <paramref name="unit"/>, inside its commit, and returns the
-    /// grants it revoked or capped for <see cref="GrantRevocationService.EvictSessions"/> once the unit commits.
+    /// Stages and saves the removal on <paramref name="unit"/>, inside its commit.
     /// Nothing is staged when <see cref="TenantMembershipRepository.RemoveMemberUnlessLastOwnerAsync"/>
     /// refuses, which it does with <see cref="OwnerGuardedChange.FromTeam"/> for a member with no
     /// direct reason. <paramref name="members"/> is a repository over <paramref name="unit"/>. The
@@ -49,7 +48,7 @@ internal static class MembershipRemoval
     /// <see cref="TenantMembershipRepository.LockOwnerChangeAsync"/> takes, which the lock order puts before the
     /// membership's lock taken here.
     /// </summary>
-    public static async Task<(OwnerGuardedChange Outcome, IReadOnlyList<OAuthGrantRecord> Grants)> StageAsync(
+    public static async Task<OwnerGuardedChange> StageAsync(
         DbUnitOfWork unit,
         TenantMembershipRepository members,
         GrantRevocationService grantRevocation,
@@ -67,15 +66,15 @@ internal static class MembershipRemoval
         if (removal.Outcome != OwnerGuardedChange.Changed)
         {
             made.Unstage();
-            return (removal.Outcome, []);
+            return removal.Outcome;
         }
 
         var capAt = removal.MembershipKept
             ? removal.AccessEndLoweredTo
             : member.DirectReason?.AccessEndsAt is not null ? now : null;
-        var revoked = await StageLossAsync(unit, made, grantRevocation, tenantId, member.SubjectId, capAt, ct);
+        await StageLossAsync(unit, made, grantRevocation, tenantId, member.SubjectId, capAt, ct);
         await context.SaveChangesAsync(ct);
-        return (removal.Outcome, revoked);
+        return removal.Outcome;
     }
 
     /// <summary>
@@ -84,10 +83,7 @@ internal static class MembershipRemoval
     /// grant of theirs on it, and the rest of <paramref name="made"/>, capped at <paramref name="capAt"/>
     /// (<see cref="MadeByStop.FinishAsync"/>). The unit must be pinned to the tenant.
     /// </summary>
-    /// <returns>
-    /// The grants it revoked or capped, for <see cref="GrantRevocationService.EvictSessions"/> once the unit commits.
-    /// </returns>
-    public static async Task<IReadOnlyList<OAuthGrantRecord>> StageLossAsync(
+    public static async Task StageLossAsync(
         DbUnitOfWork unit,
         MadeByStop made,
         GrantRevocationService grantRevocation,
@@ -100,6 +96,6 @@ internal static class MembershipRemoval
         var chatLinks = await ChatLinks.OfMemberInTenant(context, tenantId, subjectId).ToListAsync(ct);
         var owned = await new OAuthGrantRepository(unit).GetActiveForSubjectAsync(subjectId, ct);
         context.ChatIdentityDirectory.RemoveRange(chatLinks);
-        return await made.FinishAsync(grantRevocation, owned, chatLinks, capAt, ct);
+        await made.FinishAsync(grantRevocation, owned, chatLinks, capAt, ct);
     }
 }

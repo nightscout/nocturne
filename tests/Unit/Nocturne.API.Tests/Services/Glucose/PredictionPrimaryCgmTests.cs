@@ -276,7 +276,7 @@ public class PredictionPrimaryCgmTests
             Canonical(primary, stored),
             Named(primary),
             Mock.Of<ITreatmentService>(t =>
-                t.GetTreatmentsByRangeAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>()) == Task.FromResult(meals)),
+                t.GetDosesByRangeAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>()) == Task.FromResult(meals)),
             PredictionServiceTests.Delivered(),
             PredictionServiceTests.Calculator(null),
             Mock.Of<IBasalRateResolver>(),

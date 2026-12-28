@@ -81,7 +81,7 @@ internal class EntryReadService : IEntryStore
         var descending = !query.ReverseResults;
         var sort = query.SortField;
         var (source, excludeDemo) = ResolveDemoFilter();
-        var parsed = FindQuery.Parse(query.Find).WithStoredDevice();
+        var parsed = FindQuery.Parse(query.Find).WithStoredDevice().WithIdentifierAsId();
         var find = query.IncludesDeletedWhenNamed ? parsed : parsed.OnlyValid();
 
         if (ModifiedSearch.CursorFor(find, sort, descending) is { } after)
@@ -217,7 +217,8 @@ internal class EntryReadService : IEntryStore
 
     /// <inheritdoc />
     public async Task<EditedEntry?> GetUploadAsync(string id, CancellationToken ct = default) =>
-        await GetNamedByIdAsync(id, ct) is { } named && ProjectStored(named) is { } entry
+        await GetNamedByIdAsync(id, ct) is { } named
+            && (named is SensorGlucose reading ? EntryProjection.FromSensorGlucose(reading) : ProjectStored(named)) is { } entry
             ? new EditedEntry(entry, named, Primary: null)
             : null;
 
@@ -414,7 +415,7 @@ internal class EntryReadService : IEntryStore
     /// <inheritdoc />
     public async Task<long> CountAsync(string? find = null, string? type = null, CancellationToken ct = default)
     {
-        var findQuery = FindQuery.Parse(find).WithStoredDevice();
+        var findQuery = FindQuery.Parse(find).WithStoredDevice().WithIdentifierAsId();
         if (ResolveTimeRange(new EntryQuery { Find = find }, findQuery) is not var (from, to))
             return 0;
         var effectiveType = !string.IsNullOrEmpty(type) ? type : findQuery.GetEqualityValue("type");
@@ -966,10 +967,10 @@ internal class EntryReadService : IEntryStore
 
     /// <summary>
     /// The half-open range <c>[mills, mills + 1 ms)</c>, whose ends a chunk of probes takes from its first
-    /// and last probe.
+    /// and last probe. An entry the write refuses for its time is probed too, as V3 looks for a duplicate first.
     /// </summary>
     private static (DateTime From, DateTime To) MillisecondOf(long mills) =>
-        (mills.ToUtcDateTime(), (mills + 1).ToUtcDateTime());
+        (RepresentableInstant.Clamp(mills).ToUtcDateTime(), RepresentableInstant.Clamp(RepresentableInstant.Clamp(mills) + 1).ToUtcDateTime());
 
     #endregion
 

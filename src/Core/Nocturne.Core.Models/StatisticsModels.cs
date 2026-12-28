@@ -1705,6 +1705,9 @@ public class SiteChangeImpactDataPoint
 
     /// <summary>90th percentile glucose value (mg/dL)</summary>
     public double Percentile90 { get; set; }
+
+    /// <summary>Which of the percentiles and the median are stand-ins and not measurements, so they read LOW or HIGH; null when none is.</summary>
+    public GlucosePercentileSides? OutsideSensorRange { get; set; }
 }
 
 public class SiteChangeImpactSummary
@@ -1712,8 +1715,17 @@ public class SiteChangeImpactSummary
     /// <summary>Average glucose before site change (mg/dL)</summary>
     public double AvgGlucoseBeforeChange { get; set; }
 
+    /// <summary>
+    /// The share of the readings before the change, not of the time, that were past the sensor's range, so the figures
+    /// before it are only an estimate; null when none was.
+    /// </summary>
+    public SensorRangeShare? BeforeOutsideSensorRange { get; set; }
+
     /// <summary>Average glucose after site change (mg/dL)</summary>
     public double AvgGlucoseAfterChange { get; set; }
+
+    /// <summary>As <see cref="BeforeOutsideSensorRange"/>, for the readings after the change.</summary>
+    public SensorRangeShare? AfterOutsideSensorRange { get; set; }
 
     /// <summary>Time in range before site change (%)</summary>
     public double TimeInRangeBeforeChange { get; set; }

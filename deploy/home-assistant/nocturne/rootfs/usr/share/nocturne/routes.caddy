@@ -7,6 +7,16 @@
 	}
 }
 
+(to_nocturne_api_Instance_Key_Instance_Service_Nocturne_Client_Ip_Nocturne_Client_Ip_Signature) {
+	reverse_proxy 127.0.0.1:5080 {
+		header_up X-Forwarded-For {http.request.client_ip}
+		header_up -X-Instance-Key
+		header_up -X-Instance-Service
+		header_up -X-Nocturne-Client-Ip
+		header_up -X-Nocturne-Client-Ip-Signature
+	}
+}
+
 (to_nocturne_web) {
 	reverse_proxy 127.0.0.1:5173 {
 		header_up X-Forwarded-For {http.request.client_ip}
@@ -38,6 +48,30 @@
 		}
 		handle /api/oauth/* {
 			import to_nocturne_api
+		}
+		@route_0 {
+			path /api/v1 /api/v1/*
+			not header Cookie *
+			not path_regexp traversal_route_0 (?i)(^|/)(\.|%2e){1,2}(/|$)
+		}
+		handle @route_0 {
+			import to_nocturne_api_Instance_Key_Instance_Service_Nocturne_Client_Ip_Nocturne_Client_Ip_Signature
+		}
+		@route_1 {
+			path /api/v2 /api/v2/*
+			not header Cookie *
+			not path_regexp traversal_route_1 (?i)(^|/)(\.|%2e){1,2}(/|$)
+		}
+		handle @route_1 {
+			import to_nocturne_api_Instance_Key_Instance_Service_Nocturne_Client_Ip_Nocturne_Client_Ip_Signature
+		}
+		@route_2 {
+			path /api/v3 /api/v3/*
+			not header Cookie *
+			not path_regexp traversal_route_2 (?i)(^|/)(\.|%2e){1,2}(/|$)
+		}
+		handle @route_2 {
+			import to_nocturne_api_Instance_Key_Instance_Service_Nocturne_Client_Ip_Nocturne_Client_Ip_Signature
 		}
 		handle /auth/bot {
 			import to_nocturne_web

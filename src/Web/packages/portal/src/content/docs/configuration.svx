@@ -96,7 +96,8 @@ roles yourself and point Nocturne at them with connection strings.
 |-------|-----------|-----------------|
 | **Telemetry** | `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_PROTOCOL` | Export metrics, traces, and logs to an OTLP collector. Off while the endpoint is empty. See [Observability](/docs/observability). |
 | **CDN** | `TRUSTED_PROXIES` | Space-separated CIDRs of a CDN in front of the deployment (for example Cloudflare's published ranges). Decides whose `CF-Connecting-IP` header the bundled Caddy believes when recording client addresses. Leave at the default `127.0.0.1/32` unless a CDN is present, and never set it empty. |
-| **Page counts** | `PAGE_COUNTS_ENABLED` | Count how often each page of the app is opened each day, added up across all sites, with nothing about who opened it. Off (`false`) by default. Update your privacy policy before you turn it on. See [Page counts](/docs/page-counts). |
+| **Page counts** | `PAGE_COUNTS_ENABLED` | Count how often each page of the app is opened each day, added up across all sites, with nothing about who opened it. Empty (the default) counts until an administrator opts out of usage tracking. `false` never counts. `true` counts on your server after an opt-out too. See [Page counts](/docs/page-counts). |
+| **Install type** | `NOCTURNE_INSTALL_TYPE` | How this server was installed, for the [usage report](/docs/usage-report). The install method sets it. |
 | **Embedding** | `ALLOWED_FRAME_ANCESTORS` | Space-separated origins allowed to show the signed-in app in an iframe, for example `https://ha.example.com:8123` for a Home Assistant dashboard. Empty (the default) forbids it. Share links and the glucose clock can be embedded anywhere regardless. |
 | **Discord** | `DISCORD_*` | The Discord bot. See [Discord](/docs/bots/discord). |
 | **Slack** | `SLACK_*` | The Slack bot. See [Slack](/docs/bots/slack). |
@@ -268,6 +269,9 @@ issue on GitHub. It works by default, with nothing to configure:
 | `GitHub__IssuesPat` | A token that can create issues, and write contents if screenshots are uploaded. Setting it stops the forwarding to `nocturne.run`. |
 | `GitHub__Owner`, `GitHub__Repo` | The repository reports go to. Both default to `nightscout` / `nocturne`, so set them whenever you set the token. |
 | `GitHub__AssetsBranch` | The branch screenshots are committed to (default `support-assets`). It must already exist. Set it empty to skip screenshot uploads. |
+| `GitHub__RelayUrl` | The address reports are forwarded to when no token is set. The default is `nocturne.run`. |
+| `GitHub__RelayReporter` | Set it to `true` to send the name, email, and site of the person with each forwarded report, and to say so on the form. The default is `false`. Use it only with your own `GitHub__RelayUrl`, and only if that server keeps these details private. |
+| `GitHub__SupportContactEmail` | An email address that the form shows when a report cannot be sent, in place of the pre-filled GitHub link. It works only when `GitHub__RelayReporter` is `true` and no token is set. The default is empty. |
 
 Everything you leave switched on under **Diagnostic info** in the form is
 published with the report, so check the preview before you send it.

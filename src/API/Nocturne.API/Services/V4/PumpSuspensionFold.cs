@@ -204,8 +204,7 @@ internal sealed class PumpSuspensionFold
                 ct),
         ];
 
-        // A person who sets a start, or an edit of the suspend's time, also leaves a span that starts later than its
-        // suspend. The fold moves one to where a resume ended the suspension around that suspend. One it moved to where
+        // A person who sets a start also leaves a span that starts later than its suspend. The fold moves one to where a resume ended the suspension around that suspend. One it moved to where
         // a resume dated ahead arrived has no such resume, and keeps its time.
         bool StartsAtAResume(StateSpan s) => resumes.Any(r => r.At == s.StartTimestamp);
         var ends = new PumpSuspensionEnds(pumpModes, resumes, records.Suspends);

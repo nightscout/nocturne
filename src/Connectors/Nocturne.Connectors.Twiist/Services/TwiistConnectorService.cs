@@ -54,19 +54,12 @@ public class TwiistConnectorService
     ///     Stores the refresh token the sign-in ended with beside the username it was issued for, or
     ///     clears a stored one when the sign-in ended with none.
     /// </summary>
-    protected override async Task<bool> CompleteSignInAsync(
-        TwiistConnectorConfiguration config, TokenSession session, CancellationToken cancellationToken)
+    protected override async Task StoreSignInAsync(
+        TwiistConnectorConfiguration config, CancellationToken cancellationToken)
     {
         var signedInWith = (await TokenProvider.GetCachedSessionAsync())?.Metadata?.GetValueOrDefault("RefreshToken");
-        var stored = AccountBoundRefreshToken.For(config.Username, config.RefreshToken, config.RefreshTokenUsername);
-        var unchanged = string.IsNullOrEmpty(signedInWith)
-            ? string.IsNullOrEmpty(config.RefreshToken)
-            : signedInWith == stored;
-        if (unchanged)
-            return true;
-
         var saved = await _configService.TryPersistSecretsAsync(
-            ConnectorRegistrationAttribute.NameFor(typeof(TwiistConnectorConfiguration)),
+            config,
             AccountBoundRefreshToken.Updates(
                 TwiistConnectorConfiguration.RefreshTokenSecretKey, signedInWith, config.Username),
             _logger,
@@ -75,8 +68,6 @@ public class TwiistConnectorService
             _logger.LogInformation("[{Source}] Cleared the stored Twiist refresh token", ConnectorSource);
         else if (saved)
             _logger.LogInformation("[{Source}] Stored the Twiist refresh token from this sign-in", ConnectorSource);
-
-        return true;
     }
 
     protected override async Task<SyncResult> SyncWithTokenAsync(
@@ -173,11 +164,20 @@ public class TwiistConnectorService
         TwiistStatus status, bool namesEveryDose, DateTime? accountSince, SyncResult result, HashSet<SyncDataType> activeTypes,
         TwiistConnectorConfiguration config, CancellationToken cancellationToken)
     {
-        var boluses = _insulinMapper.MapBoluses(status.InsulinHistory).ToList();
+        if (Unread.Take(
+                UnreadRecordKind.Insulin,
+                _insulinMapper.BolusRecords(status.InsulinHistory, Clock.GetUtcNow().UtcDateTime)) is > 0 and var unread)
+            _logger.LogWarning("[{Source}] Left out {Count} boluses with no amount or time", ConnectorSource, unread);
+
+        var ids = _insulinMapper.StoredIds(status.InsulinHistory);
+        var stored = ids.Count > 0 && Publisher is { IsAvailable: true } publisher
+            ? await publisher.Treatments.GetStoredBolusesAsync(ConnectorSource, ids, cancellationToken)
+            : null;
+        var boluses = _insulinMapper.MapBoluses(status.InsulinHistory, stored).ToList();
         var landed = await PublishRecordTypeAsync(result, activeTypes, boluses, config, cancellationToken);
         await DeleteBolusesOfNothingAsync(_insulinMapper.BolusesOfNothing(status.InsulinHistory), cancellationToken);
         if (namesEveryDose && (landed || boluses.Count == 0))
-            await DeleteRemovedBolusesAsync(_insulinMapper.AnswerOf(status.InsulinHistory), accountSince, cancellationToken);
+            await DeleteRemovedBolusesAsync(_insulinMapper.AnswerOf(status.InsulinHistory, boluses), accountSince, cancellationToken);
     }
 
     private async Task SyncCarbIntakeAsync(

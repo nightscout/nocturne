@@ -787,7 +787,7 @@ public class TrackerAlertRuleSyncServiceTests
     }
 
     [Fact]
-    public async Task Orphan_referenced_by_alert_state_rule_is_disabled_not_deleted()
+    public async Task Orphan_referenced_by_alert_state_rule_is_disabled_and_released_not_deleted()
     {
         var definition = await SeedDefinitionAsync(thresholds: [Threshold(24)]);
         await _sut.SyncDefinitionAsync(definition.Id);
@@ -811,6 +811,7 @@ public class TrackerAlertRuleSyncServiceTests
             var rule = await db.AlertRules.SingleAsync();
             rule.Id.Should().Be(ruleId);
             rule.IsEnabled.Should().BeFalse();
+            rule.ManagedBy.Should().BeNull();
         }
     }
 

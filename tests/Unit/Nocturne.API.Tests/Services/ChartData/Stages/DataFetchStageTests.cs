@@ -603,6 +603,7 @@ public class DataFetchStageTests
             _mockStateSpanRepo.Object,
             Nocturne.Tests.Shared.Mocks.MockBasalSegments.None().Object,
             Nocturne.API.Tests.TestDoubles.InsulinDeliveryReaders.Over(),
+            new CategoryReadContext(),
             new FakeTimeProvider(DateTimeOffset.FromUnixTimeMilliseconds(EndTime)),
             NullLogger<Nocturne.API.Services.Analytics.ChartDataService>.Instance);
 
@@ -665,7 +666,7 @@ public class DataFetchStageTests
         basalSeries
             .Setup(b => b.BuildAsync(
                 It.IsAny<List<TempBasal>>(), It.IsAny<long>(), It.IsAny<long>(),
-                It.IsAny<IReadOnlyList<ScaleFactorInterval>>(), It.IsAny<CancellationToken>()))
+                It.IsAny<IReadOnlyList<ScaleFactorInterval>>(), It.IsAny<long?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
         return new IobCobComputeStage(
             new IobCalculator(

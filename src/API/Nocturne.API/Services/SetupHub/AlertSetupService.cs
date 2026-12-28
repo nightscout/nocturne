@@ -73,6 +73,10 @@ public class AlertSetupService(
         var units = await UnitsAsync(callerId, ct);
         var starters = await rules.GetStarterRulesAsync(ct);
 
+        var primary = starters.OrderBy(s => s.Key)
+            .Select(s => PrimaryChannels(s.Value, callerId).ToList())
+            .FirstOrDefault(channels => channels.Count > 0) ?? [];
+
         var startingPoints = StartingPoints(starters.Count == 0 ? await MigratedAlarmSettingsAsync(db, ct) : null);
         var starterRules = Enum.GetValues<StarterAlertKind>().Select(kind =>
         {
@@ -83,15 +87,15 @@ public class AlertSetupService(
             return new StarterAlertRule(
                 kind, rule?.Rule.Id, rule?.IsEnabled ?? (starters.Count == 0 && start.IsEnabled),
                 threshold && mgdl is { } shown ? Display(shown, units) : null,
-                SetInRuleEditor: threshold && mgdl is null);
+                SetInRuleEditor: threshold && mgdl is null,
+                HasOwnChannels: rule is { Channels.Count: > 0 } && !SameChannels(PrimaryChannels(rule, callerId), primary),
+                OnlyToMembers: rule is { Channels.Count: > 0 } && !PrimaryChannels(rule, callerId).Any(),
+                HasNoChannel: rule is { Channels.Count: 0 });
         }).ToList();
         var thresholdsFrom = startingPoints.Values.Any(p => p.FromNightscout)
             ? AlertThresholdSource.Nightscout
             : AlertThresholdSource.Defaults;
 
-        var primary = starters.Values.FirstOrDefault() is { } first
-            ? PrimaryChannels(first, callerId).ToList()
-            : [];
         var toThisDevice = starters.Count == 0
             ? routing != AlertRouting.ToYouAsCaregiver
             : primary is [{ ChannelType: ChannelType.InApp } only] && only.Destination == callerId.ToString();
@@ -118,7 +122,7 @@ public class AlertSetupService(
     }
 
     /// <summary>
-    /// The channels shown for every starter rule, each with its state (<see cref="AlertChannelStates"/>).
+    /// The channels the item shows, each with its state (<see cref="AlertChannelStates"/>).
     /// </summary>
     /// <remarks>
     /// Each rule holds its own copy of a channel, and only a copy whose destination was typed in can
@@ -203,7 +207,8 @@ public class AlertSetupService(
 
     /// <summary>
     /// Creates the starter rules, or updates the ones already made, with the thresholds, switches
-    /// and destination given. A threshold is read in the caller's units and stored in mg/dL; one
+    /// and destination given. With <see cref="SaveAlertSetupRequest.KeepChannels"/> a rule already made
+    /// keeps its channels. A threshold is read in the caller's units and stored in mg/dL; one
     /// that reads the same as the stored value keeps the stored value, so a round trip through
     /// mmol/L never moves it. A changed threshold changes only the stored <c>value</c>, so a clear
     /// margin stays. A rule the rule editor made into more than a numeric threshold keeps its
@@ -261,15 +266,17 @@ public class AlertSetupService(
         if (request.Rules.GroupBy(r => r.Kind).Any(g => g.Count() > 1))
             throw new InputRefusedException("Each starter rule may be given once.");
 
-        var channelRequests = ChannelsFor(callerId, request.Channels);
-        if (await _channels.ResolveAndValidateAsync(
-            channelRequests, AlertRuleChannelWriter.NoStoredRecipients, db, members, callerId, time.GetUtcNow().UtcDateTime, ct) is { } badChannel)
-            throw new InputRefusedException(badChannel);
-
         var units = await UnitsAsync(callerId, ct);
         var writer = new AlertRuleRepository(unit, time);
         await writer.LockRelationsAsync(ct);
         var starters = await writer.GetStarterRulesAsync(ct);
+
+        var writesChannels = !request.KeepChannels || Enum.GetValues<StarterAlertKind>().Any(kind => !starters.ContainsKey(kind));
+        var channelRequests = writesChannels ? ChannelsFor(callerId, request.Channels) : [];
+        if (await _channels.ResolveAndValidateAsync(
+            channelRequests, AlertRuleChannelWriter.NoStoredRecipients, db, members, callerId, time.GetUtcNow().UtcDateTime, ct) is { } badChannel)
+            throw new InputRefusedException(badChannel);
+
         var channelWrites = await _channels.ToWritesAsync(channelRequests, callerId, callerAccessEndsAt, db, ct);
         var stopped = await StoppedChannelsAsync(starters.Values, db.TenantId, ct);
         var rearmed = new List<Guid>();
@@ -320,8 +327,12 @@ public class AlertSetupService(
             }
 
             var scope = scopeClassifier.Classify(rule.Rule.ConditionType, conditionParams);
-            if (enabled)
-                RefuseRelayOnly(rule.Rule.Severity, scopeClassifier.AlertsOnLow(scope, rule.Rule.ConditionType, conditionParams), channelWrites
+            var alertsOnLow = scopeClassifier.AlertsOnLow(scope, rule.Rule.ConditionType, conditionParams);
+            // A rule already on that keeps its channels sends as it did before the save.
+            if (enabled && request.KeepChannels && !rule.IsEnabled)
+                RefuseRelayOnly(rule.Rule.Severity, alertsOnLow, rule.Channels.Select(c => (c.ChannelType, c.FromLevel)));
+            else if (enabled && !request.KeepChannels)
+                RefuseRelayOnly(rule.Rule.Severity, alertsOnLow, channelWrites
                     .Select(c => (c.ChannelType, c.FromLevel))
                     .Concat(rule.Channels.Where(c => IsMemberChannel(c, callerId)).Select(c => (c.ChannelType, c.FromLevel))));
 
@@ -352,7 +363,8 @@ public class AlertSetupService(
                 IsEnabled = enabled,
                 AllowThroughDnd = throughDnd ? true : null,
             }, ct);
-            await writer.ReplaceChannelsAsync(ruleId, StoppedAsStored(channelWrites, rule, stopped), kept: c => IsMemberChannel(c, callerId), ct);
+            if (!request.KeepChannels)
+                await writer.ReplaceChannelsAsync(ruleId, StoppedAsStored(channelWrites, rule, stopped), kept: c => IsMemberChannel(c, callerId), ct);
         }
 
         if (rearmed.Count > 0)
@@ -472,11 +484,9 @@ public class AlertSetupService(
             throw new ConflictRefusedException("Nocturne did not send this test to every channel you chose. Send another.");
         var reached = sent.Where(d => arrived?.Contains(d.Id) ?? true).ToList();
         var destinations = reached.Select(d => ChannelDestinations.Key(d.ChannelType, d.Destination)).ToHashSet();
-        if (!(await rules.GetStarterRulesAsync(ct)).Values
-            .Where(r => r.IsEnabled)
-            .SelectMany(r => r.Channels)
-            .Any(c => destinations.Contains(ChannelDestinations.Key(c.ChannelType, c.Destination))))
-            throw new ConflictRefusedException("This test did not reach a place where alerts now go. Send another.");
+        var enabled = (await rules.GetStarterRulesAsync(ct)).Values.Where(r => r.IsEnabled).ToList();
+        if (!enabled.SelectMany(r => r.Channels).Any(c => destinations.Contains(ChannelDestinations.Key(c.ChannelType, c.Destination))))
+            throw new ConflictRefusedException(await NotReachedDetailAsync([.. enabled.SelectMany(r => PrimaryChannels(r, callerId))], db.TenantId, ct));
 
         var whileClosed = reached.Exists(d => AlertDeliveryCheck.DeliversWhileClosed(d.ChannelType));
         if (!whileClosed && routing == AlertRouting.ToYouAsCaregiver)
@@ -490,6 +500,48 @@ public class AlertSetupService(
                 delivery.ReceiptConfirmed = arrived.Contains(delivery.Id);
         await db.SaveChangesAsync(ct);
         return await GetAsync(callerId, ct);
+    }
+
+    /// <summary>
+    /// Why a test that reached none of <paramref name="channels"/> confirms nothing. It names each one that
+    /// does not send, since another test does not reach it either. The address stays out: a webhook's can
+    /// hold a secret, and a refusal can be logged.
+    /// </summary>
+    private async Task<string> NotReachedDetailAsync(
+        IReadOnlyList<AlertRuleChannelSnapshot> channels, Guid tenantId, CancellationToken ct)
+    {
+        const string notReached = "This test did not reach a place where alerts now go.";
+        var states = await AlertChannelStates.LoadAsync(
+            channels, tenantId, time.GetUtcNow().UtcDateTime, members, contexts, relay, ct);
+        var notSending = channels
+            .Where(c => !states.Of(c).IsActive)
+            .Select(c => (Name: ChannelName(c), states.Of(c).State))
+            .Distinct()
+            .Select(c => c.State switch
+            {
+                AlertChannelState.Stopped => $"{c.Name} has stopped: keep it or remove it.",
+                AlertChannelState.NoRecipient => $"{c.Name} has no recipient: replace it or remove it.",
+                AlertChannelState.RelayUnavailable => $"Nocturne Relay does not send to {c.Name} now: wait until it does, or remove the channel.",
+                _ => $"{c.Name} does not send: replace it or remove it.",
+            })
+            .ToList();
+        return notSending.Count == 0
+            ? $"{notReached} Send another."
+            : $"{notReached} {string.Join(" ", notSending)} Then send another.";
+    }
+
+    private static string ChannelName(AlertRuleChannelSnapshot channel)
+    {
+        var kind = ChannelDestinations.PlatformOf(channel.ChannelType) is { } platform
+            ? AlertRuleChannelWriter.PlatformDisplayName(platform)
+            : channel.ChannelType switch
+            {
+                ChannelType.InApp => "In-app",
+                ChannelType.ResendEmail => "Email",
+                ChannelType.Webhook => "Webhook",
+                _ => EnumWireNames<ChannelType>.Of(channel.ChannelType),
+            };
+        return string.IsNullOrWhiteSpace(channel.DestinationLabel) ? kind : $"{kind} ({channel.DestinationLabel})";
     }
 
     /// <summary>Adds a member to, or takes them off, the urgent low rule, on their own account.</summary>
@@ -653,6 +705,14 @@ public class AlertSetupService(
         rule.Channels
             .Where(c => !IsMemberChannel(c, callerId))
             .OrderBy(c => c.SortOrder);
+
+    private static bool SameChannels(
+        IEnumerable<AlertRuleChannelSnapshot> channels, IEnumerable<AlertRuleChannelSnapshot> others)
+    {
+        static HashSet<((ChannelType, string), int, bool)> Of(IEnumerable<AlertRuleChannelSnapshot> channels) =>
+            [.. channels.Select(c => (ChannelDestinations.Key(c.ChannelType, c.Destination), c.FromLevel, c.SendsFollowUps))];
+        return Of(channels).SetEquals(Of(others));
+    }
 
     private static bool IsMemberChannel(AlertRuleChannelSnapshot channel, Guid callerId) =>
         channel.ChannelType == ChannelType.InApp

@@ -26,7 +26,7 @@ public sealed record PublicAccessInfo(
 /// to populate the auth context when a tenant is resolved but no credentials are present.
 /// </summary>
 /// <remarks>
-/// Cache entries have a fixed TTL of 2 minutes. Call <see cref="Evict"/> when tenant roles
+/// Cache entries have a fixed TTL of 2 minutes. Call <see cref="Evict(Guid)"/> when tenant roles
 /// or the Public subject's membership changes to ensure stale permissions are not served.
 /// </remarks>
 public sealed class PublicAccessCacheService
@@ -71,7 +71,11 @@ public sealed class PublicAccessCacheService
     /// Call this when the Public subject's roles or direct permissions change.
     /// </summary>
     /// <param name="tenantId">The tenant whose cached Public permissions should be invalidated.</param>
-    public void Evict(Guid tenantId) => _cache.Evict(CacheKey(tenantId));
+    public void Evict(Guid tenantId) => Evict(_cache, tenantId);
+
+    /// <inheritdoc cref="Evict(Guid)"/>
+    /// <remarks>For a writer that holds the shared cache but not this service.</remarks>
+    public static void Evict(IMemoryCache cache, Guid tenantId) => cache.Evict(CacheKey(tenantId));
 
     private static string CacheKey(Guid tenantId) => $"public-permissions:{tenantId}";
 

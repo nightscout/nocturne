@@ -23,11 +23,8 @@
   import { oppositeCondition } from "#lib/components/alerts/oppositeCondition.js";
   import ReplayPanel from "#lib/components/alerts/ReplayPanel.svelte";
   import {
-    buildBody,
     buildCreateBody,
-    ensureCompositeRoot,
     freshnessIssue,
-    nodeFromApi,
     parseRule,
     stripEditorFields,
     toReplayRule,
@@ -286,13 +283,6 @@
     );
   }
 
-  /** The alert's tree as the replay's rule list reads it: with an id on each condition. */
-  function replayTree(): ConditionNode | undefined {
-    const body = buildBody(rule());
-    const node = nodeFromApi(body.conditionType, body.conditionParams);
-    return node ? ensureCompositeRoot(node) : undefined;
-  }
-
   function openReplay(day: Date): void {
     replayDay = toDayString(day);
     replayOpen = true;
@@ -470,7 +460,7 @@
         initialCustomDate={replayDay}
         rule={replayRule}
         editingRuleId={draftId}
-        editingTree={replayTree()}
+        editingTree={condition ?? undefined}
         availableRules={rulesQuery.current ?? []}
       />
     </div>

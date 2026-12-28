@@ -85,7 +85,7 @@ public sealed class HistoryReadWindow : IDisposable
     /// </summary>
     /// <param name="reader">The repository.</param>
     /// <param name="what">The rows: every filter of the read but its time, order and page.</param>
-    /// <param name="page">The time, order and page asked for. Its order is by time, then id.</param>
+    /// <param name="page">The time, order and page asked for. Its order is by time, then what tells the rows of one time apart.</param>
     /// <param name="at">The time of a row.</param>
     /// <param name="read">Reads a page of the rows in the order asked for.</param>
     internal static async Task<List<TRow>?> PageAsync<TRow>(

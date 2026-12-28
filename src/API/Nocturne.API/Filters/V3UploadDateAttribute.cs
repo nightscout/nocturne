@@ -20,8 +20,6 @@ namespace Nocturne.API.Filters;
 [AttributeUsage(AttributeTargets.Method)]
 public sealed class V3UploadDateAttribute : Attribute, IAsyncResourceFilter
 {
-    private static readonly long LastStoredMills = DateTimeOffset.MaxValue.ToUnixTimeMilliseconds();
-
     public async Task OnResourceExecutionAsync(ResourceExecutingContext context, ResourceExecutionDelegate next)
     {
         var request = context.HttpContext.Request;
@@ -119,5 +117,5 @@ public sealed class V3UploadDateAttribute : Attribute, IAsyncResourceFilter
     }
 
     private static (long Mills, int Offset)? Storable(JsonElement value) =>
-        V3UploadTime.Read(value) is { } time && time.Mills <= LastStoredMills ? time : null;
+        V3UploadTime.Read(value) is { } time && RepresentableInstant.Holds(time.Mills) ? time : null;
 }

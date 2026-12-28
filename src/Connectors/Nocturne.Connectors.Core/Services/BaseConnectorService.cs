@@ -213,7 +213,19 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
         var heldBefore = _publisher?.HeldByAnotherSource ?? 0;
         try
         {
-            var result = HeaderSettingsRefusal(config) ?? await EndedByRefusalAsync(body);
+            var keeper = UnreadKeeper;
+            Unread = new UnreadRecordLog(await StandingUnreadAsync(keeper, cancellationToken));
+            SyncResult result;
+            try
+            {
+                result = HeaderSettingsRefusal(config) ?? await EndedByRefusalAsync(body);
+            }
+            finally
+            {
+                await KeepUnreadAsync(keeper);
+            }
+
+            CountUnread(result);
             result.ItemsSkipped = (_publisher?.SkippedDeleted ?? 0) - skippedBefore;
             result.ItemsRefused = (_publisher?.Refused ?? 0) - refusedBefore;
             result.ItemsHeldByAnotherSource = (_publisher?.HeldByAnotherSource ?? 0) - heldBefore;
@@ -874,6 +886,27 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
             publish is null ? RedateFor(route, records, cancellationToken) : null);
         RecordPublishOutcome(result, type, records.Count, success, context);
         return success;
+    }
+
+    /// <summary>
+    ///     Gives the stored temp basals the rate and the length <paramref name="spans"/> have for them
+    ///     (<see cref="ITreatmentPublisher.CorrectTempBasalsAsync"/>), before a publish, which skips them.
+    /// </summary>
+    /// <returns>Whether the store took them.</returns>
+    protected async Task<bool> CorrectTempBasalsAsync(
+        IConnectorPublisher publisher, IEnumerable<TempBasal> spans, WriteOrigin origin, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await publisher.Treatments.CorrectTempBasalsAsync(spans, ConnectorSource, origin, cancellationToken);
+            return true;
+        }
+        catch (Exception ex) when (ConnectorFaults.IsStoreFailure(ex, cancellationToken))
+        {
+            _logger.LogError(
+                ex, "[{ConnectorSource}] Could not give stored temp basals what the source now sends", ConnectorSource);
+            return false;
+        }
     }
 
     /// <summary>
@@ -1683,7 +1716,8 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
     /// </summary>
     /// <param name="operation">One attempt. Its result is returned as it is; a failure is an exception it throws.</param>
     /// <param name="reAuthenticateOnUnauthorized">
-    ///     Called at most once, on a 401 or a refusal <see cref="RefusesSession"/> recognises. <c>true</c>
+    ///     Called at most once, on a 401 or a refusal <see cref="RefusesSession"/> recognises, and not when the
+    ///     run signs in no more (<see cref="TokenSession"/>). <c>true</c>
     ///     asks at once with the new session, also when no attempt is left.
     /// </param>
     /// <param name="maxRetries">Total attempts, not retries on top of a first try; clamped to a floor of one.</param>
@@ -1706,10 +1740,12 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
         Exception? lastException = null;
         FetchFailure? lastFailure = null;
         var signedInAgain = false;
+        var session = reAuthenticateOnUnauthorized is null ? null : RunSession;
 
         return await ConnectorRetryLoop.RunAsync<T>(
             async (attempt, attempts) =>
             {
+                var renewals = session?.Renewals ?? 0;
                 try
                 {
                     _logger.LogDebug(
@@ -1722,6 +1758,7 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
 
                     var result = await operation();
 
+                    session?.Served(renewals);
                     TrackSuccessfulRequest();
                     if (result is null)
                         NoteRequestFailure(null);
@@ -1734,7 +1771,13 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
                 }
                 catch (HttpRequestException ex) when (ex.StatusCode == HttpStatusCode.Unauthorized || RefusesSession(ex))
                 {
-                    if (signedInAgain)
+                    if (!signedInAgain && session?.Overtaken(renewals) == true)
+                    {
+                        signedInAgain = true;
+                        return RetryStep<T>.RetryImmediately;
+                    }
+
+                    if (session?.RefusedForGood(renewals, signedInAgain) == true || signedInAgain)
                     {
                         _logger.LogWarning(
                             "[{ConnectorSource}] {Operation} was refused again on a new session: {StatusCode}",
@@ -1859,6 +1902,9 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
             cancellationToken
         );
     }
+
+    /// <summary>The session the run's requests are sent with, for a connector that signs in for one.</summary>
+    private protected virtual TokenSession? RunSession => null;
 
     /// <summary>
     ///     Whether <paramref name="ex"/> is the source refusing the session that sent the request,

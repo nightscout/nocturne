@@ -47,6 +47,7 @@ public class GlucosePublisherTests
         _publisher = new GlucosePublisher(
             _mockEntryService.Object,
             Mock.Of<IDecomposedEntryKeys>(),
+            new WithdrawnReadings(Mock.Of<IDecomposedEntryKeys>(), NullLogger<WithdrawnReadings>.Instance),
             _mockSensorGlucoseRepository.Object,
             _mockMeterGlucoseRepository.Object,
             _mockCalibrationRepository.Object,
@@ -236,7 +237,9 @@ public class GlucosePublisherTests
         var current = new SensorGlucose { Mgdl = 120, Timestamp = DateTime.UtcNow, DataSource = DataSources.DexcomConnector };
         var backfilled = new SensorGlucose
         {
-            Mgdl = 400, Timestamp = new DateTime(2161, 2, 18, 20, 30, 31, DateTimeKind.Utc), DataSource = DataSources.DexcomConnector,
+            Mgdl = 400,
+            Timestamp = new DateTime(2161, 2, 18, 20, 30, 31, DateTimeKind.Utc),
+            DataSource = DataSources.DexcomConnector,
         };
         IEnumerable<SensorGlucose>? written = null;
         _mockSensorGlucoseRepository

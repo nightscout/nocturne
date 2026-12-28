@@ -14,6 +14,7 @@
   import { plural } from "#lib/utils/plural.js";
   import { syncReasonText } from "#lib/connectors/connector-sync-reason.svelte.js";
   import SyncedTotal from "./SyncedTotal.svelte";
+  import TypesNotPermittedNote from "./TypesNotPermittedNote.svelte";
 
   interface Props {
     open: boolean;
@@ -187,11 +188,16 @@
                         items={result.itemsSynced}
                         class="text-xs text-muted-foreground"
                       />
+                      <TypesNotPermittedNote
+                        types={result.typesNotPermitted}
+                        class="text-xs text-muted-foreground"
+                      />
                       <SkippedRecordsNote
                         deleted={result.itemsSkipped}
                         refused={result.itemsRefused}
                         unreadable={result.itemsUnreadable}
                         dosesUnreadable={result.dosesUnreadable}
+                        carbsLeftOut={result.carbsLeftOut}
                         foodsNotToldApart={result.foodsNotToldApart}
                         carbsInExchanges={result.carbsInExchanges}
                         unreadableBasalPrograms={result.unreadableBasalPrograms}

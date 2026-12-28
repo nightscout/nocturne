@@ -3,6 +3,7 @@ import { page } from "vitest/browser";
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { error } from "@sveltejs/kit";
 import { page as pageState } from "$app/state";
+import { SensorRangeSide } from "#lib/api/index.js";
 import { remoteCommand, remoteQuery, updatedBy } from "#lib/test-stubs/remote-resource.js";
 
 const { toastError } = vi.hoisted(() => ({ toastError: vi.fn() }));
@@ -214,4 +215,26 @@ describe("compression-lows page", () => {
       )
       .toBeVisible();
   });
+
+  it.each([
+    [SensorRangeSide.Below, "LOW", "≈3"],
+    [undefined, "52", "3"],
+  ])(
+    "reads a lowest value with the side %s as %s, with a drop rate of %s",
+    async (lowestOutsideSensorRange, lowest, dropRate) => {
+      const low = { ...suggestion, lowestOutsideSensorRange };
+      suggestions = [low];
+      suggestionsQuery.set([low]);
+
+      const { container } = await render(CompressionLowsPage, {});
+
+      await expect.element(detailLoaded()).toBeVisible();
+      await expect.element(page.getByRole("definition").getByText(lowest)).toBeVisible();
+      await expect
+        .element(page.getByRole("definition").getByText(dropRate, { exact: true }))
+        .toBeVisible();
+      const printed = [...container.querySelectorAll("td")].map((c) => c.textContent?.trim());
+      expect(printed).toEqual(expect.arrayContaining([lowest, dropRate]));
+    }
+  );
 });

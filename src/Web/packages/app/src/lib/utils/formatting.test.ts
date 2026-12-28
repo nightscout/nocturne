@@ -75,7 +75,6 @@ const {
   formatWeekdayDate,
   formatDateTime,
   formatDateDetailed,
-  formatDateForInput,
   formatDateTimeCompact,
   relativeAge,
   relativeTime,
@@ -549,17 +548,6 @@ describe("Date formatting", () => {
     it("formats a valid date with full details", () => {
       const result = formatDateDetailed("2025-06-15T10:30:00Z");
       expect(result).not.toBe("Unknown");
-    });
-  });
-
-  describe("formatDateForInput", () => {
-    it("returns empty string for undefined", () => {
-      expect(formatDateForInput(undefined)).toBe("");
-    });
-
-    it("formats for datetime-local input", () => {
-      const result = formatDateForInput("2025-06-15T10:30:00Z");
-      expect(result).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/);
     });
   });
 
