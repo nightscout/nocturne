@@ -158,7 +158,7 @@ internal sealed class CopiedRecords(
                 kind, source, keys, await auditHorizon.CompleteSinceAsync(cancellationToken), cancellationToken);
 
         if (kind == CopiedRowKind.Food)
-            served?.Note(deleted.Select(row => named[row.Key]?.Id ?? row.Key));
+            served?.Note(deleted.Select(row => named.GetValueOrDefault(row.Key)?.Id ?? row.Key));
         foreach (var row in deleted)
             if (named.TryGetValue(row.Key, out var food))
                 await foodEvents.OnDeletedAsync(food, CancellationToken.None);

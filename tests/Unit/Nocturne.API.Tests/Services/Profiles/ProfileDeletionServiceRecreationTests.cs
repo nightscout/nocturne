@@ -312,14 +312,14 @@ public class ProfileDeletionServiceRecreationTests : IDisposable
         string documentId = UpstreamDocumentId,
         string[]? stores = null,
         string defaultProfile = "Weekend") => new()
-        {
-            Id = documentId,
-            DefaultProfile = defaultProfile,
-            Units = "mg/dL",
-            EnteredBy = "Loop",
-            StartDate = "2026-01-01T00:00:00.000Z",
-            CreatedAt = "2026-01-01T00:00:00.000Z",
-            Store = (stores ?? ["Default", "Weekend"]).ToDictionary(
+    {
+        Id = documentId,
+        DefaultProfile = defaultProfile,
+        Units = "mg/dL",
+        EnteredBy = "Loop",
+        StartDate = "2026-01-01T00:00:00.000Z",
+        CreatedAt = "2026-01-01T00:00:00.000Z",
+        Store = (stores ?? ["Default", "Weekend"]).ToDictionary(
             name => name,
             _ => new ProfileData
             {
@@ -334,7 +334,7 @@ public class ProfileDeletionServiceRecreationTests : IDisposable
                 TargetLow = [new TimeValue { Time = "00:00", Value = 100, TimeAsSeconds = 0 }],
                 TargetHigh = [new TimeValue { Time = "00:00", Value = 120, TimeAsSeconds = 0 }],
             }),
-        };
+    };
 
     private static TestAuditActor User() => new() { SubjectName = "tester" };
 }
