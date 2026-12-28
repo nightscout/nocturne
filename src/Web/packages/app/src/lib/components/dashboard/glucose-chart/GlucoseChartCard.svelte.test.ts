@@ -12,7 +12,7 @@ vi.mock("#lib/api/predictions.remote.js", () => ({
   getPredictionStatus: vi.fn(() => remoteQuery(() => ({ available: false }))),
 }));
 
-import { Direction, MealPeriod } from "#lib/api/index.js";
+import { BasalDeliveryOrigin, Direction, MealPeriod } from "#lib/api/index.js";
 import { colorTheme, glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
 import Harness from "./DeferredPlotHarness.test.svelte";
 
@@ -48,6 +48,45 @@ describe("GlucoseChartCard inspection dialogs", () => {
     await expect.element(dialog).toBeVisible();
     await expect.element(dialog.getByText("120")).toBeVisible();
     await expect.element(dialog.getByText("rising", { exact: true })).toBeVisible();
+  });
+
+  describe("a click on the marker of a long-acting injection", () => {
+    const mills = Date.now() - 60 * 60 * 1000;
+    const meal = { mills, correlationId: "meal" };
+
+    async function clickMarker(
+      bolusMarkers: { time: number; insulin: number; treatmentId: string }[]
+    ) {
+      await render(Harness, {
+        props: {
+          initiallyDeferred: false,
+          basalInjectionMarkers: [{ id: "i1", time: mills, units: 18 }],
+          bolusMarkers,
+          onready: () => {},
+          onstore: (store) => {
+            store.boluses = [{ id: "b1", insulin: 4, ...meal }];
+            store.basalInjections = [{ id: "i1", units: 18, ...meal }];
+          },
+        },
+      });
+      await page.getByText("18.0U", { exact: true }).click();
+    }
+
+    it("opens it with the rest of its meal", async () => {
+      await clickMarker([]);
+
+      const dialog = page.getByRole("dialog");
+      await expect.element(dialog.getByLabelText("Units (U)")).toHaveValue(18);
+      await expect.element(dialog.getByLabelText("Insulin (U)")).toHaveValue(4);
+    });
+
+    it("lists it beside the bolus recorded at its time", async () => {
+      await clickMarker([{ time: mills, insulin: 4, treatmentId: "b1" }]);
+
+      const dialog = page.getByRole("dialog");
+      await expect.element(dialog.getByRole("button", { name: /Long-acting/ })).toBeVisible();
+      await expect.element(dialog.getByRole("button", { name: /Insulin/ })).toBeVisible();
+    });
   });
 
   it("drops its chrome below @2xl without redrawing the plot", async () => {
@@ -417,6 +456,134 @@ describe("GlucoseChartCard fingerstick reading", () => {
       expect(tooltip.textContent).toContain("45");
       expect(tooltip.textContent).not.toContain("Glucose");
     });
+  });
+});
+
+describe("GlucoseChartCard details of the clicked point", () => {
+  const ago = (minutes: number) => Date.now() - minutes * 60 * 1000;
+
+  /** Clicks the point nearest the right edge and opens one of the views the picker offers. */
+  async function openView(name: "Glucose" | "Delivery" | "Treatment", props: object) {
+    await render(Harness, {
+      props: { initiallyDeferred: false, glucoseUnits: "mg/dl", onready: () => {}, ...props },
+    });
+    const plot = page.getByTestId("glucose-plot");
+    await vi.waitFor(() => expect(plot.element().querySelector("svg")).not.toBeNull());
+    const box = plot.element().getBoundingClientRect();
+    await userEvent.hover(plot, { position: { x: box.width - 60, y: box.height / 2 } });
+    const point = await vi.waitFor(() => {
+      const circle = plot.element().querySelector<SVGCircleElement>(".lc-highlight-point");
+      expect(circle).not.toBeNull();
+      return circle!;
+    });
+    await userEvent.click(point);
+    await page.getByRole("dialog").getByText(name, { exact: true }).click();
+    return page.getByRole("dialog");
+  }
+
+  /** One amount at each reading's time, so the pointer is on a current one. */
+  const everyFiveMinutes = (value: number) =>
+    Array.from({ length: 12 }, (_, i) => ({ timestamp: ago(60 - i * 5), value }));
+  const looping = {
+    basalSeries: [
+      {
+        timestamp: ago(60),
+        rate: 2,
+        scheduledRate: 0.8,
+        origin: BasalDeliveryOrigin.Algorithm,
+      },
+    ],
+    iobSeries: everyFiveMinutes(2),
+    cobSeries: everyFiveMinutes(30),
+  };
+
+  it.each([
+    ["with a notice after the last pump sync", 60, 1],
+    ["with no notice while the pump syncs", 1, 0],
+  ])(
+    "gives the delivered and the scheduled rate in the delivery details, %s",
+    async (_, synced, notices) => {
+      const dialog = await openView("Delivery", { ...looping, lastPumpSyncMills: ago(synced) });
+
+      await expect.element(dialog.getByRole("heading")).toMatchTextContent(/2\.00 U\/hr/);
+      await expect.element(dialog.getByText("Scheduled: 0.80 U/hr")).toBeVisible();
+      expect(dialog.getByText(/possibly out of date/).elements()).toHaveLength(notices);
+    }
+  );
+
+  it.each([
+    [
+      "Delivery",
+      /2\.50 U\/hr\s*Extended bolus/,
+      /The bolus of 5\.00U at .+ includes the insulin above the scheduled basal/,
+    ],
+    ["Treatment", /5\.00U/, /It is the same insulin/],
+    [
+      "Glucose",
+      /mg\/dL/,
+      /The bolus of 5\.00U at .+ includes the insulin above the scheduled basal/,
+    ],
+  ] as const)(
+    "says in the %s details that a bolus and the basal are one delivery",
+    async (name, heading, said) => {
+      const dialog = await openView(name, {
+        bolusMarkers: [{ time: ago(8), insulin: 5, extendedPartInBasal: true }],
+        basalSeries: [
+          {
+            timestamp: ago(60),
+            rate: 1,
+            scheduledRate: 1,
+            origin: BasalDeliveryOrigin.Scheduled,
+            drawn: {
+              rate: 2.5,
+              origin: BasalDeliveryOrigin.ExtendedBolus,
+              countedByBolus: { treatmentId: "b", time: ago(8), insulin: 5 },
+            },
+          },
+        ],
+      });
+
+      await expect.element(dialog.getByRole("heading")).toMatchTextContent(heading);
+      await expect.element(dialog.getByText(said)).toBeVisible();
+    }
+  );
+
+  it("does not name a basal area that the legend hides", async () => {
+    const dialog = await openView("Treatment", {
+      basalShown: false,
+      bolusMarkers: [{ time: ago(8), insulin: 5, extendedPartInBasal: true }],
+    });
+
+    await expect.element(dialog.getByRole("heading")).toMatchTextContent(/5\.00U/);
+    expect(dialog.getByText(/It is the same insulin/).elements()).toHaveLength(0);
+  });
+
+  it("gives the insulin and the carbs on board each its own amount in the glucose details", async () => {
+    const dialog = await openView("Glucose", looping);
+
+    await expect.element(dialog).toMatchTextContent(/IOB\s*2\.0 U/);
+    await expect.element(dialog).toMatchTextContent(/COB\s*30 g/);
+  });
+
+  const sensorError = {
+    glucoseData: [{ time: ago(90), sgv: 110 }],
+    invalidGlucoseData: [{ time: ago(10), sgv: 41 }],
+    carbMarkers: [{ time: ago(8), carbs: 40 }],
+  };
+
+  it("opens a reading the sensor marked invalid as a sensor error, in no range", async () => {
+    const dialog = await openView("Glucose", sensorError);
+
+    await expect
+      .element(dialog.getByRole("heading"))
+      .toMatchTextContent(/^\s*41\s*mg\/dL\s*Sensor error\s*$/);
+  });
+
+  it("gives no glucose beside a treatment at a reading the sensor marked invalid", async () => {
+    const dialog = await openView("Treatment", sensorError);
+
+    await expect.element(dialog.getByRole("heading")).toMatchTextContent(/40g/);
+    expect(dialog.getByText("BG at time").elements()).toHaveLength(0);
   });
 });
 

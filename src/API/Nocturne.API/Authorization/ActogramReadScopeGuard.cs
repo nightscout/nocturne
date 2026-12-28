@@ -53,6 +53,7 @@ internal static class ActogramReadScopeGuard
         {
             data.StepCounts = [];
             data.StepDayTotals = new();
+            data.DaysWithUntimedSteps = [];
             data.StepSummary = null;
         }
 

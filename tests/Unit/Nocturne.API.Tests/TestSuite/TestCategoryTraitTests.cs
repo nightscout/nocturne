@@ -16,7 +16,8 @@ namespace Nocturne.API.Tests.TestSuite;
 /// <remarks>
 /// The Integration trait is earned by binding to an xUnit fixture — <c>[Collection]</c>,
 /// <c>IClassFixture&lt;&gt;</c> or <c>ICollectionFixture&lt;&gt;</c>, on the class or on a base
-/// class — which is what makes the container, host or database it needs a real reason to sit out a
+/// class — or by deriving from <c>MigratedDatabase</c>, which gives each test a database of its own.
+/// That is what makes the container, host or database it needs a real reason to sit out a
 /// CI run. The Performance trait is earned by measuring a resource the runner cannot promise — a
 /// wall-clock duration, allocated bytes, or a BenchmarkDotNet run — and only in
 /// <c>tests/Performance</c>, the tree the whole-solution filter exists to skip.
@@ -53,7 +54,7 @@ public class TestCategoryTraitTests
     public void NoTestCarriesTheIntegrationTraitWithoutAFixture()
     {
         var offenders = Types
-            .Where(type => type.Traits.Contains(IntegrationTrait) && !type.FixtureBound)
+            .Where(type => type.Traits.Contains(IntegrationTrait) && !type.FixtureBound && !type.OwnsDatabase)
             .Select(type => $"{type.Name} ({type.Path})")
             .ToList();
 
@@ -181,6 +182,18 @@ public class TestCategoryTraitTests
         scan.Types.Single(type => type.Name == "T").FixtureBound.Should().BeFalse("the name match took the base from whichever type was spelt Base");
     }
 
+    [Theory]
+    [InlineData("class T : Nocturne.Tests.Shared.Infrastructure.MigratedDatabase { }", true)]
+    [InlineData("class T : Mid { }\nclass Mid : Nocturne.Tests.Shared.Infrastructure.MigratedDatabase { }", true)]
+    [InlineData("class T : MigratedDatabase { }\nclass MigratedDatabase { }", false)]
+    [InlineData("class T { Nocturne.Tests.Shared.Infrastructure.MigratedDatabase? _db; }", false)]
+    public void OnlyAClassDerivedFromTheMigratedDatabaseOwnsOne(string source, bool owns)
+    {
+        var scan = ScanSnippet(source + "\nnamespace Nocturne.Tests.Shared.Infrastructure { class MigratedDatabase { } }");
+
+        scan.Types.First(type => type.Name == "T").OwnsDatabase.Should().Be(owns);
+    }
+
     [Fact]
     public void ATraitTheScanCannotBindIsReported() =>
         ScanSnippet("[Trait(\"Category\", Missing.Integration)]\nclass T { }").Unbound.Should().ContainSingle();
@@ -229,6 +242,7 @@ public class TestCategoryTraitTests
                     path,
                     symbol is not null && DeclaresFixtureBinding(symbol),
                     symbol is not null && BaseTypes(symbol).Prepend(symbol).Any(DeclaresFixtureBinding),
+                    symbol is not null && BaseTypes(symbol).Any(@base => @base.ToDisplayString() == "Nocturne.Tests.Shared.Infrastructure.MigratedDatabase"),
                     traits,
                     Methods(model, type, unbound));
             })
@@ -319,6 +333,7 @@ public class TestCategoryTraitTests
         string Path,
         bool DeclaresFixtureBinding,
         bool FixtureBound,
+        bool OwnsDatabase,
         HashSet<string> Traits,
         IReadOnlyList<TestMethod> Methods);
 

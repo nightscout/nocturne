@@ -238,10 +238,9 @@ public class EntryDecomposerTests : IDisposable
     private EntryService NewEntryService(string id)
     {
         _context.ChangeTracker.Clear();
-        var projected = EntryProjection.FromSensorGlucose(
-            SensorGlucoseMapper.ToDomainModel(_context.SensorGlucose.Single(e => e.LegacyId == id)));
+        var stored = SensorGlucoseMapper.ToDomainModel(_context.SensorGlucose.Single(e => e.LegacyId == id));
         var store = new Mock<IEntryStore>();
-        store.Setup(s => s.GetForEditAsync(id, It.IsAny<CancellationToken>())).ReturnsAsync(new EditedEntry(projected, null));
+        store.Setup(s => s.GetForEditAsync(id, It.IsAny<CancellationToken>())).ReturnsAsync(new EditedEntry(EntryProjection.FromSensorGlucose(stored), stored, null));
         return new EntryService(store.Object, _decomposer, Mock.Of<IEntryCache>(), Mock.Of<IDocumentProcessingService>(), TimeProvider.System, NullLogger<EntryService>.Instance);
     }
 
@@ -270,9 +269,9 @@ public class EntryDecomposerTests : IDisposable
     [InlineData("NONE", 4, GlucoseDirection.None)]
     [InlineData(null, 4, null)]
     [InlineData("Sideways", 4, null)]
-    [InlineData("TripleUp", 1, null)]
-    [InlineData("TripleDown", 7, null)]
-    [InlineData("CGM ERROR", 4, null)]
+    [InlineData("TripleUp", 1, GlucoseDirection.TripleUp)]
+    [InlineData("TripleDown", 7, GlucoseDirection.TripleDown)]
+    [InlineData("CGM ERROR", 4, GlucoseDirection.CgmError)]
     [InlineData("SingleUp", 4, GlucoseDirection.SingleUp)]
     [InlineData("NONE", 0, GlucoseDirection.None)]
     [InlineData("NONE", 8, GlucoseDirection.None)]
@@ -381,7 +380,9 @@ public class EntryDecomposerTests : IDisposable
             Device = "dexcom-g6",
             App = "xDrip",
             DataSource = "dexcom-connector",
-            UtcOffset = -300
+            UtcOffset = -300,
+            Units = "mg/dl",
+            IsReadOnly = true,
         };
 
         // Act
@@ -402,6 +403,9 @@ public class EntryDecomposerTests : IDisposable
         cal.DataSource.Should().Be("dexcom-connector");
         cal.UtcOffset.Should().Be(-300);
         cal.CorrelationId.Should().Be(result.CorrelationId);
+        var served = EntryProjection.FromCalibration(cal);
+        served.Units.Should().Be("mg/dl");
+        served.IsReadOnly.Should().BeTrue();
     }
 
     #endregion
@@ -847,15 +851,15 @@ public class EntryDecomposerTests : IDisposable
     [InlineData("FLAT", GlucoseDirection.Flat)]
     [InlineData("singleup", GlucoseDirection.SingleUp)]
     [InlineData("SINGLEDOWN", GlucoseDirection.SingleDown)]
-    public void MapDirection_CaseInsensitive_MapsCorrectly(string input, GlucoseDirection expected)
+    public void ParseDirection_CaseInsensitive_MapsCorrectly(string input, GlucoseDirection expected)
     {
-        EntryDecomposer.MapDirection(input).Should().Be(expected);
+        SensorGlucoseWireFields.ParseDirection(input).Should().Be(expected);
     }
 
     [Fact]
-    public void MapDirection_WhitespaceOnly_ReturnsNull()
+    public void ParseDirection_WhitespaceOnly_ReturnsNull()
     {
-        EntryDecomposer.MapDirection("   ").Should().BeNull();
+        SensorGlucoseWireFields.ParseDirection("   ").Should().BeNull();
     }
 
     #endregion
@@ -1045,36 +1049,42 @@ public class EntryDecomposerTests : IDisposable
     [InlineData("NotComputable", GlucoseDirection.NotComputable)]
     [InlineData("RateOutOfRange", GlucoseDirection.RateOutOfRange)]
     [InlineData("None", GlucoseDirection.None)]
-    public void MapDirection_KnownValues_MapsCorrectly(string input, GlucoseDirection expected)
+    public void ParseDirection_KnownValues_MapsCorrectly(string input, GlucoseDirection expected)
     {
-        EntryDecomposer.MapDirection(input).Should().Be(expected);
+        SensorGlucoseWireFields.ParseDirection(input).Should().Be(expected);
     }
 
     [Theory]
-    [InlineData("TripleUp")]
-    [InlineData("TripleDown")]
-    [InlineData("CGM ERROR")]
-    public void MapDirection_LegacyOnlyValues_ReturnNull(string input)
+    [InlineData("TripleUp", GlucoseDirection.TripleUp, GlucoseTrend.DoubleUp)]
+    [InlineData("TripleDown", GlucoseDirection.TripleDown, GlucoseTrend.DoubleDown)]
+    [InlineData("CGM ERROR", GlucoseDirection.CgmError, GlucoseTrend.NotComputable)]
+    [InlineData("RATE OUT OF RANGE", GlucoseDirection.RateOutOfRange, GlucoseTrend.RateOutOfRange)]
+    [InlineData("NONE", GlucoseDirection.None, GlucoseTrend.None)]
+    public void AnUploadedDirection_IsStoredWithTheNumberOfItsNearestTrend(
+        string input, GlucoseDirection expected, GlucoseTrend trend)
     {
-        EntryDecomposer.MapDirection(input).Should().BeNull();
+        var reading = EntryDecomposer.MapToSensorGlucose(new Entry { Type = "sgv", Mgdl = 120, Direction = input }, null);
+
+        reading.Direction.Should().Be(expected);
+        reading.Trend.Should().Be(trend);
     }
 
     [Fact]
-    public void MapDirection_Null_ReturnsNull()
+    public void ParseDirection_Null_ReturnsNull()
     {
-        EntryDecomposer.MapDirection(null).Should().BeNull();
+        SensorGlucoseWireFields.ParseDirection(null).Should().BeNull();
     }
 
     [Fact]
-    public void MapDirection_EmptyString_ReturnsNull()
+    public void ParseDirection_EmptyString_ReturnsNull()
     {
-        EntryDecomposer.MapDirection("").Should().BeNull();
+        SensorGlucoseWireFields.ParseDirection("").Should().BeNull();
     }
 
     [Fact]
-    public void MapDirection_UnknownValue_ReturnsNull()
+    public void ParseDirection_UnknownValue_ReturnsNull()
     {
-        EntryDecomposer.MapDirection("INVALID_DIRECTION").Should().BeNull();
+        SensorGlucoseWireFields.ParseDirection("INVALID_DIRECTION").Should().BeNull();
     }
 
     #endregion

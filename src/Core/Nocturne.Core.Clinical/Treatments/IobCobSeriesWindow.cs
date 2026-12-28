@@ -19,10 +19,9 @@ public sealed record IobCobSeriesWindow(long FirstTick, long LastTick, long Inte
     public long InsulinReadStart => FirstTick - IIobCobReader.InsulinLookbackHours * LocalSlotBinning.HourMs;
 
     /// <summary>
-    /// Where carb intakes are read from: <see cref="DailyProfileCalculator.ActingMs"/> before the first tick, which
-    /// covers the time a carb entry is on board.
+    /// Where carb intakes are read from: <see cref="IIobCobReader.CarbLookbackHours"/> before the first tick.
     /// </summary>
-    public long CarbReadStart => FirstTick - DailyProfileCalculator.ActingMs;
+    public long CarbReadStart => FirstTick - IIobCobReader.CarbLookbackHours * LocalSlotBinning.HourMs;
 
     /// <summary>
     /// Where temp basals are read from: <see cref="StatisticsService.TempBasalReadStart"/> of
@@ -47,6 +46,17 @@ public sealed record IobCobSeriesWindow(long FirstTick, long LastTick, long Inte
                 ? null
                 : throw new ArgumentOutOfRangeException(nameof(ReadEnd), value, "Treatments are read at least to the last tick.");
     }
+
+    /// <summary>The least <see cref="TreatmentLimit"/>, and the limit of a reading at one time.</summary>
+    public const int MinimumTreatmentLimit = 12_000;
+
+    /// <summary>
+    /// The most boluses, and the most carb intakes, a read takes: at least two for each minute read, which leaves
+    /// room beside a loop that doses on every reading of a one-minute sensor. A read that meets its limit loses
+    /// treatments, and insulin on board is then too low where they are missing.
+    /// </summary>
+    public int TreatmentLimit =>
+        (int)Math.Clamp(2 * (ReadEnd - InsulinReadStart) / LocalSlotBinning.MinuteMs, MinimumTreatmentLimit, int.MaxValue);
 
     /// <summary>
     /// Where APS and pump snapshots are read from: <see cref="DeviceReportedValues.RecencyThresholdMs"/>

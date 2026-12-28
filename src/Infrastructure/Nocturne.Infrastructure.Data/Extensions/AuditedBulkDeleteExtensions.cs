@@ -3,6 +3,7 @@ using System.Reflection;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Nocturne.Core.Contracts.Audit;
+using Nocturne.Core.Contracts.Events;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Interceptors;
@@ -40,7 +41,7 @@ public readonly record struct AuditedSoftDeleteResult<T>(
     /// <summary>The ids of <see cref="Entities"/> that reads already hid as copies before the delete.</summary>
     public IReadOnlyList<Guid> Copies { get; init; } = [];
 
-    /// <summary>The ids of the state spans the deleted ones had ended, for <see cref="ReopenedSpans.AnnounceAsync"/>.</summary>
+    /// <summary>The ids of the state spans the deleted ones had ended, for <see cref="Repositories.ReopenedSpans.AnnounceAsync"/>.</summary>
     public IReadOnlyCollection<Guid> Reopened { get; init; } = [];
 
     /// <summary>
@@ -83,12 +84,8 @@ public static class AuditedBulkDeleteExtensions
     /// </summary>
     private const int HardDeletePageSize = 1000;
 
-    /// <summary>
-    /// Upper bound on the entities an audited soft delete materializes for its caller's realtime
-    /// broadcast. A per-record event stream longer than this is worse for subscribers than one coarse
-    /// invalidation, and materializing a source's whole history is what this cap exists to prevent.
-    /// </summary>
-    public const int BroadcastMaterializationCap = 500;
+    /// <inheritdoc cref="BulkDeleteLimits.NamedRows"/>
+    public const int BroadcastMaterializationCap = BulkDeleteLimits.NamedRows;
 
     /// <summary>What a <c>bulk_delete</c> or <c>allow_reimport</c> summary row records in place of per-row snapshots.</summary>
     private readonly record struct BulkSummary(int Count, string Scope);
@@ -101,6 +98,8 @@ public static class AuditedBulkDeleteExtensions
     /// operation as a whole is NOT atomic — a failure part-way leaves earlier pages deleted (and
     /// audited). Re-running the same call resumes, because the deleted rows no longer match.
     /// Unattributed/system deletes skip the snapshots entirely and issue a single delete statement.
+    /// A page is not planned for its ids (<see cref="ArrayFilterPlans"/>): its delete searches the primary key in a
+    /// generic plan too, on tables without statistics as well, so the setting would only cost the planning.
     /// </remarks>
     public static async Task<int> AuditedExecuteDeleteAsync<T>(
         this NocturneDbContext context,
@@ -206,7 +205,7 @@ public static class AuditedBulkDeleteExtensions
     /// <param name="duplicates">What happens to the other copies in the deleted rows' duplicate groups.</param>
     /// <param name="reopened">
     /// Receives the ids of the state spans the deleted ones had ended, which the delete opens or ends anew, for
-    /// <see cref="ReopenedSpans.AnnounceAsync"/>. An attempt that was rolled back can leave some in it.
+    /// <see cref="Repositories.ReopenedSpans.AnnounceAsync"/>. An attempt that was rolled back can leave some in it.
     /// </param>
     /// <param name="holds">
     /// Whether a system actor's delete blocks re-creation as a person's does, for rows that a later upload must not
@@ -227,6 +226,19 @@ public static class AuditedBulkDeleteExtensions
         bool holds = false,
         CancellationToken ct = default) where T : class, ISoftDeletable =>
         (await context.SoftDeleteWithSummaryAsync(query, auditContext, scope, duplicates, reopened, holds, ct)).Count;
+
+    /// <summary>
+    /// As <see cref="AuditedSoftDeleteAsync{T}"/>, but returns the id of every soft-deleted record its count holds, however
+    /// many there are, for a caller that reads a few of them. The type has to be one that is linked into duplicate groups.
+    /// </summary>
+    public static async Task<IReadOnlyList<Guid>> AuditedSoftDeleteListingIdsAsync<T>(
+        this NocturneDbContext context,
+        IQueryable<T> query,
+        IAuditContext? auditContext,
+        string scope,
+        CancellationToken ct = default) where T : class, ISoftDeletable, IDuplicateFlagged =>
+        (await context.SoftDeleteWithSummaryAsync(
+            query, auditContext, scope, DuplicateDelete.PromoteSurvivor, reopened: null, holds: false, ct)).Entities;
 
     /// <summary>
     /// As <see cref="AuditedSoftDeleteAsync{T}"/>, recorded as the same one summary row, but returns the ids of the
@@ -256,8 +268,11 @@ public static class AuditedBulkDeleteExtensions
             standsWithoutCheck: _ => false,
             ct: ct);
 
-    /// <remarks>Names the deleted rows only for a type whose rows are stamped or linked; any other is deleted unread.</remarks>
-    private static async Task<AuditedSoftDeleteResult<Guid>> SoftDeleteWithSummaryAsync<T>(
+    /// <remarks>
+    /// Names every deleted row the caller's history clamp shows it, of a type whose rows are stamped or linked; any other
+    /// is deleted unread.
+    /// </remarks>
+    internal static async Task<AuditedSoftDeleteResult<Guid>> SoftDeleteWithSummaryAsync<T>(
         this NocturneDbContext context,
         IQueryable<T> query,
         IAuditContext? auditContext,
@@ -526,7 +541,8 @@ public static class AuditedBulkDeleteExtensions
     /// <summary>
     /// Clears <c>deleted_by_user</c> on the user tombstones among <paramref name="query"/>, so a resync
     /// re-creates their records (<see cref="SoftDeleteDedupExtensions.WhereBlocksRecreation{TEntity}"/>),
-    /// and records one <c>allow_reimport</c> summary row for <paramref name="scope"/>. The rows stay
+    /// also from the documents write-back sent of them, which are forgotten
+    /// (<see cref="Core.Contracts.V4.Repositories.WriteBackSendable.Swept"/>), and records one <c>allow_reimport</c> summary row for <paramref name="scope"/>. The rows stay
     /// deleted.
     /// </summary>
     /// <returns>The number of tombstones released.</returns>
@@ -539,7 +555,12 @@ public static class AuditedBulkDeleteExtensions
         => await context.ExecuteInTransactionAsync(async token =>
         {
             var released = await query.UserTombstones().ExecuteUpdateAsync(
-                s => s.SetProperty(e => EF.Property<bool>(e, NocturneDbContext.DeletedByUserProperty), false), token);
+                s =>
+                {
+                    s.SetProperty(e => EF.Property<bool>(e, NocturneDbContext.DeletedByUserProperty), false);
+                    if (typeof(IWriteBackFingerprinted).IsAssignableFrom(typeof(T)))
+                        s.SetProperty(e => EF.Property<string?>(e, nameof(IWriteBackFingerprinted.WriteBackSentFingerprint)), (string?)null);
+                }, token);
             await WriteBulkSummaryAsync<T>(context, "allow_reimport", released, scope, auditContext, token);
             return released;
         }, ct: ct);
@@ -566,6 +587,18 @@ public static class AuditedBulkDeleteExtensions
         IAuditContext? auditContext,
         CancellationToken ct)
         => AppendSummaryAsync<T>(context, "bulk_delete", count, scope, auditContext, ct);
+
+    /// <summary>The audit action of <see cref="RecordSourceChangeAsync{T}"/>.</summary>
+    internal const string SourceChangeAction = "source_change";
+
+    /// <summary>
+    /// Records that <paramref name="source"/> changed <paramref name="count"/> stored records of its own in place,
+    /// because it now reports them with other values. It is written for a system actor too, whose changes leave
+    /// no row per record. Nothing is recorded for no rows.
+    /// </summary>
+    internal static Task RecordSourceChangeAsync<T>(
+        this NocturneDbContext context, int count, string source, IAuditContext? auditContext, CancellationToken ct)
+        => AppendSummaryAsync<T>(context, SourceChangeAction, count, $"data_source={source}", auditContext, ct);
 
     private static Task WriteBulkSummaryAsync<T>(
         NocturneDbContext context,

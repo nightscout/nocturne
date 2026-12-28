@@ -232,6 +232,57 @@ describe("a report view", () => {
       expect(full).toContain(text);
   });
 
+  it("says a figure's word in place of its number and unit in a tile", () => {
+    const tiles: ReportPanel = {
+      id: "tiles",
+      title: "Statistics",
+      kind: "stat_tiles",
+      status: "ok",
+      window: { from: 0, to: 1 },
+      tracks: [],
+      fields: [
+        { name: "median", label: "Median", kind: "number", unit: "mg/dL", wordField: "word" },
+      ],
+      rows: [{ median: 401, word: "HIGH" }],
+      summary: "",
+    };
+
+    const body = html({ report: report([tiles]) });
+
+    expect(body).toContain("HIGH");
+    expect(body).not.toMatch(/401|mg\/dL/);
+  });
+
+  it("draws the no-change mark for an unchanged figure, and no bar for one without a value", () => {
+    const row = { group: "Variability and risk", unit: "mg/dL" };
+    const body = html({
+      report: report([
+        {
+          id: "comparison",
+          title: "Comparison",
+          kind: "comparison",
+          status: "ok",
+          window: { from: 0, to: 1 },
+          tracks: [],
+          fields: [],
+          rows: [
+            { ...row, metric: "sd", label: "SD", a: 40, b: 40, delta: 0, direction: "flat" },
+            { ...row, metric: "mage", label: "MAGE", a: 80, b: null, delta: null, direction: null },
+          ],
+          summary: "",
+        },
+      ]),
+    });
+
+    const rows = body.split('data-testid="comparison-row"').slice(1);
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toContain('data-bar="flat"');
+    expect(rows[1]).not.toContain("data-bar");
+    expect(rows[1]).toContain("No data");
+    expect(rows[1]).toContain("–");
+    expect(rows[1]).toContain('data-verdict=""');
+  });
+
   it("writes a comparison's figures in the host's words where it gives them, and its own elsewhere", () => {
     const field = (name: string, label: string, kind: "category" | "number") => ({
       name,
@@ -249,7 +300,7 @@ describe("a report view", () => {
         field("metric", "Metric", "category"),
         field("group", "Group", "category"),
         field("label", "Figure", "category"),
-        field("a", "Before", "number"),
+        { ...field("a", "Before", "number"), wordField: "aSensorRange" },
         field("b", "After", "number"),
         field("delta", "Change", "number"),
       ],
@@ -273,6 +324,17 @@ describe("a report view", () => {
           delta: -10.25,
           unit: "mg/dL",
           direction: "down",
+        },
+        {
+          metric: "median",
+          group: "Overview",
+          label: "Median glucose",
+          a: 401,
+          aSensorRange: "HIGH",
+          b: 301,
+          delta: null,
+          unit: "mg/dL",
+          direction: null,
         },
         {
           metric: "inRange",
@@ -302,8 +364,11 @@ describe("a report view", () => {
     expect(seen).toEqual([
       "icr g/U 10 12.5 2.5",
       "mean mg/dL 150.25 140 -10.25",
+      "median mg/dL 401 301 null",
       "inRange % 60 65.5 5.5",
     ]);
+    expect(body).toContain("HIGH");
+    expect(body).not.toContain("401");
     for (const text of [
       "1:10",
       "1:12.5",

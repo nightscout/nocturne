@@ -110,21 +110,18 @@ public class ClampedSyncUpsertLostCommitPostgresTests(ClampedSyncUpsertLostCommi
 
     /// <summary>
     /// The clamp's edge, the database's now less its window, once it falls far enough inside its bucket that a
-    /// reading stays on each side of it for at least <see cref="MinimumLength"/>.
+    /// reading stays on each side of it for at least <see cref="MinimumLength"/>. It is read again until it does,
+    /// since the clock that times a wait is not the database's and one computed wait can end just short.
     /// </summary>
-    /// <exception cref="InvalidOperationException">The edge is still not inside its bucket after the wait.</exception>
     private async Task<DateTime> ClampEdgeAsync()
     {
-        var edge = await DatabaseNowAsync() - Window;
-        if (FitsInBucket(edge))
-            return edge;
-
-        var into = IntoBucket(edge);
-        await Task.Delay(into < Margin ? Margin - into : Bucket - into + Margin);
-        edge = await DatabaseNowAsync() - Window;
-        return FitsInBucket(edge)
-            ? edge
-            : throw new InvalidOperationException($"The clamp's edge {edge:O} is not inside its bucket after the wait.");
+        var edge = default(DateTime);
+        await Eventually.UntilAsync(
+            "the clamp's edge to fall inside its bucket",
+            async () => FitsInBucket(edge = await DatabaseNowAsync() - Window),
+            step: TimeSpan.FromMilliseconds(100),
+            lastSeen: () => $"{edge:O}");
+        return edge;
     }
 
     private static TimeSpan IntoBucket(DateTime at) => TimeSpan.FromTicks(at.Ticks % Bucket.Ticks);

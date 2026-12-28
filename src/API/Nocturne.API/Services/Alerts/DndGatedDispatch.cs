@@ -11,7 +11,7 @@ namespace Nocturne.API.Services.Alerts;
 /// Critical rules, and rules that allow it, pierce every scope (<see cref="DndSuppressionGate"/>).
 /// A silenced instance is sent once the scope ends (<see cref="IMutedAlertCheck"/>), or by a
 /// re-notification that comes first (<see cref="AlertRenotifier"/>); either clears the recorded scope. A
-/// silenced notice about a rule is not sent later, except one that stays owed (<see cref="RuleNoticeDispatch"/>).
+/// silenced notice about a rule stays owed (<see cref="RuleNoticeDispatch"/>).
 /// </summary>
 internal static class DndGatedDispatch
 {

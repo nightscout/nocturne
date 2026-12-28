@@ -23,6 +23,13 @@ namespace Nocturne.Infrastructure.Data.Migrations;
 /// conditional on invalidity so a retry does not rebuild what already succeeded.
 /// </para>
 /// <para>
+/// EF commits what precedes a <c>suppressTransaction</c> statement and records the migration only when
+/// all of <c>Up</c> is done, so an interrupted migration starts over on the next boot. Every step up to
+/// the last such statement has to be able to run twice: <c>ADD COLUMN IF NOT EXISTS</c> in place of
+/// <c>AddColumn</c>, and <c>DROP CONSTRAINT IF EXISTS</c> before an <c>ADD CONSTRAINT</c>.
+/// <c>InterruptedMigrationTests</c> interrupts each migration at each of them.
+/// </para>
+/// <para>
 /// The <c>lock_timeout</c> covers only that drop. The <c>CREATE INDEX CONCURRENTLY</c> waits for
 /// conflicting transactions without a timeout, on purpose: a timeout there would fail the migration
 /// and crash-loop the API, where waiting only delays startup.

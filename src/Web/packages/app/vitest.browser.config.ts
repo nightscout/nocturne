@@ -4,6 +4,8 @@ import { playwright } from "@vitest/browser-playwright";
 import tailwindcss from "@tailwindcss/vite";
 import { defineConfig } from "vitest/config";
 import { exclude } from "./coverage-sources.js";
+import { hungRun } from "./tools/hung-run.js";
+import { awaitingFrameName } from "./tools/named-frame.js";
 
 // Vite retries a busy port but rethrows EACCES, which Windows answers for a port in a range it
 // excludes, so a local run can name a port it knows is free (scripts/test-gate.sh does).
@@ -13,6 +15,7 @@ export default defineConfig({
   plugins: [
     svelte({ preprocess: vitePreprocess(), compilerOptions: { experimental: { async: true } } }),
     tailwindcss(),
+    hungRun(),
   ],
   resolve: { dedupe: ["svelte", "@internationalized/date", "bits-ui"] },
   // pnpm 11's global links store lives outside the workspace root, so vite's strict fs
@@ -50,7 +53,7 @@ export default defineConfig({
     },
     browser: {
       enabled: true,
-      provider: playwright(),
+      provider: awaitingFrameName(playwright()),
       // Always headless: the default follows process.env.CI and opens a visible window locally.
       headless: true,
       // Text and names match by substring, ignoring case; from Vitest 5 the default is the exact string.
@@ -75,6 +78,13 @@ export default defineConfig({
       ),
       "$app/navigation": fileURLToPath(
         new URL("./src/lib/test-stubs/app-navigation.ts", import.meta.url)
+      ),
+      // Before `$app/paths`, for the test that runs Kit's own router.
+      "$app/paths/internal/client": fileURLToPath(
+        new URL(
+          "./node_modules/@sveltejs/kit/src/runtime/app/paths/internal/client.js",
+          import.meta.url
+        )
       ),
       "$app/paths": fileURLToPath(new URL("./src/lib/test-stubs/app-paths.ts", import.meta.url)),
       "$app/server": fileURLToPath(new URL("./src/lib/test-stubs/app-server.ts", import.meta.url)),

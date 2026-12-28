@@ -266,7 +266,7 @@
       <Button
         variant="subtle"
         size="inline-xs"
-        class={options.wrap ? "shrink text-right whitespace-normal" : undefined}
+        class={options.wrap ? "text-right" : undefined}
         aria-label={options.name}
         onclick={() => sortBy(columnSort)}
       >

@@ -134,9 +134,7 @@ public class GlookoConnectorStateTests
 
         state.Resume.Should().BeEquivalentTo(resumeBefore);
         handler.WindowCount.Should().Be(1);
-        DateTime.Parse(handler.Windows[0].Start, System.Globalization.CultureInfo.InvariantCulture,
-                System.Globalization.DateTimeStyles.AdjustToUniversal | System.Globalization.DateTimeStyles.AssumeUniversal)
-            .Should().Be(Instant.UtcDateTime.AddDays(-4));
+        handler.FirstWindowStart().Should().Be(Instant.UtcDateTime.AddDays(-4));
         store.Offered.Keys.Should().NotBeEmpty();
     }
 }

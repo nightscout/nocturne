@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 
@@ -62,6 +62,24 @@ describe("UnsavedGuard", () => {
 
     expect(tryToLeave("/reports/treatments", { type: "popstate", shallow: true })).toBe(true);
     await expect.element(question()).toBeVisible();
+  });
+
+  it("asks again when the way back it opened did not finish", async () => {
+    const go = vi.spyOn(history, "go").mockImplementation(() => {});
+    onTestFinished(() => go.mockRestore());
+    await render(UnsavedGuard, { dirty: true });
+
+    tryToLeave("/reports/treatments", { type: "popstate", delta: -2 });
+    await question().getByRole("button", { name: "Leave" }).click();
+    await vi.waitFor(() => expect(go).toHaveBeenCalledExactlyOnceWith(-2));
+    expect(goto).not.toHaveBeenCalled();
+
+    const complete = Promise.reject<void>(new Error("navigation aborted"));
+    expect(tryToLeave("/reports/treatments", { type: "popstate", delta: -2, complete })).toBe(
+      false
+    );
+    await complete.catch(() => {});
+    expect(tryToLeave("/alerts")).toBe(true);
   });
 
   it("opens an address outside the app as the browser does, without a second question", async () => {

@@ -1,4 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Nocturne.Connectors.Core.Extensions;
 using Nocturne.Connectors.Core.Services;
 using Nocturne.Connectors.NocturneRemote.Configurations;
@@ -16,6 +17,9 @@ public class NocturneRemoteConnectorInstaller()
 
     protected override void InstallAdditional(
         IServiceCollection services,
-        NocturneRemoteConnectorConfiguration config) =>
+        NocturneRemoteConnectorConfiguration config)
+    {
+        services.TryAddSingleton<RecordLookups>();
         ConfigureClient(services.AddHttpClient(RealtimeHttpClientName), config);
+    }
 }

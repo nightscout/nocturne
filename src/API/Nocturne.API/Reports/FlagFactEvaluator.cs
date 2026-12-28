@@ -100,7 +100,7 @@ internal sealed record FlagJudgement(
 /// The reads the People overview already made for a person, which the current status facts and the pump's device
 /// status facts are judged on.
 /// </summary>
-/// <param name="Latest">The newest glucose reading; null where there is none.</param>
+/// <param name="Latest">The newest glucose reading with a value; null where there is none.</param>
 /// <param name="ActiveTrackers">The running trackers; null where the caller may not read them.</param>
 /// <param name="Pump">The newest pump snapshot; null where there is none or the caller may not read it.</param>
 /// <param name="OnBoard">Insulin and carbs on board now; null where the caller may not read treatments.</param>
@@ -231,7 +231,10 @@ internal sealed class FlagFactEvaluator(
 
     private FlagFactReads Reads => reads;
 
-    /// <summary>The longest a period read's figures are kept.</summary>
+    /// <summary>
+    /// The longest a period read's figures are kept, and so the longest an insulin figure made from the old basal stays
+    /// after a profile save. A save clears no keep, since that would leave the person pending.
+    /// </summary>
     internal static readonly TimeSpan PeriodKeep = TimeSpan.FromMinutes(15);
 
     /// <summary>The longest the figures of a live fact the overview does not read itself are kept.</summary>

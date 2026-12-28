@@ -1,3 +1,5 @@
+using Nocturne.Core.Models.Authorization;
+
 namespace Nocturne.Core.Contracts.Multitenancy;
 
 /// <summary>
@@ -69,4 +71,14 @@ public interface ICategoryReadContext
     /// There is no way to lift it within a request.
     /// </summary>
     void ClampMemberHistory();
+}
+
+public static class CategoryReadContextExtensions
+{
+    /// <summary>
+    /// Where the history the reader may read starts at <paramref name="nowMills"/>, in Unix milliseconds, or null when
+    /// they may read all of it.
+    /// </summary>
+    public static long? HistoryVisibleFrom(this ICategoryReadContext reader, long nowMills) =>
+        reader.IsHistoryClamped ? nowMills - (long)HistoryClamp.Window.TotalMilliseconds : null;
 }

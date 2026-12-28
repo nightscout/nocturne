@@ -22,7 +22,7 @@ public sealed class RoleControllerGetRolesGateTests
     {
         _roles
             .Setup(s => s.GetRoleHoldersAsync(It.IsAny<Guid>(), It.IsAny<DateTime?>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new RoleHolders([], [], [], new HashSet<Guid>()));
+            .ReturnsAsync(new RoleHolders([], [], new HashSet<Guid>()));
     }
 
     private static TenantRoleDto Role(string slug, params string[] permissions) =>
@@ -133,7 +133,7 @@ public sealed class RoleControllerGetRolesGateTests
         _roles.Setup(s => s.GetRolesAsync(_tenantId, It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([held, free]);
         _roles.Setup(s => s.GetRoleHoldersAsync(It.IsAny<Guid>(), It.IsAny<DateTime?>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new RoleHolders([], [], [], new HashSet<Guid> { held.Id }));
+            .ReturnsAsync(new RoleHolders([], [], new HashSet<Guid> { held.Id }));
         var members = new Mock<ITenantMembershipRepository>();
         members.Setup(m => m.FindMemberAsync(_tenantId, caller, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new TenantMemberRecord(
@@ -169,7 +169,7 @@ public sealed class RoleControllerGetRolesGateTests
         _roles.Setup(s => s.GetRolesAsync(_tenantId, It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([held, free]);
         _roles.Setup(s => s.GetRoleHoldersAsync(It.IsAny<Guid>(), It.IsAny<DateTime?>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new RoleHolders([], [], [], new HashSet<Guid> { held.Id }));
+            .ReturnsAsync(new RoleHolders([], [], new HashSet<Guid> { held.Id }));
         var caller = new AuthContext { IsAuthenticated = true, AuthType = authType, TenantId = _tenantId };
         var controller = BuildController(Scope.FullAccess);
         controller.HttpContext.Items["AuthContext"] = caller;

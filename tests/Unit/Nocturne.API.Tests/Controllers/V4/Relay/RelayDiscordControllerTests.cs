@@ -34,7 +34,7 @@ public sealed class RelayDiscordControllerTests : IAsyncLifetime
         {
             foreach (var peer in _rig.Relay.OpenSockets)
                 await peer.CloseAsync(1000);
-            await session.WaitAsync(TimeSpan.FromSeconds(10)).ContinueWith(_ => { }, TaskScheduler.Default);
+            await session.WaitAsync(Eventually.DefaultPatience).ContinueWith(_ => { }, TaskScheduler.Default);
         }
 
         await _rig.DisposeAsync();
@@ -44,13 +44,13 @@ public sealed class RelayDiscordControllerTests : IAsyncLifetime
 
     private RelayDiscordController Controller(bool platformAdmin = false) =>
         new(_rig.DiscordStore, _rig.Links, _rig.Chat, SettableTenantAccessor.Resolved())
-    {
-        ProblemDetailsFactory = new EchoingProblemDetailsFactory(),
-        ControllerContext = new ControllerContext
         {
-            HttpContext = new DefaultHttpContext
+            ProblemDetailsFactory = new EchoingProblemDetailsFactory(),
+            ControllerContext = new ControllerContext
             {
-                Items =
+                HttpContext = new DefaultHttpContext
+                {
+                    Items =
                 {
                     ["AuthContext"] = new AuthContext
                     {
@@ -60,9 +60,9 @@ public sealed class RelayDiscordControllerTests : IAsyncLifetime
                         IsPlatformAdmin = platformAdmin,
                     },
                 },
+                },
             },
-        },
-    };
+        };
 
     private static string? CodeOf(IActionResult result) =>
         (result as ObjectResult)?.Value is ProblemDetails problem
@@ -96,8 +96,7 @@ public sealed class RelayDiscordControllerTests : IAsyncLifetime
         _rig.Relay.DiscordHello = """{"application_id":"1100000000000000001","connect_code":"K7Q2.M9XD","links":["111111111111111111"],"guilds":[]}""";
         await _rig.Worker.TickAsync(CancellationToken.None);
         await _rig.Worker.TickAsync(CancellationToken.None);
-        for (var i = 0; i < 200 && _rig.Chat.Discord is null; i++)
-            await Task.Delay(10);
+        await RelayRig.Until(() => _rig.Chat.Discord is not null);
 
         var status = (await Controller().GetRelayDiscordStatus(CancellationToken.None)).Result as OkObjectResult;
 

@@ -20,7 +20,9 @@ var Phase = Object.freeze({
   NoServer: 'NoServer',
   SigningIn: 'SigningIn',
   Refused: 'Refused',
-  Reading: 'Reading'
+  Reading: 'Reading',
+  // Saved settings are on their way to `start`, which sends all that a refresh would.
+  Restarting: 'Restarting'
 });
 
 // What the watch shows when it cannot show a reading, or why a reading is not updating.
@@ -154,6 +156,7 @@ Feeder.prototype.settingsSaved = function (previousServer) {
   var server = this._server();
   var signOuts = [];
   var forget = values.signOut || Boolean(previousServer && previousServer !== server);
+  this._phase = Phase.Restarting;
   if (previousServer && previousServer !== server) {
     signOuts.push(this._client.signOut(previousServer));
   }
