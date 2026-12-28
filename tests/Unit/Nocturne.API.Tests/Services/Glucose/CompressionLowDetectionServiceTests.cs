@@ -187,8 +187,61 @@ public class CompressionLowDetectionServiceTests
             .Be(control.Single(c => (c.StartMills < setUntil) == setBeforeTheBreak).StartMills);
     }
 
+    private static readonly DateOnly DipNight = new(2026, 10, 20);
+
+    [Fact]
+    public async Task DetectForNightAsync_everyLowJudged_givesNoReason()
+    {
+        await DetectAroundAsync(DipNight, 1, 9, [5], _ => 50);
+
+        _nights[1].Should().BeEquivalentTo(new NightDetectionResult { NightOf = "2026-10-20", SuggestionsCreated = 1 });
+    }
+
+    [Fact]
+    public async Task DetectForNightAsync_aLowNotJudged_namesTheSettingBesideTheLowItSaved()
+    {
+        var setUntil = new DateTimeOffset(DipNight.ToDateTime(new TimeOnly(4, 0)), TimeSpan.Zero).ToUnixTimeMilliseconds();
+
+        await DetectAroundAsync(DipNight, 1, 9, [3, 6], at => at < setUntil ? 50 : null, insulinOnBoard: 0.01);
+
+        _nights[1].Should().BeEquivalentTo(new NightDetectionResult
+        {
+            NightOf = "2026-10-20",
+            SuggestionsCreated = 1,
+            NotJudged = NightNotJudgedReason.MissingSettings,
+            MissingSettings = [MissingTherapySetting.Sensitivity],
+        });
+    }
+
+    [Fact]
+    public async Task DetectForNightAsync_unknownInsulinAndCarbs_namesEachSettingOnce()
+    {
+        await DetectAroundAsync(DipNight, 1, 9, [3, 6], _ => 50, onBoardUnknown: true);
+
+        _nights[1].NotJudged.Should().Be(NightNotJudgedReason.MissingSettings);
+        _nights[1].MissingSettings.Should().Equal(
+            MissingTherapySetting.InsulinActionTime, MissingTherapySetting.CarbRatio);
+    }
+
+    [Theory]
+    [InlineData(false, false, 0, NightNotJudgedReason.DetectionOff)]
+    [InlineData(true, true, 0, NightNotJudgedReason.HasSuggestions)]
+    [InlineData(true, false, 9, NightNotJudgedReason.TooFewReadings)]
+    public async Task DetectForNightAsync_aNightItDoesNotJudge_saysWhy(
+        bool enabled, bool hasSuggestions, int readings, NightNotJudgedReason expected)
+    {
+        await DetectAroundAsync(
+            DipNight, 1, 9, [5], _ => 50, enabled: enabled, hasSuggestions: hasSuggestions, keepReadings: readings);
+
+        _nights[1].Should().BeEquivalentTo(new NightDetectionResult { NightOf = "2026-10-20", NotJudged = expected });
+    }
+
+    private readonly List<NightDetectionResult> _nights = [];
+
     private async Task<List<CompressionLowSuggestion>> DetectAroundAsync(
-        DateOnly night, int bedtimeHour, int wakeTimeHour, int[] dipHours, Func<long, double?> sensitivityAt, double? insulinOnBoard = null)
+        DateOnly night, int bedtimeHour, int wakeTimeHour, int[] dipHours, Func<long, double?> sensitivityAt,
+        double? insulinOnBoard = null, bool onBoardUnknown = false, bool enabled = true, bool hasSuggestions = false,
+        int keepReadings = int.MaxValue)
     {
         var dipStarts = dipHours.Select(h => night.ToDateTime(new TimeOnly(h, 0))).ToList();
         var firstReading = night.AddDays(-1).ToDateTime(TimeOnly.MinValue);
@@ -209,7 +262,7 @@ public class CompressionLowDetectionServiceTests
         var saved = new List<CompressionLowSuggestion>();
         _repository
             .Setup(r => r.ActiveSuggestionsExistForNightAsync(It.IsAny<DateOnly>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(false);
+            .ReturnsAsync(hasSuggestions);
         _repository
             .Setup(r => r.CreateManyAsync(It.IsAny<IReadOnlyCollection<CompressionLowSuggestion>>(), It.IsAny<CancellationToken>()))
             .Callback((IReadOnlyCollection<CompressionLowSuggestion> batch, CancellationToken _) => saved.AddRange(batch))
@@ -222,7 +275,7 @@ public class CompressionLowDetectionServiceTests
                 var bounds = System.Text.RegularExpressions.Regex.Matches(find!, @"\d+")
                     .Select(m => long.Parse(m.Value))
                     .ToList();
-                return readings.Where(e => e.Mills >= bounds[0] && e.Mills <= bounds[1]).ToList();
+                return readings.Where(e => e.Mills >= bounds[0] && e.Mills <= bounds[1]).Take(keepReadings).ToList();
             });
         var settings = new Mock<IUISettingsService>();
         settings
@@ -231,6 +284,7 @@ public class CompressionLowDetectionServiceTests
             {
                 DataQuality = new DataQualitySettings
                 {
+                    CompressionLowDetection = new CompressionLowDetectionSettings { Enabled = enabled },
                     SleepSchedule = new SleepScheduleSettings
                     {
                         Timezone = "UTC",
@@ -251,9 +305,14 @@ public class CompressionLowDetectionServiceTests
         reader
             .Setup(r => r.ReadTotalAsync(It.IsAny<long>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new IobCobReading(
-                new IobResult { Iob = insulinOnBoard ?? 0, ReportedByDevice = insulinOnBoard is not null },
-                new CobResult(),
-                new IobCobInputs([], [], [], PumpSuspensions.None)));
+                new IobResult { Iob = onBoardUnknown ? null : insulinOnBoard ?? 0, ReportedByDevice = insulinOnBoard is not null },
+                onBoardUnknown ? null : new CobResult(),
+                new IobCobInputs([], [], [], PumpSuspensions.None))
+            {
+                CobMissingSettings = onBoardUnknown
+                    ? [MissingTherapySetting.InsulinActionTime, MissingTherapySetting.CarbRatio]
+                    : null,
+            });
         services.AddScoped(_ => reader.Object);
         var sensitivity = new Mock<ISensitivityResolver>();
         sensitivity
@@ -268,7 +327,7 @@ public class CompressionLowDetectionServiceTests
         var sut = Detector();
 
         foreach (var day in new[] { night.AddDays(-1), night, night.AddDays(1) })
-            await sut.DetectForNightAsync(day, scope.ServiceProvider, CancellationToken.None);
+            _nights.Add(await sut.DetectForNightAsync(day, scope.ServiceProvider, CancellationToken.None));
 
         return saved;
     }

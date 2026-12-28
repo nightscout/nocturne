@@ -35,9 +35,7 @@ public class DailyProfileCalculatorTests
         LoopAnalysisMasks? filter = null,
         LoopAnalysisMaskSources? sources = null,
         IntervalSet? calculatedIobCobTime = null,
-        Func<long, (double Low, double High)?>? targetAt = null,
-        long? historyVisibleFrom = null,
-        double longestDiaHours = 0)
+        Func<long, (double Low, double High)?>? targetAt = null)
     {
         var inputs = new DailyProfileInputs
         {
@@ -48,8 +46,6 @@ public class DailyProfileCalculatorTests
             IobCob = [.. iobCob ?? []],
             CalculatedIobCobTime = calculatedIobCobTime ?? IntervalSet.Empty,
             TargetAt = targetAt,
-            HistoryVisibleFrom = historyVisibleFrom,
-            LongestDiaMs = (long)(longestDiaHours * Hour),
         };
         var mask = LoopAnalysisMask.Build(filter ?? new LoopAnalysisMasks(), from, to, tz, sources ?? new LoopAnalysisMaskSources());
         return DailyProfileCalculator.Calculate(inputs, mask, from, to);
@@ -388,30 +384,6 @@ public class DailyProfileCalculatorTests
         result.Slots[SlotAt(18, 0)].Iob!.P50.Should().Be(0.5);
     }
 
-    [Theory]
-    [InlineData(5, 8)]
-    [InlineData(10, 10)]
-    public void ForAHistoryClampedCaller_CalculatedIobCob_IsAbsentWhileHiddenDosesCanStillAct(double longestDiaHours, int standsAfterHours)
-    {
-        var from = Local(Darwin, 2024, 6, 3, 0);
-        var to = Local(Darwin, 2024, 6, 4, 0);
-        var ticks = new List<IobCobTick>();
-        for (var t = from; t < to; t += 5 * Minute)
-            ticks.Add(t < from + 2 * Hour
-                ? new IobCobTick(t, 2, IobCobSource.Device, 10, IobCobSource.Device)
-                : new IobCobTick(t, 1, IobCobSource.Calculated, 5, IobCobSource.Calculated));
-
-        var result = Calculate(Darwin, from, to, iobCob: ticks, calculatedIobCobTime: IntervalSet.Of(from, to),
-            historyVisibleFrom: from, longestDiaHours: longestDiaHours);
-
-        result.Slots[SlotAt(1, 0)].Iob!.P50.Should().Be(2, "the device's own IOB counts the hidden doses");
-        var stands = SlotAt(standsAfterHours, 0);
-        result.Slots[stands - 1].Iob.Should().BeNull("a dose hidden before the edge can still act until then");
-        result.Slots[stands - 1].Cob.Should().BeNull();
-        result.Slots[stands].Iob!.P50.Should().Be(1);
-        result.Slots[stands].Cob!.P50.Should().Be(5);
-    }
-
     [Fact]
     public void DayDates_AreGregorian_WhateverTheProcessCulture()
     {
@@ -631,5 +603,21 @@ public class DailyProfileCalculatorTests
         Time(before: 10, after: 5).Should().Equal(new MillsInterval(20 * Hour, 29 * Hour));
         Time(before: 5, after: 10).Should().Equal(
             new MillsInterval(20 * Hour, 28 * Hour), new MillsInterval(29 * Hour, 30 * Hour));
+    }
+
+    [Fact]
+    public void Glucose_NamesTheSideOfAPercentileThatIsAStandIn()
+    {
+        double[] values = [100, 120, 401, 401, 401];
+        var from = Utc(2024, 6, 10, 0);
+        var result = Calculate(TimeZoneInfo.Utc, from, from + 5 * 24 * Hour, glucose: values.Select((mgdl, day) => new GlucoseSample(
+            from + day * 24 * Hour, mgdl, mgdl > 400 ? SensorRangeSide.Above : null)));
+
+        var slot = result.Slots[0].Glucose!;
+        slot.OutsideSensorRange!.P25.Should().BeNull();
+        slot.OutsideSensorRange.P50.Should().Be(SensorRangeSide.Above);
+        slot.OutsideSensorRange.P90.Should().Be(SensorRangeSide.Above);
+        slot.MeanIsEstimate.Should().BeTrue();
+        slot.PercentilesAreEstimates.Should().BeFalse();
     }
 }

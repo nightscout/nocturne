@@ -5,6 +5,12 @@
   import BasalInjectionMarker from "./BasalInjectionMarker.svelte";
   import { markerKey } from "../keys.js";
 
+  interface Props {
+    onMarkerClick?: (treatmentId: string) => void;
+  }
+
+  let { onMarkerClick }: Props = $props();
+
   const ctx = getGlucoseChartContext();
   const chartCtx = getChartContext();
 
@@ -23,6 +29,7 @@
         lineBottom={chartCtx.height}
         units={marker.units}
         insulinName={marker.insulinName ?? undefined}
+        onclick={onMarkerClick && marker.id ? () => onMarkerClick(marker.id) : undefined}
       />
     {/each}
   </ChartClipPath>

@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.API.Services.Alerts.Providers;
+using Nocturne.API.Tests.Services.Notifications;
 using Nocturne.Core.Constants;
 using Nocturne.Tests.Shared.Logging;
 using Nocturne.Core.Contracts.Notifications;
@@ -222,7 +223,7 @@ public class InAppProviderTests
     }
 
     [Fact]
-    public async Task SendAsync_UnevaluableNotice_IsNotMirroredToDevices()
+    public async Task SendAsync_UnevaluableNotice_ReachesTheDesktopInWords()
     {
         string? type = null, title = null, subtitle = null;
         NotificationCategory? category = null;
@@ -248,14 +249,17 @@ public class InAppProviderTests
             CancellationToken.None);
 
         type.Should().Be(InAppNotificationType.AlertUnevaluable.ToWireString());
-        DeviceNotificationMirror.Qualifies(new InAppNotificationDto
+        var onDevice = await DeviceText.New().WordAsync(new InAppNotificationDto
         {
             Type = type!,
             Title = title!,
             Subtitle = subtitle,
             Category = category!.Value,
             Urgency = urgency!.Value,
-        }, typeMirrored: true).Should().BeFalse("its subtitle is a label key the desktop cannot resolve");
+        }, CancellationToken.None);
+        DeviceNotificationMirror.Qualifies(onDevice, typeMirrored: true).Should().BeTrue();
+        (onDevice.Title, onDevice.Subtitle).Should().Be(
+            ("Low glucose", "This rule cannot run as set, so it sends no alerts. Open Nocturne."));
     }
 
     [Fact]
@@ -337,7 +341,7 @@ public class InAppProviderTests
     }
 
     [Fact]
-    public async Task SendAsync_ForecastOffNotice_NamesTheMissingSettingForTheWebApp_AndIsNotMirrored()
+    public async Task SendAsync_ForecastOffNotice_NamesTheMissingSetting_AndReachesTheDesktopInWords()
     {
         string? type = null, title = null, subtitle = null;
         NotificationCategory? category = null;
@@ -370,14 +374,18 @@ public class InAppProviderTests
         type.Should().Be(InAppNotificationType.AlertUnevaluable.ToWireString());
         subtitle.Should().Be(NotificationLabel.AlertForecastOffSubtitle.ToWireString());
         metadata.Should().Equal(new Dictionary<string, object> { ["missingSetting"] = "insulin_action_time" });
-        DeviceNotificationMirror.Qualifies(new InAppNotificationDto
+        var onDevice = await DeviceText.New().WordAsync(new InAppNotificationDto
         {
             Type = type!,
             Title = title!,
             Subtitle = subtitle,
             Category = category!.Value,
             Urgency = urgency!.Value,
-        }, typeMirrored: true).Should().BeFalse("its subtitle is a label key, as every notice about a rule is");
+            Metadata = metadata,
+        }, CancellationToken.None);
+        DeviceNotificationMirror.Qualifies(onDevice, typeMirrored: true).Should().BeTrue();
+        (onDevice.Title, onDevice.Subtitle).Should().Be(
+            ("Low glucose", "This rule has no glucose forecast, because the settings have no insulin action time. Open Nocturne."));
     }
 
     [Fact]

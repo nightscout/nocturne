@@ -18,8 +18,8 @@ public class IobCobSeriesWindowTests
         Window.InsulinReadStart.Should().Be(FirstTick - 24 * Hour);
 
     [Fact]
-    public void Carbs_AreReadFromEightHoursBeforeTheFirstTick() =>
-        Window.CarbReadStart.Should().Be(FirstTick - 8 * Hour);
+    public void Carbs_AreReadFromADayBeforeTheFirstTick() =>
+        Window.CarbReadStart.Should().Be(FirstTick - 24 * Hour);
 
     [Fact]
     public void TempBasals_AreReadFromADayBeforeTheInsulinLookBack() =>

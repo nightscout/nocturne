@@ -34,5 +34,6 @@ test('the status endpoint\'s units read as a GlucoseUnit', () => {
   assert.equal(models.parseGlucoseUnit('mmol'), models.GlucoseUnit.Mmol);
   assert.equal(models.parseGlucoseUnit('mmol/L'), models.GlucoseUnit.Mmol);
   assert.equal(models.parseGlucoseUnit('mg/dl'), models.GlucoseUnit.MgDl);
-  assert.equal(models.parseGlucoseUnit(undefined), models.GlucoseUnit.MgDl);
+  assert.equal(models.parseGlucoseUnit(undefined), null);
+  assert.equal(models.parseGlucoseUnit('stone'), null);
 });

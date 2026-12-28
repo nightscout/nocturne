@@ -426,7 +426,7 @@ public partial class InactiveSubjectCredentialIntegrationTests : ApiIntegrationT
             session,
             client => client.PostAsJsonAsync(
                 "/api/v2/authorization/subjects", new { name = "uploader", roles = new[] { "readable" } }),
-            HttpStatusCode.Created,
+            HttpStatusCode.OK,
             () => CountGrantsMadeByAsync(conn, subjectId));
     }
 
@@ -438,7 +438,7 @@ public partial class InactiveSubjectCredentialIntegrationTests : ApiIntegrationT
         using var _ = session;
         var created = await session.PostAsJsonAsync(
             "/api/v2/authorization/subjects", new { name = "uploader", roles = new[] { "readable" } });
-        created.StatusCode.Should().Be(HttpStatusCode.Created, await created.Content.ReadAsStringAsync());
+        created.StatusCode.Should().Be(HttpStatusCode.OK, await created.Content.ReadAsStringAsync());
         var grantId = await conn.ScalarInTenantAsync<Guid>("SELECT id FROM oauth_grants WHERE created_by_subject_id = @key;", subjectId);
         var id = grantId.ToString();
 

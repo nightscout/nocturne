@@ -390,10 +390,11 @@ public class GlookoChangedDosesTests
         ShouldChangeNothing(Read(v3, new Sent(4)), stored);
     }
 
-    /// <summary>Carbs of a food have no sync key, and those of a carbs event name their feed.</summary>
+    /// <summary>Carbs of a food have no sync key, and those of a carbs event or an extended bolus name their feed.</summary>
     [Theory]
     [InlineData(null)]
     [InlineData("glooko_carbs_event_1")]
+    [InlineData("glooko_extended_carbs_1")]
     public void Carbs_that_came_with_no_bolus_are_not_taken_for_those_of_one(string? syncIdentifier)
     {
         var stored = Read(v3: false, new Sent(6));

@@ -26,6 +26,10 @@ public class CareLinkData
     [JsonPropertyName("medicalDeviceFamily")]
     public string? MedicalDeviceFamily { get; set; }
 
+    /// <summary>Whether the payload is of a Guardian sensor on its own, which has no pump.</summary>
+    [JsonIgnore]
+    public bool IsGuardian => MedicalDeviceFamily?.Contains("Guardian", StringComparison.OrdinalIgnoreCase) == true;
+
     [JsonPropertyName("pumpModelNumber")]
     public string? PumpModelNumber { get; set; }
 

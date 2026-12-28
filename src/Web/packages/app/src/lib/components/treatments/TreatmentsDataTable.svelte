@@ -32,6 +32,7 @@
 </script>
 
 <script lang="ts">
+  import { getRecordZone } from "#lib/hooks/record-zone.svelte.js";
   import { PrintMode } from "#lib/components/charts/print/print-mode.svelte.js";
   import { notAvailableText } from "#lib/utils/access-text.svelte.js";
   import { cn } from "#lib/utils/index.js";
@@ -68,6 +69,8 @@
   }
 
   let { rows, withheld = false, onDelete, onBulkDelete, onRowClick }: Props = $props();
+
+  const zone = getRecordZone();
 
   // Table state
   let sorting = $state<SortingState>([{ id: "time", desc: true }]);
@@ -134,7 +137,7 @@
 
   function formatMills(mills: number | undefined): string {
     if (!mills) return "\u2014";
-    return formatDateTimeCompact(new Date(mills).toISOString());
+    return formatDateTimeCompact(mills, zone.current);
   }
 
   /** Get the primary value column content for an entry record */

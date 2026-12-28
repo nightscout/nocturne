@@ -1,7 +1,11 @@
 <script lang="ts">
-  /** Names the patient's zone to a viewer whose own clock differs from it, and is nothing else. */
+  /**
+   * Names the zone a page's times are in, the patient's unless the page set another, to a viewer
+   * whose own clock differs from it, and is nothing else.
+   */
   import { onMount } from "svelte";
   import { getLocalTimeZone } from "@internationalized/date";
+  import { getRecordZone } from "#lib/hooks/record-zone.svelte.js";
   import { reportTimeZone } from "#lib/reports/report-day.js";
   import { keepSameClock } from "#lib/utils/timezone.js";
 
@@ -11,7 +15,8 @@
     viewerZone = getLocalTimeZone();
   });
 
-  const zone = $derived(reportTimeZone());
+  const recordZone = getRecordZone();
+  const zone = $derived(recordZone.current ?? reportTimeZone());
 </script>
 
 {#if viewerZone !== null && !keepSameClock(zone, viewerZone)}

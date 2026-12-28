@@ -61,24 +61,51 @@ public class GlucoseStreamFirstArrivalTests(RlsCompletenessFixture fx) : IAsyncL
         clamped.Window.Should().Contain(catchUp).And.NotContain(onTimeBeforeTheEdge, "the window read stays clamped");
     }
 
+    [Fact]
+    public async Task The_arrivals_hold_every_live_copy_with_a_value_in_the_half_open_window()
+    {
+        var from = _now.AddHours(-10);
+        var to = _now.AddHours(-5);
+        var first = await SeedAsync(from, from.AddMinutes(20), "xdrip", "phone", _writer);
+        var duplicate = await SeedAsync(from.AddHours(1), from.AddHours(1), "xdrip", null, null, "is_duplicate = true");
+        var secondary = await SeedAsync(from.AddHours(2), from.AddHours(2), "xdrip", null, null, "is_secondary_stream = true");
+        await SeedAsync(from.AddHours(3), from.AddHours(3), "xdrip", null, null, "quality = 'Invalid'");
+        await SeedAsync(from.AddHours(3), from.AddHours(3), "xdrip", null, null, "mgdl = 0");
+        await SeedAsync(from.AddHours(3), from.AddHours(3), "xdrip", null, null, deleted: true);
+        await SeedAsync(from.AddMinutes(-1), from, "xdrip", null, null);
+        await SeedAsync(to, to, "xdrip", null, null);
+
+        await using var scope = _provider.CreateAsyncScope();
+        TenantReaderData.Resolve(scope.ServiceProvider, _tenant);
+        var arrivals = await Repository(scope).GetArrivalsAsync(from, to);
+
+        arrivals.Select(a => (a.Reading.Id, a.IsCanonical)).Should()
+            .BeEquivalentTo([(first, true), (duplicate, false), (secondary, false)]);
+        var arrival = arrivals.Single(a => a.Reading.Id == first);
+        arrival.Reading.Should().BeEquivalentTo(new { WriterGrantId = _writer, DataSource = "xdrip", Device = "phone" });
+        (arrival.ArrivedAt - arrival.Reading.Timestamp).Should().BeCloseTo(TimeSpan.FromMinutes(20), TimeSpan.FromMilliseconds(1));
+    }
+
+    private static SensorGlucoseRepository Repository(AsyncServiceScope scope) => new(
+        scope.ServiceProvider.GetRequiredService<INocturneDbContextFactory>(),
+        Mock.Of<IDuplicateLinker>(),
+        new TestAuditActor(),
+        NullLogger<SensorGlucoseRepository>.Instance, TimeProvider.System);
+
     private async Task<(List<GlucoseStreamArrival> Arrivals, List<Guid> Window)> ReadAsync(bool clamped)
     {
         await using var scope = _provider.CreateAsyncScope();
         TenantReaderData.Resolve(scope.ServiceProvider, _tenant);
         if (clamped)
             scope.ServiceProvider.GetRequiredService<ICategoryReadContext>().ClampMemberHistory();
-        var repository = new SensorGlucoseRepository(
-            scope.ServiceProvider.GetRequiredService<INocturneDbContextFactory>(),
-            Mock.Of<IDuplicateLinker>(),
-            new TestAuditActor(),
-            NullLogger<SensorGlucoseRepository>.Instance, TimeProvider.System);
+        var repository = Repository(scope);
         var arrivals = (await repository.GetStreamFirstArrivalsAsync()).ToList();
         var window = (await repository.GetStreamReadingsAsync(_now.AddDays(-2), _now)).Select(r => r.Id).ToList();
         return (arrivals, window);
     }
 
     private async Task<Guid> SeedAsync(
-        DateTime at, DateTime arrival, string? source, string? device, Guid? writer, bool deleted = false)
+        DateTime at, DateTime arrival, string? source, string? device, Guid? writer, string? set = null, bool deleted = false)
     {
         var id = Guid.NewGuid();
         await using var conn = await fx.OpenMigratorConnectionAsync();
@@ -98,6 +125,13 @@ public class GlucoseStreamFirstArrivalTests(RlsCompletenessFixture fx) : IAsyncL
         cmd.Parameters.Add(new NpgsqlParameter("writer", NpgsqlTypes.NpgsqlDbType.Uuid) { Value = (object?)writer ?? DBNull.Value });
         cmd.Parameters.Add(new NpgsqlParameter("deleted", NpgsqlTypes.NpgsqlDbType.TimestampTz) { Value = deleted ? _now : DBNull.Value });
         await cmd.ExecuteNonQueryAsync();
+        if (set is not null)
+        {
+            await using var update = conn.CreateCommand();
+            update.CommandText = $"UPDATE sensor_glucose SET {set} WHERE id = @id";
+            update.Parameters.AddWithValue("id", id);
+            await update.ExecuteNonQueryAsync();
+        }
         return id;
     }
 }

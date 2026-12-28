@@ -65,16 +65,9 @@ export type ReplayEventKind =
 export interface ReplayResult {
   order: string[];
   events: { at: string; rule_id: string; kind: ReplayEventKind }[];
-  leaf_transitions: {
+  node_transitions: {
     rule_id: string;
-    leaves: { leaf_id: number; points: { at_ms: number; value: boolean; unknown?: boolean }[] }[];
-  }[];
-  ticks: {
-    at: string;
-    rules: (
-      | { rule_id: string; met: boolean; firing: boolean }
-      | { rule_id: string; skipped: true }
-    )[];
+    nodes: { node_id: number; points: { at_ms: number; value: boolean; unknown?: boolean }[] }[];
   }[];
 }
 

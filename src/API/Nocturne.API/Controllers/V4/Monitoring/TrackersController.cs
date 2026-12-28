@@ -71,7 +71,7 @@ public class TrackersController : ControllerBase, IWriteScopedController
         );
 
     private static TrackerNotificationThreshold Threshold(CreateNotificationThresholdRequest request) =>
-        new(Guid.Empty, request.Urgency, request.Hours, request.Description, request.DisplayOrder);
+        new(request.Id ?? Guid.Empty, request.Urgency, request.Hours, request.Description, request.DisplayOrder);
 
     #endregion
 
@@ -93,7 +93,9 @@ public class TrackersController : ControllerBase, IWriteScopedController
 
         var definitions = await _trackers.GetDefinitionsAsync(category, HttpContext.RequestAborted);
 
-        return Ok(definitions.Select(TrackerDefinitionDto.From).ToArray());
+        var off = await _trackers.GetAlertsOffAsync(definitions, HttpContext.RequestAborted);
+
+        return Ok(definitions.Select(d => TrackerDefinitionDto.From(d, off)).ToArray());
     }
 
     /// <summary>
@@ -168,7 +170,8 @@ public class TrackersController : ControllerBase, IWriteScopedController
         if (definition == null)
             return NotFound();
 
-        return Ok(TrackerDefinitionDto.From(definition));
+        return Ok(TrackerDefinitionDto.From(
+            definition, await _trackers.GetAlertsOffAsync([definition], HttpContext.RequestAborted)));
     }
 
     /// <summary>
@@ -245,6 +248,7 @@ public class TrackersController : ControllerBase, IWriteScopedController
                 LowReservoirUnits = request.LowReservoirUnits,
                 LowReservoirUrgency = request.LowReservoirUrgency,
                 NotificationThresholds = request.NotificationThresholds?.Select(Threshold).ToList(),
+                NamesThresholds = request.NotificationThresholds?.Any(t => t.Id is not null) ?? false,
                 IsFavorite = request.IsFavorite,
                 DashboardVisibility = request.DashboardVisibility,
                 StartEventType = request.StartEventType,
@@ -610,6 +614,12 @@ public class NotificationThresholdDto
     public Guid? AlertRuleId { get; set; }
 
     /// <summary>
+    /// Whether that rule is off, so this threshold never alerts. Null in an answer that does not read the rules,
+    /// as the answer to a save.
+    /// </summary>
+    public bool? AlertIsOff { get; set; }
+
+    /// <summary>
     /// Minutes from a run's reference time (start, or the scheduled time for an Event tracker) at
     /// which this threshold fires, resolved by <see cref="TrackerSchedule.OffsetMinutes"/>. Null when
     /// it can never fire. <see cref="Hours"/> is what the user typed; this is what it means.
@@ -674,6 +684,12 @@ public class TrackerDefinitionDto
     /// </summary>
     public NotificationUrgency LowReservoirUrgency { get; set; } = NotificationUrgency.Warn;
 
+    /// <summary>
+    /// Whether the low-reservoir rule is off, so the level never alerts. Null as
+    /// <see cref="NotificationThresholdDto.AlertIsOff"/> is.
+    /// </summary>
+    public bool? LowReservoirAlertIsOff { get; set; }
+
     // Notification thresholds (many-to-one relationship)
     public List<NotificationThresholdDto> NotificationThresholds { get; set; } = [];
 
@@ -701,6 +717,16 @@ public class TrackerDefinitionDto
 
     public DateTime CreatedAt { get; set; }
     public DateTime? UpdatedAt { get; set; }
+
+    /// <summary><paramref name="definition"/> with which of its alerts are <paramref name="off"/>.</summary>
+    public static TrackerDefinitionDto From(TrackerDefinition definition, TrackerAlertsOff off)
+    {
+        var dto = From(definition);
+        dto.LowReservoirAlertIsOff = off.LowReservoirOf.Contains(definition.Id);
+        foreach (var threshold in dto.NotificationThresholds)
+            threshold.AlertIsOff = threshold.AlertRuleId is { } rule && off.ThresholdRules.Contains(rule);
+        return dto;
+    }
 
     public static TrackerDefinitionDto From(TrackerDefinition definition) =>
         new()
@@ -942,6 +968,12 @@ public class UpdateTrackerDefinitionRequest
 
 public class CreateNotificationThresholdRequest
 {
+    /// <summary>
+    /// For an update: the stored threshold this one is, which keeps its alert, or the empty id for a new one.
+    /// When no threshold of the update has an id, the stored alerts are paired with the thresholds by time.
+    /// </summary>
+    public Guid? Id { get; set; }
+
     public NotificationUrgency Urgency { get; set; }
     public int Hours { get; set; }
     public string? Description { get; set; }

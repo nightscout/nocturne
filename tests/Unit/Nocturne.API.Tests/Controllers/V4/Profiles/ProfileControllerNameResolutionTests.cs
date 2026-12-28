@@ -158,19 +158,20 @@ public class ProfileControllerNameResolutionTests
     [Theory]
     [InlineData(ProfileDeletionRefusal.DefaultProfile)]
     [InlineData(ProfileDeletionRefusal.DefaultLater)]
+    [InlineData(ProfileDeletionRefusal.DefaultPlanned)]
     [InlineData(ProfileDeletionRefusal.OnlyProfile)]
     public async Task Delete_TranslatesARefusalIntoAConflictNamingTheProfile(ProfileDeletionRefusal refusal)
     {
         _deletionService
-            .Setup(s => s.DeleteByProfileNameAsync("Default", It.IsAny<CancellationToken>()))
+            .Setup(s => s.DeleteByProfileNameAsync("Default@@@@@1700000000000 (90%)", It.IsAny<CancellationToken>()))
             .ReturnsAsync(new ProfileDeletionResult(refusal, 0));
 
-        var result = await _sut.DeleteProfileByName("Default");
+        var result = await _sut.DeleteProfileByName("Default@@@@@1700000000000 (90%)");
 
         var problem = result.Should().BeOfType<ObjectResult>().Subject;
         problem.StatusCode.Should().Be(StatusCodes.Status409Conflict);
         problem.Value.Should().BeOfType<ProblemDetails>()
-            .Which.Detail.Should().Contain("Default");
+            .Which.Detail.Should().Contain("'Default' ").And.NotContain("@@@@@");
     }
 
     [Fact]

@@ -1,6 +1,8 @@
 <script lang="ts">
   import { page } from "$app/state";
   import { notAvailableText } from "#lib/utils/access-text.svelte.js";
+  import { satisfiesScope } from "#lib/authorization/scopes.js";
+  import { permissionGatedMutationError } from "#lib/forms/submit-error.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import { Input } from "#lib/components/ui/input/index.js";
   import {
@@ -28,9 +30,10 @@
   import Clock from "@lucide/svelte/icons/clock";
   import ChevronRight from "@lucide/svelte/icons/chevron-right";
   import RefreshCw from "@lucide/svelte/icons/refresh-cw";
-  import type { CompressionLowSuggestion } from "#lib/api/index.js";
+  import type { CompressionLowSuggestion, DetectionResult } from "#lib/api/index.js";
   import FigureStrip from "#lib/components/reports/FigureStrip.svelte";
   import { setReportPrintMeta } from "#lib/components/reports/print/report-print.svelte.js";
+  import CompressionLowRunResult from "#lib/components/reports/CompressionLowRunResult.svelte";
   import { plural } from "#lib/utils/plural.js";
 
   const COMPRESSION_LOWS = "/reports/data-quality/compression-lows";
@@ -71,19 +74,21 @@
       .length
   );
 
-  // Detection trigger state
+  // Detection writes suggestions, so the server gates it on glucose write.
+  const canDetect = $derived(
+    satisfiesScope(page.data.effectivePermissions ?? [], "glucose.readwrite")
+  );
+  let detectionError = $state<string | null>(null);
   let testStartDate = $state("");
   let testEndDate = $state("");
   let isDetecting = $state(false);
-  let detectionResult = $state<{
-    totalSuggestionsCreated?: number;
-    nightsProcessed?: number;
-  } | null>(null);
+  let detectionResult = $state<DetectionResult | null>(null);
 
   async function handleTriggerDetection() {
     if (!testStartDate) return;
     isDetecting = true;
     detectionResult = null;
+    detectionError = null;
     try {
       const result = await triggerCompressionLowDetection({
         startDate: testStartDate,
@@ -91,6 +96,11 @@
       });
       detectionResult = result;
       suggestionsResource.refresh();
+    } catch (err) {
+      detectionError = permissionGatedMutationError(
+        err,
+        "To run detection, you must have the glucose.readwrite permission."
+      );
     } finally {
       isDetecting = false;
     }
@@ -198,7 +208,7 @@
       </Card>
     {/if}
 
-    {#if !page.data.isShareHost}
+    {#if canDetect}
       <Card class="print:hidden">
         <CardHeader>
           <CardTitle class="text-base">Run detection</CardTitle>
@@ -227,12 +237,13 @@
               Run detection
             </Button>
           </div>
+          {#if detectionError}
+            <p role="alert" class="mt-4 text-sm text-destructive">{detectionError}</p>
+          {/if}
           {#if detectionResult}
-            <p class="mt-4 text-sm text-muted-foreground">
-              Found {detectionResult.totalSuggestionsCreated} compression low(s) across
-              {detectionResult.nightsProcessed}
-              night(s)
-            </p>
+            <div class="mt-4">
+              <CompressionLowRunResult result={detectionResult} />
+            </div>
           {/if}
         </CardContent>
       </Card>

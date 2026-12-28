@@ -1,12 +1,18 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { glucoseChartLookback, glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
 import {
+  offeredReadOnly,
   paletteItems,
   paletteItemsFor,
   paletteKeywordWords,
   paletteStatValues,
   type PaletteKeywordKey,
 } from "./command-palette-items.svelte.js";
+import {
+  buildAppNavigation,
+  readOnlyMenu,
+  type NavViewer,
+} from "#lib/navigation/app-navigation.svelte.js";
 import { isTenantlessRoute } from "#lib/navigation/tenantless-navigation.js";
 import {
   reportCategories,
@@ -278,5 +284,85 @@ describe("stat labels", () => {
     );
 
     expect(values).toEqual({ iob: "1.2 U", cob: undefined, cage: "2d 2h", sage: undefined });
+  });
+});
+
+describe("a viewer who may only read", () => {
+  const MEMBER: NavViewer = {
+    user: { subjectId: "s1" },
+    isGuestSession: false,
+    isPlatformAdmin: false,
+    grantedScopes: ["*"],
+    tenantCount: 1,
+    tenantless: false,
+  };
+  const share = (...grantedScopes: string[]): NavViewer => ({
+    ...MEMBER,
+    user: null,
+    grantedScopes,
+  });
+
+  function offered(viewer: NavViewer) {
+    const inMenu = readOnlyMenu(viewer);
+    return paletteItemsFor(false, {
+      grantedScopes: viewer.grantedScopes,
+      anonymous: !viewer.user,
+    }).filter((item) => !inMenu || offeredReadOnly(item, inMenu));
+  }
+  const hrefs = (viewer: NavViewer) =>
+    offered(viewer)
+      .flatMap((item) => item.href ?? [])
+      .sort();
+  const menu = (viewer: NavViewer) =>
+    buildAppNavigation(viewer)
+      .flatMap((item) => [item.href, ...(item.children ?? []).map((child) => child.href)])
+      .filter((href) => href !== undefined);
+
+  it.each([
+    ["a share of glucose", share("glucose.read")],
+    ["a share of glucose and reports", share("glucose.read", "reports.read")],
+    ["a share of everything", share("*")],
+    ["a guest link", { ...MEMBER, isGuestSession: true }],
+    [
+      "a guest link of glucose",
+      { ...MEMBER, isGuestSession: true, grantedScopes: ["glucose.read"] },
+    ],
+  ])("offers %s the pages of its menu and no other", (_, viewer) => {
+    const pages = menu(viewer);
+    // The menu has one entry for a report of several pages, and the palette one for each page.
+    const reportOf = (href: string) =>
+      pages.find((page) => page !== "/reports" && href.startsWith(`${page}/`)) ?? href;
+
+    expect(pages).toContain("/");
+    // The palette has no entry for the page that lists the reports.
+    expect(new Set(hrefs(viewer).map(reportOf))).toEqual(
+      new Set(pages.filter((href) => href !== "/reports"))
+    );
+  });
+
+  it("offers no action, and no figure that leads to a withheld report", () => {
+    const viewer = share("glucose.read", "reports.read");
+    const pages = menu(viewer);
+
+    expect(offered(viewer).filter((item) => item.group === "actions")).toEqual([]);
+    const figures = offered(viewer).filter((item) => item.group === "stats");
+    expect(figures.map((item) => item.id)).toContain("stat-tir");
+    expect(figures.map((item) => item.id)).not.toContain("stat-cob");
+    for (const figure of figures) expect(pages).toContain(figure.linkedHref);
+  });
+
+  it("keeps the settings of the viewer's own device", () => {
+    expect(
+      offered(share("glucose.read"))
+        .filter((item) => item.group === "quick-settings")
+        .map((item) => item.id)
+    ).toEqual(["qs-dark-mode", "qs-glucose-units", "qs-chart-lookback"]);
+  });
+
+  it("leaves a member every entry", () => {
+    expect(readOnlyMenu(MEMBER)).toBeNull();
+    expect(offered(MEMBER)).toHaveLength(
+      paletteItemsFor(false, { grantedScopes: ["*"], anonymous: false }).length
+    );
   });
 });

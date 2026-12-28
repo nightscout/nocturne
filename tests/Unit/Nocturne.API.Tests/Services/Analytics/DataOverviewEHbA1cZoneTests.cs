@@ -45,7 +45,7 @@ public class DataOverviewEHbA1cZoneTests : IDisposable
                 return context;
             });
         _service = new DataOverviewService(
-            factory.Object,
+            DataOverviewReaders.Over(factory.Object),
             new TenantClockResolver(
                 _settings.Object, new CategoryReadContext(), new ShareClockDouble(_settings.Object),
                 NullLogger<TenantClockResolver>.Instance),

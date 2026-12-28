@@ -2586,6 +2586,30 @@
      "aggregate": null,
      "marker": null,
      "setting": false
+    },
+    {
+     "name": "sensorLowPercent",
+     "label": "Sensor showed LOW",
+     "kind": "percent",
+     "unit": "%",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": "mean",
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "sensorHighPercent",
+     "label": "Sensor showed HIGH",
+     "kind": "percent",
+     "unit": "%",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": "mean",
+     "marker": null,
+     "setting": false
     }
    ],
    "xKinds": [
@@ -2611,7 +2635,9 @@
      ],
      "onRequest": [
       "basalEstimated",
-      "basalScheduleMissingHours"
+      "basalScheduleMissingHours",
+      "sensorLowPercent",
+      "sensorHighPercent"
      ]
     }
    ],
@@ -2664,7 +2690,9 @@
         "totalBolus",
         "totalBasal",
         "basalScheduleMissingHours",
-        "totalCarbs"
+        "totalCarbs",
+        "sensorLowPercent",
+        "sensorHighPercent"
        ],
        "counts": [],
        "required": true,
@@ -2742,7 +2770,9 @@
         "totalBolus",
         "totalBasal",
         "basalScheduleMissingHours",
-        "totalCarbs"
+        "totalCarbs",
+        "sensorLowPercent",
+        "sensorHighPercent"
        ],
        "counts": [],
        "required": true,
@@ -2806,7 +2836,9 @@
         "totalBolus",
         "totalBasal",
         "basalScheduleMissingHours",
-        "totalCarbs"
+        "totalCarbs",
+        "sensorLowPercent",
+        "sensorHighPercent"
        ],
        "counts": [],
        "required": true,
@@ -2826,7 +2858,9 @@
         "totalBolus",
         "totalBasal",
         "basalScheduleMissingHours",
-        "totalCarbs"
+        "totalCarbs",
+        "sensorLowPercent",
+        "sensorHighPercent"
        ],
        "counts": [],
        "required": false,
@@ -3392,6 +3426,30 @@
      "aggregate": "mean",
      "marker": null,
      "setting": false
+    },
+    {
+     "name": "sensorLowPercent",
+     "label": "Sensor showed LOW",
+     "kind": "percent",
+     "unit": "%",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": "mean",
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "sensorHighPercent",
+     "label": "Sensor showed HIGH",
+     "kind": "percent",
+     "unit": "%",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": "mean",
+     "marker": null,
+     "setting": false
     }
    ],
    "xKinds": [
@@ -3405,7 +3463,10 @@
       "ehba1c",
       "weightedMean"
      ],
-     "onRequest": []
+     "onRequest": [
+      "sensorLowPercent",
+      "sensorHighPercent"
+     ]
     }
    ],
    "marks": [
@@ -3444,7 +3505,9 @@
        "input": "fields",
        "fields": [
         "ehba1c",
-        "weightedMean"
+        "weightedMean",
+        "sensorLowPercent",
+        "sensorHighPercent"
        ],
        "counts": [],
        "required": true,
@@ -3496,7 +3559,9 @@
        "input": "fields",
        "fields": [
         "ehba1c",
-        "weightedMean"
+        "weightedMean",
+        "sensorLowPercent",
+        "sensorHighPercent"
        ],
        "counts": [],
        "required": true,
@@ -3508,7 +3573,9 @@
        "input": "field",
        "fields": [
         "ehba1c",
-        "weightedMean"
+        "weightedMean",
+        "sensorLowPercent",
+        "sensorHighPercent"
        ],
        "counts": [],
        "required": false,
@@ -6490,6 +6557,30 @@
      "setting": true
     },
     {
+     "name": "sensorLowPercent",
+     "label": "Sensor showed LOW",
+     "kind": "percent",
+     "unit": "%",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": "mean",
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "sensorHighPercent",
+     "label": "Sensor showed HIGH",
+     "kind": "percent",
+     "unit": "%",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": "mean",
+     "marker": null,
+     "setting": false
+    },
+    {
      "name": "sentence",
      "label": "Sentence",
      "kind": "category",
@@ -6529,7 +6620,9 @@
      ],
      "onRequest": [
       "targetLow",
-      "targetHigh"
+      "targetHigh",
+      "sensorLowPercent",
+      "sensorHighPercent"
      ]
     }
    ],
@@ -6590,7 +6683,9 @@
         "high",
         "veryHigh",
         "targetLow",
-        "targetHigh"
+        "targetHigh",
+        "sensorLowPercent",
+        "sensorHighPercent"
        ],
        "counts": [
         2,
@@ -6621,7 +6716,9 @@
         "high",
         "veryHigh",
         "targetLow",
-        "targetHigh"
+        "targetHigh",
+        "sensorLowPercent",
+        "sensorHighPercent"
        ],
        "counts": [
         1
@@ -6691,7 +6788,9 @@
         "high",
         "veryHigh",
         "targetLow",
-        "targetHigh"
+        "targetHigh",
+        "sensorLowPercent",
+        "sensorHighPercent"
        ],
        "counts": [],
        "required": true,
@@ -6764,7 +6863,9 @@
         "high",
         "veryHigh",
         "targetLow",
-        "targetHigh"
+        "targetHigh",
+        "sensorLowPercent",
+        "sensorHighPercent"
        ],
        "counts": [],
        "required": true,
@@ -7858,6 +7959,30 @@
      "aggregate": null,
      "marker": null,
      "setting": true
+    },
+    {
+     "name": "sensorLowPercent",
+     "label": "Sensor showed LOW",
+     "kind": "percent",
+     "unit": "%",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": "mean",
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "sensorHighPercent",
+     "label": "Sensor showed HIGH",
+     "kind": "percent",
+     "unit": "%",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": "mean",
+     "marker": null,
+     "setting": false
     }
    ],
    "xKinds": [],
@@ -7906,7 +8031,9 @@
       "daysWithData",
       "readingsPerDay",
       "basalEstimated",
-      "basalScheduleMissingHours"
+      "basalScheduleMissingHours",
+      "sensorLowPercent",
+      "sensorHighPercent"
      ]
     },
     {
@@ -7953,7 +8080,9 @@
       "daysWithData",
       "readingsPerDay",
       "basalEstimated",
-      "basalScheduleMissingHours"
+      "basalScheduleMissingHours",
+      "sensorLowPercent",
+      "sensorHighPercent"
      ]
     }
    ],

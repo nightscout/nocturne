@@ -534,7 +534,7 @@ public class DeliveredBasalTests
             Records(suspensions: PumpSuspensions.Of([Suspension(1, 6)]), doses: [Dose(3)]), Flat());
         var inferred = await DeliverAsync(
             Records(
-                suspensions: PumpSuspensions.Of([Suspension(1, null)]).ResumedBy([], [new Bolus { Timestamp = Start.AddHours(6), Insulin = 1 }]),
+                suspensions: PumpSuspensions.Of([Suspension(1, null)]).ResumedBy([], [new Bolus { Timestamp = Start.AddHours(6), Insulin = 1 }], []),
                 doses: [Dose(3)]),
             Flat());
 

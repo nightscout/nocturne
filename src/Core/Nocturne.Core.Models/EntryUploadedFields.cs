@@ -6,6 +6,11 @@ namespace Nocturne.Core.Models;
 /// drops it), and the <c>created_at</c> a v3 create stamps from <c>date</c>, into the V4 glucose record, so the
 /// projected entry returns them as uploaded.
 /// </summary>
+/// <remarks>
+/// NIGHTSCOUT-COMPAT: Nightscout serves every field of an entry. The <c>isBackfill</c>, <c>receivedTime</c>,
+/// <c>condition</c> and <c>isCalibration</c> of false that Loop sends are dropped: no client reads them, and they
+/// would be stored with every reading.
+/// </remarks>
 public static class EntryUploadedFields
 {
     private const string Units = "units";

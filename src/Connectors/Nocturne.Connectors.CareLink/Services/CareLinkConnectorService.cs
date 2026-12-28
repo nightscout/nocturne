@@ -35,7 +35,6 @@ public class CareLinkConnectorService
     private readonly CareLinkSensorGlucoseMapper _sgMapper;
 
     private string? _cachedBleVersion;
-    private string? _initialRefreshToken;
     private TokenSession? _session;
 
     public CareLinkConnectorService(
@@ -60,24 +59,6 @@ public class CareLinkConnectorService
 
     public override string ServiceName => ServiceNames.CareLinkConnector;
 
-    protected override async Task PrepareSignInAsync(
-        CareLinkConnectorConfiguration config, CancellationToken cancellationToken)
-    {
-        // Seed the token provider with persisted secrets so refresh is available immediately
-        var secrets = await _configService.GetSecretsAsync("CareLink");
-        secrets.TryGetValue("refresh_token", out var savedRefreshToken);
-        secrets.TryGetValue("client_id", out var savedClientId);
-        secrets.TryGetValue("token_url", out var savedTokenUrl);
-        secrets.TryGetValue("audience", out var savedAudience);
-
-        TokenProvider.InitializeFromSecrets(
-            savedRefreshToken,
-            savedClientId,
-            savedTokenUrl,
-            savedAudience);
-        _initialRefreshToken = TokenProvider.CurrentRefreshToken;
-    }
-
     /// <inheritdoc />
     protected override async Task<SyncResult> SyncWithTokenAsync(
         SyncRequest request,
@@ -90,10 +71,6 @@ public class CareLinkConnectorService
         // Held for per-request use; never mutate DefaultRequestHeaders
         _session = session;
         TrackSuccessfulRequest();
-
-        // Authentication is where Auth0 rotates the refresh token, and a sync that then finds no
-        // readable data still has to keep the new one: the old one is spent.
-        await PersistRefreshTokenIfChangedAsync(cancellationToken);
 
         var userInfo = await FetchUserInfoAsync(config, cancellationToken);
         var role = userInfo?.Role ?? string.Empty;
@@ -110,13 +87,13 @@ public class CareLinkConnectorService
         await ConfigureCareLinkTimezoneAsync(data, cancellationToken);
 
         var activeTypes = ResolveActiveTypes(request, config);
-        var isStale = IsDataStale(data);
+        var firstSeen = await RememberLastUploadAsync(data, cancellationToken);
 
         var pumpOffset = await ResolvePumpOffsetAsync(data, result, cancellationToken);
 
         if (pumpOffset is { Ms: var ms })
         {
-            await PublishSensorGlucoseStepAsync(data, ms, config, activeTypes, isStale, result, cancellationToken);
+            await PublishSensorGlucoseStepAsync(data, ms, firstSeen, config, activeTypes, result, cancellationToken);
             await PublishDeviceStatusStepAsync(data, ms, config, activeTypes, result, cancellationToken);
             await PublishAlarmStepAsync(data, ms, config, activeTypes, result, cancellationToken);
         }
@@ -169,6 +146,39 @@ public class CareLinkConnectorService
                 "[{ConnectorSource}] The CareLink payload has no {Missing}; its pump times were read with the tenant's time zone",
                 ConnectorSource, missing);
         return offset;
+    }
+
+    /// <summary>
+    ///     Keeps the pump's last upload where the connection list finds it, and returns what an earlier sync kept
+    ///     of the same one. A payload that names no upload, or comes from a Guardian sensor with no pump,
+    ///     clears it, since the one kept may be another patient's.
+    /// </summary>
+    private async Task<ConnectorLastUpload?> RememberLastUploadAsync(CareLinkData data, CancellationToken ct)
+    {
+        var (wasRead, kept) = await ReadStateBestEffortAsync<(bool, ConnectorLastUpload?)>(
+            "read the last pump upload",
+            (false, null),
+            async () => (true, await VendorStateAsync<ConnectorLastUpload>(ConnectorLastUpload.VendorStateKey, ct)),
+            ct);
+        if (!wasRead)
+            return null;
+
+        var hasServerTime = CareLinkPumpOffset.HasServerTime(data.CurrentServerTime);
+        var current = new ConnectorLastUpload(
+            data.LastMedicalDeviceDataUpdateServerTime,
+            hasServerTime ? data.CurrentServerTime : null,
+            data.MedicalDeviceTime);
+        if (current.UploadedAt is null || data.IsGuardian)
+            current = null;
+        if (kept?.UploadedAtMills == current?.UploadedAtMills
+            && (kept?.SeenAtMills is not null || current?.SeenAtMills is null))
+            return kept;
+
+        await WriteStateBestEffortAsync(
+            "record the last pump upload",
+            () => SetVendorStateAsync(ConnectorLastUpload.VendorStateKey, current, ct),
+            ct);
+        return null;
     }
 
     /// <summary>
@@ -255,34 +265,36 @@ public class CareLinkConnectorService
     }
 
     /// <summary>
-    ///     Publishes sensor glucose, skipping when glucose is disabled or the data is stale.
+    ///     Publishes sensor glucose. The readings of a silent pump that cannot be dated
+    ///     (<see cref="CareLinkPumpSilence"/>) are counted as unreadable.
     /// </summary>
     private async Task PublishSensorGlucoseStepAsync(
         CareLinkData data,
         double pumpOffsetMs,
+        ConnectorLastUpload? firstSeen,
         CareLinkConnectorConfiguration config,
         HashSet<SyncDataType> activeTypes,
-        bool isStale,
         SyncResult result,
         CancellationToken cancellationToken)
     {
         if (!activeTypes.Contains(SyncDataType.Glucose))
             return;
 
-        if (isStale)
-        {
-            // The payload arrived and held nothing recent enough to publish, which is a checked
-            // result rather than an unchecked one, so it still owes the tenant a count.
-            _logger.LogDebug("[{ConnectorSource}] Skipping SGVs — data is stale (>{Threshold} min)",
-                ConnectorSource, CareLinkConstants.StaleDataThresholdMinutes);
-            RecordPublishOutcome(result, SyncDataType.Glucose, 0, success: true);
-            return;
-        }
-
         try
         {
-            await PublishRecordTypeAsync(result, activeTypes,
-                _sgMapper.Map(data, pumpOffsetMs), config, cancellationToken);
+            var undated = new List<DateTime>();
+            var silentSince = CareLinkPumpSilence.SilentSince(data, Clock.GetUtcNow());
+            var readings = _sgMapper.Map(data, pumpOffsetMs, silentSince, firstSeen, undated);
+            if (undated.Count > 0)
+            {
+                // Most are stored from before the silence, and the connection list shows the last upload.
+                Unread.CountedOnly += undated.Count;
+                _logger.LogWarning(
+                    "[{ConnectorSource}] Left out {Count} readings: the pump time stood still since the last pump upload at {LastUpload:o}, so it cannot date them",
+                    ConnectorSource, undated.Count, silentSince);
+            }
+
+            await PublishRecordTypeAsync(result, activeTypes, readings, config, cancellationToken);
         }
         catch (HttpRequestException ex) when (!ConnectorFaults.IsFinalRefusal(ex))
         {
@@ -296,9 +308,6 @@ public class CareLinkConnectorService
         }
     }
 
-    /// <summary>
-    ///     Publishes device status (always, even when data is stale).
-    /// </summary>
     private async Task PublishDeviceStatusStepAsync(
         CareLinkData data,
         double pumpOffsetMs,
@@ -442,8 +451,7 @@ public class CareLinkConnectorService
 
     /// <summary>
     ///     Publishes treatments (boluses, carbs, temp basals) plus notification events from the
-    ///     periodic payload. These are historical markers with their own timestamps, so staleness
-    ///     does not apply.
+    ///     periodic payload.
     /// </summary>
     /// <remarks>
     ///     A temp basal's id holds its corrected start. Read with the tenant's zone, that start moves when the
@@ -461,23 +469,28 @@ public class CareLinkConnectorService
         var pumpOffsetMs = pumpOffset.Ms;
         try
         {
-            var withoutAmount = new List<DateTime>();
-            var boluses = CareLinkTreatmentMapper.MapBoluses(data, pumpOffsetMs, withoutAmount);
-            if (withoutAmount.Count > 0 && activeTypes.Contains(SyncDataType.Boluses))
-            {
-                result.DosesUnreadable += withoutAmount.Count;
+            var served = new List<FeedRecord>();
+            var boluses = CareLinkTreatmentMapper.MapBoluses(data, pumpOffsetMs, served);
+            if (activeTypes.Contains(SyncDataType.Boluses)
+                && Unread.Take(UnreadRecordKind.Insulin, served) is > 0 and var withoutAmount)
                 _logger.LogWarning(
-                    "[{ConnectorSource}] Left out {Count} boluses with no delivered amount",
-                    ConnectorSource, withoutAmount.Count);
-            }
+                    "[{ConnectorSource}] Left out {Count} boluses with no delivered amount or time",
+                    ConnectorSource, withoutAmount);
 
             await PublishRecordTypeAsync(result, activeTypes, boluses, config, cancellationToken);
 
             await PublishRecordTypeAsync(result, activeTypes,
                 CareLinkTreatmentMapper.MapCarbIntakes(data, pumpOffsetMs), config, cancellationToken);
 
-            await PublishRecordTypeAsync(result, activeTypes,
-                CareLinkTreatmentMapper.MapTempBasals(data, pumpOffsetMs), config, cancellationToken,
+            var servedBasals = new List<FeedRecord>();
+            var tempBasals = CareLinkTreatmentMapper.MapTempBasals(data, pumpOffsetMs, servedBasals);
+            if (activeTypes.Contains(SyncDataType.TempBasals)
+                && Unread.Take(UnreadRecordKind.Insulin, servedBasals) is > 0 and var unreadBasals)
+                _logger.LogWarning(
+                    "[{ConnectorSource}] Left out {Count} automatic basal deliveries with no amount or time",
+                    ConnectorSource, unreadBasals);
+
+            await PublishRecordTypeAsync(result, activeTypes, tempBasals, config, cancellationToken,
                 publish: Recorrecting || pumpOffset.Source is CareLinkPumpOffsetSource.ServerTime
                     ? null
                     : (publisher, spans, source, origin, token) =>
@@ -630,7 +643,7 @@ public class CareLinkConnectorService
     /// </summary>
     private void NoteEndpointFailure(ConnectorSyncReason? cause)
     {
-        if (cause is not null && RequestFailure == ConnectorSyncReason.FetchFailed)
+        if (cause is not null && RequestFailure.Reason == ConnectorSyncReason.FetchFailed)
             NoteRequestFailure(cause);
     }
 
@@ -837,34 +850,22 @@ public class CareLinkConnectorService
     }
 
     /// <summary>
-    ///     Persists the refresh token to secrets storage if it changed since the secrets were loaded.
+    ///     Stores the refresh token the sign-in ended with, which Auth0 rotates, and what it is redeemed with.
     /// </summary>
-    private async Task PersistRefreshTokenIfChangedAsync(CancellationToken ct)
+    protected override async Task StoreSignInAsync(CareLinkConnectorConfiguration config, CancellationToken cancellationToken)
     {
-        var cached = await TokenProvider.GetCachedSessionAsync();
-        var currentRefreshToken = cached?.Metadata?.GetValueOrDefault("RefreshToken");
-        if (string.IsNullOrEmpty(currentRefreshToken) || currentRefreshToken == _initialRefreshToken)
-            return;
+        var signedIn = (await TokenProvider.GetCachedSessionAsync())?.Metadata;
+        var updates = signedIn?.GetValueOrDefault("RefreshToken") is { Length: > 0 } refreshToken
+            ? CareLinkSignInSecrets.Updates(
+                refreshToken,
+                config.Username,
+                signedIn.GetValueOrDefault("ClientId"),
+                signedIn.GetValueOrDefault("TokenUrl"),
+                signedIn.GetValueOrDefault("Audience"))
+            : new Dictionary<string, string?>();
 
-        // Merge rather than save outright: the stored secrets are one document, so writing
-        // only the session's own keys would drop the user's configured password.
-        var updates = new Dictionary<string, string?>
-        {
-            ["refresh_token"] = currentRefreshToken,
-            ["client_id"] = cached?.Metadata?.GetValueOrDefault("ClientId"),
-            ["token_url"] = cached?.Metadata?.GetValueOrDefault("TokenUrl"),
-            ["audience"] = cached?.Metadata?.GetValueOrDefault("Audience"),
-        };
-
-        // A missing value means the session simply did not carry it, so leave what is stored.
-        foreach (var key in updates.Where(u => string.IsNullOrEmpty(u.Value)).Select(u => u.Key).ToList())
-            updates.Remove(key);
-
-        if (!await _configService.TryPersistSecretsAsync("CareLink", updates, _logger, ct))
-            return;
-
-        _logger.LogInformation("[{ConnectorSource}] Persisted updated refresh token", ConnectorSource);
-        _initialRefreshToken = currentRefreshToken;
+        if (await _configService.TryPersistSecretsAsync(config, updates, _logger, cancellationToken))
+            _logger.LogInformation("[{ConnectorSource}] Persisted updated refresh token", ConnectorSource);
     }
 
     /// <summary>
@@ -898,18 +899,6 @@ public class CareLinkConnectorService
     {
         if (response.StatusCode == HttpStatusCode.Unauthorized)
             TokenProvider.InvalidateToken();
-    }
-
-    /// <summary>
-    ///     Returns true if the last medical device update is older than the staleness threshold.
-    /// </summary>
-    private static bool IsDataStale(CareLinkData data)
-    {
-        if (!CareLinkPumpOffset.HasServerTime(data.CurrentServerTime) || data.LastMedicalDeviceDataUpdateServerTime == 0)
-            return false;
-
-        var ageMins = (data.CurrentServerTime - data.LastMedicalDeviceDataUpdateServerTime) / 60_000.0;
-        return ageMins > CareLinkConstants.StaleDataThresholdMinutes;
     }
 
     /// <summary>

@@ -4,10 +4,12 @@ import { entryIdentity, unseenEntries } from "./entry-identity";
 import { markedRead } from "./notification-read";
 import { answerOf } from "./read-answer";
 import { serverTime } from "./server-clock.svelte";
-import { readingKey, type FirstReading } from "./first-reading";
+import { readingKey, type FirstReading, type HeldReading } from "./first-reading";
 import {
   GlucoseList,
+  NoteList,
   RecordList,
+  type WindowListOptions,
   entryRecordId,
   newestCapped,
   newestFirst,
@@ -15,6 +17,7 @@ import {
   type StorageAction,
 } from "./window-list.svelte";
 import {
+  DAY_MS,
   initialReadWindows,
   initialReadsClock,
   initialReadsStash,
@@ -45,6 +48,7 @@ import type {
   BGCheck,
   Note,
   DeviceEvent,
+  BasalInjection,
   ChartThresholdsDto,
   SensorGlucose,
   SensorGlucoseClient,
@@ -65,6 +69,7 @@ import * as alarmState from "#lib/stores/alarm-state.svelte.js";
 import { closeAlertNotification, raiseAlertNotification } from "./alert-notifications.svelte";
 import { getContext, setContext, untrack } from "svelte";
 import {
+  basalInjectionClient,
   bgCheckClient,
   bolusClient,
   carbIntakeClient,
@@ -170,26 +175,26 @@ export const READ_LISTS = [
   "bgChecks",
   "notes",
   "deviceEvents",
+  "basalInjections",
 ] as const;
 
 export type ReadList = (typeof READ_LISTS)[number];
 
 /** The lists that keep their own rows, reads and gaps. */
 function createLists() {
-  const care = <T extends { id?: string; mills?: number }>(
+  const careOptions = <T extends { id?: string; mills?: number }>(
     name: string,
     client: () => {
       getAll(from: string, to: string, limit: number): Promise<{ data?: T[]; withheld?: boolean }>;
     }
-  ) =>
-    new RecordList<T>({
-      name,
-      cap: CARE_RECORD_CAP,
-      read: (from, to, limit) =>
-        client()
-          .getAll(from, to, limit)
-          .then((page) => (page.withheld ? "refused" : pageRows(page))),
-    });
+  ): WindowListOptions<T> => ({
+    name,
+    cap: CARE_RECORD_CAP,
+    read: (from, to, limit) =>
+      client()
+        .getAll(from, to, limit)
+        .then((page) => (page.withheld ? "refused" : pageRows(page))),
+  });
   return {
     glucose: new GlucoseList({
       name: "glucose",
@@ -201,11 +206,16 @@ function createLists() {
         read: (from) => loadInitialGlucose(sensorGlucoseClient(), from),
       },
     }),
-    boluses: care<Bolus>("boluses", () => bolusClient()),
-    carbIntakes: care<CarbIntake>("carbIntakes", () => carbIntakeClient()),
-    bgChecks: care<BGCheck>("bgChecks", () => bgCheckClient()),
-    notes: care<Note>("notes", () => noteClient()),
-    deviceEvents: care<DeviceEvent>("deviceEvents", () => deviceEventClient()),
+    boluses: new RecordList(careOptions<Bolus>("boluses", () => bolusClient())),
+    carbIntakes: new RecordList(careOptions<CarbIntake>("carbIntakes", () => carbIntakeClient())),
+    bgChecks: new RecordList(careOptions<BGCheck>("bgChecks", () => bgCheckClient())),
+    notes: new NoteList(careOptions<Note>("notes", () => noteClient())),
+    deviceEvents: new RecordList(
+      careOptions<DeviceEvent>("deviceEvents", () => deviceEventClient())
+    ),
+    basalInjections: new RecordList(
+      careOptions<BasalInjection>("basalInjections", () => basalInjectionClient())
+    ),
   };
 }
 
@@ -214,6 +224,16 @@ type StoreLists = ReturnType<typeof createLists>;
 /** The lists that know which period a missed read left open. */
 export type RowList = keyof StoreLists;
 
+/** The lists of the kinds an entry can be of. */
+const ENTRY_LISTS = [
+  "boluses",
+  "carbIntakes",
+  "bgChecks",
+  "notes",
+  "deviceEvents",
+  "basalInjections",
+] as const satisfies RowList[];
+
 /** The list a native record broadcast lands in, by its `recordType`; the store holds no other. */
 const RECORD_TYPE_LISTS: Partial<Record<string, Exclude<keyof StoreLists, "glucose">>> = {
   bolus: "boluses",
@@ -221,6 +241,7 @@ const RECORD_TYPE_LISTS: Partial<Record<string, Exclude<keyof StoreLists, "gluco
   bgCheck: "bgChecks",
   note: "notes",
   deviceEvent: "deviceEvents",
+  basalInjection: "basalInjections",
 };
 
 /** The native records the summary's IOB, COB, basal and loop status come from. */
@@ -578,6 +599,12 @@ export class RealtimeStore {
   set deviceEvents(rows: DeviceEvent[]) {
     this.lists.deviceEvents.rows = rows;
   }
+  get basalInjections(): BasalInjection[] {
+    return this.lists.basalInjections.rows;
+  }
+  set basalInjections(rows: BasalInjection[]) {
+    this.lists.basalInjections.rows = rows;
+  }
 
   /**
    * Latest pump reservoir (units), null when the pump reports no numeric level or the read of the
@@ -658,12 +685,36 @@ export class RealtimeStore {
   /** A derived of its own, so a change of an older entry gives {@link currentEntry} no new object. */
   private newestReading = $derived(this.sensorReadingsNewestFirst.at(0));
 
+  /** The newest readings as one key, which changes when one arrives among them. */
+  readonly newestReadings = $derived(
+    this.sensorReadingsNewestFirst.slice(0, RECENT_READINGS).map(readingKey).join()
+  );
+
   /**
-   * The newest reading. The store's copy of the document's reading keeps what the server said of
-   * it, since the summary can already describe a later reading the store does not hold yet.
+   * The primary CGM's reading while the server holds it as the current one, although another CGM
+   * can have a newer one. `keepSummaryFresh` writes it.
+   */
+  heldReading = $state.raw<HeldReading | null>(null);
+
+  /**
+   * {@link heldReading} as the store has it, until its time is over. The store can lack it: the
+   * CGM's newest reading can be a copy that deduplication hides.
+   */
+  private heldEntry = $derived.by((): Entry | FirstReading | undefined => {
+    const { heldReading, newestReading } = this;
+    if (!heldReading || !newestReading || serverTime(this.now) > heldReading.heldUntil)
+      return undefined;
+    const key = readingKey(heldReading);
+    return this.sensorReadingsNewestFirst.find((e) => readingKey(e) === key) ?? heldReading;
+  });
+
+  /**
+   * The newest reading, or the primary CGM's while the server holds it. The store's copy of the
+   * document's reading keeps what the server said of it, since the summary can already describe a
+   * later reading the store does not hold yet.
    */
   currentEntry = $derived.by((): (Entry & Partial<Pick<FirstReading, "served">>) | null => {
-    const newest = this.newestReading;
+    const newest = this.heldEntry ?? this.newestReading;
     if (!newest) return this.currentReadingLoaded ? null : this.firstReading;
     const { firstReading } = this;
     return firstReading && readingKey(newest) === readingKey(firstReading)
@@ -695,7 +746,7 @@ export class RealtimeStore {
    */
   nowMinute = $derived(Math.floor(this.now / 60_000) * 60_000);
 
-  /** Recent v4 entries — merged boluses + carb intakes + bg checks + notes + device events */
+  /** The v4 entries of every kind from the last day. */
   recentEntries = $derived.by((): EntryRecord[] => {
     const oneDayAgo = this.nowMinute - 24 * 60 * 60 * 1000;
     return mergeEntryRecords({
@@ -704,6 +755,7 @@ export class RealtimeStore {
       bgChecks: this.bgChecks.filter((b) => (b.mills ?? 0) > oneDayAgo),
       notes: this.notes.filter((n) => (n.mills ?? 0) > oneDayAgo),
       deviceEvents: this.deviceEvents.filter((d) => (d.mills ?? 0) > oneDayAgo),
+      basalInjections: this.basalInjections.filter((i) => (i.mills ?? 0) > oneDayAgo),
     });
   });
 
@@ -841,11 +893,7 @@ export class RealtimeStore {
         answerOf("tracker definitions", trackersClient().getDefinitions(), []),
         answerOf("active trackers", trackersClient().getActiveInstances(), []),
         this.readNotifications(),
-        Promise.all(
-          (["boluses", "carbIntakes", "bgChecks", "notes", "deviceEvents"] as const).map((list) =>
-            this.lists[list].read(now)
-          )
-        ),
+        Promise.all(ENTRY_LISTS.map((list) => this.lists[list].read(now))),
       ]);
       this.websocketClient.prefetchTicket();
       releaseInitialReads();
@@ -1472,7 +1520,25 @@ export class RealtimeStore {
     const de = this.deviceEvents.find((d) => d.id === treatmentId || d.legacyId === treatmentId);
     if (de) return { kind: "deviceEvent", data: de };
 
+    const injection = this.basalInjections.find(
+      (i) => i.id === treatmentId || i.legacyId === treatmentId
+    );
+    if (injection) return { kind: "basalInjection", data: injection };
+
     return undefined;
+  }
+
+  /**
+   * Whether {@link findCorrelatedEntries} can answer all of a record's group. A list may lack a part
+   * that is over a day old, since an edit of it drops it, and a part that a failed read missed.
+   */
+  holdsGroupOf({ data: { correlationId, mills = 0 } }: EntryRecord): boolean {
+    if (!correlationId) return true;
+    return (
+      mills > this.now - DAY_MS &&
+      !this.awaitsFirstRead(...ENTRY_LISTS) &&
+      !this.lacksRowsSince(mills - 1, ...ENTRY_LISTS)
+    );
   }
 
   /**
@@ -1503,6 +1569,10 @@ export class RealtimeStore {
     for (const de of this.deviceEvents) {
       if (de.correlationId === corrId && de.id !== record.data.id)
         results.push({ kind: "deviceEvent", data: de });
+    }
+    for (const i of this.basalInjections) {
+      if (i.correlationId === corrId && i.id !== record.data.id)
+        results.push({ kind: "basalInjection", data: i });
     }
     return results;
   }

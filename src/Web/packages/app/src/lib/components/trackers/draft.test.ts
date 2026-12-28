@@ -48,6 +48,18 @@ describe("tracker draft", () => {
     });
   });
 
+  it("posts a stored threshold under its id and a new one under the empty id", () => {
+    const draft = draftFrom(sensor);
+    draft.notifications.push({ urgency: NotificationUrgency.Info, hours: 12 });
+
+    expect(postedThresholds(draft).map((t) => t.id)).toEqual([
+      "t1",
+      "t2",
+      "t3",
+      "00000000-0000-0000-0000-000000000000",
+    ]);
+  });
+
   it("starts a new definition with thresholds that belong to no rule", () => {
     const draft = newDraftFrom(sensor);
 

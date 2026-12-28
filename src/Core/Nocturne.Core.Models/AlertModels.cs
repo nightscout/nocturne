@@ -295,16 +295,14 @@ public record SensorContext
     // ----- Phase 2 leaves -----
 
     /// <summary>
-    /// Coarse glucose bucket derived from the active TargetRangeEntry boundaries and
-    /// <see cref="LatestValue"/>, or from clinical defaults when the profile has no target range.
+    /// Coarse glucose bucket of <see cref="LatestValue"/>, placed as docs/alerts/engine-semantics.md §4 says.
     /// Null when no glucose reading is available or the target range could not be read, where a
     /// <c>glucose_bucket</c> condition is unknown.
     /// </summary>
     public GlucoseBucket? GlucoseBucket { get; init; }
 
     /// <summary>
-    /// The low end of the profile's target range in effect at the evaluation instant, in mg/dL: the
-    /// entry <see cref="GlucoseBucket"/> is placed with. Null when the profile has no target range,
+    /// The low end of the profile's target range in effect at the evaluation instant, in mg/dL. Null when the profile has no target range,
     /// where the bucket falls back to its defaults and this never does
     /// (docs/alerts/engine-semantics.md §4).
     /// </summary>
@@ -1034,6 +1032,12 @@ public class AlertTrackerState
     public string? HeldFacts { get; set; }
 
     /// <summary>
+    /// The rules whose alerts held this one back at its last evaluation
+    /// (docs/alerts/engine-semantics.md §7.1), read from its open hold-backs.
+    /// </summary>
+    public IReadOnlyList<Guid> HeldBackBy { get; set; } = [];
+
+    /// <summary>
     /// The active excursion's repeat clock (docs/alerts/engine-semantics.md §6.5.7), read from the
     /// excursion so the engine can move it on a resume from hysteresis; null without one.
     /// </summary>
@@ -1229,6 +1233,14 @@ public record AlertPayload
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public SensorRangeSide? OutsideSensorRange { get; init; }
 
+    /// <summary>
+    /// <see cref="GlucoseValue"/> as text with its unit (<see cref="V4.GlucoseUnits.ToText"/>), or LOW or HIGH when
+    /// <see cref="OutsideSensorRange"/> is set. Only a webhook gets it, in the units its channel is read in; absent
+    /// on every other channel and without a value.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? GlucoseText { get; init; }
+
     /// <summary>Glucose trend direction string (e.g., "Flat", "SingleUp").</summary>
     public required string? Trend { get; init; }
 
@@ -1272,4 +1284,23 @@ public record AlertPayload
     /// <summary>Why the alert was sent again; absent on the opening's send.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public Alerts.AlertRenotifyCause? Cause { get; init; }
+
+    /// <summary>On a <see cref="Alerts.AlertPayloadKind.Resolved"/> message, when the alert ended; absent on every other kind.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public DateTime? ResolvedAt { get; init; }
+
+    /// <summary>On a <see cref="Alerts.AlertPayloadKind.Resolved"/> message, why the alert ended, when that is stored.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public Alerts.ExcursionCloseReason? Reason { get; init; }
+
+    /// <summary>On an <see cref="Alerts.AlertPayloadKind.Acknowledged"/> message, when the alert was acknowledged; absent on every other kind.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public DateTime? AcknowledgedAt { get; init; }
+
+    /// <summary>
+    /// On an <see cref="Alerts.AlertPayloadKind.Acknowledged"/> message, who acknowledged the alert, as
+    /// <c>alert_acknowledged</c> names them: usually a name, but it can be an id or the name of a clock.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? AcknowledgedBy { get; init; }
 }
