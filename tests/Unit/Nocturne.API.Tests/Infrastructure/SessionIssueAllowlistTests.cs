@@ -110,6 +110,8 @@ public partial class SessionIssueAllowlistTests
             [Api + "Services/Demo/DemoTenantService.cs: DemoTenantService.DemoTenantService"] = DemoReset,
             [Api + "Hubs/HubCredentialVerifier.cs: HubCredentialVerifier.HasSessionAsync"] =
                 "reads only: whether a hub login's session still has a live row (HasLiveSessionAsync)",
+            [Api + "Middleware/Handlers/PlatformAccessCookieHandler.cs: PlatformAccessCookieHandler.AuthenticateAsync"] =
+                "reads only: whether the session a platform-access grant was asked for with is live (HasLiveSessionAsync)",
             [Api + "Services/Auth/CallerSessionLiveness.cs: CallerSessionLiveness.IsLiveAsync"] = MintLiveness,
             [Api + "Services/Auth/CallerSessionLiveness.cs: CallerSessionLiveness._sessions"] = MintLiveness,
             [Api + "Services/Auth/CallerSessionLiveness.cs: CallerSessionLiveness.CallerSessionLiveness"] = MintLiveness,

@@ -1,8 +1,11 @@
 using FluentAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Options;
+using Nocturne.API.Controllers.V4.PlatformAdmin;
 using Nocturne.API.Controllers.V4.Relay;
 using Nocturne.API.Extensions;
+using Nocturne.API.Multitenancy;
 using Nocturne.API.Services.Relay;
 using Nocturne.API.Tests.Services.Relay;
 using Nocturne.API.Tests.TestDoubles;
@@ -42,8 +45,11 @@ public sealed class RelayDiscordControllerTests : IAsyncLifetime
 
     private readonly Guid _subjectId = Guid.CreateVersion7();
 
+    private string _baseDomain = "night.example";
+
     private RelayDiscordController Controller(bool platformAdmin = false) =>
-        new(_rig.DiscordStore, _rig.Links, _rig.Chat, SettableTenantAccessor.Resolved())
+        new(_rig.DiscordStore, _rig.Links, _rig.Chat, SettableTenantAccessor.Resolved(),
+            Options.Create(new BaseDomainOptions { BaseDomain = _baseDomain }))
         {
             ProblemDetailsFactory = new EchoingProblemDetailsFactory(),
             ControllerContext = new ControllerContext
@@ -133,6 +139,10 @@ public sealed class RelayDiscordControllerTests : IAsyncLifetime
     [InlineData("https://dana.night.example/auth/bot/discord/finalize#x")]
     [InlineData("https://user@dana.night.example/auth/bot/discord/finalize")]
     [InlineData("/auth/bot/discord/finalize")]
+    [InlineData("https://elsewhere.example/auth/bot/discord/finalize")]
+    [InlineData("https://dana-night.example/auth/bot/discord/finalize")]
+    [InlineData("https://dana.night.example.elsewhere.example/auth/bot/discord/finalize")]
+    [InlineData("https://dana.night.example:8443/auth/bot/discord/finalize")]
     public async Task AReturnAddressOtherThanAFinalizePageIsRefused(string returnTo)
     {
         var result = await Controller().AuthorizeRelayDiscord(
@@ -140,6 +150,33 @@ public sealed class RelayDiscordControllerTests : IAsyncLifetime
 
         CodeOf(result).Should().Be(RelayDiscordProblemCodes.Invalid);
         _rig.Relay.Requests.Should().NotContain(r => r.Path == RelayProtocol.DiscordAuthorizePath);
+    }
+
+    [Theory]
+    [InlineData("night.example", "https://night.example")]
+    [InlineData("night.example", "https://DANA.Night.Example")]
+    [InlineData("night.example:8443", "https://dana.night.example:8443")]
+    [InlineData("", "https://dana.night.example")]
+    public async Task AReturnAddressOnASiteOfThisInstanceIsAccepted(string baseDomain, string origin)
+    {
+        _baseDomain = baseDomain;
+
+        var result = await Controller().AuthorizeRelayDiscord(
+            new RelayDiscordAuthorizeBody { Purpose = "link", ReturnTo = origin + RelayDiscordController.FinalizePath, State = State },
+            CancellationToken.None);
+
+        result.Should().BeOfType<OkObjectResult>();
+    }
+
+    [Fact]
+    public async Task AnAddressThatIsNotDiscordsIsAnsweredAsARefusal()
+    {
+        _rig.Relay.DiscordAuthorizeAddress = "https://night.example/oauth2/authorize";
+
+        var result = await Controller().AuthorizeRelayDiscord(
+            new RelayDiscordAuthorizeBody { Purpose = "link", ReturnTo = ReturnTo, State = State }, CancellationToken.None);
+
+        CodeOf(result).Should().Be(RelayProblemCodes.Refused);
     }
 
     [Theory]

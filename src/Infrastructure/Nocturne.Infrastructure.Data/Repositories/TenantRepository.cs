@@ -302,6 +302,14 @@ public class TenantRepository : ITenantRepository
         if (entity is null)
             return false;
 
+        // No foreign key ties an import's source to the site, so the cascade leaves it. Its runs go with it.
+        await db.InTenantForTransactionAsync(id, async token =>
+        {
+            db.MigrationSources.RemoveRange(await db.MigrationSources.Where(s => s.TenantId == id).ToListAsync(token));
+            await db.SaveChangesAsync(token);
+            return true;
+        }, ct);
+
         db.Tenants.Remove(entity);
         await SaveAsync(db, ct);
         return true;

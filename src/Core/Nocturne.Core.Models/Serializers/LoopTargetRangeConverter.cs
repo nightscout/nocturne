@@ -100,7 +100,8 @@ public class LoopTargetRangeConverter : JsonConverter<LoopTargetRange?>
 
         if (value.MinValue.HasValue)
         {
-            writer.WriteNumber("minValue", value.MinValue.Value);
+            writer.WritePropertyName("minValue");
+            FiniteDoubleConverter.WriteFinite(writer, value.MinValue.Value);
         }
         else
         {
@@ -109,7 +110,8 @@ public class LoopTargetRangeConverter : JsonConverter<LoopTargetRange?>
 
         if (value.MaxValue.HasValue)
         {
-            writer.WriteNumber("maxValue", value.MaxValue.Value);
+            writer.WritePropertyName("maxValue");
+            FiniteDoubleConverter.WriteFinite(writer, value.MaxValue.Value);
         }
         else
         {

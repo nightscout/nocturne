@@ -82,7 +82,7 @@ public class CredentialAuditGuardTests
         [
             repositories + "PasskeyCredentialRepository.cs: PasskeyCredentialRepository.RemoveAsync",
             repositories + "TotpCredentialRepository.cs: TotpCredentialRepository.CreateAsync",
-            repositories + "RecoveryCodeRepository.cs: RecoveryCodeRepository.ReplaceAsync",
+            repositories + "RecoveryCodeRepository.cs: RecoveryCodeRepository.StoreAsync",
             repositories + "SubjectRepository.cs: SubjectRepository.StageOidcIdentity",
             repositories + "SubjectRepository.cs: SubjectRepository.RemoveDeadOidcIdentityAsync",
             repositories + "SubjectRepository.cs: SubjectRepository.RemoveFactorAsync",

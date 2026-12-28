@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Nocturne.API.Services.Profiles;
 using Nocturne.API.Services.V4;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
@@ -21,7 +22,8 @@ internal static class ProfileActivationSnapshots
 {
     /// <returns>
     /// The snapshot, or one carrying only <paramref name="insulin"/> when <paramref name="profileJson"/>
-    /// is absent or malformed, or null when there is neither.
+    /// is absent, malformed or holds a schedule longer than any profile's (<see cref="ProfileStoreLimits"/>), or
+    /// null when there is neither. Such a switch is still stored, and reads the stored profile it names.
     /// </returns>
     public static ProfileActivationSnapshot? From(string? profileJson, TreatmentInsulinContext? insulin)
     {
@@ -59,7 +61,7 @@ internal static class ProfileActivationSnapshots
             return null;
         }
 
-        if (data is null)
+        if (data is null || ProfileStoreLimits.HasOverlongSchedule(data))
             return null;
 
         return new ProfileActivationSnapshot

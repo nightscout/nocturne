@@ -517,7 +517,8 @@ public partial class SetupController : ControllerBase
     /// <returns>
     /// The subject, or a refusal with nothing written: <see cref="V4Problems.UsernameTaken"/> when another member
     /// of the tenant holds <paramref name="username"/> (setup reopens while former members still hold
-    /// their usernames), or <see cref="OwnerRoleMissing"/> when the tenant has no owner role.
+    /// their usernames), <see cref="OwnerRoleMissing"/> when the tenant has no owner role, or
+    /// <see cref="SetupAlreadyComplete"/> when another request completed setup as the subject meanwhile.
     /// </returns>
     private async Task<(Guid SubjectId, ObjectResult? Refusal)> EnsureOwnerSubjectAsync(
         TenantRecord tenant, string displayName, string username, CancellationToken ct)
@@ -537,7 +538,8 @@ public partial class SetupController : ControllerBase
         if (existingSubject != null)
         {
             subjectId = existingSubject.Id;
-            await _subjects.UpdateAsync(subjectId, new SubjectEdit(Name: displayName, Username: username), ct);
+            if (!await _subjects.RenameSetupOwnerAsync(tenant.Id, subjectId, displayName, username, ct))
+                return (default, SetupAlreadyComplete());
         }
         else
         {

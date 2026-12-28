@@ -186,6 +186,21 @@ public class MealReadServiceTests : IDisposable
         (meal.TotalCarbs, meal.AttributedCarbs, meal.UnspecifiedCarbs).Should().Be((48, 20, 28));
     }
 
+    [Theory]
+    [InlineData(1e300)]
+    [InlineData(double.PositiveInfinity)]
+    public async Task An_amount_nobody_eats_is_unknown_and_the_total_a_minimum(double carbs)
+    {
+        var now = DateTime.UtcNow;
+        var correlation = Guid.NewGuid();
+        SeedCarbIntake(now.AddHours(-1), 48, correlation);
+        SeedCarbIntake(now.AddHours(-1), carbs, correlation);
+
+        var meal = (await GetMeals(now.AddHours(-12), now)).Single();
+
+        (meal.TotalCarbs, meal.TotalCarbsIsMinimum, meal.ExcessCarbs).Should().Be((48, true, 0));
+    }
+
     [Fact]
     public async Task EmptyDatabase_ReturnsEmptyArray()
     {

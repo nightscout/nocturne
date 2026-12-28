@@ -101,7 +101,7 @@ public class ActivityControllerV4Tests
     }
 
     private void VerifyFetched(int count, int skip) =>
-        _service.Verify(x => x.GetShownActivitiesAsync(count, skip, It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()), Times.Once);
+        _service.Verify(x => x.GetShownActivitiesAsync(It.IsAny<IReadOnlySet<string>>(), count, skip, It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()), Times.Once);
 
     [Fact]
     public async Task GetActivities_Window_ReachesTheReadAndTheCount()
@@ -111,7 +111,7 @@ public class ActivityControllerV4Tests
 
         await _controller.GetActivities(100, 0, from, to, CancellationToken.None);
 
-        _service.Verify(x => x.GetShownActivitiesAsync(100, 0, from, to, It.IsAny<CancellationToken>()), Times.Once);
+        _service.Verify(x => x.GetShownActivitiesAsync(It.IsAny<IReadOnlySet<string>>(), 100, 0, from, to, It.IsAny<CancellationToken>()), Times.Once);
         _service.Verify(x => x.CountActivitiesByCategoryAsync(
             It.IsAny<IReadOnlySet<string>>(), from, to, It.IsAny<CancellationToken>()), Times.Once);
     }

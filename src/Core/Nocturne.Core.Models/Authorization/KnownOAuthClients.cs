@@ -283,6 +283,15 @@ public static class KnownOAuthClients
         Entries.FirstOrDefault(e => string.Equals(e.SoftwareId, softwareId, StringComparison.Ordinal));
 
     /// <summary>
+    /// How far a client <paramref name="isKnown"/> to the directory is the app its <paramref name="softwareId"/> names.
+    /// </summary>
+    public static OAuthClientIdentity IdentityOf(bool isKnown, string? softwareId, bool approvedByDeviceCode) =>
+        !isKnown ? OAuthClientIdentity.SelfRegistered
+        : approvedByDeviceCode ? OAuthClientIdentity.Unverified
+        : softwareId is { } id && MatchBySoftwareId(id) is { IsWebApp: true } ? OAuthClientIdentity.Verified
+        : OAuthClientIdentity.Claimed;
+
+    /// <summary>
     /// The identity a client is shown with. A verified client takes its name, homepage and logo from
     /// its entry, so a stored copy from before the directory changed never reaches a reader; any other
     /// client keeps what it stored. The repositories call it for every client they read from a stored row.
@@ -296,7 +305,17 @@ public static class KnownOAuthClients
         string? logoUri) =>
         isKnown && softwareId is { } id && MatchBySoftwareId(id) is { } entry
             ? new PresentedClientIdentity(entry.DisplayName, entry.DisplayName, entry.Homepage, entry.LogoUri)
-            : new PresentedClientIdentity(displayName, clientName, clientUri, logoUri);
+            : isKnown
+                ? new PresentedClientIdentity(displayName, clientName, clientUri, logoUri)
+                : new PresentedClientIdentity(displayName, clientName, WebAddress(clientUri), WebAddress(logoUri));
+
+    /// <summary><paramref name="address"/> when it is an absolute http or https address without user info, else null.</summary>
+    public static string? WebAddress(string? address) =>
+        Uri.TryCreate(address, UriKind.Absolute, out var uri)
+        && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps)
+        && uri.UserInfo.Length == 0
+            ? address
+            : null;
 }
 
 /// <summary>The name, homepage and logo a client is shown with.</summary>
@@ -338,6 +357,14 @@ public class KnownClientEntry
     /// a per-install callback registers unverified.
     /// </summary>
     public List<string> RedirectUris { get; set; } = [];
+
+    /// <summary>
+    /// Whether every redirect URI is an https address, which only the holder of its domain answers. Any app on a
+    /// device can register the scheme of another one or listen on its loopback port.
+    /// </summary>
+    public bool IsWebApp =>
+        RedirectUris.Count > 0
+        && RedirectUris.TrueForAll(uri => uri.StartsWith("https://", StringComparison.OrdinalIgnoreCase));
 
     /// <summary>
     /// The scopes the app needs for what it reads and writes. The key guide and the tests read them;

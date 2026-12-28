@@ -174,7 +174,7 @@ public class RelayOutageNoticeJob(
             {
                 await using var scope = TenantJobScope.Open(
                     serviceProvider,
-                    new TenantContext(tenant.Id, tenant.Slug, tenant.DisplayName, true, IsDemo: false),
+                    new TenantContext(tenant.Id, tenant.Slug, tenant.DisplayName, true, tenant.IsDemo),
                     AuditEndpoint);
                 all &= await TellFallbackChannelsAsync(scope.ServiceProvider, tenant.Id, outage, since, outageAt, current, ct);
                 if (outage is not (OutageEvent.StillDown or OutageEvent.StillUp))

@@ -56,6 +56,25 @@ public class AuditLogReaderTests : IDisposable
         }
     }
 
+    [Theory]
+    [InlineData("update", """{"LoopSettingsJson":{"old":"token-1","new":"token-2"},"Dia":{"old":5,"new":6}}""")]
+    [InlineData("delete", """{"LoopSettingsJson":"token-1","AdditionalPropertiesJson":"token-2","Dia":5}""")]
+    [InlineData("restore", """{"LoopSettingsJson":{"deviceToken":"token-1"},"Dia":5}""")]
+    public async Task ARowRecordedBeforeAPropertyWasMarked_IsReadRedacted(string action, string changes)
+    {
+        var row = Mutation(_tenant, 0, "TherapySettings", action);
+        row.ChangesJson = changes;
+        var other = Mutation(_tenant, 1, "Food", action);
+        other.ChangesJson = changes;
+        await StoreAsync(row, other);
+
+        var page = await Reader(_tenant).GetMutationsAsync(Window(oldestFirst: true), AnyMutation);
+
+        var read = page.Data.ToList();
+        read[0].Changes.Should().NotContain("token-").And.Contain("[redacted]").And.Contain("LoopSettingsJson").And.Contain("Dia");
+        read[1].Changes.Should().Be(changes, "no property of that record is marked");
+    }
+
     private static readonly MutationAuditFilter AnyMutation = new(null, null);
     private static readonly ReadAccessLogFilter AnyRead = new(null, null);
 

@@ -246,19 +246,34 @@ public class LegacySocketWriteServiceTests
     }
 
     [Fact]
-    public async Task DbAdd_of_a_document_the_collection_refuses_stores_none_of_the_message()
+    public async Task DbAdd_of_a_document_the_collection_refuses_stores_the_rest_of_the_message()
     {
         var scopes = new HashSet<string> { "glucose.readwrite" };
         _food.Permits = (_, document) => document!["name"]!.GetValue<string>() != "refused";
 
+        _food.Answer = document => [new LegacySocketStored((JsonObject)document.DeepClone(), Written: true)];
+
         var answer = await Handle(
-            LegacySocketEvent.DbAdd, """{"collection":"food","data":[{"name":"kept"},{"name":"refused"}]}""",
+            LegacySocketEvent.DbAdd, """{"collection":"food","data":[{"name":"kept"},{"name":"refused"},{"name":"also kept"}]}""",
             Reads with { WriteScopes = scopes });
+
+        answer.AsArray().Select(stored => stored!["name"]!.GetValue<string>()).Should().Equal("kept", "also kept");
+        _food.Added.Select(document => document["name"]!.GetValue<string>()).Should().Equal("kept", "also kept");
+        _food.Asked.Should().AllSatisfy(asked => asked.Should().Match<(string? Id, string? Document, IReadOnlySet<string> Scopes)>(
+            a => a.Id == null && ReferenceEquals(a.Scopes, scopes)));
+    }
+
+    [Theory]
+    [InlineData("""{"name":"refused"}""")]
+    [InlineData("""[{"name":"refused"},{"name":"refused"}]""")]
+    public async Task DbAdd_of_nothing_the_collection_permits_is_not_permitted(string data)
+    {
+        _food.Permits = (_, _) => false;
+
+        var answer = await Handle(LegacySocketEvent.DbAdd, $$"""{"collection":"food","data":{{data}}}""");
 
         answer.ToJsonString().Should().Be("""{"result":"Not permitted"}""");
         _food.Added.Should().BeEmpty();
-        _food.Asked.Should().AllSatisfy(asked => asked.Should().Match<(string? Id, string? Document, IReadOnlySet<string> Scopes)>(
-            a => a.Id == null && ReferenceEquals(a.Scopes, scopes)));
     }
 
     [Fact]

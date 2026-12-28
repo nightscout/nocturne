@@ -129,6 +129,30 @@ public class RecoveryCodeSpendPostgresTests(RecoveryCodeSpendPostgresTests.Datab
     }
 
     [Fact]
+    public async Task Of_codes_made_twice_at_once_one_set_stands()
+    {
+        var member = await SeedMemberAsync();
+
+        await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => Codes(Contexts(member.Tenant)).GenerateCodesAsync(member.Subject)));
+
+        (await LiveCodesAsync(member)).Should().Be(member.Codes.Count);
+    }
+
+    [Fact]
+    public async Task Of_first_codes_made_twice_at_once_the_ones_shown_are_the_ones_stored()
+    {
+        var member = await SeedMemberAsync();
+        await using (var db = await Contexts(member.Tenant).CreateAsync(Ct))
+            await db.RecoveryCodes.Where(c => c.SubjectId == member.Subject).ExecuteDeleteAsync(Ct);
+
+        var made = await Task.WhenAll(
+            Enumerable.Range(0, 4).Select(_ => Codes(Contexts(member.Tenant)).GenerateFirstCodesAsync(member.Subject)));
+
+        var shown = made.OfType<List<string>>().Should().ContainSingle().Which;
+        (await VerifyAsync(Controller(member), member with { Codes = shown })).Result.Should().BeOfType<OkObjectResult>();
+    }
+
+    [Fact]
     public async Task A_members_own_code_buys_a_session_and_is_spent()
     {
         var member = await SeedMemberAsync();
@@ -252,6 +276,7 @@ public class RecoveryCodeSpendPostgresTests(RecoveryCodeSpendPostgresTests.Datab
             LoginCodes(),
             new MemberRecoveryEligibility(
                 new TenantMemberService(new TenantMembershipRepository(Contexts(member.Tenant), AccountLinkRoutes.Off), TimeProvider.System),
+                new TeamRepository(Contexts(member.Tenant)),
                 AccountLinkRoutes.Off));
 
     [Fact]
