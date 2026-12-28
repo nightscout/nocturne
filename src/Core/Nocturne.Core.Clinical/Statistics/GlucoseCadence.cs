@@ -240,8 +240,11 @@ internal static class GlucoseCadence
     /// </summary>
     private const int SlowerRunIntervals = 8;
 
-    /// <summary>How much longer than the shortest the longest interval of such a run is: a poll every five minutes gives four to six.</summary>
-    private const double SlowerRunSpread = 1.5;
+    /// <summary>
+    /// How many times the shortest the longest interval of such a run is at most. A poll every five minutes gives four to six
+    /// minutes, less half a minute where a second app posts each reading again. A lost reading gives twice the shortest.
+    /// </summary>
+    private const double SlowerRunSpread = 1.75;
 
     /// <summary>
     /// Raises <paramref name="minutes"/>, what each reading of a time-ordered series stands for, where the source sent less
