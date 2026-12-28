@@ -8,7 +8,13 @@ const baseTime = new Date("2026-01-01T12:00:00Z").getTime();
 const minutes = (n: number) => new Date(baseTime + n * 60 * 1000);
 
 const meal = { time: minutes(60), carbs: 40, treatmentId: "meal1", recordId: "carbs1" };
-const offset = { time: minutes(90), carbs: 15, treatmentId: "meal1", recordId: "carbs1", isOffset: true };
+const offset = {
+  time: minutes(90),
+  carbs: 15,
+  treatmentId: "meal1",
+  recordId: "carbs1",
+  isOffset: true,
+};
 
 function carbGlyphs(container: HTMLElement): SVGPolygonElement[] {
   return Array.from(container.querySelectorAll("polygon"));
@@ -257,7 +263,9 @@ describe("IobCobTrack Nightscout bubbles", () => {
     const { container } = await render(Harness, {
       variant: "nightscout",
       glucoseData,
-      bolusMarkers: [{ time: minutes(120), insulin: 1, treatmentId: "upload1", recordId: "bolus1" }],
+      bolusMarkers: [
+        { time: minutes(120), insulin: 1, treatmentId: "upload1", recordId: "bolus1" },
+      ],
       onMarkerClick,
     });
 

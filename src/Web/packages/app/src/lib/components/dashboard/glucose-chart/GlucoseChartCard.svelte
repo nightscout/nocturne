@@ -560,8 +560,7 @@
       onNavigateDelivery={() => inspection.navigateTo("delivery")}
       onEditEntry={() => {
         const recordId =
-          inspection.context?.nearbyBolus?.recordId ??
-          inspection.context?.nearbyCarbs?.recordId;
+          inspection.context?.nearbyBolus?.recordId ?? inspection.context?.nearbyCarbs?.recordId;
         closeAllInspections();
         if (recordId) handleMarkerClick(recordId);
       }}

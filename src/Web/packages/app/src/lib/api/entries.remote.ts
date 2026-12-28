@@ -47,9 +47,9 @@ function readers({ apiClient }: App.Locals) {
 }
 
 /**
- * Look up a v4 entry record by its id, trying each entity type sequentially, and the records
- * of its group with it. Returns null if no collection holds the record. Rejects when the record or
- * its whole group cannot be read.
+ * Look up a v4 entry record by its id, trying each entity type sequentially, and the records of its
+ * group with it. Returns null if no collection holds the record. Rejects when the record or its
+ * whole group cannot be read.
  */
 export const getEntryById = query(
   entryIdSchema,
