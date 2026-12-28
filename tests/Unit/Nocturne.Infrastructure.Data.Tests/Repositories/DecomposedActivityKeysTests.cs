@@ -123,6 +123,37 @@ public class DecomposedActivityKeysTests : IDisposable
     }
 
     [Fact]
+    public async Task ADeletedSleepSessionHoldsTheIdOnlyWhenAnActivityStoredItBeforeAndAfterItsPurge()
+    {
+        const string activity = "Manual";
+        const string ring = "Oura";
+        await using (var db = _db.CreateContext(_tenant))
+        {
+            foreach (var (id, source) in new[] { ("row-activity", activity), ("row-ring", ring) })
+            {
+                var session = Sleep(id, source);
+                session.TenantId = _tenant;
+                session.DeletedAt = Stamp;
+                db.Add(session);
+                db.Entry(session).Property("DeletedByUser").CurrentValue = true;
+            }
+
+            foreach (var (id, source) in new[] { ("block-activity", activity), ("block-ring", ring) })
+                db.Add(new RecreationBlockEntity
+                {
+                    TenantId = _tenant, RecordTable = db.Model.FindEntityType(typeof(SleepSessionEntity))!.GetTableName()!,
+                    KeyKind = RecreationBlockKind.OriginalId, Key = id, DataSource = source, DeletedAt = Stamp,
+                });
+            await db.SaveChangesAsync();
+        }
+
+        var held = await Keys(_tenant).GetHeldLegacyIdsAsync(["row-activity", "row-ring", "block-activity", "block-ring"]);
+
+        held.Held.Should().BeEquivalentTo(["row-activity", "block-activity"]);
+        held.DeletedByUser.Should().BeEquivalentTo(["row-activity", "block-activity"]);
+    }
+
+    [Fact]
     public async Task ALiveRowBesideAUserTombstoneIsNotDeletedByUser()
     {
         var tombstone = Span("both");

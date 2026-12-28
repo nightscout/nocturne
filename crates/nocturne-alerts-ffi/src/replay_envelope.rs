@@ -22,6 +22,8 @@ struct ReplayRequest {
     #[serde(default)]
     include_ticks: bool,
     #[serde(default)]
+    include_nodes: bool,
+    #[serde(default)]
     until: Option<DateTime<Utc>>,
     #[serde(default)]
     undelivered_rule_ids: HashSet<Uuid>,
@@ -44,6 +46,7 @@ pub(crate) fn replay(request_json: &str) -> Result<Value, String> {
     }
     let options = ReplayOptions {
         include_ticks: req.include_ticks,
+        include_nodes: req.include_nodes,
         until: req.until,
         undelivered_rule_ids: req.undelivered_rule_ids,
     };

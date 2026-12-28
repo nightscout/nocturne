@@ -107,6 +107,19 @@ To remove it, open the [Treatment log](/docs/reports/treatments), select **Overr
 Do not set **All permissions** on a key for an app.
 No upload needs it. It also lets the key delete all records of a data type at once.
 
+## Revoke a key or a token
+
+1. Open **Settings**, then **Connectors & apps**.
+2. In the **Connections** card, select the entry of the app. An entry that no app used recently is in the **Not in use** group.
+3. Select **Revoke**, and confirm.
+
+The app loses access immediately.
+
+An app can use your key to make a token of its own.
+That token has its own entry with the text **Belongs to this site**, and it continues to work after you revoke the key.
+To stop the app, revoke the token also.
+Only a person who can manage the members of the site sees all of these entries and can revoke them.
+
 ## If the key has too few permissions
 
 When the key lacks a permission, Nocturne answers the request with `403 Forbidden`.

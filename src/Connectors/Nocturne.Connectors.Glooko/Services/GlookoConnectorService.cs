@@ -166,7 +166,7 @@ public class GlookoConnectorService
         if (response.StatusCode == HttpStatusCode.UnprocessableEntity)
         {
             _logger.LogWarning("Rate limited (422) fetching from {Url}", absoluteUrl);
-            throw new SourceFetchException("422 UnprocessableEntity - Rate limited", ConnectorSyncReason.RateLimited);
+            throw new SourceFetchException("422 UnprocessableEntity - Rate limited", new(ConnectorSyncReason.RateLimited, (int)response.StatusCode));
         }
 
         // 403 on a patient-scoped endpoint (e.g. {"code":"data_cant_view"}) means the cached
@@ -339,7 +339,7 @@ public class GlookoConnectorService
             _logger.LogWarning(ex,
                 "[{ConnectorSource}] Failed to fetch v3 pump-mode series; mode state spans skipped this pass",
                 ConnectorSource);
-            NoteRequestFailure(ConnectorFaults.ReasonOf(ex));
+            NoteRequestFailure(FetchFailure.Of(ex));
             return null;
         }
     }
@@ -407,7 +407,9 @@ public class GlookoConnectorService
                     await RunSyncPassAsync(
                         context, from, to, !request.To.HasValue, chunks, activeTypes, result, cancellationToken);
                     LogV3Doses(context);
+                    context.ClockCheck.Log(_logger, ConnectorSource);
                     LogReplacedDoses(context);
+                    LogFoods(context, result);
                     break;
                 }
                 catch (GlookoSessionRejectedException ex) when (attempt == 0)
@@ -660,7 +662,11 @@ public class GlookoConnectorService
         // A settled feed is not read again, so insulin it left behind stays so for this run.
         context.InsulinLeftBehind &= context.SettledFeeds.Any;
         context.V3BolusDoses.Clear();
+        if (!context.SettledFeeds.Any)
+            context.ClockCheck.Clear();
         context.ReplacedBoluses = context.ReplacedCarbs = context.RemovedBoluses = 0;
+        if (!context.SettledFeeds.Contains(GlookoConstants.FoodsPath))
+            context.FoodCounts = new GlookoFoodCounts();
 
         // SSV2 resumes from each resource's stored cursor rather than a date window, so it runs
         // once for the whole pass instead of per chunk, and brings its own profile source.
@@ -712,7 +718,7 @@ public class GlookoConnectorService
 
         if (activeTypes.Contains(SyncDataType.Profiles))
         {
-            try
+            await TryProfilesAsync(async () =>
             {
                 var deviceSettings = await FetchV3DeviceSettingsAsync(context);
                 if (deviceSettings is null)
@@ -725,24 +731,46 @@ public class GlookoConnectorService
                         context.ProfileMapper.FirstMappedPump(deviceSettings), cancellationToken);
                     if (!ownerKnown)
                         RecordFetchFailure(
-                            result, SyncDataType.Profiles, activeTypes, reason: ConnectorSyncReason.PublishFailed);
+                            result, SyncDataType.Profiles, activeTypes, failure: ConnectorSyncReason.PublishFailed);
                     else
-                        await PublishRecordTypeAsync(result, activeTypes,
-                            context.ProfileMapper.TransformDeviceSettingsToProfiles(deviceSettings, bareKeyOwner),
-                            context.Config, cancellationToken,
-                            "from device settings");
+                        await PublishProfilesAsync(
+                            context.ProfileMapper.TransformDeviceSettingsToProfiles(deviceSettings, bareKeyOwner));
 
                     await PublishRecordTypeAsync(result, activeTypes,
                         context.ProfileMapper.TransformDeviceSettingsToProfileActivations(deviceSettings),
                         context.Config, cancellationToken,
                         "device settings");
                 }
+            });
+        }
+
+        // One document that cannot be stored refuses the whole batch, so the documents are then published one by one,
+        // and it costs neither the others nor the changes of the active profile.
+        async Task PublishProfilesAsync(List<Profile> profiles)
+        {
+            Task PublishAsync(List<Profile> part) => PublishRecordTypeAsync(
+                result, activeTypes, part, context.Config, cancellationToken, "from device settings");
+
+            if (profiles.Count != 1 && await TryProfilesAsync(() => PublishAsync(profiles), record: false))
+                return;
+            foreach (var profile in profiles)
+                await TryProfilesAsync(() => PublishAsync([profile]));
+        }
+
+        async Task<bool> TryProfilesAsync(Func<Task> step, bool record = true)
+        {
+            try
+            {
+                await step();
+                return true;
             }
             catch (Exception profileEx) when (profileEx is not GlookoSessionRejectedException
                                               && ConnectorFaults.IsSourceFailure(profileEx, cancellationToken))
             {
                 _logger.LogWarning(profileEx, "[{ConnectorSource}] Failed to fetch/publish profile data", ConnectorSource);
-                RecordFetchFailure(result, SyncDataType.Profiles, activeTypes, reason: FetchReasonOf(profileEx));
+                if (record)
+                    RecordFetchFailure(result, SyncDataType.Profiles, activeTypes, failure: FetchFailure.Of(profileEx));
+                return false;
             }
         }
     }
@@ -783,15 +811,26 @@ public class GlookoConnectorService
         var config = context.Config;
 
         var landed = true;
+        context.ClockCheck.Add("food timestamp", batchData.Foods, food => food.Timestamp);
 
         var sensorGlucose = context.SensorGlucoseMapper.TransformBatchDataToSensorGlucose(batchData).ToList();
         landed &= Landed(activeTypes, SyncDataType.Glucose, sensorGlucose,
-            await PublishSensorGlucoseAsync(context, sensorGlucose, result, activeTypes, cancellationToken));
+            await PublishSensorGlucoseAsync(context, sensorGlucose, result, activeTypes, cancellationToken))
+            && await RemoveDeletedGlucoseAsync(
+                activeTypes, context.SensorGlucoseMapper.DeletedIds(batchData.Readings ?? []), cancellationToken);
 
         var bgChecks = context.SensorGlucoseMapper.TransformBatchDataToBGChecks(batchData).ToList();
         landed &= Landed(activeTypes, SyncDataType.ManualBG, bgChecks,
-            await PublishRecordTypeAsync(result, activeTypes,
-                bgChecks, config, cancellationToken));
+            await PublishFeedsAsync(context, result, activeTypes, bgChecks, check => check.Timestamp, cancellationToken,
+                GlookoConstants.MeterReadingsPath))
+            && await RemoveDeletedTreatmentsAsync(
+                activeTypes, SyncDataType.ManualBG, context.SensorGlucoseMapper.DeletedIds(batchData.MeterReadings ?? []),
+                cancellationToken);
+
+        var foodsHoldAll = context.FeedsReadInFull.Contains(GlookoConstants.FoodsPath)
+            && !context.FeedsReadFromCursor.Contains(GlookoConstants.FoodsPath);
+        CountFoods(context, batchData);
+        landed &= await NumberFoodsAsync(context, batchData, foodsHoldAll, activeTypes, result, cancellationToken);
 
         var (boluses, carbs, _) = context.V4TreatmentMapper.MapBatchData(batchData);
         var tempBasals = context.TempBasalMapper.TransformV2ToTempBasals(batchData);
@@ -809,38 +848,158 @@ public class GlookoConnectorService
                 : null,
             boluses, carbs, cancellationToken);
 
+        var deleted = context.V4TreatmentMapper.DeletedRows(batchData, boluses, carbs);
+
         landed &= Landed(activeTypes, SyncDataType.Boluses, boluses,
             await PublishInsulinAsync(context,
-                () => PublishRecordTypeAsync(result, activeTypes, boluses, config, cancellationToken)));
+                () => PublishFeedsAsync(context, result, activeTypes, boluses, bolus => bolus.Timestamp, cancellationToken,
+                    GlookoConstants.NormalBolusesPath)));
 
-        landed &= Landed(activeTypes, SyncDataType.CarbIntake, carbs,
-            await PublishRecordTypeAsync(result, activeTypes,
-                carbs, config, cancellationToken));
-        landed &= await MoveLeftOutAsync(result, activeTypes, SyncDataType.CarbIntake, leftOutCarbs,
-            (treatments, rows) => treatments.RedateCarbIntakesAsync(rows, ConnectorSource, cancellationToken));
-
-        CountUnknownDoses(result, activeTypes, SyncDataType.Boluses,
-            GlookoV4TreatmentMapper.BolusesWithoutDose(batchData), "boluses");
-
-        if (activeTypes.Contains(SyncDataType.Food) || activeTypes.Contains(SyncDataType.CarbIntake))
-            CountFoodsWithoutCarbs(result, GlookoV4TreatmentMapper.FoodsWithoutCarbs(batchData));
-
-        // After the carbs above, so a carb intake this batch inserts is stored when its foods are attributed.
         var foodEntryImports = batchData.Foods is { Length: > 0 }
             ? context.V4TreatmentMapper.MapFoodsToConnectorEntries(batchData) : [];
-        landed &= await PublishFoodEntriesAndAttributeAsync(
-            foodEntryImports, config, result, activeTypes, cancellationToken);
+        var linksRead = !activeTypes.Contains(SyncDataType.CarbIntake)
+            || await LeaveOutLinkedFoodsAsync(carbs, foodEntryImports, result, cancellationToken);
+        landed &= linksRead;
+
+        // When the links could not be read, the next sync stores the carbs.
+        foreach (var import in foodEntryImports)
+            import.Entry.BringsItsCarbs = activeTypes.Contains(SyncDataType.CarbIntake)
+                && import.CarbIntakeLegacyId is { } legacyId && (!linksRead || carbs.Exists(carb => carb.LegacyId == legacyId));
+        // Before the carbs: stored without its entry, a food without a guid has no name for a later sync to know it by.
+        var foodEntries = await PublishFoodEntriesAsync(foodEntryImports, config, result, activeTypes, cancellationToken);
+        if (foodEntries is null)
+        {
+            landed = false;
+            if (!foodsHoldAll
+                && carbs.RemoveAll(carb => batchData.FoodNumbers?.CarbIntakeIds.Contains(carb.LegacyId!) == true) > 0
+                && activeTypes.Contains(SyncDataType.CarbIntake))
+                RecordPublishOutcome(result, SyncDataType.CarbIntake, 0, success: false);
+        }
+
+        landed &= Landed(activeTypes, SyncDataType.CarbIntake, carbs,
+            await PublishFeedsAsync(context, result, activeTypes, carbs, intake => intake.Timestamp, cancellationToken,
+                GlookoConstants.NormalBolusesPath, GlookoConstants.FoodsPath));
+        landed &= await MoveRowsAsync(result, activeTypes, SyncDataType.CarbIntake, leftOutCarbs,
+            (treatments, rows) => treatments.RedateCarbIntakesAsync(rows, ConnectorSource, cancellationToken));
+
+        TakeDoses(activeTypes, SyncDataType.Boluses, context.V4TreatmentMapper.DoseRecords(batchData), "boluses");
+
+        if (activeTypes.Contains(SyncDataType.Food) || activeTypes.Contains(SyncDataType.CarbIntake))
+            TakeFoods(context.V4TreatmentMapper.FoodRecords(batchData));
+
+        // After the carbs above, so a carb intake this batch inserts is stored when its foods are attributed.
+        await AttributeFoodEntriesAsync(foodEntryImports, foodEntries ?? [], cancellationToken);
 
         var stateSpans = context.StateSpanMapper.TransformV2ToStateSpans(batchData);
-        landed &= Landed(activeTypes, SyncDataType.StateSpans, stateSpans,
-            await PublishRecordTypeAsync(result, activeTypes,
-                stateSpans, config, cancellationToken));
+        var modesLanded = Landed(activeTypes, SyncDataType.StateSpans, stateSpans,
+            await PublishFeedsAsync(context, result, activeTypes, stateSpans, span => span.StartTimestamp, cancellationToken,
+                GlookoConstants.SuspendBasalsPath));
 
-        landed &= Landed(activeTypes, SyncDataType.TempBasals, tempBasals.Spans,
+        TakeTempBasals(activeTypes, tempBasals);
+        landed &= modesLanded & await MoveBasalsToPumpClockAsync(result, activeTypes, tempBasals, cancellationToken);
+        var basalsLanded = Landed(activeTypes, SyncDataType.TempBasals, tempBasals.Spans,
             await PublishTempBasalsAsync(context, result, activeTypes, tempBasals, basalRead, cancellationToken));
+        landed &= basalsLanded;
 
-        return landed;
+        landed &= await RemoveDeletedAsync(
+            activeTypes, SyncDataType.StateSpans, context.StateSpanMapper.DeletedV2StateSpans(batchData),
+            (publisher, ids) => publisher.Metadata.WithdrawStateSpansAsync(ConnectorSource, ids, cancellationToken));
+        landed &= await RemoveDeletedAsync(
+            activeTypes, SyncDataType.TempBasals, tempBasals.DeletedIds,
+            (publisher, ids) => publisher.Treatments.DeleteTempBasalsAsync(ConnectorSource, ids, cancellationToken),
+            held: context.InsulinHeld);
+        if (basalRead is { Window: not null, ShortFeeds.Count: 0 })
+        {
+            landed &= !basalsLanded || await RemoveUnrepeatedBasalsAsync(context, activeTypes, tempBasals, cancellationToken);
+            landed &= !modesLanded || await RemoveUnrepeatedModesAsync(activeTypes, stateSpans, cancellationToken);
+        }
+
+        return landed && await RemoveDeletedDosesAsync(context, activeTypes, deleted, cancellationToken);
     }
+
+    /// <summary>
+    ///     Removes the stored doses, carbs and food entries that Glooko sent as deleted. It comes after every publish of
+    ///     the batch, and only when they landed: a dose that Glooko changed can come as a deleted record and a new one, and must not be
+    ///     missing in between.
+    /// </summary>
+    /// <returns>Whether they were removed, or there was nothing to remove.</returns>
+    private async Task<bool> RemoveDeletedDosesAsync(
+        GlookoSyncContext context, HashSet<SyncDataType> activeTypes, GlookoDeletedRows deleted,
+        CancellationToken cancellationToken)
+    {
+        var removed = await RemoveAsync(SyncDataType.Boluses, deleted.Boluses, held: context.InsulinHeld);
+        removed &= await RemoveAsync(SyncDataType.BasalInjections, deleted.BasalInjections, held: context.InsulinHeld);
+        removed &= await RemoveAsync(SyncDataType.CarbIntake, deleted.Carbs, held: false);
+        return removed & await RemoveDeletedAsync(
+            activeTypes, SyncDataType.Food, deleted.FoodEntries,
+            (publisher, ids) => publisher.Metadata.WithdrawConnectorFoodEntriesAsync(ConnectorSource, ids, cancellationToken));
+
+        Task<bool> RemoveAsync(SyncDataType type, IReadOnlySet<string> ids, bool held) =>
+            RemoveDeletedTreatmentsAsync(activeTypes, type, ids, cancellationToken, held);
+    }
+
+    /// <inheritdoc cref="RemoveDeletedAsync"/>
+    private Task<bool> RemoveDeletedTreatmentsAsync(
+        HashSet<SyncDataType> activeTypes, SyncDataType type, IReadOnlySet<string> deletedIds,
+        CancellationToken cancellationToken, bool held = false) =>
+        RemoveDeletedAsync(
+            activeTypes, type, deletedIds,
+            (publisher, ids) => publisher.Treatments.WithdrawTreatmentsAsync(type, ConnectorSource, ids, cancellationToken), held);
+
+    /// <inheritdoc cref="RemoveDeletedAsync"/>
+    private Task<bool> RemoveDeletedGlucoseAsync(
+        HashSet<SyncDataType> activeTypes, IReadOnlySet<string> deletedIds, CancellationToken cancellationToken) =>
+        RemoveDeletedAsync(
+            activeTypes, SyncDataType.Glucose, deletedIds,
+            (publisher, ids) => publisher.Copied.DeleteAsync<SensorGlucose>(ConnectorSource, ids, cancellationToken));
+
+    /// <summary>
+    ///     Removes the stored rows of records Glooko sent as deleted. A windowed read also removes a span it no
+    ///     longer finds, but a read from a cursor holds only what changed, so this is its one way to learn of a deletion.
+    /// </summary>
+    /// <param name="held">Whether the batch changes no stored insulin (<see cref="GlookoSyncContext.InsulinHeld"/>).</param>
+    /// <returns>Whether they were removed, or there was nothing to remove.</returns>
+    private async Task<bool> RemoveDeletedAsync(
+        HashSet<SyncDataType> activeTypes, SyncDataType type, IReadOnlySet<string> deletedIds,
+        Func<IConnectorPublisher, IReadOnlySet<string>, Task<int>> remove, bool held = false)
+    {
+        if (deletedIds.Count == 0 || !activeTypes.Contains(type))
+            return true;
+        if (held || Publisher is not { IsAvailable: true } publisher)
+            return false;
+
+        var removed = 0;
+        foreach (var ids in deletedIds.Chunk(GlookoConstants.Ssv2PageSize))
+            removed += await remove(publisher, ids.ToHashSet());
+        if (removed > 0)
+            _logger.LogInformation(
+                "[{ConnectorSource}] Removed {Count} {Type} records that Glooko no longer gives", ConnectorSource, removed, type);
+        return true;
+    }
+
+    /// <summary>
+    ///     Removes the stored basals of a second showing (<see cref="GlookoRepeatedHour"/>) that a complete read no longer
+    ///     gives, in a run that moves rows: in the new zone that hour can come once. The basal of the first showing keeps
+    ///     its id and moves, and the other one would stay at the old time beside it.
+    /// </summary>
+    private Task<bool> RemoveUnrepeatedBasalsAsync(
+        GlookoSyncContext context, HashSet<SyncDataType> activeTypes, GlookoTempBasals tempBasals, CancellationToken cancellationToken) =>
+        !MovesRows || tempBasals.SkippedRecords > 0
+            ? Task.FromResult(true)
+            : RemoveDeletedAsync(
+                activeTypes, SyncDataType.TempBasals,
+                GlookoTempBasalId.WithoutSecond(tempBasals.Spans.Select(span => span.LegacyId!).Concat(tempBasals.LeftOutIds)),
+                (publisher, ids) => publisher.Treatments.DeleteTempBasalsAsync(ConnectorSource, ids, cancellationToken),
+                held: context.InsulinHeld);
+
+    /// <summary>As <see cref="RemoveUnrepeatedBasalsAsync"/>, for the pump modes.</summary>
+    private Task<bool> RemoveUnrepeatedModesAsync(
+        HashSet<SyncDataType> activeTypes, GlookoStateSpans modes, CancellationToken cancellationToken) =>
+        !MovesRows || modes.SkippedRecords > 0
+            ? Task.FromResult(true)
+            : RemoveDeletedAsync(
+                activeTypes, SyncDataType.StateSpans, GlookoTempBasalId.WithoutSecond(modes.Select(mode => mode.OriginalId!)),
+                (publisher, ids) => publisher.Metadata.WithdrawStateSpansAsync(ConnectorSource, ids, cancellationToken));
 
     /// <summary>A Glooko feed that carries insulin.</summary>
     /// <param name="Id">Its V2 or SSV2 path, or the name of its V3 series.</param>
@@ -966,30 +1125,105 @@ public class GlookoConnectorService
     ///     Moves the stored rows of boluses the run leaves out, in a re-correction whose zones are walked. Any other
     ///     run that moves rows does it in <see cref="MoveStoredInsulinAsync"/>.
     /// </summary>
+    /// <returns>Whether every row was moved.</returns>
     private Task<bool> MoveLeftOutBolusesAsync(
         SyncResult result, HashSet<SyncDataType> activeTypes, IReadOnlyList<Bolus> leftOut,
         CancellationToken cancellationToken) =>
         MovesStoredRecords
             ? Task.FromResult(true)
-            : MoveLeftOutAsync(result, activeTypes, SyncDataType.Boluses, leftOut,
+            : MoveRowsAsync(result, activeTypes, SyncDataType.Boluses, leftOut,
                 (treatments, rows) => treatments.RedateBolusesAsync(rows, ConnectorSource, cancellationToken));
 
     /// <summary>
-    ///     Moves the stored rows of records the run leaves out. The other rows move when their records are
-    ///     published, and these never are.
+    ///     As <see cref="MoveLeftOutBolusesAsync"/>, for doses of both types whose id holds no amount, so once the rows
+    ///     are moved none of these doses is at a wrong time (<see cref="SyncResult.DosesRedated"/>).
+    /// </summary>
+    private async Task<bool> MoveLeftOutDosesAsync(
+        GlookoSyncContext context, SyncResult result, HashSet<SyncDataType> activeTypes,
+        IReadOnlyList<LeftOutDose<BasalInjection>> basals, IReadOnlyList<LeftOutDose<Bolus>> boluses,
+        CancellationToken cancellationToken)
+    {
+        var bolusesMoved = await MoveLeftOutBolusesAsync(result, activeTypes, RowsOf(boluses), cancellationToken);
+        var basalsMoved = MovesStoredRecords || await MoveRowsAsync(
+            result, activeTypes, SyncDataType.BasalInjections, RowsOf(basals),
+            (treatments, rows) => treatments.RedateBasalInjectionsAsync(rows, ConnectorSource, cancellationToken));
+        if (Recorrecting && !context.InsulinHeld)
+        {
+            var keys = (bolusesMoved ? boluses.Select(dose => dose.Key) : [])
+                .Concat(basalsMoved ? basals.Select(dose => dose.Key) : []);
+            foreach (var key in keys)
+                Unread.AddRedated(key);
+        }
+
+        return bolusesMoved && basalsMoved;
+    }
+
+    private static List<TRow> RowsOf<TRow>(IEnumerable<LeftOutDose<TRow>> doses) => [.. doses.Select(dose => dose.Row)];
+
+    /// <summary>
+    ///     Names the V3 boluses of <paramref name="leftOut"/> whose row is stored under the id it was moved by
+    ///     (<see cref="UnreadRecordLog.AddRedated"/>). That id holds an amount, so a row it does not find may be stored
+    ///     under another one, at its old time.
+    /// </summary>
+    private async Task NameRedatedAsync(
+        GlookoSyncContext context, HashSet<SyncDataType> activeTypes, IReadOnlyList<LeftOutDose<Bolus>> leftOut,
+        CancellationToken cancellationToken)
+    {
+        if (!Recorrecting || context.InsulinHeld || leftOut.Count == 0 || !activeTypes.Contains(SyncDataType.Boluses)
+            || Publisher is not { IsAvailable: true } publisher)
+            return;
+
+        try
+        {
+            var stored = await publisher.Treatments.GetStoredBolusesAsync(
+                ConnectorSource, [.. leftOut.Select(dose => dose.Row.LegacyId!)], cancellationToken);
+            foreach (var dose in leftOut.GroupBy(dose => dose.Key).Where(same => same.All(d => stored.ContainsKey(d.Row.LegacyId!))))
+                Unread.AddRedated(dose.Key);
+        }
+        catch (Exception ex) when (ConnectorFaults.IsStoreFailure(ex, cancellationToken))
+        {
+            _logger.LogWarning(
+                ex, "[{ConnectorSource}] Could not read which left out boluses were moved; counting them as not moved", ConnectorSource);
+        }
+    }
+
+    /// <summary>
+    ///     Moves stored rows that no publish of the run moves, such as those of records it leaves out.
     /// </summary>
     /// <returns>Whether every row was moved. A failure is recorded as a failed publish of the type.</returns>
-    private async Task<bool> MoveLeftOutAsync<T>(
-        SyncResult result, HashSet<SyncDataType> activeTypes, SyncDataType type, IReadOnlyList<T> leftOut,
+    private async Task<bool> MoveRowsAsync<T>(
+        SyncResult result, HashSet<SyncDataType> activeTypes, SyncDataType type, IReadOnlyList<T> rows,
         Func<ITreatmentPublisher, IReadOnlyList<T>, Task<bool>> redate)
     {
-        if (leftOut.Count == 0 || !activeTypes.Contains(type))
+        if (rows.Count == 0 || !activeTypes.Contains(type))
             return true;
-        if (Publisher is { IsAvailable: true } publisher && await redate(publisher.Treatments, leftOut))
+        if (Publisher is { IsAvailable: true } publisher && await redate(publisher.Treatments, rows))
             return true;
 
         RecordPublishOutcome(result, type, 0, success: false);
         return false;
+    }
+
+    /// <summary>
+    ///     Moves the stored basals that are still at their general time (<see cref="GlookoTempBasals.GeneralStarts"/>)
+    ///     to the pump's clock, since a publish skips a stored basal, and those Glooko replaced to the start of the new
+    ///     one. A run that moves rows does it with the others.
+    /// </summary>
+    /// <returns>Whether every row was moved.</returns>
+    private async Task<bool> MoveBasalsToPumpClockAsync(
+        SyncResult result, HashSet<SyncDataType> activeTypes, GlookoTempBasals tempBasals, CancellationToken cancellationToken)
+    {
+        if (MovesRows)
+            return true;
+
+        var moved = await MoveRowsAsync(result, activeTypes, SyncDataType.TempBasals,
+            [.. tempBasals.Spans.Where(span => tempBasals.GeneralStarts.ContainsKey(span.LegacyId!))],
+            (treatments, rows) => treatments.RedateTempBasalsAsync(
+                rows, ConnectorSource, cancellationToken, movesFrom: tempBasals.GeneralStarts));
+        return moved & await MoveRowsAsync(result, activeTypes, SyncDataType.TempBasals,
+            [.. tempBasals.Spans.Where(span => tempBasals.ReplacedIds.Contains(span.LegacyId!))],
+            (treatments, rows) => treatments.RedateTempBasalsAsync(
+                rows, ConnectorSource, cancellationToken, keepLengthOf: tempBasals.ReplacedIds));
     }
 
     /// <summary>
@@ -1094,27 +1328,55 @@ public class GlookoConnectorService
     ///     (<see cref="KeepsEveryStoredSpan"/>). A span Glooko sent from outside the window is stored by a
     ///     publish of its own that deletes none, so it never widens the range the batch counts as read.
     /// </summary>
-    private Task<bool> PublishTempBasalsAsync(
+    private async Task<bool> PublishTempBasalsAsync(
         GlookoSyncContext context, SyncResult result, HashSet<SyncDataType> activeTypes, GlookoTempBasals tempBasals,
-        GlookoBasalRead basalRead, CancellationToken cancellationToken) =>
-        PublishInsulinAsync(context, () => PublishRecordTypeAsync(
-            result, activeTypes, tempBasals.Spans, context.Config, cancellationToken,
-            publish: Recorrecting
+        GlookoBasalRead basalRead, CancellationToken cancellationToken)
+    {
+        var published = await PublishInsulinAsync(context, () => PublishFeedsAsync(
+            context, result, activeTypes, tempBasals.Spans, span => span.StartTimestamp, cancellationToken, BasalFeeds,
+            Recorrecting
                 ? null
                 : async (publisher, spans, source, origin, token) =>
                 {
+                    var corrected = await CorrectTempBasalsAsync(
+                        publisher, spans.Where(span => IsCertain(context, span, basalRead)), origin, token);
                     var asked = spans.ToLookup(span => basalRead.Window is not { } window
                         || GlookoTempBasalId.PositionOf(span.LegacyId!) is { At: var at }
                         && at >= window.From.Ticks && at <= window.To.Ticks);
                     var deletes = !KeepsEveryStoredSpan(context, tempBasals, basalRead, asked[true].Any());
                     var landed = await PublishAsync(asked[true], deletes);
-                    return await PublishAsync(asked[false], reconcile: false) && landed;
+                    return await PublishAsync(asked[false], reconcile: false) && landed && corrected;
 
                     async Task<bool> PublishAsync(IEnumerable<TempBasal> part, bool reconcile) =>
                         !part.Any() || await publisher.Treatments.PublishTempBasalsAsync(
                             part, source, origin, token, kept: tempBasals.LeftOutIds, reconcile: reconcile,
                             positionOf: GlookoTempBasalId.PositionOf);
                 }));
+
+        if (published && Recorrecting)
+            foreach (var key in tempBasals.UnreadSpanKeys)
+                Unread.AddRedated(key);
+        return published;
+    }
+
+    /// <summary>
+    ///     Whether the rate and the length of <paramref name="span"/> can go onto the row stored under its id. Nothing
+    ///     shows whether Glooko cuts a basal off at the end of what was asked for, so one that comes within a minute of
+    ///     it can be longer: the end is a time of the clock, and Glooko sends whole seconds.
+    ///     A span of an hour that came twice can have the id of the one an hour before it when its feed was not read in
+    ///     full (<see cref="GlookoRepeatedHour"/>).
+    /// </summary>
+    private static bool IsCertain(GlookoSyncContext context, TempBasal span, GlookoBasalRead basalRead)
+    {
+        if (GlookoTempBasalId.PositionOf(span.LegacyId!) is not { At: var at })
+            return false;
+
+        // The id holds the general time, and nothing shows by which clock Glooko cuts off.
+        var clock = context.TimeMapper.ToGlookoTime(span.StartTimestamp);
+        var end = Math.Max(at, clock.Ticks) + ((span.EndTimestamp - span.StartTimestamp)?.Ticks ?? 0);
+        return (basalRead.Window is not { } window || end < window.To.Ticks - TimeSpan.TicksPerMinute)
+            && (basalRead.ShortFeeds.Count == 0 || !context.TimeMapper.BasalCameTwice(new DateTime(at), clock));
+    }
 
     /// <summary>
     ///     Whether the batch may hold less than Glooko has in its window, so that a stored span absent from it may
@@ -1159,16 +1421,23 @@ public class GlookoConnectorService
     {
         var config = context.Config;
 
+        // Read wider than the window, so that each record in the window comes with everything it is compared with. What
+        // lies in the margin belongs to another window.
+        var (readFrom, readTo) = (fromDate - GlookoGraphCarbs.Margin, toDate + GlookoGraphCarbs.Margin);
+
         _logger.LogInformation("[{ConnectorSource}] Fetching data from v3 API...", ConnectorSource);
 
-        var v3Data = await FetchV3GraphDataAsync(context, fromDate, toDate);
+        var v3Data = await FetchV3GraphDataAsync(context, readFrom, readTo);
         if (v3Data == null) return false;
 
-        // Histories carry the meals: without them carbs fall back to the coarser carbAll series and
-        // food entries have no source at all, so the run reports both types as unfetched.
-        var v3Histories = await FetchV3HistoriesAsync(context, fromDate, toDate);
+        // Histories carry the meals. Without them the carbs of the graph are not stored either: the next run that reads
+        // them stores the same meal under an id of its own. The run reports carbs and food entries as unfetched.
+        var v3Histories = await FetchV3HistoriesAsync(context, readFrom, readTo);
         if (v3Histories is null)
             RecordFetchFailure(result, SyncDataType.CarbIntake, activeTypes);
+        context.ClockCheck.Add(
+            "history meal timestamp", v3Histories?.Histories?.Where(entry => entry is { Type: "meals", Item: not null }),
+            entry => entry.Item!.Timestamp, entry => [entry, entry.Item!]);
 
         if (config.V3IncludeCgmBackfill)
         {
@@ -1187,27 +1456,40 @@ public class GlookoConnectorService
         var (v3Boluses, v3BolusCarbIntakes, _) = context.V4TreatmentMapper.MapV3Boluses(v3Data);
         if (activeTypes.Contains(SyncDataType.Boluses))
         {
-            var doses = GlookoV4TreatmentMapper.V3BolusDoses(v3Data);
-            result.DosesUnreadable += doses.Sum(series => series.Unknown);
-            context.V3BolusDoses.AddRange(doses);
+            Unread.Take(UnreadRecordKind.Insulin, context.V4TreatmentMapper.DoseRecords(v3Data));
+            context.V3BolusDoses.AddRange(GlookoV4TreatmentMapper.V3BolusDoses(v3Data));
         }
 
-        // Carbs: bolus wizard + history meals (preferred) or carbAll (fallback)
-        var allCarbs = new List<CarbIntake>(v3BolusCarbIntakes);
-        var historyMealCarbs = v3Histories?.Histories != null
-            ? context.V4TreatmentMapper.MapV3HistoryMealsToCarbIntakes(v3Histories) : [];
-
-        if (historyMealCarbs.Count > 0)
-            allCarbs.AddRange(historyMealCarbs);
-        else
-            allCarbs.AddRange(context.V4TreatmentMapper.MapV3CarbAll(v3Data));
+        // Carbs: bolus wizard + history meals (preferred) or carbAll (fallback). A point of the graph that can be other
+        // carbs drawn again is left out and counted, but for one that is a meal.
+        var historyMeals = v3Histories is null ? [] : context.V4TreatmentMapper.MapV3HistoryMeals(v3Histories, v3Data);
+        var graphPoints = v3Histories is null ? [] : context.V4TreatmentMapper.MapV3CarbAll(v3Data);
+        var (windowFrom, windowTo) =
+            (context.TimeMapper.GetCorrectedGlookoTime(fromDate), context.TimeMapper.GetCorrectedGlookoTime(toDate));
+        var mealBoluses = GlookoMealBoluses.Pair(
+            [.. historyMeals.Select(meal => meal.Carbs)], v3BolusCarbIntakes, windowFrom, windowTo);
+        var bolusesOfMeals = mealBoluses.BolusOfMeal.Values.ToHashSet();
+        var graphCarbs = GlookoGraphCarbs.Sort(
+            graphPoints, [.. historyMeals.Select(meal => meal.Carbs)],
+            [.. v3BolusCarbIntakes.Where(carbs => !bolusesOfMeals.Contains(carbs.LegacyId!))], windowFrom, windowTo);
+        // Without all the boluses, a point can be the carbs of one that is not in the answer.
+        var everyBolusSeries = v3Data.Series is { DeliveredBolus: not null, AutomaticBolus: not null, InjectionBolus: not null };
+        var graphStored = everyBolusSeries && historyMeals.All(meal => mealBoluses.InTheMargin.Contains(meal.Carbs.LegacyId!));
+        List<CarbIntake> allCarbs =
+        [
+            .. v3BolusCarbIntakes,
+            .. historyMeals.Select(meal => meal.Carbs),
+            .. graphStored ? graphCarbs.Alone : [],
+        ];
+        if (v3Histories is not null && activeTypes.Contains(SyncDataType.CarbIntake))
+            TakeMeals(context.V4TreatmentMapper.MealRecords(v3Histories, v3Data, storesFoods: activeTypes.Contains(SyncDataType.Food)));
 
         // Pen injections: gkInsulinBasal → BasalInjection, gkInsulinBolus → Bolus.
         var (manualBasalInjections, manualBoluses) = context.V4TreatmentMapper.MapV3ManualInsulin(v3Data);
-        CountUnknownDoses(result, activeTypes, SyncDataType.BasalInjections,
-            GlookoV4TreatmentMapper.DosesWithoutAmount(v3Data.Series?.GkInsulinBasal), "pen basals");
-        CountUnknownDoses(result, activeTypes, SyncDataType.Boluses,
-            GlookoV4TreatmentMapper.DosesWithoutAmount(v3Data.Series?.GkInsulinBolus), "pen boluses");
+        TakeDoses(activeTypes, SyncDataType.BasalInjections,
+            context.V4TreatmentMapper.DoseRecords("gkInsulinBasal", v3Data.Series?.GkInsulinBasal), "pen basals");
+        TakeDoses(activeTypes, SyncDataType.Boluses,
+            context.V4TreatmentMapper.DoseRecords("gkInsulinBolus", v3Data.Series?.GkInsulinBolus), "pen boluses");
         var tempBasals = context.TempBasalMapper.TransformV3ToTempBasals(v3Data);
         var missingBasalSeries = MissingBasalSeries(v3Data);
         var leftOutBoluses = MovesRows ? context.V4TreatmentMapper.LeftOutRows(v3Data) : [];
@@ -1215,21 +1497,27 @@ public class GlookoConnectorService
         await MoveStoredInsulinAsync(
             context, result, activeTypes,
             [.. missingBasalSeries.Select(series => new InsulinFeed(series, series, [SyncDataType.TempBasals]))],
-            tempBasals.Spans, [.. v3Boluses, .. manualBoluses, .. leftOutBoluses], manualBasalInjections,
+            tempBasals.Spans, [.. v3Boluses, .. manualBoluses, .. RowsOf(leftOutBoluses)], manualBasalInjections,
             cancellationToken);
-        await MoveLeftOutBolusesAsync(result, activeTypes, leftOutBoluses, cancellationToken);
+        if (await MoveLeftOutBolusesAsync(result, activeTypes, RowsOf(leftOutBoluses), cancellationToken))
+            await NameRedatedAsync(context, activeTypes, leftOutBoluses, cancellationToken);
 
         await ReplaceChangedDosesAsync(
             context, result, activeTypes, context.V4TreatmentMapper.Doses(v3Data),
-            v3Data.Series is { DeliveredBolus: not null, AutomaticBolus: not null, InjectionBolus: not null }
-                ? (fromDate, toDate) : null,
+            everyBolusSeries ? (readFrom, readTo) : null,
             v3Boluses, allCarbs, cancellationToken);
 
         await PublishInsulinAsync(context,
             () => PublishRecordTypeAsync(result, activeTypes, v3Boluses, config, cancellationToken));
 
-        await PublishRecordTypeAsync(result, activeTypes,
-            allCarbs, config, cancellationToken);
+        var mealsWithBolus = mealBoluses.BolusOfMeal.Keys.ToHashSet(StringComparer.Ordinal);
+        mealBoluses = await FollowStoredAsync(
+            result, activeTypes, mealBoluses, allCarbs, windowFrom, windowTo, cancellationToken);
+        var linksRead = historyMeals.Count == 0 || !activeTypes.Contains(SyncDataType.CarbIntake)
+            || await LeaveOutLinkedFoodsAsync(
+                allCarbs, context.V4TreatmentMapper.MapV3HistoryMealsToConnectorEntries(v3Histories!, graphData: v3Data),
+                result, cancellationToken, PlacesOf(historyMeals, mealBoluses));
+        await PublishMealCarbsAsync(context, result, activeTypes, allCarbs, historyMeals, mealBoluses, graphPoints, cancellationToken);
 
         await PublishInsulinAsync(context,
             () => PublishRecordTypeAsync(result, activeTypes, manualBoluses, config, cancellationToken));
@@ -1244,34 +1532,42 @@ public class GlookoConnectorService
         }
         else
         {
-            if (activeTypes.Contains(SyncDataType.Food))
-                CountFoodsWithoutCarbs(result, GlookoV4TreatmentMapper.FoodsWithoutCarbs(v3Histories));
-
+            CountFoods(context, v3Histories);
             GlookoFood[]? v2Foods = null;
-            if (historyMealCarbs.Count > 0 && activeTypes.Contains(SyncDataType.Food))
+            if (activeTypes.Contains(SyncDataType.Food) && GlookoV4TreatmentMapper.HasFoods(v3Histories))
             {
                 // V2 foods only enrich the entries with externalId/brand, so a failure here is
                 // sticky rather than fatal: the entries below still publish without that metadata.
-                v2Foods = await FetchV2FoodsAsync(context, fromDate, toDate, activeTypes, result);
+                v2Foods = await FetchV2FoodsAsync(context, readFrom, readTo, activeTypes, result);
             }
 
-            var foodEntryImports = historyMealCarbs.Count > 0 && v3Histories.Histories != null
-                ? context.V4TreatmentMapper.MapV3HistoryMealsToConnectorEntries(v3Histories, v2Foods) : [];
+            var foodEntryImports = context.V4TreatmentMapper.MapV3HistoryMealsToConnectorEntries(v3Histories, v2Foods, v3Data);
+            var storedCarbs = allCarbs.Select(intake => intake.LegacyId).ToHashSet(StringComparer.Ordinal);
+            foreach (var import in foodEntryImports)
+                import.Entry.BringsItsCarbs = activeTypes.Contains(SyncDataType.CarbIntake)
+                    && import.CarbIntakeLegacyId is { } mealId
+                    && (!linksRead || storedCarbs.Contains(mealId) || mealsWithBolus.Contains(mealId));
 
-            await PublishFoodEntriesAndAttributeAsync(
+            var foodEntries = await PublishFoodEntriesAsync(
                 foodEntryImports, config, result, activeTypes, cancellationToken);
+            await AttributeFoodEntriesAsync(foodEntryImports, foodEntries ?? [], cancellationToken, mealBoluses.BolusOfMeal);
         }
 
         var stateSpans = context.StateSpanMapper.TransformV3ToStateSpans(v3Data);
-        stateSpans.AddRange(context.StateSpanMapper.TransformV3PumpModeToStateSpans(v3Data));
-        await PublishRecordTypeAsync(result, activeTypes,
-            stateSpans, config, cancellationToken);
+        var pumpModes = context.StateSpanMapper.TransformV3PumpModeToStateSpans(v3Data);
+        stateSpans.AddRange(pumpModes);
+        stateSpans.SkippedRecords += pumpModes.SkippedRecords;
+        var modesLanded = await PublishRecordTypeAsync(result, activeTypes, stateSpans, config, cancellationToken);
         await PublishRecordTypeAsync(result, activeTypes,
             context.StateSpanMapper.TransformV3ToProfileActivations(v3Data),
             config, cancellationToken, "profile changes");
 
-        await PublishTempBasalsAsync(context, result, activeTypes, tempBasals,
-            new GlookoBasalRead((fromDate, toDate), [], missingBasalSeries), cancellationToken);
+        TakeTempBasals(activeTypes, tempBasals);
+        if (await PublishTempBasalsAsync(context, result, activeTypes, tempBasals,
+                new GlookoBasalRead((readFrom, readTo), [], missingBasalSeries), cancellationToken))
+            await RemoveUnrepeatedBasalsAsync(context, activeTypes, tempBasals, cancellationToken);
+        if (modesLanded)
+            await RemoveUnrepeatedModesAsync(activeTypes, stateSpans, cancellationToken);
 
         // Device events and system events share one ItemsSynced entry: system events count under DeviceEvents.
         await PublishRecordTypeAsync(result, activeTypes,
@@ -1282,7 +1578,96 @@ public class GlookoConnectorService
             context.SystemEventMapper.TransformV3ToSystemEvents(v3Data),
             config, cancellationToken);
 
+        // Last, so a store that cannot be read for a count does not hold back what the window holds.
+        if (activeTypes.Contains(SyncDataType.CarbIntake))
+            await CountGraphCarbsAsync(result, graphCarbs, aloneStored: graphStored, cancellationToken);
+
         return true;
+    }
+
+    /// <summary>
+    ///     Publishes the carbs of a V3 window, with each history meal settled against the point of the graph it can be
+    ///     stored as (<see cref="MealCarbs"/>): a run that found no meals stored the graph, and the two have different ids.
+    /// </summary>
+    /// <remarks>
+    ///     The meal takes the place of the point, so a later change of the meal at Glooko still finds it by its guid. A
+    ///     run that moves stored rows moves those of every graph point, also of one it leaves out: a person can have
+    ///     changed it, or an earlier run stored it.
+    /// </remarks>
+    private Task<bool> PublishMealCarbsAsync(
+        GlookoSyncContext context, SyncResult result, HashSet<SyncDataType> activeTypes, List<CarbIntake> carbs,
+        IReadOnlyList<(CarbIntake Carbs, string GraphLegacyId)> meals, GlookoMealBoluses mealBoluses,
+        IReadOnlyList<CarbIntake> graphPoints,
+        CancellationToken cancellationToken)
+    {
+        List<CarbIntake> ofWindow = [.. carbs.Where(record => !mealBoluses.InTheMargin.Contains(GlookoMealBoluses.KeyOf(record)))];
+        List<MealEntry> entries =
+        [
+            .. meals.Where(meal => !mealBoluses.InTheMargin.Contains(meal.Carbs.LegacyId!)).DistinctBy(meal => meal.Carbs.LegacyId).Select(meal => new MealEntry(
+                meal.Carbs.LegacyId!, meal.Carbs.Carbs, Deleted: false,
+                [
+                    new MealBolus(meal.GraphLegacyId, NamesCarbs: false, Deleted: false, GivesWay: true),
+                    .. mealBoluses.BolusOfMeal.TryGetValue(meal.Carbs.LegacyId!, out var bolus)
+                        ? [new MealBolus(bolus, NamesCarbs: true, Deleted: false, TakesOver: true)] : Array.Empty<MealBolus>(),
+                ])),
+        ];
+        return PublishRecordTypeAsync(result, activeTypes, ofWindow, context.Config, cancellationToken,
+            publish: async (publisher, given, source, origin, token) =>
+                (!MovesRows || await publisher.Treatments.RedateCarbIntakesAsync([.. carbs, .. graphPoints], source, token))
+                && await publisher.Treatments.PublishMealCarbsAsync(given, entries, source, origin, token));
+    }
+
+    /// <summary>
+    ///     <see cref="GlookoMealBoluses.FollowStored"/> with the stored carbs of the window. When they cannot be read, the
+    ///     pairs wait for the next sync, and the insulin of the window does not.
+    /// </summary>
+    private async Task<GlookoMealBoluses> FollowStoredAsync(
+        SyncResult result, HashSet<SyncDataType> activeTypes, GlookoMealBoluses mealBoluses, List<CarbIntake> carbs,
+        DateTime windowFrom, DateTime windowTo, CancellationToken cancellationToken)
+    {
+        if (mealBoluses.BolusOfMeal.Count == 0 || !activeTypes.Contains(SyncDataType.CarbIntake)
+            || Publisher is not { IsAvailable: true } publisher)
+            return mealBoluses;
+
+        try
+        {
+            return mealBoluses.FollowStored(carbs, await publisher.Treatments.GetStoredCarbIntakesAsync(
+                ConnectorSource, windowFrom - GlookoChangedDoses.Reach, windowTo + GlookoChangedDoses.Reach, cancellationToken) ?? []);
+        }
+        catch (Exception ex) when (ConnectorFaults.IsStoreFailure(ex, cancellationToken))
+        {
+            _logger.LogError(ex, "[{ConnectorSource}] Could not read the stored carbs of boluses with a meal", ConnectorSource);
+            RecordPublishOutcome(result, SyncDataType.CarbIntake, 0, success: false);
+            return mealBoluses.TakeOut(carbs);
+        }
+    }
+
+    private static ILookup<string, string> PlacesOf(
+        IReadOnlyList<(CarbIntake Carbs, string GraphLegacyId)> meals, GlookoMealBoluses mealBoluses) =>
+        meals.Select(meal => (Meal: meal.Carbs.LegacyId!, Place: meal.GraphLegacyId))
+            .Concat(mealBoluses.BolusOfMeal.Select(pair => (Meal: pair.Key, Place: pair.Value)))
+            .ToLookup(place => place.Meal, place => place.Place, StringComparer.Ordinal);
+
+    /// <summary>
+    ///     Counts the graph carbs a window leaves out and that no earlier run stored, and logs as counts only what all of
+    ///     them were taken for.
+    /// </summary>
+    private async Task CountGraphCarbsAsync(
+        SyncResult result, GlookoGraphCarbs graph, bool aloneStored, CancellationToken cancellationToken)
+    {
+        List<string> ids =
+        [
+            .. graph.OfBoluses.Concat(aloneStored ? [] : graph.Alone).Select(point => point.LegacyId!),
+        ];
+        var stored = ids.Count > 0 && Publisher is { IsAvailable: true } publisher
+            ? await publisher.Treatments.GetStoredCarbIntakesAsync(ids, cancellationToken)
+            : new Dictionary<string, CarbIntake>();
+        var leftOut = ids.Count(id => !stored.ContainsKey(id));
+        result.CarbsLeftOut += leftOut;
+        _logger.LogInformation(
+            "[{ConnectorSource}] Of the carb points of the graph, {OfMeals} are a meal, {OfBoluses} are the carbs of a bolus "
+            + "and {Alone} are neither. {LeftOut} were left out and are not stored",
+            ConnectorSource, graph.OfMeals.Count, graph.OfBoluses.Count, graph.Alone.Count, leftOut);
     }
 
     /// <summary>
@@ -1323,15 +1708,19 @@ public class GlookoConnectorService
                 + $"and with only programmedUnits in {s.GraphIsProgrammed}")));
     }
 
-    private void CountUnknownDoses(
-        SyncResult result, HashSet<SyncDataType> activeTypes, SyncDataType type, int count, string doses)
+    private void TakeDoses(
+        HashSet<SyncDataType> activeTypes, SyncDataType type, IReadOnlyList<FeedRecord> served, string doses)
     {
-        if (count == 0 || !activeTypes.Contains(type))
-            return;
+        if (activeTypes.Contains(type) && Unread.Take(UnreadRecordKind.Insulin, served) is > 0 and var count)
+            _logger.LogWarning(
+                "[{ConnectorSource}] Left out {Count} {Doses} with no known amount or time", ConnectorSource, count, doses);
+    }
 
-        result.DosesUnreadable += count;
-        _logger.LogWarning(
-            "[{ConnectorSource}] Left out {Count} {Doses} with no known amount", ConnectorSource, count, doses);
+    private void TakeMeals(IReadOnlyList<FeedRecord> served)
+    {
+        if (Unread.Take(UnreadRecordKind.Record, served) is > 0 and var count)
+            _logger.LogWarning(
+                "[{ConnectorSource}] Left out {Count} meals with no known carbs or time", ConnectorSource, count);
     }
 
     /// <summary>
@@ -1353,24 +1742,179 @@ public class GlookoConnectorService
             ConnectorSource, context.ReplacedBoluses, context.ReplacedCarbs);
     }
 
-    private void CountFoodsWithoutCarbs(SyncResult result, int count)
+    private void TakeTempBasals(HashSet<SyncDataType> activeTypes, GlookoTempBasals tempBasals)
     {
-        if (count == 0)
-            return;
+        if (activeTypes.Contains(SyncDataType.TempBasals)
+            && Unread.Take(UnreadRecordKind.Insulin, tempBasals.Records) is > 0 and var count)
+            _logger.LogWarning(
+                "[{ConnectorSource}] {Count} basal records have no rate or time that can be read", ConnectorSource, count);
+    }
 
-        result.ItemsUnreadable += count;
-        _logger.LogWarning("[{ConnectorSource}] Left out {Count} foods with no carbs value", ConnectorSource, count);
+    private void TakeFoods(IReadOnlyList<FeedRecord> served)
+    {
+        if (Unread.Take(UnreadRecordKind.Record, served) is > 0 and var count)
+            _logger.LogWarning("[{ConnectorSource}] Left out {Count} foods with no time that can be read", ConnectorSource, count);
     }
 
     /// <summary>
-    ///     Publishes food catalog entries and attributes them to the carb intakes the store holds under
-    ///     their legacy ids, through the meal matching service.
+    ///     Takes out of <paramref name="carbs"/> the intake of each food that a person linked to another carb
+    ///     intake while its carbs were unknown: that intake counts the food already, and a second one would count
+    ///     it twice, also for a loop. When the links cannot be read, the intakes of all foods wait for the next sync.
     /// </summary>
+    /// <remarks>
+    ///     The intake of a meal is one total, so it goes only when every food of the meal is linked elsewhere. A food
+    ///     with no guid waits when any of its twins is linked, until Glooko sends it again: carbs that
+    ///     are missing for a time are safer than carbs counted twice.
+    /// </remarks>
+    /// <param name="places">The other legacy ids that can hold the carbs of a meal, by that of the meal.</param>
+    /// <returns>Whether the links were read.</returns>
+    private async Task<bool> LeaveOutLinkedFoodsAsync(
+        List<CarbIntake> carbs,
+        List<GlookoFoodEntryImport> foods,
+        SyncResult result,
+        CancellationToken cancellationToken,
+        ILookup<string, string>? places = null)
+    {
+        var ofFoods = foods.Where(food => food.CarbIntakeLegacyId is not null).ToList();
+        if (ofFoods.Count == 0 || Publisher is not { IsAvailable: true } publisher)
+            return true;
+
+        try
+        {
+            var linked = await publisher.Metadata.GetLinkedCarbIntakesAsync(
+                [.. ofFoods.SelectMany(food => food.Entry.UnmeasuredEntryIds.Append(food.Entry.ExternalEntryId)).Distinct(StringComparer.Ordinal)],
+                ConnectorSource, cancellationToken);
+            var elsewhere = ofFoods
+                .GroupBy(food => food.CarbIntakeLegacyId)
+                .Where(intake => intake.All(food => food.Entry.UnmeasuredEntryIds.Append(food.Entry.ExternalEntryId)
+                    .Any(id => linked.TryGetValue(id, out var legacyId) && legacyId != food.CarbIntakeLegacyId
+                        && (legacyId is null || places?[food.CarbIntakeLegacyId!].Contains(legacyId) != true))))
+                .Select(intake => intake.Key)
+                .ToHashSet();
+            carbs.RemoveAll(intake => elsewhere.Contains(intake.LegacyId));
+            return true;
+        }
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
+        {
+            _logger.LogWarning(ex,
+                "[{ConnectorSource}] Failed to read which foods are linked to a carb intake, so {Count} are not stored as carbs",
+                ConnectorSource, ofFoods.Count);
+            var waiting = ofFoods.Select(food => food.CarbIntakeLegacyId).ToHashSet();
+            carbs.RemoveAll(intake => waiting.Contains(intake.LegacyId));
+            RecordPublishOutcome(result, SyncDataType.CarbIntake, 0, success: false);
+            return false;
+        }
+    }
+
+    private static void CountFoods(GlookoSyncContext context, GlookoBatchData batchData)
+    {
+        var foods = (batchData.Foods ?? []).OfType<GlookoFood>().Where(food => food.SoftDeleted != true).ToList();
+        context.FoodCounts.Foods += foods.Count;
+        context.FoodCounts.FoodsWithoutId += foods.Count(food => string.IsNullOrEmpty(food.Guid));
+    }
+
+    private static void CountFoods(GlookoSyncContext context, GlookoV3HistoriesResponse histories)
+    {
+        var meals = GlookoV4TreatmentMapper.ExtractMeals(histories).Where(meal => meal.SoftDeleted != true).ToList();
+        var foods = meals.SelectMany(meal => meal.Foods ?? []).OfType<GlookoV3HistoryFood>()
+            .Where(food => food.SoftDeleted != true).ToList();
+        context.FoodCounts.Meals += meals.Count;
+        context.FoodCounts.MealsWithoutId += meals.Count(meal => string.IsNullOrEmpty(meal.Guid));
+        context.FoodCounts.Foods += foods.Count;
+        context.FoodCounts.FoodsWithoutId += foods.Count(food => string.IsNullOrEmpty(food.Guid));
+    }
+
+    private void LogFoods(GlookoSyncContext context, SyncResult result) =>
+        _logger.LogInformation(
+            "[{ConnectorSource}] Read {Foods} foods, {FoodsWithoutId} without an id, and {Meals} meals, {MealsWithoutId} "
+            + "without an id. {SameName} foods were taken as a stored food with the same name, and {LeftOut} were left out",
+            ConnectorSource, context.FoodCounts.Foods, context.FoodCounts.FoodsWithoutId, context.FoodCounts.Meals,
+            context.FoodCounts.MealsWithoutId, context.FoodCounts.SameName, result.FoodsNotToldApart);
+
+    /// <summary>
+    ///     Settles under which ids the foods without a guid are stored (<see cref="GlookoFoodNumbers"/>). When the store
+    ///     cannot say what it has, it takes the foods out of the batch, so none is stored over another one, and the next
+    ///     sync reads them again.
+    /// </summary>
+    /// <param name="holdsAll">Whether the answer holds every food of each time in it.</param>
+    /// <returns>Whether the foods can be stored. A failure is recorded as a failed publish.</returns>
+    private async Task<bool> NumberFoodsAsync(
+        GlookoSyncContext context, GlookoBatchData batchData, bool holdsAll, HashSet<SyncDataType> activeTypes,
+        SyncResult result, CancellationToken cancellationToken)
+    {
+        SyncDataType[] types = [.. new[] { SyncDataType.CarbIntake, SyncDataType.Food }.Where(activeTypes.Contains)];
+        if (types.Length == 0
+            || context.V4TreatmentMapper.FoodsWithoutGuid(batchData) is not { Count: > 0 } groups
+            || Publisher is not { IsAvailable: true } publisher)
+            return true;
+
+        try
+        {
+            var names = await publisher.Metadata.GetMealNamesAsStoredAsync(
+                [.. groups.SelectMany(group => group.Foods.Concat(group.Deleted).Select(food => food.Name)).Distinct(StringComparer.Ordinal)],
+                cancellationToken);
+            var stored = await StoredFoodsAsync(publisher, groups, cancellationToken);
+            var numbers = new GlookoFoodNumbers();
+            for (var i = 0; i < groups.Count; i++)
+                numbers.Settle(
+                    groups[i] with { Foods = AsStored(groups[i].Foods), Deleted = AsStored(groups[i].Deleted) },
+                    stored[i], holdsAll, storesCarbs: activeTypes.Contains(SyncDataType.CarbIntake));
+
+            batchData.FoodNumbers = numbers;
+            context.FoodCounts.SameName += numbers.SameName;
+            result.FoodsNotToldApart += numbers.LeftOut;
+            return true;
+
+            List<(GlookoFood Food, string Name)> AsStored(IReadOnlyList<(GlookoFood Food, string Name)> foods) =>
+                [.. foods.Select(food => (food.Food, names[food.Name].Trim()))];
+        }
+        catch (Exception ex) when (ConnectorFaults.IsStoreFailure(ex, cancellationToken))
+        {
+            _logger.LogError(ex, "[{ConnectorSource}] Could not read which foods are stored, so none is stored", ConnectorSource);
+            batchData.Foods = null;
+            foreach (var type in types)
+                RecordPublishOutcome(result, type, 0, success: false);
+            return false;
+        }
+    }
+
+    /// <summary>What is stored for each of <paramref name="groups"/>, up to its <see cref="GlookoFoodGroup.FreeNumbers"/>.</summary>
+    private async Task<IReadOnlyList<IReadOnlyDictionary<int, GlookoStoredFood>>> StoredFoodsAsync(
+        IConnectorPublisher publisher, IReadOnlyList<GlookoFoodGroup> groups, CancellationToken cancellationToken)
+    {
+        var stored = groups.Select(_ => new Dictionary<int, GlookoStoredFood>()).ToList();
+        var asked = new int[groups.Count];
+        for (var open = Enumerable.Range(0, groups.Count).ToList(); open.Count > 0;)
+        {
+            var numbers = open.SelectMany(i => Enumerable.Range(asked[i], groups[i].FreeNumbers + 1)
+                .Select(number => (Group: i, Number: number))).ToList();
+            var entries = await publisher.Metadata.GetTakenFoodEntryIdsAsync(
+                ConnectorSource, [.. numbers.Select(n => groups[n.Group].EntryId(n.Number))], cancellationToken);
+            var carbs = await publisher.Treatments.GetHeldCarbIntakeIdsAsync(
+                [.. numbers.Select(n => groups[n.Group].CarbIntakeId(n.Number))], cancellationToken);
+
+            foreach (var (i, number) in numbers)
+            {
+                asked[i] = number + 1;
+                var carbId = groups[i].CarbIntakeId(number);
+                var hasEntry = entries.TryGetValue(groups[i].EntryId(number), out var name);
+                if (hasEntry || carbs.Held.Contains(carbId))
+                    stored[i][number] = new GlookoStoredFood(
+                        name, carbs.Held.Contains(carbId), carbs.DeletedByUser.Contains(carbId));
+            }
+
+            open.RemoveAll(i => asked[i] - stored[i].Count >= groups[i].FreeNumbers);
+        }
+
+        return stored;
+    }
+
+    /// <summary>Publishes food catalog entries.</summary>
     /// <returns>
-    ///     Whether the catalog import reached the tenant, or there was nothing to import. A failed
-    ///     attribution does not count: the entries are already in the catalog.
+    ///     The entries as they are stored, none when there was nothing to import, or null when the import did not reach
+    ///     the tenant.
     /// </returns>
-    private async Task<bool> PublishFoodEntriesAndAttributeAsync(
+    private async Task<IReadOnlyList<ConnectorFoodEntry>?> PublishFoodEntriesAsync(
         List<GlookoFoodEntryImport> foodEntryImports,
         GlookoConnectorConfiguration config,
         SyncResult result,
@@ -1378,12 +1922,12 @@ public class GlookoConnectorService
         CancellationToken cancellationToken)
     {
         if (!activeTypes.Contains(SyncDataType.Food))
-            return true;
+            return [];
 
         if (foodEntryImports.Count == 0)
         {
             RecordPublishOutcome(result, SyncDataType.Food, 0, success: true);
-            return true;
+            return [];
         }
 
         // The publisher returns null only from its own catch (or the route found it unavailable); an
@@ -1392,22 +1936,32 @@ public class GlookoConnectorService
             [.. foodEntryImports.Select(i => i.Entry)], config, cancellationToken);
 
         RecordPublishOutcome(result, SyncDataType.Food, foodEntryImports.Count, importedEntries is not null);
+        return importedEntries;
+    }
 
-        if (importedEntries is null)
-            return false;
-
+    /// <summary>
+    ///     Attributes the entries that wait for a match to the carb intakes the store holds under their legacy ids,
+    ///     through the meal matching service. A failure is only logged: the entries are already in the catalog.
+    /// </summary>
+    /// <param name="standIns">The legacy id that can hold the carbs of a meal in its place, by that of the meal.</param>
+    private async Task AttributeFoodEntriesAsync(
+        List<GlookoFoodEntryImport> foodEntryImports,
+        IReadOnlyList<ConnectorFoodEntry> importedEntries,
+        CancellationToken cancellationToken,
+        IReadOnlyDictionary<string, string>? standIns = null)
+    {
         if (importedEntries.Count == 0
             || _mealMatchLinker == null
             || Publisher is not { IsAvailable: true } publisher)
-            return true;
+            return;
 
         var pendingEntries = importedEntries
             .Where(e => e.Status == ConnectorFoodEntryStatus.Pending)
             .ToList();
 
-        if (pendingEntries.Count == 0) return true;
+        if (pendingEntries.Count == 0) return;
 
-        var carbLegacyIdByExternalEntryId = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var carbLegacyIdByExternalEntryId = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
         foreach (var import in foodEntryImports)
             carbLegacyIdByExternalEntryId.TryAdd(import.Entry.ExternalEntryId.Trim(), import.CarbIntakeLegacyId);
 
@@ -1416,13 +1970,16 @@ public class GlookoConnectorService
             .Where(e => e.LegacyId != null)
             .ToList();
 
-        if (carbLegacyIdByEntry.Count == 0) return true;
+        if (carbLegacyIdByEntry.Count == 0) return;
 
         IReadOnlyDictionary<string, CarbIntake> storedCarbs;
         try
         {
             storedCarbs = await publisher.Treatments.GetStoredCarbIntakesAsync(
-                [.. carbLegacyIdByEntry.Select(e => e.LegacyId!).Distinct(StringComparer.Ordinal)],
+                [
+                    .. carbLegacyIdByEntry.SelectMany(e => new[] { e.LegacyId, standIns?.GetValueOrDefault(e.LegacyId!) })
+                        .OfType<string>().Distinct(StringComparer.Ordinal),
+                ],
                 cancellationToken);
         }
         catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
@@ -1430,14 +1987,15 @@ public class GlookoConnectorService
             _logger.LogWarning(ex,
                 "[{ConnectorSource}] Failed to read the stored carb intakes, so {Count} food entries are not attributed",
                 ConnectorSource, carbLegacyIdByEntry.Count);
-            return true;
+            return;
         }
 
         var attributedCount = 0;
 
         foreach (var (entry, legacyId) in carbLegacyIdByEntry)
         {
-            if (!storedCarbs.TryGetValue(legacyId!, out var carbIntake))
+            if (!storedCarbs.TryGetValue(legacyId!, out var carbIntake)
+                && !(standIns?.GetValueOrDefault(legacyId!) is { } standIn && storedCarbs.TryGetValue(standIn, out carbIntake)))
                 continue;
 
             try
@@ -1457,7 +2015,6 @@ public class GlookoConnectorService
 
         _logger.LogInformation("[{ConnectorSource}] Attributed {Count}/{Total} food entries to carb intakes",
             ConnectorSource, attributedCount, pendingEntries.Count);
-        return true;
     }
 
     /// <summary>
@@ -1489,20 +2046,20 @@ public class GlookoConnectorService
         // carries its own wizard carbs, and all three basal endpoints map to temp basals (suspends
         // additionally to a pump-mode span).
         var paused = true;
-        batchData.Foods = await ReadAsync<GlookoFood>(
-            GlookoConstants.FoodsPath, "foods", SyncDataType.CarbIntake, SyncDataType.Food);
-        batchData.ScheduledBasals = await ReadAsync<GlookoBasal>(
-            GlookoConstants.ScheduledBasalsPath, "scheduledBasals", SyncDataType.TempBasals);
-        batchData.NormalBoluses = await ReadAsync<GlookoBolus>(
-            GlookoConstants.NormalBolusesPath, "normalBoluses", SyncDataType.Boluses, SyncDataType.CarbIntake);
-        batchData.Readings = await ReadAsync<GlookoCgmReading>(
-            GlookoConstants.CgmReadingsPath, "readings", SyncDataType.Glucose);
-        batchData.MeterReadings = await ReadAsync<GlookoMeterReading>(
-            GlookoConstants.MeterReadingsPath, "readings", SyncDataType.ManualBG);
-        batchData.SuspendBasals = await ReadAsync<GlookoSuspendBasal>(
-            GlookoConstants.SuspendBasalsPath, "suspendBasals", SyncDataType.StateSpans, SyncDataType.TempBasals);
-        batchData.TempBasals = await ReadAsync<GlookoTempBasal>(
-            GlookoConstants.TemporaryBasalsPath, "temporaryBasals", SyncDataType.TempBasals);
+        batchData.Foods = WithKnownDeletions(context, GlookoConstants.FoodsPath, await ReadAsync<GlookoFood>(
+            GlookoConstants.FoodsPath, "foods", SyncDataType.CarbIntake, SyncDataType.Food));
+        batchData.ScheduledBasals = WithKnownDeletions(context, GlookoConstants.ScheduledBasalsPath, await ReadAsync<GlookoBasal>(
+            GlookoConstants.ScheduledBasalsPath, "scheduledBasals", SyncDataType.TempBasals));
+        batchData.NormalBoluses = WithKnownDeletions(context, GlookoConstants.NormalBolusesPath, await ReadAsync<GlookoBolus>(
+            GlookoConstants.NormalBolusesPath, "normalBoluses", SyncDataType.Boluses, SyncDataType.CarbIntake));
+        batchData.Readings = WithKnownDeletions(context, GlookoConstants.CgmReadingsPath, await ReadAsync<GlookoCgmReading>(
+            GlookoConstants.CgmReadingsPath, "readings", SyncDataType.Glucose));
+        batchData.MeterReadings = WithKnownDeletions(context, GlookoConstants.MeterReadingsPath, await ReadAsync<GlookoMeterReading>(
+            GlookoConstants.MeterReadingsPath, "readings", SyncDataType.ManualBG));
+        batchData.SuspendBasals = WithKnownDeletions(context, GlookoConstants.SuspendBasalsPath, await ReadAsync<GlookoSuspendBasal>(
+            GlookoConstants.SuspendBasalsPath, "suspendBasals", SyncDataType.StateSpans, SyncDataType.TempBasals));
+        batchData.TempBasals = WithKnownDeletions(context, GlookoConstants.TemporaryBasalsPath, await ReadAsync<GlookoTempBasal>(
+            GlookoConstants.TemporaryBasalsPath, "temporaryBasals", SyncDataType.TempBasals));
 
         _logger.LogInformation(
             "[{ConnectorSource}] Fetched Glooko batch data summary: "
@@ -1529,6 +2086,8 @@ public class GlookoConnectorService
             try
             {
                 var feed = await ReadV2FeedAsync<T>(context, endpoint, property, fromDate, toDate);
+                if (!feed.HoldsItsList)
+                    throw WithoutTheList(endpoint);
                 if (feed.InFull)
                     context.FeedsReadInFull.Add(endpoint);
                 if (feed.CutOff is { } reason)
@@ -1544,17 +2103,18 @@ public class GlookoConnectorService
 
                 context.FailedFeeds.Add(endpoint);
                 foreach (var type in types)
-                    RecordFetchFailure(result, type, activeTypes, reason: FetchReasonOf(ex));
+                    RecordFetchFailure(result, type, activeTypes, failure: FetchFailure.Of(ex));
                 return null;
             }
         }
     }
 
     /// <summary>What a V2 feed holds for a window.</summary>
-    /// <param name="Records">The records read, or null when Glooko sent none and no empty list.</param>
+    /// <param name="Records">The records read, or null when Glooko sent a last page without a list.</param>
     /// <param name="InFull">Whether these are known to be all the feed has in the window.</param>
     /// <param name="CutOff">Why records are missing that the feed is known or likely to have, or null.</param>
-    private sealed record V2Feed<T>(T[]? Records, bool InFull, ConnectorSyncReason? CutOff = null);
+    /// <param name="HoldsItsList">False for an answer that is no last page and does not hold the list.</param>
+    private sealed record V2Feed<T>(T[]? Records, bool InFull, FetchFailure? CutOff = null, bool HoldsItsList = true);
 
     /// <summary>
     ///     Reads a V2 feed over a window, on from the cursor of each answer that does not hold the rest. An answer holds
@@ -1589,15 +2149,18 @@ public class GlookoConnectorService
             catch (Exception ex) when (page > 0 && ConnectorFaults.IsSourceFailure(ex, context.CancellationToken))
             {
                 _logger.LogWarning(ex, "[{ConnectorSource}] Page {Page} of {Endpoint} failed", ConnectorSource, page + 1, endpoint);
-                return new V2Feed<T>([.. records!], InFull: false, FetchReasonOf(ex));
+                return new V2Feed<T>([.. records!], InFull: false, FetchFailure.Of(ex));
             }
 
+            var paged = answer.TryGetProperty("lastPage", out var lastPage);
+            if (batch is null && paged && lastPage.ValueKind == JsonValueKind.True)
+                return new V2Feed<T>(records?.ToArray(), InFull: false);
             if (batch is null && page == 0)
-                return new V2Feed<T>(null, InFull: false);
+                return new V2Feed<T>(null, InFull: false, HoldsItsList: false);
             if (batch is null)
                 break;
 
-            var last = answer.TryGetProperty("lastPage", out var lastPage)
+            var last = paged
                 ? lastPage.ValueKind == JsonValueKind.True
                 : batch.Length < limit;
             var (updatedAt, guid) = (TextOf("lastUpdatedAt"), TextOf("lastGuid"));
@@ -1623,18 +2186,86 @@ public class GlookoConnectorService
         return new V2Feed<T>([.. records!], InFull: false, ConnectorSyncReason.FetchFailed);
     }
 
+    /// <summary>
+    ///     The failure of an answer that does not hold the list it was asked for. A last page may leave the list out for
+    ///     having no records, so it is not one, but it does not count as read in full either.
+    /// </summary>
+    private static InvalidDataException WithoutTheList(string endpoint) =>
+        new($"Glooko's answer for {endpoint} does not hold its records");
+
     private void RecordCutOff(
-        SyncResult result, HashSet<SyncDataType> activeTypes, IEnumerable<SyncDataType> types, ConnectorSyncReason reason)
+        SyncResult result, HashSet<SyncDataType> activeTypes, IEnumerable<SyncDataType> types, FetchFailure failure)
     {
         foreach (var type in types)
-            RecordFetchFailure(result, type, activeTypes, $"Glooko sent only a part of {type}", reason);
+            RecordFetchFailure(result, type, activeTypes, $"Glooko sent only a part of {type}", failure);
+    }
+
+    private static readonly string[] BasalFeeds =
+        [GlookoConstants.ScheduledBasalsPath, GlookoConstants.TemporaryBasalsPath, GlookoConstants.SuspendBasalsPath];
+
+    /// <summary>
+    ///     <paramref name="records"/>, each guid as it was sent last, without the deletions that are not certain: when the
+    ///     feed was not read in full, a live record with the same stored row may be among those not read
+    ///     (<see cref="IGlookoDeletable.IsNamedByGuid"/>).
+    /// </summary>
+    private static T[]? WithKnownDeletions<T>(GlookoSyncContext context, string feed, T[]? records)
+        where T : class, IGlookoDeletable
+    {
+        if (records is null)
+            return null;
+
+        var last = records.Where(record => !string.IsNullOrEmpty(record?.Guid))
+            .GroupBy(record => record.Guid!, StringComparer.Ordinal).ToDictionary(same => same.Key, same => same.Last());
+        var inFull = context.FeedsReadInFull.Contains(feed);
+        return
+        [
+            .. records.Where(record => record is null
+                || ((string.IsNullOrEmpty(record.Guid) || ReferenceEquals(last[record.Guid], record))
+                    && (inFull || record.IsNamedByGuid || !record.IsDeleted))),
+        ];
+    }
+
+    /// <summary>
+    ///     Reads an SSV2 feed with its deleted records. A cursor read holds only what changed, so from the first record it
+    ///     does not settle (<paramref name="unsettledFrom"/>) the live records are read again by time. The deleted ones
+    ///     of an earlier run are left out, since it settled them. When the second read does not reach the end, the deletions
+    ///     are left out and the cursor stays, so the next run reads them again. One that answers with no record at all
+    ///     would do so each time, so it lets the cursor move on.
+    /// </summary>
+    private async Task<T[]> FetchSsv2WithDeletionsAsync<TPage, T>(
+        GlookoSyncContext context, SyncResult result, HashSet<SyncDataType> activeTypes, SyncDataType[] dataTypes,
+        string feed, Func<TPage, T[]?> selectRecords, Func<IEnumerable<T?>, DateTime?> unsettledFrom, bool incremental,
+        DateTime? startDate)
+        where TPage : GlookoSsv2Page
+        where T : class, IGlookoDeletable
+    {
+        var records = await FetchSsv2BatchResourceAsync(
+            context, result, activeTypes, dataTypes, feed, selectRecords, incremental, startDate);
+        if (context.FeedsReadFromCursor.Contains(feed) && unsettledFrom(records) is { } from)
+        {
+            context.FeedsReadInFull.Remove(feed);
+            var startAgain = from.Date > DateTime.MinValue ? from.Date.AddDays(-1) : from.Date;
+            var second = await FetchSsv2BatchResourceAsync(
+                context, result, activeTypes, dataTypes, feed, selectRecords, incremental: false, startAgain);
+            if (second.Length > 0 && !context.FeedsReadInFull.Contains(feed))
+            {
+                context.PendingSsv2Cursors.Remove(feed);
+                if (context.CutOffFeeds.Add(feed))
+                    RecordCutOff(result, activeTypes, dataTypes, ConnectorSyncReason.FetchFailed);
+            }
+
+            var live = second.Where(record => record is { IsDeleted: false }).ToArray();
+            var again = live.Select(KeyOf).ToHashSet();
+            records = [.. live, .. records.Where(record => record is not null && !again.Contains(KeyOf(record)))];
+        }
+
+        return WithKnownDeletions(context, feed, records)!;
+
+        static string KeyOf(T record) => string.IsNullOrEmpty(record.Guid) ? JsonSerializer.Serialize(record) : record.Guid;
     }
 
     private static List<string> ShortBasalFeeds(GlookoSyncContext context) =>
-    [
-        .. new[] { GlookoConstants.ScheduledBasalsPath, GlookoConstants.TemporaryBasalsPath, GlookoConstants.SuspendBasalsPath }
-            .Where(path => !context.FeedsReadInFull.Contains(path)),
-    ];
+        [.. BasalFeeds.Where(path => !context.FeedsReadInFull.Contains(path))];
 
     /// <summary>
     ///     Fetches only the V2 foods endpoint. Used by the V3 sync path to get
@@ -1652,12 +2283,13 @@ public class GlookoConnectorService
 
             _logger.LogInformation("[{ConnectorSource}] Fetched {Count} V2 food records for metadata enrichment",
                 ConnectorSource, foods.Records?.Length ?? 0);
+            context.ClockCheck.Add("food timestamp", foods.Records, food => food.Timestamp);
             return foods.Records;
         }
         catch (Exception ex) when (ex is GlookoDataForbiddenException || ConnectorFaults.IsSourceFailure(ex, context.CancellationToken))
         {
             _logger.LogWarning(ex, "[{ConnectorSource}] Failed to fetch V2 foods for metadata enrichment", ConnectorSource);
-            NoteRequestFailure(ConnectorFaults.ReasonOf(ex));
+            NoteRequestFailure(FetchFailure.Of(ex));
             RecordFetchFailure(result, SyncDataType.Food, activeTypes);
             return null;
         }
@@ -1680,13 +2312,15 @@ public class GlookoConnectorService
     /// <param name="incremental">When true, resume from <paramref name="stored"/>.</param>
     /// <param name="startDate">Optional clinical-time floor (fake-UTC); null reads from the cursor alone.</param>
     /// <param name="stored">The cursor stored for <paramref name="resource"/>; null in explicit-range mode or when none is stored.</param>
+    /// <param name="cursorKeys">Where the cursor the scan reaches is stored.</param>
     private async Task<List<TRecord>> FetchSsv2Async<TPage, TRecord>(
         GlookoSyncContext context,
         string resource,
         Func<TPage, TRecord[]?> selectRecords,
         bool incremental,
         DateTime? startDate,
-        GlookoSsv2Cursor? stored)
+        GlookoSsv2Cursor? stored,
+        IReadOnlyList<string> cursorKeys)
         where TPage : GlookoSsv2Page
     {
         var initialUpdatedAt = stored?.LastUpdatedAt ?? GlookoConstants.Ssv2InitialLastUpdatedAt;
@@ -1695,15 +2329,27 @@ public class GlookoConnectorService
         var lastGuid = initialGuid;
 
         var all = new List<TRecord>();
+        context.CutOffFeeds.Remove(resource);
 
         for (var page = 0; page < GlookoConstants.Ssv2MaxPages; page++)
         {
-            var url = ConstructSsv2Url(resource, startDate, lastUpdatedAt, lastGuid);
+            var url = ConstructSsv2Url(
+                resource, startDate, lastUpdatedAt, lastGuid,
+                withDeleted: typeof(TRecord).IsAssignableTo(typeof(IGlookoDeletable)));
             var result = await FetchFromGlookoEndpointWithRetry(context, url);
             if (!result.HasValue) break;
 
             var pageData = JsonSerializer.Deserialize<TPage>(result.Value.GetRawText());
             var batch = pageData == null ? null : selectRecords(pageData);
+            if (batch is null && pageData?.LastPage != true)
+            {
+                if (page == 0)
+                    throw WithoutTheList(resource);
+
+                _logger.LogWarning("[{ConnectorSource}] Page {Page} of {Resource} does not hold its records",
+                    ConnectorSource, page + 1, resource);
+                context.CutOffFeeds.Add(resource);
+            }
 
             if (batch is { Length: > 0 })
                 all.AddRange(batch);
@@ -1743,7 +2389,7 @@ public class GlookoConnectorService
         // Held for incremental scans only, and only when the cursor actually advanced from where this
         // run started (so a no-op pass never rewrites the stored watermark or the epoch default).
         if (incremental && (lastUpdatedAt != initialUpdatedAt || lastGuid != initialGuid))
-            context.PendingSsv2Cursors[resource] = new GlookoSsv2Cursor(lastUpdatedAt, lastGuid);
+            context.PendingSsv2Cursors[resource] = (new GlookoSsv2Cursor(lastUpdatedAt, lastGuid), cursorKeys);
 
         _logger.LogInformation("[{ConnectorSource}] SSV2 {Resource} fetched {Count} records (incremental={Incremental})",
             ConnectorSource, resource, all.Count, incremental);
@@ -1768,8 +2414,10 @@ public class GlookoConnectorService
 
         foreach (var resource in resources)
         {
-            if (context.PendingSsv2Cursors.Remove(resource, out var cursor))
-                await SetVendorStateAsync(resource, cursor, context.CancellationToken);
+            if (!context.PendingSsv2Cursors.Remove(resource, out var reached))
+                continue;
+            foreach (var key in reached.Keys)
+                await SetVendorStateAsync(key, reached.Cursor, context.CancellationToken);
         }
 
         if (context.ReadsFromCursors)
@@ -1807,6 +2455,8 @@ public class GlookoConnectorService
         if (!incremental)
             context.CutOffFeeds.Clear();
         context.PendingSsv2Cursors.Clear();
+        context.FeedsReadFromCursor.Clear();
+        context.FeedsCatchingUp.Clear();
         context.FeedsReadInFull.Clear();
         context.FailedFeeds.Clear();
 
@@ -1817,60 +2467,63 @@ public class GlookoConnectorService
 
         if (activeTypes.Contains(SyncDataType.Glucose))
         {
-            var egvs = await FetchSsv2SafelyAsync<GlookoEgvPage, GlookoEgv>(
+            var egvs = await FetchSsv2WithDeletionsAsync<GlookoEgvPage, GlookoEgv>(
                 context,
-                GlookoConstants.Ssv2EgvsPath,
                 result,
                 activeTypes,
                 [SyncDataType.Glucose],
+                GlookoConstants.Ssv2EgvsPath,
                 p => p.Egvs,
+                unsettledFrom: _ => null,
                 incremental,
                 batchStart);
             var egvGlucose = context.SensorGlucoseMapper.TransformEgvsToSensorGlucose(egvs).ToList();
             await CommitSsv2CursorsAsync(context, result,
                 Landed(activeTypes, SyncDataType.Glucose, egvGlucose,
-                    await PublishSensorGlucoseAsync(context, egvGlucose, result, activeTypes, cancellationToken)),
+                    await PublishSensorGlucoseAsync(context, egvGlucose, result, activeTypes, cancellationToken))
+                && await RemoveDeletedGlucoseAsync(activeTypes, context.SensorGlucoseMapper.DeletedIds(egvs), cancellationToken),
                 GlookoConstants.Ssv2EgvsPath);
         }
 
+        var (treatments, basals) = (context.V4TreatmentMapper, context.TempBasalMapper);
         var batchData = new GlookoBatchData
         {
-            NormalBoluses = await FetchSsv2BatchResourceAsync<GlookoNormalBolusPage, GlookoBolus>(
+            NormalBoluses = await FetchSsv2WithDeletionsAsync<GlookoNormalBolusPage, GlookoBolus>(
                 context,
                 result,
                 activeTypes,
                 [SyncDataType.Boluses, SyncDataType.CarbIntake],
-                GlookoConstants.NormalBolusesPath, p => p.NormalBoluses, incremental, batchStart),
-            ScheduledBasals = await FetchSsv2BatchResourceAsync<GlookoScheduledBasalPage, GlookoBasal>(
+                GlookoConstants.NormalBolusesPath, p => p.NormalBoluses, treatments.UnsettledFrom, incremental, batchStart),
+            ScheduledBasals = await FetchSsv2WithDeletionsAsync<GlookoScheduledBasalPage, GlookoBasal>(
                 context,
                 result,
                 activeTypes,
                 [SyncDataType.TempBasals],
-                GlookoConstants.ScheduledBasalsPath, p => p.ScheduledBasals, incremental, batchStart),
-            TempBasals = await FetchSsv2BatchResourceAsync<GlookoTemporaryBasalPage, GlookoTempBasal>(
+                GlookoConstants.ScheduledBasalsPath, p => p.ScheduledBasals, basals.UnsettledFrom, incremental, batchStart),
+            TempBasals = await FetchSsv2WithDeletionsAsync<GlookoTemporaryBasalPage, GlookoTempBasal>(
                 context,
                 result,
                 activeTypes,
                 [SyncDataType.TempBasals],
-                GlookoConstants.TemporaryBasalsPath, p => p.TemporaryBasals, incremental, batchStart),
-            SuspendBasals = await FetchSsv2BatchResourceAsync<GlookoSuspendBasalPage, GlookoSuspendBasal>(
+                GlookoConstants.TemporaryBasalsPath, p => p.TemporaryBasals, basals.UnsettledFrom, incremental, batchStart),
+            SuspendBasals = await FetchSsv2WithDeletionsAsync<GlookoSuspendBasalPage, GlookoSuspendBasal>(
                 context,
                 result,
                 activeTypes,
                 [SyncDataType.StateSpans, SyncDataType.TempBasals],
-                GlookoConstants.SuspendBasalsPath, p => p.SuspendBasals, incremental, batchStart),
-            MeterReadings = await FetchSsv2BatchResourceAsync<GlookoMeterReadingPage, GlookoMeterReading>(
+                GlookoConstants.SuspendBasalsPath, p => p.SuspendBasals, basals.UnsettledFrom, incremental, batchStart),
+            MeterReadings = await FetchSsv2WithDeletionsAsync<GlookoMeterReadingPage, GlookoMeterReading>(
                 context,
                 result,
                 activeTypes,
                 [SyncDataType.ManualBG],
-                GlookoConstants.MeterReadingsPath, p => p.Readings, incremental, batchStart),
-            Foods = await FetchSsv2BatchResourceAsync<GlookoFoodPage, GlookoFood>(
+                GlookoConstants.MeterReadingsPath, p => p.Readings, context.SensorGlucoseMapper.UnsettledFrom, incremental, batchStart),
+            Foods = await FetchSsv2WithDeletionsAsync<GlookoFoodPage, GlookoFood>(
                 context,
                 result,
                 activeTypes,
                 [SyncDataType.CarbIntake, SyncDataType.Food],
-                GlookoConstants.FoodsPath, p => p.Foods, incremental, batchStart),
+                GlookoConstants.FoodsPath, p => p.Foods, treatments.UnsettledFrom, incremental, batchStart),
         };
         var basalRead = new GlookoBasalRead(
             incremental ? null : (from ?? DateTime.MinValue, to), ShortBasalFeeds(context), []);
@@ -1886,41 +2539,52 @@ public class GlookoConnectorService
         // does not. Critical for MDI users, who have no pump bolus/basal data at all.
         if (activeTypes.Contains(SyncDataType.Boluses) || activeTypes.Contains(SyncDataType.BasalInjections))
         {
-            var injectionBoluses = await FetchSsv2SafelyAsync<GlookoInjectionBolusPage, GlookoInjectionInsulin>(
+            var injectionBoluses = await FetchSsv2WithDeletionsAsync<GlookoInjectionBolusPage, GlookoInjectionInsulin>(
                 context,
-                GlookoConstants.Ssv2InjectionBolusesPath,
                 result,
                 activeTypes,
                 [SyncDataType.Boluses],
+                GlookoConstants.Ssv2InjectionBolusesPath,
                 p => p.InjectionBoluses,
+                treatments.UnsettledFrom,
                 incremental,
                 batchStart);
-            var injectionBasals = await FetchSsv2SafelyAsync<GlookoInjectionBasalPage, GlookoInjectionInsulin>(
+            var injectionBasals = await FetchSsv2WithDeletionsAsync<GlookoInjectionBasalPage, GlookoInjectionInsulin>(
                 context,
-                GlookoConstants.Ssv2InjectionBasalsPath,
                 result,
                 activeTypes,
                 [SyncDataType.BasalInjections],
+                GlookoConstants.Ssv2InjectionBasalsPath,
                 p => p.InjectionBasals,
+                treatments.UnsettledFrom,
                 incremental,
                 batchStart);
 
             var (penBasals, penBoluses) = context.V4TreatmentMapper.MapSsv2InjectionInsulin(injectionBasals, injectionBoluses);
-            CountUnknownDoses(result, activeTypes, SyncDataType.BasalInjections,
-                GlookoV4TreatmentMapper.DosesWithoutAmount(injectionBasals), "pen basals");
-            CountUnknownDoses(result, activeTypes, SyncDataType.Boluses,
-                GlookoV4TreatmentMapper.DosesWithoutAmount(injectionBoluses), "pen boluses");
+            TakeDoses(activeTypes, SyncDataType.BasalInjections,
+                context.V4TreatmentMapper.DoseRecords(GlookoV4TreatmentMapper.InjectionBasalKind, injectionBasals), "pen basals");
+            TakeDoses(activeTypes, SyncDataType.Boluses,
+                context.V4TreatmentMapper.DoseRecords(GlookoV4TreatmentMapper.InjectionBolusKind, injectionBoluses), "pen boluses");
 
+            var (leftOutPenBasals, leftOutPenBoluses) = MovesRows
+                ? treatments.LeftOutRows(injectionBasals, injectionBoluses) : ([], []);
             await MoveStoredInsulinAsync(
-                context, result, activeTypes, UnreadFeeds(context, PenInsulinFeeds), [], penBoluses, penBasals,
-                cancellationToken);
+                context, result, activeTypes, UnreadFeeds(context, PenInsulinFeeds), [],
+                [.. penBoluses, .. RowsOf(leftOutPenBoluses)], [.. penBasals, .. RowsOf(leftOutPenBasals)], cancellationToken);
+            var penLanded = await MoveLeftOutDosesAsync(
+                context, result, activeTypes, leftOutPenBasals, leftOutPenBoluses, cancellationToken);
 
-            var penLanded = Landed(activeTypes, SyncDataType.Boluses, penBoluses,
+            penLanded &= Landed(activeTypes, SyncDataType.Boluses, penBoluses,
                 await PublishInsulinAsync(context,
-                    () => PublishRecordTypeAsync(result, activeTypes, penBoluses, config, cancellationToken)));
+                    () => PublishFeedsAsync(context, result, activeTypes, penBoluses, bolus => bolus.Timestamp, cancellationToken,
+                        GlookoConstants.Ssv2InjectionBolusesPath)));
             penLanded &= Landed(activeTypes, SyncDataType.BasalInjections, penBasals,
                 await PublishInsulinAsync(context,
-                    () => PublishRecordTypeAsync(result, activeTypes, penBasals, config, cancellationToken)));
+                    () => PublishFeedsAsync(context, result, activeTypes, penBasals, dose => dose.Timestamp, cancellationToken,
+                        GlookoConstants.Ssv2InjectionBasalsPath)));
+            penLanded = penLanded && await RemoveDeletedDosesAsync(
+                context, activeTypes, treatments.DeletedRows(injectionBasals, injectionBoluses, penBasals, penBoluses),
+                cancellationToken);
             await CommitSsv2CursorsAsync(context, result, penLanded,
                 GlookoConstants.Ssv2InjectionBolusesPath, GlookoConstants.Ssv2InjectionBasalsPath);
         }
@@ -1931,60 +2595,78 @@ public class GlookoConnectorService
         // DIA/peak is resolved by category.
         if (activeTypes.Contains(SyncDataType.Boluses) || activeTypes.Contains(SyncDataType.BasalInjections))
         {
-            var insulinEvents = await FetchSsv2SafelyAsync<GlookoInsulinEventPage, GlookoSsv2InsulinEvent>(
+            var insulinEvents = await FetchSsv2WithDeletionsAsync<GlookoInsulinEventPage, GlookoSsv2InsulinEvent>(
                 context,
-                GlookoConstants.Ssv2InsulinEventsPath,
                 result,
                 activeTypes,
                 [SyncDataType.Boluses, SyncDataType.BasalInjections],
+                GlookoConstants.Ssv2InsulinEventsPath,
                 p => p.InsulinEvents,
+                treatments.UnsettledFrom,
                 incremental,
                 batchStart);
 
             var (eventBasals, eventBoluses) = context.V4TreatmentMapper.MapSsv2InsulinEvents(insulinEvents);
-            var unknownEvents = GlookoV4TreatmentMapper.DosesWithoutAmount(insulinEvents);
-            CountUnknownDoses(result, activeTypes, SyncDataType.BasalInjections, unknownEvents.Basals, "logged basals");
-            CountUnknownDoses(result, activeTypes, SyncDataType.Boluses, unknownEvents.Boluses, "logged boluses");
+            var logged = context.V4TreatmentMapper.DoseRecords(insulinEvents);
+            TakeDoses(activeTypes, SyncDataType.BasalInjections, logged.Basals, "logged basals");
+            TakeDoses(activeTypes, SyncDataType.Boluses, logged.Boluses, "logged boluses");
 
+            var (leftOutEventBasals, leftOutEventBoluses) = MovesRows
+                ? treatments.LeftOutRows(insulinEvents) : ([], []);
             await MoveStoredInsulinAsync(
-                context, result, activeTypes, UnreadFeeds(context, LoggedInsulinFeeds), [], eventBoluses, eventBasals,
-                cancellationToken);
+                context, result, activeTypes, UnreadFeeds(context, LoggedInsulinFeeds), [],
+                [.. eventBoluses, .. RowsOf(leftOutEventBoluses)], [.. eventBasals, .. RowsOf(leftOutEventBasals)], cancellationToken);
+            var eventLanded = await MoveLeftOutDosesAsync(
+                context, result, activeTypes, leftOutEventBasals, leftOutEventBoluses, cancellationToken);
 
-            var eventLanded = Landed(activeTypes, SyncDataType.Boluses, eventBoluses,
+            eventLanded &= Landed(activeTypes, SyncDataType.Boluses, eventBoluses,
                 await PublishInsulinAsync(context,
-                    () => PublishRecordTypeAsync(result, activeTypes, eventBoluses, config, cancellationToken)));
+                    () => PublishFeedsAsync(context, result, activeTypes, eventBoluses, bolus => bolus.Timestamp, cancellationToken,
+                        GlookoConstants.Ssv2InsulinEventsPath)));
             eventLanded &= Landed(activeTypes, SyncDataType.BasalInjections, eventBasals,
                 await PublishInsulinAsync(context,
-                    () => PublishRecordTypeAsync(result, activeTypes, eventBasals, config, cancellationToken)));
+                    () => PublishFeedsAsync(context, result, activeTypes, eventBasals, dose => dose.Timestamp, cancellationToken,
+                        GlookoConstants.Ssv2InsulinEventsPath)));
+            eventLanded = eventLanded && await RemoveDeletedDosesAsync(
+                context, activeTypes, treatments.DeletedRows(insulinEvents, eventBasals, eventBoluses), cancellationToken);
             await CommitSsv2CursorsAsync(context, result, eventLanded, GlookoConstants.Ssv2InsulinEventsPath);
         }
 
         // Extended/dual-wave boluses — square (all-extended) or dual (immediate + extended) deliveries
-        // with a duration. Net-new vs the windowed path and the v3 graph (no extended-bolus series).
-        if (activeTypes.Contains(SyncDataType.Boluses))
+        // with a duration, and the carbs entered with them. Net-new vs the windowed path and the v3 graph
+        // (no extended-bolus series).
+        if (activeTypes.Contains(SyncDataType.Boluses) || activeTypes.Contains(SyncDataType.CarbIntake))
         {
-            var extended = await FetchSsv2SafelyAsync<GlookoExtendedBolusPage, GlookoExtendedBolus>(
+            const string feed = GlookoConstants.Ssv2ExtendedBolusesPath;
+            var extended = await FetchSsv2WithDeletionsAsync<GlookoExtendedBolusPage, GlookoExtendedBolus>(
                 context,
-                GlookoConstants.Ssv2ExtendedBolusesPath,
                 result,
                 activeTypes,
-                [SyncDataType.Boluses],
+                [SyncDataType.Boluses, SyncDataType.CarbIntake],
+                feed,
                 p => p.ExtendedBoluses,
+                treatments.UnsettledFrom,
                 incremental,
                 batchStart);
-            var extendedBoluses = context.V4TreatmentMapper.MapSsv2ExtendedBoluses(extended);
-            CountUnknownDoses(result, activeTypes, SyncDataType.Boluses,
-                GlookoV4TreatmentMapper.DosesWithoutAmount(extended), "extended boluses");
+            var (extendedBoluses, extendedCarbs) = context.V4TreatmentMapper.MapSsv2ExtendedBoluses(extended);
+            TakeDoses(activeTypes, SyncDataType.Boluses, context.V4TreatmentMapper.DoseRecords(extended), "extended boluses");
 
             // The other insulin of the run is stored by now, so this feed holds none of it back when Glooko does not send it.
+            var leftOutExtended = MovesRows ? treatments.LeftOutRows(extended) : [];
             await MoveStoredInsulinAsync(
-                context, result, activeTypes, [], [], extendedBoluses, [], cancellationToken);
+                context, result, activeTypes, [], [], [.. extendedBoluses, .. RowsOf(leftOutExtended)], [], cancellationToken);
+            var extendedLanded = await MoveLeftOutDosesAsync(
+                context, result, activeTypes, [], leftOutExtended, cancellationToken);
 
-            await CommitSsv2CursorsAsync(context, result,
-                Landed(activeTypes, SyncDataType.Boluses, extendedBoluses,
-                    await PublishInsulinAsync(context,
-                        () => PublishRecordTypeAsync(result, activeTypes, extendedBoluses, config, cancellationToken))),
-                GlookoConstants.Ssv2ExtendedBolusesPath);
+            extendedLanded &= Landed(activeTypes, SyncDataType.Boluses, extendedBoluses,
+                await PublishInsulinAsync(context, () => PublishFeedsAsync(
+                    context, result, activeTypes, extendedBoluses, bolus => bolus.Timestamp, cancellationToken, feed)));
+            extendedLanded &= Landed(activeTypes, SyncDataType.CarbIntake, extendedCarbs,
+                await PublishFeedsAsync(
+                    context, result, activeTypes, extendedCarbs, intake => intake.Timestamp, cancellationToken, feed));
+            extendedLanded = extendedLanded && await RemoveDeletedDosesAsync(
+                context, activeTypes, treatments.DeletedRows(extended, extendedBoluses, extendedCarbs), cancellationToken);
+            await CommitSsv2CursorsAsync(context, result, extendedLanded, feed);
         }
 
         // Standalone carbs — app-logged carb entries not tied to a bolus (v3 carbAll equivalent),
@@ -1992,40 +2674,46 @@ public class GlookoConnectorService
         // (PublishRecordTypeAsync accumulates the count).
         if (activeTypes.Contains(SyncDataType.CarbIntake))
         {
-            var carbsEvents = await FetchSsv2SafelyAsync<GlookoCarbsEventPage, GlookoSsv2CarbsEvent>(
+            var carbsEvents = await FetchSsv2WithDeletionsAsync<GlookoCarbsEventPage, GlookoSsv2CarbsEvent>(
                 context,
-                GlookoConstants.Ssv2CarbsEventsPath,
                 result,
                 activeTypes,
                 [SyncDataType.CarbIntake],
+                GlookoConstants.Ssv2CarbsEventsPath,
                 p => p.CarbsEvents,
+                treatments.UnsettledFrom,
                 incremental,
                 batchStart);
-            var standaloneCarbs = context.V4TreatmentMapper.MapSsv2CarbsEvents(carbsEvents);
-            await CommitSsv2CursorsAsync(context, result,
-                Landed(activeTypes, SyncDataType.CarbIntake, standaloneCarbs,
-                    await PublishRecordTypeAsync(result, activeTypes,
-                        standaloneCarbs, config, cancellationToken)),
-                GlookoConstants.Ssv2CarbsEventsPath);
+            var standaloneCarbs = treatments.MapSsv2CarbsEvents(carbsEvents);
+            var carbsLanded = Landed(activeTypes, SyncDataType.CarbIntake, standaloneCarbs,
+                await PublishFeedsAsync(context, result, activeTypes, standaloneCarbs, intake => intake.Timestamp,
+                    cancellationToken, GlookoConstants.Ssv2CarbsEventsPath));
+            carbsLanded = carbsLanded && await RemoveDeletedDosesAsync(
+                context, activeTypes, treatments.DeletedRows(carbsEvents, standaloneCarbs), cancellationToken);
+            await CommitSsv2CursorsAsync(context, result, carbsLanded, GlookoConstants.Ssv2CarbsEventsPath);
         }
 
         // Notes — app-logged free-text notes (camelCase /api/v2/notes) → Note.
         if (activeTypes.Contains(SyncDataType.Notes))
         {
-            var rawNotes = await FetchSsv2SafelyAsync<GlookoNotePage, GlookoSsv2Note>(
+            var rawNotes = await FetchSsv2WithDeletionsAsync<GlookoNotePage, GlookoSsv2Note>(
                 context,
-                GlookoConstants.Ssv2NotesPath,
                 result,
                 activeTypes,
                 [SyncDataType.Notes],
+                GlookoConstants.Ssv2NotesPath,
                 p => p.Notes,
+                context.NoteMapper.UnsettledFrom,
                 incremental,
                 batchStart);
+            context.ClockCheck.Add("note timestamp", rawNotes, note => note.Timestamp);
             var notes = context.NoteMapper.MapSsv2Notes(rawNotes);
             await CommitSsv2CursorsAsync(context, result,
                 Landed(activeTypes, SyncDataType.Notes, notes,
                     await PublishRecordTypeAsync(result, activeTypes,
-                        notes, config, cancellationToken)),
+                        notes, config, cancellationToken))
+                && await RemoveDeletedTreatmentsAsync(
+                    activeTypes, SyncDataType.Notes, context.NoteMapper.DeletedIds(rawNotes), cancellationToken),
                 GlookoConstants.Ssv2NotesPath);
         }
 
@@ -2034,36 +2722,45 @@ public class GlookoConnectorService
         // to minutes. PublishRecordTypeAsync accumulates the count across the two sources.
         if (activeTypes.Contains(SyncDataType.Activity))
         {
-            var rawExercises = await FetchSsv2SafelyAsync<GlookoExercisePage, GlookoSsv2Exercise>(
+            var rawExercises = await FetchSsv2WithDeletionsAsync<GlookoExercisePage, GlookoSsv2Exercise>(
                 context,
-                GlookoConstants.Ssv2ExercisesPath,
                 result,
                 activeTypes,
                 [SyncDataType.Activity],
+                GlookoConstants.Ssv2ExercisesPath,
                 p => p.Exercises,
+                context.ActivityMapper.UnsettledFrom,
                 incremental,
                 batchStart);
+            context.ClockCheck.Add("exercise timestamp", rawExercises, exercise => exercise.Timestamp);
             var exerciseActivities = context.ActivityMapper.MapSsv2Exercises(rawExercises);
             await CommitSsv2CursorsAsync(context, result,
                 Landed(activeTypes, SyncDataType.Activity, exerciseActivities,
                     await PublishRecordTypeAsync(result, activeTypes,
-                        exerciseActivities, config, cancellationToken)),
+                        exerciseActivities, config, cancellationToken))
+                && await RemoveDeletedAsync(
+                    activeTypes, SyncDataType.Activity, context.ActivityMapper.DeletedIds(rawExercises),
+                    (publisher, ids) => publisher.Metadata.WithdrawActivitiesAsync(ConnectorSource, ids, cancellationToken)),
                 GlookoConstants.Ssv2ExercisesPath);
 
-            var rawExerciseEvents = await FetchSsv2SafelyAsync<GlookoExerciseEventPage, GlookoSsv2ExerciseEvent>(
+            var rawExerciseEvents = await FetchSsv2WithDeletionsAsync<GlookoExerciseEventPage, GlookoSsv2ExerciseEvent>(
                 context,
-                GlookoConstants.Ssv2ExerciseEventsPath,
                 result,
                 activeTypes,
                 [SyncDataType.Activity],
+                GlookoConstants.Ssv2ExerciseEventsPath,
                 p => p.ExerciseEvents,
+                context.ActivityMapper.UnsettledFrom,
                 incremental,
                 batchStart);
             var exerciseEventActivities = context.ActivityMapper.MapSsv2ExerciseEvents(rawExerciseEvents);
             await CommitSsv2CursorsAsync(context, result,
                 Landed(activeTypes, SyncDataType.Activity, exerciseEventActivities,
                     await PublishRecordTypeAsync(result, activeTypes,
-                        exerciseEventActivities, config, cancellationToken)),
+                        exerciseEventActivities, config, cancellationToken))
+                && await RemoveDeletedAsync(
+                    activeTypes, SyncDataType.Activity, context.ActivityMapper.DeletedIds(rawExerciseEvents),
+                    (publisher, ids) => publisher.Metadata.WithdrawActivitiesAsync(ConnectorSource, ids, cancellationToken)),
                 GlookoConstants.Ssv2ExerciseEventsPath);
 
             // Biometric/health series — body weight, daily step counts, and resting heart rate. These map to
@@ -2072,63 +2769,80 @@ public class GlookoConnectorService
             // SyncDataType for weight/steps/HR), and not counted, since they would inflate the Activity count.
 
             // Body weight — two sources: manual/HealthKit (grams) + third-party/Validic (kilograms).
-            var weights = await FetchSsv2SafelyAsync<GlookoWeightPage, GlookoSsv2Weight>(
+            var weights = await FetchSsv2WithDeletionsAsync<GlookoWeightPage, GlookoSsv2Weight>(
                 context,
-                GlookoConstants.Ssv2WeightsPath,
                 result,
                 activeTypes,
                 [SyncDataType.Activity],
+                GlookoConstants.Ssv2WeightsPath,
                 p => p.Weights,
+                context.BodyWeightMapper.UnsettledFrom,
                 incremental,
                 batchStart);
-            var validicWeights = await FetchSsv2SafelyAsync<GlookoValidicWeightPage, GlookoSsv2ValidicWeight>(
+            var validicWeights = await FetchSsv2WithDeletionsAsync<GlookoValidicWeightPage, GlookoSsv2ValidicWeight>(
                 context,
-                GlookoConstants.Ssv2ValidicWeightsPath,
                 result,
                 activeTypes,
                 [SyncDataType.Activity],
+                GlookoConstants.Ssv2ValidicWeightsPath,
                 p => p.Weights,
+                context.BodyWeightMapper.UnsettledFrom,
                 incremental,
                 batchStart);
 
+            context.ClockCheck.Add("weight timestamp", weights, weight => weight.Timestamp);
+            context.ClockCheck.Add("third-party weight timestamp", validicWeights, weight => weight.Timestamp);
             var bodyWeights = context.BodyWeightMapper.MapSsv2Weights(weights);
             bodyWeights.AddRange(context.BodyWeightMapper.MapSsv2ValidicWeights(validicWeights));
             await CommitSsv2CursorsAsync(context, result,
                 await PublishFeedAsync(
-                    result, SyncDataType.Activity, bodyWeights, config, cancellationToken, counted: false),
+                    result, SyncDataType.Activity, bodyWeights, config, cancellationToken, counted: false)
+                && await RemoveDeletedAsync(
+                    activeTypes, SyncDataType.Activity, context.BodyWeightMapper.DeletedIds(weights, validicWeights),
+                    (publisher, ids) => publisher.Metadata.WithdrawBodyWeightsAsync(ConnectorSource, ids, cancellationToken)),
                 GlookoConstants.Ssv2WeightsPath, GlookoConstants.Ssv2ValidicWeightsPath);
 
             // Daily step counts — validic/routines (per-day total).
-            var routines = await FetchSsv2SafelyAsync<GlookoRoutinePage, GlookoSsv2Routine>(
+            var routines = await FetchSsv2WithDeletionsAsync<GlookoRoutinePage, GlookoSsv2Routine>(
                 context,
-                GlookoConstants.Ssv2RoutinesPath,
                 result,
                 activeTypes,
                 [SyncDataType.Activity],
+                GlookoConstants.Ssv2RoutinesPath,
                 p => p.Routines,
+                context.StepCountMapper.UnsettledFrom,
                 incremental,
                 batchStart);
+            context.ClockCheck.Add("steps timestamp", routines, routine => routine.Timestamp);
             var stepCounts = context.StepCountMapper.MapSsv2Routines(routines);
             await CommitSsv2CursorsAsync(context, result,
                 await PublishFeedAsync(
-                    result, SyncDataType.Activity, stepCounts, config, cancellationToken, counted: false),
+                    result, SyncDataType.Activity, stepCounts, config, cancellationToken, counted: false)
+                && await RemoveDeletedAsync(
+                    activeTypes, SyncDataType.Activity, context.StepCountMapper.DeletedIds(routines),
+                    (publisher, ids) => publisher.Metadata.WithdrawStepCountsAsync(ConnectorSource, ids, cancellationToken)),
                 GlookoConstants.Ssv2RoutinesPath);
 
             // Resting heart rate — the only HR-bearing SSV2 source (validic/biometric_measurements);
             // most records carry other vitals and no HR, so the mapper skips those.
-            var biometrics = await FetchSsv2SafelyAsync<GlookoBiometricMeasurementPage, GlookoSsv2BiometricMeasurement>(
+            var biometrics = await FetchSsv2WithDeletionsAsync<GlookoBiometricMeasurementPage, GlookoSsv2BiometricMeasurement>(
                 context,
-                GlookoConstants.Ssv2BiometricMeasurementsPath,
                 result,
                 activeTypes,
                 [SyncDataType.Activity],
+                GlookoConstants.Ssv2BiometricMeasurementsPath,
                 p => p.BiometricMeasurements,
+                context.HeartRateMapper.UnsettledFrom,
                 incremental,
                 batchStart);
+            context.ClockCheck.Add("heart rate timestamp", biometrics, measurement => measurement.Timestamp);
             var heartRates = context.HeartRateMapper.MapSsv2BiometricMeasurements(biometrics);
             await CommitSsv2CursorsAsync(context, result,
                 await PublishFeedAsync(
-                    result, SyncDataType.Activity, heartRates, config, cancellationToken, counted: false),
+                    result, SyncDataType.Activity, heartRates, config, cancellationToken, counted: false)
+                && await RemoveDeletedAsync(
+                    activeTypes, SyncDataType.Activity, context.HeartRateMapper.DeletedIds(biometrics),
+                    (publisher, ids) => publisher.Metadata.WithdrawHeartRatesAsync(ConnectorSource, ids, cancellationToken)),
                 GlookoConstants.Ssv2BiometricMeasurementsPath);
         }
 
@@ -2137,32 +2851,39 @@ public class GlookoConnectorService
         // its graph series. Both are reported under the DeviceEvents count, matching the v3 path.
         if (activeTypes.Contains(SyncDataType.DeviceEvents))
         {
-            var pumpEvents = await FetchSsv2SafelyAsync<GlookoPumpEventPage, GlookoPumpEvent>(
+            var pumpEvents = await FetchSsv2WithDeletionsAsync<GlookoPumpEventPage, GlookoPumpEvent>(
                 context,
-                GlookoConstants.Ssv2PumpEventsPath,
                 result,
                 activeTypes,
                 [SyncDataType.DeviceEvents],
+                GlookoConstants.Ssv2PumpEventsPath,
                 p => p.Events,
+                context.PumpEventMapper.UnsettledFrom,
                 incremental,
                 batchStart);
             var deviceEvents = context.PumpEventMapper.TransformPumpEventsToDeviceEvents(pumpEvents);
             await CommitSsv2CursorsAsync(context, result,
-                await PublishFeedAsync(result, SyncDataType.DeviceEvents, deviceEvents, config, cancellationToken),
+                await PublishFeedAsync(result, SyncDataType.DeviceEvents, deviceEvents, config, cancellationToken)
+                && await RemoveDeletedTreatmentsAsync(
+                    activeTypes, SyncDataType.DeviceEvents, context.PumpEventMapper.DeletedIds(pumpEvents), cancellationToken),
                 GlookoConstants.Ssv2PumpEventsPath);
 
-            var alarms = await FetchSsv2SafelyAsync<GlookoSsv2AlarmPage, GlookoSsv2Alarm>(
+            var alarms = await FetchSsv2WithDeletionsAsync<GlookoSsv2AlarmPage, GlookoSsv2Alarm>(
                 context,
-                GlookoConstants.Ssv2AlarmsPath,
                 result,
                 activeTypes,
                 [SyncDataType.DeviceEvents],
+                GlookoConstants.Ssv2AlarmsPath,
                 p => p.Alarms,
+                context.SystemEventMapper.UnsettledFrom,
                 incremental,
                 batchStart);
             var systemEvents = context.SystemEventMapper.TransformSsv2AlarmsToSystemEvents(alarms);
             await CommitSsv2CursorsAsync(context, result,
-                await PublishFeedAsync(result, SyncDataType.DeviceEvents, systemEvents, config, cancellationToken),
+                await PublishFeedAsync(result, SyncDataType.DeviceEvents, systemEvents, config, cancellationToken)
+                && await RemoveDeletedAsync(
+                    activeTypes, SyncDataType.DeviceEvents, context.SystemEventMapper.DeletedIds(alarms),
+                    (publisher, ids) => publisher.Metadata.WithdrawSystemEventsAsync(ConnectorSource, ids, cancellationToken)),
                 GlookoConstants.Ssv2AlarmsPath);
 
             // Patient hardware inventory — the pumps / cgm_devices feeds map to PatientDevice (the user's
@@ -2212,12 +2933,14 @@ public class GlookoConnectorService
                 incremental,
                 batchStart);
 
+            context.ClockCheck.Add("pump settings pump_timestamp", settings, snapshot => snapshot.PumpTimestamp);
+
             var (ownerKnown, bareKeyOwner) = await ProfileBareKeyOwnerAsync(
                 context.SettingsProfileMapper.MappedPump(settings), cancellationToken);
             var profileLanded = false;
             if (!ownerKnown)
                 RecordFetchFailure(
-                    result, SyncDataType.Profiles, activeTypes, reason: ConnectorSyncReason.PublishFailed);
+                    result, SyncDataType.Profiles, activeTypes, failure: ConnectorSyncReason.PublishFailed);
             else
             {
                 var profile = context.SettingsProfileMapper.TransformSettingsToProfile(settings, bareKeyOwner);
@@ -2271,14 +2994,44 @@ public class GlookoConnectorService
                 return;
             }
 
-            if (!await PublishFeedAsync(
-                    result, SyncDataType.StateSpans, context.StateSpanMapper.TransformV3PumpModeToStateSpans(modes),
-                    context.Config, cancellationToken))
+            var spans = context.StateSpanMapper.TransformV3PumpModeToStateSpans(modes);
+            if (!await PublishFeedAsync(result, SyncDataType.StateSpans, spans, context.Config, cancellationToken))
                 return;
+            await RemoveUnrepeatedModesAsync(activeTypes, spans, cancellationToken);
         }
 
         if (incremental)
             await RecordReadAsync(PumpModeSchedule, tier, now, cancellationToken);
+    }
+
+    /// <summary>As the overload with a publish of its own, with the one of the route.</summary>
+    private Task<bool> PublishFeedsAsync<T>(
+        GlookoSyncContext context, SyncResult result, HashSet<SyncDataType> activeTypes, List<T> records,
+        Func<T, DateTime> at, CancellationToken cancellationToken, params string[] feeds) where T : class =>
+        PublishFeedsAsync(context, result, activeTypes, records, at, cancellationToken, feeds, publish: null);
+
+    /// <summary>
+    ///     Publishes the records of <paramref name="feeds"/>. While one of them catches up
+    ///     (<see cref="GlookoSyncContext.FeedsCatchingUp"/>), the records older than <see cref="LiveSpan"/> go as a
+    ///     backfill, since they are no news to alerts, followers or Nightscout.
+    /// </summary>
+    /// <returns>As <see cref="BaseConnectorService{TConfig}.PublishRecordTypeAsync{T}"/>.</returns>
+    private async Task<bool> PublishFeedsAsync<T>(
+        GlookoSyncContext context, SyncResult result, HashSet<SyncDataType> activeTypes, List<T> records,
+        Func<T, DateTime> at, CancellationToken cancellationToken, string[] feeds,
+        Func<IConnectorPublisher, IEnumerable<T>, string, WriteOrigin, CancellationToken, Task<bool>>? publish) where T : class
+    {
+        var liveFrom = Clock.GetUtcNow().UtcDateTime - LiveSpan;
+        var older = feeds.Any(context.FeedsCatchingUp.Contains) ? records.Where(record => at(record) < liveFrom).ToList() : [];
+        if (older.Count == 0)
+            return await PublishAsync(records, origin: null);
+
+        var recent = records.Except(older).ToList();
+        var olderLanded = await PublishAsync(older, WriteOrigin.Backfill);
+        return (recent.Count == 0 || await PublishAsync(recent, origin: null)) && olderLanded;
+
+        Task<bool> PublishAsync(List<T> part, WriteOrigin? origin) => PublishRecordTypeAsync(
+            result, activeTypes, part, context.Config, cancellationToken, origin: origin, publish: publish);
     }
 
     /// <summary>
@@ -2373,15 +3126,23 @@ public class GlookoConnectorService
             return [];
         }
 
-        var stored = incremental
-            ? await VendorStateAsync<GlookoSsv2Cursor>(resource, context.CancellationToken)
-            : null;
-        if (stored is not null && context.UnwalkedRecordZones is not null)
-            stored = NoLaterThan(stored, Clock.GetUtcNow().UtcDateTime - GlookoConstants.Ssv2ZoneReread);
+        string[] cursorKeys =
+            [.. dataTypes.Where(activeTypes.Contains).Select(type => GlookoConstants.Ssv2CursorKey(resource, type)).Distinct()];
+        // Records of a type that is switched off are read only to move its stored rows to a new zone.
+        if (cursorKeys.Length == 0 && context.UnwalkedRecordZones is null)
+            return [];
+
+        var stored = incremental ? await StoredCursorAsync(context, resource, cursorKeys) : null;
+        if (stored is not null)
+            context.FeedsReadFromCursor.Add(resource);
 
         try
         {
-            var records = await FetchSsv2Async<TPage, TRecord>(context, resource, selectRecords, incremental, startDate, stored);
+            var records = await FetchSsv2Async<TPage, TRecord>(
+                context, resource, selectRecords, incremental, startDate, stored, cursorKeys);
+            // A feed that never held a record has no cursor, and would hold the records of the other feeds back as no news.
+            if (records.Count == 0)
+                context.FeedsCatchingUp.Remove(resource);
             ReportIfCutOff();
             return records;
         }
@@ -2397,7 +3158,7 @@ public class GlookoConnectorService
             context.PendingSsv2Cursors.Remove(resource);
             context.FailedFeeds.Add(resource);
             foreach (var type in dataTypes)
-                RecordFetchFailure(result, type, activeTypes, reason: FetchReasonOf(ex));
+                RecordFetchFailure(result, type, activeTypes, failure: FetchFailure.Of(ex));
             return [];
         }
 
@@ -2409,6 +3170,27 @@ public class GlookoConnectorService
         }
     }
 
+    /// <summary>
+    ///     The oldest cursor under <paramref name="keys"/>, or null to read from the start because one is missing. While
+    ///     the zones have not been walked it is no later than <see cref="GlookoConstants.Ssv2ZoneReread"/> ago, and that
+    ///     time alone counts when there are no keys.
+    /// </summary>
+    private async Task<GlookoSsv2Cursor?> StoredCursorAsync(GlookoSyncContext context, string resource, string[] keys)
+    {
+        var cursors = new List<GlookoSsv2Cursor?>();
+        foreach (var key in keys)
+            cursors.Add(await VendorStateAsync<GlookoSsv2Cursor>(key, context.CancellationToken));
+        if (cursors.Contains(null) || cursors.Distinct().Count() > 1)
+            context.FeedsCatchingUp.Add(resource);
+        if (cursors.Contains(null))
+            return null;
+
+        var reread = Clock.GetUtcNow().UtcDateTime - GlookoConstants.Ssv2ZoneReread;
+        var oldest = cursors.MinBy(cursor => cursor!.LastUpdatedAt, StringComparer.Ordinal)
+            ?? new GlookoSsv2Cursor(FormatSsv2Cursor(reread), GlookoConstants.Ssv2InitialLastGuid);
+        return context.UnwalkedRecordZones is null ? oldest : NoLaterThan(oldest, reread);
+    }
+
     private static GlookoSsv2Cursor NoLaterThan(GlookoSsv2Cursor cursor, DateTime utc) =>
         DateTime.TryParse(
             cursor.LastUpdatedAt, CultureInfo.InvariantCulture,
@@ -2417,17 +3199,14 @@ public class GlookoConnectorService
             ? cursor
             : new GlookoSsv2Cursor(FormatSsv2Cursor(utc), GlookoConstants.Ssv2InitialLastGuid);
 
-    private static string ConstructSsv2Url(string resource, DateTime? startDate, string lastUpdatedAt, string lastGuid)
+    private static string ConstructSsv2Url(
+        string resource, DateTime? startDate, string lastUpdatedAt, string lastGuid, bool withDeleted)
     {
-        // sendSoftDeleted=false by design: downstream deletion propagation isn't built, so we neither
-        // page through tombstones nor act on them. A record deleted at the source after it was ingested
-        // is removed only by the temp basal reconcile, and only on a complete ranged read (see
-        // PublishTempBasalsAsync); no other record type is removed. Flipping this to true is only safe
-        // once tombstone ingest and downstream soft-delete exist, tracked as a separate SSV2 follow-up.
+        var deleted = withDeleted ? "true" : "false";
         var url = $"{resource}?lastUpdatedAt={lastUpdatedAt}"
                 + $"&lastGuid={lastGuid}"
                 + $"&limit={GlookoConstants.Ssv2PageSize}"
-                + "&sendSoftDeleted=false&allDevicesFlag=true";
+                + $"&sendSoftDeleted={deleted}&allDevicesFlag=true";
 
         if (startDate.HasValue)
             url += $"&startDate={IsoTimestamp.Format(startDate.Value)}";
@@ -2438,15 +3217,9 @@ public class GlookoConnectorService
 
     /// <summary>
     ///     Publishes a batch of CGM readings. While <see cref="GlookoSyncContext.UnwalkedGlucoseZones"/> is set, or
-    ///     an SSV2 run reads <see cref="GlookoConstants.Ssv2ZoneReread"/> again, the ones older than
-    ///     <see cref="LiveGlucoseSpan"/> are written as a backfill, so a walk that moves months of them neither
-    ///     broadcasts them nor writes each back to Nightscout as an edit.
+    ///     an SSV2 run reads <see cref="GlookoConstants.Ssv2ZoneReread"/> again, it can move months of
+    ///     them (<see cref="BaseConnectorService{TConfig}.PublishOlderGlucoseSilentlyAsync"/>).
     /// </summary>
-    /// <remarks>
-    ///     The recent part goes first, so alerts do not wait for the older one. It keeps the origin the run
-    ///     would give it, read before anything is written: on a first sync that is a backfill too. Both
-    ///     parts are upserts, so a run that stops between them repeats them.
-    /// </remarks>
     /// <returns>Whether every reading reached the tenant.</returns>
     private async Task<bool> PublishSensorGlucoseAsync(
         GlookoSyncContext context, List<SensorGlucose> readings, SyncResult result,
@@ -2457,21 +3230,8 @@ public class GlookoConnectorService
         if (!mayMove || !activeTypes.Contains(SyncDataType.Glucose))
             return await PublishRecordTypeAsync(result, activeTypes, readings, context.Config, cancellationToken);
 
-        var origin = await GlucosePublishOriginAsync();
-        var liveFrom = Clock.GetUtcNow().UtcDateTime - LiveGlucoseSpan;
-        var recent = readings.Where(r => r.Timestamp >= liveFrom).ToList();
-        var older = readings.Where(r => r.Timestamp < liveFrom).ToList();
-
-        var recentLanded = Landed(activeTypes, SyncDataType.Glucose, recent,
-            await PublishRecordTypeAsync(result, activeTypes, recent, context.Config, cancellationToken, origin: origin));
-        var olderLanded = Landed(activeTypes, SyncDataType.Glucose, older,
-            await PublishRecordTypeAsync(
-                result, activeTypes, older, context.Config, cancellationToken, origin: WriteOrigin.Backfill));
-        return recentLanded && olderLanded;
+        return await PublishOlderGlucoseSilentlyAsync(result, activeTypes, readings, context.Config, cancellationToken);
     }
-
-    /// <summary>How far back a reading a run moves is still published live, so alerts and followers see it.</summary>
-    private static readonly TimeSpan LiveGlucoseSpan = TimeSpan.FromHours(24);
 
     /// <summary>
     ///     Fetches user profile from v3 API to get meter units and the account's home timezone.
@@ -2651,9 +3411,6 @@ public class GlookoConnectorService
         return zones;
     }
 
-    private static ConnectorSyncReason FetchReasonOf(Exception ex) =>
-        ConnectorFaults.ReasonOf(ex) ?? ConnectorSyncReason.FetchFailed;
-
     /// <summary>A failure to find the zone of Glooko's times that a person can correct.</summary>
     private sealed class TimeZoneFailureException(ConnectorSyncReason reason, string message, Exception? inner = null)
         : InvalidOperationException(message, inner), INamesSyncReason
@@ -2797,7 +3554,7 @@ public class GlookoConnectorService
         GlookoSyncContext context, string path, string cursor, string guid)
         where T : GlookoSsv2Page
     {
-        var result = await FetchFromGlookoEndpoint(context, ConstructSsv2Url(path, null, cursor, guid));
+        var result = await FetchFromGlookoEndpoint(context, ConstructSsv2Url(path, null, cursor, guid, withDeleted: false));
         if (!result.HasValue)
             return null;
 
@@ -2901,7 +3658,7 @@ public class GlookoConnectorService
         catch (Exception ex) when (ConnectorFaults.IsSourceFailure(ex, context.CancellationToken))
         {
             _logger.LogError(ex, "Error fetching Glooko v3 graph data");
-            NoteRequestFailure(ConnectorFaults.ReasonOf(ex));
+            NoteRequestFailure(FetchFailure.Of(ex));
             return null;
         }
     }
@@ -2935,7 +3692,7 @@ public class GlookoConnectorService
         catch (Exception ex) when (ConnectorFaults.IsSourceFailure(ex, context.CancellationToken))
         {
             _logger.LogError(ex, "Error fetching Glooko v3 device settings");
-            NoteRequestFailure(ConnectorFaults.ReasonOf(ex));
+            NoteRequestFailure(FetchFailure.Of(ex));
             return null;
         }
     }
@@ -2963,9 +3720,15 @@ public class GlookoConnectorService
             if (!result.HasValue) return null;
 
             var historiesData = JsonSerializer.Deserialize<GlookoV3HistoriesResponse>(result.Value.GetRawText());
+            if (historiesData?.Histories is null)
+            {
+                // Taken as unread: an empty series of the graph comes as an empty list, so an empty history should too.
+                _logger.LogWarning("[{ConnectorSource}] The Glooko histories answer has no list of entries", ConnectorSource);
+                return null;
+            }
 
-            var entryCount = historiesData?.Histories?.Length ?? 0;
-            var meals = GlookoV4TreatmentMapper.ExtractMeals(historiesData!).ToList();
+            var entryCount = historiesData.Histories.Length;
+            var meals = GlookoV4TreatmentMapper.ExtractMeals(historiesData).ToList();
             var mealCount = meals.Count;
             var foodCount = meals.Sum(m => m.Foods?.Length ?? 0);
             var mealsWithCarbs = meals.Count(m => (m.Carbs ?? 0) > 0);
@@ -2979,7 +3742,7 @@ public class GlookoConnectorService
         catch (Exception ex) when (ConnectorFaults.IsSourceFailure(ex, context.CancellationToken))
         {
             _logger.LogError(ex, "Error fetching Glooko v3 histories");
-            NoteRequestFailure(ConnectorFaults.ReasonOf(ex));
+            NoteRequestFailure(FetchFailure.Of(ex));
             return null;
         }
     }

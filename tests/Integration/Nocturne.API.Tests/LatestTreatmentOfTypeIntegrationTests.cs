@@ -77,14 +77,14 @@ public class LatestTreatmentOfTypeIntegrationTests : ApiIntegrationTestBase
     public async Task LatestDeviceEvent_IsServedFromTheLastSixtyTwoDays()
     {
         var at = Anchor(2021);
-        await PostEventAsync("Insulin Change", at - EventWindow + Minute);
+        await PostEventAsync("Insulin Change", at - EventWindow);
         await PostEventAsync("Pump Battery Change", at - EventWindow - Minute);
 
         var inside = await LatestAsync("Insulin Change", at, EventWindow);
         var outside = await LatestAsync("Pump Battery Change", at, EventWindow);
 
         inside!.EventType.Should().Be("Insulin Change");
-        inside.Mills.Should().Be(at - EventWindow + Minute);
+        inside.Mills.Should().Be(at - EventWindow);
         outside.Should().BeNull();
     }
 

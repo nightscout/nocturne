@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.Connectors.Nightscout.Services.WriteBack;
 using Nocturne.Connectors.Nightscout.Tests.TestSupport;
+using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
 using Xunit;
@@ -23,7 +24,7 @@ public class NightscoutUpsertWriteBackSinkTests
     {
         var upstream = new HeldUpstream();
         var sink = new NightscoutFoodWriteBackSink(
-            upstream.Client, upstream.Configuration, upstream.Breaker, Mock.Of<ITenantAccessor>(), NullLogger<NightscoutFoodWriteBackSink>.Instance);
+            upstream.Client, upstream.Configuration, upstream.Breaker, Mock.Of<ITenantAccessor>(), Mock.Of<IWriteBackSentIds<Food>>(), NullLogger<NightscoutFoodWriteBackSink>.Instance);
 
         await sink.OnCreatedAsync([new Food { Id = Id, Name = "Porridge" }, new Food { Id = "local-1", Name = "Apple" }, new Food { Name = "Pear" }]);
 
@@ -43,10 +44,29 @@ public class NightscoutUpsertWriteBackSinkTests
     {
         var upstream = new HeldUpstream();
         var sink = new NightscoutProfileWriteBackSink(
-            upstream.Client, upstream.Configuration, upstream.Breaker, Mock.Of<ITenantAccessor>(), NullLogger<NightscoutProfileWriteBackSink>.Instance);
+            upstream.Client, upstream.Configuration, upstream.Breaker, Mock.Of<ITenantAccessor>(), Mock.Of<IWriteBackSentIds<Profile>>(), NullLogger<NightscoutProfileWriteBackSink>.Instance);
 
         await sink.OnCreatedAsync(new Profile { Id = id, DefaultProfile = "Default" });
 
         upstream.Requests.Should().Equal($"{method} /api/v1/profile");
+    }
+
+    /// <summary>The next pull would read an amount sent as 0 as one the source states.</summary>
+    [Theory]
+    [InlineData(Id)]
+    [InlineData("local-1")]
+    public async Task A_food_is_sent_with_the_zeros_it_states_and_no_other(string id)
+    {
+        var upstream = new HeldUpstream();
+        var sink = new NightscoutFoodWriteBackSink(
+            upstream.Client, upstream.Configuration, upstream.Breaker, Mock.Of<ITenantAccessor>(), Mock.Of<IWriteBackSentIds<Food>>(), NullLogger<NightscoutFoodWriteBackSink>.Instance);
+
+        await sink.OnCreatedAsync(new Food { Id = id, Name = "Water", Carbs = 0, Foods = [new QuickPickFood { Name = "Ice", Portion = 0 }] });
+
+        var sent = upstream.Bodies.Single().AsObject();
+        ((double?)sent["carbs"]).Should().Be(0);
+        sent.ContainsKey("fat").Should().BeFalse();
+        ((double?)sent["foods"]![0]!["portion"]).Should().Be(0);
+        sent["foods"]![0]!.AsObject().ContainsKey("carbs").Should().BeFalse();
     }
 }

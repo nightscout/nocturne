@@ -3,6 +3,7 @@ import { AlertConditionType, AlertPayloadKind } from "@nocturne/api-client";
 import type { AlertPayload } from "../types.js";
 import { encodeActionValue } from "../lib/action-value.js";
 import { readingText } from "../lib/format.js";
+import type { GlucoseUnitLabel } from "../lib/reader-display.js";
 
 /** The approved WhatsApp template an alert is sent as outside the customer service window. */
 export interface AlertTemplate {
@@ -44,7 +45,7 @@ function parameter(text: string): string {
 }
 
 /** The reading as the alert card shows it: value, unit and trend arrow. */
-function reading(payload: AlertPayload): string {
+function reading(payload: AlertPayload, unit: GlucoseUnitLabel): string {
   if (payload.glucoseValue == null) {
     return payload.alertType != null && NO_READING_KINDS.has(payload.alertType)
       ? "no reading"
@@ -56,7 +57,7 @@ function reading(payload: AlertPayload): string {
       direction: payload.trend,
       outsideSensorRange: payload.outsideSensorRange,
     },
-    "mg/dL"
+    unit
   );
 }
 
@@ -68,7 +69,8 @@ function reading(payload: AlertPayload): string {
  */
 export function alertTemplateMessage(
   template: AlertTemplate,
-  payload: AlertPayload
+  payload: AlertPayload,
+  unit: GlucoseUnitLabel
 ): WhatsAppTemplateMessage | null {
   if (payload.kind != null && payload.kind !== AlertPayloadKind.Excursion) return null;
   return {
@@ -77,7 +79,7 @@ export function alertTemplateMessage(
     components: [
       {
         type: "body",
-        parameters: [payload.subjectName, payload.ruleName, reading(payload)].map((text) => ({
+        parameters: [payload.subjectName, payload.ruleName, reading(payload, unit)].map((text) => ({
           type: "text" as const,
           text: parameter(text),
         })),

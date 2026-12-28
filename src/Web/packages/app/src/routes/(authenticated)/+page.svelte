@@ -17,6 +17,7 @@
   import { isMainSectionEnabled, showsPredictions } from "#lib/types/dashboard-widgets.js";
   import { coachmark } from "@nocturne/coach";
   import { coachFor } from "#lib/coach-marks/copy.svelte.js";
+  import PrimaryCgmNotice from "#lib/components/dashboard/PrimaryCgmNotice.svelte";
   import HistoryLimitNotice from "#lib/components/layout/HistoryLimitNotice.svelte";
   import FirstReadingChartArea from "#lib/components/dashboard/first-reading/FirstReadingChartArea.svelte";
   import SetupStrip from "#lib/components/setup-hub/SetupStrip.svelte";
@@ -109,6 +110,7 @@
       : ''}"
   >
     <HistoryLimitNotice />
+    <PrimaryCgmNotice />
 
     {#if nightscoutLayout}
       <div {@attach coachmark([coachFor("quick-tour.current-bg"), coachFor("share-tour.reading")])}>

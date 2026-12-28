@@ -403,9 +403,9 @@ public class WriteBackEffectDeclarationGuardTests
         WriteBackWrites.Sendable.Tables.Should().Contain(["boluses", "state_spans", "temp_basals", "notes", "heart_rates"]);
         WriteBackWrites.Sendable.Tables.Should().NotContain(["tenants", "entries"]);
         WriteBackWrites.Sendable.Tables.Should().Contain(
-            ["therapy_settings", "basal_schedules", "carb_ratio_schedules", "sensitivity_schedules", "target_range_schedules", "foods"],
+            ["therapy_settings", "basal_schedules", "carb_ratio_schedules", "sensitivity_schedules", "target_range_schedules", "foods", "device_status_extras"],
             "write-back upserts the Nightscout profile and food documents these tables hold");
-        WriteBackWrites.Sendable.IdentityColumns.Should().Contain(["legacy_id", "original_id"]);
+        WriteBackWrites.Sendable.IdentityColumns.Should().Contain(["legacy_id", "original_id", "write_back_sent_id"]);
     }
 
     private static WriteBackEffectAttribute? Declaration(string id) =>

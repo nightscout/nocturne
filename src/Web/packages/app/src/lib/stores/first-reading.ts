@@ -34,6 +34,19 @@ export function readingKey(reading: ReadingIdentity | null | undefined): string 
   return reading?.mills ? `${reading.mills}:${reading.sgv ?? reading.mgdl ?? 0}` : undefined;
 }
 
+/** The primary CGM's reading, current until `heldUntil` although another CGM can have a newer one. */
+export type HeldReading = FirstReading & {
+  /** By the server's clock. */
+  readonly heldUntil: number;
+};
+
+/** The reading the server holds as the current one, null when it holds none. */
+export function heldReadingOf(summary: V4SummaryResponse | null | undefined): HeldReading | null {
+  const heldUntil = summary?.currentHoldsUntilMills;
+  const reading = heldUntil ? firstReadingOf(summary) : null;
+  return heldUntil && reading ? { ...reading, heldUntil } : null;
+}
+
 export function firstReadingOf(summary: V4SummaryResponse): FirstReading | null {
   const reading = summary.current;
   if (!reading?.mills || !reading.sgv) return null;

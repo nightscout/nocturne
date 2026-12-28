@@ -11,6 +11,7 @@ using Nocturne.API.Extensions;
 using Nocturne.API.Helpers;
 using Nocturne.API.Services.Alerts;
 using Nocturne.API.Services.Analytics;
+using Nocturne.API.Services.Caching;
 using Nocturne.API.Services.Platform;
 using Nocturne.API.Services.Profiles;
 using Nocturne.Connectors.Core.Services;
@@ -35,6 +36,7 @@ namespace Nocturne.API.Controllers.V4.Profiles;
 [ClientPropertyName("uiSettings")]
 [Authorize]
 [ErrorEnvelope]
+[ClearsTenantCache(TenantCacheFamily.Wrapped)]
 public class UISettingsController : ControllerBase, IWriteScopedController
 {
     /// <summary>
@@ -109,9 +111,21 @@ public class UISettingsController : ControllerBase, IWriteScopedController
                 if (!CanRead(section))
                     section.Set(config, null);
             }
+
+            HideHealthSources(config.DataQuality);
         }
 
         return result;
+    }
+
+    /// <summary>
+    /// The chosen sources name the person's apps, which a caller without an account does not get from the lists either
+    /// (<c>stepcount/sources</c>). That caller cannot save the settings, so the missing choice is never written back.
+    /// </summary>
+    private void HideHealthSources(DataQualitySettings? settings)
+    {
+        if (settings is not null && DenyNoAccountViewerAttribute.Refuses(HttpContext))
+            settings.HealthSources = new HealthSourceSettings();
     }
 
     private bool CanRead(UISettingsSection section) =>
@@ -207,6 +221,7 @@ public class UISettingsController : ControllerBase, IWriteScopedController
             var value = await _settingsService.GetSectionAsync<object>(known.Name, cancellationToken);
             if (value is ServicesSettings services)
                 services.AvailableServices = GenerateAvailableServices();
+            HideHealthSources(value as DataQualitySettings);
 
             return Ok(value);
         }
@@ -395,9 +410,10 @@ public class UISettingsController : ControllerBase, IWriteScopedController
     /// </summary>
     /// <remarks>
     /// The tenant's Do not disturb, the recurring schedule or a manual mute of every alert, is the
-    /// alarm's quiet hours.
+    /// alarm's quiet hours. The alert of a critical rule passes Do not disturb, so it has none.
     /// </remarks>
     /// <param name="urgency">Whether the alarm is a warning or an urgent alarm</param>
+    /// <param name="ruleAlert">Whether it sounds the alert of a rule, urgent for a critical rule</param>
     /// <param name="cancellationToken">Cancellation token</param>
     /// <returns>The alarm to raise</returns>
     [HttpGet("notifications/alarms/effective")]
@@ -408,6 +424,7 @@ public class UISettingsController : ControllerBase, IWriteScopedController
     [ProducesResponseType(500)]
     public async Task<ActionResult<EffectiveAlarm>> GetEffectiveAlarm(
         [FromQuery, BindRequired] AlarmUrgency urgency,
+        [FromQuery] bool ruleAlert = false,
         CancellationToken cancellationToken = default
     )
     {
@@ -425,7 +442,8 @@ public class UISettingsController : ControllerBase, IWriteScopedController
             var config = await _settingsService.GetAlarmConfigurationAsync(cancellationToken);
             var zone = (await _clock.ResolveAsync(cancellationToken)).Zone;
             var now = _time.GetUtcNow();
-            var quietHours = (await _doNotDisturb.ReadAsync(now.UtcDateTime, ct: cancellationToken)).Active;
+            var passesDoNotDisturb = ruleAlert && urgency == AlarmUrgency.Urgent;
+            var quietHours = !passesDoNotDisturb && (await _doNotDisturb.ReadAsync(now.UtcDateTime, ct: cancellationToken)).Active;
 
             return Ok(AlarmProfileSelection.Resolve(config, urgency, now, zone, quietHours));
         }

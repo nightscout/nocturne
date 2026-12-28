@@ -1,17 +1,17 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import { LegacyConsumableKind, RailItemId } from "@nocturne/api-client";
 
-const { now, store, settings } = vi.hoisted(() => {
+const { now, store, settings, pillsAt } = vi.hoisted(() => {
   const now = Date.UTC(2026, 5, 14, 9, 30, 0);
   return {
     now,
     store: {
       currentBG: 123,
       currentEntry: { mills: now, sgv: 123 },
-      lastUpdated: now,
+      lastUpdated: now - 60_000,
       now,
       isConnected: true,
       isReady: true,
@@ -21,6 +21,7 @@ const { now, store, settings } = vi.hoisted(() => {
       currentReservoir: 120 as number | null,
       currentLinkBatteryVoltage: null as number | null,
       pumpValuesMills: Date.now() as number | null,
+      sensorReadings: undefined as unknown,
       trackerInstances: [] as unknown[],
       trackerDefinitions: [] as unknown[],
       legacyFallbacks: [] as unknown[],
@@ -29,6 +30,8 @@ const { now, store, settings } = vi.hoisted(() => {
       readRefused: () => false,
     },
     settings: { features: { trackerPills: { enabled: true } } },
+    /** The IOB pill at a time by the store's clock; none unless a test gives one. */
+    pillsAt: { iob: (_at: number): { display: string } | null => null },
   };
 });
 
@@ -38,7 +41,13 @@ vi.mock("#lib/stores/realtime-store.svelte.js", () => ({
 }));
 
 vi.mock("#lib/stores/status-pills.svelte.js", () => ({
-  statusPills: () => ({ cob: null, basal: null, iob: null, loop: null, cobMissingSettings: [] }),
+  statusPills: (_source: unknown, at: number) => ({
+    cob: null,
+    basal: null,
+    iob: pillsAt.iob(at),
+    loop: null,
+    cobMissingSettings: [],
+  }),
 }));
 
 vi.mock("#lib/api/ui-settings.remote.js", () => ({
@@ -110,6 +119,7 @@ describe("StatusRail", () => {
     store.trackerInstances = [];
     store.trackerDefinitions = [];
     store.legacyFallbacks = [];
+    pillsAt.iob = () => null;
     hiddenLegacyFallbacks.presentFrom({});
     localStorage.removeItem(HIDDEN_STORAGE_KEY);
   });
@@ -124,6 +134,26 @@ describe("StatusRail", () => {
       (button) => button.getAttribute("data-testid") ?? "tracker-pill"
     );
   }
+
+  it("shows the sensor's own readings in the details of the sensor tracker", async () => {
+    store.sensorReadings = {
+      transmitterBatteryPercent: 71,
+      transmitterBatteryMills: now,
+      lifeLeftMinutes: 104 * 60,
+      lifeLeftMills: now,
+    };
+    onTestFinished(() => void (store.sensorReadings = undefined));
+    await render(CurrentBGDisplay);
+
+    await page
+      .getByTestId(DESKTOP)
+      .getByRole("button", { name: /Sensor/ })
+      .click();
+
+    const details = page.getByTestId("tracker-pill-popover");
+    await expect.element(details.getByText("Transmitter battery")).toBeVisible();
+    await expect.element(details.getByText("4d 8h left")).toBeVisible();
+  });
 
   it("shows a legacy age after the tracker pills, on desktop and mobile", async () => {
     store.legacyFallbacks = [SITE_FALLBACK];
@@ -207,6 +237,22 @@ describe("StatusRail", () => {
     expect(railItems(DESKTOP)).not.toContain(Reservoir);
   });
 
+  it("shows an empty reservoir as 0", async () => {
+    store.currentReservoir = 0;
+    await render(CurrentBGDisplay);
+
+    await expect
+      .element(page.getByTestId(DESKTOP).getByText("0.0 U", { exact: true }))
+      .toBeVisible();
+  });
+
+  it("shows the IOB that holds at the time of the store's clock", async () => {
+    pillsAt.iob = (at) => (at === now ? { display: "1.50U" } : null);
+    await render(CurrentBGDisplay);
+
+    await expect.element(page.getByTestId(DESKTOP).getByText("1.50U")).toBeVisible();
+  });
+
   it("shows the link battery after the reservoir once a voltage is reported", async () => {
     store.currentLinkBatteryVoltage = 2.93;
     await render(CurrentBGDisplay);
@@ -280,6 +326,21 @@ describe("StatusRail", () => {
 
     const mobile = page.getByTestId(MOBILE);
     await expect.element(mobile.getByRole("button", { name: /Sensor/ })).toBeVisible();
+    await expect.element(mobile.getByText("Reservoir level")).not.toBeVisible();
+  });
+
+  it("shows trackers in front on a phone while a legacy age is past its warning", async () => {
+    await page.viewport(400, 900);
+    store.legacyFallbacks = [
+      {
+        ...SITE_FALLBACK,
+        schedule: [{ urgency: "Warn", firesAt: new Date(now - 3600_000).toISOString() }],
+      },
+    ];
+    await render(CurrentBGDisplay);
+
+    const mobile = page.getByTestId(MOBILE);
+    await expect.element(mobile.getByRole("button", { name: /Infusion site/ })).toBeVisible();
     await expect.element(mobile.getByText("Reservoir level")).not.toBeVisible();
   });
 

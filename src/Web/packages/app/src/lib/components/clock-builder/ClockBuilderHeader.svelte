@@ -90,7 +90,7 @@
     placeholder="Clock name"
     aria-label="Clock name"
   />
-  <div class="flex gap-2">
+  <div class="flex flex-wrap gap-2">
     <Button
       variant="outline"
       size="icon"

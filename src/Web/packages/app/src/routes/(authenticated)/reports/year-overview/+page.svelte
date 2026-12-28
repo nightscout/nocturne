@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { SensorRangeShare } from "#lib/api/index.js";
   import { BAND_KEY_SUFFIX } from "#lib/constants/year-overview-keys.js";
   import { browser } from "$app/env";
   import { goto } from "$app/navigation";
@@ -341,10 +342,11 @@
   let excludedTime = $state<ExcludedTimeNotice>();
 
   setReportPrintMeta(() => {
-    if (sortedYears.length === 0) return {};
+    if (sortedYears.length === 0) return { orientation: "landscape" };
     const first = sortedYears.at(-1);
     const last = sortedYears[0];
     return {
+      orientation: "landscape",
       period: { label: first === last ? `${last}` : `${first} – ${last}` },
     };
   });
@@ -454,6 +456,7 @@
     totalCount: number;
     filteredCount: number;
     averageGlucoseMgdl: number | null;
+    outsideSensorRange: SensorRangeShare | undefined;
     totalBolusUnits: number | null;
     totalBasalUnits: number | null;
     basalScheduleMissingHours: number;
@@ -483,6 +486,7 @@
         totalCount: day.totalCount ?? 0,
         filteredCount,
         averageGlucoseMgdl: avg,
+        outsideSensorRange: day.outsideSensorRange,
         totalBolusUnits: day.totalBolusUnits ?? null,
         totalBasalUnits: day.totalBasalUnits ?? null,
         basalScheduleMissingHours: day.basalScheduleMissingHours ?? 0,
@@ -618,8 +622,8 @@
       sortedYears.some((year) => !yearData.has(year) || !griTimelineData.has(year))
     }
       <p class="hidden print:block">
-        This overview is incomplete. Use the report's Print button to load all years before
-        printing.
+        This overview is incomplete. Select “Print or save PDF” in the report's menu to load all
+        years before printing.
       </p>
     {/if}
     <!-- Header / interactive filters — hidden on print -->
@@ -719,7 +723,7 @@
 
           {@const griPeriods = griTimelineData.get(year) ?? []}
           {#if griPeriods.length > 1}
-            <div class="@container mt-4 border-t border-border pt-4">
+            <div class="@container mt-4 break-inside-avoid border-t border-border pt-4">
               <VisibleChart
                 label={`${year} monthly GRI chart`}
                 eager={yearIndex === 0}

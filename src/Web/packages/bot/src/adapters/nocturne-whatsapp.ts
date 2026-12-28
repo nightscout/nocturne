@@ -1,7 +1,10 @@
 import { WhatsAppAdapter } from "@chat-adapter/whatsapp";
 import type { WebhookOptions } from "chat";
+import { ChatSendFailure } from "@nocturne/api-client";
 import { isRefusal } from "../lib/alert-report.js";
 import { errorMessage, fitFailureError } from "../lib/error-message.js";
+import { metaFailureOf, sendFailureOf } from "../lib/send-failure.js";
+import { UNKNOWN_DISPLAY } from "../lib/reader-display.js";
 import { getScopedApiFactory } from "../lib/request-context.js";
 import { parseAlertPayload } from "../alerts/parse-dispatch.js";
 import {
@@ -258,6 +261,7 @@ export class NocturneWhatsAppAdapter extends WhatsAppAdapter {
         if (!alert) {
           await window.rememberEarlyFailure(status.id, {
             reason: failureReason(status.errors),
+            failure: metaFailureOf(status.errors.map((e) => e.code)),
             windowClosed,
           });
           alert = await window.sentAlert(status.id);
@@ -279,6 +283,7 @@ export class NocturneWhatsAppAdapter extends WhatsAppAdapter {
         await getScopedApiFactory()(alert.tenantSlug).alerts.markFailed(alert.deliveryId, {
           error: fitFailureError(failureReason(status.errors)),
           platformMessageId: status.id,
+          failure: metaFailureOf(status.errors.map((e) => e.code)),
         });
         await window.forgetSent(status.id);
       } catch (error) {
@@ -317,11 +322,14 @@ export class NocturneWhatsAppAdapter extends WhatsAppAdapter {
   ) {
     const alerts = getScopedApiFactory()(card.tenantSlug).alerts;
     const payload = parseAlertPayload(await alerts.getDeliveryPayload(card.deliveryId));
-    const message = payload ? alertTemplateMessage(template, payload) : null;
+    const message = payload
+      ? alertTemplateMessage(template, payload, card.unit ?? UNKNOWN_DISPLAY.unit)
+      : null;
     if (!message) {
       await alerts.markFailed(card.deliveryId, {
         error: WINDOW_CLOSED_REASON,
         platformMessageId: cardId,
+        failure: ChatSendFailure.Refused,
       });
       return;
     }
@@ -348,6 +356,7 @@ export class NocturneWhatsAppAdapter extends WhatsAppAdapter {
       await alerts.markFailed(card.deliveryId, {
         error: fitFailureError(errorMessage(error)),
         platformMessageId: cardId,
+        failure: sendFailureOf(error),
       });
       return;
     }
@@ -367,6 +376,7 @@ export class NocturneWhatsAppAdapter extends WhatsAppAdapter {
       ? alerts.markFailed(card.deliveryId, {
           error: fitFailureError(early.reason),
           platformMessageId: sentId,
+          failure: early.failure,
         })
       : alerts.markDelivered(card.deliveryId, { platformMessageId: sentId });
     await recorded.catch((error: unknown) =>

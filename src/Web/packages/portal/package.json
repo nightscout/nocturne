@@ -34,6 +34,7 @@
     "bits-ui": "^2.14.4",
     "clsx": "^2.1.1",
     "eslint": "^10.3.0",
+    "happy-dom": "^20.9.0",
     "mdsvex": "^0.12.3",
     "mode-watcher": "^1.1.0",
     "rehype-slug": "^6.0.0",

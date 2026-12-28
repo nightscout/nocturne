@@ -1,3 +1,4 @@
+using Nocturne.Infrastructure.Data.Services;
 using System.Globalization;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.API.Tests.Infrastructure;
@@ -77,7 +78,7 @@ public class AlertReplayServiceTests
         var enricherDeps = new SensorContextEnricherDependencies(
             new IobCobReader(_iobCalculator.Object, _cobCalculator.Object, _bolusRepository.Object,
                 _tempBasalRepository.Object, _carbIntakeRepository.Object, Mock.Of<ITherapyTimelineResolver>(), MockBasalSegments.None().Object, MockStateSpans.Empty().Object, Mock.Of<IApsSnapshotRepository>(), Mock.Of<IPumpSnapshotRepository>(),
-                TestTenantCache.Create(partition: null), new ScheduleConvention(), NullLogger<IobCobReader>.Instance),
+                TestTenantCache.Create(partition: null), new ScheduleConvention(), new CategoryReadContext(), TimeProvider.System, NullLogger<IobCobReader>.Instance),
             _iobCalculator.Object,
             _cobCalculator.Object,
             _treatmentService.Object,
@@ -118,6 +119,7 @@ public class AlertReplayServiceTests
                 new Nocturne.API.Tests.Services.BackgroundServices.TestMeterFactory(), TimeProvider.System)),
             ScopeClassifier,
             new ImportedHistory(_glucoseRepository.Object, new Mock<Nocturne.Core.Contracts.Auth.IOAuthGrantRepository>().Object, TestTenantCache.Create()),
+            Mock.Of<Nocturne.API.Services.Glucose.IPrimaryCgm>(),
             TimeProvider.System);
     }
 
@@ -142,7 +144,7 @@ public class AlertReplayServiceTests
         public Task<AlertReplayRun> ReplayAsync(AlertReplayInput input, CancellationToken ct)
         {
             Input = input;
-            return Task.FromResult(new AlertReplayRun([], [], [], null));
+            return Task.FromResult(new AlertReplayRun([], [], [], null, []));
         }
     }
 
@@ -194,7 +196,7 @@ public class AlertReplayServiceTests
             .ReturnsAsync(new TargetRangeEntry { Low = 70, High = 180 });
         SetupReadings(Reading(at.AddMinutes(1), 72));
 
-        var result = await _sut.ReplayAsync(null, null, at, at.AddMinutes(5), CancellationToken.None);
+        var result = await _sut.ReplayAsync(null, null, at, at.AddMinutes(5), [], CancellationToken.None);
 
         result.Events.Single(e => e.RuleId == target.Id).MetBy.Should().Equal(
             new AlertMetPoint(0, AlertConditionType.Threshold, null, null, 72m, 75m, AlertLimitFact.TargetLow, 5m));
@@ -222,7 +224,7 @@ public class AlertReplayServiceTests
             .ReturnsAsync((DateTime at, CancellationToken _) => at < boundary ? boundary : at.AddDays(1));
         SetupReadings(Reading(windowStart.AddMinutes(8), 78), Reading(windowStart.AddMinutes(12.5), 78));
 
-        var result = await _sut.ReplayAsync(null, null, windowStart, windowStart.AddMinutes(20), CancellationToken.None);
+        var result = await _sut.ReplayAsync(null, null, windowStart, windowStart.AddMinutes(20), [], CancellationToken.None);
 
         result.Events.Should().ContainSingle().Which.At.Should().Be(boundary);
         _targetRanges.Verify(
@@ -256,7 +258,7 @@ public class AlertReplayServiceTests
                 at < windowStart.AddMinutes(22) ? 12m : 9m, IsLowerBound: false, IsEstimated: false, IsUpperBound: false, Floor: null));
         SetupReadings(Reading(windowStart, 100));
 
-        var result = await _sut.ReplayAsync(null, null, windowStart, windowStart.AddHours(2), CancellationToken.None);
+        var result = await _sut.ReplayAsync(null, null, windowStart, windowStart.AddHours(2), [], CancellationToken.None);
 
         result.Events.Should().ContainSingle().Which.Should().Match<AlertReplayEvent>(
             e => e.RuleId == reservoir.Id && e.At == windowStart.AddMinutes(25));
@@ -287,7 +289,7 @@ public class AlertReplayServiceTests
         SetupReadings(
             Reading(windowStart, 100), Reading(windowStart.AddMinutes(8), 0), Reading(windowStart.AddMinutes(18), 60));
 
-        var result = await _sut.ReplayAsync(null, null, windowStart, windowStart.AddMinutes(20), spinGuard.Token);
+        var result = await _sut.ReplayAsync(null, null, windowStart, windowStart.AddMinutes(20), [], spinGuard.Token);
 
         result.Events.Should().ContainSingle().Which.At.Should().Be(windowStart.AddMinutes(18));
     }
@@ -310,7 +312,7 @@ public class AlertReplayServiceTests
             .ReturnsAsync(deleted ? new HashSet<Guid> { other } : new HashSet<Guid>());
         SetupReadings(Reading(windowStart.AddMinutes(5), 60));
 
-        var result = await _sut.ReplayAsync(null, null, windowStart, windowStart.AddMinutes(10), CancellationToken.None);
+        var result = await _sut.ReplayAsync(null, null, windowStart, windowStart.AddMinutes(10), [], CancellationToken.None);
 
         result.Events.Any(e => e.Kind == AlertReplayEventKind.AutoResolved).Should().Be(!deleted);
         result.Events.Should().Contain(e => e.Kind == AlertReplayEventKind.Fired);
@@ -331,8 +333,10 @@ public class AlertReplayServiceTests
         _alertRepository.Setup(r => r.GetEnabledRulesAsync(It.IsAny<CancellationToken>()))
             .ReturnsAsync(new[] { ThresholdRule(Guid.NewGuid(), "<", 70m) });
         var import = Arriving(windowStart.AddMinutes(30), 130, TimeSpan.FromDays(1));
+        var afterSilence = Reading(windowStart.AddMinutes(2.5), 100);
+        StoredAfterSilence.Mark(afterSilence);
         SetupReadings(
-            Reading(windowStart.AddMinutes(2.5), 100),
+            afterSilence,
             Arriving(windowStart.AddMinutes(19), 110, TimeSpan.FromMinutes(6)),
             Arriving(windowStart.AddMinutes(23), 120, TimeSpan.FromSeconds(30)),
             import);
@@ -342,20 +346,23 @@ public class AlertReplayServiceTests
             _alertRepository.Object, _ruleRepository.Object, _dndWindows.Object, _glucoseRepository.Object, _enricher,
             _tenantAccessor, Options.Create(new AlertEvaluationOptions()), engine,
             ScopeClassifier,
-            new ImportedHistory(_glucoseRepository.Object, new Mock<Nocturne.Core.Contracts.Auth.IOAuthGrantRepository>().Object, TestTenantCache.Create()), TimeProvider.System);
+            new ImportedHistory(_glucoseRepository.Object, new Mock<Nocturne.Core.Contracts.Auth.IOAuthGrantRepository>().Object, TestTenantCache.Create()), Mock.Of<Nocturne.API.Services.Glucose.IPrimaryCgm>(), TimeProvider.System);
 
-        await sut.ReplayAsync(null, null, windowStart, windowEnd, CancellationToken.None);
+        await sut.ReplayAsync(null, null, windowStart, windowEnd, [], CancellationToken.None);
 
         engine.Input!.Until.Should().Be(windowEnd);
         engine.Input.Ticks.Select(t => ((t.At - windowStart).TotalMinutes, t.Reading, t.Context.LatestValue))
             .Should().Equal(new (double, bool, decimal?)[]
             {
-                (0, true, null), (2.5, true, 100m), (7.5, false, 100m), (12.5, false, 100m),
-                (17.5, false, 100m), (22.5, false, 100m), (23.5, true, 120m), (25, true, 120m),
+                (0, true, null), (2.5, true, null), (7.5, false, null), (12.5, false, null),
+                (17.5, false, null), (22.5, false, null), (23.5, true, 120m), (25, true, 120m),
                 (30, true, 130m), (35, false, 130m),
             });
         var imported = engine.Input.Ticks.Single(t => t.At == windowStart.AddMinutes(30)).Context;
         imported.LatestReceivedAt.Should().BeNull("imported history was not received by live as it came");
+        engine.Input.Ticks.Single(t => t.At == windowStart.AddMinutes(2.5)).Context.LastReadingAt
+            .Should().Be(windowStart.AddMinutes(2.5), "it is still the last signal");
+        engine.Input.Ticks.Single(t => t.At == windowStart.AddMinutes(2.5)).Context.LatestSource.Should().NotBeNull();
         engine.Input.Ticks.Single(t => t.At == windowStart.AddMinutes(23.5)).Context.LatestReceivedAt
             .Should().Be(windowStart.AddMinutes(23.5));
     }
@@ -392,9 +399,9 @@ public class AlertReplayServiceTests
             _alertRepository.Object, _ruleRepository.Object, _dndWindows.Object, _glucoseRepository.Object, _enricher,
             _tenantAccessor, Options.Create(new AlertEvaluationOptions()), engine,
             ScopeClassifier,
-            new ImportedHistory(_glucoseRepository.Object, new Mock<Nocturne.Core.Contracts.Auth.IOAuthGrantRepository>().Object, TestTenantCache.Create()), TimeProvider.System);
+            new ImportedHistory(_glucoseRepository.Object, new Mock<Nocturne.Core.Contracts.Auth.IOAuthGrantRepository>().Object, TestTenantCache.Create()), Mock.Of<Nocturne.API.Services.Glucose.IPrimaryCgm>(), TimeProvider.System);
 
-        await sut.ReplayAsync(null, null, windowStart, windowStart.AddMinutes(25), CancellationToken.None);
+        await sut.ReplayAsync(null, null, windowStart, windowStart.AddMinutes(25), [], CancellationToken.None);
 
         IEnumerable<(double, decimal)> SeriesAt(double minutes) => engine.Input!.Ticks
             .Single(t => t.At == windowStart.AddMinutes(minutes)).Context.GlucoseSeries
@@ -457,9 +464,9 @@ public class AlertReplayServiceTests
             _alertRepository.Object, _ruleRepository.Object, _dndWindows.Object, _glucoseRepository.Object, _enricher,
             _tenantAccessor, Options.Create(new AlertEvaluationOptions()), engine,
             ScopeClassifier,
-            new ImportedHistory(_glucoseRepository.Object, new Mock<Nocturne.Core.Contracts.Auth.IOAuthGrantRepository>().Object, TestTenantCache.Create()), TimeProvider.System);
+            new ImportedHistory(_glucoseRepository.Object, new Mock<Nocturne.Core.Contracts.Auth.IOAuthGrantRepository>().Object, TestTenantCache.Create()), Mock.Of<Nocturne.API.Services.Glucose.IPrimaryCgm>(), TimeProvider.System);
 
-        await sut.ReplayAsync(null, null, windowStart, windowStart.AddMinutes(35), CancellationToken.None);
+        await sut.ReplayAsync(null, null, windowStart, windowStart.AddMinutes(35), [], CancellationToken.None);
 
         IEnumerable<(double, decimal)> SeriesAt(double minutes) => engine.Input!.Ticks
             .Single(t => t.At == windowStart.AddMinutes(minutes)).Context.GlucoseSeries
@@ -484,9 +491,9 @@ public class AlertReplayServiceTests
             _alertRepository.Object, _ruleRepository.Object, _dndWindows.Object, _glucoseRepository.Object, _enricher,
             _tenantAccessor, Options.Create(new AlertEvaluationOptions()), engine,
             ScopeClassifier,
-            new ImportedHistory(_glucoseRepository.Object, new Mock<Nocturne.Core.Contracts.Auth.IOAuthGrantRepository>().Object, TestTenantCache.Create()), TimeProvider.System);
+            new ImportedHistory(_glucoseRepository.Object, new Mock<Nocturne.Core.Contracts.Auth.IOAuthGrantRepository>().Object, TestTenantCache.Create()), Mock.Of<Nocturne.API.Services.Glucose.IPrimaryCgm>(), TimeProvider.System);
 
-        await sut.ReplayAsync(null, null, windowStart, windowStart.AddMinutes(10), CancellationToken.None);
+        await sut.ReplayAsync(null, null, windowStart, windowStart.AddMinutes(10), [], CancellationToken.None);
 
         engine.Input!.Ticks.Should().OnlyContain(t => t.Context.GlucoseSeries.Count == 0);
         _glucoseRepository.Verify(r => r.GetAsync(
@@ -517,9 +524,9 @@ public class AlertReplayServiceTests
             _alertRepository.Object, _ruleRepository.Object, _dndWindows.Object, _glucoseRepository.Object, _enricher,
             _tenantAccessor, Options.Create(new AlertEvaluationOptions()), engine,
             ScopeClassifier,
-            new ImportedHistory(_glucoseRepository.Object, new Mock<Nocturne.Core.Contracts.Auth.IOAuthGrantRepository>().Object, TestTenantCache.Create()), TimeProvider.System);
+            new ImportedHistory(_glucoseRepository.Object, new Mock<Nocturne.Core.Contracts.Auth.IOAuthGrantRepository>().Object, TestTenantCache.Create()), Mock.Of<Nocturne.API.Services.Glucose.IPrimaryCgm>(), TimeProvider.System);
 
-        await sut.ReplayAsync(null, null, windowStart, windowStart.AddMinutes(25), CancellationToken.None);
+        await sut.ReplayAsync(null, null, windowStart, windowStart.AddMinutes(25), [], CancellationToken.None);
 
         SensorContext At(double minutes) => engine.Input!.Ticks.Single(t => t.At == windowStart.AddMinutes(minutes)).Context;
         At(5).SensorState.Should().BeNull();
@@ -554,9 +561,9 @@ public class AlertReplayServiceTests
             _alertRepository.Object, _ruleRepository.Object, _dndWindows.Object, _glucoseRepository.Object, _enricher,
             _tenantAccessor, Options.Create(new AlertEvaluationOptions()), engine,
             ScopeClassifier,
-            new ImportedHistory(_glucoseRepository.Object, new Mock<Nocturne.Core.Contracts.Auth.IOAuthGrantRepository>().Object, TestTenantCache.Create()), TimeProvider.System);
+            new ImportedHistory(_glucoseRepository.Object, new Mock<Nocturne.Core.Contracts.Auth.IOAuthGrantRepository>().Object, TestTenantCache.Create()), Mock.Of<Nocturne.API.Services.Glucose.IPrimaryCgm>(), TimeProvider.System);
 
-        await sut.ReplayAsync(null, null, windowStart, windowStart.AddMinutes(30), CancellationToken.None);
+        await sut.ReplayAsync(null, null, windowStart, windowStart.AddMinutes(30), [], CancellationToken.None);
 
         engine.Input!.Ticks.Should().HaveCount(6);
         engine.Input.Ticks.Where(t => t.Context.SensorState is { State: SensorState.Error }).Select(t => t.At)
@@ -580,7 +587,7 @@ public class AlertReplayServiceTests
         var delay = TimeSpan.FromMinutes(4);
         SetupReadings(Arriving(dayStart.AddHours(1), 100, delay), Arriving(dayStart.AddHours(1).AddMinutes(17), 100, delay));
 
-        var result = await _sut.ReplayAsync(null, null, dayStart.AddHours(1), dayStart.AddHours(2), CancellationToken.None);
+        var result = await _sut.ReplayAsync(null, null, dayStart.AddHours(1), dayStart.AddHours(2), [], CancellationToken.None);
 
         result.Events.Where(e => e.Kind == AlertReplayEventKind.Fired).Select(e => e.At)
             .Should().Equal(dayStart.AddHours(1).AddMinutes(20), dayStart.AddHours(1).AddMinutes(37));
@@ -603,7 +610,7 @@ public class AlertReplayServiceTests
             .Select(at => at <= dayStart.AddMinutes(30) ? Reading(at, 100) : Arriving(at, 100, catchUp - at))
             .ToArray());
 
-        var result = await _sut.ReplayAsync(null, null, dayStart, dayStart.AddHours(1), CancellationToken.None);
+        var result = await _sut.ReplayAsync(null, null, dayStart, dayStart.AddHours(1), [], CancellationToken.None);
 
         result.Events.Where(e => e.Kind == AlertReplayEventKind.Fired).Select(e => e.At)
             .Should().Equal(dayStart.AddMinutes(50));
@@ -632,7 +639,7 @@ public class AlertReplayServiceTests
             Arriving(connect.AddMinutes(10), 100, TimeSpan.FromSeconds(20))]);
         SetupImported(backfill);
 
-        var result = await _sut.ReplayAsync(null, null, dayStart, dayStart.AddHours(3), CancellationToken.None);
+        var result = await _sut.ReplayAsync(null, null, dayStart, dayStart.AddHours(3), [], CancellationToken.None);
 
         result.Events.Where(e => e.Kind == AlertReplayEventKind.Fired).Select(e => e.At)
             .Should().Equal(dayStart.AddMinutes(55), dayStart.AddMinutes(160));
@@ -648,7 +655,7 @@ public class AlertReplayServiceTests
         SetupReadings(low);
         SetupImported(low);
 
-        var result = await _sut.ReplayAsync(null, null, windowStart, windowStart.AddHours(1), CancellationToken.None);
+        var result = await _sut.ReplayAsync(null, null, windowStart, windowStart.AddHours(1), [], CancellationToken.None);
 
         result.Events.Where(e => e.Kind == AlertReplayEventKind.Fired).Select(e => e.At).Should().Equal(low.Timestamp);
     }
@@ -662,7 +669,7 @@ public class AlertReplayServiceTests
         var low = Arriving(windowStart.AddMinutes(10), 60, TimeSpan.FromMinutes(-1));
         SetupReadings(low);
 
-        var result = await _sut.ReplayAsync(null, null, windowStart, windowStart.AddMinutes(20), CancellationToken.None);
+        var result = await _sut.ReplayAsync(null, null, windowStart, windowStart.AddMinutes(20), [], CancellationToken.None);
 
         result.Events.Should().ContainSingle().Which.At.Should().Be(low.Timestamp);
     }
@@ -676,7 +683,7 @@ public class AlertReplayServiceTests
             .ReturnsAsync(new[] { ThresholdRule(Guid.NewGuid(), "<", 70m) });
         SetupReadings(Reading(earlier.AddHours(1), 60));
 
-        var result = await _sut.ReplayAsync(null, null, later, earlier, CancellationToken.None);
+        var result = await _sut.ReplayAsync(null, null, later, earlier, [], CancellationToken.None);
 
         result.WindowStart.Should().Be(earlier);
         result.WindowEnd.Should().Be(later);
@@ -713,7 +720,7 @@ public class AlertReplayServiceTests
         SetupReadings(readings);
         SetupImported(readings);
 
-        var result = await _sut.ReplayAsync(null, null, dayStart, dayStart.AddHours(2), CancellationToken.None);
+        var result = await _sut.ReplayAsync(null, null, dayStart, dayStart.AddHours(2), [], CancellationToken.None);
 
         // "17+" is the first instant past minute 17, where a stale reading turns unknown.
         var expected = fires.Split(' ').Select(f => f.EndsWith('+')
@@ -732,9 +739,10 @@ public class AlertReplayServiceTests
                 new Nocturne.API.Tests.Services.BackgroundServices.TestMeterFactory(), TimeProvider.System)),
             ScopeClassifier,
             new ImportedHistory(_glucoseRepository.Object, new Mock<Nocturne.Core.Contracts.Auth.IOAuthGrantRepository>().Object, TestTenantCache.Create()),
+            Mock.Of<Nocturne.API.Services.Glucose.IPrimaryCgm>(),
             TimeProvider.System);
 
-        var result = await sut.ReplayAsync(null, null, null, null, CancellationToken.None);
+        var result = await sut.ReplayAsync(null, null, null, null, [], CancellationToken.None);
 
         result.Events.Should().BeEmpty();
     }
@@ -746,7 +754,7 @@ public class AlertReplayServiceTests
             .ReturnsAsync(Array.Empty<AlertRuleSnapshot>());
 
         var result = await _sut.ReplayAsync(
-            new DateOnly(2026, 4, 28), "UTC", null, null, CancellationToken.None);
+            new DateOnly(2026, 4, 28), "UTC", null, null, [], CancellationToken.None);
 
         result.Events.Should().BeEmpty();
         result.WindowStart.Should().Be(new DateTime(2026, 4, 28, 0, 0, 0, DateTimeKind.Utc));
@@ -776,12 +784,11 @@ public class AlertReplayServiceTests
                 It.IsAny<int>(), It.IsAny<int>(), false, It.IsAny<DateTime?>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>(), null, It.IsAny<GlucoseStreams>()))
             .ReturnsAsync(readings);
 
-        var result = await _sut.ReplayAsync(date, "UTC", null, null, CancellationToken.None);
+        var result = await _sut.ReplayAsync(date, "UTC", null, null, [], CancellationToken.None);
 
-        result.Events.Should().HaveCount(2);
-        result.Events[0].RuleId.Should().Be(ruleId);
-        result.Events[0].At.Should().Be(dayStart.AddHours(4));
-        result.Events[1].At.Should().Be(dayStart.AddHours(5));
+        result.Events.Should().OnlyContain(e => e.RuleId == ruleId);
+        result.Events.Where(e => e.Kind == AlertReplayEventKind.Fired).Select(e => e.At)
+            .Should().Equal(dayStart.AddHours(4), dayStart.AddHours(5));
     }
 
     [NativeFact]
@@ -803,7 +810,7 @@ public class AlertReplayServiceTests
                 It.IsAny<int>(), It.IsAny<int>(), false, It.IsAny<DateTime?>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>(), null, It.IsAny<GlucoseStreams>()))
             .ReturnsAsync(readings);
 
-        var result = await _sut.ReplayAsync(date, "UTC", null, null, CancellationToken.None);
+        var result = await _sut.ReplayAsync(date, "UTC", null, null, [], CancellationToken.None);
 
         result.Events.Should().HaveCount(1);
         result.Events[0].At.Should().Be(dayStart.AddHours(2));
@@ -837,7 +844,7 @@ public class AlertReplayServiceTests
                 It.IsAny<int>(), It.IsAny<int>(), false, It.IsAny<DateTime?>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>(), null, It.IsAny<GlucoseStreams>()))
             .ReturnsAsync(readings);
 
-        var result = await _sut.ReplayAsync(date, "UTC", null, null, CancellationToken.None);
+        var result = await _sut.ReplayAsync(date, "UTC", null, null, [], CancellationToken.None);
 
         result.Events.Should().HaveCount(1);
         result.Events[0].Kind.Should().Be(AlertReplayEventKind.SuppressedByDnd);
@@ -875,7 +882,7 @@ public class AlertReplayServiceTests
         var expected = muted ? AlertReplayEventKind.SuppressedByDnd : AlertReplayEventKind.Fired;
 
         var replay = await FiringSearch().ReplayDryRunAsync(
-            null, null, SearchNow.AddHours(-6), SearchNow, draft, CancellationToken.None);
+            null, null, SearchNow.AddHours(-6), SearchNow, draft, [], CancellationToken.None);
         var search = await FiringSearch().FindFiringsAsync(draft, lastDayOnly: true, CancellationToken.None);
 
         replay.Events.Select(e => e.Kind).Should().Equal(expected);
@@ -912,7 +919,7 @@ public class AlertReplayServiceTests
                 It.IsAny<int>(), It.IsAny<int>(), false, It.IsAny<DateTime?>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>(), null, It.IsAny<GlucoseStreams>()))
             .ReturnsAsync(readings);
 
-        var result = await _sut.ReplayAsync(date, "UTC", null, null, CancellationToken.None);
+        var result = await _sut.ReplayAsync(date, "UTC", null, null, [], CancellationToken.None);
 
         result.Events.Should().HaveCount(1);
         result.Events[0].Kind.Should().Be(AlertReplayEventKind.Fired);
@@ -948,13 +955,13 @@ public class AlertReplayServiceTests
                 It.IsAny<int>(), It.IsAny<int>(), false, It.IsAny<DateTime?>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>(), null, It.IsAny<GlucoseStreams>()))
             .ReturnsAsync(Array.Empty<SensorGlucose>());
 
-        var result = await _sut.ReplayAsync(date, "UTC", null, null, CancellationToken.None);
+        var result = await _sut.ReplayAsync(date, "UTC", null, null, [], CancellationToken.None);
 
         // One leading-edge fire at the window start; the leaf goes false again at expiry.
-        result.Events.Should().ContainSingle();
-        result.Events[0].RuleId.Should().Be(ruleId);
-        result.Events[0].Kind.Should().Be(AlertReplayEventKind.Fired);
+        result.Events.Should().OnlyContain(e => e.RuleId == ruleId);
+        result.Events.Select(e => e.Kind).Should().Equal(AlertReplayEventKind.Fired, AlertReplayEventKind.Closed);
         result.Events[0].At.Should().Be(dayStart.AddHours(2));
+        result.Events[0].EndedAt.Should().BeCloseTo(dayStart.AddHours(3), TimeSpan.FromMilliseconds(1));
     }
 
     [NativeFact]
@@ -983,7 +990,7 @@ public class AlertReplayServiceTests
                 It.IsAny<int>(), It.IsAny<int>(), false, It.IsAny<DateTime?>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>(), null, It.IsAny<GlucoseStreams>()))
             .ReturnsAsync(new[] { Reading(dayStart.AddHours(3), 60) });
 
-        var result = await _sut.ReplayAsync(date, "UTC", null, null, CancellationToken.None);
+        var result = await _sut.ReplayAsync(date, "UTC", null, null, [], CancellationToken.None);
 
         // Both should fire. A first (its event was added first within the tick), then B.
         result.Events.Should().HaveCount(2);
@@ -1028,7 +1035,7 @@ public class AlertReplayServiceTests
                 Reading(dayStart.AddHours(3).AddMinutes(5), 110),
             });
 
-        var result = await _sut.ReplayAsync(date, "UTC", null, null, CancellationToken.None);
+        var result = await _sut.ReplayAsync(date, "UTC", null, null, [], CancellationToken.None);
 
         result.Events.Should().HaveCount(2);
         result.Events[0].RuleId.Should().Be(ruleId);
@@ -1036,6 +1043,28 @@ public class AlertReplayServiceTests
         result.Events[1].RuleId.Should().Be(ruleId);
         result.Events[1].Kind.Should().Be(AlertReplayEventKind.AutoResolved);
         result.Events[0].At.Should().Be(result.Events[1].At, "fire and auto-resolve happen on the same tick");
+        result.Events.Select(e => e.EndedAt).Should().Equal(result.Events[1].At, null);
+    }
+
+    /// <summary>Two rules open at once, each with an end of its own, and the second low runs on past the window.</summary>
+    [NativeFact]
+    public async Task An_alert_ends_where_its_own_rule_closes_and_one_open_at_the_end_has_no_end()
+    {
+        var start = new DateTime(2026, 4, 28, 0, 0, 0, DateTimeKind.Utc);
+        var (low, lower) = (ThresholdRule(Guid.NewGuid(), "<", 80), ThresholdRule(Guid.NewGuid(), "<", 60));
+        _alertRepository.Setup(r => r.GetEnabledRulesAsync(It.IsAny<CancellationToken>())).ReturnsAsync([low, lower]);
+        double[] glucose = [100, 70, 55, 70, 100, 100, 70, 70];
+        SetupReadingsByWindow([.. glucose.Select((mgdl, i) => Reading(start.AddMinutes(i * 5), mgdl))]);
+
+        var result = await _sut.ReplayAsync(null, null, start, start.AddMinutes(40), [], CancellationToken.None);
+
+        List<AlertReplayEvent> Of(AlertRuleSnapshot rule) => [.. result.Events.Where(e => e.RuleId == rule.Id)];
+        Of(low).Select(e => e.Kind).Should().Equal(AlertReplayEventKind.Fired, AlertReplayEventKind.Closed, AlertReplayEventKind.Fired);
+        Of(lower).Select(e => e.Kind).Should().Equal(AlertReplayEventKind.Fired, AlertReplayEventKind.Closed);
+        Of(low).Select(e => e.EndedAt).Should().Equal(Of(low)[1].At, null, null);
+        Of(lower).Select(e => e.EndedAt).Should().Equal(Of(lower)[1].At, null);
+        Of(low)[1].At.Should().BeCloseTo(start.AddMinutes(20), TimeSpan.FromMilliseconds(1));
+        Of(lower)[1].At.Should().BeCloseTo(start.AddMinutes(15), TimeSpan.FromMilliseconds(1));
     }
 
     [NativeFact]
@@ -1044,7 +1073,7 @@ public class AlertReplayServiceTests
         _alertRepository.Setup(r => r.GetEnabledRulesAsync(It.IsAny<CancellationToken>()))
             .ReturnsAsync(Array.Empty<AlertRuleSnapshot>());
 
-        var result = await _sut.ReplayAsync(null, null, null, null, CancellationToken.None);
+        var result = await _sut.ReplayAsync(null, null, null, null, [], CancellationToken.None);
 
         (result.WindowEnd - result.WindowStart).Should().BeCloseTo(TimeSpan.FromHours(24), TimeSpan.FromSeconds(5));
     }
@@ -1079,7 +1108,7 @@ public class AlertReplayServiceTests
             .ReturnsAsync((DateTime? asOf, CancellationToken _) =>
                 asOf is not null && asOf.Value >= lastCycle ? lastCycle : null);
 
-        var result = await _sut.ReplayAsync(date, "UTC", null, null, CancellationToken.None);
+        var result = await _sut.ReplayAsync(date, "UTC", null, null, [], CancellationToken.None);
 
         result.Events.Should().NotBeEmpty();
         result.Events[0].RuleId.Should().Be(ruleId);
@@ -1128,7 +1157,7 @@ public class AlertReplayServiceTests
                     int _, int _, bool _, CancellationToken _) =>
                 to is null || suspension.StartTimestamp <= to ? [suspension] : Array.Empty<StateSpan>());
 
-        var result = await _sut.ReplayAsync(date, "UTC", null, null, CancellationToken.None);
+        var result = await _sut.ReplayAsync(date, "UTC", null, null, [], CancellationToken.None);
 
         result.Events.Should().HaveCount(1);
         result.Events[0].RuleId.Should().Be(ruleId);
@@ -1165,11 +1194,30 @@ public class AlertReplayServiceTests
                 It.IsAny<int>(), It.IsAny<int>(), false, It.IsAny<DateTime?>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>(), null, It.IsAny<GlucoseStreams>()))
             .ReturnsAsync(readings);
 
-        var result = await _sut.ReplayAsync(date, "UTC", null, null, CancellationToken.None);
+        var result = await _sut.ReplayAsync(date, "UTC", null, null, [], CancellationToken.None);
 
         result.FactTimelines.Should().ContainKey("latest_glucose");
         var glucosePoints = result.FactTimelines["latest_glucose"];
         glucosePoints.Select(p => p.Value).Should().ContainInOrder(65m, 95m, 60m);
+    }
+
+    [NativeFact]
+    public async Task FactTimelines_SayWhenTheLatestGlucoseIsAStandIn()
+    {
+        var windowStart = new DateTime(2026, 4, 28, 0, 0, 0, DateTimeKind.Utc);
+        _alertRepository.Setup(r => r.GetEnabledRulesAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new[] { ThresholdRule(Guid.NewGuid(), "<", 70m) });
+        var low = Reading(windowStart.AddMinutes(5), 39);
+        low.OutsideSensorRange = SensorRangeSide.Below;
+        var high = Reading(windowStart.AddMinutes(15), 401);
+        high.OutsideSensorRange = SensorRangeSide.Above;
+        SetupReadings(low, Reading(windowStart.AddMinutes(10), 100), high);
+
+        var result = await _sut.ReplayAsync(null, null, windowStart, windowStart.AddMinutes(20), [], CancellationToken.None);
+
+        FactSnapshotPoint At(int minutes, decimal value) => new(windowStart.AddMinutes(minutes).ToMills(), value);
+        result.FactTimelines["latest_glucose_is_below_sensor_range"].Should().Equal(At(5, 1m), At(10, 0m));
+        result.FactTimelines["latest_glucose_is_above_sensor_range"].Should().Equal(At(5, 0m), At(15, 1m));
     }
 
     /// <summary>
@@ -1184,7 +1232,7 @@ public class AlertReplayServiceTests
             .ReturnsAsync(new[] { ThresholdRule(Guid.NewGuid(), "<", 70m) });
         SetupReadings(Reading(windowStart.AddMinutes(7), 100));
 
-        var result = await _sut.ReplayAsync(null, null, windowStart, windowStart.AddMinutes(20), CancellationToken.None);
+        var result = await _sut.ReplayAsync(null, null, windowStart, windowStart.AddMinutes(20), [], CancellationToken.None);
 
         result.FactTimelines["staleness_minutes"].Should().Equal(
             new FactSnapshotPoint(windowStart.ToMills(), 0m),
@@ -1216,7 +1264,7 @@ public class AlertReplayServiceTests
             .ReturnsAsync(new Nocturne.API.Services.Devices.ReservoirEstimate(
                 50m, IsLowerBound: true, IsEstimated: false, IsUpperBound: false, Floor: null));
 
-        var result = await _sut.ReplayAsync(date, "UTC", null, null, CancellationToken.None);
+        var result = await _sut.ReplayAsync(date, "UTC", null, null, [], CancellationToken.None);
 
         result.FactTimelines.Should().ContainKey("reservoir_is_lower_bound");
         result.FactTimelines["reservoir_is_lower_bound"].Select(p => p.Value).Should().Equal(1m);
@@ -1245,7 +1293,7 @@ public class AlertReplayServiceTests
             .ReturnsAsync(new Nocturne.API.Services.Devices.ReservoirEstimate(
                 50m, IsLowerBound: false, IsEstimated: true, IsUpperBound: true, Floor: 36.5m));
 
-        var result = await _sut.ReplayAsync(date, "UTC", null, null, CancellationToken.None);
+        var result = await _sut.ReplayAsync(date, "UTC", null, null, [], CancellationToken.None);
 
         result.FactTimelines.Should().ContainKey("reservoir_is_upper_bound");
         result.FactTimelines["reservoir_is_upper_bound"].Select(p => p.Value).Should().Equal(1m);
@@ -1273,7 +1321,7 @@ public class AlertReplayServiceTests
             .ReturnsAsync(new DeviceEvent { Timestamp = tick.AddHours(-60), EventType = DeviceEventType.SensorStart });
 
         // Shorter than a sample, so the window holds one tick.
-        var result = await _sut.ReplayAsync(null, null, tick, tick.AddMinutes(2), CancellationToken.None);
+        var result = await _sut.ReplayAsync(null, null, tick, tick.AddMinutes(2), [], CancellationToken.None);
 
         result.FactTimelines.Should().ContainKeys("site_age_hours", "sensor_age_days");
         result.FactTimelines["site_age_hours"].Select(p => p.Value).Should().Equal(30m);
@@ -1301,7 +1349,7 @@ public class AlertReplayServiceTests
             ruleId, "tightened", AlertConditionType.Threshold, """{"schema_version":2,"operator":"<","value":100}""",
             AlertRuleSeverity.Warning, AllowThroughDnd: false, AutoResolveEnabled: false, AutoResolveParams: null);
         var result = await _sut.ReplayDryRunAsync(
-            null, null, dayStart, dayStart.AddHours(2), ruleOverride, CancellationToken.None);
+            null, null, dayStart, dayStart.AddHours(2), ruleOverride, [], CancellationToken.None);
 
         result.Events.Should().BeEquivalentTo(
         [
@@ -1323,7 +1371,7 @@ public class AlertReplayServiceTests
         SetupReadings(Reading(dayStart.AddHours(1), 60));
 
         var result = await _sut.ReplayDryRunAsync(
-            null, null, dayStart, dayStart.AddHours(2), LowDraft() with { Id = higher.Id }, CancellationToken.None);
+            null, null, dayStart, dayStart.AddHours(2), LowDraft() with { Id = higher.Id }, [], CancellationToken.None);
 
         result.Events.Select(e => (e.RuleId, e.Kind)).Should().Equal(
             (higher.Id, AlertReplayEventKind.Fired), (lower.Id, AlertReplayEventKind.Superseded));
@@ -1342,7 +1390,7 @@ public class AlertReplayServiceTests
         SetupReadings(Reading(dayStart.AddHours(1), 60));
 
         var result = await _sut.ReplayDryRunAsync(
-            null, null, dayStart, dayStart.AddHours(2), LowDraft(), CancellationToken.None);
+            null, null, dayStart, dayStart.AddHours(2), LowDraft(), [], CancellationToken.None);
 
         result.Events.Where(e => e.Kind == AlertReplayEventKind.Fired).Select(e => e.RuleName)
             .Should().BeEquivalentTo(stored ? ["draft", saved.Name] : new[] { "draft" });
@@ -1377,7 +1425,7 @@ public class AlertReplayServiceTests
             OnUnknown: overrideWord);
 
         var result = await _sut.ReplayDryRunAsync(
-            null, null, dayStart, dayStart.AddHours(2), ruleOverride, CancellationToken.None);
+            null, null, dayStart, dayStart.AddHours(2), ruleOverride, [], CancellationToken.None);
 
         result.Events.Any(e => e.RuleId == ruleId && e.Kind == AlertReplayEventKind.Fired)
             .Should().Be(firesOnTheGap);
@@ -1419,7 +1467,7 @@ public class AlertReplayServiceTests
             OnUnknown: overrideWord, GlucoseFreshnessMinutes: overrideMinutes);
 
         var result = await _sut.ReplayDryRunAsync(
-            null, null, dayStart, dayStart.AddHours(2), ruleOverride, CancellationToken.None);
+            null, null, dayStart, dayStart.AddHours(2), ruleOverride, [], CancellationToken.None);
 
         result.Events.Where(e => e.RuleId == ruleId && e.Kind == AlertReplayEventKind.Fired && e.At > reading)
             .Select(e => e.At).Should().Equal(reading.AddMinutes(boundMinutes).AddTicks(1));
@@ -1458,7 +1506,7 @@ public class AlertReplayServiceTests
             AlertRuleSeverity.Warning, AllowThroughDnd: false, AutoResolveEnabled: false, AutoResolveParams: null);
 
         var result = await _sut.ReplayDryRunAsync(
-            null, null, dayStart, dayStart.AddHours(2), ruleOverride, CancellationToken.None);
+            null, null, dayStart, dayStart.AddHours(2), ruleOverride, [], CancellationToken.None);
 
         result.Events.Where(e => e.RuleId == ruleId && e.Kind == AlertReplayEventKind.Fired && e.At > reading)
             .Select(e => e.At).Should().Equal(reading.AddMinutes(agedFromMinutes + 12).AddTicks(1));
@@ -1480,6 +1528,7 @@ public class AlertReplayServiceTests
                 new Nocturne.API.Tests.Services.BackgroundServices.TestMeterFactory(), TimeProvider.System)),
             ScopeClassifier,
             new ImportedHistory(_glucoseRepository.Object, new Mock<Nocturne.Core.Contracts.Auth.IOAuthGrantRepository>().Object, TestTenantCache.Create()),
+            Mock.Of<Nocturne.API.Services.Glucose.IPrimaryCgm>(),
             new Microsoft.Extensions.Time.Testing.FakeTimeProvider(new DateTimeOffset(now ?? SearchNow)));
 
     /// <summary>Serves each replay window the readings inside it, as the repository does.</summary>
@@ -1515,7 +1564,7 @@ public class AlertReplayServiceTests
 
         var result = await FiringSearch().FindFiringsAsync(LowDraft(), lastDayOnly: false, CancellationToken.None);
 
-        result.Firings.Should().Equal(
+        result.Firings.Select(f => f with { EndedAt = null }).Should().Equal(
             new AlertFiring(recent, AlertReplayEventKind.Fired),
             new AlertFiring(older, AlertReplayEventKind.Fired));
         result.Total.Should().Be(2);
@@ -1537,7 +1586,34 @@ public class AlertReplayServiceTests
 
         var result = await FiringSearch().FindFiringsAsync(LowDraft(), lastDayOnly: false, CancellationToken.None);
 
-        result.Firings.Should().Equal(new AlertFiring(began, AlertReplayEventKind.Fired));
+        result.Firings.Select(f => f with { EndedAt = null }).Should().Equal(new AlertFiring(began, AlertReplayEventKind.Fired));
+    }
+
+    /// <summary>
+    /// The day a low begins in is replayed to its end only, so the end comes from the day after, or from the one after
+    /// that. One still low at the end of the search has none.
+    /// </summary>
+    [NativeTheory]
+    [InlineData(25, 2.0)]
+    [InlineData(25, 24.5)]
+    [InlineData(49, 48.5)]
+    [InlineData(2, 1.0)]
+    [InlineData(25, null)]
+    public async Task FindFirings_GivesTheEndOfALowWhicheverSearchedDayItIsIn(double beganHoursAgo, double? lastedHours)
+    {
+        var began = SearchNow.AddHours(-beganHoursAgo);
+        var ended = began.AddHours(lastedHours ?? 100);
+        var lows = Enumerable.Range(0, 2000).Select(i => began.AddMinutes(i * 5)).TakeWhile(at => at < ended && at < SearchNow);
+        SetupReadingsByWindow([.. lows.Select(at => Reading(at, 60)), Reading(ended, 95)]);
+
+        var result = await FiringSearch().FindFiringsAsync(LowDraft(), lastDayOnly: false, CancellationToken.None);
+
+        var firing = result.Firings.Should().ContainSingle().Subject;
+        firing.At.Should().Be(began);
+        if (ended < SearchNow)
+            firing.EndedAt.Should().BeCloseTo(ended, TimeSpan.FromMilliseconds(1));
+        else
+            firing.EndedAt.Should().BeNull();
     }
 
     [NativeFact]
@@ -1551,7 +1627,7 @@ public class AlertReplayServiceTests
 
         var result = await FiringSearch().FindFiringsAsync(LowDraft(), lastDayOnly: false, CancellationToken.None);
 
-        result.Firings.Should().Equal(
+        result.Firings.Select(f => f with { EndedAt = null }).Should().Equal(
             new AlertFiring(recent, AlertReplayEventKind.Fired),
             new AlertFiring(boundary, AlertReplayEventKind.Fired));
     }
@@ -1601,10 +1677,10 @@ public class AlertReplayServiceTests
         };
 
         var searched = await FiringSearch().FindFiringsAsync(backup, lastDayOnly: true, CancellationToken.None);
-        var replayed = await FiringSearch().ReplayDryRunAsync(null, null, at.AddHours(-1), at.AddHours(1), backup, CancellationToken.None);
+        var replayed = await FiringSearch().ReplayDryRunAsync(null, null, at.AddHours(-1), at.AddHours(1), backup, [], CancellationToken.None);
 
         searched.Total.Should().Be(backupFires ? 1 : 0);
-        replayed.Events.Count(e => e.RuleId != low.Id).Should().Be(searched.Total);
+        replayed.Events.Count(e => e.RuleId != low.Id && e.Kind == AlertReplayEventKind.Fired).Should().Be(searched.Total);
     }
 
     /// <summary>A draft over another alert's state is searched with that rule replayed, whose own firings are not the draft's.</summary>
@@ -1618,7 +1694,7 @@ public class AlertReplayServiceTests
 
         var result = await FiringSearch().FindFiringsAsync(DraftWhileFiring(parent.Id), lastDayOnly: true, CancellationToken.None);
 
-        result.Firings.Should().Equal(new AlertFiring(low, AlertReplayEventKind.Fired));
+        result.Firings.Select(f => f with { EndedAt = null }).Should().Equal(new AlertFiring(low, AlertReplayEventKind.Fired));
         result.Total.Should().Be(1);
     }
 
@@ -1636,7 +1712,7 @@ public class AlertReplayServiceTests
 
         var result = await FiringSearch().FindFiringsAsync(LowDraft(), lastDayOnly: true, CancellationToken.None);
 
-        result.Firings.Should().Equal(new AlertFiring(low, AlertReplayEventKind.Fired));
+        result.Firings.Select(f => f with { EndedAt = null }).Should().Equal(new AlertFiring(low, AlertReplayEventKind.Fired));
     }
 
     /// <summary>
@@ -1661,7 +1737,7 @@ public class AlertReplayServiceTests
         var result = await FiringSearch().FindFiringsAsync(
             DraftWhileFiring(parent.Id, forMinutes: 10), lastDayOnly: true, CancellationToken.None);
 
-        result.Firings.Should().Equal(new AlertFiring(low.AddMinutes(10), AlertReplayEventKind.Fired));
+        result.Firings.Select(f => f with { EndedAt = null }).Should().Equal(new AlertFiring(low.AddMinutes(10), AlertReplayEventKind.Fired));
     }
 
     [NativeFact]
@@ -1676,7 +1752,7 @@ public class AlertReplayServiceTests
         var result = await FiringSearch().FindFiringsAsync(
             DraftWhileFiring(higher.Id) with { Id = draft }, lastDayOnly: true, CancellationToken.None);
 
-        result.Firings.Should().Equal(new AlertFiring(low, AlertReplayEventKind.Superseded));
+        result.Firings.Select(f => f with { EndedAt = null }).Should().Equal(new AlertFiring(low, AlertReplayEventKind.Superseded));
         result.Total.Should().Be(1);
     }
 
@@ -1711,7 +1787,7 @@ public class AlertReplayServiceTests
         var result = await FiringSearch().FindFiringsAsync(LowDraft(), lastDayOnly: true, CancellationToken.None);
 
         result.SearchedFrom.Should().Be(SearchNow.AddDays(-1));
-        result.Firings.Should().Equal(new AlertFiring(SearchNow.AddHours(-2), AlertReplayEventKind.Fired));
+        result.Firings.Select(f => f with { EndedAt = null }).Should().Equal(new AlertFiring(SearchNow.AddHours(-2), AlertReplayEventKind.Fired));
     }
 
     [NativeFact]
@@ -1735,5 +1811,91 @@ public class AlertReplayServiceTests
 
         result.HasReadings.Should().BeFalse();
         result.Total.Should().Be(0);
+    }
+
+    /// <summary>
+    /// Two overlapping CGMs, the primary with a silence, error values and a late upload, one of its readings a copy
+    /// deduplication hides: at every tick replay reads the reading live selects then, with the recent readings of its
+    /// CGM.
+    /// </summary>
+    [NativeTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task With_a_primary_cgm_each_tick_reads_what_live_selected(bool named)
+    {
+        var start = new DateTime(2026, 4, 28, 0, 0, 0, DateTimeKind.Utc);
+        var (dexcom, libre) = (Guid.NewGuid(), Guid.NewGuid());
+        SensorGlucose Of(Guid device, SensorGlucose reading)
+        {
+            reading.PatientDeviceId = device;
+            return reading;
+        }
+        var hidden = Of(dexcom, Reading(start.AddMinutes(41), 95));
+        SensorGlucose[] canonical =
+        [
+            Of(dexcom, Reading(start.AddMinutes(1), 90)),
+            Of(libre, Reading(start.AddMinutes(3), 70)),
+            Of(dexcom, Reading(start.AddMinutes(6), 88)),
+            Of(libre, Reading(start.AddMinutes(8), 66)),
+            Of(dexcom, Reading(start.AddMinutes(11), 0)),
+            Of(libre, Reading(start.AddMinutes(13), 62)),
+            Of(libre, Reading(start.AddMinutes(17), 60)),
+            Of(libre, Reading(start.AddMinutes(23), 58)),
+            Of(dexcom, Arriving(start.AddMinutes(26), 80, TimeSpan.FromMinutes(3))),
+            Of(libre, Reading(start.AddMinutes(28), 57)),
+            Of(libre, Reading(start.AddMinutes(39), 61)),
+        ];
+        SetupReadings(canonical);
+        _glucoseRepository.Setup(r => r.GetHiddenAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<int>(),
+                It.IsAny<DateTime?>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([(hidden, null)]);
+        _alertRepository.Setup(r => r.GetEnabledRulesAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new[]
+            {
+                new AlertRuleSnapshot(Guid.NewGuid(), Guid.NewGuid(), "fall", AlertConditionType.GlucoseChange,
+                    """{"schema_version":2,"operator":"<=","value":-30,"window_minutes":15}""", AlertRuleSeverity.Warning, "{}", 0,
+                    AutoResolveEnabled: false, AutoResolveParams: null),
+            });
+        var primaryCgm = new Mock<Nocturne.API.Services.Glucose.IPrimaryCgm>();
+        primaryCgm.Setup(p => p.InUseAsync(It.IsAny<CancellationToken>())).ReturnsAsync(named ? dexcom : null);
+        var engine = new CapturingReplayEngine();
+        var sut = new AlertReplayService(
+            _alertRepository.Object, _ruleRepository.Object, _dndWindows.Object, _glucoseRepository.Object, _enricher,
+            _tenantAccessor, Options.Create(new AlertEvaluationOptions()), engine, ScopeClassifier,
+            new ImportedHistory(_glucoseRepository.Object, new Mock<Nocturne.Core.Contracts.Auth.IOAuthGrantRepository>().Object, TestTenantCache.Create()),
+            primaryCgm.Object, TimeProvider.System);
+
+        await sut.ReplayAsync(null, null, start, start.AddMinutes(60), [], CancellationToken.None);
+
+        async Task<SensorGlucose?> LiveAt(DateTime now)
+        {
+            var arrived = canonical.Where(r => r.CreatedAt <= now).ToList();
+            var live = new Mock<Nocturne.Core.Contracts.Glucose.ICanonicalGlucoseService>();
+            live.Setup(c => c.GetLatestAsync(It.IsAny<CancellationToken>())).ReturnsAsync(arrived.MaxBy(r => r.Timestamp));
+            if (named)
+                live.Setup(c => c.GetPrimaryAsync(now, It.IsAny<CancellationToken>())).ReturnsAsync(arrived.Append(hidden)
+                    .Where(r => r.PatientDeviceId == dexcom && r.HasUsableValue() && r.CreatedAt <= now
+                        && r.Timestamp >= now.AddMinutes(-12) && r.Timestamp <= now)
+                    .MaxBy(r => r.Timestamp));
+            return (await AlertReadings.SelectAsync(live.Object, now, CancellationToken.None)).Selected;
+        }
+
+        foreach (var tick in engine.Input!.Ticks)
+        {
+            var selected = await LiveAt(tick.At);
+            var because = $"live at {(tick.At - start).TotalMinutes:F2} min selected {selected?.Mgdl}";
+            tick.Context.LatestTimestamp.Should().Be(selected?.Timestamp, because);
+            tick.Context.LatestValue.Should().Be(selected?.HasUsableValue() == true ? (decimal)selected.Mgdl : null, because);
+            if (selected?.HasUsableValue() == true)
+                tick.Context.GlucoseSeries.Select(p => (double)p.Mgdl).Should().Equal(
+                    canonical.Append(hidden)
+                        .Where(r => r.PatientDeviceId == selected.PatientDeviceId && r.HasUsableValue()
+                            && r.Timestamp <= selected.Timestamp && r.CreatedAt <= tick.At)
+                        .OrderBy(r => r.Timestamp).Select(r => r.Mgdl), because);
+        }
+
+        var silentFrom = start.AddMinutes(18).AddMilliseconds(1);
+        engine.Input.Ticks.Any(t => t.At == silentFrom && t.Reading).Should().Be(named);
+        engine.Input.Ticks.Any(t => t.At == start.AddMinutes(41) && t.Reading).Should().Be(named);
     }
 }

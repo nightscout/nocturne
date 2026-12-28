@@ -68,6 +68,14 @@
                 <BellOff class="h-3 w-3" />
                 Silent while a higher alert is active
               </span>
+            {:else if alert.heldByDoNotDisturb && !alert.snoozedUntil}
+              <span
+                class="ml-2 inline-flex items-center gap-1 text-xs text-muted-foreground"
+                data-testid="alert-held-by-dnd"
+              >
+                <BellOff class="h-3 w-3" />
+                Held by Do Not Disturb
+              </span>
             {/if}
             {#if actions.hasAccount && seenBy(alert.receipts)}
               <span class="ml-2 text-xs text-muted-foreground">

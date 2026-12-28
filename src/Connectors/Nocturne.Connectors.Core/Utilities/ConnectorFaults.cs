@@ -89,6 +89,27 @@ public static class ConnectorFaults
         return null;
     }
 
+    /// <summary>
+    ///     The status number of the source's answer, from the exception <see cref="ReasonOf(Exception)"/> takes
+    ///     the cause from, or null when that failure is not a refused request.
+    /// </summary>
+    public static int? StatusOf(Exception? ex)
+    {
+        for (var cause = ex; cause is not null; cause = cause.InnerException)
+        {
+            if (cause is ConnectorStoreUnavailableException or DbException)
+                return null;
+            if (cause is INamesSyncReason named)
+                return named.Status;
+            if (cause is HttpRequestException { StatusCode: { } status })
+                return (int)status;
+            if (OwnReasonOf(cause) is not null)
+                return null;
+        }
+
+        return null;
+    }
+
     private static ConnectorSyncReason? OwnReasonOf(Exception ex) => ex switch
     {
         INamesSyncReason named => named.Reason,

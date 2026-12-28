@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.API.Tests.Infrastructure;
 using Nocturne.API.Tests.TestDoubles;
@@ -47,6 +48,8 @@ public class WidgetSummaryServiceStatusTests
     private TimeProvider _time = TimeProvider.System;
     private TrackerInstance[] _running = [];
     private readonly Mock<ICanonicalGlucoseService> _canonical = new();
+    private readonly Mock<IPrimaryCgm> _primaryCgm = new();
+    private readonly Mock<ITargetRangeResolver> _targets = new();
 
     [Fact]
     public async Task Trackers_areThoseTheScheduleShowsAtTheirVisibilityNow()
@@ -130,7 +133,9 @@ public class WidgetSummaryServiceStatusTests
     {
         var live = EntryProjection.FromSensorGlucose(new SensorGlucose
         {
-            Id = Guid.NewGuid(), Mgdl = mgdl, Timestamp = DateTime.UtcNow.AddMinutes(-1),
+            Id = Guid.NewGuid(),
+            Mgdl = mgdl,
+            Timestamp = DateTime.UtcNow.AddMinutes(-1),
         });
 
         var current = (await NewService(live).GetSummaryAsync()).Current!;
@@ -450,7 +455,29 @@ public class WidgetSummaryServiceStatusTests
         Mills = DateTimeOffset.UtcNow.AddMinutes(-minutesAgo).ToUnixTimeMilliseconds(),
     };
 
-    private void SeedThresholdRule(string @operator, int value, AlertRuleSeverity severity)
+    [Theory]
+    [InlineData(true, false, 95, GlucoseStatus.Low)]
+    [InlineData(false, false, 80, GlucoseStatus.InRange)]
+    [InlineData(true, true, 80, GlucoseStatus.InRange)]
+    public async Task ARuleBelowTheTarget_readsTheTargetForAMemberWhoReadsTheProfile(
+        bool readsTherapyProfile, bool isShare, double low, GlucoseStatus status)
+    {
+        _time = new FakeTimeProvider(FixedNow);
+        _targets.Setup(t => t.FindBGTargetRangeAsync(FixedNow.ToUnixTimeMilliseconds(), null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync((95d, 140d));
+        SeedThresholdRule("""{"schema_version":2,"operator":"<","value_from":{"fact":"target_low"}}""", AlertRuleSeverity.Warning);
+
+        var summary = await NewService(failingContext: false, isShare, At(90, 1))
+            .GetSummaryAsync(readsTherapyProfile: readsTherapyProfile);
+
+        summary.Thresholds!.Low.Should().Be(low);
+        summary.Current!.Status.Should().Be(status);
+    }
+
+    private void SeedThresholdRule(string @operator, int value, AlertRuleSeverity severity) =>
+        SeedThresholdRule($$"""{"schema_version":2,"operator":"{{@operator}}","value":{{value}}}""", severity);
+
+    private void SeedThresholdRule(string conditionParams, AlertRuleSeverity severity)
     {
         using var db = new NocturneDbContext(_options) { TenantId = _tenantId };
         db.AlertRules.Add(new AlertRuleEntity
@@ -460,7 +487,7 @@ public class WidgetSummaryServiceStatusTests
             Severity = severity,
             IsEnabled = true,
             ConditionType = AlertConditionType.Threshold,
-            ConditionParams = $$"""{"schema_version":2,"operator":"{{@operator}}","value":{{value}}}""",
+            ConditionParams = conditionParams,
         });
         db.SaveChanges();
     }
@@ -493,6 +520,7 @@ public class WidgetSummaryServiceStatusTests
         return new WidgetSummaryService(
             entries.Object,
             _canonical.Object,
+            _primaryCgm.Object,
             TestIobCobReader.Empty(),
             InsulinDeliveryReaders.Over(),
             CurrentBasalReaders.Over(InsulinDeliveryReaders.Over(), isShare: isShare),
@@ -501,7 +529,84 @@ public class WidgetSummaryServiceStatusTests
             new GlucoseStatusClassifier(
                 new ConfigurationBuilder().Build(), NullLogger<GlucoseStatusClassifier>.Instance),
             new AlertRepository(contextFactory.Object.AsNocturneFactory()),
+            _targets.Object,
             categoryReadContext.Object,
             _time, NullLogger<WidgetSummaryService>.Instance);
+    }
+
+    private SensorGlucose GivenPrimaryReading(double mgdl, int minutesAgo)
+    {
+        _time = new FakeTimeProvider(FixedNow);
+        var reading = new SensorGlucose
+        {
+            Id = Guid.NewGuid(),
+            Mgdl = mgdl,
+            Timestamp = FixedNow.UtcDateTime.AddMinutes(-minutesAgo),
+            Direction = GlucoseDirection.SingleDown,
+            TrendRate = -2,
+        };
+        _canonical.Setup(c => c.GetPrimaryAsync(FixedNow.UtcDateTime, It.IsAny<CancellationToken>())).ReturnsAsync(reading);
+        return reading;
+    }
+
+    private static Entry At(double sgv, int minutesAgo) => new()
+    {
+        Id = Guid.NewGuid().ToString(),
+        Type = "sgv",
+        Sgv = sgv,
+        Mills = FixedNow.AddMinutes(-minutesAgo).ToUnixTimeMilliseconds(),
+    };
+
+    /// <summary>The history ends before the current reading, though another CGM sent since.</summary>
+    [Fact]
+    public async Task Current_whileThePrimaryCgmSends_isItsReadingAndSaysUntilWhen()
+    {
+        var primary = GivenPrimaryReading(66, minutesAgo: 6);
+        _canonical.Setup(c => c.GetStreamSeriesAsync(primary, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([(new SensorGlucose { Id = Guid.NewGuid(), Mgdl = 76, Timestamp = primary.Timestamp.AddMinutes(-5) }, null), (primary, null)]);
+
+        var summary = await NewService(At(84, 1), At(66, 6), At(76, 11)).GetSummaryAsync(hours: 1);
+
+        summary.Current.Should().BeEquivalentTo(new
+        {
+            Sgv = 66d,
+            Mills = primary.Mills,
+            Direction = Direction.SingleDown,
+            TrendRate = -2d,
+            Delta = -10d,
+            Status = GlucoseStatus.Low,
+        });
+        summary.CurrentHoldsUntilMills.Should().Be(primary.Mills + 12 * 60_000);
+        summary.History.Select(r => r.Sgv).Should().Equal(76);
+        summary.PrimaryCgm.Should().BeNull();
+        _primaryCgm.VerifyNoOtherCalls();
+    }
+
+    [Theory]
+    [InlineData(PrimaryCgmState.NotSending)]
+    [InlineData(PrimaryCgmState.NotInUse)]
+    public async Task Current_whileThePrimaryCgmDoesNotSend_isTheNewestAndSaysWhy(PrimaryCgmState state)
+    {
+        _time = new FakeTimeProvider(FixedNow);
+        _primaryCgm.Setup(p => p.GetNoticeAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new PrimaryCgmStatus { State = state, Name = "Dexcom G7" });
+
+        var summary = await NewService(At(84, 1), At(66, 6)).GetSummaryAsync(hours: 1);
+
+        summary.Current!.Sgv.Should().Be(84);
+        summary.CurrentHoldsUntilMills.Should().BeNull();
+        summary.PrimaryCgm.Should().BeEquivalentTo(new { State = state, Name = "Dexcom G7" });
+        summary.History.Select(r => r.Sgv).Should().Equal(66);
+    }
+
+    [Fact]
+    public async Task APublicShare_isNotToldOfThePrimaryCgm()
+    {
+        _primaryCgm.Setup(p => p.GetNoticeAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new PrimaryCgmStatus { State = PrimaryCgmState.NotSending, Name = "Dexcom G7" });
+
+        var summary = await NewService(failingContext: false, isShare: true, Reading(84, minutesAgo: 1)).GetSummaryAsync();
+
+        summary.PrimaryCgm.Should().BeNull();
     }
 }

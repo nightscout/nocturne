@@ -38,7 +38,22 @@ public class ProfileActivationRepository
         ProfileActivationMapper.UpdateEntity(target, source);
 
     public async Task<IReadOnlyList<ProfileActivation>> GetOverlappingAsync(
-        DateTime from, DateTime to, int limit, CancellationToken ct = default)
+        DateTime from, DateTime to, int limit, CancellationToken ct = default) =>
+        await HistoryReadWindow.BetweenChangesAsync(
+            this, ("overlapping", limit), [from, to],
+            async (first, last) =>
+            {
+                await using var ctx = await ContextFactory.CreateAsync(ct);
+                var spans = await ctx.ProfileActivations.AsNoTracking()
+                    .OverlapsWindow(e => e.Timestamp, e => e.EndTimestamp, first, last)
+                    .Select(e => new { e.Timestamp, e.EndTimestamp })
+                    .ToListAsync(ct);
+                return [.. spans.Select(s => s.Timestamp), .. spans.Select(s => s.EndTimestamp).OfType<DateTime>()];
+            },
+            () => ReadOverlappingAsync(from, to, limit, ct));
+
+    private async Task<IReadOnlyList<ProfileActivation>> ReadOverlappingAsync(
+        DateTime from, DateTime to, int limit, CancellationToken ct)
     {
         await using var ctx = await ContextFactory.CreateAsync(ct);
         var entities = await ctx.ProfileActivations.AsNoTracking()

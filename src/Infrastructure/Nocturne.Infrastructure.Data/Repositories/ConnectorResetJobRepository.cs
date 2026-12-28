@@ -49,27 +49,43 @@ public class ConnectorResetJobRepository : IConnectorResetJobRepository
         await using var db = await _contexts.CreateForTenantAsync(job.TenantId, ct);
         await db.ExecuteInTransactionAsync(async token =>
         {
-            db.ConnectorResetJobs.Add(new ConnectorResetJobEntity
-            {
-                Id = job.Id,
-                TenantId = job.TenantId,
-                TenantSlug = job.TenantSlug,
-                State = job.State,
-                CreatedAt = job.CreatedAt,
-                StartedAt = job.StartedAt,
-                CompletedAt = job.CompletedAt,
-                ErrorMessage = job.ErrorMessage,
-                TotalConnectors = job.TotalConnectors,
-                CompletedConnectors = job.CompletedConnectors,
-                ConnectorsJson = job.ConnectorsJson,
-                RequestJson = job.RequestJson,
-                Revision = job.Revision,
-                Interruptions = job.Interruptions,
-            });
+            db.ConnectorResetJobs.Add(EntityOf(job));
             await db.SaveChangesAsync(token);
             await JobLedgerRepository.RequestInTransactionAsync(db, ledgerJob, token);
             return job.Id;
         }, verifySucceeded: (id, token) => db.ConnectorResetJobs.AnyAsync(j => j.Id == id, token), ct: ct);
+    }
+
+    /// <inheritdoc/>
+    public virtual async Task<ConnectorResetJobRecord?> LatestRecorrectionAsync(Guid tenantId, CancellationToken ct)
+    {
+        await using var db = await _contexts.CreatePlatformAsync(ct);
+        var job = await db.ConnectorResetJobs.AsNoTracking()
+            .Where(j => j.TenantId == tenantId && j.RecorrectionJson != null)
+            .OrderByDescending(j => s_liveStates.Contains(j.State)).ThenByDescending(j => j.CreatedAt).ThenByDescending(j => j.Id)
+            .FirstOrDefaultAsync(ct);
+        return job is null ? null : RecordOf(job);
+    }
+
+    /// <inheritdoc/>
+    public virtual async Task<ConnectorResetJobRecord> StartRecorrectionAsync(
+        ConnectorResetJobRecord job, string ledgerJob, CancellationToken ct)
+    {
+        await using var db = await _contexts.CreateForTenantAsync(job.TenantId, ct);
+        return await db.ExecuteInTransactionAsync(async token =>
+        {
+            // The request holds the tenant's ledger row to the end of the transaction, so of two starts at once the
+            // second reads what the first stored.
+            await JobLedgerRepository.RequestInTransactionAsync(db, ledgerJob, token);
+            if (await db.ConnectorResetJobs.AsNoTracking().FirstOrDefaultAsync(
+                    j => j.TenantId == job.TenantId && j.RecorrectionJson != null && s_liveStates.Contains(j.State), token)
+                is { } live)
+                return RecordOf(live);
+
+            db.ConnectorResetJobs.Add(EntityOf(job));
+            await db.SaveChangesAsync(token);
+            return job;
+        }, verifySucceeded: (stored, token) => db.ConnectorResetJobs.AnyAsync(j => j.Id == stored.Id, token), ct: ct);
     }
 
     /// <inheritdoc/>
@@ -107,6 +123,25 @@ public class ConnectorResetJobRepository : IConnectorResetJobRepository
                 ct) > 0;
     }
 
+    private static ConnectorResetJobEntity EntityOf(ConnectorResetJobRecord job) => new()
+    {
+        Id = job.Id,
+        TenantId = job.TenantId,
+        TenantSlug = job.TenantSlug,
+        State = job.State,
+        CreatedAt = job.CreatedAt,
+        StartedAt = job.StartedAt,
+        CompletedAt = job.CompletedAt,
+        ErrorMessage = job.ErrorMessage,
+        TotalConnectors = job.TotalConnectors,
+        CompletedConnectors = job.CompletedConnectors,
+        ConnectorsJson = job.ConnectorsJson,
+        RequestJson = job.RequestJson,
+        Revision = job.Revision,
+        Interruptions = job.Interruptions,
+        RecorrectionJson = job.RecorrectionJson,
+    };
+
     private static ConnectorResetJobRecord RecordOf(ConnectorResetJobEntity job) => new(
         job.Id,
         job.TenantId,
@@ -121,5 +156,6 @@ public class ConnectorResetJobRepository : IConnectorResetJobRepository
         job.ConnectorsJson,
         job.RequestJson,
         job.Revision,
-        job.Interruptions);
+        job.Interruptions,
+        job.RecorrectionJson);
 }

@@ -304,8 +304,40 @@ public class DeviceStatusProjectionServiceTests
         result.Uploader.Temperature.Should().Be(32.5);
         result.Uploader.Name.Should().Be("Pixel 7");
         result.Uploader.Type.Should().Be("phone");
+        (result.IsCharging, result.Uploader.IsCharging).Should().Be((true, true), "the row does not say where the value was sent");
+        result.UploaderBattery.Should().BeNull();
+    }
+
+    [Fact]
+    public void ProjectFromSnapshots_AStringUploaderStoredWithoutTheChargingMarkers_KeepsTheTopLevelValue()
+    {
+        var uploader = CreateUploaderSnapshot();
+        uploader.Name = "GG-Host";
+        uploader.IsCharging = true;
+        uploader.AdditionalProperties = UploadedExtras.OfUploader(
+            new DeviceStatus { Uploader = new UploaderStatus { Name = "GG-Host", SentAsName = true } });
+
+        var result = DeviceStatusProjectionService.ProjectFromSnapshots(null, null, uploader, null, null);
+
         result.IsCharging.Should().BeTrue();
-        result.UploaderBattery.Should().Be(85);
+        result.Uploader!.SentAsName.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData(true, null)]
+    [InlineData(true, false)]
+    public void ProjectFromSnapshots_TheChargingMarkers_AreNotServedAsKeysOfTheUploader(bool? topLevel, bool? ofUploader)
+    {
+        var uploader = CreateUploaderSnapshot();
+        uploader.IsCharging = true;
+        uploader.AdditionalProperties = UploadedExtras.OfUploader(
+            new DeviceStatus { IsCharging = topLevel, Uploader = new UploaderStatus { IsCharging = ofUploader } });
+
+        var result = DeviceStatusProjectionService.ProjectFromSnapshots(null, null, uploader, null, null);
+
+        (result.IsCharging, result.Uploader!.IsCharging).Should().Be((topLevel, ofUploader));
+        result.Uploader.ExtensionData.Should().BeNull();
     }
 
     #endregion
@@ -437,6 +469,37 @@ public class DeviceStatusProjectionServiceTests
     #endregion
 
     #region ProjectFromSnapshots — Extras
+
+    [Theory]
+    [InlineData(null, null, true)]
+    [InlineData(false, null, false)]
+    [InlineData(true, 50, null)]
+    [InlineData(false, 50, null)]
+    public void ProjectAsync_WithChargingInExtras_ServesItOnlyWithoutAnUploader(bool? hasBlock, int? battery, bool? expected)
+    {
+        var correlationId = Guid.NewGuid();
+        var uploader = hasBlock is null
+            ? null
+            : new UploaderSnapshot
+            {
+                CorrelationId = correlationId,
+                Timestamp = ReferenceTime,
+                HasUploaderBlock = hasBlock.Value,
+                Battery = battery,
+                IsCharging = battery is null ? false : null,
+            };
+        var extras = new DeviceStatusExtras
+        {
+            Id = Guid.NewGuid(),
+            CorrelationId = correlationId,
+            Timestamp = ReferenceTime,
+            Extras = new Dictionary<string, object?> { ["isCharging"] = JsonSerializer.SerializeToElement(true) },
+        };
+
+        var result = DeviceStatusProjectionService.ProjectFromSnapshots(null, null, uploader, null, extras);
+
+        result.IsCharging.Should().Be(expected);
+    }
 
     [Fact]
     public void ProjectAsync_WithExtras_SplatsOntoDocument()
@@ -963,9 +1026,20 @@ public class DeviceStatusProjectionServiceTests
 
         (await _service.GetMatchingAsync(parsed, 1, 0, CancellationToken.None)).Should().BeEmpty();
         read.Should().Be(300);
-        read = 0;
-        (await _service.CountMatchingAsync(parsed, CancellationToken.None)).Should().Be(0);
-        read.Should().Be(300);
+    }
+
+    [Fact]
+    public async Task CountMatchingAsync_AFieldCondition_CountsPastTheBudgetOfAList()
+    {
+        ReturnGroupsIncludingDeleted(
+            [.. Enumerable.Range(0, 50).Select(i => StoredStatus($"5f8d0c1e8a7b4c3d9e{i:x6}", i, deleted: i % 5 == 0))]);
+        _service.MaxFilterFetch = 8;
+        _service.CountPageSize = 4;
+
+        var count = await _service.CountMatchingAsync(
+            FindQuery.ParseDeviceStatus("find[isValid]=false"), CancellationToken.None);
+
+        count.Should().Be(10);
     }
 
     [Fact]
@@ -1023,8 +1097,8 @@ public class DeviceStatusProjectionServiceTests
             .Setup(r => r.GetIncludingDeletedAsync(
                 It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(),
                 It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((DateTime? _, DateTime? _, string? _, int limit, int offset, bool _, CancellationToken _) =>
-                rows.Skip(offset).Take(limit).ToArray());
+            .ReturnsAsync((DateTime? _, DateTime? to, string? _, int limit, int offset, bool _, CancellationToken _) =>
+                rows.Where(row => StartsBy(row.Record, to)).Skip(offset).Take(limit).ToArray());
 
     private static HistoryRecord<DeviceStatusGroup> StoredStatus(string legacyId, int minutesAgo, bool deleted)
     {
@@ -1236,7 +1310,11 @@ public class DeviceStatusProjectionServiceTests
             .Setup(r => r.GetAsync(
                 It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(),
                 It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(groups);
+            .ReturnsAsync((DateTime? _, DateTime? to, string? _, int _, int _, bool _, CancellationToken _) =>
+                [.. groups.Where(group => StartsBy(group, to))]);
+
+    private static bool StartsBy(DeviceStatusGroup group, DateTime? to) =>
+        to is null || ((IV4Record?)group.Aps ?? (IV4Record?)group.Pump ?? group.Uploader)!.Timestamp <= to;
 
     private void ReturnOverrides(params StateSpan[] spans) =>
         _stateSpanRepo

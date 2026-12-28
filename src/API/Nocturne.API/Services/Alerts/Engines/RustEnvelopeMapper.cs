@@ -118,7 +118,7 @@ internal static class RustEnvelopeMapper
                 AwaitingRearm = state.AwaitingRearm,
                 HeldSince = Utc(state.HeldSince),
                 RenotifyFrom = Utc(state.RenotifyFrom),
-                AcknowledgedAt = Utc(state.Answer?.At),
+                AcknowledgedAt = Utc(state.Answer?.GivenAt ?? state.Answer?.At),
                 WatchedUntil = Utc(state.Answer?.WatchedUntil),
                 SnoozedUntil = Utc(state.Answer?.SnoozedUntil),
                 SilencedSince = Utc(state.Answer?.SilencedSince),
