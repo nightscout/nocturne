@@ -46,7 +46,9 @@ public class TenantDeleteIndexTests(RlsCompletenessFixture fixture)
                   SELECT 1 FROM pg_index i
                   WHERE i.indrelid = c.conrelid AND i.indisvalid
                     -- The lookup is by equality, which implies IS NOT NULL and no other predicate.
-                    AND (i.indpred IS NULL OR pg_get_expr(i.indpred, i.indrelid) ~ '^\(\w+ IS NOT NULL\)$')
+                    AND (i.indpred IS NULL OR EXISTS (
+                        SELECT 1 FROM pg_attribute a WHERE a.attrelid = c.conrelid AND a.attnum = ANY(c.conkey)
+                          AND pg_get_expr(i.indpred, i.indrelid) = format('(%I IS NOT NULL)', a.attname)))
                     AND (i.indkey::int2[])[0:cardinality(c.conkey) - 1] @> c.conkey)
             ORDER BY 1
             """,
@@ -59,7 +61,7 @@ public class TenantDeleteIndexTests(RlsCompletenessFixture fixture)
     public async Task ATenantIsEmptiedChildrenFirst_FromEveryTenantScopedTable()
     {
         await using var db = TestContexts.Context(fixture.AppConnectionString);
-        var order = TenantDrain.TablesChildrenFirst(db.Model).ToList();
+        var order = TenantDrain.ChildrenFirst(db.Model).Select(w => w.Table).ToList();
         await using var conn = await fixture.OpenMigratorConnectionAsync();
         var edges = await conn.QueryAsync(
             """
@@ -68,6 +70,9 @@ public class TenantDeleteIndexTests(RlsCompletenessFixture fixture)
             """,
             reader => (Child: reader.GetString(0), Parent: reader.GetString(1)));
 
+        TenantDrain.ChildrenFirst(db.Model)
+            .Where(w => w.Table is "sensor_glucose" or "aps_snapshots" or "pump_snapshots" or "linked_records" or "mutation_audit_log")
+            .Should().HaveCount(5).And.OnlyContain(w => w.Column != null, "each batch of a large table starts where the last one ended");
         order.Should().Contain(fixture.TenantScopedTableNames).And.OnlyHaveUniqueItems();
         edges.Where(e => order.Contains(e.Child) && order.Contains(e.Parent))
             .Where(e => order.IndexOf(e.Child) > order.IndexOf(e.Parent))

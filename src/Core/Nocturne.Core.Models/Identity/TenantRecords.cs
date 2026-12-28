@@ -14,7 +14,7 @@ namespace Nocturne.Core.Models.Identity;
 /// invisible in the columns and is knowable only by attempting the decrypt. All three fall back
 /// to "regenerate to see a link", and leave the link itself working, since resolution reads the digest.
 /// </param>
-/// <param name="DeletionStartedAt">When its deletion began, from when it stays inactive; null when none has.</param>
+/// <param name="DeletionStartedAt">When its deletion began; null when none has.</param>
 public sealed record TenantRecord(
     Guid Id,
     string Slug,

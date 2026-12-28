@@ -170,7 +170,7 @@ public class TenantRepository : ITenantRepository
     {
         await using var lease = await OpenAsync(ct);
         return ToRecord(await Tenants(lease.Context)
-            .FirstOrDefaultAsync(t => t.IsDemo && (t.DemoConfig == null || t.DemoConfig.Kind == DemoTenantKind.Host), ct));
+            .FirstOrDefaultAsync(t => t.IsDemo && t.DeletionStartedAt == null && (t.DemoConfig == null || t.DemoConfig.Kind == DemoTenantKind.Host), ct));
     }
 
     /// <inheritdoc/>

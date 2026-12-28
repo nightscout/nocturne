@@ -1,6 +1,6 @@
 namespace Nocturne.Core.Contracts.Multitenancy;
 
-/// <summary>A tenant whose deletion has begun cannot be made active again: some of its data is already gone.</summary>
+/// <summary>An edit would activate a tenant whose deletion has begun.</summary>
 public sealed class TenantDeletionStartedException(Guid tenantId)
     : InvalidOperationException($"The deletion of tenant {tenantId} has started, so it cannot be made active again.")
 {

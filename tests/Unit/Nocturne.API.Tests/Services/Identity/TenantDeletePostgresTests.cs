@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 using Nocturne.API.Services.Identity;
 using Nocturne.API.Tests.Infrastructure;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Tests.Shared.Infrastructure;
 using Npgsql;
 
@@ -16,7 +17,7 @@ namespace Nocturne.API.Tests.Services.Identity;
 public class TenantDeletePostgresTests(TenantDeletePostgresTests.Database database)
     : IClassFixture<TenantDeletePostgresTests.Database>
 {
-    private const int Readings = 2_500;
+    private const int Readings = 4_000;
     private const string StatementTimeout = "3s";
 
     private static readonly CancellationToken Ct = CancellationToken.None;
@@ -28,7 +29,7 @@ public class TenantDeletePostgresTests(TenantDeletePostgresTests.Database databa
             await base.InitializeAsync();
             await NpgsqlTestCommands.ExecuteAsync(MigratorConnectionString, """
                 CREATE FUNCTION slow_delete() RETURNS trigger LANGUAGE plpgsql AS
-                $$ BEGIN PERFORM pg_sleep(0.002); RETURN OLD; END $$;
+                $$ BEGIN PERFORM pg_sleep(0.001); RETURN OLD; END $$;
                 CREATE TRIGGER slow_delete BEFORE DELETE ON sensor_glucose
                     FOR EACH ROW EXECUTE FUNCTION slow_delete();
                 """);
@@ -126,7 +127,7 @@ public class TenantDeletePostgresTests(TenantDeletePostgresTests.Database databa
     }
 
     [Fact]
-    public async Task A_row_another_transaction_holds_is_waited_for_and_not_left_to_the_cascade()
+    public async Task A_row_another_transaction_holds_is_waited_for()
     {
         var tenant = await SeedAsync(20);
         await using var holder = await NpgsqlTestCommands.OpenAsync(database.MigratorConnectionString);
@@ -145,16 +146,27 @@ public class TenantDeletePostgresTests(TenantDeletePostgresTests.Database databa
         (await TenantRowsAsync(tenant)).Should().Be(0);
     }
 
+    [Fact]
+    public async Task A_demo_being_deleted_is_no_longer_the_demo_that_a_reset_provisions_again()
+    {
+        var tenant = await SeedAsync(0);
+        await NpgsqlTestCommands.ExecuteAsync(database.MigratorConnectionString,
+            "UPDATE tenants SET is_demo = true, is_active = false, deletion_started_at = now() WHERE id = @tenant", ("tenant", tenant));
+
+        (await new TenantRepository(new SuppliedContextFactory(() => TestContexts.Context(RuntimeConnection)))
+            .FindDemoTenantAsync(Ct)).Should().BeNull();
+    }
+
     /// <summary>Runs <paramref name="then"/> once <paramref name="times"/> deletes of <paramref name="table"/> have committed.</summary>
     private sealed class AfterDeletes(string table, int times, Action then) : DbTransactionInterceptor, IDbCommandInterceptor
     {
         private bool _deleted;
         private int _left = times;
 
-        public ValueTask<int> NonQueryExecutedAsync(
-            DbCommand command, CommandExecutedEventData eventData, int result, CancellationToken cancellationToken = default)
+        public ValueTask<DbDataReader> ReaderExecutedAsync(
+            DbCommand command, CommandExecutedEventData eventData, DbDataReader result, CancellationToken cancellationToken = default)
         {
-            _deleted |= command.CommandText.StartsWith($"DELETE FROM {table}", StringComparison.Ordinal);
+            _deleted |= command.CommandText.Contains($"DELETE FROM {table}", StringComparison.Ordinal);
             return ValueTask.FromResult(result);
         }
 

@@ -94,9 +94,8 @@ public interface ITenantService
     Task SetDefaultGlucoseUnitsAsync(Guid id, string units, CancellationToken ct = default);
 
     /// <summary>
-    /// Permanently deletes a tenant and all associated data. A long history takes many commits: from the first one
-    /// the tenant is inactive for good, and a call that is cancelled or fails keeps what it deleted, so calling
-    /// again finishes the deletion.
+    /// Permanently deletes a tenant and all associated data. A long history takes many commits, and a call that is
+    /// cancelled or fails keeps what it deleted, so calling again finishes the deletion.
     /// </summary>
     /// <exception cref="KeyNotFoundException">There is no such tenant, as after a deletion that finished.</exception>
     Task DeleteAsync(Guid id, CancellationToken ct = default);

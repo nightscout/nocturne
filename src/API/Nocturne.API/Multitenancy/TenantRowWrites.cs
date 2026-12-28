@@ -50,7 +50,7 @@ internal static class TenantRowWrites
     /// <summary>
     /// Deletes the tenant, if there is one: a delete whose commit landed and is run again finds none. The tenant is
     /// marked and made inactive first, then emptied (<see cref="TenantDrain"/>), then its row is deleted. Each step
-    /// commits, so a call that is cancelled leaves an inactive tenant that the next call goes on with.
+    /// commits, so the next call goes on where a cancelled one stopped.
     /// </summary>
     public static async Task DeleteAsync(
         INocturneDbContextFactory contexts, IMemoryCache cache, Guid id, DateTime now, CancellationToken ct)
@@ -67,6 +67,7 @@ internal static class TenantRowWrites
                 if (await ReadToReplaceAsync(unit, tenants, cache, id, token) is null)
                     return;
 
+                await TenantDrain.PrepareCascadeAsync(unit.Context, token);
                 await tenants.DeleteAsync(id, token);
                 await unit.Context.SaveChangesAsync(token);
             },

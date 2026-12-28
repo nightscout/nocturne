@@ -8,18 +8,24 @@ namespace Nocturne.Infrastructure.Data.Services;
 
 /// <summary>
 /// Empties the tables of a tenant that is being deleted, each batch in a transaction of its own, so that the
-/// cascade of the tenant's own row has almost nothing left to delete and stays far below the statement timeout.
+/// cascade of the tenant's own row has almost nothing left to delete.
 /// </summary>
 /// <remarks>
 /// <para>
 /// What a batch deleted stays deleted when the caller gives up, and the next call goes on from there. The caller
-/// marks the tenant first (<c>TenantEntity.DeletionStartedAt</c>), so nothing serves a tenant half of whose rows
-/// are gone, and deletes its row afterwards, whose cascade takes the rows a write under way still added.
+/// marks the tenant first (<see cref="TenantEntity.DeletionStartedAt"/>) and deletes its row afterwards, whose cascade
+/// takes the rows a write under way still added.
 /// </para>
 /// <para>
-/// Tables go children first, so no batch cascades into a large table or sets a reference to null on rows that are
-/// about to go. A batch locks only rows of this tenant. It skips those another transaction holds, so two calls for one
-/// tenant share the work, and a table counts as empty only once no row is left, held or not.
+/// Tables go children first, so no batch cascades into a large table. A batch locks only rows of this tenant and skips
+/// those another transaction holds, so two calls for one tenant share the work and neither leaves the other's cascade
+/// more than a batch of each table.
+/// </para>
+/// <para>
+/// A deleted row stays in the table and its indexes until vacuum, and a scan steps over it: cheaply once an index scan
+/// has marked it dead, and by reading it again each time while an older snapshot (a backup) is open. So a batch
+/// starts where the one before it ended (<see cref="Walk"/>), and what must look at the whole tenant again runs
+/// under <see cref="AllowDeadRowsAsync"/>.
 /// </para>
 /// <para>
 /// The tables that say who may reach the tenant (its members, roles and team access) are not tenant-scoped and stay for
@@ -32,15 +38,29 @@ public static class TenantDrain
     private const int SmallestBatch = 50;
     private const int LargestBatch = 10_000;
 
+    /// <summary>
+    /// A running import can write for hours. After this many passes the tenant's row is deleted all the same, which
+    /// ends the import: its next row names no tenant.
+    /// </summary>
+    private const int MostPasses = 3;
+
     /// <summary>How long a batch may take before the next one is halved; one under half of it doubles the next.</summary>
     private static readonly TimeSpan BatchTarget = TimeSpan.FromSeconds(1);
 
-    private static readonly TimeSpan HeldRowsWait = TimeSpan.FromMilliseconds(200);
+    private static readonly TimeSpan DeadRowsTimeout = TimeSpan.FromMinutes(5);
 
     /// <summary>
     /// Tables no entity maps any more, which an upgraded database can still hold a tenant's rows in; children first.
     /// </summary>
-    private static readonly string[] UnmappedTables = ["discrepancy_details", "discrepancy_analyses"];
+    private static readonly Walk[] UnmappedTables = [new("discrepancy_details", null, null), new("discrepancy_analyses", null, null)];
+
+    /// <summary>
+    /// The order a table's rows are deleted in: by <paramref name="Column"/>, which follows the tenant in an index over
+    /// all rows and is never null. Null for a small table with no such index, whose batches each start anew.
+    /// </summary>
+    internal sealed record Walk(string Table, string? Column, string? ColumnType);
+
+    private sealed record Batch(int Deleted, string? Last);
 
     /// <summary>Deletes the tenant's rows from every tenant-scoped table. Providers other than PostgreSQL leave them to the cascade.</summary>
     public static async Task RunAsync(INocturneDbContextFactory contexts, Guid tenantId, CancellationToken ct)
@@ -49,25 +69,58 @@ public static class TenantDrain
         if (!db.Database.IsNpgsql())
             return;
 
-        var tables = TablesChildrenFirst(db.Model);
-        int deleted;
-        do
+        var walks = ChildrenFirst(db.Model);
+        var rowsLeft = true;
+        for (var pass = 0; rowsLeft && pass < MostPasses; pass++)
         {
-            deleted = 0;
-            foreach (var table in tables)
-                deleted += await EmptyAsync(db, tenantId, table, ct);
+            rowsLeft = false;
+            foreach (var walk in walks)
+            {
+                await EmptyAsync(db, tenantId, walk, ct);
+                rowsLeft |= await AnyLeftAsync(db, tenantId, walk.Table, ct);
+            }
         }
-        // A sync that was running when the tenant was marked can fill a table this pass had emptied.
-        while (deleted >= FirstBatch);
     }
 
-    internal static IReadOnlyList<string> TablesChildrenFirst(IModel model)
+    /// <summary>
+    /// Lets the rest of the transaction step over every row the drain deleted: plans that read an index, which skips a
+    /// row already marked dead, and a longer statement timeout, for when an open snapshot keeps rows from being marked.
+    /// The statistics still count the deleted rows, so the planner would choose a bitmap scan or read the whole table.
+    /// The statements it is for lock nothing but this tenant's rows.
+    /// </summary>
+    private static async Task AllowDeadRowsAsync(NocturneDbContext db, CancellationToken ct)
     {
-        var tables = new List<string>(UnmappedTables);
+        db.Database.SetCommandTimeout(DeadRowsTimeout);
+        await db.Database.ExecuteSqlRawAsync(
+            $"""
+            SET LOCAL statement_timeout = {(long)DeadRowsTimeout.TotalMilliseconds};
+            SET LOCAL enable_seqscan = off;
+            SET LOCAL enable_bitmapscan = off;
+            SET LOCAL enable_indexonlyscan = off;
+            SET LOCAL enable_sort = off
+            """, ct);
+    }
+
+    /// <summary>
+    /// <see cref="AllowDeadRowsAsync"/> for the delete of the tenant's own row. A cascade keeps its plan on the pooled
+    /// connection, so it is planned anew here; a batch is not, since that would plan each row's foreign keys again.
+    /// </summary>
+    public static async Task PrepareCascadeAsync(NocturneDbContext db, CancellationToken ct)
+    {
+        if (!db.Database.IsNpgsql())
+            return;
+
+        await AllowDeadRowsAsync(db, ct);
+        await db.Database.ExecuteSqlRawAsync("SET LOCAL plan_cache_mode = force_custom_plan", ct);
+    }
+
+    internal static IReadOnlyList<Walk> ChildrenFirst(IModel model)
+    {
+        var walks = new List<Walk>(UnmappedTables);
         var visited = new HashSet<IEntityType>();
         foreach (var type in model.GetEntityTypes())
             Visit(type);
-        return tables.Distinct(StringComparer.Ordinal).ToList();
+        return walks.DistinctBy(w => w.Table, StringComparer.Ordinal).ToList();
 
         void Visit(IEntityType type)
         {
@@ -76,58 +129,91 @@ public static class TenantDrain
             foreach (var reference in type.GetReferencingForeignKeys())
                 Visit(reference.DeclaringEntityType);
             if (type.GetTableName() is { } table)
-                tables.Add(SqlIdentifier.Require(table, nameof(model)));
+                walks.Add(WalkOf(type, SqlIdentifier.Require(table, nameof(model))));
         }
     }
 
-    private static async Task<int> EmptyAsync(NocturneDbContext db, Guid tenantId, string table, CancellationToken ct)
+    private static Walk WalkOf(IEntityType type, string table)
     {
-        var total = 0;
+        var column = type.GetIndexes().Where(i => i.GetFilter() is null).Select(i => i.Properties)
+            .Concat(type.GetKeys().Select(k => k.Properties))
+            .Where(p => p.Count > 1 && p[0].Name == nameof(ITenantScoped.TenantId) && !p[1].IsNullable)
+            .Select(p => p[1])
+            // A batch starts again at the first row with the value the last one ended on, so a column where few rows
+            // share one comes first. One import or backfill stamps all its rows with the same system time.
+            .OrderBy(p => p.ClrType == typeof(DateTime)
+                ? p.Name.StartsWith("Sys", StringComparison.Ordinal) ? 2 : 0
+                : p.ClrType == typeof(Guid) ? 1 : 3)
+            .ThenBy(p => p.Name, StringComparer.Ordinal)
+            .FirstOrDefault();
+        return column is null
+            ? new Walk(table, null, null)
+            : new Walk(table, SqlIdentifier.Require(column.GetColumnName(), nameof(type)), column.GetColumnType());
+    }
+
+    private static async Task EmptyAsync(NocturneDbContext db, Guid tenantId, Walk walk, CancellationToken ct)
+    {
         var size = FirstBatch;
+        string? last = null;
         while (true)
         {
             var started = Stopwatch.GetTimestamp();
-            var (deleted, rowsLeft) = await DeleteBatchAsync(db, tenantId, table, size, ct);
+            var batch = await DeleteBatchAsync(db, tenantId, walk, last, size, ct);
             var took = Stopwatch.GetElapsedTime(started);
+            if (batch.Deleted < size)
+                return;
 
-            total += deleted;
-            if (!rowsLeft)
-                return total;
-
-            if (deleted == 0)
-                await Task.Delay(HeldRowsWait, ct);
-            else if (took > BatchTarget)
+            last = batch.Last;
+            if (took > BatchTarget)
                 size = Math.Max(size / 2, SmallestBatch);
             else if (took < BatchTarget / 2)
                 size = Math.Min(size * 2, LargestBatch);
         }
     }
 
-    private static Task<(int Deleted, bool RowsLeft)> DeleteBatchAsync(
-        NocturneDbContext db, Guid tenantId, string table, int size, CancellationToken ct)
+    private static Task<Batch> DeleteBatchAsync(
+        NocturneDbContext db, Guid tenantId, Walk walk, string? last, int size, CancellationToken ct)
     {
-        var delete = $$"""
-            DELETE FROM {{table}}
-            WHERE tenant_id = {0}
-              AND ctid = ANY(ARRAY(
-                SELECT ctid FROM {{table}} WHERE tenant_id = {0} LIMIT {1} FOR UPDATE SKIP LOCKED))
+        var from = last is null ? "" : $"AND {walk.Column} >= CAST({{2}} AS {walk.ColumnType})";
+        var order = walk.Column is null ? "" : $"ORDER BY {walk.Column}";
+        var lastDeleted = walk.Column is null
+            ? "NULL::text"
+            : $"(SELECT {walk.Column}::text FROM doomed ORDER BY {walk.Column} DESC LIMIT 1)";
+        var sql = $$"""
+            WITH doomed AS MATERIALIZED (
+                SELECT ctid AS row_at{{(walk.Column is null ? "" : $", {walk.Column}")}} FROM {{walk.Table}}
+                WHERE tenant_id = {0} {{from}}
+                {{order}} LIMIT {1} FOR UPDATE SKIP LOCKED),
+            deleted AS (
+                DELETE FROM {{walk.Table}}
+                WHERE tenant_id = {0} AND ctid = ANY(ARRAY(SELECT row_at FROM doomed))
+                RETURNING 1)
+            SELECT (SELECT count(*)::int FROM deleted) AS "Deleted", {{lastDeleted}} AS "Last"
             """;
-        var anyLeft = $$"""SELECT EXISTS (SELECT 1 FROM {{table}} WHERE tenant_id = {0}) AS "Value" """;
+        object[] parameters = last is null ? [tenantId, size] : [tenantId, size, last];
 
-        return db.ExecuteInTransactionAsync(
-            token => db.WriteWithHistoryClampLiftedAsync(
-                async lifted =>
-                {
-                    // For a tenant that holds much of a table the planner expects a scan to meet its rows soon, but
-                    // they lie together, so each batch could read every other tenant's rows first.
-                    await db.Database.ExecuteSqlRawAsync("SET LOCAL enable_seqscan = off", lifted);
-                    var deleted = await db.Database.ExecuteSqlRawAsync(delete, [tenantId, size], lifted);
-                    // A full batch says there may be more without a second look.
-                    var rowsLeft = deleted == size
-                        || await db.Database.SqlQueryRaw<bool>(anyLeft, tenantId).SingleAsync(lifted);
-                    return (deleted, rowsLeft);
-                },
-                token),
-            ct: ct);
+        return OverDeadRowsAsync(
+            db, async token => (await db.Database.SqlQueryRaw<Batch>(sql, parameters).ToListAsync(token)).Single(), ct);
     }
+
+    /// <summary>
+    /// Asked in the cascade's own terms, so that this scan, and not the one that holds the site's locks, is the one
+    /// that marks the deleted rows dead.
+    /// </summary>
+    private static Task<bool> AnyLeftAsync(NocturneDbContext db, Guid tenantId, string table, CancellationToken ct)
+    {
+        var sql = $$"""SELECT EXISTS (SELECT 1 FROM {{table}} WHERE tenant_id = {0}) AS "Value" """;
+        return OverDeadRowsAsync(
+            db, async token => (await db.Database.SqlQueryRaw<bool>(sql, tenantId).ToListAsync(token)).Single(), ct);
+    }
+
+    private static Task<T> OverDeadRowsAsync<T>(
+        NocturneDbContext db, Func<CancellationToken, Task<T>> statement, CancellationToken ct) =>
+        db.ExecuteInTransactionAsync(
+            async token =>
+            {
+                await AllowDeadRowsAsync(db, token);
+                return await db.WriteWithHistoryClampLiftedAsync(statement, token);
+            },
+            ct: ct);
 }
