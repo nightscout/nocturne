@@ -181,7 +181,8 @@ public class TreatmentsSaveFailedUpdateTests
     {
         _projection
             .SetupSequence(p => p.GetProjectedStateSpanTreatmentAsync(StoredId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new Treatment { Id = "span-1" });
+            .ReturnsAsync(new Treatment { Id = "span-1" })
+            .ReturnsAsync((Treatment?)null);
         _projection
             .Setup(p => p.GetProjectedStateSpanTreatmentAsync("span-1", It.IsAny<CancellationToken>()))
             .ReturnsAsync((Treatment?)null);

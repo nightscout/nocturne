@@ -63,11 +63,11 @@ public interface IOAuthGrantRepository
     Task<IReadOnlyList<OAuthGrantRecord>> GetActiveForSubjectAsync(Guid subjectId, CancellationToken ct);
 
     /// <summary>
-    /// The unrevoked grants of <paramref name="subjectId"/> and, in any state and of any subject, the
+    /// The unrevoked grants of <paramref name="subjectIds"/> and, in any state and of any subject, the
     /// grants <paramref name="writerIds"/> name, newest first.
     /// </summary>
     Task<IReadOnlyList<OAuthGrantRecord>> ListForConnectionsAsync(
-        Guid? subjectId, IReadOnlyCollection<Guid> writerIds, CancellationToken ct);
+        IReadOnlyCollection<Guid> subjectIds, IReadOnlyCollection<Guid> writerIds, CancellationToken ct);
 
     /// <summary>
     /// The app grants, in any state and of any subject, of the clients <paramref name="clientEntityIds"/>

@@ -147,7 +147,7 @@ public static class WrappedStoryBuilder
             (s, p) => s with { NoonMidnight = p });
         Add(WrappedSlideKind.FiveInARow, g.FiveInARow is { } fr
             ? new WrappedFiveInARowPayload(fr.Count, [.. fr.Runs.Select(Run)], Run(fr.Example)) : null, (s, p) => s with { FiveInARow = p });
-        Add(WrappedSlideKind.Milestone, g.Milestone is { } ms ? new WrappedMilestonePayload(ms.Nth, ms.At, ms.Mgdl) : null, (s, p) => s with { Milestone = p });
+        Add(WrappedSlideKind.Milestone, g.Milestone is { } ms ? new WrappedMilestonePayload(ms.Nth, ms.At, ms.Mgdl, ms.OutsideSensorRange) : null, (s, p) => s with { Milestone = p });
         Add(WrappedSlideKind.FlattestHour, g.FlattestHour is { } fh
             ? new WrappedFlattestHourPayload(fh.Date, fh.Day, fh.StartMinute, fh.MovedMgdl, fh.Trace) : null, (s, p) => s with { FlattestHour = p });
         Add(WrappedSlideKind.CarbNumber, t?.CarbNumber is { } cn ? new WrappedCarbNumberPayload(cn.Grams, cn.Times, cn.Amounts, cn.Total) : null, (s, p) => s with { CarbNumber = p });
@@ -194,7 +194,7 @@ public static class WrappedStoryBuilder
     private static WrappedSlide With(WrappedSlide slide, WrappedCoverPayload? cover = null, WrappedCodaPayload? coda = null) =>
         slide with { Cover = cover ?? slide.Cover, Coda = coda ?? slide.Coda };
 
-    private static WrappedGlucosePoint Point(GlucosePoint p) => new(p.Mgdl, p.Minute);
+    private static WrappedGlucosePoint Point(GlucosePoint p) => new(p.Mgdl, p.Minute, p.OutsideSensorRange);
 
     private static WrappedClockReading Clock(ClockMatchReading r) => new(r.Day, r.Minute, r.Value);
 

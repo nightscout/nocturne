@@ -94,9 +94,9 @@ public class TherapySettingGapReaderTests : IDisposable
 
         (await ReadAsync()).Should().BeEquivalentTo(
             [
-                new TherapySettingGap(MissingTherapySetting.InsulinActionTime, [.. InsulinOnBoardEverywhere, .. CarbsOnBoardEverywhere]),
-                new TherapySettingGap(MissingTherapySetting.CarbRatio, CarbsOnBoardEverywhere),
-                new TherapySettingGap(MissingTherapySetting.AbsorptionRate, CarbsOnBoardEverywhere),
+                new TherapySettingGap(MissingTherapySetting.InsulinActionTime, [.. InsulinOnBoardEverywhere, .. CarbsOnBoardEverywhere, TherapyCalculation.CompressionLowDetection]),
+                new TherapySettingGap(MissingTherapySetting.CarbRatio, [.. CarbsOnBoardEverywhere, TherapyCalculation.CompressionLowDetection]),
+                new TherapySettingGap(MissingTherapySetting.AbsorptionRate, [.. CarbsOnBoardEverywhere, TherapyCalculation.CompressionLowDetection]),
                 new TherapySettingGap(MissingTherapySetting.Sensitivity, [TherapyCalculation.Forecast, TherapyCalculation.CompressionLowDetection]),
                 new TherapySettingGap(MissingTherapySetting.Targets, [TherapyCalculation.Forecast]),
             ],
@@ -170,6 +170,32 @@ public class TherapySettingGapReaderTests : IDisposable
     }
 
     [Fact]
+    public async Task APersonWhoTakesNoInsulin_IsNotAskedForACarbRatio()
+    {
+        Set();
+        _settings.Setup(s => s.TakesNoInsulinAsync(It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        AddCarbs();
+        await _db.SaveChangesAsync();
+
+        (await ReadAsync()).Select(g => g.Setting).Should().Equal(MissingTherapySetting.AbsorptionRate);
+    }
+
+    [Fact]
+    public async Task ALoopThatUploadsOnlyItsInsulinOnBoard_LeavesCompressionLowDetectionOffForCarbSettings()
+    {
+        Set();
+        AddTempBasal();
+        AddApsSnapshot(iob: 1.2, cob: null);
+        await _db.SaveChangesAsync();
+        (await ReadAsync()).Single().TurnsOff.Should().NotContain(TherapyCalculation.CompressionLowDetection);
+
+        AddCarbs();
+        await _db.SaveChangesAsync();
+        (await ReadAsync()).Should().AllSatisfy(gap =>
+            gap.TurnsOff.Should().Contain(TherapyCalculation.CompressionLowDetection));
+    }
+
+    [Fact]
     public async Task OnlyInsulinOnRecord_AsksOnlyForTheInsulinActionTime()
     {
         Set();
@@ -178,7 +204,7 @@ public class TherapySettingGapReaderTests : IDisposable
 
         var gap = (await ReadAsync()).Should().ContainSingle().Subject;
         gap.Setting.Should().Be(MissingTherapySetting.InsulinActionTime);
-        gap.TurnsOff.Should().Equal(InsulinOnBoardEverywhere);
+        gap.TurnsOff.Should().Equal([.. InsulinOnBoardEverywhere, TherapyCalculation.CompressionLowDetection]);
 
         Set(dia: 4);
         (await ReadAsync()).Should().BeEmpty();
@@ -194,7 +220,7 @@ public class TherapySettingGapReaderTests : IDisposable
 
         var gap = (await ReadAsync()).Should().ContainSingle().Subject;
         gap.Setting.Should().Be(MissingTherapySetting.InsulinActionTime);
-        gap.TurnsOff.Should().Equal([.. InsulinOnBoardEverywhere, .. CarbsOnBoardEverywhere]);
+        gap.TurnsOff.Should().Equal([.. InsulinOnBoardEverywhere, .. CarbsOnBoardEverywhere, TherapyCalculation.CompressionLowDetection]);
     }
 
     [Theory]
@@ -250,7 +276,8 @@ public class TherapySettingGapReaderTests : IDisposable
 
         (await ReadAsync()).Single().TurnsOff.Should().Equal(
             TherapyCalculation.InsulinOnBoardChart, TherapyCalculation.InsulinOnBoardRetrospective,
-            TherapyCalculation.CarbsOnBoardChart, TherapyCalculation.CarbsOnBoardRetrospective, TherapyCalculation.CarbsOnBoardWidget);
+            TherapyCalculation.CarbsOnBoardChart, TherapyCalculation.CarbsOnBoardRetrospective, TherapyCalculation.CarbsOnBoardWidget,
+            TherapyCalculation.CompressionLowDetection);
     }
 
     [Fact]
@@ -265,9 +292,9 @@ public class TherapySettingGapReaderTests : IDisposable
 
         (await ReadAsync()).Should().BeEquivalentTo(
             [
-                new TherapySettingGap(MissingTherapySetting.InsulinActionTime, [.. InsulinOnBoardEverywhere, .. CarbsOnBoardEverywhere]),
-                new TherapySettingGap(MissingTherapySetting.CarbRatio, CarbsOnBoardEverywhere),
-                new TherapySettingGap(MissingTherapySetting.AbsorptionRate, CarbsOnBoardEverywhere),
+                new TherapySettingGap(MissingTherapySetting.InsulinActionTime, [.. InsulinOnBoardEverywhere, .. CarbsOnBoardEverywhere, TherapyCalculation.CompressionLowDetection]),
+                new TherapySettingGap(MissingTherapySetting.CarbRatio, [.. CarbsOnBoardEverywhere, TherapyCalculation.CompressionLowDetection]),
+                new TherapySettingGap(MissingTherapySetting.AbsorptionRate, [.. CarbsOnBoardEverywhere, TherapyCalculation.CompressionLowDetection]),
             ],
             o => o.WithStrictOrdering());
     }

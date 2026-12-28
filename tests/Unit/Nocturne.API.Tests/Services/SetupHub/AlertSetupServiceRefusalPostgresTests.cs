@@ -266,11 +266,57 @@ public class AlertSetupServiceRefusalPostgresTests(AlertSetupServiceRefusalPostg
     public async Task ATestThatReachedNothing_CannotBeConfirmed()
     {
         var (service, tenant) = await CreateAsync();
-        await service.SaveAsync(Caller, null, Request(Telegram), CancellationToken.None);
+        await using var members = Context(tenant);
+        var caller = await TestDatabaseSeeder.SeedMemberAsync(members, tenant, name: "Owner");
+        await service.SaveAsync(caller, null, Request(null), CancellationToken.None);
+        var test = await SeedTestAsync(tenant, deliveredTo: null);
+
+        await Refused<ConflictRefusedException>(
+            () => service.ConfirmReceivedAsync(caller, test, null, true, CancellationToken.None),
+            "This test did not reach a place where alerts now go. Send another.");
+    }
+
+    /// <summary>Each starter rule holds its own copy of a channel, and the refusal names it once.</summary>
+    [Fact]
+    public async Task ATestThatReachedNothing_NamesEachChannelThatDoesNotSend()
+    {
+        var gate = TestRelayGate.Carrying(ChannelType.SlackChannel);
+        gate.Health = TestRelayGate.PlanEnded;
+        var (service, tenant) = await CreateAsync(relay: gate);
+        const string address = "https://receiver.example.invalid/hook";
+        List<CreateAlertRuleChannelRequest> channels =
+        [
+            .. Telegram,
+            new() { ChannelType = ChannelType.Webhook, Destination = address, DestinationLabel = "Family" },
+            new() { ChannelType = ChannelType.SlackChannel, Destination = "C0123456789" },
+        ];
+        await service.SaveAsync(Caller, DateTime.UtcNow.AddDays(1), Request(channels), CancellationToken.None);
+        await using (var db = Context(tenant))
+            await db.AlertRuleChannels.Where(c => c.ChannelType == ChannelType.Webhook)
+                .ExecuteUpdateAsync(s => s.SetProperty(c => c.StopsAt, DateTime.UtcNow.AddDays(-1)));
         var test = await SeedTestAsync(tenant, deliveredTo: null);
 
         await Refused<ConflictRefusedException>(
             () => service.ConfirmReceivedAsync(Caller, test, null, true, CancellationToken.None),
+            "This test did not reach a place where alerts now go. Telegram has no recipient: replace it or remove it. "
+            + "Webhook (Family) has stopped: keep it or remove it. "
+            + "Nocturne Relay does not send to Slack now: wait until it does, or remove the channel. Then send another.");
+    }
+
+    [Fact]
+    public async Task ATestThatReachedNothing_DoesNotNameAMemberChannelThatNoTestGoesTo()
+    {
+        var (service, tenant) = await CreateAsync();
+        await using var db = Context(tenant);
+        var caller = await TestDatabaseSeeder.SeedMemberAsync(db, tenant, name: "Owner");
+        var partner = await TestDatabaseSeeder.SeedMemberAsync(db, tenant, name: "Partner");
+        await service.SaveAsync(caller, null, Request(null), CancellationToken.None);
+        await service.SetUrgentLowRecipientAsync(caller, partner, true, CancellationToken.None);
+        await db.TenantMembers.Where(m => m.SubjectId == partner).ExecuteDeleteAsync();
+        var test = await SeedTestAsync(tenant, deliveredTo: null);
+
+        await Refused<ConflictRefusedException>(
+            () => service.ConfirmReceivedAsync(caller, test, null, true, CancellationToken.None),
             "This test did not reach a place where alerts now go. Send another.");
     }
 
@@ -316,7 +362,7 @@ public class AlertSetupServiceRefusalPostgresTests(AlertSetupServiceRefusalPostg
                 Id = Guid.CreateVersion7(),
                 TenantId = tenant,
                 AlertInstanceId = instance.Id,
-                AlertRuleChannelId = low.Channels.Single().Id,
+                AlertRuleChannelId = low.Channels.First().Id,
                 ChannelType = sent.Type,
                 Destination = sent.Destination,
                 Status = "delivered",

@@ -1748,8 +1748,8 @@ public class HistoryClampedResendIntegrationTests : ApiIntegrationTestBase
     }
 
     /// <summary>
-    /// A suspension left open past the statuses that said delivering. The first of them, before the window, end it,
-    /// not those the clamp shows.
+    /// A suspension left open past the statuses that said delivering. Those before the window end it, not
+    /// those the clamp shows, at the first of them, which came soon enough to say when the pump resumed.
     /// </summary>
     [Fact]
     public async Task An_open_suspension_from_before_the_window_ends_at_the_first_statuses_that_contradict_it()
@@ -1775,7 +1775,7 @@ public class HistoryClampedResendIntegrationTests : ApiIntegrationTestBase
         await PostAsync(clamped, "/api/v1/devicestatus", newest);
 
         (await ColumnAsync<DateTime?>(SuspensionEnds, Id(suspended))).Should().ContainSingle()
-            .Which.Should().BeCloseTo(at.AddMinutes(10), TimeSpan.FromSeconds(1));
+            .Which.Should().BeCloseTo(at.AddMinutes(5), TimeSpan.FromSeconds(1));
         // Another test's suspension runs from ten minutes ago, and these would end it.
         foreach (var status in new[] { shown, newest })
             await ExecuteAsync("UPDATE pump_snapshots SET deleted_at = now() WHERE legacy_id = @key", Id(status));

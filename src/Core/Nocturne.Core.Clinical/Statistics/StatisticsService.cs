@@ -808,46 +808,9 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
         var stats = CalculateBasicStats(ExtractGlucoseValues(readings));
         stats.MinOutsideSensorRange = readings.SideAt(stats.Min);
         stats.MaxOutsideSensorRange = readings.SideAt(stats.Max);
-        stats.Percentiles.OutsideSensorRange = SidesOf(readings);
+        stats.Percentiles.OutsideSensorRange = GlucoseStatistics.PercentileSides(
+            readings.Where(IsPlausibleReading).Select(r => (r.Mgdl, r.OutsideSensorRange)));
         return stats;
-    }
-
-    /// <summary>
-    /// The side of each percentile of <paramref name="readings"/>: that of the readings
-    /// <see cref="GlucoseStatistics.Percentile"/> takes it from, when both have the same one.
-    /// </summary>
-    private static GlucosePercentileSides? SidesOf(IReadOnlyCollection<SensorGlucose> readings)
-    {
-        if (!readings.Any(r => r.OutsideSensorRange is not null))
-            return null;
-
-        // Equal values keep the stand-ins outermost, since glucose was then past the value.
-        var sides = readings.Where(IsPlausibleReading)
-            .OrderBy(r => r.Mgdl)
-            .ThenBy(r => r.OutsideSensorRange switch { SensorRangeSide.Below => -1, SensorRangeSide.Above => 1, _ => 0 })
-            .Select(r => r.OutsideSensorRange)
-            .ToList();
-        if (sides.Count == 0)
-            return null;
-
-        SensorRangeSide? At(double percentile)
-        {
-            var index = percentile / 100 * (sides.Count - 1);
-            var lower = sides[(int)Math.Floor(index)];
-            return lower == sides[(int)Math.Ceiling(index)] ? lower : null;
-        }
-
-        var found = new GlucosePercentileSides
-        {
-            P5 = At(5),
-            P10 = At(10),
-            P25 = At(25),
-            P50 = At(50),
-            P75 = At(75),
-            P90 = At(90),
-            P95 = At(95),
-        };
-        return found == new GlucosePercentileSides() ? null : found;
     }
 
     /// <summary>
@@ -2477,7 +2440,8 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
     /// read starts is among them. Each one still open or expired is <see cref="PumpSuspensions.ResumedBy"/> the
     /// deliveries in its <see cref="PumpSuspensions.ResumeWindows"/> window, read over that window
     /// whatever window the caller asked for. A suspension whose window ends at or before the temp basal
-    /// read start stays at its cap or end, which is before anything the caller reads, and reads no deliveries.
+    /// read start stays at its cap or end, which is before anything the caller reads, and reads no deliveries. The pump
+    /// statuses are read only around the deliveries found.
     /// </summary>
     /// <remarks>
     /// The temp basal read takes the whole window: the repository cannot filter by rate, and any number
@@ -2489,6 +2453,7 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
         IStateSpanRepository stateSpans,
         ITempBasalRepository tempBasals,
         IBolusRepository boluses,
+        IPumpSnapshotRepository pumpSnapshots,
         DateTime windowStart,
         DateTime to,
         CancellationToken ct)
@@ -2502,11 +2467,21 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
             var (from, until) = ((w.After + 1).ToUtcDateTime(), w.Before.ToUtcDateTime());
             var temps = tempBasals.GetAsync(
                 from: from, to: until, device: null, source: null, limit: int.MaxValue, offset: 0, descending: false, ct: ct);
-            var first = boluses.GetAsync(
-                from: from, to: until, device: null, source: null, limit: 1, offset: 0, descending: false, ct: ct);
-            return (Temps: await temps, Boluses: await first);
+            var given = boluses.GetAsync(
+                from: from, to: until, device: null, source: null, limit: int.MaxValue, offset: 0, descending: false, ct: ct);
+            var (read, bolused) = ((await temps).ToList(), (await given).ToList());
+            var deliveries = PumpSuspensions.DeliveriesIn(read, bolused).ToList();
+            var statuses = deliveries.Count == 0
+                ? []
+                : await pumpSnapshots.GetAsync(
+                    from: deliveries[0].ToUtcDateTime() - PumpSuspensions.Confirmed,
+                    to: deliveries[^1].ToUtcDateTime() + PumpSuspensions.Confirmed,
+                    device: null, source: null, limit: int.MaxValue, offset: 0, descending: false, ct: ct);
+            return (Temps: read, Boluses: bolused, Statuses: statuses);
         }));
-        return suspensions.ResumedBy(reads.SelectMany(r => r.Temps), reads.SelectMany(r => r.Boluses));
+        return suspensions.ResumedBy(
+            reads.SelectMany(r => r.Temps), reads.SelectMany(r => r.Boluses),
+            reads.SelectMany(r => r.Statuses).DistinctBy(s => s.Id));
     }
 
     /// <summary>
@@ -2672,6 +2647,10 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
     /// suspended temp as well as the suspension counts it once.
     /// </para>
     /// <para>
+    /// An extended bolus the pump gives beside its basal (<see cref="TempBasal.ExtendedBolusRate"/>) is no record of a
+    /// stream: it is laid over the pieces of the others (<see cref="ExtendedBolusOverlay"/>).
+    /// </para>
+    /// <para>
     /// The pieces are records again, so clipping them again changes nothing.
     /// </para>
     /// </remarks>
@@ -2684,7 +2663,14 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
     public static List<TempBasal> ClipOverlappingTempBasals(
         IEnumerable<TempBasal> tempBasals, PumpSuspensions suspensions, long untilMills)
     {
-        var streams = tempBasals
+        var records = tempBasals as IReadOnlyCollection<TempBasal> ?? [.. tempBasals];
+        var beside = records.Where(tb => tb.ExtendedBolusRate is not null).ToList();
+        if (beside.Count > 0)
+            return ExtendedBolusOverlay.Over(
+                ClipOverlappingTempBasals(records.Where(tb => tb.ExtendedBolusRate is null).ToList(), suspensions, untilMills),
+                beside, untilMills);
+
+        var streams = records
             .GroupBy(TempBasalStreamKey)
             .Select(g => (g.Key, Temps: g.OrderBy(tb => tb.StartMills).ThenBy(tb => tb.EndMills != tb.StartMills).ThenBy(tb => tb.DeliveredRate() is not null).ToList()))
             .OrderByDescending(s => s.Temps.Any(IsLoopTemp))
@@ -2964,7 +2950,8 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
 
         var temps = new DistinctTempBasals(tempBasals).Of(counted);
         var extendedBolusCount = temps.Count(pieces =>
-            pieces.Any(tb => tb.Origin == TempBasalOrigin.ExtendedBolus && !tb.ContinuesABolus && DeliveredPieceSplit.Of(tb).Known));
+            pieces.Any(tb => tb.Origin == TempBasalOrigin.ExtendedBolus && !tb.ContinuesABolus
+                && DeliveredPieceSplit.Of(tb) is { Known: true } or { Bolus: > 0 }));
 
         var stats = CalculateBolusDeliveryStatistics(
             boluses, algorithmBoluses, carbIntakes, startDate, endDate, extendedBolusInsulin,
@@ -3948,11 +3935,11 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
         var totalBuckets = (minutesBefore + minutesAfter) / bucketSizeMinutes;
 
         // Initialize bucket data structure
-        var buckets = new Dictionary<int, List<double>>();
+        var buckets = new Dictionary<int, List<SensorGlucose>>();
         for (int i = 0; i < totalBuckets; i++)
         {
             var minutesFromChange = (i * bucketSizeMinutes) - minutesBefore;
-            buckets[minutesFromChange] = new List<double>();
+            buckets[minutesFromChange] = new List<SensorGlucose>();
         }
 
         var beforeWindows = new List<List<SensorGlucose>>();
@@ -3999,7 +3986,7 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
 
                 if (buckets.ContainsKey(bucketMinutes))
                 {
-                    buckets[bucketMinutes].Add(entry.Glucose);
+                    buckets[bucketMinutes].Add(entry.Entry);
                 }
             }
 
@@ -4011,11 +3998,16 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
         var dataPoints = new List<SiteChangeImpactDataPoint>();
         var beforeValues = new List<double>();
         var afterValues = new List<double>();
+        SensorRangeShare? ShareOfReadings(Func<int, bool> window)
+        {
+            var sides = buckets.Where(b => window(b.Key)).SelectMany(b => b.Value).Select(r => r.OutsideSensorRange).ToList();
+            return SensorRangeShare.Of(sides.Count(s => s is SensorRangeSide.Below), sides.Count(s => s is SensorRangeSide.Above), sides.Count);
+        }
 
         foreach (var kvp in buckets.OrderBy(b => b.Key))
         {
             var minutesFromChange = kvp.Key;
-            var values = kvp.Value;
+            var values = kvp.Value.Select(r => r.Mgdl).ToList();
 
             if (values.Count == 0)
                 continue;
@@ -4036,6 +4028,7 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
                     Percentile25 = ScaledRounding.Round(CalculatePercentile(sorted, 25), 1),
                     Percentile75 = ScaledRounding.Round(CalculatePercentile(sorted, 75), 1),
                     Percentile90 = ScaledRounding.Round(CalculatePercentile(sorted, 90), 1),
+                    OutsideSensorRange = GlucoseStatistics.PercentileSides(kvp.Value.Select(r => (r.Mgdl, r.OutsideSensorRange))),
                 }
             );
 
@@ -4073,6 +4066,8 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
             {
                 AvgGlucoseBeforeChange = ScaledRounding.Round(avgBefore, 1),
                 AvgGlucoseAfterChange = ScaledRounding.Round(avgAfter, 1),
+                BeforeOutsideSensorRange = ShareOfReadings(minute => minute < 0),
+                AfterOutsideSensorRange = ShareOfReadings(minute => minute >= 0),
                 TimeInRangeBeforeChange = ScaledRounding.Round(tirBefore, 1),
                 TimeInRangeAfterChange = ScaledRounding.Round(tirAfter, 1),
                 CvBeforeChange = ScaledRounding.Round(cvBefore, 1),

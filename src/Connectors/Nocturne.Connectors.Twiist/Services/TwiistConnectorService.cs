@@ -173,11 +173,20 @@ public class TwiistConnectorService
         TwiistStatus status, bool namesEveryDose, DateTime? accountSince, SyncResult result, HashSet<SyncDataType> activeTypes,
         TwiistConnectorConfiguration config, CancellationToken cancellationToken)
     {
-        var boluses = _insulinMapper.MapBoluses(status.InsulinHistory).ToList();
+        if (Unread.Take(
+                UnreadRecordKind.Insulin,
+                _insulinMapper.BolusRecords(status.InsulinHistory, Clock.GetUtcNow().UtcDateTime)) is > 0 and var unread)
+            _logger.LogWarning("[{Source}] Left out {Count} boluses with no amount or time", ConnectorSource, unread);
+
+        var ids = _insulinMapper.StoredIds(status.InsulinHistory);
+        var stored = ids.Count > 0 && Publisher is { IsAvailable: true } publisher
+            ? await publisher.Treatments.GetStoredBolusesAsync(ConnectorSource, ids, cancellationToken)
+            : null;
+        var boluses = _insulinMapper.MapBoluses(status.InsulinHistory, stored).ToList();
         var landed = await PublishRecordTypeAsync(result, activeTypes, boluses, config, cancellationToken);
         await DeleteBolusesOfNothingAsync(_insulinMapper.BolusesOfNothing(status.InsulinHistory), cancellationToken);
         if (namesEveryDose && (landed || boluses.Count == 0))
-            await DeleteRemovedBolusesAsync(_insulinMapper.AnswerOf(status.InsulinHistory), accountSince, cancellationToken);
+            await DeleteRemovedBolusesAsync(_insulinMapper.AnswerOf(status.InsulinHistory, boluses), accountSince, cancellationToken);
     }
 
     private async Task SyncCarbIntakeAsync(

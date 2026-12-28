@@ -20,9 +20,11 @@ public sealed record TandemRecords(
         SensorGlucose?.FindAll(record => record.Timestamp >= from),
         Boluses?.Since(from),
         Basals is { } basals
-            ? new TandemBasalSpans(
-                basals.Spans.FindAll(span => span.StartTimestamp >= from),
-                basals.UnclosedFrom >= from ? basals.UnclosedFrom : null, basals.Runs, basals.EndUnknown)
+            ? basals with
+            {
+                Spans = basals.Spans.FindAll(span => span.StartTimestamp >= from),
+                UnclosedFrom = basals.UnclosedFrom >= from ? basals.UnclosedFrom : null,
+            }
             : null,
         DeviceEvents.FindAll(record => record.Timestamp >= from),
         SystemEvents.FindAll(record => record.Mills >= from.ToMills()),

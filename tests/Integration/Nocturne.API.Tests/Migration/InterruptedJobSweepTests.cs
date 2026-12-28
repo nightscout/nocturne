@@ -79,6 +79,16 @@ public class InterruptedJobSweepTests(InterruptedJobSweepPostgresFixture fixture
     }
 
     [Fact]
+    public async Task ALiveReimport_IsLeftToTheJobLedger()
+    {
+        var id = await InsertResetAsync("Running", "NULL", "30 days", recorrection: "'{}'");
+
+        await Sweep();
+
+        (await ResetStateAsync(id)).Should().Be("Running", "its job resumes it");
+    }
+
+    [Fact]
     public async Task ASweepWithAnAgeLimit_LeavesAYoungerReset()
     {
         var young = await InsertResetAsync("Running", "NULL", "5 hours");
@@ -90,13 +100,13 @@ public class InterruptedJobSweepTests(InterruptedJobSweepPostgresFixture fixture
         (await ResetStateAsync(old)).Should().Be("Interrupted");
     }
 
-    private async Task<Guid> InsertResetAsync(string state, string request, string age)
+    private async Task<Guid> InsertResetAsync(string state, string request, string age, string recorrection = "NULL")
     {
         var id = Guid.CreateVersion7();
         await using var conn = await OpenSuperuserAsync();
         await conn.ExecuteAsync($"""
-            INSERT INTO connector_reset_jobs (id, tenant_id, tenant_slug, state, created_at, total_connectors, completed_connectors, request_json)
-            VALUES ('{id}', '{TenantId}', 'sweep', '{state}', now() - interval '{age}', 0, 0, {request});
+            INSERT INTO connector_reset_jobs (id, tenant_id, tenant_slug, state, created_at, total_connectors, completed_connectors, request_json, recorrection_json)
+            VALUES ('{id}', '{TenantId}', 'sweep', '{state}', now() - interval '{age}', 0, 0, {request}, {recorrection});
             """);
         return id;
     }

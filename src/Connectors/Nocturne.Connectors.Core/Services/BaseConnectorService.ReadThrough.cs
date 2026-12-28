@@ -70,4 +70,32 @@ public abstract partial class BaseConnectorService<TConfig>
             () => SetVendorStateAsync(ReadThroughKey(account), next, cancellationToken),
             cancellationToken);
     }
+
+    private static string HeldStartsKey(string account) => $"held-starts:{account}";
+
+    /// <summary>
+    ///     Where each family of the pump or person <paramref name="account"/> names has to start again, because a run stored
+    ///     some of its types from there on and others not. The newest record of one type would lead past those of the others.
+    /// </summary>
+    /// <remarks>
+    ///     Neither the read nor the write before records are stored is best effort: a run that goes on without the held
+    ///     start stores records past it and loses it.
+    /// </remarks>
+    protected async Task<IReadOnlyDictionary<ResumeFamily, DateTime>> HeldStartsAsync(
+        string account, CancellationToken cancellationToken) =>
+        await VendorStateAsync<Dictionary<ResumeFamily, DateTime>>(HeldStartsKey(account), cancellationToken) ?? [];
+
+    /// <summary>Lets each of <paramref name="families"/> resume no later than its start in <paramref name="held"/>.</summary>
+    protected static void ResumeFromHeldStarts(
+        SyncRequest request, IEnumerable<ResumeFamily> families, IReadOnlyDictionary<ResumeFamily, DateTime> held)
+    {
+        foreach (var family in families)
+            if (held.TryGetValue(family, out var start) && !(request.Resume.Point(family) <= start))
+                request.Resume = request.Resume.WithPoint(family, start);
+    }
+
+    /// <summary>Stores <paramref name="starts"/> as what <see cref="HeldStartsAsync"/> gives.</summary>
+    protected Task HoldStartsAsync(
+        string account, IReadOnlyDictionary<ResumeFamily, DateTime> starts, CancellationToken cancellationToken) =>
+        SetVendorStateAsync(HeldStartsKey(account), starts.Count > 0 ? starts : null, cancellationToken);
 }

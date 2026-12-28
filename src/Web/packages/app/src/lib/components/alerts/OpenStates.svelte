@@ -13,7 +13,8 @@
   import { Input } from "#lib/components/ui/input/index.js";
   import { Label } from "#lib/components/ui/label/index.js";
   import { permissionGatedMutationError } from "#lib/forms/index.js";
-  import { formatDateForInput, formatMediumDateTime } from "#lib/utils/formatting.js";
+  import { clockInputValue } from "#lib/utils/clock-input.js";
+  import { formatMediumDateTime } from "#lib/utils/formatting.js";
   import { stateSpanCategoryLabel } from "./alert-labels.svelte";
   import type { ReadState } from "./ruleTree";
 
@@ -47,7 +48,7 @@
   }
 
   function inputTime(mills: number): string {
-    return formatDateForInput(new Date(mills).toISOString());
+    return clockInputValue(mills);
   }
 
   function permissionText(open: OpenStateSpan): string {

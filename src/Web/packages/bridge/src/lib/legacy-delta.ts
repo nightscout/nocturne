@@ -34,6 +34,13 @@ export type StorageEventType = "create" | "update" | "delete";
 export const BEYOND_CLOCK_SKEW_FIELD = "beyondClockSkew";
 
 /**
+ * The field the API sets on a treatment event that no v3 `/storage` client receives
+ * (`StorageDocumentEvent.WithheldFromV3`): AAPS recorded the dose itself and keeps its own record.
+ * Every other client receives the event without the field.
+ */
+export const WITHHELD_FROM_V3_FIELD = "withheldFromV3";
+
+/**
  * The field of an entry that names its stored record, by which the web app orders readings of one
  * time. Classic and v3 clients receive the entry without it, as Nightscout has none.
  */
@@ -89,6 +96,12 @@ export const DEFAULT_KEY: Readonly<Record<LegacyFamily, DeltaKey>> = {
 
 /** The keys whose documents a client merges by `_id`, reading `action` for an update or a removal. */
 const MERGED_BY_ID: Partial<Record<DeltaKey, true>> = { treatments: true, food: true };
+
+/**
+ * The keys whose documents replace all that upstream's client holds (`lib/client/receiveddata.js`),
+ * so one with every document held back is left out: an empty list would clear the client's.
+ */
+const REPLACED_WHOLE: Partial<Record<DeltaKey, true>> = { devicestatus: true, cals: true };
 
 /** The V4 record types a v1 client reads from another collection than their category's. */
 const V4_RECORD_KEY: Record<string, DeltaKey> = {
@@ -223,6 +236,55 @@ export function deltaEntry(eventType: StorageEventType, event: Payload): DeltaEn
   };
 }
 
+const HOUR_MS = 3_600_000;
+const DAY_MS = 24 * HOUR_MS;
+
+/** How far back upstream holds each collection (`lib/server/cache.js`). It holds the others whole. */
+const HELD_FOR_MS: Partial<Record<DeltaKey, number>> = {
+  sgvs: 2 * DAY_MS,
+  mbgs: 2 * DAY_MS,
+  cals: 2 * DAY_MS,
+  devicestatus: DAY_MS,
+  treatments: 60 * HOUR_MS,
+};
+
+/** The treatments whose latest one upstream holds for longer (`lib/data/dataloader.js`). */
+const LATEST_HELD_FOR_MS: Readonly<Record<string, number>> = {
+  "Profile Switch": 372 * DAY_MS,
+  "Sensor Start": 62 * DAY_MS,
+  "Sensor Change": 62 * DAY_MS,
+  "Sensor Stop": 62 * DAY_MS,
+  "Site Change": 62 * DAY_MS,
+  "Insulin Change": 62 * DAY_MS,
+  "Pump Battery Change": 62 * DAY_MS,
+};
+
+/** Whether a treatment dated `mills` still runs at `now`. */
+function stillRuns(treatment: Payload, mills: number, now: number): boolean {
+  if (treatment.durationType === "indefinite") return true;
+  return typeof treatment.duration === "number" && mills + treatment.duration * 60_000 > now;
+}
+
+/**
+ * What a delta sent at `now` holds of `doc`: nothing of one older than the data a client holds,
+ * since a client takes the last reading of a delta as the newest. The key stays in the delta, and
+ * that is what makes LoopFollow read the collection again. An edit is sent whatever its age: the
+ * full data on authorize can hold older treatments, and a client passes over an unknown id.
+ *
+ * NIGHTSCOUT-COMPAT: upstream sends no key for a record outside its data, leaves out a treatment
+ * that began before its window and still runs, and holds only the latest of each type in
+ * {@link LATEST_HELD_FOR_MS}. The bridge cannot tell which is the latest.
+ */
+function heldDocument(key: DeltaKey, doc: Payload, now: number): Payload | undefined {
+  const heldFor = HELD_FOR_MS[key];
+  const mills = millsOf(doc);
+  if (doc.action === "update" && MERGED_BY_ID[key]) return doc;
+  if (heldFor === undefined || mills === undefined || mills >= now - heldFor) return doc;
+
+  const latestHeldFor = LATEST_HELD_FOR_MS[stringField(doc, "eventType") ?? ""] ?? 0;
+  return mills >= now - latestHeldFor || stillRuns(doc, mills, now) ? doc : undefined;
+}
+
 /**
  * How long a tenant's storage events of one collection are gathered into one delta. One loop cycle
  * writes several records, and each delta makes a LoopFollow refetch.
@@ -242,12 +304,14 @@ interface FoldedDocument {
 interface PendingDocuments {
   asSent: Payload[];
   byId: Map<string, FoldedDocument>;
+  /** Whether an event without a document named the key, which then stays in the delta. */
+  named: boolean;
 }
 
 interface PendingDelta {
   tenantSlug: string;
   family: LegacyFamily;
-  records: Partial<Record<DeltaKey, PendingDocuments>>;
+  records: Map<DeltaKey, PendingDocuments>;
   timer: ReturnType<typeof setTimeout>;
 }
 
@@ -279,12 +343,17 @@ function gather(pending: PendingDocuments, key: DeltaKey, doc: Payload): void {
  * The documents oldest first, one per id. An id that was removed and sent again has two, and all
  * such removals come first, as a client applies a delta in order.
  */
-function deltaDocuments({ asSent, byId }: PendingDocuments): Payload[] {
+function deltaDocuments(key: DeltaKey, { asSent, byId }: PendingDocuments): Payload[] {
+  const now = Date.now();
+  const held = (doc: Payload) => {
+    const sent = heldDocument(key, doc, now);
+    return sent ? [sent] : [];
+  };
   const replaced: Payload[] = [];
-  const documents = [...asSent];
+  const documents = asSent.flatMap(held);
   for (const { removal, doc, created } of byId.values()) {
     if (removal) (doc ? replaced : documents).push(removal);
-    if (doc) documents.push(created ? doc : { ...doc, action: "update" });
+    if (doc) documents.push(...held(created ? doc : { ...doc, action: "update" }));
   }
   return [...replaced, ...documents.sort(byMills)];
 }
@@ -307,12 +376,14 @@ export class LegacyDeltaBuffer {
     if (!pending) {
       const timer = setTimeout(() => this.flush(id), this.windowMs);
       timer.unref();
-      pending = { tenantSlug, family: entry.family, records: {}, timer };
+      pending = { tenantSlug, family: entry.family, records: new Map(), timer };
       this.pending.set(id, pending);
     }
 
-    const records = (pending.records[entry.key] ??= { asSent: [], byId: new Map() });
+    const records = pending.records.get(entry.key) ?? { asSent: [], byId: new Map(), named: false };
+    pending.records.set(entry.key, records);
     if (entry.doc) gather(records, entry.key, entry.doc);
+    else records.named = true;
   }
 
   /** Drops what is gathered without emitting it. */
@@ -327,9 +398,11 @@ export class LegacyDeltaBuffer {
     this.pending.delete(id);
 
     const delta: Payload = { delta: true };
-    for (const [key, records] of Object.entries(pending.records)) {
-      delta[key] = deltaDocuments(records);
+    for (const [key, records] of pending.records) {
+      const documents = deltaDocuments(key, records);
+      if (documents.length > 0 || records.named || !REPLACED_WHOLE[key]) delta[key] = documents;
     }
+    if (Object.keys(delta).length === 1) return;
     this.emit(pending.tenantSlug, pending.family, delta);
   }
 }

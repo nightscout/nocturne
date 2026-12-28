@@ -1,5 +1,10 @@
 <script lang="ts">
-  import { ChannelType, type RelayFallbackChannelDto } from "@nocturne/api-client";
+  import {
+    ChannelType,
+    ChannelUnavailableReason,
+    type ChannelStatusEntry,
+    type RelayFallbackChannelDto,
+  } from "@nocturne/api-client";
   import Plus from "@lucide/svelte/icons/plus";
   import X from "@lucide/svelte/icons/x";
   import { toast } from "svelte-sonner";
@@ -14,8 +19,14 @@
   } from "#lib/api/generated/tenantAlertSettings.generated.remote.js";
   import { getInAppRecipients } from "#lib/api/generated/alertRules.generated.remote.js";
   import { describeSubmitError } from "#lib/forms/submit-error.js";
-  import { findChannelMeta, isChannelKind } from "./channelMeta";
-  import { channelDestinationLabel, channelLabel, destinationError } from "./channelText.svelte";
+  import { liveChannelStatuses } from "./channelStatuses.svelte";
+  import { findChannelMeta, isChannelKind, type ChannelKind } from "./channelMeta";
+  import {
+    channelDestinationLabel,
+    channelLabel,
+    channelUnavailableText,
+    destinationError,
+  } from "./channelText.svelte";
 
   interface Props {
     /** Whether the caller may change the fallback channels. */
@@ -34,6 +45,16 @@
   const throughWebApp = $derived(new Set(fallbackQuery.current?.throughWebAppChannelTypes ?? []));
   const recipientsQuery = $derived(canEdit ? getInAppRecipients() : null);
   const recipients = $derived(recipientsQuery?.current ?? []);
+
+  const statusQuery = liveChannelStatuses();
+
+  function statusOf(type: ChannelKind): ChannelStatusEntry | undefined {
+    return statusQuery.current?.channels?.find((c) => c.channelType === type);
+  }
+
+  function unavailableText(type: ChannelKind): string | null {
+    return channelUnavailableText(type, statusOf(type));
+  }
 
   let draft = $state<RelayFallbackChannelDto[] | null>(null);
   let saving = $state(false);
@@ -81,12 +102,13 @@
 
 <Card data-testid="relay-fallback-card">
   <CardHeader>
-    <CardTitle>When Nocturne Relay does not send alerts</CardTitle>
+    <CardTitle>When a chat channel does not send alerts</CardTitle>
   </CardHeader>
   <CardContent class="space-y-3">
     <p class="text-sm text-muted-foreground">
-      If a channel that uses Nocturne Relay cannot send an alert, the alert goes to these channels.
-      The owners of this site also get it in the app.
+      If a chat channel or email cannot send an alert, the alert goes to these channels at once. The
+      owners of this site also get it in the app. If Nocturne Relay stops, these channels get a
+      message about it.
     </p>
     {#if !loaded}
       {#if fallbackQuery.error}
@@ -111,9 +133,15 @@
           <div class="text-sm font-medium">
             {isChannelKind(type) ? channelLabel(type) : "Channel"}
           </div>
+          {#if isChannelKind(type) && unavailableText(type)}
+            <p class="text-xs text-status-warning" data-testid="relay-fallback-unavailable">
+              {unavailableText(type)}
+            </p>
+          {/if}
           {#if type && throughWebApp.has(type)}
             <p class="text-xs text-muted-foreground" data-testid="relay-fallback-web-app">
-              This channel uses the web app of this server. It can stop when Nocturne Relay stops.
+              This channel uses the web app of this server. It can fail together with your other
+              chat channels.
             </p>
           {/if}
           {#if canEdit && type === ChannelType.InApp}
@@ -174,6 +202,9 @@
             <Button type="button" variant="dashed" size="sm" onclick={() => add(type)}>
               <Plus class="mr-1 h-4 w-4" />
               {channelLabel(type)}
+              {#if statusOf(type)?.reason === ChannelUnavailableReason.AdapterNotConfigured}
+                <span class="text-xs text-muted-foreground">(unavailable)</span>
+              {/if}
             </Button>
           {/each}
         {:else}
