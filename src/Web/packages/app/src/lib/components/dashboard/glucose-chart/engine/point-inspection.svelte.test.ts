@@ -223,11 +223,11 @@ describe("createPointInspection invalid reading", () => {
 });
 
 describe("createPointInspection dialog choice", () => {
-  function inspect_glucose_only(alwaysPick?: (time: Date) => boolean): PointInspection {
+  function inspect_glucose_only(offersMore?: (time: Date) => boolean): PointInspection {
     let inspection!: PointInspection;
     cleanups.push(
       $effect.root(() => {
-        inspection = createPointInspection(no_context_finders, series_data, undefined, alwaysPick);
+        inspection = createPointInspection(no_context_finders, series_data, undefined, offersMore);
       })
     );
     inspection.inspect(new Date("2026-01-01T12:00:00Z"), { sgv: 120, color: "green" });

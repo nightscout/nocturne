@@ -38,6 +38,7 @@ export interface InspectionContext {
   activityStates?: string[];
   isStaleBasal: boolean;
   nearbyBolus?: {
+    time: Date;
     insulin?: number;
     bolusType?: string;
     recordId?: string;
@@ -45,6 +46,7 @@ export interface InspectionContext {
     extendedPartInBasal?: boolean;
   };
   nearbyCarbs?: {
+    time: Date;
     carbs?: number;
     label?: string;
     mealPeriod?: MealPeriod;
@@ -102,6 +104,7 @@ export interface InspectionSeriesData {
 
 const bolusContext = (marker: BolusMarkerData | undefined): InspectionContext["nearbyBolus"] =>
   marker && {
+    time: marker.time,
     insulin: marker.insulin,
     bolusType: marker.bolusType,
     recordId: marker.recordId,
@@ -111,6 +114,7 @@ const bolusContext = (marker: BolusMarkerData | undefined): InspectionContext["n
 
 const carbsContext = (marker: CarbMarkerData | undefined): InspectionContext["nearbyCarbs"] =>
   marker && {
+    time: marker.time,
     carbs: marker.carbs,
     label: marker.label,
     mealPeriod: marker.mealPeriod,
@@ -128,7 +132,7 @@ export function createPointInspection(
    * Opens the picker even at a point with only glucose to inspect, because the picker offers more
    * than inspection at `time`: logging an entry, or the entries near it.
    */
-  alwaysPick: (time: Date) => boolean = () => false,
+  offersMore: (time: Date) => boolean = () => false,
   /** `basalMayBeHidden` of the viewer. */
   basalHidden: () => boolean = () => false
 ): PointInspection {
@@ -256,7 +260,7 @@ export function createPointInspection(
     const hasDelivery = basal != null || basalDelivery != null;
     const hasTreatment = nearbyBol != null || nearbyCarb != null;
 
-    if (!hasDelivery && !hasTreatment && nearbyCheck == null && !alwaysPick(time)) {
+    if (!hasDelivery && !hasTreatment && nearbyCheck == null && !offersMore(time)) {
       activeDialog = "glucose";
     } else {
       activeDialog = "picker";

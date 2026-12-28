@@ -306,13 +306,15 @@
       inspection.context?.nearbyCarbs != null
   );
 
-  /** The record that Edit in the treatment details opens, when the person may change it. */
-  const editableRecordId = $derived.by(() => {
+  /** The marker whose record Edit in the treatment details opens, when the person may change it. */
+  const editableMarker = $derived.by(() => {
     const { nearbyBolus, nearbyCarbs } = inspection.context ?? {};
-    if (nearbyBolus?.recordId) {
-      return canWriteEntryKind("bolus") ? nearbyBolus.recordId : undefined;
-    }
-    return canWriteEntryKind("carbs") ? nearbyCarbs?.recordId : undefined;
+    const [kind, marker] = nearbyBolus?.recordId
+      ? (["bolus", nearbyBolus] as const)
+      : (["carbs", nearbyCarbs] as const);
+    return marker?.recordId && canWriteEntryKind(kind)
+      ? { recordId: marker.recordId, time: marker.time }
+      : undefined;
   });
 
   function closeAllInspections() {
@@ -579,9 +581,9 @@
       onNavigateGlucose={() => inspection.navigateTo("glucose")}
       onNavigateDelivery={() => inspection.navigateTo("delivery")}
       onEditEntry={
-        editableRecordId && inspection.timestamp
+        editableMarker
           ? () => {
-              const [recordId, time] = [editableRecordId, inspection.timestamp!];
+              const { recordId, time } = editableMarker;
               closeAllInspections();
               handleMarkerClick(recordId, time);
             }
