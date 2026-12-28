@@ -6,6 +6,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Nocturne.API.Tests.Integration.Infrastructure;
 using Nocturne.Core.Contracts.Connectors;
+using Nocturne.Core.Models.Alerts;
 using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Tests.Shared.Infrastructure;
 using Npgsql;
@@ -163,18 +164,50 @@ public class ConnectionRecordsDeleteIntegrationTests(ApiIntegrationTestFixture f
                 });
             }
 
+            var sensorStatus = Guid.CreateVersion7();
+            db.DeviceStatusExtras.Add(new DeviceStatusExtrasEntity
+            {
+                Id = Guid.CreateVersion7(),
+                TenantId = Fixture.TenantId,
+                CorrelationId = sensorStatus,
+                Device = "",
+                Timestamp = DateTime.UtcNow.AddMinutes(-5),
+                ExtrasJson = """{"xdripjs":{"state":6}}""",
+                WriterGrantId = own,
+            });
+            db.SensorStateReports.Add(new SensorStateReportEntity
+            {
+                Id = Guid.CreateVersion7(),
+                TenantId = Fixture.TenantId,
+                CorrelationId = sensorStatus,
+                Timestamp = DateTime.UtcNow.AddMinutes(-5),
+                State = nameof(SensorState.WarmingUp),
+                ReportedField = "xdripjs.state",
+                ReportedValue = "6",
+                WriterGrantId = own,
+            });
+            db.Boluses.Add(new BolusEntity
+            {
+                Id = Guid.CreateVersion7(),
+                TenantId = Fixture.TenantId,
+                Timestamp = DateTime.UtcNow.AddMinutes(-5),
+                Insulin = 1,
+                WriterGrantId = own,
+            });
             await db.SaveChangesAsync();
         }
 
         var overview = await WithTenantScopeAsync(services => services.GetRequiredService<IConnectionService>()
             .GetConnectionsAsync(Fixture.OwnerSubjectId, viewerMayKeep: true, viewerManagesSiteTokens: true));
-        overview.Connections.Single(c => c.Credentials.Any(g => g.GrantId == own)).RecordCounts["DeviceStatus"].Should().Be(2);
+        var connection = overview.Connections.Single(c => c.Credentials.Any(g => g.GrantId == own));
+        connection.RecordCounts["DeviceStatus"].Should().Be(3);
+        connection.Streams.Select(s => s.Device).Should().BeEquivalentTo([SharedDevice, null], "a status without a device is in the stream of the bolus without one");
 
         using var response = await DeleteAsync(false, own);
 
         response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
         (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("deletedCounts")
-            .GetProperty("DeviceStatus").GetInt64().Should().Be(2);
+            .GetProperty("DeviceStatus").GetInt64().Should().Be(3);
         await using var read = Fixture.CreateDbContext(Fixture.TenantId);
         (await read.DeviceStatusExtras.Select(e => e.WriterGrantId).ToListAsync()).Should().Equal(other);
     }

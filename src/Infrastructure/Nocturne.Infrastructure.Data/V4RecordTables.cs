@@ -121,7 +121,8 @@ internal static class V4RecordTables
     internal static readonly V4RecordTable<DeviceStatusExtrasEntity> StatusesWithoutSnapshot =
         TimeSeries<DeviceStatusExtrasEntity>(
                 SourceDataTypes.DeviceStatus, typeof(DeviceStatusExtras), V4RecordKind.DeviceStatus, db => db.DeviceStatusExtras)
-            .Holding(WithoutALiveSnapshot);
+            .Holding(WithoutALiveRowBeside)
+            .DiscoveredIn(WithoutALiveSnapshot);
 
     /// <summary>The tables a source's or writer's records are found and counted in.</summary>
     /// <remarks>The statuses without a snapshot are last, so that a search for any record seldom reaches their anti-joins.</remarks>
@@ -142,7 +143,7 @@ internal static class V4RecordTables
         var pump = PumpSnapshots.SelectedPerRow(db, selector).IncludingDeleted();
         var uploader = UploaderSnapshots.SelectedPerRow(db, selector).IncludingDeleted();
         var sensorStates = SensorStateReports.SelectedPerRow(db, selector).IncludingDeleted();
-        return WithoutALiveSnapshot(db.DeviceStatusExtras, db).Where(e =>
+        return WithoutALiveRowBeside(db.DeviceStatusExtras, db).Where(e =>
             aps.Any(s => s.CorrelationId == e.CorrelationId)
             || pump.Any(s => s.CorrelationId == e.CorrelationId)
             || uploader.Any(s => s.CorrelationId == e.CorrelationId)
@@ -154,8 +155,12 @@ internal static class V4RecordTables
         extras.Where(e => e.TenantId == db.TenantId
             && !db.ApsSnapshots.Any(s => s.CorrelationId == e.CorrelationId && s.DeletedAt == null)
             && !db.PumpSnapshots.Any(s => s.CorrelationId == e.CorrelationId && s.DeletedAt == null)
-            && !db.UploaderSnapshots.Any(s => s.CorrelationId == e.CorrelationId && s.DeletedAt == null)
-            && !db.SensorStateReports.Any(s => s.CorrelationId == e.CorrelationId && s.DeletedAt == null));
+            && !db.UploaderSnapshots.Any(s => s.CorrelationId == e.CorrelationId && s.DeletedAt == null));
+
+    private static IQueryable<DeviceStatusExtrasEntity> WithoutALiveRowBeside(
+        IQueryable<DeviceStatusExtrasEntity> extras, NocturneDbContext db) =>
+        WithoutALiveSnapshot(extras, db)
+            .Where(e => !db.SensorStateReports.Any(s => s.CorrelationId == e.CorrelationId && s.DeletedAt == null));
 
     /// <summary>
     /// Tables of a kind the data overview counts that it leaves out, each with the reason.
@@ -247,7 +252,8 @@ internal static class V4RecordTables
             [ApplicationConstants.ApiRoutes.Native.Entries] = StampsOf(V4RecordKind.Glucose),
             [ApplicationConstants.ApiRoutes.Native.Treatments] = StampsOf(V4RecordKind.Treatment, V4RecordKind.StateSpan),
             [ApplicationConstants.ApiRoutes.Native.Profile] = [.. StampsOf(V4RecordKind.Profile), RemoteControlChangedAt],
-            [ApplicationConstants.ApiRoutes.Native.DeviceStatus] = StampsOf(V4RecordKind.DeviceStatus),
+            [ApplicationConstants.ApiRoutes.Native.DeviceStatus] =
+                [.. StampsOf(V4RecordKind.DeviceStatus), (db, ct) => NewestStamp(db.DeviceStatusExtras, ct)],
         };
 
     private static readonly Dictionary<RecordType, DeduplicatedTable> ByRecordType =
@@ -467,7 +473,8 @@ internal static class V4RecordTables
     {
         var stats = await rows
             .Where(e => e.Timestamp >= windowStart)
-            .GroupBy(e => new { e.WriterGrantId, e.DataSource, e.Device })
+            // A status without a device keeps an empty one, which is the same stream as none.
+            .GroupBy(e => new { e.WriterGrantId, e.DataSource, Device = e.Device == "" ? null : e.Device })
             .Select(g => new
             {
                 g.Key.WriterGrantId,
@@ -688,6 +695,7 @@ internal sealed class V4RecordTable<T> : V4RecordTable
     private Func<IQueryable<T>, NocturneDbContext, IQueryable<T>> _attributed = (rows, _) => rows;
     private Func<IQueryable<T>, NocturneDbContext, IQueryable<T>> _held = (rows, _) => rows;
     private bool _holdsAll = true;
+    private Func<IQueryable<T>, NocturneDbContext, IQueryable<T>>? _discovered;
 
     public V4RecordTable(
         string dataType,
@@ -790,6 +798,16 @@ internal sealed class V4RecordTable<T> : V4RecordTable
     private IQueryable<T> Rows(NocturneDbContext db) => _held(Set(db), db);
 
     /// <summary>
+    /// Reads the buckets over <paramref name="rows"/> in place of the rows <see cref="Holding"/> keeps, for rows whose
+    /// status another table counts that has no buckets.
+    /// </summary>
+    public V4RecordTable<T> DiscoveredIn(Func<IQueryable<T>, NocturneDbContext, IQueryable<T>> rows)
+    {
+        _discovered = rows;
+        return this;
+    }
+
+    /// <summary>
     /// For a table that withholds the source of some rows from some readers: <paramref name="sourced"/> gives the rows
     /// with no source where it is withheld, for the counts by source, and <paramref name="attributed"/> leaves those
     /// rows out, for the reads of one source's rows. The writes by source reach every row.
@@ -854,13 +872,13 @@ internal sealed class V4RecordTable<T> : V4RecordTable
         NocturneDbContext db, DateTime windowStart, DateTime last24HoursDate, CancellationToken ct) =>
         _buckets is null
             ? Task.FromResult(new List<SourceBucket>())
-            : _buckets(DataType, _sourced(Rows(db), db), windowStart, last24HoursDate, ct);
+            : _buckets(DataType, _sourced(_discovered?.Invoke(Set(db), db) ?? Rows(db), db), windowStart, last24HoursDate, ct);
 
     public override Task<List<WriterBucket>> WriterBucketsAsync(
         NocturneDbContext db, DateTime windowStart, DateTime last24HoursDate, bool shownOnly, CancellationToken ct) =>
         _writerBuckets is null
             ? Task.FromResult(new List<WriterBucket>())
-            : _writerBuckets(DataType, _sourced(shownOnly ? Shown(db) : Rows(db), db), windowStart, last24HoursDate, ct);
+            : _writerBuckets(DataType, _sourced(_discovered?.Invoke(Set(db), db) ?? (shownOnly ? Shown(db) : Rows(db)), db), windowStart, last24HoursDate, ct);
 
     public override Task<bool> HoldsDataSourceAsync(NocturneDbContext db, string by, CancellationToken ct)
     {

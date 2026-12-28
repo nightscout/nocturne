@@ -11,7 +11,7 @@ namespace Nocturne.Infrastructure.Data.Migrations
     /// <remarks>
     /// The index builds end the transaction, so a process killed in one runs the whole migration again on the next boot.
     /// </remarks>
-    [OverlapSafe("An older version reads and writes the column as before. It builds two indexes concurrently and shortens only device names over 256 characters.")]
+    [OverlapSafe("It builds two indexes concurrently and shortens only device names over 256 characters. An older version reads and writes the column as before, except that the index refuses a device name of several kilobytes that does not compress.")]
     [WriteBackEffect(WriteBackEffect.ChangesSentRowsLocally, "Cuts the device name of a status without a snapshot to 256 characters, where it is longer.")]
     public partial class IndexDeviceStatusExtrasBySource : Migration
     {

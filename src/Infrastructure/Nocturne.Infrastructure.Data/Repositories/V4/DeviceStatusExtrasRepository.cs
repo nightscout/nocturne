@@ -256,10 +256,7 @@ public class DeviceStatusExtrasRepository : IDeviceStatusExtrasRepository
             .ToListAsync(ct);
         foreach (var entity in entities)
         {
-            var model = byCorrelationId[entity.CorrelationId];
-            DeviceStatusExtrasMapper.UpdateEntity(entity, model);
-            if (StoredDataSourceExtensions.UpsertClaims(entity.DataSource, model.DataSource))
-                entity.DataSource = model.DataSource;
+            entity.UpsertKeepingSyncKey(() => DeviceStatusExtrasMapper.UpdateEntity(entity, byCorrelationId[entity.CorrelationId]));
         }
 
         await ctx.SaveChangesAsync(ct);
@@ -273,7 +270,7 @@ public class DeviceStatusExtrasRepository : IDeviceStatusExtrasRepository
         if (await ctx.DeviceStatusExtras.FirstOrDefaultAsync(e => e.Id == model.Id, ct) is not { } entity)
             return null;
 
-        DeviceStatusExtrasMapper.UpdateEntity(entity, model);
+        entity.EditKeepingSyncKey(() => DeviceStatusExtrasMapper.UpdateEntity(entity, model));
         await ctx.SaveChangesAsync(ct);
         return DeviceStatusExtrasMapper.ToDomainModel(entity);
     }

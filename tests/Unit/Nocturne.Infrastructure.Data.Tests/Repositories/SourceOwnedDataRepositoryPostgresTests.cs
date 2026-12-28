@@ -969,6 +969,29 @@ public class SourceOwnedDataRepositoryPostgresTests(SourceOwnedDataRepositoryPos
             .Select(b => (b.DataType, b.Count)).Should().Equal((SourceDataTypes.DeviceStatus, 2L));
     }
 
+    [Fact]
+    public async Task TheDeleteOfAStatusWithoutASnapshotMovesTheNewestStampOfTheDeviceStatuses()
+    {
+        var tenant = await InsertTenantAsync();
+        async Task<DateTime?> NewestAsync()
+        {
+            await using var db = Context(tenant);
+            var stamps = new List<DateTime?>();
+            foreach (var read in V4RecordTables.LastModified["devicestatus"])
+                stamps.Add(await read(db, default));
+            return stamps.Max();
+        }
+
+        (await NewestAsync()).Should().BeNull();
+        await SeedAloneAsync(tenant, Source);
+        var stored = await NewestAsync();
+        stored.Should().NotBeNull();
+
+        await Repository(tenant).SoftDeleteAsync(RecordSelector.ForSource(Source), default);
+
+        (await NewestAsync()).Should().BeAfter(stored!.Value);
+    }
+
     private async Task<List<Guid>> HeldExtrasAsync(Guid tenant)
     {
         await using var db = Context(tenant);
