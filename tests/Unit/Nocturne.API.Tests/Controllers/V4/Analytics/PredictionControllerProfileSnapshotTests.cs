@@ -55,12 +55,13 @@ public class PredictionControllerProfileSnapshotTests
     [Theory]
     [InlineData(MissingTherapySetting.InsulinActionTime, "no_insulin_set", "insulin action time")]
     [InlineData(MissingTherapySetting.Sensitivity, "no_sensitivity_set", "sensitivity")]
+    [InlineData(MissingTherapySetting.Targets, "no_targets_set", "target range")]
     public async Task AForecastRefusedForAMissingSetting_AnswersNotFoundWithThatSettingsCode(
         MissingTherapySetting missing, string code, string named)
     {
         var predictions = new Mock<IPredictionService>();
         predictions
-            .Setup(p => p.GetPredictionsAsync(It.IsAny<string?>(), It.IsAny<DateTimeOffset?>(), It.IsAny<CancellationToken>()))
+            .Setup(p => p.GetPredictionsAsync(It.IsAny<string?>(), It.IsAny<DateTimeOffset?>(), It.IsAny<Nocturne.Core.Models.V4.SensorGlucose?>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new NoForecastException(missing, "no forecast"));
 
         var response = await Controller(predictions.Object).GetPredictions();
@@ -76,7 +77,7 @@ public class PredictionControllerProfileSnapshotTests
     {
         var predictions = new Mock<IPredictionService>();
         predictions
-            .Setup(p => p.GetPredictionsAsync(It.IsAny<string?>(), It.IsAny<DateTimeOffset?>(), It.IsAny<CancellationToken>()))
+            .Setup(p => p.GetPredictionsAsync(It.IsAny<string?>(), It.IsAny<DateTimeOffset?>(), It.IsAny<Nocturne.Core.Models.V4.SensorGlucose?>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new NoForecastToGiveException("oref could not calculate IOB, so there is no forecast"));
 
         var response = await Controller(predictions.Object).GetPredictions();
@@ -105,7 +106,7 @@ public class PredictionControllerProfileSnapshotTests
         var predictions = new Mock<IPredictionService>();
         predictions.Setup(p => p.MissingSettingAsync(It.IsAny<CancellationToken>())).ReturnsAsync(MissingTherapySetting.InsulinActionTime);
         predictions
-            .Setup(p => p.GetPredictionsAsync(It.IsAny<string?>(), It.IsAny<DateTimeOffset?>(), It.IsAny<CancellationToken>()))
+            .Setup(p => p.GetPredictionsAsync(It.IsAny<string?>(), It.IsAny<DateTimeOffset?>(), It.IsAny<Nocturne.Core.Models.V4.SensorGlucose?>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new NoForecastException(MissingTherapySetting.InsulinActionTime, "no forecast"));
 
         var status = await Controller(predictions.Object, share: true).GetStatus();

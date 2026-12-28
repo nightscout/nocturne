@@ -140,7 +140,7 @@
           type="number"
           inputmode="decimal"
           min="0"
-          step={unit === ThresholdUnits.Days ? 0.5 : 1}
+          step={unit === ThresholdUnits.Days ? "any" : 1}
           class="w-20 tabular-nums"
           aria-invalid={issue !== null}
           value={text}
@@ -214,6 +214,12 @@
       {:else}
         This time is before the tracker starts. Use a time shorter than the tracker lasts.
       {/if}
+    </p>
+  {/if}
+
+  {#if notification.alertIsOff}
+    <p class="text-sm text-status-warning">
+      The alert for this threshold is off. To turn it on, open Channels.
     </p>
   {/if}
 

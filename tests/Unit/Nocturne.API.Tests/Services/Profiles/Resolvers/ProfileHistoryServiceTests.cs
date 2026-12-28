@@ -169,6 +169,27 @@ public sealed class ProfileHistoryServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task ASwitchAapsNamedAfterAnother_IsShownByTheNameBothHave()
+    {
+        const string first = "Base@@@@@1700000000000";
+        const string second = "Base@@@@@1700000900000";
+        const string third = "Base@@@@@1700001800000";
+        Spans(
+            new ProfileSpan(first, From, From + 6 * Hour, null),
+            new ProfileSpan(second, From + 6 * Hour, From + 12 * Hour, null),
+            new ProfileSpan(third, From + 12 * Hour, To, null));
+        BasalVersions(first, Basal(first, From - 24 * Hour, (0, 1.0)));
+        BasalVersions(second, Basal(second, From - 24 * Hour, (0, 1.0)));
+        BasalVersions(third, Basal(third, From - 24 * Hour, (0, 1.2)));
+
+        var history = await Service().GetHistoryAsync(From, To);
+
+        history.Versions.Select(v => (v.ProfileName, v.StartMills)).Should().Equal(("Base", From), ("Base", From + 12 * Hour));
+        var change = history.Changes.Should().ContainSingle("a new name for the same values changes nothing a person can see").Subject;
+        (change.PreviousProfileName, change.ProfileName).Should().Be(("Base", "Base"));
+    }
+
+    [Fact]
     public async Task APercentageSwitch_ScalesBasalForwardAndSensitivityInverse()
     {
         Spans(

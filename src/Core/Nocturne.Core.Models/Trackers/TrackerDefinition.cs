@@ -140,7 +140,12 @@ public sealed record TrackerDefinition
             return nameError;
         var mode = edit.Mode ?? Mode;
         var lifespan = mode == TrackerMode.Event ? edit.LifespanHours : edit.LifespanHours ?? LifespanHours;
-        var thresholds = edit.NotificationThresholds ?? NotificationThresholds;
+        var thresholds = edit switch
+        {
+            { NotificationThresholds: null } => NotificationThresholds,
+            { NamesThresholds: true } => WithTheirRules(edit.NotificationThresholds),
+            _ => edit.NotificationThresholds,
+        };
         if (CheckThresholds(thresholds, lifespan, mode) is { } thresholdError)
             return thresholdError;
         if (CheckLifespan(mode, lifespan) is { } lifespanError)
@@ -323,6 +328,13 @@ public sealed record TrackerDefinition
     private static string? NullIfBlank(string? value) =>
         string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 
+    /// <summary>Links each posted threshold that is one of the stored ones to that one's rule, each rule once.</summary>
+    private List<TrackerNotificationThreshold> WithTheirRules(IEnumerable<TrackerNotificationThreshold> posted)
+    {
+        var rules = NotificationThresholds.ToDictionary(t => t.Id, t => t.AlertRuleId);
+        return [.. posted.Select(t => t with { AlertRuleId = rules.Remove(t.Id, out var rule) ? rule : null })];
+    }
+
     private static TrackerDefinitionResult Broken(TrackerDefinitionRule rule, string message) =>
         new(null, new TrackerDefinitionError(rule, message));
 }
@@ -405,6 +417,12 @@ public sealed record TrackerDefinitionEdit
 
     /// <summary>Replaces every stored threshold when posted.</summary>
     public IReadOnlyList<TrackerNotificationThreshold>? NotificationThresholds { get; init; }
+
+    /// <summary>
+    /// Whether each of <see cref="NotificationThresholds"/> has the id of the stored one it is, which keeps its
+    /// rule, or the empty id when it is new.
+    /// </summary>
+    public bool NamesThresholds { get; init; }
 
     public bool? IsFavorite { get; init; }
     public DashboardVisibility? DashboardVisibility { get; init; }

@@ -132,6 +132,42 @@ public class DistinctTempBasalCountTests
         Analysis(temps).Stats.Count.Should().Be(5);
     }
 
+    /// <summary>The second device has no schedule to work a rate out from.</summary>
+    [Theory]
+    [InlineData(0.0, -100.0, null, 1)]
+    [InlineData(0.0, -120.0, null, 1)]
+    [InlineData(0.0, null, -100.0, 1)]
+    [InlineData(0.0, -99.0, null, 2)]
+    [InlineData(0.0, 50.0, null, 2)]
+    [InlineData(0.0, null, -50.0, 2)]
+    [InlineData(0.0, null, null, 2)]
+    [InlineData(0.5, -100.0, null, 2)]
+    [InlineData(0.5, -50.0, null, 1)]
+    public void ATempThatASecondDeviceReportsByPercentAlone_IsACopyWhenBothGaveNothingOrBothMayHaveGivenSome(
+        double rate, double? percent, double? reportedPercent, int expected)
+    {
+        var copy = Temp("copy", 31, 61);
+        (copy.Rate, copy.ScheduledRate, copy.Percent, copy.ReportedPercent) = (null, null, percent, reportedPercent);
+        TempBasal[] temps = [Temp("loop", 30, 60, rate), copy];
+
+        new DistinctTempBasals(temps).Of(temps).Should().HaveCount(expected);
+    }
+
+    /// <summary>
+    /// As a temp of unknown rate, the copy of the zero temp would pair with the next temp of the first device, and leave
+    /// that one's own copy to count as a temp of its own.
+    /// </summary>
+    [Fact]
+    public void AZeroTempReportedByPercentAlone_DoesNotTakeThePlaceOfACopyOfTheNextTemp()
+    {
+        var copy = Temp("copy", 31, 36);
+        (copy.Rate, copy.ScheduledRate, copy.Percent) = (null, null, -100);
+
+        var info = Analysis([Temp("loop", 30, 36, 0), copy, Temp("loop", 36, 60), Temp("third", 42, 66), .. Later()]).TempBasalInfo;
+
+        (info.ZeroTemps, info.HighTemps).Should().Be((1, 4));
+    }
+
     [Fact]
     public void ACutZeroTemp_AndASuspensionThatStartsBesideATemp_CountOnceEach()
     {

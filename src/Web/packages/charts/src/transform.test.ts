@@ -53,14 +53,12 @@ describe("transformChartData", () => {
     ]);
   });
 
-  it("says why an IOB is unknown only when the server does", () => {
-    expect(transformChartData({ ...noLimits, noInsulinActionTime: true }).noInsulinActionTime).toBe(
-      true
+  it("carries every setting the server says an unknown IOB lacked, and none when it gives none", () => {
+    const iobMissingSettings = [MissingTherapySetting.InsulinActionTime];
+    expect(transformChartData({ ...noLimits, iobMissingSettings }).iobMissingSettings).toEqual(
+      iobMissingSettings
     );
-    expect(
-      transformChartData({ ...noLimits, noInsulinActionTime: false }).noInsulinActionTime
-    ).toBe(false);
-    expect(transformChartData(noLimits).noInsulinActionTime).toBe(false);
+    expect(transformChartData(noLimits).iobMissingSettings).toEqual([]);
   });
 
   it("carries every setting the server says an unknown COB lacked, and none when it gives none", () => {
@@ -145,6 +143,40 @@ describe("transformChartData", () => {
       endTime: null,
       color: "var(--pump-mode-automatic)",
     });
+  });
+
+  it("draws what the pump gave where a bolus counts the insulin, and names the bolus", () => {
+    const data = transformChartData({
+      ...noLimits,
+      basalSeries: [
+        {
+          timestamp: 0,
+          rate: 1,
+          scheduledRate: 1,
+          origin: BasalDeliveryOrigin.Scheduled,
+          fillColor: "insulin-basal",
+          drawn: {
+            rate: 2.5,
+            extendedBolusRate: 1.5,
+            origin: BasalDeliveryOrigin.ExtendedBolus,
+            fillColor: "insulin-extended-bolus",
+            countedByBolus: { treatmentId: "b", time: 5, insulin: 5 },
+          },
+        },
+        { timestamp: 1, rate: 1, scheduledRate: 1, origin: BasalDeliveryOrigin.Scheduled },
+      ],
+    });
+
+    expect(data.basalSeries[0]).toMatchObject({
+      rate: 2.5,
+      scheduledRate: 1,
+      extendedBolusRate: 1.5,
+      origin: BasalDeliveryOrigin.ExtendedBolus,
+      fillColor: "var(--insulin-extended-bolus)",
+      countedByBolus: { time: new Date(5), insulin: 5 },
+    });
+    expect(data.basalSeries[1]).toMatchObject({ rate: 1, origin: BasalDeliveryOrigin.Scheduled });
+    expect(data.basalSeries[1].countedByBolus).toBeUndefined();
   });
 
   it("keeps a temporary target's bounds in mg/dL and its reason", () => {

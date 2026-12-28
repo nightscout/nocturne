@@ -34,6 +34,10 @@ public abstract class TokenConnectorService<TConfig, TTokenProvider> : BaseConne
     /// </summary>
     protected TTokenProvider TokenProvider { get; }
 
+    private TokenSession? _session;
+
+    private protected sealed override TokenSession? RunSession => _session;
+
     /// <summary>
     ///     Whether this run signs in at all. A run with nothing to fetch answers <c>false</c>, so it
     ///     neither asks the source for a token nor fails on a bad one, and its sync must not read the
@@ -100,31 +104,22 @@ public abstract class TokenConnectorService<TConfig, TTokenProvider> : BaseConne
         if (token is null)
             return null;
 
-        // A run asks for several things, some at once, and each one whose session is refused signs in again.
-        // Refused credentials are not sent a second time.
-        var renewing = new SemaphoreSlim(1, 1);
+        // Refused credentials are not sent a second time in a run.
         ConnectorSyncReason? refusal = null;
         var session = new TokenSession(token, async () =>
         {
-            await renewing.WaitAsync(cancellationToken);
-            try
+            if (refusal is { } refused)
             {
-                if (refusal is { } refused)
-                {
-                    TrackFailedAuthentication(refused);
-                    return null;
-                }
+                TrackFailedAuthentication(refused);
+                return null;
+            }
 
-                var renewed = await SignInAgainAsync(config, cancellationToken);
-                if (string.IsNullOrEmpty(renewed) && ConnectorSignInHold.Refuses(TokenProvider.SignInFailureReason))
-                    refusal = TokenProvider.SignInFailureReason;
-                return renewed;
-            }
-            finally
-            {
-                renewing.Release();
-            }
+            var renewed = await SignInAgainAsync(config, cancellationToken);
+            if (string.IsNullOrEmpty(renewed) && ConnectorSignInHold.Refuses(TokenProvider.SignInFailureReason))
+                refusal = TokenProvider.SignInFailureReason;
+            return renewed;
         });
+        _session = session;
         if (!await CompleteSignInAsync(config, session, cancellationToken))
             return null;
 

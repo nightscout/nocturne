@@ -67,11 +67,56 @@ public class MyLifeConnectorService(
     }
 
     /// <summary>
-    ///     The run starts at the earlier of the glucose and treatment points, which only an
-    ///     open-ended request reads.
+    ///     The run starts at the earlier of the points of the families it reads, a range too
+    ///     (<see cref="BaseConnectorService{TConfig}.GaplessWindowStart"/>).
     /// </summary>
     protected override IEnumerable<ResumeKey> ResumesFrom(SyncRequest request, MyLifeConnectorConfiguration config) =>
-        request.To is null ? [ResumeFamily.Glucose, ResumeFamily.Treatments] : [];
+        Families(ResolveActiveTypes(request, config), config).Keys.Select(family => (ResumeKey)family);
+
+    /// <summary>
+    ///     The families a run asked for <paramref name="activeTypes"/> reads, each with all of its types that are
+    ///     switched on.
+    /// </summary>
+    private Dictionary<ResumeFamily, HashSet<SyncDataType>> Families(
+        HashSet<SyncDataType> activeTypes, MyLifeConnectorConfiguration config)
+    {
+        var families = new Dictionary<ResumeFamily, HashSet<SyncDataType>>();
+        if (activeTypes.Contains(SyncDataType.Glucose))
+            families[ResumeFamily.Glucose] = [SyncDataType.Glucose];
+        if (activeTypes.Overlaps(TreatmentTypes))
+            families[ResumeFamily.Treatments] = [.. EnabledTypes(config).Intersect(TreatmentTypes)];
+        return families;
+    }
+
+    /// <summary>The treatment types stored as records of their own; the temp basals come under state spans.</summary>
+    private static readonly SyncDataType[] RecordTypes =
+    [
+        SyncDataType.ManualBG, SyncDataType.Boluses, SyncDataType.CarbIntake,
+        SyncDataType.BolusCalculations, SyncDataType.Notes, SyncDataType.DeviceEvents,
+    ];
+
+    /// <summary>The types that share the treatment point.</summary>
+    private static readonly SyncDataType[] TreatmentTypes = [.. RecordTypes, SyncDataType.StateSpans];
+
+    /// <summary>
+    ///     Which treatment types the run stores, and from when. The types share one resume point, so a run
+    ///     narrowed to some of them moves it for all: the others that are switched on are stored from that
+    ///     point on, out of the same months.
+    /// </summary>
+    private List<(HashSet<SyncDataType> Types, DateTime Since)> TreatmentReads(
+        SyncRequest request, HashSet<SyncDataType> asked, MyLifeConnectorConfiguration config)
+    {
+        HashSet<SyncDataType> own = [.. asked.Intersect(TreatmentTypes)];
+        if (own.Count == 0)
+            return [];
+
+        HashSet<SyncDataType> enabled = [.. EnabledTypes(config).Intersect(TreatmentTypes)];
+        var since = ConcreteGaplessWindowStart(request, ResumeFamily.Treatments);
+        var point = request.Resume.Point(ResumeFamily.Treatments) ?? since;
+        if (since >= point || own.SetEquals(enabled))
+            return [(enabled, since)];
+        return request.To <= point ? [(own, since)] : [(own, since), ([.. enabled.Except(own)], point)];
+    }
 
     /// <summary>
     /// Performs sync by streaming one calendar month at a time, mapping and publishing
@@ -107,164 +152,107 @@ public class MyLifeConnectorService(
                 return result;
             }
 
+            var families = Families(activeTypes, config);
+            var readThrough = await ReadThroughAsync(session.PatientId, cancellationToken);
+            ResumeFromReadThrough(request, families, readThrough, orNewestRecord: true);
+            var heldBefore = await HeldStartsAsync(session.PatientId, cancellationToken);
+            ResumeFromHeldStarts(request, families.Keys, heldBefore);
+
             // Determine which categories are needed
             var needGlucose = activeTypes.Contains(SyncDataType.Glucose);
-            var treatmentSubTypes = new[]
-            {
-                SyncDataType.ManualBG,
-                SyncDataType.Boluses,
-                SyncDataType.CarbIntake,
-                SyncDataType.BolusCalculations,
-                SyncDataType.Notes,
-                SyncDataType.DeviceEvents
-            };
-            var needRecords = treatmentSubTypes.Any(t => activeTypes.Contains(t));
-            var needStateSpans = activeTypes.Contains(SyncDataType.StateSpans);
 
-            // MyLife streams the source month by month, so every bound below has to be concrete: a
-            // range starts at its From, never null since HistoryStart is set, and a family with
-            // nothing stored at its first-sync start.
-            var floor = ConcreteFirstSyncStart(config);
-            var glucoseSince = ResumeFrom(
-                request, () => request.Resume.Point(ResumeFamily.Glucose) ?? floor) ?? floor;
-            var treatmentSince = ResumeFrom(
-                request, () => request.Resume.Point(ResumeFamily.Treatments) ?? floor) ?? floor;
+            // MyLife streams the source month by month, so every bound below has to be concrete.
+            var glucoseSince = needGlucose ? ConcreteGaplessWindowStart(request, ResumeFamily.Glucose) : (DateTime?)null;
+            var treatmentReads = TreatmentReads(request, activeTypes, config);
 
             // A rate or a temp basal program from before the window can still run in it, and says what the basal
             // events in it are. The source answers in months, so this reads one more only on the first day of one.
             // The other half of a meal can be on the other side of either end.
-            var needCarbs = activeTypes.Contains(SyncDataType.CarbIntake);
-            var mealWindow = needCarbs ? TimeSpan.FromMilliseconds(MyLifeTimeConstants.CarbSuppressionWindowMs) : TimeSpan.Zero;
-            var overallSince = TimeBounds.Earlier(
-                glucoseSince, treatmentSince - (needStateSpans ? TempBasal.MaxDuration : mealWindow));
-            var until = (request.To ?? Clock.GetUtcNow().UtcDateTime) + mealWindow;
+            static TimeSpan MealWindow(HashSet<SyncDataType> types) => types.Contains(SyncDataType.CarbIntake)
+                ? TimeSpan.FromMilliseconds(MyLifeTimeConstants.CarbSuppressionWindowMs)
+                : TimeSpan.Zero;
+            var overallSince = treatmentReads.Aggregate(glucoseSince, (since, read) => TimeBounds.Earlier(
+                since, read.Since - (read.Types.Contains(SyncDataType.StateSpans) ? TempBasal.MaxDuration : MealWindow(read.Types))));
+            var until = (request.To ?? Clock.GetUtcNow().UtcDateTime)
+                + treatmentReads.Select(read => MealWindow(read.Types)).DefaultIfEmpty().Max();
 
-            var glucoseSinceTicks = Ticks(glucoseSince);
-            var treatmentSinceTicks = Ticks(treatmentSince);
+            var glucoseSinceTicks = Ticks(glucoseSince ?? DateTime.MaxValue);
             var endTicks = request.To is { } to ? Ticks(to) : long.MaxValue;
             bool InRange(MyLifeEvent ev, long sinceTicks) => ev.EventDateTime >= sinceTicks && ev.EventDateTime <= endTicks;
 
             // mylife can mark an event of any age as deleted, so a run with no end looks at all it reads.
             bool Deletes(MyLifeEvent ev, long sinceTicks) => ev.Deleted && (request.To is null || InRange(ev, sinceTicks));
 
-            // Stream month by month
-            var months = syncService.FetchEventsPerMonthAsync(
-                session.ServiceUrl,
-                session.AuthToken,
-                session.PatientId,
-                overallSince,
-                until,
-                cancellationToken);
+            var months = overallSince is { } firstMonth
+                ? syncService.FetchEventsPerMonthAsync(
+                    session.ServiceUrl,
+                    session.AuthToken,
+                    session.PatientId,
+                    firstMonth,
+                    until,
+                    cancellationToken)
+                : AsyncEnumerable.Empty<MyLifeMonthBatch>();
             var unreadDualFields = new SortedSet<string>(StringComparer.Ordinal);
-            await foreach (var (batch, earlier, later, laterFailed) in WithNeighboursAsync(months, cancellationToken))
+            var nowTicks = Ticks(Clock.GetUtcNow().UtcDateTime);
+            var newestTicks = 0L;
+            var held = heldBefore;
+            var passedOver = new List<Exception>();
+            try
             {
-                // SensorGlucose — filter by glucose since, publish inline (needs stamping)
-                if (needGlucose)
+                await foreach (var (batch, earlier, later, earlierUnread, laterUnread) in WithNeighboursAsync(
+                    months, request.From, passedOver, cancellationToken))
                 {
-                    var sgList = eventProcessor
-                        .MapSensorGlucose(batch.Events.Where(e => InRange(e, glucoseSinceTicks)))
-                        .ToList();
+                    // Before the month is stored, since a run that ends in it has stored some types and others not at all.
+                    if (result.Success)
+                        await HoldAsync(family => TimeBounds.Later(request.Resume.Point(family)!.Value, MonthOf(batch)));
 
-                    await PublishRecordTypeAsync(result, activeTypes,
-                        sgList, config, cancellationToken, batch.Month);
+                    newestTicks = batch.Events.Select(ev => ev.EventDateTime).Where(at => at <= nowTicks).Append(newestTicks).Max();
 
-                    await DeleteGoneReadingsAsync(
-                        batch.Events,
-                        ev => MyLifeSensorGlucoseMapper.IsReading(ev) && Deletes(ev, glucoseSinceTicks),
-                        cancellationToken);
-                }
-
-                // Shared treatment filtering and context for records + state spans
-                if (needRecords || needStateSpans)
-                {
-                    var treatmentEvents = batch.Events
-                        .Where(e => InRange(e, treatmentSinceTicks))
-                        .ToList();
-
-                    var treatmentContext = MyLifeContext.Create(
-                        batch.Events,
-                        config.EnableMealCarbConsolidation,
-                        earlier,
-                        later,
-                        endTicks,
-                        ev => Deletes(ev, treatmentSinceTicks));
-
-                    // Treatment records
-                    if (needRecords)
+                    // SensorGlucose — filter by glucose since, publish inline (needs stamping)
+                    if (needGlucose)
                     {
-                        var records = eventProcessor.MapRecords(treatmentEvents, treatmentContext);
-                        unreadDualFields.UnionWith(records.UnreadDualBolusFields);
-
-                        if (records.BolusesWithoutAmount > 0 && activeTypes.Contains(SyncDataType.Boluses))
-                        {
-                            result.DosesUnreadable += records.BolusesWithoutAmount;
-                            _logger.LogWarning(
-                                "[{ConnectorSource}] Left out {Count} boluses of {Month} with no amount that can be read",
-                                ConnectorSource, records.BolusesWithoutAmount, batch.Month);
-                        }
-
-                        var monthCtx = batch.Month;
-                        var mealEvents = needCarbs
-                            ? MealEvents.ToDecide(
-                                batch.Events, earlier, later,
-                                ev => InRange(ev, treatmentSinceTicks) || Deletes(ev, treatmentSinceTicks),
-                                Ticks(MonthOf(overallSince)),
-                                Ticks((laterFailed ? MonthOf(batch) : MonthOf(until)).AddMonths(1)))
-                            : [];
-                        var meals = eventProcessor.MapRecords(
-                            [.. mealEvents.Where(ev => ev.EventDateTime <= endTicks)], treatmentContext);
-
-                        // A bolus stored before its carbs were read joins their group when it is sent again.
-                        var ofEarlierMeals = meals.Boluses.Where(bolus =>
-                            Ticks(bolus.Timestamp) < treatmentSinceTicks
-                            && meals.CarbIntakes.Any(carbs => carbs.CorrelationId is { } group && group == bolus.CorrelationId));
-
-                        await PublishRecordTypeAsync(result, activeTypes,
-                            [.. ofEarlierMeals, .. records.Boluses], config, cancellationToken, monthCtx);
-                        var carbsStand = await PublishMealCarbsAsync(
-                            result, activeTypes, mealEvents, meals.CarbIntakes, endTicks, treatmentContext, config, monthCtx, cancellationToken);
-
-                        // Only once the carbs that take the place of those deleted here are stored.
-                        if (carbsStand)
-                            await DeleteGoneTreatmentsAsync(
-                                batch.Events, ev => Deletes(ev, treatmentSinceTicks), activeTypes, treatmentContext, cancellationToken);
-                        await PublishRecordTypeAsync(result, activeTypes,
-                            records.BGChecks, config, cancellationToken, monthCtx);
-                        await PublishRecordTypeAsync(result, activeTypes,
-                            records.BolusCalculations, config, cancellationToken, monthCtx);
-                        await PublishRecordTypeAsync(result, activeTypes,
-                            records.Notes, config, cancellationToken, monthCtx);
-                        await PublishRecordTypeAsync(result, activeTypes,
-                            records.DeviceEvents, config, cancellationToken, monthCtx);
-                    }
-
-                    // TempBasal state spans
-                    if (needStateSpans)
-                    {
-                        // What starts after the range still ends the last span in it.
-                        var withoutRate = new List<MyLifeEvent>();
-                        var tempBasals = MyLifeStateSpanMapper
-                            .MapTempBasals(
-                                [.. batch.Events.Where(e => e.EventDateTime >= treatmentSinceTicks)], treatmentContext, withoutRate)
-                            .Where(basal => Ticks(basal.StartTimestamp) <= endTicks)
+                        var sgList = eventProcessor
+                            .MapSensorGlucose(batch.Events.Where(e => InRange(e, glucoseSinceTicks)))
                             .ToList();
-                        withoutRate.RemoveAll(ev => ev.EventDateTime > endTicks);
-                        if (withoutRate.Count > 0)
-                        {
-                            // Not DosesUnreadable: a person reads that count as doses left out, and these are
-                            // stored, with an unknown rate.
-                            _logger.LogWarning(
-                                "[{ConnectorSource}] {Count} basal events of {Month} have no rate or amount that can be read",
-                                ConnectorSource, withoutRate.Count, batch.Month);
-                        }
 
                         await PublishRecordTypeAsync(result, activeTypes,
-                            tempBasals, config, cancellationToken, batch.Month, dataType: SyncDataType.StateSpans);
+                            sgList, config, cancellationToken, batch.Month);
+
+                        await DeleteGoneReadingsAsync(
+                            batch.Events,
+                            ev => MyLifeSensorGlucoseMapper.IsReading(ev) && Deletes(ev, glucoseSinceTicks),
+                            cancellationToken);
                     }
+
+                    foreach (var (types, since) in treatmentReads)
+                        await PublishTreatmentsAsync(types, since, batch, earlier, later, earlierUnread, laterUnread);
+
+                    // The next sync does not need this month again when only the one after it could not be read, but for
+                    // its last meals: the other half of one can be in that month.
+                    if (result.Success && laterUnread)
+                        await MoveHoldAsync(family => TimeBounds.Later(
+                            request.Resume.Point(family)!.Value,
+                            MonthOf(batch).AddMonths(1).AddMilliseconds(-MyLifeTimeConstants.CarbSuppressionWindowMs)));
                 }
+
+                // A range can end before the newest stored record, so it moves an earlier hold only to its own end.
+                if (result.Success)
+                    await MoveHoldAsync(family => request.To is { } end && heldBefore.TryGetValue(family, out var before)
+                        ? TimeBounds.Later(before, end)
+                        : null);
+            }
+            finally
+            {
+                passedOver.ForEach(fault => RecordSyncError(result, fault));
             }
 
-            if (unreadDualFields.Count > 0 && activeTypes.Contains(SyncDataType.Boluses))
+            // One family can reach mylife days after another, so what was read counts only to a week before the newest event.
+            var through = MyLifeMapperHelpers.FromInstantTicks(newestTicks).UtcDateTime.AddDays(-7);
+            if (request.To is null && result.Success && newestTicks > 0)
+                await RememberReadThroughAsync(
+                    session.PatientId, families, through, readThrough, cancellationToken);
+
+            if (unreadDualFields.Count > 0)
                 _logger.LogInformation(
                     "[{ConnectorSource}] Fields of dual boluses that are not read: {Fields}",
                     ConnectorSource, string.Join(", ", unreadDualFields));
@@ -279,8 +267,11 @@ public class MyLifeConnectorService(
                 var storedVersions = unreadableNames.Count > 0 && Publisher is { IsAvailable: true } publisher
                     ? await publisher.Metadata.GetStoredBasalSchedulesAsync(ConnectorSource, unreadableNames, cancellationToken)
                     : [];
-                var profiles = MyLifePumpSettingsMapper.MapToProfiles(
-                    readouts, storedVersions, result.UnreadableBasalPrograms);
+                var unreadablePrograms = new List<UnreadRecord>();
+                var profiles = MyLifePumpSettingsMapper.MapToProfiles(readouts, storedVersions, unreadablePrograms);
+                unreadablePrograms.ForEach(Unread.AddLeftOut);
+                if (MyLifePumpSettingsMapper.NewestWithPrograms(readouts) is not null)
+                    Unread.AddReadAll(UnreadRecordKind.BasalProgram);
                 if (unreadableNames.Count > 0)
                     _logger.LogWarning(
                         "[{ConnectorSource}] Left out readings of {Count} basal programs with a rate that cannot be read",
@@ -292,6 +283,113 @@ public class MyLifeConnectorService(
                 var activations = MyLifePumpSettingsMapper.MapToProfileActivations(readouts);
                 await PublishRecordTypeAsync(result, activeTypes,
                     activations, config, cancellationToken, "from pump settings");
+            }
+
+            Task MoveHoldAsync(Func<ResumeFamily, DateTime?> startOf) => WriteStateBestEffortAsync(
+                "record where the next sync has to start", () => HoldAsync(startOf), cancellationToken);
+
+            async Task HoldAsync(Func<ResumeFamily, DateTime?> startOf)
+            {
+                var next = held.Where(start => !families.ContainsKey(start.Key)).ToDictionary();
+                foreach (var family in families.Keys)
+                    if (startOf(family) is { } start)
+                        next[family] = start;
+                if (next.Count == held.Count && !next.Except(held).Any())
+                    return;
+
+                await HoldStartsAsync(session.PatientId, next, cancellationToken);
+                held = next;
+            }
+
+            async Task PublishTreatmentsAsync(
+                HashSet<SyncDataType> types, DateTime since, MyLifeMonthBatch batch,
+                IReadOnlyList<MyLifeEvent> earlier, IReadOnlyList<MyLifeEvent> later, bool earlierUnread, bool laterUnread)
+            {
+                var sinceTicks = Ticks(since);
+                var treatmentEvents = batch.Events
+                    .Where(e => InRange(e, sinceTicks))
+                    .ToList();
+
+                var treatmentContext = MyLifeContext.Create(
+                    batch.Events,
+                    config.EnableMealCarbConsolidation,
+                    earlier,
+                    later,
+                    endTicks,
+                    ev => Deletes(ev, sinceTicks));
+
+                // Treatment records
+                if (types.Overlaps(RecordTypes))
+                {
+                    var records = eventProcessor.MapRecords(treatmentEvents, treatmentContext);
+                    if (types.Contains(SyncDataType.Boluses))
+                        unreadDualFields.UnionWith(records.UnreadDualBolusFields);
+
+                    if (types.Contains(SyncDataType.Boluses)
+                        && Unread.Take(
+                            UnreadRecordKind.Insulin,
+                            [.. records.BolusEvents, .. BolusHandler.DeletedRecordsOf([.. batch.Events])]) is > 0 and var withoutAmount)
+                        _logger.LogWarning(
+                            "[{ConnectorSource}] Left out {Count} boluses of {Month} with no amount that can be read",
+                            ConnectorSource, withoutAmount, batch.Month);
+
+                    var monthCtx = batch.Month;
+                    var mealEvents = types.Contains(SyncDataType.CarbIntake)
+                        ? MealEvents.ToDecide(
+                            batch.Events, earlier, later,
+                            ev => InRange(ev, sinceTicks) || Deletes(ev, sinceTicks),
+                            Ticks(earlierUnread ? MonthOf(batch) : MonthOf(overallSince!.Value)),
+                            Ticks((laterUnread ? MonthOf(batch) : MonthOf(until)).AddMonths(1)))
+                        : [];
+                    var meals = eventProcessor.MapRecords(
+                        [.. mealEvents.Where(ev => ev.EventDateTime <= endTicks)], treatmentContext);
+
+                    // A bolus stored before its carbs were read joins their group when it is sent again.
+                    var ofEarlierMeals = meals.Boluses.Where(bolus =>
+                        Ticks(bolus.Timestamp) < sinceTicks
+                        && meals.CarbIntakes.Any(carbs => carbs.CorrelationId is { } group && group == bolus.CorrelationId));
+
+                    await PublishRecordTypeAsync(result, types,
+                        [.. ofEarlierMeals, .. records.Boluses], config, cancellationToken, monthCtx);
+                    var carbsStand = await PublishMealCarbsAsync(
+                        result, types, mealEvents, meals.CarbIntakes, endTicks, treatmentContext, config, monthCtx, cancellationToken);
+
+                    // Only once the carbs that take the place of those deleted here are stored.
+                    if (carbsStand)
+                        await DeleteGoneTreatmentsAsync(
+                            batch.Events, ev => Deletes(ev, sinceTicks), types, treatmentContext, cancellationToken);
+                    await PublishRecordTypeAsync(result, types,
+                        records.BGChecks, config, cancellationToken, monthCtx);
+                    await PublishRecordTypeAsync(result, types,
+                        records.BolusCalculations, config, cancellationToken, monthCtx);
+                    await PublishRecordTypeAsync(result, types,
+                        records.Notes, config, cancellationToken, monthCtx);
+                    await PublishRecordTypeAsync(result, types,
+                        records.DeviceEvents, config, cancellationToken, monthCtx);
+                }
+
+                // TempBasal state spans
+                if (types.Contains(SyncDataType.StateSpans))
+                {
+                    // What starts after the range still ends the last span in it.
+                    var withoutRate = new List<MyLifeEvent>();
+                    var tempBasals = MyLifeStateSpanMapper
+                        .MapTempBasals(
+                            [.. batch.Events.Where(e => e.EventDateTime >= sinceTicks)], treatmentContext, withoutRate)
+                        .Where(basal => Ticks(basal.StartTimestamp) <= endTicks)
+                        .ToList();
+                    withoutRate.RemoveAll(ev => ev.EventDateTime > endTicks);
+                    Unread.Take(
+                        UnreadRecordKind.Insulin,
+                        MyLifeStateSpanMapper.BasalRecordsOf([.. batch.Events], sinceTicks, endTicks, withoutRate));
+                    if (withoutRate.Count > 0)
+                        _logger.LogWarning(
+                            "[{ConnectorSource}] {Count} basal events of {Month} have no rate or amount that can be read",
+                            ConnectorSource, withoutRate.Count, batch.Month);
+
+                    await PublishRecordTypeAsync(result, types,
+                        tempBasals, config, cancellationToken, batch.Month, dataType: SyncDataType.StateSpans);
+                }
             }
         }
         catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
@@ -431,32 +529,52 @@ public class MyLifeConnectorService(
 
     /// <summary>
     ///     Each month with the months read before and after it. A month is handed on before the failure of the next one
-    ///     is thrown, so what was read of it is stored.
+    ///     is thrown, so what was read of it is stored. A month that cannot be read is such a failure, so that the next
+    ///     sync asks for it again. But one that ends before the <paramref name="from"/> a person gave is added to
+    ///     <paramref name="passedOver"/>: that start is the way past a month that stays broken.
     /// </summary>
-    private static async IAsyncEnumerable<(MyLifeMonthBatch Month, IReadOnlyList<MyLifeEvent> Earlier, IReadOnlyList<MyLifeEvent> Later, bool LaterFailed)>
+    private async IAsyncEnumerable<(MyLifeMonthBatch Month, IReadOnlyList<MyLifeEvent> Earlier, IReadOnlyList<MyLifeEvent> Later, bool EarlierUnread, bool LaterUnread)>
         WithNeighboursAsync(
-            IAsyncEnumerable<MyLifeMonthBatch> months, [EnumeratorCancellation] CancellationToken cancellationToken)
+            IAsyncEnumerable<MyLifeMonthBatch> months, DateTime? from, List<Exception> passedOver,
+            [EnumeratorCancellation] CancellationToken cancellationToken)
     {
         await using var read = months.GetAsyncEnumerator(cancellationToken);
-        IReadOnlyList<MyLifeEvent> earlier = [];
-        var month = await read.MoveNextAsync() ? read.Current : null;
+        MyLifeMonthBatch? earlier = null;
+        var month = await NextAsync();
         while (month is not null)
         {
             MyLifeMonthBatch? next = null;
             ExceptionDispatchInfo? failure = null;
             try
             {
-                next = await read.MoveNextAsync() ? read.Current : null;
+                next = await NextAsync();
             }
             catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
             {
                 failure = ExceptionDispatchInfo.Capture(ex);
             }
 
-            yield return (month, earlier, next?.Events ?? [], failure is not null);
+            if (month.Unreadable is null)
+                yield return (month, earlier?.Events ?? [], next?.Events ?? [],
+                    earlier?.Unreadable is not null, failure is not null || next?.Unreadable is not null);
             failure?.Throw();
-            earlier = month.Events;
+            earlier = month;
             month = next;
+        }
+
+        async Task<MyLifeMonthBatch?> NextAsync()
+        {
+            if (!await read.MoveNextAsync())
+                return null;
+
+            if (read.Current is { Unreadable: { } fault } unread)
+            {
+                if (from is not { } start || Ticks(MonthOf(unread).AddMonths(1)) > Ticks(start))
+                    throw fault;
+                passedOver.Add(fault);
+            }
+
+            return read.Current;
         }
     }
 

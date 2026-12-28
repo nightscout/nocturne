@@ -5,6 +5,7 @@
   import ChevronRight from "@lucide/svelte/icons/chevron-right";
   import Utensils from "@lucide/svelte/icons/utensils";
   import type { ConnectorFoodEntry } from "#lib/api/index.js";
+  import { reportTimeZone } from "#lib/reports/report-day.js";
   import { time } from "#lib/utils/formatting.js";
   import ConnectorEntryNutrients from "./ConnectorEntryNutrients.svelte";
 
@@ -44,7 +45,9 @@
     </Button>
   </Table.Cell>
   <Table.Cell class="py-3">
-    <div class="text-lg font-semibold tabular-nums">{time(mills)}</div>
+    <div class="text-lg font-semibold tabular-nums">
+      {time(mills, { timeZone: reportTimeZone() })}
+    </div>
   </Table.Cell>
   <Table.Cell class="py-3">
     <div class="flex items-center gap-2">

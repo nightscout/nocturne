@@ -89,7 +89,7 @@ public class MigrationTestFixture : IAsyncLifetime
     {
         // Without a user: to create one, the image starts a first server and then the real one on the same port,
         // and the second start can find the port still taken.
-        var container = new MongoDbBuilder("mongo:7").WithUsername("").WithPassword("").Build();
+        var container = new MongoDbBuilder(TestImages.Mongo).WithUsername("").WithPassword("").Build();
         var started = false;
         try
         {

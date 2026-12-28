@@ -182,9 +182,7 @@ export const consentForm = form(consentSchema, async (data, issue) => {
   }
 
   if (response.status === 400) {
-    const errorBody = await response.json().catch(() => null);
-    invalid(issue.client_id(errorBody?.errorDescription ?? authorizationInvalid()));
-    return;
+    invalid(issue.client_id(authorizationInvalid()));
   }
 
   if (response.status === 401) event.locals.answerUnauthorizedCommand();

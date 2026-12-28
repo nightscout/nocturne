@@ -214,6 +214,34 @@ public class DtoMappingStageTests
         result.TrackerMarkers.Should().HaveCount(1);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ExecuteAsync_SaysThatTheBasalShowsABolusOnlyWhereItsTempBasalIsDrawn(bool drawn)
+    {
+        var bolus = new Bolus { Id = Guid.NewGuid(), Timestamp = Reading(0).Timestamp, Insulin = 3 };
+        var copy = new TempBasal
+        {
+            Id = Guid.NewGuid(),
+            StartTimestamp = bolus.Timestamp,
+            EndTimestamp = bolus.Timestamp.AddHours(2),
+            Rate = 2.5,
+        }.AtSchedule(1, bolus);
+
+        var result = await _stage.ExecuteAsync(
+            new ChartDataContext
+            {
+                StartTime = StartTime,
+                EndTime = EndTime,
+                DisplayBoluses = [bolus],
+                TempBasalList = [copy],
+                DisplayTempBasals = drawn ? [copy] : [],
+            },
+            CancellationToken.None);
+
+        result.BolusMarkers.Single().ExtendedPartInBasal.Should().Be(drawn);
+    }
+
     [Fact]
     public async Task ExecuteAsync_DrawsALoopSuspensionAsTheLoopOffInThePumpModeLane()
     {
@@ -251,6 +279,45 @@ public class DtoMappingStageTests
         off.Category.Should().Be(StateSpanCategory.LoopSuspension);
         (off.EndMills - off.StartMills).Should().Be(30 * 60_000);
         off.Metadata.Should().BeNull("the lane is read without the treatments scope");
+    }
+
+    /// <remarks>Minutes from the start of the window; no end is open.</remarks>
+    [Theory]
+    [InlineData("Off", 12, 40, "10-12")]
+    [InlineData("Suspended", 12, 40, "10-12")]
+    [InlineData("Off", 12, 30, "10-12 30-40")]
+    [InlineData("Off", 5, null, "")]
+    [InlineData("Automatic", 12, 30, "10-40")]
+    public async Task ExecuteAsync_DrawsTheTimeAStatusReportsAsOffOrSuspendedOnce(string state, int from, int? to, string expected)
+    {
+        var start = DateTimeOffset.FromUnixTimeMilliseconds(StartTime).UtcDateTime;
+        StateSpan Span(string id, StateSpanCategory category, string spanState, int spanFrom, int? spanTo) => new()
+        {
+            Id = id,
+            Category = category,
+            State = spanState,
+            StartTimestamp = start.AddMinutes(spanFrom),
+            EndTimestamp = spanTo is { } end ? start.AddMinutes(end) : null,
+        };
+
+        var result = await _stage.ExecuteAsync(
+            new ChartDataContext
+            {
+                StartTime = StartTime,
+                EndTime = EndTime,
+                NowMills = StartTime + 60 * 60_000,
+                StateSpans = new Dictionary<StateSpanCategory, IEnumerable<StateSpan>>
+                {
+                    [StateSpanCategory.PumpMode] = [Span("status", StateSpanCategory.PumpMode, state, from, to)],
+                    [StateSpanCategory.LoopSuspension] = [Span("treatment", StateSpanCategory.LoopSuspension, "Suspended", 10, 40)],
+                },
+            },
+            CancellationToken.None);
+
+        var pieces = result.PumpModeSpans.Where(s => s.Category == StateSpanCategory.LoopSuspension).OrderBy(s => s.StartMills).ToList();
+        string.Join(" ", pieces.Select(s => $"{(s.StartMills - StartTime) / 60_000}-{(s.EndMills - StartTime) / 60_000}"))
+            .Should().Be(expected);
+        pieces.Select(s => s.Id).Should().OnlyHaveUniqueItems();
     }
 
     [Fact]

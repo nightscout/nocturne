@@ -22,7 +22,8 @@
 
     // Show time offset if present
     if (food.timeOffsetMinutes) {
-      parts.push(`+${food.timeOffsetMinutes} min`);
+      const sign = food.timeOffsetMinutes > 0 ? "+" : "";
+      parts.push(`${sign}${food.timeOffsetMinutes} min`);
     }
 
     // Without a food name the note is the title

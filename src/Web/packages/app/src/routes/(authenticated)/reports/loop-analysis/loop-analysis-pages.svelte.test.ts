@@ -382,6 +382,22 @@ describe("Loop Analysis pages", () => {
     await expect.element(page.getByRole("option", { name: "Weekend" })).toBeVisible();
   });
 
+  it("shows the profile of an old link by the name the API applied", async () => {
+    envelope = {
+      ...envelope,
+      profileNames: ["Base", "Weekend"],
+      appliedFilters: { ...envelope.appliedFilters, profileName: "Base" },
+    };
+    await open("prediction-accuracy", `?profile=${encodeURIComponent("Base@@@@@1700000000000")}`);
+    await page.getByRole("button", { name: "Open filters" }).click();
+
+    const trigger = page.elementLocator(document.getElementById("loop-analysis-profile")!);
+    await expect.element(trigger).toMatchTextContent(/^\s*Base\s*$/);
+    await trigger.click();
+    await expect.element(page.getByRole("option", { name: "Weekend" })).toBeVisible();
+    expect(page.getByRole("option").elements()).toHaveLength(3);
+  });
+
   it("drops from the URL, replacing it, a filter the viewer cannot use", async () => {
     envelope = profileResponse({
       scopes: ["glucose.read", "treatments.read", "therapy.read", "reports.read"],

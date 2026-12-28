@@ -69,24 +69,38 @@ public class ServicesControllerDeviceCredentialTests
     public async Task TheListSaysWhetherTheCallerMayKeep(bool callerAccessEnds, bool mayKeep)
     {
         _connections
-            .Setup(c => c.GetConnectionsAsync(Caller, It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .Setup(c => c.GetConnectionsAsync(Caller, It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new ConnectionsOverview());
 
         await Controller(callerAccessEnds ? CallerEnd : null, Scope.MembersManage, Scope.DevicesRead).GetConnections();
 
-        _connections.Verify(c => c.GetConnectionsAsync(Caller, mayKeep, It.IsAny<CancellationToken>()), Times.Once);
+        _connections.Verify(c => c.GetConnectionsAsync(Caller, mayKeep, true, It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
     public async Task ACallerWhoDoesNotManageMembersMayNotKeep()
     {
         _connections
-            .Setup(c => c.GetConnectionsAsync(Caller, It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .Setup(c => c.GetConnectionsAsync(Caller, It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new ConnectionsOverview());
 
         await Controller(null, Scope.DevicesRead).GetConnections();
 
-        _connections.Verify(c => c.GetConnectionsAsync(Caller, false, It.IsAny<CancellationToken>()), Times.Once);
+        _connections.Verify(c => c.GetConnectionsAsync(Caller, false, It.IsAny<bool>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task TheListSaysWhetherTheCallerManagesTheTokensOfTheSite(bool manages)
+    {
+        _connections
+            .Setup(c => c.GetConnectionsAsync(Caller, It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ConnectionsOverview());
+
+        await Controller(CallerEnd, manages ? [Scope.MembersManage, Scope.DevicesRead] : [Scope.DevicesRead]).GetConnections();
+
+        _connections.Verify(c => c.GetConnectionsAsync(Caller, false, manages, It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
@@ -94,12 +108,12 @@ public class ServicesControllerDeviceCredentialTests
     {
         _authType = AuthType.ApiKey;
         _connections
-            .Setup(c => c.GetConnectionsAsync(Caller, It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .Setup(c => c.GetConnectionsAsync(Caller, It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new ConnectionsOverview());
 
         await Controller(null, Scope.MembersManage, Scope.DevicesRead).GetConnections();
 
-        _connections.Verify(c => c.GetConnectionsAsync(Caller, false, It.IsAny<CancellationToken>()), Times.Once);
+        _connections.Verify(c => c.GetConnectionsAsync(Caller, false, It.IsAny<bool>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Theory]
@@ -149,14 +163,14 @@ public class ServicesControllerDeviceCredentialTests
     public async Task AMixedOrTeamOnlyMemberMayKeepOnlyWhatTheDirectReasonAllows(GrantCeiling? ceiling)
     {
         _connections
-            .Setup(c => c.GetConnectionsAsync(Caller, It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .Setup(c => c.GetConnectionsAsync(Caller, It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new ConnectionsOverview());
         var controller = Controller(null, Scope.MembersManage, Scope.DevicesRead);
         controller.HttpContext.SetGrantCeiling(ceiling);
 
         await controller.GetConnections();
 
-        _connections.Verify(c => c.GetConnectionsAsync(Caller, false, It.IsAny<CancellationToken>()), Times.Once);
+        _connections.Verify(c => c.GetConnectionsAsync(Caller, false, It.IsAny<bool>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     public static TheoryData<GrantCeiling?> CeilingsThatMayNotAdopt => new()

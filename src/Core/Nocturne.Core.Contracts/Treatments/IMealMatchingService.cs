@@ -31,6 +31,12 @@ public interface IMealMatchingService
     Task WithdrawSuggestionAsync(string userId, Guid foodEntryId, CancellationToken ct = default);
 
     /// <summary>
+    /// <see cref="WithdrawSuggestionAsync"/> for many entries, most of which have none: it reads the user's active
+    /// suggestions once.
+    /// </summary>
+    Task WithdrawSuggestionsAsync(string userId, IReadOnlyCollection<Guid> foodEntryIds, CancellationToken ct = default);
+
+    /// <summary>
     /// Get suggested matches for pending food entries in a date range
     /// </summary>
     /// <param name="settings">The tenant's matching settings, which decide what pairs: its window and tolerances.</param>

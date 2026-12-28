@@ -1,6 +1,7 @@
 import type { DashboardChartDataDto } from "./dto.js";
 import { resolveChartColor, getGlucoseColor } from "./colors.js";
 import { resolveChartThresholds } from "./thresholds.js";
+import { drawnBasal } from "./view/basal-presentation.js";
 
 /**
  * Transform the API's DashboardChartData into the shape consumed by chart components. Converts
@@ -46,12 +47,16 @@ export function transformChartData(data: DashboardChartDataDto) {
       time: new Date(p.timestamp ?? 0),
       value: p.value ?? null,
     })),
-    basalSeries: (data.basalSeries ?? []).map((p) => ({
+    basalSeries: (data.basalSeries ?? []).map(drawnBasal).map((p) => ({
       timestamp: p.timestamp,
       rate: p.rate,
       scheduledRate: p.scheduledRate,
       extendedBolusRate: p.extendedBolusRate,
       origin: p.origin,
+      countedByBolus: p.countedByBolus && {
+        insulin: p.countedByBolus.insulin ?? 0,
+        time: new Date(p.countedByBolus.time ?? 0),
+      },
       fillColor: resolveChartColor(p.fillColor ?? "insulin-basal"),
       strokeColor: resolveChartColor(p.strokeColor ?? "insulin-basal"),
     })),
@@ -59,7 +64,7 @@ export function transformChartData(data: DashboardChartDataDto) {
     maxIob: data.maxIob,
     minIob: data.minIob,
     maxCob: data.maxCob,
-    noInsulinActionTime: data.noInsulinActionTime === true,
+    iobMissingSettings: data.iobMissingSettings ?? [],
     cobMissingSettings: data.cobMissingSettings ?? [],
 
     glucoseData: (data.glucoseData ?? []).map(toGlucosePoint),
@@ -100,6 +105,14 @@ export function transformChartData(data: DashboardChartDataDto) {
       treatmentId: m.treatmentId,
     })),
 
+    notes: (data.notes ?? []).map((n) => ({
+      id: n.id ?? "",
+      time: new Date(n.time ?? 0),
+      text: n.text ?? "",
+      author: n.author,
+      standsAlone: n.standsAlone === true,
+    })),
+
     pumpModeSpans: mapSpans(data.pumpModeSpans),
     profileSpans: mapSpans(data.profileSpans),
     overrideSpans: mapSpans(data.overrideSpans),
@@ -114,7 +127,7 @@ export function transformChartData(data: DashboardChartDataDto) {
     activitySpans: mapSpans(data.activitySpans),
     dataExclusionSpans: mapSpans(data.dataExclusionSpans),
     tempBasalSpans: mapSpans(data.tempBasalSpans),
-    basalDeliverySpans: (data.basalDeliverySpans ?? []).map((s) => ({
+    basalDeliverySpans: (data.basalDeliverySpans ?? []).map(drawnBasal).map((s) => ({
       ...s,
       startTime: new Date(s.startMills ?? 0),
       endTime: s.endMills != null ? new Date(s.endMills) : null,

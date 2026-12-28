@@ -1,6 +1,7 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
-import { describe, it, expect, beforeEach, vi } from "vitest";
+import { afterEach, describe, it, expect, beforeEach, vi } from "vitest";
+import { page as pageState } from "$app/state";
 import type { ConnectorFoodEntry, MealEvent, SuggestedMealMatch } from "#lib/api/index.js";
 import { remoteCommand, remoteQuery, updatedBy } from "#lib/test-stubs/remote-resource.js";
 
@@ -44,10 +45,18 @@ const mealsResource = remoteQuery(() => shown.meals, {
 /** What the meals list holds once an accept has landed on the server. */
 let mealsAfterAccept: MealEvent[];
 
-const { toastSuccess } = vi.hoisted(() => ({ toastSuccess: vi.fn() }));
+type Range = { from?: string; to?: string };
+const { toastSaid, toastSuccess, asked } = vi.hoisted(() => ({
+  toastSaid: vi.fn(),
+  toastSuccess: vi.fn(),
+  asked: { meals: [] as Range[], suggestions: [] as Range[] },
+}));
 
 vi.mock("#lib/api/generated/nutritions.generated.remote.js", () => ({
-  getMeals: () => mealsResource,
+  getMeals: ({ from, to }: Range) => {
+    asked.meals.push({ from, to });
+    return mealsResource;
+  },
   addCarbIntakeFood: remoteCommand(() => Promise.resolve()),
   deleteCarbIntakeFood: remoteCommand(() => Promise.resolve()),
   updateCarbIntakeFood: remoteCommand(() => Promise.resolve()),
@@ -75,7 +84,10 @@ vi.mock("#lib/api/generated/patientRecords.generated.remote.js", () => ({
 
 // The stub's `updates()` refreshes nothing, so the accept lands the refreshed lists itself.
 vi.mock("#lib/api/generated/mealMatchings.generated.remote.js", () => ({
-  getSuggestions: () => remoteQuery(() => shown.suggestions),
+  getSuggestions: ({ from, to }: Range) => {
+    asked.suggestions.push({ from, to });
+    return remoteQuery(() => shown.suggestions);
+  },
   getFoodEntry: () => remoteQuery(() => undefined),
   getFoodsWithoutCarbs: () =>
     Object.defineProperty(
@@ -97,7 +109,7 @@ vi.mock("sveltekit-search-params", () => ({ queryParameters: () => ({}) }));
 
 vi.mock("svelte-sonner", async (original) => ({
   ...(await original<typeof import("svelte-sonner")>()),
-  toast: { success: toastSuccess, error: vi.fn() },
+  toast: Object.assign(toastSaid, { success: toastSuccess, error: vi.fn() }),
 }));
 vi.mock("@nocturne/coach", () => ({ coachmark: () => () => {} }));
 
@@ -110,6 +122,7 @@ import {
 import MealsPage from "./+page.svelte";
 
 beforeEach(() => {
+  toastSaid.mockReset();
   toastSuccess.mockReset();
   server.meals = fixture();
   shown.meals = server.meals;
@@ -170,6 +183,9 @@ describe("meals page", () => {
       expect(page.getByRole("button", { name: "Delete bolus" }).query()).toBeNull()
     );
     await expect.element(page.getByText("No insulin records for this meal")).toBeVisible();
+
+    await page.getByRole("button", { name: "Close" }).click();
+    await expect.poll(() => toastSaid.mock.calls[0]?.[0]).toBe("Deleted 4 U");
   });
 });
 
@@ -195,6 +211,44 @@ describe("meals page, accepting a match", () => {
     await expect.poll(() => toastSuccess.mock.calls.length).toBe(1);
     expect(toastSuccess).toHaveBeenCalledWith("Meal match accepted");
     await expect.element(page.getByText("No meals found in this range.")).toBeVisible();
+  });
+});
+
+describe("meals page, for a viewer in another time zone", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    pageState.data = {};
+  });
+
+  it("asks for the patient's day, and groups, times and names the meals on the patient's clock", async () => {
+    // 22:13 UTC on the 14th, where Tokyo is at 07:13 on the 15th.
+    vi.useFakeTimers({ toFake: ["Date"], now: 1_700_000_000_000 });
+    pageState.data = { reportTimeZone: "Asia/Tokyo" };
+    shown.meals = fixture().map((meal) => ({
+      ...meal,
+      foods: [
+        { id: "a", foodName: "Toast" },
+        { id: "b", foodName: "Jam" },
+      ],
+    }));
+    shown.foods = [
+      { id: "soup", foodName: "Soup", carbs: null, consumedAt: "2023-11-14T22:43:20Z" },
+    ] as unknown as ConnectorFoodEntry[];
+    await render(MealsPage, {});
+
+    await expect.element(page.getByText("Wednesday, November 15, 2023")).toBeVisible();
+    await expect.element(page.getByText(/^7:43\sAM$/)).toBeVisible();
+    await expect.element(page.getByText(/^7:13\sAM$/)).toBeVisible();
+    await expect.element(page.getByText("Breakfast", { exact: true })).toBeVisible();
+    await expect
+      .element(page.getByText("Dates and times are in the Asia/Tokyo time zone."))
+      .toBeVisible();
+    const day = { from: "2023-11-14T15:00:00.000Z", to: "2023-11-15T14:59:59.999Z" };
+    expect(asked.meals.at(-1)).toEqual(day);
+    expect(asked.suggestions.at(-1)).toEqual(day);
+
+    await page.getByRole("button", { name: "4.0U" }).click();
+    await expect.element(page.getByText(/^7:13\sAM$/).nth(1)).toBeVisible();
   });
 });
 

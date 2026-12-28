@@ -3,7 +3,7 @@ import { AcknowledgedCard, ActiveAlertsCard, AlertCard } from "./alert.js";
 import { cardButtons, cardFields, cardStyles, cardTexts, cardTitle } from "./card.test-utils.js";
 import { decodeActionValue, encodeTenantKey } from "../lib/action-value.js";
 import {
-  GlucoseDirection,
+  Direction,
   MissingTherapySetting,
   SensorRangeSide,
   StateSpanCategory,
@@ -459,6 +459,17 @@ describe("AlertCard for an alert a forecast or loop condition started", () => {
     );
   });
 
+  it("says now for a forecast point of the current minute", () => {
+    const card = AlertCard({
+      payload: {
+        ...payload,
+        metBy: [{ leafId: 0, kind: "predicted", curve: "cob", offsetMinutes: 0, value: 65 }],
+      },
+    });
+
+    expect(cardFields(card)).toContain("COB forecast: 65 mg/dL now");
+  });
+
   it("shows the forecast in the reader's unit, and a curve this build does not know as it was sent", () => {
     const card = AlertCard({
       payload: {
@@ -576,7 +587,7 @@ describe("ActiveAlertsCard", () => {
 
   it("renders one row per active excursion, acknowledged ones marked", () => {
     const card = ActiveAlertsCard({
-      timeZone: undefined,
+      clock: {},
       excursions: [
         excursion("e1", "Urgent low"),
         excursion("e2", "High", { acknowledgedAt: new Date().toISOString() }),
@@ -594,17 +605,17 @@ describe("ActiveAlertsCard", () => {
     const until = new Date(Date.now() + 20 * 60_000).toISOString();
     const card = ActiveAlertsCard({
       excursions: [excursion("e1", "Low", { snoozedUntil: until })],
-      timeZone: "Australia/Adelaide",
+      clock: { timeZone: "Australia/Adelaide", hourCycle: "h23" },
     });
 
     expect(cardFields(card)).toEqual([
-      `Low: Snoozed until ${clockTime(until, "Australia/Adelaide")}, started ${ago(12)}`,
+      `Low: Snoozed until ${clockTime(until, { timeZone: "Australia/Adelaide", hourCycle: "h23" })}, started ${ago(12)}`,
     ]);
   });
 
   it("reads an acknowledged excursion as acknowledged even while snoozed", () => {
     const card = ActiveAlertsCard({
-      timeZone: undefined,
+      clock: {},
       excursions: [
         excursion("e1", "Low", {
           acknowledgedAt: new Date().toISOString(),
@@ -618,7 +629,7 @@ describe("ActiveAlertsCard", () => {
 
   it("says so rather than printing a bogus age when the start time is missing", () => {
     const card = ActiveAlertsCard({
-      timeZone: undefined,
+      clock: {},
       excursions: [excursion("e1", "Urgent low", { startedAt: undefined })],
     });
 
@@ -723,9 +734,9 @@ describe("a reading past the sensor's range", () => {
     const card = GlucoseCard({
       unit: "mg/dL",
       reading: {
-        mgdl: 401,
+        sgv: 401,
         mills: Date.now(),
-        direction: GlucoseDirection.Flat,
+        direction: Direction.Flat,
         outsideSensorRange: SensorRangeSide.Above,
       },
     });

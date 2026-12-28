@@ -40,12 +40,17 @@ concurrency:
   group: video-${{ github.event_name == 'pull_request' && github.ref || github.event_name == 'push' && 'main' || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+# tests.yml explains these.
+env:
+  GIT_HTTP_LOW_SPEED_LIMIT: "100000"
+  GIT_HTTP_LOW_SPEED_TIME: "60"
+
 jobs:
   # A merge group builds the films when its own files touch them. A push to main builds them unless
   # the merge queue built them on the same commit.
   changes:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 20
     permissions:
       actions: write
       contents: read
@@ -103,7 +108,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.video == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v5
       - uses: ./.github/actions/setup-dotnet
@@ -159,6 +164,12 @@ jobs:
         with:
           name: api-client
           path: src/Web/packages
+      - name: Name the published films whose notes are old
+        if: needs.changes.outputs.video == 'true' && matrix.films == 'report'
+        working-directory: src/Web
+        run: |
+          pnpm --filter @nocturne/video run test
+          pnpm --filter @nocturne/video run old-notes
       - name: Build the films
         if: needs.changes.outputs.video == 'true'
         working-directory: src/Web

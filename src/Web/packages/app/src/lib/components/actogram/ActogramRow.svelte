@@ -13,7 +13,9 @@
     withRunBreaks,
     type ChartThresholds,
   } from "@nocturne/charts/core";
-  import { bgLabel, time, bgText } from "#lib/utils/formatting.js";
+  import { reportTimeZone } from "#lib/reports/report-day.js";
+  import { time } from "#lib/utils/formatting.js";
+  import { shownGlucoseWithUnit } from "#lib/utils/shown-glucose.svelte.js";
   import { dashClass } from "@nocturne/charts/core";
   import {
     MS_PER_HOUR,
@@ -215,7 +217,7 @@
           {#if d}
             <div class="space-y-1 text-xs">
               <div class="font-medium tabular-nums">
-                {time(resolveTooltipTime(d))}
+                {time(resolveTooltipTime(d), { timeZone: reportTimeZone() })}
               </div>
               {#if d.bgPoint}
                 <div class="flex items-center gap-1.5">
@@ -225,8 +227,7 @@
                   ></div>
                   <span class="text-muted-foreground">Glucose</span>
                   <span class="ml-auto font-mono font-medium tabular-nums">
-                    {bgText(d.bgPoint.point.sgv)}
-                    {bgLabel()}
+                    {shownGlucoseWithUnit(d.bgPoint.point.sgv, d.bgPoint.point.outsideSensorRange)}
                   </span>
                 </div>
               {/if}

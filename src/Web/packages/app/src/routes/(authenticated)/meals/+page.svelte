@@ -1,7 +1,8 @@
 <script lang="ts">
   import { describeSubmitError } from "#lib/forms/submit-error.js";
   import { distinct, groupBy, toggled } from "#lib/utils/collections.js";
-  import { startOfDay, toDayString } from "#lib/utils/date-range.js";
+  import { endOfDay, startOfDay } from "#lib/utils/date-range.js";
+  import { reportDay, reportTimeZone } from "#lib/reports/report-day.js";
   import { formatLongDate } from "#lib/utils/formatting.js";
   import Calendar from "@lucide/svelte/icons/calendar";
   import type {
@@ -37,7 +38,6 @@
   import MealBolusDialog from "#lib/components/meals/MealBolusDialog.svelte";
   import { coachmark } from "@nocturne/coach";
   import { coachFor } from "#lib/coach-marks/copy.svelte.js";
-  import { localDayStart, localDayEnd } from "#lib/utils/timezone.js";
   import { toIsoString } from "#lib/utils/api-date.js";
   import { Now } from "#lib/hooks/now.svelte.js";
 
@@ -80,9 +80,13 @@
   const unlink = useToastSubmission("Failed to unlink food");
   const addFood = useToastSubmission("Failed to add food");
 
+  const zone = $derived(reportTimeZone());
+  const dayStart = (day: string) => toIsoString(startOfDay(day, zone)) ?? undefined;
+  const dayEnd = (day: string) => toIsoString(endOfDay(day, zone)) ?? undefined;
+
   const queryParams = $derived({
-    from: dateRange.from ? (toIsoString(localDayStart(dateRange.from)) ?? undefined) : undefined,
-    to: dateRange.to ? (toIsoString(localDayEnd(dateRange.to)) ?? undefined) : undefined,
+    from: dateRange.from ? dayStart(dateRange.from) : undefined,
+    to: dateRange.to ? dayEnd(dateRange.to) : undefined,
     attributed: filterMode === "unattributed" ? false : undefined,
   });
 
@@ -93,12 +97,11 @@
   const bolusMeal = $derived(meals.find((m) => m.carbIntakes?.[0]?.id === bolusMealCarbId) ?? null);
 
   // Query for suggested meal matches using the endpoint. `now` keeps the
-  // unfiltered default on today's date for a page left open past midnight, and
-  // uses the viewer's local date rather than UTC.
+  // unfiltered default on the patient's date for a page left open past midnight.
   const now = new Now();
   const suggestionsQueryParams = $derived({
-    from: toIsoString(localDayStart(dateRange.from ?? now.localDate)) ?? undefined,
-    to: toIsoString(localDayEnd(dateRange.to ?? now.localDate)) ?? undefined,
+    from: dayStart(dateRange.from ?? reportDay(new Date(now.current))),
+    to: dayEnd(dateRange.to ?? reportDay(new Date(now.current))),
   });
   const suggestionsQuery = $derived(getMealMatchingSuggestions(suggestionsQueryParams));
   const suggestedMatches = $derived<SuggestedMealMatch[]>(suggestionsQuery.current ?? []);
@@ -150,7 +153,7 @@
     const foods = meal.foods ?? [];
     if (foods.length === 0) return "Meal";
     if (foods.length === 1 && foods[0].foodName) return foods[0].foodName;
-    return getMealNameForTime(new Date(meal.carbIntakes?.[0]?.mills ?? Date.now()));
+    return getMealNameForTime(new Date(meal.carbIntakes?.[0]?.mills ?? Date.now()), zone);
   }
 
   // Filter and sort the rows
@@ -204,7 +207,9 @@
 
   // Group the rows by date for day separators
   const days = $derived.by((): MealsDay[] => {
-    const grouped = groupBy(shownRows, (row) => (row.mills ? toDayString(row.mills) : null));
+    const grouped = groupBy(shownRows, (row) =>
+      row.mills ? reportDay(new Date(row.mills)) : null
+    );
     return [...grouped].map(([date, rows]) => ({
       date,
       displayDate: formatLongDate(startOfDay(date)),

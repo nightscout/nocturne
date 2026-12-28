@@ -374,6 +374,14 @@ public class TandemTimeResolverTests
         new TandemTimeResolver(offsetHours, zoneId).Resolve(FarFromTheMove).OffsetMinutes.Should().Be(offsetMinutes);
     }
 
+    /// <summary>The store refuses a time of any other kind.</summary>
+    [Theory]
+    [InlineData(0, null)]
+    [InlineData(-4, null)]
+    [InlineData(0, LosAngeles)]
+    public void Every_time_is_marked_as_utc_whatever_it_is_read_in(double offsetHours, string? zoneId) =>
+        new TandemTimeResolver(offsetHours, zoneId).ToUtc(FarFromTheMove).Should().BeIn(DateTimeKind.Utc);
+
     [Fact]
     public void A_time_far_from_a_history_move_carries_the_offset_of_its_own_zone()
     {
