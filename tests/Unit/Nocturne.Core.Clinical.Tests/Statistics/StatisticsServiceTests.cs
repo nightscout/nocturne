@@ -2047,6 +2047,30 @@ public class StatisticsServiceTests
         quality.DataCompleteness.Should().Be(100);
     }
 
+    /// <summary>Five days at five minutes hold as many readings as one at one minute, and no interval lies between the two.</summary>
+    [Fact]
+    public void AnalyzeGlucoseData_AsManyReadingsAtEachInterval_AreNotReadAsOneBetweenThem()
+    {
+        var readings = DaysAt([.. Days(5, 5), 1]);
+        readings.RemoveAt(10);
+
+        QualityOver(6, readings).CgmActivePercent.Should().BeApproximately(100 - 5 / 86.4, 0.01);
+    }
+
+    /// <summary>The phone is away before 08:00 and after 16:00, when an import of the same sensor sends every five minutes.</summary>
+    [Fact]
+    public void AnalyzeGlucoseData_TwoSourcesOfOneSensor_HaveNoGapWhereOneFollowsTheOther()
+    {
+        var device = Guid.NewGuid();
+        var phone = AtCadence(FirstDay.AddHours(8), 1, 476, device);
+        foreach (var reading in phone)
+            reading.DataSource = "phone";
+
+        var quality = QualityOver(1, [.. AtCadence(FirstDay, 5, 96, device), .. phone, .. AtCadence(FirstDay.AddHours(16), 5, 96, device)]);
+
+        quality.GapAnalysis.Gaps.Should().BeEmpty();
+    }
+
     /// <summary>The change seldom falls at midnight, and the days beside it are the usual ones.</summary>
     [Theory]
     [InlineData(5, 1, 2)]
@@ -2098,11 +2122,14 @@ public class StatisticsServiceTests
         QualityOver(14, arrived).CgmActivePercent.Should().BeApproximately(arrived.Count * minutes / 201.6, 0.1);
     }
 
-    /// <summary>A day on which a second app posts the readings again a minute later does not make the other days faster.</summary>
-    [Fact]
-    public void AnalyzeGlucoseData_ADayOfReadingsPostedTwice_IsNotAFasterSource()
+    /// <summary>Three days on which a second app posts the readings again some minutes later are not faster, nor are the others.</summary>
+    [Theory]
+    [InlineData(1)]
+    [InlineData(3)]
+    public void AnalyzeGlucoseData_DaysOfReadingsPostedTwice_AreNotAFasterSource(int minutesLater)
     {
-        var readings = DaysAt(Days(14, 5)).Concat(AtCadence(FirstDay.AddDays(5).AddMinutes(1), 5, 288)).OrderBy(r => r.Timestamp);
+        var readings = DaysAt(Days(14, 5)).Concat(AtCadence(FirstDay.AddDays(5).AddMinutes(minutesLater), 5, 3 * 288))
+            .OrderBy(r => r.Timestamp);
 
         QualityOver(14, readings).CgmActivePercent.Should().BeApproximately(100, 0.1);
     }
@@ -2195,6 +2222,15 @@ public class StatisticsServiceTests
             arrived = [.. AtCadence(start, sentEvery, 1440 / sentEvery, device).Where(_ => random.NextDouble() >= lost)]);
 
         result.Should().BeApproximately(arrived.Count * sentEvery / 14.4, 0.1);
+    }
+
+    /// <summary>A source that sends a five-minute sensor every minute loses nothing of the sensor when it skips one.</summary>
+    [Fact]
+    public void CalculateCgmActivePercent_ASourceFasterThanTheSensor_CountsAtTheCatalogueInterval()
+    {
+        var result = ActiveOverADay(5, (device, start) => AtCadence(start, 1, 1440, device).Where((_, i) => i % 20 != 1));
+
+        result.Should().BeApproximately(100, 0.1);
     }
 
     /// <summary>Every other reading lost leaves one interval, which no source sends at.</summary>
