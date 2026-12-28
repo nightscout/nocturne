@@ -231,20 +231,20 @@ public class GlucoseStatusClassifierTests
     {
         double[] limits = [40, 90, 170, 210, 400];
         foreach (var criticalLow in limits)
-        foreach (var criticalHigh in limits)
-        {
-            List<(string, double, AlertRuleSeverity)> rules =
-                [("below", criticalLow, AlertRuleSeverity.Critical), ("above", criticalHigh, AlertRuleSeverity.Critical)];
-            if (low is { } l) rules.Add(("below", l, AlertRuleSeverity.Warning));
-            if (high is { } h) rules.Add(("above", h, AlertRuleSeverity.Warning));
+            foreach (var criticalHigh in limits)
+            {
+                List<(string, double, AlertRuleSeverity)> rules =
+                    [("below", criticalLow, AlertRuleSeverity.Critical), ("above", criticalHigh, AlertRuleSeverity.Critical)];
+                if (low is { } l) rules.Add(("below", l, AlertRuleSeverity.Warning));
+                if (high is { } h) rules.Add(("above", h, AlertRuleSeverity.Warning));
 
-            var (urgentLowBound, lowBound, highBound, urgentHighBound) =
-                GlucoseStatusClassifier.ResolveThresholds(Defaults, rules);
+                var (urgentLowBound, lowBound, highBound, urgentHighBound) =
+                    GlucoseStatusClassifier.ResolveThresholds(Defaults, rules);
 
-            new[] { urgentLowBound, lowBound, highBound, urgentHighBound }.Should().BeInAscendingOrder();
-            urgentHighBound.Should().Be(criticalHigh);
-            urgentLowBound.Should().Be(Math.Min(criticalLow, criticalHigh));
-        }
+                new[] { urgentLowBound, lowBound, highBound, urgentHighBound }.Should().BeInAscendingOrder();
+                urgentHighBound.Should().Be(criticalHigh);
+                urgentLowBound.Should().Be(Math.Min(criticalLow, criticalHigh));
+            }
     }
 
     [Fact]
