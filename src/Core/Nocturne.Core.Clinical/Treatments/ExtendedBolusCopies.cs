@@ -29,6 +29,11 @@ namespace Nocturne.Core.Clinical.Treatments;
 /// is late. A dual bolus that does not say how it was split takes the split from the temp basal
 /// (<see cref="Split"/>). A temp basal with no known schedule under it has no known rate above it, so it is left as it is.
 /// </para>
+/// <para>
+/// One given beside the basal (<see cref="TempBasal.ExtendedBolusRate"/>) says its own rate, so it needs no schedule, and
+/// over the time of the bolus it gives nothing to the basal that another record measures. Where its own source also
+/// reports the temp basal that delivered it, that temp basal is the copy (<see cref="ExtendedBolusOverlay"/>).
+/// </para>
 /// </remarks>
 public sealed class ExtendedBolusCopies
 {
@@ -42,7 +47,7 @@ public sealed class ExtendedBolusCopies
     private static readonly HashSet<string> ReportsAllUnitsWithoutSplit =
         new(StringComparer.OrdinalIgnoreCase) { DataSources.MyLifeConnector };
 
-    private readonly Dictionary<string, long[]> _streamStarts;
+    private readonly Dictionary<(string Stream, bool Beside), long[]> _streamStarts;
 
     private readonly Dictionary<Guid, (double Extended, double Minutes)> _splits = [];
 
@@ -55,27 +60,30 @@ public sealed class ExtendedBolusCopies
     public ExtendedBolusCopies(IReadOnlyList<TempBasal> temps, IReadOnlyList<Bolus> boluses, ScheduledBasal scheduled)
     {
         _streamStarts = temps
-            .GroupBy(StatisticsService.TempBasalStreamKey)
+            .GroupBy(StreamOf)
             .ToDictionary(g => g.Key, g => g.Select(t => t.StartMills).Distinct().Order().ToArray());
+        var alsoTemps = temps.Where(t => t.ExtendedBolusRate is null && IsExtendedBolus(t)).Select(t => t.StartMills).ToList();
         var fits = (
             from temp in temps.Where(IsExtendedBolus)
+            where temp.ExtendedBolusRate is null || !alsoTemps.Any(start => ExtendedBolusOverlay.IsCopy(start, temp.StartMills))
             let rate = scheduled.Under(temp, temp.StartMills)
-            where rate < temp.Rate
+            let above = temp.ExtendedBolusRate ?? temp.Rate - rate
+            where above > 0
             from bolus in boluses
-            where MayBeOne(temp, bolus) && GaveTheSame(temp.Rate!.Value - rate.Value, RanForMs(temp), bolus)
-            select (Temp: temp, Rate: rate.Value, Bolus: bolus)).ToList();
+            where MayBeOne(temp, bolus) && GaveTheSame(above.Value, RanForMs(temp), bolus)
+            select (Temp: temp, Rate: rate, Above: above.Value, Bolus: bolus)).ToList();
         var bolusesOf = fits.ToLookup(f => f.Temp, f => f.Bolus, ReferenceEqualityComparer.Instance);
         var tempsOf = fits.ToLookup(f => (f.Bolus.Id, Source: SourceOf(f.Temp.DataSource).ToUpperInvariant()));
 
-        var copies = new Dictionary<TempBasal, (double Rate, Bolus Bolus)>(ReferenceEqualityComparer.Instance);
-        foreach (var (temp, rate, bolus) in fits)
+        var copies = new Dictionary<TempBasal, (double? Rate, Bolus Bolus)>(ReferenceEqualityComparer.Instance);
+        foreach (var (temp, rate, above, bolus) in fits)
         {
             // Each source of temp basals reports a bolus once, so a mirror's copy is no second one.
             if (bolusesOf[temp].Count() > 1 || tempsOf[(bolus.Id, SourceOf(temp.DataSource).ToUpperInvariant())].Count() > 1)
                 continue;
             copies.Add(temp, (rate, bolus));
             if (SplitIsUnknown(bolus))
-                _splits.TryAdd(bolus.Id, (UnitsOver(RanForMs(temp), temp.Rate!.Value - rate), RanForMs(temp) / 60_000.0));
+                _splits.TryAdd(bolus.Id, (UnitsOver(RanForMs(temp), above), RanForMs(temp) / 60_000.0));
         }
 
         TempBasals = [.. temps.SelectMany(t => copies.TryGetValue(t, out var copy) ? Counted(t, copy.Rate, copy.Bolus) : [t])];
@@ -146,17 +154,19 @@ public sealed class ExtendedBolusCopies
         [.. boluses.Select(b => _splits.TryGetValue(b.Id, out var split) ? b.WithExtendedPart(split.Extended, split.Minutes) : b)];
 
     /// <summary>The temp basal at its schedule while the bolus ran, and the rest of it, if any, as it is.</summary>
-    private IEnumerable<TempBasal> Counted(TempBasal temp, double scheduledRate, Bolus bolus)
+    private IEnumerable<TempBasal> Counted(TempBasal temp, double? scheduledRate, Bolus bolus)
     {
         var delivery = BolusDelivery.Of(bolus);
         var end = temp.StartMills + RanForMs(temp);
         var covered = temp.StartMills + delivery.ExtendedMs;
         if (delivery.ExtendedMs == 0 || end - covered <= LengthTolerance.TotalMilliseconds)
-            return [temp.AtSchedule(scheduledRate, bolus)];
+            return AtSchedule(temp);
 
         var rest = temp.WithSpan(covered, end);
         (rest.ScheduledRate, rest.ContinuesABolus) = (scheduledRate, true);
-        return [temp.WithSpan(temp.StartMills, covered).AtSchedule(scheduledRate, bolus), rest];
+        return [.. AtSchedule(temp.WithSpan(temp.StartMills, covered)), rest];
+
+        IEnumerable<TempBasal> AtSchedule(TempBasal piece) => scheduledRate is { } rate ? [piece.AtSchedule(rate, bolus)] : [];
     }
 
     private static bool GaveTheSame(double aboveSchedule, long ranFor, Bolus bolus)
@@ -183,10 +193,14 @@ public sealed class ExtendedBolusCopies
     /// </summary>
     private long RanForMs(TempBasal temp)
     {
-        var starts = _streamStarts[StatisticsService.TempBasalStreamKey(temp)];
+        var starts = _streamStarts[StreamOf(temp)];
         var next = SortedSearch.FirstEndingAfter(starts, temp.StartMills, static start => start);
         return (next < starts.Length ? Math.Min(temp.EndMills!.Value, starts[next]) : temp.EndMills!.Value) - temp.StartMills;
     }
+
+    /// <summary>A temp basal does not end the bolus given beside it, nor the bolus a temp basal.</summary>
+    private static (string Stream, bool Beside) StreamOf(TempBasal temp) =>
+        (StatisticsService.TempBasalStreamKey(temp), temp.ExtendedBolusRate is not null);
 
     private static bool IsExtendedBolus(TempBasal temp) =>
         temp is { Origin: TempBasalOrigin.ExtendedBolus, Rate: > 0 } && temp.EndMills > temp.StartMills;

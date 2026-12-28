@@ -1,3 +1,4 @@
+using Nocturne.API.Services.Realtime;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -62,8 +63,9 @@ internal sealed class DevicePublisher : ConnectorPublisherBase, IDevicePublisher
         ITenantAccessor tenantAccessor,
         IDocumentProcessingService processing,
         ILogger<DevicePublisher> logger,
-        IRejectedUploadRecorder? rejected = null)
-        : base(auditContext, skips, tenantAccessor, processing, logger, rejected)
+        IRejectedUploadRecorder? rejected = null,
+        TreatmentTelling? telling = null)
+        : base(auditContext, skips, tenantAccessor, processing, logger, rejected, telling)
     {
         _deviceStatuses = deviceStatuses ?? throw new ArgumentNullException(nameof(deviceStatuses));
         _deviceEventRepository = deviceEventRepository ?? throw new ArgumentNullException(nameof(deviceEventRepository));
@@ -81,7 +83,9 @@ internal sealed class DevicePublisher : ConnectorPublisherBase, IDevicePublisher
 
     /// <remarks>
     /// A device a person deleted stays deleted. A stored one keeps what the connector has no value for
-    /// (<see cref="WithStoredValues"/>).
+    /// (<see cref="WithStoredValues"/>). A connector can send its devices after the records they explain, so a new or
+    /// changed one is given those (<see cref="IPatientDeviceHistory.ExplainAsync"/>). When that fails after the device
+    /// is stored, the next publish sees no change and does not try again.
     /// </remarks>
     public async Task<bool> PublishPatientDevicesAsync(
         IEnumerable<PatientDevice> devices,
@@ -100,6 +104,7 @@ internal sealed class DevicePublisher : ConnectorPublisherBase, IDevicePublisher
             var skippedDeleted = 0;
             using (PushSystemAudit())
             {
+                List<(PatientDevice? Previous, PatientDevice Current)> written = [];
                 foreach (var device in list)
                 {
                     // Upsert on the connector's deterministic Id so re-syncs update the same row.
@@ -107,11 +112,13 @@ internal sealed class DevicePublisher : ConnectorPublisherBase, IDevicePublisher
                     if (existing is null && await _patientDeviceRepository.IsDeletedAsync(device.Id, cancellationToken))
                         skippedDeleted++;
                     else
-                        await WriteRefusingAsync(device, source, () => existing is null
-                            ? _patientDeviceRepository.CreateAsync(device, origin, cancellationToken)
-                            : _patientDeviceRepository.UpdateAsync(
-                                device.Id, WithStoredValues(device, existing), origin, cancellationToken));
+                        await WriteRefusingAsync(device, source, async () => written.Add((existing, existing is null
+                            ? await _patientDeviceRepository.CreateAsync(device, origin, cancellationToken)
+                            : await _patientDeviceRepository.UpdateAsync(
+                                device.Id, WithStoredValues(device, existing), origin, cancellationToken))));
                 }
+
+                await ExplainAsync(written, cancellationToken);
             }
 
             Logger.LogSkippedDeleted(nameof(PatientDevice), skippedDeleted);
@@ -179,10 +186,11 @@ internal sealed class DevicePublisher : ConnectorPublisherBase, IDevicePublisher
                 // After the updates above, which write the rank a copy was sent with.
                 await _primaryCgm.KeepFirstAsync(WriteOrigin.Backfill, cancellationToken);
 
-                // Once all are stored: a record that two of them could have sent is given to neither.
-                foreach (var (sourceId, previous, copy) in mirrored.Written)
-                    await _patientDeviceHistory.ExplainAsync(
-                        copiedBefore.Contains(sourceId) && !unfinished.Contains(sourceId) ? previous : null, copy, cancellationToken);
+                await ExplainAsync(
+                    mirrored.Written.Select(written => (
+                        copiedBefore.Contains(written.SourceId) && !unfinished.Contains(written.SourceId) ? written.Previous : null,
+                        written.Current)),
+                    cancellationToken);
                 return mirrored.Rows;
             }
         }
@@ -191,6 +199,16 @@ internal sealed class DevicePublisher : ConnectorPublisherBase, IDevicePublisher
             LogPublishFailure(ex, devices, source);
             return null;
         }
+    }
+
+    /// <summary>
+    /// Gives each written device the records it explains. Called once all are stored: a record that two of them could
+    /// have sent is given to neither.
+    /// </summary>
+    private async Task ExplainAsync(IEnumerable<(PatientDevice? Previous, PatientDevice Current)> written, CancellationToken ct)
+    {
+        foreach (var (previous, current) in written)
+            await _patientDeviceHistory.ExplainAsync(previous, current, ct);
     }
 
     /// <inheritdoc />
@@ -225,6 +243,7 @@ internal sealed class DevicePublisher : ConnectorPublisherBase, IDevicePublisher
         try
         {
             using var publish = UpstreamFingerprintScope.Open(fingerprints);
+            using var telling = TellAsASync();
             var written = await _deviceStatuses.CreateDeviceStatusesAsync(list, source, origin, cancellationToken);
 
             Logger.LogSkippedDeleted(nameof(DeviceStatus), written.SkippedDeleted);
@@ -329,7 +348,19 @@ internal sealed class DevicePublisher : ConnectorPublisherBase, IDevicePublisher
                 {
                     [(source, id)] = IDecomposedDeviceStatusKeys.WriteUnderWay,
                 }))
-                    await _deviceStatuses.RewriteFromUpstreamAsync([status], origin, cancellationToken);
+                {
+                    try
+                    {
+                        await _deviceStatuses.RewriteFromUpstreamAsync([status], origin, cancellationToken);
+                    }
+                    catch (InputRefusedException)
+                    {
+                        // Refused before a row was marked as being written, so there is no mark to replace.
+                        RecordRefused(1);
+                        continue;
+                    }
+                }
+
                 await _statusKeys.FinishWriteAsync(
                     source, new Dictionary<string, string> { [id] = fingerprint }, cancellationToken);
             }

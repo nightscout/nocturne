@@ -1,6 +1,7 @@
 using Nocturne.Core.Models;
 using Nocturne.Core.Contracts.Entries;
 using Nocturne.Core.Contracts.Treatments;
+using Nocturne.Infrastructure.Data.Repositories.V4;
 
 namespace Nocturne.API.Services.Treatments;
 
@@ -104,10 +105,14 @@ internal interface IV4ToLegacyProjectionService
 
     /// <summary>
     /// The treatments reads serve from the rows whose serving a delete or a restore of <paramref name="rows"/> can
-    /// change: the copies of each, live or deleted, the halves of its meal, its calculation, and the Notes and records of its
+    /// change: the copies of each, live or deleted, the halves of its meal, the parts of its dose, and the Notes and records of its
     /// treatment. The difference from <see cref="GetServedNowAsync"/> after the write is what it changed.
     /// </summary>
-    Task<ServedRows> GetServedAroundAsync(IReadOnlyCollection<StoredTreatmentRow> rows, CancellationToken ct = default);
+    /// <param name="rows">The rows the write names.</param>
+    /// <param name="joins">The correlation id the write moves them to, whose other records they are then served with.</param>
+    /// <param name="ct">Cancels the operation.</param>
+    Task<ServedRows> GetServedAroundAsync(
+        IReadOnlyCollection<StoredTreatmentRow> rows, Guid? joins = null, CancellationToken ct = default);
 
     /// <summary>
     /// The treatments reads serve now from the rows of <paramref name="before"/>, and from those another write put around
@@ -123,6 +128,12 @@ internal interface IV4ToLegacyProjectionService
     /// with them or shown in place of a deleted one, each once. A row the caller cannot read is left out.
     /// </summary>
     Task<ServedByRows> GetServedRowsAsync(IReadOnlyCollection<Guid> rows, CancellationToken ct = default);
+
+    /// <summary>Those of <paramref name="rows"/> v3 clients are not told of (<see cref="Infrastructure.Data.Extensions.LoopRecords"/>).</summary>
+    Task<IReadOnlySet<Guid>> GetWithheldFromLoopsAsync(IReadOnlyCollection<Guid> rows, CancellationToken ct = default);
+
+    /// <summary>As <see cref="GetServedRowsAsync"/>, reading only the tables the rows are in.</summary>
+    Task<ServedByRows> GetServedRecordsAsync(IReadOnlyCollection<StoredTreatmentRow> rows, CancellationToken ct = default);
 
     /// <summary>
     /// What <paramref name="write"/> changed of the treatments stored records are served as, by the records it deleted
@@ -171,6 +182,12 @@ internal interface IV4ToLegacyProjectionService
     /// </summary>
     Task<IReadOnlyDictionary<string, Treatment>> GetProjectedStateSpanTreatmentsAsync(
         IReadOnlyCollection<string> ids, CancellationToken ct = default);
+
+    /// <summary>
+    /// The row of a treatment with the own id <paramref name="id"/> names that the system deleted
+    /// (<see cref="ILegacyTreatmentTable.SystemDeleted"/>), or none.
+    /// </summary>
+    Task<LegacyWireIdLookups.KeyedRow?> GetSystemDeletedRowAsync(string id, CancellationToken ct = default);
 
     /// <summary>
     /// The deleted state spans decomposed from a treatment that has that id, by any id a client may

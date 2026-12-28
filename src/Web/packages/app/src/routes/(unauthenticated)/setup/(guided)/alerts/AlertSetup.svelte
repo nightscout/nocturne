@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount, untrack } from "svelte";
+  import { onDestroy, onMount, untrack } from "svelte";
   import { resolve } from "$app/paths";
   import { page } from "$app/state";
   import ArrowRight from "@lucide/svelte/icons/arrow-right";
@@ -17,6 +17,7 @@
   import { describeSubmitError } from "#lib/forms/submit-error.js";
   import {
     confirmSetupTestAlertReceived,
+    getAlertSetup,
     getSetupTestAlert,
     keepSetupChannel,
     saveAlertSetup,
@@ -25,7 +26,6 @@
   } from "#lib/api/generated/setupAlerts.generated.remote.js";
   import { getSetupHub } from "#lib/api/generated/setupHubs.generated.remote.js";
   import {
-    AlertChannelState,
     AlertRouting,
     AlertThresholdSource,
     ChannelType,
@@ -35,9 +35,16 @@
     type StarterAlertRule,
   } from "#lib/api/index.js";
   import ChannelsSection from "#lib/components/alerts/ChannelsSection.svelte";
+  import ChannelsNotSent from "#lib/components/alerts/ChannelsNotSent.svelte";
   import { findChannelMeta } from "#lib/components/alerts/channelMeta.js";
+  import { channelRepairText, isNotSending } from "#lib/components/alerts/channelState.svelte.js";
   import { channelLabel as channelKindLabel } from "#lib/components/alerts/channelText.svelte.js";
-  import { toChannelDef, toChannelRequest, type ChannelDef } from "#lib/components/alerts/types.js";
+  import {
+    channelStateOf,
+    toChannelDef,
+    toChannelRequest,
+    type ChannelDef,
+  } from "#lib/components/alerts/types.js";
   import {
     getNotificationPermission,
     requestNotificationPermission,
@@ -73,6 +80,9 @@
   // owner's account that the page raises as a system notification.
   onMount(() => listenForAlertNotifications(() => page.data.effectivePermissions));
 
+  let destroyed = false;
+  onDestroy(() => (destroyed = true));
+
   const caregiver = $derived(status.routing === AlertRouting.ToYouAsCaregiver);
   const unitLabel = $derived(getUnitLabel(status.glucoseUnits === "mmol" ? "mmol" : "mg/dl"));
   const urgentLowOff = $derived(
@@ -94,11 +104,14 @@
         ? arrivedWhileClosed
         : status.deliversWhileClosed || sent.some((d) => d.deliversWhileClosed))
   );
-  const savedChannelToKeep = $derived(
-    (status.channels ?? []).some((c) => c.state === AlertChannelState.Stopped && c.typedIn === true)
-  );
-  const savedChannelOnIdleRelay = $derived(
-    (status.channels ?? []).some((c) => c.state === AlertChannelState.RelayUnavailable)
+  /** What to do about each saved channel that does not send, so that the next test reaches it. */
+  const channelsToRepair = $derived((status.channels ?? []).map(toChannelDef).filter(isNotSending));
+  /**
+   * Whether the test arrived nowhere and a channel that works while Nocturne is closed does not
+   * send: it then needs its repair, not another place.
+   */
+  const closedChannelToRepair = $derived(
+    arrived.length === 0 && channelsToRepair.some((c) => c.channelType !== ChannelType.InApp)
   );
   const needsAcknowledgement = $derived(
     !status.needsDeliveryWhileClosed && arrived.length > 0 && !arrivedWhileClosed
@@ -136,6 +149,14 @@
     if (type === ChannelType.InApp) return "This device";
     const meta = findChannelMeta(type);
     return meta ? channelKindLabel(meta.type) : String(type);
+  }
+
+  function channelName(channel: ChannelDef): string {
+    const place =
+      channel.destinationLabel ||
+      (channel.channelType === ChannelType.InApp ? undefined : channel.destination);
+    const kind = channelLabel(channel.channelType);
+    return place ? `${kind} (${place})` : kind;
   }
 
   async function run(action: () => Promise<void>, fallback: string) {
@@ -180,7 +201,15 @@
 
   let unedited = JSON.stringify(edits());
 
+  /** The channels a test goes to, as far as the page knows them. */
+  const places = (of: AlertSetupStatus) =>
+    JSON.stringify([
+      of.toThisDevice,
+      (of.channels ?? []).map((c) => [c.channelType, c.destination, c.state]),
+    ]);
+
   async function save() {
+    const testedPlaces = places(status);
     saving = true;
     try {
       status = await saveAlertSetup(edits());
@@ -196,13 +225,14 @@
     sameForEvery = false;
     uneditedChannels = JSON.stringify(chosenChannels());
     unedited = JSON.stringify(edits());
+    // A test sent before went to the channels as they were, so its arrival is not asked about.
+    if (places(status) !== testedPlaces) answer = null;
   }
 
   async function keepChannel(channelId: string) {
     busy = true;
     try {
       status = await keepSetupChannel(channelId);
-      // A test sent before may not have reached the channel, so its arrival is not asked about.
       answer = null;
       return status.channels;
     } finally {
@@ -220,17 +250,36 @@
       test = await sendSetupTestAlert();
       ticked = [];
       answer = "asking";
-      await followTest(test.instanceId!);
+      await readChannelStates();
+      void followTest(test.instanceId!);
     }, "We could not send a test alert.");
 
-  /** Follows the test's deliveries until none is still sending, for the troubleshooting list. */
+  /** Takes the state of each channel as it was when the test was sent, and leaves the edits alone. */
+  async function readChannelStates() {
+    // The send refreshed the query, so this is the new answer.
+    const read = await Promise.resolve(getAlertSetup()).catch(() => null);
+    if (!read) return;
+    status = read;
+    for (const row of channels) {
+      const stored = read.channels?.find((c) => c.id !== undefined && c.id === row.id);
+      if (stored) Object.assign(row, channelStateOf(stored));
+    }
+  }
+
+  /**
+   * Follows the test's deliveries until none is still sending, while the page stays usable. A read
+   * that fails is tried again: the test itself was sent.
+   */
   async function followTest(instanceId: string) {
     for (let i = 0; i < 20; i++) {
-      const current = await fresh(getSetupTestAlert(instanceId));
-      if (test?.instanceId !== instanceId) return;
-      test = current;
-      if (!current.deliveries?.some((d) => d.status === "pending")) return;
+      const current = await fresh(getSetupTestAlert(instanceId)).catch(() => null);
+      if (destroyed || test?.instanceId !== instanceId) return;
+      if (current) {
+        test = current;
+        if (!current.deliveries?.some((d) => d.status === "pending")) return;
+      }
       await new Promise((r) => setTimeout(r, 1500));
+      if (destroyed || test?.instanceId !== instanceId) return;
     }
   }
 
@@ -520,19 +569,22 @@
           </fieldset>
         {:else}
           <p class="text-base font-medium">Did it arrive?</p>
+          {#if sent.length === 0}
+            <p class="text-sm text-warning" data-testid="alerts-test-failed">
+              Nocturne could not send it.
+            </p>
+          {/if}
         {/if}
-        {#if needsClosedChannel}
+        {#if channelsToRepair.length > 0}
+          <ChannelsNotSent
+            heading="These channels do not send alerts now. When they can send again, send another test."
+            messages={channelsToRepair.map((c) => `${channelName(c)}: ${channelRepairText(c)}`)}
+          />
+        {/if}
+        {#if needsClosedChannel && !closedChannelToRepair}
           <p class="text-sm text-muted-foreground" data-testid="alerts-needs-closed-channel">
-            {#if savedChannelToKeep}
-              To finish, keep the channel that stopped, or replace it with one that works while
-              Nocturne is closed. Then send another test.
-            {:else if savedChannelOnIdleRelay}
-              Nocturne Relay does not send alerts now. To finish, send another test when it sends
-              alerts again, or add a channel that does not use it.
-            {:else}
-              To finish, send alerts somewhere that works while Nocturne is closed, then send
-              another test.
-            {/if}
+            To finish, send alerts somewhere that works while Nocturne is closed, then send another
+            test.
           </p>
         {:else if needsAcknowledgement}
           <div class="flex items-start gap-2">
@@ -601,7 +653,7 @@
       {/if}
 
       <div class="flex flex-wrap items-center gap-3">
-        {#if answer !== "asking"}
+        {#if answer !== "asking" || channelsToRepair.length > 0 || sent.length === 0}
           <Button disabled={busy || !anyOn} onclick={sendTest}>
             {test ? "Send another test" : "Send a test alert"}
           </Button>

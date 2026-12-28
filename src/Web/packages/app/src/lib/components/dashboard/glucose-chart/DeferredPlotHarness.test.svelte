@@ -5,6 +5,7 @@
   import { createLegendState } from "@nocturne/charts";
   import { transformChartData } from "@nocturne/charts/core";
   import type { BasalDeliveryOrigin, MealPeriod } from "#lib/api/index.js";
+  import type { RealtimeStore } from "#lib/stores/realtime-store.svelte.js";
   import type { PredictionData } from "#lib/api/predictions.remote.js";
   import type { GlucoseUnits } from "#lib/stores/appearance-store.svelte.js";
   import GlucoseChartCard from "./GlucoseChartCard.svelte";
@@ -19,7 +20,13 @@
     glucoseUnits?: GlucoseUnits;
     carbMarkers?: { time: number; carbs: number; mealPeriod?: MealPeriod }[];
     bgCheckMarkers?: { time: number; glucose: number }[];
-    bolusMarkers?: { time: number; insulin: number; extendedPartInBasal?: boolean }[];
+    bolusMarkers?: {
+      time: number;
+      insulin: number;
+      treatmentId?: string;
+      extendedPartInBasal?: boolean;
+    }[];
+    basalInjectionMarkers?: { id: string; time: number; units: number }[];
     basalSeries?: {
       timestamp: number;
       rate: number;
@@ -50,6 +57,7 @@
     plotSnapshot?: string;
     /** Hands the test the setter for `deferDrawing`. */
     onready: (setDeferred: (deferred: boolean) => void) => void;
+    onstore?: (store: RealtimeStore) => void;
   }
 
   let {
@@ -61,6 +69,7 @@
     carbMarkers = [],
     bgCheckMarkers = [],
     bolusMarkers = [],
+    basalInjectionMarkers = [],
     basalSeries = [],
     iobSeries = [],
     cobSeries = [],
@@ -74,9 +83,12 @@
     invalidGlucoseData = [],
     plotSnapshot,
     onready,
+    onstore,
   }: Props = $props();
 
-  createTestRealtimeStore();
+  const store = createTestRealtimeStore();
+  // svelte-ignore state_referenced_locally
+  onstore?.(store);
 
   const legend = createLegendState();
   // svelte-ignore state_referenced_locally
@@ -95,6 +107,7 @@
       bolusMarkers,
       carbMarkers,
       bgCheckMarkers,
+      basalInjectionMarkers,
       basalSeries,
       iobSeries,
       cobSeries,

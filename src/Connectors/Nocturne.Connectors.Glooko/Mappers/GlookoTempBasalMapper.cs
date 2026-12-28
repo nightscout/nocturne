@@ -10,8 +10,8 @@ public class GlookoTempBasalMapper
 {
     private readonly string _connectorSource;
     private readonly ILogger _logger;
-    private readonly GlookoTimeMapper _timeMapper;
     private readonly GlookoV2Spans _v2Spans;
+    private readonly GlookoV3Spans _v3Spans;
 
     public GlookoTempBasalMapper(
         string connectorSource,
@@ -19,9 +19,10 @@ public class GlookoTempBasalMapper
         ILogger logger)
     {
         _connectorSource = connectorSource ?? throw new ArgumentNullException(nameof(connectorSource));
-        _timeMapper = timeMapper ?? throw new ArgumentNullException(nameof(timeMapper));
+        ArgumentNullException.ThrowIfNull(timeMapper);
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _v2Spans = new GlookoV2Spans(connectorSource, timeMapper, logger);
+        _v3Spans = new GlookoV3Spans(timeMapper);
     }
 
     public GlookoTempBasals TransformV3ToTempBasals(GlookoV3GraphResponse graphData)
@@ -37,15 +38,9 @@ public class GlookoTempBasalMapper
 
         // SuspendBasal -> TempBasal with rate=0, origin=Suspended
         if (series.SuspendBasal != null)
-            foreach (var suspend in Readable(series.SuspendBasal, "V3 suspendBasal", ref skipped))
+            foreach (var (suspend, startTimestamp, endTimestamp, again) in _v3Spans.Place(
+                     Readable(series.SuspendBasal, "V3 suspendBasal", ref skipped)))
             {
-                var startTimestamp = _timeMapper.GetCorrectedGlookoTime(suspend.X);
-                var durationSeconds = suspend.Duration ?? 0;
-                var endTimestamp =
-                    durationSeconds > 0
-                        ? startTimestamp.AddSeconds(durationSeconds)
-                        : (DateTime?)null;
-
                 tempBasals.Add(
                     new TempBasal
                     {
@@ -56,22 +51,16 @@ public class GlookoTempBasalMapper
                         Origin = TempBasalOrigin.Suspended,
                         Device = null,
                         App = null,
-                        LegacyId = GlookoTempBasalId.V3Suspend.Of(suspend.X),
+                        LegacyId = GlookoTempBasalId.V3Suspend.Of(suspend.X, again),
                     }
                 );
             }
 
         // LgsPlgs -> TempBasal with rate=0, origin=Algorithm or Suspended
         if (series.LgsPlgs != null)
-            foreach (var lgsEvent in Readable(series.LgsPlgs, "V3 lgsPlgs", ref skipped))
+            foreach (var (lgsEvent, startTimestamp, endTimestamp, again) in _v3Spans.Place(
+                     Readable(series.LgsPlgs, "V3 lgsPlgs", ref skipped)))
             {
-                var startTimestamp = _timeMapper.GetCorrectedGlookoTime(lgsEvent.X);
-                var durationSeconds = lgsEvent.Duration ?? 0;
-                var endTimestamp =
-                    durationSeconds > 0
-                        ? startTimestamp.AddSeconds(durationSeconds)
-                        : (DateTime?)null;
-
                 var origin = lgsEvent.EventType?.ToUpperInvariant() == "SUSPEND"
                     ? TempBasalOrigin.Suspended
                     : TempBasalOrigin.Algorithm;
@@ -86,25 +75,19 @@ public class GlookoTempBasalMapper
                         Origin = origin,
                         Device = null,
                         App = null,
-                        LegacyId = GlookoTempBasalId.V3LgsPlgs.Of(lgsEvent.X),
+                        LegacyId = GlookoTempBasalId.V3LgsPlgs.Of(lgsEvent.X, again),
                     }
                 );
             }
 
         // TemporaryBasal -> TempBasal with actual rate, origin=Manual
         if (series.TemporaryBasal != null)
-            foreach (var tempBasal in Readable(series.TemporaryBasal, "V3 temporaryBasal", ref skipped))
+            foreach (var (tempBasal, startTimestamp, endTimestamp, again) in _v3Spans.Place(
+                     Readable(series.TemporaryBasal, "V3 temporaryBasal", ref skipped)))
             {
-                var startTimestamp = _timeMapper.GetCorrectedGlookoTime(tempBasal.X);
-                var durationSeconds = tempBasal.Duration ?? 0;
-                var endTimestamp =
-                    durationSeconds > 0
-                        ? startTimestamp.AddSeconds(durationSeconds)
-                        : (DateTime?)null;
-
                 var rate = tempBasal.Y;
                 if (tempBasal.RateIsUnread)
-                    unreadRates.Add(GlookoTempBasalId.V3Temporary.Of(tempBasal.X));
+                    unreadRates.Add(GlookoTempBasalId.V3Temporary.Of(tempBasal.X, again));
 
                 tempBasals.Add(
                     new TempBasal
@@ -116,7 +99,7 @@ public class GlookoTempBasalMapper
                         Origin = TempBasalOrigin.Manual,
                         Device = null,
                         App = null,
-                        LegacyId = GlookoTempBasalId.V3Temporary.Of(tempBasal.X),
+                        LegacyId = GlookoTempBasalId.V3Temporary.Of(tempBasal.X, again),
                     }
                 );
             }
@@ -129,18 +112,12 @@ public class GlookoTempBasalMapper
         // ScheduledRate when the delivered rate diverges from the programmed schedule, so we
         // leave ScheduledRate null here rather than asserting "delivered == scheduled".
         if (series.ScheduledBasal != null)
-            foreach (var basal in Readable(series.ScheduledBasal, "V3 scheduledBasal", ref skipped).Where(b => !b.Interpolated))
+            foreach (var (basal, startTimestamp, endTimestamp, again) in _v3Spans.Place(
+                     [.. Readable(series.ScheduledBasal, "V3 scheduledBasal", ref skipped).Where(b => !b.Interpolated)]))
             {
-                var startTimestamp = _timeMapper.GetCorrectedGlookoTime(basal.X);
-                var durationSeconds = basal.Duration ?? 0;
-                var endTimestamp =
-                    durationSeconds > 0
-                        ? startTimestamp.AddSeconds(durationSeconds)
-                        : (DateTime?)null;
-
                 var rate = basal.Y;
                 if (basal.RateIsUnread)
-                    unreadRates.Add(GlookoTempBasalId.V3Scheduled.Of(basal.X));
+                    unreadRates.Add(GlookoTempBasalId.V3Scheduled.Of(basal.X, again));
 
                 tempBasals.Add(
                     new TempBasal
@@ -152,7 +129,7 @@ public class GlookoTempBasalMapper
                         Origin = TempBasalOrigin.Scheduled,
                         Device = null,
                         App = null,
-                        LegacyId = GlookoTempBasalId.V3Scheduled.Of(basal.X),
+                        LegacyId = GlookoTempBasalId.V3Scheduled.Of(basal.X, again),
                     }
                 );
             }

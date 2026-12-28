@@ -84,6 +84,16 @@ public interface ITreatmentService
     Task<IReadOnlyList<Treatment>> GetUploadsAtAsync(long mills, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// The id to reach the treatment <paramref name="id"/> named before an edit of its event type, which writes another
+    /// record and so serves it under another id; <paramref name="id"/> itself for every other one.
+    /// </summary>
+    /// <remarks>
+    /// For the classic socket alone, whose clients edit by the id a write acked. A v3 client is told that the old id is
+    /// deleted, and may repeat that delete, which must not reach the treatment.
+    /// </remarks>
+    Task<string> GetCurrentTreatmentIdAsync(string id, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Whether <paramref name="id"/>, as the client sent it, names a treatment the user deleted, so a save under it
     /// must not bring the treatment back
     /// </summary>
@@ -173,7 +183,8 @@ public interface ITreatmentService
     /// Each treatment that created or changed a record is announced as reads serve it, under the id
     /// reads serve. One already stored as sent is returned as served but not announced, and one the
     /// user had deleted, which is not written again, is not announced. A <see cref="WriteOrigin.Backfill"/>
-    /// <paramref name="origin"/> announces no create: no real-time broadcast and no write-back.
+    /// <paramref name="origin"/> announces no create: no write-back, and no real-time broadcast but that of the
+    /// treatments in force when a connector's sync writes them.
     /// </remarks>
     /// <returns>
     /// Created treatments with assigned IDs, carrying how many of their records were not written
@@ -388,6 +399,21 @@ public interface ITreatmentService
     );
 
     /// <summary>
+    /// Writes the carbs of an edit by the id a food log was served under onto the intake held in its place, which no client is
+    /// served; nothing when <paramref name="id"/> names no such log. To the client the treatment stays deleted.
+    /// </summary>
+    /// <param name="id">The id the client names.</param>
+    /// <param name="treatment">The document that replaces it, or null for a patch.</param>
+    /// <param name="patchData">The merge patch, read when <paramref name="treatment"/> is null.</param>
+    /// <param name="cancellationToken">Cancels the write.</param>
+    Task EditHeldFoodLogAsync(
+        string id,
+        Treatment? treatment,
+        JsonElement patchData,
+        CancellationToken cancellationToken = default
+    );
+
+    /// <summary>
     /// Keeps a <paramref name="change"/> to the treatment <paramref name="id"/> names, refused as it could not be read, in
     /// the rejected uploads when it holds a dose that is no number: the stored treatment, with that dose as it was sent. A
     /// patch keeps its own.
@@ -446,6 +472,31 @@ public interface ITreatmentService
     Task SettleWithdrawnPumpEventsAsync(IReadOnlyCollection<Guid> deviceEventIds, DateTime? auditedSince);
 
     /// <summary>
+    /// Takes back what <paramref name="statuses"/>, pump snapshots already deleted or that say something else since, did to
+    /// the pump suspensions, and gives that time to the records left.
+    /// </summary>
+    /// <remarks>As <see cref="SettleDeletedPumpEventsAsync"/>, it is not cancelled, and a failure is logged.</remarks>
+    /// <param name="statuses">The snapshots, as they were.</param>
+    /// <param name="origin">Whether the write is live or a backfill import.</param>
+    Task SettleGonePumpStatusesAsync(IReadOnlyCollection<PumpSnapshot> statuses, WriteOrigin origin);
+
+    /// <summary>
+    /// Deletes the pump suspensions stored under <paramref name="keys"/>, less those a person edited, and gives their time to
+    /// the stored records.
+    /// </summary>
+    /// <returns>How many were deleted.</returns>
+    Task<int> RemovePumpSuspensionsAsync(IReadOnlyCollection<string> keys, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Runs <paramref name="write"/>, which writes a person's or an app's <paramref name="edits"/> of stored device events,
+    /// and moves what a suspend or resume among them gave the pump suspensions to its new time, or takes it back when it
+    /// has another type.
+    /// </summary>
+    /// <remarks>As <see cref="SettleDeletedPumpEventsAsync"/> once the write is done.</remarks>
+    /// <returns>What <paramref name="write"/> returns.</returns>
+    Task<T> EditPumpEventsAsync<T>(IReadOnlyCollection<(DeviceEvent Stored, DeviceEvent Sent)> edits, Func<Task<T>> write);
+
+    /// <summary>
     /// Folds the pump suspends and resumes among <paramref name="deviceEventIds"/>, device events already restored, and
     /// their copies into the pump suspensions.
     /// </summary>
@@ -486,13 +537,32 @@ public interface ITreatmentService
     );
 
     /// <summary>
-    /// Runs <paramref name="write"/>, which deletes or restores the stored rows <paramref name="ids"/> of
+    /// Runs <paramref name="write"/>, which edits, deletes or restores the stored rows <paramref name="ids"/> of
     /// <paramref name="recordType"/> around this service, and tells v1 and v3 clients what it changed of the treatments
-    /// they hold. A type no treatment is served from is only written. A delete of a whole data source does not go
-    /// through here.
+    /// they hold. A type no treatment is served from is only written. A delete of a whole data source goes through
+    /// <see cref="AnnouncingPurgeAsync"/>.
     /// </summary>
+    /// <param name="recordType">The records' type.</param>
+    /// <param name="ids">The rows, looked up once the write has its turn.</param>
+    /// <param name="write">The write.</param>
+    /// <param name="joins">The correlation id an edit moves the rows to, whose other records they are then served with.</param>
+    /// <param name="cancellationToken">Cancels the write.</param>
     Task<T> AnnouncingRowsAsync<T>(
-        Type recordType, Func<Task<IReadOnlyCollection<Guid>>> ids, Func<Task<T>> write,
+        Type recordType, Func<Task<IReadOnlyCollection<Guid>>> ids, Func<Task<T>> write, Guid? joins = null,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Runs <paramref name="purge"/>, a delete of every record of a source, which can cover years. v1 and v3 clients are
+    /// told what it changed of the treatments in force, and once that the collection changed, so that one that keeps older
+    /// treatments reads them again.
+    /// </summary>
+    /// <param name="now">When the purge runs, which says what is in force.</param>
+    /// <param name="current">The rows the purge names that start from the first time on, or still run at the second.</param>
+    /// <param name="purge">The delete.</param>
+    /// <param name="deleted">How many treatment records it deleted.</param>
+    /// <param name="cancellationToken">Cancels the delete.</param>
+    Task<T> AnnouncingPurgeAsync<T>(
+        DateTime now, Func<DateTime, DateTime, Task<ILookup<Type, Guid>>> current, Func<Task<T>> purge, Func<T, long> deleted,
         CancellationToken cancellationToken = default);
 }
 

@@ -30,13 +30,15 @@ public class GlookoTempBasalReconcileIntegrationTests(ApiIntegrationTestFixture 
 
     private static long X(int hour) => Midnight.AddHours(hour).ToUnixTimeSeconds();
 
-    private async Task SyncAsync(string zone, IEnumerable<int> hours)
+    private Task SyncAsync(string zone, IEnumerable<int> hours) => SyncAsync(zone, [.. hours.Select(X)]);
+
+    private async Task SyncAsync(string zone, long[] starts)
     {
         var spans = new GlookoTempBasalMapper(Source, OneZoneGlookoTime.In(zone), NullLogger.Instance).TransformV3ToTempBasals(new GlookoV3GraphResponse
         {
             Series = new GlookoV3Series
             {
-                ScheduledBasal = [.. hours.Select(hour => new GlookoV3BasalDataPoint { X = X(hour), Y = 1, Duration = 3600 })],
+                ScheduledBasal = [.. starts.Select(start => new GlookoV3BasalDataPoint { X = start, Y = 1, Duration = 3600 })],
             },
         }).Spans;
         spans.ForEach(span => span.DataSource = Source);
@@ -80,6 +82,24 @@ public class GlookoTempBasalReconcileIntegrationTests(ApiIntegrationTestFixture 
         var stored = await StoredAsync();
         stored.Should().HaveCount(20);
         stored.Where(row => row.Deleted).Select(row => row.LegacyId).Should().Equal(GlookoTempBasalId.V3Scheduled.Of(X(12)));
+    }
+
+    [Fact]
+    public async Task On_V3_both_basals_of_a_repeated_hour_stay_and_the_one_Glooko_removes_goes()
+    {
+        var midnight = new DateTimeOffset(2026, 11, 1, 0, 0, 0, TimeSpan.Zero).ToUnixTimeSeconds();
+        long[] night = [midnight, midnight + 3600, midnight + 3600, midnight + 7200];
+        const string zone = "America/New_York";
+
+        await SyncAsync(zone, night);
+        await SyncAsync(zone, night);
+
+        (await StoredAsync()).Should().HaveCount(4).And.OnlyContain(row => !row.Deleted);
+
+        await SyncAsync(zone, [midnight, midnight + 3600, midnight + 7200]);
+
+        (await StoredAsync()).Where(row => row.Deleted).Select(row => row.LegacyId)
+            .Should().Equal(GlookoTempBasalId.V3Scheduled.Of(midnight + 3600, again: true));
     }
 
     /// <summary>In New York the clocks show 01:00 to 02:00 twice on 1 November 2026.</summary>

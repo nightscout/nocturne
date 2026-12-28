@@ -98,6 +98,9 @@ public abstract class LegacySocketCollection<T> : ILegacySocketCollection where 
     protected virtual Task<IReadOnlyList<T>> GetUploadedAsync(T record, string id, CancellationToken cancellationToken) =>
         GetAsync(id, cancellationToken);
 
+    /// <summary>The id the document a client holds as <paramref name="id"/> is reached by now.</summary>
+    protected virtual Task<string> CurrentIdAsync(string id, CancellationToken cancellationToken) => Task.FromResult(id);
+
     /// <summary>The records stored for <paramref name="record"/>, or none when the domain refused it.</summary>
     protected abstract Task<IReadOnlyList<T>> CreateAsync(T record, CancellationToken cancellationToken);
 
@@ -126,12 +129,34 @@ public abstract class LegacySocketCollection<T> : ILegacySocketCollection where 
     /// <summary>A document read as the collection's v1 endpoints read it, prepared as they prepare it.</summary>
     protected T Read(JsonObject document)
     {
-        var sent = JsonSerializer.SerializeToElement(document);
+        var sent = JsonSerializer.SerializeToElement(WithTextForNumbers(document));
         var record = NightscoutJsonBody.ReadObject<T>(sent)
             ?? throw new JsonException($"A {Name} document read as null.");
         KeepSent(record, sent);
         return Prepare(record);
     }
+
+    /// <summary>
+    /// <paramref name="document"/> with a number sent as its id or as its time in the text form the record holds, the
+    /// time as Unix milliseconds, as <see cref="NightscoutUploadBody"/> reads one. Every other value is read strictly: a
+    /// dose left out unseen would be acked as stored.
+    /// </summary>
+    private static JsonObject WithTextForNumbers(JsonObject document)
+    {
+        var read = (JsonObject)document.DeepClone();
+        if (read["_id"]?.GetValueKind() == JsonValueKind.Number)
+            read["_id"] = SentId(document);
+        foreach (var field in new[] { "created_at", "startDate" })
+        {
+            if (read[field]?.GetValueKind() == JsonValueKind.Number
+                && read[field]!.Deserialize<double>() is >= 0 and < MaxMills and var mills)
+                read[field] = IsoTimestamp.FromUnixMilliseconds((long)mills);
+        }
+        return read;
+    }
+
+    /// <summary>The end of the year 9999, the last that an ISO time of four digits names.</summary>
+    private const double MaxMills = 253402300800000;
 
     /// <summary>Keeps what <paramref name="sent"/> holds and <paramref name="record"/> cannot. Nothing by default.</summary>
     protected virtual void KeepSent(T record, JsonElement sent)
@@ -191,10 +216,13 @@ public abstract class LegacySocketCollection<T> : ILegacySocketCollection where 
 
     public string WireName(string key) => JsonMergePatch.WireName<T>(key, NightscoutJsonBody.Options);
 
-    public async Task<ILegacySocketDocument?> FindAsync(string id, CancellationToken cancellationToken) =>
-        await GetAsync(id, cancellationToken) is [var record, ..] and var stored
+    public async Task<ILegacySocketDocument?> FindAsync(string id, CancellationToken cancellationToken)
+    {
+        id = await CurrentIdAsync(id, cancellationToken);
+        return await GetAsync(id, cancellationToken) is [var record, ..] and var stored
             ? new Document(this, id, record, stored)
             : null;
+    }
 
     public async Task<IReadOnlyList<LegacySocketStored>> AddAsync(JsonObject document, CancellationToken cancellationToken)
     {
@@ -215,7 +243,7 @@ public abstract class LegacySocketCollection<T> : ILegacySocketCollection where 
         if (SentId(document) is { } id)
         {
             SetId(record, id);
-            if ((await GetUploadedAsync(record, id, cancellationToken)).Count > 0)
+            if ((await GetUploadedAsync(record, await CurrentIdAsync(id, cancellationToken), cancellationToken)).Count > 0)
                 return [];
         }
         else
@@ -244,7 +272,8 @@ public abstract class LegacySocketCollection<T> : ILegacySocketCollection where 
         return await UpdateAsync(id, record, cancellationToken);
     }
 
-    public Task RemoveAsync(string id, CancellationToken cancellationToken) => DeleteAsync(id, cancellationToken);
+    public async Task RemoveAsync(string id, CancellationToken cancellationToken) =>
+        await DeleteAsync(await CurrentIdAsync(id, cancellationToken), cancellationToken);
 
     public bool Permits(JsonObject? document, IReadOnlySet<string> writeScopes) => Permits([], document, writeScopes);
 

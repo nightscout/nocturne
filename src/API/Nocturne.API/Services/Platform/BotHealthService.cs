@@ -7,22 +7,25 @@ namespace Nocturne.API.Services.Platform;
 /// In-memory singleton that tracks bot heartbeat state and derives per-channel availability.
 /// The bot framework posts heartbeats containing the active platform list; this service converts
 /// those heartbeats into <see cref="ChannelStatusEntry"/> records reflecting whether each
-/// <see cref="ChannelType"/> is available, degraded (heartbeat stale), or unavailable (adapter not configured).
+/// <see cref="ChannelType"/> is available, degraded (the bot is silent, or not heard from yet), or unavailable
+/// (adapter not configured).
 /// </summary>
 /// <remarks>
 /// The heartbeat only speaks for the bot's adapters, so a channel type the bot does not deliver
-/// is reported available regardless of heartbeat state. Bot-backed channels are degraded if the
-/// last heartbeat is older than 2 minutes (see <c>StalenessThreshold</c>). The platforms the bot
-/// reaches through Nocturne Relay are stored with the relay registration, not here, so that every
-/// replica reads the same ones (<see cref="Relay.RelayHealth.RelayPlatforms"/>).
+/// is reported available regardless of heartbeat state. The bot counts as stopped once it was silent
+/// for <c>StalenessThreshold</c>, which runs from the start of this process until the first heartbeat:
+/// a restart of the API alone does not count as a stopped bot, nor as one with no platforms. A second
+/// replica that gets no heartbeats would take a running bot for a stopped one. The platforms the bot
+/// reaches through Nocturne Relay are stored with the relay registration, so that every replica reads
+/// the same ones (<see cref="Relay.RelayHealth.RelayPlatforms"/>).
 /// </remarks>
 public sealed class BotHealthService(TimeProvider time)
 {
     private static readonly TimeSpan StalenessThreshold = TimeSpan.FromMinutes(2);
 
-    private string[] _lastPlatforms = [];
-    private DateTime _lastHeartbeat = DateTime.MinValue;
-    private readonly DateTime _startedAt = time.GetUtcNow().UtcDateTime;
+    /// <summary>The platforms of the last heartbeat; null until the first one.</summary>
+    private string[]? _lastPlatforms;
+    private DateTime _silentSince = time.GetUtcNow().UtcDateTime;
     private readonly object _lock = new();
 
     /// <summary>Records a bot heartbeat with the set of currently active platforms.</summary>
@@ -32,25 +35,26 @@ public sealed class BotHealthService(TimeProvider time)
         lock (_lock)
         {
             _lastPlatforms = platforms;
-            _lastHeartbeat = time.GetUtcNow().UtcDateTime;
+            _silentSince = time.GetUtcNow().UtcDateTime;
         }
+    }
+
+    private (string[]? Platforms, bool Stopped) Read()
+    {
+        lock (_lock)
+            return (_lastPlatforms, time.GetUtcNow().UtcDateTime - _silentSince > StalenessThreshold);
     }
 
     /// <summary>
     /// Whether nothing sends a message on the platform of <paramref name="channelType"/>: the bot does not
-    /// reach it, or has not been heard from for <c>StalenessThreshold</c>. That runs from the start of this
-    /// process until the first heartbeat, so a restart of the API alone does not count as a stopped bot.
+    /// reach it, or counts as stopped.
     /// </summary>
     public bool CannotSend(ChannelType channelType)
     {
         if (ChannelDestinations.PlatformOf(channelType) is not { } platform)
             return false;
-        lock (_lock)
-        {
-            var heard = _lastHeartbeat != DateTime.MinValue;
-            return time.GetUtcNow().UtcDateTime - (heard ? _lastHeartbeat : _startedAt) > StalenessThreshold
-                || (heard && !_lastPlatforms.Contains(platform));
-        }
+        var (platforms, stopped) = Read();
+        return stopped || platforms?.Contains(platform) == false;
     }
 
     /// <summary>
@@ -63,19 +67,7 @@ public sealed class BotHealthService(TimeProvider time)
     /// <returns>A read-only list of <see cref="ChannelStatusEntry"/> — one entry per <see cref="ChannelType"/>.</returns>
     public IReadOnlyList<ChannelStatusEntry> GetChannelStatuses(Relay.RelayHealth? relay = null)
     {
-        string[] platforms;
-        DateTime heartbeat;
-
-        lock (_lock)
-        {
-            platforms = _lastPlatforms;
-            heartbeat = _lastHeartbeat;
-        }
-
-        var reportedPlatforms = platforms.ToHashSet();
-
-        var isStale = heartbeat != DateTime.MinValue
-            && time.GetUtcNow().UtcDateTime - heartbeat > StalenessThreshold;
+        var (platforms, stopped) = Read();
 
         return Enum.GetValues<ChannelType>()
             .Select(ct =>
@@ -98,7 +90,7 @@ public sealed class BotHealthService(TimeProvider time)
 
                 entry.ViaRelay = relay?.IsRelayed(ct) == true;
                 entry.FallsBack = ChatBotProvider.SupportedChannelTypes.Contains(ct);
-                if (!reportedPlatforms.Contains(platform))
+                if (platforms?.Contains(platform) == false)
                 {
                     entry.Status = ChannelStatus.Unavailable;
                     entry.Reason = ChannelUnavailableReason.AdapterNotConfigured;
@@ -108,10 +100,15 @@ public sealed class BotHealthService(TimeProvider time)
                     entry.Status = ChannelStatus.Unavailable;
                     entry.Reason = ChannelUnavailableReason.RelayUnavailable;
                 }
-                else if (isStale)
+                else if (stopped)
                 {
                     entry.Status = ChannelStatus.Degraded;
                     entry.Reason = ChannelUnavailableReason.HeartbeatStale;
+                }
+                else if (platforms is null)
+                {
+                    entry.Status = ChannelStatus.Degraded;
+                    entry.Reason = ChannelUnavailableReason.NotReportedYet;
                 }
 
                 return entry;

@@ -1301,6 +1301,105 @@ describe("EntryEditDialog saves", () => {
       expect(commands["carbs.remove"]).toHaveBeenCalledOnce();
     });
 
+    describe("with a long-acting injection", () => {
+      const injection: EntryRecord = {
+        kind: "basalInjection",
+        data: {
+          id: id(6),
+          mills: at,
+          utcOffset: 60,
+          units: 18,
+          notes: "Left leg",
+          dataSource: "manual",
+          correlationId: GROUP,
+          insulinContext: { patientInsulinId: id(7), insulinName: "Lantus" },
+        },
+      };
+      const parts = [bolus, carbs, injection];
+      const stored = {
+        id: id(6),
+        request: {
+          timestamp: new Date(at).toISOString(),
+          utcOffset: 60,
+          units: 18,
+          notes: "Left leg",
+          dataSource: "manual",
+          patientInsulinId: id(7),
+        },
+      };
+
+      async function openBy(entry: EntryRecord) {
+        const onClose = vi.fn();
+        const correlatedRecords = parts.filter((part) => part !== entry);
+        await render(EntryEditDialog, { open: true, entry, correlatedRecords, onClose });
+        return onClose;
+      }
+
+      it.each(parts.map((entry) => ({ kind: entry.kind, entry })))(
+        "opened by its $kind shows all three, and a save without a change keeps the injection",
+        async ({ entry }) => {
+          const onClose = await openBy(entry);
+
+          await expect.element(page.getByLabelText("Insulin (U)")).toHaveValue(4);
+          await expect.element(page.getByLabelText("Carbs (g)")).toHaveValue(45);
+          await expect.element(page.getByLabelText("Units (U)")).toHaveValue(18);
+          await expect.element(page.getByLabelText("Notes")).toHaveValue("Left leg");
+          await expect.element(page.getByText("Lantus")).toBeVisible();
+          await save.click();
+
+          await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+          expect(handlers["basalInjection.update"]).toHaveBeenCalledOnce();
+          expect(received("basalInjection.update")).toEqual(stored);
+          expect(handlers["basalInjection.create"]).not.toHaveBeenCalled();
+          expect(commands["basalInjection.remove"]).not.toHaveBeenCalled();
+        }
+      );
+
+      it("keeps the injection as it is stored when only the carbs are changed", async () => {
+        const onClose = await openBy(bolus);
+
+        await page.getByLabelText("Carbs (g)").fill("50");
+        await save.click();
+
+        await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+        expect(received("carbs.update")).toMatchObject({ id: id(2), request: { carbs: 50 } });
+        expect(received("basalInjection.update")).toEqual(stored);
+      });
+
+      it("changes only the injection when only its units are changed", async () => {
+        const onClose = await openBy(bolus);
+
+        await page.getByLabelText("Units (U)").fill("20");
+        await save.click();
+
+        await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+        expect(received("basalInjection.update")).toEqual({
+          ...stored,
+          request: { ...stored.request, units: 20 },
+        });
+        expect(received("bolus.update")).toMatchObject({ id: id(1), request: { insulin: 4 } });
+        expect(received("carbs.update")).toMatchObject({ id: id(2), request: { carbs: 45 } });
+      });
+
+      it.each([
+        { part: "long-acting injection", kind: "basalInjection", recordId: id(6) },
+        { part: "insulin", kind: "bolus", recordId: id(1) },
+        { part: "carbs", kind: "carbs", recordId: id(2) },
+      ])("deletes only the $part when only it is removed", async ({ part, kind, recordId }) => {
+        const onClose = await openBy(bolus);
+
+        await page.getByRole("button", { name: `Remove ${part}` }).click();
+        await save.click();
+
+        await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+        for (const other of ["bolus", "carbs", "basalInjection"]) {
+          const removed = other === kind;
+          expect(commands[`${other}.remove`].mock.calls).toEqual(removed ? [[recordId]] : []);
+          expect(handlers[`${other}.update`]).toHaveBeenCalledTimes(removed ? 0 : 1);
+        }
+      });
+    });
+
     describe("Delete", () => {
       it("takes both records of a kind that the group holds twice", async () => {
         const more: EntryRecord = {

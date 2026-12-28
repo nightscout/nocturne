@@ -19,7 +19,7 @@ namespace Nocturne.API.Tests.Services.Legacy.Socket;
 [Trait("Category", "Unit")]
 public class StoredLegacySocketCollectionsTests
 {
-    private static readonly DocumentProcessingService FoodProcessing =
+    private static readonly DocumentProcessingService Processing =
         new(TimeProvider.System, NullLogger<DocumentProcessingService>.Instance);
 
     public static TheoryData<ILegacySocketCollection, string> Collections() => new()
@@ -30,7 +30,7 @@ public class StoredLegacySocketCollectionsTests
                 new DocumentProcessingService(TimeProvider.System, NullLogger<DocumentProcessingService>.Instance)),
             "entries"
         },
-        { new FoodSocketCollection(Mock.Of<IFoodService>(), FoodProcessing), "food" },
+        { new FoodSocketCollection(Mock.Of<IFoodService>(), Processing), "food" },
         { new ActivitySocketCollection(Mock.Of<IActivityService>(), Mock.Of<IActivityDecomposer>()), "activity" },
     };
 
@@ -55,7 +55,7 @@ public class StoredLegacySocketCollectionsTests
                 return new BulkWrite<Food>(batch, 0);
             });
 
-        await new FoodSocketCollection(foods.Object, FoodProcessing).AddAsync(
+        await new FoodSocketCollection(foods.Object, Processing).AddAsync(
             JsonNode.Parse("""{"name":"Toast","carbs":15,"gi":7}""")!.AsObject(), CancellationToken.None);
 
         created.Should().ContainSingle().Which.Should().Match<Food>(food => food.Unit == "g" && food.Gi == 2);
@@ -75,7 +75,7 @@ public class StoredLegacySocketCollectionsTests
                 return new BulkWrite<Food>(batch, 0);
             });
 
-        await new FoodSocketCollection(foods.Object, FoodProcessing).AddAsync(
+        await new FoodSocketCollection(foods.Object, Processing).AddAsync(
             JsonNode.Parse("""{"_id":"5f0c00000000000000000009","name":"Toast"}""")!.AsObject(), CancellationToken.None);
 
         created.Should().ContainSingle().Which.Id.Should().Be("5f0c00000000000000000009");
@@ -191,7 +191,7 @@ public class StoredLegacySocketCollectionsTests
             .Callback((string _, Food record, FoodWriteMode _, CancellationToken _) => saved = record)
             .ReturnsAsync((string _, Food record, FoodWriteMode _, CancellationToken _) => record);
 
-        await new FoodSocketCollection(foods.Object, FoodProcessing).ChangeAsync("f1", new JsonObject(), ["unit"], CancellationToken.None);
+        await new FoodSocketCollection(foods.Object, Processing).ChangeAsync("f1", new JsonObject(), ["unit"], CancellationToken.None);
 
         saved!.Unit.Should().Be(new Food().Unit);
     }
@@ -261,7 +261,7 @@ public class StoredLegacySocketCollectionsTests
             .Callback((string _, Food record, FoodWriteMode _, CancellationToken _) => saved = record)
             .ReturnsAsync((string _, Food record, FoodWriteMode _, CancellationToken _) => record);
 
-        await new FoodSocketCollection(foods.Object, FoodProcessing).ChangeAsync(
+        await new FoodSocketCollection(foods.Object, Processing).ChangeAsync(
             "f1", JsonNode.Parse(set)!.AsObject(), [], CancellationToken.None);
 
         (saved!.Unit, (double)saved.Gi).Should().Be((unit, gi));
@@ -291,7 +291,7 @@ public class StoredLegacySocketCollectionsTests
     [Fact]
     public async Task A_document_that_is_not_stored_is_not_found()
     {
-        (await new FoodSocketCollection(Mock.Of<IFoodService>(), FoodProcessing).FindAsync("gone", CancellationToken.None))
+        (await new FoodSocketCollection(Mock.Of<IFoodService>(), Processing).FindAsync("gone", CancellationToken.None))
             .Should().BeNull();
     }
 
@@ -307,7 +307,7 @@ public class StoredLegacySocketCollectionsTests
             .Callback((string _, Food record, FoodWriteMode _, CancellationToken _) => saved = record)
             .ReturnsAsync((string _, Food record, FoodWriteMode _, CancellationToken _) => record);
 
-        await new FoodSocketCollection(foods.Object, FoodProcessing).ChangeAsync(
+        await new FoodSocketCollection(foods.Object, Processing).ChangeAsync(
             "f1", JsonNode.Parse("""{"name":"Rye"}""")!.AsObject(), ["category"], CancellationToken.None);
 
         saved!.Should().BeEquivalentTo(
@@ -355,7 +355,7 @@ public class StoredLegacySocketCollectionsTests
             .Returns((Activity activity) => activity.Type == "heartrate" ? Scope.HeartRateReadWrite : Scope.TreatmentsReadWrite);
         var service = new LegacySocketWriteService(
             [new ActivitySocketCollection(activities.Object, decomposer.Object)],
-            new FakeTimeProvider(), NullLogger<LegacySocketWriteService>.Instance);
+            Processing, new FakeTimeProvider(), NullLogger<LegacySocketWriteService>.Instance);
 
         var answer = await service.HandleAsync(
             socketEvent,
@@ -450,7 +450,7 @@ public class StoredLegacySocketCollectionsTests
             .Returns((Activity activity) => activity.Type == "heartrate" ? Scope.HeartRateReadWrite : Scope.TreatmentsReadWrite);
         var service = new LegacySocketWriteService(
             [new ActivitySocketCollection(activities.Object, decomposer.Object)],
-            new FakeTimeProvider(), NullLogger<LegacySocketWriteService>.Instance);
+            Processing, new FakeTimeProvider(), NullLogger<LegacySocketWriteService>.Instance);
 
         var answer = await service.HandleAsync(
             LegacySocketEvent.DbUpdate,
@@ -480,7 +480,7 @@ public class StoredLegacySocketCollectionsTests
             .Returns(Scope.TreatmentsReadWrite);
         var service = new LegacySocketWriteService(
             [new ActivitySocketCollection(activities.Object, decomposer.Object)],
-            new FakeTimeProvider(), NullLogger<LegacySocketWriteService>.Instance);
+            Processing, new FakeTimeProvider(), NullLogger<LegacySocketWriteService>.Instance);
 
         var answer = await service.HandleAsync(
             LegacySocketEvent.DbRemove,
@@ -508,7 +508,7 @@ public class StoredLegacySocketCollectionsTests
         decomposer.Setup(d => d.RequiredWriteScope(It.IsAny<Activity>())).Returns(Scope.TreatmentsReadWrite);
         var service = new LegacySocketWriteService(
             [new ActivitySocketCollection(activities.Object, decomposer.Object)],
-            new FakeTimeProvider(), NullLogger<LegacySocketWriteService>.Instance);
+            Processing, new FakeTimeProvider(), NullLogger<LegacySocketWriteService>.Instance);
 
         var answer = await service.HandleAsync(
             LegacySocketEvent.DbAdd,
@@ -579,7 +579,7 @@ public class StoredLegacySocketCollectionsTests
     [Fact]
     public void Another_collection_checks_nothing_beyond_its_write_scope()
     {
-        new FoodSocketCollection(Mock.Of<IFoodService>(), FoodProcessing).Permits(null, new HashSet<string>()).Should().BeTrue();
+        new FoodSocketCollection(Mock.Of<IFoodService>(), Processing).Permits(null, new HashSet<string>()).Should().BeTrue();
     }
 
     /// <summary>The id of an upload mostly names nothing, and a read by id then hashes every stored id.</summary>
@@ -591,7 +591,7 @@ public class StoredLegacySocketCollectionsTests
         entries.Setup(e => e.GetUploadedEntryAsync(id, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new Entry { Id = id, Type = "sgv" });
 
-        var added = await new EntrySocketCollection(entries.Object, FoodProcessing)
+        var added = await new EntrySocketCollection(entries.Object, Processing)
             .AddAsync(new JsonObject { ["_id"] = id, ["type"] = "sgv" }, CancellationToken.None);
 
         added.Should().BeEmpty();
@@ -610,7 +610,7 @@ public class StoredLegacySocketCollectionsTests
             .Setup(f => f.UpdateFoodAsync("f1", It.IsAny<Food>(), FoodWriteMode.Legacy, It.IsAny<CancellationToken>()))
             .Callback((string _, Food record, FoodWriteMode _, CancellationToken _) => saved = record)
             .ReturnsAsync((string _, Food record, FoodWriteMode _, CancellationToken _) => record);
-        var collection = new FoodSocketCollection(foods.Object, FoodProcessing);
+        var collection = new FoodSocketCollection(foods.Object, Processing);
 
         var found = (await collection.FindAsync("f1", CancellationToken.None))!;
         found.Body.ContainsKey("protein").Should().BeFalse();

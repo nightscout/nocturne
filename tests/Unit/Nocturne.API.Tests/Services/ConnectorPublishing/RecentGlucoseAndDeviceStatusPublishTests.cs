@@ -368,7 +368,7 @@ public class RecentGlucoseAndDeviceStatusPublishTests : IDisposable
         It.IsAny<string>(), It.IsAny<IReadOnlyDictionary<string, string>>(), It.IsAny<CancellationToken>()), Times.Never);
 
     private void VerifyFinishedOnce(string id) => _statusKeys.Verify(k => k.FinishWriteAsync(
-        Source, It.Is<IReadOnlyDictionary<string, string>>(f => f.Count == 1 && f[id] == FingerprintOf(Status(id))),
+        Source, It.Is<IReadOnlyDictionary<string, string>>(f => f.Count == 1 && f.ContainsKey(id) && f[id] == FingerprintOf(Status(id))),
         It.IsAny<CancellationToken>()), Times.Once);
 
     [Fact]
@@ -486,6 +486,21 @@ public class RecentGlucoseAndDeviceStatusPublishTests : IDisposable
         _createdStatuses.Should().BeEmpty();
     }
 
+    [Fact]
+    public async Task A_status_whose_rewrite_is_refused_does_not_hold_back_the_next_one()
+    {
+        var publisher = StatusPublisher(["ds-refused", "ds"], ("ds-refused", "old"), ("ds", "old"));
+        _deviceStatuses
+            .Setup(d => d.RewriteFromUpstreamAsync(
+                It.Is<IReadOnlyList<DeviceStatus>>(s => s[0].Id == "ds-refused"), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new InputRefusedException(RepresentableInstant.Message));
+
+        (await publisher.PublishRecentDeviceStatusAsync([Status("ds-refused"), Status("ds")], Source, WriteOrigin.Live)).Should().Be(2);
+
+        _rewrittenStatuses.Should().Equal("ds");
+        VerifyFinishedOnce("ds");
+    }
+
     [Theory]
     [MemberData(nameof(StoreFailureTests.StoreFailures), MemberType = typeof(StoreFailureTests))]
     public async Task A_rewrite_that_hits_a_store_failure_reports_the_failure(Exception failure)
@@ -550,7 +565,9 @@ public class RecentGlucoseAndDeviceStatusPublishTests : IDisposable
         var entryService = WritingEntryService.Over(sensorGlucose, meterGlucose, calibration, audit);
 
         return new GlucosePublisher(
-            entryService, new DecomposedEntryKeys(ctxFactory, TimeProvider.System), sensorGlucose, meterGlucose, calibration, Mock.Of<IPatientDeviceStamper>(),
+            entryService, new DecomposedEntryKeys(ctxFactory, TimeProvider.System),
+            new WithdrawnReadings(Mock.Of<IDecomposedEntryKeys>(), NullLogger<WithdrawnReadings>.Instance),
+            sensorGlucose, meterGlucose, calibration, Mock.Of<IPatientDeviceStamper>(),
             audit, new PublishSkipTally(), new SettableTenantAccessor(), Mock.Of<IDocumentProcessingService>(), TimeProvider.System, Mock.Of<IRejectedUploadRecorder>(), NullLogger<GlucosePublisher>.Instance);
     }
 }

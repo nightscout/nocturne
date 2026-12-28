@@ -34,6 +34,7 @@ public static class TempBasalMapper
             Percent = model.Percent,
             ReportedPercent = model.ReportedPercent,
             RateFromSchedule = model.RateFromSchedule,
+            ExtendedBolusRate = model.ExtendedBolusRate,
             Origin = model.Origin.ToString(),
             OriginEvidence = model.OriginEvidence?.ToString(),
             DeviceId = model.DeviceId,
@@ -85,6 +86,7 @@ public static class TempBasalMapper
             Percent = entity.Percent,
             ReportedPercent = entity.ReportedPercent,
             RateFromSchedule = entity.RateFromSchedule,
+            ExtendedBolusRate = entity.ExtendedBolusRate,
             Origin = TempBasalOriginColumns.OriginOf(entity.Origin),
             OriginEvidence = TempBasalOriginColumns.EvidenceOf(entity.OriginEvidence),
             DeviceId = entity.DeviceId,
@@ -127,6 +129,7 @@ public static class TempBasalMapper
         entity.ScheduledRate = model.ScheduledRate;
         entity.Percent = model.Percent;
         entity.RateFromSchedule = model.RateFromSchedule;
+        entity.ExtendedBolusRate = model.ExtendedBolusRate;
         SettleSuspendedRate(entity, origin.Origin);
         entity.Origin = origin.Origin.ToString();
         entity.OriginEvidence = origin.Evidence?.ToString();

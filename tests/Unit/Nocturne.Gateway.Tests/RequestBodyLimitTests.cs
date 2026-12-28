@@ -99,7 +99,7 @@ public sealed class RequestBodyLimitTests
             $"Host: {fixture.GatewayUri.Authority}\r\n" +
             $"Content-Length: {GatewayHost.MaxRequestBodySize + 1}\r\n\r\n"));
         var buffer = new byte[256];
-        var read = await stream.ReadAsync(buffer);
+        var read = await stream.ReadAsync(buffer).AsTask().WaitAsync(TimeSpan.FromSeconds(30));
 
         Encoding.ASCII.GetString(buffer, 0, read).Should().StartWith("HTTP/1.1 413 ");
     }
