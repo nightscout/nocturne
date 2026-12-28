@@ -644,14 +644,14 @@
       <Card.Header>
         <Card.Title>Lab results</Card.Title>
         <p class="hidden text-sm text-muted-foreground print:block">
-          Lab {a1cLabel()} draws, shown as triangles on the chart above. They are not included in the
-          {a1cLabel(true)} calculation.
+          Lab {a1cLabel()} draws, shown as triangles on the chart above. They are not included in
+          the {a1cLabel(true)} calculation.
         </p>
         <Card.Description class="print:hidden">
           Enter a lab {a1cLabel()} result here. It shows as a triangle marker on the chart above, so
-          you can see how closely the {a1cLabel(true)} estimate tracks an actual lab draw. Lab results
-          are not included in the {a1cLabel(true)} calculation itself. The date below is the date the
-          blood was drawn, not the date you enter it here.
+          you can see how closely the {a1cLabel(true)} estimate tracks an actual lab draw. Lab
+          results are not included in the {a1cLabel(true)} calculation itself. The date below is the
+          date the blood was drawn, not the date you enter it here.
         </Card.Description>
       </Card.Header>
       <Card.Content class="space-y-4">
@@ -711,7 +711,9 @@
               type="number"
               step={a1cUnits.current === "percent" ? "0.01" : "0.1"}
               bind:value={newLabValue}
-              placeholder={a1cUnits.current === "percent" ? "For example, 6.54" : "For example, 50.3"}
+              placeholder={
+                a1cUnits.current === "percent" ? "For example, 6.54" : "For example, 50.3"
+              }
             />
           </div>
           <div class="space-y-1.5">
