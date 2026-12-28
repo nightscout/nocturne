@@ -313,8 +313,9 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
 
         return new V4Models.DeviceStatusExtras
         {
-            // With no snapshot to hold it, the status keeps its id in that of this row. One of a Nightscout site does not:
-            // the row names no source, so write-back would take the original for its own copy and a delete would remove it.
+            // With no snapshot to hold it, the status keeps its id in that of this row. One read from a Nightscout site does
+            // not: the row names no source, so write-back would take the original for its own copy and a delete remove it.
+            // One that an edit left without a snapshot does, since its deleted snapshots name the site.
             Id = ds.Id is { Length: > 0 } id && !HasLegacyKeyedSnapshot(ds) && !DataSources.IsOfANightscoutSite(source)
                 ? MongoObjectId.NewRowId(id)
                 : Guid.Empty,
