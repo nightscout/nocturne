@@ -50,6 +50,60 @@ public class TidepoolCopiesIntegrationTests(ApiIntegrationTestFixture fixture, I
         ["time"] = _at.AddSeconds(secondsLater).ToString("yyyy-MM-ddTHH:mm:ss.fffZ"),
     };
 
+    private JsonObject Wizard(string id, double carbs = 45) => new()
+    {
+        ["id"] = id,
+        ["type"] = "wizard",
+        ["carbInput"] = carbs,
+        ["time"] = _at.ToString("yyyy-MM-ddTHH:mm:ss.fffZ"),
+    };
+
+    /// <summary>The foods are a minute after the wizard, too far for the store to join them with it.</summary>
+    private Task SyncMealAsync(string ids) => SyncAsync(
+        [Bolus("b1"), .. ids.Split(' ').Select(id => id[0] == 'w' ? Wizard(id) : Food(id, secondsLater: 60))]);
+
+    [Theory]
+    [InlineData("f1 f2 f3 w1 w2")]
+    [InlineData("f1", "f1 w1", "f1 f2 w1 w2", "f1 f2 f3 w1 w2")]
+    [InlineData("f1 f2 f3", "f1 f2 f3 w1 w2")]
+    [InlineData("w1 w2", "f1 f2 w1 w2", "f1 f2 f3 w1 w2 w3")]
+    [InlineData("w1", "f2 w1", "f1 f2 w1 w2")]
+    [InlineData("f1 f2 w1", "f2 w1 w2", "w2", "f1 w2")]
+    public async Task CopiesOfAFoodAndOfTheWizardItRepeats_CountOnce(params string[] reads)
+    {
+        foreach (var read in reads)
+        {
+            await SyncMealAsync(read);
+            await ReconcileAsync();
+            (await CarbsCountedAsync()).Should().Equal([45], $"of \"{read}\"");
+        }
+    }
+
+    /// <summary>The first sync stores the food or the wizard that the person then edits or deletes.</summary>
+    [Theory]
+    [InlineData("f1", true)]
+    [InlineData("f1 f2", true)]
+    [InlineData("w1", true)]
+    [InlineData("f1", false)]
+    [InlineData("f1 f2", false)]
+    [InlineData("w1", false)]
+    public async Task WhatAPersonDidToACopiedMeal_Stays(string first, bool delete)
+    {
+        using var person = await SignedInAsync();
+        await SyncMealAsync(first);
+        var carbs = (await GetAsync("/api/v4/nutrition/carbs"))["data"]!.AsArray().Should().ContainSingle().Which!;
+        var url = $"/api/v4/nutrition/carbs/{carbs["id"]!.GetValue<string>()}";
+        (delete
+            ? await person.DeleteAsync(url)
+            : await person.PutAsJsonAsync(url, new JsonObject { ["timestamp"] = carbs["timestamp"]!.DeepClone(), ["carbs"] = 30 }))
+            .EnsureSuccessStatusCode();
+
+        await SyncMealAsync("f1 f2 w1");
+        await SyncMealAsync("f1 f2 f3 w1 w2");
+
+        (await CarbsCountedAsync()).Should().Equal(delete ? [] : [30]);
+    }
+
     private async Task<HttpClient> SignedInAsync()
     {
         var handler = new HttpClientHandler();

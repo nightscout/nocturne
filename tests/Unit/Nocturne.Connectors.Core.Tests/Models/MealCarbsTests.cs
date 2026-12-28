@@ -57,6 +57,46 @@ public class MealCarbsTests
         Expect(write, delete);
     }
 
+    /// <summary><c>c1</c> and <c>c2</c> are copies of <c>e1</c>.</summary>
+    [Theory]
+    [InlineData("", "", "n", "")]
+    [InlineData("e1", "", "e1 e2", "")]
+    [InlineData("c1", "", "c1 e2", "")]
+    [InlineData("e1 c1 c2", "", "e1 c1 c2 e2", "")]
+    [InlineData("n e1 c1", "", "n", "c1 e1")]
+    [InlineData("", "c1", "n", "")]
+    [InlineData("e2", "c1", "e2", "")]
+    [InlineData("", "n", "", "")]
+    public void The_copies_of_an_entry_are_in_its_meal_once(string live, string deleted, string write, string delete)
+    {
+        Entry("e1", 20, Named);
+        foreach (var copy in new[] { "c1", "c2" })
+        {
+            _entries.Add(_entries[0] with { LegacyId = copy, CopyOf = "e1" });
+            _records.Add(new CarbIntake { LegacyId = copy, Carbs = 20 });
+        }
+
+        Entry("e2", 10, Named);
+        NamedCarbs(30);
+        foreach (var id in live.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+            _live[id] = new HeldCarbs(20, false);
+        foreach (var id in deleted.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+            _deletedByPerson[id] = new HeldCarbs(20, false);
+
+        Expect(write, delete);
+    }
+
+    [Fact]
+    public void A_copy_a_person_changed_stands_for_the_others()
+    {
+        Entry("e1", 30, Named);
+        _entries.Add(_entries[0] with { LegacyId = "c1", CopyOf = "e1" });
+        _records.Add(new CarbIntake { LegacyId = "c1", Carbs = 30 });
+        NamedCarbs(30);
+        _live["c1"] = new HeldCarbs(7, true);
+        Expect("c1", "");
+    }
+
     [Fact]
     public void An_entry_a_person_changed_stays_whatever_the_bolus_names()
     {

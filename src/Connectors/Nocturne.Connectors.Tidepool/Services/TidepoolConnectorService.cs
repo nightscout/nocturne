@@ -402,14 +402,22 @@ public partial class TidepoolConnectorService
     {
         var inside = read.CarbIntakes.Select(carbs => carbs.LegacyId!).ToHashSet(StringComparer.Ordinal);
         var meals = treatments.MealEntries.GroupBy(entry => entry.Boluses[0].LegacyId)
-            .Where(meal => inside.Contains(meal.Key) || meal.Any(entry => inside.Contains(entry.LegacyId)))
+            .Where(meal => meal.SelectMany(RecordsOf).Any(inside.Contains))
             .ToList();
-        inside.UnionWith(meals.SelectMany(meal => meal.Select(entry => entry.LegacyId).Append(meal.Key)));
+        inside.UnionWith(meals.SelectMany(meal => meal.SelectMany(RecordsOf)));
         return treatments with
         {
             CarbIntakes = [.. treatments.CarbIntakes.Where(carbs => inside.Contains(carbs.LegacyId!))],
+            Wizards =
+            [
+                .. treatments.Wizards.Select(copies => copies.Where(copy => inside.Contains(copy.LegacyId!)).ToList())
+                    .Where(copies => copies.Count > 0),
+            ],
             MealEntries = [.. meals.SelectMany(meal => meal)],
         };
+
+        static IEnumerable<string> RecordsOf(MealEntry entry) =>
+            entry.Boluses.Select(wizard => wizard.LegacyId).Append(entry.LegacyId);
     }
 
     /// <summary>
@@ -419,9 +427,7 @@ public partial class TidepoolConnectorService
     private async Task<TidepoolTreatments> WithStoredFoodsAsync(
         TidepoolTreatments treatments, TidepoolFood[] foods, CancellationToken cancellationToken)
     {
-        var wizardIds = foods.Where(food => food?.Type == TidepoolConstants.DataTypes.Wizard && !string.IsNullOrEmpty(food.Id))
-            .Select(food => TidepoolV4TreatmentMapper.LegacyIdOf(food.Id)).ToHashSet(StringComparer.Ordinal);
-        var wizards = treatments.CarbIntakes.Where(carbs => carbs.Carbs > 0 && wizardIds.Contains(carbs.LegacyId!)).ToList();
+        var wizards = treatments.Wizards.SelectMany(copies => copies).ToList();
         if (wizards.Count == 0 || Publisher is not { IsAvailable: true } publisher)
             return treatments;
 
@@ -438,7 +444,7 @@ public partial class TidepoolConnectorService
 
         // An amount a person changed says nothing of what the food was.
         var entries = (await publisher.Treatments.GetStoredCarbIntakesAsync(ids, cancellationToken)).Values
-            .Select(food => (Food: food, Wizard: wizards.Find(wizard => food.EditedFields?.Contains(nameof(CarbIntake.Carbs)) == true
+            .Select(food => (Food: food, Wizard: treatments.Wizards.FirstOrDefault(wizard => food.EditedFields?.Contains(nameof(CarbIntake.Carbs)) == true
                 ? TidepoolV4TreatmentMapper.IsBeside(food, wizard)
                 : TidepoolV4TreatmentMapper.Repeats(food, wizard))))
             .Where(pair => pair.Wizard is not null)
