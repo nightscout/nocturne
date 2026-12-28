@@ -756,8 +756,10 @@ public sealed class HealthPersonEditsPostgresTests(HealthPersonEditsPostgresTest
         (await MarksOfTheNightAsync()).Should().Equal("Timestamp");
     }
 
-    [Fact]
-    public async Task A_night_its_source_withdrew_and_an_app_sends_as_an_activity_holds_only_what_the_app_sent()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_night_its_source_withdrew_and_a_client_sends_as_an_activity_holds_only_what_was_sent(bool person)
     {
         var sent = Night(1);
         sent.EndTime = sent.StartTime.AddHours(6);
@@ -768,7 +770,7 @@ public sealed class HealthPersonEditsPostgresTests(HealthPersonEditsPostgresTest
         var copy = ActivityStateSpanMapper.ToSleepSession(activity);
         copy.Id = night.Id;
 
-        await Nights(App()).UpsertSessionAsync(copy);
+        await Nights(person ? Person() : App()).UpsertSessionAsync(copy);
 
         var stored = await NightAsync(night.Id!);
         (stored.SleepScore, stored.DeepSleepMs, stored.Timezone, stored.SourceApp).Should().Be((null, null, null, null));

@@ -416,7 +416,11 @@ public class ConnectorKeepsPersonEditsIntegrationTests(ApiIntegrationTestFixture
         using var app = CreateAuthenticatedClient();
         JsonObject Night(double? duration, string notes) => new()
         {
-            ["_id"] = id, ["type"] = "sleep", ["created_at"] = "2026-11-03T12:00:00.000Z", ["duration"] = duration, ["notes"] = notes,
+            ["_id"] = id,
+            ["type"] = "sleep",
+            ["created_at"] = "2026-11-03T12:00:00.000Z",
+            ["duration"] = duration,
+            ["notes"] = notes,
         };
         (await app.PostAsJsonAsync("/api/v1/activity", new JsonArray(Night(390, "first")))).EnsureSuccessStatusCode();
 
