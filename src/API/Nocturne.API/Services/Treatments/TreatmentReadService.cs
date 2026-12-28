@@ -183,6 +183,25 @@ internal class TreatmentReadService : ITreatmentStore
         _store.WithBesideAsync(dose, legacyId, ct);
 
     /// <inheritdoc />
+    public async Task<Treatment> WithoutDosesHeldUpstreamAsync(Treatment whole, CancellationToken ct = default)
+    {
+        var bolus = whole.Insulin is null ? null : whole.RecordId;
+        var carbs = whole.CarbsRecordId ?? (whole.Insulin is null ? whole.RecordId : null);
+        var (holdsBolus, holdsCarbs) = (await IsHeldAsync(bolus), await IsHeldAsync(carbs));
+        if (!holdsBolus && !holdsCarbs)
+            return whole;
+
+        var rest = whole.ShallowCopy();
+        if (holdsBolus)
+            (rest.Insulin, rest.Amount) = (null, null);
+        if (holdsCarbs)
+            (rest.Carbs, rest.Fat, rest.Protein) = (null, null, null);
+        return rest;
+
+        async Task<bool> IsHeldAsync(Guid? row) => row is { } id && await _sentRecords.GetHeldCopyKeyAsync(id, ct) is not null;
+    }
+
+    /// <inheritdoc />
     public Task<Treatment?> GetWholeToEditAsync(string id, CancellationToken ct = default) => _store.GetWholeAsync(id, ct);
 
     /// <inheritdoc />

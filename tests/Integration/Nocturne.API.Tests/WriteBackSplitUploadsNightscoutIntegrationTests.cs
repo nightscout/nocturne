@@ -88,6 +88,67 @@ public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNig
         await AssertPullsBackAsEchoAsync();
     }
 
+    /// <summary>A person took the carbs out and gave the bolus others, which hold an id of their own.</summary>
+    [Theory]
+    [InlineData(TempBasal, "notes over v3")]
+    [InlineData(TempBasal, "bolus over v4")]
+    [InlineData(TreatmentTypes.Exercise, "notes over v3")]
+    [InlineData(TreatmentTypes.Exercise, "bolus over v4")]
+    public async Task ADoseWithCarbsAPersonAdded_StaysInTheDocumentOfItsUpload(string eventType, string change)
+    {
+        await UploadWithDoseAsync(eventType, 2, 24);
+        await ChangeUploadWithDoseAsync(eventType, "carbs deleted");
+        await CreateV4Async(Carbs, CarbsOf(15, Guid.Parse((string)(await OneV4Async(Boluses))["correlationId"]!)));
+        await AssertHeldAsync(2);
+
+        await ChangeUploadWithDoseAsync(eventType, change);
+
+        await AssertHeldAsync(change == "bolus over v4" ? 3 : 2);
+
+        async Task AssertHeldAsync(double insulin)
+        {
+            var held = await TreatmentsUpstreamAsync();
+            (held.Sum(d => DoseOf(d).Insulin), held.Sum(d => DoseOf(d).Carbs)).Should().Be((insulin, 15));
+            held.Should().ContainSingle(d => (string?)d["eventType"] == eventType);
+        }
+    }
+
+    /// <summary>The app sends its upload to Nightscout and to Nocturne, each of which gives it an id.</summary>
+    [Theory]
+    [InlineData(TempBasal, "sent once", 2, 24)]
+    [InlineData(TempBasal, "sent again", 3, 30)]
+    [InlineData(TempBasal, "notes over v3", 2, 24)]
+    [InlineData(TreatmentTypes.BgCheck, "sent once", 2, 24)]
+    [InlineData(TreatmentTypes.BgCheck, "sent again", 3, 30)]
+    [InlineData(TreatmentTypes.Exercise, "sent once", 2, 24)]
+    [InlineData(TreatmentTypes.Exercise, "sent again", 3, 30)]
+    public async Task AnUploadWithADose_ThatNightscoutHoldsAlready_CountsItsDosesOnce(
+        string eventType, string change, double insulin, double carbs)
+    {
+        await WriteUpstreamAsync(Treatments, Without(SentWithDose(eventType, 2, 24), "_id"));
+        await SyncAsync();
+        await UploadWithDoseAsync(eventType, 2, 24);
+
+        await ChangeUploadWithDoseAsync(eventType, change);
+
+        var held = await HeldAsync();
+        (held.Sum(d => d.Insulin), held.Sum(d => d.Carbs)).Should().Be((insulin, carbs));
+    }
+
+    /// <summary>Another app logged the bolus alone at Nightscout, so the carbs are new there and the insulin is not.</summary>
+    [Fact]
+    public async Task AnUploadWithADose_WhoseBolusNightscoutHolds_AddsItsCarbsAlone()
+    {
+        await WriteUpstreamAsync(Treatments, And(Dated(_at), d => (d["eventType"], d["insulin"]) = (TreatmentTypes.CorrectionBolus, 2)));
+        await SyncAsync();
+
+        await UploadWithDoseAsync(TempBasal, 2, 24);
+
+        var held = await TreatmentsUpstreamAsync();
+        (held.Sum(d => DoseOf(d).Insulin), held.Sum(d => DoseOf(d).Carbs)).Should().Be((2, 24));
+        Number(held.Single(d => (string?)d["eventType"] == TempBasal), "absolute").Should().Be(1.2);
+    }
+
     /// <summary>A canceled temp basal says so by its length, which is not the length its insulin and rate would give.</summary>
     [Fact]
     public async Task ADoseSentWithACanceledTempBasal_LeavesItCanceledUpstream()

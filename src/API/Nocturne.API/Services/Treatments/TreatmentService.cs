@@ -621,7 +621,7 @@ internal class TreatmentService : ITreatmentService
             if (stored[i].IsBeside)
                 continue;
             var sent = readBack?.WithoutCarbsApart.GetValueOrDefault(i) ?? announced;
-            if (read is not null && stored[i].HasBeside && await ReadSplitUploadAsync(stored[i].LegacyId, created.Id) is { } split)
+            if (read is not null && stored[i].HasBeside && await ReadSplitUploadAsync(stored[i].LegacyId, created.Id, isNew: !stored[i].Updated) is { } split)
                 sent = split.Upstream ?? split.Served.FirstOrDefault() ?? sent;
             sent.DataSource ??= announced.DataSource;
             upstream.Add(sent);
@@ -1254,20 +1254,26 @@ internal class TreatmentService : ITreatmentService
         var split = written.IsValid == false ? null : await ReadSplitUploadAsync(key, written.Id);
         // An edited temp basal is told of with its duplicate group (ServedAfterEditAsync), so it leads.
         if (split is { Served: [var first, ..] } && (written.EventType == TreatmentTypes.TempBasal ? written : first) is var lead)
-            await AnnounceWrittenAsync(lead, began, [.. split.Served.Where(served => served.Id != lead.Id)], split.Upstream);
+            await AnnounceWrittenAsync(lead, began, [.. split.Served.Where(served => served.Id != lead.Id)], split.Upstream ?? first);
         else
             await AnnounceWrittenAsync(written, began);
     }
 
-    /// <summary>The upload stored under <paramref name="key"/> when reads serve it as more than one treatment, or null when it could not be read.</summary>
-    private async Task<SplitUpload?> ReadSplitUploadAsync(string? key, string? writtenId)
+    /// <summary>
+    /// The upload stored under <paramref name="key"/> when reads serve it as more than one treatment, or null when it could not be read.
+    /// Of one that <paramref name="isNew"/>, the whole is without the doses upstream holds already.
+    /// </summary>
+    private async Task<SplitUpload?> ReadSplitUploadAsync(string? key, string? writtenId, bool isNew = false)
     {
         if (key is not { Length: > 0 })
             return null;
 
         try
         {
-            return await _store.GetSplitUploadAsync(key, CancellationToken.None);
+            var split = await _store.GetSplitUploadAsync(key, CancellationToken.None);
+            return split is null || !isNew
+                ? split
+                : split with { Whole = await _store.WithoutDosesHeldUpstreamAsync(split.Whole, CancellationToken.None) };
         }
         catch (Exception ex) when (StoreFailure.Is(ex))
         {
