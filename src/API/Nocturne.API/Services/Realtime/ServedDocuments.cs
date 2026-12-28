@@ -1,6 +1,5 @@
 using Nocturne.Core.Contracts.DeviceStatuses;
 using Nocturne.Core.Contracts.Entries;
-using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Health;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Profiles;
@@ -91,21 +90,16 @@ internal sealed class ServedDocuments(
     /// <summary>Tells overlapping writes that this one changed the documents <paramref name="ids"/> name.</summary>
     public void Note(IEnumerable<string> ids) => writes.Note([.. ids.Select(KeyOf).Distinct()]);
 
-    /// <summary>
-    /// <see cref="Note"/> for a delete that goes upstream too (<see cref="IUpstreamDeletion{T}.DeletingAsync"/>). A send that finds
-    /// the note of its live events alone, which can come first, was stamped before that delete reads what to remove there.
-    /// </summary>
-    public void NoteUpstreamDelete(IReadOnlyCollection<string> ids) =>
-        writes.Note([.. ids.Select(KeyOf).Union(ids.Select(UpstreamDeleteKeyOf))]);
-
-    /// <summary>Whether another write noted an upstream delete of <paramref name="id"/> since <paramref name="began"/>.</summary>
-    /// <param name="id">The document.</param>
-    /// <param name="began">As <see cref="OverlappingWrites.CorrectAsync"/> has it.</param>
-    public bool IsDeletedUpstream(string id, long? began)
+    /// <summary><see cref="Note"/> for a delete that goes upstream too (<see cref="OverlappingWrites.NoteUpstreamDelete"/>).</summary>
+    public void NoteUpstreamDelete(IReadOnlyCollection<string> ids)
     {
-        var since = began ?? writes.Start;
-        return writes.TakeMoved([UpstreamDeleteKeyOf(id)], ref since).Count > 0;
+        // First, so that a send that finds the other finds it too.
+        writes.NoteUpstreamDelete([.. ids.Select(KeyOf).Distinct()]);
+        Note(ids);
     }
+
+    /// <inheritdoc cref="OverlappingWrites.IsDeletedUpstream"/>
+    public bool IsDeletedUpstream(string id, long? since) => writes.IsDeletedUpstream(KeyOf(id), since);
 
     /// <summary>
     /// Runs <paramref name="send"/>, the live events of a committed write, then sends each document another write
@@ -244,6 +238,4 @@ internal sealed class ServedDocuments(
 
     /// <summary>One key for the forms a document is asked for by: its uuid or legacy id, and the ObjectId that serves it.</summary>
     private static Guid KeyOf(string id) => RecordIdKey.ParseIdToGuid(MongoObjectId.Coerce(id));
-
-    private static Guid UpstreamDeleteKeyOf(string id) => RecordIdKey.ParseIdToGuid($"upstream delete of {KeyOf(id)}");
 }

@@ -103,7 +103,10 @@ internal sealed class V4TreatmentWrites(
         // A repository notes no record that only moved to another meal. A v1 or v3 write has noted its rows itself.
         if (changes.Touched is null)
             overlapping?.Note([.. changes.Written.Keys]);
+        overlapping?.NoteUpstreamDelete([.. changes.Deleted.Keys]);
         var since = overlapping?.Begin() ?? 0;
+        var began = since;
+        var stay = new HashSet<SentDocument>();
         var sent = new Dictionary<Guid, Outgoing>();
         IReadOnlyCollection<Guid> moved = [];
         int storedAgain;
@@ -115,11 +118,13 @@ internal sealed class V4TreatmentWrites(
                 // What is left of a document goes again, whoever took the rest out of it.
                 foreach (var row in sent[id].Rows)
                     changes.Written.TryAdd(row.Id, row);
-                if ((await sentRecords.GetDeletedDocumentsAsync([id], ct: ct)).Count > 0)
+                var gone = await sentRecords.GetDeletedDocumentsAsync([id], ct: ct);
+                if (gone.Count > 0)
                     changes.Deleted[id] = sent[id].Rows.First(row => row.Id == id);
+                stay.UnionWith(overlapping?.OriginalsThatStay(gone, began) ?? []);
             }
 
-            foreach (var document in await SendKeptAsync(to, changes, ct))
+            foreach (var document in await SendKeptAsync(to, changes, stay, ct))
             {
                 foreach (var row in document.Rows)
                     sent[row.Id] = document;
@@ -146,8 +151,16 @@ internal sealed class V4TreatmentWrites(
         return [.. own.Where(id => !left.Contains(id))];
     }
 
+    /// <param name="to">Where it is sent.</param>
+    /// <param name="changes">What was kept.</param>
+    /// <param name="stay">
+    /// The originals a delete by another write leaves upstream. What is left of the treatment still takes the place of one,
+    /// which would count its other half twice.
+    /// </param>
+    /// <param name="ct">Cancels the operation.</param>
     /// <returns>The documents sent.</returns>
-    private async Task<List<Outgoing>> SendKeptAsync(ITreatmentUpstream to, V4TreatmentChanges changes, CancellationToken ct)
+    private async Task<List<Outgoing>> SendKeptAsync(
+        ITreatmentUpstream to, V4TreatmentChanges changes, IReadOnlySet<SentDocument> stay, CancellationToken ct)
     {
         await ReadAgainAsync(changes, ct);
         // An app can have sent again since what it had taken back, and the document is that record's then.
@@ -205,7 +218,7 @@ internal sealed class V4TreatmentWrites(
         // was stored beside it under the same key is reported by none.
         List<(Row Row, SentDocument Document)> absorbedByNone =
         [
-            .. await AbsorbDeletedAsync(outgoing, rows, connectors, unsure, changes, ct),
+            .. (await AbsorbDeletedAsync(outgoing, rows, connectors, unsure, changes, ct)).Where(gone => !stay.Contains(gone.Document)),
             .. (await sentRecords.GetDeletedDocumentsAsync(stillReported.Keys, ct: ct))
                 .Where(gone => !gone.HeldLive && takenBack.All(r => r.Key != gone.Document.Id)).Select(gone => (stillReported[gone.Row], gone.Document)),
         ];

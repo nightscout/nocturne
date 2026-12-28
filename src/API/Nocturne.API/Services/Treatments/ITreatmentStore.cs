@@ -196,7 +196,7 @@ internal interface ITreatmentStore
     /// The documents of <see cref="IWriteBackSentRecords.GetDeletedDocumentsAsync"/> to remove upstream, without those a
     /// live row holds the key of.
     /// </summary>
-    Task<IReadOnlyCollection<SentDocument>> GetDeletedDocumentsAsync(
+    Task<IReadOnlyCollection<DeletedDocument>> GetDeletedDocumentsAsync(
         IReadOnlyCollection<Guid> rows, bool asOneDocument, CancellationToken ct = default);
 
     /// <inheritdoc cref="IWriteBackSentRecords.GetStayedDocumentsAsync"/>

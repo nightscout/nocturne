@@ -169,6 +169,62 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
         (await HeldAsync()).Should().Equal((3, 0));
     }
 
+    public static IEnumerable<object[]> AnEditOfAPulledTreatmentThatADeleteOvertakes_Cases => Cross(
+        ["v1", "v4"],
+        ["v1", "v3", "v4", "bulk", "bulk by time"],
+        [true, false]);
+
+    /// <summary>A bulk delete is not sent, so what another app stored stays, as it does when the delete comes after the edit.</summary>
+    [Theory]
+    [MemberData(nameof(AnEditOfAPulledTreatmentThatADeleteOvertakes_Cases))]
+    public async Task AnEditOfAPulledTreatmentThatADeleteOvertakes_LeavesTheOriginalOnlyWhenThatDeleteIsLocal(
+        string edit, string deletedBy, bool meal)
+    {
+        await WriteUpstreamAsync(Treatments, And(Dated(_at), d =>
+        {
+            d["eventType"] = meal ? "Meal Bolus" : "Correction Bolus";
+            d["insulin"] = 2;
+            if (meal)
+                d["carbs"] = 30;
+        }));
+        await SyncAsync();
+        var bolus = await OneV4Async(Boluses);
+        var delete = Task.CompletedTask;
+        WhileFirstWriting(async () =>
+        {
+            delete = DeleteAsThatAsync();
+            // The removal of a V4 delete waits for the send of a V4 edit.
+            await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+            while (!delete.IsCompleted && await db.Boluses.AnyAsync())
+                await Task.Delay(20);
+        });
+
+        if (edit == "v1")
+            await EditAsync(Treatments, 3);
+        else
+            await V4Async(HttpMethod.Put, $"{Boluses}/{(string)bolus["id"]!}", BolusOf(3, (Guid?)bolus["correlationId"]));
+        await delete;
+
+        var left = await StoredAsync(Treatments);
+        if (deletedBy == "v4" && meal)
+        {
+            DoseOf(left.Should().ContainSingle().Subject).Should().Be((0, 30));
+            (await HeldAsync()).Should().Equal((0, 30));
+            return;
+        }
+
+        left.Should().BeEmpty();
+        (await HeldAsync()).Should().Equal(deletedBy.StartsWith("bulk", StringComparison.Ordinal) ? [(3d, meal ? 30d : 0d)] : []);
+
+        Task DeleteAsThatAsync() => deletedBy switch
+        {
+            "v4" => DeleteAsync($"/api/v4/{Boluses}/{(string)bolus["id"]!}"),
+            "bulk" => DeleteAsync($"/api/v1/treatments?find[eventType]={(meal ? "Meal" : "Correction")}%20Bolus&find[created_at][$gte]={Iso(_at.AddHours(-1))}"),
+            "bulk by time" => DeleteAsync($"/api/v1/treatments?find[created_at][$gte]={Iso(_at.AddHours(-1))}"),
+            _ => DeleteTheOneStoredAsync(Treatments, deletedBy),
+        };
+    }
+
     [Fact]
     public async Task TheCarbsOfAnEditedPulledMeal_DeletedAlone_LeaveItsBolusInNightscout()
     {
