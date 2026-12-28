@@ -492,6 +492,48 @@ describe("alert rule editor", () => {
       await expect.element(page.getByTestId("channel-state")).not.toBeInTheDocument();
     });
 
+    it.each([
+      ["kept", () => Promise.resolve({ channels: [webhook()] })],
+      ["not kept", () => Promise.reject(new Error("network down"))],
+    ])("lets no save start until a channel is %s", async (_, outcome) => {
+      answerWith(webhook());
+      let finish = () => {};
+      refusal.keep = () => new Promise<void>((resolve) => (finish = resolve)).then(outcome);
+      await open(webhook({ state: "stopped" }));
+      await page.getByLabelText("Name", { exact: true }).fill("First");
+      await expect.element(save()).toBeEnabled();
+
+      await keep().click();
+      await expect.element(save()).toBeDisabled();
+
+      finish();
+      await expect.element(save()).toBeEnabled();
+    });
+
+    it("saves the removal of a secret that was cleared while the save that stored it ran", async () => {
+      let answer = () => {};
+      const sent: (typeof bodies)[number][] = [];
+      refusal.update = (input) => {
+        sent.push((input as { request: (typeof bodies)[number] }).request);
+        return new Promise((resolve) => {
+          answer = () => resolve({ ...rule, channels: [webhook({ hasSecret: true })] });
+        });
+      };
+      await open(webhook());
+      const secret = page.getByLabelText("Signing secret (optional)");
+      await secret.fill("typed");
+      await save().click();
+      await expect.poll(() => sent.length).toBe(1);
+      await secret.fill("");
+      answer();
+
+      await expect.element(save()).toBeEnabled();
+      await expect.element(secret).toHaveAttribute("placeholder", "Shared with your receiver");
+      await save().click();
+      await expect.poll(() => sent.length).toBe(2);
+      expect(sent.map((body) => body.channels[0].secret)).toEqual(["typed", ""]);
+    });
+
     it("no longer calls an address stopped that was saved over", async () => {
       answerWith(webhook({ id: "c-new", destination: "https://example.test/other" }));
       await open(webhook({ state: "stopped" }));

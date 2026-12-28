@@ -1326,6 +1326,8 @@ export function markChannelsSaved(
       edited.metadata = row.metadata;
     if (row.fromLevel !== was.fromLevel) edited.fromLevel = row.fromLevel;
     if (row.hasSecret !== was.hasSecret) edited.hasSecret = row.hasSecret;
+    // Without an older secret behind it, the one that was typed and cleared again leaves none.
+    if (was.secret && !row.secret && !keepsStoredSecret(was)) edited.hasSecret = false;
     // A typed secret is stored now, but only for the address it was sent with.
     const secret = moved || row.secret !== was.secret ? row.secret : undefined;
     Object.assign(row, now, edited, { secret });

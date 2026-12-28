@@ -246,7 +246,10 @@
     run(async () => {
       if (!elsewhere && permission === "default")
         permission = await requestNotificationPermission();
-      if (!status.saved || JSON.stringify(edits()) !== unedited) await save();
+      // A stored channel that is removed and added again sends the same edits, but only the answer to a
+      // save says whether it has stopped.
+      const unread = elsewhere && channels.some((c) => c.id === undefined);
+      if (!status.saved || unread || JSON.stringify(edits()) !== unedited) await save();
       test = await sendSetupTestAlert();
       ticked = [];
       answer = "asking";

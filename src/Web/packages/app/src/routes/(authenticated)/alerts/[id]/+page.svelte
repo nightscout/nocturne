@@ -14,6 +14,7 @@
     getRules,
     getSettingOptions,
     updateRule,
+    keepChannel,
     deleteRule,
     testFire,
   } from "#lib/api/generated/alertRules.generated.remote.js";
@@ -117,6 +118,7 @@
   const canChange = $derived(canChangeAlertRules(page.data.effectivePermissions));
 
   let saving = $state(false);
+  let keeping = $state(false);
   let deleting = $state(false);
   let testingSaved = $state(false);
   let testSent = $state(false);
@@ -287,6 +289,15 @@
     }
   }
 
+  async function keepStopped(channelId: string) {
+    keeping = true;
+    try {
+      return (await keepChannel({ ruleId, channelId })).channels;
+    } finally {
+      keeping = false;
+    }
+  }
+
   async function destroy(): Promise<void> {
     deleting = true;
     error = null;
@@ -423,7 +434,7 @@
         <Button
           type="button"
           onclick={requestSave}
-          disabled={saving || loading || !canSave}
+          disabled={saving || keeping || loading || !canSave}
           aria-describedby={saveBlocked ? "rule-save-blocked" : undefined}
         >
           {#if saving}
@@ -661,8 +672,8 @@
               severity={editor.severity}
               condition={editor.condition}
               renotify={editor.renotify}
-              {ruleId}
-              busy={saving}
+              onKeep={keepStopped}
+              busy={saving || keeping}
             />
             <OpenOnlyWarning channels={editor.channels} canEdit={canChange} />
           </CardContent>

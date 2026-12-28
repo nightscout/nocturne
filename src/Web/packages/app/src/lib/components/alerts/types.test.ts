@@ -1660,6 +1660,17 @@ describe("markChannelsSaved", () => {
     expect(state.channels[0]).toMatchObject({ ...edits, id: "stored-1" });
   });
 
+  it.each<[string, Partial<ChannelDef>, string | undefined]>([
+    ["a new one", {}, ""],
+    ["one for a new address", { hasSecret: true, storedDestination: "https://a.example" }, ""],
+    ["the replacement of a stored one", { hasSecret: true, storedDestination: SITE }, undefined],
+  ])("stores no more than before when %s is cleared while the save ran", (_, was, next) => {
+    const sent = withChannels(added(was));
+    const state = withChannels(added({ ...was, secret: "" }));
+    markChannelsSaved(state, sent, [stopped]);
+    expect(toChannelRequest(state.channels[0]).secret).toBe(next);
+  });
+
   it("does not bring back a secret that was removed while the save ran", () => {
     const sent = withChannels(added({ secret: undefined, hasSecret: true }));
     const state = withChannels(added({ secret: "", hasSecret: false }));
