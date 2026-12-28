@@ -174,19 +174,77 @@ public class GlucoseStatusClassifierTests
         resolved.High.Should().Be(170);
     }
 
-    [Fact]
-    public void ResolveThresholds_clampsUrgentBoundsToOrdering()
-    {
-        var resolved = GlucoseStatusClassifier.ResolveThresholds(Defaults,
-        [
-            ("below", 90, AlertRuleSeverity.Critical),  // urgent-low above default low (80)
-            ("above", 150, AlertRuleSeverity.Critical), // urgent-high below default high (180)
-        ]);
+    private static GlucoseStatus StatusOf(
+        double mgdl, params (string Direction, double Value, AlertRuleSeverity Severity)[] rules) =>
+        GlucoseStatusClassifier.Classify(
+            mgdl, Now.AddMinutes(-1), null, GlucoseStatusClassifier.ResolveThresholds(Defaults, rules), StaleAfter, Now);
 
-        resolved.UrgentLow.Should().BeLessThanOrEqualTo(resolved.Low);
-        resolved.UrgentHigh.Should().BeGreaterThanOrEqualTo(resolved.High);
-        resolved.UrgentLow.Should().Be(80);
-        resolved.UrgentHigh.Should().Be(180);
+    [Theory]
+    [InlineData("below", 95, 94, GlucoseStatus.UrgentLow)]
+    [InlineData("below", 95, 95, GlucoseStatus.InRange)]
+    [InlineData("above", 150, 151, GlucoseStatus.UrgentHigh)]
+    [InlineData("above", 150, 150, GlucoseStatus.InRange)]
+    [InlineData("below", 200, 190, GlucoseStatus.UrgentLow)]
+    [InlineData("below", 200, 201, GlucoseStatus.High)]
+    [InlineData("above", 75, 76, GlucoseStatus.UrgentHigh)]
+    [InlineData("above", 75, 74, GlucoseStatus.Low)]
+    public void ResolveThresholds_aCriticalRuleAloneInsideTheDefaultRange_showsItsReadingsAsUrgent(
+        string direction, double limit, double mgdl, GlucoseStatus expected)
+    {
+        StatusOf(mgdl, (direction, limit, AlertRuleSeverity.Critical)).Should().Be(expected);
+    }
+
+    [Fact]
+    public async Task ResolveThresholds_aCriticalTargetRuleAlone_showsItsReadingsAsUrgent()
+    {
+        (await ResolveAsync(NewClassifier(), Targets((95, 140)).Object,
+                Threshold("<", TargetLow, AlertRuleSeverity.Critical), Threshold(">", TargetHigh, AlertRuleSeverity.Critical)))
+            .Should().Be(new TenantOverviewThresholds(95, 95, 140, 140));
+    }
+
+    [Theory]
+    [InlineData(80, GlucoseStatus.UrgentLow)]
+    [InlineData(100, GlucoseStatus.InRange)]
+    [InlineData(170, GlucoseStatus.UrgentHigh)]
+    public void ResolveThresholds_aCriticalRuleInsideAWarningOne_wins(double mgdl, GlucoseStatus expected)
+    {
+        StatusOf(mgdl,
+            ("below", 70, AlertRuleSeverity.Warning),
+            ("below", 90, AlertRuleSeverity.Critical),
+            ("above", 160, AlertRuleSeverity.Critical),
+            ("above", 200, AlertRuleSeverity.Warning)).Should().Be(expected);
+    }
+
+    [Fact]
+    public void ResolveThresholds_aWarningRuleOutsideTheConfiguredUrgentBound_movesThatBound()
+    {
+        GlucoseStatusClassifier.ResolveThresholds(Defaults,
+                [("below", 50, AlertRuleSeverity.Warning), ("above", 300, AlertRuleSeverity.Warning)])
+            .Should().Be(new TenantOverviewThresholds(50, 50, 300, 300));
+    }
+
+    [Theory]
+    [InlineData(null, null)]
+    [InlineData(85.0, 175.0)]
+    [InlineData(190.0, 60.0)]
+    public void ResolveThresholds_keepsTheBoundsInOrder_whateverTheRules(double? low, double? high)
+    {
+        double[] limits = [40, 90, 170, 210, 400];
+        foreach (var criticalLow in limits)
+        foreach (var criticalHigh in limits)
+        {
+            List<(string, double, AlertRuleSeverity)> rules =
+                [("below", criticalLow, AlertRuleSeverity.Critical), ("above", criticalHigh, AlertRuleSeverity.Critical)];
+            if (low is { } l) rules.Add(("below", l, AlertRuleSeverity.Warning));
+            if (high is { } h) rules.Add(("above", h, AlertRuleSeverity.Warning));
+
+            var (urgentLowBound, lowBound, highBound, urgentHighBound) =
+                GlucoseStatusClassifier.ResolveThresholds(Defaults, rules);
+
+            new[] { urgentLowBound, lowBound, highBound, urgentHighBound }.Should().BeInAscendingOrder();
+            urgentHighBound.Should().Be(criticalHigh);
+            urgentLowBound.Should().Be(Math.Min(criticalLow, criticalHigh));
+        }
     }
 
     [Fact]
