@@ -7,18 +7,18 @@ namespace Nocturne.API.Services.BackgroundServices;
 
 /// <summary>
 /// Stores, for each tenant, the hash of the legacy id of each treatment row written before the hash was kept
-/// (<see cref="IWireHashBackfill"/>). Until a row has one, a pull finds it by the hash only near its own time.
+/// (<see cref="IWireHashBackfill"/>). Until a row has one, a pull finds it by the hash only near its own time. The blocks
+/// of erased treatments get theirs too.
 /// </summary>
 /// <remarks>
 /// An older version can still serve during an update and write rows with no hash behind the walk, so the tenant is walked a
-/// second time after <see cref="OverlapEndsAfter"/>. A cursor of the second walk
-/// holds the complement of its table as the page, which is negative.
+/// second time after <see cref="OverlapEndsAfter"/>.
 /// </remarks>
 [WriteBackEffect(WriteBackEffect.ChangesSentRowsLocally, "Writes legacy_id_hash and split_carbs_hash alone, which are derived from the legacy id and never sent.")]
 internal sealed class WireHashBackfillJob(ILogger<WireHashBackfillJob> logger, int stepsPerRun = WireHashBackfillJob.StepsPerRun)
     : IScheduledJob
 {
-    internal const string JobName = "wire-hash-backfill";
+    internal const string JobName = IWireHashBackfill.JobName;
 
     internal const int StepsPerRun = 20;
 

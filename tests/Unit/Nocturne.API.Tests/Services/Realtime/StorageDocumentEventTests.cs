@@ -44,4 +44,13 @@ public class StorageDocumentEventTests
         doc.GetProperty("_id").GetString().Should().Be("5f1a2b3c4d5e6f7a8b9c0d1e");
         doc.GetProperty("recordId").GetString().Should().Be("0198c2a4-1f3b-7c2d-9e55-6a1b2c3d4e5f");
     }
+
+    [Fact]
+    public void A_food_document_carries_the_zeros_it_states_and_no_other()
+    {
+        var doc = OnWire(new Food { Name = "Water", Carbs = 0 });
+
+        doc.GetProperty("carbs").GetDouble().Should().Be(0);
+        doc.TryGetProperty("fat", out _).Should().BeFalse();
+    }
 }

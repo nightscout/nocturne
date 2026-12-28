@@ -39,14 +39,14 @@ internal sealed class GlucoseDistributionByHourDataset : ReportDataset<GlucoseDi
     public override IReadOnlyList<ReportField> Fields { get; } =
     [
         new("hour", "Hour", ReportFieldKind.TimeOfDay, "min", "Start of the local hour, minutes after midnight."),
-        new("glucoseP5", "Glucose P5", ReportFieldKind.Number, ReportField.GlucoseUnit, "5th percentile of the hour's readings.", WordField: "glucoseP5SensorRange", Aggregate: ReportAggregate.Mean),
-        new("glucoseP10", "Glucose P10", ReportFieldKind.Number, ReportField.GlucoseUnit, "10th percentile of the hour's readings.", WordField: "glucoseP10SensorRange", Aggregate: ReportAggregate.Mean),
-        new("glucoseP25", "Glucose P25", ReportFieldKind.Number, ReportField.GlucoseUnit, "25th percentile of the hour's readings.", WordField: "glucoseP25SensorRange", Aggregate: ReportAggregate.Mean),
+        new("glucoseP5", "Glucose P5", ReportFieldKind.Number, ReportField.GlucoseUnit, "5th percentile of the hour's readings.", WordField: ReportField.SensorRangeWordOf("glucoseP5"), Aggregate: ReportAggregate.Mean),
+        new("glucoseP10", "Glucose P10", ReportFieldKind.Number, ReportField.GlucoseUnit, "10th percentile of the hour's readings.", WordField: ReportField.SensorRangeWordOf("glucoseP10"), Aggregate: ReportAggregate.Mean),
+        new("glucoseP25", "Glucose P25", ReportFieldKind.Number, ReportField.GlucoseUnit, "25th percentile of the hour's readings.", WordField: ReportField.SensorRangeWordOf("glucoseP25"), Aggregate: ReportAggregate.Mean),
         new("glucoseP50", "Glucose median", ReportFieldKind.Number, ReportField.GlucoseUnit, "Median of the hour's readings.",
-            Color: ChartColor.GlucoseInRange, GlucoseScale: true, WordField: "glucoseP50SensorRange", Aggregate: ReportAggregate.Mean),
-        new("glucoseP75", "Glucose P75", ReportFieldKind.Number, ReportField.GlucoseUnit, "75th percentile of the hour's readings.", WordField: "glucoseP75SensorRange", Aggregate: ReportAggregate.Mean),
-        new("glucoseP90", "Glucose P90", ReportFieldKind.Number, ReportField.GlucoseUnit, "90th percentile of the hour's readings.", WordField: "glucoseP90SensorRange", Aggregate: ReportAggregate.Mean),
-        new("glucoseP95", "Glucose P95", ReportFieldKind.Number, ReportField.GlucoseUnit, "95th percentile of the hour's readings.", WordField: "glucoseP95SensorRange", Aggregate: ReportAggregate.Mean),
+            Color: ChartColor.GlucoseInRange, GlucoseScale: true, WordField: ReportField.SensorRangeWordOf("glucoseP50"), Aggregate: ReportAggregate.Mean),
+        new("glucoseP75", "Glucose P75", ReportFieldKind.Number, ReportField.GlucoseUnit, "75th percentile of the hour's readings.", WordField: ReportField.SensorRangeWordOf("glucoseP75"), Aggregate: ReportAggregate.Mean),
+        new("glucoseP90", "Glucose P90", ReportFieldKind.Number, ReportField.GlucoseUnit, "90th percentile of the hour's readings.", WordField: ReportField.SensorRangeWordOf("glucoseP90"), Aggregate: ReportAggregate.Mean),
+        new("glucoseP95", "Glucose P95", ReportFieldKind.Number, ReportField.GlucoseUnit, "95th percentile of the hour's readings.", WordField: ReportField.SensorRangeWordOf("glucoseP95"), Aggregate: ReportAggregate.Mean),
         new("mean", "Mean", ReportFieldKind.Number, ReportField.GlucoseUnit, "Mean of the hour's readings.", Aggregate: ReportAggregate.Mean),
         new("readings", "Readings", ReportFieldKind.Number, null, "Readings in the hour across the range.", Aggregate: ReportAggregate.Sum),
         new("days", "Days", ReportFieldKind.Number, null, "Local days with a reading in the hour.", Aggregate: ReportAggregate.Max),
@@ -114,24 +114,16 @@ internal sealed class GlucoseDistributionByHourDataset : ReportDataset<GlucoseDi
             var any = h.Count > 0;
             double? G(double mgdl) => any ? Glucose(mgdl, useMmol) : null;
             double? P(double percent) => any ? percent : null;
-            var sides = h.Percentiles.OutsideSensorRange;
             var row = new Dictionary<string, object?>
             {
                 ["hour"] = h.Hour * 60,
                 ["glucoseP5"] = G(h.Percentiles.P5),
-                ["glucoseP5SensorRange"] = sides?.P5?.ToShownText(),
                 ["glucoseP10"] = G(h.Percentiles.P10),
-                ["glucoseP10SensorRange"] = sides?.P10?.ToShownText(),
                 ["glucoseP25"] = G(h.Percentiles.P25),
-                ["glucoseP25SensorRange"] = sides?.P25?.ToShownText(),
                 ["glucoseP50"] = G(h.Percentiles.P50),
-                ["glucoseP50SensorRange"] = sides?.P50?.ToShownText(),
                 ["glucoseP75"] = G(h.Percentiles.P75),
-                ["glucoseP75SensorRange"] = sides?.P75?.ToShownText(),
                 ["glucoseP90"] = G(h.Percentiles.P90),
-                ["glucoseP90SensorRange"] = sides?.P90?.ToShownText(),
                 ["glucoseP95"] = G(h.Percentiles.P95),
-                ["glucoseP95SensorRange"] = sides?.P95?.ToShownText(),
                 ["mean"] = G(h.Mean),
                 ["readings"] = h.Count,
                 ["days"] = h.DayCount,
@@ -145,6 +137,7 @@ internal sealed class GlucoseDistributionByHourDataset : ReportDataset<GlucoseDi
                 ["targetHigh"] = consensus.High,
                 [ReportField.SentenceField] = HourSentence(h),
             };
+            GlucoseSummary.PutPercentileWords(row, h.Percentiles.OutsideSensorRange);
             SensorRangeShareFields.Put(row, h.OutsideSensorRange, any);
             return (IReadOnlyDictionary<string, object?>)row;
         }).ToList();

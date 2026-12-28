@@ -152,9 +152,9 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
     /// writes connector configuration in future is covered without needing to remember an
     /// attribute. Applied to every write method on
     /// <see cref="Nocturne.Core.Contracts.Connectors.IConnectorConfigurationService"/> —
-    /// <c>SaveConfigurationAsync</c>, <c>SaveSecretsAsync</c>, <c>SaveRuntimeSecretsAsync</c>,
-    /// <c>SetActiveAsync</c> and <c>DeleteConfigurationAsync</c>. Enabling a connector or deleting its
-    /// configuration are as much a shared-account concern as writing a URL is.
+    /// <c>SaveConfigurationAsync</c>, <c>SaveConfigurationWithSecretsAsync</c>, <c>SaveSecretsAsync</c>,
+    /// <c>SaveRuntimeSecretsAsync</c>, <c>SetActiveAsync</c> and <c>DeleteConfigurationAsync</c>. Enabling a
+    /// connector or deleting its configuration are as much a shared-account concern as writing a URL is.
     /// <para>
     /// The subject comes from <see cref="IAuditContext"/>, which
     /// <c>AuditContextMiddleware</c> populates from the request's auth context. A caller with no
@@ -195,16 +195,38 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
         var entity = await WriteAsync(canonicalName, () => _configurations.SaveConfigurationAsync(
             canonicalName, configJson, encryptedAddressesJson, modifiedBy, ct));
         _logger.LogInformation("Saved configuration for connector {ConnectorName}", connectorName);
+        await AnnounceSavedConfigurationAsync(canonicalName, modifiedBy);
+        return StoredOf(entity);
+    }
 
-        await _broadcastService.BroadcastConfigChangeAsync(new ConfigurationChangeEvent
+    /// <inheritdoc />
+    public async Task SaveConfigurationWithSecretsAsync(
+        string connectorName,
+        JsonDocument configuration,
+        Dictionary<string, string> secrets,
+        string? modifiedBy,
+        CancellationToken ct = default)
+    {
+        await EnsureNotDemoSubjectAsync(connectorName, ct);
+
+        var canonicalName = ConnectorNames.Canonical(connectorName);
+        var (configJson, encryptedAddressesJson) =
+            ConnectorAddressStore.Seal(_encryptionService, ConnectorAddresses.Of(canonicalName), configuration, carried: null);
+        var secretsJson = EncryptedJson(secrets);
+
+        await WriteAsync(canonicalName, () => _configurations.SaveConfigurationWithSecretsAsync(
+            canonicalName, configJson, encryptedAddressesJson, secretsJson, modifiedBy, ct));
+        _logger.LogInformation("Saved configuration and secrets for connector {ConnectorName}", connectorName);
+        await AnnounceSavedConfigurationAsync(canonicalName, modifiedBy);
+    }
+
+    private Task AnnounceSavedConfigurationAsync(string canonicalName, string? modifiedBy) =>
+        _broadcastService.BroadcastConfigChangeAsync(new ConfigurationChangeEvent
         {
             ConnectorName = canonicalName,
             ChangeType = "updated",
             ModifiedBy = modifiedBy
         });
-
-        return StoredOf(entity);
-    }
 
     /// <inheritdoc />
     public IReadOnlyList<string> GetGuardedRefusals(
@@ -251,7 +273,8 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
         CancellationToken ct = default)
     {
         var canonicalName = ConnectorNames.Canonical(connectorName);
-        var secretsJson = await EncryptAsync(connectorName, secrets, ct);
+        await EnsureMayWriteSecretsAsync(connectorName, ct);
+        var secretsJson = EncryptedJson(secrets);
         await WriteAsync(canonicalName, () => _configurations.SaveSecretsAsync(canonicalName, secretsJson, modifiedBy, ct));
         _logger.LogInformation("Saved secrets for connector {ConnectorName}", connectorName);
 
@@ -268,33 +291,43 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
     }
 
     /// <inheritdoc />
-    public async Task SaveRuntimeSecretsAsync(
+    public async Task<bool> SaveRuntimeSecretsAsync(
         string connectorName,
+        IReadOnlyDictionary<string, string> readSecrets,
         Dictionary<string, string> secrets,
         CancellationToken ct = default)
     {
-        var secretsJson = await EncryptAsync(connectorName, secrets, ct);
-        await _configurations.SaveSecretsAsync(
-            ConnectorNames.Canonical(connectorName), secretsJson, IConnectorConfigurationService.RuntimeModifiedBy, ct);
+        await EnsureMayWriteSecretsAsync(connectorName, ct);
+        var canonicalName = ConnectorNames.Canonical(connectorName);
+        if (await _configurations.FindAsync(canonicalName, ct) is not { } entity)
+            return false;
+
+        // Compared as values, since each encryption of one value gives another ciphertext.
+        var stored = SecretsOf(entity);
+        if (ConnectorSecretExtensions.SameSecrets(stored, secrets))
+            return true;
+
+        if (!ConnectorSecretExtensions.SameSecrets(stored, readSecrets)
+            || !await _configurations.ReplaceSecretsAsync(
+                canonicalName, entity.SecretsJson, EncryptedJson(secrets), IConnectorConfigurationService.RuntimeModifiedBy, ct))
+            return false;
+
         _logger.LogInformation("Saved secrets for connector {ConnectorName}", connectorName);
+        return true;
     }
 
-    /// <summary>The secrets as they are stored, once the caller may write them.</summary>
-    private async Task<string> EncryptAsync(
-        string connectorName,
-        Dictionary<string, string> secrets,
-        CancellationToken ct)
+    private async Task EnsureMayWriteSecretsAsync(string connectorName, CancellationToken ct)
     {
         await EnsureNotDemoSubjectAsync(connectorName, ct);
 
         if (!_encryptionService.IsConfigured)
-        {
             throw new SecretEncryptionNotConfiguredException();
-        }
-
-        var encryptedSecrets = _encryptionService.EncryptSecrets(secrets);
-        return JsonSerializer.Serialize(encryptedSecrets, _jsonOptions);
     }
+
+    private string EncryptedJson(Dictionary<string, string> secrets) =>
+        _encryptionService.IsConfigured
+            ? JsonSerializer.Serialize(_encryptionService.EncryptSecrets(secrets), _jsonOptions)
+            : throw new SecretEncryptionNotConfiguredException();
 
     /// <summary>Whether saving secrets on <paramref name="connectorName"/> can adopt one as a working api-secret credential.</summary>
     public static bool AdoptsSecret(string connectorName) =>
@@ -391,13 +424,13 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
 
         var entity = await _configurations.FindAsync(connectorName, ct);
 
-        if (entity is not { HoldsSecrets: true })
-        {
-            return new Dictionary<string, string>();
-        }
-
-        return _encryptionService.DecryptSecrets(SecretMap.Parse(entity.SecretsJson));
+        return entity is null ? new Dictionary<string, string>() : SecretsOf(entity);
     }
+
+    private Dictionary<string, string> SecretsOf(ConnectorConfigurationRecord entity) =>
+        entity.HoldsSecrets
+            ? _encryptionService.DecryptSecrets(SecretMap.Parse(entity.SecretsJson))
+            : new Dictionary<string, string>();
 
     /// <inheritdoc />
     public Task<JsonDocument> GetSchemaAsync(string connectorName, CancellationToken ct = default)

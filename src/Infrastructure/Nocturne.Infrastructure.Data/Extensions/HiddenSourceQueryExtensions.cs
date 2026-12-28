@@ -11,10 +11,19 @@ internal static class HiddenSourceQueryExtensions
     /// <see cref="StatisticsExclusions"/>.
     /// </remarks>
     public static IQueryable<T> ExceptHidden<T>(this IQueryable<T> query, HiddenSourceSpans hidden)
-        where T : class, IObservationTimestamped, ISyncDedupable
+        where T : class, IObservationTimestamped, ISyncDedupable, IOriginSourced
     {
-        foreach (var (source, starts, ends) in hidden.Sources)
+        foreach (var (name, starts, ends) in hidden.Sources)
         {
+            var parts = HealthSourceName.Parse(name);
+            var (source, origin) = parts;
+            if (parts.IsCopied)
+            {
+                query = query.Where(e => e.DataSource != source || e.OriginSource != origin
+                    || StatisticsExclusions.AtOrBefore(e.Timestamp, starts) <= StatisticsExclusions.AtOrBefore(e.Timestamp, ends));
+                continue;
+            }
+
             query = source is null
                 ? query.Where(e => e.DataSource != null
                     || StatisticsExclusions.AtOrBefore(e.Timestamp, starts) <= StatisticsExclusions.AtOrBefore(e.Timestamp, ends))

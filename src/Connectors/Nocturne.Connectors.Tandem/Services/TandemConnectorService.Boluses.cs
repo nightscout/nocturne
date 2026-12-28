@@ -102,6 +102,25 @@ public partial class TandemConnectorService
         return settled;
     }
 
+    /// <summary>
+    /// <paramref name="doses"/> without the end of each extended part, of <paramref name="endsAlone"/>, whose stored bolus
+    /// has that part: as it was programmed, or with this very end. A row of the immediate part alone lacks it.
+    /// </summary>
+    private async Task<List<FeedRecord>> WithoutStoredEndsAsync(
+        List<FeedRecord> doses, IReadOnlyDictionary<string, string> endsAlone, CancellationToken cancellationToken)
+    {
+        var ids = doses.Where(dose => dose.IsUnread && endsAlone.ContainsKey(dose.Key)).Select(dose => dose.Key).ToList();
+        if (ids.Count == 0 || Publisher is not { IsAvailable: true } publisher)
+            return doses;
+
+        var stored = await publisher.Treatments.GetStoredBolusesAsync(ConnectorSource, ids, cancellationToken);
+        return
+        [
+            .. doses.Where(dose => !dose.IsUnread || !endsAlone.TryGetValue(dose.Key, out var end)
+                || !stored.TryGetValue(dose.Key, out var row) || (row.Delivered is not null && !EventsOf(row).Contains(end))),
+        ];
+    }
+
     private static HashSet<string> EventsOf(Bolus bolus) =>
         [.. (bolus.PumpRecordId ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries)];
 

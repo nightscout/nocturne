@@ -8,7 +8,7 @@ import {
 } from "@nocturne/api-client";
 import type { AlertPayload, AlertRecipient } from "../types.js";
 import { formatRate, readingText, timeAgo } from "../lib/format.js";
-import { UNKNOWN_DISPLAY, clockTime } from "../lib/reader-display.js";
+import { UNKNOWN_DISPLAY, clockTime, type ReaderClock } from "../lib/reader-display.js";
 import { encodeActionValue } from "../lib/action-value.js";
 import { SEVERITY_TITLES, isKnownSeverity } from "../lib/severity.js";
 import { CARD_TEXT, ruleNoticeText } from "../lib/alert-card-text.js";
@@ -38,7 +38,8 @@ function openStateNotice(state: AlertPayload["openState"]) {
 
 export function AlertCard(props: { payload: AlertPayload; recipient?: AlertRecipient }) {
   const { payload, recipient = UNKNOWN_RECIPIENT } = props;
-  const { unit, timeZone } = recipient.display ?? UNKNOWN_DISPLAY;
+  const display = recipient.display ?? UNKNOWN_DISPLAY;
+  const { unit } = display;
   if (payload.kind === AlertPayloadKind.Unevaluable) {
     return UnevaluableCard({ payload, text: ruleNoticeText("unevaluable", recipient) });
   }
@@ -81,7 +82,7 @@ export function AlertCard(props: { payload: AlertPayload; recipient?: AlertRecip
   const text = noReading
     ? `There is no glucose reading for ${payload.subjectName}.`
     : `${payload.subjectName} is ${value}`;
-  const readAt = noReading ? null : clockTime(payload.readingTimestamp, timeZone);
+  const readAt = noReading ? null : clockTime(payload.readingTimestamp, display);
   const target = encodeActionValue({
     tenantId: payload.tenantId,
     excursionId: payload.excursionId,
@@ -154,15 +155,15 @@ export function AcknowledgedCard(props: { title?: string; detail: string }) {
   );
 }
 
-function status(excursion: ActiveExcursionResponse, timeZone: string | undefined): string {
+function status(excursion: ActiveExcursionResponse, clock: ReaderClock): string {
   if (excursion.acknowledgedAt) return "Acknowledged";
-  const snoozedUntil = clockTime(excursion.snoozedUntil, timeZone);
+  const snoozedUntil = clockTime(excursion.snoozedUntil, clock);
   return snoozedUntil ? `Snoozed until ${snoozedUntil}` : "Firing";
 }
 
 export function ActiveAlertsCard(props: {
   excursions: ActiveExcursionResponse[];
-  timeZone: string | undefined;
+  clock: ReaderClock;
 }) {
   return (
     <Card title="Active alerts">
@@ -171,7 +172,7 @@ export function ActiveAlertsCard(props: {
           <Field
             key={excursion.id}
             label={excursion.ruleName ?? "Alert"}
-            value={`${status(excursion, props.timeZone)}, started ${
+            value={`${status(excursion, props.clock)}, started ${
               excursion.startedAt
                 ? timeAgo(new Date(excursion.startedAt).getTime())
                 : "at an unknown time"

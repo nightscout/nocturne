@@ -24,4 +24,12 @@ public interface IDecomposedEntryKeys : IFingerprintedLegacyKeys, IWriteBackSent
     /// which are stored anew in the table of their new type.
     /// </summary>
     Task<IReadOnlySet<string>> GetRetypedAsync(IReadOnlyCollection<Entry> entries, CancellationToken ct = default);
+
+    /// <summary>
+    /// The ids among <paramref name="legacyIds"/> whose document upstream holds for a deleted reading of
+    /// <paramref name="source"/>: upstream accepted a send of it (<see cref="WriteBackFingerprint.SendAccepted"/>), and no
+    /// live reading has the id. The original of one that was pulled or imported is not Nocturne's to remove for its source.
+    /// </summary>
+    Task<IReadOnlyCollection<string>> GetSentIdsOfDeletedAsync(
+        string source, IReadOnlyCollection<string> legacyIds, CancellationToken ct = default);
 }

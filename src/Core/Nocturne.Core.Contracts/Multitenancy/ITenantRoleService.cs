@@ -185,10 +185,9 @@ public sealed record RoleGrantRefusal(string Code, string Description);
 /// </summary>
 /// <param name="HeldPast">Roles held by a member whose access outlasts the caller's, which includes the Public member since its access never ends. Empty for a caller whose access does not end.</param>
 /// <param name="InvitedPast">Roles a live invite gives, where the invite's access outlasts the caller's. Empty for a caller whose access does not end.</param>
-/// <param name="HeldByPublic">Roles the Public member holds, for any caller.</param>
 /// <param name="HeldByTeam">Roles a team's access gives, for any caller.</param>
 public sealed record RoleHolders(
-    HashSet<Guid> HeldPast, HashSet<Guid> InvitedPast, HashSet<Guid> HeldByPublic, IReadOnlySet<Guid> HeldByTeam)
+    HashSet<Guid> HeldPast, HashSet<Guid> InvitedPast, IReadOnlySet<Guid> HeldByTeam)
 {
     /// <summary>
     /// Roles held by a member who reads full history (<see cref="MemberHeldAccess.ReadsFullHistory"/>), the

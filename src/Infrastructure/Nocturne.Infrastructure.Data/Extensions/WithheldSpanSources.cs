@@ -96,6 +96,7 @@ public static class WithheldSpanSources
         WrittenLive = s.WrittenLive,
         UpstreamFingerprint = s.UpstreamFingerprint,
         WriteBackSentFingerprint = s.WriteBackSentFingerprint,
+        EditedFields = s.EditedFields,
         DeletedAt = s.DeletedAt,
         CreatedAt = s.CreatedAt,
         UpdatedAt = s.UpdatedAt,

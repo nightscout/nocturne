@@ -71,8 +71,13 @@
         {
           "name": "PAGE_COUNTS_ENABLED",
           "label": "Count page views",
-          "default": "false",
-          "description": "true to count how often each page of the app is opened per day, summed across all sites, with nothing about who opened it. Off by default; update your privacy policy before turning it on."
+          "description": "Leave empty to count how often each page of the app is opened per day, summed across all sites, with nothing about who opened it, until an administrator opts out of usage tracking. false never counts; true keeps counting on this server after an opt-out."
+        },
+        {
+          "name": "NOCTURNE_INSTALL_TYPE",
+          "label": "Install type",
+          "default": "docker",
+          "description": "How this server was installed, for the usage report. Leave as-is; Podman is detected."
         },
         {
           "name": "OTEL_EXPORTER_OTLP_ENDPOINT",

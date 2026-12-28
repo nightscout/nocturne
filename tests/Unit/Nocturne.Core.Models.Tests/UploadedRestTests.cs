@@ -171,4 +171,47 @@ public class UploadedRestTests
 
         ComboOf(edit).Should().Equal(sent, null, null, null, null);
     }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void TheFlagOfAnAnnouncement_IsKept_AndServedOnlyFromTheRecordThatHoldsIt(bool flag)
+    {
+        var uploaded = new Treatment { EventType = "Site Change", IsAnnouncement = flag };
+        var holds = UploadedRest.Keep(null, uploaded, []);
+        var other = UploadedRest.Keep(null, uploaded, []);
+        UploadedRest.LeaveAnnouncementToAnother(other);
+
+        Served(holds).IsAnnouncement.Should().Be(flag);
+        Served(other).IsAnnouncement.Should().BeNull();
+
+        static Treatment Served(Dictionary<string, object?>? record)
+        {
+            var treatment = new Treatment();
+            UploadedRest.Restore(treatment, Persisted(record));
+            treatment.AdditionalProperties.Should().BeNullOrEmpty("the model has the field");
+            return treatment;
+        }
+    }
+
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, null)]
+    public void AnEditTakesTheFlagOfTheDocumentItReplaces_UnlessItsRecordWouldHaveIt(bool keeps, bool? taken)
+    {
+        var edit = new Treatment { EventType = "Site Change", KeepsUploadedRest = keeps };
+
+        UploadedRest.TakeLost(edit, new Treatment { EventType = "Site Change", IsAnnouncement = true });
+
+        edit.IsAnnouncement.Should().Be(taken);
+    }
+
+    [Fact]
+    public void AFlaggedTreatment_KeepsTheFingerprintItsRowsWereStoredWith()
+    {
+        var plain = new Treatment { EventType = "Site Change", Mills = 1_700_000_000_000 };
+        var flagged = new Treatment { EventType = "Site Change", Mills = 1_700_000_000_000, IsAnnouncement = true };
+
+        WriteBackFingerprint.Of(flagged).Should().Be(WriteBackFingerprint.Of(plain));
+    }
 }

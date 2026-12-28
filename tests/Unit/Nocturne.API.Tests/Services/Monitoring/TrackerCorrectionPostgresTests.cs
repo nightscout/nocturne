@@ -11,6 +11,7 @@ using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
+using Nocturne.Infrastructure.Data.Abstractions;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Interceptors;
@@ -116,6 +117,7 @@ public class TrackerCorrectionPostgresTests(TrackerCorrectionPostgresTests.Datab
         await using var db = Context();
         var service = new TrackerService(
             new HeldBeforeLockRepository(db, beforeTheLock ?? (() => Task.CompletedTask)),
+            Mock.Of<ITrackerConsumableLock>(),
             broadcast.Object,
             Mock.Of<ITrackerAlertRuleSyncService>(),
             Mock.Of<IAlertRepository>(),

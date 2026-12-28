@@ -6,6 +6,12 @@ namespace Nocturne.Core.Contracts.V4;
 /// </summary>
 public interface IWireHashBackfill
 {
+    /// <summary>
+    /// The <c>job_ledger</c> name of the per-tenant job that walks the tables twice. Its cursor's page is the table, and
+    /// in the second walk the complement of it, which is negative.
+    /// </summary>
+    const string JobName = "wire-hash-backfill-v2";
+
     /// <summary>Hashes the legacy ids of the next window of rows from <paramref name="position"/>.</summary>
     Task<WireHashBackfillStep> RunAsync(WireHashBackfillPosition position, CancellationToken ct = default);
 }

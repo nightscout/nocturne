@@ -351,9 +351,10 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
         _upstream.Writes.Should().NotContain(w => w.Method == "DELETE");
     }
 
+    /// <remarks>Each hour's has a value of its own, as an upload that equals the newest profile is not stored.</remarks>
     private Task UploadProfilesAsync(int hour, string defaultProfile, params string[] names)
     {
-        var document = Kinds["profile"].Document(_at.AddHours(hour - 24), 4);
+        var document = Kinds["profile"].Document(_at.AddHours(hour - 24), 4 + hour);
         var store = document["store"]!["Default"]!;
         document["defaultProfile"] = defaultProfile;
         document["store"] = new JsonObject(names.Select(name => KeyValuePair.Create<string, JsonNode?>(name, store.DeepClone())));

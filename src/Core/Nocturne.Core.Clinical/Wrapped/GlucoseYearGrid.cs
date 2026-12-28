@@ -84,6 +84,8 @@ internal sealed class GlucoseYearGrid
 
         Mills = [];
         Mgdl = [];
+        Side = [];
+        Sides = new SensorRangeSide?[SlotCount];
         ReadingDay = [];
         ReadingMinute = [];
     }
@@ -103,6 +105,9 @@ internal sealed class GlucoseYearGrid
 
     /// <summary>mg/dL per slot, NaN for a gap.</summary>
     internal double[] Values { get; }
+
+    /// <summary>The side of the sensor's range each slot's reading was past; none for an interpolated value.</summary>
+    internal SensorRangeSide?[] Sides { get; }
 
     /// <summary>Whether a slot holds a reading rather than an interpolated value.</summary>
     internal bool[] Real { get; }
@@ -127,6 +132,9 @@ internal sealed class GlucoseYearGrid
     internal long[] Mills { get; private set; }
 
     internal double[] Mgdl { get; private set; }
+
+    /// <summary>The side of the sensor's range each reading was past.</summary>
+    internal SensorRangeSide?[] Side { get; private set; }
 
     internal int Count { get; private set; }
 
@@ -201,6 +209,12 @@ internal sealed class GlucoseYearGrid
     {
         var slot = Wall[wallIndex];
         return slot < 0 ? double.NaN : Values[slot];
+    }
+
+    internal SensorRangeSide? WallSide(int wallIndex)
+    {
+        var slot = Wall[wallIndex];
+        return slot < 0 ? null : Sides[slot];
     }
 
     internal bool WallReal(int wallIndex)
@@ -340,7 +354,7 @@ internal sealed class GlucoseYearGrid
     {
         var endMillis = DayStartMillis[DayCount];
         var mills = new long[readings.Count];
-        var mgdl = new double[readings.Count];
+        var values = new (double Mgdl, SensorRangeSide? Side)[readings.Count];
         var n = 0;
         var sorted = true;
         var previous = long.MinValue;
@@ -358,33 +372,37 @@ internal sealed class GlucoseYearGrid
                 sorted = false;
             previous = at;
             mills[n] = at;
-            mgdl[n] = value;
+            values[n] = (value, reading.OutsideSensorRange);
             n++;
         }
 
         if (!sorted)
-            Array.Sort(mills, mgdl, 0, n);
+            Array.Sort(mills, values, 0, n);
 
-        // Readings of one instant are one reading, the lowest of them whatever order they came in.
+        // Readings of one instant are one reading, the lowest of them whatever order they came in, a stand-in first.
+        var mgdl = new double[n];
+        var side = new SensorRangeSide?[n];
         var count = 0;
         for (var first = 0; first < n;)
         {
-            var lowest = mgdl[first];
+            var lowest = values[first];
             var last = first;
             while (last + 1 < n && mills[last + 1] - mills[first] <= InstantWindowMillis)
             {
                 last++;
-                if (mgdl[last] < lowest)
-                    lowest = mgdl[last];
+                if (values[last].Mgdl < lowest.Mgdl
+                    || (values[last].Mgdl == lowest.Mgdl && values[last].Side.WinsTieOver(lowest.Side)))
+                    lowest = values[last];
             }
             mills[count] = mills[first];
-            mgdl[count] = lowest;
+            (mgdl[count], side[count]) = lowest;
             count++;
             first = last + 1;
         }
 
         Mills = mills;
         Mgdl = mgdl;
+        Side = side;
         Count = count;
         ReadingDay = new int[count];
         ReadingMinute = new int[count];
@@ -415,6 +433,7 @@ internal sealed class GlucoseYearGrid
             {
                 Real[slot] = true;
                 Values[slot] = Mgdl[i];
+                Sides[slot] = Side[i];
                 distance[slot] = away;
             }
         }
