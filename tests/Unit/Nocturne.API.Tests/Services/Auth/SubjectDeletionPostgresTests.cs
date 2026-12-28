@@ -153,7 +153,7 @@ public class SubjectDeletionPostgresTests(SubjectDeletionPostgresTests.Database 
     {
         var contexts = Contexts(site.Tenant);
         return new GuestLinkService(
-            contexts, new OAuthGrantRepository(contexts), _sessions, new GrantRevocationService(_sessions, new MemoryCache(new MemoryCacheOptions())),
+            contexts, new OAuthGrantRepository(contexts), new TenantMembershipRepository(contexts, AccountLinkRoutes.Off), _sessions, new GrantRevocationService(_sessions, new MemoryCache(new MemoryCacheOptions())),
             TimeProvider.System,
             NullLogger<GuestLinkService>.Instance);
     }
@@ -253,6 +253,23 @@ public class SubjectDeletionPostgresTests(SubjectDeletionPostgresTests.Database 
 
         await ShouldStopNothingAsync(home, maker, madeAtHome, importAtHome);
         await ShouldStopNothingAsync(owned, maker, madeOwned, importOwned);
+    }
+
+    [Theory]
+    [InlineData(nameof(ApprovalStatus.Pending), true)]
+    [InlineData(nameof(ApprovalStatus.Approved), false)]
+    public async Task ADeletionOfAWaitingRequestDeletesOnlyWhileItWaits(string status, bool deleted)
+    {
+        var site = await SeedSiteAsync("only-pending");
+        var maker = await SeedMakerAsync("only-pending", site);
+        await using (var db = Context(site.Tenant))
+            await db.Subjects.Where(s => s.Id == maker).ExecuteUpdateAsync(s => s.SetProperty(x => x.ApprovalStatus, status));
+
+        var change = (await Deletion().DeletePendingAsync(maker, Ct)).Change;
+
+        change.Should().BeOfType(deleted ? typeof(SubjectChange.Changed) : typeof(SubjectChange.NotFound));
+        await using var read = Context(site.Tenant);
+        (await read.Subjects.AnyAsync(s => s.Id == maker)).Should().Be(!deleted);
     }
 
     [Theory]

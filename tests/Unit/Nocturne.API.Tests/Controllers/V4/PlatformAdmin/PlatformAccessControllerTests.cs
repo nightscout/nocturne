@@ -37,18 +37,46 @@ public sealed class PlatformAccessControllerTests
         result.Should().BeOfType<RedirectResult>().Which.Url.Should().Be(expectedUrl);
     }
 
+    [Fact]
+    public async Task A_grant_asks_for_no_other_and_sends_the_operator_to_ask_with_their_own_session()
+    {
+        var tenants = new Mock<ITenantRepository>(MockBehavior.Strict);
+        var controller = Controller(tenants.Object, "nocturne.run", AuthType.PlatformAccess);
+
+        var result = await controller.Access("acme", CancellationToken.None);
+
+        result.Should().BeOfType<RedirectResult>().Which.Url
+            .Should().Be("https://nocturne.run/api/auth/platform-access?tenant=acme");
+        controller.Response.Headers.SetCookie.Should().ContainSingle()
+            .Which.Should().StartWith($"{new OidcOptions().Cookie.PlatformAccessName}=;");
+    }
+
+    [Theory]
+    [InlineData(AuthType.DirectGrant)]
+    [InlineData(AuthType.ApiKey)]
+    [InlineData(AuthType.OAuthAccessToken)]
+    public async Task A_credential_that_is_not_a_session_is_sent_to_sign_in(AuthType authType)
+    {
+        var controller = Controller(Mock.Of<ITenantRepository>(MockBehavior.Strict), "nocturne.run", authType);
+
+        var result = await controller.Access("acme", CancellationToken.None);
+
+        result.Should().BeOfType<RedirectResult>().Which.Url.Should().StartWith("/api/auth/oidc/login?returnUrl=");
+        controller.Response.Headers.SetCookie.Should().BeEmpty();
+    }
+
     private static TenantRecord Tenant(bool isActive) => new(
         Guid.CreateVersion7(), "acme", "Acme", isActive, false, false, false, null, null, null, null, null,
         null, null, null, null, null, null, DateTime.UtcNow, DateTime.UtcNow, null);
 
-    private static PlatformAccessController Controller(ITenantRepository tenants, string baseDomain)
+    private static PlatformAccessController Controller(ITenantRepository tenants, string baseDomain, AuthType authType = AuthType.SessionCookie)
     {
         var adminId = Guid.CreateVersion7();
         var jwt = new Mock<IJwtService>();
         jwt.Setup(j => j.GenerateAccessToken(
                 It.IsAny<SubjectInfo>(), It.IsAny<IEnumerable<string>>(), It.IsAny<IEnumerable<string>>(),
                 It.IsAny<IEnumerable<string>>(), It.IsAny<string?>(), It.IsAny<bool>(), It.IsAny<Guid?>(),
-                It.IsAny<TimeSpan?>(), It.IsAny<bool>(), It.IsAny<Guid?>()))
+                It.IsAny<TimeSpan?>(), It.IsAny<bool>(), It.IsAny<Guid?>(), It.IsAny<string?>()))
             .Returns("grant");
         var http = new DefaultHttpContext
         {
@@ -59,7 +87,7 @@ public sealed class PlatformAccessControllerTests
         http.Items["AuthContext"] = new AuthContext
         {
             IsAuthenticated = true,
-            AuthType = AuthType.SessionCookie,
+            AuthType = authType,
             SessionId = LiveSession.Id,
             SubjectId = adminId,
             IsPlatformAdmin = true,

@@ -45,6 +45,7 @@ public class ValidatorColumnCapTests
         ["ReservoirReport"] = ["PumpSnapshot", "DeviceEvent"],
         ["Activity"] = ["StateSpan", "HeartRate", "StepCount"],
         ["CarbIntakeFood"] = ["TreatmentFood"],
+        ["AcceptMatch"] = ["TreatmentFood"],
         ["Notification"] = ["InAppNotification"],
         ["StartTrackerInstance"] = ["TrackerInstance"],
         ["CompleteTrackerInstance"] = ["TrackerInstance"],

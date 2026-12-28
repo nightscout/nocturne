@@ -108,6 +108,12 @@ public class LoopConfiguration
     /// TestFlight and App Store Loop builds hold production tokens, which the sandbox rejects.
     /// </summary>
     public string PushServerEnvironment { get; set; } = ConnectorDefaults.LoopPushServerEnvironment;
+
+    /// <summary>
+    /// The slugs of the tenants that may push with this key. Empty means the server's only site, and none when it
+    /// has several.
+    /// </summary>
+    public string[] Tenants { get; set; } = [];
 }
 
 public class LoopNotificationResponse
@@ -186,6 +192,15 @@ public class LoopTargetRange
 /// </summary>
 public class LoopProfileSettings
 {
+    /// <summary>These settings without <see cref="DeviceToken"/> and <see cref="BundleIdentifier"/>, which name the phone a command goes to.</summary>
+    public LoopProfileSettings WithoutPushTarget()
+    {
+        var copy = (LoopProfileSettings)MemberwiseClone();
+        copy.DeviceToken = null;
+        copy.BundleIdentifier = null;
+        return copy;
+    }
+
     /// <summary>
     /// Apple Push Notification device token
     /// </summary>

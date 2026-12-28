@@ -1,5 +1,6 @@
 import { RelayNoticeKind } from "@nocturne/api-client";
 import { clockTime, type ReaderClock } from "../lib/reader-display.js";
+import { withoutMentions } from "../lib/mentions.js";
 import type { ChatRelayNoticeDispatch } from "../types.js";
 
 /**
@@ -29,9 +30,10 @@ export function relayNoticeText({
   since,
   clock,
 }: Pick<ChatRelayNoticeDispatch, "kind" | "site" | "since" | "clock">): string {
+  const name = withoutMentions(site);
   return kind === RelayNoticeKind.RelayRestored
-    ? `${site}: Nocturne Relay sends alerts again. Alerts come through their usual channels.`
-    : `${site}: Nocturne Relay has not sent alerts since ${siteTime(since, clock)}. ` +
+    ? `${name}: Nocturne Relay sends alerts again. Alerts come through their usual channels.`
+    : `${name}: Nocturne Relay has not sent alerts since ${siteTime(since, clock)}. ` +
         "Alerts now come through the fallback channels, and this is one of them. " +
         "Open Nocturne to see the cause.";
 }

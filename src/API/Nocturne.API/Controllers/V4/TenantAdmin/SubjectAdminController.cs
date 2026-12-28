@@ -39,6 +39,9 @@ public class SubjectAdminController : ControllerBase
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
     public async Task<IActionResult> SetPlatformAdmin(Guid id, [FromBody] SetPlatformAdminRequest request)
     {
+        if (await HttpContext.IsCallerInactiveAsync(HttpContext.RequestAborted))
+            return Challenge();
+
         var subject = await _subjects.GetAsync(id, HttpContext.RequestAborted);
         if (subject is null || !AccountOfThisServer.Is(subject.Kind)) return NotFound();
 

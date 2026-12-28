@@ -102,6 +102,15 @@ public class SleepSessionRepository : ISleepSessionRepository
     }
 
     /// <inheritdoc />
+    public async Task<int> CountSessionsStartingInAsync(DateTime? from, DateTime? to, CancellationToken cancellationToken = default)
+    {
+        await using var lease = await OpenAsync(cancellationToken);
+        return await BuildFilteredQuery(lease.Context, null, null, null, null)
+            .InWindow(e => e.StartTime, from, to)
+            .CountAsync(cancellationToken);
+    }
+
+    /// <inheritdoc />
     public async Task<bool> AnySessionOverlappingAsync(DateTime from, DateTime to, CancellationToken cancellationToken = default)
     {
         await using var lease = await OpenAsync(cancellationToken);
@@ -186,7 +195,7 @@ public class SleepSessionRepository : ISleepSessionRepository
         var upserted = await ctx.ExecuteInTransactionAsync(async token =>
         {
             var entity = SleepSessionMapper.ToEntity(session, ctx.TenantId);
-            var sentCreatedAt = entity.CreatedAt;
+            var sent = (entity.CreatedAt, session.Source, session.OriginalId);
             SleepSession? answer = null;
             var hidden = false;
 
@@ -250,7 +259,7 @@ public class SleepSessionRepository : ISleepSessionRepository
                 {
                     // The writer is not told what a night it cannot see holds, nor what a person kept in it.
                     answer = SleepSessionMapper.ToDomainModel(entity, includeChildren: true);
-                    answer.CreatedAt = sentCreatedAt;
+                    (answer.CreatedAt, answer.Source, answer.OriginalId) = sent;
                 }
 
                 // Of a deleted night only what a person changed comes back, not what its source measured.

@@ -44,6 +44,12 @@ public class MyFitnessPalConnectorConfiguration : BaseConnectorConfiguration
     public string? RefreshToken { get; set; }
 
     /// <summary>
+    ///     The username <see cref="RefreshToken"/> belongs to, stored with it. A token a person entered has none.
+    /// </summary>
+    [ConnectorProperty(ConnectorPropertyKey.RefreshTokenUsername, Hidden = true, Secret = true)]
+    public string? RefreshTokenUsername { get; init; }
+
+    /// <summary>
     ///     MyFitnessPal numeric user id returned by the token endpoint, sent as the
     ///     <c>mfp-user-id</c> header. Derived automatically, so it is not a form field.
     /// </summary>

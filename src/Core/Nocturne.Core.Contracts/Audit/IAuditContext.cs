@@ -18,6 +18,9 @@ public interface IAuditContext
     /// </summary>
     string? CredentialFingerprint => null;
 
+    /// <summary>Whether the caller is a platform administrator, the instance key included.</summary>
+    bool IsPlatformAdmin => false;
+
     /// <summary>The request's <c>User-Agent</c>.</summary>
     string? UserAgent => null;
 

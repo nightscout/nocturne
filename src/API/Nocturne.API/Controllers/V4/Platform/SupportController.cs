@@ -69,6 +69,7 @@ public class SupportController(
     // carry File objects. The frontend submits through the hand-maintained
     // form remote in support.remote.ts, which models the multipart upload.
     [HttpPost("issues")]
+    [DenyDemoSubject]
     [EnableRateLimiting("support-issues")]
     [RequestSizeLimit(MaxTotalBytes)]
     [ProducesResponseType(typeof(CreateIssueResponse), StatusCodes.Status201Created)]
@@ -187,6 +188,9 @@ public class SupportController(
 
         if (images.Count > limits.MaxCount)
             return Invalid($"Maximum {limits.MaxCount} images allowed");
+
+        if (!GitHubIssueService.Fits(request, images.Count))
+            return Invalid("The report is too long. Shorten the text and try again");
 
         foreach (var image in images)
         {
