@@ -6,7 +6,9 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Nocturne.API.Tests.Integration.Infrastructure;
 using Nocturne.Core.Contracts.Connectors;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
+using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Tests.Shared.Infrastructure;
 using Npgsql;
@@ -194,6 +196,16 @@ public class ConnectionRecordsDeleteIntegrationTests(ApiIntegrationTestFixture f
                 Insulin = 1,
                 WriterGrantId = own,
             });
+            db.StateSpans.Add(new StateSpanEntity
+            {
+                Id = Guid.CreateVersion7(),
+                TenantId = Fixture.TenantId,
+                Category = nameof(StateSpanCategory.Override),
+                State = nameof(OverrideState.Custom),
+                Source = "",
+                StartTimestamp = DateTime.UtcNow.AddMinutes(-5),
+                WriterGrantId = own,
+            });
             await db.SaveChangesAsync();
         }
 
@@ -201,7 +213,7 @@ public class ConnectionRecordsDeleteIntegrationTests(ApiIntegrationTestFixture f
             .GetConnectionsAsync(Fixture.OwnerSubjectId, viewerMayKeep: true, viewerManagesSiteTokens: true));
         var connection = overview.Connections.Single(c => c.Credentials.Any(g => g.GrantId == own));
         connection.RecordCounts["DeviceStatus"].Should().Be(3);
-        connection.Streams.Select(s => s.Device).Should().BeEquivalentTo([SharedDevice, null], "a status without a device is in the stream of the bolus without one");
+        connection.Streams.Select(s => s.Device).Should().BeEquivalentTo([SharedDevice, null], "every record without a device is in one stream");
 
         using var response = await DeleteAsync(false, own);
 

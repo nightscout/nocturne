@@ -424,7 +424,8 @@ public class ConnectionService(
     private static List<ConnectionStream> StreamsOf(List<WriterBucket> buckets, IReadOnlySet<string> androidApsDevices) =>
     [
         .. buckets
-            .GroupBy(b => (b.DataSource, b.Device))
+            // A status without a device keeps an empty one, and an override span of it an empty source.
+            .GroupBy(b => (b.DataSource, Device: string.IsNullOrEmpty(b.Device) ? null : b.Device))
             .Select(group =>
             {
                 var key = group.Key.DataSource ?? group.Key.Device ?? string.Empty;

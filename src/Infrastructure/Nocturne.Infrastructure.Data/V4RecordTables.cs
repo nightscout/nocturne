@@ -473,8 +473,7 @@ internal static class V4RecordTables
     {
         var stats = await rows
             .Where(e => e.Timestamp >= windowStart)
-            // A status without a device keeps an empty one, which is the same stream as none.
-            .GroupBy(e => new { e.WriterGrantId, e.DataSource, Device = e.Device == "" ? null : e.Device })
+            .GroupBy(e => new { e.WriterGrantId, e.DataSource, e.Device })
             .Select(g => new
             {
                 g.Key.WriterGrantId,
