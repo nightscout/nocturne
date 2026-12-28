@@ -2125,6 +2125,15 @@ public class StatisticsServiceTests
         QualityOver(14, AtCadence(FirstDay, minutes, readings).Concat(lossy)).CgmActivePercent.Should().BeLessThan(70);
     }
 
+    /// <summary>Six readings in an hour do not set the interval of a stream that has one every few hours on the other days.</summary>
+    [Fact]
+    public void AnalyzeGlucoseData_AFewReadingsCloseTogether_DoNotSetTheIntervalOfTheOtherDays()
+    {
+        var sparse = DaysAt(Days(14, 180)).Where(r => r.Timestamp >= FirstDay.AddDays(1));
+
+        QualityOver(14, AtCadence(FirstDay.AddHours(21), 10, 6).Concat(sparse)).CgmActivePercent.Should().BeGreaterThan(90);
+    }
+
     /// <summary>A source that changes its interval and then loses two readings of five every day: they are lost, and the rest is no slower.</summary>
     [Fact]
     public void AnalyzeGlucoseData_AFasterSourceThatLosesReadings_LowersTheFigureByTheirShare()
@@ -2173,6 +2182,7 @@ public class StatisticsServiceTests
     [InlineData(1, 5, false)]
     [InlineData(5, 15, true)]
     [InlineData(5, 15, false)]
+    [InlineData(5, 10, false)]
     public void CalculateCgmActivePercent_LostReadingsBesideSlowerDays_LowerTheFigureByTheirShare(double minutes, double slower, bool registered)
     {
         var random = new Random(1);
