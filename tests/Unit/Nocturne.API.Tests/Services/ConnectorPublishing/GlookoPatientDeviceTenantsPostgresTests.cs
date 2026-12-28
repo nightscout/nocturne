@@ -121,7 +121,10 @@ public sealed class GlookoPatientDeviceTenantsPostgresTests(GlookoPatientDeviceT
         var tenant = await SeedTenantAsync();
         var refused = new PatientDevice
         {
-            Id = Guid.CreateVersion7(), DeviceCategory = DeviceCategory.CGM, Manufacturer = "Dexcom", Model = "G7",
+            Id = Guid.CreateVersion7(),
+            DeviceCategory = DeviceCategory.CGM,
+            Manufacturer = "Dexcom",
+            Model = "G7",
             SerialNumber = new string('x', 257),
         };
         var history = new Mock<IPatientDeviceHistory>();

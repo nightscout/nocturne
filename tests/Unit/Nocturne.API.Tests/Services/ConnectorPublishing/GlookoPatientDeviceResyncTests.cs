@@ -98,7 +98,9 @@ public sealed class GlookoPatientDeviceResyncTests : IDisposable
     private static PatientDevice Sent(string name, string model = "G7") => new()
     {
         Id = new Guid(System.Security.Cryptography.MD5.HashData(System.Text.Encoding.UTF8.GetBytes(name))),
-        DeviceCategory = DeviceCategory.CGM, Manufacturer = "Dexcom", Model = model,
+        DeviceCategory = DeviceCategory.CGM,
+        Manufacturer = "Dexcom",
+        Model = model,
     };
 
     private async Task<bool> PublishAsync(params PatientDevice[] sent)

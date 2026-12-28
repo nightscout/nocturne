@@ -1,9 +1,9 @@
 using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.API.Services.Devices;
-using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Contracts.Devices;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.V4;
+using Nocturne.Tests.Shared.Infrastructure;
 
 namespace Nocturne.API.Tests.Services.Devices;
 
