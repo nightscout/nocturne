@@ -131,7 +131,7 @@ public class CarbIntakeRepository : SyncUpsertRepositoryBase<CarbIntake, CarbInt
         if (ids.Count == 0)
             return [];
 
-        var rows = await tombstones.Where(e => ids.Contains(e.Id) && !ctx.CarbIntakes.Any(live => live.LegacyId == e.LegacyId))
+        var rows = await tombstones.Where(e => ids.Contains(e.Id) && !ctx.CarbIntakes.Any(live => live.DeletedAt == null && live.LegacyId == e.LegacyId))
             .ToListAsync(ct);
         var info = await LinkedRecordTypes.LoadRecordInfoAsync(ctx, RecordType.CarbIntake, [.. rows.Select(e => e.Id)], ct);
         await LinkedRecordTypes.MarkPersonActsAsync(ctx, RecordType.CarbIntake, info, ct);
