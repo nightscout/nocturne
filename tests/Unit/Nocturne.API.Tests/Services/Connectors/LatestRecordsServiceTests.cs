@@ -57,7 +57,7 @@ public class LatestRecordsServiceTests
 
     private OAuthGrantRecord Grant(
         string type, string? label = null, OAuthGrantClient? client = null, Guid? clientEntityId = null,
-        DateTime? revokedAt = null, OAuthClientIdentity identity = OAuthClientIdentity.Verified)
+        DateTime? revokedAt = null, OAuthClientIdentity identity = OAuthClientIdentity.Claimed)
     {
         var grant = new OAuthGrantRecord(
             Guid.NewGuid(), Guid.NewGuid(), clientEntityId, client, identity, Guid.NewGuid(), null, type, ["*"], label,
@@ -87,17 +87,19 @@ public class LatestRecordsServiceTests
         records.LimitPerType.Should().Be(20);
     }
 
-    [Fact]
-    public async Task AVerifiedAppIsReadByEveryInstall()
+    [Theory]
+    [InlineData(OAuthClientIdentity.Claimed)]
+    [InlineData(OAuthClientIdentity.Verified)]
+    public async Task AKnownAppIsReadByEveryInstall(OAuthClientIdentity identity)
     {
-        var one = Grant(OAuthGrantTypes.App, client: Client("com.loop"), clientEntityId: Guid.NewGuid());
-        var other = Grant(OAuthGrantTypes.App, client: Client("com.loop"), clientEntityId: Guid.NewGuid());
+        var one = Grant(OAuthGrantTypes.App, client: Client("com.loop"), clientEntityId: Guid.NewGuid(), identity: identity);
+        var other = Grant(OAuthGrantTypes.App, client: Client("com.loop"), clientEntityId: Guid.NewGuid(), identity: identity);
         Grant(OAuthGrantTypes.App, client: Client("com.loop"), clientEntityId: Guid.NewGuid(), identity: OAuthClientIdentity.Unverified);
 
         (await ReadAsync("app:com.loop"))!.Name.Should().Be("Loop");
 
         _origin.Should().BeOfType<RecordOrigin.Credentials>().Which.GrantIds
-            .Should().BeEquivalentTo([one.Id, other.Id], "a client that only claims the software id is another connection");
+            .Should().BeEquivalentTo([one.Id, other.Id], "an app that is not known under its software id is another connection");
     }
 
     [Fact]
