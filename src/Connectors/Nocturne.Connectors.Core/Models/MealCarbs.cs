@@ -197,7 +197,7 @@ public sealed record MealCarbs(IReadOnlyList<CarbIntake> Write, IReadOnlySet<str
                 leftOut.Add(bolus.LegacyId);
                 var settled = beside.Where(entry => places[entry.LegacyId] is { DeletedByPerson: true } or { Row: not null })
                     .Select(entry => entry.Event).ToHashSet(StringComparer.Ordinal);
-                leftOut.UnionWith(unstored.Where(entry => settled.Contains(entry.Event)).Select(entry => entry.LegacyId));
+                leftOut.UnionWith(unstored.Where(entry => settled.Contains(entry.Event) && !places[entry.LegacyId].DeletedByPerson).Select(entry => entry.LegacyId));
                 return;
             }
 

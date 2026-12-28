@@ -189,17 +189,16 @@ public class TidepoolStoredTreatmentTests
     [InlineData("2026-03-01T11:55:05Z", "2026-03-01T11:55:15Z", "2026-03-01T12:00:10Z")]
     public async Task ACopyOfTheFoodAWizardRepeats_IsInItsGroupToo(string first, string second, string wizardTime)
     {
-        await SyncAsync(
-            [Bolus("\"normal\": 5")],
-            [
-                Food(45, first, "f1"), Food(45, second, "f2"), Food(20, first, "f3"), Food(45, "2026-03-01T12:01:31Z", "f4"),
-                Wizard("\"bolus\": \"b1\", \"carbInput\": 45", wizardTime),
-            ]);
+        string[] boluses = [Bolus("\"normal\": 5")];
+        string[] foods = [Food(45, first, "f1"), Food(45, second, "f2"), Food(20, first, "f3"), Food(45, "2026-03-01T12:01:31Z", "f4")];
+        await SyncAsync(boluses, foods);
+        await SyncAsync(boluses, [.. foods, Wizard("\"bolus\": \"b1\", \"carbInput\": 45", wizardTime)]);
 
         var group = Boluses.Single().CorrelationId;
         var inGroup = _store.Stored.Values.OfType<CarbIntake>().ToDictionary(c => c.LegacyId!, c => c.CorrelationId == group);
-        inGroup.Where(food => food.Key is "tidepool_f1" or "tidepool_f2").Should().ContainSingle().Which.Value.Should().BeTrue();
-        inGroup["tidepool_f3"].Should().BeFalse();
+        inGroup.Should().NotContainKey("tidepool_w1");
+        (inGroup["tidepool_f1"], inGroup["tidepool_f2"], inGroup["tidepool_f3"], inGroup["tidepool_f4"])
+            .Should().Be((true, true, false, false));
     }
 
     [Fact]

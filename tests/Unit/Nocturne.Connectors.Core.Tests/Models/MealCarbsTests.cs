@@ -57,16 +57,18 @@ public class MealCarbsTests
         Expect(write, delete);
     }
 
-    /// <summary><c>c1</c> and <c>c2</c> are copies of <c>e1</c>.</summary>
+    /// <summary>
+    /// <c>c1</c> and <c>c2</c> are copies of <c>e1</c>. What a person deleted is given to the store, which refuses it.
+    /// </summary>
     [Theory]
     [InlineData("", "", "n", "")]
     [InlineData("e1", "", "e1 e2", "")]
     [InlineData("c1", "", "c1 e2", "")]
     [InlineData("e1 c1 c2", "", "e1 c1 c2 e2", "")]
     [InlineData("n e1 c1", "", "n", "c1 e1")]
-    [InlineData("", "c1", "n", "")]
-    [InlineData("e2", "c1", "e2", "")]
-    [InlineData("", "n", "", "")]
+    [InlineData("", "c1", "c1 e2", "")]
+    [InlineData("e2", "c1", "c1 e2", "")]
+    [InlineData("", "n", "n", "")]
     public void The_copies_of_an_entry_are_in_its_meal_once(string live, string deleted, string write, string delete)
     {
         Entry("e1", 20, Named);

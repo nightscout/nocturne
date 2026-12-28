@@ -522,8 +522,9 @@ public class TidepoolCopiesIntegrationTests(ApiIntegrationTestFixture fixture, I
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             var login = request.RequestUri!.AbsolutePath == "/auth/login";
-            var types = Uri.UnescapeDataString(request.RequestUri.Query);
-            var asked = new JsonArray([.. records.Where(r => types.Contains("type=" + r["type"], StringComparison.Ordinal)).Select(r => r.DeepClone())]);
+            var types = Uri.UnescapeDataString(request.RequestUri.Query).TrimStart('?').Split('&')
+                .Where(part => part.StartsWith("type=", StringComparison.Ordinal)).SelectMany(part => part[5..].Split(','));
+            var asked = new JsonArray([.. records.Where(r => types.Contains(r["type"]!.GetValue<string>())).Select(r => r.DeepClone())]);
             var answer = new HttpResponseMessage(HttpStatusCode.OK)
             {
                 Content = new StringContent(login ? """{"userid":"u1"}""" : asked.ToJsonString(), Encoding.UTF8, "application/json"),
