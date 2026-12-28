@@ -152,7 +152,10 @@ internal sealed class ProfileActivationResolver : IProfileActivationResolver
             if (rows.Count >= MaxActivationsPerRead && part.To - part.From > 1
                 && rows.Any(row => row.StartTimestamp > from || row.EndTimestamp < end))
             {
-                var middle = part.From + (part.To - part.From) / 2;
+                // Half of what was read, so a long time with nothing in it costs no read of its own.
+                var middle = rows[rows.Count / 2].Mills;
+                if (middle <= part.From || middle >= part.To)
+                    middle = part.From + (part.To - part.From) / 2;
                 parts.Push((middle, part.To));
                 parts.Push((part.From, middle));
                 continue;

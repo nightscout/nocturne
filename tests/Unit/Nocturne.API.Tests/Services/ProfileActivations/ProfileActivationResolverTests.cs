@@ -187,16 +187,22 @@ public sealed class ProfileActivationResolverTests : IDisposable
     {
         CapEachRead();
         const long Minute = 60_000;
-        Store(0, "Rhys");
+        const long Stored = Hour + 60_037 * Minute;
+        _therapy.Setup(r => r.GetStoreIndexAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new ProfileStoreRow("document", true, "Under", At(Stored), false)]);
+        Store(0, "Under", origin: ProfileActivationOrigin.User, dataSource: "manual", enteredBy: null, snapshot: Snapshot(1, everyKind: false));
         for (var i = 0; i < 12_000; i++)
-            Store(Hour + i * 10 * Minute, i % 7 == 0 ? "Rhys" : "Brief", durationMs: i % 5 == 0 ? 25 * Minute : 5 * Minute);
+            Store(Hour + i * 10 * Minute, "Brief", i % 3 == 0 ? ProfileActivationPhase.Effective : ProfileActivationPhase.Requested,
+                durationMs: i % 5 == 0 ? 25 * Minute : 5 * Minute, enteredBy: i % 3 == 0 ? "openaps://AndroidAPS" : "careportal");
         var to = T0 + Hour + 12_000 * 10 * Minute;
         using var held = new MemoryCache(new MemoryCacheOptions { TrackStatistics = true });
 
-        var segments = await Resolver(TestTenantCache.Create(held)).GetRangeAsync(T0, to).ToListAsync();
+        var segments = await Resolver(TestTenantCache.Create(held)).GetRangeAsync(0, to).ToListAsync();
 
         segments.Select(s => (s.StartMills, s.EndMills, s.Active.Activation.Id)).Should().Equal(
-            ProfileActivationSelection.Segments(_stored, T0, to).Select(s => (s.Start, s.End, s.Active.Id)));
+            ProfileActivationSelection.Segments(_stored, 0, to).SelectMany(s => s.Active.BaseProfileName == "Under" && s.Start < T0 + Stored && T0 + Stored < s.End
+                ? new[] { (s.Start, T0 + Stored, s.Active.Id), (T0 + Stored, s.End, s.Active.Id) }
+                : [(s.Start, s.End, s.Active.Id)]));
         _repository.Invocations.Count(i => i.Method.Name == nameof(IProfileActivationRepository.GetOverlappingAsync))
             .Should().BeLessThan(12, "a part is split only while it is too long");
         held.Count.Should().BeLessThan(5, "the parts of a long history are not all held");

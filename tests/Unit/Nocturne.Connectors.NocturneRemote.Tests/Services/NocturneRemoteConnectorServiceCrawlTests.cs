@@ -970,7 +970,7 @@ public class NocturneRemoteConnectorServiceCrawlTests
     }
 
     /// <summary>
-    /// The remote serves a switch every hour. A run stops when its time is spent, and the next ones go on below what it
+    /// The remote serves a switch every hour, and one of the first day that applied only on the last. A run stops when its time is spent, and the next ones go on below what it
     /// copied. A remote that answers with only the newest of what it was asked for is asked again below them.
     /// </summary>
     [Theory]
@@ -981,18 +981,21 @@ public class NocturneRemoteConnectorServiceCrawlTests
         const int Switches = 1_800;
         var first = new DateTime(2025, 6, 1, 0, 0, 0, DateTimeKind.Utc);
         var ids = Enumerable.Range(0, Switches).Select(_ => Guid.CreateVersion7()).ToList();
+        var late = Guid.CreateVersion7();
+        var switches = ids.Select((id, i) => (Id: id, Start: first.AddHours(i), From: first.AddHours(i), Until: first.AddHours(i + 1)))
+            .Append((Id: late, Start: first.AddHours(3.5), From: first.AddHours(Switches - 9), Until: first.AddHours(Switches - 8)))
+            .OrderBy(s => s.Start).ToList();
         var time = new FakeTimeProvider(new DateTimeOffset(first.AddHours(Switches)));
         var handler = new RemoteFakeHandler().ServeComputed(NocturneRemoteConstants.ProfileActivations, uri =>
         {
             var query = System.Web.HttpUtility.ParseQueryString(uri.Query);
             DateTime? Time(string key) => query[key] is { } at ? DateTime.Parse(at, null, System.Globalization.DateTimeStyles.AdjustToUniversal) : null;
-            return RemoteFakeHandler.Json(JsonSerializer.Serialize(Enumerable.Range(0, Switches)
-                .Where(i => first.AddHours(i) < (Time("to") ?? DateTime.MaxValue) && first.AddHours(i + 1) > Time("from"))
+            return RemoteFakeHandler.Json(JsonSerializer.Serialize(switches
+                .Where(s => s.From < (Time("to") ?? DateTime.MaxValue) && s.Until > Time("from"))
                 .TakeLast(mostServed)
-                .Select(i => new
+                .Select(s => new
                 {
-                    id = ids[i], baseProfileName = "Day", percentage = 100,
-                    startMills = first.AddHours(i).ToMills(), endMills = first.AddHours(i + 1).ToMills(),
+                    id = s.Id, baseProfileName = "Day", percentage = 100, startMills = s.Start.ToMills(), endMills = s.Until.ToMills(),
                 })));
         });
         var budget = TimeSpan.FromSeconds(30);
@@ -1005,7 +1008,9 @@ public class NocturneRemoteConnectorServiceCrawlTests
 
         for (var run = 0; run < 4; run++)
             await fixture.Service.SyncDataAsync(fixture.Config, CancellationToken.None);
-        fixture.PublishedActivations.Select(a => a.SyncIdentifier).Distinct().Should().BeEquivalentTo(ids.Select(id => id.ToString()));
+        fixture.PublishedActivations.Select(a => a.SyncIdentifier).Distinct().Should().BeEquivalentTo(
+            (mostServed < Switches ? ids : [.. ids, late]).Select(id => id.ToString()),
+            "a remote that leaves the oldest out gives no hint of one that applied later");
 
         isSlow = false;
         await fixture.Service.SyncDataAsync(fixture.Config, CancellationToken.None);
@@ -1013,7 +1018,60 @@ public class NocturneRemoteConnectorServiceCrawlTests
         handler.Requests.Clear();
         await fixture.Service.SyncDataAsync(fixture.Config, CancellationToken.None);
         fixture.PublishedActivations.Should().HaveCountLessThan(3, "what is copied is not read again");
-        handler.Requests.Should().NotContain(url => url.Contains("from=1970", StringComparison.Ordinal));
+        handler.Requests.Should().NotContain(url => url.Contains("applied=true&from=1970", StringComparison.Ordinal));
+    }
+
+    private const string PermanentSwitch =
+        """[{"id":"0196f0aa-0000-7000-8000-000000000001","baseProfileName":"Day","percentage":100,"startMills":1735689600000}]""";
+
+    /// <summary>The spans still owe years, which is no reason to read the switches of those years at every run.</summary>
+    [Fact]
+    public async Task SyncDataAsync_WhileOldSpansAreStillOwed_ReadsTheProfileSwitchesFromTheirOwnPoint()
+    {
+        var handler = new RemoteFakeHandler()
+            .ServeComputed(NocturneRemoteConstants.ProfileActivations, _ => RemoteFakeHandler.Json(PermanentSwitch))
+            .ServeComputed(NocturneRemoteConstants.StateSpans, uri => RemoteFakeHandler.Json(uri.Query.Contains("2021", StringComparison.Ordinal)
+                ? """{"data":[{"id":"old","category":"Override","state":"Run","startTimestamp":"2020-05-01T00:00:00Z","endTimestamp":"2020-05-01T01:00:00Z"}],"pagination":{"limit":2,"offset":0,"total":1}}"""
+                : """{"data":[],"pagination":{"limit":2,"offset":0,"total":0}}"""));
+        var fixture = new ServiceFixture(handler, latestStateSpan: new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc));
+        fixture.Marks["StateSpans"] = new DateTime(2021, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        fixture.Marks["ProfileActivations.Through"] = new DateTime(2026, 1, 2, 0, 0, 0, DateTimeKind.Utc);
+
+        await fixture.Service.SyncDataAsync(new SyncRequest { DataTypes = [SyncDataType.StateSpans] }, fixture.Config, CancellationToken.None);
+
+        fixture.Marks.Should().NotContainKey("StateSpans", "the old spans were read");
+        handler.Requests.Should().ContainSingle(u => u.Contains(NocturneRemoteConstants.ProfileActivations))
+            .Which.Should().Contain("from=2026-01-01T23:55:00");
+    }
+
+    /// <summary>A 404 says that a remote predates profile switches only while it has given none.</summary>
+    [Fact]
+    public async Task SyncDataAsync_WhenARemoteThatGaveProfileSwitchesAnswersNotFound_StillOwesTheRest()
+    {
+        var owed = new DateTime(2025, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        var fixture = new ServiceFixture(new RemoteFakeHandler().Break(NocturneRemoteConstants.ProfileActivations, HttpStatusCode.NotFound));
+        fixture.Marks["ProfileActivations"] = owed;
+        fixture.Marks["ProfileActivations.Through"] = owed.AddYears(1);
+
+        var result = await fixture.Service.SyncDataAsync(
+            new SyncRequest { DataTypes = [SyncDataType.StateSpans] }, fixture.Config, CancellationToken.None);
+
+        result.Errors.Should().NotBeEmpty();
+        fixture.Marks.Should().Contain("ProfileActivations", owed);
+    }
+
+    /// <summary>A switch in force at the start of a range began before it, and what is owed of the range must not end before it starts.</summary>
+    [Fact]
+    public async Task SyncDataAsync_WhenTheStoreRefusesASwitchFromBeforeTheRange_OwesTheRange()
+    {
+        var from = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        var handler = new RemoteFakeHandler().Serve(NocturneRemoteConstants.ProfileActivations, RemoteFakeHandler.Json(PermanentSwitch));
+        var fixture = new ServiceFixture(handler, activationsLand: false);
+
+        await fixture.Service.SyncDataAsync(
+            new SyncRequest { DataTypes = [SyncDataType.StateSpans], From = from, To = from.AddDays(3) }, fixture.Config, CancellationToken.None);
+
+        fixture.Marks.Should().Contain("ProfileActivations.GapFrom", from).And.Contain("ProfileActivations.GapTo", from);
     }
 
     [Fact]
@@ -2243,6 +2301,7 @@ public class NocturneRemoteConnectorServiceCrawlTests
             DateTime? latestActivity = null,
             Action? onDeviceStatusPublished = null,
             Action? onActivationsPublished = null,
+            bool activationsLand = true,
             bool activityLands = true,
             TimeProvider? time = null,
             bool glucoseWatermarkFollowsPublishes = false,
@@ -2345,7 +2404,7 @@ public class NocturneRemoteConnectorServiceCrawlTests
                         PublishedActivations.AddRange(batch);
                         onActivationsPublished?.Invoke();
                     })
-                .ReturnsAsync(true);
+                .ReturnsAsync(activationsLand);
 
             treatments
                 .Setup(p => p.PublishBolusesAsync(
