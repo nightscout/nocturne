@@ -197,6 +197,7 @@ public class MyLifeAuthTokenProviderRetryTests
 
     [Theory]
     [InlineData("""[{"OnlinePatientId":"p1"}]""", "", "p1")]
+    [InlineData("""[null,{"OnlinePatientId":"p1"}]""", "", "p1")]
     [InlineData("""[{"OnlinePatientId":"p1"},{"OnlinePatientId":"p1"}]""", "", "p1")]
     [InlineData("""[{"EmailNewPatient":"invited@example.com"},{"OnlinePatientId":"p1"}]""", "", "p1")]
     [InlineData("""[{"OnlinePatientId":"p1"},{"OnlinePatientId":"p1","EmailNewPatient":"one@example.com"}]""", "one@example.com", "p1")]
@@ -248,6 +249,24 @@ public class MyLifeAuthTokenProviderRetryTests
             new MyLifeSoapClient(httpClient, NullLogger<MyLifeSoapClient>.Instance),
             logger ?? NullLogger<MyLifeAuthTokenProvider>.Instance,
             retryDelay.Object, timeProvider: TimeProvider.System);
+    }
+
+    /// <summary>A sign-in that ends after the settings are saved leaves a session of the old patient in the cache.</summary>
+    [Fact]
+    public async Task GetValidTokenAsync_AfterThePatientChanged_SignsInForTheNewOne()
+    {
+        var handler = new SoapHandler { PatientsJson = Two };
+        using var httpClient = new HttpClient(handler);
+        var provider = ProviderFor(httpClient, string.Empty, 3, out var config);
+        config.PatientId = "p1";
+        await provider.GetValidTokenAsync(config, CancellationToken.None);
+        await provider.GetValidTokenAsync(config, CancellationToken.None);
+        handler.LoginAttempts.Should().Be(1);
+        config.PatientId = "p2";
+
+        await provider.GetValidTokenAsync(config, CancellationToken.None);
+
+        MyLifeSession.From(await provider.GetCachedSessionAsync())!.PatientId.Should().Be("p2");
     }
 
     /// <summary>Answers the three SOAP calls of a MyLife login, with per-test failure injection.</summary>

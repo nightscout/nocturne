@@ -9,7 +9,12 @@ import { load as guidedSetupLoad } from "./(unauthenticated)/setup/(guided)/+lay
 import { signInAddressForRequest } from "#lib/server/request-sign-in.js";
 import { guestLocals } from "#lib/test-utils/guest-locals.js";
 
-vi.mock("$app/env/private", () => ({ INSTANCE_KEY: "an-instance-signing-secret" }));
+vi.mock("$app/env/private", () => ({
+  ForwardedHeaders__ForwardLimit: undefined,
+  ForwardedHeaders__KnownNetworks: undefined,
+  ForwardedHeaders__KnownProxies: undefined,
+  INSTANCE_KEY: "an-instance-signing-secret",
+}));
 
 type GuardedLoad = (event: never) => unknown;
 

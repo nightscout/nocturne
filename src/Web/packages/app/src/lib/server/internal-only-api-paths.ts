@@ -11,8 +11,9 @@ const INTERNAL_ONLY_API_PATHS = ["/api/v4/platform/tls-authorize"];
 
 /**
  * Matched the way ASP.NET routing would rather than by string equality. Routing percent-decodes, is
- * case-insensitive, and ignores trailing slashes, so `/api/v4/platform/%74ls-authorize`,
- * `/API/v4/platform/tls-authorize` and `/api/v4/platform/tls-authorize/` all reach the same
+ * case-insensitive, and ignores trailing slashes, and the API drops a `.json` suffix before it
+ * routes, so `/api/v4/platform/%74ls-authorize`, `/API/v4/platform/tls-authorize`,
+ * `/api/v4/platform/tls-authorize/` and `/api/v4/platform/tls-authorize.json` all reach the same
  * endpoint and must all be refused.
  *
  * A decoded `%2F` is rejoined as a separator here, which Kestrel does not do — it 404s on an
@@ -23,7 +24,13 @@ const INTERNAL_ONLY_API_PATHS = ["/api/v4/platform/tls-authorize"];
  * segments removed. This does not remove them, and Kestrel resolves `..` after decoding.
  */
 export function isInternalOnlyApiPath(path: string): boolean {
-  const normalized = path.split("/").map(decodeSegment).join("/").toLowerCase().replace(/\/+$/, "");
+  const normalized = path
+    .split("/")
+    .map(decodeSegment)
+    .join("/")
+    .toLowerCase()
+    .replace(/\.json$/, "")
+    .replace(/\/+$/, "");
 
   return INTERNAL_ONLY_API_PATHS.includes(normalized);
 }

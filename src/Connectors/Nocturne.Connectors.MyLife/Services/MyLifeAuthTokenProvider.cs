@@ -60,7 +60,7 @@ public class MyLifeAuthTokenProvider(
     ///     transport failure carries no status and is retried there.
     ///     <para>
     ///     Everything else here is a 2xx that did not carry what the next step needs — an unknown
-    ///     username, a login MyLife declined, an account with no matching patient. Asking again
+    ///     username, a login MyLife declined, an account with no one patient to read. Asking again
     ///     produces the same answer, so none of them retries.
     ///     </para>
     ///     <para>
@@ -138,7 +138,8 @@ public class MyLifeAuthTokenProvider(
                 return (null, false);
             }
 
-            var patient = ResolvePatient(patients, config.PatientId);
+            var (patient, _) = LinkedPerson.Choose(
+                patients, config.PatientId, p => p.OnlinePatientId, p => p.Email);
             if (patient == null)
             {
                 _logger.LogWarning(
@@ -148,7 +149,7 @@ public class MyLifeAuthTokenProvider(
                 return (null, false);
             }
 
-            return (new MyLifeSession(serviceUrl, login.AuthToken, patient.OnlinePatientId!, config.PatientId), false);
+            return (new MyLifeSession(serviceUrl, login.AuthToken, patient.OnlinePatientId!, patient.Email), false);
         }
         catch (UnusableConnectorAddressException ex)
         {
@@ -157,24 +158,5 @@ public class MyLifeAuthTokenProvider(
             _logger.LogError(ex, "MyLife auth failed: service URL is unusable");
             return (null, false);
         }
-    }
-
-    /// <summary>
-    ///     The one person the setting names, or the only one there is when it is empty. Null when that is nobody or
-    ///     more than one: mylife can send the list in any order, so the first would not always be the same person.
-    /// </summary>
-    private static MyLifePatient? ResolvePatient(
-        IReadOnlyList<MyLifePatient> patients,
-        string configuredPatientId)
-    {
-        var configured = configuredPatientId.Trim();
-        var rows = patients;
-        if (configured.Length > 0)
-            rows = patients.Where(p => p.OnlinePatientId == configured).ToList() is { Count: > 0 } byId
-                ? byId
-                : [.. patients.Where(p => string.Equals(p.Email, configured, StringComparison.OrdinalIgnoreCase))];
-
-        var people = rows.DistinctBy(p => p.OnlinePatientId).ToList();
-        return people.Count == 1 ? people[0] : null;
     }
 }

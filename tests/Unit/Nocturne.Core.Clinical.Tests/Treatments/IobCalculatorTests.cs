@@ -1755,4 +1755,54 @@ public class IobCalculatorTests
     }
 
     #endregion
+
+    [Theory]
+    [InlineData(1e300)]
+    [InlineData(double.PositiveInfinity)]
+    public void FromBoluses_ADoseNoPumpCanGive_LeavesIobUnknownForAsLongAsItCanAct(double dose)
+    {
+        var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        Bolus At(double hoursAgo, double insulin) => new()
+        {
+            Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(now - (long)(hoursAgo * 3_600_000)).UtcDateTime,
+            Insulin = insulin,
+        };
+
+        _calculator.FromBoluses([At(1, dose), At(0.5, 2)], now).Iob.Should().BeNull();
+        _calculator.FromBoluses([At(DefaultDIA + 1, dose), At(0.5, 2)], now).Iob
+            .Should().Be(_calculator.FromBoluses([At(0.5, 2)], now).Iob).And.BeGreaterThan(0);
+    }
+
+    [Theory]
+    [InlineData(1e300)]
+    [InlineData(double.PositiveInfinity)]
+    public void AnActionTimeNoInsulinHas_ReadsAsNotSet(double dia)
+    {
+        var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        var bolus = new Bolus { Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(now - 5 * 3_600_000L).UtcDateTime, Insulin = 5 };
+        var snapshot = new TherapySnapshot(
+            dia: dia, carbsPerHour: null, timezone: null, ccpPercentage: null, ccpTimeshiftMs: 0, sensitivityEntries: null, carbRatioEntries: null);
+
+        _calculator.FromBoluses([bolus], snapshot, now, now).Iob.Should().BeNull();
+        IobCalculator.CurveDia(new TreatmentInsulinContext { Dia = dia }, 4).Should().Be(4);
+        IobCalculator.CurveDia(new TreatmentInsulinContext { Dia = dia, Peak = 55 }, 4).Should().Be(4);
+    }
+
+    [Fact]
+    public void ATempBasalNoPumpCanRun_LeavesIobUnknownForAsLongAsItCanAct()
+    {
+        var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        var snapshot = new TherapySnapshot(
+            dia: 4, carbsPerHour: null, timezone: null, ccpPercentage: null, ccpTimeshiftMs: 0, sensitivityEntries: null, carbRatioEntries: null);
+        TempBasal Ended(double hoursAgo) => new()
+        {
+            StartTimestamp = DateTimeOffset.FromUnixTimeMilliseconds(now - (long)((hoursAgo + 1) * 3_600_000)).UtcDateTime,
+            EndTimestamp = DateTimeOffset.FromUnixTimeMilliseconds(now - (long)(hoursAgo * 3_600_000)).UtcDateTime,
+            Rate = 1e300,
+        };
+        double? Net(double hoursAgo) => _calculator.FromTempBasals([Ended(hoursAgo)], snapshot, (_, _) => 1, now, now).Iob;
+
+        Net(1).Should().BeNull();
+        Net(5).Should().Be(0);
+    }
 }

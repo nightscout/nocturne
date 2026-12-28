@@ -192,6 +192,29 @@ public class MyLifeConnectorServiceTests
     }
 
     [Fact]
+    public async Task ASessionOfAnotherPersonStoredWhileTheMonthsAreRead_IsNotReadForThePumpSettings()
+    {
+        var tenantId = Guid.NewGuid();
+        var handler = new SoapStubHandler(loginSucceeds: true) { Patients = TwoPatients };
+        using var http = new HttpClient(handler);
+        var (service, tokenCache, _) = MyLifeSyncHarness.BuildService(http, tenantId);
+        handler.BeforeAnswer = async action =>
+        {
+            if (action.EndsWith("/SyncEvents", StringComparison.Ordinal))
+                await tokenCache.SetAsync("mylife", tenantId, new ConnectorSession(
+                    "tok-456", DateTime.MaxValue,
+                    new MyLifeSession(MyLifeSyncHarness.ServiceUrl, "tok-456", "patient-2", null).ToMetadata()));
+        };
+        var at = new DateTime(2026, 3, 15, 9, 0, 0, DateTimeKind.Utc);
+
+        await service.SyncDataAsync(
+            new SyncRequest { From = at, To = at.AddHours(1), DataTypes = [SyncDataType.Glucose, SyncDataType.Profiles] },
+            Reading("patient-1"), CancellationToken.None);
+
+        handler.Asked.Select(asked => asked.Operation).Should().Equal("SyncEvents");
+    }
+
+    [Fact]
     public async Task VerifyingOtherCredentials_LeavesThePersonThatTheNextSyncReads()
     {
         var handler = new SoapStubHandler(loginSucceeds: true) { Patients = TwoPatients };

@@ -328,9 +328,9 @@ public partial class SensorContextEnricherTests
         _therapySettingsResolver.Setup(s => s.GetTimezoneAsync(It.IsAny<string?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync("Pacific/Auckland");
 
-        _apsSnapshotRepository.Setup(r => r.GetLatestTimestampAsOfAsync(null, It.IsAny<CancellationToken>())).ReturnsAsync(halfHourAgo);
-        _apsSnapshotRepository.Setup(r => r.GetLatestEnactedTimestampAsync(null, It.IsAny<CancellationToken>())).ReturnsAsync(halfHourAgo);
-        _apsSnapshotRepository.Setup(r => r.GetLatestSensitivityRatioAsync(null, It.IsAny<CancellationToken>())).ReturnsAsync(1.2m);
+        _apsSnapshotRepository.Setup(r => r.GetLatestTimestampAsOfAsync(It.IsAny<DateTime?>(), It.IsAny<CancellationToken>())).ReturnsAsync(halfHourAgo);
+        _apsSnapshotRepository.Setup(r => r.GetLatestEnactedTimestampAsync(It.IsAny<DateTime?>(), It.IsAny<CancellationToken>())).ReturnsAsync(halfHourAgo);
+        _apsSnapshotRepository.Setup(r => r.GetLatestSensitivityRatioAsync(It.IsAny<DateTime?>(), It.IsAny<CancellationToken>())).ReturnsAsync(1.2m);
         var determination = Snapshot(AidAlgorithm.AndroidAps);
         determination.EventualBg = 50;
         determination.SuggestedJson = """{"timestamp":"2026-03-22T11:58:00Z","eventualBG":50,"carbsReq":20}""";
@@ -342,7 +342,7 @@ public partial class SensorContextEnricherTests
         _uploaderSnapshotRepository.Setup(r => r.GetWeakestBatteryAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(15);
         _uploaderSnapshotRepository
-            .Setup(r => r.GetLatestOfTypeAsync(TransmitterStatus.UploaderType, null, It.IsAny<CancellationToken>()))
+            .Setup(r => r.GetLatestOfTypeAsync(TransmitterStatus.UploaderType, It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new UploaderSnapshot
             {
                 Timestamp = Now.AddDays(-1),

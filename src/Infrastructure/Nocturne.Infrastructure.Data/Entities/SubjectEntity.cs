@@ -188,6 +188,13 @@ public class SubjectEntity : IEntityTimestamped
     public string? AccessRequestMessage { get; set; }
 
     /// <summary>
+    /// The tenant an access request was made on. Null for any other subject and for a request stored before
+    /// this was kept, whose tenant only its membership request names.
+    /// </summary>
+    [Column("access_request_tenant_id")]
+    public Guid? AccessRequestTenantId { get; set; }
+
+    /// <summary>
     /// Whether this subject has platform-level admin access (not tenant-scoped).
     /// Platform admins can manage OIDC providers and other platform-wide configuration.
     /// </summary>

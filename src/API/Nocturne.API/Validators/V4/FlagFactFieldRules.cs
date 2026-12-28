@@ -1,4 +1,5 @@
 using FluentValidation;
+using Nocturne.Core.Models;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Models.Identity;
 
@@ -23,6 +24,6 @@ public static class FlagFactFieldRules
         validator.RuleFor(x => x.Field).NotEmpty().MaximumLength(ColumnLengths.FlagRule.Field);
         validator.RuleFor(x => x.Comparison).NotNull().WithMessage("Send a comparison: below or above.").IsInEnum();
         validator.RuleFor(x => x.Value).NotNull().WithMessage("Send a number.")
-            .Must(value => value is null || double.IsFinite(value.Value)).WithMessage("Send a number.");
+            .WithinLimit(ValueLimits.Unscaled);
     }
 }

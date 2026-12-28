@@ -48,6 +48,7 @@ namespace Nocturne.API.Controllers.V4.Analytics;
 [Route("api/v4/[controller]")]
 [Produces("application/json")]
 [RequestSizeLimit(StatisticsController.ComputeBodyLimitBytes)]
+[JsonBodyItems(StatisticsController.ComputeBodyItems)]
 public class StatisticsController : ControllerBase
 {
     /// <summary>
@@ -56,6 +57,13 @@ public class StatisticsController : ControllerBase
     /// rather than by a typical request.
     /// </summary>
     public const int ComputeBodyLimitBytes = 100 * 1024 * 1024;
+
+    /// <summary>
+    /// List items in such a body, over all its lists: more than a year of 1-minute values (527,040), which a
+    /// body of plain numbers can hold. A body of records reaches
+    /// <see cref="Filters.JsonBodySizeFilter.MaxObjects"/> first.
+    /// </summary>
+    public const int ComputeBodyItems = 1_000_000;
 
     private readonly IStatisticsService _statisticsService;
     private readonly ITenantCache _cache;
@@ -1103,7 +1111,7 @@ public class StatisticsController : ControllerBase
         );
         result.IsBasalEstimated = basal.IsEstimated;
         result.BasalScheduleMissingHours = basal.ScheduleMissingHours;
-        return Ok(result);
+        return Ok(ReportRecordsReadScopeGuard.Redact(result, HttpContext.GetGrantedScopes()));
     }
 
     /// <summary>

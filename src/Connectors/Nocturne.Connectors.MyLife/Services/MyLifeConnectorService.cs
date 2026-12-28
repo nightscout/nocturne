@@ -39,17 +39,6 @@ public class MyLifeConnectorService(
 
     public override string ServiceName => "MyLife";
 
-    /// <summary>
-    ///     Drops a session of another patient ID setting. A sign-in in progress when a person saves the setting
-    ///     stores its session after the save has emptied the cache.
-    /// </summary>
-    protected override async Task PrepareSignInAsync(
-        MyLifeConnectorConfiguration config, CancellationToken cancellationToken)
-    {
-        if (await CurrentSessionAsync() is { } session && session.PatientSetting != config.PatientId)
-            TokenProvider.InvalidateToken();
-    }
-
     private async Task<MyLifeSession?> CurrentSessionAsync() =>
         MyLifeSession.From(await TokenProvider.GetCachedSessionAsync());
 
@@ -130,6 +119,14 @@ public class MyLifeConnectorService(
                 _logger.LogWarning(
                     "[{ConnectorSource}] Sync failed: MyLife authentication unsuccessful",
                     ConnectorSource);
+                return result;
+            }
+
+            if (await KeepPersonAsync(
+                    new ListedPerson(session.PatientId, session.PatientEmail),
+                    named: !string.IsNullOrWhiteSpace(config.PatientId), cancellationToken) is { } other)
+            {
+                RecordFetchFailure(result, "The mylife account now lists a different person", other);
                 return result;
             }
 
@@ -244,7 +241,7 @@ public class MyLifeConnectorService(
             {
                 // Asked again: a save since the months were read can have chosen another person, whose basal
                 // programs the next run reads.
-                var readouts = await CurrentSessionAsync() is { } current
+                var readouts = await CurrentSessionAsync() is { } current && current.PatientId == session.PatientId
                     ? await syncService.FetchPumpSettingsAsync(
                         current.ServiceUrl, current.AuthToken, current.PatientId, cancellationToken)
                     : [];
