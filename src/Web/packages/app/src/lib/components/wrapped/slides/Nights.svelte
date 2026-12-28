@@ -158,8 +158,7 @@
       class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise"
       style:--d="1800ms"
     >
-      Each column is one hour of the day, with a sample of the readings from that hour. The calmest
-      is
+      Each column is one hour of the day. The calmest is
       {hourText(hour, view.hour12)} to {hourText(hour + 1, view.hour12)}, while you were asleep.
     </p>
   </SlideBody>

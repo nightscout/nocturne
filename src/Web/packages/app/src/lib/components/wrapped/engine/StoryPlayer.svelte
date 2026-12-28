@@ -183,9 +183,17 @@
   /** Read by the dot field each frame, so a move of the mouse runs nothing but this. */
   let mouse: Mouse | undefined;
 
+  /** Whether the mouse is over the story itself: an open share view is in the story's element too. */
+  function overStory({ target, currentTarget }: PointerEvent): boolean {
+    return (
+      target === currentTarget ||
+      (target instanceof Element && (!!root?.contains(target) || !!target.closest(".sky")))
+    );
+  }
+
   function mouseMoved(event: PointerEvent) {
     mouse =
-      event.pointerType === "mouse"
+      event.pointerType === "mouse" && overStory(event)
         ? { x: event.clientX, y: event.clientY, pressed: (event.buttons & 1) === 1 }
         : undefined;
   }
@@ -220,7 +228,6 @@
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div
   class="wrapped-story dark"
-  data-sky={look.sky.light >= 0.25 ? "dawn" : "night"}
   style:--chapter-accent={look.accent}
   onpointermove={mouseMoved}
   onpointerdown={mouseMoved}
@@ -310,9 +317,17 @@
     >
       {#if entry}
         {#key entry}
+          <!-- A slide that leaves keeps the colors of its own chapter until it is gone. -->
+          {@const {
+            accent,
+            sky: { light },
+          } = CHAPTERS[entry.chapter]}
+          {@const sky = light >= 0.25 ? "dawn" : "night"}
           <section
             class="slide"
             data-story-slide
+            data-sky={sky}
+            style:--chapter-accent={accent}
             {@attach slideSection(entry)}
             aria-label={label(entry)}
             tabindex="-1"
@@ -400,7 +415,7 @@
       color: var(--story-ink);
     }
     /* The story and its slides take focus from a script, for screen readers: no frame for those. */
-    :focus-visible:not([tabindex="-1"]) {
+    :focus-visible:not(main, [data-story-slide]) {
       outline: 2px solid var(--chapter-accent);
       outline-offset: 3px;
       border-radius: 6px;

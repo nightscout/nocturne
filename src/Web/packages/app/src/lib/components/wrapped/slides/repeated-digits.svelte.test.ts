@@ -42,18 +42,24 @@ const shown = (unit: WrappedUnit, values: number[], labels: number[], from: numb
 const labels = () => [...document.querySelectorAll(".lit-label")];
 
 describe("the repeated digits slide", () => {
-  it("labels every value its mmol/L headline names, and says what a tall column means", async () => {
+  it("labels every value its mmol/L headline names, and says what the pink part is", async () => {
     const values = [2.2, 3.3, 4.4, 5.5, 6.6, 7.7, 8.8, 9.9];
     await shown(WrappedUnit.Mmol, values, [5.5, 6.6, 7.7, 8.8, 9.9], 2.2, 11);
 
     expect(labels().map((el) => Number(el.textContent))).toEqual(values);
     await expect
-      .element(
-        page.getByText(
-          "The taller a column, the more readings near that value. The pink part is the readings with a double digit, such as 5.5."
-        )
-      )
+      .element(page.getByText("The pink part is the readings with a double digit, such as 5.5."))
       .toBeInTheDocument();
+  });
+
+  it.each([
+    [WrappedUnit.Mgdl, [202, 212], "The pink part is the readings that are the same both ways."],
+    [WrappedUnit.Mmol, [11.1], "The pink part is the readings with a double digit."],
+  ])("gives no example in %s when the chart holds none of the values", async (unit, off, text) => {
+    const [from, to] = unit === WrappedUnit.Mmol ? [3, 11] : [54, 200];
+    await shown(unit, off, off, from!, to!);
+    expect(labels()).toHaveLength(0);
+    await expect.element(page.getByText(text)).toBeInTheDocument();
   });
 
   it("labels the most shown values in mg/dL, and none runs into another", async () => {

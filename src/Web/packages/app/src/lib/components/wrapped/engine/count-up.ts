@@ -15,7 +15,8 @@ export interface CountUpOptions {
  *
  * The figure keeps the room of its last value from the start, so nothing around it moves. Not every
  * font has digits of one width, so a value on the way that is wider than the last is drawn
- * narrower.
+ * narrower. The values on the way are drawn in a shadow root: the page's own text, which a share
+ * card and a screen reader read, is the last value throughout.
  */
 export function countUp(node: HTMLElement, options: CountUpOptions) {
   let frame = 0;
@@ -35,9 +36,10 @@ export function countUp(node: HTMLElement, options: CountUpOptions) {
     const room = document.createElement("span");
     room.textContent = show(to);
     const last = document.createElement("span");
-    last.style.visibility = "hidden";
+    last.style.opacity = "0";
     last.append(document.createElement("slot"));
     const counting = document.createElement("span");
+    counting.ariaHidden = "true";
     counting.style.cssText = "position:absolute;left:0;top:0;transform-origin:left";
     room.style.cssText = "display:inline-block;position:relative;white-space:nowrap";
     room.attachShadow({ mode: "open" }).append(last, counting);

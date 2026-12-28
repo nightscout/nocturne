@@ -95,8 +95,7 @@
     >
       From {shownText(all.lo, view.unit)} to {shownText(all.hi, view.unit)} {view.unitLabel}, there
       are {numberText(never.of ?? 0)} values. You got {numberText(never.seen ?? 0)} of them.
-      <strong>{shownText(value, view.unit)} {view.unitLabel}</strong> never came up. The taller a
-      column, the more readings showed that value. The dots are a sample of your readings.
+      <strong>{shownText(value, view.unit)} {view.unitLabel}</strong> never came up.
     </p>
   </SlideBody>
 {:else if slide.kind === WrappedSlideKind.DateMatch && slide.dateMatch}
@@ -168,7 +167,10 @@
   {@const repeated = slide.repeatedDigits}
   {@const scale = countScale(repeated, mgdl ? 1 : 10)}
   {@const values = repeated.values ?? []}
-  {@const labels = columnLabels(scale, mgdl ? (repeated.labels ?? []) : values)}
+  {@const counted = valueScale(repeated, mgdl ? 1 : 10)}
+  {@const mostShown = ticksOn(counted, repeated.labels ?? [])}
+  {@const labels = columnLabels(scale, mgdl ? mostShown : ticksOn(counted, values))}
+  {@const examples = mostShown.slice(0, 2).map((v) => shownText(v, view.unit))}
   {@const times = repeated.times ?? 0}
   <SlideBody>
     {#if mgdl}
@@ -222,9 +224,11 @@
         class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise"
         style:--d="1900ms"
       >
-        The taller a column, the more readings near that value. The pink part is the readings that
-        are the same both ways, such as
-        {formatList(labels.slice(0, 2).map((label) => shownText(label.value, view.unit)))}.
+        {#if examples.length > 0}
+          The pink part is the readings that are the same both ways, such as {formatList(examples)}.
+        {:else}
+          The pink part is the readings that are the same both ways.
+        {/if}
       </p>
     {:else}
       <p
@@ -232,9 +236,11 @@
         class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise"
         style:--d="1900ms"
       >
-        The taller a column, the more readings near that value. The pink part is the readings with a
-        double digit, such as
-        {shownText(ticksOn(scale, repeated.labels ?? [])[0] ?? 5.5, view.unit)}.
+        {#if examples.length > 0}
+          The pink part is the readings with a double digit, such as {examples[0]}.
+        {:else}
+          The pink part is the readings with a double digit.
+        {/if}
       </p>
     {/if}
   </SlideBody>

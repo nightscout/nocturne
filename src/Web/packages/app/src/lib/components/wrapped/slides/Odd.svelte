@@ -99,8 +99,7 @@
       style:--d="1700ms"
     >
       It came up <strong>{numberText(fav.times ?? 0)} times</strong>, more than any other number.
-      The taller a column, the more readings near that value. The pink column holds
-      {shownText(fav.value ?? 0, view.unit)}. The dots are a sample of your readings.
+      The pink column holds {shownText(fav.value ?? 0, view.unit)}.
     </p>
   </SlideBody>
 {:else if slide.kind === WrappedSlideKind.ClockMatch && slide.clockMatch}
@@ -233,8 +232,8 @@
     >
       You entered it <strong>{numberText(carbs.times ?? 0)} times</strong>.
       {per === 1
-        ? "Each dot is one carb entry, stacked by size."
-        : `Each dot is about ${numberText(per)} carb entries, stacked by size.`}
+        ? "Each dot is one carb entry."
+        : `Each dot is about ${numberText(per)} carb entries.`}
     </p>
   </SlideBody>
 {:else if slide.kind === WrappedSlideKind.SignatureBolus && slide.signatureBolus}
@@ -272,8 +271,8 @@
     >
       You gave it <strong>{numberText(dose.times ?? 0)} times</strong>, more than any other dose.
       {per === 1
-        ? "Each dot is one dose you gave, stacked by size."
-        : `Each dot is about ${numberText(per)} doses you gave, stacked by size.`}
+        ? "Each dot is one dose you gave."
+        : `Each dot is about ${numberText(per)} doses you gave.`}
     </p>
   </SlideBody>
 {:else if slide.kind === WrappedSlideKind.Teacup && slide.teacup}
