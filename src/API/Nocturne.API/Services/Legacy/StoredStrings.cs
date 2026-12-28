@@ -41,7 +41,7 @@ internal static class StoredStrings
         Walk(document, named, clean, 0);
 
     /// <summary>
-    /// Removes the fields <paramref name="names"/> names from the extension data of <paramref name="document"/> itself,
+    /// Removes the fields <paramref name="names"/> names from the extension data of <paramref name="document"/> itself, or from it when it is JSON,
     /// not of its nested objects, and returns those it had.
     /// </summary>
     /// <remarks>
@@ -51,6 +51,16 @@ internal static class StoredStrings
     public static Dictionary<string, object> TakeUnknown(object document, IReadOnlyList<string> names)
     {
         var taken = new Dictionary<string, object>(StringComparer.Ordinal);
+        if (document is JsonObject json)
+        {
+            foreach (var name in names)
+            {
+                if (json.Remove(name, out var value) && value is not null)
+                    taken[name] = value;
+            }
+            return taken;
+        }
+
         foreach (var member in PlanOf(document.GetType()).Members.Where(member => member.Extension))
         {
             if (member.Get(document) is not IDictionary fields || member.Set is not { } set || !names.Any(fields.Contains))
@@ -73,6 +83,12 @@ internal static class StoredStrings
 
     private static void Walk(object node, IReadOnlyCollection<string>? named, Func<string, string> clean, int depth)
     {
+        if (node is JsonObject json)
+        {
+            WalkJson(json, clean, depth);
+            return;
+        }
+
         foreach (var member in PlanOf(node.GetType()).Members)
         {
             if (member.Extension)
@@ -91,6 +107,19 @@ internal static class StoredStrings
             var replacement = Visit(value, member.Shape, clean, depth + 1);
             if (!ReferenceEquals(replacement, value) && member.Set is { } set)
                 set(node, replacement);
+        }
+    }
+
+    /// <remarks>A changed member keeps its place: an ack repeats the document as it was sent.</remarks>
+    private static void WalkJson(JsonObject json, Func<string, string> clean, int depth)
+    {
+        for (var i = 0; i < json.Count; i++)
+        {
+            if (json.GetAt(i).Value is not { } value)
+                continue;
+            var replacement = Visit(value, Shape.Node, clean, depth + 1);
+            if (!ReferenceEquals(replacement, value))
+                json.SetAt(i, (JsonNode?)replacement);
         }
     }
 

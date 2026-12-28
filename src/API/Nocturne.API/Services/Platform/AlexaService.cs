@@ -582,13 +582,17 @@ public class AlexaService : IAlexaService
         return Translate(
             "virtAsstStatus",
             request.Locale,
-            await _glucoseUnits.UsesMmolAsync(request.CancellationToken)
-                ? LegacyMmol.FromMgdl(latest.GlucoseMgdl())
-                : GlucoseUnits.FromMgdl(latest.GlucoseMgdl(), GlucoseUnit.MgDl),
+            (await SpokenGlucoseAsync(request))(latest.GlucoseMgdl()),
             trend,
             age
         );
     }
+
+    /// <summary>Turns mg/dL into the number spoken for it: the site's unit, whole mg/dL or mmol/L to one decimal.</summary>
+    private async Task<Func<double, double>> SpokenGlucoseAsync(SpeechRequest request) =>
+        await _glucoseUnits.UsesMmolAsync(request.CancellationToken)
+            ? LegacyMmol.FromMgdl
+            : mgdl => GlucoseUnits.FromMgdl(mgdl, GlucoseUnit.MgDl);
 
     private async Task<string?> SpeakFullStatusAsync(SpeechRequest request)
     {
@@ -776,8 +780,11 @@ public class AlexaService : IAlexaService
             return null;
         }
 
-        var min = Math.Round(predicted.Min(point => point.Mgdl));
-        var max = Math.Round(predicted.Max(point => point.Mgdl));
+        // NIGHTSCOUT-COMPAT: Nightscout speaks every forecast in mg/dL, also on a site that uses mmol/L, where it
+        // speaks glucose in mmol/L and names neither unit. Nocturne speaks both in the site's unit.
+        var spoken = await SpokenGlucoseAsync(request);
+        var min = spoken(predicted.Min(point => point.Mgdl));
+        var max = spoken(predicted.Max(point => point.Mgdl));
         var horizon = MomentRelativeTime.From(
             DateTimeOffset.FromUnixTimeMilliseconds(predicted.Max(point => point.Mills)),
             request.Now
@@ -826,11 +833,13 @@ public class AlexaService : IAlexaService
 
     private async Task<string> LoopForecastSentenceAsync(LoopForecast forecast, SpeechRequest request)
     {
+        var spoken = await SpokenGlucoseAsync(request);
+        var (min, max) = (spoken(forecast.Min), spoken(forecast.Max));
         var horizon = MomentRelativeTime.From(forecast.End, request.Now);
         return ForecastSpeech(
-            forecast.Min == forecast.Max
-                ? Translate("virtAsstLoopForecastAround", request.Locale, forecast.Max, horizon)
-                : Translate("virtAsstLoopForecastBetween", request.Locale, forecast.Min, forecast.Max, horizon),
+            min == max
+                ? Translate("virtAsstLoopForecastAround", request.Locale, max, horizon)
+                : Translate("virtAsstLoopForecastBetween", request.Locale, min, max, horizon),
             await IsLoopEstimateAsync(forecast.Start, request),
             request
         );
@@ -852,7 +861,7 @@ public class AlexaService : IAlexaService
     private async Task<string?> OpenApsForecastSentenceAsync(JsonNode? openAps, SpeechRequest request) =>
         NumberOf(openAps?["lastEventualBG"]) is { } eventual and not 0
             ? ForecastSpeech(
-                Translate("virtAsstOpenAPSForecast", request.Locale, eventual),
+                Translate("virtAsstOpenAPSForecast", request.Locale, (await SpokenGlucoseAsync(request))(eventual)),
                 LoopedAt(openAps) is { } computedAt && await IsLoopEstimateAsync(computedAt, request),
                 request)
             : null;

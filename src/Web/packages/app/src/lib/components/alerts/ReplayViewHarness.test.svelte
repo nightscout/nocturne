@@ -7,10 +7,15 @@
 
   let {
     rules = [],
+    editingTree,
     ...rest
   }: Omit<ComponentProps<typeof ReplayView>, "rules" | "chartEngine"> & {
     rules?: ComponentProps<typeof ReplayView>["rules"];
   } = $props();
+
+  // The editor holds its tree as deep state.
+  // svelte-ignore state_referenced_locally
+  const editorTree = $state(editingTree);
 
   createTestRealtimeStore();
 </script>
@@ -19,6 +24,7 @@
   <ReplayView
     {...rest}
     {rules}
+    editingTree={editorTree}
     chartEngine={({ range, onSettled }) =>
       createChartDataEngine({ dateRange: range, enablePredictions: false, onSettled })
     }

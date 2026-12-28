@@ -33,9 +33,10 @@ public static class RecordTableRows
         return row;
     }
 
-    /// <summary>The time columns of <paramref name="entity"/>.</summary>
+    /// <summary>The time columns of <paramref name="entity"/> but the mark of a released delete, which no row carries as a member.</summary>
     public static IEnumerable<IProperty> TimeColumns(IEntityType entity) =>
-        entity.GetProperties().Where(p => p.ClrType == typeof(DateTime) || p.ClrType == typeof(DateTime?));
+        entity.GetProperties().Where(p => (p.ClrType == typeof(DateTime) || p.ClrType == typeof(DateTime?))
+            && p.Name != NocturneDbContext.ReleasedDeleteAtProperty);
 
     /// <summary>The row of <paramref name="entity"/> with <paramref name="id"/>, soft-deleted or not.</summary>
     public static Task<object> FindAsync(NocturneDbContext db, IEntityType entity, Guid id) =>

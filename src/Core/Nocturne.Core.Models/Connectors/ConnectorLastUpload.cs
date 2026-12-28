@@ -19,7 +19,7 @@ public sealed record ConnectorLastUpload(
     /// <summary>When the pump uploaded, or null for a time that no date holds.</summary>
     [JsonIgnore]
     public DateTimeOffset? UploadedAt =>
-        UploadedAtMills > 0 && UploadedAtMills <= DateTimeOffset.MaxValue.ToUnixTimeMilliseconds()
+        UploadedAtMills > 0 && RepresentableInstant.Holds(UploadedAtMills)
             ? DateTimeOffset.FromUnixTimeMilliseconds(UploadedAtMills)
             : null;
 

@@ -34,6 +34,22 @@ describe("SkippedRecordsNote", () => {
     expect(page.getByRole("link").elements()).toHaveLength(0);
   });
 
+  it("says which basal program is active, and what the pump can run", async () => {
+    await render(SkippedRecordsNote, {
+      unreadableBasalPrograms: [
+        { name: "Weekday", keepsEarlierVersion: true, isActive: true },
+        { name: "Sick", keepsEarlierVersion: false, isActive: true },
+      ],
+    });
+
+    await expect
+      .element(page.getByText('active basal program "Weekday" and did not update it.'))
+      .toMatchTextContent("stays in use, and the pump possibly runs other rates.");
+    await expect
+      .element(page.getByText('active basal program "Sick" and has no earlier version of it.'))
+      .toMatchTextContent("There is no basal rate for this program.");
+  });
+
   it("names each basal program it could not read, and says what is in use", async () => {
     await render(SkippedRecordsNote, {
       unreadableBasalPrograms: [
@@ -53,6 +69,24 @@ describe("SkippedRecordsNote", () => {
       .element(
         page.getByText(
           'basal program "Sick" and has no earlier version of it. There is no basal rate for this program.'
+        )
+      )
+      .toBeVisible();
+  });
+
+  it("says that carbs only the graph shows were left out", async () => {
+    const { rerender } = await render(SkippedRecordsNote, { carbsLeftOut: 1 });
+    await expect
+      .element(
+        page.getByText("1 carb entry was not added because only the graph of the source shows it.")
+      )
+      .toBeVisible();
+
+    await rerender({ carbsLeftOut: 2 });
+    await expect
+      .element(
+        page.getByText(
+          "2 carb entries were not added because only the graph of the source shows them."
         )
       )
       .toBeVisible();

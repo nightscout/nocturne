@@ -1,3 +1,5 @@
+using Nocturne.API.Middleware.Handlers;
+
 namespace Nocturne.API.Extensions;
 
 /// <summary>
@@ -6,21 +8,6 @@ namespace Nocturne.API.Extensions;
 /// <seealso cref="AuthorizationHeaderExtensions"/>
 public static class LegacyCredentialExtensions
 {
-    /// <summary>
-    /// The API secret of the <c>api-secret</c> header, else of the <c>api_secret</c> header some older
-    /// clients send, else of <c>?secret=</c>. Null or empty when none carries one.
-    /// </summary>
-    public static string? GetApiSecret(this HttpRequest request)
-    {
-        foreach (var header in (string[])["api-secret", "api_secret"])
-        {
-            if (request.Headers[header].FirstOrDefault() is { Length: > 0 } secret)
-                return secret;
-        }
-
-        return request.Query["secret"].FirstOrDefault();
-    }
-
     /// <summary>The access token of <c>?token=</c>. Null or empty when there is none.</summary>
     public static string? GetQueryToken(this HttpRequest request) => request.Query["token"].FirstOrDefault();
 
@@ -34,6 +21,6 @@ public static class LegacyCredentialExtensions
         !context.IsAuthenticated()
         && !context.IsShareAccess()
         && (!string.IsNullOrEmpty(context.Request.GetQueryToken())
-            || !string.IsNullOrEmpty(context.Request.GetApiSecret())
+            || !string.IsNullOrEmpty(ApiKeyHandler.ReadSecret(context.Request))
             || !string.IsNullOrEmpty(context.Request.GetAuthorizationCredential()));
 }

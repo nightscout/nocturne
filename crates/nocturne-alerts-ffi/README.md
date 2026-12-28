@@ -1158,6 +1158,7 @@ Request:
     }
   ],
   "include_ticks": false,                   // optional; default false
+  "include_nodes": false,                   // optional; default false
   "until": "2026-01-06T00:00:00Z",          // optional; the window's end; see "Steps"
   "undelivered_rule_ids": [ "…" ]           // optional; see "Active alerts"
 }
@@ -1212,6 +1213,10 @@ Response:
     { "rule_id": "…", "leaves": [
         { "leaf_id": 0, "points": [ { "at_ms": 1767614400000, "value": true } ] } ] }  // a point's "unknown": true beside a false value marks an unknown leaf
   ],
+  "node_transitions": [                     // only with include_nodes; as leaf_transitions, for every node
+    { "rule_id": "…", "nodes": [
+        { "node_id": 0, "points": [ { "at_ms": 1767614400000, "value": true } ] } ] }
+  ],
   "ticks": [                                // only with include_ticks: every evaluation instant
     { "at": "2026-01-05T12:00:00Z", "rules": [
         { "rule_id": "…", "met": true, "firing": true },  // "unknown": true beside a false met marks an unknown root
@@ -1226,7 +1231,10 @@ hysteresis window ran out) or `auto_resolved`. An instant between ticks is on
 the engine's 100 ns grid, so it can carry a fraction in nanoseconds
 (`12:20:00.000000100Z`). The leaf log holds, per leaf id, the first observation
 and every flip, at unix milliseconds, so a flip at a tick and one at a step
-within the same millisecond share an `at_ms`. A tick entry lists the rules evaluated at that instant; `firing`
+within the same millisecond share an `at_ms`. The node log does the same for
+every node of the body, containers included, by its place in pre-order
+(engine-semantics.md §2.2): node 0 is the root, so the rule's own truth. It is
+additive, so `schema_version` stays 1. A tick entry lists the rules evaluated at that instant; `firing`
 is whether an excursion is open after it. Errors are an unusable envelope, an
 unknown `condition_type`, a rule id listed twice, a tick instant or `until`
 outside the supported range, or a rule past the step bound. The replay corpus

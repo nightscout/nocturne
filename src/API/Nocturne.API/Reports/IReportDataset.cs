@@ -137,6 +137,9 @@ internal sealed record ReportField(
     /// <summary>The <see cref="WordField"/> of a glucose reading.</summary>
     public const string SensorRangeWord = "sensorRange";
 
+    /// <summary>The <see cref="WordField"/> of <paramref name="field"/> in a row that holds several glucose figures.</summary>
+    public static string SensorRangeWordOf(string field) => field + "SensorRange";
+
     /// <summary>
     /// A row field holding one sentence the API wrote about the row; a <see cref="Companion"/> field.
     /// </summary>

@@ -470,6 +470,37 @@ public class DeviceStatusProjectionServiceTests
 
     #region ProjectFromSnapshots — Extras
 
+    [Theory]
+    [InlineData(null, null, true)]
+    [InlineData(false, null, false)]
+    [InlineData(true, 50, null)]
+    [InlineData(false, 50, null)]
+    public void ProjectAsync_WithChargingInExtras_ServesItOnlyWithoutAnUploader(bool? hasBlock, int? battery, bool? expected)
+    {
+        var correlationId = Guid.NewGuid();
+        var uploader = hasBlock is null
+            ? null
+            : new UploaderSnapshot
+            {
+                CorrelationId = correlationId,
+                Timestamp = ReferenceTime,
+                HasUploaderBlock = hasBlock.Value,
+                Battery = battery,
+                IsCharging = battery is null ? false : null,
+            };
+        var extras = new DeviceStatusExtras
+        {
+            Id = Guid.NewGuid(),
+            CorrelationId = correlationId,
+            Timestamp = ReferenceTime,
+            Extras = new Dictionary<string, object?> { ["isCharging"] = JsonSerializer.SerializeToElement(true) },
+        };
+
+        var result = DeviceStatusProjectionService.ProjectFromSnapshots(null, null, uploader, null, extras);
+
+        result.IsCharging.Should().Be(expected);
+    }
+
     [Fact]
     public void ProjectAsync_WithExtras_SplatsOntoDocument()
     {

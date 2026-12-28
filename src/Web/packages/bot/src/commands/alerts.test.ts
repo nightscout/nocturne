@@ -62,7 +62,9 @@ function createContext(
 ) {
   const resolve = vi.fn().mockResolvedValue(candidates);
   const ambientAcknowledge = vi.fn().mockResolvedValue(undefined);
-  const getLinkDisplay = vi.fn().mockResolvedValue({ timeZone: "Australia/Adelaide" });
+  const getLinkDisplay = vi
+    .fn()
+    .mockResolvedValue({ timeZone: "Australia/Adelaide", timeFormat: "24" });
   const alertsBySlug = new Map<string, ScopedAlerts>();
 
   const scopedApiFactory = vi.fn((tenantSlug: string) => {
@@ -109,12 +111,12 @@ function createActionEvent(value?: string) {
   return { event, post, postEphemeral };
 }
 
-function createSlashEvent() {
+function createSlashEvent({ inGroup = false } = {}) {
   const post = vi.fn().mockResolvedValue({ id: "platform-message-1" });
   const postEphemeral = vi.fn().mockResolvedValue(null);
   const event = {
-    adapter: { name: "discord" },
-    channel: { post, postEphemeral },
+    adapter: { name: "discord", isDM: (id: string) => id === "discord:@me:1" },
+    channel: { id: inGroup ? "discord:guild:1" : "discord:@me:1", post, postEphemeral },
     command: "/alerts",
     text: "",
     user: { userId: "discord-user-1", fullName: "Sam Tester" },
@@ -496,9 +498,13 @@ describe("/alerts command", () => {
   });
 
   it.each([
-    ["the site's time zone", undefined, "Australia/Adelaide"],
-    ["UTC when the zone cannot be read", new Error("API restarting"), undefined],
-  ])("writes the end of a snooze in %s", async (_zone, failure, timeZone) => {
+    [
+      "the site's time zone and the clock of the person who asked",
+      undefined,
+      { timeZone: "Australia/Adelaide", hourCycle: "h23" as const },
+    ],
+    ["UTC when the zone cannot be read", new Error("API restarting"), {}],
+  ])("writes the end of a snooze in %s", async (_zone, failure, clock) => {
     const until = "2026-01-15T03:05:00Z";
     const ctx = createContext(
       [asDefault(WORK)],
@@ -512,11 +518,26 @@ describe("/alerts command", () => {
     expect(ctx.getLinkDisplay).toHaveBeenCalledExactlyOnceWith(
       "link-work",
       "discord",
-      "discord-user-1"
+      "discord-user-1",
+      false
     );
     expect(cardFields(post.mock.calls[0]?.[0])).toEqual([
-      `High: Snoozed until ${clockTime(until, timeZone)}, started ${ago(3)}`,
+      `High: Snoozed until ${clockTime(until, clock)}, started ${ago(3)}`,
     ]);
+  });
+
+  it("asks for the display of a group when the answer goes to one", async () => {
+    const ctx = createContext([asDefault(WORK)], [excursion("e1", "High")]);
+    const { event } = createSlashEvent({ inGroup: true });
+
+    await runWithContext(ctx.context, () => handler(event));
+
+    expect(ctx.getLinkDisplay).toHaveBeenCalledExactlyOnceWith(
+      "link-work",
+      "discord",
+      "discord-user-1",
+      true
+    );
   });
 
   it("says there are none rather than posting an empty card", async () => {

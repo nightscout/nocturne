@@ -12,6 +12,7 @@ using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Mappers;
 using Nocturne.Infrastructure.Data.Mappers.V4;
 using Nocturne.Infrastructure.Data.Services;
+using Nocturne.Infrastructure.Data.Services.Deduplication;
 using Nocturne.Core.Contracts.V4;
 
 namespace Nocturne.Infrastructure.Data.Repositories.V4;
@@ -54,16 +55,16 @@ public class BolusRepository : SyncUpsertRepositoryBase<Bolus, BolusEntity>, IBo
 
     /// <inheritdoc />
     protected override async Task<int> SaveWriteAsync(
-        NocturneDbContext ctx, BolusEntity written, DateTime? vacatedAt, List<Guid> promoted, CancellationToken ct)
+        NocturneDbContext ctx, BolusEntity written, DateTime? vacatedAt, StreamFlips flips, CancellationToken ct)
     {
         await JoinCalculationsAsync(ctx, [written], ct);
-        return await base.SaveWriteAsync(ctx, written, vacatedAt, promoted, ct);
+        return await base.SaveWriteAsync(ctx, written, vacatedAt, flips, ct);
     }
 
     /// <inheritdoc />
     protected override async Task OnBulkSavedAsync(
         NocturneDbContext ctx, IReadOnlyList<BolusEntity> written, IReadOnlyList<DateTime> vacatedAt,
-        List<Guid> promoted, CancellationToken ct)
+        StreamFlips flips, CancellationToken ct)
     {
         if (await JoinCalculationsAsync(ctx, written, ct))
             await ctx.SaveChangesAsync(ct);

@@ -678,6 +678,10 @@ public sealed record RustReplayRequest
     [JsonPropertyName("include_ticks")]
     public bool IncludeTicks { get; init; }
 
+    /// <summary>Whether <see cref="RustReplayResponse.NodeTransitions"/> reports the truth of every node.</summary>
+    [JsonPropertyName("include_nodes")]
+    public bool IncludeNodes { get; init; }
+
     /// <summary>The end of the window: the rules are stepped on past the last tick up to, not including, it.</summary>
     public DateTime? Until { get; init; }
 
@@ -733,6 +737,10 @@ public sealed record RustReplayResponse : IRustResponseEnvelope
     [JsonPropertyName("leaf_transitions")]
     public List<RustReplayLeafLog>? LeafTransitions { get; init; }
 
+    /// <summary>As <see cref="LeafTransitions"/>; present exactly when the request set <see cref="RustReplayRequest.IncludeNodes"/>.</summary>
+    [JsonPropertyName("node_transitions")]
+    public List<RustReplayNodeLog>? NodeTransitions { get; init; }
+
     /// <summary>Present exactly when the request set <see cref="RustReplayRequest.IncludeTicks"/>.</summary>
     public List<RustReplayTickOutcome>? Ticks { get; init; }
 }
@@ -763,10 +771,19 @@ public sealed record RustReplayLeafLog(
 
 public sealed record RustReplayLeaf(
     [property: JsonPropertyName("leaf_id"), JsonRequired] int LeafId,
-    [property: JsonPropertyName("points"), JsonRequired] List<RustReplayLeafPoint> Points);
+    [property: JsonPropertyName("points"), JsonRequired] List<RustReplayTruthPoint> Points);
 
-/// <summary>A leaf log point; <see cref="Value"/> is false when <see cref="Unknown"/>.</summary>
-public sealed record RustReplayLeafPoint(
+/// <summary>One rule's node log: the points of a leaf log for every node, the root first, containers included.</summary>
+public sealed record RustReplayNodeLog(
+    [property: JsonPropertyName("rule_id"), JsonRequired] Guid RuleId,
+    [property: JsonPropertyName("nodes"), JsonRequired] List<RustReplayNode> Nodes);
+
+public sealed record RustReplayNode(
+    [property: JsonPropertyName("node_id"), JsonRequired] int NodeId,
+    [property: JsonPropertyName("points"), JsonRequired] List<RustReplayTruthPoint> Points);
+
+/// <summary><see cref="Value"/> is false when <see cref="Unknown"/>.</summary>
+public sealed record RustReplayTruthPoint(
     [property: JsonPropertyName("at_ms"), JsonRequired] long AtMs,
     [property: JsonPropertyName("value"), JsonRequired] bool Value,
     [property: JsonPropertyName("unknown")] bool Unknown = false);

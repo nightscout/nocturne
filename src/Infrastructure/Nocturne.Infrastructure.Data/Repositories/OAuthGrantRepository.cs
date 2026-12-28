@@ -133,11 +133,11 @@ public class OAuthGrantRepository : IOAuthGrantRepository
 
     /// <inheritdoc/>
     public virtual async Task<IReadOnlyList<OAuthGrantRecord>> ListForConnectionsAsync(
-        Guid? subjectId, IReadOnlyCollection<Guid> writerIds, CancellationToken ct)
+        IReadOnlyCollection<Guid> subjectIds, IReadOnlyCollection<Guid> writerIds, CancellationToken ct)
     {
         await using var lease = await OpenAsync(ct);
         return ToRecords(await GrantsWithClient(lease.Context)
-            .Where(g => (g.SubjectId == subjectId && g.RevokedAt == null) || writerIds.Contains(g.Id))
+            .Where(g => (subjectIds.Contains(g.SubjectId) && g.RevokedAt == null) || writerIds.Contains(g.Id))
             .OrderByDescending(g => g.CreatedAt)
             .ToListAsync(ct));
     }
@@ -207,6 +207,19 @@ public class OAuthGrantRepository : IOAuthGrantRepository
             .Where(g => g.TokenHash != null)
             .Select(g => g.TokenHash!)
             .ToHashSetAsync(ct);
+    }
+
+    /// <inheritdoc/>
+    public virtual async Task<IReadOnlyDictionary<Guid, string>> GetLegacyTokenDigestsAsync(
+        IReadOnlyCollection<Guid> grantIds, CancellationToken ct)
+    {
+        if (grantIds.Count == 0)
+            return new Dictionary<Guid, string>();
+
+        await using var lease = await OpenAsync(ct);
+        return await lease.Context.OAuthGrants
+            .Where(g => grantIds.Contains(g.Id) && g.LegacyTokenDigest != null)
+            .ToDictionaryAsync(g => g.Id, g => g.LegacyTokenDigest!, ct);
     }
 
     /// <inheritdoc/>
@@ -373,7 +386,7 @@ public class OAuthGrantRepository : IOAuthGrantRepository
     {
         var entity = new OAuthGrantEntity
         {
-            Id = Guid.CreateVersion7(),
+            Id = grant.Id ?? Guid.CreateVersion7(),
             ClientEntityId = grant.ClientEntityId,
             SubjectId = grant.SubjectId,
             CreatedBySubjectId = grant.CreatedBySubjectId,
@@ -382,6 +395,9 @@ public class OAuthGrantRepository : IOAuthGrantRepository
             Label = grant.Label,
             TokenHash = grant.TokenHash,
             LegacySecretHash = grant.LegacySecretHash,
+            LegacyTokenDigest = grant.LegacyTokenDigest,
+            RoleNames = grant.RoleNames?.ToList(),
+            Notes = grant.Notes,
             ExpiresAt = grant.ExpiresAt,
             LimitTo24Hours = grant.LimitTo24Hours,
             ApprovedByDeviceCode = grant.ApprovedByDeviceCode,
@@ -519,6 +535,10 @@ public class OAuthGrantRepository : IOAuthGrantRepository
             entity.Label = edit.Label;
         if (edit.Scopes is not null)
             entity.Scopes = edit.Scopes.ToList();
+        if (edit.RoleNames is not null)
+            entity.RoleNames = edit.RoleNames.ToList();
+        if (edit.Notes is not null)
+            entity.Notes = edit.Notes;
         if (edit.LimitTo24Hours is { } limit)
             entity.LimitTo24Hours = limit;
         entity.ApprovedByDeviceCode |= edit.ApprovedByDeviceCode;
@@ -605,7 +625,7 @@ public class OAuthGrantRepository : IOAuthGrantRepository
              && (g.ExpiresAt == null || g.ExpiresAt > now);
 
     /// <remarks>
-    /// The digest match is a filtered-index range scan only an imported Nightscout token can
+    /// The digest match is a filtered-index range scan only a token of Nightscout's form can
     /// satisfy; the callers keep it a separate lookup from the hash match so the planner is not
     /// denied the digest index on every request.
     /// </remarks>
@@ -755,5 +775,7 @@ public class OAuthGrantRepository : IOAuthGrantRepository
             grant.ActivatedIp,
             grant.ActivatedUserAgent,
             grant.LimitTo24Hours,
-            grant.IsMigrated);
+            grant.IsMigrated,
+            grant.RoleNames,
+            grant.Notes);
 }

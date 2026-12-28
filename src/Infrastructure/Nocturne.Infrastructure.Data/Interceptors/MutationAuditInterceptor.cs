@@ -70,7 +70,11 @@ public class MutationAuditInterceptor(IAuditEntityIdKey? entityIds = null) : Sav
                 if (!wasDeleted && isDeleted)
                     entry.Property(NocturneDbContext.DeletedByUserProperty).CurrentValue = !auditContext.IsSystemMutation();
                 else if (wasDeleted && !isDeleted)
+                {
                     entry.Property(NocturneDbContext.DeletedByUserProperty).CurrentValue = false;
+                    if (PatientRecordRetention.Covers(entry.Metadata.ClrType))
+                        entry.Property(NocturneDbContext.ReleasedDeleteAtProperty).CurrentValue = null;
+                }
             }
 
             if (RowOf(context, entry, entityIds, now) is { } row)

@@ -217,6 +217,12 @@
     </p>
   {/if}
 
+  {#if notification.alertIsOff}
+    <p class="text-sm text-status-warning">
+      The alert for this threshold is off. To turn it on, open Channels.
+    </p>
+  {/if}
+
   <div class="space-y-1">
     <Label for="threshold-message-{index}" size="sm" variant="muted">Message (optional)</Label>
     <Input

@@ -112,7 +112,7 @@ public class PredictionAsOfTests
                 .Callback((EntryQuery query, CancellationToken _) => Queries.Add(query))
                 .ReturnsAsync(readings);
             var treatments = new Mock<ITreatmentService>();
-            treatments.Setup(t => t.GetTreatmentsByRangeAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>()))
+            treatments.Setup(t => t.GetDosesByRangeAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>()))
                 .Callback((long from, long to, CancellationToken _) => TreatmentRange = (from, to))
                 .ReturnsAsync([new Treatment { Carbs = 20, Mills = AsOfMills }]);
             var iobCob = new Mock<IIobCobReader>();

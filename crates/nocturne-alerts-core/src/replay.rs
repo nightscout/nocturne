@@ -131,10 +131,21 @@ pub struct RuleLeafLog {
     pub leaves: Vec<Vec<LeafPoint>>,
 }
 
+/// A rule's node log: the points of a [`RuleLeafLog`] for every node of the
+/// body, containers included, by node id (engine-semantics.md §2.2). The root,
+/// node 0, is the rule's own truth.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RuleNodeLog {
+    pub rule_id: Uuid,
+    pub nodes: Vec<Vec<LeafPoint>>,
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct ReplayOptions {
     /// Report every evaluation instant and the rules evaluated there.
     pub include_ticks: bool,
+    /// Report the truth of every node.
+    pub include_nodes: bool,
     /// Step the rules on past the last tick up to, not including, this
     /// instant: the end of the replayed window.
     pub until: Option<DateTime<Utc>>,
@@ -151,6 +162,8 @@ pub struct ReplayOutcome {
     pub events: Vec<ReplayEvent>,
     /// In evaluation order; a rule skipped on every tick has none.
     pub leaf_transitions: Vec<RuleLeafLog>,
+    /// As `leaf_transitions`; present when [`ReplayOptions::include_nodes`].
+    pub node_transitions: Option<Vec<RuleNodeLog>>,
     /// Present when [`ReplayOptions::include_ticks`].
     pub ticks: Option<Vec<ReplayTickOutcome>>,
 }
@@ -244,17 +257,25 @@ pub fn replay(
         .filter(|p| !p.leaf_log.is_empty())
         .map(|p| RuleLeafLog {
             rule_id: p.rule.id,
-            leaves: std::mem::take(&mut p.leaf_log)
-                .into_iter()
-                .map(|(_, points)| points)
-                .collect(),
+            leaves: points_of(&mut p.leaf_log),
         })
         .collect();
+    let node_transitions = options.include_nodes.then(|| {
+        run.rules
+            .iter_mut()
+            .filter(|p| !p.node_log.is_empty())
+            .map(|p| RuleNodeLog {
+                rule_id: p.rule.id,
+                nodes: points_of(&mut p.node_log),
+            })
+            .collect()
+    });
 
     Ok(ReplayOutcome {
         order: run.rules.iter().map(|p| p.rule.id).collect(),
         events: run.events,
         leaf_transitions,
+        node_transitions,
         ticks: run.ticks,
     })
 }
@@ -280,7 +301,8 @@ struct Prepared<'a> {
     /// evaluate, close its elapsed hysteresis window.
     due: Option<DateTime<Utc>>,
     steps: usize,
-    leaf_log: Vec<(Truth, Vec<LeafPoint>)>,
+    leaf_log: TruthLog,
+    node_log: TruthLog,
 }
 
 impl<'a> Prepared<'a> {
@@ -305,6 +327,7 @@ impl<'a> Prepared<'a> {
             due: None,
             steps: 0,
             leaf_log: Vec::new(),
+            node_log: Vec::new(),
         }
     }
 }
@@ -418,7 +441,8 @@ impl Run<'_> {
         let rule = p.rule;
         let outcome = evaluate_parsed_rule(rule, body, &self.ctx, at, &mut self.state, true);
         let e = outcome.evaluation?;
-        record_leaves(&mut p.leaf_log, e.leaves.clone().unwrap_or_default(), at);
+        record_truths(&mut p.leaf_log, e.leaves.as_deref().unwrap_or_default(), at);
+        record_truths(&mut p.node_log, &e.nodes, at);
         p.due = if p.wall_clock {
             e.next_change_at
         } else {
@@ -557,11 +581,13 @@ fn sweep_due(
     window.into_iter().chain(bound).min()
 }
 
-/// Each entry holds the leaf's last value and its points; a leaf turning
-/// unknown, or known again, is a flip.
-fn record_leaves(log: &mut Vec<(Truth, Vec<LeafPoint>)>, values: Vec<Truth>, at: DateTime<Utc>) {
-    for (leaf_id, value) in values.into_iter().enumerate() {
-        match log.get_mut(leaf_id) {
+/// By leaf or node id: its last value and its points.
+type TruthLog = Vec<(Truth, Vec<LeafPoint>)>;
+
+/// Turning unknown, or known again, is a flip.
+fn record_truths(log: &mut TruthLog, values: &[Truth], at: DateTime<Utc>) {
+    for (id, &value) in values.iter().enumerate() {
+        match log.get_mut(id) {
             Some((last, points)) => {
                 if *last != value {
                     *last = value;
@@ -571,6 +597,13 @@ fn record_leaves(log: &mut Vec<(Truth, Vec<LeafPoint>)>, values: Vec<Truth>, at:
             None => log.push((value, vec![LeafPoint { at, value }])),
         }
     }
+}
+
+fn points_of(log: &mut TruthLog) -> Vec<Vec<LeafPoint>> {
+    std::mem::take(log)
+        .into_iter()
+        .map(|(_, points)| points)
+        .collect()
 }
 
 /// Indices into `rules`, each rule after every rule it references through
@@ -710,8 +743,19 @@ impl ReplayOutcome {
         );
         o.insert(
             "leaf_transitions".into(),
-            self.leaf_transitions.iter().map(leaf_log_json).collect(),
+            self.leaf_transitions
+                .iter()
+                .map(|log| log_json(log.rule_id, "leaves", "leaf_id", &log.leaves))
+                .collect(),
         );
+        if let Some(logs) = &self.node_transitions {
+            o.insert(
+                "node_transitions".into(),
+                logs.iter()
+                    .map(|log| log_json(log.rule_id, "nodes", "node_id", &log.nodes))
+                    .collect(),
+            );
+        }
         if let Some(ticks) = &self.ticks {
             o.insert("ticks".into(), ticks.iter().map(tick_json).collect());
         }
@@ -730,10 +774,10 @@ fn event_json(event: &ReplayEvent) -> Value {
     Value::Object(o)
 }
 
-fn leaf_log_json(log: &RuleLeafLog) -> Value {
-    let leaves = log.leaves.iter().enumerate().map(|(leaf_id, points)| {
+fn log_json(rule_id: Uuid, entries: &str, id_field: &str, logs: &[Vec<LeafPoint>]) -> Value {
+    let logs = logs.iter().enumerate().map(|(id, points)| {
         json!({
-            "leaf_id": leaf_id,
+            id_field: id,
             "points": points
                 .iter()
                 .map(|p| {
@@ -745,7 +789,7 @@ fn leaf_log_json(log: &RuleLeafLog) -> Value {
                 .collect::<Vec<_>>(),
         })
     });
-    json!({ "rule_id": log.rule_id.to_string(), "leaves": leaves.collect::<Vec<_>>() })
+    json!({ "rule_id": rule_id.to_string(), entries: logs.collect::<Vec<_>>() })
 }
 
 fn tick_json(tick: &ReplayTickOutcome) -> Value {

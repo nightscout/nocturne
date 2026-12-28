@@ -37,6 +37,22 @@ public class TwiistLegacyIdTests
     }
 
     [Fact]
+    public void Boluses_with_one_start_and_no_identifier_are_told_apart_by_the_order_they_ended_in()
+    {
+        TwiistInsulinDose Ended(int second, decimal units, string? identifier = null) =>
+            new() { DoseType = "Bolus", StartDate = At, EndDate = At.AddSeconds(second), Value = units, Identifier = identifier };
+
+        new TwiistInsulinMapper(NullLogger.Instance)
+            .MapBoluses([Ended(90, 1.5m), Ended(1, 0m), Ended(20, 3m), Ended(90, 1.5m), Ended(90, 1.5m, "dose-1"), Ended(100, 1.5m, "")])
+            .Select(bolus => (bolus.LegacyId, bolus.Insulin))
+            .Should().BeEquivalentTo(
+            [
+                ("twiist_bolus_dose-1", 1.5), ("twiist_bolus_639172465200000000", 3.0),
+                ("twiist_bolus_639172465200000000_2", 1.5), ("twiist_bolus_639172465200000000_3", 1.5),
+            ]);
+    }
+
+    [Fact]
     public void Meal()
     {
         new TwiistMealMapper(NullLogger.Instance)

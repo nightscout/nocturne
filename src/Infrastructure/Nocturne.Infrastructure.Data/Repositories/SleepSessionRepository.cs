@@ -454,6 +454,7 @@ public class SleepSessionRepository : ISleepSessionRepository
     {
         await using var lease = await OpenAsync(cancellationToken);
         var ctx = lease.Context;
+        await ctx.ClaimHiddenDeletesAsync(FromSourceApp(ctx, source, sourceApp), auditContext, scope, cancellationToken);
         return await AnnouncedAsync(lease, _changes, await ctx.AuditedSoftDeleteAsync(
             FromSourceApp(ctx, source, sourceApp), auditContext, scope, ct: cancellationToken));
     }
@@ -464,6 +465,7 @@ public class SleepSessionRepository : ISleepSessionRepository
     {
         await using var lease = await OpenAsync(cancellationToken);
         var ctx = lease.Context;
+        await ctx.ClaimHiddenDeletesAsync(FromDataSource(ctx, dataSource), auditContext, scope, cancellationToken);
         return await AnnouncedAsync(lease, _changes, await ctx.AuditedSoftDeleteAsync(
             FromDataSource(ctx, dataSource), auditContext, scope, ct: cancellationToken));
     }

@@ -147,7 +147,14 @@ public class GlookoCursorAccountSyncTests
         (food.Carbs, food.Protein, food.Fat, food.Servings).Should().Be((60m, 20m, 5m, 1m));
         food.Food.Should().BeEquivalentTo(new
         {
-            ExternalId = "x1", Name = "Rice", BrandName = "Acme", Carbs = 60m, Protein = 20m, Fat = 5m, Portion = 150m, Unit = "g",
+            ExternalId = "x1",
+            Name = "Rice",
+            BrandName = "Acme",
+            Carbs = 60m,
+            Protein = 20m,
+            Fat = 5m,
+            Portion = 150m,
+            Unit = "g",
         });
         (food.ExternalFoodId, food.MealName).Should().Be(("x1", "Lunch"));
     }
@@ -273,7 +280,7 @@ public class GlookoCursorAccountSyncTests
             (await account.SyncAsync()).Success.Should().BeTrue();
         }
 
-        account.State.Vendor.Keys.Should().Contain(all.Select(answer => answer.Key));
+        account.State.Vendor.Keys.Select(key => key.Split('#')[0]).Should().Contain(all.Select(answer => answer.Key));
     }
 
     /// <summary>The bolus has carbs too, and nobody asked for them.</summary>
@@ -284,7 +291,8 @@ public class GlookoCursorAccountSyncTests
 
         (await account.SyncAsync(SyncDataType.Boluses)).Success.Should().BeTrue();
 
-        account.State.Vendor.Should().ContainKey(Boluses);
+        account.State.Vendor.Should().ContainKey(GlookoConstants.Ssv2CursorKey(Boluses, SyncDataType.Boluses))
+            .And.NotContainKey(GlookoConstants.Ssv2CursorKey(Boluses, SyncDataType.CarbIntake), "the carbs are read when their type is on");
         account.Of<CarbIntake>().Should().BeEmpty();
     }
 
@@ -308,7 +316,7 @@ public class GlookoCursorAccountSyncTests
 
         result.Success.Should().BeTrue();
 
-        account.State.Vendor.Should().ContainKey(Foods);
+        account.State.Vendor.Should().ContainKey(GlookoConstants.Ssv2CursorKey(Foods, SyncDataType.Food));
         account.Linker.Verify(LinkOfAnyFood, Times.Exactly(links));
     }
 
@@ -525,7 +533,7 @@ public class GlookoCursorAccountSyncTests
         result.Success.Should().BeFalse();
         result.Errors.Should().Equal($"{type} publish failed");
         result.Reason.Should().Be(ConnectorSyncReason.PublishFailed);
-        account.State.Vendor.Should().NotContainKey(feed);
+        account.State.Vendor.Keys.Should().NotContain(key => key.Split('#')[0] == feed);
 
         account.Refuses = _ => false;
         result = await account.SyncAsync();
@@ -548,7 +556,7 @@ public class GlookoCursorAccountSyncTests
         account.Asked(PenBoluses, "lastGuid", first).Should().Equal("last");
         account.Asked(PenBoluses, "startDate", first).Should().Equal([null], "late pump data is older than the newest reading");
         account.Asked(PenBoluses, "limit", first).Should().Equal("500");
-        account.Asked(PenBoluses, "sendSoftDeleted", first).Should().Equal("false");
+        account.Asked(PenBoluses, "sendSoftDeleted", first).Should().Equal("true");
         account.Asked(PenBoluses, "allDevicesFlag", first).Should().Equal("true");
     }
 
@@ -560,14 +568,14 @@ public class GlookoCursorAccountSyncTests
         var first = account.Requests.Count;
         var from = new DateTime(2024, 7, 1, 0, 0, 0, DateTimeKind.Utc);
         var stored = JsonSerializer.SerializeToNode(new GlookoSsv2Cursor("2026-07-01T00:00:00.000Z", "stored"))!;
-        account.State.Vendor[PenBoluses] = stored;
+        account.State.Vendor[GlookoConstants.Ssv2CursorKey(PenBoluses, SyncDataType.Boluses)] = stored;
 
         await account.SyncAsync(new SyncRequest { From = from, To = Now });
 
         account.Asked(PenBoluses, "lastUpdatedAt", first).Should().Equal("1970-01-01T00:00:00.000Z");
         account.Asked(PenBoluses, "startDate", first).Should().Equal("2024-06-30T10:00:00.000Z");
         account.Asked(Graph, "startDate", first).Min().Should().Be("2024-06-30T10:00:00.000Z");
-        account.State.Vendor[PenBoluses].ToJsonString().Should().Be(
+        account.State.Vendor[GlookoConstants.Ssv2CursorKey(PenBoluses, SyncDataType.Boluses)].ToJsonString().Should().Be(
             stored.ToJsonString(), "Glooko may hold an update between that record and the start of the range");
     }
 
