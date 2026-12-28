@@ -237,11 +237,18 @@ public class NightscoutSentIdSinkTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task An_entry_or_activity_a_delete_overtook_is_removed_unless_upstream_held_it_before(bool heldBefore)
+    [InlineData("own", true)]
+    [InlineData("own", false)]
+    [InlineData("original", true)]
+    [InlineData("original", false)]
+    [InlineData("none", true)]
+    public async Task An_entry_or_activity_a_delete_overtook_leaves_only_the_document_another_writer_stored(string document, bool identified)
     {
-        var upstream = new HeldUpstream { ByIdentifier = $$"""[{"_id":"{{ObjectId}}","identifier":"{{Uuid}}","type":"sgv"}]""" };
+        SentDocument[] documents = document == "none" ? [] : [new(Uuid, IsNocturnes: document == "own")];
+        var upstream = new HeldUpstream
+        {
+            ByIdentifier = $$"""[{"_id":"{{ObjectId}}"{{(identified ? $",\"identifier\":\"{Uuid}\"" : "")}},"type":"sgv"}]""",
+        };
         var entries = new NightscoutEntryWriteBackSink(
             upstream.Client, upstream.Configuration, upstream.Breaker, Mock.Of<ITenantAccessor>(), Removing<IDecomposedEntryKeys>(),
             NullLogger<NightscoutEntryWriteBackSink>.Instance);
@@ -257,12 +264,12 @@ public class NightscoutSentIdSinkTests
         await activities.RemoveAcceptedAsync(activity);
 
         upstream.Writes.Skip(before).Should().Equal(
-            heldBefore ? [] : [$"DELETE /api/v1/entries/{ObjectId}", $"DELETE /api/v1/activity/{ObjectId}"]);
+            document == "none" || (document == "own" && !identified) ? [] : [$"DELETE /api/v1/entries/{ObjectId}", $"DELETE /api/v1/activity/{ObjectId}"]);
 
         TKeys Removing<TKeys>() where TKeys : class, IWriteBackSentKeys
         {
             var keys = new Mock<TKeys>();
-            keys.Setup(k => k.IsHeldBeforeAsync(Uuid, It.IsAny<CancellationToken>())).ReturnsAsync(heldBefore);
+            keys.Setup(k => k.GetDocumentsOfOvertakenAsync(Uuid, It.IsAny<CancellationToken>())).ReturnsAsync(documents);
             keys.Setup(k => k.RecordRemovalAsync(It.IsAny<string>(), It.IsAny<Func<Task<bool>>>(), It.IsAny<CancellationToken>()))
                 .Returns((string _, Func<Task<bool>> remove, CancellationToken _) => remove());
             return keys.Object;

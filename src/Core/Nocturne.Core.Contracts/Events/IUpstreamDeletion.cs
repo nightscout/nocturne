@@ -35,7 +35,7 @@ public interface IUpstreamDeletion<T>
     /// <summary>
     /// Removes the copy a send of <paramref name="sent"/> by this instance left upstream, when another write deleted the
     /// record meanwhile. Nothing is removed when upstream accepted no such send, or when the document may be one another
-    /// writer stored.
+    /// writer stored, unless the delete itself removes that one too.
     /// </summary>
     /// <param name="sent">The document, as the same object the send was given.</param>
     /// <param name="ct">Cancels the operation.</param>

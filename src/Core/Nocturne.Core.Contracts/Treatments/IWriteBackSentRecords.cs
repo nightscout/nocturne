@@ -64,16 +64,18 @@ public interface IWriteBackSentKeys : IWriteBackSends
     /// <summary>
     /// The documents upstream holds of the deleted rows among <paramref name="rowIds"/>: one for each that keeps a send
     /// upstream accepted (<see cref="WriteBackFingerprint.SendAccepted"/>). An accepted edit makes the original of a record
-    /// that was pulled or imported one of them (<see cref="SentDocument.IsNocturnes"/> is then false); one Nocturne never
-    /// sent back is not.
+    /// that was pulled or imported one of them (<see cref="SentDocument.IsNocturnes"/> is then false) when a person or a
+    /// credential deleted the row; one Nocturne never sent back is not, nor one the system deleted, since its source took
+    /// it back itself.
     /// </summary>
     Task<IReadOnlyList<SentDocument>> GetSentDocumentsOfDeletedAsync(IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default);
 
     /// <summary>
-    /// Whether a row <paramref name="key"/> names, live or deleted, says that upstream held the record before Nocturne
-    /// did, because it was pulled or imported.
+    /// The documents a send upstream accepted leaves there of the record <paramref name="key"/> names, which a delete
+    /// overtook: Nocturne's own under that key, or for a record that was pulled or imported, what
+    /// <see cref="GetSentDocumentsOfDeletedAsync"/> answers for the rows deleted last. None for such a record with a live row.
     /// </summary>
-    Task<bool> IsHeldBeforeAsync(string key, CancellationToken ct = default);
+    Task<IReadOnlyList<SentDocument>> GetDocumentsOfOvertakenAsync(string key, CancellationToken ct = default);
 }
 
 /// <param name="Id">The row's uuid.</param>

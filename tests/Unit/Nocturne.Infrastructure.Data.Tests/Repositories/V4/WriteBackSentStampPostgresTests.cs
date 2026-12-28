@@ -259,13 +259,60 @@ public class WriteBackSentStampPostgresTests(WriteBackSentStampPostgresTests.Dat
         }
     }
 
-    private async Task DeleteAsync(params IWriteBackFingerprinted[] rows)
+    [Theory]
+    [MemberData(nameof(KeyedTables))]
+    public async Task A_send_a_persons_delete_overtook_names_the_original_and_one_the_source_took_back_does_not(string table)
+    {
+        var (byPerson, bySystem, live, refused, own) =
+            (Row(table, "person"), Row(table, "system"), Row(table, "live"), Row(table, "refused"), Row(table, "own"));
+        foreach (var row in (IWriteBackFingerprinted[])[byPerson, bySystem, live])
+            row.WriteBackSentFingerprint = Sent;
+        refused.WriteBackSentFingerprint = WriteBackFingerprint.Sending(null, [Sent], Now, Replaced);
+        await StoreAsync(byPerson, bySystem, live, refused, own);
+        await SetSourceAsync(table, DataSources.NightscoutConnector, byPerson, bySystem, live, refused);
+        await DeleteAsync(byPerson, refused, own);
+        await DeleteAsync(byPerson: false, Now, bySystem);
+        var keys = (IWriteBackSentKeys)Keys(table);
+
+        (await keys.GetDocumentsOfOvertakenAsync("person")).Should().Equal(Original("person"));
+        (await keys.GetDocumentsOfOvertakenAsync(byPerson.Id.ToString())).Should().Equal(Original("person"));
+        (await keys.GetDocumentsOfOvertakenAsync("system")).Should().BeEmpty();
+        (await keys.GetDocumentsOfOvertakenAsync("live")).Should().BeEmpty();
+        (await keys.GetDocumentsOfOvertakenAsync("refused")).Should().BeEmpty();
+        (await keys.GetDocumentsOfOvertakenAsync("own")).Should().Equal([Own("own")], "the sender knows that upstream accepted it");
+    }
+
+    /// <summary>The send is stamped on every deleted row of its id, whoever deleted the earlier ones.</summary>
+    [Theory]
+    [InlineData("sgv", true)]
+    [InlineData("sgv", false)]
+    [InlineData("span", true)]
+    [InlineData("span", false)]
+    public async Task Who_deleted_a_record_last_decides_whether_its_original_goes(string table, bool lastByPerson)
+    {
+        var (earlier, last) = (Row(table, "again"), Row(table, "again"));
+        await StoreAsync(earlier);
+        await SetSourceAsync(table, DataSources.NightscoutConnector, earlier);
+        await DeleteAsync(!lastByPerson, Now.AddHours(-1), earlier);
+        await StoreAsync(last);
+        await SetSourceAsync(table, DataSources.NightscoutConnector, last);
+        await DeleteAsync(lastByPerson, Now, last);
+        var keys = (IWriteBackSentKeys)Keys(table);
+        await keys.RecordSentAsync([new("again", null, [Sent])]);
+
+        (await keys.GetDocumentsOfOvertakenAsync("again")).Should().Equal(lastByPerson ? [Original("again")] : []);
+    }
+
+    private Task DeleteAsync(params IWriteBackFingerprinted[] rows) => DeleteAsync(byPerson: true, Now, rows);
+
+    private async Task DeleteAsync(bool byPerson, DateTimeOffset at, params IWriteBackFingerprinted[] rows)
     {
         await using var db = Context();
         foreach (var row in rows)
         {
             db.Attach(row);
-            ((ISoftDeletable)row).DeletedAt = Now.UtcDateTime;
+            ((ISoftDeletable)row).DeletedAt = at.UtcDateTime;
+            db.Entry(row).Property(NocturneDbContext.DeletedByUserProperty).CurrentValue = byPerson;
         }
 
         await db.SaveChangesAsync();
