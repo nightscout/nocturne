@@ -135,7 +135,8 @@ No upload needs it. It also lets the key delete all records of a data type at on
 The app loses access immediately.
 
 An app can use your key to make a token of its own.
-That token has its own entry with the text **Belongs to this site**, and it continues to work after you revoke the key.
+That token has its own entry, and it continues to work after you revoke the key.
+When you select the entry, Nocturne shows the text **Belongs to this site**.
 To stop the app, revoke the token also.
 Only a person who can manage the members of the site sees all of these entries and can revoke them.
 
