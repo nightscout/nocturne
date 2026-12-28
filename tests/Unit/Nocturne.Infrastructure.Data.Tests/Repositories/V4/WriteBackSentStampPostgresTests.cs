@@ -179,7 +179,8 @@ public class WriteBackSentStampPostgresTests(WriteBackSentStampPostgresTests.Dat
     [MemberData(nameof(KeyedTables))]
     public async Task A_send_is_kept_on_a_deleted_row_only_once_accepted_and_with_no_live_one(string table)
     {
-        var (live, before) = (Row(table, "again"), Row(table, "again"));
+        // One id names one sleep session, deleted or not.
+        var (live, before) = (Row(table, "again"), Row(table, table == "sleep" ? "before" : "again"));
         var (gone, own) = (Row(table, "gone"), Row(table, null));
         foreach (var row in (IWriteBackFingerprinted[])[before, gone, own])
             ((ISoftDeletable)row).DeletedAt = Now.UtcDateTime;
@@ -262,8 +263,8 @@ public class WriteBackSentStampPostgresTests(WriteBackSentStampPostgresTests.Dat
         await using var db = Context();
         foreach (var row in rows)
         {
-            var stored = await db.FindAsync(row.GetType(), row.Id);
-            ((ISoftDeletable)stored!).DeletedAt = Now.UtcDateTime;
+            db.Attach(row);
+            ((ISoftDeletable)row).DeletedAt = Now.UtcDateTime;
         }
 
         await db.SaveChangesAsync();
