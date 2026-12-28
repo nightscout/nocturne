@@ -122,7 +122,8 @@ public class AlertDeliveryServiceSnoozeTests : IDisposable
     };
 
     private static AlertRuleChannelSnapshot Channel(ChannelType type, string destination) =>
-        new(Guid.NewGuid(), Guid.NewGuid(), type, destination, null, 0);
+        new(Guid.NewGuid(), Guid.NewGuid(), type, destination, null, 0,
+            type == ChannelType.DeviceAction ? """{"capabilities":["notify"]}""" : null);
 
     private static IReadOnlyList<AlertRuleChannelSnapshot> EveryChannel() =>
     [

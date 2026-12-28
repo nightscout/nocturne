@@ -114,8 +114,12 @@ public class DataHub : TenantAwareHub
 
                 if (authorization.Source?.GrantId is { } grantId)
                 {
-                    _deviceConnections.Add(authorization.TenantId, grantId, Context.ConnectionId);
                     Context.Items[DeviceGrantItemKey] = grantId;
+                    _deviceConnections.Add(authorization.TenantId, grantId, Context.ConnectionId);
+
+                    // A connection can end while this runs, and OnDisconnectedAsync then had nothing to remove.
+                    if (Context.ConnectionAborted.IsCancellationRequested)
+                        _deviceConnections.Remove(authorization.TenantId, grantId, Context.ConnectionId);
                 }
 
                 // Per-subject payloads (in-app notifications, device notification mirrors) go to the

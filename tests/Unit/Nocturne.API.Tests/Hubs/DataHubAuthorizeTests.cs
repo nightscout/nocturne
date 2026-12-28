@@ -34,7 +34,8 @@ public class DataHubAuthorizeTests
 
     private readonly ClientDeviceConnections _deviceConnections = new();
 
-    private (DataHub hub, Mock<IGroupManager> groups, Mock<IHubTokenAuthorizer> authorizer) CreateHub()
+    private (DataHub hub, Mock<IGroupManager> groups, Mock<IHubTokenAuthorizer> authorizer) CreateHub(
+        bool connectionEnded = false)
     {
         var authorizer = new Mock<IHubTokenAuthorizer>();
         var hub = new DataHub(NullLogger<DataHub>.Instance, authorizer.Object, _deviceConnections);
@@ -49,6 +50,7 @@ public class DataHubAuthorizeTests
         var callerContext = new Mock<HubCallerContext>();
         callerContext.SetupGet(c => c.ConnectionId).Returns(ConnectionId);
         callerContext.SetupGet(c => c.Features).Returns(features);
+        callerContext.SetupGet(c => c.ConnectionAborted).Returns(new CancellationToken(connectionEnded));
         callerContext.SetupGet(c => c.Items).Returns(new Dictionary<object, object?>());
 
         var groups = new Mock<IGroupManager>();
@@ -118,6 +120,25 @@ public class DataHubAuthorizeTests
         _deviceConnections.IsConnected(Tenant, grant).Should().Be(live);
 
         await hub.OnDisconnectedAsync(null);
+        _deviceConnections.IsConnected(Tenant, grant).Should().BeFalse();
+    }
+
+    /// <summary>OnDisconnectedAsync can run before Authorize finishes, and then finds nothing to remove.</summary>
+    [Fact]
+    public async Task A_connection_that_ended_while_it_authorized_does_not_stay_live()
+    {
+        var grant = Guid.NewGuid();
+        var (hub, _, authorizer) = CreateHub(connectionEnded: true);
+        authorizer
+            .Setup(a => a.AuthorizeTokenAsync("token", Tenant, Scope.GlucoseRead))
+            .ReturnsAsync(Authorized(Scope.GlucoseRead) with
+            {
+                Source = new HubCredentialSource(
+                    AuthType.OAuthAccessToken, Subject, grant, new HashSet<string>(), LimitTo24Hours: false, ExpiresAt: null),
+            });
+
+        await hub.Authorize(new AuthorizeRequest { Token = "token" });
+
         _deviceConnections.IsConnected(Tenant, grant).Should().BeFalse();
     }
 

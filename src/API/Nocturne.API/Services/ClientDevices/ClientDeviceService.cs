@@ -3,6 +3,7 @@ using Nocturne.API.Helpers;
 using Nocturne.API.Services.Alerts;
 using Nocturne.API.Services.Alerts.Providers;
 using Nocturne.API.Services.Relay;
+using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.ClientDevices;
 using Nocturne.Core.Contracts.Multitenancy;
@@ -28,6 +29,7 @@ public class ClientDeviceService : IClientDeviceService
     private readonly IOAuthGrantRepository _grants;
     private readonly ITenantMembershipRepository _members;
     private readonly IRelayChannelGate _relay;
+    private readonly IAlertDeliveryService _deliveries;
     private readonly TimeProvider _time;
     private readonly ILogger<ClientDeviceService> _logger;
 
@@ -36,6 +38,7 @@ public class ClientDeviceService : IClientDeviceService
     /// <param name="grants">The grants devices registered under, for the app name a device is shown with.</param>
     /// <param name="members">The members a rule's channels go to, for the level its alert is sent at.</param>
     /// <param name="relay">Whether a rule's relayed channels deliver, for the level its alert is sent at.</param>
+    /// <param name="deliveries">Records that a device took an alert.</param>
     /// <param name="timeProvider">The clock for last-seen and update stamps, and for which excursions are still active.</param>
     /// <param name="logger">Logs registrations, dropped capabilities and concurrent registrations.</param>
     public ClientDeviceService(
@@ -43,6 +46,7 @@ public class ClientDeviceService : IClientDeviceService
         IOAuthGrantRepository grants,
         ITenantMembershipRepository members,
         IRelayChannelGate relay,
+        IAlertDeliveryService deliveries,
         TimeProvider timeProvider,
         ILogger<ClientDeviceService> logger)
     {
@@ -50,6 +54,7 @@ public class ClientDeviceService : IClientDeviceService
         _grants = grants ?? throw new ArgumentNullException(nameof(grants));
         _members = members ?? throw new ArgumentNullException(nameof(members));
         _relay = relay ?? throw new ArgumentNullException(nameof(relay));
+        _deliveries = deliveries ?? throw new ArgumentNullException(nameof(deliveries));
         _time = timeProvider;
         _logger = logger;
     }
@@ -346,43 +351,46 @@ public class ClientDeviceService : IClientDeviceService
         }
 
         await RecordReachedAsync(
-            db, kind, [.. intents.Where(i => i.Intent == "opened").Select(i => i.ExcursionId)], now, cancellationToken);
+            db, kind,
+            [.. intents.Where(i => i.Intent == "opened" && i.Capabilities.Count > 0).Select(i => i.ExcursionId)],
+            cancellationToken);
         return intents;
     }
 
     /// <summary>
-    /// Records the latest send of each alert the device now opens as delivered when it was recorded as
-    /// <see cref="DeviceActionProvider.NotConnected"/>. A device that was away, or one that polls because
-    /// its live connection failed, takes the alert here. A failure to record it does not keep the alert
-    /// from the device: the next snapshot records it.
+    /// How long recording that a device took its alerts may take. The device waits for it, and gives up on
+    /// the whole snapshot after 30 seconds.
+    /// </summary>
+    private static readonly TimeSpan RecordReachedLimit = TimeSpan.FromSeconds(2);
+
+    /// <summary>
+    /// Records the latest send of each alert the device now alerts for as delivered, when it was recorded as
+    /// <see cref="DeviceActionProvider.NotConnected"/> or has no outcome yet. A device that was away, or one
+    /// that polls because its live connection failed, takes the alert here. Nothing that fails or is slow
+    /// here keeps the alert from the device: the next snapshot records it.
     /// </summary>
     private async Task RecordReachedAsync(
-        NocturneDbContext db, string kind, IReadOnlyCollection<Guid> opened, DateTime now, CancellationToken ct)
+        NocturneDbContext db, string kind, IReadOnlyCollection<Guid> opened, CancellationToken ct)
     {
         if (opened.Count == 0)
             return;
 
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        limit.CancelAfter(RecordReachedLimit);
         try
         {
-            var missed = await db.AlertDeliveries
+            var unrecorded = await db.AlertDeliveries
                 .Where(d => d.ChannelType == ChannelType.DeviceAction && d.Destination == kind
-                    && d.Status == "failed" && d.LastError == DeviceActionProvider.NotConnected
+                    && (d.Status == "pending"
+                        || (d.Status == "failed" && d.LastError == DeviceActionProvider.NotConnected))
                     && opened.Contains(d.AlertInstance!.AlertExcursionId)
                     && (d.AlertInstance!.RenotifiedAt == null || d.CreatedAt >= d.AlertInstance!.RenotifiedAt))
-                .ToListAsync(ct);
-            if (missed.Count == 0)
-                return;
-
-            foreach (var delivery in missed)
-            {
-                delivery.Status = "delivered";
-                delivery.DeliveredAt = now;
-                delivery.LastError = null;
-            }
-
-            await db.SaveChangesAsync(ct);
+                .Select(d => d.Id)
+                .ToListAsync(limit.Token);
+            foreach (var delivery in unrecorded)
+                await _deliveries.MarkDeliveredAsync(delivery, null, null, limit.Token);
         }
-        catch (Exception ex) when (StoreFailure.Is(ex))
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
         {
             _logger.LogWarning(ex, "Could not record that a {Kind} device took {Count} alerts", kind, opened.Count);
         }

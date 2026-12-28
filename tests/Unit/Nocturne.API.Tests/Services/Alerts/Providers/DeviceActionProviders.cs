@@ -29,12 +29,17 @@ internal static class DeviceActionProviders
         IDbContextFactory<NocturneDbContext> contexts, Guid tenant, ISignalRBroadcastService broadcast)
     {
         var connections = new ClientDeviceConnections();
-        connections.Add(tenant, Register(contexts, tenant, DeviceKinds.Companion), "connection-1");
+        connections.Add(tenant, Register(
+            contexts, tenant, DeviceKinds.Companion, capabilities: [DeviceCapabilities.Notify, DeviceCapabilities.TrayFlash]), "connection-1");
         return Build(contexts.AsNocturneFactory(), broadcast, connections);
     }
 
-    /// <summary>Registers a device of <paramref name="kind"/> and returns the grant it is paired under.</summary>
-    public static Guid Register(IDbContextFactory<NocturneDbContext> contexts, Guid tenant, string kind)
+    /// <summary>
+    /// Registers a device of <paramref name="kind"/> that can do <paramref name="capabilities"/>, by default
+    /// only notify, and returns the grant it is paired under.
+    /// </summary>
+    public static Guid Register(
+        IDbContextFactory<NocturneDbContext> contexts, Guid tenant, string kind, Guid? owner = null, string[]? capabilities = null)
     {
         var grant = Guid.NewGuid();
         using var db = contexts.CreateDbContext();
@@ -42,10 +47,11 @@ internal static class DeviceActionProviders
         {
             Id = Guid.NewGuid(),
             TenantId = tenant,
-            SubjectId = Guid.NewGuid(),
+            SubjectId = owner ?? Guid.NewGuid(),
             GrantId = grant,
             InstallId = Guid.NewGuid().ToString(),
             Kind = kind,
+            Capabilities = capabilities ?? [DeviceCapabilities.Notify],
         });
         db.SaveChanges();
         return grant;

@@ -1224,7 +1224,8 @@ in §3 plus:
   open excursion, through a channel that reaches somebody
   outside the app (`ChannelDestinations.ReachesOutsideApp`): a chat platform, an email, a webhook or
   Home Assistant. An `in_app` notice alone does not count, nor does a `device_action`, which
-  can show on a connected computer that nobody sits at. A delivery still pending, or one the platform
+  can show on a connected computer that nobody sits at, or be left to an app that alerts by itself and
+  does not report back. A delivery still pending, or one the platform
   later reports as failed, does not count, so a rule may open in the seconds before the platform
   answers. An acknowledgement that a long gap ended (§6.5.8) no longer counts, so a
   rule that waited on it alone can open. A host that sends no `DeliveredAt` reads `delivered` as

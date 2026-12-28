@@ -6,6 +6,7 @@ using Moq;
 using Nocturne.API.Services.Alerts.Providers;
 using Nocturne.API.Services.ClientDevices;
 using Nocturne.API.Tests.Services.Relay;
+using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
@@ -26,9 +27,11 @@ public class ClientDeviceServiceTests
     private static readonly IReadOnlySet<string> FullDeviceScopes =
         new HashSet<string> { Scope.DeviceNotify, Scope.DeviceActuate };
 
-    private static ClientDeviceService CreateService(NocturneDbContext ctx, ITenantMembershipRepository? members = null)
+    private readonly Mock<IAlertDeliveryService> _deliveries = new();
+
+    private ClientDeviceService CreateService(NocturneDbContext ctx, ITenantMembershipRepository? members = null)
         => new(ctx.AsFactory(), new OAuthGrantRepository(ctx.AsFactory()),
-            members ?? Mock.Of<ITenantMembershipRepository>(), TestRelayGate.Off, TimeProvider.System, NullLogger<ClientDeviceService>.Instance);
+            members ?? Mock.Of<ITenantMembershipRepository>(), TestRelayGate.Off, _deliveries.Object, TimeProvider.System, NullLogger<ClientDeviceService>.Instance);
 
     private static NocturneDbContext CreateContext()
     {
@@ -364,7 +367,8 @@ public class ClientDeviceServiceTests
     private async Task<(ClientDeviceService svc, Guid deviceId, Guid subject)> CompanionWithExcursionAsync(
         NocturneDbContext ctx, bool acknowledged = false, DateTime? snoozedUntil = null,
         string? suppressionReason = null, int fromLevel = 0, int? sentAgainAtLevel = null,
-        DateTime? otherChannelStopsAt = null, DateTime? endedAt = null, bool isTest = false)
+        DateTime? otherChannelStopsAt = null, DateTime? endedAt = null, bool isTest = false,
+        string capability = DeviceCapabilities.Notify)
     {
         var subject = Guid.NewGuid();
         var svc = CreateService(ctx);
@@ -372,7 +376,7 @@ public class ClientDeviceServiceTests
         {
             InstallId = "c1",
             Kind = DeviceKinds.Companion,
-            Capabilities = [DeviceCapabilities.Notify],
+            Capabilities = [capability],
         }, FullDeviceScopes, null);
         SeedDeviceActionExcursion(ctx, DeviceKinds.Companion, "{\"capabilities\":[\"notify\"]}",
             acknowledged: acknowledged, snoozedUntil: snoozedUntil, suppressionReason: suppressionReason,
@@ -510,7 +514,7 @@ public class ClientDeviceServiceTests
     }
 
     private static async Task<Guid> SeedDeliveryAsync(
-        NocturneDbContext ctx, string error, string kind = DeviceKinds.Companion, int minutesAgo = 0)
+        NocturneDbContext ctx, string? error, string kind = DeviceKinds.Companion, int minutesAgo = 0, string status = "failed")
     {
         var id = Guid.NewGuid();
         ctx.AlertDeliveries.Add(new AlertDeliveryEntity
@@ -519,7 +523,7 @@ public class ClientDeviceServiceTests
             AlertInstanceId = ctx.AlertInstances.Single().Id,
             ChannelType = ChannelType.DeviceAction,
             Destination = kind,
-            Status = "failed",
+            Status = status,
             LastError = error,
             CreatedAt = DateTime.UtcNow.AddMinutes(-minutesAgo),
         });
@@ -528,73 +532,60 @@ public class ClientDeviceServiceTests
     }
 
     [Fact]
-    public async Task GetActiveIntentsAsync_records_an_alert_the_device_missed_as_delivered_once_it_takes_it()
+    public async Task GetActiveIntentsAsync_records_an_alert_with_no_delivery_yet_as_delivered_once_the_device_takes_it()
     {
         using var ctx = CreateContext();
         var (svc, deviceId, subject) = await CompanionWithExcursionAsync(ctx);
         var missed = await SeedDeliveryAsync(ctx, DeviceActionProvider.NotConnected);
-        var otherKind = await SeedDeliveryAsync(ctx, DeviceActionProvider.NotConnected, DeviceKinds.Prelude);
-        var otherReason = await SeedDeliveryAsync(ctx, "The channel was muted");
+        var notSettled = await SeedDeliveryAsync(ctx, null, status: "pending");
+        await SeedDeliveryAsync(ctx, null, status: "delivered");
+        await SeedDeliveryAsync(ctx, DeviceActionProvider.NotConnected, DeviceKinds.Prelude);
+        await SeedDeliveryAsync(ctx, "The channel was muted");
 
         await svc.GetActiveIntentsAsync(deviceId, subject);
 
-        var rows = ctx.AlertDeliveries.AsNoTracking().ToDictionary(d => d.Id);
-        rows[missed].Should().Match<AlertDeliveryEntity>(d => d.Status == "delivered" && d.LastError == null && d.DeliveredAt != null);
-        rows[otherKind].Status.Should().Be("failed");
-        rows[otherReason].Status.Should().Be("failed");
+        _deliveries.Invocations.Select(i => (i.Method.Name, i.Arguments[0])).Should().BeEquivalentTo(
+            [(nameof(IAlertDeliveryService.MarkDeliveredAsync), (object)missed), (nameof(IAlertDeliveryService.MarkDeliveredAsync), notSettled)]);
     }
 
     [Theory]
     [InlineData("acknowledged")]
     [InlineData("snoozed")]
     [InlineData("sent again since")]
-    public async Task GetActiveIntentsAsync_leaves_a_missed_send_failed_when_the_device_does_not_alert_for_it(string because)
+    [InlineData("the device can do nothing the rule asks for")]
+    public async Task GetActiveIntentsAsync_records_nothing_when_the_device_does_not_alert_for_the_send(string because)
     {
         using var ctx = CreateContext();
         var (svc, deviceId, subject) = await CompanionWithExcursionAsync(
             ctx,
             acknowledged: because == "acknowledged",
             snoozedUntil: because == "snoozed" ? DateTime.UtcNow.AddMinutes(15) : null,
-            sentAgainAtLevel: because == "sent again since" ? 0 : null);
+            sentAgainAtLevel: because == "sent again since" ? 0 : null,
+            capability: because.StartsWith("the device can do nothing") ? DeviceCapabilities.TrayFlash : DeviceCapabilities.Notify);
         await SeedDeliveryAsync(ctx, DeviceActionProvider.NotConnected, minutesAgo: 5);
 
         await svc.GetActiveIntentsAsync(deviceId, subject);
 
-        ctx.AlertDeliveries.AsNoTracking().Single().Status.Should().Be("failed");
+        _deliveries.Invocations.Should().BeEmpty();
     }
 
-    [Fact]
-    public async Task GetActiveIntentsAsync_gives_the_device_its_alert_when_the_record_of_it_cannot_be_saved()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task GetActiveIntentsAsync_gives_the_device_its_alert_when_recording_it_fails_or_does_not_end(bool stalls)
     {
-        var failing = new FailingSaves();
-        using var ctx = new NocturneDbContext(new DbContextOptionsBuilder<NocturneDbContext>()
-            .UseInMemoryDatabase($"client_devices_{Guid.NewGuid()}").AddInterceptors(failing).Options)
-        {
-            TenantId = Guid.NewGuid(),
-        };
+        using var ctx = CreateContext();
         var (svc, deviceId, subject) = await CompanionWithExcursionAsync(ctx);
         await SeedDeliveryAsync(ctx, DeviceActionProvider.NotConnected);
-        failing.Fail = true;
+        _deliveries
+            .Setup(d => d.MarkDeliveredAsync(It.IsAny<Guid>(), null, null, It.IsAny<CancellationToken>()))
+            .Returns((Guid _, string? _, string? _, CancellationToken ct) =>
+                stalls ? Task.Delay(Timeout.Infinite, ct) : throw new NpgsqlException("The connection was closed"));
 
-        var intents = await svc.GetActiveIntentsAsync(deviceId, subject);
+        var intents = await svc.GetActiveIntentsAsync(deviceId, subject).WaitAsync(TimeSpan.FromSeconds(20));
 
         intents.Should().ContainSingle().Which.Intent.Should().Be("opened");
-        failing.Failed.Should().Be(1);
-    }
-
-    private sealed class FailingSaves : SaveChangesInterceptor
-    {
-        public bool Fail { get; set; }
-        public int Failed { get; private set; }
-
-        public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
-            DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
-        {
-            if (!Fail)
-                return ValueTask.FromResult(result);
-            Failed++;
-            throw new NpgsqlException("The connection was closed");
-        }
+        _deliveries.Invocations.Should().ContainSingle();
     }
 
     [Fact]

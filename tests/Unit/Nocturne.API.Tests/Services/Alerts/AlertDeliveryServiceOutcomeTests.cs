@@ -114,7 +114,8 @@ public class AlertDeliveryServiceOutcomeTests : IDisposable
     };
 
     private static AlertRuleChannelSnapshot Channel(ChannelType type, string destination) =>
-        new(Guid.NewGuid(), Guid.NewGuid(), type, destination, null, 0);
+        new(Guid.NewGuid(), Guid.NewGuid(), type, destination, null, 0,
+            type == ChannelType.DeviceAction ? """{"capabilities":["notify"]}""" : null);
 
     private async Task<AlertDeliveryEntity> SingleDeliveryAsync()
     {

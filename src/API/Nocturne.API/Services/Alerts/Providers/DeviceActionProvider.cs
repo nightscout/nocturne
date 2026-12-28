@@ -12,16 +12,22 @@ namespace Nocturne.API.Services.Alerts.Providers;
 /// <summary>What became of an intent handed to <see cref="DeviceActionProvider"/>.</summary>
 internal enum DeviceActionOutcome
 {
-    /// <summary>A device of the kind was connected to receive it.</summary>
+    /// <summary>A device that alerts for it was connected to receive it.</summary>
     Sent,
 
-    /// <summary>The kind runs its own engine, so the server pushes it nothing.</summary>
+    /// <summary>
+    /// The kind runs its own engine, so the server pushes it nothing. A device of it is set up; whether it
+    /// alerted is not known here.
+    /// </summary>
     LeftToLocalEngine,
 
-    /// <summary>No device of the kind was connected.</summary>
+    /// <summary>No device that alerts for it was connected.</summary>
     NotConnected,
 
-    /// <summary>It was pushed, and whether a device was connected could not be read.</summary>
+    /// <summary>The kind runs its own engine, and no device of it that alerts for this is set up.</summary>
+    NotSetUp,
+
+    /// <summary>The devices could not be read, so what became of it is not known. A push went out.</summary>
     Unconfirmed,
 
     UnknownKind,
@@ -59,11 +65,20 @@ internal sealed class DeviceActionProvider(
     private static readonly TimeSpan RateWindow = TimeSpan.FromSeconds(60);
 
     /// <summary>
-    /// The reason a delivery records when no device of its kind was connected. A device that then reads the
-    /// alert from its active-intents snapshot turns the row to delivered
+    /// The reason a delivery records for <see cref="DeviceActionOutcome.NotConnected"/>. A device that then
+    /// reads the alert from its active-intents snapshot turns the row to delivered
     /// (<c>ClientDeviceService.GetActiveIntentsAsync</c>).
     /// </summary>
-    internal const string NotConnected = "No device of this kind was connected";
+    internal const string NotConnected = "No device that can show this alert was connected";
+
+    /// <summary>The reason a delivery records for <see cref="DeviceActionOutcome.NotSetUp"/>.</summary>
+    internal const string NotSetUp = "No device that can show this alert is set up";
+
+    /// <summary>
+    /// How long the read of the devices may take. The channels of a send go out one after another, so the
+    /// next one waits for it.
+    /// </summary>
+    private static readonly TimeSpan DeviceReadLimit = TimeSpan.FromSeconds(3);
 
     /// <summary>Sends an actuation intent for a channel targeting <paramref name="targetKind"/>.</summary>
     public async Task<DeviceActionOutcome> SendAsync(
@@ -83,39 +98,52 @@ internal sealed class DeviceActionProvider(
             logger.LogDebug(
                 "Suppressing device_action push to local-engine kind {Kind} for excursion {ExcursionId}.",
                 targetKind, payload.ExcursionId);
-            return DeviceActionOutcome.LeftToLocalEngine;
+            return await GrantsThatAlertAsync(targetKind, payload, channelMetadata, ct) switch
+            {
+                null => DeviceActionOutcome.Unconfirmed,
+                [] => DeviceActionOutcome.NotSetUp,
+                _ => DeviceActionOutcome.LeftToLocalEngine,
+            };
         }
 
-        var connected = await AnyConnectedAsync(targetKind, payload.TenantId, ct);
+        // The push goes first: nothing read to record it may delay it or keep it back.
         await BroadcastAsync(targetKind, payload, channelMetadata);
-        return connected switch
+
+        return await GrantsThatAlertAsync(targetKind, payload, channelMetadata, ct) switch
         {
-            true => DeviceActionOutcome.Sent,
-            false => DeviceActionOutcome.NotConnected,
             null => DeviceActionOutcome.Unconfirmed,
+            { } grants when grants.Exists(g => g is { } grant && connections.IsConnected(payload.TenantId, grant)) =>
+                DeviceActionOutcome.Sent,
+            _ => DeviceActionOutcome.NotConnected,
         };
     }
 
     /// <summary>
-    /// Whether a device of <paramref name="kind"/> is connected, or null when the devices cannot be read,
-    /// which must not keep the alert from being pushed.
+    /// The grant of each device of <paramref name="kind"/> that alerts for this: one with a capability the
+    /// channel asks for, whose owner did not mute the alert. Null when they cannot be read, whatever the
+    /// reason: the alert has gone out, so no failure here may read as one of the send.
     /// </summary>
-    private async Task<bool?> AnyConnectedAsync(string kind, Guid tenantId, CancellationToken ct)
+    private async Task<List<Guid?>?> GrantsThatAlertAsync(
+        string kind, AlertPayload payload, string? channelMetadata, CancellationToken ct)
     {
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        limit.CancelAfter(DeviceReadLimit);
         try
         {
-            await using var db = await contexts.CreateAsync(ct);
-            var grants = await db.ClientDevices
+            await using var db = await contexts.CreateAsync(limit.Token);
+            var devices = await db.ClientDevices
                 .AsNoTracking()
-                .Where(d => d.Kind == kind && d.GrantId != null)
-                .Select(d => d.GrantId!.Value)
-                .Distinct()
-                .ToListAsync(ct);
-            return grants.Exists(grant => connections.IsConnected(tenantId, grant));
+                .Where(d => d.Kind == kind
+                    && !db.AlertExcursionMutes.Any(m =>
+                        m.AlertExcursionId == payload.ExcursionId && m.SubjectId == d.SubjectId))
+                .Select(d => new { d.GrantId, d.Capabilities })
+                .ToListAsync(limit.Token);
+            var requested = DeviceCapabilities.ParseRequestedCapabilities(channelMetadata);
+            return [.. devices.Where(d => d.Capabilities.Intersect(requested).Any()).Select(d => d.GrantId)];
         }
-        catch (Exception ex) when (StoreFailure.Is(ex))
+        catch (Exception ex)
         {
-            logger.LogWarning(ex, "Could not read which {Kind} devices are connected; pushing the alert anyway", kind);
+            logger.LogWarning(ex, "Could not read which {Kind} devices alert for excursion {ExcursionId}", kind, payload.ExcursionId);
             return null;
         }
     }

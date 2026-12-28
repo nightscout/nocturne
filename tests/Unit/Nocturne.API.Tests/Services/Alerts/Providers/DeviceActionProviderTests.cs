@@ -9,6 +9,8 @@ using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.ClientDevices;
 using Nocturne.Infrastructure.Data;
+using Nocturne.Infrastructure.Data.Entities;
+using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 
@@ -35,6 +37,8 @@ public class DeviceActionProviderTests
 
     private static readonly Guid Tenant = Guid.Parse("cccccccc-cccc-cccc-cccc-cccccccccccc");
 
+    private const string Notify = "{\"capabilities\":[\"notify\"]}";
+
     private readonly IDbContextFactory<NocturneDbContext> _factory =
         TestDbContextFactory.ForInMemoryDatabase($"device_action_{Guid.NewGuid()}", Tenant);
     private readonly ClientDeviceConnections _connections = new();
@@ -42,17 +46,86 @@ public class DeviceActionProviderTests
     private DeviceActionProvider CreateProvider(Mock<ISignalRBroadcastService> broadcast, TimeProvider? time = null)
         => DeviceActionProviders.Build(_factory.AsNocturneFactory(), broadcast.Object, _connections, time);
 
-    [Fact]
-    public async Task SendAsync_suppresses_local_engine_kind_without_broadcasting()
+    [Theory]
+    [InlineData(null, DeviceActionOutcome.NotSetUp)]
+    [InlineData(DeviceCapabilities.Notify, DeviceActionOutcome.NotSetUp)]
+    [InlineData(DeviceCapabilities.Torch, DeviceActionOutcome.LeftToLocalEngine)]
+    internal async Task SendAsync_leaves_an_alert_to_a_local_engine_only_where_a_device_that_can_act_on_it_is_set_up(
+        string? capability, DeviceActionOutcome expected)
+    {
+        if (capability is not null)
+            DeviceActionProviders.Register(_factory, Tenant, DeviceKinds.Prelude, capabilities: [capability]);
+        var broadcast = new Mock<ISignalRBroadcastService>();
+
+        var outcome = await CreateProvider(broadcast).SendAsync(
+            DeviceKinds.Prelude, Payload(Tenant), "{\"capabilities\":[\"torch\"]}", default);
+
+        outcome.Should().Be(expected);
+        broadcast.Verify(b => b.BroadcastDeviceActionAsync(It.IsAny<DeviceActionIntent>()), Times.Never);
+    }
+
+    /// <summary>The read of the devices only records the outcome, so nothing about it may touch the push.</summary>
+    [Theory]
+    [InlineData("slow")]
+    [InlineData("a defect")]
+    [InlineData("the caller stopped")]
+    public async Task SendAsync_pushes_before_it_reads_the_devices_and_whatever_that_read_does(string read)
     {
         var broadcast = new Mock<ISignalRBroadcastService>();
-        var provider = CreateProvider(broadcast);
+        using var caller = new CancellationTokenSource();
+        var pushedBeforeTheRead = false;
+        var contexts = new Mock<INocturneDbContextFactory>();
+        contexts.Setup(c => c.CreateAsync(It.IsAny<CancellationToken>())).Returns(async (CancellationToken ct) =>
+        {
+            pushedBeforeTheRead = broadcast.Invocations.Count == 1;
+            if (read == "a defect")
+                throw new InvalidOperationException("No tenant");
+            if (read == "the caller stopped")
+                await caller.CancelAsync();
+            await Task.Delay(Timeout.Infinite, ct);
+            throw new InvalidOperationException("The delay ends only by its token");
+        });
 
-        var outcome = await provider.SendAsync(
-            DeviceKinds.Prelude, Payload(), "{\"capabilities\":[\"torch\"]}", default);
+        var outcome = await DeviceActionProviders.Build(contexts.Object, broadcast.Object)
+            .SendAsync(DeviceKinds.Companion, Payload(Tenant), Notify, caller.Token)
+            .WaitAsync(TimeSpan.FromSeconds(20));
 
-        outcome.Should().Be(DeviceActionOutcome.LeftToLocalEngine);
-        broadcast.Verify(b => b.BroadcastDeviceActionAsync(It.IsAny<DeviceActionIntent>()), Times.Never);
+        pushedBeforeTheRead.Should().BeTrue();
+        outcome.Should().Be(DeviceActionOutcome.Unconfirmed);
+    }
+
+    [Theory]
+    [InlineData("it can do what is asked", true)]
+    [InlineData("it can do none of what is asked", false)]
+    [InlineData("its owner muted the alert", false)]
+    [InlineData("its owner muted another alert", true)]
+    public async Task SendAsync_is_sent_only_to_a_connected_device_that_alerts_for_it(string device, bool sent)
+    {
+        var owner = Guid.NewGuid();
+        var payload = Payload(Tenant);
+        _connections.Add(
+            Tenant,
+            DeviceActionProviders.Register(
+                _factory, Tenant, DeviceKinds.Companion, owner,
+                device == "it can do none of what is asked" ? [DeviceCapabilities.TrayFlash] : null),
+            "c1");
+        if (device.Contains("muted"))
+        {
+            await using var db = await _factory.CreateDbContextAsync();
+            db.AlertExcursionMutes.Add(new AlertExcursionMuteEntity
+            {
+                Id = Guid.NewGuid(),
+                TenantId = Tenant,
+                SubjectId = owner,
+                AlertExcursionId = device == "its owner muted the alert" ? payload.ExcursionId : Guid.NewGuid(),
+            });
+            await db.SaveChangesAsync();
+        }
+
+        var outcome = await CreateProvider(new Mock<ISignalRBroadcastService>())
+            .SendAsync(DeviceKinds.Companion, payload, Notify, default);
+
+        outcome.Should().Be(sent ? DeviceActionOutcome.Sent : DeviceActionOutcome.NotConnected);
     }
 
     [Fact]
@@ -123,7 +196,7 @@ public class DeviceActionProviderTests
         }
         var broadcast = new Mock<ISignalRBroadcastService>();
 
-        var outcome = await CreateProvider(broadcast).SendAsync(DeviceKinds.Companion, Payload(Tenant), null, default);
+        var outcome = await CreateProvider(broadcast).SendAsync(DeviceKinds.Companion, Payload(Tenant), Notify, default);
 
         outcome.Should().Be(sent ? DeviceActionOutcome.Sent : DeviceActionOutcome.NotConnected);
         broadcast.Verify(b => b.BroadcastDeviceActionAsync(It.IsAny<DeviceActionIntent>()), Times.Once);
@@ -143,7 +216,7 @@ public class DeviceActionProviderTests
         for (var i = 0; i < DeviceActionProvider.MaxNudgesPerWindow + 5; i++)
         {
             var outcome = await provider.SendAsync(
-                DeviceKinds.Companion, Payload(Tenant), "{\"capabilities\":[\"notify\"]}", default);
+                DeviceKinds.Companion, Payload(Tenant), Notify, default);
             outcome.Should().Be(DeviceActionOutcome.Sent, "a connected device takes an over-budget alert from its next snapshot");
         }
 
@@ -184,7 +257,7 @@ public class DeviceActionProviderTests
         async Task SpendBudgetAsync()
         {
             for (var i = 0; i < DeviceActionProvider.MaxNudgesPerWindow + 1; i++)
-                await provider.SendAsync(DeviceKinds.Companion, payload, "{\"capabilities\":[\"notify\"]}", default);
+                await provider.SendAsync(DeviceKinds.Companion, payload, Notify, default);
         }
 
         await SpendBudgetAsync();

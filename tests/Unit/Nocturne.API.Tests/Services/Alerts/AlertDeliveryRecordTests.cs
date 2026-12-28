@@ -82,7 +82,7 @@ public sealed class AlertDeliveryRecordTests
             ChannelType.Webhook => WebhookTestHarness.Url,
             ChannelType.HomeAssistant => Instance,
             _ => DeviceKinds.Companion,
-        }, null, order);
+        }, null, order, type == ChannelType.DeviceAction ? """{"capabilities":["notify"]}""" : null);
 
     private readonly TestRelayGate _relay = TestRelayGate.Carrying(ChannelType.DiscordChannel);
     private readonly Mock<IRelayFallbackChannels> _fallback = new();
@@ -203,6 +203,18 @@ public sealed class AlertDeliveryRecordTests
         (rows[type].Status, rows[type].LastError).Should().Be(("pending", null));
         Sends(type).Should().Be(1);
         rows[next].Status.Should().Be("delivered");
+    }
+
+    [Fact]
+    public async Task A_device_action_no_device_took_and_that_cannot_be_recorded_does_not_stop_the_next_channel()
+    {
+        (_failing.Type, _failing.Left) = (ChannelType.DeviceAction, int.MaxValue);
+        var asksForNothing = Channel(ChannelType.DeviceAction) with { Metadata = null };
+
+        var rows = await DispatchAsync([asksForNothing, Channel(ChannelType.Webhook, order: 1)]);
+
+        rows[ChannelType.DeviceAction].Status.Should().Be("pending");
+        rows[ChannelType.Webhook].Status.Should().Be("delivered");
     }
 
     [Fact]
