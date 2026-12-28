@@ -2033,6 +2033,7 @@ public class StatisticsServiceTests
 
     [Theory]
     [InlineData(1, 1)]
+    [InlineData(1, 4)]
     [InlineData(1, 5)]
     [InlineData(1, 15)]
     [InlineData(1, 15.1)]
@@ -2093,6 +2094,36 @@ public class StatisticsServiceTests
         var result = ActiveOverADay(minutes, (device, start) => AtCadence(start, minutes * 2, 720 / minutes, device));
 
         result.Should().BeApproximately(50, 0.1);
+    }
+
+    /// <summary>A poll finds the newest reading of the minute it runs in, a minute early or late.</summary>
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(5)]
+    public void CalculateCgmActivePercent_FiveMinutesGiveOrTakeOne_AreFiveMinutes(int catalogMinutes)
+    {
+        var result = ActiveOverADay(catalogMinutes, (device, start) => AtCadence(start, 5, 288, device).Select((reading, i) =>
+        {
+            reading.Timestamp = reading.Timestamp.AddMinutes(i % 6 == 1 ? 1 : 0);
+            return reading;
+        }));
+
+        result.Should().BeInRange(94, 100);
+    }
+
+    /// <summary>Three readings of a day are the ones that got through, not the pace of a source that sent every minute before.</summary>
+    [Fact]
+    public void CalculateCgmActivePercent_ADayThatLostNearlyAll_DoesNotSetItsOwnInterval()
+    {
+        var start = new DateTime(2026, 3, 1, 0, 0, 0, DateTimeKind.Utc);
+        var device = Guid.NewGuid();
+
+        var result = _statisticsService.CalculateCgmActivePercent(
+            [.. AtCadence(start, 1, 1440, device), .. AtCadence(start.AddDays(1).AddHours(6), 15, 3, device)],
+            start, start.AddDays(2), [new CgmDeviceWindow(device, start, null, 1)]);
+
+        result.Should().BeApproximately(1443 / 28.8, 0.01);
     }
 
     /// <summary>Readings hours apart show no interval, so each counts for the one of the sensor.</summary>

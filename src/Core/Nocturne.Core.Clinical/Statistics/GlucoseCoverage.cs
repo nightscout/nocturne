@@ -27,9 +27,9 @@ internal static class GlucoseCoverage
             {
                 foreach (var source in stream.GroupBy(reading => (reading.DataSource, reading.Device)))
                 {
-                    var sent = SourceInterval(source);
+                    var sent = SourceInterval(source, registered);
                     foreach (var day in source.GroupBy(reading => reading.Timestamp.Date))
-                        Add(day, Math.Max(registered, SourceInterval(day) ?? sent ?? 0));
+                        Add(day, Math.Max(registered, SourceInterval(day, registered) ?? sent ?? 0));
                 }
             }
             else
@@ -43,7 +43,8 @@ internal static class GlucoseCoverage
         static double[] Intervals(IEnumerable<SensorGlucose> series) =>
             GlucoseCadence.ReadingIntervals([.. series.OrderBy(reading => reading.Mills)]);
 
-        static double? SourceInterval(IEnumerable<SensorGlucose> series) => GlucoseCadence.SourceIntervalMinutes(Intervals(series));
+        static double? SourceInterval(IEnumerable<SensorGlucose> series, double sensorMinutes) =>
+            GlucoseCadence.SourceIntervalMinutes(Intervals(series), sensorMinutes);
 
         void Add(IEnumerable<SensorGlucose> series, double minutes) =>
             credited.AddRange(series.Select(reading => (reading, reading.Timestamp, reading.Timestamp + TimeSpan.FromMinutes(minutes))));
