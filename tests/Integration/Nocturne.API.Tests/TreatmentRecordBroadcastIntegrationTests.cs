@@ -1,3 +1,5 @@
+using Nocturne.Core.Contracts.Audit;
+using Nocturne.API.Services.Audit;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -8,7 +10,9 @@ using Nocturne.API.Services.Health.GoogleHealth;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.GoogleHealth.Services;
 using Nocturne.Core.Constants;
+using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Health;
@@ -122,32 +126,80 @@ public class TreatmentRecordBroadcastIntegrationTests(ApiIntegrationTestFixture 
         return (told.Action, told.Treatment.RecordId);
     }
 
-    /// <summary>The food line is written after the carbs, so a write that ends between the two leaves it to the next one.</summary>
+    /// <summary>
+    /// The food line is written after the carbs, so a write that ends between the two leaves it to the next one, whether that
+    /// sends the treatment as new or compares it with what is stored first.
+    /// </summary>
     [Theory]
-    [InlineData(WriteOrigin.Live)]
-    [InlineData(WriteOrigin.Backfill)]
-    public async Task A_food_line_that_a_sync_failed_to_store_is_stored_and_told_of_by_the_next(WriteOrigin origin)
+    [InlineData(WriteOrigin.Live, false, false)]
+    [InlineData(WriteOrigin.Backfill, false, false)]
+    [InlineData(WriteOrigin.Live, true, false)]
+    [InlineData(WriteOrigin.Live, false, true)]
+    public async Task A_food_line_that_a_sync_failed_to_store_is_stored_and_told_of_by_the_next(WriteOrigin origin, bool compared, bool edited)
     {
-        Task PublishAsync(bool succeeds) => InSyncAsync(async publisher => await publisher.Treatments.PublishTreatmentsAsync(
+        async Task PublishAsync(string food, bool succeeds)
+        {
+            Log.Clear();
+            Treatment[] sent =
             [
-                new Treatment
+                new()
                 {
-                    Id = "6a1f0000000000000000f001", EventType = "Carb Correction", Carbs = 30, FoodType = "soup", EnteredBy = "synthetic",
+                    Id = "6a1f0000000000000000f001", EventType = "Carb Correction", Carbs = 30, FoodType = food, EnteredBy = "synthetic", DataSource = DataSources.NightscoutConnector,
                     Mills = _at.ToUnixTimeMilliseconds(), Created_at = _at.UtcDateTime.ToString("yyyy-MM-ddTHH:mm:ss.fffZ"),
                 },
-            ],
-            DataSources.NightscoutConnector, origin) == succeeds);
+            ];
+            await InSyncAsync(async publisher => (compared && succeeds
+                ? await publisher.Treatments.PublishRecentTreatmentsAsync(sent, DataSources.NightscoutConnector, origin) is not null
+                : await publisher.Treatments.PublishTreatmentsAsync(sent, DataSources.NightscoutConnector, origin)) == succeeds);
+        }
+
+        if (edited)
+            await PublishAsync("rice", succeeds: true);
         await using (await RowRefusal.OfAsync(
             Fixture.MigratorConnectionString, "INSERT", "treatment_foods", "TRUE", PostgresErrorCodes.TooManyConnections))
-            await PublishAsync(succeeds: false);
-        Log.Clear();
+            await PublishAsync("soup", succeeds: false);
 
-        await PublishAsync(succeeds: true);
+        await PublishAsync("soup", succeeds: true);
 
         Log.Served.Select(s => (s.Action, s.Treatment.Carbs, s.Treatment.FoodType)).Should().Equal(("update", 30, "soup"));
-        Log.Clear();
-        await PublishAsync(succeeds: true);
+        await PublishAsync("soup", succeeds: true);
         Log.Served.Should().BeEmpty();
+        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        db.TreatmentFoods.Select(line => line.Note).Should().Equal("soup");
+        db.CarbIntakes.Single().AdditionalPropertiesJson.Should().NotContain("ending");
+    }
+
+    /// <summary>A source that names no amount at first makes no food of the catalog, so the line names none until it does.</summary>
+    [Fact]
+    public async Task A_food_that_an_import_gives_a_line_is_told_of()
+    {
+        const string connector = DataSources.MyFitnessPalConnector;
+        async Task<ConnectorFoodEntry> ImportAsync(decimal? carbs)
+        {
+            ConnectorFoodEntry? stored = null;
+            await InSyncAsync(async p => (stored = (await p.Metadata.PublishConnectorFoodEntriesAsync(
+                [
+                    new ConnectorFoodEntryImport
+                    {
+                        ConnectorSource = connector, ExternalEntryId = "eaten", ExternalFoodId = "food", ConsumedAt = _at, Carbs = carbs, Servings = 1,
+                        MealName = "Lunch", Food = new ConnectorFoodImport { ExternalId = "food", Name = "soup", Fat = 4, Carbs = carbs, Portion = 1, Unit = "g" },
+                    },
+                ],
+                connector, WriteOrigin.Live))?.Single()) is not null);
+            return stored!;
+        }
+
+        var entry = await ImportAsync(carbs: null);
+        var carbs = await PostAsync("nutrition/carbs", new { timestamp = _at, carbs = 30 });
+        await using (var scope = TenantJobScope.Open(
+            Fixture.Services, new TenantContext(Fixture.TenantId, ApiIntegrationTestFixture.TenantSlug, "Integration", true, false), "test:link"))
+            (await scope.ServiceProvider.GetRequiredService<IMealMatchLinker>().LinkAsync(entry.Id, carbs, null, 0)).Should().Be(AcceptMatchOutcome.Linked);
+        Log.Clear();
+
+        await ImportAsync(carbs: 30);
+
+        Told().Should().Be(("update", carbs));
+        Log.Served.Single().Treatment.Fat.Should().Be(4);
     }
 
     /// <summary>What a write of a food does to the name of the carbs that have it.</summary>
@@ -156,6 +208,7 @@ public class TreatmentRecordBroadcastIntegrationTests(ApiIntegrationTestFixture 
         { "renamed over v1", "stew" },
         { "renamed over v3", "stew" },
         { "deleted over v1", null },
+        { "deleted over v1 by a find", null },
         { "deleted over v4", null },
         { "deleted over v4 with its lines", null },
         { "renamed by a connector", "stew" },
@@ -168,7 +221,12 @@ public class TreatmentRecordBroadcastIntegrationTests(ApiIntegrationTestFixture 
         const string connector = DataSources.MyFitnessPalConnector;
         ConnectorFoodEntryImport Eaten(string food) => new()
         {
-            ConnectorSource = connector, ExternalEntryId = "eaten", ExternalFoodId = "food", ConsumedAt = _at, Carbs = 30, Servings = 1,
+            ConnectorSource = connector,
+            ExternalEntryId = "eaten",
+            ExternalFoodId = "food",
+            ConsumedAt = _at,
+            Carbs = 30,
+            Servings = 1,
             Food = new ConnectorFoodImport { ExternalId = "food", Name = food, Carbs = 30, Portion = 1, Unit = "g" },
         };
         Task ImportAsync(string food) => InSyncAsync(async p => await p.Metadata.PublishConnectorFoodEntriesAsync([Eaten(food)], connector, WriteOrigin.Live) is not null);
@@ -190,6 +248,7 @@ public class TreatmentRecordBroadcastIntegrationTests(ApiIntegrationTestFixture 
             {
                 "renamed over v1" => AuthenticatedClient.PutAsJsonAsync("/api/v1/food", document),
                 "renamed over v3" => AuthenticatedClient.PatchAsJsonAsync($"/api/v3/food/{food}", new { name = "stew" }),
+                "deleted over v1 by a find" => AuthenticatedClient.DeleteAsync("/api/v1/food?find[name]=soup"),
                 "deleted over v1" => AuthenticatedClient.DeleteAsync($"/api/v1/food/{food}"),
                 "deleted over v4" => AuthenticatedClient.DeleteAsync($"/api/v4/foods/{food}"),
                 _ => AuthenticatedClient.DeleteAsync($"/api/v4/foods/{food}?attributionMode=remove"),
@@ -284,6 +343,7 @@ public class TreatmentRecordBroadcastIntegrationTests(ApiIntegrationTestFixture 
             Fixture.Services,
             new TenantContext(Fixture.TenantId, ApiIntegrationTestFixture.TenantSlug, "Integration", true, false),
             "test:treatment-records");
+        using var system = SystemAuditScope.Push(scope.ServiceProvider.GetRequiredService<IAuditContext>());
         (await publish(scope.ServiceProvider.GetRequiredService<IConnectorPublisher>())).Should().BeTrue();
     }
 }

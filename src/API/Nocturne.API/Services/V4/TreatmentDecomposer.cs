@@ -5549,11 +5549,17 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             .ToHashSet();
         List<TreatmentFood> lines =
             [.. created.Where(c => !lined.Contains(c.Carbs.Id)).Select(c => UploadedFoodLabel.LineOf(c.Carbs, c.Treatment!.FoodType!))];
-        if (lines.Count == 0)
-            return;
+        if (lined.Count > 0)
+        {
+            await using var db = await _contexts.CreateAsync(ct);
+            await TreatmentFoodRepository.SettleUploadedAsync(db, [.. lined], ct);
+        }
 
-        await StoreRefusal.WriteEachRefusedAloneAsync(
-            lines, batch => _treatmentFoodService.AddManyAsync(batch, ct), Reject);
+        if (lines.Count > 0)
+            await StoreRefusal.WriteEachRefusedAloneAsync(
+                lines, batch => _treatmentFoodService.AddManyAsync(batch, ct), Reject);
+        foreach (var (intake, _) in created)
+            UploadedFoodLabel.Settle(intake);
 
         void Reject(TreatmentFood line, Exception refusal)
         {
@@ -5568,9 +5574,9 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// first by an edit makes a line. Lines a person added, changed or removed stay that way.
     /// </summary>
     /// <remarks>
-    /// The label a line was made from is kept on the carb intake, and so is that a person removed the line
-    /// (<see cref="UploadedFoodLabel"/>). A carb intake stored before the label was kept has neither, so there a removed line
-    /// is made again by the next edit that sends a label.
+    /// The label a line was made from is kept on the carb intake (<see cref="UploadedFoodLabel"/>), which tells a line a
+    /// person removed from one never made. A carb intake stored before it was kept has none, so there a removed line is
+    /// made again by the next edit that sends a label.
     /// </remarks>
     /// <returns>The records whose stored row's lines change, with the label of the line to have in place, or null for none.</returns>
     private async Task<List<FollowedLabel>> FollowFoodLabelsAsync(BatchModels models, StoredRows stored, CancellationToken ct)
@@ -5584,7 +5590,10 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             if (StoredUnder(stored.Of<V4Models.CarbIntake>(), carbs.LegacyId) is { } row)
                 edits.Add((carbs, label, row));
             else
+            {
                 UploadedFoodLabel.Keep(carbs, label);
+                KeepPending(carbs, label is not null);
+            }
         }
 
         if (edits.Count == 0)
@@ -5597,18 +5606,25 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             var made = UploadedFoodLabel.Of(row);
             TreatmentFood[] held = [.. lines[row.Id]];
             // The history clamp may hide the lines, so none read is not none held.
-            var removed = held.Length == 0 && UploadedFoodLabel.IsRemoved(row);
             var follows = held.Length == 0
-                ? !removed && label is not null && !stored.Clamped
+                ? (made is null || UploadedFoodLabel.IsPending(row)) && label is not null && !stored.Clamped
                 : held is [var only] && UploadedFoodLabel.IsTheUploads(only, row);
-            if (removed)
-                UploadedFoodLabel.KeepRemoved(carbs);
             UploadedFoodLabel.Keep(carbs, follows ? label : made);
             if (follows && (held is not [var line] || line.Note != label || line.Carbs != carbs.Carbs.ToDecimal()))
+            {
                 followed.Add(new(carbs, row.Id, label));
+                KeepPending(carbs, label is not null && held.SingleOrDefault()?.Note != label);
+            }
         }
 
         return followed;
+
+        // The clamp can hide the row from the write that settles it.
+        void KeepPending(V4Models.CarbIntake carbs, bool writesLine)
+        {
+            if (writesLine && !stored.Clamped)
+                UploadedFoodLabel.KeepPending(carbs);
+        }
     }
 
     private sealed record FollowedLabel(V4Models.CarbIntake Written, Guid RowId, string? Label);
@@ -5634,6 +5650,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                 if (treatmentOf(label.Written) is { } index)
                     result.Reject(index, refusal);
             });
+        foreach (var label in replaced)
+            UploadedFoodLabel.Settle(rows[label.RowId]);
         await AnnounceFoodAloneAsync(
             [.. written.Unchanged.IntersectBy(replaced.Where(f => !OfRejected(f.Written, treatmentOf, result)).Select(f => f.RowId), c => c.Id)],
             result, origin);
@@ -5652,7 +5670,9 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         result.UnchangedRecords.RemoveAll(carbs.Contains);
         result.UpdatedRecords.AddRange(carbs);
         if (_changes is not null)
-            await _changes.PublishAsync(RecordsChanged.Of(origin, updated: carbs), CancellationToken.None);
+            await _changes.PublishAsync(
+                new RecordsChanged([new RecordTypeChange(typeof(V4Models.CarbIntake), origin, Created: [], carbs, Deleted: []) { Vacated = carbs }]),
+                CancellationToken.None);
     }
 
     /// <summary>
@@ -6651,6 +6671,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         }
 
         await LeaveRetypedPumpEventsAsync(republish, held, ct);
+        await TakePendingFoodAsync(republish, unchanged, ct);
 
         // Before the stamp, which can throw: the memo already holds these as reported.
         skipped.Log(Logger);
@@ -6684,6 +6705,22 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         var retyped = pumpEvents.Where(e => StoredUnder(stored, e.Treatment.Id)?.EventType != e.Type)
             .Select(e => e.Treatment).ToHashSet<Treatment>(ReferenceEqualityComparer.Instance);
         republish.RemoveAll(retyped.Contains);
+    }
+
+    /// <summary>
+    /// Moves to <paramref name="republish"/> each of <paramref name="unchanged"/> whose carbs are stored without the food line
+    /// that was to follow them (<see cref="UploadedFoodLabel.IsPending"/>).
+    /// </summary>
+    private async Task TakePendingFoodAsync(List<Treatment> republish, List<Treatment> unchanged, CancellationToken ct)
+    {
+        var ids = unchanged.Where(t => UploadedFoodLabel.Read(t.FoodType) is not null).Select(t => t.Id!).ToHashSet(StringComparer.Ordinal);
+        if (ids.Count == 0)
+            return;
+
+        var pending = (await _repositories.CarbIntakes.GetByLegacyIdsAsync(ids, ct))
+            .Where(UploadedFoodLabel.IsPending).Select(carbs => carbs.LegacyId).ToHashSet(StringComparer.Ordinal);
+        republish.AddRange(unchanged.Where(t => pending.Contains(t.Id)));
+        unchanged.RemoveAll(t => pending.Contains(t.Id));
     }
 
     /// <summary>

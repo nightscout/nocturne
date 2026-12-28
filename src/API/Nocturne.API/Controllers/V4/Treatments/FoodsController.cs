@@ -345,18 +345,15 @@ public class FoodsController : ControllerBase, IWriteScopedController
             return NotFound();
         }
 
-        await (_foodNames?.AnnouncingFoodsAsync(DeleteAsync, HttpContext.RequestAborted) ?? DeleteAsync());
+        // Handle attributions before deleting the food
+        Task<int> LeaveCarbsAsync() => attributionMode == "remove"
+            ? _treatmentFoodService.DeleteByFoodIdAsync(key, HttpContext.RequestAborted)
+            : _treatmentFoodService.ClearFoodReferencesByFoodIdAsync(key, HttpContext.RequestAborted);
+        await (_foodNames?.AnnouncingFoodsAsync(LeaveCarbsAsync, HttpContext.RequestAborted) ?? LeaveCarbsAsync());
+
+        // Delete the food itself
+        await _foodService.DeleteFoodAsync(key.ToString(), HttpContext.RequestAborted);
+
         return NoContent();
-
-        async Task<bool> DeleteAsync()
-        {
-            // Handle attributions before deleting the food
-            if (attributionMode == "remove")
-                await _treatmentFoodService.DeleteByFoodIdAsync(key, HttpContext.RequestAborted);
-            else
-                await _treatmentFoodService.ClearFoodReferencesByFoodIdAsync(key, HttpContext.RequestAborted);
-
-            return await _foodService.DeleteFoodAsync(key.ToString(), HttpContext.RequestAborted);
-        }
     }
 }

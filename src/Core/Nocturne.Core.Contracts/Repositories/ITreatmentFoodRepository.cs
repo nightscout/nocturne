@@ -72,10 +72,10 @@ public interface ITreatmentFoodRepository
         CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// The live carb intakes from <paramref name="since"/> on with a line that names a food of the catalog, whether or not
-    /// the caller's history clamp shows them. They say only whom to tell of a write, and are never answered.
+    /// The live carb intakes from <paramref name="since"/> on that have a food line, whether or not the caller's history clamp
+    /// shows them. They say only whom to tell of a write, and are never answered.
     /// </summary>
-    Task<IReadOnlyCollection<Guid>> GetCarbIntakesNamingAFoodAsync(
+    Task<IReadOnlyCollection<Guid>> GetCarbIntakesWithFoodAsync(
         DateTime since,
         CancellationToken cancellationToken = default);
 

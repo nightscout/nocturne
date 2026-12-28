@@ -16,30 +16,11 @@ public sealed class ServedFoodNames(ITreatmentFoodRepository lines, ITreatmentSe
     /// </summary>
     internal static readonly TimeSpan Window = TimeSpan.FromHours(48);
 
-    private bool _announcing;
-
-    /// <summary>
-    /// Runs <paramref name="write"/>, which creates, renames or deletes foods or takes them off carb entries. One made
-    /// within another is told of with it.
-    /// </summary>
-    public async Task<T> AnnouncingFoodsAsync<T>(Func<Task<T>> write, CancellationToken ct)
-    {
-        if (_announcing)
-            return await write();
-
-        _announcing = true;
-        try
-        {
-            return await treatments.AnnouncingRowsAsync(
-                typeof(CarbIntake),
-                () => lines.GetCarbIntakesNamingAFoodAsync(time.GetUtcNow().UtcDateTime - Window, ct),
-                write, cancellationToken: ct);
-        }
-        finally
-        {
-            _announcing = false;
-        }
-    }
+    /// <summary>Runs <paramref name="write"/>, which writes foods of the catalog, or the lines that name one.</summary>
+    public Task<T> AnnouncingFoodsAsync<T>(Func<Task<T>> write, CancellationToken ct) =>
+        treatments.AnnouncingRowsAsync(
+            typeof(CarbIntake), () => lines.GetCarbIntakesWithFoodAsync(time.GetUtcNow().UtcDateTime - Window, ct),
+            write, cancellationToken: ct);
 
     /// <summary>Runs <paramref name="write"/>, which writes the food lines of the carbs <paramref name="carbIntakeId"/>.</summary>
     public Task AnnouncingLinesAsync(Guid carbIntakeId, Func<Task> write, CancellationToken ct) =>
