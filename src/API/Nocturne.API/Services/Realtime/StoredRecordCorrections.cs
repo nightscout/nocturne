@@ -15,9 +15,6 @@ namespace Nocturne.API.Services.Realtime;
 /// Sends the native V4 events of a write so that a client ends with what reads show, whatever other write changed
 /// the same records meanwhile (<see cref="OverlappingWrites"/>).
 /// </summary>
-/// <remarks>
-/// Reads show a sensor reading that is a copy, so it is gone only when it is deleted.
-/// </remarks>
 internal sealed class StoredRecordCorrections(OverlappingWrites writes, INocturneDbContextFactory contexts)
 {
     private delegate Task<IReadOnlyList<StoredRecord>> Read(NocturneDbContext db, IReadOnlyCollection<Guid> rows);
@@ -27,14 +24,14 @@ internal sealed class StoredRecordCorrections(OverlappingWrites writes, INocturn
 
     private static readonly IReadOnlyDictionary<Type, Read> Reads = new Dictionary<Type, Read>
     {
-        [typeof(Bolus)] = ReadWithoutCopiesOf<BolusEntity>(BolusMapper.ToDomainModel),
-        [typeof(CarbIntake)] = ReadWithoutCopiesOf<CarbIntakeEntity>(CarbIntakeMapper.ToDomainModel),
-        [typeof(BGCheck)] = ReadWithoutCopiesOf<BGCheckEntity>(BGCheckMapper.ToDomainModel),
-        [typeof(BolusCalculation)] = ReadWithoutCopiesOf<BolusCalculationEntity>(BolusCalculationMapper.ToDomainModel),
-        [typeof(DeviceEvent)] = ReadWithoutCopiesOf<DeviceEventEntity>(DeviceEventMapper.ToDomainModel),
-        [typeof(Note)] = ReadWithoutCopiesOf<NoteEntity>(NoteMapper.ToDomainModel),
-        [typeof(TempBasal)] = ReadWithoutCopiesOf<TempBasalEntity>(TempBasalMapper.ToDomainModel),
-        [typeof(StateSpan)] = ReadWithoutCopiesOf<StateSpanEntity>(StateSpanMapper.ToDomainModel),
+        [typeof(Bolus)] = ReadOf<BolusEntity>(BolusMapper.ToDomainModel),
+        [typeof(CarbIntake)] = ReadOf<CarbIntakeEntity>(CarbIntakeMapper.ToDomainModel),
+        [typeof(BGCheck)] = ReadOf<BGCheckEntity>(BGCheckMapper.ToDomainModel),
+        [typeof(BolusCalculation)] = ReadOf<BolusCalculationEntity>(BolusCalculationMapper.ToDomainModel),
+        [typeof(DeviceEvent)] = ReadOf<DeviceEventEntity>(DeviceEventMapper.ToDomainModel),
+        [typeof(Note)] = ReadOf<NoteEntity>(NoteMapper.ToDomainModel),
+        [typeof(TempBasal)] = ReadOf<TempBasalEntity>(TempBasalMapper.ToDomainModel),
+        [typeof(StateSpan)] = ReadOf<StateSpanEntity>(StateSpanMapper.ToDomainModel),
         [typeof(SensorGlucose)] = ReadOf<SensorGlucoseEntity>(SensorGlucoseMapper.ToDomainModel),
         [typeof(MeterGlucose)] = ReadOf<MeterGlucoseEntity>(MeterGlucoseMapper.ToDomainModel),
         [typeof(Calibration)] = ReadOf<CalibrationEntity>(CalibrationMapper.ToDomainModel),
@@ -76,12 +73,7 @@ internal sealed class StoredRecordCorrections(OverlappingWrites writes, INocturn
         return await read(db, rows);
     }
 
-    private static Read ReadWithoutCopiesOf<TEntity>(Func<TEntity, object> toRecord)
-        where TEntity : class, IDuplicateFlagged, ISoftDeletable => ReadOf(toRecord, e => !e.IsDuplicate);
-
-    /// <param name="toRecord">Maps a row.</param>
-    /// <param name="served">Whether reads show a row that is not deleted; all of them when not given.</param>
-    private static Read ReadOf<TEntity>(Func<TEntity, object> toRecord, Func<TEntity, bool>? served = null)
+    private static Read ReadOf<TEntity>(Func<TEntity, object> toRecord)
         where TEntity : class, IIdentified, ISoftDeletable =>
         async (db, rows) =>
         [
@@ -89,6 +81,6 @@ internal sealed class StoredRecordCorrections(OverlappingWrites writes, INocturn
                     rows.Count,
                     ct => db.Set<TEntity>().IncludingDeleted().AsNoTracking().Where(e => rows.Contains(e.Id)).ToListAsync(ct),
                     CancellationToken.None))
-                .Select(e => new StoredRecord(toRecord(e), e.DeletedAt is null && served?.Invoke(e) != false)),
+                .Select(e => new StoredRecord(toRecord(e), e is { DeletedAt: null } and not IDuplicateFlagged { IsDuplicate: true })),
         ];
 }

@@ -59,6 +59,23 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
         (await UpstreamAsync(kind)).Should().BeEmpty();
     }
 
+    /// <summary>Another writer can hold a document under an ObjectId, so the send has to prove that this one is Nocturne's.</summary>
+    [Theory]
+    [InlineData("food")]
+    [InlineData("profile")]
+    public async Task ACreateUnderAnObjectIdThatADeleteOvertakes_LeavesNothingInNightscout(string name)
+    {
+        var kind = Kinds[name];
+        var document = kind.Document(_at, 40);
+        document["_id"] = "65a1b2c3d4e5f60718293a4b";
+        WhileFirstWriting(() => DeleteAsync($"/api/v1/{kind.Collection}/65a1b2c3d4e5f60718293a4b"));
+
+        await SendAsync(AuthenticatedClient, HttpMethod.Post, $"/api/v1/{kind.Collection}", document);
+
+        (await StoredAsync(kind)).Should().BeEmpty();
+        (await UpstreamAsync(kind)).Should().BeEmpty();
+    }
+
     /// <summary>The delete by name has removed the document when the write of it reaches Nightscout.</summary>
     [Theory]
     [InlineData(true)]

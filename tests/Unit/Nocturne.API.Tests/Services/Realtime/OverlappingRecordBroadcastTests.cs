@@ -185,24 +185,30 @@ public sealed class OverlappingRecordBroadcastTests : IDisposable
             _last!.Timestamp.Should().Be(At, "the last event carries the record as it is stored");
     }
 
-    /// <summary>The list of readings shows the copies too.</summary>
-    [Fact]
-    public async Task A_reading_that_is_a_copy_is_not_deleted_by_a_correction()
+    /// <summary>The other write linked the reading as a copy, which reads hide. A reading of a second sensor they show.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task An_edited_reading_that_another_write_hides_ends_as_deleted(bool copy)
     {
-        var row = new SensorGlucoseEntity { Id = Guid.CreateVersion7(), Timestamp = At, IsDuplicate = true };
+        var (shown, edited) = (Guid.CreateVersion7(), Guid.CreateVersion7());
         await using (var db = _db.CreateContext(TenantId))
         {
-            db.Add(row);
+            db.AddRange(
+                new SensorGlucoseEntity { Id = shown, Timestamp = At },
+                new SensorGlucoseEntity { Id = edited, Timestamp = At, IsSecondaryStream = !copy });
             await db.SaveChangesAsync();
+            if (copy)
+                await DuplicateGroups.LinkAsync(db, RecordType.SensorGlucose, shown, edited);
         }
 
         var writer = new SignalRRecordChangeSubscriber(_broadcast.Object, Corrections(_contexts));
-        new OverlappingWrites(_recent, SettableTenantAccessor.Resolved(TenantId), NullLogger<OverlappingWrites>.Instance).Note([row.Id]);
+        new OverlappingWrites(_recent, SettableTenantAccessor.Resolved(TenantId), NullLogger<OverlappingWrites>.Instance).Note([edited]);
 
         await writer.OnChangedAsync(
-            RecordsChanged.Of(WriteOrigin.Live, updated: [new SensorGlucose { Id = row.Id, Timestamp = At }]), CancellationToken.None);
+            RecordsChanged.Of(WriteOrigin.Live, updated: [new SensorGlucose { Id = edited, Timestamp = At }]), CancellationToken.None);
 
-        _sent.Select(s => s.Action).Should().Equal("update", "update");
+        _sent.Select(s => s.Action).Should().Equal("update", copy ? "delete" : "update");
     }
 
     [Fact]
