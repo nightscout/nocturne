@@ -2720,6 +2720,21 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
             .Should().Be((eventType, 2.35, 24, eventType == "BG Check" ? 120 : null, "before"));
     }
 
+    /// <summary>Reads show another source's copy of the temp basal, under whose id clients hold it.</summary>
+    [Fact]
+    public async Task A_change_of_a_dose_whose_temp_basal_reads_hide_tells_of_the_one_shown()
+    {
+        await UploadAsync(Dose("Temp Basal", Relay));
+        var sent = DoseAs("Temp Basal", OtherPump);
+        await UploadAsync(sent);
+        await ReloadAsync();
+
+        await ChangeAsync(socket: false, sent.Id!, new { absolute = 0.7, insulin = 3 });
+
+        await HoldsWhatReadsServeAsync();
+        HoldsOnce(3, 24);
+    }
+
     /// <summary>A temp basal that does not read back is told of as its row held it, which is without the dose.</summary>
     [Fact]
     public async Task A_dose_sent_with_a_temp_basal_that_does_not_read_back_is_told_of_once()

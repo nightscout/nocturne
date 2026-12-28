@@ -173,7 +173,7 @@ internal sealed class V4TreatmentWrites(
             .Where(id => !changes.Written.ContainsKey(id)).ToHashSet();
         var whole = Parts(rows, await ServedAsync(rows, ct));
         var (parts, unsure) = await ApartAsync(to, WithoutConnectorsHalves(whole, changes, connectors), changes, ct);
-        var outgoing = await WithBesideAsync(await ToWriteAsync(OnePerKey(parts), rows, changes, ct), ct);
+        var outgoing = await WithBesideAsync(await OnePerDocumentAsync(await ToWriteAsync(OnePerKey(parts), rows, changes, ct), ct), ct);
         var partsTakenAway = changes.Deleted.Values.Where(IsExtended).ToList();
         List<Row> takenBack = changes.AreTakenBack ? [.. changes.Deleted.Values] : [];
         var kept = changes.AreTakenBack ? await KeepReportedAsync(rows, changes, ct) : [];
@@ -405,6 +405,33 @@ internal sealed class V4TreatmentWrites(
             [.. same.SelectMany(part => part.Rows)],
             [.. same.SelectMany(part => part.Absorbs)])),
     ];
+
+    /// <summary>
+    /// <paramref name="outgoing"/> with each dose that goes onto another app's document of it
+    /// (<see cref="IWriteBackSentRecords.GetHeldCopyKeyAsync"/>) in place of what else would be written there: that
+    /// document is of the same dose, and the second write would take out what only the first holds.
+    /// </summary>
+    private async Task<List<Outgoing>> OnePerDocumentAsync(List<Outgoing> outgoing, CancellationToken ct)
+    {
+        if (outgoing.Count < 2)
+            return outgoing;
+
+        var one = new List<Outgoing>(outgoing);
+        foreach (var dose in outgoing)
+        {
+            if (dose.Rows.FirstOrDefault(row => row.Model == typeof(Bolus) && row.LegacyId == dose.Key) is not { } bolus
+                || await sentRecords.GetHeldCopyKeyAsync(bolus.Id, ct) is not { } held
+                || one.Find(other => other != dose && other.Key == held) is not { } same || !one.Contains(dose))
+                continue;
+
+            one.Remove(same);
+            one[one.IndexOf(dose)] = new Outgoing(
+                dose.Key, Together([new Part(dose.Treatment, dose.Rows), new Part(same.Treatment, same.Rows)]),
+                [.. dose.Rows.UnionBy(same.Rows, row => row.Id)], [.. dose.Absorbs, .. same.Absorbs]);
+        }
+
+        return one;
+    }
 
     /// <summary>
     /// <paramref name="outgoing"/> with each document of a dose that was sent as a temp basal, an exercise or another event
