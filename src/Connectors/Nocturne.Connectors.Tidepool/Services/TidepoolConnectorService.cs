@@ -431,7 +431,7 @@ public partial class TidepoolConnectorService
         if (wizards.Count == 0 || Publisher is not { IsAvailable: true } publisher)
             return treatments;
 
-        var window = TidepoolV4TreatmentMapper.SameMealWindow;
+        var window = TidepoolV4TreatmentMapper.SameMealWindow + DuplicateMatchingWindow.Width;
         var answered = foods.Select(food => TidepoolV4TreatmentMapper.LegacyIdOf(food?.Id))
             .Concat(treatments.Boluses.Select(bolus => bolus.LegacyId!)).ToHashSet(StringComparer.Ordinal);
         var ids = (await publisher.Treatments.GetStoredTreatmentIdsAsync(

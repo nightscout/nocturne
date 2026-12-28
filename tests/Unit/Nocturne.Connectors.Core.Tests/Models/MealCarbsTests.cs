@@ -110,6 +110,20 @@ public class MealCarbsTests
         Expect(write, delete);
     }
 
+    /// <summary><c>m</c> names nearly the same carbs as <c>n</c>. Only as a copy of it is it deleted with it.</summary>
+    [Theory]
+    [InlineData(true, "e1", "")]
+    [InlineData(false, "m", "e1")]
+    public void A_copy_of_a_bolus_a_person_deleted_is_left_out(bool copied, string write, string delete)
+    {
+        var other = Named with { LegacyId = "m", CopyOf = copied ? "n" : null };
+        Entry("e1", 30, Named, other);
+        _records.Add(new CarbIntake { LegacyId = "m", Carbs = 30.4 });
+        _live["e1"] = new HeldCarbs(30, false);
+        _deletedByPerson["n"] = new HeldCarbs(30, false);
+        Expect(write, delete);
+    }
+
     [Fact]
     public void A_copy_a_person_changed_stands_for_the_others()
     {

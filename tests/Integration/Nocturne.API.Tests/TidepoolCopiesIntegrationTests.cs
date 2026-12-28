@@ -60,9 +60,9 @@ public class TidepoolCopiesIntegrationTests(ApiIntegrationTestFixture fixture, I
         ["time"] = _at.ToString("yyyy-MM-ddTHH:mm:ss.fffZ"),
     };
 
-    /// <summary>The foods are a minute after the wizard, too far for the store to join them with it.</summary>
+    /// <summary>The foods are a minute after the wizard, too far for the store to join them with it. <c>w4</c> has 0.4 g more.</summary>
     private Task SyncMealAsync(string ids) => SyncAsync(
-        [Bolus("b1"), .. ids.Split(' ').Select(id => id[0] == 'w' ? Wizard(id) : Food(id, secondsLater: 60))]);
+        [Bolus("b1"), .. ids.Split(' ').Select(id => id[0] == 'w' ? Wizard(id, id == "w4" ? 45.4 : 45) : Food(id, secondsLater: 60))]);
 
     /// <summary>The sync deletes what Tidepool no longer has only when it knows since when it reads the account.</summary>
     private async Task ConfigureAsync()
@@ -99,6 +99,8 @@ public class TidepoolCopiesIntegrationTests(ApiIntegrationTestFixture fixture, I
     [InlineData("f2 w1", "w1", "f2 f3 w1", "f3 w1")]
     [InlineData("f2 w1", "w1", "f3 w1", "f3 w1")]
     [InlineData("f1 f2 w2", "w2", "f2 w2 w3", "f2 w2 w3")]
+    [InlineData("f2 w2", "w2", "f1 f2 w1 w2", "f1 w1 w2")]
+    [InlineData("f1 w1", "w1", "f1 w1 w4", "f1 w1 w4")]
     public async Task WhatIsLeftOfAMealThatCountedTwice_Stays(string stored, string deleted, params string[] reads)
     {
         using var person = await SignedInAsync();

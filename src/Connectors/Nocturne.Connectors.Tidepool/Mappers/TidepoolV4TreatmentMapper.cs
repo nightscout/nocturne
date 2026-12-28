@@ -219,7 +219,12 @@ public class TidepoolV4TreatmentMapper(ILogger logger, string connectorSource)
 
     private static MealEntry EntryOf(CarbIntake food, IReadOnlyList<CarbIntake> wizard) =>
         new(food.LegacyId!, food.Carbs, Deleted: false,
-            [.. wizard.Select(copy => new MealBolus(copy.LegacyId!, NamesCarbs: true, Deleted: false))]);
+            [
+                .. wizard.Select((copy, index) => new MealBolus(copy.LegacyId!, NamesCarbs: true, Deleted: false)
+                {
+                    CopyOf = index == 0 ? null : wizard[0].LegacyId,
+                }),
+            ]);
 
     private List<(TSource Source, TRecord Mapped)> Mapped<TSource, TRecord>(
         TSource[]? records, string kind, Func<TSource, DateTime?> timeOf, Func<TSource, string?> idOf, Func<TSource, TRecord?> map)

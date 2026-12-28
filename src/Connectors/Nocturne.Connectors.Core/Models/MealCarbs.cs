@@ -16,7 +16,17 @@ namespace Nocturne.Connectors.Core.Models;
 ///     Whether carbs that the bolus names take the place of entries of the same sum that are stored already and that no
 ///     person changed, for a source whose entries cannot be read in every sync that reads the bolus.
 /// </param>
-public sealed record MealBolus(string LegacyId, bool NamesCarbs, bool Deleted, bool GivesWay = false, bool TakesOver = false);
+public sealed record MealBolus(string LegacyId, bool NamesCarbs, bool Deleted, bool GivesWay = false, bool TakesOver = false)
+{
+    /// <summary>
+    ///     The legacy id of the bolus that this one is a copy of, for a source that holds the carbs of one bolus several times.
+    ///     What a person deleted under one of them stays deleted under each.
+    /// </summary>
+    public string? CopyOf { get; init; }
+
+    /// <summary>What a bolus and its copies share.</summary>
+    internal string Event => CopyOf ?? LegacyId;
+}
 
 /// <summary>A carb entry of the source, also one it has deleted or that this publish does not write.</summary>
 /// <param name="LegacyId">The legacy id of the entry.</param>
@@ -167,8 +177,12 @@ public sealed record MealCarbs(IReadOnlyList<CarbIntake> Write, IReadOnlySet<str
             var present = beside.Where(entry => !entry.Deleted).ToList();
             var rows = present.Select(entry => places[entry.LegacyId].Row).OfType<(string LegacyId, bool Edited)>().ToList();
             var unstored = present.Where(entry => places[entry.LegacyId].Row is null).ToList();
-            if (deletedByPerson.ContainsKey(bolus.LegacyId) && !live.ContainsKey(bolus.LegacyId))
+            var isDeleted = beside.SelectMany(entry => entry.Boluses)
+                .Any(copy => copy.Event == bolus.Event && deletedByPerson.ContainsKey(copy.LegacyId));
+            if (isDeleted && !live.ContainsKey(bolus.LegacyId))
             {
+                if (!deletedByPerson.ContainsKey(bolus.LegacyId))
+                    leftOut.Add(bolus.LegacyId);
                 // A copy of what is stored goes beside it. It is what is left when the source drops the stored one.
                 var stored = present.Where(entry => places[entry.LegacyId].Row is { Edited: false })
                     .Select(entry => entry.Event).ToHashSet(StringComparer.Ordinal);

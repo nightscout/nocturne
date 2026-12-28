@@ -452,6 +452,18 @@ public class TidepoolStoredTreatmentTests
         Carbs.Should().Equal(("tidepool_f1", 45), ("tidepool_w1", 45), ("tidepool_w2", 7));
     }
 
+    /// <summary>The copy that was dropped is more than five minutes after the wizard, and the other is less.</summary>
+    [Fact]
+    public async Task AnEditedCopyJustPastTheWindow_StandsForTheMeal()
+    {
+        await SyncAsync([], [Food(45, "2026-03-01T12:05:15Z")]);
+        _store.Stored.Values.OfType<CarbIntake>().Single().EditedFields = [nameof(CarbIntake.Carbs)];
+
+        await SyncAsync([], [Food(45, "2026-03-01T12:04:50Z", "f2"), Wizard("\"carbInput\": 45")]);
+
+        Carbs.Select(row => row.Id).Should().Equal("tidepool_f1");
+    }
+
     /// <summary>The food that was dropped is as near to the wizard as to its copy, which a person changed.</summary>
     [Fact]
     public async Task AStoredFoodAtTheTimeOfAWizard_IsStillACopyOfItsFood()
