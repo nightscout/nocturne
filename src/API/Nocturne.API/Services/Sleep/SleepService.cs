@@ -66,6 +66,10 @@ public class SleepService : ISleepService
     }
 
     /// <inheritdoc />
+    public Task<int> CountSessionsStartingInAsync(DateTime? from, DateTime? to, CancellationToken cancellationToken) =>
+        _repository.CountSessionsStartingInAsync(from, to, cancellationToken);
+
+    /// <inheritdoc />
     public async Task<SleepSession?> GetSessionByIdAsync(
         Guid id,
         CancellationToken cancellationToken)

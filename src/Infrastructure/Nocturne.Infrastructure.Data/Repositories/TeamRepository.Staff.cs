@@ -72,7 +72,8 @@ public partial class TeamRepository
 
         var refusal = await RefusalAsync(db, invite.Invite, now, ct)
             ?? StaffEndRefusal(invite.Invite, now)
-            ?? (invite.IsMember ? TeamInviteRefusal.AlreadyMember : null);
+            ?? (invite.IsMember ? TeamInviteRefusal.AlreadyMember : (TeamInviteRefusal?)null)
+            ?? await RemovalRefusalAsync(db, invite.Invite.TeamId, subjectId, invite.Invite.SysCreatedAt, ct);
         return new TeamStaffInviteInfo(
             invite.Invite.TeamId, invite.TeamName, invite.CreatedByName, NarrowingOf(invite.Invite), refusal);
     }
@@ -114,6 +115,8 @@ public partial class TeamRepository
             return (new TeamInviteAcceptance(id, ended), null);
         if (await db.TeamMembers.AnyAsync(m => m.TeamId == id && m.SubjectId == subjectId, ct))
             return (new TeamInviteAcceptance(id, TeamInviteRefusal.AlreadyMember), null);
+        if (await RemovalRefusalAsync(db, id, subjectId, invite.SysCreatedAt, ct) is { } removed)
+            return (new TeamInviteAcceptance(id, removed), null);
 
         invite.UseCount++;
         var sites = await StageStaffAsync(db, id, subjectId, NarrowingOf(invite), invite.Id, ct);

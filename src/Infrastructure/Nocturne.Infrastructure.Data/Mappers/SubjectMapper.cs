@@ -27,5 +27,8 @@ internal static class SubjectMapper
             subject.CreatedAt,
             subject.UpdatedAt,
             subject.LastLoginAt,
-            roles);
+            roles)
+        {
+            AccessRequestTenantId = subject.AccessRequestTenantId,
+        };
 }

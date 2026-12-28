@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Nocturne.API.Attributes;
+using Nocturne.API.Authorization;
 using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Services.Profiles;
 using Nocturne.Core.Constants;
@@ -17,8 +18,8 @@ namespace Nocturne.API.Controllers.V4.Profiles;
 /// Caregiver read it.
 /// </summary>
 /// <remarks>
-/// Writes need <c>therapy.readwrite</c>, as profile writes do. Reads need <c>therapy.read</c>, the exposure the
-/// legacy profile reads already give these fields. Never response-cached: a new token must read back at once.
+/// Writes need <c>therapy.readwrite</c>, as profile writes do. Reads need <c>therapy.read</c>, and name the
+/// phone to the callers the profile reads name it to (<see cref="PushTargetReadGuard"/>). Never response-cached: a new token must read back at once.
 /// </remarks>
 /// <seealso cref="RemoteControlRegistrations"/>
 [ApiController]
@@ -43,7 +44,7 @@ public class RemoteControlRegistrationsController(RemoteControlRegistrations reg
     [ProducesResponseType(typeof(IReadOnlyList<RemoteControlRegistration>), StatusCodes.Status200OK)]
     public async Task<ActionResult<IReadOnlyList<RemoteControlRegistration>>> GetRemoteControlRegistrations(
         CancellationToken ct = default) =>
-        Ok(await registrations.GetAllAsync(ct));
+        Ok((await registrations.GetAllAsync(ct)).Select(registration => PushTargetReadGuard.Redact(registration, HttpContext)).ToList());
 
     /// <summary>The registration of <paramref name="dataSource"/>.</summary>
     [HttpGet("{dataSource}")]
@@ -52,7 +53,7 @@ public class RemoteControlRegistrationsController(RemoteControlRegistrations reg
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<RemoteControlRegistration>> GetRemoteControlRegistration(
         string dataSource, CancellationToken ct = default) =>
-        await registrations.GetAsync(dataSource, ct) is { } registration ? Ok(registration) : NotFound();
+        await registrations.GetAsync(dataSource, ct) is { } registration ? Ok(PushTargetReadGuard.Redact(registration, HttpContext)) : NotFound();
 
     /// <summary>
     /// Replace the registration of <paramref name="dataSource"/> with the body, or add it. Fields the body

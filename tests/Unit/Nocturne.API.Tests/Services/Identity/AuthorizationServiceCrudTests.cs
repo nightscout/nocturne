@@ -700,6 +700,49 @@ public class AuthorizationServiceCrudTests : IDisposable
 
     [Fact]
     [Trait("Category", "Unit")]
+    public async Task UpdateSubjectAsync_ByACallerLimitedTo24Hours_DoesNotWidenATokenWithoutTheLimit()
+    {
+        var grant = await SeedGrantAsync("Pump", [Scope.GlucoseReadWrite]);
+        _mockRoleService.Setup(r => r.GetAllRolesAsync()).ReturnsAsync([]);
+        var clamped = Unbounded with { HistoryClamped = true };
+
+        LegacySubject With(string role) => new() { Id = grant.Id.ToString(), Name = "Renamed", Roles = [role] };
+
+        await _authorizationService.Invoking(s => s.UpdateSubjectAsync(With("api:treatments:read"), clamped))
+            .Should().ThrowAsync<GrantCeilingViolationException>();
+        (await StoredScopesAsync(grant.Id)).Should().Equal(Scope.GlucoseReadWrite);
+
+        (await _authorizationService.UpdateSubjectAsync(With("api:entries:read"), clamped))!.Name.Should().Be("Renamed");
+        (await StoredScopesAsync(grant.Id)).Should().Equal([Scope.GlucoseRead], "a narrower token is no more than it was");
+    }
+
+    [Theory]
+    [InlineData(1, true)]
+    [InlineData(60, false)]
+    [InlineData(null, false)]
+    [Trait("Category", "Unit")]
+    public async Task UpdateSubjectAsync_ByACallerWhoseAccessEnds_WidensOnlyATokenThatEndsNoLater(
+        int? callerDaysLeft, bool refused)
+    {
+        var now = DateTime.UtcNow;
+        var grant = await SeedGrantAsync("Pump", [Scope.GlucoseRead]);
+        await _dbContext.OAuthGrants.Where(g => g.Id == grant.Id)
+            .ExecuteUpdateAsync(s => s.SetProperty(g => g.ExpiresAt, now.AddDays(30)));
+        _mockRoleService.Setup(r => r.GetAllRolesAsync()).ReturnsAsync([]);
+        var tokens = Unbounded with { AccessEndsAt = callerDaysLeft is { } days ? now.AddDays(days) : null };
+
+        var update = () => _authorizationService.UpdateSubjectAsync(
+            new LegacySubject { Id = grant.Id.ToString(), Roles = ["api:entries:read", "api:treatments:read"] }, tokens);
+
+        if (refused)
+            await update.Should().ThrowAsync<GrantCeilingViolationException>();
+        else
+            await update.Should().NotThrowAsync();
+        (await StoredScopesAsync(grant.Id)).Should().HaveCount(refused ? 1 : 2);
+    }
+
+    [Fact]
+    [Trait("Category", "Unit")]
     public async Task UpdateSubjectAsync_WithNonExistentSubject_ReturnsNull()
     {
         var result = await _authorizationService.UpdateSubjectAsync(new LegacySubject

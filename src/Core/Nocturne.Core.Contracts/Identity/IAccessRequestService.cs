@@ -1,4 +1,5 @@
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Models.Authorization;
 
 namespace Nocturne.Core.Contracts.Identity;
 
@@ -15,6 +16,12 @@ public enum ApproveAccessRequestOutcome
 
     /// <summary>The access would end on a date and gives the owner role.</summary>
     OwnerAccessEnds,
+
+    /// <summary>The request was made on another tenant (<see cref="IAccessRequestService.IsMadeOnAsync"/>).</summary>
+    MadeElsewhere,
+
+    /// <summary>Nothing tells which of the server's tenants the request was made on.</summary>
+    SiteUnknown,
     AlreadyMember,
 }
 
@@ -28,6 +35,13 @@ public record ApproveAccessRequestResult(ApproveAccessRequestOutcome Outcome, Ro
 /// </summary>
 public interface IAccessRequestService
 {
+    /// <summary>
+    /// Whether <paramref name="requester"/> asked to join <paramref name="tenantId"/>: only there can the request
+    /// be approved into a membership. A request that names no tenant was made on the one tenant of a server that has
+    /// one.
+    /// </summary>
+    Task<bool> IsMadeOnAsync(SubjectRecord requester, Guid tenantId, CancellationToken ct = default);
+
     /// <summary>
     /// Approves the pending subject and adds it to the tenant, in one commit: a membership that
     /// cannot be written leaves the subject pending. The subject's pending membership request on

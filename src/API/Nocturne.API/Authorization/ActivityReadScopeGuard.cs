@@ -34,6 +34,9 @@ internal static class ActivityReadScopeGuard
         Scope.SleepRead,
     ];
 
+    /// <summary>Every category, for a read whose result is filtered for its caller later.</summary>
+    public static readonly IReadOnlySet<string> EveryCategory = AdmissionScopes.ToHashSet(StringComparer.Ordinal);
+
     /// <summary>
     /// The categories the caller may read, for a count that asks each source separately instead of
     /// filtering records the way <see cref="Filter"/> does. Named by the same read scope

@@ -102,6 +102,15 @@ public class SleepSessionRepository : ISleepSessionRepository
     }
 
     /// <inheritdoc />
+    public async Task<int> CountSessionsStartingInAsync(DateTime? from, DateTime? to, CancellationToken cancellationToken = default)
+    {
+        await using var lease = await OpenAsync(cancellationToken);
+        return await BuildFilteredQuery(lease.Context, null, null, null, null)
+            .InWindow(e => e.StartTime, from, to)
+            .CountAsync(cancellationToken);
+    }
+
+    /// <inheritdoc />
     public async Task<bool> AnySessionOverlappingAsync(DateTime from, DateTime to, CancellationToken cancellationToken = default)
     {
         await using var lease = await OpenAsync(cancellationToken);
@@ -186,7 +195,7 @@ public class SleepSessionRepository : ISleepSessionRepository
         var upserted = await ctx.ExecuteInTransactionAsync(async token =>
         {
             var entity = SleepSessionMapper.ToEntity(session, ctx.TenantId);
-            var sentCreatedAt = entity.CreatedAt;
+            var sent = (entity.CreatedAt, session.Source, session.OriginalId);
             var hidden = false;
 
             // Dedup by Source + OriginalId first: a re-sync of the same source record replaces
@@ -253,7 +262,7 @@ public class SleepSessionRepository : ISleepSessionRepository
             await ctx.SaveChangesAsync(token);
             var answer = SleepSessionMapper.ToDomainModel(entity, includeChildren: true);
             if (hidden)
-                answer.CreatedAt = sentCreatedAt;
+                (answer.CreatedAt, answer.Source, answer.OriginalId) = sent;
             return answer;
         }, ct: cancellationToken);
         await lease.WroteAsync(_changes, typeof(SleepSession));

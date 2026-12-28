@@ -80,6 +80,17 @@ jobs:
             fi
           done
 
+      - name: The API gets the data protection key only when a Secret holds one
+        working-directory: deploy/helm/nocturne
+        run: |
+          set -euo pipefail
+          api_env() { helm template test . -f ci/example-values.yaml -s templates/api-deployment.yaml "$@"; }
+          api_env | grep -A4 'name: DATA_PROTECTION_KEY' | grep 'name: nocturne-data-protection-key'
+          if api_env --set dataProtectionKey.existingSecret= | grep DATA_PROTECTION_KEY; then
+            echo "::error::DATA_PROTECTION_KEY is set without a Secret for it"
+            exit 1
+          fi
+
       - name: Bootstrap password handling
         # Runs the rendered bootstrap Job script against a real Postgres:
         # awkward passwords round-trip, and none ever reach the Job's logs.

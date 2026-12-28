@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Controllers.V4.Sleep;
@@ -22,8 +23,14 @@ public class SleepReportControllerTests
                 It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<SleepSource?>(), It.IsAny<TimeZoneInfo?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new SleepTrendsReport());
 
-        _controller = new SleepReportController(_service.Object, TenantClockDoubles.In("Europe/London"));
+        _controller = Controller("Europe/London");
     }
+
+    private SleepReportController Controller(string? zone) =>
+        new(_service.Object, TenantClockDoubles.In(zone))
+        {
+            ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() },
+        };
 
     private void VerifyNotBuilt() =>
         _service.Verify(
@@ -94,7 +101,7 @@ public class SleepReportControllerTests
     [Fact]
     public async Task GetTrends_without_a_zone_builds_the_report_on_no_zone_and_says_why()
     {
-        var controller = new SleepReportController(_service.Object, TenantClockDoubles.In(null));
+        var controller = Controller(null);
 
         var result = await controller.GetTrends(From, From.AddDays(3));
 
