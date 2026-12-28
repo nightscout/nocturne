@@ -121,8 +121,11 @@ public sealed class LegacyStateSpanLookupPostgresTests(LegacyStateSpanLookupFixt
             (treatment?.RecordId).Should().Be(shown is null ? null : fixture.IdOf(shown), id);
         }
 
-        (await service.GetStateSpanTreatmentIdsAsync([.. expected.Keys])).Should().BeEquivalentTo(
-            expected.Where(e => e.Value is not null).ToDictionary(e => e.Key, e => e.Value!));
+        // An upload writes the span it names, also where reads show another of its group.
+        var written = expected.Where(e => e.Value is not null).ToDictionary(e => e.Key, e => e.Value!);
+        foreach (var copy in LegacyStateSpanLookupFixture.WithCopies.Select(category => $"{category}-copy"))
+            written[copy] = written[fixture.IdOf(copy)!.Value.ToString()] = copy;
+        (await service.GetStateSpanTreatmentIdsAsync([.. expected.Keys])).Should().BeEquivalentTo(written);
 
         string[] inSeveralStatements =
             [.. Enumerable.Range(0, V4ToLegacyProjectionService.SpanIdsPerStatement).Select(i => $"unknown-{i}"), .. expected.Keys];
