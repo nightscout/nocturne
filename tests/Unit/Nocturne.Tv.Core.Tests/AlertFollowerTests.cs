@@ -1,0 +1,185 @@
+using System.Collections.Concurrent;
+using System.Net;
+using System.Text;
+using FluentAssertions;
+using Nocturne.Core.Models;
+using Nocturne.Core.Models.ClientDevices;
+using Nocturne.Tv.Core.Alerts;
+using Nocturne.Tv.Core.Sites;
+using Xunit;
+
+namespace Nocturne.Tv.Core.Tests;
+
+[Trait("Category", "Unit")]
+public class AlertFollowerTests : IAsyncLifetime
+{
+    private static readonly TimeSpan Soon = TimeSpan.FromSeconds(20);
+    private static readonly Guid Alert = Guid.NewGuid();
+    private static readonly SiteLink Link =
+        new(Guid.NewGuid(), "Alex", new Uri("https://alex.example.test"), "client-1", "refresh-0", "install-1");
+
+    private readonly AlertScreen _screen = new(new AlertScreenSettings());
+    private readonly BlockingCollection<Action> _posted = [];
+    private readonly Signal _signal = new();
+    private readonly Site _site = new();
+    private readonly Links _links = new();
+    private readonly AlertFollower _follower;
+
+    public AlertFollowerTests() =>
+        _follower = new AlertFollower(_screen, _links, () => DateTimeOffset.UtcNow, _posted.Add);
+
+    public Task InitializeAsync()
+    {
+        var client = new SiteClient(new HttpClient(_site), Link, _links, () => DateTimeOffset.UtcNow);
+        _follower.Follow(client, _signal);
+        return Task.CompletedTask;
+    }
+
+    public async Task DisposeAsync() => await _follower.DisposeAsync();
+
+    /// <summary>Runs what was posted to the drawing thread until <paramref name="done"/>.</summary>
+    private void RunUntil(Func<bool> done)
+    {
+        while (!done())
+        {
+            _posted.TryTake(out var action, Soon).Should().BeTrue("something was to happen by now");
+            action!();
+        }
+    }
+
+    private ScreenView View() => _screen.View(DateTimeOffset.UtcNow);
+
+    private sealed class Links : ISiteLinkStore
+    {
+        public List<Guid> Removed { get; } = [];
+        public void Save(SiteLink link) { }
+        public void Remove(Guid person) => Removed.Add(person);
+    }
+
+    private sealed class Signal : ISiteSignal
+    {
+        public SemaphoreSlim Changed { get; } = new(0);
+        public Task WaitAsync(TimeSpan atMost, CancellationToken ct) => Changed.WaitAsync(ct);
+        public ValueTask DisposeAsync() => default;
+    }
+
+    private sealed class Site : HttpMessageHandler
+    {
+        private readonly Guid _device = Guid.NewGuid();
+        public volatile bool Down;
+        public volatile bool LinkEnded;
+        public volatile bool Active = true;
+        public ConcurrentQueue<string> Posts { get; } = [];
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            var path = request.RequestUri!.AbsolutePath;
+            if (request.Method == HttpMethod.Post)
+                Posts.Enqueue(path);
+            if (Down)
+                throw new HttpRequestException("No route to the site");
+            var (status, body) = path switch
+            {
+                "/api/oauth/token" when LinkEnded => (HttpStatusCode.BadRequest, """{"error":"invalid_grant"}"""),
+                "/api/oauth/token" => (HttpStatusCode.OK, """{"access_token":"a","expires_in":3600,"refresh_token":"r"}"""),
+                "/api/v4/client-devices" => (HttpStatusCode.OK, $$"""{"id":"{{_device}}"}"""),
+                _ when LinkEnded => (HttpStatusCode.Unauthorized, ""),
+                _ when path.EndsWith("active-intents") => (HttpStatusCode.OK, !Active ? "[]" : $$"""
+                    [{"intent":"opened","excursionId":"{{Alert}}","ruleName":"Low","severity":"critical",
+                      "requestedByRule":true,"acknowledgesForEveryone":true,"startedAt":"2026-12-29T20:55:00Z"}]
+                    """),
+                _ => (HttpStatusCode.NoContent, ""),
+            };
+            return Task.FromResult(new HttpResponseMessage(status) { Content = new StringContent(body, Encoding.UTF8, "application/json") });
+        }
+    }
+
+    [Fact]
+    public void An_alert_comes_and_goes_with_what_the_site_says_at_each_signal()
+    {
+        RunUntil(() => View().Cards.Count == 1);
+
+        _site.Active = false;
+        _signal.Changed.Release();
+
+        RunUntil(() => View().Cards.Count == 0);
+    }
+
+    [Fact]
+    public void A_site_that_cannot_be_reached_leaves_the_alert_on_the_screen_and_is_read_again()
+    {
+        RunUntil(() => View().Cards.Count == 1);
+
+        _site.Down = true;
+        _signal.Changed.Release();
+        SpinWait.SpinUntil(() => _signal.Changed.CurrentCount == 0, Soon).Should().BeTrue();
+        View().Cards.Should().ContainSingle();
+
+        (_site.Down, _site.Active) = (false, false);
+        _signal.Changed.Release();
+        RunUntil(() => View().Cards.Count == 0);
+    }
+
+    [Fact]
+    public async Task An_acknowledgement_the_site_did_not_take_puts_the_card_back()
+    {
+        RunUntil(() => View().Cards.Count == 1);
+        var later = DateTimeOffset.UtcNow.AddSeconds(2);
+        _screen.Press(RemoteKey.Right, later);
+        _screen.Press(RemoteKey.Ok, later);
+        var request = _screen.TakeRequests().OfType<Acknowledge>().Should().ContainSingle().Subject;
+        _site.Down = true;
+
+        await _follower.DoAsync(request);
+
+        RunUntil(() => View().Cards.Any(c => c.AcknowledgeFailed));
+    }
+
+    [Fact]
+    public void A_link_the_site_ended_is_forgotten_with_its_alerts()
+    {
+        Guid? ended = null;
+        _follower.LinkEnded += person => ended = person;
+        RunUntil(() => View().Cards.Count == 1);
+
+        _site.LinkEnded = true;
+        _signal.Changed.Release();
+
+        RunUntil(() => ended is not null);
+        ended.Should().Be(Link.Person);
+        _links.Removed.Should().Equal(Link.Person);
+        View().Cards.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Disconnecting_removes_the_link_and_the_alerts_even_while_the_site_is_away()
+    {
+        RunUntil(() => View().Cards.Count == 1);
+        _site.Down = true;
+
+        await _follower.DisconnectAsync(Link.Person);
+
+        _links.Removed.Should().Equal(Link.Person);
+        View().Cards.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Reports_go_to_the_site_of_the_alerts_person()
+    {
+        RunUntil(() => View().Cards.Count == 1);
+
+        await _follower.DoAsync(new ReportSeen(new AlertKey(Link.Person, Alert)));
+        await _follower.DoAsync(new ReportSeen(new AlertKey(Guid.NewGuid(), Alert)));
+
+        _site.Posts.Where(p => p.EndsWith($"/alerts/{Alert}/seen")).Should().ContainSingle();
+    }
+
+    [Fact]
+    public void The_live_events_and_the_kind_of_device_are_the_ones_the_site_uses()
+    {
+        var onTheWire = Enum.GetValues<HubEvent>().Select(e => System.Text.Json.JsonSerializer.Serialize(e).Trim('"')).ToList();
+
+        onTheWire.Should().Contain(SiteSignal.DataHubEvents).And.Contain(SiteSignal.AlertHubEvents);
+        DeviceKinds.Tv.Should().Be("tv");
+    }
+}

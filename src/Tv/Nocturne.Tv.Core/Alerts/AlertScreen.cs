@@ -1,0 +1,250 @@
+namespace Nocturne.Tv.Core.Alerts;
+
+/// <summary>
+/// Decides what a TV shows for the alerts of the people it follows, and what its remote does to them. It
+/// draws nothing and calls nothing: the host draws <see cref="View"/> and does what
+/// <see cref="TakeRequests"/> asks.
+/// </summary>
+/// <remarks>
+/// Not safe for use from several threads: the host calls it on the one that draws.
+/// </remarks>
+public sealed class AlertScreen(AlertScreenSettings settings)
+{
+    /// <summary>How long a critical card stays before it shrinks to a pill, and with it how long it keeps the remote.</summary>
+    public static readonly TimeSpan LargeCardFor = TimeSpan.FromSeconds(60);
+
+    /// <summary>How long a small card stays.</summary>
+    public static readonly TimeSpan SmallCardFor = TimeSpan.FromSeconds(15);
+
+    /// <summary>
+    /// How long a card that takes the remote ignores it, so a press meant for what was playing does not
+    /// answer an alert that appeared under the thumb.
+    /// </summary>
+    public static readonly TimeSpan IgnoreKeysFor = TimeSpan.FromSeconds(1);
+
+    /// <summary>How long after the last contact with a site its alerts are marked as possibly out of date.</summary>
+    public static readonly TimeSpan StaleAfter = TimeSpan.FromMinutes(2);
+
+    /// <summary>How long after the last contact with a site its alerts leave the screen.</summary>
+    public static readonly TimeSpan GoneAfter = TimeSpan.FromMinutes(15);
+
+    private readonly Dictionary<Guid, Person> _people = [];
+    private readonly List<ScreenRequest> _requests = [];
+    private AlertKey? _controlled;
+    private DateTimeOffset _controlledSince;
+    private CardChoice _selected;
+
+    public AlertScreenSettings Settings { get; set; } = settings;
+
+    /// <summary>Follows a person, or changes the name they are shown with.</summary>
+    public void Follow(Guid person, string name, DateTimeOffset now)
+    {
+        if (_people.TryGetValue(person, out var known))
+            known.Name = name;
+        else
+            _people[person] = new Person { Name = name, LastContact = now };
+    }
+
+    /// <summary>Stops following a person and takes their alerts off the screen.</summary>
+    public void Unfollow(Guid person) => _people.Remove(person);
+
+    /// <summary>
+    /// Takes all the alerts of <paramref name="person"/> that are active and unanswered now. One that is no
+    /// longer among them leaves the screen, wherever it was answered.
+    /// </summary>
+    public void Update(Guid person, IReadOnlyCollection<TvAlert> active, DateTimeOffset now)
+    {
+        if (!_people.TryGetValue(person, out var followed))
+            return;
+
+        followed.LastContact = now;
+        var gone = followed.Alerts.Keys.Except(active.Select(a => a.Key.Alert)).ToList();
+        foreach (var alert in gone)
+            followed.Alerts.Remove(alert);
+        foreach (var alert in active)
+        {
+            if (!followed.Alerts.TryGetValue(alert.Key.Alert, out var tracked))
+            {
+                followed.Alerts[alert.Key.Alert] = new Tracked { Alert = alert };
+                continue;
+            }
+
+            // An alert that got more serious starts over as the card of its new severity.
+            if (alert.Severity > tracked.Alert.Severity)
+                tracked.CardSince = null;
+            tracked.Alert = alert;
+        }
+    }
+
+    /// <summary>What to draw now.</summary>
+    public ScreenView View(DateTimeOffset now)
+    {
+        var cards = new List<(Person Person, Tracked Tracked)>();
+        var pills = new List<(Person Person, Tracked Tracked)>();
+        foreach (var person in _people.Values.Where(p => now - p.LastContact < GoneAfter))
+        {
+            foreach (var tracked in person.Alerts.Values.Where(t => Shows(person, t)))
+            {
+                if (tracked.CardSince is null)
+                {
+                    tracked.CardSince = now;
+                    if (tracked.Alert.Severity == AlertSeverity.Critical && Settings.Sound && !tracked.SoundAsked)
+                    {
+                        tracked.SoundAsked = true;
+                        _requests.Add(new PlaySound(tracked.Alert.Key));
+                    }
+                }
+
+                var critical = tracked.Alert.Severity == AlertSeverity.Critical;
+                if (now - tracked.CardSince < (critical ? LargeCardFor : SmallCardFor))
+                    cards.Add((person, tracked));
+                else if (critical)
+                    pills.Add((person, tracked));
+            }
+        }
+
+        cards.Sort(ByUrgency);
+        pills.Sort(ByUrgency);
+        Control(cards.Count > 0 && cards[0].Tracked.Alert.Severity == AlertSeverity.Critical ? cards[0].Tracked : null, now);
+
+        return new ScreenView(
+            [.. cards.Select(c => new AlertCard(
+                c.Tracked.Alert, NameOf(c.Person),
+                c.Tracked.Alert.Key == _controlled ? _selected : null,
+                c.Tracked.AcknowledgeFailed, IsStale(c.Person, now)))],
+            [.. pills.Select(p => new AlertPill(p.Tracked.Alert, NameOf(p.Person), IsStale(p.Person, now)))]);
+    }
+
+    /// <summary>
+    /// Takes note that the host drew the card of <paramref name="alert"/>, and whether it played the sound.
+    /// The site is told once, and again when a sound follows.
+    /// </summary>
+    public void Drawn(AlertKey alert, bool soundPlayed)
+    {
+        if (Find(alert) is not { } tracked || (tracked.ShownReported && (!soundPlayed || tracked.SoundReported)))
+            return;
+        tracked.ShownReported = true;
+        tracked.SoundReported |= soundPlayed;
+        _requests.Add(new ReportShown(alert, tracked.SoundReported));
+    }
+
+    /// <summary>
+    /// Handles a key of the remote. False when no card takes the remote, and the key belongs to what is
+    /// playing.
+    /// </summary>
+    public bool Press(RemoteKey key, DateTimeOffset now)
+    {
+        if (!View(now).HoldsRemote || _controlled is not { } alert || Find(alert) is not { } tracked)
+            return false;
+        if (now - _controlledSince < IgnoreKeysFor)
+            return true;
+
+        switch (key)
+        {
+            case RemoteKey.Left:
+                _selected = CardChoice.Hide;
+                break;
+            case RemoteKey.Right when tracked.Alert.CanAcknowledge:
+                _selected = CardChoice.Acknowledge;
+                break;
+            case RemoteKey.Ok when _selected == CardChoice.Acknowledge && tracked.Alert.CanAcknowledge:
+                tracked.Acknowledging = true;
+                _requests.Add(new Acknowledge(alert));
+                break;
+            case RemoteKey.Ok or RemoteKey.Back:
+                tracked.Hidden = true;
+                _requests.Add(new ReportSeen(alert));
+                break;
+        }
+
+        return true;
+    }
+
+    /// <summary>Puts the card back as a new one, saying so, when the site did not take an acknowledgement from here.</summary>
+    public void AcknowledgeFailed(AlertKey alert)
+    {
+        if (Find(alert) is not { Acknowledging: true } tracked)
+            return;
+        tracked.Acknowledging = false;
+        tracked.AcknowledgeFailed = true;
+        tracked.CardSince = null;
+        if (_controlled == alert)
+            _controlled = null;
+    }
+
+    /// <summary>What the host has to do, each once, in the order it was asked.</summary>
+    public IReadOnlyList<ScreenRequest> TakeRequests()
+    {
+        ScreenRequest[] requests = [.. _requests];
+        _requests.Clear();
+        return requests;
+    }
+
+    /// <summary>
+    /// Whether an alert has a place on the screen. Hiding one lasts until it ends, and for that time only a
+    /// more serious alert of the same person appears.
+    /// </summary>
+    private bool Shows(Person person, Tracked tracked)
+    {
+        var alert = tracked.Alert;
+        if (tracked.Hidden || tracked.Acknowledging)
+            return false;
+        if (!alert.RequestedByRule && (alert.Severity == AlertSeverity.Info || alert.Severity < Settings.From))
+            return false;
+        return !person.Alerts.Values.Any(other => other.Hidden && other.Alert.Severity >= alert.Severity);
+    }
+
+    /// <summary>Gives the remote to a card. A new one starts on Hide and ignores the keys at first.</summary>
+    private void Control(Tracked? tracked, DateTimeOffset now)
+    {
+        var key = tracked?.Alert.Key;
+        if (key != _controlled)
+        {
+            _controlled = key;
+            _controlledSince = now;
+            _selected = CardChoice.Hide;
+        }
+        else if (tracked is { Alert.CanAcknowledge: false })
+        {
+            _selected = CardChoice.Hide;
+        }
+    }
+
+    private Tracked? Find(AlertKey alert) =>
+        _people.TryGetValue(alert.Person, out var person) && person.Alerts.TryGetValue(alert.Alert, out var tracked)
+            ? tracked
+            : null;
+
+    private string? NameOf(Person person) => _people.Count > 1 ? person.Name : null;
+
+    private static bool IsStale(Person person, DateTimeOffset now) => now - person.LastContact >= StaleAfter;
+
+    /// <summary>The most serious first, then the one that started first, so a card does not move under the thumb.</summary>
+    private static int ByUrgency((Person Person, Tracked Tracked) a, (Person Person, Tracked Tracked) b)
+    {
+        var severity = b.Tracked.Alert.Severity.CompareTo(a.Tracked.Alert.Severity);
+        if (severity != 0)
+            return severity;
+        var started = a.Tracked.Alert.StartedAt.CompareTo(b.Tracked.Alert.StartedAt);
+        return started != 0 ? started : a.Tracked.Alert.Key.Alert.CompareTo(b.Tracked.Alert.Key.Alert);
+    }
+
+    private sealed class Person
+    {
+        public required string Name { get; set; }
+        public required DateTimeOffset LastContact { get; set; }
+        public Dictionary<Guid, Tracked> Alerts { get; } = [];
+    }
+
+    private sealed class Tracked
+    {
+        public required TvAlert Alert { get; set; }
+        public DateTimeOffset? CardSince { get; set; }
+        public bool SoundAsked { get; set; }
+        public bool ShownReported { get; set; }
+        public bool SoundReported { get; set; }
+        public bool Hidden { get; set; }
+        public bool Acknowledging { get; set; }
+        public bool AcknowledgeFailed { get; set; }
+    }
+}

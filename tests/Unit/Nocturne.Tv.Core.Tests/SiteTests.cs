@@ -1,0 +1,247 @@
+using System.Net;
+using System.Text;
+using System.Text.Json;
+using FluentAssertions;
+using Nocturne.Tv.Core.Alerts;
+using Nocturne.Tv.Core.Sites;
+using Xunit;
+
+namespace Nocturne.Tv.Core.Tests;
+
+[Trait("Category", "Unit")]
+public class SiteTests
+{
+    private static readonly Uri Address = new("https://alex.example.test");
+    private static readonly Guid Device = Guid.NewGuid();
+    private static readonly SiteLink Link = new(Guid.NewGuid(), "Alex", Address, "client-1", "refresh-0", "install-1");
+
+    private readonly FakeSite _site = new();
+    private readonly Links _links = new();
+    private DateTimeOffset _now = new(2026, 12, 29, 21, 0, 0, TimeSpan.Zero);
+
+    private sealed class Links : ISiteLinkStore
+    {
+        public List<SiteLink> Saved { get; } = [];
+        public void Save(SiteLink link) => Saved.Add(link);
+        public void Remove(Guid person) => Saved.Clear();
+    }
+
+    /// <summary>Answers each path with what the test set, and gives a new refresh token with each access token.</summary>
+    private sealed class FakeSite : HttpMessageHandler
+    {
+        public List<(string Path, string Body, string? Token)> Requests { get; } = [];
+        public Dictionary<string, Func<string, (HttpStatusCode, object?)>> Answers { get; } = [];
+        public int Renewals { get; private set; }
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            var path = request.RequestUri!.AbsolutePath;
+            var body = request.Content is null ? "" : await request.Content.ReadAsStringAsync(ct);
+            Requests.Add((path, body, request.Headers.Authorization?.Parameter));
+            var (status, answer) = Answers.TryGetValue(path, out var set) ? set(body)
+                : path == "/api/oauth/token" ? Renewed()
+                : path == "/api/v4/client-devices" ? (HttpStatusCode.OK, new { id = Device })
+                : (HttpStatusCode.NotFound, null);
+            return new HttpResponseMessage(status)
+            {
+                Content = new StringContent(answer is null ? "" : JsonSerializer.Serialize(answer), Encoding.UTF8, "application/json"),
+            };
+        }
+
+        private (HttpStatusCode, object?) Renewed()
+        {
+            Renewals++;
+            return (HttpStatusCode.OK, new { access_token = $"access-{Renewals}", expires_in = 3600, refresh_token = $"refresh-{Renewals}" });
+        }
+
+        public IEnumerable<string> BodiesOf(string path) => Requests.Where(r => r.Path == path).Select(r => r.Body);
+    }
+
+    private SiteClient Client() => new(new HttpClient(_site), Link, _links, () => _now);
+
+    private static string IntentsPath => $"/api/v4/client-devices/{Device}/active-intents";
+
+    private void Intents(params object[] intents) => _site.Answers[IntentsPath] = _ => (HttpStatusCode.OK, intents);
+
+    private static object Intent(string intent, string severity, bool? forEveryone = true, bool requested = true) => new
+    {
+        intent, excursionId = Guid.NewGuid(), ruleName = "Low", severity, requestedByRule = requested,
+        acknowledgesForEveryone = forEveryone, startedAt = "2026-12-29T20:55:00Z", capabilities = new[] { "notify" },
+    };
+
+    private void Device_flow(params (HttpStatusCode, object)[] tokenAnswers)
+    {
+        var next = 0;
+        _site.Answers["/api/oauth/register"] = _ => (HttpStatusCode.OK, new { client_id = "client-1" });
+        _site.Answers["/api/oauth/device"] = _ => (HttpStatusCode.OK, new
+        {
+            device_code = "device-code", user_code = "ABCD-EFGH", verification_uri = "https://alex.example.test/device",
+            verification_uri_complete = "https://alex.example.test/device?code=ABCD-EFGH", expires_in = 600, interval = 5,
+        });
+        _site.Answers["/api/oauth/token"] = _ => tokenAnswers[Math.Min(next++, tokenAnswers.Length - 1)];
+    }
+
+    private static (HttpStatusCode, object) Refusal(string error) => (HttpStatusCode.BadRequest, new { error });
+
+    private async Task<(PairingOutcome, SiteLink?, List<double>)> PairAsync(bool mayAcknowledge = false)
+    {
+        var waits = new List<double>();
+        var pairing = await SitePairing.StartAsync(
+            new HttpClient(_site), Address, mayAcknowledge, _now, CancellationToken.None,
+            (time, _) =>
+            {
+                waits.Add(time.TotalSeconds);
+                _now += time;
+                return Task.CompletedTask;
+            });
+        pairing.Code.Should().Be(new PairingCode(
+            "ABCD-EFGH", "https://alex.example.test/device", "https://alex.example.test/device?code=ABCD-EFGH", _now.AddMinutes(10)));
+        var (outcome, link) = await pairing.WaitAsync("install-1", () => _now, CancellationToken.None);
+        return (outcome, link, waits);
+    }
+
+    [Fact]
+    public async Task Pairing_waits_as_the_site_asks_until_someone_approves()
+    {
+        Device_flow(
+            Refusal("authorization_pending"), Refusal("slow_down"), (HttpStatusCode.BadGateway, "no JSON object"),
+            (HttpStatusCode.OK, new { access_token = "a", expires_in = 3600, refresh_token = "refresh-0" }));
+
+        var (outcome, link, waits) = await PairAsync();
+
+        outcome.Should().Be(PairingOutcome.Connected);
+        link.Should().BeEquivalentTo(Link, o => o.Excluding(l => l.Person));
+        waits.Should().Equal(5, 5, 10, 10);
+    }
+
+    [Theory]
+    [InlineData("access_denied", PairingOutcome.Refused)]
+    [InlineData("expired_token", PairingOutcome.Expired)]
+    [InlineData("authorization_pending", PairingOutcome.Expired)]
+    public async Task Pairing_ends_without_a_link_when_nobody_approves(string error, PairingOutcome expected)
+    {
+        Device_flow(Refusal(error));
+
+        var (outcome, link, _) = await PairAsync();
+
+        (outcome, link).Should().Be((expected, null));
+    }
+
+    [Theory]
+    [InlineData(false, "alerts.read")]
+    [InlineData(true, "alerts.readwrite")]
+    public async Task Only_a_TV_that_was_allowed_to_acknowledge_asks_for_it(bool allowed, string scope)
+    {
+        Device_flow(Refusal("access_denied"));
+
+        await PairAsync(allowed);
+
+        Uri.UnescapeDataString(_site.BodiesOf("/api/oauth/device").Single()).Replace('+', ' ')
+            .Should().EndWith($"scope=glucose.read {scope} device.notify");
+    }
+
+    [Fact]
+    public async Task Only_unanswered_alerts_are_shown_and_an_unknown_severity_as_critical()
+    {
+        Intents(
+            Intent("opened", "warning"), Intent("acknowledged", "critical"), Intent("snoozed", "critical"),
+            Intent("silenced", "critical"), Intent("opened", "emergency", forEveryone: null, requested: false));
+
+        var alerts = await Client().ActiveAsync(CancellationToken.None);
+
+        alerts.Select(a => (a.Severity, a.CanAcknowledge, a.RequestedByRule)).Should().Equal(
+            (AlertSeverity.Warning, true, true), (AlertSeverity.Critical, false, false));
+        alerts.Should().OnlyContain(a => a.Key.Person == Link.Person);
+    }
+
+    [Fact]
+    public async Task Each_new_refresh_token_is_stored_and_the_last_one_is_used()
+    {
+        Intents();
+        var client = Client();
+
+        await Task.WhenAll(client.AccessTokenAsync(CancellationToken.None), client.AccessTokenAsync(CancellationToken.None));
+        _now = _now.AddMinutes(59.5);
+        await client.AccessTokenAsync(CancellationToken.None);
+
+        _links.Saved.Select(l => l.RefreshToken).Should().Equal("refresh-1", "refresh-2");
+        _site.BodiesOf("/api/oauth/token").Select(b => b.Split("refresh_token=")[1]).Should().Equal("refresh-0", "refresh-1");
+    }
+
+    [Fact]
+    public async Task A_site_that_ended_the_link_is_told_from_one_that_cannot_answer()
+    {
+        _site.Answers["/api/oauth/token"] = _ => (HttpStatusCode.BadGateway, null);
+        await FluentActions.Awaiting(() => Client().ActiveAsync(CancellationToken.None)).Should().ThrowAsync<HttpRequestException>();
+
+        _site.Answers["/api/oauth/token"] = _ => Refusal("invalid_grant");
+        await FluentActions.Awaiting(() => Client().ActiveAsync(CancellationToken.None)).Should().ThrowAsync<SiteLinkEndedException>();
+    }
+
+    [Fact]
+    public async Task A_refused_access_token_is_replaced_once()
+    {
+        var refusals = 1;
+        _site.Answers[IntentsPath] = _ => refusals-- > 0
+            ? (HttpStatusCode.Unauthorized, null) : (HttpStatusCode.OK, Array.Empty<object>());
+
+        (await Client().ActiveAsync(CancellationToken.None)).Should().BeEmpty();
+
+        _site.Requests.Where(r => r.Path == IntentsPath).Select(r => r.Token).Should().Equal("access-1", "access-2");
+    }
+
+    [Fact]
+    public async Task The_TV_registers_again_now_and_then_so_one_removed_at_the_site_does_not_stay_silent()
+    {
+        Intents();
+        var client = Client();
+
+        foreach (var minutes in new[] { 0, 5, 5 })
+        {
+            _now = _now.AddMinutes(minutes);
+            await client.ActiveAsync(CancellationToken.None);
+        }
+
+        _site.BodiesOf("/api/v4/client-devices").Should().HaveCount(2)
+            .And.OnlyContain(b => b == """{"installId":"install-1","kind":"tv","capabilities":["notify"]}""");
+    }
+
+    [Theory]
+    [InlineData("acknowledged", true)]
+    [InlineData("closed", true)]
+    [InlineData("muted", false)]
+    [InlineData("sent_again", false)]
+    public async Task An_acknowledgement_that_did_not_stop_the_alert_for_everyone_is_a_failure(string outcome, bool stands)
+    {
+        var alert = Guid.NewGuid();
+        _site.Answers[$"/api/v4/alerts/excursions/{alert}/acknowledge"] = _ => (HttpStatusCode.OK, new { outcome });
+
+        var act = FluentActions.Awaiting(() => Client().AcknowledgeAsync(alert, CancellationToken.None));
+
+        if (stands)
+            await act.Should().NotThrowAsync();
+        else
+            await act.Should().ThrowAsync<HttpRequestException>();
+    }
+
+    [Fact]
+    public async Task Reports_go_to_this_TV_at_the_site_and_one_on_an_alert_that_ended_is_dropped()
+    {
+        var alert = Guid.NewGuid();
+        var path = $"/api/v4/client-devices/{Device}/alerts/{alert}";
+        _site.Answers[$"{path}/shown"] = _ => (HttpStatusCode.NoContent, null);
+        var client = Client();
+
+        await client.ReportShownAsync(alert, soundPlayed: true, CancellationToken.None);
+        await client.ReportSeenAsync(alert, CancellationToken.None);
+
+        _site.BodiesOf($"{path}/shown").Should().Equal("""{"soundPlayed":true}""");
+        _site.BodiesOf($"{path}/seen").Should().ContainSingle();
+    }
+
+    [Fact]
+    public void A_link_does_not_print_its_token()
+    {
+        Link.ToString().Should().NotContain("refresh-0");
+    }
+}
