@@ -3,7 +3,8 @@ using System.Text.Json.Serialization;
 namespace Nocturne.Core.Models.Widget;
 
 /// <summary>
-/// The glucose bounds, in mg/dL, that a summary's current reading was classified against.
+/// The glucose bounds, in mg/dL, that a summary's current reading was classified against. A reading of exactly a bound
+/// is beyond it only when the alert rule that sets the bound includes its limit, which only the status of the reading tells.
 /// </summary>
 public class V4GlucoseThresholds
 {

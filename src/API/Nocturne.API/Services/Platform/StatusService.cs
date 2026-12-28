@@ -492,7 +492,7 @@ public class StatusService : IStatusService
     {
         if (!ReadsAlertRules)
         {
-            return (_thresholdClassifier.Defaults, false);
+            return (_thresholdClassifier.Defaults.Thresholds, false);
         }
 
         var ct = _httpContextAccessor.HttpContext?.RequestAborted ?? CancellationToken.None;
@@ -500,15 +500,16 @@ public class StatusService : IStatusService
         {
             var rules = await _alertRepository.GetEnabledRulesAsync(ct);
             // A Nightscout client keeps these settings after it reads them, and the target in effect changes with the hour.
-            return (await _thresholdClassifier.ResolveThresholdsAsync(
-                rules, targets: null, _time.GetUtcNow().UtcDateTime, ct), false);
+            var bounds = await _thresholdClassifier.ResolveThresholdsAsync(
+                rules, targets: null, _time.GetUtcNow().UtcDateTime, ct);
+            return (bounds.Thresholds, false);
         }
         catch (Exception ex) when (StoreFailure.Is(ex))
         {
             _logger.LogWarning(ex, "Failed to read alert rules for status thresholds; using the defaults");
         }
 
-        return (_thresholdClassifier.Defaults, true);
+        return (_thresholdClassifier.Defaults.Thresholds, true);
     }
 
     /// <summary>

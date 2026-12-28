@@ -97,6 +97,19 @@ public class WidgetSummaryServiceStatusTests
         summary.Thresholds!.Low.Should().Be(95);
     }
 
+    [Theory]
+    [InlineData("<=", 95, GlucoseStatus.Low)]
+    [InlineData(">=", 140, GlucoseStatus.High)]
+    public async Task Current_exactlyOnALimitItsRuleIncludes_hasTheStatusOfTheAlert(string @operator, int limit, GlucoseStatus expected)
+    {
+        SeedThresholdRule(@operator, limit, AlertRuleSeverity.Warning);
+
+        var summary = await NewService(Reading(limit, minutesAgo: 2)).GetSummaryAsync();
+
+        summary.Current!.Status.Should().Be(expected);
+        new[] { summary.Thresholds!.Low, summary.Thresholds.High }.Should().Contain(limit);
+    }
+
     [Fact]
     public async Task Current_onAPublicShare_isClassifiedAgainstTheDefaultsWhateverRulesExist()
     {
