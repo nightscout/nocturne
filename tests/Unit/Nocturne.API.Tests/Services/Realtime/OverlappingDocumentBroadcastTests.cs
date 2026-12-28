@@ -26,6 +26,7 @@ namespace Nocturne.API.Tests.Services.Realtime;
 public sealed class OverlappingDocumentBroadcastTests
 {
     private const string Id = "5f8d0c1e8a7b4c3d9e5f0001";
+    private const string OtherId = "0198c2a4-1f3b-7c2d-9e55-6a1b2c3d4e5f";
 
     private readonly ServedDocumentsDouble _served = new();
     private readonly Mock<ISignalRBroadcastService> _broadcast = new();
@@ -43,7 +44,7 @@ public sealed class OverlappingDocumentBroadcastTests
             .Returns<string, object>((_, _) => ReceiveAsync("delete", null));
     }
 
-    public static TheoryData<string> Kinds => 
+    public static TheoryData<string> Kinds =>
         ["entries", "devicestatus", "activity", "profiles", "food", "heartrate", "stepcount", "bodyweight", "fluidintake"];
 
     [Theory]
@@ -181,6 +182,27 @@ public sealed class OverlappingDocumentBroadcastTests
         _sent.Should().Equal(("update", second), ("update", first), ("update", second));
     }
 
+    /// <summary>A record is found by the uuid of its row too, and clients hold it by the id that serves it.</summary>
+    [Fact]
+    public async Task A_health_record_deleted_by_its_row_is_the_one_a_create_sends()
+    {
+        var created = new BodyWeight { Id = Id, WeightKg = 70 };
+        _beforeTheFirstEvent = () =>
+        {
+            var repository = new Mock<IHealthSeriesRepository<BodyWeight>>();
+            repository.Setup(r => r.GetByIdAsync(OtherId, It.IsAny<CancellationToken>())).ReturnsAsync(created);
+            repository.Setup(r => r.DeleteAsync(OtherId, It.IsAny<CancellationToken>())).ReturnsAsync(true);
+            _served.Served.Clear();
+            return new BodyWeightService(repository.Object, Mock.Of<IDocumentProcessingService>(), _broadcast.Object, _served.OfARequest())
+                .DeleteBodyWeightAsync(OtherId);
+        };
+
+        await CreateAsync(created);
+
+        _sent.Select(s => s.Action).Should().Equal("delete", "create", "delete");
+        _broadcast.Verify(b => b.BroadcastStorageDeleteAsync("bodyweight", It.Is<StorageDeleteEvent>(e => e.Identifier == Id)), Times.Exactly(2));
+    }
+
     /// <summary>AAPS runs a command in a setting when its event arrives.</summary>
     [Fact]
     public async Task A_setting_is_never_sent_again()
@@ -310,6 +332,7 @@ public sealed class OverlappingDocumentBroadcastTests
         var repository = new Mock<TRepository>();
         repository.Setup(r => r.UpsertAsync(It.IsAny<IReadOnlyCollection<T>>(), It.IsAny<CancellationToken>())).ReturnsAsync([record]);
         repository.Setup(r => r.UpdateAsync(Id, It.IsAny<T>(), It.IsAny<CancellationToken>())).ReturnsAsync(record);
+        repository.Setup(r => r.GetByIdAsync(Id, It.IsAny<CancellationToken>())).ReturnsAsync(record);
         repository.Setup(r => r.DeleteAsync(Id, It.IsAny<CancellationToken>())).ReturnsAsync(true);
         var processing = new Mock<IDocumentProcessingService>();
         processing.Setup(p => p.ProcessDocuments(It.IsAny<IEnumerable<T>>())).Returns((IEnumerable<T> given) => given);

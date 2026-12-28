@@ -32,6 +32,7 @@ public sealed class OverlappingRecordBroadcastTests : IDisposable
 
     private readonly SqliteTestDatabase _db = TestDbContextFactory.CreateSqliteWithTenant(TenantId);
     private readonly RecentWrites _recent = new(TimeProvider.System);
+    private readonly RecentWrites _recentReadings = new(TimeProvider.System);
     private readonly Mock<ISignalRBroadcastService> _broadcast = new();
     private readonly List<(string Action, string Id)> _sent = [];
     private readonly HashSet<string> _held = [];
@@ -175,7 +176,7 @@ public sealed class OverlappingRecordBroadcastTests : IDisposable
         var given = (IV4Record)Activator.CreateInstance(type)!;
         given.Id = id;
         var writer = new SignalRRecordChangeSubscriber(_broadcast.Object, Corrections(_contexts));
-        new OverlappingWrites(_recent, SettableTenantAccessor.Resolved(TenantId), NullLogger<OverlappingWrites>.Instance).Note([id]);
+        NoteByAnother(id);
 
         await writer.OnChangedAsync(
             new RecordsChanged([new RecordTypeChange(type, WriteOrigin.Live, [], [given], [])]), CancellationToken.None);
@@ -203,7 +204,7 @@ public sealed class OverlappingRecordBroadcastTests : IDisposable
         }
 
         var writer = new SignalRRecordChangeSubscriber(_broadcast.Object, Corrections(_contexts));
-        new OverlappingWrites(_recent, SettableTenantAccessor.Resolved(TenantId), NullLogger<OverlappingWrites>.Instance).Note([edited]);
+        NoteByAnother(edited);
 
         await writer.OnChangedAsync(
             RecordsChanged.Of(WriteOrigin.Live, updated: [new SensorGlucose { Id = edited, Timestamp = At }]), CancellationToken.None);
@@ -229,7 +230,7 @@ public sealed class OverlappingRecordBroadcastTests : IDisposable
         await Spans().UpsertStateSpanAsync(Override(Pump), WriteOrigin.Backfill);
 
         _sent.Should().BeEmpty();
-        _recent.Count.Should().Be(0);
+        (_recent.Count + _recentReadings.Count).Should().Be(0);
     }
 
     /// <summary>The bolus repository of a request of its own.</summary>
@@ -249,8 +250,16 @@ public sealed class OverlappingRecordBroadcastTests : IDisposable
             new StateSpanRecordChangeSubscriber(_broadcast.Object, Corrections(_contexts))));
 
     private StoredRecordCorrections Corrections(INocturneDbContextFactory contexts) => new(
-        new OverlappingWrites(_recent, SettableTenantAccessor.Resolved(TenantId), NullLogger<OverlappingWrites>.Instance),
-        contexts);
+        OfARequest(_recent), OfARequest(_recentReadings), contexts);
+
+    private static OverlappingWrites OfARequest(RecentWrites recent) =>
+        new(recent, SettableTenantAccessor.Resolved(TenantId), NullLogger<OverlappingWrites>.Instance);
+
+    private void NoteByAnother(Guid row)
+    {
+        OfARequest(_recent).Note([row]);
+        OfARequest(_recentReadings).Note([row]);
+    }
 
     private static Bolus Bolus(string source) =>
         new() { Timestamp = At, Insulin = 2.35, DataSource = source, LegacyId = $"{source}-record" };

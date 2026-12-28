@@ -49,10 +49,12 @@ internal sealed class HealthSeriesWriter<T>(
 
         async Task<bool> DeleteAndAnnounceAsync()
         {
+            // The id may be another one of the record than the one clients hold it by.
+            var servedId = (await repository.GetByIdAsync(id, ct))?.Id ?? id;
             if (!await repository.DeleteAsync(id, ct))
                 return false;
 
-            await AnnounceAsync([], [(id, null)], () => BroadcastDeletedAsync(id));
+            await AnnounceAsync([], [(servedId, null)], () => BroadcastDeletedAsync(servedId));
             return true;
         }
     }

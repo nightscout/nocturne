@@ -15,7 +15,13 @@ namespace Nocturne.API.Services.Realtime;
 /// Sends the native V4 events of a write so that a client ends with what reads show, whatever other write changed
 /// the same records meanwhile (<see cref="OverlappingWrites"/>).
 /// </summary>
-internal sealed class StoredRecordCorrections(OverlappingWrites writes, INocturneDbContextFactory contexts)
+/// <param name="treatments">The notes that the treatment events of a write look for too.</param>
+/// <param name="readings">The notes of glucose and device snapshots: a large upload of them would push those of treatments out.</param>
+/// <param name="contexts">Opens a context as the writer.</param>
+internal sealed class StoredRecordCorrections(
+    OverlappingWrites treatments,
+    [FromKeyedServices(typeof(StoredRecordCorrections))] OverlappingWrites readings,
+    INocturneDbContextFactory contexts)
 {
     private delegate Task<IReadOnlyList<StoredRecord>> Read(NocturneDbContext db, IReadOnlyCollection<Guid> rows);
 
@@ -41,6 +47,12 @@ internal sealed class StoredRecordCorrections(OverlappingWrites writes, INocturn
         [typeof(UploaderSnapshot)] = ReadOf<UploaderSnapshotEntity>(UploaderSnapshotMapper.ToDomainModel),
     };
 
+    private static readonly IReadOnlySet<Type> Readings = new HashSet<Type>
+    {
+        typeof(SensorGlucose), typeof(MeterGlucose), typeof(Calibration),
+        typeof(ApsSnapshot), typeof(PumpSnapshot), typeof(UploaderSnapshot),
+    };
+
     /// <summary>
     /// Runs <paramref name="send"/>, the events of a write that changed <paramref name="rows"/> of
     /// <paramref name="model"/>, then <paramref name="correct"/> with each record another write changed too, as it is
@@ -58,6 +70,7 @@ internal sealed class StoredRecordCorrections(OverlappingWrites writes, INocturn
             return;
         }
 
+        var writes = Readings.Contains(model) ? readings : treatments;
         writes.Note(rows);
         await send();
         await writes.CorrectAsync(rows, async moved =>

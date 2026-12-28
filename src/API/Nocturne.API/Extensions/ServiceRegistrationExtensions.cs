@@ -1235,6 +1235,9 @@ public static class ServiceRegistrationExtensions
 
         services.AddSingleton<RecentWrites>();
         services.AddScoped<OverlappingWrites>();
+        services.AddKeyedSingleton<RecentWrites>(typeof(StoredRecordCorrections));
+        services.AddKeyedScoped(typeof(StoredRecordCorrections), (sp, key) =>
+            ActivatorUtilities.CreateInstance<OverlappingWrites>(sp, sp.GetRequiredKeyedService<RecentWrites>(key)));
         services.AddScoped<StoredRecordCorrections>();
         // Notes of their own: a large upload of entries would push the notes of treatments out.
         services.AddKeyedSingleton<RecentWrites>(typeof(ServedDocuments));
