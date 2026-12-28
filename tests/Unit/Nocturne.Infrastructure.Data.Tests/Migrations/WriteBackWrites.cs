@@ -22,7 +22,8 @@ namespace Nocturne.Infrastructure.Data.Tests.Migrations;
 /// a sendable entity type or a <c>DbSet</c> (through any receiver) in a source that also saves, removes, updates or
 /// executes a bulk change.
 /// A write whose table is not a literal name (an interpolated <c>{table}</c>, a loop variable) is read as a write
-/// of a sendable table. It cannot see a write through a type it was not handed, or a table named only at run time.
+/// of a sendable table. It cannot see a write through a type it was not handed, or a table named only at run time,
+/// and it does not count a table that holds a sent row's parts and is not sendable itself (<c>treatment_foods</c>).
 /// </remarks>
 internal static class WriteBackWrites
 {
@@ -45,10 +46,10 @@ internal static class WriteBackWrites
 
     /// <summary>
     /// The properties of a sendable entity that name the upstream copy of a row: the legacy id and the
-    /// Nightscout id, and the two fingerprints write-back finds a sent or pulled document by.
+    /// Nightscout id, the two fingerprints write-back finds a sent or pulled document by, and the id one was sent under.
     /// </summary>
     private static readonly string[] IdentityPropertyNames =
-        ["LegacyId", "OriginalId", "UpstreamFingerprint", "WriteBackSentFingerprint"];
+        ["LegacyId", "OriginalId", "UpstreamFingerprint", "WriteBackSentFingerprint", "WriteBackSentId"];
 
     public static SendableModel Sendable { get; } = ReadModel();
 
@@ -62,6 +63,7 @@ internal static class WriteBackWrites
         var sendable = context.Model.GetEntityTypes()
             .Where(e => e.ClrType.IsAssignableTo(typeof(Nocturne.Infrastructure.Data.Entities.IWriteBackTracked))
                 || e.ClrType.IsAssignableTo(typeof(Nocturne.Infrastructure.Data.Entities.IWriteBackFingerprinted))
+                || e.ClrType.IsAssignableTo(typeof(Nocturne.Infrastructure.Data.Entities.IWriteBackSentId))
                 || documents.Contains(e.ClrType))
             .ToList();
 

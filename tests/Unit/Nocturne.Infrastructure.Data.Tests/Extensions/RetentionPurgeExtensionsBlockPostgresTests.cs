@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore.Metadata;
+using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Tests.Shared.Infrastructure;
 using Npgsql;
@@ -59,6 +60,37 @@ public class RetentionPurgeExtensionsBlockPostgresTests(RetentionPurgeExtensions
         blocks.Should().ContainEquivalentOf(new { KeyKind = RecreationBlockKind.SyncKey, Key = "scale|by-user" });
         blocks.Should().ContainEquivalentOf(new { KeyKind = RecreationBlockKind.OriginalId, Key = "orig-user" });
         blocks.Should().NotContain(b => b.Key.Contains("system") || b.Key.Contains("recent"));
+    }
+
+    [Fact]
+    public async Task ASleepSessionTheUserDeleted_IsNotImportedAgainAfterItsPurge()
+    {
+        var tenant = Guid.NewGuid();
+        await NpgsqlTestCommands.SeedTenantAsync(database.MigratorConnectionString, tenant);
+        var factory = new SuppliedContextFactory(() => Context(tenant));
+        var sessions = new SleepSessionRepository(factory, TimeProvider.System);
+        SleepSession Imported() => new()
+        {
+            StartTime = new DateTime(2026, 3, 1, 22, 0, 0, DateTimeKind.Utc),
+            EndTime = new DateTime(2026, 3, 2, 6, 0, 0, DateTimeKind.Utc),
+            Source = SleepSource.Oura,
+            OriginalId = "night-1",
+        };
+        await sessions.UpsertSessionAsync(Imported());
+        IEntityType entity;
+        await using (var db = Context(tenant))
+        {
+            entity = db.Model.FindEntityType(typeof(SleepSessionEntity))!;
+            var row = await db.SleepSessions.SingleAsync();
+            row.DeletedAt = DateTime.UtcNow.AddDays(-40);
+            db.Entry(row).Property("DeletedByUser").CurrentValue = true;
+            await db.SaveChangesAsync();
+        }
+
+        (await factory.PurgeOlderThanAsync(
+            tenant, "sleep_sessions", "deleted_at", TimeSpan.FromDays(30), userDeleteBlocksOf: entity)).Should().Be(1);
+
+        await FluentActions.Awaiting(() => sessions.UpsertSessionAsync(Imported())).Should().ThrowAsync<RecreationBlockedException>();
     }
 
     private async Task LinkEveryRowAsync(Guid tenant)

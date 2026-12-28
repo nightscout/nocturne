@@ -1,3 +1,3 @@
-import { embeds, report } from './report.js';
+import { embeds, report } from "./report.js";
 
 await report(embeds);

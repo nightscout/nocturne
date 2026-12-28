@@ -78,18 +78,20 @@
 <div class="space-y-2">
   <div class="overflow-x-auto">
     <table class="w-full text-xs tabular-nums">
-      <caption class="sr-only"
-        >{curveLabel(curve.curve)} accuracy by context and horizon, in {unit}</caption
-      >
+      <caption class="sr-only">
+        {curveLabel(curve.curve)}
+        accuracy by context and horizon, in
+        {unit}
+      </caption>
       <thead>
         <tr class="border-b">
-          <th scope="col" class="px-2 py-1.5 text-left font-normal text-muted-foreground"
-            >Context</th
-          >
+          <th scope="col" class="px-2 py-1.5 text-left font-normal text-muted-foreground">
+            Context
+          </th>
           {#each minutes as minute (minute)}
-            <th scope="col" class="px-2 py-1.5 text-right font-normal text-muted-foreground"
-              >{horizonLabel(minute)}</th
-            >
+            <th scope="col" class="px-2 py-1.5 text-right font-normal text-muted-foreground">
+              {horizonLabel(minute)}
+            </th>
           {/each}
         </tr>
       </thead>
@@ -98,9 +100,9 @@
           <tr class="border-b last:border-0">
             <th scope="row" class="min-w-36 px-2 py-1.5 text-left align-top font-normal">
               <span class="block font-medium">{contextLabel(row.context)}</span>
-              <span class="block text-muted-foreground"
-                >{contextCaption(row.context, lookbackMs)}</span
-              >
+              <span class="block text-muted-foreground">
+                {contextCaption(row.context, lookbackMs)}
+              </span>
             </th>
             {#each minutes as minute (minute)}
               <td class="px-2 py-1.5 text-right align-top">

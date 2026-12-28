@@ -58,3 +58,21 @@ describe("the cookies the server client forwards", () => {
     }
   );
 });
+
+it("answers a read whose auth cookie comes after the response is made", async () => {
+  const error = vi.spyOn(console, "error").mockImplementation(() => {});
+  const refuse = () => {
+    throw new Error("Cannot use `cookies.set(...)` after the response has been generated");
+  };
+  const fetchFn = async () =>
+    new Response("answer", {
+      headers: { "Set-Cookie": `${AUTH_COOKIE_NAMES.accessToken}=rotated; Path=/` },
+    });
+
+  const response = await createServerHttpClient(fetchFn, {
+    responseCookies: { set: refuse, delete: refuse },
+  }).fetch("http://api.test/");
+
+  expect(await response.text()).toBe("answer");
+  expect(error).toHaveBeenCalledOnce();
+});

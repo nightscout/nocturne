@@ -6,6 +6,7 @@ import {
   type PredictedCondition,
 } from "./types";
 import {
+  AlertLimitFact,
   AlertWeekday,
   AlertWindowExtreme,
   PumpModeState,
@@ -72,7 +73,9 @@ export function summarizeCondition(
     case "sustained": {
       const p = node.sustained;
       if (!p) return "";
-      return withDuration(summarizeCondition(p.child, ctx), p.minutes);
+      const summary = summarizeCondition(p.child, ctx);
+      const isGroup = (p.child.composite?.conditions.length ?? 0) > 1;
+      return withDuration(isGroup ? `(${summary})` : summary, p.minutes);
     }
     case "threshold": {
       const p = node.threshold;
@@ -354,8 +357,12 @@ function withMargin(
 function limitPhrase(p: GlucoseLimitPayload): string {
   const reference = p.value_from;
   if (!reference?.fact) return `${bgText(p.value ?? 0)} ${bgLabel()}`;
-  const fact = limitFactWords(reference.fact);
-  const offset = reference.offset ?? 0;
+  return factLimitPhrase(reference.fact, reference.offset ?? 0);
+}
+
+/** A limit that is a fact with an offset to it: "target low minus 10 mg/dL". */
+export function factLimitPhrase(named: AlertLimitFact, offset: number): string {
+  const fact = limitFactWords(named);
   if (offset > 0) return `${fact} plus ${bgText(offset)} ${bgLabel()}`;
   if (offset < 0) return `${fact} minus ${bgText(-offset)} ${bgLabel()}`;
   return fact;
@@ -483,6 +490,8 @@ function stateSpanChip(
       return isActive ? "Temporary target active" : "Temporary target not active";
     case StateSpanCategory.Motion:
       return isActive ? "Motion active" : "Motion not active";
+    case StateSpanCategory.LoopSuspension:
+      return isActive ? "Loop suspended" : "Loop not suspended";
     default:
       return isActive ? "State active" : "State not active";
   }
@@ -492,6 +501,8 @@ function alertStateChip(name: string, state: string | undefined): string {
   switch (state) {
     case "firing":
       return `Alert ${name} firing`;
+    case "delivered":
+      return `Alert ${name} delivered`;
     case "unacknowledged":
       return `Alert ${name} unacknowledged`;
     case "acknowledged":

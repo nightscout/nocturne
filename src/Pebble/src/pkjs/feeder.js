@@ -23,7 +23,9 @@ var Phase = Object.freeze({
   NoServer: 'NoServer',
   SigningIn: 'SigningIn',
   Refused: 'Refused',
-  Reading: 'Reading'
+  Reading: 'Reading',
+  // Saved settings are on their way to `start`, which sends all that a refresh would.
+  Restarting: 'Restarting'
 });
 
 // What the watch shows when it cannot show a reading, or why a reading is not updating.
@@ -188,6 +190,7 @@ Feeder.prototype.settingsSaved = function (previousServer) {
     // The person may have this code open in a browser: a new sign-in would replace it.
     return Promise.resolve();
   }
+  this._phase = Phase.Restarting;
   if (previousServer && previousServer !== server) {
     signOuts.push(this._client.signOut(previousServer));
   }
@@ -230,9 +233,6 @@ Feeder.prototype.signIn = function (serverUrl) {
       (this._phase === Phase.Reading || this._awaitsApproval(server))) {
     return Promise.resolve();
   }
-  // settingsSaved starts over only after the old server's sign-out: until then the status must not
-  // be the old server's.
-  this._phase = server ? Phase.SigningIn : Phase.NoServer;
   this._grant = null;
   this._problem = Notice.None;
   this._clearAuth();
@@ -253,8 +253,13 @@ Feeder.prototype.retrySignIn = function () {
 // The sign-in as the settings page shows it. Never holds a token or the device code.
 Feeder.prototype.signInStatus = function () {
   var grant = this._phase === Phase.SigningIn ? this._grant : null;
+  var phase = this._phase;
+  if (phase === Phase.Restarting) {
+    // The page asks again only while a sign-in is under way.
+    phase = this._server() ? Phase.SigningIn : Phase.NoServer;
+  }
   return {
-    phase: this._phase,
+    phase: phase,
     server: pageSafe(displayUrl(this._server())),
     code: grant ? grant.code : '',
     link: grant ? grant.link : '',

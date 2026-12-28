@@ -1,6 +1,7 @@
 using FluentAssertions;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Mappers;
+using Nocturne.Tests.Shared.Infrastructure;
 
 namespace Nocturne.Infrastructure.Data.Tests.Mappers;
 
@@ -47,6 +48,18 @@ public class ActivityStateSpanMapperSourceTests
     public void ToStateSpan_stores_no_source_when_neither_is_present()
     {
         ActivityStateSpanMapper.ToStateSpan(Exercise()).Source.Should().BeNull();
+    }
+
+    [Fact]
+    public void ToActivity_reads_a_distance_and_an_energy_kept_as_text_the_same_on_any_server()
+    {
+        using var _ = new CultureScope("de-DE");
+        var span = ActivityStateSpanMapper.ToStateSpan(Exercise());
+        span.Metadata = new Dictionary<string, object> { ["distance"] = "5.25", ["energy"] = 310.5 };
+
+        var activity = ActivityStateSpanMapper.ToActivity(span)!;
+
+        (activity.Distance, activity.Energy).Should().Be((5.25, 310.5));
     }
 
     [Fact]

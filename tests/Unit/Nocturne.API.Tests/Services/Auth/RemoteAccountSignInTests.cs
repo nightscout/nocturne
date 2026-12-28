@@ -23,6 +23,7 @@ public class RemoteAccountSignInTests
     private readonly Mock<ISessionService> _sessions = new(MockBehavior.Strict);
     private readonly Mock<ISubjectService> _subjects = new();
     private readonly Mock<IAuthAuditService> _audit = new();
+    private static readonly SignInFactor Passkey = new SignInFactor.Passkey(Guid.CreateVersion7());
     private readonly Guid _subjectId = Guid.CreateVersion7();
 
     public RemoteAccountSignInTests() =>
@@ -40,7 +41,7 @@ public class RemoteAccountSignInTests
                 { SignInMethod.Passkey, new SignInAdmission.Member(tenant), primary, null },
                 { SignInMethod.Oidc, new SignInAdmission.Member(tenant), primary, null },
                 { SignInMethod.Oidc, new SignInAdmission.Account(), primary, null },
-                { SignInMethod.Totp, new SignInAdmission.Member(tenant), new SecondFactorProof.CodeVerified(new TotpLoginResult(Guid.Empty, "follower", "Follower", tenant, false)), null },
+                { SignInMethod.Totp, new SignInAdmission.Member(tenant), new SecondFactorProof.CodeVerified(new TotpLoginResult(Guid.Empty, "follower", "Follower", tenant, false, Passkey, Guid.CreateVersion7())), null },
                 { SignInMethod.Passkey, new SignInAdmission.Invite(tenant), primary, SignInEnrolment.Invite },
                 { SignInMethod.Passkey, new SignInAdmission.Account(), primary, SignInEnrolment.TenantInvite },
                 { SignInMethod.Passkey, new SignInAdmission.Member(tenant), primary, SignInEnrolment.Setup },
@@ -66,7 +67,7 @@ public class RemoteAccountSignInTests
         var completion = new SignInCompletion(_totp.Object, _members.Object, _sessions.Object, _subjects.Object, _audit.Object);
 
         var outcome = await completion.CompleteAsync(new SignInAttempt(
-            _subjectId, method, admission, proof, new SessionContext(DeviceDescription: "Browser"), Enrolment: enrolment));
+            _subjectId, method, Passkey, admission, proof, new SessionContext(DeviceDescription: "Browser"), Enrolment: enrolment));
 
         outcome.Should().Be(new SignInOutcome.Refused(SignInRefusal.RemoteAccount));
         JsonDocument.Parse(details!).RootElement.GetProperty("reason").GetString().Should().Be("remote_account");
@@ -87,7 +88,7 @@ public class RemoteAccountSignInTests
         var completion = new SignInCompletion(_totp.Object, _members.Object, _sessions.Object, _subjects.Object, _audit.Object);
 
         var outcome = await completion.CompleteAsync(new SignInAttempt(
-            missing, SignInMethod.Passkey, new SignInAdmission.Account(), new SecondFactorProof.Primary(TrustedDeviceToken: null),
+            missing, SignInMethod.Passkey, Passkey, new SignInAdmission.Account(), new SecondFactorProof.Primary(TrustedDeviceToken: null),
             new SessionContext(DeviceDescription: "Browser")));
 
         outcome.Should().Be(new SignInOutcome.Refused(SignInRefusal.SubjectNotFound));

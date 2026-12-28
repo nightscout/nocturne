@@ -42,7 +42,7 @@ describe("food page list header", () => {
   });
 
   it("stays at the top of the viewport while the list scrolls", async () => {
-    render(FoodPage);
+    await render(FoodPage);
     await expect.element(page.getByText("Food 59")).toBeInTheDocument();
     expect(headerTop()).toBeGreaterThan(0);
 
@@ -55,7 +55,7 @@ describe("food page list header", () => {
 
   it("sticks below the app chrome above it", async () => {
     document.documentElement.style.setProperty("--app-sticky-top", "48px");
-    render(FoodPage);
+    await render(FoodPage);
     await expect.element(page.getByText("Food 59")).toBeInTheDocument();
 
     window.scrollTo(0, document.documentElement.scrollHeight);

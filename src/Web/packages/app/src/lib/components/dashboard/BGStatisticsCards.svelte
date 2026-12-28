@@ -8,6 +8,7 @@
   import Zap from "@lucide/svelte/icons/zap";
   import { Now } from "#lib/hooks/now.svelte.js";
   import { formatGlucoseDelta, getUnitLabel, relativeAge, time } from "#lib/utils/formatting.js";
+  import { serverTime } from "#lib/stores/server-clock.svelte.js";
   import { getRealtimeStore } from "#lib/stores/realtime-store.svelte.js";
   import { currentGlucoseChange } from "#lib/stores/current-glucose-status.svelte.js";
   import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
@@ -36,7 +37,9 @@
   // `relativeAge` reads the clock once; re-derive it on a tick so the age
   // on screen keeps up with the reading it describes.
   const now = new Now();
-  const age = $derived(relativeAge(displayLastUpdated, { now: now.current, fallback: "Unknown" }));
+  const age = $derived(
+    relativeAge(displayLastUpdated, { now: serverTime(now.current), fallback: "Unknown" })
+  );
 
   // Battery data
   const batteryStatusPromise = $derived(getCurrentBatteryStatus({ recentMinutes: 30 }));

@@ -87,7 +87,7 @@
           id="tracker-lifespan"
           value={draft.lifespanHours}
           onchange={(hours) => setLifespan(hours)}
-          placeholder="e.g., 10d"
+          placeholder="For example, 10d"
         />
       </div>
       <p class="text-sm text-muted-foreground">
@@ -126,7 +126,7 @@
         <Button
           {...props}
           variant="subtle"
-          size="touch-sm"
+          size="sm"
           class="group"
           data-testid="tracker-more-settings"
         >

@@ -52,7 +52,7 @@ describe("invite people page", () => {
   });
 
   it("explains how an invite works, including administrator access", async () => {
-    render(InvitesPage);
+    await render(InvitesPage);
 
     await expect.element(page.getByText("How an invite works")).toBeVisible();
     await expect
@@ -63,7 +63,7 @@ describe("invite people page", () => {
   it("gates the first link on moving apps off the bare domain while one site exists", async () => {
     mocks.overview = { ...mocks.overview, subdomainNotice: soleTenantNotice };
     mocks.create.mockResolvedValue({ invite: {}, url: "https://example.org/start?token=abc" });
-    render(InvitesPage);
+    await render(InvitesPage);
 
     await expect
       .element(
@@ -89,7 +89,7 @@ describe("invite people page", () => {
 
   it("makes a multi-use link with a cap, and refuses a cap below two", async () => {
     mocks.create.mockResolvedValue({ invite: {}, url: "https://example.org/start?token=xyz" });
-    render(InvitesPage);
+    await render(InvitesPage);
 
     await page.getByLabelText("More than one person").click();
     await page.getByLabelText("Maximum number of sites (optional)").fill("1");
@@ -109,7 +109,7 @@ describe("invite people page", () => {
 
   it("does not make links without a base domain", async () => {
     mocks.overview = { ...mocks.overview, baseDomain: undefined };
-    render(InvitesPage);
+    await render(InvitesPage);
 
     await expect.element(page.getByText("Set a base domain first")).toBeVisible();
     await expect.element(page.getByRole("button", { name: "Make link" })).toBeDisabled();
@@ -119,7 +119,7 @@ describe("invite people page", () => {
     mocks.create.mockImplementation(async () =>
       error(400, "Expiry must be between 1 and 90 days.")
     );
-    render(InvitesPage);
+    await render(InvitesPage);
 
     await page.getByRole("button", { name: "Make link" }).click();
 
@@ -158,7 +158,7 @@ describe("invite people page", () => {
       ],
     };
     mocks.revoke.mockResolvedValue({ success: true });
-    render(InvitesPage);
+    await render(InvitesPage);
 
     await expect.element(page.getByText("For Sam")).toBeVisible();
     await expect.element(page.getByText("1 of 1 used", { exact: false })).toBeVisible();
@@ -175,7 +175,7 @@ describe("invite people page", () => {
 
   it("turns the owner address-change policy on", async () => {
     mocks.setPolicy.mockResolvedValue({ allowOwnerSlugChange: true });
-    render(InvitesPage);
+    await render(InvitesPage);
 
     await page.getByRole("switch", { name: "Owners can change the address of their site" }).click();
 
@@ -185,7 +185,7 @@ describe("invite people page", () => {
 
   it("turns team creation restriction on, sending only that field", async () => {
     mocks.setPolicy.mockResolvedValue({ restrictTeamCreationToAdmins: true });
-    render(InvitesPage);
+    await render(InvitesPage);
 
     await page
       .getByRole("switch", { name: "Only platform administrators can create a team" })
@@ -198,7 +198,7 @@ describe("invite people page", () => {
   it("shows the saved team creation restriction and turns it off, sending only that field", async () => {
     mocks.restrictTeamCreationToAdmins = true;
     mocks.setPolicy.mockResolvedValue({ restrictTeamCreationToAdmins: false });
-    render(InvitesPage);
+    await render(InvitesPage);
 
     const restrict = page.getByRole("switch", {
       name: "Only platform administrators can create a team",
@@ -227,7 +227,7 @@ describe("invite people page", () => {
     "returns the %s switch to its saved value and shows the error beside it alone",
     async (failing, other) => {
       mocks.setPolicy.mockRejectedValue({ status: 500, body: { message: "boom" } });
-      render(InvitesPage);
+      await render(InvitesPage);
 
       const failed = page.getByRole("switch", { name: failing });
       const untouched = page.getByRole("switch", { name: other });

@@ -5,8 +5,8 @@ namespace Nocturne.Core.Models;
 public static class TempBasalOriginExtensions
 {
     /// <summary>
-    /// The delivery origin a temp basal's origin charts and nets as. An extended bolus and a superbolus are the
-    /// user's doing and never the algorithm's, so both read as <see cref="BasalDeliveryOrigin.Manual"/>.
+    /// The delivery origin a temp basal's origin charts and nets as. A superbolus is the user's doing and never the
+    /// algorithm's, so it reads as <see cref="BasalDeliveryOrigin.Manual"/>.
     /// </summary>
     public static BasalDeliveryOrigin ToDeliveryOrigin(this TempBasalOrigin origin) => origin switch
     {
@@ -15,7 +15,8 @@ public static class TempBasalOriginExtensions
         TempBasalOrigin.Manual => BasalDeliveryOrigin.Manual,
         TempBasalOrigin.Suspended => BasalDeliveryOrigin.Suspended,
         TempBasalOrigin.Inferred => BasalDeliveryOrigin.Inferred,
-        TempBasalOrigin.ExtendedBolus or TempBasalOrigin.Superbolus => BasalDeliveryOrigin.Manual,
+        TempBasalOrigin.ExtendedBolus => BasalDeliveryOrigin.ExtendedBolus,
+        TempBasalOrigin.Superbolus => BasalDeliveryOrigin.Manual,
         _ => throw new ArgumentOutOfRangeException(nameof(origin), origin, null),
     };
 

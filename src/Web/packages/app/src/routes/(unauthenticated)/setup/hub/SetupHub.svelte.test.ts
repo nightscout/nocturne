@@ -59,6 +59,7 @@ vi.mock("#lib/stores/appearance-store.svelte.js", async (importOriginal) => ({
 }));
 
 import {
+  AlertsProblemCause,
   MissingTherapySetting,
   SetupHubItemKey,
   SetupHubItemState,
@@ -108,9 +109,9 @@ function handingOver(handover: SetupHubStatus["handover"]): SetupHubStatus {
 describe("SetupHub", () => {
   it("lists every item with where it stands, and counts the resolved ones", async () => {
     hub.status = hubWith(3);
-    render(SetupHub);
+    await render(SetupHub);
 
-    await expect.element(page.getByTestId("hub-progress")).toHaveTextContent(/3 of 6 set up/);
+    await expect.element(page.getByTestId("hub-progress")).toMatchTextContent(/3 of 6 set up/);
     const done = page.getByTestId("hub-item-connect-data");
     await expect.element(done).toHaveAttribute("data-state", "Done");
     await expect.element(done).toHaveAttribute("data-mark-shown", "false");
@@ -121,6 +122,35 @@ describe("SetupHub", () => {
     await expect.element(setAside).not.toHaveAttribute("data-mark-shown");
 
     await expect.element(page.getByTestId("hub-item-about")).toHaveAttribute("data-state", "Open");
+  });
+
+  it("says of alerts that were set up that they are not sent, and why", async () => {
+    const stored = hubWith(6);
+    hub.status = {
+      ...stored,
+      items: stored.items?.map((item) =>
+        item.key === SetupHubItemKey.Alerts
+          ? {
+              ...item,
+              state: SetupHubItemState.Open,
+              canSetAside: false,
+              alertsProblem: {
+                cause: AlertsProblemCause.NoRecipient,
+                notSent: true,
+                ruleName: "Urgent low",
+              },
+            }
+          : item
+      ),
+    };
+    await render(SetupHub);
+
+    const row = page.getByTestId("hub-item-alerts");
+    await expect.element(row.getByText("Not sending")).toBeVisible();
+    await expect
+      .element(row.getByTestId("alerts-problem"))
+      .toMatchTextContent(/Urgent low: The channel has no recipient\./);
+    expect(row.getByText("Done").elements()).toHaveLength(0);
   });
 
   it("lists each missing therapy setting and where it is not known without it", async () => {
@@ -155,19 +185,19 @@ describe("SetupHub", () => {
         },
       ],
     };
-    render(SetupHub);
+    await render(SetupHub);
 
     const gaps = page
       .getByTestId("hub-item-therapy-settings-incomplete")
       .getByTestId("therapy-setting-gaps");
     await expect
       .element(gaps)
-      .toHaveTextContent(
+      .toMatchTextContent(
         "No insulin action time. Not known without it: Insulin on board on the chart, Insulin on board in the retrospective, Carbs on board on the chart, Carbs on board in the retrospective."
       );
     await expect
       .element(gaps)
-      .toHaveTextContent(
+      .toMatchTextContent(
         "No carbs absorbed per hour. Not known without it: Carbs on board on the chart, Carbs on board in the retrospective, Carbs on board on the dashboard."
       );
     expect(gaps.element().querySelector("a")).toBeNull();
@@ -175,7 +205,7 @@ describe("SetupHub", () => {
 
   it("shows no painting in the header", async () => {
     hub.status = hubWith(4);
-    render(SetupHub);
+    await render(SetupHub);
 
     await expect.element(page.getByTestId("hub-header")).toBeVisible();
     expect(page.getByTestId("hub-header").getByTestId("artwork").query()).toBeNull();
@@ -184,7 +214,7 @@ describe("SetupHub", () => {
   it("speaks of the patient by name", async () => {
     hub.status = hubWith(0);
     tenant.relationship = { relationship: "Caregiver", patientName: "Sam" };
-    render(SetupHub);
+    await render(SetupHub);
 
     await expect
       .element(page.getByRole("heading", { name: "Set Nocturne up for Sam." }))
@@ -192,12 +222,12 @@ describe("SetupHub", () => {
     await expect.element(page.getByText("Choose who else can see Sam's data.")).toBeVisible();
     await expect
       .element(page.getByTestId("basics-who"))
-      .toHaveTextContent("Sam, someone you care for");
+      .toMatchTextContent("Sam, someone you care for");
   });
 
   it("opens a finished hub collapsed to all set up", async () => {
     hub.status = hubWith(6);
-    render(SetupHub);
+    await render(SetupHub);
 
     await expect.element(page.getByTestId("hub-all-set")).toBeVisible();
     await expect.element(page.getByTestId("hub-header")).not.toBeInTheDocument();
@@ -206,7 +236,7 @@ describe("SetupHub", () => {
   it("washes, then collapses, when it was last seen unfinished", async () => {
     sessionStorage.setItem("nocturne.setup-hub.open", "true");
     hub.status = hubWith(6);
-    render(SetupHub);
+    await render(SetupHub);
 
     await expect.element(page.getByTestId("hub-header")).toBeVisible();
     await expect
@@ -217,7 +247,7 @@ describe("SetupHub", () => {
 
   it("remembers an unfinished hub as open", async () => {
     hub.status = hubWith(2);
-    render(SetupHub);
+    await render(SetupHub);
 
     await expect.element(page.getByTestId("hub-header")).toBeVisible();
     await expect.poll(() => sessionStorage.getItem("nocturne.setup-hub.open")).toBe("true");
@@ -225,9 +255,9 @@ describe("SetupHub", () => {
 
   it("edits the units from Basics, saying which unit therapy settings are entered in", async () => {
     hub.status = hubWith(2);
-    render(SetupHub);
+    await render(SetupHub);
 
-    await expect.element(page.getByTestId("basics-units")).toHaveTextContent(/mmol\/L/);
+    await expect.element(page.getByTestId("basics-units")).toMatchTextContent(/mmol\/L/);
     await expect.element(page.getByText(words("are entered in this unit"))).toBeVisible();
 
     await page.getByRole("button", { name: "Change" }).nth(1).click();
@@ -255,7 +285,7 @@ describe("SetupHub", () => {
 
     it("tells the recipient who set it up, and asks who it is for without the helper's answer", async () => {
       hub.status = handingOver(recipient);
-      render(SetupHub);
+      await render(SetupHub);
 
       await expect
         .element(page.getByRole("heading", { name: "Alex set up Nocturne for you." }))
@@ -269,7 +299,7 @@ describe("SetupHub", () => {
       expect(
         question.getByRole("radio", { name: /setting it up for someone else/ }).elements()
       ).toHaveLength(0);
-      await expect.element(page.getByTestId("basics-who")).toHaveTextContent("Not answered yet");
+      await expect.element(page.getByTestId("basics-who")).toMatchTextContent("Not answered yet");
       await expect
         .element(page.getByTestId("hub-item-connect-data"))
         .toHaveAttribute("data-state", "Done");
@@ -282,7 +312,7 @@ describe("SetupHub", () => {
         hub.status = handingOver({ ...recipient, recipientAnswered: true });
         return {};
       });
-      render(SetupHub);
+      await render(SetupHub);
 
       const question = page.getByTestId("hub-recipient-question");
       await question.getByRole("radio", { name: /^Me/ }).click();
@@ -302,18 +332,18 @@ describe("SetupHub", () => {
     it("stops asking once the recipient has answered", async () => {
       hub.status = handingOver({ ...recipient, recipientAnswered: true });
       tenant.relationship = { relationship: "Self" };
-      render(SetupHub);
+      await render(SetupHub);
 
       await expect
         .element(page.getByRole("heading", { name: "Make Nocturne yours." }))
         .toBeVisible();
       expect(page.getByTestId("hub-recipient-question").query()).toBeNull();
-      await expect.element(page.getByTestId("basics-who")).toHaveTextContent("You");
+      await expect.element(page.getByTestId("basics-who")).toMatchTextContent("You");
     });
 
     it("offers the helper no step down before the recipient has joined", async () => {
       hub.status = handingOver({ ...recipient, callerIsHelper: true, recipientJoined: false });
-      render(SetupHub);
+      await render(SetupHub);
 
       await expect
         .element(page.getByRole("heading", { name: "Set Nocturne up for Sam." }))
@@ -324,7 +354,7 @@ describe("SetupHub", () => {
 
     it("lets the helper step down once they can, and sends them to the dashboard", async () => {
       hub.status = handingOver({ ...recipient, callerIsHelper: true, canStepDown: true });
-      render(SetupHub);
+      await render(SetupHub);
 
       const card = page.getByTestId("hub-step-down");
       await expect.element(card.getByText("Can see and log treatments")).toBeVisible();

@@ -53,6 +53,8 @@ pub enum Footer<'a> {
 pub enum FooterLeft<'a> {
     /// The phone link is down: the user can fix it, unlike a stale sensor.
     NoPhone,
+    /// Readings are refused: see [`GlucoseState::clock_behind`].
+    ClockBehind,
     /// Why a stale reading is not updating, as the phone reported it.
     Notice(&'a Text<64>),
     Date,
@@ -92,6 +94,8 @@ pub fn footer(state: &GlucoseState, now: i64, phone_connected: bool) -> Footer<'
     }
     let left = if !phone_connected {
         FooterLeft::NoPhone
+    } else if state.clock_behind {
+        FooterLeft::ClockBehind
     } else if state.is_stale(now) && !state.notice.is_empty() {
         FooterLeft::Notice(&state.notice)
     } else {
@@ -218,8 +222,29 @@ mod tests {
     }
 
     #[test]
+    fn a_clock_that_is_behind_replaces_the_date_and_iob_at_once() {
+        let mut state = with_reading(100);
+        state.clock_behind = true;
+        state.notice.set(b"Cannot reach the server");
+        let expected = Footer::Line {
+            left: FooterLeft::ClockBehind,
+            right: None,
+        };
+        assert_eq!(footer(&state, 100, true), expected, "while fresh");
+        assert_eq!(footer(&state, 100 + 601, true), expected, "while stale");
+        assert_eq!(
+            footer(&state, 100, false),
+            Footer::Line {
+                left: FooterLeft::NoPhone,
+                right: None
+            }
+        );
+    }
+
+    #[test]
     fn an_alert_takes_the_footer() {
         let mut state = with_reading(100);
+        state.clock_behind = true;
         state.alert = Alert {
             level: AlertLevel::Urgent,
             received: 100,

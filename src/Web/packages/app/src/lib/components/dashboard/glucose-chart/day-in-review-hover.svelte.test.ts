@@ -65,7 +65,7 @@ describe("the hover on Day in review", () => {
   it.each([0.2, 0.213, 0.226, 0.239, 0.252, 0.8])(
     "over the basal track shows the reading there, and its point on the line, at %s of the width",
     async (fraction) => {
-      render(Harness, { dateRange: { from: new Date(from), to: new Date(to) } });
+      await render(Harness, { dateRange: { from: new Date(from), to: new Date(to) } });
       const { tooltip, plot } = await hoverBasal(fraction);
 
       await expect.poll(() => tooltip.textContent).toContain("137 mg/dL");
@@ -80,7 +80,7 @@ describe("the hover on Day in review", () => {
   );
 
   it("shows the insulin there and no glucose where the sensor gave no reading", async () => {
-    render(Harness, { dateRange: { from: new Date(from), to: new Date(to) } });
+    await render(Harness, { dateRange: { from: new Date(from), to: new Date(to) } });
     const { tooltip } = await hoverBasal(0.5);
 
     expect(tooltip.textContent).toContain("IOB");

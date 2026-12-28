@@ -22,6 +22,8 @@ namespace Nocturne.Infrastructure.Data.Services;
 /// or the credential's fingerprint; null for the public link, a Nightscout client and the system.
 /// </param>
 /// <param name="SnoozedUntil">When a snooze or its extension ends; null for any other event.</param>
+/// <param name="EndedAt">When a long gap ended the acknowledgement or mute; null while it stands, and for any other event.</param>
+/// <param name="SupersededBy">The name the rule that silenced the alarm, or reached nobody, had then; null for any other event.</param>
 public sealed record AlertExcursionEvent(
     Guid ExcursionId,
     AlertExcursionEventKind Kind,
@@ -29,7 +31,9 @@ public sealed record AlertExcursionEvent(
     AlertActorKind ActorKind,
     Guid? ActorId,
     string? ActorName,
-    DateTime? SnoozedUntil);
+    DateTime? SnoozedUntil,
+    DateTime? EndedAt = null,
+    string? SupersededBy = null);
 
 /// <summary>
 /// Thrown when a change to an alarm is made in a scope that names no one to record it as: an
@@ -109,6 +113,62 @@ public static class AlertExcursionEventLog
         }).Entity;
 
     /// <summary>
+    /// Adds the event of a silence that began at <paramref name="at"/> while <paramref name="higherRuleId"/>
+    /// was open, naming that rule as it is now, to be saved with the silence. Only a job decides a silence.
+    /// </summary>
+    public static async Task AddSupersededAsync(
+        NocturneDbContext db, Guid excursionId, DateTime at, Guid? higherRuleId, CancellationToken ct)
+    {
+        var name = await NameOfAsync(db, higherRuleId, ct);
+        AddBySystem(db, excursionId, AlertExcursionEventKind.Superseded, at).SupersededBy = name;
+    }
+
+    /// <summary>
+    /// Whether the last thing the timeline says of what silences the alarm is that the open rule
+    /// <paramref name="higherRuleId"/>, by its name now, reaches nobody.
+    /// </summary>
+    public static async Task<bool> SaysSupersederUnheardAsync(
+        NocturneDbContext db, Guid excursionId, Guid higherRuleId, CancellationToken ct)
+    {
+        var name = await NameOfAsync(db, higherRuleId, ct);
+        var events = db.AlertExcursionEvents.AsNoTracking().Where(e => e.AlertExcursionId == excursionId);
+        return await events.AnyAsync(
+            e => e.Kind == AlertExcursionEventKind.SupersederUnheard && e.SupersededBy == name
+                 && !events.Any(later => later.OccurredAt > e.OccurredAt
+                                         && (later.Kind == AlertExcursionEventKind.Superseded
+                                             || later.Kind == AlertExcursionEventKind.SupersessionEnded
+                                             || later.Kind == AlertExcursionEventKind.SupersederUnheard)), ct);
+    }
+
+    /// <summary>
+    /// Adds the event that the open rule <paramref name="higherRuleId"/> reaches nobody and so did not silence
+    /// the alarm, unless the timeline says it (<see cref="SaysSupersederUnheardAsync"/>). Whether it was added.
+    /// </summary>
+    public static async Task<bool> AddSupersederUnheardAsync(
+        NocturneDbContext db, Guid excursionId, DateTime at, Guid higherRuleId, CancellationToken ct)
+    {
+        if (await SaysSupersederUnheardAsync(db, excursionId, higherRuleId, ct))
+            return false;
+        AddBySystem(db, excursionId, AlertExcursionEventKind.SupersederUnheard, at).SupersededBy =
+            await NameOfAsync(db, higherRuleId, ct);
+        return true;
+    }
+
+    private static Task<string?> NameOfAsync(NocturneDbContext db, Guid? ruleId, CancellationToken ct) =>
+        db.AlertRules.AsNoTracking().Where(r => r.Id == ruleId).Select(r => r.Name).FirstOrDefaultAsync(ct);
+
+    /// <summary>Adds the event of a silence that ended at <paramref name="at"/> with the alarm still open, to be saved with it.</summary>
+    public static void AddSupersessionEnded(NocturneDbContext db, Guid excursionId, DateTime at) =>
+        AddBySystem(db, excursionId, AlertExcursionEventKind.SupersessionEnded, at);
+
+    /// <summary>The system as the scope of <paramref name="db"/> names it: the job or endpoint that ran the engine.</summary>
+    public static AlertActor SystemOf(NocturneDbContext db) => AlertActor.System(db.AuditContext?.Endpoint);
+
+    private static AlertExcursionEventEntity AddBySystem(
+        NocturneDbContext db, Guid excursionId, AlertExcursionEventKind kind, DateTime at) =>
+        Add(db, db.TenantId, excursionId, kind, SystemOf(db), at);
+
+    /// <summary>
     /// The events of <paramref name="excursionIds"/>, oldest first, read in a batch with the names of
     /// their actors.
     /// </summary>
@@ -145,7 +205,8 @@ public static class AlertExcursionEventLog
 
         return events
             .Select(e => new AlertExcursionEvent(
-                e.AlertExcursionId, e.Kind, e.OccurredAt, e.ActorKind, e.ActorId, NameOf(e), e.SnoozedUntil))
+                e.AlertExcursionId, e.Kind, e.OccurredAt, e.ActorKind, e.ActorId, NameOf(e), e.SnoozedUntil, e.EndedAt,
+                e.SupersededBy))
             .ToList();
     }
 

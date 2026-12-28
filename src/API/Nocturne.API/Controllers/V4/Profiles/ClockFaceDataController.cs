@@ -58,7 +58,6 @@ public class ClockFaceDataController(
     /// </summary>
     [HttpGet("{id:guid}/chart")]
     [AllowAnonymous]
-    [RemoteQuery]
     [EnableRateLimiting(ServiceRegistrationExtensions.ClockFaceDataRateLimitPolicy)]
     [ProducesResponseType(typeof(ClockFaceChart), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]

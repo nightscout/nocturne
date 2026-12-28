@@ -413,6 +413,7 @@ public class ComparisonOptions
     {
         "srvCreated",
         "srvModified",
+        "lastModified",
         "modifiedBy",
         "subject"
     };

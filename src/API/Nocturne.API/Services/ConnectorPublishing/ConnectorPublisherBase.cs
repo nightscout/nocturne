@@ -1,4 +1,6 @@
+using Nocturne.API.Services.Realtime;
 using Nocturne.API.Services.Audit;
+using Nocturne.API.Services.Uploads;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Events;
@@ -6,28 +8,36 @@ using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Repositories;
+using Nocturne.Core.Contracts.Uploads;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data;
+using Nocturne.Infrastructure.Data.Logging;
 
 namespace Nocturne.API.Services.ConnectorPublishing;
 
 /// <summary>
 /// The write shape every connector publisher shares: materialise the batch, skip an empty one,
 /// purify its free text, bulk-create it under system audit attribution, and report a store failure as
-/// <c>false</c>. Any other exception is a defect and reaches the connector's run.
+/// <c>false</c>. A record that can never be stored is refused alone (<see cref="RefuseAsync{TRecord}"/>). Any other
+/// exception is a defect and reaches the connector's run.
 /// </summary>
 internal abstract class ConnectorPublisherBase
 {
     private readonly IAuditContext _auditContext;
     private readonly PublishSkipTally _skips;
     private readonly IDocumentProcessingService _processing;
+    private readonly IRejectedUploadRecorder? _rejected;
+    private readonly TreatmentTelling? _telling;
 
     protected ConnectorPublisherBase(
         IAuditContext auditContext, PublishSkipTally skips, ITenantAccessor tenantAccessor,
-        IDocumentProcessingService processing, ILogger logger)
+        IDocumentProcessingService processing, ILogger logger, IRejectedUploadRecorder? rejected = null,
+        TreatmentTelling? telling = null)
     {
+        _rejected = rejected;
+        _telling = telling;
         _processing = processing ?? throw new ArgumentNullException(nameof(processing));
         _auditContext = auditContext ?? throw new ArgumentNullException(nameof(auditContext));
         _skips = skips ?? throw new ArgumentNullException(nameof(skips));
@@ -49,9 +59,35 @@ internal abstract class ConnectorPublisherBase
     /// <summary>
     /// System attribution for a write this base does not itself perform — an upsert loop rather
     /// than a bulk create. Same scope <see cref="PublishAsync"/> writes under, so a connector write
-    /// is never attributed to whichever user's request happened to trigger the sync.
+    /// is never attributed to whichever user's request happened to trigger the sync, and v1 and v3 clients are told of it
+    /// as of a sync (<see cref="TreatmentTelling.OfASync"/>).
     /// </summary>
-    protected IDisposable PushSystemAudit() => SystemAuditScope.Push(_auditContext);
+    protected IDisposable PushSystemAudit() => new SyncWrite(SystemAuditScope.Push(_auditContext), _telling?.OfASync());
+
+    /// <summary>As <see cref="PushSystemAudit"/>, for a write whose service attributes it itself.</summary>
+    protected IDisposable? TellAsASync() => _telling?.OfASync();
+
+    private sealed class SyncWrite(IDisposable audit, IDisposable? telling) : IDisposable
+    {
+        public void Dispose()
+        {
+            telling?.Dispose();
+            audit.Dispose();
+        }
+    }
+
+    /// <summary>
+    /// Runs <paramref name="delete"/> over <paramref name="legacyIds"/> in parts that name each row they delete. A delete of
+    /// more rows than <see cref="BulkDeleteLimits.NamedRows"/> names none, so the documents
+    /// upstream holds of them would stay, and a copy that takes the place of a deleted one would not be announced.
+    /// </summary>
+    protected static async Task<int> InPartsAsync(IReadOnlyCollection<string> legacyIds, Func<IReadOnlySet<string>, Task<int>> delete)
+    {
+        var deleted = 0;
+        foreach (var part in legacyIds.Distinct(StringComparer.Ordinal).Chunk(BulkDeleteLimits.NamedRows))
+            deleted += await delete(part.ToHashSet(StringComparer.Ordinal));
+        return deleted;
+    }
 
     /// <summary>
     /// Records what a write this base does not itself perform left out because the user had deleted
@@ -60,6 +96,60 @@ internal abstract class ConnectorPublisherBase
     protected void RecordSkippedDeleted(int count) => _skips.AddSkippedDeleted(count);
 
     protected void RecordRefused(int count) => _skips.AddRefused(count);
+
+    /// <summary>
+    /// Counts <paramref name="refused"/> in the sync and keeps the cause of each in the rejected uploads, where the
+    /// sync's own message sends the owner.
+    /// </summary>
+    protected async Task RefuseAsync<TRecord>(
+        IReadOnlyList<BulkWriteRejection<TRecord>> refused, Func<BulkWriteRejection<TRecord>, RefusedUpload> causeOf)
+    {
+        RecordRefused(refused.Count);
+        await UnstorableText.RecordAsync(refused, causeOf, _rejected);
+    }
+
+    /// <summary>
+    /// The records of <paramref name="records"/> that <paramref name="reasonFor"/> gives no reason to refuse. The others
+    /// are refused (<see cref="RefuseAsync{TRecord}"/>).
+    /// </summary>
+    protected async Task<List<TRecord>> WithoutRefusedAsync<TRecord>(
+        IReadOnlyList<TRecord> records, Func<TRecord, string?> reasonFor, Func<BulkWriteRejection<TRecord>, RefusedUpload> causeOf)
+    {
+        var (storable, refused) = UnstorableText.Split(records, reasonFor);
+        await RefuseAsync(refused, causeOf);
+        return storable;
+    }
+
+    /// <summary>
+    /// <see cref="StoreRefusal.WriteEachRefusedAloneAsync{T, TResult}"/> over <paramref name="records"/>, with each record
+    /// the store refuses refused (<see cref="RefuseAsync{TRecord}"/>).
+    /// </summary>
+    protected async Task<IReadOnlyList<TResult>> WriteRefusingAsync<TRecord, TResult>(
+        IReadOnlyList<TRecord> records, string source, Func<IReadOnlyList<TRecord>, Task<TResult>> write)
+    {
+        var refused = new List<BulkWriteRejection<TRecord>>();
+        try
+        {
+            return await StoreRefusal.WriteEachRefusedAloneAsync(records, write, (record, refusal) =>
+            {
+                var reason = StoreRefusal.ReasonFor(refusal)!;
+                Logger.LogRefused(typeof(TRecord).Name, reason, source, refusal);
+                refused.Add(new BulkWriteRejection<TRecord>(refused.Count, record, reason));
+            });
+        }
+        finally
+        {
+            await RefuseAsync(refused, r => UnstorableText.Of(r, source));
+        }
+    }
+
+    /// <summary><see cref="WriteRefusingAsync{TRecord, TResult}"/> for a write that takes one record.</summary>
+    protected Task WriteRefusingAsync<TRecord>(TRecord record, string source, Func<Task> write) =>
+        WriteRefusingAsync<TRecord, bool>([record], source, async _ =>
+        {
+            await write();
+            return true;
+        });
 
     /// <summary>
     /// A failed publish reaches the connector only as <c>false</c>, so this is the one place the cause,
@@ -75,10 +165,13 @@ internal abstract class ConnectorPublisherBase
             TenantAccessor.IsResolved ? TenantAccessor.TenantId : null);
 
     /// <summary>
-    /// <paramref name="records"/> are purified (<see cref="Purify{TRecord}"/>) before <paramref name="beforeWrite"/> runs.
+    /// <paramref name="records"/> are purified (<see cref="Purify{TRecord}"/>), and those with an identity that cannot be
+    /// stored refused, before <paramref name="beforeWrite"/> runs: what it deletes stays deleted when the write fails.
     /// <paramref name="beforeWrite"/> runs inside the system audit scope: a preparation step that
     /// writes (an auto-created insulin, a reconcile of the source's window) is attributed to the sync,
-    /// and a user-attributed delete would permanently block re-import.
+    /// and a user-attributed delete would permanently block re-import. <paramref name="afterWrite"/> runs in the same scope
+    /// on what the write returned, the rows it found unchanged among them; a store failure in it fails the publish, so
+    /// the connector sends the batch again.
     /// </summary>
     protected async Task<bool> PublishAsync<TRecord>(
         IEnumerable<TRecord> records,
@@ -86,7 +179,9 @@ internal abstract class ConnectorPublisherBase
         string source,
         WriteOrigin origin,
         CancellationToken ct,
-        Func<List<TRecord>, Task>? beforeWrite = null)
+        Func<List<TRecord>, Task>? beforeWrite = null,
+        Func<BulkWrite<TRecord>, Task>? afterWrite = null)
+        where TRecord : IV4Record
     {
         var recordType = typeof(TRecord).Name;
         var recordList = records.ToList();
@@ -95,14 +190,19 @@ internal abstract class ConnectorPublisherBase
             if (recordList.Count == 0) return true;
 
             Purify(recordList);
+            recordList = await WithoutUnstorableAsync(recordList, source);
+            if (recordList.Count == 0) return true;
 
-            using (SystemAuditScope.Push(_auditContext))
+            using (PushSystemAudit())
             {
                 if (beforeWrite is not null)
                     await beforeWrite(recordList);
 
-                var written = await repository.BulkCreateAsync(recordList, origin, ct);
+                var written = Together(await WriteRefusingAsync(
+                    recordList, source, batch => repository.BulkCreateAsync(batch, origin, ct)));
                 _skips.AddSkippedDeleted(written.SkippedDeleted);
+                if (afterWrite is not null)
+                    await afterWrite(written);
             }
 
             Logger.LogDebug(
@@ -117,11 +217,31 @@ internal abstract class ConnectorPublisherBase
     }
 
     /// <summary>
+    /// The records of <paramref name="records"/> whose identities fit their columns
+    /// (<see cref="UnstorableText.ReasonFor(IV4Record)"/>). The others are refused (<see cref="RefuseAsync{TRecord}"/>).
+    /// </summary>
+    protected Task<List<TRecord>> WithoutUnstorableAsync<TRecord>(IReadOnlyList<TRecord> records, string source)
+        where TRecord : IV4Record =>
+        WithoutRefusedAsync(records, r => UnstorableText.ReasonFor(r), r => UnstorableText.Of(r, source));
+
+    private static BulkWrite<TRecord> Together<TRecord>(IReadOnlyList<BulkWrite<TRecord>> writes) =>
+        writes is [var whole]
+            ? whole
+            : new BulkWrite<TRecord>([.. writes.SelectMany(w => w)], writes.Sum(w => w.SkippedDeleted))
+            {
+                Updated = [.. writes.SelectMany(w => w.Updated)],
+                Unchanged = [.. writes.SelectMany(w => w.Unchanged)],
+                HeldByAnother = [.. writes.SelectMany(w => w.HeldByAnother)],
+            };
+
+    /// <summary>
     /// Moves each live row of <paramref name="source"/> that a record of <paramref name="records"/> names
     /// by legacy id by <paramref name="redate"/> (<see cref="StoredRedate"/>), under the same system
     /// attribution as <see cref="PublishAsync"/>. <paramref name="beforeWrite"/> runs on the moved rows
     /// before any is written. They are written newest first, <see cref="StoredRedate.WriteChunk"/> to a
     /// transaction, so a run that stops leaves the older rows for the next one.
+    /// With <paramref name="keyed"/> a record also names the row that holds its sync key: a row whose amount the source
+    /// changed has a new one beside its first legacy id (<see cref="ISyncKeyedRepository{T}.ReplaceChangedAsync"/>).
     /// </summary>
     /// <remarks>
     /// A batch upsert inserts a row it does not find live, and the id of a system-deleted row then fails the
@@ -133,18 +253,19 @@ internal abstract class ConnectorPublisherBase
         string source,
         Func<TRecord, TRecord, bool> redate,
         CancellationToken ct,
-        Func<List<TRecord>, CancellationToken, Task>? beforeWrite = null)
+        Func<List<TRecord>, CancellationToken, Task>? beforeWrite = null,
+        WriteOrigin origin = WriteOrigin.Backfill,
+        ISyncKeyedRepository<TRecord>? keyed = null)
         where TRecord : class, IV4Record
     {
-        var wanted = StoredRedate.ByLegacyId(records);
         var moved = new List<TRecord>();
         try
         {
-            using (SystemAuditScope.Push(_auditContext))
+            using (PushSystemAudit())
             {
-                moved.AddRange((await StoredRedate.ReadAsync(repository, wanted.Keys, source, ct))
-                    .Where(pair => redate(pair.Value, wanted[pair.Key]))
-                    .Select(pair => pair.Value)
+                moved.AddRange((await StoredRedate.ReadNamedAsync(repository, keyed, records, source, ct))
+                    .Where(named => redate(named.Row, named.Record))
+                    .Select(named => named.Row)
                     .OrderByDescending(row => row.Timestamp));
                 if (moved.Count == 0)
                     return true;
@@ -153,14 +274,14 @@ internal abstract class ConnectorPublisherBase
                     await beforeWrite(moved, ct);
                 foreach (var rows in moved.Chunk(StoredRedate.WriteChunk))
                 {
-                    var live = (await StoredRedate.ReadAsync(repository, rows.Select(row => row.LegacyId!), source, ct))
-                        .Values.Select(row => row.Id).ToHashSet();
-                    await repository.BulkUpsertAsync(rows.Where(row => live.Contains(row.Id)), WriteOrigin.Backfill, ct);
+                    var live = (await StoredRedate.ReadNamedAsync(repository, keyed, rows, source, ct))
+                        .Select(named => named.Row.Id).ToHashSet();
+                    await repository.BulkUpsertAsync(rows.Where(row => live.Contains(row.Id)), origin, ct);
                 }
             }
 
             Logger.LogInformation(
-                "Moved {Count} stored {RecordType} records of {Source} to the times the source now reads",
+                "Gave {Count} stored {RecordType} records of {Source} what the source now reads for them",
                 moved.Count, typeof(TRecord).Name, source);
             return true;
         }
@@ -169,66 +290,6 @@ internal abstract class ConnectorPublisherBase
             LogPublishFailure(ex, moved, source);
             return false;
         }
-    }
-
-    /// <summary>
-    /// Publishes the records of <paramref name="records"/> that none of <paramref name="heldBy"/>
-    /// holds, under their id or under the <see cref="ProcessableDocumentBase.UpstreamIdentifier"/>
-    /// a written-back copy returns with. Records without an id are dropped: nothing could tell them
-    /// apart from what is stored.
-    /// </summary>
-    /// <param name="records">The candidate records, held or not.</param>
-    /// <param name="publish">Writes the unheld records and returns whether the write succeeded.</param>
-    /// <param name="source">The connector source named in the failure log.</param>
-    /// <param name="heldBy">One lookup per table the record type decomposes into, such as <see cref="HeldAsync"/>.</param>
-    /// <returns>How many were written, or null when a lookup or the write failed.</returns>
-    protected Task<int?> PublishUnheldAsync<TRecord>(
-        IEnumerable<TRecord> records,
-        Func<List<TRecord>, Task<bool>> publish,
-        string source,
-        params Func<IReadOnlyCollection<string>, Task<IReadOnlySet<string>>>[] heldBy)
-        where TRecord : ProcessableDocumentBase
-        => PublishUnheldAsync(
-            records,
-            async unheld => await publish(unheld) ? unheld.Count : (int?)null,
-            source, heldBy);
-
-    /// <summary>
-    /// As the other overload, for a <paramref name="publish"/> that reports how many records it
-    /// wrote, or null when the write failed.
-    /// </summary>
-    protected async Task<int?> PublishUnheldAsync<TRecord>(
-        IEnumerable<TRecord> records,
-        Func<List<TRecord>, Task<int?>> publish,
-        string source,
-        params Func<IReadOnlyCollection<string>, Task<IReadOnlySet<string>>>[] heldBy)
-        where TRecord : ProcessableDocumentBase
-    {
-        List<TRecord> unheld;
-        try
-        {
-            var identified = records.Where(r => r.Id is { Length: > 0 }).ToList();
-            var ids = identified.SelectMany(KeysOf).ToHashSet(StringComparer.Ordinal);
-            var held = new HashSet<string>(StringComparer.Ordinal);
-            foreach (var lookup in heldBy)
-            {
-                if (identified.Any(r => !KeysOf(r).Any(held.Contains)))
-                    held.UnionWith(await lookup(ids));
-            }
-
-            unheld = identified.Where(r => !KeysOf(r).Any(held.Contains)).ToList();
-        }
-        catch (Exception ex) when (StoreFailure.Is(ex))
-        {
-            Logger.LogError(ex, "Failed to compare recent {RecordType} records with what is stored for {Source}",
-                typeof(TRecord).Name, source);
-            return null;
-        }
-
-        if (unheld.Count == 0)
-            return 0;
-
-        return await publish(unheld);
     }
 
     /// <summary>
@@ -324,29 +385,6 @@ internal abstract class ConnectorPublisherBase
         yield return record.Id!;
         if (record.UpstreamIdentifier is { Length: > 0 } identifier)
             yield return identifier;
-    }
-
-    /// <summary>
-    /// The ids among <paramref name="ids"/> <paramref name="repository"/> holds as legacy ids, or as
-    /// the 24-hex prefix a held uuid-shaped legacy id is written back under
-    /// (<see cref="ILegacyKeyedRepository{TRecord}.ResolveUuidLegacyIdsAsync"/>).
-    /// </summary>
-    protected static async Task<IReadOnlySet<string>> HeldAsync<TRecord>(
-        ILegacyKeyedRepository<TRecord> repository, IReadOnlyCollection<string> ids, CancellationToken ct)
-        where TRecord : class, IV4Record
-    {
-        var resolved = (await repository.ResolveUuidLegacyIdsAsync(ids, ct)).ToList();
-        var held = new HashSet<string>(
-            (await repository.GetHeldLegacyIdsAsync(
-                ids.Concat(resolved.Select(r => r.LegacyId)).ToHashSet(StringComparer.Ordinal), ct)).Held,
-            StringComparer.Ordinal);
-        foreach (var uuid in resolved)
-        {
-            if (held.Contains(uuid.LegacyId))
-                held.Add(uuid.WireId);
-        }
-
-        return held;
     }
 
     /// <summary>

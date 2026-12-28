@@ -1,0 +1,51 @@
+{
+  "schema_version": 1,
+  "scenario": "long-gap-unacknowledged",
+  "steps": [
+    {
+      "result": {
+        "rule_id": "00000000-0000-0000-0000-000000000000",
+        "root": true,
+        "transition": "opened",
+        "tracker": {
+          "state": "active",
+          "excursion": 1
+        },
+        "next_change_at": "2026-01-05T12:12:00Z"
+      },
+      "tracker": {
+        "state": "active"
+      }
+    },
+    {
+      "result": {
+        "rule_id": "00000000-0000-0000-0000-000000000000",
+        "root": true,
+        "transition": "continues",
+        "tracker": {
+          "state": "active",
+          "excursion": 1
+        },
+        "next_change_at": "2026-01-05T12:17:00Z"
+      },
+      "tracker": {
+        "state": "active"
+      }
+    },
+    {
+      "result": {
+        "rule_id": "00000000-0000-0000-0000-000000000000",
+        "root": true,
+        "transition": "continues",
+        "tracker": {
+          "state": "active",
+          "excursion": 1
+        },
+        "next_change_at": "2026-01-05T17:17:00Z"
+      },
+      "tracker": {
+        "state": "active"
+      }
+    }
+  ]
+}

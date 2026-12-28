@@ -38,7 +38,11 @@
     </p>
   {:else if list.length === 0}
     <p class="text-sm text-muted-foreground">
-      {#if goals.state === TenantOverviewGoalsState.Failed}The goals did not load.{:else}None set{/if}
+      {#if goals.state === TenantOverviewGoalsState.Failed}
+        The goals did not load.
+      {:else}
+        None set
+      {/if}
     </p>
   {:else}
     {#if limited}

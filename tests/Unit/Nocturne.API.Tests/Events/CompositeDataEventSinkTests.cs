@@ -54,11 +54,12 @@ public class CompositeDataEventSinkTests
     {
         var created = new List<Entry> { new() { Id = "1" } };
         var updated = new List<Entry> { new() { Id = "2" } };
+        var removed = new List<Entry> { new() { Id = "3" } };
 
-        await _sut.OnServedChangedAsync(created, updated);
+        await _sut.OnServedChangedAsync(created, updated, removed);
 
-        _sink1.Verify(s => s.OnServedChangedAsync(created, updated, It.IsAny<CancellationToken>()), Times.Once);
-        _sink2.Verify(s => s.OnServedChangedAsync(created, updated, It.IsAny<CancellationToken>()), Times.Once);
+        _sink1.Verify(s => s.OnServedChangedAsync(created, updated, removed, It.IsAny<CancellationToken>()), Times.Once);
+        _sink2.Verify(s => s.OnServedChangedAsync(created, updated, removed, It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]

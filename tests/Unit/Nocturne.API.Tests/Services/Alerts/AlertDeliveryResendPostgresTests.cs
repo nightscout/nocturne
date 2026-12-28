@@ -187,7 +187,18 @@ public sealed class AlertDeliveryResendPostgresTests(AlertDeliveryResendPostgres
         return muted;
     }
 
+    /// <summary>
+    /// The rule's channels after one save removed them all and a second added
+    /// <paramref name="channels"/>, so each has a new id and is known only by its type and destination.
+    /// </summary>
     private async Task<IReadOnlyList<AlertRuleChannelSnapshot>> ResaveAsync(
+        Seeded seeded, params AlertRuleChannelSnapshot[] channels)
+    {
+        await SaveChannelsAsync(seeded);
+        return await SaveChannelsAsync(seeded, channels);
+    }
+
+    private async Task<IReadOnlyList<AlertRuleChannelSnapshot>> SaveChannelsAsync(
         Seeded seeded, params AlertRuleChannelSnapshot[] channels)
     {
         var repository = new AlertRuleRepository(new SuppliedContextFactory(seeded.Context), TimeProvider.System);
@@ -256,6 +267,39 @@ public sealed class AlertDeliveryResendPostgresTests(AlertDeliveryResendPostgres
         var rows = await DeliveriesAsync(seeded);
         rows[levelOne.Id].Status.Should().Be("delivered");
         rows[levelOne.Id].LastError.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_resend_does_not_send_again_to_a_channel_whose_send_failed()
+    {
+        var failed = Webhook(fromLevel: 0);
+        var owed = OtherWebhook(fromLevel: 0);
+        var seeded = await SeedAsync([failed, owed]);
+        var failedRow = await SeedRowAsync(seeded, failed, "failed");
+        await SeedRowAsync(seeded, owed);
+
+        await Service(seeded).DispatchAsync(seeded.Instance, [failed, owed], Payload(seeded), CancellationToken.None);
+
+        var rows = await DeliveriesAsync(seeded);
+        rows.Should().HaveCount(2);
+        (rows[failed.Id].Id, rows[failed.Id].Status).Should().Be((failedRow, "failed"));
+        rows[owed.Id].Status.Should().Be("delivered");
+    }
+
+    /// <summary>The bot reads the stored payload to send the alert again as a template, and a fallback carries it.</summary>
+    [Fact]
+    public async Task A_resend_stores_the_payload_it_sends_on_the_row_it_uses_again()
+    {
+        var channel = Webhook(fromLevel: 0);
+        var seeded = await SeedAsync([channel]);
+        var row = await SeedRowAsync(seeded, channel);
+
+        await Service(seeded).DispatchAsync(
+            seeded.Instance, [channel], Payload(seeded) with { GlucoseValue = 48 }, CancellationToken.None);
+
+        var stored = (await DeliveriesAsync(seeded))[channel.Id];
+        stored.Id.Should().Be(row);
+        System.Text.Json.JsonSerializer.Deserialize<AlertPayload>(stored.Payload)!.GlucoseValue.Should().Be(48);
     }
 
     [Fact]
@@ -550,6 +594,22 @@ public sealed class AlertDeliveryResendPostgresTests(AlertDeliveryResendPostgres
     }
 
     [Fact]
+    public async Task A_resend_after_a_save_that_keeps_the_channels_sends_each_pending_row_of_its_own_channel()
+    {
+        var first = Webhook(0);
+        var second = Webhook(0);
+        var seeded = await SeedAsync([first, second]);
+        var delivered = await SeedRowAsync(seeded, first, status: "delivered");
+        var pending = await SeedRowAsync(seeded, second);
+        var current = await SaveChannelsAsync(seeded, first, second);
+
+        await Service(seeded).DispatchAsync(seeded.Instance, current, Payload(seeded), CancellationToken.None);
+
+        (await AllRowsAsync(seeded)).Select(r => (r.Id, r.AlertRuleChannelId, r.Status)).Should().BeEquivalentTo(
+            [(delivered, (Guid?)first.Id, "delivered"), (pending, (Guid?)second.Id, "delivered")]);
+    }
+
+    [Fact]
     public async Task A_resend_after_a_rule_save_keeps_a_shared_row_while_one_of_its_channels_is_still_owed()
     {
         var levelZero = Webhook(0);
@@ -616,5 +676,59 @@ public sealed class AlertDeliveryResendPostgresTests(AlertDeliveryResendPostgres
         (reused.Status, reused.AlertRuleChannelId).Should().Be(("delivered", current[0].Id));
         var dropped = await RowAsync(seeded, secondRow);
         (dropped.Status, dropped.LastError).Should().Be(("failed", "The channel was removed from the rule"));
+    }
+
+    [Fact]
+    public async Task A_resend_leaves_the_pending_rows_of_another_alert_of_the_rule()
+    {
+        var levelZero = Webhook(0);
+        var levelOne = Webhook(1);
+        var seeded = await SeedAsync([levelZero, levelOne]);
+        var other = seeded with { Instance = Guid.CreateVersion7(), Excursion = Guid.CreateVersion7() };
+        await using (var db = seeded.Context())
+        {
+            db.AlertExcursions.Add(new AlertExcursionEntity
+            {
+                Id = other.Excursion,
+                TenantId = other.Tenant,
+                AlertRuleId = _rule,
+                StartedAt = DateTime.UtcNow.AddMinutes(-20),
+            });
+            db.AlertInstances.Add(new AlertInstanceEntity
+            {
+                Id = other.Instance,
+                TenantId = other.Tenant,
+                AlertExcursionId = other.Excursion,
+                TriggeredAt = DateTime.UtcNow.AddMinutes(-20),
+            });
+            await db.SaveChangesAsync();
+        }
+        var othersRow = await SeedRowAsync(other, levelOne);
+        await SeedRowAsync(seeded, levelZero);
+        var unowed = await SeedRowAsync(seeded, levelOne);
+
+        await Service(seeded).DispatchAsync(seeded.Instance, [levelZero, levelOne], Payload(seeded), CancellationToken.None);
+
+        (await RowAsync(seeded, unowed)).Status.Should().Be("failed");
+        var kept = await RowAsync(seeded, othersRow);
+        (kept.Status, kept.LastError).Should().Be(("pending", null));
+    }
+
+    /// <summary>A row settled here would keep a later report of its send from being recorded.</summary>
+    [Fact]
+    public async Task A_resend_leaves_the_row_of_a_chat_channel_it_sends_again_pending_until_the_bot_reports()
+    {
+        var chat = new AlertRuleChannelSnapshot(
+            Guid.CreateVersion7(), _rule, ChannelType.DiscordChannel, "1234567890123456789", null, 0);
+        var seeded = await SeedAsync([chat]);
+        var pending = await SeedRowAsync(seeded, chat);
+        var service = Service(seeded);
+
+        await service.DispatchAsync(seeded.Instance, [chat], Payload(seeded), CancellationToken.None);
+
+        var row = await RowAsync(seeded, pending);
+        (row.Status, row.LastError).Should().Be(("pending", null));
+        await service.MarkFailedAsync(pending, "Cannot send to this channel", ChatSendFailure.Refused, CancellationToken.None);
+        (await RowAsync(seeded, pending)).LastError.Should().Be("Cannot send to this channel");
     }
 }

@@ -20,6 +20,7 @@ namespace Nocturne.Infrastructure.Data.Tests.Repositories;
 /// EF InMemory honours the <c>e.TenantId == context.TenantId</c> global filter but has no Row-Level
 /// Security; <c>AlertRepositorySweepIntegrationTests</c> covers the same reads under RLS.
 /// </remarks>
+[Trait("Category", "Unit")]
 public class AlertRepositoryTenantScopingTests
 {
     private static readonly Guid TenantA = Guid.Parse("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
@@ -108,7 +109,7 @@ public class AlertRepositoryTenantScopingTests
     }
 
     [Fact]
-    public async Task GetUnacknowledgedExcursionIdsAsync_ReturnsOpenUnacknowledgedExcursionsOfTheManagedRules()
+    public async Task GetOpenExcursionIdsAsync_ReturnsTheOpenExcursionsOfTheManagedRules_AcknowledgedOrNot()
     {
         var options = NewStore();
         var managed = NewRule(TenantA, "Managed");
@@ -119,6 +120,7 @@ public class AlertRepositoryTenantScopingTests
         otherTenant.ManagedBy = "tracker:1";
         var start = new DateTime(2026, 1, 5, 12, 0, 0, DateTimeKind.Utc);
         var open = Guid.NewGuid();
+        var acknowledged = Guid.NewGuid();
         await SeedAsync(options, ctx =>
         {
             ctx.AlertRules.AddRange(managed, otherOwner, otherTenant);
@@ -126,7 +128,7 @@ public class AlertRepositoryTenantScopingTests
                 new AlertExcursionEntity { Id = open, TenantId = TenantA, AlertRuleId = managed.Id, StartedAt = start },
                 new AlertExcursionEntity
                 {
-                    Id = Guid.NewGuid(), TenantId = TenantA, AlertRuleId = managed.Id, StartedAt = start,
+                    Id = acknowledged, TenantId = TenantA, AlertRuleId = managed.Id, StartedAt = start,
                     AcknowledgedAt = start.AddMinutes(1),
                 },
                 new AlertExcursionEntity
@@ -139,9 +141,40 @@ public class AlertRepositoryTenantScopingTests
         });
         var repo = Repository(options, scopeTenant: TenantA);
 
-        var ids = await repo.GetUnacknowledgedExcursionIdsAsync("tracker:1", CancellationToken.None);
+        var ids = await repo.GetOpenExcursionIdsAsync("tracker:1", CancellationToken.None);
 
-        ids.Should().Equal(open);
+        ids.Should().BeEquivalentTo([open, acknowledged]);
+    }
+
+    [Fact]
+    public async Task GetAutoResolveExcursionsAsync_LeavesOutARuleThatIsOffOrWhoseAutoResolveIs()
+    {
+        const string conditions = """{"schema_version":2,"type":"threshold","threshold":{"operator":">","value":80}}""";
+        var options = NewStore();
+        AlertRuleEntity Rule(string name, bool enabled, bool autoResolve)
+        {
+            var rule = NewRule(TenantA, name);
+            (rule.IsEnabled, rule.AutoResolveEnabled, rule.AutoResolveParams) = (enabled, autoResolve, conditions);
+            return rule;
+        }
+        AlertRuleEntity[] rules =
+        [
+            Rule("Auto-resolve off, conditions kept", enabled: true, autoResolve: false),
+            Rule("Auto-resolve on", enabled: true, autoResolve: true),
+            Rule("Rule off", enabled: false, autoResolve: true),
+        ];
+        await SeedAsync(options, ctx =>
+        {
+            ctx.AlertRules.AddRange(rules);
+            ctx.AlertExcursions.AddRange(rules.Select(r => new AlertExcursionEntity
+            {
+                Id = Guid.NewGuid(), TenantId = TenantA, AlertRuleId = r.Id, StartedAt = DateTime.UtcNow,
+            }));
+        });
+
+        var excursions = await Repository(options, scopeTenant: TenantA).GetAutoResolveExcursionsAsync(CancellationToken.None);
+
+        excursions.Select(e => e.Rule.Name).Should().Equal("Auto-resolve on");
     }
 
     [Fact]
@@ -204,8 +237,10 @@ public class AlertRepositoryTenantScopingTests
         inHysteresis.Should().BeEquivalentTo([new HysteresisExcursionSnapshot(legacyExcursion, TenantA, legacy.Id, null)]);
     }
 
-    [Fact]
-    public async Task GetTenantAlertContextAsync_FromAScopeWithNoTenant_ReadsTheGivenTenantsPatientName()
+    [Theory]
+    [InlineData(true, "Alex")]
+    [InlineData(false, "Blake")]
+    public async Task GetTenantAlertContextAsync_FromAScopeWithNoTenant_ReadsTheGivenTenants(bool first, string patient)
     {
         var options = NewStore();
         await SeedAsync(options, ctx =>
@@ -217,9 +252,12 @@ public class AlertRepositoryTenantScopingTests
         });
         var repo = Repository(options, scopeTenant: Guid.Empty);
 
-        var context = await repo.GetTenantAlertContextAsync(TenantA, CancellationToken.None);
+        var asked = first ? TenantA : TenantB;
 
-        context!.SubjectName.Should().Be("Alex");
+        var context = await repo.GetTenantAlertContextAsync(asked, CancellationToken.None);
+
+        context!.TenantId.Should().Be(asked);
+        context.SubjectName.Should().Be(patient);
     }
 
     [Theory]

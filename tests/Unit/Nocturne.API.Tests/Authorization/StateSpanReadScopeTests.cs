@@ -1,4 +1,5 @@
 using System.Reflection;
+using System.Text.Json;
 using FluentAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -81,6 +82,49 @@ public class StateSpanReadScopeTests
     }
 
     [Fact]
+    public async Task TheList_NamesTheCategoriesItLeftOut()
+    {
+        var page = await ListAsync(null, Scope.DevicesRead, Scope.GlucoseRead);
+
+        page.OmittedCategories.Should().BeEquivalentTo(
+            Enum.GetValues<StateSpanCategory>().Except(
+            [
+                StateSpanCategory.PumpMode, StateSpanCategory.PumpConnectivity, StateSpanCategory.DataExclusion,
+            ]));
+    }
+
+    [Fact]
+    public async Task TheList_ForACallerWithEveryScope_LeftNothingOut()
+    {
+        (await ListAsync(null, Scope.DevicesRead, Scope.GlucoseRead, Scope.TreatmentsRead, Scope.TherapyRead))
+            .OmittedCategories.Should().BeEmpty();
+        (await ListAsync(null, Scope.FullAccess)).OmittedCategories.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task TheList_OfOneCategory_LeftNothingOut()
+    {
+        (await ListAsync(StateSpanCategory.PumpMode, Scope.DevicesRead)).OmittedCategories.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task TheList_KeepsThePageAndAddsTheLeftOutCategoriesByName()
+    {
+        var page = await ListAsync(null, Scope.DevicesRead, Scope.GlucoseRead, Scope.TreatmentsRead);
+
+        using var json = JsonDocument.Parse(JsonSerializer.Serialize(page, JsonSerializerOptions.Web));
+        json.RootElement.GetProperty("data").ValueKind.Should().Be(JsonValueKind.Array);
+        json.RootElement.GetProperty("pagination").GetProperty("limit").GetInt32().Should().Be(100);
+        json.RootElement.GetProperty("omittedCategories").EnumerateArray().Select(e => e.GetString())
+            .Should().Equal(nameof(StateSpanCategory.Profile));
+    }
+
+    private static async Task<StateSpanPage> ListAsync(StateSpanCategory? category, params string[] scopes) =>
+        (await Build(new Mock<IStateSpanService>(), scopes).GetStateSpans(category: category))
+            .Result.Should().BeOfType<OkObjectResult>()
+            .Which.Value.Should().BeOfType<StateSpanPage>().Subject;
+
+    [Fact]
     public async Task TheList_RefusesACategoryTheCallerCannotRead()
     {
         var service = new Mock<IStateSpanService>(MockBehavior.Strict);
@@ -90,6 +134,36 @@ public class StateSpanReadScopeTests
 
         result.Result.Should().BeOfType<ScopeForbiddenResult>()
             .Which.StatusCode.Should().Be(StatusCodes.Status403Forbidden);
+    }
+
+    [Fact]
+    public async Task TheOpenSpans_AreThoseTheCallerCanRead_AndSayWhetherItCanEndThem()
+    {
+        var now = new DateTimeOffset(2026, 4, 30, 12, 0, 0, TimeSpan.Zero);
+        var service = new Mock<IStateSpanService>();
+        service.Setup(s => s.GetOpenAtAsync(It.IsAny<StateSpanCategory>(), now.UtcDateTime, It.IsAny<CancellationToken>()))
+            .ReturnsAsync((StateSpanCategory category, DateTime at, CancellationToken _) =>
+            [
+                new StateSpan { Id = $"{category}-old", Category = category, StartTimestamp = at.AddHours(-24).AddMilliseconds(-1) },
+                new StateSpan { Id = $"{category}-day", Category = category, StartTimestamp = at.AddHours(-24) },
+            ]);
+        async Task<IEnumerable<(string?, bool, bool)>> OpenAsync(params string[] scopes)
+        {
+            var result = await Build(service, scopes).GetOpenStateSpans(new FixedTime(now), CancellationToken.None);
+            return ((OpenStateSpan[])((OkObjectResult)result.Result!).Value!).Select(s => (s.Id, s.EndUnknown, s.CanEnd));
+        }
+
+        (await OpenAsync(Scope.TreatmentsReadWrite)).Should().Equal(("Exercise-day", false, true), ("Exercise-old", true, true));
+        (await OpenAsync(Scope.DevicesRead)).Should().Equal(
+            ("PumpConnectivity-day", false, false), ("PumpConnectivity-old", true, false));
+        (await OpenAsync(Scope.AlertsRead)).Should().BeEmpty();
+        (await OpenAsync(Scope.TreatmentsReadWrite, Scope.DevicesRead)).Should().HaveCount(4)
+            .And.OnlyContain(s => s.Item3 == s.Item1!.StartsWith("Exercise"));
+    }
+
+    private sealed class FixedTime(DateTimeOffset now) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => now;
     }
 
     [Fact]

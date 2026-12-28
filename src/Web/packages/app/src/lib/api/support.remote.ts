@@ -1,11 +1,17 @@
 import { getRequestEvent, form } from "$app/server";
 import { error } from "@sveltejs/kit";
 import { errorStatus } from "#lib/forms/submit-error.js";
+import {
+  issueNeedsTitleAndDescription,
+  issueNotSent,
+  supportNotSetUp,
+} from "#lib/api/remote-messages.svelte.js";
 
 export {
   getFallbackUrl,
   getSupportConfig,
   getSupportDiagnostics,
+  getSupportReporter,
 } from "#lib/api/generated/supports.generated.remote.js";
 
 /**
@@ -25,6 +31,9 @@ type IssueFormInput = {
   timeRange?: string;
   diagnosticInfo: string;
   images?: File[];
+  contactEmail?: string;
+  /** The account whose name, email and site the form showed as sent. */
+  shownAccountId?: string;
 };
 
 /**
@@ -38,7 +47,7 @@ export const submitIssue = form("unchecked", async (data: IssueFormInput) => {
   const { apiClient } = getRequestEvent().locals;
 
   if (!data.title?.trim() || !data.description?.trim()) {
-    throw error(400, "Title and description are required");
+    throw error(400, issueNeedsTitleAndDescription());
   }
 
   // Files arrive as SvelteKit's lazy file proxies; materialise them into real
@@ -52,8 +61,11 @@ export const submitIssue = form("unchecked", async (data: IssueFormInput) => {
   if (data.channel === "operator") {
     // Resolve operator URL server-side to prevent SSRF via client-supplied URLs
     const config = await apiClient.support.getSupportConfig();
+    // The request below has no session, so a report that names its sender goes through the API.
+    if (config.reporterShared) return await submitThroughApi(data, images);
+
     const url = config.accountBilling?.url;
-    if (!url) throw error(400, "Operator support not configured");
+    if (!url) throw error(400, supportNotSetUp());
 
     const formData = new FormData();
     formData.append("template", data.template);
@@ -77,11 +89,18 @@ export const submitIssue = form("unchecked", async (data: IssueFormInput) => {
 
     if (!response.ok) {
       console.error(`Error in support.submitIssue: operator endpoint returned ${response.status}`);
-      throw error(502, "Operator support endpoint rejected the issue");
+      throw error(502, issueNotSent());
     }
 
     return await response.json();
   }
+
+  return await submitThroughApi(data, images);
+});
+
+async function submitThroughApi(data: IssueFormInput, images: File[]) {
+  const { locals } = getRequestEvent();
+  const { apiClient } = locals;
 
   try {
     // The generated remote can't model this endpoint's multipart file upload,
@@ -96,13 +115,19 @@ export const submitIssue = form("unchecked", async (data: IssueFormInput) => {
       data.cgmSource || undefined,
       data.timeRange || undefined,
       data.diagnosticInfo,
-      images.map((file) => ({ data: file, fileName: file.name }))
+      images.map((file) => ({ data: file, fileName: file.name })),
+      data.contactEmail || undefined,
+      data.shownAccountId || undefined
     );
   } catch (err) {
     const status = errorStatus(err);
-    if (status === 401) getRequestEvent().locals.answerUnauthorizedCommand();
+    if (status === 401) {
+      if (locals.guestLinkExpired) locals.answerUnauthorizedCommand();
+      // A thrown 401 sends the browser to sign in, and the report that the person wrote is lost.
+      return { signedOut: true as const };
+    }
     if (status === 403) throw error(403, "Forbidden");
     console.error("Error in support.submitIssue:", err);
-    throw error(502, "Failed to create issue");
+    throw error(502, issueNotSent());
   }
-});
+}

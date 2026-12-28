@@ -101,18 +101,18 @@
 
         {#if !tenantless}
           <DropdownMenu.Group>
-            <DropdownMenu.Item onSelect={() => goto(resolve("settings/account"))}
-              ><User class="mr-2 h-4 w-4" /><span>Account</span></DropdownMenu.Item
-            >
+            <DropdownMenu.Item onSelect={() => goto(resolve("settings/account"))}>
+              <User class="mr-2 h-4 w-4" /><span>Account</span>
+            </DropdownMenu.Item>
 
             <DropdownMenu.Item onSelect={() => goto(resolve("settings"))}>
               <Settings class="mr-2 h-4 w-4" />
               <span>Settings</span>
             </DropdownMenu.Item>
             {#if isPlatformAdmin}
-              <DropdownMenu.Item onSelect={() => goto(resolve("settings/admin"))}
-                ><Shield class="mr-2 h-4 w-4" /><span>Admin</span></DropdownMenu.Item
-              >
+              <DropdownMenu.Item onSelect={() => goto(resolve("settings/admin"))}>
+                <Shield class="mr-2 h-4 w-4" /><span>Admin</span>
+              </DropdownMenu.Item>
             {/if}
           </DropdownMenu.Group>
           <DropdownMenu.Separator />

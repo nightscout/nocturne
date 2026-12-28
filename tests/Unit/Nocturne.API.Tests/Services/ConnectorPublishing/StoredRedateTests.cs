@@ -37,6 +37,20 @@ public class StoredRedateTests
         (stored.Timestamp, stored.UtcOffset).Should().Be((Noon.AddMinutes(minutes), offset));
     }
 
+    [Theory]
+    [InlineData("Timestamp", 0)]
+    [InlineData("Insulin", -60)]
+    public void A_time_a_person_set_stays_the_offset_follows_the_source_and_a_second_run_moves_nothing(string edited, int minutes)
+    {
+        var stored = new Bolus { Timestamp = Noon, UtcOffset = -300, EditedFields = [edited] };
+        var read = new Bolus { Timestamp = Noon.AddHours(-1), UtcOffset = -240 };
+
+        StoredRedate.Record(stored, read).Should().BeTrue();
+        StoredRedate.Record(stored, read).Should().BeFalse();
+
+        (stored.Timestamp, stored.UtcOffset).Should().Be((Noon.AddMinutes(minutes), -240));
+    }
+
     [Fact]
     public void A_snapshot_takes_the_time_offset_and_clock_its_source_now_reads()
     {
@@ -127,6 +141,29 @@ public class StoredRedateTests
             .Should().Be(moves);
 
         stored.Origin.Should().Be(moves ? TempBasalOrigin.Algorithm : TempBasalOrigin.Scheduled);
+    }
+
+    /// <summary>The minutes the stored span ends and the record starts and ends after noon, where the stored one starts.</summary>
+    [Theory]
+    [InlineData(20, 0, 60, null, true)]
+    [InlineData(90, 0, 60, null, true)]
+    [InlineData(null, 0, 60, null, true)]
+    [InlineData(60, 0, 60, null, false)]
+    [InlineData(20, 0, null, null, false)]
+    [InlineData(20, 5, 60, null, false)]
+    [InlineData(20, 0, 60, "EndTimestamp", false)]
+    [InlineData(20, 0, 60, "Rate", true)]
+    public void A_span_takes_another_end_that_is_known_from_a_record_that_starts_with_it_unless_a_person_set_its_own(
+        int? storedEnd, int start, int? end, string? edited, bool takes)
+    {
+        DateTime? After(int? minutes) => minutes is { } known ? Noon.AddMinutes(known) : null;
+        var stored = Span(Noon, After(storedEnd), -300);
+        stored.EditedFields = edited is null ? null : [edited];
+
+        StoredRedate.End(stored, Span(Noon.AddMinutes(start), After(end), -240, TempBasalOrigin.Algorithm)).Should().Be(takes);
+
+        (stored.StartTimestamp, stored.EndTimestamp, stored.UtcOffset, stored.Origin).Should().Be(
+            (Noon, After(takes ? end : storedEnd), (int?)-300, TempBasalOrigin.Scheduled));
     }
 
     private static BolusCalculation Row(string legacyId, string source) =>

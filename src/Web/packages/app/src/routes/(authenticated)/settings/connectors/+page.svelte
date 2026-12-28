@@ -117,9 +117,14 @@
     loadError !== null && connectionsQuery?.error !== dismissedLoadError
   );
 
+  /**
+   * A quiet connector still syncs, so it stays in the list; a quiet app or token is one nobody uses
+   * now.
+   */
   function isNotInUse(connection: Connection): boolean {
     return (
-      connection.status === ConnectionStatus.Quiet ||
+      (connection.status === ConnectionStatus.Quiet &&
+        connection.kind !== ConnectionKind.Connector) ||
       connection.status === ConnectionStatus.Disabled ||
       connection.status === ConnectionStatus.Revoked
     );
@@ -307,6 +312,9 @@
     if (streamOpenedFromDetail && selectedConnection) showDetailDialog = true;
   }
 
+  const unreadOf = (connection: Connection) =>
+    connectorStatuses.find((status) => status.id === connection.connectorId)?.unread ?? undefined;
+
   const connectorNames = $derived(
     Object.fromEntries(connectorStatuses.map((status) => [status.id, status.name]))
   );
@@ -381,7 +389,8 @@
       manualSyncRefusals = refusals;
       manualSyncResults = results;
 
-      if (Object.values(results).some((r) => r.success)) {
+      const storedAny = (r: SyncResult) => Object.values(r.itemsSynced ?? {}).some((n) => n);
+      if (Object.values(results).some((r) => r.success || storedAny(r))) {
         await refreshAll();
       }
     } finally {
@@ -451,6 +460,9 @@
               Waiting for the first successful sync
             {/if}
           </span>
+        {/if}
+        {#if connectorStatuses.some((s) => s.id === "googlehealth" && s.unread)}
+          <span class="block text-sm text-warning">Nocturne could not read some records.</span>
         {/if}
       </span>
       <ChevronRight class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
@@ -552,9 +564,11 @@
           <EmptyState
             art="plug"
             title="No connections"
-            body={canSetUp
-              ? "Add an app or a cloud account to send data to Nocturne."
-              : "Add an app to send data to Nocturne."}
+            body={
+              canSetUp
+                ? "Add an app or a cloud account to send data to Nocturne."
+                : "Add an app to send data to Nocturne."
+            }
           />
         {:else}
           {#if listedConnections.length > 0 || googleHealthConnection}
@@ -564,6 +578,7 @@
                   {connection}
                   {windowDays}
                   syncing={isSyncing(connection)}
+                  unread={unreadOf(connection)}
                   onclick={() => openConnection(connection)}
                 />
               {/each}
@@ -595,6 +610,7 @@
                       {connection}
                       {windowDays}
                       syncing={isSyncing(connection)}
+                      unread={unreadOf(connection)}
                       onclick={() => openConnection(connection)}
                     />
                   {/each}
@@ -629,7 +645,9 @@
             </Collapsible.Trigger>
             <Collapsible.Content>
               <ul class="mt-3 divide-y border-y">
-                {#each otherSources as stream (`${stream.key}|${stream.dataSource ?? ""}|${stream.device ?? ""}`)}
+                {#each
+                  otherSources as stream (`${stream.key}|${stream.dataSource ?? ""}|${stream.device ?? ""}`)
+                }
                   {@const canDelete = canManage && stream.canDelete === true}
                   <li>
                     <Item variant="row" onclick={canDelete ? () => openStream(stream) : undefined}>
@@ -647,8 +665,8 @@
                           class="flex flex-wrap gap-x-4 gap-y-0.5 text-sm text-muted-foreground"
                         >
                           <span>
-                            {plural(stream.totalRecords ?? 0, ["# record", "# records"])} in the last
-                            {windowDays} days
+                            {plural(stream.totalRecords ?? 0, ["# record", "# records"])} in the
+                            last {windowDays} days
                           </span>
                           <ConnectionTime label="Last record" at={stream.lastRecordAt} />
                         </span>
@@ -689,13 +707,15 @@
   uploaderApps={servicesOverview ? (servicesOverview.uploaderApps ?? []) : undefined}
   connectors={unconfiguredConnectors}
   listFailed={servicesFailed}
-  googleHealth={googleHealthOffered && !googleHealthConnection
-    ? {
-        status: googleHealth,
-        loading: googleHealthLoading,
-        failed: googleHealthFailed,
-      }
-    : null}
+  googleHealth={
+    googleHealthOffered && !googleHealthConnection
+      ? {
+          status: googleHealth,
+          loading: googleHealthLoading,
+          failed: googleHealthFailed,
+        }
+      : null
+  }
   baseUrl={servicesOverview?.apiEndpoint?.baseUrl}
   onSelectUploader={openUploaderSetup}
   onCreateToken={() => {
@@ -726,13 +746,16 @@
   manualSyncRunning={isManualSyncing}
   supportsManualSync={selectedConnectorCapabilities?.supportsManualSync ?? true}
   signInRequired={handedOff}
+  unread={selectedConnection ? unreadOf(selectedConnection) : undefined}
   onQuickSync={triggerQuickSync}
-  onConnectorDetails={selectedConnectorStatus
-    ? () => {
-        showDetailDialog = false;
-        showConnectorDialog = true;
-      }
-    : undefined}
+  onConnectorDetails={
+    selectedConnectorStatus
+      ? () => {
+          showDetailDialog = false;
+          showConnectorDialog = true;
+        }
+      : undefined
+  }
   onDeleteStream={openStream}
 />
 

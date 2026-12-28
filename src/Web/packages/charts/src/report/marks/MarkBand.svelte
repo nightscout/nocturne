@@ -8,6 +8,7 @@
   import type { TextureKey } from "../../print/patterns.js";
   import type { GradientStop } from "../../view/glucose-gradient-stops.js";
   import { areaPath, bandSets, glucoseColoured, linePath } from "../layered/layered-layout.js";
+  import LoneRunDots from "./LoneRunDots.svelte";
   import { boundFields, type ReportLayer } from "../types.js";
 
   interface Props {
@@ -70,7 +71,7 @@
       />
     {:else}
       {@const ink = set.texture ? texture?.(set.texture) : undefined}
-      {@const fill = areaPath(set.rows, xName, low, high, x, y, step)}
+      {@const fill = areaPath(set.rows, xName, low, { name: high }, x, y, step)}
       <Path
         pathData={fill}
         fill={paint(which === "outer" ? set.outer : set.inner)}
@@ -87,15 +88,13 @@
     {@const path = linePath(set.rows, xName, middle, x, y)}
     {#if coloured && glucoseStops}
       {#if gradient}
-        <Path
-          pathData={path}
-          stroke={gradient(
+        {@const ink =
+          gradient(
             glucoseStops.map(([o, c]): GradientStop => [o, paint(c)]),
             plotHeight
           ) ?? paint(set.line)}
-          strokeWidth={2}
-          fill="none"
-        />
+        <Path pathData={path} stroke={ink} strokeWidth={2} fill="none" />
+        <LoneRunDots rows={set.rows} {xName} field={middle} {x} {y} {ink} />
       {:else}
         <LinearGradient
           stops={glucoseStops}
@@ -106,6 +105,7 @@
         >
           {#snippet children({ gradient: stroke })}
             <Path pathData={path} {stroke} strokeWidth={2} fill="none" />
+            <LoneRunDots rows={set.rows} {xName} field={middle} {x} {y} ink={stroke} />
           {/snippet}
         </LinearGradient>
       {/if}
@@ -117,6 +117,7 @@
         fill="none"
         opacity={set.comparison ? 0.85 : 1}
       />
+      <LoneRunDots rows={set.rows} {xName} field={middle} {x} {y} ink={paint(set.line)} />
     {/if}
   {/if}
 {/each}

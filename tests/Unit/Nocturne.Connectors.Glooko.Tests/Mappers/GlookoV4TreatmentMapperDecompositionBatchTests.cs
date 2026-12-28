@@ -70,6 +70,7 @@ public class GlookoV4TreatmentMapperDecompositionBatchTests
         var batchId = batches[0].Id;
         boluses[0].CorrelationId.Should().Be(batchId);
         carbs[0].CorrelationId.Should().Be(batchId);
+        _mapper.MapBatchData(batchData).batches[0].Id.Should().Be(batchId, "every sync names the same group");
     }
 
     [Fact]
@@ -122,6 +123,13 @@ public class GlookoV4TreatmentMapperDecompositionBatchTests
                     PumpTimestamp = "2026-04-28T12:00:00Z",
                     InsulinDelivered = 2.5,
                     CarbsInput = 30,
+                },
+                new GlookoBolus
+                {
+                    Timestamp = "2026-04-28T13:00:00Z",
+                    PumpTimestamp = "2026-04-28T13:00:00Z",
+                    InsulinDelivered = 0,
+                    CarbsInput = 15,
                 },
             ]
         };
@@ -219,6 +227,7 @@ public class GlookoV4TreatmentMapperDecompositionBatchTests
         var batchId = batches[0].Id;
         boluses[0].CorrelationId.Should().Be(batchId);
         carbs[0].CorrelationId.Should().Be(batchId);
+        _mapper.MapV3Boluses(graphData).batches[0].Id.Should().Be(batchId, "every sync names the same group");
     }
 
     [Fact]
@@ -244,6 +253,27 @@ public class GlookoV4TreatmentMapperDecompositionBatchTests
 
         batches.Should().BeEmpty();
         boluses[0].CorrelationId.Should().BeNull();
+    }
+
+    [Fact]
+    public void MapV3Boluses_MultipleBoluses_CreatesBatchPerCorrelatedBolus()
+    {
+        var graphData = new GlookoV3GraphResponse
+        {
+            Series = new GlookoV3Series
+            {
+                DeliveredBolus =
+                [
+                    new GlookoV3BolusDataPoint { X = 1777370400, Data = new GlookoV3BolusData { DeliveredUnits = 3.0, CarbsInput = 40 } },
+                    new GlookoV3BolusDataPoint { X = 1777377600, Data = new GlookoV3BolusData { DeliveredUnits = 5.0, CarbsInput = 60 } },
+                ]
+            }
+        };
+
+        var (_, _, batches) = _mapper.MapV3Boluses(graphData);
+
+        batches.Should().HaveCount(2);
+        batches.Select(b => b.Id).Should().OnlyHaveUniqueItems();
     }
 
     [Fact]

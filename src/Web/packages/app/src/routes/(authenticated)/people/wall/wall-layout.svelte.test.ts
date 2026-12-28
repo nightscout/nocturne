@@ -33,14 +33,14 @@ beforeEach(() => {
 
 describe("people wall layout", () => {
   it("keeps the viewer's own alerts running", async () => {
-    render(WallLayout, { props: { data: layoutData({}) as never, children } });
+    await render(WallLayout, { props: { data: layoutData({}) as never, children } });
     await expect.element(page.getByText("The wall")).toBeVisible();
 
     expect(mounted.alerts).toBe(1);
   });
 
   it("mounts no alert surface for a viewer who cannot read alerts", async () => {
-    render(WallLayout, {
+    await render(WallLayout, {
       props: { data: layoutData({ effectivePermissions: ["glucose.read"] }) as never, children },
     });
     await expect.element(page.getByText("The wall")).toBeVisible();
@@ -49,7 +49,7 @@ describe("people wall layout", () => {
   });
 
   it("revalidates the session on the shell's interval through the shell's own revalidator", async () => {
-    render(WallLayout, { props: { data: layoutData({}) as never, children } });
+    await render(WallLayout, { props: { data: layoutData({}) as never, children } });
     await expect.element(page.getByText("The wall")).toBeVisible();
 
     expect(mounted.refresh).toEqual([["revalidator", SHELL_REVALIDATE_INTERVAL_MS]]);

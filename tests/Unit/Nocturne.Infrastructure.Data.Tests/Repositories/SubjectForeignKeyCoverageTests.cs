@@ -54,6 +54,22 @@ public class SubjectForeignKeyCoverageTests
             "a foreign key neither predicate reads lets a delete cascade or null a row nothing refused");
     }
 
+    /// <summary>
+    /// The cleanup of unfinished enrolments deletes on a schedule, so its own predicate answers for every key: a
+    /// check that stands only in <c>Unclaimed</c> does not cover it.
+    /// </summary>
+    [Fact]
+    public void EveryForeignKeyToSubjectsIsReadByTheEnrolmentCleanupOrListed()
+    {
+        using var db = OfflineDbContext.Create();
+        var read = TenantRowsSql(db).Append(SubjectRepository.AbandonedEnrolments(db, DateTime.UtcNow).ToQueryString()).ToList();
+
+        ForeignKeysToSubjects(db.Model)
+            .Where(key => !Exceptions.ContainsKey(key.Name) && !Reads(read, key.Table, key.Column))
+            .Select(key => $"{key.Name} ({key.OnDelete})")
+            .Should().BeEmpty("the scheduled delete would cascade to a row its predicate never read");
+    }
+
     [Fact]
     public void EveryListedExceptionIsStillAForeignKeyNoPredicateReads()
     {
@@ -136,15 +152,17 @@ public class SubjectForeignKeyCoverageTests
     private static List<string> PredicateSql(NocturneDbContext db)
     {
         var tenant = Guid.CreateVersion7();
-        var subject = Guid.CreateVersion7();
         var queries = new List<string>
         {
             SubjectRepository.Unclaimed(db, identityId: null, ownerOf: null).ToQueryString(),
             SubjectRepository.Unclaimed(db, identityId: Guid.CreateVersion7(), ownerOf: tenant).ToQueryString(),
         };
-        queries.AddRange(SubjectRepository.TenantRowsNaming(db, tenant, subject).Select(rows => rows.ToQueryString()));
+        queries.AddRange(TenantRowsSql(db));
         return queries;
     }
+
+    private static IEnumerable<string> TenantRowsSql(NocturneDbContext db) =>
+        SubjectRepository.TenantRowsNaming(db, Guid.CreateVersion7(), [Guid.CreateVersion7()]).Select(rows => rows.ToQueryString());
 
     private static bool Reads(IEnumerable<string> statements, string table, string column) =>
         statements.Any(statement => Reads(statement, table, column));

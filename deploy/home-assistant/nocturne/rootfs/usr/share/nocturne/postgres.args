@@ -1,2 +1,4 @@
 -c
 max_connections=130
+-c
+random_page_cost=1.1

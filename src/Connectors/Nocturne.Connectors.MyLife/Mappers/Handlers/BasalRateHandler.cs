@@ -1,3 +1,4 @@
+using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Connectors.MyLife.Mappers.Constants;
 using Nocturne.Connectors.MyLife.Mappers.Helpers;
 using Nocturne.Connectors.MyLife.Models;
@@ -20,19 +21,33 @@ internal sealed class BasalRateHandler : IMyLifeStateSpanHandler
 
     public IEnumerable<TempBasal> HandleStateSpan(MyLifeEvent ev, MyLifeContext context)
     {
-        var info = MyLifeMapperHelpers.ParseInfo(ev.InformationFromDevice);
-        if (!MyLifeMapperHelpers.TryGetInfoDouble(info, MyLifeJsonKeys.BasalRate, out var rate)) return [];
-
-        var isTemp = MyLifeMapperHelpers.TryGetInfoBool(info, MyLifeJsonKeys.IsTempBasalRate);
+        // The pump changed its rate here even when the new one cannot be read, so the record before it ends.
+        var rate = RateOf(ev);
 
         // IsTempBasalRate = true is an algorithm adjustment (CamAPS), otherwise the rate comes from
-        // the pump's programmed schedule. A zero rate is still a rate on either path: CamAPS commands
-        // 0 U/h whenever it wants to withhold basal, and a profile segment can be programmed at 0 U/h.
+        // a program that a person set (ManualProgramRates) or from the pump's programmed schedule. A
+        // zero rate is still a rate on every path: CamAPS commands 0 U/h whenever it wants to withhold
+        // basal, and a program or a profile segment can be set at 0 U/h.
         // Neither is a suspension - mylife reports that as its own PumpSuspend/PumpResume event pair,
         // which DeviceEventHandler maps.
-        var origin = isTemp ? TempBasalOrigin.Algorithm : TempBasalOrigin.Scheduled;
+        var program = context.ManualProgramRates.GetValueOrDefault(ev);
+        var origin = IsMarkedTemporary(ev) ? TempBasalOrigin.Algorithm
+            : program is not null ? TempBasalOrigin.Manual
+            : TempBasalOrigin.Scheduled;
 
         var tempBasal = MyLifeStateSpanFactory.CreateTempBasal(ev, rate, origin);
+        tempBasal.ReportedPercent = program?.ReportedPercent;
         return [tempBasal];
     }
+
+    /// <summary>The rate in U/h, or null when it cannot be read.</summary>
+    internal static double? RateOf(MyLifeEvent ev) =>
+        MyLifeMapperHelpers.TryGetInfoDouble(
+            MyLifeMapperHelpers.ParseInfo(ev.InformationFromDevice), MyLifeJsonKeys.BasalRate, out var reported)
+            ? ReportedBasalRate.Known(reported)
+            : null;
+
+    internal static bool IsMarkedTemporary(MyLifeEvent ev) =>
+        MyLifeMapperHelpers.TryGetInfoBool(
+            MyLifeMapperHelpers.ParseInfo(ev.InformationFromDevice), MyLifeJsonKeys.IsTempBasalRate);
 }

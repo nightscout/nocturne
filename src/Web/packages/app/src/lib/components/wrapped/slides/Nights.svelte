@@ -53,9 +53,9 @@
     style:--d="1500ms"
   >
     {#each NIGHT_TICKS as tick (tick.hour)}
-      <span class="left-(--left)" style:--left="{tick.at * 100}%"
-        >{hourText(tick.hour, view.hour12)}</span
-      >
+      <span class="left-(--left)" style:--left="{tick.at * 100}%">
+        {hourText(tick.hour, view.hour12)}
+      </span>
     {/each}
   </div>
 {/snippet}
@@ -69,8 +69,10 @@
     ></div>
     <span
       class="text-wrapped-fig font-bold tabular-nums wrapped-rise"
-      use:countUp={{ to: count, ms: 1800, delay: 200 }}>{numberText(count)}</span
+      use:countUp={{ to: count, ms: 1800, delay: 200 }}
     >
+      {numberText(count)}
+    </span>
     <p
       class="font-brand text-wrapped-lead font-wrapped-lead text-balance wrapped-rise"
       style:--d="200ms"
@@ -127,11 +129,14 @@
           style:--left="{span.left * 100}%"
           style:--width="{span.width * 100}%"
         >
-          {#if i === 0}<span
+          {#if i === 0}
+            <span
               data-card-labels="accent"
               class="text-wrapped-caption font-medium text-(--story-ink)/64"
-              >Asleep, most nights</span
-            >{/if}
+            >
+              Asleep, most nights
+            </span>
+          {/if}
         </div>
       {/each}
       <div
@@ -171,9 +176,9 @@
         style:--d="1500ms"
         style:--top="{NIGHT.changesTop * 100}%"
       >
-        <span data-card-labels class="text-wrapped-caption font-medium text-(--story-ink)/64"
-          >{numberText(changes.length)} changes to your insulin</span
-        >
+        <span data-card-labels class="text-wrapped-caption font-medium text-(--story-ink)/64">
+          {numberText(changes.length)} changes to your insulin
+        </span>
       </div>
       {@render nightAxis()}
     </div>

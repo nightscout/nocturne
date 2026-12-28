@@ -1,6 +1,6 @@
 <script lang="ts">
   import {
-    formatLocale,
+    formatDateTimeCompact,
     formatNumericDate,
     onePlacePercent,
     typedPercent,
@@ -30,6 +30,9 @@
   import type { BatteryStatistics, ChargeCycle, BatteryReading } from "#lib/api/index.js";
   import { getBatteryReportData } from "#lib/api/battery.remote.js";
   import { requireDateParamsContext } from "#lib/hooks/date-params.svelte.js";
+  import { documentAnswers } from "#lib/reports/document-answers.svelte.js";
+  import { reportTimeZone } from "#lib/reports/report-day.js";
+  import TimeZoneLine from "#lib/components/shared/TimeZoneLine.svelte";
   import { contextResource } from "#lib/hooks/resource-context.svelte.js";
   import { formatMinutesDuration } from "#lib/utils/duration.svelte.js";
   import { EmptyState } from "#lib/components/shared/index.js";
@@ -41,9 +44,10 @@
 
   let selectedDevice = $state<string | null>(null);
 
+  const readBatteryReport = documentAnswers().over("getBatteryReportData", getBatteryReportData);
   const batteryResource = contextResource(
     () =>
-      getBatteryReportData({
+      readBatteryReport({
         device: selectedDevice,
         from: reportsParams.fromDay,
         to: reportsParams.toDay,
@@ -64,13 +68,7 @@
     minutes ? formatMinutesDuration(minutes) : "N/A";
 
   function formatDateShort(mills?: number | null): string {
-    if (!mills) return "Unknown";
-    return new Date(mills).toLocaleDateString(formatLocale(), {
-      month: "short",
-      day: "numeric",
-      hour: "2-digit",
-      minute: "2-digit",
-    });
+    return mills ? formatDateTimeCompact(mills, reportTimeZone()) : "Unknown";
   }
 
   /** Icon for each `level` bucket the API serves (0, 25, 50, 75, 100). */
@@ -132,6 +130,8 @@
         body="Battery data is collected from devices that report uploader status. Make sure your CGM uploader app is sending device status data."
       />
     {:else}
+      <TimeZoneLine />
+
       {#if allDevices.length > 1}
         <div class="flex gap-2 flex-wrap print:hidden">
           <Button
@@ -166,11 +166,13 @@
                   <CardTitle class="text-base">{stat?.displayName}</CardTitle>
                 </div>
                 <Badge
-                  variant={stat?.status === "urgent"
-                    ? "destructive"
-                    : stat.status === "warn"
-                      ? "secondary"
-                      : "default"}
+                  variant={
+                    stat?.status === "urgent"
+                      ? "destructive"
+                      : stat.status === "warn"
+                        ? "secondary"
+                        : "default"
+                  }
                 >
                   {stat.display}
                 </Badge>
@@ -340,21 +342,23 @@
                     </div>
                     <div class="text-xs text-muted-foreground tabular-nums">
                       {#if cycle.chargeStartMills}
-                        Charged: {formatDateShort(cycle.chargeStartMills)}
-                        ({cycle.chargeStartLevel == null
+                        Charged:
+                        {formatDateShort(cycle.chargeStartMills)} ({cycle.chargeStartLevel == null
                           ? "?"
-                          : typedPercent(cycle.chargeStartLevel)} to {cycle.chargeEndLevel == null
-                          ? "?"
-                          : typedPercent(cycle.chargeEndLevel)})
+                          : typedPercent(cycle.chargeStartLevel)}
+                        to
+                        {cycle.chargeEndLevel == null ? "?" : typedPercent(cycle.chargeEndLevel)})
                       {/if}
                     </div>
                     {#if cycle.dischargeDurationMinutes}
                       <div class="text-xs text-muted-foreground tabular-nums">
-                        Lasted: {formatDuration(cycle.dischargeDurationMinutes)}
+                        Lasted:
+                        {formatDuration(cycle.dischargeDurationMinutes)}
                         ({cycle.dischargeStartLevel == null
                           ? "?"
-                          : typedPercent(cycle.dischargeStartLevel)} to {cycle.dischargeEndLevel ==
-                        null
+                          : typedPercent(cycle.dischargeStartLevel)}
+                        to
+                        {cycle.dischargeEndLevel == null
                           ? "?"
                           : typedPercent(cycle.dischargeEndLevel)})
                       </div>
@@ -384,10 +388,8 @@
 
       <div class="text-center text-xs text-muted-foreground space-y-1">
         <p>
-          Data collected from {plural(allDevices.length, ["# device", "# devices"])} over {plural(
-            reportsParams.dayCount,
-            ["# day", "# days"]
-          )}
+          Data collected from {plural(allDevices.length, ["# device", "# devices"])} over
+          {plural(reportsParams.dayCount, ["# day", "# days"])}
         </p>
         <p class="text-muted-foreground/60">
           Battery statistics are calculated from device status reports sent by your uploader app.

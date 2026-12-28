@@ -5,6 +5,7 @@
   import { Path } from "layerchart";
   import type { TextureKey } from "../../print/patterns.js";
   import { areaPath, fieldColor, fieldTexture, linePath } from "../layered/layered-layout.js";
+  import LoneRunDots from "./LoneRunDots.svelte";
   import { boundFields, type ReportLayer } from "../types.js";
 
   interface Props {
@@ -29,7 +30,7 @@
   {@const color = fieldColor(layer, field)}
   {@const key = fieldTexture(layer, field)}
   {@const ink = key ? texture?.(key) : undefined}
-  {@const fill = areaPath(layer.rows, xName, 0, field.name, x, y, field.step)}
+  {@const fill = areaPath(layer.rows, xName, 0, field, x, y, field.step)}
   <Path
     pathData={fill}
     fill={paint(`color-mix(in oklab, ${color} 35%, transparent)`)}
@@ -46,4 +47,5 @@
     strokeWidth={1.5}
     fill="none"
   />
+  <LoneRunDots rows={layer.rows} {xName} {field} {x} {y} ink={paint(color)} />
 {/each}

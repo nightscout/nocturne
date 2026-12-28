@@ -68,6 +68,7 @@ internal sealed class AlertFactEvaluationStack : IDisposable
         services.AddSingleton(Mock.Of<IDemoModeService>());
         services.AddScoped<DemoReadScope>();
         services.AddScoped<ICanonicalGlucoseService, CanonicalGlucoseService>();
+        services.AddSingleton(Mock.Of<IPrimaryCgm>());
         services.AddSingleton<AlertEvaluationWatermark>();
         services.AddSingleton<AlertRuleDecisions>();
         services.AddSingleton(Mock.Of<IClockAnomalyNotice>());
@@ -93,7 +94,7 @@ internal sealed class AlertFactEvaluationStack : IDisposable
     {
         public async Task<AlertPassOutcome> EvaluateRulesAsync(
             IReadOnlyList<AlertRuleSnapshot> rules, IReadOnlySet<Guid> enabledRuleIds, SensorContext context,
-            long? readAt, CancellationToken ct)
+            long readAt, bool runsAgain, CancellationToken ct)
         {
             var siteChange = await deviceEvents.GetLatestOfAnyTypeAsync(
                 DeviceRenewals.Site, null, ct);

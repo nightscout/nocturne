@@ -1,3 +1,4 @@
+using Nocturne.Core.Models.Authorization;
 using Nocturne.API.Services.Auth;
 using Subject = Nocturne.Core.Models.Authorization.Subject;
 
@@ -139,8 +140,8 @@ public class SessionServiceTests
         _refreshTokenService.Setup(r => r.CreateRefreshTokenAsync(
                 _subjectId, It.IsAny<string?>(), contextWithoutSession.DeviceDescription,
                 contextWithoutSession.IpAddress, contextWithoutSession.UserAgent))
-            .Callback<Guid, string?, string?, string?, string?, Guid?>(
-                (_, sid, _, _, _, _) => capturedSessionId = sid)
+            .Callback<Guid, string?, string?, string?, string?, Guid?, SignInProof?>(
+                (_, sid, _, _, _, _, _) => capturedSessionId = sid)
             .ReturnsAsync(TestRefreshToken);
 
         var service = CreateService();
@@ -162,8 +163,8 @@ public class SessionServiceTests
         _refreshTokenService.Setup(r => r.CreateRefreshTokenAsync(
                 _subjectId, It.IsAny<string?>(), _context.DeviceDescription,
                 _context.IpAddress, _context.UserAgent))
-            .Callback<Guid, string?, string?, string?, string?, Guid?>(
-                (_, sid, _, _, _, _) => capturedSessionId = sid)
+            .Callback<Guid, string?, string?, string?, string?, Guid?, SignInProof?>(
+                (_, sid, _, _, _, _, _) => capturedSessionId = sid)
             .ReturnsAsync(TestRefreshToken);
 
         var service = CreateService();
@@ -182,7 +183,7 @@ public class SessionServiceTests
         string? family = null;
         _refreshTokenService.Setup(r => r.CreateRefreshTokenAsync(
                 _subjectId, It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>()))
-            .Callback<Guid, string?, string?, string?, string?, Guid?>((_, sid, _, _, _, _) => family = sid)
+            .Callback<Guid, string?, string?, string?, string?, Guid?, SignInProof?>((_, sid, _, _, _, _, _) => family = sid)
             .ReturnsAsync(TestRefreshToken);
         string? claimed = null;
         _jwtService.Setup(j => j.GenerateAccessToken(

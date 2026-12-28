@@ -48,9 +48,10 @@ public class ShareAlertsIntegrationTests : ApiIntegrationTestBase
                                      sort_order, created_at, updated_at)
             VALUES ('{ruleId}', '{Fixture.TenantId}', '{RuleName}', 'threshold', '{"{}"}', false,
                     'critical', '{"{}"}', true, false, 'undirected', 1, now(), now());
-            INSERT INTO alert_excursions (id, tenant_id, alert_rule_id, started_at, acknowledged_at, acknowledged_by)
+            INSERT INTO alert_excursions (id, tenant_id, alert_rule_id, started_at, acknowledged_at, acknowledged_by,
+                                          acknowledged_app, acknowledgement_given_at)
             VALUES ('{_excursionId}', '{Fixture.TenantId}', '{ruleId}', now() - interval '3 days',
-                    now() - interval '1 hour', '{Acknowledger}');
+                    now() - interval '1 hour', '{Acknowledger}', 'Phone app', now() - interval '2 hours');
             """);
     }
 
@@ -82,6 +83,41 @@ public class ShareAlertsIntegrationTests : ApiIntegrationTestBase
             "the share RLS policy on alert_rules lets the rule's name through under alerts.read");
         excursion["acknowledgedAt"].Should().NotBeNull();
         excursion["acknowledgedBy"].Should().BeNull("a share may see that an alert was acknowledged, not by whom");
+        excursion["acknowledgedApp"].Should().BeNull();
+        excursion["acknowledgementGivenAt"].Should().BeNull();
+    }
+
+    [Fact]
+    public async Task AMemberIsGivenTheAppAndTheTimeOfAnAcknowledgement_WhileItIsOpenAndInTheHistory()
+    {
+        await using var conn = await OpenPostgresAsync();
+        await conn.PinTenantAsync(Fixture.TenantId);
+        await conn.ExecuteAsync($"""
+            UPDATE alert_excursions SET acknowledged_at = NULL, acknowledged_by = NULL, acknowledged_app = NULL,
+                                        acknowledgement_given_at = NULL WHERE id = '{_excursionId}';
+            """);
+        var givenAt = DateTimeOffset.UtcNow.AddMinutes(-20);
+
+        using (var sent = await _admin.PostAsJsonAsync(
+            $"/api/v4/alerts/excursions/{_excursionId}/acknowledge",
+            new { app = "Phone app", givenAt = givenAt.ToOffset(TimeSpan.FromHours(10)) }))
+        {
+            sent.StatusCode.Should().Be(HttpStatusCode.OK, await sent.Content.ReadAsStringAsync());
+        }
+
+        AssertOrigin(JsonNode.Parse(await _admin.GetStringAsync("/api/v4/alerts/active"))!.AsArray());
+
+        await conn.ExecuteAsync($"UPDATE alert_excursions SET ended_at = now() - interval '1 second' WHERE id = '{_excursionId}';");
+        AssertOrigin(JsonNode.Parse(await _admin.GetStringAsync("/api/v4/alerts/history"))!["items"]!.AsArray());
+
+        void AssertOrigin(JsonArray listed)
+        {
+            var excursion = listed.Select(n => n!.AsObject()).Single(e => e["id"]!.GetValue<string>() == _excursionId.ToString());
+            excursion["acknowledgedBy"]!.GetValue<string>().Should().Be("Share Admin", "the app never stands in place of the person");
+            excursion["acknowledgedApp"]!.GetValue<string>().Should().Be("Phone app");
+            excursion["acknowledgementGivenAt"]!.GetValue<DateTimeOffset>()
+                .Should().BeCloseTo(givenAt, TimeSpan.FromMilliseconds(1));
+        }
     }
 
     [Theory]

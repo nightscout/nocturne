@@ -32,5 +32,7 @@ public sealed class RecreationBlockedException : Exception
     public static string SyncKeyIdentity(string dataSource, string syncIdentifier)
         => $"sync identifier '{syncIdentifier}' from '{dataSource}'";
 
+    public static string RecordIdIdentity(Guid id) => $"id '{id}'";
+
     public static string LegacyIdIdentity(string legacyId) => $"legacy id '{legacyId}'";
 }

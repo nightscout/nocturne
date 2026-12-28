@@ -11,7 +11,9 @@ namespace Nocturne.API.Services.DeviceStatuses;
 /// <see cref="PumpStatus.Serial"/>, ...) are stored the same way and restored to their properties. For
 /// <c>openaps</c> and <c>pump</c> the stored object carries the top-level unknown keys, and the unknown keys
 /// of a nested object under that object's own (modelled) name, so the two cannot collide. The uploader's
-/// unknown keys are stored flat, beside a marker that records an uploader sent as a bare string.
+/// unknown keys are stored flat, beside markers for what its columns do not say: an uploader sent as a bare string or
+/// as null, the uploader's own battery when a top-level <c>uploaderBattery</c> was sent beside it, and where
+/// <c>isCharging</c> was sent.
 /// </summary>
 /// <remarks>
 /// <c>openaps.suggested</c> and <c>openaps.enacted</c> are not here: their JSON columns already
@@ -20,12 +22,19 @@ namespace Nocturne.API.Services.DeviceStatuses;
 internal static class UploadedExtras
 {
     private const string OpenApsKey = ApsStoredColumns.OpenApsExtrasKey;
-    private const string PumpKey = "uploaded:pump";
+    private const string PumpKey = PumpStoredColumns.PumpExtrasKey;
     private const string UploaderStringKey = "uploaded:uploader-string";
+    private const string UploaderNullKey = "uploaded:uploader-null";
+    private const string UploaderBatteryKey = "uploaded:uploader-battery";
+    private const string UploaderChargingKey = "uploaded:uploader-charging";
+    private const string OnlyUploaderChargingKey = "uploaded:only-uploader-charging";
+    private static readonly string[] UploaderMarkers =
+        [UploaderStringKey, UploaderNullKey, UploaderBatteryKey, UploaderChargingKey, OnlyUploaderChargingKey];
     private const string IobName = ApsStoredColumns.IobName;
     private const string BatteryName = "battery";
-    private const string StatusName = "status";
+    private const string StatusName = PumpStoredColumns.StatusName;
     private const string SerialName = "serial";
+    private const string SuspendedName = PumpStatus.SuspendedKey;
     private const string ActivityName = ApsStoredColumns.ActivityName;
     private const string TimeName = ApsStoredColumns.TimeName;
     private const string TimestampName = ApsStoredColumns.TimestampName;
@@ -56,36 +65,80 @@ internal static class UploadedExtras
     }
 
     /// <summary>
-    /// The uploader's own keys, flat, plus a marker when it was sent as a bare string, which the
-    /// snapshot's name holds.
+    /// The uploader's own keys, flat, plus the markers of how it was sent. The snapshot's name holds a bare string,
+    /// its battery holds <see cref="DeviceStatus.ReportedUploaderBattery"/>, and its charging value is
+    /// <see cref="DeviceStatus.ReportedCharging"/>: beside a top-level value the uploader's own is kept here, and a marker
+    /// records that there was no top-level one.
     /// </summary>
-    public static Dictionary<string, object?>? OfUploader(UploaderStatus? uploader)
+    public static Dictionary<string, object?>? OfUploader(DeviceStatus status)
     {
-        var stored = uploader?.ExtensionData?.ToDictionary(kvp => kvp.Key, kvp => (object?)kvp.Value) ?? [];
-        if (uploader?.SentAsName == true)
+        if (status.Uploader is not { } uploader)
+            return null;
+        var stored = uploader.ExtensionData?.ToDictionary(kvp => kvp.Key, kvp => (object?)kvp.Value) ?? [];
+        if (uploader.SentAsName)
             stored[UploaderStringKey] = true;
+        if (uploader.SentAsNull)
+            stored[UploaderNullKey] = true;
+        if (status.UploaderBattery is not null)
+            stored[UploaderBatteryKey] = uploader.Battery;
+        if (status.IsCharging is not null)
+            stored[UploaderChargingKey] = uploader.IsCharging;
+        else if (uploader.IsCharging is not null)
+            stored[OnlyUploaderChargingKey] = true;
         return stored.Count > 0 ? stored : null;
     }
 
-    public static void RestoreUploader(UploaderStatus uploader, Dictionary<string, object?>? stored)
+    /// <summary>
+    /// Restores the uploader of <paramref name="status"/>, which holds the snapshot's columns, to how it was sent.
+    /// A row stored without the charging markers does not say where its value was sent, so it keeps it in both places.
+    /// </summary>
+    public static void RestoreUploader(DeviceStatus status, Dictionary<string, object?>? stored)
     {
+        if (status.Uploader is not { } uploader)
+            return;
         var extras = stored?
-            .Where(kvp => kvp.Key != UploaderStringKey)
+            .Where(kvp => !UploaderMarkers.Contains(kvp.Key))
             .ToDictionary(kvp => kvp.Key, kvp => JsonSerializer.SerializeToElement(kvp.Value));
         uploader.ExtensionData = extras is { Count: > 0 } ? extras : null;
         uploader.SentAsName = stored?.ContainsKey(UploaderStringKey) == true;
+        // A v4 edit can give a battery to an uploader that was sent as null.
+        uploader.SentAsNull = stored?.ContainsKey(UploaderNullKey) == true
+            && (uploader.Battery is null || stored.ContainsKey(UploaderBatteryKey));
+        if (stored?.TryGetValue(UploaderBatteryKey, out var ownBattery) == true)
+        {
+            status.UploaderBattery = uploader.Battery;
+            uploader.Battery = JsonSerializer.SerializeToElement(ownBattery) is { ValueKind: JsonValueKind.Number } sent
+                && sent.TryGetInt32(out var battery)
+                    ? battery
+                    : null;
+        }
+
+        if (stored?.ContainsKey(OnlyUploaderChargingKey) == true)
+            status.IsCharging = null;
+        if (stored?.TryGetValue(UploaderChargingKey, out var ownCharging) == true)
+        {
+            uploader.IsCharging = JsonSerializer.SerializeToElement(ownCharging).ValueKind switch
+            {
+                JsonValueKind.True => true,
+                JsonValueKind.False => false,
+                _ => null,
+            };
+        }
     }
 
     /// <summary>
     /// <see cref="PumpStatus.Extended"/> is stored flat in the same column, so the unknown keys
-    /// go under a key of their own.
+    /// go under a key of their own. The snapshot's one suspended value came from <c>pump.suspended</c> when
+    /// <c>pump.status.suspended</c> is not set, so an uploader that sends both has the second kept here too.
     /// </summary>
     public static Dictionary<string, object?>? OfPump(PumpStatus pump)
     {
         var extras = Wrap(PumpKey, Pack(
             With(pump.ExtensionData, (SerialName, pump.Serial)),
             (BatteryName, pump.Battery?.ExtensionData),
-            (StatusName, pump.Status?.ExtensionData),
+            (StatusName, With(
+                pump.Status?.ExtensionData,
+                (SuspendedName, pump.ExtensionData?.ContainsKey(SuspendedName) == true ? pump.Status?.Suspended : null))),
             (IobName, With(
                 pump.Iob?.ExtensionData,
                 (BasalIobName, pump.Iob?.BasalIob),
@@ -116,6 +169,8 @@ internal static class UploadedExtras
             pump.Status.ExtensionData = status;
         }
 
+        RestoreSuspended(pump);
+
         if (nested[IobName] is { } iob)
         {
             pump.Iob ??= new PumpIob();
@@ -128,6 +183,29 @@ internal static class UploadedExtras
             .Where(kvp => kvp.Key != PumpKey)
             .ToDictionary(kvp => kvp.Key, kvp => kvp.Value ?? (object)string.Empty);
         pump.Extended = extended is { Count: > 0 } ? extended : null;
+    }
+
+    /// <summary>
+    /// Takes the suspended value out of <c>pump.status</c> when the uploader sent it only as <c>pump.suspended</c>,
+    /// and the status with it when that held nothing else. A value that is not the one sent was changed since, and stays.
+    /// </summary>
+    private static void RestoreSuspended(PumpStatus pump)
+    {
+        if (pump.Status is not { } status || pump.ExtensionData?.ContainsKey(SuspendedName) != true)
+            return;
+        if (status.ExtensionData?.Remove(SuspendedName) == true)
+        {
+            if (status.ExtensionData.Count == 0)
+                status.ExtensionData = null;
+            return;
+        }
+
+        var stored = status.Suspended;
+        status.Suspended = null;
+        if (pump.ReportedSuspended() != stored)
+            status.Suspended = stored;
+        else if (status is { Status: null, Bolusing: null, ExtensionData: null })
+            pump.Status = null;
     }
 
     /// <summary>

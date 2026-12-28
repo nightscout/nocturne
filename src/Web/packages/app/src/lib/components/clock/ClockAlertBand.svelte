@@ -76,7 +76,7 @@
 </script>
 
 {#if alerts.length > 0}
-  <div class="fixed inset-x-0 top-0 z-40 space-y-1 p-3" role="alert">
+  <div class="fixed inset-x-0 top-0 z-40 space-y-1 p-3">
     {#each alerts as alert (alert.id)}
       <div
         class="mx-auto flex max-w-3xl flex-wrap items-center gap-3 rounded-lg border bg-black/80 px-4 py-3 {severity(
@@ -86,11 +86,14 @@
       >
         <AlertTriangle class="size-6 shrink-0" />
         <div class="min-w-0 flex-1">
-          <div class="text-xs font-semibold uppercase tracking-wider">
-            {severityLabel(alert.severity)}
-          </div>
-          <div class="truncate text-xl font-medium">
-            {alert.ruleName || "Alert"}
+          <!-- The age stays outside: a change of text in here is announced again. -->
+          <div role="alert">
+            <div class="text-xs font-semibold uppercase tracking-wider">
+              {severityLabel(alert.severity)}
+            </div>
+            <div class="truncate text-xl font-medium">
+              {alert.ruleName || "Alert"}
+            </div>
           </div>
           <div
             class="text-sm text-white/70"

@@ -8,7 +8,10 @@
     size,
     ...restProps
   }: AvatarPrimitive.RootProps & {
-    /** Box and initials size: sm 32px, md 40px, lg 64px. Unset keeps the 32px box and inherited text. */
+    /**
+     * Box and initials size: sm 32px, md 40px, lg 64px. Unset keeps the 32px box and inherited
+     * text.
+     */
     size?: "sm" | "md" | "lg";
   } = $props();
 </script>

@@ -205,6 +205,7 @@ public sealed class PasskeyEnrolment
         var outcome = await _signIn.CompleteAsync(new SignInAttempt(
             stored.SubjectId,
             SignInMethod.Passkey,
+            new SignInFactor.Passkey(stored.CredentialId),
             admission,
             new SecondFactorProof.Primary(request.TrustedDeviceToken),
             request.Session,

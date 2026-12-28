@@ -89,9 +89,9 @@ public class ProfileHistoryController : ControllerBase
     [HttpGet("glucose")]
     [RequireScope(Scope.GlucoseRead)]
     [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
-    [ProducesResponseType(typeof(List<GlucoseTracePoint>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(GlucoseTrace), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
-    public async Task<ActionResult<List<GlucoseTracePoint>>> GetGlucoseTrace(
+    public async Task<ActionResult<GlucoseTrace>> GetGlucoseTrace(
         [FromQuery] long from, [FromQuery] long to, [FromQuery] int buckets = 288, CancellationToken ct = default)
     {
         if (RejectRange(from, to, V4ReadLimits.MaxDateSpanDays) is { } rejected)

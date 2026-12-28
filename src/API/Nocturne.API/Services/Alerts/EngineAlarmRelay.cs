@@ -18,21 +18,11 @@ using Nocturne.Infrastructure.Data.Mappers;
 
 namespace Nocturne.API.Services.Alerts;
 
-/// <summary>
-/// The AlarmHub events that carry the alert engine's alarms. They are not the legacy <c>alarm</c>,
-/// <c>urgent_alarm</c> and <c>clear_alarm</c>, so the bridge relays them to the Socket.IO
-/// <c>/alarm</c> namespace alone: the web app shows engine alerts as in-app notifications and keeps
-/// its alarm overlay for alarms raised through v2 notifications.
-/// </summary>
-public static class EngineAlarmEvents
-{
-    public const string Alarm = "engine_alarm";
-    public const string UrgentAlarm = "engine_urgent_alarm";
-    public const string ClearAlarm = "engine_clear_alarm";
-}
+/// <summary>An engine alarm as AlarmHub sends it: its <see cref="HubEvent"/> and its Nightscout notify.</summary>
+public sealed record EngineAlarm(HubEvent Event, NotificationBase Notify);
 
-/// <summary>An engine alarm as AlarmHub sends it: one of the <see cref="EngineAlarmEvents"/> and its Nightscout notify.</summary>
-public sealed record EngineAlarm(string EventName, NotificationBase Notify);
+/// <summary>A sounding excursion and the Nightscout level its alarm has: 2 for a critical rule, 1 for a warning.</summary>
+public sealed record SoundingAlarm(Guid ExcursionId, int Level);
 
 /// <summary>
 /// The alert engine on the Nightscout <c>/alarm</c> namespace: raises a dispatched excursion as an
@@ -55,6 +45,9 @@ public interface IEngineAlarmRelay
     /// </summary>
     Task ClearIfQuietAsync(IReadOnlyCollection<Guid> changedExcursionIds, CancellationToken ct);
 
+    /// <summary>Every excursion still alarming, the most severe first.</summary>
+    Task<IReadOnlyList<SoundingAlarm>> SoundingAsync(CancellationToken ct);
+
     /// <summary>The alarm of the most severe, most recent excursion still alarming, or null.</summary>
     Task<EngineAlarm?> HighestAlarmingAsync(CancellationToken ct);
 
@@ -62,8 +55,8 @@ public interface IEngineAlarmRelay
     /// The open alarm of a warning or critical rule that a display shows <paramref name="subjectId"/>, or
     /// null: one that sounds before one that does not, then the most severe, then the newest. An
     /// acknowledged, snoozed or suppressed alarm is given as silenced, and so is one this subject muted.
+    /// <paramref name="subjectId"/> is null when the caller has no account.
     /// </summary>
-    /// <param name="subjectId">Whose mutes apply; null when the caller has no account.</param>
     Task<V4AlarmState?> DisplayedAlarmAsync(Guid? subjectId, CancellationToken ct);
 }
 
@@ -91,7 +84,7 @@ internal sealed class EngineAlarmRelay(
         {
             var useMmol = payload.GlucoseValue is not null && await glucoseUnits.UsesMmolAsync(ct);
             var alarm = Map(payload, useMmol, timeProvider.GetUtcNow())!;
-            await broadcastService.BroadcastEngineAlarmAsync(alarm.EventName, alarm.Notify);
+            await broadcastService.BroadcastEngineAlarmAsync(alarm.Event, alarm.Notify);
         }
         catch (Exception ex) when (StoreFailure.Is(ex))
         {
@@ -116,7 +109,7 @@ internal sealed class EngineAlarmRelay(
 
             if (await Alarming(db, timeProvider.GetUtcNow().UtcDateTime).AnyAsync(ct)) return;
 
-            await broadcastService.BroadcastEngineAlarmAsync(EngineAlarmEvents.ClearAlarm, new NotificationBase
+            await broadcastService.BroadcastEngineAlarmAsync(HubEvent.EngineClearAlarm, new NotificationBase
             {
                 Clear = true,
                 Title = "All Clear",
@@ -128,6 +121,18 @@ internal sealed class EngineAlarmRelay(
             logger.LogError(ex, "Failed to decide the all-clear after excursions {ExcursionIds} changed",
                 string.Join(",", changedExcursionIds));
         }
+    }
+
+    public async Task<IReadOnlyList<SoundingAlarm>> SoundingAsync(CancellationToken ct)
+    {
+        await using var db = await contextFactory.CreateAsync(ct);
+        var sounding = await Alarming(db, timeProvider.GetUtcNow().UtcDateTime)
+            .Select(i => new { i.AlertExcursionId, i.AlertExcursion!.AlertRule!.Severity })
+            .Distinct()
+            .ToListAsync(ct);
+        return [.. sounding
+            .Select(s => new SoundingAlarm(s.AlertExcursionId, LevelOf(s.Severity)))
+            .OrderByDescending(s => s.Level)];
     }
 
     public async Task<EngineAlarm?> HighestAlarmingAsync(CancellationToken ct)
@@ -145,22 +150,22 @@ internal sealed class EngineAlarmRelay(
                     i.AlertExcursionId,
                     i.AlertExcursion!.AlertRule!.Name,
                     i.AlertExcursion.AlertRule.ConditionType,
+                    i.AlertExcursion.AlertRule.ScopeClass,
                     i.AlertExcursion.AlertRule.Severity))
                 .FirstOrDefaultAsync(ct);
         }
         if (top is null) return null;
 
-        var latest = (await AlertReadings.SelectAsync(canonicalGlucose, now.UtcDateTime, ct)).Selected;
-        var fresh = latest is not null && AlertReadings.HasValue(latest)
-                    && now.UtcDateTime - latest.Timestamp <= AlertRuleGlucoseFreshness.Default
-            ? latest
-            : null;
+        var fresh = AlertReadings.Fresh(
+            (await AlertReadings.SelectAsync(canonicalGlucose, now.UtcDateTime, ct)).Selected, now.UtcDateTime);
 
         var payload = new AlertPayload
         {
             AlertType = AlertRuleMapper.Readable(top.ConditionType),
+            ScopeClass = AlertRuleMapper.Readable(top.ScopeClass),
             RuleName = top.RuleName,
             GlucoseValue = fresh?.Mgdl.ToDecimal(),
+            OutsideSensorRange = fresh?.OutsideSensorRange,
             Trend = null,
             TrendRate = null,
             ReadingTimestamp = fresh?.Timestamp ?? now.UtcDateTime,
@@ -230,7 +235,7 @@ internal sealed class EngineAlarmRelay(
     private static bool IsCritical(AlertRuleSeverity stored) =>
         AlertRuleMapper.Readable(stored) == AlertRuleSeverity.Critical;
 
-    private static int LevelOf(AlertRuleSeverity stored) => IsCritical(stored) ? 2 : 1;
+    internal static int LevelOf(AlertRuleSeverity stored) => IsCritical(stored) ? 2 : 1;
 
     private static string DisplayTypeOf(
         RuleScopeClass scope, AlertConditionType condition, AlertRuleSeverity severity)
@@ -245,7 +250,8 @@ internal sealed class EngineAlarmRelay(
     }
 
     private sealed record AlarmingExcursion(
-        Guid InstanceId, Guid ExcursionId, string RuleName, AlertConditionType ConditionType, AlertRuleSeverity Severity);
+        Guid InstanceId, Guid ExcursionId, string RuleName, AlertConditionType ConditionType, RuleScopeClass ScopeClass,
+        AlertRuleSeverity Severity);
 
     private static readonly AlertRuleSeverity[] AlarmSeverities = [AlertRuleSeverity.Critical, AlertRuleSeverity.Warning];
 
@@ -351,14 +357,18 @@ internal sealed class EngineAlarmRelay(
 
         // NIGHTSCOUT-COMPAT: Nightscout clients show an alarm's title and message as sent, so the
         // backend renders them, in the tenant's units.
-        var message = payload.GlucoseValue is { } mgdl
-            ? useMmol
-                ? $"BG Now: {GlucoseUnits.FromMgdl((double)mgdl, GlucoseUnit.Mmol).ToString("0.0", CultureInfo.InvariantCulture)} mmol/L"
-                : $"BG Now: {GlucoseUnits.FromMgdl((double)mgdl, GlucoseUnit.MgDl).ToString("0", CultureInfo.InvariantCulture)} mg/dL"
-            : payload.RuleName;
+        var message = payload switch
+        {
+            { GlucoseValue: null } => payload.RuleName,
+            { OutsideSensorRange: { } side } => $"BG Now: {side.ToShownText()}",
+            { GlucoseValue: { } mgdl } when useMmol =>
+                $"BG Now: {GlucoseUnits.FromMgdl((double)mgdl, GlucoseUnit.Mmol).ToString("0.0", CultureInfo.InvariantCulture)} mmol/L",
+            { GlucoseValue: { } mgdl } =>
+                $"BG Now: {GlucoseUnits.FromMgdl((double)mgdl, GlucoseUnit.MgDl).ToString("0", CultureInfo.InvariantCulture)} mg/dL",
+        };
 
         return new EngineAlarm(
-            critical ? EngineAlarmEvents.UrgentAlarm : EngineAlarmEvents.Alarm,
+            critical ? HubEvent.EngineUrgentAlarm : HubEvent.EngineAlarm,
             new NotificationBase
             {
                 Level = LevelOf(payload.Severity),
@@ -366,7 +376,13 @@ internal sealed class EngineAlarmRelay(
                 Message = message,
                 Group = payload.ExcursionId.ToString(),
                 Plugin = condition,
-                EventName = condition,
+                // NIGHTSCOUT-COMPAT: Nightscout names a glucose alarm by its direction.
+                EventName = payload.ScopeClass switch
+                {
+                    RuleScopeClass.Low => "low",
+                    RuleScopeClass.High => "high",
+                    _ => condition,
+                },
                 Timestamp = now.ToUnixTimeMilliseconds(),
             });
     }

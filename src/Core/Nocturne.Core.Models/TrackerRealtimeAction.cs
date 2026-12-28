@@ -23,4 +23,8 @@ public enum TrackerRealtimeAction
 
     [EnumMember(Value = "ack"), JsonStringEnumMemberName("ack")]
     Ack,
+
+    /// <summary>A person corrected a run, which can be running or completed.</summary>
+    [EnumMember(Value = "update"), JsonStringEnumMemberName("update")]
+    Update,
 }

@@ -1,15 +1,16 @@
 import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
-import { describe, it, expect, beforeEach, vi } from "vitest";
+import { describe, it, expect, afterEach, beforeEach, vi } from "vitest";
+import { page as pageState } from "$app/state";
 
 let status_current: unknown;
 let renew_args: unknown[];
 let end_args: unknown[];
+const refresh = vi.hoisted(() => vi.fn());
 
 vi.mock("#lib/api/generated/profileActivations.generated.remote.js", () => ({
-  getActivationStatus: () =>
-    remoteQuery(() => status_current, { refresh: () => Promise.resolve() }),
+  getActivationStatus: () => remoteQuery(() => status_current, { refresh: () => refresh() }),
   renewActivation: (id: unknown) => {
     renew_args.push(id);
     return Promise.resolve({});
@@ -25,7 +26,8 @@ import { words } from "#lib/test-utils/words.js";
 
 const recorded = {
   id: "11111111-1111-1111-1111-111111111111",
-  baseProfileName: "Rhys",
+  baseProfileName: "Rhys@@@@@1700000000000",
+  displayName: "Rhys",
   percentage: 110,
   timeshiftHours: 1,
   origin: "User",
@@ -38,6 +40,7 @@ const recorded = {
 const reported = {
   id: "22222222-2222-2222-2222-222222222222",
   baseProfileName: "Pump",
+  displayName: "Pump",
   percentage: 100,
   timeshiftHours: 0,
   origin: "Uploader",
@@ -48,8 +51,14 @@ const reported = {
 
 describe("ActiveProfileActivation", () => {
   beforeEach(() => {
+    pageState.data = { effectivePermissions: ["therapy.readwrite"] };
     renew_args = [];
     end_args = [];
+    refresh.mockReset();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
   });
 
   it("shows who recorded the switch in force and ends it", async () => {
@@ -59,7 +68,7 @@ describe("ActiveProfileActivation", () => {
       recordedSwitchesApply: true,
       recordedProfileChanged: false,
     };
-    render(ActiveProfileActivation);
+    await render(ActiveProfileActivation);
 
     await expect.element(page.getByText("Recorded by Rhys G")).toBeVisible();
     await expect.element(page.getByText("110%")).toBeVisible();
@@ -70,6 +79,40 @@ describe("ActiveProfileActivation", () => {
     await expect.poll(() => end_args).toEqual([recorded.id]);
   });
 
+  it("shows a percentage below 100, a shift back and the end of a temporary switch", async () => {
+    status_current = {
+      active: {
+        ...reported,
+        percentage: 80,
+        timeshiftHours: -2,
+        startMills: new Date(2026, 0, 10, 14, 0).getTime(),
+        endMills: new Date(2026, 0, 10, 15, 30).getTime(),
+      },
+      recordedSwitchesApply: true,
+    };
+    await render(ActiveProfileActivation);
+
+    await expect.element(page.getByText("80%", { exact: true })).toBeVisible();
+    await expect.element(page.getByText("-2h", { exact: true })).toBeVisible();
+    await expect.element(page.getByText(/Until Jan 10, 03:30 PM/)).toBeVisible();
+  });
+
+  it("asks again one second after the switch it shows has ended", async () => {
+    const now = new Date(2026, 0, 10, 14, 0).getTime();
+    vi.useFakeTimers({ now, toFake: ["setTimeout", "clearTimeout", "Date"] });
+    status_current = {
+      active: { ...reported, endMills: now + 30 * 60_000 },
+      recordedSwitchesApply: true,
+    };
+    await render(ActiveProfileActivation);
+    await expect.element(page.getByText("Pump")).toBeVisible();
+
+    vi.advanceTimersByTime(30 * 60_000);
+    expect(refresh).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1000);
+    expect(refresh).toHaveBeenCalledOnce();
+  });
+
   it("says the recorded switch is not followed while an AID system reports", async () => {
     status_current = {
       active: reported,
@@ -78,7 +121,7 @@ describe("ActiveProfileActivation", () => {
       recordedSwitchesApply: false,
       recordedProfileChanged: false,
     };
-    render(ActiveProfileActivation);
+    await render(ActiveProfileActivation);
 
     await expect.element(page.getByText("Uploaded by AAPS", { exact: false })).toBeVisible();
     await expect
@@ -93,7 +136,7 @@ describe("ActiveProfileActivation", () => {
       recordedSwitchesApply: true,
       recordedProfileChanged: true,
     };
-    render(ActiveProfileActivation);
+    await render(ActiveProfileActivation);
 
     await expect
       .element(page.getByText(/Rhys has changed since this switch was recorded/))
@@ -104,11 +147,29 @@ describe("ActiveProfileActivation", () => {
 
   it("says the default profile applies when no switch is active", async () => {
     status_current = { recordedSwitchesApply: true, recordedProfileChanged: false };
-    render(ActiveProfileActivation);
+    await render(ActiveProfileActivation);
 
     await expect
       .element(page.getByText("No switch is active. The default profile applies."))
       .toBeVisible();
     expect(page.getByRole("button", { name: "End switch" }).elements()).toHaveLength(0);
+  });
+
+  it("shows a reader with therapy.read the switch and offers no action", async () => {
+    pageState.data = { effectivePermissions: ["therapy.read"] };
+    status_current = {
+      active: recorded,
+      recorded,
+      recordedSwitchesApply: true,
+      recordedProfileChanged: true,
+    };
+    await render(ActiveProfileActivation);
+
+    await expect.element(page.getByText("Recorded by Rhys G")).toBeVisible();
+    await expect.element(page.getByText("110%")).toBeVisible();
+    await expect
+      .element(page.getByText(/Rhys has changed since this switch was recorded/))
+      .toBeVisible();
+    expect(page.getByRole("button").elements()).toHaveLength(0);
   });
 });

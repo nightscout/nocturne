@@ -131,7 +131,7 @@ public class ProfileActivationsController : ControllerBase
     /// </summary>
     [HttpPost]
     [RequireScope(Scope.TherapyReadWrite)]
-    [RemoteCommand(Invalidates = ["GetActivationStatus"])]
+    [RemoteCommand(Invalidates = ["GetActivationStatus", "Profile_GetProfileSummary"])]
     [ProducesResponseType(typeof(ProfileActivationDto), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
@@ -216,7 +216,7 @@ public class ProfileActivationsController : ControllerBase
     /// </summary>
     [HttpPost("{id:guid}/renew")]
     [RequireScope(Scope.TherapyReadWrite)]
-    [RemoteCommand(Invalidates = ["GetActivationStatus"])]
+    [RemoteCommand(Invalidates = ["GetActivationStatus", "Profile_GetProfileSummary"])]
     [ProducesResponseType(typeof(ProfileActivationDto), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
@@ -226,7 +226,7 @@ public class ProfileActivationsController : ControllerBase
     /// <summary>Ends a switch recorded in Nocturne now. An uploaded or reported one belongs to its source.</summary>
     [HttpPost("{id:guid}/end")]
     [RequireScope(Scope.TherapyReadWrite)]
-    [RemoteCommand(Invalidates = ["GetActivationStatus"])]
+    [RemoteCommand(Invalidates = ["GetActivationStatus", "Profile_GetProfileSummary"])]
     [ProducesResponseType(typeof(ProfileActivationDto), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
@@ -236,7 +236,6 @@ public class ProfileActivationsController : ControllerBase
     /// <summary>Deletes a switch recorded in Nocturne. An uploaded or reported one belongs to its source.</summary>
     [HttpDelete("{id:guid}")]
     [RequireScope(Scope.TherapyReadWrite)]
-    [RemoteCommand(Invalidates = ["GetActivationStatus"])]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]

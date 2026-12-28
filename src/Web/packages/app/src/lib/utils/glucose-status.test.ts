@@ -6,6 +6,7 @@ import {
   getGlucoseStatusColor,
   getGlucoseTileVariant,
   getGlucoseVariantProperty,
+  glucoseTextColor,
 } from "./glucose-status";
 import { glucoseTileVariant } from "@nocturne/ui/glucose";
 
@@ -32,6 +33,21 @@ describe("getGlucoseStatusClass", () => {
     expect(getGlucoseStatusClass(GlucoseStatus.Low)).toEqual(
       glucoseStatusStyles[GlucoseStatus.Low]
     );
+  });
+});
+
+describe("the text colour of a reading", () => {
+  it.each([
+    [GlucoseStatus.UrgentLow, "text-glucose-very-low-text"],
+    [GlucoseStatus.Low, "text-glucose-low-text"],
+    [GlucoseStatus.InRange, "text-glucose-in-range-text"],
+    [GlucoseStatus.High, "text-glucose-high-text"],
+    [GlucoseStatus.UrgentHigh, "text-glucose-very-high-text"],
+    [GlucoseStatus.Stale, "text-muted-foreground"],
+    [GlucoseStatus.Unknown, "text-muted-foreground"],
+    [undefined, "text-muted-foreground"],
+  ])("for status %s is %s", (status, color) => {
+    expect(getGlucoseStatusClass(status)).toBe(color);
   });
 });
 
@@ -86,6 +102,17 @@ describe("getGlucoseStatusColor", () => {
     expect(getGlucoseStatusColor(GlucoseStatus.Unknown)).toBeUndefined();
     expect(getGlucoseStatusColor(undefined)).toBeUndefined();
     expect(getGlucoseStatusColor("SomethingNew" as GlucoseStatus)).toBeUndefined();
+  });
+});
+
+describe("glucoseTextColor", () => {
+  it("takes the text grade of a range's fill", () => {
+    expect(glucoseTextColor("var(--glucose-very-low)")).toBe("var(--glucose-very-low-text)");
+    expect(glucoseTextColor("var(--glucose-in-range)")).toBe("var(--glucose-in-range-text)");
+  });
+
+  it("leaves a colour that names no range", () => {
+    expect(glucoseTextColor("var(--muted-foreground)")).toBe("var(--muted-foreground)");
   });
 });
 

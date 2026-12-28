@@ -28,6 +28,16 @@ time in the background.
 
 Access is read-only: Nocturne never writes to Google Health.
 
+### Steps and heart rate from two sources
+
+A tracker can send the same data to Nocturne on more than one path. For example, xDrip+ can also send your
+steps and heart rate. Glooko can send daily steps and resting heart rate when **Use Granular Sync
+(Experimental)** is on, and an [Oura](/docs/data-sources/oura) export contains both.
+
+Nocturne keeps the data of each source, but each day shows one source only. The same steps do not count two
+times. To choose the source, open **Site settings > Data quality**. For the order that Nocturne uses, see
+[Step count](/docs/reports/steps) and [Heart rate](/docs/reports/heart-rate).
+
 ### Meals and fluid intake
 
 For each food that you record in Google Health, Nocturne suggests a match to carbs from your pump
@@ -108,9 +118,10 @@ The change applies to new requests and sync jobs at once. You do not have to res
 The **Connect Google Health** button then appears for everyone on the server. Each person still
 authorizes their own Google account and controls consent in Google.
 
-To keep a stored value, leave its field blank when you save. Nocturne encrypts the client secret
-on the server and never sends it back to the browser. Only instance administrators can see or
-change this card. Site owners and administrators cannot.
+The card shows the saved client ID and callback URL. Leave the **Client secret** field blank to keep
+the saved secret. If you clear the callback URL, Nocturne fills it in from `BASE_DOMAIN` again.
+Nocturne encrypts the client secret on the server and never sends it back to the browser. Only
+instance administrators can see or change this card. Site owners and administrators cannot.
 
 If you turn Google Health off or remove the card's settings, connections and syncing stop.
 Imported data is kept.

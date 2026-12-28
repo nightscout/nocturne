@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { Direction, GlucoseStatus, type V4SummaryResponse } from "#lib/api/index.js";
-import { firstReadingOf } from "./first-reading";
+import {
+  Direction,
+  GlucoseStatus,
+  SensorRangeSide,
+  type V4SummaryResponse,
+} from "#lib/api/index.js";
+import { firstReadingOf, heldReadingOf } from "./first-reading";
 
 const NOW = Date.UTC(2026, 11, 22, 4, 30);
 
@@ -29,11 +34,32 @@ describe("firstReadingOf", () => {
     });
   });
 
+  it("keeps the side of the sensor's range the reading was past", () => {
+    expect(
+      firstReadingOf(summary({ mills: NOW, sgv: 401, outsideSensorRange: SensorRangeSide.Above }))
+        ?.outsideSensorRange
+    ).toBe("Above");
+  });
+
   it.each([
     ["no reading", undefined],
     ["a reading with no value", { mills: NOW, sgv: 0 }],
     ["a reading with no time", { mills: 0, sgv: 104 }],
   ])("is null for %s", (_name, current) => {
     expect(firstReadingOf(summary(current as V4SummaryResponse["current"]))).toBeNull();
+  });
+});
+
+describe("heldReadingOf", () => {
+  it("is the summary's reading only while the server holds it", () => {
+    const served = summary({ mills: NOW, sgv: 66 });
+
+    expect(heldReadingOf(served)).toBeNull();
+    expect(heldReadingOf(null)).toBeNull();
+    expect(heldReadingOf({ ...served, currentHoldsUntilMills: NOW + 1 })).toMatchObject({
+      mills: NOW,
+      sgv: 66,
+      heldUntil: NOW + 1,
+    });
   });
 });

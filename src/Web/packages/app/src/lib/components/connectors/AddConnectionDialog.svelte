@@ -157,7 +157,7 @@
           <AppLogo icon="google-health" invertMode class="size-8 object-contain" />
         </span>
         <span class="min-w-0 flex-1">
-          <span class="block font-medium text-muted-foreground"> Google Health </span>
+          <span class="block font-medium text-muted-foreground">Google Health</span>
           <span class="block text-sm text-muted-foreground">
             Not enabled on this Nocturne server
           </span>
@@ -212,7 +212,7 @@
           <Item variant="row" onclick={() => go("app")}>
             <Smartphone class="size-5 shrink-0 text-muted-foreground" aria-hidden="true" />
             <span class="min-w-0 flex-1">
-              <span class="block font-medium"> An app on your phone or computer </span>
+              <span class="block font-medium">An app on your phone or computer</span>
               <span class="block text-sm text-muted-foreground">
                 The app sends data to Nocturne.
               </span>

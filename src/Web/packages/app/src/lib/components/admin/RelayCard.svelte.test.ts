@@ -56,12 +56,14 @@ const ended: RelayStatus = {
   socket: { connected: false, heldHere: true, since: "2026-12-14T09:00:00Z", transports: [] },
 };
 
+const question = () => page.getByRole("alertdialog");
+const answer = (name: string) => question().getByRole("button", { name }).click();
+
 describe("RelayCard", () => {
   beforeEach(() => {
     toast.error.mockReset();
     toast.success.mockReset();
     toast.warning.mockReset();
-    vi.spyOn(window, "confirm").mockReturnValue(true);
   });
 
   it("offers to connect a server that is not connected", async () => {
@@ -69,7 +71,7 @@ describe("RelayCard", () => {
       relayUrl: "https://relay.nocturne.run",
       phase: RelayConnectionPhase.NotConnected,
     });
-    render(RelayCard, p);
+    await render(RelayCard, p);
 
     await page.getByRole("button", { name: "Connect", exact: true }).click();
 
@@ -77,7 +79,7 @@ describe("RelayCard", () => {
   });
 
   it("shows the code to enter and the page to enter it on while it waits", async () => {
-    render(
+    await render(
       RelayCard,
       props({
         phase: RelayConnectionPhase.Pending,
@@ -98,30 +100,30 @@ describe("RelayCard", () => {
   });
 
   it("shows the plan and what the relay reports of each service", async () => {
-    render(RelayCard, props(connected));
+    await render(RelayCard, props(connected));
 
-    await expect.element(page.getByTestId("relay-plan")).toHaveTextContent("Paid");
+    await expect.element(page.getByTestId("relay-plan")).toMatchTextContent("Paid");
     await expect.element(page.getByText("(gateway_down)")).toBeVisible();
     await expect.element(page.getByText("telegram")).toBeVisible();
   });
 
   it("does not offer a plan check while the plan runs", async () => {
-    render(RelayCard, props(connected));
+    await render(RelayCard, props(connected));
 
-    await expect.element(page.getByTestId("relay-plan")).toHaveTextContent("Paid");
+    await expect.element(page.getByTestId("relay-plan")).toMatchTextContent("Paid");
     await expect.element(page.getByRole("button", { name: "Check now" })).not.toBeInTheDocument();
   });
 
   it("says when a check finds the plan runs again", async () => {
     const p = props(ended);
     p.onCheck.mockResolvedValue({ outcome: RelayPlanCheckOutcome.Relaying, status: connected });
-    render(RelayCard, p);
+    await render(RelayCard, p);
 
-    await expect.element(page.getByTestId("relay-plan")).toHaveTextContent("Stopped");
+    await expect.element(page.getByTestId("relay-plan")).toMatchTextContent("Stopped");
     await page.getByRole("button", { name: "Check now" }).click();
 
     const result = page.getByTestId("relay-check-result");
-    await expect.element(result).toHaveTextContent("Relaying again.");
+    await expect.element(result).toMatchTextContent("Relaying again.");
     await expect.element(result).toHaveFocus();
     expect(p.onCheck).toHaveBeenCalledOnce();
   });
@@ -129,7 +131,7 @@ describe("RelayCard", () => {
   it("drops the outcome of a check once the status is read again", async () => {
     const p = props(ended);
     p.onCheck.mockResolvedValue({ outcome: RelayPlanCheckOutcome.Relaying, status: connected });
-    const screen = render(RelayCard, p);
+    const screen = await render(RelayCard, p);
 
     await page.getByRole("button", { name: "Check now" }).click();
     await expect.element(page.getByTestId("relay-check-result")).toBeVisible();
@@ -141,35 +143,35 @@ describe("RelayCard", () => {
 
   it("says when a check finds the plan still stopped, and waits before the next check", async () => {
     const p = props(ended);
-    render(RelayCard, p);
+    await render(RelayCard, p);
 
     const button = page.getByRole("button", { name: "Check now" });
     await button.click();
 
     await expect
       .element(page.getByTestId("relay-check-result"))
-      .toHaveTextContent("Still stopped. The relay says that the plan is stopped.");
+      .toMatchTextContent("Still stopped. The relay says that the plan is stopped.");
     await expect.element(button).toBeDisabled();
     await expect
       .element(page.getByTestId("relay-check-wait"))
-      .toHaveTextContent(/after one minute/);
+      .toMatchTextContent(/after one minute/);
     expect(p.onCheck).toHaveBeenCalledOnce();
   });
 
   it("says when a check could not reach the relay", async () => {
     const p = props(ended);
     p.onCheck.mockRejectedValue(new Error("offline"));
-    render(RelayCard, p);
+    await render(RelayCard, p);
 
     await page.getByRole("button", { name: "Check now" }).click();
 
     await expect
       .element(page.getByTestId("relay-check-result"))
-      .toHaveTextContent(/Could not get a plan token/);
+      .toMatchTextContent(/Could not get a plan token/);
   });
 
   it("warns when the server has no current plan token", async () => {
-    render(
+    await render(
       RelayCard,
       props({
         ...connected,
@@ -183,7 +185,7 @@ describe("RelayCard", () => {
   });
 
   it("asks to connect again when the relay refused the key", async () => {
-    render(
+    await render(
       RelayCard,
       props({
         ...connected,
@@ -199,9 +201,10 @@ describe("RelayCard", () => {
   it("says when the relay did not confirm a disconnect", async () => {
     const p = props(connected);
     p.onDisconnect.mockResolvedValue({ confirmed: false });
-    render(RelayCard, p);
+    await render(RelayCard, p);
 
     await page.getByRole("button", { name: "Disconnect" }).click();
+    await answer("Disconnect");
 
     await expect.poll(() => toast.warning.mock.calls.length).toBe(1);
     expect(toast.warning.mock.calls[0]?.[0]).toBe("Disconnected on this server only");
@@ -215,7 +218,7 @@ describe("RelayCard", () => {
       problem: RelayProblem.KeyUnreadable,
       hasPublicOrigin: true,
     });
-    render(RelayCard, p);
+    await render(RelayCard, p);
 
     await expect.element(page.getByText(/cannot read its relay key/)).toBeVisible();
     await expect
@@ -224,6 +227,7 @@ describe("RelayCard", () => {
       )
       .toBeVisible();
     await page.getByRole("button", { name: "Disconnect" }).click();
+    await answer("Disconnect");
     await page.getByRole("button", { name: "Connect again" }).click();
 
     expect(p.onDisconnect).toHaveBeenCalledOnce();
@@ -231,14 +235,17 @@ describe("RelayCard", () => {
   });
 
   it("does not offer to connect a server with no public address", async () => {
-    render(RelayCard, props({ phase: RelayConnectionPhase.NotConnected, hasPublicOrigin: false }));
+    await render(
+      RelayCard,
+      props({ phase: RelayConnectionPhase.NotConnected, hasPublicOrigin: false })
+    );
 
     await expect.element(page.getByTestId("relay-no-public-origin")).toBeVisible();
     await expect.element(page.getByRole("button", { name: "Connect", exact: true })).toBeDisabled();
   });
 
   it("does not show a failed connect again as a fault of the connection in use", async () => {
-    render(RelayCard, props({ ...connected, problem: RelayProblem.AccessDenied }));
+    await render(RelayCard, props({ ...connected, problem: RelayProblem.AccessDenied }));
 
     await expect.element(page.getByTestId("relay-earlier-connect")).toBeVisible();
     await expect
@@ -249,7 +256,7 @@ describe("RelayCard", () => {
   it("names a missing public address when the server refuses to connect", async () => {
     const p = props({ phase: RelayConnectionPhase.NotConnected });
     p.onConnect.mockRejectedValue({ status: 409, body: { code: "relay_no_public_origin" } });
-    render(RelayCard, p);
+    await render(RelayCard, p);
 
     await page.getByRole("button", { name: "Connect", exact: true }).click();
 
@@ -260,7 +267,7 @@ describe("RelayCard", () => {
   it("names a rate limit when the relay asks to wait", async () => {
     const p = props({ phase: RelayConnectionPhase.NotConnected });
     p.onConnect.mockRejectedValue({ status: 429, body: { code: "relay_rate_limited" } });
-    render(RelayCard, p);
+    await render(RelayCard, p);
 
     await page.getByRole("button", { name: "Connect", exact: true }).click();
 
@@ -269,69 +276,68 @@ describe("RelayCard", () => {
   });
 
   it("names the people with no other way in before a disconnect", async () => {
-    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
-    confirm.mockClear();
     const p = props({ ...connected, signInOnlyWayIn: 3 });
-    render(RelayCard, p);
+    await render(RelayCard, p);
 
     await page.getByRole("button", { name: "Disconnect" }).click();
 
-    expect(confirm.mock.calls[0]?.[0]).toMatch(/must link it again/);
-    expect(confirm.mock.calls[0]?.[0]).toMatch(/only through Nocturne Relay: 3/);
+    await expect.element(question()).toMatchTextContent(/must link it again/);
+    await expect.element(question()).toMatchTextContent(/only through Nocturne Relay: 3/);
+    await answer("Cancel");
+    await expect.element(question()).not.toBeInTheDocument();
     expect(p.onDisconnect).not.toHaveBeenCalled();
   });
 
   it("asks before connecting again as a new server when the relay refused the key", async () => {
-    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
-    confirm.mockClear();
     const p = props({
       ...connected,
       phase: RelayConnectionPhase.KeyRefused,
       hasPublicOrigin: true,
     });
-    render(RelayCard, p);
+    await render(RelayCard, p);
 
     await page.getByRole("button", { name: "Connect again" }).click();
 
-    expect(confirm.mock.calls[0]?.[0]).toMatch(/as a new server/);
+    await expect.element(question()).toMatchTextContent(/as a new server/);
+    await answer("Cancel");
+    await expect.element(question()).not.toBeInTheDocument();
     expect(p.onConnect).not.toHaveBeenCalled();
   });
 
   it("says when the address changed after the server connected", async () => {
-    render(RelayCard, props({ ...connected, originChanged: true }));
+    await render(RelayCard, props({ ...connected, originChanged: true }));
 
     await expect.element(page.getByTestId("relay-origin-changed")).toBeVisible();
   });
 
   it("names the people with no other way in before sign-in through the relay stops", async () => {
-    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
-    confirm.mockClear();
     const p = props({ ...connected, signInSwitchOn: true, signInOnlyWayIn: 2 });
-    render(RelayCard, p);
+    await render(RelayCard, p);
 
     await page.getByTestId("relay-sign-in-switch").click();
 
-    expect(confirm.mock.calls[0]?.[0]).toMatch(/only through Nocturne Relay: 2/);
-    expect(confirm.mock.calls[0]?.[0]).toMatch(/Alerts continue/);
+    await expect.element(question()).toMatchTextContent(/only through Nocturne Relay: 2/);
+    await expect.element(question()).toMatchTextContent(/Alerts continue/);
+    await answer("Cancel");
+    await expect.element(question()).not.toBeInTheDocument();
     expect(p.onSetSignIn).not.toHaveBeenCalled();
+    await expect.element(page.getByTestId("relay-sign-in-switch")).toBeChecked();
 
-    confirm.mockReturnValue(true);
     await page.getByTestId("relay-sign-in-switch").click();
+    await answer("Stop sign-in");
 
     await expect.poll(() => p.onSetSignIn.mock.calls.length).toBe(1);
     expect(p.onSetSignIn).toHaveBeenCalledWith(false);
   });
 
   it("turns sign-in through the relay on again without asking", async () => {
-    const confirm = vi.spyOn(window, "confirm");
-    confirm.mockClear();
     const p = props({ ...connected, signInSwitchOn: false });
-    render(RelayCard, p);
+    await render(RelayCard, p);
 
     await page.getByTestId("relay-sign-in-switch").click();
 
     await expect.poll(() => p.onSetSignIn.mock.calls.length).toBe(1);
     expect(p.onSetSignIn).toHaveBeenCalledWith(true);
-    expect(confirm).not.toHaveBeenCalled();
+    expect(question().query()).toBeNull();
   });
 });

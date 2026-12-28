@@ -104,9 +104,9 @@
               <div class="min-w-0 flex-1">
                 <div class="flex flex-wrap items-center gap-2">
                   <span class="truncate text-sm font-medium">{title(link)}</span>
-                  <Badge variant="outline"
-                    >{link.kind === WrappedLinkKind.Story ? "Full story" : "Image"}</Badge
-                  >
+                  <Badge variant="outline">
+                    {link.kind === WrappedLinkKind.Story ? "Full story" : "Image"}
+                  </Badge>
                   {#if link.expired}
                     <Badge variant="secondary">Ended</Badge>
                   {:else if link.revokedAt}

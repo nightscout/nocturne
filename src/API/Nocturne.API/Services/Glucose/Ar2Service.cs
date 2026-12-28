@@ -1,7 +1,10 @@
+using System.Globalization;
 using Microsoft.Extensions.Logging;
+using Nocturne.API.Helpers;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.V4;
 
 namespace Nocturne.API.Services.Glucose;
 
@@ -42,7 +45,7 @@ public class Ar2Service : IAr2Service
     /// <param name="ddata">Domain data context (currently unused; retained for interface compatibility).</param>
     /// <param name="bgNowProperties">Properties map containing <c>mean</c> (current BG) and <c>mills</c>.</param>
     /// <param name="deltaProperties">Properties map containing <c>mean5MinsAgo</c>.</param>
-    /// <param name="settings">Settings map with <c>bgTargetTop</c>, <c>bgTargetBottom</c>, <c>alarmHigh</c>, and <c>alarmLow</c>.</param>
+    /// <param name="settings">Settings map with <c>bgTargetTop</c>, <c>bgTargetBottom</c>, <c>alarmHigh</c>, <c>alarmLow</c>, and <c>units</c>, mg/dL when absent.</param>
     /// <param name="cancellationToken">Cancellation token (not used; retained for interface compatibility).</param>
     /// <returns>An <see cref="Ar2Properties"/> with the predicted forecast and optional alarm level.</returns>
     public async Task<Ar2Properties> CalculateForecastAsync(
@@ -77,7 +80,9 @@ public class Ar2Service : IAr2Service
         if (result.Forecast.Predicted.Count >= 3)
         {
             var predicted15Min = result.Forecast.Predicted[2];
-            result.DisplayLine = $"BG 15m: {predicted15Min.Mgdl} mg/dl";
+            result.DisplayLine = UsesMmol(settings)
+                ? $"BG 15m: {LegacyMmol.FromMgdl(predicted15Min.Mgdl).ToString(CultureInfo.InvariantCulture)} mmol/L"
+                : $"BG 15m: {predicted15Min.Mgdl} mg/dl";
         }
 
         return result;
@@ -99,28 +104,9 @@ public class Ar2Service : IAr2Service
         Dictionary<string, object> deltaProperties
     )
     {
-        // Get BGNow mean value
-        if (
-            !bgNowProperties.TryGetValue("mean", out var bgNowMeanObj)
-            || !IsNumeric(bgNowMeanObj, out var bgNowMean)
-        )
-        {
-            return false;
-        }
-
-        // Get Delta mean5MinsAgo value
-        if (
-            !deltaProperties.TryGetValue("mean5MinsAgo", out var mean5MinsAgoObj)
-            || !IsNumeric(mean5MinsAgoObj, out var mean5MinsAgo)
-        )
-        {
-            return false;
-        }
-
         // Exact legacy conditions
-        return bgNowMean >= BG_MIN
-            && !double.IsNaN(mean5MinsAgo)
-            && !double.IsInfinity(mean5MinsAgo);
+        return SourceNumber.Of(bgNowProperties.GetValueOrDefault("mean")) >= BG_MIN
+            && SourceNumber.Of(deltaProperties.GetValueOrDefault("mean5MinsAgo")) is not null;
     }
 
     /// <summary>
@@ -214,16 +200,18 @@ public class Ar2Service : IAr2Service
         // Set alarm level based on avgLoss thresholds
         if (properties.Forecast.AvgLoss > URGENT_THRESHOLD)
         {
-            properties.Level = "urgent";
+            properties.Level = DeviceAgeLevel.Urgent;
         }
         else if (properties.Forecast.AvgLoss > WARN_THRESHOLD)
         {
-            properties.Level = "warn";
+            properties.Level = DeviceAgeLevel.Warn;
         }
 
         // Determine event type based on 20-minute prediction (4th point)
-        if (!string.IsNullOrEmpty(properties.Level) && properties.Forecast.Predicted.Count >= 4)
+        if (properties.Level is not null && properties.Forecast.Predicted.Count >= 4)
         {
+            // NIGHTSCOUT-COMPAT: compared in mg/dL on every site. Nightscout rounds both to a tenth on a mmol/L site,
+            // so there a point just past a limit has no event name.
             var in20mins = properties.Forecast.Predicted[3].Mgdl;
 
             // Get thresholds from settings
@@ -243,6 +231,9 @@ public class Ar2Service : IAr2Service
         }
     }
 
+    private static bool UsesMmol(Dictionary<string, object> settings) =>
+        GlucoseUnits.Parse(settings.GetValueOrDefault("units") as string) == GlucoseUnit.Mmol;
+
     /// <summary>
     /// Log base 10 calculation - exact legacy implementation
     /// </summary>
@@ -258,14 +249,7 @@ public class Ar2Service : IAr2Service
         Dictionary<string, object> properties,
         string key,
         double defaultValue
-    )
-    {
-        if (properties.TryGetValue(key, out var value) && IsNumeric(value, out var numericValue))
-        {
-            return numericValue;
-        }
-        return defaultValue;
-    }
+    ) => SourceNumber.Of(properties.GetValueOrDefault(key)) ?? defaultValue;
 
     /// <summary>
     /// Helper to safely get boolean values from properties
@@ -284,42 +268,5 @@ public class Ar2Service : IAr2Service
                 return parsedBool;
         }
         return defaultValue;
-    }
-
-    /// <summary>
-    /// Helper to check if a value is numeric and convert it
-    /// </summary>
-    private static bool IsNumeric(object? value, out double result)
-    {
-        result = 0;
-
-        if (value == null)
-            return false;
-
-        if (value is double d)
-        {
-            result = d;
-            return true;
-        }
-
-        if (value is int i)
-        {
-            result = i;
-            return true;
-        }
-
-        if (value is long l)
-        {
-            result = l;
-            return true;
-        }
-
-        if (value is float f)
-        {
-            result = f;
-            return true;
-        }
-
-        return double.TryParse(value.ToString(), out result);
     }
 }

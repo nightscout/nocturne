@@ -58,7 +58,7 @@ public class PasskeyEnrolmentTests
         _members.Setup(m => m.IsMemberAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
         _totp.Setup(t => t.GetSecondFactorRequirementAsync(It.IsAny<Guid>(), It.IsAny<string?>()))
             .ReturnsAsync(SecondFactorRequirement.NotEnrolled);
-        _totp.Setup(t => t.CreateStepUpTokenAsync(It.IsAny<Guid>(), It.IsAny<Guid?>(), It.IsAny<bool>())).ReturnsAsync("step-up");
+        _totp.Setup(t => t.CreateStepUpTokenAsync(It.IsAny<Guid>(), It.IsAny<Guid?>(), It.IsAny<bool>(), It.IsAny<SignInFactor>())).ReturnsAsync("step-up");
         _sessions.Setup(s => s.IssueSessionAsync(_subjectId, It.IsAny<SessionContext>(), It.IsAny<CancellationToken>()))
             .Callback(() => _steps.Add("session"))
             .ReturnsAsync(new SessionTokenPair("access", "refresh", 900, _subjectId));

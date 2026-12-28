@@ -98,19 +98,19 @@
 
       <p class="text-center text-xs text-muted-foreground">
         An administrator of this site can also issue a recovery code.
-        <a href={resolve("auth/recovery")} class="underline hover:text-foreground"
-          >Enter a recovery code</a
-        >
+        <a href={resolve("auth/recovery")} class="underline hover:text-foreground">
+          Enter a recovery code
+        </a>
       </p>
     </Card.Content>
 
     <Card.Footer class="justify-center gap-4">
-      <a href={resolve("auth/login")} class="text-xs text-muted-foreground hover:underline"
-        >Back to sign in</a
-      >
-      <a href={resolve("auth/help")} class="text-xs text-muted-foreground hover:underline"
-        >Sign-in help</a
-      >
+      <a href={resolve("auth/login")} class="text-xs text-muted-foreground hover:underline">
+        Back to sign in
+      </a>
+      <a href={resolve("auth/help")} class="text-xs text-muted-foreground hover:underline">
+        Sign-in help
+      </a>
     </Card.Footer>
   </Card.Root>
 </div>

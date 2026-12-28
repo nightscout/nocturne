@@ -12,6 +12,7 @@
   import { Label } from "#lib/components/ui/label/index.js";
   import { Switch } from "#lib/components/ui/switch/index.js";
   import AppLogo from "#lib/components/ui/AppLogo.svelte";
+  import HealthSourceNote from "#lib/components/connectors/HealthSourceNote.svelte";
   import ConfirmDialog from "#lib/components/ui/confirm-dialog/confirm-dialog.svelte";
   import {
     Card,
@@ -47,10 +48,18 @@
   import GoogleHealthCategoryTable from "./GoogleHealthCategoryTable.svelte";
   import GoogleHealthSyncProgress from "./GoogleHealthSyncProgress.svelte";
   import { fresh } from "#lib/api/fresh-query.js";
+  import { getStatus as getConnectorStatuses } from "#lib/api/generated/connectorStatus.generated.remote.js";
+  import UnreadRecordsNote from "#lib/components/connectors/UnreadRecordsNote.svelte";
+  import { canSetUpConnectors } from "#lib/authorization/connector-setup.js";
+  import { page } from "$app/state";
   import { knownSyncReasonText } from "#lib/connectors/connector-sync-reason.svelte.js";
   import { formatList } from "#lib/utils/formatting.js";
 
+  const CONNECTOR_ID = "googlehealth";
+
   let status = $state<GoogleHealthStatus | null>(null);
+  const connectorStatuses = getConnectorStatuses();
+  const unread = $derived(connectorStatuses.current?.find((s) => s.id === CONNECTOR_ID)?.unread);
   let importFrom = $state(""),
     historyDays = $state(7);
   let selected = $state<string[]>([
@@ -103,7 +112,12 @@
     }
   }
 
+  function refreshUnread() {
+    connectorStatuses.refresh().catch(() => {});
+  }
+
   async function refresh() {
+    refreshUnread();
     status = await fresh(getGoogleHealth());
     selected = status.configured ? (status.selectedTypes ?? []) : selected;
     historyDays = status.historyDays ?? 7;
@@ -143,6 +157,7 @@
   async function syncNow() {
     try {
       status = await syncGoogleHealth();
+      refreshUnread();
       notice = status.isSyncing ? "importRunning" : status.errorCode ? null : "importCompleted";
     } catch (error) {
       if (!isGoogleHealthAlreadyRunningError(error)) throw error;
@@ -198,6 +213,7 @@
           const next = await fresh(getGoogleHealth());
           if (disposed) return;
           status = next;
+          if (wasSyncing && !next.isSyncing) refreshUnread();
           if (wasSyncing && !next.isSyncing && importFrom === day(previousImportFrom))
             importFrom = day(next.importFrom);
           if (notice === "statusUnavailable") notice = null;
@@ -227,12 +243,16 @@
   });
 </script>
 
-<svelte:head><title>Google Health · Connectors & apps</title></svelte:head>
+<svelte:head>
+  <title>Google Health · Connectors & apps</title>
+</svelte:head>
 <section class="mx-auto max-w-5xl space-y-6 p-6">
   <a
     class="inline-flex items-center gap-2 text-sm text-muted-foreground"
-    href={resolve("settings/connectors")}><ArrowLeft class="h-4 w-4" />Connectors & apps</a
+    href={resolve("settings/connectors")}
   >
+    <ArrowLeft class="h-4 w-4" />Connectors & apps
+  </a>
 
   <header class="flex items-start justify-between gap-4">
     <div class="flex items-center gap-3">
@@ -277,6 +297,17 @@
       </p>
     </div>
   {/if}
+  {#if unread}
+    <UnreadRecordsNote
+      connectorId={CONNECTOR_ID}
+      {unread}
+      canDismiss={canSetUpConnectors(
+        page.data.effectivePermissions,
+        page.data.refusedAsDemoSubject
+      )}
+    />
+  {/if}
+
   {#if status?.isSyncing}
     <GoogleHealthSyncProgress {status} />
   {/if}
@@ -366,12 +397,14 @@
         <div class="flex gap-2">
           <Button
             variant="outline"
-            disabled={busy ||
+            disabled={
+              busy ||
               disconnecting ||
               paused ||
               status.isSyncing ||
               status.previewRequired ||
-              !status.selectedTypes?.length}
+              !status.selectedTypes?.length
+            }
             onclick={() => void run("sync", syncNow)}
           >
             <RefreshCw class="mr-2 h-4 w-4" />Sync now
@@ -395,8 +428,10 @@
           </p>
           <a
             class="inline-flex items-center rounded-md border px-3 py-2 text-sm font-medium underline-offset-4 hover:underline"
-            href={resolve("settings/admin/connector-cursors")}>Open connector reset</a
+            href={resolve("settings/admin/connector-cursors")}
           >
+            Open connector reset
+          </a>
         </div>
       {/if}
     </CardContent>
@@ -441,11 +476,12 @@
           <p class="text-sm text-muted-foreground">
             A date requests a one-time import of older data shared with Google Health, back to that
             day. Choose an earlier date and save to request more history. The field clears once the
-            requested history is complete. {lookbackSentence(status.historyDays)} Automatic sync does
-            not import that period again each time, and an empty field does not remove older records.
-            Each automatic sync reads your meals and drinks from today and yesterday again. Thus, Nocturne
-            gets the changes that you make to them in Google Health. Empty results are not errors. To
-            pause imports, clear all selections and save. Data that was already imported is kept.
+            requested history is complete. {lookbackSentence(status.historyDays)} Automatic sync
+            does not import that period again each time, and an empty field does not remove older
+            records. Each automatic sync reads your meals and drinks from today and yesterday again.
+            Thus, Nocturne gets the changes that you make to them in Google Health. Empty results
+            are not errors. To pause imports, clear all selections and save. Data that was already
+            imported is kept.
           </p>
           {#if inventoryBusy}
             <p class="text-sm text-muted-foreground">
@@ -464,6 +500,7 @@
               {/each}
             </div>
           {/if}
+          <HealthSourceNote dataSource="google-health-connector" />
           {#if selected.includes("nutrition-log")}
             <div class="space-y-2 rounded-lg border p-4">
               <div class="flex items-center justify-between gap-4">
@@ -488,9 +525,9 @@
               {#if nutritionAsCarbs}
                 <div class="space-y-2 border-t pt-3">
                   <div class="flex items-center justify-between gap-4">
-                    <Label for="google-health-nutrition-to-loops"
-                      >Send Google Health meals to my loop</Label
-                    >
+                    <Label for="google-health-nutrition-to-loops">
+                      Send Google Health meals to my loop
+                    </Label>
                     <Switch
                       id="google-health-nutrition-to-loops"
                       checked={nutritionToLoops}
@@ -529,11 +566,9 @@
             <Button
               type="submit"
               value="sync"
-              disabled={busy ||
-                disconnecting ||
-                paused ||
-                status.isSyncing ||
-                selected.length === 0}
+              disabled={
+                busy || disconnecting || paused || status.isSyncing || selected.length === 0
+              }
             >
               Save selection and import
             </Button>
@@ -553,7 +588,8 @@
             <li>Save selection and import: confirms the selection and requests an import now.</li>
 
             <li>
-              Save import settings: confirms the selection without requesting an import. {paused
+              Save import settings: confirms the selection without requesting an import.
+              {paused
                 ? "Imports resume when your Nocturne operator turns Google Health back on."
                 : "Automatic sync imports it on its next scheduled run."}
             </li>
@@ -566,8 +602,12 @@
   {#if status?.configured && !status.connected}
     <ConfirmDialog
       bind:open={purgeDialogOpen}
+      onOpenChange={(open) => {
+        if (open) message = "";
+      }}
       title="Delete imported Google Health data?"
       confirmLabel="Delete imported data"
+      confirmationPhrase="DELETE"
       destructive
       {busy}
       onConfirm={() =>
@@ -575,12 +615,16 @@
           await purgeGoogleHealth();
           purgeDialogOpen = false;
           await refresh();
-        })}
+        })
+      }
     >
       {#snippet description()}
         Measurements, meals and fluid intake imported through Google Health will be deleted from
-        Nocturne. Data stored by Google is unchanged.
+        Nocturne. Data stored by Google is unchanged. You cannot undo this action.
       {/snippet}
+      {#if message}
+        <p role="alert" class="text-sm text-destructive">{message}</p>
+      {/if}
       {#snippet trigger(props)}
         <Button variant="destructive" disabled={busy || disconnecting} {...props}>
           Delete imported Google Health data

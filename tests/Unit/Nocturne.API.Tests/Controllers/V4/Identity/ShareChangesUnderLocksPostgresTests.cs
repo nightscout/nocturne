@@ -1,6 +1,8 @@
+using System.Data.Common;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -52,6 +54,8 @@ public class ShareChangesUnderLocksPostgresTests(ShareChangesUnderLocksPostgresT
     public enum Act
     {
         Rotate,
+        Replace,
+        TurnOn,
         TurnOff,
         SetScopes,
         GiveFullHistory,
@@ -132,7 +136,9 @@ public class ShareChangesUnderLocksPostgresTests(ShareChangesUnderLocksPostgresT
 
     private static async Task<IActionResult> RunAsync(Act act, ShareLinkController request) => (act switch
     {
-        Act.Rotate => await request.RotateShareLink(Ct),
+        Act.Rotate => await request.RotateShareLink(ct: Ct),
+        Act.Replace => await request.RotateShareLink(replace: true, Ct),
+        Act.TurnOn => await request.RotateShareLink(replace: false, Ct),
         Act.TurnOff => await request.DisableShareLink(Ct),
         Act.SetScopes => await request.SetShareLinkScopes(new SetShareScopesRequest([Scope.GlucoseRead, Scope.TreatmentsRead]), Ct),
         Act.GiveFullHistory => await request.SetShareLinkFullHistory(new SetShareFullHistoryRequest(true), Ct),
@@ -263,6 +269,59 @@ public class ShareChangesUnderLocksPostgresTests(ShareChangesUnderLocksPostgresT
         (await Tokens(s).ResolveWithoutRecordingAccessAsync(FirstToken, Ct)).Should().BeNull();
         (await Tokens(s).ResolveWithoutRecordingAccessAsync(SecondToken, Ct) is not null).Should().Be(rotates);
         await Shares(s).DisableAsync(s.Tenant);
+    }
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public async Task A_change_of_the_site_evicts_the_link_or_address_it_replaced_not_the_one_it_found_when_it_started(
+        bool renamed, bool deletes)
+    {
+        var s = await SeedAsync("site");
+        var address = $"moved-{s.Tenant:N}"[..20];
+        var key = renamed
+            ? TenantResolutionMiddleware.TenantCacheKey(address) : $"share-token:{CredentialHash.ShareToken(FirstToken)}";
+        var cached = new WhenCommitting(() => _cache.Set(key, new TenantContext(s.Tenant, address, "Cached", true, false)));
+        var changing = new SuppliedContextFactory(() => TestContexts.Context(database.AppConnectionString, s.Tenant, [cached]));
+
+        await QueueAsync(
+            s, holder => holder.LockTenantOwnersAsync(s.Tenant, Ct),
+            async () =>
+            {
+                if (renamed)
+                    (await TestTenantService.Build(Contexts(s.Tenant)).ChangeSlugAsync(s.Tenant, address)).IsValid.Should().BeTrue();
+                else
+                    await Shares(s, mints: FirstToken).RotateAsync(s.Tenant);
+            },
+            async () =>
+            {
+                var service = TestTenantService.Build(changing, cache: _cache);
+                if (deletes)
+                    await service.DeleteAsync(s.Tenant);
+                else
+                    await service.UpdateAsync(s.Tenant, "Site", isActive: false);
+                return true;
+            });
+
+        cached.Ran.Should().BeTrue();
+        _cache.TryGetValue(key, out _).Should().BeFalse();
+        if (!deletes)
+            await Shares(s).DisableAsync(s.Tenant);
+    }
+
+    private sealed class WhenCommitting(Action act) : DbTransactionInterceptor
+    {
+        public bool Ran { get; private set; }
+
+        public override ValueTask<InterceptionResult> TransactionCommittingAsync(
+            DbTransaction transaction, TransactionEventData eventData, InterceptionResult result, CancellationToken cancellationToken = default)
+        {
+            Ran = true;
+            act();
+            return ValueTask.FromResult(result);
+        }
     }
 
     [Theory]
@@ -407,6 +466,151 @@ public class ShareChangesUnderLocksPostgresTests(ShareChangesUnderLocksPostgresT
 
         ShouldRefuseMoreHistory(result);
         (await StateAsync(s)).Should().Be(before);
+    }
+
+    [Theory]
+    [InlineData(Act.Rotate)]
+    [InlineData(Act.GiveFullHistory)]
+    public async Task A_caller_can_only_share_the_categories_they_can_read_when_the_link_gained_one_meanwhile(Act act)
+    {
+        var s = await SeedAsync("gained", [Scope.SharingManage, Scope.GlucoseRead]);
+        var hash = (await new TenantRepository(Contexts(s.Tenant)).GetAsync(s.Tenant, Ct))!.ShareTokenHash;
+        var request = await StartAsync(s);
+
+        var result = await QueueAsync(
+            s, s.Public,
+            async () => await Shares(s).SetScopesAsync(s.Tenant, [Scope.GlucoseRead, Scope.TreatmentsRead]),
+            () => RunAsync(act, request));
+
+        var problem = result.Should().BeOfType<ObjectResult>().Subject;
+        problem.StatusCode.Should().Be(StatusCodes.Status403Forbidden);
+        problem.Value.Should().BeOfType<ProblemDetails>().Which.Title.Should().Be(GrantCeilingViolation.ExceedsGranter);
+        (await new TenantRepository(Contexts(s.Tenant)).GetAsync(s.Tenant, Ct))!.ShareTokenHash.Should().Be(hash);
+        (await Shares(s).GetAsync(s.Tenant, Ct)).FullHistory.Should().BeFalse();
+    }
+
+    /// <summary>The audit rows of the Public member of this site, whose subject every site of the database shares.</summary>
+    private async Task<List<string>> PublicAuditAsync(Site s)
+    {
+        await using var db = TestContexts.Context(database.AppConnectionString, s.Tenant);
+        return await db.AuthAuditLog.AsNoTracking()
+            .Where(r => r.TenantId == s.Tenant && r.TargetSubjectId == s.Public)
+            .Select(r => r.EventType)
+            .ToListAsync(Ct);
+    }
+
+    [Theory]
+    [InlineData(Act.Replace, true)]
+    [InlineData(Act.Replace, false)]
+    [InlineData(Act.SetScopes, true)]
+    [InlineData(Act.SetScopes, false)]
+    [InlineData(Act.GiveFullHistory, true)]
+    [InlineData(Act.GiveFullHistory, false)]
+    public async Task A_link_is_not_replaced_and_what_it_shares_is_not_changed_once_it_is_off(Act act, bool turnedOffMeanwhile)
+    {
+        var s = await SeedAsync("off");
+        var audited = await PublicAuditAsync(s);
+        var request = await StartAsync(s);
+        Func<Task> turnOff = () => Shares(s).DisableAsync(s.Tenant);
+
+        IActionResult result;
+        if (turnedOffMeanwhile)
+        {
+            result = await QueueAsync(s, s.Public, turnOff, () => RunAsync(act, request));
+        }
+        else
+        {
+            await turnOff();
+            result = await RunAsync(act, request);
+        }
+
+        ShareLinkControllerTests.ShouldSayTheLinkIsOff(result);
+        (await Shares(s).GetAsync(s.Tenant, Ct)).Enabled.Should().BeFalse();
+        var member = (await Members(s.Tenant).FindPublicMemberAsync(s.Tenant, Ct))!;
+        member.LimitTo24Hours.Should().BeTrue();
+        member.EffectivePermissions().Should().BeEmpty();
+        (await PublicAuditAsync(s)).Should().BeEquivalentTo(
+            audited.Append(AuthAuditEventType.RoleRemoved), "turning off takes the one category away, and the refusal adds no row");
+    }
+
+    [Fact]
+    public async Task Of_two_callers_who_turn_the_link_on_at_once_the_second_does_not_replace_the_link_of_the_first()
+    {
+        var s = await SeedAsync("on-twice");
+        await Shares(s).DisableAsync(s.Tenant);
+        var firstRequest = await StartAsync(s);
+        var secondRequest = await StartAsync(s);
+        IActionResult? first = null;
+
+        var second = await QueueAsync(
+            s, s.Public, async () => first = await RunAsync(Act.TurnOn, firstRequest), () => RunAsync(Act.TurnOn, secondRequest));
+
+        (await Tokens(s).ResolveByTokenAsync(TokenOf(LinkOf(first!)))).Should().NotBeNull();
+        (await Shares(s).GetAsync(s.Tenant, Ct)).LinkCreatedAt.Should().Be(LinkOf(first!).LinkCreatedAt);
+        ShareLinkControllerTests.ShouldSayTheLinkIsOn(second);
+    }
+
+    [Fact]
+    public async Task Turning_on_a_link_that_is_on_leaves_it_and_what_it_shares_alone()
+    {
+        var s = await SeedAsync("on-already");
+        await Shares(s).SetScopesAsync(s.Tenant, [Scope.GlucoseRead, Scope.TreatmentsRead]);
+        await Shares(s).SetFullHistoryAsync(s.Tenant, fullHistory: true);
+        var before = await StateAsync(s);
+
+        ShareLinkControllerTests.ShouldSayTheLinkIsOn(await RunAsync(Act.TurnOn, await StartAsync(s)));
+
+        (await StateAsync(s)).Should().Be(before);
+    }
+
+    /// <summary>
+    /// The commit that turned the link on lands and reports failure, so the second run finds a link that is on: its own,
+    /// or the one another caller replaced it with.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_caller_whose_turn_on_ran_again_gets_a_link_unless_another_replaced_theirs(bool replacedMeanwhile)
+    {
+        var s = await SeedAsync("on-again-lost");
+        await Shares(s).DisableAsync(s.Tenant);
+        ShareLinkDto? theirs = null;
+        var fault = new FirstTransactionFault(TransactionFault.AfterCommit, async () =>
+        {
+            if (replacedMeanwhile)
+                theirs = await Shares(s).RotateAsync(s.Tenant);
+        });
+
+        var result = await RunAsync(Act.TurnOn, await StartAsync(s, fault));
+
+        fault.Fired.Should().BeTrue();
+        if (replacedMeanwhile)
+            ShareLinkControllerTests.ShouldSayTheLinkIsOn(result);
+        (await Tokens(s).ResolveByTokenAsync(TokenOf(theirs ?? LinkOf(result)))).Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task A_limited_caller_turns_on_a_link_that_had_full_history_before_it_was_turned_off()
+    {
+        var s = await SeedAsync("on-again", SharingOnly, callerLimited: true);
+        await Shares(s).SetScopesAsync(s.Tenant, [Scope.GlucoseRead, Scope.TreatmentsRead]);
+        await Shares(s).SetFullHistoryAsync(s.Tenant, fullHistory: true);
+
+        ShouldRefuseMoreHistory(await RunAsync(Act.Rotate, await StartAsync(s)));
+        LinkOf(await RunAsync(Act.TurnOff, await StartAsync(s))).Enabled.Should().BeFalse();
+
+        var shown = LinkOf((await (await StartAsync(s)).GetShareLink(Ct)).Result!);
+        shown.FullHistory.Should().BeFalse();
+        shown.CallerMayNotAddScopes.Should().BeFalse();
+
+        var link = LinkOf(await RunAsync(Act.Rotate, await StartAsync(s)));
+
+        link.Enabled.Should().BeTrue();
+        link.FullHistory.Should().BeFalse();
+        link.Scopes.Should().BeEquivalentTo(shown.NewLinkScopes);
+        (await Members(s.Tenant).FindPublicMemberAsync(s.Tenant, Ct))!.LimitTo24Hours.Should().BeTrue();
+        (await Tokens(s).ResolveByTokenAsync(TokenOf(link))).Should().NotBeNull();
+        ShouldRefuseMoreHistory(await RunAsync(Act.GiveFullHistory, await StartAsync(s)));
     }
 
     [Theory]

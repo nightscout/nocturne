@@ -17,11 +17,14 @@
   import { isMainSectionEnabled, showsPredictions } from "#lib/types/dashboard-widgets.js";
   import { coachmark } from "@nocturne/coach";
   import { coachFor } from "#lib/coach-marks/copy.svelte.js";
+  import PrimaryCgmNotice from "#lib/components/dashboard/PrimaryCgmNotice.svelte";
   import HistoryLimitNotice from "#lib/components/layout/HistoryLimitNotice.svelte";
   import FirstReadingChartArea from "#lib/components/dashboard/first-reading/FirstReadingChartArea.svelte";
   import SetupStrip from "#lib/components/setup-hub/SetupStrip.svelte";
   import WrappedEntryCard from "#lib/components/wrapped/entry/WrappedEntryCard.svelte";
   import LogEventButton from "#lib/components/entries/LogEventButton.svelte";
+  import { chartRefused } from "#lib/authorization/chart-data.js";
+  import { satisfiesScope } from "#lib/authorization/scopes.js";
   import { canLogEvents } from "#lib/components/entries/can-log-events.js";
   import { tryGetRealtimeStore } from "#lib/stores/realtime-store.svelte.js";
   import { arrivesWithDocument } from "#lib/utils/served-with-document.js";
@@ -44,7 +47,7 @@
   $effect(() => {
     const pending = data.streamedChartData;
     if (!pending) return;
-    void arrivesWithDocument(pending).then((chartData) => {
+    void arrivesWithDocument(pending, data.pulse).then((chartData) => {
       if (pending === data.streamedChartData) arrived = { pending, chartData };
     });
   });
@@ -72,7 +75,12 @@
     hasInitialGlucose || hasRecentHistory || (realtimeStore ? realtimeStore.currentBG > 0 : false)
   );
 
+  const readsGlucose = $derived(satisfiesScope(data.effectivePermissions, "glucose.read"));
+
   const widgets = $derived(featureSettings?.widgets);
+  const showsChart = $derived(
+    isMainSectionEnabled(widgets, WidgetId.GlucoseChart) && !chartRefused(data.effectivePermissions)
+  );
 
   // Get enabled top widgets from persisted appearance store
   const topWidgets = $derived(dashboardTopWidgets.current);
@@ -102,6 +110,7 @@
       : ''}"
   >
     <HistoryLimitNotice />
+    <PrimaryCgmNotice />
 
     {#if nightscoutLayout}
       <div {@attach coachmark([coachFor("quick-tour.current-bg"), coachFor("share-tour.reading")])}>
@@ -109,9 +118,11 @@
       </div>
     {:else}
       <div
-        {@attach readingInWidget
-          ? undefined
-          : coachmark([coachFor("quick-tour.current-bg"), coachFor("share-tour.reading")])}
+        {@attach 
+          readingInWidget
+            ? undefined
+            : coachmark([coachFor("quick-tour.current-bg"), coachFor("share-tour.reading")])
+        }
       >
         <CurrentBGDisplay />
       </div>
@@ -133,16 +144,18 @@
         </div>
       {/if}
 
-      {#if isMainSectionEnabled(widgets, WidgetId.GlucoseChart)}
+      {#if showsChart}
         {#snippet glucoseChart(chartStays: boolean)}
           <div
-            {@attach chartStays
-              ? coachmark([
-                  coachFor("quick-tour.chart"),
-                  coachFor("guest-tour.chart"),
-                  coachFor("share-tour.chart"),
-                ])
-              : undefined}
+            {@attach 
+              chartStays && readsGlucose
+                ? coachmark([
+                    coachFor("quick-tour.chart"),
+                    coachFor("guest-tour.chart"),
+                    coachFor("share-tour.chart"),
+                  ])
+                : undefined
+            }
           >
             <GlucoseChartCard
               {showPredictions}
@@ -151,7 +164,6 @@
               {initialChartData}
               initialDataPending={chartPending}
               deferDrawing={data.canViewRealtimeData && !currentReadingLoaded}
-              initialWindowStart={data.initialWindowStart}
               plotSnapshot={data.plotSnapshot}
               recordsPlotSize
             />
@@ -160,7 +172,7 @@
 
         <FirstReadingChartArea
           chart={glucoseChart}
-          bypass={hasDataNow}
+          bypass={hasDataNow || !readsGlucose}
           {recentHistoryReady}
           {hasRecentHistory}
         />

@@ -1,6 +1,7 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { describe, expect, it } from "vitest";
+import { isBelow, onPhone } from "#lib/test-stubs/touch-device.js";
 import {
   LegacyConsumableKind,
   RailItemId,
@@ -11,18 +12,18 @@ import DashboardRailConfiguratorHost from "./DashboardRailConfigurator.test-host
 
 const { Cob, Basal, Iob, Loop, Reservoir, LinkBattery, Trackers } = RailItemId;
 
-function setup(value: DashboardRailPreference, trackerPillsEnabled = true) {
+async function setup(value: DashboardRailPreference, trackerPillsEnabled = true) {
   const writes: DashboardRailPreference[] = [];
-  const screen = render(DashboardRailConfigurator, {
+  const screen = await render(DashboardRailConfigurator, {
     props: { value, trackerPillsEnabled, onchange: (pref) => writes.push(pref) },
   });
   return { writes, screen };
 }
 
 /** Rendered as the appearance page does it: each change comes straight back as the value. */
-function host(initial: DashboardRailPreference) {
+async function host(initial: DashboardRailPreference) {
   const writes: DashboardRailPreference[] = [];
-  render(DashboardRailConfiguratorHost, {
+  await render(DashboardRailConfiguratorHost, {
     props: { initial, onchange: (pref) => writes.push(pref) },
   });
   return writes;
@@ -38,7 +39,7 @@ function rowOrder(): string[] {
 
 describe("DashboardRailConfigurator", () => {
   it("lists every item in one list, ordered items first, with only list items inside it", async () => {
-    setup({ order: [Iob, Cob], hidden: [Loop] });
+    await setup({ order: [Iob, Cob], hidden: [Loop] });
 
     await expect.element(list()).toBeVisible();
     expect(rowOrder()).toEqual([Iob, Cob, Basal, Loop, Reservoir, LinkBattery, Trackers]);
@@ -49,7 +50,7 @@ describe("DashboardRailConfigurator", () => {
   });
 
   it("re-renders when the value changes", async () => {
-    const { screen } = setup({});
+    const { screen } = await setup({});
 
     expect(rowOrder()[0]).toBe(Cob);
     await screen.rerender({ value: { order: [Trackers] } });
@@ -58,7 +59,7 @@ describe("DashboardRailConfigurator", () => {
   });
 
   it("moves an item down and keeps focus on its button", async () => {
-    const writes = host({});
+    const writes = await host({});
     const down = page.getByRole("button", { name: "Move Carbs on board (COB) down" });
 
     await down.click();
@@ -72,7 +73,7 @@ describe("DashboardRailConfigurator", () => {
   });
 
   it("moves focus to the other button when the pressed one becomes disabled", async () => {
-    host({});
+    await host({});
     const up = page.getByRole("button", { name: "Move Basal rate up" });
 
     await up.click();
@@ -82,7 +83,7 @@ describe("DashboardRailConfigurator", () => {
   });
 
   it("reorders by drag and drop", async () => {
-    const { writes } = setup({});
+    const { writes } = await setup({});
     const rows = list().getByRole("listitem");
 
     await rows.nth(2).dropTo(rows.nth(0));
@@ -91,7 +92,7 @@ describe("DashboardRailConfigurator", () => {
   });
 
   it("hides and shows an item and keeps focus on its switch", async () => {
-    const writes = host({ hidden: [Reservoir] });
+    const writes = await host({ hidden: [Reservoir] });
     const trackers = page.getByRole("switch", { name: "Show Trackers" });
 
     await trackers.click();
@@ -104,14 +105,14 @@ describe("DashboardRailConfigurator", () => {
   });
 
   it("shows trackers as unavailable while the tenant turns tracker pills off", async () => {
-    setup({}, false);
+    await setup({}, false);
 
     await expect.element(page.getByText("The owner turned off tracker pills.")).toBeVisible();
     expect(page.getByRole("switch", { name: "Show Trackers" }).elements()).toHaveLength(0);
   });
 
   it("resets to the default with an empty preference", async () => {
-    const { writes } = setup({ order: [Loop], hidden: [Cob] });
+    const { writes } = await setup({ order: [Loop], hidden: [Cob] });
 
     await page.getByRole("button", { name: "Reset to default" }).click();
 
@@ -119,14 +120,14 @@ describe("DashboardRailConfigurator", () => {
   });
 
   it("has nothing to reset while the rail is the default", async () => {
-    setup({});
+    await setup({});
 
     await expect.element(page.getByRole("button", { name: "Reset to default" })).toBeDisabled();
   });
 
   it("lists the hidden legacy ages and shows one again", async () => {
     const writes: LegacyConsumableKind[][] = [];
-    render(DashboardRailConfigurator, {
+    await render(DashboardRailConfigurator, {
       props: {
         value: {},
         trackerPillsEnabled: true,
@@ -145,9 +146,26 @@ describe("DashboardRailConfigurator", () => {
   });
 
   it("leaves out the hidden legacy ages while none is hidden", async () => {
-    setup({});
+    await setup({});
 
     await expect.element(list()).toBeVisible();
     expect(page.getByTestId("hidden-legacy-fallbacks").elements()).toHaveLength(0);
+  });
+});
+
+describe("on a phone", () => {
+  onPhone();
+
+  it("keeps the name of a pill on one line, with its controls below it", async () => {
+    await setup({});
+    const name = list().getByText("Insulin on board (IOB)").element();
+
+    expect(name.getBoundingClientRect().height).toBeLessThanOrEqual(20);
+    for (const control of [
+      page.getByRole("button", { name: "Move Insulin on board (IOB) up" }),
+      page.getByRole("button", { name: "Move Insulin on board (IOB) down" }),
+      page.getByRole("switch", { name: "Show Insulin on board (IOB)" }),
+    ])
+      expect(isBelow(control.element(), name)).toBe(true);
   });
 });

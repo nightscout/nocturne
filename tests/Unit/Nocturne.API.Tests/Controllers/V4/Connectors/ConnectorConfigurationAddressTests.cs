@@ -321,21 +321,21 @@ public class ConnectorConfigurationAddressTests : IDisposable
     public async Task A_save_that_keeps_two_unreadable_required_addresses_names_both_in_the_refusal_and_the_log()
     {
         var service = new Mock<IConnectorConfigurationService>();
-        service.Setup(s => s.GetBoundKeysAsync("Twin", It.IsAny<CancellationToken>()))
+        service.Setup(s => s.GetBoundKeysAsync(Nightscout, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new Dictionary<string, Type> { ["first"] = typeof(string), ["second"] = typeof(string) });
-        service.Setup(s => s.GetSchemaAsync("Twin", It.IsAny<CancellationToken>()))
+        service.Setup(s => s.GetSchemaAsync(Nightscout, It.IsAny<CancellationToken>()))
             .ReturnsAsync(JsonDocument.Parse("""
                 {"properties":{"first":{"type":"string","x-address":true},"second":{"type":"string","x-address":true}},
                  "required":["first","second"]}
                 """));
-        service.Setup(s => s.GetStoredAsync("Twin", It.IsAny<CancellationToken>()))
+        service.Setup(s => s.GetStoredAsync(Nightscout, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new StoredConnectorConfiguration(
                 new ConnectorConfigurationResponse { UnreadableAddresses = ["first", "second"] },
                 [new UnreadableAddress("first", "previous-key:a"), new UnreadableAddress("second", "previous-key:b")],
                 false));
 
         var saved = await Controller(AuthType.SessionCookie, RoleSeeds.Owner, service.Object)
-            .SaveConfiguration("Twin", JsonDocument.Parse("{}"), default);
+            .SaveConfiguration(Nightscout, JsonDocument.Parse("{}"), default);
 
         saved.Result.Should().BeOfType<ObjectResult>().Subject.Value.Should().BeOfType<ProblemDetails>().Subject
             .Detail.Should().Be("Nocturne cannot read the stored address in first, second. Enter the full address again.");

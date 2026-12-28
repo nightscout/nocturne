@@ -2,8 +2,7 @@
   import { lazyComponent } from "#lib/utils/lazy-component.svelte.js";
   import type { EntryRecord } from "#lib/constants/entry-categories.js";
   import { getRealtimeStore } from "#lib/stores/realtime-store.svelte.js";
-  import { getEntryByTreatmentId } from "#lib/api/entries.remote.js";
-  import { fresh } from "#lib/api/fresh-query.js";
+  import { loadEntryGroup, type EntryGroup } from "#lib/components/entries/entry-group.svelte.js";
   import { canLogEvents } from "#lib/components/entries/can-log-events.js";
   import type { PointInspection } from "./engine/point-inspection.svelte";
   import PointActionsDialog from "./dialogs/PointActionsDialog.svelte";
@@ -48,15 +47,30 @@
     if (inspection?.activeDialog === "picker") inspection.close();
   }
 
-  function openEditor(entry: EntryRecord) {
+  function openEditor({ entry, correlated }: EntryGroup) {
     closeActions();
     editEntry = entry;
     newEntryMills = undefined;
-    correlatedRecords = realtimeStore.findCorrelatedEntries(entry);
+    correlatedRecords = correlated;
     entryEditDialog.open = true;
   }
 
+  /** Counts what the person opened, so that a late answer does not replace a newer dialog. */
+  let opened = 0;
+
+  async function load(entry: Parameters<typeof loadEntryGroup>[1]): Promise<EntryGroup | null> {
+    const nth = ++opened;
+    const group = await loadEntryGroup(realtimeStore, entry);
+    return nth === opened ? group : null;
+  }
+
+  async function edit(entry: EntryRecord) {
+    const group = await load(entry);
+    if (group) openEditor(group);
+  }
+
   function openNewEntry() {
+    opened++;
     const at = pointTime?.getTime();
     closeActions();
     editEntry = null;
@@ -77,26 +91,18 @@
    * proximity, lists them all to choose from.
    */
   export async function editTreatment(treatmentId: string): Promise<void> {
-    let entry: EntryRecord | null = realtimeStore.findEntryByTreatmentId(treatmentId) ?? null;
+    const held = realtimeStore.findEntryByTreatmentId(treatmentId);
+    const group = await load(held ?? { treatmentId });
+    if (!group) return;
 
-    if (!entry) {
-      const result = await fresh(getEntryByTreatmentId({ treatmentId }));
-      // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- generated entry shape bridged to the app EntryRecord union
-      entry = result as EntryRecord | null;
-    }
-
-    if (!entry) {
-      console.warn(`[ChartEntryActions] No entry found for treatmentId: ${treatmentId}`);
-      return;
-    }
-
+    const { entry } = group;
     const time = new Date(entry.data.mills ?? 0);
-    const nearby = findNearby(time);
+    const others = findNearby(time).filter(({ data }) => data.id !== entry.data.id);
 
-    if (nearby.length <= 1) {
-      openEditor(entry);
+    if (others.length === 0) {
+      openEditor(group);
     } else {
-      markerPick = { time, entries: nearby };
+      markerPick = { time, entries: [entry, ...others] };
     }
   }
 </script>
@@ -112,7 +118,7 @@
     markerPick = null;
     inspection?.selectDialog(type);
   }}
-  onEdit={openEditor}
+  onEdit={edit}
   onLog={openNewEntry}
   onClose={closeActions}
 />

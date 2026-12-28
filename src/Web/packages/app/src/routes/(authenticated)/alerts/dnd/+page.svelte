@@ -190,9 +190,9 @@
     <Card>
       <CardHeader>
         <CardTitle>Manual</CardTitle>
-        <CardDescription
-          >Toggle DND on right now, optionally with an automatic expiry.</CardDescription
-        >
+        <CardDescription>
+          Toggle DND on right now, optionally with an automatic expiry.
+        </CardDescription>
       </CardHeader>
       <CardContent class="space-y-4">
         <div class="flex items-center justify-between">
@@ -211,7 +211,8 @@
               type="datetime-local"
               value={dndManualUntilLocal}
               oninput={(e: Event & { currentTarget: HTMLInputElement }) =>
-                (dndManualUntilLocal = e.currentTarget.value)}
+                (dndManualUntilLocal = e.currentTarget.value)
+              }
             />
             <p class="text-xs text-muted-foreground">Leave blank to keep DND on indefinitely.</p>
           </div>
@@ -227,8 +228,9 @@
             <span class="text-xs text-muted-foreground">{scheduleStatus}</span>
           {/if}
         </div>
-        <CardDescription>Recurring quiet hours. Cross-midnight windows are allowed.</CardDescription
-        >
+        <CardDescription>
+          Recurring quiet hours. Cross-midnight windows are allowed.
+        </CardDescription>
       </CardHeader>
       <CardContent class="space-y-4">
         <div class="flex items-center justify-between">
@@ -248,7 +250,8 @@
                 type="time"
                 value={dndScheduleStart}
                 oninput={(e: Event & { currentTarget: HTMLInputElement }) =>
-                  (dndScheduleStart = e.currentTarget.value)}
+                  (dndScheduleStart = e.currentTarget.value)
+                }
               />
             </div>
             <div class="space-y-2">
@@ -258,7 +261,8 @@
                 type="time"
                 value={dndScheduleEnd}
                 oninput={(e: Event & { currentTarget: HTMLInputElement }) =>
-                  (dndScheduleEnd = e.currentTarget.value)}
+                  (dndScheduleEnd = e.currentTarget.value)
+                }
               />
             </div>
           </div>

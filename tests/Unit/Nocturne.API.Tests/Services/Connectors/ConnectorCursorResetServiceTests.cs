@@ -28,6 +28,7 @@ public class ConnectorCursorResetServiceTests
         scoped
             ? new SettableTenantAccessor(new TenantContext(Guid.CreateVersion7(), "home", "Home", true, false))
             : new SettableTenantAccessor(),
+        Mock.Of<IServiceProvider>(),
         new FakeTimeProvider(Now),
         NullLogger<ConnectorCursorResetService>.Instance);
 

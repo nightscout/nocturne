@@ -37,6 +37,7 @@ public class AlertRulesControllerSettingOptionsTests
             new SubjectRepository(factory, AccountLinkRoutes.Off, time: TimeProvider.System),
             new AlertRepository(factory),
             new AlertRuleRepository(factory, TimeProvider.System),
+            new DndWindowRepository(factory, TimeProvider.System),
             SettableTenantAccessor.Resolved(db.TenantId),
             Mock.Of<IAlertReferenceService>(),
             Mock.Of<IAlertDeliveryService>(),
@@ -64,6 +65,16 @@ public class AlertRulesControllerSettingOptionsTests
         AlertRuleGlucoseFreshness.IsValid(response.MaxGlucoseFreshnessMinutes).Should().BeTrue();
         AlertRuleGlucoseFreshness.IsValid(response.MaxGlucoseFreshnessMinutes + 1).Should().BeFalse();
         AlertRuleGlucoseFreshness.IsValid(response.MinGlucoseFreshnessMinutes - 1).Should().BeFalse();
+    }
+
+    [Fact]
+    public void The_presets_are_the_catalog()
+    {
+        var presets = Create().GetPresets().Result.Should().BeOfType<OkObjectResult>()
+            .Which.Value.Should().BeOfType<List<AlertPresetResponse>>().Subject;
+
+        presets.Select(p => (p.Id, p.CanWait, p.AutoResolve))
+            .Should().Equal(AlertPresets.All.Select(p => (p.Id, p.CanWait, p.AutoResolve)));
     }
 
     [NativeFact]

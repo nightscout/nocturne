@@ -120,7 +120,7 @@
             <Textarea
               {...field}
               name="message"
-              placeholder="e.g. I'm Sarah's endocrinologist"
+              placeholder="For example, I am Sarah's endocrinologist"
               maxlength={500}
               rows={3}
               bind:value={message}
@@ -128,9 +128,7 @@
             />
           {/snippet}
         </FormField>
-        <p class="text-xs text-muted-foreground text-right">
-          {message.length}/500
-        </p>
+        <p class="text-xs text-muted-foreground text-right">{message.length}/500</p>
         <FormError issues={error} focusOnShow />
         <Dialog.Footer>
           <Button type="button" variant="outline" onclick={() => (open = false)}>Cancel</Button>

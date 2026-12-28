@@ -30,9 +30,11 @@ public enum AccountLinkKind
 /// One account link on its way to an inbox. It holds what the message needs and nothing that
 /// identifies the account inside Nocturne; the only secret is the code inside <see cref="Link"/>.
 /// </summary>
-/// <param name="ExpiresAt">When the code in the link expires; null for a notice, whose link has none.</param>
-/// <param name="ProviderName">The identity provider a <see cref="AccountLinkKind.SignInMethodAdded"/>
-/// notice names; null, and left out of the body, for every other kind.</param>
+/// <remarks>
+/// <paramref name="ExpiresAt"/> is when the code in the link expires; null for a notice, whose link has none.
+/// <paramref name="ProviderName"/> is the identity provider a <see cref="AccountLinkKind.SignInMethodAdded"/>
+/// notice names; null, and left out of the body, for every other kind.
+/// </remarks>
 public sealed record AccountLinkMessage(
     AccountLinkKind Kind,
     string Email,

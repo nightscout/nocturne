@@ -27,7 +27,7 @@ namespace Nocturne.Infrastructure.Data.Extensions;
 internal static class StateSpanSupersessionExtensions
 {
     /// <summary>What a span was written with.</summary>
-    internal readonly record struct WrittenEnd(DateTime? End, Guid? SupersededById, DateTime StampedAt);
+    internal readonly record struct WrittenEnd(DateTime? End, Guid? SupersededById, bool ReopenedIntoWindow, DateTime StampedAt);
 
     /// <summary>Why the spans <see cref="ReopenSupersededAsync"/> releases from no longer end them.</summary>
     public enum ReleaseCause
@@ -108,9 +108,11 @@ internal static class StateSpanSupersessionExtensions
                 var cleared = new Dictionary<Guid, DateTime>();
                 var nextGroup = 0;
                 await ClearAsync(kept, s => s.SetProperty(e => e.SupersededById, (Guid?)null));
+                HashSet<Guid> marked = [.. deletedReopened.Where(s => WithheldSpanSources.ReopenedIntoWindow(ctx, s, end: null)).Select(s => s.Id)];
                 await ClearAsync(deletedReopened, s => s
                     .SetProperty(e => e.EndTimestamp, (DateTime?)null)
-                    .SetProperty(e => e.SupersededById, (Guid?)null));
+                    .SetProperty(e => e.SupersededById, (Guid?)null)
+                    .SetProperty(e => e.ReopenedIntoWindow, e => marked.Contains(e.Id)));
                 var reopening = superseded
                     .Where(r => r.Span.DeletedAt == null && StateSpanSuccession.EndsAtSuperseder(r.Span, r.Superseder.StartTimestamp))
                     .ToList();
@@ -130,9 +132,9 @@ internal static class StateSpanSupersessionExtensions
                     ctx, released, s => !removed.Contains(s.Id), writeUnchanged: true, touchedAt, endsBy,
                     firstGroup: nextGroup, token);
                 foreach (var span in kept)
-                    written[span.Id] = new WrittenEnd(span.EndTimestamp, null, cleared[span.Id]);
+                    written[span.Id] = new WrittenEnd(span.EndTimestamp, null, span.ReopenedIntoWindow, cleared[span.Id]);
                 foreach (var span in deletedReopened)
-                    written[span.Id] = new WrittenEnd(null, null, cleared[span.Id]);
+                    written[span.Id] = new WrittenEnd(null, null, marked.Contains(span.Id), cleared[span.Id]);
                 await HoldReleasedCopiesAsync(ctx, released, removed, written, token);
                 return written;
 
@@ -194,13 +196,22 @@ internal static class StateSpanSupersessionExtensions
 
         Guid[] ids = [.. held.Select(s => s.Id)];
         DateTime?[] ends = [.. held.Select(s => s.EndTimestamp)];
+        bool[] marks = [.. held.Select(s => s.ReopenedIntoWindow)];
         await ctx.StateSpans.Where(s => ids.Contains(s.Id)).ExecuteUpdateAsync(
             s => s
                 .SetProperty(e => e.EndTimestamp, e => ends[Array.IndexOf(ids, e.Id)])
-                .SetProperty(e => e.SupersededById, (Guid?)null),
+                .SetProperty(e => e.SupersededById, (Guid?)null)
+                .SetProperty(e => e.ReopenedIntoWindow, e => marks[Array.IndexOf(ids, e.Id)]),
             ct);
         foreach (var span in held)
-            written[span.Id] = written[span.Id] with { End = span.EndTimestamp, SupersededById = null };
+        {
+            written[span.Id] = written[span.Id] with
+            {
+                End = span.EndTimestamp,
+                SupersededById = null,
+                ReopenedIntoWindow = span.ReopenedIntoWindow,
+            };
+        }
 
         DateTime? EndAfter(StateSpanEntity span) =>
             pending.TryGetValue(span.Id, out var end) ? end
@@ -493,6 +504,7 @@ internal static class StateSpanSupersessionExtensions
     {
         var end = entry.Property(e => e.EndTimestamp);
         var pointer = entry.Property(e => e.SupersededById);
+        Set(entry.Property(e => e.ReopenedIntoWindow), released.ReopenedIntoWindow);
         if (end.IsModified || pointer.IsModified)
         {
             Stored(end, released.End);
@@ -515,15 +527,16 @@ internal static class StateSpanSupersessionExtensions
     {
         Set(entry.Property(e => e.EndTimestamp), written.End);
         Set(entry.Property(e => e.SupersededById), written.SupersededById);
+        Set(entry.Property(e => e.ReopenedIntoWindow), written.ReopenedIntoWindow);
         Set(entry.Property(e => e.UpdatedAt), written.StampedAt);
         Set(entry.Property(e => e.SysUpdatedAt), written.StampedAt);
+    }
 
-        static void Set<T>(PropertyEntry<StateSpanEntity, T> property, T value)
-        {
-            property.CurrentValue = value;
-            property.OriginalValue = value;
-            property.IsModified = false;
-        }
+    private static void Set<T>(PropertyEntry<StateSpanEntity, T> property, T value)
+    {
+        property.CurrentValue = value;
+        property.OriginalValue = value;
+        property.IsModified = false;
     }
 
     /// <summary>
@@ -569,10 +582,11 @@ internal static class StateSpanSupersessionExtensions
     {
         var successors = await SuccessorsAsync(ctx, spans, eligible, ct);
         var moves = spans
-            .Select(s => (s.Id, Was: (s.EndTimestamp, s.SupersededById),
+            .Select(s => (Span: s, s.Id, Was: (s.EndTimestamp, s.SupersededById),
                 Target: EndAtMillisecond(StateSpanSuccession.EndAt(
                     successors.GetValueOrDefault(s.Id), endsBy?.GetValueOrDefault(s.Id)))))
             .Where(s => writeUnchanged || s.Target != s.Was)
+            .Select(s => (s.Id, s.Target, Marked: WithheldSpanSources.ReopenedIntoWindow(ctx, s.Span, s.Target.Item1)))
             .ToList();
         if (moves.Count == 0)
             return [];
@@ -584,15 +598,17 @@ internal static class StateSpanSupersessionExtensions
             Guid[] ids = [.. group.Select(m => m.Id)];
             DateTime?[] ends = [.. group.Select(m => m.Target.Item1)];
             Guid?[] pointers = [.. group.Select(m => m.Target.Item2)];
+            bool[] marks = [.. group.Select(m => m.Marked)];
             await ctx.StateSpans.Where(s => ids.Contains(s.Id)).ExecuteUpdateAsync(
                 s => s
                     .SetProperty(e => e.EndTimestamp, e => ends[Array.IndexOf(ids, e.Id)])
                     .SetProperty(e => e.SupersededById, e => pointers[Array.IndexOf(ids, e.Id)])
+                    .SetProperty(e => e.ReopenedIntoWindow, e => marks[Array.IndexOf(ids, e.Id)])
                     .SetProperty(e => e.UpdatedAt, stamp)
                     .SetProperty(e => e.SysUpdatedAt, stamp),
                 ct);
             foreach (var m in group)
-                written[m.Id] = new WrittenEnd(m.Target.Item1, m.Target.Item2, stamp);
+                written[m.Id] = new WrittenEnd(m.Target.Item1, m.Target.Item2, m.Marked, stamp);
         }
 
         return written;

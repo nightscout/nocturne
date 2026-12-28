@@ -35,7 +35,7 @@ async function veryLowBoundaryOffset(
   thresholds?: ChartThresholdsDto,
   ceiling?: number | null
 ): Promise<number> {
-  const { container } = render(Harness, { entries, thresholds, ceiling });
+  const { container } = await render(Harness, { entries, thresholds, ceiling });
   await expect.poll(() => container.querySelectorAll("linearGradient").length).toBeGreaterThan(0);
   const stops = container.querySelector("linearGradient")!.querySelectorAll("stop");
   const veryLowStop = [...stops].find(
@@ -64,7 +64,7 @@ describe("GlucoseSparkline day domain", () => {
     readings: Array<{ mills: number; mgdl: number }>,
     day: { startMills: number; endMills: number }
   ) {
-    const { container } = render(Harness, {
+    const { container } = await render(Harness, {
       entries: readings,
       day,
     });
@@ -108,7 +108,7 @@ describe("GlucoseSparkline while the thresholds are not known", () => {
   });
 
   it("draws the trace in one neutral colour, with no range and no threshold lines", async () => {
-    const { container } = render(Harness, { entries, detailed: true, rangeBand: true });
+    const { container } = await render(Harness, { entries, detailed: true, rangeBand: true });
 
     await expect.poll(() => neutralTrace(container)).not.toBeNull();
     expect(container.querySelectorAll("linearGradient")).toHaveLength(0);
@@ -138,7 +138,7 @@ describe("GlucoseSparkline thresholds", () => {
   });
 
   it("rises above the very-high cut for a reading above it", async () => {
-    const { container } = render(Harness, {
+    const { container } = await render(Harness, {
       entries: [...entries, { mills: dayStartMills + 5 * 3_600_000, mgdl: 400 }],
     });
     await expect.poll(() => container.querySelectorAll("linearGradient").length).toBeGreaterThan(0);
@@ -173,7 +173,7 @@ describe("GlucoseSparkline thresholds", () => {
   });
 
   it("draws no curve when its parent shares no ceiling", async () => {
-    const { container } = render(Harness, { entries, ceiling: null });
+    const { container } = await render(Harness, { entries, ceiling: null });
 
     await new Promise((resolve) => setTimeout(resolve, 200));
     expect(container.querySelector("path.lc-area-line")).toBeNull();
@@ -194,7 +194,7 @@ describe("GlucoseSparkline range band", () => {
   });
 
   it("shades the range from the low to the high threshold behind the trace", async () => {
-    const { container } = render(Harness, {
+    const { container } = await render(Harness, {
       entries,
       thresholds: {
         veryLow: 54,
@@ -218,9 +218,42 @@ describe("GlucoseSparkline range band", () => {
   });
 
   it("shades nothing unless asked", async () => {
-    const { container } = render(Harness, { entries });
+    const { container } = await render(Harness, { entries });
 
     await expect.poll(() => container.querySelectorAll("linearGradient").length).toBeGreaterThan(0);
     expect(container.querySelector('[data-testid="sparkline-range-band"]')).toBeNull();
+  });
+});
+
+describe("GlucoseSparkline with readings missing", () => {
+  it("breaks the trace before a reading that starts a run, and draws a lone one as a dot", async () => {
+    realtime.chartThresholds = null;
+    const at = (hour: number, startsRun = false) => ({
+      mills: dayStartMills + hour * 3_600_000,
+      mgdl: 120,
+      startsRun,
+    });
+    const { container } = await render(Harness, {
+      entries: [at(1), at(2), at(10, true), at(11), at(20, true)],
+    });
+
+    await expect.poll(() => neutralTrace(container)?.getAttribute("d")).toMatch(/M.*M/);
+    expect(container.querySelectorAll("circle")).toHaveLength(1);
+  });
+});
+
+describe("GlucoseSparkline threshold lines", () => {
+  it("draws the low limit in the low colour, not in the very-low one", async () => {
+    realtime.chartThresholds = NO_CUTS_SERVED;
+    const { container } = await render(Harness, {
+      entries,
+      detailed: true,
+      thresholds: { veryLow: 54, low: 70, high: 180, veryHigh: 250 },
+    });
+
+    await expect
+      .poll(() => container.querySelector('[class*="stroke-glucose-low/50"]'))
+      .not.toBeNull();
+    expect(container.querySelector('[class*="stroke-glucose-very-low"]')).toBeNull();
   });
 });

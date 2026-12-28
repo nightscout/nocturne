@@ -1,9 +1,20 @@
 import { AccentedSlackAdapter } from "../adapters/accented-slack.js";
+import { PLATFORM_DISPLAY_NAMES } from "./display-names.js";
 import type { PlatformModule } from "./platform.js";
+
+/**
+ * One try, with an end. The API tries a failed alert again with the newest reading, and the
+ * client's own tries, for half an hour, would deliver old readings beside it.
+ */
+const webClientOptions = {
+  retryConfig: { retries: 0 },
+  rejectRateLimitedCalls: true,
+  timeout: 30_000,
+};
 
 export const slack = {
   name: "slack",
-  displayName: "Slack",
+  displayName: PLATFORM_DISPLAY_NAMES.slack,
   commands: "slash",
   webhookMethods: ["POST"],
   channelTypes: { slack_dm: "direct", slack_channel: "channel" },
@@ -15,6 +26,10 @@ export const slack = {
   configuredInEnvironment: (env) => !!(env.SLACK_BOT_TOKEN && env.SLACK_SIGNING_SECRET),
   createAdapter: (credentials) =>
     credentials
-      ? new AccentedSlackAdapter({ botToken: credentials.botToken!, signingSecret: credentials.signingSecret! })
-      : new AccentedSlackAdapter(),
+      ? new AccentedSlackAdapter({
+          botToken: credentials.botToken!,
+          signingSecret: credentials.signingSecret!,
+          webClientOptions,
+        })
+      : new AccentedSlackAdapter({ webClientOptions }),
 } as const satisfies PlatformModule;

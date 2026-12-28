@@ -191,9 +191,11 @@
           </Command.Group>
 
           <!-- Categories and their subcategories -->
-          {#each allCategories.filter((cat) => !searchValue || cat
-                .toLowerCase()
-                .includes(searchValue.toLowerCase())) as cat (cat)}
+          {#each
+            allCategories.filter(
+              (cat) => !searchValue || cat.toLowerCase().includes(searchValue.toLowerCase())
+            ) as cat (cat)
+          }
             <Command.Group>
               <Command.Item value={cat} onSelect={() => selectCategorySubcategory(cat)}>
                 <Check
@@ -206,9 +208,11 @@
               </Command.Item>
               <!-- Subcategories for this category -->
               {#if categories[cat]}
-                {#each Object.keys(categories[cat]).filter((sub) => !searchValue || sub
-                      .toLowerCase()
-                      .includes(searchValue.toLowerCase())) as sub (sub)}
+                {#each
+                  Object.keys(categories[cat]).filter(
+                    (sub) => !searchValue || sub.toLowerCase().includes(searchValue.toLowerCase())
+                  ) as sub (sub)
+                }
                   <Command.Item
                     value={`${cat} > ${sub}`}
                     onSelect={() => selectCategorySubcategory(`${cat} > ${sub}`)}

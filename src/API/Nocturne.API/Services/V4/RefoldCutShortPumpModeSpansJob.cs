@@ -10,7 +10,7 @@ namespace Nocturne.API.Services.V4;
 /// <see cref="CutShortPumpModeSpan"/>, stored before the store let a span ending at its own start end
 /// nothing, on.
 /// </summary>
-[WriteBackEffect(WriteBackEffect.LosesSentIdentity, "Rebuilds the pump suspensions from the first one stored cut short, as new rows with new ids under WriteOrigin.Backfill, so written_live is not carried and a span a person edited and write-back sent loses its upstream copy (PumpModeSpanRefold). The guard does not see this write. Tracked in #6165.")]
+[WriteBackEffect(WriteBackEffect.TouchesNoSentRow, "Rebuilds the pump suspensions from the first one stored cut short, as new rows with new ids (PumpModeSpanRefold): only PumpMode spans, a category neither a treatment nor an activity is stored as (StateSpanCategories.TreatmentSpans, ActivityStateSpanMapper.ActivityCategories), so write-back sends none of them.")]
 internal sealed class RefoldCutShortPumpModeSpansJob(
     ILogger<RefoldCutShortPumpModeSpansJob> logger, int inputsPerRun = PumpModeSpanRefold.InputsPerRun)
     : PumpSuspensionRefoldJob(logger, inputsPerRun)

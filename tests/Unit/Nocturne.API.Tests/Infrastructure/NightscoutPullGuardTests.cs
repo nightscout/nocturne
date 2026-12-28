@@ -10,6 +10,7 @@ using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.Treatments;
+using Nocturne.Core.Models.V4;
 
 namespace Nocturne.API.Tests.Infrastructure;
 
@@ -31,9 +32,10 @@ namespace Nocturne.API.Tests.Infrastructure;
 [Trait("Category", "Guard")]
 public class NightscoutPullGuardTests
 {
+    /// <remarks>The state store and the keeper of what could not be read hold no record that write-back could send.</remarks>
     private static readonly Type[] Publishers = [.. typeof(IConnectorPublisher).GetProperties()
         .Select(p => p.PropertyType)
-        .Where(t => t.IsInterface && t != typeof(IConnectorStateStore))];
+        .Where(t => t.IsInterface && t != typeof(IConnectorStateStore) && t != typeof(IUnreadRecordKeeper))];
 
     /// <summary>What the connector and its sinks may be given. None but the publisher stores a record.</summary>
     private static readonly Type[] GivenToTheConnector =
@@ -47,6 +49,8 @@ public class NightscoutPullGuardTests
         // These record what was sent, and announce nothing.
         typeof(IWriteBackSends),
         typeof(IWriteBackSentRecords),
+        typeof(IWriteBackSentKeys),
+        typeof(IWriteBackSentIds<>),
         typeof(IDecomposedEntryKeys),
         typeof(IDecomposedActivityKeys),
     ];
@@ -97,24 +101,40 @@ public class NightscoutPullGuardTests
     private static readonly string[] Reads =
     [
         $"{nameof(IGlucosePublisher)}.{nameof(IGlucosePublisher.GetStoredEntryIdsAsync)}",
+        $"{nameof(IGlucosePublisher)}.{nameof(IGlucosePublisher.GetHeldSensorGlucoseTimesAsync)}",
+        $"{nameof(IGlucosePublisher)}.{nameof(IGlucosePublisher.GetHeldSensorGlucoseIdsAsync)}",
         $"{nameof(IGlucosePublisher)}.{nameof(IGlucosePublisher.GetLatestEntryTimestampAsync)}",
         $"{nameof(IGlucosePublisher)}.{nameof(IGlucosePublisher.GetLatestSensorGlucoseTimestampAsync)}",
         $"{nameof(ITreatmentPublisher)}.{nameof(ITreatmentPublisher.GetLatestTreatmentTimestampAsync)}",
+        $"{nameof(ITreatmentPublisher)}.{nameof(ITreatmentPublisher.GetMovedTreatmentPointAsync)}",
         $"{nameof(ITreatmentPublisher)}.{nameof(ITreatmentPublisher.GetStoredTreatmentIdsAsync)}",
         $"{nameof(ITreatmentPublisher)}.{nameof(ITreatmentPublisher.GetKeptDosesAsync)}",
         $"{nameof(ITreatmentPublisher)}.{nameof(ITreatmentPublisher.GetOpenSpanTreatmentsAsync)}",
-        $"{nameof(ITreatmentPublisher)}.{nameof(ITreatmentPublisher.GetStoredCarbIntakeIdsAsync)}",
+        $"{nameof(ITreatmentPublisher)}.{nameof(ITreatmentPublisher.GetClosedSpanTreatmentsAsync)}",
+        $"{nameof(ITreatmentPublisher)}.{nameof(ITreatmentPublisher.GetStoredCarbIntakesAsync)}",
+        $"{nameof(ITreatmentPublisher)}.{nameof(ITreatmentPublisher.GetStoredBolusesAsync)}",
+        $"{nameof(ITreatmentPublisher)}.{nameof(ITreatmentPublisher.HasPatientInsulinsAsync)}",
+        $"{nameof(IDevicePublisher)}.{nameof(IDevicePublisher.HasPatientDevicesAsync)}",
+        $"{nameof(ITreatmentPublisher)}.{nameof(ITreatmentPublisher.GetHeldCarbIntakeIdsAsync)}",
         $"{nameof(IDevicePublisher)}.{nameof(IDevicePublisher.GetLatestDeviceStatusTimestampAsync)}",
+        $"{nameof(IDevicePublisher)}.{nameof(IDevicePublisher.GetStoredDeviceStatusIdsAsync)}",
         $"{nameof(IMetadataPublisher)}.{nameof(IMetadataPublisher.GetStoredActivityIdsAsync)}",
+        $"{nameof(IMetadataPublisher)}.{nameof(IMetadataPublisher.GetTakenFoodEntryIdsAsync)}",
+        $"{nameof(IMetadataPublisher)}.{nameof(IMetadataPublisher.GetMealNamesAsStoredAsync)}",
         $"{nameof(IMetadataPublisher)}.{nameof(IMetadataPublisher.GetLatestActivityTimestampAsync)}",
         $"{nameof(IMetadataPublisher)}.{nameof(IMetadataPublisher.GetLatestStateSpanTimestampAsync)}",
         $"{nameof(IMetadataPublisher)}.{nameof(IMetadataPublisher.GetStateSpansKeyedAsync)}",
+        $"{nameof(IMetadataPublisher)}.{nameof(IMetadataPublisher.GetTakenStateSpanKeysAsync)}",
+        $"{nameof(ICopiedRecords)}.{nameof(ICopiedRecords.GetNewestAsync)}",
+        $"{nameof(ICopiedRecords)}.{nameof(ICopiedRecords.GetChangedByPersonAsync)}",
+        $"{nameof(ICopiedRecords)}.{nameof(ICopiedRecords.GetHeldAsync)}",
+        $"{nameof(ICopiedRecords)}.{nameof(ICopiedRecords.GetLeftWholeAsync)}",
     ];
 
     private static IEnumerable<(Type Store, MethodInfo Method)> Methods =>
         from store in Publishers
         from method in store.GetMethods()
-        select (store, method);
+        select (store, method.IsGenericMethodDefinition ? method.MakeGenericMethod(typeof(Bolus)) : method);
 
     private static string NameOf((Type Store, MethodInfo Method) method) => $"{method.Store.Name}.{method.Method.Name}";
 
@@ -140,7 +160,8 @@ public class NightscoutPullGuardTests
     public void TheScanFindsThePublishersAndTheirWrites()
     {
         Publishers.Should().BeEquivalentTo(
-            [typeof(IGlucosePublisher), typeof(ITreatmentPublisher), typeof(IDevicePublisher), typeof(IMetadataPublisher)]);
+            [typeof(IGlucosePublisher), typeof(ITreatmentPublisher), typeof(IDevicePublisher), typeof(IMetadataPublisher),
+            typeof(ICopiedRecords)]);
         Writes.Select(w => w.Method.Name).Should().Contain(
         [
             nameof(IGlucosePublisher.PublishEntriesAsync), nameof(IGlucosePublisher.PublishRecentEntriesAsync),
@@ -148,6 +169,7 @@ public class NightscoutPullGuardTests
             nameof(IDevicePublisher.PublishDeviceStatusAsync), nameof(IDevicePublisher.PublishRecentDeviceStatusAsync),
             nameof(IMetadataPublisher.PublishActivityAsync), nameof(IMetadataPublisher.PublishRecentActivityAsync),
             nameof(IMetadataPublisher.PublishFoodAsync), nameof(IMetadataPublisher.PublishProfilesAsync),
+            nameof(ICopiedRecords.CorrectAsync), nameof(ICopiedRecords.DeleteAsync),
         ]);
         Methods.Select(NameOf).Should().Contain(Reads, "a read left on the list after it is gone would let a write of its name go unchecked");
     }

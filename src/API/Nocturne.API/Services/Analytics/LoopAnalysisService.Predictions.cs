@@ -46,11 +46,12 @@ internal sealed partial class LoopAnalysisService
         var evidenceTask = apsSnapshotRepository.GetIobCobPointsAsync((from - DeviceReportedValues.RecencyThresholdMs).ToUtcDateTime(), toUtc, ct);
         var glucoseTask = glucoseRepository.GetForAnalyticsAsync(fromUtc, readingsEndUtc, null, null, int.MaxValue, descending: false, ct: ct, streams: GlucoseStreams.Canonical);
         var bolusTask = bolusRepository.GetAsync(lookbackUtc, treatmentsEndUtc, null, null, int.MaxValue, descending: false, ct: ct);
+        var tempBasalTask = tempBasalRepository.GetDeliveriesAsync(lookbackUtc, treatmentsEndUtc, null, ct);
         var carbTask = carbIntakeRepository.GetAsync(lookbackUtc, treatmentsEndUtc, null, null, int.MaxValue, descending: false, ct: ct);
-        var spanTask = stateSpanRepository.GetByCategories(MaskCategories, fromUtc, readingsEndUtc, ct);
+        var spanTask = stateSpanRepository.GetByCategories(ReadableMaskCategories(filter), fromUtc, readingsEndUtc, ct);
         var deviceTask = patientDeviceRepository.GetByDateRangeAsync(fromUtc, toUtc, ct);
         var marksTask = exerciseTime.MarksAsync(ct);
-        await Task.WhenAll(predictionTask, evidenceTask, glucoseTask, bolusTask, carbTask, spanTask, deviceTask, marksTask);
+        await Task.WhenAll(predictionTask, evidenceTask, glucoseTask, bolusTask, tempBasalTask, carbTask, spanTask, deviceTask, marksTask);
 
         var snapshots = LoopCycles.Distinct(await predictionTask, p => p.PredictedStart.ToMills(), p => p.Enacted)
             .Select(PredictionAccuracyCalculator.Parse)
@@ -74,12 +75,17 @@ internal sealed partial class LoopAnalysisService
         {
             Zone = zone,
             Snapshots = snapshots,
-            Glucose = [.. glucose.Select(g => new GlucoseSample(g.Mills, g.Mgdl)).Where(g => g.Mgdl > 0).OrderBy(g => g.Mills)],
+            Glucose = [.. glucose.Select(GlucoseSample.Of).Where(g => g.Mgdl > 0).OrderBy(g => g.Mills)],
             GlucoseExclusions = IntervalSet.Of(sources.DataExclusions),
             ReadingsUntil = Math.Min(readingsEnd, filter.Now.ToMills()),
             HistoryVisibleFrom = filter.HistoryVisibleFrom is { } edge ? edge.ToMills() : null,
             CarbMills = [.. (await carbTask).Where(c => c.Carbs > 0).Select(c => c.Mills).Order()],
-            ManualBolusMills = [.. (await bolusTask).Where(b => b.Kind != BolusKind.Algorithm && b.Insulin > 0).Select(b => b.Mills).Order()],
+            ManualBolusMills =
+            [
+                .. (await bolusTask).Where(b => b.Kind != BolusKind.Algorithm && b.Insulin > 0).Select(b => b.Mills)
+                    .Concat((await tempBasalTask).Where(t => t.Origin == TempBasalOrigin.ExtendedBolus && t.Rate > 0).Select(t => t.StartMills))
+                    .Order(),
+            ],
             Adjusted = IntervalSet.Of(sources.Overrides.Concat(sources.TemporaryTargets).Concat(sources.Exercise)),
         };
         return new PredictionsLoaded(inputs, sources);

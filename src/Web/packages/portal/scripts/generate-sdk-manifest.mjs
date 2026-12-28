@@ -27,9 +27,9 @@ function findSdkDir() {
 }
 
 /**
- * Minimal reader for our flat, hand-maintained config.yaml files. We only need
- * the top-level generatorName and a handful of additionalProperties keys, so a
- * line-wise `key: value` scan is enough — no YAML dependency.
+ * Minimal reader for our flat, hand-maintained config.yaml files. We only need the top-level
+ * generatorName and a handful of additionalProperties keys, so a line-wise `key: value` scan is
+ * enough — no YAML dependency.
  */
 function readConfig(text) {
   const out = {};

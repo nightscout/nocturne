@@ -1,3 +1,5 @@
+using System.Text.Json;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Entities.V4;
 
@@ -17,6 +19,7 @@ public static class SensorGlucoseMapper
     {
         return new SensorGlucoseEntity
         {
+            EditedFields = model.EditedFields,
             PatientDeviceId = model.PatientDeviceId,
             SyncIdentifier = model.SyncIdentifier,
             Mgdl = model.Mgdl,
@@ -29,6 +32,7 @@ public static class SensorGlucoseMapper
             Rssi = model.Rssi,
             Quality = model.Quality?.ToString(),
             SensorStatus = model.SensorStatus,
+            OutsideSensorRange = model.OutsideSensorRange?.ToString(),
             GlucoseProcessing = model.GlucoseProcessing?.ToString(),
             SmoothedMgdl = model.SmoothedMgdl,
             UnsmoothedMgdl = model.UnsmoothedMgdl,
@@ -44,6 +48,7 @@ public static class SensorGlucoseMapper
     {
         return new SensorGlucose
         {
+            EditedFields = entity.EditedFields,
             PatientDeviceId = entity.PatientDeviceId,
             SyncIdentifier = entity.SyncIdentifier,
             Mgdl = entity.Mgdl,
@@ -56,7 +61,8 @@ public static class SensorGlucoseMapper
             Rssi = entity.Rssi,
             Quality = SensorGlucoseWireFields.ParseQuality(entity.Quality),
             SensorStatus = entity.SensorStatus,
-            GlucoseProcessing = Enum.TryParse<GlucoseProcessing>(entity.GlucoseProcessing, out var gp) ? gp : null,
+            OutsideSensorRange = SensorGlucoseWireFields.ParseRangeSide(entity.OutsideSensorRange),
+            GlucoseProcessing = EnumNames.TryParseDefined<GlucoseProcessing>(entity.GlucoseProcessing, out var gp) ? gp : null,
             SmoothedMgdl = entity.SmoothedMgdl,
             UnsmoothedMgdl = entity.UnsmoothedMgdl,
         }.WithHeaderFrom(entity);
@@ -72,7 +78,10 @@ public static class SensorGlucoseMapper
     /// <param name="model">The domain model containing updated data.</param>
     public static void UpdateEntity(SensorGlucoseEntity entity, SensorGlucose model)
     {
+        var stored = V4RecordHeaderMapper.ReadAdditionalProperties(entity.AdditionalPropertiesJson);
         V4RecordHeaderMapper.UpdateHeader(entity, model);
+        if (StoredAfterSilence.IsIn(stored))
+            entity.AdditionalPropertiesJson = JsonSerializer.Serialize(StoredAfterSilence.AddTo(model.AdditionalProperties));
         entity.PatientDeviceId = model.PatientDeviceId;
         entity.SyncIdentifier = model.SyncIdentifier;
         entity.Mgdl = model.Mgdl;
@@ -85,6 +94,7 @@ public static class SensorGlucoseMapper
         entity.Rssi = model.Rssi;
         entity.Quality = model.Quality?.ToString();
         entity.SensorStatus = model.SensorStatus;
+        entity.OutsideSensorRange = model.OutsideSensorRange?.ToString();
         entity.GlucoseProcessing = model.GlucoseProcessing?.ToString();
         entity.SmoothedMgdl = model.SmoothedMgdl;
         entity.UnsmoothedMgdl = model.UnsmoothedMgdl;

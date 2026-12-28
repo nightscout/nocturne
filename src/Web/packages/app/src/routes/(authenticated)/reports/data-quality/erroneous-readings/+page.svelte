@@ -5,15 +5,19 @@
   import { Input } from "#lib/components/ui/input/index.js";
   import { Label } from "#lib/components/ui/label/index.js";
   import { getErroneousReadingsDay } from "#lib/api/generated/erroneousReadings.generated.remote.js";
-  import { toDayString } from "#lib/utils/date-range.js";
+  import { reportTimeZone, reportToday } from "#lib/reports/report-day.js";
   import ArrowLeft from "@lucide/svelte/icons/arrow-left";
   import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
   import Info from "@lucide/svelte/icons/info";
   import { getErroneousReadingsReport } from "#lib/api/reports.remote.js";
   import { requireDateParamsContext } from "#lib/hooks/date-params.svelte.js";
+  import { documentAnswers } from "#lib/reports/document-answers.svelte.js";
+  import { setRecordZone } from "#lib/hooks/record-zone.svelte.js";
+  import TimeZoneLine from "#lib/components/shared/TimeZoneLine.svelte";
   import { contextResource } from "#lib/hooks/resource-context.svelte.js";
   import FigureStrip from "#lib/components/reports/FigureStrip.svelte";
   import ErrorDayCard from "#lib/components/reports/erroneous-readings/ErrorDayCard.svelte";
+  import OpenExclusions from "#lib/components/reports/erroneous-readings/OpenExclusions.svelte";
   import { minutes } from "#lib/components/reports/erroneous-readings/format.js";
   import { plural } from "#lib/utils/plural.js";
   import { PrintMode } from "#lib/components/charts/print/print-mode.svelte.js";
@@ -25,18 +29,26 @@
   import { tick } from "svelte";
 
   const params = requireDateParamsContext(14);
+  setRecordZone(reportTimeZone);
 
-  const resource = contextResource(() => getErroneousReadingsReport(params.dateRangeInput), {
+  const readReport = documentAnswers().over(
+    "getErroneousReadingsReport",
+    getErroneousReadingsReport
+  );
+  const resource = contextResource(() => readReport(params.dateRangeInput), {
     errorTitle: "Error loading erroneous readings",
   });
 
   const summary = $derived(resource.current?.summary);
   const readingsIncluded = $derived(resource.current?.readingsIncluded ?? true);
+  const notesIncluded = $derived(resource.current?.notesIncluded ?? true);
 
   // Marking writes a state span, so the server gates it on glucose write.
   const canMark = $derived(
     satisfiesScope(page.data.effectivePermissions ?? [], "glucose.readwrite")
   );
+
+  const limitedToLastDay = $derived(page.data.limitTo24Hours ?? false);
 
   /**
    * A day picked to mark that the report does not list, because nothing on it is flagged or it is
@@ -56,6 +68,12 @@
         )
       : reportDays
   );
+
+  /** A picked day has its own query, which a restore through the state span route does not refresh. */
+  function refresh() {
+    resource.refresh();
+    pickedQuery?.refresh();
+  }
 
   function pick(date: string) {
     pickedDate = date || null;
@@ -112,6 +130,15 @@
       </div>
     </div>
 
+    <TimeZoneLine />
+
+    <OpenExclusions
+      exclusions={resource.current.openExclusions ?? []}
+      canChange={canMark}
+      {limitedToLastDay}
+      onChanged={refresh}
+    />
+
     <!-- Without glucose the server read no readings, so their figures are not known rather than zero. -->
     <FigureStrip
       figures={[
@@ -141,6 +168,13 @@
       ]}
     />
 
+    {#if !notesIncluded}
+      <p class="text-sm text-muted-foreground">
+        Trio can also report a sensor problem in a note. This report does not include these notes,
+        because your access does not include treatments.
+      </p>
+    {/if}
+
     {#if canMark}
       <div class="flex flex-wrap items-end gap-x-6 gap-y-2 rounded-lg border p-4 print:hidden">
         <div class="space-y-1.5">
@@ -149,7 +183,7 @@
             id="mark-day"
             type="date"
             class="w-auto"
-            max={toDayString()}
+            max={reportToday()}
             value={pickedDate ?? ""}
             onchange={(e) => pick(e.currentTarget.value)}
           />
@@ -178,10 +212,12 @@
           expanded={allCharts || day.date === expandedKey}
           onExpand={() => (selectedKey = day.date ?? null)}
           onChartReady={(ready) =>
-            ready ? chartsReady.add(day.date ?? "") : chartsReady.delete(day.date ?? "")}
+            ready ? chartsReady.add(day.date ?? "") : chartsReady.delete(day.date ?? "")
+          }
           {readingsIncluded}
           {canMark}
-          onMarksChanged={() => resource.refresh()}
+          {limitedToLastDay}
+          onMarksChanged={refresh}
         />
       {/each}
     {/if}

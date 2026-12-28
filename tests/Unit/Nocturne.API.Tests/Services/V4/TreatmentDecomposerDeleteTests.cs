@@ -19,6 +19,7 @@ using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Tests.Shared.Infrastructure;
+using Nocturne.Tests.Shared.Logging;
 using Xunit;
 
 namespace Nocturne.API.Tests.Services.V4;
@@ -242,8 +243,8 @@ public class TreatmentDecomposerDeleteTests : IDisposable
 
         logger.Invocations
             .Where(i => i.Method.Name == nameof(Microsoft.Extensions.Logging.ILogger.Log))
-            .Select(i => i.Arguments[2]!.ToString())
-            .Should().Contain(m => m!.Contains("has no conditions"));
+            .Select(i => LoggedState.Text(i.Arguments[2]))
+            .Should().Contain(m => m.Contains("has no conditions"));
     }
 
     [Fact]
@@ -260,9 +261,9 @@ public class TreatmentDecomposerDeleteTests : IDisposable
 
         logger.Invocations
             .Where(i => i.Method.Name == nameof(Microsoft.Extensions.Logging.ILogger.Log))
-            .Select(i => i.Arguments[2]!.ToString())
+            .Select(i => LoggedState.Text(i.Arguments[2]))
             .Should().NotBeEmpty()
-            .And.NotContain(m => m!.Contains("secret-value"));
+            .And.NotContain(m => m.Contains("secret-value"));
     }
 
     [Fact]
@@ -552,18 +553,18 @@ public class TreatmentDecomposerDeleteTests : IDisposable
     }
 
     /// <summary>
-    /// The deletes around the repositories announce once, after the commit and type by type, the tables
-    /// that lost rows, as a repository's write does, so the alert rules over a deleted site change are
+    /// The deletes around the repositories announce once, after the commit, the tables that lost rows, as a
+    /// repository's write does, so the alert rules over a deleted site change are
     /// evaluated and a table that lost nothing moves no fact.
     /// </summary>
     [Fact]
-    public async Task BulkDelete_AnnouncesEveryTableThatLostRowsOnceNamingNoRecord()
+    public async Task BulkDelete_AnnouncesEveryTableThatLostRowsOnceNamingItsRecords()
     {
         SeedEveryTable();
 
         await BulkDeleteAsync(_userAuditContext);
 
-        _published.ShouldHaveAnnouncedOnly([.. DecomposedModels, typeof(StateSpan)]);
+        _published.ShouldHaveDeletedOneOfEach([.. DecomposedModels, typeof(StateSpan)]);
     }
 
     [Fact]
@@ -577,7 +578,7 @@ public class TreatmentDecomposerDeleteTests : IDisposable
 
         await BulkDeleteAsync(_userAuditContext);
 
-        _published.ShouldHaveAnnouncedOnly(typeof(Nocturne.Core.Models.V4.Bolus));
+        _published.ShouldHaveDeletedOneOfEach(typeof(Nocturne.Core.Models.V4.Bolus));
     }
 
     /// <summary>
@@ -592,7 +593,7 @@ public class TreatmentDecomposerDeleteTests : IDisposable
 
         await DeleteByLegacyIdAsync(_userAuditContext);
 
-        _published.ShouldHaveAnnouncedOnly(typeof(Nocturne.Core.Models.V4.Bolus));
+        _published.ShouldHaveDeletedOneOfEach(typeof(Nocturne.Core.Models.V4.Bolus));
         var moved = Nocturne.API.Services.Alerts.ContextFactWrites.MovedIn(_published.Batches.Single());
         moved.Facts.Should().NotContain(Nocturne.API.Services.Alerts.ContextFactWrites.Glucose);
         moved.GlucoseWithoutReading.Should().BeFalse();
@@ -605,7 +606,7 @@ public class TreatmentDecomposerDeleteTests : IDisposable
 
         await DeleteByLegacyIdAsync(_userAuditContext);
 
-        _published.ShouldHaveAnnouncedOnly(typeof(Nocturne.Core.Models.V4.DeviceEvent));
+        _published.ShouldHaveDeletedOneOfEach(typeof(Nocturne.Core.Models.V4.DeviceEvent));
     }
 
     [Fact]
@@ -616,18 +617,18 @@ public class TreatmentDecomposerDeleteTests : IDisposable
 
         await DeleteByLegacyIdAsync(_userAuditContext);
 
-        _published.ShouldHaveAnnouncedOnly(typeof(Nocturne.Core.Models.V4.ProfileActivation));
+        _published.ShouldHaveDeletedOneOfEach(typeof(Nocturne.Core.Models.V4.ProfileActivation));
     }
 
     [Fact]
-    public async Task DeleteFromSource_AnnouncesTheTablesThatLostRowsAndTheServedSpansOnceNamingNoRecord()
+    public async Task DeleteFromSource_AnnouncesTheRowsItTookOnce()
     {
         SeedActivation("ps-1", "aaps", Inside);
         SeedStateSpan("override-1", "Override", "aaps", """{"collection":"treatments","utcOffset":0}""", Inside);
 
         await DeleteFromSourceAsync("ps-1", "override-1");
 
-        _published.ShouldHaveAnnouncedOnly(typeof(Nocturne.Core.Models.V4.ProfileActivation), typeof(StateSpan));
+        _published.ShouldHaveDeletedOneOfEach(typeof(Nocturne.Core.Models.V4.ProfileActivation), typeof(StateSpan));
     }
 
     [Fact]

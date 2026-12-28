@@ -85,7 +85,7 @@ describe("RevealArtwork mounted on the client", () => {
   });
 
   it("holds the warm back until the page is idle", async () => {
-    render(RevealArtwork, { artwork: "plug" });
+    await render(RevealArtwork, { artwork: "plug" });
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(engine.warms).toBe(0);
 
@@ -95,7 +95,7 @@ describe("RevealArtwork mounted on the client", () => {
   });
 
   it("drops the wait for idle when it unmounts first", async () => {
-    const view = render(RevealArtwork, { artwork: "plug" });
+    const view = await render(RevealArtwork, { artwork: "plug" });
     await new Promise((resolve) => setTimeout(resolve, 50));
 
     view.unmount();
@@ -105,7 +105,7 @@ describe("RevealArtwork mounted on the client", () => {
   });
 
   it("holds its slot while the engine warms, then mounts the artwork", async () => {
-    const view = render(RevealArtwork, { artwork: "plug", class: "size-56" });
+    const view = await render(RevealArtwork, { artwork: "plug", class: "size-56" });
 
     await warmed();
     expect(mounted()).toBe(false);
@@ -119,7 +119,7 @@ describe("RevealArtwork mounted on the client", () => {
 
   it("waits for a boot still clearing after the warm resolves", async () => {
     engine.notBooting = deferred();
-    render(RevealArtwork, { artwork: "plug" });
+    await render(RevealArtwork, { artwork: "plug" });
     await warmed();
 
     engine.warm!.resolve(true);
@@ -131,7 +131,7 @@ describe("RevealArtwork mounted on the client", () => {
   });
 
   it("mounts the artwork when there is no GPU to warm", async () => {
-    render(RevealArtwork, { artwork: "plug" });
+    await render(RevealArtwork, { artwork: "plug" });
     await warmed();
 
     engine.warm!.resolve(false);
@@ -142,7 +142,7 @@ describe("RevealArtwork mounted on the client", () => {
   it("mounts at once when the engine is already up", async () => {
     engine.ready = true;
 
-    render(RevealArtwork, { artwork: "plug" });
+    await render(RevealArtwork, { artwork: "plug" });
 
     await expect.element(artwork()).toBeInTheDocument();
     expect(engine.warms).toBe(0);
@@ -152,14 +152,14 @@ describe("RevealArtwork mounted on the client", () => {
     engine.ready = true;
     engine.booting = new Promise(() => {});
 
-    render(RevealArtwork, { artwork: "plug" });
+    await render(RevealArtwork, { artwork: "plug" });
 
     await warmed();
     expect(mounted()).toBe(false);
   });
 
   it("drops a warm that settles after it unmounts", async () => {
-    const view = render(RevealArtwork, { artwork: "plug" });
+    const view = await render(RevealArtwork, { artwork: "plug" });
     await warmed();
 
     view.unmount();
@@ -177,14 +177,14 @@ describe("RevealArtwork mounted on the client", () => {
   ])("mounts at once %s, booting nothing", async (_, arrange) => {
     arrange();
 
-    render(RevealArtwork, { artwork: "plug" });
+    await render(RevealArtwork, { artwork: "plug" });
 
     await expect.element(artwork()).toBeInTheDocument();
     expect(engine.warms).toBe(0);
   });
 
   it("mounts without warming when reduced motion is asked for while the engine warms", async () => {
-    render(RevealArtwork, { artwork: "plug" });
+    await render(RevealArtwork, { artwork: "plug" });
     await warmed();
     expect(mounted()).toBe(false);
 
@@ -194,7 +194,7 @@ describe("RevealArtwork mounted on the client", () => {
   });
 
   it("mounts at once for a mode the engine does not decide", async () => {
-    render(RevealArtwork, { artwork: "plug", mode: "baked" });
+    await render(RevealArtwork, { artwork: "plug", mode: "baked" });
 
     await expect.element(artwork()).toHaveAttribute("data-mode", "baked");
     expect(engine.warms).toBe(0);
@@ -203,7 +203,7 @@ describe("RevealArtwork mounted on the client", () => {
   it("warms under reduced motion when the artwork plays in full regardless", async () => {
     motion.reduced = true;
 
-    render(RevealArtwork, { artwork: "plug", motion: "full" });
+    await render(RevealArtwork, { artwork: "plug", motion: "full" });
 
     await warmed();
     expect(mounted()).toBe(false);
@@ -217,7 +217,7 @@ describe("RevealArtwork hydrating a server-rendered page", () => {
   });
 
   it("is the artwork from the start, so the still the server painted is kept", async () => {
-    render(RevealArtwork, { artwork: "plug", class: "size-56" });
+    await render(RevealArtwork, { artwork: "plug", class: "size-56" });
 
     expect(mounted()).toBe(true);
     await expect.element(artwork()).toHaveAttribute("data-artwork", "plug");
@@ -225,7 +225,7 @@ describe("RevealArtwork hydrating a server-rendered page", () => {
   });
 
   it("warms the engine once the page is idle, for a player its host drives", async () => {
-    render(RevealArtwork, { artwork: "plug", autoplay: "never" });
+    await render(RevealArtwork, { artwork: "plug", autoplay: "never" });
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(engine.warms).toBe(0);
 
@@ -235,7 +235,7 @@ describe("RevealArtwork hydrating a server-rendered page", () => {
   });
 
   it("keeps the artwork mounted when the warm settles", async () => {
-    render(RevealArtwork, { artwork: "plug" });
+    await render(RevealArtwork, { artwork: "plug" });
     const first = artwork().element();
     await warmed();
 
@@ -250,7 +250,7 @@ describe("RevealArtwork hydrating a server-rendered page", () => {
   it("does not warm an engine that is already up", async () => {
     engine.ready = true;
 
-    render(RevealArtwork, { artwork: "plug" });
+    await render(RevealArtwork, { artwork: "plug" });
     flushIdle();
     await new Promise((resolve) => setTimeout(resolve, 50));
 
@@ -266,7 +266,7 @@ describe("RevealArtwork hydrating a server-rendered page", () => {
   ])("boots nothing %s", async (_, arrange) => {
     arrange();
 
-    render(RevealArtwork, { artwork: "plug" });
+    await render(RevealArtwork, { artwork: "plug" });
     flushIdle();
     await new Promise((resolve) => setTimeout(resolve, 50));
 
@@ -275,7 +275,7 @@ describe("RevealArtwork hydrating a server-rendered page", () => {
   });
 
   it("drops the wait for idle when it unmounts first", async () => {
-    const view = render(RevealArtwork, { artwork: "plug" });
+    const view = await render(RevealArtwork, { artwork: "plug" });
     await new Promise((resolve) => setTimeout(resolve, 50));
 
     view.unmount();

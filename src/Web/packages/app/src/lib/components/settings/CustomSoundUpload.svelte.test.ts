@@ -9,7 +9,7 @@ import CustomSoundUpload from "./CustomSoundUpload.svelte";
 const PROBE_TIMEOUT_MS = 10_000;
 
 async function upload(file: File) {
-  render(CustomSoundUpload);
+  await render(CustomSoundUpload);
   await page.getByRole("button", { name: "Upload sound" }).click();
   await page.getByLabelText("Audio file").upload(file);
   await page.getByRole("button", { name: "Upload", exact: true }).click();
@@ -54,6 +54,9 @@ async function storedIds(): Promise<string[]> {
   });
 }
 
+const question = () => page.getByRole("alertdialog");
+const answer = (name: string) => question().getByRole("button", { name }).click();
+
 describe("CustomSoundUpload", () => {
   afterEach(() => {
     vi.useRealTimers();
@@ -62,14 +65,14 @@ describe("CustomSoundUpload", () => {
   });
 
   it("says the sounds stay in this browser", async () => {
-    render(CustomSoundUpload);
+    await render(CustomSoundUpload);
     await expect
       .element(page.getByText("Sounds stay in this browser. Your other devices do not get them."))
       .toBeVisible();
   });
 
   it("names the accepted formats and the size limit", async () => {
-    render(CustomSoundUpload);
+    await render(CustomSoundUpload);
     await expect
       .element(page.getByText("Formats: MP3, WAV, OGG, FLAC, WebM, M4A, AAC. Size limit: 5 MB."))
       .toBeVisible();
@@ -78,8 +81,7 @@ describe("CustomSoundUpload", () => {
   it(
     "keeps a sound another tab saved when this tab uploads or deletes",
     async () => {
-      vi.stubGlobal("confirm", () => true);
-      render(CustomSoundUpload);
+      await render(CustomSoundUpload);
       await loadCustomSounds();
       const otherTab = `custom-other-${crypto.randomUUID()}`;
       await writeFromOtherTab(otherTab);
@@ -102,6 +104,7 @@ describe("CustomSoundUpload", () => {
           name: `Delete ${fileName.replace(/\.wav$/, "")}`,
         })
         .click();
+      await answer("Delete");
       await expect
         .poll(async () => (await loadCustomSounds()).some((s) => s.fileName === fileName))
         .toBe(false);
@@ -113,7 +116,6 @@ describe("CustomSoundUpload", () => {
   it(
     "shows on the page that a delete failed and keeps the sound",
     async () => {
-      vi.stubGlobal("confirm", () => true);
       const fileName = `alarm-${crypto.randomUUID()}.wav`;
       await upload(new File([silentWav()], fileName, { type: "audio/wav" }));
       await expect
@@ -130,10 +132,11 @@ describe("CustomSoundUpload", () => {
           name: `Delete ${fileName.replace(/\.wav$/, "")}`,
         })
         .click();
+      await answer("Delete");
 
       await expect
         .element(page.getByRole("alert"))
-        .toHaveTextContent("Nocturne could not delete the sound. Try again.");
+        .toMatchTextContent("Nocturne could not delete the sound. Try again.");
       await expect.element(page.getByText(`${fileName} •`)).toBeVisible();
       expect((await loadCustomSounds()).some((s) => s.fileName === fileName)).toBe(true);
     },
@@ -158,7 +161,7 @@ describe("CustomSoundUpload", () => {
   it(
     "says the sound could not be saved when storage fails during an upload",
     async () => {
-      render(CustomSoundUpload);
+      await render(CustomSoundUpload);
       await loadCustomSounds();
       vi.spyOn(console, "error").mockImplementation(() => {});
       vi.spyOn(IDBDatabase.prototype, "transaction").mockImplementation(() => {
@@ -287,7 +290,6 @@ describe("CustomSoundUpload", () => {
   it(
     "deletes a stored sound from the list and from storage when the person confirms",
     async () => {
-      vi.stubGlobal("confirm", () => true);
       const fileName = `alarm-${crypto.randomUUID()}.wav`;
       await upload(new File([silentWav()], fileName, { type: "audio/wav" }));
       await expect
@@ -301,6 +303,7 @@ describe("CustomSoundUpload", () => {
           name: `Delete ${fileName.replace(/\.wav$/, "")}`,
         })
         .click();
+      await answer("Delete");
 
       await expect
         .poll(async () => (await loadCustomSounds()).some((s) => s.fileName === fileName))
@@ -313,7 +316,6 @@ describe("CustomSoundUpload", () => {
   it(
     "keeps a stored sound when the person does not confirm the delete",
     async () => {
-      vi.stubGlobal("confirm", () => false);
       const fileName = `alarm-${crypto.randomUUID()}.wav`;
       await upload(new File([silentWav()], fileName, { type: "audio/wav" }));
       await expect
@@ -327,6 +329,8 @@ describe("CustomSoundUpload", () => {
           name: `Delete ${fileName.replace(/\.wav$/, "")}`,
         })
         .click();
+      await answer("Cancel");
+      await expect.element(question()).not.toBeInTheDocument();
 
       expect((await loadCustomSounds()).some((s) => s.fileName === fileName)).toBe(true);
       await expect.element(page.getByText(`${fileName} •`)).toBeVisible();
@@ -337,10 +341,8 @@ describe("CustomSoundUpload", () => {
   it(
     "warns first and names the profiles that use a custom sound when it is deleted",
     async () => {
-      const confirmed = vi.fn(() => false);
-      vi.stubGlobal("confirm", confirmed);
       const sound = await storeCustomSound(`used-${crypto.randomUUID()}`);
-      render(CustomSoundUpload, {
+      await render(CustomSoundUpload, {
         profiles: [
           { id: "a", name: "Night high", audio: { soundId: sound.id } },
           { id: "b", name: "Urgent Low", audio: { soundId: sound.id } },
@@ -350,10 +352,12 @@ describe("CustomSoundUpload", () => {
 
       await page.getByRole("button", { name: `Delete ${sound.name}` }).click();
 
-      expect(confirmed).toHaveBeenCalledTimes(1);
-      expect(confirmed).toHaveBeenCalledWith(
-        `Delete "${sound.name}"? These profiles use it: Night high, Urgent Low. They play the default sound instead. This cannot be undone.`
-      );
+      await expect.element(question()).toMatchTextContent(`Delete "${sound.name}"?`);
+      await expect
+        .element(question())
+        .toMatchTextContent(
+          `These profiles use it: Night high, Urgent Low. They play the default sound instead. This cannot be undone.`
+        );
       expect((await loadCustomSounds()).some((s) => s.id === sound.id)).toBe(true);
     },
     PROBE_TIMEOUT_MS + 10_000
@@ -362,16 +366,16 @@ describe("CustomSoundUpload", () => {
   it(
     "deletes a custom sound that no profile uses without naming any profile",
     async () => {
-      const confirmed = vi.fn(() => true);
-      vi.stubGlobal("confirm", confirmed);
       const sound = await storeCustomSound(`unused-${crypto.randomUUID()}`);
-      render(CustomSoundUpload, {
+      await render(CustomSoundUpload, {
         profiles: [{ id: "c", name: "Low", audio: { soundId: "chime" } }],
       });
 
       await page.getByRole("button", { name: `Delete ${sound.name}` }).click();
 
-      expect(confirmed).toHaveBeenCalledWith(`Delete "${sound.name}"? This cannot be undone.`);
+      await expect.element(question()).toMatchTextContent("This cannot be undone.");
+      expect(question().element().textContent).not.toContain("profiles");
+      await answer("Delete");
       await expect
         .poll(async () => (await loadCustomSounds()).some((s) => s.id === sound.id))
         .toBe(false);

@@ -22,7 +22,7 @@ describe("basal analysis content", () => {
     [14, "14 days"],
     [1, "1 day"],
   ])("writes a period of %i as %s", async (dayCount, text) => {
-    render(BasalAnalysisContent, {
+    await render(BasalAnalysisContent, {
       range: { from: "2025-06-01", to: "2025-06-14" },
       dateInfo: {
         from: new Date(2025, 5, 1),

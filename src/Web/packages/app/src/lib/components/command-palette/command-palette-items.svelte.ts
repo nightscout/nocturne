@@ -41,6 +41,7 @@ import HeartHandshake from "@lucide/svelte/icons/heart-handshake";
 import Languages from "@lucide/svelte/icons/languages";
 import Shield from "@lucide/svelte/icons/shield";
 import Stethoscope from "@lucide/svelte/icons/stethoscope";
+import StickyNote from "@lucide/svelte/icons/sticky-note";
 import Sun from "@lucide/svelte/icons/sun";
 import Target from "@lucide/svelte/icons/target";
 import Timer from "@lucide/svelte/icons/timer";
@@ -102,6 +103,7 @@ const ENGLISH_PALETTE_KEYWORDS = {
   pageDashboard: ["dashboard", "home", "main", "overview"],
   pageFood: ["food", "nutrition", "carbs"],
   pageMeals: ["meals", "eating", "dining"],
+  pageNotes: ["notes", "announcements", "journal", "comments"],
   pageCalendar: ["calendar", "schedule", "dates", "monthly"],
   pageTools: ["tools", "utilities"],
   pageNotifications: ["notifications", "alerts", "messages"],
@@ -120,8 +122,17 @@ const ENGLISH_PALETTE_KEYWORDS = {
   settingsConnectors: ["connectors", "dexcom", "libre", "glooko"],
   settingsMigration: ["nightscout", "migration", "import", "transition", "mongodb"],
   settingsSite: ["site", "tenant", "name", "display name", "address"],
-  settingsIntegrations: ["discord", "bot", "chat", "integrations", "alerts"],
-  settingsDataQuality: ["data quality", "gaps", "thresholds"],
+  settingsIntegrations: [
+    "chat",
+    "bot",
+    "discord",
+    "slack",
+    "telegram",
+    "whatsapp",
+    "integrations",
+    "alerts",
+  ],
+  settingsDataQuality: ["data quality", "gaps", "thresholds", "steps", "heart rate", "source"],
   settingsTherapy: ["therapy", "treatment", "insulin type"],
   settingsPatient: ["patient", "demographic", "details", "target group", "consensus"],
   settingsSharingPrivacy: [
@@ -178,6 +189,8 @@ export function paletteKeywordWords(): Record<PaletteKeywordKey, string[]> {
     // @wc-include
     pageMeals: ["meals", "eating", "dining"],
     // @wc-include
+    pageNotes: ["notes", "announcements", "journal", "comments"],
+    // @wc-include
     pageCalendar: ["calendar", "schedule", "dates", "monthly"],
     // @wc-include
     pageTools: ["tools", "utilities"],
@@ -214,9 +227,18 @@ export function paletteKeywordWords(): Record<PaletteKeywordKey, string[]> {
     // @wc-include
     settingsSite: ["site", "tenant", "name", "display name", "address"],
     // @wc-include
-    settingsIntegrations: ["Discord", "bot", "chat", "integrations", "alerts"],
+    settingsIntegrations: [
+      "chat",
+      "bot",
+      "Discord",
+      "Slack",
+      "Telegram",
+      "WhatsApp",
+      "integrations",
+      "alerts",
+    ],
     // @wc-include
-    settingsDataQuality: ["data quality", "gaps", "thresholds"],
+    settingsDataQuality: ["data quality", "gaps", "thresholds", "steps", "heart rate", "source"],
     // @wc-include
     settingsTherapy: ["therapy", "treatment", "insulin type"],
     // @wc-include
@@ -400,6 +422,15 @@ export function paletteItems(
       href: "/meals",
     },
     {
+      id: "page-notes",
+      label: "Notes",
+      group: "pages",
+      keywords: paletteKeywords("pageNotes", words),
+      icon: StickyNote,
+      href: "/notes",
+      scope: "treatments.read",
+    },
+    {
       id: "page-calendar",
       label: "Calendar",
       group: "pages",
@@ -560,11 +591,11 @@ export function paletteItems(
       // and one that no longer matches an item is dropped from a user's pins without a word.
       id: "settings-integrations",
       // The parent /settings/integrations has no page of its own; only this child does.
-      label: "Discord",
+      label: "Chat accounts",
       group: "settings",
       keywords: paletteKeywords("settingsIntegrations", words),
       icon: Link,
-      href: "/settings/integrations/discord",
+      href: "/settings/integrations/chat",
     },
     {
       id: "settings-data-quality",
@@ -713,4 +744,17 @@ export function paletteItemsFor(
 ): CommandPaletteItem[] {
   const all = [...paletteItems(words, stats), ...reportItems(viewer)];
   return tenantless ? filterTenantlessNav(all) : all;
+}
+
+/**
+ * Whether a viewer who may only read is offered an entry: one that their menu leads to
+ * (`readOnlyMenu`), or a setting of their own device. Every action writes.
+ */
+export function offeredReadOnly(
+  item: CommandPaletteItem,
+  inMenu: (href: string) => boolean
+): boolean {
+  if (item.group === "actions") return false;
+  const destination = item.href ?? item.linkedHref;
+  return destination === undefined || inMenu(destination);
 }

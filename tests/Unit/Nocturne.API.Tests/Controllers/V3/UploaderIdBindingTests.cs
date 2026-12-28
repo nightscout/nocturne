@@ -61,22 +61,24 @@ public class UploaderIdBindingTests
 
     [Theory]
     [MemberData(nameof(KeyOrders))]
-    public async Task A_settings_record_is_identified_by_its_object_id(string ids)
+    public async Task A_settings_record_is_identified_by_its_key_alone(string ids)
     {
         var created = new List<Settings>();
         var repository = new Mock<ISettingsRepository>();
         repository
             .Setup(r => r.CreateSettingsAsync(It.IsAny<IEnumerable<Settings>>(), It.IsAny<CancellationToken>()))
             .Callback<IEnumerable<Settings>, CancellationToken>((s, _) => created.AddRange(s))
-            .ReturnsAsync([]);
+            .ReturnsAsync((IEnumerable<Settings> s, CancellationToken _) => s);
+        repository.Setup(r => r.GetSettingsTombstonesAsync(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
         var controller = WithContext(new SettingsController(
             repository.Object,
             Mock.Of<IDocumentProcessingService>(),
             NullLogger<SettingsController>.Instance));
 
-        await controller.CreateSettings(Body(ids, """ "key":"units" """));
+        await controller.CreateSettings(Body(ids, """ "key":"units","app":"it","date":1792481008798 """));
 
-        created.Should().ContainSingle().Which.Id.Should().Be(ObjectId);
+        var settings = created.Should().ContainSingle().Subject;
+        (settings.Key, settings.Id).Should().Be(("units", null), "an _id beside the name of the document is another document's");
     }
 
     [Theory]

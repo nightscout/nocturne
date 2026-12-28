@@ -15,7 +15,10 @@ namespace Nocturne.API.Services.Profiles.Resolvers;
 /// <remarks>
 /// The newest document, and the one holding the tenant's <see cref="TherapySettings.IsDefault"/>
 /// row, default to that row's store: a user who picks another default changes the newest document's,
-/// as Nightscout's in-place PUT of the document does. Any other document defaults to its recorded
+/// as Nightscout's in-place PUT of the document does. The newest document an app uploaded keeps reading it
+/// once rows written on their own through the V4 API follow, if it came after the IsDefault row: until such a
+/// row was written it was the newest, and a row that only adds its store does not change the time before it.
+/// Any other document defaults to its recorded
 /// <see cref="TherapySettings.DocumentDefaultProfile"/> when it holds that store. A row decomposed
 /// before that was recorded defaults to the first of these it holds, since a document usually keeps
 /// the <c>defaultProfile</c> of the one before it: the IsDefault row's store; the store the document
@@ -40,8 +43,10 @@ internal sealed class ProfileStoreTimeline
         Epoch[] epochs,
         Dictionary<string, int> positions,
         Dictionary<string, List<string>> joiners,
-        Dictionary<string, List<string>> heirs)
+        Dictionary<string, List<string>> heirs,
+        IReadOnlySet<string> names)
     {
+        Names = names;
         _epochs = epochs;
         _positions = positions;
         _joiners = joiners;
@@ -67,9 +72,13 @@ internal sealed class ProfileStoreTimeline
     /// before it recorded, other than the <see cref="TherapySettings.IsDefault"/> row's store it would
     /// read as the newest, and with it other stores. Not read for a document.
     /// </param>
+    /// <param name="FollowsChoice">
+    /// Whether <paramref name="Default"/> moves once another profile is chosen: it is the choice, and not also what
+    /// the document would default to without it.
+    /// </param>
     private sealed record Epoch(
         long StartMills, IReadOnlySet<string> Stores, string Default, string DocumentId,
-        IReadOnlyDictionary<string, string>? Sources, bool Chosen, bool DiffersAsNewest);
+        IReadOnlyDictionary<string, string>? Sources, bool Chosen, bool DiffersAsNewest, bool FollowsChoice);
 
     public static ProfileStoreTimeline From(IReadOnlyList<ProfileStoreRow> rows)
     {
@@ -86,12 +95,15 @@ internal sealed class ProfileStoreTimeline
         var epochs = new Epoch[documents.Count];
         var positions = new Dictionary<string, int>(documents.Count, StringComparer.Ordinal);
         var joiners = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+        var lastUploaded = documents.FindLastIndex(d => d.Rows.Any(r => r.FromDocument));
+        var flagged = documents.FindIndex(d => d.Id == chosenRow?.DocumentId);
         // The documents whose default is read off each document's, or off the one holding the IsDefault row.
         var heirs = new Dictionary<string, List<string>>(StringComparer.Ordinal);
         // The newest document so far, in this order, holding each store.
         var holders = new Dictionary<string, string>(StringComparer.Ordinal);
         var stores = new HashSet<string>(StringComparer.Ordinal);
         string? previous = null;
+        string? unchosen = null;
         var afterLegacy = false;
         for (var i = 0; i < documents.Count; i++)
         {
@@ -106,7 +118,11 @@ internal sealed class ProfileStoreTimeline
             var recorded = fromDocument
                 ? document.Rows.Select(r => r.DocumentDefault).FirstOrDefault(d => d is not null && names.Contains(d))
                 : null;
-            var takesChosen = chosen is not null && (i == documents.Count - 1 || document.Rows.Any(r => r.IsDefault));
+            unchosen = i >= lastUploaded ? null
+                : fromDocument ? recorded
+                : unchosen;
+            var takesChosen = chosen is not null
+                && (i == documents.Count - 1 || document.Rows.Any(r => r.IsDefault) || (i > flagged && i >= lastUploaded));
             var defaultStore = takesChosen
                 ? chosen!
                 : recorded
@@ -159,12 +175,14 @@ internal sealed class ProfileStoreTimeline
             var differsAsNewest = afterLegacy && chosen is not null
                 && !string.Equals(defaultStore, chosen, StringComparison.Ordinal);
             epochs[i] = new Epoch(
-                document.Start.ToMills(), stores, defaultStore, document.Id, sources, takesChosen, differsAsNewest);
+                document.Start.ToMills(), stores, defaultStore, document.Id, sources, takesChosen, differsAsNewest,
+                !string.Equals(defaultStore, unchosen, StringComparison.Ordinal));
             positions[document.Id] = i;
             previous = defaultStore;
         }
 
-        return new ProfileStoreTimeline(epochs, positions, joiners, heirs);
+        return new ProfileStoreTimeline(
+            epochs, positions, joiners, heirs, holders.Keys.ToHashSet(StringComparer.Ordinal));
     }
 
     private static void Inherit(Dictionary<string, List<string>> heirs, string from, string heir)
@@ -236,7 +254,8 @@ internal sealed class ProfileStoreTimeline
     /// The rows written on their own through the V4 API whose served stores or default a write to a
     /// row of the document <paramref name="documentId"/> can change without writing them: those that
     /// join a store from it (<see cref="JoinersOf"/>); for a legacy document, every one after it up to
-    /// the next document, whose stores it replaces; the one before it, which may have been the newest
+    /// the next document, whose stores it replaces, and every one before it back to the document before, which kept
+    /// the chosen default until it came; for a row, the one before it, which may have been the newest
     /// until it came, when it is the newest or that one reads another default as an older document
     /// than as the newest; and every one whose default is read off its, through any number of
     /// documents: the one after it that keeps its default, or, for the document holding the
@@ -269,9 +288,16 @@ internal sealed class ProfileStoreTimeline
                 yield return _epochs[next].DocumentId;
         }
 
-        if (i > 0 && _epochs[i - 1].Sources is not null
+        if (_epochs[i].Sources is null)
+        {
+            for (var before = i - 1; before >= 0 && _epochs[before].Sources is not null; before--)
+                yield return _epochs[before].DocumentId;
+        }
+        else if (i > 0 && _epochs[i - 1].Sources is not null
             && (i == _epochs.Length - 1 || _epochs[i - 1].DiffersAsNewest))
+        {
             yield return _epochs[i - 1].DocumentId;
+        }
 
         var seen = new HashSet<string>(StringComparer.Ordinal) { documentId };
         var pending = new Queue<string>([documentId]);
@@ -292,6 +318,28 @@ internal sealed class ProfileStoreTimeline
 
     /// <summary>The store read at <paramref name="timeMills"/> when no profile switch names one.</summary>
     public string DefaultAt(long timeMills) => EpochAt(timeMills)?.Default ?? ImplicitDefault;
+
+    /// <summary>Every store a stored row holds, at any time.</summary>
+    public IReadOnlySet<string> Names { get; }
+
+    /// <summary>The default of a document that starts later.</summary>
+    /// <param name="Store">The store it defaults to.</param>
+    /// <param name="StartMills">When it takes over.</param>
+    /// <param name="EndMills">When the next document takes over; null for the newest.</param>
+    /// <param name="FollowsChoice">Whether choosing another default profile moves it.</param>
+    public readonly record struct LaterDefault(string Store, long StartMills, long? EndMills, bool FollowsChoice);
+
+    /// <summary>The default of each document that starts after <paramref name="timeMills"/> and is in force for some time, in order.</summary>
+    public IEnumerable<LaterDefault> DefaultsAfter(long timeMills)
+    {
+        for (var i = 0; i < _epochs.Length; i++)
+        {
+            var epoch = _epochs[i];
+            var end = i + 1 < _epochs.Length ? _epochs[i + 1].StartMills : (long?)null;
+            if (epoch.StartMills > timeMills && end != epoch.StartMills)
+                yield return new LaterDefault(epoch.Default, epoch.StartMills, end, epoch.FollowsChoice);
+        }
+    }
 
     /// <summary>
     /// Whether a document uploaded by <paramref name="timeMills"/> holds <paramref name="store"/>: before

@@ -16,6 +16,7 @@ public class TreatmentClassificationTests : IDisposable
 
     private readonly Func<Treatment, string> _describe;
     private readonly Func<Treatment, string[]> _logged;
+    private readonly Func<Treatment, bool> _doseKeepsEventType;
 
     public TreatmentClassificationTests()
     {
@@ -27,6 +28,7 @@ public class TreatmentClassificationTests : IDisposable
             decomposer.ClassifyTreatment(treatment);
             return [.. logs.Messages];
         };
+        _doseKeepsEventType = treatment => decomposer.ClassifyTreatment(treatment).KeepsUploadedEventType;
         _describe = treatment =>
         {
             var c = decomposer.ClassifyTreatment(treatment);
@@ -76,12 +78,12 @@ public class TreatmentClassificationTests : IDisposable
         ["Temporary Override Cancel"] = ["|nothing", "Bolus", "CarbIntake", "Bolus+CarbIntake", "Note", "Bolus+Note", "CarbIntake+Note", "Bolus+CarbIntake+Note"],
         ["Temporary Target"] = ["|span", "|span", "|span", "Bolus+CarbIntake|span", "|span", "|span", "|span", "Bolus+CarbIntake|span"],
         ["Temporary Target Cancel"] = ["|span", "|span", "|span", "Bolus+CarbIntake|span", "|span", "|span", "|span", "Bolus+CarbIntake|span"],
-        ["Note"] = ["Note", "Note", "Note", "Bolus+CarbIntake+Note", "Note", "Note", "Note", "Bolus+CarbIntake+Note"],
-        ["Announcement"] = ["Note", "Note", "Note", "Bolus+CarbIntake+Note", "Note", "Note", "Note", "Bolus+CarbIntake+Note"],
+        ["Note"] = ["Note", "Bolus+Note", "CarbIntake+Note", "Bolus+CarbIntake+Note", "Note", "Bolus+Note", "CarbIntake+Note", "Bolus+CarbIntake+Note"],
+        ["Announcement"] = ["Note", "Bolus+Note", "CarbIntake+Note", "Bolus+CarbIntake+Note", "Note", "Bolus+Note", "CarbIntake+Note", "Bolus+CarbIntake+Note"],
         ["Exercise"] = ["|span", "|span", "|span", "Bolus+CarbIntake|span", "|span", "|span", "|span", "Bolus+CarbIntake|span"],
         ["External Insulin"] = ["Bolus", "Bolus", "CarbIntake", "Bolus+CarbIntake", "Bolus+Note", "Bolus+Note", "CarbIntake+Note", "Bolus+CarbIntake+Note"],
         ["Carbs"] = ["|nothing", "Bolus", "CarbIntake", "Bolus+CarbIntake", "Note", "Bolus+Note", "CarbIntake+Note", "Bolus+CarbIntake+Note"],
-        ["OpenAPS Offline"] = ["|nothing", "Bolus", "CarbIntake", "Bolus+CarbIntake", "Note", "Bolus+Note", "CarbIntake+Note", "Bolus+CarbIntake+Note"],
+        ["OpenAPS Offline"] = ["|span", "Bolus", "CarbIntake", "Bolus+CarbIntake", "|span", "Bolus+Note", "CarbIntake+Note", "Bolus+CarbIntake+Note"],
         ["Temp Basal Start"] = ["TempBasal", "TempBasal", "TempBasal", "Bolus+CarbIntake+TempBasal", "Note+TempBasal", "Note+TempBasal", "Note+TempBasal", "Bolus+CarbIntake+Note+TempBasal"],
         ["TempBasal"] = ["TempBasal", "TempBasal", "TempBasal", "Bolus+CarbIntake+TempBasal", "Note+TempBasal", "Note+TempBasal", "Note+TempBasal", "Bolus+CarbIntake+Note+TempBasal"],
         [""] = ["|nothing", "Bolus", "CarbIntake", "Bolus+CarbIntake", "Note", "Bolus+Note", "CarbIntake+Note", "Bolus+CarbIntake+Note"],
@@ -125,6 +127,45 @@ public class TreatmentClassificationTests : IDisposable
 
             _describe(treatment).Should().Be(Expected[eventType][flags], $"{eventType} with {Flags[flags]}");
         }
+    }
+
+    [Fact]
+    public void AnUnreadExtendedPartLeavesTheInsulinGivenAtOnce() =>
+        _describe(new Treatment { EventType = "Combo Bolus", Insulin = 3, Carbs = 20, Relative = 1, UnreadDoses = UnreadDoses.Rate })
+            .Should().Be("Bolus+CarbIntake");
+
+    /// <summary>The document may have been the bolus that is stored, and what it says now cannot be read.</summary>
+    [Fact]
+    public void AnUnreadExtendedPartAloneDropsNoStoredBolus()
+    {
+        using var context = TestDbContextFactory.CreateInMemoryContext();
+        TreatmentDecomposerDoubles.Build(context.AsFactory())
+            .ClassifyTreatment(new Treatment { EventType = "Combo Bolus", EnteredInsulin = 3, Duration = 60, UnreadDoses = UnreadDoses.Rate })
+            .Keeps.Should().BeEquivalentTo([typeof(Nocturne.Core.Models.V4.Bolus), typeof(Nocturne.Core.Models.V4.TempBasal)]);
+    }
+
+    [Theory]
+    [InlineData(null, null, "TempBasal")]
+    [InlineData(0.0, 0.0, "TempBasal")]
+    [InlineData(2.0, null, "Bolus+TempBasal")]
+    [InlineData(null, 20.0, "CarbIntake+TempBasal")]
+    [InlineData(2.0, 20.0, "Bolus+CarbIntake+TempBasal")]
+    public void AComboBolusWritesItsExtendedPartAndNoEmptyDoseBesideIt(double? insulin, double? carbs, string tables) =>
+        _describe(new Treatment { EventType = "Combo Bolus", Relative = 1, Duration = 60, Insulin = insulin, Carbs = carbs })
+            .Should().Be(tables);
+
+    /// <summary>Two records under the event type would be served as two events, such as two site changes.</summary>
+    [Theory]
+    [InlineData("Snack Bolus", true)]
+    [InlineData("Note", true)]
+    [InlineData("Site Change", false)]
+    [InlineData("Pump Suspend", false)]
+    [InlineData("BG Check", false)]
+    [InlineData("Bolus Wizard", false)]
+    [InlineData("Temporary Override", false)]
+    public void ADoseTakesTheEventTypeOnlyWhenNoOtherRecordIsServedUnderIt(string eventType, bool takes)
+    {
+        _doseKeepsEventType(new Treatment { EventType = eventType, Insulin = 2, Carbs = 20 }).Should().Be(takes);
     }
 
     [Theory]

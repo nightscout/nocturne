@@ -81,8 +81,7 @@ public class V3SearchTotalTests
     {
         var settings = new Mock<ISettingsRepository>();
         settings
-            .Setup(s => s.GetSettingsWithAdvancedFilterAsync(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<string?>(),
-                It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .Setup(s => s.GetSettingsAsync(It.IsAny<CancellationToken>()))
             .ReturnsAsync(Array.Empty<Settings>());
         var controller = new SettingsController(
             settings.Object,

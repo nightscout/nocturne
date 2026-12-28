@@ -416,6 +416,31 @@ public sealed class ConnectorCursorResetJobServiceTests : IDisposable
         await Assert.ThrowsAsync<KeyNotFoundException>(() => Process().CancelAsync(Guid.CreateVersion7()));
     }
 
+    [Fact]
+    public async Task AReimportOfTheTenant_IsNoResetToReadOrCancel()
+    {
+        var job = new ConnectorResetJobRecord(
+            Guid.CreateVersion7(), _tenantId, "home", nameof(ConnectorResetJobState.Pending), Start.UtcDateTime, null, null, null,
+            0, 0, "[]", RecorrectionJson: "{}");
+        await _records.StartRecorrectionAsync(job, TimezoneRecorrectionService.RunJobName, CancellationToken.None);
+
+        await Assert.ThrowsAsync<KeyNotFoundException>(() => StatusAsync(job.Id));
+        await Assert.ThrowsAsync<KeyNotFoundException>(() => Process().CancelAsync(job.Id));
+        (await RunAsync(Process())).Should().BeNull();
+        (await RecordAsync(job.Id)).State.Should().Be(nameof(ConnectorResetJobState.Pending));
+    }
+
+    [Fact]
+    public async Task ARequestThatCannotBeRead_FailsTheReset()
+    {
+        var jobId = await StoreAsync(ConnectorResetConnectorState.Pending, request: "null");
+
+        (await RunAsync(Process())).Should().BeNull();
+
+        (await StatusAsync(jobId)).State.Should().Be(ConnectorResetJobState.Failed);
+        _engine.Calls.Should().BeEmpty();
+    }
+
     private async Task ShouldBeCancelledAsync(Guid jobId)
     {
         var status = await StatusAsync(jobId);
@@ -470,13 +495,12 @@ public sealed class ConnectorCursorResetJobServiceTests : IDisposable
                 : Task.FromResult(new SyncResult { Success = true });
         }
 
-        public Task<TenantConnectorsDto?> GetTenantConnectorsAsync(Guid tenant, CancellationToken ct) =>
+        public Task<TenantConnectorNames?> ListConnectorNamesAsync(Guid tenant, CancellationToken ct) =>
             Task.FromResult(tenant == tenantId
-                ? new TenantConnectorsDto(tenantId, "home",
-                [
-                    new TenantConnectorSummary("nightscout", true, null, null, null),
-                    new TenantConnectorSummary("dexcom", false, null, null, ConnectorSyncReason.Failed),
-                ])
+                ? new TenantConnectorNames(tenantId, "home", ["nightscout", "dexcom"])
                 : null);
+
+        public Task<TenantConnectorsDto?> GetTenantConnectorsAsync(Guid tenant, CancellationToken ct) =>
+            throw new NotSupportedException("A reset needs the names only.");
     }
 }

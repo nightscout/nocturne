@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Caching.Memory;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Models.Authorization;
 
 namespace Nocturne.API.Services.Auth;
 
@@ -12,7 +13,11 @@ public sealed record PublicAccessInfo(
     bool LimitTo24Hours,
     HashSet<string> EffectivePermissions,
     IReadOnlyList<string> DirectPermissions
-);
+)
+{
+    /// <summary>The categories the tenant's share link shows (<see cref="Scope.PublicShareOf"/>).</summary>
+    public IReadOnlySet<string> SharedCategories => Scope.PublicShareOf(EffectivePermissions, DirectPermissions);
+}
 
 /// <summary>
 /// Caches the Public system subject's resolved permissions per tenant to avoid repeated
@@ -20,7 +25,7 @@ public sealed record PublicAccessInfo(
 /// to populate the auth context when a tenant is resolved but no credentials are present.
 /// </summary>
 /// <remarks>
-/// Cache entries have a fixed TTL of 2 minutes. Call <see cref="Evict"/> when tenant roles
+/// Cache entries have a fixed TTL of 2 minutes. Call <see cref="Evict(Guid)"/> when tenant roles
 /// or the Public subject's membership changes to ensure stale permissions are not served.
 /// </remarks>
 public sealed class PublicAccessCacheService
@@ -58,7 +63,7 @@ public sealed class PublicAccessCacheService
     /// </returns>
     public async Task<PublicAccessInfo?> GetPublicAccessAsync(Guid tenantId)
     {
-        var cacheKey = $"public-permissions:{tenantId}";
+        var cacheKey = CacheKey(tenantId);
 
         if (_cache.TryGetValue(cacheKey, out PublicAccessInfo? cached))
         {
@@ -78,10 +83,13 @@ public sealed class PublicAccessCacheService
     /// Call this when the Public subject's roles or direct permissions change.
     /// </summary>
     /// <param name="tenantId">The tenant whose cached Public permissions should be invalidated.</param>
-    public void Evict(Guid tenantId)
-    {
-        _cache.Remove($"public-permissions:{tenantId}");
-    }
+    public void Evict(Guid tenantId) => Evict(_cache, tenantId);
+
+    /// <inheritdoc cref="Evict(Guid)"/>
+    /// <remarks>For a writer that holds the shared cache but not this service.</remarks>
+    public static void Evict(IMemoryCache cache, Guid tenantId) => cache.Remove(CacheKey(tenantId));
+
+    private static string CacheKey(Guid tenantId) => $"public-permissions:{tenantId}";
 
     private async Task<PublicAccessInfo?> ResolvePublicAccessAsync(Guid tenantId)
     {

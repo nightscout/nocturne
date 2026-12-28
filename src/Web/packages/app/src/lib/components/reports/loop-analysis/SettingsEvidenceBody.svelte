@@ -258,9 +258,11 @@
 {:else}
   <div class="space-y-6">
     <div
-      {@attach clamped || withheld || primary == null
-        ? undefined
-        : loopAnalysisMark("loop-analysis-settings-evidence.observations")}
+      {@attach 
+        clamped || withheld || primary == null
+          ? undefined
+          : loopAnalysisMark("loop-analysis-settings-evidence.observations")
+      }
     >
       <Alert.Root variant="info">
         <Stethoscope />
@@ -334,9 +336,9 @@
           </div>
           <div
             class="space-y-1"
-            {@attach i === 0
-              ? loopAnalysisMark("loop-analysis-settings-evidence.chart")
-              : undefined}
+            {@attach 
+              i === 0 ? loopAnalysisMark("loop-analysis-settings-evidence.chart") : undefined
+            }
           >
             <TimeOfDayPanel
               id="settings-evidence-{section.key}-chart"
@@ -386,9 +388,12 @@
                       {#if comparing}
                         <dt class="text-muted-foreground">Compared</dt>
                         <dd class="text-right">
-                          {#if compared?.observed == null}–{:else}{section.format(
-                              compared.observed
-                            )}, n {compared.n ?? 0}, {confidenceLabel(compared.confidence)}{/if}
+                          {#if compared?.observed == null}
+                            –
+                          {:else}
+                            {section.format(compared.observed)}, n {compared.n ?? 0},
+                            {confidenceLabel(compared.confidence)}
+                          {/if}
                         </dd>
                       {/if}
                     </dl>
@@ -419,9 +424,9 @@
               class="@container rounded-md border"
               role="list"
               aria-label="{section.title} by block"
-              {@attach i === 0
-                ? loopAnalysisMark("loop-analysis-settings-evidence.blocks")
-                : undefined}
+              {@attach 
+                i === 0 ? loopAnalysisMark("loop-analysis-settings-evidence.blocks") : undefined
+              }
             >
               {#if section.key === "basal"}
                 {#each primary.basal ?? [] as block (`${block.startHour}`)}
@@ -480,9 +485,9 @@
 
       <p class="flex items-center gap-1.5 px-1 text-xs text-muted-foreground">
         <Info class="size-3.5" />
-        Hollow dots show figures with low confidence. Open a block to see the reasons, the candidates
-        that the report did not use and the episodes for the figure. Use the arrow keys to move along
-        the day and between charts.
+        Hollow dots show figures with low confidence. Open a block to see the reasons, the
+        candidates that the report did not use and the episodes for the figure. Use the arrow keys
+        to move along the day and between charts.
       </p>
     {/if}
   </div>

@@ -93,7 +93,7 @@ public class GlucoseFiguresOnlyTests
         var lean = Figures(Readings(14), TargetGroups.Default);
 
         lean.GlycemicVariability.Should().NotBeNull();
-        lean.GlycemicVariability!.MeanAmplitudeGlycemicExcursions.Should().Be(0);
+        lean.GlycemicVariability!.MeanAmplitudeGlycemicExcursions.Should().BeNull();
         lean.GlycemicVariability.JIndex.Should().Be(0);
         lean.DataSufficiency.DaysWithData.Should().Be(0);
         lean.ClinicalAssessment.Should().BeEquivalentTo(new ClinicalTargetAssessment());

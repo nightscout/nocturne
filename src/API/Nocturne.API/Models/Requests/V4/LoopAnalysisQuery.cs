@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Nocturne.Core.Models.LoopAnalysis;
+using Nocturne.Core.Models.V4;
 
 namespace Nocturne.API.Models.Requests.V4;
 
@@ -53,8 +54,8 @@ public sealed class LoopAnalysisQuery
     public bool ExcludeIllness { get; set; } = true;
 
     /// <summary>
-    /// Mask time the pump was in manual mode or had no AID algorithm; ignored without devices.read.
-    /// On by default.
+    /// Mask time the pump was in manual mode or had no AID algorithm, or the loop app had its loop suspended; ignored
+    /// without devices.read, and without treatments.read the suspensions are not masked. On by default.
     /// </summary>
     [FromQuery(Name = "excludeOpenLoop")]
     public bool ExcludeOpenLoop { get; set; } = true;
@@ -72,6 +73,6 @@ public sealed class LoopAnalysisQuery
         ExcludeExercise = ExcludeExercise,
         ExcludeIllness = ExcludeIllness,
         ExcludeOpenLoop = ExcludeOpenLoop,
-        ProfileName = ProfileName,
+        ProfileName = ProfileName is null ? null : ProfileDisplayName.Of(ProfileName),
     };
 }

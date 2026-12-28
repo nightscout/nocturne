@@ -71,7 +71,7 @@
         {id}
         min={value.min}
         max={value.max}
-        unit="min"
+        unit={/* @wc-include */ "min"}
         lowest={1}
         {highest}
         {onchange}

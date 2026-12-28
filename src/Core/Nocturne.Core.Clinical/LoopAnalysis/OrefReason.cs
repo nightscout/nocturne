@@ -1,5 +1,5 @@
-using System.Globalization;
 using System.Text.RegularExpressions;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 
 namespace Nocturne.Core.Clinical.LoopAnalysis;
@@ -36,8 +36,6 @@ public readonly record struct OrefReason(bool CappedAtMaxSafeBasal, bool AtMaxIo
         return new OrefReason(
             limitReason.Contains(ApsSuggestedLoopCycle.MaxSafeBasalToken, StringComparison.Ordinal),
             limitReason.Contains(ApsSuggestedLoopCycle.MaxIobToken, StringComparison.Ordinal),
-            maxIob.Success
-                ? double.Parse(maxIob.Groups[1].Value.Replace(',', '.'), CultureInfo.InvariantCulture)
-                : null);
+            SourceNumber.TryParse(maxIob.Groups[1].Value, out var units) ? units : null);
     }
 }

@@ -11,10 +11,8 @@ namespace Nocturne.API.Services.Glucose;
 /// </summary>
 /// <remarks>
 /// <para>
-/// <see cref="CalculateDelta"/> mirrors the legacy interpolation rule: when two consecutive
-/// readings are more than 9 minutes apart (<c>isInterpolated = true</c>) the 5-minute delta
-/// is computed via linear interpolation between the two readings rather than taking the raw
-/// difference. This prevents anomalously large deltas when readings arrive late.
+/// <see cref="CalculateDelta"/> compares the means of 5 minute buckets. When the readings it compares are
+/// more than 9 minutes apart (<c>isInterpolated = true</c>), it scales the change to 5 minutes.
 /// </para>
 /// <para>
 /// <see cref="CalculateDirection(double, double, double)"/> maps slope (mg/dL per minute) to
@@ -33,6 +31,9 @@ public static class DirectionService
     internal const long BucketWidthMills = 5 * 60 * 1000;
     private const long BucketHalfWidthMills = BucketWidthMills / 2;
     private const double ErrorCodeCeiling = 39;
+
+    /// <summary>What <c>direction.js</c> shows for a reading without a direction, or with one it does not know.</summary>
+    private const string UnknownDirectionChar = "-";
 
     /// <summary>
     /// Direction to character mapping - exact legacy mapping from direction.js
@@ -63,34 +64,31 @@ public static class DirectionService
         if (entry == null)
             return result;
 
-        var direction = DirectionExtensions.Parse(entry.Direction);
+        var known = DirectionExtensions.TryParse(entry.Direction, out var direction);
         result.Value = direction;
-        result.Label = DirectionToChar(direction);
+        result.Label = known ? DirectionToChar(direction) : UnknownDirectionChar;
         result.Entity = CharToEntity(result.Label);
 
         return result;
     }
 
     /// <summary>
-    /// Calculate glucose delta between current and previous readings - exact legacy algorithm
+    /// The change <see cref="CalculateBucketDelta"/> finds in <paramref name="entries"/>, or null when it finds none.
     /// </summary>
-    public static Core.Models.DeltaInfo? CalculateDelta(IList<Entry> entries, string units)
-    {
-        if (entries.Count < 2)
-            return null;
-
-        var sortedEntries = entries.OrderByDescending(e => e.Mills).ToList();
-        var recent = sortedEntries[0];
-        var previous = sortedEntries[1];
-
-        return BuildDelta(recent.GlucoseMgdl(), previous.GlucoseMgdl(), recent, previous, units);
-    }
+    public static Core.Models.DeltaInfo? CalculateDelta(IEnumerable<Entry> entries, string units) =>
+        CalculateBucketDelta(BuildBuckets(entries), units)?.Info;
 
     /// <summary>
     /// Builds the 5 minute buckets <c>bgnow.js</c> reads, newest first. The newest reading anchors
     /// bucket 0 at 2.5 minutes either side of it, and each older bucket sits 5 minutes earlier. With
     /// no readings the buckets are empty and have no window.
     /// </summary>
+    /// <remarks>
+    /// NIGHTSCOUT-COMPAT: a reading dated ahead of now, which callers bound with
+    /// <see cref="DeviceClockSkew.LatestCredible"/>, is the newest one here. Nightscout leaves it out until its time
+    /// comes, so its change ends at the reading before. The change belongs to the reading shown beside it, so that a
+    /// low and the fall into it show at once, and the same on v2, <c>/pebble</c> and v4.
+    /// </remarks>
     public static IReadOnlyList<BgNowBucket> BuildBuckets(IEnumerable<Entry> entries)
     {
         var sorted = entries.OrderBy(e => e.Mills).ToList();
@@ -216,7 +214,7 @@ public static class DirectionService
     /// </summary>
     public static string DirectionToChar(Direction direction)
     {
-        return DirectionCharMap.TryGetValue(direction, out var character) ? character : "-";
+        return DirectionCharMap.TryGetValue(direction, out var character) ? character : UnknownDirectionChar;
     }
 
     /// <summary>

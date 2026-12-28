@@ -27,17 +27,27 @@ namespace Nocturne.Infrastructure.Data.Extensions;
 /// <para>
 /// A subject's sessions (<c>refresh_tokens</c>) are ordered by the subject's row, which comes before any row of
 /// theirs. A refresh takes it <c>FOR KEY SHARE</c>, the lock its successor's foreign key would take later, and
-/// then revokes the presented token and inserts the successor
-/// (<see cref="Repositories.EfFirstPartyTokenRepository.TryRotateAsync"/>). An end of all the subject's sessions,
+/// then locks the presented token, then the replacement it was rotated into, revokes them and inserts the successor
+/// (<see cref="Repositories.EfFirstPartyTokenRepository.RedeemSessionTokenAsync"/>). An end of all the subject's sessions,
 /// of one or of all others, and the delete of their tokens, take it <c>FOR UPDATE</c> before they read the tokens.
 /// So an end waits for each refresh or sign-in under way and then reads the token it stored, and a refresh that
-/// waits for an end finds its token revoked and stores none. Setup's adoption is the exception: it is serializable,
+/// waits for an end finds its token revoked and stores none. A sign-in takes the row <c>FOR KEY SHARE</c> before it
+/// reads whether the subject still holds the factors and the trusted device it was proved with, and then inserts its
+/// token, and a device is trusted under the same lock while its authenticator is held and its session live
+/// (<see cref="Repositories.TrustedDeviceRepository.CreateAsync"/>). The end of all other sessions removes the other
+/// trusted devices in its own transaction, the removal of an authenticator takes the row <c>FOR UPDATE</c> and removes
+/// every device with it, the removal of every trusted device takes it so too, and a provider's account-deleted notice removes the identity with the sessions, so what each
+/// removes cannot start a session or trust a device after it. Setup's adoption is the exception: it is serializable,
 /// so it reads as of before its wait for the row. A refresh that commits during the wait changed the token the
 /// adoption revokes, which fails it as a serialization failure, and its retry reads the successor. A sign-in that
 /// commits during the wait changed nothing the adoption writes and stays unseen, so the adoption ends the holder's
 /// sessions once more, read committed, after its commit
 /// (<see cref="Repositories.SubjectRepository.AdoptForSetupAsync"/>). Taken after the token, the row would make a refresh wait
-/// for an account deletion that waits for the token.
+/// for an account deletion that waits for the token. The prune of old tokens, the clearing of their client
+/// details and the trim of the demo visitor's tokens do not hold the subject's row <c>FOR UPDATE</c>, and a refresh that trims already holds its presented
+/// token, so no order of the tokens would keep two of them apart: each skips a token that another transaction
+/// holds, and waits for none. An end locks the tokens as it reads them, so none can delete one before the end
+/// writes it.
 /// </para>
 /// <para>
 /// The writes, each in that order: an approval of a team's access takes the subject rows of the approver
@@ -76,10 +86,16 @@ namespace Nocturne.Infrastructure.Data.Extensions;
 /// (<see cref="Nocturne.Core.Contracts.Auth.IOAuthGrantRepository.LockConsentAsync"/>). The creation of an alert
 /// invite or a member invite takes its maker's row, then that one membership lock
 /// (<see cref="Repositories.MemberCreations.LockMakerInForceAsync"/>). A member's removal takes that membership's
-/// lock before it reads what the member made, so it finds whatever a creation that held the lock first stored. A credential a
+/// lock before it reads what the member made, so it finds whatever a creation that held the lock first stored. A
+/// person's revocation of a member invite takes only its maker's membership lock. A credential a
 /// member makes (a device token, a saved Nightscout secret, a guest link, a token an import adopts) takes
 /// its maker's row, then their membership lock, before it reads the end it stamps
 /// (<see cref="Repositories.MemberCreations.LockMakerAsync(DbUnitOfWork, Core.Models.Authorization.CredentialMaker, CancellationToken)"/>).
+/// A guest link's maker has the active links to their data counted under that lock too. A year-in-review link takes
+/// its maker's row, then their membership lock, then its site's own count lock, which comes after all of these. A
+/// recovery code made for a member takes the member's row, the owners lock and the team access lock, so the caller's
+/// access and the member's both hold still from the check to the commit; it changes no membership and takes no
+/// membership lock.
 /// A keep of a device credential takes its keeper's row, then their membership lock, before it reads their
 /// direct reason and updates the credential another member made (<see cref="Repositories.MemberCreations.LockKeeperAsync"/>).
 /// Each of these takes the locks of the memberships it changes last. Account deletion takes the subject's
@@ -105,10 +121,10 @@ namespace Nocturne.Infrastructure.Data.Extensions;
 /// of each other's. Those two locks are enough. Every change to what a direct reason gives, and to a role, holds the
 /// site's owners lock, and every change to a team's reason holds its team access lock, so whoever holds both reads a
 /// caller no one can change before the commit. A lapse takes only the membership lock, but it stores what the
-/// reasons already give. A member's invite holds its maker's membership lock instead, which every change to their
-/// reasons takes; an edit of a role they hold can commit beside it, and then counts as made after the invite. The
-/// deactivation of a caller's account, or the deletion of an inactive one, takes none of these, and counts as made
-/// after the change unless the read sees it.
+/// reasons already give. A member's invite, a guest link and a year-in-review link hold their maker's membership lock
+/// instead, which every change to their reasons takes; an edit of a role they hold can commit beside it, and then
+/// counts as made after the invite or link. The deactivation of a caller's account, or the deletion of an inactive
+/// one, takes none of these, and counts as made after the change unless the read sees it.
 /// </para>
 /// </remarks>
 internal static class MembershipLock

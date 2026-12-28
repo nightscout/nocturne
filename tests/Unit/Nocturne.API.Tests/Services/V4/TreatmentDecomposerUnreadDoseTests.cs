@@ -203,6 +203,34 @@ public class TreatmentDecomposerUnreadDoseTests : IDisposable
     }
 
     [Fact]
+    public async Task A_bolus_changed_to_a_temp_basal_with_an_unread_rate_stays()
+    {
+        await PullAsync(Document("Correction Bolus", insulin: 2));
+        var unread = () => TempBasal(null, UnreadDoses.Rate);
+
+        (await SelectedAsync(unread())).Should().Be(0);
+        await PullAsync(unread());
+
+        (await BolusesAsync()).Should().ContainSingle().Which.Insulin.Should().Be(2);
+        (await TempBasalsAsync()).Should().BeEmpty();
+    }
+
+    /// <summary>The batch leaves what its two versions would leave, uploaded one after the other.</summary>
+    [Fact]
+    public async Task A_bolus_uploaded_over_a_temp_basal_is_refused_after_a_version_with_unread_insulin_too()
+    {
+        await PullAsync(TempBasal(0.8));
+
+        await Decomposer().DecomposeBatchAsync(
+            [Document("Correction Bolus", unread: UnreadDoses.Insulin), Document("Correction Bolus", insulin: 1)],
+            WriteOrigin.Live);
+
+        _context.ChangeTracker.Clear();
+        (await TempBasalsAsync()).Should().ContainSingle().Which.Rate.Should().Be(0.8);
+        (await BolusesAsync()).Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task A_bolus_pulled_straight_over_a_temp_basal_is_refused()
     {
         await PullAsync(TempBasal(0.8));
@@ -355,6 +383,17 @@ public class TreatmentDecomposerUnreadDoseTests : IDisposable
         (await KeptAsync(unread)).Should().Be(new StoredTreatmentKey(Key, Time(At)));
         (await KeptAsync(unread, DataSources.DexcomConnector)).Should().BeNull();
         (await KeptAsync(Document("Meal Bolus", insulin: 2, carbs: 45, at: Later))).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_treatment_that_keeps_two_unread_doses_is_named_with_the_time_of_the_later_one()
+    {
+        await PullAsync(Document("Meal Bolus", insulin: 2, carbs: 30));
+        await PullAsync(Document("Meal Bolus", carbs: 45, unread: UnreadDoses.Insulin, at: Later));
+        var unread = Document("Meal Bolus", unread: UnreadDoses.Insulin | UnreadDoses.Carbs, at: Later + 600_000);
+        await PullAsync(unread);
+
+        (await KeptAsync(unread)).Should().Be(new StoredTreatmentKey(Key, Time(Later)));
     }
 
     /// <summary>The create gives the treatment its row's uuid as id, which no row is stored under.</summary>

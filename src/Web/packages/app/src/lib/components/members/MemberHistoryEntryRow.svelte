@@ -184,28 +184,28 @@
           {#if teamRoleCount === 0}
             {actor} gave the team {entry.team.name} access. The detail is no longer stored.
           {:else if teamLimited && accessEnd}
-            {actor} gave the team {entry.team.name} access with {teamRoleNoun}
-            {teamRoles} to the last 24 hours only, until {accessEnd}.
+            {actor} gave the team {entry.team.name} access with {teamRoleNoun} {teamRoles} to the
+            last 24 hours only, until {accessEnd}.
           {:else if teamLimited}
-            {actor} gave the team {entry.team.name} access with {teamRoleNoun}
-            {teamRoles} to the last 24 hours only.
+            {actor} gave the team {entry.team.name} access with {teamRoleNoun} {teamRoles} to the
+            last 24 hours only.
           {:else if accessEnd}
-            {actor} gave the team {entry.team.name} access with {teamRoleNoun}
-            {teamRoles} until {accessEnd}.
+            {actor} gave the team {entry.team.name} access with {teamRoleNoun} {teamRoles} until
+            {accessEnd}.
           {:else}
             {actor} gave the team {entry.team.name} access with {teamRoleNoun} {teamRoles}.
           {/if}
         {:else if teamRoleCount === 0}
           {actor} gave a team that was deleted access. The detail is no longer stored.
         {:else if teamLimited && accessEnd}
-          {actor} gave a team that was deleted access with {teamRoleNoun}
-          {teamRoles} to the last 24 hours only, until {accessEnd}.
+          {actor} gave a team that was deleted access with {teamRoleNoun} {teamRoles} to the last 24
+          hours only, until {accessEnd}.
         {:else if teamLimited}
-          {actor} gave a team that was deleted access with {teamRoleNoun}
-          {teamRoles} to the last 24 hours only.
+          {actor} gave a team that was deleted access with {teamRoleNoun} {teamRoles} to the last 24
+          hours only.
         {:else if accessEnd}
-          {actor} gave a team that was deleted access with {teamRoleNoun}
-          {teamRoles} until {accessEnd}.
+          {actor} gave a team that was deleted access with {teamRoleNoun} {teamRoles} until
+          {accessEnd}.
         {:else}
           {actor} gave a team that was deleted access with {teamRoleNoun} {teamRoles}.
         {/if}
@@ -218,11 +218,11 @@
         {#if teamRoleCount === 0}
           The detail is no longer stored.
         {:else if teamLimited && accessEnd}
-          After this change, the team had access with {teamRoleNoun}
-          {teamRoles} to the last 24 hours only, until {accessEnd}.
+          After this change, the team had access with {teamRoleNoun} {teamRoles} to the last 24
+          hours only, until {accessEnd}.
         {:else if teamLimited}
-          After this change, the team had access with {teamRoleNoun}
-          {teamRoles} to the last 24 hours only.
+          After this change, the team had access with {teamRoleNoun} {teamRoles} to the last 24
+          hours only.
         {:else if accessEnd}
           After this change, the team had access with {teamRoleNoun} {teamRoles} until {accessEnd}.
         {:else}
@@ -248,21 +248,25 @@
         {#if entry.team?.name && entry.staffRule === RULE_OWNER_APPROVES}
           {actor} set the team {entry.team.name} so that an owner approves each staff member.
         {:else if entry.team?.name && entry.staffRule === RULE_TEAM_DECIDES}
-          {actor} set the team {entry.team.name} so that the team decides who on its staff can see this
-          site.
+          {actor} set the team {entry.team.name} so that the team decides who on its staff can see
+          this site.
         {:else if entry.team?.name && entry.staffRule === RULE_TEAM_TRUSTED}
-          {actor} set the team {entry.team.name} so that every staff member of the team can see this site.
+          {actor} set the team {entry.team.name} so that every staff member of the team can see this
+          site.
         {:else if entry.staffRule === RULE_OWNER_APPROVES}
           {actor} set a team that was deleted so that an owner approves each staff member.
         {:else if entry.staffRule === RULE_TEAM_DECIDES}
-          {actor} set a team that was deleted so that the team decides who on its staff can see this site.
+          {actor} set a team that was deleted so that the team decides who on its staff can see this
+          site.
         {:else if entry.staffRule === RULE_TEAM_TRUSTED}
-          {actor} set a team that was deleted so that every staff member of the team can see this site.
+          {actor} set a team that was deleted so that every staff member of the team can see this
+          site.
         {:else if entry.team?.name}
           {actor} changed who approves the staff of the team {entry.team.name}. The detail is no
           longer stored.
         {:else}
-          {actor} changed who approves the staff of a team that was deleted. The detail is no longer stored.
+          {actor} changed who approves the staff of a team that was deleted. The detail is no longer
+          stored.
         {/if}
       {:else if entry.kind === MemberHistoryKind.TeamGroupPersonAdded}
         {#if entry.team?.name}
@@ -304,7 +308,8 @@
         {:else if entry.staffReach === REACH_EVERY_PERSON}
           A team that was deleted set its staff to see every person that the team follows.
         {:else if entry.team?.name}
-          The team {entry.team.name} changed which people its staff see. The detail is no longer stored.
+          The team {entry.team.name} changed which people its staff see. The detail is no longer
+          stored.
         {:else}
           A team that was deleted changed which people its staff see. The detail is no longer
           stored.

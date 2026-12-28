@@ -222,6 +222,7 @@ fn replayed(case: &Case) -> Vec<Event> {
     let options = ReplayOptions {
         include_ticks: false,
         until: Some(case.until),
+        ..ReplayOptions::default()
     };
     replay(&case.rules, ticks, options)
         .unwrap()
@@ -319,6 +320,8 @@ impl<'a> Live<'a> {
                         state: "firing".into(),
                         triggered_at: at,
                         acknowledged_at: None,
+                        unacknowledged_since: None,
+                        delivered_at: (!self.fact_at(at).1).then_some(at),
                     },
                 );
                 Some(if self.fact_at(at).1 {
@@ -622,6 +625,7 @@ fn rule_from(n: u128, node: &Value) -> Rule {
         glucose_freshness: TimeDelta::minutes(12),
         enabled_at: None,
         supersedes: Vec::new(),
+        severity: None,
         renotify: None,
     }
 }
@@ -662,24 +666,27 @@ fn iob_rule() -> impl Strategy<Value = Rule> {
 /// A rule over rule 1's open excursion, alone or with a reading.
 fn child_rule() -> impl Strategy<Value = Rule> {
     let parent = Uuid::from_u128(1).to_string();
-    let state = move |for_minutes: Option<i64>| {
-        let mut payload = json!({ "alert_id": parent, "state": "firing" });
+    let state = move |state: &str, for_minutes: Option<i64>| {
+        let mut payload = json!({ "alert_id": parent, "state": state });
         if let Some(m) = for_minutes {
             payload["for_minutes"] = json!(m);
         }
         json!({ "type": "alert_state", "alert_state": payload })
     };
-    (proptest::option::of(0i64..=15), proptest::bool::ANY).prop_map(
-        move |(for_minutes, with_low)| {
+    (
+        select(vec!["firing", "delivered"]),
+        proptest::option::of(0i64..=15),
+        proptest::bool::ANY,
+    )
+        .prop_map(move |(word, for_minutes, with_low)| {
             let node = if with_low {
                 json!({ "type": "composite", "composite": { "operator": "and",
-                "conditions": [state(for_minutes), threshold("<", 80)] } })
+                "conditions": [state(word, for_minutes), threshold("<", 80)] } })
             } else {
-                state(for_minutes)
+                state(word, for_minutes)
             };
             rule_from(5, &node)
-        },
-    )
+        })
 }
 
 fn rules() -> impl Strategy<Value = Vec<Rule>> {

@@ -54,7 +54,7 @@ describe("the flag rules page", () => {
   });
 
   it("lets the viewer add a rule of their own", async () => {
-    render(RulesPage);
+    await render(RulesPage);
 
     const own = page.getByTestId("flag-rules-own");
     await expect.element(own.getByRole("button", { name: "Add a rule" })).toBeEnabled();
@@ -63,14 +63,14 @@ describe("the flag rules page", () => {
 
   it("shows each team's rules first, with controls only for a team the viewer manages", async () => {
     state.teams = [ward, { ...clinic, name: "Ward 5" }];
-    render(RulesPage);
+    await render(RulesPage);
 
     const teams = page.getByTestId("flag-rules-team");
-    await expect.element(teams.first()).toHaveTextContent("Ward 4");
+    await expect.element(teams.first()).toMatchTextContent("Ward 4");
     await expect.element(teams.first().getByRole("button", { name: "Add a rule" })).toBeEnabled();
     await expect
       .element(teams.nth(1))
-      .toHaveTextContent("Only a manager of the team can change them.");
+      .toMatchTextContent("Only a manager of the team can change them.");
     expect(teams.nth(1).getByRole("button", { name: "Add a rule" }).elements()).toHaveLength(0);
   });
 
@@ -81,12 +81,12 @@ describe("the flag rules page", () => {
       refusedStaffWritesAsDemoSubject: false,
       demoPersona: "clinic",
     };
-    render(RulesPage);
+    await render(RulesPage);
 
     await expect
       .element(page.getByTestId("flag-rules-demo"))
-      .toHaveTextContent("You cannot change flag rules in the demo.");
-    await expect.element(page.getByTestId("flag-rules-team")).toHaveTextContent("Demo clinic");
+      .toMatchTextContent("You cannot change flag rules in the demo.");
+    await expect.element(page.getByTestId("flag-rules-team")).toMatchTextContent("Demo clinic");
     expect(page.getByRole("button", { name: "Add a rule" }).elements()).toHaveLength(0);
   });
 
@@ -96,7 +96,7 @@ describe("the flag rules page", () => {
       refusedStaffWritesAsDemoSubject: true,
       demoPersona: null,
     };
-    render(RulesPage);
+    await render(RulesPage);
 
     await expect.element(page.getByTestId("flag-rules-demo")).toBeVisible();
     expect(state.teamReads).toBe(0);

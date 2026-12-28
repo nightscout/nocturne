@@ -1,4 +1,7 @@
+using System.ComponentModel.DataAnnotations;
 using System.Linq.Expressions;
+using System.Reflection;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.Connectors;
 using Nocturne.Infrastructure.Data.Entities;
 
@@ -18,10 +21,30 @@ namespace Nocturne.Infrastructure.Data.Extensions;
 /// </remarks>
 public static class SourceFilter
 {
-    /// <summary>Rows whose <c>DataSource</c> or <c>Device</c> is <paramref name="source"/>.</summary>
+    /// <summary>
+    /// <paramref name="source"/> as the <c>Device</c> column of <typeparamref name="TEntity"/> holds it. The
+    /// column is cut on save and its length differs per table. <c>DataSource</c> is an identity and is never cut.
+    /// </summary>
+    internal static string StoredDevice<TEntity>(string source) =>
+        ColumnText.Fit(source, DeviceColumn<TEntity>.Length);
+
+    private static class DeviceColumn<TEntity>
+    {
+        public static readonly int Length =
+            typeof(TEntity).GetProperty(nameof(ISourcedEntity.Device))?.GetCustomAttribute<MaxLengthAttribute>()?.Length
+            ?? int.MaxValue;
+    }
+
+    /// <summary>
+    /// Rows whose <c>DataSource</c> is <paramref name="source"/>, or whose <c>Device</c> is as
+    /// <see cref="StoredDevice{TEntity}"/> cuts it.
+    /// </summary>
     public static Expression<Func<TEntity, bool>> For<TEntity>(string source)
         where TEntity : ISourcedEntity
-        => e => e.DataSource == source || e.Device == source;
+    {
+        var device = StoredDevice<TEntity>(source);
+        return e => e.DataSource == source || e.Device == device;
+    }
 
     /// <summary>
     /// The rows of <see cref="For{TEntity}(string)"/> as disjoint parts, each one range of an index: the rows
@@ -39,13 +62,17 @@ public static class SourceFilter
     /// compares it as unknown.
     /// </remarks>
     public static IReadOnlyList<Expression<Func<TEntity, bool>>> Parts<TEntity>(string source)
-        where TEntity : ISourcedEntity =>
-    [
-        e => e.DataSource == source,
-        e => e.Device == source && e.DataSource == null,
-        e => e.Device == source && e.DataSource != null && string.Compare(e.DataSource, source) < 0,
-        e => e.Device == source && e.DataSource != null && string.Compare(e.DataSource, source) > 0,
-    ];
+        where TEntity : ISourcedEntity
+    {
+        var device = StoredDevice<TEntity>(source);
+        return
+        [
+            e => e.DataSource == source,
+            e => e.Device == device && e.DataSource == null,
+            e => e.Device == device && e.DataSource != null && string.Compare(e.DataSource, source) < 0,
+            e => e.Device == device && e.DataSource != null && string.Compare(e.DataSource, source) > 0,
+        ];
+    }
 
     /// <summary>
     /// Rows one of <paramref name="grantIds"/> inserted.

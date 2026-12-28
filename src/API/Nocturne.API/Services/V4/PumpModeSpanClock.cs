@@ -32,6 +32,13 @@ namespace Nocturne.API.Services.V4;
 /// span the transition opens starts at its own time. A fold reads, of every state, the first
 /// <see cref="FollowingRead"/> spans that start after its transitions from each source its statuses name,
 /// so after a pump clock set back past more of them, a span opens at the end of the latest one read.
+/// <para>A suspension that expired (<see cref="ReportedSuspensions"/>) ends at the first status after the last one that
+/// said suspended, whatever it says, and no later than <see cref="PumpSuspensionFold.Expiry"/> after the span's start
+/// or, when that is later, than that last status (<see cref="Transition.SuspendedAt"/>). Readers withhold basal over an open suspension
+/// for that long after its start (<see cref="PumpSuspensions.Until"/>), so an expiry withholds more only over time the
+/// pump did say it was suspended, all of it older than <see cref="PumpSuspensionFold.Expiry"/>. Insulin on board then
+/// does not go down when a suspension expires. Where a delivery was recorded after its start, readers end it at that
+/// delivery, open or expired (<see cref="PumpSuspensions.ResumedBy"/>).</para>
 /// </remarks>
 internal static class PumpModeSpanClock
 {
@@ -57,12 +64,40 @@ internal static class PumpModeSpanClock
         public DateTime? SentAt { get; } = SentAt is { } sent ? RecordTime.AtMillisecond(sent) : null;
 
         /// <summary>
+        /// For the end of a suspension that expired, or a resume that does not say when the pump resumed
+        /// (<see cref="PumpSuspensions.Confirmed"/>), the time of the last status that said suspended, which limits that
+        /// end (<see cref="PumpModeSpanClock"/>). Null for any other transition.
+        /// </summary>
+        public DateTime? SuspendedAt { get; init; }
+
+        /// <summary>
+        /// With <see cref="SuspendedAt"/>, when the first of the statuses in a row up to that last one, none more than
+        /// <see cref="PumpSuspensionFold.Expiry"/> after the one before it, said suspended. A span one of the later ones
+        /// opened, as a late one does past the end of a suspension that expired, runs no longer than the first one's would, or
+        /// for <see cref="PumpSuspensions.Confirmed"/> when that has passed: ended at its own start it would end nothing, and
+        /// a status that arrives later still would open a suspension with no end. A suspend of another kind of record is a
+        /// suspension of its own.
+        /// </summary>
+        public DateTime? SuspendedSince { get; init; }
+
+        /// <summary><paramref name="end"/>, no later than an expiry lets <paramref name="span"/> run.</summary>
+        public DateTime Limit(StateSpan span, DateTime end)
+        {
+            if (SuspendedAt is not { } suspended)
+                return end;
+            var limit = SuspendedSince < span.StartTimestamp && PumpSuspensionSpanKeys.IsOfStatus(span)
+                ? TimeBounds.Later(SuspendedSince.Value + PumpSuspensionFold.Expiry, span.StartTimestamp + PumpSuspensions.Confirmed)
+                : span.StartTimestamp + PumpSuspensionFold.Expiry;
+            return TimeBounds.Earlier(end, TimeBounds.Later(limit, suspended));
+        }
+
+        /// <summary>
         /// Whether <paramref name="span"/>, opened by <paramref name="opener"/> when the fold knows it, ends where
         /// this transition ends it: at its own time or arrival, or when it took effect when the span starts after
         /// it (<see cref="OvertakenEnd"/>).
         /// </summary>
         public bool Ended(StateSpan span, Transition? opener = null) =>
-            span.EndTimestamp == At || (IsAhead(At, ArrivedAt) && span.EndTimestamp == ArrivedAt)
+            span.EndTimestamp == Limit(span, At) || (IsAhead(At, ArrivedAt) && span.EndTimestamp == ArrivedAt)
             || (span.EndTimestamp > span.StartTimestamp && span.EndTimestamp == OvertakenEnd(span, this, opener));
 
         /// <summary>
@@ -73,10 +108,16 @@ internal static class PumpModeSpanClock
 
         /// <summary>
         /// The ends this transition can give a span (<see cref="EndAt"/>), which <see cref="Ended"/> looks for when
-        /// the fold runs again: its time, its arrival, and when it took effect.
+        /// the fold runs again: its time, its arrival, when it took effect, and the limits of an expiry, the one after the
+        /// span's start only for a span that starts at <see cref="SuspendedAt"/>.
         /// </summary>
         public IEnumerable<DateTime> Ends =>
-            new[] { At, Stamped(ArrivedAt), TookEffect(this) }.OfType<DateTime>().Distinct();
+            new[]
+                {
+                    At, Stamped(ArrivedAt), TookEffect(this), SuspendedAt, SuspendedAt + PumpSuspensionFold.Expiry,
+                    SuspendedSince + PumpSuspensionFold.Expiry, SuspendedAt + PumpSuspensions.Confirmed,
+                }
+                .OfType<DateTime>().Distinct();
     }
 
     /// <summary>
@@ -90,14 +131,15 @@ internal static class PumpModeSpanClock
     public static DateTime? OvertakenEnd(StateSpan open, Transition transition, Transition? opener = null)
     {
         var order = SentOrder(transition, opener);
-        if (open.StartTimestamp <= transition.At || order < 0)
+        if (open.StartTimestamp <= transition.At || ComesBefore(transition, opener))
             return null;
         if (Judge(open, transition).SpanAhead)
             return open.StartTimestamp;
         if (order is not > 0)
             return null;
         var tookEffect = TookEffect(transition)!.Value;
-        return NoEarlierThanStart(open, tookEffect > open.StartTimestamp ? tookEffect : transition.ArrivedAt!.Value);
+        return transition.Limit(
+            open, NoEarlierThanStart(open, tookEffect > open.StartTimestamp ? tookEffect : transition.ArrivedAt!.Value));
     }
 
     /// <summary>
@@ -137,22 +179,25 @@ internal static class PumpModeSpanClock
     /// <item><description>
     /// The transition ahead of the span: when the transition arrived, and no earlier than the span's start.
     /// The transition's own time is not when the span ended, and ending there would carry the span past the
-    /// present. A transition that arrived before the span did came before it, so it ends nothing.
+    /// present. A transition that arrived before the span did came before it, so it ends nothing, unless its source
+    /// dated it after the one that opened the span, which then arrived late.
     /// </description></item>
     /// </list>
+    /// An expiry's end is limited (<see cref="Transition.Limit"/>).
     /// </summary>
     public static DateTime? EndAt(StateSpan open, Transition transition, Transition? opener = null)
     {
         if (open.StartTimestamp > transition.At)
             return OvertakenEnd(open, transition, opener);
-        if (SentOrder(transition, opener) < 0)
+        if (ComesBefore(transition, opener))
             return null;
         if (!Judge(open, transition).TransitionAhead)
-            return transition.At;
+            return transition.Limit(open, transition.At);
 
-        if (Stamped(open.CreatedAt) is { } spanArrived && transition.ArrivedAt < RecordTime.AtMillisecond(spanArrived))
+        if (!(SentOrder(transition, opener) > 0)
+            && Stamped(open.CreatedAt) is { } spanArrived && transition.ArrivedAt < RecordTime.AtMillisecond(spanArrived))
             return null;
-        return NoEarlierThanStart(open, transition.ArrivedAt!.Value);
+        return transition.Limit(open, NoEarlierThanStart(open, transition.ArrivedAt!.Value));
     }
 
     /// <summary>
@@ -208,17 +253,20 @@ internal static class PumpModeSpanClock
     }
 
     /// <summary>
-    /// Whether the resume at <paramref name="at"/> ends <paramref name="open"/> when it was folded before and
+    /// Whether <paramref name="resume"/> ends <paramref name="open"/> when it was folded before and
     /// ended <paramref name="endedHere"/>; every open span when it ended none.
     /// </summary>
     /// <remarks>
     /// A resume folded before does not end the open suspensions that start after the end it gave: it ends those that
     /// start before the earlier of its own time and the latest end it gave, and those that start no later than the
     /// latest suspension it ended, so a suspension stored since at the resume's instant is not ended at its own start.
+    /// One that <paramref name="opener"/> opened, which the source dated before the resume, is ended all the same: the end
+    /// it gave can be that of a pump clock that is behind, or the limit of an older suspension.
     /// </remarks>
-    public static bool ReachedAgain(StateSpan open, DateTime at, AlreadyEnded? endedHere) =>
+    public static bool ReachedAgain(StateSpan open, Transition resume, Transition? opener, AlreadyEnded? endedHere) =>
         endedHere is not { } ended
-        || open.StartTimestamp < TimeBounds.Earlier(at, ended.End)
+        || SentOrder(resume, opener) > 0
+        || open.StartTimestamp < TimeBounds.Earlier(resume.At, ended.End)
         || open.StartTimestamp <= ended.Start;
 
     private static DateTime NoEarlierThanStart(StateSpan open, DateTime end) =>
@@ -247,6 +295,13 @@ internal static class PumpModeSpanClock
         Sent(transition) is { } sent && opener is { } other && Sent(other) is { } otherSent && sent != otherSent
             ? sent.CompareTo(otherSent)
             : null;
+
+    /// <summary>
+    /// Whether <paramref name="transition"/> ends nothing <paramref name="opener"/> opened: its source dated it before,
+    /// or it is the expiry of an earlier suspension at the status that opened this one.
+    /// </summary>
+    private static bool ComesBefore(Transition transition, Transition? opener) =>
+        SentOrder(transition, opener) < 0 || (transition.SuspendedAt is not null && SentTogether(transition, opener));
 
     private static DateTime? Sent(Transition transition) =>
         transition.SentAt is { } sent && Stamped(transition.ArrivedAt) is { } arrived

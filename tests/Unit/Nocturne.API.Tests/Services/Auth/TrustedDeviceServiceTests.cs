@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using Nocturne.API.Services.Auth;
+using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Models.Configuration;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
@@ -36,7 +37,35 @@ public class TrustedDeviceServiceTests : IDisposable
         _dbContext.Subjects.AddRange(
             new SubjectEntity { Id = _subjectId, Name = "Rhys" },
             new SubjectEntity { Id = _otherSubjectId, Name = "Erik" });
+        foreach (var subject in new[] { _subjectId, _otherSubjectId })
+        {
+            _dbContext.TotpCredentials.Add(new TotpCredentialEntity
+            {
+                Id = AuthenticatorOf(subject), SubjectId = subject, SecretKey = [1], CreatedAt = DateTime.UtcNow,
+            });
+            _dbContext.RefreshTokens.Add(new RefreshTokenEntity
+            {
+                Id = Guid.CreateVersion7(), SubjectId = subject, TokenHash = $"hash:session-of-{subject:N}",
+                IssuedAt = DateTime.UtcNow, ExpiresAt = DateTime.UtcNow.AddDays(7),
+            });
+        }
+
         _dbContext.SaveChanges();
+    }
+
+    private readonly Dictionary<Guid, Guid> _authenticators = [];
+
+    private Guid AuthenticatorOf(Guid subject) =>
+        _authenticators.TryGetValue(subject, out var id) ? id : _authenticators[subject] = Guid.CreateVersion7();
+
+    private Task<TrustedDeviceGrant?> TrustAsync(TrustedDeviceService service, Guid subject, string? replacedToken) =>
+        service.TrustAsync(subject, AuthenticatorOf(subject), $"session-of-{subject:N}", replacedToken, Chrome);
+
+    private static IJwtService Hashes()
+    {
+        var jwt = new Mock<IJwtService>();
+        jwt.Setup(j => j.HashRefreshToken(It.IsAny<string>())).Returns((string token) => $"hash:{token}");
+        return jwt.Object;
     }
 
     public void Dispose()
@@ -45,8 +74,9 @@ public class TrustedDeviceServiceTests : IDisposable
         _db.Dispose();
     }
 
-    private TrustedDeviceService CreateService(TimeSpan? lifetime = null) => new(
-        new TrustedDeviceRepository(_dbContext.AsFactory()),
+    private TrustedDeviceService CreateService(TimeSpan? lifetime = null, ITrustedDeviceRepository? devices = null) => new(
+        devices ?? new TrustedDeviceRepository(_dbContext.AsFactory()),
+        Hashes(),
         Options.Create(new OidcOptions
         {
             Session = new SessionOptions { TrustedDeviceLifetime = lifetime ?? TimeSpan.FromDays(30) },
@@ -59,7 +89,7 @@ public class TrustedDeviceServiceTests : IDisposable
     {
         var service = CreateService();
 
-        var grant = await service.TrustAsync(_subjectId, replacedToken: null, Chrome);
+        var grant = await TrustAsync(service, _subjectId, null);
 
         grant.Should().NotBeNull();
         (await service.IsTrustedAsync(_subjectId, grant!.Token)).Should().BeTrue();
@@ -69,7 +99,7 @@ public class TrustedDeviceServiceTests : IDisposable
     public async Task ATrustedDevice_IsNotTrustedForAnotherSubject()
     {
         var service = CreateService();
-        var grant = await service.TrustAsync(_subjectId, null, Chrome);
+        var grant = await TrustAsync(service, _subjectId, null);
 
         (await service.IsTrustedAsync(_otherSubjectId, grant!.Token))
             .Should().BeFalse("the token replaces the code only for the account that presented the code");
@@ -82,9 +112,30 @@ public class TrustedDeviceServiceTests : IDisposable
     public async Task AMissingOrUnknownToken_IsNotTrusted(string? token)
     {
         var service = CreateService();
-        await service.TrustAsync(_subjectId, null, Chrome);
+        await TrustAsync(service, _subjectId, null);
 
         (await service.IsTrustedAsync(_subjectId, token)).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task ADeviceRemovedBetweenItsReadAndItsUse_IsNotTrusted()
+    {
+        var devices = new Mock<ITrustedDeviceRepository>();
+        var stored = new TrustedDeviceRepository(_dbContext.AsFactory());
+        devices
+            .Setup(d => d.FindByTokenHashAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .Returns<string, CancellationToken>(async (hash, ct) =>
+            {
+                var found = await stored.FindByTokenHashAsync(hash, ct);
+                (await stored.RemoveAsync(found!.Id, _subjectId, ct)).Should().BeTrue();
+                return found;
+            });
+        devices
+            .Setup(d => d.MarkUsedAsync(It.IsAny<Guid>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .Returns<Guid, DateTime, CancellationToken>(stored.MarkUsedAsync);
+        var grant = await TrustAsync(CreateService(), _subjectId, null);
+
+        (await CreateService(devices: devices.Object).IsTrustedAsync(_subjectId, grant!.Token)).Should().BeFalse();
     }
 
     [Fact]
@@ -92,7 +143,7 @@ public class TrustedDeviceServiceTests : IDisposable
     {
         var service = CreateService();
 
-        var grant = await service.TrustAsync(_subjectId, null, Chrome);
+        var grant = await TrustAsync(service, _subjectId, null);
 
         var row = await _dbContext.TrustedDevices.AsNoTracking().SingleAsync();
         row.TokenHash.Should().NotBe(grant!.Token).And.HaveLength(64);
@@ -103,7 +154,7 @@ public class TrustedDeviceServiceTests : IDisposable
     public async Task TheTrustEndsAfterItsLifetime_HoweverOftenItWasUsed()
     {
         var service = CreateService(TimeSpan.FromDays(30));
-        var grant = await service.TrustAsync(_subjectId, null, Chrome);
+        var grant = await TrustAsync(service, _subjectId, null);
 
         _clock.Advance(TimeSpan.FromDays(29));
         (await service.IsTrustedAsync(_subjectId, grant!.Token)).Should().BeTrue();
@@ -118,7 +169,7 @@ public class TrustedDeviceServiceTests : IDisposable
     public async Task UsingTheTrust_RecordsWhen()
     {
         var service = CreateService();
-        var grant = await service.TrustAsync(_subjectId, null, Chrome);
+        var grant = await TrustAsync(service, _subjectId, null);
 
         _clock.Advance(TimeSpan.FromDays(3));
         await service.IsTrustedAsync(_subjectId, grant!.Token);
@@ -132,9 +183,9 @@ public class TrustedDeviceServiceTests : IDisposable
     public async Task TrustingADeviceAgain_ReplacesItsRow()
     {
         var service = CreateService();
-        var first = await service.TrustAsync(_subjectId, null, Chrome);
+        var first = await TrustAsync(service, _subjectId, null);
 
-        var second = await service.TrustAsync(_subjectId, first!.Token, Chrome);
+        var second = await TrustAsync(service, _subjectId, first!.Token);
 
         (await service.ListAsync(_subjectId, second!.Token)).Should().ContainSingle()
             .Which.Id.Should().Be(second.DeviceId);
@@ -145,9 +196,9 @@ public class TrustedDeviceServiceTests : IDisposable
     public async Task TrustingADevice_DoesNotRemoveAnotherSubjectsRowForTheSameCookie()
     {
         var service = CreateService();
-        var others = await service.TrustAsync(_otherSubjectId, null, Chrome);
+        var others = await TrustAsync(service, _otherSubjectId, null);
 
-        await service.TrustAsync(_subjectId, others!.Token, Chrome);
+        await TrustAsync(service, _subjectId, others!.Token);
 
         (await service.IsTrustedAsync(_otherSubjectId, others.Token)).Should().BeTrue();
     }
@@ -156,8 +207,8 @@ public class TrustedDeviceServiceTests : IDisposable
     public async Task ARevokedDevice_IsNotTrusted()
     {
         var service = CreateService();
-        var kept = await service.TrustAsync(_subjectId, null, Chrome);
-        var revoked = await service.TrustAsync(_subjectId, null, Chrome);
+        var kept = await TrustAsync(service, _subjectId, null);
+        var revoked = await TrustAsync(service, _subjectId, null);
 
         (await service.RevokeAsync(revoked!.DeviceId, _subjectId)).Should().BeTrue();
 
@@ -169,7 +220,7 @@ public class TrustedDeviceServiceTests : IDisposable
     public async Task ASubjectCannotRevokeAnotherSubjectsDevice()
     {
         var service = CreateService();
-        var grant = await service.TrustAsync(_subjectId, null, Chrome);
+        var grant = await TrustAsync(service, _subjectId, null);
 
         (await service.RevokeAsync(grant!.DeviceId, _otherSubjectId)).Should().BeFalse();
 
@@ -180,9 +231,9 @@ public class TrustedDeviceServiceTests : IDisposable
     public async Task RevokingAll_EndsEveryDeviceOfThatSubjectOnly()
     {
         var service = CreateService();
-        var mine = await service.TrustAsync(_subjectId, null, Chrome);
-        await service.TrustAsync(_subjectId, null, Chrome);
-        var others = await service.TrustAsync(_otherSubjectId, null, Chrome);
+        var mine = await TrustAsync(service, _subjectId, null);
+        await TrustAsync(service, _subjectId, null);
+        var others = await TrustAsync(service, _otherSubjectId, null);
 
         (await service.RevokeAllAsync(_subjectId)).Should().Be(2);
 
@@ -190,41 +241,29 @@ public class TrustedDeviceServiceTests : IDisposable
         (await service.IsTrustedAsync(_otherSubjectId, others!.Token)).Should().BeTrue();
     }
 
-    [Fact]
-    public async Task RevokingOthers_KeepsOnlyTheDeviceThatAsked()
-    {
-        var service = CreateService();
-        var mine = await service.TrustAsync(_subjectId, null, Chrome);
-        var lost = await service.TrustAsync(_subjectId, null, Chrome);
-        var others = await service.TrustAsync(_otherSubjectId, null, Chrome);
-
-        (await service.RevokeOthersAsync(_subjectId, mine!.Token)).Should().Be(1);
-
-        (await service.IsTrustedAsync(_subjectId, mine.Token)).Should().BeTrue();
-        (await service.IsTrustedAsync(_subjectId, lost!.Token)).Should().BeFalse();
-        (await service.IsTrustedAsync(_otherSubjectId, others!.Token)).Should().BeTrue();
-    }
-
     [Theory]
-    [InlineData(null)]
-    [InlineData("a-token-that-names-no-device")]
-    public async Task RevokingOthers_FromADeviceThatIsNotTrusted_RemovesEveryDevice(string? token)
+    [InlineData("authenticator")]
+    [InlineData("session")]
+    public async Task ADeviceWhoseAuthenticatorOrSessionIsNotTheSubjects_IsNotTrusted(string others)
     {
-        var service = CreateService();
-        var lost = await service.TrustAsync(_subjectId, null, Chrome);
+        var grant = await CreateService().TrustAsync(
+            _subjectId,
+            AuthenticatorOf(others == "authenticator" ? _otherSubjectId : _subjectId),
+            $"session-of-{(others == "session" ? _otherSubjectId : _subjectId):N}",
+            replacedToken: null,
+            Chrome);
 
-        (await service.RevokeOthersAsync(_subjectId, token)).Should().Be(1);
-
-        (await service.IsTrustedAsync(_subjectId, lost!.Token)).Should().BeFalse();
+        grant.Should().BeNull();
+        (await _dbContext.TrustedDevices.AnyAsync()).Should().BeFalse();
     }
 
     [Fact]
     public async Task WhenTurnedOff_NothingIsTrustedAndNothingAlreadyTrustedIsHonoured()
     {
-        var grant = await CreateService().TrustAsync(_subjectId, null, Chrome);
+        var grant = await TrustAsync(CreateService(), _subjectId, null);
         var off = CreateService(TimeSpan.Zero);
 
-        (await off.TrustAsync(_subjectId, null, Chrome)).Should().BeNull();
+        (await TrustAsync(off, _subjectId, null)).Should().BeNull();
         (await off.IsTrustedAsync(_subjectId, grant!.Token)).Should().BeFalse();
         (await off.ListAsync(_subjectId, grant.Token)).Should().BeEmpty();
     }

@@ -10,6 +10,7 @@
   import {
     reportCategories,
     reportPagePath,
+    reportViewer,
     visibleReportCategories,
   } from "#lib/navigation/report-navigation.svelte.js";
   import { cn } from "#lib/utils/index.js";
@@ -26,10 +27,7 @@
   );
   const reachable = $derived(
     family
-      ? (visibleReportCategories({
-          grantedScopes: page.data.effectivePermissions ?? [],
-          anonymous: !page.data.user,
-        })
+      ? (visibleReportCategories(reportViewer(page.data))
           .find((c) => c.id === family.id)
           ?.reports.filter((r) => r.status === "available") ?? [])
       : []
@@ -39,7 +37,7 @@
   );
   const saved = $derived(customPages ? getCustomReports() : null);
   const linkClass =
-    "rounded-md px-2.5 py-1 text-sm pointer-coarse:py-2 font-medium whitespace-nowrap text-muted-foreground transition-colors hover:bg-muted hover:text-foreground max-sm:inline-flex max-sm:min-h-11 max-sm:items-center";
+    "rounded-md px-2.5 py-1 text-sm pointer-coarse:py-3 font-medium whitespace-nowrap text-muted-foreground transition-colors hover:bg-muted hover:text-foreground";
 </script>
 
 {#if customPages}
@@ -54,30 +52,32 @@
       data-testid="report-pages"
     >
       {#if page.url.pathname === "/reports/custom"}
-        <span class="px-2.5 font-medium text-foreground" aria-current="page"
-          >All custom reports</span
-        >
+        <span class="px-2.5 font-medium text-foreground" aria-current="page">
+          All custom reports
+        </span>
       {:else}
         <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- reportPagePath puts the app base before the path -->
         <a href={reportPagePath("/reports/custom")} class={linkClass}>All custom reports</a>
         <ChevronRight class="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
         {#if currentId === "new"}
-          <span class="truncate px-1 font-medium text-foreground" aria-current="page"
-            >New report</span
-          >
+          <span class="truncate px-1 font-medium text-foreground" aria-current="page">
+            New report
+          </span>
         {:else if current && editing}
           <!-- eslint-disable svelte/no-navigation-without-resolve -- reportPagePath puts the app base before the path -->
           <a
             href={reportPagePath(`/reports/custom/${current.id}`)}
-            class={cn(linkClass, "min-w-0 truncate")}>{current.name}</a
+            class={cn(linkClass, "min-w-0 truncate")}
           >
+            {current.name}
+          </a>
           <!-- eslint-enable svelte/no-navigation-without-resolve -->
           <ChevronRight class="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
           <span class="px-1 font-medium text-foreground" aria-current="page">Edit</span>
         {:else if current}
-          <span class="min-w-0 truncate px-1 font-medium text-foreground" aria-current="page"
-            >{current.name}</span
-          >
+          <span class="min-w-0 truncate px-1 font-medium text-foreground" aria-current="page">
+            {current.name}
+          </span>
         {/if}
       {/if}
       <DropdownMenu.Root>
@@ -86,7 +86,7 @@
             <Button
               {...props}
               variant="ghost-muted"
-              size="touch-sm"
+              size="sm"
               class="ml-auto shrink-0"
               data-testid="report-switcher"
             >
@@ -95,19 +95,23 @@
             </Button>
           {/snippet}
         </DropdownMenu.Trigger>
-        <DropdownMenu.Content align="end" class="max-h-80 overflow-y-auto">
+        <DropdownMenu.Content
+          align="end"
+          class="max-h-[min(20rem,var(--bits-dropdown-menu-content-available-height))]"
+        >
           {#each saved?.current ?? [] as report (report.id)}
             <DropdownMenu.Item
-              class="max-sm:min-h-11"
+              class="pointer-coarse:min-h-11"
               onSelect={() =>
-                goto(resolve("/(authenticated)/reports/custom/[id]", { id: report.id ?? "" }))}
+                goto(resolve("/(authenticated)/reports/custom/[id]", { id: report.id ?? "" }))
+              }
             >
               {report.name}
             </DropdownMenu.Item>
           {/each}
           <DropdownMenu.Separator />
           <DropdownMenu.Item
-            class="max-sm:min-h-11"
+            class="pointer-coarse:min-h-11"
             onSelect={() => goto(resolve("/(authenticated)/reports/custom/new"))}
           >
             <Plus aria-hidden="true" />
@@ -133,7 +137,7 @@
           href={reportPagePath(report.href, page.url.search)}
           aria-current={current ? "page" : undefined}
           class={cn(
-            "rounded-md px-2.5 py-1 text-sm pointer-coarse:py-2 font-medium whitespace-nowrap text-muted-foreground transition-colors hover:bg-muted hover:text-foreground",
+            "rounded-md px-2.5 py-1 text-sm pointer-coarse:py-3 font-medium whitespace-nowrap text-muted-foreground transition-colors hover:bg-muted hover:text-foreground",
             current && "bg-muted text-foreground"
           )}
         >

@@ -96,7 +96,6 @@ public class AlertInvitesController : ControllerBase
     [HttpGet("{token}")]
     [AllowAnonymous]
     [EnableRateLimiting("invite-lookup")]
-    [RemoteQuery]
     [ProducesResponseType(typeof(AlertInviteResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(StatusCodes.Status410Gone)]

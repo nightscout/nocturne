@@ -175,14 +175,18 @@
             variant={region === CareLinkRegion.Eu ? "default" : "outline"}
             size="sm"
             onclick={() => (region = CareLinkRegion.Eu)}
-            disabled={busy}>EU / outside-US</Button
+            disabled={busy}
           >
+            EU / outside-US
+          </Button>
           <Button
             variant={region === CareLinkRegion.Us ? "default" : "outline"}
             size="sm"
             onclick={() => (region = CareLinkRegion.Us)}
-            disabled={busy}>US</Button
+            disabled={busy}
           >
+            US
+          </Button>
         </div>
         <p class="text-xs text-muted-foreground">
           Australia, NZ, Europe and most of the world use EU. Choose US only for a US CareLink
@@ -248,10 +252,10 @@
         <li>
           When you finish, the page does not visibly move. It redirects to a link that your browser
           cannot open. You need to copy that link. Open developer tools first:
-          <span class="font-medium text-foreground"
-            >press <kbd class="px-1 rounded border bg-muted">F12</kbd></span
-          >, go to the <span class="font-medium text-foreground">Network</span> tab, and select
-          <span class="font-medium text-foreground">Preserve log</span> before signing in.
+          <span class="font-medium text-foreground">
+            press <kbd class="px-1 rounded border bg-muted">F12</kbd>
+          </span>, go to the <span class="font-medium text-foreground">Network</span> tab, and
+          select <span class="font-medium text-foreground">Preserve log</span> before signing in.
         </li>
         <li>
           After signing in, find the request whose URL starts with:

@@ -19,7 +19,8 @@ namespace Nocturne.Core.Contracts.V4.Repositories;
 /// <seealso cref="Treatments.IIobCalculator"/>
 /// <seealso cref="IStateSpanService"/>
 public interface ITempBasalRepository
-    : ILegacyKeyedRepository<TempBasal>, IDeviceAttributedRepository<TempBasal>, ISyncKeyedRepository<TempBasal>
+    : ILegacyKeyedRepository<TempBasal>, IDeviceAttributedRepository<TempBasal>, ISyncKeyedRepository<TempBasal>,
+      IPersonEditedRepository
 {
     /// <inheritdoc cref="IV4Repository{T}.GetAsync"/>
     /// <remarks>Filters and orders on the span start.</remarks>
@@ -36,8 +37,8 @@ public interface ITempBasalRepository
 
     /// <summary>
     /// The temp basals starting in [<paramref name="from"/>, <paramref name="to"/>], oldest first, with only what a
-    /// total of basal delivery reads: the span, the rates, the origin and its evidence, and what tells one stream from
-    /// another. Every other property is unset. For windows of a year, where whole records are too wide.
+    /// total of basal delivery reads: the span, the rates, the origin and its evidence, the data source, and what tells
+    /// one stream from another. Every other property is unset. For windows of a year, where whole records are too wide.
     /// </summary>
     /// <param name="from">Inclusive start of the window.</param>
     /// <param name="to">Inclusive end of the window.</param>
@@ -63,7 +64,19 @@ public interface ITempBasalRepository
     Task<DateTime?> GetLatestTimestampAsync(string? source, DateTime notAfter, CancellationToken ct = default);
 
     /// <summary>
-    /// Temp basals set by <see cref="TempBasal.Percent"/> whose rate follows the schedule (resolved
+    /// The extended boluses given beside the basal (<see cref="TempBasal.ExtendedBolusRate"/>) that carry one of
+    /// <paramref name="correlationIds"/>. Any other temp basal is no part of a dose and is not read.
+    /// </summary>
+    Task<IEnumerable<TempBasal>> GetExtendedBolusesByCorrelationIdsAsync(
+        IReadOnlyCollection<Guid> correlationIds, CancellationToken ct = default);
+
+    /// <summary><see cref="GetExtendedBolusesByCorrelationIdsAsync"/> with the hidden copies, and which of them are.</summary>
+    Task<IEnumerable<CorrelatedRecord<TempBasal>>> GetCorrelatedExtendedBolusesAsync(
+        IReadOnlyCollection<Guid> correlationIds, CancellationToken ct = default);
+
+    /// <summary>
+    /// Temp basals set by <see cref="TempBasal.Percent"/>, and extended boluses given beside the basal
+    /// (<see cref="TempBasal.ExtendedBolusRate"/>), whose rate follows the schedule (resolved
     /// from it, or still unknown), starting in [<paramref name="from"/>, <paramref name="to"/>) with a
     /// null bound open, oldest
     /// first and after <paramref name="after"/> (start, id) when given. Uploaded rates are not read.
@@ -82,7 +95,26 @@ public interface ITempBasalRepository
     /// </summary>
     /// <returns>Whether the row was updated.</returns>
     Task<bool> SetScheduleDerivedRateAsync(
-        Guid id, double percent, double? readRate, double? rate, double? scheduledRate, CancellationToken ct = default);
+        Guid id, double? percent, double? readRate, double? rate, double? scheduledRate, CancellationToken ct = default);
+
+    /// <summary>
+    /// Writes what each of <paramref name="completed"/> was stored without onto its live row, by id, and announces
+    /// the rows written as updates. A <see cref="TempBasalOrigin.Suspended"/> one gives its
+    /// <see cref="TempBasal.EndTimestamp"/>, to a suspended row that has no end and does not start after it. Any
+    /// other gives its <see cref="TempBasal.Rate"/> and <see cref="TempBasal.ScheduledRate"/>, to a row that is not
+    /// suspended and has no rate, scheduled rate or percent. The conditions are part of the write, so an end, a rate
+    /// or a delete that landed since the row was read stands.
+    /// </summary>
+    /// <returns>The rows written.</returns>
+    Task<int> CompleteAsync(
+        IReadOnlyCollection<TempBasal> completed, WriteOrigin origin, CancellationToken ct = default);
+
+    /// <summary>
+    /// The live temp basal of <paramref name="source"/> that starts last, or null when none starts at
+    /// <paramref name="from"/> or later. A copy that reads hide counts: the question is what the source reported, not
+    /// what is served.
+    /// </summary>
+    Task<TempBasal?> GetNewestFromSourceAsync(string source, DateTime from, CancellationToken ct = default);
 
     /// <summary>
     /// Sets <see cref="TempBasal.ScheduledRate"/>, from <paramref name="scheduledRateAt"/> at the span
@@ -110,12 +142,17 @@ public interface ITempBasalRepository
     /// <param name="to">Inclusive end of the reconcile range.</param>
     /// <param name="keepLegacyIds">Legacy ids still reported by the source in this window; rows with
     /// these ids are kept, all other active rows of this source in range are soft-deleted.</param>
+    /// <param name="nameFrom">The start of the time clients are told of: each row that starts or ends in it is named, however many are deleted.</param>
+    /// <param name="origin">Whether the reconcile is of a live sync.</param>
+    /// <param name="ct">Stops the write.</param>
     /// <returns>Number of records soft-deleted.</returns>
     Task<int> SoftDeleteAbsentBySourceAndDateRangeAsync(
         string source,
         DateTime from,
         DateTime to,
         IReadOnlySet<string> keepLegacyIds,
+        DateTime nameFrom,
+        WriteOrigin origin,
         CancellationToken ct = default
     );
 
@@ -130,18 +167,4 @@ public interface ITempBasalRepository
         IReadOnlySet<string> keepLegacyIds,
         CancellationToken ct = default
     );
-
-    /// <summary>
-    /// Returns the <see cref="TempBasal"/> active at <paramref name="at"/>
-    /// (<c>StartTimestamp &lt;= at &lt; EndTimestamp</c>), or <c>null</c> if no
-    /// temp is active. When multiple records overlap the instant, the one with
-    /// the most recent <c>StartTimestamp</c> wins.
-    /// </summary>
-    /// <remarks>
-    /// A <c>null</c> <see cref="TempBasal.EndTimestamp"/> represents an open-ended
-    /// temp basal (still running) and is treated as active for any <paramref name="at"/>
-    /// at or after its start.
-    /// </remarks>
-    /// <param name="at">The instant to evaluate.</param>
-    Task<TempBasal?> GetActiveAtAsync(DateTime at, CancellationToken ct = default);
 }

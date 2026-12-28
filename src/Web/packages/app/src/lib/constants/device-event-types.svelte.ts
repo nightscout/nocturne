@@ -1,4 +1,4 @@
-import { DeviceEventType } from "#lib/api/index.js";
+import { DeviceEventType, LegacyConsumableKind } from "#lib/api/index.js";
 import { labelFor } from "#lib/components/ui/enum-value.js";
 import { isOneOf } from "#lib/utils/type-guards.js";
 
@@ -66,6 +66,18 @@ function deviceEventTypeLabels(): Record<DeviceEventType, string> {
 export function getDeviceEventTypeLabel(type: string | undefined): string {
   if (!type) return "";
   return labelFor(deviceEventTypeLabels(), type) ?? type;
+}
+
+const RENEWAL_EVENT: Record<LegacyConsumableKind, DeviceEventType> = {
+  [LegacyConsumableKind.Sensor]: DeviceEventType.SensorChange,
+  [LegacyConsumableKind.Site]: DeviceEventType.SiteChange,
+  [LegacyConsumableKind.Reservoir]: DeviceEventType.ReservoirChange,
+  [LegacyConsumableKind.PumpBattery]: DeviceEventType.PumpBatteryChange,
+};
+
+/** What an event renews, named as the change of it: a pod start is a site change. */
+export function getRenewalLabel(renewal: LegacyConsumableKind): string {
+  return getDeviceEventTypeLabel(RENEWAL_EVENT[renewal]);
 }
 
 /**

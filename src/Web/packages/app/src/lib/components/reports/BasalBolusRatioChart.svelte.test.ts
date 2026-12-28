@@ -36,7 +36,7 @@ const day = (
 
 describe("BasalBolusRatioChart", () => {
   it("draws the carbs on a right-hand axis from zero, scaled to the insulin axis", async () => {
-    render(BasalBolusRatioChart, {
+    await render(BasalBolusRatioChart, {
       props: {
         data: {
           dailyData: [{ ...day("Oct 1", 30, 28, 180), total: 40 }, day("Oct 2", 21, 12.5, 150)],
@@ -47,14 +47,14 @@ describe("BasalBolusRatioChart", () => {
     // The 58 U stack, not the day's served total, rounds the insulin axis up to 60 U; 180 g is
     // already a round top for the carbs axis, so it lands on 60 U.
     await expect.element(page.getByTestId("bar-chart")).toHaveAttribute("data-y-domain", "0,60");
-    await expect.element(page.getByTestId("axis")).toHaveTextContent("Carbs (g) 180");
-    await expect.element(page.getByTestId("mark").first()).toHaveTextContent("60,50");
+    await expect.element(page.getByTestId("axis")).toMatchTextContent("Carbs (g) 180");
+    await expect.element(page.getByTestId("mark").first()).toMatchTextContent("60,50");
     await expect.element(page.getByTestId("bar-chart")).toHaveAttribute("data-padding-right", "50");
     await expect.element(page.getByText("Carbs (g)", { exact: true })).toBeVisible();
   });
 
   it("lists manual and automatic bolus, basal and carbs in the tooltip, then the total", async () => {
-    render(BasalBolusRatioChart, {
+    await render(BasalBolusRatioChart, {
       props: { data: { dailyData: [day("Oct 1", 20, 15, 180, 2.5)] } },
     });
 
@@ -67,7 +67,7 @@ describe("BasalBolusRatioChart", () => {
   });
 
   it("leaves the carbs out when no day has any", async () => {
-    render(BasalBolusRatioChart, {
+    await render(BasalBolusRatioChart, {
       props: { data: { dailyData: [day("Oct 1", 20, 15), day("Oct 2", 21, 12.5, 0)] } },
     });
 
@@ -78,7 +78,7 @@ describe("BasalBolusRatioChart", () => {
   });
 
   it("shows the empty state when there is no insulin", async () => {
-    render(BasalBolusRatioChart, {
+    await render(BasalBolusRatioChart, {
       props: { data: { dailyData: [day("Oct 1", 0, 0, 120)] } },
     });
 
@@ -86,7 +86,7 @@ describe("BasalBolusRatioChart", () => {
   });
 
   it("shows the loading state while the data loads", async () => {
-    render(BasalBolusRatioChart, { props: { loading: true } });
+    await render(BasalBolusRatioChart, { props: { loading: true } });
 
     await expect.element(page.getByText("Loading data...")).toBeVisible();
   });
@@ -94,10 +94,10 @@ describe("BasalBolusRatioChart", () => {
 
 describe("BasalBolusRatioChart summary", () => {
   it("describes the chart for a screen reader when it has data", async () => {
-    render(BasalBolusRatioChart, { props: { data: { dailyData: [day("Mon", 20, 10)] } } });
+    await render(BasalBolusRatioChart, { props: { data: { dailyData: [day("Mon", 20, 10)] } } });
 
     await expect
       .element(page.getByTestId("chart-summary"))
-      .toHaveTextContent(/insulin delivered each day/);
+      .toMatchTextContent(/insulin delivered each day/);
   });
 });

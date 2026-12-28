@@ -49,7 +49,6 @@ public class ConnectedAppsController : ControllerBase
     /// </summary>
     /// <inheritdoc cref="IOAuthGrantService.GetOwnAppGrantsAsync"/>
     [HttpGet]
-    [RemoteQuery]
     [ProducesResponseType(typeof(List<ConnectedAppDto>), StatusCodes.Status200OK)]
     public async Task<ActionResult<List<ConnectedAppDto>>> List(CancellationToken ct)
     {

@@ -44,6 +44,7 @@ public class ProfileVersion
 
     public long EndMills { get; set; }
 
+    /// <inheritdoc cref="ProfileDisplayName.Of"/>
     public string ProfileName { get; set; } = string.Empty;
 
     /// <summary>The activation's percentage, or null when it leaves the schedules as stored.</summary>
@@ -153,6 +154,13 @@ public class ProfileLoopPoint
 
     /// <summary>The scheduled sensitivity at the cycle divided by <see cref="SensitivityRatio"/>, in mg/dL per U.</summary>
     public double Sensitivity { get; set; }
+
+    /// <summary>
+    /// Whether the time since the point before this one is a loop gap, as Loop health counts one, so the
+    /// line starts here instead of joining it: the sensitivity between the two is not known. False for the
+    /// first point.
+    /// </summary>
+    public bool StartsRun { get; set; }
 }
 
 /// <summary>
@@ -176,6 +184,22 @@ public class ProfileLanes
     public List<ProfileLaneStep>? TemporaryTargets { get; set; }
 }
 
+/// <summary>The sensor glucose of a window in equal buckets of time.</summary>
+public class GlucoseTrace
+{
+    /// <summary>The buckets that have readings, oldest first.</summary>
+    public List<GlucoseTracePoint> Points { get; set; } = [];
+
+    /// <summary>
+    /// The length from which every gap in the readings is marked by <see cref="GlucoseTracePoint.StartsRun"/>,
+    /// where the buckets are long enough to hide a shorter gap: a bucket's length in minutes, rounded up to
+    /// a whole minute below an hour, a whole hour below a day, and a whole day above it. It is longer where
+    /// the readings have an interval of at least a bucket that is no gap for their sensor. Null when the
+    /// buckets can hide less than a minute of gap, or there are fewer than two readings.
+    /// </summary>
+    public int? ShortestGapMinutes { get; set; }
+}
+
 /// <summary>The sensor glucose readings of one bucket of time, in mg/dL.</summary>
 public class GlucoseTracePoint
 {
@@ -184,9 +208,22 @@ public class GlucoseTracePoint
 
     public double Average { get; set; }
 
+    /// <summary>The side of the sensor's range every reading of the bucket was past, so the figures are stand-ins.</summary>
+    public SensorRangeSide? OutsideSensorRange { get; set; }
+
+    /// <summary>Some reading of the bucket was past the sensor's range, so <see cref="Average"/> is only an estimate.</summary>
+    public bool IsEstimate { get; set; }
+
     public double Min { get; set; }
 
     public double Max { get; set; }
+
+    /// <summary>
+    /// Whether a gap in the readings, as <see cref="GlucosePointDto.StartsRun"/> judges one, of at least a
+    /// bucket's length ends at this bucket, so the line starts here instead of joining the bucket before.
+    /// False for the first bucket.
+    /// </summary>
+    public bool StartsRun { get; set; }
 }
 
 /// <summary>The sensor glucose of a window.</summary>
@@ -203,6 +240,9 @@ public class GlucoseWindowSummary
 
     /// <summary>Percent of readings in the consensus target range; null without readings.</summary>
     public double? TimeInRange { get; set; }
+
+    /// <inheritdoc cref="TimeInRangeMetrics.OutsideSensorRange"/>
+    public SensorRangeShare? OutsideSensorRange { get; set; }
 }
 
 /// <summary>The sensor glucose of two windows of equal length, one ending and one starting at an instant.</summary>

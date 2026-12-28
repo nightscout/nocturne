@@ -3,6 +3,7 @@ using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.V4;
+using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Repositories.V4;
@@ -132,7 +133,7 @@ public class InferredDeviceEventDedupTests : IDisposable
         var survivors = await SurvivorsAsync(inferred, entry);
         survivors.Should().ContainSingle().Which.Key.Should().Be(entry.Id);
         survivors[entry.Id].Should().Equal(inferred.Id);
-        (await _events.GetLatestByEventTypesAsync(InsulinEventTypes))!.Id.Should().Be(entry.Id);
+        (await _events.GetLatestByEventTypesAsync(InsulinEventTypes, null, null))!.Id.Should().Be(entry.Id);
     }
 
     [Fact]
@@ -152,7 +153,7 @@ public class InferredDeviceEventDedupTests : IDisposable
         var entry = await WriteAsync(Recorded(90, DataSources.ManualEntry, DeviceEventType.PumpBatteryChange));
 
         (await SurvivorsAsync(inferred, entry)).Keys.Should().Equal(entry.Id);
-        (await _events.GetLatestByEventTypesAsync([DeviceEventType.PumpBatteryChange]))!.Id.Should().Be(entry.Id);
+        (await _events.GetLatestByEventTypesAsync([DeviceEventType.PumpBatteryChange], null, null))!.Id.Should().Be(entry.Id);
     }
 
     [Fact]
@@ -197,7 +198,7 @@ public class InferredDeviceEventDedupTests : IDisposable
         var inferred = await WriteAsync(Inferred());
 
         (await SurvivorsAsync(inferred)).Keys.Should().Equal(inferred.Id);
-        (await _events.GetLatestByEventTypesAsync(InsulinEventTypes))!.Id.Should().Be(inferred.Id);
+        (await _events.GetLatestByEventTypesAsync(InsulinEventTypes, null, null))!.Id.Should().Be(inferred.Id);
     }
 
     /// <summary>A reservoir topped up twice: each rise is its own change, though both spans hold the entry.</summary>
@@ -211,6 +212,21 @@ public class InferredDeviceEventDedupTests : IDisposable
         var survivors = await SurvivorsAsync(first, entry, second);
         survivors.Keys.Should().BeEquivalentTo([entry.Id, second.Id]);
         survivors[entry.Id].Should().Equal(first.Id);
+    }
+
+    /// <summary>A person fills the reservoir twice within the hour, between two rises two hours apart.</summary>
+    [Fact]
+    public async Task AnEntryWhoseNearestInferredChangeIsTaken_JoinsTheNextOneInItsSpan()
+    {
+        var first = await WriteAsync(Inferred());
+        var second = await WriteAsync(Inferred(minutesAfter: 120));
+        var firstEntry = await WriteAsync(Recorded(10, DataSources.ManualEntry));
+        var secondEntry = await WriteAsync(Recorded(50, DataSources.ManualEntry));
+
+        var survivors = await SurvivorsAsync(first, second, firstEntry, secondEntry);
+        survivors.Keys.Should().BeEquivalentTo([firstEntry.Id, secondEntry.Id]);
+        survivors[firstEntry.Id].Should().Equal(first.Id);
+        survivors[secondEntry.Id].Should().Equal(second.Id);
     }
 
     [Theory]
@@ -309,7 +325,7 @@ public class InferredDeviceEventDedupTests : IDisposable
         await _events.InvalidateAsync([], [entry.Id], WriteOrigin.Live);
 
         _reactions.Should().Equal(("deleted", entry.Id), ("replayed", inferred.Id));
-        (await _events.GetLatestByEventTypesAsync(InsulinEventTypes))!.Id.Should().Be(inferred.Id);
+        (await _events.GetLatestByEventTypesAsync(InsulinEventTypes, null, null))!.Id.Should().Be(inferred.Id);
     }
 
     [Fact]
@@ -321,7 +337,7 @@ public class InferredDeviceEventDedupTests : IDisposable
         await _events.DeleteAsync(entry.Id, WriteOrigin.Live);
 
         _reactions.Should().Equal(("deleted", entry.Id), ("replayed", inferred.Id));
-        (await _events.GetLatestByEventTypesAsync(InsulinEventTypes))!.Id.Should().Be(inferred.Id);
+        (await _events.GetLatestByEventTypesAsync(InsulinEventTypes, null, null))!.Id.Should().Be(inferred.Id);
     }
 
     /// <summary>
@@ -341,6 +357,69 @@ public class InferredDeviceEventDedupTests : IDisposable
         _reactions.Should().NotContain(r => r.Reaction == "replayed");
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task DeletingAnEntryByItsSyncKey_DoesWhatDeletingItByItsIdDoes(bool recordedElsewhere)
+    {
+        var inferred = await WriteAsync(Inferred());
+        if (recordedElsewhere)
+            await WriteAsync(Recorded(30, DataSources.GlookoConnector));
+        var entry = Recorded(35, DataSources.ManualEntry);
+        entry.SyncIdentifier = "entry-1";
+        entry = await WriteAsync(entry);
+
+        await _events.DeleteBySyncIdentifierAsync(DataSources.ManualEntry, "entry-1", WriteOrigin.Live);
+
+        (await LiveAsync(InsulinEventTypes)).Select(e => e.Id).Should().Equal(recordedElsewhere ? [] : [inferred.Id]);
+        _reactions.Where(r => r.Reaction == "replayed").Select(r => r.Id)
+            .Should().Equal(recordedElsewhere ? [] : [inferred.Id]);
+    }
+
+    [Fact]
+    public async Task ARecordThatTakesThePlaceOfTwoEntries_DecidesEachChangeByItsOwnCopies()
+    {
+        DeviceEvent Entry(string legacyId, int minutesAfter)
+        {
+            var entry = Recorded(minutesAfter, source: null);
+            entry.LegacyId = legacyId;
+            return entry;
+        }
+        var inferred = await WriteAsync(Inferred());
+        await WriteAsync(Entry("entry-1", 20));
+        await WriteAsync(Inferred(minutesAfter: 1440));
+        await WriteAsync(Recorded(1460, DataSources.GlookoConnector));
+        await WriteAsync(Entry("entry-2", 1465));
+
+        await _events.BulkUpsertReplacingAsync(
+            [new DeviceEvent { Timestamp = InferredAt.AddDays(3), EventType = DeviceEventType.SiteChange, LegacyId = "other" }],
+            [new ReplacedRecords(["entry-1", "entry-2"], "treatment_reclassified", WithCopies: true, AsWriter: false, Kept: [])],
+            WriteOrigin.Live);
+
+        (await _events.GetAllCopiesAsync(InferredAt.AddDays(-1), InferredAt.AddDays(2), InsulinEventTypes))
+            .Select(e => e.Id).Should().Equal(inferred.Id);
+    }
+
+    [Fact]
+    public async Task ARecordThatTakesThePlaceOfAnEntryAndASiteChange_LeavesOnlyTheInferredCopyOfTheEntry()
+    {
+        var inferred = await WriteAsync(Inferred());
+        var entry = Recorded(20, source: null);
+        entry.LegacyId = "entry-1";
+        await WriteAsync(entry);
+        var site = Recorded(0, DataSources.AndroidAps, DeviceEventType.SiteChange);
+        site.LegacyId = "site-1";
+        await WriteAsync(site);
+        await WriteAsync(Recorded(0, DataSources.GlookoConnector, DeviceEventType.SiteChange));
+
+        await _events.BulkUpsertReplacingAsync(
+            [new DeviceEvent { Timestamp = InferredAt.AddDays(3), EventType = DeviceEventType.SensorStart, LegacyId = "other" }],
+            [new ReplacedRecords(["entry-1", "site-1"], "treatment_reclassified", WithCopies: true, AsWriter: false, Kept: [])],
+            WriteOrigin.Live);
+
+        (await LiveAsync([.. InsulinEventTypes, DeviceEventType.SiteChange])).Select(e => e.Id).Should().Equal(inferred.Id);
+    }
+
     [Fact]
     public async Task RestoringAPersonsDeletedEntry_TakesTheChangeBackFromTheInferredCopy()
     {
@@ -354,7 +433,7 @@ public class InferredDeviceEventDedupTests : IDisposable
         var survivors = await SurvivorsAsync(inferred, entry);
         survivors.Keys.Should().Equal(entry.Id);
         survivors[entry.Id].Should().Equal(inferred.Id);
-        (await _events.GetLatestByEventTypesAsync(InsulinEventTypes))!.Id.Should().Be(entry.Id);
+        (await _events.GetLatestByEventTypesAsync(InsulinEventTypes, null, null))!.Id.Should().Be(entry.Id);
         _created.Should().Equal(entry.Id);
     }
 
@@ -384,7 +463,7 @@ public class InferredDeviceEventDedupTests : IDisposable
         await _events.DeleteAsync(inferred.Id, WriteOrigin.Live);
 
         (await LiveAsync(InsulinEventTypes)).Select(e => e.Id).Should().Equal(entry.Id);
-        (await _events.GetLatestByEventTypesAsync(InsulinEventTypes))!.Id.Should().Be(entry.Id);
+        (await _events.GetLatestByEventTypesAsync(InsulinEventTypes, null, null))!.Id.Should().Be(entry.Id);
         _reactions.Should().Equal(("deleted", inferred.Id));
     }
 
@@ -420,7 +499,7 @@ public class InferredDeviceEventDedupTests : IDisposable
         await _events.InvalidateAsync([], [entry.Id], WriteOrigin.Backfill);
 
         _reactions.Should().BeEmpty();
-        (await _events.GetLatestByEventTypesAsync(InsulinEventTypes))!.Id.Should().Be(inferred.Id);
+        (await _events.GetLatestByEventTypesAsync(InsulinEventTypes, null, null))!.Id.Should().Be(inferred.Id);
     }
 
     [Fact]
@@ -516,7 +595,7 @@ public class InferredDeviceEventDedupTests : IDisposable
         await WriteAsync(InferredSensorStart(patientDeviceId: sensor));
         var entry = await WriteAsync(SensorStart(10, DataSources.ManualEntry));
 
-        (await _events.GetLatestByEventTypesAsync([DeviceEventType.SensorStart], sensor))!.Id.Should().Be(entry.Id);
+        (await _events.GetLatestByEventTypesAsync([DeviceEventType.SensorStart], sensor, null))!.Id.Should().Be(entry.Id);
     }
 
     [Fact]
@@ -526,7 +605,7 @@ public class InferredDeviceEventDedupTests : IDisposable
         var onTheSensor = await WriteAsync(InferredSensorStart(patientDeviceId: sensor));
         await WriteAsync(SensorStart(24 * 60 * 60, DataSources.ManualEntry));
 
-        (await _events.GetLatestByEventTypesAsync([DeviceEventType.SensorStart], sensor))!.Id.Should().Be(onTheSensor.Id);
+        (await _events.GetLatestByEventTypesAsync([DeviceEventType.SensorStart], sensor, null))!.Id.Should().Be(onTheSensor.Id);
     }
 
     [Fact]

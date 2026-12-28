@@ -54,9 +54,9 @@
   >
     {#snippet trigger()}
       {#if lines.length > 1}
-        <span class="tabular-nums" aria-hidden="true" data-testid="flag-count"
-          >{formatNumber(lines.length)}</span
-        >
+        <span class="tabular-nums" aria-hidden="true" data-testid="flag-count">
+          {formatNumber(lines.length)}
+        </span>
       {/if}
       <Flag class="size-3.5" aria-hidden="true" />
     {/snippet}

@@ -25,7 +25,8 @@ public class MeterGlucoseControllerTests
         var controller = new MeterGlucoseController(
             _repoMock.Object,
             _patientDevicesMock.Object,
-            _deviceStamperMock.Object);
+            _deviceStamperMock.Object,
+            TimeProvider.System);
         controller.ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() };
         return controller;
     }
@@ -121,7 +122,7 @@ public class MeterGlucoseControllerTests
 
         result.Result.Should().BeOfType<CreatedAtActionResult>();
         persisted.Should().NotBeNull();
-        persisted!.PatientDeviceId.Should().BeNull();
+        persisted!.PatientDeviceId.Should().Be(PatientDeviceIds.None);
         VerifyStamperNeverRan();
     }
 
@@ -165,7 +166,7 @@ public class MeterGlucoseControllerTests
 
         result.Result.Should().BeOfType<OkObjectResult>();
         updated.Should().NotBeNull();
-        updated!.PatientDeviceId.Should().BeNull();
+        updated!.PatientDeviceId.Should().Be(PatientDeviceIds.None);
         VerifyStamperNeverRan();
     }
 
@@ -188,7 +189,7 @@ public class MeterGlucoseControllerTests
 
         persisted.Should().NotBeNull();
         persisted!.Should().SatisfyRespectively(
-            cleared => cleared.PatientDeviceId.Should().BeNull(),
+            cleared => cleared.PatientDeviceId.Should().Be(PatientDeviceIds.None),
             attributed => attributed.PatientDeviceId.Should().Be(stamped));
     }
 

@@ -62,22 +62,28 @@
   );
 
   // Group consecutive basal points by origin for proper layered rendering
-  // This ensures each origin type (Scheduled, Algorithm, Manual, Suspended) is rendered as a distinct segment
+  // This ensures each origin type (Scheduled, Algorithm, Manual, Suspended) is rendered as a distinct segment.
+  // A gap ends the segment before it and is drawn from the view's `basalGaps`.
   const basalSegmentsByOrigin = $derived.by(() => {
     type BasalDataPoint = (typeof basalData)[number];
-    type Segment = { origin: BasalDeliveryOrigin; points: BasalDataPoint[] };
+    type Segment = { origin: BasalDeliveryOrigin; layered: boolean; points: BasalDataPoint[] };
     const segments: Segment[] = [];
     let currentSegment: Segment | null = null;
 
     for (const point of basalData) {
       const origin = point?.origin ?? BasalDeliveryOrigin.Scheduled;
+      const layered = point?.extendedBolusRate != null;
 
-      if (!currentSegment || currentSegment.origin !== origin) {
+      if (
+        !currentSegment ||
+        currentSegment.origin !== origin ||
+        currentSegment.layered !== layered
+      ) {
         // Start a new segment
         if (currentSegment && currentSegment.points.length > 0) {
           segments.push(currentSegment);
         }
-        currentSegment = { origin, points: [point] };
+        currentSegment = { origin, layered, points: [point] };
       } else {
         // Continue current segment
         currentSegment.points.push(point);
@@ -91,21 +97,17 @@
 
     // Add closing points so curveStepAfter renders the last step of each segment.
     // Without this, a segment with a single point (e.g. a temp basal immediately
-    // followed by a suspended period) produces no visible area.
+    // followed by a suspended period) produces no visible area. The last one holds to the
+    // end of the series.
     for (let i = 0; i < segments.length; i++) {
       const seg = segments[i];
       const lastPoint = seg.points[seg.points.length - 1];
-      const nextSegFirstPoint = segments[i + 1]?.points[0];
+      const end = segments[i + 1]?.points[0].timestamp ?? ctx.view.basalUntil;
 
-      if (nextSegFirstPoint && lastPoint.timestamp !== nextSegFirstPoint.timestamp) {
-        seg.points.push({
-          ...lastPoint,
-          timestamp: nextSegFirstPoint.timestamp,
-        });
-      }
+      if (end > (lastPoint.timestamp ?? 0)) seg.points.push({ ...lastPoint, timestamp: end });
     }
 
-    return segments;
+    return segments.filter((segment) => segment.origin !== BasalDeliveryOrigin.Unknown);
   });
 
   // Get opacity based on basal delivery origin
@@ -114,6 +116,7 @@
       case BasalDeliveryOrigin.Algorithm:
         return 0.8;
       case BasalDeliveryOrigin.Manual:
+      case BasalDeliveryOrigin.ExtendedBolus:
         return 0.9;
       case BasalDeliveryOrigin.Suspended:
         return 0.5;
@@ -206,10 +209,11 @@
         x={staleBasalData.start.getTime()}
         y={basalScale(maxBasalRate)}
         label={ctx.labels.lastPumpSync}
-        labelPlacement={chartCtx.width - chartCtx.xScale(staleBasalData.start) <
-        LAST_SYNC_LABEL_ROOM
-          ? "bottom-left"
-          : "bottom-right"}
+        labelPlacement={
+          chartCtx.width - chartCtx.xScale(staleBasalData.start) < LAST_SYNC_LABEL_ROOM
+            ? "bottom-left"
+            : "bottom-right"
+        }
         fill="var(--warning)"
         class="hover:bg-background hover:text-foreground"
       />
@@ -234,6 +238,30 @@
   {#if variant === "default" && showAxis}
     <TrackAxis scale={basalAxisScale} unit={ctx.labels.unitsPerHour} />
     <TrackLabel label={ctx.labels.basal} top={basalLayout.top} bottom={basalLayout.bottom} />
+  {/if}
+
+  {#if ctx.view.basalGaps.length > 0}
+    {@const gapTop = chartCtx.yScale(basalScale(maxBasalRate))}
+    {@const gapBottom = chartCtx.yScale(basalZero)}
+    <ChartClipPath>
+      <!-- Leans the other way from the inferred and stale hatching. -->
+      <Pattern size={8} lines={{ rotate: 45, color: "var(--insulin-basal-unknown)", opacity: 0.6 }}>
+        {#snippet children({ pattern }: { pattern: string })}
+          {#each ctx.view.basalGaps as gap (gap.start.getTime())}
+            {@const left = chartCtx.xScale(gap.start)}
+            <!-- Native rect: same measured cost as the temp basal spans above. -->
+            <rect
+              data-testid="basal-gap"
+              x={left}
+              y={Math.min(gapTop, gapBottom)}
+              width={chartCtx.xScale(gap.end) - left}
+              height={Math.abs(gapBottom - gapTop)}
+              fill={pattern}
+            />
+          {/each}
+        {/snippet}
+      </Pattern>
+    </ChartClipPath>
   {/if}
 
   <!-- Basal area - render each segment by origin with actual delivered rate -->
@@ -277,6 +305,27 @@
               {/each}
             {/snippet}
           </Pattern>
+        {:else if segment.layered}
+          <!-- The layers of basalLayers, as step areas. -->
+          <Area
+            data={segment.points}
+            x={(d) => new Date(d.timestamp ?? 0)}
+            y0={() => basalZero}
+            y1={(d) => basalScale(d.scheduledRate ?? 0)}
+            curve={curveStepAfter}
+            fill="var(--insulin-basal)"
+          />
+          <Area
+            data={segment.points}
+            x={(d) => new Date(d.timestamp ?? 0)}
+            y0={(d) => basalScale(d.scheduledRate ?? 0)}
+            y1={(d) => basalScale(d.rate ?? 0)}
+            curve={curveStepAfter}
+            fill={fillColor}
+            stroke={strokeColor}
+            class="stroke-1 opacity-(--segment-opacity)"
+            style="--segment-opacity: {opacity}"
+          />
         {:else}
           <!-- Use Area for segments without patterns -->
           <Area
@@ -312,9 +361,9 @@
         return basalScale(nearest.rate);
       }}
       points={{ class: "fill-iob-basal" }}
-      onPointClick={effectiveOnPointClick
-        ? (_e, { data }) => effectiveOnPointClick(data.time)
-        : undefined}
+      onPointClick={
+        effectiveOnPointClick ? (_e, { data }) => effectiveOnPointClick(data.time) : undefined
+      }
     />
   </ChartClipPath>
 {/if}

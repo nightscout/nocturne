@@ -1,3 +1,5 @@
+using Nocturne.Core.Models.V4;
+
 namespace Nocturne.Core.Models.Analytics;
 
 /// <summary>
@@ -8,6 +10,9 @@ public sealed record SensorIntegrityHypoEvent
 {
     /// <summary>The underlying cluster-to-hypo finding from the detector.</summary>
     public required HypoEvent Event { get; init; }
+
+    /// <summary>The side of the sensor's range the lowest reading of <see cref="Event"/> was past, so its value is a stand-in; null when it was measured.</summary>
+    public SensorRangeSide? NadirOutsideSensorRange { get; init; }
 
     /// <summary>Whether the nadir fell within the nocturnal window (local time).</summary>
     public required bool IsNocturnal { get; init; }
@@ -71,4 +76,16 @@ public sealed record SensorIntegrityReport
 
     /// <summary>Per-source breakdown when requested; otherwise <c>null</c>.</summary>
     public IReadOnlyList<SensorIntegritySourceMetrics>? PerSource { get; init; }
+}
+
+/// <summary>One reading of the trace the clusters are drawn over.</summary>
+public sealed record SensorIntegrityReading
+{
+    /// <summary>Unix milliseconds.</summary>
+    public required long Mills { get; init; }
+
+    public required double Mgdl { get; init; }
+
+    /// <inheritdoc cref="GlucosePointDto.StartsRun"/>
+    public required bool StartsRun { get; init; }
 }

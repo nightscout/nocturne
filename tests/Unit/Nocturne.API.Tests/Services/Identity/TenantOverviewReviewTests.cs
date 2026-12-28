@@ -16,6 +16,7 @@ using Nocturne.Core.Contracts.Analytics;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Identity;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Contracts.Reports;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models.Authorization;
@@ -663,6 +664,7 @@ public partial class TenantOverviewReviewTests : TenantOverviewDatabases
                 return records.Object;
             });
             services.AddScoped<IAlertRepository>(sp => new AlertRepository(sp.GetRequiredService<INocturneDbContextFactory>()));
+            services.AddScoped(_ => Mock.Of<ITargetRangeResolver>());
             services.AddScoped(_ =>
             {
                 var canonical = new Mock<ICanonicalGlucoseService>();
@@ -709,6 +711,12 @@ public partial class TenantOverviewReviewTests : TenantOverviewDatabases
                         return (IEnumerable<SensorGlucose>)readings;
                     });
                 return glucose.Object;
+            });
+            services.AddScoped(_ =>
+            {
+                var goals = new Mock<IGoalRepository>();
+                goals.Setup(g => g.GetAllAsync(It.IsAny<CancellationToken>())).ReturnsAsync([]);
+                return goals.Object;
             });
             AddUntouched<IBolusRepository>(services);
             AddUntouched<ICarbIntakeRepository>(services);

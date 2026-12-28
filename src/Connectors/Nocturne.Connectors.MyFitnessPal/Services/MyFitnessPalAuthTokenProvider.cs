@@ -129,6 +129,12 @@ public class MyFitnessPalAuthTokenProvider(
             cancellationToken);
     }
 
+    /// <remarks>
+    ///     No recorded answer to a wrong password is known. MyFitnessPal's API documentation
+    ///     (<c>access-token-errors</c>, <c>refresh-token-errors</c>) gives every client error of the token
+    ///     endpoint as 400 with an <c>error</c> such as <c>invalid_grant</c>, for the grants it offers
+    ///     partners, which the password grant is not one of.
+    /// </remarks>
     private async Task<(MfpTokenResponse? Result, bool ShouldRetry)> PostTokenRequestAsync(
         Dictionary<string, string> body,
         string operationName,

@@ -8,6 +8,7 @@
     keptSummary,
     isCurrentReadingStale,
   } from "#lib/stores/current-glucose-status.svelte.js";
+  import { heldReadingOf } from "#lib/stores/first-reading.js";
   import { isNewDocument } from "#lib/utils/served-with-document.js";
   import { getGlucoseTileVariant } from "#lib/utils/glucose-status.js";
   import { createAuthStore } from "#lib/stores/auth-store.svelte.js";
@@ -58,7 +59,12 @@
   import "../../styles/coach-theme-overrides.css";
   import { createCoachMarkAdapter } from "#lib/coach-marks/adapter.js";
   import { createCoachRouter } from "#lib/coach-marks/router.js";
-  import { ONBOARDING_CORE_GATE, coachAudience, sequences } from "#lib/coach-marks/sequences.js";
+  import {
+    GLUCOSE_READ_GATE,
+    ONBOARDING_CORE_GATE,
+    coachAudience,
+    sequences,
+  } from "#lib/coach-marks/sequences.js";
   import { coachFor, coachLabels } from "#lib/coach-marks/copy.svelte.js";
   import CoachParamHandler from "#lib/coach-marks/CoachParamHandler.svelte";
   import CoachTakeover from "#lib/coach-marks/CoachTakeover.svelte";
@@ -86,10 +92,13 @@
   const tenantless: boolean = data.tenantless === true;
 
   const realtimeStore = createRealtimeStore(config);
+  realtimeStore.readsLiveData = () => data.canViewRealtimeData;
   // svelte-ignore state_referenced_locally
   if (data.canViewRealtimeData) {
     realtimeStore.firstReading ??= page.data.firstReading ?? null;
     realtimeStore.firstSummary ??= page.data.firstSummary ?? null;
+    if (isNewDocument(page.data.servedAt))
+      realtimeStore.heldReading ??= heldReadingOf(realtimeStore.firstSummary);
   }
   if (browser) realtimeStore.grantedScopes = () => data.effectivePermissions;
   // Started while this layout initialises, ahead of the page beneath it: effects run only once
@@ -238,15 +247,16 @@
   $effect(() => {
     // Determine if we should update
     const enabled = titleFaviconSettings.enabled;
-    const bg = glucose.currentBG;
+    const bg = glucose.value;
 
     // Explicit dependencies for visual updates
     const title = timeSinceReading;
     const delta = glucose.bgDelta;
     const dir = glucose.direction;
     const variant = getGlucoseTileVariant(glucose.status);
+    const side = glucose.outsideSensorRange;
 
-    if (enabled && bg > 0) {
+    if (enabled && (bg !== null || realtimeStore.currentReadingLoaded)) {
       titleFaviconService.update(
         bg,
         dir,
@@ -255,7 +265,8 @@
         variant,
         isDisconnected,
         isStale,
-        title
+        title,
+        side
       );
     }
   });
@@ -270,22 +281,26 @@
   };
 
   $effect(() => {
-    const bg = glucose.currentBG;
-    if (bg && titleFaviconSettings.enabled && titleFaviconSettings.flashOnAlarm) {
+    if (glucose.value === null) {
+      titleFaviconService.stopFlashing();
+    } else if (titleFaviconSettings.enabled && titleFaviconSettings.flashOnAlarm) {
       titleFaviconService.syncAlarmFlash(glucose.status, alarmVisual);
     }
   });
 </script>
 
 <ServedAtGuard servedAt={page.data.servedAt} />
-<InitialReadsPrefetch enabled={data.canViewRealtimeData} shareHost={data.isShareHost === true} />
+<InitialReadsPrefetch enabled={data.canViewRealtimeData} />
 
 <CoachMarkProvider
   adapter={coachMarkAdapter}
   labels={coachLabels()}
   {sequences}
   {audience}
-  gates={{ [ONBOARDING_CORE_GATE]: data.onboardingComplete }}
+  gates={{
+    [ONBOARDING_CORE_GATE]: data.onboardingComplete,
+    [GLUCOSE_READ_GATE]: satisfiesScope(data.effectivePermissions, "glucose.read"),
+  }}
   router={coachRouter}
 >
   <CoachParamHandler />
@@ -393,7 +408,8 @@
                 <p class="text-destructive">{message}</p>
                 {#if stack}
                   <pre
-                    class="max-h-48 overflow-auto rounded bg-muted p-3 text-xs text-muted-foreground">{stack}</pre>
+                    class="max-h-48 overflow-auto rounded bg-muted p-3 text-xs text-muted-foreground"
+                    >{stack}</pre>
                 {/if}
                 <div class="flex gap-2">
                   <Button variant="outline" onclick={reset}>Retry</Button>

@@ -13,6 +13,12 @@ namespace Nocturne.Infrastructure.Data.Security;
 /// is fully classified, so the C# category map (<c>ShareDataCategories</c>) and the live
 /// database policies cannot drift.
 /// </summary>
+/// <remarks>
+/// The policy narrows what <c>tenant_isolation</c> admits. It restricts a reader only on a setting that says so: a
+/// connection that sets none, as one of a build from before the policy, reads as an owner rather than as no one, so a
+/// rollback locks nobody out. <see cref="Interceptors.TenantConnectionInterceptor"/> writes the settings;
+/// <see cref="Nocturne.Core.Contracts.Multitenancy.ICategoryReadContext"/> says what each means and when it is known.
+/// </remarks>
 public static class ShareRlsPolicy
 {
     private static readonly string ClampInterval = $"interval '{HistoryClamp.WindowHours} hours'";
@@ -49,7 +55,8 @@ public static class ShareRlsPolicy
     /// history-clamped connection sees only rows from the last 24 hours. A share is clamped unless <c>app.share_full_history</c> is
     /// 'true' (fail-closed); any other connection is clamped only when <c>app.history_clamped</c>
     /// is 'true' (fail-open, so a connection that never sets it reads full history). The policy is
-    /// FOR SELECT only, so writes (background ingest) are unaffected.
+    /// FOR SELECT, which PostgreSQL also tests on the rows some writes give back: see
+    /// <see cref="Extensions.HistoryClampLiftExtensions"/>.
     /// </summary>
     /// <param name="table">The snake_case table name.</param>
     /// <param name="governingScope">The OAuth read scope that unlocks the table for a share,
@@ -196,7 +203,9 @@ public static class ShareRlsPolicy
 
     /// <summary>
     /// Wraps a test of the connection's settings in a sub-select that reads no column, which PostgreSQL
-    /// evaluates once per query; written bare in a policy, it is evaluated again for every row read.
+    /// evaluates once per query; written bare in a policy, it is evaluated again for every row read, which
+    /// made a year of sensor glucose four to six times slower. <c>tenant_isolation</c> stays bare: beside the
+    /// <c>tenant_id</c> filter every EF tenant query carries, PostgreSQL tests its setting once.
     /// <c>CASE … IS NOT NULL</c> rather than the bare sub-select because the planner guesses that an
     /// unknown boolean halves the rows and that an <c>IS NOT NULL</c> keeps nearly all of them, which is
     /// right for every reader but a share or a clamped member. A null test reads as false, as in a policy.

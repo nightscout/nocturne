@@ -1,7 +1,6 @@
 using System.Globalization;
 using Microsoft.Extensions.Options;
 using Nocturne.Core.Constants;
-using Nocturne.Core.Contracts.Devices;
 using Nocturne.Core.Models;
 using Nocturne.Services.Demo.Configuration;
 
@@ -116,26 +115,17 @@ public class DemoDataGenerator : IDemoDataGenerator
     }
 
     /// <summary>
-    /// Creates an OrefProfile from the current configuration and scenario parameters.
+    /// Creates a physiology profile from the current configuration and scenario parameters.
     /// </summary>
-    private OrefProfile CreateOrefProfile(ScenarioParameters scenarioParams)
+    private DemoPhysiologyProfile CreatePhysiologyProfile(ScenarioParameters scenarioParams)
     {
-        return new OrefProfile
+        return new DemoPhysiologyProfile
         {
             Dia = _config.InsulinDurationMinutes / 60.0,
             CurrentBasal = _config.BasalRate * scenarioParams.BasalMultiplier,
-            MaxIob = 10.0,
-            MaxBasal = 4.0,
-            MinBg = 80,
-            MaxBg = 120,
             Sens = _config.InsulinSensitivityFactor * scenarioParams.InsulinSensitivityMultiplier,
             CarbRatio = _config.CarbRatio * scenarioParams.InsulinSensitivityMultiplier,
-            Curve = "rapid-acting",
             Peak = (int)_config.InsulinPeakMinutes,
-            Min5mCarbimpact = 8,
-            MaxCob = 120,
-            AutosensMin = 0.7,
-            AutosensMax = 1.2,
         };
     }
 
@@ -304,10 +294,10 @@ public class DemoDataGenerator : IDemoDataGenerator
         {
             var dayScenario = DayScenarios.For(currentDay, _config.Archetype);
             var scenarioParams = GetScenarioParameters(dayScenario);
-            var orefProfile = CreateOrefProfile(scenarioParams);
+            var physiologyProfile = CreatePhysiologyProfile(scenarioParams);
             var simulator = new OrefPhysiologySimulator(
                 _loggerFactory.CreateLogger<OrefPhysiologySimulator>(),
-                orefProfile
+                physiologyProfile
             );
             if (previousSimulator is not null)
                 simulator.CarryOverFrom(previousSimulator);
@@ -1424,7 +1414,7 @@ public class DemoDataGenerator : IDemoDataGenerator
 
             _realtimeSimulator ??= new OrefPhysiologySimulator(
                 _loggerFactory.CreateLogger<OrefPhysiologySimulator>(),
-                CreateOrefProfile(new ScenarioParameters
+                CreatePhysiologyProfile(new ScenarioParameters
                 {
                     FastingGlucose = _config.TargetGlucose,
                     CarbRatio = _config.CarbRatio,

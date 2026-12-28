@@ -18,7 +18,7 @@ const enabled = (name: string) =>
 
 describe("PermissionCategorySelector with refused and locked atoms", () => {
   it("disables a level holding a refused atom and leaves the others", async () => {
-    render(PermissionCategorySelector, {
+    await render(PermissionCategorySelector, {
       selected: ["glucose.read"],
       refusedAtoms: ["glucose.readwrite"],
     });
@@ -31,7 +31,7 @@ describe("PermissionCategorySelector with refused and locked atoms", () => {
   });
 
   it("disables every level that would remove a locked atom", async () => {
-    render(PermissionCategorySelector, {
+    await render(PermissionCategorySelector, {
       selected: ["glucose.read"],
       lockedAtoms: ["glucose.read"],
     });
@@ -43,7 +43,7 @@ describe("PermissionCategorySelector with refused and locked atoms", () => {
   });
 
   it("disables a level that would add a locked atom, and leaves the others", async () => {
-    render(PermissionCategorySelector, {
+    await render(PermissionCategorySelector, {
       selected: ["glucose.read"],
       lockedAtoms: ["glucose.readwrite"],
     });
@@ -56,7 +56,7 @@ describe("PermissionCategorySelector with refused and locked atoms", () => {
   });
 
   it("disables nothing, and gives no reason, when neither list is given", async () => {
-    render(PermissionCategorySelector, { selected: ["glucose.read"] });
+    await render(PermissionCategorySelector, { selected: ["glucose.read"] });
 
     await openGlucoseMenu();
 
@@ -65,7 +65,7 @@ describe("PermissionCategorySelector with refused and locked atoms", () => {
   });
 
   it("says why a lock disables a level, on the controls it applies to, when the permission is not held", async () => {
-    render(PermissionCategorySelector, {
+    await render(PermissionCategorySelector, {
       selected: ["glucose.read"],
       lockedAtoms: ["glucose.readwrite"],
     });
@@ -81,7 +81,7 @@ describe("PermissionCategorySelector with refused and locked atoms", () => {
     ["the selector is read-only", { readonly: true }],
     ["a role gives the level", { grantedByRoles: ["glucose.read"] }],
   ])("gives no lock reason when %s", async (_, extra) => {
-    render(PermissionCategorySelector, {
+    await render(PermissionCategorySelector, {
       selected: ["glucose.read"],
       lockedAtoms: ["glucose.readwrite"],
       ...extra,

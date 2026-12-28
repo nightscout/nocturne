@@ -61,7 +61,7 @@ describe("packing calculator page", () => {
   });
 
   it("says from how many complete days the average comes, and packs by it", async () => {
-    render(PackingCalculatorPage, {});
+    await render(PackingCalculatorPage, {});
 
     await expect.element(page.getByText("This average uses 9 complete days")).toBeVisible();
     // 40 u for 7 days with half as much again to spare is 420 u, in containers of 300 u.
@@ -69,7 +69,7 @@ describe("packing calculator page", () => {
   });
 
   it("packs by the number entered in place of the average, and by the average when it is cleared", async () => {
-    render(PackingCalculatorPage, {});
+    await render(PackingCalculatorPage, {});
 
     const dose = page.getByLabelText("Average total daily dose");
     await dose.fill("80");
@@ -82,7 +82,7 @@ describe("packing calculator page", () => {
   it("makes no list until the dose history is read", async () => {
     const pending = deferredQuery<Hints>();
     hintsQuery = pending.query;
-    render(PackingCalculatorPage, {});
+    await render(PackingCalculatorPage, {});
 
     const generate = page.getByRole("button", { name: "Generate packing list" });
     await expect.element(generate).toBeDisabled();
@@ -99,7 +99,7 @@ describe("packing calculator page", () => {
       ...NO_DOSE_HISTORY,
       timeZoneUnavailableReason: TimeZoneUnavailableReason.NotConfigured,
     });
-    render(PackingCalculatorPage, {});
+    await render(PackingCalculatorPage, {});
 
     await expect.element(page.getByText(/do not have a time zone/)).toBeVisible();
     await expect
@@ -110,7 +110,7 @@ describe("packing calculator page", () => {
 
   it("asks for the dose when no day is complete, and packs insulin by the number entered", async () => {
     answer(NO_DOSE_HISTORY);
-    render(PackingCalculatorPage, {});
+    await render(PackingCalculatorPage, {});
 
     await expect
       .element(page.getByText("There is no dose history for a complete day"))
@@ -130,7 +130,7 @@ describe("packing calculator page", () => {
 
   it("says that the dose history could not be read, not that there is none", async () => {
     answer({ ...NO_DOSE_HISTORY, doseHistoryFailed: true });
-    render(PackingCalculatorPage, {});
+    await render(PackingCalculatorPage, {});
 
     await expect.element(page.getByText("Could not read your dose history.")).toBeVisible();
     await expect
@@ -140,7 +140,7 @@ describe("packing calculator page", () => {
   });
 
   it("makes a link that names each supply by its id and holds no label text", async () => {
-    render(PackingCalculatorPage, {});
+    await render(PackingCalculatorPage, {});
 
     const generate = page.getByRole("button", { name: "Generate packing list" });
     await expect.element(generate).toBeEnabled();
@@ -167,7 +167,7 @@ describe("packing calculator page", () => {
         { renewal: LegacyConsumableKind.Reservoir, averageDays: 1.5, intervalCount: 50 },
       ],
     });
-    render(PackingCalculatorPage, {});
+    await render(PackingCalculatorPage, {});
     await page.getByText("Pump cartridges/reservoirs").click();
 
     await expect
@@ -195,7 +195,7 @@ describe("packing calculator page", () => {
         { renewal: LegacyConsumableKind.Site, averageDays: undefined, intervalCount: 0 },
       ],
     });
-    render(PackingCalculatorPage, {});
+    await render(PackingCalculatorPage, {});
 
     await expect
       .element(page.getByText("Your average change interval is 3.5 days"))

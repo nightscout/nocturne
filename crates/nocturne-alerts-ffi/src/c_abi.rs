@@ -70,6 +70,14 @@ pub extern "C" fn nocturne_alerts_hold_bound_ms() -> i64 {
     nocturne_alerts_core::excursion::HOLD_BOUND.num_milliseconds()
 }
 
+/// The longest gap in what a rule is judged on that an acknowledgement
+/// outlasts, in whole milliseconds (engine-semantics.md §6.5.8). A host that
+/// sends `arrivals` reads it to tell when an evaluation can need them.
+#[unsafe(no_mangle)]
+pub extern "C" fn nocturne_alerts_long_gap_ms() -> i64 {
+    nocturne_alerts_core::long_gap::LONG_GAP.num_milliseconds()
+}
+
 /// How far before `now` a host fetches readings for a lapsed snooze's trend
 /// gate, in whole milliseconds (engine-semantics.md §6.5).
 #[unsafe(no_mangle)]

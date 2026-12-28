@@ -6,6 +6,7 @@ using Nocturne.Core.Constants;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Extensions;
+using Nocturne.Infrastructure.Data.Interceptors;
 using static Nocturne.Infrastructure.Data.Services.Deduplication.DuplicateMatching;
 
 namespace Nocturne.Infrastructure.Data.Services.Deduplication;
@@ -21,8 +22,8 @@ public static class LinkedRecordTypes
     /// link of its group, and how old a record with no link must be before matching reads it as that
     /// pruned group (<see cref="UnlinkedAsync"/>). A link is written after its record, so every record
     /// whose link was pruned is older than this. A younger record with no link is one whose own
-    /// insert-time pass has not run, which matching must not see: it would make the later records of
-    /// an in-flight batch candidates for its earlier ones.
+    /// insert-time pass has not run or has failed (<see cref="MissedLinks"/>), which matching must not see: it would
+    /// make the later records of an in-flight batch candidates for its earlier ones.
     /// </summary>
     internal static readonly TimeSpan SingletonLinkRetention = TimeSpan.FromDays(1);
 
@@ -111,6 +112,19 @@ public static class LinkedRecordTypes
         return membersByCanonical;
     }
 
+    /// <summary>When the link of each of <paramref name="ids"/> was stamped; one without a link is absent.</summary>
+    internal static Task<Dictionary<Guid, DateTime>> LinkedAtAsync(
+        NocturneDbContext db, RecordType recordType, Guid[] ids, CancellationToken ct)
+    {
+        var key = RecordTypeKeys.Key(recordType);
+        return db.LookUpPlannedForAsync(
+            ids.Length,
+            token => db.LinkedRecords.AsNoTracking()
+                .Where(lr => lr.RecordType == key && ids.Contains(lr.RecordId))
+                .ToDictionaryAsync(lr => lr.RecordId, lr => lr.SysCreatedAt, token),
+            ct);
+    }
+
     /// <summary>A record linked into a canonical group, and the source that wrote it.</summary>
     internal sealed record GroupMember(Guid RecordId, string DataSource);
 
@@ -154,6 +168,64 @@ public static class LinkedRecordTypes
     }
 
     /// <summary>
+    /// Reads into <paramref name="info"/> what the audit log holds of persons who edited or restored a record that its
+    /// source may hold twice, or that is marked as edited already: when they did
+    /// (<see cref="RecordInfo.HeldAt"/>) and what they replaced (<see cref="RecordInfo.Given"/>). No other record is
+    /// looked up, as nothing reads this of it.
+    /// </summary>
+    /// <remarks>
+    /// Retention deletes the log. An edit is then still known by <see cref="IPersonEditedEntity.EditedFields"/>, but not
+    /// what it replaced, and a restore is not known. The system's own restores are not logged.
+    /// </remarks>
+    internal static async Task MarkPersonActsAsync(
+        NocturneDbContext db, RecordType recordType, Dictionary<Guid, RecordInfo> info, CancellationToken ct)
+    {
+        var repeatable = info.Where(e => e.Value.Criteria.RepeatableAt is not null)
+            .Select(e => (Id: e.Key, At: e.Value.Criteria.RepeatableAt!.Value, e.Value.HeldByPerson))
+            .OrderBy(e => e.At)
+            .ToList();
+        bool IsRepeated(int first) => first >= 0 && first + 1 < repeatable.Count
+            && repeatable[first + 1].At - repeatable[first].At <= RepeatReachMillis(recordType);
+        Guid[] asked = [.. repeatable.Where((e, i) => e.HeldByPerson || IsRepeated(i - 1) || IsRepeated(i)).Select(e => e.Id)];
+        if (asked.Length == 0 || V4RecordTables.Of(recordType) is not { } table)
+            return;
+
+        var type = MutationAuditInterceptor.EntityName(table.Entity);
+        var acts = await db.MutationAuditLog.AsNoTracking()
+            .Where(a => a.EntityType == type && a.EntityId != null && asked.Contains(a.EntityId.Value)
+                && (a.Action == "restore"
+                    || (a.Action == "update" && a.ActorSubjectId != null && PersonEdits.PersonAuthTypes.Contains(a.AuthType!))))
+            .OrderBy(a => a.CreatedAt)
+            .Select(a => new { Id = a.EntityId!.Value, a.Action, a.ChangesJson, a.CreatedAt })
+            .ToListAsync(ct);
+        foreach (var record in acts
+            .Where(a => a.Action == "restore" || (a.ChangesJson is not null && PersonEdits.ChangesAPersonsField(table.Entity, a.ChangesJson)))
+            .GroupBy(a => a.Id))
+        {
+            var held = info[record.Key];
+            var edits = record.Where(a => a.Action == "update").Select(a => a.ChangesJson!).ToList();
+            var time = edits.Select(PersonEdits.TimeReplacedBy).FirstOrDefault(at => at is not null);
+            double? Replaced(string property) =>
+                edits.Select(edit => PersonEdits.NumberReplacedBy(edit, property)).FirstOrDefault(number => number is not null);
+            var (insulin, carbs) = (Replaced(nameof(MatchCriteria.Insulin)), Replaced(nameof(MatchCriteria.Carbs)));
+            info[record.Key] = held with
+            {
+                HeldByPerson = true,
+                HeldAt = record.Last().CreatedAt,
+                Given = held.Criteria.RepeatableChanged && (time ?? (object?)insulin ?? carbs) is not null
+                    ? held.Criteria with
+                    {
+                        RepeatableAt = time?.ToMills() ?? held.Criteria.RepeatableAt,
+                        Insulin = insulin ?? held.Criteria.Insulin,
+                        Carbs = carbs ?? held.Criteria.Carbs,
+                        RepeatableChanged = false,
+                    }
+                    : held.Criteria,
+            };
+        }
+    }
+
+    /// <summary>
     /// Every requested row of one entity type, soft-deleted included, as <paramref name="info"/> reads it.
     /// </summary>
     internal static async Task<Dictionary<Guid, RecordInfo>> LoadAsync<TEntity>(
@@ -188,6 +260,7 @@ public static class LinkedRecordTypes
     /// <see cref="UnlinkedAsync"/> for this type: its records created before the given instant with no
     /// link, event time within the optional bounds, each as the singleton group it would have been.
     /// </param>
+    /// <param name="Missed">The type's rows a <see cref="MissedLinks"/> pass links, a page at a time.</param>
     /// <param name="Input">A row of this type as a match input.</param>
     /// <param name="Pages">
     /// The type's rows with event time after the given instant (every row for null), as match inputs in
@@ -199,8 +272,18 @@ public static class LinkedRecordTypes
         Func<NocturneDbContext, CancellationToken, Task<int>> CountAsync,
         Func<NocturneDbContext, IQueryable<LinkedRecordEntity>> OrphanedLinks,
         Func<NocturneDbContext, long?, long?, DateTime, CancellationToken, Task<List<LinkedRecordEntity>>> Unlinked,
+        Func<NocturneDbContext, MissedWindow, CancellationToken, Task<MissedPage>> Missed,
         Func<object, DeduplicationInput> Input,
         Func<NocturneDbContext, DateTime?, CancellationToken, IAsyncEnumerable<InputPage>> Pages);
+
+    /// <summary>
+    /// The rows stored from <paramref name="Since"/> to before <paramref name="Until"/> that have no link, at most
+    /// <paramref name="Take"/> of them, after the row <paramref name="After"/>.
+    /// </summary>
+    internal readonly record struct MissedWindow(DateTime Since, DateTime Until, (DateTime UpdatedAt, Guid Id)? After, int Take);
+
+    /// <summary>The rows of a <see cref="MissedWindow"/> as match inputs, in the order they were stored, and the row it ends on.</summary>
+    internal sealed record MissedPage(List<DeduplicationInput> Inputs, (DateTime UpdatedAt, Guid Id)? Last);
 
     /// <summary>A page of <see cref="TypePhase.Pages"/>: its inputs and the event time it ends on.</summary>
     internal sealed record InputPage(List<DeduplicationInput> Inputs, DateTime End);
@@ -273,8 +356,49 @@ public static class LinkedRecordTypes
                     IsPrimary = true,
                 }).ToList();
             },
+            async (context, window, ct) =>
+            {
+                var rows = await MissedOf(live(context), context, key, idName, createdAtName, window).ToListAsync(ct);
+                var stored = createdAt.Compile();
+                return new MissedPage(
+                    [.. rows.OrderBy(r => stored(r.Row)).Select(r => ToInput(r.Row))],
+                    rows.Count == 0 ? null : (rows[^1].UpdatedAt, recordId(rows[^1].Row)));
+            },
             row => ToInput((TEntity)row),
             (context, after, ct) => PagesAsync(live(context), timestamp, ToInput, after, ct));
+    }
+
+    internal sealed record MissedRow<TEntity>(TEntity Row, DateTime UpdatedAt);
+
+    /// <summary>
+    /// The rows of <paramref name="set"/> in <paramref name="window"/>. No index covers the insert stamp, and a row is
+    /// never updated before it is stored, so the update stamp is bounded too: that ranges the
+    /// <c>(tenant_id, sys_updated_at, id)</c> index history reads page on.
+    /// </summary>
+    internal static IQueryable<MissedRow<TEntity>> MissedOf<TEntity>(
+        IQueryable<TEntity> set, NocturneDbContext context, string key, string idName, string createdAtName, MissedWindow window)
+        where TEntity : class
+    {
+        const string updatedAtName = nameof(ISystemTimestamped.SysUpdatedAt);
+        var (since, until) = (window.Since, window.Until);
+        var from = window.After?.UpdatedAt ?? since;
+        var rows = set.AsNoTracking()
+            .Where(e => EF.Property<DateTime>(e, updatedAtName) >= from
+                && EF.Property<DateTime>(e, createdAtName) >= since
+                && EF.Property<DateTime>(e, createdAtName) < until
+                && !context.LinkedRecords.Any(lr => lr.RecordType == key && lr.RecordId == EF.Property<Guid>(e, idName)));
+        if (window.After is { } after)
+        {
+            var (at, id) = after;
+            rows = rows.Where(e => EF.Property<DateTime>(e, updatedAtName) > at
+                || EF.Property<Guid>(e, idName).CompareTo(id) > 0);
+        }
+
+        return rows
+            .OrderBy(e => EF.Property<DateTime>(e, updatedAtName))
+            .ThenBy(e => EF.Property<Guid>(e, idName))
+            .Take(window.Take)
+            .Select(e => new MissedRow<TEntity>(e, EF.Property<DateTime>(e, updatedAtName)));
     }
 
     /// <summary>

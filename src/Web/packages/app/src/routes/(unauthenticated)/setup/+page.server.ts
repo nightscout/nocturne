@@ -4,8 +4,18 @@ import { SETUP_TENANT_COOKIE } from "#lib/server/request-host.js";
 import { isFreshInstallError } from "#lib/server/onboarding-check.js";
 import { setupStageFor } from "#lib/server/setup-hub.js";
 import { signInAddress } from "#lib/navigation/sign-in-address.js";
+import { SETUP_REFUSAL_PARAM } from "./setup-refusal.svelte";
 
-export const load: PageServerLoad = async ({ locals, cookies, parent }) => {
+/**
+ * What a signed-out visitor gets once setup is closed: the sign-in page, or, on the way back from a
+ * refused provider sign-in, a page that says why and offers it.
+ */
+function closed(url: URL, setupTenantSlug: string | null) {
+  if (!url.searchParams.has(SETUP_REFUSAL_PARAM)) redirect(302, signInAddress("/setup"));
+  return { setupRequired: false, tenantExists: true, setupTenantSlug, closed: true };
+}
+
+export const load: PageServerLoad = async ({ locals, cookies, parent, url }) => {
   const setupTenantSlug = cookies.get(SETUP_TENANT_COOKIE) ?? null;
   const { tenantless } = await parent();
 
@@ -35,13 +45,11 @@ export const load: PageServerLoad = async ({ locals, cookies, parent }) => {
     // report on and fails for that reason alone, not because the instance is unconfigured. The
     // fresh-install wizard on a deployment that already has tenants would be actively
     // misleading, so send the visitor to the sign-in it actually needs.
-    if (tenantless) {
-      redirect(302, signInAddress("/setup"));
-    }
+    if (tenantless) return closed(url, setupTenantSlug);
     // Any other API failure (network error, 500, etc.) — also show setup,
     // since we can't confirm the instance is healthy
     return { setupRequired: true, tenantExists: false, setupTenantSlug };
   }
 
-  redirect(302, signInAddress("/setup"));
+  return closed(url, setupTenantSlug);
 };

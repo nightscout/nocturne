@@ -92,8 +92,11 @@ async function countOf(tenant: Tenant, path: string): Promise<number> {
   return rows[0]!.count;
 }
 
+/** Naming date lifts the v1 four-day window. */
+const EVERY_ENTRY = "/api/v1/count/entries/where?find[date][$gte]=1";
+
 async function entryCount(tenant: Tenant): Promise<number> {
-  return countOf(tenant, "/api/v1/count/entries/where");
+  return countOf(tenant, EVERY_ENTRY);
 }
 
 async function treatments(tenant: Tenant): Promise<V1Treatment[]> {
@@ -208,10 +211,15 @@ describe("Nightscout migration", { timeout: 420_000 }, () => {
   });
 
   it("counts in the legacy [{_id, count}] shape, and [] when nothing matches", async () => {
-    const counted = await tenant.api.ok<unknown>("GET", "/api/v1/count/entries/where");
-    expect(counted).toEqual([{ _id: null, count: MIGRATION_ENTRY_COUNT }]);
-    expect(await tenant.api.ok<unknown>("GET", "/api/v1/count/entries/where?find[type]=sgv")).toEqual([{ _id: null, count: MIGRATION_ENTRY_COUNT }]);
-    expect(await tenant.api.ok<unknown>("GET", "/api/v1/count/entries/where?find[type]=mbg")).toEqual([]);
+    const all = [{ _id: null, count: MIGRATION_ENTRY_COUNT }];
+    expect(await tenant.api.ok<unknown>("GET", EVERY_ENTRY)).toEqual(all);
+    expect(await tenant.api.ok<unknown>("GET", `${EVERY_ENTRY}&find[type]=sgv`)).toEqual(all);
+    expect(await tenant.api.ok<unknown>("GET", `${EVERY_ENTRY}&find[sgv][$gte]=1`)).toEqual(all);
+    expect(await tenant.api.ok<unknown>("GET", `${EVERY_ENTRY}&find[type]=mbg`)).toEqual([]);
+  });
+
+  it("counts the last four days when the find names no date", async () => {
+    expect(await tenant.api.ok<unknown>("GET", "/api/v1/count/entries/where")).toEqual([]);
 
     const empty = await seedTenant();
     expect(await empty.api.ok<unknown>("GET", "/api/v1/count/entries/where")).toEqual([]);

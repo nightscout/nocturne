@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import type { Entry } from "#lib/websocket/types.js";
-import { GlucoseStatus } from "@nocturne/api-client";
+import { GlucoseStatus, SensorRangeSide } from "@nocturne/api-client";
 import { clockGlucoseSourceOf } from "./realtime-store.svelte";
 
 const MILLS = Date.UTC(2026, 11, 31, 14, 5);
@@ -76,6 +76,19 @@ describe("clockGlucoseSourceOf", () => {
     expect(source.currentBG).toBe(88);
   });
 
+  it("has no value, direction or range for a newest reading without a value", () => {
+    const newest = { sgv: 0, mills: MILLS, direction: "Flat" };
+    const source = clockGlucoseSourceOf(
+      storeWith([newest, { sgv: 110, mills: MILLS - 5 * 60_000 }]),
+      { statusOf: () => GlucoseStatus.UrgentLow, changeOf: () => null }
+    );
+
+    expect(source.currentBG).toBeNull();
+    expect(source.direction).toBe("");
+    expect(source.status).toBeUndefined();
+    expect(source.lastUpdated).toBe(MILLS);
+  });
+
   it("works out no change of its own from the readings it holds", () => {
     const source = clockGlucoseSourceOf(
       storeWith([
@@ -98,5 +111,14 @@ describe("clockGlucoseSourceOf", () => {
     });
 
     expect(source.currentBG).toBe(99);
+  });
+
+  it("says which side of the sensor's range the newest reading was past", () => {
+    const entry = { mills: MILLS, sgv: 401, outsideSensorRange: "Above" } as Entry;
+
+    expect(clockGlucoseSourceOf(storeWith([entry])).outsideSensorRange).toBe(SensorRangeSide.Above);
+    expect(
+      clockGlucoseSourceOf(storeWith([{ mills: MILLS, sgv: 401 } as Entry])).outsideSensorRange
+    ).toBeUndefined();
   });
 });

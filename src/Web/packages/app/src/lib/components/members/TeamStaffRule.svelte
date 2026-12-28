@@ -75,11 +75,13 @@
     {#if target !== null}
       <div class="flex flex-wrap gap-2">
         <ConfirmDialog
-          title={target === RULE_OWNER_APPROVES
-            ? "Approve each staff member yourself?"
-            : target === RULE_TEAM_TRUSTED
-              ? "Trust the whole team?"
-              : "Let the team decide?"}
+          title={
+            target === RULE_OWNER_APPROVES
+              ? "Approve each staff member yourself?"
+              : target === RULE_TEAM_TRUSTED
+                ? "Trust the whole team?"
+                : "Let the team decide?"
+          }
           confirmLabel="Change setting"
           onConfirm={confirm}
         >
@@ -91,27 +93,27 @@
               {#if target === RULE_OWNER_APPROVES}
                 <span class="block">
                   {#if narrows}
-                    Each new staff member of {team.teamName} in a group with this site waits for your
-                    approval. Approved staff stay approved.
+                    Each new staff member of {team.teamName} in a group with this site waits for
+                    your approval. Approved staff stay approved.
                   {:else}
-                    Each new staff member of {team.teamName} waits for your approval. Approved staff keep
-                    their access.
+                    Each new staff member of {team.teamName} waits for your approval. Approved staff
+                    keep their access.
                   {/if}
                 </span>
               {:else if target === RULE_TEAM_TRUSTED}
                 <span class="block">
                   {#if narrows && anyStopped}
-                    Every staff member of {team.teamName} that you did not stop and that is in a group
-                    with this site can see this site. You get no notices about them.
+                    Every staff member of {team.teamName} that you did not stop and that is in a
+                    group with this site can see this site. You get no notices about them.
                   {:else if narrows}
-                    Every staff member of {team.teamName} that is in a group with this site can see this
-                    site. You get no notices about them.
+                    Every staff member of {team.teamName} that is in a group with this site can see
+                    this site. You get no notices about them.
                   {:else if anyStopped}
-                    Every staff member of {team.teamName} that you did not stop can see this site. You
-                    get no notices about them.
+                    Every staff member of {team.teamName} that you did not stop can see this site.
+                    You get no notices about them.
                   {:else}
-                    Every staff member of {team.teamName} can see this site. You get no notices about
-                    them.
+                    Every staff member of {team.teamName} can see this site. You get no notices
+                    about them.
                   {/if}
                 </span>
                 {#if waiting > 0}
@@ -133,8 +135,8 @@
               {:else}
                 <span class="block">
                   {#if narrows}
-                    New staff of {team.teamName} can see this site as soon as the team puts them in a
-                    group with this site.
+                    New staff of {team.teamName} can see this site as soon as the team puts them in
+                    a group with this site.
                   {:else}
                     New staff of {team.teamName} can see this site at once.
                   {/if}

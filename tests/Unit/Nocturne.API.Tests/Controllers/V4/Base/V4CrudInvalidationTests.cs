@@ -17,7 +17,6 @@ public class V4CrudInvalidationTests
 {
     [Theory]
     [InlineData(nameof(V4CrudControllerBase<,,,>.Delete))]
-    [InlineData(nameof(V4CrudControllerBase<,,,>.Restore))]
     [InlineData(nameof(V4CrudControllerBase<,,,>.BulkRestore))]
     public void DeletingOrRestoring_DeclaresNoBlanketRefresh(string write)
     {

@@ -3,6 +3,7 @@ using Nocturne.API.Multitenancy;
 using Nocturne.API.Services.Jobs;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
+using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Jobs;
 using Nocturne.Core.Contracts.Multitenancy;
@@ -105,6 +106,14 @@ public class ConnectorSyncService : IConnectorSyncService
         CancellationToken ct
     )
     {
+        var result = await RunAsync(connectorId, request, ct);
+        if (!result.Success)
+            result.SourceEnd = ConnectorSourceEnds.Behind(connectorId, result.Reason, _timeProvider.GetUtcNow());
+        return result;
+    }
+
+    private async Task<SyncResult> RunAsync(string connectorId, SyncRequest request, CancellationToken ct)
+    {
         var loggedConnectorId = LogText.Sanitize(connectorId);
 
         if (request.WindowError() is { } windowError)
@@ -199,7 +208,7 @@ public class ConnectorSyncService : IConnectorSyncService
             return new SyncResult
             {
                 Success = false,
-                Reason = ConnectorSyncReason.Failed,
+                Reason = ConnectorFaults.ReasonOf(ex) ?? ConnectorSyncReason.Failed,
                 Message = $"Sync failed: {ex.Message}",
                 DurationMs = ElapsedMs(started),
             };

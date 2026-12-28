@@ -43,6 +43,25 @@ public sealed class TombstoneStore(INocturneDbContextFactory contexts, IAuditEnt
         return true;
     }
 
+    /// <inheritdoc />
+    public async Task<bool> IsErasedAsync(V3Collection collection, string id, CancellationToken ct)
+    {
+        await using var db = await contexts.CreateAsync(ct);
+        string[] tables = [.. V3CollectionTables.Collections[collection].Entities.Select(e => db.Model.FindEntityType(e)!.GetTableName()!)];
+        var forms = LegacyIdCase.LookupForms([id]);
+        var named = db.RecreationBlocks.AsNoTracking().Where(b => tables.Contains(b.RecordTable));
+        if (await named.AnyAsync(b => b.KeyKind != RecreationBlockKind.CorrelationId && forms.Contains(b.Key), ct))
+            return true;
+
+        // A uuid is served by its first 24 digits, whether it is the row's own or one an uploader chose
+        if (!MongoObjectId.IsObjectId(id))
+            return false;
+
+        var hex = id.ToLowerInvariant();
+        var served = $"{hex[..8]}-{hex[8..12]}-{hex[12..16]}-{hex[16..20]}-{hex[20..]}";
+        return await named.AnyAsync(b => b.KeyKind != RecreationBlockKind.CorrelationId && b.Key.StartsWith(served), ct);
+    }
+
     /// <summary>
     /// <paramref name="found"/> with every other tombstone of the tables of <paramref name="entities"/> that
     /// shares a correlation with one of them.
@@ -179,7 +198,6 @@ public sealed class TombstoneStore(INocturneDbContextFactory contexts, IAuditEnt
         await using var db = await contexts.CreateAsync(ct);
         await db.ExecuteInTransactionAsync(async token =>
         {
-            var audit = db.AuditContext;
             var now = db.NowAtStoredPrecision();
             foreach (var (entityType, ids) in ByTable(db.Model, tombstones))
             {
@@ -189,19 +207,36 @@ public sealed class TombstoneStore(INocturneDbContextFactory contexts, IAuditEnt
                 if (erased.Count == 0 || !typeof(IAuditable).IsAssignableFrom(entityType.ClrType))
                     continue;
 
-                var name = MutationAuditInterceptor.EntityName(entityType.ClrType);
-                var recorded = erased.Select(id => AuditedEntityIds.Recorded(entityType.ClrType, id, entityIds)).ToList();
-                await db.MutationAuditLog
-                    .Where(a => a.EntityType == name && a.EntityId != null && recorded.Contains(a.EntityId.Value))
-                    .ExecuteUpdateAsync(s => s.SetProperty(a => a.ChangesJson, (string?)null), token);
-
-                if (!audit.IsSystemMutation())
-                    db.MutationAuditLog.AddRange(recorded.Select(id =>
-                        MutationAuditLogEntity.Create(db.TenantId, audit, name, id, PermanentDeleteAction, null, now)));
+                await RecordErasureAsync(
+                    db, entityType.ClrType,
+                    [.. erased.Select(id => AuditedEntityIds.Recorded(entityType.ClrType, id, entityIds))], now, token);
             }
 
             await db.SaveChangesAsync(token);
         }, ct);
+    }
+
+    /// <summary>
+    /// Clears the values the audit rows of erased records hold and, unless the system erased them, adds a
+    /// <see cref="PermanentDeleteAction"/> row for each, which the caller saves in the erasure's transaction.
+    /// </summary>
+    /// <param name="db">The context the erasure runs in.</param>
+    /// <param name="clrType">The entity type erased.</param>
+    /// <param name="recordedIds">The erased records, by the ids the audit log holds (<see cref="AuditedEntityIds.Recorded"/>).</param>
+    /// <param name="now">When they were erased.</param>
+    /// <param name="ct">The cancellation token.</param>
+    internal static async Task RecordErasureAsync(
+        NocturneDbContext db, Type clrType, Guid[] recordedIds, DateTime now, CancellationToken ct)
+    {
+        var name = MutationAuditInterceptor.EntityName(clrType);
+        await db.MutationAuditLog
+            .Where(a => a.EntityType == name && a.EntityId != null && recordedIds.Contains(a.EntityId.Value))
+            .ExecuteUpdateAsync(s => s.SetProperty(a => a.ChangesJson, (string?)null), ct);
+
+        var audit = db.AuditContext;
+        if (!audit.IsSystemMutation())
+            db.MutationAuditLog.AddRange(recordedIds.Select(id =>
+                MutationAuditLogEntity.Create(db.TenantId, audit, name, id, PermanentDeleteAction, null, now)));
     }
 
     /// <summary>

@@ -95,12 +95,16 @@ public sealed class BasalRecords
         var recorded = StatisticsService.DeliveredWithin(TempBasals, Suspensions, From, untilMills);
         var (onInjections, unknown) = BasalRoute(window, untilMills);
         var gaps = window.Subtract(TimeOf(recorded));
-        var uncounted = gaps.Intersect(unknown)
-            .Union(TimeOf(recorded.Where(p => p.DeliveredRate() is null)));
+        var rateNotRecorded = TimeOf(recorded.Where(p => p.DeliveredRate() is null));
+        var uncounted = gaps.Intersect(unknown).Union(rateNotRecorded);
 
         var leftToSchedule = gaps.Subtract(onInjections).Subtract(unknown);
-        var profile = leftToSchedule.IsEmpty ? null : await schedule.ReadAsync(ct);
+        var needsSchedule = leftToSchedule.Union(rateNotRecorded);
+        var profile = needsSchedule.IsEmpty ? null : await schedule.ReadAsync(ct);
         List<TempBasal> fill = profile is null ? [] : Fill(leftToSchedule, profile);
+        var withoutSchedule = profile is null || (profile.Segments.Count == 0 && !HoldsAPumpRecord)
+            ? IntervalSet.Empty
+            : needsSchedule.Subtract(IntervalSet.Of(profile.Segments.Select(s => new MillsInterval(s.StartMills, s.EndMills))));
 
         return new DeliveredBasal(
             this,
@@ -109,9 +113,25 @@ public sealed class BasalRecords
             window,
             onInjections,
             uncounted.Union(leftToSchedule.Subtract(TimeOf(fill))),
+            withoutSchedule,
             [.. _algorithmBoluses.Select(at => at.ToMills()).Order()],
             [.. Doses().Order()],
             scheduleRead: profile is not null);
+    }
+
+    /// <summary>
+    /// Whether a record read shows a pump: a person on none has no basal schedule to miss. <see cref="Suspensions"/>
+    /// can hold those of a longer read (<see cref="Within"/>), so one counts when it changed or ran from
+    /// <see cref="ReadStart"/> to the window's end.
+    /// </summary>
+    internal bool HoldsAPumpRecord =>
+        _temps.Count > 0 || _algorithmBoluses.Count > 0 || SuspensionChanges(To.ToMills() + 1).Any()
+        || Suspensions.Until(To.ToMills()).Any(s => s.EndMills > ReadStart(From).ToMills());
+
+    private IEnumerable<long> SuspensionChanges(long beforeMills)
+    {
+        var readStart = ReadStart(From).ToMills();
+        return Suspensions.RecordedChanges.Where(at => at >= readStart && at < beforeMills);
     }
 
     /// <summary>
@@ -125,19 +145,21 @@ public sealed class BasalRecords
     /// the time before that a pump's, so a longer read judges an instant as a shorter one does. Pump records are read
     /// only to the window's end, so one between the window and a dose after it is not seen. With no dose read, the
     /// whole window is a pump's. A temp basal or an algorithm bolus makes the pump a closed loop, whose uploads may start
-    /// later than its use, so its time before the first of them is unknown. A temp basal's end and a suspension's
+    /// later than its use, so its time before the first of them is unknown. An extended bolus given beside the basal shows a
+    /// pump, and not a loop. A temp basal's end and a suspension's
     /// inferred end are not pump records.
     /// </remarks>
     private (IntervalSet OnInjections, IntervalSet Unknown) BasalRoute(IntervalSet window, long untilMills)
     {
-        var readStart = ReadStart(From).ToMills();
-        var loop = _temps.Select(t => t.StartMills)
+        var extendedBoluses = _temps.Where(t => t.ExtendedBolusRate is not null).Select(t => t.StartMills).Where(at => at < untilMills);
+        var loop = _temps.Where(t => t.ExtendedBolusRate is null).Select(t => t.StartMills)
             .Concat(_algorithmBoluses.Select(at => at.ToMills()))
             .Where(at => at < untilMills)
             .ToList();
         var beforeLoop = loop.Count == 0 ? IntervalSet.Empty : IntervalSet.Of(From.ToMills(), loop.Min());
         var pump = loop
-            .Concat(Suspensions.RecordedChanges.Where(at => at >= readStart && at < untilMills))
+            .Concat(extendedBoluses)
+            .Concat(SuspensionChanges(untilMills))
             .ToList();
         var doses = Doses().Where(at => at < untilMills).ToHashSet();
         if (doses.Count == 0)
@@ -209,6 +231,7 @@ public sealed class DeliveredBasal
     private readonly IntervalSet _pump;
     private readonly IntervalSet _onInjections;
     private readonly IntervalSet _uncounted;
+    private readonly IntervalSet _withoutSchedule;
     private readonly long[] _algorithmBoluses;
     private readonly long[] _doses;
 
@@ -219,6 +242,7 @@ public sealed class DeliveredBasal
         IntervalSet window,
         IntervalSet onInjections,
         IntervalSet uncounted,
+        IntervalSet withoutSchedule,
         long[] algorithmBoluses,
         long[] doses,
         bool scheduleRead)
@@ -227,6 +251,7 @@ public sealed class DeliveredBasal
         _window = window;
         _onInjections = onInjections;
         _uncounted = uncounted;
+        _withoutSchedule = withoutSchedule;
         _algorithmBoluses = algorithmBoluses;
         _doses = doses;
         Fill = fill;
@@ -255,6 +280,20 @@ public sealed class DeliveredBasal
 
     /// <summary>How much of the window has basal that is not known, so that no total counts it.</summary>
     public TimeSpan UncountedTime => TimeSpan.FromMilliseconds(_uncounted.TotalMs);
+
+    /// <summary><see cref="ScheduleMissingHoursWithin"/> over the whole window.</summary>
+    public double ScheduleMissingHours => HoursOf(_withoutSchedule);
+
+    /// <summary>
+    /// How many hours of <c>[fromMills, toMills)</c> had basal only a schedule could tell, and no schedule in force, to
+    /// one decimal. Zero when the schedule was not read, since the caller cannot tell whether there is one, and when
+    /// neither a pump record nor a schedule was found, since the person may have no pump.
+    /// </summary>
+    public double ScheduleMissingHoursWithin(long fromMills, long toMills) =>
+        HoursOf(_withoutSchedule.Intersect(IntervalSet.Of(fromMills, toMills)));
+
+    private static double HoursOf(IntervalSet time) =>
+        ScaledRounding.Round(TimeSpan.FromMilliseconds(time.TotalMs).TotalHours, 1);
 
     /// <summary>Whether the profile's basal schedule was read.</summary>
     public bool ScheduleRead { get; }
@@ -290,4 +329,6 @@ public sealed class DeliveredBasal
 /// <param name="BasalUnits">The basal delivered, the schedule included.</param>
 /// <param name="UncountedTime">How much of the window has basal that is not known, so is not in <paramref name="BasalUnits"/>.</param>
 /// <param name="TempBasalsRead">How many temp basals were read, to compare with the limit given.</param>
-public sealed record PumpDelivered(double BasalUnits, TimeSpan UncountedTime, int TempBasalsRead);
+/// <param name="ExtendedBoluses">The extended boluses <paramref name="BasalUnits"/> leaves to the boluses.</param>
+public sealed record PumpDelivered(
+    double BasalUnits, TimeSpan UncountedTime, int TempBasalsRead, ExtendedBolusCopies ExtendedBoluses);

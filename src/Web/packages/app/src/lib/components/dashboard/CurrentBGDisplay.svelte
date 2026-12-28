@@ -14,12 +14,13 @@
     glucoseUnits,
     hiddenLegacyFallbacks,
   } from "#lib/stores/appearance-store.svelte.js";
-  import { directionGlyph } from "@nocturne/ui/glucose";
+  import { directionGlyph, shownDirection } from "@nocturne/ui/glucose";
   import StatusPill from "#lib/components/status-pills/StatusPill.svelte";
   import IOBPill from "#lib/components/status-pills/IOBPill.svelte";
   import COBPill from "#lib/components/status-pills/COBPill.svelte";
   import BasalPill from "#lib/components/status-pills/BasalPill.svelte";
   import LoopPill from "#lib/components/status-pills/LoopPill.svelte";
+  import PumpValuePill from "#lib/components/status-pills/PumpValuePill.svelte";
   import TrackerPillBar from "#lib/components/status-pills/TrackerPillBar.svelte";
   import { visibleLegacyFallbacks } from "#lib/components/status-pills/tracker-pill-visibility.js";
   import * as ToggleGroup from "#lib/components/ui/toggle-group/index.js";
@@ -31,16 +32,18 @@
     formatLocale,
     relativeAge,
     prefersHour12,
-    bgText,
   } from "#lib/utils/formatting.js";
+  import { plural } from "#lib/utils/plural.js";
   import Clock from "@lucide/svelte/icons/clock";
   import {
     displayedGlucose,
     isCurrentReadingStale,
   } from "#lib/stores/current-glucose-status.svelte.js";
+  import { serverTime } from "#lib/stores/server-clock.svelte.js";
   import { statusPills } from "#lib/stores/status-pills.svelte.js";
   import { getGlucoseTileVariant } from "#lib/utils/glucose-status.js";
   import { glucoseReadingText } from "#lib/utils/glucose-reading-text.svelte.js";
+  import { shownGlucose } from "#lib/utils/shown-glucose.svelte.js";
   import { IsMobile } from "#lib/hooks/is-mobile.svelte.js";
   import { trackUnwashedFill } from "./glucose-tile-wash-state.svelte";
   import { stillArtwork } from "#lib/watercolour-deferral.svelte.js";
@@ -85,8 +88,9 @@
 
   // Format values based on user's unit preference
   const units = $derived(glucoseUnits.current);
-  const displayCurrentBG = $derived(value === null ? "\u2014" : bgText(value, units));
-  const displayBgDelta = $derived(value === null ? "" : formatGlucoseDelta(rawBgDelta, units));
+  const displayCurrentBG = $derived(
+    value === null ? "\u2014" : shownGlucose(value, glucose.outsideSensorRange, units)
+  );
   const displayDemoMode = $derived(realtimeStore.demoMode);
 
   // Current time state (updated every second) from shared store
@@ -95,6 +99,10 @@
   // Stale and connection status
   const isStale = $derived(isCurrentReadingStale(realtimeStore));
   const isDisconnected = $derived(realtimeStore.connectionUnavailable);
+  // The trend of a stale reading is dropped: it describes a reading that is no longer current.
+  const displayBgDelta = $derived(
+    value === null || isStale ? "" : formatGlucoseDelta(rawBgDelta, units)
+  );
 
   const isLoading = $derived(value === null && !realtimeStore.currentReadingLoaded);
   // The mobile header speaks the reading below this width, so the dashboard stays silent there.
@@ -119,7 +127,7 @@
 
   function formatTimeSinceLastReading(): string {
     return relativeAge(lastUpdated, {
-      now: currentTime.getTime(),
+      now: serverTime(realtimeStore.now),
       fallback: "Unknown",
     });
   }
@@ -144,12 +152,17 @@
   // ---- Nightscout layout ----
   /** The focus ranges of Nightscout's "Hours" row. */
   const FOCUS_HOURS = [2, 3, 4, 6, 12, 24, 48] as const;
-  const arrow = $derived(directionGlyph(glucose.direction));
+  const direction = $derived(shownDirection(glucose.direction, glucose.outsideSensorRange));
+  const arrow = $derived(
+    value === null || direction === null || isStale ? "" : directionGlyph(direction)
+  );
   const readingTone = $derived(
     isStale || isDisconnected ? "" : getGlucoseStatusClass(glucose.status)
   );
   const minutesAgo = $derived(
-    lastUpdated ? Math.max(0, Math.floor((currentTime.getTime() - lastUpdated) / 60000)) : null
+    lastUpdated
+      ? Math.max(0, Math.floor((serverTime(realtimeStore.now) - lastUpdated) / 60000))
+      : null
   );
   const legacyFallbacks = $derived(
     visibleLegacyFallbacks(realtimeStore.legacyFallbacks, hiddenLegacyFallbacks.current)
@@ -201,9 +214,9 @@
           <span class="ns-current-bg tabular-nums">{isLoading ? "---" : displayCurrentBG}</span>
           <span class="ns-direction" aria-hidden="true">{arrow}</span>
         </div>
-        <span role="status" aria-live="polite" aria-atomic="true" class="sr-only"
-          >{announcement}</span
-        >
+        <span role="status" aria-live="polite" aria-atomic="true" class="sr-only">
+          {announcement}
+        </span>
         <div class="ns-major-pills">
           {#if displayBgDelta}
             <span data-pill-flip class="contents">
@@ -211,7 +224,7 @@
             </span>
           {/if}
           {#if railItems.includes(RailItemId.Iob)}
-            <IOBPill data={pills.iob} noInsulinActionTime={pills.noInsulinActionTime} />
+            <IOBPill data={pills.iob} iobMissingSettings={pills.iobMissingSettings} />
           {/if}
         </div>
         <div class="ns-minor-pills">
@@ -224,6 +237,7 @@
               definitions={realtimeStore.trackerDefinitions}
               fallbacks={legacyFallbacks}
               now={realtimeStore.now}
+              sensorReadings={realtimeStore.sensorReadings}
               onComplete={handleTrackerComplete}
               class="contents"
             />
@@ -244,20 +258,17 @@
         <div class="ns-clock tabular-nums">{formattedLocalTime}</div>
         <div class="ns-status-pills">
           {#if minutesAgo !== null}
-            <span data-pill-flip class="contents">
-              <StatusPill
-                value={String(minutesAgo)}
-                label="min ago"
-                level={isStale || isDisconnected ? "urgent" : "none"}
-                showPopover={false}
-              />
-            </span>
+            <StatusPill
+              value={plural(minutesAgo, ["# min ago", "# min ago"])}
+              level={isStale || isDisconnected ? "urgent" : "none"}
+              showPopover={false}
+            />
           {/if}
           {#if railItems.includes(RailItemId.Reservoir) && realtimeStore.currentReservoir !== null}
-            <StatusPill
+            <PumpValuePill
               value="{realtimeStore.currentReservoir.toFixed(1)}U"
               label="Pump"
-              showPopover={false}
+              atMills={realtimeStore.pumpValuesMills}
             />
           {/if}
           {#if railItems.includes(RailItemId.Loop)}
@@ -298,6 +309,7 @@
           {#if value === null && !isLoading}
             <GlucoseUnavailable
               class="sr-only"
+              refused={glucose.readRefused}
               failed={glucose.readFailed}
               empty="No glucose reading"
             />

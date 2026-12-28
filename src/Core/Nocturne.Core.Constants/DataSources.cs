@@ -273,6 +273,9 @@ public static class DataSources
     // Helper Methods
     // ============================================================================
 
+    /// <summary>The sources <see cref="IsEphemeral"/> names, for a query that cannot call it.</summary>
+    public static readonly IReadOnlyList<string> EphemeralSources = [DemoService, Testing];
+
     /// <summary>
     /// Returns <see langword="true"/> if the data source represents demo/test data that can be safely deleted.
     /// Matches <see cref="DemoService"/> and <see cref="Testing"/>.
@@ -281,7 +284,7 @@ public static class DataSources
     /// <returns><see langword="true"/> if <paramref name="dataSource"/> is ephemeral; otherwise <see langword="false"/>.</returns>
     public static bool IsEphemeral(string? dataSource)
     {
-        return dataSource is DemoService or Testing;
+        return dataSource is not null && EphemeralSources.Contains(dataSource);
     }
 
     /// <summary>
@@ -317,6 +320,15 @@ public static class DataSources
     public static readonly FrozenSet<string> GlucoseRelayConnectors = FrozenSet.Create(
         StringComparer.OrdinalIgnoreCase,
         [.. RelayConnectors, .. GlucoseOnlyRelayConnectors]);
+
+    private const string ConnectorSuffix = "-connector";
+
+    /// <summary>
+    /// Whether <paramref name="dataSource"/> is the source of a connector, which every connector's
+    /// registered source id ends as.
+    /// </summary>
+    public static bool IsConnector([NotNullWhen(true)] string? dataSource) =>
+        dataSource?.EndsWith(ConnectorSuffix, StringComparison.OrdinalIgnoreCase) == true;
 
     /// <summary>Whether a record with <paramref name="dataSource"/> was pulled from an upstream Nightscout site by the Nightscout connector. Compared with case, unlike <see cref="IsRelay"/>.</summary>
     public static bool IsNightscoutConnector(string? dataSource) => dataSource == NightscoutConnector;

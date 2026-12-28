@@ -1,3 +1,4 @@
+using Nocturne.Core.Models;
 using FluentAssertions;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -388,7 +389,7 @@ public class JsonMergePatchTests
     {
         var act = () => EnsureNames(patch);
 
-        act.Should().Throw<ArgumentException>().WithMessage($"{path} *");
+        act.Should().Throw<InputRefusedException>().WithMessage($"{path} is not a property of *");
     }
 
     [Theory]

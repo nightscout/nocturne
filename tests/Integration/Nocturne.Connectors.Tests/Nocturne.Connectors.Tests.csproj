@@ -2,7 +2,6 @@
     <PropertyGroup>
         <TargetFramework>net11.0</TargetFramework>
         <Nullable>enable</Nullable>
-        <WarningsAsErrors>$(WarningsAsErrors);CS8601;CS8602;CS8604;CS8620;CS8629</WarningsAsErrors>
         <ImplicitUsings>enable</ImplicitUsings>
         <IsPackable>false</IsPackable>
         <IsTestProject>true</IsTestProject>

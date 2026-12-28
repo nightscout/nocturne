@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Text.Json.Nodes;
 using FluentAssertions;
 using Nocturne.API.Services.Relay;
+using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 
 namespace Nocturne.API.Tests.Services.Relay;
@@ -13,7 +14,7 @@ namespace Nocturne.API.Tests.Services.Relay;
 [Trait("Category", "Unit")]
 public sealed class RelayDirectorySyncTests : IAsyncLifetime
 {
-    private static readonly TimeSpan Wait = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan Wait = Eventually.DefaultPatience;
 
     private const string Stale = "111111111111111111";
     private const string Linked = "222222222222222222";
@@ -31,9 +32,8 @@ public sealed class RelayDirectorySyncTests : IAsyncLifetime
             return $$"""{"type":"link_result","id":"{{frame["id"]}}","ok":true}""";
         };
         await _rig.ConnectAsync();
-        await _rig.Worker.TickAsync(CancellationToken.None);
-        await _rig.Worker.TickAsync(CancellationToken.None);
-        await Until(() => _rig.Chat.Discord is not null);
+        await _rig.OpenAsync();
+        await RelayRig.Until(() => _rig.Chat.Discord is not null);
     }
 
     public async Task DisposeAsync()
@@ -191,14 +191,8 @@ public sealed class RelayDirectorySyncTests : IAsyncLifetime
 
     private async Task ReconnectAsync()
     {
-        for (var waited = TimeSpan.Zero; !_rig.Chat.Greeted && waited <= RelayWorker.MaxBackoff; waited += TimeSpan.FromMilliseconds(250))
-        {
-            _rig.Time.Advance(TimeSpan.FromMilliseconds(250));
-            await _rig.Worker.TickAsync(CancellationToken.None);
-            await Task.Delay(20);
-        }
-
-        _rig.Chat.Greeted.Should().BeTrue();
+        await _rig.ReconnectAsync();
+        await RelayRig.Until(() => _rig.Chat.Greeted);
     }
 
     [Fact]
@@ -209,12 +203,7 @@ public sealed class RelayDirectorySyncTests : IAsyncLifetime
         (await _rig.Worker.SessionTask!.WaitAsync(Wait)).Should().BeNull();
 
         _rig.Relay.FailSends = false;
-        for (var waited = TimeSpan.Zero; !sync.IsCompleted && waited <= RelayWorker.MaxBackoff; waited += TimeSpan.FromMilliseconds(250))
-        {
-            _rig.Time.Advance(TimeSpan.FromMilliseconds(250));
-            await _rig.Worker.TickAsync(CancellationToken.None);
-            await Task.WhenAny(sync, Task.Delay(20));
-        }
+        await _rig.ReconnectAsync();
 
         await sync.WaitAsync(Wait);
         _frames.Should().ContainSingle(f => f["type"]!.GetValue<string>() == RelayProtocol.Frames.LinkRemove);
@@ -227,9 +216,9 @@ public sealed class RelayDirectorySyncTests : IAsyncLifetime
         await _rig.DirectorySync.StartAsync(CancellationToken.None);
         try
         {
-            await Until(() => _rig.DirectorySync.ExecuteTask is { IsCompleted: true } || _rig.DiscordStore.FailNextSave is null);
+            await RelayRig.Until(() => _rig.DirectorySync.ExecuteTask is { IsCompleted: true } || _rig.DiscordStore.FailNextSave is null);
             _rig.Chat.WakeDirectory();
-            await Until(() => _rig.DirectorySync.ExecuteTask is { IsCompleted: true } || _rig.DiscordStore.HellosSaved == 1);
+            await RelayRig.Until(() => _rig.DirectorySync.ExecuteTask is { IsCompleted: true } || _rig.DiscordStore.HellosSaved == 1);
 
             _rig.DirectorySync.ExecuteTask!.IsCompleted.Should().BeFalse();
             _rig.DiscordStore.HellosSaved.Should().Be(1);
@@ -243,11 +232,4 @@ public sealed class RelayDirectorySyncTests : IAsyncLifetime
 
     private RelayLinkProof Proof(string userId) =>
         new(userId, "proof-" + userId, _rig.Time.GetUtcNow() + RelayInboundForwarder.ProofKeptFor);
-
-    private static async Task Until(Func<bool> condition)
-    {
-        using var timeout = new CancellationTokenSource(Wait);
-        while (!condition())
-            await Task.Delay(10, timeout.Token);
-    }
 }

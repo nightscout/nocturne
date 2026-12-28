@@ -99,7 +99,7 @@ describe("reports overview cards", () => {
 
   it("shows the reading count while the analysis card still loads", async () => {
     queries.count = counted();
-    render(ReportsOverviewPage);
+    await render(ReportsOverviewPage);
 
     await expect.element(page.getByText(/4,321\s+readings/)).toBeVisible();
     await expect
@@ -112,7 +112,7 @@ describe("reports overview cards", () => {
 
   it("shows the analysis cards while the reading count still loads", async () => {
     queries.analysis = analysed();
-    render(ReportsOverviewPage);
+    await render(ReportsOverviewPage);
 
     await expect.element(page.getByRole("heading", { name: "Time in range" })).toBeVisible();
     await expect
@@ -126,7 +126,7 @@ describe("reports overview cards", () => {
   it("puts the analysis card in error and retries only that card, while the count shows", async () => {
     queries.count = counted();
     queries.analysis = failed("The analytics service is down");
-    render(ReportsOverviewPage);
+    await render(ReportsOverviewPage);
 
     await expect.element(page.getByText("The analytics service is down")).toBeVisible();
     await expect.element(page.getByText(/4,321\s+readings/)).toBeVisible();
@@ -143,7 +143,7 @@ describe("reports overview cards", () => {
   it("puts the count in error and retries only the count, while the analysis cards show", async () => {
     queries.count = failed("The count service is down");
     queries.analysis = analysed();
-    render(ReportsOverviewPage);
+    await render(ReportsOverviewPage);
 
     await expect.element(page.getByText("Could not load the reading count.")).toBeVisible();
     await expect.element(page.getByRole("heading", { name: "Time in range" })).toBeVisible();
@@ -157,7 +157,7 @@ describe("reports overview cards", () => {
   it("names what each retry button retries when the count and the analysis both fail", async () => {
     queries.count = failed("The count service is down");
     queries.analysis = failed("The analytics service is down");
-    render(ReportsOverviewPage);
+    await render(ReportsOverviewPage);
 
     await expect.element(page.getByText("The analytics service is down")).toBeVisible();
 
@@ -183,7 +183,7 @@ describe("reports overview cards", () => {
   it("keeps the analysis on screen with a status line while a new range loads", async () => {
     queries.count = counted();
     queries.analysis = analysed({ loading: () => true });
-    render(ReportsOverviewPage);
+    await render(ReportsOverviewPage);
 
     await expect.element(page.getByRole("heading", { name: "Time in range" })).toBeVisible();
     await expect.element(page.getByText("Loading the selected range")).toBeVisible();
@@ -197,7 +197,7 @@ describe("reports overview cards", () => {
     queries.epoch.read = () => epoch;
     queries.count = counted();
     queries.analysis = analysed();
-    render(ReportsOverviewPage);
+    await render(ReportsOverviewPage);
     await expect.element(page.getByRole("heading", { name: "Time in range" })).toBeVisible();
 
     queries.analysis = pending();
@@ -216,7 +216,7 @@ describe("reports overview cards", () => {
     queries.epoch.read = () => epoch;
     queries.count = counted();
     queries.analysis = analysed();
-    render(ReportsOverviewPage);
+    await render(ReportsOverviewPage);
     await expect.element(page.getByText(/4,321\s+readings/)).toBeVisible();
 
     queries.count = pending();

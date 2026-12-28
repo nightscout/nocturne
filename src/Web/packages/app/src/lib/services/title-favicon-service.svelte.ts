@@ -8,9 +8,10 @@
 import { browser } from "$app/env";
 import type { TitleFaviconSettings } from "#lib/components/settings/title-favicon-settings.js";
 import { bg as formatBg, bgDelta as formatBgDelta } from "#lib/utils/formatting.js";
-import { directionGlyph, type GlucoseTileVariant } from "@nocturne/ui/glucose";
+import { shownGlucose } from "#lib/utils/shown-glucose.svelte.js";
+import { directionGlyph, shownDirection, type GlucoseTileVariant } from "@nocturne/ui/glucose";
 import { renderGlucoseIcon } from "@nocturne/ui/glucose-icon";
-import type { AlarmVisualSettings, GlucoseStatus } from "@nocturne/api-client";
+import type { AlarmVisualSettings, GlucoseStatus, SensorRangeSide } from "@nocturne/api-client";
 import { getGlucoseTileVariant, getGlucoseVariantProperty } from "#lib/utils/glucose-status.js";
 import { getEngineHost } from "water-ui";
 
@@ -53,7 +54,8 @@ export class TitleFaviconService {
   private currentAlarmVisual: AlarmVisualSettings | null = null;
 
   // Current values for flashing
-  private currentBg = 0;
+  private currentBg: number | null = null;
+  private currentSide: SensorRangeSide | undefined;
   private currentStatus: GlucoseTileVariant = "neutral";
   private currentTitle = "";
 
@@ -100,7 +102,8 @@ export class TitleFaviconService {
   /**
    * Update the browser title and favicon based on current glucose data
    *
-   * @param bg - Current blood glucose value
+   * @param bg - Current blood glucose value, null when the newest reading has none. The title and
+   *   the favicon then drop a value they show, and else stay the page's own
    * @param direction - Trend direction
    * @param delta - Change over 5 minutes in mg/dL, null when the server has none
    * @param settings - Title/favicon settings
@@ -108,16 +111,19 @@ export class TitleFaviconService {
    * @param isDisconnected - Whether the client is disconnected from server
    * @param isStale - Whether the data is stale (old)
    * @param timeSinceReading - Human-readable time since last reading (e.g., "5m ago")
+   * @param side - The side of the sensor's range the reading was past. The favicon then has no
+   *   value, since the word does not fit in it and the number is a stand-in
    */
   update(
-    bg: number,
+    bg: number | null,
     direction: string,
     delta: number | null,
     settings: TitleFaviconSettings,
     variant: GlucoseTileVariant,
     isDisconnected: boolean = false,
     isStale: boolean = false,
-    timeSinceReading: string = ""
+    timeSinceReading: string = "",
+    side?: SensorRangeSide
   ): void {
     if (!browser || !this.initialized) return;
     if (!settings.enabled) {
@@ -125,14 +131,16 @@ export class TitleFaviconService {
       return;
     }
 
+    if (bg === null && !this.currentTitle && !this.lastFavicon) return;
+
     // Store current values for flashing
     this.currentBg = bg;
+    this.currentSide = side;
     this.currentStatus = variant;
 
     // Update title
     if (settings.showBgValue || settings.showDirection || settings.showDelta) {
       this.currentTitle = this.buildTitle(
-        bg,
         direction,
         delta,
         settings,
@@ -151,7 +159,7 @@ export class TitleFaviconService {
       this.lastFavicon = null;
     } else if (this.canvas && this.ctx && this.linkElement) {
       this.lastFavicon = {
-        bg: settings.faviconShowBg ? bg : null,
+        bg: settings.faviconShowBg && !side ? bg : null,
         variant,
         muted: isDisconnected || isStale || !settings.faviconColorCoded,
       };
@@ -200,11 +208,9 @@ export class TitleFaviconService {
 
   /** Stop flashing animation */
   stopFlashing(): void {
-    if (!browser) return;
-    if (this.flashInterval) {
-      clearInterval(this.flashInterval);
-      this.flashInterval = null;
-    }
+    if (!browser || !this.flashInterval) return;
+    clearInterval(this.flashInterval);
+    this.flashInterval = null;
     this.isFlashOn = false;
     this.currentAlarmVisual = null;
 
@@ -212,7 +218,12 @@ export class TitleFaviconService {
     if (this.currentTitle) {
       document.title = this.currentTitle;
     }
-    // Favicon will be updated on next update() call
+    if (this.lastFavicon) {
+      this.redrawFavicon();
+    } else if (this.linkElement && this.originalFavicon) {
+      this.pendingFavicon = null;
+      this.linkElement.href = this.originalFavicon;
+    }
   }
 
   /** Apply the current flash state to title and favicon */
@@ -223,12 +234,12 @@ export class TitleFaviconService {
       // Flash ON - show warning state
       const statusLabel = STATUS_LABELS[this.currentStatus];
       if (statusLabel) {
-        document.title = `${statusLabel} - ${formatBg(this.currentBg)}`;
+        document.title = this.currentSide ? statusLabel : `${statusLabel} - ${this.titleValue()}`;
       }
 
       // Update favicon with alarm color
       if (this.canvas && this.ctx && this.linkElement && this.currentAlarmVisual) {
-        const bg = this.currentBg;
+        const bg = this.currentSide ? null : this.currentBg;
         const color = this.currentAlarmVisual.flashColor || statusColor(this.currentStatus);
         this.paintFavicon(() => this.generateFaviconDataUrl(bg, color));
       }
@@ -243,7 +254,7 @@ export class TitleFaviconService {
           this.linkElement.href = this.originalFavicon;
         } else if (this.canvas && this.ctx) {
           // Generate dim favicon
-          const bg = this.currentBg;
+          const bg = this.currentSide ? null : this.currentBg;
           const color = resolveCssVar("--muted-foreground");
           this.paintFavicon(() => this.generateFaviconDataUrl(bg, color));
         }
@@ -251,9 +262,15 @@ export class TitleFaviconService {
     }
   }
 
+  private titleValue(): string {
+    if (this.currentBg === null) return "--";
+    return this.currentSide
+      ? shownGlucose(this.currentBg, this.currentSide)
+      : String(formatBg(this.currentBg));
+  }
+
   /** Build the browser title string */
   private buildTitle(
-    bg: number,
     direction: string,
     delta: number | null,
     settings: TitleFaviconSettings,
@@ -277,14 +294,16 @@ export class TitleFaviconService {
     const bgParts: string[] = [];
 
     if (settings.showBgValue) {
-      bgParts.push(String(formatBg(bg)));
+      bgParts.push(this.titleValue());
     }
 
-    if (settings.showDirection && !isDisconnected && direction) {
-      bgParts.push(directionGlyph(direction));
+    const hasTrend = this.currentBg !== null && !isDisconnected && !isStale;
+    const shown = shownDirection(direction, this.currentSide);
+    if (settings.showDirection && hasTrend && shown) {
+      bgParts.push(directionGlyph(shown));
     }
 
-    if (settings.showDelta && delta != null && !isDisconnected) {
+    if (settings.showDelta && delta != null && hasTrend) {
       bgParts.push(formatBgDelta(delta));
     }
 
@@ -360,6 +379,7 @@ export class TitleFaviconService {
     this.classObserver?.disconnect();
     this.classObserver = null;
     this.lastFavicon = null;
+    this.currentTitle = "";
     this.pendingFavicon = null;
     this.canvas = null;
     this.ctx = null;

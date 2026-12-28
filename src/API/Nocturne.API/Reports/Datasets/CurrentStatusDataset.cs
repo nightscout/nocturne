@@ -20,9 +20,10 @@ internal sealed record CurrentStatusParameters : ReportDatasetParameters
 }
 
 /// <summary>
-/// One row as it is now: the hours since the latest trusted canonical reading (<see cref="ICanonicalGlucoseService.GetLatestTrustedAsync"/>,
-/// as the People overview reads it) and, with alerts.read, the hours left on the sensor and the site trackers, from
-/// each running tracker's expected end as the overview condenses it (<see cref="TrackerStatusCondenser.TrackerStatusNow.HoursLeft"/>).
+/// One row as it is now: the hours since the latest canonical reading with a value
+/// (<see cref="ICanonicalGlucoseService.GetLatestUsableAsync"/>), as signal loss and the People overview count them,
+/// and, with alerts.read, the hours left on the sensor and the site trackers, from each running tracker's expected end
+/// as the overview condenses it (<see cref="TrackerStatusCondenser.TrackerStatusNow.HoursLeft"/>).
 /// With treatments.read it also gives the insulin and carbs on board, as the overview reads them
 /// (<see cref="OnBoardFigures"/>); one that is not known is no data. The latest reading's rate of change is the
 /// alert engine's own (<see cref="ReadingTrend"/>). With food.read it gives the hours since the latest fluid record
@@ -62,7 +63,7 @@ internal sealed class CurrentStatusDataset : ReportDataset<CurrentStatusParamete
     public override IReadOnlyList<ReportField> Fields { get; } =
     [
         new(HoursSinceReading, "Hours since the last reading", ReportFieldKind.Number, "h",
-            "Hours from the latest glucose reading to now.") { FlagFact = ReportFlagFact.Live },
+            "Hours from the latest glucose reading that has a value to now.") { FlagFact = ReportFlagFact.Live },
         new(GlucoseRate, "Glucose rate of change", ReportFieldKind.Number, ReportField.GlucoseRateUnit,
             "How fast glucose is rising (positive) or falling (negative) at the latest reading, as the alert engine reads it. Blank when the reading has no rate.") { FlagFact = ReportFlagFact.Live },
         new(SensorHoursLeft, "Sensor hours left", ReportFieldKind.Number, "h",
@@ -97,7 +98,9 @@ internal sealed class CurrentStatusDataset : ReportDataset<CurrentStatusParamete
     {
         var services = request.Services;
         var now = request.Now ?? services.GetRequiredService<TimeProvider>().GetUtcNow();
-        var latest = await services.GetRequiredService<ICanonicalGlucoseService>().GetLatestTrustedAsync(cancellationToken);
+        var canonical = services.GetRequiredService<ICanonicalGlucoseService>();
+        var latest = await canonical.GetPrimaryAsync(now.UtcDateTime, cancellationToken)
+            ?? await canonical.GetLatestUsableAsync(DateTime.UnixEpoch, DeviceClockSkew.LatestCredible(now.UtcDateTime), cancellationToken);
         var trackers = request.HasScope(Scope.AlertsRead);
         var active = trackers
             ? await services.GetRequiredService<ITrackerRepository>().GetActiveInstancesAsync(cancellationToken)
@@ -108,7 +111,7 @@ internal sealed class CurrentStatusDataset : ReportDataset<CurrentStatusParamete
             : null;
         var trend = latest is null
             ? default
-            : await ReadingTrend.ForAsync(latest, services.GetRequiredService<ICanonicalGlucoseService>(), cancellationToken);
+            : await ReadingTrend.ForAsync(latest, canonical, cancellationToken);
         var row = RowOf(latest, trend.Rate, active, onBoard, now, request.ReadLog);
         if (request.HasScope(Scope.FoodRead))
         {
@@ -136,7 +139,7 @@ internal sealed class CurrentStatusDataset : ReportDataset<CurrentStatusParamete
     }
 
     /// <summary>
-    /// The row from a latest reading and its rate of change (<paramref name="rate"/>, mg/dL per minute), the running trackers and the on board figures already read, and what they took
+    /// The row from the latest reading with a value and its rate of change (<paramref name="rate"/>, mg/dL per minute), the running trackers and the on board figures already read, and what they took
     /// recorded in <paramref name="readLog"/>. <paramref name="active"/> is null for a reader without
     /// <see cref="Scope.AlertsRead"/>, whose row leaves the tracker fields out, and <paramref name="onBoard"/> for one
     /// without <see cref="Scope.TreatmentsRead"/>, whose row leaves the on board fields out. The People overview reads
@@ -225,22 +228,22 @@ internal sealed class CurrentStatusDataset : ReportDataset<CurrentStatusParamete
     {
         var facts = new List<ReportFact>();
         if (row.GetValueOrDefault(HoursSinceReading) is double since)
-            facts.Add(new ReportFact("Last reading", ReportFacts.Number(since), "h", "ago", [HoursSinceReading]));
+            facts.Add(ReportFacts.Figure("Last reading", since, "h", note: ReportText.Words("ago")).Of(HoursSinceReading));
         if (row.GetValueOrDefault(GlucoseRate) is double rate)
-            facts.Add(new ReportFact(
-                "Glucose rate", ReportFacts.Number(SensorDetailDataset.Rate(rate, useMmol)!.Value, RateFormat), $"{ReportFacts.GlucoseUnit(useMmol)}/min", null, [GlucoseRate]));
+            facts.Add(ReportFacts.Figure(
+                "Glucose rate", SensorDetailDataset.Rate(rate, useMmol), $"{ReportFacts.GlucoseUnit(useMmol)}/min", RateFormat).Of(GlucoseRate));
         if (row.GetValueOrDefault(SensorHoursLeft) is double sensor)
-            facts.Add(new ReportFact("Sensor", ReportFacts.Number(sensor), "h", "left", [SensorHoursLeft]));
+            facts.Add(ReportFacts.Figure("Sensor", sensor, "h", note: ReportText.Words("left")).Of(SensorHoursLeft));
         if (row.GetValueOrDefault(SiteHoursLeft) is double site)
-            facts.Add(new ReportFact("Site", ReportFacts.Number(site), "h", "left", [SiteHoursLeft]));
+            facts.Add(ReportFacts.Figure("Site", site, "h", note: ReportText.Words("left")).Of(SiteHoursLeft));
         if (row.GetValueOrDefault(InsulinOnBoard) is double insulin)
-            facts.Add(new ReportFact("Insulin on board", ReportFacts.Number(insulin, InsulinFormat), "U", null, [InsulinOnBoard]));
+            facts.Add(ReportFacts.Figure("Insulin on board", insulin, "U", InsulinFormat).Of(InsulinOnBoard));
         if (row.GetValueOrDefault(CarbsOnBoard) is double carbs)
-            facts.Add(new ReportFact("Carbs on board", ReportFacts.Number(carbs, CarbsFormat), "g", null, [CarbsOnBoard]));
+            facts.Add(ReportFacts.Figure("Carbs on board", carbs, "g", CarbsFormat).Of(CarbsOnBoard));
         if (row.GetValueOrDefault(HoursSinceFluid) is double sinceFluid)
-            facts.Add(new ReportFact("Last fluid", ReportFacts.Number(sinceFluid), "h", "ago", [HoursSinceFluid]));
+            facts.Add(ReportFacts.Figure("Last fluid", sinceFluid, "h", note: ReportText.Words("ago")).Of(HoursSinceFluid));
         if (row.GetValueOrDefault(FluidToday) is double today)
-            facts.Add(new ReportFact("Fluid today", ReportFacts.Number(today, FluidFormat), "mL", null, [FluidToday]));
+            facts.Add(ReportFacts.Figure("Fluid today", today, "mL", FluidFormat).Of(FluidToday));
         return facts;
     }
 }

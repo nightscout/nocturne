@@ -59,7 +59,9 @@ beforeEach(() => {
 describe("a template's chart in a report page", () => {
   it("draws only the panels the page names, without the report's or the panel's words", async () => {
     answer(runOf(report));
-    render(TemplateChart, { props: { template: "agp", panels: ["profile"], range: { days: 14 } } });
+    await render(TemplateChart, {
+      props: { template: "agp", panels: ["profile"], range: { days: 14 } },
+    });
 
     await expect.element(page.getByTestId("report-layered-chart")).toBeInTheDocument();
     expect(document.querySelectorAll('[data-testid="report-panel"]')).toHaveLength(1);
@@ -75,14 +77,18 @@ describe("a template's chart in a report page", () => {
 
   it("names what the run could not take", async () => {
     answer(runOf(null, [{ path: "units", message: "Send units as mg/dl or mmol." }]));
-    render(TemplateChart, { props: { template: "agp", panels: ["profile"], range: { days: 14 } } });
+    await render(TemplateChart, {
+      props: { template: "agp", panels: ["profile"], range: { days: 14 } },
+    });
 
     await expect.element(page.getByText("Send units as mg/dl or mmol.")).toBeInTheDocument();
   });
 
   it("runs the template over the page's patient days", async () => {
     answer(runOf(report));
-    render(TemplateChart, { props: { template: "agp", panels: ["profile"], range: { days: 14 } } });
+    await render(TemplateChart, {
+      props: { template: "agp", panels: ["profile"], range: { days: 14 } },
+    });
 
     await expect.element(page.getByTestId("report-layered-chart")).toBeInTheDocument();
     expect(getReportRange).toHaveBeenCalledWith({ days: 14 });
@@ -96,7 +102,7 @@ describe("a template's chart in a report page", () => {
 
   it("runs no range for a page that names periods and no range", async () => {
     answer(runOf(report));
-    render(TemplateChart, {
+    await render(TemplateChart, {
       props: {
         template: "comparison",
         panels: ["profile"],
@@ -119,17 +125,21 @@ describe("a template's chart in a report page", () => {
     [429, "Too many attempts. Wait a few minutes and try again."],
   ])("says what a %i from the run means, and the page around it stays", async (status, message) => {
     refuse({ status, body: { message: "worded by the server" } });
-    render(TemplateChart, { props: { template: "agp", panels: ["profile"], range: { days: 14 } } });
+    await render(TemplateChart, {
+      props: { template: "agp", panels: ["profile"], range: { days: 14 } },
+    });
 
-    await expect.element(page.getByRole("alert")).toHaveTextContent(message);
+    await expect.element(page.getByRole("alert")).toMatchTextContent(message);
   });
 
   it("shows the server's own words for a run that failed", async () => {
     refuse({ status: 500, body: { message: "Failed to run custom report template" } });
-    render(TemplateChart, { props: { template: "agp", panels: ["profile"], range: { days: 14 } } });
+    await render(TemplateChart, {
+      props: { template: "agp", panels: ["profile"], range: { days: 14 } },
+    });
 
     await expect
       .element(page.getByRole("alert"))
-      .toHaveTextContent("Failed to run custom report template");
+      .toMatchTextContent("Failed to run custom report template");
   });
 });

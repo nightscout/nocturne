@@ -46,7 +46,10 @@ describe("the sidebar's glucose chart", () => {
   it("draws no bands and one neutral line after a failed read, and the person's own ranges after a later one, which a failed re-read keeps", async () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     let store!: RealtimeStore;
-    const { container } = render(Harness, { entries, onstore: (s: RealtimeStore) => (store = s) });
+    const { container } = await render(Harness, {
+      entries,
+      onstore: (s: RealtimeStore) => (store = s),
+    });
     getCurrentTherapyState.mockRejectedValue(new Error("offline"));
     await readTherapyState(store);
 

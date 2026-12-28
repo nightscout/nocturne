@@ -8,7 +8,8 @@
   import DailyProfileBody from "#lib/components/reports/loop-analysis/DailyProfileBody.svelte";
 
   const analysis = getLoopAnalysis();
-  const resource = contextResource(() => getDailyProfile(analysis.query), {
+  const read = analysis.sent.over("getDailyProfile", getDailyProfile);
+  const resource = contextResource(() => read(analysis.query), {
     errorTitle: "Cannot load the daily profile",
   });
 

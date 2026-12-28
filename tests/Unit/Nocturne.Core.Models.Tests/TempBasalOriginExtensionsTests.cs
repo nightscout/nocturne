@@ -12,7 +12,7 @@ public class TempBasalOriginExtensionsTests
     [InlineData(TempBasalOrigin.Manual, BasalDeliveryOrigin.Manual)]
     [InlineData(TempBasalOrigin.Suspended, BasalDeliveryOrigin.Suspended)]
     [InlineData(TempBasalOrigin.Inferred, BasalDeliveryOrigin.Inferred)]
-    [InlineData(TempBasalOrigin.ExtendedBolus, BasalDeliveryOrigin.Manual)]
+    [InlineData(TempBasalOrigin.ExtendedBolus, BasalDeliveryOrigin.ExtendedBolus)]
     [InlineData(TempBasalOrigin.Superbolus, BasalDeliveryOrigin.Manual)]
     public void EveryOriginReadsAsTheDeliveryOriginItNames(TempBasalOrigin origin, BasalDeliveryOrigin expected) =>
         origin.ToDeliveryOrigin().Should().Be(expected);

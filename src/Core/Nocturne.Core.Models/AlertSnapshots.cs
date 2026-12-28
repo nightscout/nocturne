@@ -40,6 +40,11 @@ public record AlertRuleSnapshot(Guid Id, Guid TenantId, string Name, AlertCondit
 /// below that level delivers and this is the lowest level above it with one that does
 /// (<see cref="AlertPayload.Level"/>).
 /// </param>
+/// <param name="SendsFollowUps">
+/// Whether a <c>webhook</c> channel is also told when an alert it got ends or is acknowledged
+/// (<see cref="AlertPayloadKind.Resolved"/>, <see cref="AlertPayloadKind.Acknowledged"/>). Off unless a member turned
+/// it on, so a receiver that phones somebody does not phone for good news. False for every other channel type.
+/// </param>
 public record AlertRuleChannelSnapshot(
     Guid Id,
     Guid AlertRuleId,
@@ -52,7 +57,8 @@ public record AlertRuleChannelSnapshot(
     Guid? AddedBySubjectId = null,
     DateTime? StopsAt = null,
     Guid? RecipientSubjectId = null,
-    int FromLevel = 0);
+    int FromLevel = 0,
+    bool SendsFollowUps = false);
 
 /// <summary>
 /// A channel that carries a signing secret, with the name of the rule it belongs to.
@@ -69,9 +75,10 @@ public sealed record AlertChannelSecret(
 /// A stored <see cref="AlertRule"/>, enabled or not, with what the rule editor reads beside its
 /// evaluated fields.
 /// </summary>
-/// <param name="ReviewReason">The stored review reason, one of <see cref="AlertRuleReviewReasons"/>, or null.</param>
+/// <param name="ReviewReason">The review reasons as stored (<see cref="AlertRuleReviewReasons.Stored"/>), or null.</param>
 /// <param name="Channels">The rule's channels in <see cref="AlertRuleChannelSnapshot.SortOrder"/>.</param>
 /// <param name="Unreadable">The columns <see cref="Rule"/> shows a stand-in for.</param>
+/// <param name="StarterKind">The setup hub's starter rule it was made as, or null.</param>
 public sealed record AlertRuleRecord(
     AlertRuleSnapshot Rule,
     string? Description,
@@ -79,22 +86,24 @@ public sealed record AlertRuleRecord(
     string? ManagedBy,
     string? ReviewReason,
     IReadOnlyList<AlertRuleChannelSnapshot> Channels,
-    AlertRuleUnreadableValues Unreadable = AlertRuleUnreadableValues.None)
+    AlertRuleUnreadableValues Unreadable = AlertRuleUnreadableValues.None,
+    Alerts.StarterAlertKind? StarterKind = null)
 {
     /// <summary>
-    /// The review reason the rule's owner is shown: the reason for the stand-in <see cref="Rule"/>
-    /// shows (<see cref="StandInReviewReason"/>), else the stored one.
+    /// Every review reason the rule's owner is shown: one for each stand-in <see cref="Rule"/> shows,
+    /// then the stored ones. The owner's save clears them all, so none may be left out.
     /// </summary>
-    public string? ShownReviewReason => StandInReviewReason(Unreadable) ?? ReviewReason;
+    public IReadOnlyList<string> ShownReviewReasons =>
+        [.. StandInReviewReasons(Unreadable).Concat(AlertRuleReviewReasons.Read(ReviewReason)).Distinct()];
 
-    /// <summary>
-    /// The reason a data repair gives a rule it stores a stand-in for: the condition type's, else
-    /// the severity's. No reason names a scope class.
-    /// </summary>
-    internal static string? StandInReviewReason(AlertRuleUnreadableValues standIns) =>
-        standIns.HasFlag(AlertRuleUnreadableValues.ConditionType) ? AlertRuleReviewReasons.ConditionTypeUnrecognized
-        : standIns.HasFlag(AlertRuleUnreadableValues.Severity) ? AlertRuleReviewReasons.SeverityUnrecognized
-        : null;
+    /// <summary>The reason for each of <paramref name="standIns"/>. No reason names a scope class.</summary>
+    internal static IEnumerable<string> StandInReviewReasons(AlertRuleUnreadableValues standIns)
+    {
+        if (standIns.HasFlag(AlertRuleUnreadableValues.ConditionType))
+            yield return AlertRuleReviewReasons.ConditionTypeUnrecognized;
+        if (standIns.HasFlag(AlertRuleUnreadableValues.Severity))
+            yield return AlertRuleReviewReasons.SeverityUnrecognized;
+    }
 }
 
 /// <summary>

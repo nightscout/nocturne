@@ -29,7 +29,7 @@ const mockRun = (run: unknown) => mocks.current.mockResolvedValue({ run });
 const polls = () => mocks.status.mock.calls.length;
 
 async function startJob() {
-  const screen = render(DeduplicationDialog, { props: { open: true } });
+  const screen = await render(DeduplicationDialog, { props: { open: true } });
   await page.getByRole("button", { name: "Start deduplication" }).click();
   await expect.element(page.getByText("Running deduplication...")).toBeVisible();
   return screen;
@@ -65,7 +65,7 @@ describe("DeduplicationDialog polling the job", () => {
   });
 
   it("reads nothing before a job has started", async () => {
-    render(DeduplicationDialog, { props: { open: true } });
+    await render(DeduplicationDialog, { props: { open: true } });
 
     await vi.advanceTimersByTimeAsync(60_000);
 
@@ -205,7 +205,7 @@ describe("DeduplicationDialog opening on the tenant's current run", () => {
         },
       });
 
-      render(DeduplicationDialog, { props: { open: true } });
+      await render(DeduplicationDialog, { props: { open: true } });
 
       await expect.element(page.getByText("Running deduplication...")).toBeVisible();
       await expect.element(page.getByText("Boluses")).toBeVisible();
@@ -221,7 +221,7 @@ describe("DeduplicationDialog opening on the tenant's current run", () => {
       state: DeduplicationJobState.Running,
     });
     mocks.cancel.mockResolvedValue({ cancelled: true });
-    render(DeduplicationDialog, { props: { open: true } });
+    await render(DeduplicationDialog, { props: { open: true } });
 
     await page.getByRole("button", { name: "Cancel job" }).click();
 
@@ -238,7 +238,7 @@ describe("DeduplicationDialog opening on the tenant's current run", () => {
       state: DeduplicationJobState.Completed,
       result: {},
     });
-    render(DeduplicationDialog, { props: { open: true } });
+    await render(DeduplicationDialog, { props: { open: true } });
 
     await expect.poll(() => mocks.status.mock.calls, { timeout: 5_000 }).toContainEqual(["job-9"]);
     await expect.element(page.getByText("Deduplication complete").first()).toBeVisible();
@@ -247,7 +247,7 @@ describe("DeduplicationDialog opening on the tenant's current run", () => {
   it("offers Start when the tenant has had no run", async () => {
     mockRun(null);
 
-    render(DeduplicationDialog, { props: { open: true } });
+    await render(DeduplicationDialog, { props: { open: true } });
 
     await expect.element(page.getByRole("button", { name: "Start deduplication" })).toBeVisible();
     expect(mocks.current).toHaveBeenCalled();
@@ -261,7 +261,7 @@ describe("DeduplicationDialog opening on the tenant's current run", () => {
   ])("offers Start when the latest run is %s", async (state) => {
     mockRun({ jobId: "job-9", state });
 
-    render(DeduplicationDialog, { props: { open: true } });
+    await render(DeduplicationDialog, { props: { open: true } });
 
     await expect.poll(() => mocks.current.mock.calls.length).toBeGreaterThan(0);
     await expect.element(page.getByRole("button", { name: "Start deduplication" })).toBeVisible();
@@ -271,7 +271,7 @@ describe("DeduplicationDialog opening on the tenant's current run", () => {
   it("offers neither Start nor the intro until the first read of the current run settles", async () => {
     mocks.current.mockReturnValue(new Promise(() => {}));
 
-    render(DeduplicationDialog, { props: { open: true } });
+    await render(DeduplicationDialog, { props: { open: true } });
 
     await expect.poll(() => mocks.current.mock.calls.length).toBe(1);
     expect(page.getByRole("button", { name: "Start deduplication" }).elements()).toHaveLength(0);
@@ -281,7 +281,7 @@ describe("DeduplicationDialog opening on the tenant's current run", () => {
   it("makes no second read of the current run when the dialog that started a run is opened again", async () => {
     mockRun(null);
     mocks.start.mockResolvedValue({ jobId: "job-1" });
-    const screen = render(DeduplicationDialog, { props: { open: true } });
+    const screen = await render(DeduplicationDialog, { props: { open: true } });
     await page.getByRole("button", { name: "Start deduplication" }).click();
     await expect.element(page.getByText("Running deduplication...")).toBeVisible();
     expect(mocks.current).toHaveBeenCalledTimes(1);
@@ -298,7 +298,7 @@ describe("DeduplicationDialog opening on the tenant's current run", () => {
     mocks.current.mockReturnValueOnce(new Promise((resolve) => (answerFirst = resolve)));
     mockRun(null);
     mocks.start.mockResolvedValue({ jobId: "job-new" });
-    const screen = render(DeduplicationDialog, { props: { open: true } });
+    const screen = await render(DeduplicationDialog, { props: { open: true } });
     await expect.poll(() => mocks.current.mock.calls.length).toBe(1);
     await page.getByRole("button", { name: "Close", exact: true }).first().click();
     await screen.rerender({ open: true });
@@ -318,7 +318,7 @@ describe("DeduplicationDialog opening on the tenant's current run", () => {
       jobId: "job-9",
       state: DeduplicationJobState.Running,
     });
-    const screen = render(DeduplicationDialog, { props: { open: false } });
+    const screen = await render(DeduplicationDialog, { props: { open: false } });
     expect(mocks.current).not.toHaveBeenCalled();
 
     await screen.rerender({ open: true });
@@ -332,7 +332,7 @@ describe("DeduplicationDialog opening on the tenant's current run", () => {
       state: DeduplicationJobState.Running,
     });
 
-    render(DeduplicationDialog, { props: { open: true } });
+    await render(DeduplicationDialog, { props: { open: true } });
 
     await expect.element(page.getByText(/continues in the background/)).toBeVisible();
     await expect

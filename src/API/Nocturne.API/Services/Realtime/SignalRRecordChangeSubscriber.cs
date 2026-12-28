@@ -15,7 +15,10 @@ namespace Nocturne.API.Services.Realtime;
 /// property typed <see cref="Nocturne.Core.Models.V4.IV4Record"/> would serialise only the interface's
 /// members.
 /// </remarks>
-internal sealed class SignalRRecordChangeSubscriber(ISignalRBroadcastService broadcast) : IRecordChangeSubscriber
+/// <param name="broadcast">The sends.</param>
+/// <param name="corrections">None in tests of one write.</param>
+internal sealed class SignalRRecordChangeSubscriber(
+    ISignalRBroadcastService broadcast, StoredRecordCorrections? corrections = null) : IRecordChangeSubscriber
 {
     public RecordChangeStage Stage => RecordChangeStage.Announce;
 
@@ -27,15 +30,39 @@ internal sealed class SignalRRecordChangeSubscriber(ISignalRBroadcastService bro
                 || !V4BroadcastMap.TryGet(change.RecordType, out var category, out var recordType))
                 continue;
 
-            var hidden = change.Hidden.ToHashSet();
-            foreach (var record in Shown(change.Created, hidden))
-                await broadcast.BroadcastStorageCreateAsync(category, new { colName = category, recordType, doc = (object)record });
+            if (corrections is null)
+            {
+                await SendAsync();
+                continue;
+            }
 
-            foreach (var record in Shown(change.Updated, hidden))
-                await broadcast.BroadcastStorageUpdateAsync(category, new { colName = category, recordType, doc = (object)record });
+            Guid[] rows =
+            [
+                .. change.Created.Concat(change.Updated).Concat(change.Deleted).Cast<IV4Record>().Select(record => record.Id)
+                    .Union(change.Hidden),
+            ];
+            await corrections.SendAsync(
+                change.RecordType, rows, SendAsync,
+                (record, shown) => shown ? UpdateAsync(record) : DeleteAsync(((IV4Record)record).Id));
 
-            foreach (var id in change.Deleted.Cast<IV4Record>().Select(record => record.Id).Union(hidden))
-                await broadcast.BroadcastStorageDeleteAsync(category, new { colName = category, recordType, id });
+            async Task SendAsync()
+            {
+                var hidden = change.Hidden.ToHashSet();
+                foreach (var record in Shown(change.Created, hidden))
+                    await broadcast.BroadcastStorageCreateAsync(category, new { colName = category, recordType, doc = (object)record });
+
+                foreach (var record in Shown(change.Updated, hidden))
+                    await UpdateAsync(record);
+
+                foreach (var id in change.Deleted.Cast<IV4Record>().Select(record => record.Id).Union(hidden))
+                    await DeleteAsync(id);
+            }
+
+            Task UpdateAsync(object record) =>
+                broadcast.BroadcastStorageUpdateAsync(category, new { colName = category, recordType, doc = record });
+
+            Task DeleteAsync(Guid id) =>
+                broadcast.BroadcastStorageDeleteAsync(category, new { colName = category, recordType, id });
         }
     }
 

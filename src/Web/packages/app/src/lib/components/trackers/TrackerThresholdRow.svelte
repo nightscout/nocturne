@@ -140,7 +140,7 @@
           type="number"
           inputmode="decimal"
           min="0"
-          step={unit === ThresholdUnits.Days ? 0.5 : 1}
+          step={unit === ThresholdUnits.Days ? "any" : 1}
           class="w-20 tabular-nums"
           aria-invalid={issue !== null}
           value={text}
@@ -217,13 +217,20 @@
     </p>
   {/if}
 
+  {#if notification.alertIsOff}
+    <p class="text-sm text-status-warning">
+      The alert for this threshold is off. To turn it on, open Channels.
+    </p>
+  {/if}
+
   <div class="space-y-1">
     <Label for="threshold-message-{index}" size="sm" variant="muted">Message (optional)</Label>
     <Input
       id="threshold-message-{index}"
       value={notification.description ?? ""}
       oninput={(e: Event & { currentTarget: HTMLInputElement }) =>
-        onChange({ description: e.currentTarget.value })}
+        onChange({ description: e.currentTarget.value })
+      }
       placeholder="The text of the notification"
     />
   </div>

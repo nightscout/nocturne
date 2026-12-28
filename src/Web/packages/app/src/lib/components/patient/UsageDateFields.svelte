@@ -29,9 +29,9 @@
   <FormField
     label="End date"
     id="{idPrefix}-end"
-    issues={endsBeforeStart(startDate, endDate)
-      ? "The end date is before the start date."
-      : undefined}
+    issues={
+      endsBeforeStart(startDate, endDate) ? "The end date is before the start date." : undefined
+    }
   >
     {#snippet control(field)}
       <Input {...field} name={endName} type="date" bind:value={endDate} />

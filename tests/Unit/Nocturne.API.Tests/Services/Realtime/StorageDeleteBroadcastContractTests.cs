@@ -123,7 +123,7 @@ public class StorageDeleteBroadcastContractTests
         var capture = new StorageBroadcastCapture();
 
         await CreateTreatmentSink(capture)
-            .OnDeletedAsync(new Treatment { Id = RecordGuid, EventType = "Meal Bolus" }, CancellationToken.None);
+            .OnServedChangedAsync([], [], [new Treatment { Id = RecordGuid, EventType = "Meal Bolus" }], CancellationToken.None);
 
         Identifier(capture.Delete).Should().Be(MongoObjectId.Coerce(RecordGuid));
         capture
@@ -141,8 +141,8 @@ public class StorageDeleteBroadcastContractTests
         var capture = new StorageBroadcastCapture();
         var sink = CreateTreatmentSink(capture);
 
-        await sink.OnServedChangedAsync([treatment], [], CancellationToken.None);
-        await sink.OnDeletedAsync(treatment, CancellationToken.None);
+        await sink.OnServedChangedAsync([treatment], [], [], CancellationToken.None);
+        await sink.OnServedChangedAsync([], [], [treatment], CancellationToken.None);
 
         Identifier(capture.Delete)
             .Should()
@@ -159,7 +159,7 @@ public class StorageDeleteBroadcastContractTests
         var treatment = new Treatment { Id = RecordGuid, EventType = "Meal Bolus" };
 
         var capture = new StorageBroadcastCapture();
-        await CreateTreatmentSink(capture).OnDeletedAsync(treatment, CancellationToken.None);
+        await CreateTreatmentSink(capture).OnServedChangedAsync([], [], [treatment], CancellationToken.None);
 
         Identifier(capture.Delete).Should().Be(RestIdentifier(treatment));
     }
@@ -191,12 +191,6 @@ public class StorageDeleteBroadcastContractTests
             new JsonSerializerOptions(JsonSerializerDefaults.Web)
         )!;
 
-    /// <summary>
-    /// Scalars a model writes even when null, as Nightscout does; Gson reads a null scalar without
-    /// complaint.
-    /// </summary>
-    private static readonly string[] DeviceStatusAlwaysWritten = ["$.uploaderBattery"];
-
     [Fact]
     public async Task DeviceStatusCreate_LeavesOutTheOpenApsKeysTheUploadLeftOut()
     {
@@ -207,7 +201,7 @@ public class StorageDeleteBroadcastContractTests
         var doc = capture.Create.GetProperty("doc");
         doc.GetProperty("openaps").EnumerateObject().Should().BeEmpty();
         doc.GetProperty("pump").GetProperty("reservoir").GetDouble().Should().Be(120);
-        NullProperties(doc).Should().Equal(DeviceStatusAlwaysWritten);
+        NullProperties(doc).Should().BeEmpty();
     }
 
     [Fact]
@@ -218,7 +212,7 @@ public class StorageDeleteBroadcastContractTests
         await PublishLiveAsync(capture, RecordsChanged.Of<DeviceStatus>(WriteOrigin.Live, updated: [AapsUploadWithEmptyOpenAps()]));
 
         capture.Update.GetProperty("doc").GetProperty("openaps").EnumerateObject().Should().BeEmpty();
-        NullProperties(capture.Update.GetProperty("doc")).Should().Equal(DeviceStatusAlwaysWritten);
+        NullProperties(capture.Update.GetProperty("doc")).Should().BeEmpty();
     }
 
     [Fact]
@@ -227,7 +221,7 @@ public class StorageDeleteBroadcastContractTests
         var capture = new StorageBroadcastCapture();
 
         await CreateTreatmentSink(capture)
-            .OnServedChangedAsync([new Treatment { Id = RecordGuid, EventType = "Meal Bolus", Carbs = 30 }], [], CancellationToken.None);
+            .OnServedChangedAsync([new Treatment { Id = RecordGuid, EventType = "Meal Bolus", Carbs = 30 }], [], [], CancellationToken.None);
 
         var doc = capture.Create.GetProperty("doc");
         doc.GetProperty("carbs").GetDouble().Should().Be(30);
@@ -433,8 +427,7 @@ public class StorageDeleteBroadcastContractTests
         var deleted = await new HeartRateService(
             new HeartRateRepository(context.AsFactory(), TimeProvider.System),
             Mock.Of<IDocumentProcessingService>(),
-            capture.Broadcast
-        ).DeleteHeartRateAsync(RecordGuid);
+            capture.Broadcast, new NoHiddenSources()).DeleteHeartRateAsync(RecordGuid);
 
         deleted.Should().BeTrue();
         capture.Delete.GetProperty("colName").GetString().Should().Be("heartrate");

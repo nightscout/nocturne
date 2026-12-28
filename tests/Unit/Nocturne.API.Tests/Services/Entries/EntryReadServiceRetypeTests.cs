@@ -3,7 +3,6 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.API.Services.Entries;
 using Nocturne.API.Services.Platform;
-using Nocturne.Core.Contracts.Entries;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Queries;
@@ -27,7 +26,6 @@ public class EntryReadServiceRetypeTests
     private readonly Mock<ISensorGlucoseRepository> _sg = new();
     private readonly Mock<IMeterGlucoseRepository> _mg = new();
     private readonly Mock<ICalibrationRepository> _cal = new();
-    private readonly Mock<IDecomposedEntryKeys> _keys = new();
     private readonly EntryReadService _sut;
 
     public EntryReadServiceRetypeTests()
@@ -40,16 +38,8 @@ public class EntryReadServiceRetypeTests
         _sg.Setup(r => r.GetTombstonesAsync(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
         _mg.Setup(r => r.GetTombstonesAsync(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
         _cal.Setup(r => r.GetTombstonesAsync(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
-        _sg.Setup(r => r.GetByServedIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
-        _sg.Setup(r => r.GetByLegacyIdsAsync(It.IsAny<IEnumerable<string>>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
-        _mg.Setup(r => r.GetByServedIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
-        _mg.Setup(r => r.GetByLegacyIdsAsync(It.IsAny<IEnumerable<string>>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
-        _cal.Setup(r => r.GetByServedIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
-        _cal.Setup(r => r.GetByLegacyIdsAsync(It.IsAny<IEnumerable<string>>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
-        _keys.Setup(k => k.GetLiveTypesByCorrelationIdAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new Dictionary<Guid, IReadOnlySet<string>>());
         _sut = new EntryReadService(
-            _sg.Object, _mg.Object, _cal.Object, new DemoReadScope(demoMode.Object, new SettableTenantAccessor()), _keys.Object,
+            _sg.Object, _mg.Object, _cal.Object, new DemoReadScope(demoMode.Object, new SettableTenantAccessor()),
             NullLogger<EntryReadService>.Instance);
     }
 
@@ -160,13 +150,9 @@ public class EntryReadServiceRetypeTests
     [Fact]
     public async Task History_leaves_out_the_row_a_reading_moved_from()
     {
-        var retired = Sg("5e00000000000000000000a1");
         var moved = Mg("5e00000000000000000000a1");
-        History(retired, deleted: true, heldBy: "mbg");
+        History(Sg("5e00000000000000000000a1"), deleted: true, moved: true);
         History(moved, deleted: false);
-        _mg.Setup(r => r.GetByServedIdsAsync(
-                It.Is<IReadOnlyCollection<string>>(ids => ids.SequenceEqual(new[] { "5e00000000000000000000a1" })), It.IsAny<CancellationToken>()))
-            .ReturnsAsync([moved]);
 
         var page = await _sut.GetModifiedSinceAsync(CursorMills, 1000);
 
@@ -174,210 +160,88 @@ public class EntryReadServiceRetypeTests
         page.CursorMills.Should().Be(new DateTimeOffset(moved.ModifiedAt).ToUnixTimeMilliseconds());
     }
 
-    [Fact]
-    public async Task History_leaves_out_a_row_with_no_legacy_id_whose_served_id_a_reading_of_another_type_holds()
+    [Theory]
+    [InlineData("mbg")]
+    [InlineData("cal")]
+    public async Task History_leaves_out_a_moved_row_whatever_follows_it(string type)
     {
-        var retired = Cal(null);
-        var served = MongoObjectId.FromGuid(retired.Id);
-        History(retired, deleted: true, heldBy: "sgv");
-        _sg.Setup(r => r.GetByServedIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync([Sg(retired.Id.ToString(), writtenMinute: 5)]);
+        IV4Record row = type == "mbg" ? Mg(null) : Cal(null);
+        History(row, deleted: true, moved: true);
 
         var page = await _sut.GetModifiedSinceAsync(CursorMills, 1000);
 
         page.Records.Should().BeEmpty();
-        _sg.Verify(r => r.GetByServedIdsAsync(
-            It.Is<IReadOnlyCollection<string>>(ids => ids.SequenceEqual(new[] { served })), It.IsAny<CancellationToken>()));
+        page.CursorMills.Should().Be(new DateTimeOffset(row.ModifiedAt).ToUnixTimeMilliseconds());
+    }
+
+    /// <summary>A delete is told of whatever another type holds under its id, and however late that reading was edited.</summary>
+    [Theory]
+    [InlineData("sgv", 0)]
+    [InlineData("sgv", 9)]
+    [InlineData("cal", 9)]
+    public async Task History_delivers_a_delete_that_moved_nothing(string type, int otherWrittenMinute)
+    {
+        const string id = "5e00000000000000000000a1";
+        History(type == "sgv" ? Sg(id) : Cal(id), deleted: true);
+        History(Mg(id, otherWrittenMinute), deleted: false);
+
+        var page = await _sut.GetModifiedSinceAsync(CursorMills, 1000);
+
+        page.Records.Should().ContainSingle(e => e.Type == type && e.IsValid == false);
     }
 
     [Theory]
-    [InlineData("sgv")]
-    [InlineData("cal")]
-    public async Task History_leaves_out_a_deleted_row_whose_served_id_a_reading_of_another_type_holds(string holder)
+    [InlineData("5e00000000000000000000d1", true)]
+    [InlineData("5e00000000000000000000a1", false)]
+    public async Task History_delivers_the_delete_of_a_moved_sgv_only_when_its_slot_sends_a_reading_under_another_id(
+        string successorId, bool delivered)
     {
         const string id = "5e00000000000000000000a1";
-        History(Mg(id), deleted: true, heldBy: holder);
-        if (holder == "sgv")
-            _sg.Setup(r => r.GetByServedIdsAsync(It.Is<IReadOnlyCollection<string>>(ids => ids.SequenceEqual(new[] { id })), It.IsAny<CancellationToken>()))
-                .ReturnsAsync([Sg(id, writtenMinute: 5)]);
-        else
-            _cal.Setup(r => r.GetByServedIdsAsync(It.Is<IReadOnlyCollection<string>>(ids => ids.SequenceEqual(new[] { id })), It.IsAny<CancellationToken>()))
-                .ReturnsAsync([Cal(id, writtenMinute: 5)]);
+        History(Sg(id), deleted: true, moved: true);
+        History(Mg(id), deleted: false);
+        Successor(Sg(successorId, writtenMinute: 0));
 
-        (await _sut.GetModifiedSinceAsync(CursorMills, 1000)).Records.Should().BeEmpty();
-        _sg.Verify(r => r.GetByLegacyIdsAsync(It.IsAny<IEnumerable<string>>(), It.IsAny<CancellationToken>()), Times.Never);
-        _mg.Verify(r => r.GetByLegacyIdsAsync(It.IsAny<IEnumerable<string>>(), It.IsAny<CancellationToken>()), Times.Never);
-        _cal.Verify(r => r.GetByLegacyIdsAsync(It.IsAny<IEnumerable<string>>(), It.IsAny<CancellationToken>()), Times.Never);
+        var page = await _sut.GetModifiedSinceAsync(CursorMills, 1000);
+
+        List<(string?, string, bool?)> sent = [(successorId, "sgv", true), (id, "mbg", true)];
+        if (delivered)
+            sent.Insert(0, (id, "sgv", false));
+        page.Records.Select(e => (e.Id, e.Type, e.IsValid)).Should().Equal(
+            sent, "a client applies them in order, so the reading of the id it is told to drop comes last");
     }
 
     [Fact]
-    public async Task History_leaves_out_a_moved_row_whose_correlation_its_own_type_also_holds()
+    public async Task A_reading_in_another_time_slot_delivers_no_delete_of_a_moved_sgv()
     {
-        const string id = "5e00000000000000000000a1";
-        History(Cal(id, writtenMinute: 3), deleted: true, heldBy: "cal", alsoHeldBy: "sgv");
-        _cal.Setup(r => r.GetByServedIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync([Cal(id, writtenMinute: 1)]);
-        _sg.Setup(r => r.GetByServedIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync([Sg(id, writtenMinute: 5)]);
-
-        (await _sut.GetModifiedSinceAsync(CursorMills, 1000)).Records.Should().BeEmpty();
-    }
-
-    [Theory]
-    [InlineData("mbg", "sgv")]
-    [InlineData("cal", "mbg")]
-    [InlineData("mbg", "cal")]
-    public async Task History_leaves_out_a_row_whose_free_text_legacy_id_a_reading_of_another_type_holds(string type, string holder)
-    {
-        History(type == "mbg" ? Mg("free-text") : Cal("free-text"), deleted: true, heldBy: holder);
-        switch (holder)
-        {
-            case "sgv":
-                _sg.Setup(r => r.GetByLegacyIdsAsync(
-                        It.Is<IEnumerable<string>>(ids => ids.SequenceEqual(new[] { "free-text" })), It.IsAny<CancellationToken>()))
-                    .ReturnsAsync([Sg("free-text", writtenMinute: 5)]);
-                break;
-            case "mbg":
-                _mg.Setup(r => r.GetByLegacyIdsAsync(
-                        It.Is<IEnumerable<string>>(ids => ids.SequenceEqual(new[] { "free-text" })), It.IsAny<CancellationToken>()))
-                    .ReturnsAsync([Mg("free-text", writtenMinute: 5)]);
-                break;
-            default:
-                _cal.Setup(r => r.GetByLegacyIdsAsync(
-                        It.Is<IEnumerable<string>>(ids => ids.SequenceEqual(new[] { "free-text" })), It.IsAny<CancellationToken>()))
-                    .ReturnsAsync([Cal("free-text", writtenMinute: 5)]);
-                break;
-        }
+        History(Sg("5e00000000000000000000a1"), deleted: true, moved: true);
+        var later = Sg("5e00000000000000000000d1", writtenMinute: 0);
+        later.Timestamp = later.Timestamp.AddMinutes(30);
+        Successor(later);
 
         (await _sut.GetModifiedSinceAsync(CursorMills, 1000)).Records.Should().BeEmpty();
     }
 
-    [Theory]
-    [InlineData("sgv")]
-    [InlineData("mbg")]
-    [InlineData("cal")]
-    public async Task History_delivers_a_delete_whose_correlation_only_its_own_type_holds_and_resolves_no_served_id(string type)
+    private void Successor(SensorGlucose reading) =>
+        _sg.Setup(r => r.GetForEntriesAsync(
+                It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<int>(),
+                It.IsAny<bool>(), It.IsAny<DateTime?>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>(), It.IsAny<Guid?>(), It.IsAny<GlucoseStreams>()))
+            .ReturnsAsync([reading]);
+
+    private void History(IV4Record record, bool deleted, bool moved = false)
     {
-        const string id = "5e00000000000000000000a1";
-        History(type switch { "sgv" => Sg(id), "mbg" => Mg(id), _ => Cal(id) }, deleted: true, heldBy: type);
-
-        var page = await _sut.GetModifiedSinceAsync(CursorMills, 1000);
-
-        page.Records.Select(e => (e.Id, e.Type)).Should().Equal((id, type));
-        _sg.Verify(r => r.GetByServedIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()), Times.Never);
-        _mg.Verify(r => r.GetByServedIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()), Times.Never);
-        _cal.Verify(r => r.GetByServedIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()), Times.Never);
-    }
-
-    [Fact]
-    public async Task A_history_page_with_no_delete_reads_no_other_table()
-    {
-        History(Mg("5e00000000000000000000a1"), deleted: false);
-
-        await _sut.GetModifiedSinceAsync(CursorMills, 1000);
-
-        _sg.Verify(r => r.GetByServedIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()), Times.Never);
-        _keys.Verify(
-            k => k.GetLiveTypesByCorrelationIdAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()), Times.Never);
-    }
-
-    [Fact]
-    public async Task A_history_page_whose_deletes_moved_nothing_resolves_no_served_id()
-    {
-        var deleted = Mg("5e00000000000000000000a1");
-        History(deleted, deleted: true);
-
-        var page = await _sut.GetModifiedSinceAsync(CursorMills, 1000);
-
-        page.Records.Select(e => (e.Id, e.IsValid)).Should().Equal(("5e00000000000000000000a1", (bool?)false));
-        _keys.Verify(
-            k => k.GetLiveTypesByCorrelationIdAsync(
-                It.Is<IReadOnlyCollection<Guid>>(ids => ids.SequenceEqual(new[] { deleted.CorrelationId!.Value })), It.IsAny<CancellationToken>()),
-            Times.Once);
-        _sg.Verify(r => r.GetByServedIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()), Times.Never);
-        _mg.Verify(r => r.GetByServedIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()), Times.Never);
-        _cal.Verify(r => r.GetByServedIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()), Times.Never);
-    }
-
-    [Fact]
-    public async Task History_delivers_a_delete_whose_correlation_another_type_holds_under_another_id()
-    {
-        History(Mg("5e00000000000000000000a1"), deleted: true, heldBy: "sgv");
-        _sg.Setup(r => r.GetByServedIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync([Sg("5e00000000000000000000b2", writtenMinute: 5)]);
-
-        var page = await _sut.GetModifiedSinceAsync(CursorMills, 1000);
-
-        page.Records.Select(e => (e.Id, e.IsValid)).Should().Equal(("5e00000000000000000000a1", (bool?)false));
-    }
-
-    [Fact]
-    public async Task History_delivers_a_delete_written_after_the_reading_of_another_type_that_holds_its_id()
-    {
-        const string id = "5e00000000000000000000a1";
-        History(Cal(id, writtenMinute: 3), deleted: true, heldBy: "mbg");
-        _mg.Setup(r => r.GetByServedIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync([Mg(id, writtenMinute: 2)]);
-
-        var page = await _sut.GetModifiedSinceAsync(CursorMills, 1000);
-
-        page.Records.Select(e => (e.Type, e.IsValid)).Should().Equal(("cal", (bool?)false));
-    }
-
-    [Fact]
-    public async Task History_delivers_a_delete_stamped_at_the_same_time_as_the_reading_of_another_type_that_holds_its_id()
-    {
-        const string id = "5e00000000000000000000a1";
-        History(Cal(id, writtenMinute: 3), deleted: true, heldBy: "mbg");
-        _mg.Setup(r => r.GetByServedIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync([Mg(id, writtenMinute: 3)]);
-
-        var page = await _sut.GetModifiedSinceAsync(CursorMills, 1000);
-
-        page.Records.Select(e => (e.Type, e.IsValid)).Should().Equal(("cal", (bool?)false));
-    }
-
-    [Fact]
-    public async Task History_delivers_a_delete_with_no_correlation_and_reads_no_other_table()
-    {
-        var deleted = Mg("5e00000000000000000000a1");
-        deleted.CorrelationId = null;
-        History(deleted, deleted: true);
-
-        var page = await _sut.GetModifiedSinceAsync(CursorMills, 1000);
-
-        page.Records.Select(e => e.IsValid).Should().Equal((bool?)false);
-        _keys.Verify(
-            k => k.GetLiveTypesByCorrelationIdAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()), Times.Never);
-    }
-
-    private void History(IV4Record record, bool deleted, string? heldBy = null, string? alsoHeldBy = null)
-    {
-        if (heldBy is not null)
-        {
-            _keys.Setup(k => k.GetLiveTypesByCorrelationIdAsync(
-                    It.Is<IReadOnlyCollection<Guid>>(ids => ids.Contains(record.CorrelationId!.Value)), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(new Dictionary<Guid, IReadOnlySet<string>>
-                {
-                    [record.CorrelationId!.Value] = alsoHeldBy is null
-                        ? new HashSet<string> { heldBy }
-                        : new HashSet<string> { heldBy, alsoHeldBy },
-                });
-        }
-
         switch (record)
         {
             case SensorGlucose sg:
                 _sg.Setup(r => r.GetCanonicalModifiedSinceAsync(CursorMills, It.IsAny<int>(), It.IsAny<CancellationToken>()))
-                    .ReturnsAsync([new HistoryRecord<SensorGlucose>(sg, deleted)]);
+                    .ReturnsAsync([new HistoryRecord<SensorGlucose>(sg, deleted) { Moved = moved }]);
                 break;
             case MeterGlucose mg:
                 _mg.Setup(r => r.GetModifiedSinceAsync(CursorMills, It.IsAny<int>(), It.IsAny<CancellationToken>()))
-                    .ReturnsAsync([new HistoryRecord<MeterGlucose>(mg, deleted)]);
+                    .ReturnsAsync([new HistoryRecord<MeterGlucose>(mg, deleted) { Moved = moved }]);
                 break;
             case Calibration cal:
                 _cal.Setup(r => r.GetModifiedSinceAsync(CursorMills, It.IsAny<int>(), It.IsAny<CancellationToken>()))
-                    .ReturnsAsync([new HistoryRecord<Calibration>(cal, deleted)]);
+                    .ReturnsAsync([new HistoryRecord<Calibration>(cal, deleted) { Moved = moved }]);
                 break;
         }
     }

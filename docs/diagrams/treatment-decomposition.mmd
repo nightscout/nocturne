@@ -11,7 +11,7 @@ flowchart LR
             ins["insulin, programmed<br/>delivered, unabsorbed<br/>insulinType, automatic"]
             carb["carbs, protein, fat<br/>foodType, carbTime<br/>absorptionTime"]
             bg["glucose, glucoseType<br/>mgdl, mmol, units"]
-            calc["bloodGlucoseInput, insulinOnBoard<br/>insulinRecommendation, CR<br/>calculationType, splitNow/Ext"]
+            calc["bloodGlucoseInput, insulinOnBoard<br/>insulinRecommendationForCarbs/Correction, CR<br/>calculationType, splitNow/Ext"]
             tb["rate, duration<br/>absolute, percent"]
             notes["notes (freeform text)"]
             device["enteredBy, syncIdentifier"]
@@ -54,7 +54,7 @@ flowchart LR
 
         DeviceEvent["<b>DeviceEvent</b><br/>eventType (enum)<br/>SiteChange, SensorStart<br/>PodChange, etc."]
 
-        StateSpan["<b>StateSpan</b><br/>Profile Switch<br/>Temporary Override<br/>Temporary Target"]
+        StateSpan["<b>StateSpan</b><br/>Profile Switch<br/>Temporary Override<br/>Temporary Target<br/>OpenAPS Offline"]
     end
 
     subgraph eventmap["EventType Routing"]

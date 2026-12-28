@@ -98,9 +98,9 @@ function settingsGroups(): SettingsGroup[] {
           needsTeamReads: true,
         },
         {
-          title: "Discord",
-          description: "Link your Discord account to get alerts and data in chat.",
-          href: "/settings/integrations/discord",
+          title: "Chat accounts",
+          description: "Link a chat account to get alerts and data in Discord and other chat apps.",
+          href: "/settings/integrations/chat",
           icon: MessageCircle,
         },
       ],
@@ -140,7 +140,8 @@ function settingsGroups(): SettingsGroup[] {
         },
         {
           title: "Data quality",
-          description: "Sleep schedule, compression low detection, and data cleanup.",
+          description:
+            "Sleep schedule, compression low detection, the source of steps and heart rate, and data cleanup.",
           href: "/settings/data-quality",
           icon: ShieldCheck,
           anyScope: ["alerts.readwrite", "glucose.readwrite"],

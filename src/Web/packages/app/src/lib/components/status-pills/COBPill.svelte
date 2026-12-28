@@ -32,6 +32,8 @@
     // Last carbs info
     if (data.lastCarbs === null) {
       items.push({ label: "Last carbs", value: readGapText() });
+    } else if (data.lastCarbs === "pending") {
+      items.push({ label: "Last carbs", value: "Loading…" });
     } else if (data.lastCarbs) {
       const when = new Date(data.lastCarbs.mills);
       const timeStr = when.toLocaleString(formatLocale(), {

@@ -56,44 +56,31 @@ public class ClockFaceService : IClockFaceService
     /// <inheritdoc />
     /// <remarks>
     /// One conditional statement, never a tracked save: a save would stamp <c>updated_at</c> and write
-    /// a mutation audit row on every heartbeat. The face's times as <see cref="GetByIdAsync"/> read them
-    /// skip the statement when <see cref="ClockScreenStatus.HeartbeatDue"/> says nothing would change,
-    /// and its WHERE repeats the test against the row, so a poll that raced another matches nothing.
+    /// a mutation audit row on every heartbeat. What to write is decided from the face as
+    /// <see cref="GetByIdAsync"/> read it, and every write moves <c>last_seen_at</c>, so a WHERE on the
+    /// time that was read makes a poll that raced another match nothing rather than drop its screen.
     /// </remarks>
-    public async Task RecordHeartbeatAsync(ClockFace face, bool visible, CancellationToken cancellationToken = default)
+    public async Task RecordHeartbeatAsync(
+        ClockFace face, Guid? screen, bool visible, CancellationToken cancellationToken = default)
     {
         var now = _time.GetUtcNow().UtcDateTime;
-        if (!ClockScreenStatus.HeartbeatDue(face.LastSeenAt, face.LastVisibleAt, visible, now))
+        if (ClockScreenStatus.Record(face.LastSeenAt, face.Screens, new ClockScreenHeartbeat(screen, now, visible))
+            is not { } screens)
         {
             return;
         }
 
         var id = face.Id;
-        var stale = now - ClockScreenStatus.HeartbeatInterval;
-        var settled = now - ClockScreenStatus.StateChangeFloor;
+        var read = face.LastSeenAt;
+        var json = JsonSerializer.Serialize(screens, JsonOptions);
         try
         {
             await using var db = await _contexts.CreateAsync(cancellationToken);
-            if (visible)
-            {
-                await db.ClockFaces
-                    .Where(cf => cf.Id == id
-                        && (cf.LastSeenAt == null
-                            || (cf.LastVisibleAt != null && cf.LastVisibleAt >= cf.LastSeenAt && cf.LastVisibleAt < stale)
-                            || ((cf.LastVisibleAt == null || cf.LastVisibleAt < cf.LastSeenAt) && cf.LastSeenAt <= settled)))
-                    .ExecuteUpdateAsync(
-                        set => set.SetProperty(cf => cf.LastSeenAt, now).SetProperty(cf => cf.LastVisibleAt, now),
-                        cancellationToken);
-            }
-            else
-            {
-                await db.ClockFaces
-                    .Where(cf => cf.Id == id
-                        && (cf.LastSeenAt == null
-                            || ((cf.LastVisibleAt == null || cf.LastVisibleAt < cf.LastSeenAt) && cf.LastSeenAt < stale)
-                            || (cf.LastVisibleAt != null && cf.LastVisibleAt >= cf.LastSeenAt && cf.LastVisibleAt <= settled)))
-                    .ExecuteUpdateAsync(set => set.SetProperty(cf => cf.LastSeenAt, now), cancellationToken);
-            }
+            await db.ClockFaces
+                .Where(cf => cf.Id == id && cf.LastSeenAt == read)
+                .ExecuteUpdateAsync(
+                    set => set.SetProperty(cf => cf.LastSeenAt, now).SetProperty(cf => cf.ScreensJson, json),
+                    cancellationToken);
         }
         catch (Exception ex) when (StoreFailure.Is(ex))
         {
@@ -115,7 +102,7 @@ public class ClockFaceService : IClockFaceService
             .AsNoTracking()
             .Where(cf => cf.UserId == userId)
             .OrderByDescending(cf => cf.UpdatedAt ?? cf.CreatedAt)
-            .Select(cf => new { cf.Id, cf.Name, cf.CreatedAt, cf.UpdatedAt, cf.LastSeenAt, cf.LastVisibleAt })
+            .Select(cf => new { cf.Id, cf.Name, cf.CreatedAt, cf.UpdatedAt, cf.LastSeenAt, cf.ScreensJson })
             .ToListAsync(cancellationToken);
 
         var now = _time.GetUtcNow().UtcDateTime;
@@ -125,7 +112,7 @@ public class ClockFaceService : IClockFaceService
             Name = cf.Name,
             CreatedAt = cf.CreatedAt,
             UpdatedAt = cf.UpdatedAt,
-            Screen = ClockScreenStatus.At(cf.LastSeenAt, cf.LastVisibleAt, now),
+            Screen = ClockScreenStatus.At(cf.LastSeenAt, ReadScreens(cf.ScreensJson), now),
         }).ToList();
     }
 
@@ -202,6 +189,9 @@ public class ClockFaceService : IClockFaceService
     /// <summary>The <c>clock_faces.config</c> storage form, shared with the sample-data seeder.</summary>
     public static string Serialize(ClockFaceConfig config) => JsonSerializer.Serialize(config, JsonOptions);
 
+    private static IReadOnlyList<ClockScreenHeartbeat> ReadScreens(string? json) =>
+        json is null ? [] : JsonSerializer.Deserialize<List<ClockScreenHeartbeat>>(json, JsonOptions) ?? [];
+
     private static ClockFace MapToModel(ClockFaceEntity entity)
     {
         var config = string.IsNullOrEmpty(entity.ConfigJson)
@@ -217,7 +207,7 @@ public class ClockFaceService : IClockFaceService
             CreatedAt = entity.CreatedAt,
             UpdatedAt = entity.UpdatedAt,
             LastSeenAt = entity.LastSeenAt,
-            LastVisibleAt = entity.LastVisibleAt,
+            Screens = ReadScreens(entity.ScreensJson),
         };
     }
 }

@@ -25,26 +25,31 @@ const healthy: JobLedgerEntry = {
 
 describe("JobsTabContent", () => {
   it("lists the failing row first and marks only that row", async () => {
-    render(JobsTabContent, { jobs: [failing, healthy], loading: false, error: null });
+    await render(JobsTabContent, { jobs: [failing, healthy], loading: false, error: null });
 
     await expect.element(page.getByText("alert-sweep")).toBeVisible();
     const rows = page.getByRole("row").all().slice(1);
     expect(rows).toHaveLength(2);
-    await expect.element(rows[0]).toHaveTextContent("alert-sweep");
-    await expect.element(rows[0]).toHaveTextContent("NpgsqlException: connection refused");
+    await expect.element(rows[0]).toMatchTextContent("alert-sweep");
+    await expect.element(rows[0]).toMatchTextContent("NpgsqlException: connection refused");
     await expect.element(rows[0].getByLabelText("Failed")).toBeVisible();
-    await expect.element(rows[1]).toHaveTextContent("dedup-reconciliation");
+    await expect.element(rows[1]).toMatchTextContent("dedup-reconciliation");
     await expect.element(rows[1].getByLabelText("Failed")).not.toBeInTheDocument();
   });
 
   it("says when the list is capped", async () => {
-    render(JobsTabContent, { jobs: [failing, healthy], capped: true, loading: false, error: null });
+    await render(JobsTabContent, {
+      jobs: [failing, healthy],
+      capped: true,
+      loading: false,
+      error: null,
+    });
 
     await expect.element(page.getByText("This list shows the first 2 rows only.")).toBeVisible();
   });
 
   it("shows a platform row without a tenant", async () => {
-    render(JobsTabContent, {
+    await render(JobsTabContent, {
       jobs: [{ ...healthy, id: "row-platform", job: "release-notice", tenantId: undefined }],
       loading: false,
       error: null,

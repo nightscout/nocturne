@@ -4,8 +4,7 @@
   export const progressVariants = tv({
     slots: {
       root: "relative h-2 w-full overflow-hidden rounded-full",
-      indicator:
-        "h-full w-full flex-1 translate-x-(--progress-offset) transition-all",
+      indicator: "h-full w-full flex-1 translate-x-(--progress-offset) transition-all",
     },
     variants: {
       // `in-range` is a share of time in range: the in-range glucose token. `warning` is a run

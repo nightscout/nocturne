@@ -174,6 +174,17 @@ public static class RelayProtocol
     /// <summary>How many heartbeats in a row may go without a pong before this side closes the socket.</summary>
     public const int MissedPongs = 3;
 
+    /// <summary>The <c>type</c> of a frame, either way.</summary>
+    /// <remarks>
+    /// What the relay does with a repeated id depends on the type:
+    /// <list type="bullet">
+    /// <item><see cref="Send"/>: it delivers one message per id for 10 minutes, and answers a repeat with the
+    /// first result. A send refused for its budget is not remembered.</item>
+    /// <item><see cref="LinkAdd"/>: not safe to repeat. The proof works once, so a repeat is refused with
+    /// <see cref="ChatErrors.InvalidProof"/>.</item>
+    /// <item><see cref="LinkRemove"/>: not known.</item>
+    /// </list>
+    /// </remarks>
     public static class Frames
     {
         public const string Hello = "hello";
@@ -231,7 +242,8 @@ public static class RelayProtocol
 
         /// <summary>
         /// Not on the wire: this process holds no open socket, or lost it and found none again
-        /// within <see cref="ReconnectWait"/>, so the frame was never answered.
+        /// within <see cref="ReconnectWait"/>, so the frame was never answered. A <c>send</c> that a
+        /// socket took before it was lost is a <see cref="Timeout"/> instead.
         /// </summary>
         public const string NotConnected = "not_connected";
 

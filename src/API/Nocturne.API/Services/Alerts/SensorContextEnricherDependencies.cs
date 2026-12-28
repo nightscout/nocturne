@@ -34,7 +34,7 @@ internal sealed record SensorContextEnricherDependencies(
     IDeviceEventRepository DeviceEvents,
     IPumpSnapshotRepository PumpSnapshots,
     IApsSnapshotRepository ApsSnapshots,
-    ITempBasalRepository TempBasals,
+    CurrentBasalReader CurrentBasal,
     IUploaderSnapshotRepository UploaderSnapshots,
     IStateSpanService StateSpans,
     IAlertRepository Alerts,

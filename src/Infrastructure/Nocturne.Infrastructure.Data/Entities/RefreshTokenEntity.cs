@@ -6,7 +6,8 @@ namespace Nocturne.Infrastructure.Data.Entities;
 
 /// <summary>
 /// Refresh tokens for session continuity
-/// Stored in database for revocation support - access tokens are short-lived JWTs validated statelessly
+/// Stored in database for revocation support - access tokens are short-lived JWTs validated statelessly.
+/// Expired rows are pruned by <c>RefreshTokenCleanupJob</c>.
 /// </summary>
 [Table("refresh_tokens")]
 public class RefreshTokenEntity : IEntityTimestamped
@@ -76,7 +77,8 @@ public class RefreshTokenEntity : IEntityTimestamped
     public string? RevokedReason { get; set; }
 
     /// <summary>
-    /// If this token was rotated, the ID of the replacement token
+    /// If this token was rotated, or retired unused by a later rotation of the token it came from, the ID
+    /// of the replacement token.
     /// Used for detecting token reuse attacks
     /// </summary>
     [Column("replaced_by_token_id")]

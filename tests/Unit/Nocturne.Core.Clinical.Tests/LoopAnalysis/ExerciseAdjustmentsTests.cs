@@ -187,6 +187,22 @@ public class ExerciseAdjustmentsTests
         readings.Single(r => r.Identity.Kind == AdjustmentKind.Override).Interval.Should().Be(new MillsInterval(Hour, 10 * Hour));
     }
 
+    [Theory]
+    [InlineData("Cancelled")]
+    [InlineData("cancelled")]
+    public void ReadAll_ATargetCancelledEarly_CountsOnlyUntilItsCancel(string cancelled)
+    {
+        var activity = new Dictionary<string, object> { ["reason"] = "Activity", ["targetTop"] = 140.0 };
+
+        var readings = ExerciseAdjustments.ReadAll(
+        [
+            Span(StateSpanCategory.TemporaryTarget, 0, 3 * Hour, activity),
+            Span(StateSpanCategory.TemporaryTarget, Hour, null, state: cancelled),
+        ], openEnd: 10 * Hour);
+
+        readings.Should().ContainSingle().Which.Interval.Should().Be(new MillsInterval(0, Hour));
+    }
+
     [Fact]
     public void ReadAll_AnOpenSpanSupersededBeforeNow_CountsOnlyUntilItsSuccessor()
     {

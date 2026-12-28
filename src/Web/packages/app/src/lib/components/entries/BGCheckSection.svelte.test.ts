@@ -6,13 +6,13 @@ import { GlucoseType, GlucoseUnit } from "@nocturne/api-client";
 
 describe("BGCheckSection", () => {
   it("renders section heading", async () => {
-    render(BGCheckSection, { bgCheck: {} });
+    await render(BGCheckSection, { bgCheck: {} });
 
     await expect.element(page.getByText("BG check")).toBeVisible();
   });
 
   it("renders glucose, type, and units fields", async () => {
-    render(BGCheckSection, { bgCheck: {} });
+    await render(BGCheckSection, { bgCheck: {} });
 
     await expect.element(page.getByText("Glucose")).toBeVisible();
     await expect.element(page.getByText("Type")).toBeVisible();
@@ -20,25 +20,25 @@ describe("BGCheckSection", () => {
   });
 
   it("defaults to Finger type", async () => {
-    render(BGCheckSection, { bgCheck: {} });
+    await render(BGCheckSection, { bgCheck: {} });
 
     await expect.element(page.getByText("Finger")).toBeVisible();
   });
 
   it("defaults to mg/dL units", async () => {
-    render(BGCheckSection, { bgCheck: {} });
+    await render(BGCheckSection, { bgCheck: {} });
 
     await expect.element(page.getByText("mg/dL")).toBeVisible();
   });
 
   it("does not show remove button when onRemove is not provided", async () => {
-    render(BGCheckSection, { bgCheck: {} });
+    await render(BGCheckSection, { bgCheck: {} });
 
     await expect.element(page.getByText("BG check")).toBeVisible();
   });
 
   it("renders with provided values", async () => {
-    render(BGCheckSection, {
+    await render(BGCheckSection, {
       bgCheck: {
         glucose: 120,
         glucoseType: GlucoseType.Sensor,

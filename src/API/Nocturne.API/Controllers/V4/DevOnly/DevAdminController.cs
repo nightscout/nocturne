@@ -7,9 +7,11 @@ using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Options;
 using Nocturne.API.Attributes;
 using Nocturne.API.Authorization;
+using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Helpers;
 using Nocturne.API.Models.DevOnly;
 using Nocturne.API.Multitenancy;
+using Nocturne.API.Services.Auth;
 using Nocturne.API.Services.Connectors;
 using Nocturne.API.Services.DevOnly;
 using Nocturne.API.Services.Seeding;
@@ -297,6 +299,8 @@ public class DevAdminController : ControllerBase
                         LastSuccessfulSync = c.LastSuccessfulSync,
                         LastErrorMessage = c.LastErrorMessage,
                         LastErrorReason = c.LastErrorReason,
+                        LastErrorRead = c.LastErrorRead,
+                        LastErrorReadStatus = c.LastErrorReadStatus,
                         LastErrorAt = c.LastErrorAt,
                         IsHealthy = c.IsHealthy,
                     };
@@ -333,15 +337,13 @@ public class DevAdminController : ControllerBase
         [FromBody] DevSnapshotDto snapshot,
         CancellationToken ct)
     {
-        await using var db = await _contexts.CreateAsync(ct);
+        await using var unit = await DbUnitOfWork.OpenAsync(_contexts, ct);
+        var db = unit.Context;
         _logger.LogInformation("Dev snapshot import started ({TenantCount} tenants)",
             snapshot.Tenants.Count);
 
-        var cachedTenants = await db.ExecuteInTransactionAsync(async token =>
+        await unit.CommitAsync(async token =>
         {
-            // Declared inside the retryable body so a second attempt starts from an empty set.
-            var resolvableTenants = new HashSet<(string Slug, string? ShareTokenHash)>();
-
             // Collect all subject IDs and passkey IDs from the snapshot for non-scoped upsert
             var allSubjectDtos = snapshot.Tenants.SelectMany(t => t.Subjects).ToList();
             var allPasskeyDtos = snapshot.Tenants.SelectMany(t => t.PasskeyCredentials).ToList();
@@ -353,6 +355,14 @@ public class DevAdminController : ControllerBase
                 snapshot.Tenants.Select(t => t.Tenant.Id),
                 snapshot.Tenants.SelectMany(t => t.Members).Select(m => (m.TenantId, m.SubjectId)),
                 token);
+
+            unit.EvictAtEnd(() =>
+            {
+                foreach (var ts in snapshot.Tenants)
+                    PublicAccessCacheService.Evict(_cache, ts.Tenant.Id);
+                foreach (var c in snapshot.Tenants.SelectMany(ts => ts.ConnectorConfigurations))
+                    InvalidateConnector(c.ConnectorName, c.TenantId);
+            });
 
             // Phase 1: Per-tenant scoped cleanup (must happen before subject deletion to avoid FK violations)
             foreach (var ts in snapshot.Tenants)
@@ -402,7 +412,7 @@ public class DevAdminController : ControllerBase
                 if (existingTenant is not null)
                 {
                     // A rename leaves the outgoing slug cached and still resolving to this row.
-                    resolvableTenants.Add((existingTenant.Slug, existingTenant.ShareToken));
+                    TenantCacheEviction.EvictAtEnd(unit, _cache, existingTenant.Slug, existingTenant.ShareToken);
 
                     // Update scalar properties in-place
                     existingTenant.Slug = td.Slug;
@@ -424,7 +434,7 @@ public class DevAdminController : ControllerBase
                     });
                 }
 
-                resolvableTenants.Add((td.Slug, null));
+                TenantCacheEviction.EvictAtEnd(unit, _cache, td.Slug);
             }
             await db.SaveChangesAsync(token);
 
@@ -572,6 +582,8 @@ public class DevAdminController : ControllerBase
                         LastSuccessfulSync = c.LastSuccessfulSync,
                         LastErrorMessage = c.LastErrorMessage,
                         LastErrorReason = c.LastErrorReason,
+                        LastErrorRead = c.LastErrorRead,
+                        LastErrorReadStatus = c.LastErrorReadStatus,
                         LastErrorAt = c.LastErrorAt,
                         IsHealthy = c.IsHealthy,
                     });
@@ -579,17 +591,7 @@ public class DevAdminController : ControllerBase
 
                 await db.SaveChangesAsync(token);
             }
-
-            return resolvableTenants;
-        }, ct: ct);
-
-        // After the commit, not beside the writes: a request served mid-transaction reads
-        // the pre-restore rows and would re-cache them for the full duration.
-        foreach (var (slug, shareTokenHash) in cachedTenants)
-            TenantCacheEviction.Evict(_cache, slug, shareTokenHash);
-
-        foreach (var c in snapshot.Tenants.SelectMany(ts => ts.ConnectorConfigurations))
-            InvalidateConnector(c.ConnectorName, c.TenantId);
+        }, ct);
 
         _logger.LogInformation("Dev snapshot import completed successfully");
         return Ok(new { success = true, tenantsImported = snapshot.Tenants.Count });
@@ -800,7 +802,8 @@ public class DevAdminController : ControllerBase
         [FromBody] TenantSnapshotDto snapshot,
         CancellationToken ct)
     {
-        await using var db = await _contexts.CreateAsync(ct);
+        await using var unit = await DbUnitOfWork.OpenAsync(_contexts, ct);
+        var db = unit.Context;
         var tenant = await db.Tenants.FindAsync([id], ct);
         if (tenant is null)
             return NotFound(new { error = $"Tenant {id} not found" });
@@ -816,8 +819,15 @@ public class DevAdminController : ControllerBase
             tenant.Slug, id, snapshot.Roles.Count, snapshot.Members.Count,
             snapshot.OAuthClients.Count, snapshot.ConnectorConfigurations.Count);
 
-        await db.ExecuteInTransactionAsync(async token =>
+        await unit.CommitAsync(async token =>
         {
+            unit.EvictAtEnd(() =>
+            {
+                PublicAccessCacheService.Evict(_cache, id);
+                foreach (var c in snapshot.ConnectorConfigurations)
+                    InvalidateConnector(c.ConnectorName, id);
+            });
+
             // Phase 1: Clean existing scoped data for this tenant
             await db.PinTenantAsync(id, token);
 
@@ -879,11 +889,16 @@ public class DevAdminController : ControllerBase
                 if (!addedPasskeyIds.Add(p.Id)) continue;
                 db.PasskeyCredentials.Add(new()
                 {
-                    Id = p.Id, SubjectId = p.SubjectId,
+                    Id = p.Id,
+                    SubjectId = p.SubjectId,
                     CredentialId = Convert.FromBase64String(p.CredentialId),
                     PublicKey = Convert.FromBase64String(p.PublicKey),
-                    SignCount = p.SignCount, Transports = p.Transports, Label = p.Label,
-                    CreatedAt = p.CreatedAt, LastUsedAt = p.LastUsedAt, AaGuid = p.AaGuid,
+                    SignCount = p.SignCount,
+                    Transports = p.Transports,
+                    Label = p.Label,
+                    CreatedAt = p.CreatedAt,
+                    LastUsedAt = p.LastUsedAt,
+                    AaGuid = p.AaGuid,
                 });
             }
             await db.SaveChangesAsync(token);
@@ -900,8 +915,12 @@ public class DevAdminController : ControllerBase
                 newRoleIdsBySlug[r.Slug] = newId;
                 db.TenantRoles.Add(new()
                 {
-                    Id = newId, TenantId = id, Name = r.Name, Slug = r.Slug,
-                    Description = r.Description, Permissions = r.Permissions,
+                    Id = newId,
+                    TenantId = id,
+                    Name = r.Name,
+                    Slug = r.Slug,
+                    Description = r.Description,
+                    Permissions = r.Permissions,
                     IsSystem = r.IsSystem,
                 });
             }
@@ -936,8 +955,12 @@ public class DevAdminController : ControllerBase
                     db,
                     new()
                     {
-                        Id = Guid.CreateVersion7(), TenantId = id, SubjectId = m.SubjectId, Label = m.Label,
-                        LastUsedAt = m.LastUsedAt, LastUsedIp = m.LastUsedIp,
+                        Id = Guid.CreateVersion7(),
+                        TenantId = id,
+                        SubjectId = m.SubjectId,
+                        Label = m.Label,
+                        LastUsedAt = m.LastUsedAt,
+                        LastUsedIp = m.LastUsedIp,
                         LastUsedUserAgent = m.LastUsedUserAgent,
                     },
                     new MembershipGrant(
@@ -951,11 +974,17 @@ public class DevAdminController : ControllerBase
             {
                 db.OAuthClients.Add(new()
                 {
-                    Id = Guid.CreateVersion7(), TenantId = id, ClientId = c.ClientId,
-                    SoftwareId = c.SoftwareId, ClientName = c.ClientName,
-                    ClientUri = c.ClientUri, LogoUri = c.LogoUri,
-                    CreatedFromIp = c.CreatedFromIp, DisplayName = c.DisplayName,
-                    IsKnown = c.IsKnown, RedirectUris = c.RedirectUris,
+                    Id = Guid.CreateVersion7(),
+                    TenantId = id,
+                    ClientId = c.ClientId,
+                    SoftwareId = c.SoftwareId,
+                    ClientName = c.ClientName,
+                    ClientUri = c.ClientUri,
+                    LogoUri = c.LogoUri,
+                    CreatedFromIp = c.CreatedFromIp,
+                    DisplayName = c.DisplayName,
+                    IsKnown = c.IsKnown,
+                    RedirectUris = c.RedirectUris,
                 });
             }
 
@@ -982,13 +1011,20 @@ public class DevAdminController : ControllerBase
                     _encryption, ConnectorAddresses.Of(c.ConnectorName), configuration);
                 db.ConnectorConfigurations.Add(new()
                 {
-                    Id = Guid.CreateVersion7(), TenantId = id, ConnectorName = c.ConnectorName,
-                    ConfigurationJson = configurationJson, EncryptedAddressesJson = encryptedAddressesJson,
+                    Id = Guid.CreateVersion7(),
+                    TenantId = id,
+                    ConnectorName = c.ConnectorName,
+                    ConfigurationJson = configurationJson,
+                    EncryptedAddressesJson = encryptedAddressesJson,
                     SecretsJson = secretsJson,
-                    SchemaVersion = c.SchemaVersion, ModifiedBy = c.ModifiedBy,
-                    LastSyncAttempt = c.LastSyncAttempt, LastSuccessfulSync = c.LastSuccessfulSync,
+                    SchemaVersion = c.SchemaVersion,
+                    ModifiedBy = c.ModifiedBy,
+                    LastSyncAttempt = c.LastSyncAttempt,
+                    LastSuccessfulSync = c.LastSuccessfulSync,
                     LastErrorMessage = c.LastErrorMessage,
                     LastErrorReason = c.LastErrorReason,
+                    LastErrorRead = c.LastErrorRead,
+                    LastErrorReadStatus = c.LastErrorReadStatus,
                     LastErrorAt = c.LastErrorAt,
                     IsHealthy = c.IsHealthy,
                 });
@@ -996,9 +1032,6 @@ public class DevAdminController : ControllerBase
 
             await db.SaveChangesAsync(token);
         }, ct);
-
-        foreach (var c in snapshot.ConnectorConfigurations)
-            InvalidateConnector(c.ConnectorName, id);
 
         _logger.LogInformation("Scoped snapshot import completed for tenant {Slug}", tenant.Slug);
         return Ok(new { success = true });
@@ -1041,14 +1074,7 @@ public class DevAdminController : ControllerBase
             slug, request.DisplayName, ct: ct);
 
         // 2. Owner subject
-        var subjectResult = await subjectService.CreateSubjectAsync(new Subject
-        {
-            Id = Guid.CreateVersion7(),
-            Name = request.OwnerUsername,
-            Type = SubjectType.User,
-            IsActive = true,
-            CreatedAt = DateTime.UtcNow,
-        });
+        var subjectResult = await CreateUserAsync(subjectService, request.OwnerUsername);
 
         // 3. Synthetic passkey credential. TenantSetupMiddleware returns 503 until a
         // member holds a passkey or OIDC identity, so without this the session issued
@@ -1129,8 +1155,63 @@ public class DevAdminController : ControllerBase
             seeded));
     }
 
-    internal static string? LoginLink(string? tenantOrigin) =>
-        tenantOrigin is null ? null : $"{tenantOrigin}/api/v4/dev-only/auth/login?redirect=%2F";
+    /// <param name="tenantOrigin">The address of the tenant; null, which gives no link, when the API has no base domain.</param>
+    /// <param name="username">The member the link signs in as; the tenant's first owner when null.</param>
+    internal static string? LoginLink(string? tenantOrigin, string? username = null)
+    {
+        if (tenantOrigin is null)
+            return null;
+        var member = username is null ? "" : $"&username={Uri.EscapeDataString(username)}";
+        return $"{tenantOrigin}/api/v4/dev-only/auth/login?redirect=%2F{member}";
+    }
+
+    // ── Members ─────────────────────────────────────────────────────────────
+
+    private const int MaxUsernameLength = 100;
+
+    /// <summary>
+    /// Add a new user to a tenant with one of its roles, by the role's slug, to test what a second member sees and may
+    /// do. The user has no credential: sign in as them with the login link, or with <c>POST dev-only/auth/login</c> and
+    /// the username. 409 when a member of the tenant has the username, which that login picks a member by.
+    /// </summary>
+    [HttpPost("tenants/{id:guid}/members")]
+    [ErrorEnvelope]
+    public async Task<ActionResult<DevAddMemberResponse>> AddMember(
+        Guid id,
+        [FromBody] DevAddMemberRequest request,
+        [FromServices] ISubjectService subjectService,
+        [FromServices] ITenantRoleService roleService,
+        [FromServices] IOptions<BaseDomainOptions> baseDomainOptions,
+        CancellationToken ct)
+    {
+        var username = request.Username?.Trim();
+        if (string.IsNullOrEmpty(username) || username.Length > MaxUsernameLength)
+            return this.BadRequestProblem($"Send a username of 1 to {MaxUsernameLength} characters.");
+
+        await using var db = await _contexts.CreateAsync(ct);
+        var tenant = await db.Tenants.AsNoTracking().FirstOrDefaultAsync(t => t.Id == id, ct);
+        if (tenant is null)
+            return Problem(detail: $"Tenant {id} not found.", statusCode: StatusCodes.Status404NotFound);
+
+        var roles = await roleService.GetRolesAsync(tenant.Id, [Scope.FullAccess], ct);
+        var role = roles.FirstOrDefault(r => string.Equals(r.Slug, request.Role, StringComparison.OrdinalIgnoreCase));
+        if (role is null)
+            return this.BadRequestProblem(
+                $"No role '{request.Role}' on tenant '{tenant.Slug}'. Its roles: {string.Join(", ", roles.Select(r => r.Slug))}.");
+
+        var candidates = DevTenantMemberSelection.Candidates(await _members.ListMembersAsync(tenant.Id, ct));
+        if (DevTenantMemberSelection.FindByUsername(candidates, username) is not null)
+            return Problem(
+                detail: $"Tenant '{tenant.Slug}' already has a member '{username}'.",
+                statusCode: StatusCodes.Status409Conflict);
+
+        var subject = (await CreateUserAsync(subjectService, username)).Subject;
+        await EnsureMemberAsync(tenant.Id, subject.Id, [role.Id], label: null, ct);
+
+        return Ok(new DevAddMemberResponse(
+            tenant.Id, subject.Id, username, role.Slug,
+            LoginLink(baseDomainOptions.Value.TenantOrigin(tenant.Slug), username)));
+    }
 
     // ── Sample data ─────────────────────────────────────────────────────────
 
@@ -1229,14 +1310,7 @@ public class DevAdminController : ControllerBase
         Guid? keeperSubjectId = null;
         if (!hasCredentialedMember)
         {
-            var keeper = await subjectService.CreateSubjectAsync(new Subject
-            {
-                Id = Guid.CreateVersion7(),
-                Name = "recovery-keeper",
-                Type = SubjectType.User,
-                IsActive = true,
-                CreatedAt = DateTime.UtcNow,
-            });
+            var keeper = await CreateUserAsync(subjectService, "recovery-keeper");
             keeperSubjectId = keeper.Subject.Id;
 
             db.PasskeyCredentials.Add(new()
@@ -1268,6 +1342,16 @@ public class DevAdminController : ControllerBase
     }
 
     // ── Helpers ───────────────────────────────────────────────────────────
+
+    private static Task<SubjectCreationResult> CreateUserAsync(ISubjectService subjects, string name) =>
+        subjects.CreateSubjectAsync(new Subject
+        {
+            Id = Guid.CreateVersion7(),
+            Name = name,
+            Type = SubjectType.User,
+            IsActive = true,
+            CreatedAt = DateTime.UtcNow,
+        });
 
     /// <summary>
     /// Seeding wants the subject to be a member, so one that already is counts as done and the
@@ -1329,6 +1413,17 @@ public record DevSeedTenantResponse(
     SampleDataSeedResult? Seeded = null);
 
 public record DevSeedSampleDataRequest(int Days = 7);
+
+/// <param name="Username">The new user's name, which no member of the tenant may have yet.</param>
+/// <param name="Role">The slug of one of the tenant's roles.</param>
+public record DevAddMemberRequest(string Username, string Role = RoleSeeds.Caretaker);
+
+/// <param name="TenantId">The tenant the member was added to.</param>
+/// <param name="SubjectId">The user that was created.</param>
+/// <param name="Username">The user's name, without the spaces around the one sent.</param>
+/// <param name="Role">The slug of the role the member has.</param>
+/// <param name="LoginLink">Signs a browser in as the member; null when the API has no base domain.</param>
+public record DevAddMemberResponse(Guid TenantId, Guid SubjectId, string Username, string Role, string? LoginLink);
 
 public record DevRecoveryModeRequest(Guid? SubjectId);
 

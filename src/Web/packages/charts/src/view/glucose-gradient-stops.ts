@@ -58,12 +58,10 @@ export function continuousLineStops(
   // ascend: the anchors run low to high glucose, which is bottom to top.
   const samples = range ? rangeSamples(range) : [...GLUCOSE_SPECTRUM_ANCHORS];
   return samples
-    .map(
-      (mgdl): GradientStop => [
-        offsetFor(mgdl, axisScale, chartHeight),
-        getGlucoseColorContinuous(mgdl, range),
-      ]
-    )
+    .map((mgdl): GradientStop => [
+      offsetFor(mgdl, axisScale, chartHeight),
+      getGlucoseColorContinuous(mgdl, range),
+    ])
     .reverse();
 }
 
@@ -95,9 +93,10 @@ export function solidFillStopsFromLineStops(
   areaOpacity: number
 ): GradientStop[] {
   const pct = Math.round(areaOpacity * 100);
-  return lineStops.map(
-    ([offset, color]): GradientStop => [offset, `color-mix(in lch, ${color} ${pct}%, transparent)`]
-  );
+  return lineStops.map(([offset, color]): GradientStop => [
+    offset,
+    `color-mix(in lch, ${color} ${pct}%, transparent)`,
+  ]);
 }
 
 export function solidSingleColorFillStops(color: string, areaOpacity: number): GradientStop[] {

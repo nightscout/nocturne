@@ -40,7 +40,7 @@ public class A1cTargetState
     /// value and can land on the other side of a tie such as 6.995.
     /// </summary>
     private static decimal Shown(double value, int decimals) =>
-        decimal.Parse(value.ToString("F" + decimals, CultureInfo.InvariantCulture), CultureInfo.InvariantCulture);
+        decimal.Parse(value.ToString("F" + decimals, CultureInfo.InvariantCulture), NumberStyles.Float, CultureInfo.InvariantCulture);
 }
 
 public class A1cDisplayReferences

@@ -5,9 +5,13 @@ using Microsoft.Extensions.Logging;
 using Moq;
 using Nocturne.API.Controllers.V4.Identity;
 using Nocturne.API.Services.Chat;
+using Nocturne.API.Tests.Services.Chat;
 using Nocturne.Core.Contracts.Alerts;
+using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.Alerts;
+using Nocturne.Core.Models.Configuration;
+using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Services;
@@ -44,7 +48,7 @@ public class ChatAcknowledgeEndpointTests : IDisposable
         _ackService
             .Setup(s => s.AcknowledgeExcursionAsync(
                 It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(),
-                It.IsAny<AlertAcknowledgementAuthority>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+                It.IsAny<AlertAcknowledgementAuthority>(), It.IsAny<bool>(), It.IsAny<CancellationToken>(), It.IsAny<AcknowledgementOrigin?>()))
             .ReturnsAsync(AlertAcknowledgementOutcome.Muted);
     }
 
@@ -144,19 +148,19 @@ public class ChatAcknowledgeEndpointTests : IDisposable
             "Sam Tester",
             It.Is<AlertAcknowledgementAuthority>(a => a.SubjectId == _subjectId && a.GrantedScopes.Count == 0),
             true,
-            It.IsAny<CancellationToken>()), Times.Once);
+            It.IsAny<CancellationToken>(), new AcknowledgementOrigin(Platform, null)), Times.Once);
 
     private void VerifyNothingAcknowledged() =>
         _ackService.Verify(s => s.AcknowledgeExcursionAsync(
             It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(),
-            It.IsAny<AlertAcknowledgementAuthority>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()),
+            It.IsAny<AlertAcknowledgementAuthority>(), It.IsAny<bool>(), It.IsAny<CancellationToken>(), It.IsAny<AcknowledgementOrigin?>()),
             Times.Never);
 
     private void AcknowledgeReturns(AlertAcknowledgementOutcome outcome) =>
         _ackService
             .Setup(s => s.AcknowledgeExcursionAsync(
                 It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(),
-                It.IsAny<AlertAcknowledgementAuthority>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+                It.IsAny<AlertAcknowledgementAuthority>(), It.IsAny<bool>(), It.IsAny<CancellationToken>(), It.IsAny<AcknowledgementOrigin?>()))
             .ReturnsAsync(outcome);
 
     [Fact]
@@ -255,7 +259,7 @@ public class ChatAcknowledgeEndpointTests : IDisposable
         _ackService
             .Setup(s => s.AcknowledgeExcursionAsync(
                 It.IsAny<Guid>(), first, It.IsAny<string>(),
-                It.IsAny<AlertAcknowledgementAuthority>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+                It.IsAny<AlertAcknowledgementAuthority>(), It.IsAny<bool>(), It.IsAny<CancellationToken>(), It.IsAny<AcknowledgementOrigin?>()))
             .ReturnsAsync(AlertAcknowledgementOutcome.Acknowledged);
 
         var result = await CreateController().AcknowledgeAsLinkedMember(
@@ -268,7 +272,7 @@ public class ChatAcknowledgeEndpointTests : IDisposable
         VerifyJudgedOnLinkedMember(second);
         _ackService.Verify(s => s.AcknowledgeExcursionAsync(
             It.IsAny<Guid>(), ended, It.IsAny<string>(),
-            It.IsAny<AlertAcknowledgementAuthority>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()),
+            It.IsAny<AlertAcknowledgementAuthority>(), It.IsAny<bool>(), It.IsAny<CancellationToken>(), It.IsAny<AcknowledgementOrigin?>()),
             Times.Never);
     }
 
@@ -336,5 +340,63 @@ public class ChatAcknowledgeEndpointTests : IDisposable
 
         result.Result.Should().BeOfType<NotFoundResult>();
         VerifyNothingAcknowledged();
+    }
+
+    private Task<ActionResult<ChatDisplay>> DisplayOf(
+        Guid linkId, string platform = Platform, string platformUserId = ChatUser, bool forGroup = false)
+    {
+        var subjects = new Mock<ISubjectRepository>();
+        subjects.Setup(r => r.GetAsync(_subjectId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(ChatDisplaysTests.Member(_subjectId, GlucoseUnitDefaults.Mmol, "24"));
+        return CreateController().GetLinkDisplay(
+            linkId, platform, platformUserId,
+            ChatDisplaysTests.Over(subjects, site: GlucoseUnitDefaults.MgDl, zone: "America/New_York", ownerTimeFormat: "12"),
+            CancellationToken.None, forGroup);
+    }
+
+    [Fact]
+    public async Task Display_IsTheLinkedMembers()
+    {
+        var result = await DisplayOf(InsertLink(_tenantId));
+
+        result.Result.Should().BeOfType<OkObjectResult>().Which.Value
+            .Should().Be(new ChatDisplay
+            {
+                GlucoseUnits = GlucoseUnit.Mmol,
+                TimeZone = "America/New_York",
+                TimeFormat = TimeFormatPreference.TwentyFourHour,
+            });
+    }
+
+    [Fact]
+    public async Task Display_ForAGroup_IsTheSites()
+    {
+        var result = await DisplayOf(InsertLink(_tenantId), forGroup: true);
+
+        result.Result.Should().BeOfType<OkObjectResult>().Which.Value
+            .Should().Be(new ChatDisplay
+            {
+                GlucoseUnits = GlucoseUnit.MgDl,
+                TimeZone = "America/New_York",
+                TimeFormat = TimeFormatPreference.TwelveHour,
+            });
+    }
+
+    [Theory]
+    [InlineData("telegram", ChatUser)]
+    [InlineData(Platform, "chat-user-2")]
+    public async Task Display_ForAChatAccountNotOnTheLink_IsForbidden(string platform, string platformUserId)
+    {
+        var result = await DisplayOf(InsertLink(_tenantId), platform, platformUserId);
+
+        result.Result.Should().BeOfType<ForbidResult>();
+    }
+
+    [Fact]
+    public async Task Display_OfALinkToAnotherTenantThanTheRequest_IsNotFound()
+    {
+        var result = await DisplayOf(InsertLink(NewTenant()));
+
+        result.Result.Should().BeOfType<NotFoundResult>();
     }
 }

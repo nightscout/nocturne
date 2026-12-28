@@ -1,4 +1,5 @@
 using Nocturne.API.Services.Realtime;
+using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Health;
 using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.Repositories;
@@ -14,11 +15,13 @@ namespace Nocturne.API.Services.Health;
 public class HeartRateService(
     IHeartRateRepository repository,
     IDocumentProcessingService documentProcessingService,
-    ISignalRBroadcastService signalRBroadcastService
+    ISignalRBroadcastService signalRBroadcastService,
+    IHealthSourceRule sources,
+    IUpstreamDeletion<Activity>? upstreamDeletion = null
 ) : IHeartRateService
 {
     private readonly HealthSeriesWriter<HeartRate> _series =
-        new(repository, documentProcessingService, signalRBroadcastService, "heartrate");
+        new(repository, documentProcessingService, signalRBroadcastService, "heartrate", upstreamDeletion);
 
     public async Task<IEnumerable<HeartRate>> GetHeartRatesAsync(
         int count = 10,
@@ -26,7 +29,24 @@ public class HeartRateService(
         DateTime? from = null,
         DateTime? to = null,
         CancellationToken cancellationToken = default
-    ) => await repository.GetNewestFirstAsync(count, skip, from, to, cancellationToken);
+    ) => await repository.GetNewestFirstAsync(
+        count, skip, from, to, await sources.HiddenAsync(HealthMetric.HeartRate, from, to, cancellationToken), cancellationToken);
+
+    public async Task<IEnumerable<HeartRate>> GetStoredHeartRatesAsync(
+        int count,
+        int skip,
+        DateTime? from,
+        DateTime? to,
+        CancellationToken cancellationToken = default
+    ) => await repository.GetNewestFirstAsync(count, skip, from, to, HiddenSourceSpans.None, cancellationToken);
+
+    public async Task<IEnumerable<HeartRate>> GetStoredHeartRatesByDateRangeAsync(
+        DateTime from,
+        DateTime to,
+        int count,
+        int skip,
+        CancellationToken cancellationToken = default
+    ) => await repository.GetByDateRangeAsync(from, to, count, skip, HiddenSourceSpans.None, cancellationToken);
 
     public async Task<IEnumerable<HeartRate>> GetHeartRatesByDateRangeAsync(
         DateTime from,
@@ -34,13 +54,15 @@ public class HeartRateService(
         int? count = null,
         int skip = 0,
         CancellationToken cancellationToken = default
-    ) => await repository.GetByDateRangeAsync(from, to, count, skip, cancellationToken);
+    ) => await repository.GetByDateRangeAsync(
+        from, to, count, skip, await sources.HiddenAsync(HealthMetric.HeartRate, from, to, cancellationToken), cancellationToken);
 
     public async Task<IEnumerable<HeartRate>> GetHeartRateMinuteAveragesByDateRangeAsync(
         DateTime from,
         DateTime to,
         CancellationToken cancellationToken = default
-    ) => await repository.GetMinuteAveragesAsync(from, to, cancellationToken);
+    ) => await repository.GetMinuteAveragesAsync(
+        from, to, await sources.HiddenAsync(HealthMetric.HeartRate, from, to, cancellationToken), cancellationToken);
 
     public Task<DateTime?> GetLatestTimestampAsync(
         string source,
@@ -69,4 +91,8 @@ public class HeartRateService(
         string id,
         CancellationToken cancellationToken = default
     ) => _series.DeleteAsync(id, cancellationToken);
+
+    public Task<int> WithdrawAsync(
+        string source, IReadOnlyCollection<string> ids, CancellationToken cancellationToken = default
+    ) => repository.RetireAsync(source, [.. ids.Select(Guid.Parse)], deletedAt: null, cancellationToken);
 }

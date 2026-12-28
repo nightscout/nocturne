@@ -33,6 +33,8 @@ public class WidgetSummaryShareViewTests
     private static readonly IReadOnlyDictionary<string, string[]?> Needs = new Dictionary<string, string[]?>(StringComparer.Ordinal)
     {
         ["V4SummaryResponse.Current"] = Glucose,
+        ["V4SummaryResponse.CurrentHoldsUntilMills"] = Glucose,
+        ["V4SummaryResponse.PrimaryCgm"] = Never,
         ["V4SummaryResponse.History"] = Glucose,
         ["V4SummaryResponse.Thresholds"] = Glucose,
         ["V4SummaryResponse.Iob"] = OnBoard,
@@ -41,7 +43,7 @@ public class WidgetSummaryShareViewTests
         ["V4SummaryResponse.Cob"] = OnBoard,
         ["V4SummaryResponse.CobKnown"] = OnBoard,
         ["V4SummaryResponse.CobDetail"] = OnBoard,
-        ["V4SummaryResponse.NoInsulinActionTime"] = Never,
+        ["V4SummaryResponse.IobMissingSettings"] = Never,
         ["V4SummaryResponse.CobMissingSettings"] = Never,
         ["V4SummaryResponse.Basal"] = Treatments,
         ["V4SummaryResponse.BasalInjection"] = Treatments,
@@ -60,6 +62,7 @@ public class WidgetSummaryShareViewTests
         ["V4GlucoseReading.Mills"] = Glucose,
         ["V4GlucoseReading.Noise"] = Glucose,
         ["V4GlucoseReading.Status"] = Glucose,
+        ["V4GlucoseReading.OutsideSensorRange"] = Glucose,
 
         ["V4GlucoseThresholds.UrgentLow"] = Glucose,
         ["V4GlucoseThresholds.Low"] = Glucose,
@@ -71,9 +74,11 @@ public class WidgetSummaryShareViewTests
         ["V4OnBoardDetail.Device"] = Never,
         ["V4OnBoardDetail.BasalIob"] = OnBoard,
         ["V4OnBoardDetail.HoldsUntilMills"] = OnBoard,
+        ["V4OnBoardDetail.ExtendedBolusCountedWhole"] = Never,
 
         ["V4BasalStatus.Rate"] = Treatments,
         ["V4BasalStatus.Origin"] = Treatments,
+        ["V4BasalStatus.IsExtendedBolus"] = Treatments,
         ["V4BasalStatus.ScheduledRate"] = Never,
         ["V4BasalStatus.ProfileName"] = Never,
         ["V4BasalStatus.StartMills"] = Treatments,
@@ -94,6 +99,7 @@ public class WidgetSummaryShareViewTests
         ["V4LoopStatus.WarnFromMills"] = Devices,
         ["V4LoopStatus.UrgentFromMills"] = Devices,
         ["V4LoopStatus.EventualBg"] = DevicesAndGlucose,
+        ["V4LoopStatus.EventualBgIsEstimate"] = DevicesAndGlucose,
         ["V4LoopStatus.Iob"] = OnBoard,
         ["V4LoopStatus.Cob"] = OnBoard,
         ["V4LoopStatus.Enacted"] = Devices,
@@ -270,7 +276,7 @@ public class WidgetSummaryShareViewTests
     {
         var service = new Mock<IWidgetSummaryService>();
         service
-            .Setup(s => s.GetSummaryAsync(It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<SummaryAlarmViewer?>(), It.IsAny<CancellationToken>()))
+            .Setup(s => s.GetSummaryAsync(It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<SummaryAlarmViewer?>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(() => Full());
 
         var result = await ControllerFor(service, scope, isShare: true).GetSummary();
@@ -292,7 +298,7 @@ public class WidgetSummaryShareViewTests
     {
         var service = new Mock<IWidgetSummaryService>();
         service
-            .Setup(s => s.GetSummaryAsync(It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<SummaryAlarmViewer?>(), It.IsAny<CancellationToken>()))
+            .Setup(s => s.GetSummaryAsync(It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<SummaryAlarmViewer?>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(() => Full());
 
         var result = await ControllerFor(service, Scope.AlertsRead, isShare: false).GetSummary();
@@ -317,6 +323,23 @@ public class WidgetSummaryShareViewTests
     }
 
     [Theory]
+    [InlineData(true, Scope.TherapyRead)]
+    [InlineData(false, Scope.AlertsRead, Scope.TreatmentsRead, Scope.DevicesRead)]
+    public async Task TheTherapyProfile_IsReadOnlyForAMemberWithItsScope(bool read, params string[] otherScopes)
+    {
+        var service = new Mock<IWidgetSummaryService>();
+        service
+            .Setup(s => s.GetSummaryAsync(It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<SummaryAlarmViewer?>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() => Full());
+
+        await ControllerFor(service, Scope.GlucoseRead, isShare: false, otherScopes).GetSummary();
+
+        service.Verify(
+            s => s.GetSummaryAsync(It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<SummaryAlarmViewer?>(), read, It.IsAny<CancellationToken>()),
+            Times.Once);
+    }
+
+    [Theory]
     [InlineData(Scope.AlertsRead, false, true)]
     [InlineData(Scope.GlucoseRead, false, false)]
     [InlineData(Scope.GlucoseRead, true, false)]
@@ -326,7 +349,7 @@ public class WidgetSummaryShareViewTests
     {
         var service = new Mock<IWidgetSummaryService>();
         service
-            .Setup(s => s.GetSummaryAsync(It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<SummaryAlarmViewer?>(), It.IsAny<CancellationToken>()))
+            .Setup(s => s.GetSummaryAsync(It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<SummaryAlarmViewer?>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(() => Full());
         var controller = ControllerFor(service, scope, isShare, otherScopes);
         var subject = controller.HttpContext.GetSubjectId();
@@ -335,6 +358,6 @@ public class WidgetSummaryShareViewTests
 
         var expected = asked ? new SummaryAlarmViewer(subject) : null;
         service.Verify(
-            s => s.GetSummaryAsync(It.IsAny<int>(), It.IsAny<bool>(), expected, It.IsAny<CancellationToken>()), Times.Once);
+            s => s.GetSummaryAsync(It.IsAny<int>(), It.IsAny<bool>(), expected, It.IsAny<bool>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 }

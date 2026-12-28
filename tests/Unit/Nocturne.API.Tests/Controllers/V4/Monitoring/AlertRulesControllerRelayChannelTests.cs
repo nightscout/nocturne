@@ -33,12 +33,15 @@ public class AlertRulesControllerRelayChannelTests
     private static readonly Guid Tenant = Guid.Parse("dddddddd-dddd-dddd-dddd-dddddddddddd");
     private const string ChannelSnowflake = "1234567890123456789";
 
-    private static AlertRulesController Create(RuleScopeClass scope, NocturneDbContext? db = null, TestRelayGate? relay = null)
+    private static AlertRulesController Create(
+        RuleScopeClass scope, NocturneDbContext? db = null, TestRelayGate? relay = null, RuleAlertsOn on = RuleAlertsOn.None)
     {
         var ctx = db ?? new NocturneDbContext(new DbContextOptionsBuilder<NocturneDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options) { TenantId = Tenant };
+            .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options)
+        { TenantId = Tenant };
         var classifier = new Mock<IRuleScopeClassifier>();
         classifier.Setup(c => c.Classify(It.IsAny<AlertConditionType>(), It.IsAny<string>())).Returns(scope);
+        classifier.Setup(c => c.AlertsOn(It.IsAny<AlertConditionType>(), It.IsAny<string>())).Returns(on);
 
         var controller = new AlertRulesController(
             relay ?? TestRelayGate.Carrying(ChannelType.DiscordChannel),
@@ -47,6 +50,7 @@ public class AlertRulesControllerRelayChannelTests
             new SubjectRepository(new TestNocturneDbContextFactory(ctx), AccountLinkRoutes.Off, TimeProvider.System),
             new AlertRepository(new TestNocturneDbContextFactory(ctx)),
             new AlertRuleRepository(new TestNocturneDbContextFactory(ctx), TimeProvider.System),
+            new DndWindowRepository(new TestNocturneDbContextFactory(ctx), TimeProvider.System),
             SettableTenantAccessor.Resolved(ctx.TenantId),
             Mock.Of<IAlertReferenceService>(),
             Mock.Of<IAlertDeliveryService>(),
@@ -109,7 +113,8 @@ public class AlertRulesControllerRelayChannelTests
     public async Task An_update_that_leaves_an_urgent_low_rule_only_on_the_relay_is_refused()
     {
         var db = new NocturneDbContext(new DbContextOptionsBuilder<NocturneDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options) { TenantId = Tenant };
+            .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options)
+        { TenantId = Tenant };
         var created = (await Create(RuleScopeClass.Low, db)
                 .CreateRule(Rule(AlertRuleSeverity.Critical, Webhook(), Discord()), CancellationToken.None))
             .Result.Should().BeOfType<CreatedAtActionResult>().Subject.Value.Should().BeOfType<AlertRuleResponse>().Subject;
@@ -133,20 +138,40 @@ public class AlertRulesControllerRelayChannelTests
     public async Task An_urgent_low_rule_left_only_on_the_relay_is_not_turned_back_on_and_is_shown_so()
     {
         var db = new NocturneDbContext(new DbContextOptionsBuilder<NocturneDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options) { TenantId = Tenant };
+            .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options)
+        { TenantId = Tenant };
         var created = (await Create(RuleScopeClass.Low, db, TestRelayGate.Off)
                 .CreateRule(Rule(AlertRuleSeverity.Critical, Discord()), CancellationToken.None))
             .Result.Should().BeOfType<CreatedAtActionResult>().Subject.Value.Should().BeOfType<AlertRuleResponse>().Subject;
         var listed = (await Create(RuleScopeClass.Low, db).GetRules(CancellationToken.None))
             .Result.Should().BeOfType<OkObjectResult>().Subject.Value.Should().BeAssignableTo<List<AlertRuleResponse>>().Subject;
         listed.Single(r => r.Id == created.Id).LeftOnRelay.Should().BeTrue();
-        (await Create(RuleScopeClass.Low, db, TestRelayGate.Off).ToggleRule(created.Id, CancellationToken.None))
+        (await Create(RuleScopeClass.Low, db, TestRelayGate.Off).SetRuleEnabled(created.Id, new() { Enabled = false }, CancellationToken.None))
             .Result.Should().BeOfType<OkObjectResult>();
 
         var relayed = Create(RuleScopeClass.Low, db);
-        var result = await relayed.ToggleRule(created.Id, CancellationToken.None);
+        var result = await relayed.SetRuleEnabled(created.Id, new() { Enabled = true }, CancellationToken.None);
 
         result.Result.ShouldBeProblem(StatusCodes.Status400BadRequest, detail: RelayChannelRequirements.NonRelayFirstDetail);
+        (await db.AlertRules.AsNoTracking().SingleAsync(r => r.Id == created.Id)).IsEnabled.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task An_urgent_low_rule_that_is_on_and_left_only_on_the_relay_can_be_set_on_again_or_off(bool enabled)
+    {
+        var options = new DbContextOptionsBuilder<NocturneDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString()).Options;
+        var db = new NocturneDbContext(options) { TenantId = Tenant };
+        var created = (await Create(RuleScopeClass.Low, db, TestRelayGate.Off)
+                .CreateRule(Rule(AlertRuleSeverity.Critical, Discord()), CancellationToken.None))
+            .Result.Should().BeOfType<CreatedAtActionResult>().Subject.Value.Should().BeOfType<AlertRuleResponse>().Subject;
+
+        var result = await Create(RuleScopeClass.Low, db)
+            .SetRuleEnabled(created.Id, new() { Enabled = enabled }, CancellationToken.None);
+
+        result.Result.Should().BeOfType<OkObjectResult>()
+            .Which.Value.Should().BeOfType<AlertRuleResponse>().Which.IsEnabled.Should().Be(enabled);
     }
 
     [Fact]
@@ -162,6 +187,36 @@ public class AlertRulesControllerRelayChannelTests
             .Should().BeFalse();
     }
 
+    /// <summary>
+    /// "discord" uses the relay, "webhook" does not, and "stopped" is a webhook whose access ended;
+    /// the number is the level the channel starts at.
+    /// </summary>
+    [Theory]
+    [InlineData(false, "discord 0", false)]
+    [InlineData(true, "discord 0, webhook 0", false)]
+    [InlineData(true, "discord 0, stopped 0", true)]
+    [InlineData(true, "discord 0, webhook 1", true)]
+    [InlineData(true, "webhook 0, discord 1", false)]
+    [InlineData(true, "stopped 0", false)]
+    public async Task An_urgent_low_rule_is_left_on_the_relay_when_nothing_else_delivers_at_its_first_level(
+        bool alertsOnLow, string channels, bool expected)
+    {
+        var now = new DateTime(2026, 12, 14, 9, 0, 0, DateTimeKind.Utc);
+        var stored = channels.Split(", ").Select(c => c.Split(' ')).Select(c => new AlertRuleChannelSnapshot(
+            Guid.NewGuid(), Guid.Empty,
+            c[0] == "discord" ? ChannelType.DiscordChannel : ChannelType.Webhook,
+            c[0] == "discord" ? ChannelSnowflake : "https://example.test/hook",
+            null, 0,
+            StopsAt: c[0] == "stopped" ? now.AddDays(-1) : null,
+            FromLevel: int.Parse(c[1]))).ToList();
+        var contexts = new TestNocturneDbContextFactory(TestDbContextFactory.CreateInMemoryContext($"left_on_relay_{Guid.NewGuid()}"));
+        var states = await AlertChannelStates.LoadAsync(
+            stored, Tenant, now, new TenantMembershipRepository(contexts, AccountLinkRoutes.Off), contexts,
+            TestRelayGate.Carrying(ChannelType.DiscordChannel), CancellationToken.None);
+
+        RelayChannelRequirements.LeftOnRelay(AlertRuleSeverity.Critical, alertsOnLow, stored, states).Should().Be(expected);
+    }
+
     [Theory]
     [InlineData(AlertRuleSeverity.Critical, RuleScopeClass.Low, RelayChannelRequirement.NonRelayFirst)]
     [InlineData(AlertRuleSeverity.Critical, RuleScopeClass.Composite, RelayChannelRequirement.NonRelayFirst)]
@@ -171,7 +226,7 @@ public class AlertRulesControllerRelayChannelTests
     public void The_editor_is_told_what_a_rule_needs_before_a_channel_is_picked(
         AlertRuleSeverity severity, RuleScopeClass scope, RelayChannelRequirement expected)
     {
-        var result = Create(scope).ClassifyRelayChannelRequirement(new RelayChannelRequirementRequest
+        var result = Create(scope, on: scope == RuleScopeClass.Composite ? RuleAlertsOn.Low | RuleAlertsOn.High : RuleAlertsOn.None).ClassifyRelayChannelRequirement(new RelayChannelRequirementRequest
         {
             ConditionType = AlertConditionType.Threshold,
             Severity = severity,
@@ -179,5 +234,16 @@ public class AlertRulesControllerRelayChannelTests
 
         result.Result.Should().BeOfType<OkObjectResult>().Subject.Value
             .Should().BeOfType<RelayChannelRequirementResponse>().Which.Requirement.Should().Be(expected);
+    }
+
+    /// <summary>"Below 70, or a fast fall" is undirected so that a mute of lows leaves it on; it is an urgent low all the same.</summary>
+    [Fact]
+    public void An_undirected_rule_with_a_low_condition_needs_what_a_low_rule_needs()
+    {
+        var result = Create(RuleScopeClass.Undirected, on: RuleAlertsOn.Low | RuleAlertsOn.Fall).ClassifyRelayChannelRequirement(
+            new RelayChannelRequirementRequest { ConditionType = AlertConditionType.Composite, Severity = AlertRuleSeverity.Critical });
+
+        result.Result.Should().BeOfType<OkObjectResult>().Subject.Value
+            .Should().BeOfType<RelayChannelRequirementResponse>().Which.Requirement.Should().Be(RelayChannelRequirement.NonRelayFirst);
     }
 }

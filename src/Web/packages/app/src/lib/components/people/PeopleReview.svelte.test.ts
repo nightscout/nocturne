@@ -33,7 +33,7 @@ function ready(entries: TenantReviewPerson[], days: ReviewDays = 14): ReviewStat
   return { status: "ready", response: makeReview(entries), days, refreshing: false };
 }
 
-function renderReview(
+async function renderReview(
   people: TenantOverviewItem[],
   review: ReviewState,
   props: {
@@ -48,7 +48,7 @@ function renderReview(
 }
 
 /** Everyone in the crowd with the same statistics. */
-function renderAll(
+async function renderAll(
   people: TenantOverviewItem[],
   statistics: Parameters<typeof makeStatistics>[0] = {}
 ) {
@@ -97,7 +97,7 @@ beforeEach(async () => {
 
 describe("Review rows", () => {
   it("shows each person's figures with their percent signs", async () => {
-    renderAll(crowd(5));
+    await renderAll(crowd(5));
 
     await expect.element(page.getByTestId("review-gmi").first()).toBeVisible();
     expect(textOf(cellOf("Person0", "review-gmi"))).toBe("7.1%");
@@ -108,7 +108,7 @@ describe("Review rows", () => {
   });
 
   it("states an empty figure in words for a screen reader", async () => {
-    renderAll(crowd(5), { gmi: undefined, coefficientOfVariation: undefined });
+    await renderAll(crowd(5), { gmi: undefined, coefficientOfVariation: undefined });
 
     await expect.element(page.getByTestId("review-cv").first()).toBeVisible();
     for (const id of ["review-gmi", "review-cv"]) {
@@ -117,7 +117,7 @@ describe("Review rows", () => {
   });
 
   it("labels the time in range, the low band and the wear in words only where the column labels are hidden", async () => {
-    renderAll(crowd(5), { cgmActivePercent: 55, lowWear: true });
+    await renderAll(crowd(5), { cgmActivePercent: 55, lowWear: true });
     await expect.element(page.getByTestId("review-gmi").first()).toBeVisible();
     const row = rowOf("Person0");
     const words = [...row.querySelectorAll("span")].filter((el) =>
@@ -135,7 +135,7 @@ describe("Review rows", () => {
   });
 
   it("names every column", async () => {
-    renderAll(crowd(5));
+    await renderAll(crowd(5));
 
     await expect.element(page.getByTestId("people-column-labels")).toBeVisible();
     for (const name of ["Person", "Time in ranges", "Glucose by hour"]) {
@@ -164,7 +164,7 @@ describe("Review rows", () => {
       }),
       ...crowd(4),
     ];
-    const now = render(PeopleRoster, {
+    const now = await render(PeopleRoster, {
       props: { people, split: true },
     });
     await expect.element(page.getByText("Zoe")).toBeVisible();
@@ -172,7 +172,7 @@ describe("Review rows", () => {
     const nowHeadings = headingNames();
     await now.unmount();
 
-    renderReview(people, ready(people.map((p) => makeReviewEntry(p))), { split: true });
+    await renderReview(people, ready(people.map((p) => makeReviewEntry(p))), { split: true });
     await expect.element(page.getByText("Zoe")).toBeVisible();
 
     expect(linkedNames()).toEqual(nowNames);
@@ -190,13 +190,13 @@ describe("Review rows", () => {
       ...crowd(4),
     ];
     const description = "Below 70 6.5% (14 days). Your rule: above 4%.";
-    const now = render(PeopleRoster, { props: { people, split: true } });
+    const now = await render(PeopleRoster, { props: { people, split: true } });
     await expect
       .element(page.getByRole("button", { name: "1 flag" }))
       .toHaveAccessibleDescription(description);
     await now.unmount();
 
-    renderReview(people, ready(people.map((p) => makeReviewEntry(p))), { split: true });
+    await renderReview(people, ready(people.map((p) => makeReviewEntry(p))), { split: true });
 
     await expect
       .element(page.getByRole("button", { name: "1 flag" }))
@@ -213,7 +213,7 @@ describe("Review rows", () => {
         })
       )
       .reverse();
-    renderReview(people, ready(entries));
+    await renderReview(people, ready(entries));
 
     await expect.element(page.getByTestId("review-gmi").first()).toBeVisible();
     expect(textOf(cellOf("Person0", "review-gmi"))).toBe("6.0%");
@@ -221,7 +221,7 @@ describe("Review rows", () => {
   });
 
   it("keeps the table and its headings at 4 people", async () => {
-    renderAll(crowd(4));
+    await renderAll(crowd(4));
 
     await expect.element(page.getByTestId("people-column-labels")).toBeVisible();
     expect(page.getByTestId("review-row").elements()).toHaveLength(4);
@@ -241,7 +241,7 @@ describe("Review target group", () => {
     },
   };
 
-  function renderMixed(props: Parameters<typeof renderReview>[2] = {}) {
+  async function renderMixed(props: Parameters<typeof renderReview>[2] = {}) {
     const people = crowd(5);
     const state = ready(
       people.map((person, i) =>
@@ -251,7 +251,7 @@ describe("Review target group", () => {
       )
     );
     if (state.status !== "ready") throw new Error("not ready");
-    renderReview(
+    await renderReview(
       people,
       { ...state, response: { ...state.response, thresholds: undefined } },
       props
@@ -259,7 +259,7 @@ describe("Review target group", () => {
   }
 
   it("names the group only of a person who is not in the default group", async () => {
-    renderMixed();
+    await renderMixed();
 
     await expect.element(page.getByTestId("review-gmi").first()).toBeVisible();
     expect(cellOf("Person0", "review-target-group")).toBeNull();
@@ -269,7 +269,7 @@ describe("Review target group", () => {
 
   it("names no edge in a column heading when the people have different edges", async () => {
     await page.viewport(1440, 900);
-    renderMixed({ onSort: vi.fn() });
+    await renderMixed({ onSort: vi.fn() });
 
     await expect.element(page.getByTestId("people-column-labels")).toBeVisible();
     await expect
@@ -285,7 +285,7 @@ describe("Review target group", () => {
   });
 
   it("names each band by the edge of the person's own group, as the API states it", async () => {
-    renderMixed();
+    await renderMixed();
 
     await expect.element(page.getByTestId("review-gmi").first()).toBeVisible();
     expect(textOf(cellOf("Person0", "review-below"))).toContain("below 70");
@@ -302,7 +302,7 @@ describe("Review flags", () => {
         slug: "person0",
         attention: [ruleAttention(makeRuleReason({ field, label: "Flag label" }))],
       });
-      renderReview(people, ready(people.map((p) => makeReviewEntry(p))));
+      await renderReview(people, ready(people.map((p) => makeReviewEntry(p))));
 
       await expect.element(page.getByTestId("review-gmi").first()).toBeVisible();
       const row = rowOf("Person0");
@@ -323,7 +323,7 @@ describe("Review flags", () => {
 
 describe("Review glucose by hour", () => {
   it("draws each person's profile and names the hours of its lowest median and highest 95th percentile", async () => {
-    renderAll(crowd(5));
+    await renderAll(crowd(5));
 
     const profile = page.getByTestId("review-profile").first();
     await expect.element(profile).toBeVisible();
@@ -336,7 +336,7 @@ describe("Review glucose by hour", () => {
   });
 
   it("hatches the profile and says so when the sensor was worn too little", async () => {
-    renderAll(crowd(5), { cgmActivePercent: 55, lowWear: true });
+    await renderAll(crowd(5), { cgmActivePercent: 55, lowWear: true });
 
     const profile = page.getByTestId("review-profile").first();
     await expect.element(profile).toBeVisible();
@@ -345,7 +345,7 @@ describe("Review glucose by hour", () => {
   });
 
   it("draws no profile when the API gives none", async () => {
-    renderAll(crowd(5), { hourlyProfile: undefined });
+    await renderAll(crowd(5), { hourlyProfile: undefined });
 
     await expect.element(page.getByTestId("review-gmi").first()).toBeVisible();
     expect(page.getByTestId("review-profile").elements()).toHaveLength(0);
@@ -353,7 +353,7 @@ describe("Review glucose by hour", () => {
 
   it("hides the profile column below the widest layout", async () => {
     await page.viewport(800, 900);
-    renderAll(crowd(5));
+    await renderAll(crowd(5));
 
     await expect.element(page.getByTestId("review-gmi").first()).toBeVisible();
     for (const el of page.getByTestId("review-profile").elements()) {
@@ -367,7 +367,7 @@ describe("Review sorting", () => {
 
   it("offers the range sorts from the Time in ranges heading", async () => {
     const onSort = vi.fn();
-    renderReview(crowd(5), ready(crowd(5).map((p) => makeReviewEntry(p))), { onSort });
+    await renderReview(crowd(5), ready(crowd(5).map((p) => makeReviewEntry(p))), { onSort });
 
     await page.getByTestId("ranges-sort").click();
     for (const name of [
@@ -388,7 +388,7 @@ describe("Review sorting", () => {
 
   it("sorts by the Glycemia Risk Index, highest first, on a click on the Time in ranges heading", async () => {
     const onSort = vi.fn();
-    renderReview(crowd(5), ready(crowd(5).map((p) => makeReviewEntry(p))), { onSort });
+    await renderReview(crowd(5), ready(crowd(5).map((p) => makeReviewEntry(p))), { onSort });
 
     await page.getByRole("button", { name: "Time in ranges, sort by Glycemia Risk Index" }).click();
 
@@ -397,7 +397,10 @@ describe("Review sorting", () => {
 
   it("marks the ranges column sorted and offers to remove the sort", async () => {
     const onSort = vi.fn();
-    renderReview(crowd(5), ready(crowd(5).map((p) => makeReviewEntry(p))), { sort: byGri, onSort });
+    await renderReview(crowd(5), ready(crowd(5).map((p) => makeReviewEntry(p))), {
+      sort: byGri,
+      onSort,
+    });
 
     const header = page.getByTestId("ranges-sort").element().closest("[role=columnheader]")!;
     expect(header.getAttribute("aria-sort")).toBe("descending");
@@ -411,7 +414,7 @@ describe("Review sorting", () => {
 
   it("sorts the low band highest first on the first press", async () => {
     const onSort = vi.fn();
-    renderReview(crowd(5), ready(crowd(5).map((p) => makeReviewEntry(p))), { onSort });
+    await renderReview(crowd(5), ready(crowd(5).map((p) => makeReviewEntry(p))), { onSort });
 
     await page.getByRole("button", { name: /^Below 70/ }).click();
 
@@ -422,7 +425,7 @@ describe("Review sorting", () => {
   });
 
   it("marks the low band column sorted for a very low sort", async () => {
-    renderReview(crowd(5), ready(crowd(5).map((p) => makeReviewEntry(p))), {
+    await renderReview(crowd(5), ready(crowd(5).map((p) => makeReviewEntry(p))), {
       sort: { column: PeopleSortColumn.TimeVeryLow, direction: PeopleSortDirection.Descending },
       onSort: () => {},
     });
@@ -443,7 +446,9 @@ describe("Review in mmol/L", () => {
   });
 
   it("names the bands by their thresholds in the viewer's unit, each to one place", async () => {
-    renderReview(crowd(5), ready(crowd(5).map((p) => makeReviewEntry(p))), { onSort: () => {} });
+    await renderReview(crowd(5), ready(crowd(5).map((p) => makeReviewEntry(p))), {
+      onSort: () => {},
+    });
 
     await expect
       .element(page.getByRole("columnheader", { name: /^Below 3\.9\s*Below 3\.0$/ }))
@@ -460,7 +465,7 @@ describe("Review rows while the review is read again", () => {
     const people = crowd(5);
     const state = ready(people.slice(1).map((p) => makeReviewEntry(p)));
     if (state.status !== "ready") throw new Error("not ready");
-    renderReview(people, { ...state, refreshing: true });
+    await renderReview(people, { ...state, refreshing: true });
 
     await expect.element(page.getByTestId("review-gmi").first()).toBeVisible();
     expect(page.getByTestId("review-loading").elements()).toHaveLength(1);
@@ -471,7 +476,7 @@ describe("Review rows while the review is read again", () => {
 
 describe("Review change", () => {
   async function changeOf(change: number | undefined) {
-    renderAll(crowd(5), { timeInRangeChange: change });
+    await renderAll(crowd(5), { timeInRangeChange: change });
     await expect.element(page.getByTestId("review-gmi").first()).toBeVisible();
     return rowOf("Person0");
   }
@@ -524,7 +529,7 @@ describe("Review change", () => {
 
   it("names the period it was read for", async () => {
     const people = crowd(5);
-    renderReview(
+    await renderReview(
       people,
       ready(
         people.map((p) => makeReviewEntry(p)),
@@ -540,13 +545,16 @@ describe("Review change", () => {
 });
 
 describe("Review states", () => {
-  function renderStates(entry: Partial<TenantReviewPerson>) {
+  async function renderStates(entry: Partial<TenantReviewPerson>) {
     const people = crowd(5);
-    renderReview(people, ready(people.map((p, i) => makeReviewEntry(p, i === 0 ? entry : {}))));
+    await renderReview(
+      people,
+      ready(people.map((p, i) => makeReviewEntry(p, i === 0 ? entry : {})))
+    );
   }
 
   it("states a history limit with a lock", async () => {
-    renderStates({
+    await renderStates({
       unavailable: TenantReviewUnavailable.HistoryLimited,
       statistics: undefined,
     });
@@ -554,14 +562,14 @@ describe("Review states", () => {
     const notice = page.getByTestId("review-notice");
     await expect
       .element(notice)
-      .toHaveTextContent("24 hours only. Statistics for a period are not available.");
+      .toMatchTextContent("24 hours only. Statistics for a period are not available.");
     expect(notice.element().querySelector(".lucide-lock")).not.toBeNull();
     expect(cellOf("Person0", "review-gmi")).toBeNull();
     expect(page.getByTestId("review-gmi").elements()).toHaveLength(4);
   });
 
   it("states missing report access with a lock", async () => {
-    renderStates({
+    await renderStates({
       unavailable: TenantReviewUnavailable.NoReportAccess,
       statistics: undefined,
     });
@@ -569,33 +577,33 @@ describe("Review states", () => {
     const notice = page.getByTestId("review-notice");
     await expect
       .element(notice)
-      .toHaveTextContent("You do not have access to this person's reports.");
+      .toMatchTextContent("You do not have access to this person's reports.");
     expect(notice.element().querySelector(".lucide-lock")).not.toBeNull();
   });
 
   it("states a failed build with no lock", async () => {
-    renderStates({
+    await renderStates({
       unavailable: TenantReviewUnavailable.Failed,
       statistics: undefined,
     });
 
     const notice = page.getByTestId("review-notice");
-    await expect.element(notice).toHaveTextContent("The statistics did not load.");
+    await expect.element(notice).toMatchTextContent("The statistics did not load.");
     expect(notice.element().querySelector(".lucide-lock")).toBeNull();
   });
 
   it("states that the statistics did not load for a person with no entry", async () => {
     const people = crowd(5);
-    renderReview(people, ready(people.slice(1).map((p) => makeReviewEntry(p))));
+    await renderReview(people, ready(people.slice(1).map((p) => makeReviewEntry(p))));
 
     const notice = page.getByTestId("review-notice");
-    await expect.element(notice).toHaveTextContent("The statistics did not load.");
+    await expect.element(notice).toMatchTextContent("The statistics did not load.");
     expect(cellOf("Person0", "review-notice")).not.toBeNull();
     expect(page.getByTestId("review-notice").elements()).toHaveLength(1);
   });
 
   it("states a period with no readings in a cell that spans the figures", async () => {
-    renderStates({
+    await renderStates({
       statistics: {
         timeInRange: undefined,
         gmi: undefined,
@@ -607,14 +615,14 @@ describe("Review states", () => {
     });
 
     const notice = page.getByTestId("review-notice");
-    await expect.element(notice).toHaveTextContent("No readings in this period.");
+    await expect.element(notice).toMatchTextContent("No readings in this period.");
     expect(notice.element().closest("[role=cell]")?.getAttribute("aria-colspan")).toBe("7");
     expect(page.getByTestId("review-wear").elements()).toHaveLength(4);
   });
 
   it("shows a placeholder, not zeros, while the read is loading", async () => {
     const people = crowd(5);
-    renderReview(people, { status: "loading" });
+    await renderReview(people, { status: "loading" });
 
     await expect.element(page.getByTestId("review-loading").first()).toBeVisible();
     expect(page.getByTestId("review-loading").elements()).toHaveLength(5);
@@ -626,7 +634,7 @@ describe("Review states", () => {
 
   it("keeps the person cells and adds nothing to the rows when the read failed", async () => {
     const people = crowd(5);
-    renderReview(people, { status: "failed" });
+    await renderReview(people, { status: "failed" });
 
     await expect.element(page.getByText("Person0")).toBeVisible();
     expect(linkedNames()).toEqual(people.map((p) => p.displayName));
@@ -636,9 +644,9 @@ describe("Review states", () => {
 });
 
 describe("Review reliability", () => {
-  function renderMixed() {
+  async function renderMixed() {
     const people = crowd(5);
-    renderReview(
+    await renderReview(
       people,
       ready(
         people.map((p, i) =>
@@ -657,7 +665,7 @@ describe("Review reliability", () => {
   }
 
   it("hatches the bar and marks the time in range, not the wear, when the period is not reliable", async () => {
-    renderMixed();
+    await renderMixed();
 
     await expect.element(page.getByTestId("review-bar").first()).toBeVisible();
     const row = rowOf("Person0");
@@ -677,7 +685,7 @@ describe("Review reliability", () => {
   });
 
   it("keeps the limited data mark and the name above the row's link, so their titles show on hover", async () => {
-    renderMixed();
+    await renderMixed();
 
     await expect.element(page.getByTestId("review-bar").first()).toBeVisible();
     const row = rowOf("Person0");
@@ -690,7 +698,7 @@ describe("Review reliability", () => {
   });
 
   it("leaves a reliable period solid and unmarked", async () => {
-    renderMixed();
+    await renderMixed();
 
     await expect.element(page.getByTestId("review-bar").first()).toBeVisible();
     const row = rowOf("Person1");
@@ -701,7 +709,7 @@ describe("Review reliability", () => {
   });
 
   it("names every band of the bar, so no range is read by colour alone", async () => {
-    renderMixed();
+    await renderMixed();
 
     await expect.element(page.getByTestId("review-bar").first()).toBeVisible();
     const bar = rowOf("Person1").querySelector('[data-testid="review-bar"]')!;
@@ -722,7 +730,7 @@ describe("Review row at a narrow width", () => {
         slug: "person0",
         displayName: "Alexandria Montgomery",
       });
-      renderReview(
+      await renderReview(
         people,
         ready(
           people.map((p) =>

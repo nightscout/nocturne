@@ -26,6 +26,7 @@ public static partial class AlertsInterop
     private const string TzdbVersionExport = "nocturne_alerts_tzdb_version";
     private const string ClockToleranceExport = "nocturne_alerts_clock_tolerance_ms";
     private const string HoldBoundExport = "nocturne_alerts_hold_bound_ms";
+    private const string LongGapExport = "nocturne_alerts_long_gap_ms";
     private const string SnoozeTrendHistoryExport = "nocturne_alerts_snooze_trend_history_ms";
     private const string RenotifyLimitsExport = "nocturne_alerts_renotify_limits";
     private const string EvaluateExport = "nocturne_alerts_evaluate";
@@ -42,7 +43,7 @@ public static partial class AlertsInterop
     /// <summary>Every export bound below; <see cref="Probe"/> resolves each one.</summary>
     private static readonly string[] BoundExports =
     [
-        FreeStringExport, VersionExport, TzdbVersionExport, ClockToleranceExport, HoldBoundExport, SnoozeTrendHistoryExport, RenotifyLimitsExport,
+        FreeStringExport, VersionExport, TzdbVersionExport, ClockToleranceExport, HoldBoundExport, LongGapExport, SnoozeTrendHistoryExport, RenotifyLimitsExport,
         EvaluateExport, EvaluateNodeExport,
         LeafPathsExport, ClassifyExport, ValidateExport, ReplayExport, DescribeExport,
         ReferencesWallClockExport, RuleReadsExport, MigrateExport,
@@ -144,6 +145,13 @@ public static partial class AlertsInterop
     private static partial long HoldBoundNative();
 
     /// <summary>
+    /// The longest gap in what a rule is judged on that an acknowledgement outlasts, in milliseconds
+    /// (docs/alerts/engine-semantics.md §6.5.8). A plain integer, not freed.
+    /// </summary>
+    [LibraryImport(LibraryName, EntryPoint = LongGapExport)]
+    private static partial long LongGapNative();
+
+    /// <summary>
     /// How far before now a lapsed snooze's trend gate reads readings, in milliseconds
     /// (docs/alerts/engine-semantics.md §6.5). A plain integer, not freed.
     /// </summary>
@@ -243,6 +251,9 @@ public static partial class AlertsInterop
 
     /// <summary>The engine's hold bound (docs/alerts/engine-semantics.md §6.4).</summary>
     public static TimeSpan GetHoldBound() => TimeSpan.FromMilliseconds(HoldBoundNative());
+
+    /// <inheritdoc cref="LongGapNative"/>
+    public static TimeSpan GetLongGap() => TimeSpan.FromMilliseconds(LongGapNative());
 
     /// <summary>The trend gate's reading history (docs/alerts/engine-semantics.md §6.5).</summary>
     public static TimeSpan GetSnoozeTrendHistory() => TimeSpan.FromMilliseconds(SnoozeTrendHistoryNative());

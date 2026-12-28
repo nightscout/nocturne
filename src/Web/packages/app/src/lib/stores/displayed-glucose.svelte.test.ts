@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { flushSync } from "svelte";
-import { GlucoseStatus } from "@nocturne/api-client";
+import { GlucoseStatus, SensorRangeSide } from "@nocturne/api-client";
 import { PAIR_HOLD_MS, displayedGlucose, keepSummaryFresh } from "./current-glucose-status.svelte";
 
 interface Summary {
@@ -15,7 +15,16 @@ const holder = vi.hoisted(() => ({
 vi.mock("#lib/api/generated/summaries.generated.remote.js", async () => {
   const { remoteQuery } = await import("#lib/test-stubs/remote-resource.js");
   return {
-    getSummary: () => remoteQuery(() => holder.state?.current, { refresh: holder.refresh }),
+    getSummary: () => remoteQuery(() => holder.state?.current, { set: () => {} }),
+  };
+});
+vi.mock("#lib/api/summary-read.remote.js", async () => {
+  const { remoteCommand } = await import("#lib/test-stubs/remote-resource.js");
+  return {
+    readSummary: remoteCommand(async () => {
+      await holder.refresh();
+      return holder.state?.current ?? {};
+    }),
   };
 });
 
@@ -23,12 +32,17 @@ const summaryState = $state<{ current?: Summary }>({});
 holder.state = summaryState;
 
 const source = $state({
-  currentEntry: null as { mills: number; sgv: number } | null,
+  currentEntry: null as { mills: number; sgv: number; outsideSensorRange?: string } | null,
+  firstReading: null,
   currentBG: 0,
   direction: "",
   statusRevision: 0,
+  newestReadings: "",
+  heldReading: null,
   glucoseFailed: false,
   readFailed: (list: string) => list === "glucose" && source.glucoseFailed,
+  glucoseRefused: false,
+  readRefused: (list: string) => list === "glucose" && source.glucoseRefused,
 });
 
 const roots: Array<() => void> = [];
@@ -45,10 +59,10 @@ function mount() {
   return pair;
 }
 
-function reading(mills: number, bg: number) {
+function reading(mills: number, bg: number, direction = "Flat") {
   source.currentEntry = { mills, sgv: bg };
   source.currentBG = bg;
-  source.direction = "Flat";
+  source.direction = direction;
   flushSync();
 }
 
@@ -69,6 +83,7 @@ beforeEach(() => {
   source.currentEntry = null;
   source.currentBG = 0;
   source.glucoseFailed = false;
+  source.glucoseRefused = false;
 });
 
 afterEach(() => {
@@ -88,6 +103,37 @@ describe("displayedGlucose", () => {
 
     expect(pair.readFailed).toBe(true);
     expect(pair.value).toBeNull();
+  });
+
+  it("says the viewer may not read the readings while the store's glucose read is refused", () => {
+    const pair = mount();
+    expect(pair.readRefused).toBe(false);
+
+    source.glucoseRefused = true;
+    flushSync();
+
+    expect(pair.readRefused).toBe(true);
+    expect(pair.readFailed).toBe(false);
+  });
+
+  it("has no status for a reading without a value, whatever the server says of a 0", () => {
+    const pair = mount();
+    reading(1000, 0);
+    summaryLands(1000, GlucoseStatus.UrgentLow);
+
+    expect(pair.value).toBeNull();
+    expect(pair.status).toBeUndefined();
+  });
+
+  it("does not say the readings are refused when there is no store", () => {
+    let pair!: ReturnType<typeof displayedGlucose>;
+    roots.push(
+      $effect.root(() => {
+        pair = displayedGlucose(null);
+      })
+    );
+
+    expect(pair.readRefused).toBe(false);
   });
 
   it("does not say the readings failed when there is no store", () => {
@@ -131,6 +177,33 @@ describe("displayedGlucose", () => {
 
     summaryLands(1_300_000, GlucoseStatus.High, 150);
     expect([pair.currentBG, pair.bgDelta]).toEqual([250, 150]);
+  });
+
+  it("keeps the trend with the reading it belongs to while the next one waits", () => {
+    const pair = mount();
+    reading(1_000_000, 100, "Flat");
+    summaryLands(1_000_000, GlucoseStatus.InRange);
+
+    reading(1_300_000, 250, "DoubleUp");
+    expect([pair.currentBG, pair.direction]).toEqual([100, "Flat"]);
+
+    summaryLands(1_300_000, GlucoseStatus.High);
+    expect([pair.currentBG, pair.direction]).toEqual([250, "DoubleUp"]);
+  });
+
+  it("keeps LOW or HIGH with the reading it belongs to while the next one waits", () => {
+    const pair = mount();
+    source.currentEntry = { mills: 1_000_000, sgv: 401, outsideSensorRange: "Above" };
+    source.currentBG = 401;
+    flushSync();
+    expect(pair.outsideSensorRange).toBe(SensorRangeSide.Above);
+    summaryLands(1_000_000, GlucoseStatus.UrgentHigh);
+
+    reading(1_300_000, 390);
+    expect([pair.currentBG, pair.outsideSensorRange]).toEqual([401, SensorRangeSide.Above]);
+
+    summaryLands(1_300_000, GlucoseStatus.UrgentHigh);
+    expect([pair.currentBG, pair.outsideSensorRange]).toEqual([390, undefined]);
   });
 
   it("shows no change, not the previous one, once the hold expires", () => {
@@ -224,13 +297,13 @@ describe("displayedGlucose", () => {
     expect(pair.status).toBe(GlucoseStatus.High);
   });
 
-  it("falls back to the new value with no status once the hold expires", () => {
+  it("falls back to the new value with no status after 5 seconds without its summary", () => {
     const pair = mount();
     reading(1_000_000, 100);
     summaryLands(1_000_000, GlucoseStatus.InRange);
     reading(1_300_000, 250);
 
-    vi.advanceTimersByTime(PAIR_HOLD_MS - 1);
+    vi.advanceTimersByTime(4_999);
     flushSync();
     expect(pair.currentBG).toBe(100);
 

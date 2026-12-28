@@ -44,8 +44,7 @@ public class AppleSignInController(
         if (relayUrl is null)
         {
             logger.LogWarning("Refused an Apple callback whose state this instance did not issue");
-            return Redirect(
-                $"/auth/error?error=invalid_state&description={Uri.EscapeDataString("Sign-in could not be verified")}");
+            return Redirect("/auth/error?error=invalid_state");
         }
 
         Response.Headers.Location = relayUrl;

@@ -360,7 +360,7 @@ public class PumpModeSpanClockTests
     [Theory]
     [InlineData(PumpSuspensionSpanKeys.StatusPrefix, 60, true)]
     [InlineData(PumpSuspensionSpanKeys.StatusPrefix, 40, false)]
-    [InlineData(PumpSuspensionSpanKeys.TreatmentPrefix, 60, false)]
+    [InlineData(PumpSuspensionSpanKeys.DeviceEventPrefix, 60, false)]
     public void ASuspensionEndedWhereAnotherStarts_IsARecordsEnd_WhenAStatusOpenedIt(
         string prefix, int nextEndMinute, bool expected)
     {
@@ -372,6 +372,30 @@ public class PumpModeSpanClockTests
         next.EndTimestamp = Arrived.AddMinutes(nextEndMinute);
 
         new PumpSuspensionEnds([span, next], [], []).EndedByARecord(span).Should().Be(expected);
+    }
+
+    /// <summary>
+    /// A suspension's expiry is a record's end, whoever wrote the resume that cuts it. What opens inside the cut takes that
+    /// end and expired too.
+    /// </summary>
+    [Fact]
+    public void ASuspensionThatExpired_IsCut_AndItsEndIsKept()
+    {
+        var expired = Ended(Suspended);
+        expired.MarkExpired();
+        var end = expired.EndTimestamp;
+        var pumpModes = new List<StateSpan> { expired };
+        var ends = new PumpSuspensionEnds(pumpModes, [], []);
+        var late = new PumpModeSpanClock.Transition(Arrived.AddMinutes(10), Arrived.AddHours(2));
+
+        ends.EndedByARecord(expired).Should().BeTrue();
+        expired.EndTimestamp = ends.Cut(expired, late);
+        var opened = Span(Arrived.AddMinutes(15), Arrived.AddHours(2));
+        ends.Open(opened, new(opened.StartTimestamp, Arrived.AddHours(2)));
+
+        expired.EndTimestamp.Should().Be(Arrived.AddMinutes(10));
+        opened.EndTimestamp.Should().Be(end);
+        opened.EndedByExpiry().Should().BeTrue();
     }
 
     /// <summary>

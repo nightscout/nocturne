@@ -17,6 +17,7 @@ public class CanonicalGlucoseServiceTests
 {
     private readonly Mock<ISensorGlucoseRepository> _sgRepo = new();
     private readonly Mock<IDemoModeService> _demoMode = new();
+    private readonly Mock<IPrimaryCgm> _primaryCgm = new();
 
     private static readonly DateTime Now = new(2026, 12, 21, 12, 0, 0, DateTimeKind.Utc);
     private readonly FakeTimeProvider _time = new(new DateTimeOffset(Now));
@@ -25,7 +26,7 @@ public class CanonicalGlucoseServiceTests
     {
         _demoMode.Setup(d => d.IsEnabled).Returns(demoMode);
         var tenant = new SettableTenantAccessor(new TenantContext(Guid.NewGuid(), "t", "T", true, demoTenant));
-        return new CanonicalGlucoseService(_sgRepo.Object, new DemoReadScope(_demoMode.Object, tenant), _time);
+        return new CanonicalGlucoseService(_sgRepo.Object, new DemoReadScope(_demoMode.Object, tenant), _primaryCgm.Object, _time);
     }
 
     private static SensorGlucose Reading(double minutesAgo, double mgdl = 120) => new()
@@ -68,6 +69,25 @@ public class CanonicalGlucoseServiceTests
             It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(),
             It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<DateTime?>(), It.IsAny<Guid?>(),
             It.IsAny<CancellationToken>(), It.IsAny<Guid?>(), It.IsAny<GlucoseStreams>()), Times.Never);
+    }
+
+    [Theory]
+    [InlineData(false, null, GlucoseStreams.CanonicalExcludingEphemeral)]
+    [InlineData(true, DataSources.DemoService, GlucoseStreams.Canonical)]
+    public async Task TheLookBackReads_AreOfOneReadingUnderTheSameSelection(bool demoMode, string? source, GlucoseStreams streams)
+    {
+        var (since, notAfter) = (Now.AddHours(-24), Now);
+        var (usable, first) = (Reading(30), Reading(25, mgdl: 0));
+        _sgRepo.Setup(r => r.GetLatestUsableAsync(since, notAfter, source, streams, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(usable);
+        _sgRepo.Setup(r => r.GetAsync(
+                usable.Timestamp, notAfter, null, source, 1, 0, false, usable.Timestamp, usable.Id,
+                It.IsAny<CancellationToken>(), null, streams))
+            .ReturnsAsync([first]);
+        var sut = CreateSut(demoMode);
+
+        (await sut.GetLatestUsableAsync(since, notAfter)).Should().BeSameAs(usable);
+        (await sut.GetEarliestAsync(usable.Timestamp, notAfter, after: usable)).Should().BeSameAs(first);
     }
 
     [Fact]
@@ -207,4 +227,27 @@ public class CanonicalGlucoseServiceTests
                         || (r.Timestamp == afterTimestamp && r.Id.CompareTo(afterId!.Value) < 0))
                     .OrderByDescending(r => r.Timestamp).ThenByDescending(r => r.Id)
                     .Take(limit).ToList());
+
+    [Fact]
+    public async Task GetPrimaryAsync_WithNoPrimaryInUse_ReadsNothing()
+    {
+        (await CreateSut().GetPrimaryAsync(Now)).Should().BeNull();
+
+        _sgRepo.VerifyNoOtherCalls();
+    }
+
+    [Theory]
+    [InlineData(false, null)]
+    [InlineData(true, DataSources.DemoService)]
+    public async Task GetPrimaryAsync_ReadsTheNamedDevicesNewestValueOfTheLastTwelveMinutes(bool demoMode, string? source)
+    {
+        var primary = Guid.NewGuid();
+        var reading = Reading(11);
+        _primaryCgm.Setup(p => p.InUseAsync(It.IsAny<CancellationToken>())).ReturnsAsync(primary);
+        _sgRepo.Setup(r => r.GetLatestUsableOfDeviceAsync(
+                primary, Now.AddMinutes(-12), Now.AddMinutes(5), source, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(reading);
+
+        (await CreateSut(demoMode).GetPrimaryAsync(Now)).Should().BeSameAs(reading);
+    }
 }

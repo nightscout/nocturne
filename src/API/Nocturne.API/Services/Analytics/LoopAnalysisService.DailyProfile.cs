@@ -66,16 +66,16 @@ internal sealed partial class LoopAnalysisService
         var from = window.From;
         var to = window.To;
         var series = window.Series;
-        var lookbackUtc = series.InsulinReadStart.ToUtcDateTime();
+        var lookbackUtc = (series.FirstTick - DailyProfileCalculator.ActingMs).ToUtcDateTime();
 
         // Carbs are read to the window's end, past the series' last tick, because the calculable time
-        // counts them. Snapshots are read from the insulin look-back, before the series' device read
-        // start, because the open-loop mask reads them too.
-        var carbTask = carbIntakeRepository.GetAsync(lookbackUtc, to.ToUtcDateTime(), null, null, int.MaxValue, descending: false, ct: ct);
+        // counts them. Snapshots are read from before the series' device read start, because the
+        // open-loop mask reads them too.
+        var carbTask = carbIntakeRepository.GetAsync(series.CarbReadStart.ToUtcDateTime(), to.ToUtcDateTime(), null, null, int.MaxValue, descending: false, ct: ct);
         var deviceReadUntil = series.DeviceReadEnd.ToUtcDateTime();
         var apsTask = apsSnapshotRepository.GetIobCobPointsAsync(lookbackUtc, deviceReadUntil, ct);
         var pumpTask = pumpSnapshotRepository.GetIobPointsAsync(lookbackUtc, deviceReadUntil, ct);
-        var commonTask = LoadCommonAsync(window, ct);
+        var commonTask = LoadCommonAsync(window, filter, ct);
         await Task.WhenAll(carbTask, apsTask, pumpTask, commonTask);
 
         var carbs = (await carbTask).ToList();
@@ -84,24 +84,27 @@ internal sealed partial class LoopAnalysisService
         var now = filter.Now.ToMills();
         var delivery = await DeliveryAsync(common, window, now, ct);
 
+        var visibleFrom = filter.HistoryVisibleFrom?.ToMills();
         var iobCob = IobCobSeries.Build(
             iobCalculator, cobCalculator, common.Boluses, carbs, common.TempBasals, common.Suspensions, delivery.Timeline, delivery.Scheduled,
             DeviceReadings.Of(apsPoints, await pumpTask),
-            series.FirstTick, series.LastTick, now, series.IntervalMs, ct);
+            series.FirstTick, series.LastTick, now, series.IntervalMs, ct, visibleFrom);
 
         var inputs = new DailyProfileInputs
         {
             Zone = zone,
-            Glucose = [.. common.Glucose.Select(g => new GlucoseSample(g.Mills, g.Mgdl))],
+            Glucose = [.. common.Glucose.Select(GlucoseSample.Of)],
             Insulin = delivery.Insulin,
             Carbs = [.. carbs.Where(c => c.Mills >= from && c.Mills < to).Select(c => new CarbEvent(c.Mills, c.Carbs, c.CorrelationId))],
             IobCob = iobCob,
             IobCobIntervalMs = TickMs,
-            HistoryVisibleFrom = filter.HistoryVisibleFrom is { } edge ? edge.ToMills() : null,
+            HistoryVisibleFrom = visibleFrom,
             CalculatedIobCobTime = DailyProfileCalculator.CalculableIobCobTime(
                 delivery.Evidence,
-                common.Boluses.Where(b => b.Insulin > 0).Select(b => b.Mills)
-                    .Concat(carbs.Where(c => c.Carbs > 0).Select(c => c.Mills))),
+                [.. common.Boluses.Where(b => b.Insulin > 0)
+                    .SelectMany(b => BolusDelivery.Of(b).Steps(now).Select(s => (s.Mills, b.InsulinContext)))],
+                carbs.Where(c => c.Carbs > 0).Select(c => c.Mills),
+                delivery.Timeline),
             TargetAt = await TargetRangesAsync(
                 common.Profiles, ActiveTemporaryTargets(common.Spans, to), to, ct),
         };
@@ -114,7 +117,7 @@ internal sealed partial class LoopAnalysisService
     /// The target range in force at an instant: a running temporary target, read in mg/dL as
     /// <see cref="TemporaryTargetUnits"/> reads it, else the schedule. The schedule is the
     /// activation's own targets when it carries them, else the profile's stored version in force, as
-    /// <see cref="ActiveSchedule"/> reads it for one instant, from versions read once per profile, in the
+    /// <see cref="ActiveSchedule"/> reads it for one instant, in the
     /// time zone <see cref="ActiveSchedule.TimezoneAt"/> gives for that instant.
     /// </summary>
     internal async Task<Func<long, (double Low, double High)?>> TargetRangesAsync(
@@ -123,9 +126,9 @@ internal sealed partial class LoopAnalysisService
         long to,
         CancellationToken ct)
     {
-        var versions = await VersionsByProfileAsync(profiles, targetRangeScheduleRepository, ct);
-        var settings = await VersionsByProfileAsync(profiles, therapySettingsRepository, ct);
-        var patientTimezone = (await patientRecordRepository.GetAsync(ct))?.Timezone;
+        var versions = await profileVersions.GetVersionsByProfileAsync(targetRangeScheduleRepository, profiles, ct);
+        var settings = await profileVersions.GetVersionsByProfileAsync(therapySettingsRepository, profiles, ct);
+        var patientTimezone = await profileVersions.GetPatientTimezoneAsync(patientRecordRepository, ct);
         var zones = new ZoneCache();
 
         var temporary = StepTimeline<(double Low, double High)>.LatestStartedWins(temporaryTargets

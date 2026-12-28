@@ -13,6 +13,7 @@ using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.V4;
+using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
 
 namespace Nocturne.API.Controllers.V4.Devices;
@@ -52,7 +53,8 @@ namespace Nocturne.API.Controllers.V4.Devices;
 public class DeviceEventController(
     IDeviceEventRepository repo,
     IPatientDeviceRepository patientDevices,
-    IPatientDeviceStamper deviceStamper)
+    IPatientDeviceStamper deviceStamper,
+    ITreatmentService treatments)
     : V4CrudControllerBase<DeviceEvent, UpsertDeviceEventRequest, UpsertDeviceEventRequest, IDeviceEventRepository>(repo)
 {
     /// <inheritdoc/>
@@ -208,6 +210,36 @@ public class DeviceEventController(
         DeviceEvent model, UpsertDeviceEventRequest request, DeviceEvent existing, CancellationToken ct)
         => ApplyAttributionAsync(model, request, existing.PatientDeviceId, ct);
 
+    /// <inheritdoc/>
+    protected override Task<DeviceEvent> UpdateRecordAsync(DeviceEvent existing, DeviceEvent model, CancellationToken ct) =>
+        treatments.EditPumpEventsAsync([(existing, model)], () => base.UpdateRecordAsync(existing, model, ct));
+
+    /// <inheritdoc/>
+    protected override async Task<DeviceEvent> CreateRecordAsync(DeviceEvent model, CancellationToken ct) =>
+        await treatments.EditPumpEventsAsync(await StoredAsync([model], ct), () => base.CreateRecordAsync(model, ct));
+
+    /// <inheritdoc/>
+    protected override async Task<DeviceEvent[]> WriteBulkAsync(
+        IReadOnlyList<UpsertDeviceEventRequest> requests, IReadOnlyList<DeviceEvent> models, CancellationToken ct) =>
+        await treatments.EditPumpEventsAsync(await StoredAsync(models, ct), () => base.WriteBulkAsync(requests, models, ct));
+
+    /// <summary>The stored events that a create of <paramref name="models"/> updates, each with the last one sent for it.</summary>
+    private async Task<IReadOnlyCollection<(DeviceEvent Stored, DeviceEvent Sent)>> StoredAsync(
+        IReadOnlyCollection<DeviceEvent> models, CancellationToken ct) =>
+        [.. (await ((IDeviceEventRepository)Repository).FindUpsertTargetsAsync(models, ct)).Select(e => (e.Stored, e.Sent))
+            .GroupBy(e => e.Stored.Id).Select(g => g.Last())];
+
+    /// <inheritdoc/>
+    protected override async Task DeleteRecordAsync(Guid id, CancellationToken ct)
+    {
+        await base.DeleteRecordAsync(id, ct);
+        await treatments.SettleDeletedPumpEventsAsync([id]);
+    }
+
+    /// <inheritdoc/>
+    protected override Task OnAfterRestoreAsync(DeviceEvent restored, CancellationToken ct) =>
+        treatments.FoldRestoredPumpEventsAsync([restored.Id]);
+
     protected override DeviceEvent MapCreateToModel(UpsertDeviceEventRequest request) => new DeviceEvent
     {
         EventType = request.EventType,
@@ -288,7 +320,13 @@ public class DeviceEventController(
         if (SyncIdentifierRefusal(dataSource, syncIdentifier) is { } refusal)
             return refusal;
 
-        var deleted = await ((IDeviceEventRepository)Repository).DeleteBySyncIdentifierAsync(dataSource, syncIdentifier, WriteOrigin.Live, ct);
+        var repository = (IDeviceEventRepository)Repository;
+        Guid[] ids = await repository.FindBySyncIdentifierAsync(dataSource, syncIdentifier, ct) is { } stored ? [stored.Id] : [];
+        var deleted = await this.AnnouncingRowsAsync(
+            typeof(DeviceEvent), ids,
+            () => repository.DeleteBySyncIdentifierAsync(dataSource, syncIdentifier, WriteOrigin.Live, ct), ct);
+        if (deleted > 0)
+            await treatments.SettleDeletedPumpEventsAsync(ids);
         return deleted > 0 ? NoContent() : NotFound();
     }
 }

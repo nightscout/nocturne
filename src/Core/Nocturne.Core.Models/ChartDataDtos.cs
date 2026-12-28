@@ -1,5 +1,6 @@
 using System.ComponentModel.DataAnnotations;
 using System.Text.Json.Serialization;
+using Nocturne.Core.Models.V4;
 
 namespace Nocturne.Core.Models;
 
@@ -25,7 +26,10 @@ public class DashboardChartData
     /// <summary>Carbs on Board time series (timestamp + COB value).</summary>
     public List<TimeSeriesPoint> CobSeries { get; set; } = new();
 
-    /// <summary>Basal rate time series with scheduled rate and delivery origin.</summary>
+    /// <summary>
+    /// Basal rate time series with scheduled rate and delivery origin. A point with no rate starts time whose basal is
+    /// not known. Empty when no rate is known and nothing shows that the person is on a pump.
+    /// </summary>
     public List<BasalPoint> BasalSeries { get; set; } = new();
 
     /// <summary>The scheduled basal rate from the active profile (U/hr), or null where no schedule is in force.</summary>
@@ -48,10 +52,10 @@ public class DashboardChartData
     public double MaxCob { get; set; }
 
     /// <summary>
-    /// Whether an <see cref="IobSeries"/> value is null because no insulin action time is set, as
-    /// <see cref="Nocturne.Core.Models.Widget.V4SummaryResponse.NoInsulinActionTime"/>.
+    /// Every setting whose absence made an <see cref="IobSeries"/> value null in the window, as
+    /// <see cref="Nocturne.Core.Models.Widget.V4SummaryResponse.IobMissingSettings"/>; null when none is.
     /// </summary>
-    public bool NoInsulinActionTime { get; set; }
+    public IReadOnlyList<MissingTherapySetting>? IobMissingSettings { get; set; }
 
     /// <summary>
     /// Every setting whose absence made a <see cref="CobSeries"/> value null in the window, as
@@ -99,9 +103,14 @@ public class DashboardChartData
     /// <summary>Blood glucose check markers from <see cref="Treatment"/> records.</summary>
     public List<BgCheckMarkerDto> BgCheckMarkers { get; set; } = new();
 
+    /// <summary>
+    /// The notes of the window, newest first. Only the dashboard chart endpoint fills it, and never for a share link or a guest link.
+    /// </summary>
+    public List<ChartNoteDto> Notes { get; set; } = new();
+
     // === State spans ===
 
-    /// <summary>Pump mode spans from <see cref="StateSpan"/> records with <see cref="StateSpanCategory.PumpMode"/>.</summary>
+    /// <summary>Pump mode spans from <see cref="StateSpan"/> records with <see cref="StateSpanCategory.PumpMode"/>, and loop suspensions as <see cref="PumpModeState.Off"/>.</summary>
     public List<ChartStateSpanDto> PumpModeSpans { get; set; } = new();
 
     /// <summary>
@@ -214,6 +223,11 @@ public class TimeSeriesPoint
 
     /// <summary>Null while the value is unknown, which the chart draws as a gap.</summary>
     public double? Value { get; set; }
+
+    /// <summary>
+    /// As <see cref="IobResult.ExtendedBolusCountedWhole"/>; false for carbs, and for insulin a device reported.
+    /// </summary>
+    public bool ExtendedBolusCountedWhole { get; set; }
 }
 
 /// <summary>
@@ -224,16 +238,66 @@ public class TimeSeriesPoint
 public class BasalPoint
 {
     public long Timestamp { get; set; }
-    public double Rate { get; set; }
+
+    /// <summary>
+    /// The basal rate from this point to the next, or <c>null</c> where it is not known
+    /// (<see cref="BasalDeliveryOrigin.Unknown"/>).
+    /// </summary>
+    public double? Rate { get; set; }
 
     /// <summary>
     /// The rate the basal schedule called for at this instant, or <c>null</c> when no schedule
     /// covers it. A null is no scheduled rate: it is not <see cref="Rate"/>, and nothing stands in for it.
     /// </summary>
     public double? ScheduledRate { get; set; }
+
+    /// <summary>
+    /// The part of <see cref="Rate"/> above <see cref="ScheduledRate"/> that is an extended bolus delivered as a temp
+    /// basal, which <see cref="FillColor"/> then colors; <c>null</c> where there is none.
+    /// </summary>
+    public double? ExtendedBolusRate { get; set; }
+
+    /// <inheritdoc cref="CountedBolusDrawingDto"/>
+    public CountedBolusDrawingDto? Drawn { get; set; }
+
+    /// <summary><see cref="TempBasal.IsMomentary"/> of the temp basal delivered here.</summary>
+    [JsonIgnore]
+    public bool IsMomentary { get; set; }
+
+    public BasalDeliveryOrigin Origin { get; set; }
+
+    /// <summary>The origin of the temp basal an extended bolus ran over (<see cref="V4.TempBasal.Beside"/>), for the reports that split the basal by who set it.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public BasalDeliveryOrigin? BesideOrigin { get; set; }
+    public ChartColor FillColor { get; set; }
+    public ChartColor StrokeColor { get; set; }
+}
+
+/// <summary>
+/// How basal delivery is drawn where a bolus of another source is the same insulin as what the pump gave above the
+/// schedule. The bolus counts that insulin, so the point or span itself leaves it out; <c>null</c> on any other. Each
+/// member is drawn in place of the one of its name. Never for a sum, which would count the bolus twice.
+/// </summary>
+public class CountedBolusDrawingDto
+{
+    /// <summary>The rate the pump gave, the scheduled basal and the extended bolus together.</summary>
+    public double Rate { get; set; }
+    public double ExtendedBolusRate { get; set; }
     public BasalDeliveryOrigin Origin { get; set; }
     public ChartColor FillColor { get; set; }
     public ChartColor StrokeColor { get; set; }
+
+    /// <summary>The bolus, or <c>null</c> for a reader that may not see its record.</summary>
+    public CountedByBolusDto? CountedByBolus { get; set; }
+}
+
+/// <summary>The bolus that counts an extended bolus in the basal. It can have started before the window drawn.</summary>
+public class CountedByBolusDto
+{
+    /// <summary><see cref="BolusMarkerDto.TreatmentId"/> of the bolus.</summary>
+    public string TreatmentId { get; set; } = "";
+    public long Time { get; set; }
+    public double Insulin { get; set; }
 }
 
 /// <summary>
@@ -253,6 +317,10 @@ public class GlucosePointDto
     /// </summary>
     public bool StartsRun { get; set; }
 
+    /// <inheritdoc cref="SensorGlucose.OutsideSensorRange"/>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SensorRangeSide? OutsideSensorRange { get; set; }
+
     /// <summary>The highest reading of <paramref name="series"/> in mg/dL; null when they hold none.</summary>
     internal static double? Highest(params IEnumerable<GlucosePointDto>[] series) =>
         series.SelectMany(s => s).Max(p => (double?)p.Sgv);
@@ -270,6 +338,11 @@ public class BolusMarkerDto
     public BolusType BolusType { get; set; }
     public bool IsOverride { get; set; }
     public string? DataSource { get; set; }
+
+    /// <summary>
+    /// Whether the basal series shows when the extended part of this bolus was given (<see cref="BasalPoint.Drawn"/>).
+    /// </summary>
+    public bool ExtendedPartInBasal { get; set; }
 }
 
 /// <summary>
@@ -317,6 +390,30 @@ public class BgCheckMarkerDto
     public double Glucose { get; set; }
     public string? GlucoseType { get; set; }
     public string? TreatmentId { get; set; }
+}
+
+/// <summary>
+/// A note on the chart. Sourced from <see cref="V4.Note"/> records.
+/// </summary>
+public class ChartNoteDto
+{
+    /// <summary>The longest <see cref="Text"/>, before the marker of a cut.</summary>
+    public const int TextLength = 280;
+
+    public string Id { get; set; } = "";
+    public long Time { get; set; }
+
+    /// <summary>The start of the note, when it is longer than <see cref="TextLength"/>.</summary>
+    public string Text { get; set; } = "";
+
+    /// <inheritdoc cref="V4.Note.Author"/>
+    public string? Author { get; set; }
+
+    /// <summary>
+    /// Whether the note gets a mark of its own. One that was entered with a dose, or with another record that the
+    /// chart draws, is read in the details of that record.
+    /// </summary>
+    public bool StandsAlone { get; set; }
 }
 
 /// <summary>
@@ -400,6 +497,7 @@ public class ChartStateSpanDto
     /// <summary>Source state-span category. Null when <see cref="Kind"/> is <see cref="ChartSpanKind.Sleep"/>.</summary>
     public StateSpanCategory? Category { get; set; }
 
+    /// <summary>The state, or an override's own name where it was given one (<see cref="StateSpan.GivenName"/>).</summary>
     public string State { get; set; } = "";
     public long StartMills { get; set; }
     public long? EndMills { get; set; }
@@ -425,6 +523,9 @@ public class BasalDeliverySpanDto
     public string? Source { get; set; }
     public ChartColor FillColor { get; set; }
     public ChartColor StrokeColor { get; set; }
+
+    /// <inheritdoc cref="CountedBolusDrawingDto"/>
+    public CountedBolusDrawingDto? Drawn { get; set; }
 }
 
 /// <summary>
@@ -492,6 +593,11 @@ public enum BasalDeliveryOrigin
     Manual,
 
     /// <summary>
+    /// An extended bolus delivered as a temp basal: the part above the schedule is bolus insulin
+    /// </summary>
+    ExtendedBolus,
+
+    /// <summary>
     /// Delivery suspended (rate = 0)
     /// </summary>
     Suspended,
@@ -499,5 +605,11 @@ public enum BasalDeliveryOrigin
     /// <summary>
     /// Derived from profile when no pump data available
     /// </summary>
-    Inferred
+    Inferred,
+
+    /// <summary>
+    /// Neither the pump nor a basal schedule tells the delivered rate. A gap in a <see cref="BasalPoint"/> series, never
+    /// the origin of a delivery.
+    /// </summary>
+    Unknown
 }

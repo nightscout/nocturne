@@ -5,7 +5,7 @@ import WithTooltipProvider from "#lib/test-stubs/WithTooltipProvider.test-stub.s
 import DurationInput from "./duration-input.svelte";
 
 async function typeInto(entry: string) {
-  render(WithTooltipProvider, {
+  await render(WithTooltipProvider, {
     props: { component: DurationInput, componentProps: { id: "duration" } },
   });
   await page.getByRole("textbox").fill(entry);

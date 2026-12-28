@@ -18,7 +18,7 @@
   import AdvancedSection from "../AdvancedSection.svelte";
   import RuleBuilder from "../RuleBuilder.svelte";
   import ForecastOffWarning from "../ForecastOffWarning.svelte";
-  import type { RuleEditorState } from "../types";
+  import { passesDnd, type RuleEditorState } from "../types";
   import { valueStep } from "../valueStep";
   import NumberField from "./NumberField.svelte";
   import {
@@ -78,16 +78,18 @@
       <p class="text-sm text-muted-foreground">
         Add the conditions for this alert. The alert starts when they are true.
       </p>
-      <RuleBuilder bind:node={draft.custom} {availableRules} />
+      <RuleBuilder bind:node={draft.custom} {availableRules} alertsThroughDnd={passesDnd(editor)} />
     </div>
   {:else if leaf}
     {#if leaf.threshold}
       {@const payload = leaf.threshold}
       <NumberField
         id="alert-level"
-        label={payload.operator === ">" || payload.operator === ">="
-          ? "Alert when glucose is above"
-          : "Alert when glucose is below"}
+        label={
+          payload.operator === ">" || payload.operator === ">="
+            ? "Alert when glucose is above"
+            : "Alert when glucose is below"
+        }
         suffix={bgLabel()}
         step={valueStep("threshold")}
         value={payload.value ?? 0}
@@ -99,14 +101,17 @@
       {@const payload = leaf.rate_of_change}
       <NumberField
         id="alert-level"
-        label={isFallRate(payload)
-          ? "Alert when glucose decreases faster than this"
-          : "Alert when glucose increases faster than this"}
+        label={
+          isFallRate(payload)
+            ? "Alert when glucose decreases faster than this"
+            : "Alert when glucose increases faster than this"
+        }
         suffix={`${bgLabel()} per minute`}
         step={valueStep("rate_of_change")}
         value={payload.value ?? 0}
         toDisplay={() =>
-          String(convertRateToDisplayUnits(rateMagnitude(payload), glucoseUnits.current))}
+          String(convertRateToDisplayUnits(rateMagnitude(payload), glucoseUnits.current))
+        }
         fromDisplay={(shown) => signedRate(payload, fromRate(shown))}
         onChange={(v) => (payload.value = v)}
       />
@@ -115,7 +120,7 @@
       <NumberField
         id="alert-level"
         label="Alert when there are no readings for"
-        suffix="minutes"
+        suffix={/* @wc-include */ "minutes"}
         value={payload.timeout_minutes ?? 0}
         onChange={(v) => (payload.timeout_minutes = v)}
       />
@@ -134,7 +139,7 @@
       <NumberField
         id="alert-within"
         label="In the next"
-        suffix="minutes"
+        suffix={/* @wc-include */ "minutes"}
         value={payload.within_minutes ?? 0}
         onChange={(v) => (payload.within_minutes = v)}
       />
@@ -195,7 +200,7 @@
         <NumberField
           id="alert-level"
           label={ageLabel}
-          suffix="days"
+          suffix={/* @wc-include */ "days"}
           step={0.5}
           value={payload.minutes ?? 0}
           toDisplay={() => String(ageDays(leaf))}
@@ -216,7 +221,7 @@
       <NumberField
         id="alert-level"
         label={ageLabel}
-        suffix="days"
+        suffix={/* @wc-include */ "days"}
         step={0.5}
         value={payload.minutes ?? 0}
         toDisplay={() => String(ageDays(leaf))}
@@ -228,7 +233,7 @@
       <NumberField
         id="alert-level"
         label="Alert when the loop has not run for more than"
-        suffix="minutes"
+        suffix={/* @wc-include */ "minutes"}
         value={payload.minutes ?? 0}
         onChange={(v) => (payload.minutes = v)}
       />
@@ -283,7 +288,7 @@
     {/if}
 
     <div class="space-y-3">
-      <div class="flex min-h-11 items-center justify-between gap-4 @md:min-h-0">
+      <div class="flex pointer-coarse:min-h-11 items-center justify-between gap-4">
         <div class="space-y-0.5">
           <Label for="alert-hours">Only at certain hours</Label>
           <p class="text-sm text-muted-foreground">
@@ -329,5 +334,5 @@
     </div>
   {/if}
 
-  <AdvancedSection bind:editor />
+  <AdvancedSection bind:editor canEdit />
 </div>

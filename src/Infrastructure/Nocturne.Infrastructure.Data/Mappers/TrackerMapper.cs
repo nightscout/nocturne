@@ -76,14 +76,22 @@ public static class TrackerMapper
     }
 
     /// <summary>A new row of <paramref name="threshold"/>, its id left for the store to assign.</summary>
-    public static TrackerNotificationThresholdEntity ToEntity(TrackerNotificationThreshold threshold) => new()
+    public static TrackerNotificationThresholdEntity ToEntity(TrackerNotificationThreshold threshold)
     {
-        Urgency = threshold.Urgency,
-        Hours = threshold.Hours,
-        Description = threshold.Description,
-        DisplayOrder = threshold.DisplayOrder,
-        AlertRuleId = threshold.AlertRuleId,
-    };
+        var entity = new TrackerNotificationThresholdEntity();
+        Apply(threshold, entity);
+        return entity;
+    }
+
+    /// <summary>Sets every field of <paramref name="entity"/> but its keys.</summary>
+    public static void Apply(TrackerNotificationThreshold threshold, TrackerNotificationThresholdEntity entity)
+    {
+        entity.Urgency = threshold.Urgency;
+        entity.Hours = threshold.Hours;
+        entity.Description = threshold.Description;
+        entity.DisplayOrder = threshold.DisplayOrder;
+        entity.AlertRuleId = threshold.AlertRuleId;
+    }
 
     /// <summary>Sets every field of <paramref name="entity"/> but its keys, creator, stamps and thresholds.</summary>
     public static void Apply(TrackerDefinition definition, TrackerDefinitionEntity entity)

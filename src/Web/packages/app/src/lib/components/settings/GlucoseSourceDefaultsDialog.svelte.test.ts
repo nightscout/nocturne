@@ -10,7 +10,7 @@ const stored = (): GlucoseProcessingSourceDefault[] => [
 
 describe("GlucoseSourceDefaultsDialog", () => {
   it("keeps the rules being edited when the stored rules are read again", async () => {
-    const view = render(GlucoseSourceDefaultsDialog, {
+    const view = await render(GlucoseSourceDefaultsDialog, {
       open: true,
       rules: stored(),
       onSave: vi.fn(),
@@ -28,7 +28,12 @@ describe("GlucoseSourceDefaultsDialog", () => {
 
   it("cannot save until each rule has a prefix", async () => {
     const onSave = vi.fn();
-    render(GlucoseSourceDefaultsDialog, { open: true, rules: stored(), onSave, onCancel: vi.fn() });
+    await render(GlucoseSourceDefaultsDialog, {
+      open: true,
+      rules: stored(),
+      onSave,
+      onCancel: vi.fn(),
+    });
     const save = page.getByRole("button", { name: "Save" });
     await expect.element(save).toBeEnabled();
 

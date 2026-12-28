@@ -12,6 +12,10 @@ import {
  */
 export interface ChartLabels {
   glucose: string;
+  /** The name of a forecast glucose value. */
+  forecast: string;
+  /** The name of a value of a forecast that starts from a reading past the sensor's range. */
+  forecastEstimate: string;
   bolus: string;
   carbs: string;
   iob: string;
@@ -21,6 +25,13 @@ export interface ChartLabels {
   basal: string;
   autoBasal: string;
   tempBasal: string;
+  extendedBolus: string;
+  /** Said under an insulin on board that holds an extended bolus of which the details are not known. */
+  extendedBolusCountedWhole: string;
+  /** Said of an extended bolus in the basal area: which bolus marker is the same insulin. */
+  basalCountedByBolus: (units: string, time: string) => string;
+  /** Said of a bolus whose extended part the basal area shows too. */
+  extendedPartInBasal: string;
   scheduled: string;
   scheduledBasal: string;
   suspended: string;
@@ -36,11 +47,20 @@ export interface ChartLabels {
   sleep: string;
   lastPumpSync: string;
   notReportedByPump: string;
+  /** Basal time with no known rate. */
+  noBasalSchedule: string;
   fingerstickBg: string;
   /** A fluid intake record's name. */
   fluid: string;
+  note: string;
+  /** A note whose writer is known, e.g. "Note from Anna". */
+  noteFrom: (author: string) => string;
   /** A reading the sensor marked invalid, which no statistic counts. */
   sensorError: string;
+  /** The value of a reading lower than the sensor can measure, in place of its number. */
+  belowSensorRange: string;
+  /** The value of a reading higher than the sensor can measure, in place of its number. */
+  aboveSensorRange: string;
   /** A period statistics leave out, which the chart shades. */
   excludedFromStatistics: string;
   inRange: string;
@@ -82,6 +102,8 @@ export interface ChartLabels {
    * are.
    */
   spanState: (state: string) => string;
+  /** A state that is not known to be current, with how long ago it was, e.g. "Automatic, 3h ago". */
+  spanStateAge: (state: string, age: string) => string;
 }
 
 /** The labels that name one member of an enum, and the members each can be asked for. */
@@ -114,11 +136,14 @@ type ChartLabelFunction =
   | "carbAmount"
   | "fluidAmount"
   | "basalRate"
+  | "basalCountedByBolus"
+  | "noteFrom"
   | "basalInjection"
   | "rangeLimits"
   | "target"
   | "alarms"
   | "scheduledTrackers"
+  | "spanStateAge"
   | EnumLabel;
 
 type CountedLabel = "alarms" | "scheduledTrackers";
@@ -138,6 +163,8 @@ export function serializeChartLabels(labels: ChartLabels): SerializedChartLabels
     carbAmount,
     fluidAmount,
     basalRate,
+    basalCountedByBolus,
+    noteFrom,
     basalInjection,
     rangeLimits,
     target,
@@ -148,6 +175,7 @@ export function serializeChartLabels(labels: ChartLabels): SerializedChartLabels
     systemEvent,
     spanCategory,
     spanState,
+    spanStateAge,
     ...words
   } = labels;
   return {
@@ -157,9 +185,12 @@ export function serializeChartLabels(labels: ChartLabels): SerializedChartLabels
       carbAmount: carbAmount(FIRST),
       fluidAmount: fluidAmount(FIRST),
       basalRate: basalRate(FIRST),
+      basalCountedByBolus: basalCountedByBolus(FIRST, SECOND),
+      noteFrom: noteFrom(FIRST),
       basalInjection: basalInjection(FIRST, SECOND),
       rangeLimits: rangeLimits(FIRST, SECOND),
       target: target(FIRST),
+      spanStateAge: spanStateAge(FIRST, SECOND),
     },
     counted: {
       alarms: { one: alarms(1), many: alarms(MANY) },
@@ -189,6 +220,8 @@ export function deserializeChartLabels(data: SerializedChartLabels): ChartLabels
     carbAmount: (grams) => fill(data.templates.carbAmount, grams),
     fluidAmount: (milliliters) => fill(data.templates.fluidAmount, milliliters),
     basalRate: (rate) => fill(data.templates.basalRate, rate),
+    basalCountedByBolus: (units, time) => fill(data.templates.basalCountedByBolus, units, time),
+    noteFrom: (author) => fill(data.templates.noteFrom, author),
     basalInjection: (units, name) => fill(data.templates.basalInjection, units, name ?? ""),
     rangeLimits: (low, high) => fill(data.templates.rangeLimits, low, high),
     target: (range) => fill(data.templates.target, range),
@@ -199,5 +232,6 @@ export function deserializeChartLabels(data: SerializedChartLabels): ChartLabels
     systemEvent: member("systemEvent"),
     spanCategory: member("spanCategory"),
     spanState: member("spanState"),
+    spanStateAge: (state, age) => fill(data.templates.spanStateAge, state, age),
   };
 }

@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
 import {
   BasalDeliveryOrigin,
+  SensorRangeSide,
   type ClockElement,
   type ClockFaceData,
   type ClockSettings,
@@ -30,6 +31,7 @@ vi.mock("#lib/stores/appearance-store.svelte.js", () => ({
 }));
 
 const { renderClockElementValue } = await import("./element-value");
+const { readServerClock } = await import("#lib/stores/server-clock.svelte.js");
 const store = await import("#lib/stores/appearance-store.svelte.js");
 
 const now = new Date(2026, 11, 31, 14, 5);
@@ -89,6 +91,23 @@ const faceData: ClockFaceData = {
 };
 
 describe("renderClockElementValue", () => {
+  it("takes the reading's age by the server's clock, and the time by the device's", () => {
+    const serverAhead = (ms: number) => {
+      const asked = Date.now();
+      readServerClock(asked + ms, asked);
+    };
+    const age = render(el({ type: "age" }));
+    const time = render(el({ type: "time" }));
+    serverAhead(10 * 60_000);
+    try {
+      const lastUpdated = glucose.lastUpdated + 10 * 60_000;
+      expect(render(el({ type: "age" }), mgdl12, { ...glucose, lastUpdated })).toBe(age);
+      expect(render(el({ type: "time" }))).toBe(time);
+    } finally {
+      serverAhead(0);
+    }
+  });
+
   it("shows a mmol, 24 hour face in mmol/L and 24 hour time to a viewer with no preferences", () => {
     asViewer("mg/dl", "12", () => {
       expect(render(el({ type: "sg" }), mmol24)).toBe("6.7 mmol/L");
@@ -183,6 +202,20 @@ describe("renderClockElementValue", () => {
     ).toBe(text);
   });
 
+  it.each([
+    ["insulin on board", "iob", { iob: 0 }, "0U"],
+    ["basal rate", "basal", { basal: { rate: 0 } }, "0 U/h"],
+  ])("renders a known %s of 0 as 0, not as unknown", (_name, type, data, text) => {
+    expect(render(el({ type }), mgdl12, glucose, data)).toBe(text);
+  });
+
+  it("marks a forecast that starts from a reading past the sensor's range as an estimate", () => {
+    const data = { ...faceData, forecasts: [{ minutesAhead: 30, mgdl: 390, isEstimate: true }] };
+    expect(render(el({ type: "forecast", minutesAhead: 30 }), mgdl12, glucose, data)).toBe(
+      "≈390 mg/dL"
+    );
+  });
+
   it("renders a forecast in the face's units, at the minutes ahead the element names", () => {
     expect(render(el({ type: "forecast", minutesAhead: 30 }), mgdl12, glucose, faceData)).toBe(
       "150 mg/dL"
@@ -267,6 +300,19 @@ describe("ELEMENT_GROUPS", () => {
       "chart",
     ]) {
       expect(offered).toContain(type);
+    }
+  });
+
+  it("shows LOW or HIGH without a unit for a reading past the sensor's range", () => {
+    const sg = el({ type: "sg", showUnits: true });
+
+    for (const [side, word] of [
+      [SensorRangeSide.Below, "LOW"],
+      [SensorRangeSide.Above, "HIGH"],
+    ] as const) {
+      expect(
+        renderClockElementValue(sg, mgdl12, { ...glucose, outsideSensorRange: side }, now)
+      ).toBe(word);
     }
   });
 });

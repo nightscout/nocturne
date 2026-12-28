@@ -27,12 +27,6 @@ internal sealed class SpanState
 
     public List<StateSpan> Opened { get; } = [];
 
-    /// <summary>The original ids of the spans the folds opened, each with the arrival the fold gave it.</summary>
-    public IReadOnlyDictionary<string, DateTime> OpenedArrivals() =>
-        Opened.Where(s => !string.IsNullOrEmpty(s.OriginalId) && s.CreatedAt is not null)
-            .GroupBy(s => s.OriginalId!, StringComparer.Ordinal)
-            .ToDictionary(g => g.Key, g => g.Min(s => s.CreatedAt!.Value), StringComparer.Ordinal);
-
     public List<StateSpan> Changed { get; } = [];
 
     public void Change(StateSpan span)
@@ -74,7 +68,8 @@ internal sealed class SpanState
     /// <param name="ct">Cancels the operation.</param>
     /// <param name="refuse">
     /// Given, a span the store refuses is passed here and writes nothing, as
-    /// <see cref="StoreRefusal.WriteEachRefusedAloneAsync{T, TResult}"/> says. Not given, the refusal fails the write.
+    /// <see cref="StoreRefusal.WriteEachRefusedAloneAsync{T, TResult}"/> says. Not given, a span the
+    /// writer's history clamp refuses stays as stored, and any other refusal fails the write.
     /// </param>
     public async Task WriteAsync(
         IStateSpanService service, DecompositionResult result, Dictionary<StateSpan, Guid> owners,
@@ -138,7 +133,10 @@ internal sealed class SpanState
         Action<IReadOnlyList<StateSpan>, IReadOnlyList<TWritten?>> fold,
         Action<StateSpan, DbUpdateException>? refuse)
     {
-        return StoreRefusal.WriteEachRefusedAloneAsync(spans, WriteAndFoldAsync, refuse);
+        return refuse is null
+            ? StoreRefusal.WriteEachRefusedAloneAsync(
+                spans, WriteAndFoldAsync, reject: (_, _) => { }, refuses: ex => ex is HistoryClampRefusalException)
+            : StoreRefusal.WriteEachRefusedAloneAsync(spans, WriteAndFoldAsync, refuse);
 
         async Task<IReadOnlyList<TWritten>> WriteAndFoldAsync(IReadOnlyList<StateSpan> these)
         {

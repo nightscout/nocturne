@@ -243,7 +243,8 @@ internal sealed class StateSpansDataset : ReportDataset<StateSpansParameters>
         };
     }
 
-    /// <summary>The redacted payload's spans of <paramref name="kinds"/>, each cut to the range; one still running ends at the range's end.</summary>
+    /// <summary>The redacted payload's spans of <paramref name="kinds"/>, each cut to the range; one still running ends at the range's end
+    /// or after its <see cref="StateSpanLongestRun"/>, whichever is first.</summary>
     internal static List<Span> Spans(DashboardChartData data, IReadOnlyCollection<ReportSpanKind> kinds, long from, long to)
     {
         var spans = new List<Span>();
@@ -254,12 +255,15 @@ internal sealed class StateSpansDataset : ReportDataset<StateSpansParameters>
             foreach (var s in source)
             {
                 var start = Math.Max(s.StartMills, from);
-                var end = Math.Min(s.EndMills ?? to, to);
+                var ended = s.Category is { } category
+                    ? StateSpanLongestRun.LatestEndMills(category, s.StartMills, s.EndMills)
+                    : s.EndMills;
+                var end = Math.Min(ended ?? to, to);
                 if (end > start)
                     spans.Add(new Span(kind, string.IsNullOrWhiteSpace(s.State) ? Words(kind) : s.State, start, end, s.Color, s.Kind == ChartSpanKind.Sleep));
             }
         }
-        Add(ReportSpanKind.PumpMode, data.PumpModeSpans);
+        Add(ReportSpanKind.PumpMode, data.PumpModeSpans.Where(s => s.Category != StateSpanCategory.LoopSuspension));
         Add(ReportSpanKind.Profile, data.ProfileSpans);
         Add(ReportSpanKind.Override, data.OverrideSpans);
         Add(ReportSpanKind.Activity, data.ActivitySpans);
@@ -269,20 +273,26 @@ internal sealed class StateSpansDataset : ReportDataset<StateSpansParameters>
 
     /// <summary>
     /// The stored spans of <paramref name="kinds"/> (kinds the chart does not draw), each cut to the range as
-    /// <see cref="Spans"/> cuts them. A cancelled temporary target is a cancel, stored with no end, not a target.
+    /// <see cref="Spans"/> cuts them. A temporary target ends as <see cref="TemporaryTargetRuns"/> says, and one
+    /// with no end after its <see cref="StateSpanLongestRun"/>.
     /// </summary>
     internal static IEnumerable<Span> Stored(IEnumerable<StateSpan> read, IReadOnlyCollection<ReportSpanKind> kinds, long from, long to)
     {
-        foreach (var s in read)
+        var spans = read.ToList();
+        var targetEnds = new Dictionary<StateSpan, long?>(ReferenceEqualityComparer.Instance);
+        foreach (var (target, ranTo) in TemporaryTargetRuns.Of(spans))
+            targetEnds[target] = ranTo;
+        foreach (var s in spans)
         {
             var matched = kinds.Where(k => CategoryOf(k) == s.Category).ToList();
             if (matched.Count == 0)
                 continue;
             var kind = matched[0];
-            if (kind == ReportSpanKind.TemporaryTarget && TemporaryTargetStates.IsCancelled(s.State))
+            var ended = s.LatestEndMills;
+            if (kind == ReportSpanKind.TemporaryTarget && !targetEnds.TryGetValue(s, out ended))
                 continue;
             var start = Math.Max(s.StartMills, from);
-            var end = Math.Min(s.EndMills ?? to, to);
+            var end = Math.Min(ended ?? to, to);
             if (end > start)
                 yield return new Span(kind, StoredLabel(kind, s.State), start, end, ColorOf(kind, s.State));
         }

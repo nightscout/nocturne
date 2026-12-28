@@ -63,8 +63,99 @@ public class ConnectorFoodEntryService : IConnectorFoodEntryService
             }
         }
 
+        await WithdrawSuggestionsAsync(userId, upsert.Recorrected, cancellationToken);
+        await WithdrawSettledSuggestionsAsync(userId, upsert.Entries, cancellationToken);
+
         return upsert.Entries;
     }
+
+    /// <summary>
+    /// Withdraws the suggestions of the entries that no longer wait for a match. A connector that links its own entries
+    /// (<see cref="IMealMatchLinker"/>) leaves them standing, and to accept one does nothing.
+    /// </summary>
+    private async Task WithdrawSettledSuggestionsAsync(
+        string? userId, IReadOnlyList<ConnectorFoodEntry> entries, CancellationToken cancellationToken)
+    {
+        var settled = entries.Where(e => e.Status != ConnectorFoodEntryStatus.Pending).Select(e => e.Id).ToList();
+        if (settled.Count == 0 || string.IsNullOrEmpty(userId))
+        {
+            return;
+        }
+
+        try
+        {
+            await _mealMatchingService.WithdrawSuggestionsAsync(userId, settled, cancellationToken);
+        }
+        catch (Exception ex) when (StoreFailure.Is(ex))
+        {
+            _logger.LogWarning(ex, "Failed to archive the match notifications of food entries that are matched");
+        }
+    }
+
+    /// <summary>
+    /// Withdraws the suggestion of each entry, a separate record that stays live until withdrawn. One exists only
+    /// against a subject, so with none there is nothing to withdraw.
+    /// </summary>
+    private async Task WithdrawSuggestionsAsync(
+        string? userId, IReadOnlyCollection<Guid> entryIds, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrEmpty(userId))
+        {
+            return;
+        }
+
+        foreach (var entryId in entryIds)
+        {
+            try
+            {
+                await _mealMatchingService.WithdrawSuggestionAsync(userId, entryId, cancellationToken);
+            }
+            catch (Exception ex) when (StoreFailure.Is(ex))
+            {
+                _logger.LogWarning(
+                    ex,
+                    "Failed to archive the match notification of food entry {FoodEntryId}",
+                    entryId);
+            }
+        }
+    }
+
+    /// <inheritdoc />
+    public Task<IReadOnlyDictionary<string, StoredFoodEntry>> GetStoredEntriesAsync(
+        string connectorSource,
+        CancellationToken cancellationToken = default
+    ) => _entries.GetStoredEntriesAsync(connectorSource, cancellationToken);
+
+    /// <inheritdoc />
+    public Task<IReadOnlyDictionary<string, string?>> GetLinkedCarbIntakesAsync(
+        string connectorSource,
+        IReadOnlyCollection<string> externalEntryIds,
+        CancellationToken cancellationToken = default
+    ) => _entries.GetLinkedCarbIntakesAsync(connectorSource, externalEntryIds, cancellationToken);
+
+    /// <inheritdoc />
+    public Task<IReadOnlyDictionary<string, string?>> GetTakenIdsAsync(
+        string connectorSource,
+        IReadOnlyCollection<string> externalEntryIds,
+        CancellationToken cancellationToken = default
+    ) => _entries.GetTakenIdsAsync(connectorSource, externalEntryIds, cancellationToken);
+
+    /// <inheritdoc />
+    public Task<IReadOnlyList<ConnectorFoodEntry>> GetByExternalIdsAsync(
+        string connectorSource,
+        IReadOnlyCollection<string> externalEntryIds,
+        CancellationToken cancellationToken = default
+    ) => _entries.GetBySourceExternalIdsAsync(connectorSource, externalEntryIds, cancellationToken);
+
+    /// <inheritdoc />
+    public Task<IReadOnlyList<string>> FindMissingAsync(
+        string connectorSource,
+        DateTimeOffset from,
+        DateTimeOffset to,
+        IEnumerable<string> presentExternalEntryIds,
+        CancellationToken cancellationToken = default
+    ) => _entries.FindMissingAsync(
+        connectorSource, from, to, presentExternalEntryIds.ToHashSet(StringComparer.Ordinal), cancellationToken);
 
     /// <inheritdoc />
     public async Task<int> MarkMissingAsDeletedAsync(
@@ -92,25 +183,7 @@ public class ConnectorFoodEntryService : IConnectorFoodEntryService
             return 0;
         }
 
-        // The suggestion is a separate record from the entry and stays live until withdrawn.
-        // A suggestion only exists against a subject, so with none there is nothing to withdraw.
-        if (!string.IsNullOrEmpty(userId))
-        {
-            foreach (var entryId in removed)
-            {
-                try
-                {
-                    await _mealMatchingService.WithdrawSuggestionAsync(userId, entryId, cancellationToken);
-                }
-                catch (Exception ex) when (StoreFailure.Is(ex))
-                {
-                    _logger.LogWarning(
-                        ex,
-                        "Failed to archive the match notification for withdrawn food entry {FoodEntryId}",
-                        entryId);
-                }
-            }
-        }
+        await WithdrawSuggestionsAsync(userId, removed, cancellationToken);
 
         _logger.LogInformation(
             "Marked {Count} {ConnectorSource} food entries deleted after they disappeared upstream",
@@ -118,5 +191,36 @@ public class ConnectorFoodEntryService : IConnectorFoodEntryService
             source);
 
         return removed.Count;
+    }
+
+    /// <inheritdoc />
+    public async Task<int> MarkDeletedAsync(
+        string? userId, string connectorSource, IReadOnlyCollection<string> externalEntryIds,
+        CancellationToken cancellationToken = default)
+    {
+        var removed = await _entries.MarkDeletedAsync(
+            connectorSource, externalEntryIds, _time.GetUtcNow(), cancellationToken);
+        await WithdrawSuggestionsAsync(userId, removed, cancellationToken);
+        return removed.Count;
+    }
+
+    /// <inheritdoc />
+    public async Task<int> PurgeSourceAsync(
+        string? userId, string connectorSource, bool keepOut, CancellationToken cancellationToken = default)
+    {
+        var purge = await _entries.PurgeSourceAsync(connectorSource, keepOut, cancellationToken);
+        if (purge.Pending.Count > 0 && !string.IsNullOrEmpty(userId))
+        {
+            try
+            {
+                await _mealMatchingService.WithdrawSuggestionsAsync(userId, purge.Pending, cancellationToken);
+            }
+            catch (Exception ex) when (StoreFailure.Is(ex))
+            {
+                _logger.LogWarning(ex, "Failed to archive the match notifications of the deleted food entries");
+            }
+        }
+
+        return purge.Count;
     }
 }

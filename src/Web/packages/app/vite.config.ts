@@ -8,9 +8,10 @@ import tailwindcss from "@tailwindcss/vite";
 import { setupBridge } from "@nocturne/bridge";
 import { createRequire } from "node:module";
 import { dirname } from "node:path";
-import { KIT_CSP } from "./src/lib/server/content-security-policy";
-import { CLIENT_CODE_SPLITTING, compileHints } from "./client-chunks";
-import { localeCatalogs } from "./locale-catalogs";
+import { fileURLToPath } from "node:url";
+import { KIT_CSP } from "./src/lib/server/content-security-policy.ts";
+import { CLIENT_CODE_SPLITTING, compileHints } from "./client-chunks.ts";
+import { localeCatalogs } from "./locale-catalogs.ts";
 import manifest from "./package.json" with { type: "json" };
 
 // @resend/chat-sdk-adapter (via @nocturne/bot) renders email cards with React
@@ -47,7 +48,13 @@ export default defineConfig(({ mode }) => {
   return {
     assetsInclude: ["**/*.jpg", "**/*.png", "**/*.gif"],
     resolve: {
-      alias: reactAliases,
+      alias: {
+        ...reactAliases,
+        // Every signed-in page names chat platforms, and the dev server does not build the bot.
+        "@nocturne/bot/platform-names": fileURLToPath(
+          new URL("../bot/src/platforms/display-names.ts", import.meta.url)
+        ),
+      },
       // Force a single copy of @internationalized/date and bits-ui into the
       // bundle. The app and @nocturne/ui resolve bits-ui 2.18.1 against
       // different peers (vite, typescript), so pnpm installs it twice. A date

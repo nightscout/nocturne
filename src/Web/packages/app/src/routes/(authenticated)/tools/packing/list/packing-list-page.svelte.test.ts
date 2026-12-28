@@ -31,12 +31,12 @@ describe("packing list page", () => {
   });
 
   it("keeps a packed item packed after the page is loaded again", async () => {
-    const first = render(PackingListPage, {});
+    const first = await render(PackingListPage, {});
     await packed("Test strips").click();
     await expect.element(page.getByText("1/2 packed")).toBeVisible();
     first.unmount();
 
-    render(PackingListPage, {});
+    await render(PackingListPage, {});
 
     await expect.element(packed("Test strips")).toBeChecked();
     await expect.element(packed("Pen needles")).not.toBeChecked();
@@ -48,14 +48,14 @@ describe("packing list page", () => {
       { c: "Supplies", l: "Test strips", q: 2, p: true as unknown as 1 },
       { c: "Supplies", l: "Pen needles", q: 10 },
     ]);
-    render(PackingListPage, {});
+    await render(PackingListPage, {});
 
     await expect.element(packed("Test strips")).toBeChecked();
     await expect.element(page.getByText("1/2 packed")).toBeVisible();
   });
 
   it("keeps packed items with their own row when another item is removed", async () => {
-    render(PackingListPage, {});
+    await render(PackingListPage, {});
     await packed("Pen needles").click();
 
     await page.getByRole("button", { name: "Remove Test strips" }).click();
@@ -66,7 +66,7 @@ describe("packing list page", () => {
 
   it("says everything is packed with the suitcase alone, and no wash behind the title", async () => {
     const header = page.getByTestId("packing-header");
-    render(PackingListPage, {});
+    await render(PackingListPage, {});
     await expect.poll(() => header.element().querySelectorAll("canvas").length).toBe(1);
 
     await packed("Test strips").click();
@@ -77,7 +77,7 @@ describe("packing list page", () => {
   });
 
   it("pins the header so the suitcase stays in view while ticking", async () => {
-    render(PackingListPage, {});
+    await render(PackingListPage, {});
 
     const header = page.getByTestId("packing-header").element();
     expect(getComputedStyle(header).position).toBe("sticky");
@@ -91,7 +91,7 @@ describe("packing list page", () => {
 
     it("shows the catalogue's names for the category and the item", async () => {
       pageState.url = listUrl([{ c: "testing", i: "test-strips", q: 2 }]);
-      render(PackingListPage, {});
+      await render(PackingListPage, {});
 
       await expect.element(page.getByText("Testing", { exact: true })).toBeVisible();
       await expect.element(packed("Test strips")).toBeVisible();
@@ -103,7 +103,7 @@ describe("packing list page", () => {
         { c: "custom", l: "Spare pen needles", q: 1 },
         { c: "Custom", l: "Glucose gel", q: 1 },
       ]);
-      render(PackingListPage, {});
+      await render(PackingListPage, {});
 
       await expect.element(page.getByText("Custom", { exact: true })).toBeVisible();
       expect(page.getByText("Custom", { exact: true }).elements()).toHaveLength(1);
@@ -113,7 +113,7 @@ describe("packing list page", () => {
 
     it("keeps the typed text and drops the id when a person renames an item", async () => {
       pageState.url = listUrl([{ c: "testing", i: "test-strips", q: 2 }]);
-      render(PackingListPage, {});
+      await render(PackingListPage, {});
 
       const field = page.getByRole("textbox");
       await field.fill("Strips for the pump");
@@ -130,7 +130,7 @@ describe("packing list page", () => {
         { c: "testing", i: "retired-item", q: 1 },
         { c: "testing", i: "lancets", q: 1 },
       ]);
-      render(PackingListPage, {});
+      await render(PackingListPage, {});
 
       await expect.element(packed("Lancets")).toBeVisible();
       await expect.element(page.getByText("0/1 packed")).toBeVisible();

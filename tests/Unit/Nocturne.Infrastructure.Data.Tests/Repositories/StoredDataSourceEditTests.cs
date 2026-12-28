@@ -411,31 +411,25 @@ public class StoredDataSourceEditTests : IDisposable
     }
 
     [Theory]
-    [InlineData("someone-else")]
-    [InlineData(null)]
-    public async Task ABatchEditOfStateSpans_KeepsTheStoredSource(string? sent)
+    [InlineData(Stored, "someone-else", false)]
+    [InlineData(Stored, null, false)]
+    [InlineData(null, "someone-else", false)]
+    [InlineData(null, "", true)]
+    [InlineData(Stored, Stored, true)]
+    public async Task ABatchEditOfStateSpans_WritesOnlyTheSpanOfTheSourceItWasReadFrom(string? stored, string? sent, bool written)
     {
-        await StateSpans().UpsertStateSpanAsync(Span(Stored), WriteOrigin.Live);
+        await StateSpans().UpsertStateSpanAsync(Span(stored), WriteOrigin.Live);
+        var before = _context.StateSpans.AsNoTracking().Single();
         var edited = Span(sent);
         edited.State = "Cycling";
         edited.Id = "span-1";
 
-        await StateSpans().UpdateStateSpansAsync([edited], WriteOrigin.Live);
+        var updated = await StateSpans().UpdateStateSpansAsync([edited], WriteOrigin.Live);
 
+        updated.Should().ContainSingle();
+        (updated[0] is not null).Should().Be(written);
         var row = _context.StateSpans.AsNoTracking().Single();
-        (row.State, row.Source).Should().Be(("Cycling", Stored));
-    }
-
-    [Fact]
-    public async Task ABatchEditOfStateSpans_DoesNotClaimASpanStoredWithNoSource()
-    {
-        await StateSpans().UpsertStateSpanAsync(Span(null), WriteOrigin.Live);
-        var edited = Span("someone-else");
-        edited.Id = "span-1";
-
-        await StateSpans().UpdateStateSpansAsync([edited], WriteOrigin.Live);
-
-        _context.StateSpans.AsNoTracking().Single().Source.Should().BeNull();
+        (row.State, row.Source).Should().Be((written ? "Cycling" : before.State, stored));
     }
 
     [Fact]

@@ -39,7 +39,8 @@
       {#each teams as team (team.id)}
         <DropdownMenu.Item
           onSelect={() =>
-            goto(resolve("/(authenticated)/people/teams/[teamId]", { teamId: team.id ?? "" }))}
+            goto(resolve("/(authenticated)/people/teams/[teamId]", { teamId: team.id ?? "" }))
+          }
         >
           <span class="truncate">{team.name}</span>
         </DropdownMenu.Item>

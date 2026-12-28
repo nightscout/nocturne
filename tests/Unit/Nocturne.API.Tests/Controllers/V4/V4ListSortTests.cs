@@ -84,7 +84,9 @@ public class V4ListSortTests
         var spans = new StateSpansController(Mock.Of<IStateSpanService>());
         var sleep = new SleepController(Mock.Of<ISleepService>());
         var carbIntakes = new CarbIntakeController(Mock.Of<ICarbIntakeRepository>(), Mock.Of<ITreatmentFoodService>(), null!);
-        var tempBasal = new TempBasalController(Mock.Of<ITempBasalRepository>(), Mock.Of<IPatientDeviceStamper>());
+        var tempBasal = new TempBasalController(
+            Mock.Of<ITempBasalRepository>(), Mock.Of<IPatientDeviceStamper>(),
+            Nocturne.API.Tests.TestDoubles.CurrentBasalReaders.Over(Nocturne.API.Tests.TestDoubles.InsulinDeliveryReaders.Over()));
         var profile = new ProfileController(
             Mock.Of<ITherapySettingsRepository>(),
             Mock.Of<IBasalScheduleRepository>(),
@@ -96,7 +98,10 @@ public class V4ListSortTests
             TempBasalTestDeps.NoReresolution(),
             Mock.Of<Nocturne.API.Services.V4.ILoopClosedLoopStamper>(),
             Mock.Of<IRawMmolProfileDetector>(),
-            Mock.Of<IProfileMoveStamper>());
+            Mock.Of<IProfileMoveStamper>(),
+            HandEnteredProfileTestDeps.NoOrigins(),
+            Mock.Of<IHandEnteredProfiles>(),
+            HandEnteredProfileTestDeps.App());
         foreach (var controller in new ControllerBase[] { spans, sleep, carbIntakes, tempBasal, profile })
             controller.ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() };
 

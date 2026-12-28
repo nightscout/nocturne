@@ -107,6 +107,11 @@ internal static class MigrationSourceFiles
     /// index just the same. Each has the table it names, which is <see cref="UnresolvedTable"/> when
     /// not a literal.
     /// </summary>
+    /// <remarks>
+    /// Not seen: <c>ADD CONSTRAINT … EXCLUDE</c>, which builds an index and has no <c>USING INDEX</c> form;
+    /// a clause after a <c>;</c> inside its statement; a key after a comma inside a literal or a quoted name
+    /// (<c>DEFAULT 'a,b' UNIQUE</c>). A key word in a column default (<c>DEFAULT 'UNIQUE'</c>) reads as a key.
+    /// </remarks>
     public static IEnumerable<KeyConstraint> KeyConstraintsIn(string up)
     {
         foreach (Match match in FluentKeyConstraint.Matches(up))

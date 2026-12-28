@@ -44,9 +44,9 @@ describe("HoldButton", () => {
       vi.useRealTimers();
     });
 
-    function mount() {
+    async function mount() {
       const onHeld = vi.fn();
-      render(HoldButton, {
+      await render(HoldButton, {
         label: "Hold to acknowledge",
         holdMs: HOLD_MS,
         onHeld,
@@ -56,7 +56,7 @@ describe("HoldButton", () => {
     }
 
     it("does nothing on a single tap", async () => {
-      const { onHeld, button } = mount();
+      const { onHeld, button } = await mount();
 
       press(button, "pointerdown");
       press(button, "pointerup");
@@ -66,7 +66,7 @@ describe("HoldButton", () => {
     });
 
     it("runs only once the press has lasted the hold, and shows its progress", async () => {
-      const { onHeld, button } = mount();
+      const { onHeld, button } = await mount();
 
       press(button, "pointerdown");
       await vi.advanceTimersByTimeAsync(HOLD_MS / 2);
@@ -79,7 +79,7 @@ describe("HoldButton", () => {
     });
 
     it("cancels when the press ends early", async () => {
-      const { onHeld, button } = mount();
+      const { onHeld, button } = await mount();
 
       press(button, "pointerdown");
       await vi.advanceTimersByTimeAsync(HOLD_MS / 2);
@@ -91,7 +91,7 @@ describe("HoldButton", () => {
     });
 
     it("cancels when the finger slides off", async () => {
-      const { onHeld, button } = mount();
+      const { onHeld, button } = await mount();
 
       press(button, "pointerdown");
       await vi.advanceTimersByTimeAsync(HOLD_MS / 2);
@@ -102,7 +102,7 @@ describe("HoldButton", () => {
     });
 
     it("cancels when a finger slides off, though a touch sends no pointerleave", async () => {
-      const { onHeld, button } = mount();
+      const { onHeld, button } = await mount();
       const middle = middleOf(button);
 
       touch(button, "pointerdown", middle);
@@ -118,7 +118,7 @@ describe("HoldButton", () => {
     });
 
     it("lets go of a held Enter early without running", async () => {
-      const { onHeld, button } = mount();
+      const { onHeld, button } = await mount();
 
       key(button, "keydown");
       await vi.advanceTimersByTimeAsync(HOLD_MS / 2);
@@ -131,7 +131,7 @@ describe("HoldButton", () => {
 
   it("keeps a touch that moves on the button", async () => {
     const onHeld = vi.fn();
-    render(HoldButton, { label: "Hold to acknowledge", holdMs: HOLD_MS, onHeld });
+    await render(HoldButton, { label: "Hold to acknowledge", holdMs: HOLD_MS, onHeld });
     const button = page.getByRole("button", { name: "Hold to acknowledge" }).element();
     const middle = middleOf(button);
 
@@ -143,7 +143,7 @@ describe("HoldButton", () => {
 
   it("runs when Enter is held from the keyboard", async () => {
     const onHeld = vi.fn();
-    render(HoldButton, { label: "Hold to snooze for 15 minutes", holdMs: HOLD_MS, onHeld });
+    await render(HoldButton, { label: "Hold to snooze for 15 minutes", holdMs: HOLD_MS, onHeld });
     const button = page.getByRole("button", { name: "Hold to snooze for 15 minutes" });
     (button.element() as HTMLElement).focus();
 
@@ -154,7 +154,12 @@ describe("HoldButton", () => {
 
   it("does nothing while disabled", async () => {
     const onHeld = vi.fn();
-    render(HoldButton, { label: "Hold to acknowledge", holdMs: HOLD_MS, onHeld, disabled: true });
+    await render(HoldButton, {
+      label: "Hold to acknowledge",
+      holdMs: HOLD_MS,
+      onHeld,
+      disabled: true,
+    });
     const button = page.getByRole("button", { name: "Hold to acknowledge" }).element();
 
     press(button, "pointerdown");

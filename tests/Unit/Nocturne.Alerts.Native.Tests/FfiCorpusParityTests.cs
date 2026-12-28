@@ -78,7 +78,13 @@ public class FfiCorpusParityTests
                         includeLeaves: true,
                         notTrue: notTrue.GetValueOrDefault(rule.Id),
                         supersession: tick.Supersession is { } supersession
-                            ? new RustSupersession { Supersedes = supersession.Supersedes, Open = supersession.Open }
+                            ? new RustSupersession
+                            {
+                                Supersedes = supersession.Supersedes,
+                                Severities = supersession.Severities,
+                                Open = supersession.Open,
+                                Muted = supersession.Muted,
+                            }
                             : null);
                 }
                 catch (RustAlertEngineException ex) when (ex.Message.Contains("malformed condition_params for "))

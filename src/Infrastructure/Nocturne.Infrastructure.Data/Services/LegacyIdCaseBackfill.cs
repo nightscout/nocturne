@@ -130,7 +130,7 @@ public sealed class LegacyIdCaseBackfill : ILegacyIdCaseBackfill
                 entity.FindProperty(nameof(ILegacyIdentified.LegacyId))!.GetColumnName(),
                 entity.FindProperty(nameof(ISystemCreated.SysCreatedAt))!.GetColumnName(),
                 entity.ClrType == typeof(StateSpanEntity)
-                    ? LegacyIdCase.UuidShapedPatternAfter(PumpSuspensionSpanKeys.TreatmentPrefix)
+                    ? LegacyIdCase.UuidShapedPatternAfter(PumpSuspensionSpanKeys.DeviceEventPrefix)
                     : LegacyKeyCase.IsProfileTable(entity.ClrType)
                         ? LegacyIdCase.DocumentKeyPattern
                         : LegacyIdCase.UuidShapedPattern,

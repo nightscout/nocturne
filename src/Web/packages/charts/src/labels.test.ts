@@ -14,6 +14,8 @@ function labels(): ChartLabels {
     carbAmount: (grams) => `${grams} g KH`,
     fluidAmount: (milliliters) => `${milliliters} ml`,
     basalRate: (rate) => `${rate} E/h`,
+    basalCountedByBolus: (units, time) => `Bolus ${units} E um ${time}`,
+    noteFrom: (author) => `Note from ${author}`,
     basalInjection: (units, name) => `${units} E ${name ?? ""}`,
     rangeLimits: (low, high) => `${low}–${high}`,
     target: (range) => `Ziel ${range}`,
@@ -24,6 +26,7 @@ function labels(): ChartLabels {
     systemEvent: (type) => `System ${type}`,
     spanCategory: (category) => `Aktivität ${category}`,
     spanState: (state) => `Zustand ${state}`,
+    spanStateAge: (state, age) => `${state}, ${age}`,
   } as ChartLabels;
 }
 
@@ -48,6 +51,9 @@ describe("chart labels as data", () => {
     expect(copy.spanCategory("Travel")).toBe("Aktivität Travel");
     expect(copy.spanState("EaseOff")).toBe("Zustand EaseOff");
     expect(copy.spanState("Nap")).toBe("Zustand Nap");
+    expect(copy.noteFrom("Anna")).toBe("Note from Anna");
+    expect(copy.basalCountedByBolus("5", "14:05")).toBe("Bolus 5 E um 14:05");
+    expect(copy.spanStateAge("Schlaf", "vor 3 Std.")).toBe("Schlaf, vor 3 Std.");
   });
 
   it("keep a span state that is its source's own words", () => {

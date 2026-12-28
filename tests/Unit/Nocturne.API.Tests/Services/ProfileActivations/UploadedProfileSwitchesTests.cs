@@ -295,5 +295,12 @@ public sealed class UploadedProfileSwitchesTests : IDisposable
         await UploadAsync(Switch("switch-1", T0, "Weekend"));
 
         (await ReadAsync(written.Id)).PatientDeviceId.Should().Be(pump.Id);
+
+        var cleared = Switch("switch-1", T0, "Weekend");
+        cleared.PatientDeviceId = Guid.Empty;
+        await UploadAsync(cleared);
+
+        (await ReadAsync(written.Id)).PatientDeviceId.Should().BeNull();
+        (await _uploaded.UpsertAsync(cleared, default)).Outcome.Should().Be(UploadedProfileSwitchOutcome.Unchanged);
     }
 }

@@ -233,7 +233,8 @@
             step={step ?? "any"}
             value={display(scale.window[index])}
             oninput={(event: Event & { currentTarget: HTMLInputElement }) =>
-              typeWindow(index, event)}
+              typeWindow(index, event)
+            }
             aria-label={focusLabel(index)}
             aria-invalid={invalid === "window"}
             size="xs"
@@ -351,7 +352,8 @@
             step={step ?? "any"}
             value={display(boundary.value)}
             oninput={(event: Event & { currentTarget: HTMLInputElement }) =>
-              typeBoundary(index, event)}
+              typeBoundary(index, event)
+            }
             aria-label={`${metricLabel} color boundary ${index + 1}`}
             aria-invalid={invalid === "boundary"}
             size="xs"

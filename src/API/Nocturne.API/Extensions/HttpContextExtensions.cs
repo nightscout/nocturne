@@ -338,6 +338,24 @@ public static class HttpContextExtensions
         };
 
     /// <summary>
+    /// The refusal of an action that hands out or widens the public link and gives <paramref name="categories"/> with
+    /// it, or null when the caller may go on. A caller can only share the categories they can read, and one limited to
+    /// the last 24 hours cannot give <paramref name="fullHistory"/>. A member's own access counts, not what a team
+    /// gives them (<see cref="CallerGrantCeiling"/>).
+    /// </summary>
+    public static ObjectResult? SharingRefusal(
+        this ControllerBase controller, IEnumerable<string> categories, bool fullHistory)
+    {
+        var ceiling = controller.HttpContext.CallerGrantCeiling() ?? GrantCeiling.Nothing;
+        if (Scope.ValidateDelegation(categories, ceiling.Scopes) is { } violation)
+            return controller.Problem(detail: violation.Description, statusCode: StatusCodes.Status403Forbidden, title: violation.Code);
+
+        return fullHistory && ceiling.HistoryClamped
+            ? controller.Problem(detail: HistoryCeilingDetail, statusCode: StatusCodes.Status403Forbidden)
+            : null;
+    }
+
+    /// <summary>
     /// Whether the request read the caller as a member of its tenant: the membership
     /// <see cref="CallerAccessEndsAt"/> reads. False for a credential held to no membership.
     /// </summary>
@@ -459,6 +477,16 @@ public static class HttpContextExtensions
         !RequireInteractiveSessionAttribute.Refuses(context)
         && context.CallerGrantCeiling() is { AccessEndsAt: null } ceiling
         && Scope.Satisfies(ceiling.Scopes, Scope.MembersManage);
+
+    /// <summary>
+    /// Whether the caller sees and revokes the tokens of the site's device subject. Not every member who can
+    /// read the site's data does. The token list, its revoke and the connections list all read this.
+    /// </summary>
+    /// <remarks>
+    /// The tokens belong to nobody (see <see cref="ISubjectRepository.FindDeviceSubjectAsync"/>), so no
+    /// person's own list contains them, and somebody has to be able to stop the token of a lost phone.
+    /// </remarks>
+    public static bool ManagesSiteTokens(this HttpContext context) => context.HasScope(Scope.MembersManage);
 
     /// <summary>
     /// The refusal a caller whose own access ends reads when they try to keep a device credential.

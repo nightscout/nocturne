@@ -29,9 +29,47 @@ public sealed record AuthorizationCodeRecord(
 public sealed record NewOAuthRefreshToken(Guid TenantId, Guid GrantId, string TokenHash, DateTime ExpiresAt);
 
 /// <summary>
-/// A stored OAuth refresh token with the grant it was issued under. A token is rotated when it is
-/// revoked with a <see cref="ReplacedById"/>, and signed out when revoked without one.
+/// How a rotated refresh token stays redeemable for requests that race: for <paramref name="Window"/>
+/// after its rotation, <paramref name="Redemptions"/> times.
 /// </summary>
+public sealed record RefreshReuseGrace(TimeSpan Window, int Redemptions);
+
+/// <summary>What the presentation of a stored refresh token means.</summary>
+public enum RefreshTokenStanding
+{
+    /// <summary>Neither rotated nor signed out.</summary>
+    Live,
+
+    /// <summary>Rotated a moment ago, so another request of the same client is refreshing beside this one.</summary>
+    Concurrent,
+
+    /// <summary>
+    /// Rotated, but no replacement was ever refreshed or signed out, so the client most likely never
+    /// received one.
+    /// </summary>
+    AnswerLost,
+
+    /// <summary>Revoked, or rotated into tokens that all were, so nothing is live in its place.</summary>
+    SignedOut,
+
+    /// <summary>Rotated into a token that has been used.</summary>
+    Reused,
+
+    /// <summary>
+    /// A replacement that a later rotation of its origin superseded, taking it for lost. Someone holds
+    /// it after all, so two parties hold the chain.
+    /// </summary>
+    Retired,
+}
+
+public static class RefreshTokenStandingExtensions
+{
+    /// <summary>Whether a token of this standing may be exchanged for a new one.</summary>
+    public static bool IsRedeemable(this RefreshTokenStanding standing) =>
+        standing is RefreshTokenStanding.Live or RefreshTokenStanding.Concurrent or RefreshTokenStanding.AnswerLost;
+}
+
+/// <summary>A stored OAuth refresh token with the grant it was issued under.</summary>
 /// <param name="Grant">Null when the grant row is gone.</param>
 public sealed record OAuthRefreshTokenRecord(
     Guid Id,
@@ -39,8 +77,6 @@ public sealed record OAuthRefreshTokenRecord(
     Guid GrantId,
     DateTime ExpiresAt,
     DateTime? RevokedAt,
-    Guid? ReplacedById,
-    int GraceRedemptions,
     OAuthRefreshTokenGrant? Grant)
 {
     public bool IsRevoked => RevokedAt.HasValue;

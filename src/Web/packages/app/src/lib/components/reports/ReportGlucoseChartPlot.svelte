@@ -3,6 +3,7 @@
    * One window's chart. The caller mounts it once per window, so the engine is made once, in this
    * script.
    */
+  import { page } from "$app/state";
   import type { Snippet } from "svelte";
   import { createChartDataEngine } from "#lib/components/dashboard/glucose-chart/engine/chart-data-engine.svelte.js";
   import GlucoseChartShell from "#lib/components/dashboard/glucose-chart/GlucoseChartShell.svelte";
@@ -15,8 +16,11 @@
     ThresholdRules,
     type LegendState,
   } from "@nocturne/charts";
-  import { glucoseChartLabels } from "#lib/components/dashboard/glucose-chart/chart-labels.svelte.js";
-  import { openDayInReview } from "#lib/components/dashboard/glucose-chart/day-in-review.js";
+  import {
+    basalMayBeHidden,
+    glucoseChartLabels,
+  } from "#lib/components/dashboard/glucose-chart/chart-labels.svelte.js";
+  import { chartTimeHref } from "#lib/components/dashboard/glucose-chart/day-in-review.js";
   import { cn } from "#lib/utils/index.js";
 
   interface Props {
@@ -88,6 +92,7 @@
   <GlucoseChartShell
     {engine}
     heightClass="h-64"
+    basalHidden={basalMayBeHidden(page.data)}
     legend={insulin ? undefined : GLUCOSE_ONLY}
     {selectionDomain}
     {onSelectionChange}
@@ -103,16 +108,16 @@
       {@render over?.()}
     {/snippet}
     {#snippet overlays(_ctx)}
-      <ChartTooltip onTimeClick={openDayInReview} />
+      <ChartTooltip timeHref={chartTimeHref()} />
     {/snippet}
   </GlucoseChartShell>
 </div>
 {#if engine.invalidGlucoseData.length > 0 || key}
   <div class="flex flex-wrap justify-center gap-x-4 gap-y-1 pt-2 text-xs text-muted-foreground">
     {#if engine.invalidGlucoseData.length > 0}
-      <span class="flex items-center gap-1"
-        ><SensorErrorSwatch />{glucoseChartLabels().sensorError}</span
-      >
+      <span class="flex items-center gap-1">
+        <SensorErrorSwatch />{glucoseChartLabels().sensorError}
+      </span>
     {/if}
     {@render key?.()}
   </div>

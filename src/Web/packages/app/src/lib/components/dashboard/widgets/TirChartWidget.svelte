@@ -7,7 +7,9 @@
   import { tileStatistics } from "../tile-statistics.svelte";
   import { Button } from "#lib/components/ui/button/index.js";
   import ReliabilityBadge from "#lib/components/reports/ReliabilityBadge.svelte";
-  import { ReadFailed } from "#lib/components/shared/index.js";
+  import { NotAvailable } from "#lib/components/shared/index.js";
+  import { StatisticsPart } from "#lib/api/index.js";
+  import StatisticsReadFailed from "./StatisticsReadFailed.svelte";
 
   // Toggle between today and 90-day average
   let showAverage = $state(false);
@@ -38,9 +40,12 @@
       <!-- Select which data to display based on toggle -->
       {@const tirMetrics = showAverage ? tir90 : tirToday}
       {@const percentages = tirMetrics?.percentages}
-      {@const hasTirData = percentages && (percentages.target ?? 0) > 0}
+      {@const period = showAverage ? stats?.last90Days : stats?.lastDay}
+      {@const totalReadings = period?.entryCount ?? 0}
 
-      {#if hasTirData}
+      {#if period?.withheldParts?.includes(StatisticsPart.Glucose)}
+        <NotAvailable />
+      {:else if percentages && totalReadings > 0}
         {@const inRange = percentages?.target ?? 0}
         {@const veryLow = percentages?.veryLow ?? 0}
         {@const low = percentages?.low ?? 0}
@@ -50,10 +55,6 @@
         <!-- Comparison data: compare today vs 90-day, or 90-day vs itself (no comparison) -->
         {@const comparisonTir = showAverage ? null : (tir90?.percentages?.target ?? null)}
         {@const improvement = comparisonTir !== null ? inRange - comparisonTir : null}
-
-        {@const totalReadings = showAverage
-          ? (stats?.last90Days?.entryCount ?? 0)
-          : (stats?.lastDay?.entryCount ?? 0)}
 
         <!-- Sized by WidgetGrid's @container: vertical while the widgets stack, a bar once they
            share a row. -->
@@ -91,7 +92,6 @@
           <span>Below {wholePercent(veryLow + low)}</span>
           <span>Above {wholePercent(high + veryHigh)}</span>
         </div>
-        {@const period = showAverage ? stats?.last90Days : stats?.lastDay}
         <ReliabilityBadge
           compact
           reliability={period?.reliability}
@@ -102,9 +102,9 @@
           <p class="text-xs">{showAverage ? "No 90-day data available" : "No data available"}</p>
         </div>
       {/if}
-    {:catch}
-      <ReadFailed
-        compact
+    {:catch error}
+      <StatisticsReadFailed
+        {error}
         message="Could not load the time in range. Reload the page to try again."
       />
     {/await}

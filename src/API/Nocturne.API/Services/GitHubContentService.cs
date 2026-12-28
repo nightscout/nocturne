@@ -99,7 +99,7 @@ public partial class GitHubContentService(
             var error = await response.Content.ReadAsStringAsync(ct);
             logger.LogError("Content relay error: {StatusCode} {Error}",
                 response.StatusCode, LogText.Sanitize(error));
-            if (response.StatusCode == System.Net.HttpStatusCode.UnprocessableEntity)
+            if (response.StatusCode == System.Net.HttpStatusCode.BadRequest)
                 // Forward the relay's own reason so the contributor can tell
                 // "identical to published" from "path not allowed".
                 throw new ContributionRejectedException(

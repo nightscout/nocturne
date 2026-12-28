@@ -2,9 +2,12 @@ using System.Text.Json;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Nocturne.API.Attributes;
+using Nocturne.API.Configuration;
 using Nocturne.API.Authorization;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.API.Extensions;
+using Nocturne.API.Filters;
+using Nocturne.API.Helpers;
 using Nocturne.Core.Contracts.Entries;
 using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Models;
@@ -42,7 +45,6 @@ public class EntriesController : BaseV3Controller<Entry>
 
     /// <summary>
     /// Get entries with V3 API features including pagination, field selection, and advanced filtering.
-    /// Honors the <c>if-none-match</c> and <c>if-modified-since</c> query parameters, returning 304 when nothing changed.
     /// </summary>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>
@@ -52,18 +54,15 @@ public class EntriesController : BaseV3Controller<Entry>
     /// <remarks>
     /// Supports the full V3 query parameter set: limit, offset, fields, sort, sort$desc, filter,
     /// and <see cref="V3FilterCriteria"/>-based filtering (e.g., <c>type$eq=sgv</c>).
-    /// The if-none-match and if-modified-since query parameters are honored, returning 304 when appropriate; the headers are not read.
     /// Entries are transformed to the V3 response format via <c>ToV3Responses()</c> before being returned.
     /// </remarks>
     /// <response code="200">V3 collection of entries.</response>
-    /// <response code="304">Not modified (conditional request matched).</response>
     /// <response code="400">Invalid request parameters.</response>
     /// <response code="500">Internal server error.</response>
     [HttpGet]
     [NightscoutEndpoint("/api/v3/entries")]
     [ProducesResponseType(typeof(V3CollectionResponse<object>), 200)]
     [ProducesResponseType(typeof(V3ErrorResponse), 400)]
-    [ProducesResponseType(304)]
     [ProducesResponseType(500)]
     [RequireScope(Scope.GlucoseRead)]
     [ErrorEnvelope]
@@ -75,9 +74,7 @@ public class EntriesController : BaseV3Controller<Entry>
         var type = ExtractTypeFromFilter(parameters.Filter);
 
         // Convert V3 filter criteria (field$op=value) to MongoDB-style JSON query
-        var findQuery =
-            ConvertFilterCriteriaToFindQuery(parameters.FilterCriteria)
-            ?? ConvertV3FilterToV1Find(parameters.Filter);
+        var findQuery = FindOf(parameters);
 
         var entries = await _entryService.QueryEntriesAsync(
             new EntryQuery
@@ -95,14 +92,6 @@ public class EntriesController : BaseV3Controller<Entry>
 
         var entriesList = entries.ToList();
 
-        // Check for conditional requests (304 Not Modified)
-        var lastModified = GetLastModified(entriesList);
-
-        if (ShouldReturn304(lastModified, parameters))
-        {
-            return this.NotModified();
-        }
-
         // Transform entries to V3 response format with computed fields
         var v3Entries = entriesList.ToV3Responses().ToList();
 
@@ -112,7 +101,7 @@ public class EntriesController : BaseV3Controller<Entry>
         );
 
         // Return Nightscout V3-compatible response with transformed V3 entries
-        return CreateV3SuccessResponse(v3Entries);
+        return CreateV3SuccessResponse(ApplyFieldSelection(v3Entries, parameters.Fields).ToList());
     }
 
     /// <summary>
@@ -142,30 +131,26 @@ public class EntriesController : BaseV3Controller<Entry>
             return await EntryMissingAsync(id, cancellationToken);
 
         // Set appropriate headers
-        Response.Headers["ETag"] = FormatCursorETag(entry.Mills);
+        Response.Headers["ETag"] = FormatCursorETag(entry.SrvModified ?? entry.Mills);
         Response.Headers["Cache-Control"] = "private, max-age=60";
 
         // No Last-Modified and no 304: see DocumentNotModified.
-        return CreateV3SuccessResponse(entry.ToV3Response());
+        return CreateV3SuccessResponse(ApplyFieldSelection([entry.ToV3Response()], RequestedFields()).First());
     }
 
     /// <summary>
-    /// Create a new entry via V3 API.
-    /// An entry with the same device, type and timestamp as a stored one is not duplicated: the response is 200 with <c>isDeduplication: true</c>.
+    /// Create a new entry via V3 API, or replace the stored one it is of: the one its <c>identifier</c> names, or the one
+    /// of the same device, type and time. The response to a replace is 200 with <c>isDeduplication: true</c>.
     /// </summary>
     /// <param name="entry">The <see cref="Entry"/> to create.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The <see cref="V3CreateResponse"/> for the created or already stored entry.</returns>
-    /// <remarks>
-    /// Supports AAPS deduplication: if an entry with the same device, type and timestamp already
-    /// exists, returns a 200 response with <c>isDeduplication: true</c> instead of creating a
-    /// duplicate.
-    /// </remarks>
     /// <response code="201">Entry created successfully.</response>
-    /// <response code="200">Duplicate entry detected (deduplication response for AAPS).</response>
+    /// <response code="200">Entry replaced the stored one.</response>
     /// <response code="400">Invalid entry data.</response>
     /// <response code="500">Internal server error.</response>
     [HttpPost]
+    [V3UploadDate]
     [Authorize]
     [RequireScope(Scope.GlucoseReadWrite)]
     [NightscoutEndpoint("/api/v3/entries")]
@@ -187,31 +172,47 @@ public class EntriesController : BaseV3Controller<Entry>
             return CreateV3ErrorResponse(400, "Entry data is required");
         }
 
+        if (UnstoredTypeRefusal(entry) is { } unstored)
+            return unstored;
+
+        var sent = await SentBodyAsync(cancellationToken);
+        entry.Id = NightscoutJsonBody.IdentifierOf(sent) ?? entry.Id;
+        await _entryService.SettleServedIdsAsync([entry], cancellationToken);
+
         // A create with isValid: false is not a duplicate of the entry its id names: it deletes
         // it, when the write names it (InvalidUploads in Services/V4).
-        Entry? existingEntry = null;
-        if (entry.IsValid == false)
+        var existingEntry = string.IsNullOrEmpty(entry.Id) ? null : await _entryService.GetUploadedEntryAsync(entry.Id, cancellationToken);
+        var named = existingEntry is not null;
+        if (!named && await IsErasedAsync(V3Collection.Entries, entry.Id, cancellationToken))
+            return V3Deduplicated(entry.Id, srvModified: null);
+
+        if (entry.IsValid != false)
         {
-            if (!string.IsNullOrEmpty(entry.Id))
-                existingEntry = await _entryService.GetEntryByIdAsync(entry.Id, cancellationToken);
-        }
-        else if (entry.Mills > 0)
-        {
-            existingEntry = await _entryService.CheckForDuplicateEntryAsync(
-                entry.Device,
-                entry.Type,
-                entry.Mills,
-                cancellationToken
-            );
+            if (existingEntry is null && entry.Mills > 0)
+            {
+                existingEntry = await _entryService.CheckForDuplicateEntryAsync(
+                    entry.Device, entry.Type, entry.Mills, cancellationToken);
+            }
+
             if (existingEntry is { Id: { } existingId })
             {
                 if (UnwrittenUpdateAnswer(
-                        V3Collection.Entries, await SentBodyAsync(cancellationToken),
-                        ToV3Document(existingEntry.ToV3Response(), existingId), existingId,
+                        V3Collection.Entries, sent, ToV3Document(existingEntry.ToV3Response(), existingId), existingId,
                         replace: true, deduplication: true) is { } refused)
                     return refused;
 
-                return V3Deduplicated(existingId, existingEntry.SrvModified);
+                // As in a v1 upload, a reading stored without an id of an uploader is not an uploader's to change
+                // (IEntryService.UpsertUploadAsync), unless the create names it. Nor is one of a device the create
+                // does not name, which a create with no device is matched to.
+                if (!named
+                    && (existingId == existingEntry.RecordId?.ToString()
+                        || (!string.IsNullOrEmpty(existingEntry.Device) && existingEntry.Device != ColumnText.DeviceOrApp(entry.Device))))
+                    return V3Deduplicated(existingId, existingEntry.SrvModified);
+
+                // The served id of a reading matched by its time may name another reading, its row id does not.
+                var matched = named ? existingId : existingEntry.RecordId?.ToString() ?? existingId;
+                if (await _entryService.ReplaceEntryAsync(matched, ProcessEntry(entry), cancellationToken) is not null)
+                    return V3Deduplicated(existingId, srvModified: null);
             }
         }
 
@@ -283,6 +284,8 @@ public class EntriesController : BaseV3Controller<Entry>
             .Select(entry => WithIdentifier(ProcessEntry(entry)))
             .ToList();
 
+        await _entryService.SettleServedIdsAsync(processedEntries, cancellationToken);
+
         // Save to database
         var createdEntries = await _entryService.CreateEntriesAsync(
             processedEntries,
@@ -294,7 +297,9 @@ public class EntriesController : BaseV3Controller<Entry>
             createdEntries.Count()
         );
 
-        return StatusCode(201, createdEntries.ToV3Responses());
+        return createdEntries.Rejected.Count == 0
+            ? StatusCode(201, createdEntries.ToV3Responses())
+            : StatusCode(201, UploadEcho.InSubmittedOrder(createdEntries, entry => entry.ToV3Response()));
     }
 
     /// <summary>
@@ -306,12 +311,14 @@ public class EntriesController : BaseV3Controller<Entry>
     /// <returns><c>{"status": 200, "lastModified": ...}</c> on success</returns>
     /// <response code="400">The body is invalid, or changes a field the client may not modify, such as <c>date</c> or <c>isValid</c>.</response>
     [HttpPut("{id}")]
+    [V3UploadDate]
     [Authorize]
     [BufferRequestBody]
     [RequireScope(Scope.GlucoseReadWrite)]
     [NightscoutEndpoint("/api/v3/entries/:id")]
     [ProducesResponseType(200)]
-    [ProducesResponseType(typeof(V3ErrorResponse), 404)]
+    [ProducesResponseType(412)]
+    [ProducesResponseType(typeof(V3CreateResponse), 201)]
     [ProducesResponseType(410)]
     [ProducesResponseType(typeof(V3ErrorResponse), 400)]
     [ProducesResponseType(500)]
@@ -329,14 +336,21 @@ public class EntriesController : BaseV3Controller<Entry>
             return CreateV3ErrorResponse(400, "Entry data is required");
         }
 
+        if (UnstoredTypeRefusal(entry) is { } unstored)
+            return unstored;
+
+        var sent = await SentBodyAsync(cancellationToken);
+        if (EmptyBodyRefusal(sent) is { } empty)
+            return empty;
+
         var stored = await _entryService.GetEntryByIdAsync(id, cancellationToken);
         if (stored is null && entry.IsValid == false)
             return ImmutableFieldRefusal("isValid");
 
         if (stored is not null
-            && UnwrittenUpdateAnswer(
-                V3Collection.Entries, await SentBodyAsync(cancellationToken),
-                ToV3Document(stored.ToV3Response(), stored.Id), id, replace: true) is { } refused)
+            && (UnwrittenUpdateAnswer(
+                    V3Collection.Entries, sent, ToV3Document(stored.ToV3Response(), stored.Id), id, replace: true)
+                ?? UndatedReplaceRefusal(sent)) is { } refused)
             return refused;
 
         // Ensure the ID matches
@@ -353,7 +367,7 @@ public class EntriesController : BaseV3Controller<Entry>
         );
 
         if (updatedEntry == null)
-            return await EntryMissingAsync(id, cancellationToken);
+            return await CreateMissingAsync(id, processedEntry, sent, cancellationToken);
 
         _logger.LogDebug("Successfully updated V3 entry {Id}", id);
 
@@ -377,6 +391,7 @@ public class EntriesController : BaseV3Controller<Entry>
     [RequireScope(Scope.GlucoseReadWrite)]
     [NightscoutEndpoint("/api/v3/entries/:id")]
     [ProducesResponseType(200)]
+    [ProducesResponseType(412)]
     [ProducesResponseType(typeof(V3ErrorResponse), 404)]
     [ProducesResponseType(410)]
     [ProducesResponseType(typeof(V3ErrorResponse), 400)]
@@ -389,6 +404,9 @@ public class EntriesController : BaseV3Controller<Entry>
     )
     {
         _logger.LogDebug("V3 entry PATCH requested for {Id}", id);
+
+        if (EmptyBodyRefusal(patchData) is { } empty)
+            return empty;
 
         if (await _entryService.GetEntryByIdAsync(id, cancellationToken) is not { } stored)
             return await EntryMissingAsync(id, cancellationToken);
@@ -441,6 +459,34 @@ public class EntriesController : BaseV3Controller<Entry>
             $"No entry found with ID: {id}",
             cancellationToken);
 
+    /// <remarks>
+    /// NIGHTSCOUT-COMPAT: Nightscout stores an entry of any type. Nocturne has a table for each it knows, and a client
+    /// that is told so stops sending the entry again.
+    /// </remarks>
+    private ActionResult? UnstoredTypeRefusal(Entry entry) =>
+        LegacyEntryTypes.All.Contains(entry.Type, StringComparer.OrdinalIgnoreCase)
+            ? null
+            : CreateV3ErrorResponse(
+                400, "Bad or missing type field", $"Entries are stored of the types {string.Join(", ", LegacyEntryTypes.All)}.");
+
+    /// <summary>Stores a replace of a document that is not there under the id its path names, as Nightscout does.</summary>
+    private async Task<ActionResult> CreateMissingAsync(string id, Entry entry, JsonElement sent, CancellationToken ct)
+    {
+        if (await IsErasedAsync(V3Collection.Entries, id, ct)
+            || (await _entryService.GetEntryTombstonesAsync(id, ct)).Count > 0)
+            return await EntryMissingAsync(id, ct);
+
+        if (UndatedReplaceRefusal(sent) is { } undated)
+            return undated;
+
+        entry.Id = id;
+        var created = await _entryService.CreateEntriesAsync([entry], cancellationToken: ct);
+        if (created.Rejected is [{ Reason: var reason }])
+            return CreateV3ErrorResponse(400, reason);
+
+        return V3Created(nameof(GetEntry), id);
+    }
+
     private Task<ActionResult> EntryMissingAsync(string id, CancellationToken ct) =>
         V3MissingAsync(_entryService.GetEntryTombstonesAsync(id, ct), "Entry not found", $"No entry found with ID: {id}");
 
@@ -461,10 +507,31 @@ public class EntriesController : BaseV3Controller<Entry>
     [ErrorEnvelope]
     public Task<ActionResult> GetEntryHistory(
         long lastModified,
-        [FromQuery] int limit = 1000,
+        [FromQuery] int limit = MaxLimit,
         CancellationToken cancellationToken = default
-    )
-        =>
+    ) => HistoryAsync(lastModified, limit, cancellationToken);
+
+    /// <summary>
+    /// Get entries written or deleted at or after the time in the <c>Last-Modified</c> request header, cut to the
+    /// whole second. The answer is that of the form with the time in the path.
+    /// </summary>
+    /// <param name="limit">Maximum number of entries to return (1-1000, default 1000).</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <response code="200">Changes at or after the given time.</response>
+    /// <response code="400">The header is missing or holds no time.</response>
+    [HttpGet("history")]
+    [NightscoutEndpoint("/api/v3/entries/history")]
+    [ProducesResponseType(typeof(object), 200)]
+    [ProducesResponseType(typeof(V3ErrorResponse), 400)]
+    [ProducesResponseType(500)]
+    [RequireScope(Scope.GlucoseRead)]
+    [ErrorEnvelope]
+    public Task<ActionResult> GetEntryHistorySinceHeader(
+        [FromQuery] int limit = MaxLimit,
+        CancellationToken cancellationToken = default
+    ) => HistoryAsync(lastModified: null, limit, cancellationToken);
+
+    private Task<ActionResult> HistoryAsync(long? lastModified, int limit, CancellationToken cancellationToken) =>
         CreateV3HistoryResponseAsync(
             "entry",
             lastModified,
@@ -473,20 +540,6 @@ public class EntriesController : BaseV3Controller<Entry>
                 _entryService.GetEntriesModifiedSinceAsync(since, take, cancellationToken),
             records => records.ToV3Responses().ToList()
         );
-
-    #region Helper Methods
-
-    private DateTimeOffset GetLastModified(List<Entry> entries)
-    {
-        if (entries.Count == 0)
-            return DateTimeOffset.UtcNow;
-
-        // Use the most recent entry's date as last modified
-        var latestMills = entries.Max(e => e.Mills);
-        return DateTimeOffset.FromUnixTimeMilliseconds(latestMills);
-    }
-
-    #endregion
 
     /// <summary>
     /// Normalises a v3 write and stores the <c>created_at</c> it stamps (see <see cref="Entry.CreatedAtIsStored"/>).

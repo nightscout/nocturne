@@ -19,22 +19,34 @@ internal static class CurrentGlucoseChange
 {
     /// <summary>
     /// The change of <paramref name="latest"/>. Null when no reading within the gap gives one, when the reading is an
-    /// error code, or when the stream cannot be read, so the reading is served without its change rather than not at all.
+    /// error code, when a reading it is taken from, to or across is past the sensor's range (<see cref="SensorRangeSide"/>: a
+    /// change from or to a stand-in is not known, and two of them would read as no change), or when the stream
+    /// cannot be read, so the reading is served without its change rather than not at all.
     /// </summary>
     public static async Task<double?> ForAsync(
         SensorGlucose latest, ICanonicalGlucoseService canonical, ILogger logger, CancellationToken ct)
     {
         try
         {
-            var series = RecentReadings.Of(
-                latest, await canonical.GetStreamSeriesAsync(latest, latest.Timestamp - ReadingTrend.MaxGap, ct));
+            var stream = await canonical.GetStreamSeriesAsync(latest, latest.Timestamp - ReadingTrend.MaxGap, ct);
+            var series = RecentReadings.Of(latest, stream);
             var buckets = DirectionService.BuildBuckets(
                 series.Select(p => new Entry { Mills = p.At.ToMills(), Mgdl = (double)p.Mgdl }));
 
             // An error-code reading is not in its bucket's valid readings, so a change would end at an older one.
-            return buckets[0].Last?.Mills == latest.Mills
-                ? DirectionService.CalculateBucketDelta(buckets, GlucoseUnitDefaults.MgDl)?.Info.Mgdl
-                : null;
+            if (buckets[0].Last?.Mills != latest.Mills
+                || DirectionService.CalculateBucketDelta(buckets, GlucoseUnitDefaults.MgDl) is not { } change)
+                return null;
+
+            var standIns = stream.Select(s => s.Reading).Append(latest)
+                .Where(r => r.OutsideSensorRange is not null)
+                .Select(r => r.Mills)
+                .ToHashSet();
+            // By time, not by the buckets' valid readings: the LOW stand-in 39 reads as an error code there, so
+            // the change would be taken across it.
+            return series.Select(p => p.At.ToMills()).Any(at => at >= change.Previous.FromMills && standIns.Contains(at))
+                ? null
+                : change.Info.Mgdl;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

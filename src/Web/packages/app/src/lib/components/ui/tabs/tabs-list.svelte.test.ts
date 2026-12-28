@@ -59,7 +59,7 @@ describe("Tabs.List", () => {
 
   it("wraps tabs that do not fit into rows without overlap on a phone", async () => {
     await page.viewport(PHONE, 780);
-    render(TabsListHarness, { props: { labels: LONG_LABELS, variant: "wrap" } });
+    await render(TabsListHarness, { props: { labels: LONG_LABELS, variant: "wrap" } });
     await expect.element(page.getByRole("tab", { name: LONG_LABELS[0] })).toBeVisible();
 
     expect(rowTops().length).toBeGreaterThan(1);
@@ -68,7 +68,7 @@ describe("Tabs.List", () => {
 
   it("gives every tab in a wrapped list the same width", async () => {
     await page.viewport(PHONE, 780);
-    render(TabsListHarness, { props: { labels: LONG_LABELS, variant: "wrap" } });
+    await render(TabsListHarness, { props: { labels: LONG_LABELS, variant: "wrap" } });
     await expect.element(page.getByRole("tab", { name: LONG_LABELS[0] })).toBeVisible();
 
     const widths = tabs().map((tab) => Math.round(tab.getBoundingClientRect().width));
@@ -77,7 +77,7 @@ describe("Tabs.List", () => {
 
   it("keeps tabs that fit in one row", async () => {
     await page.viewport(1024, 780);
-    render(TabsListHarness, {
+    await render(TabsListHarness, {
       props: { labels: ["Active", "History", "Presets"], variant: "wrap" },
     });
     await expect.element(page.getByRole("tab", { name: "Active" })).toBeVisible();
@@ -88,7 +88,7 @@ describe("Tabs.List", () => {
 
   it("keeps the intrinsic width of a list that is not asked to wrap", async () => {
     await page.viewport(1024, 780);
-    render(TabsListHarness, { props: { labels: ["On", "Off"] } });
+    await render(TabsListHarness, { props: { labels: ["On", "Off"] } });
     await expect.element(page.getByRole("tab", { name: "On" })).toBeVisible();
 
     expect(list().getBoundingClientRect().width).toBeLessThan(300);
@@ -96,7 +96,7 @@ describe("Tabs.List", () => {
 
   it("fills the width of its container when wrapping", async () => {
     await page.viewport(PHONE, 780);
-    render(TabsListHarness, { props: { labels: ["On", "Off"], variant: "wrap" } });
+    await render(TabsListHarness, { props: { labels: ["On", "Off"], variant: "wrap" } });
     await expect.element(page.getByRole("tab", { name: "On" })).toBeVisible();
 
     expect(list().getBoundingClientRect().width).toBeGreaterThan(PHONE - 64);
@@ -105,7 +105,7 @@ describe("Tabs.List", () => {
 
   it("stretches the neighbours of a tab whose label wraps to the same height", async () => {
     await page.viewport(PHONE, 780);
-    render(TabsListHarness, {
+    await render(TabsListHarness, {
       props: {
         labels: ["Voreinstellungen und Benachrichtigungen", "On", "Off", "Up"],
         variant: "wrap",
@@ -120,7 +120,7 @@ describe("Tabs.List", () => {
 
   it("keeps a row's tabs on one line at the width of their labels", async () => {
     await page.viewport(1024, 780);
-    render(TabsListHarness, {
+    await render(TabsListHarness, {
       props: { labels: ["All", "Low in the last day", "Paediatrics"], variant: "row" },
     });
     await expect.element(page.getByRole("tab", { name: "All" })).toBeVisible();
@@ -134,7 +134,7 @@ describe("Tabs.List", () => {
 
   it("scrolls a row that does not fit sideways, without wrapping a label or widening the page", async () => {
     await page.viewport(PHONE, 780);
-    render(TabsListHarness, { props: { labels: LONG_LABELS, variant: "row" } });
+    await render(TabsListHarness, { props: { labels: LONG_LABELS, variant: "row" } });
     await expect.element(page.getByRole("tab", { name: LONG_LABELS[0] })).toBeVisible();
 
     expect(rowTops()).toHaveLength(1);
@@ -151,7 +151,9 @@ describe("Tabs.List", () => {
     document.documentElement.classList.add("dark");
     try {
       await page.viewport(PHONE, 780);
-      render(TabsListHarness, { props: { labels: ["All", "Bolus", "Carbs"], variant: "tiles" } });
+      await render(TabsListHarness, {
+        props: { labels: ["All", "Bolus", "Carbs"], variant: "tiles" },
+      });
       await expect.element(page.getByRole("tab", { name: "All" })).toBeVisible();
 
       const [active, inactive] = tabs();

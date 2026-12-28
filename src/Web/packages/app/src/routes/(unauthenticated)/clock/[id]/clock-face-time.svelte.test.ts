@@ -47,7 +47,7 @@ describe("clock face view time", () => {
   });
 
   it("moves the time on every second", async () => {
-    render(ClockFaceView);
+    await render(ClockFaceView);
     await expect.element(browserPage.getByText("09:59")).toBeVisible();
 
     await vi.advanceTimersByTimeAsync(1_000);
@@ -58,7 +58,7 @@ describe("clock face view time", () => {
   });
 
   it("holds no timer once it is gone", async () => {
-    const screen = render(ClockFaceView);
+    const screen = await render(ClockFaceView);
     await expect.element(browserPage.getByText("09:59")).toBeVisible();
     expect(vi.getTimerCount()).toBeGreaterThan(0);
 

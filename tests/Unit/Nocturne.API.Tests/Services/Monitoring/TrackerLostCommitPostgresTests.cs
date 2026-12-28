@@ -152,10 +152,14 @@ public class TrackerLostCommitPostgresTests(TrackerLostCommitPostgresTests.Datab
             at ?? Now,
             completionNotes: null,
             completeTreatmentId: "change",
-            (tx, ct) => tx.StartInstanceAsync(
+            (tx, _, ct) => tx.StartInstanceAsync(
                 definition.Id, OwnerId, startTreatmentId: "change", startedAt: at ?? Now, cancellationToken: ct),
             CancellationToken.None,
-            afterCommit: WriteStartEventAsync);
+            afterCommit: async result =>
+            {
+                await WriteStartEventAsync(result.Started!);
+                return result;
+            });
 
     private Task<TrackerSuccessionResult> StartEventAsync(
         TrackerRepository repository, TrackerDefinition definition, DateTime at, DateTime scheduledAt) =>
@@ -168,11 +172,15 @@ public class TrackerLostCommitPostgresTests(TrackerLostCommitPostgresTests.Datab
             at,
             completionNotes: null,
             completeTreatmentId: null,
-            (tx, ct) => tx.StartInstanceAsync(
+            (tx, _, ct) => tx.StartInstanceAsync(
                 definition.Id, OwnerId, startedAt: at, scheduledAt: scheduledAt, cancellationToken: ct),
             CancellationToken.None,
             alreadyStarted: TrackerService.IsSameEventStart(startTreatmentId: null, scheduledAt),
-            afterCommit: WriteStartEventAsync);
+            afterCommit: async result =>
+            {
+                await WriteStartEventAsync(result.Started!);
+                return result;
+            });
 
     private async Task<int> RunCountAsync(Guid tenant, Guid definitionId)
     {
@@ -190,16 +198,20 @@ public class TrackerLostCommitPostgresTests(TrackerLostCommitPostgresTests.Datab
     {
         var factory = new SuppliedContextFactory(() => Context(tenant, interceptors));
         var trackers = new TrackerRepository(factory, timeProvider: TimeProvider.System);
+        var ruleSync = new Mock<ITrackerAlertRuleSyncService>();
+        ruleSync.Setup(s => s.DeleteRulesAsync(It.IsAny<DbUnitOfWork>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new TrackerRuleChanges(tenant, [], 0));
         return new DeviceSetupService(
             factory,
             new ConnectorConfigurationRepository(factory, time: TimeProvider.System),
             new PatientDeviceRepository(factory, NullLogger<PatientDeviceRepository>.Instance, time: TimeProvider.System),
             new PatientInsulinRepository(factory, NullLogger<PatientInsulinRepository>.Instance, time: TimeProvider.System),
             new PatientRecordRepository(factory, NullLogger<PatientRecordRepository>.Instance),
-            Mock.Of<IDeviceReattributionService>(),
+            Mock.Of<IPatientDeviceHistory>(),
+            DeviceDateClockDoubles.Utc(),
             trackers,
             trackers,
-            Mock.Of<ITrackerAlertRuleSyncService>(),
+            ruleSync.Object,
             Mock.Of<ITherapySettingsResolver>(),
             new ConsumableTrackerWriter(
                 Mock.Of<IDeviceEventRepository>(), Mock.Of<ITrackerAlertRuleSyncService>(), Rearms.Unannounced(),
@@ -220,6 +232,23 @@ public class TrackerLostCommitPostgresTests(TrackerLostCommitPostgresTests.Datab
         _broadcast.Verify(
             b => b.BroadcastTrackerUpdateAsync(action, It.Is<TrackerInstanceDto>(dto => dto.Id == instance)), times);
 
+    [Theory]
+    [InlineData(TransactionFault.AfterCommit)]
+    [InlineData(TransactionFault.BeforeCommit)]
+    public async Task A_completion_outside_a_unit_is_answered_as_completed_once(TransactionFault when)
+    {
+        var tenant = await SeedTenantAsync();
+        TrackerInstanceEntity run = null!;
+        await SeedDefinitionAsync(tenant, withRows: (definition, db) => db.TrackerInstances.Add(run = Run(tenant, definition.Id)));
+        var fault = new FirstTransactionFault(when);
+
+        var completed = await Repository(tenant, fault).CompleteInstanceAsync(run.Id, CompletionReason.Failed, "fell off", null, Now);
+
+        fault.Fired.Should().BeTrue();
+        completed.Should().NotBeNull("the answer decides whether the completion's device event is written");
+        (await StoredRunAsync(tenant, run.Id)).CompletedAt.Should().Be(Now);
+    }
+
     [Fact]
     public async Task A_start_that_committed_is_not_started_again_after_a_revert_removed_its_run()
     {
@@ -227,7 +256,7 @@ public class TrackerLostCommitPostgresTests(TrackerLostCommitPostgresTests.Datab
         var definition = await SeedDefinitionAsync(tenant);
         var fault = new FirstTransactionFault(TransactionFault.AfterCommit, () =>
             Repository(tenant).ExecuteUnderDefinitionLockAsync(
-                definition.Id, (tx, ct) => tx.RevertStartAsync(definition.Id, "change", ct), revert => revert is null));
+                definition.Id, (tx, ct) => tx.RevertStartAsync(definition.Id, "change", cancellationToken: ct), revert => revert is null));
 
         var result = await StartAsync(Repository(tenant, fault), definition);
 

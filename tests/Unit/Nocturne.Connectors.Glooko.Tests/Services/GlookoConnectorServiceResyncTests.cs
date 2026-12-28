@@ -58,12 +58,13 @@ public class GlookoConnectorServiceResyncTests
         store.Stored.Keys.Should().BeEquivalentTo(stored);
     }
 
-    private static (GlookoConnectorService Service, StoringConnectorPublisher Store) Connector()
+    private static (GlookoConnectorService Service, StoringConnectorPublisher Store) Connector(
+        GlookoEndpointHandler? handler = null)
     {
         var store = new StoringConnectorPublisher();
         return (
             new GlookoConnectorService(
-                new HttpClient(new GlookoEndpointHandler(withHistoryMeals: true, withBolusAndGlucose: true)),
+                new HttpClient(handler ?? new GlookoEndpointHandler(withHistoryMeals: true, withBolusAndGlucose: true)),
                 new ConnectorServerResolver<GlookoConnectorConfiguration>(null, null, null),
                 NullLogger<GlookoConnectorService>.Instance,
                 Mock.Of<IRetryDelayStrategy>(),
@@ -96,6 +97,34 @@ public class GlookoConnectorServiceResyncTests
         store.Redated.Keys.Should().Contain(nameof(TempBasal));
         store.Redated[nameof(TempBasal)].Cast<TempBasal>().Select(t => t.LegacyId)
             .Should().BeEquivalentTo(store.Stored.Where(s => s.Key.Type == nameof(TempBasal)).Select(s => s.Key.Key));
+    }
+
+    /// <remarks>
+    /// The V2 bolus is deleted at Glooko, and the V3 one has only a programmed amount. Pen basals are off, which is
+    /// no reason to leave a bolus at its old hour.
+    /// </remarks>
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    public async Task SyncDataAsync_ARecorrection_RedatesTheRowOfABolusItLeavesOut(bool useV3Api, bool refused)
+    {
+        var (service, store) = Connector(new GlookoEndpointHandler(
+            withBolusAndGlucose: true,
+            v2BolusInsulin: "2.5,\"softDeleted\":true",
+            v3BolusAmounts: "\"programmedUnits\":6.0"));
+        store.RefusesRedate = records => refused && records.OfType<Bolus>().Any();
+        var config = GlookoSyncHarness.Config(useV3Api);
+        config.SyncBasalInjections = false;
+
+        var result = await service.SyncDataAsync(
+            SyncRequest.Recorrection(DateTime.UtcNow.AddDays(-3), DateTime.UtcNow), config, CancellationToken.None);
+
+        result.Success.Should().Be(!refused);
+        store.Redated[nameof(Bolus)].Should().ContainSingle();
+        store.Redated.Should().ContainKey(nameof(CarbIntake));
+        store.Stored.Keys.Should().NotContain(key => key.Type == nameof(Bolus));
     }
 
     [Theory]

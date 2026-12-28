@@ -8,7 +8,7 @@ import {
   type V4OnBoardDetail,
   type V4SummaryResponse,
 } from "@nocturne/api-client";
-import { aidAlgorithmLabels } from "#lib/components/patient/labels.js";
+import { aidAlgorithmLabels } from "#lib/components/patient/labels.svelte.js";
 import {
   LoopStatus,
   type BasalPillData,
@@ -16,7 +16,8 @@ import {
   type IOBPillData,
   type LoopPillData,
 } from "#lib/types/status-pills.js";
-import { keptSummary, serverTime } from "./current-glucose-status.svelte";
+import { keptSummary } from "./current-glucose-status.svelte";
+import { serverTime } from "./server-clock.svelte";
 import { DAY_MS } from "./initial-reads";
 
 const MINUTE_MS = 60_000;
@@ -27,8 +28,11 @@ export interface StatusPills {
   cob: COBPillData | null;
   basal: BasalPillData | null;
   loop: LoopPillData | null;
-  /** The server has no IOB because no insulin action time is set. */
-  noInsulinActionTime: boolean;
+  /**
+   * The settings the server has no IOB without; empty when it has one or lacks it for another
+   * reason.
+   */
+  iobMissingSettings: readonly MissingTherapySetting[];
   /** The settings whose absence leaves the server with no COB. */
   cobMissingSettings: readonly MissingTherapySetting[];
 }
@@ -37,6 +41,7 @@ interface CareRecords {
   readonly boluses: readonly Bolus[];
   readonly carbIntakes: readonly CarbIntake[];
   lacksRowsSince(sinceMs: number, list: "boluses" | "carbIntakes"): boolean;
+  awaitsFirstRead(list: "boluses" | "carbIntakes"): boolean;
 }
 
 /** The newest record of the last day that has an amount. */
@@ -55,6 +60,10 @@ function newestOfDay<T extends { mills?: number }>(
   return newest;
 }
 
+function pendingRead(records: CareRecords, list: "boluses" | "carbIntakes"): "pending" | undefined {
+  return records.awaitsFirstRead(list) ? "pending" : undefined;
+}
+
 function algorithmLabel(algorithm: AidAlgorithm | null | undefined): string {
   switch (algorithm) {
     case AidAlgorithm.AndroidAps:
@@ -65,7 +74,7 @@ function algorithmLabel(algorithm: AidAlgorithm | null | undefined): string {
     case undefined:
       return "APS";
     default:
-      return aidAlgorithmLabels[algorithm];
+      return aidAlgorithmLabels()[algorithm];
   }
 }
 
@@ -97,7 +106,12 @@ function iobPill(
     basalIob: iobDetail.basalIob ?? undefined,
     source: sourceLabel(iobDetail),
     device: iobDetail.device ?? undefined,
-    lastBolus: hidden ? null : last && { mills: last.mills, insulin: last.amount },
+    lastBolus: hidden
+      ? null
+      : last
+        ? { mills: last.mills, insulin: last.amount }
+        : pendingRead(records, "boluses"),
+    extendedBolusCountedWhole: iobDetail.extendedBolusCountedWhole === true,
   };
 }
 
@@ -112,7 +126,11 @@ function cobPill(
   return {
     display: `${cob}g`,
     source: sourceLabel(cobDetail),
-    lastCarbs: hidden ? null : last && { mills: last.mills, carbs: last.amount },
+    lastCarbs: hidden
+      ? null
+      : last
+        ? { mills: last.mills, carbs: last.amount }
+        : pendingRead(records, "carbIntakes"),
   };
 }
 
@@ -176,6 +194,7 @@ function loopPill({ loop }: V4SummaryResponse, now: number): LoopPillData | null
     lastLoopTime: cycleMills,
     loopName: loop.dataSource === "rockit" ? "Rockit" : algorithmLabel(loop.algorithm),
     eventualBG: loop.eventualBg ?? undefined,
+    eventualIsEstimate: loop.eventualBgIsEstimate ?? false,
     iob: loop.iob ?? undefined,
     cob: loop.cob ?? undefined,
     failure: failure ?? undefined,
@@ -207,7 +226,7 @@ export function pillsOf(
     cob: summary ? cobPill(summary, records, now) : null,
     basal: summary ? basalPill(summary, now) : null,
     loop: summary ? loopPill(summary, now) : null,
-    noInsulinActionTime: summary?.noInsulinActionTime === true,
+    iobMissingSettings: summary?.iobMissingSettings ?? [],
     cobMissingSettings: summary?.cobMissingSettings ?? [],
   };
 }

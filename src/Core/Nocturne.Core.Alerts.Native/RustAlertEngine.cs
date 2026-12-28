@@ -98,6 +98,15 @@ public static partial class RustAlertEngine
     /// </summary>
     public static TimeSpan HoldBound() => Bound.Value;
 
+    private static readonly Lazy<TimeSpan> Gap = new(AlertsInterop.GetLongGap);
+
+    /// <summary>
+    /// The longest gap in what a rule is judged on that an acknowledgement outlasts
+    /// (docs/alerts/engine-semantics.md §6.5.8); a host reads the readings that arrived late only for a
+    /// longer one.
+    /// </summary>
+    public static TimeSpan LongGap() => Gap.Value;
+
     private static readonly Lazy<TimeSpan> TrendHistory = new(AlertsInterop.GetSnoozeTrendHistory);
 
     /// <summary>
@@ -190,10 +199,12 @@ public static partial class RustAlertEngine
         RustTrackerState? tracker = null,
         bool includeLeaves = false,
         IReadOnlyDictionary<string, DateTime>? notTrue = null,
-        RustSupersession? supersession = null)
+        RustSupersession? supersession = null,
+        List<RustArrival>? arrivals = null)
     {
         return Evaluate(new RustEvaluateRequest
         {
+            Arrivals = arrivals,
             Supersession = supersession,
             Rule = rule,
             Context = context,
@@ -234,8 +245,11 @@ public static partial class RustAlertEngine
         Require(result.Transition is not null, "evaluate", "result.transition");
         Require((result.Transition == RustTransition.Closed) == (result.CloseReason is not null), "evaluate", "result.close_reason");
         Require(
-            result.Renotify is null || result.Renotify is { Type: RustLifecycleOutcome.Renotify, Interval: true },
+            result.Renotify is null
+                || (result.Renotify.Type == RustLifecycleOutcome.Renotify
+                    && result.Renotify.Interval != result.Renotify.AfterGap),
             "evaluate", "result.renotify");
+        Require(result.Renotify is not { AfterGap: true } || result.AcknowledgementEnded, "evaluate", "result.acknowledgement_ended");
         return result;
     }
 
@@ -315,11 +329,24 @@ public static partial class RustAlertEngine
     /// </exception>
     public static string Classify(RustClassifyRequest request)
     {
-        ArgumentNullException.ThrowIfNull(request);
-
-        var response = ParseResponse<RustClassifyResponse>(AlertsInterop.Classify(Serialize(request)), "classify");
+        var response = ClassifyRule(request);
         Require(response.ScopeClass is not null, "classify", "scope_class");
         return response.ScopeClass;
+    }
+
+    /// <summary>What a rule has conditions on (<see cref="RustClassifyResponse.AlertsOn"/>). An unclassifiable rule has none.</summary>
+    /// <exception cref="RustAlertEngineException">As for <see cref="Classify"/>.</exception>
+    public static IReadOnlyList<string> AlertsOn(RustClassifyRequest request)
+    {
+        var response = ClassifyRule(request);
+        Require(response.AlertsOn is not null, "classify", "alerts_on");
+        return response.AlertsOn;
+    }
+
+    private static RustClassifyResponse ClassifyRule(RustClassifyRequest request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        return ParseResponse<RustClassifyResponse>(AlertsInterop.Classify(Serialize(request)), "classify");
     }
 
     /// <summary>
@@ -427,21 +454,22 @@ public static partial class RustAlertEngine
     public static RustReplayResponse Replay(RustReplayRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
-        return ParseReplayResponse(AlertsInterop.Replay(Serialize(request)), request.IncludeTicks);
+        return ParseReplayResponse(AlertsInterop.Replay(Serialize(request)), request.IncludeTicks, request.IncludeNodes);
     }
 
     /// <summary>
     /// A successful replay envelope carries <c>order</c>, <c>events</c> and
-    /// <c>leaf_transitions</c>, and <c>ticks</c> exactly when they were asked for, with
-    /// <c>met</c> and <c>firing</c> on every rule tick that was not skipped.
+    /// <c>leaf_transitions</c>, and <c>ticks</c> and <c>node_transitions</c> exactly when they were
+    /// asked for, with <c>met</c> and <c>firing</c> on every rule tick that was not skipped.
     /// </summary>
-    internal static RustReplayResponse ParseReplayResponse(string responseJson, bool ticksRequested)
+    internal static RustReplayResponse ParseReplayResponse(string responseJson, bool ticksRequested, bool nodesRequested)
     {
         var response = ParseResponse<RustReplayResponse>(responseJson, "replay");
         Require(response.Order is not null, "replay", "order");
         Require(response.Events is not null, "replay", "events");
         Require(response.LeafTransitions is not null, "replay", "leaf_transitions");
         Require(!ticksRequested || response.Ticks is not null, "replay", "ticks");
+        Require(!nodesRequested || response.NodeTransitions is not null, "replay", "node_transitions");
         foreach (var rule in response.Ticks?.SelectMany(t => t.Rules) ?? [])
             Require(rule.Skipped || (rule.Met is not null && rule.Firing is not null), "replay", "ticks.rules.met");
         return response;

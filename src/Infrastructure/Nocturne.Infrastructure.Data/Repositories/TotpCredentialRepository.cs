@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Infrastructure.Data.Entities;
+using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Services;
 
 namespace Nocturne.Infrastructure.Data.Repositories;
@@ -74,24 +75,33 @@ public class TotpCredentialRepository : ITotpCredentialRepository
     }
 
     /// <inheritdoc/>
-    public virtual async Task<bool> RemoveAsync(Guid credentialId, Guid subjectId, CancellationToken ct)
+    /// <remarks>
+    /// Holds the subject's row <c>FOR UPDATE</c>, so a sign-in or a device trusted on the strength of the
+    /// authenticator is either stored before the devices are removed, or finds the authenticator gone.
+    /// Set-based deletes: loading the credential would decrypt secret_key and throw, leaving an undecryptable
+    /// credential undeletable, the case where removal matters most, since re-enrolling is the recovery.
+    /// </remarks>
+    public virtual async Task<int?> RemoveAsync(Guid credentialId, Guid subjectId, CancellationToken ct)
     {
         await using var db = await _contexts.CreateAsync(ct);
-        // Key-only projection, then delete a stub: loading the entity would decrypt secret_key and
-        // throw, leaving an undecryptable credential undeletable, the case where removal matters
-        // most, since re-enrolling is the recovery. ExecuteDeleteAsync would also skip the
-        // materialization but is unsupported by the InMemory provider the consumers' tests use.
-        var existingId = await db.TotpCredentials
-            .Where(c => c.Id == credentialId && c.SubjectId == subjectId)
-            .Select(c => (Guid?)c.Id)
-            .FirstOrDefaultAsync(ct);
-        if (existingId is null)
-            return false;
+        return await db.ExecuteInTransactionJudgedByCommitAsync<int?>(
+            async token =>
+            {
+                await db.LockSubjectRowAsync(subjectId, token);
+                var removed = await db.TotpCredentials
+                    .Where(c => c.Id == credentialId && c.SubjectId == subjectId)
+                    .ExecuteDeleteAsync(token);
+                if (removed == 0)
+                    return null;
 
-        db.TotpCredentials.Remove(new TotpCredentialEntity { Id = existingId.Value });
-        CredentialAudit.StageAuthenticatorRemoved(db, subjectId, credentialId);
-        await db.SaveChangesAsync(ct);
-        return true;
+                CredentialAudit.StageAuthenticatorRemoved(db, subjectId, credentialId);
+                await db.SaveChangesAsync(token);
+                return await db.TrustedDevices
+                    .Where(d => d.SubjectId == subjectId)
+                    .ExecuteDeleteAsync(token);
+            },
+            standsWithoutCheck: untrusted => untrusted is null,
+            ct: ct);
     }
 
     /// <inheritdoc/>

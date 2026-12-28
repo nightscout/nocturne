@@ -11,11 +11,11 @@ namespace Nocturne.Core.Contracts.Repositories;
 /// heart rate, step count or sleep session, each under the activity's id.
 /// </summary>
 /// <remarks>
-/// A sleep session counts only as held, and only when an activity stored it, so a session of another
-/// source under the same id does not hold it. Its row names no connector, so no source's stored ids,
-/// fingerprints or deletes reach it.
+/// A sleep session counts only when an activity stored it, so a session a wearable recorded under the same id
+/// does not hold it. One whose row names no connector, as those stored before the row kept one, is held and
+/// is none of a source's stored ids, fingerprints or deletes.
 /// </remarks>
-public interface IDecomposedActivityKeys : IFingerprintedLegacyKeys, IWriteBackSends
+public interface IDecomposedActivityKeys : IFingerprintedLegacyKeys, IWriteBackSentKeys
 {
     /// <summary>
     /// The ids of <paramref name="source"/>'s live activities whose time falls in
@@ -33,12 +33,13 @@ public interface IDecomposedActivityKeys : IFingerprintedLegacyKeys, IWriteBackS
         IReadOnlyCollection<string> legacyIds, string skippedSource, CancellationToken ct = default);
 
     /// <inheritdoc cref="ILegacyKeyedRepository{TRecord}.FindUnkeyedOwnIdsAsync" />
-    /// <remarks>Only an activity stored as a state span is among them, and only under its whole uuid.</remarks>
+    /// <remarks>An activity stored as a state span, heart rate or step count is among them, and only under its whole uuid.</remarks>
     Task<IEnumerable<UnkeyedOwnId>> FindUnkeyedOwnIdsAsync(
         IReadOnlyCollection<string> ids, string skippedSource, CancellationToken ct = default);
 
     /// <inheritdoc cref="ILegacyKeyedRepository{TRecord}.AdoptOwnIdsAsync" />
-    /// <returns>The ids a stored span took.</returns>
+    /// <remarks>A heart rate or step count is written by its uuid as it is, so it takes the id without storing it.</remarks>
+    /// <returns>The ids a stored record took.</returns>
     Task<IReadOnlyCollection<string>> AdoptOwnIdsAsync(IReadOnlyCollection<string> ids, CancellationToken ct = default);
 
     /// <summary>
@@ -47,4 +48,15 @@ public interface IDecomposedActivityKeys : IFingerprintedLegacyKeys, IWriteBackS
     /// </summary>
     /// <returns>The ids whose rows were deleted.</returns>
     Task<IReadOnlySet<string>> DeleteFromSourceAsync(string source, IReadOnlySet<string> ids, CancellationToken ct = default);
+
+    /// <summary>
+    /// As <see cref="DeleteFromSourceAsync"/>, for the activities stored as state spans alone. One a person edited stays.
+    /// </summary>
+    /// <param name="source">The connector whose activities go.</param>
+    /// <param name="ids">Their ids.</param>
+    /// <param name="auditedSince">As for <see cref="ILegacyKeyedRepository{TRecord}.GetNewestCopiedAsync"/>.</param>
+    /// <param name="ct">Stops the write.</param>
+    /// <returns>The ids whose rows were deleted.</returns>
+    Task<IReadOnlySet<string>> WithdrawUneditedSpansAsync(
+        string source, IReadOnlySet<string> ids, DateTime? auditedSince, CancellationToken ct = default);
 }

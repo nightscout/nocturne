@@ -3,13 +3,15 @@ import { render } from "vitest-browser-svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { EngineHost } from "water-ui";
 import { page } from "$app/state";
-import { SetupHubItemKey } from "#lib/api/index.js";
+import { AlertsProblemCause, SetupHubItemKey, SetupHubItemState } from "#lib/api/index.js";
+import { page as screen } from "vitest/browser";
 import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import { illustrations } from "#lib/stores/illustrations.svelte.js";
 import GuidedLayout from "./+layout@.svelte";
 
+const hub = vi.hoisted(() => ({ items: [] as unknown[] }));
 vi.mock("#lib/api/generated/setupHubs.generated.remote.js", () => ({
-  getSetupHub: () => remoteQuery(() => ({ items: [] })),
+  getSetupHub: () => remoteQuery(() => ({ items: hub.items })),
   setSetupHubItemState: vi.fn(),
 }));
 vi.mock("#lib/api/generated/tenantSettings.generated.remote.js", () => ({
@@ -42,7 +44,7 @@ describe("guided setup layout", () => {
   });
 
   it("warms the engine once the first-interaction window is over, on a page loaded directly", async () => {
-    render(GuidedLayout, { props: { children } });
+    await render(GuidedLayout, { props: { children } });
 
     await vi.advanceTimersByTimeAsync(4900);
     expect(warm()).not.toHaveBeenCalled();
@@ -65,7 +67,7 @@ describe("guided setup layout", () => {
       due.forEach((callback) => callback());
       await vi.advanceTimersByTimeAsync(0);
     };
-    const { unmount } = render(GuidedLayout, { props: { children } });
+    const { unmount } = await render(GuidedLayout, { props: { children } });
 
     await vi.advanceTimersByTimeAsync(5000);
     await runIdle();
@@ -79,9 +81,31 @@ describe("guided setup layout", () => {
     expect(warm()).not.toHaveBeenCalled();
   });
 
+  it("says on the page of an item why its alerts are not sent, and offers no way to set it aside", async () => {
+    vi.useRealTimers();
+    (page.data as Record<string, unknown>).item = SetupHubItemKey.Alerts;
+    hub.items = [
+      {
+        key: SetupHubItemKey.Alerts,
+        state: SetupHubItemState.Open,
+        canSetAside: false,
+        alertsProblem: { cause: AlertsProblemCause.RelayPlanEnded, notSent: true, ruleName: "Low" },
+      },
+    ];
+    await render(GuidedLayout, { props: { children } });
+
+    const problem = screen.getByTestId("alerts-problem");
+    await expect.element(problem).toMatchTextContent(/Not sending/);
+    await expect
+      .element(problem)
+      .toMatchTextContent(/Low: The Nocturne Relay plan of this server has ended\./);
+    expect(screen.getByRole("button", { name: "Not for me" }).elements()).toHaveLength(0);
+    hub.items = [];
+  });
+
   it("does not warm with illustrations off", async () => {
     illustrations.current = "off";
-    render(GuidedLayout, { props: { children } });
+    await render(GuidedLayout, { props: { children } });
 
     await vi.advanceTimersByTimeAsync(20_000);
     expect(warm()).not.toHaveBeenCalled();

@@ -1,3 +1,4 @@
+using Nocturne.Core.Models.Services;
 using System.Text.Json;
 using FluentAssertions;
 using Nocturne.API.Services;
@@ -25,7 +26,7 @@ public class SupportDiagnosticsResponseTests
     [
         nameof(SupportConnectorSummary.Name),
         nameof(SupportConnectorSummary.IsEnabled),
-        nameof(SupportConnectorSummary.IsHealthy),
+        nameof(SupportConnectorSummary.Status),
         nameof(SupportConnectorSummary.LastSuccessfulSync),
     ];
 
@@ -68,7 +69,7 @@ public class SupportDiagnosticsResponseTests
                 {
                     Name = "nightscout",
                     IsEnabled = true,
-                    IsHealthy = true,
+                    Status = ConnectionStatus.Active,
                     LastSuccessfulSync = DateTime.UnixEpoch,
                 },
             ],

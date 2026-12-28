@@ -23,6 +23,7 @@ import {
   relativeTime as sharedRelativeTime,
   type RelativeTimeOptions,
 } from "@nocturne/ui/relative-time";
+import { formatCalendarDate } from "#lib/components/calendar/calendar-date.js";
 import type { OverallAverages, Treatment, TreatmentSummary } from "@nocturne/api-client";
 import {
   formatClockTime,
@@ -328,18 +329,20 @@ export function chartFormat(): ChartFormat {
  * @param date - Date object or Unix milliseconds
  * @param opts.compact - If true, use numeric minutes in 12h mode
  * @param opts.seconds - If true, append 2-digit seconds
+ * @param opts.timeZone - The zone to read the time in; the viewer's when absent, here and in every
+ *   function of this module that takes one
  * @returns Formatted time string (e.g. "2:30 pm" or "14:30")
  */
 export function time(
   date: Date | string | number | null | undefined,
-  opts: { compact?: boolean; seconds?: boolean } = {}
+  { timeZone, ...opts }: { compact?: boolean; seconds?: boolean; timeZone?: string } = {}
 ): string {
-  return formatClockTime(date, chartFormat(), opts);
+  return formatClockTime(date, { ...chartFormat(), timeZone }, opts);
 }
 
 /** A time axis's hour label under the viewer's preferences; see {@link formatHourLabel}. */
-export function hourLabel(date: Date | number): string {
-  return formatHourLabel(date, chartFormat());
+export function hourLabel(date: Date | number, timeZone?: string): string {
+  return formatHourLabel(date, { ...chartFormat(), timeZone });
 }
 
 /**
@@ -399,8 +402,7 @@ export function formatFileSize(bytes: number): string {
 
 /**
  * The regional format's own numeric date, e.g. "31/12/2026" or "12/31/2026". The shape is the
- * locale's; use {@link formatShortDate} or {@link formatMediumDate} where a named month reads
- * better.
+ * locale's; use {@link formatShortDate} or {@link formatMediumDate} where a named month reads better.
  */
 export function formatNumericDate(date: Date | string | number): string {
   const d = date instanceof Date ? date : new Date(date);
@@ -446,17 +448,22 @@ export function formatDateDetailed(dateString: string | undefined): string {
  * Date with its weekday and no time, e.g. "Tue, 28 Jul" — ordering and names follow the regional
  * format.
  */
-export function formatWeekdayDate(date: Date | string | number): string {
-  return formatChartWeekdayDate(date, chartFormat());
+export function formatWeekdayDate(date: Date | string | number, timeZone?: string): string {
+  return formatChartWeekdayDate(date, { ...chartFormat(), timeZone });
 }
 
 /** Short date with no time, e.g. "28 Jul" or "28 Jul 2026" with `withYear`. */
-export function formatShortDate(date: Date | string | number, withYear = false): string {
+export function formatShortDate(
+  date: Date | string | number,
+  withYear = false,
+  timeZone?: string
+): string {
   const d = date instanceof Date ? date : new Date(date);
   return d.toLocaleDateString(formatLocale(), {
     month: "short",
     day: "numeric",
     ...(withYear ? { year: "numeric" as const } : {}),
+    timeZone,
   });
 }
 
@@ -485,16 +492,30 @@ export function formatMediumDate(date: Date | string | number): string {
 }
 
 /**
+ * A calendar date such as "2026-12-10", at {@link formatMediumDate}'s precision. It has no time or
+ * zone, so it is written from its own year, month and day: read as an instant, it shows the day
+ * before to a reader west of UTC.
+ */
+export function formatMediumDay(day: string): string {
+  return formatCalendarDate(day.slice(0, 10), formatLocale(), {
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+  });
+}
+
+/**
  * A date range at {@link formatMediumDate}'s precision, e.g. "29 Aug - 3 Sep 2026".
  *
  * Built by ICU rather than by joining two formatted dates with a hyphen, so the parts the two share
  * are collapsed and the separator is the one the region writes.
  */
-export function formatMediumDateRange(start: Date, end: Date): string {
+export function formatMediumDateRange(start: Date, end: Date, timeZone?: string): string {
   return new Intl.DateTimeFormat(formatLocale(), {
     year: "numeric",
     month: "short",
     day: "numeric",
+    timeZone,
   }).formatRange(start, end);
 }
 
@@ -502,7 +523,10 @@ export function formatMediumDateRange(start: Date, end: Date): string {
  * {@link formatMediumDate} with the time of day, e.g. "29 Aug 2026, 02:30". Follows the locale's
  * hour cycle — see {@link formatDayTime}.
  */
-export function formatMediumDateTime(date: Date | string | number | null | undefined): string {
+export function formatMediumDateTime(
+  date: Date | string | number | null | undefined,
+  timeZone?: string
+): string {
   if (date == null) return "—";
   const d = date instanceof Date ? date : new Date(date);
   if (Number.isNaN(d.getTime())) return "—";
@@ -511,6 +535,7 @@ export function formatMediumDateTime(date: Date | string | number | null | undef
     month: "short",
     day: "numeric",
     ...localeHourFields(),
+    timeZone,
   });
 }
 
@@ -552,22 +577,23 @@ const localeHourFields = (() => {
  */
 export function formatClock(
   date: Date | string | number | null | undefined,
-  opts: { seconds?: boolean } = {}
+  opts: { seconds?: boolean; timeZone?: string } = {}
 ): string {
   if (date == null) return "—";
   const d = date instanceof Date ? date : new Date(date);
   if (Number.isNaN(d.getTime())) return "—";
   return d.toLocaleTimeString(formatLocale(), {
     timeStyle: opts.seconds ? "medium" : "short",
+    timeZone: opts.timeZone,
   });
 }
 
 /**
  * Day and time with no year, e.g. "30 Aug, 00:05".
  *
- * Follows the locale's hour cycle, not the 12/24 preference; sibling surfaces
- * ({@link formatDateTimeCompact}) follow the preference. Unifying them needs a "follow the locale"
- * value in the preference itself.
+ * Follows the locale's hour cycle, not the 12/24 preference; sibling surfaces ({@link
+ * formatDateTimeCompact}) follow the preference. Unifying them needs a "follow the locale" value in
+ * the preference itself.
  */
 export function formatDayTime(date: Date | string | number | undefined): string {
   if (date == null) return "—";
@@ -614,33 +640,15 @@ export function weekdayLabel(day: number): string {
 }
 
 /**
- * Formats a date string for use in datetime-local input fields
- *
- * @param dateStr - ISO date string or undefined
- * @returns Date in YYYY-MM-DDTHH:MM format for HTML input
- */
-export function formatDateForInput(dateStr: string | undefined): string {
-  if (!dateStr) return "";
-  const date = new Date(dateStr);
-  if (Number.isNaN(date.getTime())) return "";
-  // Local getters, deliberately: a `datetime-local` value carries no offset, so
-  // the browser parses it back in its own zone. Rendering it on any other
-  // calendar makes the round trip asymmetric and moves the instant on save.
-  const year = date.getFullYear();
-  const month = (date.getMonth() + 1).toString().padStart(2, "0");
-  const day = date.getDate().toString().padStart(2, "0");
-  const hours = date.getHours().toString().padStart(2, "0");
-  const minutes = date.getMinutes().toString().padStart(2, "0");
-  return `${year}-${month}-${day}T${hours}:${minutes}`;
-}
-
-/**
  * Formats a date string to compact date and time (short month)
  *
  * @param dateStr - ISO date string or undefined
  * @returns Compact formatted date and time, or "—"
  */
-export function formatDateTimeCompact(date: Date | string | number | undefined): string {
+export function formatDateTimeCompact(
+  date: Date | string | number | undefined,
+  timeZone?: string
+): string {
   if (date == null) return "—";
   const d = date instanceof Date ? date : new Date(date);
   return d.toLocaleDateString(formatLocale(), {
@@ -649,6 +657,7 @@ export function formatDateTimeCompact(date: Date | string | number | undefined):
     hour: "2-digit",
     minute: "2-digit",
     hour12: prefersHour12(),
+    timeZone,
   });
 }
 

@@ -4,6 +4,7 @@ using MongoDB.Bson;
 using MongoDB.Bson.IO;
 using MongoDB.Bson.Serialization;
 using MongoDB.Driver;
+using Nocturne.Tests.Shared.Infrastructure;
 using Testcontainers.MongoDb;
 using Xunit;
 
@@ -86,11 +87,13 @@ public class MigrationTestFixture : IAsyncLifetime
 
     private static async Task<MongoDbContainer> StartMongoAsync()
     {
-        var container = new MongoDbBuilder("mongo:7").Build();
+        // Without a user: to create one, the image starts a first server and then the real one on the same port,
+        // and the second start can find the port still taken.
+        var container = new MongoDbBuilder(TestImages.Mongo).WithUsername("").WithPassword("").Build();
         var started = false;
         try
         {
-            await container.StartAsync();
+            await ContainerStart.WithinLimitAsync("The MongoDB container of the migration tests", container.StartAsync);
             started = true;
             return container;
         }

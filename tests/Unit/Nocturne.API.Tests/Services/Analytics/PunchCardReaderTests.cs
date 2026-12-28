@@ -1,9 +1,13 @@
+using Nocturne.Infrastructure.Data.Services;
 using Nocturne.API.Services.Analytics;
 using Nocturne.Core.Clinical.Statistics;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
+using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.V4.Repositories;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Nocturne.Tests.Shared.Mocks;
+using Microsoft.Extensions.Time.Testing;
 
 namespace Nocturne.API.Tests.Services.Analytics;
 
@@ -19,6 +23,7 @@ public class PunchCardReaderTests
     private readonly Mock<ICarbIntakeRepository> _carbs = new();
     private readonly Mock<ITempBasalRepository> _tempBasals = new();
     private readonly Mock<IBasalInjectionRepository> _injections = new();
+    private readonly Mock<IStateSpanRepository> _spans = MockStateSpans.Empty();
     private readonly StatisticsService _statistics = new(TimeProvider.System);
 
     public PunchCardReaderTests()
@@ -41,7 +46,7 @@ public class PunchCardReaderTests
             .ReturnsAsync([new CarbIntake { Timestamp = Window.Start.AddHours(8), Carbs = 45 }]);
     }
 
-    private PunchCardReader ReaderOver(Mock<IBasalSegmentService> schedule) =>
+    private PunchCardReader ReaderOver(Mock<IBasalSegmentService> schedule, TimeProvider? time = null) =>
         new(
             _glucose.Object,
             _carbs.Object,
@@ -51,11 +56,33 @@ public class PunchCardReaderTests
                 _tempBasals.Object,
                 _injections.Object,
                 MockStateSpans.Empty().Object,
+                Mock.Of<IPumpSnapshotRepository>(),
                 schedule.Object,
                 _statistics,
-                TimeProvider.System),
+                new CategoryReadContext(),
+                time ?? TimeProvider.System),
+            _spans.Object,
             _statistics,
-            TimeProvider.System);
+            time ?? TimeProvider.System);
+
+    /// <summary>A person on a pump with no basal schedule, read on the second day of the card.</summary>
+    [Fact]
+    public async Task ReadAsync_TheMonthsHoursWithoutASchedule_AreThoseOfTheDaysItsTddCovers()
+    {
+        var range = StatisticsService.PunchCardRange(Day, Day.AddDays(1), Zone);
+        _glucose
+            .Setup(r => r.GetForAnalyticsAsync(
+                range.StartUtc, range.EndUtc, null, null, int.MaxValue, 0, false, null, null, It.IsAny<CancellationToken>(), null, GlucoseStreams.Canonical))
+            .ReturnsAsync([new SensorGlucose { Timestamp = Window.Start.AddHours(8), Mgdl = 110 }]);
+        ServeTemps(Temp(-2, -1, 1.0), Temp(8, 10, 2.0));
+
+        var read = await ReaderOver(MockBasalSegments.None(), new FakeTimeProvider(new DateTimeOffset(Window.End.AddHours(6))))
+            .ReadAsync(Day, Day.AddDays(1), Zone, treatments: true, schedule: true, excludedDays: false, CancellationToken.None);
+
+        var month = read.Card.Months.Should().ContainSingle().Subject;
+        month.Days.Select(d => d.BasalScheduleMissingHours).Should().Equal(22, 6);
+        month.Summary!.BasalScheduleMissingHours.Should().Be(22, "today is in neither");
+    }
 
     private static TempBasal Temp(double fromHours, double toHours, double rate, double? scheduledRate = 1.0) => new()
     {
@@ -73,7 +100,7 @@ public class PunchCardReaderTests
             .ReturnsAsync(temps);
 
     private async Task<PunchCardRead> ReadDayAsync(Mock<IBasalSegmentService> schedule) =>
-        await ReaderOver(schedule).ReadAsync(Day, Day, Zone, treatments: true, schedule: true, CancellationToken.None);
+        await ReaderOver(schedule).ReadAsync(Day, Day, Zone, treatments: true, schedule: true, excludedDays: true, CancellationToken.None);
 
     private static PunchCardDay TheDay(PunchCardRead read) =>
         read.Card.Months.Should().ContainSingle().Subject.Days.Should().ContainSingle().Subject;
@@ -81,7 +108,7 @@ public class PunchCardReaderTests
     [Fact]
     public async Task ReadAsync_WithTreatments_ReadsTheRecordsOfTheLocalDaysAndCountsThem()
     {
-        var read = await ReaderOver(MockBasalSegments.None()).ReadAsync(Day, Day, Zone, treatments: true, schedule: true, CancellationToken.None);
+        var read = await ReaderOver(MockBasalSegments.None()).ReadAsync(Day, Day, Zone, treatments: true, schedule: true, excludedDays: true, CancellationToken.None);
 
         var day = read.Card.Months.Should().ContainSingle().Subject.Days.Should().ContainSingle().Subject;
         day.TotalReadings.Should().Be(2);
@@ -98,7 +125,7 @@ public class PunchCardReaderTests
     public async Task ReadAsync_WithoutTreatments_ReadsNoInsulinOrCarbRecord_AndTheirFiguresAreZero()
     {
         var schedule = MockBasalSegments.Flat(1.0);
-        var read = await ReaderOver(schedule).ReadAsync(Day, Day, Zone, treatments: false, schedule: true, CancellationToken.None);
+        var read = await ReaderOver(schedule).ReadAsync(Day, Day, Zone, treatments: false, schedule: true, excludedDays: true, CancellationToken.None);
 
         schedule.Invocations.Should().BeEmpty();
         read.ScheduleRead.Should().BeFalse();
@@ -167,7 +194,7 @@ public class PunchCardReaderTests
         ServeTemps(Temp(0, 2, 2.0), Temp(12, 13, 0));
         var schedule = MockBasalSegments.Flat(1.0);
 
-        var read = await ReaderOver(schedule).ReadAsync(Day, Day, Zone, treatments: true, schedule: false, CancellationToken.None);
+        var read = await ReaderOver(schedule).ReadAsync(Day, Day, Zone, treatments: true, schedule: false, excludedDays: true, CancellationToken.None);
 
         TheDay(read).TotalBasal.Should().Be(4);
         read.Card.IsBasalEstimated.Should().BeTrue();
@@ -181,7 +208,7 @@ public class PunchCardReaderTests
         ServeADoseEachEvening();
 
         var read = await ReaderOver(MockBasalSegments.Flat(1.0))
-            .ReadAsync(Day, Day, Zone, treatments: true, schedule: false, CancellationToken.None);
+            .ReadAsync(Day, Day, Zone, treatments: true, schedule: false, excludedDays: true, CancellationToken.None);
 
         read.Card.IsBasalEstimated.Should().BeFalse();
     }
@@ -192,12 +219,58 @@ public class PunchCardReaderTests
         ServeTemps(Temp(10, 12, 2.0), Temp(30, 31, 0));
 
         var read = await ReaderOver(MockBasalSegments.Flat(1.0))
-            .ReadAsync(Day, Day.AddDays(1), Zone, treatments: true, schedule: true, CancellationToken.None);
+            .ReadAsync(Day, Day.AddDays(1), Zone, treatments: true, schedule: true, excludedDays: true, CancellationToken.None);
 
         read.Card.Months.Single().Days.OrderBy(d => d.Date, StringComparer.Ordinal).Select(d => d.IsBasalEstimated)
             .Should().Equal([true, false], "the loop's first record is ten hours into the first day");
         read.Card.IsBasalEstimated.Should().BeTrue();
     }
+
+    [Fact]
+    public async Task ReadAsync_MarksADayWhoseReadingsAreAllExcluded_AndNoOtherEmptyDay()
+    {
+        // The second day has readings under a span, the third a span and no reading, the fourth a reading of its own
+        // that statistics leave out for another reason and no span.
+        ExcludeFrom(Window.Start.AddDays(1).AddHours(3), Window.Start.AddDays(3));
+        HoldReadings(Window.Start.AddDays(1).AddHours(5), Window.Start.AddDays(3));
+
+        var read = await ReaderOver(MockBasalSegments.None()).ReadAsync(
+            Day, Day.AddDays(3), Zone, treatments: false, schedule: false, excludedDays: true, CancellationToken.None);
+
+        read.Card.Months.Single().Days.Select(d => d.HasOnlyExcludedReadings).Should().Equal(false, true, false, false);
+        _glucose.Verify(r => r.GetTrustedTimesAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task ReadAsync_DoesNotMarkADayThatKeepsAReading()
+    {
+        ExcludeFrom(Window.Start, Window.Start.AddHours(6));
+        HoldReadings(Window.Start.AddHours(2));
+
+        TheDay(await ReadDayAsync(MockBasalSegments.None())).HasOnlyExcludedReadings.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task ReadAsync_WithoutGlucoseAccess_ReadsNoExclusion()
+    {
+        ExcludeFrom(Window.Start.AddDays(1), null);
+        HoldReadings(Window.Start.AddDays(1).AddHours(2));
+
+        var read = await ReaderOver(MockBasalSegments.None()).ReadAsync(
+            Day.AddDays(1), Day.AddDays(1), Zone, treatments: false, schedule: false, excludedDays: false, CancellationToken.None);
+
+        TheDay(read).HasOnlyExcludedReadings.Should().BeFalse();
+        _spans.Verify(r => r.GetDataExclusionsAsync(
+            It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    private void ExcludeFrom(DateTime from, DateTime? to) =>
+        MockStateSpans.Hold(
+            _spans, new StateSpan { Category = StateSpanCategory.DataExclusion, StartTimestamp = from, EndTimestamp = to });
+
+    private void HoldReadings(params DateTime[] times) =>
+        _glucose.Setup(r => r.GetTrustedTimesAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((DateTime from, DateTime to, CancellationToken _) => times.Where(t => t >= from && t <= to).ToList());
 
     private void ServeADoseEachEvening() =>
         _injections

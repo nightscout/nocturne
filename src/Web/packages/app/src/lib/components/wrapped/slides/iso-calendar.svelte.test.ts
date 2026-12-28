@@ -84,7 +84,7 @@ async function firstHeight(canvas: HTMLCanvasElement) {
 /** The height the columns of `days` stand at once grown, which reduced motion draws at once. */
 async function grownHeight(days: WrappedDay[]) {
   motion.reduced = true;
-  const { unmount } = render(IsoCalendarBox, { days });
+  const { unmount } = await render(IsoCalendarBox, { days });
   const height = await firstHeight(document.querySelector("canvas")!);
   await unmount();
   motion.reduced = false;
@@ -97,7 +97,7 @@ describe("the calendar skyline", () => {
     window.addEventListener("unhandledrejection", onRejection);
     const full = await grownHeight(days);
     const phases: number[] = [];
-    render(IsoCalendarBox, {
+    await render(IsoCalendarBox, {
       days,
       onphase: (phase: number) => phases.push(phase),
     });
@@ -118,7 +118,7 @@ describe("the calendar skyline", () => {
     const flat = await grownHeight(days.map((day) => ({ ...day, tirPercent: 0, full: false })));
     motion.reduced = true;
     const phases: number[] = [];
-    render(IsoCalendarBox, {
+    await render(IsoCalendarBox, {
       days,
       onphase: (phase: number) => phases.push(phase),
     });

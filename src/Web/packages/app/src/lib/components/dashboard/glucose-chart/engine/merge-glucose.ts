@@ -3,6 +3,7 @@ import type { TransformedChartData } from "@nocturne/charts/core";
 import { getGlucoseColor, markGlucoseRuns, type GlucoseThresholds } from "@nocturne/charts/core";
 import type { GlucosePoint } from "@nocturne/charts";
 import type { ReadGap } from "#lib/stores/window-list.svelte.js";
+import { rangeSideOf } from "#lib/utils/shown-glucose.svelte.js";
 import { followsHole } from "./glucose-cadence";
 
 /**
@@ -46,6 +47,7 @@ export function mergeRealtimeGlucose(
       sgv: e.sgv,
       direction: e.direction,
       dataSource: e.data_source,
+      outsideSensorRange: rangeSideOf(e.outsideSensorRange),
       color: getGlucoseColor(e.sgv, colourBy),
     });
   }

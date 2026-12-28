@@ -22,8 +22,15 @@ const { error, signal, status } = spawnSync(
   ],
   {
     stdio: "inherit",
-    // The replay of an unchanged run misses modules added or removed outside the package.
-    env: { ...process.env, SVN_DISABLE_REPLAY: "1" },
+    env: {
+      ...process.env,
+      // tsrs, the Rust port of the TypeScript 7 checker, a devDependency of the workspace root. The
+      // checker still picks its mode by @typescript/native: from 7.1 it reads Svelte files through a
+      // content mapper, where --external-components does not run, so that stays on 7.0.
+      SVN_ENGINE: "tsrs",
+      // The replay of an unchanged run misses modules added or removed outside the package.
+      SVN_DISABLE_REPLAY: "1",
+    },
   }
 );
 if (error) throw error;

@@ -32,13 +32,20 @@ public interface IAlertRuleRepository
     /// </summary>
     Task<bool> SetManagedFieldsAsync(Guid ruleId, AlertRuleManagedFields fields, CancellationToken ct);
 
+    /// <summary>The id of every rule of the tenant, enabled or not.</summary>
+    Task<IReadOnlySet<Guid>> GetRuleIdsAsync(CancellationToken ct);
+
     /// <summary>
     /// Replaces the rule's channels with <paramref name="channels"/>, stored in the order given,
-    /// after which the stored channels <paramref name="kept"/> selects follow in their stored order.
+    /// after which the stored channels <paramref name="kept"/> selects (none when it is null) follow in
+    /// their stored order.
+    /// A channel is written over the stored row of its type and destination, which keeps its id, and
+    /// a channel that changes nothing writes nothing; the other stored rows are deleted. Several
+    /// channels of one type and destination cannot be told apart, so each takes the stamps its writer
+    /// gives it, and a secret two of them differ in is kept by none.
     /// A channel that <see cref="AlertRuleChannelWrite.KeepsStoredSecret"/> takes the secret of the
     /// stored channel with its type and destination, replaced or kept.
     /// </summary>
-    /// <param name="kept">The stored channels to keep; null keeps none.</param>
     Task<bool> ReplaceChannelsAsync(
         Guid ruleId,
         IReadOnlyList<AlertRuleChannelWrite> channels,
@@ -59,15 +66,25 @@ public interface IAlertRuleRepository
     Task<bool> RestampChannelAsync(Guid ruleId, Guid channelId, Guid addedBySubjectId, DateTime? stopsAt, CancellationToken ct);
 
     /// <summary>
-    /// Flips the rule's enablement and stamps it updated. Returns the enablement before the flip.
+    /// Turns the rule on or off and stamps it updated. A rule already in that state is not written.
+    /// Returns the enablement before the call, null when the rule is not of the tenant.
     /// </summary>
-    Task<bool?> ToggleEnabledAsync(Guid ruleId, CancellationToken ct);
+    Task<bool?> SetEnabledAsync(Guid ruleId, bool enabled, CancellationToken ct);
 
     /// <summary>Deletes the rule; its channels go with it.</summary>
     Task<bool> DeleteAsync(Guid ruleId, CancellationToken ct);
 
     /// <summary>The rules whose <c>ManagedBy</c> tag is <paramref name="managedBy"/>, by id.</summary>
     Task<IReadOnlyDictionary<Guid, AlertRuleRecord>> GetManagedRulesAsync(string managedBy, CancellationToken ct);
+
+    /// <summary>
+    /// Clears the rule's <c>ManagedBy</c> tag, so a person can delete it as a rule of their own. False when the rule is
+    /// not of the tenant.
+    /// </summary>
+    Task<bool> ReleaseAsync(Guid ruleId, CancellationToken ct);
+
+    /// <summary>Each <c>ManagedBy</c> tag the tenant's rules carry, once.</summary>
+    Task<IReadOnlyList<string>> GetManagersAsync(CancellationToken ct);
 
     /// <summary>
     /// The setup hub's starter rules by kind. A kind stored more than once is its earliest-created
@@ -94,10 +111,10 @@ public interface IAlertRuleRepository
     Task<IReadOnlySet<string>> GetInAppDestinationsAsync(CancellationToken ct);
 
     /// <summary>
-    /// The scope class of the rule an alert instance was raised for, null when the instance, its
-    /// excursion or its rule is gone or the rule was never classified.
+    /// The scope of the rule an alert instance was raised for, null when the instance, its
+    /// excursion or its rule is gone.
     /// </summary>
-    Task<RuleScopeClass?> GetScopeClassOfInstanceAsync(Guid alertInstanceId, CancellationToken ct);
+    Task<RuleScope?> GetScopeOfInstanceAsync(Guid alertInstanceId, CancellationToken ct);
 
     /// <summary>
     /// Sets <paramref name="scopeClass"/> on each of <paramref name="rules"/> of <paramref name="tenantId"/>

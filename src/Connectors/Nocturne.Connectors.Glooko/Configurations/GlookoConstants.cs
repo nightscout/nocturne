@@ -1,4 +1,5 @@
 using Nocturne.Connectors.Core.Constants;
+using Nocturne.Connectors.Core.Models;
 
 namespace Nocturne.Connectors.Glooko.Configurations;
 
@@ -262,6 +263,24 @@ public static class GlookoConstants
     public const string Ssv2InitialLastUpdatedAt = "1970-01-01T00:00:00.000Z";
 
     /// <summary>
+    ///     The SSV2 feeds whose records are stored as more than one type, or that share a read with one. The cursor that
+    ///     an earlier version kept under the path of such a feed also moved while a type was switched off, so it is not
+    ///     used.
+    /// </summary>
+    private static readonly HashSet<string> Ssv2SharedFeeds = new(StringComparer.Ordinal)
+    {
+        NormalBolusesPath, ScheduledBasalsPath, TemporaryBasalsPath, SuspendBasalsPath, MeterReadingsPath, FoodsPath,
+        Ssv2InjectionBolusesPath, Ssv2InjectionBasalsPath, Ssv2InsulinEventsPath, Ssv2ExtendedBolusesPath,
+    };
+
+    /// <summary>
+    ///     Where the cursor is kept up to which the records of an SSV2 feed are stored as <paramref name="type"/>. Each
+    ///     type of a shared feed has its own, so one that is switched on gets what the feed was read for without it.
+    /// </summary>
+    public static string Ssv2CursorKey(string feed, SyncDataType type) =>
+        Ssv2SharedFeeds.Contains(feed) ? $"{feed}#{type}" : feed;
+
+    /// <summary>
     ///     Records requested per SSV2 page. The app uses a few hundred; this bounds memory per call.
     /// </summary>
     public const int Ssv2PageSize = 500;
@@ -294,6 +313,8 @@ public static class GlookoConstants
     /// <summary>
     ///     Pump mode series requested from the v3 graph/data endpoint.
     ///     Device-family-prefixed series covering CamAPS FX, Control-IQ, Omnipod 5, Basal-iQ, and generic pumps.
+    ///     <c>pumpCamapsNoCgmMode</c> is left out: it is a lost sensor, not a state of the pump, and the gap in the
+    ///     readings shows it.
     /// </summary>
     public static readonly string[] V3PumpModeSeries =
     [
@@ -301,7 +322,7 @@ public static class GlookoConstants
         "pumpCamapsAutomaticMode", "pumpCamapsManualMode", "pumpCamapsBoostMode",
         "pumpCamapsEaseOffMode", "pumpCamapsLibertyMode",
         "pumpCamapsPumpDeliverySuspendedMode",
-        "pumpCamapsNoPumpConnectivityMode", "pumpCamapsBluetoothTurnedOffMode", "pumpCamapsNoCgmMode",
+        "pumpCamapsNoPumpConnectivityMode", "pumpCamapsBluetoothTurnedOffMode",
         // Control-IQ
         "pumpControliqAutomaticMode", "pumpControliqManualMode",
         "pumpControliqSleepMode", "pumpControliqExerciseMode",
@@ -342,6 +363,15 @@ public static class GlookoConstants
     ///     fetched and published on its own.
     /// </summary>
     public static readonly TimeSpan SyncChunkSize = TimeSpan.FromDays(14);
+
+    /// <summary>
+    ///     How much of the start of a V2 or SSV2 window may lack boluses that Glooko holds. <c>lastUpdatedAt</c> is the
+    ///     window start in local time written as UTC, and it is not known whether Glooko compares it with the real UTC
+    ///     time of an update (#6073). If it does, the answer lacks up to the UTC offset, 14 hours in the east, and of
+    ///     two boluses at one time it can hold only the one updated later. The end needs no margin: it cuts by the
+    ///     time of the bolus, which is the same for both.
+    /// </summary>
+    public static readonly TimeSpan UnsureWindowStart = TimeSpan.FromHours(14);
 
     /// <summary>
     ///     How far back a full walk reads. Glooko posts pump data in batches, often days after the
@@ -394,6 +424,19 @@ public static class GlookoConstants
     ///     the walk runs so a walk that never finishes still counts against the retry interval.
     /// </summary>
     public const string FullWalkAttemptStamp = "full-walk-attempt";
+
+    /// <summary>
+    ///     As <see cref="LookbackReadStamp"/>, <see cref="FullWalkStamp"/> and <see cref="FullWalkAttemptStamp"/>, for the
+    ///     pump modes of the SSV2 route. They have no cursor there, so they alone are read by window, and a stamp of the
+    ///     other routes says nothing about them.
+    /// </summary>
+    public const string PumpModeLookbackReadStamp = "pump-mode-lookback-read";
+
+    /// <inheritdoc cref="PumpModeLookbackReadStamp"/>
+    public const string PumpModeFullWalkStamp = "pump-mode-full-walk";
+
+    /// <inheritdoc cref="PumpModeLookbackReadStamp"/>
+    public const string PumpModeFullWalkAttemptStamp = "pump-mode-full-walk-attempt";
 
     /// <summary>
     ///     The vendor-state key for the profile zones (<see cref="Nocturne.Core.Contracts.Connectors.ConnectorProfileZone"/>) of the last full

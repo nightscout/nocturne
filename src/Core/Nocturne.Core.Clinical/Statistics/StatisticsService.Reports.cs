@@ -265,10 +265,13 @@ public partial class StatisticsService
         var totals = treatment?.Totals;
         var (totalBasal, totalBolus) = dailyInsulin.GetValueOrDefault(dateStr);
 
-        var entries = dayEntries
+        var plausible = dayEntries
             .Where(e => GlucoseStatistics.IsPlausibleReading(e.Mgdl))
             .OrderBy(e => e.Mills)
-            .Select(e => new PunchCardEntry { Mills = e.Mills, Mgdl = e.Mgdl })
+            .ToList();
+        var starts = GlucoseGaps.Mark(plausible).Starts;
+        var entries = plausible
+            .Select((e, i) => new PunchCardEntry { Mills = e.Mills, Mgdl = e.Mgdl, StartsRun = starts[i] })
             .ToList();
 
         var totalReadings = entries.Count;
@@ -293,6 +296,7 @@ public partial class StatisticsService
             HighPercent = highPct,
             VeryHighPercent = veryHighPct,
             AverageGlucose = totalReadings > 0 ? entries.Average(e => e.Mgdl) : 0,
+            OutsideSensorRange = tir?.OutsideSensorRange,
             TotalCarbs = totals?.Food?.Carbs ?? 0,
             TotalInsulin = totalBolus + totalBasal,
             TotalBolus = totalBolus,
@@ -366,6 +370,11 @@ public partial class StatisticsService
             HighPercent = Share(d => d.HighPercent),
             VeryHighPercent = Share(d => d.VeryHighPercent),
             AvgGlucose = daysWithData.Sum(d => d.AverageGlucose * d.TotalReadings) / totalReadings,
+            OutsideSensorRange = daysWithData.Any(d => d.OutsideSensorRange is not null)
+                ? new SensorRangeShare(
+                    Share(d => d.OutsideSensorRange?.BelowPercent ?? 0),
+                    Share(d => d.OutsideSensorRange?.AbovePercent ?? 0))
+                : null,
             Tdd = DailyAverage(d => d.TotalInsulin),
             AvgDailyCarbs = DailyAverage(d => d.TotalCarbs),
         };

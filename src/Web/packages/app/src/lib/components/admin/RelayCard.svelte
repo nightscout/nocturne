@@ -13,6 +13,7 @@
   import { Label } from "#lib/components/ui/label/index.js";
   import { Switch } from "#lib/components/ui/switch/index.js";
   import * as Alert from "#lib/components/ui/alert/index.js";
+  import { ConfirmRequest, ConfirmRequestDialog } from "#lib/components/ui/confirm-dialog/index.js";
   import RadioTower from "@lucide/svelte/icons/radio-tower";
   import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
   import ExternalLink from "@lucide/svelte/icons/external-link";
@@ -154,10 +155,16 @@
       : "People who sign in through Nocturne Relay must link it again after you connect."
   );
 
-  function connect() {
+  const request = new ConfirmRequest();
+
+  async function connect() {
     if (
       phase === RelayConnectionPhase.KeyRefused &&
-      !confirm(`Connect this server again as a new server? ${signInWarning}`)
+      !(await request.ask({
+        title: "Connect this server again as a new server?",
+        description: signInWarning,
+        confirmLabel: "Connect again",
+      }))
     )
       return;
     return run(async () => {
@@ -186,14 +193,18 @@
     });
   }
 
-  function setSignIn(on: boolean) {
+  async function setSignIn(on: boolean) {
     if (
       !on &&
-      !confirm(
-        signInOnlyWayIn > 0
-          ? `Stop sign-in through Nocturne Relay? People who can sign in only through Nocturne Relay: ${signInOnlyWayIn}. They cannot sign in until you turn it on again or an administrator gives them a recovery code. Alerts continue to go through the relay.`
-          : "Stop sign-in through Nocturne Relay? Alerts continue to go through the relay."
-      )
+      !(await request.ask({
+        title: "Stop sign-in through Nocturne Relay?",
+        description:
+          signInOnlyWayIn > 0
+            ? `People who can sign in only through Nocturne Relay: ${signInOnlyWayIn}. They cannot sign in until you turn it on again or an administrator gives them a recovery code. Alerts continue to go through the relay.`
+            : "Alerts continue to go through the relay.",
+        confirmLabel: "Stop sign-in",
+        destructive: true,
+      }))
     )
       return;
     return run(async () => {
@@ -205,11 +216,14 @@
     });
   }
 
-  function disconnect() {
+  async function disconnect() {
     if (
-      !confirm(
-        `Disconnect this server from Nocturne Relay? Alerts that go through the relay stop until you connect again. ${signInWarning}`
-      )
+      !(await request.ask({
+        title: "Disconnect this server from Nocturne Relay?",
+        description: `Alerts that go through the relay stop until you connect again. ${signInWarning}`,
+        confirmLabel: "Disconnect",
+        destructive: true,
+      }))
     )
       return;
     return run(async () => {
@@ -410,7 +424,10 @@
               the relay are not sent until it gets one.
             </Alert.Description>
           </Alert.Root>
-        {:else if entitlement?.standing === RelayEntitlementStanding.None && phase === RelayConnectionPhase.Connected}
+        {:else if
+          entitlement?.standing === RelayEntitlementStanding.None &&
+          phase === RelayConnectionPhase.Connected
+        }
           <p class="text-sm text-muted-foreground">This server does not have a plan token yet.</p>
         {/if}
 
@@ -437,7 +454,11 @@
 
   {#if status !== null}
     <CardFooter class="flex justify-between">
-      {#if phase === RelayConnectionPhase.Connected || phase === RelayConnectionPhase.KeyRefused || keyUnreadable}
+      {#if
+        phase === RelayConnectionPhase.Connected ||
+        phase === RelayConnectionPhase.KeyRefused ||
+        keyUnreadable
+      }
         <Button variant="destructive" size="sm" onclick={disconnect} disabled={busy}>
           Disconnect
         </Button>
@@ -454,3 +475,5 @@
     </CardFooter>
   {/if}
 </Card>
+
+<ConfirmRequestDialog {request} />

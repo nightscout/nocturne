@@ -34,19 +34,38 @@ describe("FiringChart", () => {
     vi.mocked(getChartData).mockReturnValue(remoteQueryError(new Error("offline")) as never);
     vi.spyOn(console, "error").mockImplementation(() => {});
 
-    render(Harness, props(new Date(Date.now() - 6 * HOUR)));
+    await render(Harness, props(new Date(Date.now() - 6 * HOUR)));
 
     await expect
       .element(page.getByRole("alert"))
-      .toHaveTextContent("The chart data could not be loaded.");
+      .toMatchTextContent("The chart data could not be loaded.");
     expect(skeleton()).toBeNull();
+  });
+
+  it("marks the alert three hours into the five it shows", async () => {
+    const read = deferredQuery<ReturnType<typeof answer>>();
+    vi.mocked(getChartData).mockReturnValue(read.query as never);
+    await render(Harness, props(new Date(Date.now() - 6 * HOUR)));
+    read.settle(answer());
+
+    const chart = page.getByTestId("alert-firing-chart");
+    const center = (selector: string) => {
+      const box = chart.element().querySelector(selector)?.getBoundingClientRect();
+      return box ? box.left + box.width / 2 : NaN;
+    };
+    await expect.poll(() => center('circle[r="4"]')).toBeGreaterThan(0);
+    const dot = center('circle[r="4"]');
+    expect(dot).toBeCloseTo(center(String.raw`line.stroke-foreground\/80`), 0);
+    const plot = chart.element().querySelector("svg")!.getBoundingClientRect();
+    const [left, right] = [plot.left + 40, plot.right - 12];
+    expect((dot - left) / (right - left)).toBeCloseTo(0.6, 1);
   });
 
   it("keeps the skeleton until the read for a new time settles", async () => {
     const first = deferredQuery<ReturnType<typeof answer>>();
     vi.mocked(getChartData).mockReturnValue(first.query as never);
 
-    const screen = render(Harness, props(new Date(Date.now() - 6 * HOUR)));
+    const screen = await render(Harness, props(new Date(Date.now() - 6 * HOUR)));
     await vi.waitFor(() => expect(skeleton()).not.toBeNull());
 
     first.settle(answer());
@@ -66,7 +85,7 @@ describe("FiringChart", () => {
     const b = new Date(Date.now() - 5 * HOUR);
     const first = deferredQuery<ReturnType<typeof answer>>();
     vi.mocked(getChartData).mockReturnValue(first.query as never);
-    const screen = render(Harness, props(a));
+    const screen = await render(Harness, props(a));
     first.settle(answer());
     await vi.waitFor(() => expect(skeleton()).toBeNull());
 
@@ -76,5 +95,30 @@ describe("FiringChart", () => {
     await screen.rerender(props(a));
 
     await vi.waitFor(() => expect(skeleton()).not.toBeNull());
+  });
+
+  it.each([
+    ["to its end", 1, 1, 1],
+    ["to the edge of the chart when it ends later", 4, 2, 0],
+    ["to the edge of the chart when no end is known", undefined, 2, 0],
+  ])("draws the alert %s", async (_where, endedAfterHours, drawnHours, ends) => {
+    const read = deferredQuery<ReturnType<typeof answer>>();
+    vi.mocked(getChartData).mockReturnValue(read.query as never);
+    const at = new Date(Date.now() - 6 * HOUR);
+    await render(Harness, {
+      ...props(at),
+      endedAt:
+        endedAfterHours === undefined ? undefined : new Date(at.getTime() + endedAfterHours * HOUR),
+    });
+    read.settle(answer());
+
+    const chart = page.getByTestId("alert-firing-chart");
+    const span = () => chart.element().querySelector('[data-testid="alert-span"]');
+    await expect.poll(span).not.toBeNull();
+    const plot = chart.element().querySelector("svg")!.getBoundingClientRect().width - 40 - 12;
+    await expect
+      .poll(() => span()!.getBoundingClientRect().width / plot)
+      .toBeCloseTo(drawnHours / 5, 1);
+    expect(chart.element().querySelectorAll('circle[fill="none"]')).toHaveLength(ends);
   });
 });

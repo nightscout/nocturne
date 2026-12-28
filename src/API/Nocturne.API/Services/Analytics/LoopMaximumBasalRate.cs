@@ -37,7 +37,7 @@ internal static class LoopMaximumBasalRate
 
     /// <summary>
     /// The setting of the version of the profile active at <paramref name="at"/> in force then; before the profile's
-    /// first version, its newest, as <see cref="ProfileVersionCache.ActiveAt{TRecord}"/> reads it.
+    /// first version, what <see cref="ProfileVersionCache.ActiveAt{TRecord}"/> reads.
     /// </summary>
     internal static async Task<double?> AtAsync(
         IActiveProfileResolver profiles,

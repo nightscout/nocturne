@@ -9,8 +9,13 @@ namespace Nocturne.Infrastructure.Data.Entities.V4;
 /// Maps to Nocturne.Core.Models.V4.TherapySettings
 /// </summary>
 [Table("therapy_settings")]
-public class TherapySettingsEntity : V4TimeSeriesEntityBase, IProfileScopedEntity
+public class TherapySettingsEntity : V4TimeSeriesEntityBase, IProfileScopedEntity, IWriteBackSentId
 {
+    /// <inheritdoc />
+    [AuditIgnored]
+    [Column("write_back_sent_id")]
+    public string? WriteBackSentId { get; set; }
+
     /// <summary>
     /// Profile name this therapy settings record belongs to
     /// </summary>
@@ -121,6 +126,7 @@ public class TherapySettingsEntity : V4TimeSeriesEntityBase, IProfileScopedEntit
     /// </summary>
     [Column("entered_by")]
     [MaxLength(ColumnLengths.TherapySettings.EnteredBy)]
+    [FitToColumn]
     public string? EnteredBy { get; set; }
 
     /// <summary>

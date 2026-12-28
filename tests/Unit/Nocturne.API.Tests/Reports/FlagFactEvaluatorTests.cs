@@ -288,7 +288,8 @@ public partial class FlagFactEvaluatorTests(ITestOutputHelper output)
             contexts.Setup(f => f.CreateDbContextAsync(It.IsAny<CancellationToken>())).ReturnsAsync(() =>
             {
                 var context = new Mock<NocturneDbContext>(
-                    new DbContextOptionsBuilder<NocturneDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString()).Options) { CallBase = true };
+                    new DbContextOptionsBuilder<NocturneDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString()).Options)
+                { CallBase = true };
                 context.Setup(c => c.SaveChangesAsync(It.IsAny<CancellationToken>()))
                     .Callback(() => _rows.AddRange(context.Object.ChangeTracker.Entries<ReadAccessLogEntity>().Select(e => e.Entity)))
                     .ReturnsAsync(1);
@@ -400,7 +401,7 @@ public partial class FlagFactEvaluatorTests(ITestOutputHelper output)
         private ICanonicalGlucoseService Latest(Guid tenant)
         {
             var canonical = new Mock<ICanonicalGlucoseService>();
-            canonical.Setup(c => c.GetLatestTrustedAsync(It.IsAny<CancellationToken>())).ReturnsAsync(() =>
+            canonical.Setup(c => c.GetLatestUsableAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>())).ReturnsAsync(() =>
             {
                 Interlocked.Increment(ref _latestReads);
                 Interlocked.Increment(ref _roundTrips);
@@ -489,7 +490,7 @@ public partial class FlagFactEvaluatorTests(ITestOutputHelper output)
                     credentialLimitTo24Hours, person.MembershipLimitTo24Hours, person.EffectivePermissions);
                 await using var scope = TenantOverviewService.OpenTenantScope(TheRequest(evaluator), person.Tenant, clamped, "test");
                 var latest = live && !clamped
-                    ? await scope.ServiceProvider.GetRequiredService<ICanonicalGlucoseService>().GetLatestTrustedAsync(cancellationToken)
+                    ? await scope.ServiceProvider.GetRequiredService<ICanonicalGlucoseService>().GetLatestUsableAsync(DateTime.UnixEpoch, DateTime.MaxValue, cancellationToken)
                     : null;
                 var pump = devices ? await NewestPumpAsync(person, scope.ServiceProvider, cancellationToken) : null;
                 var onBoard = Scope.Satisfies(person.AllowedScopes, Scope.TreatmentsRead)
@@ -565,7 +566,7 @@ public partial class FlagFactEvaluatorTests(ITestOutputHelper output)
                 services.GetRequiredService<IStatisticsService>(),
                 services.GetRequiredService<TenantClockResolver>(),
                 services.GetRequiredService<ITargetRangeResolver>(),
-                insulinDelivery: null!,
+                InsulinDeliveryReaders.Over(time: Time),
                 NullLogger<RangeAnalyticsReader>.Instance);
             return await reader.ReadAsync(from.UtcDateTime, to.UtcDateTime, DiabetesPopulation.Type1Adult, null, CancellationToken.None);
         }
@@ -616,6 +617,29 @@ public partial class FlagFactEvaluatorTests(ITestOutputHelper output)
         FlagFactEvaluator.JudgedOnOwnReads(reservoir).Should().BeTrue();
         harness.Evaluator.Begin([TimeBelow(harness), TimeBelowOwnRange(harness)], false).NeedsLiveReads.Should().BeFalse();
         harness.Evaluator.Begin([TimeBelow(harness), HoursSinceReading(harness)], false).NeedsLiveReads.Should().BeTrue();
+    }
+
+    [Fact]
+    public void A_figure_is_read_from_a_decimal_and_one_that_is_not_finite_is_no_data()
+    {
+        var condition = TimeBelowOwnRange(new Harness());
+        FlagJudgement Judged(object figure, object low) => FlagFactEvaluator.JudgeOf(condition, new FlagFigures(
+            new Dictionary<string, object?>
+            {
+                [condition.Field.Name] = figure,
+                [condition.Fact.BoundFields!.Low] = low,
+                [condition.Fact.BoundFields!.High] = 180m,
+                [condition.Fact.CoverageField!] = 90m,
+            },
+            new ReportWindow(0, 1), Start, new ReportReadLog()));
+
+        var read = Judged(7.5m, 70m);
+        (read.Outcome, read.Value, read.Coverage).Should().Be((FlagOutcome.Matched, 7.5, 90.0));
+        read.Bound.Should().Be(new FlagBound(70, 180, false));
+
+        var notFinite = Judged(double.PositiveInfinity, double.NaN);
+        (notFinite.Outcome, notFinite.Matches, notFinite.Value).Should().Be((FlagOutcome.NoData, false, (double?)null));
+        notFinite.Bound.Should().BeNull();
     }
 
     [Fact]

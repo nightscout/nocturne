@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { DocumentPulse } from "#lib/utils/served-with-document.js";
 import { pendingQuery, remoteQuery, remoteQueryError } from "#lib/test-stubs/remote-resource.js";
 
 const { renderPlotSnapshot, summary } = vi.hoisted(() => ({
@@ -60,13 +61,13 @@ function runLoad(
     plotSnapshot: string | null;
     initialUiSettings: unknown;
     initialPredictionsAvailable: boolean | null;
-    initialWindowStart: number;
     firstReading: { sgv: number } | null;
     firstSummary: { current: unknown } | null;
     servedAt: number | null;
     initialChartData: unknown;
     streamedChartData: Promise<unknown> | null;
     statistics: unknown;
+    pulse: DocumentPulse | null;
   }>;
 }
 
@@ -258,6 +259,35 @@ describe("dashboard page load", () => {
     expect(await data.statistics).toMatchObject({ lastDay: { entryCount: 288 } });
   });
 
+  it.each(["chart", "statistics"] as const)(
+    "sends a pulse until all that is read behind the page is, the %s last",
+    async (last) => {
+      const answer: Record<"chart" | "statistics", () => void> = {
+        chart: () => {},
+        statistics: () => {},
+      };
+      getMultiPeriodStatistics.mockImplementationOnce(
+        () => new Promise((resolve) => (answer.statistics = () => resolve(periods)))
+      );
+      const data = await runLoad(
+        vi.fn(() => new Promise((resolve) => (answer.chart = () => resolve({}))))
+      );
+      const ended = vi.fn();
+      void data.pulse?.next.then(ended);
+
+      answer[last === "chart" ? "statistics" : "chart"]();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(ended).not.toHaveBeenCalled();
+
+      answer[last]();
+      await vi.waitFor(() => expect(ended).toHaveBeenCalledExactlyOnceWith(null));
+    }
+  );
+
+  it("sends no pulse with a document that brings all of it", async () => {
+    expect((await runLoad(vi.fn().mockResolvedValue({}))).pulse).toBeNull();
+  });
+
   it.each([
     ["a grid without a tile that shows them", { dashboardTopWidgets: ["clock"] }],
     ["the Nightscout theme, which has no grid", { colorTheme: "nightscout" }],
@@ -364,12 +394,11 @@ describe("dashboard page load", () => {
   it("asks once for 48 hours of chart data, without the heart-rate and step series", async () => {
     const getDashboardChartData = vi.fn().mockResolvedValue({});
 
-    const data = await runLoad(getDashboardChartData);
+    await runLoad(getDashboardChartData);
 
     expect(getDashboardChartData).toHaveBeenCalledOnce();
     const [start, end, , healthSeries] = getDashboardChartData.mock.calls[0];
     expect(end - start).toBe(48 * 60 * 60 * 1000);
-    expect(data.initialWindowStart).toBe(start);
     expect(healthSeries).toBe(false);
   });
 

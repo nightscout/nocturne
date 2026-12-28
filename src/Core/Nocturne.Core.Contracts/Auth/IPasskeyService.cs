@@ -4,7 +4,6 @@ namespace Nocturne.Core.Contracts.Auth;
 /// Service for managing WebAuthn/FIDO2 passkey authentication.
 /// </summary>
 /// <seealso cref="ITotpService"/>
-/// <seealso cref="IRecoveryCodeService"/>
 /// <seealso cref="ISubjectService"/>
 public interface IPasskeyService
 {
@@ -26,9 +25,17 @@ public interface IPasskeyService
     Task<PasskeyRegistrationOptions> GenerateRegistrationOptionsAsync(Guid subjectId, string username, PasskeyRegistrationFlow flow);
 
     /// <summary>Validates the attestation response and stores the new passkey credential.</summary>
+    /// <param name="attestationResponseJson">The browser's answer to the registration challenge.</param>
+    /// <param name="challengeToken">
+    /// The protected token the challenge was issued with. It can be presented once.
+    /// </param>
     /// <param name="flow">
     /// The flow whose complete step redeems the challenge. A challenge minted for any other flow,
     /// or one that names no flow, is rejected.
+    /// </param>
+    /// <param name="tenantId">
+    /// The tenant whose setup the credential claims, for <see cref="PasskeyRegistrationFlow.SetupOwner"/>;
+    /// every other flow only logs it.
     /// </param>
     /// <param name="expectedSubjectId">
     /// The subject the caller's flow resolved as the one enrolling. The challenge token must
@@ -116,7 +123,8 @@ public record PasskeyAssertionOptions(string OptionsJson, string ChallengeToken)
 /// <param name="SubjectId">The authenticated subject's ID.</param>
 /// <param name="Username">The authenticated subject's username.</param>
 /// <param name="DisplayName">The authenticated subject's display name.</param>
-public record PasskeyAssertionResult(Guid SubjectId, string Username, string DisplayName);
+/// <param name="CredentialId">The passkey that signed the assertion.</param>
+public record PasskeyAssertionResult(Guid SubjectId, string Username, string DisplayName, Guid CredentialId);
 
 /// <summary>Result of successfully registering a new passkey credential.</summary>
 /// <param name="CredentialId">The newly registered credential's ID.</param>

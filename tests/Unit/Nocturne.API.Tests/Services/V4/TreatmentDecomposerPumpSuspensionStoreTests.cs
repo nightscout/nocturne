@@ -563,6 +563,23 @@ public class TreatmentDecomposerPumpSuspensionStoreTests : IDisposable
         ]);
     }
 
+    [Fact]
+    public async Task ASuspendMovedBeforeAnotherOfItsUpload_LeavesTheOtherToTheResume()
+    {
+        await DecomposeAsync(PumpEvent("first", "Pump Suspend", Now.AddMinutes(-60)));
+
+        await DecomposeAsync(
+            PumpEvent("first", "Pump Suspend", Now.AddMinutes(-70)),
+            PumpEvent("second", "Pump Suspend", Now.AddMinutes(-65)),
+            PumpEvent("resume", "Pump Resume", Now.AddMinutes(-40)));
+
+        (await SuspensionsAsync()).Should().BeEquivalentTo(
+        [
+            ("pump-suspended-tx:first", Now.AddMinutes(-70), (DateTime?)Now.AddMinutes(-65)),
+            ("pump-suspended-tx:second", Now.AddMinutes(-65), (DateTime?)Now.AddMinutes(-40)),
+        ]);
+    }
+
     /// <summary>
     /// A suspension that ended before a new one starts is not ended again by it: the new one and its resume
     /// at one instant end nothing, so they do not reopen the suspension that ended.
@@ -937,7 +954,7 @@ public class TreatmentDecomposerPumpSuspensionStoreTests : IDisposable
 
         await DecomposeAsync(PumpEvent("resume-late", "Pump Resume", Now.AddMinutes(minutes)));
 
-        _eventCalls.Any(c => c.Name == nameof(IDeviceEventRepository.GetFirstDecomposedAfterAsync)).Should().Be(reads);
+        _eventCalls.Any(c => c.Name == nameof(IDeviceEventRepository.GetFirstKeyedAfterAsync)).Should().Be(reads);
     }
 
     /// <summary>
@@ -1401,8 +1418,8 @@ public class TreatmentDecomposerPumpSuspensionStoreTests : IDisposable
 
         await DecomposeAsync(PumpEvent("resume-late", "Pump Resume", Now.AddMinutes(40)));
 
-        _eventCalls.Count(c => c.Name == nameof(IDeviceEventRepository.GetDecomposedTimelineAsync)).Should().Be(2);
-        _eventCalls.Count(c => c.Name == nameof(IDeviceEventRepository.GetFirstDecomposedAfterAsync)).Should().Be(1);
+        _eventCalls.Count(c => c.Name == nameof(IDeviceEventRepository.GetKeyedTimelineAsync)).Should().Be(2);
+        _eventCalls.Count(c => c.Name == nameof(IDeviceEventRepository.GetFirstKeyedAfterAsync)).Should().Be(1);
     }
 
     /// <summary>A repeated suspend whose event a person deleted opens nothing inside the cut.</summary>
@@ -1638,8 +1655,8 @@ public class TreatmentDecomposerPumpSuspensionStoreTests : IDisposable
 
         await DecomposeAsync(PumpEvent("resume-late", "Pump Resume", Now.AddMinutes(40)));
 
-        _eventCalls.Count(c => c.Name == nameof(IDeviceEventRepository.GetDecomposedTimelineAsync)).Should().Be(2);
-        _eventCalls.Count(c => c.Name == nameof(IDeviceEventRepository.GetFirstDecomposedAfterAsync)).Should().Be(1);
+        _eventCalls.Count(c => c.Name == nameof(IDeviceEventRepository.GetKeyedTimelineAsync)).Should().Be(2);
+        _eventCalls.Count(c => c.Name == nameof(IDeviceEventRepository.GetFirstKeyedAfterAsync)).Should().Be(1);
         OpenerReads("moved").Should().Be(0);
         List<(string? Id, DateTime Start, DateTime? End)> expected =
         [
@@ -1672,7 +1689,7 @@ public class TreatmentDecomposerPumpSuspensionStoreTests : IDisposable
         await DecomposeAsync(PumpEvent("event", eventType, Now.AddMinutes(minutes)));
 
         (OpenerReads("suspend") + OpenerReads("moved")).Should().Be(openerReads);
-        _eventCalls.Count(c => c.Name == nameof(IDeviceEventRepository.GetFirstDecomposedAfterAsync)).Should().Be(resumeReads);
+        _eventCalls.Count(c => c.Name == nameof(IDeviceEventRepository.GetFirstKeyedAfterAsync)).Should().Be(resumeReads);
     }
 
     /// <summary>
@@ -1696,7 +1713,7 @@ public class TreatmentDecomposerPumpSuspensionStoreTests : IDisposable
 
         await DecomposeAsync(PumpEvent("late", "Pump Suspend", Now.AddMinutes(10)));
 
-        _eventCalls.Count(c => c.Name == nameof(IDeviceEventRepository.GetFirstDecomposedAfterAsync)).Should().Be(reads);
+        _eventCalls.Count(c => c.Name == nameof(IDeviceEventRepository.GetFirstKeyedAfterAsync)).Should().Be(reads);
         (await SuspensionsAsync()).Should().ContainSingle(s => s.Id == "pump-suspended-tx:late")
             .Which.End.Should().Be(Now.AddMinutes(endsAt));
     }
@@ -1749,7 +1766,7 @@ public class TreatmentDecomposerPumpSuspensionStoreTests : IDisposable
 
     /// <summary>How often the stored event <paramref name="id"/>, not of the upload, was read by its id.</summary>
     private int OpenerReads(string id) =>
-        _eventCalls.Count(c => c.Name == nameof(IDeviceEventRepository.GetByLegacyIdsAsync)
+        _eventCalls.Count(c => c.Name == nameof(IDeviceEventRepository.GetByLegacyIdsPastClampAsync)
             && c.Args![0] is IEnumerable<string> ids && ids.Contains(id));
 
     /// <summary>
@@ -2075,7 +2092,7 @@ public class TreatmentDecomposerPumpSuspensionStoreTests : IDisposable
             ],
             WriteOrigin.Live, default, new TreatmentDecomposition());
 
-        reads.Should().Equal(nameof(IDeviceEventRepository.GetDecomposedTimelineAsync));
+        reads.Should().Equal(nameof(IDeviceEventRepository.GetKeyedTimelineAsync));
     }
 
     /// <summary>A device-event store that records each read of the stored suspends and resumes.</summary>
@@ -2095,7 +2112,7 @@ public class TreatmentDecomposerPumpSuspensionStoreTests : IDisposable
 
         protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
         {
-            if (targetMethod!.Name == nameof(IDeviceEventRepository.GetDecomposedTimelineAsync))
+            if (targetMethod!.Name == nameof(IDeviceEventRepository.GetKeyedTimelineAsync))
                 _reads.Add(targetMethod.Name);
             return targetMethod.Invoke(_inner, args);
         }

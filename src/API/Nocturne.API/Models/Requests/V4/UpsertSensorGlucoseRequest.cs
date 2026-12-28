@@ -28,7 +28,8 @@ public class UpsertSensorGlucoseRequest : IBulkUpsertRequest
     /// Optional reference to the registered <see cref="PatientDevice"/> that produced the reading.
     /// Must resolve to one of the caller's registered devices. When omitted on create, the server
     /// attempts attribution from <see cref="Device"/> and <see cref="DataSource"/>; when omitted on
-    /// update, the existing link is preserved. Send the empty GUID
+    /// update, the existing link is preserved. A create that updates a stored reading keeps its link when
+    /// the server finds no single device. Send the empty GUID
     /// (<c>00000000-0000-0000-0000-000000000000</c>) to state that the reading came from no registered
     /// device: the link is cleared and server-side attribution is skipped for this request.
     /// </summary>
@@ -45,9 +46,10 @@ public class UpsertSensorGlucoseRequest : IBulkUpsertRequest
     public string? DataSource { get; set; }
 
     /// <summary>
-    /// Glucose reading in mg/dL (validated 0-10,000).
+    /// Glucose reading in mg/dL (validated 0-10,000). Required unless <see cref="SmoothedMgdl"/> or
+    /// <see cref="UnsmoothedMgdl"/> is sent, which then gives the reading.
     /// </summary>
-    public double Mgdl { get; set; }
+    public double? Mgdl { get; set; }
 
     /// <summary>
     /// Glucose trend direction (rising, falling, stable, etc.).
@@ -93,6 +95,13 @@ public class UpsertSensorGlucoseRequest : IBulkUpsertRequest
     /// The vendor's raw state behind <see cref="Quality"/>, e.g. <c>G7:Errors/info2</c>.
     /// </summary>
     public string? SensorStatus { get; set; }
+
+    /// <summary>
+    /// Set when the CGM showed LOW (<c>Below</c>) or HIGH (<c>Above</c>), because glucose was past what it
+    /// can measure. Still send a number in <see cref="Mgdl"/>, at the edge of the range or just past it: alerts
+    /// use it. Null when the sensor did not say. Do not work it out from the number.
+    /// </summary>
+    public SensorRangeSide? OutsideSensorRange { get; set; }
 
     /// <summary>
     /// Whether this glucose value is smoothed or unsmoothed.

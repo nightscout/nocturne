@@ -1,11 +1,12 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { error } from "@sveltejs/kit";
 import type { TenantRoleDto } from "@nocturne/api-client";
-import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
+import { pendingQuery, remoteQuery, remoteQueryError } from "#lib/test-stubs/remote-resource.js";
 
 const mocks = vi.hoisted(() => ({ approve: vi.fn() }));
+let unread: unknown;
 
 const viewer: TenantRoleDto = {
   id: "22222222-2222-2222-2222-222222222222",
@@ -30,7 +31,7 @@ const requests = [
 ];
 
 vi.mock("#lib/api/generated/accessRequests.generated.remote.js", () => ({
-  getPendingRequests: () => remoteQuery(() => requests),
+  getPendingRequests: () => unread ?? remoteQuery(() => requests),
   approve: mocks.approve,
   deny: () => Promise.resolve(),
 }));
@@ -41,7 +42,7 @@ vi.mock("#lib/api/generated/roles.generated.remote.js", () => ({
 import AccessRequestsPage from "./+page.svelte";
 
 async function approveSamAsViewer() {
-  render(AccessRequestsPage);
+  await render(AccessRequestsPage);
   await page.getByText("Viewer", { exact: true }).first().click();
   await page.getByRole("button", { name: "Approve" }).first().click();
 }
@@ -53,7 +54,7 @@ describe("access requests approval", () => {
   });
 
   it("offers only the roles the approver can grant", async () => {
-    render(AccessRequestsPage);
+    await render(AccessRequestsPage);
 
     await expect.element(page.getByRole("checkbox", { name: "Viewer" }).first()).toBeVisible();
     expect(page.getByRole("checkbox", { name: "Owner" }).elements()).toHaveLength(0);
@@ -77,7 +78,7 @@ describe("access requests approval", () => {
     await approveSamAsViewer();
 
     const alerts = page.getByRole("alert");
-    await expect.element(alerts).toHaveTextContent("'statistics.read' is not a known permission.");
+    await expect.element(alerts).toMatchTextContent("'statistics.read' is not a known permission.");
     expect(alerts.elements()).toHaveLength(1);
 
     const alert = alerts.element();
@@ -86,5 +87,29 @@ describe("access requests approval", () => {
     expect(follows(page.getByText("Sam", { exact: true }).element(), alert)).toBe(true);
     expect(follows(alert, page.getByText("Jo", { exact: true }).element())).toBe(true);
     expect(page.getByText("Access request approved.").elements()).toHaveLength(0);
+  });
+});
+
+describe("a list that is not read", () => {
+  afterEach(() => {
+    unread = undefined;
+  });
+
+  it("does not say that it is empty while it loads", async () => {
+    unread = pendingQuery();
+    await render(AccessRequestsPage);
+
+    await expect.element(page.getByRole("status", { name: "Loading" }).first()).toBeVisible();
+    expect(page.getByText("No pending access requests").elements()).toHaveLength(0);
+  });
+
+  it("says that it could not be read after a failure", async () => {
+    unread = remoteQueryError(new Error("no answer"));
+    await render(AccessRequestsPage);
+
+    await expect
+      .element(page.getByText("Could not load the access requests. Reload the page to try again."))
+      .toBeVisible();
+    expect(page.getByText("No pending access requests").elements()).toHaveLength(0);
   });
 });

@@ -80,9 +80,7 @@
                 />
                 <div class="flex-1">
                   <span>{food.name}</span>
-                  <span class="ml-2 text-xs text-muted-foreground">
-                    {food.carbs}g carbs
-                  </span>
+                  <span class="ml-2 text-xs text-muted-foreground">{food.carbs}g carbs</span>
                 </div>
               </Command.Item>
             {/each}
@@ -107,9 +105,7 @@
                 />
                 <div class="flex-1">
                   <span>{food.name}</span>
-                  <span class="ml-2 text-xs text-muted-foreground">
-                    {food.carbs}g carbs
-                  </span>
+                  <span class="ml-2 text-xs text-muted-foreground">{food.carbs}g carbs</span>
                 </div>
               </Command.Item>
             {/each}
@@ -133,9 +129,7 @@
                 />
                 <div class="flex-1">
                   <span>{food.name}</span>
-                  <span class="ml-2 text-xs text-muted-foreground">
-                    {food.carbs}g carbs
-                  </span>
+                  <span class="ml-2 text-xs text-muted-foreground">{food.carbs}g carbs</span>
                 </div>
                 {#if food.category}
                   <Badge variant="outline">

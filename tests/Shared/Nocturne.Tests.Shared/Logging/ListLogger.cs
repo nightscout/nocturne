@@ -77,6 +77,12 @@ public class ListLogger : ILogger
         return null;
     }
 
+    /// <summary>
+    /// Runs on the writing thread after each message is kept, outside the lock, so a test can hold the code that
+    /// logged at that point.
+    /// </summary>
+    public Action<string>? Written { get; set; }
+
     public bool IsEnabled(LogLevel logLevel) => true;
 
     public void Log<TState>(
@@ -96,6 +102,8 @@ public class ListLogger : ILogger
             Entries.Add((logLevel, message, exception));
             Properties.Add(properties);
         }
+
+        Written?.Invoke(message);
     }
 
     private List<string> MessagesAt(Func<LogLevel, bool> level)

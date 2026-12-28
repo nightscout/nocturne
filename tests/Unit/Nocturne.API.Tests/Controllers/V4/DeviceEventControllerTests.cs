@@ -13,6 +13,7 @@ using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Xunit;
+using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
 
 namespace Nocturne.API.Tests.Controllers.V4;
@@ -23,13 +24,25 @@ public class DeviceEventControllerTests
     private readonly Mock<IDeviceEventRepository> _repoMock = new();
     private readonly Mock<IPatientDeviceRepository> _patientDevicesMock = new();
     private readonly Mock<IPatientDeviceStamper> _deviceStamperMock = new();
+    private readonly Mock<ITreatmentService> _treatmentsMock = new();
+
+    public DeviceEventControllerTests()
+    {
+        _treatmentsMock.Setup(t => t.EditPumpEventsAsync(
+                It.IsAny<IReadOnlyCollection<(DeviceEvent Stored, DeviceEvent Sent)>>(), It.IsAny<Func<Task<DeviceEvent>>>()))
+            .Returns((IReadOnlyCollection<(DeviceEvent, DeviceEvent)> _, Func<Task<DeviceEvent>> write) => write());
+        _treatmentsMock.Setup(t => t.EditPumpEventsAsync(
+                It.IsAny<IReadOnlyCollection<(DeviceEvent Stored, DeviceEvent Sent)>>(), It.IsAny<Func<Task<DeviceEvent[]>>>()))
+            .Returns((IReadOnlyCollection<(DeviceEvent, DeviceEvent)> _, Func<Task<DeviceEvent[]>> write) => write());
+    }
 
     private DeviceEventController CreateController()
     {
         var controller = new DeviceEventController(
             _repoMock.Object,
             _patientDevicesMock.Object,
-            _deviceStamperMock.Object);
+            _deviceStamperMock.Object,
+            _treatmentsMock.Object);
 
         controller.ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() };
         return controller;
@@ -97,7 +110,7 @@ public class DeviceEventControllerTests
         persisted!.Should().SatisfyRespectively(
             site => site.PatientDeviceId.Should().Be(stamped),
             sensorChange => sensorChange.PatientDeviceId.Should().Be(stamped),
-            cleared => cleared.PatientDeviceId.Should().BeNull(),
+            cleared => cleared.PatientDeviceId.Should().Be(PatientDeviceIds.None),
             sensorStart => sensorStart.PatientDeviceId.Should().Be(stamped));
     }
 
@@ -250,7 +263,7 @@ public class DeviceEventControllerTests
 
         result.Result.Should().BeOfType<CreatedAtActionResult>();
         persisted.Should().NotBeNull();
-        persisted!.PatientDeviceId.Should().BeNull();
+        persisted!.PatientDeviceId.Should().Be(PatientDeviceIds.None);
         VerifyStamperNeverRan();
     }
 
@@ -276,7 +289,7 @@ public class DeviceEventControllerTests
 
         result.Result.Should().BeOfType<OkObjectResult>();
         updated.Should().NotBeNull();
-        updated!.PatientDeviceId.Should().BeNull();
+        updated!.PatientDeviceId.Should().Be(PatientDeviceIds.None);
         VerifyStamperNeverRan();
     }
 

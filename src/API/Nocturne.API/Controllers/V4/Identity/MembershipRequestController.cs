@@ -62,7 +62,6 @@ public class MembershipRequestController(
     /// </summary>
     [HttpGet("mine")]
     [Authorize]
-    [RemoteQuery]
     [ProducesResponseType(typeof(MembershipRequestDto), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetMyRequest(CancellationToken ct)
     {

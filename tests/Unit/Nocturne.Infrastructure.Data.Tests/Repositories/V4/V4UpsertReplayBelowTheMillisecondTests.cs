@@ -14,15 +14,16 @@ using Nocturne.Tests.Shared.Infrastructure;
 namespace Nocturne.Infrastructure.Data.Tests.Repositories.V4;
 
 /// <summary>
-/// A record sent again with a time below the millisecond holds what its row stored, which the save cut
-/// to the millisecond: every upsert path reads it as unchanged, leaves the row unwritten and reports no
-/// update.
+/// A record sent again with a time below the millisecond and a device name longer than its column holds what
+/// its row stored, which the save cut: every upsert path reads it as unchanged, leaves the row unwritten and
+/// reports no update.
 /// </summary>
 [Trait("Category", "Unit")]
 [Trait("Category", "Repository")]
 public class V4UpsertReplayBelowTheMillisecondTests : IDisposable
 {
     private static readonly Guid Tenant = Guid.Parse("00000000-0000-0000-0000-00000000000c");
+    private static readonly string LongDevice = "loop://".PadRight(300, 'x');
     private static readonly DateTime At = new DateTime(2026, 6, 1, 8, 0, 0, 123, DateTimeKind.Utc).AddTicks(4560);
 
     private readonly FakeTimeProvider _clock = new(new DateTimeOffset(2026, 6, 1, 9, 0, 0, TimeSpan.Zero));
@@ -57,7 +58,7 @@ public class V4UpsertReplayBelowTheMillisecondTests : IDisposable
 
     [Theory]
     [MemberData(nameof(Cases))]
-    public async Task ARecordSentAgainBelowTheMillisecond_IsUnchanged(string type, string path)
+    public async Task ARecordSentAgainThatTheSaveCut_IsUnchanged(string type, string path)
     {
         var linker = Mock.Of<IDuplicateLinker>();
         var audit = new TestAuditActor();
@@ -72,19 +73,19 @@ public class V4UpsertReplayBelowTheMillisecondTests : IDisposable
                 await ReplayAsync(
                     new SensorGlucoseRepository(contexts, linker, audit, NullLogger<SensorGlucoseRepository>.Instance, TimeProvider.System, changes.Object),
                     path,
-                    sync => new SensorGlucose { Timestamp = At, Mgdl = 120, DataSource = "aaps", SyncIdentifier = sync });
+                    sync => new SensorGlucose { Timestamp = At, Mgdl = 120, Device = LongDevice, DataSource = "aaps", SyncIdentifier = sync });
                 break;
             case "bolus":
                 await ReplayAsync(
                     new BolusRepository(contexts, linker, audit, NullLogger<BolusRepository>.Instance, changes.Object),
                     path,
-                    sync => new Bolus { Timestamp = At, Insulin = 1.5, DataSource = "aaps", SyncIdentifier = sync });
+                    sync => new Bolus { Timestamp = At, Insulin = 1.5, Device = LongDevice, DataSource = "aaps", SyncIdentifier = sync });
                 break;
             case "meter glucose":
                 await ReplayAsync(
                     new MeterGlucoseRepository(contexts, audit, NullLogger<MeterGlucoseRepository>.Instance, changes.Object),
                     path,
-                    _ => new MeterGlucose { Timestamp = At, Mgdl = 140, DataSource = "aaps" });
+                    _ => new MeterGlucose { Timestamp = At, Mgdl = 140, Device = LongDevice, DataSource = "aaps" });
                 break;
             default:
                 await ReplayAsync(
@@ -94,7 +95,7 @@ public class V4UpsertReplayBelowTheMillisecondTests : IDisposable
                     {
                         StartTimestamp = At, EndTimestamp = At.AddMinutes(30), Rate = 0.8,
                         Origin = TempBasalOrigin.Algorithm, OriginEvidence = TempBasalOriginEvidence.Reported,
-                        DataSource = "aaps", SyncIdentifier = sync,
+                        Device = LongDevice, App = LongDevice, DataSource = "aaps", SyncIdentifier = sync,
                     });
                 break;
         }

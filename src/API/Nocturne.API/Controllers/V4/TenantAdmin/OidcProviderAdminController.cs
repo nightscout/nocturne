@@ -6,6 +6,7 @@ using Microsoft.EntityFrameworkCore;
 using OpenApi.Remote.Attributes;
 using Nocturne.API.Authorization;
 using Nocturne.API.Extensions;
+using Nocturne.API.Controllers.V4.Base;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Models.Authorization;
 
@@ -98,7 +99,6 @@ public class OidcProviderAdminController : ControllerBase
         => Ok(new ConfigManagedResponse(_providerService.IsConfigManaged));
 
     [HttpGet("{id:guid}")]
-    [RemoteQuery]
     [ProducesResponseType(typeof(OidcProviderResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> GetById(Guid id)
@@ -110,6 +110,7 @@ public class OidcProviderAdminController : ControllerBase
     [HttpPut("{id:guid}")]
     [RemoteCommand(Invalidates = ["GetAll"])]
     [ProducesResponseType(typeof(OidcProviderResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<IActionResult> Update(
@@ -119,6 +120,14 @@ public class OidcProviderAdminController : ControllerBase
 
         var existing = await _providerService.GetProviderByIdAsync(id);
         if (existing is null or { IsNocturneRelay: true }) return NotFound();
+
+        if (request.RemoveClientSecret)
+        {
+            if (!string.IsNullOrEmpty(request.ClientSecret))
+                return this.BadRequestProblem("A request cannot both set and remove the client secret.");
+            if (request.ProviderType == OidcProviderType.Apple)
+                return this.BadRequestProblem("Sign in with Apple needs its private key, so it cannot be removed.");
+        }
 
         if (existing.IsEnabled && !request.IsEnabled && !force)
         {
@@ -134,7 +143,7 @@ public class OidcProviderAdminController : ControllerBase
             OidcIssuer.Stored(existing.IssuerUrl), OidcIssuer.Stored(request.IssuerUrl), StringComparison.OrdinalIgnoreCase);
         existing.IssuerUrl = request.IssuerUrl;
         existing.ClientId = request.ClientId;
-        if (request.ClientSecret is not null)
+        if (request.ClientSecret is not null || request.RemoveClientSecret)
             existing.ClientSecret = request.ClientSecret;
         existing.Scopes = request.Scopes ?? existing.Scopes;
         existing.ClaimMappings = request.ClaimMappings ?? existing.ClaimMappings;
@@ -147,7 +156,7 @@ public class OidcProviderAdminController : ControllerBase
             request.TrustEmailForAccountMatching
             ?? (sameIssuer ? existing.TrustEmailForAccountMatching : OidcEmailTrust.IsTrustedByDefault(request.IssuerUrl));
 
-        var updated = await _providerService.UpdateProviderAsync(existing);
+        var updated = await _providerService.UpdateProviderAsync(existing, request.RemoveClientSecret);
         return updated is null ? NotFound() : Ok(OidcProviderResponse.FromDomain(updated));
     }
 
@@ -370,9 +379,36 @@ public record CreateOidcProviderRequest(
     AppleProviderSettings? Apple = null,
     bool? TrustEmailForAccountMatching = null);
 
+/// <param name="Name">The name people see for the provider.</param>
+/// <param name="IssuerUrl">
+/// For OpenID Connect, the base URL of the discovery document. For plain OAuth2, the URL that names the provider in the
+/// identities it signs in, such as <c>https://github.com</c>.
+/// </param>
+/// <param name="ClientId">The ID the provider gave this app. For Apple, the Services ID.</param>
+/// <param name="ClientSecret">The secret the provider gave this app; for Apple, the <c>.p8</c> private key. Null keeps the stored one.</param>
+/// <param name="Scopes">The OAuth2 scopes a sign-in asks the provider for. Null keeps the stored ones.</param>
+/// <param name="ClaimMappings">Kept with the provider and returned with it; a sign-in does not read them. Null keeps the stored ones.</param>
+/// <param name="DefaultRoles">The roles a new user from this provider gets. Null keeps the stored ones.</param>
+/// <param name="IsEnabled">Whether people can sign in through the provider; true when left out.</param>
+/// <param name="DisplayOrder">The provider's place on the sign-in page, lowest first; 0 when left out.</param>
+/// <param name="Icon">An icon URL or CSS class for the sign-in button. Null removes the stored one.</param>
+/// <param name="ButtonColor">The color of the sign-in button. Null removes the stored one.</param>
+/// <param name="ProviderType">
+/// The protocol the provider speaks, which decides whether <paramref name="OAuth2"/> or <paramref name="Apple"/> is
+/// needed. OpenID Connect when left out.
+/// </param>
+/// <param name="OAuth2">The endpoints and claims of a plain OAuth2 provider, which needs them. Null removes the stored ones.</param>
+/// <param name="Apple">
+/// The Apple Developer account values a Sign in with Apple provider signs its secret with, which needs them. Null
+/// removes the stored ones.
+/// </param>
 /// <param name="TrustEmailForAccountMatching">
 /// Null keeps the stored setting, or takes the default of a new <paramref name="IssuerUrl"/>: the
 /// stored one was chosen for the old issuer.
+/// </param>
+/// <param name="RemoveClientSecret">
+/// Deletes the stored client secret, for a provider that is now a public client. An empty or absent
+/// <paramref name="ClientSecret"/> alone keeps it. Refused for Apple and beside a new secret.
 /// </param>
 public record UpdateOidcProviderRequest(
     string Name,
@@ -389,8 +425,35 @@ public record UpdateOidcProviderRequest(
     OidcProviderType ProviderType = OidcProviderType.Oidc,
     OAuth2ProviderSettings? OAuth2 = null,
     AppleProviderSettings? Apple = null,
-    bool? TrustEmailForAccountMatching = null);
+    bool? TrustEmailForAccountMatching = null,
+    bool RemoveClientSecret = false);
 
+/// <param name="Id">The provider's ID.</param>
+/// <param name="Name">The name people see for the provider.</param>
+/// <param name="IssuerUrl">
+/// For OpenID Connect, the base URL of the discovery document. For plain OAuth2, the URL that names the provider in the
+/// identities it signs in.
+/// </param>
+/// <param name="ClientId">The ID the provider gave this app. For Apple, the Services ID.</param>
+/// <param name="HasSecret">Whether a client secret is stored. The secret itself is never returned.</param>
+/// <param name="Scopes">The OAuth2 scopes a sign-in asks the provider for.</param>
+/// <param name="ClaimMappings">Kept with the provider; a sign-in does not read them.</param>
+/// <param name="DefaultRoles">The roles a new user from this provider gets.</param>
+/// <param name="IsEnabled">Whether people can sign in through the provider.</param>
+/// <param name="DisplayOrder">The provider's place on the sign-in page, lowest first.</param>
+/// <param name="Icon">An icon URL or CSS class for the sign-in button.</param>
+/// <param name="ButtonColor">The color of the sign-in button.</param>
+/// <param name="ProviderType">The protocol the provider speaks.</param>
+/// <param name="OAuth2">The endpoints and claims of a plain OAuth2 provider.</param>
+/// <param name="Apple">The Apple Developer account values a Sign in with Apple provider signs its secret with.</param>
+/// <param name="TrustEmailForAccountMatching">
+/// Whether a verified email address the provider sends may find an existing account, which is then offered to add the
+/// sign-in.
+/// </param>
+/// <param name="ClientSecretUnreadable">
+/// The stored client secret cannot be decrypted, so nobody can sign in with this provider until it is
+/// entered again. <paramref name="HasSecret"/> stays true: a secret is stored.
+/// </param>
 public record OidcProviderResponse(
     Guid Id,
     string Name,
@@ -407,14 +470,15 @@ public record OidcProviderResponse(
     OidcProviderType ProviderType,
     OAuth2ProviderSettings? OAuth2,
     AppleProviderSettings? Apple,
-    bool TrustEmailForAccountMatching)
+    bool TrustEmailForAccountMatching,
+    bool ClientSecretUnreadable)
 {
     public static OidcProviderResponse FromDomain(OidcProvider p) => new(
         p.Id,
         p.Name,
         p.IssuerUrl,
         p.ClientId,
-        HasSecret: !string.IsNullOrEmpty(p.ClientSecret),
+        HasSecret: !string.IsNullOrEmpty(p.ClientSecret) || p.ClientSecretUnreadable,
         p.Scopes,
         p.ClaimMappings,
         p.DefaultRoles,
@@ -425,7 +489,8 @@ public record OidcProviderResponse(
         p.ProviderType,
         p.OAuth2,
         p.Apple,
-        p.TrustEmailForAccountMatching);
+        p.TrustEmailForAccountMatching,
+        p.ClientSecretUnreadable);
 }
 
 public record ConfigManagedResponse(bool IsConfigManaged);

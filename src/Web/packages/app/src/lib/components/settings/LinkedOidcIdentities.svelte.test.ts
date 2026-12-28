@@ -1,7 +1,7 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
-import { describe, it, expect, beforeEach, vi } from "vitest";
-import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
+import { afterEach, describe, it, expect, beforeEach, vi } from "vitest";
+import { pendingQuery, remoteQuery, remoteQueryError } from "#lib/test-stubs/remote-resource.js";
 
 const ACME = "7c1d2e3f-0000-4000-8000-000000000001";
 const RELAY = "7c1d2e3f-0000-4000-8000-000000000002";
@@ -14,12 +14,14 @@ const relayChoices = [
 const state = vi.hoisted(() => ({
   hardNavigate: vi.fn((_url: string) => {}),
   relayNeedsPasskey: false,
+  unread: undefined as unknown,
   identities: [] as Record<string, unknown>[],
   providers: [] as Record<string, unknown>[],
 }));
 
 vi.mock("#lib/api/generated/oidcs.generated.remote.js", () => ({
   getLinkedIdentities: () =>
+    state.unread ??
     remoteQuery(() => ({
       identities: state.identities,
       relayNeedsPasskey: state.relayNeedsPasskey,
@@ -43,7 +45,7 @@ vi.mock("water-ui", async (importOriginal) => ({
 import LinkedOidcIdentities from "./LinkedOidcIdentities.svelte";
 
 async function openPicker() {
-  render(LinkedOidcIdentities, { props: { primaryAuthFactorCount: 1 } });
+  await render(LinkedOidcIdentities, { props: { primaryAuthFactorCount: 1 } });
   await page.getByRole("button", { name: "Link an account" }).click();
 }
 
@@ -202,7 +204,7 @@ describe("LinkedOidcIdentities", () => {
         keptForOwnerSignIn: true,
       },
     ];
-    render(LinkedOidcIdentities, { props: { primaryAuthFactorCount: 2 } });
+    await render(LinkedOidcIdentities, { props: { primaryAuthFactorCount: 2 } });
 
     await expect
       .element(page.getByText(/Without this sign-in method, you can sign in only through Nocturne/))
@@ -239,7 +241,7 @@ describe("LinkedOidcIdentities", () => {
     });
 
     it("names the account at each provider that gives one", async () => {
-      render(LinkedOidcIdentities, { primaryAuthFactorCount: 2 });
+      await render(LinkedOidcIdentities, { primaryAuthFactorCount: 2 });
 
       await expect.element(page.getByText("octocat")).toBeVisible();
       await expect.element(page.getByText("member@example.com")).toBeVisible();
@@ -247,16 +249,16 @@ describe("LinkedOidcIdentities", () => {
     });
 
     it("labels a display name as a name, so it does not read as the account's login", async () => {
-      render(LinkedOidcIdentities, { primaryAuthFactorCount: 2 });
+      await render(LinkedOidcIdentities, { primaryAuthFactorCount: 2 });
 
       await expect
         .element(page.getByTestId("linked-display-name"))
-        .toHaveTextContent("Name: Mona Lisa");
+        .toMatchTextContent("Name: Mona Lisa");
       expect(page.getByTestId("linked-display-name").elements()).toHaveLength(1);
     });
 
     it("names the account to remove", async () => {
-      render(LinkedOidcIdentities, { primaryAuthFactorCount: 2 });
+      await render(LinkedOidcIdentities, { primaryAuthFactorCount: 2 });
 
       await page.getByRole("button").nth(1).click();
 
@@ -277,7 +279,7 @@ describe("LinkedOidcIdentities", () => {
           loginName: "hubot",
         },
       ];
-      render(LinkedOidcIdentities, { primaryAuthFactorCount: 2 });
+      await render(LinkedOidcIdentities, { primaryAuthFactorCount: 2 });
 
       await expect
         .element(page.getByRole("button", { name: "Remove GitHub", exact: true }))
@@ -295,5 +297,31 @@ describe("LinkedOidcIdentities", () => {
         .element(page.getByText("You will no longer be able to sign in with this sign-in method."))
         .toBeVisible();
     });
+  });
+});
+
+describe("a list that is not read", () => {
+  afterEach(() => {
+    state.unread = undefined;
+  });
+
+  it("does not say that it is empty while it loads", async () => {
+    state.unread = pendingQuery();
+    await render(LinkedOidcIdentities, { props: { primaryAuthFactorCount: 1 } });
+
+    await expect.element(page.getByRole("status", { name: "Loading" }).first()).toBeVisible();
+    expect(page.getByText("No linked sign-in methods").elements()).toHaveLength(0);
+  });
+
+  it("says that it could not be read after a failure", async () => {
+    state.unread = remoteQueryError(new Error("no answer"));
+    await render(LinkedOidcIdentities, { props: { primaryAuthFactorCount: 1 } });
+
+    await expect
+      .element(
+        page.getByText("Could not load the linked sign-in methods. Reload the page to try again.")
+      )
+      .toBeVisible();
+    expect(page.getByText("No linked sign-in methods").elements()).toHaveLength(0);
   });
 });

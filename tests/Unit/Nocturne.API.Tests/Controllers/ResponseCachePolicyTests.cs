@@ -10,8 +10,14 @@ namespace Nocturne.API.Tests.Controllers;
 
 /// <summary>
 /// Pins the <see cref="ResponseCacheAttribute"/> posture of every cache-annotated read, so a
-/// duration cannot be reintroduced on an endpoint that must not carry one.
+/// duration cannot be reintroduced on an endpoint that must not carry one. Row level security narrows
+/// a database read, not a cache hit, so a tenant read is never <c>public</c>.
 /// </summary>
+/// <remarks>
+/// A <c>Cache-Control</c> header a controller writes by hand follows the same rule and is not seen here;
+/// <c>V3CacheControlTests</c> pins those of the V3 reads. <c>WrappedPublicController</c> gives the reason for
+/// the one exception.
+/// </remarks>
 public class ResponseCachePolicyTests
 {
     private static ResponseCacheAttribute CacheOn(Type controller, string action)
@@ -47,6 +53,7 @@ public class ResponseCachePolicyTests
     [InlineData(typeof(ProfileController), nameof(ProfileController.GetActiveSchedules))]
     [InlineData(typeof(PredictionController), nameof(PredictionController.GetProfileSnapshot))]
     [InlineData(typeof(TreatmentLogController), nameof(TreatmentLogController.GetStats))]
+    [InlineData(typeof(TreatmentLogController), nameof(TreatmentLogController.GetDeleted))]
     public void MutableReads_AreNeverStored(Type controller, string action)
     {
         var cache = CacheOn(controller, action);
@@ -83,7 +90,10 @@ public class ResponseCachePolicyTests
     [InlineData(typeof(StatisticsController), nameof(StatisticsController.GetRangeAnalytics), 60)]
     [InlineData(typeof(StatisticsController), nameof(StatisticsController.GetPeriodComparison), 60)]
     [InlineData(typeof(StatisticsController), nameof(StatisticsController.GetWeekdayAverages), 60)]
+    [InlineData(typeof(StatisticsController), nameof(StatisticsController.GetTimeInRangeTrend), 60)]
     [InlineData(typeof(SensorIntegrityController), nameof(SensorIntegrityController.Analyze), 60)]
+    [InlineData(typeof(SensorIntegrityController), nameof(SensorIntegrityController.GetTrace), 60)]
+    [InlineData(typeof(GlucoseGapsController), nameof(GlucoseGapsController.GetGlucoseGaps), 60)]
     [InlineData(typeof(CgmComparisonController), nameof(CgmComparisonController.Compare), 60)]
     [InlineData(typeof(ChartDataController), nameof(ChartDataController.GetBasalSeries), 60)]
     public void ClampNarrowedReads_KeepTheirWindowInTheCallersCacheOnly(Type controller, string action, int seconds)
@@ -113,6 +123,8 @@ public class ResponseCachePolicyTests
             .Select(x => x.Action)
             .ToList();
 
-        shared.Should().BeEmpty();
+        shared.Should().BeEmpty(
+            "the shared cache answers before authentication, from a key of host, query and Cookie, so one caller's body "
+            + "reaches another; use ResponseCacheLocation.Client, or NoStore for a read the caller can change");
     }
 }

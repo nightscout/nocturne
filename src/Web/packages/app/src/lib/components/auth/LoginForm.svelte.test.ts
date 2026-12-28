@@ -82,6 +82,14 @@ const signIn = vi.hoisted(() => {
     invalidate: vi.fn(async (_key: string) => {}),
     goto: vi.fn(async (_url: string, _options?: unknown) => {}),
     hardNavigate: vi.fn((_url: string) => {}),
+    beforeNavigate: undefined as
+      | undefined
+      | ((navigation: {
+          type: string;
+          willUnload: boolean;
+          to: { url: URL };
+          cancel: () => void;
+        }) => void),
     authenticatorEnhance: undefined as
       | undefined
       | ((args: { submit: () => Submitted }) => Promise<void>),
@@ -123,6 +131,8 @@ vi.mock("$app/navigation", async (importOriginal) => ({
   invalidateAll: () => signIn.invalidateAll(),
   invalidate: (key: string) => signIn.invalidate(key),
   goto: (url: string, options?: unknown) => signIn.goto(url, options),
+  beforeNavigate: (guard: NonNullable<typeof signIn.beforeNavigate>) =>
+    (signIn.beforeNavigate = guard),
 }));
 
 import LoginForm from "./LoginForm.svelte";
@@ -171,8 +181,8 @@ afterEach(() => {
  * Opens the sign-in prompt over the real form; `asked` answers as the caller that opened it would
  * hear.
  */
-function openSignInDialog() {
-  render(ConfirmIdentityDialog);
+async function openSignInDialog() {
+  await render(ConfirmIdentityDialog);
   const asked = confirmIdentity.request();
   const settled = vi.fn();
   void asked.then(settled);
@@ -189,7 +199,7 @@ describe("LoginForm on a tenantless host", () => {
   it("renders a provider sign-in button when a provider is available", async () => {
     providers = [{ id: "provider-1", name: "Example SSO" }];
 
-    render(LoginForm, { props: { tenantless: true } });
+    await render(LoginForm, { props: { tenantless: true } });
 
     // The only sign-in affordance the tenantless page can offer.
     await expect
@@ -200,7 +210,7 @@ describe("LoginForm on a tenantless host", () => {
   it("tells the visitor where to sign in when no provider is available", async () => {
     providers = [];
 
-    render(LoginForm, { props: { tenantless: true } });
+    await render(LoginForm, { props: { tenantless: true } });
 
     await expect.element(page.getByText("Open your tenant's address to sign in.")).toBeVisible();
     await expect
@@ -224,7 +234,7 @@ describe("LoginForm with each upstream of Nocturne Relay as a choice", () => {
   });
 
   it("signs in through the upstream the button names", async () => {
-    render(LoginForm, { props: { tenantless: true } });
+    await render(LoginForm, { props: { tenantless: true } });
 
     await page.getByRole("button", { name: "Sign in with Discord" }).click();
 
@@ -238,7 +248,7 @@ describe("LoginForm with each upstream of Nocturne Relay as a choice", () => {
   });
 
   it("says a choice goes through Nocturne Relay only beside a direct provider of the same name", async () => {
-    render(LoginForm, { props: { tenantless: true } });
+    await render(LoginForm, { props: { tenantless: true } });
 
     await expect
       .element(page.getByRole("button", { name: "Sign in with GitHub", exact: true }))
@@ -271,7 +281,7 @@ describe("LoginForm ordering by last-used method", () => {
   });
 
   it("leads with the passkey button when nothing has been used yet", async () => {
-    render(LoginForm, { props: {} });
+    await render(LoginForm, { props: {} });
 
     const order = await buttonOrder();
     expect(order[0]).toBe("Sign in with passkey");
@@ -284,7 +294,7 @@ describe("LoginForm ordering by last-used method", () => {
   it("leads with the provider that last worked, and says so", async () => {
     setLastSignIn({ method: "oidc", providerId: GITHUB });
 
-    render(LoginForm, { props: {} });
+    await render(LoginForm, { props: {} });
 
     const order = await buttonOrder();
     expect(order[0]).toBe("Sign in with GitHub Last used");
@@ -300,7 +310,7 @@ describe("LoginForm ordering by last-used method", () => {
   it("badges the passkey button when that is what last worked", async () => {
     setLastSignIn({ method: "passkey", providerId: null });
 
-    render(LoginForm, { props: {} });
+    await render(LoginForm, { props: {} });
 
     const order = await buttonOrder();
     expect(order[0]).toBe("Sign in with passkey Last used");
@@ -310,7 +320,7 @@ describe("LoginForm ordering by last-used method", () => {
   it("keeps the operator's provider order when the hint names none of them", async () => {
     setLastSignIn({ method: "oidc", providerId: "00000000-0000-0000-0000-000000000000" });
 
-    render(LoginForm, { props: {} });
+    await render(LoginForm, { props: {} });
 
     const order = await buttonOrder();
     expect(order[0]).toBe("Sign in with passkey");
@@ -320,7 +330,7 @@ describe("LoginForm ordering by last-used method", () => {
   it("badges the provider on a tenantless host too", async () => {
     setLastSignIn({ method: "oidc", providerId: GITHUB });
 
-    render(LoginForm, { props: { tenantless: true } });
+    await render(LoginForm, { props: { tenantless: true } });
 
     const order = await buttonOrder();
     expect(order[0]).toBe("Sign in with GitHub Last used");
@@ -342,7 +352,7 @@ describe("LoginForm after an identity provider asks for the authenticator code",
   });
 
   it("offers to trust the device, off until the visitor selects it", async () => {
-    render(LoginForm, { props: { pendingStepUpToken: "step-up-token" } });
+    await render(LoginForm, { props: { pendingStepUpToken: "step-up-token" } });
 
     const trust = page.getByRole("checkbox", { name: "Trust this device for 30 days" });
     await expect.element(trust).toBeVisible();
@@ -352,7 +362,7 @@ describe("LoginForm after an identity provider asks for the authenticator code",
   it("names the one day when the instance trusts a device for one day", async () => {
     trustedDeviceDays = 1;
 
-    render(LoginForm, { props: { pendingStepUpToken: "step-up-token" } });
+    await render(LoginForm, { props: { pendingStepUpToken: "step-up-token" } });
 
     await expect
       .element(page.getByRole("checkbox", { name: "Trust this device for 1 day" }))
@@ -362,14 +372,14 @@ describe("LoginForm after an identity provider asks for the authenticator code",
   it("does not offer to trust the device when the instance turned that off", async () => {
     trustedDeviceDays = 0;
 
-    render(LoginForm, { props: { pendingStepUpToken: "step-up-token" } });
+    await render(LoginForm, { props: { pendingStepUpToken: "step-up-token" } });
 
     await expect.element(page.getByText("Authenticator code")).toBeVisible();
     await expect.element(page.getByRole("checkbox")).not.toBeInTheDocument();
   });
 
   it.each([false, true])("opens on the code entry (tenantless: %s)", async (tenantless) => {
-    render(LoginForm, { props: { tenantless, pendingStepUpToken: "step-up-token" } });
+    await render(LoginForm, { props: { tenantless, pendingStepUpToken: "step-up-token" } });
 
     await expect.element(page.getByText("Authenticator code")).toBeVisible();
     await expect
@@ -382,7 +392,7 @@ describe("LoginForm after an identity provider asks for the authenticator code",
   });
 
   it("opens on the sign-in buttons without a token", async () => {
-    render(LoginForm, { props: {} });
+    await render(LoginForm, { props: {} });
 
     await expect
       .element(page.getByRole("button", { name: "Sign in with Example SSO" }))
@@ -398,7 +408,7 @@ describe("LoginForm after an identity provider asks for the authenticator code",
     });
 
     it("goes to the return address itself, in place of the refresh SvelteKit would make", async () => {
-      render(LoginForm, {
+      await render(LoginForm, {
         props: { pendingStepUpToken: "step-up-token", returnUrl: "/reports" },
       });
       await expect.element(page.getByTestId("authenticator-step")).toBeVisible();
@@ -415,7 +425,7 @@ describe("LoginForm after an identity provider asks for the authenticator code",
 
     it("hands a dialog's sign-in back after refreshing the page data, without navigating", async () => {
       const onSuccess = vi.fn();
-      render(LoginForm, {
+      await render(LoginForm, {
         props: { pendingStepUpToken: "step-up-token", onSuccess },
       });
       await expect.element(page.getByTestId("authenticator-step")).toBeVisible();
@@ -432,7 +442,7 @@ describe("LoginForm after an identity provider asks for the authenticator code",
       let finish!: () => void;
       const onSuccess = vi.fn(() => new Promise<void>((resolve) => (finish = resolve)));
       const onBusyChange = vi.fn();
-      render(LoginForm, {
+      await render(LoginForm, {
         props: { pendingStepUpToken: "step-up-token", onSuccess, onBusyChange },
       });
       await expect.element(page.getByTestId("authenticator-step")).toBeVisible();
@@ -469,7 +479,7 @@ describe("LoginForm after a passkey sign-in that issued the first recovery codes
 
   it("asks for the first codes, since it shows them", async () => {
     signIn.result = { success: true, accessToken: "t" };
-    render(LoginForm, { props: { returnUrl: "/reports" } });
+    await render(LoginForm, { props: { returnUrl: "/reports" } });
 
     await page.getByRole("button", { name: "Sign in with passkey" }).click();
 
@@ -486,7 +496,7 @@ describe("LoginForm after a passkey sign-in that issued the first recovery codes
       accessToken: "t",
       recoveryCodes: ["AAAAA-BBBBB", "CCCCC-DDDDD"],
     };
-    render(LoginForm, { props: { returnUrl: "/reports" } });
+    await render(LoginForm, { props: { returnUrl: "/reports" } });
 
     await page.getByRole("button", { name: "Sign in with passkey" }).click();
 
@@ -508,7 +518,7 @@ describe("LoginForm after a passkey sign-in that issued the first recovery codes
   it("refreshes the page data before handing a dialog's sign-in back, once the codes are saved", async () => {
     signIn.result = { success: true, accessToken: "t", recoveryCodes: ["AAAAA-BBBBB"] };
     const onSuccess = vi.fn();
-    render(LoginForm, { props: { onSuccess } });
+    await render(LoginForm, { props: { onSuccess } });
 
     await page.getByRole("button", { name: "Sign in with passkey" }).click();
     await expect.element(page.getByText("AAAAA-BBBBB")).toBeVisible();
@@ -524,7 +534,7 @@ describe("LoginForm after a passkey sign-in that issued the first recovery codes
   it("still shows the codes when the session cookies could not be set, since they are stored and shown nowhere else", async () => {
     signIn.setAuthCookies.mockRejectedValue(new Error("network"));
     signIn.result = { success: true, accessToken: "t", recoveryCodes: ["AAAAA-BBBBB"] };
-    render(LoginForm, { props: { returnUrl: "/reports" } });
+    await render(LoginForm, { props: { returnUrl: "/reports" } });
 
     await page.getByRole("button", { name: "Sign in with passkey" }).click();
 
@@ -536,7 +546,7 @@ describe("LoginForm after a passkey sign-in that issued the first recovery codes
   it("still shows the codes when the session does not validate, since they are stored and shown nowhere else", async () => {
     signIn.setAuthCookies.mockResolvedValue({ success: false });
     signIn.result = { success: true, accessToken: "t", recoveryCodes: ["AAAAA-BBBBB"] };
-    render(LoginForm, { props: { returnUrl: "/reports" } });
+    await render(LoginForm, { props: { returnUrl: "/reports" } });
 
     await page.getByRole("button", { name: "Sign in with passkey" }).click();
 
@@ -549,7 +559,7 @@ describe("LoginForm after a passkey sign-in that issued the first recovery codes
   it("does not report a sign-in as made when the session does not validate and no codes were issued", async () => {
     signIn.setAuthCookies.mockResolvedValue({ success: false });
     signIn.result = { success: true, accessToken: "t" };
-    render(LoginForm, { props: { returnUrl: "/reports" } });
+    await render(LoginForm, { props: { returnUrl: "/reports" } });
 
     await page.getByRole("button", { name: "Sign in with passkey" }).click();
 
@@ -561,7 +571,7 @@ describe("LoginForm after a passkey sign-in that issued the first recovery codes
 
   it("keeps the sign-in dialog open while the codes are on screen", async () => {
     signIn.result = { success: true, accessToken: "t", recoveryCodes: ["AAAAA-BBBBB"] };
-    const { settled } = openSignInDialog();
+    const { settled } = await openSignInDialog();
     await expect.element(page.getByRole("button", { name: "Close" })).toBeVisible();
 
     await page.getByRole("button", { name: "Sign in with passkey" }).click();
@@ -578,7 +588,7 @@ describe("LoginForm after a passkey sign-in that issued the first recovery codes
 
   it("moves straight on when the sign-in issued no codes", async () => {
     signIn.result = { success: true, accessToken: "t" };
-    render(LoginForm, { props: { returnUrl: "/reports" } });
+    await render(LoginForm, { props: { returnUrl: "/reports" } });
 
     await page.getByRole("button", { name: "Sign in with passkey" }).click();
 
@@ -595,7 +605,7 @@ describe("LoginForm after a passkey sign-in that issued the first recovery codes
       recoveryCodes: ["AAAAA-BBBBB"],
     };
     signIn.invalidate.mockClear();
-    const form = render(LoginForm, { props: { returnUrl: "/reports" } });
+    const form = await render(LoginForm, { props: { returnUrl: "/reports" } });
     await page.getByRole("button", { name: "Sign in with passkey" }).click();
     await expect.element(page.getByText("AAAAA-BBBBB")).toBeVisible();
 
@@ -606,13 +616,34 @@ describe("LoginForm after a passkey sign-in that issued the first recovery codes
     expect(signIn.goToReturnUrl).not.toHaveBeenCalled();
   });
 
+  it("hands nothing to the shell once the person chose to leave the codes behind", async () => {
+    signIn.result = { success: true, accessToken: "t", recoveryCodes: ["AAAAA-BBBBB"] };
+    const form = await render(LoginForm, { props: { returnUrl: "/reports" } });
+    await page.getByRole("button", { name: "Sign in with passkey" }).click();
+    await expect.element(page.getByText("AAAAA-BBBBB")).toBeVisible();
+    const cancel = vi.fn();
+
+    signIn.beforeNavigate?.({
+      type: "link",
+      willUnload: false,
+      to: { url: new URL("/terms", window.location.href) },
+      cancel,
+    });
+    expect(cancel).toHaveBeenCalledOnce();
+    await page.getByRole("button", { name: "Leave", exact: true }).click();
+    await vi.waitFor(() => expect(signIn.goto).toHaveBeenCalled());
+    form.unmount();
+
+    expect(lateSignIn.recoveryCodes).toEqual([]);
+  });
+
   it("hands nothing to the shell once the codes are saved", async () => {
     signIn.result = {
       success: true,
       accessToken: "t",
       recoveryCodes: ["AAAAA-BBBBB"],
     };
-    const form = render(LoginForm, { props: { returnUrl: "/reports" } });
+    const form = await render(LoginForm, { props: { returnUrl: "/reports" } });
     await page.getByRole("button", { name: "Sign in with passkey" }).click();
     await page.getByRole("checkbox").click();
     await page.getByRole("button", { name: "Continue" }).click();
@@ -639,7 +670,9 @@ describe("LoginForm after an authenticator sign-in that issued the first recover
   });
 
   it("shows the codes and moves on only once they are saved", async () => {
-    render(LoginForm, { props: { pendingStepUpToken: "step-up-token", returnUrl: "/reports" } });
+    await render(LoginForm, {
+      props: { pendingStepUpToken: "step-up-token", returnUrl: "/reports" },
+    });
     await expect.element(page.getByTestId("authenticator-step")).toBeVisible();
 
     await signIn.authenticatorEnhance!({
@@ -661,7 +694,7 @@ describe("LoginForm after an authenticator sign-in that issued the first recover
   });
 
   it("hands codes it has not saved yet to the shell when the form unmounts", async () => {
-    const form = render(LoginForm, { props: { pendingStepUpToken: "step-up-token" } });
+    const form = await render(LoginForm, { props: { pendingStepUpToken: "step-up-token" } });
     await signIn.authenticatorEnhance!({
       submit: () => submission(Promise.resolve(true)).submitted,
     });
@@ -676,7 +709,7 @@ describe("LoginForm after an authenticator sign-in that issued the first recover
   it("hands the codes to the shell when the answer comes after the form closed", async () => {
     let release!: (value: boolean) => void;
     const answer = new Promise<boolean>((resolve) => (release = resolve));
-    const form = render(LoginForm, { props: { pendingStepUpToken: "step-up-token" } });
+    const form = await render(LoginForm, { props: { pendingStepUpToken: "step-up-token" } });
     await expect.element(page.getByTestId("authenticator-step")).toBeVisible();
     const entered = signIn.authenticatorEnhance!({ submit: () => submission(answer).submitted });
 
@@ -710,7 +743,7 @@ describe("LoginForm after a recovery code is accepted", () => {
   });
 
   async function openRecoveryForm(props: Record<string, unknown> = {}) {
-    const form = render(LoginForm, { props });
+    const form = await render(LoginForm, { props });
     await page.getByRole("button", { name: "Use a recovery code" }).click();
     await expect.element(page.getByRole("button", { name: "Verify recovery code" })).toBeVisible();
     return form;
@@ -741,7 +774,7 @@ describe("LoginForm after a recovery code is accepted", () => {
   });
 
   it("closes the confirm dialog unanswered when a code accepted inside it goes to the enrolment page", async () => {
-    render(ConfirmIdentityDialog);
+    await render(ConfirmIdentityDialog);
     const asked = confirmIdentity.request();
     await page.getByRole("button", { name: "Use a recovery code" }).click();
     const { submitted } = submission(Promise.resolve(true));
@@ -768,7 +801,7 @@ describe("LoginForm after a recovery code is accepted", () => {
     let accept!: (value: boolean) => void;
     const answer = new Promise<boolean>((resolve) => (accept = resolve));
     const onSuccess = vi.fn();
-    render(LateSignInDialog);
+    await render(LateSignInDialog);
     const form = await openRecoveryForm({ onSuccess });
     const { submitted, updates } = submission(answer);
     const pending = signIn.recoveryEnhance!({ submit: () => submitted });
@@ -830,7 +863,7 @@ describe("LoginForm telling its dialog a code is being checked", () => {
 
   async function renderCodeForm(kind: "authenticator" | "recovery") {
     const onBusyChange = vi.fn();
-    render(LoginForm, {
+    await render(LoginForm, {
       props:
         kind === "authenticator"
           ? { pendingStepUpToken: "step-up-token", onBusyChange }
@@ -886,7 +919,7 @@ describe("LoginForm telling its dialog a code is being checked", () => {
 
   it("is not busy when the code form is idle", async () => {
     const onBusyChange = vi.fn();
-    render(LoginForm, {
+    await render(LoginForm, {
       props: { pendingStepUpToken: "step-up-token", onBusyChange },
     });
     await expect.element(page.getByTestId("authenticator-step")).toBeVisible();
@@ -956,7 +989,7 @@ describe("LoginForm telling its dialog a passkey sign-in is in flight", () => {
   it("cannot be closed while login/complete is in flight, and shows the codes it answers with", async () => {
     const request = hold<Record<string, unknown>>();
     signIn.loginComplete.mockImplementation(() => request.promise);
-    const { settled } = openSignInDialog();
+    const { settled } = await openSignInDialog();
     await expect.element(page.getByRole("button", { name: "Close" })).toBeVisible();
 
     await page.getByRole("button", { name: "Sign in with passkey" }).click();
@@ -974,7 +1007,7 @@ describe("LoginForm telling its dialog a passkey sign-in is in flight", () => {
     const ceremony = hold<void>();
     signIn.beforeAssertion = () => ceremony.promise;
     signIn.result = RESULT_WITH_CODES;
-    const { settled } = openSignInDialog();
+    const { settled } = await openSignInDialog();
 
     await page.getByRole("button", { name: "Sign in with passkey" }).click();
 
@@ -989,7 +1022,7 @@ describe("LoginForm telling its dialog a passkey sign-in is in flight", () => {
     const cookies = hold<unknown>();
     signIn.setAuthCookies.mockImplementation(() => cookies.promise);
     signIn.result = RESULT_WITH_CODES;
-    const { settled } = openSignInDialog();
+    const { settled } = await openSignInDialog();
 
     await page.getByRole("button", { name: "Sign in with passkey" }).click();
     await vi.waitFor(() => expect(signIn.setAuthCookies).toHaveBeenCalled());
@@ -1004,7 +1037,7 @@ describe("LoginForm telling its dialog a passkey sign-in is in flight", () => {
     const refresh = hold<void>();
     signIn.invalidateAll.mockImplementationOnce(() => refresh.promise);
     signIn.result = { success: true, accessToken: "t" };
-    const { asked, settled } = openSignInDialog();
+    const { asked, settled } = await openSignInDialog();
 
     await page.getByRole("button", { name: "Sign in with passkey" }).click();
     await vi.waitFor(() => expect(signIn.invalidateAll).toHaveBeenCalled());
@@ -1019,7 +1052,7 @@ describe("LoginForm telling its dialog a passkey sign-in is in flight", () => {
   it("can be closed again when the sign-in is refused", async () => {
     const request = hold<Record<string, unknown>>();
     signIn.loginComplete.mockImplementation(() => request.promise);
-    const { asked } = openSignInDialog();
+    const { asked } = await openSignInDialog();
     await page.getByRole("button", { name: "Sign in with passkey" }).click();
     await vi.waitFor(() => expect(signIn.loginComplete).toHaveBeenCalled());
     await expect.element(page.getByRole("button", { name: "Close" })).not.toBeInTheDocument();
@@ -1034,7 +1067,7 @@ describe("LoginForm telling its dialog a passkey sign-in is in flight", () => {
   it("can be closed again when the request fails", async () => {
     const request = hold<Record<string, unknown>>();
     signIn.loginComplete.mockImplementation(() => request.promise);
-    const { asked } = openSignInDialog();
+    const { asked } = await openSignInDialog();
     await page.getByRole("button", { name: "Sign in with passkey" }).click();
     await vi.waitFor(() => expect(signIn.loginComplete).toHaveBeenCalled());
     await expect.element(page.getByRole("button", { name: "Close" })).not.toBeInTheDocument();
@@ -1051,7 +1084,7 @@ describe("LoginForm telling its dialog a passkey sign-in is in flight", () => {
     signIn.loginComplete.mockImplementation(() => request.promise);
     const onBusyChange = vi.fn();
     const onSuccess = vi.fn();
-    const form = render(LoginForm, { props: { onBusyChange, onSuccess } });
+    const form = await render(LoginForm, { props: { onBusyChange, onSuccess } });
     await page.getByRole("button", { name: "Sign in with passkey" }).click();
     await vi.waitFor(() => expect(lastBusy(onBusyChange)).toBe(true));
 
@@ -1066,7 +1099,7 @@ describe("LoginForm telling its dialog a passkey sign-in is in flight", () => {
     const request = hold<Record<string, unknown>>();
     signIn.loginComplete.mockImplementation(() => request.promise);
     const onBusyChange = vi.fn();
-    const form = render(LoginForm, { props: { onBusyChange } });
+    const form = await render(LoginForm, { props: { onBusyChange } });
     await page.getByRole("button", { name: "Sign in with passkey" }).click();
     await vi.waitFor(() => expect(lastBusy(onBusyChange)).toBe(true));
 
@@ -1092,12 +1125,23 @@ describe("LoginForm telling its dialog a passkey sign-in is in flight", () => {
       expect(signIn.goToReturnUrl).not.toHaveBeenCalled();
     }
 
+    it("asks for each set of codes that waits to be saved", async () => {
+      await lateSignIn.land(["AAAAA-BBBBB"]);
+      await lateSignIn.land(["CCCCC-DDDDD"]);
+      await render(LateSignInDialog);
+      await page.getByRole("checkbox").click();
+      await page.getByRole("button", { name: "Continue" }).click();
+
+      await expect.element(page.getByText("CCCCC-DDDDD")).toBeVisible();
+      await expect.element(page.getByRole("button", { name: "Continue" })).toBeDisabled();
+    });
+
     it("shows the first recovery codes in the shell's dialog until they are saved", async () => {
       const request = hold<Record<string, unknown>>();
       signIn.loginComplete.mockImplementation(() => request.promise);
       const onSuccess = vi.fn();
-      render(LateSignInDialog);
-      const form = render(LoginForm, { props: { onSuccess } });
+      await render(LateSignInDialog);
+      const form = await render(LoginForm, { props: { onSuccess } });
       await page.getByRole("button", { name: "Sign in with passkey" }).click();
       await vi.waitFor(() => expect(signIn.loginComplete).toHaveBeenCalled());
 
@@ -1115,6 +1159,12 @@ describe("LoginForm telling its dialog a passkey sign-in is in flight", () => {
       expectOnlyTheShellRefreshed();
       expect(onSuccess).not.toHaveBeenCalled();
 
+      // The shell's dialog stays over a navigation in the app, so there is nothing to ask.
+      const cancel = vi.fn();
+      const to = { url: new URL("/calendar", window.location.href) };
+      signIn.beforeNavigate?.({ type: "popstate", willUnload: false, to, cancel });
+      expect(cancel).not.toHaveBeenCalled();
+
       await userEvent.keyboard("{Escape}");
       await expect.element(page.getByText("AAAAA-BBBBB")).toBeVisible();
       await page.getByRole("checkbox").click();
@@ -1127,8 +1177,8 @@ describe("LoginForm telling its dialog a passkey sign-in is in flight", () => {
     it("refreshes only the shell's data when the sign-in issued no codes", async () => {
       const request = hold<Record<string, unknown>>();
       signIn.loginComplete.mockImplementation(() => request.promise);
-      render(LateSignInDialog);
-      const form = render(LoginForm, { props: { returnUrl: "/reports" } });
+      await render(LateSignInDialog);
+      const form = await render(LoginForm, { props: { returnUrl: "/reports" } });
       await page.getByRole("button", { name: "Sign in with passkey" }).click();
       await vi.waitFor(() => expect(signIn.loginComplete).toHaveBeenCalled());
 
@@ -1145,7 +1195,7 @@ describe("LoginForm telling its dialog a passkey sign-in is in flight", () => {
       const failures = vi.spyOn(console, "error");
       const request = hold<Record<string, unknown>>();
       signIn.loginComplete.mockImplementation(() => request.promise);
-      const form = render(LoginForm, { props: { returnUrl: "/reports" } });
+      const form = await render(LoginForm, { props: { returnUrl: "/reports" } });
       await page.getByRole("button", { name: "Sign in with passkey" }).click();
       await vi.waitFor(() => expect(signIn.loginComplete).toHaveBeenCalled());
 
@@ -1161,7 +1211,7 @@ describe("LoginForm telling its dialog a passkey sign-in is in flight", () => {
 
     it("starts no navigation and refreshes only the shell's data when the authenticator code lands", async () => {
       const answer = hold<boolean>();
-      const form = render(LoginForm, {
+      const form = await render(LoginForm, {
         props: { pendingStepUpToken: "step-up-token", returnUrl: "/reports" },
       });
       await expect.element(page.getByTestId("authenticator-step")).toBeVisible();
@@ -1181,7 +1231,7 @@ describe("LoginForm telling its dialog a passkey sign-in is in flight", () => {
       const request = hold<Record<string, unknown>>();
       signIn.loginComplete.mockImplementation(() => request.promise);
       const onSuccess = vi.fn();
-      const form = render(LoginForm, { props: { onSuccess } });
+      const form = await render(LoginForm, { props: { onSuccess } });
       await page.getByRole("button", { name: "Sign in with passkey" }).click();
       await vi.waitFor(() => expect(signIn.loginComplete).toHaveBeenCalled());
 
@@ -1197,7 +1247,7 @@ describe("LoginForm telling its dialog a passkey sign-in is in flight", () => {
     it("does not navigate when there is no onSuccess, from the explicit button", async () => {
       const request = hold<Record<string, unknown>>();
       signIn.loginComplete.mockImplementation(() => request.promise);
-      const form = render(LoginForm, { props: { returnUrl: "/reports" } });
+      const form = await render(LoginForm, { props: { returnUrl: "/reports" } });
       await page.getByRole("button", { name: "Sign in with passkey" }).click();
       await vi.waitFor(() => expect(signIn.loginComplete).toHaveBeenCalled());
 
@@ -1214,7 +1264,7 @@ describe("LoginForm telling its dialog a passkey sign-in is in flight", () => {
       const request = hold<Record<string, unknown>>();
       signIn.loginComplete.mockImplementation(() => request.promise);
       const onSuccess = vi.fn();
-      const form = render(LoginForm, { props: { onSuccess } });
+      const form = await render(LoginForm, { props: { onSuccess } });
       await page.getByRole("button", { name: "Sign in with username" }).click();
       await vi.waitFor(() => expect(signIn.loginComplete).toHaveBeenCalled());
 
@@ -1232,7 +1282,7 @@ describe("LoginForm telling its dialog a passkey sign-in is in flight", () => {
       const refresh = hold<void>();
       signIn.invalidateAll.mockImplementationOnce(() => refresh.promise);
       const onSuccess = vi.fn();
-      const form = render(LoginForm, { props: { onSuccess } });
+      const form = await render(LoginForm, { props: { onSuccess } });
       await page.getByRole("button", { name: "Sign in with passkey" }).click();
       await vi.waitFor(() => expect(signIn.invalidateAll).toHaveBeenCalled());
 
@@ -1246,7 +1296,7 @@ describe("LoginForm telling its dialog a passkey sign-in is in flight", () => {
     it("does not call onSuccess when the authenticator code lands after the form is destroyed", async () => {
       const submitted = hold<boolean>();
       const onSuccess = vi.fn();
-      const form = render(LoginForm, {
+      const form = await render(LoginForm, {
         props: { pendingStepUpToken: "step-up-token", onSuccess },
       });
       await expect.element(page.getByTestId("authenticator-step")).toBeVisible();
@@ -1265,7 +1315,7 @@ describe("LoginForm telling its dialog a passkey sign-in is in flight", () => {
       const request = hold<Record<string, unknown>>();
       signIn.loginComplete.mockImplementation(() => request.promise);
       const onSuccess = vi.fn();
-      render(LoginForm, { props: { onSuccess } });
+      await render(LoginForm, { props: { onSuccess } });
       await page.getByRole("button", { name: "Sign in with passkey" }).click();
       await vi.waitFor(() => expect(signIn.loginComplete).toHaveBeenCalled());
 
@@ -1278,7 +1328,7 @@ describe("LoginForm telling its dialog a passkey sign-in is in flight", () => {
   it("is not left locked when the dialog is closed from outside and opened again", async () => {
     const request = hold<Record<string, unknown>>();
     signIn.loginComplete.mockImplementation(() => request.promise);
-    const { asked } = openSignInDialog();
+    const { asked } = await openSignInDialog();
     await page.getByRole("button", { name: "Sign in with passkey" }).click();
     await vi.waitFor(() => expect(signIn.loginComplete).toHaveBeenCalled());
 
@@ -1306,7 +1356,7 @@ describe("LoginForm telling its dialog a passkey sign-in is in flight", () => {
       autofill.fail(abort);
       return explicit.promise;
     };
-    const { settled } = openSignInDialog();
+    const { settled } = await openSignInDialog();
     await page.getByRole("button", { name: "Sign in with username" }).click();
     await expect.element(page.getByRole("button", { name: "Back" })).toBeEnabled();
 
@@ -1324,7 +1374,7 @@ describe("LoginForm telling its dialog a passkey sign-in is in flight", () => {
   describe("through the browser's autofill dropdown", () => {
     async function openUsernameStep(props: Record<string, unknown>) {
       signIn.autofillAvailable = true;
-      const form = render(LoginForm, { props });
+      const form = await render(LoginForm, { props });
       await page.getByRole("button", { name: "Sign in with username" }).click();
       return form;
     }

@@ -105,8 +105,9 @@
       Your changes stay on this page. If you save them, they replace the other changes. If you
       discard your changes, the report opens as it is now.
     {:else if kind === "open"}
-      If you keep your changes, "{theirs.name}" does not open. If you discard your changes, "{theirs.name}"
-      opens in their place.
+      If you keep your changes, "{theirs.name}" does not open. If you discard your changes, "{
+        theirs.name
+      }" opens in their place.
     {:else}
       If you keep your changes and save them, they replace the other changes. If you discard your
       changes, the report opens as it is now.
@@ -114,17 +115,17 @@
   </p>
   <div class="flex flex-wrap gap-2">
     {#if kind === "save"}
-      <Button variant="outline" size="touch-sm" disabled={busy} onclick={() => (confirming = true)}>
+      <Button variant="outline" size="sm" disabled={busy} onclick={() => (confirming = true)}>
         <Save aria-hidden="true" />
         Save my changes
       </Button>
     {:else}
-      <Button variant="outline" size="touch-sm" onclick={onkeep}>
+      <Button variant="outline" size="sm" onclick={onkeep}>
         <Check aria-hidden="true" />
         Keep my changes
       </Button>
     {/if}
-    <Button variant="outline" size="touch-sm" disabled={busy} onclick={ondiscard}>
+    <Button variant="outline" size="sm" disabled={busy} onclick={ondiscard}>
       <Undo2 aria-hidden="true" />
       Discard my changes
     </Button>

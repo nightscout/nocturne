@@ -284,6 +284,12 @@ public class DeviceEventRepositoryReactorTests : IDisposable
             return Task.CompletedTask;
         }
 
+        public Task OnRepickedAsync(IReadOnlyList<DeviceEvent> survivors, CancellationToken ct = default) =>
+            Task.CompletedTask;
+
+        public Task<IReadOnlySet<Guid>> GetReactedAsync(IReadOnlyCollection<Guid> eventIds, CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlySet<Guid>>(new HashSet<Guid>());
+
         public Task<IReadOnlySet<Guid>> GetFollowedAsync(IReadOnlyCollection<Guid> eventIds, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlySet<Guid>>(new HashSet<Guid>());
     }
@@ -297,6 +303,12 @@ public class DeviceEventRepositoryReactorTests : IDisposable
             throw new InvalidOperationException("tracker repository unavailable");
 
         public Task OnReplayedAsync(IReadOnlyList<DeviceEvent> events, CancellationToken ct = default) =>
+            throw new InvalidOperationException("tracker repository unavailable");
+
+        public Task OnRepickedAsync(IReadOnlyList<DeviceEvent> survivors, CancellationToken ct = default) =>
+            throw new InvalidOperationException("tracker repository unavailable");
+
+        public Task<IReadOnlySet<Guid>> GetReactedAsync(IReadOnlyCollection<Guid> eventIds, CancellationToken ct = default) =>
             throw new InvalidOperationException("tracker repository unavailable");
 
         public Task<IReadOnlySet<Guid>> GetFollowedAsync(IReadOnlyCollection<Guid> eventIds, CancellationToken ct = default) =>

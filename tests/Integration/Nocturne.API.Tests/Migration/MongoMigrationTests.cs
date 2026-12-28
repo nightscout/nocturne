@@ -352,13 +352,13 @@ public class MongoMigrationTests : ApiIntegrationTestBase, IClassFixture<Migrati
     }
 
     /// <summary>
-    /// The copy that names the record by its <c>identifier</c> is in the first batch and the record under its
-    /// <c>_id</c> in the second. The rest of the first batch is dated before the import's start.
+    /// The copy that names the record by its <c>identifier</c> is in the first batch and the record, whose <c>_id</c>
+    /// sorts last, in the second. The rest of the first batch is dated before the import's start.
     /// </summary>
     [Fact]
     public async Task MigrateDeviceStatus_FromMongo_LeavesOutACopyWhoseRecordIsInALaterBatch()
     {
-        const string record = "65f0000000000000000000d1";
+        const string record = "ffffffff00000000000000d1";
         const string copy = "65f0000000000000000000d2";
         var databaseName = $"nightscout_devicestatus_{Guid.NewGuid():N}";
         await new MongoClient(_migration.MongoConnectionString).GetDatabase(databaseName)
@@ -383,14 +383,15 @@ public class MongoMigrationTests : ApiIntegrationTestBase, IClassFixture<Migrati
 
     /// <summary>
     /// The record is dated an hour before the import's start and the copy that names it an hour after, so the copy is
-    /// all the import has of it. The record is read before the copy, or looked up from a later batch.
+    /// all the import has of it. The record is read before the copy, or looked up from a later batch, by where its
+    /// <c>_id</c> sorts.
     /// </summary>
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public async Task MigrateDeviceStatus_FromMongo_StoresACopyWhoseRecordIsDatedBeforeTheStart(bool recordInFirstBatch)
     {
-        var record = ObjectId.Parse("65f0000000000000000000e1");
+        var record = ObjectId.Parse(recordInFirstBatch ? "65f0000000000000000000e1" : "ffffffff00000000000000e1");
         var copy = ObjectId.Parse("65f0000000000000000000e2");
         var start = new DateTime(2026, 2, 1, 0, 0, 0, DateTimeKind.Utc);
         BsonDocument Status(ObjectId id, DateTime at) => new()
@@ -405,7 +406,7 @@ public class MongoMigrationTests : ApiIntegrationTestBase, IClassFixture<Migrati
         copyStatus["identifier"] = record.ToString();
         var between = Enumerable.Range(0, MigrationJob.DeviceStatusPageSize)
             .Select(_ => Status(ObjectId.GenerateNewId(), start.AddYears(-1)));
-        BsonDocument[] held = recordInFirstBatch ? [recordStatus, copyStatus] : [copyStatus, .. between, recordStatus];
+        BsonDocument[] held = [recordStatus, copyStatus, .. between];
         var databaseName = $"nightscout_devicestatus_{Guid.NewGuid():N}";
         await new MongoClient(_migration.MongoConnectionString).GetDatabase(databaseName)
             .GetCollection<BsonDocument>("devicestatus").InsertManyAsync(held);

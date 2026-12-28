@@ -35,7 +35,7 @@ const glucose: ClockGlucoseSource = {
 
 describe("ClockFaceRenderer corner pulse", () => {
   it("shows a pulse on a corner hit and removes it when its animation ends", async () => {
-    const { container } = render(Harness, {
+    const { container } = await render(Harness, {
       config,
       glucose,
       screensaver: true,
@@ -52,7 +52,7 @@ describe("ClockFaceRenderer corner pulse", () => {
 
   it("drops a pulse still running when the screensaver is switched off, so it does not replay", async () => {
     mathStub.hits = 1;
-    const { container, rerender } = render(Harness, {
+    const { container, rerender } = await render(Harness, {
       config,
       glucose,
       screensaver: true,

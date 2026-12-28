@@ -6,9 +6,11 @@ using Nocturne.Core.Clinical.LoopAnalysis;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Treatments;
+using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.V4;
+using Nocturne.Infrastructure.Data.Services;
 
 namespace Nocturne.API.Services.Alerts;
 
@@ -32,9 +34,9 @@ namespace Nocturne.API.Services.Alerts;
 ///
 /// Live and replay paths share a single internal dispatch; <see cref="EnrichAsync"/>
 /// passes "now" as the as-of timestamp, and <c>EnrichAsOfAsync</c> passes the replay tick.
-/// Replay skips the prediction service (intrinsically forward-looking) and the active-alerts
-/// repo fetch (the replay walker maintains its own running set across the window and threads
-/// it in via <see cref="SensorContext.ActiveAlerts"/>), and reads no recent readings: the walker
+/// Replay reads the forecast as of its tick, skips the active-alerts repo fetch (the replay walker
+/// maintains its own running set across the window and threads it in via
+/// <see cref="SensorContext.ActiveAlerts"/>), and reads no recent readings: the walker
 /// selects <see cref="SensorContext.GlucoseSeries"/> from the readings it walks, by
 /// <see cref="RecentReadings"/> as this does.
 ///
@@ -51,6 +53,7 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
     /// <summary>Predictions are produced at fixed intervals from "now"; this is the cadence
     /// used by both AID device-status uploads and the oref WASM curve.</summary>
     private const int PredictionIntervalMinutes = 5;
+    private const long MinuteMs = 60_000;
 
     private readonly SensorContextEnricherDependencies _deps;
     private readonly IServiceProvider _serviceProvider;
@@ -78,15 +81,24 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
 
     /// <summary><see cref="EnrichAsync"/> for needs already read from the rules.</summary>
     internal Task<SensorContext> EnrichForAsync(SensorContext baseContext, DataNeedsSet needs, CancellationToken ct)
-        => EnrichInternalAsync(baseContext, needs, _timeProvider.GetUtcNow().UtcDateTime, isReplay: false, ct);
+        => EnrichInternalAsync(
+            baseContext, needs, _timeProvider.GetUtcNow().UtcDateTime, isReplay: false, sensorReports: null, ct);
 
     /// <inheritdoc/>
     public Task<SensorContext> EnrichAsOfAsync(
         SensorContext baseContext,
         IEnumerable<AlertRuleSnapshot> rules,
         DateTime asOf,
+        IReadOnlyList<ArrivedSensorStateReport>? sensorReports,
         CancellationToken ct)
-        => EnrichInternalAsync(baseContext, RuleDataNeeds.Walk(rules, _logger), asOf, isReplay: true, ct);
+        => EnrichInternalAsync(baseContext, RuleDataNeeds.Walk(rules, _logger), asOf, isReplay: true, sensorReports, ct);
+
+    /// <inheritdoc/>
+    public async Task<IReadOnlyList<ArrivedSensorStateReport>> ReadSensorReportsAsync(
+        IEnumerable<AlertRuleSnapshot> rules, DateTime from, DateTime to, CancellationToken ct)
+        => RuleDataNeeds.Walk(rules, _logger).NeedsSensorState
+            ? await _deps.SensorStates.GetWindowAsync(from - SensorStateReports.MaxAge, to, ct)
+            : [];
 
     /// <summary>
     /// Single dispatch path used by both <see cref="EnrichAsync"/> and <see cref="EnrichAsOfAsync"/>.
@@ -99,6 +111,7 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
         DataNeedsSet needs,
         DateTime now,
         bool isReplay,
+        IReadOnlyList<ArrivedSensorStateReport>? sensorReports,
         CancellationToken ct)
     {
         var enriched = baseContext;
@@ -126,7 +139,8 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
             var asOf = isReplay
                 ? new DateTimeOffset(DateTime.SpecifyKind(now, DateTimeKind.Utc))
                 : (DateTimeOffset?)null;
-            var (predictions, curves) = await FetchPredictionsAsync(asOf, ct);
+            var latest = baseContext.SensorState?.State is SensorState.NoValue ? null : RecentReadings.NewestOf(baseContext);
+            var (predictions, curves) = await FetchPredictionsAsync(asOf, now, latest, ct);
             enriched = enriched with { Predictions = predictions, PredictionCurves = curves };
         }
 
@@ -171,16 +185,30 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
             // baseContext.ActiveAlerts before each tick — preserve that as-is.
             if (!isReplay)
             {
-                var activeAlerts = await _deps.Alerts.GetActiveAlertSnapshotsAsync(ct);
-                enriched = enriched with { ActiveAlerts = activeAlerts };
+                enriched = await ReadAsync("active alerts", () => _deps.Alerts.GetActiveAlertSnapshotsAsync(ct), ct) is { } activeAlerts
+                    ? enriched with { ActiveAlerts = activeAlerts }
+                    : enriched with { ActiveAlertsUnknown = true };
+
+                // When the read fails every rule counts as deleted, so no alert is resolved on a guess.
+                var deleted = await ReadAsync(
+                    "rules an alert-state condition names",
+                    () => _deps.Alerts.GetDeletedRuleIdsAsync(needs.ReferencedAlertRules, ct), ct);
+                enriched = enriched with
+                {
+                    DeletedAlertRules = deleted ?? needs.ReferencedAlertRules,
+                    DeletedAlertRulesUnread = deleted is null,
+                };
             }
         }
 
-        var pumpModeSpans = new Lazy<Task<PumpModeSpans>>(() => ReadPumpModeSpansAsync(now, isReplay, ct));
-        enriched = await EnrichLoopingFactsAsync(enriched, needs, now, isReplay, pumpModeSpans, ct);
+        var pumpModeSpans = new Lazy<Task<PumpModeSpans?>>(() => ReadAsync("pump modes", () => ReadPumpModeSpansAsync(now, isReplay, ct), ct));
+        enriched = await EnrichLoopingFactsAsync(enriched, needs, now, isReplay, pumpModeSpans, sensorReports, ct);
+        var leafZone = needs.NeedsTenantTimeZone ? await ReadZoneAsync(ct) : default;
+        if (needs.NeedsTenantTimeZone && !leafZone.Unread)
+            enriched = enriched with { TenantTimeZoneId = leafZone.Id };
         enriched = await EnrichPhase2FactsAsync(enriched, needs, now, pumpModeSpans, ct);
         if (!isReplay && pumpModeSpans.IsValueCreated)
-            enriched = enriched with { PumpModesRead = (await pumpModeSpans.Value).Read };
+            enriched = enriched with { PumpModesRead = (await pumpModeSpans.Value)?.Read };
 
         // DND state is fetched unconditionally — engine-level suppression in the orchestrator
         // applies to every rule regardless of whether its tree references the do_not_disturb
@@ -193,18 +221,20 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
         // DND window.
         if (!isReplay)
         {
-            // Phase 2 already read the zone when a leaf needed it, failed or not; otherwise the
-            // service reads it, since the schedule needs it.
-            KnownZone? knownZone = needs.NeedsTenantTimeZone || !string.IsNullOrEmpty(enriched.TenantTimeZoneId)
-                ? new KnownZone(enriched.TenantTimeZoneId)
-                : null;
+            // A zone a leaf needed was read above, failed or not; otherwise the service reads it, since
+            // the schedule needs it.
+            var knownZone = needs.NeedsTenantTimeZone ? leafZone
+                : string.IsNullOrEmpty(enriched.TenantTimeZoneId) ? (KnownZone?)null
+                : new KnownZone(enriched.TenantTimeZoneId);
             var dnd = await _deps.DoNotDisturb.ReadAsync(now, knownZone: knownZone, ct: ct);
             if (string.IsNullOrEmpty(enriched.TenantTimeZoneId))
                 enriched = enriched with { TenantTimeZoneId = dnd.ZoneId };
 
+            var scheduleGuessed = dnd.ZoneUnread && !dnd.ManualActive;
             enriched = enriched with
             {
-                ActiveDoNotDisturb = dnd.Resolution.ActiveDoNotDisturb,
+                ActiveDoNotDisturb = scheduleGuessed ? null : dnd.Resolution.ActiveDoNotDisturb,
+                ActiveDoNotDisturbUnknown = scheduleGuessed,
                 ActiveDndScopes = dnd.Resolution.Scopes,
             };
         }
@@ -213,31 +243,17 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
     }
 
     /// <summary>
-    /// Populates the Phase-2 leaf inputs (glucose bucket, last-carb/bolus, tenant timezone,
+    /// Populates the Phase-2 leaf inputs (glucose bucket, last-carb/bolus,
     /// pump-mode and generic state-span snapshots) when their corresponding needs flags are set.
     /// </summary>
     private async Task<SensorContext> EnrichPhase2FactsAsync(
         SensorContext baseCtx, DataNeedsSet needs, DateTime now,
-        Lazy<Task<PumpModeSpans>> pumpModeSpans, CancellationToken ct)
+        Lazy<Task<PumpModeSpans?>> pumpModeSpans, CancellationToken ct)
     {
         var enriched = baseCtx;
 
-        if (needs.NeedsTenantTimeZone)
-        {
-            try
-            {
-                var tz = await _deps.TherapySettings.GetTimezoneAsync(ct: ct);
-                enriched = enriched with { TenantTimeZoneId = tz };
-            }
-            catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
-            {
-                _logger.LogWarning(ex, "Failed to resolve tenant timezone; time-of-day/day-of-week evaluators will fall back to UTC");
-            }
-        }
-
-        // The target-range entry in effect places the glucose bucket and is the target_low and
-        // target_high a limit can name, so both read one resolution and cannot disagree. With no entry
-        // the bucket falls back to clinical defaults and the targets stay absent. A failed read is not
+        // The target-range entry in effect gives the glucose bucket (BucketOf) and the target_low and
+        // target_high a limit can name, so both read one resolution. A failed read is not
         // "no entry": it leaves the bucket absent too, so only the rules that read them wait.
         var bucketReading = needs.NeedsGlucoseBucket ? enriched.LatestValue : null;
         if (needs.NeedsTargetRange || bucketReading is not null)
@@ -249,6 +265,14 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
                     enriched = enriched with { TargetLow = entry.Low.ToDecimal(), TargetHigh = entry.High.ToDecimal() };
                 if (bucketReading is { } latestValue)
                     enriched = enriched with { GlucoseBucket = BucketOf(latestValue, entry) };
+                // Replay hands on the instant of the tick before while it is still ahead.
+                if (enriched.TargetRangeHoldsUntil is not { } until || until <= now)
+                {
+                    enriched = enriched with
+                    {
+                        TargetRangeHoldsUntil = await _deps.TargetRanges.BGTargetHoldsUntilAsync(now, ct),
+                    };
+                }
             }
             catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
             {
@@ -256,22 +280,10 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
             }
         }
 
-        // Treatments — fetch once and project last-carb/last-bolus timestamps.
         if (needs.NeedsTreatments)
         {
-            var treatments = await FetchRecentTreatmentsAsync(now, ct);
-            DateTime? lastCarbAt = null;
-            DateTime? lastBolusAt = null;
-            foreach (var t in treatments)
-            {
-                if (t.Mills <= 0) continue;
-                var at = t.Mills.ToUtcDateTime();
-                if (t.Carbs is > 0 && (lastCarbAt is null || at > lastCarbAt))
-                    lastCarbAt = at;
-                if (t.Insulin is > 0 && (lastBolusAt is null || at > lastBolusAt))
-                    lastBolusAt = at;
-            }
-            enriched = enriched with { LastCarbAt = lastCarbAt, LastBolusAt = lastBolusAt };
+            var last = await ReadLastDosesAsync(now, ct);
+            enriched = enriched with { LastCarbAt = last.CarbAt, LastBolusAt = last.BolusAt };
         }
 
         if (needs.NeedsFluid)
@@ -282,28 +294,54 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
 
         if (needs.NeedsPumpModes)
         {
-            enriched = enriched with { ActivePumpModes = ActivePumpModes((await pumpModeSpans.Value).Sent) };
+            enriched = await pumpModeSpans.Value is { } spans
+                ? enriched with { ActivePumpModes = ActivePumpModes(spans.Sent) }
+                : enriched with { ActivePumpModesUnknown = true };
         }
 
         if (needs.ReferencedStateSpans.Count > 0)
         {
             var dict = new Dictionary<(StateSpanCategory, string?), StateSpanSnapshot>(needs.ReferencedStateSpans.Count);
+            var unread = new HashSet<(StateSpanCategory, string?)>();
+            var overrun = new HashSet<(StateSpanCategory, string?)>();
             foreach (var key in needs.ReferencedStateSpans)
             {
-                var startedAt = key.Category == StateSpanCategory.Profile
-                    ? await ActiveProfileStartAsync(key.State, now, ct)
-                    : (await _deps.StateSpans.GetActiveAtAsync(key.Category, key.State, now, ct))?.StartTimestamp;
-                if (startedAt is { } start)
+                var read = await ReadAsync(
+                    "state spans",
+                    async () =>
+                    {
+                        // Before the active span, so that a span stored between the reads is found active.
+                        var isOverrun = await _deps.StateSpans.IsOverrunAtAsync(key.Category, key.State, now, ct);
+                        var startedAt = key.Category == StateSpanCategory.Profile
+                            ? await ActiveProfileStartAsync(key.State, now, ct)
+                            : (await _deps.StateSpans.GetActiveAtAsync(key.Category, key.State, now, ct))?.StartTimestamp;
+                        if (startedAt is null && isOverrun)
+                            overrun.Add(key);
+                        return new SpanStart(startedAt);
+                    },
+                    ct);
+                if (read is null)
+                    unread.Add(key);
+                else if (read.At is { } start)
                 {
                     dict[key] = new StateSpanSnapshot(key.Category, key.State, start);
                 }
             }
-            enriched = enriched with { ActiveStateSpans = dict };
+            enriched = enriched with
+            {
+                ActiveStateSpans = dict,
+                ActiveStateSpansUnknown = unread,
+                OverrunStateSpans = overrun,
+            };
         }
 
         if (needs.NeedsSleepSession)
         {
-            enriched = enriched with { SleepSessionActive = await IsSleepSessionActiveAsync(now, ct) };
+            var sessions = await ReadAsync(
+                "sleep session",
+                () => _deps.Sleep.GetSessionsAsync(from: now, to: now, limit: 1, cancellationToken: ct),
+                ct);
+            enriched = enriched with { SleepSessionActive = sessions?.Any() ?? false, SleepSessionUnknown = sessions is null };
         }
 
         if (needs.ReferencedTrackerDefinitions.Count > 0)
@@ -311,55 +349,65 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
             // One query for the whole referenced set. `now` is the live clock for
             // orchestrator/sweep passes and the replay tick for replay, so the same
             // fetch answers "active at this instant" in both paths.
-            var references = await _deps.Trackers.GetActiveTrackerReferencesAsync(
-                needs.ReferencedTrackerDefinitions, now, ct);
-            enriched = enriched with { ActiveTrackers = references };
+            var references = await ReadAsync(
+                "trackers",
+                () => _deps.Trackers.GetActiveTrackerReferencesAsync(needs.ReferencedTrackerDefinitions, now, ct),
+                ct);
+            enriched = references is null
+                ? enriched with { ActiveTrackersUnknown = true }
+                : enriched with { ActiveTrackers = references };
         }
 
         return enriched;
     }
 
-    /// <summary>
-    /// Returns true when a sleep session has <c>StartTime &lt;= now &lt;= EndTime</c>. The sleep
-    /// service's range filter maps <c>from</c> to <c>EndTime &gt;= from</c> and <c>to</c> to
-    /// <c>StartTime &lt;= to</c>, so passing <paramref name="now"/> as both bounds selects exactly
-    /// the sessions overlapping the instant. A query failure is treated as "not active" (logged
-    /// and swallowed), matching the silent fail-mode of the other enrichment branches.
-    /// </summary>
-    private async Task<bool> IsSleepSessionActiveAsync(DateTime now, CancellationToken ct)
+    private async Task<KnownZone> ReadZoneAsync(CancellationToken ct)
     {
         try
         {
-            var sessions = await _deps.Sleep.GetSessionsAsync(from: now, to: now, limit: 1, cancellationToken: ct);
-            return sessions.Any();
+            return new KnownZone(await _deps.TherapySettings.GetTimezoneAsync(ct: ct));
         }
         catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
         {
-            _logger.LogWarning(ex, "Failed to resolve active sleep session for alert evaluation; treating as inactive");
-            return false;
+            _logger.LogWarning(ex, "Failed to resolve tenant timezone; time-of-day/day-of-week evaluators will fall back to UTC");
+            return new KnownZone(null, Unread: true);
         }
     }
 
     /// <summary>
-    /// The bucket of <paramref name="glucoseMgdl"/> by <paramref name="entry"/>'s boundaries, or with
-    /// no entry by the consensus in-range band and clinical bucket defaults.
+    /// What <paramref name="read"/> returns, or null when it fails: the caller then marks the fact as unread,
+    /// which leaves only the rules that read it unknown.
     /// </summary>
-    private static GlucoseBucket BucketOf(decimal glucoseMgdl, TargetRangeEntry? entry) =>
-        entry is null
-            ? GlucoseBucketResolver.Compute(
-                glucoseMgdl,
-                GlucoseConstants.TargetBottomMgdl.ToDecimal(),
-                GlucoseConstants.TargetTopMgdl.ToDecimal(),
-                null,
-                null,
-                null)
-            : GlucoseBucketResolver.Compute(
-                glucoseMgdl,
-                entry.Low.ToDecimal(),
-                entry.High.ToDecimal(),
-                entry.VeryLow,
-                entry.TightHigh,
-                entry.VeryHigh);
+    private async Task<T?> ReadAsync<T>(string what, Func<Task<T>> read, CancellationToken ct) where T : class
+    {
+        try
+        {
+            return await read();
+        }
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
+        {
+            _logger.LogWarning(ex, "Failed to read the {Fact} for alert evaluation; it will read as unknown", what);
+            return null;
+        }
+    }
+
+    /// <summary>A completed read of the span active under a key: its start, or null when none is.</summary>
+    private sealed record SpanStart(DateTime? At);
+
+    /// <summary>
+    /// The bucket of <paramref name="glucoseMgdl"/> by <paramref name="entry"/>'s boundaries. The
+    /// consensus in-range band stands in for a range there is none of: no entry, or a single target
+    /// (low and high equal), which is what a pump or loop aims at and not where glucose is low or high.
+    /// </summary>
+    private static GlucoseBucket BucketOf(decimal glucoseMgdl, TargetRangeEntry? entry)
+    {
+        var low = GlucoseConstants.TargetBottomMgdl.ToDecimal();
+        var high = GlucoseConstants.TargetTopMgdl.ToDecimal();
+        if (entry is not null && entry.Low.ToDecimal() != entry.High.ToDecimal())
+            (low, high) = (entry.Low.ToDecimal(), entry.High.ToDecimal());
+        return GlucoseBucketResolver.Compute(
+            glucoseMgdl, low, high, entry?.VeryLow, entry?.TightHigh, entry?.VeryHigh);
+    }
 
     /// <summary>
     /// Populates the looping-related facts (APS cycle/enaction/sensitivity, pump status and
@@ -370,7 +418,8 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
     /// </summary>
     private async Task<SensorContext> EnrichLoopingFactsAsync(
         SensorContext baseCtx, DataNeedsSet needs, DateTime now, bool isReplay,
-        Lazy<Task<PumpModeSpans>> pumpModeSpans, CancellationToken ct)
+        Lazy<Task<PumpModeSpans?>> pumpModeSpans,
+        IReadOnlyList<ArrivedSensorStateReport>? sensorReports, CancellationToken ct)
     {
         var enriched = baseCtx;
 
@@ -427,8 +476,10 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
                 var pumpFresh = (now - pump.Timestamp) < _deps.Options.Value.PumpFreshnessThreshold;
                 if (pumpFresh)
                 {
-                    var span = OpenSuspension((await pumpModeSpans.Value).Sent);
-                    if (span is not null)
+                    var spans = await pumpModeSpans.Value;
+                    if (spans is null)
+                        enriched = enriched with { ActivePumpSuspensionUnknown = true };
+                    else if (OpenSuspension(spans.Sent) is { } span)
                     {
                         enriched = enriched with
                         {
@@ -441,24 +492,21 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
 
         if (needs.NeedsTempBasal)
         {
-            var temp = await _deps.TempBasals.GetActiveAtAsync(now, ct);
-            if (temp?.DeliveredRate() is { } rate)
+            var running = await ReadRunningTempBasalAsync(now, ct);
+            enriched = enriched with
             {
-                enriched = enriched with { ActiveTempBasal = ProjectTempBasal(temp, rate) };
-            }
+                ActiveTempBasal = running.Piece is { } piece && piece.DeliveredRate() is { } rate
+                    ? ProjectTempBasal(piece, rate)
+                    : null,
+                ActiveTempBasalUnknown = running.IsUnknown,
+            };
         }
 
         if (needs.NeedsUploaderStatus)
         {
-            var uploader = await _deps.UploaderSnapshots.GetLatestAsync(asOf, ct);
-            if (uploader is not null)
-            {
-                enriched = enriched with
-                {
-                    UploaderBatteryPercent = uploader.Battery.HasValue ? (decimal?)uploader.Battery.Value : null,
-                    HasEverUploaderSnapshot = true,
-                };
-            }
+            var level = await RecentUploaderBattery.ReadAsync(
+                _deps.UploaderSnapshots, now, isReplay ? now : DeviceClockSkew.LatestCredible(now), ct);
+            enriched = enriched with { UploaderBatteryPercent = level, HasEverUploaderSnapshot = level is not null };
         }
 
         if (needs.NeedsTransmitterStatus)
@@ -478,23 +526,35 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
 
         if (needs.NeedsOverride)
         {
-            var span = await _deps.StateSpans.GetActiveAtAsync(
-                StateSpanCategory.Override, state: null, at: now, ct);
+            var running = await ReadAsync(
+                "override",
+                async () => new SpanStart((await _deps.StateSpans.GetActiveAtAsync(
+                    StateSpanCategory.Override, state: null, at: now, ct))?.StartTimestamp),
+                ct);
+            var start = running?.At;
+            var unread = running is null;
             if (!isReplay)
             {
-                var deviceStatus = await DeviceStatusOverridesAsync(now, ct);
-                span ??= StartingAhead(deviceStatus, now).MinBy(s => s.StartTimestamp);
+                var deviceStatus = await ReadAsync("overrides of device statuses", () => DeviceStatusOverridesAsync(now, ct), ct);
+                unread |= deviceStatus is null;
+                if (running is not null)
+                    start ??= StartingAhead(deviceStatus ?? [], now).MinBy(s => s.StartTimestamp)?.StartTimestamp;
                 enriched = enriched with
                 {
-                    OverridesRead = new SpansRead(now, deviceStatus.Select(s => (DateTime?)s.StartTimestamp).Max()),
+                    OverridesRead = deviceStatus is null
+                        ? null
+                        : new SpansRead(now, deviceStatus.Select(s => (DateTime?)s.StartTimestamp).Max()),
                 };
             }
-            if (span is not null)
-                enriched = enriched with { ActiveOverride = new OverrideSnapshot(span.StartTimestamp) };
+            enriched = enriched with
+            {
+                ActiveOverride = start is { } at ? new OverrideSnapshot(at) : null,
+                ActiveOverrideUnknown = start is null && unread,
+            };
         }
 
         if (needs.NeedsSensorState)
-            enriched = await WithReportedSensorStateAsync(enriched, now, ct);
+            enriched = await WithReportedSensorStateAsync(enriched, now, sensorReports, ct);
 
         return enriched;
     }
@@ -508,12 +568,14 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
     /// A context whose reading source lacks a device or a data source reads no report.
     /// </summary>
     private async Task<SensorContext> WithReportedSensorStateAsync(
-        SensorContext context, DateTime now, CancellationToken ct)
+        SensorContext context, DateTime now, IReadOnlyList<ArrivedSensorStateReport>? sensorReports, CancellationToken ct)
     {
         if (context.LatestSource is not { Device: { Length: > 0 } device, DataSource: { Length: > 0 } dataSource })
             return context;
-        var newest = await _deps.SensorStates.GetNewestAsync(
-            device, dataSource, now - SensorStateReports.MaxAge, now, ct);
+        var since = now - SensorStateReports.MaxAge;
+        var newest = sensorReports is null
+            ? await _deps.SensorStates.GetNewestAsync(device, dataSource, since, now, ct)
+            : sensorReports.NewestOf(device, dataSource, since, now);
         return SensorStateReports.StateOf(newest) is var (reported, until)
                && (reported != SensorState.Ok || context.SensorState is null)
             ? context with
@@ -527,11 +589,24 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
             : context;
     }
 
+    private async Task<RunningTempBasal> ReadRunningTempBasalAsync(DateTime now, CancellationToken ct)
+    {
+        try
+        {
+            return await _deps.CurrentBasal.ReadRunningAsync(now, ct);
+        }
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
+        {
+            _logger.LogWarning(ex, "Failed to read the running temp basal for alert evaluation; it will read as unknown");
+            return new RunningTempBasal(null, IsUnknown: true);
+        }
+    }
+
     private static TempBasalSnapshot ProjectTempBasal(TempBasal t, double rate) =>
         new(
             Rate: rate.ToDecimal(),
             ScheduledRate: t.ScheduledRate?.ToDecimal(),
-            StartedAt: t.StartTimestamp);
+            StartedAt: t.RecordStartMills.ToUtcDateTime());
 
     /// <summary>
     /// Fetches treatments within the IOB/COB lookback window ending at <paramref name="now"/>.
@@ -540,13 +615,32 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
     /// historical window regardless of how many newer treatments the tenant has logged after
     /// <paramref name="now"/>.
     /// </summary>
-    private async Task<List<Treatment>> FetchRecentTreatmentsAsync(DateTime now, CancellationToken ct)
+    private async Task<IReadOnlyList<Treatment>> FetchRecentTreatmentsAsync(DateTime now, CancellationToken ct)
     {
         var nowMills = now.ToMills();
         var cutoffMills = nowMills - (TreatmentLookbackHours * 60L * 60L * 1000L);
 
-        var treatments = await _deps.Treatments.GetTreatmentsByRangeAsync(cutoffMills, nowMills, ct);
-        return treatments.ToList();
+        return HistoryReadWindow.Current is null
+            ? await _deps.Treatments.GetTreatmentsByRangeAsync(cutoffMills, nowMills, ct)
+            : await _deps.Treatments.GetDosesByRangeAsync(cutoffMills, nowMills, ct);
+    }
+
+    private readonly record struct LastDoses(DateTime? CarbAt, DateTime? BolusAt);
+
+    private async Task<LastDoses> ReadLastDosesAsync(DateTime now, CancellationToken ct)
+    {
+        DateTime? lastCarbAt = null;
+        DateTime? lastBolusAt = null;
+        foreach (var t in await FetchRecentTreatmentsAsync(now, ct))
+        {
+            if (t.Mills <= 0) continue;
+            var at = t.Mills.ToUtcDateTime();
+            if (t.Carbs is > 0 && (lastCarbAt is null || at > lastCarbAt))
+                lastCarbAt = at;
+            if (t.Insulin is > 0 && (lastBolusAt is null || at > lastBolusAt))
+                lastBolusAt = at;
+        }
+        return new LastDoses(lastCarbAt, lastBolusAt);
     }
 
     private async Task<IobCobInputs?> ReadIobCobInputsAsync(DateTime now, CancellationToken ct)
@@ -568,12 +662,16 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
     {
         try
         {
-            var result = await _deps.Iob.CalculateTotalAsync(
-                inputs.Boluses, inputs.TempBasals, inputs.Suspensions, now.ToMills(), live: live, ct: ct);
+            var result = inputs.Whole(await _deps.Iob.CalculateTotalAsync(
+                inputs.Boluses, inputs.TempBasals, inputs.Suspensions, now.ToMills(), live: live, ct: ct));
             _logger.LogDebug(
                 "IOB compute @ {Now}: boluses={BolusCount}, tempBasals={TempBasalCount}, result.Iob={Iob}, source={Source}",
                 now, inputs.Boluses.Count, inputs.TempBasals.Count, result.Iob, result.Source ?? "(none)");
-            return result.Iob?.ToDecimal();
+            var reading = new IobCobReading(result, Cob: null, inputs)
+            {
+                InsulinInWindow = IobCobReader.IsInsulinInWindow(result, inputs, now.ToMills()),
+            };
+            return reading.HasIob ? result.Iob?.ToDecimal() : null;
         }
         catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
         {
@@ -586,11 +684,13 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
     {
         try
         {
-            var result = await _deps.Cob.CalculateTotalAsync(
-                inputs.CarbIntakes, inputs.Boluses, inputs.TempBasals, inputs.Suspensions, now.ToMills(), live: live, ct: ct);
+            var result = inputs.Whole(await _deps.Cob.CalculateTotalAsync(
+                inputs.CarbIntakes, inputs.Boluses, inputs.TempBasals, inputs.Suspensions, now.ToMills(), live: live, ct: ct));
             _logger.LogDebug(
                 "COB compute @ {Now}: carbIntakes={CarbCount}, result.Cob={Cob}, source={Source}",
                 now, inputs.CarbIntakes.Count, result?.Cob, result?.Source ?? "(none)");
+            // Zero with no carbs on record, unlike IobCobReading.HasCob: unknown would hold a rule such as
+            // "low, unless carbs are on board" through every night that nobody logged food.
             return result?.Cob.ToDecimal();
         }
         catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
@@ -605,10 +705,10 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
 
     /// <summary>
     /// The default series the prediction service returns and every named curve it returns, each
-    /// under its name with the offsets the default has always had (engine-semantics.md §4).
+    /// under its name with the same offsets as the default (engine-semantics.md §4).
     /// </summary>
     private async Task<(IReadOnlyList<PredictedGlucosePoint> Default, IReadOnlyDictionary<ForecastCurve, IReadOnlyList<PredictedGlucosePoint>> Curves)>
-        FetchPredictionsAsync(DateTimeOffset? asOf, CancellationToken ct)
+        FetchPredictionsAsync(DateTimeOffset? asOf, DateTime now, SensorGlucose? latest, CancellationToken ct)
     {
         // Optional dependency — registered conditionally based on PredictionOptions.
         // GetService<> returns null when unavailable (PredictionSource.None or DI not wired).
@@ -619,7 +719,7 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
         GlucosePredictionResponse response;
         try
         {
-            response = await predictionService.GetPredictionsAsync(asOf: asOf, cancellationToken: ct);
+            response = await predictionService.GetPredictionsAsync(asOf: asOf, latest: latest, cancellationToken: ct);
         }
         catch (InvalidOperationException ex)
         {
@@ -634,6 +734,11 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
         }
 
         var interval = response.IntervalMinutes > 0 ? response.IntervalMinutes : PredictionIntervalMinutes;
+        // Its device's clock is wrong, so it does not say when any of its points is.
+        if (response.Timestamp.UtcDateTime > DeviceClockSkew.LatestCredible(now))
+            return NoPredictions;
+
+        var startsIn = (int)(response.Timestamp.ToUnixTimeMilliseconds() / MinuteMs - now.ToMills() / MinuteMs);
         var curves = new (ForecastCurve Name, IReadOnlyList<double>? Values)[]
         {
             (ForecastCurve.Iob, response.Predictions.IobOnly),
@@ -646,11 +751,11 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
         var named = new Dictionary<ForecastCurve, IReadOnlyList<PredictedGlucosePoint>>();
         foreach (var (name, curve) in curves)
         {
-            if (curve is { Count: > 0 })
-                named[name] = Points(curve, interval);
+            if (curve is not null && Points(curve, startsIn, interval) is { Count: > 0 } ahead)
+                named[name] = ahead;
         }
         var main = response.Predictions.Default;
-        return (main is { Count: > 0 } ? Points(main, interval) : Array.Empty<PredictedGlucosePoint>(), named);
+        return (main is null ? [] : Points(main, startsIn, interval), named);
     }
 
     /// <summary>
@@ -670,18 +775,16 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
             .ToArray();
     }
 
-    private static IReadOnlyList<PredictedGlucosePoint> Points(IReadOnlyList<double> curve, int interval)
-    {
-        var points = new List<PredictedGlucosePoint>(curve.Count);
-        for (var i = 0; i < curve.Count; i++)
-        {
-            // Curve index 0 is "now"; first forward step is index 1. Offset minutes are measured
-            // from the current reading; the engine filters by WithinMinutes.
-            var offsetMinutes = (i + 1) * interval;
-            points.Add(new PredictedGlucosePoint(offsetMinutes, curve[i].ToDecimal()));
-        }
-        return points;
-    }
+    /// <summary>
+    /// The points of a curve whose first value is <paramref name="startsIn"/> minutes from now, negative for
+    /// a forecast that started before. A point before the current minute has passed and is left out.
+    /// </summary>
+    private static IReadOnlyList<PredictedGlucosePoint> Points(IReadOnlyList<double> curve, int startsIn, int interval) =>
+    [
+        .. curve
+            .Select((mgdl, i) => new PredictedGlucosePoint(startsIn + i * interval, mgdl.ToDecimal()))
+            .Where(point => point.OffsetMinutes >= 0),
+    ];
 
     private async Task<DateTime?> FetchLatestEventAsync(DeviceEventType eventType, DateTime? asOf, CancellationToken ct)
     {

@@ -9,8 +9,4 @@
   }: CalendarPrimitive.HeadingProps = $props();
 </script>
 
-<CalendarPrimitive.Heading
-  bind:ref
-  class={cn("text-sm font-medium", className)}
-  {...restProps}
-/>
+<CalendarPrimitive.Heading bind:ref class={cn("text-sm font-medium", className)} {...restProps} />

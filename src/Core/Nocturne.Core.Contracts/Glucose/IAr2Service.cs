@@ -11,12 +11,11 @@ namespace Nocturne.Core.Contracts.Glucose;
 public interface IAr2Service
 {
     /// <summary>
-    /// Calculate AR2 forecast for glucose predictions
+    /// Calculate AR2 forecast for glucose predictions. The forecast starts from the <c>mean</c> and
+    /// <c>mills</c> of <paramref name="bgNowProperties"/> and the <c>mean5MinsAgo</c> of
+    /// <paramref name="deltaProperties"/>; its alarm level comes from the thresholds in
+    /// <paramref name="settings"/>.
     /// </summary>
-    /// <param name="ddata">Data containing recent glucose readings</param>
-    /// <param name="deltaProperties">Delta properties including mean5MinsAgo</param>
-    /// <param name="settings">User settings including thresholds</param>
-    /// <returns>AR2 forecast properties</returns>
     Task<Ar2Properties> CalculateForecastAsync(
         DData ddata,
         Dictionary<string, object> bgNowProperties,

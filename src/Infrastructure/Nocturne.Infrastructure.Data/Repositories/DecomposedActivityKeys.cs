@@ -1,4 +1,6 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.Treatments;
@@ -19,7 +21,8 @@ namespace Nocturne.Infrastructure.Data.Repositories;
 /// in the same categories under the same source.
 /// </summary>
 public sealed class DecomposedActivityKeys(
-    INocturneDbContextFactory contexts, TimeProvider time, IRecordChangePublisher? changes = null) : IDecomposedActivityKeys
+    INocturneDbContextFactory contexts, TimeProvider time, IRecordChangePublisher? changes = null,
+    ILogger<DecomposedActivityKeys>? logger = null) : IDecomposedActivityKeys
 {
     /// <inheritdoc />
     public async Task<HeldLegacyIds> GetHeldLegacyIdsAsync(IReadOnlyCollection<string> legacyIds, CancellationToken ct = default)
@@ -35,7 +38,8 @@ public sealed class DecomposedActivityKeys(
             .. (await db.GetBlockingOriginalIdsAsync<HeartRateEntity>(wanted, ct)).Rows(),
             .. (await db.GetBlockingOriginalIdsAsync<StepCountEntity>(wanted, ct)).Rows(),
             .. (await db.GetBlockingOriginalIdsAsync<SleepSessionEntity>(
-                wanted, s => s.Source == ActivityStateSpanMapper.StoredSleepSessionSource, ct)).Rows(),
+                wanted, s => s.Source == ActivityStateSpanMapper.StoredSleepSessionSource,
+                blocksFrom: ActivityStateSpanMapper.StoredSleepSessionSource, ct)).Rows(),
         ]);
         return blocks.ToHeldLegacyIds();
     }
@@ -51,6 +55,7 @@ public sealed class DecomposedActivityKeys(
             .. await Spans(db).FingerprintsFromSourceAsync(SourcedLegacyRows.Spans, source, keys, ct),
             .. await db.HeartRates.FingerprintsFromSourceAsync(SourcedLegacyRows.Original<HeartRateEntity>(), source, keys, ct),
             .. await db.StepCounts.FingerprintsFromSourceAsync(SourcedLegacyRows.Original<StepCountEntity>(), source, keys, ct),
+            .. await Sessions(db).FingerprintsFromSourceAsync(SessionKey, source, keys, ct),
         ];
 
         return stored.GroupBy(r => r.Id, StringComparer.Ordinal).ToDictionary(
@@ -74,6 +79,7 @@ public sealed class DecomposedActivityKeys(
             await Spans(db).StampUnfingerprintedAsync(SourcedLegacyRows.Spans, source, ids, values, ct);
             await db.HeartRates.StampUnfingerprintedAsync(SourcedLegacyRows.Original<HeartRateEntity>(), source, ids, values, ct);
             await db.StepCounts.StampUnfingerprintedAsync(SourcedLegacyRows.Original<StepCountEntity>(), source, ids, values, ct);
+            await Sessions(db).StampUnfingerprintedAsync(SessionKey, source, ids, values, ct);
             await transaction.CommitAsync(ct);
         });
     }
@@ -91,6 +97,8 @@ public sealed class DecomposedActivityKeys(
                 .StoredFromSource(SourcedLegacyRows.Original<HeartRateEntity>(), source).ToListAsync(ct),
             .. await db.StepCounts.AsNoTracking().Where(s => s.Timestamp >= from && s.Timestamp <= to)
                 .StoredFromSource(SourcedLegacyRows.Original<StepCountEntity>(), source).ToListAsync(ct),
+            .. await Sessions(db).AsNoTracking().Where(s => s.StartTime >= from && s.StartTime <= to)
+                .StoredFromSource(SessionKey, source).ToListAsync(ct),
         ];
 
         var byId = new Dictionary<string, DateTime>(StringComparer.Ordinal);
@@ -101,7 +109,7 @@ public sealed class DecomposedActivityKeys(
 
     /// <inheritdoc />
     /// <remarks>
-    /// The three tables are swept in one transaction, so a failure on a later table leaves none of an
+    /// The four tables are swept in one transaction, so a failure on a later table leaves none of an
     /// activity's rows deleted.
     /// </remarks>
     public async Task<IReadOnlySet<string>> DeleteFromSourceAsync(
@@ -113,30 +121,62 @@ public sealed class DecomposedActivityKeys(
         string[] keys = [.. ids];
         var scope = $"data_source={source};legacy_id={string.Join(",", keys)}";
         await using var db = await contexts.CreateAsync(ct);
+        var reopened = new HashSet<Guid>();
         var (deleted, written) = await db.ExecuteInTransactionAsync(async token =>
         {
             var spans = Spans(db).FromSource(SourcedLegacyRows.Spans, source, keys);
             var heartRates = db.HeartRates.FromSource(SourcedLegacyRows.Original<HeartRateEntity>(), source, keys);
             var stepCounts = db.StepCounts.FromSource(SourcedLegacyRows.Original<StepCountEntity>(), source, keys);
+            var sessions = Sessions(db).FromSource(SessionKey, source, keys);
             HashSet<string> removed =
             [
                 .. await spans.Select(s => s.LegacyId!).ToListAsync(token),
                 .. await heartRates.Select(h => h.OriginalId!).ToListAsync(token),
                 .. await stepCounts.Select(s => s.OriginalId!).ToListAsync(token),
+                .. await sessions.Select(s => s.OriginalId!).ToListAsync(token),
             ];
 
             List<Type> tables = [];
-            if (await db.AuditedSoftDeleteAsync(spans, db.AuditContext, scope, ct: token) > 0)
+            if (await db.AuditedSoftDeleteAsync(spans, db.AuditContext, scope, reopened: reopened, ct: token) > 0)
                 tables.Add(typeof(StateSpan));
             if (await db.AuditedSoftDeleteAsync(heartRates, db.AuditContext, scope, ct: token) > 0)
                 tables.Add(typeof(HeartRate));
             if (await db.AuditedSoftDeleteAsync(stepCounts, db.AuditContext, scope, ct: token) > 0)
                 tables.Add(typeof(StepCount));
+            if (await db.AuditedSoftDeleteAsync(sessions, db.AuditContext, scope, ct: token) > 0)
+                tables.Add(typeof(SleepSession));
             return (removed, tables);
         }, ct: ct);
 
         if (written.Count > 0)
             await changes.PublishWrittenAsync(written);
+        await ReopenedSpans.AnnounceAsync(db, reopened, changes, logger);
+
+        return deleted;
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlySet<string>> WithdrawUneditedSpansAsync(
+        string source, IReadOnlySet<string> ids, DateTime? auditedSince, CancellationToken ct = default)
+    {
+        if (ids.Count == 0)
+            return new HashSet<string>();
+
+        string[] keys = [.. ids];
+        await using var db = await contexts.CreateAsync(ct);
+        var reopened = new HashSet<Guid>();
+        var deleted = await db.ExecuteInTransactionAsync(async token =>
+        {
+            reopened.Clear();
+            var spans = await StateSpanWithdrawal.DeleteUneditedAsync(
+                db, Spans(db).FromSource(SourcedLegacyRows.Spans, source, keys), auditedSince, db.AuditContext,
+                $"data_source={source};legacy_id={string.Join(",", keys)}", reopened, token);
+            return spans.Select(s => s.LegacyId!).ToHashSet(StringComparer.Ordinal);
+        }, ct: ct);
+
+        if (deleted.Count > 0)
+            await changes.PublishWrittenAsync([typeof(StateSpan)]);
+        await ReopenedSpans.AnnounceAsync(db, reopened, changes, logger);
 
         return deleted;
     }
@@ -154,7 +194,7 @@ public sealed class DecomposedActivityKeys(
         [
             .. await Named(db.HeartRates, ids).Select(r => Candidate(r.OriginalId!, r.Id, r.DataSource, r.WriteBackSentFingerprint)).ToListAsync(ct),
             .. await Named(db.StepCounts, ids).Select(r => Candidate(r.OriginalId!, r.Id, r.DataSource, r.WriteBackSentFingerprint)).ToListAsync(ct),
-            .. await Named(Sessions(db), ids).Select(r => Candidate(r.OriginalId!, r.Id, null, r.WriteBackSentFingerprint)).ToListAsync(ct),
+            .. await Named(Sessions(db), ids).Select(r => Candidate(r.OriginalId!, r.Id, r.DataSource, r.WriteBackSentFingerprint)).ToListAsync(ct),
         ];
         return
         [
@@ -177,6 +217,8 @@ public sealed class DecomposedActivityKeys(
     private static LegacyWireIdLookups.WriteBackCandidate Candidate(string originalId, Guid id, string? source, string? fingerprint) =>
         new(originalId, id, source, DeletedAt: null, WrittenLive: false, fingerprint);
 
+    private static SourcedKey<SleepSessionEntity> SessionKey { get; } = new(s => s.OriginalId, s => s.DataSource, s => s.StartTime);
+
     private static IQueryable<SleepSessionEntity> Sessions(NocturneDbContext db) =>
         db.SleepSessions.Where(s => s.Source == ActivityStateSpanMapper.StoredSleepSessionSource);
 
@@ -196,8 +238,23 @@ public sealed class DecomposedActivityKeys(
                 names[s.Id],
                 LegacyWireIdLookups.MaySend(s.WriteBackSentFingerprint, s.WrittenLive, s.Source, skippedSource),
                 s.Source, s.WriteBackSentFingerprint, s.DeletedAt is null))
+            .Concat(await UnkeyedSeriesAsync(db.HeartRates, names, ct))
+            .Concat(await UnkeyedSeriesAsync(db.StepCounts, names, ct))
             .ToList();
     }
+
+    /// <summary>
+    /// The rows of a health series that hold no id of their own, which go upstream under their uuid. A deleted one
+    /// is among them, so a copy still held upstream does not bring it back.
+    /// </summary>
+    private static async Task<IEnumerable<UnkeyedOwnId>> UnkeyedSeriesAsync<T>(
+        IQueryable<T> rows, Dictionary<Guid, string> names, CancellationToken ct)
+        where T : class, IOriginalIdentified, IWriteBackFingerprinted, ISyncDedupable, ISoftDeletable =>
+        (await rows.IncludingDeleted().AsNoTracking().Where(r => r.OriginalId == null && names.Keys.Contains(r.Id))
+            .Select(r => new { r.Id, r.DataSource, r.WriteBackSentFingerprint, r.DeletedAt })
+            .ToListAsync(ct))
+        .Select(r => new UnkeyedOwnId(
+            names[r.Id], r.WriteBackSentFingerprint is not null, r.DataSource, r.WriteBackSentFingerprint, r.DeletedAt is null));
 
     /// <inheritdoc />
     public async Task<IReadOnlyCollection<string>> AdoptOwnIdsAsync(
@@ -212,7 +269,12 @@ public sealed class DecomposedActivityKeys(
         foreach (var span in spans)
             span.LegacyId = names[span.Id];
         await db.SaveChangesAsync(ct);
-        return [.. spans.Select(s => s.LegacyId!)];
+        return
+        [
+            .. spans.Select(s => s.LegacyId!),
+            .. (await UnkeyedSeriesAsync(db.HeartRates, names, ct)).Select(r => r.WireId),
+            .. (await UnkeyedSeriesAsync(db.StepCounts, names, ct)).Select(r => r.WireId),
+        ];
     }
 
     private static Dictionary<Guid, string> Uuids(IEnumerable<string> ids)
@@ -226,6 +288,68 @@ public sealed class DecomposedActivityKeys(
 
     private static IQueryable<StateSpanEntity> Unkeyed(NocturneDbContext db, IReadOnlyCollection<Guid> ids) =>
         StateSpanRepository.Activities(db.StateSpans.IncludingDeleted()).Where(s => s.LegacyId == null && ids.Contains(s.Id));
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<SentDocument>> GetSentDocumentsAsync(IReadOnlyCollection<string> ids, CancellationToken ct = default)
+    {
+        await using var db = await contexts.CreateAsync(ct);
+        var forms = LegacyIdCase.LookupForms(ids);
+        var rowIds = WriteBackSendAcceptedQuery.RowIds(ids);
+        List<SentDocument> documents =
+        [
+            .. await db.SentDocumentsAsync(
+                Spans(db), s => (s.LegacyId != null && forms.Contains(s.LegacyId)) || rowIds.Contains(s.Id),
+                s => new KeptSend(s.Id, s.LegacyId, s.Source, s.WriteBackSentFingerprint!), ct),
+            .. await SeriesAsync(db.HeartRates), .. await SeriesAsync(db.StepCounts),
+            .. await db.SentDocumentsAsync(
+                Sessions(db), s => (s.OriginalId != null && forms.Contains(s.OriginalId)) || rowIds.Contains(s.Id),
+                s => new KeptSend(s.Id, s.OriginalId, s.DataSource, s.WriteBackSentFingerprint!), ct),
+        ];
+        return [.. documents.Distinct()];
+
+        Task<IEnumerable<SentDocument>> SeriesAsync<T>(IQueryable<T> rows)
+            where T : class, IOriginalIdentified, IWriteBackFingerprinted, ISyncDedupable =>
+            db.SentDocumentsAsync(
+                rows, r => (r.OriginalId != null && forms.Contains(r.OriginalId)) || rowIds.Contains(r.Id),
+                r => new KeptSend(r.Id, r.OriginalId, r.DataSource, r.WriteBackSentFingerprint!), ct);
+    }
+
+    /// <inheritdoc />
+    public async Task<bool> IsHeldBeforeAsync(string key, CancellationToken ct = default)
+    {
+        var forms = LegacyIdCase.LookupForms(key);
+        var rowIds = WriteBackSendAcceptedQuery.RowIds([key]);
+        await using var db = await contexts.CreateAsync(ct);
+        return await db.AnyOfASiteAsync(
+        [
+            StateSpanRepository.Activities(db.StateSpans.IncludingDeleted())
+                .Where(s => (s.LegacyId != null && forms.Contains(s.LegacyId)) || rowIds.Contains(s.Id)).Select(s => s.Source),
+            Named(db.HeartRates).Select(h => h.DataSource),
+            Named(db.StepCounts).Select(s => s.DataSource),
+            Named(Sessions(db)).Select(s => s.DataSource),
+        ], ct);
+
+        IQueryable<T> Named<T>(IQueryable<T> rows) where T : class, IOriginalIdentified, ISoftDeletable =>
+            rows.IncludingDeleted().Where(r => (r.OriginalId != null && forms.Contains(r.OriginalId)) || rowIds.Contains(r.Id));
+    }
+
+    /// <inheritdoc />
+    public Task<bool> RecordRemovalAsync(string key, Func<Task<bool>> remove, CancellationToken ct = default)
+    {
+        var forms = LegacyIdCase.LookupForms(key);
+        var rowIds = WriteBackSendAcceptedQuery.RowIds([key]);
+        return WriteBackSentStamp.RemovingAsync(contexts, remove, async (db, token) =>
+        [
+            await WriteBackSentStamp.RemovalAsync(
+                Spans(db).Where(s => (s.LegacyId != null && forms.Contains(s.LegacyId)) || rowIds.Contains(s.Id)), time, token),
+            await ReadAsync(db.HeartRates, token), await ReadAsync(db.StepCounts, token), await ReadAsync(Sessions(db), token),
+        ], ct);
+
+        Task<Func<CancellationToken, Task>> ReadAsync<T>(IQueryable<T> rows, CancellationToken token)
+            where T : class, IOriginalIdentified, IWriteBackFingerprinted, ISoftDeletable =>
+            WriteBackSentStamp.RemovalAsync(
+                rows.Where(r => (r.OriginalId != null && forms.Contains(r.OriginalId)) || rowIds.Contains(r.Id)), time, token);
+    }
 
     /// <inheritdoc />
     /// <remarks>

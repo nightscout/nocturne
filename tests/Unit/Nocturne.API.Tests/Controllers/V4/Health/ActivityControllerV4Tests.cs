@@ -13,8 +13,10 @@ using Nocturne.API.Validators.V4;
 using Nocturne.Core.Contracts.Health;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.V4;
+using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
+using Nocturne.Infrastructure.Data.Mappers;
 using Xunit;
 
 namespace Nocturne.API.Tests.Controllers.V4.Health;
@@ -39,7 +41,7 @@ public class ActivityControllerV4Tests
         _decomposer.Setup(d => d.RequiredWriteScope(It.IsAny<Activity>()))
             .Returns(Scope.TreatmentsReadWrite);
         _service.Setup(s => s.CountActivitiesByCategoryAsync(
-                It.IsAny<IReadOnlySet<string>>(), It.IsAny<string?>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
+                It.IsAny<IReadOnlySet<string>>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new Dictionary<string, long>());
         _service.Setup(s => s.GetStoredActivitiesAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
@@ -99,7 +101,7 @@ public class ActivityControllerV4Tests
     }
 
     private void VerifyFetched(int count, int skip) =>
-        _service.Verify(x => x.GetActivitiesAsync(null, count, skip, It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()), Times.Once);
+        _service.Verify(x => x.GetShownActivitiesAsync(count, skip, It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()), Times.Once);
 
     [Fact]
     public async Task GetActivities_Window_ReachesTheReadAndTheCount()
@@ -109,9 +111,9 @@ public class ActivityControllerV4Tests
 
         await _controller.GetActivities(100, 0, from, to, CancellationToken.None);
 
-        _service.Verify(x => x.GetActivitiesAsync(null, 100, 0, from, to, It.IsAny<CancellationToken>()), Times.Once);
+        _service.Verify(x => x.GetShownActivitiesAsync(100, 0, from, to, It.IsAny<CancellationToken>()), Times.Once);
         _service.Verify(x => x.CountActivitiesByCategoryAsync(
-            It.IsAny<IReadOnlySet<string>>(), null, from, to, It.IsAny<CancellationToken>()), Times.Once);
+            It.IsAny<IReadOnlySet<string>>(), from, to, It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
@@ -168,6 +170,28 @@ public class ActivityControllerV4Tests
             Times.Never);
     }
 
+    /// <summary>
+    /// A state span is written over by its record id, whatever its source. A created activity names none, so it can only
+    /// add a row.
+    /// </summary>
+    [Fact]
+    public async Task CreateActivities_ARequestThatNamesARecord_IsCreatedUnderNoIdAndNoSource()
+    {
+        GrantScopes(Scope.TreatmentsReadWrite);
+        List<Activity> created = [];
+        _service.Setup(s => s.CreateActivitiesAsync(It.IsAny<IEnumerable<Activity>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IEnumerable<Activity> a, WriteOrigin _, CancellationToken _) => new BulkWrite<Activity>(created = [.. a], 0));
+        var request = System.Text.Json.JsonSerializer.Deserialize<UpsertActivityRequest>(
+            """{"_id":"theirs","id":"theirs","identifier":"theirs","originalId":"theirs","dataSource":"theirs","type":"exercise","mills":1700000000000}""",
+            System.Text.Json.JsonSerializerOptions.Web)!;
+
+        await _controller.CreateActivities([request], CancellationToken.None);
+
+        var activity = created.Should().ContainSingle().Subject;
+        (activity.Id, activity.UpstreamIdentifier, activity.DataSource).Should().Be((null, null, null));
+        ActivityStateSpanMapper.ToStateSpan(activity).OriginalId.Should().BeNull();
+    }
+
     [Theory]
     [InlineData("sleep", true)]
     [InlineData("exercise", false)]
@@ -181,7 +205,7 @@ public class ActivityControllerV4Tests
         _decomposer.Setup(d => d.RequiredWriteScope(It.IsAny<Activity>()))
             .Returns((Activity a) => a.Type == "sleep" ? Scope.SleepReadWrite : Scope.TreatmentsReadWrite);
         _service.Setup(s => s.CreateActivitiesAsync(It.IsAny<IEnumerable<Activity>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((IEnumerable<Activity> a, WriteOrigin _, CancellationToken _) => a.ToList());
+            .ReturnsAsync((IEnumerable<Activity> a, WriteOrigin _, CancellationToken _) => new BulkWrite<Activity>(a.ToList(), 0));
 
         var result = await _controller.CreateActivities(
             [new UpsertActivityRequest { Type = type, Mills = 1700000000000 }],

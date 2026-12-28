@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using NJsonSchema.Annotations;
 using Nocturne.Core.Constants;
 
@@ -26,8 +27,12 @@ namespace Nocturne.Core.Models.V4;
 /// <seealso cref="GlucoseType"/>
 /// <seealso cref="GlucoseUnit"/>
 [JsonSchemaFlatten]
-public class BGCheck : V4RecordBase, ISyncIdentified
+public class BGCheck : V4RecordBase, ISyncIdentified, IPersonEditable
 {
+    /// <inheritdoc />
+    [JsonIgnore]
+    public string[]? EditedFields { get; set; }
+
     /// <summary>
     /// Glucose value as entered by the user (source of truth)
     /// </summary>

@@ -271,6 +271,32 @@ public class ClampedDuplicateGroupDeleteTests : IAsyncLifetime
         (await DeletedNotesAsync(recent, old, holder)).Should().Equal(old);
     }
 
+    [Fact]
+    public async Task ClampedNoteBulkRestore_RefusesOnlyTheNoteWhoseLegacyIdAHiddenLiveRowHolds()
+    {
+        var (blocked, clean, holder) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+        await using (var seed = await Contexts(_provider).CreateForTenantAsync(_tenant))
+        {
+            var now = DateTime.UtcNow;
+            seed.Notes.AddRange(
+                new NoteEntity { Id = blocked, Timestamp = now.AddHours(-1), Text = "blocked", LegacyId = "note-1", DeletedAt = now },
+                new NoteEntity { Id = clean, Timestamp = now.AddHours(-2), Text = "clean", LegacyId = "note-2", DeletedAt = now },
+                new NoteEntity { Id = holder, Timestamp = now.AddHours(-40), Text = "holder", LegacyId = "note-1" });
+            await seed.SaveChangesAsync();
+        }
+
+        await using (var scope = OpenScope(clamped: true))
+        {
+            var restore = await NoteRepository(scope, new RecordingV4RecordBroadcaster<Note>())
+                .BulkRestoreAsync([blocked, clean], WriteOrigin.Live);
+
+            restore.Restored.Select(n => n.Id).Should().Equal(clean);
+            restore.Conflicts.Should().Equal(blocked);
+        }
+
+        (await DeletedNotesAsync(blocked, clean, holder)).Should().Equal(blocked);
+    }
+
     /// <summary>
     /// An ongoing span, its group's primary, and a copy that ended two days ago, which the clamp hides
     /// however recent the group's primary is.

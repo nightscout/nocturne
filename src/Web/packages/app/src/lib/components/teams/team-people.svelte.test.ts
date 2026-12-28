@@ -64,14 +64,14 @@ describe("TeamPeopleList", () => {
   });
 
   it("offers an access link from the empty state", async () => {
-    render(TeamPeopleList, { teamId, sites: [], groups: [], onInvite });
+    await render(TeamPeopleList, { teamId, sites: [], groups: [], onInvite });
 
     await page.getByRole("button", { name: "Make an access link" }).click();
     expect(onInvite).toHaveBeenCalledOnce();
   });
 
   it("shows each person's staff rule, waiting staff and groups", async () => {
-    render(TeamPeopleList, {
+    await render(TeamPeopleList, {
       teamId,
       sites: [sam, lee],
       groups: [{ id: "g1", name: "Cabin 4", people: [{ tenantId: "t-sam" }], staff: [] }],
@@ -87,14 +87,14 @@ describe("TeamPeopleList", () => {
   });
 
   it("offers no filter when no one waits and no access ended", async () => {
-    render(TeamPeopleList, { teamId, sites: [sam], groups: [], onInvite });
+    await render(TeamPeopleList, { teamId, sites: [sam], groups: [], onInvite });
 
     await expect.element(page.getByText("Sam's site")).toBeVisible();
     expect(page.getByRole("group", { name: "Which people to show" }).elements()).toHaveLength(0);
   });
 
   it("filters to the people with waiting staff, and to those whose access ended", async () => {
-    render(TeamPeopleList, { teamId, sites: [sam, lee, kim], groups: [], onInvite });
+    await render(TeamPeopleList, { teamId, sites: [sam, lee, kim], groups: [], onInvite });
 
     await page.getByText("Waiting 1").click();
     await expect.element(page.getByText("Lee's site")).toBeVisible();
@@ -109,7 +109,7 @@ describe("TeamPeopleList", () => {
   });
 
   it("opens the person's staff in a panel and returns focus to the row on close", async () => {
-    render(TeamPeopleList, { teamId, sites: [sam], groups: [], onInvite });
+    await render(TeamPeopleList, { teamId, sites: [sam], groups: [], onInvite });
 
     const row = page.getByRole("button", { name: /Sam's site/ });
     await row.click();
@@ -132,7 +132,7 @@ describe("PersonStaffPanel, opened from the list", () => {
 
   // The panel renders its header inside a Sheet; a bare render would lose the Sheet's context.
   async function renderPanel(target: TeamSiteAccess) {
-    render(TeamPeopleList, { teamId, sites: [target], groups: [], onInvite: () => {} });
+    await render(TeamPeopleList, { teamId, sites: [target], groups: [], onInvite: () => {} });
     await page.getByRole("button", { name: new RegExp(target.displayName ?? "") }).click();
   }
 
@@ -162,13 +162,13 @@ describe("PersonStaffPanel, opened from the list", () => {
       .toBeVisible();
     await expect
       .element(panel.getByRole("listitem").filter({ hasText: "Casey" }))
-      .toHaveTextContent("Not in a group with this person");
+      .toMatchTextContent("Not in a group with this person");
     await expect
       .element(panel.getByRole("listitem").filter({ hasText: "Drew" }))
-      .toHaveTextContent("Their time on the team ended");
+      .toMatchTextContent("Their time on the team ended");
     await expect
       .element(panel.getByRole("listitem").filter({ hasText: "Emery" }))
-      .toHaveTextContent(/^\s*Emery\s*$/);
+      .toMatchTextContent(/^\s*Emery\s*$/);
     await expect
       .element(panel.getByText("A reason shows only when the team caused it."))
       .toBeVisible();
@@ -203,7 +203,7 @@ describe("PersonStaffPanel, opened from the list", () => {
       displayName: "Sam's site",
       staff: [{ subjectId: "a", displayName: "Avery", state: "sees" }],
     };
-    render(TeamPeopleList, { teamId, sites: [sam], groups: [], onInvite: () => {} });
+    await render(TeamPeopleList, { teamId, sites: [sam], groups: [], onInvite: () => {} });
     const row = page.getByRole("button", { name: /Sam's site/ });
 
     await row.click();

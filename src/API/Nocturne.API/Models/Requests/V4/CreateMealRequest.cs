@@ -23,12 +23,12 @@ public class CreateMealRequest : IV4RecordHeader
     /// <summary>
     /// Total insulin amount in units for the meal bolus.
     /// </summary>
-    public double Insulin { get; set; }
+    public required double Insulin { get; set; }
 
     /// <summary>
     /// Amount of carbohydrates consumed in grams.
     /// </summary>
-    public double Carbs { get; set; }
+    public required double Carbs { get; set; }
 
     /// <summary>
     /// Bolus delivery pattern (normal, square wave, dual wave, etc.).
@@ -36,9 +36,15 @@ public class CreateMealRequest : IV4RecordHeader
     public BolusType? BolusType { get; set; }
 
     /// <summary>
-    /// Extended/square bolus duration in minutes.
+    /// How long the extended part of a square or dual bolus took to give, in minutes.
     /// </summary>
     public double? Duration { get; set; }
+
+    /// <summary>
+    /// For a dual bolus, the units of <see cref="Insulin"/> given at once; the rest is given evenly over
+    /// <see cref="Duration"/>. Null when it is not known.
+    /// </summary>
+    public double? ImmediateInsulin { get; set; }
 
     /// <summary>
     /// Expected carb absorption duration in minutes.

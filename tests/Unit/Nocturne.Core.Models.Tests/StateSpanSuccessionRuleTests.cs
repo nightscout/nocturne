@@ -68,11 +68,23 @@ public class StateSpanSuccessionRuleTests
     }
 
     [Theory]
+    [InlineData("Running", true)]
+    [InlineData("running", true)]
+    [InlineData("Suspended", false)]
+    [InlineData(null, false)]
+    public void AnOpenLoopSuspension_EndsOnlyAtARunningLoop(string? later, bool ends)
+    {
+        StateSpanSuccessionRule.Follows("LoopSuspension", Suspended, Start, "LoopSuspension", later, Later, Later)
+            .Should().Be(ends);
+    }
+
+    [Theory]
     [InlineData("PumpMode", true)]
     [InlineData("pumpmode", true)]
     [InlineData("Override", false)]
     [InlineData("TemporaryTarget", false)]
     [InlineData("Motion", false)]
+    [InlineData("LoopSuspension", false)]
     public void OnlyPumpModeIsLineScoped(string category, bool expected)
     {
         StateSpanSuccessionRule.LineScoped(category).Should().Be(expected);

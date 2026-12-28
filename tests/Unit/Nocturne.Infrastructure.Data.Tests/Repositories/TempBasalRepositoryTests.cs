@@ -3,12 +3,14 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.Core.Contracts.Audit;
+using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Infrastructure;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Entities.V4;
+using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Repositories.V4;
 using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
@@ -25,6 +27,7 @@ public class TempBasalRepositoryTests : IDisposable
     private readonly SqliteTestDatabase _db;
     private readonly NocturneDbContext _context;
     private readonly TempBasalRepository _repository;
+    private readonly TestAuditActor _actor = new();
 
     public TempBasalRepositoryTests()
     {
@@ -35,7 +38,7 @@ public class TempBasalRepositoryTests : IDisposable
         _repository = new TempBasalRepository(
             new TestNocturneDbContextFactory(_context),
             new Mock<IDuplicateLinker>().Object,
-            new TestAuditActor(),
+            _actor,
             NullLogger<TempBasalRepository>.Instance);
     }
 
@@ -70,125 +73,45 @@ public class TempBasalRepositoryTests : IDisposable
         return ids;
     }
 
-    [Fact]
-    public async Task GetActiveAtAsync_returns_null_when_no_rows()
+    /// <summary>A suspend stored with a percent, as rows were before writes dropped it, resolves no rate.</summary>
+    [Theory]
+    [InlineData("Suspended", false)]
+    [InlineData("Manual", true)]
+    public async Task ScheduleDerived_LeavesOutASuspend(string origin, bool derived)
     {
-        var result = await _repository.GetActiveAtAsync(
-            new DateTime(2026, 4, 30, 12, 0, 0, DateTimeKind.Utc),
-            CancellationToken.None);
+        var id = (await SeedAsync(TenantA, (DateTime.UtcNow.AddHours(-1), DateTime.UtcNow, 0.5))).Single();
+        var row = await _context.TempBasals.SingleAsync(t => t.Id == id);
+        (row.Origin, row.Percent, row.RateFromSchedule) = (origin, -50, true);
+        await _context.SaveChangesAsync();
 
-        result.Should().BeNull();
+        (await _repository.HasScheduleDerivedAsync()).Should().Be(derived);
+        (await _repository.GetScheduleDerivedAsync(null, null, null, 10)).Should().HaveCount(derived ? 1 : 0);
     }
 
+    /// <summary>
+    /// Four percent temps, three of them at one instant and so on two pages, and a fifth at the start of the next schedule,
+    /// read two at a time.
+    /// </summary>
     [Fact]
-    public async Task GetActiveAtAsync_returns_active_temp()
+    public async Task ScheduleDerived_HoldsEachTempFromTheScheduleStartUpToTheNext_Once()
     {
-        var start = new DateTime(2026, 4, 30, 11, 0, 0, DateTimeKind.Utc);
-        var end = new DateTime(2026, 4, 30, 12, 0, 0, DateTimeKind.Utc);
-        await SeedAsync(TenantA, (start, end, 1.5));
+        var from = new DateTime(2026, 3, 1, 12, 0, 0, DateTimeKind.Utc);
+        var to = from.AddHours(6);
+        var ids = await SeedAsync(
+            TenantA, (from, null, 0.5), (from.AddHours(1), null, 0.5), (from.AddHours(1), null, 0.5), (from.AddHours(1), null, 0.5), (to, null, 0.5));
+        await _context.TempBasals.ExecuteUpdateAsync(s => s.SetProperty(t => t.Percent, -50).SetProperty(t => t.RateFromSchedule, true));
 
-        var result = await _repository.GetActiveAtAsync(
-            new DateTime(2026, 4, 30, 11, 30, 0, DateTimeKind.Utc),
-            CancellationToken.None);
+        var read = new List<TempBasal>();
+        IReadOnlyList<TempBasal> page;
+        do
+        {
+            page = await _repository.GetScheduleDerivedAsync(
+                from, to, read.Count == 0 ? null : (read[^1].StartTimestamp, read[^1].Id), 2);
+            read.AddRange(page);
+        }
+        while (page.Count == 2);
 
-        result.Should().NotBeNull();
-        result!.Rate.Should().Be(1.5);
-    }
-
-    [Fact]
-    public async Task GetActiveAtAsync_returns_open_ended_temp()
-    {
-        var start = new DateTime(2026, 4, 30, 11, 0, 0, DateTimeKind.Utc);
-        await SeedAsync(TenantA, (start, null, 0.8));
-
-        var result = await _repository.GetActiveAtAsync(
-            new DateTime(2026, 4, 30, 23, 0, 0, DateTimeKind.Utc),
-            CancellationToken.None);
-
-        result.Should().NotBeNull();
-        result!.Rate.Should().Be(0.8);
-    }
-
-    [Fact]
-    public async Task GetActiveAtAsync_returns_null_when_gap_between_temps()
-    {
-        await SeedAsync(TenantA,
-            (new DateTime(2026, 4, 30, 9, 0, 0, DateTimeKind.Utc), new DateTime(2026, 4, 30, 10, 0, 0, DateTimeKind.Utc), 1.0),
-            (new DateTime(2026, 4, 30, 13, 0, 0, DateTimeKind.Utc), new DateTime(2026, 4, 30, 14, 0, 0, DateTimeKind.Utc), 1.5));
-
-        var result = await _repository.GetActiveAtAsync(
-            new DateTime(2026, 4, 30, 12, 0, 0, DateTimeKind.Utc),
-            CancellationToken.None);
-
-        result.Should().BeNull();
-    }
-
-    [Fact]
-    public async Task GetActiveAtAsync_picks_most_recent_when_overlapping()
-    {
-        await SeedAsync(TenantA,
-            (new DateTime(2026, 4, 30, 9, 0, 0, DateTimeKind.Utc), new DateTime(2026, 4, 30, 13, 0, 0, DateTimeKind.Utc), 1.0),
-            (new DateTime(2026, 4, 30, 11, 0, 0, DateTimeKind.Utc), new DateTime(2026, 4, 30, 14, 0, 0, DateTimeKind.Utc), 2.5));
-
-        var result = await _repository.GetActiveAtAsync(
-            new DateTime(2026, 4, 30, 12, 0, 0, DateTimeKind.Utc),
-            CancellationToken.None);
-
-        result!.Rate.Should().Be(2.5);
-    }
-
-    [Fact]
-    public async Task GetActiveAtAsync_end_is_exclusive()
-    {
-        var start = new DateTime(2026, 4, 30, 11, 0, 0, DateTimeKind.Utc);
-        var end = new DateTime(2026, 4, 30, 12, 0, 0, DateTimeKind.Utc);
-        await SeedAsync(TenantA, (start, end, 1.5));
-
-        // 'at' equal to end: not active (end is exclusive per StartTimestamp <= at < EndTimestamp)
-        var result = await _repository.GetActiveAtAsync(end, CancellationToken.None);
-
-        result.Should().BeNull();
-    }
-
-    [Fact]
-    public async Task GetActiveAtAsync_respects_tenant_isolation()
-    {
-        var start = new DateTime(2026, 4, 30, 11, 0, 0, DateTimeKind.Utc);
-        var end = new DateTime(2026, 4, 30, 12, 0, 0, DateTimeKind.Utc);
-        // Seed both tenants: prove TenantB row is rejected AND TenantA row still surfaces.
-        await SeedAsync(TenantB, (start, end, 9.0));
-        await SeedAsync(TenantA, (start, end, 1.5));
-
-        var result = await _repository.GetActiveAtAsync(
-            new DateTime(2026, 4, 30, 11, 30, 0, DateTimeKind.Utc),
-            CancellationToken.None);
-
-        result.Should().NotBeNull();
-        result!.Rate.Should().Be(1.5);
-    }
-
-    [Fact]
-    public async Task GetActiveAtAsync_excludes_non_primary_linked_records()
-    {
-        // Two overlapping windows; the more-recent one is a non-primary duplicate of the older.
-        // Result must be the primary (older) row, not the non-primary.
-        var olderStart = new DateTime(2026, 4, 30, 9, 0, 0, DateTimeKind.Utc);
-        var olderEnd = new DateTime(2026, 4, 30, 13, 0, 0, DateTimeKind.Utc);
-        var newerStart = new DateTime(2026, 4, 30, 11, 0, 0, DateTimeKind.Utc);
-        var newerEnd = new DateTime(2026, 4, 30, 14, 0, 0, DateTimeKind.Utc);
-
-        var ids = await SeedAsync(TenantA,
-            (olderStart, olderEnd, 1.0),
-            (newerStart, newerEnd, 2.5));
-
-        await DuplicateGroups.LinkAsync(_context, RecordType.TempBasal, ids[0], ids[1]);
-
-        var result = await _repository.GetActiveAtAsync(
-            new DateTime(2026, 4, 30, 12, 0, 0, DateTimeKind.Utc),
-            CancellationToken.None);
-
-        result.Should().NotBeNull();
-        result!.Rate.Should().Be(1.0);
+        read.Select(t => t.Id).Should().BeEquivalentTo(ids.Take(4));
     }
 
     [Fact]
@@ -243,13 +166,89 @@ public class TempBasalRepositoryTests : IDisposable
         await _context.SaveChangesAsync();
         IReadOnlySet<string> keep = new HashSet<string> { "kept" };
 
+        _actor.IsSystem = true;
+
         var absent = await _repository.GetAbsentLegacyIdsAsync("pump", from, from.AddHours(5), keep);
 
         absent.Should().BeEquivalentTo("first", "last");
-        (await _repository.SoftDeleteAbsentBySourceAndDateRangeAsync("pump", from, from.AddHours(5), keep))
+        (await _repository.SoftDeleteAbsentBySourceAndDateRangeAsync("pump", from, from.AddHours(5), keep, from.AddDays(1), WriteOrigin.Live))
             .Should().Be(3, "the row without a legacy id goes too");
         (await _context.MutationAuditLog.AsNoTracking().SingleAsync(l => l.Action == "bulk_delete")).ChangesJson
             .Should().Contain($"data_source=pump;timestamp={from:O}..{from.AddHours(5):O}", "the summary names the window the source was reconciled over");
+    }
+
+    /// <summary>
+    /// A sweep reports those of its rows from before the time clients are told of that upstream may hold a document for,
+    /// however many it deletes, and no other.
+    /// </summary>
+    [Theory]
+    [InlineData(5)]
+    [InlineData(AuditedBulkDeleteExtensions.BroadcastMaterializationCap + 5)]
+    public async Task SoftDeleteAbsentBySourceAndDateRangeAsync_ReportsTheRowsUpstreamMayHoldADocumentFor(int count)
+    {
+        var from = new DateTime(2026, 9, 20, 12, 0, 0, DateTimeKind.Utc);
+        var ids = await SeedAsync(TenantA, [.. Enumerable.Range(0, count).Select(i => (from.AddSeconds(i), (DateTime?)null, 1.0))]);
+        await _context.TempBasals.ExecuteUpdateAsync(u => u.SetProperty(t => t.DataSource, "pump"));
+        await KeepSentAsync(ids[0], "sent-document");
+        await KeepSentAsync(ids[1], WriteBackFingerprint.NoSendAccepted + "refused-document");
+        await KeepSentAsync(ids[4], "kept-document");
+        await _context.TempBasals.Where(t => t.Id == ids[4]).ExecuteUpdateAsync(u => u.SetProperty(t => t.LegacyId, "kept"));
+        var (shared, alone) = (Guid.CreateVersion7(), Guid.CreateVersion7());
+        _context.LinkedRecords.AddRange(
+            Link(shared, ids[2], primary: true), Link(shared, Guid.CreateVersion7(), primary: false), Link(alone, ids[3], primary: true));
+        await _context.SaveChangesAsync();
+        var changes = new Mock<IRecordChangePublisher>();
+        List<RecordTypeChange> told = [];
+        changes.Setup(c => c.PublishAsync(It.IsAny<RecordsChanged>(), It.IsAny<CancellationToken>()))
+            .Callback((RecordsChanged batch, CancellationToken _) => told.AddRange(batch.Changes)).Returns(Task.CompletedTask);
+        var repository = new TempBasalRepository(
+            new TestNocturneDbContextFactory(_context), Mock.Of<IDuplicateLinker>(), new TestAuditActor(),
+            NullLogger<TempBasalRepository>.Instance, changes.Object);
+
+        (await repository.SoftDeleteAbsentBySourceAndDateRangeAsync("pump", from, from.AddHours(1), new HashSet<string> { "kept" }, from.AddDays(1), WriteOrigin.Live))
+            .Should().Be(count - 1);
+
+        var change = told.Should().ContainSingle().Subject;
+        change.Origin.Should().Be(WriteOrigin.Backfill, "no client is told of the old rows of a sweep");
+        change.Deleted.Cast<TempBasal>().Select(t => t.Id).Should().BeEquivalentTo([ids[0], ids[2]]);
+
+        Task KeepSentAsync(Guid id, string kept) =>
+            _context.TempBasals.Where(t => t.Id == id).ExecuteUpdateAsync(u => u.SetProperty(t => t.WriteBackSentFingerprint, kept));
+
+        LinkedRecordEntity Link(Guid group, Guid record, bool primary) => new()
+        {
+            Id = Guid.CreateVersion7(),
+            TenantId = TenantA,
+            CanonicalId = group,
+            RecordType = "tempbasal",
+            RecordId = record,
+            SourceTimestamp = 0,
+            DataSource = "any",
+            IsPrimary = primary,
+        };
+    }
+
+    [Fact]
+    public async Task SoftDeleteAbsentBySourceAndDateRangeAsync_NamesAnOldRowThatLastsUntilTheTimeClientsAreToldOf()
+    {
+        var from = new DateTime(2026, 9, 20, 12, 0, 0, DateTimeKind.Utc);
+        const int Old = AuditedBulkDeleteExtensions.BroadcastMaterializationCap + 5;
+        var ids = await SeedAsync(TenantA,
+            [.. Enumerable.Range(0, Old).Select(i => (from.AddSeconds(i), (DateTime?)from.AddHours(i == 0 ? 20 : 1), 1.0))]);
+        await _context.TempBasals.ExecuteUpdateAsync(u => u.SetProperty(t => t.DataSource, "pump"));
+        var changes = new Mock<IRecordChangePublisher>();
+        List<RecordTypeChange> told = [];
+        changes.Setup(c => c.PublishAsync(It.IsAny<RecordsChanged>(), It.IsAny<CancellationToken>()))
+            .Callback((RecordsChanged batch, CancellationToken _) => told.AddRange(batch.Changes)).Returns(Task.CompletedTask);
+        var repository = new TempBasalRepository(
+            new TestNocturneDbContextFactory(_context), Mock.Of<IDuplicateLinker>(), new TestAuditActor(),
+            NullLogger<TempBasalRepository>.Instance, changes.Object);
+
+        (await repository.SoftDeleteAbsentBySourceAndDateRangeAsync(
+            "pump", from, from.AddHours(1), new HashSet<string>(), from.AddHours(10), WriteOrigin.Live)).Should().Be(Old);
+
+        told.Where(change => change.Origin == WriteOrigin.Live).SelectMany(change => change.Deleted).Cast<TempBasal>()
+            .Select(t => t.Id).Should().Equal(ids[0]);
     }
 
     [Fact]
@@ -309,6 +308,7 @@ public class TempBasalRepositoryTests : IDisposable
         var temp = some.Should().ContainSingle().Subject;
         (temp.Id, temp.StartTimestamp, temp.EndTimestamp).Should().Be((ids[1], from.AddHours(1), (DateTime?)from.AddHours(2)));
         (temp.Origin, temp.ScheduledRate, temp.Device).Should().Be((TempBasalOrigin.Manual, (double?)0.8, (string?)"pump"));
+        temp.DataSource.Should().Be("a");
         temp.DeviceId.Should().Be(device.Id);
         temp.App.Should().Be("uploader");
         temp.LegacyId.Should().Be("legacy-1");

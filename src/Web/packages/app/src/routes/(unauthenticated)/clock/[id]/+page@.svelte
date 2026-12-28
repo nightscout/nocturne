@@ -106,7 +106,7 @@
         notFoundAtLoad = false;
         loadFailed = false;
         clockConfig = clockFace.config ?? null;
-        if (!clockConfig) error = "Clock face has no configuration";
+        if (!clockConfig) error = "This clock has no layout. Ask its owner to save it again.";
         loading = false;
       })
       .catch((err: unknown) => {
@@ -178,16 +178,16 @@
 
     <Button variant="outline" onclick={() => goto(resolve("clock"))}>
       <ArrowLeft class="mr-2 size-4" />
-      Back to clock faces
+      Back to Clock
     </Button>
   </div>
 {:else if clockConfig}
   {#if !embed}
     <!-- Navigation overlay: shows on hover, or for a few seconds after a tap. -->
     <RevealableOverlay {reveal} data-testid="clock-nav">
-      <Button variant="overlay" size="sm" onclick={() => goto(resolve("clock"))}
-        ><ArrowLeft class="size-4" />Back</Button
-      >
+      <Button variant="overlay" size="sm" onclick={() => goto(resolve("clock"))}>
+        <ArrowLeft class="size-4" />Back
+      </Button>
 
       <div class="flex flex-wrap items-center justify-end gap-2">
         <ClockScreenControls
@@ -228,15 +228,21 @@
     <ClockAlertBand
       alerts={clockStore.alerts}
       now={currentTime.getTime()}
-      onSeen={clockConfig.settings?.allowMarkSeen
-        ? (excursionId) => clockStore.markSeen(excursionId)
-        : undefined}
-      onAcknowledge={clockConfig.settings?.allowAcknowledge
-        ? (excursionId) => clockStore.acknowledge(excursionId)
-        : undefined}
-      onSnooze={clockConfig.settings?.allowSnooze
-        ? (excursionId, minutes) => clockStore.snooze(excursionId, minutes)
-        : undefined}
+      onSeen={
+        clockConfig.settings?.allowMarkSeen
+          ? (excursionId) => clockStore.markSeen(excursionId)
+          : undefined
+      }
+      onAcknowledge={
+        clockConfig.settings?.allowAcknowledge
+          ? (excursionId) => clockStore.acknowledge(excursionId)
+          : undefined
+      }
+      onSnooze={
+        clockConfig.settings?.allowSnooze
+          ? (excursionId, minutes) => clockStore.snooze(excursionId, minutes)
+          : undefined
+      }
     />
   </ClockScreen>
 {/if}

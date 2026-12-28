@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
+using Nocturne.Core.Models;
 
 namespace Nocturne.API.Helpers;
 
@@ -52,7 +53,7 @@ internal static class JsonMergePatch
     /// <param name="type">The type <paramref name="patch"/> is read as.</param>
     /// <param name="patch">The patch to check.</param>
     /// <param name="options">The options the merged document is read with.</param>
-    /// <exception cref="ArgumentException">A key in the patch is not a property name.</exception>
+    /// <exception cref="InputRefusedException">A key in the patch is not a property name.</exception>
     public static void EnsureNamesOf(Type type, JsonElement patch, JsonSerializerOptions options)
     {
         options.MakeReadOnly(populateMissingResolver: true);
@@ -89,7 +90,7 @@ internal static class JsonMergePatch
                     {
                         var at = Join(path, prop.Name);
                         var known = info.Properties.FirstOrDefault(p => p.Name == prop.Name)
-                            ?? throw new ArgumentException($"{LogText.Quote(at)} is not a property of {type.Name}", nameof(patch));
+                            ?? throw new InputRefusedException($"{LogText.Quote(at)} is not a property of {type.Name}.");
                         EnsureNamesOf(known.PropertyType, prop.Value, options, at);
                     }
                 }

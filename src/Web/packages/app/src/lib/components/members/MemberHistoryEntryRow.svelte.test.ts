@@ -30,7 +30,7 @@ function entry(overrides: Partial<MemberHistoryEntry>): MemberHistoryEntry {
 }
 
 async function sentence(overrides: Partial<MemberHistoryEntry>, roles: TenantRoleDto[] = []) {
-  render(MemberHistoryEntryRow, { entry: entry(overrides), roles });
+  await render(MemberHistoryEntryRow, { entry: entry(overrides), roles });
   return page.getByRole("listitem");
 }
 
@@ -39,12 +39,12 @@ describe("MemberHistoryEntryRow sentences", () => {
     const row = await sentence({ role: "viewer" }, [
       { id: "r1", slug: "viewer", name: "Viewer" } as TenantRoleDto,
     ]);
-    await expect.element(row).toHaveTextContent("Alex gave Sam the role Viewer.");
+    await expect.element(row).toMatchTextContent("Alex gave Sam the role Viewer.");
   });
 
   it("states a role taken, showing the recorded slug when no role matches", async () => {
     const row = await sentence({ kind: MemberHistoryKind.RoleTaken, role: "viewer" });
-    await expect.element(row).toHaveTextContent("Alex removed the role viewer from Sam.");
+    await expect.element(row).toMatchTextContent("Alex removed the role viewer from Sam.");
   });
 
   it("states a permission given with its label", async () => {
@@ -54,7 +54,7 @@ describe("MemberHistoryEntryRow sentences", () => {
     });
     await expect
       .element(row)
-      .toHaveTextContent("Alex gave Sam the permission View glucose readings.");
+      .toMatchTextContent("Alex gave Sam the permission View glucose readings.");
   });
 
   it("states a permission taken", async () => {
@@ -64,7 +64,7 @@ describe("MemberHistoryEntryRow sentences", () => {
     });
     await expect
       .element(row)
-      .toHaveTextContent("Alex removed the permission View glucose readings from Sam.");
+      .toMatchTextContent("Alex removed the permission View glucose readings from Sam.");
   });
 
   it("states a limit to 24 hours", async () => {
@@ -72,7 +72,7 @@ describe("MemberHistoryEntryRow sentences", () => {
       kind: MemberHistoryKind.HistoryLimitChanged,
       historyLimit: MemberHistoryLimit.TwentyFourHours,
     });
-    await expect.element(row).toHaveTextContent("Alex limited Sam to the last 24 hours.");
+    await expect.element(row).toMatchTextContent("Alex limited Sam to the last 24 hours.");
   });
 
   it("states full history", async () => {
@@ -80,7 +80,7 @@ describe("MemberHistoryEntryRow sentences", () => {
       kind: MemberHistoryKind.HistoryLimitChanged,
       historyLimit: MemberHistoryLimit.Full,
     });
-    await expect.element(row).toHaveTextContent("Alex gave Sam full history.");
+    await expect.element(row).toMatchTextContent("Alex gave Sam full history.");
   });
 
   it("states a role's permission change and lists what was added and removed", async () => {
@@ -93,11 +93,11 @@ describe("MemberHistoryEntryRow sentences", () => {
     });
     await expect
       .element(row)
-      .toHaveTextContent("Alex changed the permissions of the role Caretaker.");
+      .toMatchTextContent("Alex changed the permissions of the role Caretaker.");
     await expect
       .element(row)
-      .toHaveTextContent("Permissions added: View glucose readings and custom.thing");
-    await expect.element(row).toHaveTextContent("Permissions removed: View treatments");
+      .toMatchTextContent("Permissions added: View glucose readings and custom.thing");
+    await expect.element(row).toMatchTextContent("Permissions removed: View treatments");
   });
 
   it("states an end date set as the day the access still holds, without a time", async () => {
@@ -107,14 +107,14 @@ describe("MemberHistoryEntryRow sentences", () => {
     });
     await expect
       .element(row)
-      .toHaveTextContent(
+      .toMatchTextContent(
         `Alex set Sam's access to end on ${formatMediumDate(new Date(2026, 6, 14))}.`
       );
   });
 
   it("states an end date removed", async () => {
     const row = await sentence({ kind: MemberHistoryKind.AccessEndCleared });
-    await expect.element(row).toHaveTextContent("Alex removed the end date of Sam's access.");
+    await expect.element(row).toMatchTextContent("Alex removed the end date of Sam's access.");
   });
 
   it.each([
@@ -140,7 +140,7 @@ describe("MemberHistoryEntryRow sentences", () => {
     ],
   ])("states a change whose detail was cleared: %s", async (kind, text) => {
     const row = await sentence({ kind });
-    await expect.element(row).toHaveTextContent(text);
+    await expect.element(row).toMatchTextContent(text);
   });
 });
 
@@ -150,9 +150,9 @@ describe("MemberHistoryEntryRow joining by invite", () => {
 
   it("says the person joined with the role, not that they gave it to themself", async () => {
     const row = await sentence({ ...joining, role: "viewer" });
-    await expect.element(row).toHaveTextContent("Sam joined with the role viewer.");
-    await expect.element(row).toHaveTextContent("Through the invite camp nurse.");
-    await expect.element(row).not.toHaveTextContent("gave");
+    await expect.element(row).toMatchTextContent("Sam joined with the role viewer.");
+    await expect.element(row).toMatchTextContent("Through the invite camp nurse.");
+    await expect.element(row).not.toMatchTextContent("gave");
   });
 
   it("says the person joined with access that ends on the day", async () => {
@@ -162,7 +162,7 @@ describe("MemberHistoryEntryRow joining by invite", () => {
       accessEndsAt: accessEndInstant("2026-11-28"),
     });
     const day = formatMediumDate(new Date(2026, 10, 28));
-    await expect.element(row).toHaveTextContent(`Sam joined with access that ends on ${day}.`);
+    await expect.element(row).toMatchTextContent(`Sam joined with access that ends on ${day}.`);
   });
 
   it("says the person joined with the last 24 hours only", async () => {
@@ -173,12 +173,12 @@ describe("MemberHistoryEntryRow joining by invite", () => {
     });
     await expect
       .element(row)
-      .toHaveTextContent("Sam joined with access to the last 24 hours only.");
+      .toMatchTextContent("Sam joined with access to the last 24 hours only.");
   });
 
   it("keeps the giver's sentence when someone else used an invite's id", async () => {
     const row = await sentence({ viaInvite: true, role: "viewer" });
-    await expect.element(row).toHaveTextContent("Alex gave Sam the role viewer.");
+    await expect.element(row).toMatchTextContent("Alex gave Sam the role viewer.");
   });
 });
 
@@ -194,7 +194,7 @@ describe("MemberHistoryEntryRow actors and members", () => {
     [MemberHistoryActorKind.Unknown, "Someone unknown"],
   ])("names a %s actor", async (kind, text) => {
     const row = await sentence({ role: "viewer", actor: { kind } });
-    await expect.element(row).toHaveTextContent(`${text} gave Sam the role viewer.`);
+    await expect.element(row).toMatchTextContent(`${text} gave Sam the role viewer.`);
   });
 
   it("names a deleted actor and a deleted member", async () => {
@@ -205,24 +205,24 @@ describe("MemberHistoryEntryRow actors and members", () => {
     });
     await expect
       .element(row)
-      .toHaveTextContent("A deleted member gave a deleted member the role viewer.");
+      .toMatchTextContent("A deleted member gave a deleted member the role viewer.");
   });
 });
 
 describe("MemberHistoryEntryRow invites", () => {
   it("names the invite by its label", async () => {
     const row = await sentence({ role: "viewer", viaInvite: true, inviteLabel: "Family" });
-    await expect.element(row).toHaveTextContent("Through the invite Family.");
+    await expect.element(row).toMatchTextContent("Through the invite Family.");
   });
 
   it("says an invite caused the change when it has no label", async () => {
     const row = await sentence({ role: "viewer", viaInvite: true });
-    await expect.element(row).toHaveTextContent("Through an invite.");
+    await expect.element(row).toMatchTextContent("Through an invite.");
   });
 
   it("says nothing of an invite when none caused the change", async () => {
     const row = await sentence({ role: "viewer" });
-    await expect.element(row).toHaveTextContent("Alex gave Sam the role viewer.");
+    await expect.element(row).toMatchTextContent("Alex gave Sam the role viewer.");
     expect(row.element().textContent).not.toContain("invite");
   });
 });
@@ -244,7 +244,7 @@ describe("MemberHistoryEntryRow joining and leaving", () => {
     });
     await expect
       .element(row)
-      .toHaveTextContent("Sam joined through the invite camp nurse, made by Jo.");
+      .toMatchTextContent("Sam joined through the invite camp nurse, made by Jo.");
     expect(row.element().textContent).not.toContain("Through the invite");
   });
 
@@ -254,17 +254,17 @@ describe("MemberHistoryEntryRow joining and leaving", () => {
       viaInvite: true,
       by: maker,
     });
-    await expect.element(row).toHaveTextContent("Sam joined through an invite made by Jo.");
+    await expect.element(row).toMatchTextContent("Sam joined through an invite made by Jo.");
   });
 
   it("says only that an invite was used when no maker is known", async () => {
     const row = await joinedBy(MembershipJoinHow.Invite, { actor: self, viaInvite: true });
-    await expect.element(row).toHaveTextContent("Sam joined through an invite.");
+    await expect.element(row).toMatchTextContent("Sam joined through an invite.");
   });
 
   it("names the approver of a request", async () => {
     const row = await joinedBy(MembershipJoinHow.Request, { by: maker });
-    await expect.element(row).toHaveTextContent("Jo approved Sam's request to join.");
+    await expect.element(row).toMatchTextContent("Jo approved Sam's request to join.");
   });
 
   it.each([
@@ -273,7 +273,7 @@ describe("MemberHistoryEntryRow joining and leaving", () => {
     [MembershipJoinHow.System, "The system added Sam."],
   ])("states a join by %s", async (how, text) => {
     const row = await joinedBy(how);
-    await expect.element(row).toHaveTextContent(text);
+    await expect.element(row).toMatchTextContent(text);
   });
 
   it.each([
@@ -284,19 +284,19 @@ describe("MemberHistoryEntryRow joining and leaving", () => {
     [MembershipEndHow.System, "The system removed Sam."],
   ])("states a removal by %s", async (how, text) => {
     const row = await removedBy(how);
-    await expect.element(row).toHaveTextContent(text);
+    await expect.element(row).toMatchTextContent(text);
   });
 
   it("states a join whose detail was cleared", async () => {
     const row = await sentence({ kind: MemberHistoryKind.Joined });
-    await expect.element(row).toHaveTextContent("Sam joined. The detail is no longer stored.");
+    await expect.element(row).toMatchTextContent("Sam joined. The detail is no longer stored.");
   });
 
   it("states a removal whose detail was cleared, for a member who no longer exists", async () => {
     const row = await sentence({ kind: MemberHistoryKind.Removed, member: { subjectId: "b1" } });
     await expect
       .element(row)
-      .toHaveTextContent("A deleted member's membership ended. The detail is no longer stored.");
+      .toMatchTextContent("A deleted member's membership ended. The detail is no longer stored.");
   });
 
   it("does not repeat the invite under a role given at a recorded join", async () => {
@@ -307,7 +307,7 @@ describe("MemberHistoryEntryRow joining and leaving", () => {
       role: "viewer",
       inRecordedJoin: true,
     });
-    await expect.element(row).toHaveTextContent("Sam joined with the role viewer.");
+    await expect.element(row).toMatchTextContent("Sam joined with the role viewer.");
     expect(row.element().textContent).not.toContain("Through the invite");
   });
 });
@@ -368,21 +368,21 @@ describe("MemberHistoryEntryRow team access sentences", () => {
     ],
   ])("states access given with %s", async (_case, overrides, text) => {
     const row = await given(overrides as Partial<MemberHistoryEntry>);
-    await expect.element(row).toHaveTextContent(text);
+    await expect.element(row).toMatchTextContent(text);
   });
 
   it("shows a recorded role slug no role of the site matches", async () => {
     const row = await given({ roles: ["gone"] });
     await expect
       .element(row)
-      .toHaveTextContent("Alex gave the team Clinic access with the role gone.");
+      .toMatchTextContent("Alex gave the team Clinic access with the role gone.");
   });
 
   it("says the detail is not stored when the row names no role", async () => {
     const row = await given({ roles: [] });
     await expect
       .element(row)
-      .toHaveTextContent("Alex gave the team Clinic access. The detail is no longer stored.");
+      .toMatchTextContent("Alex gave the team Clinic access. The detail is no longer stored.");
   });
 
   it("states access stopped, with no member in the sentence", async () => {
@@ -391,7 +391,7 @@ describe("MemberHistoryEntryRow team access sentences", () => {
       member: undefined,
       team,
     });
-    await expect.element(row).toHaveTextContent("Alex stopped the access of the team Clinic.");
+    await expect.element(row).toMatchTextContent("Alex stopped the access of the team Clinic.");
   });
 
   it("names a team that was deleted by its recorded name", async () => {
@@ -400,7 +400,7 @@ describe("MemberHistoryEntryRow team access sentences", () => {
       member: undefined,
       team: { teamId: "t2", name: "Old ward" },
     });
-    await expect.element(row).toHaveTextContent("Alex stopped the access of the team Old ward.");
+    await expect.element(row).toMatchTextContent("Alex stopped the access of the team Old ward.");
   });
 
   it("never names the system as a person when the actor is not one", async () => {
@@ -412,7 +412,7 @@ describe("MemberHistoryEntryRow team access sentences", () => {
     });
     await expect
       .element(row)
-      .toHaveTextContent("The system stopped the access of the team Clinic.");
+      .toMatchTextContent("The system stopped the access of the team Clinic.");
   });
 });
 
@@ -428,7 +428,7 @@ describe("MemberHistoryEntryRow team access with no team name", () => {
     });
     await expect
       .element(row)
-      .toHaveTextContent("Alex stopped the access of a team that was deleted.");
+      .toMatchTextContent("Alex stopped the access of a team that was deleted.");
   });
 
   it("states access given to a team that was deleted", async () => {
@@ -443,7 +443,7 @@ describe("MemberHistoryEntryRow team access with no team name", () => {
     );
     await expect
       .element(row)
-      .toHaveTextContent("Alex gave a team that was deleted access with the role Viewer.");
+      .toMatchTextContent("Alex gave a team that was deleted access with the role Viewer.");
   });
 
   it("states access given to a team that was deleted, with two roles, the limit and an end", async () => {
@@ -460,7 +460,7 @@ describe("MemberHistoryEntryRow team access with no team name", () => {
     );
     await expect
       .element(row)
-      .toHaveTextContent(
+      .toMatchTextContent(
         `Alex gave a team that was deleted access with the roles Viewer and other to the last 24 hours only, until ${formatMediumDate(new Date(2026, 11, 31))}.`
       );
   });
@@ -474,7 +474,7 @@ describe("MemberHistoryEntryRow team access with no team name", () => {
     });
     await expect
       .element(row)
-      .toHaveTextContent(
+      .toMatchTextContent(
         "Alex gave a team that was deleted access. The detail is no longer stored."
       );
   });
@@ -549,14 +549,14 @@ describe("MemberHistoryEntryRow a team's access changed", () => {
     const row = await changed(overrides as Partial<MemberHistoryEntry>);
     await expect
       .element(row)
-      .toHaveTextContent(`Alex changed what the team Clinic can do on this site. ${text()}`);
+      .toMatchTextContent(`Alex changed what the team Clinic can do on this site. ${text()}`);
   });
 
   it("says the detail is not stored when the row names no role", async () => {
     const row = await changed({ roles: [] });
     await expect
       .element(row)
-      .toHaveTextContent(
+      .toMatchTextContent(
         "Alex changed what the team Clinic can do on this site. The detail is no longer stored."
       );
   });
@@ -569,7 +569,7 @@ describe("MemberHistoryEntryRow a team's access changed", () => {
     });
     await expect
       .element(row)
-      .toHaveTextContent(
+      .toMatchTextContent(
         "Alex changed what a team that was deleted can do on this site. After this change, the team had access with the role Viewer to the last 24 hours only."
       );
   });
@@ -578,7 +578,7 @@ describe("MemberHistoryEntryRow a team's access changed", () => {
     const row = await changed({ team: undefined, roles: [] });
     await expect
       .element(row)
-      .toHaveTextContent(
+      .toMatchTextContent(
         "Alex changed what a team that was deleted can do on this site. The detail is no longer stored."
       );
   });
@@ -590,7 +590,7 @@ describe("MemberHistoryEntryRow a team's access changed", () => {
     });
     await expect
       .element(row)
-      .toHaveTextContent("The system changed what the team Clinic can do on this site.");
+      .toMatchTextContent("The system changed what the team Clinic can do on this site.");
   });
 });
 
@@ -605,7 +605,7 @@ describe("MemberHistoryEntryRow access through a team", () => {
       actor: self,
       team,
     });
-    await expect.element(row).toHaveTextContent("Sam now has access through the team Clinic.");
+    await expect.element(row).toMatchTextContent("Sam now has access through the team Clinic.");
   });
 
   it("says the detail is gone when the team's name is not known", async () => {
@@ -616,7 +616,7 @@ describe("MemberHistoryEntryRow access through a team", () => {
     });
     await expect
       .element(row)
-      .toHaveTextContent("Sam now has access through a team. The detail is no longer stored.");
+      .toMatchTextContent("Sam now has access through a team. The detail is no longer stored.");
   });
 
   it("names the team a member no longer has access through, and never says they left", async () => {
@@ -628,7 +628,7 @@ describe("MemberHistoryEntryRow access through a team", () => {
     });
     await expect
       .element(row)
-      .toHaveTextContent("Sam no longer has access through the team Clinic.");
+      .toMatchTextContent("Sam no longer has access through the team Clinic.");
     expect(row.element().textContent).not.toContain("left");
   });
 
@@ -640,7 +640,7 @@ describe("MemberHistoryEntryRow access through a team", () => {
     });
     await expect
       .element(row)
-      .toHaveTextContent(
+      .toMatchTextContent(
         "Sam no longer has access through a team. The detail is no longer stored."
       );
   });
@@ -651,26 +651,26 @@ describe("MemberHistoryEntryRow an owner's decisions about a team's staff", () =
 
   it("states a staff member approved", async () => {
     const row = await sentence({ kind: MemberHistoryKind.TeamStaffApproved, team });
-    await expect.element(row).toHaveTextContent("Alex approved Sam as staff of the team Clinic.");
+    await expect.element(row).toMatchTextContent("Alex approved Sam as staff of the team Clinic.");
   });
 
   it("states a staff member approved for a team that was deleted", async () => {
     const row = await sentence({ kind: MemberHistoryKind.TeamStaffApproved });
     await expect
       .element(row)
-      .toHaveTextContent("Alex approved Sam as staff of a team that was deleted.");
+      .toMatchTextContent("Alex approved Sam as staff of a team that was deleted.");
   });
 
   it("states a staff member declined", async () => {
     const row = await sentence({ kind: MemberHistoryKind.TeamStaffDeclined, team });
-    await expect.element(row).toHaveTextContent("Alex declined Sam as staff of the team Clinic.");
+    await expect.element(row).toMatchTextContent("Alex declined Sam as staff of the team Clinic.");
   });
 
   it("states a staff member declined for a team that was deleted", async () => {
     const row = await sentence({ kind: MemberHistoryKind.TeamStaffDeclined });
     await expect
       .element(row)
-      .toHaveTextContent("Alex declined Sam as staff of a team that was deleted.");
+      .toMatchTextContent("Alex declined Sam as staff of a team that was deleted.");
   });
 
   it.each([
@@ -681,7 +681,7 @@ describe("MemberHistoryEntryRow an owner's decisions about a team's staff", () =
     [MemberHistoryKind.TeamStaffUnblocked, "Alex let Sam see this site through teams again."],
   ])("states %s", async (kind, line) => {
     const row = await sentence({ kind });
-    await expect.element(row).toHaveTextContent(line);
+    await expect.element(row).toMatchTextContent(line);
   });
 
   it.each([
@@ -699,7 +699,7 @@ describe("MemberHistoryEntryRow an owner's decisions about a team's staff", () =
       actor: { kind: MemberHistoryActorKind.Person, subjectId: undefined, name: undefined },
       member: undefined,
     });
-    await expect.element(row).toHaveTextContent(line);
+    await expect.element(row).toMatchTextContent(line);
   });
 
   it.each([
@@ -719,7 +719,7 @@ describe("MemberHistoryEntryRow an owner's decisions about a team's staff", () =
       team,
       staffRule,
     });
-    await expect.element(row).toHaveTextContent(line);
+    await expect.element(row).toMatchTextContent(line);
   });
 
   it.each([
@@ -741,7 +741,7 @@ describe("MemberHistoryEntryRow an owner's decisions about a team's staff", () =
       member: undefined,
       staffRule,
     });
-    await expect.element(row).toHaveTextContent(line);
+    await expect.element(row).toMatchTextContent(line);
   });
 
   it("says the detail is gone when the rule is not known", async () => {
@@ -752,7 +752,7 @@ describe("MemberHistoryEntryRow an owner's decisions about a team's staff", () =
     });
     await expect
       .element(row)
-      .toHaveTextContent(
+      .toMatchTextContent(
         "Alex changed who approves the staff of the team Clinic. The detail is no longer stored."
       );
   });
@@ -761,7 +761,7 @@ describe("MemberHistoryEntryRow an owner's decisions about a team's staff", () =
     const row = await sentence({ kind: MemberHistoryKind.TeamStaffRuleChanged, member: undefined });
     await expect
       .element(row)
-      .toHaveTextContent(
+      .toMatchTextContent(
         "Alex changed who approves the staff of a team that was deleted. The detail is no longer stored."
       );
   });
@@ -779,7 +779,7 @@ describe("MemberHistoryEntryRow an owner's decisions about a team's staff", () =
     [MemberHistoryKind.TeamGroupDeleted, "The team Clinic removed a group with this site."],
   ])("states %s as the team's change", async (kind, line) => {
     const row = await sentence({ kind, actor: system, team: { teamId: "t1", name: "Clinic" } });
-    await expect.element(row).toHaveTextContent(line);
+    await expect.element(row).toMatchTextContent(line);
   });
 
   it.each([
@@ -799,7 +799,7 @@ describe("MemberHistoryEntryRow an owner's decisions about a team's staff", () =
     [MemberHistoryKind.TeamGroupDeleted, "A team that was deleted removed a group with this site."],
   ])("states %s for a team that was deleted", async (kind, line) => {
     const row = await sentence({ kind, actor: system, member: undefined });
-    await expect.element(row).toHaveTextContent(line);
+    await expect.element(row).toMatchTextContent(line);
   });
 
   it.each([
@@ -841,6 +841,6 @@ describe("MemberHistoryEntryRow an owner's decisions about a team's staff", () =
       team,
       staffReach,
     });
-    await expect.element(row).toHaveTextContent(line);
+    await expect.element(row).toMatchTextContent(line);
   });
 });

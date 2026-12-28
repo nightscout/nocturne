@@ -33,8 +33,12 @@ public interface ITotpCredentialRepository
     /// </summary>
     Task<bool> TryConsumeStepAsync(Guid credentialId, long step, DateTime now, CancellationToken ct);
 
-    /// <summary>Removes credential <paramref name="credentialId"/> if <paramref name="subjectId"/> holds it, without reading its secret.</summary>
-    Task<bool> RemoveAsync(Guid credentialId, Guid subjectId, CancellationToken ct);
+    /// <summary>
+    /// Removes credential <paramref name="credentialId"/> if <paramref name="subjectId"/> holds it, without
+    /// reading its secret, and every trusted device of the subject, in one commit. Returns how many devices
+    /// that was, or null when the subject holds no such credential.
+    /// </summary>
+    Task<int?> RemoveAsync(Guid credentialId, Guid subjectId, CancellationToken ct);
 
     /// <summary>How many credentials the subject holds.</summary>
     Task<int> CountAsync(Guid subjectId, CancellationToken ct);

@@ -9,7 +9,7 @@ namespace Nocturne.Core.Contracts.Entries;
 /// calibrations) are stored under: which ids are held against a re-upload and by whom, which a source
 /// stored in a window, the upstream fingerprints its rows carry, and what write-back sent of them.
 /// </summary>
-public interface IDecomposedEntryKeys : IFingerprintedLegacyKeys, IWriteBackSends
+public interface IDecomposedEntryKeys : IFingerprintedLegacyKeys, IWriteBackSentKeys
 {
     /// <summary>
     /// The legacy ids of <paramref name="source"/>'s live readings whose time falls in
@@ -26,9 +26,10 @@ public interface IDecomposedEntryKeys : IFingerprintedLegacyKeys, IWriteBackSend
     Task<IReadOnlySet<string>> GetRetypedAsync(IReadOnlyCollection<Entry> entries, CancellationToken ct = default);
 
     /// <summary>
-    /// The entry types (<c>sgv</c>, <c>mbg</c>, <c>cal</c>) whose live readings hold each of
-    /// <paramref name="correlationIds"/> that any live reading holds.
+    /// The ids among <paramref name="legacyIds"/> whose document upstream holds for a deleted reading of
+    /// <paramref name="source"/>: upstream accepted a send of it (<see cref="WriteBackFingerprint.SendAccepted"/>), and no
+    /// live reading has the id. The original of one that was pulled or imported is not Nocturne's to remove for its source.
     /// </summary>
-    Task<IReadOnlyDictionary<Guid, IReadOnlySet<string>>> GetLiveTypesByCorrelationIdAsync(
-        IReadOnlyCollection<Guid> correlationIds, CancellationToken ct = default);
+    Task<IReadOnlyCollection<string>> GetSentIdsOfDeletedAsync(
+        string source, IReadOnlyCollection<string> legacyIds, CancellationToken ct = default);
 }

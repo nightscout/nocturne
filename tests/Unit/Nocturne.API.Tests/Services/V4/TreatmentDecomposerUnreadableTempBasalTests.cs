@@ -75,12 +75,66 @@ public class TreatmentDecomposerUnreadableTempBasalTests
     [InlineData("\"absolute\":0.8,\"duration\":\"30 min\"", null, null)]
     [InlineData("\"percent\":-50,\"duration\":\"30 min\"", null, null)]
     [InlineData("\"absolute\":0.8,\"duration\":\"30 min\",\"durationInMilliseconds\":1800000", 0.8, 30d)]
+    [InlineData("\"absolute\":0.8,\"duration\":20,\"durationInMilliseconds\":1230000", 0.8, 20.5)]
     public void A_new_temp_stores_what_it_was_sent_with_and_no_zero_for_what_is_unknown(
         string fields, double? rate, double? minutes)
     {
         var written = Written(Sent(fields));
 
         (written.Rate, Minutes(written)).Should().Be((rate, minutes));
+    }
+
+    [Fact]
+    public void A_percent_of_zero_basal_says_nothing_about_the_scheduled_rate()
+    {
+        var written = Written(Sent("\"percent\":-100,\"rate\":0,\"duration\":30"));
+
+        (written.Rate, written.ScheduledRate).Should().Be((0d, null));
+    }
+
+    [Theory]
+    [InlineData("\"rate\":\"0,8\",\"duration\":0", null, null, null, 0d)]
+    [InlineData("\"duration\":0", 0.8, null, 0d, 0d)]
+    [InlineData("\"duration\":\"30 min\"", 0.8, 30d, null, 30d)]
+    public void An_edit_without_a_readable_rate_ends_the_temp_where_it_says_and_calls_no_unknown_rate_zero(
+        string fields, double? storedRate, double? storedMinutes, double? rate, double? minutes)
+    {
+        var written = Written(Sent(fields), Row(storedRate, storedMinutes));
+
+        (written.Rate, Minutes(written)).Should().Be((rate, minutes));
+    }
+
+    [Fact]
+    public void A_suspend_reason_stands_against_an_echoed_origin_the_stored_temp_never_had()
+    {
+        var written = Written(
+            Sent("\"reason\":\"suspend\",\"absolute\":1.2,\"duration\":30,\"basalOrigin\":\"Algorithm\",\"originEvidence\":\"Reported\""),
+            Row(1.2, 30));
+
+        (written.Origin, written.Rate).Should().Be((V4Models.TempBasalOrigin.Suspended, 0d));
+    }
+
+    [Fact]
+    public void A_temp_copied_from_another_server_with_its_origin_is_new_here()
+    {
+        var written = Written(
+            Sent("\"absolute\":0.8,\"duration\":30,\"basalOrigin\":\"Algorithm\",\"originEvidence\":\"Uploader\""));
+
+        (written.Rate, Minutes(written), written.OriginEvidence, written.ApsSnapshotId)
+            .Should().Be((0.8, 30d, V4Models.TempBasalOriginEvidence.Uploader, null));
+    }
+
+    [Fact]
+    public void An_edited_percent_is_no_longer_the_temp_the_loop_snapshot_confirmed()
+    {
+        var stored = Row(0.64, 30, percent: -20, scheduled: 0.8);
+        (stored.Origin, stored.OriginEvidence, stored.ApsSnapshotId) =
+            (V4Models.TempBasalOrigin.Algorithm, V4Models.TempBasalOriginEvidence.Snapshot, Guid.CreateVersion7());
+
+        var written = Written(
+            Sent("\"percent\":-50,\"duration\":30,\"basalOrigin\":\"Algorithm\",\"originEvidence\":\"Snapshot\""), stored);
+
+        (written.OriginEvidence, written.ApsSnapshotId).Should().Be((V4Models.TempBasalOriginEvidence.Uploader, null));
     }
 
     [Fact]
@@ -174,6 +228,69 @@ public class TreatmentDecomposerUnreadableTempBasalTests
         (written.Origin, written.Rate, Minutes(written)).Should().Be((V4Models.TempBasalOrigin.Manual, null, minutes));
     }
 
+    /// <summary>The row is served with <c>absolute</c> 0 and <c>rate</c> 0, which come back with the edit.</summary>
+    [Theory]
+    [InlineData(1.2, null, 1.2, null, null)]
+    [InlineData(null, -50d, null, -50d, null)]
+    [InlineData(0.6, -50d, 0.6, -50d, 1.2)]
+    [InlineData(null, null, 0d, null, null)]
+    public void An_edit_that_makes_a_suspend_a_temp_stores_the_rate_or_percent_it_states(
+        double? sentRate, double? sentPercent, double? rate, double? percent, double? scheduled)
+    {
+        var stored = Suspend(30);
+        var edit = TempBasalToTreatmentMapper.ToTreatment(stored);
+        edit.Automatic = false;
+        edit.Rate = sentRate ?? edit.Rate;
+        edit.Percent = sentPercent;
+
+        var written = Written(edit, stored);
+
+        (written.Origin, written.Rate, written.Percent, written.ScheduledRate, Minutes(written))
+            .Should().Be((V4Models.TempBasalOrigin.Manual, rate, percent, scheduled, 30d));
+    }
+
+    [Theory]
+    [InlineData(1.2, null, null)]
+    [InlineData(null, -50d, null)]
+    [InlineData(null, -100d, 0d)]
+    public void An_edit_that_makes_an_open_suspend_a_temp_leaves_a_stated_rate_unknown_but_zero(
+        double? sentRate, double? percent, double? rate)
+    {
+        var stored = Suspend(null);
+        var edit = TempBasalToTreatmentMapper.ToTreatment(stored);
+        edit.Automatic = false;
+        edit.Rate = sentRate ?? edit.Rate;
+        edit.Percent = percent;
+
+        var written = Written(edit, stored);
+
+        (written.Rate, written.EndTimestamp).Should().Be((rate, (DateTime?)null));
+    }
+
+    [Theory]
+    [InlineData(1.2, null, null)]
+    [InlineData(null, 1.2, null)]
+    [InlineData(null, null, -50d)]
+    public void An_edit_that_leaves_a_suspend_one_stores_no_rate(double? absolute, double? sentRate, double? percent)
+    {
+        var stored = Suspend(30);
+        var edit = TempBasalToTreatmentMapper.ToTreatment(stored);
+        edit.Absolute = absolute ?? edit.Absolute;
+        edit.Rate = sentRate ?? edit.Rate;
+        edit.Percent = percent;
+
+        var written = Written(edit, stored);
+
+        (written.Origin, written.Rate, written.Percent, Minutes(written))
+            .Should().Be((V4Models.TempBasalOrigin.Suspended, 0d, null, 30d));
+    }
+
+    [Fact]
+    public void A_new_suspend_sent_with_a_rate_stores_none()
+    {
+        Written(Sent("\"reason\":\"suspend\",\"absolute\":1.2,\"duration\":30")).Rate.Should().Be(0);
+    }
+
     [Fact]
     public void A_percent_beside_an_unreadable_rate_decides()
     {
@@ -233,6 +350,16 @@ public class TreatmentDecomposerUnreadableTempBasalTests
         (written.Rate, Minutes(written)).Should().Be((0.8, 30d));
     }
 
+    [Fact]
+    public void An_unreadable_duration_over_a_cancel_leaves_it_a_cancel()
+    {
+        var cancel = Written(Sent("\"duration\":0"));
+
+        var written = Written(Sent("\"duration\":\"abc\""), cancel);
+
+        (written.Rate, Minutes(written)).Should().Be((0d, 0d));
+    }
+
     /// <summary>A socket update and a PATCH send the stored document whole, with the fields they set changed.</summary>
     [Theory]
     [InlineData("\"absolute\":0.8,\"rate\":\"1,2\",\"duration\":30", 0.8, 30d)]
@@ -285,6 +412,7 @@ public class TreatmentDecomposerUnreadableTempBasalTests
     [InlineData("\"duration\":30", null, 30d)]
     [InlineData("\"absolute\":0,\"duration\":0", 0d, 0d)]
     [InlineData("\"absolute\":0.8,\"duration\":0", 0.8, 0d)]
+    [InlineData("\"absolute\":0.8,\"durationInMilliseconds\":0", 0.8, 0d)]
     public void An_edit_that_states_a_length_or_a_rate_beside_one_closes_an_unknown_temp(string fields, double? rate, double minutes)
     {
         var written = Written(Sent(fields), Row(null, null));

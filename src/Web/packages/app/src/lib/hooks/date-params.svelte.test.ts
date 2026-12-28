@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { flushSync } from "svelte";
 import { goto } from "$app/navigation";
 import { page } from "$app/state";
+import { resolveDayRange } from "#lib/utils/date-range.js";
 import { useDateParams } from "./date-params.svelte";
 
 vi.mock("$app/navigation", async (importOriginal) => ({
@@ -118,6 +119,56 @@ describe("useDateParams", () => {
       expect(calls[0].get("from")).toBe("2026-03-02");
       expect(calls[0].get("to")).toBe("2026-03-15");
       expect(calls[0].get("isDefault")).toBe("true");
+    });
+  });
+
+  describe("for a patient whose date is not the viewer's", () => {
+    // Kiritimati is 25 hours ahead of Niue, so one of the two is never on the viewer's date.
+    const now = Date.UTC(2026, 2, 15, 10, 30);
+    const zones = [
+      { zone: "Pacific/Kiritimati", today: "2026-03-16", weekAgo: "2026-03-10" },
+      { zone: "Pacific/Niue", today: "2026-03-14", weekAgo: "2026-03-08" },
+    ];
+
+    beforeEach(() => {
+      vi.setSystemTime(now);
+    });
+
+    afterEach(() => {
+      page.data = {};
+    });
+
+    it.each(zones)("ends relative ranges on the patient's day in $zone", (at) => {
+      page.data = { reportTimeZone: at.zone };
+      const week = { from: at.weekAgo, to: at.today };
+
+      mount("http://localhost/reports?days=7&isDefault=false", 14);
+      expect({ from: params.fromDay, to: params.toDay }).toEqual(week);
+      expect(params.dateRangeInput).toEqual({ days: 7, ...week });
+      // What `resolveReportRange` makes of the same URL.
+      expect(resolveDayRange({ days: 7 }, 14, at.zone)).toEqual(week);
+      dispose();
+
+      mount("http://localhost/reports", 7);
+      expect(params.dateRangeInput).toEqual({ days: 7, ...week });
+      expect(seedingCalls()[0].get("to")).toBe(at.today);
+
+      expect(params.dayRangeWrite(7)).toEqual({ days: 7, ...week, isDefault: false });
+      expect(params.resetWrite()).toEqual({ days: 7, ...week, isDefault: true });
+    });
+
+    it("keeps the dates a URL names", () => {
+      page.data = { reportTimeZone: "Pacific/Kiritimati" };
+      mount("http://localhost/reports?from=2026-01-01&to=2026-01-07&isDefault=false", 7);
+
+      expect(params.dateRangeInput).toEqual({ from: "2026-01-01", to: "2026-01-07" });
+    });
+
+    it("falls back to the report's own window when the dates cannot be read", () => {
+      page.data = { reportTimeZone: "Pacific/Kiritimati" };
+      mount("http://localhost/reports?from=soon&to=later&isDefault=false", 7);
+
+      expect(params.dateRangeInput).toEqual({ from: "2026-03-10", to: "2026-03-16" });
     });
   });
 });

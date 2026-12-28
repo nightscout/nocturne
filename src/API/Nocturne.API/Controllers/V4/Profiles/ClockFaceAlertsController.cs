@@ -49,7 +49,6 @@ public class ClockFaceAlertsController(
 {
     /// <summary>The alarms firing now, or none when the face does not show alerts.</summary>
     [HttpGet]
-    [RemoteQuery]
     [ProducesResponseType(typeof(ClockAlertDto[]), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<ClockAlertDto[]>> GetClockAlerts([CredentialRouteValue] Guid id)
@@ -108,7 +107,7 @@ public class ClockFaceAlertsController(
 
     /// <summary>
     /// The urgent sound for a critical rule, as the in-app alarm raises it urgent
-    /// (<see cref="EngineAlarmEvents.UrgentAlarm"/>); a rule that cannot be read is taken as critical.
+    /// (<see cref="HubEvent.EngineUrgentAlarm"/>); a rule that cannot be read is taken as critical.
     /// </summary>
     internal static ClockAlarmSound SoundOf(AlertExcursionEntity e) =>
         AlertRuleMapper.Readable(e.AlertRule?.Severity ?? AlertRuleSeverity.Critical) == AlertRuleSeverity.Critical

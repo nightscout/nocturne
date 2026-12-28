@@ -20,7 +20,7 @@ describe("very low average glucose colors", () => {
       await page.viewport(640, 580);
       try {
         root.className = theme;
-        render(Preview);
+        await render(Preview);
         await expect
           .element(page.getByRole("img", { name: /Average glucose color scale from/ }))
           .toBeVisible();

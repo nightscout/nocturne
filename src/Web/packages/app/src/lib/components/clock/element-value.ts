@@ -10,7 +10,9 @@
 import type { ClockElement, ClockFaceData, ClockSettings } from "#lib/api/index.js";
 import type { GlucoseUnits } from "#lib/stores/appearance-store.svelte.js";
 import type { ClockGlucoseSource } from "#lib/stores/realtime-store.svelte.js";
+import { serverTime } from "#lib/stores/server-clock.svelte.js";
 import { bgDelta, bgLabel, bgText } from "#lib/utils/formatting.js";
+import { estimated, shownGlucose } from "#lib/utils/shown-glucose.svelte.js";
 import { formatClockTime } from "./clock-time";
 import { readingAgePhrase } from "./staleness";
 import { inRangeLabel, type ClockDefaults } from "./clock-face-data.svelte";
@@ -20,6 +22,7 @@ export function faceUnits(settings: ClockSettings | undefined): GlucoseUnits {
   return settings?.glucoseUnits === "mmol" ? "mmol" : "mg/dl";
 }
 
+/** `now` is this device's time, which the time element shows. */
 export function renderClockElementValue(
   element: ClockElement,
   settings: ClockSettings | undefined,
@@ -34,13 +37,16 @@ export function renderClockElementValue(
     element.showUnits !== false ? `${value} ${bgLabel(units)}` : value;
   switch (element.type) {
     case "sg":
-      return currentBG === null ? "--" : withUnits(bgText(currentBG, units));
+      if (currentBG === null) return "--";
+      return glucose.outsideSensorRange
+        ? shownGlucose(currentBG, glucose.outsideSensorRange, units)
+        : withUnits(bgText(currentBG, units));
     case "delta":
       // A delta needs a reading, and a second one to be a delta from.
       if (currentBG === null || glucose.bgDelta === null) return "";
       return withUnits(bgDelta(glucose.bgDelta, true, units));
     case "age":
-      return lastUpdated === null ? "" : readingAgePhrase(lastUpdated, now.getTime());
+      return lastUpdated === null ? "" : readingAgePhrase(lastUpdated, serverTime(now.getTime()));
     case "time":
       return formatClockTime(now, settings?.timeFormat);
     case "iob":
@@ -52,7 +58,8 @@ export function renderClockElementValue(
     case "forecast": {
       const minutes = element.minutesAhead || defaults?.minutesAhead;
       const forecast = data?.forecasts?.find((f) => f.minutesAhead === minutes);
-      return forecast?.mgdl == null ? "" : withUnits(bgText(forecast.mgdl, units));
+      if (forecast?.mgdl == null) return "";
+      return estimated(withUnits(bgText(forecast.mgdl, units)), forecast.isEstimate);
     }
     case "summary": {
       const hours = element.hours || defaults?.hours;

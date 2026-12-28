@@ -129,8 +129,10 @@ public class ReviewFiguresReaderTests
                 Mock.Of<ITempBasalRepository>(),
                 Mock.Of<IBasalInjectionRepository>(),
                 MockStateSpans.Empty().Object,
+                Mock.Of<IPumpSnapshotRepository>(),
                 MockBasalSegments.None().Object,
                 statistics,
+                new CategoryReadContext(),
                 TimeProvider.System),
             NullLogger<RangeAnalyticsReader>.Instance);
         var lean = new ReviewFiguresReader(

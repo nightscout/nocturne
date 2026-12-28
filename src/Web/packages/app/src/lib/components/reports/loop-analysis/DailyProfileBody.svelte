@@ -48,6 +48,7 @@
   import SlotLine from "./SlotLine.svelte";
   import SlotBars, { type SlotBar } from "./SlotBars.svelte";
   import AggregateReadout from "./AggregateReadout.svelte";
+  import { percentileText } from "./aggregate-text.js";
   import SlotDays from "./SlotDays.svelte";
   import { TimeOfDayCursor } from "./time-of-day-cursor.svelte";
   import { loopAnalysisMark } from "./loop-analysis-tour.svelte";
@@ -301,7 +302,8 @@
   ): string {
     if (!value) return "No data at this time";
     const n = counts === "readings" ? readingsText(value.n) : daysText(value.n ?? 0);
-    return `Median ${format(value.p50 ?? 0)} ${unit}, ${n}`;
+    const median = percentileText(value, "p50", (v) => `${format(v)} ${unit}`);
+    return `Median ${median}, ${n}`;
   }
 
   function describeEvents(series: DailyProfileSlot["carbs"], unit: string): string {
@@ -399,7 +401,8 @@
           <TimeOfDayPanel
             id="glucose"
             describe={(slot) =>
-              describeSpread(at(slots, slot)?.glucose, glucoseText, bgLabel(), "readings")}
+              describeSpread(at(slots, slot)?.glucose, glucoseText, bgLabel(), "readings")
+            }
             title="Glucose"
             unit={bgLabel()}
             {cursor}
@@ -425,9 +428,11 @@
                 ? []
                 : [{ texture: "target-band" as const, label: "Active target range" }]),
             ]}
-            hiddenNote={hidden(LoopAnalysisSeries.Target)
-              ? "Target range hidden: your access does not include it"
-              : null}
+            hiddenNote={
+              hidden(LoopAnalysisSeries.Target)
+                ? "Target range hidden: your access does not include it"
+                : null
+            }
           >
             {#snippet marks()}
               {#each targetRuns as run, i (i)}
@@ -499,9 +504,11 @@
             has((s) => s.deliveredBasal) || has((s) => s.scheduledBasal),
             "No basal delivery in this range"
           )}
-          hiddenNote={hidden(LoopAnalysisSeries.ScheduledBasal)
-            ? "Scheduled basal hidden: your access does not include it"
-            : null}
+          hiddenNote={
+            hidden(LoopAnalysisSeries.ScheduledBasal)
+              ? "Scheduled basal hidden: your access does not include it"
+              : null
+          }
           legend={[
             { texture: "percentile-outer", label: "Delivered 10–90%", color: BASAL_BANDS.outer },
             { texture: "percentile-inner", label: "Delivered 25–75%", color: BASAL_BANDS.inner },
@@ -833,8 +840,11 @@
             />
             {#if s?.iobSource}
               <p class="mt-1 text-muted-foreground">
-                {#if s.iobSource === IobCobSource.Device}Mostly as the loop reported it{:else}Mostly
-                  calculated from doses{/if}
+                {#if s.iobSource === IobCobSource.Device}
+                  Mostly as the loop reported it
+                {:else}
+                  Mostly calculated from doses
+                {/if}
               </p>
             {/if}
           {/snippet}
@@ -880,8 +890,11 @@
             />
             {#if s?.cobSource}
               <p class="mt-1 text-muted-foreground">
-                {#if s.cobSource === IobCobSource.Device}Mostly as the loop reported it{:else}Mostly
-                  calculated from carbs{/if}
+                {#if s.cobSource === IobCobSource.Device}
+                  Mostly as the loop reported it
+                {:else}
+                  Mostly calculated from carbs
+                {/if}
               </p>
             {/if}
           {/snippet}
@@ -948,9 +961,9 @@
           {@attach loopAnalysisMark("loop-analysis-daily-profile.days")}
         >
           <EyeOff class="size-3.5" />
-          Faded areas have too few days to show a pattern. To list the days for a time, select the time
-          or press Enter on it. Use the arrow keys to move along the day and between charts. Use Home
-          and End to go to the start and the end of the day.
+          Faded areas have too few days to show a pattern. To list the days for a time, select the
+          time or press Enter on it. Use the arrow keys to move along the day and between charts.
+          Use Home and End to go to the start and the end of the day.
         </p>
       </div>
 

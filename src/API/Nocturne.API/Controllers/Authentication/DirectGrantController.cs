@@ -151,7 +151,6 @@ public class DirectGrantController : ControllerBase
     /// </summary>
     /// <returns>A list of <see cref="DirectGrantDto"/> objects representing non-revoked grants for the current user.</returns>
     [HttpGet]
-    [RemoteQuery]
     [ProducesResponseType(typeof(List<DirectGrantDto>), StatusCodes.Status200OK)]
     [ScopeDecidedBy(typeof(DirectGrantController), nameof(SiteTokenHolderAsync))]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
@@ -283,18 +282,12 @@ public class DirectGrantController : ControllerBase
     }
 
     /// <summary>
-    /// The tenant's device-token holder, when the caller may manage it, and nothing otherwise.
+    /// The tenant's device-token holder, when the caller manages its tokens
+    /// (<see cref="HttpContextExtensions.ManagesSiteTokens"/>), and nothing otherwise.
     /// </summary>
-    /// <remarks>
-    /// A site's uploader tokens belong to nobody (see <see cref="ISubjectRepository.FindDeviceSubjectAsync"/>), so no
-    /// person's own list would ever contain them. Revoking a device is the operation someone
-    /// reaches for when a phone is lost, so it cannot be the one thing this screen cannot do.
-    /// Gated on <see cref="Scope.MembersManage"/> rather than shown to every member, because a
-    /// site's tokens are not the business of everyone who can read its data.
-    /// </remarks>
     private async Task<IEnumerable<Guid>> SiteTokenHolderAsync()
     {
-        if (!HttpContext.HasScope(Scope.MembersManage))
+        if (!HttpContext.ManagesSiteTokens())
         {
             return [];
         }

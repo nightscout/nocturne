@@ -9,6 +9,7 @@ using Microsoft.Extensions.Time.Testing;
 using Nocturne.API.Middleware.Handlers;
 using Nocturne.API.Multitenancy;
 using Nocturne.API.Services.Auth;
+using Nocturne.API.Tests.Infrastructure;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.Authorization;
@@ -194,7 +195,7 @@ public class GuestSessionHandlerTests
         var capped = await new OAuthGrantRepository(unit).CapGrantsCreatedByAsync(
             _dataOwnerId, notAfter, DateTime.UtcNow, CancellationToken.None);
         await unit.Context.SaveChangesAsync();
-        new GrantRevocationService(_sessionCache, new MemoryCache(new MemoryCacheOptions())).EvictSessions(capped);
+        new GrantRevocationService(_sessionCache, new MemoryCache(new MemoryCacheOptions())).EvictAtEnd(unit, capped);
     }
 
     [Fact]

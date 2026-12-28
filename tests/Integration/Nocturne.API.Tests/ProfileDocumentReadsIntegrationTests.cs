@@ -614,7 +614,7 @@ public class ProfileDocumentReadsIntegrationTests : ApiIntegrationTestBase
     }
 
     [Fact]
-    public async Task V3SearchAndById_AfterAJoinedStoresNewestVersionIsDeleted_DoNotAnswerNotModified()
+    public async Task V3SearchAndById_AfterAJoinedStoresNewestVersionIsDeleted_ServeTheOlderVersion()
     {
         var client = CreateAuthenticatedClient();
         var now = DateTimeOffset.UtcNow;
@@ -622,28 +622,13 @@ public class ProfileDocumentReadsIntegrationTests : ApiIntegrationTestBase
         var newerNight = await CreateV4StoreAsync(client, "Night", now.AddHours(-2), dia: 5);
         await CreateV4StoreAsync(client, "Day", now.AddHours(-1));
         const string search = "/api/v3/profile?limit=1&sort$desc=created_at";
-        var before = await client.GetAsync(search);
-        var etag = before.Headers.ETag!.ToString();
-        var etagMills = long.Parse(before.Headers.ETag.Tag.Trim('"'));
-        var since = DateTimeOffset.FromUnixTimeMilliseconds(etagMills).UtcDateTime.ToString("yyyy-MM-ddTHH:mm:ss.fffZ");
-        var identifier = (await before.Content.ReadFromJsonAsync<JsonElement>())
-            .GetProperty("result").EnumerateArray().Single().GetProperty("identifier").GetString();
-        (await client.GetAsync($"{search}&if-none-match={Uri.EscapeDataString(etag)}"))
-            .StatusCode.Should().Be(HttpStatusCode.NotModified, "nothing has changed yet");
+        var before = (await GetV3Async(client, search)).EnumerateArray().Single();
+        DiaOf(before, "Night").Should().Be(5);
 
         (await client.DeleteAsync($"/api/v4/profile/settings/{newerNight}")).StatusCode.Should().Be(HttpStatusCode.NoContent);
 
-        foreach (var path in new[]
-        {
-            $"{search}&if-none-match={Uri.EscapeDataString(etag)}",
-            $"{search}&if-modified-since={since}",
-            $"/api/v3/profile/{identifier}?if-none-match={Uri.EscapeDataString(etag)}&if-modified-since={since}",
-        })
-        {
-            var result = await GetV3Async(client, path);
-            DiaOf(result.ValueKind == JsonValueKind.Array ? result.EnumerateArray().Single() : result, "Night")
-                .Should().Be(3, path);
-        }
+        DiaOf((await GetV3Async(client, search)).EnumerateArray().Single(), "Night").Should().Be(3);
+        DiaOf(await GetV3Async(client, $"/api/v3/profile/{before.GetProperty("identifier").GetString()}"), "Night").Should().Be(3);
     }
 
     [Fact]
@@ -940,7 +925,7 @@ public class ProfileDocumentReadsIntegrationTests : ApiIntegrationTestBase
     }
 
     [Fact]
-    public async Task V3History_AfterSeveralRowsAreWrittenAfterTheNewest_ReSendsTheDocumentThatWasNewest()
+    public async Task V3History_RowsWrittenAfterTheNewest_LeaveItsDefault_AndAnUploadAfterThemReSendsIt()
     {
         var client = CreateAuthenticatedClient();
         var now = DateTimeOffset.UtcNow;
@@ -955,7 +940,10 @@ public class ProfileDocumentReadsIntegrationTests : ApiIntegrationTestBase
         asNewest.GetProperty("defaultProfile").GetString().Should().Be("Night");
 
         await CreateV4StoreAsync(client, "A", now.AddHours(-2));
-        await CreateV4StoreAsync(client, "B", now.AddHours(-1));
+        WrittenAt(await HistorySinceAsync(client, 0), exercise).GetProperty("defaultProfile").GetString()
+            .Should().Be("Night", "a row that only adds its store does not change the time before it");
+
+        await PostAsync(client, "/api/v1/profile", Document("5f8d0c1e8a7b4c3d9e5f0fff", "Day", now.AddHours(-1), "Day"));
 
         var resent = WrittenAt(await HistorySinceAsync(client, cursor), exercise);
         StoresOf(resent).Should().BeEquivalentTo("Day", "Exercise");

@@ -24,7 +24,7 @@ describe("a segmented toggle group", () => {
     async (scheme, expected) => {
       document.documentElement.classList.toggle("dark", scheme === "dark");
       try {
-        render(SegmentedHarness);
+        await render(SegmentedHarness);
         const unselected = page.getByRole("radio", { name: "Review" });
         await expect.element(unselected).toHaveAttribute("aria-checked", "false");
 

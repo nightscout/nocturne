@@ -29,7 +29,7 @@
 
   let {
     value = $bindable(undefined),
-    placeholder = "e.g., 7x24 or 168",
+    placeholder = "For example, 7x24 or 168",
     class: className,
     id,
     disabled = false,
@@ -221,9 +221,9 @@
           <Button
             {...props}
             variant="ghost"
-            size="icon"
+            size="icon-xs"
             type="button"
-            class="absolute right-1 top-1/2 -translate-y-1/2 h-7 w-7 text-muted-foreground hover:text-foreground"
+            class="absolute right-1 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
             tabindex={-1}
           >
             <HelpCircle class="h-4 w-4" />
@@ -234,9 +234,7 @@
       <Tooltip.Content side="top" class="max-w-xs">
         <p class="font-medium mb-1">Supported formats:</p>
         <ul class="text-sm space-y-0.5">
-          <li>
-            <code class="bg-muted px-1 rounded">168</code>: plain hours
-          </li>
+          <li><code class="bg-muted px-1 rounded">168</code>: plain hours</li>
           <li>
             <code class="bg-muted px-1 rounded">7x24</code>
             or

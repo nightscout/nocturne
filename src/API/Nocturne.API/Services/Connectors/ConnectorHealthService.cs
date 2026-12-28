@@ -4,7 +4,10 @@ using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Services;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.Configuration;
+using Nocturne.Core.Models.Connectors;
+using Nocturne.Core.Models.Services;
 
 namespace Nocturne.API.Services.Connectors;
 
@@ -19,6 +22,7 @@ public class ConnectorHealthService(
     IDataSourceService dataSourceService,
     IConnectorConfigurationService connectorConfigService,
     IEnumerable<IConnectorWriteBackPauses> writeBackPauses,
+    IConnectorUnreadRecords unreadRecords,
     ITenantAccessor tenantAccessor,
     ILogger<ConnectorHealthService> logger,
     TimeProvider timeProvider
@@ -27,7 +31,8 @@ public class ConnectorHealthService(
     private record ConnectorDefinition(
         string Id, // Matches AvailableConnector.Id and health check name
         string ConfigKey,
-        string DataSourceId
+        string DataSourceId,
+        bool IsImport
     ); // Maps to DataSources constant (e.g., "glooko-connector")
 
     private static IReadOnlyList<ConnectorDefinition> GetConnectorDefinitions()
@@ -37,7 +42,8 @@ public class ConnectorHealthService(
             .Select(connector => new ConnectorDefinition(
                 connector.ConnectorName.ToLowerInvariant(),
                 connector.ConnectorName,
-                connector.DataSourceId
+                connector.DataSourceId,
+                connector.IsImport
             ))
             .ToList();
     }
@@ -55,34 +61,46 @@ public class ConnectorHealthService(
             s => s.ConnectorName,
             StringComparer.OrdinalIgnoreCase);
 
+        // Historical data counts whether or not the connector is configured
+        var statsBySource = await dataSourceService.GetDataSourceStatsAsync(
+            [.. connectors.Select(c => c.DataSourceId)], cancellationToken);
+        var withRecentRecords = await dataSourceService.ConnectorsWithRecordsSinceAsync(
+            timeProvider.GetUtcNow().UtcDateTime.AddHours(-24), cancellationToken);
+
+        var unreadNotes = await unreadRecords.GetNotesAsync(cancellationToken);
+
         var results = new List<ConnectorStatusDto>();
         foreach (var connector in connectors)
         {
             configStatusByName.TryGetValue(connector.Id, out var configStatus);
-            var status = await GetConnectorStatusWithDbStatsAsync(connector, configStatus, cancellationToken);
+            var status = await GetConnectorStatusWithDbStatsAsync(
+                connector, configStatus, statsBySource[connector.DataSourceId],
+                withRecentRecords.Contains(connector.DataSourceId), cancellationToken);
+            if (status is null)
+                continue;
+
+            status.Unread = unreadNotes.GetValueOrDefault(connector.Id);
             results.Add(status);
         }
 
-        // Filter out connectors that are not configured and have no data (truly unused)
-        return results
-            .Where(r =>
-                r.State != "Not Configured"
-                || r.TotalEntries > 0
-            )
-            .ToList();
+        return results;
     }
 
-    private async Task<ConnectorStatusDto> GetConnectorStatusWithDbStatsAsync(
+    /// <returns>
+    /// Null for a connector that was never set up and has no data, or whose data was imported from a file.
+    /// </returns>
+    private async Task<ConnectorStatusDto?> GetConnectorStatusWithDbStatsAsync(
         ConnectorDefinition connector,
         ConnectorStatusInfo? configStatus,
+        DataSourceStats dbStats,
+        bool hasRecentRecord,
         CancellationToken cancellationToken
     )
     {
         // Query configuration once for both enabled state and health state
-        var dbConfig = await connectorConfigService.GetConfigurationAsync(
-            connector.Id,
-            cancellationToken
-        );
+        var dbConfig = configStatus is { HasDatabaseConfig: false }
+            ? null
+            : await connectorConfigService.GetConfigurationAsync(connector.Id, cancellationToken);
 
         // Determine enabled state (check environment config first)
         var envEnabled = configuration.ConnectorEnabled(connector.ConfigKey);
@@ -101,16 +119,11 @@ public class ConnectorHealthService(
                 LastSuccessfulSync = dbConfig.LastSuccessfulSync,
                 LastErrorMessage = dbConfig.LastErrorMessage,
                 LastErrorReason = dbConfig.LastErrorReason,
+                LastErrorRead = dbConfig.LastErrorRead,
                 LastErrorAt = dbConfig.LastErrorAt,
                 IsHealthy = dbConfig.IsHealthy
             };
         }
-
-        // Always get database stats for historical data (glucose + treatments + state spans)
-        var dbStats = await dataSourceService.GetDataSourceStatsAsync(
-            connector.DataSourceId,
-            cancellationToken
-        );
 
         logger.LogInformation(
             "Connector {Id}: EnabledConfig={EnabledConfig}, DataSourceId={DataSourceId}, TotalEntries={TotalEntries}, TotalTreatments={TotalTreatments}, TotalStateSpans={TotalStateSpans}",
@@ -122,38 +135,14 @@ public class ConnectorHealthService(
             dbStats.TotalStateSpans
         );
 
+        if (enabledConfig is null && (connector.IsImport || dbStats.TotalItems == 0))
+            return null;
+
         // Use per-type breakdown dictionaries from database stats
         var totalBreakdown = dbStats.TypeBreakdown;
         var last24HBreakdown = dbStats.TypeBreakdownLast24Hours;
 
-        // If explicitly disabled, return disabled status without checking health
-        if (enabledConfig == false)
-        {
-            // Connector is explicitly disabled - return database-only stats
-            // Use TotalItems which combines entries + treatments + state spans
-            return new ConnectorStatusDto
-            {
-                Id = connector.Id,
-                Name = connector.Id,
-                Status = "Disabled",
-                TotalEntries = dbStats.TotalItems,
-                LastEntryTime = dbStats.LastItemTime,
-                EntriesLast24Hours = dbStats.ItemsLast24Hours,
-                State = "Disabled",
-                IsEnabled = false,
-                HasDatabaseConfig = hasDatabaseConfig,
-                HasSecrets = hasSecrets,
-                IsHealthy = false,
-                StateReason = healthState?.LastErrorReason,
-                LastSyncAttempt = healthState?.LastSyncAttempt,
-                LastSuccessfulSync = healthState?.LastSuccessfulSync,
-                LastErrorAt = healthState?.LastErrorAt,
-                TotalItemsBreakdown = totalBreakdown.Count > 0 ? totalBreakdown : null,
-                ItemsLast24HoursBreakdown = last24HBreakdown.Count > 0 ? last24HBreakdown : null,
-            };
-        }
-
-        // Derive state from actual health and sync history, not just enabled flag
+        // Derive the status from actual health and sync history, not just enabled flag
         var isEnabled = enabledConfig == true;
         // Consider a connector as having synced if it has a recorded successful sync
         // OR if it has data in the database (legacy connectors that synced before health tracking)
@@ -169,60 +158,43 @@ public class ConnectorHealthService(
                 dbConfig.LastModified,
                 timeProvider.GetUtcNow().UtcDateTime);
 
-        string state;
-        bool healthy;
-
+        ConnectionStatus status;
         if (!isEnabled)
-        {
-            state = "Not Configured";
-            healthy = false;
-        }
+            status = ConnectionStatus.Disabled;
         else if (lastSyncFailed)
-        {
-            state = "Error";
-            healthy = false;
-        }
-        else if (!hasEverSynced)
-        {
-            // Enabled but never successfully synced — waiting for first sync
-            state = "Configured";
-            healthy = false;
-        }
-        else if (isStalled)
-        {
-            state = "Stalled";
-            healthy = false;
-        }
+            status = ConnectionStatus.Error;
+        else if (hasEverSynced && isStalled)
+            status = ConnectionStatus.Stopped;
+        else if (!hasRecentRecord)
+            status = ConnectionStatus.Quiet;
         else
-        {
-            state = "Running";
-            healthy = true;
-        }
+            status = ConnectionStatus.Active;
 
-        var liveStatus = new ConnectorStatusDto
+        return new ConnectorStatusDto
         {
             Id = connector.Id,
             Name = connector.Id,
-            Status = state,
+            Status = status,
             IsEnabled = isEnabled,
             HasDatabaseConfig = hasDatabaseConfig,
             HasSecrets = hasSecrets,
-            IsHealthy = healthy,
-            State = state,
             StateReason = healthState?.LastErrorReason,
-            WriteBackPause = writeBackPauses.Get(connector.Id, tenantAccessor.TenantId),
+            StateRead = healthState?.LastErrorRead,
+            SourceEnd = healthState?.LastErrorReason is not null || status == ConnectionStatus.Error
+                ? ConnectorSourceEnds.Behind(connector.Id, healthState?.LastErrorReason, timeProvider.GetUtcNow())
+                : null,
+            WriteBackPause = isEnabled ? writeBackPauses.Get(connector.Id, tenantAccessor.TenantId) : null,
             LastSyncAttempt = healthState?.LastSyncAttempt,
             LastSuccessfulSync = healthState?.LastSuccessfulSync,
             LastErrorAt = healthState?.LastErrorAt,
             // ALWAYS use database stats for entry counts - sidecar stats may be stale/cached
             // DB is the single source of truth for how much data exists
             TotalEntries = dbStats.TotalItems,
+            HasGlucoseOrTreatment = dbStats.HasGlucoseOrTreatment,
             LastEntryTime = dbStats.LastItemTime,
             EntriesLast24Hours = dbStats.ItemsLast24Hours,
             TotalItemsBreakdown = totalBreakdown.Count > 0 ? totalBreakdown : null,
             ItemsLast24HoursBreakdown = last24HBreakdown.Count > 0 ? last24HBreakdown : null,
         };
-
-        return liveStatus;
     }
 }

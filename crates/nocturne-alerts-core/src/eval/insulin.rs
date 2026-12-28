@@ -70,7 +70,8 @@ fn over_range(op: CmpOp, (lo, hi): (Decimal, Option<Decimal>), limit: Decimal) -
 }
 
 /// No `has_ever_*` guard: no active temp is false, since the condition only
-/// concerns active temps. `rate` compares U/hr; `percent_of_scheduled`
+/// concerns active temps, unless the host says it does not know what runs,
+/// which is unknown for either metric. `rate` compares U/hr; `percent_of_scheduled`
 /// compares `rate / scheduled_rate * 100` in decimal, unknown when the
 /// scheduled rate is null or zero or the percentage overflows. A temp's rate
 /// stands for the whole temp, so `rate` has held since it started; the
@@ -78,7 +79,11 @@ fn over_range(op: CmpOp, (lo, hi): (Decimal, Option<Decimal>), limit: Decimal) -
 /// knows no start.
 pub(super) fn temp_basal(p: &TempBasalPayload, env: &Env) -> Held {
     let Some(temp) = &env.ctx.active_temp_basal else {
-        return Truth::False.into();
+        return if env.ctx.active_temp_basal_unknown {
+            Held::unknown(ContextFact::Insulin, UnknownReason::Absent)
+        } else {
+            Truth::False.into()
+        };
     };
     let actual = match p.metric {
         TempBasalMetric::Rate => Some(temp.rate),

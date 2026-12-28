@@ -46,10 +46,22 @@ public sealed class BulkWrite<TRecord>(IReadOnlyList<TRecord> written, int skipp
     }
 
     /// <summary>
+    /// Submitted records not written because another record of the batch, with a legacy id of its own, holds their sync
+    /// key, which names one record.
+    /// </summary>
+    public IReadOnlyList<TRecord> HeldByAnother { get; init; } = [];
+
+    /// <summary>
     /// Submitted records not written because writing them fails the same way every time, in
     /// submission order. The rest of the batch was still written.
     /// </summary>
     public IReadOnlyList<BulkWriteRejection<TRecord>> Rejected { get; init; } = [];
+
+    /// <summary>
+    /// Submitted records stored without a value that cannot be read, in submission order, each with what was left out.
+    /// They are among the written records too.
+    /// </summary>
+    public IReadOnlyList<BulkWriteRejection<TRecord>> StoredInPart { get; init; } = [];
 
     /// <summary>
     /// The submitted records sent with <c>isValid: false</c> that deleted the live record their id
@@ -66,11 +78,18 @@ public sealed class BulkWrite<TRecord>(IReadOnlyList<TRecord> written, int skipp
     IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
 }
 
-/// <summary>A submitted record a bulk write refused, and why.</summary>
+/// <summary>A submitted record a bulk write refused, in whole or in part, and why.</summary>
 /// <param name="Index">Its zero-based position in the submitted batch.</param>
 /// <param name="Record">The record as submitted.</param>
 /// <param name="Reason">Why it cannot be stored, fit to show the client.</param>
-public sealed record BulkWriteRejection<TRecord>(int Index, TRecord Record, string Reason);
+public sealed record BulkWriteRejection<TRecord>(int Index, TRecord Record, string Reason)
+{
+    /// <summary>
+    /// What a change to the stored <see cref="Record"/> lost, or null for a record sent whole. The change does not repeat
+    /// what an earlier write of the record lost, so it is no resend of that.
+    /// </summary>
+    public string? Change { get; init; }
+}
 
 /// <summary>Builds a <see cref="BulkWrite{TRecord}"/> from a collection expression.</summary>
 public static class BulkWrite

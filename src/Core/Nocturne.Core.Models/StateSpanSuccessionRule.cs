@@ -24,9 +24,16 @@ public static class StateSpanSuccessionRule
         LineScoped(category) && end == start;
 
     /// <summary>
+    /// Whether an open span of <paramref name="category"/> ends only at a <see cref="LoopSuspensionState.Running"/>
+    /// one: a loop suspended for a while during an open-ended suspension is still suspended after it.
+    /// </summary>
+    public static bool EndsOnlyAtRunning(string category) =>
+        string.Equals(category, nameof(StateSpanCategory.LoopSuspension), StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
     /// Whether a span that starts at <paramref name="laterStart"/> and ends at <paramref name="laterEnd"/>
     /// ends an open span: the later one is of the same category, starts after it, is on its line when the
-    /// category is line-scoped, and ends something (<see cref="EndsNothing"/>).
+    /// category is line-scoped, and ends something (<see cref="EndsNothing"/>, <see cref="EndsOnlyAtRunning"/>).
     /// </summary>
     public static bool Follows(
         string openCategory, string? openState, DateTime openStart,
@@ -34,5 +41,7 @@ public static class StateSpanSuccessionRule
         string.Equals(laterCategory, openCategory, StringComparison.Ordinal)
         && laterStart > openStart
         && (!LineScoped(openCategory) || PumpModeLines.OnOneLine(laterState, openState))
+        && (!EndsOnlyAtRunning(openCategory)
+            || string.Equals(laterState, nameof(LoopSuspensionState.Running), StringComparison.OrdinalIgnoreCase))
         && !EndsNothing(laterCategory, laterStart, laterEnd);
 }

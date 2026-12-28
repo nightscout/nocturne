@@ -2,6 +2,7 @@ import { getReadingCount } from "#lib/api/reports.remote.js";
 import { getRangeAnalytics } from "#lib/api/generated/statistics.generated.remote.js";
 import type { ReportsParamsReturn } from "./date-params.svelte";
 import { readOverReportRange } from "./report-range-read";
+import { documentAnswers } from "#lib/reports/document-answers.svelte.js";
 import { contextResource, useResourceContext } from "./resource-context.svelte";
 
 interface RangeSummaryOptions {
@@ -34,14 +35,19 @@ export function rangeSummaryResources(params: ReportsParamsReturn, options: Rang
   const { errorTitle, registration, enabled = () => true } = options;
   const active = registration === "combined" ? () => false : undefined;
 
+  const sent = documentAnswers();
+  const readAnalytics = sent.over("getRangeAnalytics", getRangeAnalytics);
+  const readCount = sent.over("getReadingCount", getReadingCount);
+
   const analysis = contextResource(
-    () => (enabled() ? readOverReportRange(params.dateRangeInput, getRangeAnalytics) : withheld),
+    () =>
+      enabled() ? readOverReportRange(params.dateRangeInput, readAnalytics, { sent }) : withheld,
     { errorTitle, dateParams: params, active }
   );
-  const count = contextResource(
-    () => (enabled() ? getReadingCount(params.dateRangeInput) : withheld),
-    { errorTitle, active }
-  );
+  const count = contextResource(() => (enabled() ? readCount(params.dateRangeInput) : withheld), {
+    errorTitle,
+    active,
+  });
 
   if (registration === "combined") {
     useResourceContext({

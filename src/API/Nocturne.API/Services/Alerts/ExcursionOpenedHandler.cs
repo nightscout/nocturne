@@ -33,9 +33,9 @@ namespace Nocturne.API.Services.Alerts;
 public interface IExcursionOpenedHandler
 {
     /// <remarks>
-    /// <c>metBy</c> is what the opening evaluation's true forecast and loop conditions met, which the
-    /// payload names (<see cref="AlertPayload.MetBy"/>); a late opening has no evaluation and sends
-    /// none. <c>late</c> is the sweep finishing an opening its evaluation left owed. A late opening whose
+    /// <c>metBy</c> is what the opening evaluation's true forecast and loop conditions met, stored with the
+    /// instance and sent from there (<see cref="AlertPayload.MetBy"/>). A late opening has no evaluation and
+    /// passes none; it sends what the instance holds, when the run that died had raised it. <c>late</c> is the sweep finishing an opening its evaluation left owed. A late opening whose
     /// excursion has ended by the time its instance is taken is settled without a send. The
     /// evaluation that opened the excursion sends it even when the same evaluation's auto-resolve
     /// has already closed it; <c>callerCloses</c> is that evaluation, whose close runs once this
@@ -58,17 +58,15 @@ internal sealed class ExcursionOpenedHandler(
     ILogger<ExcursionOpenedHandler> logger)
     : IExcursionOpenedHandler
 {
-    /// <summary>
-    /// Who acknowledged an info alert that was acknowledged as it was sent. No person answered it.
-    /// </summary>
-    internal const string AutoAcknowledgedBy = "system:auto-ack-on-trigger";
+    /// <inheritdoc cref="AlertExcursion.AutoAcknowledgedBy"/>
+    internal const string AutoAcknowledgedBy = AlertExcursion.AutoAcknowledgedBy;
 
     public async Task HandleOpenedAsync(
         AlertRuleSnapshot rule, Guid excursionId, DateTime owedAt, SensorContext context, Guid tenantId, bool late,
         IReadOnlyList<AlertMetPoint> metBy, bool callerCloses, CancellationToken ct)
     {
         var now = timeProvider.GetUtcNow().UtcDateTime;
-        var instance = await repository.EnsureInstanceAsync(excursionId, now, whileOpen: late, ct);
+        var instance = await repository.EnsureInstanceAsync(excursionId, now, whileOpen: late, metBy, ct);
 
         if (instance is null)
         {
@@ -93,7 +91,7 @@ internal sealed class ExcursionOpenedHandler(
         {
             var inputs = await RuleSendInputs.ReadAsync(rule.Id, tenantId, repository, ruleRepository, ct);
             var payload = AlertPayloads.Build(
-                rule, context, tenantId, excursionId, instance.Id, inputs.Tenant, inputs.ActiveExcursionCount, now, metBy);
+                rule, context, tenantId, excursionId, instance.Id, inputs.Tenant, inputs.ActiveExcursionCount, now);
 
             var suppressingScope = await DndGatedDispatch.DispatchAsync(
                 rule, context.ActiveDndScopes, instance.Id, inputs.Channels, payload, repository, deliveryService, logger, ct);

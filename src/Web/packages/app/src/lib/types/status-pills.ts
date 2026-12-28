@@ -22,15 +22,20 @@ export interface IOBPillData {
   source?: string;
   /** The device that uploaded the IOB. */
   device?: string;
-  /** Null when a missed read can hide a later one. */
-  lastBolus?: { mills: number; insulin: number } | null;
+  /**
+   * Absent when there was none in the last day, null when a missed read can hide a later one, and
+   * "pending" until the first read lands.
+   */
+  lastBolus?: { mills: number; insulin: number } | "pending" | null;
+  /** The IOB counts an extended bolus as given at its start: how it was given is not known. */
+  extendedBolusCountedWhole?: boolean;
 }
 
 export interface COBPillData {
   display: string;
   source?: string;
-  /** Null when a missed read can hide a later one. */
-  lastCarbs?: { mills: number; carbs: number } | null;
+  /** See {@link IOBPillData.lastBolus}. */
+  lastCarbs?: { mills: number; carbs: number } | "pending" | null;
 }
 
 export interface BasalPillData {
@@ -70,6 +75,8 @@ export interface LoopPillData {
   /** Loop name (Loop, OpenAPS, etc.) */
   loopName?: string;
   eventualBG?: number;
+  /** The loop started from a reading past the sensor's range. */
+  eventualIsEstimate?: boolean;
   /** The IOB and COB the cycle acted on. */
   iob?: number;
   cob?: number;

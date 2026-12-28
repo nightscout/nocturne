@@ -11,6 +11,8 @@ using Nocturne.API.Extensions;
 using Nocturne.API.Services.Monitoring;
 using Nocturne.API.Services.Realtime;
 using Nocturne.API.Tests.Infrastructure;
+using Nocturne.API.Tests.TestDoubles;
+using Nocturne.Infrastructure.Data;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Devices;
 using Nocturne.Core.Contracts.V4.Repositories;
@@ -40,12 +42,20 @@ public class TrackersControllerTenantAccessTests
     private readonly Mock<ITrackerRepository> _repository = new();
     private readonly Mock<ISignalRBroadcastService> _broadcast = new();
     private readonly Mock<IAlertRepository> _alerts = new();
+    private readonly Mock<ITrackerAlertRuleSyncService> _ruleSync = new();
     private readonly Mock<IPatientDeviceRepository> _patientDevices = new();
 
     public TrackersControllerTenantAccessTests()
     {
+        _ruleSync
+            .Setup(s => s.DeleteRulesAsync(It.IsAny<DbUnitOfWork>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new TrackerRuleChanges(Guid.NewGuid(), [], 0));
+        _ruleSync
+            .Setup(s => s.SyncRulesAsync(It.IsAny<DbUnitOfWork>(), It.IsAny<Guid>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new TrackerRuleChanges(Guid.NewGuid(), [], 0));
+        _alerts.Setup(a => a.GetRulesAsync(It.IsAny<CancellationToken>())).ReturnsAsync([]);
         _alerts
-            .Setup(a => a.GetUnacknowledgedExcursionIdsAsync(
+            .Setup(a => a.GetOpenExcursionIdsAsync(
                 It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
         _repository
@@ -60,8 +70,9 @@ public class TrackersControllerTenantAccessTests
     {
         var controller = new TrackersController(new TrackerService(
             _repository.Object,
+            new UnlockedTrackers(_repository.Object),
             _broadcast.Object,
-            Mock.Of<ITrackerAlertRuleSyncService>(),
+            _ruleSync.Object,
             _alerts.Object,
             new SettableTenantAccessor(),
             Mock.Of<IAlertAcknowledgementService>(),
@@ -172,7 +183,8 @@ public class TrackersControllerTenantAccessTests
 
         result.Result.Should().BeOfType<OkObjectResult>()
             .Which.Value.Should().BeOfType<TrackerDefinitionDto[]>()
-            .Which.Select(d => d.Id).Should().BeEquivalentTo(definitions.Select(d => d.Id));
+            .Which.Select(d => (d.Id, d.LowReservoirAlertIsOff)).Should()
+            .BeEquivalentTo(definitions.Select(d => (d.Id, (bool?)false)));
     }
 
     [Fact]
@@ -227,7 +239,39 @@ public class TrackersControllerTenantAccessTests
 
         var result = await AsMember().GetDefinition(definition.Id);
 
-        result.Result.Should().BeOfType<OkObjectResult>();
+        result.Result.Should().BeOfType<OkObjectResult>()
+            .Which.Value.Should().BeOfType<TrackerDefinitionDto>()
+            .Which.LowReservoirAlertIsOff.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task UpdateDefinition_PairsNoAlertByTimeWhenThePostNamesItsThresholds(bool named)
+    {
+        var rule = Guid.NewGuid();
+        var stored = new TrackerNotificationThreshold(Guid.NewGuid(), NotificationUrgency.Warn, 48, null, 0, rule);
+        var definition = TrackerDefinition.Restore(
+            Guid.NewGuid(), "Sensor", createdBy: CreatorId, notificationThresholds: [stored]);
+        _repository.Setup(r => r.GetDefinitionByIdAsync(definition.Id, It.IsAny<CancellationToken>())).ReturnsAsync(definition);
+        _repository.Setup(r => r.UpdateDefinitionAsync(It.IsAny<TrackerDefinition>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((TrackerDefinition d, CancellationToken _) => d);
+
+        await AsMember(scope: Scope.AlertsReadWrite).UpdateDefinition(definition.Id, new UpdateTrackerDefinitionRequest
+        {
+            NotificationThresholds =
+            [
+                new() { Id = named ? stored.Id : null, Hours = 60 },
+                new() { Id = named ? Guid.Empty : null, Hours = 12 },
+            ],
+        });
+
+        _repository.Verify(r => r.UpdateNotificationThresholdsAsync(
+            definition.Id,
+            It.Is<IReadOnlyList<TrackerNotificationThreshold>>(t =>
+                t[0].AlertRuleId == (named ? rule : null) && t[1].AlertRuleId == null),
+            It.IsAny<CancellationToken>()));
+        _ruleSync.Verify(s => s.SyncRulesAsync(It.IsAny<DbUnitOfWork>(), definition.Id, !named, It.IsAny<CancellationToken>()));
     }
 
     [Theory]
@@ -263,6 +307,7 @@ public class TrackersControllerTenantAccessTests
         (await controller.GetDefinition(definition.Id)).Result.Should().BeOfType<NotFoundResult>();
         (await controller.GetTemplates(_patientDevices.Object)).Result.Should().BeOfType<OkObjectResult>()
             .Which.Value.Should().BeOfType<TrackerTemplateDto[]>().Which.Should().BeEmpty();
+        (await controller.GetReplacement(definition.Id)).Result.Should().BeOfType<NotFoundResult>();
         (await controller.GetActiveInstances()).Result.Should().BeOfType<OkObjectResult>()
             .Which.Value.Should().BeOfType<TrackerInstanceDto[]>().Which.Should().BeEmpty();
         (await controller.GetInstanceHistory()).Result.Should().BeOfType<OkObjectResult>()
@@ -375,6 +420,7 @@ public class TrackersControllerTenantAccessTests
     [InlineData(nameof(TrackersController.DeleteDefinition))]
     [InlineData(nameof(TrackersController.StartInstance))]
     [InlineData(nameof(TrackersController.CompleteInstance))]
+    [InlineData(nameof(TrackersController.CorrectInstance))]
     [InlineData(nameof(TrackersController.AckInstance))]
     [InlineData(nameof(TrackersController.DeleteInstance))]
     [InlineData(nameof(TrackersController.CreatePreset))]

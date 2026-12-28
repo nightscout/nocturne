@@ -42,7 +42,12 @@
   --insulin-basal: oklch(0.75 0.134 248.6 / 0.3);
   --insulin-temp-basal: oklch(0.75 0.134 248.6 / 0.85);
   --insulin-scheduled-basal: oklch(0.87 0.055 248.6);
+  /* An extended bolus delivered as a temp basal, stacked on the scheduled basal: bolus insulin, so
+     violet rather than the basal hue. */
+  --insulin-extended-bolus: oklch(0.55 0.19 285);
   --insulin-additional-basal: var(--basal);
+  /* No known basal rate. Neutral, so it does not read as a delivery. */
+  --insulin-basal-unknown: oklch(0.55 0.02 264);
 
   /* Carbohydrates. Fills; --entry-carbs is the text grade. */
   --carbs: oklch(0.769 0.188 70.08);
@@ -87,6 +92,8 @@
     --insulin-temp-basal: oklch(0.75 0.134 248.6 / 0.9);
     --insulin-manual-temp-basal: rgba(30, 150, 252, 0.9);
     --insulin-scheduled-basal: oklch(0.52 0.07 248.6);
+    --insulin-extended-bolus: oklch(0.68 0.16 288);
+    --insulin-basal-unknown: oklch(0.72 0.02 264);
 
     /* IOB - Dark Mode - more saturated for contrast */
     --iob-basal: rgba(60, 160, 255, 0.8);
@@ -126,7 +133,9 @@
   --color-insulin-temp-basal: var(--insulin-temp-basal);
   --color-insulin-manual-temp-basal: var(--insulin-manual-temp-basal);
   --color-insulin-scheduled-basal: var(--insulin-scheduled-basal);
+  --color-insulin-extended-bolus: var(--insulin-extended-bolus);
   --color-insulin-additional-basal: var(--insulin-additional-basal);
+  --color-insulin-basal-unknown: var(--insulin-basal-unknown);
 
   /* Carbohydrates */
   --color-carbs: var(--carbs);

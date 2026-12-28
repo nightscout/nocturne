@@ -318,6 +318,11 @@ export function svelteConfig({
       rules: { "svelte/comment-directive": ["error", { reportUnusedDisableDirectives: true }] }
     },
     {
+      // A text that wuchale skips takes its comment in the expression: `label={/* @wc-include */ "min"}`.
+      files: ["**/*.svelte"],
+      rules: { "svelte/no-useless-mustaches": ["error", { ignoreIncludesComment: true }] }
+    },
+    {
       languageOptions: {
         globals: {
           ...globals.browser,

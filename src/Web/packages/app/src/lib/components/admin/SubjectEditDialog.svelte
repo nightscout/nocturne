@@ -76,7 +76,7 @@
     <div class="space-y-4 py-4">
       <div class="space-y-2">
         <Label for="subject-name">Name</Label>
-        <Input id="subject-name" bind:value={subjectName} placeholder="e.g., John Doe" />
+        <Input id="subject-name" bind:value={subjectName} placeholder="For example, John Doe" />
       </div>
 
       <div class="space-y-2">

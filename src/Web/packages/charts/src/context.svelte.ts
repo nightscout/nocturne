@@ -31,8 +31,11 @@ export interface LegendState {
 export interface InspectedGlucose {
   sgv: number;
   color: string;
+  direction?: string;
   /** The sensor marked the reading invalid. */
   invalid?: boolean;
+  /** As `GlucosePoint.outsideSensorRange`. */
+  outsideSensorRange?: string;
 }
 
 /**

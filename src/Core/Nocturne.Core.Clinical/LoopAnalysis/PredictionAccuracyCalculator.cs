@@ -48,7 +48,10 @@ public sealed record PredictionAccuracyInputs
     /// </summary>
     public IReadOnlyList<long> CarbMills { get; init; } = [];
 
-    /// <summary>Manual boluses of more than zero units, ordered, over the same time as <see cref="CarbMills"/>.</summary>
+    /// <summary>
+    /// Manual boluses of more than zero units and extended boluses given as a temp basal, whatever schedule they ran
+    /// over, ordered, over the same time as <see cref="CarbMills"/>.
+    /// </summary>
     public IReadOnlyList<long> ManualBolusMills { get; init; } = [];
 
     /// <summary>Override, temporary target and exercise time.</summary>

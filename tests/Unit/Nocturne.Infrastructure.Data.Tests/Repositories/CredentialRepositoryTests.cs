@@ -194,8 +194,8 @@ public class CredentialRepositoryTests : IDisposable
             await db.Database.ExecuteSqlRawAsync("UPDATE totp_credentials SET secret_key = X'00' WHERE id = {0}", id);
         }
 
-        (await Totp().RemoveAsync(id, _stranger, CancellationToken.None)).Should().BeFalse();
-        (await Totp().RemoveAsync(id, _holder, CancellationToken.None)).Should().BeTrue();
+        (await Totp().RemoveAsync(id, _stranger, CancellationToken.None)).Should().BeNull();
+        (await Totp().RemoveAsync(id, _holder, CancellationToken.None)).Should().NotBeNull();
         (await Totp().CountAsync(_holder, CancellationToken.None)).Should().Be(0);
     }
 

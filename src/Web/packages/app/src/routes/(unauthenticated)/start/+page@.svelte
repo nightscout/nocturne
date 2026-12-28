@@ -31,6 +31,8 @@
   } from "#lib/api/generated/passkeys.generated.remote.js";
   import { getOidcProviders } from "#routes/(unauthenticated)/auth/auth.remote.js";
   import { validateSession } from "#lib/components/auth/sign-in-result.js";
+  import { inviteRetryMessage } from "#lib/components/auth/redeem-retry.svelte.js";
+  import RetryLinkButton from "#lib/components/auth/RetryLinkButton.svelte";
   import SetupChrome from "#routes/(unauthenticated)/setup/SetupChrome.svelte";
   import StepArtwork, { type StepArt } from "#routes/(unauthenticated)/setup/StepArtwork.svelte";
   import RecoveryCodes from "#lib/components/auth/RecoveryCodes.svelte";
@@ -60,8 +62,10 @@
   const info = $derived(infoQuery?.current);
   const baseDomain = $derived(info?.invite?.baseDomain ?? "");
 
+  const retryReason = $derived(inviteRetryMessage(infoQuery?.error));
   const linkError = $derived.by(() => {
     if (!token) return "The link has no invite code. Check the link that you got.";
+    if (retryReason) return retryReason;
     if (infoQuery?.error) {
       return describeSubmitError(
         infoQuery.error,
@@ -110,11 +114,16 @@
   let recoveryCodes = $state<string[]>([]);
   let accountError = $state<string | null>(null);
   let isWorking = $state(false);
-  let signedInAfterRegistration = $state(false);
+  let accountMade = $state(false);
 
-  const signedIn = $derived(signedInAfterRegistration || (info?.signedIn ?? false));
+  const signedIn = $derived(info?.signedIn ?? false);
   /** The owner of a site keeps a way to sign in that does not go through Nocturne Relay. */
-  const needsPasskey = $derived(!signedInAfterRegistration && (info?.viewerNeedsPasskey ?? false));
+  const needsPasskey = $derived(info?.viewerNeedsPasskey ?? false);
+  /**
+   * The new account has no site and this browser no session. A passkey sign-in needs a site, so
+   * nothing lets the person back into that account, and only the link lets them start again.
+   */
+  const lostAccount = $derived(accountMade && !siteAddress && !signedIn && step !== "codes");
 
   let qrDataUrl = $state<string | null>(null);
   $effect(() => {
@@ -167,12 +176,12 @@
       });
 
       const issuedCodes = result.recoveryCodes ?? [];
-      if (!(await validateSession(result.accessToken, issuedCodes))) {
+      if ((await validateSession(result.accessToken, issuedCodes)) === "refused") {
         accountError = signInFailedError();
         return;
       }
 
-      signedInAfterRegistration = true;
+      accountMade = true;
       recoveryCodes = issuedCodes;
       siteAddress = result.tenant?.address ?? null;
       if (!result.tenant) {
@@ -217,8 +226,24 @@
       );
   }
 
-  function afterCodes() {
-    step = siteAddress ? "done" : "address";
+  async function afterCodes() {
+    if (siteAddress) {
+      step = "done";
+      return;
+    }
+    // The next step needs the new account's session, and the codes were shown whether or not it holds.
+    try {
+      await infoQuery?.refresh();
+    } catch {
+      // The page shows the query's own error, with a way to read it again.
+    }
+    step = "address";
+  }
+
+  function startAgain() {
+    hardNavigate(
+      `${resolve("/(unauthenticated)/start")}?${new URLSearchParams({ token }).toString()}`
+    );
   }
 
   function back() {
@@ -249,16 +274,39 @@
   {/snippet}
 
   {#if linkError}
-    <div class="mx-auto max-w-lg py-16 text-center">
+    <div class="mx-auto max-w-lg py-16 text-center" aria-live="polite">
       <div class="rounded-2xl border border-destructive/20 bg-destructive/5 p-8">
         <AlertTriangle class="mx-auto mb-4 h-10 w-10 text-destructive" />
-        <h1 class="mb-2 text-xl font-semibold">You cannot use this link</h1>
+        <h1 class="mb-2 text-xl font-semibold">
+          {retryReason ? "Could not open the invite" : "You cannot use this link"}
+        </h1>
         <p class="text-sm text-muted-foreground">{linkError}</p>
+        {#if retryReason}
+          <RetryLinkButton query={infoQuery} class="mt-4" />
+        {/if}
       </div>
     </div>
   {:else if !info}
     <div class="flex items-center justify-center py-24">
       <Loader2 class="h-8 w-8 animate-spin text-muted-foreground" />
+    </div>
+  {:else if lostAccount}
+    <div class="mx-auto max-w-lg py-16 text-center" aria-live="polite">
+      <div class="rounded-2xl border p-8" data-testid="lost-account">
+        <AlertTriangle class="mx-auto mb-4 h-10 w-10 text-destructive" />
+        <h1 class="mb-2 text-xl font-semibold">Start again to make your site</h1>
+        <div class="space-y-3 text-sm text-muted-foreground">
+          <p>
+            We made your account, but not your site. Your browser did not keep you signed in. You
+            cannot sign in to an account that has no site.
+          </p>
+          <p>
+            Allow cookies for {baseDomain} in your browser. Then start again with a different
+            username. You get new recovery codes. Discard the codes that you saved.
+          </p>
+        </div>
+        <Button class="mt-6" onclick={startAgain}>Start again</Button>
+      </div>
     </div>
   {:else}
     <div class="@container/wizard">
@@ -303,12 +351,10 @@
             class="flex items-center justify-between gap-2.5 border-b px-4 py-3.5 @xl/card:px-7 @xl/card:py-5"
           >
             <span class="flex items-center gap-3 text-xs text-muted-foreground">
-              <span class="font-mono uppercase tracking-wide"
-                >Step {String(stepIndex + 1).padStart(2, "0")} / {String(STEPS.length).padStart(
-                  2,
-                  "0"
-                )}</span
-              >
+              <span class="font-mono uppercase tracking-wide">
+                Step {String(stepIndex + 1).padStart(2, "0")} /
+                {String(STEPS.length).padStart(2, "0")}
+              </span>
               <span aria-hidden="true">·</span>
               <span>{current.label}</span>
             </span>
@@ -327,9 +373,9 @@
             {#if step === "welcome"}
               <div class="flex flex-col items-center gap-4 text-center">
                 {#if info.invite?.invitedByName}
-                  <span class="rounded-full border px-3 py-1 text-sm text-muted-foreground"
-                    >{info.invite.invitedByName} invited you</span
-                  >
+                  <span class="rounded-full border px-3 py-1 text-sm text-muted-foreground">
+                    {info.invite.invitedByName} invited you
+                  </span>
                 {/if}
                 <h1
                   class="max-w-[16ch] font-brand text-3xl font-hairline leading-tight tracking-tight text-balance @lg:text-5xl"
@@ -427,12 +473,18 @@
                 <h1
                   class="font-brand text-3xl font-hairline leading-tight tracking-tight @lg:text-5xl"
                 >
-                  {#if signedIn}Make your <em class="not-italic font-normal">site</em>.{:else}Make
-                    your <em class="not-italic font-normal">passkey</em>.{/if}
+                  {#if signedIn}
+                    Make your <em class="not-italic font-normal">site</em>.
+                  {:else}
+                    Make your <em class="not-italic font-normal">passkey</em>.
+                  {/if}
                 </h1>
                 <p class="max-w-prose text-base text-muted-foreground">
-                  {#if signedIn}You will own the new site.{:else}Your device keeps the passkey. You
-                    use it each time you sign in to your site.{/if}
+                  {#if signedIn}
+                    You will own the new site.
+                  {:else}
+                    Your device keeps the passkey. You use it each time you sign in to your site.
+                  {/if}
                 </p>
                 <span
                   class="inline-flex items-center gap-2 rounded-full bg-muted px-3 py-1.5 font-mono text-xs"
@@ -455,9 +507,9 @@
                   {/if}
                   <Button
                     size="lg"
-                    disabled={isWorking ||
-                      needsPasskey ||
-                      availability.current.state !== "available"}
+                    disabled={
+                      isWorking || needsPasskey || availability.current.state !== "available"
+                    }
                     onclick={createAsSignedIn}
                   >
                     {#if isWorking}<Loader2 class="h-4 w-4 animate-spin" />{/if}
@@ -528,9 +580,9 @@
               >
                 <div class="flex flex-col gap-3 p-6">
                   <span class="text-xs text-muted-foreground">Your site address</span>
-                  <span class="font-brand text-2xl font-light tracking-tight break-all"
-                    >{siteAddress}</span
-                  >
+                  <span class="font-brand text-2xl font-light tracking-tight break-all">
+                    {siteAddress}
+                  </span>
                   <div><CopyButton text={siteAddress} label="Copy your site address" /></div>
                   <ul class="mt-1 grid gap-2 text-sm">
                     <li class="flex gap-2.5">
@@ -570,8 +622,9 @@
             >
               <div>
                 {#if canGoBack}
-                  <Button variant="outline" onclick={back}><ArrowLeft class="h-4 w-4" />Back</Button
-                  >
+                  <Button variant="outline" onclick={back}>
+                    <ArrowLeft class="h-4 w-4" />Back
+                  </Button>
                 {/if}
               </div>
               <Button onclick={next} disabled={!canGoNext}>
@@ -581,9 +634,9 @@
             </div>
           {:else if step === "account" && canGoBack}
             <div class="border-t px-4 py-3.5 @xl/card:px-7 @4xl/wizard:bg-muted/40">
-              <Button variant="outline" onclick={back}
-                ><ArrowLeft class="h-4 w-4" />Change the address</Button
-              >
+              <Button variant="outline" onclick={back}>
+                <ArrowLeft class="h-4 w-4" />Change the address
+              </Button>
             </div>
           {/if}
         </section>

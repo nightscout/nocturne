@@ -611,6 +611,10 @@ public class MemberInviteController : ControllerBase
     /// From the end date the membership grants nothing, and nothing is revoked, so a later date restores the same
     /// access. To end access now, remove the member.
     /// </para>
+    /// <para>
+    /// The Public member holds what the public link shares. While the link is off, a change to its roles, permissions
+    /// or limit is refused (409, <c>share_link_off</c>), since turning the link on replaces all three.
+    /// </para>
     /// </remarks>
     [HttpPatch("members/{id:guid}")]
     [RequireScope(Scope.MembersManage)]
@@ -623,11 +627,10 @@ public class MemberInviteController : ControllerBase
     public Task<IActionResult> UpdateMember(
         Guid id,
         [FromBody] UpdateMemberRequest request,
-        [FromServices] PublicAccessCacheService publicAccessCache,
         [FromServices] TimeProvider time,
         CancellationToken ct) =>
         ApplyMemberUpdateAsync(
-            id, request, publicAccessCache, request.ChangesAccessEnd ? time.GetUtcNow().UtcDateTime : null, ct);
+            id, request, request.ChangesAccessEnd ? time.GetUtcNow().UtcDateTime : null, ct);
 
     /// <summary>
     /// Set roles for a member, as the member update does with the roles alone. <c>RoleIds</c> is the member's whole
@@ -644,16 +647,15 @@ public class MemberInviteController : ControllerBase
     public Task<IActionResult> SetMemberRoles(
         Guid id,
         [FromBody] SetMemberRolesRequest request,
-        [FromServices] PublicAccessCacheService publicAccessCache,
         CancellationToken ct) =>
-        ApplyMemberUpdateAsync(id, new UpdateMemberRequest { RoleIds = request.RoleIds }, publicAccessCache, at: null, ct);
+        ApplyMemberUpdateAsync(id, new UpdateMemberRequest { RoleIds = request.RoleIds }, at: null, ct);
 
     /// <summary>
     /// Makes the change <paramref name="request"/> asks for. <paramref name="at"/> is the instant it is made at, the
     /// clock's when null.
     /// </summary>
     private async Task<IActionResult> ApplyMemberUpdateAsync(
-        Guid id, UpdateMemberRequest request, PublicAccessCacheService? publicAccessCache, DateTime? at, CancellationToken ct)
+        Guid id, UpdateMemberRequest request, DateTime? at, CancellationToken ct)
     {
         if (await HttpContext.IsCallerInactiveAsync(ct))
             return Challenge();
@@ -679,7 +681,8 @@ public class MemberInviteController : ControllerBase
         var change = ChangeFrom(direct, request);
         var judge = new ChangeJudge<MemberChangeBasis>(basis => ChangeRefusal(basis, request, change, ceiling));
         var addedPermissions = await _members.ListRolePermissionsAsync(tenantId, change.AddedRoleIds, ct);
-        if (!judge.Allows(new MemberChangeBasis(member, addedPermissions, at ?? DateTime.UtcNow)))
+        var linkOff = await _members.IsShareLinkOffAsync(member, ct);
+        if (!judge.Allows(new MemberChangeBasis(member, addedPermissions, at ?? DateTime.UtcNow, linkOff)))
             return judge.Refusal!;
 
         OwnerGuardedChange changed;
@@ -691,7 +694,7 @@ public class MemberInviteController : ControllerBase
         catch (CallerAccessLoweredException lowered)
         {
             return await this.JudgeAgainAsync(
-                lowered, Scope.MembersManage, () => ApplyMemberUpdateAsync(id, request, publicAccessCache, at, ct));
+                lowered, Scope.MembersManage, () => ApplyMemberUpdateAsync(id, request, at, ct));
         }
 
         switch (changed)
@@ -708,9 +711,6 @@ public class MemberInviteController : ControllerBase
             case OwnerGuardedChange.FromTeam:
                 return AccessFromTeamProblem();
         }
-
-        if (member.IsPublicSubject())
-            publicAccessCache?.Evict(tenantId);
 
         return NoContent();
     }
@@ -826,17 +826,15 @@ public class MemberInviteController : ControllerBase
     public Task<IActionResult> SetMemberPermissions(
         Guid id,
         [FromBody] SetMemberPermissionsRequest request,
-        [FromServices] PublicAccessCacheService publicAccessCache,
         CancellationToken ct) =>
         ApplyMemberUpdateAsync(
-            id, new UpdateMemberRequest { DirectPermissions = request.DirectPermissions ?? [] }, publicAccessCache, at: null, ct);
+            id, new UpdateMemberRequest { DirectPermissions = request.DirectPermissions ?? [] }, at: null, ct);
 
     /// <summary>
     /// Get effective permissions for a member (union of role permissions + direct permissions).
     /// </summary>
     [HttpGet("members/{id:guid}/effective-permissions")]
     [RequireScope(Scope.SharingManage)]
-    [RemoteQuery]
     [ProducesResponseType(typeof(List<string>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -863,9 +861,8 @@ public class MemberInviteController : ControllerBase
     public Task<IActionResult> SetMemberLimitTo24Hours(
         Guid id,
         [FromBody] SetMemberLimitTo24HoursRequest request,
-        [FromServices] PublicAccessCacheService publicAccessCache,
         CancellationToken ct) =>
-        ApplyMemberUpdateAsync(id, new UpdateMemberRequest { LimitTo24Hours = request.LimitTo24Hours }, publicAccessCache, at: null, ct);
+        ApplyMemberUpdateAsync(id, new UpdateMemberRequest { LimitTo24Hours = request.LimitTo24Hours }, at: null, ct);
 
     /// <summary>
     /// Set when a member's access ends, or clear it with null, as the member update does with the end alone. From
@@ -891,7 +888,6 @@ public class MemberInviteController : ControllerBase
         ApplyMemberUpdateAsync(
             id,
             new UpdateMemberRequest { AccessEndsAt = request.AccessEndsAt, ClearAccessEnd = request.AccessEndsAt is null },
-            publicAccessCache: null,
             time.GetUtcNow().UtcDateTime,
             ct);
 
@@ -957,7 +953,7 @@ public class MemberInviteController : ControllerBase
             .Concat(permissions)
             .ToList();
 
-        if (MemberRefusal(member, request, ceiling) is { } refusal)
+        if (MemberRefusal(member, basis.ShareLinkOff, request, ceiling) is { } refusal)
             return refusal;
 
         if (RoleGrantValidation.Of(change.AddedRoleIds, basis.AddedRolePermissions, ceiling.Scopes).Refusal is { } roleRefusal)
@@ -975,15 +971,22 @@ public class MemberInviteController : ControllerBase
 
         return (change.DirectPermissions is { } edit ? PermissionsRefusal(member, held, edit, ceiling) : null)
             ?? (request.ChangesGrant ? ExemptionRefusal(member, given, ceiling) : null)
-            ?? (request.LimitTo24Hours is { } limit ? LimitRefusal(member, given, limit, ceiling) : null)
+            ?? (request.LimitTo24Hours is { } limit ? LimitRefusal(member, given, permissions, limit, ceiling) : null)
             ?? (change.AccessEnd is { } end && AccessEndRequest.Refusal(HttpContext, end.EndsAt, basis.Now) is (var status, var detail)
                 ? Problem(detail: detail, statusCode: status)
                 : null);
     }
 
-    /// <summary>The refusal of the parts <paramref name="request"/> changes for who <paramref name="member"/> is and what they hold before it, or null.</summary>
-    private ObjectResult? MemberRefusal(TenantMemberRecord member, UpdateMemberRequest request, GrantCeiling ceiling) =>
-        (request.ChangesGrant || request.LimitTo24Hours is not null ? EditRefusal(member) : null)
+    /// <summary>
+    /// The refusal of the parts <paramref name="request"/> changes for who <paramref name="member"/> is and what they hold
+    /// before it, or null. <paramref name="shareLinkOff"/> means the member is the Public member of a link that is off, so an
+    /// edit would be lost when it is turned on.
+    /// </summary>
+    private ObjectResult? MemberRefusal(
+        TenantMemberRecord member, bool shareLinkOff, UpdateMemberRequest request, GrantCeiling ceiling) =>
+        (request.ChangesGrant || request.LimitTo24Hours is not null
+            ? EditRefusal(member) ?? (shareLinkOff ? ShareLinkOffProblem() : null)
+            : null)
         ?? (request.ChangesAccessEnd ? AccessEndRefusal(member) : null)
         ?? (request.ChangesGrant ? HistoryAboveCallerRefusal(member, ceiling) : null)
         ?? (request.ChangesAccessEnd || request.LimitTo24Hours is not null ? MemberAboveCallerRefusal(member, ceiling) : null);
@@ -1001,7 +1004,8 @@ public class MemberInviteController : ControllerBase
     /// The Public system subject serves the anonymous share viewer, so the granter's own permissions are the wrong
     /// bound: an owner holding "*" would otherwise be able to give an unauthenticated reader everything.
     /// <c>ShareLinkService.SetScopesAsync</c> bounds the same rows to <see cref="Scope.PublicShareScopes"/>; both
-    /// writers have to agree or the narrower one is decorative.
+    /// writers have to agree or the narrower one is decorative. What the edit adds is also within what the caller may
+    /// share. What it takes away is judged as for every other member.
     /// </remarks>
     private ObjectResult? PermissionsRefusal(
         TenantMemberRecord member, IReadOnlyList<string> held, MemberPermissionsChange edit, GrantCeiling ceiling)
@@ -1009,13 +1013,16 @@ public class MemberInviteController : ControllerBase
         if (member.IsPublicSubject())
         {
             var outsideShareVocabulary = edit.Wanted.Where(p => !Scope.PublicShareScopes.Contains(p)).ToList();
-            return outsideShareVocabulary.Count > 0
-                ? this.BadRequestProblem($"Public access cannot be granted: {string.Join(", ", outsideShareVocabulary)}.")
-                : null;
-        }
+            if (outsideShareVocabulary.Count > 0)
+                return this.BadRequestProblem($"Public access cannot be granted: {string.Join(", ", outsideShareVocabulary)}.");
 
-        if (Scope.ValidateGrant(edit.Wanted.Except(edit.Read), ceiling.Scopes) is { } violation)
+            if (this.SharingRefusal(edit.Wanted.Except(edit.Read), fullHistory: false) is { } sharingRefusal)
+                return sharingRefusal;
+        }
+        else if (Scope.ValidateGrant(edit.Wanted.Except(edit.Read), ceiling.Scopes) is { } violation)
+        {
             return GrantProblem(violation);
+        }
 
         return Scope.HeldAbove(held.Intersect(edit.Read.Except(edit.Wanted)), ceiling.Scopes).Count > 0
             ? Problem(detail: HttpContextExtensions.UngrantablePermissionRemovalDetail, statusCode: 403)
@@ -1024,11 +1031,21 @@ public class MemberInviteController : ControllerBase
 
     /// <summary>
     /// The refusal of a 24-hour limit on a member whose direct reason, giving <paramref name="given"/> after the
-    /// change, is exempt from it, or of lifting one by a caller who is limited; null when the caller may go on.
+    /// change, is exempt from it, or of lifting one by a caller who is limited; null when the caller may go on. Lifting
+    /// the Public member's limit gives anyone with the link all history of every category it then shares, so the caller
+    /// must be able to share each of them. <paramref name="directPermissions"/> are the direct permissions after the change,
+    /// which <paramref name="given"/> includes.
     /// </summary>
     private ObjectResult? LimitRefusal(
-        TenantMemberRecord member, IEnumerable<string> given, bool limitTo24Hours, GrantCeiling ceiling)
+        TenantMemberRecord member,
+        IReadOnlyCollection<string> given,
+        IReadOnlyList<string> directPermissions,
+        bool limitTo24Hours,
+        GrantCeiling ceiling)
     {
+        if (!limitTo24Hours && member.IsPublicSubject() && member.LimitTo24Hours)
+            return this.SharingRefusal(Scope.PublicShareOf(given, directPermissions), fullHistory: true);
+
         if (!limitTo24Hours)
             return ceiling.HistoryClamped ? Problem(detail: HttpContextExtensions.HistoryCeilingDetail, statusCode: 403) : null;
 
@@ -1043,6 +1060,10 @@ public class MemberInviteController : ControllerBase
     /// </summary>
     private ObjectResult AccessFromTeamProblem() =>
         this.ProblemWithCode(MemberAccessFromTeam.Code, MemberAccessFromTeam.Detail, StatusCodes.Status409Conflict);
+
+    private ObjectResult ShareLinkOffProblem() =>
+        this.ProblemWithCode(
+            ShareLinkProblemCodes.LinkOff, ShareLinkProblemCodes.ChangeWhileOffDetail, StatusCodes.Status409Conflict);
 
     private IActionResult StaffDecisionResult(OwnerDecision decision) => decision switch
     {
@@ -1060,11 +1081,11 @@ public class MemberInviteController : ControllerBase
     };
 
     /// <summary>
-    /// The 403 for a history-clamped caller's edit that would leave a clamped member holding permissions
+    /// The 403 for a history-clamped caller's edit, after which the member's direct reason gives
+    /// <paramref name="directAfter"/>, that would leave a clamped member holding permissions
     /// that exempt it (<see cref="MemberScopeResolver.IsExemptFromHistoryClamp"/>), lifting the
     /// clamp sideways, or null when the caller may go on. See <see cref="HttpContextExtensions.CallerGrantCeiling"/>.
     /// </summary>
-    /// <param name="directAfter">What the member's direct reason gives after the edit.</param>
     private ObjectResult? ExemptionRefusal(TenantMemberRecord member, IEnumerable<string> directAfter, GrantCeiling ceiling) =>
         member.LimitTo24Hours
         && ceiling.HistoryClamped

@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { render } from "vitest-browser-svelte";
 import { page, userEvent } from "vitest/browser";
 import {
@@ -10,12 +10,6 @@ import {
   type WrappedStory,
 } from "@nocturne/api-client";
 import { playableLink, type PlayableLink } from "#lib/components/wrapped/public/public-link.js";
-
-vi.mock("water-ui", async () => {
-  const fake = await import("#lib/test-stubs/Watercolour.test-stub.svelte");
-  return { mountPlayer: fake.mountPlayer, AvatarWash: fake.default };
-});
-vi.mock("#lib/components/wrapped/engine/horizon-wash.js", () => ({ horizonScene: () => "{}" }));
 
 import Page from "./+page.svelte";
 
@@ -31,7 +25,6 @@ const readings: WrappedSlide = {
 
 const story: WrappedStory = {
   year: 2026,
-  final: true,
   unit: WrappedUnit.Mgdl,
   hour12: false,
   rangeLowMgdl: 70,
@@ -65,7 +58,7 @@ const story: WrappedStory = {
   ],
 };
 
-function renderLink(link: PlayableLink) {
+async function renderLink(link: PlayableLink) {
   return render(Page, {
     data: {
       link,
@@ -82,7 +75,7 @@ const next = async (times: number) => {
 
 describe("the public story", () => {
   it("is labelled as a shared year in review, with no share and no close", async () => {
-    renderLink({ kind: WrappedLinkKind.Story, year: 2026, story, referralLink: null });
+    await renderLink({ kind: WrappedLinkKind.Story, year: 2026, story, referralLink: null });
 
     await expect
       .element(page.getByRole("main", { name: "A shared year in review" }))
@@ -93,7 +86,7 @@ describe("the public story", () => {
   });
 
   it("shows the crew as a count, with no names", async () => {
-    renderLink({ kind: WrappedLinkKind.Story, year: 2026, story, referralLink: null });
+    await renderLink({ kind: WrappedLinkKind.Story, year: 2026, story, referralLink: null });
     await next(2);
 
     await expect.element(page.getByText("3 people")).toBeVisible();
@@ -120,7 +113,7 @@ describe("the public story", () => {
           : s
       ),
     };
-    renderLink(
+    await renderLink(
       playableLink({ kind: WrappedLinkKind.Story, formatVersion: 1, year: 2026, story: named })!
     );
     await next(2);
@@ -131,7 +124,7 @@ describe("the public story", () => {
   });
 
   it("ends on a call to action that links to the referral, after the coda", async () => {
-    renderLink({ kind: WrappedLinkKind.Story, year: 2026, story, referralLink: REFERRAL });
+    await renderLink({ kind: WrappedLinkKind.Story, year: 2026, story, referralLink: REFERRAL });
     await next(4);
 
     await expect
@@ -143,7 +136,7 @@ describe("the public story", () => {
   });
 
   it("ends on the coda when there is no referral link", async () => {
-    renderLink({ kind: WrappedLinkKind.Story, year: 2026, story, referralLink: null });
+    await renderLink({ kind: WrappedLinkKind.Story, year: 2026, story, referralLink: null });
     await next(6);
 
     expect(page.getByRole("link", { name: "Get Nocturne" }).query()).toBeNull();
@@ -163,7 +156,7 @@ describe("the public card", () => {
   };
 
   it("shows the card image with its words as the alternative text", async () => {
-    renderLink({ kind: WrappedLinkKind.Card, year: 2026, card, referralLink: null });
+    await renderLink({ kind: WrappedLinkKind.Card, year: 2026, card, referralLink: null });
 
     const image = page.getByRole("img", { name: /glucose readings/ });
     await expect.element(image).toHaveAttribute("src", `/${TOKEN}/card.png`);
@@ -174,7 +167,7 @@ describe("the public card", () => {
   it("shows the logo the app shows on a dark background, on the page's dark background", async () => {
     const wasDark = document.documentElement.classList.contains("dark");
     document.documentElement.classList.add("dark");
-    renderLink({ kind: WrappedLinkKind.Card, year: 2026, card, referralLink: null });
+    await renderLink({ kind: WrappedLinkKind.Card, year: 2026, card, referralLink: null });
 
     const shown = [...document.querySelectorAll<HTMLImageElement>('img[src^="/logos/"]')].filter(
       (img) => getComputedStyle(img).display !== "none"
@@ -184,7 +177,7 @@ describe("the public card", () => {
   });
 
   it("shows the call to action under the card only with a referral link", async () => {
-    renderLink({ kind: WrappedLinkKind.Card, year: 2026, card, referralLink: REFERRAL });
+    await renderLink({ kind: WrappedLinkKind.Card, year: 2026, card, referralLink: REFERRAL });
 
     await expect
       .element(page.getByRole("link", { name: "Get Nocturne" }))

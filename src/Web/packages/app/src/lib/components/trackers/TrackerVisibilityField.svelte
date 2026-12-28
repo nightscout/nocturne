@@ -16,9 +16,9 @@
 <div class="space-y-2">
   <Label for="dashboardVisibility">Dashboard visibility</Label>
   <Select.Root type="single" bind:value={draft.dashboardVisibility}>
-    <Select.Trigger id="dashboardVisibility"
-      >{visibilityLabel(draft.dashboardVisibility)}</Select.Trigger
-    >
+    <Select.Trigger id="dashboardVisibility">
+      {visibilityLabel(draft.dashboardVisibility)}
+    </Select.Trigger>
     <Select.Content>
       {#each Object.values(DashboardVisibility) as option (option)}
         <Select.Item value={option} label={visibilityLabel(option)} />

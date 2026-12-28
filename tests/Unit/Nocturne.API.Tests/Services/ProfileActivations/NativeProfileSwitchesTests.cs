@@ -5,6 +5,7 @@ using Microsoft.Extensions.Time.Testing;
 using Moq;
 using Nocturne.API.Models.Requests.V4;
 using Nocturne.API.Services.ProfileActivations;
+using Nocturne.API.Services.Profiles;
 using Nocturne.API.Services.Profiles.Resolvers;
 using Nocturne.API.Services.Treatments;
 using Nocturne.API.Services.V4;
@@ -13,6 +14,7 @@ using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
+using Nocturne.Core.Models.SetupHub;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Repositories.V4;
@@ -68,12 +70,20 @@ public sealed class NativeProfileSwitchesTests : IDisposable
             .ReturnsAsync(new TargetRangeSchedule { ProfileName = "Rhys", Entries = RhysTargets });
         var audit = new TestAuditActor { SubjectName = Person };
 
+        var origins = new Mock<IProfileOrigins>();
+        origins.Setup(o => o.OfAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((string name, CancellationToken _) => new ProfileOrigin
+            {
+                ProfileName = name, Source = _sources.GetValueOrDefault(name).Source, SourceName = _sources.GetValueOrDefault(name).App,
+            });
+
         var stores = new ProfileStoreTimelineSource(_therapy.Object);
         _resolver = new ProfileActivationResolver(_repository, stores, cache);
         _native = new NativeProfileSwitches(
             _repository, new ProfileActivationWriter(_repository, TempBasalTestDeps.NoReresolution()), _resolver,
             new ActiveProfileResolver(_resolver, _repository, stores), _therapy.Object, basal.Object,
-            carbRatio.Object, sensitivity.Object, targets.Object, audit, _time);
+            carbRatio.Object, sensitivity.Object, targets.Object,
+            origins.Object, audit, _time);
     }
 
     public void Dispose()
@@ -112,11 +122,12 @@ public sealed class NativeProfileSwitchesTests : IDisposable
         ProfileActivationOrigin origin,
         ProfileActivationPhase phase = ProfileActivationPhase.Requested,
         string? legacyId = null,
-        string? dataSource = null)
+        string? dataSource = null,
+        double startHours = -1)
     {
         var activation = new ProfileActivation
         {
-            StartTimestamp = T0.AddHours(-1),
+            StartTimestamp = T0.AddHours(startHours),
             Phase = phase,
             Origin = origin,
             BaseProfileName = "Rhys",
@@ -312,6 +323,28 @@ public sealed class NativeProfileSwitchesTests : IDisposable
         status.RecordedSwitchesApply.Should().BeFalse();
     }
 
+    /// <summary>AAPS reports what its pump runs from 10:00 on, so a request of 11:00 that it never reported does not apply.</summary>
+    [Fact]
+    public async Task ASourcesRequests_StopApplyingAtItsFirstReport_NotItsNewest()
+    {
+        var before = await StoreAsync(ProfileActivationOrigin.Uploader, legacyId: "6500000000000000000000d1", startHours: 1);
+        var first = await StoreAsync(
+            ProfileActivationOrigin.Uploader, ProfileActivationPhase.Effective, legacyId: "6500000000000000000000d2", startHours: 2);
+        await StoreAsync(ProfileActivationOrigin.Uploader, legacyId: "6500000000000000000000d3", startHours: 3);
+        await StoreAsync(ProfileActivationOrigin.Uploader, ProfileActivationPhase.Effective, legacyId: "6500000000000000000000d4", startHours: 4);
+
+        (await AppliesAtAsync(T0.AddHours(1.5))).Should().Be(before.Id);
+        (await AppliesAtAsync(T0.AddHours(3.5))).Should().Be(first.Id);
+    }
+
+    [Fact]
+    public async Task WhatAnAidSystemReports_IsNotARecordedSwitchToEnd()
+    {
+        await StoreAsync(ProfileActivationOrigin.Uploader, ProfileActivationPhase.Effective, legacyId: "6500000000000000000000c2");
+
+        (await _native.GetStatusAsync(default)).Recorded.Should().BeNull();
+    }
+
     [Fact]
     public async Task WithNothingReportingARecordedSwitchApplies()
     {
@@ -325,15 +358,9 @@ public sealed class NativeProfileSwitchesTests : IDisposable
         status.RecordedProfileChanged.Should().BeFalse();
     }
 
-    private void StoredProfile(string name, bool managed, string? dataSource = null, string? enteredBy = null) =>
-        _therapy.Setup(r => r.GetActiveAtAsync(name, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new TherapySettings
-            {
-                ProfileName = name,
-                IsExternallyManaged = managed,
-                DataSource = dataSource,
-                EnteredBy = enteredBy,
-            });
+    private readonly Dictionary<string, (TherapySource Source, string? App)> _sources = [];
+
+    private void StoredProfile(string name, TherapySource source, string? app = null) => _sources[name] = (source, app);
 
     [Fact]
     public async Task TheStatusNamesTheProfileAnActiveSwitchReadsAndTheAppThatManagesIt()
@@ -343,8 +370,8 @@ public sealed class NativeProfileSwitchesTests : IDisposable
             new ProfileStoreRow("document", true, "Default", T0.AddDays(-1), true),
             new ProfileStoreRow("document", true, "Rhys", T0.AddDays(-1), false),
         ];
-        StoredProfile("Default", managed: false);
-        StoredProfile("Rhys", managed: true, DataSources.MyLifeConnector, "MyLife");
+        StoredProfile("Default", TherapySource.Entered);
+        StoredProfile("Rhys", TherapySource.Synced, "MyLife");
         await StoreAsync(ProfileActivationOrigin.Connector, ProfileActivationPhase.Effective,
             dataSource: DataSources.MyLifeConnector);
 
@@ -353,9 +380,8 @@ public sealed class NativeProfileSwitchesTests : IDisposable
         status.ProfileInUse.Should().BeEquivalentTo(new ProfileInUse
         {
             Name = "Rhys",
-            IsExternallyManaged = true,
-            DataSource = DataSources.MyLifeConnector,
-            EnteredBy = "MyLife",
+            Source = TherapySource.Synced,
+            SourceName = "MyLife",
         });
     }
 
@@ -367,26 +393,15 @@ public sealed class NativeProfileSwitchesTests : IDisposable
             new ProfileStoreRow("replaced", true, "Rhys", T0.AddDays(-2), false),
             new ProfileStoreRow("newest", true, "Default", T0.AddDays(-1), true),
         ];
-        StoredProfile("Default", managed: false, enteredBy: "Loop");
-        StoredProfile("Rhys", managed: true, DataSources.MyLifeConnector, "MyLife");
+        StoredProfile("Default", TherapySource.Synced, "Loop");
+        StoredProfile("Rhys", TherapySource.Synced, "MyLife");
         await StoreAsync(ProfileActivationOrigin.Connector, ProfileActivationPhase.Effective,
             dataSource: DataSources.MyLifeConnector);
 
         var status = await _native.GetStatusAsync(default);
 
         status.Active!.BaseProfileName.Should().Be("Rhys");
-        status.ProfileInUse.Should().BeEquivalentTo(new ProfileInUse { Name = "Default", EnteredBy = "Loop" });
-    }
-
-    [Fact]
-    public async Task AProfileWhoseOnlyVersionStartsLaterIsReadFromThatVersion()
-    {
-        _storeIndex = [new ProfileStoreRow("document", true, "Pump", T0.AddMinutes(5), true)];
-        _therapy.Setup(r => r.GetByProfileNameAsync("Pump", It.IsAny<CancellationToken>()))
-            .ReturnsAsync([new TherapySettings { ProfileName = "Pump", Timestamp = T0.AddMinutes(5), IsExternallyManaged = true }]);
-
-        (await _native.GetStatusAsync(default)).ProfileInUse
-            .Should().BeEquivalentTo(new ProfileInUse { Name = "Pump", IsExternallyManaged = true });
+        status.ProfileInUse.Should().BeEquivalentTo(new ProfileInUse { Name = "Default", Source = TherapySource.Synced, SourceName = "Loop" });
     }
 
     [Fact]
@@ -427,6 +442,17 @@ public sealed class NativeProfileSwitchesTests : IDisposable
         ProfileActivationSelection.EndOf(renewed).Should().Be(Mills(T0.AddMinutes(120)));
         renewed.TimeshiftMs.Should().Be(3_600_000);
         (await ReadAsync(recorded.Id)).EndTimestamp.Should().Be(T0.AddMinutes(45));
+    }
+
+    [Fact]
+    public async Task ATemporarySwitchThatRanOut_IsNotStartedAgain()
+    {
+        var recorded = await CreateAsync(Request(percentage: 80, minutes: 120));
+        _time.Advance(TimeSpan.FromMinutes(120));
+
+        (await _native.RenewAsync(recorded.Id, default)).Outcome.Should().Be(NativeProfileSwitchOutcome.AlreadyEnded);
+
+        (await AppliesAtAsync(T0.AddMinutes(121))).Should().BeNull("80% would otherwise go on without an end");
     }
 
     [Fact]

@@ -213,11 +213,12 @@ public static class LoopHealthCalculator
         {
             foreach (var piece in inputs.Insulin.Pieces.Where(p => p.Delivered.HasValue))
             {
-                if (piece.Origin is NetInsulinOrigin.AlgorithmTemp
+                if (piece.BasalOrigin is NetInsulinOrigin.AlgorithmTemp
                     && TempOf(inputs, piece.Start)?.OriginEvidence
                         is TempBasalOriginEvidence.Reported or TempBasalOriginEvidence.Snapshot or TempBasalOriginEvidence.OtherDevice)
                     grid.AddTime(closed, piece.Start, piece.End);
-                if (piece.Origin is NetInsulinOrigin.AlgorithmTemp or NetInsulinOrigin.ManualTemp or NetInsulinOrigin.Suspend)
+                if (piece.Origin is NetInsulinOrigin.AlgorithmTemp or NetInsulinOrigin.ManualTemp or NetInsulinOrigin.ManualBolus
+                    or NetInsulinOrigin.Suspend)
                     grid.AddTime(pump, piece.Start, piece.End);
             }
         }
@@ -281,7 +282,7 @@ public static class LoopHealthCalculator
                 grid.AddTime(suspended, piece.Start, piece.End);
             else if (delivered == 0 && piece.Origin == NetInsulinOrigin.AlgorithmTemp)
                 grid.AddTime(algorithm, piece.Start, piece.End);
-            else if (delivered == 0 && piece.Origin == NetInsulinOrigin.ManualTemp)
+            else if (delivered == 0 && piece.Origin is (NetInsulinOrigin.ManualTemp or NetInsulinOrigin.ManualBolus))
                 grid.AddTime(manual, piece.Start, piece.End);
         }
 
@@ -314,14 +315,17 @@ public static class LoopHealthCalculator
         var cyclesInRange = cycles.Any(c => c.Mills >= from && c.Mills < to);
         var byId = new Dictionary<Guid, ApsSuggestedLoopCycle>(cycles.Count);
         foreach (var cycle in cycles)
-            byId.TryAdd(cycle.Id, cycle);
+        {
+            foreach (var id in cycle.OtherUploads.Prepend(cycle.Id))
+                byId.TryAdd(id, cycle);
+        }
         var algorithmTime = grid.New();
         var known = grid.New();
         var atCap = grid.New();
 
         foreach (var piece in inputs.Insulin.Pieces)
         {
-            if (piece.Origin != NetInsulinOrigin.AlgorithmTemp || piece.Delivered is not { } rate)
+            if (piece.BasalOrigin != NetInsulinOrigin.AlgorithmTemp || piece.Basal is not { } rate)
                 continue;
             var analysedMs = grid.AddTime(algorithmTime, piece.Start, piece.End);
             if (analysedMs == 0)
@@ -361,7 +365,7 @@ public static class LoopHealthCalculator
     /// longest an algorithm's temp runs; with none, no cycle bears on it. An oref temp is judged by the cycle that set it:
     /// <paramref name="recordedSetter"/>, the snapshot the temp names, where it was read and kept, else, of
     /// the enacted cycles within <see cref="SetterWindowMs"/> of its start whose rate is the delivered
-    /// one (<see cref="TempBasalOriginProvenance.SameRate"/>), the nearest. The rate decides before the
+    /// one (<see cref="PumpStep.Same"/>), the nearest, one a whole step away last. The rate decides before the
     /// time does: the record is often stamped after the next cycle has run and enacted another
     /// rate. With no such cycle the cap is unknown: an older cycle that set the same rate set a
     /// different temp, and its reason says nothing of this one.
@@ -403,13 +407,15 @@ public static class LoopHealthCalculator
     private static ApsSuggestedLoopCycle? NearestSetter(long tempStart, double rate, List<ApsSuggestedLoopCycle> enacted)
     {
         ApsSuggestedLoopCycle? setter = null;
+        (bool AStepAway, long Distance) best = default;
         for (var i = SortedSearch.FirstEndingAfter(enacted, tempStart - SetterWindowMs - 1, static c => c.Mills);
              i < enacted.Count && enacted[i].Mills <= tempStart + SetterWindowMs;
              i++)
         {
-            if (TempBasalOriginProvenance.SameRate(enacted[i].EnactedRate!.Value, rate)
-                && (setter is null || Math.Abs(enacted[i].Mills - tempStart) < Math.Abs(setter.Mills - tempStart)))
-                setter = enacted[i];
+            var enactedRate = enacted[i].EnactedRate!.Value;
+            var fit = (AStepAway: !PumpStep.LessThanAStepApart(enactedRate, rate), Distance: Math.Abs(enacted[i].Mills - tempStart));
+            if (PumpStep.Same(enactedRate, rate) && (setter is null || fit.CompareTo(best) < 0))
+                (setter, best) = (enacted[i], fit);
         }
         return setter;
     }
@@ -417,7 +423,7 @@ public static class LoopHealthCalculator
     /// <summary>The temp a delivered piece starting at <paramref name="mills"/> belongs to.</summary>
     private static TempBasal? TempOf(LoopHealthInputs inputs, long mills) =>
         SortedSearch.FirstEndingAfter(inputs.Temps, mills, static t => t.StartMills) - 1 is var i and >= 0
-            ? inputs.Temps[i]
+            ? inputs.Temps[i].Beside?.Temp ?? inputs.Temps[i]
             : null;
 
     /// <summary>

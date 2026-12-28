@@ -39,7 +39,7 @@
         <ArrowLeft class="w-4 h-4" />
         Back to sign-in
       </Button>
-      <p class="text-sm text-muted-foreground">Last updated: February 21, 2026</p>
+      <p class="text-sm text-muted-foreground">Last updated: December 26, 2026</p>
     </div>
   </footer>
 </div>

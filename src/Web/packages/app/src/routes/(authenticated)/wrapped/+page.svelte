@@ -110,7 +110,8 @@
       {#if status.from && status.to}
         {@const dates = windowDates(status)}
         <p>
-          A year in review needs at least seven days of glucose readings from {dates.from} to {dates.to}.
+          A year in review needs at least seven days of glucose readings from {dates.from} to
+          {dates.to}.
         </p>
       {:else}
         <p>
@@ -187,7 +188,7 @@
     <WrappedNotice title="Could not load your year in review">
       <p>{remoteErrorMessage(error, "The server did not send your year in review. Try again.")}</p>
       {#snippet action()}
-        <Button size="touch" onclick={() => retry(reset)}>Try again</Button>
+        <Button onclick={() => retry(reset)}>Try again</Button>
       {/snippet}
     </WrappedNotice>
   {/snippet}

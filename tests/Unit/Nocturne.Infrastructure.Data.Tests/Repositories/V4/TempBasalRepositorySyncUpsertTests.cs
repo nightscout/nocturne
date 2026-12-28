@@ -112,7 +112,7 @@ public class TempBasalRepositorySyncUpsertTests : IDisposable
     }
 
     [Fact]
-    public async Task CreateAsync_WithMatchingSyncKey_ClearsFieldsTheRequestCanCarry()
+    public async Task CreateAsync_WithMatchingSyncKey_ClearsFieldsTheRequestCanCarry_ButKeepsItsGroup()
     {
         var seed = CreateRecord("sync-1", end: new DateTime(2026, 5, 1, 12, 30, 0, DateTimeKind.Utc));
         seed.ScheduledRate = 0.8;
@@ -126,7 +126,7 @@ public class TempBasalRepositorySyncUpsertTests : IDisposable
         stored.EndTimestamp.Should().BeNull();
         stored.ScheduledRate.Should().BeNull();
         stored.PumpRecordId.Should().BeNull();
-        stored.CorrelationId.Should().BeNull();
+        stored.CorrelationId.Should().Be(seed.CorrelationId, "a record with no correlation id says nothing of its group");
     }
 
     [Fact]

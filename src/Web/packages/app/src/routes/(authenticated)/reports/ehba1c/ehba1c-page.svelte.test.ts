@@ -2,10 +2,18 @@ import type {} from "@vitest/browser-playwright";
 import { render } from "vitest-browser-svelte";
 import { cdp, page, userEvent } from "vitest/browser";
 import { resetLocalTimeZone } from "@internationalized/date";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { remoteCommand, remoteQuery } from "#lib/test-stubs/remote-resource.js";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { page as appPage } from "$app/state";
+import { openingKey } from "#lib/reports/opening.js";
+import {
+  pendingQuery,
+  remoteCommand,
+  remoteQuery,
+  remoteQueryError,
+} from "#lib/test-stubs/remote-resource.js";
 
 const createLab = vi.hoisted(() => vi.fn(() => undefined));
+const asked = vi.hoisted(() => vi.fn<(query: string, arg?: unknown) => void>());
 
 const timelinePoints = [
   {
@@ -50,26 +58,38 @@ const labResults = [
   },
 ];
 
+const timeline = {
+  year: 2025,
+  points: timelinePoints,
+  a1cReferences: {
+    minimum: { percent: 4, mmolMol: 20.21865 },
+    healthy: { percent: 5.7, mmolMol: 38.79795 },
+    target: { percent: 7, mmolMol: 53.00565 },
+    elevated: { percent: 9, mmolMol: 74.86365 },
+    veryHigh: { percent: 14, mmolMol: 129.50865 },
+    mmolMolPadding: 5.4645,
+  },
+};
+
 vi.mock("#lib/api/generated/dataOverviews.generated.remote.js", () => ({
-  getAvailableYears: () => remoteQuery(() => ({ years: [2025] })),
-  getEHbA1cTimeline: () =>
-    remoteQuery(() => ({
-      points: timelinePoints,
-      a1cReferences: {
-        minimum: { percent: 4, mmolMol: 20.21865 },
-        healthy: { percent: 5.7, mmolMol: 38.79795 },
-        target: { percent: 7, mmolMol: 53.00565 },
-        elevated: { percent: 9, mmolMol: 74.86365 },
-        veryHigh: { percent: 14, mmolMol: 129.50865 },
-        mmolMolPadding: 5.4645,
-      },
-    })),
+  getAvailableYears: () => {
+    asked("years");
+    return remoteQuery(() => ({ years: [2025] }));
+  },
+  getEHbA1cTimeline: (arg: unknown) => {
+    asked("timeline", arg);
+    return remoteQuery(() => timeline);
+  },
 }));
 
 const createdLabResults: typeof labResults = [];
+let unread: unknown;
 
 vi.mock("#lib/api/generated/labHbA1cs.generated.remote.js", () => ({
-  getAll: () => remoteQuery(() => [...labResults, ...createdLabResults]),
+  getAll: () => {
+    asked("labs");
+    return unread ?? remoteQuery(() => [...labResults, ...createdLabResults]);
+  },
   create: remoteCommand(createLab),
   remove: remoteCommand(() => undefined),
 }));
@@ -77,13 +97,51 @@ vi.mock("#lib/api/generated/labHbA1cs.generated.remote.js", () => ({
 import { applyPreferences } from "#lib/stores/appearance-store.svelte.js";
 import { formatLocale } from "#lib/utils/formatting.js";
 
+const excluded = vi.hoisted(() => ({ asked: [] as string[] }));
+vi.mock("#lib/api/generated/statistics.generated.remote.js", () => ({
+  getExcludedTime: ({ startDate }: { startDate: string }) => {
+    excluded.asked.push(startDate);
+    return remoteQuery(() => ({ minutes: 90, periods: 1 }));
+  },
+}));
+
+import PrintHarness, {
+  printContexts,
+} from "#lib/components/reports/ReportPrintHarness.test.svelte";
 import EHbA1cPage from "./+page.svelte";
 
+it("holds a print until it can say what each year leaves out", async () => {
+  appPage.data = { effectivePermissions: ["glucose.read"], reportTimeZone: "UTC" };
+  onTestFinished(() => {
+    appPage.data = {};
+  });
+  await render(PrintHarness, { report: EHbA1cPage });
+  await printContexts.at(-1)!.prepare();
+
+  expect(excluded.asked).toEqual(["2025-01-01T00:00:00.000Z"]);
+  await expect.element(page.getByText("2025: 1h 30m")).toBeVisible();
+});
+
+it("marks the estimates that rest on readings past the range of the sensor", async () => {
+  applyPreferences({ a1cName: "HbA1c", a1cUnits: "percent" });
+  Object.assign(timelinePoints[0], { outsideSensorRange: { belowPercent: 0, abovePercent: 9 } });
+  onTestFinished(() => {
+    Object.assign(timelinePoints[0], { outsideSensorRange: undefined });
+  });
+  await render(EHbA1cPage, {});
+
+  // The lowest estimate is of the first day; the latest and highest one is of the last.
+  await expect.element(page.getByText(/≈5\.90%/)).toBeVisible();
+  await expect.element(page.getByText(/6\.30%/).first()).toBeVisible();
+  await expect.element(page.getByText(/≈6\.30%/)).not.toBeInTheDocument();
+  await expect.element(page.getByTestId("sensor-range-note")).not.toBeInTheDocument();
+});
+
 describe("eHbA1c chart tooltips", () => {
-  beforeEach(() => {
+  beforeEach(async () => {
     createLab.mockClear();
     applyPreferences({ a1cName: "HbA1c", a1cUnits: "percent" });
-    render(EHbA1cPage, {});
+    await render(EHbA1cPage, {});
   });
 
   it("labels a hovered lab marker as Lab result and the curve as eHbA1c", async () => {
@@ -131,7 +189,9 @@ describe("eHbA1c chart tooltips", () => {
     await expect.element(page.getByTestId("lab-marker").first()).toBeVisible();
     await expect.element(page.getByText("Estimated A1c (eA1c)", { exact: true })).toBeVisible();
     await expect.element(page.getByLabelText("Result (mmol/mol)")).toBeVisible();
-    await expect.element(page.getByTestId("lab-marker").first()).toHaveTextContent("48.6 mmol/mol");
+    await expect
+      .element(page.getByTestId("lab-marker").first())
+      .toMatchTextContent("48.6 mmol/mol");
     await expect.element(page.getByRole("group", { name: /A1c units/i })).not.toBeInTheDocument();
   });
 
@@ -171,10 +231,133 @@ describe("eHbA1c chart tooltips", () => {
   });
 });
 
+describe("eHbA1c answers sent with the document", () => {
+  const send = (answers: Record<string, unknown>) => {
+    appPage.data.opening = {
+      servedAt: Date.now(),
+      answers: Object.fromEntries(
+        Object.entries(answers).map(([name, answer]) => [openingKey(name), Promise.resolve(answer)])
+      ),
+    };
+  };
+
+  beforeEach(() => {
+    asked.mockClear();
+    createLab.mockClear();
+    applyPreferences({ a1cName: "HbA1c", a1cUnits: "percent" });
+    return () => {
+      delete appPage.data.opening;
+    };
+  });
+
+  it("are drawn without asking again, until a lab result is added", async () => {
+    send({
+      getAvailableYears: { years: [2025] },
+      getLabResults: labResults.slice(0, 1),
+      getEHbA1cTimelines: [timeline],
+    });
+    await render(EHbA1cPage, {});
+
+    await expect.element(page.getByTestId("ehba1c-line")).toBeVisible();
+    await expect.poll(() => page.getByTestId("lab-marker").elements()).toHaveLength(1);
+    expect(asked).not.toHaveBeenCalled();
+
+    await page.getByLabelText("Date of blood draw").fill("2025-01-04");
+    await page.getByLabelText("Result (%)").fill("6.8");
+    await page.getByRole("button", { name: "Add lab result" }).click();
+
+    await expect
+      .poll(() => page.getByTestId("lab-marker").elements())
+      .toHaveLength(labResults.length);
+    expect(asked.mock.calls).toEqual([["labs"]]);
+  });
+
+  it.each([
+    [
+      "getEHbA1cTimelines",
+      [
+        ["timeline", { year: 2025 }],
+        ["timeline", { year: 2024 }],
+      ],
+    ],
+    ["getLabResults", [["labs"]]],
+    ["getAvailableYears", [["years"]]],
+  ])("are asked for where the server could not read %s", async (failed, expected) => {
+    send({
+      getAvailableYears: { years: [2025, 2024] },
+      getLabResults: labResults,
+      getEHbA1cTimelines: [timeline],
+      [failed]: null,
+    });
+    await render(EHbA1cPage, {});
+
+    await expect.element(page.getByTestId("ehba1c-line")).toBeVisible();
+    await expect
+      .poll(() => page.getByTestId("lab-marker").elements())
+      .toHaveLength(labResults.length);
+    expect(asked.mock.calls).toEqual(expected);
+  });
+
+  it("do not replace a lab result added before they came", async () => {
+    let arrive: (results: typeof labResults) => void = () => {};
+    send({
+      getAvailableYears: { years: [2025] },
+      getLabResults: new Promise<typeof labResults>((resolve) => (arrive = resolve)),
+      getEHbA1cTimelines: [timeline],
+    });
+    await render(EHbA1cPage, {});
+    await page.getByLabelText("Date of blood draw").fill("2025-01-04");
+    await page.getByLabelText("Result (%)").fill("6.8");
+    await page.getByRole("button", { name: "Add lab result" }).click();
+    await expect.poll(() => asked.mock.calls).toEqual([["labs"]]);
+    await expect.element(page.getByLabelText("Date of blood draw")).toHaveValue("");
+
+    arrive(labResults.slice(0, 1));
+
+    await expect.element(page.getByTestId("ehba1c-line")).toBeVisible();
+    await expect
+      .poll(() => page.getByTestId("lab-marker").elements())
+      .toHaveLength(labResults.length);
+  });
+});
+
+describe("eHbA1c lab results when the list cannot be read again after a save", () => {
+  it("are still the ones the document brings", async () => {
+    asked.mockClear();
+    applyPreferences({ a1cName: "HbA1c", a1cUnits: "percent" });
+    let arrive: (results: typeof labResults) => void = () => {};
+    appPage.data.opening = {
+      servedAt: Date.now(),
+      answers: {
+        [openingKey("getAvailableYears")]: Promise.resolve({ years: [2025] }),
+        [openingKey("getLabResults")]: new Promise((resolve) => (arrive = resolve)),
+        [openingKey("getEHbA1cTimelines")]: Promise.resolve([timeline]),
+      },
+    };
+    onTestFinished(() => {
+      delete appPage.data.opening;
+    });
+    await render(EHbA1cPage, {});
+    asked.mockImplementationOnce(() => {
+      throw new Error("down");
+    });
+    await page.getByLabelText("Date of blood draw").fill("2025-01-04");
+    await page.getByLabelText("Result (%)").fill("6.8");
+    await page.getByRole("button", { name: "Add lab result" }).click();
+    await expect.poll(() => asked.mock.calls).toEqual([["labs"]]);
+
+    arrive(labResults);
+
+    await expect
+      .poll(() => page.getByTestId("lab-marker").elements())
+      .toHaveLength(labResults.length);
+  });
+});
+
 describe("eHbA1c lab tooltip on a dense timeline", () => {
   const sparseLength = timelinePoints.length;
 
-  beforeEach(() => {
+  beforeEach(async () => {
     for (let day = 6; day <= 95; day++) {
       const date = new Date(Date.UTC(2025, 0, day));
       timelinePoints.push({
@@ -187,7 +370,7 @@ describe("eHbA1c lab tooltip on a dense timeline", () => {
       });
     }
     applyPreferences({ a1cName: "HbA1c", a1cUnits: "percent" });
-    render(EHbA1cPage, {});
+    await render(EHbA1cPage, {});
     return () => {
       timelinePoints.length = sparseLength;
     };
@@ -270,7 +453,7 @@ describe("lab result day", () => {
     "shows the day entered, and the day the server stored, for a viewer in %s",
     async (timeZone) => {
       await viewFrom(timeZone);
-      render(EHbA1cPage, {});
+      await render(EHbA1cPage, {});
       await expect.element(page.getByTestId("lab-marker").first()).toBeVisible();
       await expect.element(page.getByText(longDate(2025, 1, 3), { exact: true })).toBeVisible();
 
@@ -290,4 +473,29 @@ describe("lab result day", () => {
         .toContainEqual(expect.stringContaining(longDate(2025, 1, 4)));
     }
   );
+});
+
+describe("a list that is not read", () => {
+  afterEach(() => {
+    unread = undefined;
+  });
+
+  it("does not say that it is empty while it loads", async () => {
+    unread = pendingQuery();
+    await render(EHbA1cPage, {});
+
+    await expect.element(page.getByRole("status", { name: "Loading" }).first()).toBeVisible();
+    expect(page.getByText("No lab results added yet").elements()).toHaveLength(0);
+  });
+
+  it("says that it could not be read after a failure", async () => {
+    unread = remoteQueryError(new Error("no answer"));
+    await render(EHbA1cPage, {});
+
+    await expect.element(page.getByTestId("ehba1c-line")).toBeVisible();
+    await expect
+      .element(page.getByText("Could not load the lab results. Reload the page to try again."))
+      .toBeVisible();
+    expect(page.getByText("No lab results added yet").elements()).toHaveLength(0);
+  });
 });

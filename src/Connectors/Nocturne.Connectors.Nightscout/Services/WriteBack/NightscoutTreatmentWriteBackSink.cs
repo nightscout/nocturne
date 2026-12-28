@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Microsoft.Extensions.Logging;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Utilities;
@@ -34,9 +35,9 @@ namespace Nocturne.Connectors.Nightscout.Services.WriteBack;
 /// an ObjectId, as up to 15.0.6 a PUT saves it. The read serves both alike, so
 /// <c>find[_id]</c>, which matches only an ObjectId, tells them apart. An ObjectId takes the PUT
 /// above. A string takes a POST under it: up to 15.0.6 a POST upserts by <c>created_at</c> and
-/// <c>eventType</c>, and an edit that moved either is refused as a duplicate key rather than
-/// stored twice, where a PUT, saving under <c>new ObjectID(_id)</c>, would store a second
-/// copy.</item>
+/// <c>eventType</c>, and refuses one that moved either as a duplicate key, so such a copy, which only
+/// write-back creates, is removed first (<see cref="RewriteAsync"/>). A PUT, saving under
+/// <c>new ObjectID(_id)</c>, would store a second copy.</item>
 /// <item>Under any other string <c>_id</c>: a POST under that <c>_id</c>, upserted as above. An
 /// edit that moved the time or event type is refused up to 15.0.6 rather than inserted beside it;
 /// 15.0.7 and later drop the <c>_id</c> and match the identifier.</item>
@@ -64,13 +65,13 @@ namespace Nocturne.Connectors.Nightscout.Services.WriteBack;
 /// the treatment is edited again.
 /// </para>
 /// <para>
-/// A delete (<see cref="DeleteUpstreamAsync"/>) is sent for the legacy ids its caller names: those
-/// of the deleted record whose own live rows show upstream accepted a send of them. It removes only the copies held under an
+/// A delete (<see cref="DeleteUpstreamAsync"/>) is sent for the documents its caller names
+/// (<see cref="IWriteBackSentRecords.GetDeletedDocumentsAsync"/>). It removes the copies held under an
 /// <c>identifier</c> no client but write-back sends (<see cref="WrittenForms"/>), with the carbs
 /// write-back split off a meal and the copy Nightscout split off an earlier one
-/// (<see cref="PreBolusSplitCopy"/>). It never falls back to <c>_id</c> as an edit does: what is
-/// held there is the original a migration imported, which Nocturne did not write. A delete that
-/// fails upstream is not retried, so the copy stays there.
+/// (<see cref="PreBolusSplitCopy"/>). Only for an original that an edit wrote onto (<see cref="SentDocument.IsNocturnes"/>
+/// is false) does it look where an edit does, under <c>_id</c> and any <c>identifier</c>: for any other record what is
+/// held there is a document an app sent there itself. A delete that fails upstream is not retried, so the copy stays there.
 /// </para>
 /// </remarks>
 public class NightscoutTreatmentWriteBackSink(
@@ -80,26 +81,163 @@ public class NightscoutTreatmentWriteBackSink(
     ITenantAccessor tenant,
     IWriteBackSentRecords sentRecords,
     ILogger<NightscoutTreatmentWriteBackSink> logger)
-    : NightscoutRecordedWriteBackSink<Treatment>(httpClient, configLoader, circuitBreaker, tenant, sentRecords, logger), ITreatmentUpstreamDeletion
+    : NightscoutRecordedWriteBackSink<Treatment>(httpClient, configLoader, circuitBreaker, tenant, sentRecords, logger), ITreatmentUpstream
 {
     protected override string Endpoint => "/api/v1/treatments";
 
     protected override JsonSerializerOptions SerializerOptions => UpstreamIdentityJson.Options;
 
     /// <summary>
-    /// An edit of a record whose duplicate group holds a copy this connector pulled goes under that copy's
-    /// legacy id, the id of the document upstream already holds, so it lands on that document rather than
-    /// sending the treatment upstream a second time.
+    /// An edit of a record that upstream holds under another copy's id (<see cref="IWriteBackSentRecords.GetHeldCopyKeyAsync"/>)
+    /// goes under that id, so it lands on that document rather than sending the treatment upstream a second time.
     /// </summary>
     protected override async Task<Treatment> AsHeldUpstreamAsync(Treatment item, CancellationToken ct)
     {
-        if (item.RecordId is not { } recordId
-            || await sentRecords.GetPulledCopyLegacyIdAsync(recordId, ct) is not { } pulled
-            || pulled == item.LegacyId)
-            return item;
-
+        // A copy, since the send gives it what its record lacks (UploadedRest.TakeLost) and the caller goes on with the treatment.
         var held = item.ShallowCopy();
-        held.LegacyId = pulled;
+        if (item is { RecordId: { } recordId, StaysUnderItsId: false } && await sentRecords.GetHeldCopyKeyAsync(recordId, ct) is { } key)
+            held.LegacyId = key;
+        return held;
+    }
+
+    public async Task<bool> IsReadyAsync(CancellationToken ct = default) =>
+        !NightscoutPull.IsUnderWay && await ResolveIfReadyAsync(ct) is not null;
+
+    public async Task<bool?> HoldsAnothersAsync(string key, CancellationToken ct = default) =>
+        await ResolveIfReadyAsync(ct) is { } config && await FindOwnAsync(config, key, ct) is { } held
+            ? held.Any(copy => !IsWritten(copy, key))
+            : null;
+
+    /// <remarks>
+    /// A record that upstream already has a document of is sent as an edit: a new one can join the dose an app took back
+    /// while its document stayed.
+    /// </remarks>
+    public override async Task OnCreatedAsync(IReadOnlyList<Treatment> items, CancellationToken ct = default)
+    {
+        if (NightscoutPull.IsUnderWay || items.Count == 0 || await ResolveIfReadyAsync(ct) is null)
+            return;
+
+        var held = await sentRecords.GetSentRowsAsync([.. items.SelectMany(RowsOf).Distinct()], ct);
+        await OnCreatedAsync(items, item => RowsOf(item).Any(held.Contains), ct);
+    }
+
+    public override Task OnCreatedAsync(Treatment item, CancellationToken ct = default) => OnCreatedAsync([item], ct);
+
+    private static IEnumerable<Guid> RowsOf(Treatment treatment) =>
+        (treatment.CarriedRows ?? []).Concat(new[] { treatment.RecordId, treatment.CarbsRecordId }.OfType<Guid>());
+
+    public override async Task OnUpdatedAsync(Treatment item, CancellationToken ct = default)
+    {
+        if (!NightscoutPull.IsUnderWay && await ResolveIfReadyAsync(ct) is { } config)
+            await WriteAbsorbingAsync(config, await AsHeldUpstreamAsync(item, ct), [], ct);
+    }
+
+    /// <remarks>
+    /// In that order, so a failure between the two leaves both documents, and the next edit that absorbs the one left
+    /// behind removes it. The exception is a document of the same time and event type under a string <c>_id</c>, as up to 15.0.6
+    /// a POST stores it, which is removed first: there a POST upserts onto it and is refused for the <c>_id</c> it
+    /// would change. The identifier of a document cannot be changed
+    /// instead, since from 15.0.7 a PUT finds the document to replace by the identifier it carries.
+    /// </remarks>
+    public async Task<bool> AbsorbAsync(Treatment treatment, IReadOnlyCollection<SentDocument> absorbed, CancellationToken ct = default)
+    {
+        if (NightscoutPull.IsUnderWay || await ResolveIfReadyAsync(ct) is not { } config)
+            return false;
+
+        treatment = await AsHeldUpstreamAsync(treatment, ct);
+        if (treatment is { StaysUnderItsId: true, LegacyId: { } ownKey })
+        {
+            if (await FindOwnAsync(config, ownKey, ct) is not { } own)
+                return false;
+            if (own.Count == 0)
+                return true;
+        }
+
+        return await WriteAbsorbingAsync(config, treatment, absorbed, ct);
+    }
+
+    /// <summary>
+    /// Writes <paramref name="treatment"/> in place of the documents <paramref name="absorbed"/> names and of those that
+    /// stayed for the records it carries alone (<see cref="IWriteBackSentRecords.GetStayedDocumentsAsync"/>). So whatever
+    /// writes such a record next removes one that an earlier send, lost or refused, had left.
+    /// </summary>
+    private async Task<bool> WriteAbsorbingAsync(
+        NightscoutConnectorConfiguration config, Treatment treatment, IReadOnlyCollection<SentDocument> absorbed, CancellationToken ct)
+    {
+        Guid[] rows = [.. RowsOf(treatment).Distinct()];
+        if (rows.Length > 0 && !treatment.StaysUnderItsId)
+            absorbed = [.. absorbed.Union((await sentRecords.GetStayedDocumentsAsync(rows, ct)).Values.SelectMany(stayed => stayed))];
+
+        var copies = new List<(string Key, List<UpstreamCopy> Held, IReadOnlyList<string>? SplitCarbs)>();
+        // The treatment may be written onto one of them, held under the id of another copy of it.
+        foreach (var document in absorbed.Where(document => LegacyIdCase.Stored(document.Id) != LegacyIdCase.Stored(treatment.LegacyId)))
+        {
+            if (await FindOwnAsync(config, document.Id, ct) is not { } held)
+                return false;
+
+            var carbsForms = WriteBackCarbsForms(document.Id);
+            if (await FindAsync(config, IdentifierQuery($"{Endpoint}.json", carbsForms), ct) is not { } split)
+                return false;
+            copies.Add((
+                document.Id, [.. held.Where(copy => !document.IsNocturnes || IsWritten(copy, document.Id))],
+                split.Count > 0 ? carbsForms : null));
+        }
+
+        foreach (var (_, held, _) in copies)
+        {
+            foreach (var copy in held.Where(IsInItsWay).ToList())
+            {
+                if (!await RemoveAsync(config, copy, ct))
+                    return false;
+                held.Remove(copy);
+            }
+        }
+
+        if (!await SendUpdatedAsync(config, treatment, ct))
+            return false;
+
+        await AfterWrittenAsync(config, [treatment], ct);
+        foreach (var (key, held, splitCarbs) in copies)
+        {
+            await sentRecords.RecordRemovalAsync(
+                key,
+                async () =>
+                {
+                    var removed = true;
+                    foreach (var copy in held)
+                        removed &= await RemoveAsync(config, copy, ct);
+                    return removed & (splitCarbs is null || await RemoveAsync(config, splitCarbs, ct));
+                },
+                ct);
+        }
+
+        return true;
+
+        bool IsInItsWay(UpstreamCopy copy) =>
+            copy.IsStringId && Mills(copy.CreatedAt) == treatment.Mills && copy.Read<Treatment>().EventType == treatment.EventType;
+    }
+
+    /// <summary>Whether write-back created <paramref name="copy"/>, held of the record <paramref name="key"/> names.</summary>
+    private static bool IsWritten(UpstreamCopy copy, string key) =>
+        copy.Identifier is { } identifier && WrittenForms(new Treatment { LegacyId = key }).Contains(identifier);
+
+    /// <summary>Every document upstream holds of the record <paramref name="key"/> names, under any form it may have gone as.</summary>
+    /// <returns>Null when upstream could not say.</returns>
+    private async Task<IReadOnlyList<UpstreamCopy>?> FindOwnAsync(NightscoutConnectorConfiguration config, string key, CancellationToken ct)
+    {
+        var held = new List<UpstreamCopy>();
+        foreach (var form in new[] { MongoObjectId.Coerce(key), key }.OfType<string>().Distinct(StringComparer.Ordinal))
+        {
+            if (await FindHeldAsync(config, form, _ => false, ct) is not { } found)
+                return null;
+
+            foreach (var copy in found)
+            {
+                if (held.All(h => h.Id != copy.Id))
+                    held.Add(copy);
+            }
+        }
+
         return held;
     }
 
@@ -107,23 +245,15 @@ public class NightscoutTreatmentWriteBackSink(
     /// The copies of a legacy id other than <paramref name="deleted"/>'s, such as the other half of a
     /// meal whose halves hold different ones, are found by that id alone.
     /// </remarks>
-    public async Task DeleteUpstreamAsync(Treatment deleted, IReadOnlyCollection<string> legacyIds, CancellationToken ct = default)
+    public async Task DeleteUpstreamAsync(Treatment deleted, IReadOnlyCollection<SentDocument> documents, CancellationToken ct = default)
     {
         try
         {
-            if (NightscoutPull.IsUnderWay || DataSources.IsNightscoutConnector(deleted.DataSource) || legacyIds.Count == 0 || await ResolveIfReadyAsync(ct) is not { } config)
+            if (NightscoutPull.IsUnderWay || documents.Count == 0 || await ResolveIfReadyAsync(ct) is not { } config)
                 return;
 
-            foreach (var legacyId in legacyIds.Distinct(StringComparer.Ordinal))
-            {
-                var written = legacyId == deleted.LegacyId ? deleted : new Treatment { LegacyId = legacyId };
-                // An identifier query with no forms would match every treatment upstream.
-                if (WrittenForms(written) is not { Count: > 0 } forms)
-                    continue;
-
-                await RemoveSplitCopiesAsync(config, written, ct);
-                await RemoveAsync(config, forms, ct);
-            }
+            foreach (var document in documents.Distinct())
+                await sentRecords.RecordRemovalAsync(document.Id, () => RemoveDocumentAsync(config, deleted, document, ct), ct);
         }
         catch (UnusableConnectorAddressException ex)
         {
@@ -133,6 +263,28 @@ public class NightscoutTreatmentWriteBackSink(
         {
             LogNotSent(ex, HttpMethod.Delete);
         }
+    }
+
+    private async Task<bool> RemoveDocumentAsync(
+        NightscoutConnectorConfiguration config, Treatment deleted, SentDocument document, CancellationToken ct)
+    {
+        var written = document.Id == deleted.LegacyId ? deleted : new Treatment { LegacyId = document.Id };
+        var removed = true;
+        // An identifier query with no forms would match every treatment upstream.
+        if (WrittenForms(written) is { Count: > 0 } forms)
+        {
+            await RemoveSplitCopiesAsync(config, written, ct);
+            removed = await RemoveAsync(config, forms, ct);
+        }
+
+        if (document.IsNocturnes)
+            return removed;
+        if (await FindOwnAsync(config, document.Id, ct) is not { } held)
+            return false;
+
+        foreach (var copy in held)
+            removed &= await RemoveAsync(config, copy, ct);
+        return removed;
     }
 
     /// <summary>
@@ -171,7 +323,21 @@ public class NightscoutTreatmentWriteBackSink(
     }
 
     protected override IEnumerable<WriteBackSentRecord> SentRecords(Treatment item) =>
-        [new(item.LegacyId, item.RecordId, [.. PreBolusSplit.ForWriteBack(item).Select(AsPulled)])];
+        [
+            item.IsHalfOfItsId
+                ? new(null, item.RecordId, [Sent(item, IsEdit(item)), WriteBackFingerprint.UnsentHalf]) { Rows = item.CarriedRows ?? [] }
+                : new(item.LegacyId, item.RecordId, [.. PreBolusSplit.ForWriteBack(item).Select(document => Sent(document, IsEdit(item)))])
+                {
+                    Rows = item.CarriedRows,
+                },
+        ];
+
+    /// <summary>
+    /// The fingerprint a row keeps of <paramref name="document"/>. An edit of a record that keeps no fields takes those
+    /// of the document it replaces (<see cref="Replacement"/>), which are not known when it is kept.
+    /// </summary>
+    private static string Sent(Treatment document, bool edit) =>
+        edit && !document.KeepsUploadedRest ? KeptFieldsFingerprint.Without(AsPulled(document)) : AsPulled(document);
 
     /// <summary>
     /// The <see cref="WriteBackFingerprint"/> of <paramref name="document"/> as it is sent and read back:
@@ -351,28 +517,28 @@ public class NightscoutTreatmentWriteBackSink(
         if (Preferred(copies, forms) is { } copy)
         {
             var identifier = copy.Identifier!;
-            await ReplacesAsync(edited, WriteBackFingerprint.Of(copy.Read<Treatment>()), ct);
+            await ReplacesAsync(edited, item, copy, ct);
             // A read serves an ObjectId as lowercase hex, so any other _id is a string.
             if (!MongoObjectId.IsObjectId(copy.Id))
-                return await PostAsync(config, item, copy.Id, identifier, ct);
+                return await PostAsync(config, item, copy, copy.Id, identifier, ct);
 
             if (copy.Id == identifier)
             {
                 if (await FindAsync(config, IdQuery(copy.Id), ct) is not { } underObjectId)
                     return false;
                 if (underObjectId.Count == 0)
-                    return await PostAsync(config, item, identifier, identifier, ct);
+                    return await RewriteAsync(config, item, copy, ct);
             }
 
-            return await PutAsync(config, item, copy.Id, identifier, ct);
+            return await PutAsync(config, item, copy, copy.Id, identifier, ct);
         }
 
         if (await FindAsync(config, IdQuery(key), ct) is not { } byId)
             return false;
         if (byId.FirstOrDefault() is { } original)
         {
-            await ReplacesAsync(edited, WriteBackFingerprint.Of(original.Read<Treatment>()), ct);
-            return await PutAsync(config, item, key, original.Identifier, ct);
+            await ReplacesAsync(edited, item, original, ct);
+            return await PutAsync(config, item, original, key, original.Identifier, ct);
         }
 
         if (item.LegacyId is { Length: > 0 } legacyId && !MongoObjectId.IsObjectId(legacyId))
@@ -381,19 +547,59 @@ public class NightscoutTreatmentWriteBackSink(
                 return false;
             if (byStringId.FirstOrDefault(c => LegacyIdCase.NamesUpstream(c.Id, legacyId)) is { } imported)
             {
-                await ReplacesAsync(edited, WriteBackFingerprint.Of(imported.Read<Treatment>()), ct);
-                return await PostAsync(config, item, imported.Id, imported.Identifier ?? imported.Id, ct);
+                await ReplacesAsync(edited, item, imported, ct);
+                return await PostAsync(config, item, imported, imported.Id, imported.Identifier ?? imported.Id, ct);
             }
         }
 
         return await SendCreateAsync(config, new[] { UpstreamIdentityJson.Payload(item, key, key) }, [item], null, ct);
     }
 
-    private Task<bool> PostAsync(NightscoutConnectorConfiguration config, Treatment item, string id, string identifier, CancellationToken ct)
-        => SendAsync(config, HttpMethod.Post, new[] { UpstreamIdentityJson.Payload(item, id, identifier) }, null, ct);
+    /// <summary>
+    /// Notes that <paramref name="edited"/>, or its half <paramref name="item"/>, takes the place of
+    /// <paramref name="copy"/>, and gives both the values of it they would lose (<see cref="UploadedRest.TakeLost"/>), so
+    /// the fingerprint the rows keep is of the document as it goes.
+    /// </summary>
+    private Task ReplacesAsync(Treatment edited, Treatment item, UpstreamCopy copy, CancellationToken ct)
+    {
+        var replaced = copy.Read<Treatment>();
+        UploadedRest.TakeLost(item, replaced);
+        if (!ReferenceEquals(edited, item))
+            UploadedRest.TakeLost(edited, replaced);
+        return ReplacesAsync(edited, WriteBackFingerprint.Of(replaced), ct);
+    }
 
-    private Task<bool> PutAsync(NightscoutConnectorConfiguration config, Treatment item, string id, string? identifier, CancellationToken ct)
-        => SendAsync(config, HttpMethod.Put, UpstreamIdentityJson.Payload(item, id, identifier), null, ct);
+    /// <summary>
+    /// Writes <paramref name="item"/> onto <paramref name="copy"/>, held under its identifier as a string <c>_id</c>.
+    /// If the POST that follows a removal then fails, upstream lacks the treatment until its next edit.
+    /// </summary>
+    private async Task<bool> RewriteAsync(NightscoutConnectorConfiguration config, Treatment item, UpstreamCopy copy, CancellationToken ct)
+    {
+        var moved = Mills(copy.CreatedAt) != item.Mills || copy.Read<Treatment>().EventType != item.EventType;
+        if (moved && !await RemoveAsync(config, copy.AsStringId(), ct))
+            return false;
+
+        return await PostAsync(config, item, copy, copy.Id, copy.Id, ct);
+    }
+
+    private Task<bool> PostAsync(
+        NightscoutConnectorConfiguration config, Treatment item, UpstreamCopy replaced, string id, string identifier, CancellationToken ct)
+        => SendAsync(config, HttpMethod.Post, new[] { Replacement(item, replaced, id, identifier) }, null, ct);
+
+    private Task<bool> PutAsync(
+        NightscoutConnectorConfiguration config, Treatment item, UpstreamCopy replaced, string id, string? identifier, CancellationToken ct)
+        => SendAsync(config, HttpMethod.Put, Replacement(item, replaced, id, identifier), null, ct);
+
+    /// <summary>
+    /// <paramref name="item"/> as the document that takes the place of <paramref name="replaced"/>, with the fields it
+    /// would lose (<see cref="UploadedRest.LostBy"/>).
+    /// </summary>
+    private static JsonObject Replacement(Treatment item, UpstreamCopy replaced, string id, string? identifier)
+    {
+        var payload = UpstreamIdentityJson.Payload(item, id, identifier);
+        KeepUploaderFields(payload, UploadedRest.LostBy(item, replaced.Read<Treatment>()));
+        return payload;
+    }
 
     /// <summary>The copy held under the earliest of <paramref name="forms"/> any copy is held under.</summary>
     private static UpstreamCopy? Preferred(IReadOnlyList<UpstreamCopy> copies, IReadOnlyList<string> forms) =>

@@ -88,12 +88,12 @@ public class LegacyIdCaseTests
     [Fact]
     public void AKeyDerivedFromAUuidIsBuiltFromItsLowerCaseAndLookedUpUnderBothCases()
     {
-        PumpSuspensionSpanKeys.OfTreatment(Dashed).Should().Be(PumpSuspensionSpanKeys.TreatmentPrefix + Dashed.ToLowerInvariant());
-        PumpSuspensionSpanKeys.LookupForms(PumpSuspensionSpanKeys.OfTreatment(Dashed)).Should().Equal(
-            PumpSuspensionSpanKeys.TreatmentPrefix + Dashed.ToLowerInvariant(),
-            PumpSuspensionSpanKeys.TreatmentPrefix + Dashed);
-        PumpSuspensionSpanKeys.LookupForms(PumpSuspensionSpanKeys.OfTreatment("MyUploader-ABC"))
-            .Should().Equal(PumpSuspensionSpanKeys.TreatmentPrefix + "MyUploader-ABC");
+        PumpSuspensionSpanKeys.OfDeviceEvent(Dashed).Should().Be(PumpSuspensionSpanKeys.DeviceEventPrefix + Dashed.ToLowerInvariant());
+        PumpSuspensionSpanKeys.LookupForms(PumpSuspensionSpanKeys.OfDeviceEvent(Dashed)).Should().Equal(
+            PumpSuspensionSpanKeys.DeviceEventPrefix + Dashed.ToLowerInvariant(),
+            PumpSuspensionSpanKeys.DeviceEventPrefix + Dashed);
+        PumpSuspensionSpanKeys.LookupForms(PumpSuspensionSpanKeys.OfDeviceEvent("MyUploader-ABC"))
+            .Should().Equal(PumpSuspensionSpanKeys.DeviceEventPrefix + "MyUploader-ABC");
         PumpSuspensionSpanKeys.LookupForms("pump-mode:x").Should().Equal("pump-mode:x");
 
         PreBolusSplit.CarbsId(Dashed).Should().Be(PreBolusSplit.CarbsId(Dashed.ToLowerInvariant()));
@@ -113,7 +113,7 @@ public class LegacyIdCaseTests
     [InlineData("pump-suspended-tx:MyUploader-ABC", false)]
     [InlineData("pump-mode:" + Dashed, false)]
     public void TheDerivedPatternFindsAUuidBehindItsPrefixOrBare(string key, bool matches) =>
-        PosixLike(key, LegacyIdCase.UuidShapedPatternAfter(PumpSuspensionSpanKeys.TreatmentPrefix)).Should().Be(matches);
+        PosixLike(key, LegacyIdCase.UuidShapedPatternAfter(PumpSuspensionSpanKeys.DeviceEventPrefix)).Should().Be(matches);
 
     [Theory]
     [InlineData(Dashed + ":Default", "0b8e9f7a-1c2d-4e3f-8a9b-0c1d2e3f4a5b:Default")]

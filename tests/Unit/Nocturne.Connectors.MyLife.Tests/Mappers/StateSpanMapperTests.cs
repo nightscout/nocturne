@@ -71,6 +71,39 @@ public class StateSpanMapperTests
         return new DateTimeOffset(dt, TimeSpan.Zero).ToUnixTimeMilliseconds() * 10_000;
     }
 
+    /// <summary>mylife can send an event twice.</summary>
+    [Theory]
+    [InlineData(MyLifeEventType.BasalRate)]
+    [InlineData(MyLifeEventType.Basal)]
+    [InlineData(MyLifeEventType.TempBasal)]
+    public void MapTempBasals_AnEventSentTwice_IsOneRecordUntilTheNextRate(MyLifeEventType type)
+    {
+        var start = new DateTime(2026, 4, 1, 10, 0, 0, DateTimeKind.Utc);
+        MyLifeEvent At(DateTime at, double rate) => type switch
+        {
+            MyLifeEventType.BasalRate => CreateBasalRateEvent(ToMyLifeTicks(at), rate),
+            MyLifeEventType.Basal => CreateBasalAmountEvent(ToMyLifeTicks(at), rate),
+            _ => CreateTempBasalEvent(ToMyLifeTicks(at), rate),
+        };
+
+        var mapped = MyLifeStateSpanMapper
+            .MapTempBasals([At(start, 0.8), At(start, 0.8), At(start.AddHours(1), 1.2)]).ToList();
+
+        mapped.Select(t => (t.StartTimestamp, t.EndTimestamp, t.Rate)).Should().Equal(
+            (start, start.AddHours(1), 0.8), (start.AddHours(1), null, 1.2));
+    }
+
+    [Fact]
+    public void MapTempBasals_ADeletedCopyBeforeALiveOne_LeavesTheLiveOne()
+    {
+        var at = ToMyLifeTicks(new DateTime(2026, 4, 1, 10, 0, 0, DateTimeKind.Utc));
+        var deleted = CreateBasalRateEvent(at, 0.8);
+        deleted.Deleted = true;
+
+        MyLifeStateSpanMapper.MapTempBasals([deleted, CreateBasalRateEvent(at, 0.8)])
+            .Should().ContainSingle().Which.Rate.Should().Be(0.8);
+    }
+
     [Fact]
     public void MapTempBasals_BasalRateEvent_CreatesTempBasalWithScheduledOrigin()
     {
@@ -82,13 +115,25 @@ public class StateSpanMapperTests
         };
 
         // Act
-        var tempBasals = MyLifeStateSpanMapper.MapTempBasals(events, false, 0).ToList();
+        var tempBasals = MyLifeStateSpanMapper.MapTempBasals(events).ToList();
 
         // Assert
         tempBasals.Should().HaveCount(1);
         var record = tempBasals[0];
         record.Rate.Should().Be(1.5);
         record.Origin.Should().Be(TempBasalOrigin.Scheduled);
+    }
+
+    [Theory]
+    [InlineData("\"True\"", TempBasalOrigin.Algorithm)]
+    [InlineData("\"false\"", TempBasalOrigin.Scheduled)]
+    [InlineData("null", TempBasalOrigin.Scheduled)]
+    public void MapTempBasals_TheTemporaryMarkCanBeATextAndMissing(string mark, TempBasalOrigin expected)
+    {
+        var rate = CreateBasalRateEvent(ToMyLifeTicks(new DateTime(2026, 4, 1, 10, 0, 0, DateTimeKind.Utc)), 1);
+        rate.InformationFromDevice = $$"""{"BasalRate": 1, "IsTempBasalRate": {{mark}}}""";
+
+        MyLifeStateSpanMapper.MapTempBasals([rate]).Should().ContainSingle().Which.Origin.Should().Be(expected);
     }
 
     [Fact]
@@ -102,7 +147,7 @@ public class StateSpanMapperTests
         };
 
         // Act
-        var tempBasals = MyLifeStateSpanMapper.MapTempBasals(events, false, 0).ToList();
+        var tempBasals = MyLifeStateSpanMapper.MapTempBasals(events).ToList();
 
         // Assert
         tempBasals.Should().HaveCount(1);
@@ -123,7 +168,7 @@ public class StateSpanMapperTests
             CreateBasalRateEvent(ToMyLifeTicks(eventTime), 0, isTempBasalRate)
         };
 
-        var tempBasals = MyLifeStateSpanMapper.MapTempBasals(events, false, 0).ToList();
+        var tempBasals = MyLifeStateSpanMapper.MapTempBasals(events).ToList();
 
         tempBasals.Should().HaveCount(1);
         var record = tempBasals[0];
@@ -142,7 +187,7 @@ public class StateSpanMapperTests
             CreateTempBasalEvent(ToMyLifeTicks(eventTime), rate, minutes: 30, percent: percent)
         };
 
-        var tempBasals = MyLifeStateSpanMapper.MapTempBasals(events, false, 0).ToList();
+        var tempBasals = MyLifeStateSpanMapper.MapTempBasals(events).ToList();
 
         tempBasals.Should().HaveCount(1);
         tempBasals[0].Origin.Should().Be(TempBasalOrigin.Manual);
@@ -172,7 +217,7 @@ public class StateSpanMapperTests
             CRC32Checksum = 12346
         };
 
-        var record = MyLifeStateSpanMapper.MapTempBasals([ev], false, 0).Should().ContainSingle().Subject;
+        var record = MyLifeStateSpanMapper.MapTempBasals([ev]).Should().ContainSingle().Subject;
 
         record.Rate.Should().Be(expected);
         record.Origin.Should().Be(TempBasalOrigin.Manual);
@@ -190,7 +235,7 @@ public class StateSpanMapperTests
         };
 
         // Act
-        var tempBasals = MyLifeStateSpanMapper.MapTempBasals(events, false, 0).ToList();
+        var tempBasals = MyLifeStateSpanMapper.MapTempBasals(events).ToList();
 
         // Assert
         tempBasals.Should().HaveCount(1);
@@ -210,7 +255,7 @@ public class StateSpanMapperTests
         };
 
         // Act
-        var tempBasals = MyLifeStateSpanMapper.MapTempBasals(events, false, 0).ToList();
+        var tempBasals = MyLifeStateSpanMapper.MapTempBasals(events).ToList();
 
         // Assert
         tempBasals.Should().HaveCount(1);
@@ -236,7 +281,7 @@ public class StateSpanMapperTests
         };
 
         // Act
-        var tempBasals = MyLifeStateSpanMapper.MapTempBasals(events, false, 0).ToList();
+        var tempBasals = MyLifeStateSpanMapper.MapTempBasals(events).ToList();
 
         // Assert
         tempBasals.Should().HaveCount(3);
@@ -262,7 +307,7 @@ public class StateSpanMapperTests
         };
 
         // Act
-        var tempBasals = MyLifeStateSpanMapper.MapTempBasals(events, false, 0).ToList();
+        var tempBasals = MyLifeStateSpanMapper.MapTempBasals(events).ToList();
 
         // Assert
         tempBasals.Should().HaveCount(1);
@@ -291,7 +336,7 @@ public class StateSpanMapperTests
         };
 
         // Act
-        var tempBasals = MyLifeStateSpanMapper.MapTempBasals(events, false, 0).ToList();
+        var tempBasals = MyLifeStateSpanMapper.MapTempBasals(events).ToList();
 
         // Assert
         tempBasals.Should().BeEmpty();
@@ -314,7 +359,7 @@ public class StateSpanMapperTests
         };
 
         // Act
-        var tempBasals = MyLifeStateSpanMapper.MapTempBasals(events, false, 0).ToList();
+        var tempBasals = MyLifeStateSpanMapper.MapTempBasals(events).ToList();
 
         // Assert — Basal event skipped because BasalRate events are present
         tempBasals.Should().HaveCount(2);
@@ -338,7 +383,7 @@ public class StateSpanMapperTests
         };
 
         // Act
-        var tempBasals = MyLifeStateSpanMapper.MapTempBasals(events, false, 0).ToList();
+        var tempBasals = MyLifeStateSpanMapper.MapTempBasals(events).ToList();
 
         // Assert
         tempBasals.Should().HaveCount(3);
@@ -363,7 +408,7 @@ public class StateSpanMapperTests
         };
 
         // Act
-        var tempBasals = MyLifeStateSpanMapper.MapTempBasals(events, false, 0).ToList();
+        var tempBasals = MyLifeStateSpanMapper.MapTempBasals(events).ToList();
 
         // Assert
         tempBasals.Should().HaveCount(1);
@@ -384,7 +429,7 @@ public class StateSpanMapperTests
         };
 
         // Act
-        var tempBasals = MyLifeStateSpanMapper.MapTempBasals(events, false, 0).ToList();
+        var tempBasals = MyLifeStateSpanMapper.MapTempBasals(events).ToList();
 
         // Assert
         tempBasals.Should().HaveCount(1);

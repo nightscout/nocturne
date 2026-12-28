@@ -45,7 +45,7 @@ function props(teams: TenantTeamAccess[], linkedTeamId: string | null) {
 
 describe("TeamAccessList link from a notice", () => {
   it("does not move the focus again when the list is read again for the same team", async () => {
-    const screen = render(
+    const screen = await render(
       TeamAccessList,
       props([team(clinicId, "Clinic"), team(nightsId, "Nights")], nightsId)
     );
@@ -63,7 +63,7 @@ describe("TeamAccessList link from a notice", () => {
   });
 
   it("focuses the team of a new link after the first", async () => {
-    const screen = render(
+    const screen = await render(
       TeamAccessList,
       props([team(clinicId, "Clinic"), team(nightsId, "Nights")], nightsId)
     );
@@ -80,7 +80,7 @@ describe("TeamAccessList introduction", () => {
     "When a team limits its staff to their groups, only its staff in a group with this site can see it, as this site allows.";
 
   it("says only staff in a group can see the site when a team limits its staff to their groups", async () => {
-    render(
+    await render(
       TeamAccessList,
       props(
         [team(clinicId, "Clinic"), { ...team(nightsId, "Nights"), staffReach: "their_groups" }],
@@ -92,7 +92,7 @@ describe("TeamAccessList introduction", () => {
   });
 
   it("says nothing of groups when every team lets its staff see every person", async () => {
-    render(
+    await render(
       TeamAccessList,
       props([{ ...team(clinicId, "Clinic"), staffReach: "every_person" }], null)
     );

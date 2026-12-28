@@ -1,3 +1,4 @@
+using Nocturne.API.Services.Audit;
 using Nocturne.API.Tests.Infrastructure;
 using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Contracts.Legacy;
@@ -90,17 +91,17 @@ public class ActivityWatermarkSourceScopeTests(ActivityWatermarkSourceScopeTests
         var stateSpanRepository = new StateSpanRepository(
             _context.AsFactory(),
             Mock.Of<IDuplicateLinker>(),
-            new TestAuditActor(),
+            new AuditContext(),
             NullLogger<StateSpanRepository>.Instance);
 
         _stateSpanService = new StateSpanService(
             stateSpanRepository, NullLogger<StateSpanService>.Instance);
 
         var heartRateService = new HeartRateService(
-            new HeartRateRepository(_context.AsFactory(), TimeProvider.System), processing.Object, Mock.Of<ISignalRBroadcastService>());
+            new HeartRateRepository(_context.AsFactory(), TimeProvider.System), processing.Object, Mock.Of<ISignalRBroadcastService>(), new NoHiddenSources());
 
         var stepCountService = new StepCountService(
-            new StepCountRepository(_context.AsFactory(), TimeProvider.System), processing.Object, Mock.Of<ISignalRBroadcastService>());
+            new StepCountRepository(_context.AsFactory(), TimeProvider.System), processing.Object, Mock.Of<ISignalRBroadcastService>(), new NoHiddenSources());
 
         var sleepService = Mock.Of<ISleepService>();
         var activityService = new ActivityService(
@@ -133,7 +134,10 @@ public class ActivityWatermarkSourceScopeTests(ActivityWatermarkSourceScopeTests
             new DecomposedActivityKeys(_context.AsFactory(), TimeProvider.System),
             Mock.Of<IProfileActivationRepository>(),
             new ProfileActivationWriter(Mock.Of<IProfileActivationRepository>(), TempBasalTestDeps.NoReresolution()),
-            new TestAuditActor(),
+            Mock.Of<IBasalScheduleRepository>(),
+            Mock.Of<ITherapySettingsRepository>(),
+            TestAuditHorizon.NeverPurged(),
+            new AuditContext(),
             new PublishSkipTally(),
             Mock.Of<IDocumentProcessingService>(), NullLogger<MetadataPublisher>.Instance);
     }

@@ -1,4 +1,7 @@
 <script lang="ts">
+  import { estimated } from "#lib/utils/shown-glucose.svelte.js";
+  import SensorRangeNote from "#lib/components/reports/SensorRangeNote.svelte";
+  import BasalScheduleNote from "../BasalScheduleNote.svelte";
   import { resolve } from "$app/paths";
   import { Chart, Layer, Path, Tooltip } from "layerchart";
   import { scaleThreshold } from "d3-scale";
@@ -150,7 +153,7 @@
 </script>
 
 <div
-  class="@container"
+  class="@container break-inside-avoid"
   in:fly={{
     y: 30,
     duration: 500,
@@ -166,9 +169,9 @@
     <h2 class="text-xl font-bold tabular-nums">{year}</h2>
     {#if failed}
       <span class="text-sm text-destructive">Some year data could not be loaded.</span>
-      <Button variant="outline" size="sm" onclick={onRetry} disabled={loadingYears.has(year)}
-        >Retry {year}</Button
-      >
+      <Button variant="outline" size="sm" onclick={onRetry} disabled={loadingYears.has(year)}>
+        Retry {year}
+      </Button>
     {/if}
     {#if isYearLoading}
       <Loader2 class="h-4 w-4 animate-spin text-muted-foreground" />
@@ -352,12 +355,11 @@
                             class="text-sm font-bold tabular-nums text-(--avg-color)"
                             style:--avg-color={glucoseColorScale(d.averageGlucoseMgdl)}
                           >
-                            {bgText(d.averageGlucoseMgdl, units)}
+                            {estimated(bgText(d.averageGlucoseMgdl, units), !!d.outsideSensorRange)}
                           </span>
-                          <span class="text-muted-foreground">
-                            avg {unitLabel}
-                          </span>
+                          <span class="text-muted-foreground">avg {unitLabel}</span>
                         </div>
+                        <SensorRangeNote share={d.outsideSensorRange} class="mb-2 max-w-56" />
                       {/if}
 
                       <!-- Insulin & Carbs summary -->
@@ -366,13 +368,13 @@
                           {#if d.totalDailyDose != null}
                             <div class="text-2xs font-medium text-muted-foreground">Insulin</div>
                             <div class="flex justify-between gap-4">
-                              <span class="text-muted-foreground"> Bolus </span>
+                              <span class="text-muted-foreground">Bolus</span>
                               <span class="font-medium tabular-nums">
                                 {formatUnits(d.totalBolusUnits)}
                               </span>
                             </div>
                             <div class="flex justify-between gap-4">
-                              <span class="text-muted-foreground"> Basal </span>
+                              <span class="text-muted-foreground">Basal</span>
                               <span class="font-medium tabular-nums">
                                 {formatUnits(d.totalBasalUnits)}
                               </span>
@@ -380,11 +382,12 @@
                             <div
                               class="flex justify-between gap-4 border-t border-border/30 pt-0.5"
                             >
-                              <span class="text-muted-foreground"> TDD </span>
+                              <span class="text-muted-foreground">TDD</span>
                               <span class="font-semibold tabular-nums">
                                 {formatUnits(d.totalDailyDose)}
                               </span>
                             </div>
+                            <BasalScheduleNote hours={d.basalScheduleMissingHours} />
                           {/if}
                           {#if d.totalCarbs != null}
                             <div
@@ -392,7 +395,7 @@
                                 ? 'border-t border-border/30 pt-0.5'
                                 : ''}"
                             >
-                              <span class="text-muted-foreground"> Carbs </span>
+                              <span class="text-muted-foreground">Carbs</span>
                               <span class="font-medium tabular-nums">
                                 {d.totalCarbs.toFixed(0)}g
                               </span>

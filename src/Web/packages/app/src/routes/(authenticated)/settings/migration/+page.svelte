@@ -59,6 +59,7 @@
     MigrationPhase,
   } from "#lib/api/index.js";
   import { fresh } from "#lib/api/fresh-query.js";
+  import { plural } from "#lib/utils/plural.js";
 
   // State
   let activeTab = $state("migrate");
@@ -403,9 +404,9 @@
             {#if mode === MigrationMode.Api}
               <div class="grid gap-4 @lg:grid-cols-2">
                 <div class="space-y-2">
-                  <Label for={usesConfiguredUrl ? undefined : "nightscout-url"}
-                    >Nightscout URL</Label
-                  >
+                  <Label for={usesConfiguredUrl ? undefined : "nightscout-url"}>
+                    Nightscout URL
+                  </Label>
                   {#if usesConfiguredUrl}
                     <div class="flex flex-wrap items-center justify-between gap-2">
                       <span
@@ -574,9 +575,9 @@
                 <Button
                   type="submit"
                   variant="outline"
-                  disabled={!isFormValid ||
-                    !!testConnectionForm.pending ||
-                    !!startMigrationForm.pending}
+                  disabled={
+                    !isFormValid || !!testConnectionForm.pending || !!startMigrationForm.pending
+                  }
                 >
                   {#if testConnectionForm.pending}
                     <Loader2 class="h-4 w-4 mr-2 animate-spin" />
@@ -649,10 +650,12 @@
                   type="submit"
                   size="xl"
                   class="w-full"
-                  disabled={!isFormValid ||
+                  disabled={
+                    !isFormValid ||
                     !shownTestResult?.success ||
                     !!startMigrationForm.pending ||
-                    !!hasActiveMigration}
+                    !!hasActiveMigration
+                  }
                 >
                   {#if startMigrationForm.pending}
                     <Loader2 class="animate-spin" />
@@ -700,7 +703,10 @@
                   <Progress value={activeMigration.progressPercentage ?? 0} />
                 </div>
 
-                {#if activeMigration.collectionProgress && Object.keys(activeMigration.collectionProgress).length > 0}
+                {#if
+                  activeMigration.collectionProgress &&
+                  Object.keys(activeMigration.collectionProgress).length > 0
+                }
                   <CollectionLanes
                     collections={activeMigration.collectionProgress}
                     currentCollection={activeMigration.currentCollection}
@@ -739,7 +745,10 @@
                     {note}
                   </p>
                 {/if}
-                {#if activeMigration.collectionProgress && Object.keys(activeMigration.collectionProgress).length > 0}
+                {#if
+                  activeMigration.collectionProgress &&
+                  Object.keys(activeMigration.collectionProgress).length > 0
+                }
                   <CollectionLanes collections={activeMigration.collectionProgress} />
                 {/if}
               </div>
@@ -803,6 +812,14 @@
                           {:else}
                             Ended: {formatMediumDateTime(job.completedAt)}
                           {/if}
+                        </p>
+                      {/if}
+                      {#if job.documentsFailed}
+                        <p class="text-sm text-warning">
+                          {plural(job.documentsFailed, [
+                            "# record could not be imported.",
+                            "# records could not be imported.",
+                          ])}
                         </p>
                       {/if}
                       {#if note}

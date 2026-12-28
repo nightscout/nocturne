@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { afterEach, describe, it, expect, vi, beforeEach } from "vitest";
 import { GlucoseStatus } from "@nocturne/api-client";
 import {
   currentGlucoseChange,
@@ -6,6 +6,7 @@ import {
   isCurrentReadingStale,
 } from "./current-glucose-status.svelte";
 import { sensorGlucoseToEntry } from "./realtime-store.svelte";
+import { readServerClock } from "./server-clock.svelte";
 
 const summary = vi.hoisted(() => ({
   current: undefined as
@@ -126,6 +127,31 @@ describe("isCurrentReadingStale", () => {
     summary.current = { staleAfterMills: 20 * MINUTE };
 
     expect(isCurrentReadingStale(aged(age))).toBe(stale);
+  });
+
+  describe("on a device whose clock is wrong", () => {
+    const serverAhead = (ms: number) => {
+      const asked = Date.now();
+      readServerClock(asked + ms, asked);
+    };
+    /** A reading `ageMs` old by the server's clock, which is `ahead` of the device's. */
+    const agedByServer = (ageMs: number, ahead: number) => {
+      const mills = NOW + ahead - ageMs;
+      return { currentEntry: { mills }, lastUpdated: mills, now: NOW };
+    };
+
+    afterEach(() => serverAhead(0));
+
+    it.each([
+      ["10 minutes slow", 10 * MINUTE],
+      ["15 minutes fast", -15 * MINUTE],
+    ])("follows the server's clock: %s", (_name, ahead) => {
+      serverAhead(ahead);
+
+      expect(isCurrentReadingStale(agedByServer(MINUTE, ahead))).toBe(false);
+      expect(isCurrentReadingStale(agedByServer(12 * MINUTE, ahead))).toBe(false);
+      expect(isCurrentReadingStale(agedByServer(20 * MINUTE, ahead))).toBe(true);
+    });
   });
 
   it("is not stale with no reading", () => {

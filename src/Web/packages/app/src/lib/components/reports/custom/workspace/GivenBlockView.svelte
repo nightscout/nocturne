@@ -80,15 +80,15 @@
         <ul class="space-y-0.5">
           {#each layers as layer (layer.id)}
             <li
-              class="flex min-h-11 items-center gap-2 rounded-md pl-2 hover:bg-accent/50 @4xl:min-h-9"
+              class="flex min-h-9 pointer-coarse:min-h-11 items-center gap-2 rounded-md pl-2 hover:bg-accent/50"
             >
-              <span class="min-w-0 flex-1 py-1 text-sm leading-snug text-pretty wrap-break-word"
-                >{layer.name}</span
-              >
+              <span class="min-w-0 flex-1 py-1 text-sm leading-snug text-pretty wrap-break-word">
+                {layer.name}
+              </span>
               <span class="shrink-0 text-xs text-muted-foreground">{markLabel(layer.mark)}</span>
               <Button
                 variant="ghost"
-                size="icon-touch"
+                size="icon"
                 class="shrink-0"
                 aria-label={`Remove ${layer.name} from the chart`}
                 disabled={removeReason !== null}
@@ -105,7 +105,7 @@
             <Button
               {...props}
               variant="dashed"
-              size="touch-sm"
+              size="sm"
               class="w-full justify-start"
               data-testid="add-signal"
             >
@@ -153,9 +153,9 @@
       </div>
     {:else}
       <fieldset class="space-y-2">
-        <legend class="text-xs text-muted-foreground"
-          >{kind === "figures" ? "Figures to show" : "Columns to show"}</legend
-        >
+        <legend class="text-xs text-muted-foreground">
+          {kind === "figures" ? "Figures to show" : "Columns to show"}
+        </legend>
         <ul class="space-y-1.5">
           {#each report.givenColumns(block) as column (column.field)}
             <li class="flex items-start gap-2">

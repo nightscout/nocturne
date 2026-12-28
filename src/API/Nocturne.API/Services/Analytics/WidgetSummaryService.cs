@@ -1,8 +1,10 @@
 using System.Text.Json;
 using Nocturne.API.Reports;
 using Nocturne.API.Services.Alerts;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Clinical.Statistics;
 using Nocturne.Core.Clinical.Treatments;
 using Nocturne.Core.Contracts.Analytics;
@@ -28,6 +30,7 @@ public class WidgetSummaryService : IWidgetSummaryService
 {
     private readonly IEntryService _entryService;
     private readonly ICanonicalGlucoseService _canonicalGlucose;
+    private readonly IPrimaryCgm _primaryCgm;
     private readonly IIobCobReader _iobCobReader;
     private readonly InsulinDeliveryReader _insulinDelivery;
     private readonly CurrentBasalReader _currentBasal;
@@ -35,6 +38,7 @@ public class WidgetSummaryService : IWidgetSummaryService
     private readonly IEngineAlarmRelay _alarms;
     private readonly IGlucoseStatusClassifier _statusClassifier;
     private readonly IAlertRepository _alertRepository;
+    private readonly ITargetRangeResolver _targetRanges;
     private readonly ICategoryReadContext _categoryReadContext;
     private readonly TimeProvider _time;
     private readonly ILogger<WidgetSummaryService> _logger;
@@ -56,12 +60,13 @@ public class WidgetSummaryService : IWidgetSummaryService
     private const long LoopRecentMills = 6 * 60 * MinuteMills;
 
     private const long LoopEnactedMills = 15 * MinuteMills;
-    private const long LoopWarnMills = 30 * MinuteMills;
-    private const long LoopUrgentMills = 60 * MinuteMills;
+    private const long LoopWarnMills = LoopConstants.LateAfterMinutes * MinuteMills;
+    private const long LoopUrgentMills = LoopConstants.UrgentAfterMinutes * MinuteMills;
 
     public WidgetSummaryService(
         IEntryService entryService,
         ICanonicalGlucoseService canonicalGlucose,
+        IPrimaryCgm primaryCgm,
         IIobCobReader iobCobReader,
         InsulinDeliveryReader insulinDelivery,
         CurrentBasalReader currentBasal,
@@ -69,6 +74,7 @@ public class WidgetSummaryService : IWidgetSummaryService
         IEngineAlarmRelay alarms,
         IGlucoseStatusClassifier statusClassifier,
         IAlertRepository alertRepository,
+        ITargetRangeResolver targetRanges,
         ICategoryReadContext categoryReadContext,
         TimeProvider timeProvider,
         ILogger<WidgetSummaryService> logger
@@ -77,6 +83,7 @@ public class WidgetSummaryService : IWidgetSummaryService
         _time = timeProvider;
         _entryService = entryService;
         _canonicalGlucose = canonicalGlucose;
+        _primaryCgm = primaryCgm;
         _iobCobReader = iobCobReader;
         _insulinDelivery = insulinDelivery;
         _currentBasal = currentBasal;
@@ -84,6 +91,7 @@ public class WidgetSummaryService : IWidgetSummaryService
         _alarms = alarms;
         _statusClassifier = statusClassifier;
         _alertRepository = alertRepository;
+        _targetRanges = targetRanges;
         _categoryReadContext = categoryReadContext;
         _logger = logger;
     }
@@ -93,6 +101,7 @@ public class WidgetSummaryService : IWidgetSummaryService
         int hours = 0,
         bool includePredictions = false,
         SummaryAlarmViewer? alarmViewer = null,
+        bool readsTherapyProfile = false,
         CancellationToken cancellationToken = default
     )
     {
@@ -104,9 +113,10 @@ public class WidgetSummaryService : IWidgetSummaryService
         };
 
         // Fetch data sequentially (EF Core DbContext is not thread-safe)
-        ProcessGlucoseReadings(response, await ReadGlucoseAsync(hours, currentTime, cancellationToken));
-        await ClassifyCurrentReadingAsync(response, currentTime, cancellationToken);
-        await FillCurrentDeltaAsync(response, cancellationToken);
+        var primary = await _canonicalGlucose.GetPrimaryAsync(currentTime.ToUtcDateTime(), cancellationToken);
+        ProcessGlucoseReadings(response, await ReadGlucoseAsync(hours, currentTime, cancellationToken), primary);
+        await ClassifyCurrentReadingAsync(response, currentTime, readsTherapyProfile, cancellationToken);
+        await FillCurrentDeltaAsync(response, primary, cancellationToken);
 
         // Calculate IOB and COB using v4 types
         var onBoard = await CalculateIobCobAsync(response, cancellationToken);
@@ -114,6 +124,10 @@ public class WidgetSummaryService : IWidgetSummaryService
         var cycleRead = _currentBasal.ReadNewestCycleAsync(currentTime, cancellationToken);
         var newestCycle = await NoneWhenFailedAsync(cycleRead);
         response.Loop = LoopStatusOf(newestCycle, currentTime);
+        var estimate = new Lazy<Task<bool>>(() => ForecastEstimate.OfLoopAsync(
+            _entryService, newestCycle!.Timestamp.ToMills(), _logger, cancellationToken));
+        if (response.Loop is { EventualBg: not null } loop)
+            loop.EventualBgIsEstimate = await estimate.Value;
         if (onBoard is not null)
         {
             response.Basal = await _currentBasal.ReadAsync(onBoard.Inputs, cycleRead, currentTime, cancellationToken);
@@ -124,6 +138,11 @@ public class WidgetSummaryService : IWidgetSummaryService
         if (_categoryReadContext.IsShare)
         {
             return response;
+        }
+
+        if (primary is null)
+        {
+            response.PrimaryCgm = await ReadPrimaryNoticeAsync(cancellationToken);
         }
 
         // Process tracker statuses
@@ -139,6 +158,8 @@ public class WidgetSummaryService : IWidgetSummaryService
         if (includePredictions)
         {
             ProcessPredictions(response, newestCycle);
+            if (response.Predictions is { } forecast)
+                forecast.IsEstimate = await estimate.Value;
         }
 
         return response;
@@ -171,10 +192,33 @@ public class WidgetSummaryService : IWidgetSummaryService
     }
 
     /// <summary>
-    /// Sets the newest of <paramref name="entries"/> as the current reading and the others as the history.
+    /// Sets <paramref name="primary"/>, or without one the newest of <paramref name="entries"/>, as the current reading
+    /// and the entries before it as the history.
     /// </summary>
-    private static void ProcessGlucoseReadings(V4SummaryResponse response, List<Entry> entries)
+    private static void ProcessGlucoseReadings(V4SummaryResponse response, List<Entry> entries, SensorGlucose? primary)
     {
+        if (primary is not null)
+        {
+            response.Current = new V4GlucoseReading
+            {
+                Sgv = primary.Mgdl,
+                Direction = primary.Direction?.ToDirection() ?? Direction.NONE,
+                TrendRate = primary.TrendRate,
+                Mills = primary.Mills,
+                Noise = primary.Noise,
+                OutsideSensorRange = primary.OutsideSensorRange,
+            };
+            response.CurrentHoldsUntilMills =
+                primary.Mills + (long)CanonicalGlucoseService.PrimarySendsWithin.TotalMilliseconds;
+            // A history that ran on past the current reading would draw a line back in time.
+            response.History = entries
+                .Where(e => e.Mills < primary.Mills)
+                .OrderBy(e => e.Mills)
+                .Select(MapEntryToGlucoseReading)
+                .ToList();
+            return;
+        }
+
         if (!entries.Any())
         {
             return;
@@ -193,6 +237,7 @@ public class WidgetSummaryService : IWidgetSummaryService
     private async Task ClassifyCurrentReadingAsync(
         V4SummaryResponse response,
         long currentTime,
+        bool readsTherapyProfile,
         CancellationToken cancellationToken
     )
     {
@@ -203,13 +248,16 @@ public class WidgetSummaryService : IWidgetSummaryService
             return;
         }
 
-        // Every member classifies against the tenant's rules, as the People page and the status settings do.
+        // Every member classifies against the tenant's rules, as the People page does.
         try
         {
             var thresholds = _categoryReadContext.IsShare
                 ? _statusClassifier.Defaults
-                : _statusClassifier.ResolveThresholds(
-                    await _alertRepository.GetEnabledRulesAsync(cancellationToken));
+                : await _statusClassifier.ResolveThresholdsAsync(
+                    await _alertRepository.GetEnabledRulesAsync(cancellationToken),
+                    readsTherapyProfile ? _targetRanges : null,
+                    currentTime.ToUtcDateTime(),
+                    cancellationToken);
             current.Status = _statusClassifier.Classify(
                 current.Sgv,
                 current.Mills.ToUtcDateTime(),
@@ -230,7 +278,24 @@ public class WidgetSummaryService : IWidgetSummaryService
         }
     }
 
-    private async Task FillCurrentDeltaAsync(V4SummaryResponse response, CancellationToken cancellationToken)
+    /// <summary>What the primary CGM needs a person's eye for, or null (<see cref="V4SummaryResponse.PrimaryCgm"/>).</summary>
+    private async Task<V4PrimaryCgmNotice?> ReadPrimaryNoticeAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await _primaryCgm.GetNoticeAsync(cancellationToken) is { } status
+                ? new V4PrimaryCgmNotice { State = status.State, Name = status.Name }
+                : null;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogWarning(ex, "Error reading the primary CGM for the widget summary");
+            return null;
+        }
+    }
+
+    private async Task FillCurrentDeltaAsync(
+        V4SummaryResponse response, SensorGlucose? primary, CancellationToken cancellationToken)
     {
         if (response.Current is not { } current)
         {
@@ -240,7 +305,7 @@ public class WidgetSummaryService : IWidgetSummaryService
         current.Delta = null;
         try
         {
-            var latest = await _canonicalGlucose.GetLatestTrustedAsync(cancellationToken);
+            var latest = primary ?? await _canonicalGlucose.GetLatestTrustedAsync(cancellationToken);
             if (latest is not null && latest.Mills == current.Mills)
             {
                 current.Delta = await CurrentGlucoseChange.ForAsync(
@@ -266,6 +331,7 @@ public class WidgetSummaryService : IWidgetSummaryService
             Delta = entry.Delta,
             Mills = entry.Mills,
             Noise = entry.Noise,
+            OutsideSensorRange = SensorGlucoseWireFields.ParseRangeSide(entry.OutsideSensorRange),
         };
     }
 
@@ -286,7 +352,7 @@ public class WidgetSummaryService : IWidgetSummaryService
                 : await _iobCobReader.ReadFreshTotalAsync(now, cancellationToken);
             var onBoard = OnBoardFigures.Of(reading);
             response.IobKnown = onBoard.Insulin is not null;
-            response.NoInsulinActionTime = reading.NoInsulinActionTime;
+            response.IobMissingSettings = reading.IobMissingSettings;
             response.Iob = onBoard.Insulin ?? 0;
             response.CobKnown = onBoard.Carbs is not null;
             response.Cob = onBoard.Carbs ?? 0;
@@ -298,6 +364,7 @@ public class WidgetSummaryService : IWidgetSummaryService
                     reading.Iob.ReportedByDevice, reading.Iob.DeviceAlgorithm, reading.Iob.Device,
                     reading.Iob.DeviceHoldsUntil ?? now + DeviceReportedValues.RecencyThresholdMs);
                 response.IobDetail.BasalIob = reading.Iob.BasalIob is { } basalIob ? OnBoardRounding.Iob(basalIob) : null;
+                response.IobDetail.ExtendedBolusCountedWhole = reading.Iob.ExtendedBolusCountedWhole;
             }
 
             if (response.CobKnown)

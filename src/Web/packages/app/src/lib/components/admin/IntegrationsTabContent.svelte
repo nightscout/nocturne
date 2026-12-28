@@ -13,6 +13,7 @@
   import { Switch } from "#lib/components/ui/switch/index.js";
   import { Badge } from "#lib/components/ui/badge/index.js";
   import * as Alert from "#lib/components/ui/alert/index.js";
+  import { ConfirmRequest, ConfirmRequestDialog } from "#lib/components/ui/confirm-dialog/index.js";
   import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
   import Info from "@lucide/svelte/icons/info";
   import Bot from "@lucide/svelte/icons/bot";
@@ -26,10 +27,7 @@
   } from "#lib/api/index.js";
   import RelayCard from "./RelayCard.svelte";
   import { describeSubmitError } from "#lib/forms/submit-error.js";
-  import { platformCategoryName } from "#lib/utils/platform-categories.js";
-
-  /** Fields that hold no secret, so their input shows what is typed. */
-  const PLAIN_FIELDS = new Set(["alertTemplateName", "alertTemplateLanguage"]);
+  import { platformCategoryName } from "#lib/utils/platform-categories.svelte.js";
 
   const TELEGRAM_SET_WEBHOOK =
     'curl "https://api.telegram.org/bot<BOT_TOKEN>/setWebhook" -d "url=https://<your-instance>/api/v4/webhooks/telegram" -d "secret_token=<WEBHOOK_SECRET_TOKEN>"';
@@ -65,7 +63,7 @@
 
   function shownValues(platform: PlatformSettingsSummary): Record<string, string> {
     return Object.fromEntries(
-      (platform.fields ?? []).map((field) => [field.name ?? "", field.defaultValue ?? ""])
+      (platform.fields ?? []).map((field) => [field.name ?? "", field.value ?? ""])
     );
   }
 
@@ -89,13 +87,10 @@
     state.fieldValues = { ...state.shownValues };
   }
 
-  /** A value left as the server showed it is sent blank, which keeps what is stored. */
+  /** A blank value can clear a field, so only what the reader changed is sent. */
   function editedValues(state: PlatformState): Record<string, string> {
     return Object.fromEntries(
-      Object.entries(state.fieldValues).map(([key, value]) => [
-        key,
-        value === state.shownValues[key] ? "" : value,
-      ])
+      Object.entries(state.fieldValues).filter(([key, value]) => value !== state.shownValues[key])
     );
   }
 
@@ -143,10 +138,18 @@
     }
   }
 
+  const request = new ConfirmRequest();
+
   async function handleDelete(platform: PlatformSettingsSummary) {
     const category = platform.category ?? "";
     const displayName = platformCategoryName(category);
-    if (!confirm(`Remove all ${displayName} credentials? This cannot be undone.`)) return;
+    const confirmed = await request.ask({
+      title: `Remove all ${displayName} credentials?`,
+      description: "This cannot be undone.",
+      confirmLabel: "Remove",
+      destructive: true,
+    });
+    if (!confirmed) return;
 
     const state = states[category];
     if (!state) return;
@@ -243,10 +246,10 @@
                   <p>
                     To send alerts after that time, create a utility template in WhatsApp Manager
                     and get approval for it. Its body has three variables: <code>{"{{1}}"}</code> is
-                    the person, <code>{"{{2}}"}</code> is the alert name and <code>{"{{3}}"}</code>
-                    is the glucose reading. Add one quick reply button, for example Acknowledge. Then
-                    enter the template name and language here. If you do not enter a language, the bot
-                    uses <code>en</code>.
+                    the person, <code>{"{{2}}"}</code> is the alert name and
+                    <code>{"{{3}}"}</code> is the glucose reading. Add one quick reply button, for
+                    example Acknowledge. Then enter the template name and language here. If you do
+                    not enter a language, the bot uses <code>en</code>.
                   </p>
                   <p>
                     Meta charges for each template message. If you do not set a template, these
@@ -268,16 +271,21 @@
                 </div>
                 <Input
                   id="field-{category}-{name}"
-                  type={(category === "google-health" && name !== "clientSecret") ||
-                  PLAIN_FIELDS.has(name)
-                    ? "text"
-                    : "password"}
+                  type={field.plain ? "text" : "password"}
                   autocomplete="off"
-                  placeholder={fieldConfigured ? "Leave blank to keep current value" : "Not set"}
+                  placeholder={
+                    fieldConfigured && !field.plain
+                      ? "Leave blank to keep current value"
+                      : fieldConfigured && !field.value
+                        ? "The saved value cannot be read. Enter it again."
+                        : "Not set"
+                  }
                   bind:value={state.fieldValues[name]}
-                  aria-describedby={category === "google-health" && name === "redirectUri"
-                    ? "google-health-callback-help"
-                    : undefined}
+                  aria-describedby={
+                    category === "google-health" && name === "redirectUri"
+                      ? "google-health-callback-help"
+                      : undefined
+                  }
                 />
               </div>
             {/each}
@@ -310,3 +318,5 @@
     {/each}
   </div>
 </Tabs.Content>
+
+<ConfirmRequestDialog {request} />

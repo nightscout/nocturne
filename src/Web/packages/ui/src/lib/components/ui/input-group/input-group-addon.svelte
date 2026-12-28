@@ -15,9 +15,7 @@
 
   function focusControl(event: MouseEvent) {
     if (event.target instanceof Element && event.target.closest("button")) return;
-    ref?.parentElement
-      ?.querySelector<HTMLInputElement>("[data-slot=input-group-control]")
-      ?.focus();
+    ref?.parentElement?.querySelector<HTMLInputElement>("[data-slot=input-group-control]")?.focus();
   }
 </script>
 

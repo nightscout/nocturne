@@ -249,14 +249,18 @@
           <Input
             id={`${uid}-label`}
             bind:value={label}
-            maxlength={chosen === "staff"
-              ? staffInviteLabelMaxLength
-              : chosen === "access"
-                ? accessLinkLabelMaxLength
-                : inviteLabelMaxLength}
-            placeholder={chosen === "access"
-              ? "For example, the name of the person who owns the site"
-              : "For example, the name of the person"}
+            maxlength={
+              chosen === "staff"
+                ? staffInviteLabelMaxLength
+                : chosen === "access"
+                  ? accessLinkLabelMaxLength
+                  : inviteLabelMaxLength
+            }
+            placeholder={
+              chosen === "access"
+                ? "For example, the name of the person who owns the site"
+                : "For example, the name of the person"
+            }
             autocomplete="off"
           />
         </div>
@@ -395,9 +399,9 @@
           </p>
           <div class="flex flex-wrap justify-end gap-2">
             <Button variant="ghost" onclick={() => (confirmingDiscard = false)}>Go back</Button>
-            <Button variant="outline-destructive" onclick={() => (open = false)}
-              >Close without the link</Button
-            >
+            <Button variant="outline-destructive" onclick={() => (open = false)}>
+              Close without the link
+            </Button>
           </div>
         </div>
       {:else}

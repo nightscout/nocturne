@@ -17,6 +17,7 @@ vi.mock("#lib/api/generated/setupHubs.generated.remote.js", () => ({
   dismissSetupStrip: hub.dismiss,
 }));
 
+import { AlertsProblemCause, SetupHubItemKey, SetupHubItemState } from "#lib/api/index.js";
 import SetupStrip from "./SetupStrip.svelte";
 
 const strip = () => page.getByTestId("setup-strip");
@@ -34,9 +35,9 @@ beforeEach(() => {
 
 describe("SetupStrip", () => {
   it("offers the hub with how far setup has got", async () => {
-    render(SetupStrip);
+    await render(SetupStrip);
 
-    await expect.element(strip()).toHaveTextContent(/3 of 6 set up/);
+    await expect.element(strip()).toMatchTextContent(/3 of 6 set up/);
     await expect
       .element(strip().getByRole("link", { name: "Continue" }))
       .toHaveAttribute("href", "/setup");
@@ -44,14 +45,14 @@ describe("SetupStrip", () => {
 
   it("stays away when the server says not to offer it", async () => {
     hub.status = status(false);
-    render(SetupStrip);
+    await render(SetupStrip);
 
     await expect.poll(() => hub.asked).toBe(1);
     await expect.element(strip()).not.toBeInTheDocument();
   });
 
   it("hides at once on dismissal and tells the server the revision it showed", async () => {
-    render(SetupStrip);
+    await render(SetupStrip);
 
     await strip().getByRole("button", { name: "Dismiss setup reminder" }).click();
 
@@ -60,22 +61,82 @@ describe("SetupStrip", () => {
   });
 
   it("comes back when the hub has moved on from the dismissed revision", async () => {
-    const view = render(SetupStrip);
+    const view = await render(SetupStrip);
     await strip().getByRole("button", { name: "Dismiss setup reminder" }).click();
     await expect.element(strip()).not.toBeInTheDocument();
 
     hub.status = status(true, "r4");
     view.unmount();
-    render(SetupStrip);
+    await render(SetupStrip);
 
     await expect.element(strip()).toBeVisible();
   });
 
   it("never asks for the hub of a member who is not an owner", async () => {
     appPage.data.effectivePermissions = ["glucose.read"];
-    render(SetupStrip);
+    await render(SetupStrip);
 
     await expect.element(strip()).not.toBeInTheDocument();
     expect(hub.asked).toBe(0);
+  });
+
+  it("says that alerts are not sent and why, and cannot be dismissed then", async () => {
+    hub.status = {
+      ...status(true),
+      items: [
+        {
+          key: SetupHubItemKey.Alerts,
+          state: SetupHubItemState.Open,
+          alertsProblem: {
+            cause: AlertsProblemCause.Stopped,
+            notSent: true,
+            ruleName: "Night low",
+          },
+        },
+      ],
+    };
+    await render(SetupStrip);
+
+    await expect.element(strip()).toMatchTextContent(/Some alerts are not sent/);
+    await expect.element(strip()).toMatchTextContent(/Night low: The channel stopped\./);
+    await expect
+      .element(strip().getByRole("link", { name: "Check your alerts" }))
+      .toHaveAttribute("href", "/setup/alerts");
+    expect(page.getByRole("button", { name: "Dismiss setup reminder" }).elements()).toHaveLength(0);
+  });
+
+  it("leads to the page of an alert that setup does not show", async () => {
+    hub.status = {
+      ...status(true),
+      items: [
+        {
+          key: SetupHubItemKey.Alerts,
+          state: SetupHubItemState.Open,
+          alertsProblem: { cause: AlertsProblemCause.Stopped, notSent: true, ownRuleId: "rule-9" },
+        },
+      ],
+    };
+    await render(SetupStrip);
+
+    await expect
+      .element(strip().getByRole("link", { name: "Check your alerts" }))
+      .toHaveAttribute("href", "/alerts/rule-9");
+  });
+
+  it("offers the hub as usual when a test is all that is missing", async () => {
+    hub.status = {
+      ...status(true),
+      items: [
+        {
+          key: SetupHubItemKey.Alerts,
+          state: SetupHubItemState.Open,
+          alertsProblem: { cause: AlertsProblemCause.NotTested, notSent: false },
+        },
+      ],
+    };
+    await render(SetupStrip);
+
+    await expect.element(strip()).toMatchTextContent(/3 of 6 set up/);
+    await expect.element(strip()).not.toMatchTextContent(/not sent/);
   });
 });

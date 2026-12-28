@@ -1,4 +1,5 @@
 <script lang="ts">
+  import BasalScheduleNote from "#lib/components/reports/BasalScheduleNote.svelte";
   import { formatNumber, formatNumericDate } from "#lib/utils/formatting.js";
   import { plural } from "#lib/utils/plural.js";
   import {
@@ -22,7 +23,11 @@
   import ReportsSkeleton from "#lib/components/reports/ReportsSkeleton.svelte";
   import FigureStrip from "#lib/components/reports/FigureStrip.svelte";
   import TimeZoneNote from "#lib/components/reports/TimeZoneNote.svelte";
+  import { documentAnswers } from "#lib/reports/document-answers.svelte.js";
   import { getBasalAnalysisReport, getHourlyDeliveryReport } from "#lib/api/reports.remote.js";
+  import { PrintMode } from "#lib/components/charts/print/print-mode.svelte.js";
+
+  const print = new PrintMode();
 
   interface Props {
     range: { from: string; to: string };
@@ -35,8 +40,9 @@
   // inside $derived and polling .loading/.current can strand the resolved
   // response on a superseded instance (sveltejs/kit#14915), leaving .loading
   // stuck at true and the page blank. Component-level instances avoid the race.
-  const hourlyDeliveryQuery = getHourlyDeliveryReport(range);
-  const analysisQuery = getBasalAnalysisReport(range);
+  const sent = documentAnswers();
+  const hourlyDeliveryQuery = sent.over("getHourlyDeliveryReport", getHourlyDeliveryReport)(range);
+  const analysisQuery = sent.over("getBasalAnalysisReport", getBasalAnalysisReport)(range);
 
   const hourlyDelivery = $derived(hourlyDeliveryQuery.current);
 
@@ -69,6 +75,34 @@
     analysisQuery.current?.timeZoneUnavailableReason ?? hourlyDelivery?.timeZoneUnavailableReason
   );
 </script>
+
+{#snippet explanation()}
+  <Card variant="info">
+    <CardHeader class="pb-3">
+      <CardTitle class="flex items-center gap-2 text-base">
+        <HelpCircle class="h-5 w-5 text-info" />
+        Understanding this report
+      </CardTitle>
+    </CardHeader>
+    <CardContent size="sm" class="space-y-2">
+      <p>
+        This report shows how your <strong>basal (background) insulin delivery</strong>
+        varies throughout the day. The percentile chart shows your typical patterns:
+      </p>
+      <ul class="list-inside list-disc space-y-1 pl-2 text-muted-foreground">
+        <li>
+          The <strong>median line</strong>
+          shows your most common basal rate at each hour
+        </li>
+        <li>
+          The <strong>shaded bands</strong>
+          show the range of variation (10th-90th percentile)
+        </li>
+        <li>Wider bands mean the delivered rate varied more at that hour</li>
+      </ul>
+    </CardContent>
+  </Card>
+{/snippet}
 
 {#if hourlyDeliveryQuery.error || analysisQuery.error}
   <div class="@container">
@@ -105,9 +139,7 @@
 
       <div class="flex flex-wrap items-center gap-2 text-sm text-muted-foreground print:hidden">
         <Calendar class="h-4 w-4" />
-        <span>
-          {formatNumericDate(dateInfo.from)} – {formatNumericDate(dateInfo.to)}
-        </span>
+        <span>{formatNumericDate(dateInfo.from)} – {formatNumericDate(dateInfo.to)}</span>
         <span class="text-muted-foreground/50">•</span>
         <span>{plural(dateInfo.dayCount, ["# day", "# days"])}</span>
         <span class="text-muted-foreground/50">•</span>
@@ -115,31 +147,7 @@
       </div>
     </div>
 
-    <Card variant="info">
-      <CardHeader class="pb-3">
-        <CardTitle class="flex items-center gap-2 text-base">
-          <HelpCircle class="h-5 w-5 text-info" />
-          Understanding this report
-        </CardTitle>
-      </CardHeader>
-      <CardContent size="sm" class="space-y-2">
-        <p>
-          This report shows how your <strong> basal (background) insulin delivery </strong>
-          varies throughout the day. The percentile chart shows your typical patterns:
-        </p>
-        <ul class="list-inside list-disc space-y-1 pl-2 text-muted-foreground">
-          <li>
-            The <strong>median line</strong>
-            shows your most common basal rate at each hour
-          </li>
-          <li>
-            The <strong>shaded bands</strong>
-            show the range of variation (10th-90th percentile)
-          </li>
-          <li>Wider bands mean the delivered rate varied more at that hour</li>
-        </ul>
-      </CardContent>
-    </Card>
+    {#if !print.active}{@render explanation()}{/if}
 
     <FigureStrip
       figures={[
@@ -147,16 +155,25 @@
         {
           label: "Total basal",
           value: basalStats.totalDelivered.toFixed(1),
+          // @wc-include
           unit: "units delivered",
         },
-        { label: "Temp basals", value: tempBasalInfo.perDay.toFixed(1), unit: "per day avg" },
+        {
+          label: "Temp basals",
+          value: tempBasalInfo.perDay.toFixed(1),
+          // @wc-include
+          unit: "per day avg",
+        },
         {
           label: "High / low",
           value: `${tempBasalInfo.highTemps} / ${tempBasalInfo.lowTemps}`,
+          // @wc-include
           unit: "temp basals",
         },
       ]}
     />
+
+    <BasalScheduleNote hours={analysisQuery.current?.basalScheduleMissingHours} class="text-sm" />
 
     {#if timeZoneReason}
       <p class="text-sm text-muted-foreground">
@@ -238,17 +255,17 @@
             <div class="py-3 last:pb-0">
               <h4 class="font-medium">Daily basal insulin</h4>
               <p class="text-sm text-muted-foreground">
-                Average of <strong>
-                  {basalStats.totalDeliveredPerDay.toFixed(1)} units
-                </strong>
-                of basal insulin delivered per day over this {analysisQuery.current?.windowDays ??
-                  dateInfo.dayCount}-day period.
+                Average of <strong>{basalStats.totalDeliveredPerDay.toFixed(1)} units</strong> of
+                basal insulin delivered per day over this
+                {analysisQuery.current?.windowDays ?? dateInfo.dayCount}-day period.
               </p>
             </div>
           </div>
         </CardContent>
       </Card>
     {/if}
+
+    {#if print.active}{@render explanation()}{/if}
 
     <Separator class="print:hidden" />
     <div class="flex flex-wrap items-center justify-center gap-2 print:hidden">

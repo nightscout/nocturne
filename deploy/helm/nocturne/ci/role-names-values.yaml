@@ -1,0 +1,26 @@
+# A database operator that allows no underscore in a role name (Crunchy PGO).
+
+baseDomain: nocturne.example.com
+
+instanceKey:
+  existingSecret: nocturne-instance-key
+
+externalDatabase:
+  host: nocturne-primary.databases.svc.cluster.local
+  appSecret:
+    existingSecret: nocturne-pguser-nocturne-app
+  migratorSecret:
+    existingSecret: nocturne-pguser-nocturne-migrator
+  webSecret:
+    existingSecret: nocturne-pguser-nocturne-web
+
+databaseRoles:
+  app: nocturne-app
+  migrator: nocturne-migrator
+  web: nocturne-web
+
+bootstrap:
+  enabled: true
+  adminSecret:
+    existingSecret: nocturne-pguser-postgres
+    existingSecretUsernameKey: user

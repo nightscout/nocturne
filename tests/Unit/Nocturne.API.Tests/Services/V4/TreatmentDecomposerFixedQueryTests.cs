@@ -61,6 +61,19 @@ public class TreatmentDecomposerFixedQueryTests : IDisposable
         one.Should().BeGreaterThan(0);
     }
 
+    /// <summary>What a pull left out is read only for a batch that deletes a row.</summary>
+    [Theory]
+    [InlineData("Meal Bolus")]
+    [InlineData("Note")]
+    public async Task Control_ABatchThatDeletesNothingCostsTheSameWithTreatmentsLeftOut(string kind)
+    {
+        var alone = await CallsAsync(Batch(kind, 1));
+
+        using (LeftOutTreatments.Open(
+                   [Treatment("Meal Bolus", 1)], [Treatment("Meal Bolus", 2)], [Treatment("Temporary Target", 3)]))
+            (await CallsAsync(Batch(kind, 1))).Should().Be(alone);
+    }
+
     /// <summary>
     /// The size from which a batch of the kind makes every call it can. Two suspends, with the resume between them, ask
     /// once which of their spans a person deleted; one alone does not.
@@ -193,7 +206,7 @@ public class TreatmentDecomposerFixedQueryTests : IDisposable
             .ReturnsAsync([]);
 
         var spans = Double<IStateSpanService>();
-        spans.Setup(s => s.GetStateSpansAroundAsync(
+        spans.Setup(s => s.GetStateSpansAroundPastClampAsync(
                 It.IsAny<StateSpanCategory>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(),
                 It.IsAny<IReadOnlyCollection<string?>>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
@@ -220,7 +233,7 @@ public class TreatmentDecomposerFixedQueryTests : IDisposable
         basal.Setup(r => r.FindBasalRatesAsync(It.IsAny<IReadOnlyList<long>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IReadOnlyList<long> times, CancellationToken _) => [.. times.Select(_ => (double?)1.0)]);
         var deviceEvents = Table<IDeviceEventRepository, V4Models.DeviceEvent>();
-        deviceEvents.Setup(r => r.GetDecomposedTimelineAsync(
+        deviceEvents.Setup(r => r.GetKeyedTimelineAsync(
                 It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<IReadOnlyCollection<DeviceEventType>>(),
                 It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);

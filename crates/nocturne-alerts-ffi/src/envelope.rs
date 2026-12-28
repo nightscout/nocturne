@@ -10,7 +10,7 @@ use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
-use nocturne_alerts_core::classify::classify;
+use nocturne_alerts_core::classify::{alerts_on, classify};
 use nocturne_alerts_core::context::{SensorContext, check_timestamp};
 use nocturne_alerts_core::engine::{
     EngineState, OnUnknown, Rule, WireRule, evaluate_parsed_rule, format_instant,
@@ -22,6 +22,7 @@ use nocturne_alerts_core::excursion::{ExcursionTracker, TrackerState, TrackerSta
 use nocturne_alerts_core::facts::{self, ContextFact, RuleConditions};
 use nocturne_alerts_core::leaf_identity::nodes_with_paths;
 use nocturne_alerts_core::lifecycle::Lifecycle;
+use nocturne_alerts_core::long_gap::Arrival;
 use nocturne_alerts_core::model::{ConditionKind, Container, Node, parse_payload};
 use nocturne_alerts_core::paths::{AUTO_RESOLVE_ROOT, node_child_path};
 use nocturne_alerts_core::supersession::Supersession;
@@ -121,6 +122,10 @@ struct EvaluateRequest {
     /// §6.5.6); absent or null, no rule is silent.
     #[serde(default)]
     supersession: Option<Supersession>,
+    /// The usable readings stored together with the context's
+    /// (engine-semantics.md §6.5.8); absent or null, none.
+    #[serde(default)]
+    arrivals: Option<Vec<Arrival>>,
 }
 
 #[derive(Deserialize)]
@@ -160,6 +165,8 @@ pub(crate) struct WireTracker {
     renotify_count: u32,
     #[serde(default)]
     renotify_from: Option<DateTime<Utc>>,
+    #[serde(default)]
+    watched_until: Option<DateTime<Utc>>,
 }
 
 impl WireTracker {
@@ -193,6 +200,9 @@ impl WireTracker {
         if let Some(at) = self.renotify_from {
             check_timestamp(at, "tracker.renotify_from")?;
         }
+        if let Some(at) = self.watched_until {
+            check_timestamp(at, "tracker.watched_until")?;
+        }
         let lifecycle = Lifecycle {
             acknowledged_at: self.acknowledged_at,
             snoozed_until: self.snoozed_until,
@@ -200,6 +210,7 @@ impl WireTracker {
             silenced_since: self.silenced_since,
             renotify_count: self.renotify_count,
             renotify_from: self.renotify_from,
+            watched_until: self.watched_until,
         };
         let restored = match TrackerStateKind::from_wire(s) {
             Some(state) => TrackerState {
@@ -243,6 +254,7 @@ pub(crate) fn evaluate(request_json: &str) -> Result<Value, String> {
 
     let mut state = EngineState::new();
     state.supersession = req.supersession.unwrap_or_default();
+    state.arrivals = req.arrivals.unwrap_or_default();
     seed_timers(&mut state.timers, rule.id, &req.timers, &req.not_true)?;
     if let Some(tracker) = &req.tracker {
         tracker.restore(&mut state.tracker, rule.id)?;
@@ -260,7 +272,25 @@ pub(crate) fn evaluate(request_json: &str) -> Result<Value, String> {
     response.insert("result".into(), outcome.to_json());
     timers_json(&state.timers, rule.id, &mut response);
     response.insert("tracker".into(), tracker_json(&state.tracker, rule.id));
+    if outcome
+        .evaluation
+        .as_ref()
+        .is_some_and(|e| e.transition.silent)
+    {
+        superseded_by_json(&state.supersession, rule.id, &mut response);
+    }
     Ok(ok(Value::Object(response)))
+}
+
+/// Names the open rule that silences `rule_id`, when one does.
+pub(crate) fn superseded_by_json(
+    supersession: &Supersession,
+    rule_id: Uuid,
+    into: &mut Map<String, Value>,
+) {
+    if let Some(by) = supersession.superseded_by(rule_id) {
+        into.insert("superseded_by".into(), by.to_string().into());
+    }
 }
 
 /// The tracker after evaluation: empty until the rule has state.
@@ -354,12 +384,16 @@ fn read_rule_body(request_json: &str) -> Result<RuleBodyRequest, String> {
     read_request(request_json, |r: &RuleBodyRequest| r.schema_version)
 }
 
-/// A rule's scope class for scoped Do Not Disturb (ADR 0004). An unknown
+/// A rule's scope class for scoped Do Not Disturb (ADR 0004), and what it has
+/// conditions on. An unknown
 /// type or unevaluable body is `undirected`, not an error.
 pub(crate) fn classify_rule(request_json: &str) -> Result<Value, String> {
     let req = read_rule_body(request_json)?;
     let class = classify(&req.condition_type, &req.condition_params);
-    Ok(ok(json!({ "scope_class": class.wire() })))
+    Ok(ok(json!({
+        "scope_class": class.wire(),
+        "alerts_on": alerts_on(&req.condition_type, &req.condition_params).wire(),
+    })))
 }
 
 /// A stored rule's condition trees: the body as for [`RuleBodyRequest`],

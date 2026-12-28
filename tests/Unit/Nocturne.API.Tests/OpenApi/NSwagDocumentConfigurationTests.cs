@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Microsoft.AspNetCore.Mvc.Infrastructure;
 using NJsonSchema;
 using Nocturne.API.OpenApi;
 using NSwag.Generation.AspNetCore;
@@ -14,7 +15,7 @@ public class NSwagDocumentConfigurationTests
     private static AspNetCoreOpenApiDocumentGeneratorSettings ConfiguredSettings()
     {
         var settings = new AspNetCoreOpenApiDocumentGeneratorSettings();
-        NSwagDocumentConfiguration.Configure(settings);
+        NSwagDocumentConfiguration.Configure(settings, Mock.Of<IActionDescriptorCollectionProvider>());
         return settings;
     }
 

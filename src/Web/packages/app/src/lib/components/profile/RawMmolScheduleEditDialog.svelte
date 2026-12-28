@@ -2,7 +2,7 @@
   import * as Dialog from "#lib/components/ui/dialog/index.js";
   import Target from "@lucide/svelte/icons/target";
   import TrendingUp from "@lucide/svelte/icons/trending-up";
-  import GlucoseScheduleEditor from "#lib/components/schedule/GlucoseScheduleEditor.svelte";
+  import ScheduleEditor from "#lib/components/schedule/ScheduleEditor.svelte";
   import {
     getSensitivityScheduleById,
     getTargetRangeScheduleById,
@@ -36,7 +36,7 @@
 <Dialog.Root bind:open>
   <Dialog.Content class="sm:max-w-2xl">
     <Dialog.Header>
-      <Dialog.Title>Correct the values of {item?.profileName}</Dialog.Title>
+      <Dialog.Title>Correct the values of {item?.displayName}</Dialog.Title>
       <Dialog.Description>
         The values below are the stored values. They look like mmol/L values stored as mg/dL, about
         18 times too small. Enter the correct mg/dL values. Nocturne does not change the values for
@@ -51,14 +51,15 @@
     {:else if item?.id && targetQuery?.current}
       {@const schedule = targetQuery.current}
       {@const id = item.id}
-      <GlucoseScheduleEditor
+      <ScheduleEditor
         title="Target range"
         description="Desired blood glucose range"
         unit="mg/dL"
         icon={Target}
-        iconClass="text-glucose-in-range"
+        iconClass="text-glucose-in-range-text"
         range
-        raw
+        step={0.1}
+        fromMidnight={false}
         entries={schedule.entries ?? []}
         save={async (entries) => {
           await updateTargetRangeSchedule({ id, request: { ...schedule, entries } });
@@ -70,13 +71,13 @@
     {:else if item?.id && isfQuery?.current}
       {@const schedule = isfQuery.current}
       {@const id = item.id}
-      <GlucoseScheduleEditor
+      <ScheduleEditor
         title="Insulin sensitivity (ISF)"
         description="BG drop per unit of insulin"
         unit="mg/dL/U"
         icon={TrendingUp}
-        range={false}
-        raw
+        step={0.1}
+        fromMidnight={false}
         entries={schedule.entries ?? []}
         save={async (entries) => {
           await updateSensitivitySchedule({ id, request: { ...schedule, entries } });

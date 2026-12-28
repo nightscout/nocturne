@@ -262,7 +262,7 @@ public class TrackerAlertRuleSyncRearmPostgresTests(TrackerAlertRuleSyncRearmPos
 
         (await StoredAsync(setup.Tenant, setup.Rule)).Should().Be((24 * 60, false, false));
         setup.Excursions.Verify(
-            e => e.ForceCloseAsync(setup.Rule, ExcursionCloseReason.RuleDisabled, It.IsAny<CancellationToken>()), Times.Once);
+            e => e.CloseDisabledAsync(setup.Rule, It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
@@ -379,7 +379,7 @@ public class TrackerAlertRuleSyncRearmPostgresTests(TrackerAlertRuleSyncRearmPos
     {
         var setup = await CreateAsync();
         await SetRepeatAsync(setup, setup.Rule, StoredRepeat);
-        await PersonRepository(setup.Tenant).ToggleEnabledAsync(setup.Rule, default);
+        await PersonRepository(setup.Tenant).SetEnabledAsync(setup.Rule, false, default);
         await MoveThresholdAsync(setup.Tenant, 48);
         setup.Interleaving.Arm(PersonEdits(setup, setup.Rule, enables: true), AlertConditionType.TrackerAge);
 
@@ -560,22 +560,27 @@ public class TrackerAlertRuleSyncRearmPostgresTests(TrackerAlertRuleSyncRearmPos
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task A_sync_that_replaces_a_stand_in_severity_with_another_member_stores_no_reason(bool reservoirRule)
+    [InlineData(false, null)]
+    [InlineData(true, null)]
+    [InlineData(false, AlertRuleReviewReasons.LegacyConditionConverted)]
+    public async Task A_sync_that_replaces_a_stand_in_severity_with_another_member_adds_no_reason_and_keeps_the_stored_one(
+        bool reservoirRule, string? storedReason)
     {
         var setup = await ResyncingAsync(reservoirRule);
         var rule = reservoirRule ? setup.ReservoirRule!.Value : setup.Rule;
         await SetColumnAsync(setup.Tenant, rule, "severity", "normal");
+        if (storedReason is not null)
+            await SetColumnAsync(setup.Tenant, rule, "review_reason", storedReason);
 
         await setup.Sync.SyncDefinitionAsync(setup.Definition);
 
-        (await SeverityAndReasonAsync(setup.Tenant, rule)).Should().Be((AlertRuleSeverity.Warning, (string?)null));
+        (await SeverityAndReasonAsync(setup.Tenant, rule)).Should().Be((AlertRuleSeverity.Warning, storedReason));
     }
 
     [Theory]
     [InlineData(NotificationUrgency.Warn, "condition_type_unrecognized", null)]
     [InlineData(NotificationUrgency.Warn, "legacy_condition_converted", "legacy_condition_converted")]
+    [InlineData(NotificationUrgency.Warn, "severity_unrecognized", "severity_unrecognized")]
     [InlineData(NotificationUrgency.Urgent, "condition_type_unrecognized", "severity_unrecognized")]
     public async Task A_sync_that_replaces_a_stand_in_condition_type_clears_its_reason_and_keeps_any_other(
         NotificationUrgency urgency, string storedReason, string? expected)
@@ -734,7 +739,7 @@ public class TrackerAlertRuleSyncRearmPostgresTests(TrackerAlertRuleSyncRearmPos
 
         setup.Interleaving.Fired.Should().BeTrue();
         setup.Excursions.Verify(
-            e => e.ForceCloseAsync(setup.Rule, It.IsAny<ExcursionCloseReason>(), It.IsAny<CancellationToken>()), Times.Never);
+            e => e.CloseDisabledAsync(setup.Rule, It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]

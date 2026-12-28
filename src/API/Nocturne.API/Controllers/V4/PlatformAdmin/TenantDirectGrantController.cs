@@ -99,7 +99,6 @@ public class TenantDirectGrantController : ControllerBase
     /// <param name="ct">The cancellation token.</param>
     /// <returns>The tenant's non-revoked direct grants, newest first.</returns>
     [HttpGet]
-    [RemoteQuery]
     [ProducesResponseType(typeof(List<DirectGrantDto>), StatusCodes.Status200OK)]
     public async Task<ActionResult<List<DirectGrantDto>>> List(Guid tenantId, CancellationToken ct)
     {

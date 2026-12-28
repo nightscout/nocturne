@@ -8,9 +8,11 @@ using Castle.DynamicProxy;
 using Npgsql;
 using Nocturne.API.Helpers;
 using Nocturne.Infrastructure.Data.Services;
+using Nocturne.API.Services.Audit;
 using Nocturne.API.Services.Treatments;
 using Nocturne.API.Tests.Integration.Infrastructure;
 using Nocturne.API.Tests.Services.V4;
+using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
@@ -19,6 +21,7 @@ using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Entities.V4;
+using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 using Xunit.Abstractions;
 
@@ -124,12 +127,54 @@ public class TreatmentBatchFailureIntegrationTests(ApiIntegrationTestFixture fix
             .Which.GetProperty("reason").GetString().Should().StartWith("A text value is longer than Nocturne can store");
     }
 
+    [Theory]
+    [InlineData("Profile Switch", "profile", "stored", 60)]
+    [InlineData("Temp Basal", "data_source", null, 30)]
+    [InlineData("Correction Bolus", "data_source", null, null)]
+    public async Task A_refused_replacement_is_echoed_with_an_error_and_the_rest_are_stored(
+        string eventType, string refusedField, string? storedValue, int? duration)
+    {
+        Dictionary<string, object?> Sent(string? text) => new()
+        {
+            ["eventType"] = eventType,
+            ["duration"] = duration,
+            [refusedField] = text,
+            ["created_at"] = "2026-09-30T02:30:00.000Z",
+        };
+        (await AuthenticatedClient.PostAsJsonAsync("/api/v1/treatments", Sent(storedValue))).StatusCode.Should().Be(HttpStatusCode.OK);
+        var batch = new object[]
+        {
+            new { eventType = "Note", notes = "before", created_at = "2026-09-30T02:25:00.000Z" },
+            Sent(new string('p', 400)),
+            new { eventType = "Note", notes = "after", created_at = "2026-09-30T02:35:00.000Z" },
+        };
+
+        var response = await AuthenticatedClient.PostAsJsonAsync("/api/v1/treatments", batch);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+        var echoed = (await response.Content.ReadFromJsonAsync<JsonElement>()).EnumerateArray().ToList();
+        echoed.Select(e => e.GetProperty("eventType").GetString()).Should().Equal("Note", eventType, "Note");
+        echoed.Select(e => e.TryGetProperty(TreatmentEcho.RefusalMember, out _)).Should().Equal(false, true, false);
+        (await RejectedUploadsAsync()).Should().ContainSingle();
+
+        var served = (await AuthenticatedClient.GetFromJsonAsync<JsonElement>("/api/v1/treatments?count=10&find[created_at][$gte]=2026-09-30"))
+            .EnumerateArray().ToList();
+        served.Should().HaveCount(3);
+        served.Where(t => t.GetProperty("eventType").GetString() == "Note")
+            .Select(t => t.GetProperty("notes").GetString()).Should().BeEquivalentTo("before", "after");
+        served.Single(t => t.GetProperty("eventType").GetString() == eventType)
+            .GetRawText().Should().NotContain(new string('p', 400));
+    }
+
+    /// <summary>No food text or carbs a client sends is too large for a food line, so a trigger refuses this one.</summary>
     [Fact]
     public async Task A_food_line_the_store_refuses_rejects_only_its_treatment()
     {
+        await using var refusal = await RowRefusal.OfAsync(
+            Fixture.MigratorConnectionString, "INSERT", "treatment_foods", "NEW.note = 'refused'", PostgresErrorCodes.StringDataRightTruncation);
         var batch = new object[]
         {
-            new { eventType = "Meal Bolus", carbs = 30, foodType = new string('f', 1200), created_at = "2026-09-30T03:00:00.000Z" },
+            new { eventType = "Meal Bolus", carbs = 30, foodType = "refused", created_at = "2026-09-30T03:00:00.000Z" },
             new { eventType = "Meal Bolus", carbs = 20, foodType = "toast", created_at = "2026-09-30T03:05:00.000Z" },
         };
 
@@ -338,10 +383,9 @@ public class TreatmentBatchFailureIntegrationTests(ApiIntegrationTestFixture fix
     public async Task A_meal_sent_without_carbs_loses_them_when_the_batch_retypes_their_copy(string? carbsId)
     {
         const long at = 1_790_600_000_000;
-        await SeedMealWithCopiedCarbsAsync(at, carbsId, copyLed: false);
+        var carbs = await SeedMealWithCopiedCarbsAsync(at, carbsId, copyLed: false);
 
-        await using var scope = TenantJobScope.Open(
-            Fixture.Services, new TenantContext(Fixture.TenantId, "", "", true, false), "test:treatment-batch");
+        await using var scope = await OpenAsTheWriterOfAsync(carbs);
         var result = await scope.ServiceProvider.GetRequiredService<ITreatmentService>().CreateTreatmentsAsync(
         [
             new Treatment { Id = "copied-meal", EventType = "Meal Bolus", Insulin = 3, Mills = at },
@@ -361,8 +405,7 @@ public class TreatmentBatchFailureIntegrationTests(ApiIntegrationTestFixture fix
         const long at = 1_790_700_000_000;
         var carbs = await SeedMealWithCopiedCarbsAsync(at, carbsId: null, copyLed: false);
 
-        await using var scope = TenantJobScope.Open(
-            Fixture.Services, new TenantContext(Fixture.TenantId, "", "", true, false), "test:treatment-batch");
+        await using var scope = await OpenAsTheWriterOfAsync(carbs);
         var result = await scope.ServiceProvider.GetRequiredService<ITreatmentService>().CreateTreatmentsAsync(
         [
             new Treatment { Id = "copied-meal", EventType = "Meal Bolus", Insulin = 3, Mills = at },
@@ -377,6 +420,61 @@ public class TreatmentBatchFailureIntegrationTests(ApiIntegrationTestFixture fix
         result.Rejected.Select(r => r.Index).Should().Equal(1);
         await using var db = Fixture.CreateDbContext(Fixture.TenantId);
         (await db.Set<CarbIntakeEntity>().SingleAsync()).Id.Should().Be(carbs);
+    }
+
+    /// <summary>
+    /// A meal whose carbs hold no legacy id is sent without them, and is refused, holds carbs that could not be read, or
+    /// has the half that carries its carbs refused.
+    /// </summary>
+    [Theory]
+    [InlineData("refused", 0)]
+    [InlineData("unread carbs", null)]
+    [InlineData("refused split half", 1)]
+    public async Task Control_unkeyed_meal_carbs_stay_when_the_meal_did_not_lose_them(string meal, int? rejected)
+    {
+        const long at = 1_790_800_000_000;
+        var carbs = await SeedMealAsync("unkeyed-meal", carbsId: null, at, carbs: 40);
+        var sent = new Treatment { Id = "unkeyed-meal", EventType = "Meal Bolus", Insulin = 3, Mills = at };
+        List<Treatment> batch = [sent];
+        switch (meal)
+        {
+            case "refused":
+                (sent.Notes, sent.SyncIdentifier) = ("a note the store refuses", new string('s', 300));
+                break;
+            case "unread carbs":
+                sent.UnreadDoses = UnreadDoses.Carbs;
+                break;
+            default:
+                batch.Add(new Treatment
+                {
+                    Id = "unkeyed-meal-half", PreBolusMealId = "unkeyed-meal", EventType = "Meal Bolus", Carbs = 40,
+                    Mills = at + 900_000, SyncIdentifier = new string('s', 300),
+                });
+                break;
+        }
+
+        await using var scope = await OpenAsTheWriterOfAsync(carbs);
+        var result = await scope.ServiceProvider.GetRequiredService<ITreatmentService>()
+            .CreateTreatmentsAsync(batch, WriteOrigin.Live);
+
+        result.Rejected.Select(r => (int?)r.Index).Should().Equal(rejected is null ? [] : new[] { rejected });
+        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        var kept = await db.Set<CarbIntakeEntity>().SingleAsync();
+        (kept.Id, kept.Carbs).Should().Be((carbs, 40.0));
+    }
+
+    /// <summary>A scope whose writes are those of an uploader's grant, which also wrote <paramref name="carbs"/>.</summary>
+    private async Task<AsyncServiceScope> OpenAsTheWriterOfAsync(Guid carbs)
+    {
+        var grant = Guid.CreateVersion7();
+        await using (var db = Fixture.CreateDbContext(Fixture.TenantId))
+            await db.CarbIntakes.Where(c => c.Id == carbs).ExecuteUpdateAsync(c => c.SetProperty(x => x.WriterGrantId, grant));
+
+        var scope = TenantJobScope.Open(
+            Fixture.Services, new TenantContext(Fixture.TenantId, "", "", true, false), "test:treatment-batch");
+        var audit = (AuditContext)scope.ServiceProvider.GetRequiredService<IAuditContext>();
+        (audit.IsSystem, audit.AuthType, audit.TokenId) = (false, "DirectGrant", grant);
+        return scope;
     }
 
     /// <summary>A stored bolus of 3 U and its carbs in one group, the carbs under <paramref name="carbsId"/>.</summary>

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { shownGlucose } from "#lib/utils/shown-glucose.svelte.js";
   import { a1cLabel, formatA1c, formatGmi } from "#lib/utils/a1c-formatting.js";
   import { PieChart, Text } from "layerchart";
   import ChartSummary from "#lib/components/charts/ChartSummary.svelte";
@@ -10,12 +11,14 @@
   import { readOverReportRange } from "#lib/hooks/report-range-read.js";
   import HourlyGlucoseDistributionChart from "#lib/components/reports/HourlyGlucoseDistributionChart.svelte";
   import ReliabilityBadge from "#lib/components/reports/ReliabilityBadge.svelte";
+  import SensorRangeNote from "#lib/components/reports/SensorRangeNote.svelte";
   import FigureStrip from "#lib/components/reports/FigureStrip.svelte";
   import ChartKey from "#lib/components/charts/print/ChartKey.svelte";
   import { TextureSwatch } from "@nocturne/charts/print";
   import { CHART_TEXTURES, patternClass, type GlucoseRange } from "@nocturne/charts/core";
   import { requireDateParamsContext } from "#lib/hooks/date-params.svelte.js";
   import { contextResource } from "#lib/hooks/resource-context.svelte.js";
+  import { documentAnswers } from "#lib/reports/document-answers.svelte.js";
   import {
     bgLabel,
     formatShortDate,
@@ -29,8 +32,14 @@
 
   const reportsParams = requireDateParamsContext(14);
 
+  const sent = documentAnswers();
   const reportsResource = contextResource(
-    () => readOverReportRange(reportsParams.dateRangeInput, getRangeAnalytics),
+    () =>
+      readOverReportRange(
+        reportsParams.dateRangeInput,
+        sent.over("getRangeAnalytics", getRangeAnalytics),
+        { sent }
+      ),
     {
       errorTitle: "Error loading glucose distribution",
     }
@@ -84,6 +93,7 @@
       totalReadings: basicStats?.count ?? 0,
       mean: basicStats?.mean ?? 0,
       median: basicStats?.median ?? 0,
+      medianSide: basicStats?.percentiles?.outsideSensorRange?.p50,
       stdDev: basicStats?.standardDeviation ?? 0,
       gvi: glycemicVariability?.glycemicVariabilityIndex ?? null,
       pgs: glycemicVariability?.patientGlycemicStatus ?? null,
@@ -121,11 +131,16 @@
       <FigureStrip
         figures={[
           { label: "Mean", value: bgText(overallStats.mean), unit: bgLabel() },
-          { label: "Median", value: bgText(overallStats.median), unit: bgLabel() },
+          {
+            label: "Median",
+            value: shownGlucose(overallStats.median, overallStats.medianSide),
+            unit: overallStats.medianSide ? undefined : bgLabel(),
+          },
           { label: "Std dev", value: bgText(overallStats.stdDev), unit: bgLabel() },
           { label: "Readings", value: String(overallStats.totalReadings) },
         ]}
       />
+      <SensorRangeNote share={report.analysis?.timeInRange?.outsideSensorRange} />
 
       <div class="grid gap-6 @3xl:grid-cols-2 print:grid-cols-2">
         <Card.Root>
@@ -241,8 +256,8 @@
         <Card.Root>
           <Card.Header>
             <Card.Title class="text-lg">
-              {report.analysis?.gmi?.value != null ? "GMI" : a1cLabel(true)}</Card.Title
-            >
+              {report.analysis?.gmi?.value != null ? "GMI" : a1cLabel(true)}
+            </Card.Title>
             <Card.Description>Based on average glucose</Card.Description>
           </Card.Header>
           <Card.Content>

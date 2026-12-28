@@ -1,3 +1,4 @@
+using System.Globalization;
 using Nocturne.Connectors.MyLife.Mappers.Constants;
 using Nocturne.Connectors.MyLife.Mappers.Helpers;
 using Nocturne.Connectors.MyLife.Models;
@@ -37,7 +38,7 @@ internal sealed class PrimingHandler : IMyLifeHandler
             MyLifeMapperHelpers.TryGetInfoDouble(info, MyLifeJsonKeys.PrimingAmount, out var amount)
         )
         {
-            notes = $"{notes} (Priming amount: {amount}U)";
+            notes = string.Create(CultureInfo.InvariantCulture, $"{notes} (Priming amount: {amount}U)");
         }
 
         var results = new List<IV4Record> { MyLifeFactory.CreateDeviceEvent(ev, eventType, notes) };
@@ -50,8 +51,7 @@ internal sealed class PrimingHandler : IMyLifeHandler
                 DeviceEventType.SiteChange,
                 ev.InformationFromDevice
             );
-            // Use a different legacy ID suffix for the site change
-            siteChange.LegacyId = $"{siteChange.LegacyId}-sitechange";
+            siteChange.LegacyId = MyLifeFactory.SiteChangeId(MyLifeMapperHelpers.BuildEventKey(ev));
             results.Add(siteChange);
         }
 

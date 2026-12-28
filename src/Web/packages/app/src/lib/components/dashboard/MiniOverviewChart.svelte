@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { getRecordZone } from "#lib/hooks/record-zone.svelte.js";
   import { DEFAULT_CHART_COLOR_MODE } from "#lib/stores/chart-defaults.js";
   import {
     Chart,
@@ -23,12 +24,16 @@
     formatWeekdayDate,
     hourLabel,
   } from "#lib/utils/formatting.js";
+  import { isToday } from "#lib/utils/timezone.js";
   import {
+    clockTicks,
     distinctRangeStops,
+    dotScale,
     getGlucoseColor,
     glucoseColoring,
     isDrawn,
     loneRunPoints,
+    startsDay,
     withRunBreaks,
     type ForecastLinePoint,
     type GlucoseThresholds,
@@ -108,13 +113,14 @@
     variant = "default",
   }: Props = $props();
 
+  const zone = getRecordZone();
+
   // The server draws nothing here without a width, so the strip can wait until the page is live.
   let drawn = $state(isHydrated());
   onMount(() => (drawn ? undefined : afterHydration(() => (drawn = true))));
 
   const line = $derived(glucoseColoring({ mode: lineColorMode, color: lineColor }, thresholds));
   const lineData = $derived(withRunBreaks(data));
-  const loneRuns = $derived(loneRunPoints(data));
 
   const nightscout = $derived(variant === "nightscout");
   const yScale = $derived<ScaleContinuousNumeric<number, number>>(
@@ -154,8 +160,13 @@
   // Past midnight a tick names the day, as Nightscout's context axis does.
   function nightscoutTickLabel(v: unknown): string {
     if (!(v instanceof Date)) return String(v);
-    return v.getHours() === 0 && v.getMinutes() === 0 ? formatWeekdayDate(v) : hourLabel(v);
+    return startsDay(v, zone.current)
+      ? formatWeekdayDate(v, zone.current)
+      : hourLabel(v, zone.current);
   }
+
+  /** The radius, in pixels, of a reading in a run too short for a line. */
+  const LONE_DOT_RADIUS = 1.5;
 
   /** Widest range label at this font, used to keep it inside the strip. */
   const RANGE_LABEL_HALF_WIDTH = 60;
@@ -172,12 +183,10 @@
 
   // Format date for longer displays
   function formatDateTime(date: Date): string {
-    const now = new Date();
-    const isToday = date.toDateString() === now.toDateString();
-    if (isToday) {
-      return time(date);
-    }
-    return formatDateTimeCompact(date);
+    const timeZone = zone.current;
+    return isToday(date, timeZone)
+      ? time(date, { timeZone })
+      : formatDateTimeCompact(date, timeZone);
   }
 
   // layerchart 2.x brush events carry the BrushState; its x domain holds the
@@ -266,6 +275,11 @@
                   />
                 </ChartClipPath>
               {:else}
+                {@const loneRuns = loneRunPoints(
+                  data,
+                  (d) => d.sgv,
+                  dotScale(fullXDomain[0], fullXDomain[1], context.width, LONE_DOT_RADIUS)
+                )}
                 <ChartClipPath>
                   {#if fillStops}
                     <LinearGradient
@@ -327,7 +341,7 @@
                       key={(d) => d.time.getTime()}
                       cx={(d) => d.time}
                       cy={(d) => d.sgv}
-                      r={1.5}
+                      r={LONE_DOT_RADIUS}
                       fill={(d) => getGlucoseColor(d.sgv, thresholds)}
                     />
                   {/if}
@@ -350,13 +364,22 @@
               <!-- X axis -->
               <Axis
                 placement="bottom"
-                ticks={nightscout ? 6 : 4}
+                ticks={(scale: Parameters<typeof clockTicks>[0]) =>
+                  clockTicks(scale, nightscout ? 6 : 4, zone.current)
+                }
                 format={(v) =>
-                  nightscout ? nightscoutTickLabel(v) : v instanceof Date ? time(v) : String(v)}
+                  nightscout
+                    ? nightscoutTickLabel(v)
+                    : v instanceof Date
+                      ? time(v, { timeZone: zone.current })
+                      : String(v)
+                }
                 tickOcclusion={nightscout}
-                tickLabelProps={nightscout
-                  ? { class: styles.axisLabel(), fontSize: 16 }
-                  : { class: styles.axisLabel() }}
+                tickLabelProps={
+                  nightscout
+                    ? { class: styles.axisLabel(), fontSize: 16 }
+                    : { class: styles.axisLabel() }
+                }
               />
             </Svg>
 
@@ -379,8 +402,8 @@
                   <div
                     class="absolute text-2xs font-medium text-primary bg-background/90 px-1 py-0.5 rounded shadow-sm border border-border whitespace-nowrap pointer-events-none z-20 left-(--label-left) top-(--label-top) -translate-x-1/2"
                     style:--label-left="clamp({RANGE_LABEL_HALF_WIDTH}px, {padding.left +
-                      bc.range.x +
-                      bc.range.width / 2}px, calc(100% - {RANGE_LABEL_HALF_WIDTH}px))"
+                    bc.range.x +
+                    bc.range.width / 2}px, calc(100% - {RANGE_LABEL_HALF_WIDTH}px))"
                     style:--label-top="{padding.top + bc.range.y - 18}px"
                   >
                     {formatDateTime(new Date(bc.x[0]))} - {formatDateTime(new Date(bc.x[1]))}
@@ -403,7 +426,8 @@
           {formatDateTime(selectedXDomain[0])} - {formatDateTime(selectedXDomain[1])}
         </span>
         <span class="text-muted-foreground/70">
-          ({Math.round((selectedXDomain[1].getTime() - selectedXDomain[0].getTime()) / (1000 * 60))} min)
+          ({Math.round((selectedXDomain[1].getTime() - selectedXDomain[0].getTime()) / (1000 * 60))}
+          min)
         </span>
       </div>
     {/if}

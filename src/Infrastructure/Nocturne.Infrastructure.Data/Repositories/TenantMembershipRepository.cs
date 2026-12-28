@@ -366,6 +366,16 @@ public class TenantMembershipRepository : ITenantMembershipRepository
     }
 
     /// <inheritdoc/>
+    public virtual async Task<bool> IsShareLinkOffAsync(TenantMemberRecord member, CancellationToken ct)
+    {
+        if (!member.IsPublicSubject())
+            return false;
+
+        await using var lease = await OpenForTenantAsync(member.TenantId, ct);
+        return !await lease.Context.Tenants.AnyAsync(t => t.Id == member.TenantId && t.ShareToken != null, ct);
+    }
+
+    /// <inheritdoc/>
     public virtual async Task<TenantMemberAccess?> GetMemberAccessAsync(Guid memberId, CancellationToken ct)
     {
         await using var lease = await OpenAsync(ct);

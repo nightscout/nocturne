@@ -159,19 +159,26 @@
     {:else if item === RailItemId.Basal}
       <BasalPill data={pills.basal} />
     {:else if item === RailItemId.Iob}
-      <IOBPill data={pills.iob} noInsulinActionTime={pills.noInsulinActionTime} />
+      <IOBPill data={pills.iob} iobMissingSettings={pills.iobMissingSettings} />
     {:else if item === RailItemId.Loop}
       <LoopPill data={pills.loop} />
     {:else if item === RailItemId.Reservoir && realtimeStore.currentReservoir !== null}
-      <ReservoirPill reservoir={realtimeStore.currentReservoir} />
+      <ReservoirPill
+        reservoir={realtimeStore.currentReservoir}
+        atMills={realtimeStore.pumpValuesMills}
+      />
     {:else if item === RailItemId.LinkBattery && realtimeStore.currentLinkBatteryVoltage !== null}
-      <LinkBatteryPill voltage={realtimeStore.currentLinkBatteryVoltage} />
+      <LinkBatteryPill
+        voltage={realtimeStore.currentLinkBatteryVoltage}
+        atMills={realtimeStore.pumpValuesMills}
+      />
     {:else if item === RailItemId.Trackers}
       <TrackerPillBar
         instances={realtimeStore.trackerInstances}
         definitions={realtimeStore.trackerDefinitions}
         fallbacks={legacyFallbacks}
         now={realtimeStore.now}
+        sensorReadings={realtimeStore.sensorReadings}
         onComplete={onTrackerComplete}
         onCreateTracker={openConversion}
         class="contents"

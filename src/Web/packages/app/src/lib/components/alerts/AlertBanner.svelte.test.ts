@@ -1,5 +1,5 @@
 import { render } from "vitest-browser-svelte";
-import { page } from "vitest/browser";
+import { cdp, page } from "vitest/browser";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { flushSync } from "svelte";
 import { page as pageState } from "$app/state";
@@ -12,7 +12,10 @@ import { formatDateTimeCompact } from "#lib/utils/formatting.js";
 import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 
 let activeAlerts = $state<ActiveExcursionResponse[]>([]);
-const seenCalls: { ids: unknown[] } = vi.hoisted(() => ({ ids: [] }));
+const seenCalls: { ids: unknown[]; refused: boolean } = vi.hoisted(() => ({
+  ids: [],
+  refused: false,
+}));
 const snoozes: { calls: unknown[] } = vi.hoisted(() => ({ calls: [] }));
 
 vi.mock("#lib/api/generated/alerts.generated.remote.js", () => ({
@@ -24,7 +27,7 @@ vi.mock("#lib/api/generated/alerts.generated.remote.js", () => ({
   },
   markSeen: (id: unknown) => {
     seenCalls.ids.push(id);
-    return Promise.resolve();
+    return seenCalls.refused ? Promise.reject(new Error("Too many requests")) : Promise.resolve();
   },
 }));
 
@@ -40,6 +43,7 @@ const firing: ActiveExcursionResponse = {
 describe("AlertBanner", () => {
   beforeEach(() => {
     seenCalls.ids = [];
+    seenCalls.refused = false;
     snoozes.calls = [];
     activeAlerts = [];
   });
@@ -60,7 +64,7 @@ describe("AlertBanner", () => {
       },
     ];
 
-    render(AlertBanner);
+    await render(AlertBanner);
 
     await expect
       .element(page.getByText("Seen by Public link and Grandma (guest link)"))
@@ -68,11 +72,27 @@ describe("AlertBanner", () => {
     await expect.element(page.getByRole("button", { name: "Acknowledge" })).toBeVisible();
   });
 
+  it("says when the snooze of an alert ends", async () => {
+    await cdp().send("Emulation.setTimezoneOverride", { timezoneId: "UTC" });
+    try {
+      pageState.data = { hasAccount: true, effectivePermissions: ["alerts.readwrite"] };
+      activeAlerts = [
+        { ...firing, startedAt: "2026-04-28T03:15:00Z", snoozedUntil: "2026-04-28T04:45:00Z" },
+      ];
+
+      await render(AlertBanner);
+
+      await expect.element(page.getByText(/Snoozed until 0?4:45/)).toBeVisible();
+    } finally {
+      await cdp().send("Emulation.setTimezoneOverride", { timezoneId: "" });
+    }
+  });
+
   it("labels the press Mute for me when the server says it mutes for the caller only", async () => {
     pageState.data = { hasAccount: true, effectivePermissions: ["alerts.readwrite"] };
     activeAlerts = [{ ...firing, acknowledgesForEveryone: false }];
 
-    render(AlertBanner);
+    await render(AlertBanner);
 
     await expect.element(page.getByRole("button", { name: "Mute for me" })).toBeVisible();
     expect(page.getByRole("button", { name: "Acknowledge" }).elements()).toHaveLength(0);
@@ -82,7 +102,7 @@ describe("AlertBanner", () => {
     pageState.data = { hasAccount: true, effectivePermissions: ["alerts.read"] };
     activeAlerts = [{ ...firing, acknowledgesForEveryone: true }];
 
-    render(AlertBanner);
+    await render(AlertBanner);
 
     await expect.element(page.getByRole("button", { name: "Acknowledge" })).toBeVisible();
   });
@@ -97,7 +117,7 @@ describe("AlertBanner", () => {
       },
     ];
 
-    render(AlertBanner);
+    await render(AlertBanner);
 
     await expect
       .element(
@@ -113,7 +133,7 @@ describe("AlertBanner", () => {
     pageState.data = { hasAccount: true, effectivePermissions: ["alerts.readwrite"] };
     activeAlerts = [firing];
 
-    render(AlertBanner);
+    await render(AlertBanner);
 
     await expect.element(page.getByText("Low")).toBeVisible();
     expect(page.getByTestId("alert-hold").elements()).toHaveLength(0);
@@ -124,7 +144,7 @@ describe("AlertBanner", () => {
     const startedAt = new Date(Date.now() - (3 * 60 + 5) * 60_000);
     activeAlerts = [{ ...firing, startedAt: startedAt.toISOString() }];
 
-    render(AlertBanner);
+    await render(AlertBanner);
 
     const age = new Intl.RelativeTimeFormat("en", { style: "narrow", numeric: "auto" }).format(
       -3,
@@ -139,7 +159,7 @@ describe("AlertBanner", () => {
     pageState.data = { hasAccount: true, effectivePermissions: ["alerts.readwrite"] };
     activeAlerts = [{ ...firing, conditionType: AlertConditionType.Threshold }];
 
-    render(AlertBanner);
+    await render(AlertBanner);
 
     await expect.element(page.getByText("Glucose threshold")).toBeVisible();
     expect(page.getByText("threshold", { exact: true }).elements()).toHaveLength(0);
@@ -149,7 +169,7 @@ describe("AlertBanner", () => {
     pageState.data = { hasAccount: true, effectivePermissions: ["alerts.readwrite"] };
     activeAlerts = [{ ...firing, conditionType: AlertConditionType.SignalLoss }];
 
-    render(AlertBanner);
+    await render(AlertBanner);
 
     await expect.element(page.getByText("Signal loss")).toBeVisible();
   });
@@ -158,13 +178,49 @@ describe("AlertBanner", () => {
     pageState.data = { hasAccount: false, effectivePermissions: ["alerts.read"] };
     activeAlerts = [firing];
 
-    render(AlertBanner);
+    await render(AlertBanner);
 
     await page.getByRole("button", { name: "Seen" }).click();
 
     expect(seenCalls.ids).toEqual(["e"]);
     expect(page.getByRole("button", { name: "Mute for me" }).elements()).toHaveLength(0);
   });
+
+  it("keeps an alarm up when the server did not take the Seen press", async () => {
+    pageState.data = { hasAccount: false, effectivePermissions: ["alerts.read"] };
+    activeAlerts = [{ ...firing, id: "refused" }];
+    seenCalls.refused = true;
+
+    await render(AlertBanner);
+    await page.getByRole("button", { name: "Seen" }).click();
+
+    await vi.waitFor(() => expect(seenCalls.ids).toEqual(["refused"]));
+    await expect.element(page.getByRole("button", { name: "Seen" })).toBeEnabled();
+    await expect.element(page.getByText("Low")).toBeVisible();
+  });
+
+  it.each([true, false])(
+    "takes down only the alert that is answered, acknowledged for everyone: %s",
+    async (acknowledgesForEveryone) => {
+      pageState.data = { hasAccount: true, effectivePermissions: ["alerts.readwrite"] };
+      activeAlerts = [
+        { ...firing, id: "a", ruleName: "Overnight low", acknowledgesForEveryone },
+        { ...firing, id: "b", ruleName: "Signal lost", acknowledgesForEveryone },
+      ];
+
+      await render(AlertBanner);
+      const answer = acknowledgesForEveryone ? "Acknowledge" : "Mute for me";
+      await page.getByRole("button", { name: answer }).first().click();
+
+      await vi.waitFor(() =>
+        expect(page.getByRole("button", { name: answer }).elements()).toHaveLength(1)
+      );
+      const left = ["Overnight low", "Signal lost"].filter(
+        (name) => page.getByText(name).elements().length > 0
+      );
+      expect(left).toEqual(["Signal lost"]);
+    }
+  );
 
   it("leaves out an alarm a guest link has already seen", async () => {
     pageState.data = {
@@ -176,7 +232,7 @@ describe("AlertBanner", () => {
       { ...firing, id: "guest-seen", receipts: [{ seenAt: new Date().toISOString() }] },
     ];
 
-    render(AlertBanner);
+    await render(AlertBanner);
 
     await expect.element(page.getByText("Low")).not.toBeInTheDocument();
   });
@@ -191,7 +247,7 @@ describe("AlertBanner", () => {
       { ...firing, id: "other-screen", receipts: [{ seenAt: new Date().toISOString() }] },
     ];
 
-    render(AlertBanner);
+    await render(AlertBanner);
 
     await expect.element(page.getByText("Low")).toBeVisible();
     await page.getByRole("button", { name: "Seen" }).click();
@@ -205,7 +261,7 @@ describe("AlertBanner", () => {
     };
     activeAlerts = [{ ...firing, id: "exc-1", activeInstances: [{ id: "inst-1" }] }];
 
-    render(AlertBanner);
+    await render(AlertBanner);
     await page.getByRole("button", { name: "Snooze for 15 minutes" }).click();
 
     expect(snoozes.calls).toEqual([{ instanceId: "inst-1", request: { minutes: 15 } }]);
@@ -217,14 +273,14 @@ describe("AlertBanner", () => {
       effectivePermissions: ["alerts.readwrite", "alerts.acknowledge"],
     };
     activeAlerts = [{ ...firing, activeInstances: [] }];
-    const bare = render(AlertBanner);
+    const bare = await render(AlertBanner);
     await expect.element(page.getByText("Low")).toBeVisible();
     expect(page.getByRole("button", { name: /Snooze for/ }).elements()).toHaveLength(0);
     bare.unmount();
 
     pageState.data = { hasAccount: false, effectivePermissions: ["alerts.read"] };
     activeAlerts = [{ ...firing, id: "guest-no-snooze", activeInstances: [{ id: "i" }] }];
-    render(AlertBanner);
+    await render(AlertBanner);
     await expect.element(page.getByRole("button", { name: "Seen" })).toBeVisible();
     expect(page.getByRole("button", { name: /Snooze for/ }).elements()).toHaveLength(0);
   });
@@ -242,7 +298,7 @@ describe("AlertBanner", () => {
       },
     ];
 
-    render(AlertBanner);
+    await render(AlertBanner);
 
     await expect.element(page.getByText(/Snoozed until/)).toBeVisible();
     expect(page.getByRole("button", { name: /Snooze for/ }).elements()).toHaveLength(0);
@@ -257,16 +313,35 @@ describe("AlertBanner", () => {
       { ...firing, activeInstances: [{ id: "i" }], silencedAt: new Date().toISOString() },
     ];
 
-    render(AlertBanner);
+    await render(AlertBanner);
 
     await expect.element(page.getByTestId("alert-silent")).toBeVisible();
   });
+
+  it.each([
+    [{}, true],
+    [{ snoozedUntil: new Date(Date.now() + 600_000).toISOString() }, false],
+    [{ silencedAt: new Date().toISOString() }, false],
+  ])(
+    "says that Do Not Disturb holds an alert, unless it is quiet for another reason",
+    async (quiet, says) => {
+      pageState.data = { hasAccount: true, effectivePermissions: ["alerts.readwrite"] };
+      activeAlerts = [
+        { ...firing, activeInstances: [{ id: "i" }], heldByDoNotDisturb: true, ...quiet },
+      ];
+
+      await render(AlertBanner);
+
+      await expect.element(page.getByText("Low")).toBeVisible();
+      expect(page.getByText("Held by Do Not Disturb").elements()).toHaveLength(says ? 1 : 0);
+    }
+  );
 
   it("drops an alert once the server closes it", async () => {
     pageState.data = { hasAccount: true, effectivePermissions: ["alerts.readwrite"] };
     activeAlerts = [firing];
 
-    render(AlertBanner);
+    await render(AlertBanner);
     await expect.element(page.getByText("Low")).toBeVisible();
 
     activeAlerts = [];

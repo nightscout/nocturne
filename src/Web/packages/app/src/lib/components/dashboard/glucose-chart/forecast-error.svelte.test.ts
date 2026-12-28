@@ -33,9 +33,11 @@ import Harness from "./DeferredPlotHarness.test.svelte";
 
 const FAILED = "Predictions are unavailable right now.";
 
-function draw(showPredictions: boolean) {
+async function draw(showPredictions: boolean) {
   vi.spyOn(console, "error").mockImplementation(() => {});
-  render(Harness, { props: { initiallyDeferred: false, showPredictions, onready: () => {} } });
+  await render(Harness, {
+    props: { initiallyDeferred: false, showPredictions, onready: () => {} },
+  });
   return page.getByTestId("glucose-plot");
 }
 
@@ -45,13 +47,13 @@ describe("GlucoseChartCard when the forecast read fails", () => {
   });
 
   it("shows the error in the plot when the chart's options ask for a forecast", async () => {
-    const plot = draw(true);
+    const plot = await draw(true);
 
     await expect.element(plot.getByText(FAILED)).toBeVisible();
   });
 
   it("shows none when the options turn the forecast off", async () => {
-    const plot = draw(false);
+    const plot = await draw(false);
 
     await vi.waitFor(() => expect(plot.element().querySelector("svg")).not.toBeNull());
     await new Promise((resolve) => setTimeout(resolve, 200));
@@ -60,11 +62,11 @@ describe("GlucoseChartCard when the forecast read fails", () => {
 
   it("shows only the notice when a setting is missing, which the server answers with no forecast", async () => {
     forecast.status = { available: true, source: "OrefWasm", missingSetting: "sensitivity" };
-    const plot = draw(true);
+    const plot = await draw(true);
 
     await expect
       .element(page.getByTestId("forecast-off"))
-      .toHaveTextContent("Forecast off: no insulin sensitivity set.");
+      .toMatchTextContent("Forecast off: no insulin sensitivity set.");
     await new Promise((resolve) => setTimeout(resolve, 200));
     expect(plot.element().textContent).not.toContain(FAILED);
   });

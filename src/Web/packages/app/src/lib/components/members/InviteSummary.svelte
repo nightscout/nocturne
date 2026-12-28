@@ -58,9 +58,7 @@
 
     <div class="space-y-2 rounded-md border p-3">
       {#if roleNames.length > 0}
-        <p>
-          Your role: <strong>{formatList(roleNames)}</strong>
-        </p>
+        <p>Your role: <strong>{formatList(roleNames)}</strong></p>
       {/if}
       <p class="text-muted-foreground">What you will have access to:</p>
       <PermissionSummary permissions={invite.permissions ?? []} />

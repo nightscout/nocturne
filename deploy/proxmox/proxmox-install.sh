@@ -5,7 +5,7 @@
 #
 #   bash -c "$(curl -fsSL https://github.com/nightscout/nocturne/releases/latest/download/proxmox-install.sh)"
 #
-# Creates an unprivileged Debian container that can run Docker, then runs install.sh,
+# Creates an unprivileged Debian 12 container that can run Docker, then runs install.sh,
 # the installer for any Linux server, inside it: Docker, the Nocturne release bundle,
 # secrets and the running stack. This script holds that one whole and adds only what
 # is Proxmox's.
@@ -34,7 +34,7 @@
 #   CT_SWAP_MB         swap in MiB (default 512)
 #   CT_DISK_GB         root disk in GiB (default 20, at least 10)
 #   CT_STORAGE         storage for the root disk (default: local-lvm, else the first that holds containers)
-#   TEMPLATE_STORAGE   storage for the Debian template (default: local, else the first that holds templates)
+#   TEMPLATE_STORAGE   storage for the Debian 12 template (default: local, else the first that holds templates)
 #   CT_BRIDGE          network bridge (default vmbr0)
 #   CT_VLAN            VLAN tag (default: none)
 #   CT_IP              dhcp, or a static address with its prefix, e.g. 192.168.1.50/24 (default dhcp)
@@ -48,6 +48,9 @@ TAG=nocturne
 MIN_PVE=8.1
 MIN_RAM_MB=2048
 MIN_DISK_GB=10
+# The Debian of a new container: the one a full install on a Proxmox VE node has passed on.
+DEBIAN=12
+DOCKER_HELP=https://getnocturne.dev/docs/installation/proxmox#docker-does-not-start-in-the-container
 INSTALLER_IN_CT=/root/nocturne-install.sh
 INSTALLER_ENV_IN_CT=/root/nocturne-install.env
 
@@ -92,7 +95,11 @@ cat > "$WORK/install.sh" <<'NOCTURNE_EMBED_EOF'
 #   PROXY_PORT         with EDGE=proxy, the port the proxy forwards to (remembered; default 8080).
 #                      Set it when another program on this server holds port 8080
 #   DUCKDNS_TOKEN      DuckDNS account token, for a BASE_DOMAIN under duckdns.org; the record
-#                      is then set for you (asked for, hidden, when unset and run interactively)
+#                      is then set for you (asked for, hidden, when unset and run interactively).
+#                      The server keeps it in /opt/nocturne/install.env, which only root can read,
+#                      and moves the record when its public address changes. It is not kept with
+#                      EDGE=proxy, or with a PUBLIC_IP you give, which does not change. To stop,
+#                      delete its value there
 #   PUBLIC_IP          this server's public IPv4 address (default: detected)
 #   NOCTURNE_VERSION   release bundle to install (default: latest): the compose file, not
 #                      the images, which .env pins and Watchtower keeps current
@@ -106,6 +113,8 @@ cat > "$WORK/install.sh" <<'NOCTURNE_EMBED_EOF'
 #   (none)        install or repair, as described above
 #   --converge    bring the server to the state in /opt/nocturne/install.env and ask nothing.
 #                 This is what the systemd unit runs.
+#   --duckdns     move the DuckDNS record to this server's public address if that has changed.
+#                 This is what the systemd timer runs.
 #
 # Another installer can use this file as a library: with NOCTURNE_INSTALL_LIB set,
 # sourcing it defines the functions and runs nothing.
@@ -116,6 +125,11 @@ INSTALL_DIR=/opt/nocturne
 INSTALL_ENV="$INSTALL_DIR/install.env"
 SELF_PATH=/usr/local/sbin/nocturne-up
 UNIT_PATH=/etc/systemd/system/nocturne.service
+DUCKDNS_UNIT_PATH=/etc/systemd/system/nocturne-duckdns.service
+DUCKDNS_TIMER_PATH=/etc/systemd/system/nocturne-duckdns.timer
+# The address this server last gave DuckDNS. The record moves when the server's address leaves this
+# one, not whenever the record differs, or a server you moved Nocturne away from would take it back.
+DUCKDNS_ADDRESS="$INSTALL_DIR/duckdns.address"
 RELEASES=https://github.com/nightscout/nocturne/releases
 # Empty when this script was piped into bash.
 SCRIPT_FILE="${BASH_SOURCE[0]:-}"
@@ -278,20 +292,36 @@ duckdns_name() {
   printf '%s' "${name##*.}"
 }
 
-# Returns 0 on OK, 1 on KO, 2 when DuckDNS could not be reached. The token goes in on stdin,
-# as an argument would show in ps; duckdns_records checked its shape, so it needs no quoting.
+# Returns 0 on OK, 1 on KO, 2 when DuckDNS did not answer, as when a proxy sends an error page.
+# The token goes in on stdin, as an argument would show in ps; every caller checks its shape
+# first, so it needs no quoting.
 duckdns_update() {
   local out
   out=$(curl -sS --max-time 30 -G "https://www.duckdns.org/update" -K - \
     --data-urlencode "domains=$(duckdns_name)" "$@" <<< "data-urlencode = \"token=$DUCKDNS_TOKEN\"" 2>/dev/null) || return 2
-  [[ "$out" == OK* ]]
+  case "$out" in
+    OK*) return 0 ;;
+    KO*) return 1 ;;
+    *) return 2 ;;
+  esac
 }
 
-# Points the name at this server, or says why it could not.
+is_duckdns_token() { [[ "$1" =~ ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$ ]]; }
+
+not_a_duckdns_token() {
+  warn "that is not a DuckDNS token. It is the value labelled token at the top of duckdns.org once you are signed in, shaped like 01234567-89ab-cdef-0123-456789abcdef."
+}
+
+duckdns_refused() {
+  warn "DuckDNS refused the update. Check the token is the one shown on duckdns.org, and that $(duckdns_name) is listed under your domains there."
+}
+
+# Points the name at this server, or says why it could not: 1 for the token or the name, 2 when
+# DuckDNS could not be reached.
 duckdns_records() {
   local status=0
-  if [[ ! "$DUCKDNS_TOKEN" =~ ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$ ]]; then
-    warn "that is not a DuckDNS token. It is the value labelled token at the top of duckdns.org once you are signed in, shaped like 01234567-89ab-cdef-0123-456789abcdef."
+  if ! is_duckdns_token "$DUCKDNS_TOKEN"; then
+    not_a_duckdns_token
     return 1
   fi
   # A name that once pointed at a home connection may still carry an IPv6
@@ -302,20 +332,99 @@ duckdns_records() {
   fi
   case "$status" in
     0) info "$BASE_DOMAIN and *.$BASE_DOMAIN point at $PUBLIC_IP" ;;
-    2) warn "could not reach duckdns.org." ; return 1 ;;
-    *) warn "DuckDNS refused the update. Check the token is the one shown on duckdns.org, and that $(duckdns_name) is listed under your domains there."; return 1 ;;
+    2) warn "could not reach duckdns.org." ; return 2 ;;
+    *) duckdns_refused; return 1 ;;
   esac
 }
 
+# Decides whether this server remembers the token of an install run: only one DuckDNS did not
+# refuse, and only for an address that can change. $1 is the PUBLIC_IP the caller gave, if any.
+settle_duckdns_token() {
+  local status=0
+  [[ -n "${DUCKDNS_TOKEN:-}" ]] || return 0
+  if [[ -n "$1" || -z "$(duckdns_name)" ]]; then
+    DUCKDNS_TOKEN=
+    return 0
+  fi
+  if ! is_duckdns_token "$DUCKDNS_TOKEN"; then
+    not_a_duckdns_token
+    status=1
+  else
+    duckdns_update --data-urlencode "ip=$PUBLIC_IP" || status=$?
+    (( status != 1 )) || duckdns_refused
+  fi
+  if (( status == 1 )); then
+    DUCKDNS_TOKEN=
+    return 0
+  fi
+  info "This server keeps the token in $INSTALL_ENV, which only root can read, and moves the"
+  info "record when its public address changes."
+}
+
+# Moves the record when this server's public address is not the one it last gave DuckDNS, and
+# leaves the detected address in PUBLIC_IP. Does nothing without a remembered token. Returns 1 for
+# the token or the name, 2 when the network is at fault.
+refresh_duckdns() {
+  [[ -n "${DUCKDNS_TOKEN:-}" && "$EDGE" == caddy && -n "$(duckdns_name)" ]] || return 0
+  local detected status=0
+  if ! is_duckdns_token "$DUCKDNS_TOKEN"; then
+    not_a_duckdns_token
+    return 1
+  fi
+  if ! detected=$(detect_public_ip); then
+    warn "could not find this server's public IP address, so the DuckDNS record stays as it is."
+    return 2
+  fi
+  PUBLIC_IP="$detected"
+  [[ "$(cat "$DUCKDNS_ADDRESS" 2>/dev/null)" != "$PUBLIC_IP" ]] || return 0
+  duckdns_update --data-urlencode "ip=$PUBLIC_IP" || status=$?
+  case "$status" in
+    0) ;;
+    2) warn "could not reach duckdns.org."; return 2 ;;
+    *)
+      duckdns_refused
+      # For this process only, so a wait for DNS does not send it again every 30 seconds.
+      DUCKDNS_TOKEN=
+      return 1
+      ;;
+  esac
+  printf '%s\n' "$PUBLIC_IP" > "$DUCKDNS_ADDRESS"
+  info "$(duckdns_name).duckdns.org points at $PUBLIC_IP"
+}
+
+# What the timer runs. An outage is not a failure of the unit: the next run tries again.
+duckdns_run() {
+  [[ -f "$INSTALL_ENV" ]] || return 0
+  load_install_env
+  normalise_edge
+  refresh_duckdns || [[ $? == 2 ]]
+}
+
+# Nothing echoes, and a paste that did not land looks like one that did, so it says what was read.
+read_duckdns_token() {
+  read -rsp "    DuckDNS token: " DUCKDNS_TOKEN < "$1"
+  printf '\n'
+  DUCKDNS_TOKEN="${DUCKDNS_TOKEN//[[:space:]]/}"
+  [[ -z "$DUCKDNS_TOKEN" ]] || info "read a ${#DUCKDNS_TOKEN}-character token"
+}
+
 # Sets the records where it can, and otherwise prints the ones to create by hand.
-# Never fails: the caller waits for DNS afterwards either way.
+# Never fails: the caller waits for DNS afterwards either way. $1 is what to say about
+# keeping the token, or empty when this run keeps none.
 setup_dns() {
-  local name source
+  local name source status
   name=$(duckdns_name)
   source=$(ask_source)
 
   if dns_ready; then
     info "DNS already points at $PUBLIC_IP"
+    if [[ -n "$name" && -n "${1:-}" && -n "$source" && -z "${DUCKDNS_TOKEN:-}" ]]; then
+      printf '\n'
+      info "If the public address of this server can change, paste your DuckDNS token (shown at the top"
+      info "of duckdns.org once signed in). Otherwise press Enter."
+      info "$1"
+      read_duckdns_token "$source"
+    fi
     return 0
   fi
 
@@ -327,17 +436,16 @@ setup_dns() {
       printf '\n'
       info "Paste your DuckDNS token (shown at the top of duckdns.org once signed in) and the DNS"
       info "record for $name.duckdns.org is set for you. Otherwise press Enter to set it yourself."
-      # Nothing echoes, and a paste that did not land looks like one that did, so say what was read.
-      read -rsp "    DuckDNS token: " DUCKDNS_TOKEN < "$source"
-      printf '\n'
-      DUCKDNS_TOKEN="${DUCKDNS_TOKEN//[[:space:]]/}"
+      [[ -z "${1:-}" ]] || info "$1"
+      read_duckdns_token "$source"
       [[ -n "$DUCKDNS_TOKEN" ]] || break
-      info "read a ${#DUCKDNS_TOKEN}-character token"
     fi
     log "DNS record at DuckDNS"
-    if duckdns_records; then
-      return 0
-    fi
+    status=0
+    duckdns_records || status=$?
+    (( status != 0 )) || return 0
+    # DuckDNS did not judge the token, so it stays for the timer to try.
+    (( status != 2 )) || break
     DUCKDNS_TOKEN=
     [[ -n "$source" ]] || break
   done
@@ -356,8 +464,8 @@ setup_dns() {
 # ── Settings kept on the server
 
 install_env() {
-  printf 'BASE_DOMAIN=%s\nPUBLIC_IP=%s\nNOCTURNE_VERSION=%s\nEDGE=%s\nPROXY_BIND=%s\nPROXY_PORT=%s\n' \
-    "$BASE_DOMAIN" "${PUBLIC_IP:-}" "$NOCTURNE_VERSION" "$EDGE" "$PROXY_BIND" "$PROXY_PORT"
+  printf 'BASE_DOMAIN=%s\nPUBLIC_IP=%s\nNOCTURNE_VERSION=%s\nEDGE=%s\nPROXY_BIND=%s\nPROXY_PORT=%s\nDUCKDNS_TOKEN=%s\n' \
+    "$BASE_DOMAIN" "${PUBLIC_IP:-}" "$NOCTURNE_VERSION" "$EDGE" "$PROXY_BIND" "$PROXY_PORT" "${DUCKDNS_TOKEN:-}"
 }
 
 # Read as text, never run as shell. With "unset", a value the caller set wins
@@ -375,9 +483,9 @@ load_install_env() {
 # Keeps the settings another installer wrote there, e.g. Oracle Cloud's.
 save_install_env() {
   local kept=""
-  [[ -f "$INSTALL_ENV" ]] && kept=$(grep -vE '^(BASE_DOMAIN|PUBLIC_IP|NOCTURNE_VERSION|EDGE|PROXY_BIND|PROXY_PORT)=' "$INSTALL_ENV" || true)
-  { install_env; [[ -z "$kept" ]] || printf '%s\n' "$kept"; } > "$INSTALL_ENV.new"
-  chmod 600 "$INSTALL_ENV.new"
+  [[ -f "$INSTALL_ENV" ]] && kept=$(grep -vE '^(BASE_DOMAIN|PUBLIC_IP|NOCTURNE_VERSION|EDGE|PROXY_BIND|PROXY_PORT|DUCKDNS_TOKEN)=' "$INSTALL_ENV" || true)
+  rm -f "$INSTALL_ENV.new"
+  (umask 077; { install_env; [[ -z "$kept" ]] || printf '%s\n' "$kept"; } > "$INSTALL_ENV.new")
   mv "$INSTALL_ENV.new" "$INSTALL_ENV"
 }
 
@@ -426,6 +534,49 @@ ExecStart=$SELF_PATH --converge
 [Install]
 WantedBy=multi-user.target
 UNIT_EOF
+}
+
+duckdns_unit_file() {
+  cat <<UNIT_EOF
+[Unit]
+Description=Move the DuckDNS record of Nocturne to this server's public address
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=$SELF_PATH --duckdns
+UNIT_EOF
+}
+
+# Starts and stops with nocturne.service, so a server whose unit is disabled leaves the record alone.
+duckdns_timer_file() {
+  cat <<UNIT_EOF
+[Unit]
+Description=Keep the DuckDNS record of Nocturne current
+PartOf=nocturne.service
+
+[Timer]
+OnCalendar=*:0/5
+RandomizedDelaySec=60
+
+[Install]
+WantedBy=nocturne.service
+UNIT_EOF
+}
+
+ensure_duckdns_timer() {
+  if [[ -n "${DUCKDNS_TOKEN:-}" ]]; then
+    duckdns_unit_file > "$DUCKDNS_UNIT_PATH"
+    duckdns_timer_file > "$DUCKDNS_TIMER_PATH"
+    systemctl daemon-reload
+    systemctl enable --now nocturne-duckdns.timer >/dev/null 2>&1 \
+      || warn "could not start nocturne-duckdns.timer, so the DuckDNS record is not kept current."
+  elif [[ -f "$DUCKDNS_TIMER_PATH" ]]; then
+    systemctl disable --now nocturne-duckdns.timer >/dev/null 2>&1 || true
+    rm -f "$DUCKDNS_UNIT_PATH" "$DUCKDNS_TIMER_PATH"
+    systemctl daemon-reload
+  fi
 }
 
 # The settings this script remembers that the script $1 does not remember, and so would ignore.
@@ -673,6 +824,8 @@ ensure_env() {
   sed -i 's/\r$//' .env
 
   set_env BASE_DOMAIN "$BASE_DOMAIN"
+  # Another installer names itself here, e.g. Proxmox's.
+  [[ -z "${NOCTURNE_INSTALL_TYPE:-}" ]] || set_env NOCTURNE_INSTALL_TYPE "$NOCTURNE_INSTALL_TYPE"
   # Compose reads COMPOSE_FILE from .env, so a bare docker compose here runs this edge.
   grep -q '^COMPOSE_FILE=' .env || printf 'COMPOSE_FILE=\n' >> .env
   set_env COMPOSE_FILE "$(compose_files | paste -sd :)"
@@ -707,6 +860,8 @@ wait_for_dns() {
   # Unset waits for ever, as the boot-time run wants: up whenever the records appear.
   local deadline=""
   [[ -n "${NOCTURNE_DNS_TIMEOUT:-}" ]] && deadline=$((SECONDS + NOCTURNE_DNS_TIMEOUT))
+  # The address remembered at install time can be out of date after a boot.
+  refresh_duckdns || true
   while ! dns_ready; do
     if [[ -n "$deadline" ]] && (( SECONDS >= deadline )); then
       info "$BASE_DOMAIN and *.$BASE_DOMAIN still do not point at $PUBLIC_IP"
@@ -714,6 +869,7 @@ wait_for_dns() {
     fi
     info "waiting for DNS: $BASE_DOMAIN and *.$BASE_DOMAIN must point at $PUBLIC_IP"
     sleep 30
+    refresh_duckdns || true
   done
 }
 
@@ -738,6 +894,7 @@ converge() {
   ensure_bundle
   trap - EXIT
   rm -f "$INSTALL_ENV.earlier"
+  ensure_duckdns_timer
   ensure_env
   [[ "$EDGE" == proxy ]] || wait_for_dns || exit "$DNS_PENDING"
 
@@ -786,6 +943,8 @@ run_install() {
   require_public_ip
   normalise_version
   mkdir -p "$INSTALL_DIR"
+  # The converge reads the token from install.env; no other child needs it.
+  export -n DUCKDNS_TOKEN
 
   local requested_version="${NOCTURNE_VERSION:-}" requested_ip="${PUBLIC_IP:-}" source
   load_install_env unset
@@ -807,6 +966,7 @@ run_install() {
   local detected
   if [[ "$EDGE" == proxy ]]; then
     log "Nocturne $NOCTURNE_VERSION on $BASE_DOMAIN, behind your reverse proxy"
+    DUCKDNS_TOKEN=
     if [[ -f "$INSTALL_ENV" ]] && ! grep -qx EDGE=proxy "$INSTALL_ENV"; then
       caddy_ports_notice
     fi
@@ -821,7 +981,12 @@ run_install() {
     log "Nocturne $NOCTURNE_VERSION on $BASE_DOMAIN, at $PUBLIC_IP"
 
     log "DNS"
-    setup_dns
+    if [[ -n "$requested_ip" ]]; then
+      setup_dns
+    else
+      setup_dns "The server keeps the token, for root only, to move the record when its address changes."
+    fi
+    settle_duckdns_token "$requested_ip"
   fi
 
   log "Setup scripts"
@@ -844,6 +1009,8 @@ run_install() {
     mv "$earlier.new" "$earlier"
   fi
   save_install_env
+  # The next refresh sets the record again, which repairs one changed elsewhere.
+  rm -f "$DUCKDNS_ADDRESS"
   info "installed $SELF_PATH and the nocturne systemd unit"
 
   log "Configuring the server"
@@ -977,6 +1144,7 @@ if [[ -z "${NOCTURNE_INSTALL_LIB:-}" ]]; then
   [[ -n "$MODE" || -z "${INVOCATION_ID:-}" || ! -f "$INSTALL_ENV" ]] || MODE=--converge
   case "$MODE" in
     --converge) converge ;;
+    --duckdns) duckdns_run ;;
     "") run_install ;;
     *) die "unknown option $1" ;;
   esac
@@ -1283,7 +1451,7 @@ choose_settings() {
     elif ! ask_yes "Container" "Create the container with these settings?
 
   Nocturne on ${BASE_DOMAIN}, HTTPS by $([[ "$EDGE" == proxy ]] && printf 'your reverse proxy' || printf 'Nocturne')
-  ID ${CTID}, hostname ${CT_HOSTNAME}
+  Debian ${DEBIAN}, ID ${CTID}, hostname ${CT_HOSTNAME}
   ${CT_CORES} cores, ${CT_RAM_MB} MiB memory, ${CT_SWAP_MB} MiB swap
   ${CT_DISK_GB} GiB disk on ${CT_STORAGE}, template on ${TEMPLATE_STORAGE}
   Network: ${CT_BRIDGE}${CT_VLAN:+, VLAN $CT_VLAN}, ${CT_IP}
@@ -1321,13 +1489,14 @@ No domain? A free one from duckdns.org works." \
   ask_duckdns_token "$EDGE" "$BASE_DOMAIN" "Leave it empty to set the record yourself."
 }
 
-# The installer sets the record only with the token, and remembers no token, so each run asks.
 # The third argument is what an empty answer does.
 ask_duckdns_token() {
   local edge="$1" domain="$2" otherwise="$3"
   [[ "$edge" == caddy && -z "${DUCKDNS_TOKEN:-}" && "$domain" == *.duckdns.org ]] || return 0
+  local keeps=""
+  [[ -n "${PUBLIC_IP:-}" ]] || keeps=" The container keeps the token, for root only, to move the record when the address changes."
   ask_secret "DuckDNS" \
-    "Paste your DuckDNS token and the record for ${domain} is set to your public address. It is shown at the top of duckdns.org when you are signed in.
+    "Paste your DuckDNS token and the record for ${domain} is set to your public address.${keeps} It is shown at the top of duckdns.org when you are signed in.
 
 ${otherwise}"
   DUCKDNS_TOKEN="$ANSWER"
@@ -1348,7 +1517,7 @@ ask_container() {
   CT_DISK_GB="$ANSWER"
   ask_until text "Disk storage" "The storage for the disk. Storages that hold container disks: $(storages rootdir | paste -sd ' ')" "$CT_STORAGE" check_rootdir_storage
   CT_STORAGE="$ANSWER"
-  ask_until text "Template storage" "The storage for the Debian template the container is made from. Storages that hold templates: $(storages vztmpl | paste -sd ' ')" "$TEMPLATE_STORAGE" check_template_storage
+  ask_until text "Template storage" "The storage for the Debian $DEBIAN template the container is made from. Storages that hold templates: $(storages vztmpl | paste -sd ' ')" "$TEMPLATE_STORAGE" check_template_storage
   TEMPLATE_STORAGE="$ANSWER"
   ask_until text "Network" "The bridge to connect to. Bridges here: $(bridges | paste -sd ' ')" "$CT_BRIDGE" check_bridge
   CT_BRIDGE="$ANSWER"
@@ -1366,36 +1535,17 @@ With EDGE=caddy your router forwards ports to this address, so a static address 
 
 # ── The container ────────────────────────────────────────────────────────────
 
-# The newest Debian version this node's pve-container creates. It compares the template's
-# point release (13.6) with a bound that is sometimes only the major version (13 on
-# pve-container 5.1), so a release it names can still be refused; the bound is read rather
-# than assumed from the Proxmox VE version. 12 when the check cannot be read.
-debian_limit() {
-  local limit
-  # shellcheck disable=SC2016 # the $ is Perl's, matched literally
-  limit=$(sed -n 's/.*\$version <= \([0-9][0-9.]*\)).*/\1/p' /usr/share/perl5/PVE/LXC/Setup/Debian.pm 2>/dev/null | head -n 1)
-  printf '%s' "${limit:-12}"
+# The newest amd64 template in the names on stdin, one per line.
+newest_template() {
+  awk -v prefix="debian-$DEBIAN-standard_" 'index($0, prefix) == 1 && /_amd64\.tar\./' | sort -V | tail -n 1
 }
 
-# Keeps the template names, one per line, whose Debian version this node creates.
-templates_within() {
-  awk -v limit="$1" '{
-    version = $0; sub(/^[^_]*_/, "", version); sub(/-.*$/, "", version)
-    if (version + 0 <= limit + 0) print
-  }'
-}
-
-# The newest Debian 12 or 13 standard template that this node can create a container from.
 pick_template() {
-  local limit name
-  limit=$(debian_limit)
-  name=$(pveam available --section system 2>/dev/null \
-    | awk '$2 ~ /^debian-1[23]-standard_/ {print $2}' | templates_within "$limit" | sort -V | tail -n 1)
+  local name
+  name=$(pveam available --section system 2>/dev/null | awk '{print $2}' | newest_template)
   if [[ -z "$name" ]]; then
     # Offline, settle for one this node already has.
-    name=$(pveam list "$TEMPLATE_STORAGE" 2>/dev/null \
-      | awk '{print $1}' | sed -n 's|^.*:vztmpl/\(debian-1[23]-standard_.*\)$|\1|p' \
-      | templates_within "$limit" | sort -V | tail -n 1)
+    name=$(pveam list "$TEMPLATE_STORAGE" 2>/dev/null | awk '{print $1}' | sed -n 's|^.*:vztmpl/||p' | newest_template)
   fi
   printf '%s' "$name"
 }
@@ -1403,7 +1553,7 @@ pick_template() {
 ensure_template() {
   pveam update >/dev/null 2>&1 || warn "could not refresh the template list; using what this node has"
   TEMPLATE=$(pick_template)
-  [[ -n "$TEMPLATE" ]] || die "found no Debian 12 or 13 template, online or on $TEMPLATE_STORAGE"
+  [[ -n "$TEMPLATE" ]] || die "found no Debian $DEBIAN template for amd64, online or on $TEMPLATE_STORAGE"
   if ! grep -qx -- "$TEMPLATE_STORAGE:vztmpl/$TEMPLATE" < <(pveam list "$TEMPLATE_STORAGE" | awk '{print $1}'); then
     info "downloading $TEMPLATE"
     pveam download "$TEMPLATE_STORAGE" "$TEMPLATE" >/dev/null \
@@ -1434,7 +1584,7 @@ create_container() {
     --tags "$TAG" \
     --description "Nocturne for ${BASE_DOMAIN}. Update or repair it by running the Proxmox installer on this node again: https://getnocturne.dev/docs/installation/proxmox" \
     >/dev/null
-  info "created container $CTID"
+  info "created container $CTID with Debian $DEBIAN"
 }
 
 ensure_running() {
@@ -1477,6 +1627,52 @@ ensure_packages() {
     fi'
 }
 
+push_installer() {
+  pct push "$CTID" "$WORK/install.sh" "$INSTALLER_IN_CT" --perms 0700 \
+    || die "could not copy the installer into container $CTID"
+}
+
+install_docker() {
+  # shellcheck disable=SC2016 # expanded inside the container
+  pct exec "$CTID" -- bash -c '
+    export LANG=C.UTF-8 LC_ALL=C.UTF-8
+    NOCTURNE_INSTALL_LIB=1 . "$1"
+    ensure_docker' _ "$INSTALLER_IN_CT"
+}
+
+docker_in_container() { pct exec "$CTID" -- env LANG=C.UTF-8 LC_ALL=C.UTF-8 docker "$@" < /dev/null 2>&1; }
+
+docker_not_checked() {
+  warn "could not check that Docker starts containers. The installation continues. Docker reported:"
+  printf '%s\n' "$1" >&2
+}
+
+# Runs every time: after a blocked run Docker is already there, and can still be blocked. The image is
+# pulled apart from the start, so that a refused permission can only come from the start. The bridge
+# gives the container a network of its own, as Nocturne's have: setting that up is what older AppArmor
+# rules of the node refuse (https://bugzilla.proxmox.com/show_bug.cgi?id=7006).
+check_docker() {
+  local said
+  log "Docker in container $CTID"
+  install_docker || stopped
+  if ! docker_in_container image inspect hello-world >/dev/null \
+     && ! said=$(docker_in_container pull --quiet hello-world); then
+    docker_not_checked "$said"
+    return 0
+  fi
+  if said=$(docker_in_container run --rm --pull never --network bridge hello-world); then
+    info "Docker can start containers"
+  elif grep -qiE '(permission|access) denied|operation not permitted' <<< "$said"; then
+    warn "Docker cannot start a container in container $CTID. Docker reported:"
+    printf '%s\n\n' "$said" >&2
+    info "The AppArmor rules of this node probably block Docker. How to fix that:"
+    info "$DOCKER_HELP"
+    stopped
+  else
+    docker_not_checked "$said"
+  fi
+}
+
 INSTALLER_SETTINGS=(BASE_DOMAIN EDGE DUCKDNS_TOKEN NOCTURNE_VERSION DNS_WAIT_MINUTES PUBLIC_IP)
 
 # The installer reads its settings one per line, so a line break would start another setting.
@@ -1494,6 +1690,7 @@ installer_env() {
   for name in "${INSTALLER_SETTINGS[@]}"; do
     [[ -z "${!name:-}" ]] || printf '%s=%s\n' "$name" "${!name}"
   done
+  printf 'NOCTURNE_INSTALL_TYPE=proxmox\n'
   [[ -z "$INSTALL_PROXY_BIND" ]] || printf 'PROXY_BIND=%s\n' "$INSTALL_PROXY_BIND"
   [[ -z "$REQUESTED_PROXY_PORT" ]] || printf 'PROXY_PORT=%s\n' "$REQUESTED_PROXY_PORT"
 }
@@ -1504,8 +1701,6 @@ installer_env() {
 # wait on a terminal it may not have. Called where errexit is off, so each step checks itself.
 run_installer() {
   (umask 077; installer_env > "$WORK/install.env") || die "could not write the installer's settings"
-  pct push "$CTID" "$WORK/install.sh" "$INSTALLER_IN_CT" --perms 0700 \
-    || die "could not copy the installer into container $CTID"
   SETTINGS_IN="$CTID"
   pct push "$CTID" "$WORK/install.env" "$INSTALLER_ENV_IN_CT" --perms 0600 \
     || die "could not copy the installer's settings into container $CTID"
@@ -1521,6 +1716,8 @@ run_installer() {
 container_setting() {
   pct exec "$CTID" -- sed -n "s/^$1=//p" /opt/nocturne/install.env 2>/dev/null || true
 }
+
+remembers_duckdns_token() { pct exec "$CTID" -- grep -q '^DUCKDNS_TOKEN=.' /opt/nocturne/install.env 2>/dev/null; }
 
 # The edge the installer will use: the one asked for, else the one the container remembers.
 container_edge() {
@@ -1543,6 +1740,13 @@ forward_notice() {
 installed_in() { pct exec "$CTID" -- test -s /opt/nocturne/install.env 2>/dev/null; }
 
 container_ip() { pct exec "$CTID" -- hostname -I 2>/dev/null | awk '{print $1}'; }
+
+stopped() {
+  printf '\n'
+  info "The installer stopped. Nothing is lost: fix what it reported and run this again,"
+  info "which finds container $CTID and resumes from wherever it stopped."
+  exit 1
+}
 
 summary_node() {
   local ip edge
@@ -1602,9 +1806,9 @@ Update Nocturne in it, and repair what is not as it should be? The keys, passwor
       [[ -z "${BASE_DOMAIN:-}" ]] || require BASE_DOMAIN check_domain
       [[ -z "${EDGE:-}" ]] || normalise_edge
       INSTALL_PROXY_BIND="$REQUESTED_PROXY_BIND"
-      if [[ -n "$SOURCE" ]]; then
+      if [[ -n "$SOURCE" ]] && ! remembers_duckdns_token; then
         local domain="${BASE_DOMAIN:-$(container_setting BASE_DOMAIN)}"
-        ask_duckdns_token "$(container_edge)" "${domain,,}" "Leave it empty to keep the record as it is. Give the token if your public address changed."
+        ask_duckdns_token "$(container_edge)" "${domain,,}" "Leave it empty to keep the record as it is."
       fi
     else
       # The tag goes on at creation, so a first run that stopped before the installer saved its
@@ -1637,6 +1841,8 @@ Finish it now?" || cancelled
   info "waiting for its network"
   ensure_network
   ensure_packages
+  push_installer
+  check_docker
 
   forward_notice
   log "Installing Nocturne in container $CTID"
@@ -1648,12 +1854,7 @@ Finish it now?" || cancelled
       summary_node
       exit "$DNS_PENDING"
       ;;
-    *)
-      printf '\n'
-      info "The installer stopped. Nothing is lost: fix what it reported and run this again,"
-      info "which finds container $CTID and resumes from wherever it stopped."
-      exit 1
-      ;;
+    *) stopped ;;
   esac
 }
 

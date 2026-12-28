@@ -1,13 +1,11 @@
 /**
- * Status colours as values rather than CSS custom properties, for consumers
- * that have no browser to resolve a `var()` in: chat cards, e-mail, anything
- * running in Node.
+ * Status colours as values rather than CSS custom properties, for consumers that have no browser to
+ * resolve a `var()` in: chat cards, e-mail, anything running in Node.
  *
- * The themes disagree on these hues, and a colour baked into a sent message
- * cannot follow the reader's theme afterwards, so out-of-browser consumers are
- * defined to use the default theme. These literals are therefore the ones in
- * `src/styles/nocturne-theme.css`, and a guard test fails if that file drifts
- * from them. In-browser consumers keep using `statusVar`, which stays live.
+ * The themes disagree on these hues, and a colour baked into a sent message cannot follow the
+ * reader's theme afterwards, so out-of-browser consumers are defined to use the default theme.
+ * These literals are therefore the ones in `src/styles/nocturne-theme.css`, and a guard test fails
+ * if that file drifts from them. In-browser consumers keep using `statusVar`, which stays live.
  */
 export const STATUS_TOKENS = {
   critical: "oklch(0.577 0.245 27.325)",
@@ -41,8 +39,8 @@ export function statusRgb(token: StatusToken): number {
 /**
  * `oklch(L C H)` to `#rrggbb`, clipping to the sRGB gamut.
  *
- * Every theme states these colours in oklch, so a consumer that needs bytes has
- * to convert rather than carry a second spelling that can disagree.
+ * Every theme states these colours in oklch, so a consumer that needs bytes has to convert rather
+ * than carry a second spelling that can disagree.
  */
 export function oklchToHex(css: string): string {
   const oklch = /^oklch\(\s*([\d.]+)\s+([\d.]+)\s+([\d.]+)\s*\)$/
@@ -67,12 +65,14 @@ export function oklchToHex(css: string): string {
     -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s,
   ];
 
-  return `#${channels.map(toByte).map((v) => v.toString(16).padStart(2, "0")).join("")}`;
+  return `#${channels
+    .map(toByte)
+    .map((v) => v.toString(16).padStart(2, "0"))
+    .join("")}`;
 }
 
 function toByte(linear: number): number {
   const clipped = Math.min(1, Math.max(0, linear));
-  const encoded =
-    clipped > 0.0031308 ? 1.055 * clipped ** (1 / 2.4) - 0.055 : 12.92 * clipped;
+  const encoded = clipped > 0.0031308 ? 1.055 * clipped ** (1 / 2.4) - 0.055 : 12.92 * clipped;
   return Math.round(encoded * 255);
 }

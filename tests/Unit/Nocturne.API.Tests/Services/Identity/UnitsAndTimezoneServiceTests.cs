@@ -3,8 +3,10 @@ using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
+using Nocturne.API.Services.Caching;
 using Nocturne.API.Services.Identity;
 using Nocturne.API.Services.Migration;
+using Nocturne.API.Services.Platform;
 using Nocturne.API.Services.Profiles;
 using Nocturne.API.Tests.Services.Profiles;
 using Nocturne.Core.Contracts.Connectors;
@@ -43,6 +45,7 @@ public class UnitsAndTimezoneServiceTests
     private readonly Mock<IConnectorConfigurationService> _connectors = new();
     private readonly Mock<IMigrationJobService> _migrations = new(MockBehavior.Strict);
     private readonly Mock<ICacheService> _cache = new();
+    private readonly CacheFlights _flights = new();
     private readonly Mock<ITenantService> _tenants = new();
     private string? _tenantUnits;
     private PatientRecord? _record;
@@ -112,6 +115,22 @@ public class UnitsAndTimezoneServiceTests
         await Service().SetAsync(TenantId, OwnerId, "mmol", "Europe/London");
 
         _cache.Verify(c => c.RemoveByPatternAsync($"status:system:{TenantId}*", It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task SetAsync_AStatusBeingGeneratedMeanwhileIsNotCached()
+    {
+        var held = new TaskCompletionSource<string>();
+        var key = StatusService.SystemStatusCacheKey(TenantId.ToString()) + ":defaults";
+        var generating = _flights.GetOrSetAsync(
+            _cache.Object, key, async () => new CacheResult<string>(await held.Task, TimeSpan.FromMinutes(2)), default);
+
+        await Service().SetAsync(TenantId, OwnerId, "mmol", "Europe/London");
+        held.SetResult("mg/dl");
+        await generating;
+
+        _cache.Verify(
+            c => c.SetAsync(key, It.IsAny<string>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Theory]
@@ -202,8 +221,7 @@ public class UnitsAndTimezoneServiceTests
     {
         return new UnitsAndTimezoneService(
             new SubjectRepository(new TestNocturneDbContextFactory(Context()), AccountLinkRoutes.Off, time: TimeProvider.System), _tenants.Object, _records.Object, _connectors.Object, _migrations.Object, _cache.Object,
-
-            NullLogger<UnitsAndTimezoneService>.Instance);
+            _flights, NullLogger<UnitsAndTimezoneService>.Instance);
     }
 
     private NocturneDbContext Context() => new(_options) { TenantId = TenantId };

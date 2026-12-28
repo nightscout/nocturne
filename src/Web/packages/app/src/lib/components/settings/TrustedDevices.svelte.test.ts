@@ -1,6 +1,7 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
-import { describe, it, expect, beforeEach, vi } from "vitest";
+import { afterEach, describe, it, expect, beforeEach, vi } from "vitest";
+import { pendingQuery, remoteQueryError } from "#lib/test-stubs/remote-resource.js";
 
 interface StubDevice {
   id: string;
@@ -11,13 +12,14 @@ interface StubDevice {
 }
 
 let devices: StubDevice[] = [];
+let unread: unknown;
 let revokeImpl: (id: string) => Promise<unknown>;
 const revokeAll = vi.fn(() => Promise.resolve({}));
 
 vi.mock("#lib/api/generated/trustedDevices.generated.remote.js", async () => {
   const { remoteCommand, remoteQuery } = await import("#lib/test-stubs/remote-resource.js");
   return {
-    list: () => remoteQuery(() => devices, { refresh: () => Promise.resolve() }),
+    list: () => unread ?? remoteQuery(() => devices, { refresh: () => Promise.resolve() }),
     revoke: remoteCommand((id) => revokeImpl(id as string)),
     revokeAll: remoteCommand(() => revokeAll()),
   };
@@ -50,7 +52,7 @@ describe("TrustedDevices", () => {
   it("says how a device becomes trusted when none is", async () => {
     devices = [];
 
-    render(TrustedDevices);
+    await render(TrustedDevices);
 
     await expect.element(page.getByText("No trusted devices")).toBeVisible();
     await expect.element(page.getByText(/select “Trust this device”/)).toBeVisible();
@@ -59,7 +61,7 @@ describe("TrustedDevices", () => {
   it("marks the device the page is open on", async () => {
     devices = [laptop, phone];
 
-    render(TrustedDevices);
+    await render(TrustedDevices);
 
     await expect.element(page.getByText("Firefox on Linux")).toBeVisible();
     await expect.element(page.getByText("Safari on iPhone")).toBeVisible();
@@ -73,12 +75,12 @@ describe("TrustedDevices", () => {
       return Promise.resolve({});
     };
 
-    render(TrustedDevices);
+    await render(TrustedDevices);
     await page.getByRole("button", { name: "Remove", exact: true }).click();
     await page.getByRole("button", { name: "Remove", exact: true }).last().click();
 
     const banner = page.getByRole("status");
-    await expect.element(banner).toHaveTextContent("Device removed.");
+    await expect.element(banner).toMatchTextContent("Device removed.");
     expect(banner.element().querySelector("canvas")).toBeNull();
     expect(revoked).toEqual(["device-1"]);
   });
@@ -88,7 +90,7 @@ describe("TrustedDevices", () => {
     // API answers 404 for a device the account no longer holds.
     revokeImpl = () => Promise.reject({ status: 404, body: { message: "Not Found" } });
 
-    render(TrustedDevices);
+    await render(TrustedDevices);
     await page.getByRole("button", { name: "Remove", exact: true }).click();
     await page.getByRole("button", { name: "Remove", exact: true }).last().click();
 
@@ -97,20 +99,44 @@ describe("TrustedDevices", () => {
   });
 
   it("offers to remove all only when there is more than one device", async () => {
-    render(TrustedDevices);
+    await render(TrustedDevices);
     await expect.element(page.getByRole("button", { name: "Remove all" })).not.toBeInTheDocument();
   });
 
   it("removes every device after confirmation", async () => {
     devices = [laptop, phone];
 
-    render(TrustedDevices);
+    await render(TrustedDevices);
     await page.getByRole("button", { name: "Remove all" }).click();
     await page.getByRole("button", { name: "Remove all" }).last().click();
 
     const banner = page.getByRole("status");
-    await expect.element(banner).toHaveTextContent("All trusted devices removed.");
+    await expect.element(banner).toMatchTextContent("All trusted devices removed.");
     expect(banner.element().querySelector("canvas")).toBeNull();
     expect(revokeAll).toHaveBeenCalledOnce();
+  });
+});
+
+describe("a list that is not read", () => {
+  afterEach(() => {
+    unread = undefined;
+  });
+
+  it("does not say that it is empty while it loads", async () => {
+    unread = pendingQuery();
+    await render(TrustedDevices);
+
+    await expect.element(page.getByRole("status", { name: "Loading" }).first()).toBeVisible();
+    expect(page.getByText("No trusted devices").elements()).toHaveLength(0);
+  });
+
+  it("says that it could not be read after a failure", async () => {
+    unread = remoteQueryError(new Error("no answer"));
+    await render(TrustedDevices);
+
+    await expect
+      .element(page.getByText("Could not load the trusted devices. Reload the page to try again."))
+      .toBeVisible();
+    expect(page.getByText("No trusted devices").elements()).toHaveLength(0);
   });
 });

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { LoopFailureKind } from "@nocturne/api-client";
+  import { estimated } from "#lib/utils/shown-glucose.svelte.js";
   import StatusPill from "./StatusPill.svelte";
   import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
   import { bgLabel, relativeAge, time, bgText } from "#lib/utils/formatting.js";
@@ -53,7 +54,7 @@
       if (data.iob != null) items.push({ label: "IOB", value: `${data.iob.toFixed(2)}U` });
       if (data.cob != null) items.push({ label: "COB", value: `${Math.round(data.cob)}g` });
       if (data.eventualBG != null)
-        items.push({ label: "Eventual BG", value: bgText(data.eventualBG) });
+        items.push({ label: "Eventual BG", value: eventual(data.eventualBG) });
     }
 
     // Error information
@@ -115,19 +116,21 @@
       : `${data?.loopName ?? "Loop"} · ${statusWord}`
   );
 
+  const eventual = (mgdl: number) => estimated(bgText(mgdl), data?.eventualIsEstimate);
+
   /** Build display value with time and eventual BG */
   const display = $derived.by(() => {
     if (!data?.lastLoopTime) return null;
 
     if (variant === "nightscout") {
       const age = relativeAge(data.lastLoopTime);
-      return data.eventualBG != null ? `${age} ↝ ${bgText(data.eventualBG)}` : age;
+      return data.eventualBG != null ? `${age} ↝ ${eventual(data.eventualBG)}` : age;
     }
 
     const at = time(data.lastLoopTime);
 
     if (data.eventualBG != null) {
-      return `${at} · eventual ${bgText(data.eventualBG)} ${bgLabel()}`;
+      return `${at} · eventual ${eventual(data.eventualBG)} ${bgLabel()}`;
     }
 
     return at;
@@ -140,9 +143,9 @@
 <StatusPill
   value={display ?? "---"}
   label={pillLabel}
-  labelIcon={variant === "nightscout" && data?.status === LoopStatus.Warning
-    ? TriangleAlert
-    : undefined}
+  labelIcon={
+    variant === "nightscout" && data?.status === LoopStatus.Warning ? TriangleAlert : undefined
+  }
   {info}
   {level}
   {isStale}

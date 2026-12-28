@@ -133,6 +133,41 @@ public class ConnectorSyncServiceTests
         result.DurationMs.Should().Be(1250);
     }
 
+    [Theory]
+    [InlineData("MyLife", false, 2027, ConnectorSourceEnd.MyLifeCloud)]
+    [InlineData("MyLife", false, 2026, null)]
+    [InlineData("MyLife", true, 2027, null)]
+    [InlineData("glooko", false, 2027, null)]
+    public async Task TriggerSyncAsync_AFailedMyLifeSyncNamesTheEndOfItsCloudOnceItEnded(
+        string connector, bool success, int year, ConnectorSourceEnd? expected)
+    {
+        var failed = new SyncResult { Success = success, Reason = success ? null : ConnectorSyncReason.SignInUnavailable };
+        var sut = CreateService(
+            BuildProvider(CreateMockExecutor(connector, failed)),
+            timeProvider: new FakeTimeProvider(new DateTimeOffset(year, 1, 2, 0, 0, 0, TimeSpan.Zero)));
+
+        var result = await sut.TriggerSyncAsync(connector, new SyncRequest(), CancellationToken.None);
+
+        result.SourceEnd.Should().Be(expected);
+    }
+
+    [Fact]
+    public async Task TriggerSyncAsync_AMyLifeSyncThatThrowsNamesTheEndToo()
+    {
+        var executor = new Mock<IConnectorSyncExecutor>();
+        executor.Setup(x => x.ConnectorId).Returns("mylife");
+        executor.Setup(x => x.ExecuteSyncAsync(
+                It.IsAny<IServiceProvider>(), It.IsAny<SyncRequest>(), It.IsAny<CancellationToken>(), It.IsAny<ISyncProgressReporter?>()))
+            .ThrowsAsync(new HttpRequestException("gone"));
+        var sut = CreateService(
+            BuildProvider(executor.Object),
+            timeProvider: new FakeTimeProvider(new DateTimeOffset(2027, 1, 2, 0, 0, 0, TimeSpan.Zero)));
+
+        var result = await sut.TriggerSyncAsync("mylife", new SyncRequest(), CancellationToken.None);
+
+        result.SourceEnd.Should().Be(ConnectorSourceEnd.MyLifeCloud);
+    }
+
     [Fact]
     public async Task TriggerSyncAsync_WhenTheExecutorThrows_StillReturnsTheTimeSpent()
     {
@@ -227,13 +262,33 @@ public class ConnectorSyncServiceTests
                 It.IsAny<SyncRequest>(),
                 It.IsAny<CancellationToken>(),
                 It.IsAny<ISyncProgressReporter?>()))
-            .ThrowsAsync(new TaskCanceledException("HttpClient.Timeout"));
+            .ThrowsAsync(new TaskCanceledException("HttpClient.Timeout", new TimeoutException()));
         var sut = CreateService(BuildProvider(executor.Object));
 
         var result = await sut.TriggerSyncAsync("test", new SyncRequest(), CancellationToken.None);
 
         result.Success.Should().BeFalse();
         result.Message.Should().Contain("HttpClient.Timeout");
+        result.Reason.Should().Be(ConnectorSyncReason.SourceUnreachable);
+    }
+
+    /// <summary>A lost ledger lease or a disconnect stops the run through a token of its own, not the caller's.</summary>
+    [Fact]
+    public async Task TriggerSyncAsync_WhenNocturneStopsTheRunItself_DoesNotBlameTheSource()
+    {
+        var executor = new Mock<IConnectorSyncExecutor>();
+        executor.Setup(x => x.ConnectorId).Returns("test");
+        executor.Setup(x => x.ExecuteSyncAsync(
+                It.IsAny<IServiceProvider>(),
+                It.IsAny<SyncRequest>(),
+                It.IsAny<CancellationToken>(),
+                It.IsAny<ISyncProgressReporter?>()))
+            .ThrowsAsync(new OperationCanceledException());
+        var sut = CreateService(BuildProvider(executor.Object));
+
+        var result = await sut.TriggerSyncAsync("test", new SyncRequest(), CancellationToken.None);
+
+        result.Reason.Should().Be(ConnectorSyncReason.Failed);
     }
 
     [Fact]
@@ -571,7 +626,7 @@ public class ConnectorSyncServiceTests
 
         var run = CreateService(BuildProvider(executor.Object), CreateTenantAccessor(tenant), clock, ledger.Object)
             .TriggerSyncAsync("test", new SyncRequest(), CancellationToken.None);
-        await entered.Task.WaitAsync(MustEnterWithin);
+        await entered.Task.WaitAsync(Eventually.DefaultPatience);
         clock.Advance(JobRowHold.Renewal);
         var result = await run.WaitAsync(TimeSpan.FromSeconds(30));
 

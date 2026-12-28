@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   AidAlgorithm,
   BasalDeliveryOrigin,
@@ -14,9 +14,20 @@ import { pillsOf, statusPills } from "./status-pills.svelte";
 
 vi.mock("#lib/api/generated/summaries.generated.remote.js", () => ({ getSummary: vi.fn() }));
 
+const server = vi.hoisted(() => ({ aheadMs: 0 }));
+vi.mock("./server-clock.svelte", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./server-clock.svelte")>()),
+  serverTime: (now: number) => now + server.aheadMs,
+}));
+
 const MINUTE = 60_000;
 const NOW = Date.UTC(2026, 5, 14, 9, 30, 0);
-const NO_RECORDS = { boluses: [], carbIntakes: [], lacksRowsSince: () => false };
+const NO_RECORDS = {
+  boluses: [],
+  carbIntakes: [],
+  lacksRowsSince: () => false,
+  awaitsFirstRead: () => false,
+};
 
 const pills = (summary: V4SummaryResponse, now = NOW) => pillsOf(summary, NO_RECORDS, now);
 
@@ -45,6 +56,34 @@ it("shows the summary the document came with until the page has its own", () => 
   expect(statusPills(source, NOW + 11 * MINUTE).iob).toBeNull();
 });
 
+describe("on a device whose clock is wrong", () => {
+  afterEach(() => {
+    server.aheadMs = 0;
+  });
+
+  it.each([
+    ["10 minutes slow, still hold", 10, 0, true],
+    ["11 minutes slow, have expired", 11, 0, false],
+    ["an hour fast, still hold", -60, 60, true],
+  ])("IOB, COB and basal served for 10 minutes, %s", (_name, serverAhead, passed, known) => {
+    server.aheadMs = serverAhead * MINUTE;
+    const firstSummary: V4SummaryResponse = {
+      ...onBoard(),
+      basal: {
+        rate: 1.2,
+        origin: BasalDeliveryOrigin.Scheduled,
+        holdsUntilMills: NOW + 10 * MINUTE,
+      },
+    };
+
+    const { iob, cob, basal } = statusPills({ ...NO_RECORDS, firstSummary }, NOW + passed * MINUTE);
+
+    expect([iob?.display, cob?.display, basal?.display]).toEqual(
+      known ? ["2.72U", "15g", "1.200U/h"] : [undefined, undefined, undefined]
+    );
+  });
+});
+
 describe("pillsOf with nothing served", () => {
   it.each([
     ["no summary", undefined],
@@ -55,20 +94,27 @@ describe("pillsOf with nothing served", () => {
       cob: null,
       basal: null,
       loop: null,
-      noInsulinActionTime: false,
+      iobMissingSettings: [],
       cobMissingSettings: [],
     });
   });
 
   it("passes on why the server has no IOB and COB", () => {
-    const { noInsulinActionTime, cobMissingSettings } = pills({
-      noInsulinActionTime: true,
+    const { iobMissingSettings, cobMissingSettings } = pills({
+      iobMissingSettings: [MissingTherapySetting.InsulinActionTime],
       cobMissingSettings: [MissingTherapySetting.CarbRatio],
     });
 
-    expect(noInsulinActionTime).toBe(true);
+    expect(iobMissingSettings).toEqual([MissingTherapySetting.InsulinActionTime]);
     expect(cobMissingSettings).toEqual([MissingTherapySetting.CarbRatio]);
   });
+});
+
+it("passes on that the IOB counts an extended bolus whole", () => {
+  expect(pills(onBoard({ extendedBolusCountedWhole: true })).iob?.extendedBolusCountedWhole).toBe(
+    true
+  );
+  expect(pills(onBoard()).iob?.extendedBolusCountedWhole).toBe(false);
 });
 
 describe("pillsOf with what a public share is served", () => {
@@ -76,7 +122,7 @@ describe("pillsOf with what a public share is served", () => {
     const shown = pills({
       iob: 0,
       iobKnown: false,
-      noInsulinActionTime: false,
+      iobMissingSettings: [],
       cob: 0,
       cobKnown: false,
       basal: {
@@ -92,7 +138,7 @@ describe("pillsOf with what a public share is served", () => {
       iob: null,
       cob: null,
       loop: null,
-      noInsulinActionTime: false,
+      iobMissingSettings: [],
       cobMissingSettings: [],
     });
     expect(shown.basal).toMatchObject({ display: "1.400U/h" });
@@ -112,6 +158,10 @@ describe("IOB and COB pills", () => {
       device: "phone",
     });
     expect(cob).toMatchObject({ display: "15g", source: "Loop" });
+  });
+
+  it("do not give a basal IOB when the source reports none", () => {
+    expect(pills(onBoard()).iob).toMatchObject({ display: "2.72U", basalIob: undefined });
   });
 
   it("show a real zero as zero", () => {
@@ -167,12 +217,41 @@ describe("IOB and COB pills", () => {
         ],
         carbIntakes: [{ mills: at(24 * 60), carbs: 30 }],
         lacksRowsSince: () => false,
+        awaitsFirstRead: () => false,
       },
       NOW
     );
 
     expect(iob?.lastBolus).toEqual({ mills: at(40), insulin: 3 });
     expect(cob?.lastCarbs).toBeUndefined();
+  });
+
+  it("say that the last record is pending while its own list waits for the first read", () => {
+    const waitingFor = (list: "boluses" | "carbIntakes") => {
+      const { iob, cob } = pillsOf(
+        onBoard(),
+        { ...NO_RECORDS, awaitsFirstRead: (asked) => asked === list },
+        NOW
+      );
+      return { lastBolus: iob?.lastBolus, lastCarbs: cob?.lastCarbs };
+    };
+
+    expect(waitingFor("boluses")).toEqual({ lastBolus: "pending", lastCarbs: undefined });
+    expect(waitingFor("carbIntakes")).toEqual({ lastBolus: undefined, lastCarbs: "pending" });
+  });
+
+  it("give a last record the store has before its first read lands", () => {
+    const { iob } = pillsOf(
+      onBoard(),
+      {
+        ...NO_RECORDS,
+        boluses: [{ mills: NOW - MINUTE, insulin: 3 }],
+        awaitsFirstRead: () => true,
+      },
+      NOW
+    );
+
+    expect(iob?.lastBolus).toEqual({ mills: NOW - MINUTE, insulin: 3 });
   });
 
   describe("while a list has a gap", () => {
@@ -184,6 +263,7 @@ describe("IOB and COB pills", () => {
           boluses: [{ mills, insulin: 3 }],
           carbIntakes: [{ mills, carbs: 30 }],
           lacksRowsSince: (sinceMs, asked) => asked === list && gapToMs > sinceMs,
+          awaitsFirstRead: () => false,
         },
         NOW
       );
@@ -247,6 +327,21 @@ describe("basal pill", () => {
     expect(pill?.display).toBe("0.000U/h");
     expect(pill?.suspension).toEqual({ startTime: NOW - 5 * MINUTE });
     expect(pill?.tempBasal).toBeUndefined();
+  });
+
+  it("shows a temp basal of 0 as a temp basal, not as a suspended pump", () => {
+    const { basal: pill } = pills({ basal: basal({ rate: 0 }) });
+
+    expect(pill?.display).toBe("0.000U/h");
+    expect(pill?.suspension).toBeUndefined();
+    expect(pill?.tempBasal).toMatchObject({ rate: 0, duration: 30, remaining: 25 });
+  });
+
+  it("shows a temp basal set by hand with its times and the scheduled rate", () => {
+    const { basal: pill } = pills({ basal: basal({ origin: BasalDeliveryOrigin.Manual }) });
+
+    expect(pill?.scheduledBasal).toBe(0.9);
+    expect(pill?.tempBasal).toMatchObject({ rate: 1.2, duration: 30, remaining: 25 });
   });
 
   it.each([
