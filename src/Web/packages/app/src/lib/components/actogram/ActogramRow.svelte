@@ -13,6 +13,7 @@
     withRunBreaks,
     type ChartThresholds,
   } from "@nocturne/charts/core";
+  import { reportTimeZone } from "#lib/reports/report-day.js";
   import { time } from "#lib/utils/formatting.js";
   import { shownGlucoseWithUnit } from "#lib/utils/shown-glucose.svelte.js";
   import { dashClass } from "@nocturne/charts/core";
@@ -216,7 +217,7 @@
           {#if d}
             <div class="space-y-1 text-xs">
               <div class="font-medium tabular-nums">
-                {time(resolveTooltipTime(d))}
+                {time(resolveTooltipTime(d), { timeZone: reportTimeZone() })}
               </div>
               {#if d.bgPoint}
                 <div class="flex items-center gap-1.5">

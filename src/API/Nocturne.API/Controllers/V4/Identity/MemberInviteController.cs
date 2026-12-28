@@ -627,11 +627,10 @@ public class MemberInviteController : ControllerBase
     public Task<IActionResult> UpdateMember(
         Guid id,
         [FromBody] UpdateMemberRequest request,
-        [FromServices] PublicAccessCacheService publicAccessCache,
         [FromServices] TimeProvider time,
         CancellationToken ct) =>
         ApplyMemberUpdateAsync(
-            id, request, publicAccessCache, request.ChangesAccessEnd ? time.GetUtcNow().UtcDateTime : null, ct);
+            id, request, request.ChangesAccessEnd ? time.GetUtcNow().UtcDateTime : null, ct);
 
     /// <summary>
     /// Set roles for a member, as the member update does with the roles alone. <c>RoleIds</c> is the member's whole
@@ -648,16 +647,15 @@ public class MemberInviteController : ControllerBase
     public Task<IActionResult> SetMemberRoles(
         Guid id,
         [FromBody] SetMemberRolesRequest request,
-        [FromServices] PublicAccessCacheService publicAccessCache,
         CancellationToken ct) =>
-        ApplyMemberUpdateAsync(id, new UpdateMemberRequest { RoleIds = request.RoleIds }, publicAccessCache, at: null, ct);
+        ApplyMemberUpdateAsync(id, new UpdateMemberRequest { RoleIds = request.RoleIds }, at: null, ct);
 
     /// <summary>
     /// Makes the change <paramref name="request"/> asks for. <paramref name="at"/> is the instant it is made at, the
     /// clock's when null.
     /// </summary>
     private async Task<IActionResult> ApplyMemberUpdateAsync(
-        Guid id, UpdateMemberRequest request, PublicAccessCacheService? publicAccessCache, DateTime? at, CancellationToken ct)
+        Guid id, UpdateMemberRequest request, DateTime? at, CancellationToken ct)
     {
         if (await HttpContext.IsCallerInactiveAsync(ct))
             return Challenge();
@@ -696,7 +694,7 @@ public class MemberInviteController : ControllerBase
         catch (CallerAccessLoweredException lowered)
         {
             return await this.JudgeAgainAsync(
-                lowered, Scope.MembersManage, () => ApplyMemberUpdateAsync(id, request, publicAccessCache, at, ct));
+                lowered, Scope.MembersManage, () => ApplyMemberUpdateAsync(id, request, at, ct));
         }
 
         switch (changed)
@@ -713,9 +711,6 @@ public class MemberInviteController : ControllerBase
             case OwnerGuardedChange.FromTeam:
                 return AccessFromTeamProblem();
         }
-
-        if (member.IsPublicSubject())
-            publicAccessCache?.Evict(tenantId);
 
         return NoContent();
     }
@@ -831,10 +826,9 @@ public class MemberInviteController : ControllerBase
     public Task<IActionResult> SetMemberPermissions(
         Guid id,
         [FromBody] SetMemberPermissionsRequest request,
-        [FromServices] PublicAccessCacheService publicAccessCache,
         CancellationToken ct) =>
         ApplyMemberUpdateAsync(
-            id, new UpdateMemberRequest { DirectPermissions = request.DirectPermissions ?? [] }, publicAccessCache, at: null, ct);
+            id, new UpdateMemberRequest { DirectPermissions = request.DirectPermissions ?? [] }, at: null, ct);
 
     /// <summary>
     /// Get effective permissions for a member (union of role permissions + direct permissions).
@@ -867,9 +861,8 @@ public class MemberInviteController : ControllerBase
     public Task<IActionResult> SetMemberLimitTo24Hours(
         Guid id,
         [FromBody] SetMemberLimitTo24HoursRequest request,
-        [FromServices] PublicAccessCacheService publicAccessCache,
         CancellationToken ct) =>
-        ApplyMemberUpdateAsync(id, new UpdateMemberRequest { LimitTo24Hours = request.LimitTo24Hours }, publicAccessCache, at: null, ct);
+        ApplyMemberUpdateAsync(id, new UpdateMemberRequest { LimitTo24Hours = request.LimitTo24Hours }, at: null, ct);
 
     /// <summary>
     /// Set when a member's access ends, or clear it with null, as the member update does with the end alone. From
@@ -895,7 +888,6 @@ public class MemberInviteController : ControllerBase
         ApplyMemberUpdateAsync(
             id,
             new UpdateMemberRequest { AccessEndsAt = request.AccessEndsAt, ClearAccessEnd = request.AccessEndsAt is null },
-            publicAccessCache: null,
             time.GetUtcNow().UtcDateTime,
             ct);
 

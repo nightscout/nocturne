@@ -1,8 +1,10 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { BolusType, DeviceEventType, GlucoseType, GlucoseUnit } from "#lib/api/index.js";
 import type { EntryRecord } from "#lib/constants/entry-categories.js";
 import { STORED_ENTRIES } from "#lib/components/entries/stored-entry-fixtures.js";
 import { toCreateEntryInput, toUpdateEntryInput } from "./entry-request";
+
+const ZONE = "America/New_York";
 
 const injection = (units?: number): EntryRecord => ({
   kind: "basalInjection",
@@ -11,25 +13,18 @@ const injection = (units?: number): EntryRecord => ({
 
 describe("a long-acting injection", () => {
   it("is sent with its units", () => {
-    expect(toCreateEntryInput(injection(18)).data).toMatchObject({ units: 18 });
+    expect(toCreateEntryInput(injection(18), ZONE).data).toMatchObject({ units: 18 });
     expect(toUpdateEntryInput(injection(18)).data).toMatchObject({ units: 18 });
   });
 
   it("is not sent without units", () => {
-    expect(() => toCreateEntryInput(injection())).toThrow();
+    expect(() => toCreateEntryInput(injection(), ZONE)).toThrow();
     expect(() => toUpdateEntryInput(injection())).toThrow();
   });
 });
 
 describe("the whole request of a new record", () => {
-  const original = process.env.TZ;
-  beforeEach(() => {
-    process.env.TZ = "Asia/Kolkata";
-  });
-  afterEach(() => {
-    if (original === undefined) delete process.env.TZ;
-    else process.env.TZ = original;
-  });
+  const patientZone = "Asia/Kolkata";
 
   const stored = {
     id: "record-1",
@@ -87,7 +82,7 @@ describe("the whole request of a new record", () => {
       created: { eventType: "SensorStart", notes: "Left arm" },
     },
   ])("has each field of a new $record.kind under its own name", ({ record, created }) => {
-    expect(toCreateEntryInput(record)).toEqual({
+    expect(toCreateEntryInput(record, patientZone)).toEqual({
       kind: record.kind,
       data: { ...sent, ...created },
     });
@@ -96,7 +91,7 @@ describe("the whole request of a new record", () => {
   it("keeps the stored offset, also when it is 0", () => {
     const record: EntryRecord = { kind: "note", data: { ...stored, utcOffset: 0, text: "Walk" } };
 
-    expect(toCreateEntryInput(record).data).toMatchObject({ utcOffset: 0 });
+    expect(toCreateEntryInput(record, patientZone).data).toMatchObject({ utcOffset: 0 });
     expect(toUpdateEntryInput(record).data).toMatchObject({ utcOffset: 0 });
   });
 });
@@ -109,5 +104,17 @@ it("keeps the app that stored a record on an edit, and names itself on a new one
     id: record.data.id,
     data: { app: "Loop", device: "pump-1", fatGrams: 12, proteinGrams: 20 },
   });
-  expect(toCreateEntryInput(record).data.app).toBe("Nocturne Web");
+  expect(toCreateEntryInput(record, ZONE).data.app).toBe("Nocturne Web");
+});
+
+it("stores a new record with the patient's offset at its time, and keeps one it already has", () => {
+  const offsetAt = (iso: string, utcOffset?: number) =>
+    toCreateEntryInput(
+      { kind: "note", data: { mills: Date.parse(iso), text: "x", utcOffset } },
+      ZONE
+    ).data.utcOffset;
+
+  expect(offsetAt("2026-01-15T12:00:00Z")).toBe(-300);
+  expect(offsetAt("2026-07-15T12:00:00Z")).toBe(-240);
+  expect(offsetAt("2026-07-15T12:00:00Z", 0)).toBe(0);
 });

@@ -36,6 +36,10 @@ public class ShareDataCategoriesGuardTests
         // document serves whole, no readings.
         "remote_control_registrations",
 
+        // Which fallback channels were told that Nocturne Relay stopped: no readings, and a clamped reader that
+        // missed an old outage would tell nobody that it is over.
+        "relay_notice_deliveries",
+
         // When those registrations last changed: a timestamp, no readings.
         "remote_control_changes",
 
@@ -61,6 +65,11 @@ public class ShareDataCategoriesGuardTests
         // Internal bookkeeping. The evaluated reading's key is the newest reading's, which the
         // evaluation that wrote it read in full, so it is not history.
         "alert_evaluated_readings", "dedup_reconcile_state", "google_health_work",
+
+        // Which records a connector could not read: their keys and times and the names of basal programs, no doses
+        // or readings. The sync that ends a note runs
+        // as the tenant, and connector status shows every reader of it the same.
+        "connector_unread_records",
 
         // The identities an erased record leaves to stop its re-creation: keys and provenance, no readings.
         "recreation_blocks",

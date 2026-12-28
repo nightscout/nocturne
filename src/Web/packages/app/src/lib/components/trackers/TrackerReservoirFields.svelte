@@ -29,6 +29,11 @@
       Alerts when the estimated reservoir level falls below this many units. Leave empty for no
       level alert.
     </p>
+    {#if draft.lowReservoirAlertIsOff}
+      <p class="text-sm text-status-warning">
+        The low reservoir alert is off. To turn it on, open the Alerts page.
+      </p>
+    {/if}
   </div>
   <div class="space-y-2">
     <Label for="lowReservoirUrgency">Level alert urgency</Label>

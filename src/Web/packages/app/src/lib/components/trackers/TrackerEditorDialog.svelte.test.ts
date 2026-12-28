@@ -88,6 +88,13 @@ describe("TrackerEditorDialog covers", () => {
     expect(postedCovers()).toEqual(["Reservoir"]);
   });
 
+  it.each([true, false])("says that the low reservoir alert is off: %j", async (off) => {
+    await open(TrackerCategory.Reservoir, { lowReservoirUnits: 20, lowReservoirAlertIsOff: off });
+
+    await expect.element(page.getByLabelText("Low reservoir alert (units)")).toBeVisible();
+    expect(page.getByText("The low reservoir alert is off.").elements()).toHaveLength(off ? 1 : 0);
+  });
+
   it("ticks the site, the insulin and the battery when the category becomes Pod", async () => {
     await open(TrackerCategory.Consumable);
 
@@ -137,14 +144,14 @@ describe("TrackerEditorDialog save", () => {
     await open(TrackerCategory.Pod, {
       lifespanHours: 72,
       lowReservoirUnits: 20.3,
-      notificationThresholds: [{ urgency: NotificationUrgency.Warn, hours: 48 }],
+      notificationThresholds: [{ id, urgency: NotificationUrgency.Warn, hours: 48 }],
     });
     await page.getByLabelText("Time").fill("1.25");
     await page.getByRole("button", { name: "Save" }).click();
 
     await vi.waitFor(() => expect(updateDefinition).toHaveBeenCalledOnce());
     expect(updateDefinition.mock.calls[0][0]).toMatchObject({
-      request: { lowReservoirUnits: 20.3, notificationThresholds: [{ hours: 30 }] },
+      request: { lowReservoirUnits: 20.3, notificationThresholds: [{ id, hours: 30 }] },
     });
   });
 

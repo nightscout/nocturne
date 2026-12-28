@@ -253,4 +253,19 @@ public class LegacyTreatmentTablesTests
             sql.Should().NotContain("LATERAL", table.RecordType);
         }
     }
+
+    /// <summary>AAPS sends the carbs and the insulin of a meal as two treatments, and either can be the flagged one.</summary>
+    [Theory]
+    [InlineData(true, null)]
+    [InlineData(null, true)]
+    public void A_meal_is_served_with_the_flag_that_either_half_was_uploaded_with(bool? bolusFlag, bool? carbsFlag)
+    {
+        var meal = Guid.CreateVersion7();
+        var bolus = TreatmentDecomposer.MapToBolus(
+            new Treatment { Id = "bolus", EventType = "Meal Bolus", Insulin = 2, Mills = 1_700_000_000_000, IsAnnouncement = bolusFlag }, meal);
+        var carbs = TreatmentDecomposer.MapToCarbIntake(
+            new Treatment { Id = "carbs", EventType = "Meal Bolus", Carbs = 30, Mills = 1_700_000_000_000, IsAnnouncement = carbsFlag }, meal);
+
+        LegacyTreatmentTables.AssembleWritten([bolus, carbs]).Should().ContainSingle().Which.IsAnnouncement.Should().BeTrue();
+    }
 }

@@ -15,7 +15,7 @@
   import {
     anchorEventLabel,
     cohortLabel,
-    formatMetric,
+    eventMetricText,
     metricDefinitions,
   } from "./event-labels.svelte";
 
@@ -143,7 +143,7 @@
           {/if}
           {#each columns as metric (metric.key)}
             <td class="px-2 py-1.5 text-right">
-              {formatMetric(metric.kind, event.metrics?.[metric.key])}
+              {eventMetricText(metric, event.metrics)}
             </td>
           {/each}
           {#if showBelowRange}

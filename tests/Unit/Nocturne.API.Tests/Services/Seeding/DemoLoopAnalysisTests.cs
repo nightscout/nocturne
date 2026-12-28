@@ -78,7 +78,7 @@ public class DemoLoopAnalysisTests(ITestOutputHelper output)
         var (clipped, evidence) = NetInsulinAboveSchedule.ClipTempBasals(temps, PumpSuspensions.None, to);
         var scheduled = new ScheduledBasal(
             [.. Clip(schedule, from - DailyProfileCalculator.ActingMs, to + 1).ToBlockingEnumerable()], []);
-        var series = builder.BuildAsync(clipped, from, to, []).GetAwaiter().GetResult();
+        var series = builder.BuildAsync(clipped, from, to, [], null).GetAwaiter().GetResult();
         var iob = new IobCalculator(null!, null!, null!, null!, null!, null!);
         var cob = new CobCalculator(iob, null!, null!, null!, null!);
 

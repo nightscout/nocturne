@@ -35,7 +35,7 @@ public class CompressionLowDetectionService
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<CompressionLowDetectionService> _logger;
 
-    public static string NotificationSourceId(DateOnly nightOf) => nightOf.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+    public static string NotificationSourceId(DateOnly nightOf) => DateText(nightOf);
 
     internal const double MinDropRateMgDlPerMin = 2.0;
     internal const int MinDropDurationMinutes = 10;
@@ -63,12 +63,12 @@ public class CompressionLowDetectionService
 
     /// <summary>
     /// Detects and saves the compression lows of the night of <paramref name="nightOf"/> for the tenant
-    /// <paramref name="scopedProvider"/> reads as, and returns how many it saved.
+    /// <paramref name="scopedProvider"/> reads as, and returns how many it saved and why it did not judge the night when it did not.
     /// </summary>
     /// <param name="nightOf">The local calendar date whose overnight window is analysed.</param>
     /// <param name="scopedProvider">A job scope from <see cref="TenantJobScope"/>.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
-    public async Task<int> DetectForNightAsync(
+    public async Task<NightDetectionResult> DetectForNightAsync(
         DateOnly nightOf,
         IServiceProvider scopedProvider,
         CancellationToken cancellationToken)
@@ -89,14 +89,14 @@ public class CompressionLowDetectionService
         if (!settings.DataQuality.CompressionLowDetection.Enabled)
         {
             _logger.LogDebug("Compression low detection is disabled");
-            return 0;
+            return NotJudged(nightOf, NightNotJudgedReason.DetectionOff);
         }
 
         // Check if already processed (only active suggestions block re-detection)
         if (await repository.ActiveSuggestionsExistForNightAsync(nightOf, cancellationToken))
         {
             _logger.LogDebug("Already processed night of {NightOf}", nightOf);
-            return 0;
+            return NotJudged(nightOf, NightNotJudgedReason.HasSuggestions);
         }
 
         var window = await scopedProvider
@@ -116,7 +116,7 @@ public class CompressionLowDetectionService
         if (entries.Count < 10)
         {
             _logger.LogDebug("Insufficient entries for night of {NightOf}: {Count}", nightOf, entries.Count);
-            return 0;
+            return NotJudged(nightOf, NightNotJudgedReason.TooFewReadings);
         }
 
         // Detect V-shape candidates
@@ -125,10 +125,11 @@ public class CompressionLowDetectionService
         // Score candidates
         var suggestions = new List<CompressionLowSuggestion>();
         var unjudged = 0;
+        var missing = new SortedSet<MissingTherapySetting>();
         foreach (var candidate in candidates)
         {
             var scored = await ScoreCandidateAsync(
-                candidate, window.TimeZone, window.BedtimeHour, window.WakeTimeHour, iobCobReader, sensitivityResolver, cancellationToken);
+                candidate, window.TimeZone, window.BedtimeHour, window.WakeTimeHour, iobCobReader, sensitivityResolver, cancellationToken, missing);
             if (scored is not { } confidence)
             {
                 unjudged++;
@@ -187,8 +188,19 @@ public class CompressionLowDetectionService
             "Detected {Count} compression lows for night of {NightOf}",
             suggestions.Count, nightOf);
 
-        return suggestions.Count;
+        return new NightDetectionResult
+        {
+            NightOf = DateText(nightOf),
+            SuggestionsCreated = suggestions.Count,
+            NotJudged = unjudged > 0 ? NightNotJudgedReason.MissingSettings : null,
+            MissingSettings = [.. missing],
+        };
     }
+
+    private static NightDetectionResult NotJudged(DateOnly nightOf, NightNotJudgedReason reason) =>
+        new() { NightOf = DateText(nightOf), NotJudged = reason };
+
+    private static string DateText(DateOnly night) => night.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 
     internal record VShapeCandidate(
         long StartMills,
@@ -350,7 +362,7 @@ public class CompressionLowDetectionService
         return merged;
     }
 
-    /// <summary>The confidence the candidate is a compression low; null when it cannot be judged: the insulin or carbs on board are unknown, or insulin is on board and no insulin sensitivity is set at its start.</summary>
+    /// <summary>The confidence the candidate is a compression low; null when it cannot be judged: the insulin or carbs on board are unknown, or insulin is on board and no insulin sensitivity is set at its start. The settings it lacked are added to <paramref name="missing"/>.</summary>
     internal async Task<double?> ScoreCandidateAsync(
         VShapeCandidate candidate,
         TimeZoneInfo userTimeZone,
@@ -358,7 +370,8 @@ public class CompressionLowDetectionService
         int wakeTimeHour,
         IIobCobReader iobCobReader,
         ISensitivityResolver sensitivityResolver,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        ISet<MissingTherapySetting>? missing = null)
     {
         var sharpness = Math.Clamp(
             (candidate.MaxDropRate - MinDropRateMgDlPerMin) / (SharpDropRateMgDlPerMin - MinDropRateMgDlPerMin),
@@ -372,13 +385,19 @@ public class CompressionLowDetectionService
             + recovery * RecoveryWeight;
 
         var onBoard = await iobCobReader.ReadTotalAsync(candidate.StartMills, live: false, cancellationToken);
-        if (onBoard.NoInsulinActionTime || onBoard is { Cob: null, CobMissingSettings.Count: > 0 })
+        if (onBoard.IobMissingSettings is not null || onBoard is { Cob: null, CobMissingSettings.Count: > 0 })
+        {
+            missing?.UnionWith([.. onBoard.IobMissingSettings ?? [], .. onBoard.CobMissingSettings ?? []]);
             return null;
+        }
 
         if (onBoard is { HasIob: true, Iob.Iob: > 0 and var iob })
         {
             if (await sensitivityResolver.FindSensitivityAsync(candidate.StartMills, ct: cancellationToken) is not { } isf)
+            {
+                missing?.Add(MissingTherapySetting.Sensitivity);
                 return null;
+            }
 
             score -= InsulinPenalty(candidate, iob, isf);
         }
@@ -446,7 +465,7 @@ public class CompressionLowDetectionService
             metadata: new Dictionary<string, object>
             {
                 ["Count"] = count,
-                ["NightOf"] = nightOf.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)
+                ["NightOf"] = DateText(nightOf)
             },
             cancellationToken: cancellationToken);
     }

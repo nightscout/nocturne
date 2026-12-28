@@ -297,7 +297,7 @@ public class NocturneRemoteHeartRateSleepTests
     }
 
     [Fact]
-    public async Task SyncDataAsync_WhenTheHeartRateEndpointRefusesTheScope_FailsOnlyThatType()
+    public async Task SyncDataAsync_WhenTheHeartRateEndpointRefusesTheScope_LeavesTheTypeOutOfAGoodSync()
     {
         var remote = new RemoteFake().WithHeartRates(2);
         remote.HeartRateStatus = HttpStatusCode.Forbidden;
@@ -305,13 +305,14 @@ public class NocturneRemoteHeartRateSleepTests
 
         var result = await fixture.SyncAsync(SyncDataType.HeartRate);
 
-        result.Success.Should().BeFalse();
-        result.Errors.Should().ContainSingle().Which.Should()
-            .StartWith($"Failed to sync {SyncDataType.HeartRate}").And.Contain("403").And.Contain("'heartrate.read'");
+        result.Success.Should().BeTrue();
+        result.Errors.Should().BeEmpty();
+        result.TypesNotPermitted.Should().Equal(SyncDataType.HeartRate);
+        result.ItemsSynced.Should().NotContainKey(SyncDataType.HeartRate);
     }
 
     [Fact]
-    public async Task SyncDataAsync_WhenTheSleepEndpointRefusesTheScope_FailsOnlyThatType()
+    public async Task SyncDataAsync_WhenTheSleepEndpointRefusesTheScope_LeavesTheTypeOutOfAGoodSync()
     {
         var remote = new RemoteFake().WithSleep(2);
         remote.SleepStatus = HttpStatusCode.Forbidden;
@@ -319,9 +320,10 @@ public class NocturneRemoteHeartRateSleepTests
 
         var result = await fixture.SyncAsync(SyncDataType.Sleep);
 
-        result.Success.Should().BeFalse();
-        result.Errors.Should().ContainSingle().Which.Should()
-            .StartWith($"Failed to sync {SyncDataType.Sleep}").And.Contain("403").And.Contain("'sleep.read'");
+        result.Success.Should().BeTrue();
+        result.Errors.Should().BeEmpty();
+        result.TypesNotPermitted.Should().Equal(SyncDataType.Sleep);
+        result.ItemsSynced.Should().NotContainKey(SyncDataType.Sleep);
     }
 
     [Fact]
@@ -577,7 +579,13 @@ public class NocturneRemoteHeartRateSleepTests
             var path = uri.AbsolutePath;
 
             HttpResponseMessage response;
-            if (path == NocturneRemoteConstants.HeartRate)
+            if (path.EndsWith("/all-sources", StringComparison.Ordinal))
+            {
+                // A remote from before the lists of every source, which NocturneRemoteFollowsRowDeletesTests covers.
+                Requests.RemoveAt(Requests.Count - 1);
+                response = new HttpResponseMessage(HttpStatusCode.NotFound);
+            }
+            else if (path == NocturneRemoteConstants.HeartRate)
                 response = HeartRateStatus is { } status ? Refusal(status, "heartrate.read") : HeartRatePage(query);
             else if (path == NocturneRemoteConstants.SleepSessions)
                 response = SleepStatus is { } refused ? Refusal(refused, "sleep.read") : SleepPage(query);

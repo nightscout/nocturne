@@ -28,10 +28,13 @@ env:
   # Without it a hang runs to the job's limit and says nothing.
   DOTNET_TEST_HANG: --blame-hang-timeout 5m --blame-hang-dump-type none
   # git gives up on a transfer that stays under this many bytes per second for this many seconds, and
-  # actions/checkout tries a failed fetch three times before it fails the job. Without a limit one slow
-  # connection runs to the job's limit. The shallow fetch is about 85 MB, so one that keeps above the
-  # limit ends within a minute; a full fetch may take as long as it needs while it keeps above it.
-  GIT_HTTP_LOW_SPEED_LIMIT: "1500000"
+  # actions/checkout tries a failed fetch three times before it fails the job. It is for a connection
+  # that hardly moves: a slow runner can be as slow on each try, so a slow fetch has to be left to
+  # finish. At this speed the shallow fetch of about 88 MB takes 15 minutes, and the limit of a job
+  # that checks out leaves room for it. CheckoutLimitTests holds the least room, and that the workflows
+  # of the merge queue share these two values. They are not one repository variable, since its value
+  # would be outside the reviewed files.
+  GIT_HTTP_LOW_SPEED_LIMIT: "100000"
   GIT_HTTP_LOW_SPEED_TIME: "60"
 
 # A draft gets no tests: only `changes` runs, and `ready_for_review` starts the rest. video.yml and
@@ -59,7 +62,7 @@ jobs:
   # not come through the queue tests everything.
   changes:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 20
     permissions:
       actions: write
       contents: read
@@ -270,7 +273,7 @@ jobs:
       || needs.changes.outputs.guards == 'true'
       || needs.changes.outputs.web == 'true' || needs.changes.outputs.sdk == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     env:
       BUILD_TESTS: ${{ needs.changes.outputs.dotnet == 'true' || needs.changes.outputs.crates == 'true' || needs.changes.outputs.guards == 'true' }}
       # A pull request may not add or keep a package with a moderate-or-worse advisory (see
@@ -414,7 +417,7 @@ jobs:
     needs: [changes, build]
     if: needs.changes.outputs.dotnet == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -475,7 +478,7 @@ jobs:
     needs: [changes, build]
     if: needs.changes.outputs.guards == 'true' && !contains(fromJSON(needs.changes.outputs.passed || '[]'), 'guards')
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v5
       - uses: ./.github/actions/setup-dotnet
@@ -647,7 +650,7 @@ jobs:
     needs: [changes, build]
     if: needs.changes.outputs.web == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
     defaults:
       run:
         working-directory: src/Web
@@ -823,7 +826,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.web == 'true' && !contains(fromJSON(needs.changes.outputs.passed || '[]'), 'ui-copy')
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     env:
       # Pinned so CI and a workstation run the same rule engine.
       VALE_VERSION: 3.24.0
@@ -850,15 +853,19 @@ jobs:
     needs: [changes, build]
     if: needs.changes.outputs.dotnet == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
         part: [integration-projects, unit-projects]
     steps:
       - uses: actions/checkout@v5
+      - name: Start the pull of the test images
+        run: .github/scripts/pull-test-images.sh start postgres:17.12
       - uses: ./.github/actions/setup-dotnet
       - uses: ./.github/actions/dotnet-build-output
+      - name: The test images are there
+        run: .github/scripts/pull-test-images.sh wait
       - name: Infrastructure.Data and Connectors integration projects
         if: matrix.part == 'integration-projects'
         run: |
@@ -868,7 +875,7 @@ jobs:
           dotnet sln "$sln" add --include-references false \
             tests/Integration/Nocturne.Infrastructure.Data.Tests/Nocturne.Infrastructure.Data.Tests.csproj \
             tests/Integration/Nocturne.Connectors.Tests/Nocturne.Connectors.Tests.csproj
-          dotnet test "$sln" $DOTNET_TEST_HANG --no-build \
+          .github/scripts/with-test-disk-use.sh dotnet test "$sln" $DOTNET_TEST_HANG --no-build \
             --logger "trx;LogFileName=integration-db.trx" \
             -p:GenerateNSwagClient=false \
             --settings tests/coverage.runsettings \
@@ -879,7 +886,7 @@ jobs:
       - name: API unit project, real Postgres
         if: matrix.part == 'unit-projects'
         run: |
-          dotnet test tests/Unit/Nocturne.API.Tests/Nocturne.API.Tests.csproj $DOTNET_TEST_HANG \
+          .github/scripts/with-test-disk-use.sh dotnet test tests/Unit/Nocturne.API.Tests/Nocturne.API.Tests.csproj $DOTNET_TEST_HANG \
             --no-build \
             --filter "Category=Integration" \
             --logger "trx;LogFileName=integration-api.trx" \
@@ -891,7 +898,7 @@ jobs:
       - name: Infrastructure.Data unit project, real Postgres
         if: ${{ !cancelled() && matrix.part == 'unit-projects' }}
         run: |
-          dotnet test tests/Unit/Nocturne.Infrastructure.Data.Tests/Nocturne.Infrastructure.Data.Tests.csproj $DOTNET_TEST_HANG \
+          .github/scripts/with-test-disk-use.sh dotnet test tests/Unit/Nocturne.Infrastructure.Data.Tests/Nocturne.Infrastructure.Data.Tests.csproj $DOTNET_TEST_HANG \
             --no-build \
             --filter "Category=Integration" \
             --logger "trx;LogFileName=integration-data-unit.trx" \
@@ -918,7 +925,7 @@ jobs:
     needs: [changes, build]
     if: needs.changes.outputs.web == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 25
     defaults:
       run:
         working-directory: src/Web/packages/app
@@ -955,7 +962,7 @@ jobs:
     needs: [changes, build]
     if: needs.changes.outputs.web == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
@@ -1006,15 +1013,21 @@ jobs:
     needs: [changes, build]
     if: needs.changes.outputs.dotnet == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
-        runner: [1, 2]
+        runner: [1, 2, 3]
     steps:
       - uses: actions/checkout@v5
+      - name: Start the pull of the test images
+        run: >-
+          .github/scripts/pull-test-images.sh start postgres:17.12 mongo:7
+          nightscout/cgm-remote-monitor:15.0.9 nightscout/cgm-remote-monitor:15.0.6 nightscout/cgm-remote-monitor:latest_dev
       - uses: ./.github/actions/setup-dotnet
       - uses: ./.github/actions/dotnet-build-output
+      - name: The test images are there
+        run: .github/scripts/pull-test-images.sh wait
       - name: API integration, parity and migration tests
         env:
           RUNNER_INDEX: ${{ matrix.runner }}
@@ -1023,7 +1036,7 @@ jobs:
           filter="CiRunner=$RUNNER_INDEX"
           quarantined=$(tests/quarantine.sh exclude)
           [ -z "$quarantined" ] || filter+="&$quarantined"
-          dotnet test tests/Integration/Nocturne.API.Tests/Nocturne.API.Tests.csproj $DOTNET_TEST_HANG --no-build \
+          .github/scripts/with-test-disk-use.sh dotnet test tests/Integration/Nocturne.API.Tests/Nocturne.API.Tests.csproj $DOTNET_TEST_HANG --no-build \
             --filter "$filter" \
             --logger "trx;LogFileName=integration-api.trx" \
             --settings tests/coverage.runsettings \
@@ -1055,7 +1068,7 @@ jobs:
     needs: [changes, build]
     if: needs.changes.outputs.dotnet == 'true' && !contains(fromJSON(needs.changes.outputs.passed || '[]'), 'integration-api-quarantine')
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
       - uses: ./.github/actions/setup-dotnet
@@ -1069,6 +1082,9 @@ jobs:
             echo "No test is quarantined."
             exit 0
           fi
+          .github/scripts/pull-test-images.sh start postgres:17.12 mongo:7 \
+            nightscout/cgm-remote-monitor:15.0.9 nightscout/cgm-remote-monitor:15.0.6 nightscout/cgm-remote-monitor:latest_dev
+          .github/scripts/pull-test-images.sh wait
           dotnet test tests/Integration/Nocturne.API.Tests/Nocturne.API.Tests.csproj $DOTNET_TEST_HANG --no-build \
             --filter "$filter" \
             --logger "trx;LogFileName=integration-api-quarantine.trx" \
@@ -1181,7 +1197,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.e2e == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
       - uses: ./.github/actions/setup-pnpm
@@ -1334,7 +1350,7 @@ jobs:
       ${{ !cancelled() && (needs.changes.outputs.dotnet == 'true' || needs.changes.outputs.web == 'true'
       || needs.changes.outputs.desktop == 'true') }}
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 25
     permissions:
       contents: read
       actions: read
@@ -1343,8 +1359,13 @@ jobs:
       COVERAGE_PATCH_THRESHOLD: ${{ vars.COVERAGE_PATCH_THRESHOLD || '60' }}
     steps:
       - uses: actions/checkout@v5
-        with:
-          fetch-depth: 0
+      # The history for the baseline's search and the report's diff. The diff runs here so that the few
+      # contents it reads are fetched, and tried again, here too.
+      - name: History
+        if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+        run: .github/scripts/fetch-history.sh git diff --no-renames "$BASE_SHA...HEAD"
       - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: "11.0"
@@ -1391,7 +1412,7 @@ jobs:
           if [ "$DOTNET_TESTED" = true ]; then
             for name in unit-api-1 unit-api-2 unit-others \
                         integration-integration-projects integration-unit-projects \
-                        integration-api-1 integration-api-2; do
+                        integration-api-1 integration-api-2 integration-api-3; do
               found=(coverage-input/coverage-dotnet-"$name"/**/coverage.cobertura.xml)
               [ ${#found[@]} -gt 0 ] \
                 || echo "::warning::coverage-dotnet-$name did not arrive, so the .NET coverage is incomplete."
@@ -1637,7 +1658,7 @@ jobs:
     needs: [changes, build]
     if: needs.changes.outputs.dotnet == 'true' || needs.changes.outputs.sdk == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -1688,7 +1709,7 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: ${{ matrix.os == 'windows-latest' && 20 || 5 }}
+    timeout-minutes: 20
     defaults:
       run:
         shell: bash
@@ -1702,7 +1723,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.setup == 'true' && !contains(fromJSON(needs.changes.outputs.passed || '[]'), 'setup-script')
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
       - run: bash scripts/setup.test.sh

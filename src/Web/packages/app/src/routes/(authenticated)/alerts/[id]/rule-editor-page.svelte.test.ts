@@ -9,7 +9,12 @@ import {
   ALERT_SETTING_OPTIONS,
   TIGHT_ALERT_SETTING_OPTIONS,
 } from "#lib/test-stubs/alert-setting-options.js";
-import { remoteCommand, remoteQuery } from "#lib/test-stubs/remote-resource.js";
+import {
+  pendingQuery,
+  remoteCommand,
+  remoteQuery,
+  remoteQueryError,
+} from "#lib/test-stubs/remote-resource.js";
 
 const RULE_ID = "11111111-1111-1111-1111-111111111111";
 const OTHER_RULE_ID = "22222222-2222-2222-2222-222222222222";
@@ -45,6 +50,7 @@ const openStates = new (class {
   current = $state.raw<unknown[]>([]);
 })();
 let history = { items: [] as unknown[], totalCount: 0 };
+let unreadHistory: unknown;
 
 const refusal = vi.hoisted(() => ({
   error: new Error("network down") as unknown,
@@ -59,6 +65,7 @@ const refusal = vi.hoisted(() => ({
   replayed: [] as unknown[],
   update: (_input: unknown): Promise<unknown> => Promise.reject(refusal.error),
   remove: (): Promise<unknown> => Promise.reject(refusal.error),
+  keep: (_input: unknown): Promise<unknown> => Promise.reject(new Error("not under test")),
 }));
 
 const relay = vi.hoisted(() => ({ requirement: "none" }));
@@ -76,7 +83,7 @@ vi.mock("#lib/api/generated/alertRules.generated.remote.js", () => ({
       : Promise.reject(refusal.error)
   ),
   getInAppRecipients: () => remoteQuery(() => []),
-  keepChannel: remoteCommand(() => Promise.reject(new Error("not under test"))),
+  keepChannel: remoteCommand((input) => refusal.keep(input)),
   suggestAutoResolve: remoteCommand(() => Promise.resolve({ condition: null })),
   checkAutoResolveOverlap: remoteCommand(() => Promise.resolve({ overlaps: false })),
   classifyForecastUse: remoteCommand(() => Promise.resolve({ forecastUse: "none" })),
@@ -91,7 +98,7 @@ vi.mock("#lib/api/generated/stateSpans.generated.remote.js", () => ({
 }));
 
 vi.mock("#lib/api/generated/alerts.generated.remote.js", () => ({
-  getAlertHistory: () => remoteQuery(() => history),
+  getAlertHistory: () => unreadHistory ?? remoteQuery(() => history),
 }));
 
 vi.mock("#lib/api/generated/alertReplays.generated.remote.js", () => ({
@@ -432,6 +439,124 @@ describe("alert rule editor", () => {
       await new Promise((done) => setTimeout(done, 50));
       expect(tryToLeave("/alerts")).toBe(false);
       await expect.element(save()).toBeDisabled();
+    });
+  });
+
+  describe("the channels after a save", () => {
+    const SITE = "https://example.test/hook";
+    const webhook = (over: object = {}) => ({
+      id: "c-old",
+      channelType: "webhook",
+      destination: SITE,
+      state: "active",
+      typedIn: true,
+      ...over,
+    });
+    const save = () => page.getByRole("button", { name: "Save", exact: true });
+    const url = () => page.getByLabelText("Webhook URL");
+    const keep = () => page.getByRole("button", { name: "Keep this channel" });
+    const bodies: { channels: { destination?: string; secret?: string }[] }[] = [];
+
+    /** Answers every save with `channels`, as the server does with what it stored. */
+    function answerWith(...channels: object[]) {
+      bodies.length = 0;
+      refusal.update = (input) => {
+        bodies.push((input as { request: (typeof bodies)[number] }).request);
+        return Promise.resolve({ ...rule, channels });
+      };
+    }
+
+    async function open(...channels: object[]) {
+      rule = { ...original, channels } as unknown as AlertRuleResponse;
+      openRule(RULE_ID);
+      await render(RuleEditorPage, {});
+      await expect.element(page.getByLabelText("Name", { exact: true })).toBeVisible();
+    }
+
+    it("shows that a channel removed and added again is stopped, and keeps it by its new id", async () => {
+      answerWith(webhook({ id: "c-new", state: "stopped" }));
+      const kept = vi.fn().mockResolvedValue({ channels: [webhook({ id: "c-new" })] });
+      refusal.keep = kept;
+      await open(webhook({ state: "stopped" }));
+      await page.getByRole("button", { name: "Remove channel" }).click();
+      await page.getByRole("button", { name: "Add channel" }).click();
+      await page.getByRole("menuitem", { name: /Webhook/ }).click();
+      await url().fill(SITE);
+      expect(keep().elements()).toHaveLength(0);
+
+      await save().click();
+
+      await expect.element(page.getByTestId("channel-state")).toBeVisible();
+      await keep().click();
+      expect(kept).toHaveBeenCalledWith({ ruleId: RULE_ID, channelId: "c-new" });
+      await expect.element(page.getByTestId("channel-state")).not.toBeInTheDocument();
+    });
+
+    it("no longer calls an address stopped that was saved over", async () => {
+      answerWith(webhook({ id: "c-new", destination: "https://example.test/other" }));
+      await open(webhook({ state: "stopped" }));
+      await url().fill("https://example.test/other");
+      await save().click();
+      await expect.element(save()).toBeDisabled();
+
+      await url().fill(SITE);
+
+      await expect.element(save()).toBeEnabled();
+      expect(page.getByTestId("channel-state").elements()).toHaveLength(0);
+    });
+
+    it("sends an in-app channel of a member who left to its new recipient in the next save", async () => {
+      const me = "33333333-3333-3333-3333-333333333333";
+      const inApp = { id: "c1", channelType: "in_app", destination: OTHER_RULE_ID };
+      answerWith({ ...inApp, destination: me, recipient: { subjectId: me, canReceive: true } });
+      await open({ ...inApp, state: "no_recipient", recipient: { canReceive: false } });
+      await page.getByLabelText("Name", { exact: true }).fill("First");
+      await save().click();
+      await expect.element(save()).toBeDisabled();
+
+      await page.getByLabelText("Name", { exact: true }).fill("Second");
+      await save().click();
+
+      await expect.poll(() => bodies.length).toBe(2);
+      expect(bodies[1].channels[0].destination).toBe(me);
+    });
+
+    it("keeps text typed while the save ran, and has nothing more to save without it", async () => {
+      let answer = () => {};
+      refusal.update = () =>
+        new Promise(
+          (resolve) => (answer = () => resolve({ ...rule, channels: [webhook({ id: "c-new" })] }))
+        );
+      await open(webhook());
+      await page.getByLabelText("Name", { exact: true }).fill("First");
+      await save().click();
+      await expect.element(save()).toBeDisabled();
+      await page.getByLabelText("Description").fill("Typed later");
+      await page.getByLabelText("Label (optional)").fill("Work");
+      answer();
+
+      await expect.element(save()).toBeEnabled();
+      await expect.element(page.getByLabelText("Description")).toHaveValue("Typed later");
+      await expect.element(page.getByLabelText("Label (optional)")).toHaveValue("Work");
+      await page.getByLabelText("Description").fill("");
+      await page.getByLabelText("Label (optional)").fill("");
+      await expect.element(save()).toBeDisabled();
+    });
+
+    it("keeps the secret of a webhook whose address is changed and typed back", async () => {
+      answerWith(webhook({ hasSecret: true }));
+      await open(webhook({ hasSecret: true }));
+      const secret = page.getByLabelText("Signing secret (optional)");
+      await url().fill("https://example.test/other");
+      await expect.element(secret).toHaveAttribute("placeholder", "Shared with your receiver");
+      await url().fill(SITE);
+      await expect.element(secret).toHaveAttribute("placeholder", "Saved. Type to replace");
+      await page.getByLabelText("Name", { exact: true }).fill("First");
+
+      await save().click();
+
+      await expect.poll(() => bodies.length).toBe(1);
+      expect(bodies[0].channels[0].secret).toBeUndefined();
     });
   });
 
@@ -1269,6 +1394,31 @@ describe("alert rule editor", () => {
       await vi.waitFor(() => expect(saved).toHaveBeenCalledOnce());
       await expect.element(warning()).not.toBeInTheDocument();
     });
+  });
+});
+
+describe("past alerts that are not read", () => {
+  beforeEach(() => openRule(RULE_ID));
+  afterEach(() => {
+    unreadHistory = undefined;
+  });
+
+  it("does not say that it is empty while it loads", async () => {
+    unreadHistory = pendingQuery();
+    await render(RuleEditorPage, {});
+
+    await expect.element(page.getByRole("status", { name: "Loading" }).first()).toBeVisible();
+    expect(page.getByText("This alert has not started yet").elements()).toHaveLength(0);
+  });
+
+  it("says that it could not be read after a failure", async () => {
+    unreadHistory = remoteQueryError(new Error("no answer"));
+    await render(RuleEditorPage, {});
+
+    await expect
+      .element(page.getByText("Could not load the past alerts. Reload the page to try again."))
+      .toBeVisible();
+    expect(page.getByText("This alert has not started yet").elements()).toHaveLength(0);
   });
 });
 

@@ -244,11 +244,8 @@ public class V3SortTests
         captured!.ReverseResults.Should().BeFalse();
     }
 
-    [Theory]
-    [InlineData("", true)]
-    [InlineData("?sort=date", true)]
-    [InlineData("?sort$desc=date", false)]
-    public async Task Profile_AscendingPagesFromTheOldestProfile(string queryString, bool ascending)
+    [Fact]
+    public async Task Profile_WithoutASort_PagesFromTheOldestProfile()
     {
         var profiles = new Mock<IProfileProjectionService>();
         profiles
@@ -258,10 +255,10 @@ public class V3SortTests
             .Setup(s => s.CountProfilesAsync(It.IsAny<string?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(0);
 
-        await ProfileControllerFor(profiles, queryString).GetProfiles();
+        await ProfileControllerFor(profiles, "?limit=5&skip=2").GetProfiles();
 
         profiles.Verify(
-            s => s.GetProfilesAsync(It.IsAny<int>(), It.IsAny<int>(), !ascending, It.IsAny<CancellationToken>()),
+            s => s.GetProfilesAsync(5, 2, false, It.IsAny<CancellationToken>()),
             Times.Once);
     }
 

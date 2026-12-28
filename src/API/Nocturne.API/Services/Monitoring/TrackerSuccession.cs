@@ -246,6 +246,17 @@ public static class TrackerSuccession
         TrackerSchedule.ReasonForReplacement(definition.LifespanHours, run.StartedAt, startedAt);
 
     /// <summary>
+    /// The reason a person gave for the end of <paramref name="run"/> at <paramref name="endedAt"/>, or null. Nothing
+    /// records whether a person chose it, so one that is not the inferred one counts as chosen.
+    /// </summary>
+    private static CompletionReason? GivenReason(TrackerInstance run, DateTime endedAt) =>
+        run.CompletionReason == ReasonFor(run.Definition, run, endedAt) ? null : run.CompletionReason;
+
+    /// <summary>The reason of the ended <paramref name="run"/> when its end moves to <paramref name="endsAt"/>.</summary>
+    public static CompletionReason ReasonAt(TrackerInstance run, DateTime endsAt) =>
+        (run.CompletedAt is { } endedAt ? GivenReason(run, endedAt) : null) ?? ReasonFor(run.Definition, run, endsAt);
+
+    /// <summary>
     /// Takes back <paramref name="run"/>, which another start of the same change replaced, and ends what it had
     /// replaced where it ended itself, by the same record. A reason a person gave for the end of
     /// <paramref name="run"/> goes to those runs, since theirs is the end that stands. The caller broadcasts.
@@ -261,8 +272,7 @@ public static class TrackerSuccession
                     || await tx.RevertStartAsync(run.DefinitionId, startedBy, endedAt, token) is not { } revert)
                     return null;
 
-                // Nothing records whether a person chose the reason, so one that is not the inferred one counts as chosen.
-                var given = run.CompletionReason == ReasonFor(run.Definition, run, endedAt) ? null : run.CompletionReason;
+                var given = GivenReason(run, endedAt);
                 List<TrackerInstance> ended = [];
                 foreach (var replaced in revert.Reopened)
                     if (await tx.CompleteInstanceAsync(

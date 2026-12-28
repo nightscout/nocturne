@@ -280,6 +280,24 @@ public interface IStateSpanRepository
         IReadOnlyCollection<string> keys, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// The suspensions no stored record supports among the first <paramref name="count"/> the folds opened after
+    /// <paramref name="after"/>, by start then row id: those whose device status or Pump Suspend is stored deleted, or is an
+    /// event of another type now. One a person edited, as far back as the audit log goes, is not among them. Nor is one of a
+    /// status that a cleanup took: a delete of many by date, one that no person or app asked for, or one that left no status of
+    /// its device within a day before or after the suspension's start.
+    /// </summary>
+    /// <returns>Their keys, and the last suspension read, null when there are no more.</returns>
+    Task<(IReadOnlyList<string> Keys, (DateTime Start, Guid Id)? Last)> GetUnsupportedPumpSuspensionsAsync(
+        (DateTime Start, Guid Id)? after, int count, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Restores the suspension last stored under each of <paramref name="keys"/> when the system deleted it, a person had
+    /// edited it, and nothing is stored under the key since.
+    /// </summary>
+    Task<IReadOnlyList<RestoredPumpSuspension>> RestoreEditedPumpSuspensionsAsync(
+        IReadOnlyCollection<string> keys, WriteOrigin origin, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Whether a person corrected, at <paramref name="since"/> or later, the pump suspension that statuses from
     /// <paramref name="from"/> through <paramref name="through"/> repeat: deleted it, or edited it and it has ended. It is keyed to one of
     /// <paramref name="statusKeys"/>, or a device event opened it and it ran during them. One deleted while it was open

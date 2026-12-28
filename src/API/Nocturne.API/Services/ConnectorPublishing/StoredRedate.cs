@@ -34,20 +34,40 @@ internal static class StoredRedate
     /// <see cref="Record{T}"/> for a span, with its end. The origin and its evidence follow the record's, to be settled
     /// again for the new start (<see cref="ReportedTempBasals.SettleAsync"/>). With <paramref name="keepLength"/>
     /// the span keeps its stored length, so its end moves by what its start moves, because what ends the
-    /// span lies beyond the events read. A stored span with no end keeps none.
+    /// span lies beyond the events read. A stored span with no end keeps none. A start or a length that a person set stays.
     /// </summary>
     /// <returns>Whether <paramref name="stored"/> moved.</returns>
     public static bool Span(TempBasal stored, TempBasal span, bool keepLength)
     {
-        var end = keepLength ? stored.EndTimestamp + (span.StartTimestamp - stored.StartTimestamp) : span.EndTimestamp;
-        if (stored.StartTimestamp == span.StartTimestamp && stored.EndTimestamp == end && stored.UtcOffset == span.UtcOffset)
+        IPersonEditable edits = stored;
+        var start = edits.HoldsEdit(nameof(IV4Record.Timestamp)) ? stored.StartTimestamp : span.StartTimestamp;
+        var length = keepLength || edits.HoldsEdit(nameof(TempBasal.EndTimestamp))
+            ? stored.EndTimestamp - stored.StartTimestamp
+            : span.EndTimestamp - span.StartTimestamp;
+        var end = start + length;
+        if (stored.StartTimestamp == start && stored.EndTimestamp == end && stored.UtcOffset == span.UtcOffset)
             return false;
 
-        stored.StartTimestamp = span.StartTimestamp;
+        stored.StartTimestamp = start;
         stored.EndTimestamp = end;
         stored.UtcOffset = span.UtcOffset;
         stored.Origin = span.Origin;
         stored.OriginEvidence = span.OriginEvidence;
+        return true;
+    }
+
+    /// <summary>
+    /// Gives a stored span that starts where <paramref name="span"/> does its end, and changes nothing else. An unknown
+    /// end replaces no known one, and an end that a person set stays.
+    /// </summary>
+    /// <returns>Whether <paramref name="stored"/> took another end.</returns>
+    public static bool End(TempBasal stored, TempBasal span)
+    {
+        if (span.EndTimestamp is not { } end || stored.EndTimestamp == end || stored.StartTimestamp != span.StartTimestamp
+            || ((IPersonEditable)stored).HoldsEdit(nameof(TempBasal.EndTimestamp)))
+            return false;
+
+        stored.EndTimestamp = end;
         return true;
     }
 

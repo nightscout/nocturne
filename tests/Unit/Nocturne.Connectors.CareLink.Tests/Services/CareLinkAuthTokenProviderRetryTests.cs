@@ -118,6 +118,20 @@ public class CareLinkAuthTokenProviderRetryTests
         handler.LoginPosts.Should().Be(1, "only a real rejection falls through to one credential login");
     }
 
+    [Fact]
+    public async Task GetValidTokenAsync_WithATokenOfAnotherUsername_DoesNotSendItAndTriesThePasswordOnce()
+    {
+        var handler = new CareLinkLoginHandler { LoginPageBody = "Wrong username or password" };
+
+        var run = await AuthenticateAsync(
+            handler, refreshToken: "seed-refresh-token", refreshTokenUsername: "before@example.com");
+
+        handler.TokenPosts.Should().Be(0);
+        handler.LoginPosts.Should().Be(1);
+        run.Cache.GetSignInFailure("CareLink", run.TenantId).Should().Be(
+            ConnectorSyncReason.SignInCredentialsRefused, "the person is asked for the password of the new username");
+    }
+
     /// <summary>
     ///     CloudFront's WAF answers the authorize endpoint with a 403 and a page carrying no login
     ///     form. Rebuilding the login cannot clear it, and a WAF block says nothing about the member's
@@ -179,7 +193,7 @@ public class CareLinkAuthTokenProviderRetryTests
 
     private static async Task<AuthRun> AuthenticateAsync(
         HttpMessageHandler handler, int maxRetryAttempts = 3, string? refreshToken = null,
-        CancellationToken cancellationToken = default)
+        string? refreshTokenUsername = null, CancellationToken cancellationToken = default)
     {
         var tenantId = Guid.NewGuid();
         var tenantAccessor = SettableTenantAccessor.Resolved(tenantId);
@@ -197,19 +211,22 @@ public class CareLinkAuthTokenProviderRetryTests
             retryDelay.Object,
             handler);
 
-        if (refreshToken != null)
-            provider.InitializeFromSecrets(
-                refreshToken, CareLinkLoginHandler.ClientId, CareLinkLoginHandler.TokenUrl, audience: null);
+        var config = new CareLinkConnectorConfiguration
+        {
+            Username = "user@example.com",
+            Password = "hunter2",
+            Server = "EU",
+            MaxRetryAttempts = maxRetryAttempts,
+            RefreshToken = refreshToken,
+            RefreshTokenUsername = refreshTokenUsername,
+        };
+        config.HoldStoredSecrets(new Dictionary<string, string>
+        {
+            ["client_id"] = CareLinkLoginHandler.ClientId,
+            ["token_url"] = CareLinkLoginHandler.TokenUrl,
+        });
 
-        var token = await provider.GetValidTokenAsync(
-            new CareLinkConnectorConfiguration
-            {
-                Username = "user@example.com",
-                Password = "hunter2",
-                Server = "EU",
-                MaxRetryAttempts = maxRetryAttempts
-            },
-            cancellationToken);
+        var token = await provider.GetValidTokenAsync(config, cancellationToken);
 
         return new AuthRun(token, cache, tenantId);
     }

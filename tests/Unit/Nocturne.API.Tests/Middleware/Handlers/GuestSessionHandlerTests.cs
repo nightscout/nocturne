@@ -195,7 +195,7 @@ public class GuestSessionHandlerTests
         var capped = await new OAuthGrantRepository(unit).CapGrantsCreatedByAsync(
             _dataOwnerId, notAfter, DateTime.UtcNow, CancellationToken.None);
         await unit.Context.SaveChangesAsync();
-        new GrantRevocationService(_sessionCache, new MemoryCache(new MemoryCacheOptions())).EvictSessions(capped);
+        new GrantRevocationService(_sessionCache, new MemoryCache(new MemoryCacheOptions())).EvictAtEnd(unit, capped);
     }
 
     [Fact]
