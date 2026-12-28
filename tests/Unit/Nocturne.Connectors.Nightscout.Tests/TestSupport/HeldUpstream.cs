@@ -6,6 +6,7 @@ using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Nightscout.Configurations;
 using Nocturne.Connectors.Nightscout.Services.WriteBack;
 using Nocturne.Core.Contracts.Treatments;
+using Nocturne.Infrastructure.Outbound;
 
 namespace Nocturne.Connectors.Nightscout.Tests.TestSupport;
 
@@ -24,15 +25,27 @@ internal sealed class HeldUpstream
         WriteBackBatchSize = 50,
     };
 
-    public HeldUpstream() => _handler.Respond = uri => Refuses(uri)
-        ? new HttpResponseMessage(HttpStatusCode.InternalServerError)
-        : new HttpResponseMessage(HttpStatusCode.OK)
+    public HeldUpstream() => _handler.Respond = Answer;
+
+    private HttpResponseMessage Answer(Uri uri)
+    {
+        Permits.Add(PrivateAddressPermit.Origins);
+        return Refuses(uri) ? new HttpResponseMessage(HttpStatusCode.InternalServerError) : new HttpResponseMessage(HttpStatusCode.OK)
         {
             Content = new StringContent(
                 uri.Query.Contains("find[identifier]", StringComparison.Ordinal) ? ByIdentifier
                 : uri.Query.Contains("find[_id][$in]", StringComparison.Ordinal) ? ByStringId
                 : uri.Query.Contains("find[_id]=", StringComparison.Ordinal) ? ById : "[]"),
         };
+    }
+
+    /// <summary>The origins the permit of each request was for.</summary>
+    public List<IReadOnlyCollection<string>> Permits { get; } = [];
+
+    public string[] ApprovedOrigins
+    {
+        init => _config.ApproveOrigins(value);
+    }
 
     public string ById { get; set; } = "[]";
 

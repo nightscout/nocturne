@@ -88,6 +88,7 @@ public class GoalsController(
     internal const string PredecessorReplacedCode = "goal_predecessor_replaced";
     internal const string PredecessorProposedCode = "goal_predecessor_proposed";
     internal const string WrongStateCode = "goal_wrong_state";
+    internal const string TooManyProposalsCode = "goal_too_many_proposals";
 
     /// <summary>The person's goals, oldest first, each with its record, its steps and its progress for the caller.</summary>
     /// <param name="progress">
@@ -284,6 +285,10 @@ public class GoalsController(
         GoalChange.WrongState => this.ProblemWithCode(
             WrongStateCode,
             "The goal is not in a state that allows this.",
+            StatusCodes.Status409Conflict),
+        GoalChange.TooManyProposals => this.ProblemWithCode(
+            TooManyProposalsCode,
+            $"You already have {GoalLimits.MaxOpenProposals} proposals that wait for an owner. An owner must answer one first.",
             StatusCodes.Status409Conflict),
         GoalChange.OtherFact => this.BadRequestValidationProblem(new Dictionary<string, string[]>
         {

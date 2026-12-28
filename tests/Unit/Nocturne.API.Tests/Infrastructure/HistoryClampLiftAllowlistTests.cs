@@ -157,6 +157,8 @@ public class HistoryClampLiftAllowlistTests
         // The records a person added to the group of a re-sent record follow it to the id its source names, hidden
         // ones too, since half a meal left behind is another meal. No row is answered.
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/TreatmentGroups.cs: TreatmentGroups.MoveAsync",
+        // Whether a key's activation belongs to another kind of writer only decides whether the upload is refused.
+        "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/ProfileActivationRepository.cs: ProfileActivationRepository.IsHeldByAnotherWriterAsync",
         // The unique legacy-id index spans the tenant, so an insert checks the ids hidden rows hold; the
         // check only decides whether to insert, and returns no row.
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/V4RepositoryBase.cs: V4RepositoryBase.BlockingLegacyIdsAsync",

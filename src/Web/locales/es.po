@@ -71951,220 +71951,220 @@ msgstr "Introduce un nombre para mostrar."
 
 #: src/lib/support/report-mailto.svelte.ts
 msgid "Paste the copied report here."
-msgstr ""
+msgstr "Pega aquí el informe copiado."
 
 #: src/lib/components/connectors/TidepoolFingerSticksNotice.svelte
 #: src/lib/utils/notification-labels.svelte.ts
 msgid "Glucose alerts need a sensor"
-msgstr ""
+msgstr "Las alertas de glucemia necesitan un sensor"
 
 #: src/lib/utils/notification-labels.svelte.ts
 msgid "Nocturne gets finger sticks from Tidepool, but no sensor readings. Glucose alerts and time in range use only sensor readings, so they do not work without a sensor. Nocturne shows your finger sticks as BG checks."
-msgstr ""
+msgstr "Nocturne recibe de Tidepool las mediciones de glucemia por punción, pero no las lecturas del sensor. Las alertas de glucemia y el tiempo en rango solo utilizan lecturas del sensor, por lo que no funcionan sin uno. Nocturne muestra las mediciones por punción como controles de glucemia (BG)."
 
 #: src/lib/components/alerts/RelayFallbackCard.svelte
 msgid "(unavailable)"
-msgstr ""
+msgstr "(no disponible)"
 
 #: src/lib/components/alerts/channelState.svelte.ts
 msgid "This channel has stopped. Keep it or remove it."
-msgstr ""
+msgstr "Este canal ha dejado de funcionar. Puedes conservarlo o eliminarlo."
 
 #: src/lib/components/alerts/channelState.svelte.ts
 msgid "This channel has stopped. Replace it or remove it."
-msgstr ""
+msgstr "Este canal ha dejado de funcionar. Sustitúyelo o elimínalo."
 
 #: src/lib/components/alerts/channelState.svelte.ts
 msgid "This channel has no recipient. Replace it or remove it."
-msgstr ""
+msgstr "Este canal no tiene destinatario. Sustitúyelo o elimínalo."
 
 #: src/lib/components/alerts/channelState.svelte.ts
 msgid "Nocturne Relay does not send alerts now. Wait until it does, or remove this channel."
-msgstr ""
+msgstr "Nocturne Relay no está enviando alertas en este momento. Espera a que vuelva a hacerlo o elimina este canal."
 
 #: src/lib/components/alerts/channelState.svelte.ts
 msgid "This channel does not send. Replace it or remove it."
-msgstr ""
+msgstr "Este canal no envía alertas. Sustitúyelo o elimínalo."
 
 #. 0: channelService(kind)
 #: src/lib/components/alerts/channelText.svelte.ts
 msgid "{0} is not set up on this server, or it did not start. This channel sends nothing."
-msgstr ""
+msgstr "{0} no está configurado en este servidor o no se ha iniciado. Este canal no envía nada."
 
 #: src/lib/components/alerts/channelText.svelte.ts
 msgid "The Nocturne bot does not respond now. Alerts to this channel may not arrive."
-msgstr ""
+msgstr "El bot de Nocturne no responde en este momento. Es posible que las alertas de este canal no lleguen."
 
 #: src/lib/components/alerts/channelText.svelte.ts
 msgid "This channel uses Nocturne Relay, which does not send alerts now."
-msgstr ""
+msgstr "Este canal utiliza Nocturne Relay, que no está enviando alertas en este momento."
 
 #: src/lib/components/entries/entry-group.svelte.ts
 msgid "Could not find this entry."
-msgstr ""
+msgstr "No se ha podido encontrar esta entrada."
 
 #: src/lib/components/entries/entry-group.svelte.ts
 msgid "Could not load this entry. Try again."
-msgstr ""
+msgstr "No se ha podido cargar esta entrada. Inténtalo de nuevo."
 
 #: src/lib/components/connectors/TidepoolFingerSticksNotice.svelte
 msgid "Nocturne stores finger sticks from Tidepool as BG checks, not as sensor readings. Glucose alerts and time in range use only sensor readings, so they do not work without a sensor. The \"Sync manual BG\" setting controls the finger sticks."
-msgstr ""
+msgstr "Nocturne guarda las mediciones por punción de Tidepool como controles de glucemia (BG), no como lecturas del sensor. Las alertas de glucemia y el tiempo en rango solo utilizan lecturas del sensor, por lo que no funcionan sin uno. El ajuste «Sincronizar glucemia manual» controla la sincronización de estas mediciones."
 
 #: src/lib/components/support/IssueCreatorDialog.svelte
 msgid "Your name and email address are sent only if they are shown here."
-msgstr ""
+msgstr "Tu nombre y tu dirección de correo electrónico solo se envían si aparecen aquí."
 
 #: src/lib/components/support/IssueCreatorDialog.svelte
 msgid "Your name and email address are not sent with this report, because this session is not your own sign-in. The support team cannot reply to you."
-msgstr ""
+msgstr "Tu nombre y tu dirección de correo electrónico no se envían con este informe porque esta sesión no corresponde a tu propia cuenta. El equipo de soporte no podrá responderte."
 
 #: src/lib/components/support/IssueCreatorDialog.svelte
 msgid "No email address on your account"
-msgstr ""
+msgstr "Tu cuenta no tiene ninguna dirección de correo electrónico"
 
 #: src/lib/components/support/IssueCreatorDialog.svelte
 msgid "Email for replies"
-msgstr ""
+msgstr "Correo electrónico para recibir respuestas"
 
 #: src/lib/components/support/IssueCreatorDialog.svelte
 msgid "Your name, email address and site are sent to the support team with this report, so that they can reply to you."
-msgstr ""
+msgstr "Tu nombre, tu dirección de correo electrónico y tu sitio se envían al equipo de soporte junto con este informe para que puedan responderte."
 
 #: src/lib/components/support/IssueCreatorDialog.svelte
 msgid "Your report was sent."
-msgstr ""
+msgstr "Tu informe se ha enviado."
 
 #: src/lib/components/support/IssueCreatorDialog.svelte
 msgid "You are signed out. Open Nocturne in a new tab and sign in. Then go back here and send your report again. Your entries stay here."
-msgstr ""
+msgstr "Has cerrado sesión. Abre Nocturne en una pestaña nueva e inicia sesión. Después, vuelve aquí y envía el informe de nuevo. Los datos que has introducido se conservarán."
 
 #: src/lib/components/support/IssueCreatorDialog.svelte
 msgid "Nocturne could not send your report. Send it by email to <0/>"
-msgstr ""
+msgstr "Nocturne no ha podido enviar tu informe. Envíalo por correo electrónico a <0/>"
 
 #: src/lib/components/support/IssueCreatorDialog.svelte
 msgid "\"Open email\" also copies the report. If the email does not have the full report, paste it there. Attach your screenshots to the email. Your entries stay here if you want to try again."
-msgstr ""
+msgstr "«Abrir correo» también copia el informe. Si el correo no incluye el informe completo, pégalo en el mensaje. Adjunta las capturas de pantalla al correo. Los datos que has introducido se conservarán por si quieres volver a intentarlo."
 
 #: src/lib/components/support/IssueCreatorDialog.svelte
 msgid "Nocturne could not send your report. Your entries stay here. Go back and try again, or copy the report to keep it."
-msgstr ""
+msgstr "Nocturne no ha podido enviar tu informe. Los datos que has introducido se conservarán. Vuelve atrás e inténtalo de nuevo o copia el informe para guardarlo."
 
 #: src/lib/components/support/IssueCreatorDialog.svelte
 msgid "<0/> Open email"
-msgstr ""
+msgstr "<0/> Abrir correo"
 
 #: src/lib/components/support/IssueCreatorDialog.svelte
 msgid "<0/> Copy report"
-msgstr ""
+msgstr "<0/> Copiar informe"
 
 #: src/lib/components/support/IssueCreatorDialog.svelte
 msgid "PNG, JPEG, WebP, GIF - max 5 MB each, 10 MB in total"
-msgstr ""
+msgstr "PNG, JPEG, WebP y GIF: máximo 5 MB por archivo y 10 MB en total"
 
 #: src/lib/components/support/IssueCreatorDialog.svelte
 msgid "Enter a full email address, or clear this field."
-msgstr ""
+msgstr "Introduce una dirección de correo electrónico completa o deja este campo vacío."
 
 #: src/lib/components/support/IssueCreatorDialog.svelte
 msgid "The email address on your account is not confirmed. If you enter an address here, the support team replies to it instead."
-msgstr ""
+msgstr "La dirección de correo electrónico de tu cuenta no está confirmada. Si introduces aquí otra dirección, el equipo de soporte responderá a esa dirección."
 
 #: src/lib/components/support/IssueCreatorDialog.svelte
 msgid "Your account has no email address. The support team can reply only if you enter one."
-msgstr ""
+msgstr "Tu cuenta no tiene una dirección de correo electrónico. El equipo de soporte solo podrá responderte si introduces una."
 
 #: src/lib/components/support/IssueCreatorDialog.svelte
 msgid "Email for replies (optional)"
-msgstr ""
+msgstr "Correo electrónico para recibir respuestas (opcional)"
 
 #: src/lib/components/support/IssueCreatorDialog.svelte
 msgid "About you"
-msgstr ""
+msgstr "Sobre ti"
 
 #: src/lib/components/support/IssueCreatorDialog.svelte
 msgid "Everything you enable here is sent with your report. Check the preview before you send."
-msgstr ""
+msgstr "Todo lo que actives aquí se enviará junto con el informe. Revisa la vista previa antes de enviarlo."
 
 #: src/lib/components/support/IssueCreatorDialog.svelte
 msgid "If Nocturne cannot send it, you can copy it or send it by email."
-msgstr ""
+msgstr "Si Nocturne no puede enviarlo, puedes copiarlo o enviarlo por correo electrónico."
 
 #: src/lib/components/support/IssueCreatorDialog.svelte
 msgid "If Nocturne cannot send it, a public GitHub form opens with the report in it. Your name and email address are not in that form."
-msgstr ""
+msgstr "Si Nocturne no puede enviarlo, se abrirá un formulario público de GitHub con el informe. El formulario no incluirá tu nombre ni tu dirección de correo electrónico."
 
 #: src/lib/components/support/IssueCreatorDialog.svelte
 msgid "Your report goes to the support team with everything you enable here. <0/>"
-msgstr ""
+msgstr "El informe se enviará al equipo de soporte con todo lo que actives aquí. <0/>"
 
 #: src/lib/components/support/IssueCreatorDialog.svelte
 msgid "Site address"
-msgstr ""
+msgstr "Dirección del sitio"
 
 #: src/lib/components/support/IssueCreatorDialog.svelte
 msgid "The first part of the address of your site"
-msgstr ""
+msgstr "La primera parte de la dirección de tu sitio"
 
 #: src/lib/components/trackers/TrackerDefinitionsTab.svelte
 msgid "Alert off"
-msgstr ""
+msgstr "Alerta desactivada"
 
 #: src/lib/components/trackers/TrackerReservoirFields.svelte
 msgid "The low reservoir alert is off. To turn it on, open the Alerts page."
-msgstr ""
+msgstr "La alerta de nivel bajo del depósito está desactivada. Para activarla, abre la página Alertas."
 
 #: src/lib/components/trackers/TrackerThresholdRow.svelte
 msgid "The alert for this threshold is off. To turn it on, open Channels."
-msgstr ""
+msgstr "La alerta para este umbral está desactivada. Para activarla, abre Canales."
 
 #: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
 msgid "No sensor readings"
-msgstr ""
+msgstr "No hay lecturas del sensor"
 
 #: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
 msgid "This site gets finger sticks but no sensor readings."
-msgstr ""
+msgstr "Este sitio recibe mediciones por punción, pero no lecturas del sensor."
 
 #. 0: name
 #: src/routes/(authenticated)/settings/timezone/+page.svelte
 msgid "{0}: not started yet."
-msgstr ""
+msgstr "{0}: todavía no se ha iniciado."
 
 #. 0: name
 #: src/routes/(authenticated)/settings/timezone/+page.svelte
 msgid "{0}: the re-import is in progress."
-msgstr ""
+msgstr "{0}: la reimportación está en curso."
 
 #: src/routes/(authenticated)/settings/timezone/+page.svelte
 msgid "The re-import did not start."
-msgstr ""
+msgstr "La reimportación no se ha iniciado."
 
 #: src/routes/(authenticated)/settings/timezone/+page.svelte
 msgid "Could not load the result of the re-import."
-msgstr ""
+msgstr "No se ha podido cargar el resultado de la reimportación."
 
 #: src/routes/(authenticated)/settings/timezone/+page.svelte
 msgid "The re-import is in progress. It continues if you close this page."
-msgstr ""
+msgstr "La reimportación está en curso. Continuará aunque cierres esta página."
 
 #. 0: formatDateTime(recorrection.startedAt)
 #: src/routes/(authenticated)/settings/timezone/+page.svelte
 msgid "Last re-import: {0}"
-msgstr ""
+msgstr "Última reimportación: {0}"
 
 #: src/routes/(authenticated)/settings/timezone/+page.svelte
 msgid "When it ends, re-import the data again."
-msgstr ""
+msgstr "Cuando termine, vuelve a reimportar los datos."
 
 #: src/routes/(authenticated)/settings/timezone/+page.svelte
 msgid "Re-import the data again to correct it."
-msgstr ""
+msgstr "Vuelve a reimportar los datos para corregirlos."
 
 #: src/routes/(authenticated)/settings/timezone/+page.svelte
 msgid "Your timezone history changed after this re-import started. <0/>"
-msgstr ""
+msgstr "El historial de zonas horarias ha cambiado desde que comenzó esta reimportación. <0/>"
 
 #: src/routes/(authenticated)/settings/timezone/+page.svelte
 msgid "Nocturne could not read # dose. If Nocturne already has a copy of it, the time of that copy did not change."
@@ -72174,122 +72174,122 @@ msgstr[1] ""
 
 #: src/routes/(unauthenticated)/setup/(guided)/alerts/AlertSetup.svelte
 msgid "These alerts have their own channels, which are not shown here:"
-msgstr ""
+msgstr "Estas alertas tienen sus propios canales, que no se muestran aquí:"
 
 #: src/routes/(unauthenticated)/setup/(guided)/alerts/AlertSetup.svelte
 msgid "When you save, these alerts lose their own channels and use the channels shown here:"
-msgstr ""
+msgstr "Al guardar, estas alertas dejarán de utilizar sus propios canales y pasarán a utilizar los que se muestran aquí:"
 
 #: src/routes/(unauthenticated)/setup/(guided)/alerts/AlertSetup.svelte
 msgid "This alert has no channel, so it alerts nobody:"
-msgstr ""
+msgstr "Esta alerta no tiene ningún canal, por lo que no avisará a nadie:"
 
 #: src/routes/(unauthenticated)/setup/(guided)/alerts/AlertSetup.svelte
 msgid "This alert has no channel. When you save, it gets the channels shown here:"
-msgstr ""
+msgstr "Esta alerta no tiene ningún canal. Al guardar, utilizará los canales que se muestran aquí:"
 
 #: src/routes/(unauthenticated)/setup/(guided)/alerts/AlertSetup.svelte
 msgid "Do not change the channels of the other alerts"
-msgstr ""
+msgstr "No cambiar los canales de las demás alertas"
 
 #: src/routes/(unauthenticated)/setup/(guided)/alerts/AlertSetup.svelte
 msgid "Use these channels for every alert"
-msgstr ""
+msgstr "Utilizar estos canales para todas las alertas"
 
 #. 0: label(rule.kind!)
 #: src/routes/(unauthenticated)/setup/(guided)/alerts/AlertSetup.svelte
 msgid "{0} goes only to other members in Nocturne, and a test alert does not go to them. To finish the setup, add a channel that sends to you."
-msgstr ""
+msgstr "{0} solo se envía a otros miembros de Nocturne, y las alertas de prueba no les llegan. Para completar la configuración, añade un canal que te envíe alertas a ti."
 
 #: src/routes/(unauthenticated)/setup/(guided)/alerts/AlertSetup.svelte
 msgid "These channels do not send alerts now. When they can send again, send another test."
-msgstr ""
+msgstr "Estos canales no están enviando alertas en este momento. Cuando vuelvan a funcionar, realiza otra prueba."
 
 #. 0: breakdown.excessCarbs
 #. 0: meal.excessCarbs
 #: src/lib/components/entries/FoodBreakdown.svelte
 #: src/lib/components/meals/MealsTable.svelte
 msgid "The foods are {0}g more than the entry."
-msgstr ""
+msgstr "Los alimentos suman {0} g más que el valor registrado."
 
 #: src/lib/components/connectors/CareLinkConnectPanel.svelte
 msgid "The sign-in expired. Connect CareLink again."
-msgstr ""
+msgstr "La sesión ha caducado. Vuelve a conectar CareLink."
 
 #: src/lib/components/connectors/CareLinkConnectPanel.svelte
 msgid "Could not store the CareLink account."
-msgstr ""
+msgstr "No se ha podido guardar la cuenta de CareLink."
 
 #. 0: OLDEST_DESKTOP_VERSION
 #: src/lib/components/connectors/CareLinkConnectPanel.svelte
 msgid "You need version {0} or later of the desktop app."
-msgstr ""
+msgstr "Necesitas la versión {0} o posterior de la aplicación de escritorio."
 
 #. 0: signedInUsername
 #: src/lib/components/connectors/CareLinkConnectPanel.svelte
 msgid "You signed in as {0}. Use it?"
-msgstr ""
+msgstr "Has iniciado sesión como {0}. ¿Quieres utilizar esta cuenta?"
 
 #: src/lib/components/connectors/CareLinkConnectPanel.svelte
 msgid "Which account did you use?"
-msgstr ""
+msgstr "¿Con qué cuenta has iniciado sesión?"
 
 #: src/lib/components/connectors/CareLinkConnectPanel.svelte
 msgid "Nocturne could not read the account name. Enter the name that you signed in with."
-msgstr ""
+msgstr "Nocturne no ha podido leer el nombre de la cuenta. Introduce el nombre con el que has iniciado sesión."
 
 #: src/lib/components/connectors/CareLinkConnectPanel.svelte
 msgid "This site does not use the account until you confirm it. You have 10 minutes."
-msgstr ""
+msgstr "Este sitio no utilizará la cuenta hasta que la confirmes. Tienes 10 minutos para hacerlo."
 
 #: src/lib/components/connectors/CareLinkConnectPanel.svelte
 msgid "CareLink account name"
-msgstr ""
+msgstr "Nombre de la cuenta de CareLink"
 
 #: src/lib/components/connectors/CareLinkConnectPanel.svelte
 msgid "Yes, use this account"
-msgstr ""
+msgstr "Sí, utilizar esta cuenta"
 
 #: src/lib/components/connectors/ConnectionDetailDialog.svelte
 msgid "Belongs to this site"
-msgstr ""
+msgstr "Pertenece a este sitio"
 
 #: src/lib/components/members/PublicAccessCard.svelte
 msgid "The link was replaced elsewhere, so nothing was changed."
-msgstr ""
+msgstr "El enlace se ha sustituido desde otro lugar, por lo que no se ha realizado ningún cambio."
 
 #: src/lib/components/members/PublicAccessCard.svelte
 msgid "The link was replaced elsewhere, so nothing was changed. The new link could not be loaded. Reload the page."
-msgstr ""
+msgstr "El enlace se ha sustituido desde otro lugar, por lo que no se ha realizado ningún cambio. No se ha podido cargar el nuevo enlace. Recarga la página."
 
 #: src/lib/components/members/PublicAccessCard.svelte
 msgid "The link was replaced elsewhere, so nothing was changed. To replace the link that is on now, select Regenerate again."
-msgstr ""
+msgstr "El enlace se ha sustituido desde otro lugar, por lo que no se ha realizado ningún cambio. Para sustituir el enlace actual, vuelve a seleccionar «Regenerar»."
 
 #: src/lib/components/members/PublicAccessCard.svelte
 msgid "The link was replaced. To replace the link that is on now, select Regenerate again."
-msgstr ""
+msgstr "El enlace se ha sustituido. Para sustituir el enlace actual, vuelve a seleccionar «Regenerar»."
 
 #: src/lib/components/members/PublicAccessCard.svelte
 msgid "The link was replaced."
-msgstr ""
+msgstr "El enlace se ha sustituido."
 
 #: src/lib/components/reports/loop-analysis/settings-evidence-labels.svelte.ts
 msgid "This figure points to more insulin. Part of it depends on something that this block cannot check with its own data. It can be another figure, the profile, the estimate of the insulin curve, or the episodes that the report did not use."
-msgstr ""
+msgstr "Esta cifra apunta a una mayor cantidad de insulina. Parte de ella depende de algo que este bloque no puede comprobar con sus propios datos. Puede tratarse de otra cifra, del perfil, de la estimación de la curva de insulina o de los episodios que el informe no ha utilizado."
 
 #: src/lib/components/reports/loop-analysis/settings-evidence-labels.svelte.ts
 msgid "The report did not use episodes that started or ended near LOW or HIGH. If glucose decreased to LOW or from HIGH in them, the figure can show more insulin than is necessary."
-msgstr ""
+msgstr "El informe no ha utilizado los episodios que comenzaron o terminaron cerca de LOW o HIGH. Si la glucemia descendió hasta LOW o desde HIGH durante esos episodios, la cifra puede mostrar más insulina de la necesaria."
 
 #: src/lib/components/reports/loop-analysis/settings-evidence-labels.svelte.ts
 msgid "Confidence increases when more episodes start and end inside the range that the sensor can measure."
-msgstr ""
+msgstr "La fiabilidad aumenta cuando más episodios comienzan y terminan dentro del rango que puede medir el sensor."
 
 #: src/lib/components/reports/loop-analysis/settings-evidence-labels.svelte.ts
 msgid "The sensor showed LOW or HIGH near the start or end"
-msgstr ""
+msgstr "El sensor mostró LOW o HIGH cerca del inicio o del final"
 
 #: src/lib/components/connectors/ConnectorSetup.svelte
 msgid "CareLink gave this username. It replaces the name that you entered."
-msgstr ""
+msgstr "CareLink ha proporcionado este nombre de usuario. Sustituye al nombre que habías introducido."

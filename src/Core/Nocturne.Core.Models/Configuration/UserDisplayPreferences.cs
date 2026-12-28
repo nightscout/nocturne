@@ -87,7 +87,9 @@ public class UserDisplayPreferences
             ?? Check("prediction.displayMode", Prediction?.DisplayMode, AllowedPredictionModes)
             ?? Check("chart.lineColorMode", Chart?.LineColorMode, AllowedColorModes)
             ?? Check("chart.pointColorMode", Chart?.PointColorMode, AllowedColorModes)
-            ?? Check("chart.areaMode", Chart?.AreaMode, AllowedAreaModes);
+            ?? Check("chart.areaMode", Chart?.AreaMode, AllowedAreaModes)
+            ?? CheckColor("chart.lineColor", Chart?.LineColor)
+            ?? CheckColor("chart.pointColor", Chart?.PointColor);
         if (stringError != null)
         {
             return stringError;
@@ -140,6 +142,15 @@ public class UserDisplayPreferences
         }
         return null;
     }
+
+    /// <summary>
+    /// Bounds the length of a color and not its form: the web app sends a hex string, and an older one synced any
+    /// CSS color. Every page of a share carries it.
+    /// </summary>
+    private static string? CheckColor(string field, string? value) =>
+        value?.Length > MaxColorLength ? $"{field}: must not be longer than {MaxColorLength} characters" : null;
+
+    private const int MaxColorLength = 64;
 
     internal static string? Check(string field, string? value, HashSet<string> allowed) =>
         value != null && !allowed.Contains(value)

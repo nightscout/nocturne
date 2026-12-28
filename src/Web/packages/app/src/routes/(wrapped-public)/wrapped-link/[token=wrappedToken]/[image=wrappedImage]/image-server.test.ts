@@ -1,6 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("$app/env/private", () => ({ INSTANCE_KEY: undefined }));
+vi.mock("$app/env/private", () => ({
+  ForwardedHeaders__ForwardLimit: undefined,
+  ForwardedHeaders__KnownNetworks: undefined,
+  ForwardedHeaders__KnownProxies: undefined,
+  INSTANCE_KEY: undefined,
+}));
 vi.mock("#lib/server/api-client-factory.js", () => ({ getApiBaseUrl: () => "http://api.test" }));
 
 const { GET } = await import("./+server");

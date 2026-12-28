@@ -94,6 +94,13 @@ public interface ISubjectRepository
     Task<Guid> CreateSetupOwnerAsync(Guid tenantId, NewSubject subject, CancellationToken ct);
 
     /// <summary>
+    /// Names the subject <see cref="CreateSetupOwnerAsync"/> recorded for <paramref name="tenantId"/>, while the record
+    /// still names it. False, with nothing written, once a credential store has claimed the setup.
+    /// </summary>
+    Task<bool> RenameSetupOwnerAsync(
+        Guid tenantId, Guid subjectId, string name, string username, CancellationToken ct);
+
+    /// <summary>
     /// The system subject the scope's tenant issues its API tokens to, or null when it has never
     /// issued one.
     /// </summary>

@@ -56,8 +56,7 @@ internal sealed class WebhookProvider(
 
     private async Task SendAsync(string destination, string? encryptedSecret, string payloadJson, string what, CancellationToken ct)
     {
-        // Destination may contain multiple URLs separated by commas
-        var urls = destination.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var urls = UrlsOf(destination);
 
         var failures = await webhookSender.SendAsync(urls, payloadJson, Decrypt(encryptedSecret), ct);
 
@@ -93,6 +92,10 @@ internal sealed class WebhookProvider(
         }
         return GlucoseUnits.ToText(mgdl, mmol ? GlucoseUnit.Mmol : GlucoseUnit.MgDl);
     }
+
+    /// <summary>The URLs a destination names, separated by commas.</summary>
+    public static string[] UrlsOf(string destination) =>
+        destination.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 
     // A channel that carries a secret has a receiver that verifies signatures, so an
     // undecryptable secret fails the delivery rather than falling back to an unsigned POST the

@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Infrastructure.Data.Entities;
+using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Services;
 
 namespace Nocturne.Infrastructure.Data.Repositories;
@@ -36,24 +37,45 @@ public class RecoveryCodeRepository : IRecoveryCodeRepository
         "A repository over a unit of work serves only the consume of a code and the invalidation of a subject's codes.");
 
     /// <inheritdoc/>
-    public virtual async Task ReplaceAsync(Guid subjectId, IReadOnlyList<string> codeHashes, DateTime now, CancellationToken ct)
-    {
-        await using var db = await Standalone.CreateAsync(ct);
-        var existing = await db.RecoveryCodes.Where(r => r.SubjectId == subjectId).ToListAsync(ct);
-        db.RecoveryCodes.RemoveRange(existing);
-        foreach (var hash in codeHashes)
-        {
-            db.RecoveryCodes.Add(new RecoveryCodeEntity
-            {
-                Id = Guid.CreateVersion7(),
-                SubjectId = subjectId,
-                CodeHash = hash,
-                CreatedAt = now,
-            });
-        }
+    public virtual Task ReplaceAsync(Guid subjectId, IReadOnlyList<string> codeHashes, DateTime now, CancellationToken ct) =>
+        StoreAsync(subjectId, codeHashes, now, onlyFirst: false, ct);
 
-        CredentialAudit.StageRecoveryCodesCreated(db, subjectId, codeHashes.Count, replaced: existing.Count > 0);
-        await db.SaveChangesAsync(ct);
+    /// <inheritdoc/>
+    public virtual Task<bool> StoreFirstAsync(Guid subjectId, IReadOnlyList<string> codeHashes, DateTime now, CancellationToken ct) =>
+        StoreAsync(subjectId, codeHashes, now, onlyFirst: true, ct);
+
+    /// <summary>The subject's row is held from the read of the codes to the commit, so two stores for one subject run in turn.</summary>
+    private async Task<bool> StoreAsync(
+        Guid subjectId, IReadOnlyList<string> codeHashes, DateTime now, bool onlyFirst, CancellationToken ct)
+    {
+        await using var unit = await DbUnitOfWork.OpenAsync(Standalone, ct);
+        return await unit.CommitJudgedByCommitAsync(
+            async token =>
+            {
+                var db = unit.Context;
+                await db.LockSubjectRowAsync(subjectId, token);
+                var existing = await db.RecoveryCodes.Where(r => r.SubjectId == subjectId).ToListAsync(token);
+                if (onlyFirst && existing.Count > 0)
+                    return false;
+
+                db.RecoveryCodes.RemoveRange(existing);
+                foreach (var hash in codeHashes)
+                {
+                    db.RecoveryCodes.Add(new RecoveryCodeEntity
+                    {
+                        Id = Guid.CreateVersion7(),
+                        SubjectId = subjectId,
+                        CodeHash = hash,
+                        CreatedAt = now,
+                    });
+                }
+
+                CredentialAudit.StageRecoveryCodesCreated(db, subjectId, codeHashes.Count, replaced: existing.Count > 0);
+                await db.SaveChangesAsync(token);
+                return true;
+            },
+            standsWithoutCheck: stored => !stored,
+            ct);
     }
 
     /// <inheritdoc/>

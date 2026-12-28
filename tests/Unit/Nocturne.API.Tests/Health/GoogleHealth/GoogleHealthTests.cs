@@ -2441,8 +2441,8 @@ public class GoogleHealthTests : IDisposable
                     : Task.FromResult(response));
             configurations.Setup(value => value.SaveConfigurationAsync(
                     "GoogleHealth", It.IsAny<JsonDocument>(), It.IsAny<string?>(),
-                    It.IsAny<IReadOnlyCollection<UnreadableAddress>?>(), It.IsAny<CancellationToken>()))
-                .Callback<string, JsonDocument, string?, IReadOnlyCollection<UnreadableAddress>?, CancellationToken>((_, document, _, _, _) =>
+                    It.IsAny<IReadOnlyCollection<UnreadableAddress>?>(), It.IsAny<IReadOnlyCollection<string>?>(), It.IsAny<CancellationToken>()))
+                .Callback<string, JsonDocument, string?, IReadOnlyCollection<UnreadableAddress>?, IReadOnlyCollection<string>?, CancellationToken>((_, document, _, _, _, _) =>
                 {
                     if (FailConfigurationSaves) throw new NpgsqlException("configuration store unavailable");
                     Store(ConnectorEnabledKey.CarryOver(

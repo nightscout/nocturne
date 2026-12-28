@@ -97,6 +97,9 @@ public interface IObservedHealthSeriesRepository<T> : IHealthSeriesRepository<T>
     /// <summary>Whether any record observed in <c>[from, to)</c> is not in <paramref name="hidden"/>. Reads one row at most.</summary>
     Task<bool> AnyObservedInAsync(DateTime from, DateTime to, HiddenSourceSpans hidden, CancellationToken ct = default);
 
+    /// <summary>The number of records observed in <c>[from, to]</c> that are not in <paramref name="hidden"/>, a <see langword="null"/> bound being none.</summary>
+    Task<int> CountInWindowAsync(DateTime? from, DateTime? to, HiddenSourceSpans hidden, CancellationToken ct = default);
+
     /// <summary>
     /// Records observed in <c>[from, to)</c> that are not in <paramref name="hidden"/>, oldest first. A
     /// <see langword="null"/> <paramref name="count"/> returns every such record in the range.

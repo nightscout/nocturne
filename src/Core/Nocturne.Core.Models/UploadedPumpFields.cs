@@ -72,8 +72,8 @@ public static class UploadedPumpFields
     public static void RestoreFromMetadata(Treatment treatment, IDictionary<string, object>? metadata)
     {
         RestoreIdentity(treatment, KeptField.OfMetadata(metadata));
-        treatment.PumpId = (long?)metadata.TryReadDecimal(PumpId);
-        treatment.EndId = (long?)metadata.TryReadDecimal(EndId);
+        treatment.PumpId = metadata.TryReadInt64(PumpId);
+        treatment.EndId = metadata.TryReadInt64(EndId);
     }
 
     private static Dictionary<string, object?>? KeepIdentity(Dictionary<string, object?>? record, Treatment treatment)

@@ -1181,4 +1181,19 @@ public class SleepReportCalculatorTests
         result[0].WeekStart.Should().Be(new DateTime(2026, 1, 12));
         result[0].DaysInRange.Should().Be(7);
     }
+
+    [Theory]
+    [InlineData(long.MaxValue)]
+    [InlineData(long.MinValue)]
+    public void A_latency_nobody_has_reads_as_unknown(long latency)
+    {
+        var session = MakeSession();
+        var readings = new[] { MakeGlucose(session.StartTime.AddMinutes(10), 50), MakeGlucose(session.StartTime.AddMinutes(15), 120) };
+        session.SleepLatencyMs = null;
+        var expected = Clinical.Sleep.SleepReportCalculator.ComputeOvernightTir(session, readings, _thresholds);
+        session.SleepLatencyMs = latency;
+
+        Clinical.Sleep.SleepReportCalculator.ComputeOvernightTir(session, readings, _thresholds).Should().BeEquivalentTo(expected);
+        Clinical.Sleep.SleepReportCalculator.ComputeHypoEvents(session, readings, [], _thresholds).Should().NotBeNull();
+    }
 }

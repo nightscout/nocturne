@@ -165,7 +165,9 @@ pub struct SensorContext {
     /// `glucose_bucket`, can be another with no write (engine-semantics.md §4).
     pub target_range_holds_until: Option<DateTime<Utc>>,
     pub last_carb_at: Option<DateTime<Utc>>,
+    pub last_carb_unknown: bool,
     pub last_bolus_at: Option<DateTime<Utc>>,
+    pub last_bolus_unknown: bool,
     /// The latest fluid intake a person logged.
     pub last_fluid_at: Option<DateTime<Utc>>,
     pub tenant_time_zone_id: Option<String>,
@@ -394,7 +396,11 @@ struct WireContext {
     #[serde(default)]
     last_carb_at: Option<DateTime<Utc>>,
     #[serde(default)]
+    last_carb_unknown: Option<bool>,
+    #[serde(default)]
     last_bolus_at: Option<DateTime<Utc>>,
+    #[serde(default)]
+    last_bolus_unknown: Option<bool>,
     #[serde(default)]
     last_fluid_at: Option<DateTime<Utc>>,
     #[serde(default)]
@@ -781,7 +787,9 @@ impl SensorContext {
                 "target_range_holds_until",
             )?,
             last_carb_at: opt_ts(w.last_carb_at, "last_carb_at")?,
+            last_carb_unknown: w.last_carb_unknown.unwrap_or(false),
             last_bolus_at: opt_ts(w.last_bolus_at, "last_bolus_at")?,
+            last_bolus_unknown: w.last_bolus_unknown.unwrap_or(false),
             last_fluid_at: opt_ts(w.last_fluid_at, "last_fluid_at")?,
             tenant_time_zone_id: w.tenant_time_zone_id,
             active_pump_modes,
