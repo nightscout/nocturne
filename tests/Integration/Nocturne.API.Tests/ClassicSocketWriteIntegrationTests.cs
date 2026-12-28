@@ -372,7 +372,11 @@ public class ClassicSocketWriteIntegrationTests(ApiIntegrationTestFixture fixtur
     {
         var data = new JsonObject
         {
-            ["_id"] = "abc", ["eventType"] = "Note", ["notes"] = "n", ["device"] = "d", ["created_at"] = At,
+            ["_id"] = "abc",
+            ["eventType"] = "Note",
+            ["notes"] = "n",
+            ["device"] = "d",
+            ["created_at"] = At,
             ["openaps"] = new JsonObject { ["iob"] = new JsonObject { ["iob"] = 1, ["time"] = At } },
         };
         await AddAsync(collection, data);

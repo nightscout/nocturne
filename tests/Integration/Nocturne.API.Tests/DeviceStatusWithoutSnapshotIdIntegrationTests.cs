@@ -1,0 +1,173 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Nocturne.API.Tests.Integration.Infrastructure;
+using Nocturne.Core.Constants;
+using Nocturne.Core.Contracts.DeviceStatuses;
+using Nocturne.Core.Contracts.Events;
+using Nocturne.Core.Contracts.V4;
+using Nocturne.Core.Models;
+using Xunit;
+using Xunit.Abstractions;
+
+namespace Nocturne.API.Tests.Integration;
+
+/// <summary>
+/// A device status with no pump, loop or uploader data keeps the id it was sent with through every way to read, change,
+/// repeat and delete it.
+/// </summary>
+[Collection(ApiIntegrationShards.Seven)]
+[Trait("Category", "Integration")]
+public class DeviceStatusWithoutSnapshotIdIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutputHelper output)
+    : ApiIntegrationTestBase(fixture, output)
+{
+    private readonly DateTimeOffset _at = DateTimeOffset.UtcNow.AddMinutes(-15);
+
+    private JsonObject Document(string? id, string custom)
+    {
+        var document = new JsonObject
+        {
+            ["app"] = "test",
+            ["device"] = "test://without-snapshot",
+            ["created_at"] = _at.ToString("yyyy-MM-ddTHH:mm:ss.fffZ"),
+            ["custom"] = custom,
+        };
+        if (id is not null)
+            document["_id"] = id;
+        return document;
+    }
+
+    private async Task<string> StoreAsync(string kind)
+    {
+        var sent = kind switch
+        {
+            "ObjectId" => MongoObjectId.NewObjectId(),
+            "uuid" => Guid.NewGuid().ToString(),
+            _ => $"status-{Guid.NewGuid():N}",
+        };
+        using var response = await AuthenticatedClient.PostAsJsonAsync("/api/v3/devicestatus", Document(sent, "first"));
+        response.StatusCode.Should().Be(HttpStatusCode.Created, await response.Content.ReadAsStringAsync());
+        return sent;
+    }
+
+    private async Task<List<(string Id, string? Custom)>> StoredAsync() =>
+    [
+        .. (await AuthenticatedClient.GetFromJsonAsync<JsonArray>("/api/v1/devicestatus.json?count=10"))!
+            .Select(s => (s!["_id"]!.GetValue<string>(), s["custom"]?.GetValue<string>())),
+    ];
+
+    public static TheoryData<string, bool> Ids() => new()
+    {
+        { "ObjectId", false }, { "uuid", false }, { "uuid", true }, { "text", false }, { "text", true },
+    };
+
+    [Theory]
+    [MemberData(nameof(Ids))]
+    public async Task The_status_is_read_changed_and_deleted_by_it(string kind, bool byServedId)
+    {
+        var sent = await StoreAsync(kind);
+        var served = MongoObjectId.Coerce(sent)!;
+        var id = byServedId ? served : sent;
+        (await StoredAsync()).Should().Equal((served, "first"));
+        (await AuthenticatedClient.GetFromJsonAsync<JsonArray>($"/api/v1/devicestatus.json?find[_id]={id}"))!.Should().ContainSingle();
+
+        using var again = await AuthenticatedClient.PostAsJsonAsync("/api/v3/devicestatus", Document(id, "replaced"));
+        again.StatusCode.Should().Be(HttpStatusCode.OK, await again.Content.ReadAsStringAsync());
+        (await StoredAsync()).Should().Equal((served, "replaced"));
+        using var put = await AuthenticatedClient.PutAsJsonAsync($"/api/v3/devicestatus/{id}", Document(null, "put"));
+        put.StatusCode.Should().Be(HttpStatusCode.OK, await put.Content.ReadAsStringAsync());
+        (await StoredAsync()).Should().Equal((served, "put"));
+
+        using var delete = await AuthenticatedClient.DeleteAsync($"/api/v3/devicestatus/{id}");
+        delete.StatusCode.Should().Be(HttpStatusCode.OK, await delete.Content.ReadAsStringAsync());
+        foreach (var name in new[] { sent, served })
+            (await AuthenticatedClient.GetAsync($"/api/v3/devicestatus/{name}")).StatusCode.Should().Be(HttpStatusCode.Gone);
+        await AuthenticatedClient.PostAsJsonAsync("/api/v1/devicestatus", new JsonArray(Document(served, "back")));
+        (await StoredAsync()).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task It_stays_when_the_status_gains_a_snapshot_and_loses_it()
+    {
+        var id = await StoreAsync("ObjectId");
+        var withPump = Document(null, "pump");
+        withPump["pump"] = new JsonObject { ["reservoir"] = 50 };
+
+        foreach (var document in new[] { withPump, Document(null, "alone"), withPump })
+        {
+            using var put = await AuthenticatedClient.PutAsJsonAsync($"/api/v3/devicestatus/{id}", document);
+            put.StatusCode.Should().Be(HttpStatusCode.OK, await put.Content.ReadAsStringAsync());
+            (await StoredAsync()).Should().Equal((id, document["custom"]!.GetValue<string>()));
+        }
+    }
+
+    [Fact]
+    public async Task Two_statuses_of_one_time_and_other_contents_stay_two_and_a_batch_stores_each_id_once()
+    {
+        var (first, second) = (MongoObjectId.NewObjectId(), MongoObjectId.NewObjectId());
+
+        await AuthenticatedClient.PostAsJsonAsync("/api/v1/devicestatus", new JsonArray(
+            Document(first, "one"), Document(second, "two"), Document(first, "three")));
+
+        (await StoredAsync()).Should().BeEquivalentTo([(first, "one"), (second, "two")]);
+    }
+
+    [Fact]
+    public async Task An_upload_that_is_not_valid_deletes_the_status_it_names()
+    {
+        var id = await StoreAsync("ObjectId");
+        var invalid = Document(id, "first");
+        invalid["isValid"] = false;
+
+        await AuthenticatedClient.PostAsJsonAsync("/api/v1/devicestatus", new JsonArray(invalid));
+
+        (await StoredAsync()).Should().BeEmpty();
+        await AuthenticatedClient.PostAsJsonAsync("/api/v1/devicestatus", new JsonArray(Document(id, "back")));
+        (await StoredAsync()).Should().Equal([(id, "back")], "its app may send it again");
+    }
+
+    private Task PullAsync(JsonObject document) => WithTenantScopeAsync(async services =>
+    {
+        using var pull = NightscoutPull.Begin();
+        await services.GetRequiredService<IDeviceStatusService>().CreateDeviceStatusesAsync(
+            [document.Deserialize<DeviceStatus>()!], DataSources.NightscoutConnector, WriteOrigin.Backfill);
+        return 0;
+    });
+
+    [Fact]
+    public async Task A_pull_follows_a_change_of_its_source()
+    {
+        var id = MongoObjectId.NewObjectId();
+
+        foreach (var custom in new[] { "first", "first", "changed" })
+        {
+            await PullAsync(Document(id, custom));
+            (await StoredAsync()).Should().Equal((id, custom));
+        }
+    }
+
+    [Fact]
+    public async Task A_pull_leaves_the_status_write_back_sent_as_it_is_here()
+    {
+        var id = await StoreAsync("ObjectId");
+        await using (var db = Fixture.CreateDbContext(Fixture.TenantId))
+        {
+            // Write-back names the status by the uuid of its row.
+            var row = await db.DeviceStatusExtras.SingleAsync();
+            await WithTenantScopeAsync(async services =>
+            {
+                await services.GetRequiredService<IWriteBackSentIds<DeviceStatus>>()
+                    .RecordSentAsync([new SentDocument(row.Id.ToString(), IsNocturnes: true)]);
+                return 0;
+            });
+        }
+
+        await PullAsync(Document(id, "older"));
+
+        (await StoredAsync()).Should().Equal((id, "first"));
+    }
+}
