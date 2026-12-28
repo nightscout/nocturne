@@ -29,6 +29,7 @@ public class ProfileControllerMoveTests
 
     public ProfileControllerMoveTests()
     {
+        _repo.Setup(r => r.GetStoreIndexAsync(It.IsAny<CancellationToken>())).ReturnsAsync([]);
         _repo.Setup(r => r.UpdateAsync(It.IsAny<Guid>(), It.IsAny<TherapySettings>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((Guid id, TherapySettings m, WriteOrigin _, CancellationToken _) =>
                 new TherapySettings { Id = id, ProfileName = m.ProfileName, Timestamp = m.Timestamp });

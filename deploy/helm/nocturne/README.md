@@ -235,7 +235,7 @@ The full set of configurable values is in [`values.yaml`](./values.yaml). Highli
 |---|---|
 | `baseDomain` | Public base domain the deployment is reachable at (bare host, no scheme; HTTPS is assumed at the edge). Drives tenant subdomains, the WebAuthn RP ID, OIDC redirects, and invite links. **Required.** |
 | `instanceKey.existingSecret` | Secret containing the shared HMAC key. **Required.** |
-| `dataProtectionKey.existingSecret` | Secret with the key that encrypts the keys of authenticator app secrets, sign-in provider (OIDC) client secrets and the server signing key. Without it they are stored unencrypted, and administrators get a notice. On an install that has none, you can add it at any time: the API encrypts the stored keys at its next start. After that, the API does not start without the same value. |
+| `dataProtectionKey.existingSecret` | Secret with the key that encrypts the keys Nocturne stores in the database. You can add it to a running release. Without it, they are stored as they are. See [the operator guide](https://github.com/nightscout/nocturne/blob/main/docs/api-descriptions/nocturne/guides/guide-operator-usage.md#keep-the-data-protection-key-apart-from-database-backups). |
 | `externalDatabase.host` / `.port` / `.database` / `.sslMode` | Postgres connection details. |
 | `externalDatabase.{app,migrator,web}Secret.existingSecret` | Secret with each role's password under key `password` (override with `existingSecretKey`). |
 | `databaseRoles.app` / `.migrator` / `.web` | Names of the three Postgres roles. Default `nocturne_app`, `nocturne_migrator`, `nocturne_web`. See [Role names](#role-names). |

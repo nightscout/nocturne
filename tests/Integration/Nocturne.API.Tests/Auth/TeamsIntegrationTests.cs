@@ -133,6 +133,35 @@ public class TeamsIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutpu
     }
 
     [Fact]
+    public async Task A_manager_whose_session_ended_gives_nobody_a_place_or_more_reach_in_the_team()
+    {
+        var (manager, _) = await SeedSubjectAsync("Ended Manager");
+        using var live = await SessionAtApexAsync(manager);
+        using var ended = await SessionAtApexAsync(manager);
+        var teamId = await CreateTeamAsync(live, "Ended staff");
+        var group = await live.PostAsJsonAsync($"/api/v4/me/teams/{teamId}/groups", new { name = "Night" });
+        var groupId = (await group.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        (await ended.PostAsync("/api/auth/oidc/logout", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var writes = new (string Name, Func<HttpClient, Task<HttpResponseMessage>> Send)[]
+        {
+            ("manager invite", c => c.PostAsJsonAsync($"/api/v4/me/teams/{teamId}/invites", new { label = "x" })),
+            ("staff invite", c => c.PostAsJsonAsync($"/api/v4/me/teams/{teamId}/staff-invites", new { limitTo24Hours = false })),
+            ("staff narrowing", c => c.PutAsJsonAsync($"/api/v4/me/teams/{teamId}/staff/{manager}", new { limitTo24Hours = false })),
+            ("group members", c => c.PostAsJsonAsync($"/api/v4/me/teams/{teamId}/groups/{groupId}/members", new { })),
+            ("staff reach", c => c.PutAsJsonAsync($"/api/v4/me/teams/{teamId}/staff-reach", new { staffReach = TeamStaffReach.All[0] })),
+        };
+        var answered = new List<(string Name, HttpStatusCode Ended)>();
+        foreach (var (name, send) in writes)
+        {
+            answered.Add((name, (await send(ended)).StatusCode));
+            (await send(live)).StatusCode.Should().NotBe(HttpStatusCode.Unauthorized, name);
+        }
+
+        answered.Should().OnlyContain(a => a.Ended == HttpStatusCode.Unauthorized);
+    }
+
+    [Fact]
     public async Task A_manager_token_never_makes_staff_and_a_staff_token_never_makes_a_manager()
     {
         var (manager, _) = await SeedSubjectAsync("Token Manager");

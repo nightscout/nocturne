@@ -6960,6 +6960,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("character varying(500)")
                         .HasColumnName("access_request_message");
 
+                    b.Property<Guid?>("AccessRequestTenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("access_request_tenant_id");
+
                     b.Property<string>("ApprovalStatus")
                         .IsRequired()
                         .HasMaxLength(20)

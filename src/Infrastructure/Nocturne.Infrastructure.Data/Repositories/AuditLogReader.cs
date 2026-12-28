@@ -32,9 +32,17 @@ public class AuditLogReader(INocturneDbContextFactory contexts, IAuditEntityIdKe
             rows = rows.Where(e => recorded.Contains(e.EntityId));
         }
 
-        return await PageAsync(rows, window, e => new MutationAuditEntry(
+        var page = await PageAsync(rows, window, e => new MutationAuditEntry(
             e.Id, e.CreatedAt, e.EntityType, e.EntityId, e.Action, e.ChangesJson, e.ActorSubjectId,
             e.ActorName, e.AuthType, e.IpAddress, e.Endpoint), ct);
+
+        return new PaginatedResponse<MutationAuditEntry>
+        {
+            Data = page.Data
+                .Select(e => e with { Changes = AuditRowRedaction.Apply(e.EntityType, e.Changes) })
+                .ToList(),
+            Pagination = page.Pagination,
+        };
     }
 
     public async Task<PaginatedResponse<ReadAccessAuditEntry>> GetReadsAsync(

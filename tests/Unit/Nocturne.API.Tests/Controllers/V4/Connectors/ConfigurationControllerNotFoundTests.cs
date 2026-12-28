@@ -58,7 +58,7 @@ public class ConfigurationControllerNotFoundTests
     public async Task SaveConfiguration_UnknownConnector_AnswersANotFoundTheWebAppCanRead()
     {
         var result = await BuildController().SaveConfiguration(
-            "nope", JsonDocument.Parse("{}"), CancellationToken.None);
+            "nope", JsonDocument.Parse("{}"), approvedOrigins: null, CancellationToken.None);
 
         StatusInBody(result.Result).Should().Be(StatusCodes.Status404NotFound);
     }

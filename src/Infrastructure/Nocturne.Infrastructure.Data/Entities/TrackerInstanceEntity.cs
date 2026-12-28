@@ -128,7 +128,7 @@ public class TrackerInstanceEntity : ITenantScoped, IAuditable
         Definition?.Mode == TrackerMode.Event
             ? ScheduledAt
             : Definition?.LifespanHours != null
-                ? StartedAt.AddHours(Definition.LifespanHours.Value)
+                ? StartedAt.AddHoursOrNull(Definition.LifespanHours.Value)
                 : null;
 
     /// <summary>

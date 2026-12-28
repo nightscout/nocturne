@@ -14,6 +14,8 @@ namespace Nocturne.API.Services.Realtime;
 /// <remarks>
 /// A change that deletes more than <see cref="AuditedBulkDeleteExtensions.BroadcastMaterializationCap"/>
 /// documents is sent as one <see cref="StorageBulkDeleteEvent"/> rather than one event per document.
+/// A profile is announced without the phone remote commands go to, since one group holds every reader: the app
+/// that sends commands reads it over HTTP.
 /// </remarks>
 /// <param name="broadcast">The sends.</param>
 /// <param name="served">None in tests of one write.</param>
@@ -72,13 +74,16 @@ internal sealed class LegacyStorageRecordChangeSubscriber(
             }
 
             Task CreateAsync(object document) =>
-                broadcast.BroadcastStorageCreateAsync(collection, new StorageDocumentEvent(collection, document));
+                broadcast.BroadcastStorageCreateAsync(collection, new StorageDocumentEvent(collection, Announced(document)));
 
             Task UpdateAsync(object document) =>
-                broadcast.BroadcastStorageUpdateAsync(collection, new StorageDocumentEvent(collection, document));
+                broadcast.BroadcastStorageUpdateAsync(collection, new StorageDocumentEvent(collection, Announced(document)));
 
             Task DeleteAsync(string? id, object? document) =>
-                broadcast.BroadcastStorageDeleteAsync(collection, new StorageDeleteEvent(collection, id, document));
+                broadcast.BroadcastStorageDeleteAsync(collection, new StorageDeleteEvent(collection, id, document is null ? null : Announced(document)));
         }
     }
+
+    private static object Announced(object document) =>
+        document is Profile profile ? profile.WithoutPushTarget() : document;
 }

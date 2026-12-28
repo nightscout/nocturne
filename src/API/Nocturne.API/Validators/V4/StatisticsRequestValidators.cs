@@ -100,13 +100,20 @@ public class ClinicalAssessmentRequestValidator : ManyItemBodyValidator<Clinical
 }
 
 /// <summary>
-/// Validates one <see cref="DayData"/> of an overall averages body: no null treatment. The body is a root array,
+/// Validates one <see cref="DayData"/> of an overall averages body: no null treatment, and the
+/// figures the averages read. The body is a root array,
 /// so <see cref="Controllers.V4.Base.V4BulkValidation.ValidateEachAsync{TRequest}"/> runs it.
 /// </summary>
 public class DayDataValidator : ManyItemBodyValidator<DayData>
 {
     public DayDataValidator()
     {
+        RuleFor(x => x.TreatmentSummary)
+            .Must(summary => summary is { Totals: { Insulin: not null, Food: not null } })
+            .WithMessage("The day's treatment totals are required.");
+        RuleFor(x => x.TimeInRanges)
+            .Must(ranges => ranges is { Percentages: not null })
+            .WithMessage("The day's times in range are required.");
         RuleForEach(x => x.Treatments).NotNull();
     }
 }
