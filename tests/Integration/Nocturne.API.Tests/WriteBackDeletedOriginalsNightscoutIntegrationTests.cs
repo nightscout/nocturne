@@ -225,6 +225,41 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
         };
     }
 
+    /// <summary>The first edit reaches Nightscout last, and brings the meal back there.</summary>
+    [Theory]
+    [InlineData("v1", "PUT")]
+    [InlineData("v1", "POST")]
+    [InlineData("v4", "PUT")]
+    public async Task AnEditOfAPulledMeal_ThatLosesItsCarbsAndIsThenDeletedMeanwhile_LeavesNothingInNightscout(string edit, string carbsTakenOutBy)
+    {
+        await WriteUpstreamAsync(Treatments, And(Dated(_at), d =>
+        {
+            d["eventType"] = "Meal Bolus";
+            d["insulin"] = 2;
+            d["carbs"] = 30;
+        }));
+        await SyncAsync();
+        await EditAsync(Treatments, 2.5);
+        var bolus = await OneV4Async(Boluses);
+        WhileFirstWriting(async () =>
+        {
+            var withoutCarbs = (await StoredAsync(Treatments)).Single();
+            withoutCarbs["carbs"] = null;
+            withoutCarbs["eventType"] = "Correction Bolus";
+            await SendAsync(AuthenticatedClient, new HttpMethod(carbsTakenOutBy), "/api/v1/treatments", withoutCarbs);
+            DoseOf((await StoredAsync(Treatments)).Single()).Should().Be((3, 0));
+            await DeleteTheOneStoredAsync(Treatments);
+        });
+
+        if (edit == "v1")
+            await EditAsync(Treatments, 3);
+        else
+            await V4Async(HttpMethod.Put, $"{Boluses}/{(string)bolus["id"]!}", BolusOf(3, (Guid?)bolus["correlationId"]));
+
+        (await StoredAsync(Treatments)).Should().BeEmpty();
+        (await HeldAsync()).Should().BeEmpty();
+    }
+
     [Fact]
     public async Task TheCarbsOfAnEditedPulledMeal_DeletedAlone_LeaveItsBolusInNightscout()
     {

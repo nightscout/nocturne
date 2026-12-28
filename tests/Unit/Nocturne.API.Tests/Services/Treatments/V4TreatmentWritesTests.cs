@@ -259,6 +259,49 @@ public class V4TreatmentWritesTests
         _absorbed[^1].Should().Equal(new SentDocument(_bolus.Id.ToString(), IsNocturnes: false));
     }
 
+    /// <summary>The original never held the carbs, whose own is there, so nothing counts twice beside it.</summary>
+    [Fact]
+    public async Task WhatIsLeftOfAMealALocalDeleteTookTheBolusOf_LeavesAnOriginalSentWithoutIt()
+    {
+        var carbs = Carbs(DataSources.NightscoutConnector);
+        _duringTheSend = () => _stored = [carbs];
+        Removes(id => id == _bolus.Id, originals: true);
+
+        await SendAsync(carbs, Edited(4));
+
+        _updates[0].Carbs.Should().BeNull();
+        _updates.Should().HaveCount(2);
+        _absorbed.Should().AllSatisfy(absorbed => absorbed.Should().BeEmpty());
+        _upstream.Verify(u => u.DeleteUpstreamAsync(
+            It.IsAny<Treatment>(), It.IsAny<IReadOnlyCollection<SentDocument>>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    /// <summary>A bulk delete took the bolus while its carbs were live, which a single delete then took from the original too.</summary>
+    [Fact]
+    public async Task AnOriginalALocalDeleteLeft_GoesOnceItsLastRowIsDeletedUpstream()
+    {
+        var carbs = Carbs("phone");
+        carbs.LegacyId = _bolus.LegacyId = "meal";
+        var heldLive = true;
+        _duringTheSend = () =>
+        {
+            _stored = [carbs];
+            _duringTheSend = () =>
+            {
+                (_stored, heldLive, _moved) = ([], false, carbs.Id);
+                Writes().NoteUpstreamDelete([carbs.Id]);
+            };
+        };
+        _sent.Setup(s => s.GetDeletedDocumentsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IReadOnlyCollection<Guid> ids, bool _, CancellationToken _) =>
+                [.. ids.Select(id => new DeletedDocument(id, new SentDocument("meal", IsNocturnes: false), heldLive))]);
+
+        await SendAsync(carbs, Edited(4));
+
+        _upstream.Verify(u => u.DeleteUpstreamAsync(
+            It.IsAny<Treatment>(), It.Is<IReadOnlyCollection<SentDocument>>(documents => documents.Single().Id == "meal"), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
     [Fact]
     public async Task ADelete_TellsOverlappingSendsThatItGoesUpstream_BeforeItReadsWhatWasSent()
     {
@@ -387,12 +430,8 @@ public class V4TreatmentWritesTests
         { Id = carbs.Id.ToString(), LegacyId = "copy", Mills = carbs.Mills, EventType = TreatmentTypes.CarbCorrection, Carbs = 25 };
         _servedOtherwise[_bolus.Id] = new Treatment
         {
-            Id = _bolus.Id.ToString(),
-            RecordId = _bolus.Id,
-            Mills = _bolus.Mills,
-            EventType = TreatmentTypes.MealBolus,
-            LegacyId = _bolus.LegacyId,
-            Insulin = _bolus.Insulin,
+            Id = _bolus.Id.ToString(), RecordId = _bolus.Id, Mills = _bolus.Mills, EventType = TreatmentTypes.MealBolus,
+            LegacyId = _bolus.LegacyId, Insulin = _bolus.Insulin,
         };
         await SendAsync(carbs, changes);
 
