@@ -62,6 +62,13 @@ public sealed class ConnectorAddress
     public static bool TryResolve(string? url, [NotNullWhen(true)] out ConnectorAddress? address) =>
         (address = TryRead(url, out _, out var uri) ? new ConnectorAddress(uri) : null) is not null;
 
+    /// <summary>
+    ///     Whether <paramref name="url"/> and <paramref name="other"/> name one address: the same scheme,
+    ///     host, port, path and query. Text that reads as no address is the same as nothing.
+    /// </summary>
+    public static bool IsSame(string? url, string? other) =>
+        TryResolve(url, out var address) && TryResolve(other, out var otherAddress) && address.BaseUri == otherAddress.BaseUri;
+
     /// <summary>The address an absolute <paramref name="baseUri"/> names, such as a client's <see cref="BaseUri"/>.</summary>
     /// <exception cref="ArgumentException"><paramref name="baseUri"/> is not absolute.</exception>
     public static ConnectorAddress Of(Uri baseUri) =>

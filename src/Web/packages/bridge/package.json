@@ -10,6 +10,10 @@
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     },
+    "./client-address": {
+      "types": "./dist/lib/client-address.d.ts",
+      "default": "./dist/lib/client-address.js"
+    },
     "./ticket": {
       "types": "./dist/lib/handshake-ticket.d.ts",
       "default": "./dist/lib/handshake-ticket.js"

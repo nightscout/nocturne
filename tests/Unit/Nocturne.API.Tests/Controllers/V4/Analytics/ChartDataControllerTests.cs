@@ -98,6 +98,21 @@ public class ChartDataControllerTests
     }
 
     [Theory]
+    [InlineData(0, true)]
+    [InlineData(1, false)]
+    public async Task GetDashboardChartData_takes_a_fine_interval_up_to_the_most_steps(int stepsOver, bool accepted)
+    {
+        var end = Start + (AnalyticsIntervalBounds.MaxSteps + stepsOver) * TimeSpan.MillisecondsPerMinute;
+
+        var result = await _controller.GetDashboardChartData(Start, end, intervalMinutes: 1);
+
+        if (accepted)
+            result.Result.Should().BeOfType<OkObjectResult>();
+        else
+            result.Result.Should().BeOfType<ObjectResult>().Which.StatusCode.Should().Be(StatusCodes.Status400BadRequest);
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public async Task GetDashboardChartData_forwards_includeHealthSeries(bool includeHealthSeries)

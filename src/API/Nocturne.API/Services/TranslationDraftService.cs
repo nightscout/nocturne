@@ -29,6 +29,12 @@ public class TranslationDraftService(
     internal const int MaxDraftsPerSubjectPerLocale = 5000;
     internal const int MaxDraftsPerSubject = 10000;
 
+    /// <summary>
+    /// The msgids and translations one subject may store, in characters. A whole catalog with its translations is
+    /// about 1 million, so this holds several.
+    /// </summary>
+    internal const long MaxCharactersPerSubject = 4_000_000;
+
     private Guid SubjectId => httpContextAccessor.HttpContext!.GetSubjectId()!.Value;
 
     public async Task<IReadOnlyList<TranslationDraft>> GetDraftsAsync(
@@ -54,6 +60,7 @@ public class TranslationDraftService(
         var byKey = existing.ToDictionary(d => (d.Context, d.MsgId));
         var now = DateTime.UtcNow;
         var added = 0;
+        var grown = 0L;
 
         foreach (var entry in entries)
         {
@@ -71,7 +78,9 @@ public class TranslationDraftService(
 
             if (byKey.TryGetValue(key, out var draft))
             {
+                grown -= Characters(draft);
                 draft.Translations = entry.Translations;
+                grown += Characters(draft);
                 draft.UpdatedAt = now;
             }
             else
@@ -89,12 +98,16 @@ public class TranslationDraftService(
                 };
                 db.TranslationDrafts.Add(created);
                 byKey[key] = created;
+                grown += Characters(created);
                 added++;
             }
         }
 
         if (added > 0)
             await EnforceLimitsAsync(db, locale, added, ct);
+        if (grown > 0 && await StoredCharactersAsync(db, ct) + grown > MaxCharactersPerSubject)
+            throw new TranslationDraftLimitExceededException(
+                $"At most {MaxCharactersPerSubject} characters of drafts in total.");
 
         try
         {
@@ -211,6 +224,25 @@ public class TranslationDraftService(
         if (inOtherLocales + inLocale + added > MaxDraftsPerSubject)
             throw new TranslationDraftLimitExceededException(
                 $"At most {MaxDraftsPerSubject} drafts in total.");
+    }
+
+    private static long Characters(TranslationDraftEntity draft) =>
+        draft.MsgId.Length + draft.Translations.Sum(t => (long)t.Length);
+
+    /// <summary>What <see cref="Characters"/> gives for every draft of the subject, summed where the drafts are.</summary>
+    private async Task<long> StoredCharactersAsync(NocturneDbContext db, CancellationToken ct)
+    {
+        var subjectId = SubjectId;
+        if (!db.Database.IsNpgsql())
+            return (await db.TranslationDrafts.AsNoTracking().Where(d => d.SubjectId == subjectId).ToListAsync(ct)).Sum(Characters);
+
+        var tenantId = db.TenantId;
+        return await db.Database.SqlQuery<long>($"""
+            SELECT coalesce(sum(length(d.msgid) + (
+                SELECT coalesce(sum(length(t.value)), 0) FROM jsonb_array_elements_text(d.translations) t)), 0)::bigint AS "Value"
+            FROM translation_drafts d
+            WHERE d.tenant_id = {tenantId} AND d.subject_id = {subjectId}
+            """).SingleAsync(ct);
     }
 
     /// <summary>

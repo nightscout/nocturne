@@ -30,6 +30,8 @@ public class TempBasalOriginExtensionsTests
     [InlineData(TempBasalOrigin.Manual, null, null)]
     [InlineData(TempBasalOrigin.Manual, 0.8, 0.8)]
     [InlineData(TempBasalOrigin.Algorithm, 0.0, 0.0)]
+    [InlineData(TempBasalOrigin.Algorithm, 1e300, null)]
+    [InlineData(TempBasalOrigin.Suspended, 1e300, 0.0)]
     public void ASuspendedTempBasalDeliveredNothingAndAnyOtherItsRate(TempBasalOrigin origin, double? rate, double? expected) =>
         new TempBasal { Origin = origin, Rate = rate }.DeliveredRate().Should().Be(expected);
 }

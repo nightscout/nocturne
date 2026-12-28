@@ -1,3 +1,4 @@
+using Nocturne.API.Tests.TestDoubles;
 using System.Text.Json;
 using FluentAssertions;
 using Microsoft.AspNetCore.Mvc;
@@ -208,7 +209,7 @@ public class RuleSaveEvaluationPostgresTests(RuleSaveEvaluationPostgresTests.Dat
                 Mock.Of<ISecretEncryptionService>(),
                 Rearm,
                 Retirement(),
-                Mock.Of<ILogger<AlertRulesController>>(), Time);
+                Mock.Of<ILogger<AlertRulesController>>(), Time).AsOwner();
         }
 
         public TrackerAlertRuleSyncService TrackerSync()
@@ -485,7 +486,7 @@ public class RuleSaveEvaluationPostgresTests(RuleSaveEvaluationPostgresTests.Dat
             Channels = [new CreateAlertRuleChannelRequest { ChannelType = ChannelType.TelegramDm, Destination = TelegramUserId }],
         };
 
-        await tenant.Setup().SaveAsync(Guid.NewGuid(), null, request, CancellationToken.None);
+        await tenant.Setup().SaveAsync(new(Guid.NewGuid(), null, ReadAsMember: false), request, CancellationToken.None);
         await tenant.SettledAsync();
 
         var starters = await new AlertRuleRepository(tenant.Contexts, TimeProvider.System).GetStarterRulesAsync(CancellationToken.None);

@@ -734,4 +734,27 @@ public class SupportControllerIssueTests : IDisposable
         protected override Task<HttpResponseMessage> SendAsync(
             HttpRequestMessage request, CancellationToken cancellationToken) => respond(request);
     }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_report_longer_than_an_issue_can_hold_sends_nothing(bool relayed)
+    {
+        var form = new Form(DiagnosticInfo: new string('x', 65_536), Images: [Image()]);
+
+        var result = relayed ? await Relay(CreateController(), form) : await Direct(CreateController(), form);
+
+        ((ObjectResult)result.Result!).StatusCode.Should().Be(400);
+        _sent.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_report_just_inside_the_length_of_an_issue_is_filed()
+    {
+        var form = new Form(DiagnosticInfo: new string('x', 56_000), Images: [Image(), Image(), Image(), Image()]);
+
+        var result = await Relay(CreateController(), form);
+
+        ((ObjectResult)result.Result!).StatusCode.Should().Be(201);
+    }
 }

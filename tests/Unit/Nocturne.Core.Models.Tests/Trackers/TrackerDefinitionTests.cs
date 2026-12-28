@@ -341,4 +341,46 @@ public class TrackerDefinitionTests
         TrackerDefinition.Restore(Guid.NewGuid(), "Tracker", mode: mode)
             .CannotStart(scheduled ? Now : null)
             .Should().Be(refusal);
+
+    [Theory]
+    [InlineData(TrackerDefinition.MaxHours, true)]
+    [InlineData(5 * 365 * 24, true)]
+    [InlineData(TrackerDefinition.MaxHours + 1, false)]
+    [InlineData(int.MaxValue, false)]
+    [InlineData(int.MinValue, false)]
+    public void ALifespan_IsAtMostAHundredYears(int hours, bool accepted)
+    {
+        var created = Create(new() { Name = "Pump", LifespanHours = hours });
+        var revised = Create(new() { Name = "Pump" }).Definition!.Revise(new() { LifespanHours = hours });
+
+        (created.Error is null).Should().Be(accepted);
+        (revised.Error is null).Should().Be(accepted);
+        if (!accepted)
+            created.Error!.Rule.Should().Be(TrackerDefinitionRule.Lifespan);
+    }
+
+    [Theory]
+    [InlineData(TrackerMode.Duration, int.MaxValue)]
+    [InlineData(TrackerMode.Duration, int.MinValue)]
+    [InlineData(TrackerMode.Event, int.MinValue)]
+    public void AThreshold_IsAtMostAHundredYearsAway(TrackerMode mode, int hours) =>
+        Create(new()
+        {
+            Name = "Pump", Mode = mode, LifespanHours = mode == TrackerMode.Duration ? 72 : null,
+            NotificationThresholds = [Threshold(hours)],
+        }).Error!.Rule.Should().Be(TrackerDefinitionRule.Thresholds);
+
+    [Fact]
+    public void AStoredRun_WhoseLifespanEndsAfterTheLastDate_HasNoExpectedEnd()
+    {
+        var run = new TrackerInstance
+        {
+            Definition = TrackerDefinition.Restore(Guid.NewGuid(), "Pump", lifespanHours: int.MaxValue),
+            StartedAt = Now,
+        };
+
+        run.ExpectedEndAt.Should().BeNull();
+        (run with { Definition = TrackerDefinition.Restore(Guid.NewGuid(), "Set", lifespanHours: 72) })
+            .ExpectedEndAt.Should().Be(Now.AddHours(72));
+    }
 }

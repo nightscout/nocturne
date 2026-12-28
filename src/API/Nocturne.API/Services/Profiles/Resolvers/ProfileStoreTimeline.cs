@@ -111,9 +111,11 @@ internal sealed class ProfileStoreTimeline
             var names = document.Rows.Select(r => r.ProfileName).ToHashSet(StringComparer.Ordinal);
             var fromDocument = document.Rows.Any(r => r.FromDocument);
 
-            stores = fromDocument
-                ? names
-                : new HashSet<string>(stores.Concat(names), StringComparer.Ordinal);
+            // Epochs share one set while no store is added, so a tenant's edits do not each hold its names.
+            if (fromDocument)
+                stores = names;
+            else if (!names.IsSubsetOf(stores))
+                stores = new HashSet<string>(stores.Concat(names), StringComparer.Ordinal);
 
             var recorded = fromDocument
                 ? document.Rows.Select(r => r.DocumentDefault).FirstOrDefault(d => d is not null && names.Contains(d))

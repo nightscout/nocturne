@@ -3,6 +3,7 @@ import type {
   AcknowledgementResult,
   BotApiClient,
   DirectoryCandidate,
+  LinkedMemberRead,
 } from "@nocturne/bot";
 import type { ApiClient } from "#lib/api/index.js";
 import { createServerApiClient, getApiBaseUrl } from "#lib/server/api-client-factory.js";
@@ -27,6 +28,16 @@ function toOutcome(outcome: AlertAcknowledgementOutcome | undefined): Acknowledg
   }
 }
 
+/** A 403 says that the link's member may not read it, which is an answer; any other failure is not. */
+async function readAsLinkedMember<T>(read: Promise<T>): Promise<LinkedMemberRead<T>> {
+  try {
+    return { permitted: true, data: await read };
+  } catch (err: unknown) {
+    if (errorStatus(err) === 403) return { permitted: false };
+    throw err;
+  }
+}
+
 /**
  * Adapts a NocturneApiClient to the BotApiClient interface used by @nocturne/bot.
  *
@@ -40,12 +51,21 @@ function toOutcome(outcome: AlertAcknowledgementOutcome | undefined): Acknowledg
  */
 export function buildBotApiClient(api: ApiClient): BotApiClient {
   return {
-    summary: {
-      getSummary: (hours, includePredictions, signal) =>
-        api.summary.getSummary(hours, includePredictions, signal),
+    sensorGlucose: {
+      getLatestAsLinkedMember: (linkId, { platform, platformUserId }, signal) =>
+        readAsLinkedMember(
+          api.chatIdentityDirectory
+            .getGlucoseAsLinkedMember(linkId, platform, platformUserId, signal)
+            .then((res) => res.reading ?? null)
+        ),
     },
     alerts: {
-      getActiveAlerts: (signal) => api.alerts.getActiveAlerts(signal),
+      getActiveAsLinkedMember: (linkId, { platform, platformUserId }, signal) =>
+        readAsLinkedMember(
+          api.chatIdentityDirectory
+            .getActiveAlertsAsLinkedMember(linkId, platform, platformUserId, signal)
+            .then((alerts) => alerts ?? [])
+        ),
       acknowledgeAsLinkedMember: async (linkId, request, signal) => {
         const res = await api.chatIdentityDirectory.acknowledgeAsLinkedMember(
           linkId,

@@ -398,7 +398,8 @@ public class TenantControllerLoginCodeTests : IDisposable
             _tenantId, subjectId ?? _memberSubjectId, contexts, _loginCodeService,
             new SubjectRepository(contexts, linkRoute, time: TimeProvider.System),
             new MemberRecoveryEligibility(
-                new TenantMemberService(new TenantMembershipRepository(contexts, linkRoute), TimeProvider.System), linkRoute),
+                new TenantMemberService(new TenantMembershipRepository(contexts, linkRoute), TimeProvider.System),
+                new TeamRepository(contexts), linkRoute),
             CancellationToken.None);
     }
 

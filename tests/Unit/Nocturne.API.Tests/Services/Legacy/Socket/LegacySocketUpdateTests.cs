@@ -65,6 +65,19 @@ public class LegacySocketUpdateTests
     }
 
     [Fact]
+    public void Set_takes_a_path_of_the_most_segments_and_refuses_a_longer_one()
+    {
+        var longest = string.Join('.', Enumerable.Repeat("a", LegacySocketUpdate.MaxSegments));
+        var document = Doc("""{"_id":"a","insulin":1}""");
+
+        LegacySocketUpdate.Set(document, new JsonObject { ["insulin"] = 2, [longest + ".a"] = 1 }).Should().BeFalse();
+        document.ToJsonString().Should().Be("""{"_id":"a","insulin":1}""");
+
+        LegacySocketUpdate.Set(document, new JsonObject { [longest] = 1 }).Should().BeTrue();
+        document.ToJsonString().Should().EndWith("""{"a":1""" + new string('}', LegacySocketUpdate.MaxSegments));
+    }
+
+    [Fact]
     public void Unset_that_names_the_id_among_other_fields_fails_and_leaves_the_document_as_it_was()
     {
         var document = Doc("""{"_id":"a","notes":"x"}""");
@@ -82,5 +95,34 @@ public class LegacySocketUpdateTests
         LegacySocketUpdate.Unset(document, ["notes", "boluscalc.bg", "missing.field", "srvModified", "srvCreated"]);
 
         document.ToJsonString().Should().Be("""{"_id":"a","boluscalc":{"carbs":30},"srvModified":5,"srvCreated":4}""");
+    }
+
+    private static JsonObject Fields(int count) =>
+        new(Enumerable.Range(0, count).Select(i => KeyValuePair.Create($"f{i}", (JsonNode?)i)));
+
+    [Fact]
+    public void An_update_names_its_most_fields_and_no_more()
+    {
+        var document = new JsonObject { ["_id"] = "x" };
+
+        LegacySocketUpdate.Set(document, Fields(LegacySocketUpdate.MaxFields + 1)).Should().BeFalse();
+        document.Count.Should().Be(1);
+        LegacySocketUpdate.Set(document, Fields(LegacySocketUpdate.MaxFields)).Should().BeTrue();
+        document.Count.Should().Be(LegacySocketUpdate.MaxFields + 1);
+
+        LegacySocketUpdate.Unset(document, Fields(LegacySocketUpdate.MaxFields + 1).Select(f => f.Key)).Should().BeFalse();
+        LegacySocketUpdate.Unset(document, Fields(LegacySocketUpdate.MaxFields).Select(f => f.Key)).Should().BeTrue();
+        document.Count.Should().Be(1);
+    }
+
+    [Fact]
+    public void A_field_is_set_quickly_on_a_document_with_many()
+    {
+        var document = Fields(100_000);
+        var set = () => { LegacySocketUpdate.Set(document, new JsonObject { ["notes"] = "a" }); };
+
+        set.ExecutionTime().Should().BeLessThan(TimeSpan.FromSeconds(10));
+        document.Select(f => f.Key).Take(2).Should().Equal("f0", "f1");
+        ((string?)document["notes"]).Should().Be("a");
     }
 }

@@ -92,6 +92,12 @@ public class GlucoseProcessingSettingsRepository(
             .ToList();
         if (rules.Count < stored.Count)
             logger.LogWarning("{Count} stored glucose processing rules cannot be read and are left out", stored.Count - rules.Count);
-        return rules;
+        if (rules.Count <= GlucoseProcessingSettings.MaxSourceDefaults)
+            return rules;
+
+        logger.LogWarning(
+            "{Count} glucose processing rules are stored, and the first {Limit} apply",
+            rules.Count, GlucoseProcessingSettings.MaxSourceDefaults);
+        return rules.GetRange(0, GlucoseProcessingSettings.MaxSourceDefaults);
     }
 }

@@ -20,6 +20,17 @@ function isSafeUrl(href: string): boolean {
 }
 
 /**
+ * An address as an attribute value. marked leaves an entity of the source in it, and a browser
+ * reads entities in an attribute, so only `&amp;` counts as one and any other stays text.
+ */
+function escapeUrl(href: string): string {
+  return escapeHtml(href.replace(/&amp;/g, "&"));
+}
+
+const titleAttribute = (title: string | null | undefined) =>
+  title ? ` title="${escapeHtml(title)}"` : "";
+
+/**
  * Release bodies come live from the GitHub API and quote contributors' PR titles. marked passes
  * HTML through untouched, so here raw HTML renders as text. A link or image to anything but http(s)
  * or mailto keeps only its text.
@@ -31,10 +42,14 @@ const releaseMarked = new Marked({
       return escapeHtml(text);
     },
     link(token) {
-      return isSafeUrl(token.href) ? false : this.parser.parseInline(token.tokens);
+      const text = this.parser.parseInline(token.tokens);
+      if (!isSafeUrl(token.href)) return text;
+      return `<a href="${escapeUrl(token.href)}"${titleAttribute(token.title)}>${text}</a>`;
     },
     image(token) {
-      return isSafeUrl(token.href) ? false : escapeHtml(token.text);
+      const alt = escapeHtml(token.text);
+      if (!isSafeUrl(token.href)) return alt;
+      return `<img src="${escapeUrl(token.href)}" alt="${alt}"${titleAttribute(token.title)}>`;
     },
   },
 });

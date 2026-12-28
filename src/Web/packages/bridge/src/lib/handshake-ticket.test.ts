@@ -23,7 +23,16 @@ function signedPayload(payload: Record<string, unknown>): string {
 }
 
 function grant(tenantRelay: boolean, extra: Partial<RealtimeGrant> = {}): RealtimeGrant {
-  return { tenantRelay, categories: [], historyClamped: false, mayAck: false, ...extra };
+  return {
+    tenantRelay,
+    categories: [],
+    trackers: false,
+    connectors: false,
+    notificationKinds: [],
+    historyClamped: false,
+    mayAck: false,
+    ...extra,
+  };
 }
 
 describe("normalizeHandshakeHost", () => {
@@ -41,6 +50,9 @@ describe("handshake ticket sign/verify", () => {
       exp: expect.any(Number),
       tenantRelay: true,
       categories: [],
+      trackers: false,
+      connectors: false,
+      notificationKinds: [],
       historyClamped: false,
       mayAck: false,
     });
@@ -51,11 +63,21 @@ describe("handshake ticket sign/verify", () => {
       SECRET,
       "rhys.nocturne.run",
       TENANT_ID,
-      grant(true, { categories: ["entries", "care"], historyClamped: true, mayAck: true })
+      grant(true, {
+        categories: ["entries", "care"],
+        trackers: true,
+        connectors: true,
+        notificationKinds: ["meals"],
+        historyClamped: true,
+        mayAck: true,
+      })
     );
 
     expect(verifyHandshakeTicket(SECRET, token)).toMatchObject({
       categories: ["entries", "care"],
+      trackers: true,
+      connectors: true,
+      notificationKinds: ["meals"],
       historyClamped: true,
       mayAck: true,
     });
@@ -177,6 +199,14 @@ describe("readRealtimeGrant", () => {
     ["a truthy string", "true", false],
   ])("grants the right to silence alarms only when mayAck is %s", (_case, mayAck, expected) => {
     expect(readRealtimeGrant({ tenantRelay: true, mayAck }).mayAck).toBe(expected);
+  });
+
+  it.each([
+    ["true", true, true],
+    ["absent", undefined, false],
+    ["a truthy string", "true", false],
+  ])("grants tracker updates only when trackers is %s", (_case, trackers, expected) => {
+    expect(readRealtimeGrant({ tenantRelay: true, trackers }).trackers).toBe(expected);
   });
 
   it.each([

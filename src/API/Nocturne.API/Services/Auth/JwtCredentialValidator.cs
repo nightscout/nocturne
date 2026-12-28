@@ -1,4 +1,5 @@
 using Nocturne.Core.Contracts.Auth;
+using Nocturne.Core.Models.Authorization;
 
 namespace Nocturne.API.Services.Auth;
 
@@ -17,7 +18,8 @@ public interface IJwtCredentialValidator
 {
     /// <summary>
     /// Validates <paramref name="token"/>'s signature and lifetime, then checks that the token has
-    /// not been revoked and the grant behind it is live: neither revoked nor past its expiry.
+    /// not been revoked and the grant behind it is live: neither revoked nor past its expiry. The claims
+    /// returned are what the token and its grant both give now (<see cref="GrantNarrowing"/>).
     /// </summary>
     Task<JwtCredentialResult> ValidateAsync(string token, CancellationToken cancellationToken = default);
 }
@@ -56,6 +58,32 @@ public sealed record JwtCredentialResult
 
     internal static JwtCredentialResult Refused(JwtCredentialRejection rejection, string error) =>
         new() { Rejection = rejection, Error = error };
+}
+
+/// <summary>
+/// Holds an access token to its grant as the grant is now. A token's scopes are fixed when it is minted.
+/// </summary>
+public static class GrantNarrowing
+{
+    /// <summary>
+    /// Cuts <paramref name="claims"/> to what <paramref name="grant"/> also gives; a grant widened since adds
+    /// nothing. False when scopes the token carried are all gone, so it authorizes nothing.
+    /// </summary>
+    public static bool TryNarrowTo(this JwtClaims claims, OAuthGrantState grant)
+    {
+        claims.LimitTo24Hours |= grant.LimitTo24Hours;
+        if (claims.Scopes.Count == 0)
+            return true;
+
+        var carried = Scope.Normalize(claims.Scopes);
+        var given = Scope.Normalize(grant.Scopes);
+        if (carried.All(scope => Scope.Satisfies(given, scope)))
+            return true;
+
+        claims.Scopes = [.. Scope.Common(carried, given).Order(StringComparer.Ordinal)];
+        claims.Permissions = [.. ScopeTranslator.ToPermissions(claims.Scopes)];
+        return claims.Scopes.Count > 0;
+    }
 }
 
 /// <inheritdoc cref="IJwtCredentialValidator"/>
@@ -104,10 +132,20 @@ public sealed class JwtCredentialValidator : IJwtCredentialValidator
                     JwtCredentialRejection.Revoked, "Token has been revoked");
             }
 
-            if (!await _grantService.IsGrantLiveAsync(claims.GrantId.Value, claims.TenantId.Value, cancellationToken))
+            if (await _grantService.FindLiveGrantAsync(claims.GrantId.Value, claims.TenantId.Value, cancellationToken)
+                is not { } grant)
             {
                 _logger.LogDebug(
                     "Access token's grant is revoked or expired (grant: {GrantId})", claims.GrantId);
+                return JwtCredentialResult.Refused(
+                    JwtCredentialRejection.Revoked, "Token has been revoked");
+            }
+
+            if (!claims.TryNarrowTo(grant))
+            {
+                // A token with no scope left would read as one that carries no delegation at all.
+                _logger.LogDebug(
+                    "Access token holds nothing its grant still gives (grant: {GrantId})", claims.GrantId);
                 return JwtCredentialResult.Refused(
                     JwtCredentialRejection.Revoked, "Token has been revoked");
             }

@@ -3,10 +3,12 @@ using OpenApi.Remote.Attributes;
 using Nocturne.API.Attributes;
 using Nocturne.API.Extensions;
 using Nocturne.API.Services.Auth;
+using Nocturne.API.Services.Connectors;
 using Nocturne.API.Services.Migration;
 using Nocturne.Connectors.Nightscout.Services;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Infrastructure.Outbound;
 
 namespace Nocturne.API.Controllers.V4.TenantAdmin;
 
@@ -25,6 +27,7 @@ public class MigrationController : ControllerBase
     private readonly IMigrationJobService _migrationService;
     private readonly IConnectorConfigurationService _connectorConfigService;
     private readonly ITenantAccessor _tenantAccessor;
+    private readonly PrivateOrigins _privateOrigins;
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<MigrationController> _logger;
 
@@ -34,15 +37,18 @@ public class MigrationController : ControllerBase
     /// <param name="migrationService">Service for managing Nightscout data migration jobs.</param>
     /// <param name="connectorConfigService">Service for reading saved connector credentials.</param>
     /// <param name="tenantAccessor">Resolves the current request's tenant, used to own and scope migration jobs.</param>
+    /// <param name="privateOrigins">Picks the private addresses a platform administrator chooses with a start.</param>
     /// <param name="timeProvider">The clock a connector's history limit is counted back from.</param>
     /// <param name="logger">Logger instance.</param>
     public MigrationController(
         IMigrationJobService migrationService,
         IConnectorConfigurationService connectorConfigService,
         ITenantAccessor tenantAccessor,
+        PrivateOrigins privateOrigins,
         TimeProvider timeProvider,
         ILogger<MigrationController> logger)
     {
+        _privateOrigins = privateOrigins;
         _timeProvider = timeProvider;
         _migrationService = migrationService;
         _connectorConfigService = connectorConfigService;
@@ -66,6 +72,11 @@ public class MigrationController : ControllerBase
                 return NightscoutUrlRequired();
         }
 
+        using var reach = PrivateAddressPermit.Enter(await ChosenOriginsAsync(
+            request.Mode == MigrationMode.Api
+                ? ApprovedAddresses.Origins([request.NightscoutUrl!])
+                : MigrationMongoSource.OriginsOf(request.MongoConnectionString),
+            ct));
         var result = await _migrationService.TestConnectionAsync(request, ct);
         return Ok(result);
     }
@@ -83,6 +94,8 @@ public class MigrationController : ControllerBase
     {
         if (await HttpContext.IsCallerInactiveAsync(ct))
             return Challenge();
+        if (HistoryRefusal() is { } historyRefusal)
+            return historyRefusal;
 
         if (request.Mode == MigrationMode.Api)
         {
@@ -112,8 +125,29 @@ public class MigrationController : ControllerBase
                     "MongoDB database name is required for MongoDB mode",
                     StatusCodes.Status400BadRequest);
             }
+            if (MigrationMongoSource.Refusal(request.MongoConnectionString, request.MongoDatabaseName) is { } refusal)
+            {
+                var (code, detail) = refusal switch
+                {
+                    MigrationConnectionFailure.MongoSignInUnsupported => (
+                        MigrationProblemCodes.MongoSignInUnsupported,
+                        "The MongoDB connection string must sign in with a user name and password or a certificate"),
+                    MigrationConnectionFailure.MongoDatabaseNameInvalid => (
+                        MigrationProblemCodes.MongoDatabaseInvalid,
+                        "The MongoDB database name has a character that MongoDB does not allow"),
+                    _ => (
+                        MigrationProblemCodes.MongoConnectionInvalid,
+                        "The MongoDB connection string cannot be read"),
+                };
+                return this.ProblemWithCode(code, detail, StatusCodes.Status400BadRequest);
+            }
         }
 
+        using var reach = PrivateAddressPermit.Enter(await ChosenOriginsAsync(
+            request.Mode == MigrationMode.Api
+                ? ApprovedAddresses.Origins([request.NightscoutUrl!])
+                : MigrationMongoSource.OriginsOf(request.MongoConnectionString),
+            ct));
         try
         {
             var jobInfo = await _migrationService.StartMigrationAsync(
@@ -135,6 +169,16 @@ public class MigrationController : ControllerBase
     }
 
     /// <summary>
+    /// The origins among <paramref name="origins"/> that the caller chooses as somebody who runs the server
+    /// (<see cref="PrivateAddressPermit"/>) by naming the source in the request, as they do one of the server's own settings
+    /// (<see cref="InstanceStanding.HeldByAsync"/> gives it to no one else). None for any other caller.
+    /// </summary>
+    private async Task<IReadOnlyList<string>> ChosenOriginsAsync(IEnumerable<string> origins, CancellationToken ct) =>
+        HttpContext.GetAuthContext()?.IsPlatformAdmin == true
+            ? await _privateOrigins.AmongAsync(origins, ct)
+            : [];
+
+    /// <summary>
     /// The URL an API-mode request reads (<see cref="IMigrationJobService.ResolveNightscoutUrl"/>).
     /// Only a blank one turns on the caller's standing, so the instance is counted only then.
     /// </summary>
@@ -143,13 +187,24 @@ public class MigrationController : ControllerBase
             ? _migrationService.ResolveNightscoutUrl(requested, await InstanceStanding.HeldByAsync(HttpContext))
             : requested;
 
+    /// <summary>
+    /// The refusal of a caller held to the last 24 hours, or null. A migration imports the source's access
+    /// tokens with no such limit, and records the caller could not read.
+    /// </summary>
+    private ObjectResult? HistoryRefusal() =>
+        HttpContext.IsCallerHistoryClamped() || HttpContext.CallerGrantCeiling() is { HistoryClamped: true }
+            ? Problem(detail: HttpContextExtensions.HistoryCeilingDetail, statusCode: StatusCodes.Status403Forbidden)
+            : null;
+
     private ObjectResult NightscoutUrlRequired() =>
         this.ProblemWithCode(
             MigrationProblemCodes.UrlMissing, "Nightscout URL is required for API mode", StatusCodes.Status400BadRequest);
 
     /// <summary>
     /// Start a migration using saved connector credentials (e.g., after Nightscout connector setup),
-    /// over the history the connector is set to import.
+    /// over the history the connector is set to import. The request does not name the address, so one on a private
+    /// network has to be approved for the connector first
+    /// (<see cref="IConnectorConfigurationService.GetOriginsToApproveAsync"/>).
     /// </summary>
     [HttpPost("start-from-connector/{connectorName}")]
     [RemoteCommand(Invalidates = ["GetHistory"])]
@@ -162,6 +217,8 @@ public class MigrationController : ControllerBase
     {
         if (await HttpContext.IsCallerInactiveAsync(ct))
             return Challenge();
+        if (HistoryRefusal() is { } historyRefusal)
+            return historyRefusal;
 
         var source = await NightscoutConnectorSource.ReadAsync(_connectorConfigService, connectorName, ct);
         if (source is null)
@@ -195,6 +252,14 @@ public class MigrationController : ControllerBase
             StartDate = source.HistoryStart(_timeProvider.GetUtcNow().UtcDateTime),
         };
 
+        if (await _connectorConfigService.GetStoredAsync(connectorName, ct) is { } stored
+            && await _connectorConfigService.GetOriginsToApproveAsync(connectorName, stored.Response.Configuration, stored, ct) is [_, ..] toApprove
+            && toApprove.Intersect(ApprovedAddresses.Origins([url]), StringComparer.OrdinalIgnoreCase).ToList() is [_, ..] open)
+        {
+            return this.NotApproved(open, "Save the connector and approve the address, then start the import.");
+        }
+
+        using var reach = PrivateAddressPermit.Enter(source.ApprovedOrigins);
         try
         {
             var jobInfo = await _migrationService.StartMigrationAsync(
@@ -289,6 +354,9 @@ public static class MigrationProblemCodes
     public const string UrlMissing = "migration_url_missing";
     public const string MongoConnectionMissing = "migration_mongo_connection_missing";
     public const string MongoDatabaseMissing = "migration_mongo_database_missing";
+    public const string MongoDatabaseInvalid = "migration_mongo_database_invalid";
+    public const string MongoConnectionInvalid = "migration_mongo_connection_invalid";
+    public const string MongoSignInUnsupported = "migration_mongo_sign_in_unsupported";
     public const string ConnectorNotSaved = "migration_connector_not_saved";
     public const string ConnectorNoUrl = "migration_connector_no_url";
     public const string AlreadyRunning = "migration_already_running";

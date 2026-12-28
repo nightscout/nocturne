@@ -147,4 +147,16 @@ public class TherapySettings : V4RecordBase, IProfileScoped
     /// ISO format start date preserved from legacy profile
     /// </summary>
     public string? StartDate { get; set; }
+
+    /// <summary>
+    /// These settings without the fields that name the phone a remote command goes to, as
+    /// <see cref="Profile.WithoutPushTarget"/> leaves them out of the document.
+    /// </summary>
+    public TherapySettings WithoutPushTarget()
+    {
+        var copy = (TherapySettings)MemberwiseClone();
+        copy.LoopSettings = LoopSettings?.WithoutPushTarget();
+        copy.AdditionalProperties = ProfileUploaderFields.WithoutPushTarget(AdditionalProperties);
+        return copy;
+    }
 }

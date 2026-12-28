@@ -61,7 +61,7 @@ public class ConfigurationControllerRefusalQuoteTests
     {
         using var body = JsonDocument.Parse("{}");
 
-        var result = await _controller.SaveConfiguration(new string('c', 500), body, CancellationToken.None);
+        var result = await _controller.SaveConfiguration(new string('c', 500), body, approvedOrigins: null, CancellationToken.None);
 
         var problem = Problem(result.Result.Should().BeOfType<ObjectResult>().Subject);
         problem.Detail.Should().Be($"'{Cut}' is not a connector");
