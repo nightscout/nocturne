@@ -1,4 +1,7 @@
+using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using Nocturne.API.Services.Caching;
 using Nocturne.API.Services.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
@@ -26,9 +29,19 @@ internal sealed class ProfileActivationResolver : IProfileActivationResolver
     private const long MillisPerMinute = 60_000;
     private const int MaxActivationsPerRead = 5_000;
 
+    /// <summary>
+    /// The largest whole activation (<see cref="SizeOf"/>) the shared cache keeps: several times one with an entry
+    /// each half hour in every schedule and the text it was uploaded with. A larger one, or the set a range
+    /// applies, which is another set for each range, is kept for its request at most.
+    /// </summary>
+    internal const int MaxCachedSize = 250_000;
+
+    private const int WholePerPart = 500;
+
     private readonly IProfileActivationRepository _activations;
     private readonly ProfileStoreTimelineSource _stores;
     private readonly ITenantCache _cache;
+    private readonly ConcurrentDictionary<string, IReadOnlyDictionary<Guid, ProfileActivation>> _read = new(StringComparer.Ordinal);
 
     public ProfileActivationResolver(
         IProfileActivationRepository activations,
@@ -43,17 +56,18 @@ internal sealed class ProfileActivationResolver : IProfileActivationResolver
     public async Task<ResolvedProfileActivation?> GetAtAsync(long timeMills, CancellationToken ct = default)
     {
         var eligible = await EligibleAsync(timeMills, timeMills, ct);
-        return ProfileActivationSelection.At(eligible, timeMills) is { } active
-            ? await ResolveAsync(active, timeMills, ct)
-            : null;
+        return await ResolveOneAsync(ProfileActivationSelection.At(eligible, timeMills), timeMills, ct);
     }
+
+    private async Task<ResolvedProfileActivation?> ResolveOneAsync(
+        ProfileActivation? active, long timeMills, CancellationToken ct) =>
+        active is null ? null : await ResolveAsync(Whole(await ReadWholeAsync([active], ct), active), timeMills, ct);
 
     public async Task<ResolvedProfileActivation?> GetPermanentAtAsync(long timeMills, CancellationToken ct = default)
     {
         var eligible = await EligibleAsync(timeMills, timeMills, ct);
-        return ProfileActivationSelection.At([.. eligible.Where(a => !a.IsTemporary)], timeMills) is { } active
-            ? await ResolveAsync(active, timeMills, ct)
-            : null;
+        return await ResolveOneAsync(
+            ProfileActivationSelection.At([.. eligible.Where(a => !a.IsTemporary)], timeMills), timeMills, ct);
     }
 
     /// <inheritdoc />
@@ -73,8 +87,8 @@ internal sealed class ProfileActivationResolver : IProfileActivationResolver
         async Task ResolveSliceAsync(ArraySegment<int> slice)
         {
             var (from, to) = (timesMills[slice[0]], timesMills[slice[^1]]);
-            var (eligible, whole) = await ReadEligibleAsync(from, to, ct);
-            if (!whole && MinuteOf(from) != MinuteOf(to))
+            var (eligible, complete) = await ReadEligibleAsync(from, to, ct);
+            if (!complete && MinuteOf(from) != MinuteOf(to))
             {
                 var half = slice.Count / 2;
                 await ResolveSliceAsync(slice[..half]);
@@ -82,20 +96,21 @@ internal sealed class ProfileActivationResolver : IProfileActivationResolver
                 return;
             }
 
-            foreach (var i in slice)
-            {
-                resolved[i] = ProfileActivationSelection.At(eligible, timesMills[i]) is { } active
-                    ? await ResolveAsync(active, timesMills[i], ct)
-                    : null;
-            }
+            var active = slice.Select(i => (Index: i, Active: ProfileActivationSelection.At(eligible, timesMills[i])))
+                .Where(at => at.Active is not null)
+                .ToList();
+            var whole = await ReadWholeAsync(active.Select(at => at.Active!), ct);
+            foreach (var (i, activation) in active)
+                resolved[i] = await ResolveAsync(Whole(whole, activation!), timesMills[i], ct);
         }
     }
 
     /// <inheritdoc />
     /// <remarks>
     /// As for many times, a read that may have dropped the oldest is split in two. The parts are not cached: a long
-    /// history would be held whole there. A part that as many activations cover from end to end as one read holds is
-    /// answered from the newest of them, since no smaller part has fewer.
+    /// history would be held whole there. The activations of a part are read whole for at most
+    /// <see cref="WholePerPart"/> stretches at a time. A part that as many activations cover from end to end as one
+    /// read holds is answered from the newest of them, since no smaller part has fewer.
     /// </remarks>
     public async IAsyncEnumerable<ResolvedProfileSegment> GetRangeAsync(
         long fromMills, long toMills, [EnumeratorCancellation] CancellationToken ct = default)
@@ -105,21 +120,29 @@ internal sealed class ProfileActivationResolver : IProfileActivationResolver
 
         var stores = await _stores.GetAsync(ct);
         ResolvedProfileSegment? last = null;
-        await foreach (var (start, end, activation) in PartsAsync(fromMills, toMills, ct))
+        await foreach (var (stretches, isPart) in PartsAsync(fromMills, toMills, ct))
         {
-            long[] cuts = [start, .. stores.ChangesWithin(start, end), end];
-            foreach (var (from, to) in cuts.Zip(cuts.Skip(1)))
+            foreach (var page in stretches.Chunk(isPart ? WholePerPart : Math.Max(1, stretches.Count)))
             {
-                var active = await ResolveAsync(activation, from, ct);
-                if (last?.EndMills == from && last.Active.Activation.Id == activation.Id && last.Active.Source == active.Source)
+                var whole = await ReadWholeAsync(page.Select(s => s.Active), ct, hold: !isPart);
+                foreach (var (start, end, selected) in page)
                 {
-                    last = last with { EndMills = to };
-                    continue;
-                }
+                    var activation = Whole(whole, selected);
+                    long[] cuts = [start, .. stores.ChangesWithin(start, end), end];
+                    foreach (var (from, to) in cuts.Zip(cuts.Skip(1)))
+                    {
+                        var active = await ResolveAsync(activation, from, ct);
+                        if (last?.EndMills == from && last.Active.Activation.Id == activation.Id && last.Active.Source == active.Source)
+                        {
+                            last = last with { EndMills = to };
+                            continue;
+                        }
 
-                if (last is not null)
-                    yield return last;
-                last = new ResolvedProfileSegment(from, to, active);
+                        if (last is not null)
+                            yield return last;
+                        last = new ResolvedProfileSegment(from, to, active);
+                    }
+                }
             }
         }
 
@@ -128,17 +151,16 @@ internal sealed class ProfileActivationResolver : IProfileActivationResolver
     }
 
     /// <summary>
-    /// <see cref="ProfileActivationSelection.Segments"/> of the range, one part of it after another. An activation that
-    /// applies over a join of two parts is given once for each.
+    /// <see cref="ProfileActivationSelection.Segments"/> of the range, or of each part of it, one after another. An
+    /// activation that applies over a join of two parts is given once for each.
     /// </summary>
-    private async IAsyncEnumerable<(long Start, long End, ProfileActivation Active)> PartsAsync(
+    private async IAsyncEnumerable<(List<(long Start, long End, ProfileActivation Active)> Stretches, bool IsPart)> PartsAsync(
         long fromMills, long toMills, [EnumeratorCancellation] CancellationToken ct)
     {
-        var (whole, isWhole) = await ReadEligibleAsync(fromMills, toMills, ct);
-        if (isWhole)
+        var (eligible, complete) = await ReadEligibleAsync(fromMills, toMills, ct);
+        if (complete)
         {
-            foreach (var segment in ProfileActivationSelection.Segments(whole, fromMills, toMills))
-                yield return segment;
+            yield return (ProfileActivationSelection.Segments(eligible, fromMills, toMills), IsPart: false);
             yield break;
         }
 
@@ -148,7 +170,8 @@ internal sealed class ProfileActivationResolver : IProfileActivationResolver
         {
             // Up to the last instant a stored time can have before the end.
             var (from, end) = (part.From.ToUtcDateTime(), part.To.ToUtcDateTime());
-            var rows = await _activations.GetOverlappingAsync(from, end.AddMicroseconds(-1), MaxActivationsPerRead, ct);
+            var rows = await _activations.GetOverlappingWithoutSnapshotsAsync(
+                from, end.AddMicroseconds(-1), MaxActivationsPerRead, ct);
             if (rows.Count >= MaxActivationsPerRead && part.To - part.From > 1
                 && rows.Any(row => row.StartTimestamp > from || row.EndTimestamp < end))
             {
@@ -161,11 +184,62 @@ internal sealed class ProfileActivationResolver : IProfileActivationResolver
                 continue;
             }
 
-            foreach (var segment in ProfileActivationSelection.Segments(
-                ProfileActivationSelection.Eligible(rows, sources), part.From, part.To))
-                yield return segment;
+            yield return (ProfileActivationSelection.Segments(
+                ProfileActivationSelection.Eligible(rows, sources), part.From, part.To), IsPart: true);
         }
     }
+
+    /// <summary>
+    /// The activations of <paramref name="selected"/> with their snapshots, by id. They are read apart from the
+    /// selection, whose reads hold every activation of a stretch, applied or not.
+    /// </summary>
+    /// <param name="selected">The activations as the selection read them.</param>
+    /// <param name="ct">Cancels the read.</param>
+    /// <param name="hold">Whether the request keeps them for another read of the same ones.</param>
+    private async Task<IReadOnlyDictionary<Guid, ProfileActivation>> ReadWholeAsync(
+        IEnumerable<ProfileActivation> selected, CancellationToken ct, bool hold = true)
+    {
+        var wanted = selected.DistinctBy(a => a.Id).OrderBy(a => a.Id).ToArray();
+        var ids = wanted.Select(a => a.Id).ToArray();
+        if (ids.Length == 0)
+            return new Dictionary<Guid, ProfileActivation>();
+        if (!hold)
+            return (await ReadAsync()).ToDictionary(a => a.Id);
+
+        // The stamps are in it, so a request that writes an activation reads that one again.
+        var key = Convert.ToHexString(SHA256.HashData(MemoryMarshal.AsBytes(
+            wanted.Select(a => (a.Id, a.ModifiedAt.Ticks)).ToArray().AsSpan())));
+        if (_read.TryGetValue(key, out var held))
+            return held;
+
+        var rows = ids.Length == 1
+            ? await _cache.GetOrSetAsync($"{TenantCacheFamily.ProfileActivations}:whole:{key}", ReadOneAsync, ct)
+            : await ReadAsync();
+        return _read[key] = rows.ToDictionary(a => a.Id);
+
+        async Task<ProfileActivation[]> ReadAsync() => [.. await _activations.GetByIdsAsync(ids, ct)];
+
+        async Task<CacheResult<ProfileActivation[]>> ReadOneAsync()
+        {
+            var read = await ReadAsync();
+            return new CacheResult<ProfileActivation[]>(read, read.Sum(SizeOf) <= MaxCachedSize ? Ttl : null);
+        }
+    }
+
+    /// <summary>About how many characters <paramref name="activation"/> is as JSON.</summary>
+    private static long SizeOf(ProfileActivation activation)
+    {
+        const int entrySize = 50;
+        var entries = activation.Snapshot is { } snapshot
+            ? (snapshot.Basal?.Count ?? 0) + (snapshot.CarbRatio?.Count ?? 0) + (snapshot.Sensitivity?.Count ?? 0) + (snapshot.Targets?.Count ?? 0)
+            : 0;
+        return (long)entries * entrySize
+            + (activation.AdditionalProperties ?? []).Sum(field => (long)field.Key.Length + (field.Value?.ToString()?.Length ?? 0));
+    }
+
+    /// <remarks>One deleted since the selection was read is answered as selected, without a snapshot.</remarks>
+    private static ProfileActivation Whole(IReadOnlyDictionary<Guid, ProfileActivation> whole, ProfileActivation selected) =>
+        whole.GetValueOrDefault(selected.Id, selected);
 
     private async Task<List<ProfileActivation>> EligibleAsync(long fromMills, long toMills, CancellationToken ct) =>
         (await ReadEligibleAsync(fromMills, toMills, ct)).Eligible;
@@ -188,7 +262,7 @@ internal sealed class ProfileActivationResolver : IProfileActivationResolver
         return (ProfileActivationSelection.Eligible(rows, await FirstEffectivesAsync(ct)), rows.Length < MaxActivationsPerRead);
 
         async Task<ProfileActivation[]> ReadRowsAsync() =>
-            [.. await _activations.GetOverlappingAsync(
+            [.. await _activations.GetOverlappingWithoutSnapshotsAsync(
                 readFrom.ToUtcDateTime(), readTo.ToUtcDateTime(), MaxActivationsPerRead, ct)];
     }
 

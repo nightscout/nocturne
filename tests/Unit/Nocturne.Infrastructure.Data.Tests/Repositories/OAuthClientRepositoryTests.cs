@@ -172,7 +172,7 @@ public class OAuthClientRepositoryTests : IDisposable
         var tokens = new OAuthTokenRepository(new TestNocturneDbContextFactory(_db.CreateContext(_tenant)));
         await tokens.StoreAuthorizationCodeAsync(
             new NewAuthorizationCode(coded.Id, _subject, "code", ["glucose.read"], "https://app.example/cb", "challenge",
-                Now.AddMinutes(10), LimitTo24Hours: false), CancellationToken.None);
+                Now.AddMinutes(10), LimitTo24Hours: false), Now, CancellationToken.None);
         await tokens.StoreDeviceCodeAsync(
             new NewDeviceCode("device", "device-hash", "BCDFGHJK", ["glucose.read"], Now.AddMinutes(10), 5), CancellationToken.None);
 

@@ -8,6 +8,7 @@ using Nocturne.Core.Models.Authorization;
 using OpenApi.Remote.Attributes;
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
+using Nocturne.Core.Models.Serializers;
 
 namespace Nocturne.API.Controllers.V2;
 
@@ -42,6 +43,7 @@ public class PropertiesController : ControllerBase
     private static readonly JsonSerializerOptions PrettyOptions = new()
     {
         WriteIndented = true,
+        Converters = { new FiniteDoubleConverter() },
         TypeInfoResolver = new DefaultJsonTypeInfoResolver
         {
             Modifiers = { NightscoutJsonOptions.ExcludeNocturneOnlyProperties },

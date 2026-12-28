@@ -1099,6 +1099,26 @@ public class NocturneRemoteConnectorServiceCrawlTests
     }
 
     [Fact]
+    public async Task SyncDataAsync_PublishesProfilesPageByPage()
+    {
+        var handler = new RemoteFakeHandler()
+            .Serve(NocturneRemoteConstants.ProfileRecords,
+                RemoteFakeHandler.Json("""
+                    {"data":[{"_id":"a","mills":1767225600000,"store":{"Default":{"dia":4}}},
+                             {"_id":"b","mills":1767225500000,"store":{"Default":{"dia":4}}}],
+                     "pagination":{"limit":2,"offset":0,"total":4}}
+                    """),
+                RemoteFakeHandler.Status(HttpStatusCode.BadRequest));
+        var fixture = new ServiceFixture(handler);
+
+        var result = await fixture.Service.SyncDataAsync(
+            new SyncRequest { DataTypes = [SyncDataType.Profiles] }, fixture.Config, CancellationToken.None);
+
+        result.Success.Should().BeFalse();
+        fixture.PublishedProfiles.Select(profile => profile.Id).Should().Equal("a", "b");
+    }
+
+    [Fact]
     public async Task SyncDataAsync_FromARemoteWithoutProfileActivations_ReplaysOnlyItsSpans()
     {
         var handler = new RemoteFakeHandler()

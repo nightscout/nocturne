@@ -41,6 +41,18 @@ public class LibreLinkUpAccountTests
             .Should().OnlyContain(r => r.Url.Contains(patientId));
     }
 
+    [Fact]
+    public async Task ASync_StoresNothing_WhenTheAccountListsAnotherPersonThanBefore()
+    {
+        var libre = new Libre { Listed = [First] };
+        (await libre.SyncAsync("")).Should().ContainSingle();
+        libre.Listed = [Second];
+
+        (await libre.SyncAsync("", ConnectorSyncReason.OtherPersonListed)).Should().BeEmpty();
+
+        (await libre.SyncAsync(Second)).Should().ContainSingle().Which.Mgdl.Should().Be(202);
+    }
+
     /// <summary>LibreLinkUp refuses a request without the token, or without the hash of the account the token is for.</summary>
     [Fact]
     public async Task EveryRead_CarriesTheTokenAndTheHashOfItsAccount()
@@ -70,6 +82,8 @@ public class LibreLinkUpAccountTests
         public FakeHttpHandler Source { get; } = new();
         public List<(string? Token, string? Account)> Headers { get; } = [];
         public int Logins { get; private set; }
+        public string[] Listed { get; set; } = [First, Second];
+        private readonly InMemoryConnectorStateStore _state = new();
 
         /// <summary>The account whose token no graph request is answered for.</summary>
         public string? RefusedAccount { get; init; }
@@ -90,16 +104,16 @@ public class LibreLinkUpAccountTests
             .On(LibreLinkUpConstants.ApiPaths.Connections, request =>
             {
                 Record(request);
-                return FakeHttpHandler.Json(
-                    $$"""{"data":[{"patientId":"{{First}}","firstName":"A","lastName":"B"},{"patientId":"{{Second}}","firstName":"C","lastName":"D"}]}""");
+                var people = Listed.Select(id => $$"""{"patientId":"{{id}}","firstName":"A","lastName":"B"}""");
+                return FakeHttpHandler.Json($$"""{"data":[{{string.Join(',', people)}}]}""");
             });
 
         public static (string? Token, string? Account) HeadersOf(string account) =>
             ($"Bearer {TokenOf(account)}", Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(account))));
 
-        public async Task<IReadOnlyList<SensorGlucose>> SyncAsync(string patientId)
+        public async Task<IReadOnlyList<SensorGlucose>> SyncAsync(string patientId, ConnectorSyncReason? stopped = null)
         {
-            var store = new StoringConnectorPublisher();
+            var store = new StoringConnectorPublisher(_state);
             var clock = new FakeTimeProvider(new DateTimeOffset(2026, 1, 14, 12, 0, 0, TimeSpan.Zero));
             var resolver = new ConnectorServerResolver<LibreLinkUpConnectorConfiguration>(
                 null, null, LibreLinkUpConstants.Endpoints.Eu);
@@ -119,7 +133,8 @@ public class LibreLinkUpAccountTests
                 },
                 CancellationToken.None);
 
-            result.Success.Should().BeTrue(string.Join("; ", result.Errors));
+            result.Reason.Should().Be(stopped, string.Join("; ", result.Errors));
+            result.Success.Should().Be(stopped is null);
             return [.. store.Stored.Values.OfType<SensorGlucose>()];
         }
 

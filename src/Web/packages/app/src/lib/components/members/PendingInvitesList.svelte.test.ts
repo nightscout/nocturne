@@ -30,6 +30,26 @@ describe("PendingInvitesList", () => {
       .toBeVisible();
   });
 
+  it.each([true, false])(
+    "says that an invite does not work when that is %s",
+    async (makerMayNotGive) => {
+      await render(PendingInvitesList, {
+        invites: [{ ...invite, makerMayNotGive }],
+        onRevoke: () => {},
+        isRevoking: false,
+      });
+
+      await expect.element(page.getByText("Camp session")).toBeVisible();
+      expect(
+        page
+          .getByText(
+            "This invite does not work. The person who made it can no longer give this access."
+          )
+          .elements()
+      ).toHaveLength(makerMayNotGive ? 1 : 0);
+    }
+  );
+
   it("names the member who made each invite", async () => {
     await render(PendingInvitesList, {
       invites: [

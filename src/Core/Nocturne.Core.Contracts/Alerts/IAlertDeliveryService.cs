@@ -111,6 +111,13 @@ public interface IAlertDeliveryService
     Task MarkDeliveredAsync(Guid deliveryId, string? platformMessageId, string? platformThreadId, CancellationToken ct);
 
     /// <summary>
+    /// <see cref="MarkDeliveredAsync"/> as this instance's own bot reports it: a delivery through Nocturne Relay
+    /// then counts for the relay, as <see cref="MarkRelayFailedAsync"/> counts against it. The count is the whole
+    /// instance's, so the report of a tenant's credential does not enter it.
+    /// </summary>
+    Task MarkRelayDeliveredAsync(Guid deliveryId, string? platformMessageId, string? platformThreadId, CancellationToken ct);
+
+    /// <summary>
     /// Records a failed delivery attempt with the error details. A delivery that is no longer
     /// <c>pending</c> keeps the state it reached. A chat delivery is sent again when
     /// <paramref name="failure"/> and the rule's severity call for it (<see cref="ChatRetry.NextAt"/>), and
@@ -131,7 +138,7 @@ public interface IAlertDeliveryService
     /// <summary>
     /// Records a failed delivery that Nocturne Relay says it could not send through its own fault (a
     /// transport or relay error, or a send that timed out at the relay), which counts against the
-    /// relay as <see cref="MarkFailedAsync"/> does not.
+    /// relay as <see cref="MarkFailedAsync"/> does not. Only this instance's own bot may say so.
     /// </summary>
     Task MarkRelayFailedAsync(Guid deliveryId, string error, ChatSendFailure failure, CancellationToken ct);
 

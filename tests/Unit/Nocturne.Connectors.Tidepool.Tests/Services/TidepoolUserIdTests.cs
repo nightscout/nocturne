@@ -1,5 +1,4 @@
 using FluentAssertions;
-using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.Connectors.Tidepool.Services;
 using Xunit;
 
@@ -8,19 +7,25 @@ namespace Nocturne.Connectors.Tidepool.Tests.Services;
 public class TidepoolUserIdTests
 {
     private const string SignedIn = "f7f335c9f2";
+    private static readonly string?[] OwnNames = ["person@example.com", "jsmith856", null, ""];
 
     [Theory]
     [InlineData(null)]
     [InlineData("")]
     [InlineData("   ")]
     [InlineData("person@example.com")]
+    [InlineData(" JSmith856 ")]
+    public void NoSettingOrTheAccountsOwnName_GivesTheSignedInAccount(string? configured) =>
+        TidepoolUserId.Resolve(configured, SignedIn, OwnNames).Should().Be((SignedIn, true));
+
+    [Theory]
+    [InlineData("other@example.com")]
     [InlineData("Person Name")]
-    [InlineData("JSmith856")]
     [InlineData("f7f335c9f")]
     [InlineData("f7f335c9f2a")]
     [InlineData("g7f335c9f2")]
-    public void ASettingThatIsNotATidepoolId_GivesTheSignedInAccount(string? configured) =>
-        TidepoolUserId.Resolve(configured, SignedIn, NullLogger.Instance).Should().Be(SignedIn);
+    public void ASettingThatNamesNobody_GivesNoId(string configured) =>
+        TidepoolUserId.Resolve(configured, SignedIn, OwnNames).Should().Be((null, false));
 
     [Theory]
     [InlineData("0123456789", "0123456789")]
@@ -29,9 +34,9 @@ public class TidepoolUserIdTests
     [InlineData("fbeee15d-48ae-438f-8789-aac423bd8b52", "fbeee15d-48ae-438f-8789-aac423bd8b52")]
     [InlineData(SignedIn, SignedIn)]
     public void ATidepoolIdSetting_IsRead(string configured, string expected) =>
-        TidepoolUserId.Resolve(configured, SignedIn, NullLogger.Instance).Should().Be(expected);
+        TidepoolUserId.Resolve(configured, SignedIn, OwnNames).Should().Be((expected, true));
 
     [Fact]
-    public void NoSettingAndNoIdFromTheSignIn_GivesNoId() =>
-        TidepoolUserId.Resolve("person@example.com", null, NullLogger.Instance).Should().BeNull();
+    public void TheAccountsOwnNameAndNoIdFromTheSignIn_GivesNoId() =>
+        TidepoolUserId.Resolve("person@example.com", null, OwnNames).Should().Be((null, true));
 }

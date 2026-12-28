@@ -32,11 +32,15 @@ public sealed class ProfileActivationResolverTests : IDisposable
     public ProfileActivationResolverTests()
     {
         _repository
-            .Setup(r => r.GetOverlappingAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .Setup(r => r.GetOverlappingWithoutSnapshotsAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((DateTime from, DateTime to, int _, CancellationToken _) => _stored
                 .Where(a => a.StartTimestamp <= to && (a.EndTimestamp is null || a.EndTimestamp > from))
                 .OrderBy(a => a.StartTimestamp)
+                .Select(WithoutSnapshot)
                 .ToList());
+        _repository
+            .Setup(r => r.GetByIdsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IReadOnlyCollection<Guid> ids, CancellationToken _) => _stored.Where(a => ids.Contains(a.Id)).ToList());
         _repository
             .Setup(r => r.GetEffectiveSourcesAsync(It.IsAny<CancellationToken>()))
             .ReturnsAsync(() => _stored
@@ -62,6 +66,25 @@ public sealed class ProfileActivationResolverTests : IDisposable
     }
 
     public void Dispose() => _cache.Dispose();
+
+    private static ProfileActivation WithoutSnapshot(ProfileActivation stored) => new()
+    {
+        Id = stored.Id,
+        StartTimestamp = stored.StartTimestamp,
+        EndTimestamp = stored.EndTimestamp,
+        RequestedDurationMs = stored.RequestedDurationMs,
+        Phase = stored.Phase,
+        BaseProfileName = stored.BaseProfileName,
+        Percentage = stored.Percentage,
+        TimeshiftMs = stored.TimeshiftMs,
+        EnteredBy = stored.EnteredBy,
+        App = stored.App,
+        LegacyId = stored.LegacyId,
+        SnapshotIsCustomized = stored.SnapshotIsCustomized,
+        Origin = stored.Origin,
+        DataSource = stored.DataSource,
+        RequestedActivationId = stored.RequestedActivationId,
+    };
 
     private static DateTime At(long offset) => DateTimeOffset.FromUnixTimeMilliseconds(T0 + offset).UtcDateTime;
 
@@ -147,7 +170,7 @@ public sealed class ProfileActivationResolverTests : IDisposable
         {
             _repository.Invocations.Clear();
             await resolve();
-            return _repository.Invocations.Count(i => i.Method.Name == nameof(IProfileActivationRepository.GetOverlappingAsync));
+            return _repository.Invocations.Count(i => i.Method.Name == nameof(IProfileActivationRepository.GetOverlappingWithoutSnapshotsAsync));
         }
 
         (await ReadsOf(async () => (await basal.GetBasalRateAsync(T0, specProfile))
@@ -170,12 +193,13 @@ public sealed class ProfileActivationResolverTests : IDisposable
 
     private void CapEachRead() =>
         _repository
-            .Setup(r => r.GetOverlappingAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .Setup(r => r.GetOverlappingWithoutSnapshotsAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((DateTime from, DateTime to, int limit, CancellationToken _) => _stored
                 .Where(a => a.StartTimestamp <= to && (a.EndTimestamp is null || a.EndTimestamp > from))
                 .OrderByDescending(a => a.StartTimestamp)
                 .Take(limit)
                 .Reverse()
+                .Select(WithoutSnapshot)
                 .ToList());
 
     /// <summary>
@@ -203,9 +227,12 @@ public sealed class ProfileActivationResolverTests : IDisposable
             ProfileActivationSelection.Segments(_stored, 0, to).SelectMany(s => s.Active.BaseProfileName == "Under" && s.Start < T0 + Stored && T0 + Stored < s.End
                 ? new[] { (s.Start, T0 + Stored, s.Active.Id), (T0 + Stored, s.End, s.Active.Id) }
                 : [(s.Start, s.End, s.Active.Id)]));
-        _repository.Invocations.Count(i => i.Method.Name == nameof(IProfileActivationRepository.GetOverlappingAsync))
+        _repository.Invocations.Count(i => i.Method.Name == nameof(IProfileActivationRepository.GetOverlappingWithoutSnapshotsAsync))
             .Should().BeLessThan(12, "a part is split only while it is too long");
         held.Count.Should().BeLessThan(5, "the parts of a long history are not all held");
+        _repository.Verify(
+            r => r.GetByIdsAsync(It.Is<IReadOnlyCollection<Guid>>(ids => ids.Count > 500), It.IsAny<CancellationToken>()),
+            Times.Never, "a page of a part is read whole at a time");
     }
 
     /// <summary>Splitting finds no part with fewer, so it has to end.</summary>
@@ -219,7 +246,7 @@ public sealed class ProfileActivationResolverTests : IDisposable
         var segment = (await Resolver().GetRangeAsync(T0, T0 + 24 * Hour).ToListAsync()).Should().ContainSingle().Subject;
 
         (segment.StartMills, segment.EndMills, segment.Active.Activation.Id).Should().Be((T0, T0 + 24 * Hour, _stored[^1].Id));
-        _repository.Invocations.Count(i => i.Method.Name == nameof(IProfileActivationRepository.GetOverlappingAsync)).Should().Be(2);
+        _repository.Invocations.Count(i => i.Method.Name == nameof(IProfileActivationRepository.GetOverlappingWithoutSnapshotsAsync)).Should().Be(2);
     }
 
     /// <summary>
@@ -708,7 +735,7 @@ public sealed class ProfileActivationResolverTests : IDisposable
         await resolver.GetAtAsync(T0 + 59_000);
 
         _repository.Verify(
-            r => r.GetOverlappingAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<int>(), It.IsAny<CancellationToken>()),
+            r => r.GetOverlappingWithoutSnapshotsAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<int>(), It.IsAny<CancellationToken>()),
             Times.Once);
     }
 
@@ -736,7 +763,7 @@ public sealed class ProfileActivationResolverTests : IDisposable
         await Resolver(NarrowedReaders.Cache(reader, _cache)).GetAtAsync(T0 + Hour);
 
         _repository.Verify(
-            r => r.GetOverlappingAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<int>(), It.IsAny<CancellationToken>()),
+            r => r.GetOverlappingWithoutSnapshotsAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<int>(), It.IsAny<CancellationToken>()),
             Times.Exactly(2));
     }
 
@@ -754,4 +781,67 @@ public sealed class ProfileActivationResolverTests : IDisposable
 
         insulin[0]!.InsulinName.Should().Be("Fiasp");
     }
+
+    [Fact]
+    public async Task OfManyActivationsRunningAtOnce_OnlyTheOneInForceIsReadWhole()
+    {
+        for (var i = 0; i < 50; i++)
+            Store(i * 1_000, "Rhys", snapshot: Snapshot(1 + i));
+
+        var active = await Resolver().GetAtAsync(T0 + Hour);
+
+        active!.Activation.Snapshot!.Basal!.Single().Value.Should().Be(50);
+        _repository.Verify(
+            r => r.GetByIdsAsync(It.Is<IReadOnlyCollection<Guid>>(ids => ids.Count == 1), It.IsAny<CancellationToken>()), Times.Once);
+        _repository.Verify(
+            r => r.GetByIdsAsync(It.Is<IReadOnlyCollection<Guid>>(ids => ids.Count != 1), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task ARange_IsReadWholeOnceForEachRequest_AndLeavesNothingInTheSharedCache()
+    {
+        for (var i = 0; i < 3; i++)
+            Store(i * 60_000L, "Rhys", snapshot: Snapshot(1 + i));
+
+        var first = Resolver();
+        (await first.GetRangeAsync(T0, T0 + Hour).ToListAsync()).Should().HaveCount(3);
+        await first.GetRangeAsync(T0, T0 + Hour).ToListAsync();
+        VerifyReadsWhole(1);
+        await Resolver().GetRangeAsync(T0, T0 + Hour).ToListAsync();
+        VerifyReadsWhole(2);
+    }
+
+    [Theory]
+    [InlineData(1_000, 48, 1)]
+    [InlineData(20_000, 288, 1)]
+    [InlineData(ProfileActivationResolver.MaxCachedSize, 1, 2)]
+    [InlineData(0, 2_000, 2)]
+    public async Task OneActivation_IsSharedBetweenRequestsUpToItsSize(int textLength, int entries, int reads)
+    {
+        List<ScheduleEntry> schedule = [.. Enumerable.Range(0, entries).Select(i => new ScheduleEntry { TimeAsSeconds = i, Value = 1 })];
+        var stored = Store(0, "Rhys", snapshot: new ProfileActivationSnapshot { Basal = schedule, CarbRatio = schedule, Sensitivity = schedule });
+        stored.AdditionalProperties = new Dictionary<string, object?> { ["profileJson"] = new string('x', textLength) };
+
+        for (var i = 0; i < 2; i++)
+            (await Resolver().GetAtAsync(T0 + Hour))!.Activation.Snapshot!.Basal.Should().HaveCount(entries);
+
+        VerifyReadsWhole(reads);
+    }
+
+    [Fact]
+    public async Task AnActivationWrittenDuringARequest_IsReadAgainInIt()
+    {
+        var stored = Store(0, "Rhys", snapshot: Snapshot(1));
+        var other = Store(60_000, "Rhys", snapshot: Snapshot(2));
+        var resolver = Resolver();
+        await resolver.GetRangeAsync(T0, T0 + Hour).ToListAsync();
+
+        stored.Snapshot = Snapshot(3);
+        stored.ModifiedAt = other.ModifiedAt.AddSeconds(1);
+
+        (await resolver.GetRangeAsync(T0, T0 + Hour).ToListAsync())[0].Active.Activation.Snapshot!.Basal!.Single().Value.Should().Be(3);
+    }
+
+    private void VerifyReadsWhole(int times) => _repository.Verify(
+        r => r.GetByIdsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()), Times.Exactly(times));
 }
