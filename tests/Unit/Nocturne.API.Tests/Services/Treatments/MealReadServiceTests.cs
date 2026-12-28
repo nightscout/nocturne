@@ -514,22 +514,6 @@ public class MealReadServiceTests : IDisposable
             .Should().BeEquivalentTo(new[] { atFrom.Id, atTo.Id });
     }
 
-    private void Link(params (IV4Entity Record, bool Shown)[] copies)
-    {
-        var canonical = Guid.CreateVersion7();
-        foreach (var (record, shown) in copies)
-        {
-            ((IDuplicateFlagged)record).IsDuplicate = !shown;
-            _dbContext.LinkedRecords.Add(new LinkedRecordEntity
-            {
-                Id = Guid.CreateVersion7(), TenantId = TestTenantId, CanonicalId = canonical, RecordId = record.Id, IsPrimary = shown,
-                RecordType = RecordTypeKeys.Key(record is BolusEntity ? RecordType.Bolus : RecordType.CarbIntake), DataSource = "tidepool-connector",
-            });
-        }
-
-        _dbContext.SaveChanges();
-    }
-
     /// <summary>A meal shows each event once: its shown record, or one copy where the shown record is elsewhere.</summary>
     [Theory]
     [InlineData(true)]
@@ -548,8 +532,8 @@ public class MealReadServiceTests : IDisposable
             doses.Add(SeedBolus(at, 2, elsewhere));
         }
 
-        Link([.. carbs.Select(c => ((IV4Entity)c, c == carbs[^1]))]);
-        Link([.. doses.Select(b => ((IV4Entity)b, b == doses[^1]))]);
+        await DuplicateGroups.LinkAsync(_dbContext, RecordType.CarbIntake, carbs[^1].Id, [.. carbs.SkipLast(1).Select(c => c.Id)]);
+        await DuplicateGroups.LinkAsync(_dbContext, RecordType.Bolus, doses[^1].Id, [.. doses.SkipLast(1).Select(b => b.Id)]);
 
         var read = (await GetMeals(at.AddHours(-1), at.AddHours(1))).Single(m => m.CorrelationId == meal);
 
@@ -567,7 +551,7 @@ public class MealReadServiceTests : IDisposable
         var at = DateTime.UtcNow;
         var meal = Guid.NewGuid();
         var (shown, copy) = (SeedCarbIntake(at, 45, meal), SeedCarbIntake(at, 45, meal));
-        Link((shown, true), (copy, false));
+        await DuplicateGroups.LinkAsync(_dbContext, RecordType.CarbIntake, shown.Id, copy.Id);
         _dbContext.TreatmentFoods.Add(new TreatmentFoodEntity { Id = Guid.CreateVersion7(), TenantId = TestTenantId, CarbIntakeId = copy.Id, Carbs = 45 });
         _dbContext.SaveChanges();
 
