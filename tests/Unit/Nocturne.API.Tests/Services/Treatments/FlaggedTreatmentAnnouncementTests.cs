@@ -375,8 +375,13 @@ public sealed class FlaggedTreatmentAnnouncementTests : IDisposable
         var group = Guid.CreateVersion7();
         Note Of(string text, string eventType, double minutesAgo) => new()
         {
-            Id = Guid.CreateVersion7(), CorrelationId = group, DataSource = source, IsAnnouncement = true, Text = text,
-            EventType = eventType, Timestamp = Now.UtcDateTime.AddMinutes(-minutesAgo),
+            Id = Guid.CreateVersion7(),
+            CorrelationId = group,
+            DataSource = source,
+            IsAnnouncement = true,
+            Text = text,
+            EventType = eventType,
+            Timestamp = Now.UtcDateTime.AddMinutes(-minutesAgo),
         };
         foreach (var note in new[] { Of("", "Correction Bolus", 3), Of("Give 10 g", "Announcement", 3), Of("Give 20 g", "Announcement", 3), Of("Call me", "Correction Bolus", 1) })
             await _announcer.OnChangedAsync(new RecordsChanged([new RecordTypeChange(typeof(Note), WriteOrigin.Live, [note], [], [])]), default);
