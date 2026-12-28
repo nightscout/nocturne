@@ -497,9 +497,8 @@ public class OAuthController : ControllerBase
         var verificationUriComplete = $"{verificationUri}?user_code={Uri.EscapeDataString(result.UserCode)}";
 
         _logger.LogInformation(
-            "Device authorization initiated for client {ClientId}, user_code={UserCode}",
-            client_id,
-            result.UserCode
+            "Device authorization initiated for client {ClientId}",
+            client_id
         );
 
         return Ok(new OAuthDeviceAuthorizationResponse

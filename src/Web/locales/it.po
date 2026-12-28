@@ -21678,6 +21678,7 @@ msgstr ""
 msgid "Unknown locale."
 msgstr ""
 
+#: src/lib/components/connectors/CareLinkConnectPanel.svelte
 #: src/routes/(authenticated)/community/translations/[locale]/+page.svelte
 msgid "Saving…"
 msgstr ""
@@ -24093,6 +24094,7 @@ msgstr "Scansione non riuscita"
 msgid "Yes ({0})"
 msgstr "Sì ({0})"
 
+#: src/lib/components/connectors/CareLinkConnectPanel.svelte
 #: src/lib/components/reports/loop-analysis/EventList.svelte
 #: src/routes/(authenticated)/settings/connectors/google-health/google-health-copy.svelte.ts
 #: src/routes/(unauthenticated)/setup/(guided)/alerts/AlertSetup.svelte
@@ -35413,9 +35415,8 @@ msgstr ""
 msgid "Cannot load Loop analysis"
 msgstr ""
 
-#: src/lib/components/reports/loop-analysis/settings-evidence-labels.svelte.ts
-msgid "This figure points to more insulin. Part of it depends on something that this block cannot check with its own data. It can be another figure, the profile, or the estimate of the insulin curve."
-msgstr ""
+#~ msgid "This figure points to more insulin. Part of it depends on something that this block cannot check with its own data. It can be another figure, the profile, or the estimate of the insulin curve."
+#~ msgstr ""
 
 #: src/lib/components/reports/year-overview/ColorFocusPreview.test-harness.svelte
 msgid "Average glucose: Year overview"
@@ -47303,9 +47304,8 @@ msgstr ""
 msgid "Only members who can manage this site's settings can delete synced data."
 msgstr ""
 
-#: src/lib/components/connectors/ConnectorSetup.svelte
-msgid "Only members who can manage this site's settings can sign in to CareLink."
-msgstr ""
+#~ msgid "Only members who can manage this site's settings can sign in to CareLink."
+#~ msgstr ""
 
 #: src/lib/components/connectors/ConnectorSetup.svelte
 msgid "Only members who can set up this site's data sources can configure or enable this connector."
@@ -66341,6 +66341,7 @@ msgid "The last re-import did not reach all the stored data. It corrected only t
 msgstr ""
 
 #: src/lib/components/members/PublicAccessCard.svelte
+#: src/lib/components/members/PublicAccessCard.svelte
 msgid "Public access is off, so there is no link to replace."
 msgstr ""
 
@@ -71270,4 +71271,86 @@ msgstr ""
 #: src/lib/components/entries/FoodBreakdown.svelte
 #: src/lib/components/meals/MealsTable.svelte
 msgid "The foods are {0}g more than the entry."
+msgstr ""
+
+#: src/lib/components/connectors/CareLinkConnectPanel.svelte
+msgid "The sign-in expired. Connect CareLink again."
+msgstr ""
+
+#: src/lib/components/connectors/CareLinkConnectPanel.svelte
+msgid "Could not store the CareLink account."
+msgstr ""
+
+#. 0: OLDEST_DESKTOP_VERSION
+#: src/lib/components/connectors/CareLinkConnectPanel.svelte
+msgid "You need version {0} or later of the desktop app."
+msgstr ""
+
+#. 0: signedInUsername
+#: src/lib/components/connectors/CareLinkConnectPanel.svelte
+msgid "You signed in as {0}. Use it?"
+msgstr ""
+
+#: src/lib/components/connectors/CareLinkConnectPanel.svelte
+msgid "Which account did you use?"
+msgstr ""
+
+#: src/lib/components/connectors/CareLinkConnectPanel.svelte
+msgid "Nocturne could not read the account name. Enter the name that you signed in with."
+msgstr ""
+
+#: src/lib/components/connectors/CareLinkConnectPanel.svelte
+msgid "This site does not use the account until you confirm it. You have 10 minutes."
+msgstr ""
+
+#: src/lib/components/connectors/CareLinkConnectPanel.svelte
+msgid "CareLink account name"
+msgstr ""
+
+#: src/lib/components/connectors/CareLinkConnectPanel.svelte
+msgid "Yes, use this account"
+msgstr ""
+
+#: src/lib/components/connectors/ConnectionDetailDialog.svelte
+msgid "Belongs to this site"
+msgstr ""
+
+#: src/lib/components/members/PublicAccessCard.svelte
+msgid "The link was replaced elsewhere, so nothing was changed."
+msgstr ""
+
+#: src/lib/components/members/PublicAccessCard.svelte
+msgid "The link was replaced elsewhere, so nothing was changed. The new link could not be loaded. Reload the page."
+msgstr ""
+
+#: src/lib/components/members/PublicAccessCard.svelte
+msgid "The link was replaced elsewhere, so nothing was changed. To replace the link that is on now, select Regenerate again."
+msgstr ""
+
+#: src/lib/components/members/PublicAccessCard.svelte
+msgid "The link was replaced. To replace the link that is on now, select Regenerate again."
+msgstr ""
+
+#: src/lib/components/members/PublicAccessCard.svelte
+msgid "The link was replaced."
+msgstr ""
+
+#: src/lib/components/reports/loop-analysis/settings-evidence-labels.svelte.ts
+msgid "This figure points to more insulin. Part of it depends on something that this block cannot check with its own data. It can be another figure, the profile, the estimate of the insulin curve, or the episodes that the report did not use."
+msgstr ""
+
+#: src/lib/components/reports/loop-analysis/settings-evidence-labels.svelte.ts
+msgid "The report did not use episodes that started or ended near LOW or HIGH. If glucose decreased to LOW or from HIGH in them, the figure can show more insulin than is necessary."
+msgstr ""
+
+#: src/lib/components/reports/loop-analysis/settings-evidence-labels.svelte.ts
+msgid "Confidence increases when more episodes start and end inside the range that the sensor can measure."
+msgstr ""
+
+#: src/lib/components/reports/loop-analysis/settings-evidence-labels.svelte.ts
+msgid "The sensor showed LOW or HIGH near the start or end"
+msgstr ""
+
+#: src/lib/components/connectors/ConnectorSetup.svelte
+msgid "CareLink gave this username. It replaces the name that you entered."
 msgstr ""

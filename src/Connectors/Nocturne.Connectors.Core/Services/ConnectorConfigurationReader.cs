@@ -74,12 +74,15 @@ internal sealed class ConnectorConfigurationReader<TConfig>(
 
     /// <summary>
     ///     Binds the tenant's stored secrets over <paramref name="config"/>, only those keyed in
-    ///     <paramref name="only"/> when it is given.
+    ///     <paramref name="only"/> when it is given. A run reads them all, and holds them as its
+    ///     <see cref="BaseConnectorConfiguration.StoredSecrets"/>.
     /// </summary>
     public async Task ApplySecretsAsync(TConfig config, IReadOnlyCollection<string>? only, CancellationToken ct)
     {
         var secrets = await configService.GetSecretsAsync(registration.ConnectorName, ct);
-        if (only != null)
+        if (only == null)
+            config.HoldStoredSecrets(secrets);
+        else
             secrets = secrets.Where(s => only.Contains(s.Key)).ToDictionary();
         if (secrets.Count > 0)
             ConnectorConfigurationBinder.ApplySecretsToConfig(secrets, config);

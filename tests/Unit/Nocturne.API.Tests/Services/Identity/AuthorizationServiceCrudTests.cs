@@ -38,6 +38,8 @@ public class AuthorizationServiceCrudTests : IDisposable
     private readonly Nocturne.Infrastructure.Data.Services.CategoryReadContext _categoryReadContext = new();
     private readonly AuthorizationService _authorizationService;
 
+    private static readonly SubjectTokenCeiling Unbounded = new(AccessEndsAt: null, HistoryClamped: false);
+
     private readonly Guid _tenantId = Guid.CreateVersion7();
     private readonly Guid _deviceSubjectId;
 
@@ -127,7 +129,8 @@ public class AuthorizationServiceCrudTests : IDisposable
     /// subjects API reads and writes now that a "subject" is a token rather than an account.
     /// </summary>
     private async Task<OAuthGrantEntity> SeedGrantAsync(
-        string label, List<string> scopes, DateTime? revokedAt = null)
+        string label, List<string> scopes, DateTime? revokedAt = null,
+        string? digest = null, DateTime? expiresAt = null, bool limitTo24Hours = false)
     {
         var grant = new OAuthGrantEntity
         {
@@ -138,6 +141,9 @@ public class AuthorizationServiceCrudTests : IDisposable
             Scopes = scopes,
             Label = label,
             RevokedAt = revokedAt,
+            LegacyTokenDigest = digest,
+            ExpiresAt = expiresAt,
+            LimitTo24Hours = limitTo24Hours,
             CreatedAt = DateTime.UtcNow,
         };
 
@@ -153,7 +159,7 @@ public class AuthorizationServiceCrudTests : IDisposable
         await SeedGrantAsync("Pump uploader", [Scope.GlucoseRead]);
         await SeedGrantAsync("Retired phone", [Scope.GlucoseRead], revokedAt: DateTime.UtcNow);
 
-        var result = await _authorizationService.GetAllSubjectsAsync();
+        var result = await _authorizationService.GetAllSubjectsAsync(Unbounded);
 
         // A revoked grant is gone as far as the API is concerned, but the row stays for audit.
         result.Should().ContainSingle().Which.Name.Should().Be("Pump uploader");
@@ -165,11 +171,54 @@ public class AuthorizationServiceCrudTests : IDisposable
     {
         await SeedGrantAsync("Pump uploader", [Scope.GlucoseRead]);
 
-        var result = await _authorizationService.GetAllSubjectsAsync();
+        var result = await _authorizationService.GetAllSubjectsAsync(Unbounded);
 
         // Round-trippable: what the list reports can be written straight back through
         // UpdateSubjectAsync without the grant losing authority.
         result.Single().Roles.Should().Contain("api:entries:read");
+    }
+
+    private const string Digest = "318030bcdc470b9d05518755491a80239a640400";
+
+    private static DateTime InDays(int days) => new(2099, 1, 1 + days, 0, 0, 0, DateTimeKind.Utc);
+
+    /// <summary>A null caller end or token end is one that never comes.</summary>
+    [Theory]
+    [Trait("Category", "Unit")]
+    [InlineData(null, false, null, false, true)]
+    [InlineData(null, false, 3, true, true)]
+    [InlineData(null, true, null, false, false)]
+    [InlineData(null, true, null, true, true)]
+    [InlineData(3, false, null, false, false)]
+    [InlineData(3, false, 4, false, false)]
+    [InlineData(3, false, 3, false, true)]
+    [InlineData(3, false, 2, false, true)]
+    [InlineData(3, true, 2, false, false)]
+    public async Task ATokenIsShown_OnlyToACallerWhoCouldCreateIt(
+        int? callerEndsInDays, bool callerClamped, int? tokenEndsInDays, bool tokenClamped, bool shown)
+    {
+        var grant = await SeedGrantAsync(
+            "My Phone", [Scope.GlucoseRead], digest: Digest,
+            expiresAt: tokenEndsInDays is { } tokenDays ? InDays(tokenDays) : null, limitTo24Hours: tokenClamped);
+        var ceiling = new SubjectTokenCeiling(callerEndsInDays is { } days ? InDays(days) : null, callerClamped);
+        var expected = shown ? "myphone-318030bcdc470b9d" : null;
+
+        (await _authorizationService.GetAllSubjectsAsync(ceiling)).Single().AccessToken.Should().Be(expected);
+        (await _authorizationService.UpdateSubjectAsync(
+                new LegacySubject { Id = grant.Id.ToString(), Name = "My Phone" }, ceiling))!
+            .AccessToken.Should().Be(expected);
+    }
+
+    [Fact]
+    [Trait("Category", "Unit")]
+    public async Task ATokenIsNotShown_ToACallerWithNoCeiling()
+    {
+        var grant = await SeedGrantAsync("My Phone", [Scope.GlucoseRead], digest: Digest);
+
+        (await _authorizationService.GetAllSubjectsAsync(tokens: null)).Single().AccessToken.Should().BeNull();
+        (await _authorizationService.UpdateSubjectAsync(
+                new LegacySubject { Id = grant.Id.ToString(), Name = "My Phone" }, tokens: null))!
+            .AccessToken.Should().BeNull();
     }
 
     [Fact]
@@ -196,7 +245,7 @@ public class AuthorizationServiceCrudTests : IDisposable
         });
         await _dbContext.SaveChangesAsync();
 
-        var result = await _authorizationService.GetAllSubjectsAsync();
+        var result = await _authorizationService.GetAllSubjectsAsync(Unbounded);
 
         // A member's own tokens are theirs to manage. Listing them on an admin screen would also
         // put them within reach of DeleteSubjectAsync, which revokes whatever it is handed.
@@ -232,15 +281,14 @@ public class AuthorizationServiceCrudTests : IDisposable
         {
             Name = "Holds nothing",
             Roles = ["a-role-nocturne-cannot-translate"],
-        }, maker: null);
+        }, maker: null, hashedSecret: null);
 
         await create.Should().ThrowAsync<InputRefusedException>();
         _mockDirectGrantService.Verify(
-            d => d.CreateAsync(
-                It.IsAny<Guid?>(), It.IsAny<Guid>(), It.IsAny<string>(),
-                It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<DateTime?>(), It.IsAny<bool>(),
-                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CredentialMaker?>(),
-                It.IsAny<AuthAuditActor>(), It.IsAny<CancellationToken>()),
+            d => d.CreateNightscoutTokenAsync(
+                It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<IReadOnlyCollection<string>>(),
+                It.IsAny<IReadOnlyList<string>>(), It.IsAny<string?>(), It.IsAny<bool>(),
+                It.IsAny<string?>(), It.IsAny<CredentialMaker?>(), It.IsAny<CancellationToken>()),
             Times.Never);
     }
 
@@ -290,15 +338,14 @@ public class AuthorizationServiceCrudTests : IDisposable
             }]);
 
         _mockDirectGrantService
-            .Setup(d => d.CreateAsync(
-                It.IsAny<Guid?>(), It.IsAny<Guid>(), It.IsAny<string>(),
-                It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<DateTime?>(), It.IsAny<bool>(),
-                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CredentialMaker?>(),
-                It.IsAny<AuthAuditActor>(), It.IsAny<CancellationToken>()))
+            .Setup(d => d.CreateNightscoutTokenAsync(
+                It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<IReadOnlyCollection<string>>(),
+                It.IsAny<IReadOnlyList<string>>(), It.IsAny<string?>(), It.IsAny<bool>(),
+                It.IsAny<string?>(), It.IsAny<CredentialMaker?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(DirectGrantCreationResult.Created(new CreateDirectGrantResponse
             {
                 Id = grantId,
-                Token = "noc_generated-token",
+                Token = "newdevices-0123456789abcdef",
                 Label = "New Device Subject",
                 Scopes = [Scope.GlucoseRead],
                 CreatedAt = DateTime.UtcNow,
@@ -311,21 +358,22 @@ public class AuthorizationServiceCrudTests : IDisposable
         {
             Name = "New Device Subject",
             Roles = ["readable"],
-        }, maker);
+            Notes = "By the bed",
+        }, maker, "hashed-secret");
 
         result.Id.Should().Be(grantId.ToString());
-        result.AccessToken.Should().Be("noc_generated-token");
+        result.AccessToken.Should().Be("newdevices-0123456789abcdef");
 
         // The token hangs off the device subject, which is a member, so MemberScopeMiddleware has a
         // membership to intersect the grant's scopes with. A grant on a non-member would
         // authenticate and then be dropped straight back to unauthenticated.
         _mockDirectGrantService.Verify(
-            d => d.CreateAsync(
-                It.IsAny<Guid?>(),
+            d => d.CreateNightscoutTokenAsync(
                 _deviceSubjectId,
                 "New Device Subject",
                 It.Is<IReadOnlyCollection<string>>(scopes => scopes.Contains(Scope.GlucoseRead)),
-                null, false, null, null, maker, null, It.IsAny<CancellationToken>()),
+                It.Is<IReadOnlyList<string>>(names => names.SequenceEqual(new[] { "readable" })), "By the bed",
+                false, "hashed-secret", maker, It.IsAny<CancellationToken>()),
             Times.Once);
     }
 
@@ -340,16 +388,16 @@ public class AuthorizationServiceCrudTests : IDisposable
             .ReturnsAsync([new AuthRoleModel { Id = Guid.NewGuid(), Name = "readable", Permissions = ["*:*:read"] }]);
         Exception thrown = failure ? new InvalidOperationException("store down") : new MemberAccessChangedException();
         _mockDirectGrantService
-            .Setup(d => d.CreateAsync(
-                It.IsAny<Guid?>(), It.IsAny<Guid>(), It.IsAny<string>(),
-                It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<DateTime?>(), It.IsAny<bool>(),
-                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CredentialMaker?>(),
-                It.IsAny<AuthAuditActor>(), It.IsAny<CancellationToken>()))
+            .Setup(d => d.CreateNightscoutTokenAsync(
+                It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<IReadOnlyCollection<string>>(),
+                It.IsAny<IReadOnlyList<string>>(), It.IsAny<string?>(), It.IsAny<bool>(),
+                It.IsAny<string?>(), It.IsAny<CredentialMaker?>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(thrown);
 
         var act = () => _authorizationService.CreateSubjectAsync(
             new LegacySubject { Name = "Removed", Roles = ["readable"] },
-            new CredentialMaker(Guid.CreateVersion7(), null, ReadAsMember: true));
+            new CredentialMaker(Guid.CreateVersion7(), null, ReadAsMember: true),
+            hashedSecret: null);
 
         (await act.Should().ThrowAsync<Exception>()).Which.Should().BeSameAs(thrown);
         _mockLogger.Verify(
@@ -371,15 +419,14 @@ public class AuthorizationServiceCrudTests : IDisposable
                 Permissions = ["*:*:read"],
             }]);
         _mockDirectGrantService
-            .Setup(d => d.CreateAsync(
-                It.IsAny<Guid?>(), It.IsAny<Guid>(), It.IsAny<string>(),
-                It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<DateTime?>(), It.IsAny<bool>(),
-                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CredentialMaker?>(),
-                It.IsAny<AuthAuditActor>(), It.IsAny<CancellationToken>()))
+            .Setup(d => d.CreateNightscoutTokenAsync(
+                It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<IReadOnlyCollection<string>>(),
+                It.IsAny<IReadOnlyList<string>>(), It.IsAny<string?>(), It.IsAny<bool>(),
+                It.IsAny<string?>(), It.IsAny<CredentialMaker?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(DirectGrantCreationResult.Created(new CreateDirectGrantResponse
             {
                 Id = Guid.CreateVersion7(),
-                Token = "noc_generated-token",
+                Token = "newdevices-0123456789abcdef",
                 Label = "Clamped",
                 Scopes = [Scope.GlucoseRead],
                 CreatedAt = DateTime.UtcNow,
@@ -389,14 +436,13 @@ public class AuthorizationServiceCrudTests : IDisposable
         {
             Name = "Clamped",
             Roles = ["readable"],
-        }, maker: null);
+        }, maker: null, hashedSecret: null);
 
         _mockDirectGrantService.Verify(
-            d => d.CreateAsync(
-                It.IsAny<Guid?>(), It.IsAny<Guid>(), It.IsAny<string>(),
-                It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<DateTime?>(), true,
-                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CredentialMaker?>(),
-                It.IsAny<AuthAuditActor>(), It.IsAny<CancellationToken>()),
+            d => d.CreateNightscoutTokenAsync(
+                It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<IReadOnlyCollection<string>>(),
+                It.IsAny<IReadOnlyList<string>>(), It.IsAny<string?>(), true,
+                It.IsAny<string?>(), It.IsAny<CredentialMaker?>(), It.IsAny<CancellationToken>()),
             Times.Once);
     }
 
@@ -413,7 +459,7 @@ public class AuthorizationServiceCrudTests : IDisposable
             Id = grant.Id.ToString(),
             Name = "New name",
             Roles = ["api:treatments:read"],
-        });
+        }, Unbounded);
 
         result.Should().NotBeNull();
         result!.Name.Should().Be("New name");
@@ -428,18 +474,17 @@ public class AuthorizationServiceCrudTests : IDisposable
     {
         ReturnsRolesDifferingByCase();
         _mockDirectGrantService
-            .Setup(d => d.CreateAsync(
-                It.IsAny<Guid?>(), It.IsAny<Guid>(), It.IsAny<string>(),
-                It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<DateTime?>(), It.IsAny<bool>(),
-                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CredentialMaker?>(),
-                It.IsAny<AuthAuditActor>(), It.IsAny<CancellationToken>()))
+            .Setup(d => d.CreateNightscoutTokenAsync(
+                It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<IReadOnlyCollection<string>>(),
+                It.IsAny<IReadOnlyList<string>>(), It.IsAny<string?>(), It.IsAny<bool>(),
+                It.IsAny<string?>(), It.IsAny<CredentialMaker?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(DirectGrantCreationResult.Invalid("That label is taken."));
 
         var create = () => _authorizationService.CreateSubjectAsync(new LegacySubject
         {
             Name = "Cased",
             Roles = ["Foo"],
-        }, maker: null);
+        }, maker: null, hashedSecret: null);
 
         (await create.Should().ThrowAsync<InputRefusedException>()).Which.Message.Should().Be("That label is taken.");
     }
@@ -452,32 +497,31 @@ public class AuthorizationServiceCrudTests : IDisposable
         IReadOnlyCollection<string>? minted = null;
 
         _mockDirectGrantService
-            .Setup(d => d.CreateAsync(
-                It.IsAny<Guid?>(), It.IsAny<Guid>(), It.IsAny<string>(),
-                It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<DateTime?>(), It.IsAny<bool>(),
-                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CredentialMaker?>(),
-                It.IsAny<AuthAuditActor>(), It.IsAny<CancellationToken>()))
-            .Callback<Guid?, Guid, string, IReadOnlyCollection<string>, DateTime?, bool, string?, string?, CredentialMaker?, AuthAuditActor?, CancellationToken>(
-                (_, _, _, scopes, _, _, _, _, _, _, _) => minted = scopes)
+            .Setup(d => d.CreateNightscoutTokenAsync(
+                It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<IReadOnlyCollection<string>>(),
+                It.IsAny<IReadOnlyList<string>>(), It.IsAny<string?>(), It.IsAny<bool>(),
+                It.IsAny<string?>(), It.IsAny<CredentialMaker?>(), It.IsAny<CancellationToken>()))
+            .Callback<Guid, string, IReadOnlyCollection<string>, IReadOnlyList<string>, string?, bool, string?, CredentialMaker?, CancellationToken>(
+                (_, _, scopes, _, _, _, _, _, _) => minted = scopes)
             .ReturnsAsync(DirectGrantCreationResult.Created(new CreateDirectGrantResponse
             {
                 Id = Guid.CreateVersion7(),
-                Token = "noc_generated-token",
+                Token = "newdevices-0123456789abcdef",
                 Label = "Cased",
                 Scopes = [Scope.GlucoseRead],
                 CreatedAt = DateTime.UtcNow,
             }));
 
         await _authorizationService.CreateSubjectAsync(
-            new LegacySubject { Name = "Cased", Roles = ["Foo"] }, maker: null);
+            new LegacySubject { Name = "Cased", Roles = ["Foo"] }, maker: null, hashedSecret: null);
         minted.Should().Equal(Scope.TreatmentsRead);
 
         await _authorizationService.CreateSubjectAsync(
-            new LegacySubject { Name = "Cased", Roles = ["foo"] }, maker: null);
+            new LegacySubject { Name = "Cased", Roles = ["foo"] }, maker: null, hashedSecret: null);
         minted.Should().Equal(Scope.GlucoseRead);
 
         await _authorizationService.CreateSubjectAsync(
-            new LegacySubject { Name = "Cased", Roles = ["Foo", "foo"] }, maker: null);
+            new LegacySubject { Name = "Cased", Roles = ["Foo", "foo"] }, maker: null, hashedSecret: null);
         minted.Should().BeEquivalentTo(Scope.TreatmentsRead, Scope.GlucoseRead);
     }
 
@@ -492,21 +536,21 @@ public class AuthorizationServiceCrudTests : IDisposable
         {
             Id = grant.Id.ToString(),
             Roles = ["Foo"],
-        });
+        }, Unbounded);
         (await StoredScopesAsync(grant.Id)).Should().Equal(Scope.TreatmentsRead);
 
         await _authorizationService.UpdateSubjectAsync(new LegacySubject
         {
             Id = grant.Id.ToString(),
             Roles = ["foo"],
-        });
+        }, Unbounded);
         (await StoredScopesAsync(grant.Id)).Should().Equal(Scope.GlucoseRead);
 
         await _authorizationService.UpdateSubjectAsync(new LegacySubject
         {
             Id = grant.Id.ToString(),
             Roles = ["Foo", "foo"],
-        });
+        }, Unbounded);
         (await StoredScopesAsync(grant.Id)).Should().BeEquivalentTo(Scope.TreatmentsRead, Scope.GlucoseRead);
     }
 
@@ -539,15 +583,14 @@ public class AuthorizationServiceCrudTests : IDisposable
             ]);
 
         var create = () => _authorizationService.CreateSubjectAsync(
-            new LegacySubject { Name = "Cased", Roles = [name] }, maker: null);
+            new LegacySubject { Name = "Cased", Roles = [name] }, maker: null, hashedSecret: null);
 
         await create.Should().ThrowAsync<InputRefusedException>();
         _mockDirectGrantService.Verify(
-            d => d.CreateAsync(
-                It.IsAny<Guid?>(), It.IsAny<Guid>(), It.IsAny<string>(),
-                It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<DateTime?>(), It.IsAny<bool>(),
-                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CredentialMaker?>(),
-                It.IsAny<AuthAuditActor>(), It.IsAny<CancellationToken>()),
+            d => d.CreateNightscoutTokenAsync(
+                It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<IReadOnlyCollection<string>>(),
+                It.IsAny<IReadOnlyList<string>>(), It.IsAny<string?>(), It.IsAny<bool>(),
+                It.IsAny<string?>(), It.IsAny<CredentialMaker?>(), It.IsAny<CancellationToken>()),
             Times.Never);
     }
 
@@ -561,24 +604,23 @@ public class AuthorizationServiceCrudTests : IDisposable
         IReadOnlyCollection<string>? minted = null;
 
         _mockDirectGrantService
-            .Setup(d => d.CreateAsync(
-                It.IsAny<Guid?>(), It.IsAny<Guid>(), It.IsAny<string>(),
-                It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<DateTime?>(), It.IsAny<bool>(),
-                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CredentialMaker?>(),
-                It.IsAny<AuthAuditActor>(), It.IsAny<CancellationToken>()))
-            .Callback<Guid?, Guid, string, IReadOnlyCollection<string>, DateTime?, bool, string?, string?, CredentialMaker?, AuthAuditActor?, CancellationToken>(
-                (_, _, _, scopes, _, _, _, _, _, _, _) => minted = scopes)
+            .Setup(d => d.CreateNightscoutTokenAsync(
+                It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<IReadOnlyCollection<string>>(),
+                It.IsAny<IReadOnlyList<string>>(), It.IsAny<string?>(), It.IsAny<bool>(),
+                It.IsAny<string?>(), It.IsAny<CredentialMaker?>(), It.IsAny<CancellationToken>()))
+            .Callback<Guid, string, IReadOnlyCollection<string>, IReadOnlyList<string>, string?, bool, string?, CredentialMaker?, CancellationToken>(
+                (_, _, scopes, _, _, _, _, _, _) => minted = scopes)
             .ReturnsAsync(DirectGrantCreationResult.Created(new CreateDirectGrantResponse
             {
                 Id = Guid.CreateVersion7(),
-                Token = "noc_generated-token",
+                Token = "newdevices-0123456789abcdef",
                 Label = "Seeded",
                 Scopes = [Scope.GlucoseRead],
                 CreatedAt = DateTime.UtcNow,
             }));
 
         await _authorizationService.CreateSubjectAsync(
-            new LegacySubject { Name = "Seeded", Roles = [name] }, maker: null);
+            new LegacySubject { Name = "Seeded", Roles = [name] }, maker: null, hashedSecret: null);
 
         minted.Should().Contain(expected);
         if (expected == Scope.FullAccess)
@@ -608,7 +650,7 @@ public class AuthorizationServiceCrudTests : IDisposable
             Id = grant.Id.ToString(),
             Name = read!.Name,
             Roles = read.Roles,
-        });
+        }, Unbounded);
 
         var reloaded = await _dbContext.OAuthGrants.AsNoTracking().SingleAsync(g => g.Id == grant.Id);
         reloaded.Scopes.Should().Equal(Scope.FullAccess);
@@ -624,7 +666,7 @@ public class AuthorizationServiceCrudTests : IDisposable
         {
             Id = grant.Id.ToString(),
             Name = "Renamed",
-        });
+        }, Unbounded);
 
         result.Should().NotBeNull();
 
@@ -646,7 +688,7 @@ public class AuthorizationServiceCrudTests : IDisposable
             Id = grant.Id.ToString(),
             Name = "Pump uploader",
             Roles = ["a-role-nocturne-cannot-translate"],
-        });
+        }, Unbounded);
 
         await update.Should().ThrowAsync<InputRefusedException>();
 
@@ -664,7 +706,7 @@ public class AuthorizationServiceCrudTests : IDisposable
         {
             Id = Guid.NewGuid().ToString(),
             Name = "Nobody",
-        });
+        }, Unbounded);
 
         result.Should().BeNull();
     }
