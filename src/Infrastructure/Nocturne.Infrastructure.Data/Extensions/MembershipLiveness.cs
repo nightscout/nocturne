@@ -77,8 +77,8 @@ public static class MembershipLiveness
 
     /// <summary>
     /// Whether the maker (<paramref name="maker"/>) of a row holds a paused membership on its tenant
-    /// (<paramref name="tenant"/>). It is asked of what outlives a membership that ends, such as a guest link: a maker
-    /// with no membership, or one that has ended, is not paused, so their link goes on to its own expiry.
+    /// (<paramref name="tenant"/>). It is asked of what outlives a membership that ends, such as a year in review link:
+    /// a maker with no membership, or one that has ended, is not paused, so their link goes on to its own expiry.
     /// </summary>
     public static Expression<Func<T, bool>> MadeByPausedMember<T>(
         this NocturneDbContext db, Expression<Func<T, Guid>> tenant, Expression<Func<T, Guid?>> maker) =>

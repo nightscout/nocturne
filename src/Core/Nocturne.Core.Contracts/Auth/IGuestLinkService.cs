@@ -58,14 +58,14 @@ public interface IGuestLinkService
 
     /// <summary>
     /// What the redeemed link <paramref name="grantId"/> reads, or null when it reads nothing now: it is revoked or
-    /// expired, or the access of the member who made it is paused.
+    /// expired, the access of the member who made it is paused, or that member may no longer give any of it.
     /// </summary>
     Task<GuestSessionInfo?> ValidateSessionAsync(Guid grantId, CancellationToken ct = default);
 
     /// <summary>
     /// <see cref="ValidateSessionAsync"/>, telling a link that is gone from one that works again when the access of the
-    /// member who made it is resumed. Both are told from one read of the pause, so a resume that commits meanwhile
-    /// cannot make a paused link look gone.
+    /// member who made it is resumed. A pause or a resume that commits meanwhile does not make such a link look
+    /// gone.
     /// </summary>
     Task<GuestSessionReading> ReadSessionAsync(Guid grantId, CancellationToken ct = default);
 
