@@ -268,12 +268,7 @@ public class SleepSessionRepository : ISleepSessionRepository
     }
 
     /// <summary>Gives <paramref name="replacement"/> what it keeps of <paramref name="stored"/>, whose place it takes (<see cref="PersonEdits"/>).</summary>
-    /// <param name="ctx">The context of the write.</param>
-    /// <param name="stored">The night replaced.</param>
-    /// <param name="replacement">The row of the night sent.</param>
     /// <param name="sent">The night sent, or null when <paramref name="stored"/> is deleted, whose values are not kept for it.</param>
-    /// <param name="hidden">Whether the history clamp hides <paramref name="stored"/> from the writer.</param>
-    /// <param name="ct">Stops the read.</param>
     private static async Task KeepEditsAsync(
         NocturneDbContext ctx, SleepSessionEntity stored, SleepSessionEntity replacement, SleepSession? sent, bool hidden,
         CancellationToken ct)

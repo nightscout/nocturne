@@ -712,6 +712,7 @@ public sealed class HealthPersonEditsPostgresTests(HealthPersonEditsPostgresTest
             ? ActivityStateSpanMapper.ToSleepSession(new Activity { Type = "sleep", Mills = Noon.ToMills(), Duration = 390 })
             : Night(1);
         (sent.OriginalId, sent.DataSource) = ("night-1", DataSources.NightscoutConnector);
+        sent.EndTime = sent.StartTime.AddMinutes(390);
         var night = await NightAsync((await Nights(Connector).UpsertSessionAsync(sent)).Id!);
         var activity = ActivityStateSpanMapper.SleepSessionToActivity(night);
         (activity.Notes, activity.Duration, activity.Mills) = ("slept badly", duration, night.StartMills + laterBy * 60_000);
