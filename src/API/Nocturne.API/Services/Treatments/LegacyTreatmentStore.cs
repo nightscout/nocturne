@@ -189,6 +189,9 @@ internal sealed class LegacyTreatmentStore(
 
         var whole = ProjectAlone(doses);
         AddBeside(whole, beside);
+        // The text of a fingerstick is a record of its own.
+        whole.Notes ??= other?.Notes;
+        whole.IsAnnouncement ??= other?.IsAnnouncement;
         return new SplitUpload(whole, served);
     }
 

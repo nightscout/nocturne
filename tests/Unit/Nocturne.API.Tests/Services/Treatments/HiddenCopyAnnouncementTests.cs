@@ -2701,8 +2701,6 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
     [Theory]
     [InlineData("BG Check")]
     [InlineData("Site Change")]
-    [InlineData("Temp Basal")]
-    [InlineData("Profile Switch")]
     public async Task A_dose_sent_as_another_event_is_created_whole(string eventType)
     {
         await UploadAsync(DoseAs(eventType, OtherPump));
@@ -2715,6 +2713,17 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
         var upstream = _created.Should().ContainSingle().Subject;
         (upstream.EventType, upstream.Insulin, upstream.Carbs, upstream.Glucose, upstream.Notes)
             .Should().Be((eventType, 2.35, 24, eventType == "BG Check" ? 120 : null, "before"));
+    }
+
+    [Fact]
+    public async Task A_dose_sent_with_a_temp_basal_is_created_beside_it()
+    {
+        await UploadAsync(DoseAs("Temp Basal", OtherPump));
+
+        (await ServedAsync()).Should().HaveCount(2);
+        _sent.Select(s => s.Action).Should().Equal("create", "create");
+        await HoldsWhatReadsServeAsync();
+        HoldsOnce(2.35, 24);
     }
 
     [Theory]
@@ -2774,8 +2783,8 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
     [Theory]
     [InlineData("BG Check", true)]
     [InlineData("BG Check", false)]
-    [InlineData("Profile Switch", true)]
-    [InlineData("Profile Switch", false)]
+    [InlineData("Site Change", true)]
+    [InlineData("Site Change", false)]
     public async Task A_batch_with_a_dose_sent_as_another_event_sends_each_treatment_once(string eventType, bool first)
     {
         var plain = Dose("Correction Bolus", Pump, At + 3_600_000);

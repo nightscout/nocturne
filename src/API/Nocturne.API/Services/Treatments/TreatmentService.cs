@@ -672,14 +672,15 @@ internal class TreatmentService : ITreatmentService
 
     /// <summary>
     /// <paramref name="stored"/> with what <paramref name="readBack"/> serves of it, without each treatment beside another
-    /// (<see cref="StoredTreatment.IsBeside"/>) when one of the two did not read back: the upload is then told of as it was
-    /// sent, dose included.
+    /// (<see cref="StoredTreatment.IsBeside"/>) that did not read back, and each dose beside a treatment that did not: the
+    /// other is then told of as it was sent, dose included.
     /// </summary>
     private static (IReadOnlyList<StoredTreatment> Stored, TreatmentReadBack? ReadBack) WithoutUnreadBeside(
         IReadOnlyList<StoredTreatment> stored, TreatmentReadBack? readBack)
     {
         List<int> told = [.. Enumerable.Range(0, stored.Count)
-            .Where(i => !stored[i].IsBeside || (readBack?.Served[i] is not null && readBack.Served[i - 1] is not null))];
+            .Where(i => !stored[i].IsBeside
+                || (readBack?.Served[i] is not null && (readBack.Served[i - 1] is not null || !NamesDose(stored[i]))))];
         if (told.Count == stored.Count)
             return (stored, readBack);
 
@@ -689,6 +690,9 @@ internal class TreatmentService : ITreatmentService
             WithoutCarbsApart = told.Index().Where(t => readBack.WithoutCarbsApart.ContainsKey(t.Item))
                 .ToDictionary(t => t.Index, t => readBack.WithoutCarbsApart[t.Item]),
         });
+
+        static bool NamesDose(StoredTreatment treatment) =>
+            treatment.NamedBy is { } row && (row.Model == typeof(Bolus) || row.Model == typeof(CarbIntake));
     }
 
     /// <summary>
