@@ -198,7 +198,7 @@ public class StatisticsServiceTests
     }
 
     [Fact]
-    public void CalculateMAGE_WithInsufficientData_ShouldReturnZero()
+    public void CalculateMAGE_WithInsufficientData_ShouldReturnNull()
     {
         // Arrange
         var values = new double[] { 100, 110 };
@@ -207,7 +207,7 @@ public class StatisticsServiceTests
         var result = _statisticsService.CalculateMAGE(values);
 
         // Assert
-        result.Should().Be(0);
+        result.Should().BeNull();
     }
 
     #endregion

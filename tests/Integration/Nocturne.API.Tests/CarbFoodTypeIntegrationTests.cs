@@ -2,8 +2,11 @@ using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
 using Nocturne.API.Tests.Integration.Infrastructure;
+using Nocturne.Core.Models;
 using Xunit;
 using Xunit.Abstractions;
 
@@ -153,5 +156,175 @@ public class CarbFoodTypeIntegrationTests : ApiIntegrationTestBase
         var carbs = await ReadV4CarbsAsync(time);
 
         carbs.Should().ContainSingle().Which.GetProperty("foodType").ValueKind.Should().Be(JsonValueKind.Null);
+    }
+
+    private const string LoopId = "5e0000aa00000000000000f1";
+
+    private async Task WriteLoopCarbAsync(HttpMethod method, DateTimeOffset time, double carbs, string? foodType)
+    {
+        var document = new JsonObject
+        {
+            ["_id"] = LoopId,
+            ["eventType"] = "Carb Correction",
+            ["carbs"] = carbs,
+            ["created_at"] = At(time),
+            ["enteredBy"] = "loop://iPhone",
+            ["syncIdentifier"] = "food-label",
+        };
+        if (foodType is not null)
+            document["foodType"] = foodType;
+        var response = await AuthenticatedClient.SendAsync(
+            new HttpRequestMessage(method, "/api/v1/treatments") { Content = JsonContent.Create(document) });
+        response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+    }
+
+    private async Task<JsonNode> BreakdownAsync(DateTimeOffset time)
+    {
+        var id = (await ReadV4CarbsAsync(time)).Single().GetProperty("id").GetGuid();
+        return JsonNode.Parse(await AuthenticatedClient.GetStringAsync($"/api/v4/nutrition/carbs/{id}/foods"))!;
+    }
+
+    private static void ShouldHold(JsonNode breakdown, double unspecified, double excess, params (string? Label, double Carbs)[] lines)
+    {
+        breakdown["foods"]!.AsArray().Select(f => (f!["note"]?.GetValue<string>(), f["carbs"]!.GetValue<double>())).Should().BeEquivalentTo(lines);
+        (breakdown["unspecifiedCarbs"]!.GetValue<double>(), breakdown["excessCarbs"]!.GetValue<double>()).Should().Be((unspecified, excess));
+    }
+
+    [Theory]
+    [InlineData("Pasta", "Apple")]
+    [InlineData("Pasta", "Pasta")]
+    [InlineData("Pasta", null)]
+    [InlineData(null, "Apple")]
+    [InlineData(null, null)]
+    public async Task TheLineAnUploadMade_FollowsAnEditOfItsApp(string? first, string? second)
+    {
+        var time = Anchor(2036);
+        await WriteLoopCarbAsync(HttpMethod.Post, time, 45, first);
+        await WriteLoopCarbAsync(HttpMethod.Put, time, 30, second);
+
+        (await ReadV1FoodTypeAsync(time)).Should().Be(second);
+        if (second is null)
+            ShouldHold(await BreakdownAsync(time), 30, 0);
+        else
+            ShouldHold(await BreakdownAsync(time), 0, 0, (second, 30));
+
+        await WriteLoopCarbAsync(HttpMethod.Put, time, 20, "Rice");
+        ShouldHold(await BreakdownAsync(time), 0, 0, ("Rice", 20));
+    }
+
+    [Fact]
+    public async Task ALineAPersonAdded_WhereTheUploadMadeNone_Stays()
+    {
+        var time = Anchor(2039);
+        await WriteLoopCarbAsync(HttpMethod.Post, time, 45, null);
+        await AgeRowsAsync();
+        var id = (await ReadV4CarbsAsync(time)).Single().GetProperty("id").GetGuid();
+        (await AuthenticatedClient.PostAsJsonAsync($"/api/v4/nutrition/carbs/{id}/foods", new { carbs = 45, note = "Lasagne" }))
+            .IsSuccessStatusCode.Should().BeTrue();
+
+        await WriteLoopCarbAsync(HttpMethod.Post, time, 45, null);
+        ShouldHold(await BreakdownAsync(time), 0, 0, ("Lasagne", 45));
+        await WriteLoopCarbAsync(HttpMethod.Put, time, 30, "Apple");
+        ShouldHold(await BreakdownAsync(time), 0, 15, ("Lasagne", 45));
+    }
+
+    [Fact]
+    public async Task ALineOfCarbsAPersonEntered_StaysWhenAnAppEditsThem()
+    {
+        var time = Anchor(2042);
+        var created = await AuthenticatedClient.PostAsJsonAsync("/api/v4/nutrition/carbs", new { timestamp = time, carbs = 45 });
+        created.IsSuccessStatusCode.Should().BeTrue(await created.Content.ReadAsStringAsync());
+        var id = JsonNode.Parse(await created.Content.ReadAsStringAsync())!["id"]!.GetValue<Guid>();
+        (await AuthenticatedClient.PostAsJsonAsync($"/api/v4/nutrition/carbs/{id}/foods", new { carbs = 45, note = "Pasta" }))
+            .IsSuccessStatusCode.Should().BeTrue();
+
+        var edited = await AuthenticatedClient.PutAsJsonAsync("/api/v1/treatments", new
+        {
+            _id = MongoObjectId.FromGuid(id),
+            eventType = "Carb Correction",
+            carbs = 30,
+            created_at = At(time),
+        });
+
+        edited.StatusCode.Should().Be(HttpStatusCode.OK, await edited.Content.ReadAsStringAsync());
+        ShouldHold(await BreakdownAsync(time), 0, 15, ("Pasta", 45));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ALineFromBeforeItsLabelWasKept_FollowsWhenTheUploadMadeIt(bool byTheUpload)
+    {
+        var time = Anchor(2040);
+        await WriteLoopCarbAsync(HttpMethod.Post, time, 45, "Pasta");
+        await using (var db = Fixture.CreateDbContext(Fixture.TenantId))
+        {
+            await db.Database.ExecuteSqlAsync($"UPDATE carb_intakes SET additional_properties = additional_properties - 'uploadedFoodType' WHERE legacy_id = {LoopId}");
+        }
+        if (!byTheUpload)
+            await AgeRowsAsync();
+
+        await WriteLoopCarbAsync(HttpMethod.Put, time, 30, "Apple");
+
+        ShouldHold(await BreakdownAsync(time), 0, byTheUpload ? 0 : 15, byTheUpload ? ("Apple", 30) : ("Pasta", 45));
+    }
+
+    [Fact]
+    public async Task AnUntouchedLine_FollowsAlsoAfterAPersonChangedTheCarbs()
+    {
+        var time = Anchor(2041);
+        await WriteLoopCarbAsync(HttpMethod.Post, time, 45, "Pasta");
+        var id = (await ReadV4CarbsAsync(time)).Single().GetProperty("id").GetGuid();
+        (await AuthenticatedClient.PutAsJsonAsync($"/api/v4/nutrition/carbs/{id}", new { timestamp = time, carbs = 50 }))
+            .IsSuccessStatusCode.Should().BeTrue();
+
+        await WriteLoopCarbAsync(HttpMethod.Put, time, 30, "Apple");
+
+        (await BreakdownAsync(time))["foods"]!.AsArray().Should().ContainSingle().Which!["note"]!.GetValue<string>().Should().Be("Apple");
+    }
+
+    private async Task AgeRowsAsync()
+    {
+        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        await db.Database.ExecuteSqlAsync($"UPDATE carb_intakes SET sys_created_at = sys_created_at - interval '1 hour' WHERE legacy_id = {LoopId}");
+    }
+
+    [Theory]
+    [InlineData("edit")]
+    [InlineData("add")]
+    public async Task ALineAPersonTouched_StaysAsTheyLeftIt_AndTheExcessIsSaid(string change)
+    {
+        var time = Anchor(2037);
+        await WriteLoopCarbAsync(HttpMethod.Post, time, 45, "Pasta");
+        var line = (await BreakdownAsync(time))["foods"]![0]!;
+        var foods = $"/api/v4/nutrition/carbs/{line["carbIntakeId"]!.GetValue<Guid>()}/foods";
+        var changed = change == "edit"
+            ? await AuthenticatedClient.PutAsJsonAsync($"{foods}/{line["id"]!.GetValue<Guid>()}", new { carbs = 45, note = "Lasagne" })
+            : await AuthenticatedClient.PostAsJsonAsync(foods, new { carbs = 5, note = "Bread" });
+        changed.IsSuccessStatusCode.Should().BeTrue(await changed.Content.ReadAsStringAsync());
+
+        for (var again = 0; again < 2; again++)
+        {
+            await WriteLoopCarbAsync(HttpMethod.Put, time, 30, again == 0 ? "Apple" : "Rice");
+            if (change == "edit")
+                ShouldHold(await BreakdownAsync(time), 0, 15, ("Lasagne", 45));
+            else
+                ShouldHold(await BreakdownAsync(time), 0, 20, ("Pasta", 45), ("Bread", 5));
+        }
+    }
+
+    [Fact]
+    public async Task ALineAPersonRemoved_StaysRemoved()
+    {
+        var time = Anchor(2038);
+        await WriteLoopCarbAsync(HttpMethod.Post, time, 45, "Pasta");
+        var line = (await BreakdownAsync(time))["foods"]![0]!;
+        (await AuthenticatedClient.DeleteAsync(
+            $"/api/v4/nutrition/carbs/{line["carbIntakeId"]!.GetValue<Guid>()}/foods/{line["id"]!.GetValue<Guid>()}")).IsSuccessStatusCode.Should().BeTrue();
+
+        await WriteLoopCarbAsync(HttpMethod.Put, time, 45, "Pasta");
+        await WriteLoopCarbAsync(HttpMethod.Put, time, 30, "Apple");
+
+        ShouldHold(await BreakdownAsync(time), 30, 0);
     }
 }

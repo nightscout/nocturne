@@ -109,6 +109,7 @@ public class AlertRulesControllerTenantScopingTests
             new SubjectRepository(factory, AccountLinkRoutes.Off, time: TimeProvider.System),
             new AlertRepository(factory),
             new AlertRuleRepository(factory, TimeProvider.System),
+            new DndWindowRepository(factory, TimeProvider.System),
             SettableTenantAccessor.Resolved(tenantId),
             Mock.Of<IAlertReferenceService>(),
             Mock.Of<IAlertDeliveryService>(),

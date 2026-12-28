@@ -27,7 +27,6 @@ public sealed class MemberInviteControllerAuditTests : IDisposable
 {
     private readonly NocturneDbContext _db;
     private int _expectedRows;
-    private readonly PublicAccessCacheService _publicAccessCache = TestPublicAccessCache.Create();
     private readonly Guid _tenantId = Guid.CreateVersion7();
     private readonly Guid _callerSubjectId = Guid.CreateVersion7();
     private readonly Guid _targetSubjectId = Guid.CreateVersion7();
@@ -106,11 +105,11 @@ public sealed class MemberInviteControllerAuditTests : IDisposable
 
     private Task<IActionResult> SetRoles(MemberInviteController controller, params Guid[] roleIds) =>
         controller.SetMemberRoles(
-            _targetMemberId, new SetMemberRolesRequest([.. roleIds]), _publicAccessCache, CancellationToken.None);
+            _targetMemberId, new SetMemberRolesRequest([.. roleIds]), CancellationToken.None);
 
     private Task<IActionResult> SetPermissions(MemberInviteController controller, params string[]? permissions) =>
         controller.SetMemberPermissions(
-            _targetMemberId, new SetMemberPermissionsRequest(permissions?.ToList()), _publicAccessCache,
+            _targetMemberId, new SetMemberPermissionsRequest(permissions?.ToList()),
             CancellationToken.None);
 
     private void VerifyLogged(string eventType, string detailsJson)
@@ -228,7 +227,7 @@ public sealed class MemberInviteControllerAuditTests : IDisposable
 
     private Task<IActionResult> SetClamp(MemberInviteController controller, bool limit) =>
         controller.SetMemberLimitTo24Hours(
-            _targetMemberId, new SetMemberLimitTo24HoursRequest(limit), _publicAccessCache, CancellationToken.None);
+            _targetMemberId, new SetMemberLimitTo24HoursRequest(limit), CancellationToken.None);
 
     [Fact]
     public async Task SetMemberLimitTo24Hours_AuditsTheClampBeingSet()

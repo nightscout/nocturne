@@ -136,8 +136,8 @@ public class ConnectionCredential
     public string? Label { get; set; }
 
     /// <summary>
-    /// The scopes the grant authorizes, as a listing shows them. Another member's grant is listed
-    /// with its label alone: no scopes, no use time and no device count.
+    /// The scopes the grant authorizes, as a listing shows them. A grant without
+    /// <see cref="HasDetails"/> is listed with its label alone: no scopes, no use time and no device count.
     /// </summary>
     [JsonPropertyName("scopes")]
     public List<string> Scopes { get; set; } = [];
@@ -166,9 +166,17 @@ public class ConnectionCredential
     [JsonPropertyName("deviceCount")]
     public int DeviceCount { get; set; }
 
-    /// <summary>Whether the grant belongs to the caller, who alone can revoke it here.</summary>
-    [JsonPropertyName("isOwn")]
-    public bool IsOwn { get; set; }
+    /// <summary>Whether the caller sees the grant in full: it is theirs, or a token of the site they manage.</summary>
+    [JsonPropertyName("hasDetails")]
+    public bool HasDetails { get; set; }
+
+    /// <summary>Whether the grant is a token of the site, which belongs to no person.</summary>
+    [JsonPropertyName("isSiteToken")]
+    public bool IsSiteToken { get; set; }
+
+    /// <summary>Whether the caller can revoke the grant.</summary>
+    [JsonPropertyName("canRevoke")]
+    public bool CanRevoke { get; set; }
 
     /// <summary>
     /// When a device credential a member set up stops authenticating: the end of that member's
@@ -236,6 +244,14 @@ public class Connection
     [JsonPropertyName("errorReason")]
     public ConnectorSyncReason? ErrorReason { get; set; }
 
+    /// <summary>The read that <see cref="ErrorReason"/> is about, when it is about one.</summary>
+    [JsonPropertyName("errorRead")]
+    public ConnectorFailedRead? ErrorRead { get; set; }
+
+    /// <summary>The shutdown of the source that can be behind the error, if any.</summary>
+    [JsonPropertyName("sourceEnd")]
+    public ConnectorSourceEnd? SourceEnd { get; set; }
+
     [JsonPropertyName("lastRecordAt")]
     public DateTimeOffset? LastRecordAt { get; set; }
 
@@ -243,9 +259,23 @@ public class Connection
     [JsonPropertyName("timeZone")]
     public ConnectorTimeZone? TimeZone { get; set; }
 
+    /// <summary>
+    /// The data types a connector does not copy because its token has no right to read them, by <c>SyncDataType</c>
+    /// name. Its syncs are good without them.
+    /// </summary>
+    [JsonPropertyName("typesNotPermitted")]
+    public List<string> TypesNotPermitted { get; set; } = [];
+
     /// <summary>When the connector last completed a sync.</summary>
     [JsonPropertyName("lastSyncAt")]
     public DateTimeOffset? LastSyncAt { get; set; }
+
+    /// <summary>
+    /// When the pump last uploaded to the source a connector reads, when the connector records it. A sync
+    /// succeeds without a new upload, so this can be far older than <see cref="LastSyncAt"/>.
+    /// </summary>
+    [JsonPropertyName("lastPumpUploadAt")]
+    public DateTimeOffset? LastPumpUploadAt { get; set; }
 
     /// <summary>When any credential of the connection was last presented.</summary>
     [JsonPropertyName("lastUsedAt")]

@@ -1,3 +1,4 @@
+using Nocturne.Core.Contracts.Health;
 using Nocturne.Core.Models;
 
 namespace Nocturne.Core.Contracts.Repositories;
@@ -31,9 +32,10 @@ public interface IHealthSeriesRepository<T>
         DateTime from, DateTime to, int count, CancellationToken ct = default);
 
     /// <summary>
-    /// Stores <paramref name="records"/> and returns what was stored. A record whose
-    /// (DataSource, SyncIdentifier) or id is held by a live row updates it in place; one held by a
-    /// row the user deleted is dropped. A batch that repeats a sync key keeps its last occurrence.
+    /// Stores <paramref name="records"/> and returns what was stored, in their order. A record whose
+    /// (DataSource, SyncIdentifier), or else whose id, is held by a live row updates it in place; one
+    /// with either key held only by a row the user deleted is dropped; one whose id names a row the
+    /// system deleted revives it. Of the records that share a key or a row, the last that is not dropped is stored.
     /// </summary>
     Task<IReadOnlyList<T>> UpsertAsync(IReadOnlyCollection<T> records, CancellationToken ct = default);
 
@@ -62,10 +64,11 @@ public interface IHealthSeriesRepository<T>
 
     /// <summary>
     /// Soft-deletes the live records of <paramref name="ids"/> that <paramref name="source"/> wrote, as
-    /// a system delete that a later sync may re-create. Returns the number deleted.
+    /// a system delete that a later sync may re-create. They are deleted at <paramref name="deletedAt"/>, or now when it
+    /// is null. Returns the number deleted.
     /// </summary>
     Task<int> RetireAsync(
-        string source, IReadOnlyCollection<Guid> ids, DateTime deletedAt, CancellationToken ct = default);
+        string source, IReadOnlyCollection<Guid> ids, DateTime? deletedAt, CancellationToken ct = default);
 }
 
 /// <summary>A stored record and the key its source identifies it by.</summary>
@@ -86,16 +89,20 @@ public interface IObservedHealthSeriesRepository<T> : IHealthSeriesRepository<T>
     /// <param name="skip">Number of records to skip.</param>
     /// <param name="from">Inclusive lower bound, or <see langword="null"/> for none.</param>
     /// <param name="to">Inclusive upper bound, or <see langword="null"/> for none.</param>
+    /// <param name="hidden">The records to leave out.</param>
     /// <param name="ct">Cancellation token.</param>
     Task<IReadOnlyList<T>> GetNewestFirstAsync(
-        int count, int skip, DateTime? from, DateTime? to, CancellationToken ct = default);
+        int count, int skip, DateTime? from, DateTime? to, HiddenSourceSpans hidden, CancellationToken ct = default);
+
+    /// <summary>Whether any record observed in <c>[from, to)</c> is not in <paramref name="hidden"/>. Reads one row at most.</summary>
+    Task<bool> AnyObservedInAsync(DateTime from, DateTime to, HiddenSourceSpans hidden, CancellationToken ct = default);
 
     /// <summary>
-    /// Records observed in <c>[from, to)</c>, oldest first. A <see langword="null"/>
-    /// <paramref name="count"/> returns every record in the range.
+    /// Records observed in <c>[from, to)</c> that are not in <paramref name="hidden"/>, oldest first. A
+    /// <see langword="null"/> <paramref name="count"/> returns every such record in the range.
     /// </summary>
     Task<IReadOnlyList<T>> GetByDateRangeAsync(
-        DateTime from, DateTime to, int? count, int skip, CancellationToken ct = default);
+        DateTime from, DateTime to, int? count, int skip, HiddenSourceSpans hidden, CancellationToken ct = default);
 
     /// <summary>
     /// The latest timestamp written by <paramref name="source"/> at or before <paramref name="notAfter"/>
@@ -131,9 +138,10 @@ public enum BodyWeightMeasure
 public interface IHeartRateRepository : IObservedHealthSeriesRepository<HeartRate>
 {
     /// <summary>
-    /// One reading per UTC minute observed in <c>[from, to)</c>, its rounded mean, oldest first.
+    /// One reading per UTC minute observed in <c>[from, to)</c>, its rounded mean without the readings in
+    /// <paramref name="hidden"/>, oldest first.
     /// Grouped in the database so a dense wearable stream does not cross into the caller.
     /// </summary>
     Task<IReadOnlyList<HeartRate>> GetMinuteAveragesAsync(
-        DateTime from, DateTime to, CancellationToken ct = default);
+        DateTime from, DateTime to, HiddenSourceSpans hidden, CancellationToken ct = default);
 }

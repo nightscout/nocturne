@@ -8,8 +8,14 @@ public interface IConnectorPublisher
     IDevicePublisher Device { get; }
     IMetadataPublisher Metadata { get; }
 
+    /// <summary>What the publishing connector copied from another store.</summary>
+    ICopiedRecords Copied { get; }
+
     /// <summary>The state the publishing connector keeps between runs.</summary>
     IConnectorStateStore State { get; }
+
+    /// <summary>What the publishing connector could not read and still has to.</summary>
+    IUnreadRecordKeeper Unread { get; }
 
     /// <summary>
     /// Records this publisher's scope has left unwritten so far because the user had deleted them.

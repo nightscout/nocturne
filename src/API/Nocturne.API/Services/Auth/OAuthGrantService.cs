@@ -118,7 +118,6 @@ public class OAuthGrantService : IOAuthGrantService
 
         var outcome = await _grantRevocation.StageAsync(unit, grant, _time.GetUtcNow().UtcDateTime, ct);
         await unit.CommitAsync(token => unit.Context.SaveChangesAsync(token), ct);
-        _grantRevocation.EvictSessions([grant]);
 
         _logger.LogInformation(
             "OAuthAudit: {Event} grant_id={GrantId} subject_id={SubjectId} revoked_tokens={TokenCount} revoked_devices={DeviceCount}",

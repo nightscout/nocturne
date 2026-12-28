@@ -20,16 +20,28 @@ public static class NotificationParameters
     /// <summary>The meal the food was logged under, for <see cref="NotificationLabel.MealMatchSuggestedSubtitle"/>.</summary>
     public const string MealName = "mealName";
 
-    /// <summary>The grams of carbs logged, for <see cref="NotificationLabel.MealMatchSuggestedSubtitle"/>.</summary>
+    /// <summary>The grams of carbs logged, for <see cref="NotificationLabel.MealMatchSuggestedSubtitle"/>. Absent when they are unknown.</summary>
     public const string FoodEntryCarbs = "foodEntryCarbs";
 
     /// <summary>The minutes from an alert's start to its end, for <see cref="NotificationLabel.AlertResolvedAfterSubtitle"/>.</summary>
     public const string ResolvedAfterMinutes = "resolvedAfterMinutes";
 
-    /// <summary>The brand name of the connector, for <see cref="NotificationLabel.ConnectorSignInNeeded"/> and
-    /// <see cref="NotificationLabel.ConnectorSignInExpiring"/>.</summary>
+    /// <summary>The brand name of the connector, for <see cref="NotificationLabel.ConnectorSignInNeeded"/>,
+    /// <see cref="NotificationLabel.ConnectorSignInExpiring"/> and a
+    /// <see cref="InAppNotificationType.ConnectorInsulinUnread"/> notice.</summary>
     public const string ConnectorName = "connectorName";
 
     /// <summary>When the sign-in ends, in Unix milliseconds, for <see cref="NotificationLabel.ConnectorSignInExpiringSubtitle"/>.</summary>
     public const string SignInExpiresMills = "signInExpiresMills";
+
+    /// <summary>The number of doses left out, for <see cref="NotificationLabel.DosesUnread"/>.</summary>
+    public const string UnreadCount = "unreadCount";
+
+    /// <summary>The program left out, for <see cref="NotificationLabel.BasalProgramUnreadSubtitle"/>.</summary>
+    public const string BasalProgramName = "basalProgramName";
+
+    /// <summary>
+    /// Whether an earlier version of the program stays in use, for <see cref="NotificationLabel.BasalProgramUnreadSubtitle"/>.
+    /// </summary>
+    public const string KeepsEarlierVersion = "keepsEarlierVersion";
 }

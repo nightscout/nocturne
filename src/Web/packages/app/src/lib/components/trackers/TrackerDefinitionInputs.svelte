@@ -71,6 +71,7 @@
   )}
 />
 {#each postedThresholds(draft) as threshold, i (i)}
+  <input {...fields.notificationThresholds[i].id.as("hidden", threshold.id)} />
   <input {...fields.notificationThresholds[i].urgency.as("hidden", threshold.urgency)} />
   <input {...fields.notificationThresholds[i].hours.as("hidden", threshold.hours)} />
   <input

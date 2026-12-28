@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization.Metadata;
 using Microsoft.AspNetCore.Mvc;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.Serializers;
 
 namespace Nocturne.API.Configuration;
@@ -25,7 +26,8 @@ public static class NightscoutJsonBody
         var options = new JsonOptions();
         options.JsonSerializerOptions.TypeInfoResolver =
             (options.JsonSerializerOptions.TypeInfoResolver ?? new DefaultJsonTypeInfoResolver())
-            .WithAddedModifier(IgnoredBasePropertyModifier.RemoveIgnoredBaseProperties);
+            .WithAddedModifier(IgnoredBasePropertyModifier.RemoveIgnoredBaseProperties)
+            .WithAddedModifier(FoodAmounts.OmitUnstated);
         return options;
     }
 

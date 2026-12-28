@@ -299,7 +299,7 @@ internal sealed class ProfileHistoryService : IProfileHistoryService
         {
             StartMills = piece.StartMills,
             EndMills = piece.EndMills,
-            ProfileName = piece.ProfileName,
+            ProfileName = ProfileDisplayName.Of(piece.ProfileName),
             Percentage = piece.Reported?.Percentage,
             TimeshiftHours = piece.Reported?.TimeshiftMs / (double)TimeSpan.MillisecondsPerHour,
             Timezone = piece.Timezone,

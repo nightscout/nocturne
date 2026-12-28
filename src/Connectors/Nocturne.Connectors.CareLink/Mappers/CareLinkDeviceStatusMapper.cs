@@ -8,8 +8,6 @@ namespace Nocturne.Connectors.CareLink.Mappers;
 
 public static class CareLinkDeviceStatusMapper
 {
-    private const string GuardianFamily = "Guardian";
-
     private static readonly ConnectorLegacyIds LegacyIds = ConnectorLegacyIds.For<CareLinkConnectorConfiguration>();
 
     public static DeviceStatus? Map(CareLinkData? data, double pumpOffsetMs)
@@ -22,7 +20,6 @@ public static class CareLinkDeviceStatusMapper
             ? timestamp.Value.ToMills()
             : data.CurrentServerTime;
 
-        var isGuardian = data.MedicalDeviceFamily?.Contains(GuardianFamily, StringComparison.OrdinalIgnoreCase) == true;
         var deviceName = $"CareLink {data.MedicalDeviceFamily ?? "Unknown"}";
 
         var status = new DeviceStatus
@@ -35,7 +32,7 @@ public static class CareLinkDeviceStatusMapper
             Device = deviceName,
         };
 
-        if (isGuardian)
+        if (data.IsGuardian)
         {
             status.Uploader = new UploaderStatus
             {

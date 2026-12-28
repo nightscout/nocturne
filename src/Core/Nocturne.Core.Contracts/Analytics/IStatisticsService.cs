@@ -158,15 +158,15 @@ public interface IStatisticsService
     /// Calculate Mean Amplitude of Glycemic Excursions (MAGE).
     /// </summary>
     /// <param name="values">Glucose values in mg/dL.</param>
-    /// <returns>MAGE value in mg/dL.</returns>
-    double CalculateMAGE(IEnumerable<double> values);
+    /// <returns>MAGE value in mg/dL, or null for fewer than three values or when no excursion counts.</returns>
+    double? CalculateMAGE(IEnumerable<double> values);
 
     /// <summary>
     /// Calculate Average Daily Risk Range (ADRR) over tenant-local days.
     /// </summary>
     /// <param name="entries"><see cref="SensorGlucose"/> entries with timestamps.</param>
     /// <param name="timeZone">Tenant zone the days are bounded in.</param>
-    /// <returns>ADRR value, 0 when no day has a plausible reading, or null without a zone.</returns>
+    /// <returns>ADRR value, or null without a zone or when no day has a plausible reading.</returns>
     double? CalculateADRR(IEnumerable<SensorGlucose> entries, TimeZoneInfo? timeZone);
 
     /// <summary>

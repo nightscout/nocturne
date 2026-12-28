@@ -768,7 +768,7 @@ public class TreatmentsIntegrationTests : ApiIntegrationTestBase
     }
 
     [Fact]
-    public async Task LoopDose_IdAnOlderReleaseEchoedForAHexSyncIdentifier_StillDeletes()
+    public async Task LoopDose_IdAnOlderReleaseEchoedForAHexSyncIdentifier_StillDeletesAndIsGoneAfter()
     {
         var client = CreateAuthenticatedClient();
         var createdAt = DistinctTime();
@@ -782,10 +782,13 @@ public class TreatmentsIntegrationTests : ApiIntegrationTestBase
             ["created_at"] = createdAt,
         });
 
-        var delete = await client.DeleteAsync($"/api/v1/treatments/{MongoObjectId.Coerce(syncIdentifier)}");
+        var cached = MongoObjectId.Coerce(syncIdentifier);
+
+        var delete = await client.DeleteAsync($"/api/v1/treatments/{cached}");
 
         delete.IsSuccessStatusCode.Should().BeTrue(await delete.Content.ReadAsStringAsync());
         (await TreatmentsAtAsync(createdAt)).Should().BeEmpty();
+        (await client.GetAsync($"/api/v3/treatments/{cached}")).StatusCode.Should().Be(HttpStatusCode.Gone);
     }
 
     #endregion

@@ -124,6 +124,18 @@ public class V3RequestFormsIntegrationTests(ApiIntegrationTestFixture fixture, I
         (await ReadAsync(collection, id)).GetProperty("date").GetInt64().Should().Be(time.ToUnixTimeMilliseconds());
     }
 
+    [Theory]
+    [InlineData("entries")]
+    [InlineData("treatments")]
+    public async Task A_create_with_a_date_alone_is_served_with_a_created_at(string collection)
+    {
+        var time = NewTime();
+
+        var stored = await CreateAndReadAsync(collection, Document(collection, time.ToUnixTimeMilliseconds()));
+
+        stored.GetProperty("created_at").GetDateTimeOffset().Should().Be(time);
+    }
+
     [Fact]
     public async Task A_text_json_body_has_its_date_read_too()
     {
@@ -171,6 +183,9 @@ public class V3RequestFormsIntegrationTests(ApiIntegrationTestFixture fixture, I
         var undated = Document(collection, null);
         undated.Remove("date");
 
+        await ExpectRefusalAsync(
+            await SendAsync(HttpMethod.Put, $"/api/v3/{collection}/{id}", undated), 400, "Bad or missing date field");
+        undated["created_at"] = "not-a-date";
         await ExpectRefusalAsync(
             await SendAsync(HttpMethod.Put, $"/api/v3/{collection}/{id}", undated), 400, "Bad or missing date field");
         await ExpectRefusalAsync(

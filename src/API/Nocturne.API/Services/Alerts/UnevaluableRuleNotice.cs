@@ -66,8 +66,7 @@ namespace Nocturne.API.Services.Alerts;
 /// rule, category and effect (<see cref="UnevaluableRuleNotice.OpenStateVersion"/>). It does not wait for a hold to
 /// reach its bound: a rule that joins the state with a condition that is often false is known to be false in
 /// between, which ends each hold. It is sent at the rule's severity when the rule cannot alert
-/// (<see cref="RuleOpenStates.Silence"/>), else as a partly notice is, but one that Do Not Disturb silences is
-/// sent when the scope ends, since the rule itself stays silent. It is taken back once the state is known
+/// (<see cref="RuleOpenStates.Silence"/>), else as a partly notice is. It is taken back once the state is known
 /// or the rule no longer reads it.
 /// </para>
 /// <para>
@@ -80,8 +79,8 @@ namespace Nocturne.API.Services.Alerts;
 /// notices and dispatches one still owed. So a run that fails, is cancelled or dies anywhere between
 /// the row and the last send is made good by the next, which sends only the channels still owed
 /// (<see cref="IAlertDeliveryService.DispatchAsync"/>), and a restart or a second instance does not
-/// send it again. A channel whose provider fails is recorded failed and not retried, as for an
-/// excursion. Two runs for one tenant are kept apart by the job ledger's lease; a run that loses
+/// send it again. A channel whose provider fails is recorded failed, and only a chat channel is
+/// tried again, as for an excursion. Two runs for one tenant are kept apart by the job ledger's lease; a run that loses
 /// its lease while it dispatches can send a notice twice, the safe way to fail.
 /// </para>
 /// <para>
@@ -668,9 +667,9 @@ internal sealed class UnevaluableRuleNotice(
             notice,
             (tenant, activeExcursionCount) => AlertPayloads.Unevaluable(
                 rule.Name, rule.ConditionType, rule.Severity, tenantId, notice.ExcursionId, notice.InstanceId,
-                tenant, activeExcursionCount, now, kind, missingSetting) with { OpenState = openState },
-            tenantId, repository, ruleRepository, deliveryService, contextEnricher, resolutionHandler, logger, ct,
-            owedWhileSilenced: openState is not null);
+                tenant, activeExcursionCount, now, kind, missingSetting) with
+            { OpenState = openState },
+            tenantId, repository, ruleRepository, deliveryService, contextEnricher, resolutionHandler, logger, ct);
 
         if (sent)
             logger.LogInformation(

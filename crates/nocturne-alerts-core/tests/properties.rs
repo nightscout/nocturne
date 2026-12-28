@@ -2306,6 +2306,65 @@ fn leaf_kinds(node: &Value) -> Vec<String> {
     }
 }
 
+/// Reads `node`'s own truth and its subtree's from `truths`, in pre-order,
+/// checks that each container follows from its children, and collects the
+/// truths of the leaves.
+fn check_nodes(
+    node: &Value,
+    truths: &mut impl Iterator<Item = Truth>,
+    leaves: &mut Vec<Truth>,
+) -> Truth {
+    let truth = truths.next().expect("a truth for each node");
+    let kind = node["type"].as_str().unwrap();
+    let payload = &node[kind];
+    match kind {
+        "composite" => {
+            let children: Vec<Truth> = payload["conditions"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|child| check_nodes(child, truths, leaves))
+                .collect();
+            let combined = if payload["operator"] == "and" {
+                Truth::all(children)
+            } else {
+                Truth::any(children)
+            };
+            assert_eq!(truth, combined);
+        }
+        "not" => assert_eq!(truth, !check_nodes(&payload["child"], truths, leaves)),
+        "sustained" => {
+            let child = check_nodes(&payload["child"], truths, leaves);
+            assert!(truth == child || child.is_true());
+        }
+        _ => leaves.push(truth),
+    }
+    truth
+}
+
+proptest! {
+    /// §8 node log: every node has one truth, in pre-order, the root's first; each container's
+    /// follows from its children's, and each leaf's is the one the leaf log gives it.
+    #[test]
+    fn the_node_truths_are_those_the_root_was_read_from(
+        spec in rule_spec(),
+        ticks in skewed_ticks(),
+    ) {
+        let rule = rule_from_wire(spec.wire());
+        let tree = node("composite", unrooted(spec.wire()["condition_params"].clone()));
+        let mut engine = EngineState::new();
+        for tick in &ticks {
+            let evaluation = evaluate_rule(&rule, &context_of(tick), tick.now, &mut engine, true)
+                .evaluation
+                .expect("the body is evaluable");
+            let (mut truths, mut leaves) = (evaluation.nodes.into_iter(), Vec::new());
+            prop_assert_eq!(check_nodes(&tree, &mut truths, &mut leaves), evaluation.root);
+            prop_assert_eq!(truths.next(), None);
+            prop_assert_eq!(Some(leaves), evaluation.leaves);
+        }
+    }
+}
+
 fn with_sensor_state(tick: &Tick, state: &str, since: Option<i64>) -> SensorContext {
     let mut context = tick.context.clone();
     let mut sensor = json!({ "state": state });

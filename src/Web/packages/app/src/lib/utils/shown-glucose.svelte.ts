@@ -1,6 +1,6 @@
 import { SensorRangeSide } from "@nocturne/api-client";
 import type { GlucoseUnits } from "@nocturne/ui/glucose";
-import { bgText } from "#lib/utils/formatting.js";
+import { bgLabel, bgText } from "#lib/utils/formatting.js";
 
 /**
  * The value of a reading in mg/dL, or null when it has none: a legacy `sgv` entry without a value
@@ -35,6 +35,27 @@ export function shownGlucose(
   return bgText(mgdl, units);
 }
 
-/** A forecast value as text, marked when the forecast starts from a reading past the sensor's range. */
+/**
+ * The glucose a loop dosed from, with its unit: for a reading past the range of the sensor, the
+ * word and the number the loop used in its place, since the number explains the dose but was not
+ * measured.
+ */
+export function loopGlucoseText(
+  mgdl: number,
+  side: SensorRangeSide | null | undefined,
+  units?: GlucoseUnits
+): string {
+  const used = `${bgText(mgdl, units)} ${bgLabel(units)}`;
+  // @wc-include
+  return side ? `${shownGlucose(mgdl, side)}, loop used ${used}` : used;
+}
+
+/** {@link shownGlucose} with the unit after a number, in the units the person reads. */
+export const shownGlucoseWithUnit = (
+  mgdl: number,
+  side: SensorRangeSide | null | undefined
+): string => (side ? shownGlucose(mgdl, side) : `${bgText(mgdl)} ${bgLabel()}`);
+
+/** A forecast or a change as text, marked when it is taken from a reading past the sensor's range. */
 export const estimated = (text: string, isEstimate: boolean | undefined): string =>
   isEstimate ? `≈${text}` : text;

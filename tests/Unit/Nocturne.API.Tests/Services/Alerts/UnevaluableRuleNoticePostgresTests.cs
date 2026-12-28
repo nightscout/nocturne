@@ -20,6 +20,7 @@ using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Infrastructure;
+using Npgsql;
 using Xunit;
 
 namespace Nocturne.API.Tests.Services.Alerts;
@@ -195,6 +196,13 @@ public sealed class UnevaluableRuleNoticePostgresTests(UnevaluableRuleNoticePost
             await using var db = Context();
             (await db.AlertRules.SingleAsync(r => r.Id == ruleId)).IsEnabled = enabled;
             await db.SaveChangesAsync();
+        }
+
+        /// <summary>Closes the rule as a delete does, short of removing it, so what it wrote can be read.</summary>
+        public async Task CloseForDeleteAsync(AlertRuleRetirement retirement)
+        {
+            await using var unit = await DbUnitOfWork.OpenAsync(new SuppliedContextFactory(Context));
+            await unit.CommitAsync(ct => retirement.CloseForDeleteAsync(unit, [RuleId], ct));
         }
 
         public AlertRuleSnapshot Rule(string body, AlertRuleSeverity severity = AlertRuleSeverity.Warning, Guid? id = null) =>
@@ -918,19 +926,22 @@ public sealed class UnevaluableRuleNoticePostgresTests(UnevaluableRuleNoticePost
         run.VerifyResolved(notice, ExcursionCloseReason.Manual);
     }
 
-    [Fact]
-    public async Task Retiring_the_rule_by_disabling_or_deleting_it_resolves_it()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Retiring_the_rule_by_disabling_or_deleting_it_resolves_it(bool delete)
     {
         var run = await SeedAsync();
         await run.CheckAsync(run.Process(), Enabled(run.Rule(Broken)), CancellationToken.None);
         var notice = (await run.StandingAsync()).Single();
         var tracker = new Mock<IExcursionTracker>();
-        tracker
-            .Setup(t => t.ForceCloseAsync(run.RuleId, ExcursionCloseReason.RuleDisabled, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new ExcursionTransition(ExcursionTransitionType.None));
+        tracker.SetReturnsDefault(Task.FromResult(new ExcursionTransition(ExcursionTransitionType.None)));
 
-        await new AlertRuleRetirement(tracker.Object, run.Resolution.Object, run.Process(), Mock.Of<IAlertSupersessionCheck>())
-            .CloseAsync([run.RuleId], run.Tenant, CancellationToken.None);
+        var retirement = new AlertRuleRetirement(tracker.Object, run.Resolution.Object, run.Process(), Mock.Of<IAlertSupersessionCheck>());
+        if (delete)
+            await run.CloseForDeleteAsync(retirement);
+        else
+            await retirement.CloseDisabledAsync([run.RuleId], run.Tenant, CancellationToken.None);
 
         run.VerifyResolved(notice, ExcursionCloseReason.RuleDisabled);
         (await run.StandingAsync()).Should().BeEmpty();
@@ -943,13 +954,11 @@ public sealed class UnevaluableRuleNoticePostgresTests(UnevaluableRuleNoticePost
         var run = await SeedAsync();
         var log = new ConditionVersionLog();
         var tracker = new Mock<IExcursionTracker>();
-        tracker
-            .Setup(t => t.ForceCloseAsync(run.RuleId, ExcursionCloseReason.RuleDisabled, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new ExcursionTransition(ExcursionTransitionType.None));
+        tracker.SetReturnsDefault(Task.FromResult(new ExcursionTransition(ExcursionTransitionType.None)));
 
         await run.CheckAsync(run.Process(log), Enabled(run.Rule(Broken)), CancellationToken.None);
         await new AlertRuleRetirement(tracker.Object, run.Resolution.Object, run.Process(log), Mock.Of<IAlertSupersessionCheck>())
-            .CloseAsync([run.RuleId], run.Tenant, CancellationToken.None);
+            .CloseDisabledAsync([run.RuleId], run.Tenant, CancellationToken.None);
         await run.CheckAsync(run.Process(log), Enabled(run.Rule(Broken)), CancellationToken.None);
 
         run.VerifySent(Times.Exactly(2));
@@ -1019,16 +1028,72 @@ public sealed class UnevaluableRuleNoticePostgresTests(UnevaluableRuleNoticePost
     }
 
     [Fact]
-    public async Task A_notice_that_do_not_disturb_silenced_is_not_sent_by_a_later_pass()
+    public async Task A_rules_notice_waits_for_do_not_disturb_to_end_and_is_then_sent_once()
     {
         var run = await SeedAsync();
         run.Dnd = new HashSet<DndScope> { DndScope.All };
         await run.CheckAsync(run.Process(), Enabled(run.Rule(Broken)), CancellationToken.None);
+        await run.CheckAsync(run.Process(), Enabled(run.Rule(Broken)), CancellationToken.None);
+        run.VerifySent(Times.Never());
 
         run.Dnd = new HashSet<DndScope>();
         await run.CheckAsync(run.Process(), Enabled(run.Rule(Broken)), CancellationToken.None);
+        await run.CheckAsync(run.Process(), Enabled(run.Rule(Broken)), CancellationToken.None);
+
+        run.VerifySent(Times.Once());
+        (await run.InstancesAsync()).Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task A_notice_whose_problem_ends_during_do_not_disturb_is_never_sent()
+    {
+        var run = await SeedAsync();
+        run.Dnd = new HashSet<DndScope> { DndScope.All };
+        await run.CheckAsync(run.Process(), Enabled(run.Rule(Broken)), CancellationToken.None);
+        await run.CheckAsync(run.Process(), Enabled(run.Rule(Valid)), CancellationToken.None);
+
+        run.Dnd = new HashSet<DndScope>();
+        await run.CheckAsync(run.Process(), Enabled(run.Rule(Valid)), CancellationToken.None);
 
         run.VerifySent(Times.Never());
+        (await run.StandingAsync()).Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// An earlier version settled a notice that Do Not Disturb silenced, and its row still stands. A send that
+    /// stops after its first channel is finished by the next run.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_silenced_notice_that_an_earlier_version_settled_is_sent_once(bool stopsAfterTheFirstChannel)
+    {
+        var run = await SeedAsync();
+        run.Dnd = new HashSet<DndScope> { DndScope.All };
+        await run.CheckAsync(run.Process(), Enabled(run.Rule(Broken)), CancellationToken.None);
+        await using (var db = run.Context())
+            await db.AlertExcursions.ExecuteUpdateAsync(s => s.SetProperty(e => e.OpenedOwedAt, (DateTime?)null));
+
+        await run.CheckAsync(run.Process(), Enabled(run.Rule(Broken)), CancellationToken.None);
+        run.VerifySent(Times.Never());
+        run.Dnd = new HashSet<DndScope>();
+        if (stopsAfterTheFirstChannel)
+        {
+            run.Delivery
+                .Setup(d => d.DispatchAsync(It.IsAny<Guid>(), It.IsAny<IReadOnlyList<AlertRuleChannelSnapshot>>(),
+                    It.IsAny<AlertPayload>(), It.IsAny<CancellationToken>()))
+                .Returns(async (Guid instanceId, IReadOnlyList<AlertRuleChannelSnapshot> _, AlertPayload _, CancellationToken ct) =>
+                {
+                    await run.RecordDeliveryAsync(instanceId, ct);
+                    throw new NpgsqlException("The connection was closed");
+                });
+            await run.CheckAsync(run.Process(), Enabled(run.Rule(Broken)), CancellationToken.None);
+            run.ConfigureMocks();
+        }
+        await run.CheckAsync(run.Process(), Enabled(run.Rule(Broken)), CancellationToken.None);
+        await run.CheckAsync(run.Process(), Enabled(run.Rule(Broken)), CancellationToken.None);
+
+        run.VerifySent(Times.Exactly(stopsAfterTheFirstChannel ? 2 : 1));
     }
 
     [Fact]

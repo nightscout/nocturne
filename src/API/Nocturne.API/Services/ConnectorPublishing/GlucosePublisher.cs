@@ -5,6 +5,7 @@ using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Devices;
 using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.Uploads;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
@@ -31,12 +32,13 @@ internal sealed class GlucosePublisher : ConnectorPublisherBase, IGlucosePublish
     private readonly ICalibrationRepository _calibrationRepository;
     private readonly IPatientDeviceStamper _patientDeviceStamper;
     private readonly IDecomposedEntryKeys _entryKeys;
+    private readonly WithdrawnReadings _withdrawn;
     private readonly TimeProvider _time;
-    private readonly IRejectedUploadRecorder _rejected;
 
     public GlucosePublisher(
         IEntryService entryService,
         IDecomposedEntryKeys entryKeys,
+        WithdrawnReadings withdrawn,
         ISensorGlucoseRepository sensorGlucoseRepository,
         IMeterGlucoseRepository meterGlucoseRepository,
         ICalibrationRepository calibrationRepository,
@@ -48,15 +50,15 @@ internal sealed class GlucosePublisher : ConnectorPublisherBase, IGlucosePublish
         TimeProvider time,
         IRejectedUploadRecorder rejected,
         ILogger<GlucosePublisher> logger)
-        : base(auditContext, skips, tenantAccessor, processing, logger)
+        : base(auditContext, skips, tenantAccessor, processing, logger, rejected ?? throw new ArgumentNullException(nameof(rejected)))
     {
         _time = time ?? throw new ArgumentNullException(nameof(time));
-        _rejected = rejected ?? throw new ArgumentNullException(nameof(rejected));
         _entryService = entryService ?? throw new ArgumentNullException(nameof(entryService));
         _sensorGlucoseRepository = sensorGlucoseRepository ?? throw new ArgumentNullException(nameof(sensorGlucoseRepository));
         _meterGlucoseRepository = meterGlucoseRepository ?? throw new ArgumentNullException(nameof(meterGlucoseRepository));
         _calibrationRepository = calibrationRepository ?? throw new ArgumentNullException(nameof(calibrationRepository));
         _patientDeviceStamper = patientDeviceStamper ?? throw new ArgumentNullException(nameof(patientDeviceStamper));
+        _withdrawn = withdrawn ?? throw new ArgumentNullException(nameof(withdrawn));
         _entryKeys = entryKeys ?? throw new ArgumentNullException(nameof(entryKeys));
     }
 
@@ -177,15 +179,34 @@ internal sealed class GlucosePublisher : ConnectorPublisherBase, IGlucosePublish
         => _entryKeys.GetStoredFromSourceAsync(source, from, to, cancellationToken);
 
     /// <inheritdoc />
+    public Task<IReadOnlyList<DateTime>> GetHeldSensorGlucoseTimesAsync(
+        string source, DateTime from, DateTime to, CancellationToken cancellationToken = default)
+        => _sensorGlucoseRepository.GetHeldTimesAsync(source, from, to, cancellationToken);
+
+    /// <inheritdoc />
     public async Task<int> DeleteEntriesAsync(
         string source, IReadOnlySet<string> legacyIds, CancellationToken cancellationToken = default)
     {
         using (PushSystemAudit())
         {
-            return await _sensorGlucoseRepository.DeleteFromSourceAsync(source, legacyIds, WriteOrigin.Live, cancellationToken)
-                + await _meterGlucoseRepository.DeleteFromSourceAsync(source, legacyIds, WriteOrigin.Live, cancellationToken)
-                + await _calibrationRepository.DeleteFromSourceAsync(source, legacyIds, WriteOrigin.Live, cancellationToken);
+            return await InPartsAsync(legacyIds, ids => _withdrawn.DeletingAsync(source, ids, async () =>
+                await _sensorGlucoseRepository.DeleteFromSourceAsync(source, ids, WriteOrigin.Live, cancellationToken)
+                + await _meterGlucoseRepository.DeleteFromSourceAsync(source, ids, WriteOrigin.Live, cancellationToken)
+                + await _calibrationRepository.DeleteFromSourceAsync(source, ids, WriteOrigin.Live, cancellationToken)));
         }
+    }
+
+    /// <inheritdoc />
+    public Task<HeldLegacyIds> GetHeldSensorGlucoseIdsAsync(
+        IReadOnlyCollection<string> legacyIds, CancellationToken cancellationToken = default)
+        => _sensorGlucoseRepository.GetHeldLegacyIdsAsync(legacyIds, cancellationToken);
+
+    /// <inheritdoc />
+    public async Task<int> DeleteSensorGlucoseAsync(
+        string source, IReadOnlySet<string> legacyIds, WriteOrigin origin, CancellationToken cancellationToken = default)
+    {
+        using (PushSystemAudit())
+            return await _sensorGlucoseRepository.DeleteFromSourceAsync(source, legacyIds, origin, cancellationToken);
     }
 
     /// <remarks>
@@ -204,16 +225,15 @@ internal sealed class GlucosePublisher : ConnectorPublisherBase, IGlucosePublish
     private async Task<List<SensorGlucose>> WithoutFutureDatedAsync(List<SensorGlucose> records, string source)
     {
         var now = _time.GetUtcNow().UtcDateTime;
-        var (kept, refused) = UnstorableText.Split(
-            records, r => FutureDatedReadings.IsRefused(r.Timestamp, now) ? FutureDatedReadings.Message : null);
-        if (refused.Count == 0)
+        var kept = await WithoutRefusedAsync(
+            records, r => FutureDatedReadings.IsRefused(r.Timestamp, now) ? FutureDatedReadings.Message : null,
+            r => UnstorableText.Of(r, source));
+        if (kept.Count == records.Count)
             return records;
 
-        await UnstorableText.RecordAsync(refused, r => UnstorableText.Of(r, source), _rejected);
-        RecordRefused(refused.Count);
         Logger.LogWarning(
             "Refused {Refused} of {Submitted} sensor glucose readings from {Source} dated more than {Margin} after the server time, the latest at {Latest:o}",
-            refused.Count, records.Count, source, FutureDatedReadings.Margin, records.Max(r => r.Timestamp));
+            records.Count - kept.Count, records.Count, source, FutureDatedReadings.Margin, records.Max(r => r.Timestamp));
         return kept;
     }
 

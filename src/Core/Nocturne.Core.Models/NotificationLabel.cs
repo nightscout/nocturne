@@ -39,6 +39,12 @@ public enum NotificationLabel
     [EnumMember(Value = "key_ring_unencrypted_subtitle"), JsonStringEnumMemberName("key_ring_unencrypted_subtitle")]
     KeyRingUnencryptedSubtitle,
 
+    [EnumMember(Value = "database_disk_low"), JsonStringEnumMemberName("database_disk_low")]
+    DatabaseDiskLow,
+
+    [EnumMember(Value = "database_disk_low_subtitle"), JsonStringEnumMemberName("database_disk_low_subtitle")]
+    DatabaseDiskLowSubtitle,
+
     [EnumMember(Value = "relay_ending"), JsonStringEnumMemberName("relay_ending")]
     RelayEnding,
 
@@ -48,11 +54,29 @@ public enum NotificationLabel
     [EnumMember(Value = "relay_restored"), JsonStringEnumMemberName("relay_restored")]
     RelayRestored,
 
+    [EnumMember(Value = "fallback_failed"), JsonStringEnumMemberName("fallback_failed")]
+    FallbackFailed,
+
     [EnumMember(Value = "relay_discord_not_linked"), JsonStringEnumMemberName("relay_discord_not_linked")]
     RelayDiscordNotLinked,
 
     [EnumMember(Value = "open_connectors"), JsonStringEnumMemberName("open_connectors")]
     OpenConnectors,
+
+    [EnumMember(Value = "open_connector"), JsonStringEnumMemberName("open_connector")]
+    OpenConnector,
+
+    [EnumMember(Value = "mylife_cloud_ending"), JsonStringEnumMemberName("mylife_cloud_ending")]
+    MyLifeCloudEnding,
+
+    [EnumMember(Value = "mylife_cloud_ending_subtitle"), JsonStringEnumMemberName("mylife_cloud_ending_subtitle")]
+    MyLifeCloudEndingSubtitle,
+
+    [EnumMember(Value = "finger_sticks_only"), JsonStringEnumMemberName("finger_sticks_only")]
+    FingerSticksOnly,
+
+    [EnumMember(Value = "finger_sticks_only_subtitle"), JsonStringEnumMemberName("finger_sticks_only_subtitle")]
+    FingerSticksOnlySubtitle,
 
     [EnumMember(Value = "open_alerts"), JsonStringEnumMemberName("open_alerts")]
     OpenAlerts,
@@ -172,6 +196,18 @@ public enum NotificationLabel
     [EnumMember(Value = "connector_sign_in_expiring_subtitle"), JsonStringEnumMemberName("connector_sign_in_expiring_subtitle")]
     ConnectorSignInExpiringSubtitle,
 
+    [EnumMember(Value = "doses_unread"), JsonStringEnumMemberName("doses_unread")]
+    DosesUnread,
+
+    [EnumMember(Value = "doses_unread_subtitle"), JsonStringEnumMemberName("doses_unread_subtitle")]
+    DosesUnreadSubtitle,
+
+    [EnumMember(Value = "basal_program_unread"), JsonStringEnumMemberName("basal_program_unread")]
+    BasalProgramUnread,
+
+    [EnumMember(Value = "basal_program_unread_subtitle"), JsonStringEnumMemberName("basal_program_unread_subtitle")]
+    BasalProgramUnreadSubtitle,
+
     [EnumMember(Value = "raw_mmol_profile_values"), JsonStringEnumMemberName("raw_mmol_profile_values")]
     RawMmolProfileValues,
 
@@ -194,6 +230,12 @@ public enum NotificationLabel
 
     [EnumMember(Value = "manage_keys"), JsonStringEnumMemberName("manage_keys")]
     ManageKeys,
+
+    [EnumMember(Value = "rotate_api_key"), JsonStringEnumMemberName("rotate_api_key")]
+    RotateApiKey,
+
+    [EnumMember(Value = "rotate_api_key_subtitle"), JsonStringEnumMemberName("rotate_api_key_subtitle")]
+    RotateApiKeySubtitle,
 
     [EnumMember(Value = "membership_approved"), JsonStringEnumMemberName("membership_approved")]
     MembershipApproved,

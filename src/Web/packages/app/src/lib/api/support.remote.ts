@@ -11,6 +11,7 @@ export {
   getFallbackUrl,
   getSupportConfig,
   getSupportDiagnostics,
+  getSupportReporter,
 } from "#lib/api/generated/supports.generated.remote.js";
 
 /**
@@ -30,6 +31,9 @@ type IssueFormInput = {
   timeRange?: string;
   diagnosticInfo: string;
   images?: File[];
+  contactEmail?: string;
+  /** The account whose name, email and site the form showed as sent. */
+  shownAccountId?: string;
 };
 
 /**
@@ -57,6 +61,9 @@ export const submitIssue = form("unchecked", async (data: IssueFormInput) => {
   if (data.channel === "operator") {
     // Resolve operator URL server-side to prevent SSRF via client-supplied URLs
     const config = await apiClient.support.getSupportConfig();
+    // The request below has no session, so a report that names its sender goes through the API.
+    if (config.reporterShared) return await submitThroughApi(data, images);
+
     const url = config.accountBilling?.url;
     if (!url) throw error(400, supportNotSetUp());
 
@@ -88,6 +95,13 @@ export const submitIssue = form("unchecked", async (data: IssueFormInput) => {
     return await response.json();
   }
 
+  return await submitThroughApi(data, images);
+});
+
+async function submitThroughApi(data: IssueFormInput, images: File[]) {
+  const { locals } = getRequestEvent();
+  const { apiClient } = locals;
+
   try {
     // The generated remote can't model this endpoint's multipart file upload,
     // so call the NSwag client method directly (it builds the multipart body).
@@ -101,13 +115,19 @@ export const submitIssue = form("unchecked", async (data: IssueFormInput) => {
       data.cgmSource || undefined,
       data.timeRange || undefined,
       data.diagnosticInfo,
-      images.map((file) => ({ data: file, fileName: file.name }))
+      images.map((file) => ({ data: file, fileName: file.name })),
+      data.contactEmail || undefined,
+      data.shownAccountId || undefined
     );
   } catch (err) {
     const status = errorStatus(err);
-    if (status === 401) getRequestEvent().locals.answerUnauthorizedCommand();
+    if (status === 401) {
+      if (locals.guestLinkExpired) locals.answerUnauthorizedCommand();
+      // A thrown 401 sends the browser to sign in, and the report that the person wrote is lost.
+      return { signedOut: true as const };
+    }
     if (status === 403) throw error(403, "Forbidden");
     console.error("Error in support.submitIssue:", err);
     throw error(502, issueNotSent());
   }
-});
+}

@@ -2,6 +2,7 @@
   import { createMessageState } from "#lib/hooks/message-state.svelte.js";
   import MessageBanner from "#lib/forms/MessageBanner.svelte";
   import { indexBy } from "#lib/utils/collections.js";
+  import { ReadFailed, ReadPending } from "#lib/components/shared/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import * as Card from "#lib/components/ui/card/index.js";
   import { ConfirmDialog } from "#lib/components/ui/confirm-dialog/index.js";
@@ -95,7 +96,11 @@
   <Card.Content class="space-y-4">
     <MessageBanner message={message.current} />
 
-    {#if devices.length === 0}
+    {#if devicesQuery.current === undefined && devicesQuery.error}
+      <ReadFailed compact message="Could not load the devices. Reload the page to try again." />
+    {:else if devicesQuery.current === undefined}
+      <ReadPending />
+    {:else if devices.length === 0}
       <p class="text-sm text-muted-foreground">
         No registered devices. A paired app, such as the Companion, shows here.
       </p>

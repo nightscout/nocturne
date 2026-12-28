@@ -451,6 +451,32 @@ public sealed class CompleteTempBasalsTests : IDisposable
         (await SuspensionEndsAsync()).Should().Equal(ends ? Noon.AddMinutes(37) : (DateTime?)null);
     }
 
+    /// <summary>
+    /// The interval at slot 3 ran 0.5 below a schedule. When that schedule is 0.5 then and now it delivered nothing. When it
+    /// was 0.75, the schedule of now makes the 0.25 it delivered read as 0.
+    /// </summary>
+    [Theory]
+    [InlineData(0.5, true)]
+    [InlineData(0.75, false)]
+    public async Task A_resume_ends_a_suspension_past_a_rate_of_zero_only_when_the_schedule_is_known(double before, bool ends)
+    {
+        await SyncTwiistAsync(Package(before, 0, 1), Dose("Suspend", 6));
+
+        await SyncTwiistAsync([.. Package(0.5, 0, 1), Interval(3, -0.5, 0.5), .. Package(0.5, 7)], Dose("Resume", 37));
+
+        (await SuspensionEndsAsync()).Should().Equal(ends ? Noon.AddMinutes(37) : (DateTime?)null);
+    }
+
+    [Fact]
+    public async Task A_resume_leaves_the_suspension_open_past_a_rate_of_zero_when_no_stored_interval_tells_the_schedule()
+    {
+        await SyncTwiistAsync([], Dose("Suspend", 6));
+
+        await SyncTwiistAsync([Interval(3, -0.5, 0.5), .. Package(0.5, 7)], Dose("Resume", 37));
+
+        (await SuspensionEndsAsync()).Should().Equal((DateTime?)null);
+    }
+
     [Fact]
     public async Task A_resume_without_a_suspend_leaves_another_sources_suspension_open()
     {

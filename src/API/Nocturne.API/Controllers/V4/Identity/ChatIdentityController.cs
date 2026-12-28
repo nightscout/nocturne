@@ -238,7 +238,6 @@ public class ChatIdentityController : ControllerBase
             Label = e.Label,
             DisplayName = e.DisplayName,
             IsDefault = e.IsDefault,
-            DisplayUnit = e.DisplayUnit,
             CreatedAt = e.CreatedAt,
         };
 }
@@ -276,7 +275,6 @@ public class ChatIdentityLinkResponse
     /// </summary>
     public bool IsOwnedByCaller { get; set; }
 
-    public string DisplayUnit { get; set; } = "mg/dL";
     public DateTime CreatedAt { get; set; }
 }
 

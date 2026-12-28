@@ -13,6 +13,7 @@ using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Xunit;
+using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
 
 namespace Nocturne.API.Tests.Controllers.V4;
@@ -23,6 +24,17 @@ public class DeviceEventControllerTests
     private readonly Mock<IDeviceEventRepository> _repoMock = new();
     private readonly Mock<IPatientDeviceRepository> _patientDevicesMock = new();
     private readonly Mock<IPatientDeviceStamper> _deviceStamperMock = new();
+    private readonly Mock<ITreatmentService> _treatmentsMock = new();
+
+    public DeviceEventControllerTests()
+    {
+        _treatmentsMock.Setup(t => t.EditPumpEventsAsync(
+                It.IsAny<IReadOnlyCollection<(DeviceEvent Stored, DeviceEvent Sent)>>(), It.IsAny<Func<Task<DeviceEvent>>>()))
+            .Returns((IReadOnlyCollection<(DeviceEvent, DeviceEvent)> _, Func<Task<DeviceEvent>> write) => write());
+        _treatmentsMock.Setup(t => t.EditPumpEventsAsync(
+                It.IsAny<IReadOnlyCollection<(DeviceEvent Stored, DeviceEvent Sent)>>(), It.IsAny<Func<Task<DeviceEvent[]>>>()))
+            .Returns((IReadOnlyCollection<(DeviceEvent, DeviceEvent)> _, Func<Task<DeviceEvent[]>> write) => write());
+    }
 
     private DeviceEventController CreateController()
     {
@@ -30,7 +42,7 @@ public class DeviceEventControllerTests
             _repoMock.Object,
             _patientDevicesMock.Object,
             _deviceStamperMock.Object,
-            Mock.Of<Nocturne.Core.Contracts.Treatments.ITreatmentService>());
+            _treatmentsMock.Object);
 
         controller.ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() };
         return controller;
