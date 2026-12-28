@@ -159,20 +159,28 @@ public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNig
         documents.Should().ContainSingle(d => (string?)d["eventType"] == eventType);
     }
 
-    /// <summary>The document of a bolus the app took back stays for the pump's report of it, and the upload takes its place.</summary>
+    /// <summary>The document of a bolus the app took back stayed for the pump's report, which the pump corrected. The upload is that dose.</summary>
     [Theory]
     [InlineData(TempBasal)]
     [InlineData(TreatmentTypes.BgCheck)]
     public async Task AnUploadWithADose_ThatJoinsABolusWhoseDocumentStayed_BringsItsInsulin(string eventType)
     {
-        await UploadAsync("v1 POST", Uploaded(2));
-        await ReportFromPumpAsync(2);
-        await UploadAsync("v1 POST", Uploaded(2, isValid: false));
+        await UploadAsync("v1 POST", RecordOf("Correction Bolus"));
+        await ReportFromPumpAsync("Correction Bolus");
+        await TakeBackAsync("v1 POST", RecordOf("Correction Bolus", isValid: false));
+        _upstream.Refuses = _ => true;
+        (await CorrectByPumpAsync("bolus", 2, 3)).Should().Be(1);
+        _upstream.Refuses = null;
         (await HeldAsync()).Should().Equal((2, 0));
 
-        await UploadWithDoseAsync(eventType, 2, 24);
+        await SendAsync(AuthenticatedClient, HttpMethod.Post, "/api/v1/treatments", new JsonArray(And(SentWithDose(eventType, 3, 24), d =>
+        {
+            var at = _at.AddSeconds(7);
+            (d["app"], d["created_at"], d["date"]) = (OtherApp, Iso(at), at.ToUnixTimeMilliseconds());
+        })));
 
-        (await HeldAsync()).Should().Equal((2, 24));
+        (await StoredAsync(Treatments)).Sum(d => DoseOf(d).Insulin).Should().Be(3, "it is the dose the pump reports");
+        (await HeldAsync()).Should().Equal((3, 24));
     }
 
     /// <summary>One half of the dose was deleted, so the document holds a temp basal or a fingerstick with the other alone.</summary>
