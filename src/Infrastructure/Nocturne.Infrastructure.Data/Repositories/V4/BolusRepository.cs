@@ -228,9 +228,8 @@ public class BolusRepository : SyncUpsertRepositoryBase<Bolus, BolusEntity>, IBo
         await using var ctx = await ContextFactory.CreateAsync(ct);
         var doses = await ctx.Boluses.AsNoTracking()
             .Where(e => e.CorrelationId != null && ids.Contains(e.CorrelationId.Value))
-            .ExcludeCopiesWithinMeal(ctx)
             .ToListAsync(ct);
-        return doses.Select(ToDomain);
+        return (await OncePerMealAsync(ctx, doses, ct)).Select(ToDomain);
     }
 
     /// <inheritdoc />

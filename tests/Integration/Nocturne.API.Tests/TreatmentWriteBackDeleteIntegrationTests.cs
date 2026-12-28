@@ -308,6 +308,56 @@ public class TreatmentWriteBackDeleteIntegrationTests(ApiIntegrationTestFixture 
         upstream.Documents.Select(d => d.Document).Single(d => (string?)d["identifier"] == carbsId)["carbs"]!.GetValue<double>().Should().Be(30);
     }
 
+    /// <summary>The copies Tidepool holds of a meal are all in its group, and only what reads show is sent.</summary>
+    [Theory]
+    [InlineData(1, false)]
+    [InlineData(3, false)]
+    [InlineData(1, true)]
+    [InlineData(3, true)]
+    public async Task AnEditOfAMealThatTidepoolHoldsSeveralTimes_IsOneDocumentUpstream(int copies, bool v4)
+    {
+        var slot = UniqueSlot();
+        var group = Guid.CreateVersion7();
+        string[] ids = [.. Enumerable.Range(0, copies).Select(_ => $"tidepool_{Guid.NewGuid():N}")];
+        await using (var scope = OpenTenantScope())
+        {
+            var treatments = scope.ServiceProvider.GetRequiredService<IConnectorPublisher>().Treatments;
+            (await treatments.PublishBolusesAsync(
+                [.. ids.Select(id => new Bolus { Timestamp = slot.UtcDateTime, Insulin = 2, LegacyId = id, SyncIdentifier = id, CorrelationId = group })],
+                DataSources.TidepoolConnector, WriteOrigin.Live)).Should().BeTrue();
+            (await treatments.PublishCarbIntakesAsync(
+                [.. ids.Select(id => new CarbIntake { Timestamp = slot.UtcDateTime, Carbs = 45, LegacyId = id + "f", SyncIdentifier = id + "f", CorrelationId = group })],
+                DataSources.TidepoolConnector, WriteOrigin.Live)).Should().BeTrue();
+        }
+
+        var upstream = Upstream(slot);
+        await WithWriteBackAsync(upstream, async (NightscoutTreatmentWriteBackSink sink, IServiceProvider services) =>
+        {
+            var audit = (AuditContext)services.GetRequiredService<IAuditContext>();
+            (audit.IsSystem, audit.AuthType, audit.SubjectId) = (false, "SessionCookie", Fixture.OwnerSubjectId);
+            var carbs = services.GetRequiredService<ICarbIntakeRepository>();
+            var shown = (await carbs.GetAsync(slot.AddMinutes(-1).UtcDateTime, slot.AddMinutes(1).UtcDateTime, null, null)).Should().ContainSingle().Subject;
+            if (v4)
+            {
+                shown.Carbs = 50;
+                var changes = ActivatorUtilities.CreateInstance<V4TreatmentChanges>(services);
+                changes.Begin();
+                changes.Regrouped(await carbs.UpdateAsync(shown.Id, shown, WriteOrigin.Live), null);
+                await ActivatorUtilities.CreateInstance<V4TreatmentWrites>(services, (ITreatmentUpstream)sink).SendAsync(changes);
+                return true;
+            }
+
+            var service = ActivatorUtilities.CreateInstance<TreatmentService>(services, (IDataEventSink<Treatment>)sink, (ITreatmentUpstreamDeletion)sink);
+            var bolus = (await services.GetRequiredService<IBolusRepository>().GetByCorrelationIdsAsync([group])).MinBy(b => b.CreatedAt)!;
+            var served = (await service.GetTreatmentByIdAsync(bolus.LegacyId!))!;
+            served.Carbs = 50;
+            return await service.UpdateTreatmentAsync(served.Id!, served) is not null;
+        });
+
+        upstream.Documents.Where(d => (string?)d.Document["identifier"] != AnotherClient)
+            .Select(d => ((double?)d.Document["insulin"], (double?)d.Document["carbs"])).Should().Equal((2, 50));
+    }
+
     /// <summary>
     /// A V4 edit moves uploaded carbs into a meal while their POST is on its way, and finds no document of theirs to
     /// absorb. The POST then lands, so the upload has to take it back out.

@@ -103,7 +103,7 @@ public interface IBolusRepository
     );
 
     /// <summary>
-    /// <see cref="GetByCorrelationIdsAsync"/> with each dose of a meal once, also when several copies of it are in the meal.
+    /// <see cref="GetByCorrelationIdsAsync"/> with one dose that its source holds several times once in its meal.
     /// </summary>
     Task<IEnumerable<Bolus>> GetMealDosesAsync(
         IEnumerable<Guid> correlationIds,

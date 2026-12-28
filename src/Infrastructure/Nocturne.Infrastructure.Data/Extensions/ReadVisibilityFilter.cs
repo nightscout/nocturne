@@ -1,5 +1,4 @@
 using System.Linq.Expressions;
-using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Entities;
 
 namespace Nocturne.Infrastructure.Data.Extensions;
@@ -19,23 +18,6 @@ public static class ReadVisibilityFilter
     public static IQueryable<TEntity> ExcludeDuplicates<TEntity>(this IQueryable<TEntity> query)
         where TEntity : IDuplicateFlagged =>
         query.Where(e => !e.IsDuplicate);
-
-    /// <summary>
-    /// Keeps one record of each event in a meal (<see cref="IV4Entity.CorrelationId"/>), for a read that groups records by
-    /// meal: the primary, or a copy where the primary is in no meal or in another. Carbs with foods always stay, or
-    /// their foods would be on no meal.
-    /// </summary>
-    internal static IQueryable<TEntity> ExcludeCopiesWithinMeal<TEntity>(this IQueryable<TEntity> query, NocturneDbContext context)
-        where TEntity : class, IDuplicateFlagged, IV4Entity
-    {
-        var type = RecordTypeKeys.Key(DuplicateGroupPrimaries.RecordTypeOf<TEntity>()!.Value);
-        return query.Where(e => !e.IsDuplicate || e.CorrelationId == null
-            || context.TreatmentFoods.Any(line => line.CarbIntakeId == e.Id)
-            || !context.LinkedRecords.Any(copy => copy.RecordType == type && copy.RecordId == e.Id
-                && context.LinkedRecords.Any(other => other.RecordType == type && other.CanonicalId == copy.CanonicalId
-                    && (other.IsPrimary || other.RecordId.CompareTo(e.Id) < 0)
-                    && context.Set<TEntity>().Any(kept => kept.Id == other.RecordId && kept.CorrelationId == e.CorrelationId))));
-    }
 
     /// <summary>
     /// <see cref="ExcludeDuplicates{TEntity}"/> over live rows only. A soft-deleted row always passes:

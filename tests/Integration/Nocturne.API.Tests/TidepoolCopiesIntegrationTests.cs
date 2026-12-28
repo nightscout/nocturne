@@ -17,6 +17,7 @@ using Nocturne.Core.Contracts.Infrastructure;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Authorization;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Connectors;
 using Xunit;
@@ -304,8 +305,8 @@ public class TidepoolCopiesIntegrationTests(ApiIntegrationTestFixture fixture, I
         (await CarbsCountedAsync()).Should().Equal(45, 45);
     }
 
-    private async Task<(double Carbs, double Insulin)[]> MealsAsync() =>
-        [.. (await GetAsync($"/api/v4/nutrition/meals?from={_at.AddHours(-1).UtcDateTime:o}&to={_at.AddHours(1).UtcDateTime:o}")).AsArray()
+    private async Task<(double Carbs, double Insulin)[]> MealsAsync(HttpClient? reader = null) =>
+        [.. JsonNode.Parse(await (reader ?? AuthenticatedClient).GetStringAsync($"/api/v4/nutrition/meals?from={_at.AddHours(-1).UtcDateTime:o}&to={_at.AddHours(1).UtcDateTime:o}"))!.AsArray()
             .Select(meal => (meal!["totalCarbs"]!.GetValue<double>(), meal["totalInsulin"]!.GetValue<double>())).Order()];
 
     private async Task ShouldBeOneMealAsync(double carbs, double insulin)
@@ -338,6 +339,29 @@ public class TidepoolCopiesIntegrationTests(ApiIntegrationTestFixture fixture, I
         await ShouldBeOneMealAsync(45, 2);
     }
 
+    /// <summary>Neither sees the links between the copies that the owner's read could go by.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AShareAndAClampedMember_SeeTheMealOnce(bool share)
+    {
+        await SyncAsync(Bolus("b1"), Bolus("b2"), Bolus("b3"), Food("c1"), Food("c2"), Food("c3"));
+        using var reader = share ? await ShareAsync() : await CreateHistoryClampedClientAsync();
+
+        (await MealsAsync(reader)).Should().Equal((45, 2));
+    }
+
+    private async Task<HttpClient> ShareAsync()
+    {
+        using var owner = AuthTestHelpers.CreateBearerClient(
+            Fixture, await AuthTestHelpers.IssueSessionTokenAsync(Fixture, Fixture.OwnerSubjectId));
+        var link = await (await owner.PostAsync("/api/v4/share/rotate", null)).EnsureSuccessStatusCode().Content.ReadFromJsonAsync<JsonNode>();
+        (await owner.PutAsJsonAsync("/api/v4/share/scopes", new { scopes = new[] { Scope.TreatmentsRead } })).EnsureSuccessStatusCode();
+        var client = Fixture.CreateApexClient();
+        client.DefaultRequestHeaders.Host = new Uri(link!["url"]!.GetValue<string>()).Authority;
+        return client;
+    }
+
     [Fact]
     public async Task CopiesThatAnotherSourcesRecordsHide_AreOnceInTheirMeal()
     {
@@ -347,7 +371,7 @@ public class TidepoolCopiesIntegrationTests(ApiIntegrationTestFixture fixture, I
 
         (await CarbsCountedAsync()).Should().Equal(45);
         (await CountedAsync()).Should().Equal(2);
-        (await MealsAsync()).Should().Contain((45, 2)).And.OnlyContain(meal => meal.Carbs == 45 && meal.Insulin <= 2);
+        (await MealsAsync()).Should().Equal((45, 0), (45, 2));
     }
 
     [Fact]
@@ -393,6 +417,7 @@ public class TidepoolCopiesIntegrationTests(ApiIntegrationTestFixture fixture, I
         {
             (await CarbsCountedAsync()).Should().Equal(change switch { "v1 put" => [50], "v4 delete of the bolus" => [45], _ => [] });
             (await CountedAsync()).Should().Equal(change is "v1 delete" or "v4 delete of the bolus" ? [] : [2]);
+            (await MealsAsync()).Should().Equal(change switch { "v1 put" => [(50, 2)], "v4 delete of the bolus" => [(45, 0)], _ => [] });
             await SyncAsync(Copies());
         }
     }
