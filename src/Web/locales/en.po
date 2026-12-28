@@ -71350,3 +71350,7 @@ msgstr "Confidence increases when more episodes start and end inside the range t
 #: src/lib/components/reports/loop-analysis/settings-evidence-labels.svelte.ts
 msgid "The sensor showed LOW or HIGH near the start or end"
 msgstr "The sensor showed LOW or HIGH near the start or end"
+
+#: src/lib/components/connectors/ConnectorSetup.svelte
+msgid "CareLink gave this username. It replaces the name that you entered."
+msgstr "CareLink gave this username. It replaces the name that you entered."

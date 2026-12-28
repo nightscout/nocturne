@@ -78,6 +78,20 @@ public sealed partial class CareLinkConnectControllerTests
         _stored.ShouldHold(OldConfiguration, "old-token");
     }
 
+    /// <summary>CareLink takes the code once, so the sign-in goes on although the client is gone.</summary>
+    [Fact]
+    public async Task Complete_of_a_client_that_went_away_keeps_the_sign_in_and_trims_the_name()
+    {
+        _careLink.Profile = (HttpStatusCode.OK, """{"username":" new-account ","country":"US"}""");
+        var start = Value(await SignIn().Start(new CareLinkConnectStartRequest(), default));
+
+        var complete = Value(await SignIn().Complete(
+            new CareLinkConnectCompleteRequest { Code = "the-code", State = start.State }, new CancellationToken(canceled: true)));
+
+        complete.Username.Should().Be("new-account");
+        Value(await SignIn().Confirm(Yes(start.State), default)).Connected.Should().BeTrue();
+    }
+
     [Fact]
     public async Task Complete_gives_no_token_to_the_client()
     {
@@ -99,7 +113,8 @@ public sealed partial class CareLinkConnectControllerTests
         confirmed.Country.Should().Be("US");
         _stored.Secrets.Should().BeEquivalentTo(new Dictionary<string, string>
         {
-            ["refresh_token"] = "new-refresh",
+            ["refreshToken"] = "new-refresh",
+            ["refreshTokenUsername"] = "new-account",
             ["client_id"] = "the-client",
             ["token_url"] = "https://login.example/oauth/token",
             ["audience"] = "the-audience",
@@ -247,7 +262,8 @@ public sealed partial class CareLinkConnectControllerTests
 
         Value(await SignIn().Confirm(Yes(state, " typed-account "), default)).Username.Should().Be("typed-account");
         _stored.StoredUsername.Should().Be("typed-account");
-        _stored.Secrets["refresh_token"].Should().Be("new-refresh");
+        _stored.Secrets["refreshToken"].Should().Be("new-refresh");
+        _stored.Secrets["refreshTokenUsername"].Should().Be("typed-account");
     }
 
     [Fact]
@@ -272,7 +288,7 @@ public sealed partial class CareLinkConnectControllerTests
 
         await SignIn().Confirm(Yes(state), tab.Token);
 
-        _stored.Secrets["refresh_token"].Should().Be("new-refresh");
+        _stored.Secrets["refreshToken"].Should().Be("new-refresh");
         _stored.StoredUsername.Should().Be("new-account");
     }
 
