@@ -44,6 +44,7 @@ public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNig
         { TempBasal, "bolus over v4", TempBasal, 3, 24 },
         { TempBasal, "carbs over v4", TempBasal, 2, 30 },
         { TempBasal, "event over v4", TempBasal, 2, 24 },
+        { TempBasal, "canceled over v4", TempBasal, 2, 24 },
         { TempBasal, "bolus deleted", TempBasal, 0, 24 },
         { TempBasal, "carbs deleted", TempBasal, 2, 0 },
         { TempBasal, "carbs deleted, then notes over v3", TempBasal, 2, 0 },
@@ -84,7 +85,7 @@ public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNig
         var document = held.Should().ContainSingle().Subject;
         ((string?)document["eventType"], DoseOf(document)).Should().Be((left, (insulin, carbs)));
         if (left == TempBasal)
-            (Number(document, "absolute"), Number(document, "duration")).Should().Be((change == "event over v4" ? 0.6 : 1.2, 30));
+            (Number(document, "absolute"), Number(document, "duration")).Should().Be((change is "canceled over v4" or "event over v4" ? 0.6 : 1.2, change == "canceled over v4" ? 0 : 30));
         await AssertPullsBackAsEchoAsync();
     }
 
@@ -126,6 +127,12 @@ public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNig
             data.Add(TempBasal, held, "sent again as it was", 2, 24);
             data.Add(TempBasal, held, "notes over v3", 2, 24);
             data.Add(TempBasal, held, "bolus over v4", 3, 24);
+            data.Add(TempBasal, held, "bolus deleted", 0, 24);
+            data.Add(TempBasal, held, "carbs deleted", 2, 0);
+            data.Add(TempBasal, held, "event deleted", 2, 24);
+            data.Add(TempBasal, held, "both doses deleted", 0, 0);
+            data.Add(TempBasal, held, "deleted", 0, 0);
+            data.Add(TempBasal, held, "taken back", held is "carbs" ? 0 : 2, held is "bolus" ? 0 : 24);
         }
 
         foreach (var type in new[] { TreatmentTypes.BgCheck, TreatmentTypes.Exercise })
@@ -133,6 +140,9 @@ public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNig
             data.Add(type, "upload", "sent again", 3, 30);
             data.Add(type, "bolus", "notes over v3", 2, 24);
             data.Add(type, "carbs", "notes over v3", 2, 24);
+            data.Add(type, "upload", "bolus deleted", 0, 24);
+            data.Add(type, "bolus", "carbs deleted", 2, 0);
+            data.Add(type, "carbs", "bolus deleted", 0, 24);
         }
 
         return data;
@@ -154,9 +164,20 @@ public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNig
 
         await ChangeUploadWithDoseAsync(eventType, change);
 
-        var documents = await TreatmentsUpstreamAsync();
-        (documents.Sum(d => DoseOf(d).Insulin), documents.Sum(d => DoseOf(d).Carbs)).Should().Be((insulin, carbs));
-        documents.Should().ContainSingle(d => (string?)d["eventType"] == eventType);
+        await AssertHeldAsync();
+        await SyncAsync();
+        await AssertHeldAsync();
+
+        async Task AssertHeldAsync()
+        {
+            var (served, documents) = (await StoredAsync(Treatments), await TreatmentsUpstreamAsync());
+            string Show(List<JsonObject> treatments) => string.Join(" | ", treatments.Select(t => $"{t["eventType"]} {DoseOf(t)}"));
+            (Total(served), Total(documents)).Should().Be(((insulin, carbs), (insulin, carbs)), "served {0}, held {1}", Show(served), Show(documents));
+            documents.Count(d => (string?)d["eventType"] == eventType).Should().Be(served.Count(d => (string?)d["eventType"] == eventType));
+        }
+
+        static (double, double) Total(List<JsonObject> treatments) =>
+            (treatments.Sum(t => DoseOf(t).Insulin), treatments.Sum(t => DoseOf(t).Carbs));
     }
 
     /// <summary>The document of a bolus the app took back stayed for the pump's report, which the pump corrected. The upload is that dose.</summary>
@@ -249,10 +270,15 @@ public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNig
             case "temp basal alone over v1": await SendAsync(AuthenticatedClient, HttpMethod.Put, "/api/v1/treatments", await ServedEventAsync()); break;
             case "bolus over v4": await PutAsync(Boluses, d => d["insulin"] = 3); break;
             case "carbs over v4": await PutAsync(Carbs, d => d["carbs"] = 30); break;
+            case "canceled over v4": await PutAsync(TempBasals, d => (d["rate"], d["durationMinutes"], d["endTimestamp"], d["endMills"]) = (0.6, null, null, null)); break;
             case "event over v4" when eventType == TempBasal: await PutAsync(TempBasals, d => (d["rate"], d["durationMinutes"]) = (0.6, 30)); break;
             case "event over v4" when eventType == TreatmentTypes.BgCheck: await PutAsync(BgChecks, d => d["glucose"] = 140); break;
             case "event over v4":
                 await V4Async(HttpMethod.Put, await EventRouteAsync(), new JsonObject { ["endMills"] = _at.AddMinutes(20).ToUnixTimeMilliseconds() });
+                break;
+            case "taken back":
+                await SendAsync(
+                    AuthenticatedClient, HttpMethod.Post, "/api/v1/treatments", new JsonArray(And(SentWithDose(eventType, 2, 24), d => d["isValid"] = false)));
                 break;
             case "event deleted": await DeleteAsync($"/api/v4/{await EventRouteAsync()}"); break;
             case "deleted": await DeleteAsync($"/api/v1/treatments/{(string)(await ServedEventAsync())["_id"]!}"); break;

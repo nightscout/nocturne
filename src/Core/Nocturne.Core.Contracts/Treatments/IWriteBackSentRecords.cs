@@ -137,6 +137,12 @@ public interface IWriteBackSentRecords : IWriteBackSends
     /// document stayed. Null when there is none.
     /// </summary>
     Task<string?> GetHeldCopyKeyAsync(Guid recordId, CancellationToken ct = default);
+
+    /// <summary>
+    /// Whether a live record under <paramref name="key"/> says that its document upstream holds a send of Nocturne's, and not
+    /// only what the app that created it stored there.
+    /// </summary>
+    Task<bool> IsWrittenOntoAsync(string key, CancellationToken ct = default);
 }
 
 /// <param name="Row">The deleted row the document goes with.</param>

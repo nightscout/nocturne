@@ -41,6 +41,9 @@ internal class DelegatingDecomposedTreatmentKeys(IDecomposedTreatmentKeys keys) 
     public virtual Task<string?> GetHeldCopyKeyAsync(Guid recordId, CancellationToken ct = default)
         => keys.GetHeldCopyKeyAsync(recordId, ct);
 
+    public virtual Task<bool> IsWrittenOntoAsync(string key, CancellationToken ct = default)
+        => keys.IsWrittenOntoAsync(key, ct);
+
     public virtual Task<IReadOnlyDictionary<(Type Model, string SyncIdentifier), string>> GetFreedSyncIdentifiersAsync(
         string source, IReadOnlyCollection<string> syncIdentifiers, CancellationToken ct = default)
         => keys.GetFreedSyncIdentifiersAsync(source, syncIdentifiers, ct);

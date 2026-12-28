@@ -89,26 +89,33 @@ public class NightscoutTreatmentWriteBackSink(
 
     /// <summary>
     /// An edit of a record that upstream holds under another copy's id (<see cref="IWriteBackSentRecords.GetHeldCopyKeyAsync"/>)
-    /// goes under that id, so it lands on that document rather than sending the treatment upstream a second time.
+    /// goes under that id, so it lands on that document rather than sending the treatment upstream a second time. Carbs
+    /// that a third document holds stay out of it, where they would count twice.
     /// </summary>
     protected override async Task<Treatment> AsHeldUpstreamAsync(Treatment item, CancellationToken ct)
     {
         // A copy, since the send gives it what its record lacks (UploadedRest.TakeLost) and the caller goes on with the treatment.
         var held = item.ShallowCopy();
-        if (item is { RecordId: { } recordId, StaysUnderItsId: false } && await sentRecords.GetHeldCopyKeyAsync(recordId, ct) is { } key)
+        if (item.StaysUnderItsId)
+            return held;
+
+        // Carbs left of a dose sent as another event go with that event, which another app's document of them does not hold.
+        var isCarbsOfEvent = item is { HasDoseBeside: true, Insulin: null };
+        if (item.RecordId is { } recordId && await sentRecords.GetHeldCopyKeyAsync(recordId, ct) is { } key
+            && (!isCarbsOfEvent || await sentRecords.IsWrittenOntoAsync(key, ct) || await HasStayedAsync(recordId, key, ct)))
             held.LegacyId = key;
-        if (item is { HasDoseBeside: true, Insulin: not null, CarbsRecordId: { } carbs } && await IsInAnotherDocumentAsync(carbs, held.LegacyId, ct))
+        if ((item.CarbsRecordId ?? (isCarbsOfEvent ? item.RecordId : null)) is { } carbs && item.Carbs is not null
+            && await sentRecords.GetHeldCopyKeyAsync(carbs, ct) is { } other && other != held.LegacyId && !await HasStayedAsync(carbs, other, ct))
             (held.Carbs, held.Fat, held.Protein) = (null, null, null);
         return held;
     }
 
     /// <summary>
-    /// Whether another app's document than the one under <paramref name="key"/> holds the carbs of the row, where they would
-    /// count twice. One that stayed after its app took it back is no such document: the write takes its place.
+    /// Whether the document under <paramref name="key"/> stayed for the row after its app took it back, so a write of the
+    /// row takes its place.
     /// </summary>
-    private async Task<bool> IsInAnotherDocumentAsync(Guid carbs, string? key, CancellationToken ct) =>
-        await sentRecords.GetHeldCopyKeyAsync(carbs, ct) is { } other && other != key
-        && (await sentRecords.GetStayedDocumentsAsync([carbs], ct)).Values.All(stayed => stayed.All(document => document.Id != other));
+    private async Task<bool> HasStayedAsync(Guid row, string key, CancellationToken ct) =>
+        (await sentRecords.GetStayedDocumentsAsync([row], ct)).Values.Any(stayed => stayed.Any(document => document.Id == key));
 
     public async Task<bool> IsReadyAsync(CancellationToken ct = default) =>
         !NightscoutPull.IsUnderWay && await ResolveIfReadyAsync(ct) is not null;

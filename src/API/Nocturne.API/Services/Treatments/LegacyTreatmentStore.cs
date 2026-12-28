@@ -206,6 +206,8 @@ internal sealed class LegacyTreatmentStore(
     private async Task AddBesideAsync(Treatment dose, Treatment beside, IV4Record? record, string legacyId, CancellationToken ct)
     {
         AddBeside(dose, beside);
+        // Another app's document of the dose may take it, whose key names none of these rows.
+        dose.CarriedRows = [.. new[] { dose.RecordId, dose.CarbsRecordId, beside.RecordId }.OfType<Guid>().Distinct()];
         // The text of a fingerstick or a temp basal is a record of its own.
         if (record is not (null or Note) && (await _repositories.Notes.GetByLegacyIdsAsync([legacyId], ct)).FirstOrDefault() is { } note)
             NoteBeside.Of(note).ServeOn(dose);

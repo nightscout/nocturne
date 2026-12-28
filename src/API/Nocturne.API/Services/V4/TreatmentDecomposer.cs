@@ -3684,9 +3684,10 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     private static void MarkDosesBeside(IReadOnlyList<Treatment> treatments, StoredRows stored)
     {
         var kinds = stored.Kinds();
+        var extended = stored.Group.Where(r => r.IsExtendedBolus).Select(r => r.LegacyId).ToHashSet(StringComparer.Ordinal);
         foreach (var treatment in treatments)
         {
-            if (treatment.Id is { } id && kinds.TryGetValue(id, out var held) && held.Overlaps(DoseModels)
+            if (treatment.Id is { } id && kinds.TryGetValue(id, out var held) && held.Overlaps(DoseModels) && !extended.Contains(id)
                 && (held.Overlaps(EventModels) || stored.SpanKeys.ContainsKey(id)))
                 treatment.HasDoseBeside = true;
         }
