@@ -496,17 +496,33 @@ describe("GlucoseChartCard fingerstick reading", () => {
   );
 
   it("takes no click beside the plot for a check older than the window", async () => {
-    await render(Harness, {
-      props: { ...props, ...check(glucoseChartLookback.current * 60 + 5, 126) },
+    const windowMinutes = glucoseChartLookback.current * 60;
+    const at = (minutesAgo: number) => ({
+      time: Date.now() - minutesAgo * MINUTE,
+      glucose: 126,
+      recordId: `f${minutesAgo}`,
     });
-    const marker = await checkMarker();
+    await render(Harness, {
+      props: {
+        ...props,
+        bgCheckMarkers: [at(windowMinutes + 5), at(windowMinutes - 15)],
+      },
+    });
+    const plot = await plotReady();
+    const [older, shown] = await vi.waitFor(() => {
+      const found = plot.element().querySelectorAll('polygon[points="0,-7 7,0 0,7 -7,0"]');
+      expect(found).toHaveLength(2);
+      return found;
+    });
+    const under = (marker: Element) => {
+      const { left, top, width, height } = marker.getBoundingClientRect();
+      return document.elementFromPoint(left + width / 2, top + height / 2);
+    };
 
-    const { left, top, width, height } = marker.getBoundingClientRect();
-    const x = left + width / 2;
-    expect(x).toBeGreaterThan(0);
-    const under = document.elementFromPoint(x, top + height / 2);
-    expect(under).not.toBeNull();
-    expect(under).not.toBe(marker);
+    // The page takes no pointer until the dialog of an earlier test has gone.
+    await vi.waitFor(() => expect(under(shown)).toBe(shown));
+    expect(older.getBoundingClientRect().left).toBeGreaterThan(0);
+    expect(under(older)).not.toBe(older);
   });
 
   it.each([
