@@ -125,6 +125,22 @@ public class ClassicSocketWriteIntegrationTests(ApiIntegrationTestFixture fixtur
     }
 
     [Fact]
+    public async Task AMealSentAgain_IsUpdatedWithoutTheCarbsAPersonDeleted()
+    {
+        var meal = Treatment("Correction Bolus");
+        (meal["_id"], meal["eventType"], meal["carbs"]) = (MongoObjectId.NewObjectId(), "Meal Bolus", 10);
+        await AddAsync("treatments", meal);
+        using var deleted = await AuthenticatedClient.DeleteAsync($"/api/v4/nutrition/carbs/{await CarbsAsync()}");
+        deleted.IsSuccessStatusCode.Should().BeTrue();
+        meal["insulin"] = 2;
+
+        using var posted = await AuthenticatedClient.PostAsJsonAsync("/api/v1/treatments", new JsonArray(meal.DeepClone()));
+
+        var stored = (await StoredAsync("treatments")).Should().ContainSingle().Subject!;
+        (stored["insulin"]!.GetValue<double>(), stored["carbs"]?.GetValue<double?>()).Should().Be((2, null));
+    }
+
+    [Fact]
     public async Task ATreatmentSentBesideADeletedOne_IsStored()
     {
         var deleted = Treatment("Note");
