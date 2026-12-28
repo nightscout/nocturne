@@ -34,9 +34,9 @@ namespace Nocturne.API.Services.Alerts;
 ///
 /// Live and replay paths share a single internal dispatch; <see cref="EnrichAsync"/>
 /// passes "now" as the as-of timestamp, and <c>EnrichAsOfAsync</c> passes the replay tick.
-/// Replay skips the prediction service (intrinsically forward-looking) and the active-alerts
-/// repo fetch (the replay walker maintains its own running set across the window and threads
-/// it in via <see cref="SensorContext.ActiveAlerts"/>), and reads no recent readings: the walker
+/// Replay reads the forecast as of its tick, skips the active-alerts repo fetch (the replay walker
+/// maintains its own running set across the window and threads it in via
+/// <see cref="SensorContext.ActiveAlerts"/>), and reads no recent readings: the walker
 /// selects <see cref="SensorContext.GlucoseSeries"/> from the readings it walks, by
 /// <see cref="RecentReadings"/> as this does.
 ///
@@ -662,8 +662,8 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
     {
         try
         {
-            var result = await _deps.Iob.CalculateTotalAsync(
-                inputs.Boluses, inputs.TempBasals, inputs.Suspensions, now.ToMills(), live: live, ct: ct);
+            var result = inputs.Whole(await _deps.Iob.CalculateTotalAsync(
+                inputs.Boluses, inputs.TempBasals, inputs.Suspensions, now.ToMills(), live: live, ct: ct));
             _logger.LogDebug(
                 "IOB compute @ {Now}: boluses={BolusCount}, tempBasals={TempBasalCount}, result.Iob={Iob}, source={Source}",
                 now, inputs.Boluses.Count, inputs.TempBasals.Count, result.Iob, result.Source ?? "(none)");
@@ -684,8 +684,8 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
     {
         try
         {
-            var result = await _deps.Cob.CalculateTotalAsync(
-                inputs.CarbIntakes, inputs.Boluses, inputs.TempBasals, inputs.Suspensions, now.ToMills(), live: live, ct: ct);
+            var result = inputs.Whole(await _deps.Cob.CalculateTotalAsync(
+                inputs.CarbIntakes, inputs.Boluses, inputs.TempBasals, inputs.Suspensions, now.ToMills(), live: live, ct: ct));
             _logger.LogDebug(
                 "COB compute @ {Now}: carbIntakes={CarbCount}, result.Cob={Cob}, source={Source}",
                 now, inputs.CarbIntakes.Count, result?.Cob, result?.Source ?? "(none)");

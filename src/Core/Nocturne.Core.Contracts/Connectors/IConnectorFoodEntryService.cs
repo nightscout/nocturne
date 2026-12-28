@@ -89,6 +89,18 @@ public interface IConnectorFoodEntryService
     );
 
     /// <summary>
+    /// As <see cref="MarkMissingAsDeletedAsync"/>, for the entries the connector says were deleted
+    /// (<see cref="IConnectorFoodEntryRepository.MarkDeletedAsync"/>). One linked to carbs that are still there stays.
+    /// </summary>
+    /// <returns>The number of entries marked deleted</returns>
+    Task<int> MarkDeletedAsync(
+        string? userId,
+        string connectorSource,
+        IReadOnlyCollection<string> externalEntryIds,
+        CancellationToken cancellationToken = default
+    );
+
+    /// <summary>
     /// Erases the entries of <paramref name="connectorSource"/>
     /// (<see cref="IConnectorFoodEntryRepository.PurgeSourceAsync"/>) and withdraws the match suggestions
     /// <paramref name="userId"/> has for them.

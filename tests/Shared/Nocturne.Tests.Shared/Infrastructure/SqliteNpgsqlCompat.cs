@@ -1,5 +1,7 @@
 using System.Data.Common;
 using System.Reflection;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Data.Sqlite;
@@ -16,7 +18,7 @@ namespace Nocturne.Tests.Shared.Infrastructure;
 
 /// <summary>
 /// What a SQLite test database needs to run the queries PostgreSQL runs: the <c>"C"</c> collation
-/// (the byte order), <c>array_position</c> over the JSON array a parameter array is bound as, and
+/// (the byte order), <c>array_position</c> over the JSON array a parameter array is bound as, the functions a legacy id is hashed with, and
 /// translators for the Npgsql JSON functions, <see cref="Array.IndexOf{T}(T[], T)"/> and
 /// <see cref="double.IsNaN(double)"/>, and each <see cref="DateTimeOffset"/> kept as its UTC instant, as
 /// <c>timestamptz</c> keeps it: SQLite's provider compares and aggregates no <see cref="DateTimeOffset"/>. A
@@ -43,6 +45,9 @@ public static class SqliteNpgsqlCompat
     {
         connection.CreateCollation("C", string.CompareOrdinal);
         connection.CreateFunction<string?, string?, int?>(ArrayPositionFunction, ArrayPosition, isDeterministic: true);
+        connection.CreateFunction<string, string, byte[]>("convert_to", (text, _) => Encoding.UTF8.GetBytes(text), isDeterministic: true);
+        connection.CreateFunction<byte[], byte[]>("sha256", SHA256.HashData, isDeterministic: true);
+        connection.CreateFunction<byte[], string, string>("encode", (bytes, _) => Convert.ToHexStringLower(bytes), isDeterministic: true);
     }
 
     /// <summary>

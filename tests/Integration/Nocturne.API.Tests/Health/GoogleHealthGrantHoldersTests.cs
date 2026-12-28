@@ -191,10 +191,10 @@ public sealed class GoogleHealthGrantHoldersTests(GoogleHealthPostgresFixture fi
                 (_, values, _, _, _) => secrets[tenant] = new(values, StringComparer.OrdinalIgnoreCase))
             .ReturnsAsync(new Nocturne.Core.Contracts.Connectors.ConnectorSecretsSaveResult());
         configurations.Setup(value => value.SaveRuntimeSecretsAsync(
-                "GoogleHealth", It.IsAny<Dictionary<string, string>>(), It.IsAny<CancellationToken>()))
-            .Callback<string, Dictionary<string, string>, CancellationToken>(
-                (_, values, _) => secrets[tenant] = new(values, StringComparer.OrdinalIgnoreCase))
-            .Returns(Task.CompletedTask);
+                "GoogleHealth", It.IsAny<IReadOnlyDictionary<string, string>>(), It.IsAny<Dictionary<string, string>>(), It.IsAny<CancellationToken>()))
+            .Callback<string, IReadOnlyDictionary<string, string>, Dictionary<string, string>, CancellationToken>(
+                (_, _, values, _) => secrets[tenant] = new(values, StringComparer.OrdinalIgnoreCase))
+            .ReturnsAsync(true);
         return configurations.Object;
     }
 

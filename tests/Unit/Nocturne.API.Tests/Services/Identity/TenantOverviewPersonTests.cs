@@ -10,6 +10,7 @@ using Nocturne.API.Services.Alerts;
 using Nocturne.API.Services.Glucose;
 using Nocturne.API.Services.Identity;
 using Nocturne.API.Services.Platform;
+using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Glucose;
@@ -641,6 +642,7 @@ public class TenantOverviewPersonTests : TenantOverviewDatabases
             services.AddScoped<INocturneDbContextFactory>(sp => new ScopeContextFactory(
                 options, () => sp.GetRequiredService<ITenantAccessor>().TenantId));
             services.AddScoped<IAlertRepository>(sp => new AlertRepository(sp.GetRequiredService<INocturneDbContextFactory>()));
+            services.AddScoped(_ => Mock.Of<ITargetRangeResolver>());
             services.AddScoped(sp =>
             {
                 var tenantId = sp.GetRequiredService<ITenantAccessor>().TenantId;

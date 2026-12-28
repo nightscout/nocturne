@@ -155,20 +155,28 @@ public partial class TenantService : ITenantService
             verifySucceeded: (made, token) => TenantLandedAsync(tenants, made.Id, token),
             ct: ct);
 
-        TenantCacheEviction.Evict(_cache, tenant.Slug, tenant.ShareTokenHash);
         return new TenantCreatedDto(tenant.Id, tenant.Slug, tenant.DisplayName, tenant.IsActive, tenant.SysCreatedAt);
     }
 
     public async Task<TenantCreatedDto> CreateWithoutOwnerAsync(
         string slug, string displayName, CancellationToken ct = default)
     {
-        var id = await _tenants.CreateAsync(new NewTenant(ITenantService.NormalizeSlug(slug), displayName), ct);
+        var normalized = ITenantService.NormalizeSlug(slug);
+        Guid id;
+        try
+        {
+            id = await _tenants.CreateAsync(new NewTenant(normalized, displayName), ct);
+        }
+        finally
+        {
+            TenantCacheEviction.Evict(_cache, normalized);
+        }
+
         var tenant = (await _tenants.GetAsync(id, ct))!;
 
         await _roleService.SeedRolesForTenantAsync(tenant.Id, ct);
         await CreatePublicSubjectMembershipAsync(_members, tenant.Id, ct);
 
-        TenantCacheEviction.Evict(_cache, tenant.Slug, tenant.ShareTokenHash);
         return new TenantCreatedDto(tenant.Id, tenant.Slug, tenant.DisplayName, tenant.IsActive, tenant.SysCreatedAt);
     }
 
@@ -259,12 +267,9 @@ public partial class TenantService : ITenantService
     public async Task<TenantDto> UpdateAsync(
         Guid id, string displayName, bool isActive, bool? allowAccessRequests = null, CancellationToken ct = default)
     {
-        var tenant = await RequireAsync(id, ct);
-        await _tenants.UpdateAsync(id, new TenantEdit(DisplayName: displayName, IsActive: isActive, AllowAccessRequests: allowAccessRequests), ct);
-
-        TenantCacheEviction.Evict(_cache, tenant.Slug, tenant.ShareTokenHash);
-
-        return ToDto((await _tenants.GetAsync(id, ct))!);
+        var tenant = await EditAsync(
+            id, new TenantEdit(DisplayName: displayName, IsActive: isActive, AllowAccessRequests: allowAccessRequests), ct);
+        return ToDto(tenant);
     }
 
     public async Task<TenantSettingsDto> GetSettingsAsync(Guid id, CancellationToken ct = default) =>
@@ -273,23 +278,15 @@ public partial class TenantService : ITenantService
     public async Task<TenantSettingsDto> SetAllowPublicDocsAsync(
         Guid id, bool allowPublicDocs, CancellationToken ct = default)
     {
-        var tenant = await RequireAsync(id, ct);
-        await _tenants.UpdateAsync(id, new TenantEdit(AllowPublicDocs: allowPublicDocs), ct);
-
-        TenantCacheEviction.Evict(_cache, tenant.Slug, tenant.ShareTokenHash);
-
-        return ToSettingsDto(tenant with { AllowPublicDocs = allowPublicDocs });
+        var tenant = await EditAsync(id, new TenantEdit(AllowPublicDocs: allowPublicDocs), ct);
+        return ToSettingsDto(tenant);
     }
 
     public async Task<TenantSettingsDto> SetDisplayNameAsync(
         Guid id, string displayName, CancellationToken ct = default)
     {
-        var tenant = await RequireAsync(id, ct);
-        await _tenants.UpdateAsync(id, new TenantEdit(DisplayName: displayName), ct);
-
-        TenantCacheEviction.Evict(_cache, tenant.Slug, tenant.ShareTokenHash);
-
-        return ToSettingsDto(tenant with { DisplayName = displayName });
+        var tenant = await EditAsync(id, new TenantEdit(DisplayName: displayName), ct);
+        return ToSettingsDto(tenant);
     }
 
     public async Task<SlugValidationResult> ChangeSlugAsync(
@@ -310,8 +307,10 @@ public partial class TenantService : ITenantService
 
         try
         {
-            await _tenants.UpdateAsync(
+            await EditAsync(
                 id, new TenantEdit(Slug: normalized, SlugChangedAt: _time.GetUtcNow().UtcDateTime), ct);
+            _logger.LogInformation(
+                "Tenant {TenantId} moved from subdomain {OldSlug} to {NewSlug}", id, tenant.Slug, normalized);
         }
         catch (DbUpdateException)
         {
@@ -320,12 +319,6 @@ public partial class TenantService : ITenantService
 
             return new SlugValidationResult(false, "This name is already taken");
         }
-
-        TenantCacheEviction.Evict(_cache, tenant.Slug, tenant.ShareTokenHash);
-        TenantCacheEviction.Evict(_cache, normalized);
-
-        _logger.LogInformation(
-            "Tenant {TenantId} moved from subdomain {OldSlug} to {NewSlug}", id, tenant.Slug, normalized);
 
         return new SlugValidationResult(true);
     }
@@ -361,10 +354,8 @@ public partial class TenantService : ITenantService
 
     public async Task DeleteAsync(Guid id, CancellationToken ct = default)
     {
-        var tenant = await RequireAsync(id, ct);
-        await _tenants.DeleteAsync(id, ct);
-
-        TenantCacheEviction.Evict(_cache, tenant.Slug, tenant.ShareTokenHash);
+        await RequireAsync(id, ct);
+        await TenantRowWrites.DeleteAsync(_factory, _cache, id, ct);
     }
 
     public async Task<bool> AddMemberAsync(
@@ -541,7 +532,6 @@ public partial class TenantService : ITenantService
             return new ProvisionResult(tenantId, ownerSubjectId, ITenantService.NormalizeSlug(slug));
         }, verifySucceeded: (made, token) => TenantLandedAsync(tenants, made.TenantId, token), ct: ct);
 
-        TenantCacheEviction.Evict(_cache, provisioned.Slug);
         return provisioned;
     }
 
@@ -597,7 +587,9 @@ public partial class TenantService : ITenantService
         string slug, string displayName, CancellationToken token)
     {
         var context = unit.Context;
-        var tenantId = await tenants.CreateAsync(new NewTenant(ITenantService.NormalizeSlug(slug), displayName), token);
+        var normalized = ITenantService.NormalizeSlug(slug);
+        TenantCacheEviction.EvictAtEnd(unit, _cache, normalized);
+        var tenantId = await tenants.CreateAsync(new NewTenant(normalized, displayName), token);
         await context.SaveChangesAsync(token);
 
         // The tenant's id exists only once the row is saved, and the connection is already
@@ -649,7 +641,12 @@ public partial class TenantService : ITenantService
     }
 
     private async Task<TenantRecord> RequireAsync(Guid id, CancellationToken ct) =>
-        await _tenants.GetAsync(id, ct) ?? throw new KeyNotFoundException($"Tenant {id} not found");
+        await _tenants.GetAsync(id, ct) ?? throw NotFound(id);
+
+    private async Task<TenantRecord> EditAsync(Guid id, TenantEdit edit, CancellationToken ct) =>
+        await TenantRowWrites.EditAsync(_factory, _cache, id, edit, ct) ?? throw NotFound(id);
+
+    private static KeyNotFoundException NotFound(Guid id) => new($"Tenant {id} not found");
 
     private static TenantDto ToDto(TenantRecord t) =>
         new(t.Id, t.Slug, t.DisplayName, t.IsActive, t.SysCreatedAt);

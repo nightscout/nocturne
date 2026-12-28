@@ -82,15 +82,6 @@ public class GlookoRepeatedHourTests
         Runs(Basal("01:00", 0.5, 120), Basal("01:30", 0.9)).Should().Equal("05:00-07:00 0.5", "05:30-06:30 0.9");
 
     [Fact]
-    public void A_record_that_comes_twice_is_one_basal_with_what_was_sent_last()
-    {
-        var (first, last) = (Basal("01:00", 0.5), Basal("01:00", 0.6));
-        first.Guid = last.Guid = "g";
-
-        Runs(first, last).Should().Equal("05:00-06:00 0.6");
-    }
-
-    [Fact]
     public void Two_basals_with_no_length_do_not_show_that_the_hour_came_twice() =>
         Runs(Basal("01:00", 0.5, 0), Basal("01:00", 0.9, 0)).Should().Equal("05:00- 0.5", "05:00- 0.9");
 
@@ -102,7 +93,6 @@ public class GlookoRepeatedHourTests
     [Theory]
     [InlineData("+01:00", 0)]
     [InlineData("01:00", 0)]
-    [InlineData("+00:00", 1)]
     [InlineData("-01:00", 1)]
     public void An_offset_east_of_UTC_is_read_with_its_sign(string offset, int utcHour)
     {
@@ -269,5 +259,143 @@ public class GlookoRepeatedHourTests
         modes.Select(mode => mode.StartTimestamp.Hour).Should().Equal(5, 6);
         modes.Select(mode => mode.OriginalId).Should().OnlyHaveUniqueItems()
             .And.StartWith($"glooko_v2_suspend_{Raw("01:10")}");
+    }
+
+    /// <summary>Glooko was seen to send this offset for each account, wherever it was.</summary>
+    [Fact]
+    public void An_offset_of_zero_says_nothing_also_where_the_second_hour_has_it()
+    {
+        GlookoBasal At(double rate) => new()
+        {
+            Timestamp = "2026-10-25T01:00:00.000Z", Rate = rate, Duration = 3600, PumpTimestampUtcOffset = "+00:00",
+        };
+
+        var spans = Map(new GlookoBatchData { ScheduledBasals = [At(0.5), At(0.9)] }, OneZoneGlookoTime.In("Europe/London"));
+
+        spans.Select(span => (span.StartTimestamp.Hour, span.Rate)).Should().Equal((0, 0.5), (1, 0.9));
+        spans.Select(span => span.LegacyId).Should().OnlyHaveUniqueItems();
+    }
+
+    private static long X(string wall) => (Raw(wall) - DateTime.UnixEpoch.Ticks) / TimeSpan.TicksPerSecond;
+
+    private static GlookoV3BasalDataPoint Point(string wall, double? rate, int? minutes = 60, bool interpolated = false) =>
+        new() { X = X(wall), Y = rate, Duration = minutes * 60, Interpolated = interpolated };
+
+    private static List<TempBasal> MapV3(GlookoV3Series series, GlookoTimeMapper? time = null) =>
+        new GlookoTempBasalMapper("glooko-connector", time ?? NewYork, NullLogger.Instance)
+            .TransformV3ToTempBasals(new GlookoV3GraphResponse { Series = series }).Spans;
+
+    private static IEnumerable<string> RunsV3(params GlookoV3BasalDataPoint[] points) =>
+        MapV3(new GlookoV3Series { ScheduledBasal = points })
+            .Select(span => string.Create(CultureInfo.InvariantCulture, $"{span.StartTimestamp:HH:mm}-{span.EndTimestamp:HH:mm} {span.Rate}"));
+
+    [Fact]
+    public void On_V3_each_of_the_two_hours_has_its_own_basal_under_its_own_id()
+    {
+        var spans = MapV3(new GlookoV3Series
+        {
+            ScheduledBasal = [Point("00:00", 0.3), Point("01:00", 0.5), Point("01:00", 0.9), Point("02:00", 0.7)],
+        });
+
+        spans.Select(span => (Hour(span.StartTimestamp), span.Rate, span.LegacyId)).Should().Equal(
+            ("04:00", 0.3, GlookoTempBasalId.V3Scheduled.Of(X("00:00"))),
+            ("05:00", 0.5, GlookoTempBasalId.V3Scheduled.Of(X("01:00"))),
+            ("06:00", 0.9, GlookoTempBasalId.V3Scheduled.Of(X("01:00")) + "_again"),
+            ("07:00", 0.7, GlookoTempBasalId.V3Scheduled.Of(X("02:00"))));
+        spans.Should().OnlyContain(span => span.EndTimestamp == span.StartTimestamp.AddHours(1));
+        GlookoTempBasalId.PositionOf(spans[2].LegacyId!).Should().Be(new SourcePosition(string.Empty, Raw("01:00")));
+    }
+
+    [Fact]
+    public void On_V3_every_basal_series_is_placed_on_its_own()
+    {
+        GlookoV3BasalDataPoint[] twice = [Point("01:10", 1, 10), Point("01:10", 2, 10)];
+        GlookoV3LgsPlgsDataPoint[] stops =
+            [new() { X = X("01:10"), Duration = 600 }, new() { X = X("01:10"), Duration = 600 }];
+
+        var spans = MapV3(new GlookoV3Series
+        {
+            SuspendBasal = twice, LgsPlgs = stops, TemporaryBasal = twice, ScheduledBasal = twice,
+        });
+
+        spans.Select(span => Hour(span.StartTimestamp)).Should()
+            .Equal("05:10", "06:10", "05:10", "06:10", "05:10", "06:10", "05:10", "06:10");
+        spans.Select(span => span.LegacyId).Should().OnlyHaveUniqueItems();
+    }
+
+    [Fact]
+    public void On_V3_points_that_show_no_second_basal_stay_in_the_first_hour()
+    {
+        RunsV3(Point("01:00", 0.5, 120), Point("01:30", 0.9)).Should().Equal("05:00-07:00 0.5", "05:30-06:30 0.9");
+        RunsV3(Point("01:00", 0.5, null), Point("01:00", 0.9)).Should().Equal("05:00- 0.5", "05:00-06:00 0.9");
+        RunsV3(Point("01:00", 0.5, interpolated: true), Point("01:00", 0.9)).Should().Equal("05:00-06:00 0.9");
+        MapV3(new GlookoV3Series { TemporaryBasal = [Point("01:00", 0.5), Point("01:00", 0.9, interpolated: true)] })
+            .Should().OnlyContain(span => span.StartTimestamp.Hour == 5);
+        MapV3(new GlookoV3Series { ScheduledBasal = [Point("01:00", 0.5), Point("01:00", 0.9)] }, OneZoneGlookoTime.Unzoned())
+            .Should().OnlyContain(span => span.StartTimestamp.Hour == 1);
+        MapV3(new GlookoV3Series { ScheduledBasal = [Point("03:00", 0.5), Point("03:00", 0.9)] })
+            .Select(span => span.LegacyId).Distinct().Should().ContainSingle();
+    }
+
+    [Fact]
+    public void On_V3_an_unread_rate_is_counted_for_the_hour_it_is_in()
+    {
+        var unread = new GlookoV3BasalDataPoint { X = X("01:00"), Y = -1, Duration = 3600 };
+        var mapper = new GlookoTempBasalMapper("glooko-connector", NewYork, NullLogger.Instance);
+
+        GlookoTempBasals MapAll(GlookoV3Series series) =>
+            mapper.TransformV3ToTempBasals(new GlookoV3GraphResponse { Series = series });
+
+        MapAll(new GlookoV3Series { ScheduledBasal = [Point("01:00", 0.5), unread] }).UnreadRateIds
+            .Should().Equal(GlookoTempBasalId.V3Scheduled.Of(X("01:00"), again: true));
+        MapAll(new GlookoV3Series { TemporaryBasal = [Point("01:00", 0.5), unread] }).UnreadRateIds
+            .Should().Equal(GlookoTempBasalId.V3Temporary.Of(X("01:00"), again: true));
+    }
+
+    [Fact]
+    public void On_V3_a_suspension_is_the_same_time_as_a_temp_basal_and_as_a_pump_mode()
+    {
+        var graph = new GlookoV3GraphResponse
+        {
+            Series = new GlookoV3Series
+            {
+                SuspendBasal = [Point("01:10", null, 20), Point("01:10", null, 10)],
+                LgsPlgs = [new() { X = X("01:40"), Duration = 600 }, new() { X = X("01:40"), Duration = 300 }],
+            },
+        };
+
+        var modes = new GlookoStateSpanMapper("glooko-connector", NewYork, NullLogger.Instance).TransformV3ToStateSpans(graph);
+
+        modes.Select(mode => (mode.StartTimestamp, mode.EndTimestamp)).Should()
+            .Equal(MapV3(graph.Series).Select(span => (span.StartTimestamp, span.EndTimestamp)));
+        modes.Select(mode => (Hour(mode.StartTimestamp), mode.OriginalId)).Should().Equal(
+            ("05:10", $"glooko_suspend_{X("01:10")}"), ("06:10", $"glooko_suspend_{X("01:10")}_again"),
+            ("05:40", $"glooko_lgsplgs_{X("01:40")}"), ("06:40", $"glooko_lgsplgs_{X("01:40")}_again"));
+    }
+
+    [Fact]
+    public void A_pump_mode_of_each_of_the_two_hours_has_its_own_span()
+    {
+        GlookoV3PumpModeDataPoint Mode(string wall, int? seconds, bool interpolated = false) =>
+            new() { X = X(wall), Duration = seconds, Interpolated = interpolated };
+        IEnumerable<(string, string?, string?)> Modes(GlookoV3Series series) =>
+            new GlookoStateSpanMapper("glooko-connector", NewYork, NullLogger.Instance)
+                .TransformV3PumpModeToStateSpans(new GlookoV3GraphResponse { Series = series })
+                .Select(mode => (Hour(mode.StartTimestamp), mode.EndTimestamp is { } end ? Hour(end) : null, mode.OriginalId));
+
+        Modes(new GlookoV3Series
+        {
+            PumpOp5AutomaticMode = [Mode("01:00", 900, interpolated: true), Mode("01:00", 900), Mode("01:00", 1800)],
+        }).Should().Equal(
+            ("05:00", "05:15", $"glooko_pumpmode_op5_automatic_{X("01:00")}"),
+            ("06:00", "06:30", $"glooko_pumpmode_op5_automatic_{X("01:00")}_again"));
+        Modes(new GlookoV3Series
+        {
+            PumpCamapsBluetoothTurnedOffMode = [Mode("01:00", 900), Mode("01:00", 1800), Mode("01:20", 0), Mode("01:30", null)],
+        }).Should().Equal(
+            ("05:00", "05:15", $"glooko_pumpconn_camaps_bt_off_{X("01:00")}"),
+            ("06:00", "06:30", $"glooko_pumpconn_camaps_bt_off_{X("01:00")}_again"),
+            ("05:20", "05:20", $"glooko_pumpconn_camaps_bt_off_{X("01:20")}"),
+            ("05:30", null, $"glooko_pumpconn_camaps_bt_off_{X("01:30")}"));
     }
 }

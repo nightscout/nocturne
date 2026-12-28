@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { getRecordZone } from "#lib/hooks/record-zone.svelte.js";
   import { page } from "$app/state";
   import { DEFAULT_PROFILE_NAME } from "#lib/constants/profile-names.js";
   import * as Dialog from "#lib/components/ui/dialog/index.js";
@@ -7,12 +8,24 @@
   import Syringe from "@lucide/svelte/icons/syringe";
   import AlertTriangle from "@lucide/svelte/icons/triangle-alert";
   import { BasalDeliveryOrigin } from "@nocturne/charts/core";
-  import { bgLabel, formatLocale, time, bgText, typedPercent } from "#lib/utils/formatting.js";
+  import {
+    bgLabel,
+    formatInsulinDisplay,
+    formatShortDate,
+    time,
+    bgText,
+    typedPercent,
+  } from "#lib/utils/formatting.js";
+  import { basalCountedByBolusText } from "#lib/utils/extended-bolus-text.svelte.js";
   import { estimated, loopGlucoseText } from "#lib/utils/shown-glucose.svelte.js";
   import { missingSettingLabels } from "#lib/utils/missing-therapy-setting.svelte.js";
   import type { GlucoseThresholds, MissingTherapySetting } from "@nocturne/charts/core";
   import { getDataSourceDisplayName } from "#lib/utils/data-source-display.svelte.js";
-  import { chartSpanStateLabel, noBasalScheduleLabel } from "../chart-labels.svelte";
+  import {
+    basalMayBeHidden,
+    chartSpanStateLabel,
+    noBasalScheduleLabel,
+  } from "../chart-labels.svelte";
   import { useApsPrediction } from "./aps-prediction.svelte";
   import InspectionChart from "./InspectionChart.svelte";
   import type { GlucoseUnits } from "#lib/stores/appearance-store.svelte.js";
@@ -25,6 +38,8 @@
     basalRate?: number;
     scheduledBasalRate?: number;
     basalOrigin?: BasalDeliveryOrigin;
+    /** The bolus that is the same insulin as the extended bolus in the basal. */
+    basalCountedByBolus?: { insulin: number; time: Date };
     tempBasalRate?: number | null;
     tempBasalPercent?: number | null;
     pumpMode?: string;
@@ -32,7 +47,7 @@
     profileName?: string;
     activityStates?: string[];
     iob?: number;
-    noInsulinActionTime?: boolean;
+    iobMissingSettings?: readonly MissingTherapySetting[];
     cobMissingSettings?: readonly MissingTherapySetting[];
     isStaleBasal: boolean;
     dataSource?: string;
@@ -58,6 +73,7 @@
     basalRate,
     scheduledBasalRate,
     basalOrigin,
+    basalCountedByBolus,
     tempBasalRate,
     tempBasalPercent,
     pumpMode,
@@ -65,7 +81,7 @@
     profileName,
     activityStates,
     iob,
-    noInsulinActionTime = false,
+    iobMissingSettings = [],
     cobMissingSettings = [],
     isStaleBasal,
     dataSource,
@@ -78,6 +94,8 @@
     onNavigateTreatment,
     glucoseUnits,
   }: Props = $props();
+
+  const zone = getRecordZone();
 
   const sourceDisplayName = $derived(getDataSourceDisplayName(dataSource));
 
@@ -103,7 +121,7 @@
       case BasalDeliveryOrigin.Inferred:
         return "Inferred";
       case BasalDeliveryOrigin.Unknown:
-        return noBasalScheduleLabel(!!page.data.isShareHost);
+        return noBasalScheduleLabel(basalMayBeHidden(page.data));
       default:
         return pumpMode ? chartSpanStateLabel(pumpMode) : "Unknown";
     }
@@ -160,12 +178,9 @@
         </Badge>
       </Dialog.Title>
       <Dialog.Description>
-        {time(timestamp, { seconds: true })}
+        {time(timestamp, { seconds: true, timeZone: zone.current })}
         &mdash;
-        {timestamp.toLocaleDateString(formatLocale(), {
-          month: "short",
-          day: "numeric",
-        })}
+        {formatShortDate(timestamp, false, zone.current)}
         {#if tempBasalRate != null}
           <span class="block text-xs mt-1">
             Temp: {tempBasalRate.toFixed(2)} U/hr{tempBasalPercent != null
@@ -181,6 +196,14 @@
             basalOrigin === BasalDeliveryOrigin.ExtendedBolus)
         }
           <span class="block text-xs mt-1">Scheduled: {scheduledBasalRate.toFixed(2)} U/hr</span>
+        {/if}
+        {#if basalCountedByBolus}
+          <span class="block text-xs mt-1">
+            {basalCountedByBolusText(
+              formatInsulinDisplay(basalCountedByBolus.insulin),
+              time(basalCountedByBolus.time, { timeZone: zone.current })
+            )}
+          </span>
         {/if}
       </Dialog.Description>
     </Dialog.Header>
@@ -275,10 +298,10 @@
         <span class="text-muted-foreground">IOB</span>
         <span class="font-medium">{iob.toFixed(2)} U</span>
       </div>
-    {:else if noInsulinActionTime}
+    {:else if iobMissingSettings.length > 0}
       <div class="grid grid-cols-2 gap-x-4 gap-y-2 text-sm py-3">
         <span class="text-muted-foreground">IOB</span>
-        <span class="font-medium">{missingSettingLabels(["insulin_action_time"])}</span>
+        <span class="font-medium">{missingSettingLabels(iobMissingSettings)}</span>
       </div>
     {/if}
 

@@ -9,7 +9,7 @@ namespace Nocturne.API.Middleware.Handlers;
 /// <summary>
 /// Authentication handler for opaque direct grant tokens.
 /// Validates tokens by SHA-256 hashing and looking up the grant in the database, falling back to
-/// the digest-prefix rule for a token imported from a classic Nightscout instance.
+/// the digest-prefix rule for a token of Nightscout's form.
 /// Accepts the token via the <c>Authorization: Bearer</c> header or the Nightscout-style
 /// <c>?token=</c> query parameter (how xDrip4iOS and other Nightscout uploaders send it).
 /// Skips JWT-formatted tokens (starting with "eyJ") to let other handlers process them.

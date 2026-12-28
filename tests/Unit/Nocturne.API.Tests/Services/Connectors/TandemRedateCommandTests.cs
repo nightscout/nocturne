@@ -97,12 +97,16 @@ public class TandemRedateCommandTests
                     0, 0, 0, 0, 0, 0, 1, 0, 0, 0),
                 new TandemRedateTable("boluses", 0, 0, TandemRedateMoves.None, TandemRedateMoves.None,
                     0, 0, 0, 0, 0, null, null, null, 0, 0),
+                new TandemRedateTable("temp_basals", 11, 12, TandemRedateMoves.None, TandemRedateMoves.None,
+                    14, 0, 0, 0, 0, null, null, null, 0, 0, Ended: 13),
             ],
             0, 0);
         var output = new StringWriter();
 
         TandemRedateCommand.Write(report, "site", output);
 
+        output.ToString().Split(Environment.NewLine).Single(line => line.StartsWith("temp_basals", StringComparison.Ordinal))
+            .Split(' ', StringSplitOptions.RemoveEmptyEntries).Should().StartWith(["temp_basals", "11", "12", "0", "0", "13", "14"]);
         output.ToString().Split(Environment.NewLine).Should().ContainInOrder(
             "Tandem re-date of tenant 'site': DRY RUN, nothing written",
             "Pump dates read: 2026-10-25 to 2026-12-04",
@@ -139,7 +143,7 @@ public class TandemRedateCommandTests
         lines.Should().Contain("Tandem re-date of tenant 'site': DRY RUN, nothing written, zone moves included");
         lines.Single(line => line.StartsWith("table", StringComparison.Ordinal))
             .Split(' ', StringSplitOptions.RemoveEmptyEntries).Should().Equal(
-                "table", "mapped", "stored", "clock", "zone", "restorable", "zone-restorable", "user-deleted", "unattributed",
+                "table", "mapped", "stored", "clock", "zone", "ended", "restorable", "zone-restorable", "user-deleted", "unattributed",
                 "not-stored", "held-elsewhere", "unmatched", "ahead-before", "ahead-after", "written", "skipped");
     }
 

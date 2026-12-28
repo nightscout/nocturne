@@ -158,13 +158,13 @@ public class NotificationV2ServiceTests
     private int Alarms() => _mockSignalRBroadcastService.Invocations.Count(i =>
         i.Method.Name is nameof(ISignalRBroadcastService.BroadcastAlarmAsync) or nameof(ISignalRBroadcastService.BroadcastUrgentAlarmAsync));
 
-    private async Task<NotificationBase[]> SentWithinAsync(int count)
+    private NotificationBase[] Sent() => [.. _mockSignalRBroadcastService.Invocations.ToArray()
+        .Where(i => i.Method.Name is nameof(ISignalRBroadcastService.BroadcastAlarmAsync) or nameof(ISignalRBroadcastService.BroadcastUrgentAlarmAsync))
+        .Select(i => (NotificationBase)i.Arguments[0]!)];
+
+    private async Task<NotificationBase[]> SentAsync(int count)
     {
-        NotificationBase[] Sent() => [.. _mockSignalRBroadcastService.Invocations.ToArray()
-            .Where(i => i.Method.Name is nameof(ISignalRBroadcastService.BroadcastAlarmAsync) or nameof(ISignalRBroadcastService.BroadcastUrgentAlarmAsync))
-            .Select(i => (NotificationBase)i.Arguments[0]!)];
-        for (var i = 0; i < 100 && Sent().Length < count; i++)
-            await Task.Delay(20);
+        await Eventually.UntilAsync($"{count} alarms to be sent", () => Sent().Length >= count);
         return Sent();
     }
 
@@ -189,7 +189,7 @@ public class NotificationV2ServiceTests
 
         _time.Advance(TimeSpan.FromSeconds(1));
 
-        (await SentWithinAsync(1)).Should().ContainSingle().Which.Title.Should().Be("newer");
+        (await SentAsync(1)).Should().ContainSingle().Which.Title.Should().Be("newer");
         _mockSignalRBroadcastService.Invocations.Single().Method.Name.Should().Be(sentAs);
         _tenantsSeen.Should().Equal(Tenant);
     }
@@ -208,7 +208,10 @@ public class NotificationV2ServiceTests
         await RaiseAsync(level, group, clear: true);
         _time.Advance(TimeSpan.FromMinutes(30));
 
-        (await SentWithinAsync(Math.Max(sent, 1))).Should().HaveCount(sent);
+        if (sent == 0)
+            (await Eventually.HoldsWithinAsync(() => Sent().Length > 0, TimeSpan.FromSeconds(1))).Should().BeFalse();
+        else
+            (await SentAsync(sent)).Should().HaveCount(sent);
     }
 
     [Fact]
@@ -220,11 +223,11 @@ public class NotificationV2ServiceTests
         await RaiseAsync(2, title: "urgent");
         _time.Advance(TimeSpan.FromMinutes(30) - _clearTakes);
 
-        await SentWithinAsync(1);
+        await SentAsync(1);
         _time.Advance(_clearTakes);
         await Task.Delay(50);
 
-        (await SentWithinAsync(1)).Select(n => n.Title).Should().Equal("urgent");
+        (await SentAsync(1)).Select(n => n.Title).Should().Equal("urgent");
     }
 
     [Fact]
@@ -237,7 +240,7 @@ public class NotificationV2ServiceTests
 
         _time.Advance(TimeSpan.FromMinutes(1));
 
-        (await SentWithinAsync(1)).Select(n => n.Title).Should().Equal("warning");
+        (await SentAsync(1)).Select(n => n.Title).Should().Equal("warning");
     }
 
     [Fact]
@@ -252,10 +255,10 @@ public class NotificationV2ServiceTests
         await RaiseAsync(2, title: "last");
         _time.Advance(TimeSpan.FromMinutes(30));
 
-        await SentWithinAsync(1);
+        await SentAsync(1);
         await Task.Delay(50);
 
-        (await SentWithinAsync(1)).Select(n => n.Title).Should().Equal("last");
+        (await SentAsync(1)).Select(n => n.Title).Should().Equal("last");
     }
 
     [Fact]
@@ -264,11 +267,11 @@ public class NotificationV2ServiceTests
         _snoozes.TrySnooze(Tenant, 2, "default", 60_000);
         await RaiseAsync(2, title: "held");
         _time.Advance(TimeSpan.FromMinutes(1));
-        await SentWithinAsync(1);
+        await SentAsync(1);
 
         await RaiseAsync(2, title: "new");
 
-        (await SentWithinAsync(2)).Select(n => n.Title).Should().Equal("held", "new");
+        (await SentAsync(2)).Select(n => n.Title).Should().Equal("held", "new");
     }
 
     [Theory]

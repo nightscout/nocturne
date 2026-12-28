@@ -11,6 +11,7 @@ namespace Nocturne.Infrastructure.Data.Entities;
 [Table("heart_rates")]
 public class HeartRateEntity
     : ITenantScoped, ISoftDeletable, ISyncDedupable, ISystemTimestamped, IOriginalIdentified, IObservationTimestamped, IWriterStamped,
+        IOriginSourced,
         IUpstreamFingerprinted, IWriteBackFingerprinted
 {
     /// <inheritdoc />
@@ -93,6 +94,12 @@ public class HeartRateEntity
     [Column("data_source")]
     [MaxLength(RecordColumnLengths.Provenance)]
     public string? DataSource { get; set; }
+
+    /// <inheritdoc />
+    [Column("origin_source")]
+    [MaxLength(RecordColumnLengths.Provenance)]
+    [FitToColumn]
+    public string? OriginSource { get; set; }
 
     /// <inheritdoc />
     [AuditIgnored]

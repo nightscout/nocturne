@@ -56,6 +56,15 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
     /// </summary>
     public const string DeletedByUserProperty = "DeletedByUser";
 
+    /// <summary>The mark of a treatment row v3 clients are not told of (<see cref="LoopRecords"/>).</summary>
+    public const string LoopWithholdingProperty = "LoopWithholding";
+
+    /// <summary>
+    /// Name of the shadow property holding the <see cref="ISoftDeletable.DeletedAt"/> of a delete that a person
+    /// asked for and that blocks no re-import, on the entities <see cref="PatientRecordRetention"/> covers.
+    /// </summary>
+    public const string ReleasedDeleteAtProperty = "ReleasedDeleteAt";
+
     /// <summary>
     /// The most rows of one entity type a single save will stamp with the same
     /// <see cref="ISystemTimestamped.SysUpdatedAt"/> millisecond. A bulk import of one type wider
@@ -308,6 +317,8 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
 
     public DbSet<PageViewCountEntity> PageViewCounts { get; set; }
 
+    public DbSet<UsageReportStateEntity> UsageReportStates { get; set; }
+
     /// <summary>
     /// Notices senders outside Nocturne sent to members (not tenant-scoped), one per sender, tenant,
     /// member and key.
@@ -423,6 +434,9 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
 
     /// <summary>Submitted records answered but not stored; see <see cref="RejectedUploadEntity"/>.</summary>
     public DbSet<RejectedUploadEntity> RejectedUploads { get; set; }
+
+    /// <summary>What the connectors could not read; see <see cref="ConnectorUnreadRecordEntity"/>.</summary>
+    public DbSet<ConnectorUnreadRecordEntity> ConnectorUnreadRecords { get; set; }
 
     public DbSet<CalibrationEntity> Calibrations { get; set; }
 
@@ -562,6 +576,9 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
     /// </summary>
     public DbSet<TenantAlertSettingsEntity> TenantAlertSettings { get; set; }
 
+    /// <summary>The messages of a Nocturne Relay outage to the fallback channels.</summary>
+    public DbSet<RelayNoticeDeliveryEntity> RelayNoticeDeliveries { get; set; }
+
     /// <summary>
     /// Scoped Do Not Disturb windows (ADR 0004): independent per-scope mutes with client-supplied ids.
     /// </summary>
@@ -613,7 +630,7 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
 
         ModelConventions.ConfigureDuplicateFlags(modelBuilder);
 
-        ModelConventions.ConfigureEditedFields(modelBuilder);
+        ModelConventions.ConfigureListsStoredAsText(modelBuilder);
 
         ModelConventions.ConfigureLegacyIdCase(modelBuilder);
 
@@ -1486,6 +1503,17 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
                 .Property<bool>(DeletedByUserProperty)
                 .HasColumnName("deleted_by_user")
                 .HasDefaultValue(false);
+
+            if (PatientRecordRetention.Covers(entityType.ClrType))
+                entityBuilder.Property<DateTime?>(ReleasedDeleteAtProperty).HasColumnName("released_delete_at");
+
+            if (LoopRecords.Entities.Contains(entityType.ClrType))
+            {
+                entityBuilder
+                    .Property<LoopWithholding>(LoopWithholdingProperty)
+                    .HasColumnName("loop_withholding")
+                    .HasDefaultValue(LoopWithholding.None);
+            }
         }
     }
 }

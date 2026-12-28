@@ -334,6 +334,16 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
         return pointed;
     }
 
+    /// <inheritdoc />
+    public Task SettleServedIdsAsync(IEnumerable<Entry> entries, CancellationToken ct = default) =>
+        SettleServedIdsAsync(
+            entries, e => RepresentableInstant.Clamp(e.Mills).ToUtcDateTime(),
+            [
+                _sensorGlucoseRepository.ResolveHashedLegacyIdsAsync, _meterGlucoseRepository.ResolveHashedLegacyIdsAsync,
+                _calibrationRepository.ResolveHashedLegacyIdsAsync,
+            ],
+            ct);
+
     private IEnumerable<(List<Entry> Entries, KeyedTable Table)> ByTable(IEnumerable<Entry> entries)
     {
         foreach (var byType in entries.GroupBy(e => e.Type.ToLowerInvariant()))
@@ -696,8 +706,7 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
         // xDrip4iOS names the readings it thins out by their exact dates.
         if (findQuery.GetListedDates("type") is { } dates)
         {
-            var latest = DateTimeOffset.MaxValue.ToUnixTimeMilliseconds();
-            DateTime[] instants = [.. dates.Where(mills => mills <= latest).Select(mills => mills.ToUtcDateTime())];
+            DateTime[] instants = [.. dates.Where(RepresentableInstant.Holds).Select(mills => mills.ToUtcDateTime())];
             if (instants.Length == 0)
                 return 0;
 

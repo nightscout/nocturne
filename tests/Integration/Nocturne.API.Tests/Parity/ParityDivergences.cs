@@ -58,7 +58,7 @@ public static class ParityDivergences
         "(C) Nightscout 15.0.9 rejects an out-of-tolerance skip (400); Nocturne tolerates it. Out of scope for #1746, behaviour unchanged.";
 
     private const string V3ProfileOrder =
-        "(C) Nightscout 15.0.9 orders a v3 profile search by its uuid identifier after any requested field; Nocturne orders documents by start time and ignores the sort field. Tracked in #1938.";
+        "(C) A chosen difference: Nightscout 15.0.9 orders a v3 profile search that names no sort by identifier, a hash of device and date; Nocturne orders it by start time, oldest first, which a reader can follow.";
 
     private const string SummaryHoursValidated =
         "(C) Nocturne rejects an invalid hours value (400) where Nightscout 15.0.9 answers an empty summary. Out of scope for #1746, behaviour unchanged.";
@@ -74,6 +74,9 @@ public static class ParityDivergences
 
     private const string UndatedDeviceIob =
         "(E) NIGHTSCOUT-COMPAT safety departure: Nightscout 15.0.9 dates a device IOB with no time of its own at the time of the request (moment(undefined) in fromDeviceStatus of lib/plugins/iob.js), so an undated IOB of an old status sorts as the newest and looks current; Nocturne dates it by its status, as Nightscout already dates an undated COB, so the dated IOB of a newer status holds.";
+
+    private const string RoleWithNoPermission =
+        "(E) Nightscout 15.0.9 creates a subject whose roles are only status-only or denied, and its token reads the status page or nothing. Nocturne has no permission for the status page alone and a token needs at least one, so it answers 400 with the reason.";
 
     /// <summary>A divergence: the test and request it applies to, and what Nocturne answers.</summary>
     /// <param name="Test">The test, as <c>{version}.{class}.{method}</c>.</param>
@@ -141,6 +144,8 @@ public static class ParityDivergences
         new("V1.TimeQueryParityTests.GetSlice_InvalidStorage_ReturnsSameShape", "GET /api/v1/slice/nonexistent/date", 400, JsonValueKind.String, SliceMongoError),
         new("V1.TimeQueryParityTests.GetSlice_TreatmentsCreatedAt_ReturnsSameShape", "GET /api/v1/slice/treatments/created_at", 200, JsonValueKind.Array, SliceMongoError),
         new("V1.TimeQueryParityTests.GetSlice_WithCount_ReturnsSameShape", "GET /api/v1/slice/entries/date", 200, JsonValueKind.Array, SliceMongoError),
+        new("V2.AuthorizationParityTests.PostSubject_WithOnlyDenied_IsRefused", "POST /api/v2/authorization/subjects", 400, JsonValueKind.Object, RoleWithNoPermission),
+        new("V2.AuthorizationParityTests.PostSubject_WithOnlyStatusOnly_IsRefused", "POST /api/v2/authorization/subjects", 400, JsonValueKind.Object, RoleWithNoPermission),
         new("V2.DDataParityTests.GetDDataAt_FutureTimestamp_ReturnsSameShape", "GET /api/v2/ddata/at/*", 400, JsonValueKind.Object, InternalServerError),
         new("V2.DDataParityTests.GetDDataAt_InvalidTimestamp_ReturnsSameShape", "GET /api/v2/ddata/at/invalid", 400, JsonValueKind.Object, InternalServerError),
         new("V2.DDataParityTests.GetDDataAt_UnixTimestamp_ReturnsSameShape", "GET /api/v2/ddata/at/*", 200, JsonValueKind.Object, InternalServerError),
@@ -186,7 +191,6 @@ public static class ParityDivergences
         new("V3.ProfileParityTests.Create_WithMmol_ReturnsSameShape", "POST /api/v3/profile", 201, JsonValueKind.Object, V3Tolerant),
         new("V3.ProfileParityTests.Create_WithMultipleTimePeriods_ReturnsSameShape", "POST /api/v3/profile", 201, JsonValueKind.Object, V3Tolerant),
         new("V3.ProfileParityTests.Search_DefaultOrder_ReturnsSameShape", "GET /api/v3/profile", 200, JsonValueKind.Object, V3ProfileOrder),
-        new("V3.ProfileParityTests.Search_WithSort_ReturnsSameShape", "GET /api/v3/profile", 200, JsonValueKind.Object, V3ProfileOrder),
         new("V3.TreatmentsParityTests.BulkCreate_Empty_ReturnsSameShape", "POST /api/v3/treatments/bulk", 400, JsonValueKind.Object, NoV3Bulk),
         new("V3.TreatmentsParityTests.BulkCreate_ReturnsSameShape", "POST /api/v3/treatments/bulk", 201, JsonValueKind.Array, NoV3Bulk),
         new("V3.TreatmentsParityTests.Create_Bolus_ReturnsSameShape", "POST /api/v3/treatments", 201, JsonValueKind.Object, V3Tolerant),

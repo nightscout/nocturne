@@ -1,4 +1,7 @@
+using Nocturne.API.Services.Realtime;
 using Microsoft.EntityFrameworkCore;
+using Nocturne.API.Services.Audit;
+using Nocturne.Infrastructure.Data.Logging;
 using Nocturne.API.Services.Health;
 using Nocturne.API.Services.ProfileActivations;
 using Nocturne.API.Services.V4;
@@ -35,7 +38,6 @@ namespace Nocturne.API.Services.ConnectorPublishing;
 internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPublisher
 {
     private readonly IProfileWriteService _profileWriteService;
-    private readonly IRejectedUploadRecorder? _rejected;
     private readonly IFoodService _foodService;
     private readonly IConnectorFoodEntryService _connectorFoodEntryService;
     private readonly IActivityService _activityService;
@@ -53,6 +55,7 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
     private readonly ProfileActivationWriter _profileActivationWriter;
     private readonly IBasalScheduleRepository _basalSchedules;
     private readonly ITherapySettingsRepository _therapySettings;
+    private readonly MutationAuditHorizon _auditHorizon;
 
     public MetadataPublisher(
         IProfileWriteService profileWriteService,
@@ -74,18 +77,20 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
         ProfileActivationWriter profileActivationWriter,
         IBasalScheduleRepository basalSchedules,
         ITherapySettingsRepository therapySettings,
+        MutationAuditHorizon auditHorizon,
         IAuditContext auditContext,
         PublishSkipTally skips,
         IDocumentProcessingService processing,
         ILogger<MetadataPublisher> logger,
-        IRejectedUploadRecorder? rejected = null)
-        : base(auditContext, skips, tenantAccessor, processing, logger)
+        IRejectedUploadRecorder? rejected = null,
+        TreatmentTelling? telling = null)
+        : base(auditContext, skips, tenantAccessor, processing, logger, rejected, telling)
     {
-        _rejected = rejected;
         _profileActivations = profileActivations ?? throw new ArgumentNullException(nameof(profileActivations));
         _profileActivationWriter = profileActivationWriter ?? throw new ArgumentNullException(nameof(profileActivationWriter));
         _basalSchedules = basalSchedules ?? throw new ArgumentNullException(nameof(basalSchedules));
         _therapySettings = therapySettings ?? throw new ArgumentNullException(nameof(therapySettings));
+        _auditHorizon = auditHorizon ?? throw new ArgumentNullException(nameof(auditHorizon));
         _profileWriteService = profileWriteService ?? throw new ArgumentNullException(nameof(profileWriteService));
         _foodService = foodService ?? throw new ArgumentNullException(nameof(foodService));
         _connectorFoodEntryService = connectorFoodEntryService ?? throw new ArgumentNullException(nameof(connectorFoodEntryService));
@@ -183,8 +188,14 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
         var foodList = foods.ToList();
         try
         {
-            var written = await _foodService.CreateFoodAsync(foodList, FoodWriteMode.Native, cancellationToken);
-            RecordRefused(written.Rejected.Count);
+            using (PushSystemAudit())
+            {
+                var written = await _foodService.CreateFoodAsync(foodList, FoodWriteMode.Native, cancellationToken);
+                RecordRefused(written.Rejected.Count);
+                Logger.LogSkippedDeleted(nameof(Food), written.SkippedDeleted);
+                RecordSkippedDeleted(written.SkippedDeleted);
+            }
+
             return true;
         }
         catch (Exception ex) when (StoreFailure.Is(ex))
@@ -204,9 +215,7 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
         try
         {
             var subject = await ResolveNotificationSubjectAsync(source, cancellationToken);
-            var (storable, refused) = UnstorableText.Split(entryList, UnstorableText.ReasonFor);
-            await UnstorableText.RecordAsync(refused, UnstorableText.Of, _rejected);
-            RecordRefused(refused.Count);
+            var storable = await WithoutRefusedAsync(entryList, UnstorableText.ReasonFor, UnstorableText.Of);
             using (PushSystemAudit())
             {
                 return await _connectorFoodEntryService.ImportAsync(subject, storable, cancellationToken);
@@ -305,6 +314,15 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
         }
     }
 
+    /// <inheritdoc />
+    public async Task<int> WithdrawConnectorFoodEntriesAsync(
+        string source, IReadOnlySet<string> externalEntryIds, CancellationToken cancellationToken = default)
+    {
+        var subject = await ResolveNotificationSubjectAsync(source, cancellationToken);
+        using (PushSystemAudit())
+            return await _connectorFoodEntryService.MarkDeletedAsync(subject, source, externalEntryIds, cancellationToken);
+    }
+
     public async Task<bool> PublishActivityAsync(
         IEnumerable<Activity> activities,
         string source,
@@ -331,6 +349,7 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
             foreach (var activity in activityList)
                 activity.DataSource = source;
 
+            using var system = PushSystemAudit();
             using var scope = UpstreamFingerprintScope.Open(
                 FingerprintsOf(activityList, source, a => a.DataSource, ActivityDecomposer.UpstreamFingerprint));
             var written = await _activityService.CreateActivitiesAsync(activityList, origin, cancellationToken);
@@ -403,10 +422,47 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
         using (PushSystemAudit())
             deleted = await _activityKeys.DeleteFromSourceAsync(source, ids, cancellationToken);
 
+        return await AnnounceDeletedActivitiesAsync(deleted);
+    }
+
+    /// <inheritdoc />
+    public async Task<int> WithdrawActivitiesAsync(
+        string source, IReadOnlySet<string> ids, CancellationToken cancellationToken = default)
+    {
+        IReadOnlySet<string> deleted;
+        using (PushSystemAudit())
+            deleted = await _activityKeys.WithdrawUneditedSpansAsync(
+                source, ids, await _auditHorizon.CompleteSinceAsync(cancellationToken), cancellationToken);
+
+        return await AnnounceDeletedActivitiesAsync(deleted);
+    }
+
+    private async Task<int> AnnounceDeletedActivitiesAsync(IReadOnlySet<string> deleted)
+    {
         if (deleted.Count > 0)
             await _activityService.AnnounceDeletedAsync(deleted);
         return deleted.Count;
     }
+
+    /// <inheritdoc />
+    public Task<int> WithdrawBodyWeightsAsync(
+        string source, IReadOnlySet<string> ids, CancellationToken cancellationToken = default)
+        => _bodyWeightService.WithdrawAsync(source, ids, cancellationToken);
+
+    /// <inheritdoc />
+    public Task<int> WithdrawStepCountsAsync(
+        string source, IReadOnlySet<string> ids, CancellationToken cancellationToken = default)
+        => _stepCountService.WithdrawAsync(source, ids, cancellationToken);
+
+    /// <inheritdoc />
+    public Task<int> WithdrawHeartRatesAsync(
+        string source, IReadOnlySet<string> ids, CancellationToken cancellationToken = default)
+        => _heartRateService.WithdrawAsync(source, ids, cancellationToken);
+
+    /// <inheritdoc />
+    public Task<int> WithdrawSystemEventsAsync(
+        string source, IReadOnlySet<string> originalIds, CancellationToken cancellationToken = default)
+        => _systemEventRepository.DeleteFromSourceAsync(source, originalIds, cancellationToken);
 
     /// <remarks>
     /// A Profile span, as an instance before profile activations replays it, is published as the
@@ -428,6 +484,7 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
         var withoutEnd = 0;
         try
         {
+            using var system = PushSystemAudit();
             foreach (var span in spans.Where(s => s.Category != StateSpanCategory.Profile))
             {
                 // Source is the connector writing the row here, not one carried in the payload:
@@ -443,7 +500,8 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
                 span.Source = source;
                 try
                 {
-                    await _stateSpanService.UpsertStateSpanAsync(span, origin, cancellationToken);
+                    await WriteRefusingAsync(
+                        span, source, () => _stateSpanService.UpsertStateSpanAsync(span, origin, cancellationToken));
                 }
                 catch (RecreationBlockedException)
                 {
@@ -495,7 +553,9 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
                 {
                     try
                     {
-                        return (await _profileActivations.UpsertAsync(settled, origin, cancellationToken)).Record;
+                        var written = await WriteRefusingAsync(
+                            [settled], source, async _ => (await _profileActivations.UpsertAsync(settled, origin, cancellationToken)).Record);
+                        return written.FirstOrDefault();
                     }
                     catch (RecreationBlockedException)
                     {
@@ -521,9 +581,8 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
         Purify(systemEventList);
         try
         {
-            var (storable, refused) = UnstorableText.Split(systemEventList, UnstorableText.ReasonFor);
-            await UnstorableText.RecordAsync(refused, r => UnstorableText.Of(r, source), _rejected);
-            RecordRefused(refused.Count);
+            var storable = await WithoutRefusedAsync(
+                systemEventList, UnstorableText.ReasonFor, r => UnstorableText.Of(r, source));
             await _systemEventRepository.BulkUpsertAsync(storable, cancellationToken);
             return true;
         }
@@ -540,63 +599,43 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
         WriteOrigin origin, CancellationToken cancellationToken = default)
         => PublishAsync(records, _noteRepository, source, origin, cancellationToken);
 
-    public async Task<bool> PublishBodyWeightsAsync(
+    public Task<bool> PublishBodyWeightsAsync(
         IEnumerable<BodyWeight> records,
         string source,
         WriteOrigin origin, CancellationToken cancellationToken = default)
-    {
-        var list = records.ToList();
-        try
-        {
-            if (list.Count == 0) return true;
+        => PublishSamplesAsync(
+            records, r => UnstorableText.ReasonForKey(r.DataSource, r.SyncIdentifier), source,
+            batch => _bodyWeightService.CreateBodyWeightsAsync(batch, origin, cancellationToken));
 
-            await _bodyWeightService.CreateBodyWeightsAsync(list, origin, cancellationToken);
-
-            Logger.LogDebug("Published {Count} BodyWeight records for {Source}", list.Count, source);
-            return true;
-        }
-        catch (Exception ex) when (StoreFailure.Is(ex))
-        {
-            LogPublishFailure(ex, list, source);
-            return false;
-        }
-    }
-
-    public async Task<bool> PublishStepCountsAsync(
+    public Task<bool> PublishStepCountsAsync(
         IEnumerable<StepCount> records,
         string source,
         WriteOrigin origin, CancellationToken cancellationToken = default)
-    {
-        var list = records.ToList();
-        try
-        {
-            if (list.Count == 0) return true;
+        => PublishSamplesAsync(
+            records, r => UnstorableText.ReasonForKey(r.DataSource, r.SyncIdentifier), source,
+            batch => _stepCountService.CreateStepCountsAsync(batch, origin, cancellationToken));
 
-            await _stepCountService.CreateStepCountsAsync(list, origin, cancellationToken);
-
-            Logger.LogDebug("Published {Count} StepCount records for {Source}", list.Count, source);
-            return true;
-        }
-        catch (Exception ex) when (StoreFailure.Is(ex))
-        {
-            LogPublishFailure(ex, list, source);
-            return false;
-        }
-    }
-
-    public async Task<bool> PublishHeartRatesAsync(
+    public Task<bool> PublishHeartRatesAsync(
         IEnumerable<HeartRate> records,
         string source,
         WriteOrigin origin, CancellationToken cancellationToken = default)
+        => PublishSamplesAsync(
+            records, r => UnstorableText.ReasonForKey(r.DataSource, r.SyncIdentifier), source,
+            batch => _heartRateService.CreateHeartRatesAsync(batch, origin, cancellationToken));
+
+    private async Task<bool> PublishSamplesAsync<TSample>(
+        IEnumerable<TSample> records, Func<TSample, string?> reasonFor, string source,
+        Func<IReadOnlyList<TSample>, Task<IEnumerable<TSample>>> create)
     {
         var list = records.ToList();
         try
         {
+            list = await WithoutRefusedAsync(list, reasonFor, r => UnstorableText.Of(r, source));
             if (list.Count == 0) return true;
 
-            await _heartRateService.CreateHeartRatesAsync(list, origin, cancellationToken);
+            await WriteRefusingAsync(list, source, create);
 
-            Logger.LogDebug("Published {Count} HeartRate records for {Source}", list.Count, source);
+            Logger.LogDebug("Published {Count} {RecordType} records for {Source}", list.Count, typeof(TSample).Name, source);
             return true;
         }
         catch (Exception ex) when (StoreFailure.Is(ex))
@@ -630,7 +669,8 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
                     session.DataSource = source;
                     try
                     {
-                        await _sleepService.UpsertSessionAsync(session, cancellationToken);
+                        await WriteRefusingAsync(
+                            session, source, () => _sleepService.UpsertSessionAsync(session, cancellationToken));
                     }
                     catch (RecreationBlockedException)
                     {

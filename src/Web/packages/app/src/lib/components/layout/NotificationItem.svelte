@@ -24,7 +24,11 @@
   import { notificationActionPlan } from "./notification-destinations.js";
   import AlertMetBy from "#lib/components/alerts/AlertMetBy.svelte";
   import { metPointsOf } from "#lib/components/alerts/metByText.svelte.js";
-  import { relayFallbackText, relayHoldText } from "#lib/components/alerts/relayText.svelte.js";
+  import {
+    fallbackFailedText,
+    relayFallbackText,
+    relayHoldText,
+  } from "#lib/components/alerts/relayText.svelte.js";
   import type { ProfileManagerReader } from "#lib/utils/missing-therapy-setting.svelte.js";
   import InstallTiming from "#lib/components/notifications/InstallTiming.svelte";
   import InstanceKeyChanged from "#lib/components/notifications/InstanceKeyChanged.svelte";
@@ -169,6 +173,13 @@
           )}
           {relayFallbackText(relayChannels)}
         {/if}
+      </p>
+    {:else if notification.type === InAppNotificationType.SystemFallbackFailed}
+      <p class="text-xs mt-0.5 opacity-75">
+        {fallbackFailedText(
+          notification.metadata?.["channelType"]?.toString(),
+          notification.metadata?.["destination"]?.toString()
+        )}
       </p>
     {:else if notification.type === InAppNotificationType.SystemRelayDiscordNotLinked}
       <p class="text-xs mt-0.5 opacity-75">

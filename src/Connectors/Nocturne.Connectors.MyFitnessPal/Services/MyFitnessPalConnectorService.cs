@@ -142,25 +142,27 @@ public class MyFitnessPalConnectorService
                 .Select(e => e.Id)
                 .ToHashSet(StringComparer.Ordinal);
         var foodEntryImports = _mapper.Map(entries, clock, from, to, mealNames, storedMealNames, moved);
-        if (stored is not null)
-        {
-            foodEntryImports.ForEach(import => import.IsRecorrection = true);
-            var undated = StoredInWindow().Count(read.Undated.Contains);
-            if (undated > 0)
-            {
-                result.ItemsUnreadable += undated;
-                _logger.LogWarning(
-                    "[{ConnectorSource}] Left {Count} stored food entries at their old time: no usable date",
-                    ConnectorSource, undated);
-            }
-        }
+        // Only an entry with no usable date is left out, so any date ends its note, also one outside the window.
+        foreach (var id in read.Entries.Select(entry => entry.Id).Concat(read.Deleted))
+            Unread.AddRead(MyFitnessPalFoodEntryMapper.KeyOf(id));
+        if (read is { CoversDiary: true, Unreadable: 0 })
+            Unread.AddReadAll(UnreadRecordKind.Record, read.Present.Select(MyFitnessPalFoodEntryMapper.KeyOf).ToHashSet());
 
-        if (read.Unreadable > 0)
-        {
-            result.ItemsUnreadable += read.Unreadable;
+        if (stored is not null)
+            foodEntryImports.ForEach(import => import.IsRecorrection = true);
+
+        // No date tells whether one is in the window, so a sync reports each it reads.
+        var undated = (stored is null ? read.Undated : StoredInWindow().Where(read.Undated.Contains))
+            .Except(read.Entries.Select(entry => entry.Id))
+            .Select(id => new FeedRecord(MyFitnessPalFoodEntryMapper.KeyOf(id), At: null, IsUnread: true)).ToList();
+        if (Unread.Take(UnreadRecordKind.Record, undated) > 0)
+            _logger.LogWarning(
+                "[{ConnectorSource}] Left out {Count} food entries with no usable date. One that is stored keeps its old time",
+                ConnectorSource, undated.Count);
+
+        if (Unread.Take(UnreadRecordKind.Record, MyFitnessPalFoodEntryMapper.WithoutId(read.Unreadable)) > 0)
             _logger.LogWarning(
                 "[{ConnectorSource}] Left out {Count} food entries that came with no id", ConnectorSource, read.Unreadable);
-        }
 
         // A bound the caller named is a request for that range, suggestions included.
         if (owedFrom is not null && request.IsCatchUp)
@@ -467,6 +469,9 @@ public class MyFitnessPalConnectorService
         /// </summary>
         public IEnumerable<string> Present => Entries.Select(e => e.Id).Concat(Undated);
 
+        /// <summary>The entries the source reports as deleted.</summary>
+        public IEnumerable<string> Deleted => Ids.Except(Present);
+
         /// <summary>Whether the read stopped at an answer that names an earlier page and gives no cursor to it.</summary>
         public bool LostCursor { get; init; }
 
@@ -527,6 +532,8 @@ public class MyFitnessPalConnectorService
         var imports = _mapper.Map(
             read.Entries.Where(e => rows.ContainsKey(e.Id)), clock, DateTimeOffset.MinValue, headroom, mealNames,
             rows.ToDictionary(e => e.Key, e => e.Value.MealName, StringComparer.Ordinal), moved);
+        foreach (var import in imports)
+            Unread.AddRead(MyFitnessPalFoodEntryMapper.KeyOf(import.ExternalEntryId));
         await PublishRecordTypeAsync(result, activeTypes, imports, config, cancellationToken, context: "moved to another day");
 
         // An inferred time can be hours off, so one is outside only when its whole day is.
@@ -918,8 +925,7 @@ public class MyFitnessPalConnectorService
     private static readonly string DeviceId = Guid.NewGuid().ToString();
 
     /// <summary>
-    /// Writes back the values MyFitnessPal rotates or derives. Secrets are stored as a single
-    /// document, so the existing entries are read first and merged rather than replaced.
+    /// Writes back the values MyFitnessPal rotates or derives.
     /// </summary>
     private async Task PersistSecretsIfChangedAsync(
         MyFitnessPalConnectorConfiguration config,
@@ -934,7 +940,7 @@ public class MyFitnessPalConnectorService
             ["userId"] = config.UserId,
         };
 
-        if (await _configService.TryPersistSecretsAsync("MyFitnessPal", updates, _logger, cancellationToken))
+        if (await _configService.TryPersistSecretsAsync(config, updates, _logger, cancellationToken))
             _logger.LogInformation("[{ConnectorSource}] Persisted updated connector state", ConnectorSource);
     }
 

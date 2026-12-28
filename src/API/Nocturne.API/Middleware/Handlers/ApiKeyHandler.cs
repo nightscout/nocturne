@@ -49,17 +49,7 @@ public class ApiKeyHandler : IAuthHandler
     public async Task<AuthResult> AuthenticateAsync(HttpContext context)
     {
         // 1. Extract value from the api-secret header or ?secret= query param.
-        //    Accept the api_secret (underscore) spelling too — some legacy Nightscout
-        //    clients send it, and the V1 OpenAPI docs advertise it as accepted.
-        var apiKey = context.Request.Headers["api-secret"].FirstOrDefault();
-        if (string.IsNullOrEmpty(apiKey))
-        {
-            apiKey = context.Request.Headers["api_secret"].FirstOrDefault();
-        }
-        if (string.IsNullOrEmpty(apiKey))
-        {
-            apiKey = context.Request.Query["secret"].FirstOrDefault();
-        }
+        var apiKey = ReadSecret(context.Request);
 
         // 2. If null/empty -> Skip
         if (string.IsNullOrEmpty(apiKey))
@@ -72,7 +62,7 @@ public class ApiKeyHandler : IAuthHandler
             return AuthResult.Failure("API key requires a resolved tenant");
         }
 
-        // 4. Determine hash strategy based on prefix
+        // 4. Determine how the secret is matched
         var lookup = DirectGrantLookups.OfApiSecret(apiKey);
 
         // 5. Query for matching grant
@@ -126,6 +116,39 @@ public class ApiKeyHandler : IAuthHandler
                 AuditFingerprint.ApiSecretDomain, grant.TokenHash ?? grant.LegacySecretHash),
         });
     }
+
+    /// <summary>
+    /// The SHA-1 of the API secret the request presents, in lower-case hex, or null when it presents none.
+    /// It says nothing about whether the secret authenticated the request.
+    /// </summary>
+    internal static string? ReadSecretHash(HttpRequest request) =>
+        ReadSecret(request) is { Length: > 0 } secret ? HashOf(secret) : null;
+
+    /// <remarks>
+    /// Accepts the api_secret (underscore) spelling too: some legacy Nightscout clients send it, and
+    /// the V1 OpenAPI docs advertise it as accepted.
+    /// </remarks>
+    private static string? ReadSecret(HttpRequest request)
+    {
+        var secret = request.Headers["api-secret"].FirstOrDefault();
+        if (string.IsNullOrEmpty(secret))
+        {
+            secret = request.Headers["api_secret"].FirstOrDefault();
+        }
+
+        return string.IsNullOrEmpty(secret) ? request.Query["secret"].FirstOrDefault() : secret;
+    }
+
+    /// <summary>Whether the secret is a <c>noc_</c> token, and not the SHA-1 a Nightscout client sends.</summary>
+    internal static bool IsPlaintext(string secret) =>
+        secret.StartsWith(DirectGrantTokenHandler.TokenPrefix, StringComparison.Ordinal);
+
+    /// <remarks>
+    /// Some clients (Android ones, for example) send uppercase hex, which the case-sensitive column
+    /// comparison would miss: <see cref="HashUtils.Sha1Hex"/> stores lowercase.
+    /// </remarks>
+    internal static string HashOf(string secret) =>
+        IsPlaintext(secret) ? HashUtils.Sha1Hex(secret) : secret.ToLowerInvariant();
 
     /// <remarks>
     /// Runs after the request may have ended, on a scope of its own opened on the grant's tenant: the

@@ -34,14 +34,17 @@ public sealed class WrappedLinkPurgeJob(ILogger<WrappedLinkPurgeJob> logger) : I
         var now = run.StartedAt.UtcDateTime;
         var forgetBefore = now - WrappedLinkService.DeletedRetention;
 
+        var cache = run.Services.GetRequiredService<IMemoryCache>();
         await using var unit = await DbUnitOfWork.OpenAsync(run.Services.GetRequiredService<INocturneDbContextFactory>(), ct);
-        var (hashes, expired, forgotten) = await unit.CommitAsync(async t =>
+        var (expired, forgotten) = await unit.CommitAsync(async t =>
         {
             var db = unit.Context;
             var routes = await db.WrappedLinkRoutes
                 .Where(r => r.TenantId == tenantId && r.ExpiresAt <= now)
                 .Select(r => r.TokenHash)
                 .ToListAsync(t);
+            foreach (var hash in routes)
+                unit.EvictAtEnd(() => WrappedPublicReader.Evict(cache, hash));
             await db.WrappedLinkRoutes.Where(r => r.TenantId == tenantId && r.ExpiresAt <= now).ExecuteDeleteAsync(t);
             await db.WrappedLinkImages
                 .Where(i => db.WrappedLinks.Any(l => l.Id == i.LinkId && (l.ExpiresAt <= now || l.RevokedAt != null)))
@@ -52,12 +55,8 @@ public sealed class WrappedLinkPurgeJob(ILogger<WrappedLinkPurgeJob> logger) : I
                     .SetProperty(l => l.RevokedAt, l => l.ExpiresAt)
                     .SetProperty(l => l.Payload, (string?)null), t);
             var gone = await db.WrappedLinks.Where(l => l.RevokedAt != null && l.RevokedAt <= forgetBefore).ExecuteDeleteAsync(t);
-            return (routes, ended, gone);
+            return (ended, gone);
         }, ct: ct);
-
-        var cache = run.Services.GetRequiredService<IMemoryCache>();
-        foreach (var hash in hashes)
-            WrappedPublicReader.Evict(cache, hash);
 
         if (expired > 0 || forgotten > 0)
         {

@@ -219,6 +219,7 @@ public class DataPassPinTests
         compression_low_suggestions: 125fc8da34725ccf
         connector_configurations: 6c72035b79ebfe6b
         connector_food_entries: bd3ae9621307ff72
+        connector_unread_records: 42e24d38ee59621c
         data_source_metadata: c3f0f973ee2f8b22
         dedup_reconcile_state: 612cca15d5bd24a2
         device_clock_observations: 13d67443d11d9486
@@ -260,6 +261,7 @@ public class DataPassPinTests
         read_access_log: 3641495cac463e3a
         recreation_blocks: 4111c899b65461df
         rejected_uploads: 7e284f436176a884
+        relay_notice_deliveries: 34f13ff12d5a77f5
         remote_control_changes: 6fceb48623000531
         remote_control_registrations: 1ac8e44818137b03
         report_specs: 61e7630dd42ce687

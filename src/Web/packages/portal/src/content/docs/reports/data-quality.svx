@@ -42,8 +42,8 @@ Select a category to open its own page:
 - **Signal integrity**: periods where the readings go up and down in a way that
   a real glucose change is unlikely to cause.
 - **CGM comparison**: how far apart two sensors read over the same period.
-- **Rejected uploads**: records that an uploader sent and that Nocturne could
-  not store, with their number.
+- **Rejected uploads**: records that an uploader or a connector sent and that
+  Nocturne could not store, or could store only in part, with their number.
 
 ### Gaps and late data
 

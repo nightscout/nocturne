@@ -544,6 +544,28 @@ describe("NotificationItem relay notice", () => {
   });
 });
 
+describe("NotificationItem fallback channel that does not work", () => {
+  it("names the channel and what to do about it", async () => {
+    await render(NotificationItem, {
+      notification: {
+        id: "n12",
+        type: InAppNotificationType.SystemFallbackFailed,
+        urgency: NotificationUrgency.Warn,
+        title: NotificationLabel.FallbackFailed,
+        shownInBell: true,
+        raisedOnDevice: false,
+        createdAt: new Date().toISOString(),
+        metadata: { channelType: "webhook", destination: "hooks.example.org" },
+      } as InAppNotificationDto,
+    });
+
+    await expect.element(page.getByText("A fallback channel does not work")).toBeVisible();
+    await expect
+      .element(page.getByText(/^\s*Webhook \(hooks\.example\.org\) did not get a message/))
+      .toBeVisible();
+  });
+});
+
 describe("NotificationItem relay outage", () => {
   function outage(metadata: Record<string, unknown>): InAppNotificationDto {
     const restored = metadata.Restored === true;

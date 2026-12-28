@@ -12,14 +12,10 @@ namespace Nocturne.API.Services.Auth;
 internal static class DirectGrantLookups
 {
     /// <summary>An <c>api-secret</c>: a <c>noc_</c> token, or the SHA-1 a Nightscout client sends.</summary>
-    /// <remarks>
-    /// Some clients (Android ones, for example) send uppercase hex, which the case-sensitive column
-    /// comparison would miss: <see cref="HashUtils.Sha1Hex"/> stores lowercase.
-    /// </remarks>
     internal static DirectGrantLookup OfApiSecret(string apiSecret) =>
-        apiSecret.StartsWith(DirectGrantTokenHandler.TokenPrefix, StringComparison.Ordinal)
+        ApiKeyHandler.IsPlaintext(apiSecret)
             ? new DirectGrantLookup.ByTokenHash([HashUtils.Sha256Hex(apiSecret)])
-            : new DirectGrantLookup.ByLegacySecretHash(apiSecret.ToLowerInvariant());
+            : new DirectGrantLookup.ByLegacySecretHash(ApiKeyHandler.HashOf(apiSecret));
 
     /// <param name="token">The presented token.</param>
     /// <param name="legacyToken">
@@ -44,9 +40,7 @@ internal static class DirectGrantLookups
         // works. ExtractDigestPrefix validates it as hex, which is also what makes it safe to use as
         // a LIKE pattern.
         //
-        // Two lookups rather than one OR'd predicate. The hash match is what almost every request
-        // takes; the digest match is a filtered-index range scan only an imported Nightscout token
-        // can satisfy, and OR-ing the two would deny the planner the digest index on every request.
+        // Two lookups rather than one OR'd predicate, for the reason on OAuthGrantRepository.Match.
         return LegacyNightscoutToken.ExtractDigestPrefix(legacyToken ?? token) is { } digestPrefix
             ? [byHash, new DirectGrantLookup.ByLegacyTokenDigestPrefix(digestPrefix)]
             : [byHash];
