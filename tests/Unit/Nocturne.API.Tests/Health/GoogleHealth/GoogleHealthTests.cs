@@ -2580,6 +2580,30 @@ public class GoogleHealthTests : IDisposable
         return tenant.Object;
     }
 
+    /// <summary>A person can start the sync, and what it writes is then still no edit of theirs.</summary>
+    [Fact]
+    public async Task A_sync_in_a_persons_request_writes_as_the_connector()
+    {
+        await using var db = TestDbContextFactory.CreateInMemoryContext();
+        var actor = new AuditContext { SubjectId = Guid.NewGuid(), AuthType = nameof(AuthType.SessionCookie) };
+        var writers = new List<bool>();
+        var heartRates = new Mock<IHeartRateService>();
+        heartRates.Setup(s => s.CreateHeartRatesAsync(It.IsAny<IEnumerable<HeartRate>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .Callback(() => writers.Add(actor.IsSystemWriter())).ReturnsAsync([]);
+        var sleep = new Mock<ISleepService>();
+        sleep.Setup(s => s.UpsertSessionAsync(It.IsAny<SleepSession>(), It.IsAny<CancellationToken>()))
+            .Callback(() => writers.Add(actor.IsSystemWriter())).ReturnsAsync(new SleepSession());
+        var writer = new GoogleHealthReadingWriter(heartRates.Object, Mock.Of<IStepCountService>(),
+            Mock.Of<IBodyWeightService>(), sleep.Object, Mock.Of<IFluidIntakeService>(), Nutrition(), Records(db), SleepSessions(db),
+            TenantOf(db), actor, TimeProvider.System, NullLogger<GoogleHealthReadingWriter>.Instance);
+
+        await writer.WriteAsync(
+            [new GoogleHealthReading("heart-rate", 1_760_000_000_000, 60, "id", 0)], [new SleepSession()], 10, WriteOrigin.Live, default);
+
+        Assert.Equal([true, true], writers);
+        Assert.True(actor.IsPerson());
+    }
+
     private static HealthRecordTransactions Records(NocturneDbContext db) => new(db.AsFactory(), TimeProvider.System);
 
     private static GoogleHealthNutritionWriter Nutrition() => new(

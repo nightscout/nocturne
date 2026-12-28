@@ -607,7 +607,7 @@ public sealed class GoogleHealthReconciliationTests(GoogleHealthPostgresFixture 
                 Mock.Of<ICarbIntakeRepository>(r => r.GetWrittenByAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<int>(), It.IsAny<CancellationToken>()) == Task.FromResult<IReadOnlyList<CarbIntake>>(Array.Empty<CarbIntake>())), Mock.Of<ITreatmentFoodRepository>(), Mock.Of<ITenantOwnerResolver>(),
                 tenant.Object, new AuditContext(), TimeProvider.System, NullLogger<GoogleHealthNutritionWriter>.Instance),
             Transactions(db),
-            new SleepSessionRepository(db.AsFactory(), time: TimeProvider.System), tenant.Object, TimeProvider.System,
+            new SleepSessionRepository(db.AsFactory(), time: TimeProvider.System), tenant.Object, new AuditContext(), TimeProvider.System,
             NullLogger<GoogleHealthReadingWriter>.Instance);
     }
 

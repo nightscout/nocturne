@@ -232,6 +232,20 @@ public sealed class HealthPersonEditsPostgresTests(HealthPersonEditsPostgresTest
     }
 
     [Theory]
+    [MemberData(nameof(SeriesNames))]
+    public async Task A_delete_an_edit_overtakes_deletes_the_edited_record(string name)
+    {
+        var series = AllSeries[name];
+        var stored = await StoredAsync(series);
+        var connector = new InterruptedConnector(() => series.EditAsync(Context, Person(), stored.Id, Noon, 70));
+
+        await series.DeleteAsync(Context, connector, stored.Id);
+
+        connector.Interrupted.Should().BeTrue();
+        await FluentActions.Awaiting(() => RowAsync(series)).Should().ThrowAsync<InvalidOperationException>();
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public async Task An_activity_the_connector_reads_again_keeps_the_edit_even_one_that_overtakes_it(bool overtakes)
