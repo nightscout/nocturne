@@ -418,6 +418,10 @@ public sealed class MissedLinksTests : IDisposable
                 ? throw new InvalidOperationException("Simulated link failure")
                 : inner.DeduplicateBatchAsync(recordType, records, ct);
         }
+
+        public Task<DeduplicationBatchResult> RelinkAsync(
+            RecordType recordType, IReadOnlyList<DeduplicationInput> records, CancellationToken ct = default) =>
+            inner.RelinkAsync(recordType, records, ct);
     }
 
     private sealed class FailingReads : DbCommandInterceptor

@@ -127,6 +127,45 @@ public class TreatmentBatchFailureIntegrationTests(ApiIntegrationTestFixture fix
             .Which.GetProperty("reason").GetString().Should().StartWith("A text value is longer than Nocturne can store");
     }
 
+    [Theory]
+    [InlineData("Profile Switch", "profile", "stored", 60)]
+    [InlineData("Temp Basal", "data_source", null, 30)]
+    [InlineData("Correction Bolus", "data_source", null, null)]
+    public async Task A_refused_replacement_is_echoed_with_an_error_and_the_rest_are_stored(
+        string eventType, string refusedField, string? storedValue, int? duration)
+    {
+        Dictionary<string, object?> Sent(string? text) => new()
+        {
+            ["eventType"] = eventType,
+            ["duration"] = duration,
+            [refusedField] = text,
+            ["created_at"] = "2026-09-30T02:30:00.000Z",
+        };
+        (await AuthenticatedClient.PostAsJsonAsync("/api/v1/treatments", Sent(storedValue))).StatusCode.Should().Be(HttpStatusCode.OK);
+        var batch = new object[]
+        {
+            new { eventType = "Note", notes = "before", created_at = "2026-09-30T02:25:00.000Z" },
+            Sent(new string('p', 400)),
+            new { eventType = "Note", notes = "after", created_at = "2026-09-30T02:35:00.000Z" },
+        };
+
+        var response = await AuthenticatedClient.PostAsJsonAsync("/api/v1/treatments", batch);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+        var echoed = (await response.Content.ReadFromJsonAsync<JsonElement>()).EnumerateArray().ToList();
+        echoed.Select(e => e.GetProperty("eventType").GetString()).Should().Equal("Note", eventType, "Note");
+        echoed.Select(e => e.TryGetProperty(TreatmentEcho.RefusalMember, out _)).Should().Equal(false, true, false);
+        (await RejectedUploadsAsync()).Should().ContainSingle();
+
+        var served = (await AuthenticatedClient.GetFromJsonAsync<JsonElement>("/api/v1/treatments?count=10&find[created_at][$gte]=2026-09-30"))
+            .EnumerateArray().ToList();
+        served.Should().HaveCount(3);
+        served.Where(t => t.GetProperty("eventType").GetString() == "Note")
+            .Select(t => t.GetProperty("notes").GetString()).Should().BeEquivalentTo("before", "after");
+        served.Single(t => t.GetProperty("eventType").GetString() == eventType)
+            .GetRawText().Should().NotContain(new string('p', 400));
+    }
+
     /// <summary>No food text or carbs a client sends is too large for a food line, so a trigger refuses this one.</summary>
     [Fact]
     public async Task A_food_line_the_store_refuses_rejects_only_its_treatment()

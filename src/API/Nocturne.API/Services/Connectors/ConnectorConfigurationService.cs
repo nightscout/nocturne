@@ -1,5 +1,6 @@
 using System.Reflection;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Nocturne.API.Hubs;
 using Nocturne.Connectors.Core.Extensions;
 using Nocturne.Connectors.Core.Interfaces;
@@ -128,6 +129,7 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
         LastSuccessfulSync = entity.LastSuccessfulSync,
         LastErrorMessage = entity.LastErrorMessage,
         LastErrorReason = entity.LastErrorReason,
+        LastErrorRead = entity.LastErrorRead,
         LastErrorAt = entity.LastErrorAt,
         IsHealthy = entity.IsHealthy
     };
@@ -145,9 +147,9 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
     /// writes connector configuration in future is covered without needing to remember an
     /// attribute. Applied to every write method on
     /// <see cref="Nocturne.Core.Contracts.Connectors.IConnectorConfigurationService"/> —
-    /// <c>SaveConfigurationAsync</c>, <c>SaveSecretsAsync</c>, <c>SaveRuntimeSecretsAsync</c>,
-    /// <c>SetActiveAsync</c> and <c>DeleteConfigurationAsync</c>. Enabling a connector or deleting its
-    /// configuration are as much a shared-account concern as writing a URL is.
+    /// <c>SaveConfigurationAsync</c>, <c>SaveConfigurationWithSecretsAsync</c>, <c>SaveSecretsAsync</c>,
+    /// <c>SaveRuntimeSecretsAsync</c>, <c>SetActiveAsync</c> and <c>DeleteConfigurationAsync</c>. Enabling a
+    /// connector or deleting its configuration are as much a shared-account concern as writing a URL is.
     /// <para>
     /// The subject comes from <see cref="IAuditContext"/>, which
     /// <c>AuditContextMiddleware</c> populates from the request's auth context. A caller with no
@@ -188,17 +190,42 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
         var entity = await _configurations.SaveConfigurationAsync(
             canonicalName, configJson, encryptedAddressesJson, modifiedBy, ct);
         _logger.LogInformation("Saved configuration for connector {ConnectorName}", connectorName);
+        await AnnounceSavedConfigurationAsync(entity, modifiedBy, ct);
+        return StoredOf(entity);
+    }
+
+    /// <inheritdoc />
+    public async Task SaveConfigurationWithSecretsAsync(
+        string connectorName,
+        JsonDocument configuration,
+        Dictionary<string, string> secrets,
+        string? modifiedBy,
+        CancellationToken ct = default)
+    {
+        await EnsureNotDemoSubjectAsync(connectorName, ct);
+
+        var canonicalName = ConnectorNames.Canonical(connectorName);
+        var (configJson, encryptedAddressesJson) =
+            ConnectorAddressStore.Seal(_encryptionService, ConnectorAddresses.Of(canonicalName), configuration, carried: null);
+
+        var entity = await _configurations.SaveConfigurationWithSecretsAsync(
+            canonicalName, configJson, encryptedAddressesJson, EncryptedJson(secrets), modifiedBy, ct);
+        _logger.LogInformation("Saved configuration and secrets for connector {ConnectorName}", connectorName);
+        await AnnounceSavedConfigurationAsync(entity, modifiedBy, ct);
+    }
+
+    private async Task AnnounceSavedConfigurationAsync(
+        ConnectorConfigurationRecord entity, string? modifiedBy, CancellationToken ct)
+    {
         await EndSignInHoldAsync(entity, ct);
         InvalidateCaches(entity);
 
         await _broadcastService.BroadcastConfigChangeAsync(new ConfigurationChangeEvent
         {
-            ConnectorName = canonicalName,
+            ConnectorName = entity.ConnectorName,
             ChangeType = "updated",
             ModifiedBy = modifiedBy
         });
-
-        return StoredOf(entity);
     }
 
     /// <inheritdoc />
@@ -278,19 +305,16 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
     {
         await EnsureNotDemoSubjectAsync(connectorName, ct);
 
-        if (!_encryptionService.IsConfigured)
-        {
-            throw new SecretEncryptionNotConfiguredException();
-        }
-
-        var encryptedSecrets = _encryptionService.EncryptSecrets(secrets);
-        var secretsJson = JsonSerializer.Serialize(encryptedSecrets, _jsonOptions);
-
         var entity = await _configurations.SaveSecretsAsync(
-            ConnectorNames.Canonical(connectorName), secretsJson, modifiedBy, ct);
+            ConnectorNames.Canonical(connectorName), EncryptedJson(secrets), modifiedBy, ct);
         _logger.LogInformation("Saved secrets for connector {ConnectorName}", connectorName);
         return entity;
     }
+
+    private string EncryptedJson(Dictionary<string, string> secrets) =>
+        _encryptionService.IsConfigured
+            ? JsonSerializer.Serialize(_encryptionService.EncryptSecrets(secrets), _jsonOptions)
+            : throw new SecretEncryptionNotConfiguredException();
 
     /// <summary>Whether saving secrets on <paramref name="connectorName"/> can adopt one as a working api-secret credential.</summary>
     public static bool AdoptsSecret(string connectorName) =>
@@ -559,6 +583,13 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
     /// <inheritdoc />
     public async Task<ConnectorHistoryReach?> GetHistoryReachAsync(string connectorName, CancellationToken ct = default) =>
         (await StoredConfigurationAsync(connectorName, ct))?.HistoryReach();
+
+    /// <inheritdoc />
+    public async Task<bool> NoProfileCameAsync(string connectorName, CancellationToken ct = default) =>
+        await _configurations.GetVendorStateAsync(connectorName, ConnectorVendorStateKeys.ProfileCame, ct) is JsonValue stored
+        && stored.TryGetValue<bool>(out var came)
+        && !came
+        && (await StoredConfigurationAsync(connectorName, ct))?.IsDataTypeEnabled(SyncDataType.Profiles) == true;
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<ConnectorTimelineReader>> GetTimelineReadersAsync(DateTime now, CancellationToken ct = default)
@@ -947,6 +978,7 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
             LastSuccessfulSync = config.LastSuccessfulSync,
             LastErrorMessage = config.LastErrorMessage,
             LastErrorReason = config.LastErrorReason,
+            LastErrorRead = config.LastErrorRead,
             LastErrorAt = config.LastErrorAt,
             IsHealthy = config.IsHealthy
         };
@@ -965,6 +997,7 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
         DateTime? lastSuccessfulSync = null,
         string? lastErrorMessage = null,
         ConnectorSyncReason? lastErrorReason = null,
+        ConnectorFailedRead? lastErrorRead = null,
         DateTime? lastErrorAt = null,
         bool? isHealthy = null,
         CancellationToken ct = default
@@ -979,6 +1012,7 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
                 LastErrorMessage: lastErrorMessage,
                 ClearLastErrorMessage: clearsError || lastErrorMessage == string.Empty,
                 LastErrorReason: lastErrorReason,
+                LastErrorRead: lastErrorRead,
                 ClearLastErrorReason: clearsError || (lastErrorReason is null && lastErrorMessage == string.Empty),
                 LastErrorAt: lastErrorAt,
                 ClearLastErrorAt: lastErrorAt == DateTime.MinValue,

@@ -6,15 +6,13 @@ using Nocturne.Core.Clinical.Statistics;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.LoopAnalysis;
 using static Nocturne.API.Tests.Reports.RecordDatasetTests;
+using static Nocturne.API.Tests.Reports.ReportSpecs;
 
 namespace Nocturne.API.Tests.Reports;
 
 /// <summary>What a token without a scope is told, and the edges the Phase 6 review found.</summary>
 public class Phase6ReviewTests
 {
-    private static ReportSpec Spec(string json) =>
-        Validator.Validate(JsonDocument.Parse(json).RootElement).Spec ?? throw new InvalidOperationException("invalid spec");
-
     private static readonly DateTimeOffset From = new(2026, 10, 29, 6, 0, 0, TimeSpan.Zero);
 
     private static DashboardChartData Chart() => new()

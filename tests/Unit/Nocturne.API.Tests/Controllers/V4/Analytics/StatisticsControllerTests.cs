@@ -1,3 +1,4 @@
+using Nocturne.API.Tests.Services.Analytics;
 using Microsoft.Extensions.Time.Testing;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -6,6 +7,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Nocturne.API.Controllers.V4.Analytics;
 using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Extensions;
+using Nocturne.API.Models.Responses;
 using Nocturne.API.Services.Analytics;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Clinical.Statistics;
@@ -16,6 +18,7 @@ using Nocturne.API.Tests.Infrastructure;
 using Nocturne.API.Tests.Services.Profiles.Resolvers;
 using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Contracts.Analytics;
+using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Repositories;
@@ -23,6 +26,7 @@ using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models.Basal;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Services;
+using Nocturne.Tests.Shared.Infrastructure;
 using Nocturne.Tests.Shared.Mocks;
 
 namespace Nocturne.API.Tests.Controllers.V4.Analytics;
@@ -143,6 +147,9 @@ public partial class StatisticsControllerTests
             insulinDelivery,
             new PunchCardReader(
                 _glucoseRepoMock.Object, _carbIntakeRepoMock.Object, insulinDelivery, _stateSpanRepoMock.Object, statistics, clock),
+            new TimeInRangeTrendReader(
+                _glucoseRepoMock.Object, _patientRecordsMock.Object, statistics, tenantClock,
+                new CallerWeekStart(Mock.Of<ISubjectRepository>(), new TestAuditActor()), clock),
             _deviceEventRepoMock.Object,
             tenantClock,
             _glucoseUnitsMock.Object,
@@ -506,7 +513,12 @@ public partial class StatisticsControllerTests
     public async Task GetWeekdayAverages_PassesTheCanonicalReadingsAndTherapyTimezoneToTheService()
     {
         // The canonical stream is what the service must see, not the raw multi-device fetch.
-        var canonical = new List<SensorGlucose> { new() { Mgdl = 110 } };
+        var canonical = new List<SensorGlucose>
+        {
+            new() { Timestamp = new DateTime(2026, 1, 2, 0, 0, 0, DateTimeKind.Utc), Mgdl = 110 },
+            new() { Timestamp = new DateTime(2026, 1, 2, 0, 5, 0, DateTimeKind.Utc), Mgdl = 401, OutsideSensorRange = SensorRangeSide.Above },
+        };
+        _statsServiceMock.WithRealTimeInRange();
         SetupCanonicalGlucose(canonical);
         _therapySettingsResolverMock
             .Setup(r => r.GetTimezoneAsync(null, It.IsAny<CancellationToken>()))
@@ -533,6 +545,7 @@ public partial class StatisticsControllerTests
         payload.Slots.Should().BeEquivalentTo(slots);
         payload.TimeZoneUnavailableReason.Should().BeNull();
         usedEntries.Should().BeEquivalentTo(canonical);
+        payload.OutsideSensorRange.Should().Be(new SensorRangeShare(0, 50));
         usedTz.Should().Be(TimeZoneHelper.GetTimeZoneInfoFromId("Europe/Stockholm"));
         usedTz!.BaseUtcOffset.Should().Be(TimeSpan.FromHours(1));
     }
@@ -758,6 +771,29 @@ public partial class StatisticsControllerTests
         var payload = result.Result.Should().BeOfType<OkObjectResult>().Subject.Value
             .Should().BeOfType<ReportAnalysisResult>().Subject;
         payload.HourlyBandThresholds.Should().BeSameAs(BandThresholds);
+    }
+
+    [Theory]
+    [InlineData(TrendPeriod.SixMonths, TrendBucketSize.Day)]
+    [InlineData(TrendPeriod.TwelveMonths, TrendBucketSize.Day)]
+    public async Task GetTimeInRangeTrend_RefusesDailyBucketsOfALongPeriod(TrendPeriod period, TrendBucketSize size)
+    {
+        var result = await CreateController().GetTimeInRangeTrend(period, size);
+
+        result.Result.Should().BeOfType<ObjectResult>().Which.StatusCode.Should().Be(StatusCodes.Status400BadRequest);
+        _glucoseRepoMock.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task GetTimeInRangeTrend_GivesTheWeeksOfThreeMonths_WhenAskedForNothingElse()
+    {
+        SetupGlucose([]);
+
+        var result = await CreateController(new StatisticsService(new FakeTimeProvider(DefaultNow))).GetTimeInRangeTrend();
+
+        var trend = result.Result.Should().BeOfType<OkObjectResult>().Subject.Value.Should().BeOfType<TimeInRangeTrend>().Subject;
+        trend.Buckets.Should().HaveCount(13);
+        trend.From.Should().Be(new DateOnly(2029, 10, 8));
     }
 
     [Fact]
@@ -3419,7 +3455,7 @@ public partial class StatisticsControllerTests
     private async Task<(AidSystemMetrics Report, DeviceSegmentInput Segment, CgmDeviceWindow CgmWindow)> ReadDeviceWindows(
         string? zoneId, DateOnly first, DateOnly last)
     {
-        var start = new DateTime(2026, 3, 1, 0, 0, 0, DateTimeKind.Utc);
+        var start = new DateTime(2026, 2, 1, 0, 0, 0, DateTimeKind.Utc);
         _therapySettingsResolverMock
             .Setup(r => r.GetTimezoneAsync(null, It.IsAny<CancellationToken>()))
             .ReturnsAsync(zoneId);
@@ -3470,7 +3506,7 @@ public partial class StatisticsControllerTests
                 It.IsAny<IReadOnlyCollection<CgmDeviceWindow>?>()))
             .Callback((IEnumerable<SensorGlucose> _, DateTime? _, DateTime? _, IReadOnlyCollection<CgmDeviceWindow>? given) => cgmWindows = given);
 
-        var result = await CreateController().GetAidSystemMetrics(start, start.AddDays(60), CancellationToken.None);
+        var result = await CreateController().GetAidSystemMetrics(start, start.AddDays(90), CancellationToken.None);
 
         var report = result.Result.Should().BeOfType<OkObjectResult>().Subject.Value.Should().BeOfType<AidSystemMetrics>().Subject;
         return (report, segments!.Single(), cgmWindows!.Single());

@@ -3,6 +3,7 @@ using FluentAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Time.Testing;
 using Moq;
 using Nocturne.API.Configuration;
 using Nocturne.API.Controllers.V1;
@@ -84,7 +85,7 @@ public class CountControllerTests
     public async Task CountEntries_DelegatesToEntryService()
     {
         // Arrange
-        var find = "{\"type\":\"sgv\"}";
+        var find = "{\"type\":\"sgv\",\"date\":{\"$gte\":1}}";
         var type = "sgv";
         _mockEntryService
             .Setup(s => s.CountEntriesAsync(find, type, It.IsAny<CancellationToken>()))
@@ -154,7 +155,7 @@ public class CountControllerTests
             .Setup(s => s.CountTreatmentsAsync(It.IsAny<string?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(3L);
         _mockDeviceStatusService
-            .Setup(s => s.CountDeviceStatusesAsync(It.Is<FindQuery>(q => q.IsEmpty), It.IsAny<CancellationToken>()))
+            .Setup(s => s.CountDeviceStatusesAsync(It.Is<FindQuery>(q => !q.HasFieldFilters), It.IsAny<CancellationToken>()))
             .ReturnsAsync(4);
         _mockActivityService
             .Setup(s => s.CountActivitiesAsync(It.IsAny<string?>(), It.IsAny<CancellationToken>()))
@@ -179,7 +180,7 @@ public class CountControllerTests
     [Fact]
     public async Task CountEntries_BracketedFind_ReachesTheStore()
     {
-        const string queryString = "find[type]=sgv&find[sgv][$gte]=100";
+        const string queryString = "find[type]=sgv&find[sgv][$gte]=100&find[date][$gte]=1";
         _controller.ControllerContext.HttpContext.Request.QueryString = new QueryString("?" + queryString);
         _mockEntryService
             .Setup(s => s.CountEntriesAsync(queryString, null, It.IsAny<CancellationToken>()))
@@ -193,7 +194,7 @@ public class CountControllerTests
     [Fact]
     public async Task CountGeneric_Entries_BracketedFind_ReachesTheStore()
     {
-        const string queryString = "find%5Btype%5D=mbg";
+        const string queryString = "find%5Btype%5D=mbg&find%5Bdate%5D%5B$gte%5D=1";
         _controller.ControllerContext.HttpContext.Request.QueryString = new QueryString("?" + queryString);
         _mockEntryService
             .Setup(s => s.CountEntriesAsync(queryString, null, It.IsAny<CancellationToken>()))
@@ -316,6 +317,58 @@ public class CountControllerTests
         var result = await _controller.CountDeviceStatus("{\"created_at\":{\"$gte\":\"2026-01-01T00:00:00Z\"}}");
 
         Rows(result).Should().ContainSingle().Which.Count.Should().Be(1L);
+    }
+
+    /// <summary>
+    /// A count that names no date covers four days, one with no find included, and one that names its own
+    /// collection's date, or an id, does not.
+    /// </summary>
+    [Theory]
+    [InlineData("entries", "", true)]
+    [InlineData("entries", "find[sgv][$gte]=100", true)]
+    [InlineData("entries", "find[created_at][$gte]=2026-01-01", true)]
+    [InlineData("entries", "find[date][$gte]=1", false)]
+    [InlineData("entries", "find[dateString][$gte]=2026-01-01", false)]
+    [InlineData("entries", "find[_id]=5f8d0c1e8a7b4c3d9e5f0001", false)]
+    [InlineData("treatments", "", true)]
+    [InlineData("treatments", "find[eventType]=Note", true)]
+    [InlineData("treatments", "find[created_at][$gte]=2026-01-01", false)]
+    [InlineData("treatments", "find[_id]=5f8d0c1e8a7b4c3d9e5f0001", false)]
+    [InlineData("devicestatus", "", true)]
+    [InlineData("devicestatus", "find[device]=synthetic", true)]
+    [InlineData("devicestatus", "find[created_at][$gte]=2026-01-01", false)]
+    [InlineData("devicestatus", "find[_id]=5f8d0c1e8a7b4c3d9e5f0001", false)]
+    public async Task Count_ThatNamesNoDate_CoversFourDaysWithNoUpperEnd(string storage, string find, bool windowed)
+    {
+        var now = new DateTimeOffset(2026, 9, 27, 12, 0, 0, TimeSpan.Zero);
+        var passed = new List<FindQuery>();
+        _mockEntryService.Setup(s => s.CountEntriesAsync(It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .Callback((string? f, string? _, CancellationToken _) => passed.Add(FindQuery.Parse(f)));
+        _mockTreatmentService.Setup(s => s.CountTreatmentsAsync(It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .Callback((string? f, CancellationToken _) => passed.Add(FindQuery.Parse(f)));
+        _mockDeviceStatusService.Setup(s => s.CountDeviceStatusesAsync(It.IsAny<FindQuery>(), It.IsAny<CancellationToken>()))
+            .Callback((FindQuery f, CancellationToken _) => passed.Add(f));
+        var controller = new CountController(
+            _mockEntryService.Object, _mockTreatmentService.Object, _mockDeviceStatusService.Object,
+            _mockProfileProjectionService.Object, _mockFoodRepository.Object, _mockActivityService.Object,
+            new FakeTimeProvider(now), _mockLogger.Object)
+        {
+            ControllerContext = _controller.ControllerContext,
+        };
+        controller.HttpContext.Request.QueryString = new QueryString("?" + find);
+
+        await controller.CountGeneric(storage);
+        await (storage switch
+        {
+            "entries" => controller.CountEntries(),
+            "treatments" => controller.CountTreatments(),
+            _ => controller.CountDeviceStatus(),
+        });
+
+        passed.Should().HaveCount(2);
+        passed.Should().OnlyContain(f => (f.FromMills == now.AddDays(-4).ToUnixTimeMilliseconds()) == windowed);
+        if (windowed)
+            passed.Should().OnlyContain(f => f.ToMills == null);
     }
 
     private static LegacyCountResult[] Rows(ActionResult<LegacyCountResult[]> result) =>

@@ -1,5 +1,6 @@
 using FluentAssertions;
 using Moq;
+using Nocturne.Connectors.Glooko.Mappers;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Glooko.Configurations;
@@ -39,6 +40,21 @@ public class GlookoConnectorServiceFoodAttributionTests
                 harness.FoodEntryId, harness.StoredCarbIntake.Id, 12m, 0, It.IsAny<CancellationToken>()),
             Times.Exactly(2));
         harness.Linker.VerifyNoOtherCalls();
+    }
+
+    /// <summary>A food whose carbs are not synced is still offered for a match.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task SyncDataAsync_V3FoodsBringTheirCarbs_WhenTheRunStoresTheirMeal(bool carbIntakes)
+    {
+        var harness = new Harness(useV3Api: true);
+
+        await harness.SyncAsync(harness.Service(), carbIntakes);
+
+        harness.Metadata.Verify(m => m.PublishConnectorFoodEntriesAsync(
+            It.Is<IEnumerable<ConnectorFoodEntryImport>>(imports => imports.Single().BringsItsCarbs == carbIntakes),
+            It.IsAny<string>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
@@ -91,6 +107,29 @@ public class GlookoConnectorServiceFoodAttributionTests
         harness.Linker.VerifyNoOtherCalls();
     }
 
+    /// <summary>The carbs of the bolus stand for the meal, so its foods go to them.</summary>
+    [Fact]
+    public async Task SyncDataAsync_AttributesAFoodToTheBolusCarbsThatStandForItsMeal()
+    {
+        var harness = new Harness(useV3Api: true);
+        var mealAt = new DateTimeOffset(2026, 1, 10, 8, 0, 0, TimeSpan.Zero).ToUnixTimeSeconds();
+        var glooko = new FakeHttpHandler(_ => FakeHttpHandler.Json("{}"))
+            .On(GlookoConstants.V3GraphDataPath, FakeHttpHandler.Json(
+                $$$"""{"series":{"deliveredBolus":[{"x":{{{mealAt}}},"y":3,"data":{"deliveredUnits":3,"carbsInput":30}}]}}"""))
+            .On(GlookoConstants.V3HistoriesPath, FakeHttpHandler.Json("""
+                {"histories":[{"type":"meals","guid":"m","item":{"guid":"m","timestamp":"2026-01-10T08:00:00Z","carbs":30,
+                  "foods":[{"guid":"food-1","name":"Toast","carbs":30}]}}]}
+                """));
+        var service = new RecordingGlookoConnectorService(
+            new HttpClient(glooko), new StaticGlookoTokenProvider(), null, harness.Publisher, mealMatchLinker: harness.Linker.Object);
+
+        await harness.SyncAsync(service, carbIntakes: true);
+
+        harness.StoredCarbIntake.CorrelationId.Should().NotBeNull();
+        harness.Linker.Verify(
+            m => m.LinkAsync(harness.FoodEntryId, harness.StoredCarbIntake.Id, 12m, 0, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
     [Theory]
     [InlineData(AcceptMatchOutcome.Linked, "Attributed 1/1 food entries")]
     [InlineData(AcceptMatchOutcome.AlreadyLinked, "Attributed 0/1 food entries")]
@@ -109,42 +148,87 @@ public class GlookoConnectorServiceFoodAttributionTests
     }
 
     [Theory]
-    [InlineData(false, "null", 1)]
-    [InlineData(false, "0", 0)]
-    [InlineData(true, "null", 1)]
-    [InlineData(true, "0", 0)]
-    public async Task SyncDataAsync_CountsAFoodWithNoCarbsValue(bool useV3Api, string foodCarbs, int unreadable)
+    [InlineData(false, "null", SyncDataType.Food, null, 1)]
+    [InlineData(false, "null", SyncDataType.CarbIntake, null, 0)]
+    [InlineData(false, "null", SyncDataType.TempBasals, null, 0)]
+    [InlineData(false, "0", SyncDataType.Food, 0, 1)]
+    [InlineData(true, "null", SyncDataType.Food, null, 1)]
+    [InlineData(true, "0", SyncDataType.Food, 0, 1)]
+    public async Task SyncDataAsync_SendsAFoodWithTheCarbsGlookoGives(
+        bool useV3Api, string foodCarbs, SyncDataType type, int? carbs, int sent)
     {
+        var harness = new Harness();
         var service = GlookoSyncHarness.Service(
-            new GlookoEndpointHandler(withHistoryMeals: useV3Api, foodCarbs: foodCarbs), publisher: new Harness().Publisher);
+            new GlookoEndpointHandler(withHistoryMeals: useV3Api, foodCarbs: foodCarbs), publisher: harness.Publisher);
 
         var result = await service.SyncDataAsync(
-            new SyncRequest { DataTypes = [SyncDataType.Food], From = DateTime.UtcNow.AddDays(-3) },
+            new SyncRequest { DataTypes = [type], From = DateTime.UtcNow.AddDays(-3) },
             GlookoSyncHarness.Config(useV3Api), CancellationToken.None);
 
         result.Success.Should().BeTrue();
-        result.ItemsUnreadable.Should().Be(unreadable);
+        result.ItemsUnreadable.Should().Be(0);
+        harness.Metadata.Verify(m => m.PublishConnectorFoodEntriesAsync(
+            It.Is<IEnumerable<ConnectorFoodEntryImport>>(e => e.Single().Carbs == carbs), It.IsAny<string>(),
+            It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()), Times.Exactly(sent));
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task SyncDataAsync_CountsAFoodWithNoCarbsValueOnce_WhenTheSessionExpiresAfterTheFoodsWereRead(bool useV3Api)
+    [InlineData("null", null)]
+    [InlineData("12", 12)]
+    public async Task SyncDataAsync_SendsTheFoodsOfAMealWithNoTotal(string foodCarbs, int? carbs)
     {
-        var tokenProvider = new StaticGlookoTokenProvider();
+        var harness = new Harness();
         var service = GlookoSyncHarness.Service(
-            new GlookoEndpointHandler(
-                forbiddenPaths: [GlookoConstants.V3DeviceSettingsPath], recoversAfterForbidden: true,
-                withHistoryMeals: useV3Api, foodCarbs: "null"),
-            publisher: new Harness().Publisher, tokenProvider: tokenProvider);
+            new GlookoEndpointHandler(withHistoryMeals: true, foodCarbs: foodCarbs, mealCarbs: "null"), publisher: harness.Publisher);
 
-        var result = await service.SyncDataAsync(
-            new SyncRequest { DataTypes = [SyncDataType.Food, SyncDataType.Profiles], From = DateTime.UtcNow.AddDays(-3) },
-            GlookoSyncHarness.Config(useV3Api), CancellationToken.None);
+        await service.SyncDataAsync(
+            new SyncRequest { DataTypes = [SyncDataType.Food, SyncDataType.CarbIntake], From = DateTime.UtcNow.AddDays(-3) },
+            GlookoSyncHarness.Config(useV3Api: true), CancellationToken.None);
 
-        tokenProvider.AcquireCount.Should().Be(2);
+        harness.Metadata.Verify(m => m.PublishConnectorFoodEntriesAsync(
+            It.Is<IEnumerable<ConnectorFoodEntryImport>>(e => e.Single().Carbs == carbs), It.IsAny<string>(),
+            It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Theory]
+    [InlineData(false, "pump-meal", 0)]
+    [InlineData(false, null, 0)]
+    [InlineData(false, "own", 1)]
+    [InlineData(true, "pump-meal", 0)]
+    [InlineData(true, "own", 1)]
+    public async Task SyncDataAsync_StoresNoSecondCarbIntakeForAFoodLinkedToAnother(bool useV3Api, string? linkedTo, int stored)
+    {
+        var harness = new Harness(useV3Api);
+        harness.Metadata
+            .Setup(m => m.GetLinkedCarbIntakesAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IReadOnlyCollection<string> ids, string _, CancellationToken _) => ids.ToDictionary(
+                id => id, id => linkedTo != "own" ? linkedTo
+                    : useV3Api ? GlookoV4TreatmentMapper.MealCarbIntakeLegacyId("meal-1", default, 0)
+                    : GlookoV4TreatmentMapper.FoodCarbIntakeLegacyId(id, default, 0)));
+
+        var result = await harness.SyncAsync(harness.Service(), carbIntakes: true);
+
         result.Success.Should().BeTrue();
-        result.ItemsUnreadable.Should().Be(1);
+        harness.Store.Stored.Keys.Count(key => key.Type == nameof(CarbIntake)).Should().Be(stored);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SyncDataAsync_LeavesTheCarbsOfFoodsForTheNextSync_WhenTheLinksCannotBeRead(bool v3)
+    {
+        var harness = new Harness(useV3Api: v3);
+        harness.Metadata
+            .Setup(m => m.GetLinkedCarbIntakesAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new InvalidOperationException("store down"));
+
+        var result = await harness.SyncAsync(harness.Service(), carbIntakes: true);
+
+        result.Success.Should().BeFalse();
+        harness.Store.Stored.Keys.Should().NotContain(key => key.Type == nameof(CarbIntake));
+        harness.Metadata.Verify(m => m.PublishConnectorFoodEntriesAsync(
+            It.Is<IEnumerable<ConnectorFoodEntryImport>>(imports => imports.Single().BringsItsCarbs),
+            It.IsAny<string>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     private sealed class Harness
@@ -176,6 +260,14 @@ public class GlookoConnectorServiceFoodAttributionTests
                     ];
                 });
 
+            Metadata
+                .Setup(m => m.GetTakenFoodEntryIdsAsync(
+                    It.IsAny<string>(), It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new Dictionary<string, string?>());
+            Metadata
+                .Setup(m => m.GetMealNamesAsStoredAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync((IReadOnlyCollection<string> names, CancellationToken _) => names.ToDictionary(name => name));
+
             var publisher = new Mock<IConnectorPublisher>();
             publisher.SetupGet(p => p.IsAvailable).Returns(true);
             publisher.SetupGet(p => p.Treatments).Returns(Store);
@@ -187,7 +279,7 @@ public class GlookoConnectorServiceFoodAttributionTests
 
         public StoringConnectorPublisher Store { get; } = new();
 
-        public Mock<IMetadataPublisher> Metadata { get; } = new();
+        public Mock<IMetadataPublisher> Metadata { get; } = GlookoSyncHarness.MetadataWithNoFoodLinks();
 
         public Mock<IMealMatchLinker> Linker { get; } = new();
 
@@ -196,7 +288,7 @@ public class GlookoConnectorServiceFoodAttributionTests
         public void AcceptMatchReports(AcceptMatchOutcome outcome) =>
             Linker
                 .Setup(m => m.LinkAsync(
-                    It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<decimal>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+                    It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<decimal?>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(outcome);
 
         public IConnectorPublisher Publisher { get; }

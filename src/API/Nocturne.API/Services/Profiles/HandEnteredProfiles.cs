@@ -102,8 +102,6 @@ internal sealed class HandEnteredProfiles(
     /// </summary>
     private const string StoredUnits = "mg/dL";
 
-    private const int WriteLockClass = 0x4E48_5052;
-
     private sealed record Version(
         TherapySettings Settings,
         BasalSchedule? Basal,
@@ -206,7 +204,7 @@ internal sealed class HandEnteredProfiles(
     {
         if (uploaded.UpdatedRecently)
             throw new ConflictRefusedException(
-                $"The profile {uploaded.ProfileName} had an update in the last {ProfileOrigin.RecentUpdateWindow.TotalDays:0} days, so a profile you enter cannot become the default.");
+                $"The profile {uploaded.DisplayName} had an update in the last {ProfileOrigin.RecentUpdateWindow.TotalDays:0} days, so a profile you enter cannot become the default.");
     }
 
     /// <summary>Now, to the millisecond, which is what a v1 or v3 client reads and saves back.</summary>
@@ -223,7 +221,7 @@ internal sealed class HandEnteredProfiles(
         var written = await db.ExecuteInTransactionAsync(
             async token =>
             {
-                await db.LockForTransactionAsync(WriteLockClass, db.TenantId, token);
+                await db.LockProfileWritesAsync(token);
                 return await write(db, token);
             },
             async (version, token) => version is null

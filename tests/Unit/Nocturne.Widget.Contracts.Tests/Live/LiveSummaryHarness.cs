@@ -84,6 +84,8 @@ internal sealed class FakeSource(FakeTimeProvider clock) : ILiveSummarySource
 
     public V4BasalInjectionStatus? BasalInjection { get; set; }
 
+    public V4LoopStatus? Loop { get; set; }
+
     public V4AlarmState? Alarm { get; set; }
 
     public bool AlarmKnown { get; set; } = true;
@@ -116,6 +118,7 @@ internal sealed class FakeSource(FakeTimeProvider clock) : ILiveSummarySource
         Current = Current,
         Basal = Basal,
         BasalInjection = BasalInjection,
+        Loop = Loop,
         Alarm = Alarm,
         AlarmKnown = AlarmKnown,
     });

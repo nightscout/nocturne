@@ -224,7 +224,7 @@
             </span>
           {/if}
           {#if railItems.includes(RailItemId.Iob)}
-            <IOBPill data={pills.iob} noInsulinActionTime={pills.noInsulinActionTime} />
+            <IOBPill data={pills.iob} iobMissingSettings={pills.iobMissingSettings} />
           {/if}
         </div>
         <div class="ns-minor-pills">
@@ -237,6 +237,7 @@
               definitions={realtimeStore.trackerDefinitions}
               fallbacks={legacyFallbacks}
               now={realtimeStore.now}
+              sensorReadings={realtimeStore.sensorReadings}
               onComplete={handleTrackerComplete}
               class="contents"
             />

@@ -47,7 +47,8 @@ internal static class ContextFactWrites
     /// </param>
     /// <param name="MovesWithClock">
     /// The fact changes with no write: insulin and carbs on board decay, a temp basal or a scheduled
-    /// basal depletes the reservoir estimate, a forecast ages, and the tenant's calendar and the
+    /// basal depletes the reservoir estimate, a forecast ages, an uploader battery level stops being
+    /// recent (<see cref="Nocturne.Core.Models.Battery.UploaderBatterySelection.RecentWindowMinutes"/>), and the tenant's calendar and the
     /// target-range schedule entry (<see cref="TargetRange"/>, which places a <c>glucose_bucket</c>) follow
     /// the local clock.
     /// <see cref="StateSpans"/>, <see cref="Trackers"/>, <see cref="Sleep"/> and <see cref="DoNotDisturb"/>
@@ -81,7 +82,7 @@ internal static class ContextFactWrites
         [Carbs] = new(EveryWriteAnnounces: true, MovesWithClock: true),
         [Pump] = new(EveryWriteAnnounces: true, MovesWithClock: true),
         [Aps] = new(EveryWriteAnnounces: true, MovesWithClock: false),
-        [Uploader] = new(EveryWriteAnnounces: true, MovesWithClock: false),
+        [Uploader] = new(EveryWriteAnnounces: true, MovesWithClock: true),
         [Transmitter] = new(EveryWriteAnnounces: true, MovesWithClock: false),
         [StateSpans] = new(EveryWriteAnnounces: true, MovesWithClock: true),
         [DeviceAges] = new(EveryWriteAnnounces: true, MovesWithClock: false),
@@ -151,7 +152,7 @@ internal static class ContextFactWrites
     /// <summary>
     /// Whether the sweep may wait for the next change of a rule that reads <paramref name="fact"/>:
     /// every write that moves it evaluates the rule, and nothing else does (§5.3). Only
-    /// <see cref="Glucose"/>, <see cref="Aps"/>, <see cref="Uploader"/>, <see cref="Transmitter"/>,
+    /// <see cref="Glucose"/>, <see cref="Aps"/>, <see cref="Transmitter"/>,
     /// <see cref="SensorState"/>, <see cref="ApsDetermination"/>, <see cref="DeviceAges"/>,
     /// <see cref="GlucoseSeries"/> and <see cref="Fluid"/> qualify.
     /// An unknown fact does not.

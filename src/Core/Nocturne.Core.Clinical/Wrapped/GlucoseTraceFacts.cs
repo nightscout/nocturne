@@ -51,9 +51,10 @@ internal static class GlucoseTraceFacts
             if (!grid.WallReal(start + i))
                 continue;
             var value = grid.WallValue(start + i);
-            if (low < 0 || value < grid.WallValue(start + low))
+            var side = grid.WallSide(start + i);
+            if (low < 0 || value < grid.WallValue(start + low) || WinsTie(value, side, low))
                 low = i;
-            if (high < 0 || value > grid.WallValue(start + high))
+            if (high < 0 || value > grid.WallValue(start + high) || WinsTie(value, side, high))
                 high = i;
         }
 
@@ -64,6 +65,9 @@ internal static class GlucoseTraceFacts
             grid.DayTrace(best),
             Point(grid, start, low),
             Point(grid, start, high));
+
+        bool WinsTie(double value, SensorRangeSide? side, int held) =>
+            value == grid.WallValue(start + held) && side.WinsTieOver(grid.WallSide(start + held));
     }
 
     internal static LongestRunFact? LongestRun(GlucoseYearGrid grid)
@@ -305,5 +309,5 @@ internal static class GlucoseTraceFacts
     }
 
     private static GlucosePoint Point(GlucoseYearGrid grid, int dayStart, int slot) =>
-        new(ScaledRounding.Round(grid.WallValue(dayStart + slot), 1), slot * GlucoseYearGrid.SlotMinutes);
+        new(ScaledRounding.Round(grid.WallValue(dayStart + slot), 1), slot * GlucoseYearGrid.SlotMinutes, grid.WallSide(dayStart + slot));
 }

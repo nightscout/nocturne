@@ -212,3 +212,11 @@ it("shows no CV target when the assessment gave none", async () => {
   await expect.element(cvCard.getByText("32%", { exact: true })).toBeVisible();
   await expect.element(cvCard.getByText(/^Target:/)).not.toBeInTheDocument();
 });
+
+it("shows a dash for a MAGE that the API could not calculate", async () => {
+  applyPreferences({ glucoseUnits: "mg/dl" });
+  report.variability = { coefficientOfVariation: 31.6, meanAmplitudeGlycemicExcursions: undefined };
+  const { container } = await render(ExecutiveSummary);
+  const mage = [...container.querySelectorAll("dt")].find((term) => term.textContent === "MAGE");
+  expect(mage?.nextElementSibling?.textContent?.replace(/\s+/g, " ").trim()).toBe("– mg/dL");
+});

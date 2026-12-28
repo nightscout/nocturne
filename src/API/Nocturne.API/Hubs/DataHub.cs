@@ -235,6 +235,8 @@ public class DataHub : TenantAwareHub
                     skip: 0,
                     cancellationToken: default
                 );
+                foreach (var status in deviceStatuses)
+                    status.LoadUploaderBattery();
             }
 
             var retroData = new

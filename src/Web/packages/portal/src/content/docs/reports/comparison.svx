@@ -90,3 +90,5 @@ page, it shows the same comparison.
   you can compare two periods of different lengths. The number of days shows
   next to each period name.
 - If a period has no readings, its figures show **No data in this range**.
+- If the app cannot calculate a figure for a period, that figure also shows
+  **No data in this range**. Then the change shows a dash and has no bar.
