@@ -86,7 +86,7 @@ public static class ExerciseAdjustments
                 if (bottom is null && top is null)
                     (bottom, top) = (metadata.TryReadDecimal("targetBottom"), metadata.TryReadDecimal("targetTop"));
                 var (low, high) = Mgdl(bottom, top, metadata.TryReadString("units"));
-                var percent = (metadata ?? new Dictionary<string, object>()).OverrideScaleFactor() * 100m;
+                var percent = Known((metadata ?? new Dictionary<string, object>()).OverrideScaleFactor()) * 100m;
                 return Reading(AdjustmentKind.Override, Name(span, Enum.GetNames<OverrideState>()), low, high, percent, interval);
             }
             default:
@@ -99,7 +99,7 @@ public static class ExerciseAdjustments
     {
         var (low, high) = Mgdl(
             Decimal(preset.TargetRange?.MinValue), Decimal(preset.TargetRange?.MaxValue), null);
-        var percent = (Decimal(preset.InsulinNeedsScaleFactor) ?? 1m) * 100m;
+        var percent = (preset.InsulinNeedsScaleFactor is null ? 1m : Decimal(preset.InsulinNeedsScaleFactor)) * 100m;
         values = AdjustmentIdentity.Create(AdjustmentKind.Override, null, low, high, percent);
         return AdjustmentIdentity.Create(AdjustmentKind.Override, preset.Name, low, high, percent);
     }
@@ -273,10 +273,14 @@ public static class ExerciseAdjustments
             : null;
     }
 
+    /// <summary><paramref name="value"/>, or null past <see cref="ValueLimits.Unscaled"/>.</summary>
+    private static decimal? Known(decimal? value) =>
+        value is { } v && ValueLimits.IsWithin((double)v, ValueLimits.Unscaled) ? v : null;
+
     private static (decimal? Low, decimal? High) Mgdl(decimal? low, decimal? high, string? units) =>
         TemporaryTargetUnits.IsMmol((double?)high, (double?)low, units)
-            ? (low * GlucoseConstants.MgdlPerMmolDecimal, high * GlucoseConstants.MgdlPerMmolDecimal)
-            : (low, high);
+            ? (Known(low) * GlucoseConstants.MgdlPerMmolDecimal, Known(high) * GlucoseConstants.MgdlPerMmolDecimal)
+            : (Known(low), Known(high));
 
     /// <summary>A two-number range uploaded as a JSON array, Loop's <c>correctionRange</c>.</summary>
     private static (decimal? Low, decimal? High)? Range(IDictionary<string, object>? metadata, string key)
@@ -289,12 +293,12 @@ public static class ExerciseAdjustments
                 .Select(e => e.ValueKind == JsonValueKind.Number && e.TryGetDecimal(out var d) ? d : (decimal?)null)
                 .ToList(),
             IEnumerable<decimal> list => list.Select(d => (decimal?)d).ToList(),
-            IEnumerable<double> list => list.Select(d => double.IsFinite(d) ? d.ToDecimal() : (decimal?)null).ToList(),
+            IEnumerable<double> list => list.Select(d => Decimal(d)).ToList(),
             _ => null,
         };
         return numbers is [{ } low, { } high] ? (low, high) : null;
     }
 
     private static decimal? Decimal(double? value) =>
-        value is { } v && double.IsFinite(v) ? v.ToDecimal() : null;
+        value.OrUnknown(ValueLimits.Unscaled)?.ToDecimal();
 }

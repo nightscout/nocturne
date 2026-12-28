@@ -21,7 +21,7 @@ namespace Nocturne.API.Middleware.Handlers;
 /// <remarks>
 /// Runs before <see cref="SessionCookieHandler"/> (priority 40 &lt; 50) so an active grant takes
 /// precedence over the operator's ordinary session on the granted tenant. If there is no grant
-/// cookie, the token is invalid or revoked, the marker is missing, or the pinned tenant doesn't match the
+/// cookie, the token is invalid or revoked, the session it was asked for with has ended, the marker is missing, or the pinned tenant doesn't match the
 /// resolved subdomain, this handler <see cref="AuthResult.Skip">skips</see> so the chain falls
 /// through to the normal session (which, for a non-member, is then rejected by the membership
 /// check in <see cref="AuthenticationMiddleware"/>). Requiring the <c>platform_access</c> marker
@@ -45,6 +45,7 @@ public class PlatformAccessCookieHandler : IAuthHandler
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly ILogger<PlatformAccessCookieHandler> _logger;
     private readonly OidcOptions _options;
+    private readonly TimeProvider _time;
 
     /// <summary>
     /// Creates a new instance of <see cref="PlatformAccessCookieHandler"/>.
@@ -52,8 +53,10 @@ public class PlatformAccessCookieHandler : IAuthHandler
     public PlatformAccessCookieHandler(
         IServiceScopeFactory scopeFactory,
         ILogger<PlatformAccessCookieHandler> logger,
-        IOptions<OidcOptions> options)
+        IOptions<OidcOptions> options,
+        TimeProvider time)
     {
+        _time = time;
         _scopeFactory = scopeFactory;
         _logger = logger;
         _options = options.Value;
@@ -99,6 +102,15 @@ public class PlatformAccessCookieHandler : IAuthHandler
             return AuthResult.Skip();
         }
 
+        if (!await CallerSessionLiveness.IsLiveAsync(
+                scope.ServiceProvider.GetRequiredService<IFirstPartyTokenRepository>(),
+                claims.SubjectId, claims.SessionId, _time.GetUtcNow().UtcDateTime, context.RequestAborted))
+        {
+            _logger.LogInformation(
+                "Platform-access grant rejected: the session subject {SubjectId} asked for it with has ended", claims.SubjectId);
+            return AuthResult.Skip();
+        }
+
         _logger.LogInformation(
             "Platform-admin access grant accepted for subject {SubjectId} on tenant {TenantId}",
             claims.SubjectId, tenant.TenantId);
@@ -115,6 +127,7 @@ public class PlatformAccessCookieHandler : IAuthHandler
             RawToken = grant,
             TokenId = Guid.TryParse(claims.JwtId, out var jwtId) ? jwtId : null,
             ExpiresAt = claims.ExpiresAt,
+            SessionId = claims.SessionId,
         });
     }
 }

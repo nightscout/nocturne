@@ -78,6 +78,13 @@ public static class SleepReportCalculator
         };
     }
 
+    /// <summary>Whether <paramref name="ms"/> can be the time a person took to fall asleep: a day at most.</summary>
+    public static bool IsLatency(long ms) => ms is >= 0 and <= 24 * 60 * 60 * 1000;
+
+    /// <summary>The start of <paramref name="session"/> plus its latency, or null when that is unknown.</summary>
+    private static DateTime? FellAsleepAt(SleepSession session) =>
+        session.SleepLatencyMs is { } ms && IsLatency(ms) ? session.StartTime.AddMilliseconds(ms) : null;
+
     // ── Overnight TIR ─────────────────────────────────────────────────────
 
     /// <summary>
@@ -90,9 +97,7 @@ public static class SleepReportCalculator
     public static SleepOvernightTir? ComputeOvernightTir(
         SleepSession session, IEnumerable<SensorGlucose> allGlucose, GlycemicThresholds thresholds)
     {
-        var asleepAt = session.SleepLatencyMs.HasValue
-            ? session.StartTime.AddMilliseconds(session.SleepLatencyMs.Value)
-            : session.StartTime;
+        var asleepAt = FellAsleepAt(session) ?? session.StartTime;
         var readings = allGlucose
             .Where(g => g.Timestamp >= asleepAt && g.Timestamp <= session.EndTime)
             .ToList();
@@ -140,9 +145,7 @@ public static class SleepReportCalculator
         IEnumerable<SleepStageInterval> stages,
         GlycemicThresholds thresholds)
     {
-        var asleepAt = session.SleepLatencyMs.HasValue
-            ? session.StartTime.AddMilliseconds(session.SleepLatencyMs.Value)
-            : session.StartTime;
+        var asleepAt = FellAsleepAt(session) ?? session.StartTime;
         var readings = allGlucose.Where(g => g.Timestamp >= asleepAt && g.Timestamp <= session.EndTime);
 
         var stageList = stages.ToList();
@@ -227,9 +230,8 @@ public static class SleepReportCalculator
             .OrderBy(g => g.Timestamp)
             .ToList();
 
-        var sleepOnset = session.SleepLatencyMs.HasValue
-            ? session.StartTime.AddMilliseconds(session.SleepLatencyMs.Value)
-            : stages.Where(s => s.Stage is not SleepStageType.Awake and not SleepStageType.AwakeInBed)
+        var sleepOnset = FellAsleepAt(session)
+            ?? stages.Where(s => s.Stage is not SleepStageType.Awake and not SleepStageType.AwakeInBed)
                     .MinBy(s => s.StartTime)?.StartTime ?? session.StartTime;
 
         return awakeIntervals.Select(interval =>

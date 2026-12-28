@@ -106,19 +106,25 @@ public sealed class CurrentBasalReader(
     /// then the one of another source that would take over from it, and so on. While a suspension stands over them, the
     /// ones that have an end and no known rate count too, because they run on after the resume. Empty when there is none.
     /// </summary>
-    public async Task<IReadOnlyList<TempBasal>> ReadRunningRecordsAsync(DateTime at, CancellationToken cancellationToken)
-    {
-        var now = at.ToMills();
-        var (tempBasals, suspensions) = await ReadRecordsAsync(ActingWindowStart(now), now, cancellationToken, stored: true);
-        var running = new List<TempBasal>();
-        while (running.Count < tempBasals.Count
-            && (RecordAt(tempBasals, suspensions, now) ?? EndedRecordUnderSuspensionAt(tempBasals, now)) is { } record)
-        {
-            running.Add(record);
-            tempBasals[tempBasals.IndexOf(record)] = record.WithSpan(record.StartMills, now);
-        }
+    public async Task<IReadOnlyList<TempBasal>> ReadRunningRecordsAsync(DateTime at, CancellationToken cancellationToken) =>
+        (await ReadRunningRecordsBetweenAsync(at, at, cancellationToken))(at);
 
-        return running;
+    /// <summary>
+    /// <see cref="ReadRunningRecordsAsync"/> at any instant from <paramref name="first"/> to <paramref name="last"/>, from
+    /// one read. An end the caller gives a record it got counts at the instants it asks for next.
+    /// </summary>
+    public async Task<Func<DateTime, IReadOnlyList<TempBasal>>> ReadRunningRecordsBetweenAsync(
+        DateTime first, DateTime last, CancellationToken cancellationToken)
+    {
+        var (tempBasals, suspensions) = await ReadRecordsAsync(
+            ActingWindowStart(first.ToMills()), last.ToMills(), cancellationToken, stored: true);
+        return at =>
+        {
+            var now = at.ToMills();
+            var from = StatisticsService.TempBasalReadStart(ActingWindowStart(now).ToUtcDateTime()).ToMills();
+            return StatisticsService.RecordsDeliveringAt(
+                tempBasals.Where(t => t.StartMills >= from && t.StartMills <= now), suspensions, now);
+        };
     }
 
     /// <summary>
@@ -189,13 +195,6 @@ public sealed class CurrentBasalReader(
         StatisticsService
             .ClipOverlappingTempBasals(tempBasals, suspensions, now + 1)
             .FirstOrDefault(p => p.StartMills <= now && p.EndMills > now);
-
-    private static TempBasal? RecordAt(List<TempBasal> tempBasals, PumpSuspensions suspensions, long now) =>
-        PieceAt(tempBasals, suspensions, now) is { } piece ? RecordOf(piece, tempBasals) : null;
-
-    /// <summary>One with no end does not run on after the suspension, so it is none.</summary>
-    private static TempBasal? EndedRecordUnderSuspensionAt(List<TempBasal> tempBasals, long now) =>
-        RecordAt(tempBasals, PumpSuspensions.None, now) is { EndMills: not null } record ? record : null;
 
     private static TempBasal? RecordOf(TempBasal piece, List<TempBasal> records) =>
         records.Find(t => t.Id == piece.Id && t.RecordStartMills == piece.RecordStartMills

@@ -111,6 +111,7 @@ describe("the editor's words", () => {
       "goal_owner_only",
       "goal_predecessor_proposed",
       "goal_predecessor_replaced",
+      "goal_too_many_proposals",
       "goal_wrong_state",
     ]);
     expect(owner.goal_active_for_fact).toBe(inForceLine(true));

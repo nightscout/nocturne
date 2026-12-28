@@ -120,6 +120,37 @@ public class TreatmentSocketCollectionTests
         _created.Should().BeEmpty();
     }
 
+    /// <summary>An effective switch is served as a Note, and a Note beside it is another event.</summary>
+    [Theory]
+    [InlineData(0, false)]
+    [InlineData(1000, false)]
+    [InlineData(0, true)]
+    public async Task A_note_does_not_match_an_effective_profile_switch(long after, bool deleted)
+    {
+        var effective = Stored(StoredId, T0 + after, "Note");
+        effective.OriginalProfileName = "Night";
+        (deleted ? _deleted : _window).Add(effective);
+        _treatments.Setup(t => t.IsTreatmentDeletedByUserAsync(StoredId, It.IsAny<CancellationToken>())).ReturnsAsync(true);
+
+        var answer = await Add($$"""{"created_at":"{{At}}","eventType":"Note","notes":"x"}""");
+
+        answer.Should().ContainSingle().Which.Written.Should().BeTrue();
+        _saved.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task An_effective_profile_switch_matches_itself()
+    {
+        var effective = Stored(StoredId, T0, "Note");
+        effective.OriginalProfileName = "Night";
+        _window = [effective];
+
+        var answer = await Add($$"""{"created_at":"{{At}}","eventType":"Note","originalProfileName":"Night"}""");
+
+        answer.Should().ContainSingle().Which.Written.Should().BeFalse();
+        _created.Should().BeEmpty();
+    }
+
     [Fact]
     public async Task A_treatment_that_names_no_client_id_does_not_match_one_that_names_one()
     {

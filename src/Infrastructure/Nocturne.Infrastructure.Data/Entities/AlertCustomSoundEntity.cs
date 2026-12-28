@@ -25,8 +25,11 @@ public class AlertCustomSoundEntity : ITenantScoped
     /// Display name of the sound file
     /// </summary>
     [Column("name")]
-    [MaxLength(128)]
+    [MaxLength(MaxNameLength)]
     public string Name { get; set; } = string.Empty;
+
+    /// <summary>The length of <see cref="Name"/>.</summary>
+    public const int MaxNameLength = 128;
 
     /// <summary>
     /// MIME type of the sound file (e.g., "audio/mpeg")

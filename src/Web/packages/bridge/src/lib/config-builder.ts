@@ -31,6 +31,11 @@ export function buildConfig(userConfig: Partial<BridgeConfig>): CompleteBridgeCo
       transports: userConfig.socketio?.transports || ["websocket", "polling"],
       pingTimeout: userConfig.socketio?.pingTimeout || 60000,
       pingInterval: userConfig.socketio?.pingInterval || 25000,
+      forwarded: {
+        forwardLimit: process.env.ForwardedHeaders__ForwardLimit,
+        knownProxies: process.env.ForwardedHeaders__KnownProxies,
+        knownNetworks: process.env.ForwardedHeaders__KnownNetworks,
+      },
     },
     logging: {
       level: userConfig.logging?.level || process.env[EnvironmentVariables.LogLevel] || "info",

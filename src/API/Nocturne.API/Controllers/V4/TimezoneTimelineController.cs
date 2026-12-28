@@ -1,10 +1,13 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Nocturne.API.Attributes;
+using Nocturne.API.Authorization;
 using Nocturne.API.Models;
+using Nocturne.API.RateLimiting;
 using Nocturne.API.Services.Connectors;
 using Nocturne.Connectors.Core.Extensions;
 using Nocturne.Connectors.Glooko.Configurations;
+using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Timezones;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Services;
@@ -118,14 +121,26 @@ public class TimezoneTimelineController : ControllerBase, IWriteScopedController
     /// running, no other starts, and the running one is returned. Read its progress with <see cref="GetRecorrection"/>.
     /// </summary>
     /// <param name="request">Optional UTC lower bound for every connector. When null, each starts from its own re-correction start.</param>
+    /// <param name="limiter">Bounds the syncs a delegated credential starts.</param>
+    /// <param name="tenant">The tenant whose allowance the syncs count against.</param>
     /// <param name="cancellationToken">Cancels the start, not the re-import.</param>
     [HttpPost("recorrect")]
     [RequireDeclaredWriteScope]
     [RemoteCommand(Invalidates = ["GetRecorrection"])]
     public async Task<ActionResult<Recorrection>> Recorrect(
         [FromBody] RecorrectRequest request,
-        CancellationToken cancellationToken) =>
-        Ok(await _recorrections.StartAsync(request.From, cancellationToken));
+        [FromServices] DelegatedConnectorSyncLimiter limiter,
+        [FromServices] ITenantAccessor tenant,
+        CancellationToken cancellationToken)
+    {
+        if (RequireInteractiveSessionAttribute.Refuses(HttpContext)
+            && limiter.Refuses(
+                tenant.TenantId,
+                (await _recorrections.ListConnectorsAsync(cancellationToken)).Select(r => r.ConnectorId)) is { } refused)
+            return refused;
+
+        return Ok(ConnectorStateReadScopeGuard.Redact(await _recorrections.StartAsync(request.From, cancellationToken), HttpContext));
+    }
 
     /// <summary>
     /// The re-import that is running, or else the last one, with how far each connector is or how it ended.
@@ -134,7 +149,7 @@ public class TimezoneTimelineController : ControllerBase, IWriteScopedController
     [RequireScope(Scope.TherapyRead)]
     [RemoteQuery]
     public async Task<ActionResult<Recorrection>> GetRecorrection(CancellationToken cancellationToken) =>
-        Ok(await _recorrections.GetLatestAsync(cancellationToken));
+        Ok(ConnectorStateReadScopeGuard.Redact(await _recorrections.GetLatestAsync(cancellationToken), HttpContext));
 
     /// <summary>
     /// Diagnostic view of the device-clock evidence behind automatic corrections: the stored

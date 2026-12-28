@@ -64,6 +64,7 @@ public class NotificationsController : ControllerBase
     [HttpGet("notifications/ack")]
     [Authorize]
     [RequireScope(Scope.AlertsAcknowledge)]
+    [RequireSameOrigin(CookieCallersOnly = true, ScriptRequestsOnly = true)]
     [NightscoutEndpoint("/api/v1/notifications/ack")]
     [Produces("text/plain")]
     [ProducesResponseType(typeof(string), StatusCodes.Status200OK)]

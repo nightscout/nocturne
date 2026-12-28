@@ -37,6 +37,9 @@ public interface ISleepSessionRepository
         SleepSource? source = null,
         CancellationToken cancellationToken = default);
 
+    /// <summary>The number of sessions that start in <c>[from, to]</c>, a null bound being none.</summary>
+    Task<int> CountSessionsStartingInAsync(DateTime? from, DateTime? to, CancellationToken cancellationToken = default);
+
     /// <summary>
     /// Whether any session overlaps <c>[from, to)</c>: starts before <paramref name="to"/> and ends at or after
     /// <paramref name="from"/>. Reads one row at most.

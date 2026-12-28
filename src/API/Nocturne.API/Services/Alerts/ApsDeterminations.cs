@@ -24,7 +24,7 @@ internal static class ApsDeterminations
     /// </remarks>
     public static ApsDetermination Of(ApsSnapshot snapshot) => new(
         DateTime.SpecifyKind(snapshot.Timestamp, DateTimeKind.Utc),
-        snapshot.EventualBg?.ToDecimal(),
+        snapshot.EventualBg.OrUnknown(ValueLimits.GlucoseMgdl)?.ToDecimal(),
         CarbsRequired(snapshot));
 
     private static decimal? CarbsRequired(ApsSnapshot snapshot) =>
