@@ -1,3 +1,4 @@
+using Nocturne.API.Tests.TestDoubles;
 using System.Text;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
@@ -72,6 +73,8 @@ public class ConnectorHealthErrorMessageTests : IDisposable
             new TestAuditActor(),
             Mock.Of<ITenantAccessor>(),
             new ConfigurationBuilder().Build(),
+            FixedOnlySite.Yes,
+            NoPrivateOrigins.Instance,
             Mock.Of<IHostEnvironment>(),
             Enumerable.Empty<IConnectorCacheInvalidator>(),
             TimeProvider.System,

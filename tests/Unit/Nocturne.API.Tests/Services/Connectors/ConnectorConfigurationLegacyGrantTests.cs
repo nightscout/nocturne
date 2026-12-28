@@ -1,3 +1,4 @@
+using Nocturne.API.Tests.TestDoubles;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -75,6 +76,8 @@ public class ConnectorConfigurationLegacyGrantTests : IDisposable
             _auditContext,
             Mock.Of<ITenantAccessor>(),
             configuration,
+            FixedOnlySite.Yes,
+            NoPrivateOrigins.Instance,
             environment,
             Enumerable.Empty<IConnectorCacheInvalidator>(),
             TimeProvider.System,

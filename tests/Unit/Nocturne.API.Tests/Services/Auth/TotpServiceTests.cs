@@ -118,6 +118,22 @@ public class TotpServiceTests : IDisposable
 
     [Fact]
     [Trait("Category", "Unit")]
+    public async Task CompleteSetupAsync_OfOneSetupTwice_StoresOneCredential()
+    {
+        var service = CreateService();
+        SeedSubject(TestUsername, _subjectId);
+        var setup = await service.GenerateSetupAsync(_subjectId, TestUsername);
+        var code = GenerateValidCode(setup.Base32Secret);
+
+        var first = await service.CompleteSetupAsync(code, "Label", setup.ChallengeToken, _subjectId);
+        var second = await service.CompleteSetupAsync(code, "Label", setup.ChallengeToken, _subjectId);
+
+        second.CredentialId.Should().Be(first.CredentialId);
+        (await _dbContext.TotpCredentials.AsNoTracking().CountAsync()).Should().Be(1);
+    }
+
+    [Fact]
+    [Trait("Category", "Unit")]
     public async Task CompleteSetupAsync_WithInvalidCode_Throws()
     {
         var service = CreateService();

@@ -128,6 +128,9 @@ public enum GoalChange
 
     /// <summary>A next step names a fact other than the goal it follows.</summary>
     OtherFact,
+
+    /// <summary>The member already has <see cref="GoalLimits.MaxOpenProposals"/> proposals that no owner answered.</summary>
+    TooManyProposals,
 }
 
 /// <summary>A write of a goal, and the goal as written when <see cref="Change"/> is changed.</summary>
@@ -143,4 +146,10 @@ public static class GoalLimits
 
     /// <summary>The most days a goal covers: the longest range a report reads.</summary>
     public const int MaxDays = 90;
+
+    /// <summary>
+    /// The most proposals of one member that wait for an owner. Every read of the goals reads each of them, and a
+    /// person has a few goals in force at a time.
+    /// </summary>
+    public const int MaxOpenProposals = 20;
 }

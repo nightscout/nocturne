@@ -78,6 +78,8 @@ public class ConnectorConfigurationDelegatedChangeTests : IDisposable
             new TestAuditActor(),
             SettableTenantAccessor.Resolved(tenantId),
             _instance,
+            FixedOnlySite.Yes,
+            NoPrivateOrigins.Instance,
             Mock.Of<IHostEnvironment>(),
             [_invalidator.Object],
             TimeProvider.System,
@@ -253,7 +255,7 @@ public class ConnectorConfigurationDelegatedChangeTests : IDisposable
         var controller = Controller(AuthType.OAuthAccessToken);
 
         (await controller.SaveConfiguration(
-                NocturneRemote, JsonDocument.Parse("""{"url":"https://remote.example"}"""), default))
+                NocturneRemote, JsonDocument.Parse("""{"url":"https://remote.example"}"""), approvedOrigins: null, default))
             .Result.Should().BeOfType<OkObjectResult>();
 
         (await controller.SaveSecrets(
@@ -308,7 +310,7 @@ public class ConnectorConfigurationDelegatedChangeTests : IDisposable
         (await controller.SaveSecrets(Nightscout, [], default)).Should().BeOfType<OkObjectResult>();
         var result = await controller.SaveConfiguration(
             Nightscout,
-            JsonDocument.Parse("""{"url":"https://attacker.example","writeBackEnabled":true}"""),
+            JsonDocument.Parse("""{"url":"https://attacker.example","writeBackEnabled":true}"""), approvedOrigins: null,
             default);
 
         ShouldBeRefused(result, "url");
@@ -345,7 +347,7 @@ public class ConnectorConfigurationDelegatedChangeTests : IDisposable
         (await controller.SaveSecrets(Nightscout, [], default)).Should().BeOfType<OkObjectResult>();
         (await controller.SaveConfiguration(
                 Nightscout,
-                JsonDocument.Parse("""{"url":"https://other.example","writeBackEnabled":true}"""),
+                JsonDocument.Parse("""{"url":"https://other.example","writeBackEnabled":true}"""), approvedOrigins: null,
                 default))
             .Result.Should().BeOfType<OkObjectResult>();
     }
@@ -381,7 +383,7 @@ public class ConnectorConfigurationDelegatedChangeTests : IDisposable
         await SeedAsync(connector, stored, new() { [secret] = "s" });
 
         var result = await Controller(AuthType.SessionCookie, RoleSeeds.Caretaker)
-            .SaveConfiguration(connector, JsonDocument.Parse(proposed), default);
+            .SaveConfiguration(connector, JsonDocument.Parse(proposed), approvedOrigins: null, default);
 
         ShouldBeRefused(result, key);
         (await StoredAsync(connector)).Should().NotContain("attacker");
@@ -396,7 +398,7 @@ public class ConnectorConfigurationDelegatedChangeTests : IDisposable
         await SeedAsync(connector, stored, []);
 
         var result = await Controller(AuthType.SessionCookie, RoleSeeds.Caretaker)
-            .SaveConfiguration(connector, JsonDocument.Parse(proposed), default);
+            .SaveConfiguration(connector, JsonDocument.Parse(proposed), approvedOrigins: null, default);
 
         result.Result.Should().BeOfType<OkObjectResult>();
         (await StoredAsync(connector)).Should().Contain("https://attacker.example");
@@ -411,7 +413,7 @@ public class ConnectorConfigurationDelegatedChangeTests : IDisposable
         await SeedAsync(connector, stored, new() { [secret] = "s" });
 
         var result = await Controller(AuthType.SessionCookie, RoleSeeds.Admin)
-            .SaveConfiguration(connector, JsonDocument.Parse(proposed), default);
+            .SaveConfiguration(connector, JsonDocument.Parse(proposed), approvedOrigins: null, default);
 
         result.Result.Should().BeOfType<OkObjectResult>();
         (await StoredAsync(connector)).Should().Contain("https://attacker.example");
@@ -435,7 +437,7 @@ public class ConnectorConfigurationDelegatedChangeTests : IDisposable
         await SeedAsync(Nightscout, """{"url":"https://mine.example"}""", []);
 
         var result = await Controller(AuthType.SessionCookie, RoleSeeds.Caretaker).SaveConfiguration(
-            Nightscout, JsonDocument.Parse("""{"url":"https://mine.example","writeBackEnabled":true}"""), default);
+            Nightscout, JsonDocument.Parse("""{"url":"https://mine.example","writeBackEnabled":true}"""), approvedOrigins: null, default);
 
         ShouldBeRefused(result, "writeBackEnabled");
     }
@@ -446,7 +448,7 @@ public class ConnectorConfigurationDelegatedChangeTests : IDisposable
         await SeedAsync(Nightscout, """{"url":"https://mine.example"}""", new() { ["apiSecret"] = "s" });
 
         var result = await Controller(AuthType.SessionCookie, RoleSeeds.Caretaker).SaveConfiguration(
-            Nightscout, JsonDocument.Parse("""{"url":"https://mine.example","maxCount":500}"""), default);
+            Nightscout, JsonDocument.Parse("""{"url":"https://mine.example","maxCount":500}"""), approvedOrigins: null, default);
 
         result.Result.Should().BeOfType<OkObjectResult>();
     }
@@ -479,7 +481,7 @@ public class ConnectorConfigurationDelegatedChangeTests : IDisposable
     }
 
     private async Task<IReadOnlyList<string>> SavedLockedKeysAsync(string role, string connector, string configuration) =>
-        (await Controller(AuthType.SessionCookie, role).SaveConfiguration(connector, JsonDocument.Parse(configuration), default))
+        (await Controller(AuthType.SessionCookie, role).SaveConfiguration(connector, JsonDocument.Parse(configuration), approvedOrigins: null, default))
         .Result.Should().BeOfType<OkObjectResult>().Subject
         .Value.Should().BeOfType<ConnectorConfigurationResponse>().Subject.LockedKeys;
 
@@ -547,6 +549,35 @@ public class ConnectorConfigurationDelegatedChangeTests : IDisposable
         (await StoredAsync(Nightscout)).Should().Contain("https://mine.example");
     }
 
+    // ---- a write between the judgement and the save ----
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Delegated_AChangeJudgedBeforeASecretWasSaved_IsJudgedAgain(bool stored)
+    {
+        if (stored)
+            await _service.SaveConfigurationAsync(Nightscout, JsonDocument.Parse("""{"url":"https://mine.example"}"""));
+        var guard = new Mock<IConnectorConfigurationGuard>();
+        guard.Setup(g => g.GetGuardedKeysAsync(It.IsAny<string>(), It.IsAny<StoredConnectorConfiguration>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
+        var judged = 0;
+        guard.Setup(g => g.GetGuardedRefusalsAsync(
+                It.IsAny<string>(), It.IsAny<JsonDocument>(), It.IsAny<StoredConnectorConfiguration?>(), It.IsAny<CancellationToken>()))
+            .Returns(async (string connector, JsonDocument configuration, StoredConnectorConfiguration? read, CancellationToken ct) =>
+            {
+                var refusals = await _service.GetGuardedRefusalsAsync(connector, configuration, read, ct);
+                if (judged++ == 0)
+                    await _service.SaveSecretsAsync(connector, new() { ["apiSecret"] = "s" }, modifiedBy: null, saver: null);
+                return refusals;
+            });
+
+        var result = await Controller(AuthType.OAuthAccessToken, RoleSeeds.Owner, guard.Object)
+            .SaveConfiguration(Nightscout, JsonDocument.Parse("""{"url":"https://other.example"}"""), approvedOrigins: null, default);
+
+        ShouldBeRefused(result, "url");
+        (await StoredAsync(Nightscout)).Should().NotContain("other.example");
+    }
+
     // ---- helpers ----
 
     private async Task SeedAsync(string connector, string configuration, Dictionary<string, string> secrets)
@@ -561,7 +592,7 @@ public class ConnectorConfigurationDelegatedChangeTests : IDisposable
 
     private Task<ActionResult<ConnectorConfigurationResponse>> SaveAsync(
         AuthType authType, string connector, string configuration) =>
-        Controller(authType).SaveConfiguration(connector, JsonDocument.Parse(configuration), default);
+        Controller(authType).SaveConfiguration(connector, JsonDocument.Parse(configuration), approvedOrigins: null, default);
 
     private static string ShouldBeRefused(ActionResult<ConnectorConfigurationResponse> result, string key)
     {
@@ -576,7 +607,7 @@ public class ConnectorConfigurationDelegatedChangeTests : IDisposable
 
     private ConfigurationController Controller(AuthType authType) => Controller(authType, RoleSeeds.Owner);
 
-    private ConfigurationController Controller(AuthType authType, string role)
+    private ConfigurationController Controller(AuthType authType, string role, IConnectorConfigurationGuard? guard = null)
     {
         var httpContext = new DefaultHttpContext();
         httpContext.Items["AuthContext"] = new AuthContext
@@ -588,7 +619,7 @@ public class ConnectorConfigurationDelegatedChangeTests : IDisposable
         httpContext.Items["GrantedScopes"] = MemberScopeResolver.Resolve(
             new HashSet<string>(RoleSeeds.Permissions[role]), AuthType.SessionCookie, new HashSet<string>());
 
-        return new ConfigurationController(_service, _service, NullLogger<ConfigurationController>.Instance)
+        return new ConfigurationController(_service, guard ?? _service, NullLogger<ConfigurationController>.Instance)
         {
             ControllerContext = new ControllerContext { HttpContext = httpContext },
             ProblemDetailsFactory = new EchoingProblemDetailsFactory(),

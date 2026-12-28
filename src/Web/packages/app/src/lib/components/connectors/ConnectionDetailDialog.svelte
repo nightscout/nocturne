@@ -16,6 +16,7 @@
     keep as keepDeviceCredential,
     revoke as revokeDirectGrant,
   } from "#lib/api/generated/directGrants.generated.remote.js";
+  import { acceptOtherPerson } from "#lib/api/generated/configurations.generated.remote.js";
   import { deleteConnectionRecords } from "#lib/api/generated/services.generated.remote.js";
   import * as Dialog from "#lib/components/ui/dialog/index.js";
   import * as Collapsible from "#lib/components/ui/collapsible/index.js";
@@ -40,6 +41,7 @@
   import { toast } from "svelte-sonner";
   import { getOAuthScopeDescription } from "#lib/constants/oauth-scopes.js";
   import { describeSubmitError } from "#lib/forms/submit-error.js";
+  import FormError from "#lib/forms/FormError.svelte";
   import SignInGate from "#lib/components/auth/SignInGate.svelte";
   import { confirmIdentity } from "#lib/components/auth/confirm-identity.svelte.js";
   import { dataTypeLabel } from "#lib/utils/data-type-labels.svelte.js";
@@ -170,6 +172,22 @@
     }
   }
 
+  let acceptingPerson = $state(false);
+  let acceptError = $state<string | null>(null);
+
+  async function handleAcceptPerson(connectorId: string, personId: string) {
+    acceptingPerson = true;
+    acceptError = null;
+    try {
+      await acceptOtherPerson({ connectorName: connectorId, request: { personId } });
+      onQuickSync(connectorId);
+    } catch (err) {
+      acceptError = describeSubmitError(err, "Failed to change the person. Try again.");
+    } finally {
+      acceptingPerson = false;
+    }
+  }
+
   function handleKeep(grantId: string) {
     return runCredentialWrite(
       grantId,
@@ -247,7 +265,7 @@
   {/if}
 {/snippet}
 
-<Dialog.Root bind:open onOpenChange={() => (writeError = null)}>
+<Dialog.Root bind:open onOpenChange={() => (writeError = acceptError = null)}>
   <Dialog.Content class="flex max-h-[85vh] max-w-lg flex-col">
     {#if connection}
       {@const name = connection.name ?? "API token"}
@@ -261,7 +279,10 @@
                 <BadgeCheck class="mr-1 h-3 w-3" />
                 Verified
               </Badge>
-            {:else if connection.identity === OAuthClientIdentity.Unverified}
+            {:else if
+              connection.identity === OAuthClientIdentity.Unverified ||
+              connection.identity === OAuthClientIdentity.Claimed
+            }
               <Badge variant="outline" class="shrink-0">Unverified</Badge>
             {:else}
               <Badge variant="outline" class="shrink-0">Self-registered</Badge>
@@ -354,6 +375,40 @@
                 <CircleAlert class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
                 {syncReasonText(connection.errorReason, connection.sourceEnd, connection.errorRead)}
               </p>
+              {#if canSetUp && connection.connectorId && connection.otherPerson?.id}
+                {@const connectorId = connection.connectorId}
+                {@const person = connection.otherPerson}
+                <p class="text-sm">
+                  The account now shows {person.name || person.id}. If this is the person whose data
+                  you want, use their data. If not, correct the account, or set the person in the
+                  connector settings.
+                </p>
+                <ConfirmDialog
+                  title="Use the data of this person"
+                  confirmLabel="Use this person"
+                  onConfirm={() => handleAcceptPerson(connectorId, person.id!)}
+                >
+                  {#snippet trigger(props)}
+                    <Button
+                      {...props}
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={acceptingPerson}
+                    >
+                      {#if acceptingPerson}
+                        <Loader2 class="size-3.5 animate-spin" aria-hidden="true" />
+                      {/if}
+                      Use this person
+                    </Button>
+                  {/snippet}
+                  {#snippet description()}
+                    Nocturne adds the data of {person.name || person.id} to the data it already
+                    stored. If the stored data is of a different person, delete it first.
+                  {/snippet}
+                </ConfirmDialog>
+                <FormError issues={acceptError} focusOnShow />
+              {/if}
             {/if}
             {#if connection.clientUri}
               <a

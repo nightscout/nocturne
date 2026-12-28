@@ -54,13 +54,16 @@ public class NotificationsController : ControllerBase
     /// <remarks>
     /// The body is read by hand because Nightscout's careportal posts it form-urlencoded while
     /// NightscoutKit posts JSON, and a <c>[FromBody]</c> parameter accepts only the latter.
+    /// <para>
+    /// The command doses or changes dosing, so it needs the treatment scope besides the notification one.
+    /// </para>
     /// </remarks>
     /// <response code="200">The push was accepted by APNs; the body is <c>OK</c>.</response>
     /// <response code="400">The body is not valid JSON or form data.</response>
     /// <response code="500">Nothing was pushed; the body is the reason.</response>
     [HttpPost("loop")]
     [Authorize]
-    [RequireScope(Scope.AlertsReadWrite)]
+    [RequireScope(true, Scope.AlertsReadWrite, Scope.TreatmentsReadWrite)]
     [NightscoutEndpoint("/api/v2/notifications/loop")]
     [Consumes("application/json", "application/x-www-form-urlencoded")]
     [Produces("text/plain")]

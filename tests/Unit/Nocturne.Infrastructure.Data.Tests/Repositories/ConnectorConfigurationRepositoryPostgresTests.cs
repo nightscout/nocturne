@@ -96,6 +96,31 @@ public class ConnectorConfigurationRepositoryPostgresTests(ConnectorConfiguratio
     }
 
     [Fact]
+    public async Task AnUnchangedSaveWritesOnlyTheRowThatWasRead()
+    {
+        var tenant = await SeedTenantAsync();
+        var configurations = Configurations(tenant);
+        Task<ConnectorConfigurationRecord?> Save(string json, DateTimeOffset? read) =>
+            configurations.SaveConfigurationUnchangedAsync("glooko", json, null, "app", read, CancellationToken.None);
+
+        (await Save("""{"a":1}""", null)).Should().NotBeNull("there is no row yet");
+        (await Save("""{"a":2}""", null)).Should().BeNull("the row was made since");
+
+        var read = (await configurations.FindAsync("glooko", CancellationToken.None))!.LastModified;
+        await configurations.SaveSecretsAsync("glooko", """{"k":"v"}""", "owner", CancellationToken.None);
+        (await Save("""{"a":3}""", read)).Should().BeNull("a secret was saved since");
+
+        read = (await configurations.FindAsync("glooko", CancellationToken.None))!.LastModified;
+        (await Save("""{"a":4}""", read))!.ConfigurationJson.Should().Contain("4");
+
+        read = (await configurations.FindAsync("glooko", CancellationToken.None))!.LastModified;
+        await configurations.DeleteAsync("glooko", CancellationToken.None);
+        (await Save("""{"a":5}""", read)).Should().BeNull("the row was deleted since");
+        (await configurations.ReplaceSecretsAsync("glooko", "{}", """{"k":"w"}""", "run", CancellationToken.None)).Should().BeFalse();
+        (await configurations.FindAsync("glooko", CancellationToken.None)).Should().BeNull();
+    }
+
+    [Fact]
     public async Task TheVendorStateStatementsWriteOneKeyBesideTheOthersAndOnlyInTheScopesTenant()
     {
         var a = await SeedTenantAsync();

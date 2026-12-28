@@ -1,3 +1,4 @@
+using Nocturne.API.Tests.TestDoubles;
 using System.Text.Json;
 using FluentAssertions;
 using Microsoft.AspNetCore.Http;
@@ -64,6 +65,8 @@ public class ConnectorConfigurationAllowedNumbersTests : IDisposable
             new TestAuditActor(),
             Mock.Of<ITenantAccessor>(),
             new ConfigurationBuilder().Build(),
+            FixedOnlySite.Yes,
+            NoPrivateOrigins.Instance,
             Mock.Of<IHostEnvironment>(),
             Enumerable.Empty<IConnectorCacheInvalidator>(),
             TimeProvider.System,
@@ -135,7 +138,7 @@ public class ConnectorConfigurationAllowedNumbersTests : IDisposable
 
         var unchanged = await _controller.SaveConfiguration(
             Nightscout,
-            JsonDocument.Parse("""{"url":"https://other.example","syncIntervalMinutes":15}"""),
+            JsonDocument.Parse("""{"url":"https://other.example","syncIntervalMinutes":15}"""), approvedOrigins: null,
             CancellationToken.None);
         var changed = await SaveAsync(20);
 
@@ -148,7 +151,7 @@ public class ConnectorConfigurationAllowedNumbersTests : IDisposable
     {
         var save = () => _controller.SaveConfiguration(
             Nightscout,
-            JsonDocument.Parse("""{"url":"https://mysite.example","syncIntervalMinutes":"60"}"""),
+            JsonDocument.Parse("""{"url":"https://mysite.example","syncIntervalMinutes":"60"}"""), approvedOrigins: null,
             CancellationToken.None);
 
         await save.Should().NotThrowAsync();
@@ -163,6 +166,6 @@ public class ConnectorConfigurationAllowedNumbersTests : IDisposable
     private Task<ActionResult<ConnectorConfigurationResponse>> SaveAsync(int minutes) =>
         _controller.SaveConfiguration(
             Nightscout,
-            JsonDocument.Parse($$"""{"url":"https://mysite.example","syncIntervalMinutes":{{minutes}}}"""),
+            JsonDocument.Parse($$"""{"url":"https://mysite.example","syncIntervalMinutes":{{minutes}}}"""), approvedOrigins: null,
             CancellationToken.None);
 }

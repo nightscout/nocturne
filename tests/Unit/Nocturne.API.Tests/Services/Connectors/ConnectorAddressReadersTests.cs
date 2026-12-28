@@ -63,6 +63,8 @@ public class ConnectorAddressReadersTests : IDisposable
             new AuditContext(),
             Mock.Of<ITenantAccessor>(),
             new ConfigurationBuilder().Build(),
+            FixedOnlySite.Yes,
+            NoPrivateOrigins.Instance,
             Mock.Of<IHostEnvironment>(),
             [],
             TimeProvider.System,

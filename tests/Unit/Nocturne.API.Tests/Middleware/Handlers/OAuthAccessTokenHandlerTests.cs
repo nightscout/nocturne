@@ -214,8 +214,8 @@ public class OAuthAccessTokenHandlerTests
     {
         var grantId = Guid.CreateVersion7();
         _grantService
-            .Setup(g => g.IsGrantLiveAsync(grantId, _tenantId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(true);
+            .Setup(g => g.FindLiveGrantAsync(grantId, _tenantId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new OAuthGrantState(null, null, [Scope.FullAccess], false, null));
 
         var context = Request(MintGrantBoundToken(grantId), Tenant());
 
@@ -229,8 +229,8 @@ public class OAuthAccessTokenHandlerTests
     {
         var grantId = Guid.CreateVersion7();
         _grantService
-            .Setup(g => g.IsGrantLiveAsync(grantId, _tenantId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(true);
+            .Setup(g => g.FindLiveGrantAsync(grantId, _tenantId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new OAuthGrantState(null, null, [Scope.FullAccess], false, null));
 
         var context = Request(MintGrantBoundToken(grantId), Tenant());
 
@@ -247,8 +247,8 @@ public class OAuthAccessTokenHandlerTests
         // stop working on its next request rather than at natural expiry.
         var grantId = Guid.CreateVersion7();
         _grantService
-            .Setup(g => g.IsGrantLiveAsync(grantId, _tenantId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(false);
+            .Setup(g => g.FindLiveGrantAsync(grantId, _tenantId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync((OAuthGrantState?)null);
 
         var context = Request(MintGrantBoundToken(grantId), Tenant());
 

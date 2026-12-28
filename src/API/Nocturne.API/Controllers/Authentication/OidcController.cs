@@ -368,6 +368,7 @@ public class OidcController : ControllerBase
     /// </summary>
     [HttpGet("link")]
     [RequireInteractiveSession]
+    [RequireSameOrigin]
     [DenyDemoSubject]
     [ProducesResponseType(StatusCodes.Status302Found)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -598,18 +599,22 @@ public class OidcController : ControllerBase
     public const string RecoveryLinkedIdentityParameter = "linkedIdentity";
 
     /// <summary>
-    /// List OIDC identities linked to the currently-authenticated subject.
+    /// List OIDC identities linked to the currently-authenticated subject. An app or a token needs identity.read (403 without it).
     /// </summary>
     [HttpGet("link/identities")]
     [DenyDemoSubject]
     [RemoteQuery]
     [ProducesResponseType(typeof(LinkedOidcIdentitiesResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
     public async Task<ActionResult<LinkedOidcIdentitiesResponse>> GetLinkedIdentities()
     {
         var auth = HttpContext.GetAuthContext();
         if (auth == null || !auth.IsAuthenticated || !auth.SubjectId.HasValue)
             return Unauthorized(new { error = "not_authenticated" });
+
+        if (!OwnIdentityReads.Allowed(HttpContext))
+            return new ScopeForbiddenResult([Scope.IdentityRead], requiresAll: false);
 
         var list = await _subjectService.GetLinkedOidcIdentitiesAsync(auth.SubjectId.Value);
         var standing = await _subjectService.GetRelayPasskeyStandingAsync(auth.SubjectId.Value);
@@ -673,6 +678,9 @@ public class OidcController : ControllerBase
         var auth = HttpContext.GetAuthContext();
         if (auth == null || !auth.IsAuthenticated || !auth.SubjectId.HasValue)
             return Unauthorized();
+
+        if (await HttpContext.IsCallerSubjectInactiveAsync(HttpContext.RequestAborted))
+            return Challenge();
 
         // Symmetric factor-count rule is enforced atomically inside the service inside a
         // serializable transaction to prevent TOCTOU races between concurrent removals.
@@ -783,10 +791,13 @@ public class OidcController : ControllerBase
         // Clear session cookies
         ClearSessionCookies();
 
-        await _auditService.LogAsync(AuthAuditEventType.Logout, authContext?.SubjectId, success: true,
-            ipAddress: HttpContext.GetClientAddress(), userAgent: Request.Headers.UserAgent);
+        if (result.EndedSession)
+        {
+            await _auditService.LogAsync(AuthAuditEventType.Logout, authContext?.SubjectId, success: true,
+                ipAddress: HttpContext.GetClientAddress(), userAgent: Request.Headers.UserAgent);
 
-        _logger.LogInformation("User logged out");
+            _logger.LogInformation("User logged out");
+        }
 
         return Ok(
             new LogoutResponse
@@ -799,7 +810,7 @@ public class OidcController : ControllerBase
     }
 
     /// <summary>
-    /// Get current user information.
+    /// Get current user information. The email address and the sign-in provider are null for an app or a token without identity.read.
     /// </summary>
     /// <returns>An <see cref="OidcUserInfo"/> with the user's profile from the current session.</returns>
     /// <response code="200">User information retrieved.</response>
@@ -821,12 +832,20 @@ public class OidcController : ControllerBase
             return Unauthorized(new { error = "user_not_found", message = "User not found" });
         }
 
+        if (!OwnIdentityReads.Allowed(HttpContext))
+        {
+            userInfo.Email = null;
+            userInfo.EmailVerified = null;
+            userInfo.ProviderName = null;
+        }
+
         return Ok(userInfo);
     }
 
     /// <summary>
     /// Get current session information including authentication status, roles, and permissions.
     /// An unauthenticated request returns 200 with <c>IsAuthenticated</c> false rather than 401.
+    /// The email address is null for an app or a token without identity.read.
     /// </summary>
     /// <returns>A <see cref="SessionInfo"/> describing the current session state.</returns>
     /// <remarks>
@@ -872,7 +891,7 @@ public class OidcController : ControllerBase
                 IsAuthenticated = true,
                 SubjectId = authContext.SubjectId,
                 Name = authContext.SubjectName ?? userInfo?.Name,
-                Email = authContext.Email ?? userInfo?.Email,
+                Email = OwnIdentityReads.Allowed(HttpContext) ? authContext.Email ?? userInfo?.Email : null,
                 Roles = roles,
                 Permissions = authContext.Permissions,
                 ExpiresAt = authContext.ExpiresAt,

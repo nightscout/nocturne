@@ -77,6 +77,8 @@ internal static partial class ScheduleInput
 
     private static void CheckTimes(List<string> times, string schedule)
     {
+        if (times.Count > ScheduleEntryTime.MaxEntries)
+            throw new InputRefusedException($"The {schedule} can have at most {ScheduleEntryTime.MaxEntries} time blocks.");
         if (times.Any(t => !TimeOfDay().IsMatch(t)))
             throw new InputRefusedException($"Every time block of the {schedule} needs a start time.");
         if (times.Distinct().Count() != times.Count)

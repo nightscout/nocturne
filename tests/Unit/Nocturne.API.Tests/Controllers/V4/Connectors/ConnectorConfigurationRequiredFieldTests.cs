@@ -119,6 +119,8 @@ public class ConnectorConfigurationRequiredFieldTests : IDisposable
         new TestAuditActor(),
         Mock.Of<ITenantAccessor>(),
         new ConfigurationBuilder().AddInMemoryCollection(settings).Build(),
+        FixedOnlySite.Yes,
+        NoPrivateOrigins.Instance,
         Mock.Of<IHostEnvironment>(),
         [],
         TimeProvider.System,
@@ -141,6 +143,6 @@ public class ConnectorConfigurationRequiredFieldTests : IDisposable
         {
             ControllerContext = new ControllerContext { HttpContext = httpContext },
             ProblemDetailsFactory = new EchoingProblemDetailsFactory(),
-        }.SaveConfiguration(connector, JsonDocument.Parse(configuration), default);
+        }.SaveConfiguration(connector, JsonDocument.Parse(configuration), approvedOrigins: null, default);
     }
 }

@@ -1,3 +1,4 @@
+using Nocturne.API.Tests.TestDoubles;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.Configuration;
@@ -43,6 +44,7 @@ public class ConnectorConfigurationInvalidationTests : IDisposable
     private readonly List<Guid> _nudged = [];
     private Action? _onInvalidated;
     private readonly Mock<ISecretEncryptionService> _encryption = new();
+    private readonly TestAuditActor _actor = new();
     private readonly FailingRepository _configurations;
     private readonly ConnectorConfigurationService _service;
 
@@ -77,9 +79,11 @@ public class ConnectorConfigurationInvalidationTests : IDisposable
             new OAuthGrantRepository(_dbContext.AsFactory()),
             _encryption.Object,
             Mock.Of<ISignalRBroadcastService>(),
-            new TestAuditActor(),
+            _actor,
             SettableTenantAccessor.Resolved(_tenantId),
             new ConfigurationBuilder().Build(),
+            FixedOnlySite.Yes,
+            NoPrivateOrigins.Instance,
             Mock.Of<IHostEnvironment>(),
             [new RecordingInvalidator(_invalidated, () => _onInvalidated?.Invoke()), nudge],
             TimeProvider.System,
@@ -181,6 +185,7 @@ public class ConnectorConfigurationInvalidationTests : IDisposable
         Func<Task>[] writes =
         [
             () => _service.SaveConfigurationAsync(ConnectorName, JsonDocument.Parse("{\"enabled\":true}")),
+            () => Write("unchanged"),
             () => _service.SaveSecretsAsync(ConnectorName, new Dictionary<string, string> { ["password"] = "x" }, modifiedBy: null, saver: null),
             () => _service.SaveConfigurationWithSecretsAsync(
                 ConnectorName, JsonDocument.Parse("{}"), new Dictionary<string, string> { ["password"] = "x" }, modifiedBy: null),
@@ -221,6 +226,19 @@ public class ConnectorConfigurationInvalidationTests : IDisposable
         await _configurations.GetVendorStateAsync(CanonicalName, ConnectorVendorStateKeys.SignInHold, default) is not null;
 
     [Fact]
+    public async Task SaveRuntimeSecretsAsync_LeavesADeletedConnectorDeleted()
+    {
+        await _service.SaveConfigurationAsync(ConnectorName, JsonDocument.Parse("{\"enabled\":true}"));
+        await _service.DeleteConfigurationAsync(ConnectorName);
+
+        var stored = await _service.SaveRuntimeSecretsAsync(
+            ConnectorName, readSecrets: new Dictionary<string, string>(), new Dictionary<string, string> { ["refresh_token"] = "rotated" });
+
+        stored.Should().BeFalse();
+        (await _configurations.FindAsync(CanonicalName, default)).Should().BeNull();
+    }
+
+    [Fact]
     public async Task SetActiveAsync_InvalidatesForTheTenant()
     {
         await _service.SetActiveAsync(ConnectorName, isActive: true);
@@ -239,9 +257,18 @@ public class ConnectorConfigurationInvalidationTests : IDisposable
         (await _service.DeleteConfigurationAsync(ConnectorName)).Should().BeFalse();
     }
 
+    private async Task SaveUnchangedAsync(CancellationToken ct)
+    {
+        var read = await _service.GetStoredAsync(ConnectorName, ct);
+        (await _service.SaveConfigurationUnchangedAsync(
+                ConnectorName, JsonDocument.Parse("{\"enabled\":true}"), read, modifiedBy: null, carried: null, approvedOrigins: null, ct))
+            .Should().NotBeNull();
+    }
+
     private Task Write(string write, CancellationToken ct = default) => write switch
     {
         "save" => _service.SaveConfigurationAsync(ConnectorName, JsonDocument.Parse("{\"enabled\":true}"), ct: ct),
+        "unchanged" => SaveUnchangedAsync(ct),
         "both" => _service.SaveConfigurationWithSecretsAsync(
             ConnectorName, JsonDocument.Parse("{}"), new Dictionary<string, string> { ["password"] = "new" }, modifiedBy: null, ct),
         "secrets" => _service.SaveSecretsAsync(
@@ -253,6 +280,7 @@ public class ConnectorConfigurationInvalidationTests : IDisposable
 
     [Theory]
     [InlineData("save")]
+    [InlineData("unchanged")]
     [InlineData("both")]
     [InlineData("secrets")]
     [InlineData("active")]
@@ -273,6 +301,7 @@ public class ConnectorConfigurationInvalidationTests : IDisposable
 
     [Theory]
     [InlineData("save")]
+    [InlineData("unchanged")]
     [InlineData("both")]
     [InlineData("secrets")]
     [InlineData("active")]
@@ -307,6 +336,64 @@ public class ConnectorConfigurationInvalidationTests : IDisposable
         heldWhenTold.Should().BeFalse();
     }
 
+    /// <summary>The approval of the saved addresses follows the save, so it can fail once the save is stored.</summary>
+    [Theory]
+    [InlineData("save")]
+    [InlineData("unchanged")]
+    [InlineData("both")]
+    public async Task ASaveWhoseAddressesCannotBeApproved_InvalidatesForTheTenant(string write)
+    {
+        _actor.IsPlatformAdmin = true;
+        await _service.SetActiveAsync(ConnectorName, isActive: false);
+        _invalidated.Clear();
+        _configurations.AfterSetState = () => throw new TransientFault();
+
+        var act = () => Write(write);
+
+        await act.Should().ThrowAsync<TransientFault>();
+        _invalidated.Should().ContainSingle().Which.Should().Be((CanonicalName, _tenantId));
+    }
+
+    [Fact]
+    public async Task APlatformAdminWhoLeavesOnceTheirSaveIsStored_StillApprovesItsAddressesBeforeTheCachesAreTold()
+    {
+        _actor.IsPlatformAdmin = true;
+        await _service.SetActiveAsync(ConnectorName, isActive: true);
+        using var request = new CancellationTokenSource();
+        _configurations.AfterWrite = request.Cancel;
+
+        bool? approvedWhenTold = null;
+        _onInvalidated = () => approvedWhenTold = _configurations
+            .GetVendorStateAsync(CanonicalName, ConnectorVendorStateKeys.ApprovedAddresses, default).GetAwaiter().GetResult() is not null;
+
+        await Write("save", request.Token);
+
+        approvedWhenTold.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AcceptingAnotherPerson_InvalidatesForTheTenant(bool answered)
+    {
+        await _service.SetActiveAsync(ConnectorName, isActive: true);
+        await _configurations.SetVendorStateAsync(
+            CanonicalName,
+            FollowedPerson.VendorStateKey,
+            JsonSerializer.SerializeToNode(new FollowedPerson(new ListedPerson("p1", "A"), new ListedPerson("p2", "B")))!,
+            default);
+        _invalidated.Clear();
+        _configurations.AfterSetState = answered ? null : () => throw new TransientFault();
+
+        var act = () => _service.AcceptOtherPersonAsync(ConnectorName, "p2");
+
+        if (answered)
+            (await act()).Should().BeTrue();
+        else
+            await act.Should().ThrowAsync<TransientFault>();
+        _invalidated.Should().ContainSingle().Which.Should().Be((CanonicalName, _tenantId));
+    }
+
     [Fact]
     public async Task SecretsThatCannotBeEncrypted_InvalidateNothing()
     {
@@ -326,6 +413,8 @@ public class ConnectorConfigurationInvalidationTests : IDisposable
 
         public Action? BeforeRemove { get; set; }
 
+        public Action? AfterSetState { get; set; }
+
         private async Task<T> Stored<T>(Task<T> write)
         {
             var written = await write;
@@ -336,6 +425,12 @@ public class ConnectorConfigurationInvalidationTests : IDisposable
         public override Task<ConnectorConfigurationRecord> SaveConfigurationAsync(
             string connectorName, string configurationJson, string? encryptedAddressesJson, string? modifiedBy, CancellationToken ct) =>
             Stored(base.SaveConfigurationAsync(connectorName, configurationJson, encryptedAddressesJson, modifiedBy, ct));
+
+        public override Task<ConnectorConfigurationRecord?> SaveConfigurationUnchangedAsync(
+            string connectorName, string configurationJson, string? encryptedAddressesJson, string? modifiedBy,
+            DateTimeOffset? readLastModified, CancellationToken ct) =>
+            Stored(base.SaveConfigurationUnchangedAsync(
+                connectorName, configurationJson, encryptedAddressesJson, modifiedBy, readLastModified, ct));
 
         public override Task<ConnectorConfigurationRecord> SaveConfigurationWithSecretsAsync(
             string connectorName, string configurationJson, string? encryptedAddressesJson, string secretsJson, string? modifiedBy, CancellationToken ct) =>
@@ -351,6 +446,14 @@ public class ConnectorConfigurationInvalidationTests : IDisposable
 
         public override Task<ConnectorConfigurationRecord?> DeleteAsync(string connectorName, CancellationToken ct) =>
             Stored(base.DeleteAsync(connectorName, ct));
+
+        public override async Task<bool> SetVendorStateAsync(string connectorName, string key, JsonNode value, CancellationToken ct)
+        {
+            ct.ThrowIfCancellationRequested();
+            var stored = await base.SetVendorStateAsync(connectorName, key, value, ct);
+            AfterSetState?.Invoke();
+            return stored;
+        }
 
         public override Task<bool> RemoveVendorStateAsync(string connectorName, string key, CancellationToken ct)
         {
