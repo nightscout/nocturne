@@ -266,12 +266,12 @@ public class SleepSessionRepository : ISleepSessionRepository
         return upserted;
     }
 
-    /// <summary>Settles the fields a person changed on <paramref name="stored"/> in <paramref name="replacement"/>, which takes its place.</summary>
+    /// <summary>Gives <paramref name="replacement"/> what it keeps of <paramref name="stored"/>, whose place it takes (<see cref="PersonEdits"/>).</summary>
     private static async Task KeepEditsAsync(
         NocturneDbContext ctx, SleepSessionEntity stored, SleepSessionEntity replacement, bool sentAsActivity, bool hidden,
         CancellationToken ct)
     {
-        if (!PersonEdits.ReadsWhole(stored, ctx.AuditContext))
+        if (!PersonEdits.ReadsWhole(stored, sentAsActivity, ctx.AuditContext))
             return;
 
         var whole = hidden ? await ctx.WriteWithHistoryClampLiftedAsync(ReadAsync, ct) : await ReadAsync(ct);
