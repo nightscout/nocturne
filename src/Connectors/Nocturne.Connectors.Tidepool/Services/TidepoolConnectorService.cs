@@ -285,7 +285,7 @@ public partial class TidepoolConnectorService
 
         var answered = treatments;
         if (foods is not null && activeTypes.Contains(SyncDataType.CarbIntake))
-            treatments = await WithStoredFoodsAsync(answered, foods, cancellationToken);
+            treatments = await WithStoredCarbsAsync(answered, foods, cancellationToken);
         var mappedBoluses = treatments.Boluses.Where(bolus => bolus.Insulin > 0).ToList();
         var mappedCarbs = treatments.CarbIntakes;
         if (activeTypes.Contains(SyncDataType.Boluses)
@@ -338,7 +338,7 @@ public partial class TidepoolConnectorService
             if (deleted > 0 && treatments.MealEntries.Count > answered.MealEntries.Count
                 && !await PublishByRouteAsync(
                     mappedCarbs, config, cancellationToken,
-                    publish: MealPublishOf(await WithStoredFoodsAsync(answered, foods!, cancellationToken))))
+                    publish: MealPublishOf(await WithStoredCarbsAsync(answered, foods!, cancellationToken))))
             {
                 landed.Remove(SyncDataType.CarbIntake);
                 RecordPublishOutcome(result, SyncDataType.CarbIntake, 0, success: false);
@@ -408,13 +408,16 @@ public partial class TidepoolConnectorService
         return treatments with
         {
             CarbIntakes = [.. treatments.CarbIntakes.Where(carbs => inside.Contains(carbs.LegacyId!))],
-            Wizards =
-            [
-                .. treatments.Wizards.Select(copies => copies.Where(copy => inside.Contains(copy.LegacyId!)).ToList())
-                    .Where(copies => copies.Count > 0),
-            ],
+            Wizards = Inside(treatments.Wizards),
+            Foods = Inside(treatments.Foods),
             MealEntries = [.. meals.SelectMany(meal => meal)],
         };
+
+        List<List<CarbIntake>> Inside(IReadOnlyList<IReadOnlyList<CarbIntake>> entries) =>
+        [
+            .. entries.Select(copies => copies.Where(copy => inside.Contains(copy.LegacyId!)).ToList())
+                .Where(copies => copies.Count > 0),
+        ];
 
         static IEnumerable<string> RecordsOf(MealEntry entry) =>
             entry.Boluses.Select(wizard => wizard.LegacyId).Append(entry.LegacyId);
@@ -423,21 +426,33 @@ public partial class TidepoolConnectorService
     /// <summary>
     ///     <paramref name="treatments"/> with each stored record beside a wizard that the answer lacks. A food that was
     ///     removed from Tidepool can stay stored (<see cref="SourceAnswer"/>), and the carbs of its wizard were held back for it.
+    ///     Carbs that a person deleted count too: Tidepool can give their meal again under another id.
     /// </summary>
-    private async Task<TidepoolTreatments> WithStoredFoodsAsync(
+    private async Task<TidepoolTreatments> WithStoredCarbsAsync(
         TidepoolTreatments treatments, TidepoolFood[] foods, CancellationToken cancellationToken)
     {
-        var wizards = treatments.Wizards.SelectMany(copies => copies).ToList();
-        if (wizards.Count == 0 || Publisher is not { IsAvailable: true } publisher)
+        var carbs = treatments.Wizards.Concat(treatments.Foods).SelectMany(copies => copies).ToList();
+        if (carbs.Count == 0 || Publisher is not { IsAvailable: true } publisher)
             return treatments;
 
         var window = TidepoolV4TreatmentMapper.SameMealWindow + DuplicateMatchingWindow.Width;
         var answered = foods.Select(food => TidepoolV4TreatmentMapper.LegacyIdOf(food?.Id))
             .Concat(treatments.Boluses.Select(bolus => bolus.LegacyId!)).ToHashSet(StringComparer.Ordinal);
+        var deleted = (await publisher.Treatments.GetDeletedCarbIntakesAsync(
+                ConnectorSource, carbs.Min(record => record.Timestamp) - window, carbs.Max(record => record.Timestamp) + window,
+                cancellationToken))
+            .Where(row => !answered.Contains(row.LegacyId!) && IsBeside(row.Timestamp, carbs)).ToList();
+        if (deleted.Count > 0)
+            treatments = TidepoolV4TreatmentMapper.WithDeleted(treatments, deleted);
+
+        var wizards = treatments.Wizards.SelectMany(copies => copies).ToList();
+        if (wizards.Count == 0)
+            return treatments;
+
         var ids = (await publisher.Treatments.GetStoredTreatmentIdsAsync(
                 ConnectorSource, wizards.Min(wizard => wizard.Timestamp) - window, wizards.Max(wizard => wizard.Timestamp) + window,
                 cancellationToken))
-            .Where(row => !answered.Contains(row.Key) && wizards.Any(wizard => (wizard.Timestamp - row.Value).Duration() <= window))
+            .Where(row => !answered.Contains(row.Key) && IsBeside(row.Value, wizards))
             .Select(row => row.Key).ToList();
         if (ids.Count == 0)
             return treatments;
@@ -445,6 +460,9 @@ public partial class TidepoolConnectorService
         var entries = (await publisher.Treatments.GetStoredCarbIntakesAsync(ids, cancellationToken)).Values
             .Select(stored => TidepoolV4TreatmentMapper.EntryOfStored(stored, treatments)).OfType<MealEntry>();
         return treatments with { MealEntries = [.. treatments.MealEntries, .. entries] };
+
+        bool IsBeside(DateTime time, List<CarbIntake> records) =>
+            records.Exists(record => (record.Timestamp - time).Duration() <= window);
     }
 
     /// <summary>

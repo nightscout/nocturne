@@ -913,6 +913,11 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
     }
 
     /// <inheritdoc />
+    public Task<IReadOnlyList<CarbIntake>> GetDeletedCarbIntakesAsync(
+        string source, DateTime from, DateTime to, CancellationToken cancellationToken = default)
+        => _repositories.CarbIntakes.GetDeletedByPersonAsync(source, from, to, cancellationToken);
+
+    /// <inheritdoc />
     public Task<HeldLegacyIds> GetHeldCarbIntakeIdsAsync(
         IReadOnlyCollection<string> legacyIds, CancellationToken cancellationToken = default)
         => _repositories.CarbIntakes.GetHeldLegacyIdsAsync(legacyIds, cancellationToken);

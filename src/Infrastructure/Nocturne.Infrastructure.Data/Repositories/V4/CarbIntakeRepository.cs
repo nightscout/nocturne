@@ -15,6 +15,7 @@ using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Mappers;
 using Nocturne.Infrastructure.Data.Mappers.V4;
 using Nocturne.Infrastructure.Data.Services;
+using Nocturne.Infrastructure.Data.Services.Deduplication;
 using Nocturne.Core.Contracts.V4;
 
 namespace Nocturne.Infrastructure.Data.Repositories.V4;
@@ -115,6 +116,39 @@ public class CarbIntakeRepository : SyncUpsertRepositoryBase<CarbIntake, CarbInt
             ct);
         var hidden = await HiddenAsync(ctx, rows, ct);
         return [.. rows.Select(e => new StoredCarbIntake(ToDomain(e), hidden.Contains(e), e.WriterGrantId, e.IsDuplicate))];
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<CarbIntake>> GetDeletedByPersonAsync(
+        string source, DateTime from, DateTime to, CancellationToken ct = default)
+    {
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        var tombstones = ctx.UserTombstones<CarbIntakeEntity>().Where(e => e.DataSource == source && e.LegacyId != null);
+        // One that a person moved before they deleted it is not at the time the source gave.
+        var ids = await tombstones.Where(e => e.Timestamp >= from && e.Timestamp <= to).Select(e => e.Id)
+            .Union(tombstones.Where(PersonEdits.IsMoved<CarbIntakeEntity>(true)).Select(e => e.Id))
+            .ToListAsync(ct);
+        if (ids.Count == 0)
+            return [];
+
+        var rows = await tombstones.Where(e => ids.Contains(e.Id) && !ctx.CarbIntakes.Any(live => live.LegacyId == e.LegacyId))
+            .ToListAsync(ct);
+        var info = await LinkedRecordTypes.LoadRecordInfoAsync(ctx, RecordType.CarbIntake, [.. rows.Select(e => e.Id)], ct);
+        await LinkedRecordTypes.MarkPersonActsAsync(ctx, RecordType.CarbIntake, info, ct);
+
+        var deleted = new List<CarbIntake>();
+        foreach (var row in rows)
+        {
+            if (info[row.Id].Given is not { RepeatableAt: { } at, RepeatableChanged: false, Carbs: { } carbs })
+                continue;
+            var given = CarbIntakeMapper.ToDomainModel(row);
+            given.Timestamp = at.ToUtcDateTime();
+            given.Carbs = carbs;
+            if (given.Timestamp >= from && given.Timestamp <= to)
+                deleted.Add(given);
+        }
+
+        return deleted;
     }
 
     /// <inheritdoc />

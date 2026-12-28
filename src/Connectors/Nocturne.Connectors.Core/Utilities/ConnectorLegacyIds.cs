@@ -31,6 +31,10 @@ public readonly record struct ConnectorLegacyIds(string Prefix)
     /// </param>
     public string Of(params object?[] parts) => $"{Prefix}_{string.Join('_', parts.Select(part => $"{part}"))}";
 
+    /// <summary>The vendor id that <see cref="Of"/> built <paramref name="legacyId"/> with alone, or null for a key of another prefix.</summary>
+    public string? SourceIdOf(string legacyId) =>
+        legacyId.StartsWith($"{Prefix}_", StringComparison.Ordinal) ? legacyId[(Prefix.Length + 1)..] : null;
+
     /// <summary>
     ///     What follows <paramref name="kind"/> in a key <see cref="Of"/> built with it as the first part, or
     ///     null for any other key.

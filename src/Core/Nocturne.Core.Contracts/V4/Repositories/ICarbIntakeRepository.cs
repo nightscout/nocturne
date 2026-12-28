@@ -117,6 +117,14 @@ public interface ICarbIntakeRepository
     );
 
     /// <summary>
+    /// The carbs that <paramref name="source"/> gave in [<paramref name="from"/>, <paramref name="to"/>] and a person deleted,
+    /// with the time and amount the source gave. One that a person changed first is left out when the audit log no longer says
+    /// what it was, and so is one that is stored again under its legacy id.
+    /// </summary>
+    Task<IReadOnlyList<CarbIntake>> GetDeletedByPersonAsync(
+        string source, DateTime from, DateTime to, CancellationToken ct = default);
+
+    /// <summary>
     /// The intakes of more than zero carbs timestamped in [<paramref name="from"/>, <paramref name="to"/>],
     /// newest first, from the demo source only when <paramref name="demo"/> is set and from every other
     /// source otherwise. Rows flagged as duplicates are included, but one entry that its source holds several

@@ -348,7 +348,7 @@ public sealed class StoringConnectorPublisher(IConnectorStateStore? state = null
     public async Task<bool> PublishMealCarbsAsync(IEnumerable<CarbIntake> records, IReadOnlyList<MealEntry> entries, string source, WriteOrigin origin, CancellationToken cancellationToken = default)
     {
         var live = Stored.Values.OfType<CarbIntake>().ToDictionary(row => row.LegacyId!, row => new HeldCarbs(row.Carbs, row.EditedFields is { Length: > 0 }));
-        var settled = MealCarbs.Settle([.. records], entries, live, new Dictionary<string, HeldCarbs>(), new HashSet<string>());
+        var settled = MealCarbs.Settle([.. records], entries, live, DeletedCarbs.ToDictionary(carbs => carbs.LegacyId!, carbs => new HeldCarbs(carbs.Carbs, false)), DeletedCarbs.Select(carbs => carbs.LegacyId!).ToHashSet());
         await Keep(settled.Write);
         await Remove(key => key.Type == nameof(CarbIntake) && settled.Delete.Contains(key.Key));
         return true;
@@ -457,6 +457,12 @@ public sealed class StoringConnectorPublisher(IConnectorStateStore? state = null
     }
     public Task<IReadOnlyDictionary<Treatment, StoredTreatmentKey>> GetKeptDosesAsync(string source, IReadOnlyCollection<Treatment> treatments, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyDictionary<Treatment, StoredTreatmentKey>>(new Dictionary<Treatment, StoredTreatmentKey>());
     public Task<IReadOnlyDictionary<string, CarbIntake>> GetStoredCarbIntakesAsync(IReadOnlyCollection<string> legacyIds, CancellationToken cancellationToken = default) => Held<CarbIntake>(legacyIds);
+
+    /// <summary>The carb intakes that a person deleted, as the source gave them.</summary>
+    public List<CarbIntake> DeletedCarbs { get; } = [];
+
+    public Task<IReadOnlyList<CarbIntake>> GetDeletedCarbIntakesAsync(string source, DateTime from, DateTime to, CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<CarbIntake>>([.. DeletedCarbs.Where(carbs => carbs.Timestamp >= from && carbs.Timestamp <= to)]);
 
     public async Task<HeldLegacyIds> GetHeldCarbIntakeIdsAsync(IReadOnlyCollection<string> legacyIds, CancellationToken cancellationToken = default) =>
         HeldLegacyIds.None with { Held = (await Held<CarbIntake>(legacyIds)).Keys.ToHashSet() };
