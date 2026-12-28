@@ -104,7 +104,6 @@ public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNig
 
         await ChangeUploadWithDoseAsync(eventType, change);
 
-
         await AssertHeldAsync(change == "bolus over v4" ? 3 : 2);
 
         async Task AssertHeldAsync(double insulin)
