@@ -278,29 +278,42 @@ public sealed class OverlappingDocumentBroadcastTests
     /// <summary>The writes of the health series <paramref name="document"/> belongs to, by a request of its own.</summary>
     private SeriesWrites? Series(object document) => document switch
     {
-        HeartRate record => Writes(record, "heartrate"),
-        StepCount record => Writes(record, "stepcount"),
-        BodyWeight record => Writes(record, "bodyweight"),
-        FluidIntake record => Writes(record, "fluidintake"),
+        HeartRate record => Writes<HeartRate, IHeartRateRepository>(record, (repository, processing) =>
+        {
+            var service = new HeartRateService(repository, processing, _broadcast.Object, Mock.Of<IHealthSourceRule>(), served: _served.OfARequest());
+            return new(() => service.CreateHeartRatesAsync([record], WriteOrigin.Live), () => service.UpdateHeartRateAsync(Id, record), () => service.DeleteHeartRateAsync(Id));
+        }),
+        StepCount record => Writes<StepCount, IObservedHealthSeriesRepository<StepCount>>(record, (repository, processing) =>
+        {
+            var service = new StepCountService(repository, processing, _broadcast.Object, Mock.Of<IHealthSourceRule>(), served: _served.OfARequest());
+            return new(() => service.CreateStepCountsAsync([record], WriteOrigin.Live), () => service.UpdateStepCountAsync(Id, record), () => service.DeleteStepCountAsync(Id));
+        }),
+        BodyWeight record => Writes<BodyWeight, IHealthSeriesRepository<BodyWeight>>(record, (repository, processing) =>
+        {
+            var service = new BodyWeightService(repository, processing, _broadcast.Object, _served.OfARequest());
+            return new(() => service.CreateBodyWeightsAsync([record], WriteOrigin.Live), () => service.UpdateBodyWeightAsync(Id, record), () => service.DeleteBodyWeightAsync(Id));
+        }),
+        FluidIntake record => Writes<FluidIntake, IObservedHealthSeriesRepository<FluidIntake>>(record, (repository, processing) =>
+        {
+            var service = new FluidIntakeService(repository, processing, _broadcast.Object, _served.OfARequest());
+            return new(() => service.CreateFluidIntakesAsync([record], WriteOrigin.Live), () => service.UpdateFluidIntakeAsync(Id, record), () => service.DeleteFluidIntakeAsync(Id));
+        }),
         _ => null,
     };
 
     private sealed record SeriesWrites(Func<Task> Create, Func<Task> Edit, Func<Task> Delete);
 
-    private SeriesWrites Writes<T>(T record, string collection) where T : class, IProcessableDocument
+    private static SeriesWrites Writes<T, TRepository>(T record, Func<TRepository, IDocumentProcessingService, SeriesWrites> of)
+        where T : class, IProcessableDocument
+        where TRepository : class, IHealthSeriesRepository<T>
     {
-        var repository = new Mock<IHealthSeriesRepository<T>>();
+        var repository = new Mock<TRepository>();
         repository.Setup(r => r.UpsertAsync(It.IsAny<IReadOnlyCollection<T>>(), It.IsAny<CancellationToken>())).ReturnsAsync([record]);
         repository.Setup(r => r.UpdateAsync(Id, It.IsAny<T>(), It.IsAny<CancellationToken>())).ReturnsAsync(record);
         repository.Setup(r => r.DeleteAsync(Id, It.IsAny<CancellationToken>())).ReturnsAsync(true);
         var processing = new Mock<IDocumentProcessingService>();
         processing.Setup(p => p.ProcessDocuments(It.IsAny<IEnumerable<T>>())).Returns((IEnumerable<T> given) => given);
-        var writer = new HealthSeriesWriter<T>(
-            repository.Object, processing.Object, _broadcast.Object, collection, served: _served.OfARequest());
-        return new SeriesWrites(
-            () => writer.CreateAsync([record], WriteOrigin.Live, CancellationToken.None),
-            () => writer.UpdateAsync(Id, record, CancellationToken.None),
-            () => writer.DeleteAsync(Id, CancellationToken.None));
+        return of(repository.Object, processing.Object);
     }
 
     private LegacyStorageRecordChangeSubscriber Subscriber() => new(_broadcast.Object, _served.OfARequest());

@@ -334,6 +334,16 @@ public class WriteBackSentIdsPostgresTests(WriteBackSentIdsPostgresTests.Databas
         (await KeptAsync()).Should().BeEquivalentTo(new Dictionary<Guid, string?> { [deleted.Id] = null, [left.Id] = _id });
     }
 
+    [Fact]
+    public async Task AProfileDocumentThatLostAPulledProfile_IsNotProven()
+    {
+        await SaveAsync(Settings(_id, source: Pulled, deletedAt: SinceStored), Settings(_id, "Weekend"));
+
+        await SendAsync(Profiles, _id);
+
+        (await Profiles.GetSentIdsAsync([_id])).Should().BeEmpty();
+    }
+
     /// <summary>The first of the two may have been the original of another writer, which the create replaced upstream.</summary>
     [Fact]
     public async Task AProfileCreatedAgainAndDeletedDuringItsSend_IsNotProven()
