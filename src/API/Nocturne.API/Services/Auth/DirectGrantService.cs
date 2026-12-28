@@ -11,7 +11,8 @@ using Nocturne.Infrastructure.Data.Services;
 namespace Nocturne.API.Services.Auth;
 
 /// <summary>
-/// Creates, lists, and revokes direct grant tokens (<c>noc_</c> opaque bearer tokens).
+/// Creates, lists, and revokes direct grant tokens: <c>noc_</c> opaque bearer tokens, and tokens of
+/// Nightscout's form for its subjects API.
 /// Shared by the self-service <see cref="Controllers.Authentication.DirectGrantController"/> and the platform-admin
 /// tenant grant endpoints so token generation and hashing live in one place.
 /// </summary>
@@ -68,6 +69,32 @@ public interface IDirectGrantService
         string? userAgent,
         CredentialMaker? maker,
         AuthAuditActor? actor = null,
+        CancellationToken ct = default);
+
+    /// <summary>
+    /// Creates a direct grant on the request's tenant whose token has the form Nightscout gives a
+    /// subject (<see cref="LegacyNightscoutToken.Of"/>). The full digest is stored, so the token can be
+    /// shown again. The grant has no expiry of its own.
+    /// </summary>
+    /// <param name="subjectId">The subject the grant is issued to.</param>
+    /// <param name="label">The human-readable label, which the token's prefix is taken from.</param>
+    /// <param name="scopes">The requested scopes; normalized before storage.</param>
+    /// <param name="limitTo24Hours">As for <see cref="CreateAsync"/>.</param>
+    /// <param name="hashedSecret">
+    /// The SHA-1 of the API secret the caller signed in with, for <see cref="LegacyNightscoutToken.DigestOf"/>;
+    /// null for a random digest.
+    /// </param>
+    /// <param name="maker">As for <see cref="CreateAsync"/>.</param>
+    /// <param name="ct">The cancellation token.</param>
+    /// <returns>The created grant, or an error message describing the invalid input.</returns>
+    /// <exception cref="MemberAccessChangedException">The maker was removed before the grant was stored.</exception>
+    Task<DirectGrantCreationResult> CreateNightscoutTokenAsync(
+        Guid subjectId,
+        string label,
+        IReadOnlyCollection<string>? scopes,
+        bool limitTo24Hours,
+        string? hashedSecret,
+        CredentialMaker? maker,
         CancellationToken ct = default);
 
     /// <summary>
@@ -165,7 +192,7 @@ public class DirectGrantService : IDirectGrantService
             : DbUnitOfWork.OpenAsync(_contexts, ct);
 
     /// <inheritdoc />
-    public async Task<DirectGrantCreationResult> CreateAsync(
+    public Task<DirectGrantCreationResult> CreateAsync(
         Guid? pinnedTenantId,
         Guid subjectId,
         string label,
@@ -176,7 +203,48 @@ public class DirectGrantService : IDirectGrantService
         string? userAgent,
         CredentialMaker? maker,
         AuthAuditActor? actor = null,
-        CancellationToken ct = default)
+        CancellationToken ct = default) =>
+        MintAsync(
+            _ => (TokenPrefix + Base64UrlEncode(RandomNumberGenerator.GetBytes(TokenRandomBytes)), null),
+            pinnedTenantId, subjectId, label, scopes, expiresAt, limitTo24Hours, ipAddress, userAgent, maker, actor, ct);
+
+    /// <inheritdoc />
+    public Task<DirectGrantCreationResult> CreateNightscoutTokenAsync(
+        Guid subjectId,
+        string label,
+        IReadOnlyCollection<string>? scopes,
+        bool limitTo24Hours,
+        string? hashedSecret,
+        CredentialMaker? maker,
+        CancellationToken ct = default) =>
+        MintAsync(
+            id =>
+            {
+                var digest = hashedSecret is null
+                    ? LegacyNightscoutToken.RandomDigest()
+                    : LegacyNightscoutToken.DigestOf(hashedSecret, id.ToString());
+                return (LegacyNightscoutToken.Of(label, digest), digest);
+            },
+            pinnedTenantId: null, subjectId, label, scopes, expiresAt: null, limitTo24Hours,
+            ipAddress: null, userAgent: null, maker, actor: null, ct);
+
+    /// <remarks>
+    /// <paramref name="mint"/> makes the token for the id the grant gets, and the digest it is a prefix of when
+    /// it has Nightscout's form.
+    /// </remarks>
+    private async Task<DirectGrantCreationResult> MintAsync(
+        Func<Guid, (string Plaintext, string? LegacyDigest)> mint,
+        Guid? pinnedTenantId,
+        Guid subjectId,
+        string label,
+        IReadOnlyCollection<string>? scopes,
+        DateTime? expiresAt,
+        bool limitTo24Hours,
+        string? ipAddress,
+        string? userAgent,
+        CredentialMaker? maker,
+        AuthAuditActor? actor,
+        CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(label))
         {
@@ -194,8 +262,8 @@ public class DirectGrantService : IDirectGrantService
             return DirectGrantCreationResult.Invalid("No valid scopes provided");
         }
 
-        var randomBytes = RandomNumberGenerator.GetBytes(TokenRandomBytes);
-        var plaintextToken = TokenPrefix + Base64UrlEncode(randomBytes);
+        var newGrantId = Guid.CreateVersion7();
+        var (plaintextToken, legacyDigest) = mint(newGrantId);
 
         await using var unit = await OpenAsync(pinnedTenantId, ct);
         var grants = new OAuthGrantRepository(unit);
@@ -212,7 +280,9 @@ public class DirectGrantService : IDirectGrantService
             TokenHash: HashUtils.Sha256Hex(plaintextToken),
             LegacySecretHash: legacySecretHash,
             expiresAt,
-            limitTo24Hours);
+            limitTo24Hours,
+            LegacyTokenDigest: legacyDigest,
+            Id: newGrantId);
         var grantId = await unit.CommitAsync(async token =>
         {
             var id = maker is null
