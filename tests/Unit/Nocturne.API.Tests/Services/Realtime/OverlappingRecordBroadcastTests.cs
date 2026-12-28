@@ -3,9 +3,11 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.API.Services.Realtime;
 using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Constants;
+using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data;
+using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Mappers;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Infrastructure.Data.Repositories.V4;
@@ -33,6 +35,7 @@ public sealed class OverlappingRecordBroadcastTests : IDisposable
     private readonly Mock<ISignalRBroadcastService> _broadcast = new();
     private readonly List<(string Action, string Id)> _sent = [];
     private readonly HashSet<string> _held = [];
+    private IV4Record? _last;
     private readonly HashSet<(string Category, string Id)> _lists = [];
     private readonly INocturneDbContextFactory _contexts;
 
@@ -42,7 +45,11 @@ public sealed class OverlappingRecordBroadcastTests : IDisposable
         _broadcast.Setup(b => b.BroadcastStorageCreateAsync(It.IsAny<string>(), It.IsAny<object>()))
             .Callback<string, object>((category, payload) => Receive("create", category, DocId(payload))).Returns(Task.CompletedTask);
         _broadcast.Setup(b => b.BroadcastStorageUpdateAsync(It.IsAny<string>(), It.IsAny<object>()))
-            .Callback<string, object>((category, payload) => Receive("update", category, DocId(payload))).Returns(Task.CompletedTask);
+            .Callback<string, object>((category, payload) =>
+            {
+                _last = Prop(payload, "doc") as IV4Record;
+                Receive("update", category, DocId(payload));
+            }).Returns(Task.CompletedTask);
         _broadcast.Setup(b => b.BroadcastStorageDeleteAsync(It.IsAny<string>(), It.IsAny<object>()))
             .Callback<string, object>((category, payload) => Receive("delete", category, Prop(payload, "id").ToString()!)).Returns(Task.CompletedTask);
     }
@@ -116,6 +123,86 @@ public sealed class OverlappingRecordBroadcastTests : IDisposable
         await writer.UpdateStateSpanAsync(id, edited, WriteOrigin.Live);
 
         _lists.Should().Equal((RealtimeCategories.Glucose, id));
+    }
+
+    /// <summary>A row of each type clients follow, by its id and the time it was deleted.</summary>
+    private static readonly IReadOnlyDictionary<Type, Func<Guid, DateTime?, object>> Rows =
+        new Dictionary<Type, Func<Guid, DateTime?, object>>
+        {
+            [typeof(SensorGlucose)] = (id, deleted) => new SensorGlucoseEntity { Id = id, Timestamp = At, DeletedAt = deleted },
+            [typeof(MeterGlucose)] = (id, deleted) => new MeterGlucoseEntity { Id = id, Timestamp = At, DeletedAt = deleted },
+            [typeof(Calibration)] = (id, deleted) => new CalibrationEntity { Id = id, Timestamp = At, DeletedAt = deleted },
+            [typeof(Bolus)] = (id, deleted) => new BolusEntity { Id = id, Timestamp = At, DeletedAt = deleted },
+            [typeof(CarbIntake)] = (id, deleted) => new CarbIntakeEntity { Id = id, Timestamp = At, DeletedAt = deleted },
+            [typeof(BGCheck)] = (id, deleted) => new BGCheckEntity { Id = id, Timestamp = At, DeletedAt = deleted },
+            [typeof(BolusCalculation)] = (id, deleted) => new BolusCalculationEntity { Id = id, Timestamp = At, DeletedAt = deleted },
+            [typeof(BasalInjection)] = (id, deleted) => new BasalInjectionEntity { Id = id, Timestamp = At, DeletedAt = deleted },
+            [typeof(TempBasal)] = (id, deleted) => new TempBasalEntity { Origin = nameof(TempBasalOrigin.Algorithm), Id = id, Timestamp = At, DeletedAt = deleted },
+            [typeof(Note)] = (id, deleted) => new NoteEntity { Id = id, Timestamp = At, DeletedAt = deleted },
+            [typeof(DeviceEvent)] = (id, deleted) => new DeviceEventEntity { Id = id, Timestamp = At, DeletedAt = deleted },
+            [typeof(ApsSnapshot)] = (id, deleted) => new ApsSnapshotEntity { AidAlgorithm = nameof(AidAlgorithm.Loop), Id = id, Timestamp = At, DeletedAt = deleted },
+            [typeof(PumpSnapshot)] = (id, deleted) => new PumpSnapshotEntity { Id = id, Timestamp = At, DeletedAt = deleted },
+            [typeof(UploaderSnapshot)] = (id, deleted) => new UploaderSnapshotEntity { Id = id, Timestamp = At, DeletedAt = deleted },
+        };
+
+    public static TheoryData<Type, bool> Followed
+    {
+        get
+        {
+            var data = new TheoryData<Type, bool>();
+            foreach (var type in typeof(IV4Record).Assembly.GetTypes().Where(type => V4BroadcastMap.TryGet(type, out _, out _)))
+            {
+                data.Add(type, false);
+                data.Add(type, true);
+            }
+
+            return data;
+        }
+    }
+
+    /// <summary>The other write commits and sends its events before the first event of this one.</summary>
+    [Theory]
+    [MemberData(nameof(Followed))]
+    public async Task An_edit_that_another_write_overtakes_ends_as_the_record_is_stored(Type type, bool deleted)
+    {
+        var id = Guid.CreateVersion7();
+        await using (var db = _db.CreateContext(TenantId))
+        {
+            db.Add(Rows[type](id, deleted ? At : null));
+            await db.SaveChangesAsync();
+        }
+
+        var given = (IV4Record)Activator.CreateInstance(type)!;
+        given.Id = id;
+        var writer = new SignalRRecordChangeSubscriber(_broadcast.Object, Corrections(_contexts));
+        new OverlappingWrites(_recent, SettableTenantAccessor.Resolved(TenantId), NullLogger<OverlappingWrites>.Instance).Note([id]);
+
+        await writer.OnChangedAsync(
+            new RecordsChanged([new RecordTypeChange(type, WriteOrigin.Live, [], [given], [])]), CancellationToken.None);
+
+        _sent.Should().Equal(("update", id.ToString()), (deleted ? "delete" : "update", id.ToString()));
+        if (!deleted)
+            _last!.Timestamp.Should().Be(At, "the last event carries the record as it is stored");
+    }
+
+    /// <summary>The list of readings shows the copies too.</summary>
+    [Fact]
+    public async Task A_reading_that_is_a_copy_is_not_deleted_by_a_correction()
+    {
+        var row = new SensorGlucoseEntity { Id = Guid.CreateVersion7(), Timestamp = At, IsDuplicate = true };
+        await using (var db = _db.CreateContext(TenantId))
+        {
+            db.Add(row);
+            await db.SaveChangesAsync();
+        }
+
+        var writer = new SignalRRecordChangeSubscriber(_broadcast.Object, Corrections(_contexts));
+        new OverlappingWrites(_recent, SettableTenantAccessor.Resolved(TenantId), NullLogger<OverlappingWrites>.Instance).Note([row.Id]);
+
+        await writer.OnChangedAsync(
+            RecordsChanged.Of(WriteOrigin.Live, updated: [new SensorGlucose { Id = row.Id, Timestamp = At }]), CancellationToken.None);
+
+        _sent.Select(s => s.Action).Should().Equal("update", "update");
     }
 
     [Fact]

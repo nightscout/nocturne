@@ -9,6 +9,7 @@ using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Health;
 using Nocturne.Core.Contracts.Legacy;
+using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.Sleep;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
@@ -42,7 +43,8 @@ public sealed class OverlappingDocumentBroadcastTests
             .Returns<string, object>((_, _) => ReceiveAsync("delete", null));
     }
 
-    public static TheoryData<string> Kinds => ["entries", "devicestatus", "activity", "profiles", "food"];
+    public static TheoryData<string> Kinds => 
+        ["entries", "devicestatus", "activity", "profiles", "food", "heartrate", "stepcount", "bodyweight", "fluidintake"];
 
     [Theory]
     [MemberData(nameof(Kinds))]
@@ -223,6 +225,10 @@ public sealed class OverlappingDocumentBroadcastTests
         "devicestatus" => new DeviceStatus { Id = Id },
         "activity" => new Activity { Id = Id },
         "profiles" => new Profile { Id = Id },
+        "heartrate" => new HeartRate { Id = Id },
+        "stepcount" => new StepCount { Id = Id },
+        "bodyweight" => new BodyWeight { Id = Id, WeightKg = 70 },
+        "fluidintake" => new FluidIntake { Id = Id },
         _ => new Food { Id = Id },
     };
 
@@ -234,7 +240,11 @@ public sealed class OverlappingDocumentBroadcastTests
     private Task WriteAsync(object document, bool created)
     {
         var (entries, activities, subscriber) = (Entries(), Activities(document), Subscriber());
+        var series = Series(document);
         _served.Served[Id] = document;
+        if (series is not null)
+            return created ? series.Create() : series.Edit();
+
         return document switch
         {
             Entry entry => created ? entries.OnCreatedAsync([entry]) : entries.OnUpdatedAsync(entry),
@@ -251,7 +261,11 @@ public sealed class OverlappingDocumentBroadcastTests
     private Task DeleteAsync(object document)
     {
         var (entries, activities, subscriber) = (Entries(), Activities(document), Subscriber());
+        var series = Series(document);
         _served.Served.Remove(Id);
+        if (series is not null)
+            return series.Delete();
+
         return document switch
         {
             Entry entry => entries.OnDeletedAsync(entry),
@@ -259,6 +273,34 @@ public sealed class OverlappingDocumentBroadcastTests
             _ => subscriber.OnChangedAsync(
                 new RecordsChanged([new RecordTypeChange(document.GetType(), WriteOrigin.Live, [], [], [document])]), CancellationToken.None),
         };
+    }
+
+    /// <summary>The writes of the health series <paramref name="document"/> belongs to, by a request of its own.</summary>
+    private SeriesWrites? Series(object document) => document switch
+    {
+        HeartRate record => Writes(record, "heartrate"),
+        StepCount record => Writes(record, "stepcount"),
+        BodyWeight record => Writes(record, "bodyweight"),
+        FluidIntake record => Writes(record, "fluidintake"),
+        _ => null,
+    };
+
+    private sealed record SeriesWrites(Func<Task> Create, Func<Task> Edit, Func<Task> Delete);
+
+    private SeriesWrites Writes<T>(T record, string collection) where T : class, IProcessableDocument
+    {
+        var repository = new Mock<IHealthSeriesRepository<T>>();
+        repository.Setup(r => r.UpsertAsync(It.IsAny<IReadOnlyCollection<T>>(), It.IsAny<CancellationToken>())).ReturnsAsync([record]);
+        repository.Setup(r => r.UpdateAsync(Id, It.IsAny<T>(), It.IsAny<CancellationToken>())).ReturnsAsync(record);
+        repository.Setup(r => r.DeleteAsync(Id, It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        var processing = new Mock<IDocumentProcessingService>();
+        processing.Setup(p => p.ProcessDocuments(It.IsAny<IEnumerable<T>>())).Returns((IEnumerable<T> given) => given);
+        var writer = new HealthSeriesWriter<T>(
+            repository.Object, processing.Object, _broadcast.Object, collection, served: _served.OfARequest());
+        return new SeriesWrites(
+            () => writer.CreateAsync([record], WriteOrigin.Live, CancellationToken.None),
+            () => writer.UpdateAsync(Id, record, CancellationToken.None),
+            () => writer.DeleteAsync(Id, CancellationToken.None));
     }
 
     private LegacyStorageRecordChangeSubscriber Subscriber() => new(_broadcast.Object, _served.OfARequest());
@@ -303,7 +345,7 @@ public sealed class OverlappingDocumentBroadcastTests
         ? sent.Doc
         : payload.GetType().GetProperty("data")!.GetValue(payload) switch
         {
-            IReadOnlyList<Activity> many => many.Single(),
+            IEnumerable<object> many => many.Single(),
             var one => one!,
         };
 }

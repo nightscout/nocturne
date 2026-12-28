@@ -45,6 +45,41 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
         (await UpstreamAsync(kind)).Should().BeEmpty();
     }
 
+    /// <summary>The delete finds no proof that Nightscout holds the record, since its first send is still on its way there.</summary>
+    [Theory]
+    [MemberData(nameof(Overlapped))]
+    public async Task ACreateThatADeleteOvertakes_LeavesNothingInNightscout(string name)
+    {
+        var kind = Kinds[name];
+        WhileFirstWriting(async () => await DeleteAsync($"/api/v1/{kind.Collection}/{(string)(await StoredAsync(kind)).Single()["_id"]!}"));
+
+        await CreateAsync(kind);
+
+        (await StoredAsync(kind)).Should().BeEmpty();
+        (await UpstreamAsync(kind)).Should().BeEmpty();
+    }
+
+    /// <summary>The delete by name has removed the document when the write of it reaches Nightscout.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AProfileWriteThatADeleteByNameOvertakes_LeavesNothingInNightscout(bool create)
+    {
+        var kind = Kinds["profile"];
+        var document = kind.Document(_at.AddDays(-1), 40);
+        document["_id"] = "65a1b2c3d4e5f60718293a4b";
+        var current = kind.Document(_at.AddHours(1), 5);
+        (current["defaultProfile"], current["store"]) = ("Weekend", new JsonObject { ["Weekend"] = current["store"]!["Default"]!.DeepClone() });
+        await SendAsync(AuthenticatedClient, HttpMethod.Post, "/api/v1/profile", current);
+        if (!create)
+            await SendAsync(AuthenticatedClient, HttpMethod.Post, "/api/v1/profile", document);
+        WhileFirstWriting(() => DeleteAsync("/api/v4/profile/by-name/Default"));
+
+        await SendAsync(AuthenticatedClient, create ? HttpMethod.Post : HttpMethod.Put, "/api/v1/profile", kind.With(document, 45));
+
+        (await UpstreamAsync(kind)).Should().ContainSingle().Which["defaultProfile"]!.ToString().Should().Be("Weekend");
+    }
+
     /// <summary>The document the edit wrote may be all that is left there of a record another app stored.</summary>
     [Theory]
     [InlineData("sgv")]
@@ -68,13 +103,13 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
         (await UpstreamAsync(kind)).Should().ContainSingle();
     }
 
+    private Task CreateAsync(Kind kind) => SendAsync(
+        AuthenticatedClient, HttpMethod.Post, $"/api/v1/{kind.Collection}",
+        kind.Collection is "food" or "profile" ? kind.Document(_at, 40) : new JsonArray(kind.Document(_at, 40)));
+
     private async Task CreateHereAsync(Kind kind)
     {
-        await SendAsync(
-            AuthenticatedClient, HttpMethod.Post, $"/api/v1/{kind.Collection}",
-            kind.Collection is "food" or "profile"
-                ? kind.Document(_at, 40)
-                : new JsonArray(kind.Document(_at, 40)));
+        await CreateAsync(kind);
         (await OneUpstreamAsync(kind)).Should().Be(40);
     }
 
