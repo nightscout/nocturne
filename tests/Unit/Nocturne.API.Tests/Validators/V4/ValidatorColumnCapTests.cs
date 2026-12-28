@@ -136,6 +136,7 @@ public class ValidatorColumnCapTests
         ["MyTenantsController.GetOverview"] = ComputedResult,
         ["MyTenantsController.GetReview"] = ComputedResult,
         ["CareLinkConnectController.Complete"] = NotStored,
+        ["CareLinkConnectController.Confirm"] = CappedByTheAction,
         ["CareLinkConnectController.Start"] = NotStored,
         ["CompressionLowController.TriggerDetection"] = NotStored,
         ["ContentContributionsController.AcceptRelayedContribution"] = NotStored,
