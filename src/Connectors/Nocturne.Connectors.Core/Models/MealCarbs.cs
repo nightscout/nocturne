@@ -20,7 +20,7 @@ public sealed record MealBolus(string LegacyId, bool NamesCarbs, bool Deleted, b
 {
     /// <summary>
     ///     The legacy id of the bolus that this one is a copy of, for a source that holds the carbs of one bolus several times.
-    ///     What a person deleted under one of them stays deleted under each.
+    ///     What a person changed or deleted under one of them counts for each.
     /// </summary>
     public string? CopyOf { get; init; }
 
@@ -177,9 +177,9 @@ public sealed record MealCarbs(IReadOnlyList<CarbIntake> Write, IReadOnlySet<str
             var present = beside.Where(entry => !entry.Deleted).ToList();
             var rows = present.Select(entry => places[entry.LegacyId].Row).OfType<(string LegacyId, bool Edited)>().ToList();
             var unstored = present.Where(entry => places[entry.LegacyId].Row is null).ToList();
-            var isDeleted = beside.SelectMany(entry => entry.Boluses)
-                .Any(copy => copy.Event == bolus.Event && deletedByPerson.ContainsKey(copy.LegacyId));
-            if (isDeleted && !live.ContainsKey(bolus.LegacyId))
+            var copies = beside.SelectMany(entry => entry.Boluses).Where(copy => copy.Event == bolus.Event)
+                .Select(copy => copy.LegacyId).ToHashSet(StringComparer.Ordinal);
+            if (copies.Overlaps(deletedByPerson.Keys) && !live.ContainsKey(bolus.LegacyId))
             {
                 if (!deletedByPerson.ContainsKey(bolus.LegacyId))
                     leftOut.Add(bolus.LegacyId);
@@ -193,10 +193,17 @@ public sealed record MealCarbs(IReadOnlyList<CarbIntake> Write, IReadOnlySet<str
             if (bolus.Deleted)
                 return;
 
-            if (live.TryGetValue(bolus.LegacyId, out var own))
+            var isEdited = copies.Any(copy => live.TryGetValue(copy, out var held) && held.Edited);
+            if (isEdited && !live.ContainsKey(bolus.LegacyId))
+            {
+                leftOut.UnionWith(unstored.Select(entry => entry.LegacyId).Append(bolus.LegacyId));
+                return;
+            }
+
+            if (live.ContainsKey(bolus.LegacyId))
             {
                 LeaveOutUnstored();
-                if (!own.Edited && !rows.Any(row => row.Edited))
+                if (!isEdited && !rows.Any(row => row.Edited))
                     Replace();
                 return;
             }

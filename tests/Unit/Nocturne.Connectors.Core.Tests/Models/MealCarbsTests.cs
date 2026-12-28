@@ -124,6 +124,21 @@ public class MealCarbsTests
         Expect(write, delete);
     }
 
+    /// <summary><c>m</c> is a copy of <c>n</c>, which a person changed while <c>e1</c> was stored beside it.</summary>
+    [Theory]
+    [InlineData(true, "e1 m")]
+    [InlineData(false, "e1")]
+    public void An_entry_stays_beside_a_bolus_a_person_changed_whatever_its_copies_name(bool stored, string write)
+    {
+        Entry("e1", 30, Named, Named with { LegacyId = "m", CopyOf = "n" });
+        _records.Add(new CarbIntake { LegacyId = "m", Carbs = 30.4 });
+        _live["e1"] = new HeldCarbs(30, false);
+        _live["n"] = new HeldCarbs(20, true);
+        if (stored)
+            _live["m"] = new HeldCarbs(30.4, false);
+        Expect(write, "");
+    }
+
     [Fact]
     public void A_copy_a_person_changed_stands_for_the_others()
     {

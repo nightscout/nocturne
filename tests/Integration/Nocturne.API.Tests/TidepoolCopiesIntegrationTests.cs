@@ -90,6 +90,45 @@ public class TidepoolCopiesIntegrationTests(ApiIntegrationTestFixture fixture, I
         }
     }
 
+    /// <summary>Stores 45 g under each id, as an earlier release did beside a wizard.</summary>
+    private Task StoreAsync(string ids) => PublishAsync(store => store.Treatments.PublishCarbIntakesAsync(
+        ids.Split(' ').Select(id => new CarbIntake
+        {
+            LegacyId = $"tidepool_{id}",
+            SyncIdentifier = $"tidepool_{id}",
+            Device = DataSources.TidepoolConnector,
+            DataSource = DataSources.TidepoolConnector,
+            Carbs = 45,
+            Timestamp = _at.UtcDateTime.AddSeconds(id[0] == 'w' ? 0 : 60),
+        }),
+        DataSources.TidepoolConnector, WriteOrigin.Live));
+
+    /// <summary>The carbs a person sees at the time of a food or of the wizard.</summary>
+    private async Task<JsonNode> ShownAsync(string id) => (await GetAsync("/api/v4/nutrition/carbs"))["data"]!.AsArray()
+        .MinBy(row => Math.Abs((row!["timestamp"]!.GetValue<DateTimeOffset>() - _at).TotalSeconds - (id[0] == 'w' ? 0 : 60)))!;
+
+    /// <summary>The person changed the wizard while the food counted too, so both stay.</summary>
+    [Theory]
+    [InlineData("f1 w1 w2")]
+    [InlineData("f1 w1")]
+    public async Task AFoodThatCountedBesideAnEditedWizard_Stays(string stored)
+    {
+        using var person = await SignedInAsync();
+        await ConfigureAsync();
+        await StoreAsync(stored);
+        (await CarbsCountedAsync()).Should().Equal(45, 45);
+        var wizard = await ShownAsync("w1");
+        (await person.PutAsJsonAsync(
+            $"/api/v4/nutrition/carbs/{wizard["id"]!.GetValue<string>()}",
+            new JsonObject { ["timestamp"] = wizard["timestamp"]!.DeepClone(), ["carbs"] = 30 })).EnsureSuccessStatusCode();
+
+        foreach (var read in new[] { "f1 w1 w2", "f1 w1 w2 w4" })
+        {
+            await SyncMealAsync(read);
+            (await CarbsCountedAsync()).Should().Equal([30, 45], $"of \"{read}\"");
+        }
+    }
+
     /// <summary>
     /// An earlier release stored a copy of the food beside the wizard, and the person deletes either one. The other keeps
     /// counting while Tidepool gives and drops copies.
@@ -106,20 +145,9 @@ public class TidepoolCopiesIntegrationTests(ApiIntegrationTestFixture fixture, I
         using var person = await SignedInAsync();
         await ConfigureAsync();
         await SyncAsync(Bolus("b1"));
-        await PublishAsync(store => store.Treatments.PublishCarbIntakesAsync(
-            stored.Split(' ').Select(id => new CarbIntake
-            {
-                LegacyId = $"tidepool_{id}",
-                SyncIdentifier = $"tidepool_{id}",
-                Device = DataSources.TidepoolConnector,
-                DataSource = DataSources.TidepoolConnector,
-                Carbs = 45,
-                Timestamp = _at.UtcDateTime.AddSeconds(id[0] == 'w' ? 0 : 60),
-            }),
-            DataSources.TidepoolConnector, WriteOrigin.Live));
+        await StoreAsync(stored);
         (await CarbsCountedAsync()).Should().Equal(45, 45);
-        var shown = (await GetAsync("/api/v4/nutrition/carbs"))["data"]!.AsArray()
-            .MinBy(row => Math.Abs((row!["timestamp"]!.GetValue<DateTimeOffset>() - _at).TotalSeconds - (deleted[0] == 'w' ? 0 : 60)))!;
+        var shown = await ShownAsync(deleted);
         (await person.DeleteAsync($"/api/v4/nutrition/carbs/{shown["id"]!.GetValue<string>()}")).EnsureSuccessStatusCode();
 
         foreach (var read in reads)
