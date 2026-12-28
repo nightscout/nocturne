@@ -546,16 +546,19 @@ public class MealReadServiceTests : IDisposable
         meal.CarbIntakes.Any(c => c.Id == shown).Should().Be(shownIsInTheMeal);
     }
 
-    [Fact]
-    public async Task GetMeals_AShownRecordThatAPersonChanged_StandsForItsCopies()
+    /// <summary>A copy with foods stays beside it, since both hold something that a person can have entered.</summary>
+    [Theory]
+    [InlineData(-1, 60)]
+    [InlineData(1, 105)]
+    public async Task GetMeals_AShownRecordThatAPersonChanged_StandsForItsCopiesWithoutFoods(int copyWithFoods, double total)
     {
         var (meal, _, _) = await ReadCopiesAsync(DataSources.TidepoolConnector, shown =>
         {
             shown.Carbs = 50;
             shown.EditedFields = [nameof(CarbIntake.Carbs)];
-        });
+        }, copyWithFoods: copyWithFoods);
 
-        meal.TotalCarbs.Should().Be(60);
+        meal.TotalCarbs.Should().Be(total);
     }
 
     [Theory]

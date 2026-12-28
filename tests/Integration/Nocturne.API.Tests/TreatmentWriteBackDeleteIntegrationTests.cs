@@ -308,7 +308,10 @@ public class TreatmentWriteBackDeleteIntegrationTests(ApiIntegrationTestFixture 
         upstream.Documents.Select(d => d.Document).Single(d => (string?)d["identifier"] == carbsId)["carbs"]!.GetValue<double>().Should().Be(30);
     }
 
-    /// <summary>The copies Tidepool holds of a meal are all in its group, and only what reads show is sent.</summary>
+    /// <summary>
+    /// The copies Tidepool holds of a meal are all in its group. Only the edited carbs are sent, once: the dose is the
+    /// connector's own and stays here.
+    /// </summary>
     [Theory]
     [InlineData(1)]
     [InlineData(3)]
@@ -344,7 +347,7 @@ public class TreatmentWriteBackDeleteIntegrationTests(ApiIntegrationTestFixture 
         });
 
         upstream.Documents.Where(d => (string?)d.Document["identifier"] != AnotherClient)
-            .Select(d => ((double?)d.Document["insulin"], (double?)d.Document["carbs"])).Should().Equal((2, 50));
+            .Select(d => ((double?)d.Document["insulin"], (double?)d.Document["carbs"])).Should().Equal((null, 50));
     }
 
     /// <summary>
