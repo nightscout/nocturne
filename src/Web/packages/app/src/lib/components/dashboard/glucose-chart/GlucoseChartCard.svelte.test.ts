@@ -706,6 +706,37 @@ describe("GlucoseChartCard details of the clicked point", () => {
     await expect.element(page.getByRole("dialog").getByLabelText("Insulin (U)")).toHaveValue(5);
   });
 
+  it("lists what is near the point, not near the meal, when a food eaten later is edited from its details", async () => {
+    mayWrite();
+    const carb = { treatmentId: "meal", recordId: "c1" };
+    const dialog = await openView("Treatment", {
+      carbMarkers: [
+        { time: ago(50), carbs: 40, ...carb },
+        { time: ago(8), carbs: 15, ...carb, isOffset: true },
+      ],
+      bolusMarkers: [{ time: ago(50), insulin: 4, treatmentId: "early", recordId: "b1" }],
+      deviceEventMarkers: [
+        {
+          time: ago(8),
+          eventType: DeviceEventType.SiteChange,
+          treatmentId: "site",
+          recordId: "d1",
+        },
+      ],
+      onstore: (store: RealtimeStore) => {
+        store.carbIntakes = [{ id: "c1", carbs: 55, mills: ago(50) }];
+        store.boluses = [{ id: "b1", insulin: 4, mills: ago(50) }];
+        store.deviceEvents = [{ id: "d1", eventType: DeviceEventType.SiteChange, mills: ago(8) }];
+      },
+    });
+
+    await dialog.getByRole("button", { name: /Edit/ }).click();
+
+    await expect.element(dialog.getByRole("button", { name: /55g/ })).toBeVisible();
+    await expect.element(dialog.getByRole("button", { name: /Device event/ })).toBeVisible();
+    expect(dialog.getByRole("button", { name: /4\.00U/ }).elements()).toHaveLength(0);
+  });
+
   it("offers no edit in the treatment details to a person who may only read", async () => {
     pageState.data = { effectivePermissions: ["treatments.read"] };
     const dialog = await openView("Treatment", {
