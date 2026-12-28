@@ -880,7 +880,7 @@ public class StateSpanRepository : IStateSpanRepository
     /// records name every uploader that sent them there. It keeps only the category a person gave a span
     /// (<see cref="MovedByAPersonAsync"/>).
     /// </param>
-    /// <param name="activities">Whether the spans are mapped from activities (<see cref="KeepLength"/>).</param>
+    /// <param name="activities">Whether the spans are mapped from activities (<see cref="WithKeptLength"/>).</param>
     /// <param name="keepsMetadata">
     /// Whether a stored span keeps each metadata key it holds that the span sent for it does not set.
     /// </param>
@@ -922,7 +922,6 @@ public class StateSpanRepository : IStateSpanRepository
             : [];
 
         var written = new List<(StateSpanEntity Row, StateSpan Sent, UpsertOutcome? Outcome, bool Held)>(stateSpans.Count);
-        var asSent = new Dictionary<int, StateSpan>();
         var inserted = new List<StateSpanEntity>();
         var vacated = new List<StateSpan>();
         foreach (var stateSpan in stateSpans)
@@ -951,14 +950,12 @@ public class StateSpanRepository : IStateSpanRepository
                     continue;
                 }
 
-                if (hidden.Contains(governing))
-                    asSent[written.Count] = AsSent(governing, stateSpan);
                 // A fold opens the pump modes, for Nocturne and not for the person in whose request it can run.
                 var writer = !keyed && stateSpan.Category == StateSpanCategory.PumpMode ? null : _auditContext;
-                if (activities)
-                    KeepLength(governing, stateSpan, endsRunning: IsWritersOwn(governing, stateSpan), writer);
+                var kept = activities
+                    ? WithKeptLength(governing, stateSpan, endsRunning: IsWritersOwn(governing, stateSpan), writer) : stateSpan;
                 var (sent, endBy) = PersonEdits.Onto(
-                    governing, write == KeyedWrite.TimesAndState ? TimesAndStateOf(governing, stateSpan) : stateSpan,
+                    governing, write == KeyedWrite.TimesAndState ? TimesAndStateOf(governing, kept) : kept,
                     writer, SpanEndBy.Upload);
                 if (sent.LeavesOutEveryLaterReading())
                 {
@@ -1020,7 +1017,7 @@ public class StateSpanRepository : IStateSpanRepository
             writable is null ? null : token => LockWritableAsync(db, notDeleted, writable, token));
 
         IReadOnlyList<StateSpanUpsert> committed =
-            [.. written.Select((w, i) => new StateSpanUpsert(asSent.GetValueOrDefault(i) ?? (hidden.Contains(w.Row) ? AsSent(w.Row, w.Sent) : db.AsAnswered(w.Row, settlement.Answer(w.Row))), w.Outcome, w.Held))];
+            [.. written.Zip(stateSpans, (w, input) => new StateSpanUpsert(hidden.Contains(w.Row) ? AsSent(w.Row, input) : db.AsAnswered(w.Row, settlement.Answer(w.Row)), w.Outcome, w.Held))];
         return new SpanUpsertBatch(committed, inserted, Of(UpsertOutcome.Created), Of(UpsertOutcome.Updated), vacated, neighbours);
 
         // A span sent as stored is announced as updated when the settle changed it.
@@ -1067,13 +1064,8 @@ public class StateSpanRepository : IStateSpanRepository
         if (stateSpans.Count == 0)
             return [];
 
-        List<DateTime?> ends = [.. stateSpans.Select(span => span.EndTimestamp)];
         return await AgainAfterAnEditAsync(async () =>
         {
-            // KeepLength changes the end of a span sent over the row it read.
-            foreach (var (span, end) in stateSpans.Zip(ends))
-                span.EndTimestamp = end;
-
             using var live = LiveWriteScope.Open(origin == WriteOrigin.Live);
             using var untold = UntoldGroups.Watch(origin);
             await using var db = await _contexts.CreateAsync(cancellationToken);
@@ -1272,29 +1264,31 @@ public class StateSpanRepository : IStateSpanRepository
         !string.IsNullOrEmpty(row.Source) && row.Source == span.Source;
 
     /// <summary>
-    /// Gives <paramref name="span"/>, sent as an activity with no duration, the end it has once it is written over
-    /// <paramref name="row"/>: that of the length the row has (<see cref="ActivityStateSpanMapper.EndOfKeptLength"/>), and none
-    /// for an exercise still running, whose activity is read with no duration too. The writer's own upload of a running
-    /// exercise ends it. A motion state lasts until the next one, so it has no length to keep.
+    /// <paramref name="span"/> with the end it has once it is written over <paramref name="row"/>. One sent as an activity
+    /// with no duration keeps the length of the row (<see cref="ActivityStateSpanMapper.EndOfKeptLength"/>), and an exercise
+    /// still running, whose activity is read with no duration too, has no end. The writer's own upload of a running exercise
+    /// ends it. A motion state lasts until the next one, so it has no length to keep.
     /// </summary>
-    private static void KeepLength(StateSpanEntity row, StateSpan span, bool endsRunning, IAuditContext? writer)
+    private static StateSpan WithKeptLength(StateSpanEntity row, StateSpan span, bool endsRunning, IAuditContext? writer)
     {
         if (!span.SentWithoutLength || span.Category == StateSpanCategory.Motion
             || row.Category is not (nameof(StateSpanCategory.Exercise) or nameof(StateSpanCategory.Illness) or nameof(StateSpanCategory.Travel)))
-            return;
+            return span;
 
         if (row.EndTimestamp is not { } end)
         {
-            if (!endsRunning && row.Category == nameof(StateSpanCategory.Exercise) && span.Category == StateSpanCategory.Exercise)
-                span.EndTimestamp = null;
+            return !endsRunning && row.Category == nameof(StateSpanCategory.Exercise) && span.Category == StateSpanCategory.Exercise
+                ? span.EndingAt(null)
+                : span;
         }
-        else if (end > row.StartTimestamp)
-        {
-            // The start a person gave the row stays, whatever the source sends, so the row's end does too.
-            var keepsStart = writer.IsSystemWriter() && row.EditedFields?.Contains(nameof(V4RecordBase.Timestamp)) == true;
-            span.EndTimestamp = keepsStart
-                ? end : ActivityStateSpanMapper.EndOfKeptLength(span.StartTimestamp, row.StartTimestamp, end);
-        }
+
+        if (end <= row.StartTimestamp)
+            return span;
+
+        // The start a person gave the row stays, whatever the source sends, so the row's end does too.
+        var keepsStart = writer.IsSystemWriter() && row.EditedFields?.Contains(nameof(V4RecordBase.Timestamp)) == true;
+        return span.EndingAt(
+            keepsStart ? end : ActivityStateSpanMapper.EndOfKeptLength(span.StartTimestamp, row.StartTimestamp, end));
     }
 
     /// <summary><paramref name="row"/> as <see cref="KeyedWrite.TimesAndState"/> leaves it once <paramref name="span"/> is written.</summary>
@@ -1432,7 +1426,7 @@ public class StateSpanRepository : IStateSpanRepository
     /// </param>
     /// <param name="activity">
     /// Whether the span is mapped from an activity. One with no duration leaves the length as stored
-    /// (<see cref="KeepLength"/>). It sends a length, stored only when it is positive, so it is not refused. Any
+    /// (<see cref="WithKeptLength"/>). It sends a length, stored only when it is positive, so it is not refused. Any
     /// other edit that leaves the span ending before it starts throws <see cref="StateSpanEndsBeforeStartException"/>,
     /// before anything is written.
     /// </param>
@@ -1448,12 +1442,8 @@ public class StateSpanRepository : IStateSpanRepository
         WriteOrigin origin,
         CancellationToken cancellationToken)
     {
-        var end = stateSpan.EndTimestamp;
-        return AgainAfterAnEditAsync(() =>
-        {
-            stateSpan.EndTimestamp = end;
-            return EditStoredAsync(id, stateSpan, scope, keepRecordId, activity, origin, cancellationToken);
-        });
+        return AgainAfterAnEditAsync(
+            () => EditStoredAsync(id, stateSpan, scope, keepRecordId, activity, origin, cancellationToken));
     }
 
     private async Task<StateSpan?> EditStoredAsync(
@@ -1475,7 +1465,7 @@ public class StateSpanRepository : IStateSpanRepository
         var settlement = new StateSpanSettlement(db, [entity], await db.SupersedersAsync([entity], cancellationToken));
         var legacyId = entity.LegacyId;
         if (activity)
-            KeepLength(entity, stateSpan, endsRunning: false, _auditContext);
+            stateSpan = WithKeptLength(entity, stateSpan, endsRunning: false, _auditContext);
         WithheldSpanSources.KeepDisplacedSource(db, entity, stateSpan);
         (stateSpan, var endBy) = PersonEdits.Onto(entity, stateSpan, _auditContext, SpanEndBy.Person);
         var vacated = VacatedBy(entity, stateSpan.Category);

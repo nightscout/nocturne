@@ -84,18 +84,20 @@ internal sealed class ServedDocuments(
     public void Note(IEnumerable<string> ids) => writes.Note([.. ids.Select(KeyOf).Distinct()]);
 
     /// <summary>
-    /// <paramref name="answered"/> as it is stored, for the events of its write. A writer whose history clamp hides the
-    /// record is answered only what they sent of it: told of that, clients and upstream would lose what the record kept.
-    /// No clamped credential receives the events.
+    /// <paramref name="answered"/> for the events of their write, with those <paramref name="leftOut"/> picks as they are
+    /// stored. A writer whose history clamp hides a record is answered only what they sent of it: told of that, clients and
+    /// upstream would lose what the record kept. No clamped credential receives the events.
     /// </summary>
-    public async Task<IReadOnlyList<T>> AsStoredAsync<T>(IReadOnlyList<T> answered) where T : class
+    /// <param name="answered">What the write answered.</param>
+    /// <param name="leftOut">Whether a document may keep something the writer left out.</param>
+    public async Task<IReadOnlyList<T>> AsStoredAsync<T>(IReadOnlyList<T> answered, Func<T, bool> leftOut) where T : class
     {
-        if (!writer.IsHistoryClamped || answered.Count == 0)
+        if (!writer.IsHistoryClamped || !answered.Any(leftOut))
             return answered;
 
         try
         {
-            var stored = await ReadAsync(typeof(T), answered.Select(IdOf).OfType<string>().Distinct(StringComparer.Ordinal));
+            var stored = await ReadAsync(typeof(T), answered.Where(leftOut).Select(IdOf).OfType<string>().Distinct(StringComparer.Ordinal));
             return [.. answered.Select(item => IdOf(item) is { } id && stored.GetValueOrDefault(id) is T now ? now : item)];
         }
         catch (Exception ex) when (StoreFailure.Is(ex))

@@ -1588,6 +1588,26 @@ public class HistoryClampedResendIntegrationTests : ApiIntegrationTestBase
         (await ColumnAsync<DateTime>(starts, newId)).Should().ContainSingle();
     }
 
+    /// <summary>The refused activity makes the store write each of the others again alone, from what was sent.</summary>
+    [Fact]
+    public async Task A_hidden_activity_sent_without_a_duration_beside_a_refused_one_keeps_its_length_and_does_not_answer_it()
+    {
+        var (hiddenId, movedId) = (NewLegacyId(), NewLegacyId());
+        var at = ThreeDaysAgo();
+        object Exercise(string id, DateTime when, int? duration) => new { _id = id, type = "Exercise", duration, created_at = Iso(when) };
+        await PostAsync(AuthenticatedClient, "/api/v1/activity", new[] { Exercise(hiddenId, at, 45), Exercise(movedId, at, 30) });
+        using var clamped = await CreateHistoryClampedClientAsync("Clamped Uploader");
+
+        var answer = JsonNode.Parse(await PostAsync(
+            clamped, "/api/v1/activity", new[] { Exercise(hiddenId, at, null), Exercise(movedId, DateTime.UtcNow.AddHours(-2), 30) }))!.AsArray();
+
+        var answered = answer.Should().ContainSingle(activity => activity!["_id"]!.GetValue<string>() == hiddenId).Subject!;
+        answered["duration"].Should().BeNull();
+        (await ColumnAsync<double>(
+            "SELECT extract(epoch FROM end_timestamp - start_timestamp)::float8 / 60 FROM state_spans WHERE original_id = @key AND deleted_at IS NULL", hiddenId))
+            .Should().Equal(45);
+    }
+
     /// <summary>
     /// A later suspension, ended before the window too, is the next record the store would end the first one at.
     /// </summary>

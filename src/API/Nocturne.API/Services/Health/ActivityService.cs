@@ -359,7 +359,7 @@ internal class ActivityService : IActivityService
                 created.AddRange(sensorDataActivities.Where((_, index) => inserted.Contains(decomposed.Groups[index])));
                 updated.AddRange(sensorDataActivities.Where((_, index) => wrote[index] && !inserted.Contains(decomposed.Groups[index])));
                 if (origin == WriteOrigin.Live)
-                    updated.AddRange(await AsStoredAsync(storedSleep));
+                    updated.AddRange(await AsStoredAsync(storedSleep, _ => true));
             }
 
             // Process regular activities through existing StateSpan path
@@ -377,7 +377,7 @@ internal class ActivityService : IActivityService
                     throw new HistoryClampRefusalException();
                 created.AddRange(stored.Created);
                 if (origin == WriteOrigin.Live)
-                    updated.AddRange(await AsStoredAsync(stored.Updated));
+                    updated.AddRange(await AsStoredAsync(stored.Updated, LeavesOutItsLength));
             }
 
             await _activityDecomposer.RecordAppliedAsync(upstreamEdits, cancellationToken);
@@ -485,7 +485,7 @@ internal class ActivityService : IActivityService
 
                 var upsertedSession = await _sleepService.UpsertSessionAsync(sleepSession, cancellationToken);
                 var upsertedActivity = ActivityStateSpanMapper.SleepSessionToActivity(upsertedSession);
-                await BroadcastActivityUpdateAsync((await AsStoredAsync([upsertedActivity])).Single(), id, cancellationToken);
+                await BroadcastActivityUpdateAsync((await AsStoredAsync([upsertedActivity], _ => true)).Single(), id, cancellationToken);
                 _logger.LogDebug("Successfully upserted sleep session for activity ID: {Id}", id);
                 return upsertedActivity;
             }
@@ -537,8 +537,11 @@ internal class ActivityService : IActivityService
     }
 
     /// <inheritdoc cref="ServedDocuments.AsStoredAsync"/>
-    private Task<IReadOnlyList<Activity>> AsStoredAsync(IReadOnlyList<Activity> answered) =>
-        _served is null ? Task.FromResult(answered) : _served.AsStoredAsync(answered);
+    private Task<IReadOnlyList<Activity>> AsStoredAsync(IReadOnlyList<Activity> answered, Func<Activity, bool> leftOut) =>
+        _served is null ? Task.FromResult(answered) : _served.AsStoredAsync(answered, leftOut);
+
+    private static bool LeavesOutItsLength(Activity activity) =>
+        activity.Duration is null && activity.Type != ActivityStateSpanMapper.MotionClassType;
 
     private Task AnnounceAsync(IReadOnlyList<Activity> written, IReadOnlyList<string> deletedIds, Func<Task> send) =>
         _served is null

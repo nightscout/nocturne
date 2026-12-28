@@ -213,7 +213,7 @@ public static class PersonEdits
 
     /// <remarks>
     /// A person sets the start, the end or both. An end they set stands for the length, so it follows the source to another
-    /// start; with their start alone, the end is the one the source sends. An end another span gave the row
+    /// start, and stays theirs when an app moves the span whole; with their start alone, the end is the one the source sends. An end another span gave the row
     /// (<see cref="StateSpanEntity.SupersededById"/>), or lost it, is no edit. The category owns the metadata whole, which
     /// means something else in another one.
     /// </remarks>
@@ -232,7 +232,7 @@ public static class PersonEdits
             e => (e.EndTimestamp - e.StartTimestamp, e.EndTimestamp, e.SupersededById),
             (e, v) => e.EndTimestamp = v.EndedBy is null ? e.StartTimestamp + v.Length : e.EndTimestamp,
             (before, after) => after.EndedBy is null && IsAnotherEnd(before.End, after.End) && !(before.EndedBy is not null && after.End is null),
-            (before, after) => IsAnotherEnd(before.End, after.End)) with
+            (before, after) => IsAnotherEnd(before.End, after.End) && before.Length != after.Length) with
         {
             Properties = [nameof(StateSpanEntity.EndTimestamp)],
             IsAlwaysSent = true,

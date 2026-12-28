@@ -1170,6 +1170,36 @@ public class StateSpanRepositoryTests : IDisposable
         }
     }
 
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData(30d, true)]
+    [InlineData(50d, false)]
+    public async Task ALengthAPersonGave_StaysTheirsWhenAnAppMovesTheExerciseWithIt(double? duration, bool theirs)
+    {
+        await StoredActivityAsync(StateSpanCategory.Exercise, 45);
+        await WrittenOverAsync(AsActivity("exercise", 30), upload: false);
+        WriteAs("app");
+        (await WrittenOverAsync(AsActivity("exercise", duration, laterBy: 20), upload: false)).EditedFields
+            .Should().BeEquivalentTo(theirs ? ["EndTimestamp"] : null);
+        WriteAs("connector");
+
+        var row = await WrittenOverAsync(AsActivity("exercise", 45), upload: true);
+
+        (row.StartTimestamp, row.EndTimestamp).Should().Be((ActivityStart, ActivityStart.AddMinutes(theirs ? 30 : 45)));
+    }
+
+    [Fact]
+    public async Task OneIdSentTwiceInABatch_KeepsTheLengthTheFirstGave()
+    {
+        WriteAs("app");
+        StateSpan[] sent = [AsActivity("exercise", 30), AsActivity("exercise", null)];
+
+        await _repository.CreateActivitiesAsStateSpansAsync(sent, WriteOrigin.Live);
+
+        (await RowsForAsync("activity-1")).Single().EndTimestamp.Should().Be(ActivityStart.AddMinutes(30));
+        sent[1].EndTimestamp.Should().Be(ActivityStart, "what was sent is not changed, since it can be written again");
+    }
+
     [Fact]
     public async Task CreateActivitiesAsStateSpansAsync_AnExerciseSentAgainWithADuration_TakesItsEnd()
     {

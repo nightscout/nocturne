@@ -149,4 +149,12 @@ public class StateSpan
     /// </summary>
     [JsonPropertyName("supersededById")]
     public string? SupersededById { get; set; }
+
+    /// <summary>A copy that ends at <paramref name="end"/>.</summary>
+    public StateSpan EndingAt(DateTime? end)
+    {
+        var copy = (StateSpan)MemberwiseClone();
+        copy.EndTimestamp = end;
+        return copy;
+    }
 }
