@@ -24,13 +24,19 @@ internal static class GlucoseCoverage
     /// <summary>
     /// The minutes after which the source of each reading usually sends the next, in the order of
     /// <paramref name="readings"/>. <paramref name="cadences"/> holds the catalogue cadence, in minutes, of the registered
-    /// devices. The readings of any other show it on each steady day (<see cref="GlucoseCadence.SteadyCadenceMinutes"/>), and
-    /// on another day it is the one of those days that its shortest intervals are nearest to. A source that passes on fewer readings than the sensor takes
+    /// devices, and the readings of any other show it. A source that passes on fewer readings than the sensor takes
     /// (<see cref="GlucoseCadence.SourceIntervalMinutes"/>) has each of them stand for its own interval.
     /// </summary>
     /// <remarks>
+    /// <para>
     /// The interval is read a day at a time: a day at one minute holds as many readings as five days at five minutes, and
     /// would speak for them. A change within a day is found by <see cref="GlucoseCadence.RaiseSlowerRuns"/>.
+    /// </para>
+    /// <para>
+    /// A steady day shows its cadence (<see cref="GlucoseCadence.SteadyCadenceMinutes"/>). Any other day has that of the
+    /// steady day whose cadence fits it (<see cref="GlucoseCadence.CanSplit"/>) and is nearest to its shortest intervals, or
+    /// of the nearest date when it has too few readings to tell. Without one it has that of the whole series.
+    /// </para>
     /// </remarks>
     internal static double[] IntervalMinutes(
         IReadOnlyList<SensorGlucose> readings, IReadOnlyDictionary<Guid, double>? cadences = null)
@@ -66,13 +72,15 @@ internal static class GlucoseCoverage
 
             double Nearest(DateTime date, double[] ofDay)
             {
-                if (steady.Count == 0)
-                    return GlucoseCadence.SeriesCadenceMinutes(intervals);
+                if (GlucoseCadence.ShortestQuarterMinutes(ofDay) is not { } shortest)
+                    return OrOfSeries(steady.OrderBy(day => (day.Date - date).Duration()));
 
-                return (GlucoseCadence.ShortestQuarterMinutes(ofDay) is { } shortest
-                    ? steady.MinBy(day => Math.Abs(Math.Log(day.Cadence / shortest)))
-                    : steady.MinBy(day => (day.Date - date).Duration())).Cadence;
+                return OrOfSeries(steady.Where(day => GlucoseCadence.CanSplit(day.Cadence, ofDay))
+                    .OrderBy(day => Math.Abs(Math.Log(day.Cadence / shortest))));
             }
+
+            double OrOfSeries(IEnumerable<(DateTime Date, double Cadence)> nearest) =>
+                nearest.Select(day => (double?)day.Cadence).FirstOrDefault() ?? GlucoseCadence.SeriesCadenceMinutes(intervals);
         }
 
         return minutes;

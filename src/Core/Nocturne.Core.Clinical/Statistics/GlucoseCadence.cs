@@ -217,6 +217,9 @@ internal static class GlucoseCadence
         return shown.Length < MinSourceIntervals ? null : GlucoseStatistics.Percentile(shown, 25);
     }
 
+    /// <summary>The fewest intervals that show a steady cadence: a few scans or lost readings are one length by chance.</summary>
+    private const int MinSteadyIntervals = 8;
+
     /// <summary>
     /// The cadence of a day that shows a steady one (<see cref="SeriesCadenceMinutes"/>), or null. A quarter of
     /// <paramref name="intervals"/> can be longer: about twice the cadence after a lost reading, and no other length. Scans and
@@ -226,12 +229,23 @@ internal static class GlucoseCadence
     {
         var elapsed = GlucoseStatistics.Ascending(intervals.Where(interval => interval >= MinCadenceEvidenceMinutes));
         var cadence = SeriesCadenceMinutes(elapsed);
-        return elapsed.Length >= MinSourceIntervals
+        return elapsed.Length >= MinSteadyIntervals
             && cadence <= MaxCadenceEvidenceMinutes
             && GlucoseStatistics.Percentile(elapsed, 25) >= cadence * SourceIntervalShare
             && GlucoseStatistics.Percentile(elapsed, 75) / cadence is <= 1 / SourceIntervalShare or (>= 1.75 and <= LostReadingIntervals)
                 ? cadence
                 : null;
+    }
+
+    /// <summary>
+    /// Whether <paramref name="intervals"/> can be those of a source at <paramref name="cadence"/> that scans or a second app
+    /// split in two: two in a row then add up to it. Those of a faster source that lost readings do not.
+    /// </summary>
+    internal static bool CanSplit(double cadence, double[] intervals)
+    {
+        var shown = intervals.Where(interval => interval is >= MinCadenceEvidenceMinutes and <= MaxCadenceEvidenceMinutes).ToList();
+        var pairs = GlucoseStatistics.Ascending(shown.Zip(shown.Skip(1), (one, next) => one + next));
+        return GlucoseStatistics.Percentile(pairs, 10) >= cadence * SourceIntervalShare;
     }
 
     /// <summary>
@@ -254,6 +268,12 @@ internal static class GlucoseCadence
     {
         for (var first = 0; first < intervals.Length;)
         {
+            if (intervals[first] < MinCadenceEvidenceMinutes)
+            {
+                first++;
+                continue;
+            }
+
             var run = new List<double>();
             var (shortest, longest) = (double.MaxValue, 0.0);
             var end = first;

@@ -2110,6 +2110,21 @@ public class StatisticsServiceTests
         QualityOver(7, readings).CgmActivePercent.Should().BeApproximately(100, 0.1);
     }
 
+    /// <summary>
+    /// A one-minute source that loses most of its readings every day shows no steady interval. One day of a slower one, or a
+    /// day of a few readings, does not make it a source without a gap.
+    /// </summary>
+    [Theory]
+    [InlineData(5, 288)]
+    [InlineData(10, 7)]
+    public void AnalyzeGlucoseData_ASteadyDayBesideDaysThatLoseMost_DoesNotSpeakForThem(double minutes, int readings)
+    {
+        var random = new Random(1);
+        var lossy = DaysAt(Days(14, 1)).Where(r => r.Timestamp >= FirstDay.AddDays(1) && random.NextDouble() >= 0.6);
+
+        QualityOver(14, AtCadence(FirstDay, minutes, readings).Concat(lossy)).CgmActivePercent.Should().BeLessThan(70);
+    }
+
     /// <summary>A source that changes its interval and then loses two readings of five every day: they are lost, and the rest is no slower.</summary>
     [Fact]
     public void AnalyzeGlucoseData_AFasterSourceThatLosesReadings_LowersTheFigureByTheirShare()
