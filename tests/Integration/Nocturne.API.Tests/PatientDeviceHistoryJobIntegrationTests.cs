@@ -12,7 +12,7 @@ using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Entities.V4;
-using Nocturne.Infrastructure.Data.Extensions;
+using Nocturne.Infrastructure.Data;
 using Xunit;
 using Xunit.Abstractions;
 
@@ -27,6 +27,8 @@ namespace Nocturne.API.Tests.Integration;
 public class PatientDeviceHistoryJobIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutputHelper output)
     : ApiIntegrationTestBase(fixture, output)
 {
+    private const string TrackerName = "Sensor of the test";
+
     private static PatientDevice Cgm() => new()
     {
         DeviceCategory = DeviceCategory.CGM,
@@ -108,13 +110,13 @@ public class PatientDeviceHistoryJobIntegrationTests(ApiIntegrationTestFixture f
     }
 
     /// <summary>
-    /// The withdrawal comes after the delete, so it has to find the starts of a device that is gone, and give the
-    /// tracker the change a person entered back.
+    /// The withdrawal comes after the delete, so it has to find the starts of a device that is gone, and offer the
+    /// tracker the change a person entered, which the inferred run had passed over.
     /// </summary>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task A_deleted_CGM_loses_its_inferred_starts_and_the_tracker_follows_the_recorded_change_again(bool writerEndedEarly)
+    public async Task A_deleted_CGM_loses_its_inferred_starts_and_the_tracker_follows_the_recorded_change(bool writerEndedEarly)
     {
         (await AuthenticatedClient.PostAsJsonAsync("/api/v4/patient-record/devices", Cgm())).EnsureSuccessStatusCode();
         var cgm = (await StoredAsync()).Id;
@@ -125,7 +127,7 @@ public class PatientDeviceHistoryJobIntegrationTests(ApiIntegrationTestFixture f
                 Id = Guid.CreateVersion7(),
                 TenantId = Fixture.TenantId,
                 CreatedBy = "owner",
-                Name = "Sensor",
+                Name = TrackerName,
                 LifespanHours = 240,
                 Mode = TrackerMode.Duration,
                 TriggerEventTypes = """["Sensor Start","Sensor Change"]""",
@@ -134,8 +136,8 @@ public class PatientDeviceHistoryJobIntegrationTests(ApiIntegrationTestFixture f
         }
 
         var at = DateTime.UtcNow.AddHours(-20);
-        var recorded = await StoreEventAsync(new DeviceEvent { Timestamp = at, EventType = DeviceEventType.SensorChange });
         var inferred = await InferStartAsync(cgm, at.AddHours(10));
+        var recorded = await StoreEventAsync(new DeviceEvent { Timestamp = at, EventType = DeviceEventType.SensorChange });
         (await RunningAsync()).Should().Be(inferred.Id.ToString());
 
         if (writerEndedEarly)
@@ -161,7 +163,7 @@ public class PatientDeviceHistoryJobIntegrationTests(ApiIntegrationTestFixture f
     private async Task<string?> RunningAsync()
     {
         await using var db = Fixture.CreateDbContext(Fixture.TenantId);
-        return (await db.TrackerInstances.SingleAsync(run => run.CompletedAt == null)).StartTreatmentId;
+        return (await db.TrackerInstances.SingleAsync(run => run.CompletedAt == null && run.Definition.Name == TrackerName)).StartTreatmentId;
     }
 
     /// <summary>The live pass can read the device before the delete and write a start after the writer took them back.</summary>

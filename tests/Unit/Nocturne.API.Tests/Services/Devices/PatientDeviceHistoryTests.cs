@@ -27,18 +27,24 @@ public sealed class PatientDeviceHistoryTests : IDisposable
     private readonly PatientDeviceRepository _devices;
     private readonly PatientDeviceHistory _history;
 
+    /// <summary>The job reads as no one, whatever its writer was limited to.</summary>
+    private readonly PatientDeviceHistory _job;
+
     public PatientDeviceHistoryTests()
     {
         Matches(_ => Task.FromResult<int?>(0));
         _devices = new PatientDeviceRepository(
             new SuppliedContextFactory(_db.CreateContext), NullLogger<PatientDeviceRepository>.Instance, _clock);
-        _history = new PatientDeviceHistory(
-            Mock.Of<IDeviceService>(), _devices, _reattribution.Object, _inference.Object,
-            new SettableTenantAccessor(new TenantContext(Tenant, "one", "One", true, IsDemo: false)), _reader, _clock,
-            NullLogger<PatientDeviceHistory>.Instance);
+        _history = History(_reader);
+        _job = History(new CategoryReadContext());
     }
 
     public void Dispose() => _db.Dispose();
+
+    private PatientDeviceHistory History(CategoryReadContext reader) => new(
+        Mock.Of<IDeviceService>(), _devices, _reattribution.Object, _inference.Object,
+        new SettableTenantAccessor(new TenantContext(Tenant, "one", "One", true, IsDemo: false)), reader, _clock,
+        NullLogger<PatientDeviceHistory>.Instance);
 
     private void Matches(Func<PatientDevice, Task<int?>> outcome) =>
         _reattribution
@@ -101,7 +107,7 @@ public sealed class PatientDeviceHistoryTests : IDisposable
 
         failing = false;
         _clock.Advance(IPatientDeviceRepository.ExplainDelay);
-        (await _history.ExplainOverdueAsync(CancellationToken.None)).Should().BeNull();
+        (await _job.ExplainOverdueAsync(CancellationToken.None)).Should().BeNull();
         (await LeftAsync()).Should().BeEmpty();
     }
 
@@ -112,7 +118,7 @@ public sealed class PatientDeviceHistoryTests : IDisposable
         Matches(device => Task.FromResult<int?>(device.Id == first.Id ? null : 1));
         _clock.Advance(IPatientDeviceRepository.ExplainDelay);
 
-        var run = () => _history.ExplainOverdueAsync(CancellationToken.None);
+        var run = () => _job.ExplainOverdueAsync(CancellationToken.None);
 
         await run.Should().ThrowAsync<InvalidOperationException>();
         GoneThrough().Should().BeEquivalentTo([first.Id, second.Id]);
@@ -127,7 +133,7 @@ public sealed class PatientDeviceHistoryTests : IDisposable
         var due = _clock.GetUtcNow() + IPatientDeviceRepository.ExplainDelay;
         _clock.Advance(IPatientDeviceRepository.ExplainDelay - TimeSpan.FromSeconds(1));
 
-        (await _history.ExplainOverdueAsync(CancellationToken.None)).Should().Be(due);
+        (await _job.ExplainOverdueAsync(CancellationToken.None)).Should().Be(due);
 
         GoneThrough().Should().BeEmpty();
     }
@@ -250,7 +256,7 @@ public sealed class PatientDeviceHistoryTests : IDisposable
         _clock.Advance(IPatientDeviceRepository.ExplainDelay);
         Matches(_ => Task.FromResult<int?>(0));
         work.Invocations.Clear();
-        (await _history.ExplainOverdueAsync(CancellationToken.None)).Should().BeNull();
+        (await _job.ExplainOverdueAsync(CancellationToken.None)).Should().BeNull();
         work.Verify(i => i.ForgetDeviceAsync(It.IsAny<PatientDevice>(), It.IsAny<CancellationToken>()), deleted ? Times.Once : Times.Never);
         work.Verify(i => i.InferHistoryAsync(It.IsAny<PatientDevice>(), It.IsAny<CancellationToken>()), deleted ? Times.Never : Times.Once);
     }
@@ -319,7 +325,7 @@ public sealed class PatientDeviceHistoryTests : IDisposable
         (await LeftAsync()).Should().Equal(device.Id);
 
         _clock.Advance(IPatientDeviceRepository.ExplainDelay);
-        (await _history.ExplainOverdueAsync(CancellationToken.None)).Should().BeNull();
+        (await _job.ExplainOverdueAsync(CancellationToken.None)).Should().BeNull();
         forgotten.Should().Be(2);
         (await LeftAsync()).Should().BeEmpty();
         GoneThrough().Should().BeEmpty();
@@ -331,6 +337,7 @@ public sealed class PatientDeviceHistoryTests : IDisposable
         var (first, second) = (await AddAsync(serial: "1"), await AddAsync(serial: "2"));
         Matches(async current =>
         {
+            _clock.Advance(TimeSpan.FromSeconds(1));
             await _devices.DeleteAsync(current.Id == first.Id ? second.Id : first.Id, WriteOrigin.Live);
             return 0;
         });
