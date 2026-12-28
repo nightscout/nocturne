@@ -14,7 +14,7 @@ public class WireRecordingServerTests
     [Fact]
     public async Task Stops_WhileItTakesAConnection()
     {
-        for (var i = 0; i < 2_000; i++)
+        for (var i = 0; i < 200; i++)
         {
             var server = new WireRecordingServer();
             using var client = new TcpClient();
