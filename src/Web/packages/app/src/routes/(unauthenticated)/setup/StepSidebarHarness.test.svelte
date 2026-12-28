@@ -1,7 +1,15 @@
 <script lang="ts">
   import StepSidebar from "./StepSidebar.svelte";
 
-  let { currentStep }: { currentStep: number } = $props();
+  let {
+    currentStep,
+    furthestStep = currentStep,
+    onJumpToStep = () => {},
+  }: {
+    currentStep: number;
+    furthestStep?: number;
+    onJumpToStep?: (index: number) => void;
+  } = $props();
 
   const STEPS = [
     { id: "who", label: "Who it is for" },
@@ -17,9 +25,10 @@
     <StepSidebar
       path="fresh"
       {currentStep}
+      {furthestStep}
       steps={STEPS}
       voice={{ kind: "named", name: "Anna" }}
-      onJumpToStep={() => {}}
+      {onJumpToStep}
     />
   </div>
 </div>

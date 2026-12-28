@@ -259,9 +259,8 @@ public class SitePlacementRoundTripIntegrationTests : ApiIntegrationTestBase
     [Fact]
     public async Task Purging_a_source_deletes_its_placements()
     {
-        var client = CreateAuthenticatedClient();
-        await PostV1Async(client, SiteChange());
-        var source = (await PlacementsAsync()).Single().DataSource!;
+        const string source = "a-connector";
+        await SeedPlacementAsync(source);
 
         await InScopeAsync(s => s.GetRequiredService<ISourceOwnedDataPurge>()
             .SoftDeleteAsync(RecordSelector.ForSource(source), CancellationToken.None));

@@ -2,13 +2,16 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.API.Configuration;
+using Nocturne.API.Services.Audit;
 using Nocturne.API.Services.Treatments;
 using Nocturne.API.Services.V4;
 using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Treatments;
+using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.V4;
+using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data;
@@ -34,7 +37,7 @@ public class TreatmentDecomposerFoodLogHoldTests : IDisposable
     private readonly SqliteTestDatabase _db;
     private readonly NocturneDbContext _context;
     private readonly TestNocturneDbContextFactory _factory;
-    private readonly IAuditContext _audit = new TestAuditActor();
+    private readonly IAuditContext _audit = new AuditContext();
     private readonly Guid _entryId = Guid.NewGuid();
     private readonly Guid _servedId = Guid.CreateVersion7();
 
@@ -121,7 +124,7 @@ public class TreatmentDecomposerFoodLogHoldTests : IDisposable
         await _context.SaveChangesAsync();
         _context.ChangeTracker.Clear();
         var foods = new TreatmentFoodService(
-            _factory, new TreatmentFoodRepository(_factory), NullLogger<TreatmentFoodService>.Instance);
+            Mock.Of<ICarbIntakeRepository>(), new TreatmentFoodRepository(_factory), Mock.Of<IFoodRepository>(), NullLogger<TreatmentFoodService>.Instance);
         var intake = CarbIntakeMapper.ToDomainModel((await AllRowsAsync()).Single());
         var table = LegacyTreatmentTables.All.Single(t => t.Model == typeof(CarbIntake));
         var projected = table.Project(intake, new CarbFoodIndex(await foods.GetByCarbIntakeIdsAsync([_servedId])));

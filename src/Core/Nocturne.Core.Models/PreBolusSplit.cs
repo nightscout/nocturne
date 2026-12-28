@@ -24,7 +24,8 @@ namespace Nocturne.Core.Models;
 /// <c>notes</c> go with the carbs alone, where Nightscout keeps them on both documents, so the meal
 /// holds one note. <c>foodType</c> and <c>absorptionTime</c>, which Nightscout leaves on the bolus,
 /// go with the carbs they describe, since a bolus here cannot hold them. A preBolus beyond a day is
-/// not applied at all.
+/// not applied at all. The carbs of a meal sent with <c>isValid: false</c> carry it too, where Nightscout
+/// writes them without it: a deleted meal's carbs would still count in COB.
 /// </para>
 /// </remarks>
 public static class PreBolusSplit
@@ -32,7 +33,6 @@ public static class PreBolusSplit
     private const string CarbsIdPrefix = "prebolus-carbs-";
     private const string WriteBackCarbsIdPrefix = "prebolus-written-carbs-";
     private const double MaxPreBolusMinutes = 24 * 60;
-    private static readonly long MaxMills = DateTimeOffset.MaxValue.ToUnixTimeMilliseconds();
 
     /// <param name="treatment">The meal as sent.</param>
     /// <param name="identify">Settles the identity of a meal that is split.</param>
@@ -69,6 +69,9 @@ public static class PreBolusSplit
     /// <summary>Whether <see cref="Split(Treatment, Action{Treatment})"/> changes <paramref name="treatment"/> once it has an id.</summary>
     public static bool Applies(Treatment treatment) => CarbsAt(treatment) is not null;
 
+    /// <summary>Whether that change makes the carbs a treatment of their own, and not a move of the meal to their time.</summary>
+    public static bool SplitsOffCarbs(Treatment treatment) => KeepsBolus(treatment) && Applies(treatment);
+
     /// <summary>
     /// <paramref name="treatment"/> as <see cref="Split(Treatment, Action{Treatment})"/> stores the record
     /// that keeps the treatment's id: a copy without carbs when the carbs become a treatment of their
@@ -84,20 +87,30 @@ public static class PreBolusSplit
     public static IReadOnlyList<long> TimesOf(Treatment treatment) =>
         CarbsAt(treatment) is { } carbsAt ? [treatment.Mills, carbsAt] : [treatment.Mills];
 
-    private static bool KeepsBolus(Treatment treatment) => treatment.Insulin is > 0;
+    private static bool KeepsBolus(Treatment treatment) => treatment.Insulin is > 0 || ExtendedBolusPart.Of(treatment) is not null;
 
-    private static long? CarbsAt(Treatment treatment)
+    private static long? CarbsAt(Treatment treatment) =>
+        treatment.Carbs is > 0 ? CarbsAt(treatment.EventType, treatment.PreBolus, treatment.Mills) : null;
+
+    /// <summary>
+    /// The time the carbs of a meal at <paramref name="mills"/> have once it is split, or null when it is not split:
+    /// another event type, or no <paramref name="preBolus"/> that applies (<see cref="OffsetOf"/>).
+    /// </summary>
+    public static long? CarbsAt(string? eventType, double? preBolus, long mills)
     {
-        if (!IsMealEventType(treatment.EventType?.Trim())
-            || treatment.Carbs is not > 0
-            || treatment.PreBolus is not { } preBolus || preBolus == 0
-            || !(Math.Abs(preBolus) <= MaxPreBolusMinutes)
-            || treatment.Mills <= 0)
+        if (!IsMealEventType(eventType?.Trim()) || OffsetOf(preBolus) is not { } offset || mills <= 0
+            || !RepresentableInstant.Holds(mills))
             return null;
 
-        var carbsAt = treatment.Mills + OffsetMillis(preBolus);
-        return carbsAt <= 0 || carbsAt > MaxMills ? null : carbsAt;
+        var carbsAt = mills + (long)offset.TotalMilliseconds;
+        return carbsAt <= 0 || !RepresentableInstant.Holds(carbsAt) ? null : carbsAt;
     }
+
+    /// <summary>How far <paramref name="preBolus"/> moves the carbs of a meal, or null for one that splits nothing: none, 0 or more than a day.</summary>
+    public static TimeSpan? OffsetOf(double? preBolus) =>
+        preBolus is { } minutes && minutes != 0 && Math.Abs(minutes) <= MaxPreBolusMinutes
+            ? TimeSpan.FromMilliseconds(OffsetMillis(minutes))
+            : null;
 
     private static IReadOnlyList<Treatment> Split(
         Treatment treatment, Func<Treatment, string?> mealIdOf, Func<string, string> carbsIdOf)
@@ -105,6 +118,7 @@ public static class PreBolusSplit
         if (CarbsAt(treatment) is not { } carbsAt || mealIdOf(treatment) is not { } mealId)
             return [treatment];
 
+        (treatment.MillsBeforeSplit, treatment.NotesBeforeSplit) = (treatment.Mills, treatment.Notes);
         if (!KeepsBolus(treatment))
         {
             treatment.Mills = carbsAt;
@@ -134,6 +148,7 @@ public static class PreBolusSplit
             AbsorptionTime = treatment.AbsorptionTime,
             CarbTime = treatment.CarbTime,
             DataSource = treatment.DataSource,
+            IsValid = treatment.IsValid == false ? false : null,
         };
 
         treatment.Carbs = null;
@@ -163,6 +178,10 @@ public static class PreBolusSplit
     /// removes when the meal stops splitting is only ever its own document.
     /// </summary>
     public static string WriteBackCarbsId(string legacyId) => Derived(WriteBackCarbsIdPrefix, LegacyIdCase.Stored(legacyId)!);
+
+    /// <summary>The hash the carbs under <see cref="WriteBackCarbsId"/> go upstream under, or null for a meal with no legacy id.</summary>
+    public static string? WriteBackCarbsHash(string? legacyId) =>
+        string.IsNullOrEmpty(legacyId) ? null : MongoObjectId.HashOf(WriteBackCarbsId(legacyId));
 
     /// <summary>
     /// The ids the carbs write-back splits off the meal <paramref name="legacyId"/> may have gone upstream

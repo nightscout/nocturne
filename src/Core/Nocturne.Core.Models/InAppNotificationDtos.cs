@@ -91,6 +91,15 @@ public class InAppNotificationDto
         copy.Actions = [];
         return copy;
     }
+
+    /// <summary>A copy with another title and subtitle.</summary>
+    public InAppNotificationDto WithText(string title, string? subtitle)
+    {
+        var copy = (InAppNotificationDto)MemberwiseClone();
+        copy.Title = title;
+        copy.Subtitle = subtitle;
+        return copy;
+    }
 }
 
 /// <summary>
@@ -111,6 +120,12 @@ public class NotificationActionDto
     /// Visual variant for the action button (e.g., "default", "destructive", "outline")
     /// </summary>
     public string? Variant { get; set; }
+
+    /// <summary>
+    /// What the action opens in the client, which then does not run it on the server; null for an action
+    /// the server runs. Set when the action is served, whatever was stored.
+    /// </summary>
+    public NotificationDestination? Destination { get; set; }
 }
 
 /// <summary>

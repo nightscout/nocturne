@@ -197,7 +197,7 @@ internal sealed class SettingsEvidenceDataset : ReportDataset<SettingsEvidencePa
         {
             var observed = g.Key switch { "basal" => "basalObserved", "isf" => "isfObserved", _ => "carbRatioObserved" };
             var name = g.Key switch { "basal" => "Basal", "isf" => "ISF", _ => "Carb ratio" };
-            return new ReportFact(name, $"{g.Count(r => r.GetValueOrDefault(observed) is double)} of {g.Count()}", "blocks", "with an observed value", [observed]);
+            return new ReportFact(name, $"{g.Count(r => r.GetValueOrDefault(observed) is double)} of {g.Count()}", "blocks", ReportText.Words("with an observed value"), [observed]);
         }),
     ];
 

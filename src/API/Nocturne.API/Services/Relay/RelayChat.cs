@@ -69,8 +69,8 @@ public sealed record RelayChatAnswer(bool Ok, string? Error, JsonElement Frame)
 /// <remarks>
 /// Only the process holding the socket lease has a socket. A frame sent while the socket is
 /// reconnecting waits up to <see cref="RelayProtocol.ReconnectWait"/> for the next one (design 6.2),
-/// and a frame whose socket closed before it was answered goes again with the same id on the next,
-/// which the relay answers once (section 3). A process with no socket answers
+/// and a frame, a link frame too, whose socket closed before it was answered goes again with the same id on the next
+/// (<see cref="RelayProtocol.Frames"/> has what the relay does with a repeated id). A process with no socket answers
 /// <see cref="RelayProtocol.ChatErrors.NotConnected"/>, and a process that another holds the lease
 /// beside answers <see cref="RelayProtocol.ChatErrors.NotHeldHere"/> at once: relayed Discord expects
 /// a single API process.
@@ -193,7 +193,8 @@ public sealed class RelayChat(RelayConnectionState connection, TimeProvider time
     /// <summary>
     /// Sends a frame of <paramref name="type"/> with <paramref name="id"/>, and returns the relay's
     /// answer, or <see cref="RelayChatAnswer.NotConnected"/> when no socket answered it within
-    /// <paramref name="deadline"/>.
+    /// <paramref name="deadline"/>. A <c>send</c> that a socket took before it closed is a
+    /// <see cref="RelayProtocol.ChatErrors.Timeout"/> then: the relay may have passed it on.
     /// </summary>
     public async Task<RelayChatAnswer> RequestAsync(
         string type, string id, Action<Utf8JsonWriter> body, bool control, TimeSpan deadline, CancellationToken ct)
@@ -201,30 +202,31 @@ public sealed class RelayChat(RelayConnectionState connection, TimeProvider time
         var started = time.GetTimestamp();
         TimeSpan Left() => deadline - time.GetElapsedTime(started);
 
+        var mayHaveArrived = false;
+        RelayChatAnswer Unanswered(Func<RelayChatAnswer> refusal) =>
+            mayHaveArrived ? new RelayChatAnswer(false, RelayProtocol.ChatErrors.Timeout, default) : refusal();
+
         while (Left() > TimeSpan.Zero)
         {
             if (connection.IsHeldElsewhere)
-                return NotHeldHere(type);
+                return Unanswered(() => NotHeldHere(type));
 
             var session = await SessionAsync(Min(Left(), RelayProtocol.ReconnectWait), ct);
             if (session is null)
-                return connection.IsHeldElsewhere ? NotHeldHere(type) : RelayChatAnswer.NotConnected;
+                return Unanswered(() => connection.IsHeldElsewhere ? NotHeldHere(type) : RelayChatAnswer.NotConnected);
 
             // A socket can open just as the deadline passes.
             var left = Left();
             if (left <= TimeSpan.Zero)
                 break;
 
-            // The relay answers within 30 seconds; a little more covers the frame's way there and back.
-            using var answerTimeout = new CancellationTokenSource(
-                Min(left, RelayProtocol.SendResultWithin + TimeSpan.FromSeconds(5)), time);
-            using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, answerTimeout.Token);
             try
             {
-                return RelayChatAnswer.Of(await session.RequestAsync(type, id, body, control, linked.Token));
+                return RelayChatAnswer.Of(await session.RequestAsync(type, id, body, control, left, ct));
             }
             catch (RelaySessionEndedException)
             {
+                mayHaveArrived = type == RelayProtocol.Frames.Send;
                 logger.LogInformation("The relay socket closed before it answered {Type} {Id}; sending it again on the next", type, id);
             }
             catch (RelayFrameIdInUseException)
@@ -232,14 +234,14 @@ public sealed class RelayChat(RelayConnectionState connection, TimeProvider time
                 logger.LogWarning("A {Type} with the id {Id} already waits for the relay's answer", type, id);
                 return new RelayChatAnswer(false, RelayProtocol.ChatErrors.IdInUse, default);
             }
-            catch (OperationCanceledException) when (answerTimeout.IsCancellationRequested && !ct.IsCancellationRequested)
+            catch (TimeoutException)
             {
                 logger.LogWarning("The relay did not answer {Type} {Id} in time", type, id);
                 return new RelayChatAnswer(false, RelayProtocol.ChatErrors.Timeout, default);
             }
         }
 
-        return RelayChatAnswer.NotConnected;
+        return Unanswered(() => RelayChatAnswer.NotConnected);
     }
 
     /// <summary>

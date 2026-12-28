@@ -5,14 +5,14 @@ directory under `compositions/` is one HyperFrames project. Only `logo` is kept 
 writes every other one from its film (`scripts/composition.js`), so a report is just its film and
 its fixture:
 
-| Composition            | What it is                                                           |
-| ---------------------- | -------------------------------------------------------------------- |
+| Composition            | What it is                                                            |
+| ---------------------- | --------------------------------------------------------------------- |
 | `logo`                 | The animated logomark, 1080×1080 (`src/logo/`).                       |
-| `agp`                  | Explainer: the AGP's median, peaks and bands, then time in range.    |
-| `glucose-distribution` | Explainer: the ranges in the donut, then range by hour of the day.   |
-| `basal-analysis`       | Explainer: basal rate by hour and its spread, then hourly delivery.  |
-| `insulin-delivery`     | Explainer: basal and bolus day by day, then insulin by hour.         |
-| `idp`                  | Explainer: time in range, the Glycemic Risk Index, then the day view. |
+| `agp`                  | Explainer: the AGP's median, peaks and bands, then time in range.     |
+| `glucose-distribution` | Explainer: the ranges in the donut, then range by hour of the day.    |
+| `basal-analysis`       | Explainer: basal rate by hour and its spread, then hourly delivery.   |
+| `insulin-delivery`     | Explainer: basal and bolus day by day, then insulin by hour.          |
+| `idp`                  | Explainer: time in range, the Glycemia Risk Index, then the day view. |
 
 The report films run 45 to 65 seconds: a title card, a few scenes in which the cursor stops on
 each point of interest while a note explains it, and the logo animation, with getnocturne.dev
@@ -23,15 +23,31 @@ logo animation lives in `src/logo/` and is shared by the `logo` composition and 
 
 ```bash
 pnpm --filter @nocturne/video run render            # every composition, to renders/<name>.mp4
-pnpm --filter @nocturne/video run render -- idp     # just one
+pnpm --filter @nocturne/video run render idp        # just one
 pnpm --filter @nocturne/video run check             # lint, layout, motion and contrast
-pnpm --filter @nocturne/video run preview -- compositions/idp   # HyperFrames Studio, after a build
+pnpm --filter @nocturne/video run preview compositions/idp   # HyperFrames Studio, after a build
 ```
 
 `scripts/build.js`, `scripts/preview.js` and `scripts/beats.js` take `--features` to work on the feature films
 (`compositions/feature-<name>/`) in place of the reports.
 
 `pnpm --filter @nocturne/video run build:features` bundles the feature films without rendering.
+
+`node scripts/play.js [--features] [name...]` plays built films in a browser, in seconds, and fails on a
+page error, a remote function the fixture lacks, or a scene, action or beat whose target is not on the
+page. CI runs it on every film. It does not read a note: that a figure is right is for you to check.
+
+### Publishing
+
+The docs embed the films in `published/`, with the words of each in its `manifest.json`. Never correct
+either by hand: to change a published film, render it again.
+
+- The `Render films` workflow (`.github/workflows/film-render.yml`) renders the films that you name and
+  opens a pull request with them. Look at each film from start to end before you merge it.
+- On your machine, with ffmpeg on the PATH: `pnpm run build <name>` (`pnpm run build:features bots` for
+  `feature-bots`), `node scripts/hyperframes.js render <name>`, then `pnpm run publish <name>`.
+- `pnpm run old-notes` names the published films whose script has other words now. A pull request shows the
+  same list as a notice, which does not block the merge.
 
 `render` and `check` build first. The build needs the app's generated API client: run the API
 build once (`aspire start` or `dotnet build src/API/Nocturne.API`) if
@@ -118,14 +134,15 @@ parallel workers, so every frame must follow from its time alone:
    ```bash
    curl -X POST http://localhost:1610/api/v4/dev-only/admin/seed-tenant \
      -H "Content-Type: application/json" \
-     -d '{"slug":"promo","displayName":"Promo","ownerUsername":"dev","sampleData":true,"sampleDataDays":30}'
+     -d '{"slug":"promo","displayName":"Promo","ownerUsername":"dev","sampleData":true,"sampleDataDays":120}'
    pnpm --filter @nocturne/video run capture https://promo.nocturne.localhost:1612 <report>
    ```
 
-   With no names it re-captures every report, and each film's notes then need re-reading. The
+   120 days, because the films compare up to 90 days. With no names it re-captures every report, and each film's notes then need re-reading. The
    capture scrolls the page to the bottom, so cards that load on sight are recorded too. Report
    pages read raw glucose entries only to count them, so each entry keeps just its time and value.
-3. Build it (`pnpm run build -- <report>`) and run `node scripts/preview.js <report> <out.png>`: it
+
+3. Build it (`pnpm run build <report>`) and run `node scripts/preview.js <report> <out.png>`: it
    mounts the page with no film, lists each card's title and chart count, names any remote function
    the fixture lacks, and saves a full-page screenshot.
 4. Write `src/films/<report>.js`. Build (which writes `compositions/<report>/`), and snapshot the moment each beat is on screen:

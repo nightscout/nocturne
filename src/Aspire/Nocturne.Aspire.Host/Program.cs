@@ -1,5 +1,6 @@
 #pragma warning disable ASPIREPIPELINES003 // Experimental container image APIs
 
+using Aspire.Hosting.Docker.Resources.ServiceNodes;
 using Aspire.Hosting.Publishing;
 using Aspire.Hosting.Yarp;
 using Aspire.Hosting.Yarp.Transforms;
@@ -57,6 +58,10 @@ class Program
         // ------------------------------------------------------------------
         compose.ConfigureComposeFile(file =>
         {
+            // Aspire declares the named volumes of its container resources only, and the API is a project.
+            foreach (var probe in file.Services.Values.SelectMany(s => s.Volumes).Where(v => v.Source == PublishedStack.DiskProbeVolume))
+                file.Volumes.TryAdd(PublishedStack.DiskProbeVolume, new Volume { Name = PublishedStack.DiskProbeVolume, Driver = "local" });
+
             foreach (var service in file.Services.Values)
             {
                 service.Restart ??= "unless-stopped";
@@ -166,7 +171,11 @@ class Program
                 // max_connections: API pool 100 (PostgreSqlConfiguration.MaxPoolSize) + web pool 10 (@chat-adapter/state-pg's pg.Pool default)
                 // + migrator 5 + superuser_reserved_connections 3 + 12 for operators and sibling tools = 130.
                 // The stock 100 lets the API pool alone take every slot.
-                .WithArgs("-c", "max_connections=130")
+                // random_page_cost: the stock 4 prices a spinning disk. On an SSD, 1.1 took 11% off the median database time of
+                // the AID metrics over a year. configuration.svx in the portal docs says how to set 4 back.
+                .WithArgs(
+                    "-c", "max_connections=130",
+                    "-c", "random_page_cost=1.1")
                 .WithUserName(postgresUsername)
                 .WithPassword(postgresPassword)
                 .WithBindMount(pgInitPath, "/docker-entrypoint-initdb.d", isReadOnly: true)
@@ -321,14 +330,19 @@ class Program
                 "Allowed frame ancestors",
                 "Space-separated origins allowed to embed the signed-in app in an iframe, e.g. https://ha.example.com:8123 for a Home Assistant dashboard. Leave empty to forbid it; share links can always be embedded.");
 
-        // Aggregate page counts (docs/operations/page-counts.md). One value for both containers, so
-        // the API never counts what the web app does not send, and the web app never sends what the
-        // API would ignore.
-        var pageCountsEnabled = builder.AddParameter("page-counts-enabled", "false", secret: false)
+        // One value for both containers, so the web app never sends what the settings turn off in the API.
+        // Blank leaves the choice to the switch on the platform admin page.
+        var pageCountsEnabled = builder.AddParameter("page-counts-enabled", "", secret: false)
             .WithPublishMetadata(
                 "Count page views",
-                "true to count how often each page of the app is opened per day, summed across all sites, with nothing about who opened it. Off by default; update your privacy policy before turning it on.",
-                defaultValue: "false");
+                "Leave empty to count how often each page of the app is opened per day, summed across all sites, with nothing about who opened it, until an administrator opts out of usage tracking. false never counts; true keeps counting on this server after an opt-out.",
+                defaultValue: "");
+
+        var installType = builder.AddParameter("nocturne-install-type", "docker", secret: false)
+            .WithPublishMetadata(
+                "Install type",
+                "How this server was installed, for the usage report. Leave as-is; Podman is detected.",
+                defaultValue: "docker");
 
         // Chat platform credentials. All optional — a deployment that only
         // uses Discord shouldn't need to supply Telegram/Slack/WhatsApp
@@ -394,6 +408,9 @@ class Program
         // never host-published — YARP is the only entry point. The bundle pins
         // Production rather than leaving it to the image default: the Development-only
         // surface must never be one stray variable away in a deployed stack.
+        // A database elsewhere is not on this machine's disk.
+        var probesDatabaseDisk = builder.ExecutionContext.IsPublishMode
+            && managedDatabase != null && persistence == PersistenceMode.Persistent;
         IResourceBuilder<IResourceWithServiceDiscovery> api;
         if (builder.ExecutionContext.IsRunMode)
         {
@@ -431,7 +448,18 @@ class Program
                 .WithEnvironment("DOTNET_gcServer", "0")
                 .WithEnvironment("DOTNET_GCConserveMemory", "5")
                 .PublishAsDockerComposeService((_, service) =>
-                    service.StopGracePeriod = ApplicationConstants.Shutdown.ContainerStopGracePeriod)
+                {
+                    service.StopGracePeriod = ApplicationConstants.Shutdown.ContainerStopGracePeriod;
+                    if (probesDatabaseDisk)
+                        service.AddVolume(new Volume
+                        {
+                            Name = PublishedStack.DiskProbeVolume,
+                            Type = "volume",
+                            Source = PublishedStack.DiskProbeVolume,
+                            Target = PublishedStack.DiskProbePath,
+                            ReadOnly = true,
+                        });
+                })
                 .WithRemoteImageName($"{PublishedStack.ImageRepository}/nocturne-api")
                 .WithRemoteImageTag("latest")
                 .WithPublishImageMetadata(
@@ -443,6 +471,10 @@ class Program
         apiEnvironment.WithEnvironment(ServiceNames.ConfigKeys.InstanceKey, instanceKey);
         apiEnvironment.WithEnvironment(ServiceNames.ConfigKeys.DataProtectionKey, dataProtectionKey);
         apiEnvironment.WithEnvironment("Telemetry__PageCounts__Enabled", pageCountsEnabled);
+        if (builder.ExecutionContext.IsPublishMode)
+            apiEnvironment.WithEnvironment(ServiceNames.ConfigKeys.InstallType, installType);
+        if (probesDatabaseDisk)
+            apiEnvironment.WithEnvironment(PublishedStack.DiskProbeVariable, PublishedStack.DiskProbePath);
 
         // Operator-supplied OTLP export (publish mode only — run mode uses
         // Aspire's auto-injected dashboard endpoint). Empty endpoint = disabled.
@@ -695,9 +727,10 @@ class Program
 #pragma warning disable ASPIRECERTIFICATES001
         var gateway = builder.AddYarp("gateway");
 
-        // Publish mode runs Nocturne's own gateway image (see GatewayHost in src/Gateway); run mode
-        // keeps the prebuilt one, which needs no build. The compose image carries a default so an
-        // .env written before this variable existed still resolves.
+        // Publish mode runs Nocturne's own gateway image (see GatewayHost in src/Gateway, also for why no
+        // OTEL_EXPORTER_OTLP_* variable is passed here); run mode keeps the prebuilt one, which needs
+        // no build. The compose image carries a default so an .env written before this variable existed
+        // still resolves.
         if (builder.ExecutionContext.IsPublishMode)
         {
             const string gatewayImageDefault = "ghcr.io/nightscout/nocturne/nocturne-gateway:latest";
@@ -1028,16 +1061,36 @@ class Program
                     "Seconds between Watchtower's checks for new images. The API uses it to tell owners when an update installs.",
                     defaultValue: "86400");
 
+            const string dockerSocket = "/var/run/docker.sock";
+            var dockerSocketPath = builder
+                .AddParameter("docker-socket-path", dockerSocket)
+                .WithPublishMetadata(
+                    "Docker socket path",
+                    "The socket on the host that Watchtower uses to update the containers. For Podman as root: /run/podman/podman.sock. For Podman without root: /run/user/<your user ID>/podman/podman.sock.",
+                    defaultValue: dockerSocket);
+
             builder
                 .AddContainer("watchtower", "ghcr.io/nicholas-fedor/watchtower", "latest")
-                .WithBindMount("/var/run/docker.sock", "/var/run/docker.sock")
+                .WithBindMount(dockerSocket, dockerSocket)
                 .WithEnvironment("WATCHTOWER_CLEANUP", "true")
                 .WithEnvironment("WATCHTOWER_POLL_INTERVAL", watchtowerPollInterval)
                 .WithEnvironment("WATCHTOWER_INCLUDE_STOPPED", "false")
                 .WithEnvironment("WATCHTOWER_REVIVE_STOPPED", "false")
+                // Podman reports a swappiness of 0 that nobody set, and then refuses to start the new
+                // container with it. Docker reports none.
+                .WithEnvironment("WATCHTOWER_DISABLE_MEMORY_SWAPPINESS", "true")
                 .WithEnvironment("WATCHTOWER_HTTP_API_ENDPOINTS", "history,config")
                 .WithEnvironment("WATCHTOWER_HTTP_API_TOKEN", watchtowerApiToken)
-                .PublishAsDockerComposeService((_, _) => { });
+                .PublishAsDockerComposeService((resource, service) =>
+                {
+                    // The default keeps an .env from before this variable working.
+                    var placeholder = dockerSocketPath.Resource.AsEnvironmentPlaceholder(resource);
+                    service.Volumes.Single(volume => volume.Target == dockerSocket).Source =
+                        placeholder.Replace("}", $":-{dockerSocket}}}");
+                    // SELinux keeps a confined container off the socket. The socket already gives
+                    // control of the host, so the confinement protects nothing here.
+                    service.SecurityOpt.Add("label=disable");
+                });
 
             apiEnvironment
                 .WithEnvironment("ReleaseCheck__Watchtower__Token", watchtowerApiToken)

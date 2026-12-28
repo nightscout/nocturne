@@ -151,6 +151,19 @@ impl TimerStore {
         })
     }
 
+    /// `rule_id`'s states apart from this store, for an evaluation that must
+    /// change none.
+    pub(crate) fn scratch(&self, rule_id: Uuid) -> Self {
+        Self {
+            timers: self
+                .timers
+                .get(&rule_id)
+                .map(|timers| HashMap::from([(rule_id, timers.clone())]))
+                .unwrap_or_default(),
+            log: Vec::new(),
+        }
+    }
+
     /// The ops recorded since the last drain.
     pub fn drain_ops(&mut self) -> Vec<TimerOp> {
         std::mem::take(&mut self.log)

@@ -8,7 +8,7 @@ namespace Nocturne.Connectors.Nightscout.Services;
 
 public partial class NightscoutConnectorServiceBase<TConfig>
 {
-    /// <summary>The most documents a find of one treatment by an id asks for: the copies one id can have.</summary>
+    /// <summary>The documents a find by an id first asks for: more copies than an id nearly always has.</summary>
     private const int CopiesPerId = 10;
 
     /// <summary>
@@ -108,7 +108,8 @@ public partial class NightscoutConnectorServiceBase<TConfig>
     /// <summary>
     ///     Whether a find by an id write-back sends the record under serves it at any time. Releases differ in the
     ///     shapes of id a find takes, so one that fails decides nothing. Each is tried once, and the first that fails
-    ///     ends them. With <paramref name="allowance"/> used up none is sent, which decides nothing either.
+    ///     ends them (but see <c>FindHoldingAsync</c>). With <paramref name="allowance"/> used up none is sent, which
+    ///     decides nothing either. The answer is then the question's own (<see cref="StoredRecord.HeldWhenNotSearched"/>).
     /// </summary>
     private async Task<bool> FindMovedRecordAsync(
         StoredRecord record, RecordFindAllowance allowance, CancellationToken cancellationToken)
@@ -116,33 +117,40 @@ public partial class NightscoutConnectorServiceBase<TConfig>
         if (allowance.Left <= TimeSpan.Zero)
         {
             allowance.SkipRecord();
-            return false;
+            return record.HeldWhenNotSearched;
         }
 
         var id = record.LegacyId;
         var objectId = MongoObjectId.IsObjectIdAnyCase(id) ? id : MongoObjectId.Coerce(id)!;
-        string[] finds =
+        // The lists of one field decide together: a document without the record in one does not show that the next has none.
+        string[][] finds =
         [
-            FindAny("_id", [objectId]),
-            FindAny("id", LegacyIdCase.UpstreamForms(id)),
-            FindAny("identifier",
-            [
-                .. LegacyIdCase.UpstreamForms(id).Append(objectId)
-                    .Concat(record.OtherIds.SelectMany(other => LegacyIdCase.UpstreamForms(other).Append(MongoObjectId.Coerce(other)!)))
-                    .Distinct(StringComparer.Ordinal),
-            ]),
+            [FindAny("_id", [objectId])],
+            [FindStringIds(LegacyIdCase.UpstreamForms(id).Append(objectId))],
+            [FindAny("id", LegacyIdCase.UpstreamForms(id))],
+            [.. LegacyIdCase.UpstreamForms(id).Append(objectId)
+                .Concat(record.OtherIds.SelectMany(other => LegacyIdCase.UpstreamForms(other).Append(MongoObjectId.Coerce(other)!)))
+                .Distinct(StringComparer.Ordinal)
+                .Chunk(ValuesPerList)
+                .Select(values => FindAny("identifier", values))],
         ];
+        var leftOut = false;
         try
         {
             return await FindWithinAsync(allowance, async limited =>
             {
-                foreach (var find in finds)
+                foreach (var lists in finds)
                 {
-                    var served = await FetchDocumentsAsync<Treatment>(
-                        BuildCreatedAtUrl("treatments", DateTime.UnixEpoch, null, CopiesPerId) + find,
-                        "FindStoredRecord", limited, maxAttempts: 1);
-                    if (HoldingOf(served, record) is not Holding.None and var holding)
-                        return holding is Holding.Held;
+                    var holding = Holding.None;
+                    foreach (var find in lists)
+                    {
+                        holding = Stronger(holding, await FindHoldingAsync(find, limited));
+                        if (holding is Holding.Held)
+                            return true;
+                    }
+
+                    if (holding is not Holding.None)
+                        return false;
                 }
 
                 return false;
@@ -154,7 +162,25 @@ public partial class NightscoutConnectorServiceBase<TConfig>
                 "[{ConnectorSource}] A find of a stored record by id failed; the read by time found none", ConnectorSource);
         }
 
-        return false;
+        return leftOut || record.HeldWhenNotSearched;
+
+        // A meal of many boluses can be in more documents than CopiesPerId, so a full answer that lacks the record is
+        // asked for whole. While that is not answered, or full again, the record can have been left out and is held.
+        async Task<Holding> FindHoldingAsync(string find, CancellationToken limited)
+        {
+            foreach (var count in new[] { CopiesPerId, _currentConfig.MaxCount })
+            {
+                var served = await FetchDocumentsAsync<Treatment>(
+                    BuildCreatedAtUrl("treatments", DateTime.UnixEpoch, null, count) + find,
+                    "FindStoredRecord", limited, maxAttempts: 1);
+                var holding = HoldingOf(served, record);
+                leftOut = holding is Holding.Gone && served.Count >= count;
+                if (!leftOut)
+                    return holding;
+            }
+
+            return Holding.Held;
+        }
     }
 
     /// <summary>
@@ -168,10 +194,10 @@ public partial class NightscoutConnectorServiceBase<TConfig>
             return Holding.Held;
 
         return served.Documents
-            .Where(t => keys.Any(key => Names(t, key)
+            .Where(t => record.IsAbout(t) && keys.Any(key => Names(t, key)
                 || string.Equals(t.Id, key, StringComparison.OrdinalIgnoreCase)
                 || t.Id == MongoObjectId.Coerce(key)))
-            .Select(t => t.IsValid != false && record.IsHeldBy(t) ? Holding.Held : Holding.Gone)
+            .Select(t => record.IsHeldBy(t) ? Holding.Held : Holding.Gone)
             .Aggregate(Holding.None, Stronger);
     }
 

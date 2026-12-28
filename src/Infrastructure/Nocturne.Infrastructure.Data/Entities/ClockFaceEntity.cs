@@ -71,12 +71,12 @@ public class ClockFaceEntity : ITenantScoped, ISystemTimestamped, IEntityCreated
     public DateTime? LastSeenAt { get; set; }
 
     /// <summary>
-    /// The newest heartbeat from a page the screen was showing, kept apart from <see cref="LastSeenAt"/>
-    /// so a face open on two screens, one asleep, still reads as on.
+    /// The latest heartbeat of each screen as a JSON array of <c>ClockScreenHeartbeat</c>, at most
+    /// <c>ClockScreenStatus.MaxScreens</c>; null before the first. Written with <see cref="LastSeenAt"/>.
     /// </summary>
     [AuditIgnored]
-    [Column("last_visible_at")]
-    public DateTime? LastVisibleAt { get; set; }
+    [Column("screens", TypeName = "jsonb")]
+    public string? ScreensJson { get; set; }
 
     /// <summary>
     /// System tracking - when the record was created in PostgreSQL

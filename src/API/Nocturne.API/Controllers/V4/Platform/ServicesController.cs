@@ -11,6 +11,7 @@ using Nocturne.API.Multitenancy;
 using Nocturne.API.RateLimiting;
 using Nocturne.API.Services.Connectors;
 using Nocturne.Connectors.Core.Services;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Connectors;
@@ -111,7 +112,8 @@ public class ServicesController : ControllerBase
     [ProducesResponseType(typeof(ConnectionsOverview), 200)]
     public async Task<ActionResult<ConnectionsOverview>> GetConnections(CancellationToken cancellationToken = default) =>
         Ok(await _connectionService.GetConnectionsAsync(
-            HttpContext.GetSubjectId(), HttpContext.MayKeepDeviceCredentials(), cancellationToken));
+            HttpContext.GetSubjectId(), HttpContext.MayKeepDeviceCredentials(), HttpContext.ManagesSiteTokens(),
+            cancellationToken));
 
     /// <summary>
     /// Get all active data sources that have been sending data to this Nocturne instance.
@@ -286,10 +288,15 @@ public class ServicesController : ControllerBase
             BaseUrl = baseUrl,
         };
 
-        // Apps that support OAuth device authorization get a deep-link URL for QR code scanning
+        // Apps that support OAuth device authorization get a URL for QR code scanning
         if (appId.Equals("xdrip", StringComparison.OrdinalIgnoreCase))
         {
             response.ConnectUrl = $"xdrip://connect/nocturne?url={Uri.EscapeDataString(baseUrl)}";
+        }
+        else if (appId.Equals(DataSources.Rockit, StringComparison.OrdinalIgnoreCase))
+        {
+            // Rockit reads the code with its own scanner and registers no link that starts a sign-in.
+            response.ConnectUrl = $"{baseUrl}/connect/rockit";
         }
 
         return Ok(response);
@@ -495,7 +502,7 @@ public class ServicesController : ControllerBase
     [RequireScope(Scope.ConnectorsReadWrite)]
     [LimitDelegatedConnectorSync]
     [DenyDemoSubject]
-    [RemoteCommand(Invalidates = ["GetServicesOverview", "GetActiveDataSources", "GetConnectorDataSummary"])]
+    [RemoteCommand(Invalidates = ["GetServicesOverview", "GetActiveDataSources", "GetConnectorDataSummary", "GetConnectorCapabilities"])]
     [ProducesResponseType(typeof(Nocturne.Connectors.Core.Models.SyncResult), 200)]
     [ProducesResponseType(400)]
     [ProducesResponseType(409)]
@@ -547,7 +554,7 @@ public class ServicesController : ControllerBase
     [RequireScope(Scope.ConnectorsReadWrite)]
     [LimitDelegatedConnectorSync]
     [DenyDemoSubject]
-    [RemoteCommand(Invalidates = ["GetServicesOverview", "GetActiveDataSources", "GetConnectorDataSummary"])]
+    [RemoteCommand(Invalidates = ["GetServicesOverview", "GetActiveDataSources", "GetConnectorDataSummary", "GetConnectorCapabilities"])]
     [ProducesResponseType(typeof(Nocturne.Connectors.Core.Models.SyncResult), 200)]
     [ProducesResponseType(400)]
     [ProducesResponseType(409)]
@@ -647,6 +654,7 @@ public class ServicesController : ControllerBase
                 HasTreatments = treatmentTimestamp.HasValue,
                 Status = connectorStatus?.Status ?? ConnectionStatus.Disabled,
                 StateReason = connectorStatus?.StateReason,
+                SourceEnd = connectorStatus?.SourceEnd,
                 QueriedAt = DateTime.UtcNow,
             }
         );
@@ -704,8 +712,9 @@ public class UploaderSetupResponse
     public string BaseUrl { get; set; } = string.Empty;
 
     /// <summary>
-    /// Deep-link URL for apps that support OAuth device authorization via QR code
-    /// (e.g. xdrip://connect/nocturne?url=https://your-instance.com).
+    /// URL for apps that support OAuth device authorization via QR code: a deep link
+    /// (e.g. xdrip://connect/nocturne?url=https://your-instance.com), or a page on this instance
+    /// whose address the app's own scanner reads (https://your-instance.com/connect/rockit).
     /// When present, the frontend shows a QR code and inline device-code input.
     /// </summary>
     public string? ConnectUrl { get; set; }
@@ -763,6 +772,9 @@ public class ConnectorSyncStatus
     /// Why the connector's last sync failed, when it did
     /// </summary>
     public ConnectorSyncReason? StateReason { get; set; }
+
+    /// <inheritdoc cref="ConnectorStatusDto.SourceEnd"/>
+    public ConnectorSourceEnd? SourceEnd { get; set; }
 
     /// <summary>
     /// When this status was queried

@@ -76,7 +76,7 @@ A meal is not a stored record. It is a view of a carb intake with the boluses an
 
 ## States that last
 
-A state span has a start and an end: a pump mode, an override, a temporary target, an active profile, or a period of exercise, illness or travel. Sleep is stored as sleep sessions, in the Health group. A span with no end is still in effect. See **State Spans** in the Treatments group.
+A state span has a start and an end: a pump mode, an override, a temporary target, an active profile, or a period of exercise, illness or travel. Sleep is stored as sleep sessions, in the Health group. A span with no end is still in effect until something ends it, except an exercise or a pump connection state, which counts for 24 hours after its start at most, and a cancelled temporary target, which is never in effect. See **State Spans** in the Treatments group.
 
 ## Therapy settings
 

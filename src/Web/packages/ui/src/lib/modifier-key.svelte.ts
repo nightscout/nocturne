@@ -11,8 +11,8 @@ export function isMacPlatform(source: PlatformSource): boolean {
 }
 
 /**
- * Reads `false` on the server and during hydration so both render the same label,
- * then the real platform once mounted. Call during component initialisation.
+ * Reads `false` on the server and during hydration so both render the same label, then the real
+ * platform once mounted. Call during component initialisation.
  */
 export function useModifierKey() {
   let isMac = $state(false);

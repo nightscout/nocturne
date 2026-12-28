@@ -9,7 +9,7 @@ namespace Nocturne.Infrastructure.Data.Entities;
 /// Maps to Nocturne.Core.Models.SleepSession.
 /// </summary>
 [Table("sleep_sessions")]
-public class SleepSessionEntity : ITenantScoped, IAuditable, ISoftDeletable, IOriginalIdentified, IWriteBackFingerprinted
+public class SleepSessionEntity : ITenantScoped, IAuditable, ISoftDeletable, IOriginalIdentified, IUpstreamFingerprinted, IWriteBackFingerprinted
 {
     /// <summary>
     /// The unique identifier of the tenant this record belongs to.
@@ -172,6 +172,23 @@ public class SleepSessionEntity : ITenantScoped, IAuditable, ISoftDeletable, IOr
     [Column("source_app")]
     [MaxLength(ColumnLengths.SleepSession.SourceApp)]
     public string? SourceApp { get; set; }
+
+    /// <summary>
+    /// The connector that published the session, or null. <see cref="Source"/> is the platform that recorded it, half
+    /// of the session's key, and the same for every activity.
+    /// </summary>
+    [Column("data_source")]
+    [MaxLength(RecordColumnLengths.Provenance)]
+    public string? DataSource { get; set; }
+
+    /// <inheritdoc />
+    [AuditIgnored]
+    [Column("upstream_fingerprint")]
+    public string? UpstreamFingerprint { get; set; }
+
+    string? IUpstreamFingerprinted.UpstreamSource => DataSource;
+
+    string? IUpstreamFingerprinted.UpstreamKey => OriginalId;
 
     /// <inheritdoc />
     [AuditIgnored]

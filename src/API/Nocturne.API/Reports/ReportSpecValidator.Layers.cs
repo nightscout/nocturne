@@ -43,9 +43,11 @@ internal sealed partial class ReportSpecValidator
     /// <summary>One dataset read a layer makes: for the layer itself, or for one of its sources.</summary>
     private sealed record LayerRead(IReportDataset Dataset, ReportDatasetParameters Parameters, string? X, ReportReadShape Shape);
 
-    /// <summary>A layer as read, with what the panel's checks need beyond its spec.</summary>
-    /// <param name="Folded">The fields the panel's grid folds, for a layer of a dataset.</param>
-    /// <param name="Paired">Whether it derives from two sources, which needs a grid.</param>
+    /// <summary>
+    /// A layer as read, with what the panel's checks need beyond its spec. <paramref name="Folded"/> are the fields the
+    /// panel's grid folds, for a layer of a dataset; <paramref name="Paired"/> is whether it derives from two sources, which
+    /// needs a grid.
+    /// </summary>
     private sealed record ParsedLayer(ReportLayerSpec Spec, string At, IReadOnlyList<LayerRead> Reads, IReadOnlyList<ReportField> Folded, bool Paired);
 
     /// <summary>A derived series as read.</summary>

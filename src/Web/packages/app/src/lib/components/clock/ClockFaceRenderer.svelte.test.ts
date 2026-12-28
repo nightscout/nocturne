@@ -16,6 +16,7 @@ import { formatLocale } from "#lib/utils/formatting.js";
 import { transformChartData } from "@nocturne/charts/core";
 import { servedChartOptions } from "#lib/test-fixtures/served-chart-options.js";
 import type { ClockFaceDataSource } from "./clock-face-data.svelte";
+import { shortElementName } from "#lib/clock-builder/labels.svelte.js";
 import Harness from "./ClockFaceRendererHarness.test.svelte";
 
 const served = vi.hoisted(() => ({ options: undefined as ChartOptionsDto | undefined }));
@@ -181,17 +182,17 @@ describe("ClockFaceRenderer", () => {
 
     expect(text).toContain("55 mg/dL");
     expect(text).toContain(sevenMinutesAgo);
-    expect(glucoseColor("55 mg/dL")).toBe(cssColor("--glucose-low"));
+    expect(glucoseColor("55 mg/dL")).toBe(cssColor("--glucose-low-text"));
   });
 
   it("colours the reading by the server's range, not by its value", async () => {
     const at75 = { ...reading, currentBG: 75 };
 
     expect((await face({ ...at75, status: GlucoseStatus.High })).glucoseColor("75 mg/dL")).toBe(
-      cssColor("--glucose-high")
+      cssColor("--glucose-high-text")
     );
     expect((await face({ ...at75, status: GlucoseStatus.InRange })).glucoseColor("75 mg/dL")).toBe(
-      cssColor("--glucose-in-range")
+      cssColor("--glucose-in-range-text")
     );
   });
 
@@ -315,7 +316,7 @@ describe("ClockFaceRenderer", () => {
 
       it.each([
         ["when they overflow the face", [row(120), row(120), row(120), row(120)], false],
-        ["on a screensaver face, which shrinks to its rows", [row(60)], true],
+        ["on a screensaver face, which shrinks to its rows", [row(24)], true],
       ])("draws the rows over the error %s", async (_name, rows, screensaver) => {
         const { alert, elements } = await faceOf(rows, 800, screensaver);
         const last = elements.at(-1)!.getBoundingClientRect();
@@ -430,6 +431,16 @@ describe("ClockFaceRenderer", () => {
     expect((await face(reading, muted)).glucoseColor(sevenMinutesAgo)).toBe(
       cssColor("--muted-foreground")
     );
+  });
+
+  it("writes the reading in the ink of the range on a face filled with its colour", async () => {
+    const { background, glucoseColor } = await face(
+      { ...reading, status: GlucoseStatus.Low },
+      { ...config, settings: { ...config.settings, bgColor: true } }
+    );
+
+    expect(background).toBe(cssColor("--glucose-low"));
+    expect(glucoseColor("55 mg/dL")).toBe(cssColor("--glucose-low-foreground"));
   });
 
   it("does not paint the whole face with a colour nothing reported", async () => {
@@ -729,11 +740,11 @@ describe("ClockFaceRenderer live reading", () => {
   });
 
   it.each([
-    [GlucoseStatus.UrgentLow, "Very low", "--glucose-very-low"],
-    [GlucoseStatus.Low, "Low", "--glucose-low"],
-    [GlucoseStatus.InRange, "In range", "--glucose-in-range"],
-    [GlucoseStatus.High, "High", "--glucose-high"],
-    [GlucoseStatus.UrgentHigh, "Very high", "--glucose-very-high"],
+    [GlucoseStatus.UrgentLow, "Very low", "--glucose-very-low-text"],
+    [GlucoseStatus.Low, "Low", "--glucose-low-text"],
+    [GlucoseStatus.InRange, "In range", "--glucose-in-range-text"],
+    [GlucoseStatus.High, "High", "--glucose-high-text"],
+    [GlucoseStatus.UrgentHigh, "Very high", "--glucose-very-high-text"],
   ])(
     "speaks the reading with its %s range, colours the value with it, and shows no range text",
     async (status, label, color) => {
@@ -770,6 +781,60 @@ describe("ClockFaceRenderer live reading", () => {
     expect(getComputedStyle(container.firstElementChild!).backgroundColor).toBe(
       cssColor("--background")
     );
+  });
+
+  describe("the trend and the value of a reading", () => {
+    const trendFace: ClockFaceConfig = {
+      rows: [
+        {
+          elements: [
+            { type: "sg", size: 40, style: { opacity: 0.8 } },
+            { type: "arrow", size: 25 },
+            { type: "delta", size: 14 },
+          ],
+        },
+      ],
+      settings: { staleMinutes: 15 },
+    };
+    const show = async (ageMinutes: number, editing = false) => {
+      const { container } = await render(Harness, {
+        config: trendFace,
+        glucose: { ...reading, lastUpdated: Date.now() - ageMinutes * 60_000 },
+        editing,
+      });
+      const rows = container.querySelector("[data-testid='clock-face-rows']")!;
+      const value = page.getByText("55 mg/dL", { exact: true }).element();
+      return {
+        text: rows.textContent ?? "",
+        arrows: rows.querySelectorAll("svg").length,
+        opacity: Number(getComputedStyle(value).opacity),
+        struck: getComputedStyle(value).textDecorationLine === "line-through",
+      };
+    };
+
+    it("are all shown for a current one", async () => {
+      const { text, ...rest } = await show(5);
+
+      expect(text).toContain("-3 mg/dL");
+      expect(rest).toEqual({ arrows: 1, opacity: 0.8, struck: false });
+    });
+
+    it("lose the arrow and the change, and fade the value, once it is stale", async () => {
+      const { text, arrows, opacity, struck } = await show(40);
+
+      expect(text.trim()).toBe("55 mg/dL");
+      expect(arrows).toBe(0);
+      expect(opacity).toBeCloseTo(0.48);
+      expect(struck).toBe(true);
+    });
+
+    it("leave a name in the editor where the arrow and the change go", async () => {
+      const { text } = await show(40, true);
+
+      expect(text).toContain(shortElementName("arrow"));
+      expect(text).toContain(shortElementName("delta"));
+      expect(text).not.toContain("-3 mg/dL");
+    });
   });
 
   it("holds no live region on a face that is only a preview", async () => {

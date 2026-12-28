@@ -59,7 +59,7 @@ public sealed class WrappedService(
         var zone = (await tenantClock.ResolveAsync(ct)).Zone;
         var opening = Opening(zone);
         WrappedAvailability Result(WrappedUnavailableReason? reason) =>
-            new(reason is null, opening.Year, opening.Final, opening.From, opening.To, opening.OpensOn, opening.ClosesOn, reason);
+            new(reason is null, opening.Year, opening.From, opening.To, opening.OpensOn, opening.ClosesOn, reason);
 
         if (Refusal(caller) is { } refused)
             return Result(refused);
@@ -68,12 +68,12 @@ public sealed class WrappedService(
         if (zone is null)
             return Result(WrappedUnavailableReason.NoTimeZone);
 
-        var key = string.Join(':', WrappedLimits.CacheFamily, "data", ZoneIdOf(zone), PeriodKey(opening), DateKey(calendar.Today(zone)));
+        var key = string.Join(':', TenantCacheFamily.Wrapped, "data", ZoneIdOf(zone), PeriodKey(opening), DateKey(calendar.Today(zone)));
         var check = await cache.GetOrSetAsync(
             key,
             async () =>
             {
-                var (fromUtc, toUtc) = opening.Instants(zone, calendar.UtcNow);
+                var (fromUtc, toUtc) = opening.Instants(zone);
                 var window = new WrappedWindow(opening.From, opening.To);
                 return new WrappedDataCheck(await reader.HasEnoughDataAsync(fromUtc, toUtc, window, zone, ct));
             },
@@ -90,7 +90,7 @@ public sealed class WrappedService(
         WrappedOpening opening, WrappedUnit unit, bool? hour12, string zoneId, DateOnly today, Guid subject, WrappedAccess access,
         string? region) =>
         string.Join(':',
-            WrappedLimits.CacheFamily, "story", opening.Year.ToString(CultureInfo.InvariantCulture), PeriodKey(opening), unit,
+            TenantCacheFamily.Wrapped, "story", opening.Year.ToString(CultureInfo.InvariantCulture), PeriodKey(opening), unit,
             hour12 is { } twelve ? (twelve ? "12" : "24") : "-", zoneId, DateKey(today), subject.ToString("N"), access.Key,
             region ?? "-");
 
@@ -167,7 +167,7 @@ public sealed class WrappedService(
         int seed,
         CancellationToken ct)
     {
-        var (fromUtc, toUtc) = opening.Instants(zone, calendar.UtcNow);
+        var (fromUtc, toUtc) = opening.Instants(zone);
         var window = new WrappedWindow(opening.From, opening.To);
         var sources = await reader.ReadAsync(new WrappedReadRequest(fromUtc, toUtc, window, zone, access, viewer), ct);
         return Compose(new WrappedComputation(opening, window, zone, unit, hour12, region, seed, fromUtc, toUtc, sources));
@@ -220,9 +220,9 @@ public sealed class WrappedService(
             Zone = c.Zone,
             From = c.FromUtc.ToMills(),
             To = c.ToUtc.ToMills(),
-            Glucose = [.. c.Sources.Glucose.Select(g => new GlucoseSample(g.Mills, g.Mgdl))],
+            Glucose = [.. c.Sources.Glucose.Select(GlucoseSample.Of)],
             Carbs = [.. records.Carbs.Select(WrappedTherapyRecords.CarbOf)],
-            Doses = [.. insulin.ManualBoluses.Concat(insulin.AlgorithmBoluses).Select(WrappedTherapyRecords.DoseOf)],
+            Boluses = [.. insulin.ManualBoluses, .. insulin.AlgorithmBoluses],
             BasalInjections = [.. insulin.BasalInjections.Select(i => new InsulinDose(i.Mills, i.Units, false))],
             TempBasals = [.. insulin.TempBasals.Concat(c.Sources.ScheduledFill ?? [])],
             Suspensions = insulin.Suspensions,

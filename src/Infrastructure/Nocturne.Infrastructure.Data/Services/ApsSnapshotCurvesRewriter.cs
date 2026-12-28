@@ -1,8 +1,3 @@
-using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Storage;
-using Nocturne.Infrastructure.Data.Extensions;
-using Npgsql;
-
 namespace Nocturne.Infrastructure.Data.Services;
 
 /// <summary>
@@ -13,18 +8,9 @@ namespace Nocturne.Infrastructure.Data.Services;
 /// null-valued keys go.
 /// </summary>
 /// <remarks>
-/// <para>
-/// A tenant's snapshots are walked in pages along <c>(sys_updated_at, id)</c>, which
-/// <c>ix_aps_snapshots_tenant_history</c> orders, and each page is one statement that writes only
-/// the rows whose rewrite differs. A rerun therefore reads and writes nothing, an interrupted run
-/// keeps every committed page, and <c>sys_updated_at</c> is left alone so v3 history does not
-/// resend documents whose projection is unchanged.
-/// </para>
-/// <para>
-/// The new values are computed in the UPDATE's own SET and WHERE from the target row, so a row an
-/// upload changes mid-statement is rewritten from the upload's version rather than overwritten
-/// with a rewrite of the version it replaced.
-/// </para>
+/// A page (<see cref="ApsSnapshotWalk"/>) computes the new values in the UPDATE's own SET and WHERE from the
+/// target row, so a row an upload changes mid-statement is rewritten from the upload's version rather than
+/// overwritten with a rewrite of the version it replaced.
 /// </remarks>
 public static class ApsSnapshotCurvesRewriter
 {
@@ -55,12 +41,7 @@ public static class ApsSnapshotCurvesRewriter
         """;
 
     private static readonly string PageSql = $$"""
-        WITH page AS (
-            SELECT id, sys_updated_at
-            FROM aps_snapshots
-            WHERE tenant_id = @tenant AND (sys_updated_at, id) > (@after_at, @after_id)
-            ORDER BY sys_updated_at, id
-            LIMIT @size),
+        WITH {{ApsSnapshotWalk.PageCte}},
         oref AS (
             UPDATE aps_snapshots a
             SET suggested_json = {{Kept("a.suggested_json", OrefSuggested)}},
@@ -89,28 +70,14 @@ public static class ApsSnapshotCurvesRewriter
                    OR a.loop_json IS DISTINCT FROM {{LoopLoop}})
             RETURNING 1)
         SELECT (SELECT count(*) FROM oref) + (SELECT count(*) FROM loop), last.sys_updated_at, last.id
-        FROM (SELECT sys_updated_at, id FROM page ORDER BY sys_updated_at DESC, id DESC LIMIT 1) last
+        FROM {{ApsSnapshotWalk.LastOfPage}}
         """;
 
-    /// <summary>How far a <see cref="RewriteTenantAsync"/> call got.</summary>
-    /// <param name="Changed">Snapshots rewritten.</param>
-    /// <param name="Next">The last row walked, to resume after; null once a page came back empty.</param>
-    public readonly record struct Pass(int Changed, (DateTime At, Guid Id)? Next);
-
     /// <summary>
-    /// Rewrites the snapshots of the tenant <paramref name="db"/> is pinned to, a page at a time from
-    /// after <paramref name="after"/> (the start when null), for up to <paramref name="maxPages"/>
-    /// pages. Each page commits on its own, retried on a transient failure.
+    /// Rewrites the snapshots of the tenant <paramref name="db"/> is pinned to, by <see cref="ApsSnapshotWalk"/>.
     /// </summary>
-    /// <param name="db">A context pinned to <paramref name="tenantId"/>.</param>
-    /// <param name="tenantId">The tenant whose snapshots to rewrite.</param>
-    /// <param name="after">A <see cref="Pass.Next"/> to resume after.</param>
-    /// <param name="maxPages">Pages to walk before returning.</param>
-    /// <param name="pageSize">Rows read per page.</param>
-    /// <param name="pauseAfterWrite">The pause after a page that wrote; see <see cref="TenantSweepPaging.PauseAfterWrite"/>.</param>
-    /// <param name="pauseAfterRead">The pause after a page that wrote nothing; see <see cref="TenantSweepPaging.PauseAfterRead"/>.</param>
-    /// <param name="ct">Cancellation token.</param>
-    public static async Task<Pass> RewriteTenantAsync(
+    /// <inheritdoc cref="ApsSnapshotWalk.RunAsync" path="/param"/>
+    public static Task<ApsSnapshotWalk.Pass> RewriteTenantAsync(
         NocturneDbContext db,
         Guid tenantId,
         (DateTime At, Guid Id)? after,
@@ -118,56 +85,8 @@ public static class ApsSnapshotCurvesRewriter
         int pageSize,
         TimeSpan pauseAfterWrite,
         TimeSpan pauseAfterRead,
-        CancellationToken ct)
-    {
-        var (afterAt, afterId) = after ?? (DateTime.UnixEpoch, Guid.Empty);
-        var changed = 0;
-
-        for (var pages = 0; pages < maxPages; pages++)
-        {
-            var page = await db.ExecuteInTransactionAsync(
-                attemptCt => RewritePageAsync(db, tenantId, afterAt, afterId, pageSize, attemptCt),
-                ct: ct);
-            if (page is not { } read)
-            {
-                return new Pass(changed, null);
-            }
-
-            (afterAt, afterId) = (read.LastAt, read.LastId);
-            changed += read.Changed;
-            await Task.Delay(read.Changed > 0 ? pauseAfterWrite : pauseAfterRead, ct);
-        }
-
-        return new Pass(changed, (afterAt, afterId));
-    }
-
-    private static async Task<(int Changed, DateTime LastAt, Guid LastId)?> RewritePageAsync(
-        NocturneDbContext db,
-        Guid tenantId,
-        DateTime afterAt,
-        Guid afterId,
-        int pageSize,
-        CancellationToken ct)
-    {
-        // Plain ADO.NET on the context's connection, which carries its tenant: EF's raw SQL would
-        // read the JSON paths' braces as format placeholders.
-        await using var command = new NpgsqlCommand(PageSql, (NpgsqlConnection)db.Database.GetDbConnection())
-        {
-            Transaction = (NpgsqlTransaction?)db.Database.CurrentTransaction?.GetDbTransaction(),
-        };
-        command.Parameters.AddWithValue("tenant", tenantId);
-        command.Parameters.AddWithValue("after_at", afterAt);
-        command.Parameters.AddWithValue("after_id", afterId);
-        command.Parameters.AddWithValue("size", pageSize);
-
-        await using var reader = await command.ExecuteReaderAsync(ct);
-        if (!await reader.ReadAsync(ct))
-        {
-            return null;
-        }
-
-        return ((int)reader.GetInt64(0), reader.GetDateTime(1), reader.GetGuid(2));
-    }
+        CancellationToken ct) =>
+        ApsSnapshotWalk.RunAsync(db, tenantId, PageSql, after, maxPages, pageSize, pauseAfterWrite, pauseAfterRead, ct);
 
     /// <summary>
     /// The rewrite of <paramref name="column"/>, or the stored value when the rewrite equals it: a value

@@ -16,9 +16,10 @@ namespace Nocturne.API.Services.Uploads;
 /// <inheritdoc cref="IRejectedUploadRecorder"/>
 /// <remarks>
 /// <para>
-/// A record is the same rejected upload when it carries the same client id, or, without one, the
+/// A treatment is the same rejected upload when it carries the same client id, or, without one, the
 /// same payload, so a resend (a v1 uploader's, a v3 client retrying a 400, a connector re-reading a
-/// page) counts an occurrence instead of adding a row.
+/// page) counts an occurrence instead of adding a row. Of every other record only the cause is kept
+/// (<see cref="RefusedUpload"/>), and one row counts the records it refused.
 /// </para>
 /// <para>
 /// The payload is kept bounded: string values longer than <see cref="MaxStringLength"/> are cut,
@@ -29,7 +30,7 @@ namespace Nocturne.API.Services.Uploads;
 /// <para>
 /// The owner is told once per new rejected upload, not per occurrence: each new one replaces the
 /// last notification, and a resend of one already kept tells them nothing again. Its title and
-/// subtitle are keys the frontend's <c>notification-labels.ts</c> resolves.
+/// subtitle are keys the frontend's <c>notification-labels.svelte.ts</c> resolves.
 /// </para>
 /// </remarks>
 public sealed class RejectedUploadRecorder(
@@ -48,15 +49,25 @@ public sealed class RejectedUploadRecorder(
 
     private static readonly JsonSerializerOptions PayloadOptions = NightscoutJsonOptions.Create();
 
-    public async Task RecordTreatmentsAsync(
+    public Task RecordTreatmentsAsync(
         IReadOnlyList<BulkWriteRejection<Treatment>> refused, CancellationToken ct = default)
     {
         var seenAt = clock.GetUtcNow().UtcDateTime;
+        return KeepAsync(refused.Select(rejection => ToUpload(rejection, seenAt)));
+    }
+
+    public Task RecordAsync(IReadOnlyList<RefusedUpload> refused, CancellationToken ct = default)
+    {
+        var seenAt = clock.GetUtcNow().UtcDateTime;
+        return KeepAsync(refused.GroupBy(cause => cause).Select(cause => ToUpload(cause.Key, cause.Count(), seenAt)));
+    }
+
+    private async Task KeepAsync(IEnumerable<RejectedUpload> uploads)
+    {
         var anyNew = false;
 
-        foreach (var rejection in refused)
+        foreach (var upload in uploads)
         {
-            var upload = ToUpload(rejection, seenAt);
             try
             {
                 anyNew |= await store.UpsertAsync(upload, CancellationToken.None);
@@ -84,13 +95,35 @@ public sealed class RejectedUploadRecorder(
         return new RejectedUpload
         {
             RecordType = "treatment",
-            Identity = Hash(rejection.Record.Id is { Length: > 0 } id ? "id:" + id : "payload:" + payload),
+            Identity = Hash(
+                rejection.Record.Id is not { Length: > 0 } id ? "payload:" + payload
+                : rejection.Change is { } change ? $"id:{id};change:{change}"
+                : "id:" + id),
             Payload = payload,
             PayloadBytes = bytes,
             Reason = rejection.Reason,
             Origin = Clean(rejection.Record.DataSource) ?? "api",
             App = Clean(rejection.Record.EnteredBy),
             Device = Clean(DeviceOf(rejection.Record)),
+            LastSeenAt = seenAt,
+        };
+    }
+
+    private static RejectedUpload ToUpload(RefusedUpload refused, int occurrences, DateTime seenAt)
+    {
+        const string noPayload = "{}";
+        return new RejectedUpload
+        {
+            RecordType = refused.RecordType,
+            Identity = Hash(JsonSerializer.Serialize(
+                new[] { refused.Reason, refused.Origin, refused.App, refused.Device, refused.Document }.Select(Clean))),
+            Payload = noPayload,
+            PayloadBytes = noPayload.Length,
+            Reason = refused.Reason,
+            Origin = Clean(refused.Origin) is { Length: > 0 } origin ? origin : "api",
+            App = Clean(refused.App),
+            Device = Clean(refused.Device),
+            Occurrences = occurrences,
             LastSeenAt = seenAt,
         };
     }
@@ -102,8 +135,8 @@ public sealed class RejectedUploadRecorder(
         JsonNode? node;
         try
         {
-            treatment.AdditionalProperties = received?.ToDictionary(p => Clean(p.Key)!, p => StorableValue(p.Value));
-            node = Cleaned(JsonSerializer.SerializeToNode(treatment, PayloadOptions));
+            treatment.AdditionalProperties = received is null ? null : WithStorableNames(received);
+            node = WithDosesAsSent(Storable(JsonSerializer.SerializeToElement(treatment, PayloadOptions)), treatment.UnreadDosesAsSent);
         }
         finally
         {
@@ -121,24 +154,69 @@ public sealed class RejectedUploadRecorder(
     }
 
     /// <summary>
-    /// An extension value as jsonb can hold it. A <see cref="JsonElement"/> keeps the escapes the
-    /// client sent, and one for an unpaired surrogate cannot even be read back as a string.
+    /// <paramref name="payload"/> with the fields <paramref name="sent"/> holds in place of what was read of them. They come
+    /// first, so an excerpt holds them.
     /// </summary>
-    private static object StorableValue(object value) => value switch
+    private static JsonNode? WithDosesAsSent(JsonNode? payload, IReadOnlyDictionary<string, JsonElement>? sent)
     {
-        JsonElement element => JsonNode.Parse(StorableText.RepairJsonEscapes(element.GetRawText()))!,
-        string text => Clean(text)!,
-        _ => value,
-    };
+        if (sent is null || payload is not JsonObject read)
+            return payload;
 
-    private static JsonNode? Cleaned(JsonNode? node) => node switch
+        var shown = new JsonObject();
+        foreach (var (name, value) in sent)
+            shown[Clean(name)!] = Storable(value);
+        foreach (var (name, value) in read.Where(field => !sent.Keys.Contains(field.Key, StringComparer.OrdinalIgnoreCase)))
+            shown[name] = value?.DeepClone();
+        return shown;
+    }
+
+    /// <summary>The extension data as the serializer can write it: it refuses the escape of an unpaired surrogate.</summary>
+    private static Dictionary<string, object> WithStorableNames(Dictionary<string, object> received)
     {
-        JsonObject obj => new JsonObject(obj.Select(p =>
-            KeyValuePair.Create(Clean(p.Key)!, Cleaned(p.Value?.DeepClone())))),
-        JsonArray array => new JsonArray([.. array.Select(e => Cleaned(e?.DeepClone()))]),
-        JsonValue value when value.TryGetValue<string>(out var text) => JsonValue.Create(Clean(text)),
-        _ => node?.DeepClone(),
-    };
+        var storable = new Dictionary<string, object>();
+        foreach (var (name, value) in received)
+            storable[Clean(name)!] = value is JsonElement element ? Repaired(element) : value;
+        return storable;
+    }
+
+    private static JsonElement Repaired(JsonElement value) =>
+        JsonElement.Parse(StorableText.RepairJsonEscapes(value.GetRawText()));
+
+    /// <summary>
+    /// <paramref name="value"/> as jsonb can hold it. As in jsonb, the last of two fields with one name counts. A number
+    /// that jsonb refuses, or would write out in thousands of digits, is kept as text.
+    /// </summary>
+    private static JsonNode? Storable(JsonElement value) => StorableNode(Repaired(value));
+
+    private static JsonNode? StorableNode(JsonElement value)
+    {
+        switch (value.ValueKind)
+        {
+            case JsonValueKind.Object:
+                var obj = new JsonObject();
+                foreach (var property in value.EnumerateObject())
+                    obj[Clean(property.Name)!] = StorableNode(property.Value);
+                return obj;
+            case JsonValueKind.Array:
+                return new JsonArray([.. value.EnumerateArray().Select(StorableNode)]);
+            case JsonValueKind.String:
+                return JsonValue.Create(Clean(value.GetString()));
+            case JsonValueKind.Number when !IsStorableNumber(value):
+                return JsonValue.Create(value.GetRawText());
+            case JsonValueKind.Null:
+                return null;
+            default:
+                return JsonValue.Create(value);
+        }
+    }
+
+    private static bool IsStorableNumber(JsonElement value)
+    {
+        const int maxDigits = 64;
+        var raw = value.GetRawText();
+        return raw.Length <= maxDigits && value.TryGetDecimal(out var number)
+            && (number != 0 || !raw.Contains('e', StringComparison.OrdinalIgnoreCase));
+    }
 
     private static JsonNode? Shortened(JsonNode? node) => node switch
     {

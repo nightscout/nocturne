@@ -104,9 +104,12 @@ public class DeduplicationController : ControllerBase
         {
             return await action();
         }
-        catch (UnauthorizedAccessException ex)
+        catch (DeduplicationHistoryLimitedException)
         {
-            return Problem(detail: ex.Message, statusCode: 403, title: "Forbidden");
+            return Problem(
+                detail: "Deduplication reads the tenant's whole history, which a history-limited caller cannot.",
+                statusCode: 403,
+                title: "Forbidden");
         }
     }
 

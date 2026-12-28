@@ -6,6 +6,7 @@ using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Configuration;
+using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.Services;
 
 namespace Nocturne.API.Services.Connectors;
@@ -21,6 +22,7 @@ public class ConnectorHealthService(
     IDataSourceService dataSourceService,
     IConnectorConfigurationService connectorConfigService,
     IEnumerable<IConnectorWriteBackPauses> writeBackPauses,
+    IConnectorUnreadRecords unreadRecords,
     ITenantAccessor tenantAccessor,
     ILogger<ConnectorHealthService> logger,
     TimeProvider timeProvider
@@ -29,7 +31,8 @@ public class ConnectorHealthService(
     private record ConnectorDefinition(
         string Id, // Matches AvailableConnector.Id and health check name
         string ConfigKey,
-        string DataSourceId
+        string DataSourceId,
+        bool IsImport
     ); // Maps to DataSources constant (e.g., "glooko-connector")
 
     private static IReadOnlyList<ConnectorDefinition> GetConnectorDefinitions()
@@ -39,7 +42,8 @@ public class ConnectorHealthService(
             .Select(connector => new ConnectorDefinition(
                 connector.ConnectorName.ToLowerInvariant(),
                 connector.ConnectorName,
-                connector.DataSourceId
+                connector.DataSourceId,
+                connector.IsImport
             ))
             .ToList();
     }
@@ -57,11 +61,13 @@ public class ConnectorHealthService(
             s => s.ConnectorName,
             StringComparer.OrdinalIgnoreCase);
 
-        // Historical data counts whether or not the connector is configured (glucose + treatments + state spans)
+        // Historical data counts whether or not the connector is configured
         var statsBySource = await dataSourceService.GetDataSourceStatsAsync(
             [.. connectors.Select(c => c.DataSourceId)], cancellationToken);
         var withRecentRecords = await dataSourceService.ConnectorsWithRecordsSinceAsync(
             timeProvider.GetUtcNow().UtcDateTime.AddHours(-24), cancellationToken);
+
+        var unreadNotes = await unreadRecords.GetNotesAsync(cancellationToken);
 
         var results = new List<ConnectorStatusDto>();
         foreach (var connector in connectors)
@@ -70,14 +76,19 @@ public class ConnectorHealthService(
             var status = await GetConnectorStatusWithDbStatsAsync(
                 connector, configStatus, statsBySource[connector.DataSourceId],
                 withRecentRecords.Contains(connector.DataSourceId), cancellationToken);
-            if (status is not null)
-                results.Add(status);
+            if (status is null)
+                continue;
+
+            status.Unread = unreadNotes.GetValueOrDefault(connector.Id);
+            results.Add(status);
         }
 
         return results;
     }
 
-    /// <returns>Null for a connector that was never set up and has no data.</returns>
+    /// <returns>
+    /// Null for a connector that was never set up and has no data, or whose data was imported from a file.
+    /// </returns>
     private async Task<ConnectorStatusDto?> GetConnectorStatusWithDbStatsAsync(
         ConnectorDefinition connector,
         ConnectorStatusInfo? configStatus,
@@ -108,6 +119,7 @@ public class ConnectorHealthService(
                 LastSuccessfulSync = dbConfig.LastSuccessfulSync,
                 LastErrorMessage = dbConfig.LastErrorMessage,
                 LastErrorReason = dbConfig.LastErrorReason,
+                LastErrorRead = dbConfig.LastErrorRead,
                 LastErrorAt = dbConfig.LastErrorAt,
                 IsHealthy = dbConfig.IsHealthy
             };
@@ -123,7 +135,7 @@ public class ConnectorHealthService(
             dbStats.TotalStateSpans
         );
 
-        if (enabledConfig is null && dbStats.TotalItems == 0)
+        if (enabledConfig is null && (connector.IsImport || dbStats.TotalItems == 0))
             return null;
 
         // Use per-type breakdown dictionaries from database stats
@@ -167,6 +179,10 @@ public class ConnectorHealthService(
             HasDatabaseConfig = hasDatabaseConfig,
             HasSecrets = hasSecrets,
             StateReason = healthState?.LastErrorReason,
+            StateRead = healthState?.LastErrorRead,
+            SourceEnd = healthState?.LastErrorReason is not null || status == ConnectionStatus.Error
+                ? ConnectorSourceEnds.Behind(connector.Id, healthState?.LastErrorReason, timeProvider.GetUtcNow())
+                : null,
             WriteBackPause = isEnabled ? writeBackPauses.Get(connector.Id, tenantAccessor.TenantId) : null,
             LastSyncAttempt = healthState?.LastSyncAttempt,
             LastSuccessfulSync = healthState?.LastSuccessfulSync,
@@ -174,6 +190,7 @@ public class ConnectorHealthService(
             // ALWAYS use database stats for entry counts - sidecar stats may be stale/cached
             // DB is the single source of truth for how much data exists
             TotalEntries = dbStats.TotalItems,
+            HasGlucoseOrTreatment = dbStats.HasGlucoseOrTreatment,
             LastEntryTime = dbStats.LastItemTime,
             EntriesLast24Hours = dbStats.ItemsLast24Hours,
             TotalItemsBreakdown = totalBreakdown.Count > 0 ? totalBreakdown : null,

@@ -1,3 +1,6 @@
+using Nocturne.Connectors.Core.Services;
+using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Tests.Shared.Connectors;
 using System.Globalization;
 using System.Net;
 using System.Text;
@@ -12,6 +15,7 @@ using Nocturne.Connectors.NocturneRemote.Services;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
+using Nocturne.Tests.Shared.Logging;
 using Xunit;
 
 namespace Nocturne.Connectors.NocturneRemote.Tests.Services;
@@ -41,6 +45,20 @@ public class NocturneRemoteDeviceStatusPagerTests
         harness.Published.Should().BeEquivalentTo(source.Ids);
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(15)]
+    public async Task A_status_with_a_time_no_date_can_hold_does_not_stop_the_crawl(int others)
+    {
+        var source = new Source { ServesATimeNoDateCanHold = true };
+        source.Add(others, Crowded, step: TimeSpan.FromMinutes(-1));
+        var harness = new Harness(source);
+
+        (await harness.SyncAsync()).Success.Should().BeTrue();
+
+        harness.Published.Should().Contain([.. source.Ids, "ffffffffffffffffffffffff"]);
+    }
+
     [Fact]
     public async Task A_millisecond_the_remote_will_not_widen_past_is_logged_and_stepped_over()
     {
@@ -59,7 +77,7 @@ public class NocturneRemoteDeviceStatusPagerTests
                 LogLevel.Warning,
                 It.IsAny<EventId>(),
                 It.Is<It.IsAnyType>((state, _) =>
-                    state!.ToString()!.Contains("devicestatus") && state!.ToString()!.Contains($"{Crowded:o}")),
+                    LoggedState.Text(state).Contains("devicestatus") && LoggedState.Text(state).Contains($"{Crowded:o}")),
                 It.IsAny<Exception?>(),
                 It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
             Times.Once());
@@ -81,6 +99,8 @@ public class NocturneRemoteDeviceStatusPagerTests
 
         /// <summary>The most records one reply holds, whatever count was asked for.</summary>
         public int CountCap { get; init; } = int.MaxValue;
+
+        public bool ServesATimeNoDateCanHold { get; init; }
 
         public void Add(int count, DateTime at, TimeSpan step = default)
         {
@@ -109,6 +129,9 @@ public class NocturneRemoteDeviceStatusPagerTests
                 .OrderByDescending(r => r.At)
                 .Take(count)
                 .Select(r => $$"""{"_id":"{{r.Id}}","mills":{{new DateTimeOffset(r.At).ToUnixTimeMilliseconds()}},"created_at":"{{SavedAt:yyyy-MM-dd'T'HH:mm:ss.fff'Z'}}"}""");
+
+            if (ServesATimeNoDateCanHold)
+                page = page.Prepend("""{"_id":"ffffffffffffffffffffffff","mills":1767268800000000}""");
 
             return Task.FromResult(Json($"[{string.Join(',', page)}]"));
         }
@@ -140,6 +163,8 @@ public class NocturneRemoteDeviceStatusPagerTests
                 .ReturnsAsync(true);
 
             var publisher = new Mock<IConnectorPublisher>();
+
+            publisher.Setup(p => p.Copied).Returns(new NothingCopied());
             publisher.Setup(p => p.IsAvailable).Returns(true);
             publisher.Setup(p => p.Glucose).Returns(Mock.Of<IGlucosePublisher>());
             publisher.Setup(p => p.Treatments).Returns(Mock.Of<ITreatmentPublisher>());
@@ -151,6 +176,8 @@ public class NocturneRemoteDeviceStatusPagerTests
                 Mock.Of<IConnectorServerResolver<NocturneRemoteConnectorConfiguration>>(),
                 Logger.Object,
                 Mock.Of<IRetryDelayStrategy>(),
+                new RecordLookups(),
+                Mock.Of<ITenantAccessor>(),
                 TimeProvider.System,
                 publisher.Object);
 

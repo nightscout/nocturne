@@ -31,6 +31,7 @@
         relative: 1.25,
         temp: absolute,
         type: NORMAL,
+        durationInMilliseconds: 1800000,
         pumpId: 3,
         pumpSerial: 1,
         pumpType: OMNIPOD_DASH,

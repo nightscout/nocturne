@@ -58,7 +58,6 @@ const slides = [...KINDS.map(slideOf), slideOf(K.Cover)];
 
 const story: WrappedStory = {
   year: 2026,
-  final: true,
   unit: WrappedUnit.Mgdl,
   hour12: true,
   rangeLowMgdl: 70,

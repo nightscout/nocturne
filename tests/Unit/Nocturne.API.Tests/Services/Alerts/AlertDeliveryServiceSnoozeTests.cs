@@ -148,7 +148,7 @@ public class AlertDeliveryServiceSnoozeTests : IDisposable
         await CreateService().DispatchAsync(instanceId, EveryChannel(), Payload(instanceId), CancellationToken.None);
 
         (await DeliveriesAsync()).Should().BeEmpty();
-        _broadcast.Verify(b => b.BroadcastAlertEventAsync(It.IsAny<string>(), It.IsAny<object>()), Times.Never,
+        _broadcast.Verify(b => b.BroadcastAlertEventAsync(It.IsAny<HubEvent>(), It.IsAny<object>()), Times.Never,
             "alert_dispatch may not go out");
         _broadcast.Verify(b => b.BroadcastDeviceActionAsync(It.IsAny<DeviceActionIntent>()), Times.Never);
         _inApp.VerifyNoOtherCalls();
@@ -166,7 +166,7 @@ public class AlertDeliveryServiceSnoozeTests : IDisposable
         await CreateService().DispatchAsync(instanceId, EveryChannel(), Payload(instanceId), CancellationToken.None);
 
         (await DeliveriesAsync()).Should().BeEmpty();
-        _broadcast.Verify(b => b.BroadcastAlertEventAsync(It.IsAny<string>(), It.IsAny<object>()), Times.Never);
+        _broadcast.Verify(b => b.BroadcastAlertEventAsync(It.IsAny<HubEvent>(), It.IsAny<object>()), Times.Never);
         _broadcast.Verify(b => b.BroadcastDeviceActionAsync(It.IsAny<DeviceActionIntent>()), Times.Never);
         _inApp.VerifyNoOtherCalls();
         _httpClientFactory.Verify(f => f.CreateClient(It.IsAny<string>()), Times.Never);
@@ -182,7 +182,7 @@ public class AlertDeliveryServiceSnoozeTests : IDisposable
         await CreateService().DispatchAsync(instanceId, [], Payload(instanceId), CancellationToken.None);
 
         (await DeliveriesAsync()).Should().BeEmpty();
-        _broadcast.Verify(b => b.BroadcastAlertEventAsync("alert_dispatch", It.IsAny<object>()), Times.Never);
+        _broadcast.Verify(b => b.BroadcastAlertEventAsync(HubEvent.AlertDispatch, It.IsAny<object>()), Times.Never);
     }
 
     [Fact]
@@ -194,7 +194,7 @@ public class AlertDeliveryServiceSnoozeTests : IDisposable
 
         var deliveries = await DeliveriesAsync();
         deliveries.Select(d => d.ChannelType).Should().BeEquivalentTo(EveryChannel().Select(c => c.ChannelType));
-        _broadcast.Verify(b => b.BroadcastAlertEventAsync("alert_dispatch", It.IsAny<object>()), Times.Once);
+        _broadcast.Verify(b => b.BroadcastAlertEventAsync(HubEvent.AlertDispatch, It.IsAny<object>()), Times.Once);
         _broadcast.Verify(b => b.BroadcastDeviceActionAsync(It.IsAny<DeviceActionIntent>()), Times.Once);
         _alarmRelay.Verify(r => r.RaiseAsync(It.Is<AlertPayload>(p => p.InstanceId == instanceId), It.IsAny<CancellationToken>()), Times.Once);
     }

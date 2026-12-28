@@ -1,5 +1,6 @@
 using System.Text.Json;
 using FluentAssertions;
+using Nocturne.Alerts.Corpus;
 using Nocturne.API.Services.Alerts.Engines;
 using Nocturne.Core.Alerts.Native;
 using Nocturne.Core.Models;
@@ -42,6 +43,18 @@ public class RustEnvelopeMapperTests
     {
         RustEnvelopeMapper.BuildRule(Rule(autoResolveEnabled: false, AutoResolveNode))
             .AutoResolveParams.Should().BeNull();
+    }
+
+    [NativeFact]
+    public void BuildRule_switches_auto_resolve_off_only_for_a_tree_that_reads_a_deleted_rule()
+    {
+        var deleted = Guid.NewGuid();
+        bool Resolves(string tree) => RustEnvelopeMapper
+            .BuildRule(Rule(autoResolveEnabled: true, tree), deletedRules: new HashSet<Guid> { deleted }).AutoResolveEnabled;
+
+        Resolves(AlertStateTrees.NotFiring(deleted)).Should().BeFalse();
+        Resolves(AlertStateTrees.NotFiring(Guid.NewGuid())).Should().BeTrue();
+        Resolves(AutoResolveNode).Should().BeTrue();
     }
 
     [Theory]
@@ -196,6 +209,26 @@ public class RustEnvelopeMapperTests
             .GetProperty("active_temp_basal_unknown").GetBoolean().Should().BeTrue();
         RustEnvelopeMapper.BuildContext(BuildContext())
             .TryGetProperty("active_temp_basal_unknown", out _).Should().BeFalse();
+    }
+
+    [Fact]
+    public void BuildContext_sends_the_keys_of_overrun_state_spans_only_when_there_are_some()
+    {
+        var keys = RustEnvelopeMapper.BuildContext(BuildContext() with
+        {
+            OverrunStateSpans = new HashSet<(StateSpanCategory, string?)>
+            {
+                (StateSpanCategory.PumpConnectivity, null),
+                (StateSpanCategory.Exercise, "Running"),
+            },
+        }).GetProperty("overrun_state_spans").EnumerateArray()
+            .Select(k => (
+                k.GetProperty("category").GetString(),
+                k.TryGetProperty("state", out var state) ? state.GetString() : null));
+
+        keys.Should().BeEquivalentTo(new (string?, string?)[] { ("PumpConnectivity", null), ("Exercise", "Running") });
+        RustEnvelopeMapper.BuildContext(BuildContext())
+            .TryGetProperty("overrun_state_spans", out _).Should().BeFalse();
     }
 
     [Fact]

@@ -52,7 +52,8 @@ public class AlertReferenceServiceTests
 
     private async Task<Guid> SeedRuleAsync(
         AlertConditionType type, object conditionPayload, List<Guid>? supersedes = null,
-        AlertRuleSeverity severity = AlertRuleSeverity.Warning, string name = "Test")
+        AlertRuleSeverity severity = AlertRuleSeverity.Warning, string name = "Test",
+        string? autoResolve = null, bool autoResolves = true, string clientConfiguration = "{}")
     {
         await using var db = new NocturneDbContext(_options) { TenantId = _tenantId };
         var id = Guid.NewGuid();
@@ -64,7 +65,9 @@ public class AlertReferenceServiceTests
             Severity = severity,
             ConditionType = type,
             ConditionParams = ConditionSchema.Stamp(JsonSerializer.Serialize(conditionPayload, JsonOptions)),
-            ClientConfiguration = "{}",
+            ClientConfiguration = clientConfiguration,
+            AutoResolveEnabled = autoResolve is not null && autoResolves,
+            AutoResolveParams = autoResolve,
             IsEnabled = true,
             Supersedes = supersedes,
             CreatedAt = DateTime.UtcNow,
@@ -229,6 +232,35 @@ public class AlertReferenceServiceTests
         var refs = await _sut.FindReferencingRulesAsync(target, CancellationToken.None);
 
         refs.Should().BeEmpty();
+    }
+
+    [NativeFact]
+    public async Task FindReferencing_counts_the_auto_resolve_and_smart_snooze_trees_a_rule_uses_and_no_others()
+    {
+        var target = await SeedRuleAsync(AlertConditionType.Threshold, new ThresholdCondition("<", 70m));
+        var other = new ThresholdCondition("<", 60m);
+        var resolving = await SeedRuleAsync(AlertConditionType.Threshold, other, autoResolve: AlertStateTrees.NotFiring(target));
+        var snoozing = await SeedRuleAsync(AlertConditionType.Threshold, other,
+            clientConfiguration: AlertStateTrees.Snoozing(target));
+        await SeedRuleAsync(AlertConditionType.Threshold, other, autoResolve: AlertStateTrees.NotFiring(target), autoResolves: false);
+        await SeedRuleAsync(AlertConditionType.Threshold, other,
+            clientConfiguration: AlertStateTrees.Snoozing(target, smart: false));
+
+        var refs = await _sut.FindReferencingRulesAsync(target, CancellationToken.None);
+
+        refs.Should().BeEquivalentTo(new[] { resolving, snoozing });
+        (await _sut.DetectCycleAsync(target, [resolving], CancellationToken.None))
+            .Should().BeFalse("an auto-resolve tree does not decide whether its rule fires");
+    }
+
+    [NativeFact]
+    public async Task FindMissingAuxiliaryTargets_names_only_a_rule_the_tenant_does_not_have()
+    {
+        var stored = await SeedRuleAsync(AlertConditionType.Threshold, new ThresholdCondition("<", 70m));
+
+        (await _sut.FindMissingAuxiliaryTargetsAsync(AlertStateTrees.NotFiring(stored), null, CancellationToken.None)).Should().BeEmpty();
+        (await _sut.FindMissingAuxiliaryTargetsAsync(AlertStateTrees.NotFiring(Guid.NewGuid()), null, CancellationToken.None))
+            .Should().ContainSingle().Which.Should().BeEquivalentTo(new { Scope = "auto_resolve", Reason = "not_found", Field = "alert_id" });
     }
 
     // ---- DetectCycleAsync ----

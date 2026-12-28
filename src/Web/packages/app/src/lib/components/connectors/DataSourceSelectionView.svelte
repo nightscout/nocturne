@@ -108,13 +108,6 @@
   }
 </script>
 
-<div>
-  <h1 class="text-2xl font-bold tracking-tight">Connect a data source</h1>
-  <p class="text-muted-foreground">
-    Choose a cloud service or phone app to start sending glucose and treatment data to Nocturne.
-  </p>
-</div>
-
 {#if isLoading}
   <div class="flex items-center justify-center py-12">
     <Loader2 class="h-6 w-6 animate-spin text-muted-foreground" />

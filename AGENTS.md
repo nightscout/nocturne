@@ -89,8 +89,10 @@ The pre-push hook runs the gate's `guards` mode: enable it once per clone with
 `git config core.hooksPath .githooks` (`git push --no-verify` skips it). The mode runs
 every .NET test tagged `Guard` and the app's node tests that scan its sources, builds only the test
 projects holding guards, and skips the build when nothing under `src` or `tests` changed since its
-last one. A guard fails on CI about twelve minutes into a run; here the run takes about a minute
-and a half with nothing to build. CI's `guards` job runs the same .NET guards straight after `build`.
+last one. It builds again when a guard project's binaries changed after that build (after a mutate
+run, for example) or no longer match the project that produces them. A guard fails on CI about
+twelve minutes into a run; here the run takes about a minute and a half with nothing to build. CI's
+`guards` job runs the same .NET guards straight after `build`.
 
 CI runs no tests, films or CodeQL scan on a draft pull request. The full suites and e2e start when
 it is made ready (`gh pr ready`), and again on every push after that, so keep it a draft while you

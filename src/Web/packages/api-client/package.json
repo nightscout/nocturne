@@ -8,6 +8,7 @@
     ".": "./src/nocturne-api-client.ts",
     "./schemas": "./src/schemas.ts",
     "./known-oauth-clients": "./src/known-oauth-clients.ts",
+    "./credential-routes": "./src/credential-routes.ts",
     "./openapi.json": "./src/openapi.json"
   },
   "scripts": {

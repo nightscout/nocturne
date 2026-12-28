@@ -1190,7 +1190,8 @@ public class IobCalculatorTests
         BolusAt(Now, 1.0, new TreatmentInsulinContext { Dia = dia, Peak = peak });
 
     private IobContribution MinutesAfter(Bolus bolus, double minutes) =>
-        _calculator.CalcBolus(bolus, MatchingSnapshot(), bolus.Mills + (long)Math.Round(minutes * Minute));
+        _calculator.CalcBolus(bolus, MatchingSnapshot(), bolus.Mills + (long)Math.Round(minutes * Minute))
+        ?? throw new InvalidOperationException("the bolus has no contribution");
 
     public static TheoryData<int, double> RecordPeaksAndDias()
     {
@@ -1533,6 +1534,34 @@ public class IobCalculatorTests
     }
 
     [Fact]
+    public async Task TheLastBolus_IsTheNewestThatStillActs()
+    {
+        var calculator = CalculatorWithDia(3.0);
+
+        var acting = await calculator.CalculateFromTreatmentsAsync(
+            [BolusAt(Now - 20 * 60 * Minute, 2.0), BolusAt(Now - 60 * Minute, 3.0)], null, PumpSuspensions.None, Now);
+        var none = await calculator.CalculateFromTreatmentsAsync(
+            [BolusAt(Now - 20 * 60 * Minute, 2.0), BolusAt(Now - 4 * 60 * Minute, 3.0)], null, PumpSuspensions.None, Now);
+
+        Assert.Equal(3.0, acting.LastBolus!.Insulin);
+        Assert.Null(none.LastBolus);
+    }
+
+    [Fact]
+    public async Task NoDia_AnOldBolusBesideOneWithItsOwnCurve_LeavesTheTotalKnown()
+    {
+        var acting = BolusAt(Now - 60 * Minute, 1.0, FiveHourContext);
+
+        var result = await CalculatorWithDia(null).CalculateTotalAsync(
+            [BolusAt(Now - 8 * 60 * Minute - 1, 4.0), acting], null, PumpSuspensions.None, Now);
+        var atEightHours = await CalculatorWithDia(null).CalculateTotalAsync(
+            [BolusAt(Now - 8 * 60 * Minute, 4.0), acting], null, PumpSuspensions.None, Now);
+
+        Assert.InRange(result.Iob!.Value, 0.01, 0.99);
+        Assert.Null(atEightHours.Iob);
+    }
+
+    [Fact]
     public async Task NetBasalSteps_CoverTheTimeAskedFor_InFiveMinuteStepsFromTheStartOfTheTemp()
     {
         var steps = await CalculatorWithDia(3.0).NetBasalStepsAsync(
@@ -1551,6 +1580,21 @@ public class IobCalculatorTests
         Assert.Empty(await calculator.NetBasalStepsAsync([], PumpSuspensions.None, Now, Now - 60 * Minute));
         Assert.Empty(await calculator.NetBasalStepsAsync(
             [Temp(Now, Now + 30 * Minute, rate: 3)], PumpSuspensions.None, Now, Now - 60 * Minute));
+    }
+
+    [Fact]
+    public async Task NetBasalSteps_MeasureALongExtendedBolusAgainstTheRateItBeganOn()
+    {
+        // It began at 09:10 on 1 U/h, before the time asked for, and the schedule rose at 10:00.
+        var schedule = MockBasalSegments.Of(
+            new ScheduleEntry { TimeAsSeconds = 0, Value = 1 }, new ScheduleEntry { TimeAsSeconds = 10 * 3600, Value = 2 });
+        var temp = Temp(Now - 360 * Minute, end: null, rate: 1.5, origin: TempBasalOrigin.ExtendedBolus);
+
+        var steps = await CalculatorWithDia(3.0, schedule).NetBasalStepsAsync(
+            [temp], PumpSuspensions.None, Now, since: Now - 180 * Minute);
+
+        Assert.Equal(36, steps.Count);
+        Assert.All(steps, s => Assert.Equal(0.5, s.AboveSchedule));
     }
 
     [Fact]

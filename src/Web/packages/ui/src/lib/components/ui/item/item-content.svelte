@@ -12,10 +12,6 @@
   } = $props();
 </script>
 
-<div
-  bind:this={ref}
-  class={cn("flex flex-1 flex-col gap-0.5", className)}
-  {...restProps}
->
+<div bind:this={ref} class={cn("flex flex-1 flex-col gap-0.5", className)} {...restProps}>
   {@render children?.()}
 </div>

@@ -34,7 +34,7 @@
       BG check
     </div>
     {#if onRemove}
-      <Button variant="ghost" size="icon-xs" onclick={onRemove}>
+      <Button variant="ghost" size="icon-xs" aria-label="Remove BG check" onclick={onRemove}>
         <X class="h-3.5 w-3.5" />
       </Button>
     {/if}
@@ -46,7 +46,7 @@
       <Input
         id="bg-glucose"
         type="number"
-        step="1"
+        step={bgCheck.units === GlucoseUnit.Mmol ? "0.1" : "1"}
         min="0"
         bind:value={bgCheck.glucose}
         placeholder={bgCheck.units === GlucoseUnit.Mmol ? "0.0" : "0"}

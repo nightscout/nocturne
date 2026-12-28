@@ -15,7 +15,6 @@
  */
 import { useSearchParams } from "runed/kit";
 import { z } from "zod";
-import { getLocalTimeZone, today } from "@internationalized/date";
 import { getContext, setContext, untrack } from "svelte";
 import { SvelteSet } from "svelte/reactivity";
 import {
@@ -25,6 +24,7 @@ import {
   startOfDay,
   type DayRangeStrings,
 } from "#lib/utils/date-range.js";
+import { reportTimeZone } from "#lib/reports/report-day.js";
 import type { ReadonlyURLSearchParams } from "$app/state";
 
 /**
@@ -71,10 +71,9 @@ export type DateRangeInput = {
   to?: string | null;
 };
 
-/** The last `days` calendar days, ending today. */
+/** The last `days` calendar days, ending on the patient's today. */
 function defaultRange(days: number): DateRangeInput {
-  const to = today(getLocalTimeZone());
-  return { days, from: to.subtract({ days: days - 1 }).toString(), to: to.toString() };
+  return { days, ...resolveDayRange(null, days, reportTimeZone()) };
 }
 
 /**
@@ -141,11 +140,7 @@ export function useDateParams(defaultDays = 7, seedsUrl: () => boolean = () => t
     } else {
       // Params already set - just mark as initialized and sync memoized input
       initialized = true;
-      memoizedInput = {
-        days: currentDays ?? undefined,
-        from: currentFrom ?? undefined,
-        to: currentTo ?? undefined,
-      };
+      memoizedInput = pickedRange();
     }
   });
 
@@ -165,11 +160,7 @@ export function useDateParams(defaultDays = 7, seedsUrl: () => boolean = () => t
     const next: DateRangeInput =
       currentDays == null && !currentFrom && !currentTo
         ? defaultRange(untrack(() => reportDefaultDays))
-        : {
-            days: currentDays ?? undefined,
-            from: currentFrom ?? undefined,
-            to: currentTo ?? undefined,
-          };
+        : pickedRange();
 
     // Read memoizedInput without tracking to avoid read-write cycle
     // that causes effect_update_depth_exceeded
@@ -180,6 +171,22 @@ export function useDateParams(defaultDays = 7, seedsUrl: () => boolean = () => t
       memoizedInput = next;
     }
   });
+
+  /**
+   * The range the URL names, with the days it resolves to: the server and the page then read the
+   * same days, whichever part of the range the URL leaves out.
+   */
+  function pickedRange(): DateRangeInput {
+    const picked = { days: params.days, from: params.from, to: params.to };
+    return {
+      days: picked.days ?? undefined,
+      ...resolveDayRange(
+        picked,
+        untrack(() => reportDefaultDays),
+        untrack(reportTimeZone)
+      ),
+    };
+  }
 
   /**
    * Set a relative day range (e.g., "last 7 days"). Marks as NOT default since this is an explicit
@@ -219,15 +226,10 @@ export function useDateParams(defaultDays = 7, seedsUrl: () => boolean = () => t
 
   /**
    * Effective [from, to] as YYYY-MM-DD strings. Explicit from/to win; otherwise the window is the
-   * last `days` (or defaultDays) ending today.
-   *
-   * The previous per-field `Date.now()` fallback in the getters below collapsed a params state that
-   * had `days` but no explicit from/to (e.g. a `?days=7` URL, which the init effect copies through
-   * as from/to undefined) into a single today→today range — reported as "N of 1" and anchoring the
-   * actograms on today.
+   * last `days` ending on the patient's today.
    */
   function resolvedRange(): DayRangeStrings {
-    return resolveDayRange(memoizedInput, defaultDays);
+    return resolveDayRange(memoizedInput, reportDefaultDays, reportTimeZone());
   }
 
   return {
@@ -360,10 +362,11 @@ export function getDateParamsContext(): ReportsParamsReturn | undefined {
  * Whether the report on screen reads the shared date range.
  *
  * The layout offers the range button and Filters sheet on every report route, but Comparison, Year
- * Overview, Day in Review, Data Quality and Compression Lows carry their own period controls and
- * ignore it — changing the range there did nothing. Reports declare their use by asking for the
- * context with a default window; consumers are tracked by token so an outgoing page unregistering
- * after an incoming page registers cannot hide a control that is in use.
+ * overview, Day in review, eHbA1c and the custom reports have periods of their own, and the lists
+ * of compression lows and rejected uploads have none — changing the range there did nothing.
+ * Reports declare their use by asking for the context with a default window; consumers are tracked
+ * by token so an outgoing page unregistering after an incoming page registers cannot hide a control
+ * that is in use.
  */
 export class SharedRangeUse {
   #consumers = new SvelteSet<symbol>();

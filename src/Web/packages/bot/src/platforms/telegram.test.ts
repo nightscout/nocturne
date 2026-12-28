@@ -21,9 +21,10 @@ describe("the Telegram platform", () => {
       vi.fn(async (url: string) => {
         const method = url.split("/").pop() ?? "";
         calls.push(method);
-        const result = method === "getMe" ? { id: 1, is_bot: true, username: "nocturne_bot" } : { url: "" };
+        const result =
+          method === "getMe" ? { id: 1, is_bot: true, username: "nocturne_bot" } : { url: "" };
         return new Response(JSON.stringify({ ok: true, result }));
-      }),
+      })
     );
   });
 
@@ -32,8 +33,17 @@ describe("the Telegram platform", () => {
   });
 
   async function initialized() {
-    const adapter = telegram.createAdapter({ enabled: true, botToken: "123:token", webhookSecretToken: "secret" });
-    const bot = new Chat({ userName: "nocturne", adapters: { telegram: adapter }, state: createMemoryState(), logger: quiet });
+    const adapter = telegram.createAdapter({
+      enabled: true,
+      botToken: "123:token",
+      webhookSecretToken: "secret",
+    });
+    const bot = new Chat({
+      userName: "nocturne",
+      adapters: { telegram: adapter },
+      state: createMemoryState(),
+      logger: quiet,
+    });
     await bot.initialize();
     return adapter as TelegramAdapter;
   }

@@ -158,4 +158,14 @@ public class ExtendedBolusTempBasalDeliveryTests
         stats.TotalBolus.Should().Be(3.0);
         stats.ScheduledBasal.Should().BeNull();
     }
+
+    [Fact]
+    public void AnExtendedBolusWithNoSchedule_IsADeliveryOfBasalBesideAnInjection()
+    {
+        var delivery = Service.CalculateInsulinDeliveryStatistics(
+            [], [], [Temp(1, 3, 2.0, TempBasalOrigin.ExtendedBolus, null)], PumpSuspensions.None, [], Start, Start.AddDays(1), T0 + 24 * Hour,
+            [new BasalInjection { Timestamp = Start.AddHours(22), Units = 20 }]);
+
+        (delivery.TotalBasal, delivery.BasalInjectionInsulin, delivery.BasalInjectionCount, delivery.BasalCount).Should().Be((24, 20, 1, 2));
+    }
 }

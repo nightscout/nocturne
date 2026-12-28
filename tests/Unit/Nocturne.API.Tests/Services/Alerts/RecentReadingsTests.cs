@@ -30,11 +30,13 @@ public class RecentReadingsTests
         SensorGlucose newest, params (SensorGlucose Reading, Guid? DuplicateOf)[] candidates) =>
         RecentReadings.Of(newest, candidates).Select(p => ((Now - p.At).TotalMinutes, p.Mgdl));
 
-    [Fact]
-    public void A_reading_its_uploader_sent_twice_is_one_point_its_groups_primary()
+    [Theory]
+    [InlineData(5)]
+    [InlineData(-5)]
+    public void A_reading_its_uploader_sent_twice_is_one_point_its_groups_primary(int secondsLater)
     {
         var first = Reading(Dexcom, 10, 110);
-        var again = Reading(Dexcom, 10 - 5 / 60d, 111);
+        var again = Reading(Dexcom, 10 - secondsLater / 60d, 111);
         var newest = Reading(Dexcom, 0, 100);
 
         Points(newest, (again, first.Id), (newest, null), (first, null))

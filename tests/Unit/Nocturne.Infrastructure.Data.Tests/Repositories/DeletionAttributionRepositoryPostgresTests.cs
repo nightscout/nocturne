@@ -40,15 +40,16 @@ public class DeletionAttributionRepositoryPostgresTests(DeletionAttributionRepos
         await command.ExecuteNonQueryAsync();
     }
 
-    private async Task<Guid> BasalAsync(Guid tenant, DateTime? deletedAt, bool byUser = false)
+    private async Task<Guid> BasalAsync(Guid tenant, DateTime? deletedAt, bool byUser = false, string? source = null)
     {
         var id = Guid.CreateVersion7();
         await ExecuteAsync(tenant,
             """
-            INSERT INTO temp_basals (id, tenant_id, origin, start_timestamp, deleted_at, deleted_by_user)
-            VALUES (@id, @tenant::uuid, 'Backfill', @start, @deletedAt, @byUser)
+            INSERT INTO temp_basals (id, tenant_id, origin, start_timestamp, deleted_at, deleted_by_user, data_source)
+            VALUES (@id, @tenant::uuid, 'Backfill', @start, @deletedAt, @byUser, @source)
             """,
-            ("id", id), ("start", Horizon.AddHours(-6)), ("deletedAt", (object?)deletedAt ?? DBNull.Value), ("byUser", byUser));
+            ("id", id), ("start", Horizon.AddHours(-6)), ("deletedAt", (object?)deletedAt ?? DBNull.Value), ("byUser", byUser),
+            ("source", (object?)source ?? DBNull.Value));
         return id;
     }
 
@@ -70,7 +71,7 @@ public class DeletionAttributionRepositoryPostgresTests(DeletionAttributionRepos
         var named = await BasalAsync(tenant, day.AddDays(1));
         var namedForAnotherType = await BasalAsync(tenant, day.AddDays(1));
         var bulkMissed = await BasalAsync(tenant, day.AddDays(2));
-        var bulk = await BasalAsync(tenant, day.AddDays(3));
+        var bulk = await BasalAsync(tenant, day.AddDays(3), source: "a-connector");
         var live = await BasalAsync(tenant, deletedAt: null);
         await AuditAsync(tenant, "TempBasal", "allow_reimport", null, day.AddHours(1));
         await AuditAsync(tenant, "TempBasal", "delete", named, day.AddDays(1));
@@ -92,7 +93,29 @@ public class DeletionAttributionRepositoryPostgresTests(DeletionAttributionRepos
             [bulkMissed] = DeletionActor.System,
             [bulk] = DeletionActor.Person,
         });
-        found[bulk].Should().Be(new DeletedRow(DeletionActor.Person, Horizon.AddHours(-6), day.AddDays(3)));
+        found[bulk].Should().Be(new DeletedRow(DeletionActor.Person, Horizon.AddHours(-6), day.AddDays(3), "a-connector"));
+        found[named].Source.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData("Timestamp", true)]
+    [InlineData("Carbs,Timestamp", true)]
+    [InlineData("Carbs", false)]
+    [InlineData(null, false)]
+    public async Task A_time_a_person_set_is_told_apart(string? editedFields, bool byPerson)
+    {
+        var tenant = await SeedTenantAsync();
+        var id = Guid.CreateVersion7();
+        await ExecuteAsync(tenant,
+            """
+            INSERT INTO carb_intakes (id, tenant_id, carbs, "timestamp", deleted_at, edited_fields)
+            VALUES (@id, @tenant::uuid, 1, @at, @at, @edited)
+            """,
+            ("id", id), ("at", Horizon.AddDays(1)), ("edited", (object?)editedFields ?? DBNull.Value));
+
+        var found = await Attribution(tenant).AttributeAsync("carb_intakes", "timestamp", [id], Horizon, CancellationToken.None);
+
+        found[id].TimeByPerson.Should().Be(byPerson);
     }
 
     /// <summary>Each deletes through the helper, whose summary row is written beside the delete it describes.</summary>

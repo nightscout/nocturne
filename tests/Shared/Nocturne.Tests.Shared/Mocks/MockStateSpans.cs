@@ -18,12 +18,20 @@ public static class MockStateSpans
     }
 
     /// <summary>Makes <paramref name="store"/> hold <paramref name="spans"/> in place of what it held.</summary>
-    public static void Hold(Mock<IStateSpanRepository> store, params StateSpan[] spans) =>
+    public static void Hold(Mock<IStateSpanRepository> store, params StateSpan[] spans)
+    {
+        store
+            .Setup(s => s.GetDataExclusionsAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((DateTime from, DateTime to, CancellationToken _) => spans
+                .Where(s => s.Category == StateSpanCategory.DataExclusion
+                    && s.StartTimestamp <= to && (s.EndTimestamp is null || s.EndTimestamp > from))
+                .ToList());
         store
             .Setup(s => s.GetByCategories(
                 It.IsAny<IEnumerable<StateSpanCategory>>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IEnumerable<StateSpanCategory> categories, DateTime? _, DateTime? _, CancellationToken _) =>
                 categories.ToDictionary(c => c, c => spans.Where(s => s.Category == c).ToList()));
+    }
 
     /// <summary>A pump suspension from <paramref name="start"/> to <paramref name="end"/>, open when that is null.</summary>
     public static StateSpan Suspension(long start, long? end) => new()

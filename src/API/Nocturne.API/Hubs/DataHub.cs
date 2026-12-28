@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.SignalR;
+using Nocturne.Core.Models;
 using Nocturne.API.Extensions;
 using Nocturne.Core.Contracts.DeviceStatuses;
 using Nocturne.API.Services.Identity;
@@ -190,13 +191,13 @@ public class DataHub : TenantAwareHub
             if (entryService == null || treatmentService == null || deviceStatusService == null)
             {
                 _logger.LogWarning("Required services not available for retro data loading");
-                await Clients.Caller.SendAsync(
-                    "retroUpdate",
-                    new
+                await Clients.Caller.SendEventAsync(
+                    HubEvent.RetroUpdate,
+                    [new
                     {
                         error = "Services unavailable",
                         timestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
-                    }
+                    }]
                 );
                 return;
             }
@@ -234,6 +235,8 @@ public class DataHub : TenantAwareHub
                     skip: 0,
                     cancellationToken: default
                 );
+                foreach (var status in deviceStatuses)
+                    status.LoadUploaderBattery();
             }
 
             var retroData = new
@@ -246,7 +249,7 @@ public class DataHub : TenantAwareHub
             };
 
             // Send retro data to the requesting client
-            await Clients.Caller.SendAsync("retroUpdate", retroData);
+            await Clients.Caller.SendEventAsync(HubEvent.RetroUpdate, [retroData]);
 
             _logger.LogDebug(
                 "Sent retro data to client {ConnectionId}: {EntryCount} entries, {TreatmentCount} treatments, {DeviceStatusCount} device statuses",
@@ -264,13 +267,13 @@ public class DataHub : TenantAwareHub
                 Context.ConnectionId
             );
 
-            await Clients.Caller.SendAsync(
-                "retroUpdate",
-                new
+            await Clients.Caller.SendEventAsync(
+                HubEvent.RetroUpdate,
+                [new
                 {
                     error = "Failed to load retro data",
                     timestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
-                }
+                }]
             );
         }
     }

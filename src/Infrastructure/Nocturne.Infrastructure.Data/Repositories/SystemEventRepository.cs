@@ -207,10 +207,7 @@ public class SystemEventRepository : ISystemEventRepository
             written.Add((entity, systemEvent, hidden.Contains(entity)));
         }
 
-        if (hidden.Count == 0)
-            await db.SaveChangesAsync(cancellationToken);
-        else
-            await db.WriteWithHistoryClampLiftedAsync(async token => await db.SaveChangesAsync(token), cancellationToken);
+        await db.WriteWithHistoryClampLiftedAsync(async token => await db.SaveChangesAsync(token), cancellationToken);
 
         return written.Select(w => w.Hidden
             ? SystemEventMapper.ToDomainModel(w.Row, createdAt: w.Sent.CreatedAt)
@@ -271,6 +268,21 @@ public class SystemEventRepository : ISystemEventRepository
         db.SystemEvents.Remove(entity);
         var result = await db.SaveChangesAsync(cancellationToken);
         return result > 0;
+    }
+
+    /// <inheritdoc />
+    public async Task<int> DeleteFromSourceAsync(
+        string source,
+        IReadOnlyCollection<string> originalIds,
+        CancellationToken cancellationToken = default)
+    {
+        if (originalIds.Count == 0)
+            return 0;
+
+        await using var db = await _contexts.CreateAsync(cancellationToken);
+        return await db.SystemEvents
+            .Where(e => e.Source == source && originalIds.Contains(e.OriginalId!))
+            .ExecuteDeleteAsync(cancellationToken);
     }
 
     /// <summary>

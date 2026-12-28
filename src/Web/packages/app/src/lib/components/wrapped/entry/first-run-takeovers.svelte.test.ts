@@ -19,7 +19,6 @@ vi.mock("#lib/api/generated/wrappeds.generated.remote.js", () => ({
     remoteQuery(() => ({
       available: true,
       year: 2026,
-      final: false,
       opensOn: "2026-12-01",
       closesOn: "2027-01-31",
     })),

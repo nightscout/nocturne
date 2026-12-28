@@ -126,7 +126,7 @@ public sealed class SignInCompletion(
             return new SignInOutcome.Refused(reason);
 
         var added = attempt.RefusalAudit as RefusalAudit.ModuleRow;
-        var reasonName = ReasonName(reason);
+        var reasonName = reason.ToWireString();
         details["reason"] = reasonName;
         foreach (var (name, value) in added?.Details ?? [])
             details.Add(name, JsonSerializer.SerializeToNode(value));
@@ -138,15 +138,6 @@ public sealed class SignInCompletion(
             detailsJson: details.ToJsonString());
         return new SignInOutcome.Refused(reason);
     }
-
-    private static string ReasonName(SignInRefusal reason) => reason switch
-    {
-        SignInRefusal.NotAMember => "not_a_member",
-        SignInRefusal.RemoteAccount => "remote_account",
-        SignInRefusal.SubjectNotFound => "subject_not_found",
-        SignInRefusal.FactorRemoved => "factor_removed",
-        _ => throw new ArgumentOutOfRangeException(nameof(reason), reason, null),
-    };
 
     /// <summary>
     /// The method, and the enrolment it completes when it is one, that every row of the sign-in
@@ -287,21 +278,6 @@ public abstract record RefusalAudit
     /// module records none.
     /// </summary>
     public sealed record MethodRow : RefusalAudit;
-}
-
-/// <summary>Why a proved subject was not signed in.</summary>
-public enum SignInRefusal
-{
-    NotAMember,
-
-    /// <summary>The subject's account is on another server, which is where it signs in.</summary>
-    RemoteAccount,
-
-    /// <summary>No subject row has the id the method proved.</summary>
-    SubjectNotFound,
-
-    /// <summary>A factor the subject was proved with was removed before the session was stored.</summary>
-    FactorRemoved,
 }
 
 /// <summary>How a sign-in ended.</summary>

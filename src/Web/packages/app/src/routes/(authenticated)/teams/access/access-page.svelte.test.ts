@@ -8,6 +8,7 @@ import type { TeamAccessLinkDetails, TeamAccessSiteOption } from "@nocturne/api-
 import { ApproveTeamAccessRequestSchema } from "@nocturne/api-client/schemas";
 
 const mocks = vi.hoisted(() => ({
+  refresh: vi.fn(),
   getAccessLinkInfo: vi.fn(),
   approveAccessLink: vi.fn(),
   goToTenant: vi.fn(),
@@ -25,6 +26,7 @@ vi.mock("#lib/api/generated/teams.generated.remote.js", () => ({
     mocks.getAccessLinkInfo(token);
     return remoteQuery(() => (live.error === undefined ? live.info : undefined), {
       error: () => live.error,
+      refresh: () => mocks.refresh(),
     });
   },
   approveAccessLink: (arg: unknown) => remoteCommand(mocks.approveAccessLink)(arg),
@@ -643,7 +645,28 @@ describe("team access page", () => {
     await render(AccessPage);
 
     await expect
-      .element(page.getByText("Wait a few minutes and try again.", { exact: false }))
+      .element(page.getByText("Too many attempts. Wait a minute and try again."))
+      .toBeVisible();
+  });
+
+  it.each([
+    ["the API is down", { status: 503, body: { message: "Service Unavailable" } }],
+    ["the network drops", new TypeError("Failed to fetch")],
+  ])("offers the same link again when %s", async (_name, failure) => {
+    live.error = failure;
+    mocks.refresh.mockImplementation(async () => {
+      live.error = undefined;
+    });
+    await render(AccessPage);
+
+    await expect
+      .element(page.getByText("Nocturne could not check the link. Wait a minute and try again."))
+      .toBeVisible();
+    expect(page.getByText("Link unavailable").elements()).toHaveLength(0);
+    await page.getByRole("button", { name: "Try again" }).click();
+
+    await expect
+      .element(page.getByText("asks you to give the team", { exact: false }))
       .toBeVisible();
   });
 

@@ -11,10 +11,11 @@ public interface ICollectionLastModifiedReader
     /// registrations the newest document serves last changed, a delete included.
     /// </summary>
     /// <param name="collection">One of <c>entries</c>, <c>treatments</c>, <c>profile</c> and <c>devicestatus</c>.</param>
+    /// <param name="ct">Stops the read.</param>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="collection"/> is not one of those.</exception>
     Task<DateTime?> LastModifiedAsync(string collection, CancellationToken ct);
 
-    /// <summary>When what the profile reads serve last changed, for a conditional read.</summary>
+    /// <summary>When what the profile reads serve last changed: for the v1 conditional reads, and for the cursor a v3 search sends.</summary>
     Task<ProfileChange> ProfileChangeAsync(CancellationToken ct);
 }
 

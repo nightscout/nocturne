@@ -4,6 +4,7 @@
   import QRCode from "qrcode";
   import { Button } from "#lib/components/ui/button/index.js";
   import { Separator } from "#lib/components/ui/separator/index.js";
+  import { DisclosureSummary } from "#lib/components/ui/disclosure/index.js";
   import DeviceCodeApproval from "#lib/components/oauth/DeviceCodeApproval.svelte";
   import Smartphone from "@lucide/svelte/icons/smartphone";
   import WaitForData from "./WaitForData.svelte";
@@ -66,7 +67,7 @@
     </Button>
     {#if qrDataUrl}
       <details class="text-sm">
-        <summary class="text-muted-foreground cursor-pointer">Or scan from another device</summary>
+        <DisclosureSummary>Or scan from another device</DisclosureSummary>
         <div class="pt-3">{@render qrCode(qrDataUrl)}</div>
       </details>
     {/if}
@@ -77,9 +78,7 @@
     {/if}
     {#if app.scansWithCamera}
       <details class="text-sm">
-        <summary class="text-muted-foreground cursor-pointer">
-          Or open this link on your phone
-        </summary>
+        <DisclosureSummary>Or open this link on your phone</DisclosureSummary>
         <code class="bg-muted mt-2 block rounded px-3 py-2 text-xs break-all">{pageUrl}</code>
       </details>
     {/if}

@@ -1,3 +1,5 @@
+using Nocturne.API.Tests.Infrastructure;
+using Nocturne.API.Services.Profiles.Resolvers;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.Logging;
@@ -44,9 +46,6 @@ public class SummaryServiceTests
         _mockActiveProfileResolver = ActiveProfileResolverMock.WithDefault();
         _mockTherapySettings = new Mock<ITherapySettingsRepository>();
         _mockTherapySettings
-            .Setup(x => x.GetDefaultsAsync(It.IsAny<CancellationToken>()))
-            .ReturnsAsync([]);
-        _mockTherapySettings
             .Setup(x => x.GetStoreIndexAsync(It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
         _mockLogger = new Mock<ILogger<SummaryService>>();
@@ -85,6 +84,7 @@ public class SummaryServiceTests
             _mockIobCobReader.Object,
             _mockActiveProfileResolver.Object,
             _mockTherapySettings.Object,
+            new ProfileVersionCache(TestTenantCache.Create()),
             new ProfileProjectionService(
                 _mockTherapySettings.Object,
                 _mockBasal.Object,
@@ -194,11 +194,11 @@ public class SummaryServiceTests
     }
 
     [Fact]
-    public async Task GetSummaryAsync_SwitchNamingNoStoredEntryFallsBackToTheDefault()
+    public async Task GetSummaryAsync_AProfileThatIsNotStored_IsLeftEmpty_NotFilledFromTheMarkedOne()
     {
         var summary = await SummaryJsonAsync(NightAndDay(nightFirst: true), "Exercise");
 
-        summary["profile"]!["carbratio"]![0]!["value"]!.GetValue<double>().Should().Be(12);
+        summary["profile"]!.AsObject().Count.Should().Be(0);
     }
 
     [Fact]
@@ -241,6 +241,21 @@ public class SummaryServiceTests
     }
 
     [Fact]
+    public async Task GetSummaryAsync_ReadsTheVersionInForce_NotOneThatStartsLater()
+    {
+        List<TherapySettings> rows =
+        [
+            StoredRow("Day", true, 14, 1.4, Minutes(60)),
+            StoredRow("Day", true, 12, 0.9, Minutes(-60)),
+        ];
+        rows[0].LegacyId = "doc2:Day";
+
+        var summary = await SummaryJsonAsync(rows, "Day");
+
+        summary["profile"]!.ToJsonString().Should().Contain("0.9").And.NotContain("1.4");
+    }
+
+    [Fact]
     public async Task GetSummaryAsync_WithNoProfile_ReturnsAnEmptyObject()
     {
         var summary = await SummaryJsonAsync([], null);
@@ -266,12 +281,8 @@ public class SummaryServiceTests
         _mockPropertiesService
             .Setup(x => x.GetAllPropertiesAsync(It.IsAny<DData>(), It.IsAny<IobCobReading?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(CreateTestProperties());
-        _mockActiveProfileResolver
-            .Setup(x => x.GetActiveProfileNameAsync(It.IsAny<long>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(switchedProfile);
-        _mockTherapySettings
-            .Setup(x => x.GetDefaultsAsync(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(rows.Where(r => r.IsDefault).ToList());
+        var read = switchedProfile ?? rows.FirstOrDefault(r => r.IsDefault)?.ProfileName ?? "Default";
+        _mockActiveProfileResolver.SetupActiveAt(_ => new ActiveProfileAt(read, null));
 
         var result = await _service.GetSummaryAsync(6, CancellationToken.None);
 
@@ -757,7 +768,7 @@ public class SummaryServiceTests
 
     private void Reading(IobCobInputs inputs, IobResult iob, CobResult? cob) =>
         _mockIobCobReader
-            .Setup(r => r.ReadTotalAsync(It.IsAny<long>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .Setup(r => r.ReadFreshTotalAsync(It.IsAny<long>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new IobCobReading(iob, cob, inputs)
             {
                 InsulinInWindow = inputs.Boluses.Count > 0 || inputs.TempBasals.Count > 0,
@@ -767,7 +778,7 @@ public class SummaryServiceTests
     public async Task SummaryState_WhenTheReaderThrows_WritesNullIobAndCobAndKeepsTheSummary()
     {
         _mockIobCobReader
-            .Setup(r => r.ReadTotalAsync(It.IsAny<long>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .Setup(r => r.ReadFreshTotalAsync(It.IsAny<long>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new InvalidOperationException("therapy settings unavailable"));
 
         var json = await StateJsonAsync();

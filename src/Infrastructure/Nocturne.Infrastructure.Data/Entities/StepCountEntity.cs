@@ -11,6 +11,7 @@ namespace Nocturne.Infrastructure.Data.Entities;
 [Table("step_counts")]
 public class StepCountEntity
     : ITenantScoped, ISoftDeletable, ISyncDedupable, ISystemTimestamped, IOriginalIdentified, IObservationTimestamped, IWriterStamped,
+        IOriginSourced,
         IUpstreamFingerprinted, IWriteBackFingerprinted
 {
     /// <inheritdoc />
@@ -71,6 +72,7 @@ public class StepCountEntity
     /// </summary>
     [Column("device")]
     [MaxLength(RecordColumnLengths.HealthSampleLabel)]
+    [FitToColumn]
     public string? Device { get; set; }
 
     /// <summary>
@@ -78,6 +80,7 @@ public class StepCountEntity
     /// </summary>
     [Column("entered_by")]
     [MaxLength(RecordColumnLengths.HealthSampleLabel)]
+    [FitToColumn]
     public string? EnteredBy { get; set; }
 
     /// <summary>
@@ -92,6 +95,12 @@ public class StepCountEntity
     [Column("data_source")]
     [MaxLength(RecordColumnLengths.Provenance)]
     public string? DataSource { get; set; }
+
+    /// <inheritdoc />
+    [Column("origin_source")]
+    [MaxLength(RecordColumnLengths.Provenance)]
+    [FitToColumn]
+    public string? OriginSource { get; set; }
 
     /// <inheritdoc />
     [AuditIgnored]

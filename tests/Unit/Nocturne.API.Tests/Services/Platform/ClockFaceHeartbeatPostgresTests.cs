@@ -67,39 +67,79 @@ public class ClockFaceHeartbeatPostgresTests(ClockFaceHeartbeatPostgresTests.Dat
     private DateTime At(TimeSpan offset) => (Start + offset).UtcDateTime;
 
     /// <summary>A poll as the glucose endpoint makes it: the face as read, then its heartbeat.</summary>
-    private static async Task BeatAsync(Tenant tenant, Guid id, bool visible)
+    private static async Task BeatAsync(Tenant tenant, Guid id, bool visible, Guid? screen = null)
     {
         var face = await tenant.Service.GetByIdAsync(id, Ct);
-        await tenant.Service.RecordHeartbeatAsync(face!, visible, Ct);
+        await tenant.Service.RecordHeartbeatAsync(face!, screen, visible, Ct);
     }
+
+    private static async Task<IReadOnlyList<ClockScreenHeartbeat>> ScreensAsync(Tenant tenant, Guid id) =>
+        (await tenant.Service.GetByIdAsync(id, Ct))!.Screens;
 
     private static async Task<ClockScreenStatus> ScreenAsync(Tenant tenant, Guid id) =>
         (await tenant.Service.GetByUserAsync(Owner, Ct)).Single(f => f.Id == id).Screen;
 
-    [Fact]
-    public async Task A_visible_heartbeat_writes_both_columns()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_first_heartbeat_writes_when_it_was_seen_and_its_screen(bool visible)
     {
         var tenant = await NewTenantAsync();
         var id = await AddFaceAsync(tenant);
+        var screen = Guid.NewGuid();
 
-        await BeatAsync(tenant, id, visible: true);
+        await BeatAsync(tenant, id, visible, screen);
 
-        var face = await ReadAsync(tenant, id);
-        face.LastSeenAt.Should().Be(At(TimeSpan.Zero));
-        face.LastVisibleAt.Should().Be(At(TimeSpan.Zero));
+        (await ReadAsync(tenant, id)).LastSeenAt.Should().Be(At(TimeSpan.Zero));
+        (await ScreensAsync(tenant, id)).Should().Equal(new ClockScreenHeartbeat(screen, At(TimeSpan.Zero), visible));
     }
 
     [Fact]
-    public async Task A_hidden_heartbeat_writes_only_last_seen()
+    public async Task A_hidden_screen_does_not_hide_that_another_shows_the_face()
     {
         var tenant = await NewTenantAsync();
         var id = await AddFaceAsync(tenant);
+        var (bedside, phone) = (Guid.NewGuid(), Guid.NewGuid());
 
-        await BeatAsync(tenant, id, visible: false);
+        await BeatAsync(tenant, id, visible: true, bedside);
+        _time.Advance(TimeSpan.FromSeconds(15));
+        await BeatAsync(tenant, id, visible: false, phone);
+        var both = await ScreenAsync(tenant, id);
+        _time.Advance(TimeSpan.FromSeconds(15));
+        await BeatAsync(tenant, id, visible: true, phone);
+        var twoOn = await ScreenAsync(tenant, id);
+        _time.Advance(TimeSpan.FromSeconds(15));
+        await BeatAsync(tenant, id, visible: false, phone);
+        _time.Advance(TimeSpan.FromSeconds(15));
+        await BeatAsync(tenant, id, visible: false, bedside);
+        var asleep = await ScreenAsync(tenant, id);
 
-        var face = await ReadAsync(tenant, id);
-        face.LastSeenAt.Should().Be(At(TimeSpan.Zero));
-        face.LastVisibleAt.Should().BeNull();
+        (both.State, both.ScreensOn).Should().Be((ClockScreenState.On, 1));
+        both.LastSeenAt.Should().Be(At(TimeSpan.FromSeconds(15)));
+        (twoOn.State, twoOn.ScreensOn).Should().Be((ClockScreenState.On, 2));
+        (asleep.State, asleep.ScreensOn).Should().Be((ClockScreenState.Asleep, 0));
+    }
+
+    [Fact]
+    public async Task Screens_polling_at_different_times_each_write_every_other_minute()
+    {
+        var tenant = await NewTenantAsync();
+        var id = await AddFaceAsync(tenant);
+        var (bedside, phone) = (Guid.NewGuid(), Guid.NewGuid());
+        var written = new HashSet<DateTime?>();
+
+        for (var poll = 0; poll < 6; poll++)
+        {
+            await BeatAsync(tenant, id, visible: true, bedside);
+            written.Add((await ReadAsync(tenant, id)).LastSeenAt);
+            _time.Advance(TimeSpan.FromSeconds(12));
+            await BeatAsync(tenant, id, visible: false, phone);
+            written.Add((await ReadAsync(tenant, id)).LastSeenAt);
+            _time.Advance(TimeSpan.FromSeconds(18));
+        }
+
+        written.Should().HaveCount(4, "in 2 minutes 42 seconds each screen writes at its first poll and once 110 s have passed");
+        (await ScreensAsync(tenant, id)).Should().HaveCount(2);
     }
 
     [Theory]
@@ -133,9 +173,7 @@ public class ClockFaceHeartbeatPostgresTests(ClockFaceHeartbeatPostgresTests.Dat
         _time.Advance(TimeSpan.FromSeconds(10));
         await BeatAsync(tenant, id, visible: false);
 
-        var face = await ReadAsync(tenant, id);
-        face.LastSeenAt.Should().Be(At(TimeSpan.FromSeconds(10)));
-        face.LastVisibleAt.Should().Be(At(TimeSpan.Zero));
+        (await ReadAsync(tenant, id)).LastSeenAt.Should().Be(At(TimeSpan.FromSeconds(10)));
         (await ScreenAsync(tenant, id)).State.Should().Be(ClockScreenState.Asleep);
     }
 
@@ -156,7 +194,6 @@ public class ClockFaceHeartbeatPostgresTests(ClockFaceHeartbeatPostgresTests.Dat
 
         inside.LastSeenAt.Should().Be(At(TimeSpan.Zero));
         after.LastSeenAt.Should().Be(At(TimeSpan.FromSeconds(12)));
-        after.LastVisibleAt.Should().Be(At(TimeSpan.Zero));
         (await ScreenAsync(tenant, id)).State.Should().Be(ClockScreenState.Asleep);
     }
 
@@ -169,7 +206,7 @@ public class ClockFaceHeartbeatPostgresTests(ClockFaceHeartbeatPostgresTests.Dat
         await BeatAsync(tenant, id, visible: true);
 
         _time.Advance(TimeSpan.FromSeconds(3));
-        await tenant.Service.RecordHeartbeatAsync(readBeforeTheRace, visible: false, Ct);
+        await tenant.Service.RecordHeartbeatAsync(readBeforeTheRace, Guid.NewGuid(), visible: false, Ct);
 
         (await ReadAsync(tenant, id)).LastSeenAt.Should().Be(At(TimeSpan.Zero));
     }
@@ -188,7 +225,6 @@ public class ClockFaceHeartbeatPostgresTests(ClockFaceHeartbeatPostgresTests.Dat
 
         var face = await ReadAsync(tenant, id);
         face.LastSeenAt.Should().Be(At(TimeSpan.FromSeconds(20)));
-        face.LastVisibleAt.Should().Be(At(TimeSpan.FromSeconds(20)));
         (await ScreenAsync(tenant, id)).State.Should().Be(ClockScreenState.On);
     }
 
@@ -201,11 +237,10 @@ public class ClockFaceHeartbeatPostgresTests(ClockFaceHeartbeatPostgresTests.Dat
         await BeatAsync(tenant, id, visible: true);
 
         _time.Advance(TimeSpan.FromSeconds(10));
-        await tenant.Service.RecordHeartbeatAsync(readBeforeTheRace, visible: true, Ct);
+        await tenant.Service.RecordHeartbeatAsync(readBeforeTheRace, Guid.NewGuid(), visible: true, Ct);
 
         var face = await ReadAsync(tenant, id);
         face.LastSeenAt.Should().Be(At(TimeSpan.Zero));
-        face.LastVisibleAt.Should().Be(At(TimeSpan.Zero));
     }
 
     [Fact]
@@ -242,11 +277,11 @@ public class ClockFaceHeartbeatPostgresTests(ClockFaceHeartbeatPostgresTests.Dat
         var other = await NewTenantAsync();
         var id = await AddFaceAsync(owner);
 
-        await other.Service.RecordHeartbeatAsync(new ClockFace { Id = id }, visible: true, Ct);
+        await other.Service.RecordHeartbeatAsync(new ClockFace { Id = id }, screen: null, visible: true, Ct);
 
         var face = await ReadAsync(owner, id);
         face.LastSeenAt.Should().BeNull();
-        face.LastVisibleAt.Should().BeNull();
+        face.ScreensJson.Should().BeNull();
     }
 
     [Fact]

@@ -47,7 +47,7 @@ describe("ElementInspector: chart settings", () => {
   it("offers the line color only for a single color", async () => {
     await show({ lineColorMode: "threshold" });
 
-    expect(page.getByLabelText("Line color").elements()).toHaveLength(0);
+    expect(page.getByLabelText("Single line color").elements()).toHaveLength(0);
   });
 
   it("saves the line color picked for a single color", async () => {
@@ -56,7 +56,7 @@ describe("ElementInspector: chart settings", () => {
       lineColor: "#22c55e",
     });
 
-    const picker = page.getByLabelText("Line color").first().element();
+    const picker = page.getByLabelText("Single line color").first().element();
     expect(picker).toBeInstanceOf(HTMLInputElement);
     if (!(picker instanceof HTMLInputElement)) return;
     picker.value = "#112233";
@@ -101,7 +101,7 @@ describe("ElementInspector: chart settings", () => {
         .elements()
         .map((option) => option.textContent?.trim());
       await userEvent.keyboard("{Escape}");
-      await vi.waitFor(() => expect(page.getByRole("option").elements()).toHaveLength(0));
+      await expect.element(page.getByRole("option")).not.toBeInTheDocument();
       return names;
     };
 
@@ -147,7 +147,7 @@ describe("ElementInspector: chart settings", () => {
         .map((option) => option.textContent?.trim())
     ).toEqual(["2 hours", "5 hours"]);
     await userEvent.keyboard("{Escape}");
-    await vi.waitFor(() => expect(page.getByRole("option").elements()).toHaveLength(0));
+    await expect.element(page.getByRole("option")).not.toBeInTheDocument();
 
     await page.getByText("30 minutes").click();
     expect(
@@ -157,7 +157,7 @@ describe("ElementInspector: chart settings", () => {
         .map((option) => option.textContent?.trim())
     ).toEqual(["45 minutes", "90 minutes"]);
     await userEvent.keyboard("{Escape}");
-    await vi.waitFor(() => expect(page.getByRole("option").elements()).toHaveLength(0));
+    await expect.element(page.getByRole("option")).not.toBeInTheDocument();
   });
 
   it("offers nothing to pick, and names no default, until the server answers", async () => {
@@ -268,5 +268,28 @@ describe("ElementInspector: visibility threshold", () => {
     await showTracker(stored);
 
     await expect.element(page.getByText("Always show")).toBeVisible();
+  });
+});
+
+describe("ElementInspector: an element saved smaller than its type allows", () => {
+  it("shows the size it is drawn at and leaves the clock unchanged", async () => {
+    const onUpdateElement = vi.fn();
+    await render(ElementInspector, {
+      element: { _id: "age-1", type: "age", size: 10 },
+      trackerDefinitions: [],
+      parts: [],
+      options: served,
+      onClose: () => {},
+      onRemove: () => {},
+      onUpdateElement,
+      onUpdateStyle: () => {},
+      onUpdateCustomStyle: () => {},
+      onRemoveCustomStyle: () => {},
+    });
+
+    await expect
+      .element(page.getByRole("slider", { name: "Size" }))
+      .toHaveAttribute("aria-valuenow", "18");
+    expect(onUpdateElement).not.toHaveBeenCalled();
   });
 });

@@ -25,6 +25,13 @@ public static class ColumnLengths
         public const int EventType = 256;
     }
 
+    /// <summary>The columns of a physical device that identify it.</summary>
+    public static class Device
+    {
+        public const int Type = 128;
+        public const int Serial = 128;
+    }
+
     /// <summary>The string columns of an APS snapshot that a client sets.</summary>
     public static class ApsSnapshot
     {
@@ -71,19 +78,38 @@ public static class ColumnLengths
         public const int OriginalId = 255;
     }
 
-    /// <summary>The string columns of a system event.</summary>
     /// <summary>The string column of a page view count.</summary>
     public static class PageViewCount
     {
         public const int RouteId = 200;
     }
 
+    /// <summary>The string columns of a system event.</summary>
     public static class SystemEvent
     {
         public const int Code = 100;
         public const int Description = 1000;
         public const int Source = 50;
         public const int OriginalId = 255;
+    }
+
+    /// <summary>The string columns of a settings document.</summary>
+    public static class Settings
+    {
+        public const int Key = 500;
+        public const int CreatedAt = 50;
+
+        /// <summary>The <c>app</c>, <c>device</c> and <c>entered_by</c> columns.</summary>
+        public const int Provenance = 200;
+    }
+
+    /// <summary>The string columns of an AID configuration.</summary>
+    public static class AidConfiguration
+    {
+        public const int Source = 32;
+
+        /// <summary>The version, plugin and pump columns, and the longest text a setting keeps.</summary>
+        public const int Name = 256;
     }
 
     /// <summary>The string columns of a food.</summary>
@@ -234,6 +260,7 @@ public static class ColumnLengths
         public const int PumpStatus = 64;
         public const int PumpMode = 64;
         public const int Clock = 64;
+        public const int ActiveProfileName = 256;
     }
 
     /// <summary>The string columns of a body weight sample.</summary>
@@ -269,6 +296,7 @@ public static class ColumnLengths
         public const int ConnectorSource = 50;
         public const int ExternalEntryId = 255;
         public const int ExternalFoodId = 255;
+        public const int FoodName = Food.Name;
         public const int MealName = 50;
         public const int ServingDescription = 100;
 
@@ -323,26 +351,5 @@ public static class ColumnLengths
     public static class MigrationRun
     {
         public const int SourceDescription = 512;
-    }
-
-    /// <summary>The string columns of a discrepancy analysis.</summary>
-    public static class DiscrepancyAnalysis
-    {
-        public const int TraceId = 128;
-        public const int RequestMethod = 10;
-        public const int RequestPath = 2048;
-        public const int Summary = 1000;
-        public const int SelectedResponseTarget = 50;
-        public const int SelectionReason = 500;
-        public const int ErrorMessage = 2000;
-    }
-
-    /// <summary>The string columns of a discrepancy detail.</summary>
-    public static class DiscrepancyDetail
-    {
-        public const int Field = 500;
-        public const int NightscoutValue = 2000;
-        public const int NocturneValue = 2000;
-        public const int Description = 1000;
     }
 }

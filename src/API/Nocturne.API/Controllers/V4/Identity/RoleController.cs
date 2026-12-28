@@ -112,7 +112,7 @@ public class RoleController : ControllerBase
 
         var result = await _roleService.CreateRoleAsync(
             _tenantAccessor.TenantId, request.Name, request.Description, request.Permissions, grantedScopes, ct);
-        return result.Role is null ? SaveProblem(result) : StatusCode(StatusCodes.Status201Created, result.Role);
+        return result.Ok ? StatusCode(StatusCodes.Status201Created, result.Role) : SaveProblem(result.Refusal);
     }
 
     /// <summary>
@@ -133,7 +133,6 @@ public class RoleController : ControllerBase
     public async Task<IActionResult> UpdateRole(
         Guid id,
         [FromBody] UpdateRoleRequest request,
-        [FromServices] PublicAccessCacheService publicAccessCache,
         CancellationToken ct)
     {
         if (await HttpContext.IsCallerInactiveAsync(ct))
@@ -169,17 +168,14 @@ public class RoleController : ControllerBase
         catch (CallerAccessLoweredException lowered)
         {
             return await this.JudgeAgainAsync(
-                lowered, Scope.RolesManage, () => UpdateRole(id, request, publicAccessCache, ct));
+                lowered, Scope.RolesManage, () => UpdateRole(id, request, ct));
         }
 
         if (result == null)
             return NotFound();
 
-        if (result.Role is null)
-            return SaveProblem(result);
-
-        if (holders.HeldByPublic.Contains(id))
-            publicAccessCache.Evict(_tenantAccessor.TenantId);
+        if (!result.Ok)
+            return SaveProblem(result.Refusal);
 
         return Ok(result.Role);
     }
@@ -196,8 +192,7 @@ public class RoleController : ControllerBase
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
-    public async Task<IActionResult> DeleteRole(
-        Guid id, [FromServices] PublicAccessCacheService publicAccessCache, CancellationToken ct)
+    public async Task<IActionResult> DeleteRole(Guid id, CancellationToken ct)
     {
         if (await HttpContext.IsCallerInactiveAsync(ct))
             return Challenge();
@@ -220,15 +215,11 @@ public class RoleController : ControllerBase
         }
         catch (CallerAccessLoweredException lowered)
         {
-            return await this.JudgeAgainAsync(lowered, Scope.RolesManage, () => DeleteRole(id, publicAccessCache, ct));
+            return await this.JudgeAgainAsync(lowered, Scope.RolesManage, () => DeleteRole(id, ct));
         }
 
-        if (!result.Success)
-            return this.ProblemWithCode(
-                result.ErrorCode!, result.ErrorDescription, StatusCodes.Status400BadRequest, title: result.ErrorCode);
-
-        if (holders.HeldByPublic.Contains(id))
-            publicAccessCache.Evict(_tenantAccessor.TenantId);
+        if (!result.Ok)
+            return RefusalProblem(result.Refusal, StatusCodes.Status400BadRequest);
 
         return NoContent();
     }
@@ -247,9 +238,10 @@ public class RoleController : ControllerBase
             ? Problem(detail: detail, statusCode: StatusCodes.Status403Forbidden)
             : null;
 
-    private ObjectResult SaveProblem(SaveRoleResult result) =>
-        this.ProblemWithCode(
-            result.ErrorCode!, result.ErrorDescription, StatusCodes.Status409Conflict, title: result.ErrorCode);
+    private ObjectResult SaveProblem(RoleChangeRefusal refusal) => RefusalProblem(refusal, StatusCodes.Status409Conflict);
+
+    private ObjectResult RefusalProblem(RoleChangeRefusal refusal, int status) =>
+        this.ProblemWithCode(refusal.Code, refusal.Description, status, title: refusal.Code);
 
     /// <summary>
     /// An unknown permission is malformed input; exceeding the ceiling is a refusal.

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { ConnectionKind, type Connection } from "@nocturne/api-client";
   import AppLogo from "#lib/components/ui/AppLogo.svelte";
+  import { imageSettled } from "#lib/utils/image-settled.js";
   import AppWindow from "@lucide/svelte/icons/app-window";
   import KeyRound from "@lucide/svelte/icons/key-round";
 
@@ -22,7 +23,7 @@
       alt=""
       class="size-8 rounded-md object-contain"
       draggable="false"
-      onerror={() => (failedLogoUri = logoUri)}
+      {@attach imageSettled({ failed: () => (failedLogoUri = logoUri) })}
     />
   {:else if connection.icon}
     <AppLogo icon={connection.icon} invertMode class="size-8 object-contain" />

@@ -1,11 +1,11 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Security.Cryptography;
-using System.Text;
 using FluentAssertions;
 using Nocturne.API.Extensions;
 using Nocturne.API.Tests.Integration.Infrastructure;
 using Nocturne.Core.Constants;
+using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 using Xunit.Abstractions;
 
@@ -59,10 +59,8 @@ public class ClientAddressRateLimitIntegrationTests : ApiIntegrationTestBase
         client.DefaultRequestHeaders.Remove(ServiceNames.Headers.ClientIp);
         client.DefaultRequestHeaders.Remove(ServiceNames.Headers.ClientIpSignature);
         client.DefaultRequestHeaders.Add(ServiceNames.Headers.ClientIp, address);
-        client.DefaultRequestHeaders.Add(ServiceNames.Headers.ClientIpSignature, Convert.ToHexStringLower(
-            HMACSHA256.HashData(
-                Encoding.UTF8.GetBytes(ApiIntegrationTestFixture.InstanceKey),
-                Encoding.UTF8.GetBytes(address))));
+        client.DefaultRequestHeaders.Add(ServiceNames.Headers.ClientIpSignature,
+            ClientAddressSignature.Of(address, ApiIntegrationTestFixture.InstanceKey));
 
         return await client.PostAsJsonAsync("/api/auth/handoff", new { code = "not-a-login-code" });
     }

@@ -1,0 +1,114 @@
+{
+  "schema_version": 1,
+  "name": "overrun-state-span",
+  "description": "an exercise with no recorded end is active (12:00), then past its longest run, so the host lists its key and sends no span: both is_active forms and for_minutes are unknown and the open excursions are held, while a rule on another state of the category is decided (12:05); a later exercise makes it known to be over, so the leaf is decided again (12:10)",
+  "rules": [
+    {
+      "id": "00000000-0000-0000-0000-000000000001",
+      "name": "rule-1",
+      "condition_type": "state_span_active",
+      "condition_params": {
+        "schema_version": 2,
+        "category": "Exercise",
+        "state": null,
+        "is_active": true,
+        "for_minutes": null
+      },
+      "auto_resolve_enabled": false
+    },
+    {
+      "id": "00000000-0000-0000-0000-000000000002",
+      "name": "rule-2",
+      "condition_type": "state_span_active",
+      "condition_params": {
+        "schema_version": 2,
+        "category": "Exercise",
+        "state": null,
+        "is_active": false,
+        "for_minutes": null
+      },
+      "auto_resolve_enabled": false
+    },
+    {
+      "id": "00000000-0000-0000-0000-000000000003",
+      "name": "rule-3",
+      "condition_type": "state_span_active",
+      "condition_params": {
+        "schema_version": 2,
+        "category": "Exercise",
+        "state": null,
+        "is_active": true,
+        "for_minutes": 30
+      },
+      "auto_resolve_enabled": false
+    },
+    {
+      "id": "00000000-0000-0000-0000-000000000004",
+      "name": "rule-4",
+      "condition_type": "state_span_active",
+      "condition_params": {
+        "schema_version": 2,
+        "category": "Exercise",
+        "state": "walking",
+        "is_active": false,
+        "for_minutes": null
+      },
+      "auto_resolve_enabled": false
+    }
+  ],
+  "ticks": [
+    {
+      "at": "2026-01-05T12:00:00Z",
+      "context": {
+        "latest_value": 100,
+        "latest_timestamp": "2026-01-05T12:00:00Z",
+        "trend_rate": 0,
+        "last_reading_at": "2026-01-05T12:00:00Z",
+        "has_ever_aps_cycled": false,
+        "has_ever_pump_snapshot": false,
+        "has_ever_uploader_snapshot": false,
+        "has_ever_aps_sensitivity": false,
+        "active_state_spans": [
+          {
+            "category": "Exercise",
+            "started_at": "2026-01-04T12:01:00Z"
+          }
+        ],
+        "sleep_session_active": false
+      }
+    },
+    {
+      "at": "2026-01-05T12:05:00Z",
+      "context": {
+        "latest_value": 100,
+        "latest_timestamp": "2026-01-05T12:05:00Z",
+        "trend_rate": 0,
+        "last_reading_at": "2026-01-05T12:05:00Z",
+        "has_ever_aps_cycled": false,
+        "has_ever_pump_snapshot": false,
+        "has_ever_uploader_snapshot": false,
+        "has_ever_aps_sensitivity": false,
+        "overrun_state_spans": [
+          {
+            "category": "Exercise"
+          }
+        ],
+        "sleep_session_active": false
+      }
+    },
+    {
+      "at": "2026-01-05T12:10:00Z",
+      "context": {
+        "latest_value": 100,
+        "latest_timestamp": "2026-01-05T12:10:00Z",
+        "trend_rate": 0,
+        "last_reading_at": "2026-01-05T12:10:00Z",
+        "has_ever_aps_cycled": false,
+        "has_ever_pump_snapshot": false,
+        "has_ever_uploader_snapshot": false,
+        "has_ever_aps_sensitivity": false,
+        "sleep_session_active": false
+      }
+    }
+  ]
+}

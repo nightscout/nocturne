@@ -43,7 +43,7 @@ public class OidcProviderServiceConfigManagedTests
     private static Task Write(OidcProviderService service, string write) => write switch
     {
         "create" => service.CreateProviderAsync(Provider()),
-        "update" => service.UpdateProviderAsync(Provider()),
+        "update" => service.UpdateProviderAsync(Provider(), removeClientSecret: false),
         "delete" => service.DeleteProviderAsync(Guid.CreateVersion7()),
         "enable" => service.EnableProviderAsync(Guid.CreateVersion7()),
         _ => service.DisableProviderAsync(Guid.CreateVersion7()),

@@ -1,16 +1,8 @@
 <script lang="ts">
   import { cn } from "../../../utils";
   import type { Snippet } from "svelte";
-  import type {
-    HTMLAnchorAttributes,
-    HTMLAttributes,
-    HTMLButtonAttributes,
-  } from "svelte/elements";
-  import {
-    itemVariants,
-    type ItemVariant,
-    type ItemSize,
-  } from "./index.js";
+  import type { HTMLAnchorAttributes, HTMLAttributes, HTMLButtonAttributes } from "svelte/elements";
+  import { itemVariants, type ItemVariant, type ItemSize } from "./index.js";
 
   // With href the item is a link, with onclick a button, otherwise static content.
   let {
@@ -35,9 +27,7 @@
     } = $props();
 
   const interactive = $derived(href !== undefined || onclick !== undefined);
-  const mergedClasses = $derived(
-    cn(itemVariants({ variant, size, interactive }), className)
-  );
+  const mergedClasses = $derived(cn(itemVariants({ variant, size, interactive }), className));
 </script>
 
 {#if child}

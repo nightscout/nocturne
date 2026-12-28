@@ -34,6 +34,7 @@ interface ShareState {
   scopes: string[];
   shareableScopes: string[];
   newLinkScopes: string[];
+  linkCreatedAt: string | null;
   lastAccessedAt: string | null;
   callerAccessEndsAt: string | null;
   callerMayNotAddScopes?: boolean;
@@ -60,6 +61,7 @@ const enabledShare: ShareState = {
   scopes: ["glucose.read"],
   shareableScopes: SHAREABLE_SCOPES,
   newLinkScopes: ["glucose.read"],
+  linkCreatedAt: "2026-12-01T08:00:00.000Z",
   lastAccessedAt: null,
   callerAccessEndsAt: null,
 };
@@ -72,6 +74,7 @@ const disabledShare: ShareState = {
   scopes: [],
   shareableScopes: SHAREABLE_SCOPES,
   newLinkScopes: ["glucose.read"],
+  linkCreatedAt: null,
   lastAccessedAt: null,
   callerAccessEndsAt: null,
 };
@@ -87,25 +90,35 @@ function registerShareQuery() {
   if (readState === "loading") return createQueryResource(() => new Promise<ShareState>(() => {}));
   if (readState === "failed") return remoteQueryError<ShareState>(new Error("unreachable"));
   return remoteQuery(() => share, {
-    refresh: () => {
+    refresh: async () => {
+      if (refreshFails) throw new Error("unreachable");
       if (turnedOffElsewhere) share = disabledShare;
+      if (madeElsewhere) share = madeElsewhere;
     },
   });
 }
 
 /** The link was turned off in another tab, which this card learns when it reads the link again. */
 let turnedOffElsewhere = false;
+let refreshFails = false;
 const refuseWhenOff = async () => {
   if (turnedOffElsewhere) error(409, "Refused.", { code: "share_link_off" });
 };
-const setShareLinkFullHistory = vi.fn(refuseWhenOff);
+/** The link another tab made, which this card learns when it reads the link again. */
+let madeElsewhere: ShareState | null = null;
+const setShareLinkFullHistory = vi.fn(async () => {
+  await refuseWhenOff();
+  if (madeElsewhere) share = madeElsewhere;
+});
 const setShareLinkScopes = vi.fn(refuseWhenOff);
 
 const NEW_URL = "https://srqpnmkjhgfedcba.share.example.com";
-const rotateShareLink = vi.fn(async ({ replace }: { replace: boolean }) => {
+const newerShare: ShareState = { ...enabledShare, linkCreatedAt: "2026-12-01T09:00:00.000Z" };
+const rotateShareLink = vi.fn(async ({ replace }: { replace: boolean }): Promise<ShareState> => {
   if (replace) await refuseWhenOff();
-  share = enabledShare;
-  return { ...enabledShare, url: NEW_URL };
+  else if (madeElsewhere) error(409, "Refused.", { code: "share_link_on" });
+  share = newerShare;
+  return { ...newerShare, url: NEW_URL };
 });
 
 let disableCall: Promise<unknown> | null = null;
@@ -122,6 +135,25 @@ const disableShareLink = vi.fn(() => {
 
 let revealResult: ShareState = { ...enabledShare, url: PLAIN_URL, canReveal: true };
 const revealShareLink = vi.fn(async () => revealResult);
+
+/** Another tab makes a new link, of which this card has read nothing yet. */
+function replaceElsewhere(made: ShareState = newerShare) {
+  madeElsewhere = made;
+  revealResult = { ...made, url: NEW_URL };
+}
+
+/**
+ * Collects what is copied. defineProperty, since navigator.clipboard is getter-only in a real
+ * browser.
+ */
+function stubClipboard(writeText?: (text: string) => Promise<void>): string[] {
+  const copied: string[] = [];
+  Object.defineProperty(navigator, "clipboard", {
+    configurable: true,
+    value: { writeText: writeText ?? (async (text: string) => void copied.push(text)) },
+  });
+  return copied;
+}
 
 vi.mock("#lib/api/generated/shareLinks.generated.remote.js", () => ({
   getShareLink: () => registerShareQuery(),
@@ -148,6 +180,8 @@ describe("PublicAccessCard", () => {
     registered = 0;
     disableCall = null;
     turnedOffElsewhere = false;
+    refreshFails = false;
+    madeElsewhere = null;
     share = enabledShare;
     readState = "answered";
     revealResult = { ...enabledShare, url: PLAIN_URL, canReveal: true };
@@ -245,6 +279,201 @@ describe("PublicAccessCard", () => {
     expect(rotateShareLink.mock.calls).toEqual([[{ replace: false }]]);
   });
 
+  it("does not replace a link that another tab turned on, and shows it as on", async () => {
+    share = disabledShare;
+    replaceElsewhere();
+    const onEnabled = vi.fn();
+    await render(PublicAccessCard, { onEnabled });
+
+    await browser.getByTestId("public-access-toggle").click();
+
+    await expect
+      .element(browser.getByText("Public access is already on, so the link was not replaced."))
+      .toBeVisible();
+    await expect.element(browser.getByTestId("public-access-toggle")).toBeChecked();
+    await expect.element(browser.getByTestId("public-access-url-redacted")).toBeVisible();
+    expect(rotateShareLink.mock.calls).toEqual([[{ replace: false }]]);
+    expect(onEnabled).toHaveBeenCalledTimes(1);
+
+    await browser.getByRole("button", { name: "Show the link" }).click();
+    await expect.element(browser.getByTestId("public-access-url")).toMatchTextContent(NEW_URL);
+  });
+
+  it("copies the link that works now, not the one it showed before another tab replaced it", async () => {
+    const copied = stubClipboard();
+    await render(PublicAccessCard);
+    await browser.getByRole("button", { name: "Show the link" }).click();
+    await expect.element(browser.getByTestId("public-access-url")).toMatchTextContent(PLAIN_URL);
+    replaceElsewhere();
+
+    await browser.getByRole("button", { name: "Copy" }).click();
+
+    await vi.waitFor(() => expect(copied).toEqual([NEW_URL]));
+    await expect.element(browser.getByTestId("public-access-url")).toMatchTextContent(NEW_URL);
+  });
+
+  it.each([
+    { when: "later", linkCreatedAt: newerShare.linkCreatedAt },
+    { when: "by a server whose clock is behind", linkCreatedAt: "2026-12-01T07:00:00.000Z" },
+  ])(
+    "says what the link it copies shares when another tab made that link $when",
+    async ({ linkCreatedAt }) => {
+      const copied = stubClipboard();
+      await render(PublicAccessCard);
+      await expect.element(browser.getByText("the last 24 hours", { exact: true })).toBeVisible();
+      replaceElsewhere({ ...enabledShare, linkCreatedAt, fullHistory: true });
+
+      await browser.getByRole("button", { name: "Copy" }).click();
+
+      await vi.waitFor(() => expect(copied).toEqual([NEW_URL]));
+      await expect.element(browser.getByText("your entire history", { exact: true })).toBeVisible();
+      await browser.getByRole("button", { name: "Show the link" }).click();
+      await expect.element(browser.getByTestId("public-access-url")).toMatchTextContent(NEW_URL);
+    }
+  );
+
+  it("copies nothing, and says so, when the link it was given was replaced meanwhile", async () => {
+    const copied = stubClipboard();
+    await render(PublicAccessCard);
+    madeElsewhere = newerShare;
+    await browser.getByRole("radio", { name: "All history" }).click();
+
+    await browser.getByRole("button", { name: "Copy" }).click();
+
+    await expect.element(browser.getByText("Could not copy the link. Try again.")).toBeVisible();
+    expect(copied).toEqual([]);
+  });
+
+  it("copies nothing when it cannot read what another tab's link shares, and says so", async () => {
+    const copied = stubClipboard();
+    await render(PublicAccessCard);
+    await browser.getByRole("button", { name: "Show the link" }).click();
+    await expect.element(browser.getByTestId("public-access-url")).toBeVisible();
+    replaceElsewhere({ ...newerShare, fullHistory: true });
+    refreshFails = true;
+
+    await browser.getByRole("button", { name: "Copy" }).click();
+
+    await expect.element(browser.getByText("Could not copy the link. Try again.")).toBeVisible();
+    await expect.element(browser.getByTestId("public-access-url-redacted")).toBeVisible();
+    expect(copied).toEqual([]);
+  });
+
+  it("copies nothing when another tab's link was turned off before the card could read it", async () => {
+    const copied = stubClipboard();
+    await render(PublicAccessCard);
+    replaceElsewhere();
+    turnedOffElsewhere = true;
+    madeElsewhere = null;
+
+    await browser.getByRole("button", { name: "Copy" }).click();
+
+    await expect
+      .element(browser.getByText("Public access is off, so there is no link to show or copy."))
+      .toBeVisible();
+    await expect.element(browser.getByTestId("public-access-toggle")).not.toBeChecked();
+    expect(copied).toEqual([]);
+  });
+
+  it("does not show the old link while it turns on a link that was turned off elsewhere", async () => {
+    await render(PublicAccessCard);
+    await browser.getByRole("button", { name: "Show the link" }).click();
+    await expect.element(browser.getByTestId("public-access-url")).toMatchTextContent(PLAIN_URL);
+    madeElsewhere = disabledShare;
+    await browser.getByRole("radio", { name: "All history" }).click();
+    await expect.element(browser.getByTestId("public-access-toggle")).not.toBeChecked();
+    rotateShareLink.mockImplementationOnce(() => new Promise(() => {}));
+
+    await browser.getByTestId("public-access-toggle").click();
+
+    await expect.element(browser.getByTestId("public-access-toggle")).toBeChecked();
+    expect(document.body.textContent).not.toContain(PLAIN_URL);
+  });
+
+  it("takes a link off the screen once it reads that another tab replaced it", async () => {
+    await render(PublicAccessCard);
+    await browser.getByRole("button", { name: "Show the link" }).click();
+    await expect.element(browser.getByTestId("public-access-url")).toMatchTextContent(PLAIN_URL);
+    replaceElsewhere();
+
+    await browser.getByRole("radio", { name: "All history" }).click();
+
+    await expect.element(browser.getByTestId("public-access-url-redacted")).toBeVisible();
+    expect(document.body.textContent).not.toContain(PLAIN_URL);
+    await browser.getByRole("button", { name: "Show the link" }).click();
+    await expect.element(browser.getByTestId("public-access-url")).toMatchTextContent(NEW_URL);
+  });
+
+  it("copies the new link without putting it on screen after the replaced one left it", async () => {
+    const copied = stubClipboard();
+    await render(PublicAccessCard);
+    await browser.getByRole("button", { name: "Show the link" }).click();
+    await expect.element(browser.getByTestId("public-access-url")).toMatchTextContent(PLAIN_URL);
+    replaceElsewhere();
+    await browser.getByRole("radio", { name: "All history" }).click();
+    await expect.element(browser.getByTestId("public-access-url-redacted")).toBeVisible();
+
+    await browser.getByRole("button", { name: "Copy" }).click();
+
+    await vi.waitFor(() => expect(copied).toEqual([NEW_URL]));
+    await expect.element(browser.getByTestId("public-access-url-redacted")).toBeVisible();
+    expect(document.body.textContent).not.toContain(NEW_URL);
+  });
+
+  it("copies nothing when the link cannot be read, and says so", async () => {
+    const copied = stubClipboard();
+    await render(PublicAccessCard);
+    await browser.getByRole("button", { name: "Show the link" }).click();
+    await expect.element(browser.getByTestId("public-access-url")).toBeVisible();
+    revealShareLink.mockRejectedValueOnce(new Error("unreachable"));
+
+    await browser.getByRole("button", { name: "Copy" }).click();
+
+    await expect.element(browser.getByText("Could not copy the link. Try again.")).toBeVisible();
+    expect(copied).toEqual([]);
+  });
+
+  it("says how to copy the link when the browser refuses the clipboard", async () => {
+    stubClipboard(() => Promise.reject(new Error("denied")));
+    await render(PublicAccessCard);
+
+    await browser.getByRole("button", { name: "Copy" }).click();
+
+    await expect
+      .element(
+        browser.getByText(
+          "Could not copy to the clipboard. Show the link, then select it and copy it manually."
+        )
+      )
+      .toBeVisible();
+
+    await browser.getByRole("button", { name: "Show the link" }).click();
+    await browser.getByRole("button", { name: "Copy" }).click();
+    await expect
+      .element(
+        browser.getByText("Could not copy to the clipboard. Select the link and copy it manually.")
+      )
+      .toBeVisible();
+  });
+
+  it("still copies the link it made when the server cannot show that link again", async () => {
+    const copied = stubClipboard();
+    const unreadable = { ...newerShare, canReveal: false };
+    rotateShareLink.mockImplementationOnce(async () => {
+      share = unreadable;
+      return { ...unreadable, url: NEW_URL };
+    });
+    revealResult = unreadable;
+    await render(PublicAccessCard);
+    await regenerate();
+    await expect.element(browser.getByTestId("public-access-url")).toMatchTextContent(NEW_URL);
+
+    await browser.getByRole("button", { name: "Copy" }).click();
+
+    await vi.waitFor(() => expect(copied).toEqual([NEW_URL]));
+    await expect.element(browser.getByTestId("public-access-url")).toMatchTextContent(NEW_URL);
+  });
+
   it.each(["Show the link", "Copy"])(
     "says that there is no link for %s when it is off, and shows it as off",
     async (name) => {
@@ -333,22 +562,13 @@ describe("PublicAccessCard", () => {
     await expect
       .element(browser.getByTestId("public-access-url-redacted"))
       .toMatchTextContent(REDACTED_URL);
-    // Hiding and showing again reuses what this visit already fetched.
     await browser.getByTestId("public-access-reveal").click();
-    expect(revealShareLink).toHaveBeenCalledTimes(1);
+    await expect.element(browser.getByTestId("public-access-url")).toMatchTextContent(PLAIN_URL);
+    expect(revealShareLink).toHaveBeenCalledTimes(2);
   });
 
   it("copies without putting the link on screen", async () => {
-    const clipboard: string[] = [];
-    // defineProperty, not Object.assign: navigator.clipboard is getter-only in a real browser.
-    Object.defineProperty(navigator, "clipboard", {
-      configurable: true,
-      value: {
-        writeText: async (text: string) => {
-          clipboard.push(text);
-        },
-      },
-    });
+    const clipboard = stubClipboard();
 
     await render(PublicAccessCard);
     await expect.element(browser.getByTestId("public-access-url-redacted")).toBeVisible();

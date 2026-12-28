@@ -187,7 +187,6 @@ public class ErrorEnvelopeCoverageTests
     /// </summary>
     private static readonly HashSet<string> PartlyConvertedActions =
     [
-        "V4.Analytics.AnalyticsController.GetPrivacyInformation",
         "V4.Analytics.PredictionController.GetStatus",
         "V4.Connectors.WebhookSettingsController.GetWebhookSettings",
         "V4.Connectors.WebhookSettingsController.SaveWebhookSettings",
@@ -199,8 +198,6 @@ public class ErrorEnvelopeCoverageTests
         "V4.DevOnly.DevAdminController.SeedSampleData",
         "V4.DevOnly.DevAdminController.SeedTenant",
         "V4.DevOnly.DevAdminController.SyncAll",
-        "V4.Platform.CompatibilityController.GetConfiguration",
-        "V4.Platform.CompatibilityController.TestApiComparison",
         "V4.Platform.ServicesController.DeleteConnectionRecords",
         "V4.Platform.ServicesController.GetApiInfo",
         "V4.Platform.ServicesController.GetAvailableConnectors",

@@ -7,8 +7,20 @@ namespace Nocturne.API.Models.Requests.V4;
 /// </summary>
 /// <seealso cref="Validators.V4.CreateBolusRequestValidator"/>
 /// <seealso cref="Nocturne.API.Controllers.V4.Treatments.BolusController"/>
-public class CreateBolusRequest : IBulkUpsertRequest
+public class CreateBolusRequest : IBulkUpsertRequest, IRepeatableCreateRequest
 {
+    /// <summary>
+    /// Optional id for the new record, chosen by the sender, so that a create whose answer was lost can be sent again.
+    /// Not accepted with a sync identifier or in a bulk create.
+    /// </summary>
+    public Guid? RecordId { get; set; }
+
+    /// <summary>
+    /// Set when a create with this <see cref="RecordId"/> was sent before: the stored record takes the values of this
+    /// request. Without it, a record that is already stored stays as it is.
+    /// </summary>
+    public bool IsRepeat { get; set; }
+
     /// <summary>
     /// When the bolus was delivered.
     /// </summary>
@@ -47,7 +59,7 @@ public class CreateBolusRequest : IBulkUpsertRequest
     /// <summary>
     /// Total insulin amount in units.
     /// </summary>
-    public double Insulin { get; set; }
+    public required double Insulin { get; set; }
 
     /// <summary>
     /// Programmed insulin amount in units (may differ from delivered for interrupted boluses).
@@ -100,7 +112,8 @@ public class CreateBolusRequest : IBulkUpsertRequest
     /// <summary>
     /// Optional reference to a <see cref="PatientInsulin"/>. When provided, the server
     /// resolves it to a <see cref="TreatmentInsulinContext"/> snapshot and overwrites
-    /// <see cref="InsulinType"/> with the insulin's name.
+    /// <see cref="InsulinType"/> with the insulin's name. A create that is sent again for a stored bolus keeps the
+    /// stored snapshot when it names the same insulin, or one that is not found.
     /// </summary>
     public Guid? PatientInsulinId { get; set; }
 

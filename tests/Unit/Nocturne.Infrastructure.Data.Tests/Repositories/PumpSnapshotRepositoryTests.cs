@@ -248,14 +248,15 @@ public class PumpSnapshotRepositoryTests : IDisposable
 
     /// <summary>
     /// A suspended status, one five minutes later that does not say, and one more: only a later one dated and stored past
-    /// the expiry, with none before it that says, gives the first of the two.
+    /// the expiry, whatever it says, gives the first of the two.
     /// </summary>
     [Theory]
     [InlineData(25, 25, null, true)]
     [InlineData(24, 25, null, false)]
     [InlineData(25, 1, null, false)]
-    [InlineData(25, 25, false, false)]
-    [InlineData(25, 25, true, false)]
+    [InlineData(25, 25, false, true)]
+    [InlineData(25, 25, true, true)]
+    [InlineData(24, 25, false, false)]
     public async Task GetFirstOfSilenceAsync_reads_the_first_snapshot_after_a_status_nothing_confirmed_in_time(
         int dated, int stored, bool? suspended, bool found)
     {
@@ -270,6 +271,40 @@ public class PumpSnapshotRepositoryTests : IDisposable
         (await _repository.GetFirstOfSilenceAsync(t, t.AddHours(24), storedBy: t.AddHours(2))).Should().BeNull();
     }
 
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    public async Task GetFirstOfSilenceAsync_reads_nothing_when_a_status_between_says(bool? between, bool found)
+    {
+        var t = new DateTime(2026, 3, 1, 12, 0, 0, DateTimeKind.Utc);
+        await SeedStoredAsync((t, true, t), (t.AddHours(20), between, t.AddHours(20)), (t.AddHours(30), false, t.AddHours(30)));
+
+        (await _repository.GetFirstOfSilenceAsync(t, t.AddHours(24)) is not null).Should().Be(found);
+    }
+
+    /// <summary>
+    /// A repeated suspended status can expire the one before it, or, stored after a delivering one dated later, be the one
+    /// that one ends: each of those stored one by one too. One stored before every later one can do neither.
+    /// </summary>
+    [Fact]
+    public async Task GetStateChangesAsync_names_the_repeated_suspended_statuses_that_came_after_an_expiry()
+    {
+        var t = new DateTime(2026, 3, 1, 12, 0, 0, DateTimeKind.Utc);
+        (double Hours, bool Suspended, double Stored, bool Changes)[] history =
+        [
+            (0, true, 0, true), (1, true, 1, false), (2, true, 26, true), (3, true, 26.1, true), (4, false, 25.9, true),
+            (5, true, 26.2, true), (6, true, 26.3, false), (31, true, 31, true), (32, true, 32, false),
+        ];
+        var ids = await SeedStoredAsync([.. history.Select(h => (t.AddHours(h.Hours), (bool?)h.Suspended, t.AddHours(h.Stored)))]);
+
+        var changes = await _repository.GetStateChangesAsync(t, null, t.AddHours(100), TimeSpan.FromHours(24));
+        var fromTheMiddle = await _repository.GetStateChangesAsync(t, t.AddHours(25.95), t.AddHours(26.05), TimeSpan.FromHours(24));
+
+        changes.Should().BeEquivalentTo(ids.Where((_, i) => history[i].Changes));
+        fromTheMiddle.Should().BeEquivalentTo([ids[2]]);
+    }
+
     [Fact]
     public async Task GetStateChangesAsync_compares_each_snapshot_with_the_newest_before_it_that_says()
     {
@@ -277,7 +312,7 @@ public class PumpSnapshotRepositoryTests : IDisposable
         (int Hours, bool? Suspended, bool Changes)[] history =
         [
             (0, null, true), (1, false, false), (2, null, false), (3, false, false), (4, true, true), (5, null, true),
-            (6, null, false), (7, true, false), (8, null, true), (31, null, false), (32, null, true), (33, null, false),
+            (6, null, false), (7, true, true), (8, null, true), (31, null, false), (32, null, true), (33, null, false),
             (34, true, true), (35, false, true), (60, null, false), (61, false, false),
         ];
         var ids = await SeedStoredAsync([.. history.Select(h => (t.AddHours(h.Hours), h.Suspended, t.AddHours(h.Hours)))]);
@@ -300,6 +335,26 @@ public class PumpSnapshotRepositoryTests : IDisposable
         var changes = await _repository.GetStateChangesAsync(t, null, t.AddHours(100), TimeSpan.FromHours(24));
 
         changes.Should().BeEquivalentTo([ids[0], ids[2], ids[3]]);
+    }
+
+    /// <summary>
+    /// A suspended snapshot stored after one dated later can follow a suspension that expired, whether that one is right
+    /// after it, further on, or past the last snapshot asked about.
+    /// </summary>
+    [Fact]
+    public async Task GetStateChangesAsync_names_a_suspended_snapshot_stored_after_one_dated_later()
+    {
+        var t = new DateTime(2026, 3, 1, 12, 0, 0, DateTimeKind.Utc);
+        DateTime At(int hours) => t.AddHours(hours);
+        var ids = await SeedStoredAsync(
+            (t, true, t), (At(1), true, At(1)), (At(2), true, At(30)), (At(3), true, At(31)), (At(4), true, At(4)),
+            (At(5), true, At(32)), (At(29), null, At(29)));
+
+        var changes = await _repository.GetStateChangesAsync(t, At(1), At(100), TimeSpan.FromHours(24));
+        var latest = await _repository.GetStateChangesAsync(t, At(31), At(32), TimeSpan.FromHours(24));
+
+        changes.Should().BeEquivalentTo([ids[2], ids[3], ids[4], ids[5], ids[6]]);
+        latest.Should().BeEquivalentTo([ids[5]]);
     }
 
     /// <summary>Seeds snapshots dated and stored as given.</summary>

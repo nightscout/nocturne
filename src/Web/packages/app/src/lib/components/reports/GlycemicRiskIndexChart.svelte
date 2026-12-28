@@ -1,10 +1,13 @@
 <script lang="ts">
+  import { estimated } from "#lib/utils/shown-glucose.svelte.js";
+  import SensorRangeNote from "#lib/components/reports/SensorRangeNote.svelte";
   import { Chart, Svg, Axis, Circle, Line, Polygon, Points, Tooltip } from "layerchart";
   import { scaleLinear } from "d3-scale";
   import { GRIZone, type GlycemicRiskIndex, type GriTimelinePeriod } from "@nocturne/api-client";
   import { formatMonthYear, getUnitLabel, bgText } from "#lib/utils/formatting.js";
   import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
   import { patternClass, type TextureKey } from "@nocturne/charts/core";
+  import BasalScheduleNote from "#lib/components/reports/BasalScheduleNote.svelte";
   import ChartKey from "#lib/components/charts/print/ChartKey.svelte";
 
   interface Props {
@@ -329,10 +332,14 @@
                       <div class="flex justify-between gap-4">
                         <span class="text-muted-foreground">Avg glucose</span>
                         <span class="font-medium tabular-nums">
-                          {bgText(d.averageGlucoseMgdl, glucoseUnits.current)}
+                          {estimated(
+                            bgText(d.averageGlucoseMgdl, glucoseUnits.current),
+                            !!d.outsideSensorRange
+                          )}
                           {getUnitLabel(glucoseUnits.current)}
                         </span>
                       </div>
+                      <SensorRangeNote share={d.outsideSensorRange} class="max-w-56" />
                     {/if}
 
                     {#if d.totalDailyDose != null}
@@ -342,6 +349,7 @@
                           {d.totalDailyDose.toFixed(1)} U
                         </span>
                       </div>
+                      <BasalScheduleNote hours={d.basalScheduleMissingHours} />
                     {/if}
 
                     {#if d.averageDailyCarbs != null}

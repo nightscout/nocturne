@@ -341,7 +341,7 @@ public class DeviceClockService : IDeviceClockService
             }
 
             // Title and subtitle are i18n keys resolved by the frontend copy layer
-            // (notification-labels.ts); the backend has no copy layer.
+            // (notification-labels.svelte.ts); the backend has no copy layer.
             var (title, subtitle) = type == InAppNotificationType.ConnectorDeviceClockDeviation
                 ? (NotificationLabel.DeviceClockDeviation, NotificationLabel.DeviceClockDeviationSubtitle)
                 : (NotificationLabel.DeclaredZoneChanged, NotificationLabel.DeclaredZoneChangedSubtitle);

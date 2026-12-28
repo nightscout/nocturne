@@ -8,7 +8,7 @@ namespace Nocturne.Core.Contracts.AidDetection;
 /// Each implementation targets one or more <see cref="AidAlgorithm"/> variants and knows how to
 /// extract algorithm-specific metrics from <see cref="AidDetectionContext"/> data.
 /// </summary>
-/// <seealso cref="IAidMetricsService"/>
+/// <seealso cref="Analytics.IAidMetricsService"/>
 /// <seealso cref="AidAlgorithm"/>
 /// <seealso cref="AidSegmentMetrics"/>
 public interface IAidDetectionStrategy

@@ -82,15 +82,25 @@ public class AddDuplicateFlagToLinkedRecordTypesFixture : IAsyncLifetime
         ("state_spans", "writer_grant_id", "uuid"),
         ("carb_intakes", "write_back_sent_fingerprint", "text"),
         ("carb_intakes", "edited_fields", "text"),
+        ("carb_intakes", "stayed_copy_ids", "text"),
+        ("sensor_glucose", "edited_fields", "text"),
+        ("state_spans", "edited_fields", "text"),
         ("sensor_glucose", "write_back_sent_fingerprint", "text"),
         ("state_spans", "write_back_sent_fingerprint", "text"),
+        ("state_spans", "reopened_into_window", "boolean NOT NULL DEFAULT false"),
         ("state_spans", "upstream_fingerprint", "text"),
         ("sensor_glucose", "upstream_fingerprint", "text"),
         ("sensor_glucose", "quality", "character varying(16)"),
         ("sensor_glucose", "sensor_status", "character varying(64)"),
+        ("sensor_glucose", "moved", "boolean NOT NULL DEFAULT false"),
         ("state_spans", "sys_created_at", "timestamp with time zone NOT NULL DEFAULT CURRENT_TIMESTAMP"),
         ("state_spans", "sys_updated_at", "timestamp with time zone NOT NULL DEFAULT CURRENT_TIMESTAMP"),
         ("sensor_glucose", "outside_sensor_range", "character varying(16)"),
+        ("carb_intakes", "loop_withholding", "smallint NOT NULL DEFAULT 0"),
+        ("state_spans", "loop_withholding", "smallint NOT NULL DEFAULT 0"),
+        ("carb_intakes", "legacy_id_hash", "character varying(24)"),
+        ("state_spans", "legacy_id_hash", "character varying(24)"),
+        ("carb_intakes", "split_carbs_hash", "character varying(24)"),
     ];
 
     /// <summary>
@@ -116,15 +126,27 @@ public class AddDuplicateFlagToLinkedRecordTypesFixture : IAsyncLifetime
 
         var carbs = Enumerable.Range(0, 3).Select(_ => new CarbIntakeEntity
         {
-            Id = Guid.CreateVersion7(), TenantId = tenant, Timestamp = at, Carbs = 30, DataSource = "a",
+            Id = Guid.CreateVersion7(),
+            TenantId = tenant,
+            Timestamp = at,
+            Carbs = 30,
+            DataSource = "a",
         }).ToList();
         var glucose = Enumerable.Range(0, 3).Select(_ => new SensorGlucoseEntity
         {
-            Id = Guid.CreateVersion7(), TenantId = tenant, Timestamp = at, Mgdl = 110, DataSource = "a",
+            Id = Guid.CreateVersion7(),
+            TenantId = tenant,
+            Timestamp = at,
+            Mgdl = 110,
+            DataSource = "a",
         }).ToList();
         var spans = Enumerable.Range(0, 3).Select(_ => new StateSpanEntity
         {
-            Id = Guid.CreateVersion7(), TenantId = tenant, Category = "PumpMode", State = "Automatic", StartTimestamp = at,
+            Id = Guid.CreateVersion7(),
+            TenantId = tenant,
+            Category = "PumpMode",
+            State = "Automatic",
+            StartTimestamp = at,
         }).ToList();
         db.CarbIntakes.AddRange(carbs);
         db.SensorGlucose.AddRange(glucose);
@@ -138,8 +160,13 @@ public class AddDuplicateFlagToLinkedRecordTypesFixture : IAsyncLifetime
 
     private static LinkedRecordEntity Link(Guid tenant, Guid canonical, RecordType type, Guid record, bool primary) => new()
     {
-        Id = Guid.CreateVersion7(), TenantId = tenant, CanonicalId = canonical, RecordType = RecordTypeKeys.Key(type),
-        RecordId = record, DataSource = "a", IsPrimary = primary,
+        Id = Guid.CreateVersion7(),
+        TenantId = tenant,
+        CanonicalId = canonical,
+        RecordType = RecordTypeKeys.Key(type),
+        RecordId = record,
+        DataSource = "a",
+        IsPrimary = primary,
     };
 
     private DbContextOptions<NocturneDbContext> Options() =>

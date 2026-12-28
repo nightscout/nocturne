@@ -25,20 +25,14 @@ public class DelegatedConfigurationGuardTests
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void AConfigurationIsSendingRecordsWhenItsMarkedPropertyIsOn(bool on)
+    [InlineData("", false, false)]
+    [InlineData("s", false, true)]
+    [InlineData("", true, true)]
+    public void AConfigurationCarriesSomethingWhenItHoldsASecretOrSendsRecords(string secret, bool sends, bool expected)
     {
-        DelegatedConfigurationGuard.IsSendingRecords(new GuardedConfig { WriteBackEnabled = on }).Should().Be(on);
+        DelegatedConfigurationGuard.Carries(
+            new GuardedConfig { Url = "https://a.example", ApiSecret = secret, WriteBackEnabled = sends }).Should().Be(expected);
     }
-
-    [Fact]
-    public void AConfigurationWithNoMarkedProperty_IsNotSendingRecords()
-    {
-        DelegatedConfigurationGuard.IsSendingRecords(new PlainConfig()).Should().BeFalse();
-    }
-
-    private class PlainConfig : BaseConnectorConfiguration;
 
     private static IReadOnlyList<string> Refused(string? stored, string proposed, bool holdsSecret) =>
         DelegatedConfigurationGuard.RefusedKeys(

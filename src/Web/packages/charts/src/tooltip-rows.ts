@@ -33,7 +33,9 @@ export function glucoseTooltipRow(
   if (isForecast(hovered)) {
     const { sgv } = hovered;
     return {
-      label: chart.labels.forecast,
+      label: chart.view.predictionData?.isEstimate
+        ? chart.labels.forecastEstimate
+        : chart.labels.forecast,
       value: readingValue(chart, { sgv }),
       color: "var(--pred-main)",
     };
@@ -68,6 +70,19 @@ export function fluidTooltipRow(
     value: chart.labels.fluidAmount(fluid.volumeMl.toFixed(0)),
     color: "var(--chart-5)",
   };
+}
+
+/** The notes near `time`, those of a dose included. */
+export function noteTooltipRows(
+  chart: Pick<GlucoseChartContext, "view" | "labels">,
+  time: Date
+): (TooltipRow & { id: string })[] {
+  return chart.view.finders.findNearbyNotes(time).map((note) => ({
+    id: note.id,
+    label: note.author ? chart.labels.noteFrom(note.author) : chart.labels.note,
+    value: note.text,
+    color: "var(--muted-foreground)",
+  }));
 }
 
 /**

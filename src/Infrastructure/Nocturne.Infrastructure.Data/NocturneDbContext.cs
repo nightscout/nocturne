@@ -10,6 +10,7 @@ using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.Logging;
 using Nocturne.Core.Contracts.Audit;
+using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Entities.V4;
@@ -54,6 +55,9 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
     /// Name of the shadow property flagging a user-initiated soft delete.
     /// </summary>
     public const string DeletedByUserProperty = "DeletedByUser";
+
+    /// <summary>The mark of a treatment row v3 clients are not told of (<see cref="LoopRecords"/>).</summary>
+    public const string LoopWithholdingProperty = "LoopWithholding";
 
     /// <summary>
     /// The most rows of one entity type a single save will stamp with the same
@@ -195,6 +199,8 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
 
     public DbSet<ExerciseAdjustmentSettingsEntity> ExerciseAdjustmentSettings { get; set; }
 
+    public DbSet<GlucoseProcessingSettingsEntity> GlucoseProcessingSettings { get; set; }
+
     public DbSet<SampleDataTimelineEntity> SampleDataTimelines { get; set; }
 
     public DbSet<StepCountEntity> StepCounts { get; set; }
@@ -204,10 +210,6 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
     public DbSet<HeartRateEntity> HeartRates { get; set; }
 
     public DbSet<BodyWeightEntity> BodyWeights { get; set; }
-
-    public DbSet<DiscrepancyAnalysisEntity> DiscrepancyAnalyses { get; set; }
-
-    public DbSet<DiscrepancyDetailEntity> DiscrepancyDetails { get; set; }
 
     // Authentication and Authorization entities
 
@@ -308,6 +310,8 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
     public DbSet<InstanceKeyCheckEntity> InstanceKeyChecks { get; set; }
 
     public DbSet<PageViewCountEntity> PageViewCounts { get; set; }
+
+    public DbSet<UsageReportStateEntity> UsageReportStates { get; set; }
 
     /// <summary>
     /// Notices senders outside Nocturne sent to members (not tenant-scoped), one per sender, tenant,
@@ -425,6 +429,9 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
     /// <summary>Submitted records answered but not stored; see <see cref="RejectedUploadEntity"/>.</summary>
     public DbSet<RejectedUploadEntity> RejectedUploads { get; set; }
 
+    /// <summary>What the connectors could not read; see <see cref="ConnectorUnreadRecordEntity"/>.</summary>
+    public DbSet<ConnectorUnreadRecordEntity> ConnectorUnreadRecords { get; set; }
+
     public DbSet<CalibrationEntity> Calibrations { get; set; }
 
     public DbSet<BolusEntity> Boluses { get; set; }
@@ -435,6 +442,8 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
     public DbSet<BasalInjectionEntity> BasalInjections { get; set; }
 
     public DbSet<SitePlacementEntity> SitePlacements { get; set; }
+
+    public DbSet<AidConfigurationEntity> AidConfigurations { get; set; }
 
     public DbSet<CarbIntakeEntity> CarbIntakes { get; set; }
 
@@ -535,6 +544,8 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
 
     public DbSet<AlertExcursionEntity> AlertExcursions { get; set; }
 
+    public DbSet<AlertHoldBackEntity> AlertHoldBacks { get; set; }
+
     public DbSet<AlertExcursionEventEntity> AlertExcursionEvents { get; set; }
 
     public DbSet<AlertExcursionMuteEntity> AlertExcursionMutes { get; set; }
@@ -558,6 +569,9 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
     /// One row per tenant: the Do Not Disturb manual toggle, scheduled DND window, and timezone.
     /// </summary>
     public DbSet<TenantAlertSettingsEntity> TenantAlertSettings { get; set; }
+
+    /// <summary>The messages of a Nocturne Relay outage to the fallback channels.</summary>
+    public DbSet<RelayNoticeDeliveryEntity> RelayNoticeDeliveries { get; set; }
 
     /// <summary>
     /// Scoped Do Not Disturb windows (ADR 0004): independent per-scope mutes with client-supplied ids.
@@ -610,7 +624,7 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
 
         ModelConventions.ConfigureDuplicateFlags(modelBuilder);
 
-        ModelConventions.ConfigureEditedFields(modelBuilder);
+        ModelConventions.ConfigureListsStoredAsText(modelBuilder);
 
         ModelConventions.ConfigureLegacyIdCase(modelBuilder);
 
@@ -735,29 +749,6 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
     ];
 
     /// <summary>
-    /// The timestamped record tables that carry no unfiltered <c>(tenant_id, timestamp)</c> index, each
-    /// with the reason.
-    /// </summary>
-    internal static readonly IReadOnlyDictionary<Type, string> TenantTimestampUnindexed = new Dictionary<Type, string>
-    {
-        [typeof(BasalInjectionEntity)] = "shipped without the index, and adding it is a migration",
-        [typeof(BasalScheduleEntity)] = "read by profile name, off ix_basal_schedules_tenant_profile_timestamp",
-        [typeof(CarbRatioScheduleEntity)] = "read by profile name, off ix_carb_ratio_schedules_tenant_profile_timestamp",
-        [typeof(SensitivityScheduleEntity)] = "read by profile name, off ix_sensitivity_schedules_tenant_profile_timestamp",
-        [typeof(TargetRangeScheduleEntity)] = "read by profile name, off ix_target_range_schedules_tenant_profile_timestamp",
-    };
-
-    /// <summary>
-    /// The record tables that get the newest-first <c>ix_&lt;table&gt;_timestamp</c> index: the
-    /// <see cref="TenantTimestampUnindexed"/> ones, which hold few rows. A record table with a tenant-led
-    /// timestamp index must not have this one as well. The planner prices the timestamp-only index as if
-    /// the tenant's rows were spread evenly through it, so for a tenant whose newest row is old it walks
-    /// every other tenant's newer rows first. <see cref="StateSpanEntity"/> still has two such indexes, on its
-    /// start and on its category and start, because its tenant-led one holds only the rows reads show.
-    /// </summary>
-    internal static readonly Type[] TimestampIndexedEntities = [.. TenantTimestampUnindexed.Keys];
-
-    /// <summary>
     /// The tables whose <see cref="TenantTimestampIndexedEntities"/> index sorts timestamp ascending,
     /// each with the reason.
     /// </summary>
@@ -770,16 +761,16 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
     /// <summary>
     /// The tables that get the unfiltered <c>(tenant_id, timestamp)</c> index, which serves a tenant's
     /// range reads by timestamp, live or with the deleted rows: every <see cref="V4RecordTables.All"/> table with an
-    /// <see cref="IObservationTimestamped.Timestamp"/> but those in <see cref="TenantTimestampUnindexed"/>
-    /// and the <see cref="V4SortedListEntities"/>, which take the list index's columns instead
-    /// (<c>_id_any</c>); and <see cref="DeviceStatusExtrasEntity"/>, which is no record table.
+    /// <see cref="IObservationTimestamped.Timestamp"/> but the <see cref="V4SortedListEntities"/>, which take the
+    /// list index's columns instead (<c>_id_any</c>); and <see cref="DeviceStatusExtrasEntity"/>, which is no record
+    /// table. No table has an index on the time alone: the planner prices it as if the tenant's rows were spread
+    /// evenly through it, so for a tenant whose newest row is old it walks every other tenant's newer rows first.
     /// </summary>
     internal static readonly Type[] TenantTimestampIndexedEntities =
     [
         .. V4RecordTables.All.Select(t => t.Entity)
             .Where(t => typeof(IObservationTimestamped).IsAssignableFrom(t))
-            .Except(V4SortedListEntities)
-            .Except(TenantTimestampUnindexed.Keys),
+            .Except(V4SortedListEntities),
         typeof(DeviceStatusExtrasEntity),
     ];
 
@@ -826,6 +817,9 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
     /// <see cref="StateSpanEntity"/>, which carries no decomposition correlation.
     /// </summary>
     internal static readonly Type[] LegacyIdKeyedEntities = Implementing<ILegacyIdentified>();
+
+    /// <summary>The tables a legacy treatment is stored in, whose rows a pull finds by the hash of their legacy id.</summary>
+    internal static readonly Type[] WireHashedEntities = Implementing<IWireHashedKey>();
 
     /// <summary>
     /// The <see cref="LegacyIdKeyedEntities"/> an isValid:false upload asks for deleted rows of
@@ -932,22 +926,7 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
         (typeof(BolusEntity), nameof(BolusEntity.BolusCalculationId)),
     ];
 
-    /// <summary>
-    /// Profile-decomposition schedule tables, read as (tenant, profile, newest-first).
-    /// </summary>
-    internal static readonly Type[] V4ProfileScheduleEntities =
-    [
-        typeof(BasalScheduleEntity),
-        typeof(CarbRatioScheduleEntity),
-        typeof(SensitivityScheduleEntity),
-        typeof(TargetRangeScheduleEntity),
-    ];
-
-    /// <summary>
-    /// The <see cref="IProfileScopedEntity"/> tables, looked up by profile name. Beside
-    /// <see cref="V4ProfileScheduleEntities"/> that is <see cref="TherapySettingsEntity"/>: one row per
-    /// profile, so it needs the lookup without the composite ordering index.
-    /// </summary>
+    /// <summary>The <see cref="IProfileScopedEntity"/> tables, read as (tenant, profile, newest-first).</summary>
     internal static readonly Type[] V4ProfileNamedEntities = Implementing<IProfileScopedEntity>();
 
     /// <summary>
@@ -1183,13 +1162,16 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
             var isAdded = entry.State == EntityState.Added;
 
             EnforceTenantOwnership(entry, isAdded);
-            StripNulCharacters(entry, isAdded, isRelational, ReportTruncation);
-            TruncateRecordTimes(entry);
+            CutToStored(entry, isRelational);
             ApplyUpstreamFingerprint(entry);
             ApplyWrittenLive(entry);
+            if (entry.Entity is IMovedRow { Moved: true } and ISoftDeletable { DeletedAt: null })
+                entry.Property(nameof(IMovedRow.Moved)).CurrentValue = false;
             ApplyLegacyIdCase(entry);
             if (isAdded && entry.Entity is IWriterStamped { WriterGrantId: null } written)
                 written.WriterGrantId = AuditContext?.WriterGrantId;
+            if (isAdded && entry.Entity is IMemberStamped { CreatedBySubjectId: null } authored && AuditContext.IsPerson())
+                authored.CreatedBySubjectId = AuditContext!.SubjectId;
 
             // Update timestamps are stamped on insert and on real modifications only. An
             // unchanged tracked row is left alone rather than rewritten on every save, and a row
@@ -1225,6 +1207,7 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
             }
 
             ApplyEntitySpecificTimestamps(entry, isAdded, stampUpdated, utcNow);
+            ApplyWireHash(entry);
         }
     }
 
@@ -1238,17 +1221,29 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
             || entry.Entity is not IUpstreamFingerprinted row
             || row.UpstreamKey is not { } key
             || !UpstreamFingerprintScope.TryGet(row.UpstreamSource, key, out var fingerprint)
-            || row.UpstreamFingerprint == fingerprint)
+            || row.UpstreamFingerprint == fingerprint
+            // A restated meal still waits for its carbs document.
+            || (fingerprint is null && StoredFingerprint.IsKeptForSplit(row.UpstreamFingerprint)))
             return;
 
         entry.Property(nameof(IUpstreamFingerprinted.UpstreamFingerprint)).CurrentValue = fingerprint;
     }
 
-    /// <summary>Cuts the record times of a row a save inserts or modifies (<see cref="V4RecordTables.CutRecordTimes"/>).</summary>
-    private static void TruncateRecordTimes(EntityEntry entry)
+    /// <summary>
+    /// Brings the text (<see cref="StripNulCharacters"/>) and the record times
+    /// (<see cref="V4RecordTables.CutRecordTimes"/>) of a row a save inserts or modifies into the form it stores. An
+    /// upsert calls it before it asks whether the row changed, so a record sent again with a text or a time the
+    /// store cut is unchanged.
+    /// </summary>
+    internal void CutToStored(EntityEntry entry) => CutToStored(entry, Database.IsRelational());
+
+    private void CutToStored(EntityEntry entry, bool isRelational)
     {
-        if (entry.State is EntityState.Added or EntityState.Modified)
-            V4RecordTables.CutRecordTimes(entry);
+        if (entry.State is not (EntityState.Added or EntityState.Modified))
+            return;
+
+        StripNulCharacters(entry, isRelational, ReportTruncation);
+        V4RecordTables.CutRecordTimes(entry);
     }
 
     /// <summary>
@@ -1262,6 +1257,17 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
             && LegacyKeyCase.Stored(entry.Entity.GetType(), legacyId) is { } stored
             && stored != legacyId)
             entry.Property(nameof(ILegacyIdentified.LegacyId)).CurrentValue = stored;
+    }
+
+    /// <summary>Keeps the stored hashes of a legacy id in step with it (<see cref="IWireHashedKey"/>).</summary>
+    private static void ApplyWireHash(EntityEntry entry)
+    {
+        if (entry.State is not (EntityState.Added or EntityState.Modified) || entry.Entity is not IWireHashedKey row)
+            return;
+
+        entry.Property(nameof(IWireHashedKey.LegacyIdHash)).CurrentValue = MongoObjectId.HashOf(row.LegacyId);
+        if (row is CarbIntakeEntity)
+            entry.Property(nameof(CarbIntakeEntity.SplitCarbsHash)).CurrentValue = PreBolusSplit.WriteBackCarbsHash(row.LegacyId);
     }
 
     /// <summary>Marks a row a live write inserts or modifies, per <see cref="LiveWriteScope"/>.</summary>
@@ -1376,13 +1382,8 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
     /// cut to its length.
     /// </summary>
     private static void StripNulCharacters(
-        EntityEntry entry, bool isAdded, bool isRelational, Action<EntityEntry, string, int> onTruncated)
+        EntityEntry entry, bool isRelational, Action<EntityEntry, string, int> onTruncated)
     {
-        if (!isAdded && entry.State != EntityState.Modified)
-        {
-            return;
-        }
-
         var columns = StringColumns.GetOrAdd(
             entry.Metadata,
             static (entityType, relational) =>
@@ -1420,6 +1421,8 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
             if (!string.Equals(stripped, value, StringComparison.Ordinal))
             {
                 property.CurrentValue = stripped;
+                if (entry.State is EntityState.Modified && string.Equals(property.OriginalValue as string, stripped, StringComparison.Ordinal))
+                    property.IsModified = false;
             }
         }
     }
@@ -1494,6 +1497,14 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
                 .Property<bool>(DeletedByUserProperty)
                 .HasColumnName("deleted_by_user")
                 .HasDefaultValue(false);
+
+            if (LoopRecords.Entities.Contains(entityType.ClrType))
+            {
+                entityBuilder
+                    .Property<LoopWithholding>(LoopWithholdingProperty)
+                    .HasColumnName("loop_withholding")
+                    .HasDefaultValue(LoopWithholding.None);
+            }
         }
     }
 }

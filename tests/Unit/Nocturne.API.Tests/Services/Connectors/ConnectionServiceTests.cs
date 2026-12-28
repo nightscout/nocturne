@@ -40,6 +40,8 @@ public class ConnectionServiceTests
     private readonly Mock<ISubjectRepository> _subjects = new();
     private readonly Mock<IConnectorStateStore> _connectorState = new();
     private bool _viewerMayKeep;
+    private bool _viewerManagesSiteTokens;
+    private IReadOnlyCollection<Guid> _listedSubjects = [];
     private readonly List<WriterBucket> _buckets = [];
     private readonly Dictionary<string, Dictionary<string, long>> _importCounts = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<OAuthGrantRecord> _grantRecords = [];
@@ -66,7 +68,9 @@ public class ConnectionServiceTests
             .Setup(s => s.ApsSnapshotDevicesAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(_apsDevices);
         _grants
-            .Setup(g => g.ListForConnectionsAsync(Viewer, It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .Setup(g => g.ListForConnectionsAsync(
+                It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .Callback((IReadOnlyCollection<Guid> listed, IReadOnlyCollection<Guid> _, CancellationToken _) => _listedSubjects = listed)
             .ReturnsAsync(_grantRecords);
         _health.Setup(h => h.GetConnectorStatusesAsync(It.IsAny<CancellationToken>())).ReturnsAsync(_statuses);
         InstallsOf([.. _installs]);
@@ -79,7 +83,7 @@ public class ConnectionServiceTests
         return new ConnectionService(
                 _sourceData.Object, _grants.Object, health ?? _health.Object, devices.Object, _dataSources.Object,
                 _members.Object, _subjects.Object, Tenant(), _connectorState.Object, new FakeTimeProvider(Now))
-            .GetConnectionsAsync(Viewer, _viewerMayKeep);
+            .GetConnectionsAsync(Viewer, _viewerMayKeep, _viewerManagesSiteTokens);
     }
 
     private static OAuthGrantRecord Grant(
@@ -328,13 +332,17 @@ public class ConnectionServiceTests
         _dataSources
             .Setup(d => d.GetDataSourceStatsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IReadOnlyCollection<string> asked, CancellationToken _) =>
-                asked.ToDictionary(dataSource => dataSource, DataSourceStats.Empty));
+                asked.ToDictionary(dataSource => dataSource, dataSource => DataSourceStats.Empty(dataSource) with
+                {
+                    TypeBreakdown = dataSource == DataSources.OuraConnector ? new() { [SourceDataTypes.HeartRate] = 500 } : [],
+                }));
         _dataSources
             .Setup(d => d.ConnectorsWithRecordsSinceAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new HashSet<string>());
         var health = new ConnectorHealthService(
             new ConfigurationBuilder().Build(), _dataSources.Object, configurations.Object,
             [],
+            NoUnreadRecords.Instance,
             Mock.Of<ITenantAccessor>(),
             NullLogger<ConnectorHealthService>.Instance, new FakeTimeProvider(Now));
 
@@ -357,6 +365,23 @@ public class ConnectionServiceTests
             d => d.ConnectorHoldsDataAsync("Oura", It.IsAny<CancellationToken>()), Times.Once);
         _dataSources.Verify(
             d => d.GetConnectorDataSummaryAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task AConnectionWithAnErrorCarriesTheEndOfItsSource()
+    {
+        _statuses.Add(new ConnectorStatusDto
+        {
+            Id = "mylife", Name = "mylife", Status = ConnectionStatus.Error, IsEnabled = true, HasDatabaseConfig = true,
+            LastSuccessfulSync = Now.UtcDateTime.AddDays(-3),
+            StateReason = ConnectorSyncReason.SignInUnavailable, SourceEnd = ConnectorSourceEnd.MyLifeCloud,
+        });
+
+        var overview = await ListAsync();
+
+        var connection = overview.Connections.Should().ContainSingle().Subject;
+        connection.ErrorReason.Should().Be(ConnectorSyncReason.SignInUnavailable);
+        connection.SourceEnd.Should().Be(ConnectorSourceEnd.MyLifeCloud);
     }
 
     [Fact]
@@ -496,10 +521,96 @@ public class ConnectionServiceTests
         var overview = await ListAsync();
 
         var credential = overview.Connections.Single().Credentials.Single();
-        credential.IsOwn.Should().BeFalse();
+        credential.HasDetails.Should().BeFalse();
+        credential.CanRevoke.Should().BeFalse();
+        credential.IsSiteToken.Should().BeFalse();
         credential.Scopes.Should().BeEmpty();
         credential.LastUsedAt.Should().BeNull();
         overview.Connections.Single().LastUsedAt.Should().BeNull();
+    }
+
+    private OAuthGrantRecord SiteToken(DateTime? revokedAt = null)
+    {
+        var holder = Guid.NewGuid();
+        _subjects.Setup(s => s.FindDeviceSubjectAsync(It.IsAny<CancellationToken>())).ReturnsAsync(holder);
+        var token = Grant(
+            OAuthGrantTypes.Direct, "LoopFollow", subject: holder, revokedAt: revokedAt,
+            lastUsedAt: Now.UtcDateTime.AddMinutes(-3));
+        _grantRecords.Add(token);
+        return token;
+    }
+
+    [Fact]
+    public async Task ASiteTokenThatOnlyReadsIsListedInFullForWhoManagesIt()
+    {
+        var token = SiteToken();
+        _viewerManagesSiteTokens = true;
+
+        var connection = (await ListAsync()).Connections.Should().ContainSingle().Subject;
+
+        _listedSubjects.Should().BeEquivalentTo([Viewer, token.SubjectId]);
+        connection.Name.Should().Be("LoopFollow");
+        connection.Status.Should().Be(ConnectionStatus.Active);
+        connection.LastUsedAt.Should().Be(Now.AddMinutes(-3));
+        connection.CanDeleteRecords.Should().BeFalse("its records are not the viewer's");
+        var credential = connection.Credentials.Should().ContainSingle().Subject;
+        credential.IsSiteToken.Should().BeTrue();
+        credential.HasDetails.Should().BeTrue();
+        credential.CanRevoke.Should().BeTrue();
+        credential.Scopes.Should().NotBeEmpty();
+        credential.LastUsedAt.Should().Be(Now.UtcDateTime.AddMinutes(-3));
+    }
+
+    [Fact]
+    public async Task ASiteTokenShowsAViewerWhoDoesNotManageItOnlyThatItWroteRecords()
+    {
+        var token = SiteToken();
+        _buckets.Add(Bucket(SourceDataTypes.Glucose, token.Id, null, "xDrip", 12));
+
+        var connection = (await ListAsync()).Connections.Should().ContainSingle().Subject;
+
+        _listedSubjects.Should().Equal(Viewer);
+        connection.LastUsedAt.Should().BeNull();
+        var credential = connection.Credentials.Should().ContainSingle().Subject;
+        credential.IsSiteToken.Should().BeTrue();
+        credential.HasDetails.Should().BeFalse();
+        credential.CanRevoke.Should().BeFalse();
+        credential.Scopes.Should().BeEmpty();
+        credential.LastUsedAt.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task ManagingSiteTokensGivesNothingOverAnotherMembersCredential()
+    {
+        SiteToken();
+        var theirs = Grant(OAuthGrantTypes.Direct, "Theirs", subject: Guid.NewGuid());
+        _grantRecords.Add(theirs);
+        _buckets.Add(Bucket(SourceDataTypes.Glucose, theirs.Id, null, "xDrip", 12));
+        _viewerManagesSiteTokens = true;
+
+        var credential = (await ListAsync()).Connections.Single(c => c.Name == "Theirs").Credentials.Single();
+
+        credential.HasDetails.Should().BeFalse();
+        credential.CanRevoke.Should().BeFalse();
+        credential.IsSiteToken.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ARevokedCredentialIsNotToRevokeAgain(bool siteToken)
+    {
+        var revokedAt = Now.UtcDateTime.AddDays(-1);
+        if (siteToken)
+            SiteToken(revokedAt);
+        else
+            _grantRecords.Add(Grant(OAuthGrantTypes.Direct, "Old", revokedAt: revokedAt));
+        _viewerManagesSiteTokens = true;
+
+        var credential = (await ListAsync()).Connections.Single().Credentials.Single();
+
+        credential.HasDetails.Should().BeTrue();
+        credential.CanRevoke.Should().BeFalse();
     }
 
     [Theory]
@@ -611,6 +722,53 @@ public class ConnectionServiceTests
         zone.Source.Should().Be(ConnectorTimeZoneSource.TenantZone);
     }
 
+    [Theory]
+    [InlineData("""["HeartRate","Sleep"]""", "HeartRate", "Sleep")]
+    [InlineData("""{"not":"a list"}""")]
+    [InlineData(null)]
+    public async Task AConnectorNamesTheTypesItsTokenHasNoRightToRead(string? stored, params string[] shown)
+    {
+        _statuses.Add(new ConnectorStatusDto
+        {
+            Id = "nocturneremote", Name = "nocturneremote", Status = ConnectionStatus.Active, IsEnabled = true,
+            HasDatabaseConfig = true, LastSuccessfulSync = Now.UtcDateTime.AddMinutes(-1),
+        });
+        _connectorState
+            .Setup(c => c.VendorAsync(
+                DataSources.NocturneRemoteConnector, ConnectorTypesNotPermitted.VendorStateKey, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(stored is null ? null : JsonNode.Parse(stored));
+
+        var overview = await ListAsync();
+
+        overview.Connections.Should().ContainSingle().Which.TypesNotPermitted.Should().Equal(shown);
+    }
+
+    [Theory]
+    [InlineData("""{"uploadedAt":1767258000000,"seenAt":1767258100000,"pumpTime":"x"}""", 1767258000000)]
+    [InlineData("""{"uploadedAt":0}""", null)]
+    [InlineData("""{"uploadedAt":-5}""", null)]
+    [InlineData("""{"uploadedAt":9223372036854775807}""", null)]
+    [InlineData("""{"uploadedAt":"soon"}""", null)]
+    [InlineData("1767258000000", null)]
+    [InlineData(null, null)]
+    public async Task AConnectorShowsWhenThePumpLastUploaded(string? stored, long? expected)
+    {
+        _statuses.Add(new ConnectorStatusDto
+        {
+            Id = "carelink", Name = "carelink", Status = ConnectionStatus.Active, IsEnabled = true,
+            HasDatabaseConfig = true, LastSuccessfulSync = Now.UtcDateTime.AddMinutes(-1),
+        });
+        _connectorState
+            .Setup(c => c.VendorAsync(
+                DataSources.CareLinkConnector, ConnectorLastUpload.VendorStateKey, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(stored is null ? null : JsonNode.Parse(stored));
+
+        var overview = await ListAsync();
+
+        var shown = overview.Connections.Should().ContainSingle().Which.LastPumpUploadAt;
+        (shown?.ToUnixTimeMilliseconds()).Should().Be(expected);
+    }
+
     [Fact]
     public async Task AConnectorThatRecordedNoZoneShowsNone()
     {
@@ -653,6 +811,7 @@ public class ConnectionServiceTests
             Id = "myfitnesspal", Name = "myfitnesspal", Status = ConnectionStatus.Error, IsEnabled = true,
             HasDatabaseConfig = true,
             StateReason = ConnectorSyncReason.SignInFailed,
+            StateRead = new ConnectorFailedRead(ConnectorRead.Profiles, 400),
         });
 
         var overview = await ListAsync();
@@ -660,6 +819,7 @@ public class ConnectionServiceTests
         var connector = overview.Connections.Single();
         connector.Status.Should().Be(ConnectionStatus.Error);
         connector.ErrorReason.Should().Be(ConnectorSyncReason.SignInFailed);
+        connector.ErrorRead.Should().Be(new ConnectorFailedRead(ConnectorRead.Profiles, 400));
     }
 
     [Fact]
@@ -670,12 +830,14 @@ public class ConnectionServiceTests
             Id = "dexcom", Name = "dexcom", Status = ConnectionStatus.Stopped, IsEnabled = true,
             HasDatabaseConfig = true,
             StateReason = ConnectorSyncReason.Stalled,
+            StateRead = new ConnectorFailedRead(ConnectorRead.Profiles, 400),
         });
 
         var connector = (await ListAsync()).Connections.Single();
 
         connector.Status.Should().Be(ConnectionStatus.Stopped);
         connector.ErrorReason.Should().BeNull();
+        connector.ErrorRead.Should().BeNull();
     }
 
     private ConnectionService Service() =>
@@ -731,7 +893,7 @@ public class ConnectionServiceTests
 
         var connection = (await ListAsync()).Connections.Single();
 
-        connection.Credentials.Should().ContainSingle().Which.IsOwn.Should().BeTrue(
+        connection.Credentials.Should().ContainSingle().Which.HasDetails.Should().BeTrue(
             "the other member's install wrote nothing inside the window, so the list does not show it");
         connection.CanDeleteRecords.Should().BeFalse();
     }

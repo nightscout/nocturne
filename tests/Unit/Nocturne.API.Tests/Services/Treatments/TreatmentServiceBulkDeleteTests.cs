@@ -29,13 +29,13 @@ public class TreatmentServiceBulkDeleteTests
     private readonly Mock<IDataEventSink<Treatment>> _events = new();
     private readonly TreatmentService _service;
 
-    public TreatmentServiceBulkDeleteTests()
-    {
-        _service = new TreatmentService(
-            _store.Object, _decomposer.Object, _cache.Object, _events.Object,
-            NullLogger<TreatmentService>.Instance,
-            new DocumentProcessingService(TimeProvider.System, NullLogger<DocumentProcessingService>.Instance));
-    }
+    public TreatmentServiceBulkDeleteTests() => _service = Service();
+
+    private TreatmentService Service(HiddenTreatmentCopies? hiddenCopies = null) => new(
+        _store.Object, _decomposer.Object, _cache.Object, _events.Object,
+        NullLogger<TreatmentService>.Instance,
+        new DocumentProcessingService(TimeProvider.System, NullLogger<DocumentProcessingService>.Instance),
+        hiddenCopies: hiddenCopies);
 
     [Fact]
     public async Task DeleteTreatmentsAsync_EventTypeFilter_DeletesOnlyMatchingRecords()
@@ -54,19 +54,71 @@ public class TreatmentServiceBulkDeleteTests
                 It.Is<TreatmentQuery>(q => q.Find == find), It.IsAny<CancellationToken>()))
             .ReturnsAsync(matching);
         _store
-            .Setup(s => s.DeleteAsync(It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .Setup(s => s.DeleteAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new TreatmentDeletion(null));
 
         var deleted = await _service.DeleteTreatmentsAsync(find);
 
         deleted.Should().Be(2);
-        _store.Verify(s => s.DeleteAsync("note-1", false, It.IsAny<CancellationToken>()), Times.Once);
-        _store.Verify(s => s.DeleteAsync("note-2", false, It.IsAny<CancellationToken>()), Times.Once);
+        _store.Verify(s => s.DeleteAsync("note-1", It.IsAny<CancellationToken>()), Times.Once);
+        _store.Verify(s => s.DeleteAsync("note-2", It.IsAny<CancellationToken>()), Times.Once);
         _decomposer.Verify(
             d => d.BulkDeleteAsync(It.IsAny<string?>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()),
             Times.Never);
         _events.Verify(e => e.OnDeletedAsync(It.IsAny<Treatment>(), It.IsAny<CancellationToken>()), Times.Exactly(2));
     }
+
+    [Fact]
+    public async Task DeleteTreatmentsAsync_ATempBasalWithACopy_NamesEachIdItMayBeHeldBy()
+    {
+        var (row, copy) = (Guid.CreateVersion7(), Guid.CreateVersion7());
+        var copies = new TreatmentCopies("served", new Dictionary<Guid, string> { [copy] = "served", [row] = "own" });
+        var find = "find[eventType]=Temp Basal";
+        _store.Setup(s => s.QueryAsync(It.IsAny<TreatmentQuery>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new Treatment { Id = "served", RecordId = row, EventType = "Temp Basal" }]);
+        _store.Setup(s => s.DeleteAsync("served", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new TreatmentDeletion(new Treatment { Id = "served", RecordId = row, Copies = copies }));
+
+        (await _service.DeleteTreatmentsAsync(find)).Should().Be(1);
+
+        VerifyRemoved("served", "own");
+    }
+
+    /// <summary>What is left of the dose is unknown, so the id it may still be served under is not removed from clients.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ATempBasalWhoseCopiesCannotBeRead_KeepsItsServedId_UnlessEveryCopyWent(bool everyCopy)
+    {
+        var (row, copy) = (Guid.CreateVersion7(), Guid.CreateVersion7());
+        var hiddenCopies = new HiddenTreatmentCopies();
+        TempBasal[] gone = everyCopy ? [new() { Id = row }, new() { Id = copy }] : [new() { Id = row }];
+        var invalid = new Treatment
+        {
+            Id = "served",
+            RecordId = row,
+            IsValid = false,
+            Copies = new TreatmentCopies("served", new Dictionary<Guid, string> { [copy] = "served", [row] = "own" }),
+        };
+        _store.Setup(s => s.UpdateAsync("own", It.IsAny<Treatment>(), It.IsAny<TreatmentWriteMode>(), It.IsAny<CancellationToken>()))
+            .Returns(async () =>
+            {
+                await hiddenCopies.OnChangedAsync(
+                    new([new RecordTypeChange(typeof(TempBasal), WriteOrigin.Live, [], [], gone)]), CancellationToken.None);
+                return invalid;
+            });
+        _store.Setup(s => s.ReadReshapedAsync(It.IsAny<LinkedCopies>(), It.IsAny<IReadOnlySet<Guid>>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new Npgsql.NpgsqlException("the connection broke"));
+
+        await Service(hiddenCopies).UpdateTreatmentAsync("own", invalid);
+
+        VerifyRemoved(everyCopy ? ["served", "own"] : ["own"]);
+    }
+
+    private void VerifyRemoved(params string[] ids) =>
+        _events.Verify(e => e.OnServedChangedAsync(
+            It.IsAny<IReadOnlyList<Treatment>>(), It.IsAny<IReadOnlyList<Treatment>>(),
+            It.Is<IReadOnlyList<Treatment>>(removed => removed.Select(t => t.Id).SequenceEqual(ids)), It.IsAny<CancellationToken>()), Times.Once);
 
     [Fact]
     public async Task DeleteTreatmentsAsync_CreatedAtEq_DelegatesToTimeRangeSweep()
@@ -96,7 +148,7 @@ public class TreatmentServiceBulkDeleteTests
         var deleted = await _service.DeleteTreatmentsAsync(find);
 
         deleted.Should().Be(5);
-        _store.Verify(s => s.DeleteAsync(It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()), Times.Never);
+        _store.Verify(s => s.DeleteAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -134,15 +186,15 @@ public class TreatmentServiceBulkDeleteTests
             .Setup(s => s.QueryAsync(It.IsAny<TreatmentQuery>(), It.IsAny<CancellationToken>()))
             .Returns((TreatmentQuery q, CancellationToken ct) => readService.QueryAsync(q, ct));
         _store
-            .Setup(s => s.DeleteAsync(It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .Setup(s => s.DeleteAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new TreatmentDeletion(null));
 
         var deleted = await _service.DeleteTreatmentsAsync("find[eventType]=/note/i");
 
         deleted.Should().Be(2);
-        _store.Verify(s => s.DeleteAsync("note-1", false, It.IsAny<CancellationToken>()), Times.Once);
-        _store.Verify(s => s.DeleteAsync("note-2", false, It.IsAny<CancellationToken>()), Times.Once);
-        _store.Verify(s => s.DeleteAsync("bolus-1", false, It.IsAny<CancellationToken>()), Times.Never);
+        _store.Verify(s => s.DeleteAsync("note-1", It.IsAny<CancellationToken>()), Times.Once);
+        _store.Verify(s => s.DeleteAsync("note-2", It.IsAny<CancellationToken>()), Times.Once);
+        _store.Verify(s => s.DeleteAsync("bolus-1", It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -167,13 +219,13 @@ public class TreatmentServiceBulkDeleteTests
             .Setup(s => s.QueryAsync(It.IsAny<TreatmentQuery>(), It.IsAny<CancellationToken>()))
             .Returns((TreatmentQuery q, CancellationToken ct) => readService.QueryAsync(q, ct));
         _store
-            .Setup(s => s.DeleteAsync(It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .Setup(s => s.DeleteAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new TreatmentDeletion(null));
 
         var deleted = await _service.DeleteTreatmentsAsync("find[isValid]=false");
 
         deleted.Should().Be(0);
-        _store.Verify(s => s.DeleteAsync(It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()), Times.Never);
+        _store.Verify(s => s.DeleteAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
         _events.Verify(e => e.OnDeletedAsync(It.IsAny<Treatment>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 }

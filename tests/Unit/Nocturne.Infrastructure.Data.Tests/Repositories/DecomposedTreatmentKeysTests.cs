@@ -164,6 +164,40 @@ public class DecomposedTreatmentKeysTests : IDisposable
         ]);
     }
 
+    [Fact]
+    public async Task TheLiveRecordsAndSpansOfTheTenantAtEachTimeAreReadWithHiddenCopies()
+    {
+        static DateTime At(int minutes) => Stamp.AddMinutes(minutes);
+        var bolus = Bolus("bolus", Uploader);
+        var copy = Bolus("copy", Uploader);
+        copy.IsDuplicate = true;
+        var tempBasal = new TempBasalEntity
+        {
+            Id = Guid.CreateVersion7(),
+            Timestamp = At(1),
+            Rate = 1,
+            DataSource = Uploader,
+            LegacyId = "temp-basal",
+            Origin = "Manual",
+        };
+        var span = Override("span", Uploader);
+        span.StartTimestamp = At(2);
+        var unasked = Bolus("unasked", Uploader);
+        unasked.Timestamp = At(3);
+        await StoreAsync(_tenant, bolus, copy, tempBasal, span, unasked);
+        var deleted = Bolus("deleted", Uploader);
+        deleted.Timestamp = At(4);
+        await DeleteAsync(_tenant, deleted, byUser: false);
+        var theirs = Bolus("theirs", Uploader);
+        theirs.Timestamp = At(5);
+        await StoreAsync(_otherTenant, theirs);
+
+        var stored = await Keys(_tenant).GetStoredAtAsync([At(0), At(1), At(2), At(4), At(5), At(6)]);
+
+        stored.Records.Select(r => r.LegacyId).Should().BeEquivalentTo("bolus", "copy", "temp-basal");
+        stored.Spans.Select(s => s.OriginalId).Should().Equal("span");
+    }
+
     private static RecreationBlockEntity Block(string table, string legacyId) => new()
     {
         RecordTable = table,
@@ -171,6 +205,28 @@ public class DecomposedTreatmentKeysTests : IDisposable
         Key = legacyId,
         DeletedAt = Stamp,
     };
+
+    [Fact]
+    public async Task AnErasedRecordCountsAsDeleted()
+    {
+        await using (var db = _db.CreateContext(_tenant))
+            await StoreAsync(_tenant, Block(db.Model.FindEntityType(typeof(BolusEntity))!.GetTableName()!, "erased"),
+                Block(db.Model.FindEntityType(typeof(StateSpanEntity))!.GetTableName()!, "erased-span"));
+
+        (await Keys(_tenant).GetDeletedLegacyIdsAsync(["erased", "erased-span", "absent"]))
+            .Should().BeEquivalentTo(["erased", "erased-span"]);
+    }
+
+    [Fact]
+    public async Task ADeletedSpanOfARetiredCategoryDoesNotCountAsADeletedRecord()
+    {
+        var retired = Override("retired-span", Connector);
+        retired.Category = "RetiredCategory";
+        await DeleteAsync(_tenant, retired, byUser: true);
+        await DeleteAsync(_tenant, Override("deleted-span", Connector), byUser: true);
+
+        (await Keys(_tenant).GetDeletedLegacyIdsAsync(["retired-span", "deleted-span"])).Should().Equal("deleted-span");
+    }
 
     [Fact]
     public async Task ARekeyMovesOnlyTheSourcesLiveRowsInTheTenant()
@@ -206,6 +262,21 @@ public class DecomposedTreatmentKeysTests : IDisposable
             ("client", Connector, true, true), ("first", Connector, true, true), ("second", Connector, true, true),
         ]);
         (await BolusesAsync(_otherTenant)).Should().Equal(("client", Connector, true, true));
+    }
+
+    [Fact]
+    public async Task ATreatmentOfWhichOnePartIsStillLiveMovesWhole()
+    {
+        await StoreAsync(_tenant, Bolus("client", Connector));
+        await DeleteAsync(_tenant, Carbs("client", Connector), byUser: true);
+
+        await Keys(_tenant).RekeyClientIdsAsync(Connector, [new ClientIdEquivalent("client", "server", Stamp.ToMills())]);
+
+        (await BolusesAsync(_tenant)).Should().Equal(
+            [("server", Connector, false, false)], "a dose left under the client id is stored again under the server's and counts twice");
+        await using var db = _db.CreateContext(_tenant);
+        (await db.CarbIntakes.IncludingDeleted().Select(c => new { c.LegacyId, Deleted = c.DeletedAt != null }).ToListAsync())
+            .Should().Equal(new { LegacyId = (string?)"server", Deleted = true });
     }
 
     [Fact]

@@ -611,6 +611,18 @@ public class TreatmentEditKeyTests : IDisposable
     }
 
     [Fact]
+    public async Task A_create_resending_a_V4_clients_row_refused_in_part_leaves_it_unkeyed()
+    {
+        var row = await SeedTempBasalAsync();
+        Decomposes(new Dictionary<int, V4Models.TempBasal> { [0] = row }, refuses: [0]);
+
+        var written = await _service.CreateV1TreatmentsAsync([AResend(row)]);
+
+        written.Rejected.Should().ContainSingle();
+        (await StoredLegacyIdAsync(row.Id)).Should().BeNull();
+    }
+
+    [Fact]
     public async Task A_create_resending_a_V4_clients_row_whose_batch_fails_leaves_it_unkeyed()
     {
         var row = await SeedTempBasalAsync();

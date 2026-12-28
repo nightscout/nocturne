@@ -35,7 +35,7 @@ public class EntryCreateFutureDatedTests
                 });
         var controller = new EntriesController(processing.Object, entryService.Object, NullLogger<EntriesController>.Instance)
         {
-            ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() },
+            ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext { Request = { Body = new MemoryStream("{}"u8.ToArray()) } } },
         };
 
         var result = await controller.CreateEntry(

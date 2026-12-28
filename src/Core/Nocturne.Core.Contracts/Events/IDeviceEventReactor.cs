@@ -25,8 +25,7 @@ namespace Nocturne.Core.Contracts.Events;
 /// <seealso cref="IRecordChangePublisher"/>
 public interface IDeviceEventReactor
 {
-    /// <summary>Reacts to device events that were just created.</summary>
-    /// <param name="created">The newly created events, in no particular order.</param>
+    /// <summary>Reacts to device events that were just created, in no particular order.</summary>
     Task OnCreatedAsync(IReadOnlyList<DeviceEvent> created, CancellationToken ct = default);
 
     /// <summary>Reacts to device events that were just soft-deleted.</summary>

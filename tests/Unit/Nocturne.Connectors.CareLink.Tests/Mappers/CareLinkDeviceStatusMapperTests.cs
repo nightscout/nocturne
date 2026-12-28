@@ -245,6 +245,7 @@ public class CareLinkDeviceStatusMapperTests
     [InlineData("2026-11-30T18:59:00.418-00:00", 2026, 11, 29, 17, 59)]
     [InlineData("2026-11-30T18:59:00.418-00:00", 2026, 12, 1, 17, 59)]
     [InlineData("2026-11-30T18:59:00.418-00:00", 2026, 11, 30, 2, 0)]
+    [InlineData("2026-11-30T18:59:00.418-00:00", 2026, 11, 30, 3, 59)]
     public void Map_WithAPumpOffsetBeyondFourteenHours_WritesThePumpClockInUtc(
         string pumpTime, int year, int month, int day, int hour, int minute)
     {
@@ -385,4 +386,19 @@ public class CareLinkDeviceStatusMapperTests
             data is null
                 ? 0
                 : CareLinkPumpOffset.Resolve(data.MedicalDeviceTime, data.CurrentServerTime, null)?.Ms ?? 0);
+
+    [Fact]
+    public void Map_WithNoWordOnSuspension_DoesNotSayThePumpDelivers()
+    {
+        CareLinkDeviceStatusMapper.Map(new CareLinkData { MedicalDeviceFamily = "NGP", CurrentServerTime = 1767261600000 }, 0)!
+            .Pump!.Status.Should().BeNull();
+    }
+
+    [Fact]
+    public void Map_WithNoPumpTime_DatesTheStatusByTheServer()
+    {
+        CareLinkDeviceStatusMapper.Map(
+                new CareLinkData { CurrentServerTime = 1767261600000, LastMedicalDeviceDataUpdateServerTime = 1767258000000 }, 0)!
+            .Mills.Should().Be(1767261600000);
+    }
 }

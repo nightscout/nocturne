@@ -225,7 +225,7 @@ internal sealed class AlertInstancesDataset : LaneDataset<AlertInstancesParamete
             Rows = [new Dictionary<string, object?> { ["alertsPerDay"] = perDay }],
             Summary = $"Alerts raised from {window}.\n{sentence}",
             Facts = perDay is { } value
-                ? [new ReportFact("Nocturne alerts per day", ReportFacts.Number(value), null, $"{ReportFacts.Plural(alerts, "alert")} in {ReportFacts.Number(days)} days", ["alertsPerDay"])]
+                ? [ReportFacts.Figure("Nocturne alerts per day", value, note: ReportFacts.InDays(alerts, "alert", days)).Of("alertsPerDay")]
                 : [],
             Sentence = sentence,
             Context = $"{window}. {ReportFacts.Plural(alerts, "alert")} raised.",
@@ -243,7 +243,9 @@ internal sealed class AlertInstancesDataset : LaneDataset<AlertInstancesParamete
             .OrderBy(i => i.TriggeredAt).Take(limit)
             .Select(i => new
             {
-                i.TriggeredAt, i.SnoozeCount, Rule = i.AlertExcursion!.AlertRule!.Name,
+                i.TriggeredAt,
+                i.SnoozeCount,
+                Rule = i.AlertExcursion!.AlertRule!.Name,
                 Severity = (AlertRuleSeverity?)i.AlertExcursion.AlertRule.Severity,
             })
             .ToListAsync(cancellationToken);
@@ -402,7 +404,7 @@ internal sealed class CompressionLowsDataset : LaneDataset<CompressionLowsParame
             Rows = [new Dictionary<string, object?> { ["compressionLowsPerDay"] = perDay }],
             Summary = $"Compression lows from {window}.\n{sentence}",
             Facts = perDay is { } value
-                ? [new ReportFact("Compression lows per day", ReportFacts.Number(value, "0.##"), null, $"{ReportFacts.Plural(lows, "compression low")} in {ReportFacts.Number(days)} days", ["compressionLowsPerDay"])]
+                ? [ReportFacts.Figure("Compression lows per day", value, null, "0.##", ReportFacts.InDays(lows, "compression low", days)).Of("compressionLowsPerDay")]
                 : [],
             Sentence = sentence,
             Context = $"{window}. {ReportFacts.Plural(lows, "compression low")}.",
@@ -417,10 +419,11 @@ internal sealed class CompressionLowsDataset : LaneDataset<CompressionLowsParame
             .OverlapsWindow(
                 s => s.StartMills, s => s.EndMills, from, to, OverlapEdges.BothExcluded)
             .OrderBy(s => s.StartMills).Take(limit)
-            .Select(s => new { s.StartMills, s.EndMills, s.Status, s.LowestGlucose })
+            .WithLowestSide(db)
             .ToListAsync(cancellationToken);
-        return new([.. rows.Select(s =>
+        return new([.. rows.Select(low =>
         {
+            var s = low.Suggestion;
             var lane = s.Status switch
             {
                 nameof(CompressionLowStatus.Accepted) => "Accepted",
@@ -428,7 +431,7 @@ internal sealed class CompressionLowsDataset : LaneDataset<CompressionLowsParame
                 _ => "Not reviewed",
             };
             var label = s.LowestGlucose is { } mgdl
-                ? $"Lowest {GlucoseSummary.Format(mgdl, request.UseMmol)} {ReportFacts.GlucoseUnit(request.UseMmol)}"
+                ? $"Lowest {GlucoseSummary.WithUnit(mgdl, low.LowestOutsideSensorRange, request.UseMmol)}"
                 : "Compression low";
             return new Span(lane, label, s.StartMills, s.EndMills, lane == "Dismissed" ? ChartColor.MutedForeground : ChartColor.GlucoseLow);
         })]);
@@ -482,7 +485,7 @@ internal sealed class GlucoseEpisodesDataset : LaneDataset<GlucoseEpisodesParame
                 (false, true) => ("Very high", ChartColor.GlucoseVeryHigh),
                 (false, false) => ("High", ChartColor.GlucoseHigh),
             };
-            var extreme = $"{(e.BelowRange ? "lowest" : "highest")} {GlucoseSummary.Format(e.Extreme.Mgdl, useMmol)} {ReportFacts.GlucoseUnit(useMmol)}";
+            var extreme = $"{(e.BelowRange ? "lowest" : "highest")} {GlucoseSummary.WithUnit(e.Extreme.Mgdl, e.Extreme.OutsideSensorRange, useMmol)}";
             return new Span(e.BelowRange ? "Lows" : "Highs", $"{kind}, {extreme}", Mills(e.StartAt), Mills(e.EndAt), color);
         });
 }

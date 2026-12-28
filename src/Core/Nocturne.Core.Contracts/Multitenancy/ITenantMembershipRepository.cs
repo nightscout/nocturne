@@ -246,11 +246,13 @@ public interface ITenantMembershipRepository
     /// which read as a share and are hidden every table no category governs. The callers are
     /// pinned by <c>SystemPinnedAllowlistTests</c>.
     /// </remarks>
+    /// <param name="tenantId">The tenant the request is for.</param>
     /// <param name="now">
     /// Judges only who can still administer the site for recovery mode: an administrator whose
     /// membership has ended at <paramref name="now"/> cannot sign in. Whether any member holds a
     /// credential reads every membership, ended ones included.
     /// </param>
+    /// <param name="ct">Stops the read.</param>
     Task<SetupGate?> ReadSetupGateAsync(Guid tenantId, DateTime now, CancellationToken ct);
 
     /// <summary>
@@ -335,6 +337,7 @@ public sealed record TenantMembershipFacts(Guid Id, TenantMemberAccess Access, T
 
 /// <summary>A subject's platform-admin standing, active state and membership of the resolved tenant, as the authentication of a request reads them.</summary>
 /// <param name="IsPlatformAdmin">Whether the subject is an active platform admin (<see cref="Nocturne.Core.Models.Authorization.SubjectSignInState.IsActivePlatformAdmin"/>).</param>
+/// <param name="IsActive">Whether the subject is active; an inactive one cannot sign in.</param>
 /// <param name="Kind">The kind of account the subject is, which types its session (<see cref="SessionCredentials.TypeFor"/>).</param>
 /// <param name="Membership">The subject's membership of the tenant, or null when they hold none.</param>
 public sealed record SubjectMembershipRead(bool IsPlatformAdmin, bool IsActive, SubjectKind Kind, TenantMembershipFacts? Membership);

@@ -187,4 +187,21 @@ describe("DeviceChannelEditor", () => {
 
     expect(document.querySelector('[data-testid="device-hardware-warning"]')).toBeNull();
   });
+
+  it("shows the selected capabilities and no kind to a reader who was not sent the kind", async () => {
+    const channel = $state(
+      deviceChannel({ destination: undefined, metadata: { capabilities: ["torch"] } })
+    );
+    await render(DeviceChannelEditor, {
+      channel,
+      catalog,
+      severity: AlertRuleSeverity.Critical,
+      index: 0,
+    });
+
+    await expect.element(page.getByTestId("device-cap-torch")).toBeChecked();
+    expect(page.getByTestId("device-cap-notify").elements()).toHaveLength(0);
+    expect(page.getByText("Device kind").elements()).toHaveLength(0);
+    expect(page.getByText("Select a kind").elements()).toHaveLength(0);
+  });
 });

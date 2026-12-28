@@ -25,13 +25,15 @@ internal static class InsulinDeliveryReaders
         IBolusRepository? boluses = null,
         IStateSpanRepository? stateSpans = null,
         IBasalSegmentService? basalSegments = null,
-        ICategoryReadContext? readContext = null) =>
+        ICategoryReadContext? readContext = null,
+        IPumpSnapshotRepository? pumpSnapshots = null) =>
         new(
             boluses ?? Mock.Of<IBolusRepository>(),
             Mock.Of<ICarbIntakeRepository>(),
             tempBasals ?? Mock.Of<ITempBasalRepository>(),
             basalInjections ?? Mock.Of<IBasalInjectionRepository>(),
             stateSpans ?? MockStateSpans.Empty().Object,
+            pumpSnapshots ?? Mock.Of<IPumpSnapshotRepository>(),
             basalSegments ?? MockBasalSegments.None().Object,
             new StatisticsService(time ?? TimeProvider.System),
             readContext ?? new CategoryReadContext(),

@@ -24,7 +24,6 @@ const night = Array.from({ length: 108 }, (_, k) => 100 + Math.sin(k / 9) * 20);
 
 const story: WrappedStory = {
   year: 2026,
-  final: false,
   unit: WrappedUnit.Mgdl,
   hour12: true,
   rangeLowMgdl: 70,

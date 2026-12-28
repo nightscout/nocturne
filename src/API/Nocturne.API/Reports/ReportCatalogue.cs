@@ -23,6 +23,11 @@ namespace Nocturne.API.Reports;
 /// <param name="MaxRangeHours">The longest range any dataset covers, in hours.</param>
 /// <param name="MaxNameLength">The longest name a saved report may have.</param>
 /// <param name="MaxGridMinutes">The coarsest grid a chart may give, in minutes.</param>
+/// <param name="PanelKinds">Every kind of panel a report may hold.</param>
+/// <param name="Marks">Every mark a chart layer may be drawn as.</param>
+/// <param name="Ops">Every series the API can derive from the datasets.</param>
+/// <param name="Datasets">Every dataset, one the caller may not read included and marked so.</param>
+/// <param name="Workspace">The signals and settings the report workspace offers.</param>
 /// <param name="FlagFacts">The dataset fields a flag rule may judge, in dataset order.</param>
 public sealed record CustomReportCatalogue(
     [property: Required] int MaxPanels,
@@ -85,6 +90,8 @@ public sealed record CustomReportFlagFactBand(
 public sealed record CustomReportPanelKind([property: Required] string Name, [property: Required] string Label);
 
 /// <summary>A mark a layer is drawn as.</summary>
+/// <param name="Name">The name a spec gives it.</param>
+/// <param name="Label">Its name in words.</param>
 /// <param name="HasAxis">Whether it draws on a vertical axis; markers and spans do not.</param>
 /// <param name="XKinds">The horizontal axes it may lie along.</param>
 /// <param name="Slots">Its bindings and the field kinds each accepts.</param>
@@ -96,8 +103,12 @@ public sealed record CustomReportMark(
     [property: Required] IReadOnlyList<CustomReportMarkSlot> Slots);
 
 /// <summary>One binding of a mark.</summary>
+/// <param name="Key">The name of the binding in a layer's bindings.</param>
+/// <param name="Label">What the binding is, in words.</param>
+/// <param name="Input">field (one field), fields (an ordered list), boolean or choice.</param>
 /// <param name="Accepts">The field kinds it takes (time, number, ...), or "marker" for a field with a treatment marker.</param>
 /// <param name="Counts">For a list: the numbers of fields it takes; empty for any number from one.</param>
+/// <param name="Required">Whether a layer must give it.</param>
 public sealed record CustomReportMarkSlot(
     [property: Required] string Key,
     [property: Required] string Label,
@@ -107,6 +118,9 @@ public sealed record CustomReportMarkSlot(
     [property: Required] bool Required);
 
 /// <summary>A series the API derives from one or two sources.</summary>
+/// <param name="Name">The name a spec gives the op.</param>
+/// <param name="Label">Its name in words.</param>
+/// <param name="Description">What it computes, in words.</param>
 /// <param name="Sources">1 or 2.</param>
 /// <param name="Parameters">Its settings beside its sources, as JSON Schema.</param>
 /// <param name="XRule">The axis the series lies along, in words.</param>
@@ -174,7 +188,11 @@ public sealed record CustomReportDataset(
     int? DefaultSeriesCount);
 
 /// <summary>A field of a dataset's rows.</summary>
+/// <param name="Name">The name a binding or a column gives it.</param>
+/// <param name="Label">Its name in words.</param>
 /// <param name="Kind">time, number, category, percent, offset (minutes from an event), time_of_day or day.</param>
+/// <param name="Unit">The unit of its values; null for a field without one.</param>
+/// <param name="Description">What it holds, in words.</param>
 /// <param name="Scope">The read scope it needs beyond the dataset's, or null.</param>
 /// <param name="Permitted">Whether the caller holds the dataset's scope and <paramref name="Scope"/>.</param>
 /// <param name="Aggregate">How it folds onto a chart's grid: sum, last, mean or max; null when it cannot be folded.</param>
@@ -193,6 +211,8 @@ public sealed record CustomReportField(
     [property: Required] bool Setting);
 
 /// <summary>A kind of panel that may show a dataset, and the fields it shows when it names none.</summary>
+/// <param name="Name">The kind, as a spec names it.</param>
+/// <param name="Columns">The fields a panel of the kind shows when it names none, in order.</param>
 /// <param name="OnRequest">The fields it shows only when it names them (<c>ReportField.OnRequest</c>), apart from <paramref name="Columns"/>.</param>
 public sealed record CustomReportDatasetPanelKind(
     [property: Required] string Name,
@@ -200,6 +220,7 @@ public sealed record CustomReportDatasetPanelKind(
     [property: Required] IReadOnlyList<string> OnRequest);
 
 /// <summary>A mark that may draw a dataset.</summary>
+/// <param name="Name">The name a spec gives the mark.</param>
 /// <param name="DefaultBindings">The bindings a new layer starts with, as the validator normalises them.</param>
 /// <param name="Bindings">The bindings this mark takes and the fields of the dataset each may name.</param>
 public sealed record CustomReportDatasetMark(
@@ -223,6 +244,7 @@ public sealed record CustomReportLayerBindings(
 
 /// <summary>One binding a mark takes over a dataset.</summary>
 /// <param name="Key">The bindings key: x, y, edges, series, fit, stacked, orientation, start, end, category or reached.</param>
+/// <param name="Label">What the binding is, in words.</param>
 /// <param name="Input">field (one field), fields (an ordered list), boolean or choice.</param>
 /// <param name="Fields">The fields it may name, for field and fields.</param>
 /// <param name="Counts">The numbers of fields it takes, for fields: [2, 4] for a band's edges; empty for any number from one.</param>
@@ -241,6 +263,9 @@ public sealed record CustomReportBindingSlot(
 public sealed record CustomReportChoice([property: Required] string Value, [property: Required] string Label);
 
 /// <summary>A spec the builder offers as a start.</summary>
+/// <param name="Id">Names the template in a request to run it.</param>
+/// <param name="Name">Its title in words.</param>
+/// <param name="Description">What the report shows, in words.</param>
 /// <param name="Spec">The normalised spec.</param>
 public sealed record CustomReportTemplate([property: Required] string Id, [property: Required] string Name, [property: Required] string Description, [property: Required] JsonElement Spec);
 

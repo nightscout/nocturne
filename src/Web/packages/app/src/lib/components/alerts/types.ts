@@ -26,6 +26,7 @@ import {
   renotifyStepsSentence,
 } from "./renotifyText.svelte";
 import {
+  channelAddressNotSentMessage,
   deviceKindMissingMessage,
   wholeNumberBetweenMessage,
   wholeNumberOfMinutesMessage,
@@ -357,14 +358,6 @@ export function marginPayload(node: ConditionNode): MarginedPayload | undefined 
 export function toAlertConditionType(kind: ConditionKind): AlertConditionType | undefined {
   return enumValue(AlertConditionType, kind);
 }
-
-/**
- * Staleness is conceptually directional ("more than N minutes since…"), so the loop-staleness kinds
- * only accept `>` and `>=`. The wider {@link StalenessCondition} (BG staleness) was shipped
- * accepting all four operators and predates this narrowing; widening would break stored rules using
- * `<` for auto-resolve.
- */
-export type StalenessOperator = ">" | ">=";
 
 export type TrendBucket = "falling_fast" | "falling" | "flat" | "rising" | "rising_fast";
 
@@ -892,29 +885,8 @@ export function nodeFromApi(kind: string | undefined, params: unknown): Conditio
   if (!kind) return null;
   if (params === null || params === undefined) return null;
   const node = adoptWireNode({ type: kind, _uid: newUid(), [kind]: withoutSchemaVersion(params) });
-  // Defensive: a malformed loop-staleness rule with a `<`/`<=` operator would
-  // render an unselectable value in the editor (the dropdown only offers `>`
-  // and `>=`). Coerce on inbound and warn so we notice if it ever happens.
-  coerceStalenessOperator(node);
   adoptTree(node);
   return node;
-}
-
-function coerceStalenessOperator(node: ConditionNode): void {
-  const payload =
-    node.type === "loop_stale"
-      ? node.loop_stale
-      : node.type === "loop_enaction_stale"
-        ? node.loop_enaction_stale
-        : null;
-  if (!payload) return;
-  const op = payload.operator;
-  if (op === "<" || op === "<=") {
-    console.warn(
-      `[alerts] coercing ${node.type} operator '${op}' → '>' (staleness only supports '>' / '>=')`
-    );
-    payload.operator = ">";
-  }
 }
 
 /**
@@ -934,7 +906,7 @@ function adoptTree(node: ConditionNode): void {
  * The nodes directly under `node`. A stored group can lack its list or child, and a list can hold
  * `null` slots; those contribute nothing.
  */
-function childrenOf(node: ConditionNode): ConditionNode[] {
+export function childrenOf(node: ConditionNode): ConditionNode[] {
   const children: unknown[] =
     node.type === "composite"
       ? (node.composite?.conditions ?? [])
@@ -1036,6 +1008,11 @@ export function conditionBody(condition: ConditionNode) {
   };
 }
 
+/** Whether Do Not Disturb leaves the rule alone. */
+export function passesDnd(rule: Pick<RuleEditorState, "severity" | "allowThroughDnd">): boolean {
+  return rule.severity === AlertRuleSeverity.Critical || rule.allowThroughDnd;
+}
+
 /**
  * Serialise the editor's {@link RuleEditorState} into the wire-format body shared by
  * {@link CreateAlertRuleRequest} and {@link UpdateAlertRuleRequest}.
@@ -1075,8 +1052,7 @@ export function buildBody(state: RuleEditorState) {
     clearRenotify: (state.renotify === null && state.hasStoredRenotify) || undefined,
     channels: state.channels.map((c) => ({
       ...toChannelRequest(c),
-      // A channel waiting for a level the steps no longer reach goes back to every send.
-      fromLevel: (c.fromLevel ?? 0) <= highestLevel(state.renotify) ? (c.fromLevel ?? 0) : 0,
+      fromLevel: savedLevel(c, state.renotify),
     })),
     supersedes: state.supersedes,
   };
@@ -1093,6 +1069,18 @@ export function buildCreateBody(state: RuleEditorState) {
  */
 export function highestLevel(renotify: AlertRenotify | null): number {
   return Math.max(0, ...(renotify?.steps ?? []).map((s) => s.level ?? 0));
+}
+
+/**
+ * The level a save gives a channel. One that waits for a level the steps no longer reach goes back
+ * to every send.
+ */
+export function savedLevel(
+  channel: Pick<ChannelDef, "fromLevel">,
+  renotify: AlertRenotify | null
+): number {
+  const level = channel.fromLevel ?? 0;
+  return level <= highestLevel(renotify) ? level : 0;
 }
 
 /** Whether `n` is a whole number within the bounds that are known. */
@@ -1153,18 +1141,20 @@ export function renotifyIssue(
     afterFloor = step.after! + 1;
     levelFloor = step.level! + 1;
   }
-  const highest = highestLevel(renotify);
-  if (
-    state.channels.length > 0 &&
-    !state.channels.some((c) => (c.fromLevel ?? 0) === 0 || (c.fromLevel ?? 0) > highest)
-  )
+  if (state.channels.length > 0 && !state.channels.some((c) => savedLevel(c, renotify) === 0))
     return renotifyNoFirstChannelSentence();
   return null;
 }
 
-/** Brings the repeat fields in line with what a save stored. */
-export function markRenotifySaved(state: RuleEditorState): void {
-  state.hasStoredRenotify = state.renotify !== null;
+/**
+ * Brings the fields that say what is stored in line with a save of `sent`: the state as it was when
+ * the save started, which `state` can have moved on from.
+ */
+export function markSaved(state: RuleEditorState, sent: RuleEditorState): void {
+  state.hasStoredRenotify = sent.renotify !== null;
+  state.hasStoredFreshnessBound = sent.glucoseFreshnessMinutes !== undefined;
+  state.clearGlucoseFreshness =
+    state.hasStoredFreshnessBound && state.glucoseFreshnessMinutes === undefined;
 }
 
 /**
@@ -1192,12 +1182,6 @@ export function toReplayRule(
       ? defaultGlucoseFreshnessMinutes
       : body.glucoseFreshnessMinutes,
   };
-}
-
-/** Brings the freshness fields in line with what a save stored. */
-export function markFreshnessSaved(state: RuleEditorState): void {
-  state.hasStoredFreshnessBound = state.glucoseFreshnessMinutes !== undefined;
-  state.clearGlucoseFreshness = false;
 }
 
 /** Why the rule's glucose freshness bound cannot be saved, or `null` when it can. */
@@ -1231,7 +1215,8 @@ export function toChannelRequest(c: ChannelDef): CreateAlertRuleChannelRequest {
     metadata: c.metadata ?? undefined,
     // Omitted keeps the stored secret, empty clears it — the editor only ever
     // knows whether one exists, never what it is.
-    secret: c.secret ? c.secret : c.hasSecret ? undefined : "",
+    secret: c.secret ? c.secret : keepsStoredSecret(c) ? undefined : "",
+    sendsFollowUps: c.channelType === ChannelType.Webhook ? (c.sendsFollowUps ?? false) : undefined,
   };
 }
 
@@ -1252,25 +1237,99 @@ export function toChannelDef(c: AlertRuleChannelResponse): ChannelDef {
     id: c.id,
     _uid: newUid(),
     channelType: c.channelType ?? ChannelType.InApp,
-    destination: c.destination ?? "",
+    destination: c.destination ?? undefined,
+    storedDestination: c.destination ?? undefined,
+    sameDestinationId: c.sameDestinationId,
+    goesToCaller: c.goesToCaller,
     destinationLabel: c.destinationLabel ?? "",
     metadata: parseChannelMetadata(c.metadata),
     hasSecret: c.hasSecret ?? false,
     recipient: c.recipient ?? null,
     fromLevel: c.fromLevel ?? 0,
+    sendsFollowUps: c.sendsFollowUps ?? false,
   };
 }
 
 /**
- * Applies a destination edit to a channel row. A stored secret is held against the channel's type
- * and destination, so retyping the destination leaves it behind — the row must stop reporting a
- * saved secret unless the editor is carrying a replacement the user typed.
+ * Whether the API kept the channel's destination from this reader; see
+ * {@link ChannelDef.destination}.
+ */
+export function isDestinationWithheld(channel: Pick<ChannelDef, "destination">): boolean {
+  return channel.destination === undefined;
+}
+
+/**
+ * Whether the row still is the channel the API stored. Its id, state and recipient describe the
+ * stored destination, so they say nothing about another one typed or picked in its place.
+ */
+export function isStoredChannel(channel: ChannelDef): boolean {
+  return channel.storedDestination === channel.destination;
+}
+
+/** The state of the channel as edited: none once its destination is not the stored one. */
+export function currentChannelState(channel: ChannelDef): ChannelState {
+  return isStoredChannel(channel) ? channel : {};
+}
+
+/**
+ * Whether a save that carries no secret keeps the stored one. The server holds a secret against the
+ * channel's type and destination, so another address has none until the stored one is back.
+ */
+export function keepsStoredSecret(channel: ChannelDef): boolean {
+  return channel.hasSecret === true && isStoredChannel(channel);
+}
+
+/**
+ * Applies a destination edit to a channel row. Another address is another receiver, so end and
+ * acknowledge messages chosen for the stored one turn off, and are as they were when it is back.
  */
 export function applyChannelDestination(channel: ChannelDef, destination: string): void {
-  if (channel.hasSecret && !channel.secret && destination !== channel.destination) {
-    channel.hasSecret = false;
-  }
+  const wasStored = isStoredChannel(channel);
+  const sendsFollowUps = channel.sendsFollowUps;
   channel.destination = destination;
+  if (!channel.storedDestination || isStoredChannel(channel) === wasStored) return;
+  if (wasStored) {
+    channel.storedAddressFollowUps = sendsFollowUps;
+    channel.sendsFollowUps = false;
+  } else {
+    channel.sendsFollowUps = channel.storedAddressFollowUps;
+  }
+}
+
+/**
+ * Gives each channel of a save of `sent` what the server stored for it: its id, state and address.
+ * `stored` answers the channels in the order they were sent. What the person changed in `state`
+ * since then stays as they left it.
+ */
+export function markChannelsSaved(
+  state: RuleEditorState,
+  sent: RuleEditorState,
+  stored: AlertRuleChannelResponse[] | undefined
+): void {
+  // Another save can come between this one and its answer, which then lists the channels of that one.
+  if (stored?.length !== sent.channels.length) return;
+  for (const [i, was] of sent.channels.entries()) {
+    const row = state.channels.find((c) => c._uid === was._uid);
+    if (!row || stored[i].channelType !== was.channelType) continue;
+    const { _uid, ...now } = toChannelDef(stored[i]);
+    const moved = row.destination !== was.destination;
+    const edited: Partial<ChannelDef> = {};
+    if (moved) {
+      edited.destination = row.destination;
+      edited.storedAddressFollowUps = now.sendsFollowUps;
+    }
+    if (moved || row.sendsFollowUps !== was.sendsFollowUps)
+      edited.sendsFollowUps = row.sendsFollowUps;
+    if (row.destinationLabel !== was.destinationLabel)
+      edited.destinationLabel = row.destinationLabel;
+    if (JSON.stringify(row.metadata) !== JSON.stringify(was.metadata))
+      edited.metadata = row.metadata;
+    if (row.fromLevel !== was.fromLevel) edited.fromLevel = row.fromLevel;
+    if (row.hasSecret !== was.hasSecret) edited.hasSecret = row.hasSecret;
+    // A typed secret is stored now, but only for the address it was sent with.
+    const secret = moved || row.secret !== was.secret ? row.secret : undefined;
+    Object.assign(row, now, edited, { secret });
+  }
 }
 
 /**
@@ -1281,6 +1340,9 @@ export function applyChannelDestination(channel: ChannelDef, destination: string
  */
 export function validateChannels(channels: ChannelDef[]): string | null {
   for (const c of channels) {
+    // Sent without its destination, an in-app channel would go to whoever saves the rule. A person
+    // allowed to change rules while the page was open still has the channels a reader was sent.
+    if (isDestinationWithheld(c)) return channelAddressNotSentMessage();
     if (c.channelType === ChannelType.DeviceAction && !c.destination) {
       return deviceKindMissingMessage();
     }
@@ -1291,24 +1353,6 @@ export function validateChannels(channels: ChannelDef[]): string | null {
 // ---------------------------------------------------------------------------
 // Existing client-config / schedule shapes (unchanged)
 // ---------------------------------------------------------------------------
-
-export interface AudioConfig {
-  enabled: boolean;
-  sound: string;
-  customSoundId: string | null;
-  ascending: boolean;
-  startVolume: number;
-  maxVolume: number;
-  ascendDurationSeconds: number;
-  repeatCount: number;
-}
-
-export interface VisualConfig {
-  flashEnabled: boolean;
-  flashColor: string;
-  persistentBanner: boolean;
-  wakeScreen: boolean;
-}
 
 export interface SnoozeConfig {
   defaultMinutes: number;
@@ -1324,8 +1368,6 @@ export interface SnoozeConfig {
 }
 
 export interface ClientConfiguration {
-  audio: AudioConfig;
-  visual: VisualConfig;
   snooze: SnoozeConfig;
 }
 
@@ -1349,14 +1391,22 @@ export interface ChannelState {
 }
 
 export interface ChannelDef extends ChannelState {
-  /**
-   * Set for a stored channel only. A stored channel can still lack a state: the alerts step of
-   * setup sends none.
-   */
+  /** Set for a stored channel only. */
   id?: string;
   _uid?: string;
   channelType: ChannelType;
-  destination: string;
+  /**
+   * Where the channel goes. Empty when none is given yet, which for an in-app channel is whoever
+   * saves the rule; undefined when the API did not send it, as to a reader who cannot change
+   * rules.
+   */
+  destination: string | undefined;
+  /** The destination the API judged; see {@link isStoredChannel}. Unset for a new channel. */
+  storedDestination?: string;
+  /** Equal on two channels of one type and destination. Set when `destination` was not sent. */
+  sameDestinationId?: string;
+  /** Whether an in-app channel goes to the reader. Set when `destination` was not sent. */
+  goesToCaller?: boolean;
   destinationLabel?: string | null;
   /**
    * Channel-specific config persisted as JSONB on the wire. For <c>device_action</c> channels this
@@ -1369,13 +1419,17 @@ export interface ChannelDef extends ChannelState {
   /** Signing secret typed into the webhook editor. Write-only; never read back. */
   secret?: string;
   /**
-   * Whether a stored signing secret backs this channel. Loaded from the server and cleared by the
-   * editor's remove action, which is what distinguishes "keep the secret I was never shown" from
-   * "there should be no secret".
+   * Whether the server holds a signing secret for the stored address. Cleared by the editor's
+   * remove action, which is what distinguishes "keep the secret I was never shown" from "there
+   * should be no secret". See {@link keepsStoredSecret}.
    */
   hasSecret?: boolean;
   /** The lowest escalation level a send goes to this channel at; 0 or unset for every send. */
   fromLevel?: number;
+  /** Whether a webhook also gets a message when an alert it got ends or is acknowledged. */
+  sendsFollowUps?: boolean;
+  /** `sendsFollowUps` as it was at the stored address, while the row holds another one. */
+  storedAddressFollowUps?: boolean;
 }
 
 /** Metadata shape for a <c>device_action</c> channel. */
@@ -1421,22 +1475,6 @@ export interface RuleEditorState {
 
 export function defaultClientConfig(): ClientConfiguration {
   return {
-    audio: {
-      enabled: true,
-      sound: "alarm-default",
-      customSoundId: null,
-      ascending: false,
-      startVolume: 50,
-      maxVolume: 80,
-      ascendDurationSeconds: 30,
-      repeatCount: 2,
-    },
-    visual: {
-      flashEnabled: false,
-      flashColor: "#ff0000",
-      persistentBanner: true,
-      wakeScreen: false,
-    },
     snooze: {
       defaultMinutes: 15,
       options: [5, 15, 30, 60],
@@ -1547,22 +1585,6 @@ export function parseRule(r: AlertRuleResponse | null): RuleEditorState {
   const cc = r.clientConfiguration;
   const clientConfig: ClientConfiguration = cc
     ? {
-        audio: {
-          enabled: cc.audio?.enabled ?? true,
-          sound: cc.audio?.sound ?? "alarm-default",
-          customSoundId: cc.audio?.customSoundId ?? null,
-          ascending: cc.audio?.ascending ?? false,
-          startVolume: cc.audio?.startVolume ?? 50,
-          maxVolume: cc.audio?.maxVolume ?? 80,
-          ascendDurationSeconds: cc.audio?.ascendDurationSeconds ?? 30,
-          repeatCount: cc.audio?.repeatCount ?? 2,
-        },
-        visual: {
-          flashEnabled: cc.visual?.flashEnabled ?? false,
-          flashColor: cc.visual?.flashColor ?? "#ff0000",
-          persistentBanner: cc.visual?.persistentBanner ?? true,
-          wakeScreen: cc.visual?.wakeScreen ?? false,
-        },
         snooze: {
           defaultMinutes: cc.snooze?.defaultMinutes ?? 15,
           options: cc.snooze?.options ?? [5, 15, 30, 60],

@@ -76,6 +76,17 @@ public class GlookoTenantZoneTests
     }
 
     [Fact]
+    public async Task The_zone_in_use_is_the_one_of_the_history_and_not_the_offset()
+    {
+        var rig = new Rig { History = [new TimezoneTimelineEntry { EffectiveFrom = new DateTime(2020, 1, 1), Timezone = "Europe/London" }] };
+        rig.Config.TimezoneOffset = 5;
+
+        await rig.SyncAsync();
+
+        rig.RecordedZone()!.Id.Should().Be("Europe/London");
+    }
+
+    [Fact]
     public async Task A_time_before_the_zone_history_begins_is_read_in_the_profile_zone()
     {
         var rig = new Rig
@@ -148,6 +159,7 @@ public class GlookoTenantZoneTests
 
     /// <summary>Glooko answers the account profile this way however often it is asked.</summary>
     [Theory]
+    [InlineData(HttpStatusCode.BadRequest)]
     [InlineData(HttpStatusCode.Forbidden)]
     [InlineData(HttpStatusCode.NotFound)]
     [InlineData(null)]
@@ -295,6 +307,63 @@ public class GlookoTenantZoneTests
         rig.StoredReading().Mgdl.Should().Be(30);
     }
 
+    /// <summary>A cached session outlives the choice of patient in Glooko, so each run asks again.</summary>
+    [Theory]
+    [InlineData(false, 0, false)]
+    [InlineData(true, 0, false)]
+    [InlineData(false, 5, false)]
+    [InlineData(true, 0, true)]
+    public async Task A_run_whose_signed_in_user_is_not_the_current_patient_stores_nothing_and_says_so(
+        bool history, double offset, bool ssv2)
+    {
+        var rig = new Rig
+        {
+            ProfileZone = Sydney,
+            History = history ? [new TimezoneTimelineEntry { EffectiveFrom = DateTime.MinValue, Timezone = "Europe/London" }] : [],
+            AccountProfile = """
+                {"currentUser":{"glookoCode":"parent-1","meterUnits":"mgdl","timezone":"Europe/London"},
+                 "currentPatient":{"glookoCode":"child-2","meterUnits":"mmoll","timezone":"Australia/Sydney"}}
+                """,
+        };
+        rig.UseV3();
+        if (ssv2)
+            rig.UseSsv2(new GlookoSsv2Cursor(Rig.NextCursor, "stored"));
+        rig.Config.TimezoneOffset = offset;
+
+        var stopped = await rig.SyncAsync();
+
+        stopped.Success.Should().BeFalse();
+        stopped.Reason.Should().Be(ConnectorSyncReason.GlookoOtherPatient);
+        rig.Published.Should().BeEmpty();
+        rig.SeededZones.Should().BeEmpty();
+        rig.DataRequests.Should().BeEmpty();
+
+        rig.AccountProfile = """
+            {"currentUser":{"glookoCode":"parent-1","meterUnits":"mgdl"},
+             "currentPatient":{"glookoCode":"parent-1","meterUnits":"mgdl"}}
+            """;
+        (await rig.SyncAsync()).Success.Should().BeTrue();
+        rig.StoredReading();
+    }
+
+    /// <summary>The sign-in takes the Glooko code from the patient when no user is named, so the unit is theirs too.</summary>
+    [Fact]
+    public async Task An_account_profile_that_names_only_a_patient_gives_their_unit_and_zone()
+    {
+        var rig = new Rig
+        {
+            ProfileZone = Sydney,
+            AccountProfile = "{\"currentPatient\":{\"meterUnits\":\"mgdl\",\"timezone\":\"Europe/London\"}}",
+            Glucose = 30,
+        };
+        rig.UseV3();
+
+        (await rig.SyncAsync()).Success.Should().BeTrue();
+
+        rig.StoredReading().Mgdl.Should().Be(30);
+        rig.SeededZones.Should().Equal("Europe/London");
+    }
+
     [Theory]
     [InlineData("5")]
     [InlineData("[]")]
@@ -346,14 +415,18 @@ public class GlookoTenantZoneTests
         rig.EgvCursors.Should().Equal(cursor);
     }
 
-    [Fact]
-    public async Task A_clock_probe_that_fails_reads_the_times_with_the_clock_already_measured()
+    [Theory]
+    [InlineData(true, "2026-07-20T09:00")]
+    [InlineData(false, "2026-07-20T02:00")]
+    public async Task A_clock_probe_that_fails_reads_the_times_with_the_clock_already_measured_when_the_tenant_allows_it(
+        bool allowed, string expected)
     {
         var rig = new Rig { ProfileZone = Sydney, Stored = [ThreeHoursAhead], Refuses = RefusesTheProbe };
+        rig.Config.AutoClockCorrection = allowed;
 
         (await rig.SyncAsync()).Success.Should().BeTrue();
 
-        rig.StoredAt(Noon).Should().Be(Utc("2026-07-20T09:00"));
+        rig.StoredAt(Noon).Should().Be(Utc(expected));
     }
 
     [Fact]
@@ -441,6 +514,8 @@ public class GlookoTenantZoneTests
                 .Returns(() => HistoryFails
                     ? Task.FromException<IReadOnlyList<TimezoneTimelineEntry>>(new TimeoutException())
                     : Task.FromResult(History));
+            timeline.Setup(t => t.EnsureOriginAsync(Capture.In(SeededZones), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(false);
 
             var profile = new Mock<ITherapySettingsResolver>();
             profile.Setup(p => p.GetTimezoneAsync(It.IsAny<string?>(), It.IsAny<CancellationToken>()))
@@ -477,7 +552,8 @@ public class GlookoTenantZoneTests
                     return true;
                 });
             publisher.Setup(p => p.Treatments.RedateTempBasalsAsync(
-                    It.IsAny<IEnumerable<TempBasal>>(), It.IsAny<string>(), It.IsAny<CancellationToken>(), It.IsAny<DateTime?>()))
+                    It.IsAny<IEnumerable<TempBasal>>(), It.IsAny<string>(), It.IsAny<CancellationToken>(), It.IsAny<IReadOnlySet<string>?>(),
+                        It.IsAny<IReadOnlyDictionary<string, DateTime>?>()))
                 .ReturnsAsync(true);
             publisher.Setup(p => p.Treatments.RedateBolusesAsync(
                     It.IsAny<IEnumerable<Bolus>>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
@@ -505,7 +581,13 @@ public class GlookoTenantZoneTests
         public string? ProfileZone { get; set; }
 
         /// <summary>What Glooko answers for the account profile.</summary>
-        public string AccountProfile { get; init; } = AnAccountProfile;
+        public string AccountProfile { get; set; } = AnAccountProfile;
+
+        /// <summary>The zones a run offered as the start of the zone history.</summary>
+        public List<string> SeededZones { get; } = [];
+
+        /// <summary>The path of each request for something other than the account profile.</summary>
+        public List<string> DataRequests { get; } = [];
 
         /// <summary>Each reading of the V3 graph, in both of its figures.</summary>
         public double Glucose { get; init; } = 120;
@@ -581,6 +663,8 @@ public class GlookoTenantZoneTests
 
         private HttpResponseMessage Answer(HttpRequestMessage request)
         {
+            if (request.RequestUri!.AbsolutePath is not GlookoConstants.V3UsersPath and var path)
+                DataRequests.Add(path);
             if (Refuses(request) is { } status)
                 return FakeHttpHandler.Status(status);
 

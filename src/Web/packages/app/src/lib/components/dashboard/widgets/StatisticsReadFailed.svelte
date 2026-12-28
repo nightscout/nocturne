@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { ReadFailed } from "#lib/components/shared/index.js";
+  import { NotAvailable, ReadFailed } from "#lib/components/shared/index.js";
   import { isRefusal } from "#lib/forms/submit-error.js";
 
   interface Props {
@@ -15,7 +15,7 @@
 </script>
 
 {#if isRefusal(error)}
-  <p class="py-4 text-center text-xs text-muted-foreground">Not available with your access</p>
+  <NotAvailable />
 {:else}
   <ReadFailed compact {message} />
 {/if}

@@ -1,16 +1,24 @@
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Nocturne.API.Services.Audit;
 using Nocturne.API.Services.V4;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Devices;
 using Nocturne.Core.Contracts.Entries;
+using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
-using Nocturne.Tests.Shared.Infrastructure;
+using Nocturne.Core.Models;
+using Nocturne.Core.Models.V4;
 
 namespace Nocturne.API.Tests.TestDoubles;
 
 internal static class EntryDecomposerDoubles
 {
+    /// <summary>Decomposes <paramref name="entry"/> as an upload of one.</summary>
+    public static async Task<DecompositionResult> DecomposeAsync(
+        this EntryDecomposer decomposer, Entry entry, WriteOrigin origin, CancellationToken ct = default) =>
+        await decomposer.DecomposeBatchAsync([entry], origin, ct);
+
     /// <summary>A decomposer whose every collaborator is a loose double unless the test names it.</summary>
     public static EntryDecomposer Build(
         ISensorGlucoseRepository? sensorGlucose = null,
@@ -28,7 +36,7 @@ internal static class EntryDecomposerDoubles
             calibration ?? Mock.Of<ICalibrationRepository>(),
             glucoseResolver ?? Mock.Of<IGlucoseProcessingResolver>(),
             stamper ?? Mock.Of<IPatientDeviceStamper>(),
-            audit ?? new TestAuditActor(),
+            audit ?? new AuditContext(),
             keys ?? Mock.Of<IDecomposedEntryKeys>(),
             time ?? TimeProvider.System,
             logger ?? NullLogger<EntryDecomposer>.Instance);

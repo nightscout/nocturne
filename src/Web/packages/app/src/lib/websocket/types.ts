@@ -69,6 +69,8 @@ export interface StorageEvent {
   recordType?: string;
   /** The removed record's id on a native record delete, which carries no `doc`. */
   id?: string;
+  /** How many records a delete too large to name each of them removed. */
+  deletedCount?: number;
 }
 
 export interface AnnouncementEvent {
@@ -137,6 +139,8 @@ export interface WebSocketEventHandlers {
   reconnect: (attemptNumber: number) => void;
   reconnect_failed: () => void;
   connect_ack: (info: ConnectionInfo) => void;
+  /** The bridge lost the API for a while and has it back: no event tells what changed meanwhile. */
+  relay_returned: () => void;
 
   // Data events
   dataUpdate: (event: DataUpdateEvent) => void;

@@ -32,4 +32,8 @@ public enum InsulinActionTimeSource
 /// is not primary.
 /// </param>
 public record InsulinActionTime(
-    InsulinActionTimeSource Source, double? Hours, string? PrimaryInsulinName, bool InsulinNotPrimary = false);
+    InsulinActionTimeSource Source, double? Hours, string? PrimaryInsulinName, bool InsulinNotPrimary = false)
+{
+    /// <summary>The longest action time a person can enter; above it, minutes were most likely typed as hours.</summary>
+    public const double MaxEnteredHours = 48;
+}

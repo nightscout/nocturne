@@ -3,6 +3,7 @@
   import { Button } from "#lib/components/ui/button/index.js";
   import { Input } from "#lib/components/ui/input/index.js";
   import { Label } from "#lib/components/ui/label/index.js";
+  import { Switch } from "#lib/components/ui/switch/index.js";
   import * as DropdownMenu from "#lib/components/ui/dropdown-menu/index.js";
   import Plus from "@lucide/svelte/icons/plus";
   import Bell from "@lucide/svelte/icons/bell";
@@ -12,7 +13,6 @@
   import RadioTower from "@lucide/svelte/icons/radio-tower";
   import { Debounced } from "runed";
   import { getLinkedPlatforms } from "#lib/api/generated/linkedPlatforms.generated.remote.js";
-  import { getChannelStatuses } from "#lib/api/generated/systems.generated.remote.js";
   import { getCapabilityCatalog } from "#lib/api/generated/clientDevices.generated.remote.js";
   import {
     classifyRelayChannelRequirement,
@@ -31,6 +31,8 @@
     RelayChannelRequirement,
   } from "@nocturne/api-client";
   import type {
+    AlertRenotify,
+    AlertRuleChannelResponse,
     ChannelStatusEntry,
     DeviceCapabilityCatalog,
     InAppRecipientResponse,
@@ -41,16 +43,23 @@
     applyChannelDestination,
     channelStateOf,
     conditionBody,
+    currentChannelState,
+    isDestinationWithheld,
+    isStoredChannel,
+    keepsStoredSecret,
+    savedLevel,
     type ChannelDef,
     type ConditionNode,
   } from "./types";
   import { channelStateLine } from "./channelState.svelte";
+  import { liveChannelStatuses } from "./channelStatuses.svelte";
   import { CHANNEL_META, findChannelMeta, type ChannelMetaEntry } from "./channelMeta";
   import {
     channelDescription,
     channelDestinationHelper,
     channelDestinationLabel,
     channelLabel,
+    channelUnavailableText,
     destinationError,
   } from "./channelText.svelte";
 
@@ -60,13 +69,23 @@
     severity?: AlertRuleSeverity;
     /** Narrows the kinds that may be added to these; every kind the API offers when omitted. */
     kinds?: ChannelType[];
-    /** The stored rule the channels belong to. A channel can be kept only on a stored rule. */
+    /** The stored rule the channels belong to. A stopped channel is kept on it. */
     ruleId?: string;
+    /**
+     * Keeps a stopped channel, by its id, for channels that more than one stored rule shares, and
+     * answers with the channels as they are then. Used in place of `ruleId`. Without either, no
+     * channel can be kept.
+     */
+    onKeep?: (channelId: string) => Promise<AlertRuleChannelResponse[] | undefined>;
+    /** Whether the page saves the channels now, so that none can be kept meanwhile. */
+    busy?: boolean;
     /**
      * The rule's conditions. With them, the server says whether the rule may use only channels on
      * Nocturne Relay, and the menu shows that before a channel is picked.
      */
     condition?: ConditionNode | null;
+    /** The rule's repeat settings, which say at which level each channel starts. */
+    renotify?: AlertRenotify | null;
     /**
      * What the rules these channels go to need of channels on Nocturne Relay, when the server gave
      * it already. The server is asked about the condition when this is omitted.
@@ -79,18 +98,21 @@
     severity = AlertRuleSeverity.Warning,
     kinds,
     ruleId,
+    onKeep,
+    busy = false,
     condition = null,
+    renotify = null,
     requirement,
   }: Props = $props();
 
   const canEdit = $derived(canChangeAlertRules(page.data.effectivePermissions));
 
   const linkedPlatformsQuery = getLinkedPlatforms();
-  const linkedPlatforms = $derived<string[]>(linkedPlatformsQuery.current?.platforms ?? []);
+  const linkedPlatforms = $derived(linkedPlatformsQuery.current?.platforms);
 
   // The API decides which kinds may be added and which of them need a destination
   // typed in; this table only says how to present them.
-  const statusQuery = getChannelStatuses();
+  const statusQuery = liveChannelStatuses();
   const statuses = $derived<Map<string, ChannelStatusEntry>>(
     new Map(
       (statusQuery.current?.channels ?? []).flatMap((c): [string, ChannelStatusEntry][] =>
@@ -142,40 +164,51 @@
   const hasNonRelayChannel = $derived(channels.some((c) => !isRelayed(c.channelType)));
   const allOnRelay = $derived(channels.length > 0 && !hasNonRelayChannel);
 
-  /** A relayed kind waits for a channel off the relay on a rule that needs one first. */
+  /**
+   * The server refuses a rule that needs a channel off the relay first when every channel at the
+   * lowest level uses the relay.
+   */
+  function firstLevelOnRelay(of: Pick<ChannelDef, "channelType" | "fromLevel">[]): boolean {
+    const levels = of.map((c) => savedLevel(c, renotify));
+    const lowest = Math.min(...levels);
+    return of.every((c, i) => levels[i] > lowest || isRelayed(c.channelType));
+  }
+
+  const lacksNonRelayFirst = $derived(
+    relayRequirement === RelayChannelRequirement.NonRelayFirst && firstLevelOnRelay(channels)
+  );
+
+  /**
+   * A relayed kind waits while the rule, with it added at level 0, would still lack a channel off
+   * the relay.
+   */
   function needsNonRelayFirst(type: ChannelType): boolean {
     return (
       relayRequirement === RelayChannelRequirement.NonRelayFirst &&
-      isRelayed(type) &&
-      !hasNonRelayChannel
+      firstLevelOnRelay([...channels, { channelType: type }])
     );
   }
 
   const catalogQuery = getCapabilityCatalog();
   const catalog = $derived<DeviceCapabilityCatalog | null>(catalogQuery.current ?? null);
 
+  /** Until the API has answered, no platform is called not linked. */
   function isLinked(opt: ChannelMetaEntry): boolean {
-    return !opt.platform || linkedPlatforms.includes(opt.platform);
+    return !opt.platform || !linkedPlatforms || linkedPlatforms.includes(opt.platform);
   }
 
-  /**
-   * Whether to say that a channel's platform is not linked. A state from the API says more. A
-   * stored channel without one, as the alerts step of setup sends it, is judged here only for a
-   * person who can change the rule.
-   */
-  function lacksLink(ch: ChannelDef, opt: ChannelMetaEntry): boolean {
-    return ch.state === undefined && (canEdit || ch.id === undefined) && !isLinked(opt);
+  function isNotSetUp(type: ChannelType): boolean {
+    return statuses.get(type)?.reason === ChannelUnavailableReason.AdapterNotConfigured;
   }
 
-  /**
-   * Email needs a mail service on the server, and no account link or channel state says it is
-   * absent.
-   */
-  function lacksMailService(channelType: ChannelType | undefined): boolean {
-    return (
-      channelType === ChannelType.ResendEmail &&
-      statuses.get(channelType)?.reason === ChannelUnavailableReason.AdapterNotConfigured
-    );
+  function unavailableText(opt: ChannelMetaEntry): string | null {
+    return channelUnavailableText(opt.type, statuses.get(opt.type));
+  }
+
+  /** Why the server does not deliver on this channel, unless the channel's own state says it. */
+  function channelWarning(ch: ChannelDef, opt: ChannelMetaEntry | undefined): string | null {
+    if (!opt || currentChannelState(ch).state === AlertChannelState.RelayUnavailable) return null;
+    return unavailableText(opt);
   }
 
   function isOffered(opt: ChannelMetaEntry): boolean {
@@ -232,31 +265,22 @@
   );
 
   /**
-   * The stored recipient the API says cannot receive, while the channel still names it. The API
-   * describes no recipient to a reader who cannot change the rule, only the channel's state.
+   * Whether the API says that the stored recipient cannot receive. It describes no recipient to a
+   * reader who cannot change the rule, only the channel's state.
    */
   function cannotReceive(ch: ChannelDef): boolean {
-    if (!ch.recipient) return ch.state === AlertChannelState.NoRecipient;
-    return ch.recipient.canReceive === false && (ch.recipient.subjectId ?? "") === ch.destination;
-  }
-
-  /** A stored in-app channel states its recipient's state only while it still names that recipient. */
-  function stateLine(ch: ChannelDef) {
-    if (
-      ch.channelType === ChannelType.InApp &&
-      ch.recipient &&
-      (ch.recipient.subjectId ?? "") !== ch.destination
-    ) {
-      return null;
-    }
-    return channelStateLine(ch);
+    if (!isStoredChannel(ch)) return false;
+    return ch.recipient
+      ? ch.recipient.canReceive === false
+      : ch.state === AlertChannelState.NoRecipient;
   }
 
   function canKeep(ch: ChannelDef): boolean {
     return (
       canEdit &&
-      ruleId !== undefined &&
+      (ruleId !== undefined || onKeep !== undefined) &&
       ch.id !== undefined &&
+      isStoredChannel(ch) &&
       ch.state === AlertChannelState.Stopped &&
       ch.typedIn === true
     );
@@ -266,14 +290,19 @@
   let keepFailure = $state<{ id: string; message: string } | null>(null);
 
   async function keep(ch: ChannelDef): Promise<void> {
-    if (!ruleId || !ch.id) return;
     const id = ch.id;
+    if (!id) return;
     keeping = id;
     keepFailure = null;
     try {
-      const kept = await keepChannel({ ruleId, channelId: id });
-      const stored = kept.channels?.find((c) => c.id === id);
-      if (stored) Object.assign(ch, channelStateOf(stored));
+      const kept = onKeep
+        ? await onKeep(id)
+        : (await keepChannel({ ruleId: ruleId!, channelId: id })).channels;
+      // A shared channel is kept with every other copy of its address, so each row takes its answer.
+      for (const row of channels) {
+        const stored = kept?.find((c) => c.id !== undefined && c.id === row.id);
+        if (stored) Object.assign(row, channelStateOf(stored));
+      }
     } catch (err) {
       keepFailure = {
         id,
@@ -290,6 +319,7 @@
 
   function recipientLabel(ch: ChannelDef): string {
     if (cannotReceive(ch)) return ch.destination ? "Unavailable member" : "No recipient";
+    if (isDestinationWithheld(ch)) return ch.goesToCaller ? "Me" : "Member";
     if (recipientValue(ch) === SAVER) return "Me";
     return (
       others.find((r) => r.subjectId === ch.destination)?.name ?? ch.recipient?.name ?? "Member"
@@ -326,12 +356,17 @@
   {#each channels as ch, i (ch._uid ?? i)}
     {@const opt = findChannelMeta(ch.channelType)}
     {@const Glyph = opt?.icon ?? Bell}
-    {@const line = stateLine(ch)}
+    {@const line = channelStateLine(currentChannelState(ch))}
+    {@const warning = channelWarning(ch, opt)}
     <div
       class="flex items-start gap-2 rounded-md border bg-background p-3"
       role="group"
       aria-labelledby="channel-name-{i}"
-      aria-describedby={line ? `channel-state-${i}` : undefined}
+      aria-describedby={
+        [warning && `channel-unavailable-${i}`, line && `channel-state-${i}`]
+          .filter(Boolean)
+          .join(" ") || undefined
+      }
     >
       <span
         class="mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded bg-muted text-muted-foreground overflow-hidden"
@@ -360,14 +395,18 @@
             {#if opt}
               <div class="text-xs text-muted-foreground">{channelDescription(opt.type)}</div>
             {/if}
-            {#if opt?.platform && lacksLink(ch, opt)}
+            {#if opt?.platform && !isStoredChannel(ch) && !isLinked(opt) && !isNotSetUp(opt.type)}
               <div class="text-xs text-status-warning mt-0.5">
                 {platformName(opt.platform)} not linked. Nothing is delivered until it is connected.
               </div>
             {/if}
-            {#if lacksMailService(ch.channelType)}
-              <div class="text-xs text-status-warning mt-0.5">
-                Email is not set up on this server. Nothing is delivered.
+            {#if warning}
+              <div
+                id="channel-unavailable-{i}"
+                class="text-xs text-status-warning mt-0.5"
+                data-testid="channel-unavailable"
+              >
+                {warning}
               </div>
             {/if}
             {#if line}
@@ -392,7 +431,7 @@
                 variant="outline"
                 size="xs"
                 class="mt-1.5"
-                disabled={keeping === ch.id}
+                disabled={busy || keeping === ch.id}
                 onclick={() => keep(ch)}
               >
                 Keep this channel
@@ -450,7 +489,7 @@
             {/if}
           </div>
         {:else}
-          {#if opt && needsDestination(ch.channelType)}
+          {#if opt && needsDestination(ch.channelType) && !isDestinationWithheld(ch)}
             {@const error = destinationError(opt, ch.destination)}
             {@const helper = channelDestinationHelper(opt.type)}
             <div class="space-y-1.5">
@@ -483,7 +522,7 @@
                 </p>
               {/if}
             </div>
-          {:else if canEdit && opt && channelDestinationHelper(opt.type) && ch.state === undefined}
+          {:else if canEdit && opt && channelDestinationHelper(opt.type) && !isStoredChannel(ch)}
             <p class="text-xs text-muted-foreground">{channelDestinationHelper(opt.type)}</p>
           {/if}
           {#if ch.channelType === ChannelType.Webhook}
@@ -496,7 +535,7 @@
                   autocomplete="off"
                   size="sm"
                   placeholder={
-                    ch.hasSecret ? "Saved. Type to replace" : "Shared with your receiver"
+                    keepsStoredSecret(ch) ? "Saved. Type to replace" : "Shared with your receiver"
                   }
                   aria-describedby="channel-secret-helper-{i}"
                   value={ch.secret ?? ""}
@@ -504,7 +543,7 @@
                     channels[i].secret = e.currentTarget.value;
                   }}
                 />
-                {#if ch.hasSecret}
+                {#if keepsStoredSecret(ch)}
                   <Button
                     type="button"
                     variant="ghost"
@@ -522,10 +561,31 @@
               <p id="channel-secret-helper-{i}" class="text-xs text-muted-foreground">
                 Set this to have Nocturne sign each request with an
                 <code>X-Nocturne-Signature</code> header your receiver can verify. Leave blank if
-                your receiver does not check signatures.{#if ch.hasSecret}
+                your receiver does not check signatures.{#if
+                  keepsStoredSecret(ch) && !isDestinationWithheld(ch)
+                }
                   Changing the URL above does not carry the saved secret over. Enter it again.
                 {/if}
               </p>
+            </div>
+            <div class="flex items-start gap-3">
+              <Switch
+                id="channel-follow-ups-{i}"
+                class="mt-0.5"
+                aria-describedby="channel-follow-ups-helper-{i}"
+                checked={ch.sendsFollowUps ?? false}
+                onCheckedChange={(on) => {
+                  channels[i].sendsFollowUps = on;
+                }}
+              />
+              <div class="space-y-1">
+                <Label size="sm" for="channel-follow-ups-{i}">
+                  Also send a message when the alert ends or is acknowledged
+                </Label>
+                <p id="channel-follow-ups-helper-{i}" class="text-xs text-muted-foreground">
+                  Keep this off if your receiver treats each message as a new alert.
+                </p>
+              </div>
             </div>
           {/if}
           <div class="space-y-1.5">
@@ -546,7 +606,7 @@
     </div>
   {/each}
 
-  {#if relayRequirement === RelayChannelRequirement.NonRelayFirst && !hasNonRelayChannel}
+  {#if lacksNonRelayFirst}
     <p
       class="flex items-start gap-1.5 text-xs text-status-warning"
       data-testid="relay-non-relay-first"
@@ -554,7 +614,9 @@
       <TriangleAlert class="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />
       <span>
         An urgent low alert needs a channel that does not use Nocturne Relay.
-        {#if canEdit}
+        {#if canEdit && hasNonRelayChannel}
+          Under Repeat, set a channel that does not use Nocturne Relay to level 0, or add one here.
+        {:else if canEdit}
           Add a channel that does not use Nocturne Relay first.
         {/if}
       </span>
@@ -580,17 +642,21 @@
         </Button>
       {/snippet}
     </DropdownMenu.Trigger>
-    <DropdownMenu.Content class="w-80 max-h-96" align="start">
+    <DropdownMenu.Content
+      class="w-80 max-h-[min(24rem,var(--bits-dropdown-menu-content-available-height))]"
+      align="start"
+    >
       {#each channelOptions as o (o.type)}
         {@const Glyph = o.icon ?? Bell}
-        {@const linked = isLinked(o)}
+        {@const notSetUp = isNotSetUp(o.type)}
+        {@const linked = notSetUp || isLinked(o)}
+        {@const warning = unavailableText(o)}
         {@const catalogFailed =
           o.isDeviceAction === true && catalog === null && catalogQuery.error != null}
         {@const catalogPending = o.isDeviceAction === true && catalog === null && !catalogFailed}
         {@const pending = statusPending || catalogPending}
         {@const unavailable = statusFailed || catalogFailed}
         {@const waitsForNonRelay = needsNonRelayFirst(o.type)}
-        {@const noMailService = lacksMailService(o.type)}
         <DropdownMenu.Item
           class="items-start"
           disabled={pending || unavailable || waitsForNonRelay}
@@ -621,7 +687,7 @@
                 >
                   Loading
                 </span>
-              {:else if unavailable}
+              {:else if unavailable || notSetUp}
                 <span
                   class="rounded bg-muted px-1.5 py-0.5 text-2xs uppercase tracking-wide text-muted-foreground"
                 >
@@ -632,12 +698,6 @@
                   class="rounded bg-muted px-1.5 py-0.5 text-2xs uppercase tracking-wide text-muted-foreground"
                 >
                   Not linked
-                </span>
-              {:else if noMailService}
-                <span
-                  class="rounded bg-muted px-1.5 py-0.5 text-2xs uppercase tracking-wide text-muted-foreground"
-                >
-                  Not set up
                 </span>
               {:else if isRelayed(o.type)}
                 <span
@@ -650,9 +710,21 @@
             <span class="text-xs text-muted-foreground leading-tight">
               {channelDescription(o.type)}
             </span>
+            {#if warning}
+              <span
+                class="text-xs text-status-warning leading-tight"
+                data-testid="channel-option-unavailable"
+              >
+                {warning}
+              </span>
+            {/if}
             {#if waitsForNonRelay}
               <span class="text-xs text-status-warning leading-tight">
-                Add a channel that does not use Nocturne Relay first.
+                {#if hasNonRelayChannel}
+                  Under Repeat, set a channel that does not use Nocturne Relay to level 0 first.
+                {:else}
+                  Add a channel that does not use Nocturne Relay first.
+                {/if}
               </span>
             {/if}
           </span>

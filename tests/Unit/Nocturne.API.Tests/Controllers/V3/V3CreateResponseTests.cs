@@ -129,10 +129,25 @@ public class V3CreateResponseTests
 
         var result = await controller.CreateEntry(new Entry { Id = SubmittedId, Type = "sgv", Sgv = 120, Mills = SrvModified });
 
-        AssertDeduplicated(result, controller);
+        AssertDeduplicated(result, controller, written: true);
+        service.Verify(s => s.ReplaceEntryAsync(StoredId, It.IsAny<Entry>(), It.IsAny<CancellationToken>()), Times.Once);
         service.Verify(
             s => s.CreateEntriesAsync(It.IsAny<IEnumerable<Entry>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()),
             Times.Never);
+    }
+
+    [Fact]
+    public async Task An_entry_whose_match_is_gone_before_the_replace_is_created()
+    {
+        var stored = new Entry { Id = StoredId, Type = "sgv", Sgv = 120, Mills = SrvModified, SrvModified = SrvModified };
+        var (controller, service) = EntriesController(stored);
+        service.Setup(s => s.ReplaceEntryAsync(StoredId, It.IsAny<Entry>(), It.IsAny<CancellationToken>())).ReturnsAsync((Entry?)null);
+
+        var result = await controller.CreateEntry(new Entry { Id = SubmittedId, Type = "sgv", Sgv = 120, Mills = SrvModified });
+
+        result.Should().BeOfType<CreatedAtActionResult>();
+        service.Verify(
+            s => s.CreateEntriesAsync(It.IsAny<IEnumerable<Entry>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
@@ -237,12 +252,15 @@ public class V3CreateResponseTests
             .Setup(s => s.CheckForDuplicateEntryAsync(It.IsAny<string?>(), It.IsAny<string>(), It.IsAny<long>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(existing);
         service
+            .Setup(s => s.ReplaceEntryAsync(StoredId, It.IsAny<Entry>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((string _, Entry entry, CancellationToken _) => entry);
+        service
             .Setup(s => s.CreateEntriesAsync(It.IsAny<IEnumerable<Entry>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IEnumerable<Entry> e, WriteOrigin _, CancellationToken _) => new BulkWrite<Entry>(e.ToList(), 0));
         var controller = WithContext(new EntriesController(
             processing.Object,
             service.Object,
-            NullLogger<EntriesController>.Instance), body);
+            NullLogger<EntriesController>.Instance), body ?? "{}");
         return (controller, service);
     }
 
@@ -252,8 +270,14 @@ public class V3CreateResponseTests
         processing.Setup(p => p.ProcessTreatment(It.IsAny<Treatment>())).Returns<Treatment>(t => t);
         var service = new Mock<ITreatmentService>();
         service
-            .Setup(s => s.GetTreatmentByIdAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .Setup(s => s.GetUploadedTreatmentAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(existing);
+        service
+            .Setup(s => s.GetUploadsAtAsync(It.IsAny<long>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+        service
+            .Setup(s => s.ReplaceTreatmentAsync(SubmittedId, It.IsAny<Treatment>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((string _, Treatment _, CancellationToken _) => new Treatment { Id = StoredId, SrvModified = SrvModified });
         service
             .Setup(s => s.CreateTreatmentsAsync(It.IsAny<IEnumerable<Treatment>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IEnumerable<Treatment> t, WriteOrigin _, CancellationToken _) =>
@@ -261,7 +285,7 @@ public class V3CreateResponseTests
         var controller = WithContext(new TreatmentsController(
             processing.Object,
             service.Object,
-            NullLogger<TreatmentsController>.Instance), body);
+            NullLogger<TreatmentsController>.Instance), body ?? "{}");
         return (controller, service);
     }
 
@@ -269,7 +293,10 @@ public class V3CreateResponseTests
     {
         var service = new Mock<IDeviceStatusService>();
         service
-            .Setup(s => s.GetDeviceStatusByIdAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .Setup(s => s.GetDeviceStatusByUploadedIdAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(existing);
+        service
+            .Setup(s => s.ReplaceDeviceStatusAsync(StoredId, It.IsAny<DeviceStatus>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(existing);
         service
             .Setup(s => s.CreateDeviceStatusesAsync(
@@ -300,7 +327,7 @@ public class V3CreateResponseTests
             .Should().Be(DateTimeOffset.FromUnixTimeMilliseconds(lastModified).UtcDateTime.ToString("R"));
     }
 
-    private static void AssertDeduplicated(IActionResult result, ControllerBase controller)
+    private static void AssertDeduplicated(IActionResult result, ControllerBase controller, bool written = false)
     {
         var ok = result.Should().BeOfType<OkObjectResult>().Subject;
         var body = JsonSerializer.SerializeToElement(ok.Value);
@@ -309,14 +336,18 @@ public class V3CreateResponseTests
         body.GetProperty("status").GetInt32().Should().Be(200);
         body.GetProperty("isDeduplication").GetBoolean().Should().BeTrue();
         body.GetProperty("identifier").GetString().Should().Be(StoredId);
-        body.GetProperty("lastModified").GetInt64().Should().Be(SrvModified);
+        var lastModified = body.GetProperty("lastModified").GetInt64();
+        if (written)
+            lastModified.Should().BeCloseTo(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), 60_000);
+        else
+            lastModified.Should().Be(SrvModified);
         controller.Response.Headers["Last-Modified"].ToString()
-            .Should().Be(DateTimeOffset.FromUnixTimeMilliseconds(SrvModified).UtcDateTime.ToString("R"));
+            .Should().Be(DateTimeOffset.FromUnixTimeMilliseconds(lastModified).UtcDateTime.ToString("R"));
     }
 
     private static JsonElement Json(string json) => JsonDocument.Parse(json).RootElement.Clone();
 
-    private static T WithContext<T>(T controller, string? body = null) where T : ControllerBase
+    private static T WithContext<T>(T controller, string? body = "{}") where T : ControllerBase
     {
         var context = new DefaultHttpContext();
         if (body is not null)

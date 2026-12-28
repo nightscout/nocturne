@@ -13,7 +13,10 @@ interface CardElement {
   children?: unknown;
 }
 
-/** Every element in the tree. Card elements nest through `children`, which holds arrays as well as elements. */
+/**
+ * Every element in the tree. Card elements nest through `children`, which holds arrays as well as
+ * elements.
+ */
 function cardElements(node: unknown, found: CardElement[] = []): CardElement[] {
   if (Array.isArray(node)) {
     for (const child of node) cardElements(child, found);
@@ -28,25 +31,25 @@ function cardElements(node: unknown, found: CardElement[] = []): CardElement[] {
   return cardElements(el.children, found);
 }
 
-const props = (node: unknown) =>
-  cardElements(node).map((el) => el.props ?? {});
+const props = (node: unknown) => cardElements(node).map((el) => el.props ?? {});
 
 export function cardButtons(node: unknown): CardButton[] {
-  return props(node)
-    .flatMap((p) => (typeof p.id === "string" ? [{ id: p.id, value: str(p.value) }] : []));
+  return props(node).flatMap((p) =>
+    typeof p.id === "string" ? [{ id: p.id, value: str(p.value) }] : []
+  );
 }
 
 export function cardTitle(node: unknown): string | undefined {
-  return props(node).map((p) => str(p.title)).find((title) => title !== undefined);
+  return props(node)
+    .map((p) => str(p.title))
+    .find((title) => title !== undefined);
 }
 
 /** The text of every element whose sole child is a string, which includes button labels. */
 export function cardTexts(node: unknown): string[] {
   return cardElements(node)
     .map((el) =>
-      Array.isArray(el.children) && el.children.length === 1
-        ? str(el.children[0])
-        : undefined,
+      Array.isArray(el.children) && el.children.length === 1 ? str(el.children[0]) : undefined
     )
     .filter((text): text is string => text !== undefined);
 }

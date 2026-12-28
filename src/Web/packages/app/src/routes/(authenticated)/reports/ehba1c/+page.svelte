@@ -1,5 +1,8 @@
 <script lang="ts">
-  import { onMount } from "svelte";
+  import type { SensorRangeShare } from "#lib/api/index.js";
+  import { estimated } from "#lib/utils/shown-glucose.svelte.js";
+  import SensorRangeNote from "#lib/components/reports/SensorRangeNote.svelte";
+  import { onMount, tick } from "svelte";
   import { MediaQuery, SvelteMap } from "svelte/reactivity";
   import { LineChart, Tooltip } from "layerchart";
   import Loader2 from "@lucide/svelte/icons/loader-circle";
@@ -7,7 +10,7 @@
   import Plus from "@lucide/svelte/icons/plus";
   import Trash2 from "@lucide/svelte/icons/trash-2";
   import * as Card from "#lib/components/ui/card/index.js";
-  import { EmptyState } from "#lib/components/shared/index.js";
+  import { EmptyState, ReadFailed, ReadPending } from "#lib/components/shared/index.js";
   import { labResultArtwork } from "#lib/watercolour-icons.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import { Input } from "#lib/components/ui/input/index.js";
@@ -38,8 +41,13 @@
   import { bgLabel, formatLongDate, bgText } from "#lib/utils/formatting.js";
   import { startOfDay } from "#lib/utils/date-range.js";
   import { describeSubmitError } from "#lib/forms/submit-error.js";
-  import { setReportPrintMeta } from "#lib/components/reports/print/report-print.svelte.js";
+  import {
+    setReportPrintMeta,
+    setReportPrintPreparation,
+  } from "#lib/components/reports/print/report-print.svelte.js";
   import ChartKey from "#lib/components/charts/print/ChartKey.svelte";
+  import ExcludedTimeNotice from "#lib/components/reports/ExcludedTimeNotice.svelte";
+  import { reportToday, reportYear } from "#lib/reports/report-day.js";
   import TimeZoneNote from "#lib/components/reports/TimeZoneNote.svelte";
   import { CHART_TEXTURES, patternClass, type TextureKey } from "@nocturne/charts/core";
   import { fresh } from "#lib/api/fresh-query.js";
@@ -52,6 +60,7 @@
     estimatedA1cPercent: number;
     a1cDisplay?: A1cDisplayValue;
     weightedAverageGlucoseMgdl: number;
+    outsideSensorRange?: SensorRangeShare;
     readingCount: number;
     daysWithData: number;
   };
@@ -91,7 +100,10 @@
   let references = $state<A1cDisplayReferences>();
   let timeZoneReason = $state<TimeZoneUnavailableReason>();
 
-  let labResults = $state<LabHbA1cResult[]>([]);
+  /** Undefined until the list is read. */
+  let readLabs = $state<LabHbA1cResult[]>();
+  let labReadFailed = $state(false);
+  const labResults = $derived(readLabs ?? []);
   let newLabDate = $state("");
   let newLabValue = $state("");
   let newLabNote = $state("");
@@ -124,6 +136,7 @@
         estimatedA1cPercent: point.estimatedA1cPercent ?? 0,
         a1cDisplay: point.a1cDisplay,
         weightedAverageGlucoseMgdl: point.weightedAverageGlucoseMgdl ?? 0,
+        outsideSensorRange: point.outsideSensorRange,
         readingCount: point.readingCount ?? 0,
         daysWithData: point.daysWithData ?? 0,
       });
@@ -219,25 +232,41 @@
   let labResultsReread = false;
 
   async function readLabResults() {
-    const results =
-      (await sent.take<LabHbA1cResult[]>("getLabResults")) ?? (await fresh(labResultsApi.getAll()));
-    // The form works while the page loads, and this list can be older than what it saved.
-    if (!labResultsReread) labResults = results ?? [];
+    try {
+      const results =
+        (await sent.take<LabHbA1cResult[]>("getLabResults")) ??
+        (await fresh(labResultsApi.getAll()));
+      // The form works while the page loads, and this list can be older than what it saved.
+      if (!labResultsReread) readLabs = results ?? [];
+    } catch (err) {
+      labReadFailed = true;
+      console.error("Failed to load lab results:", err);
+    }
   }
 
   async function rereadLabResults() {
     const results = await fresh(labResultsApi.getAll());
     labResultsReread = true;
-    labResults = results ?? [];
+    readLabs = results ?? [];
   }
 
   function readTimelines(years: number[] | undefined): Promise<EHbA1cTimelineResponse[]> {
     return Promise.all(
-      (years?.length ? years : [new Date().getFullYear()]).map((year) =>
+      (years?.length ? years : [Number(reportToday().slice(0, 4))]).map((year) =>
         fresh(getEHbA1cTimeline({ year }))
       )
     );
   }
+
+  let excludedTime = $state<ExcludedTimeNotice>();
+  let settled!: () => void;
+  const loaded = new Promise<void>((resolve) => (settled = resolve));
+  // The note reads the years only once the page has read which years there are.
+  setReportPrintPreparation(async () => {
+    await loaded;
+    await tick();
+    await excludedTime?.settle();
+  });
 
   async function loadAll() {
     loading = true;
@@ -258,6 +287,7 @@
       console.error("Failed to load eHbA1c timeline:", err);
     } finally {
       loading = false;
+      settled();
     }
   }
 
@@ -399,6 +429,10 @@
 </script>
 
 <div class="@container space-y-6">
+  <ExcludedTimeNotice
+    bind:this={excludedTime}
+    periods={timelines.flatMap(({ year }) => (year === undefined ? [] : [reportYear(year)]))}
+  />
   <Card.Root>
     <Card.Header class="flex flex-row flex-wrap items-start justify-between gap-4">
       <div>
@@ -449,31 +483,39 @@
           <div class="mb-4 flex flex-wrap items-baseline gap-x-6 gap-y-1">
             <div>
               <span class="text-3xl font-semibold tabular-nums">
-                {formatA1c(latest.a1cDisplay)}
+                {estimated(formatA1c(latest.a1cDisplay), !!latest.outsideSensorRange)}
               </span>
               <span class="ml-2 text-sm text-muted-foreground">
                 latest estimate ({formatLongDate(latest.date)})
               </span>
             </div>
             <div class="text-sm text-muted-foreground">
-              Weighted mean glucose: {bgText(latest.weightedAverageGlucoseMgdl)}
+              Weighted mean glucose:
+              {estimated(bgText(latest.weightedAverageGlucoseMgdl), !!latest.outsideSensorRange)}
               {bgLabel()}
             </div>
             <div class="text-sm text-muted-foreground">
               Highest:
               <span class="font-medium text-foreground">
-                {formatA1c(extremes.highest.a1cDisplay)}
+                {estimated(
+                  formatA1c(extremes.highest.a1cDisplay),
+                  !!extremes.highest.outsideSensorRange
+                )}
               </span>
               ({formatLongDate(extremes.highest.date)})
             </div>
             <div class="text-sm text-muted-foreground">
               Lowest:
               <span class="font-medium text-foreground">
-                {formatA1c(extremes.lowest.a1cDisplay)}
+                {estimated(
+                  formatA1c(extremes.lowest.a1cDisplay),
+                  !!extremes.lowest.outsideSensorRange
+                )}
               </span>
               ({formatLongDate(extremes.lowest.date)})
             </div>
           </div>
+          <SensorRangeNote share={latest.outsideSensorRange} ofReadings />
         {/if}
 
         <div class="h-[320px] w-full @md:h-[400px]" data-testid="ehba1c-chart">
@@ -534,7 +576,10 @@
                           <span>{a1cLabel(true)}</span>
                         </span>
                         <span class="font-mono font-medium tabular-nums">
-                          {formatA1c(eHbA1cPoint.a1cDisplay)}
+                          {estimated(
+                            formatA1c(eHbA1cPoint.a1cDisplay),
+                            !!eHbA1cPoint.outsideSensorRange
+                          )}
                         </span>
                       </div>
                     {/if}
@@ -585,7 +630,7 @@
     </Card.Content>
   </Card.Root>
 
-  <Card.Root class={labResults.length === 0 ? "print:hidden" : undefined}>
+  <Card.Root class={readLabs?.length || labReadFailed ? undefined : "print:hidden"}>
     <Card.Header>
       <Card.Title>Lab results</Card.Title>
       <p class="hidden text-sm text-muted-foreground print:block">
@@ -600,7 +645,14 @@
       </Card.Description>
     </Card.Header>
     <Card.Content class="space-y-4">
-      {#if labResults.length === 0}
+      {#if readLabs === undefined && labReadFailed}
+        <ReadFailed
+          compact
+          message="Could not load the lab results. Reload the page to try again."
+        />
+      {:else if readLabs === undefined}
+        <ReadPending />
+      {:else if labResults.length === 0}
         <EmptyState art={labResultArtwork} size="compact" title="No lab results added yet" />
       {:else}
         <ul class="divide-border divide-y">

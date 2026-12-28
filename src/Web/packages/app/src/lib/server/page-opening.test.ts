@@ -31,6 +31,7 @@ const reads = vi.hoisted(() => {
       "getHourlyPatterns",
       "getInsulinDeliveryStatistics",
       "getRangeAnalytics",
+      "getTimeInRangeTrend",
       "getWeekdayAverages"
     ),
     chart: named("getChartData"),
@@ -51,6 +52,7 @@ const reads = vi.hoisted(() => {
       "getDailyBasalBolusReport",
       "getDataQualityReport",
       "getErroneousReadingsReport",
+      "getGlucoseGapsReport",
       "getHourlyDeliveryReport",
       "getInsulinDeliveryReport",
       "getReadingCount",
@@ -113,6 +115,21 @@ describe("the reads a page opens with", () => {
     expect(opening?.answers[openingKey("getYearSummary", { year: 2026 })]).toBeInstanceOf(Promise);
   });
 
+  it("come with a pulse that ends once all of them are answered", async () => {
+    let answer!: (value: unknown) => void;
+    reads.overviews.getYearSummary.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    const ended = vi.fn();
+    const opening = await open(YEAR_OVERVIEW);
+    void opening?.pulse.next.then(ended);
+    await opening?.answers[openingKey("getAvailableYears")];
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(ended).not.toHaveBeenCalled();
+
+    answer({});
+
+    await vi.waitFor(() => expect(ended).toHaveBeenCalledExactlyOnceWith(null));
+  });
+
   it("cover the instants of the range where a report asks over them", async () => {
     const opening = await open(EXECUTIVE_SUMMARY, "days=14&from=2026-02-01&to=2026-02-14");
 
@@ -153,6 +170,12 @@ describe("the reads a page opens with", () => {
       },
     ],
     ["comparison", "", { getReportsToday: {} }],
+    ["trends", "", { getTimeInRangeTrend: { period: "ThreeMonths", bucketSize: "Week" } }],
+    [
+      "trends",
+      "?period=SixMonths&by=Month",
+      { getTimeInRangeTrend: { period: "SixMonths", bucketSize: "Month" } },
+    ],
     ["ehba1c", "", { getAvailableYears: {}, getLabResults: {}, getEHbA1cTimelines: {} }],
     ["data-quality", "", { getCompressionLowSuggestions: {}, getRejectedUploads: { limit: 1 } }],
     ["data-quality/compression-lows", "", { getCompressionLowSuggestions: {} }],
@@ -198,9 +221,12 @@ describe("the reads a page opens with", () => {
       },
     ],
     ["steps", "", { getActogramRange: FORTNIGHT }],
+    // A link that names only a number of days asks for the days it stands for, as the page does.
+    ["treatments", "?days=7&isDefault=false", { getTreatmentsData: { days: 7, ...SEVEN_DAYS } }],
     ["heart-rate", "", { getActogramRange: FORTNIGHT }],
     ["treatments", "", { getTreatmentsData: { days: 7, ...SEVEN_DAYS } }],
     ["battery", "", { getBatteryReportData: { ...SEVEN_DAYS, cycleLimit: 50 } }],
+    ["data-quality/gaps", "", { getGlucoseGapsReport: { days: 14, ...FORTNIGHT } }],
     ["data-quality/sensor-integrity", "", { getDataQualityReport: { days: 14, ...FORTNIGHT } }],
     [
       "loop-analysis/recurring-events",

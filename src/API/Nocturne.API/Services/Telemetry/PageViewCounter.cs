@@ -17,7 +17,14 @@ public sealed class PageViewCounter(IOptions<PageCountsOptions> options, TimePro
     private readonly Lock _gate = new();
     private Dictionary<(DateOnly Date, string RouteId), long> _pending = [];
 
-    public bool Enabled => options.Value.Enabled;
+    /// <summary>
+    /// Whether views are taken in. <see cref="PageViewCountFlusher"/> drops them unstored while usage
+    /// tracking is opted out of, unless <see cref="OutlivesOptOut"/>.
+    /// </summary>
+    public bool Enabled => options.Value.Enabled != false;
+
+    /// <summary>Whether the operator turned page counts on in the settings, so they are kept after an opt-out.</summary>
+    public bool OutlivesOptOut => options.Value.Enabled == true;
 
     /// <summary>
     /// Counts one view of <paramref name="routeId"/> today. Does nothing while page counts are off

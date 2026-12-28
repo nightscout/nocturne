@@ -18,23 +18,16 @@ namespace Nocturne.Core.Contracts.V4.Repositories;
 public interface IV4Repository<T> where T : class, IV4Record
 {
     /// <summary>
-    /// Retrieve a page of records filtered by time range, device, and data source.
+    /// A page of the records in [<paramref name="from"/>, <paramref name="to"/>], where a null bound is open,
+    /// newest first when <paramref name="descending"/> is <c>true</c> and otherwise oldest first. A null
+    /// <paramref name="device"/> or <paramref name="source"/> (such as a connector name) filters nothing.
     /// </summary>
-    /// <param name="from">Inclusive start of the time window, or <c>null</c> for no lower bound.</param>
-    /// <param name="to">Inclusive end of the time window, or <c>null</c> for no upper bound.</param>
-    /// <param name="device">Optional device identifier filter.</param>
-    /// <param name="source">Optional data source filter (e.g., connector name).</param>
-    /// <param name="limit">Maximum number of records to return.</param>
-    /// <param name="offset">Number of records to skip for pagination.</param>
-    /// <param name="descending">When <c>true</c>, results are ordered newest-first; otherwise oldest-first.</param>
-    /// <returns>Matching records in the requested order.</returns>
     Task<IEnumerable<T>> GetAsync(DateTime? from, DateTime? to, string? device, string? source,
         int limit, int offset, bool descending, CancellationToken ct = default);
 
     /// <summary>
     /// Retrieve a single record by its UUID v7 identifier.
     /// </summary>
-    /// <param name="id">UUID v7 record identifier.</param>
     /// <returns>The record, or <c>null</c> if not found.</returns>
     Task<T?> GetByIdAsync(Guid id, CancellationToken ct = default);
 
@@ -45,17 +38,15 @@ public interface IV4Repository<T> where T : class, IV4Record
     /// Retrieve the first record whose UUID falls within <c>[low, high]</c>. Used to resolve a
     /// 24-hex Mongo ObjectId (the first 24 hex of a UUID, emitted on the legacy API) back to its
     /// record via a uuid prefix range. Postgres orders <c>uuid</c> byte-wise, so the range selects
-    /// exactly the UUIDs sharing that hex prefix.
+    /// exactly the UUIDs sharing that hex prefix: from the ObjectId followed by <c>00000000</c> to the
+    /// ObjectId followed by <c>ffffffff</c>.
     /// </summary>
-    /// <param name="low">Inclusive lower bound (objectId + <c>00000000</c>).</param>
-    /// <param name="high">Inclusive upper bound (objectId + <c>ffffffff</c>).</param>
     /// <returns>The matching record, or <c>null</c>.</returns>
     Task<T?> GetByGuidRangeAsync(Guid low, Guid high, CancellationToken ct = default);
 
     /// <summary>
     /// Persist a new record and return the saved entity with any server-assigned fields populated.
     /// </summary>
-    /// <param name="origin">Whether this is a live write (broadcast) or a backfill import (silent).</param>
     /// <returns>The created record as persisted.</returns>
     /// <exception cref="RecreationBlockedException">
     /// The record's external identity — its (DataSource, SyncIdentifier) or its LegacyId — is
@@ -66,9 +57,6 @@ public interface IV4Repository<T> where T : class, IV4Record
     /// <summary>
     /// Replace an existing record identified by <paramref name="id"/> with the supplied data.
     /// </summary>
-    /// <param name="id">UUID v7 identifier of the record to update.</param>
-    /// <param name="model">Updated record data.</param>
-    /// <param name="origin">Whether this is a live write (broadcast) or a backfill import (silent).</param>
     /// <returns>The updated record as persisted.</returns>
     Task<T> UpdateAsync(Guid id, T model, WriteOrigin origin, CancellationToken ct = default);
 
@@ -77,15 +65,11 @@ public interface IV4Repository<T> where T : class, IV4Record
     /// linked it to, unless the record type keeps them (a device change the other copies still
     /// stand for).
     /// </summary>
-    /// <param name="id">UUID v7 identifier of the record to delete.</param>
-    /// <param name="origin">Whether this is a live write (broadcast) or a backfill import (silent).</param>
     Task DeleteAsync(Guid id, WriteOrigin origin, CancellationToken ct = default);
 
     /// <summary>
     /// Restore a soft-deleted record by clearing its DeletedAt timestamp.
     /// </summary>
-    /// <param name="id">UUID v7 identifier of the soft-deleted record.</param>
-    /// <param name="origin">Whether this is a live write (broadcast) or a backfill import (silent).</param>
     /// <returns>The restored record.</returns>
     /// <exception cref="KeyNotFoundException">If no soft-deleted record with the given ID exists.</exception>
     /// <exception cref="RecreationBlockedException">
@@ -96,8 +80,6 @@ public interface IV4Repository<T> where T : class, IV4Record
     /// <summary>
     /// Restore multiple soft-deleted records by clearing their DeletedAt timestamps.
     /// </summary>
-    /// <param name="ids">UUID v7 identifiers of the soft-deleted records.</param>
-    /// <param name="origin">Whether this is a live write (broadcast) or a backfill import (silent).</param>
     /// <returns>
     /// The restored records (only those that were actually soft-deleted), and the ids left deleted
     /// per <see cref="BulkRestoreResult{T}.Conflicts"/>.
@@ -107,9 +89,6 @@ public interface IV4Repository<T> where T : class, IV4Record
     /// <summary>
     /// Retrieve soft-deleted records for the "trash" view, ordered by deletion date (newest first).
     /// </summary>
-    /// <param name="limit">Maximum number of records to return.</param>
-    /// <param name="offset">Number of records to skip for pagination.</param>
-    /// <returns>Soft-deleted records ordered by DeletedAt descending.</returns>
     Task<IEnumerable<T>> GetDeletedAsync(int limit, int offset, CancellationToken ct = default);
 
     /// <summary>
@@ -121,10 +100,5 @@ public interface IV4Repository<T> where T : class, IV4Record
     /// <summary>
     /// Count the records <see cref="GetAsync"/> pages through for the same filters.
     /// </summary>
-    /// <param name="from">Inclusive start of the time window, or <c>null</c> for no lower bound.</param>
-    /// <param name="to">Inclusive end of the time window, or <c>null</c> for no upper bound.</param>
-    /// <param name="device">Optional device identifier filter.</param>
-    /// <param name="source">Optional data source filter.</param>
-    /// <returns>Number of matching records.</returns>
     Task<int> CountAsync(DateTime? from, DateTime? to, string? device, string? source, CancellationToken ct = default);
 }

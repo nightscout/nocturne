@@ -1,8 +1,9 @@
-import { ConnectorSyncReason } from "#lib/api/index.js";
+import { ConnectorRead, ConnectorSourceEnd, ConnectorSyncReason } from "#lib/api/index.js";
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { describe, it, expect } from "vitest";
-import { SyncPhase, type SyncResult } from "@nocturne/api-client";
+import { page as pageState } from "$app/state";
+import { SyncDataType, SyncPhase, type SyncResult } from "@nocturne/api-client";
 import type { SyncProgressEvent } from "#lib/websocket/types.js";
 
 import ManualSyncDialog from "./ManualSyncDialog.svelte";
@@ -69,6 +70,32 @@ describe("ManualSyncDialog", () => {
     await expect.element(page.getByText(/\dms$/)).not.toBeInTheDocument();
   });
 
+  it("names the read that failed and the number of the answer", async () => {
+    await renderDialog({
+      gluroo: {
+        success: false,
+        reason: ConnectorSyncReason.FetchFailed,
+        failedRead: { read: ConnectorRead.Profiles, status: 400 },
+      },
+    });
+
+    await expect.element(page.getByText("(Profiles, 400)")).toBeVisible();
+  });
+
+  it("says that the source ended beside why the sync failed", async () => {
+    await renderDialog({
+      dexcom: {
+        success: false,
+        reason: ConnectorSyncReason.SourceUnreachable,
+        sourceEnd: ConnectorSourceEnd.MyLifeCloud,
+      },
+    });
+
+    await expect
+      .element(page.getByText(/The service did not answer.*mylife Cloud ends/))
+      .toBeVisible();
+  });
+
   it("reports a partial outcome with the failed connector's message", async () => {
     await renderDialog({
       dexcom: { success: true, durationMs: 900 },
@@ -86,20 +113,20 @@ describe("ManualSyncDialog", () => {
     await expect.element(page.getByText("40ms")).toBeVisible();
   });
 
-  it("reports the count a failed sync still landed", async () => {
+  it("counts only what was saved when the save of another kind of data failed", async () => {
     await renderDialog({
       dexcom: {
         success: false,
         reason: ConnectorSyncReason.PublishFailed,
-        errors: ["Failed to sync Notes: the source refused the request"],
-        itemsSynced: { Glucose: 288, Boluses: 12 },
+        errors: ["Boluses publish failed"],
+        itemsSynced: { Glucose: 288, Boluses: 0 },
       },
     });
 
     await expect
       .element(page.getByText("Nocturne could not save the data it fetched. Try again later."))
       .toBeVisible();
-    await expect.element(page.getByText("300 items synced")).toBeVisible();
+    await expect.element(page.getByText("288 items synced")).toBeVisible();
   });
 
   it("reports a zero count for a failed sync that landed nothing", async () => {
@@ -164,6 +191,7 @@ describe("ManualSyncDialog", () => {
 
   // A refused record was answered but not stored; without the count the sync reads as clean.
   it("says how many records could not be stored and where they are kept", async () => {
+    pageState.data = { user: { name: "Anna" }, effectivePermissions: ["tenant.settings"] };
     await renderDialog({
       dexcom: {
         success: true,
@@ -201,9 +229,52 @@ describe("ManualSyncDialog", () => {
 
     await expect
       .element(
-        page.getByText(/1 dose was not added or updated because Nocturne could not read the amount/)
+        page.getByText(
+          /1 dose was not added or updated because Nocturne could not read the amount or the time/
+        )
       )
       .toBeVisible();
+  });
+
+  it("names a type the token has no right to read under a good sync", async () => {
+    await renderDialog({
+      dexcom: {
+        success: true,
+        itemsSynced: { Glucose: 3 },
+        typesNotPermitted: [SyncDataType.Sleep],
+      },
+    });
+
+    await expect
+      .element(page.getByText(/The token has no right to read sleep sessions/))
+      .toBeVisible();
+  });
+
+  it("names the days the source did not answer for", async () => {
+    await renderDialog({
+      tandem: {
+        success: true,
+        itemsSynced: { Boluses: 12 },
+        unansweredDays: [{ from: "2026-03-29", through: "2026-04-25" }],
+      },
+    });
+
+    await expect.element(page.getByText(/The source did not send the data for/)).toBeVisible();
+  });
+
+  it("says that the next syncs get what a sync left out", async () => {
+    await renderDialog({
+      nightscout: {
+        success: true,
+        itemsSynced: { Glucose: 10 },
+        historyToCome: {
+          from: new Date(2026, 4, 1).toISOString(),
+          to: new Date(2026, 4, 15).toISOString(),
+        },
+      },
+    });
+
+    await expect.element(page.getByText(/^In the next syncs, Nocturne gets/)).toBeVisible();
   });
 
   it("says how many records another source holds", async () => {

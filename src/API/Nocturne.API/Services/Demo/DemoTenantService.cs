@@ -408,7 +408,10 @@ public sealed class DemoTenantService : IDemoPersonaReader
             {
                 var created = await _tenantService.CreateWithoutOwnerAsync(slug, person.DisplayName, ct);
                 var createdTenant = (await _tenants.GetAsync(created.Id, ct))!;
-                await _tenants.UpdateAsync(
+                // The resolved tenant context carries IsDemo, which lets a site with no owner past setup.
+                await TenantRowWrites.EditAsync(
+                    _factory,
+                    _tenantRows,
                     created.Id,
                     TenantDefaults(createdTenant) with
                     {
@@ -417,8 +420,6 @@ public sealed class DemoTenantService : IDemoPersonaReader
                         DemoConfig = new DemoConfigEdit(Kind: DemoTenantKind.Person),
                     },
                     ct);
-                // The resolved tenant context carries IsDemo, which lets a site with no owner past setup.
-                TenantCacheEviction.Evict(_tenantRows, created.Slug);
                 tenant = (await _tenants.GetAsync(created.Id, ct))!;
             }
             else if (!IsDemoPerson(tenant))
@@ -495,18 +496,18 @@ public sealed class DemoTenantService : IDemoPersonaReader
         // One unit, pinned to the tenant: a new role, the Public grant and the demo member, with its
         // subject, land together.
         await using var unit = await DbUnitOfWork.OpenForTenantAsync(_factory, tenantId, ct);
-        var tenants = new TenantRepository(unit);
         var members = new TenantMembershipRepository(unit, _linkRoute);
         var subjects = new SubjectRepository(unit, _linkRoute, _time);
 
         await unit.CommitAsync(async t =>
         {
+            unit.EvictAtEnd(() => _publicAccessCache.Evict(tenantId));
+            await TenantRowWrites.StageEditAsync(unit, _tenantRows, tenantId, TenantDefaults(tenant), t);
+
             var publicMember = await members.FindPublicMemberAsync(tenantId, t);
             var demoMember = await members.FindMemberByUsernameAsync(tenantId, DemoMemberUsername, t);
             await unit.LockMembershipsAsync(
                 tenantId, new[] { publicMember, demoMember }.OfType<TenantMemberRecord>().Select(m => m.SubjectId), t);
-
-            await tenants.UpdateAsync(tenantId, TenantDefaults(tenant), t);
 
             var demoRoleId = await EnsureDemoRoleAsync(members, tenantId, t);
             await unit.Context.SaveChangesAsync(t);
@@ -516,10 +517,6 @@ public sealed class DemoTenantService : IDemoPersonaReader
 
             await unit.Context.SaveChangesAsync(t);
         }, ct);
-
-        // The Public membership's permissions and history limit were just rewritten, and
-        // misses are cached too — evict so the share host sees the new grant at once.
-        _publicAccessCache.Evict(tenantId);
     }
 
     /// <summary>
@@ -648,13 +645,14 @@ public sealed class DemoTenantService : IDemoPersonaReader
     /// </remarks>
     private async Task WipeAsync(Guid tenantId, CancellationToken ct)
     {
-        await using (var unit = await DbUnitOfWork.OpenPlatformAsync(_factory, ct))
+        await using var unit = await DbUnitOfWork.OpenPlatformAsync(_factory, ct);
+        var tenants = new TenantRepository(unit);
+        try
         {
-            var tenants = new TenantRepository(unit);
-
             await unit.CommitAsync(async token =>
             {
-                if (await tenants.GetAsync(tenantId, token) is not { } current)
+                unit.EvictAtEnd(() => _publicAccessCache.Evict(tenantId));
+                if (await TenantRowWrites.ReadToReplaceAsync(unit, tenants, _tenantRows, tenantId, token) is not { } current)
                     return;
                 await tenants.DeleteAsync(tenantId, token);
                 await unit.Context.SaveChangesAsync(token);
@@ -663,10 +661,12 @@ public sealed class DemoTenantService : IDemoPersonaReader
                 await unit.Context.SaveChangesAsync(token);
             }, ct);
         }
-
-        // The wipe empties the tables but not the tenant cache, so without this the demo keeps
-        // serving the data it just deleted until each entry's TTL expires.
-        await _cache.RemoveTenantAsync(tenantId, ct);
+        finally
+        {
+            // The wipe empties the tables but not the tenant cache, so without this the demo keeps
+            // serving the data it just deleted until each entry's TTL expires.
+            await _cache.RemoveTenantAsync(tenantId, CancellationToken.None);
+        }
     }
 
     /// <summary>
@@ -745,16 +745,15 @@ public sealed class DemoTenantService : IDemoPersonaReader
     /// one, and leaving it would keep publicly-obtainable credentials alive against that
     /// tenant across every reset. That holds for an owner's membership too, so the removal
     /// does not refuse a last owner. It holds the owner lock of each tenant and names the
-    /// ones it leaves without an owner, which is logged.
+    /// ones it leaves without an owner, which is logged. <paramref name="leftOwnerless"/> is not
+    /// logged: it is the site of a demo clinic person whose owner this is, left without an owner
+    /// on purpose.
     /// </para>
     /// <para>
     /// <c>subjects</c> and <c>tenant_members</c> are not tenant-scoped, so these reads see
     /// every tenant — which is what makes the cleanup complete.
     /// </para>
     /// </remarks>
-    /// <param name="leftOwnerless">
-    /// The site of a demo clinic person whose owner this is: it is left without an owner on purpose, so it is not logged.
-    /// </param>
     private async Task RetireDemoSubjectAsync(Guid? subjectId, CancellationToken ct, Guid? leftOwnerless = null)
     {
         if (subjectId is null)

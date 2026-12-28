@@ -209,6 +209,14 @@ public class OidcController : ControllerBase
     /// <param name="state">State parameter for CSRF verification.</param>
     /// <param name="error">Error code from provider (if any).</param>
     /// <param name="error_description">Error description from provider.</param>
+    /// <param name="providerUser">
+    /// The name Sign in with Apple posted for the user, protected by Nocturne; only the redirect from the Apple form post
+    /// carries it.
+    /// </param>
+    /// <param name="iss">
+    /// The issuer that sent the callback (RFC 9207). A Nocturne Relay sign-in is refused when it is absent or names another
+    /// issuer.
+    /// </param>
     /// <returns>Redirect to return URL with session cookie set.</returns>
     /// <remarks>
     /// Flow: verifies state cookie against the state parameter, exchanges code for tokens
@@ -310,7 +318,7 @@ public class OidcController : ControllerBase
                 {
                     await _auditService.LogAsync(AuthAuditEventType.FailedAuth, result.SubjectId, success: false,
                         ipAddress: HttpContext.GetClientAddress(), userAgent: Request.Headers.UserAgent,
-                        errorMessage: "not_a_member",
+                        errorMessage: SignInRefusal.NotAMember.ToWireString(),
                         detailsJson: NotAMemberDetails(result));
                 }
 
@@ -1018,14 +1026,14 @@ public class OidcController : ControllerBase
             ? JsonSerializer.Serialize(new
             {
                 method = "oidc",
-                reason = "not_a_member",
+                reason = SignInRefusal.NotAMember.ToWireString(),
                 providerId = result.ProviderId,
                 externalIdentityDigest = digest,
             })
             : JsonSerializer.Serialize(new
             {
                 method = "oidc",
-                reason = "not_a_member",
+                reason = SignInRefusal.NotAMember.ToWireString(),
                 providerId = result.ProviderId,
             });
 

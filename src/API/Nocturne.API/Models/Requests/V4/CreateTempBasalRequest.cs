@@ -55,9 +55,10 @@ public class CreateTempBasalRequest : IBulkUpsertRequest
     public Guid? CorrelationId { get; set; }
 
     /// <summary>
-    /// Temporary basal rate in units per hour. Zero is valid (zero-temp).
+    /// Temporary basal rate in units per hour. Zero is valid (zero-temp). Required unless
+    /// <see cref="IsCancel"/> is set.
     /// </summary>
-    public double Rate { get; set; }
+    public double? Rate { get; set; }
 
     /// <summary>
     /// Planned duration in minutes; the span end is computed as timestamp + duration.

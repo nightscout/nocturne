@@ -1,8 +1,8 @@
-using System.Globalization;
 using System.Text.Json;
 using FluentAssertions;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Models.Alerts;
+using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 
 namespace Nocturne.Core.Models.Tests.Alerts;
@@ -138,18 +138,22 @@ public class AlertPresetsTests
     [Fact]
     public void ARateBodyWritesANegativeRateAsJsonInACultureWithAUnicodeMinusSign()
     {
-        var previous = CultureInfo.CurrentCulture;
-        CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("sv-SE");
-        try
-        {
-            using var json = JsonDocument.Parse(AlertPresets.RateBody("<", -3.0m));
+        using var _ = new CultureScope("sv-SE");
+        using var json = JsonDocument.Parse(AlertPresets.RateBody("<", -3.0m));
 
-            json.RootElement.GetProperty("value").GetDecimal().Should().Be(-3.0m);
-        }
-        finally
-        {
-            CultureInfo.CurrentCulture = previous;
-        }
+        json.RootElement.GetProperty("value").GetDecimal().Should().Be(-3.0m);
+    }
+
+    /// <summary>A preset linked over an unrelated one would silence it: an open high would keep a low quiet.</summary>
+    [Fact]
+    public void OnlyTheUrgentLowSupersedesOthersAndOnlyTheLowsBelowIt()
+    {
+        var links = from higher in AlertPresets.All
+                    from lower in AlertPresets.All
+                    where AlertPresets.Supersedes(higher.Id, lower.Id)
+                    select (higher.Id, lower.Id);
+
+        links.Should().BeEquivalentTo([("urgent_low", "low"), ("urgent_low", "urgent_low_soon")]);
     }
 
     [Fact]

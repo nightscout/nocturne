@@ -1,6 +1,7 @@
 import { render } from "vitest-browser-svelte";
 import { page, userEvent } from "vitest/browser";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { isBelow, onPhone } from "#lib/test-stubs/touch-device.js";
 import { flushSync } from "svelte";
 import { error } from "@sveltejs/kit";
 import { page as pageState } from "$app/state";
@@ -31,6 +32,7 @@ import { makeRule } from "./flag-rule-fixtures.js";
 import { makePerson, makeReview, makeReviewEntry } from "./people-fixtures.js";
 import { handlers } from "./people-overview-mock.js";
 import { pendingQuery, remoteQuery } from "#lib/test-stubs/remote-resource.js";
+import { overlayFocused } from "#lib/test-utils/overlay-focus.js";
 import { RULES_PENDING_REREAD_MS } from "./people-overview.svelte.js";
 
 const BIRCH = "0193b6a0-0000-7000-8000-000000000001";
@@ -281,7 +283,7 @@ const menuItem = (name: string | RegExp) => page.getByRole("menuitem", { name })
 
 async function openFilterMenu() {
   await filterMenu().click();
-  await expect.element(page.getByRole("menu")).toBeVisible();
+  await overlayFocused();
 }
 
 async function chooseView(name: string | RegExp) {
@@ -2007,6 +2009,21 @@ describe("managing views", () => {
     await expect.element(page.getByTestId("people-view-draft")).toBeVisible();
     await expect.element(dialog().getByRole("textbox", { name: "Name" })).toHaveFocus();
   }
+
+  describe("on a phone", () => {
+    onPhone();
+
+    it("puts the buttons of a view below its name", async () => {
+      await openAt("");
+      await manage();
+      const row = page.getByTestId("people-view-row").first();
+      const buttons = row.getByRole("button").elements();
+      const name = row.element().querySelector("span")!;
+
+      expect(buttons).toHaveLength(4);
+      for (const button of buttons) expect(isBelow(button, name)).toBe(true);
+    });
+  });
 
   it("offers in the editor's Sort what the toolbar menu offers", async () => {
     state.review = makeReview(PEOPLE.map((slug) => makeReviewEntry(makePerson({ slug }))));

@@ -138,7 +138,8 @@ internal sealed class TreatmentsDataset : ReportDataset<TreatmentsParameters>
         double? DurationMinutes = null,
         bool? Automatic = null,
         string? Detail = null,
-        double? GlucoseMgdl = null);
+        double? GlucoseMgdl = null,
+        bool IsMomentary = false);
 
     /// <summary>The kinds of record each field carries a value of; a chart layer reads only the kinds of the fields it draws.</summary>
     private static readonly IReadOnlyDictionary<string, ReportTreatmentType[]> KindsOfField = new Dictionary<string, ReportTreatmentType[]>
@@ -203,6 +204,7 @@ internal sealed class TreatmentsDataset : ReportDataset<TreatmentsParameters>
                     ? $"The table holds the latest {latest.Count} of {kept.Count} records; the counts cover all of them."
                     : $"The table holds every record, newest last.",
             SentenceAbout = kept.Count == 0 ? null : [],
+            AxisMaxima = ReportDatasetOutput.BasalAxisMaxima("rate", latest.Select(r => (r.Rate, r.IsMomentary))),
             CompleteFrom = completeFrom,
             CutNote = cutNote,
             Context = $"{ReportFacts.Window(request.From, request.To, request.Clock)}. {ReportFacts.Plural(kept.Count, "record")}.",
@@ -229,11 +231,11 @@ internal sealed class TreatmentsDataset : ReportDataset<TreatmentsParameters>
         var records = await new TreatmentRecordsReader(services).ReadAsync(kinds.Select(KindOf), granted, from, to, ct);
         List<Record> rows =
         [
-            .. records.Boluses.Select(b => new Record(b.Mills, ReportTreatmentType.Bolus, Insulin: b.Insulin, Automatic: b.Automatic,
+            .. services.GetRequiredService<InsulinDeliveryReader>().GivenSoFar(records.Boluses).Select(b => new Record(b.Mills, ReportTreatmentType.Bolus, Insulin: b.Insulin, Automatic: b.Automatic,
                 Detail: b.BolusType?.ToString())),
             .. records.CarbIntakes.Select(c => new Record(c.Mills, ReportTreatmentType.Carbs, Carbs: c.Carbs)),
             .. records.TempBasals.Select(t => new Record(t.StartMills, ReportTreatmentType.TempBasal, Rate: t.DeliveredRate(),
-                DurationMinutes: Minutes(t.StartTimestamp, t.EndTimestamp), Detail: t.Origin.ToString())),
+                DurationMinutes: Minutes(t.StartTimestamp, t.EndTimestamp), Detail: t.Origin.ToString(), IsMomentary: t.IsMomentary)),
             .. records.Notes.Select(n => new Record(n.Mills, ReportTreatmentType.Note, Detail: Cut(n.Text))),
             .. records.Overrides.Select(s => new Record(s.StartMills, ReportTreatmentType.Override,
                 DurationMinutes: Minutes(s.StartTimestamp, s.EndTimestamp), Detail: Cut(s.State))),
@@ -303,19 +305,19 @@ internal sealed class TreatmentsDataset : ReportDataset<TreatmentsParameters>
     internal static IReadOnlyList<ReportFact> FactsOf(IReadOnlyList<Record> records, IReadOnlySet<ReportTreatmentType> kinds)
     {
         var facts = new List<ReportFact>();
-        void Add(ReportTreatmentType type, string label, string[] about, Func<IReadOnlyList<Record>, string?>? note = null)
+        void Add(ReportTreatmentType type, string label, string[] about, Func<IReadOnlyList<Record>, ReportText>? note = null)
         {
             if (!kinds.Contains(type))
                 return;
             var of = records.Where(r => r.Type == type).ToList();
             facts.Add(ReportFacts.Count(label, of.Count, null, of.Count > 0 ? note?.Invoke(of) : null).Of(about));
         }
-        Add(ReportTreatmentType.Bolus, "Boluses", ["insulin"], of => $"{ReportFacts.Number(of.Sum(r => r.Insulin ?? 0), "0.##")} U in all");
-        Add(ReportTreatmentType.Carbs, "Carb entries", ["carbs"], of => $"{ReportFacts.Number(of.Sum(r => r.Carbs ?? 0), "0")} g in all");
+        Add(ReportTreatmentType.Bolus, "Boluses", ["insulin"], of => ReportText.Of($"{new ReportNumber(of.Sum(r => r.Insulin ?? 0), "0.##")} U in all"));
+        Add(ReportTreatmentType.Carbs, "Carb entries", ["carbs"], of => ReportText.Of($"{new ReportNumber(of.Sum(r => r.Carbs ?? 0), "0")} g in all"));
         Add(ReportTreatmentType.TempBasal, "Temp basals", ["rate"]);
         Add(ReportTreatmentType.Override, "Overrides", ["durationMinutes"]);
         Add(ReportTreatmentType.Note, "Notes", ["detail"]);
-        Add(ReportTreatmentType.BasalInjection, "Injections", ["injectionUnits"], of => $"{ReportFacts.Number(of.Sum(r => r.Insulin ?? 0), "0.##")} U in all");
+        Add(ReportTreatmentType.BasalInjection, "Injections", ["injectionUnits"], of => ReportText.Of($"{new ReportNumber(of.Sum(r => r.Insulin ?? 0), "0.##")} U in all"));
         Add(ReportTreatmentType.BgCheck, "BG checks", ["bgCheck"]);
         return facts;
     }

@@ -42,11 +42,28 @@ public class SetupAlertsController(AlertSetupService alerts) : ControllerBase
         [FromBody] SaveAlertSetupRequest request, CancellationToken ct) =>
         Run(caller => alerts.SaveAsync(caller, HttpContext.CallerAccessEndsAt(), request, ct));
 
+    /// <summary>
+    /// Keeps a channel that has stopped, on every starter rule where it has stopped. It then stops when
+    /// the caller's access ends, or never when that has no end. Only a channel whose destination was
+    /// typed in can be kept.
+    /// </summary>
+    [DenyDemoSubject]
+    [RequireScope(true, Scope.FullAccess, Scope.AlertsReadWrite)]
+    [HttpPost("channels/{channelId:guid}/keep")]
+    [RemoteCommand(Invalidates = ["GetAlertSetup", "SetupHub_GetSetupHub"])]
+    [ProducesResponseType(typeof(AlertSetupStatus), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public Task<ActionResult<AlertSetupStatus>> KeepSetupChannel(Guid channelId, CancellationToken ct) =>
+        Run(caller => alerts.KeepChannelAsync(caller, HttpContext.CallerAccessEndsAt(), channelId, ct));
+
     /// <summary>Sends a test alert where the starter rules send.</summary>
     [DenyDemoSubject]
     [RequireScope(true, Scope.FullAccess, Scope.AlertsReadWrite)]
     [HttpPost("test")]
-    [RemoteCommand]
+    [RemoteCommand(Invalidates = ["GetAlertSetup"])]
     [ProducesResponseType(typeof(AlertSetupTest), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status409Conflict)]
@@ -73,13 +90,13 @@ public class SetupAlertsController(AlertSetupService alerts) : ControllerBase
     [ProducesResponseType(StatusCodes.Status409Conflict)]
     public Task<ActionResult<AlertSetupStatus>> ConfirmSetupTestAlertReceived(
         Guid instanceId, [FromBody] ConfirmSetupTestAlertRequest request, CancellationToken ct) =>
-        Run(caller => alerts.ConfirmReceivedAsync(caller, instanceId, request.AcknowledgedOpenPageOnly, ct));
+        Run(caller => alerts.ConfirmReceivedAsync(caller, instanceId, request.Arrived, request.AcknowledgedOpenPageOnly, ct));
 
     /// <summary>Also sends urgent low alerts to another member, or stops.</summary>
     [DenyDemoSubject]
     [RequireScope(true, Scope.FullAccess, Scope.AlertsReadWrite)]
     [HttpPut("urgent-low-recipients/{subjectId:guid}")]
-    [RemoteCommand(Invalidates = ["GetAlertSetup"])]
+    [RemoteCommand(Invalidates = ["GetAlertSetup", "SetupHub_GetSetupHub"])]
     [ProducesResponseType(typeof(AlertSetupStatus), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]

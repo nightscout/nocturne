@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
+using Nocturne.API.Services.Audit;
 using Nocturne.API.Services.V4;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Audit;
@@ -49,8 +50,8 @@ public class TreatmentDecomposerInferredCopyTests : IDisposable
             .Callback((IReadOnlyList<V4Models.DeviceEvent> events, CancellationToken _) => _reactions.AddRange(events.Select(e => ("replayed", e.Id))))
             .Returns(Task.CompletedTask);
 
-        _decomposer = TreatmentDecomposerDoubles.Stored(factory, linker, new TestAuditActor(), deviceEventReactor: reactor.Object);
-        _events = new DeviceEventRepository(factory, linker, new TestAuditActor(), NullLogger<DeviceEventRepository>.Instance);
+        _decomposer = TreatmentDecomposerDoubles.Stored(factory, linker, new AuditContext(), deviceEventReactor: reactor.Object);
+        _events = new DeviceEventRepository(factory, linker, new AuditContext(), NullLogger<DeviceEventRepository>.Instance);
     }
 
     public void Dispose()

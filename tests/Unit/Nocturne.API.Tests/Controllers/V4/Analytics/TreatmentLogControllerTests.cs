@@ -1,12 +1,19 @@
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.DependencyInjection;
+using Nocturne.API.Authorization;
 using Nocturne.API.Controllers.V4.Analytics;
 using Nocturne.API.Extensions;
 using Nocturne.API.Services.Analytics;
+using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Clinical.Statistics;
+using Nocturne.Core.Contracts.Auth;
+using Nocturne.Core.Contracts.Glucose;
+using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models.Authorization;
+using Nocturne.Core.Models.Identity;
 using Nocturne.Core.Models.V4;
 using BolusType = Nocturne.Core.Models.V4.BolusType;
 
@@ -27,6 +34,11 @@ public class TreatmentLogControllerTests
     private readonly Mock<INoteRepository> _notes = new();
     private readonly Mock<IDeviceEventRepository> _deviceEvents = new();
     private readonly Mock<IBasalInjectionRepository> _basalInjections = new();
+    private readonly Mock<IStateSpanService> _spans = new();
+    private static readonly Guid Tenant = Guid.NewGuid();
+    private readonly Mock<IDeletedTreatmentsReader> _deleted = new();
+    private readonly Mock<ITenantMembershipRepository> _members = new();
+    private readonly Mock<ISubjectRepository> _subjects = new();
     private readonly TreatmentLogController _controller;
 
     public TreatmentLogControllerTests()
@@ -56,11 +68,27 @@ public class TreatmentLogControllerTests
                 It.IsAny<CancellationToken>()))
             .ReturnsAsync([new BasalInjection { Notes = "pen" }]);
 
+        _spans.Setup(s => s.GetStateSpansInCategoriesAsync(
+                It.Is<IReadOnlyCollection<StateSpanCategory>>(c => c.Single() == StateSpanCategory.Override), null, From, To, null, null,
+                TreatmentLogController.RecordLimit, 0, true, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([
+                new StateSpan
+                {
+                    Category = StateSpanCategory.Override, State = "Custom", Source = "Loop",
+                    Metadata = new Dictionary<string, object> { ["name"] = "Jogging" },
+                },
+            ]);
+        _spans.Setup(s => s.GetTemporaryTargetRunsAsync(From, To, TreatmentLogController.RecordLimit, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new StateSpan { Category = StateSpanCategory.TemporaryTarget, State = "Active", Source = "aaps" }]);
+
         var services = new ServiceCollection()
             .AddSingleton(_boluses.Object).AddSingleton(_carbs.Object).AddSingleton(_bgChecks.Object)
             .AddSingleton(_notes.Object).AddSingleton(_deviceEvents.Object).AddSingleton(_basalInjections.Object)
+            .AddSingleton(_spans.Object)
             .BuildServiceProvider();
-        _controller = new TreatmentLogController(new TreatmentRecordsReader(services), new StatisticsService(TimeProvider.System));
+        _controller = new TreatmentLogController(
+            new TreatmentRecordsReader(services), new StatisticsService(TimeProvider.System), InsulinDeliveryReaders.Over(),
+            _deleted.Object, Mock.Of<ITenantAccessor>(t => t.TenantId == Tenant), _members.Object, _subjects.Object);
         Grant(Scope.ReportsRead, Scope.GlucoseRead, Scope.TreatmentsRead, Scope.DevicesRead);
     }
 
@@ -72,9 +100,9 @@ public class TreatmentLogControllerTests
     }
 
     private async Task<TreatmentLogStats> Stats(
-        TreatmentLogCategory category, string? search, int dayCount = 3)
+        TreatmentLogCategory category, string? search, int dayCount = 3, params TreatmentLogCategory[] kindsNamed)
     {
-        var result = await _controller.GetStats(From, To, dayCount, category, search);
+        var result = await _controller.GetStats(From, To, dayCount, category, search, kindsNamed);
         return (TreatmentLogStats)result.Result.Should().BeOfType<OkObjectResult>().Subject.Value!;
     }
 
@@ -85,13 +113,33 @@ public class TreatmentLogControllerTests
 
         stats.Counts.Should().BeEquivalentTo(new TreatmentLogCounts
         {
-            All = 8, Bolus = 2, Carbs = 2, BgCheck = 1, Note = 1, DeviceEvent = 1, BasalInjection = 1,
+            All = 10,
+            Bolus = 2,
+            Carbs = 2,
+            BgCheck = 1,
+            Note = 1,
+            DeviceEvent = 1,
+            BasalInjection = 1,
+            Override = 1,
+            TemporaryTarget = 1,
         });
         stats.TreatmentSummary!.BolusCount.Should().Be(2);
         stats.TreatmentSummary.CarbEntryCount.Should().Be(2);
         stats.TreatmentSummary.Totals.Insulin.Bolus.Should().Be(6);
         stats.TreatmentSummary.Totals.Food.Carbs.Should().Be(65);
         stats.TreatmentSummary.DailyCarbs.Should().BeApproximately(65.0 / 3, 0.01);
+    }
+
+    [Fact]
+    public async Task The_summary_counts_of_a_running_extended_bolus_only_what_it_has_given()
+    {
+        _boluses.Setup(r => r.GetAsync(From, To, null, null, TreatmentLogController.RecordLimit, 0, true,
+                null, null, null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([
+                new Bolus { Insulin = 6, ImmediateInsulin = 2, BolusType = BolusType.Dual, Duration = 240, Timestamp = DateTime.UtcNow.AddHours(-1) },
+            ]);
+
+        (await Stats(TreatmentLogCategory.Bolus, null)).TreatmentSummary!.Totals.Insulin.Bolus.Should().BeApproximately(3, 0.01);
     }
 
     [Fact]
@@ -131,12 +179,38 @@ public class TreatmentLogControllerTests
     [InlineData("sitechange", TreatmentLogCategory.DeviceEvent, 1)]
     [InlineData("long-acting", TreatmentLogCategory.BasalInjection, 1)]
     [InlineData("phone-c", TreatmentLogCategory.Carbs, 1)]
+    [InlineData("overrides", TreatmentLogCategory.Override, 1)]
+    [InlineData("jogging", TreatmentLogCategory.Override, 1)]
+    [InlineData("loop", TreatmentLogCategory.Override, 1)]
+    [InlineData("temporary targets", TreatmentLogCategory.TemporaryTarget, 1)]
+    [InlineData("aaps", TreatmentLogCategory.TemporaryTarget, 1)]
     public async Task Search_matches_kind_names_and_descriptive_fields(string search, TreatmentLogCategory kind, int expected)
     {
         var stats = await Stats(TreatmentLogCategory.All, search);
 
         stats.Counts.All.Should().Be(expected);
         CountOf(stats.Counts, kind).Should().Be(expected);
+    }
+
+    [Fact]
+    public async Task Search_also_keeps_every_record_of_a_kind_the_reader_sees_under_that_name()
+    {
+        var stats = await Stats(TreatmentLogCategory.All, "evening", kindsNamed: TreatmentLogCategory.Bolus);
+
+        stats.Counts.Should().BeEquivalentTo(new TreatmentLogCounts { All = 3, Bolus = 2, Note = 1 });
+        stats.TreatmentSummary!.BolusCount.Should().Be(2);
+    }
+
+    [Theory]
+    [InlineData(TreatmentLogCategory.Note, "evening", 1)]
+    [InlineData(TreatmentLogCategory.All, null, 10)]
+    [InlineData(TreatmentLogCategory.All, "  ", 10)]
+    public async Task Named_kinds_neither_widen_the_category_nor_narrow_a_blank_search(
+        TreatmentLogCategory category, string? search, int expected)
+    {
+        var stats = await Stats(category, search, kindsNamed: TreatmentLogCategory.Bolus);
+
+        stats.Counts.All.Should().Be(expected);
     }
 
     [Fact]
@@ -170,6 +244,7 @@ public class TreatmentLogControllerTests
         _notes.VerifyNoOtherCalls();
         _basalInjections.VerifyNoOtherCalls();
         _deviceEvents.VerifyNoOtherCalls();
+        _spans.VerifyNoOtherCalls();
     }
 
     [Fact]
@@ -192,7 +267,13 @@ public class TreatmentLogControllerTests
 
         stats.Counts.Should().BeEquivalentTo(new TreatmentLogCounts
         {
-            All = 6, Bolus = 2, Carbs = 2, Note = 1, BasalInjection = 1,
+            All = 8,
+            Bolus = 2,
+            Carbs = 2,
+            Note = 1,
+            BasalInjection = 1,
+            Override = 1,
+            TemporaryTarget = 1,
         });
         stats.TreatmentSummary.Should().NotBeNull();
         _bgChecks.VerifyNoOtherCalls();
@@ -207,6 +288,109 @@ public class TreatmentLogControllerTests
         TreatmentLogCategory.Note => counts.Note,
         TreatmentLogCategory.DeviceEvent => counts.DeviceEvent,
         TreatmentLogCategory.BasalInjection => counts.BasalInjection,
+        TreatmentLogCategory.Override => counts.Override,
+        TreatmentLogCategory.TemporaryTarget => counts.TemporaryTarget,
         _ => counts.All,
     };
+
+    private IReadOnlyCollection<TreatmentRecordKind> KindsAsked() =>
+        (IReadOnlyCollection<TreatmentRecordKind>)_deleted.Invocations.Single().Arguments[0]!;
+
+    private void Deleted(int count) =>
+        _deleted.Setup(r => r.GetLatestAsync(
+                It.IsAny<IReadOnlyCollection<TreatmentRecordKind>>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IReadOnlyCollection<TreatmentRecordKind> _, int limit, CancellationToken _) =>
+                [.. Enumerable.Range(0, Math.Min(count, limit)).Select(_ => new DeletedTreatment
+                {
+                    Kind = TreatmentRecordKind.Note, Id = Guid.NewGuid(), DeletedAt = To,
+                })]);
+
+    [Theory]
+    [InlineData(2, 2, false)]
+    [InlineData(3, 2, true)]
+    public async Task Deleted_answers_no_more_than_the_limit_and_says_whether_older_ones_exist(
+        int stored, int answered, bool hasMore)
+    {
+        Grant(Scope.ReportsRead, Scope.TreatmentsReadWrite);
+        Deleted(stored);
+
+        var result = await _controller.GetDeleted(limit: 2);
+
+        var page = (DeletedTreatmentsPage)result.Result.Should().BeOfType<OkObjectResult>().Subject.Value!;
+        page.Records.Should().HaveCount(answered);
+        page.HasMore.Should().Be(hasMore);
+    }
+
+    [Theory]
+    [InlineData(Scope.GlucoseReadWrite, TreatmentRecordKind.BgCheck)]
+    [InlineData(Scope.DevicesReadWrite, TreatmentRecordKind.DeviceEvent)]
+    [InlineData(Scope.TreatmentsReadWrite, TreatmentRecordKind.Bolus, TreatmentRecordKind.Carbs, TreatmentRecordKind.Note,
+        TreatmentRecordKind.BasalInjection, TreatmentRecordKind.TempBasal, TreatmentRecordKind.Override,
+        TreatmentRecordKind.TemporaryTarget)]
+    public async Task Deleted_lists_the_kinds_the_caller_may_write(string scope, params TreatmentRecordKind[] kinds)
+    {
+        Grant(Scope.ReportsRead, Scope.GlucoseRead, Scope.TreatmentsRead, Scope.DevicesRead, scope);
+        Deleted(0);
+
+        await _controller.GetDeleted();
+
+        KindsAsked().Should().BeEquivalentTo(kinds);
+    }
+
+    [Fact]
+    public async Task Deleted_reads_only_the_kind_asked_for()
+    {
+        Grant(Scope.ReportsRead, Scope.TreatmentsReadWrite);
+        Deleted(0);
+
+        await _controller.GetDeleted(TreatmentRecordKind.Carbs);
+
+        KindsAsked().Should().Equal(TreatmentRecordKind.Carbs);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(TreatmentRecordKind.BgCheck)]
+    public async Task Deleted_is_refused_to_a_caller_who_may_write_none_of_the_kinds(TreatmentRecordKind? kind)
+    {
+        Grant(kind is null
+            ? [Scope.ReportsRead, Scope.GlucoseRead, Scope.TreatmentsRead, Scope.DevicesRead]
+            : [Scope.ReportsRead, Scope.GlucoseRead, Scope.TreatmentsReadWrite]);
+
+        var result = await _controller.GetDeleted(kind);
+
+        result.Result.Should().BeOfType<ScopeForbiddenResult>();
+        _deleted.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task Deleted_names_a_person_as_the_tenant_does_and_keeps_the_audited_name_of_one_it_does_not_know()
+    {
+        Grant(Scope.ReportsRead, Scope.TreatmentsReadWrite);
+        var member = Guid.NewGuid();
+        _members.Setup(m => m.ListPeopleAsync(Tenant, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([
+                new TenantMemberRecord(
+                    Guid.NewGuid(), Tenant, member, "Account name", null, true, false, false, default, null, false, false,
+                    [], null, "Mom", null, false, null, null, null, From, []),
+            ]);
+        _subjects.Setup(s => s.GetManyAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+        DeletedTreatment By(Guid? subject, string name) => new()
+        {
+            Kind = TreatmentRecordKind.Note,
+            Id = Guid.NewGuid(),
+            DeletedAt = To,
+            DeletedByName = name,
+            DeletedBySubjectId = subject,
+        };
+        _deleted.Setup(r => r.GetLatestAsync(
+                It.IsAny<IReadOnlyCollection<TreatmentRecordKind>>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([By(member, "Account name"), By(Guid.NewGuid(), "Erased"), By(null, "Loop phone")]);
+
+        var result = await _controller.GetDeleted();
+
+        ((DeletedTreatmentsPage)((OkObjectResult)result.Result!).Value!).Records.Select(r => r.DeletedByName)
+            .Should().Equal("Mom", "Erased", "Loop phone");
+    }
 }

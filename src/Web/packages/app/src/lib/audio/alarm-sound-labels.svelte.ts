@@ -55,6 +55,6 @@ export function missingSoundOption(): string {
 }
 
 /** The warning before a custom sound that alarm profiles use is deleted. */
-export function deleteUsedSoundWarning(soundName: string, profileNames: string[]): string {
-  return `Delete "${soundName}"? These profiles use it: ${profileNames.join(", ")}. They play the default sound instead. This cannot be undone.`;
+export function deleteUsedSoundWarning(profileNames: string[]): string {
+  return `These profiles use it: ${profileNames.join(", ")}. They play the default sound instead. This cannot be undone.`;
 }

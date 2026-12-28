@@ -52,8 +52,11 @@ public sealed class LiveSummary : IAsyncDisposable
     private static readonly string[] Collections =
         ["glucose", "care", "device", "entries", "treatments", "devicestatus"];
 
-    private static readonly string[] DataEvents =
-        ["dataUpdate", "create", "update", "delete", "trackerUpdate", "trackerDefinitionUpdate"];
+    private static readonly HubEvent[] DataEvents =
+    [
+        HubEvent.DataUpdate, HubEvent.Create, HubEvent.Update, HubEvent.Delete, HubEvent.TrackerUpdate,
+        HubEvent.TrackerDefinitionUpdate,
+    ];
 
     private readonly ILiveSummarySource _source;
     private readonly ILiveHubConnectionFactory _hubs;
@@ -187,8 +190,8 @@ public sealed class LiveSummary : IAsyncDisposable
         {
             Listen = connection =>
             {
-                foreach (var name in DataEvents)
-                    connection.On(name, _ => session.Cue());
+                foreach (var dataEvent in DataEvents)
+                    connection.On(EnumWireNames<HubEvent>.Of(dataEvent), _ => session.Cue());
             },
             Join = JoinDataAsync,
             JoinedChanged = joined => OnDataJoinedChanged(session, joined),
@@ -197,8 +200,8 @@ public sealed class LiveSummary : IAsyncDisposable
         {
             Listen = connection =>
             {
-                foreach (var (name, kind) in AlarmHubEvents.Kinds)
-                    connection.On(name, payload => OnAlarm(session, LiveAlarm.From(payload, kind)));
+                foreach (var (alarmEvent, kind) in AlarmHubEvents.Kinds)
+                    connection.On(EnumWireNames<HubEvent>.Of(alarmEvent), payload => OnAlarm(session, LiveAlarm.From(payload, kind)));
             },
             Join = JoinAlarmsAsync,
         };
@@ -377,7 +380,7 @@ public sealed class LiveSummary : IAsyncDisposable
             using var limit = new CancellationTokenSource(ReadLimit, _time);
             using var attempt = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, limit.Token);
             var raw = await _source.ReadSummaryAsync(attempt.Token).WaitAsync(attempt.Token);
-            var summary = JsonSerializer.Deserialize<V4SummaryResponse>(raw, JsonSerializerOptions.Web);
+            var summary = JsonSerializer.Deserialize<V4SummaryResponse>(raw, ServerJson.Options);
 
             // Every summary carries the server's time. A body without it is some other document, which would
             // otherwise pass for a summary with no reading.

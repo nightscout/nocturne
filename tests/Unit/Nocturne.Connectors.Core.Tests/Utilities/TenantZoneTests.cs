@@ -34,6 +34,10 @@ public class TenantZoneTests
     }
 
     [Fact]
+    public void Resolve_ReadsAProfileZoneWithBlanksAroundItsId() =>
+        new TenantZone(null, " Asia/Kolkata ").Resolve(JulyWall)!.Value.OffsetMinutes.Should().Be(330);
+
+    [Fact]
     public void Resolve_ReadsTheProfileZoneWhereNoTimelineEntryCoversTheTime()
     {
         var entryFromAugust = new TimezoneTimeline(
@@ -127,4 +131,10 @@ public class TenantZoneTests
         zone.Timeline.Should().BeNull();
         zone.ZoneId.Should().BeNull();
     }
+
+    [Theory]
+    [InlineData(-3.5, -210)]
+    [InlineData(5.51, 331)]
+    public void FixedOffset_IsTheHoursInWholeMinutes(double hours, int minutes) =>
+        TenantZone.FixedOffset(hours).Should().Be(TimeSpan.FromMinutes(minutes));
 }

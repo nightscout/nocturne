@@ -183,6 +183,39 @@ public class ConditionTimerRepositoryTests : IDisposable
     }
 
     [Fact]
+    public async Task SetNotTrue_moves_the_instant_of_its_own_rule_s_path_only()
+    {
+        var (ruleId, otherRuleId) = (Guid.NewGuid(), Guid.NewGuid());
+        var at = new DateTime(2026, 4, 30, 12, 0, 0, DateTimeKind.Utc);
+
+        await _repository.SetNotTrueAsync(ruleId, "a", at, CancellationToken.None);
+        await _repository.SetNotTrueAsync(otherRuleId, "a", at.AddMinutes(1), CancellationToken.None);
+        await _repository.SetNotTrueAsync(ruleId, "a", at.AddMinutes(5), CancellationToken.None);
+
+        (await NotTrueAsync(ruleId, "a")).Should().Be(at.AddMinutes(5));
+        (await NotTrueAsync(otherRuleId, "a")).Should().Be(at.AddMinutes(1));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task PruneToPaths_clears_the_only_record_of_a_rule_and_leaves_another_rule_s(bool running)
+    {
+        var (ruleId, otherRuleId) = (Guid.NewGuid(), Guid.NewGuid());
+        var at = new DateTime(2026, 4, 30, 12, 0, 0, DateTimeKind.Utc);
+        foreach (var rule in new[] { ruleId, otherRuleId })
+            await (running
+                ? _repository.SetFirstTrueAsync(rule, "a", at, CancellationToken.None)
+                : _repository.SetNotTrueAsync(rule, "a", at, CancellationToken.None));
+
+        await _repository.PruneToPathsAsync(ruleId, [], CancellationToken.None);
+
+        async Task<DateTime?> RecordAsync(Guid rule) => running ? await FirstTrueAsync(rule, "a") : await NotTrueAsync(rule, "a");
+        (await RecordAsync(ruleId)).Should().BeNull();
+        (await RecordAsync(otherRuleId)).Should().Be(at);
+    }
+
+    [Fact]
     public async Task PruneToPaths_with_empty_list_clears_all_for_rule()
     {
         var ruleId = Guid.NewGuid();

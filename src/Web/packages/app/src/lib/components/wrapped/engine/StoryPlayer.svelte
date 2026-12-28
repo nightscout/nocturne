@@ -231,7 +231,7 @@
           <ChapterClock time={look.clock} />
           <Button
             variant="overlay"
-            size="icon-touch"
+            size="icon"
             class="sr-only focus-visible:not-sr-only"
             onclick={() => go(current - 1)}
             disabled={current === 0}
@@ -241,7 +241,7 @@
           </Button>
           <Button
             variant="overlay"
-            size="icon-touch"
+            size="icon"
             class="sr-only focus-visible:not-sr-only"
             onclick={() => go(current + 1)}
             disabled={current >= entries.length - 1}
@@ -251,7 +251,7 @@
           </Button>
           <Button
             variant="overlay"
-            size="icon-touch"
+            size="icon"
             onclick={() => (paused = !paused)}
             aria-label={paused ? "Play" : "Pause"}
           >
@@ -264,7 +264,7 @@
           {#if closeHref}
             <Button
               variant="overlay"
-              size="icon-touch"
+              size="icon"
               href={closeHref}
               bind:ref={close}
               aria-label="Close"

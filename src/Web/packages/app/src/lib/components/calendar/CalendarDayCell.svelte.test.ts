@@ -1,6 +1,7 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
-import { describe, it, expect, vi } from "vitest";
+import { afterEach, describe, it, expect, vi } from "vitest";
+import { page as pageState } from "$app/state";
 import type { PunchCardDay } from "#lib/api/index.js";
 import CalendarDayCellHarness from "./CalendarDayCellHarness.test.svelte";
 
@@ -14,7 +15,8 @@ const noop = () => {};
 async function renderCell(
   day: PunchCardDay | { empty: true; dayNumber: number },
   showTirPercent: boolean,
-  viewMode: "tir" | "profile" = "tir"
+  viewMode: "tir" | "profile" = "tir",
+  handleDayClick: (day: PunchCardDay) => void = noop
 ) {
   return render(CalendarDayCellHarness, {
     day,
@@ -27,7 +29,7 @@ async function renderCell(
     openPopoverId: null,
     units: "mg/dl",
     unitLabel: "mg/dL",
-    handleDayClick: noop,
+    handleDayClick,
     getDefinition: () => undefined,
     getTrackerLevel: () => "none" as const,
     getTrackerTone: () => "text-muted-foreground",
@@ -200,7 +202,7 @@ describe("CalendarDayCell coverage", () => {
 
       expect(container.querySelector("[data-low-coverage]")).not.toBeNull();
       expect(container.querySelector("[data-testid='chart-summary']")?.textContent).toContain(
-        "the readings cover 33% of the day"
+        "the readings that statistics use cover 33% of the day"
       );
     }
   );
@@ -226,7 +228,7 @@ describe("CalendarDayCell coverage figures", () => {
     );
 
     expect(container.querySelector("[data-testid='chart-summary']")?.textContent).toContain(
-      "the readings cover 69% of the day"
+      "the readings that statistics use cover 69% of the day"
     );
   });
 
@@ -241,5 +243,44 @@ describe("CalendarDayCell coverage figures", () => {
     expect(washed).not.toBeNull();
     expect(label).not.toBeNull();
     expect(washed!.contains(label)).toBe(false);
+  });
+});
+
+describe("CalendarDayCell without kept readings", () => {
+  const emptyDay: PunchCardDay = { date: "2025-06-10", timestamp: 1749513600000, totalReadings: 0 };
+
+  it("says that statistics do not use the day's readings when all are excluded, and opens the day", async () => {
+    const opened: string[] = [];
+    await renderCell({ ...emptyDay, hasOnlyExcludedReadings: true }, true, "tir", (day) =>
+      opened.push(day.date!)
+    );
+
+    const cell = page.getByRole("button", {
+      name: /10 Not used Statistics do not use the readings of this day\./,
+    });
+    await expect.element(cell).toBeVisible();
+    await cell.click();
+    expect(opened).toEqual(["2025-06-10"]);
+  });
+
+  it("draws a day with no data as empty", async () => {
+    await renderCell({ ...emptyDay, hasOnlyExcludedReadings: false }, true);
+
+    await expect.element(page.getByTestId("excluded-day")).not.toBeInTheDocument();
+  });
+});
+
+describe("CalendarDayCell today", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    pageState.data = {};
+  });
+
+  it("marks the patient's day, not the viewer's", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.UTC(2025, 5, 9, 10, 30) });
+    pageState.data = { reportTimeZone: "Pacific/Kiritimati" };
+    const { container } = await renderCell(dayWithData(72), true);
+
+    expect(container.querySelector(".border-primary")).not.toBeNull();
   });
 });

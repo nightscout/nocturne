@@ -53,10 +53,12 @@ internal static class DerivedMath
         return Math.Clamp(sxy / Math.Sqrt(sxx * syy), -1, 1);
     }
 
-    /// <summary>A least-squares line of y on x, with what its confidence interval needs.</summary>
-    /// <param name="ResidualSe">The standard error of the residuals, on n - 2 degrees of freedom.</param>
-    /// <param name="Sxx">The sum of squares of x about its mean.</param>
-    /// <param name="RSquared">The share of y's variance the line explains; null for a y that does not vary, which leaves nothing to explain.</param>
+    /// <summary>
+    /// A least-squares line of y on x, with what its confidence interval needs: <paramref name="ResidualSe"/>, the standard
+    /// error of the residuals, on n - 2 degrees of freedom, and <paramref name="Sxx"/>, the sum of squares of x about its
+    /// mean. <paramref name="RSquared"/> is the share of y's variance the line explains; null for a y that does not vary,
+    /// which leaves nothing to explain.
+    /// </summary>
     public sealed record Line(double Slope, double Intercept, int N, double MeanX, double Sxx, double ResidualSe, double? RSquared)
     {
         public double At(double x) => Intercept + Slope * x;

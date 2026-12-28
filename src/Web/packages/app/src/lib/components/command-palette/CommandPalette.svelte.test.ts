@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { page as pageState } from "$app/state";
 import { setMode } from "mode-watcher";
 import { glucoseChartLookback } from "#lib/stores/appearance-store.svelte.js";
+import { overlayFocused } from "#lib/test-utils/overlay-focus.js";
 
 const { goto, NOW } = vi.hoisted(() => ({
   NOW: Date.UTC(2026, 9, 25, 12, 0, 0),
@@ -47,20 +48,14 @@ const item = (name: string) => page.getByRole("option", { name, exact: true });
 // A report option's name carries its description after the title.
 const report = (title: string) => page.getByRole("option", { name: new RegExp(`^${title}`) });
 
-/**
- * The dialog moves focus to its search box one frame after it opens, by which time an item can
- * already be highlighted. A key pressed before then reaches neither.
- */
-async function opened() {
-  await expect.element(page.getByPlaceholder("Search commands...")).toHaveFocus();
-}
+const MEMBER = { subjectId: "s1" };
 
 describe("CommandPalette", () => {
   beforeEach(() => {
     goto.mockClear();
     pinnedItemIds.current = [];
     recentItemIds.current = [];
-    pageState.data = { effectivePermissions: [], isPlatformAdmin: false };
+    pageState.data = { user: MEMBER, effectivePermissions: [], isPlatformAdmin: false };
     store.pills = {};
     store.legacyFallbacks = [];
     store.legacyCoverage = [];
@@ -138,22 +133,49 @@ describe("CommandPalette", () => {
     expect(clickedInsideLink).toBe(false);
   });
 
+  it("offers a public share link no page its menu leaves out, pinned or not", async () => {
+    pinnedItemIds.current = ["page-food"];
+    recentItemIds.current = ["settings-connectors"];
+    pageState.data = { effectivePermissions: ["glucose.read"], isShareHost: true };
+    await render(CommandPalette, { open: true });
+
+    await expect.element(item("Dashboard")).toBeVisible();
+    for (const name of ["Food", "Connectors", "Calendar", "Community", "Therapy timeline"]) {
+      expect(item(name).elements(), name).toHaveLength(0);
+    }
+  });
+
+  it("offers a guest link the pages of its menu", async () => {
+    pageState.data = {
+      user: MEMBER,
+      isGuestSession: true,
+      effectivePermissions: ["glucose.read", "reports.read"],
+    };
+    await render(CommandPalette, { open: true });
+
+    await expect.element(item("Therapy timeline")).toBeVisible();
+    await expect.element(item("Calendar")).toBeVisible();
+    for (const name of ["Food", "Connectors", "Account", "Notifications"]) {
+      expect(item(name).elements(), name).toHaveLength(0);
+    }
+  });
+
   it("offers Audit to a viewer holding audit.read", async () => {
-    pageState.data = { effectivePermissions: ["audit.read"] };
+    pageState.data = { user: MEMBER, effectivePermissions: ["audit.read"] };
     await render(CommandPalette, { open: true });
 
     await expect.element(item("Audit")).toBeVisible();
   });
 
   it("offers Audit to a viewer holding audit.manage", async () => {
-    pageState.data = { effectivePermissions: ["audit.manage"] };
+    pageState.data = { user: MEMBER, effectivePermissions: ["audit.manage"] };
     await render(CommandPalette, { open: true });
 
     await expect.element(item("Audit")).toBeVisible();
   });
 
   it("withholds Audit from a viewer holding neither audit scope", async () => {
-    pageState.data = { effectivePermissions: ["glucose.read"] };
+    pageState.data = { user: MEMBER, effectivePermissions: ["glucose.read"] };
     await render(CommandPalette, { open: true });
 
     await expect.element(item("Dashboard")).toBeVisible();
@@ -161,14 +183,14 @@ describe("CommandPalette", () => {
   });
 
   it("offers Alerts to a viewer holding alerts.readwrite", async () => {
-    pageState.data = { effectivePermissions: ["alerts.readwrite"] };
+    pageState.data = { user: MEMBER, effectivePermissions: ["alerts.readwrite"] };
     await render(CommandPalette, { open: true });
 
     await expect.element(item("Alerts")).toBeVisible();
   });
 
   it("withholds Alerts from a viewer holding neither alerts scope", async () => {
-    pageState.data = { effectivePermissions: ["glucose.read"] };
+    pageState.data = { user: MEMBER, effectivePermissions: ["glucose.read"] };
     await render(CommandPalette, { open: true });
 
     await expect.element(item("Dashboard")).toBeVisible();
@@ -176,14 +198,14 @@ describe("CommandPalette", () => {
   });
 
   it("offers Grants to a viewer holding sharing.manage", async () => {
-    pageState.data = { effectivePermissions: ["sharing.manage"] };
+    pageState.data = { user: MEMBER, effectivePermissions: ["sharing.manage"] };
     await render(CommandPalette, { open: true });
 
     await expect.element(item("Grants")).toBeVisible();
   });
 
   it("withholds Grants from a viewer without sharing.manage", async () => {
-    pageState.data = { effectivePermissions: ["glucose.read"] };
+    pageState.data = { user: MEMBER, effectivePermissions: ["glucose.read"] };
     await render(CommandPalette, { open: true });
 
     await expect.element(item("Dashboard")).toBeVisible();
@@ -191,7 +213,7 @@ describe("CommandPalette", () => {
   });
 
   it("offers the platform admin pages to a platform administrator", async () => {
-    pageState.data = { effectivePermissions: [], isPlatformAdmin: true };
+    pageState.data = { user: MEMBER, effectivePermissions: [], isPlatformAdmin: true };
     await render(CommandPalette, { open: true });
 
     await expect.element(item("All tenants")).toBeVisible();
@@ -199,7 +221,7 @@ describe("CommandPalette", () => {
   });
 
   it("withholds the platform admin pages from everyone else", async () => {
-    pageState.data = { effectivePermissions: ["*"], isPlatformAdmin: false };
+    pageState.data = { user: MEMBER, effectivePermissions: ["*"], isPlatformAdmin: false };
     await render(CommandPalette, { open: true });
 
     await expect.element(item("Dashboard")).toBeVisible();
@@ -208,14 +230,14 @@ describe("CommandPalette", () => {
   });
 
   it("lists a report under the registry's title to a viewer holding its scopes", async () => {
-    pageState.data = { effectivePermissions: ["glucose.read"] };
+    pageState.data = { user: MEMBER, effectivePermissions: ["glucose.read"] };
     await render(CommandPalette, { open: true });
 
     await expect.element(report("Day-by-day view")).toBeVisible();
   });
 
   it("withholds a report from a viewer without its scope", async () => {
-    pageState.data = { effectivePermissions: ["glucose.read"] };
+    pageState.data = { user: MEMBER, effectivePermissions: ["glucose.read"] };
     await render(CommandPalette, { open: true });
 
     await expect.element(report("Day-by-day view")).toBeVisible();
@@ -288,7 +310,8 @@ describe("CommandPalette", () => {
     await expect
       .element(page.getByRole("option", { name: /^IOB/ }))
       .toHaveAttribute("aria-selected", "true");
-    await opened();
+    await overlayFocused();
+    await expect.element(page.getByPlaceholder("Search commands...")).toHaveFocus();
     await userEvent.keyboard("{ArrowDown}");
     await expect.element(lookback).toHaveAttribute("aria-selected", "true");
 
@@ -310,7 +333,7 @@ describe("CommandPalette", () => {
     await expect
       .element(page.getByRole("option", { name: /^COB/ }))
       .toHaveAttribute("aria-selected", "true");
-    await opened();
+    await overlayFocused();
     await userEvent.keyboard("{ArrowDown}");
     await expect.element(iob).toHaveAttribute("aria-selected", "true");
 
@@ -349,7 +372,7 @@ describe("CommandPalette", () => {
     await expect
       .element(page.getByRole("option", { name: /^IOB/ }))
       .toHaveAttribute("aria-selected", "true");
-    await opened();
+    await overlayFocused();
     await userEvent.keyboard("{ArrowDown}");
     await expect.element(lookback).toHaveAttribute("aria-selected", "true");
 
@@ -373,7 +396,7 @@ describe("CommandPalette", () => {
     await expect
       .element(page.getByRole("option", { name: /^IOB/ }))
       .toHaveAttribute("aria-selected", "true");
-    await opened();
+    await overlayFocused();
     await userEvent.keyboard("{ArrowDown}");
     await userEvent.keyboard("{Enter}");
     await expect.element(lookback).toMatchTextContent(/^Chart lookback: 24h/);

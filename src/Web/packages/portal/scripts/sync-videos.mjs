@@ -12,6 +12,9 @@ const dest = resolve(here, "../static/videos");
 rmSync(dest, { recursive: true, force: true });
 mkdirSync(dest, { recursive: true });
 
-cpSync(src, dest, { recursive: true, filter: (path) => !basename(path).startsWith(".") && !path.endsWith(".json") });
+cpSync(src, dest, {
+  recursive: true,
+  filter: (path) => !basename(path).startsWith(".") && !path.endsWith(".json"),
+});
 
 console.log(`[videos] synced ${readdirSync(dest).length} file(s) to static/videos`);

@@ -131,7 +131,13 @@ ignores them, as it ignores any context field it does not know, so an unnamed `p
 `predictions` on every engine. `active_pump_modes` is the list of every active pump-mode span,
 `[{ "mode": ..., "started_at": ... }]`: spans of different modes overlap, so a
 host sends all of them, never the one it prefers, and a `pump_state` leaf reads
-the entry for the mode it names (engine-semantics.md §3, §4). Timestamps are RFC 3339 UTC; the engine emits
+the entry for the mode it names (engine-semantics.md §3, §4). `active_state_spans` is
+`[{ "category": ..., "state": ..., "started_at": ... }]`, one entry per key a rule asks for, with
+`state` null or absent for any state of the category. `overrun_state_spans` is
+`[{ "category": ..., "state": ... }]`: the keys whose open span ran so long that the host does
+not know whether it still runs, such as an exercise whose end never came. A `state_span_active` leaf on such a key, with no
+entry for it in `active_state_spans`, is unknown by `state_spans`, `absent`, for either
+`is_active`. An engine older than the member ignores it and reads the key as not active. Timestamps are RFC 3339 UTC; the engine emits
 whole-second instants without a fraction (`2026-01-05T12:00:00Z`) and
 preserves sub-second precision when present.
 
@@ -229,7 +235,7 @@ Unknown fields (e.g. the scenario `name`) are ignored, so a corpus
                           held_since?},
                  auto_resolved?, acknowledgement_ended?, renotify?,
                  timer_ops[], next_change_at?,
-                 clock_anomaly?, met_by? */ },
+                 clock_anomaly?, met_by?, held_back_by? */ },
   "timers": { "sustained": "2026-01-05T12:00:00Z" },  // full post-state; persist verbatim
   "not_true": {},                                     // full post-state; persist verbatim
   "tracker": {                                        // full post-state; persist verbatim
@@ -335,6 +341,10 @@ forecast curves). `eventual_glucose` and `carbs_required` are leaves of their ow
 engine from before them reads a selector as an `unknown_field` and either leaf as an
 `unknown_kind`, and returns the malformed-body error, so a host running it skips the rule.
 
+`result.held_back_by` lists the ids of the alerts that hold the rule back: its root is false, and would be
+true now if the rule did not wait for them (`docs/alerts/engine-semantics.md` §7.1). It is absent otherwise.
+Additive, so `schema_version` stays 1.
+
 `result.met_by` lists what each true `predicted`, `eventual_glucose` and `carbs_required` leaf of
 the body met its comparison with, by leaf id. It is absent when there is none, and it does not
 depend on `include_leaves`:
@@ -413,6 +423,18 @@ tells someone a device clock is ahead while it is reported. A host also selects
 the newest reading for an alert context by the tolerance, so a reading dated
 beyond it never becomes `last_reading_at` (engine-semantics.md §4). Additive,
 so `schema_version` stays 1.
+
+### Another alert's delivery
+
+`alert_state` takes the state `delivered`, true while the other alert is firing
+and its `active_alerts` entry carries `delivered_at`: when it first reached
+somebody outside the app, or a person acknowledged it (engine-semantics.md §4). A host that omits the member
+reads `delivered` as false, so it holds no rule back. Additive, so
+`schema_version` stays 1, but an engine from before it reads the state as
+`unknown_value` and cannot evaluate the rule at all. So the server gives Prelude
+`firing` in its place, until the app sends `Nocturne-Alert-States: delivered`
+on its rule requests to say that its engine has this version and that its
+context carries `delivered_at`.
 
 ### State threading
 
@@ -643,7 +665,7 @@ Request:
 Response:
 
 ```jsonc
-{ "schema_version": 1, "ok": true, "scope_class": "low" }
+{ "schema_version": 1, "ok": true, "scope_class": "low", "alerts_on": ["low"] }
 ```
 
 `scope_class` is one of `low | high | composite | undirected`. Unlike
@@ -652,6 +674,10 @@ an error** — `classify` silent-fails to `undirected` (all-only), the safe
 default that never lets a scoped mute silence an unclassifiable rule. Only a
 structurally malformed *envelope* (bad JSON, wrong `schema_version`) comes back
 as the error envelope.
+
+`alerts_on` lists what the rule has conditions on, whatever its class: `low`, `high`, `fall`, `rise`.
+"Below 70, or down more than 30 in 15 minutes" is `undirected`, so no scoped mute silences it, and it
+still alerts on `low` and `fall`.
 
 ## References wall clock (`nocturne_alerts_references_wall_clock`)
 
@@ -1132,7 +1158,9 @@ Request:
     }
   ],
   "include_ticks": false,                   // optional; default false
-  "until": "2026-01-06T00:00:00Z"           // optional; the window's end; see "Steps"
+  "include_nodes": false,                   // optional; default false
+  "until": "2026-01-06T00:00:00Z",          // optional; the window's end; see "Steps"
+  "undelivered_rule_ids": [ "…" ]           // optional; see "Active alerts"
 }
 ```
 
@@ -1150,9 +1178,12 @@ Request:
   steps on past the last tick up to, not including, that instant. A rule due
   more than 1,000 times between two ticks is an error.
 - **Active alerts.** A tick context's `active_alerts` is replaced by the
-  replay's own: a rule is in it, `firing` from the instant an excursion
-  opened, until the excursion closes. An opening is visible to rules later in
-  the order at the same instant.
+  replay's own, and its `active_alerts_unknown` is not read: a rule is in it,
+  `firing` from the instant an excursion opened, until the excursion closes.
+  An opening is visible to rules later in the order at the same instant. It is
+  delivered at the same instant when it is recorded as `fired`, unless
+  `undelivered_rule_ids` names its rule: one whose channels reach nobody
+  outside the app, which the host judges.
 - **No reading.** A context with neither `latest_timestamp` nor
   `last_reading_at` reads `last_reading_at` as the tick instant, so staleness
   and `signal_loss` see a fresh reading rather than none. Send the last
@@ -1182,6 +1213,10 @@ Response:
     { "rule_id": "…", "leaves": [
         { "leaf_id": 0, "points": [ { "at_ms": 1767614400000, "value": true } ] } ] }  // a point's "unknown": true beside a false value marks an unknown leaf
   ],
+  "node_transitions": [                     // only with include_nodes; as leaf_transitions, for every node
+    { "rule_id": "…", "nodes": [
+        { "node_id": 0, "points": [ { "at_ms": 1767614400000, "value": true } ] } ] }
+  ],
   "ticks": [                                // only with include_ticks: every evaluation instant
     { "at": "2026-01-05T12:00:00Z", "rules": [
         { "rule_id": "…", "met": true, "firing": true },  // "unknown": true beside a false met marks an unknown root
@@ -1196,7 +1231,10 @@ hysteresis window ran out) or `auto_resolved`. An instant between ticks is on
 the engine's 100 ns grid, so it can carry a fraction in nanoseconds
 (`12:20:00.000000100Z`). The leaf log holds, per leaf id, the first observation
 and every flip, at unix milliseconds, so a flip at a tick and one at a step
-within the same millisecond share an `at_ms`. A tick entry lists the rules evaluated at that instant; `firing`
+within the same millisecond share an `at_ms`. The node log does the same for
+every node of the body, containers included, by its place in pre-order
+(engine-semantics.md §2.2): node 0 is the root, so the rule's own truth. It is
+additive, so `schema_version` stays 1. A tick entry lists the rules evaluated at that instant; `firing`
 is whether an excursion is open after it. Errors are an unusable envelope, an
 unknown `condition_type`, a rule id listed twice, a tick instant or `until`
 outside the supported range, or a rule past the step bound. The replay corpus

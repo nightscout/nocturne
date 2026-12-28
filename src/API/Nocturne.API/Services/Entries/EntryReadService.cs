@@ -24,7 +24,6 @@ internal class EntryReadService : IEntryStore
     private readonly IMeterGlucoseRepository _mgRepo;
     private readonly ICalibrationRepository _calRepo;
     private readonly DemoReadScope _demoData;
-    private readonly IDecomposedEntryKeys _keys;
     private readonly ILogger<EntryReadService> _logger;
 
     /// <summary>
@@ -35,14 +34,12 @@ internal class EntryReadService : IEntryStore
         IMeterGlucoseRepository mgRepo,
         ICalibrationRepository calRepo,
         DemoReadScope demoData,
-        IDecomposedEntryKeys keys,
         ILogger<EntryReadService> logger)
     {
         _sgRepo = sgRepo;
         _mgRepo = mgRepo;
         _calRepo = calRepo;
         _demoData = demoData;
-        _keys = keys;
         _logger = logger;
     }
 
@@ -51,6 +48,9 @@ internal class EntryReadService : IEntryStore
     /// only be applied after projection and therefore defeat limit pushdown.
     /// </summary>
     private const int MaxFilterFetch = 100_000;
+
+    /// <summary>The records of one type a page of a field-filtered count reads.</summary>
+    internal int CountPageSize { get; set; } = FindFilteredFetch.CountPageSize;
 
     /// <summary>
     /// Widest time span one batch duplicate query may cover, whatever the batch asks for.
@@ -81,7 +81,7 @@ internal class EntryReadService : IEntryStore
         var descending = !query.ReverseResults;
         var sort = query.SortField;
         var (source, excludeDemo) = ResolveDemoFilter();
-        var parsed = FindQuery.Parse(query.Find);
+        var parsed = FindQuery.Parse(query.Find).WithStoredDevice().WithIdentifierAsId();
         var find = query.IncludesDeletedWhenNamed ? parsed : parsed.OnlyValid();
 
         if (ModifiedSearch.CursorFor(find, sort, descending) is { } after)
@@ -92,6 +92,13 @@ internal class EntryReadService : IEntryStore
 
         // A find[type]=x equality routes like an explicit type so the fetch stays single-repo
         var type = !string.IsNullOrEmpty(query.Type) ? query.Type : find.GetEqualityValue("type");
+
+        if (FindById.NamedIds(find, FindById.MaxScanningLookups) is { } ids)
+        {
+            var named = (await FindById.ResolveAsync(find, ids, GetByIdAsync, KeyOf, ct))
+                .Where(e => string.IsNullOrEmpty(type) || e.Type == type);
+            return Order(named, descending, sort).Skip(query.Skip).Take(query.Count).ToList();
+        }
 
         if (find.HasFieldFiltersExcept("type"))
             return await QueryFilteredAsync(find, type, from, to, source, excludeDemo, query.Count, query.Skip, descending, sort, ct);
@@ -113,7 +120,7 @@ internal class EntryReadService : IEntryStore
                 return new ModifiedSearch.Page<Entry>(page.Records, page.CursorMills, page.CursorMills is null);
             },
             entry => entry.IsValid == false,
-            entry => entry.Id is { } id ? $"{entry.Type}:{id}" : null,
+            KeyOf,
             after,
             ModifiedSearch.ArrivesInOrder(query.SortField, descending) ? (long)query.Count + query.Skip : null,
             ModifiedSearch.MaxRead,
@@ -197,43 +204,60 @@ internal class EntryReadService : IEntryStore
     /// 410 as for a deleted entry.
     /// </remarks>
     public async Task<Entry?> GetByIdAsync(string id, CancellationToken ct = default)
-        => await ProjectAsync((await ReachedByIdAsync(id, ct)).Stored, ct);
+        => await ProjectAsync(await GetStoredByIdAsync(id, ct), ct);
 
     /// <inheritdoc />
     public async Task<EditedEntry?> GetForEditAsync(string id, CancellationToken ct = default)
     {
-        var (stored, primaryId) = await ReachedByIdAsync(id, ct);
-        return await ProjectAsync(stored, ct) is { } entry ? new EditedEntry(entry, primaryId) : null;
+        var (named, primary) = await ReachedByIdAsync(id, ct);
+        return named is not null && await ProjectAsync(primary ?? named, ct) is { } entry
+            ? new EditedEntry(entry, named, primary)
+            : null;
     }
 
-    private async Task<Entry?> ProjectAsync(IV4Record? stored, CancellationToken ct) => stored switch
+    /// <inheritdoc />
+    public async Task<EditedEntry?> GetUploadAsync(string id, CancellationToken ct = default) =>
+        await GetNamedByIdAsync(id, ct) is { } named
+            && (named is SensorGlucose reading ? EntryProjection.FromSensorGlucose(reading) : ProjectStored(named)) is { } entry
+            ? new EditedEntry(entry, named, Primary: null)
+            : null;
+
+    private async Task<Entry?> ProjectAsync(IV4Record? stored, CancellationToken ct) =>
+        stored is SensorGlucose sg && sg.IsTrusted() && await _sgRepo.GetServedForEntriesAsync(sg, ct) is { } served
+            ? EntryProjection.FromSensorGlucose(served)
+            : ProjectStored(stored);
+
+    private static Entry? ProjectStored(IV4Record? stored) => stored switch
     {
-        SensorGlucose sg when sg.IsTrusted() =>
-            EntryProjection.FromSensorGlucose(await _sgRepo.GetServedForEntriesAsync(sg, ct) ?? sg),
+        SensorGlucose sg when sg.IsTrusted() => EntryProjection.FromSensorGlucose(sg),
         MeterGlucose mg => EntryProjection.FromMeterGlucose(mg),
         Calibration cal => EntryProjection.FromCalibration(cal),
         _ => null,
     };
 
     /// <inheritdoc />
-    public async Task<IV4Record?> GetStoredByIdAsync(string id, CancellationToken ct = default) =>
-        (await ReachedByIdAsync(id, ct)).Stored;
-
-    /// <summary>
-    /// The stored record <paramref name="id"/> reaches, and, when that is not the one it names, the id of
-    /// the primary of the duplicate group served under the named reading's identity.
-    /// </summary>
-    private async Task<(IV4Record? Stored, Guid? PrimaryId)> ReachedByIdAsync(string id, CancellationToken ct)
+    public async Task<IV4Record?> GetStoredByIdAsync(string id, CancellationToken ct = default)
     {
-        var named = await GetNamedByIdAsync(id, ct);
-        return named is SensorGlucose sg
-            && await _sgRepo.GetServedPrimaryIdAsync(sg.Id, ct) is { } primaryId
-            && await _sgRepo.GetByIdAsync(primaryId, ct) is { } primary
-                ? (primary, primaryId)
-                : (named, null);
+        var (named, primary) = await ReachedByIdAsync(id, ct);
+        return primary ?? named;
     }
 
-    /// <summary>The stored record <paramref name="id"/> names, before a duplicate group's identity reaches its primary.</summary>
+    /// <summary>
+    /// The stored record <paramref name="id"/> names, and the primary of the duplicate group served under the named
+    /// reading's identity when that is another record.
+    /// </summary>
+    private async Task<(IV4Record? Named, SensorGlucose? Primary)> ReachedByIdAsync(string id, CancellationToken ct)
+    {
+        var named = await GetNamedByIdAsync(id, ct) ?? await GetByLegacyIdHashAsync(id, ct);
+        return named is SensorGlucose sg && await _sgRepo.GetServedPrimaryIdAsync(sg.Id, ct) is { } primaryId
+            ? (named, await _sgRepo.GetByIdAsync(primaryId, ct))
+            : (named, null);
+    }
+
+    /// <summary>
+    /// The stored record <paramref name="id"/> names, before a duplicate group's identity reaches its primary. The ObjectId
+    /// a text id is served as names none here (<see cref="GetByLegacyIdHashAsync"/>).
+    /// </summary>
     private async Task<IV4Record?> GetNamedByIdAsync(string id, CancellationToken ct)
     {
         // A uuid-shaped id may also be a client-supplied legacy id, or the dashless uuid an older v1
@@ -299,7 +323,7 @@ internal class EntryReadService : IEntryStore
     {
         var (from, to) = MillisecondOf(mills);
 
-        return type switch
+        return type.ToLowerInvariant() switch
         {
             "sgv" => await CheckSgvDuplicateAsync(device, from, to, ct),
             "mbg" => await CheckMbgDuplicateAsync(device, from, to, ct),
@@ -318,7 +342,7 @@ internal class EntryReadService : IEntryStore
         for (var i = 0; i < probes.Count; i++)
         {
             var probe = probes[i];
-            if (string.Equals(probe.Type, "sgv", StringComparison.Ordinal))
+            if (string.Equals(probe.Type, "sgv", StringComparison.OrdinalIgnoreCase))
             {
                 sgvProbes.Add((probe, i));
                 continue;
@@ -391,38 +415,88 @@ internal class EntryReadService : IEntryStore
     /// <inheritdoc />
     public async Task<long> CountAsync(string? find = null, string? type = null, CancellationToken ct = default)
     {
-        var findQuery = FindQuery.Parse(find);
+        var findQuery = FindQuery.Parse(find).WithStoredDevice().WithIdentifierAsId();
         if (ResolveTimeRange(new EntryQuery { Find = find }, findQuery) is not var (from, to))
             return 0;
         var effectiveType = !string.IsNullOrEmpty(type) ? type : findQuery.GetEqualityValue("type");
 
+        if (FindById.NamedIds(findQuery, FindById.MaxScanningLookups) is { } ids)
+            return (await FindById.ResolveAsync(findQuery, ids, GetByIdAsync, KeyOf, ct))
+                .Count(e => string.IsNullOrEmpty(effectiveType) || e.Type == effectiveType);
+
         if (findQuery.HasFieldFiltersExcept("type"))
         {
-            // Field filters only exist on the projected shape; count matches within the
-            // (bounded) window instead of delegating to per-repo counts.
-            var (source, excludeDemo) = ResolveDemoFilter();
-            var page = await QueryByTypeAsync(
-                effectiveType, from, to, source, excludeDemo, MaxFilterFetch, 0, descending: true, ReadSortField.Time,
-                findQuery.ReadsDeleted, ct);
-            return page.Count(findQuery.Matches);
+            var count = await CountMatchingAsync(findQuery, effectiveType, from, to, ct);
+            if (findQuery.HasAbandonedRegex)
+                _logger.LogWarning("A find $regex ran out of its time budget; the entry count may be too low");
+            return count;
         }
 
         return effectiveType switch
         {
-            "sgv" => await _sgRepo.CountForEntriesAsync(from, to, ct),
-            "mbg" => await _mgRepo.CountAsync(from, to, null, null, ct),
-            "cal" => await _calRepo.CountAsync(from, to, null, null, ct),
-            null or "" => await CountAllTypesAsync(from, to, ct),
+            "sgv" => await CountSgvAsync(from, to, ct),
+            "mbg" => await CountShownAsync(_mgRepo, from, to, ct),
+            "cal" => await CountShownAsync(_calRepo, from, to, ct),
+            null or "" => await CountSgvAsync(from, to, ct)
+                + await CountShownAsync(_mgRepo, from, to, ct)
+                + await CountShownAsync(_calRepo, from, to, ct),
             _ => 0,
         };
     }
 
-    private async Task<long> CountAllTypesAsync(DateTime? from, DateTime? to, CancellationToken ct)
+    /// <summary>
+    /// Counts by the projected entry, the only shape field filters can be tested on. Each type is paged apart,
+    /// because the page of a merge is cut anew for every bound.
+    /// </summary>
+    private async Task<long> CountMatchingAsync(
+        FindQuery find, string? type, DateTime? from, DateTime? to, CancellationToken ct)
     {
-        var sgCount = await _sgRepo.CountForEntriesAsync(from, to, ct);
-        var mgCount = await _mgRepo.CountAsync(from, to, null, null, ct);
-        var calCount = await _calRepo.CountAsync(from, to, null, null, ct);
-        return sgCount + mgCount + calCount;
+        var (source, excludeDemo) = ResolveDemoFilter();
+        var every = string.IsNullOrEmpty(type);
+        var count = 0L;
+
+        if (every || type == "sgv")
+            count += await CountPagesAsync((bound, limit) => ReadCanonicalSgvAsync(
+                from, bound, source, excludeDemo, limit, 0, descending: true, ReadSortField.Time, find.ReadsDeleted, ct));
+        if (every || type == "mbg")
+            count += await CountPagesAsync((bound, limit) => ReadMbgAsync(
+                from, bound, source, limit, 0, descending: true, find.ReadsDeleted, ct));
+        if (every || type == "cal")
+            count += await CountPagesAsync((bound, limit) => ReadCalAsync(
+                from, bound, source, limit, 0, descending: true, find.ReadsDeleted, ct));
+
+        return count;
+
+        Task<long> CountPagesAsync<T>(Func<DateTime?, int, Task<IReadOnlyList<HistoryRecord<T>>>> fetchNewest)
+            where T : IV4Record =>
+            FindFilteredFetch.CountAsync(
+                fetchNewest,
+                row => row.Record.Timestamp.ToMills(),
+                row => !(excludeDemo && DataSources.IsEphemeral(row.Record.DataSource)) && find.Matches(ToEntry(row)),
+                to,
+                CountPageSize);
+    }
+
+    /// <summary>How many sgvs a list of the window serves (<see cref="ReadCanonicalSgvAsync"/>).</summary>
+    private async Task<long> CountSgvAsync(DateTime? from, DateTime? to, CancellationToken ct)
+    {
+        var (source, excludeDemo) = ResolveDemoFilter();
+        return await _sgRepo.CountForEntriesAsync(from, to, source, Canonical(excludeDemo), ct);
+    }
+
+    /// <summary>How many records of <paramref name="records"/> a list of the window serves (<see cref="ResolveDemoFilter"/>).</summary>
+    private async Task<long> CountShownAsync<T>(IV4Repository<T> records, DateTime? from, DateTime? to, CancellationToken ct)
+        where T : class, IV4Record
+    {
+        var (source, excludeDemo) = ResolveDemoFilter();
+        long count = await records.CountAsync(from, to, device: null, source, ct);
+        if (excludeDemo)
+        {
+            foreach (var hidden in DataSources.EphemeralSources)
+                count -= await records.CountAsync(from, to, device: null, hidden, ct);
+        }
+
+        return count;
     }
 
     /// <summary>
@@ -495,7 +569,7 @@ internal class EntryReadService : IEntryStore
 
     private static IEnumerable<HistoryRecord<IV4Record>> Widen<T>(IEnumerable<HistoryRecord<T>> rows)
         where T : IV4Record =>
-        rows.Select(r => new HistoryRecord<IV4Record>(r.Record, r.Deleted));
+        rows.Select(r => new HistoryRecord<IV4Record>(r.Record, r.Deleted) { Moved = r.Moved });
 
     private static int HistoryTypeOrder(IV4Record record) => record switch
     {
@@ -510,7 +584,7 @@ internal class EntryReadService : IEntryStore
     /// readings (<see cref="ISensorGlucoseRepository.GetCanonicalModifiedSinceAsync"/>), and every
     /// deleted or untrusted one, delivered with <c>isValid: false</c>: the reading it was may have been delivered
     /// while it won, and a client that never saw it ignores the delete. A deleted row an edit moved its
-    /// reading from is not delivered while that reading is live (<see cref="MovedAsync"/>). Each bucket a
+    /// reading from is seldom delivered (<see cref="LeavesAnotherReading"/>). Each bucket a
     /// deleted reading leaves also sends its canonical reading again (<see cref="CanonicalSuccessorsAsync"/>).
     /// </summary>
     private async Task<List<Entry>> VisibleHistoryEntriesAsync(
@@ -522,12 +596,12 @@ internal class EntryReadService : IEntryStore
                 : !excludeDemo || !DataSources.IsEphemeral(r.Record.DataSource))
             .ToList();
 
-        var moved = await MovedAsync([.. visible.Where(r => r.Deleted).Select(r => r.Record)], ct);
-        var entries = visible.Where(r => !moved.Contains(r.Record.Id)).Select(ToEntry).ToList();
+        var deleted = visible.Where(r => r.Deleted).Select(r => r.Record).OfType<SensorGlucose>().ToList();
+        var successors = await CanonicalSuccessorsAsync(deleted, source, excludeDemo, ct);
+        var entries = visible.Where(r => !r.Moved || LeavesAnotherReading(r.Record, successors)).Select(ToEntry).ToList();
 
         var inPage = page.Select(r => r.Record.Id).ToHashSet();
-        var deleted = visible.Where(r => r.Deleted).Select(r => r.Record).OfType<SensorGlucose>().ToList();
-        foreach (var (reading, stamp) in await CanonicalSuccessorsAsync(deleted, source, excludeDemo, ct))
+        foreach (var (reading, stamp) in successors)
         {
             if (!inPage.Add(reading.Id))
                 continue;
@@ -540,63 +614,18 @@ internal class EntryReadService : IEntryStore
     }
 
     /// <summary>
-    /// The ids of the deleted rows of <paramref name="page"/> an edit that changed the type retired
-    /// (<see cref="V4.EntryDecomposer"/>): those whose served id a live reading of another type holds, written
-    /// after the delete, as a move writes the reading after it retires the row. A client that read their
-    /// delete would drop that reading. A delete written after the live reading of another type, as of an
-    /// invalid upload of the id, is a delete of its own type and is delivered.
+    /// Whether the row an edit moved its reading from (<see cref="HistoryRecord{T}.Moved"/>) is delivered as deleted. A
+    /// move is no delete: the client that read one would drop the reading, live under the same id in its new type's
+    /// table. But when the time slot a sgv left sends another source's reading under its own id, the client would hold
+    /// both as sgvs, so it is told to drop the first; the moved reading is stamped no earlier than that delete
+    /// (<see cref="IMovableRecordRepository{T}.MoveHereAsync"/>), so it is read after it.
     /// </summary>
-    /// <remarks>
-    /// A move writes the reading under the retired row's correlation id, so only a row whose correlation id a
-    /// live reading of another type holds can be one, and only those have their served ids resolved.
-    /// </remarks>
-    private async Task<HashSet<Guid>> MovedAsync(IReadOnlyList<IV4Record> page, CancellationToken ct)
-    {
-        List<Guid> correlationIds = [.. page.Select(r => r.CorrelationId).OfType<Guid>().Distinct()];
-        if (correlationIds.Count == 0)
-            return [];
-        var held = await _keys.GetLiveTypesByCorrelationIdAsync(correlationIds, ct);
-        List<IV4Record> deleted =
-        [
-            .. page.Where(r => r.CorrelationId is { } correlationId
-                && held.TryGetValue(correlationId, out var types)
-                && types.Any(t => t != EntryTypeOf(r))),
-        ];
-        if (deleted.Count == 0)
-            return [];
+    private static bool LeavesAnotherReading(
+        IV4Record moved, IReadOnlyList<(SensorGlucose Reading, long Stamp)> successors) =>
+        moved is SensorGlucose sgv
+        && successors.Any(s => BucketOf(s.Reading) == BucketOf(sgv) && ServedIdOf(s.Reading) != ServedIdOf(sgv));
 
-        List<string> served = [.. deleted.Select(ServedIdOf).Distinct(StringComparer.Ordinal)];
-        List<string> keyed =
-        [
-            .. deleted.Select(r => r.LegacyId).OfType<string>().Where(id => !MongoObjectId.IsObjectId(id))
-                .Distinct(StringComparer.Ordinal),
-        ];
-        var live = new List<IV4Record>();
-        live.AddRange(await _sgRepo.GetByServedIdsAsync(served, ct));
-        live.AddRange(await _mgRepo.GetByServedIdsAsync(served, ct));
-        live.AddRange(await _calRepo.GetByServedIdsAsync(served, ct));
-        if (keyed.Count > 0)
-        {
-            live.AddRange(await _sgRepo.GetByLegacyIdsAsync(keyed, ct));
-            live.AddRange(await _mgRepo.GetByLegacyIdsAsync(keyed, ct));
-            live.AddRange(await _calRepo.GetByLegacyIdsAsync(keyed, ct));
-        }
-
-        return
-        [
-            .. deleted.Where(d => live.Any(h => ServedIdOf(h) == ServedIdOf(d)
-                    && h.GetType() != d.GetType()
-                    && h.ModifiedAt > d.ModifiedAt))
-                .Select(d => d.Id),
-        ];
-    }
-
-    private static string EntryTypeOf(IV4Record record) => record switch
-    {
-        SensorGlucose => "sgv",
-        MeterGlucose => "mbg",
-        _ => "cal",
-    };
+    private static long BucketOf(SensorGlucose reading) => reading.Timestamp.Ticks / CanonicalGlucoseStream.BucketSize.Ticks;
 
     private static string ServedIdOf(IV4Record record) =>
         MongoObjectId.Coerce(EntryProjection.ServedId(record.Id, record.LegacyId))!;
@@ -614,9 +643,8 @@ internal class EntryReadService : IEntryStore
         if (deleted.Count == 0)
             return [];
 
-        var size = CanonicalGlucoseStream.BucketSize.Ticks;
         var stamps = deleted
-            .GroupBy(r => r.Timestamp.Ticks / size)
+            .GroupBy(BucketOf)
             .ToDictionary(g => g.Key, g => g.Max(r => r.ModifiedAt.ToMills()));
 
         var successors = new List<(SensorGlucose, long)>();
@@ -625,8 +653,8 @@ internal class EntryReadService : IEntryStore
             var stored = await _sgRepo.GetForEntriesAsync(
                 from, to, device: null, source, MaxFilterFetch, 0, false, null, null, ct, streams: Canonical(excludeDemo));
             successors.AddRange(stored
-                .Where(r => stamps.ContainsKey(r.Timestamp.Ticks / size))
-                .Select(r => (r, stamps[r.Timestamp.Ticks / size])));
+                .Where(r => stamps.ContainsKey(BucketOf(r)))
+                .Select(r => (r, stamps[BucketOf(r)])));
         }
 
         return successors;
@@ -639,7 +667,7 @@ internal class EntryReadService : IEntryStore
     private static List<(DateTime From, DateTime To)> CanonicalBucketRuns(IReadOnlyList<SensorGlucose> readings)
     {
         var size = CanonicalGlucoseStream.BucketSize.Ticks;
-        var buckets = readings.Select(r => r.Timestamp.Ticks / size).Distinct().Order().ToList();
+        var buckets = readings.Select(BucketOf).Distinct().Order().ToList();
 
         DateTime At(long bucket) => new(bucket * size, DateTimeKind.Utc);
 
@@ -750,8 +778,14 @@ internal class EntryReadService : IEntryStore
             .Concat(ExcludeDemoIfNeeded(mgResults, excludeDemo).Select(ToEntry))
             .Concat(ExcludeDemoIfNeeded(calResults, excludeDemo).Select(ToEntry));
 
-        // Meter and calibration entries carry no sgv; they order below every reading, as a missing field does.
-        var sorted = (sort, descending) switch
+        return Order(entries, descending, sort).Skip(skip).Take(count).ToList();
+    }
+
+    /// <summary>
+    /// Meter and calibration entries carry no sgv; they order below every reading, as a missing field does.
+    /// </summary>
+    private static IOrderedEnumerable<Entry> Order(IEnumerable<Entry> entries, bool descending, ReadSortField sort) =>
+        (sort, descending) switch
         {
             (ReadSortField.Sgv, true) => entries.OrderByDescending(e => e.Sgv ?? double.MinValue).ThenByDescending(e => e.Mills),
             (ReadSortField.Sgv, false) => entries.OrderBy(e => e.Sgv ?? double.MinValue).ThenBy(e => e.Mills),
@@ -759,8 +793,7 @@ internal class EntryReadService : IEntryStore
             (_, false) => entries.OrderBy(e => e.Mills),
         };
 
-        return sorted.Skip(skip).Take(count).ToList();
-    }
+    private static string? KeyOf(Entry entry) => entry.Id is { } id ? $"{entry.Type}:{id}" : null;
 
     #endregion
 
@@ -785,6 +818,13 @@ internal class EntryReadService : IEntryStore
         => await _sgRepo.GetByLegacyIdUuidPrefixAsync(objectId, ct) as IV4Record
             ?? await _mgRepo.GetByLegacyIdUuidPrefixAsync(objectId, ct) as IV4Record
             ?? await _calRepo.GetByLegacyIdUuidPrefixAsync(objectId, ct);
+
+    private async Task<IV4Record?> GetByLegacyIdHashAsync(string objectId, CancellationToken ct)
+        => MongoObjectId.IsObjectId(objectId)
+            ? await _sgRepo.GetByLegacyIdHashAsync(objectId, ct) as IV4Record
+                ?? await _mgRepo.GetByLegacyIdHashAsync(objectId, ct) as IV4Record
+                ?? await _calRepo.GetByLegacyIdHashAsync(objectId, ct)
+            : null;
 
     #endregion
 
@@ -865,6 +905,7 @@ internal class EntryReadService : IEntryStore
         IReadOnlyList<SensorGlucose> candidates, EntryDuplicateProbe probe)
     {
         var (from, to) = MillisecondOf(probe.Mills);
+        var device = ColumnText.DeviceOrApp(probe.Device);
 
         for (var i = NewestBefore(candidates, to); i < candidates.Count; i++)
         {
@@ -875,8 +916,8 @@ internal class EntryReadService : IEntryStore
             // reading at another time as a duplicate and drop a real one.
             if (candidate.Timestamp >= to)
                 continue;
-            if (probe.Device is not null
-                && !string.Equals(candidate.Device, probe.Device, StringComparison.Ordinal))
+            if (device is not null
+                && !string.Equals(candidate.Device, device, StringComparison.Ordinal))
                 continue;
             return candidate;
         }
@@ -926,10 +967,10 @@ internal class EntryReadService : IEntryStore
 
     /// <summary>
     /// The half-open range <c>[mills, mills + 1 ms)</c>, whose ends a chunk of probes takes from its first
-    /// and last probe.
+    /// and last probe. An entry the write refuses for its time is probed too, as V3 looks for a duplicate first.
     /// </summary>
     private static (DateTime From, DateTime To) MillisecondOf(long mills) =>
-        (mills.ToUtcDateTime(), (mills + 1).ToUtcDateTime());
+        (RepresentableInstant.Clamp(mills).ToUtcDateTime(), RepresentableInstant.Clamp(RepresentableInstant.Clamp(mills) + 1).ToUtcDateTime());
 
     #endregion
 

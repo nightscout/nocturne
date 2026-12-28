@@ -68,7 +68,10 @@ export interface SequenceConfig {
 /** Conditions outside the coach marks, named by a sequence's `prerequisite`. */
 export type CoachGates = Readonly<Record<string, boolean>>;
 
-/** The part of a router's before-navigate event the provider needs; SvelteKit's `BeforeNavigate` fits. */
+/**
+ * The part of a router's before-navigate event the provider needs; SvelteKit's `BeforeNavigate`
+ * fits.
+ */
 export interface CoachNavigation {
   type: string;
   to: { url: URL } | null;

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import SensorRangeNote from "#lib/components/reports/SensorRangeNote.svelte";
   import { LineChart } from "layerchart";
   import { parseDate } from "@internationalized/date";
   import { Button } from "#lib/components/ui/button/index.js";
@@ -56,7 +57,7 @@
       // Darkened in print, where the pale weekday hues (Thursday's yellow) vanish on paper.
       color: `color-mix(in oklab, var(--weekday-${short}) var(--weekday-ink, 100%), black)`,
       texture,
-      props: { class: `${dashClass(texture)} print:stroke-2` },
+      props: { class: `print:stroke-2 ${dashClass(texture)}` },
     };
   });
 
@@ -166,6 +167,7 @@
             shape: "line",
           }))}
         />
+        <SensorRangeNote share={weekdayResource.current?.outsideSensorRange} />
       {:else if weekdayResource.current?.timeZoneUnavailableReason}
         <p class="text-sm text-muted-foreground">
           <TimeZoneNote reason={weekdayResource.current.timeZoneUnavailableReason}>

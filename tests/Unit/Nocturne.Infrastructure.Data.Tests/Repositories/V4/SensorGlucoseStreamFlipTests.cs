@@ -163,6 +163,32 @@ public class SensorGlucoseStreamFlipTests : IDisposable
     }
 
     [Fact]
+    public async Task A_reading_of_the_stream_not_shown_is_announced_neither_when_stored_nor_when_edited()
+    {
+        var (ahead, behind) = await TwoStreamsAsync();
+
+        await _glucose.CreateAsync(Reading("b-cgm", 3, 135, _secondDevice), WriteOrigin.Live);
+        behind.Mgdl = 131;
+        await _glucose.UpdateAsync(behind.Id, behind, WriteOrigin.Live);
+        ahead.Mgdl = 121;
+        await _glucose.UpdateAsync(ahead.Id, ahead, WriteOrigin.Live);
+
+        _sink.Created.Should().BeEmpty();
+        _sink.Updated.Should().ContainSingle().Which.Entry.Sgv.Should().Be(121);
+    }
+
+    [Fact]
+    public async Task An_edit_here_of_a_reading_pulled_from_nightscout_is_not_announced_as_that_pull()
+    {
+        var pulled = await _glucose.CreateAsync(Reading(DataSources.NightscoutConnector, 0, 120, _firstDevice), WriteOrigin.Live);
+        pulled.Mgdl = 121;
+
+        await _glucose.UpdateAsync(pulled.Id, pulled, WriteOrigin.Live);
+
+        _sink.Updated.Should().ContainSingle().Which.AsPull.Should().BeFalse("the upstream holds the old value");
+    }
+
+    [Fact]
     public async Task A_promoted_reading_pulled_from_nightscout_is_announced_as_that_pull()
     {
         var (ahead, behind) = await TwoStreamsAsync(behindSource: DataSources.NightscoutConnector);
@@ -591,6 +617,14 @@ public class SensorGlucoseStreamFlipTests : IDisposable
         {
             Created.AddRange(items);
             OnCreated?.Invoke();
+            return Task.CompletedTask;
+        }
+
+        public List<(Entry Entry, bool AsPull)> Updated { get; } = [];
+
+        public Task OnUpdatedAsync(Entry item, CancellationToken ct = default)
+        {
+            Updated.Add((item, NightscoutPull.IsUnderWay));
             return Task.CompletedTask;
         }
     }

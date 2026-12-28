@@ -14,8 +14,7 @@ export const alertVariants = tv({
         "text-success bg-card border-success/50 *:data-[slot=alert-description]:text-success/90 [&>svg]:text-current",
       warning:
         "text-warning bg-card border-warning/50 *:data-[slot=alert-description]:text-warning/90 [&>svg]:text-current",
-      info:
-        "text-info bg-card border-info/50 *:data-[slot=alert-description]:text-info/90 [&>svg]:text-current",
+      info: "text-info bg-card border-info/50 *:data-[slot=alert-description]:text-info/90 [&>svg]:text-current",
     },
   },
   defaultVariants: {
@@ -26,11 +25,11 @@ export const alertVariants = tv({
 export type AlertVariant = VariantProps<typeof alertVariants>["variant"];
 
 export {
-	Root,
-	Description,
-	Title,
-	//
-	Root as Alert,
-	Description as AlertDescription,
-	Title as AlertTitle,
+  Root,
+  Description,
+  Title,
+  //
+  Root as Alert,
+  Description as AlertDescription,
+  Title as AlertTitle,
 };

@@ -78,7 +78,7 @@ public class DemoLoopAnalysisTests(ITestOutputHelper output)
         var (clipped, evidence) = NetInsulinAboveSchedule.ClipTempBasals(temps, PumpSuspensions.None, to);
         var scheduled = new ScheduledBasal(
             [.. Clip(schedule, from - DailyProfileCalculator.ActingMs, to + 1).ToBlockingEnumerable()], []);
-        var series = builder.BuildAsync(clipped, from, to, []).GetAwaiter().GetResult();
+        var series = builder.BuildAsync(clipped, from, to, [], null).GetAwaiter().GetResult();
         var iob = new IobCalculator(null!, null!, null!, null!, null!, null!);
         var cob = new CobCalculator(iob, null!, null!, null!, null!);
 
@@ -118,7 +118,7 @@ public class DemoLoopAnalysisTests(ITestOutputHelper output)
                     DeviceReadings.Of(run.Snapshots.Select(s => SeriesPoints.Aps(s.Timestamp, s.Iob, s.Cob)), null),
                     from, to - 1, to - 1, 5 * Minute),
                 CalculatedIobCobTime = DailyProfileCalculator.CalculableIobCobTime(
-                    evidence, boluses.Select(b => b.Mills).Concat(carbs.Select(c => c.Mills))),
+                    evidence, [.. boluses.Select(b => (b.Mills, b.InsulinContext))], carbs.Select(c => c.Mills), timeline),
                 TargetAt = mills => TargetAt(profile, mills),
             },
             Sources = new LoopAnalysisMaskSources

@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { TenantOverviewItem } from "@nocturne/api-client";
   import { bgDelta, bgLabel } from "#lib/utils/formatting.js";
+  import { measuredMgdl } from "#lib/utils/shown-glucose.svelte.js";
   import PersonTrend from "./PersonTrend.svelte";
   import PersonValue from "./PersonValue.svelte";
   import { getReadState, isShownAsCurrent } from "./read-state.js";
@@ -28,13 +29,13 @@
 
 <div class="flex items-center gap-2">
   <PersonValue {person} {size} />
-  {#if latest?.mgdl != null}
+  {#if latest && measuredMgdl(latest.mgdl) !== null}
     {#if !latest.outsideSensorRange}
       <span class={unitClass} data-testid="bg-unit">{bgLabel()}</span>
     {/if}
     {#if !notCurrent}
       <PersonTrend {person} size={arrowSize} />
-      {#if latest?.delta != null}
+      {#if latest.delta != null}
         <span class="text-sm text-muted-foreground tabular-nums" data-testid="bg-delta">
           {bgDelta(latest.delta)}
           {#if deltaUnit}

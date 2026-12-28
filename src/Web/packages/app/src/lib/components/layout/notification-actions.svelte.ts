@@ -1,11 +1,14 @@
-import { goto } from "$app/navigation";
 import { toast } from "svelte-sonner";
 import { describeSubmitError, errorStatus } from "#lib/forms/submit-error.js";
 import { lazyComponent } from "#lib/utils/lazy-component.svelte.js";
 import { tryGetRealtimeStore } from "#lib/stores/realtime-store.svelte.js";
-import { executeAction, markAsRead } from "#lib/api/generated/notifications.generated.remote.js";
-import type { InAppNotificationDto } from "@nocturne/api-client";
-import { notificationDestination } from "./notification-destinations.js";
+import {
+  dismissNotification,
+  executeAction,
+  markAsRead,
+} from "#lib/api/generated/notifications.generated.remote.js";
+import type { InAppNotificationDto, NotificationActionDto } from "@nocturne/api-client";
+import { notificationActionPlan } from "./notification-destinations.js";
 
 export { sortNotifications } from "./notification-destinations.js";
 
@@ -28,34 +31,35 @@ export function createNotificationActions(onAction?: () => void) {
   );
   let releaseNotification = $state<InAppNotificationDto | null>(null);
 
-  // Every action the server runs from here archives the notification, so the list
-  // drops it at once; the notificationArchived broadcast confirms it.
-  async function handleAction(notification: InAppNotificationDto, actionId: string) {
+  async function handleAction(notification: InAppNotificationDto, action: NotificationActionDto) {
     onAction?.();
-    if (!notification.id) return;
+    const { id } = notification;
+    const { actionId } = action;
+    if (!id || !actionId) return;
 
-    const destination = notificationDestination(notification, actionId);
-    if (destination?.kind === "dialog") {
-      if (destination.dialog === "meal-match-review") {
+    const { opens, then } = notificationActionPlan(notification, action);
+    if (opens?.kind === "dialog") {
+      if (opens.dialog === "meal-match-review") {
         reviewNotification = notification;
         mealMatchReviewDialog.open = true;
       } else {
-        markRead(notification.id);
         releaseNotification = notification;
         releaseNotesDialog.open = true;
       }
-      return;
-    }
-    if (destination) {
-      markRead(notification.id);
-      // eslint-disable-next-line svelte/no-navigation-without-resolve -- notificationDestination resolves every page from a literal route
-      if (destination.kind === "page") goto(destination.href);
-      return;
     }
 
-    const removal = realtimeStore?.removeNotification(notification.id);
+    if (then === "read") markRead(id);
+    // The button of a link or a page is itself the link (`NotificationItem`), so nothing opens here.
+    else if (then === "archive") await archiveWith(id, () => dismissNotification(id));
+    else if (then === "run") await archiveWith(id, () => executeAction({ id, actionId }));
+  }
+
+  // Every action the server runs from here archives the notification, so the list
+  // drops it at once; the notificationArchived broadcast confirms it.
+  async function archiveWith(id: string, send: () => Promise<unknown>) {
+    const removal = realtimeStore?.removeNotification(id);
     try {
-      await executeAction({ id: notification.id, actionId });
+      await send();
       removal?.settle();
     } catch (err) {
       // A 404 means the notification is already gone, so putting it back would only

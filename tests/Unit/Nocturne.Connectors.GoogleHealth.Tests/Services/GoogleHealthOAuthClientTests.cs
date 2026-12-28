@@ -14,6 +14,9 @@ public class GoogleHealthOAuthClientTests
     [InlineData("redirect_uri_mismatch", "invalid_callback")]
     [InlineData("invalid_scope", "oauth_scope_configuration")]
     [InlineData("invalid_grant", "expired_signin")]
+    [InlineData("access_denied", "permission_denied")]
+    [InlineData("invalid_request", "oauth_request_invalid")]
+    [InlineData("something_new", "google_unavailable")]
     public async Task Maps_exchange_errors_to_actionable_codes(string providerError, string expected)
     {
         var client = CreateClient(JsonSerializer.Serialize(new
@@ -116,6 +119,45 @@ public class GoogleHealthOAuthClientTests
         Assert.Equal("invalid_token_response", exception.Message);
         Assert.Equal(stage, exception.Stage);
         Assert.Null(exception.InnerException);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.TooManyRequests, "rate_limited")]
+    [InlineData(HttpStatusCode.ServiceUnavailable, "google_unavailable")]
+    public async Task A_token_refusal_that_names_no_error_can_be_tried_again(HttpStatusCode status, string expected)
+    {
+        foreach (var body in new[] { "", "<html>", "[]", "{}", """{"error":{"message":"busy"}}""" })
+        {
+            var error = await Assert.ThrowsAsync<GoogleHealthException>(
+                () => CreateClient(body, status).RefreshAccessTokenAsync([], default));
+
+            Assert.Equal((expected, false), (error.Message, error.RequiresReconnect));
+        }
+    }
+
+    [Fact]
+    public async Task An_account_is_known_by_a_key_that_is_the_same_each_time_and_does_not_show_its_google_id()
+    {
+        var first = await CreateClient("""{"sub":"subject-1"}""", HttpStatusCode.OK).AccountKeyAsync("access", default);
+        var again = await CreateClient("""{"sub":"subject-1","extra":1}""", HttpStatusCode.OK).AccountKeyAsync("other", default);
+        var other = await CreateClient("""{"sub":"subject-2"}""", HttpStatusCode.OK).AccountKeyAsync("access", default);
+
+        Assert.Equal(first, again);
+        Assert.NotEqual(first, other);
+        Assert.DoesNotContain("subject", first, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Theory]
+    [InlineData("{}")]
+    [InlineData("{\"sub\":null}")]
+    [InlineData("{\"sub\":42}")]
+    [InlineData("{\"sub\":\" \"}")]
+    public async Task An_account_Google_does_not_name_is_refused(string body)
+    {
+        var error = await Assert.ThrowsAsync<GoogleHealthException>(
+            () => CreateClient(body, HttpStatusCode.OK).AccountKeyAsync("access", default));
+
+        Assert.Equal(("invalid_token_response", "account_identity"), (error.Message, error.Stage));
     }
 
     private static GoogleHealthOAuthClient CreateClient(string responseBody, HttpStatusCode status = HttpStatusCode.BadRequest) =>

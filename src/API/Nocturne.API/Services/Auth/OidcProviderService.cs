@@ -197,7 +197,7 @@ public class OidcProviderService : IOidcProviderService
     }
 
     /// <inheritdoc />
-    public async Task<OidcProvider?> UpdateProviderAsync(OidcProvider provider)
+    public async Task<OidcProvider?> UpdateProviderAsync(OidcProvider provider, bool removeClientSecret = false)
     {
         RefuseWhileConfigManaged();
         if (await IsRelayRowAsync(provider.Id))
@@ -219,7 +219,8 @@ public class OidcProviderService : IOidcProviderService
                 provider.Icon,
                 provider.ButtonColor,
                 SerializeApple(provider.Apple),
-                provider.TrustEmailForAccountMatching),
+                provider.TrustEmailForAccountMatching,
+                RemovesClientSecret: removeClientSecret),
             CancellationToken.None);
         return updated == null ? null : MapToModel(updated);
     }
