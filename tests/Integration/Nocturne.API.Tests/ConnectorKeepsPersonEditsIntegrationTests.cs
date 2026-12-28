@@ -2,14 +2,18 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
 using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Nocturne.API.Services.Audit;
 using Nocturne.API.Tests.Integration.Infrastructure;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Core.Constants;
+using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Services;
 using Xunit;
@@ -33,13 +37,15 @@ public class ConnectorKeepsPersonEditsIntegrationTests(ApiIntegrationTestFixture
     private static readonly DateTime Edited = Stored.AddMinutes(20);
     private static readonly DateTime Corrected = Stored.AddHours(-5);
 
-    private async Task PublishAsync(Func<IConnectorPublisher, Task<bool>> publish)
+    private Task PublishAsync(Func<IConnectorPublisher, Task<bool>> publish) => PublishAsync((_, publisher) => publish(publisher));
+
+    private async Task PublishAsync(Func<IServiceProvider, IConnectorPublisher, Task<bool>> publish)
     {
         await using var scope = TenantJobScope.Open(
             Fixture.Services,
             new TenantContext(Fixture.TenantId, ApiIntegrationTestFixture.TenantSlug, "Integration", true, false),
             "test:keeps-person-edits");
-        (await publish(scope.ServiceProvider.GetRequiredService<IConnectorPublisher>())).Should().BeTrue();
+        (await publish(scope.ServiceProvider, scope.ServiceProvider.GetRequiredService<IConnectorPublisher>())).Should().BeTrue();
     }
 
     private async Task<(Guid Id, DateTime At, int? Offset, double Value)> RowAsync(string table, string column, string legacyId)
@@ -113,6 +119,12 @@ public class ConnectorKeepsPersonEditsIntegrationTests(ApiIntegrationTestFixture
             (id, at, offset, value) => new Note { LegacyId = id, SyncIdentifier = id, DataSource = Source, Timestamp = at, UtcOffset = offset, Text = $"{value}" },
             value => new JsonObject { ["text"] = $"{value}" },
             (p, r) => p.Metadata.PublishNotesAsync([(Note)r], Source, WriteOrigin.Live),
+            Redate: null),
+        ["CGM reading"] = new(
+            "sensor_glucose", "mgdl", "/api/v4/glucose/sensor",
+            (id, at, offset, value) => new SensorGlucose { LegacyId = id, SyncIdentifier = id, DataSource = Source, Timestamp = at, UtcOffset = offset, Mgdl = value },
+            value => new JsonObject { ["mgdl"] = value },
+            (p, r) => p.Glucose.PublishSensorGlucoseAsync([(SensorGlucose)r], Source, WriteOrigin.Live),
             Redate: null),
         ["basal injection"] = new(
             "basal_injections", "units", "/api/v4/insulin/basal-injections",
@@ -198,6 +210,52 @@ public class ConnectorKeepsPersonEditsIntegrationTests(ApiIntegrationTestFixture
             (await p.Treatments.GetLatestTreatmentTimestampAsync(Source, Stored.AddDays(1))).Should().Be(Stored.AddHours(-1));
             return true;
         });
+    }
+
+    /// <summary>A sync by hand runs in the request of the person who asks for it, and its writes are the connector's all the same.</summary>
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public async Task An_exercise_a_person_corrected_keeps_what_they_changed_and_follows_the_source_in_the_rest(bool activity, bool byHand)
+    {
+        var id = MongoObjectId.NewObjectId();
+        Task SyncAsync(DateTime at, int minutes, string type) => PublishAsync((services, publisher) =>
+        {
+            if (byHand)
+            {
+                var actor = (AuditContext)services.GetRequiredService<IAuditContext>();
+                (actor.IsSystem, actor.SubjectId, actor.AuthType) = (false, Fixture.OwnerSubjectId, nameof(AuthType.SessionCookie));
+            }
+
+            return activity
+                ? publisher.Metadata.PublishActivityAsync(
+                    [new Activity { Id = id, Type = type, Mills = new DateTimeOffset(at).ToUnixTimeMilliseconds(), Duration = minutes }],
+                    Source, WriteOrigin.Live)
+                : publisher.Metadata.PublishStateSpansAsync(
+                    [
+                        new StateSpan
+                        {
+                            Category = StateSpanCategory.Exercise, State = type, StartTimestamp = at, EndTimestamp = at.AddMinutes(minutes),
+                            OriginalId = id,
+                        },
+                    ],
+                    Source, WriteOrigin.Live);
+        });
+        await SyncAsync(Stored, 60, "Cycling");
+        using var client = await SignedInAsync();
+        (await client.PutAsJsonAsync(
+            $"/api/v4/state-spans/{id}", new JsonObject { ["endMills"] = new DateTimeOffset(Stored.AddMinutes(25)).ToUnixTimeMilliseconds() }))
+            .EnsureSuccessStatusCode();
+
+        for (var i = 0; i < 2; i++)
+            await SyncAsync(Corrected, 90, "Running");
+
+        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        var row = await db.StateSpans.AsNoTracking().SingleAsync(s => s.LegacyId == id);
+        (row.StartTimestamp, row.EndTimestamp, row.State).Should().Be((Corrected, Corrected.AddMinutes(25), "Running"));
+        row.EditedFields.Should().Equal("EndTimestamp");
     }
 
     private static Treatment Meal(string id, DateTime at, double insulin, double carbs) => new()

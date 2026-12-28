@@ -54,6 +54,9 @@ public enum NotificationLabel
     [EnumMember(Value = "relay_restored"), JsonStringEnumMemberName("relay_restored")]
     RelayRestored,
 
+    [EnumMember(Value = "fallback_failed"), JsonStringEnumMemberName("fallback_failed")]
+    FallbackFailed,
+
     [EnumMember(Value = "relay_discord_not_linked"), JsonStringEnumMemberName("relay_discord_not_linked")]
     RelayDiscordNotLinked,
 
@@ -68,6 +71,12 @@ public enum NotificationLabel
 
     [EnumMember(Value = "mylife_cloud_ending_subtitle"), JsonStringEnumMemberName("mylife_cloud_ending_subtitle")]
     MyLifeCloudEndingSubtitle,
+
+    [EnumMember(Value = "finger_sticks_only"), JsonStringEnumMemberName("finger_sticks_only")]
+    FingerSticksOnly,
+
+    [EnumMember(Value = "finger_sticks_only_subtitle"), JsonStringEnumMemberName("finger_sticks_only_subtitle")]
+    FingerSticksOnlySubtitle,
 
     [EnumMember(Value = "open_alerts"), JsonStringEnumMemberName("open_alerts")]
     OpenAlerts,

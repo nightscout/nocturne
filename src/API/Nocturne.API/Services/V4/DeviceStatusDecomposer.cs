@@ -9,6 +9,7 @@ using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Devices;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Repositories;
+using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Connectors;
@@ -48,6 +49,7 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
     private readonly ILoopClosedLoopStamper _closedLoop;
     private readonly AidConfigurationRecorder _configurations;
     private readonly PumpModeFolder _pumpModes;
+    private readonly ITreatmentService _treatments;
     private readonly TimeProvider _time;
 
     private static readonly JsonSerializerOptions JsonOptions = new()
@@ -67,6 +69,8 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
         IAuditContext auditContext,
         ILoopClosedLoopStamper closedLoop,
         AidConfigurationRecorder configurations,
+        PumpModeFolder pumpModes,
+        ITreatmentService treatments,
         TimeProvider timeProvider,
         ILogger<DeviceStatusDecomposer> logger)
         : base(logger)
@@ -81,7 +85,8 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
         _auditContext = auditContext;
         _closedLoop = closedLoop;
         _configurations = configurations;
-        _pumpModes = new PumpModeFolder(pumpRepo, stateSpanService);
+        _pumpModes = pumpModes;
+        _treatments = treatments;
         _time = timeProvider;
     }
 
@@ -116,7 +121,7 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
             if (group.Aps is { } aps && ds.OpenAps == null && ds.Loop == null)
                 await _apsRepo.DeleteAsync(aps.Id, origin, ct);
             if (group.Pump is { } pump && ds.Pump == null)
-                await _pumpRepo.DeleteAsync(pump.Id, origin, ct);
+                await DeletePumpsAsync([pump], () => _pumpRepo.DeleteAsync(pump.Id, origin, ct), origin);
             if (group.Uploader is { } uploader && !HasUploader(ds))
                 await _uploaderRepo.DeleteAsync(uploader.Id, origin, ct);
             if (!StaysAlone(group, ds))
@@ -1173,7 +1178,11 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
         if (batch.Count == 0)
             return result;
 
-        await WriteSnapshotsAsync(models, group, source, result, origin, ct);
+        var earlier = await EarlierPumpsAsync(batch, group, result, ct);
+        // Settled before the fold, which reads what the earlier version did to the suspensions as this one's.
+        await SettlingPumpsAsync(
+            earlier, (was, now) => now is not null && SaysSuspended(now) != SaysSuspended(was),
+            () => WriteSnapshotsAsync(models, group, source, result, origin, ct), origin);
         await StampLoopAsync(result, ct);
         var spans = await PreloadSpansAsync(batch, result, ct);
 
@@ -1191,6 +1200,45 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
                 result.StoredRecords.OfType<V4Models.DeviceStatusExtras>().Where(e => groups.Contains(e.CorrelationId)), ct);
         }
     }
+
+    private static bool? SaysSuspended(V4Models.PumpSnapshot pump) => V4Models.PumpSnapshotSuspension.SaysSuspended(pump);
+
+    /// <summary>The stored pump snapshots that the write of <paramref name="batch"/> writes onto, as they are before it.</summary>
+    private async Task<IReadOnlyList<V4Models.PumpSnapshot>> EarlierPumpsAsync(
+        IReadOnlyList<BatchStatus> batch, StoredGroup? group, DeviceStatusDecomposition result, CancellationToken ct)
+    {
+        if (group is not null)
+            return group.Pump is { } pump ? [pump] : [];
+
+        string[] ids = [.. batch.Where(s => s.Status.Pump is not null && result.Stored.Contains(s.Status)).Select(s => s.LegacyId).OfType<string>()];
+        return ids.Length == 0 ? [] : [.. await _pumpRepo.GetByLegacyIdsAsync(ids, ct)];
+    }
+
+    /// <summary>
+    /// Runs <paramref name="write"/>, which writes or deletes <paramref name="pumps"/>, and settles the pump suspensions around
+    /// those that are <paramref name="gone"/> by what is stored after it. Also when it throws or is cancelled: the same write
+    /// sent again finds nothing to change.
+    /// </summary>
+    private async Task SettlingPumpsAsync(
+        IReadOnlyList<V4Models.PumpSnapshot> pumps, Func<V4Models.PumpSnapshot, V4Models.PumpSnapshot?, bool> gone,
+        Func<Task> write, WriteOrigin origin)
+    {
+        try
+        {
+            await write();
+        }
+        finally
+        {
+            if (pumps.Count > 0)
+            {
+                var stored = (await _pumpRepo.GetByIdsAsync([.. pumps.Select(p => p.Id)], CancellationToken.None)).ToDictionary(p => p.Id);
+                await _treatments.SettleGonePumpStatusesAsync([.. pumps.Where(p => gone(p, stored.GetValueOrDefault(p.Id)))], origin);
+            }
+        }
+    }
+
+    private Task DeletePumpsAsync(IReadOnlyList<V4Models.PumpSnapshot> pumps, Func<Task> delete, WriteOrigin origin) =>
+        SettlingPumpsAsync(pumps, (_, stored) => stored is null, delete, origin);
 
     /// <summary>
     /// The statuses of <paramref name="batch"/> with their models, without each status whose write would move a
@@ -2057,8 +2105,9 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
     /// </summary>
     internal DateTime ResolveTimestamp(DeviceStatus ds)
     {
-        if (ds.Mills > 0)
-            return ds.Mills.ToUtcDateTime();
+        // Only a status that deletes by its id gets here with a time no date can hold.
+        if (ds.Mills > 0 && RepresentableInstant.Of(ds.Mills) is { } at)
+            return at;
 
         if (RecordTime.ParseUploaded(ds.OpenAps?.Iob?.Time) is { } iobTime)
             return iobTime;
@@ -2114,22 +2163,28 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
     /// user's delete leaves tombstones that refuse a re-upload.
     /// </remarks>
     public async Task<int> DeleteStoredAsync(
-        string storedId, WriteOrigin origin, CancellationToken ct = default, Guid? anchorId = null)
+        string storedId, WriteOrigin origin, CancellationToken ct = default, Guid? anchorId = null, bool keepsSuspensions = false)
     {
         if (await LoadStoredGroupAsync(storedId, anchorId, ct) is not { } group)
             return 0;
 
+        List<V4Models.PumpSnapshot> pumps = keepsSuspensions
+            ? []
+            : [.. (await _pumpRepo.GetByLegacyIdsAsync([group.LegacyId], ct)).Concat(group.Pump is { } pump ? [pump] : []).DistinctBy(p => p.Id)];
         var deleted = 0;
         if (group.Aps?.LegacyId == group.LegacyId || group.Pump?.LegacyId == group.LegacyId
             || group.Uploader?.LegacyId == group.LegacyId)
         {
             deleted += await _apsRepo.DeleteByLegacyIdAsync(group.LegacyId, origin, ct);
-            deleted += await _pumpRepo.DeleteByLegacyIdAsync(group.LegacyId, origin, ct);
+            await DeletePumpsAsync(
+                [.. pumps.Where(p => p.LegacyId == group.LegacyId)], async () => deleted += await _pumpRepo.DeleteByLegacyIdAsync(group.LegacyId, origin, ct), origin);
             deleted += await _uploaderRepo.DeleteByLegacyIdAsync(group.LegacyId, origin, ct);
         }
 
         deleted += await DeleteUnkeyedAsync(_apsRepo, group.Aps, group.LegacyId, origin, ct);
-        deleted += await DeleteUnkeyedAsync(_pumpRepo, group.Pump, group.LegacyId, origin, ct);
+        await DeletePumpsAsync(
+            [.. pumps.Where(p => p.Id == group.Pump?.Id && p.LegacyId != group.LegacyId)],
+            async () => deleted += await DeleteUnkeyedAsync(_pumpRepo, group.Pump, group.LegacyId, origin, ct), origin);
         deleted += await DeleteUnkeyedAsync(_uploaderRepo, group.Uploader, group.LegacyId, origin, ct);
         deleted += await _extrasRepo.DeleteByCorrelationIdAsync(group.CorrelationId, ct);
         deleted += await _sensorStateRepo.DeleteByCorrelationIdAsync(group.CorrelationId, origin, ct);

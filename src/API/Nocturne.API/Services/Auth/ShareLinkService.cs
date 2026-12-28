@@ -244,9 +244,8 @@ public sealed class ShareLinkService : IShareLinkService
     /// <summary>
     /// Runs <paramref name="change"/> on the share as read under its locks, in the order <c>MembershipLock</c>
     /// states, once <paramref name="caller"/> still holds what the change was judged on and
-    /// <paramref name="allows"/> accepts the link. Commits it, evicts what it replaced from the caches, and answers
-    /// with the link as written; null, with nothing written, when <paramref name="allows"/> refuses. The caches are
-    /// cleared however the commit ends, since one that landed can still be refused on its second run, or be cancelled.
+    /// <paramref name="allows"/> accepts the link. Commits it, and answers with the link as written; null, with nothing
+    /// written, when <paramref name="allows"/> refuses.
     /// </summary>
     /// <remarks>
     /// <paramref name="change"/> stages the change and returns the token it minted, or null when it minted none. It runs
@@ -260,23 +259,13 @@ public sealed class ShareLinkService : IShareLinkService
         CancellationToken ct)
     {
         // Kept across attempts: a commit that landed but reported failure is run again, and the second attempt
-        // reads the hash the first one stored, not the one it replaced.
-        var replacedHashes = new HashSet<string>();
+        // reads the hash the first one stored.
         var mintedByHash = new Dictionary<string, string>();
         await using var unit = await DbUnitOfWork.OpenForTenantAsync(_contexts, tenantId, ct);
         var tenants = new TenantRepository(unit);
         var members = new TenantMembershipRepository(unit, _linkRoute);
 
-        try
-        {
-            return await unit.CommitAsync<ShareLinkDto?>(AttemptAsync, ct: ct);
-        }
-        finally
-        {
-            foreach (var hash in replacedHashes)
-                _shareTokenCache.EvictByHash(hash);
-            _publicAccessCache.Evict(tenantId);
-        }
+        return await unit.CommitAsync<ShareLinkDto?>(AttemptAsync, ct: ct);
 
         async Task<ShareLinkDto?> AttemptAsync(CancellationToken token)
         {
@@ -286,6 +275,9 @@ public sealed class ShareLinkService : IShareLinkService
             await TenantMembershipRepository.RequireCallerAsync(unit, tenantId, caller, token);
 
             var (tenant, member) = await ReadAsync(tenants, members, tenantId, token);
+            unit.EvictAtEnd(() => _publicAccessCache.Evict(tenantId));
+            if (tenant.ShareTokenHash is { } read)
+                unit.EvictAtEnd(() => _shareTokenCache.EvictByHash(read));
             var mintedBefore = tenant.ShareTokenHash is { } found ? mintedByHash.GetValueOrDefault(found) : null;
             if (allows?.Invoke(ToDto(tenant, member, mintedBefore)) == false)
                 return null;
@@ -296,8 +288,6 @@ public sealed class ShareLinkService : IShareLinkService
             await unit.Context.SaveChangesAsync(token);
 
             var (writtenTenant, writtenMember) = await ReadAsync(tenants, members, tenantId, token);
-            if (tenant.ShareTokenHash is { } hash && hash != writtenTenant.ShareTokenHash)
-                replacedHashes.Add(hash);
             return ToDto(writtenTenant, writtenMember, minted);
         }
     }

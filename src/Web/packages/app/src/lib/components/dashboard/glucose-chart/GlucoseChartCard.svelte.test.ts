@@ -50,6 +50,45 @@ describe("GlucoseChartCard inspection dialogs", () => {
     await expect.element(dialog.getByText("rising", { exact: true })).toBeVisible();
   });
 
+  describe("a click on the marker of a long-acting injection", () => {
+    const mills = Date.now() - 60 * 60 * 1000;
+    const meal = { mills, correlationId: "meal" };
+
+    async function clickMarker(
+      bolusMarkers: { time: number; insulin: number; treatmentId: string }[]
+    ) {
+      await render(Harness, {
+        props: {
+          initiallyDeferred: false,
+          basalInjectionMarkers: [{ id: "i1", time: mills, units: 18 }],
+          bolusMarkers,
+          onready: () => {},
+          onstore: (store) => {
+            store.boluses = [{ id: "b1", insulin: 4, ...meal }];
+            store.basalInjections = [{ id: "i1", units: 18, ...meal }];
+          },
+        },
+      });
+      await page.getByText("18.0U", { exact: true }).click();
+    }
+
+    it("opens it with the rest of its meal", async () => {
+      await clickMarker([]);
+
+      const dialog = page.getByRole("dialog");
+      await expect.element(dialog.getByLabelText("Units (U)")).toHaveValue(18);
+      await expect.element(dialog.getByLabelText("Insulin (U)")).toHaveValue(4);
+    });
+
+    it("lists it beside the bolus recorded at its time", async () => {
+      await clickMarker([{ time: mills, insulin: 4, treatmentId: "b1" }]);
+
+      const dialog = page.getByRole("dialog");
+      await expect.element(dialog.getByRole("button", { name: /Long-acting/ })).toBeVisible();
+      await expect.element(dialog.getByRole("button", { name: /Insulin/ })).toBeVisible();
+    });
+  });
+
   it("drops its chrome below @2xl without redrawing the plot", async () => {
     const { rerender } = await render(Harness, {
       props: { initiallyDeferred: false, onready: () => {} },

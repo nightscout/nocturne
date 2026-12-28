@@ -4,8 +4,11 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.Connectors.Nightscout.Services.WriteBack;
 using Nocturne.Connectors.Nightscout.Tests.TestSupport;
+using Nocturne.Core.Contracts.Entries;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Contracts.Repositories;
+using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Models;
 using Xunit;
 
@@ -176,5 +179,87 @@ public class NightscoutSentIdSinkTests
         await Statuses(upstream, SentIds<DeviceStatus>(ObjectId)).DeletingAsync([ObjectId], () => Task.FromResult(1), count => count > 0);
 
         upstream.Writes.Should().Equal("DELETE /api/v1/devicestatus/75a1b2c3d4e5f60718293a4c");
+    }
+
+    [Theory]
+    [InlineData(Uuid, false, $"DELETE /api/v1/food/{UuidUpstream}")]
+    [InlineData(ObjectId, true, $"DELETE /api/v1/food/{ObjectId}")]
+    [InlineData(ObjectId, false, null)]
+    public async Task A_send_a_delete_overtook_removes_its_document_unless_it_may_be_an_original(string id, bool proven, string? removal)
+    {
+        var upstream = new HeldUpstream();
+        var sink = Foods(upstream, SentIds<Food>(proven ? [id] : []));
+        var food = new Food { Id = id, Name = "Oats" };
+        await sink.OnUpdatedAsync(food);
+
+        await sink.RemoveAcceptedAsync(food);
+
+        upstream.Writes.Skip(1).Should().Equal(removal is null ? [] : [removal]);
+    }
+
+    /// <summary>The proof is refused for a status that came from upstream, whose edited copy is all that is left there.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_status_a_delete_overtook_is_removed_by_its_identifier_once_it_is_proven(bool proven)
+    {
+        var upstream = new HeldUpstream { ByIdentifier = $$"""[{"_id":"{{ObjectId}}","identifier":"{{Uuid}}"},{"_id":"65a1b2c3d4e5f60718293a4c"}]""" };
+        var sink = Statuses(upstream, SentIds<DeviceStatus>(proven ? [Uuid] : []));
+        var status = new DeviceStatus { Id = Uuid };
+        await sink.OnCreatedAsync([status]);
+
+        await sink.RemoveAcceptedAsync(status);
+
+        upstream.Writes.Skip(1).Should().Equal(proven ? [$"DELETE /api/v1/devicestatus/{ObjectId}"] : []);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task An_entry_or_activity_a_delete_overtook_is_removed_unless_upstream_held_it_before(bool heldBefore)
+    {
+        var upstream = new HeldUpstream { ByIdentifier = $$"""[{"_id":"{{ObjectId}}","identifier":"{{Uuid}}","type":"sgv"}]""" };
+        var entries = new NightscoutEntryWriteBackSink(
+            upstream.Client, upstream.Configuration, upstream.Breaker, Mock.Of<ITenantAccessor>(), Removing<IDecomposedEntryKeys>(),
+            NullLogger<NightscoutEntryWriteBackSink>.Instance);
+        var activities = new NightscoutActivityWriteBackSink(
+            upstream.Client, upstream.Configuration, upstream.Breaker, Mock.Of<ITenantAccessor>(), Removing<IDecomposedActivityKeys>(),
+            NullLogger<NightscoutActivityWriteBackSink>.Instance);
+        var (entry, activity) = (new Entry { Id = Uuid, Type = "sgv", Sgv = 100 }, new Activity { Id = Uuid });
+        await entries.OnUpdatedAsync(entry);
+        await activities.OnUpdatedAsync(activity);
+        var before = upstream.Writes.Count;
+
+        await entries.RemoveAcceptedAsync(entry);
+        await activities.RemoveAcceptedAsync(activity);
+
+        upstream.Writes.Skip(before).Should().Equal(
+            heldBefore ? [] : [$"DELETE /api/v1/entries/{ObjectId}", $"DELETE /api/v1/activity/{ObjectId}"]);
+
+        TKeys Removing<TKeys>() where TKeys : class, IWriteBackSentKeys
+        {
+            var keys = new Mock<TKeys>();
+            keys.Setup(k => k.IsHeldBeforeAsync(Uuid, It.IsAny<CancellationToken>())).ReturnsAsync(heldBefore);
+            keys.Setup(k => k.RecordRemovalAsync(It.IsAny<string>(), It.IsAny<Func<Task<bool>>>(), It.IsAny<CancellationToken>()))
+                .Returns((string _, Func<Task<bool>> remove, CancellationToken _) => remove());
+            return keys.Object;
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_send_upstream_did_not_accept_leaves_nothing_to_remove(bool refused)
+    {
+        var upstream = new HeldUpstream { Refuses = _ => refused };
+        var sink = Foods(upstream, SentIds<Food>());
+        var food = new Food { Id = Uuid, Name = "Oats" };
+        if (refused)
+            await sink.OnUpdatedAsync(food);
+        var sent = upstream.Writes.Count;
+
+        await sink.RemoveAcceptedAsync(food);
+
+        upstream.Writes.Should().HaveCount(sent);
     }
 }

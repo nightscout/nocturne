@@ -12,6 +12,7 @@ using Nocturne.Core.Contracts.Analytics;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Identity;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Reports;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.Treatments;
@@ -640,15 +641,18 @@ public partial class TenantOverviewService : ITenantOverviewService
     }
 
     /// <summary>
-    /// What the caller may see of one tenant's item, and the clamp it is read under. <paramref name="Goals"/> is true
+    /// What the caller may see of one tenant's item, and the clamp it is read under. <paramref name="Therapy"/> is the
+    /// insulin and carbs, <paramref name="Profile"/> the therapy profile. <paramref name="Goals"/> is true
     /// when the read asked for goals and the caller may read reports there, as the person's own goals read needs.
     /// </summary>
-    private readonly record struct ItemAccess(bool Alerts, bool Therapy, bool Devices, bool Goals, bool HistoryClamped)
+    private readonly record struct ItemAccess(
+        bool Alerts, bool Therapy, bool Devices, bool Profile, bool Goals, bool HistoryClamped)
     {
         public static ItemAccess Of(GlucoseReadTenant readable, bool credentialLimitTo24Hours, bool goals = false) => new(
             Scope.Satisfies(readable.AllowedScopes, Scope.AlertsRead),
             Scope.Satisfies(readable.AllowedScopes, Scope.TreatmentsRead),
             Scope.Satisfies(readable.AllowedScopes, Scope.DevicesRead),
+            Scope.Satisfies(readable.AllowedScopes, Scope.TherapyRead),
             goals && Scope.Satisfies(readable.AllowedScopes, Scope.ReportsRead),
             MemberScopeResolver.IsHistoryClamped(
                 credentialLimitTo24Hours, readable.MembershipLimitTo24Hours, readable.EffectivePermissions));
@@ -792,8 +796,11 @@ public partial class TenantOverviewService : ITenantOverviewService
                 pump is null ? null : ChartDataService.PumpContactMills(pump).ToUtcDateTime());
         }
 
-        var thresholds = _classifier.ResolveThresholds(
-            await services.GetRequiredService<IAlertRepository>().GetEnabledRulesAsync(ct));
+        var thresholds = await _classifier.ResolveThresholdsAsync(
+            await services.GetRequiredService<IAlertRepository>().GetEnabledRulesAsync(ct),
+            access.Profile ? services.GetRequiredService<ITargetRangeResolver>() : null,
+            nowUtc,
+            ct);
 
         // The goals table is not clamped, so a caller limited to 24 hours reads the goals and is told why each has no progress.
         var goals = access.Goals ? await ReadGoalsAsync(services, ct) : null;

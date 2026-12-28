@@ -53,7 +53,7 @@ internal sealed class WrittenPumpModeFolder(
 }
 
 /// <summary>The fold behind <see cref="IPumpModeFolder"/>, for a caller that folds in its own scope.</summary>
-internal sealed class PumpModeFolder(IPumpSnapshotRepository pumpSnapshots, IStateSpanService stateSpans)
+internal sealed class PumpModeFolder(IPumpSnapshotRepository pumpSnapshots, IStateSpanService stateSpans, IDeviceEventRepository events)
 {
     /// <summary>
     /// Folds <paramref name="written"/> on their own, with no other fold sharing the spans, and writes what changed.
@@ -63,11 +63,11 @@ internal sealed class PumpModeFolder(IPumpSnapshotRepository pumpSnapshots, ISta
     /// <returns>The spans as folded.</returns>
     public async Task<SpanState> FoldAndWriteAsync(
         IReadOnlyCollection<PumpSnapshot> written, WriteOrigin origin, CancellationToken ct,
-        DateTime? storedBy = null, bool moveEndsWithStarts = false, PumpFoldSpans? rebuilt = null)
+        DateTime? storedBy = null, bool moveEndsWithStarts = false, PumpFoldSpans? rebuilt = null, bool storedBefore = false)
     {
         var owners = new Dictionary<StateSpan, Guid>(ReferenceEqualityComparer.Instance);
         var spans = new SpanState(await SpansAroundAsync(written, ct));
-        await FoldAsync(written, spans, owners, ct, storedBy, moveEndsWithStarts);
+        await FoldAsync(written, spans, owners, ct, storedBy, moveEndsWithStarts, storedBefore);
         if (rebuilt is { } which)
             await stateSpans.WriteRefoldedPumpModeSpansAsync(spans.Changed, spans.Opened, origin, which, ct);
         else
@@ -103,7 +103,9 @@ internal sealed class PumpModeFolder(IPumpSnapshotRepository pumpSnapshots, ISta
     /// <para>Given <paramref name="storedBy"/>, only the snapshots stored by then are priors or successors: stored
     /// snapshots folded again are judged against the prior their first fold had, as a snapshot stored after
     /// them was not there. A live batch reads every stored snapshot, since one sent again keeps the time it
-    /// was first stored, which says nothing of what it is folded against now.</para>
+    /// was first stored, which says nothing of what it is folded against now. So does a stored snapshot folded again because
+    /// a record around it went, which <paramref name="storedBefore"/> says no writer sent now
+    /// (<see cref="StateSpan.OpenedFromRecordAt"/>).</para>
     /// <para>An unchanged snapshot is folded too: its spans may not have been written when it was, since the
     /// snapshots and the spans commit separately. The already-folded guards in
     /// <see cref="PumpSuspensionFold"/> and <see cref="FoldPumpMode"/> make a second fold write nothing. They
@@ -113,7 +115,7 @@ internal sealed class PumpModeFolder(IPumpSnapshotRepository pumpSnapshots, ISta
     /// </remarks>
     public async Task FoldAsync(
         IEnumerable<PumpSnapshot> stored, SpanState spans, Dictionary<StateSpan, Guid> owners, CancellationToken ct,
-        DateTime? storedBy = null, bool moveEndsWithStarts = false)
+        DateTime? storedBy = null, bool moveEndsWithStarts = false, bool storedBefore = false)
     {
         var batch = stored.ToList();
         if (batch.Count == 0)
@@ -131,6 +133,10 @@ internal sealed class PumpModeFolder(IPumpSnapshotRepository pumpSnapshots, ISta
         foreach (var (id, successor) in suspensionSuccessors)
             successors.TryAdd(id, successor);
 
+        await ReadSuspensionsAroundAsync(
+            [.. suspensionSuccessors.Values.Where(s => s.Successor.SaysSuspended() == true).Select(s => TransitionOf(s.Successor).At)
+                .Where(at => !HoldsASuspensionAt(spans, at))],
+            spans, ct);
         var since = await SuspendedSinceAsync(
             reported, [.. batch.Select(p => p.Id), .. suspensionSuccessors.Keys], storedBy, ct);
         PumpModeSpanClock.Transition EndOf(ReportedSuspensions.Expiry expiry) => Since(TransitionOf(expiry), expiry.Status, since);
@@ -138,6 +144,7 @@ internal sealed class PumpModeFolder(IPumpSnapshotRepository pumpSnapshots, ISta
         var ids = batch.Select(p => p.Id).ToHashSet();
         // Of a snapshot that is only a successor for its pump mode, the reports around it were not read.
         bool FoldsSuspensionOf(PumpSnapshot pump) => ids.Contains(pump.Id) || suspensionSuccessors.ContainsKey(pump.Id);
+        var repeatsADeleted = await SentAgainAfterADeleteAsync(batch, timeline, ct);
         var newest = batch.MaxBy(p => p.Timestamp)!;
         PumpSnapshot OwnerOf(PumpSnapshot pump) =>
             successors.TryGetValue(pump.Id, out var successor) ? successor.Follows : pump;
@@ -153,7 +160,7 @@ internal sealed class PumpModeFolder(IPumpSnapshotRepository pumpSnapshots, ISta
                 }))
             .Concat(batch.Concat(successors.Values.Select(s => s.Successor)).Select(pump => new PumpFold(
                 pump, OwnerOf(pump),
-                !FoldsSuspensionOf(pump) ? null
+                !FoldsSuspensionOf(pump) || repeatsADeleted.Contains(pump.Id) ? null
                     : SuspensionOf(pump, reported.SuspendedBefore(pump.Timestamp), successors.ContainsKey(pump.Id), since)
                         ?? (reported.EndsASilence(pump) ? new PumpTransition.Resume(TransitionOf(pump)) : null))
             {
@@ -184,7 +191,7 @@ internal sealed class PumpModeFolder(IPumpSnapshotRepository pumpSnapshots, ISta
         var endsOfExpired = await expired.EndsAroundAsync(
             [.. transitions.OfType<PumpTransition.Resume>()], spans[StateSpanCategory.PumpMode], openerOf, ct);
         var statuses = new StoredStatuses(
-            pumpSnapshots, stateSpans, batch, reported,
+            pumpSnapshots, stateSpans, events, batch, reported,
             [.. reported.Expiries.Select(EndOf), .. endsOfExpired],
             folds.Where(f => f.Suspension is not null).ToDictionary(f => f.Suspension!, f => f.Pump), storedBy);
         var counted = PastACutEnd(transitions, spans[StateSpanCategory.PumpMode], openerOf);
@@ -193,7 +200,7 @@ internal sealed class PumpModeFolder(IPumpSnapshotRepository pumpSnapshots, ISta
         foreach (var fold in folds)
         {
             var owner = fold.Owner.CorrelationId ?? Guid.Empty;
-            DateTime? storedAt = storedBy is null && ids.Contains(fold.Pump.Id) ? null : fold.Pump.Timestamp;
+            DateTime? storedAt = storedBy is null && !storedBefore && ids.Contains(fold.Pump.Id) ? null : fold.Pump.Timestamp;
             if (fold.Suspension is not null)
             {
                 var folded = suspensionFold.Fold(fold.Suspension);
@@ -225,6 +232,43 @@ internal sealed class PumpModeFolder(IPumpSnapshotRepository pumpSnapshots, ISta
         foreach (var span in contradicted)
             owners[span] = newest.CorrelationId ?? Guid.Empty;
         await EndJoinedAtTheirLimitAsync(suspensionSuccessors.Values, expired, spans, openers, owners, storedBy, ct);
+    }
+
+    /// <summary>
+    /// The snapshots of <paramref name="batch"/> that say again what one stored for the same time says, from the same device
+    /// and with the same pump clock, whose suspension a person deleted. An app that names no sync identifier has each send
+    /// stored as a new row.
+    /// </summary>
+    private async Task<IReadOnlySet<Guid>> SentAgainAfterADeleteAsync(
+        List<PumpSnapshot> batch, IReadOnlyList<PumpSnapshot> timeline, CancellationToken ct)
+    {
+        var earlier = batch.Where(p => p.SaysSuspended() == true)
+            .SelectMany(p => timeline
+                .Where(o => o.Id != p.Id && o.SaysSuspended() == true && o.CreatedAt < p.CreatedAt
+                    && (o.Timestamp, o.Device, o.Clock) == (p.Timestamp, p.Device, p.Clock))
+                .Select(o => (p.Id, Key: PumpSuspensionSpanKeys.OfStatus(o.Id))))
+            .ToList();
+        if (earlier.Count == 0)
+            return new HashSet<Guid>();
+
+        var deleted = await stateSpans.GetDeletedPumpSuspensionsAsync([.. earlier.Select(e => e.Key).Distinct(StringComparer.Ordinal)], ct);
+        return earlier.Where(e => deleted.Contains(e.Key)).Select(e => e.Id).ToHashSet();
+    }
+
+    /// <summary>
+    /// Adds to <paramref name="spans"/> the suspensions that hold one of <paramref name="times"/>, when suspended snapshots
+    /// after the batch are folded again. The window read around the batch ends before them, and holds past it only the spans of the
+    /// batch's devices, so a suspension a pump event opened would be missing and a second one would open inside it.
+    /// </summary>
+    private async Task ReadSuspensionsAroundAsync(IReadOnlyCollection<DateTime> times, SpanState spans, CancellationToken ct)
+    {
+        if (times.Count == 0)
+            return;
+
+        var pumpModes = spans[StateSpanCategory.PumpMode];
+        var held = pumpModes.Select(s => s.Id).OfType<string>().ToHashSet(StringComparer.Ordinal);
+        var read = await stateSpans.GetStateSpansAroundPastClampAsync(StateSpanCategory.PumpMode, times.Min(), times.Max(), [], 0, ct);
+        pumpModes.AddRange(read.Where(s => PumpModeLines.IsSuspension(s.State) && (s.Id is not { } id || !held.Contains(id))));
     }
 
     /// <summary>
@@ -532,13 +576,14 @@ internal sealed class PumpModeFolder(IPumpSnapshotRepository pumpSnapshots, ISta
     /// <summary>The stored snapshots around those a fold reads.</summary>
     /// <param name="snapshots">Reads the snapshots.</param>
     /// <param name="corrections">Reads which suspensions a person corrected.</param>
+    /// <param name="events">Reads the stored resume events.</param>
     /// <param name="batch">The snapshots of the batch, which <paramref name="reported"/> holds.</param>
     /// <param name="reported">The snapshots read around the batch.</param>
     /// <param name="expiries">The ends of the suspensions that expired, now or before the batch arrived.</param>
     /// <param name="snapshotOf">The snapshot each transition takes its time from.</param>
     /// <param name="storedBy">Given, only the snapshots stored by then are read.</param>
     private sealed class StoredStatuses(
-        IPumpSnapshotRepository snapshots, IStateSpanService corrections, IReadOnlyList<PumpSnapshot> batch,
+        IPumpSnapshotRepository snapshots, IStateSpanService corrections, IDeviceEventRepository events, IReadOnlyList<PumpSnapshot> batch,
         ReportedSuspensions reported, IReadOnlyCollection<PumpModeSpanClock.Transition> expiries,
         IReadOnlyDictionary<PumpTransition, PumpSnapshot> snapshotOf,
         DateTime? storedBy) : IPumpTransitionRecords
@@ -576,8 +621,8 @@ internal sealed class PumpModeFolder(IPumpSnapshotRepository pumpSnapshots, ISta
             Task.FromResult<IReadOnlyCollection<StateSpan>>([]);
 
         /// <remarks>
-        /// Only of one whose span a person deleted, and of one past a cut end. The stored status next after
-        /// any other late one is folded again with it.
+        /// Only of one whose span a person deleted, of one before such a suspension, and of one past a cut end. The stored
+        /// status next after any other late one is folded again with it.
         /// </remarks>
         public PumpModeSpanClock.Transition? StoredResumeOf(PumpTransition.Suspend suspend) =>
             _storedResumes.TryGetValue(suspend, out var resume) ? resume : null;
@@ -587,7 +632,9 @@ internal sealed class PumpModeFolder(IPumpSnapshotRepository pumpSnapshots, ISta
         /// deleted, but the fold holds it, and one with no end would cover a suspension that started after the pump resumed.
         /// One of <paramref name="counted"/> (<see cref="PastACutEnd"/>) was the prior of its resume, which opened
         /// nothing or ended the suspension before the status, and that resume is not folded again; one more than <see cref="PumpSuspensionFold.Expiry"/> later is left
-        /// to the expiry. One followed by another transition of the batch before that resume is left to it.
+        /// to the expiry. One followed by another transition of the batch before that resume is left to it. One dated before the
+        /// first status of a run whose suspension a person deleted finds no suspension that ends it, and the statuses after it
+        /// repeat it, so it ends at the first stored resume, of either kind.
         /// </summary>
         public async Task ReadStoredResumesAsync(
             IReadOnlyCollection<PumpTransition> transitions, IReadOnlySet<PumpTransition.Suspend> counted, SpanState spans,
@@ -602,7 +649,13 @@ internal sealed class PumpModeFolder(IPumpSnapshotRepository pumpSnapshots, ISta
                 return;
 
             var deleted = await corrections.GetDeletedPumpSuspensionsAsync([.. followed.Select(s => s.Key)], ct);
-            followed.RemoveAll(s => !deleted.Contains(s.Key) && !counted.Contains(s));
+            foreach (var suspend in followed.Where(s => !deleted.Contains(s.Key) && !counted.Contains(s)).ToList())
+            {
+                followed.Remove(suspend);
+                if (await ResumeAfterADeletedRunAsync(suspend, ct) is { } resume)
+                    _storedResumes[suspend] = resume;
+            }
+
             if (followed.Count == 0)
                 return;
 
@@ -617,6 +670,31 @@ internal sealed class PumpModeFolder(IPumpSnapshotRepository pumpSnapshots, ISta
                     && !transitions.Any(t => snapshotOf.TryGetValue(t, out var p) && p.Timestamp > from && p.Timestamp <= first.Timestamp))
                     _storedResumes[suspend] = counted.Contains(suspend) ? ResumeOf(first, snapshotOf[suspend]) : TransitionOf(first);
             }
+        }
+
+        /// <summary>
+        /// The first stored resume after <paramref name="suspend"/>, when the stored status next after it says suspended too
+        /// and a person corrected the suspension of its run; none otherwise.
+        /// </summary>
+        private async Task<PumpModeSpanClock.Transition?> ResumeAfterADeletedRunAsync(PumpTransition.Suspend suspend, CancellationToken ct)
+        {
+            var from = snapshotOf[suspend].Timestamp;
+            var next = reported.Snapshots.FirstOrDefault(p => p.Timestamp > from);
+            if (next?.SaysSuspended() != true || batch.Any(p => p.Id == next.Id))
+                return null;
+
+            var delivering = (await snapshots.GetFirstDeliveringAfterAsync([from], [], storedBy, ct)).FirstOrDefault();
+            var run = (await snapshots.GetSuspendedRunAsync(delivering?.Timestamp ?? DateTime.MaxValue, storedBy, ct))
+                .Where(p => p.At > from).ToList();
+            if (run.Count == 0 || !await corrections.IsPumpSuspensionCorrectedAsync(
+                [.. run.Select(p => PumpSuspensionSpanKeys.OfStatus(p.Id))], from, run.Max(p => p.At), openSince: from,
+                since: DateTime.UnixEpoch, ct))
+                return null;
+
+            var last = (await snapshots.GetByIdsPastClampAsync([run.MaxBy(p => p.At).Id], ct)).FirstOrDefault();
+            PumpModeSpanClock.Transition? resumed = delivering is null ? null : ResumeOf(delivering, last);
+            var resume = (await events.GetFirstKeyedAfterAsync(DeviceEventType.PumpResume, [suspend.At], [], storedBy, ct)).FirstOrDefault();
+            return resume is not null && !(resumed?.At <= resume.Timestamp) ? new(resume.Timestamp, resume.CreatedAt) : resumed;
         }
 
         /// <remarks>

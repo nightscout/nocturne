@@ -145,6 +145,16 @@ public abstract class GlookoV3DataPointBase
     public string Timestamp { get; set; } = string.Empty;
 }
 
+/// <summary>What the points of the graph that run for a time share.</summary>
+public interface IGlookoV3Span
+{
+    long X { get; }
+
+    int? Duration { get; }
+
+    bool Interpolated => false;
+}
+
 /// <summary>
 ///     Glucose reading data point (CGM or BGM)
 /// </summary>
@@ -284,7 +294,7 @@ public class GlookoV3InsulinDataPoint : GlookoV3DataPointBase
 /// <summary>
 ///     Basal data point
 /// </summary>
-public class GlookoV3BasalDataPoint : GlookoV3DataPointBase
+public class GlookoV3BasalDataPoint : GlookoV3DataPointBase, IGlookoV3Span
 {
     /// <summary>
     ///     Basal rate (U/hr)
@@ -418,7 +428,7 @@ public class GlookoV3ConsumableData
 /// <summary>
 ///     LGS/PLGS event data point
 /// </summary>
-public class GlookoV3LgsPlgsDataPoint : GlookoV3DataPointBase
+public class GlookoV3LgsPlgsDataPoint : GlookoV3DataPointBase, IGlookoV3Span
 {
     [JsonPropertyName("label")] public string? Label { get; set; }
 
@@ -440,7 +450,7 @@ public class GlookoV3TargetDataPoint : GlookoV3DataPointBase
 /// <summary>
 ///     Pump mode data point (CamAPS, Control-IQ, Op5, Basal-iQ, generic)
 /// </summary>
-public class GlookoV3PumpModeDataPoint : GlookoV3DataPointBase
+public class GlookoV3PumpModeDataPoint : GlookoV3DataPointBase, IGlookoV3Span
 {
     /// <summary>
     ///     Mode type string (e.g., "automatic", "ease_off", "boost", "no_pump_connectivity")

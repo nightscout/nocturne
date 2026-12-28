@@ -105,6 +105,14 @@ public class StepCount : ProcessableDocumentBase
     public string? DataSource { get; set; }
 
     /// <summary>
+    /// The source this record has on the Nocturne instance it was copied from, or null for a record that is no copy.
+    /// Only the Nocturne Remote connector gives one.
+    /// </summary>
+    [JsonPropertyName("originSource")]
+    [NocturneOnly]
+    public string? OriginSource { get; set; }
+
+    /// <summary>
     /// Stable per-source identifier for synchronization. When paired with <see cref="DataSource"/>,
     /// re-uploading the same measurement updates the existing record in place rather than duplicating it.
     /// </summary>

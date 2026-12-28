@@ -242,6 +242,17 @@ public class DeduplicationReconcileTests : IDisposable
     }
 
     [Fact]
+    public async Task MergeDuplicateGroupsAsync_TidepoolCarbsEachCloseToTheNext_Merge()
+    {
+        var t = DateTime.UtcNow;
+        foreach (var at in new[] { t, t.AddSeconds(25), t.AddSeconds(50) })
+            AddPrimaryLink(RecordType.CarbIntake, await AddCarb(at, "tidepool-connector", 20), at.ToMills(), "tidepool-connector");
+        await _context.SaveChangesAsync();
+
+        (await _service.MergeAllAsync(RecordType.CarbIntake, CancellationToken.None)).Should().Be(2);
+    }
+
+    [Fact]
     public async Task MergeDuplicateGroupsAsync_ChainThroughAConnectorCopy_KeepsTwoUnknownRecordsApart()
     {
         var t = DateTime.UtcNow;

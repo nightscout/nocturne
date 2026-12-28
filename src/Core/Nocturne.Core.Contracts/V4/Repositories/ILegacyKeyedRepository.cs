@@ -225,7 +225,10 @@ public interface ILegacyKeyedRepository<TRecord>
     /// hashes into <paramref name="objectId"/>, the other shape of echoed id
     /// <see cref="GetByLegacyIdUuidPrefixAsync"/> describes.
     /// </summary>
-    /// <remarks>A scan that hashes every row, so it belongs behind every other lookup.</remarks>
+    /// <remarks>
+    /// On a table that stores no hash, and on any until <see cref="IWireHashBackfill"/> has walked the tenant, a scan that
+    /// hashes every row, so it belongs behind every other lookup.
+    /// </remarks>
     Task<TRecord?> GetByLegacyIdHashAsync(string objectId, CancellationToken ct = default);
 
     /// <summary>
@@ -423,6 +426,23 @@ public interface ILegacyKeyedRepository<TRecord>
     /// <inheritdoc cref="GetNewestCopiedAsync" path="/param[@name='auditedSince']"/>
     Task<IReadOnlyDictionary<string, DateTime>> GetChangedByPersonAsync(
         string source, DateTime from, DateTime to, DateTime? auditedSince, CancellationToken ct = default);
+
+    /// <summary>
+    /// Those of <paramref name="legacyIds"/> whose live record of <paramref name="source"/> may hold an edit of a person
+    /// that no mark names, so that a write by the marks could undo it.
+    /// </summary>
+    /// <inheritdoc cref="GetNewestCopiedAsync" path="/param[@name='auditedSince']"/>
+    Task<IReadOnlySet<string>> GetUnmarkedEditsAsync(
+        string source, IReadOnlyCollection<string> legacyIds, DateTime? auditedSince, CancellationToken ct = default);
+
+    /// <summary>
+    /// The records of <paramref name="source"/>, stored from <paramref name="storedSince"/> on, whose time a person
+    /// changed, by legacy id, each with the time it was stored with, as long as the audit log holds it. Those a person
+    /// deleted later too.
+    /// </summary>
+    /// <inheritdoc cref="GetNewestCopiedAsync" path="/param[@name='auditedSince']"/>
+    Task<IReadOnlyDictionary<string, DateTime>> GetMovedByPersonAsync(
+        string source, DateTime storedSince, DateTime? auditedSince, CancellationToken ct = default);
 
     /// <summary>As <see cref="DeleteFromSourceAsync"/>, but a record a person edited stays.</summary>
     /// <inheritdoc cref="GetNewestCopiedAsync" path="/param[@name='auditedSince']"/>

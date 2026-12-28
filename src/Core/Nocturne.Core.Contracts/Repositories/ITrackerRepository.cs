@@ -44,8 +44,9 @@ public interface ITrackerRepository
     Task<bool> DeleteDefinitionAsync(Guid id, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Replaces every threshold of <paramref name="definitionId"/> with <paramref name="thresholds"/>,
-    /// each stored under a new id.
+    /// Makes <paramref name="thresholds"/> the thresholds of <paramref name="definitionId"/>. One with the id of
+    /// a stored threshold is written onto it and keeps its id, so a page read before the save still names it;
+    /// every other one is stored under a new id.
     /// </summary>
     Task UpdateNotificationThresholdsAsync(
         Guid definitionId,
@@ -58,9 +59,6 @@ public interface ITrackerRepository
     /// the unit and saved with the unit's next save.
     /// </summary>
     Task LinkThresholdRuleAsync(Guid thresholdId, Guid alertRuleId, CancellationToken cancellationToken = default);
-
-    /// <summary>The definitions with a threshold that no managed rule delivers.</summary>
-    Task<IReadOnlyList<Guid>> GetDefinitionsWithUnlinkedThresholdsAsync(CancellationToken cancellationToken = default);
 
     /// <summary>The running instances, newest first.</summary>
     Task<IReadOnlyList<TrackerInstance>> GetActiveInstancesAsync(CancellationToken cancellationToken = default);

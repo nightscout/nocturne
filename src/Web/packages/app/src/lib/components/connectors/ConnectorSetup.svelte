@@ -56,6 +56,7 @@
   import ConnectorSelectionGrid from "#lib/components/connectors/ConnectorSelectionGrid.svelte";
   import { EmptyState } from "#lib/components/shared/index.js";
   import MyLifeEndingNotice from "#lib/components/connectors/MyLifeEndingNotice.svelte";
+  import TidepoolFingerSticksNotice from "#lib/components/connectors/TidepoolFingerSticksNotice.svelte";
   import ConnectorDangerZone from "#lib/components/connectors/ConnectorDangerZone.svelte";
   import HistoryReach from "#lib/components/connectors/HistoryReach.svelte";
   import { resolve } from "$app/paths";
@@ -213,6 +214,7 @@
   // CareLink uses a browser-based sign-in (manual-paste OAuth) instead of a stored password.
   const isCareLink = $derived(connectorInfo?.id?.toLowerCase() === "carelink");
   const isMyLife = $derived(connectorInfo?.id?.toLowerCase() === "mylife");
+  const isTidepool = $derived(connectorInfo?.id?.toLowerCase() === "tidepool");
 
   /** Whether the last CareLink sign-in put another username in the form. */
   let careLinkNameReplaced = $state(false);
@@ -476,6 +478,8 @@
 
       {#if isMyLife}
         <MyLifeEndingNotice {historyCardId} />
+      {:else if isTidepool}
+        <TidepoolFingerSticksNotice />
       {/if}
 
       <MessageBanner message={message.current} />

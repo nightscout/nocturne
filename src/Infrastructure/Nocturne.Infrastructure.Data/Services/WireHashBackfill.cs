@@ -4,6 +4,7 @@ using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Extensions;
+using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Infrastructure.Data.Repositories.V4;
 
 namespace Nocturne.Infrastructure.Data.Services;
@@ -36,6 +37,13 @@ public sealed class WireHashBackfill : IWireHashBackfill
         this.contexts = contexts;
         this.rowsPerStep = rowsPerStep;
     }
+
+    /// <summary>
+    /// Whether each row of <paramref name="db"/>'s tenant has its hash, but for those an older version wrote behind the
+    /// first walk during an update, which the second walk reaches a day later.
+    /// </summary>
+    internal static Task<bool> HasWalkedAsync(NocturneDbContext db, CancellationToken ct) =>
+        JobLedgerRepository.HasReachedAsync(db, IWireHashBackfill.JobName, cursor => cursor.Page < 0, ct);
 
     /// <inheritdoc />
     public async Task<WireHashBackfillStep> RunAsync(WireHashBackfillPosition position, CancellationToken ct = default)

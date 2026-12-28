@@ -1553,7 +1553,8 @@ public class NightscoutRealtimeListenerTests
         using var connected = await ConnectedSocketAsync(peer);
         var receive = connected.Socket.ReceiveAsync(new byte[16], CancellationToken.None);
 
-        await connected.Socket.CloseAsync(WebSocketCloseStatus.NormalClosure, "done", CancellationToken.None);
+        await connected.Socket.CloseAsync(WebSocketCloseStatus.NormalClosure, "done", CancellationToken.None)
+            .WaitAsync(Eventually.DefaultPatience);
 
         (await receive.WaitAsync(Eventually.DefaultPatience)).MessageType.Should().Be(WebSocketMessageType.Close);
     }
@@ -1752,7 +1753,8 @@ public class NightscoutRealtimeListenerTests
             request.Headers,
             keepAlive);
         var connected = new ConnectedSocket(socket, http, request);
-        await socket.ConnectAsync(new UriBuilder(peer.Urls.Single()) { Scheme = "ws" }.Uri, CancellationToken.None);
+        await socket.ConnectAsync(new UriBuilder(peer.Urls.Single()) { Scheme = "ws" }.Uri, CancellationToken.None)
+            .WaitAsync(Eventually.DefaultPatience);
         return connected;
     }
 

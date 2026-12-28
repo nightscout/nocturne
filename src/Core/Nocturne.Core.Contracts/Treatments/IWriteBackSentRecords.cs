@@ -60,6 +60,12 @@ public interface IWriteBackSentKeys : IWriteBackSends
     /// <param name="ids">A legacy id, or a row's own uuid. A delete takes the copies of the record with it.</param>
     /// <param name="ct">Cancels the operation.</param>
     Task<IReadOnlyList<SentDocument>> GetSentDocumentsAsync(IReadOnlyCollection<string> ids, CancellationToken ct = default);
+
+    /// <summary>
+    /// Whether a row <paramref name="key"/> names, live or deleted, says that upstream held the record before Nocturne
+    /// did, because it was pulled or imported.
+    /// </summary>
+    Task<bool> IsHeldBeforeAsync(string key, CancellationToken ct = default);
 }
 
 /// <summary><see cref="IWriteBackSends"/> over the rows of treatments, with what an edit and a delete of one ask of them.</summary>
@@ -68,7 +74,7 @@ public interface IWriteBackSentRecords : IWriteBackSends
     /// <summary>
     /// The ids among <paramref name="rowIds"/> of live treatment rows that hold a send upstream accepted
     /// (<see cref="WriteBackFingerprint.SendAccepted"/>), or whose dose is in a document that stayed for them
-    /// (<see cref="GetHeldCopyKeyAsync"/>). A tombstone or another row under the same legacy id does not count.
+    /// (<see cref="GetStayedDocumentsAsync"/>). A tombstone or another row under the same legacy id does not count.
     /// </summary>
     Task<IReadOnlySet<Guid>> GetSentRowsAsync(IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default);
 
@@ -95,7 +101,8 @@ public interface IWriteBackSentRecords : IWriteBackSends
     /// since a row stored before that was kept may only have been carried, so both originals stay.</item>
     /// <item>A row the system deleted, as it does for an app or a connector that takes a record back, gives its document. The original of a pulled one stays: its source took it back itself.</item>
     /// <item>With the last live copy of a record go the documents that had stayed for it
-    /// (<see cref="GetHeldCopyKeyAsync"/>).</item>
+    /// (<see cref="GetHeldCopyKeyAsync"/>). One of a copy the record left behind (<see cref="GetStayedDocumentsAsync"/>)
+    /// goes too when the live copy that is left has a document of its own.</item>
     /// </list>
     /// </summary>
     /// <remarks>Read past the history clamp of the caller, who is told nothing of it.</remarks>
@@ -111,7 +118,8 @@ public interface IWriteBackSentRecords : IWriteBackSends
     /// <summary>
     /// The documents that stayed upstream for each of <paramref name="rowIds"/> that is live, when an app took back its own
     /// report of the same record. Upstream holds them beside a document of the row's own, if it has one. One that a live row
-    /// beside <paramref name="rowIds"/> reports too is left out.
+    /// beside <paramref name="rowIds"/> reports too is left out. A row that left the duplicate group of such a copy, as one
+    /// its connector corrected does, still has its document here, until upstream answers the removal of it.
     /// </summary>
     Task<IReadOnlyDictionary<Guid, IReadOnlyList<SentDocument>>> GetStayedDocumentsAsync(
         IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default);

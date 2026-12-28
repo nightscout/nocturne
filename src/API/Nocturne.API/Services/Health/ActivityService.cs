@@ -33,7 +33,7 @@ namespace Nocturne.API.Services.Health;
 /// <seealso cref="IHeartRateService"/>
 /// <seealso cref="IStepCountService"/>
 /// <seealso cref="ISignalRBroadcastService"/>
-public class ActivityService : IActivityService
+internal class ActivityService : IActivityService
 {
     private readonly IStateSpanService _stateSpanService;
     private readonly ISleepService _sleepService;
@@ -45,6 +45,7 @@ public class ActivityService : IActivityService
     private readonly IStepCountService _stepCountService;
     private readonly ILogger<ActivityService> _logger;
     private readonly IRejectedUploadRecorder? _rejected;
+    private readonly ServedDocuments? _served;
 
     /// <summary>
     /// Upper bound on rows pulled from each source when reads merge the four sources in memory and
@@ -87,7 +88,8 @@ public class ActivityService : IActivityService
         IHeartRateService heartRateService,
         IStepCountService stepCountService,
         ILogger<ActivityService> logger,
-        IRejectedUploadRecorder? rejected = null
+        IRejectedUploadRecorder? rejected = null,
+        ServedDocuments? served = null
     )
     {
         _stateSpanService =
@@ -109,6 +111,7 @@ public class ActivityService : IActivityService
         _stepCountService =
             stepCountService ?? throw new ArgumentNullException(nameof(stepCountService));
         _rejected = rejected;
+        _served = served;
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
     }
 
@@ -380,10 +383,7 @@ public class ActivityService : IActivityService
             List<Activity> announced = [.. created, .. updated];
             if (origin == WriteOrigin.Live && announced.Count > 0)
             {
-                await _signalRBroadcastService.BroadcastStorageCreateAsync(
-                    "activity",
-                    new { collection = "activity", data = announced, count = announced.Count }
-                );
+                await AnnounceAsync(announced, [], () => BroadcastCreatedAsync(announced));
 
                 if (created.Count > 0)
                     await _events.OnCreatedAsync(created, cancellationToken);
@@ -534,6 +534,30 @@ public class ActivityService : IActivityService
         return _documentProcessingService.ProcessDocuments(activityList).ToList();
     }
 
+    private Task AnnounceAsync(IReadOnlyList<Activity> written, IReadOnlyList<string> deletedIds, Func<Task> send) =>
+        _served is null
+            ? send()
+            : _served.AnnounceAsync(
+                typeof(Activity),
+                written,
+                deletedIds.Select(id => (id, (object?)null)),
+                send,
+                new DocumentSends(
+                    activity => BroadcastCreatedAsync([(Activity)activity]),
+                    activity => BroadcastUpdatedAsync((Activity)activity, ((Activity)activity).Id!),
+                    (id, _) => BroadcastDeletedAsync(id)));
+
+    private Task BroadcastCreatedAsync(IReadOnlyList<Activity> activities) =>
+        _signalRBroadcastService.BroadcastStorageCreateAsync(
+            "activity", new { collection = "activity", data = activities, count = activities.Count });
+
+    private Task BroadcastUpdatedAsync(Activity activity, string id) =>
+        _signalRBroadcastService.BroadcastStorageUpdateAsync(
+            "activity", new { collection = "activity", data = activity, id });
+
+    private Task BroadcastDeletedAsync(string id) =>
+        _signalRBroadcastService.BroadcastStorageDeleteAsync("activity", new StorageDeleteEvent("activity", id));
+
     /// <summary>
     /// Broadcasts a storage update over SignalR and raises the updated data event.
     /// </summary>
@@ -543,10 +567,7 @@ public class ActivityService : IActivityService
         CancellationToken cancellationToken
     )
     {
-        await _signalRBroadcastService.BroadcastStorageUpdateAsync(
-            "activity",
-            new { collection = "activity", data = updatedActivity, id = id }
-        );
+        await AnnounceAsync([updatedActivity], [], () => BroadcastUpdatedAsync(updatedActivity, id));
 
         await _events.OnUpdatedAsync(updatedActivity, cancellationToken);
     }
@@ -620,13 +641,12 @@ public class ActivityService : IActivityService
     /// <inheritdoc />
     public async Task AnnounceDeletedAsync(IEnumerable<string> deletedIds)
     {
-        foreach (var deletedId in deletedIds.Distinct())
+        List<string> ids = [.. deletedIds.Distinct()];
+        await AnnounceAsync([], ids, async () =>
         {
-            await _signalRBroadcastService.BroadcastStorageDeleteAsync(
-                "activity",
-                new StorageDeleteEvent("activity", deletedId)
-            );
-        }
+            foreach (var id in ids)
+                await BroadcastDeletedAsync(id);
+        });
 
         await _events.OnDeletedAsync(null, CancellationToken.None);
     }

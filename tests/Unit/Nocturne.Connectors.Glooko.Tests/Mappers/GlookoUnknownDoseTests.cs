@@ -120,8 +120,9 @@ public class GlookoUnknownDoseTests
         var asStored = Graph(series,
             $$$"""{"x":1782000000,"y":4.0,"data":{"deliveredUnits":{{{units}}},"carbsInput":30}}""");
 
-        var row = _mapper.LeftOutRows(unknown).Should().ContainSingle().Subject;
+        var (key, row) = _mapper.LeftOutRows(unknown).Should().ContainSingle().Subject;
 
+        _mapper.DoseRecords(unknown).Should().ContainSingle(dose => dose.IsUnread).Which.Key.Should().Be(key);
         var stored = _mapper.MapV3Boluses(asStored).boluses.Single();
         row.LegacyId.Should().Be(stored.LegacyId);
         row.Timestamp.Should().Be(stored.Timestamp);

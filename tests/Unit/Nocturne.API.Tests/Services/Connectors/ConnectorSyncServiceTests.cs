@@ -626,7 +626,7 @@ public class ConnectorSyncServiceTests
 
         var run = CreateService(BuildProvider(executor.Object), CreateTenantAccessor(tenant), clock, ledger.Object)
             .TriggerSyncAsync("test", new SyncRequest(), CancellationToken.None);
-        await entered.Task.WaitAsync(MustEnterWithin);
+        await entered.Task.WaitAsync(Eventually.DefaultPatience);
         clock.Advance(JobRowHold.Renewal);
         var result = await run.WaitAsync(TimeSpan.FromSeconds(30));
 

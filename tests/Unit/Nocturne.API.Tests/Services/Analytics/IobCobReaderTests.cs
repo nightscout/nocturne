@@ -230,7 +230,7 @@ public class IobCobReaderTests
         var device = await NewReader().ReadDeviceTotalsAsync(NowMills);
 
         device.HasIob.Should().BeFalse();
-        device.NoInsulinActionTime.Should().BeFalse();
+        device.IobMissingSettings.Should().BeNull();
         device.HasCob.Should().BeFalse();
         device.CobMissingSettings.Should().BeNull();
         VerifyBolusReads(Times.Never());
@@ -1494,7 +1494,7 @@ public class IobCobReaderTests
             var reading = await NewReader().ReadTotalAsync(theirs.Mills, live: false);
             reading.Iob.Iob.Should().Be(theirs.Iob);
             (reading.Cob?.Cob).Should().Be(theirs.Cob);
-            reading.NoInsulinActionTime.Should().BeFalse("the reason is another");
+            reading.IobMissingSettings.Should().BeNull("the reason is another");
         }
         chart.Where(p => p.Value is not null).Select(p => (p.Timestamp, p.Value)).Should().Equal(
             clamped.Where(t => t.Iob is not null).Select(t => (t.Mills, t.Iob)));
@@ -1536,7 +1536,7 @@ public class IobCobReaderTests
         _dia = null;
         _storedBoluses.Add(new Bolus { Timestamp = Utc(Edge + 19 * Hour), Insulin = 3 });
 
-        (await ChartAsync(Edge, 19 * Hour)).NoInsulinActionTime.Should().BeFalse();
-        (await ChartAsync(Edge, 24 * Hour)).NoInsulinActionTime.Should().BeTrue("8 hours stand in for the action time after the 12");
+        (await ChartAsync(Edge, 19 * Hour)).IobMissingSettings.Should().BeNull();
+        (await ChartAsync(Edge, 24 * Hour)).IobMissingSettings.Should().Equal([MissingTherapySetting.InsulinActionTime], "8 hours stand in for the action time after the 12");
     }
 }
