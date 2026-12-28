@@ -38,7 +38,7 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
     /// <inheritdoc />
     /// <remarks>
     /// Reads with the history clamp lifted, as <see cref="GetHeldLegacyIdsAsync"/> does. One query when a person deleted
-    /// none of them. Retention erases a row the system deleted and leaves no block of it, so an id is not found once it has.
+    /// none of them.
     /// </remarks>
     public async Task<IReadOnlySet<string>> GetDeletedAfterReplacedAsync(
         IReadOnlyCollection<string> legacyIds, CancellationToken ct = default)
@@ -51,7 +51,10 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
         if (deleted.Count == 0)
             return new HashSet<string>();
 
-        var rows = (await ReadAsync(LegacyIdCase.LookupForms(deleted.Select(r => r.LegacyId)), rows => rows))
+        // A partial index holds the legacy ids of the live rows and another those of the deleted ones, so each is asked for alone.
+        var rows = (await ReadAsync(
+                LegacyIdCase.LookupForms(deleted.Select(r => r.LegacyId)),
+                rows => rows.Where(r => r.DeletedAt == null).Concat(rows.Where(r => r.DeletedAt != null))))
             .ToLookup(r => LegacyIdCase.Stored(r.LegacyId), StringComparer.Ordinal);
         return legacyIds.Where(id => IsDeletedAfterReplaced(rows[LegacyIdCase.Stored(id)])).ToHashSet(StringComparer.Ordinal);
 

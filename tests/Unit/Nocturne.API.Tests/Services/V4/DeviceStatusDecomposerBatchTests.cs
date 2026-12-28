@@ -449,7 +449,7 @@ public class DeviceStatusDecomposerBatchTests : IDisposable
     /// A batch costs a fixed set of repository and service calls whatever its size: one stored
     /// correlation-id read and one check of the history clamp per snapshot table, one device resolution, one patient-device read, one
     /// span read per category and one of the pump-mode spans the guards look for, one bulk write per table,
-    /// two stored-extras reads, by id and by content, for the statuses that write no snapshot, one pump timeline and one APS marks
+    /// two stored-extras reads, by id for the whole batch and by content for the statuses that write no snapshot, one pump timeline and one APS marks
     /// read, one span update and one span upsert.
     /// </summary>
     [Fact]
