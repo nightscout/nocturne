@@ -23,6 +23,7 @@ public sealed class WireRecordingServer : IAsyncDisposable
     private readonly List<string> _received = [];
     private readonly byte[] _answer;
     private readonly Task _accepting;
+    private int _connections;
 
     public WireRecordingServer(string json = "{}", string? redirectTo = null)
     {
@@ -40,6 +41,9 @@ public sealed class WireRecordingServer : IAsyncDisposable
     }
 
     public string Url => $"http://127.0.0.1:{((IPEndPoint)_listener.LocalEndpoint).Port}";
+
+    /// <summary>How many connections were made, those that sent nothing included.</summary>
+    public int Connections => Volatile.Read(ref _connections);
 
     /// <summary>
     ///     What each connection sent up to the end of its request head, one character for each byte.
@@ -68,7 +72,11 @@ public sealed class WireRecordingServer : IAsyncDisposable
         try
         {
             while (true)
-                _ = ServeAsync(await _listener.AcceptTcpClientAsync(stopping), stopping);
+            {
+                var client = await _listener.AcceptTcpClientAsync(stopping);
+                Interlocked.Increment(ref _connections);
+                _ = ServeAsync(client, stopping);
+            }
         }
         catch (OperationCanceledException)
         {
@@ -120,8 +128,10 @@ public sealed class WireRecordingServer : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         await _stopping.CancelAsync();
-        _listener.Stop();
+
+        // The loop can be between two accepts, and an accept on a stopped listener throws.
         await _accepting;
+        _listener.Stop();
         _stopping.Dispose();
     }
 }
