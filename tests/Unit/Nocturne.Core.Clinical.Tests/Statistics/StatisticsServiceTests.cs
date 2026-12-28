@@ -2110,6 +2110,48 @@ public class StatisticsServiceTests
         QualityOver(7, readings).CgmActivePercent.Should().BeApproximately(100, 0.1);
     }
 
+    /// <summary>A source that changes its interval and then loses two readings of five every day: they are lost, and the rest is no slower.</summary>
+    [Fact]
+    public void AnalyzeGlucoseData_AFasterSourceThatLosesReadings_LowersTheFigureByTheirShare()
+    {
+        var random = new Random(1);
+        List<SensorGlucose> arrived = [.. DaysAt([.. Days(10, 5), .. Days(4, 1)])
+            .Where(r => r.Timestamp < FirstDay.AddDays(10) || random.NextDouble() >= 0.4)];
+
+        QualityOver(14, arrived).CgmActivePercent.Should().BeApproximately(100 * (10 + (arrived.Count - 2880) / 1440.0) / 14, 0.1);
+    }
+
+    /// <summary>Three readings of the last day show no interval, so they count at the one of the days before.</summary>
+    [Fact]
+    public void AnalyzeGlucoseData_ADayOfThreeReadings_CountsAtTheIntervalOfTheDayBefore()
+    {
+        var readings = DaysAt([.. Days(10, 5), .. Days(3, 1)]).Concat(AtCadence(FirstDay.AddDays(13).AddHours(8), 15, 3));
+
+        QualityOver(14, readings).CgmActivePercent.Should().BeApproximately((13 * 1440 + 3) / 201.6, 0.005);
+    }
+
+    /// <summary>A poll finds a reading a minute early or late, and a second app posts each again half a minute later.</summary>
+    [Fact]
+    public void AnalyzeGlucoseData_ASlowerPartOfADay_NeedNotBeExact()
+    {
+        var change = FirstDay.AddHours(12);
+        var polled = AtCadence(change, 5, 144);
+        for (var i = 1; i < polled.Length; i += 3)
+            polled[i].Timestamp = polled[i].Timestamp.AddMinutes(1);
+        var again = polled.Select(r => new SensorGlucose { Mgdl = r.Mgdl, Timestamp = r.Timestamp.AddSeconds(30) });
+
+        QualityOver(1, AtCadence(FirstDay, 1, 720).Concat(polled.Concat(again).OrderBy(r => r.Timestamp)))
+            .CgmActivePercent.Should().BeGreaterThan(96);
+    }
+
+    /// <summary>As many intervals of one minute as of five: the day is at neither three nor any other between the two.</summary>
+    [Fact]
+    public void AnalyzeGlucoseData_ADayHalfOfWhoseIntervalsAreLonger_IsWhole()
+    {
+        QualityOver(1, AtCadence(FirstDay.AddMinutes(1), 1, 239).Concat(AtCadence(FirstDay.AddHours(4), 5, 240)))
+            .CgmActivePercent.Should().BeApproximately(100, 0.1);
+    }
+
     /// <summary>Lost readings beside days at a longer interval are still lost, on a registered sensor too.</summary>
     [Theory]
     [InlineData(1, 5, true)]
@@ -2152,15 +2194,17 @@ public class StatisticsServiceTests
 
     /// <summary>A bad connection takes most readings of some days: what is left does not pass for a slower source.</summary>
     [Theory]
-    [InlineData(5, 3)]
-    [InlineData(5, 8)]
-    [InlineData(1, 3)]
-    [InlineData(1, 8)]
-    public void AnalyzeGlucoseData_DaysThatLoseMostReadings_LowerTheFigureByTheirShare(double minutes, int lossyDays)
+    [InlineData(5, 3, 0.6)]
+    [InlineData(5, 8, 0.6)]
+    [InlineData(5, 8, 0.7)]
+    [InlineData(1, 3, 0.6)]
+    [InlineData(1, 8, 0.6)]
+    [InlineData(1, 8, 0.7)]
+    public void AnalyzeGlucoseData_DaysThatLoseMostReadings_LowerTheFigureByTheirShare(double minutes, int lossyDays, double lost)
     {
         var random = new Random(1);
         List<SensorGlucose> arrived =
-            [.. DaysAt(Days(14, minutes)).Where(r => r.Timestamp >= FirstDay.AddDays(lossyDays) || random.NextDouble() >= 0.6)];
+            [.. DaysAt(Days(14, minutes)).Where(r => r.Timestamp >= FirstDay.AddDays(lossyDays) || random.NextDouble() >= lost)];
 
         QualityOver(14, arrived).CgmActivePercent.Should().BeApproximately(arrived.Count * minutes / 201.6, 0.1);
     }
