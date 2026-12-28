@@ -57,6 +57,7 @@ public class CacheClearGuardTests
                 "TenantCache.SetLocal",
                 "CareLinkConnectController.Start",
                 "CareLinkConnectController.Complete",
+                "CareLinkConnectController.Confirm",
                 "DatabaseCapacityController.Get",
                 "DeviceActionProvider.WithinRateLimit",
                 "ScalarAuthProvider.EnsureScalarClientAsync",
