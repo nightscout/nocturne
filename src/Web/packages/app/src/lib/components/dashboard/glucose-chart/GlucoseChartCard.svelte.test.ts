@@ -55,7 +55,7 @@ describe("GlucoseChartCard inspection dialogs", () => {
     const meal = { mills, correlationId: "meal" };
 
     async function clickMarker(
-      bolusMarkers: { time: number; insulin: number; treatmentId: string }[]
+      bolusMarkers: { time: number; insulin: number; treatmentId: string; recordId: string }[]
     ) {
       await render(Harness, {
         props: {
@@ -81,7 +81,7 @@ describe("GlucoseChartCard inspection dialogs", () => {
     });
 
     it("lists it beside the bolus recorded at its time", async () => {
-      await clickMarker([{ time: mills, insulin: 4, treatmentId: "b1" }]);
+      await clickMarker([{ time: mills, insulin: 4, treatmentId: "legacy", recordId: "b1" }]);
 
       const dialog = page.getByRole("dialog");
       await expect.element(dialog.getByRole("button", { name: /Long-acting/ })).toBeVisible();

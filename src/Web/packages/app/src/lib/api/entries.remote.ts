@@ -3,8 +3,8 @@ import { z } from "zod";
 import type { EntryRecord } from "#lib/constants/entry-categories.js";
 import { errorStatus } from "#lib/forms/submit-error.js";
 
-const treatmentIdSchema = z.object({
-  treatmentId: z.string(),
+const entryIdSchema = z.object({
+  id: z.string(),
 });
 
 /** How far from an entry the others of its group are looked for. */
@@ -47,20 +47,20 @@ function readers({ apiClient }: App.Locals) {
 }
 
 /**
- * Look up a v4 entry record by treatmentId, trying each entity type sequentially, and the records
+ * Look up a v4 entry record by its id, trying each entity type sequentially, and the records
  * of its group with it. Returns null if no collection holds the record. Rejects when the record or
  * its whole group cannot be read.
  */
-export const getEntryByTreatmentId = query(
-  treatmentIdSchema,
-  async ({ treatmentId }): Promise<{ entry: EntryRecord; correlated: EntryRecord[] } | null> => {
+export const getEntryById = query(
+  entryIdSchema,
+  async ({ id }): Promise<{ entry: EntryRecord; correlated: EntryRecord[] } | null> => {
     const { locals } = getRequestEvent();
     const kinds = readers(locals);
 
     for (const { byId } of kinds) {
       let entry: EntryRecord;
       try {
-        entry = await byId(treatmentId);
+        entry = await byId(id);
       } catch (err) {
         if (errorStatus(err) === 401) locals.answerUnauthorizedQuery();
         // Another kind can hold the id: this one has none, or the caller may not read it.

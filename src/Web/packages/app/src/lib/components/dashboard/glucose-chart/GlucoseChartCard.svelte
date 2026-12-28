@@ -279,18 +279,18 @@
         ...engine.bolusMarkers,
         ...engine.carbMarkers,
         ...engine.deviceEventMarkers,
-        ...engine.basalInjectionMarkers.map(({ id, time: at }) => ({ treatmentId: id, time: at })),
+        ...engine.basalInjectionMarkers.map(({ id, time: at }) => ({ recordId: id, time: at })),
         ...engine.notes
           .filter((note) => note.standsAlone)
-          .map(({ id, time: at }) => ({ treatmentId: id, time: at })),
+          .map(({ id, time: at }) => ({ recordId: id, time: at })),
       ],
       time,
-      (id) => realtimeStore.findEntryByTreatmentId(id)
+      (id) => realtimeStore.findEntryById(id)
     );
   }
 
-  function handleMarkerClick(treatmentId: string) {
-    void entryActions?.editTreatment(treatmentId);
+  function handleMarkerClick(recordId: string) {
+    void entryActions?.editRecord(recordId);
   }
 
   function closeAllInspections() {
@@ -559,11 +559,11 @@
       onNavigateGlucose={() => inspection.navigateTo("glucose")}
       onNavigateDelivery={() => inspection.navigateTo("delivery")}
       onEditEntry={() => {
-        const treatmentId =
-          inspection.context?.nearbyBolus?.treatmentId ??
-          inspection.context?.nearbyCarbs?.treatmentId;
+        const recordId =
+          inspection.context?.nearbyBolus?.recordId ??
+          inspection.context?.nearbyCarbs?.recordId;
         closeAllInspections();
-        if (treatmentId) handleMarkerClick(treatmentId);
+        if (recordId) handleMarkerClick(recordId);
       }}
     />
   {/if}
