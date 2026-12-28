@@ -25,6 +25,7 @@ public static class NightscoutJsonOptions
             // This matches Nightscout's behavior of omitting unset fields
             DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingDefault,
             WriteIndented = false,
+            Converters = { new FiniteDoubleConverter() },
             TypeInfoResolver = new DefaultJsonTypeInfoResolver
             {
                 Modifiers = { IgnoredBasePropertyModifier.RemoveIgnoredBaseProperties, ExcludeNocturneOnlyProperties, HideIdBesideUnderscoreId, OmitIndefiniteDuration, ServeFoodFlagsAsStrings, FoodAmounts.OmitUnstated, LoopTargetRangeArrayConverter.ServeAsArrays }

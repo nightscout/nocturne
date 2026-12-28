@@ -11,6 +11,7 @@ using Nocturne.API.Services.Identity;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.Authorization;
+using Nocturne.Core.Models.Identity;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Tests.Shared.Infrastructure;
@@ -74,7 +75,7 @@ public sealed class MemberRecoveryControllerTests : IDisposable
             new TenantMembershipRepository(contexts, linkRoute),
             SettableTenantAccessor.Resolved(_tenantId),
             linkRoute,
-            new MemberRecoveryEligibility(new TenantMemberService(new TenantMembershipRepository(contexts, linkRoute), TimeProvider.System), linkRoute),
+            new MemberRecoveryEligibility(new TenantMemberService(new TenantMembershipRepository(contexts, linkRoute), TimeProvider.System), new TeamRepository(contexts), linkRoute),
             _recoveryCodes.Object,
             _loginCodes.Object)
         {
@@ -171,6 +172,23 @@ public sealed class MemberRecoveryControllerTests : IDisposable
 
         result.Should().BeOfType<ObjectResult>().Which.StatusCode.Should().Be(StatusCodes.Status409Conflict);
         NoCodeIssued();
+    }
+
+    [Theory]
+    [InlineData(TeamMemberKind.Manager)]
+    [InlineData(TeamMemberKind.Staff)]
+    public async Task A_member_of_a_team_is_left_to_the_operator(string kind)
+    {
+        var teamId = Guid.CreateVersion7();
+        _context.Teams.Add(new TeamEntity { Id = teamId, Name = "Clinic" });
+        _context.TeamMembers.Add(new TeamMemberEntity { Id = Guid.CreateVersion7(), TeamId = teamId, SubjectId = _orphanId, Kind = kind });
+        _context.SaveChanges();
+
+        var result = await _controller.IssueRecoveryCode(_orphanId, CancellationToken.None);
+
+        result.Should().BeOfType<ObjectResult>().Which.StatusCode.Should().Be(StatusCodes.Status409Conflict);
+        NoCodeIssued();
+        (await Listed()).Refusal.Should().Be(RecoveryIssueRefusal.OperatorOnly);
     }
 
     [Fact]

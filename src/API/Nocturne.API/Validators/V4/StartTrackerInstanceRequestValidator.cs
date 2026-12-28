@@ -15,5 +15,7 @@ public class StartTrackerInstanceRequestValidator : AbstractValidator<StartTrack
         RuleFor(x => x.StartNotes).MaximumLength(ColumnLengths.TrackerInstance.StartNotes);
         RuleFor(x => x.StartTreatmentId).MaximumLength(ColumnLengths.TrackerInstance.StartTreatmentId);
         RuleFor(x => x.ReplacedRun!.Reason).NotNull().IsInEnum().When(x => x.ReplacedRun is not null);
+        RuleFor(x => x.StartedAt).WithinCalendar();
+        RuleFor(x => x.ScheduledAt).WithinCalendar();
     }
 }

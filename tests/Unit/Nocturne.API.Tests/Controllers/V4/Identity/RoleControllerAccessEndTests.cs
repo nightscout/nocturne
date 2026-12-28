@@ -454,6 +454,35 @@ public sealed class RoleControllerAccessEndTests : IDisposable
         (await RoleStateAsync(roleId)).Should().NotBe(before);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ARoleGainsAPermissionThatLiftsTheLimit_onlyFromACallerWithFullHistory(bool limited)
+    {
+        await LimitShorterMemberAsync();
+        (await _dbContext.TenantMembers.SingleAsync(m => m.Id == _callerMemberId)).DirectPermissions =
+            [Scope.RolesManage, Scope.GlucoseRead, Scope.TenantSettings];
+        await _dbContext.SaveChangesAsync();
+        _dbContext.ChangeTracker.Clear();
+        var controller = BuildMixedController(new GrantCeiling(
+            new HashSet<string> { Scope.RolesManage, Scope.GlucoseRead, Scope.TenantSettings }, null, HistoryClamped: limited));
+        var before = await RoleStateAsync(_heldByShorterMember);
+
+        var result = await controller.UpdateRole(
+            _heldByShorterMember, new UpdateRoleRequest("Helpers", null, [Scope.GlucoseRead, Scope.TenantSettings]),
+            CancellationToken.None);
+
+        if (limited)
+        {
+            ShouldRefuse(result, HttpContextExtensions.HistoryCeilingDetail);
+            (await RoleStateAsync(_heldByShorterMember)).Should().Be(before, "a refusal writes nothing");
+        }
+        else
+        {
+            result.Should().BeOfType<OkObjectResult>();
+        }
+    }
+
     [Fact]
     public async Task GetRoles_saysWhichRolesGiveMoreHistoryThanALimitedCallerCan()
     {

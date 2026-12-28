@@ -264,19 +264,27 @@ pub(crate) fn clock_leaf(
         Payload::PumpState(p) => super::spans::pump_state(p, ctx),
         Payload::StateSpanActive(p) => super::spans::state_span_active(p, ctx),
         Payload::SensorState(p) => super::spans::sensor_state(p, ctx, now),
-        Payload::TimeSinceLastCarb(p) => {
-            super::clock::time_since(p, ctx.last_carb_at, ClockAnchor::LastCarbAt)
-        }
-        Payload::TimeSinceLastBolus(p) => {
-            super::clock::time_since(p, ctx.last_bolus_at, ClockAnchor::LastBolusAt)
-        }
+        Payload::TimeSinceLastCarb(p) => super::clock::time_since(
+            p,
+            ctx.last_carb_at,
+            ClockAnchor::LastCarbAt,
+            ctx.last_carb_unknown.then_some(ContextFact::Carbs),
+        ),
+        Payload::TimeSinceLastBolus(p) => super::clock::time_since(
+            p,
+            ctx.last_bolus_at,
+            ClockAnchor::LastBolusAt,
+            ctx.last_bolus_unknown.then_some(ContextFact::Insulin),
+        ),
         // Unlike carbs and boluses, which a loop records, fluid comes only from a
         // log a person keeps: with no record at all the leaf does not know the
         // person has not drunk, so it is unknown (engine-semantics.md §5.1).
-        Payload::TimeSinceLastFluid(p) => match ctx.last_fluid_at {
-            Some(_) => super::clock::time_since(p, ctx.last_fluid_at, ClockAnchor::LastFluidAt),
-            None => ClockLeaf::Unknown(ContextFact::Fluid, UnknownReason::Absent),
-        },
+        Payload::TimeSinceLastFluid(p) => super::clock::time_since(
+            p,
+            ctx.last_fluid_at,
+            ClockAnchor::LastFluidAt,
+            Some(ContextFact::Fluid),
+        ),
         Payload::Threshold(_)
         | Payload::RateOfChange(_)
         | Payload::Composite(_)

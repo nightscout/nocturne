@@ -1,5 +1,11 @@
 import { createHmac } from "crypto";
-import { INSTANCE_KEY } from "$app/env/private";
+import { clientAddress } from "@nocturne/bridge/client-address";
+import {
+  ForwardedHeaders__ForwardLimit,
+  ForwardedHeaders__KnownNetworks,
+  ForwardedHeaders__KnownProxies,
+  INSTANCE_KEY,
+} from "$app/env/private";
 
 /**
  * Carriage of the end user's address across the SSR hop to the API.
@@ -21,26 +27,24 @@ export interface ClientAddressSource {
 }
 
 /**
- * The address of the browser this request came from: the last X-Forwarded-For entry, else the peer
- * of the connection this container accepted.
- *
- * The last entry is the one the nearest hop wrote, and the edge is configured to write exactly one,
- * so on every shipped topology this is the same value the first entry would give, minus the part a
- * caller can choose. Reading the first entry would let anyone name themselves any address and have
- * it signed below, which is the one thing the signature is supposed to prevent.
+ * The peer of the connection this container accepted, or null while prerendering, where none
+ * exists.
  */
-export function getClientAddress(event: ClientAddressSource): string | null {
-  const forwarded = event.request.headers.get("x-forwarded-for");
-  const entries = forwarded?.split(",") ?? [];
-  const client = entries[entries.length - 1]?.trim();
-  if (client) return client;
-
+function peerAddress(event: ClientAddressSource): string | null {
   try {
     return event.getClientAddress() || null;
   } catch {
-    // Throws while prerendering, where there is no client to name.
     return null;
   }
+}
+
+/** The address of the browser this request came from, by the rule the realtime bridge uses too. */
+export function getClientAddress(event: ClientAddressSource): string | null {
+  return clientAddress(event.request.headers.get("x-forwarded-for"), peerAddress(event), {
+    forwardLimit: ForwardedHeaders__ForwardLimit,
+    knownProxies: ForwardedHeaders__KnownProxies,
+    knownNetworks: ForwardedHeaders__KnownNetworks,
+  });
 }
 
 /**
@@ -51,13 +55,11 @@ export function getClientAddress(event: ClientAddressSource): string | null {
  */
 export function clientAddressHeaders(event: ClientAddressSource): Record<string, string> {
   const instanceKey = INSTANCE_KEY;
-  const clientAddress = getClientAddress(event);
-  if (!instanceKey || !clientAddress) return {};
+  const address = getClientAddress(event);
+  if (!instanceKey || !address) return {};
 
   return {
-    [CLIENT_IP_HEADER]: clientAddress,
-    [CLIENT_IP_SIGNATURE_HEADER]: createHmac("sha256", instanceKey)
-      .update(clientAddress)
-      .digest("hex"),
+    [CLIENT_IP_HEADER]: address,
+    [CLIENT_IP_SIGNATURE_HEADER]: createHmac("sha256", instanceKey).update(address).digest("hex"),
   };
 }

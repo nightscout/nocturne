@@ -376,8 +376,14 @@ public class DirectGrantService : IDirectGrantService
             return true;
         }
 
-        var outcome = await _grantRevocation.StageAsync(unit, grant, _time.GetUtcNow().UtcDateTime, ct);
-        await unit.CommitAsync(token => unit.Context.SaveChangesAsync(token), ct);
+        var outcome = await unit.CommitAsync(
+            async token =>
+            {
+                var staged = await _grantRevocation.StageAsync(unit, grant, _time.GetUtcNow().UtcDateTime, token);
+                await unit.Context.SaveChangesAsync(token);
+                return staged;
+            },
+            ct: ct);
 
         _logger.LogInformation(
             "DirectGrantAudit: {Event} grant_id={GrantId} subject_id={SubjectId} revoked_devices={DeviceCount}",

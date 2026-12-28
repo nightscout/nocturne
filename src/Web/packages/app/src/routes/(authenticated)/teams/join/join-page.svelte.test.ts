@@ -218,6 +218,11 @@ describe("team join page", () => {
       "team_invite_no_longer_valid",
       "The manager who made this link left the team. Ask a manager of the team for a new link.",
     ],
+    [
+      "is older than the removal of the person",
+      "team_invite_removed_since",
+      "A manager removed you from this team after this link was made. Ask a manager of the team for a new link.",
+    ],
   ])(
     "words a link that %s from its code, with no accept control",
     async (_case, code, sentence) => {

@@ -36,6 +36,9 @@ public sealed record RelayDiscordAuthorizeOutcome(string? Url, string? Error)
     /// <summary>The relay did not answer.</summary>
     public const string Unreachable = "relay_unreachable";
 
+    /// <summary>The relay answered with an address that is not Discord's.</summary>
+    public const string UnexpectedAddress = "unexpected_address";
+
     internal static RelayDiscordAuthorizeOutcome Refused(string error) => new(null, error);
 }
 
@@ -85,7 +88,9 @@ public sealed class RelayDiscordLinks(
 
                 var response = await client.AuthorizeDiscordAsync(key, registration.EntitlementToken!, request, ct);
                 if (response.Value is { Url.Length: > 0 } value)
-                    return new RelayDiscordAuthorizeOutcome(value.Url, null);
+                    return IsDiscordAddress(value.Url)
+                        ? new RelayDiscordAuthorizeOutcome(value.Url, null)
+                        : RelayDiscordAuthorizeOutcome.Refused(RelayDiscordAuthorizeOutcome.UnexpectedAddress);
 
                 if (attempt == 0 && response is { Status: HttpStatusCode.Unauthorized, Error: RelayProtocol.Errors.InvalidToken })
                 {
@@ -110,6 +115,10 @@ public sealed class RelayDiscordLinks(
             return RelayDiscordAuthorizeOutcome.Refused(RelayDiscordAuthorizeOutcome.Unreachable);
         }
     }
+
+    private static bool IsDiscordAddress(string url) =>
+        Uri.TryCreate(url, UriKind.Absolute, out var uri)
+        && uri is { Scheme: "https", Host: "discord.com", IsDefaultPort: true, UserInfo: "" };
 
     /// <summary>
     /// The claim, when the relay signed it for this instance and for the flow that sent
