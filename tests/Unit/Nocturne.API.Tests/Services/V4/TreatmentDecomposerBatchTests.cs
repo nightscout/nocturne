@@ -54,6 +54,9 @@ public class TreatmentDecomposerBatchTests : IDisposable
 
         _bolusRepoMock = new Mock<IBolusRepository>();
         _carbRepoMock = new Mock<ICarbIntakeRepository>();
+        _carbRepoMock
+            .Setup(x => x.GetReplacedFoodLogsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<string, ReplacedFoodLog>());
         _bgCheckRepoMock = new Mock<IBGCheckRepository>();
         _noteRepoMock = new Mock<INoteRepository>();
         _bolusCalcRepoMock = new Mock<IBolusCalculationRepository>();

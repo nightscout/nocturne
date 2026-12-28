@@ -187,7 +187,6 @@ public class ErrorEnvelopeCoverageTests
     /// </summary>
     private static readonly HashSet<string> PartlyConvertedActions =
     [
-        "V4.Analytics.AnalyticsController.GetPrivacyInformation",
         "V4.Analytics.PredictionController.GetStatus",
         "V4.Connectors.WebhookSettingsController.GetWebhookSettings",
         "V4.Connectors.WebhookSettingsController.SaveWebhookSettings",

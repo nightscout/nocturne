@@ -244,9 +244,14 @@ internal static class HiddenDoseSplit
             : now;
     }
 
-    private static Task<Dictionary<Guid, Row>> RowsAsync(
-        NocturneDbContext db, RecordType recordType, HashSet<Guid> ids, CancellationToken ct) =>
-        V4RecordTables.Of(recordType)!.SplitRowsAsync(db, ids, ct);
+    private static async Task<Dictionary<Guid, Row>> RowsAsync(
+        NocturneDbContext db, RecordType recordType, HashSet<Guid> ids, CancellationToken ct)
+    {
+        var rows = await V4RecordTables.Of(recordType)!.SplitRowsAsync(db, ids, ct);
+        var info = rows.ToDictionary(r => r.Key, r => r.Value.Info);
+        await LinkedRecordTypes.MarkPersonActsAsync(db, recordType, info, ct);
+        return rows.ToDictionary(r => r.Key, r => r.Value with { Info = info[r.Key] });
+    }
 
     /// <summary>
     /// The links of each other group within the wide matching window of the group of <paramref name="links"/>, those

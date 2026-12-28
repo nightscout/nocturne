@@ -98,6 +98,7 @@ public class SummaryController : ControllerBase
             WidgetSummaryReadScopeGuard.ReadsAlarm(scopes, isShare)
                 ? new SummaryAlarmViewer(HttpContext.GetSubjectId())
                 : null,
+            Scope.Satisfies(scopes, Scope.TherapyRead),
             HttpContext.RequestAborted
         );
 

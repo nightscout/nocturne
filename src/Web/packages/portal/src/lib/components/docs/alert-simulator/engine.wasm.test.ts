@@ -172,10 +172,7 @@ describe.skipIf(!runs)("the simulator's trees in the WebAssembly engine", () => 
       ];
       const result = await replay(rules, ticksFor(scenario), scenario.end);
 
-      const skipped = result.ticks.flatMap((tick) =>
-        tick.rules.filter((r) => "skipped" in r).map((r) => r.rule_id)
-      );
-      expect(new Set(skipped)).toEqual(new Set());
+      expect(result.node_transitions.map((log) => log.rule_id)).toEqual(result.order);
       expect(result.order).toHaveLength(rules.length);
       expect(result.events.some((event) => event.kind === "fired")).toBe(true);
     }

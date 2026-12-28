@@ -3,10 +3,15 @@ using Nocturne.Core.Clinical.Statistics;
 using Nocturne.Core.Clinical.Treatments;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.LoopAnalysis;
+using Nocturne.Core.Models.V4;
 
 namespace Nocturne.Core.Clinical.LoopAnalysis;
 
-public readonly record struct GlucoseSample(long Mills, double Mgdl);
+/// <param name="OutsideSensorRange">See <see cref="SensorGlucose.OutsideSensorRange"/>.</param>
+public readonly record struct GlucoseSample(long Mills, double Mgdl, SensorRangeSide? OutsideSensorRange = null)
+{
+    public static GlucoseSample Of(SensorGlucose reading) => new(reading.Mills, reading.Mgdl, reading.OutsideSensorRange);
+}
 
 public readonly record struct CarbEvent(long Mills, double Grams, Guid? CorrelationId = null);
 
@@ -30,22 +35,17 @@ public sealed record DailyProfileInputs
     /// </summary>
     public IntervalSet CalculatedIobCobTime { get; init; } = IntervalSet.Empty;
 
-    /// <summary>
-    /// <see cref="LoopAnalysisFilter.HistoryVisibleFrom"/>. A calculated IOB or COB is a value only
-    /// <see cref="DailyProfileCalculator.ActingMs"/> after it, once no hidden dose with a DIA up to that can still act.
-    /// </summary>
+    /// <inheritdoc cref="LoopAnalysisFilter.HistoryVisibleFrom"/>
     public long? HistoryVisibleFrom { get; init; }
 
     /// <summary>
     /// Whether a tick's IOB and COB are values: both known, and both reported by the device, or
-    /// calculated where <see cref="CalculatedIobCobTime"/> holds the tick and the history it reads is
-    /// visible. A tick half device and half calculated is a calculated one.
+    /// calculated where <see cref="CalculatedIobCobTime"/> holds the tick. A tick half device and half calculated is a calculated one.
     /// </summary>
     public bool Stands(IobCobTick tick) =>
         tick is { Iob: not null, Cob: not null }
         && (tick.IobSource == IobCobSource.Device && tick.CobSource == IobCobSource.Device
-            || CalculatedIobCobTime.Contains(tick.Mills)
-            && tick.Mills >= VisibleHistory.ReadableFrom(HistoryVisibleFrom, DailyProfileCalculator.ActingMs));
+            || CalculatedIobCobTime.Contains(tick.Mills));
 
     /// <summary>The target range in force at an instant, mg/dL; null where none is.</summary>
     public Func<long, (double Low, double High)?>? TargetAt { get; init; }
@@ -84,17 +84,48 @@ public static class DailyProfileCalculator
     public const double InsulinSummaryMinimumCoverage = 0.9;
 
     /// <summary>
-    /// How long after a dose or carb entry it is taken to still act. Eight hours covers the
+    /// How long after a dose or carb entry it is taken to still act at least. Eight hours covers the
     /// longest DIA an AID profile commonly runs (Loop's and the oref systems' curves end by 6 to 8
-    /// hours) and the six hours <see cref="IobCobSeries"/> lets a carb entry absorb over. It decides where
-    /// Loop analysis takes a calculated insulin on board as a value (<see cref="DailyProfileInputs.Stands"/>), not how
+    /// hours) and the absorption of a common meal. Carbs that take longer still count in <see cref="IobCobSeries"/>. It decides where
+    /// Loop analysis takes a calculated insulin or carbs on board as a value (<see cref="DailyProfileInputs.Stands"/>), not how
     /// long insulin counts in it: that is the DIA, over <see cref="IobCobSeriesWindow.InsulinReadStart"/>.
     /// </summary>
     public const long ActingMs = 8 * LocalSlotBinning.HourMs;
 
-    public static IntervalSet CalculableIobCobTime(BasalEvidence evidence, IEnumerable<long> doseAndCarbMills) =>
-        evidence.Recorded.Union(evidence.Inferable)
-            .Union(IntervalSet.Of(doseAndCarbMills.Select(m => new MillsInterval(m, m + ActingMs))));
+    /// <summary>
+    /// The time the basal evidence accounts for, and the time a dose or carb entry acts: <see cref="ActingMs"/>, and a
+    /// dose for as long as the calculator reads it with a longer DIA. That is its own
+    /// (<see cref="IobCalculator.CurveDia"/>), else the one <paramref name="timeline"/> has in force at the reading, so
+    /// a dose from before a change of the settings acts by the new ones after it.
+    /// </summary>
+    public static IntervalSet CalculableIobCobTime(
+        BasalEvidence evidence,
+        IReadOnlyCollection<(long Mills, TreatmentInsulinContext? Context)> doses,
+        IEnumerable<long> carbMills,
+        TherapyTimeline timeline)
+    {
+        static long DiaMs(double? hours) => (long)((hours ?? 0) * LocalSlotBinning.HourMs);
+
+        var acting = doses
+            .Select(d => new MillsInterval(d.Mills, d.Mills + Math.Max(ActingMs, DiaMs(InsulinActionTimes.OwnDia(d.Context)))))
+            .Concat(carbMills.Select(m => new MillsInterval(m, m + ActingMs)));
+
+        var onSettings = doses.Where(d => InsulinActionTimes.OwnDia(d.Context) is null).Select(d => d.Mills).Order().ToList();
+        var longer = timeline.Segments
+            .Where(s => DiaMs(s.Snapshot.Dia) > ActingMs)
+            .SelectMany(s => ReachingInto(s).Select(m => new MillsInterval(
+                Math.Max(m, s.StartMills), Math.Min(m + DiaMs(s.Snapshot.Dia), s.EndMills))));
+
+        return evidence.Recorded.Union(evidence.Inferable).Union(IntervalSet.Of(acting.Concat(longer)));
+
+        IEnumerable<long> ReachingInto(TherapySegment segment)
+        {
+            var dia = DiaMs(segment.Snapshot.Dia);
+            for (var i = SortedSearch.FirstEndingAfter(onSettings, segment.StartMills, m => m + dia);
+                 i < onSettings.Count && onSettings[i] < segment.EndMills; i++)
+                yield return onSettings[i];
+        }
+    }
 
     public static DailyProfileRange Calculate(DailyProfileInputs inputs, LoopAnalysisMask mask, long from, long to)
     {
@@ -171,10 +202,10 @@ public static class DailyProfileCalculator
                         acc.BothMs[i] += ms;
                         acc.BothScheduledW[i] += piece.Scheduled!.Value * ms;
                         var delta = (piece.Basal!.Value - piece.Scheduled.Value) * ms;
-                        switch (piece.Origin)
+                        switch (piece.BasalOrigin)
                         {
                             case NetInsulinOrigin.AlgorithmTemp: acc.AlgorithmW[i] += delta; break;
-                            case NetInsulinOrigin.ManualTemp or NetInsulinOrigin.ManualBolus: acc.ManualTempW[i] += delta; break;
+                            case NetInsulinOrigin.ManualTemp: acc.ManualTempW[i] += delta; break;
                             case NetInsulinOrigin.Suspend: acc.SuspendW[i] += delta; break;
                             default: acc.InferredW[i] += delta; break;
                         }
@@ -244,7 +275,7 @@ public static class DailyProfileCalculator
             if (!GlucoseStatistics.IsReading(reading.Mgdl) || !mask.Glucose.Contains(reading.Mills)
                 || index(LocalSlotBinning.LocalTime(reading.Mills, tz)) is not (var i and >= 0))
                 continue;
-            acc.GlucoseValues[i % SlotsPerDay].Add(reading.Mgdl);
+            acc.GlucoseValues[i % SlotsPerDay].Add(GlucoseFigure.Of(reading.Mgdl, reading.OutsideSensorRange));
             acc.GlucoseN[i]++;
         }
     }
@@ -314,7 +345,7 @@ public static class DailyProfileCalculator
         {
             Slot = slot,
             MinuteOfDay = slot * SlotMinutes,
-            Glucose = SlotSummary.Of(acc.GlucoseValues[slot], glucoseDays),
+            Glucose = SlotSummary.OfGlucose(acc.GlucoseValues[slot], glucoseDays),
             ScheduledBasal = SlotSummary.Of(scheduled),
             DeliveredBasal = SlotSummary.Of(delivered),
             NetLoopCorrection = SlotSummary.Of(algorithm) is { } rate
@@ -538,7 +569,7 @@ public static class DailyProfileCalculator
         public readonly double[] IobCalculatedMs = new double[SlotsPerDay];
         public readonly double[] CobDeviceMs = new double[SlotsPerDay];
         public readonly double[] CobCalculatedMs = new double[SlotsPerDay];
-        public readonly List<double>[] GlucoseValues = [.. Enumerable.Range(0, SlotsPerDay).Select(_ => new List<double>())];
+        public readonly List<GlucoseFigure>[] GlucoseValues = [.. Enumerable.Range(0, SlotsPerDay).Select(_ => new List<GlucoseFigure>())];
 
         /// <summary>Whether <paramref name="coveredMs"/> is enough of slot-day <paramref name="i"/> to count.</summary>
         public bool Counts(int i, double coveredMs) =>

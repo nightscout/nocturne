@@ -14,7 +14,7 @@ import {
   type TrackerPresetDto,
   type TrackerReplacementDto,
 } from "#lib/api/index.js";
-import { remoteCommand, remoteQuery } from "#lib/test-stubs/remote-resource.js";
+import { remoteCommand, remoteForm, remoteQuery } from "#lib/test-stubs/remote-resource.js";
 
 const definitions: TrackerDefinitionDto[] = [
   { id: "pod", name: "Pod" },
@@ -62,6 +62,7 @@ const presets: TrackerPresetDto[] = [
 const server = vi.hoisted(() => ({
   deleteAnswer: (): Promise<unknown> => Promise.resolve(),
   refresh: undefined as MockInstance | undefined,
+  refreshDefinitions: undefined as MockInstance | undefined,
   refreshActive: undefined as MockInstance | undefined,
   replacement: (): TrackerReplacementDto => ({}),
   asked: [] as unknown[],
@@ -71,7 +72,11 @@ const server = vi.hoisted(() => ({
 }));
 
 vi.mock("#lib/api/generated/trackers.generated.remote.js", () => ({
-  getDefinitions: () => remoteQuery(() => definitions),
+  getDefinitions: () => {
+    const query = remoteQuery(() => definitions, { refresh: () => {} });
+    server.refreshDefinitions = vi.spyOn(query, "refresh");
+    return query;
+  },
   getActiveInstances: () => {
     const query = remoteQuery(() => active);
     server.refreshActive = vi.spyOn(query, "refresh");
@@ -91,6 +96,7 @@ vi.mock("#lib/api/generated/trackers.generated.remote.js", () => ({
   getEndEventTypes: () => remoteQuery(() => []),
   getTriggerEventTypes: () => remoteQuery(() => []),
   getDeviceEventTypes: () => remoteQuery(() => []),
+  updateDefinition: remoteForm(),
   deleteDefinition: remoteCommand(() => server.deleteAnswer()),
   deleteInstance: remoteCommand(() => Promise.resolve()),
   deletePreset: remoteCommand(() => Promise.resolve()),
@@ -103,6 +109,7 @@ vi.mock("#lib/api/generated/trackers.generated.remote.js", () => ({
 vi.mock("@nocturne/coach", () => ({ coachmark: () => () => {} }));
 
 import Harness from "#lib/stores/RealtimePageHarness.test.svelte";
+import WithTooltipProvider from "#lib/test-stubs/WithTooltipProvider.test-stub.svelte";
 import TrackersPage from "./+page.svelte";
 
 const tab = (name: string) => page.getByRole("tab", { name });
@@ -150,6 +157,54 @@ describe("trackers settings page", () => {
     const row = presets.findIndex((p) => p.name === preset);
     await page.getByRole("button", { name: "Apply" }).nth(row).click();
   }
+
+  it("reads the definitions again when the person returns from another tab", async () => {
+    await render(TrackersPage, {});
+    expect(server.refreshDefinitions).not.toHaveBeenCalled();
+
+    document.dispatchEvent(new Event("visibilitychange"));
+
+    expect(server.refreshDefinitions).toHaveBeenCalledOnce();
+  });
+
+  it("clears the note of an open editor when its alert was turned on in another tab", async () => {
+    const [first] = definitions;
+    const threshold = { id: "t1", hours: 24, alertIsOff: true };
+    definitions[0] = { ...first, notificationThresholds: [threshold] };
+    try {
+      await render(WithTooltipProvider, { component: TrackersPage });
+      await tab("Definitions").click();
+      await page.getByTestId("tracker-definition-edit").first().click();
+      const note = page.getByText("The alert for this threshold is off.");
+      await expect.element(note).toBeVisible();
+      await page.getByLabelText("Name").fill("Pod, left arm");
+
+      definitions[0] = { ...first, notificationThresholds: [{ ...threshold, alertIsOff: false }] };
+      document.dispatchEvent(new Event("visibilitychange"));
+
+      await expect.element(note).not.toBeInTheDocument();
+      await expect.element(page.getByLabelText("Name")).toHaveValue("Pod, left arm");
+    } finally {
+      definitions[0] = first;
+    }
+  });
+
+  it.each<[string, TrackerDefinitionDto, number]>([
+    ["a threshold's alert is off", { notificationThresholds: [{ alertIsOff: true }] }, 1],
+    ["the low reservoir alert is off", { lowReservoirAlertIsOff: true }, 1],
+    ["every alert is on", { notificationThresholds: [{ alertIsOff: false }] }, 0],
+  ])("marks a definition when %s", async (_, alerts, marks) => {
+    const [first] = definitions;
+    definitions[0] = { ...first, ...alerts };
+    try {
+      await render(TrackersPage, {});
+      await tab("Definitions").click();
+      await expect.element(page.getByRole("button", { name: "Delete Pod" })).toBeVisible();
+      expect(page.getByText("Alert off", { exact: true }).elements()).toHaveLength(marks);
+    } finally {
+      definitions[0] = first;
+    }
+  });
 
   it("applies a preset that replaces no run without a prompt", async () => {
     await render(TrackersPage, {});

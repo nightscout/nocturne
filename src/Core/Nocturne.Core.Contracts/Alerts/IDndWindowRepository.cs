@@ -18,6 +18,9 @@ public interface IDndWindowRepository
     /// </summary>
     Task<IReadOnlyList<DndWindowRecord>> GetActiveAsync(DndScope? scope, CancellationToken ct);
 
+    /// <summary>The scopes other than <see cref="DndScope.All"/> of every window the tenant has set, ended ones included.</summary>
+    Task<IReadOnlyList<DndScope>> GetUsedNarrowScopesAsync(CancellationToken ct);
+
     /// <summary>
     /// The windows that can still take effect at or after <paramref name="nowUtc"/>: uncleared and
     /// not past their expiry, of every scope. Every <see cref="DateTime"/> is

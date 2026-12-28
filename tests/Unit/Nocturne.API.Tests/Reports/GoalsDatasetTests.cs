@@ -8,6 +8,7 @@ using Nocturne.Core.Contracts.Reports;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Goals;
 using Xunit;
+using static Nocturne.API.Tests.Reports.ReportSpecs;
 
 namespace Nocturne.API.Tests.Reports;
 
@@ -50,12 +51,6 @@ public class GoalsDatasetTests
         var harness = new RecordDatasetTests.Harness();
         harness.Goals.Setup(g => g.GetAllAsync(It.IsAny<CancellationToken>())).ReturnsAsync(goals);
         return harness;
-    }
-
-    private static ReportSpec Spec(string json, bool useMmol = false)
-    {
-        var validation = RecordDatasetTests.Validator.Validate(JsonDocument.Parse(json).RootElement, useMmol);
-        return validation.IsValid ? validation.Spec! : throw new InvalidOperationException(string.Join("; ", validation.Errors));
     }
 
     private static IReadOnlyList<(string Path, string Message)> Errors(string json) =>

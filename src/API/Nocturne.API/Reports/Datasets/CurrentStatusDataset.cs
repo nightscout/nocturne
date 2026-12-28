@@ -20,9 +20,10 @@ internal sealed record CurrentStatusParameters : ReportDatasetParameters
 }
 
 /// <summary>
-/// One row as it is now: the hours since the latest trusted canonical reading (<see cref="ICanonicalGlucoseService.GetLatestTrustedAsync"/>,
-/// as the People overview reads it) and, with alerts.read, the hours left on the sensor and the site trackers, from
-/// each running tracker's expected end as the overview condenses it (<see cref="TrackerStatusCondenser.TrackerStatusNow.HoursLeft"/>).
+/// One row as it is now: the hours since the latest canonical reading with a value
+/// (<see cref="ICanonicalGlucoseService.GetLatestUsableAsync"/>), as signal loss and the People overview count them,
+/// and, with alerts.read, the hours left on the sensor and the site trackers, from each running tracker's expected end
+/// as the overview condenses it (<see cref="TrackerStatusCondenser.TrackerStatusNow.HoursLeft"/>).
 /// With treatments.read it also gives the insulin and carbs on board, as the overview reads them
 /// (<see cref="OnBoardFigures"/>); one that is not known is no data. The latest reading's rate of change is the
 /// alert engine's own (<see cref="ReadingTrend"/>). With food.read it gives the hours since the latest fluid record
@@ -62,7 +63,7 @@ internal sealed class CurrentStatusDataset : ReportDataset<CurrentStatusParamete
     public override IReadOnlyList<ReportField> Fields { get; } =
     [
         new(HoursSinceReading, "Hours since the last reading", ReportFieldKind.Number, "h",
-            "Hours from the latest glucose reading to now.") { FlagFact = ReportFlagFact.Live },
+            "Hours from the latest glucose reading that has a value to now.") { FlagFact = ReportFlagFact.Live },
         new(GlucoseRate, "Glucose rate of change", ReportFieldKind.Number, ReportField.GlucoseRateUnit,
             "How fast glucose is rising (positive) or falling (negative) at the latest reading, as the alert engine reads it. Blank when the reading has no rate.") { FlagFact = ReportFlagFact.Live },
         new(SensorHoursLeft, "Sensor hours left", ReportFieldKind.Number, "h",
@@ -97,7 +98,9 @@ internal sealed class CurrentStatusDataset : ReportDataset<CurrentStatusParamete
     {
         var services = request.Services;
         var now = request.Now ?? services.GetRequiredService<TimeProvider>().GetUtcNow();
-        var latest = await services.GetRequiredService<ICanonicalGlucoseService>().GetLatestTrustedAsync(cancellationToken);
+        var canonical = services.GetRequiredService<ICanonicalGlucoseService>();
+        var latest = await canonical.GetPrimaryAsync(now.UtcDateTime, cancellationToken)
+            ?? await canonical.GetLatestUsableAsync(DateTime.UnixEpoch, DeviceClockSkew.LatestCredible(now.UtcDateTime), cancellationToken);
         var trackers = request.HasScope(Scope.AlertsRead);
         var active = trackers
             ? await services.GetRequiredService<ITrackerRepository>().GetActiveInstancesAsync(cancellationToken)
@@ -108,7 +111,7 @@ internal sealed class CurrentStatusDataset : ReportDataset<CurrentStatusParamete
             : null;
         var trend = latest is null
             ? default
-            : await ReadingTrend.ForAsync(latest, services.GetRequiredService<ICanonicalGlucoseService>(), cancellationToken);
+            : await ReadingTrend.ForAsync(latest, canonical, cancellationToken);
         var row = RowOf(latest, trend.Rate, active, onBoard, now, request.ReadLog);
         if (request.HasScope(Scope.FoodRead))
         {
@@ -136,7 +139,7 @@ internal sealed class CurrentStatusDataset : ReportDataset<CurrentStatusParamete
     }
 
     /// <summary>
-    /// The row from a latest reading and its rate of change (<paramref name="rate"/>, mg/dL per minute), the running trackers and the on board figures already read, and what they took
+    /// The row from the latest reading with a value and its rate of change (<paramref name="rate"/>, mg/dL per minute), the running trackers and the on board figures already read, and what they took
     /// recorded in <paramref name="readLog"/>. <paramref name="active"/> is null for a reader without
     /// <see cref="Scope.AlertsRead"/>, whose row leaves the tracker fields out, and <paramref name="onBoard"/> for one
     /// without <see cref="Scope.TreatmentsRead"/>, whose row leaves the on board fields out. The People overview reads

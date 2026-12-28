@@ -5,6 +5,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Infrastructure.Data.Services.Deduplication;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Entities;
@@ -392,6 +393,25 @@ public class StateSpanDedupSupersessionTests : IDisposable
         deleted.Select(s => s.OriginalId).Should().BeEquivalentTo(["suspend-a", "suspend-b"]);
         (await _context.StateSpans.AsNoTracking().Where(s => s.DeletedAt == null).Select(s => s.LegacyId).ToListAsync())
             .Should().BeEquivalentTo(["treatment-1", "devicestatus-1"]);
+    }
+
+    [Fact]
+    public async Task DeletingATemporaryTarget_ReopensTheOneItsEarlierCopyEnded()
+    {
+        var running = Preset(StateSpanCategory.TemporaryTarget, "running", -3600, "Eating soon");
+        var relayed = Preset(StateSpanCategory.TemporaryTarget, "relayed", 0, "Exercise");
+        relayed.Source = DataSources.TidepoolConnector;
+        var own = Preset(StateSpanCategory.TemporaryTarget, "own", 10, "Exercise");
+        own.Source = DataSources.AndroidAps;
+        await UpsertInOrderAsync([running, relayed, own]);
+        var rows = await _context.StateSpans.AsNoTracking().ToDictionaryAsync(s => s.LegacyId!);
+        rows["running"].SupersededById.Should().Be(rows["relayed"].Id);
+
+        await _repository.DeleteStateSpanAsync("own", WriteOrigin.Live);
+
+        var left = await _context.StateSpans.AsNoTracking().Where(s => s.DeletedAt == null).ToListAsync();
+        var open = left.Should().ContainSingle().Subject;
+        (open.LegacyId, open.EndTimestamp, open.SupersededById).Should().Be(("running", (DateTime?)null, (Guid?)null));
     }
 
     [Fact]

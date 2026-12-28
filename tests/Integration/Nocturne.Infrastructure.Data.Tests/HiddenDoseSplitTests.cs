@@ -268,6 +268,50 @@ public class HiddenDoseSplitTests(HiddenDoseSplitTests.Database database) : ICla
         (await ShownAsync(tenant)).Should().HaveCount(2);
     }
 
+    /// <summary>
+    /// Tidepool holds the second dose twice, and one copy is deleted. A copy that a person restored joins no other
+    /// group, so it already shows the hidden dose.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Two_doses_that_Tidepool_reported_too_never_read_back_as_three(bool restored)
+    {
+        var tenant = await SeedTenantAsync();
+        await LinkedAsync(
+            tenant, RecordType.Bolus,
+            Bolus(tenant, _at, DataSources.Trio),
+            Bolus(tenant, _at.AddSeconds(5), DataSources.TidepoolConnector, device: null),
+            Bolus(tenant, _at.AddSeconds(20), DataSources.Trio));
+        var outside = Bolus(tenant, _at.AddSeconds(25), DataSources.TidepoolConnector, device: null);
+        await LinkedAsync(tenant, RecordType.Bolus, outside);
+        var deleted = Bolus(tenant, _at.AddSeconds(25), DataSources.TidepoolConnector, device: null);
+        deleted.DeletedAt = _at.AddHours(1);
+        await LinkedAsync(tenant, RecordType.Bolus, deleted);
+        await using (var ctx = Context(tenant))
+        {
+            if (restored)
+                ctx.MutationAuditLog.Add(new MutationAuditLogEntity
+                {
+                    Id = Guid.CreateVersion7(), TenantId = tenant, EntityType = "Bolus", EntityId = outside.Id,
+                    Action = "restore", CreatedAt = _at.AddHours(2),
+                });
+            await ctx.SaveChangesAsync();
+        }
+
+        await ReconcileAsync(tenant);
+        await SplitAsync(tenant);
+
+        (await ShownAsync(tenant)).Should().HaveCount(restored ? 2 : 3, "only a copy that will join a dose may be split from");
+
+        await using (var ctx = Context(tenant))
+            await ctx.LinkedRecords.Where(l => l.SysCreatedAt > DateTime.UtcNow.AddMinutes(-30))
+                .ExecuteUpdateAsync(s => s.SetProperty(l => l.SysCreatedAt, l => l.SysCreatedAt.AddMinutes(-10)));
+        await ReconcileAsync(tenant);
+
+        (await ShownAsync(tenant)).Should().HaveCount(2);
+    }
+
     /// <summary>A dead primary hides both doses; the split leads each with a live one.</summary>
     [Fact]
     public async Task Two_doses_behind_a_deleted_primary_are_both_shown()

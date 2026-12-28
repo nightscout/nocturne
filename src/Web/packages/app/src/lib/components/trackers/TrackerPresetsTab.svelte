@@ -34,7 +34,7 @@
         <CardDescription>One-step tracker activation</CardDescription>
       </div>
       {#if definitions.length > 0}
-        <Button size="touch" class="w-full @md:w-auto" onclick={openNewPreset}>
+        <Button class="w-full @md:w-auto" onclick={openNewPreset}>
           <Plus class="h-4 w-4 mr-2" />
           New preset
         </Button>
@@ -73,7 +73,7 @@
               <div class="flex items-center gap-2">
                 <Button
                   variant="default"
-                  size="touch-sm"
+                  size="sm"
                   class="flex-1 @md:flex-none"
                   onclick={() => applyPresetHandler(preset)}
                 >
@@ -82,7 +82,7 @@
                 </Button>
                 <Button
                   variant="ghost"
-                  size="icon-touch"
+                  size="icon"
                   onclick={() => openDeletePresetDialog(preset.id!)}
                   aria-label="Delete {preset.name}"
                 >

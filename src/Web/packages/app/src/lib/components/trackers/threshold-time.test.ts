@@ -27,6 +27,11 @@ describe("threshold time", () => {
     expect(Object.is(joinHours({ amount: 0, unit: "days", side: "before" }), 0)).toBe(true);
   });
 
+  it("keeps a moment before the end on its side, as one hour", () => {
+    expect(joinHours({ amount: 0.02, unit: "days", side: "before" })).toBe(-1);
+    expect(joinHours({ amount: 0.02, unit: "days", side: "after" })).toBe(1);
+  });
+
   it("names what the server refuses", () => {
     expect(thresholdIssue(-24, TrackerMode.Duration, undefined)).toBe("no-lifespan");
     expect(thresholdIssue(-240, TrackerMode.Duration, 240)).toBe("before-start");

@@ -1,3 +1,4 @@
+using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Tests.Shared.Infrastructure;
 using Npgsql;
@@ -5,9 +6,8 @@ using Npgsql;
 namespace Nocturne.Infrastructure.Data.Tests.Repositories;
 
 /// <summary>
-/// <see cref="AlertRepository.FailUnreportedDeliveriesAsync"/> fails only the pending deliveries of
-/// the named channel types that are older than the cutoff, in one set-based update. On PostgreSQL
-/// under the runtime role and Row Level Security, since it rests on <c>ExecuteUpdate</c>.
+/// The chat deliveries a sweep acts on: those with no report since they were handed over, and those whose
+/// next try is due. On PostgreSQL under the runtime role and Row Level Security.
 /// </summary>
 [Trait("Category", "Integration")]
 public class AlertRepositoryUnreportedDeliveriesPostgresTests(AlertRepositoryUnreportedDeliveriesPostgresTests.Database database)
@@ -16,7 +16,6 @@ public class AlertRepositoryUnreportedDeliveriesPostgresTests(AlertRepositoryUnr
     private static readonly DateTime Now = new(2026, 12, 8, 3, 0, 0, DateTimeKind.Utc);
     private static readonly DateTime Cutoff = Now.AddMinutes(-5);
     private static readonly ChannelType[] Chat = [ChannelType.DiscordDm, ChannelType.WhatsAppDm];
-    private const string Error = "The chat bot did not report back within 5 minutes; the alert may not have been posted.";
 
     public sealed class Database() : MigratedDatabase("alert_unreported_deliveries");
 
@@ -34,7 +33,8 @@ public class AlertRepositoryUnreportedDeliveriesPostgresTests(AlertRepositoryUnr
     }
 
     private async Task<Guid> SeedDeliveryAsync(
-        Guid tenant, ChannelType type, string status, TimeSpan age, Guid? instance = null)
+        Guid tenant, ChannelType type, string status, TimeSpan age, Guid? instance = null,
+        Action<AlertDeliveryEntity>? shape = null, DateTime? hysteresisSince = null)
     {
         await using var db = Context(tenant);
         if (instance is null)
@@ -61,6 +61,7 @@ public class AlertRepositoryUnreportedDeliveriesPostgresTests(AlertRepositoryUnr
                 TenantId = tenant,
                 AlertRuleId = rule,
                 StartedAt = Now.AddHours(-1),
+                HysteresisStartedAt = hysteresisSince,
             });
             db.AlertInstances.Add(new AlertInstanceEntity
             {
@@ -73,7 +74,7 @@ public class AlertRepositoryUnreportedDeliveriesPostgresTests(AlertRepositoryUnr
         }
 
         var id = Guid.CreateVersion7();
-        db.AlertDeliveries.Add(new AlertDeliveryEntity
+        var row = new AlertDeliveryEntity
         {
             Id = id,
             TenantId = tenant,
@@ -83,87 +84,100 @@ public class AlertRepositoryUnreportedDeliveriesPostgresTests(AlertRepositoryUnr
             Payload = "{}",
             Status = status,
             CreatedAt = Now - age,
-        });
+        };
+        shape?.Invoke(row);
+        db.AlertDeliveries.Add(row);
         await db.SaveChangesAsync();
         return id;
     }
 
-    private async Task<AlertDeliveryEntity> ReadAsync(Guid tenant, Guid id)
-    {
-        await using var db = Context(tenant);
-        return await db.AlertDeliveries.AsNoTracking().SingleAsync(d => d.Id == id);
-    }
-
     [Fact]
-    public async Task A_chat_delivery_pending_past_the_bound_fails_with_the_error()
+    public async Task A_chat_delivery_pending_past_the_bound_is_found()
     {
         var tenant = await SeedTenantAsync();
         var old = await SeedDeliveryAsync(tenant, ChannelType.DiscordDm, "pending", TimeSpan.FromMinutes(6));
 
-        (await Repository(tenant).FailUnreportedDeliveriesAsync(Chat, Cutoff, Error, CancellationToken.None)).Should().Be(1);
-
-        var row = await ReadAsync(tenant, old);
-        (row.Status, row.LastError, row.RetryCount).Should().Be(("failed", Error, 1));
+        (await Repository(tenant).GetUnreportedDeliveriesAsync(Chat, Cutoff, CancellationToken.None)).Should().Equal(old);
     }
 
     [Fact]
-    public async Task A_chat_delivery_pending_inside_the_bound_stays_pending()
+    public async Task A_chat_delivery_pending_inside_the_bound_is_not_found()
     {
         var tenant = await SeedTenantAsync();
-        var recent = await SeedDeliveryAsync(tenant, ChannelType.WhatsAppDm, "pending", TimeSpan.FromMinutes(4));
+        await SeedDeliveryAsync(tenant, ChannelType.WhatsAppDm, "pending", TimeSpan.FromMinutes(4));
 
-        (await Repository(tenant).FailUnreportedDeliveriesAsync(Chat, Cutoff, Error, CancellationToken.None)).Should().Be(0);
-
-        var row = await ReadAsync(tenant, recent);
-        (row.Status, row.LastError).Should().Be(("pending", null));
+        (await Repository(tenant).GetUnreportedDeliveriesAsync(Chat, Cutoff, CancellationToken.None)).Should().BeEmpty();
     }
 
     [Fact]
-    public async Task A_chat_delivery_created_exactly_at_the_cutoff_stays_pending()
+    public async Task A_chat_delivery_created_exactly_at_the_cutoff_is_not_found()
     {
         var tenant = await SeedTenantAsync();
-        var edge = await SeedDeliveryAsync(tenant, ChannelType.DiscordDm, "pending", TimeSpan.FromMinutes(5));
+        await SeedDeliveryAsync(tenant, ChannelType.DiscordDm, "pending", TimeSpan.FromMinutes(5));
 
-        (await Repository(tenant).FailUnreportedDeliveriesAsync(Chat, Cutoff, Error, CancellationToken.None)).Should().Be(0);
-
-        (await ReadAsync(tenant, edge)).Status.Should().Be("pending");
+        (await Repository(tenant).GetUnreportedDeliveriesAsync(Chat, Cutoff, CancellationToken.None)).Should().BeEmpty();
     }
 
     [Fact]
-    public async Task A_pending_delivery_of_another_channel_type_is_untouched()
+    public async Task A_pending_delivery_of_another_channel_type_is_not_found()
     {
         var tenant = await SeedTenantAsync();
-        var webhook = await SeedDeliveryAsync(tenant, ChannelType.Webhook, "pending", TimeSpan.FromMinutes(30));
+        await SeedDeliveryAsync(tenant, ChannelType.Webhook, "pending", TimeSpan.FromMinutes(30));
 
-        (await Repository(tenant).FailUnreportedDeliveriesAsync(Chat, Cutoff, Error, CancellationToken.None)).Should().Be(0);
-
-        (await ReadAsync(tenant, webhook)).Status.Should().Be("pending");
+        (await Repository(tenant).GetUnreportedDeliveriesAsync(Chat, Cutoff, CancellationToken.None)).Should().BeEmpty();
     }
 
     [Theory]
     [InlineData("delivered")]
     [InlineData("failed")]
     [InlineData("expired")]
-    public async Task A_chat_delivery_that_already_settled_is_untouched(string status)
+    public async Task A_chat_delivery_that_already_settled_is_not_found(string status)
     {
         var tenant = await SeedTenantAsync();
-        var settled = await SeedDeliveryAsync(tenant, ChannelType.DiscordDm, status, TimeSpan.FromMinutes(30));
+        await SeedDeliveryAsync(tenant, ChannelType.DiscordDm, status, TimeSpan.FromMinutes(30));
 
-        (await Repository(tenant).FailUnreportedDeliveriesAsync(Chat, Cutoff, Error, CancellationToken.None)).Should().Be(0);
-
-        var row = await ReadAsync(tenant, settled);
-        (row.Status, row.LastError, row.RetryCount).Should().Be((status, null, 0));
+        (await Repository(tenant).GetUnreportedDeliveriesAsync(Chat, Cutoff, CancellationToken.None)).Should().BeEmpty();
     }
 
     [Fact]
-    public async Task Another_tenants_pending_chat_delivery_is_untouched()
+    public async Task Another_tenants_pending_chat_delivery_is_not_found()
     {
         var mine = await SeedTenantAsync();
         var theirs = await SeedTenantAsync();
-        var other = await SeedDeliveryAsync(theirs, ChannelType.DiscordDm, "pending", TimeSpan.FromMinutes(30));
+        await SeedDeliveryAsync(theirs, ChannelType.DiscordDm, "pending", TimeSpan.FromMinutes(30));
 
-        (await Repository(mine).FailUnreportedDeliveriesAsync(Chat, Cutoff, Error, CancellationToken.None)).Should().Be(0);
+        (await Repository(mine).GetUnreportedDeliveriesAsync(Chat, Cutoff, CancellationToken.None)).Should().BeEmpty();
+    }
 
-        (await ReadAsync(theirs, other)).Status.Should().Be("pending");
+    [Fact]
+    public async Task A_delivery_sent_again_inside_the_bound_is_not_found_however_old_its_row_is()
+    {
+        var tenant = await SeedTenantAsync();
+        await SeedDeliveryAsync(tenant, ChannelType.DiscordDm, "pending", TimeSpan.FromHours(1),
+            shape: d => d.DispatchedAt = Now.AddMinutes(-1));
+        var silent = await SeedDeliveryAsync(tenant, ChannelType.DiscordDm, "pending", TimeSpan.FromHours(1),
+            shape: d => d.DispatchedAt = Now.AddMinutes(-6));
+
+        (await Repository(tenant).GetUnreportedDeliveriesAsync(Chat, Cutoff, CancellationToken.None)).Should().Equal(silent);
+    }
+
+    [Fact]
+    public async Task Only_a_failed_delivery_whose_next_try_is_due_is_sent_again_and_not_while_its_alert_recovers()
+    {
+        var tenant = await SeedTenantAsync();
+        Task<Guid> RetryAsync(string status, DateTime? at, DateTime? recovering = null) => SeedDeliveryAsync(
+            tenant, ChannelType.DiscordDm, status, TimeSpan.FromMinutes(10), shape: d => d.RetryAt = at, hysteresisSince: recovering);
+        var later = await RetryAsync("failed", Now);
+        var first = await RetryAsync("failed", Now.AddSeconds(-1));
+        await RetryAsync("failed", Now.AddSeconds(1));
+        await RetryAsync("failed", null);
+        await RetryAsync("delivered", Now.AddMinutes(-1));
+        await RetryAsync("failed", Now.AddMinutes(-1), recovering: Now.AddMinutes(-2));
+
+        var due = await Repository(tenant).GetDueChatRetriesAsync(Now, CancellationToken.None);
+
+        due.Should().Equal(
+            new DueChatRetry(first, AlertRuleSeverity.Warning, false, RuleScopeClass.Low),
+            new DueChatRetry(later, AlertRuleSeverity.Warning, false, RuleScopeClass.Low));
     }
 }

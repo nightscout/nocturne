@@ -50,4 +50,33 @@ public class HealthSeriesWriterTests
             Times.Once);
         _broadcast.VerifyNoOtherCalls();
     }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_delete_is_told_of_only_when_it_found_the_record(bool found)
+    {
+        _repository.Setup(r => r.DeleteAsync("hr-1", It.IsAny<CancellationToken>())).ReturnsAsync(found);
+
+        (await _writer.DeleteAsync("hr-1", CancellationToken.None)).Should().Be(found);
+
+        _broadcast.Verify(
+            b => b.BroadcastStorageDeleteAsync("heartrate", It.Is<StorageDeleteEvent>(e => e.Identifier == "hr-1")),
+            found ? Times.Once() : Times.Never());
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task An_update_is_told_of_only_when_it_found_the_record(bool found)
+    {
+        var stored = found ? new HeartRate { Mills = 1_000, Bpm = 61 } : null;
+        _repository.Setup(r => r.UpdateAsync("hr-1", It.IsAny<HeartRate>(), It.IsAny<CancellationToken>())).ReturnsAsync(stored);
+
+        (await _writer.UpdateAsync("hr-1", new HeartRate(), CancellationToken.None)).Should().BeSameAs(stored);
+
+        _broadcast.Verify(
+            b => b.BroadcastStorageUpdateAsync("heartrate", It.IsAny<object>()),
+            found ? Times.Once() : Times.Never());
+    }
 }

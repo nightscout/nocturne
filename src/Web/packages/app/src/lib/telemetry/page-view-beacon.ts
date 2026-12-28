@@ -13,8 +13,8 @@ export interface PageViewBeacon {
 /**
  * Counts one view of each page the visitor arrives at, by its route id alone: no params, no query
  * string and nothing about the viewer. A navigation that stays on the same page (a changed query or
- * param) is not a new view. Nothing is sent while page counts are off, and a failed send is
- * dropped.
+ * param) is not a new view. Nothing is sent while the settings turn page counts off, and a failed
+ * send is dropped. The API drops the views of a server that opted out of usage tracking.
  *
  * SvelteKit calls an `afterNavigate` callback for the first page of a visit a microtask after it
  * hydrates, and a callback registers when its layout mounts. With async components the layout does

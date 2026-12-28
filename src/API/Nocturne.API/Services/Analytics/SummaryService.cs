@@ -310,11 +310,8 @@ internal sealed class SummaryService : ISummaryService
     {
         try
         {
-            return await _iobCobReader.ReadTotalAsync(
-                _time.GetUtcNow().ToUnixTimeMilliseconds(),
-                live: true,
-                cancellationToken
-            );
+            return await _iobCobReader.ReadFreshTotalAsync(
+                _time.GetUtcNow().ToUnixTimeMilliseconds(), cancellationToken);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

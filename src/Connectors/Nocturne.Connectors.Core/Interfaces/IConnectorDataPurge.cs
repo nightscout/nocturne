@@ -29,5 +29,6 @@ public interface IConnectorDataPurge
 }
 
 /// <summary>One data type's records of a connector, as counted by <see cref="IConnectorDataPurge.DescribeAsync"/>.</summary>
+/// <remarks>A record dated ahead, such as a meal planned for later, is not the latest.</remarks>
 public sealed record ConnectorRecordStats(
-    string DataType, long Count, int CountLast24Hours, DateTime Latest, DateTime? Oldest);
+    string DataType, long Count, int CountLast24Hours, DateTime? Latest, DateTime? Oldest);

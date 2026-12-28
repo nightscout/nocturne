@@ -19,7 +19,17 @@ public interface ISourceOwnedDataPurge
     /// deleted device status opened goes with it. One that a status that stays carries is kept, even when
     /// <paramref name="selector"/> names the span itself.
     /// </summary>
+    /// <remarks>
+    /// Rows the loop app AAPS recorded itself are marked, so that v3 clients are told neither of their delete nor of the
+    /// copy reads show in place of one.
+    /// </remarks>
     Task<SourcePurgeResult> SoftDeleteAsync(RecordSelector selector, CancellationToken ct);
+
+    /// <summary>
+    /// The rows of treatments, by model, that a <see cref="SoftDeleteAsync"/> of <paramref name="selector"/> would delete
+    /// and that start from <paramref name="since"/> on or still run at <paramref name="now"/>.
+    /// </summary>
+    Task<ILookup<Type, Guid>> CurrentTreatmentRowsAsync(RecordSelector selector, DateTime since, DateTime now, CancellationToken ct);
 
     /// <summary>
     /// Releases every user tombstone of the rows <paramref name="selector"/> names, glucose included and

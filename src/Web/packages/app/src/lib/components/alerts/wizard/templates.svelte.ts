@@ -8,6 +8,7 @@ import {
 } from "@nocturne/api-client";
 import { bgLabel, time, bgText, typedPercent } from "#lib/utils/formatting.js";
 import { daysText, hoursText, minutesText } from "#lib/utils/count-phrases.svelte.js";
+import { isReportedGlucose, MAX_GLUCOSE_MGDL, MIN_GLUCOSE_MGDL } from "../glucoseLimit";
 import { ratePerMinuteText, summarizeCondition } from "../summarizeCondition.svelte";
 import {
   browserTimeZone,
@@ -271,9 +272,6 @@ export function draftCondition(draft: AlertDraft): ConditionNode | null {
   return { type: "composite", composite: { operator: "and", conditions } };
 }
 
-const MIN_GLUCOSE_MGDL = 40;
-const MAX_GLUCOSE_MGDL = 400;
-
 /** Why the draft cannot be used yet, or `null` when it can. */
 export function draftIssue(draft: AlertDraft): string | null {
   if (draft.template === "custom") {
@@ -283,7 +281,7 @@ export function draftIssue(draft: AlertDraft): string | null {
   if (!leaf) return "Choose an alert type.";
 
   const glucose = leaf.threshold?.value ?? leaf.predicted?.value;
-  if (glucose !== undefined && !(glucose >= MIN_GLUCOSE_MGDL && glucose <= MAX_GLUCOSE_MGDL)) {
+  if (glucose !== undefined && !isReportedGlucose(glucose)) {
     return `Enter a glucose level between ${bgText(MIN_GLUCOSE_MGDL)} and ${bgText(MAX_GLUCOSE_MGDL)} ${bgLabel()}.`;
   }
   if (leaf.rate_of_change && !(rateMagnitude(leaf.rate_of_change) > 0)) {

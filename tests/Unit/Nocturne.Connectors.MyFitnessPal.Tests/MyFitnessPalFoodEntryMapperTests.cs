@@ -109,7 +109,8 @@ public class MyFitnessPalFoodEntryMapperTests
     [Fact]
     public void Map_KeepsTheLoggedServing_WhenItIsOneOfSeveralWithMultiplierOne()
     {
-        var import = MapOne(Bread(Serving(40, "g", 1), 1, 15, Serving(1, "slice", 1), Serving(40, "g", 1)));
+        var import = MapOne(Bread(
+            Serving(40, "g", 1), 1, 15, Serving(1, "slice", 1), Serving(40, "g", 1), Serving(1, "piece", 1)));
 
         (import.Food!.Portion, import.Food.Unit).Should().Be((40m, "g"));
     }
@@ -133,26 +134,30 @@ public class MyFitnessPalFoodEntryMapperTests
     }
 
     [Theory]
-    [InlineData("no multiplier")]
-    [InlineData("no unit")]
-    public void Map_WritesNoFoodRecord_WhenNoServingCanBeTiedToItsNutrients(string missing)
+    [InlineData("no multiplier", 0)]
+    [InlineData("no unit", 1)]
+    [InlineData("no amount", 1)]
+    public void Map_WritesNoFoodRecord_WhenNoServingCanBeTiedToItsNutrients(string missing, int portions)
     {
         var logged = missing switch
         {
             "no multiplier" => Serving(1, "loaf", 0),
+            "no amount" => Serving(0, "g", 1),
             _ => Serving(1, null, 1),
         };
 
         var import = MapOne(Bread(logged, 1, 300));
 
-        import.Food.Should().BeNull();
+        import.Food!.Carbs.Should().BeNull("the food list holds only foods with known carbs");
+        import.Food.Name.Should().NotBeEmpty();
         import.ExternalFoodId.Should().Be("food-1");
         import.Carbs.Should().Be(300);
-        import.Servings.Should().Be(1);
+        import.Servings.Should().Be(portions);
     }
 
     [Theory]
     [InlineData(20, 15, false, 1)]
+    [InlineData(2, 15, false, 1)]
     [InlineData(20, 300, true, 20)]
     [InlineData(20, 299, true, 20)]
     [InlineData(1.05, 15, true, 1.05)]
@@ -162,9 +167,42 @@ public class MyFitnessPalFoodEntryMapperTests
     {
         var import = MapOne(Bread(Serving(1, "loaf", multiplier), 1, consumed.ToDecimal(), Serving(1, "slice", 1)));
 
-        (import.Food is not null).Should().Be(written);
+        (import.Food!.Carbs is not null).Should().Be(written);
         import.Servings.Should().Be(portions.ToDecimal(), "a food stored earlier is still linked, at 15 g for a portion");
         import.Carbs.Should().Be(consumed.ToDecimal());
+    }
+
+    /// <summary>The serving holds two portions, and the entry consumed the carbs of one: <paramref name="carbs"/> grams too few.</summary>
+    [Theory]
+    [InlineData(1, true, 2)]
+    [InlineData(2, false, 1)]
+    public void Map_TakesACarbDifferenceOfOneGramAsRounding(int carbs, bool written, int portions)
+    {
+        var entry = Bread(Serving(2, "slice", 2), 1, carbs, Serving(1, "slice", 1));
+        entry.Food!.NutrientSet!.Carbs = carbs;
+
+        var import = MapOne(entry);
+
+        (import.Food!.Carbs is not null).Should().Be(written);
+        import.Servings.Should().Be(portions);
+    }
+
+    [Fact]
+    public void Map_CountsThePortionsOfAFoodWithNoCarbsValueByItsMultiplier()
+    {
+        var entry = Bread(Serving(1, "loaf", 20), 1, 30);
+        entry.Food!.NutrientSet!.Carbs = null;
+
+        MapOne(entry).Servings.Should().Be(20);
+    }
+
+    [Fact]
+    public void Map_StoresAFoodWithoutANameWithAnEmptyOne()
+    {
+        var entry = Entry();
+        entry.Food!.Description = null;
+
+        MapOne(entry).Food!.Name.Should().BeEmpty();
     }
 
     [Fact]
@@ -183,7 +221,7 @@ public class MyFitnessPalFoodEntryMapperTests
     }
 
     [Fact]
-    public void Map_LeavesOutAnEntryWithNoCarbsValue_AndKeepsTheOthers()
+    public void Map_KeepsWhatIsNotSentUnknown()
     {
         var (from, to) = WholeDay;
         var noValue = Entry("no-value");
@@ -192,29 +230,16 @@ public class MyFitnessPalFoodEntryMapperTests
         noSet.ConsumedNutrientSet = null;
         var zero = Entry("zero");
         zero.ConsumedNutrientSet!.Carbs = 0;
-        var withoutCarbs = new List<string>();
 
-        var imports = Mapper().Map([noValue, noSet, zero, Entry()], Clock, from, to, withoutCarbs: withoutCarbs);
+        var imports = Mapper().Map([noValue, noSet, zero, Entry()], Clock, from, to);
 
-        imports.Select(i => (i.ExternalEntryId, i.Carbs)).Should().Equal(("zero", 0m), ("entry-1", 30m));
-        withoutCarbs.Should().Equal("no-value", "no-set");
+        imports.Select(i => (i.ExternalEntryId, i.Carbs, i.Protein))
+            .Should().Equal(("no-value", null, 8m), ("no-set", null, null), ("zero", 0m, 8m), ("entry-1", 30m, 8m));
+        (imports[1].Fat, imports[1].Energy).Should().Be((null, null));
     }
 
     [Fact]
-    public void Map_DoesNotCountAnEntryWithNoCarbsValueOutsideTheWindow()
-    {
-        var from = new DateTimeOffset(2026, 7, 21, 0, 0, 0, TimeSpan.Zero);
-        var entry = Entry();
-        entry.ConsumedNutrientSet = null;
-        var withoutCarbs = new List<string>();
-
-        Mapper().Map([entry], Clock, from, from.AddDays(1), withoutCarbs: withoutCarbs).Should().BeEmpty();
-
-        withoutCarbs.Should().BeEmpty();
-    }
-
-    [Fact]
-    public void Map_WritesNoFoodRecord_WhenTheFoodHasNoCarbsValue()
+    public void Map_OnlyNamesTheFood_WhenTheFoodHasNoCarbsValue()
     {
         var (from, to) = WholeDay;
         var entry = Entry();
@@ -222,7 +247,8 @@ public class MyFitnessPalFoodEntryMapperTests
 
         var import = Mapper().Map([entry], Clock, from, to).Should().ContainSingle().Subject;
 
-        import.Food.Should().BeNull();
+        import.Food!.Carbs.Should().BeNull("the food list holds only foods with known carbs");
+        import.Food.Name.Should().NotBeEmpty();
         import.ExternalFoodId.Should().Be("food-1");
         import.Carbs.Should().Be(30);
     }
@@ -304,7 +330,10 @@ public class MyFitnessPalFoodEntryMapperTests
     [Theory]
     [InlineData("09:13:00")]
     [InlineData("09:13:00.000")]
+    [InlineData("09:13:00.0000000")]
     [InlineData("09:13")]
+    [InlineData("9:13:00")]
+    [InlineData("9:13")]
     public void ResolveConsumedAt_CombinesAReportedTimeOfDayWithTheEntryDate(string consumedAt)
     {
         // Production sends consumedAt as a bare local time. Parsing it as an instant would date the
@@ -317,6 +346,24 @@ public class MyFitnessPalFoodEntryMapperTests
         // The store takes only a UTC offset, so the exact form counts too.
         resolved.ConsumedAt.Should().BeExactly(new DateTimeOffset(2025, 5, 22, 23, 13, 0, TimeSpan.Zero));
         resolved.IsTimeInferred.Should().BeFalse();
+    }
+
+    /// <summary>What such a text means is not known, but it names no other day than that of the entry.</summary>
+    [Theory]
+    [InlineData("09:13:00Z")]
+    [InlineData("09:13:00+02:00")]
+    [InlineData("9:13 PM")]
+    [InlineData("13")]
+    [InlineData("Monday")]
+    [InlineData("07/20")]
+    [InlineData("2026-07-20")]
+    [InlineData("")]
+    public void ResolveConsumedAt_ATextThatIsNeitherATimeOfDayNorAFullDate_KeepsTheEntryDateAndIsInferred(string consumedAt)
+    {
+        var resolved = MyFitnessPalFoodEntryMapper.ResolveConsumedAt(
+            Entry(consumedAt: consumedAt), new DateOnly(2025, 5, 23), "Dinner", ClockOf(0));
+
+        resolved.Should().Be((new DateTimeOffset(2025, 5, 23, 18, 0, 0, TimeSpan.Zero), true));
     }
 
     [Theory]
@@ -357,7 +404,21 @@ public class MyFitnessPalFoodEntryMapperTests
         import.LoggedAt.Should().Be(new DateTimeOffset(2026, 7, 20, 9, 15, 0, TimeSpan.Zero));
     }
 
+    /// <summary>The store takes only a UTC offset, so the exact form counts too.</summary>
+    [Fact]
+    public void Map_StoresATimeWithAnOffsetInUtc()
+    {
+        var entry = Entry(consumedAt: "2026-07-20T18:30:00+10:00");
+        entry.LoggedAt = "2026-07-20T19:15:00+10:00";
+
+        var import = MapOne(entry);
+
+        import.ConsumedAt.Should().BeExactly(new DateTimeOffset(2026, 7, 20, 8, 30, 0, TimeSpan.Zero));
+        import.LoggedAt.Should().BeExactly(new DateTimeOffset(2026, 7, 20, 9, 15, 0, TimeSpan.Zero));
+    }
+
     [Theory]
+    [InlineData("Pacific/Auckland", "2026-07-20T11:00:00Z", "2026-07-21", true)]
     [InlineData("Pacific/Auckland", "2026-07-20T12:00:00Z", "2026-07-20", false)]
     [InlineData("Pacific/Auckland", "2026-07-20T12:00:00Z", "2026-07-21", true)]
     [InlineData("America/Los_Angeles", "2026-07-20T06:00:00Z", "2026-07-19", true)]
@@ -386,6 +447,7 @@ public class MyFitnessPalFoodEntryMapperTests
     [InlineData("lunch", 12)]
     [InlineData("Dinner", 18)]
     [InlineData("Snacks", 15)]
+    [InlineData("Snack", 15)]
     public void ResolveConsumedAt_DerivesTheHourFromTheMealName(string mealName, int expectedHour)
     {
         var resolved = MyFitnessPalFoodEntryMapper.ResolveConsumedAt(

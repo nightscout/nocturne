@@ -131,7 +131,7 @@ public class EntryReadServiceFindFilterTests
     [Fact]
     public async Task CountAsync_FindTypeEquality_CountsSingleRepo()
     {
-        _sgRepo.Setup(r => r.CountForEntriesAsync(It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
+        _sgRepo.Setup(r => r.CountForEntriesAsync(It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), null, GlucoseStreams.CanonicalExcludingEphemeral, It.IsAny<CancellationToken>()))
             .ReturnsAsync(7);
 
         var count = await _sut.CountAsync(find: "find[type]=sgv");
@@ -148,11 +148,13 @@ public class EntryReadServiceFindFilterTests
         _sgRepo.Setup(r => r.GetForEntriesIncludingDeletedAsync(
                 It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<int>(),
                 It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<GlucoseStreams>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(readings);
+            .ReturnsAsync((DateTime? _, DateTime? to, string? _, int _, int _, bool _, bool _, GlucoseStreams _, CancellationToken _) =>
+                [.. readings.Where(row => !(row.Record.Timestamp > to))]);
         _mgRepo.Setup(r => r.GetIncludingDeletedAsync(
                 It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<bool>(),
                 It.IsAny<CancellationToken>()))
-            .ReturnsAsync(meters ?? []);
+            .ReturnsAsync((DateTime? _, DateTime? to, string? _, int _, bool _, CancellationToken _) =>
+                [.. (meters ?? []).Where(row => !(row.Record.Timestamp > to))]);
         _calRepo.Setup(r => r.GetIncludingDeletedAsync(
                 It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<bool>(),
                 It.IsAny<CancellationToken>()))
@@ -209,6 +211,34 @@ public class EntryReadServiceFindFilterTests
         _mgRepo.Verify(r => r.GetIncludingDeletedAsync(
             It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<bool>(),
             It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    /// <summary>
+    /// A reading hidden behind another source's copy of it is in no window read; its own id still names it, under
+    /// either field name.
+    /// </summary>
+    [Theory]
+    [InlineData("_id")]
+    [InlineData("identifier")]
+    public async Task Find_ByTheIdAHiddenDuplicateWasSentWith_ServesTheGroupUnderBothFieldNames(string field)
+    {
+        const string sent = "xdrip-0b6f7e4a";
+        var shown = MakeSg(Now, 121);
+        var hidden = MakeSg(Now, 118);
+        SetupSg(shown);
+        _sgRepo.Setup(r => r.GetByLegacyIdAsync(sent, It.IsAny<CancellationToken>())).ReturnsAsync(hidden);
+        _sgRepo.Setup(r => r.GetServedPrimaryIdAsync(hidden.Id, It.IsAny<CancellationToken>())).ReturnsAsync(shown.Id);
+        _sgRepo.Setup(r => r.GetByIdAsync(shown.Id, It.IsAny<CancellationToken>())).ReturnsAsync(shown);
+        _sgRepo.Setup(r => r.GetServedForEntriesAsync(shown, It.IsAny<CancellationToken>())).ReturnsAsync(shown);
+
+        foreach (var find in new[]
+                 {
+                     $$"""{"{{field}}":"{{sent}}"}""", $$"""{"{{field}}":{"$in":["{{sent}}","unknown"]} }""",
+                 })
+        {
+            (await _sut.QueryAsync(new EntryQuery { Find = find, Count = 10 })).Select(e => e.Sgv).Should().Equal(121);
+            (await _sut.CountAsync(find)).Should().Be(1);
+        }
     }
 
     private static MeterGlucose MakeMbg(DateTime ts) => new()
