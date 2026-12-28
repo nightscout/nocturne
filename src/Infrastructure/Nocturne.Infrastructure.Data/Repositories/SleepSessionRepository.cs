@@ -430,7 +430,7 @@ public class SleepSessionRepository : ISleepSessionRepository
         var storedSource = source.ToString();
         return await AnnouncedAsync(lease, _changes, await lease.Context.SleepSessions
             .Where(s => s.Source == storedSource && s.SourceApp == sourceApp
-                        && s.DeletedAt == null && ids.Contains(s.Id))
+                        && s.DeletedAt == null && s.EditedFields == null && ids.Contains(s.Id))
             .ExecuteUpdateAsync(setters => setters
                 .SetProperty(s => s.DeletedAt, deletedAt)
                 .SetProperty(s => EF.Property<bool>(s, NocturneDbContext.DeletedByUserProperty), false),

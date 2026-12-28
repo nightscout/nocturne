@@ -328,6 +328,22 @@ public sealed class HealthPersonEditsPostgresTests(HealthPersonEditsPostgresTest
         (await LatestAsync()).Should().Be(Noon.AddHours(2), "a source with records is never read from its beginning");
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_reading_its_source_withdraws_stays_when_a_person_changed_it(bool edited)
+    {
+        var series = AllSeries["step count"];
+        var stored = await StoredAsync(series, DataSources.GlookoConnector);
+        if (edited)
+            await series.EditAsync(Context, Person(), stored.Id, Noon, 70);
+
+        var deleted = await new StepCountRepository(new SuppliedContextFactory(() => Context(Connector)), TimeProvider.System)
+            .RetireAsync(DataSources.GlookoConnector, [stored.Id], deletedAt: null);
+
+        deleted.Should().Be(edited ? 0 : 1);
+    }
+
     [Fact]
     public async Task A_copy_of_a_reading_that_a_person_changed_is_not_deleted_with_its_original()
     {
@@ -486,15 +502,21 @@ public sealed class HealthPersonEditsPostgresTests(HealthPersonEditsPostgresTest
     }
 
     [Theory]
-    [InlineData(null)]
-    [InlineData(DataSources.NightscoutConnector)]
-    public async Task A_night_an_import_stored_with_no_data_source_keeps_the_edit_too(string? source)
+    [InlineData(SleepSource.Google)]
+    [InlineData(SleepSource.Oura)]
+    public async Task A_night_an_import_stored_with_no_data_source_keeps_the_edit_too(SleepSource platform)
     {
-        var night = await StoredNightAsync(source);
+        SleepSession Sent(int version)
+        {
+            var sent = Night(version, source: null);
+            sent.Source = platform;
+            return sent;
+        }
+        var night = await NightAsync((await Nights(Connector).UpsertSessionAsync(Sent(1))).Id!);
         Edit(night, "score");
         await Nights(Person()).UpdateSessionAsync(Guid.Parse(night.Id!), night);
 
-        await Nights(Connector).UpsertSessionAsync(Night(2, source));
+        await Nights(Connector).UpsertSessionAsync(Sent(2));
 
         (await NightAsync(night.Id!)).SleepScore.Should().Be(12);
     }
@@ -555,6 +577,60 @@ public sealed class HealthPersonEditsPostgresTests(HealthPersonEditsPostgresTest
         stored.BiometricSamples.Should().BeEmpty();
         await Nights(Connector).UpsertSessionAsync(Night(2));
         (await NightAsync(night.Id!)).BiometricSamples.Should().ContainSingle();
+    }
+
+    /// <summary>No source sends the person's own night again, so an edit that takes a value away has to take it away.</summary>
+    [Fact]
+    public async Task A_person_can_clear_a_value_of_their_own_night()
+    {
+        var own = Night(1, source: null);
+        (own.Source, own.SourceApp, own.OriginalId) = (SleepSource.Manual, null, null);
+        var night = await NightAsync((await Nights(Person()).UpsertSessionAsync(own)).Id!);
+        Edit(night, "score");
+        await Nights(Person()).UpdateSessionAsync(Guid.Parse(night.Id!), night);
+        (await MarksOfTheNightAsync()).Should().BeNull();
+        night.SleepScore = null;
+
+        await Nights(Person()).UpdateSessionAsync(Guid.Parse(night.Id!), night);
+
+        (await NightAsync(night.Id!)).SleepScore.Should().BeNull();
+    }
+
+    /// <summary>The first edit is of the notes alone and the second of the length, before the source sends the night again.</summary>
+    [Fact]
+    public async Task Edits_as_an_activity_leave_what_an_activity_cannot_say_as_it_was()
+    {
+        var rest = Night(1);
+        rest.Type = SleepSessionType.Rest;
+        var night = await NightAsync((await Nights(Connector).UpsertSessionAsync(rest)).Id!);
+        async Task EditAsync(Action<Activity> edit)
+        {
+            var activity = ActivityStateSpanMapper.SleepSessionToActivity(await NightAsync(night.Id!));
+            edit(activity);
+            await Nights(Person()).UpdateSessionAsync(Guid.Parse(night.Id!), ActivityStateSpanMapper.ToSleepSession(activity));
+        }
+
+        await EditAsync(activity => activity.Notes = "slept badly");
+        await EditAsync(activity => activity.Duration = 300);
+
+        (await MarksOfTheNightAsync()).Should().Equal("Metadata/notes", "Timestamp");
+        var (before, after) = (FieldsOf(night), FieldsOf(await NightAsync(night.Id!)));
+        foreach (var field in before.Keys.Except(["Metadata/notes", "Timestamp", "DetectionMethod"]))
+            after[field].Should().Be(before[field], field);
+    }
+
+    [Fact]
+    public async Task A_night_that_came_as_an_activity_takes_the_time_asleep_with_the_length()
+    {
+        var stored = ActivityStateSpanMapper.ToSleepSession(new Activity { Type = "sleep", Mills = Noon.ToMills(), Duration = 480 });
+        (stored.OriginalId, stored.DataSource) = ("night-1", DataSources.NightscoutConnector);
+        var night = await NightAsync((await Nights(Connector).UpsertSessionAsync(stored)).Id!);
+        var activity = ActivityStateSpanMapper.SleepSessionToActivity(night);
+        activity.Duration = 300;
+
+        await Nights(Person()).UpdateSessionAsync(Guid.Parse(night.Id!), ActivityStateSpanMapper.ToSleepSession(activity));
+
+        (await NightAsync(night.Id!)).TotalSleepMs.Should().Be(5 * 3_600_000);
     }
 
     /// <summary>A Nightscout activity knows the times, the kind and the notes of a night, and no more.</summary>

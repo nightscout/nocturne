@@ -221,7 +221,7 @@ public abstract class HealthSeriesRepository<TModel, TEntity> : IHealthSeriesRep
         var at = deletedAt ?? _time.GetUtcNow().UtcDateTime;
         await using var lease = await OpenAsync(ct);
         var retired = await Set(lease.Context)
-            .Where(e => e.DataSource == source && ids.Contains(e.Id))
+            .Where(e => e.DataSource == source && ids.Contains(e.Id) && e.EditedFields == null)
             .ExecuteUpdateAsync(setters => setters
                 .SetProperty(e => e.DeletedAt, at)
                 .SetProperty(e => EF.Property<bool>(e, NocturneDbContext.DeletedByUserProperty), false), ct);

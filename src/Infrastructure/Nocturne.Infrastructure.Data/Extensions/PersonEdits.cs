@@ -287,9 +287,7 @@ public static class PersonEdits
 
     /// <remarks>
     /// The start, the end and the length are one field: with one of them from the source, a night could end before it starts.
-    /// How the source detected the night is its own. An edit made as a Nightscout activity knows only the times, the kind
-    /// and the notes, and gives the night's length for its length and for the time asleep. So a length that is the time from
-    /// start to end is no edit by itself, nor is a time asleep without the others when the night has them.
+    /// How the source detected the night is its own.
     /// </remarks>
     private static readonly Field<SleepSessionEntity>[] SleepSessionFields =
     [
@@ -298,8 +296,7 @@ public static class PersonEdits
             e => (e.StartTime, e.EndTime, e.DurationMs),
             (e, v) => (e.StartTime, e.EndTime, e.DurationMs) = v,
             (before, after) => IsAnotherTime(before.Start, after.Start) || IsAnotherEnd(before.End, after.End)
-                || (UnlessZero(before.DurationMs, after.DurationMs)
-                    && after.DurationMs != (long)(after.End - after.Start).TotalMilliseconds)) with
+                || UnlessZero(before.DurationMs, after.DurationMs)) with
         {
             Properties =
             [
@@ -313,9 +310,7 @@ public static class PersonEdits
         Of<SleepSessionEntity, bool?>(nameof(SleepSession.IsMainSleep), e => e.IsMainSleep, (e, v) => e.IsMainSleep = v, UnlessLeftOut),
         Of<SleepSessionEntity, SleepTotals>(
             nameof(SleepSession.TotalSleepMs),
-            e => new(
-                e.TotalSleepMs, e.TotalAwakeMs, e.DeepSleepMs, e.LightSleepMs, e.RemSleepMs, e.SleepLatencyMs, e.Efficiency,
-                e.RestlessPeriods),
+            TotalsOf,
             (e, v) => (e.TotalSleepMs, e.TotalAwakeMs, e.DeepSleepMs, e.LightSleepMs, e.RemSleepMs, e.SleepLatencyMs, e.Efficiency,
                 e.RestlessPeriods) = v,
             IsAnotherTotal) with
@@ -369,16 +364,17 @@ public static class PersonEdits
     ];
 
     private readonly record struct SleepTotals(
-        long Asleep, long? Awake, long? Deep, long? Light, long? Rem, long? Latency, float? Efficiency, int? RestlessPeriods)
-    {
-        public bool HasParts => this != new SleepTotals(Asleep, null, null, null, null, null, null, null);
-    }
+        long Asleep, long? Awake, long? Deep, long? Light, long? Rem, long? Latency, float? Efficiency, int? RestlessPeriods);
+
+    private static SleepTotals TotalsOf(SleepSessionEntity night) => new(
+        night.TotalSleepMs, night.TotalAwakeMs, night.DeepSleepMs, night.LightSleepMs, night.RemSleepMs, night.SleepLatencyMs,
+        night.Efficiency, night.RestlessPeriods);
 
     private static bool IsAnotherTotal(SleepTotals before, SleepTotals after) =>
         UnlessLeftOut(before.Awake, after.Awake) || UnlessLeftOut(before.Deep, after.Deep) || UnlessLeftOut(before.Light, after.Light)
         || UnlessLeftOut(before.Rem, after.Rem) || UnlessLeftOut(before.Latency, after.Latency)
         || UnlessLeftOut(before.Efficiency, after.Efficiency) || UnlessLeftOut(before.RestlessPeriods, after.RestlessPeriods)
-        || ((after.HasParts || !before.HasParts) && UnlessZero(before.Asleep, after.Asleep));
+        || UnlessZero(before.Asleep, after.Asleep);
 
     private static bool AreOtherStages(ICollection<SleepStageEntity> before, ICollection<SleepStageEntity> after)
     {
@@ -516,9 +512,9 @@ public static class PersonEdits
         var fields = SleepFieldsOf(stored.EditedFields, stored.MetadataJson, replacement.MetadataJson);
         var row = new SleepSessionEntity { EditedFields = stored.EditedFields };
         CopyAll(stored, row);
-        // The Oura and Google Health imports store a night with no data source.
-        Write(row, fields, string.IsNullOrEmpty(stored.DataSource) || DataSources.IsConnector(stored.DataSource), writer,
-            () => CopyAll(replacement, row));
+        if (writer.IsPerson())
+            TakeWhatAnActivityCannotSay(stored, replacement);
+        Write(row, fields, IsOfConnector(stored), writer, () => CopyAll(replacement, row));
         CopyAll(row, replacement);
         replacement.EditedFields = row.EditedFields;
 
@@ -527,6 +523,44 @@ public static class PersonEdits
             foreach (var field in fields)
                 field.Copy(from, to);
         }
+    }
+
+    /// <summary>Whether a connector reads the night again. The Google Health and Oura imports store one with no data source.</summary>
+    private static bool IsOfConnector(SleepSessionEntity night) =>
+        DataSources.IsConnector(night.DataSource)
+        || (string.IsNullOrEmpty(night.DataSource) && night.OriginalId is not null
+            && night.Source is nameof(SleepSource.Google) or nameof(SleepSource.Oura));
+
+    /// <summary>
+    /// Gives <paramref name="edit"/>, a night a person edited as a Nightscout activity
+    /// (<see cref="ActivityStateSpanMapper.ToSleepSession"/>), what an activity cannot say from <paramref name="stored"/>: it knows
+    /// the times, whether the night is a nap, and the notes, and gives the time from start to end for the length and for
+    /// the time asleep.
+    /// </summary>
+    private static void TakeWhatAnActivityCannotSay(SleepSessionEntity stored, SleepSessionEntity edit)
+    {
+        var length = (long)(edit.EndTime - edit.StartTime).TotalMilliseconds;
+        if (!MetadataOf(edit.MetadataJson).ContainsKey(ActivityStateSpanMapper.SleepActivityTypeKey)
+            || edit.DurationMs != length || TotalsOf(edit) != new SleepTotals(length, null, null, null, null, null, null, null)
+            || edit.Stages.Count > 0)
+            return;
+
+        if (!IsAnotherTime(stored.StartTime, edit.StartTime) && !IsAnotherEnd(stored.EndTime, edit.EndTime))
+            edit.DurationMs = stored.DurationMs;
+        if ((stored.Type == nameof(SleepSessionType.Nap)) == (edit.Type == nameof(SleepSessionType.Nap)))
+            edit.Type = stored.Type;
+        // A night that came as an activity has its length for the time asleep, which goes with the length.
+        var asleepThroughout = new SleepTotals(stored.DurationMs, null, null, null, null, null, null, null);
+        string[] taken =
+        [
+            .. TotalsOf(stored) == asleepThroughout ? [] : new[] { nameof(SleepSession.TotalSleepMs) },
+            nameof(SleepSession.Timezone), nameof(SleepSession.IsMainSleep), nameof(SleepSession.SleepScore),
+            nameof(SleepSession.AvgHeartRate), nameof(SleepSession.MinHeartRate), nameof(SleepSession.AvgHrv),
+            nameof(SleepSession.AvgBreathRate), nameof(SleepSession.AvgSpo2), nameof(SleepSession.Stages),
+            nameof(SleepSession.BiometricSamples),
+        ];
+        foreach (var field in SleepSessionFields.Where(field => taken.Contains(field.Name)))
+            field.Copy(stored, edit);
     }
 
     /// <summary>Whether a write of <paramref name="writer"/> onto <paramref name="stored"/> sets or meets a person's edit.</summary>
