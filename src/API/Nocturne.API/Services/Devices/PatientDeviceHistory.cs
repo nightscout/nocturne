@@ -68,7 +68,7 @@ internal sealed class PatientDeviceHistory(
     {
         var failed = await ExplainEachAsync(IsOverdue, ct);
         if (failed > 0)
-            throw new InvalidOperationException($"{failed} device(s) could not be given their records.");
+            throw new InvalidOperationException($"The history of {failed} device(s) could not be finished.");
 
         return (await patientDevices.GetUnexplainedAsync(ct)).FirstOrDefault() is { } next
             ? new DateTimeOffset(next.Since, TimeSpan.Zero) + IPatientDeviceRepository.ExplainDelay
@@ -120,7 +120,7 @@ internal sealed class PatientDeviceHistory(
         }
         catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
         {
-            logger.LogError(ex, "Failed to give device {DeviceId} its records", listed.Device.Id);
+            logger.LogError(ex, "Failed to go through the history of device {DeviceId}", listed.Device.Id);
             return false;
         }
     }
@@ -147,7 +147,8 @@ internal sealed class PatientDeviceHistory(
     }
 
     private async Task<bool> IsStillListedAsync(UnexplainedDevice device, CancellationToken ct) =>
-        (await patientDevices.GetUnexplainedAsync(ct)).Any(d => d.Device.Id == device.Device.Id && d.Since == device.Since);
+        (await patientDevices.GetUnexplainedAsync(ct)).Any(
+            d => (d.Device.Id, d.Since, d.IsDeleted) == (device.Device.Id, device.Since, device.IsDeleted));
 
     /// <remarks>
     /// The inference runs for a device of every category: one that was a CGM before the change still has sensor

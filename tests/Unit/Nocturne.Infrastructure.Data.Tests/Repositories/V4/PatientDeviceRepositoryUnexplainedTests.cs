@@ -57,7 +57,7 @@ public sealed class PatientDeviceRepositoryUnexplainedTests : IDisposable
         var device = await _repo.CreateAsync(Cgm(), WriteOrigin.Live);
 
         (await _repo.GetUnexplainedAsync()).Should().ContainSingle()
-            .Which.Should().BeEquivalentTo(new UnexplainedDevice(device, _clock.GetUtcNow().UtcDateTime));
+            .Which.Should().BeEquivalentTo(new UnexplainedDevice(device, _clock.GetUtcNow().UtcDateTime, IsDeleted: false));
     }
 
     public static TheoryData<string, bool> Edits => new()
@@ -130,8 +130,10 @@ public sealed class PatientDeviceRepositoryUnexplainedTests : IDisposable
 
         var listed = (await _repo.GetUnexplainedAsync()).Should().ContainSingle().Subject;
         (listed.Device.Id, listed.Since, listed.IsDeleted).Should().Be((device.Id, _clock.GetUtcNow().UtcDateTime, true));
-        await _repo.MarkUnexplainedAsync(device.Id);
         await FinishAsync();
+
+        await _repo.MarkUnexplainedAsync(device.Id);
+        (await _repo.GetUnexplainedAsync()).Should().ContainSingle().Which.IsDeleted.Should().BeTrue();
     }
 
     /// <summary>One that is still listed can have been a CGM before, whose sensor sessions were not taken back yet.</summary>

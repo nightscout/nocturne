@@ -83,7 +83,7 @@ public class PatientRecordControllerTests
     private void GivenUnexplained(params PatientDevice[] devices) =>
         _deviceRepo
             .Setup(x => x.GetUnexplainedAsync(It.IsAny<CancellationToken>()))
-            .ReturnsAsync([.. devices.Select(d => new UnexplainedDevice(d, DateTime.UtcNow))]);
+            .ReturnsAsync([.. devices.Select(d => new UnexplainedDevice(d, DateTime.UtcNow, IsDeleted: false))]);
 
     private void GivenCreateEchoes() =>
         _deviceRepo
@@ -237,6 +237,20 @@ public class PatientRecordControllerTests
         await _controller.DeleteDevice(stored.Id);
 
         order.Should().Equal("delete", "forget");
+    }
+
+    [Fact]
+    public async Task DeleteDevice_ThatFails_TakesNoStartsBack()
+    {
+        GivenUnexplained(Cgm());
+        _deviceRepo
+            .Setup(x => x.DeleteAsync(It.IsAny<Guid>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new InvalidOperationException("database unavailable"));
+
+        var delete = () => _controller.DeleteDevice(Guid.NewGuid());
+
+        await delete.Should().ThrowAsync<InvalidOperationException>();
+        _sessionInference.VerifyNoOtherCalls();
     }
 
     [Fact]

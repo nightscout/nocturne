@@ -337,7 +337,6 @@ public sealed class PatientDeviceHistoryTests : IDisposable
         var (first, second) = (await AddAsync(serial: "1"), await AddAsync(serial: "2"));
         Matches(async current =>
         {
-            _clock.Advance(TimeSpan.FromSeconds(1));
             await _devices.DeleteAsync(current.Id == first.Id ? second.Id : first.Id, WriteOrigin.Live);
             return 0;
         });

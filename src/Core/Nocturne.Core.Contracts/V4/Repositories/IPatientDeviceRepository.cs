@@ -136,8 +136,8 @@ public sealed record MirroredDevices(
 /// <summary>A device of <see cref="IPatientDeviceRepository.GetUnexplainedAsync"/>.</summary>
 /// <param name="Device">The device as it is stored.</param>
 /// <param name="Since">The write whose effect on its history is still to do.</param>
-/// <param name="IsDeleted">Whether that write deleted it.</param>
-public sealed record UnexplainedDevice(PatientDevice Device, DateTime Since, bool IsDeleted = false);
+/// <param name="IsDeleted">Whether it is deleted.</param>
+public sealed record UnexplainedDevice(PatientDevice Device, DateTime Since, bool IsDeleted);
 
 /// <summary>The device a person named the primary CGM, and whether it was deleted since.</summary>
 public sealed record NamedPrimaryCgm(PatientDevice Device, bool IsDeleted);

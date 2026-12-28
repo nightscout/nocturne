@@ -144,14 +144,14 @@ public sealed class SensorSessionInferenceService(
 
     /// <summary>
     /// Withdraws <paramref name="device"/>'s inferred starts of the last <see cref="HistoryDepth"/>
-    /// that fall outside <paramref name="kept"/>, or all of them when nothing is kept.
+    /// that fall outside <paramref name="kept"/>, or all of them, however old, when nothing is kept.
     /// </summary>
     private async Task WithdrawOutsideAsync(
         PatientDevice device, CgmProperties? cgm, (DateTime From, DateTime To)? kept, DateTime now, CancellationToken ct)
     {
+        var from = kept is null ? DateTime.UnixEpoch : now - HistoryDepth - Reach;
         var events = await WithInferredAsync(
-            await deviceEvents.GetAllCopiesAsync(now - HistoryDepth - Reach, now, SessionEventTypes, ct),
-            now - HistoryDepth - Reach, now, ct);
+            await deviceEvents.GetAllCopiesAsync(from, now, SessionEventTypes, ct), from, now, ct);
         var outside = events
             .Where(e => e.DataSource == DataSources.SensorSessionInference && e.PatientDeviceId == device.Id
                 && (kept is not { } range || AnchorOf(e, cgm) < range.From || AnchorOf(e, cgm) >= range.To))
@@ -173,14 +173,23 @@ public sealed class SensorSessionInferenceService(
             return;
 
         var followed = await reactor.GetFollowedAsync(starts.Select(e => e.Id).ToList(), ct);
-        foreach (var start in starts)
+        var undone = new List<DeviceEvent>();
+        try
         {
-            await deviceEvents.WithdrawBySyncIdentifierAsync(
-                DataSources.SensorSessionInference, start.SyncIdentifier!, WriteOrigin.Live, ct);
+            foreach (var start in starts)
+            {
+                if (followed.Contains(start.Id))
+                    undone.Add(start);
+                await deviceEvents.WithdrawBySyncIdentifierAsync(
+                    DataSources.SensorSessionInference, start.SyncIdentifier!, WriteOrigin.Live, ct);
+            }
         }
-
-        if (starts.Where(e => followed.Contains(e.Id)).ToList() is { Count: > 0 } undone)
-            await ReplayRecordedAsync(device, events, undone, ct);
+        finally
+        {
+            // A later run finds neither the withdrawn starts nor the runs they began, so it could not make up for this.
+            if (undone.Count > 0)
+                await ReplayRecordedAsync(device, events, undone, CancellationToken.None);
+        }
     }
 
     /// <inheritdoc />
