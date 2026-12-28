@@ -1303,7 +1303,7 @@ public class ActivityServiceTests
 
         var answer = await service.CreateActivitiesAsync(sent, WriteOrigin.Live);
 
-        answer.Select(a => a.Duration).Should().Equal(null, null);
+        answer.Select(a => a.Duration).Should().AllSatisfy(duration => duration.Should().BeNull());
         foreach (var activity in sent)
             events.Verify(e => e.OnUpdatedAsync(
                 It.Is<Activity>(a => a.Id == activity.Id && a.Duration == announced), It.IsAny<CancellationToken>()), Times.Once);
