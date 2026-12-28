@@ -2265,11 +2265,13 @@ public class StatisticsServiceTests
         QualityOver(14, DaysAt(Days(14, 15)).Concat(scans).OrderBy(r => r.Timestamp)).CgmActivePercent.Should().BeApproximately(100, 0.1);
     }
 
-    /// <summary>A few readings a day, hours apart, show no interval and do not stand for the hours between them.</summary>
-    [Fact]
-    public void AnalyzeGlucoseData_DaysOfAFewReadings_CountThemAtTheIntervalOfTheOthers()
+    /// <summary>Readings further apart than any sensor sends show no interval and do not stand for the time between them.</summary>
+    [Theory]
+    [InlineData(30)]
+    [InlineData(180)]
+    public void AnalyzeGlucoseData_DaysOfAFewReadings_CountThemAtTheIntervalOfTheOthers(int minutesBetween)
     {
-        var readings = DaysAt([.. Days(4, 5), .. Days(10, 180)]);
+        var readings = DaysAt([.. Days(4, 5), .. Days(10, minutesBetween)]);
 
         QualityOver(14, readings).CgmActivePercent.Should().BeApproximately(readings.Count * 5 / 201.6, 0.1);
     }
