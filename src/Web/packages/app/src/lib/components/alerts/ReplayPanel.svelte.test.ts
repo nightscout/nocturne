@@ -8,7 +8,7 @@ import {
   type ReplayRuleDefinition,
 } from "@nocturne/api-client";
 import { page as pageState } from "$app/state";
-import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
+import { remoteQuery, remoteQueryError } from "#lib/test-stubs/remote-resource.js";
 
 const replayFailure: { error: unknown } = vi.hoisted(() => ({ error: null }));
 const asked: { requests: unknown[]; result: unknown } = vi.hoisted(() => ({
@@ -16,6 +16,7 @@ const asked: { requests: unknown[]; result: unknown } = vi.hoisted(() => ({
   result: null,
 }));
 let savedRules: AlertRuleResponse[] = [];
+let rulesUnread = false;
 
 const answer = vi.hoisted(() => (request: unknown) => {
   asked.requests.push(request);
@@ -27,7 +28,8 @@ vi.mock("#lib/api/generated/alertReplays.generated.remote.js", () => ({
   replayDryRun: answer,
 }));
 vi.mock("#lib/api/generated/alertRules.generated.remote.js", () => ({
-  getRules: () => remoteQuery(() => savedRules),
+  getRules: () =>
+    rulesUnread ? remoteQueryError(new Error("network down")) : remoteQuery(() => savedRules),
 }));
 // The chart draws the glucose of the window; which rules and window are replayed is under test.
 vi.mock("./ReplayChartPlot.svelte", async () => ({
@@ -42,6 +44,7 @@ describe("ReplayPanel", () => {
     asked.requests.length = 0;
     asked.result = null;
     savedRules = [];
+    rulesUnread = false;
     sessionStorage.clear();
   });
 
@@ -121,7 +124,7 @@ describe("ReplayPanel", () => {
 
     it("is not in the list that the page gave when the rules cannot be read again", async () => {
       const availableRules = savedRules;
-      savedRules = [];
+      rulesUnread = true;
       await render(ReplayPanel, { availableRules });
 
       await expect.element(page.getByRole("switch", { name: "Disable Day low" })).toBeVisible();
@@ -152,6 +155,14 @@ describe("ReplayPanel", () => {
       await render(ReplayPanel, {});
 
       await expect.element(page.getByText("No alert is on.")).toBeVisible();
+    });
+
+    it("is not called off with the others when no rule could be read", async () => {
+      rulesUnread = true;
+      await render(ReplayPanel, {});
+
+      await expect.element(page.getByTestId("rule-sidebar")).toBeInTheDocument();
+      expect(page.getByText("No alert is on.").elements()).toHaveLength(0);
     });
   });
 

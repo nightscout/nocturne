@@ -187,9 +187,9 @@ public class GlucoseStatusClassifier : IGlucoseStatusClassifier
     /// Overrides configuration defaults from the tenant's enabled threshold rules.
     /// Multiple rules in the same bucket resolve to the most conservative value
     /// (below: highest, above: lowest). The bounds stay in order, from UrgentLow up to
-    /// UrgentHigh: a critical rule's limit moves the bounds inside it, so a reading shows as
-    /// urgent while its critical alert is open, and a configured urgent bound gives way to the
-    /// others. Where a low and a high limit cross, the low one gives way.
+    /// UrgentHigh: a critical rule's limit moves the bounds inside it, so a reading beyond
+    /// it shows as urgent, and a configured urgent bound gives way to the others. Where a low
+    /// and a high limit cross, the low one gives way.
     /// </summary>
     internal static TenantOverviewThresholds ResolveThresholds(
         TenantOverviewThresholds defaults,

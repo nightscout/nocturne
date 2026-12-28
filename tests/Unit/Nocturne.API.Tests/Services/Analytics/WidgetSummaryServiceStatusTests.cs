@@ -87,6 +87,17 @@ public class WidgetSummaryServiceStatusTests
     }
 
     [Fact]
+    public async Task Current_belowACriticalRuleInsideTheDefaultRange_isUrgentLow()
+    {
+        SeedThresholdRule("<", 95, AlertRuleSeverity.Critical);
+
+        var summary = await NewService(Reading(90, minutesAgo: 2)).GetSummaryAsync();
+
+        summary.Current!.Status.Should().Be(GlucoseStatus.UrgentLow);
+        summary.Thresholds!.Low.Should().Be(95);
+    }
+
+    [Fact]
     public async Task Current_onAPublicShare_isClassifiedAgainstTheDefaultsWhateverRulesExist()
     {
         SeedThresholdRule(">", 140, AlertRuleSeverity.Warning);

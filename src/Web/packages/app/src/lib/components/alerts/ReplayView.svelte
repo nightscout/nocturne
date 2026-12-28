@@ -31,7 +31,7 @@
 
   interface Props {
     result: AlertReplayResult;
-    /** The rules the replay ran, for the sidebar. */
+    /** The rules the replay ran or left out by a switch, for the sidebar. */
     rules: AlertRuleResponse[];
     /** Every rule that a condition of `rules` can name, when there are more than `rules`. */
     namedRules?: AlertRuleResponse[];
