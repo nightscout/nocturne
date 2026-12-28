@@ -23,7 +23,6 @@ using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Repositories.V4;
 using Nocturne.Infrastructure.Data.Services;
-using Nocturne.Tests.Shared.Connectors;
 using Nocturne.Tests.Shared.Infrastructure;
 
 namespace Nocturne.API.Tests.Services.ConnectorPublishing;
@@ -39,24 +38,11 @@ public sealed class GlookoPatientDeviceResyncTests : IDisposable
     private readonly PatientDeviceRepository _devices;
     private readonly Mock<IPatientDeviceHistory> _history = new();
     private readonly PublishSkipTally _skips = new();
-    private readonly InMemoryConnectorStateStore _state;
-    private readonly List<string> _listed = [];
-    private bool _failsToList;
     private readonly DevicePublisher _publisher;
 
     public GlookoPatientDeviceResyncTests()
     {
         _context = _db.CreateContext();
-        _state = new InMemoryConnectorStateStore
-        {
-            OnWrite = _listed.Add,
-            BeforeWrite = _ =>
-            {
-                if (_failsToList)
-                    throw new DbUpdateException("down");
-            },
-        };
-        Explains(() => true);
         _devices = new PatientDeviceRepository(
             new TestNocturneDbContextFactory(_context), NullLogger<PatientDeviceRepository>.Instance, TimeProvider.System);
         _publisher = new DevicePublisher(
@@ -70,7 +56,6 @@ public sealed class GlookoPatientDeviceResyncTests : IDisposable
             Mock.Of<IUploaderSnapshotRepository>(),
             Mock.Of<ITreatmentService>(),
             Mock.Of<IDecomposedDeviceStatusKeys>(), TimeProvider.System,
-            _state,
             _skips,
             new SettableTenantAccessor(),
             Mock.Of<IDocumentProcessingService>(),
@@ -83,18 +68,6 @@ public sealed class GlookoPatientDeviceResyncTests : IDisposable
         _db.Dispose();
     }
 
-    /// <summary>What the second step of a publish does, and which devices it was given as new or compared.</summary>
-    private void Explains(Func<bool> outcome) =>
-        _history
-            .Setup(h => h.ExplainAsync(It.IsAny<PatientDevice?>(), It.IsAny<PatientDevice>(), It.IsAny<CancellationToken>()))
-            .Returns((PatientDevice? previous, PatientDevice current, CancellationToken _) =>
-            {
-                _explained.Add((previous is null, current.Id));
-                return Task.FromResult((previous is not null && !PatientDeviceHistory.ChangesWhatItExplains(previous, current)) || outcome());
-            });
-
-    private readonly List<(bool AsNew, Guid Id)> _explained = [];
-
     private static PatientDevice Sent(string name, string model = "G7") => new()
     {
         Id = new Guid(System.Security.Cryptography.MD5.HashData(System.Text.Encoding.UTF8.GetBytes(name))),
@@ -105,7 +78,6 @@ public sealed class GlookoPatientDeviceResyncTests : IDisposable
 
     private async Task<bool> PublishAsync(params PatientDevice[] sent)
     {
-        _explained.Clear();
         var published = await _publisher.PublishPatientDevicesAsync(sent, DataSources.GlookoConnector, WriteOrigin.Live);
         _context.ChangeTracker.Clear();
         return published;
@@ -206,162 +178,56 @@ public sealed class GlookoPatientDeviceResyncTests : IDisposable
         (await SyncAsync(Pump())).Should().BeNull();
     }
 
-    [Fact]
-    public async Task Each_new_device_is_given_the_records_it_explains_once_all_are_stored()
+    /// <summary>What is still to be given its records each time the publish asks for that.</summary>
+    private List<List<Guid>> AskedFor()
     {
-        List<(PatientDevice? Previous, Guid Id, int Stored)> explained = [];
+        List<List<Guid>> asked = [];
         _history
-            .Setup(h => h.ExplainAsync(It.IsAny<PatientDevice?>(), It.IsAny<PatientDevice>(), It.IsAny<CancellationToken>()))
-            .Returns(async (PatientDevice? previous, PatientDevice current, CancellationToken _) =>
-            {
-                explained.Add((previous, current.Id, await _context.PatientDevices.CountAsync()));
-                return true;
-            });
-        PatientDevice[] sent =
-        [
-            new() { Id = Guid.CreateVersion7(), DeviceCategory = DeviceCategory.InsulinPump, Manufacturer = "Insulet", Model = "Omnipod 5" },
-            new() { Id = Guid.CreateVersion7(), DeviceCategory = DeviceCategory.CGM, Manufacturer = "Dexcom", Model = "G7" },
-        ];
-
-        (await _publisher.PublishPatientDevicesAsync(sent, DataSources.GlookoConnector, WriteOrigin.Live)).Should().BeTrue();
-
-        explained.Should().Equal((null, sent[0].Id, 2), (null, sent[1].Id, 2));
+            .Setup(h => h.ExplainWrittenAsync(It.IsAny<CancellationToken>()))
+            .Returns(async () => asked.Add([.. (await _devices.GetUnexplainedAsync()).Select(device => device.Device.Id)]));
+        return asked;
     }
 
     [Fact]
-    public async Task A_device_sent_again_is_compared_with_what_was_stored_and_a_deleted_one_is_given_nothing()
+    public async Task New_devices_are_given_the_records_they_explain_once_all_are_stored()
     {
-        var stored = (await SyncAsync(Pump()))!;
-        _history.Invocations.Clear();
+        var asked = AskedFor();
 
-        await SyncAsync(Pump(serial: "sn-2"));
+        (await PublishAsync(Sent("a"), Sent("b"))).Should().BeTrue();
 
-        _history.Verify(h => h.ExplainAsync(
-            It.Is<PatientDevice?>(d => d!.SerialNumber == "sn-1"), It.Is<PatientDevice>(d => d.SerialNumber == "sn-2"),
-            It.IsAny<CancellationToken>()), Times.Once);
-        await _devices.DeleteAsync(stored.Id, WriteOrigin.Live);
-        _history.Invocations.Clear();
-        await SyncAsync(Pump());
-        _history.Invocations.Should().BeEmpty();
+        asked.Should().ContainSingle().Which.Should().BeEquivalentTo((await _devices.GetAllAsync()).Select(device => device.Id)).And.HaveCount(2);
     }
 
-    public static TheoryData<string> Interruptions => ["store", "sessions", "canceled"];
-
-    [Theory]
-    [MemberData(nameof(Interruptions))]
-    public async Task A_new_device_whose_records_were_not_given_to_it_is_new_to_the_next_publish_too(string interruption)
+    [Fact]
+    public async Task A_device_sent_again_is_given_its_records_only_when_it_changed()
     {
-        Explains(() => interruption switch
-        {
-            "store" => throw new DbUpdateException("down"),
-            "canceled" => throw new OperationCanceledException(),
-            _ => false,
-        });
-        var first = () => PublishAsync(Sent("a"));
-        if (interruption == "canceled")
-            await first.Should().ThrowAsync<OperationCanceledException>();
-        else
-            (await first()).Should().BeFalse("the connector then sends the device again");
-        var id = _explained.Should().ContainSingle().Subject.Id;
+        await PublishAsync(Sent("same"), Sent("changed"));
+        await FinishAsync();
+        var asked = AskedFor();
+        var changed = Sent("changed");
+        changed.SerialNumber = "sn-2";
 
-        Explains(() => true);
-        (await PublishAsync(Sent("a"))).Should().BeTrue();
-        _explained.Should().Equal((true, id));
+        await PublishAsync(Sent("same"), changed);
+
+        var serial = (await _devices.GetAllAsync()).Single(device => device.SerialNumber == "sn-2");
+        asked.Should().ContainSingle().Which.Should().Equal(serial.Id);
+    }
+
+    [Fact]
+    public async Task A_device_that_did_not_get_its_records_stays_listed_when_it_is_sent_again()
+    {
+        await PublishAsync(Sent("a"));
+        var asked = AskedFor();
 
         (await PublishAsync(Sent("a"))).Should().BeTrue();
-        _explained.Should().Equal((false, id));
-        _state.Vendor.Should().BeEmpty();
+
+        asked.Should().ContainSingle().Which.Should().ContainSingle();
     }
 
-    [Fact]
-    public async Task A_changed_device_whose_records_were_not_given_to_it_is_gone_through_again()
+    private async Task FinishAsync()
     {
-        await PublishAsync(Sent("a"));
-        var renamed = Sent("a");
-        renamed.SerialNumber = "sn-2";
-        Explains(() => throw new DbUpdateException("down"));
-        (await PublishAsync(renamed)).Should().BeFalse();
-
-        Explains(() => true);
-        await PublishAsync(renamed);
-
-        _explained.Should().ContainSingle().Which.AsNew.Should().BeTrue();
-    }
-
-    [Fact]
-    public async Task An_unchanged_device_beside_an_unfinished_one_is_not_gone_through_again()
-    {
-        await PublishAsync(Sent("old"));
-        var old = _explained.Single().Id;
-        Explains(() => throw new DbUpdateException("down"));
-        await PublishAsync(Sent("old"), Sent("new"));
-
-        Explains(() => true);
-        await PublishAsync(Sent("old"), Sent("new"));
-
-        _explained.Should().HaveCount(2).And.Contain((false, old));
-        _explained.Should().ContainSingle(device => device.AsNew).Which.Id.Should().NotBe(old);
-    }
-
-    [Fact]
-    public async Task An_unfinished_device_is_finished_when_only_another_is_sent()
-    {
-        Explains(() => false);
-        await PublishAsync(Sent("a"));
-        var unfinished = _explained.Single().Id;
-
-        Explains(() => true);
-        await PublishAsync(Sent("b"));
-
-        _explained.Should().HaveCount(2).And.Contain((true, unfinished));
-        _state.Vendor.Should().BeEmpty();
-    }
-
-    [Fact]
-    public async Task A_device_that_fails_does_not_keep_the_next_one_from_its_records()
-    {
-        var calls = 0;
-        Explains(() => ++calls == 1 ? throw new DbUpdateException("down") : true);
-
-        (await PublishAsync(Sent("a"), Sent("b"))).Should().BeFalse();
-
-        _explained.Should().HaveCount(2);
-        _state.Vendor.Values.Should().ContainSingle().Which.AsArray().Select(id => Guid.Parse(id!.ToString()))
-            .Should().Equal(_explained[0].Id);
-    }
-
-    [Fact]
-    public async Task An_unfinished_device_that_a_person_deleted_is_forgotten()
-    {
-        Explains(() => false);
-        await PublishAsync(Sent("a"));
-        await _devices.DeleteAsync(_explained.Single().Id, WriteOrigin.Live);
-
-        await PublishAsync(Sent("b"));
-
-        _explained.Should().ContainSingle();
-        _state.Vendor.Should().ContainSingle().Which.Value.AsArray().Should().ContainSingle();
-    }
-
-    [Fact]
-    public async Task No_device_is_stored_when_the_list_of_unfinished_ones_cannot_be_written()
-    {
-        _failsToList = true;
-
-        (await PublishAsync(Sent("a"))).Should().BeFalse();
-
-        (await _context.PatientDevices.CountAsync()).Should().Be(0);
-    }
-
-    [Fact]
-    public async Task A_publish_that_changes_nothing_writes_no_state()
-    {
-        await PublishAsync(Sent("a"));
-        _listed.Clear();
-
-        await PublishAsync(Sent("a"));
-
-        _listed.Should().BeEmpty();
+        foreach (var device in await _devices.GetUnexplainedAsync())
+            await _devices.MarkExplainedAsync(device);
     }
 
     [Theory]
@@ -380,7 +246,6 @@ public sealed class GlookoPatientDeviceResyncTests : IDisposable
         await PublishAsync(again);
 
         (await _devices.GetAllAsync()).Single().CatalogId.Should().Be(stored);
-        _state.Vendor.Should().BeEmpty();
     }
 
     [Fact]

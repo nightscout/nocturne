@@ -1793,8 +1793,8 @@ public class TandemRedateIntegrationTests(ApiIntegrationTestFixture fixture, ITe
             inner.PublishPatientDevicesAsync(devices, source, origin, cancellationToken);
 
         public Task<MirroredRows?> MirrorPatientDevicesAsync(
-            IReadOnlyList<PatientDevice> devices, IReadOnlyCollection<Guid> copiedBefore, IReadOnlyCollection<Guid> unfinished, string source, CancellationToken cancellationToken = default) =>
-            inner.MirrorPatientDevicesAsync(devices, copiedBefore, unfinished, source, cancellationToken);
+            IReadOnlyList<PatientDevice> devices, IReadOnlyCollection<Guid> copiedBefore, string source, CancellationToken cancellationToken = default) =>
+            inner.MirrorPatientDevicesAsync(devices, copiedBefore, source, cancellationToken);
 
         public Task<bool> HasPatientDevicesAsync(CancellationToken cancellationToken = default) =>
             inner.HasPatientDevicesAsync(cancellationToken);

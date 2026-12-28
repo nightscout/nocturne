@@ -20,7 +20,6 @@ using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
-using Nocturne.Tests.Shared.Connectors;
 
 namespace Nocturne.API.Tests.Services.ConnectorPublishing;
 
@@ -65,7 +64,7 @@ public class DevicePublisherTests
             _mockUploaderSnapshotRepository.Object,
             _mockTreatments.Object,
             Mock.Of<IDecomposedDeviceStatusKeys>(), TimeProvider.System,
-            new InMemoryConnectorStateStore(), new PublishSkipTally(),
+            new PublishSkipTally(),
             new SettableTenantAccessor(), Mock.Of<IDocumentProcessingService>(), NullLogger<DevicePublisher>.Instance
         );
     }

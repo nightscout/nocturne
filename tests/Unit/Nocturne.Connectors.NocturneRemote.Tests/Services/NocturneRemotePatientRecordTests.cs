@@ -92,53 +92,6 @@ public class NocturneRemotePatientRecordTests
         basal.PatientDeviceId.Should().Be(StoringConnectorPublisher.CopyIdOf(Pump));
     }
 
-    /// <summary>
-    /// The store can hold the change of a device whose records were not given to it yet, and compares only with what it
-    /// holds, so the next sync has to name the device as unfinished.
-    /// </summary>
-    [Fact]
-    public async Task ADeviceWhosePublishFailedIsNamedAsUnfinishedUntilOneSucceeds()
-    {
-        await SyncAsync(SyncDataType.PatientDevices);
-        _publisher.FailDevices = true;
-        (await SyncAsync(SyncDataType.PatientDevices)).Success.Should().BeFalse();
-        await SyncAsync(SyncDataType.PatientDevices);
-        _publisher.FailDevices = false;
-        await SyncAsync(SyncDataType.PatientDevices);
-        await SyncAsync(SyncDataType.PatientDevices);
-
-        _publisher.UnfinishedDevices.Select(ids => ids.Contains(Pump)).Should().Equal(false, false, true, true, false);
-    }
-
-    [Fact]
-    public async Task ACancelledDevicePublishLeavesTheDeviceUnfinished()
-    {
-        _publisher.DuringDevices = () =>
-        {
-            _run.Cancel();
-            _run.Token.ThrowIfCancellationRequested();
-        };
-        var cancelled = () => SyncAsync(SyncDataType.PatientDevices);
-        await cancelled.Should().ThrowAsync<OperationCanceledException>();
-        (await UnfinishedAsync()).Should().Contain(Pump.ToString());
-    }
-
-    [Fact]
-    public async Task AnEmptyAnswerLeavesADeviceUnfinished()
-    {
-        _publisher.FailDevices = true;
-        await SyncAsync(SyncDataType.PatientDevices);
-        _publisher.FailDevices = false;
-        _remote.Answers[NocturneRemoteConstants.PatientDevices] = (HttpStatusCode.OK, "[]");
-
-        await SyncAsync(SyncDataType.PatientDevices);
-
-        (await UnfinishedAsync()).Should().Contain(Pump.ToString());
-    }
-
-    private async Task<string?> UnfinishedAsync() => (await _publisher.State.VendorAsync(
-        "nocturne-remote-connector", NocturneRemoteConnectorService.UnfinishedDevicesKey))?.ToJsonString();
-
     [Fact]
     public async Task WhenTheIdsOfTheCopiesCannotBeReadTheDosesWaitAlthoughTheTenantHasInsulins()
     {
