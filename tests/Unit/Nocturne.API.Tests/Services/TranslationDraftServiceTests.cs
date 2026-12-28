@@ -279,4 +279,19 @@ public class TranslationDraftServiceTests
             Times.Never);
         (await _service.GetDraftsAsync("fr")).Should().BeEmpty();
     }
+
+    [Fact]
+    public async Task UpsertDraftsAsync_Bounds_The_Stored_Text_Of_New_And_Of_Edited_Drafts()
+    {
+        const int length = 8_000;
+        const int fits = (int)(TranslationDraftService.MaxCharactersPerSubject / (length + 8));
+        await _service.UpsertDraftsAsync("fr", [.. Enumerable.Range(0, fits - 1).Select(i => Entry($"msg-{i:0000}", new string('a', length)))]);
+        await _service.UpsertDraftsAsync("de", [Entry("small", "klein")]);
+
+        var add = () => _service.UpsertDraftsAsync("de", [Entry("one", new string('a', length)), Entry("two", new string('a', length))]);
+        var edit = () => _service.UpsertDraftsAsync("de", [Entry("small", new string('a', 3 * length))]);
+
+        await add.Should().ThrowAsync<TranslationDraftLimitExceededException>();
+        await edit.Should().ThrowAsync<TranslationDraftLimitExceededException>();
+    }
 }

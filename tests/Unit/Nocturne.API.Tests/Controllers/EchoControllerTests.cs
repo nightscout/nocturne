@@ -347,4 +347,23 @@ public class DebugControllerTests
         warnings.Should().NotBeEmpty();
         warnings.Should().Contain(w => w.Contains("out of normal range"));
     }
+
+    [Theory]
+    [InlineData(1000, true)]
+    [InlineData(1001, false)]
+    public async Task PreviewEntries_TakesAtMostTheEntriesOfABulk(int count, bool accepted)
+    {
+        var entries = JsonSerializer.SerializeToElement(Enumerable.Range(0, count).Select(_ => new { type = "sgv", sgv = 120 }));
+
+        var result = await _controller.PreviewEntries(entries, CancellationToken.None);
+
+        result.Result.Should().BeAssignableTo<ObjectResult>().Which.StatusCode.Should().Be(accepted ? 200 : 400);
+    }
+
+    [Fact]
+    public void PreviewEntries_BoundsItsBody()
+    {
+        typeof(DebugController).GetMethod(nameof(DebugController.PreviewEntries))!
+            .GetCustomAttributes(typeof(RequestSizeLimitAttribute), inherit: false).Should().ContainSingle();
+    }
 }

@@ -24,6 +24,7 @@ using Nocturne.API.Tests.Services.Connectors;
 using Nocturne.API.Services.Realtime;
 using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Tests.Shared.Logging;
+using Nocturne.Connectors.Core.Extensions;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Core.Utilities;
@@ -35,6 +36,7 @@ using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Jobs;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Infrastructure.Data.Repositories;
+using Nocturne.Infrastructure.Outbound;
 using Nocturne.Tests.Shared.Infrastructure;
 using Nocturne.Tests.Shared.Mocks;
 using SocketIOClient;
@@ -344,6 +346,28 @@ public class NightscoutRealtimeListenerTests
             && e.Message.Contains("https://127.0.0.1:9"));
     }
 
+    [Theory]
+    [InlineData("http://127.0.0.1:9")]
+    [InlineData]
+    public async Task StartRealtimeListenersAsync_ConnectsUnderThePermitForTheApprovedOrigins(params string[] approved)
+    {
+        using var db = TestDbContextFactory.CreateSqlite().SeedTenant(Guid.NewGuid(), "test-tenant");
+        var config = new NightscoutConnectorConfiguration { Enabled = true, Url = "http://127.0.0.1:9" };
+        config.ApproveOrigins(approved);
+        var held = new ConcurrentQueue<IReadOnlyCollection<string>>();
+        var serviceProvider = BuildServiceProvider(db, config, network: () => new PermitRecorder(held));
+        var sut = new NightscoutConnectorBackgroundService(
+            serviceProvider, new ConnectorSyncBudget(), Mock.Of<IJobLedger>(), serviceProvider.GetRequiredService<ActiveTenantSnapshot>(),
+            NullLogger<NightscoutConnectorBackgroundService>.Instance, TimeProvider.System)
+        {
+            ConnectTimeout = ConnectBudget,
+        };
+
+        await InvokeStartRealtimeListenersAsync(sut, CancellationToken.None);
+
+        held.Should().NotBeEmpty().And.OnlyContain(origins => origins.SequenceEqual(approved));
+    }
+
     /// <summary>
     /// A deployment can keep polling behind a restricted REST adapter while connecting the
     /// listener to the original Nightscout Socket.IO origin.
@@ -543,6 +567,8 @@ public class NightscoutRealtimeListenerTests
             Mock.Of<ISignalRBroadcastService>(),
             new AuditContext(),
             new ConfigurationBuilder().Build(),
+            FixedOnlySite.Yes,
+            NoPrivateOrigins.Instance,
             Mock.Of<IHostEnvironment>(),
             [],
             TimeProvider.System,
@@ -589,6 +615,8 @@ public class NightscoutRealtimeListenerTests
             Mock.Of<ISignalRBroadcastService>(),
             new AuditContext(),
             new ConfigurationBuilder().Build(),
+            FixedOnlySite.Yes,
+            NoPrivateOrigins.Instance,
             Mock.Of<IHostEnvironment>(),
             [],
             TimeProvider.System,
@@ -1530,6 +1558,28 @@ public class NightscoutRealtimeListenerTests
     }
 
     [Fact]
+    public async Task ConnectorClientWebSocket_AMessageLongerThanTheLimit_FailsTheReceive_AndShorterOnesDoNot()
+    {
+        await using var peer = await StartWebSocketPeerAsync(async socket =>
+        {
+            foreach (var length in new[] { 100, 100, 101 })
+                await socket.SendAsync(new byte[length], WebSocketMessageType.Binary, true, CancellationToken.None);
+            await Task.Delay(Timeout.Infinite);
+        });
+        using var connected = await ConnectedSocketAsync(peer, maxMessageBytes: 100);
+        var received = new List<int>();
+
+        var receive = async () =>
+        {
+            while (true)
+                received.Add((await connected.Socket.ReceiveAsync(new byte[64], CancellationToken.None)).Count);
+        };
+
+        await receive.Should().ThrowAsync<WebSocketException>().WaitAsync(Eventually.DefaultPatience);
+        received.Should().Equal(64, 36, 64, 36, 64);
+    }
+
+    [Fact]
     public async Task ConnectorClientWebSocket_PeerThatStopsAnsweringPings_FailsTheReceive()
     {
         await using var peer = await StartWebSocketPeerAsync(_ => Task.Delay(Timeout.Infinite));
@@ -1744,7 +1794,8 @@ public class NightscoutRealtimeListenerTests
     }
 
     private static async Task<ConnectedSocket> ConnectedSocketAsync(
-        WebApplication peer, WebSocketKeepAlive? keepAlive = null, DelegatingHandler? handler = null)
+        WebApplication peer, WebSocketKeepAlive? keepAlive = null, DelegatingHandler? handler = null,
+        long maxMessageBytes = HttpClientExtensions.DefaultMaxResponseBytes)
     {
         var http = BuildHttpClients(handler: handler);
         var request = new HttpRequestMessage();
@@ -1752,7 +1803,8 @@ public class NightscoutRealtimeListenerTests
             http.GetRequiredService<IHttpMessageHandlerFactory>(),
             NightscoutConnectorInstaller.RealtimeHttpClientName,
             request.Headers,
-            keepAlive);
+            keepAlive,
+            maxMessageBytes);
         var connected = new ConnectedSocket(socket, http, request);
         await socket.ConnectAsync(new UriBuilder(peer.Urls.Single()) { Scheme = "ws" }.Uri, CancellationToken.None)
             .WaitAsync(Eventually.DefaultPatience);
@@ -2206,6 +2258,17 @@ public class NightscoutRealtimeListenerTests
                     inner.Dispose();
                 base.Dispose(disposing);
             }
+        }
+    }
+
+    /// <summary>Records the origins the permit of each request is for, and sends none.</summary>
+    private sealed class PermitRecorder(ConcurrentQueue<IReadOnlyCollection<string>> held) : DelegatingHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            held.Enqueue(PrivateAddressPermit.Origins);
+            throw new HttpRequestException("Nothing is sent.");
         }
     }
 

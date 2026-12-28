@@ -149,7 +149,15 @@ public class PasskeyCredentialRepository : IPasskeyCredentialRepository
 
         entity.SignCount = signCount;
         entity.LastUsedAt = now;
-        await SaveAsync(db, ct);
+        try
+        {
+            await SaveAsync(db, ct);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            return false;
+        }
+
         return true;
     }
 

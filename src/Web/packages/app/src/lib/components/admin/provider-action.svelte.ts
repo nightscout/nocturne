@@ -4,6 +4,8 @@ import type { MessageState } from "#lib/hooks/message-state.svelte.js";
 /** The sentences for the problem codes the provider admin endpoints answer with. */
 export const providerErrorCodes = () => ({
   oidc_provider_config_managed: "Identity providers come from configuration. Change them there.",
+  client_secret_required:
+    "The issuer or the token endpoint changed. Enter the client secret again, then save.",
 });
 
 /**

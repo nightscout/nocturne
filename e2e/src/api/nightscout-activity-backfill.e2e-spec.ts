@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { env } from "../helpers/env.ts";
-import { seedTenant, type Tenant } from "../helpers/tenant.ts";
+import { approvingTheMocks, okAsPlatformAdmin, seedTenant, type Tenant } from "../helpers/tenant.ts";
 import { ACTIVITY_ID, BACKFILLED_ACTIVITY_ID, BACKFILLED_HEART_RATE_ID } from "../../mocks/vendors/nightscout.ts";
 
 // Mirrors e2e/mocks/vendors/nightscout.ts.
@@ -42,7 +42,7 @@ describe("Nightscout connector: activity uploaded behind the cursor", () => {
 
   beforeAll(async () => {
     tenant = await seedTenant();
-    await tenant.api.ok("PUT", "/api/v4/connectors/config/nightscout", {
+    await okAsPlatformAdmin(tenant, "PUT", approvingTheMocks("/api/v4/connectors/config/nightscout"), {
       url: `${env.mocksUrlFromApi}${scopePath(tenant)}`,
       enabled: true,
     });

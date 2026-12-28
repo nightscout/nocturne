@@ -356,6 +356,38 @@ public class TeamRepositoryPostgresTests(TeamRepositoryPostgresTests.Database da
     }
 
     [Fact]
+    public async Task An_invite_made_before_a_manager_was_removed_takes_others_and_not_them()
+    {
+        var a = await NewSubjectAsync();
+        var team = await Teams(a).CreateInviteTeamAsync(a);
+        var r = await AddManagerAsync(team, a, await NewSubjectAsync());
+        var newcomer = await NewSubjectAsync();
+        var older = Guid.NewGuid().ToString("N");
+        var newer = Guid.NewGuid().ToString("N");
+        await Teams(a).CreateInviteAsync(team, a, new NewTeamInvite(older, null, Now.AddDays(1), null), default);
+        await Teams(a).RemoveManagerAsync(team, a, r, Now, default);
+        await Teams(a).CreateInviteAsync(team, a, new NewTeamInvite(newer, null, Now.AddDays(1), null), default);
+
+        (await Teams().GetInviteInfoAsync(older, r, Now, default))!.Refusal.Should().Be(TeamInviteRefusal.RemovedSince);
+        (await Teams(r).AcceptInviteAsync(older, r, Now, default)).Refusal.Should().Be(TeamInviteRefusal.RemovedSince);
+        (await Teams(newcomer).AcceptInviteAsync(older, newcomer, Now, default)).Refusal.Should().BeNull();
+        (await Teams(r).AcceptInviteAsync(newer, r, Now, default)).Refusal.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_manager_who_left_can_use_an_invite_made_before()
+    {
+        var a = await NewSubjectAsync();
+        var team = await Teams(a).CreateInviteTeamAsync(a);
+        var r = await AddManagerAsync(team, a, await NewSubjectAsync());
+        var token = Guid.NewGuid().ToString("N");
+        await Teams(a).CreateInviteAsync(team, a, new NewTeamInvite(token, null, Now.AddDays(1), null), default);
+        await Teams(r).RemoveManagerAsync(team, r, r, Now, default);
+
+        (await Teams(r).AcceptInviteAsync(token, r, Now, default)).Refusal.Should().BeNull();
+    }
+
+    [Fact]
     public async Task A_manager_who_leaves_loses_their_invites_and_a_staying_managers_invite_is_unaffected()
     {
         var a = await NewSubjectAsync();

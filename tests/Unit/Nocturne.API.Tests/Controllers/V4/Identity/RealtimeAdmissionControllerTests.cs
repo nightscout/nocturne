@@ -79,6 +79,46 @@ public class RealtimeAdmissionControllerTests
         }).Should().BeTrue();
     }
 
+    [Theory]
+    [InlineData(AuthType.SessionCookie, false, false)]
+    [InlineData(AuthType.SessionCookie, true, true)]
+    [InlineData(AuthType.Guest, true, false)]
+    public void Admission_names_trackers_only_for_a_member_with_alerts_read(AuthType type, bool alerts, bool expected)
+    {
+        var authContext = new AuthContext { IsAuthenticated = true, AuthType = type, SubjectId = Guid.CreateVersion7() };
+
+        AdmissionFor(authContext, alerts ? [Scope.GlucoseRead, Scope.AlertsRead] : [Scope.GlucoseRead])
+            .Trackers.Should().Be(expected);
+    }
+
+    [Theory]
+    [InlineData(AuthType.SessionCookie, false, false, false)]
+    [InlineData(AuthType.SessionCookie, true, false, true)]
+    [InlineData(AuthType.SessionCookie, true, true, false)]
+    [InlineData(AuthType.Guest, true, false, false)]
+    public void Admission_names_connectors_only_for_an_unclamped_member_with_connectors_read(
+        AuthType type, bool reads, bool clamped, bool expected)
+    {
+        var authContext = new AuthContext
+        {
+            IsAuthenticated = true, AuthType = type, SubjectId = Guid.CreateVersion7(), LimitTo24Hours = clamped,
+        };
+
+        AdmissionFor(authContext, reads ? [Scope.GlucoseRead, Scope.ConnectorsRead] : [Scope.GlucoseRead])
+            .Connectors.Should().Be(expected);
+    }
+
+    [Fact]
+    public void Admission_names_the_notification_kinds_the_callers_scopes_read()
+    {
+        var session = new AuthContext { IsAuthenticated = true, AuthType = AuthType.SessionCookie, SubjectId = Guid.CreateVersion7() };
+        var guest = new AuthContext { IsAuthenticated = true, AuthType = AuthType.Guest };
+
+        AdmissionFor(session, [Scope.GlucoseRead]).NotificationKinds.Should().BeEquivalentTo("general", "alerts", "glucose");
+        AdmissionFor(session, [Scope.GlucoseRead, Scope.TreatmentsRead]).NotificationKinds.Should().Contain("meals");
+        AdmissionFor(guest, [Scope.GlucoseRead]).NotificationKinds.Should().BeEmpty();
+    }
+
     [Fact]
     public void An_api_secret_may_join_the_tenant_room()
     {

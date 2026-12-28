@@ -701,6 +701,23 @@ describe("alert rule editor", () => {
       .toMatchTextContent("An urgent low alert needs a channel that does not use Nocturne Relay.");
   });
 
+  it("names the permission that a save needs by its label", async () => {
+    refusal.update = () =>
+      Promise.reject({
+        status: 403,
+        body: { message: "English", code: "rule_data_unreadable", scopes: ["devices.read"] },
+      });
+    openRule(RULE_ID);
+
+    await render(RuleEditorPage, {});
+    await page.getByLabelText("Name", { exact: true }).fill("Night low");
+    await page.getByRole("button", { name: "Save" }).click();
+
+    await expect
+      .element(page.getByText(/you need the permission “View device status”/))
+      .toBeVisible();
+  });
+
   describe("a save refused over the repeat interval", () => {
     const sentence = () => "The minutes between alerts must be a whole number from 3 to 30.";
 

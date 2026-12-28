@@ -65,7 +65,7 @@ public class ConnectorSignInHoldTests
             new HeldConfiguration { Renamed = true }, ConnectorSyncReason.SignInReconnectRequired, earlier: null)).Should().BeTrue();
 
         (await stored.Open().FindAsync(new HeldConfiguration { Renamed = true }, default))
-            .Should().Be(new SignInHold(ConnectorSyncReason.SignInReconnectRequired, InForce: true));
+            .Should().Be(new SignInHold(ConnectorSyncReason.SignInReconnectRequired, InForce: true, AwaitsPerson: true));
         (await stored.Open().FindAsync(new HeldConfiguration(), default)).Should().BeNull();
     }
 

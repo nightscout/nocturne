@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using Microsoft.AspNetCore.WebUtilities;
+using Nocturne.API.Filters;
 
 namespace Nocturne.API.Helpers;
 
@@ -21,18 +22,24 @@ internal static class LegacyFormBody
         return text.StartsWith("{") || (text.StartsWith("[") && text[1..].TrimStart().StartsWith("{"));
     }
 
-    /// <exception cref="InvalidDataException">The body holds too many fields, or one too deep.</exception>
+    /// <exception cref="InvalidDataException">
+    /// The body holds too many fields, one too deep, or more names in brackets than a JSON body holds objects.
+    /// </exception>
     internal static byte[] ToJson(string body)
     {
         var root = new Node();
         var count = 0;
+        var names = 0;
         foreach (var field in new QueryStringEnumerable(body))
         {
             if (++count > MaxFields)
                 throw new InvalidDataException($"A form holds at most {MaxFields} fields.");
 
             var node = root;
-            foreach (var segment in Path(field.DecodeName().ToString()))
+            var path = Path(field.DecodeName().ToString());
+            if ((names += path.Count) > JsonBodySizeFilter.MaxLegacyObjects)
+                throw new InvalidDataException("The fields of the form are nested too deep for their number.");
+            foreach (var segment in path)
                 node = node.Child(segment);
             node.Values.Add(field.DecodeValue().ToString());
         }

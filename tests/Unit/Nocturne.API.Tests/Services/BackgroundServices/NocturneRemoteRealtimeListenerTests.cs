@@ -726,6 +726,44 @@ public class NocturneRemoteRealtimeListenerTests
         HubConnections(sut).Should().BeEmpty();
     }
 
+    [Fact]
+    public async Task StartRealtimeListenersAsync_AMessageLongerThanTheLimit_FailsTheConnection()
+    {
+        await using var remote = await StartRemoteAsync(
+            new ConcurrentQueue<SeenRequest>(),
+            HttpTransportType.WebSockets,
+            intercept: async context =>
+            {
+                if (!context.WebSockets.IsWebSocketRequest)
+                    return false;
+
+                using var socket = await context.WebSockets.AcceptWebSocketAsync();
+                await socket.ReceiveAsync(new byte[1024], CancellationToken.None);
+                await socket.SendAsync(
+                    new byte[HubMessageLimitWebSocket.DefaultMaxMessageBytes + 1],
+                    System.Net.WebSockets.WebSocketMessageType.Text,
+                    true,
+                    CancellationToken.None);
+                await Task.Delay(Timeout.Infinite, context.RequestAborted);
+                return true;
+            });
+        using var db = TestDbContextFactory.CreateSqlite().SeedTenant(Guid.NewGuid(), "test-tenant");
+        var config = new NocturneRemoteConnectorConfiguration
+        {
+            Enabled = true,
+            Url = remote.Urls.Single(),
+            AccessToken = "test-token",
+        };
+        var logger = new ListLogger<NocturneRemoteConnectorBackgroundService>();
+        var sut = NewService(BuildServiceProvider(db, config), logger);
+
+        await InvokeStartRealtimeListenersAsync(sut, CancellationToken.None);
+
+        logger.Entries.Should().Contain(e =>
+            e.Message.Contains("Failed to connect SignalR") && e.Exception is WebSocketException);
+        HubConnections(sut).Should().BeEmpty();
+    }
+
     /// <summary>
     /// A connect that failed on every transport is a failed connect only when each transport failed
     /// for a reason a connect fails. A defect among them, wrapped as the client wraps it, is not.
@@ -807,6 +845,24 @@ public class NocturneRemoteRealtimeListenerTests
         logger.Entries.Should().NotContain(e =>
             e.Message.Contains("Unexpected error starting real-time listener"));
         logger.Entries.Should().NotContain(e => e.Message.Contains("Failed to connect SignalR"));
+    }
+
+    [Theory]
+    [InlineData("http://127.0.0.1:9")]
+    [InlineData]
+    public async Task StartRealtimeListenersAsync_ConnectsUnderThePermitForTheApprovedOrigins(params string[] approved)
+    {
+        using var db = TestDbContextFactory.CreateSqlite().SeedTenant(Guid.NewGuid(), "test-tenant");
+        var config = new NocturneRemoteConnectorConfiguration { Enabled = true, Url = "http://127.0.0.1:9", AccessToken = "test-token" };
+        config.ApproveOrigins(approved);
+        var held = new ConcurrentQueue<IReadOnlyCollection<string>>();
+        var sut = NewService(
+            BuildServiceProvider(db, config, network: () => new PermitRecorder(held)),
+            NullLogger<NocturneRemoteConnectorBackgroundService>.Instance);
+
+        await InvokeStartRealtimeListenersAsync(sut, CancellationToken.None);
+
+        held.Should().NotBeEmpty().And.OnlyContain(origins => origins.SequenceEqual(approved));
     }
 
     /// <summary>
@@ -1451,6 +1507,7 @@ public class NocturneRemoteRealtimeListenerTests
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddSingleton(new CachedAddressResolver(OutboundDestination.SystemResolver, TimeProvider.System));
+        services.AddSingleton<IPrivateAddressRule, EveryPrivateAddress>();
         services.AddTransient<Nocturne.Connectors.Core.Services.LinkLocalGuardHandler>();
         var client = services.AddHttpClient(name);
         if (headerGuard && headerGuardAbove)
@@ -1716,6 +1773,7 @@ public class NocturneRemoteRealtimeListenerTests
         bool connectorClient = true,
         IConnectorConfigurationLoader<NocturneRemoteConnectorConfiguration>? loader = null,
         StoredSignInHolds? holds = null,
+        Func<DelegatingHandler>? network = null,
         IReadOnlyDictionary<string, string>? urls = null)
     {
         var services = new ServiceCollection();
@@ -1740,6 +1798,9 @@ public class NocturneRemoteRealtimeListenerTests
                 services.AddHttpClient(NocturneRemoteConnectorInstaller.RealtimeHttpClientName)
                     .AddHttpMessageHandler(() => new RecordingHandler(sent));
             }
+
+            if (network != null)
+                services.AddHttpClient(NocturneRemoteConnectorInstaller.RealtimeHttpClientName).AddHttpMessageHandler(network);
         }
         else
         {
@@ -1877,6 +1938,17 @@ public class NocturneRemoteRealtimeListenerTests
             : Upgrade.Equals("websocket", StringComparison.OrdinalIgnoreCase) ? HttpTransportType.WebSockets
             : Accept.Contains("text/event-stream", StringComparison.Ordinal) ? HttpTransportType.ServerSentEvents
             : HttpTransportType.LongPolling;
+    }
+
+    /// <summary>Records the origins the permit of each request is for, and sends none.</summary>
+    private sealed class PermitRecorder(ConcurrentQueue<IReadOnlyCollection<string>> held) : DelegatingHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            held.Enqueue(PrivateAddressPermit.Origins);
+            throw new HttpRequestException("Nothing is sent.");
+        }
     }
 
     private sealed class RecordingHandler(ConcurrentQueue<string> sent) : DelegatingHandler
