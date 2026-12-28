@@ -21,7 +21,10 @@ internal enum DeviceActionOutcome
     /// </summary>
     LeftToLocalEngine,
 
-    /// <summary>No device that alerts for it was connected.</summary>
+    /// <summary>
+    /// No device that alerts for it was connected, or the rate limit kept the push back. A connected device
+    /// then takes it from its next snapshot, which records it delivered.
+    /// </summary>
     NotConnected,
 
     /// <summary>The kind runs its own engine, and no device of it that alerts for this is set up.</summary>
@@ -107,12 +110,12 @@ internal sealed class DeviceActionProvider(
         }
 
         // The push goes first: nothing read to record it may delay it or keep it back.
-        await BroadcastAsync(targetKind, payload, channelMetadata);
+        var pushed = await TryBroadcastAsync(targetKind, payload, channelMetadata);
 
         return await GrantsThatAlertAsync(targetKind, payload, channelMetadata, ct) switch
         {
             null => DeviceActionOutcome.Unconfirmed,
-            { } grants when grants.Exists(g => g is { } grant && connections.IsConnected(payload.TenantId, grant)) =>
+            { } grants when pushed && grants.Exists(g => g is { } grant && connections.IsConnected(payload.TenantId, grant)) =>
                 DeviceActionOutcome.Sent,
             _ => DeviceActionOutcome.NotConnected,
         };
@@ -148,7 +151,8 @@ internal sealed class DeviceActionProvider(
         }
     }
 
-    private async Task BroadcastAsync(string targetKind, AlertPayload payload, string? channelMetadata)
+    /// <summary>Pushes the alert to the connected devices. False when the rate limit kept it back.</summary>
+    private async Task<bool> TryBroadcastAsync(string targetKind, AlertPayload payload, string? channelMetadata)
     {
         if (!WithinRateLimit(payload.TenantId, targetKind))
         {
@@ -158,7 +162,7 @@ internal sealed class DeviceActionProvider(
             logger.LogWarning(
                 "device_action nudge rate limit hit for tenant {TenantId} kind {Kind}; suppressing the live push (snapshot still delivers on reconcile).",
                 payload.TenantId, targetKind);
-            return;
+            return false;
         }
 
         var intent = new DeviceActionIntent
@@ -177,6 +181,7 @@ internal sealed class DeviceActionProvider(
         };
 
         await broadcastService.BroadcastDeviceActionAsync(intent);
+        return true;
     }
 
     /// <summary>

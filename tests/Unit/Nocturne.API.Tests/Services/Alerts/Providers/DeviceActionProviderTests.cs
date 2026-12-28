@@ -217,7 +217,9 @@ public class DeviceActionProviderTests
         {
             var outcome = await provider.SendAsync(
                 DeviceKinds.Companion, Payload(Tenant), Notify, default);
-            outcome.Should().Be(DeviceActionOutcome.Sent, "a connected device takes an over-budget alert from its next snapshot");
+            outcome.Should().Be(
+                i < DeviceActionProvider.MaxNudgesPerWindow ? DeviceActionOutcome.Sent : DeviceActionOutcome.NotConnected,
+                "an over-budget alert reaches a connected device only with its next snapshot");
         }
 
         // Only the window budget is broadcast live; the rest are suppressed (snapshot still delivers).
