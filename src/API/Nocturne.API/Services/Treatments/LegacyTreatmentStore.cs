@@ -544,6 +544,38 @@ internal sealed class LegacyTreatmentStore(
         return (null, null, served.Find(record => record is not TempBasal) is (Bolus or CarbIntake) and var dose ? dose : served.FirstOrDefault());
     }
 
+    /// <summary>
+    /// The records of <paramref name="result"/> that reads serve as a treatment beside the one that names it
+    /// (<see cref="NamedBy"/>): the event a dose was sent as, or the dose sent as an exercise or another span. None for a
+    /// treatment served as one. A Note is part of what it was written beside.
+    /// </summary>
+    internal static DecompositionResult? BesideOf(DecompositionResult result)
+    {
+        var isDose = NamedBy(result).Served is not (Bolus or CarbIntake);
+        bool IsBeside(object record) => record is IV4Record and not Note
+            && isDose == (record is Bolus or CarbIntake || LegacyTreatmentTables.IsPartOfDose(record));
+        if (!result.StoredRecords.Any(record => record is Bolus or CarbIntake)
+            || !result.StoredRecords.Any(record => IsBeside(record)))
+            return null;
+
+        var beside = new DecompositionResult { CorrelationId = result.CorrelationId };
+        beside.CreatedRecords.AddRange(result.CreatedRecords.Where(IsBeside));
+        beside.UpdatedRecords.AddRange(result.UpdatedRecords.Where(IsBeside));
+        beside.UnchangedRecords.AddRange(result.UnchangedRecords.Where(IsBeside));
+        return beside;
+    }
+
+    /// <summary>
+    /// The treatment <see cref="BesideOf"/> records are served as, named by its row, which costs no read. Carbs can be
+    /// served with a bolus of another upload, so they are resolved by their id.
+    /// </summary>
+    internal static StoredTreatment ToBeside(DecompositionResult beside)
+    {
+        var record = NamedBy(beside).Served!;
+        var treatment = LegacyTreatmentTables.ProjectAlone(record)!;
+        return new StoredTreatment.Named(treatment, record.Mills) { ServedId = record is CarbIntake ? null : treatment.Id };
+    }
+
     /// <inheritdoc cref="ITreatmentStore.ReadBackAsync"/>
     internal async Task<TreatmentReadBack> ReadBackAsync(
         IReadOnlyList<StoredTreatment> stored, CancellationToken ct)

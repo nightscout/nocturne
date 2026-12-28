@@ -599,7 +599,7 @@ internal class TreatmentService : ITreatmentService
             return;
         }
 
-        var readBack = await ReadBackAsync(stored);
+        (stored, var readBack) = WithoutUnreadBeside(stored, await ReadBackAsync(stored));
         var unread = new List<StoredTreatment>();
         var served = new List<Treatment>(stored.Count);
         var upstream = new List<Treatment>(stored.Count);
@@ -617,7 +617,12 @@ internal class TreatmentService : ITreatmentService
             // A state span reads back with no data source, and a treatment not read back has the upload's.
             announced.DataSource = read?.DataSource ?? stored[i].Source;
             served.Add(announced);
+            // Upstream holds the upload as the one document it was sent as.
+            if (stored[i].IsBeside)
+                continue;
             var sent = readBack?.WithoutCarbsApart.GetValueOrDefault(i) ?? announced;
+            if (read is not null && stored[i].HasBeside && await ReadSplitUploadAsync(stored[i].LegacyId, created.Id) is { } split)
+                sent = split.Upstream ?? split.Served.FirstOrDefault() ?? sent;
             sent.DataSource ??= announced.DataSource;
             upstream.Add(sent);
             if (stored[i].Updated)
@@ -663,6 +668,27 @@ internal class TreatmentService : ITreatmentService
             await SendUpdatedUpstreamAsync(reupload, linked, [], groups, began);
         if (doseTookCarbs)
             await SendMealsLeftUpstreamAsync(reshaped, linked, distinct.Select(t => t.Id).ToHashSet(), began);
+    }
+
+    /// <summary>
+    /// <paramref name="stored"/> with what <paramref name="readBack"/> serves of it, without each treatment beside another
+    /// (<see cref="StoredTreatment.IsBeside"/>) when one of the two did not read back: the upload is then told of as it was
+    /// sent, dose included.
+    /// </summary>
+    private static (IReadOnlyList<StoredTreatment> Stored, TreatmentReadBack? ReadBack) WithoutUnreadBeside(
+        IReadOnlyList<StoredTreatment> stored, TreatmentReadBack? readBack)
+    {
+        List<int> told = [.. Enumerable.Range(0, stored.Count)
+            .Where(i => !stored[i].IsBeside || (readBack?.Served[i] is not null && readBack.Served[i - 1] is not null))];
+        if (told.Count == stored.Count)
+            return (stored, readBack);
+
+        return ([.. told.Select(i => stored[i])], readBack is null ? null : readBack with
+        {
+            Served = [.. told.Select(i => readBack.Served[i])],
+            WithoutCarbsApart = told.Index().Where(t => readBack.WithoutCarbsApart.ContainsKey(t.Item))
+                .ToDictionary(t => t.Index, t => readBack.WithoutCarbsApart[t.Item]),
+        });
     }
 
     /// <summary>
@@ -1219,21 +1245,28 @@ internal class TreatmentService : ITreatmentService
     /// </summary>
     private async Task AnnounceEditAsync(Treatment written, string? key, long began)
     {
-        SplitUpload? split = null;
-        try
-        {
-            if (written.IsValid != false && key is { Length: > 0 })
-                split = await _store.GetSplitUploadAsync(key, CancellationToken.None);
-        }
-        catch (Exception ex) when (StoreFailure.Is(ex))
-        {
-            _logger.LogWarning(ex, "What is served beside the edited treatment {Id} could not be read", written.Id);
-        }
-
+        var split = written.IsValid == false ? null : await ReadSplitUploadAsync(key, written.Id);
         if (split is { Served: [var first, ..] })
             await AnnounceWrittenAsync(first, began, [.. split.Served.Skip(1)], split.Upstream);
         else
             await AnnounceWrittenAsync(written, began);
+    }
+
+    /// <summary>The upload stored under <paramref name="key"/> when reads serve it as more than one treatment, or null when it could not be read.</summary>
+    private async Task<SplitUpload?> ReadSplitUploadAsync(string? key, string? writtenId)
+    {
+        if (key is not { Length: > 0 })
+            return null;
+
+        try
+        {
+            return await _store.GetSplitUploadAsync(key, CancellationToken.None);
+        }
+        catch (Exception ex) when (StoreFailure.Is(ex))
+        {
+            _logger.LogWarning(ex, "What is served beside the written treatment {Id} could not be read", writtenId);
+            return null;
+        }
     }
 
     /// <summary>
