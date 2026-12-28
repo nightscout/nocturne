@@ -1,4 +1,3 @@
-using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
 using Nocturne.API.Services.Devices;
 using Nocturne.API.Services.Monitoring;
@@ -25,7 +24,7 @@ namespace Nocturne.API.Services.SetupHub;
 /// <see cref="DeviceCatalog"/> entries; the trackers it offers carry the catalogue's wear times.
 /// It takes back only the insulins and trackers it added itself (<see cref="SetupHubAdditionEntity"/>).
 /// </summary>
-public partial class DeviceSetupService(
+public class DeviceSetupService(
     INocturneDbContextFactory contexts,
     IConnectorConfigurationRepository connectorConfigurations,
     IPatientDeviceRepository devices,
@@ -46,7 +45,7 @@ public partial class DeviceSetupService(
 
     /// <summary>
     /// Model names as they appear in connector names, pump status and reading labels, after
-    /// <see cref="Normalise"/>. More specific tokens come first: "tslimmobi" is a Mobi, not an X2.
+    /// <see cref="DeviceCatalog.NormaliseName"/>. More specific tokens come first: "tslimmobi" is a Mobi, not an X2.
     /// </summary>
     private static readonly (string Token, string CatalogId)[] ModelTokens =
     [
@@ -530,7 +529,7 @@ public partial class DeviceSetupService(
 
     private static DeviceCatalogEntry? ModelIn(string text, DeviceCategory category)
     {
-        var normalised = Normalise(text);
+        var normalised = DeviceCatalog.NormaliseName(text);
         return ModelTokens
             .Where(t => normalised.Contains(t.Token))
             .Select(t => DeviceCatalog.GetById(t.CatalogId))
@@ -539,16 +538,10 @@ public partial class DeviceSetupService(
 
     private static string? ManufacturerIn(string text, DeviceCategory category)
     {
-        var normalised = Normalise(text);
+        var normalised = DeviceCatalog.NormaliseName(text);
         return ManufacturerTokens
             .Where(t => normalised.Contains(t.Token))
             .Select(t => t.Manufacturer)
             .FirstOrDefault(m => DeviceCatalog.GetByCategory(category).Any(e => e.Manufacturer == m));
     }
-
-    private static string Normalise(string text) =>
-        NonAlphanumeric().Replace(text.ToLowerInvariant().Replace("+", "plus"), "");
-
-    [GeneratedRegex("[^a-z0-9]")]
-    private static partial Regex NonAlphanumeric();
 }

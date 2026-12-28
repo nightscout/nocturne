@@ -72,13 +72,16 @@ public class GlookoDeviceMapper
                 continue;
             }
 
+            var model = ResolveModel(device, category);
             results.Add(new PatientDevice
             {
                 // Deterministic id from the connector source + stable key so re-syncs target the same row.
                 Id = DeriveDeviceId(category, key),
                 DeviceCategory = category,
                 Manufacturer = device.Brand ?? string.Empty,
-                Model = ResolveModel(device, category),
+                Model = model,
+                // A pump gets none: its entry also decides which consumables are tracked.
+                CatalogId = category == DeviceCategory.CGM ? DeviceCatalog.FindCgm(model)?.Id : null,
                 SerialNumber = Coalesce(device.SerialNumber),
                 IsCurrent = device.ActivelyUploaded,
                 StartDate = null,
