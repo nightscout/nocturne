@@ -2066,6 +2066,7 @@ public class StatisticsServiceTests
     [Theory]
     [InlineData(1, 1, 0.5)]
     [InlineData(1, 1, 0.8)]
+    [InlineData(1, 1, 0.9)]
     [InlineData(1, 5, 0.5)]
     [InlineData(1, 5, 0.8)]
     [InlineData(5, 5, 0.5)]
