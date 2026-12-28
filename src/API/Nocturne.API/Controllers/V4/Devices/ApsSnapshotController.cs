@@ -1,12 +1,16 @@
 using Microsoft.AspNetCore.Mvc;
 using Nocturne.API.Attributes;
 using Nocturne.API.Controllers.V4.Base;
+using Nocturne.API.Extensions;
 using Nocturne.API.Models.Requests.V4;
+using Nocturne.API.Services.Glucose;
 using Nocturne.API.Services.V4;
+using Nocturne.Core.Contracts.Entries;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.V4;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
+using Nocturne.Infrastructure.Data;
 
 namespace Nocturne.API.Controllers.V4.Devices;
 
@@ -31,9 +35,19 @@ namespace Nocturne.API.Controllers.V4.Devices;
 [Route("api/v4/device-status/aps")]
 [RequireScope(Scope.DevicesRead)]
 [Produces("application/json")]
-public class ApsSnapshotController(IApsSnapshotRepository repo, ILoopClosedLoopStamper closedLoop)
+public class ApsSnapshotController(
+    IApsSnapshotRepository repo,
+    ILoopClosedLoopStamper closedLoop,
+    IEntryService entries,
+    ILogger<ApsSnapshotController> logger)
     : V4ReadOnlyControllerBase<ApsSnapshot, IApsSnapshotRepository>(repo)
 {
+    /// <inheritdoc/>
+    protected override Task OnBeforeReturnAsync(IReadOnlyCollection<ApsSnapshot> records, CancellationToken ct) =>
+        HttpContext.HasScope(Scope.GlucoseRead)
+            ? ForecastEstimate.MarkAsync(entries, records, logger, ct)
+            : Task.CompletedTask;
+
     /// <summary>
     /// Create or update APS snapshots in bulk (max 1000).
     /// A snapshot with both `dataSource` and `syncIdentifier` updates the existing row matching that pair; any other snapshot is inserted. An item whose pair is held by a deleted record is skipped and left out of the response.
@@ -57,6 +71,7 @@ public class ApsSnapshotController(IApsSnapshotRepository repo, ILoopClosedLoopS
     [RequireScope(Scope.DevicesReadWrite)]
     [ProducesResponseType(typeof(ApsSnapshot[]), StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<ActionResult<ApsSnapshot[]>> CreateApsSnapshots(
         [FromBody] UpsertApsSnapshotRequest[] requests,
         CancellationToken ct = default)
@@ -66,7 +81,8 @@ public class ApsSnapshotController(IApsSnapshotRepository repo, ILoopClosedLoopS
 
         var models = requests.Select(MapToModel).ToList();
         models.ForEach(ApsSnapshotCurves.Normalize);
-        var persisted = (await Repository.BulkCreateAsync(models, WriteOrigin.Live, ct)).ToArray();
+        var persisted = (await StoreRefusal.LeaveOutClampRefusalsAsync(
+            models, async batch => await Repository.BulkCreateAsync(batch, WriteOrigin.Live, ct))).ToArray();
         await closedLoop.AfterSnapshotsWrittenAsync(persisted, ct);
         return StatusCode(201, persisted);
     }

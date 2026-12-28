@@ -13,9 +13,6 @@ public interface ICompressionLowRepository
     /// <summary>
     /// Get <see cref="CompressionLowSuggestion"/> records with optional filtering.
     /// </summary>
-    /// <param name="status">Optional <see cref="CompressionLowStatus"/> filter.</param>
-    /// <param name="nightOf">Optional night date filter.</param>
-    /// <returns>Matching suggestions.</returns>
     Task<IEnumerable<CompressionLowSuggestion>> GetSuggestionsAsync(
         CompressionLowStatus? status = null,
         DateOnly? nightOf = null,
@@ -24,7 +21,6 @@ public interface ICompressionLowRepository
     /// <summary>
     /// Get a single <see cref="CompressionLowSuggestion"/> by ID.
     /// </summary>
-    /// <param name="id">Suggestion ID.</param>
     /// <returns>The suggestion if found; <c>null</c> otherwise.</returns>
     Task<CompressionLowSuggestion?> GetByIdAsync(
         Guid id,
@@ -50,7 +46,6 @@ public interface ICompressionLowRepository
     /// <summary>
     /// Update an existing <see cref="CompressionLowSuggestion"/>.
     /// </summary>
-    /// <param name="suggestion">Suggestion with updated fields.</param>
     /// <returns>The updated suggestion, or <c>null</c> if not found.</returns>
     Task<CompressionLowSuggestion?> UpdateAsync(
         CompressionLowSuggestion suggestion,
@@ -59,8 +54,6 @@ public interface ICompressionLowRepository
     /// <summary>
     /// Count pending suggestions for a specific night.
     /// </summary>
-    /// <param name="nightOf">The night date to count suggestions for.</param>
-    /// <returns>Number of pending suggestions.</returns>
     Task<int> CountPendingForNightAsync(
         DateOnly nightOf,
         CancellationToken cancellationToken = default);
@@ -84,7 +77,6 @@ public interface ICompressionLowRepository
     /// <summary>
     /// Delete a <see cref="CompressionLowSuggestion"/> by ID.
     /// </summary>
-    /// <param name="id">Suggestion ID to delete.</param>
     /// <returns><c>true</c> if deleted; <c>false</c> if not found.</returns>
     Task<bool> DeleteAsync(
         Guid id,

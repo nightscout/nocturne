@@ -70,6 +70,10 @@ public class OidcProviderEntity : IEntityTimestamped
     [Column("client_secret_encrypted")]
     public byte[]? ClientSecretEncrypted { get; set; }
 
+    /// <summary>The last start could not decrypt <see cref="ClientSecretEncrypted"/>. A secret stored since clears it.</summary>
+    [Column("client_secret_unreadable")]
+    public bool ClientSecretUnreadable { get; set; }
+
     /// <summary>
     /// Cached OIDC discovery document (JSON)
     /// </summary>

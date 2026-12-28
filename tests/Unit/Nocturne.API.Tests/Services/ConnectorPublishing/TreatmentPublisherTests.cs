@@ -1,3 +1,5 @@
+using Microsoft.Extensions.Time.Testing;
+using Nocturne.API.Services.Realtime;
 using Nocturne.API.Tests.Infrastructure;
 using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Connectors.Core.Models;
@@ -21,9 +23,9 @@ using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Connectors;
+using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 using Nocturne.Core.Contracts.V4;
-using Nocturne.Tests.Shared.Infrastructure;
 
 namespace Nocturne.API.Tests.Services.ConnectorPublishing;
 
@@ -45,7 +47,7 @@ public class TreatmentPublisherTests
 
     public TreatmentPublisherTests()
     {
-        _mockTreatmentService = new Mock<ITreatmentService>();
+        _mockTreatmentService = new Mock<ITreatmentService>().RunsConnectorWrites();
         _mockTreatmentService
             .Setup(s => s.ResolveStoredIdentitiesAsync(It.IsAny<IReadOnlyList<Treatment>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new HashSet<Treatment>());
@@ -68,10 +70,11 @@ public class TreatmentPublisherTests
             .Setup(r => r.BuildResolverAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((Func<long, double?>)(_ => 1.0));
 
-        _publisher = CreatePublisher(new TestAuditActor());
+        _publisher = CreatePublisher(new AuditContext());
     }
 
-    private TreatmentPublisher CreatePublisher(IAuditContext auditContext)
+    private TreatmentPublisher CreatePublisher(
+        IAuditContext auditContext, TreatmentTelling? telling = null, MutationAuditHorizon? auditHorizon = null)
     {
         return new TreatmentPublisher(
             _mockTreatmentService.Object,
@@ -87,11 +90,48 @@ public class TreatmentPublisherTests
             _mockPatientInsulinRepository.Object,
             _mockBasalRateResolver.Object,
             Mock.Of<IPatientDeviceStamper>(),
+            auditHorizon ?? TestAuditHorizon.NeverPurged(),
             auditContext,
             new PublishSkipTally(),
             new SettableTenantAccessor(),
             Mock.Of<IDocumentProcessingService>(),
-            NullLogger<TreatmentPublisher>.Instance);
+            NullLogger<TreatmentPublisher>.Instance,
+            telling: telling);
+    }
+
+    [Theory]
+    [InlineData(WriteOrigin.Live)]
+    [InlineData(WriteOrigin.Backfill)]
+    public async Task PublishTreatmentsAsync_StoresThemAsASync(WriteOrigin origin)
+    {
+        var telling = new TreatmentTelling();
+        var ofASync = false;
+        _mockTreatmentService
+            .Setup(s => s.CreateTreatmentsAsync(It.IsAny<IEnumerable<Treatment>>(), origin, It.IsAny<CancellationToken>()))
+            .Callback(() => ofASync = telling.IsOfASync)
+            .ReturnsAsync(new BulkWrite<Treatment>([], 0));
+
+        await CreatePublisher(new AuditContext(), telling).PublishTreatmentsAsync([new Treatment { Id = "a" }], "nightscout-connector", origin);
+
+        ofASync.Should().BeTrue();
+        telling.IsOfASync.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task PublishBolusesAsync_StoresThemAsASync()
+    {
+        var telling = new TreatmentTelling();
+        var ofASync = false;
+        _mockBolusRepository
+            .Setup(r => r.BulkCreateAsync(It.IsAny<IEnumerable<Bolus>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .Callback(() => ofASync = telling.IsOfASync)
+            .ReturnsAsync(new BulkWrite<Bolus>([], 0));
+
+        await CreatePublisher(new AuditContext(), telling)
+            .PublishBolusesAsync([new Bolus { Timestamp = DateTime.UtcNow, Insulin = 1 }], "glooko-connector", WriteOrigin.Backfill);
+
+        ofASync.Should().BeTrue();
+        telling.IsOfASync.Should().BeFalse();
     }
 
     [Fact]
@@ -365,6 +405,40 @@ public class TreatmentPublisherTests
         result.Should().BeNull();
     }
 
+    [Theory]
+    [InlineData(null, 1)]
+    [InlineData(SyncDataType.Boluses, 5)]
+    [InlineData(SyncDataType.CarbIntake, 4)]
+    [InlineData(SyncDataType.ManualBG, 6)]
+    [InlineData(SyncDataType.BGChecks, 6)]
+    [InlineData(SyncDataType.DeviceEvents, 3)]
+    [InlineData(SyncDataType.BolusCalculations, null)]
+    [InlineData(SyncDataType.TempBasals, 7)]
+    [InlineData(SyncDataType.BasalInjections, 2)]
+    [InlineData(SyncDataType.Notes, 1)]
+    public async Task GetMovedTreatmentPointAsync_IsTheTypesOwn_AndTheEarliestOfAllForEveryType(SyncDataType? type, int? expectedHour)
+    {
+        _mockBolusRepository.Setup(r => r.GetMovedResumePointAsync("connector-a", It.IsAny<CancellationToken>())).ReturnsAsync(PerTypeBase.AddHours(5));
+        _mockCarbIntakeRepository.Setup(r => r.GetMovedResumePointAsync("connector-a", It.IsAny<CancellationToken>())).ReturnsAsync(PerTypeBase.AddHours(4));
+        _mockBGCheckRepository.Setup(r => r.GetMovedResumePointAsync("connector-a", It.IsAny<CancellationToken>())).ReturnsAsync(PerTypeBase.AddHours(6));
+        _mockDeviceEventRepository.Setup(r => r.GetMovedResumePointAsync("connector-a", It.IsAny<CancellationToken>())).ReturnsAsync(PerTypeBase.AddHours(3));
+        _mockTempBasalRepository.Setup(r => r.GetMovedResumePointAsync("connector-a", It.IsAny<CancellationToken>())).ReturnsAsync(PerTypeBase.AddHours(7));
+        _mockBasalInjectionRepository.Setup(r => r.GetMovedResumePointAsync("connector-a", It.IsAny<CancellationToken>())).ReturnsAsync(PerTypeBase.AddHours(2));
+        _mockNoteRepository.Setup(r => r.GetMovedResumePointAsync("connector-a", It.IsAny<CancellationToken>())).ReturnsAsync(PerTypeBase.AddHours(1));
+
+        (await _publisher.GetMovedTreatmentPointAsync(type, "connector-a"))
+            .Should().Be(expectedHour is { } hour ? PerTypeBase.AddHours(hour) : null);
+        (await _publisher.GetMovedTreatmentPointAsync(type, "connector-b")).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task GetMovedTreatmentPointAsync_ForEveryType_ReadsTheBasalInjectionsToo()
+    {
+        _mockBasalInjectionRepository.Setup(r => r.GetMovedResumePointAsync("connector-a", It.IsAny<CancellationToken>())).ReturnsAsync(PerTypeBase);
+
+        (await _publisher.GetMovedTreatmentPointAsync(null, "connector-a")).Should().Be(PerTypeBase);
+    }
+
     private static readonly DateTime PerTypeBase = new(2026, 3, 1, 0, 0, 0, DateTimeKind.Utc);
 
     /// <summary>
@@ -478,6 +552,22 @@ public class TreatmentPublisherTests
     }
 
     [Fact]
+    public async Task PublishTempBasalsAsync_GivesAnExtendedBolusWithNoSchedule_TheOneHere()
+    {
+        _mockBasalRateResolver.AnswersBasalRates(_ => 0.7);
+        var bolus = new TempBasal
+        {
+            LegacyId = "b", StartTimestamp = new DateTime(2026, 5, 1, 8, 0, 0, DateTimeKind.Utc),
+            EndTimestamp = new DateTime(2026, 5, 1, 9, 0, 0, DateTimeKind.Utc),
+            Rate = 1, ExtendedBolusRate = 1, Origin = TempBasalOrigin.ExtendedBolus, OriginEvidence = TempBasalOriginEvidence.Reported,
+        };
+
+        await _publisher.PublishTempBasalsAsync([bolus], "nocturne-remote", WriteOrigin.Backfill);
+
+        (bolus.Rate, bolus.ScheduledRate).Should().Be((1.7, 0.7));
+    }
+
+    [Fact]
     public async Task PublishTempBasalsAsync_KeepsScheduledOrigin_WhenRateMatchesProgrammed()
     {
         _mockBasalRateResolver
@@ -502,6 +592,30 @@ public class TreatmentPublisherTests
         result.Should().BeTrue();
         records[0].Origin.Should().Be(TempBasalOrigin.Scheduled);
         records[0].ScheduledRate.Should().Be(1.0);
+    }
+
+    [Fact]
+    public async Task PublishTempBasalsAsync_ComparesEachRecordWithTheRateProgrammedAtItsOwnStart()
+    {
+        var step = new DateTime(2026, 5, 14, 12, 0, 0, DateTimeKind.Utc);
+        _mockBasalRateResolver
+            .Setup(r => r.BuildResolverAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((Func<long, double?>)(mills => mills < step.ToMills() ? 1.0 : 0.6));
+        TempBasal At(double hours, double rate) => new()
+        {
+            Id = Guid.NewGuid(),
+            StartTimestamp = step.AddHours(hours),
+            Rate = rate,
+            ScheduledRate = rate,
+            Origin = TempBasalOrigin.Scheduled,
+            DataSource = "glooko-connector",
+        };
+        var records = new List<TempBasal> { At(-1, 1.0), At(0, 0.6), At(1, 1.0) };
+
+        await _publisher.PublishTempBasalsAsync(records, "glooko-connector", WriteOrigin.Live);
+
+        records.Select(r => (r.Origin, r.ScheduledRate)).Should().Equal(
+            (TempBasalOrigin.Scheduled, 1.0), (TempBasalOrigin.Scheduled, 0.6), (TempBasalOrigin.Algorithm, 0.6));
     }
 
     [Fact]
@@ -731,8 +845,11 @@ public class TreatmentPublisherTests
         var publisher = CreatePublisher(auditContext);
         var shortened = new Treatment
         {
-            Id = "ov-1", EventType = "Temporary Override", Duration = 30,
-            Created_at = "2026-03-01T12:00:00.000Z", DataSource = "nightscout-connector",
+            Id = "ov-1",
+            EventType = "Temporary Override",
+            Duration = 30,
+            Created_at = "2026-03-01T12:00:00.000Z",
+            DataSource = "nightscout-connector",
         };
         _mockTreatmentService
             .Setup(d => d.SelectForRepublishAsync(
@@ -783,7 +900,7 @@ public class TreatmentPublisherTests
         _mockTempBasalRepository
             .Setup(r => r.SoftDeleteAbsentBySourceAndDateRangeAsync(
                 It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(),
-                It.IsAny<IReadOnlySet<string>>(), It.IsAny<CancellationToken>()))
+                It.IsAny<IReadOnlySet<string>>(), It.IsAny<DateTime>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
             .Callback(() =>
             {
                 authTypeDuringDelete = auditContext.AuthType;
@@ -812,7 +929,7 @@ public class TreatmentPublisherTests
         _mockTempBasalRepository.Verify(
             r => r.SoftDeleteAbsentBySourceAndDateRangeAsync(
                 "glooko-connector", It.IsAny<DateTime>(), It.IsAny<DateTime>(),
-                It.IsAny<IReadOnlySet<string>>(), It.IsAny<CancellationToken>()),
+                It.IsAny<IReadOnlySet<string>>(), It.IsAny<DateTime>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()),
             Times.Once);
     }
 
@@ -826,8 +943,8 @@ public class TreatmentPublisherTests
         _mockTempBasalRepository
             .Setup(r => r.SoftDeleteAbsentBySourceAndDateRangeAsync(
                 It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(),
-                It.IsAny<IReadOnlySet<string>>(), It.IsAny<CancellationToken>()))
-            .Callback((string _, DateTime _, DateTime _, IReadOnlySet<string> keep, CancellationToken _) =>
+                It.IsAny<IReadOnlySet<string>>(), It.IsAny<DateTime>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .Callback((string _, DateTime _, DateTime _, IReadOnlySet<string> keep, DateTime _, WriteOrigin _, CancellationToken _) =>
                 keepLegacyIds = keep)
             .ReturnsAsync(0);
 
@@ -848,6 +965,21 @@ public class TreatmentPublisherTests
             r => r.BulkCreateAsync(records, It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
+    [Theory]
+    [InlineData(WriteOrigin.Live)]
+    [InlineData(WriteOrigin.Backfill)]
+    public async Task PublishTempBasalsAsync_NamesTheRowsOfTheLastDaysItDeletes(WriteOrigin origin)
+    {
+        var before = DateTime.UtcNow - TimeSpan.FromDays(2.5);
+        await _publisher.PublishTempBasalsAsync(
+            [new TempBasal { LegacyId = "a", StartTimestamp = DateTime.UtcNow, Rate = 1, DataSource = "glooko-connector" }], "glooko-connector", origin);
+        var after = DateTime.UtcNow - TimeSpan.FromDays(2.5);
+
+        _mockTempBasalRepository.Verify(r => r.SoftDeleteAbsentBySourceAndDateRangeAsync(
+            "glooko-connector", It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<IReadOnlySet<string>>(),
+            It.Is<DateTime>(from => from >= before && from <= after), origin, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
     [Fact]
     public async Task PublishTempBasalsAsync_KeepsTheIdsOfTheOtherBatchesOfTheRead()
     {
@@ -855,8 +987,8 @@ public class TreatmentPublisherTests
         _mockTempBasalRepository
             .Setup(r => r.SoftDeleteAbsentBySourceAndDateRangeAsync(
                 It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(),
-                It.IsAny<IReadOnlySet<string>>(), It.IsAny<CancellationToken>()))
-            .Callback((string _, DateTime _, DateTime _, IReadOnlySet<string> keep, CancellationToken _) =>
+                It.IsAny<IReadOnlySet<string>>(), It.IsAny<DateTime>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .Callback((string _, DateTime _, DateTime _, IReadOnlySet<string> keep, DateTime _, WriteOrigin _, CancellationToken _) =>
                 keepLegacyIds = keep)
             .ReturnsAsync(0);
         var ts = new DateTime(2026, 5, 14, 12, 0, 0, DateTimeKind.Utc);
@@ -881,8 +1013,8 @@ public class TreatmentPublisherTests
         _mockTempBasalRepository
             .Setup(r => r.SoftDeleteAbsentBySourceAndDateRangeAsync(
                 It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(),
-                It.IsAny<IReadOnlySet<string>>(), It.IsAny<CancellationToken>()))
-            .Callback((string _, DateTime from, DateTime to, IReadOnlySet<string> _, CancellationToken _) =>
+                It.IsAny<IReadOnlySet<string>>(), It.IsAny<DateTime>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .Callback((string _, DateTime from, DateTime to, IReadOnlySet<string> _, DateTime _, WriteOrigin _, CancellationToken _) =>
             {
                 deleteFrom = from;
                 deleteTo = to;
@@ -1742,8 +1874,186 @@ public class TreatmentPublisherTests
 
     #endregion
 
+    private static readonly ChangedRecord<Bolus>[] OneChange =
+        [new(["glooko_old"], 6, new Bolus { SyncIdentifier = "glooko_new", Insulin = 1.5 })];
+
+    private void Replaces(params Bolus[] changed) =>
+        _mockBolusRepository
+            .Setup(r => r.ReplaceChangedAsync("glooko-connector", OneChange, WriteOrigin.Live, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(changed);
+
     [Fact]
-    public async Task GetStoredCarbIntakeIdsAsync_AnswersEachHeldLegacyIdWithItsStoredId()
+    public async Task ReplaceChangedBolusesAsync_SendsTheRowsItChangedToWriteBack()
+    {
+        var changed = new Bolus { Id = Guid.CreateVersion7() };
+        Replaces(changed);
+
+        (await _publisher.ReplaceChangedBolusesAsync(OneChange, "glooko-connector", WriteOrigin.Live)).Should().Be(1);
+
+        _mockTreatmentService.Verify(s => s.ChangingByConnectorAsync(
+            It.IsAny<Func<Task<IReadOnlyCollection<Guid>>>>(), It.IsAny<Func<Task<IReadOnlyList<Bolus>>>>()), Times.Once);
+    }
+
+    /// <summary>The rows are read as the change matches them: by sync key, or by legacy id, and of its source alone.</summary>
+    [Fact]
+    public async Task ReplaceChangedBolusesAsync_NamesTheRowsItMayChange()
+    {
+        Bolus bySyncKey = new() { Id = Guid.CreateVersion7(), DataSource = "glooko-connector" };
+        Bolus byLegacyId = new() { Id = Guid.CreateVersion7(), DataSource = "glooko-connector" };
+        Bolus anothers = new() { Id = Guid.CreateVersion7(), DataSource = "app" };
+        _mockBolusRepository.Setup(r => r.GetLiveBySyncIdentifierAsync("glooko-connector", new[] { "glooko_old" }, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([bySyncKey]);
+        _mockBolusRepository.Setup(r => r.GetByLegacyIdsAsync(new[] { "glooko_old" }, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([bySyncKey, byLegacyId, anothers]);
+        IReadOnlyCollection<Guid> named = [];
+        _mockTreatmentService
+            .Setup(s => s.ChangingByConnectorAsync(It.IsAny<Func<Task<IReadOnlyCollection<Guid>>>>(), It.IsAny<Func<Task<IReadOnlyList<Bolus>>>>()))
+            .Returns(async (Func<Task<IReadOnlyCollection<Guid>>> rows, Func<Task<IReadOnlyList<Bolus>>> _) =>
+            {
+                named = await rows();
+                return [];
+            });
+
+        (await _publisher.ReplaceChangedBolusesAsync(OneChange, "glooko-connector", WriteOrigin.Live)).Should().Be(0);
+
+        named.Should().Equal(bySyncKey.Id, byLegacyId.Id);
+    }
+
+    /// <summary>A failed write must reach the connector, which then does not store the changed bolus a second time.</summary>
+    [Fact]
+    public async Task ReplaceChangedBolusesAsync_WhenTheWriteFails_Throws()
+    {
+        _mockBolusRepository
+            .Setup(r => r.ReplaceChangedAsync("glooko-connector", OneChange, WriteOrigin.Live, It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new TimeoutException());
+
+        var replace = () => _publisher.ReplaceChangedBolusesAsync(OneChange, "glooko-connector", WriteOrigin.Live);
+
+        await replace.Should().ThrowAsync<TimeoutException>();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task DeleteUnchangedBolusesAsync_DeletesAsTheSystem_AndHasWhatWasDeletedTakenOutOfNightscout(bool stillHeld)
+    {
+        var actor = new AuditContext();
+        var asSystem = false;
+        Bolus[] rows = [new Bolus { Id = Guid.CreateVersion7(), Insulin = 4 }];
+        _mockBolusRepository
+            .Setup(r => r.DeleteUnchangedAsync("glooko-connector", rows[0], WriteOrigin.Live, It.IsAny<CancellationToken>()))
+            .Callback(() => asSystem = actor.IsSystem)
+            .ReturnsAsync(stillHeld);
+
+        (await CreatePublisher(actor).DeleteUnchangedBolusesAsync(rows, "glooko-connector")).Should().Be(stillHeld ? 1 : 0);
+
+        asSystem.Should().BeTrue();
+        _mockTreatmentService.Verify(s => s.DeletingByConnectorAsync(It.IsAny<Func<Task<bool>>>()), Times.Once);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task WithdrawTreatmentsAsync_DeletesAsTheSystem_AndHasWhatWasDeletedTakenOutOfNightscout(bool found)
+    {
+        var actor = new AuditContext();
+        var asSystem = false;
+        var keys = new HashSet<string> { "glooko_carbs" };
+        var row = new CarbIntake { Id = Guid.CreateVersion7(), Carbs = 40 };
+        _mockCarbIntakeRepository
+            .Setup(r => r.WithdrawUneditedAsync("glooko-connector", keys, null, WriteOrigin.Live, It.IsAny<CancellationToken>()))
+            .Callback(() => asSystem = actor.IsSystem)
+            .ReturnsAsync(found ? [row] : []);
+
+        (await CreatePublisher(actor).WithdrawTreatmentsAsync(SyncDataType.CarbIntake, "glooko-connector", keys))
+            .Should().Be(found ? 1 : 0);
+
+        asSystem.Should().BeTrue();
+        _mockTreatmentService.Verify(s => s.DeletingByConnectorAsync(It.IsAny<Func<Task<IReadOnlyList<CarbIntake>>>>()), Times.Once);
+    }
+
+    /// <summary>A table that marks no edited fields is read from the audit log, which is purged.</summary>
+    [Fact]
+    public async Task WithdrawTreatmentsAsync_OfNotes_SaysSinceWhenTheAuditLogIsComplete()
+    {
+        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 12, 4, 9, 0, 0, TimeSpan.Zero));
+        var keys = new HashSet<string> { "glooko_note" };
+        var row = new Note { Id = Guid.CreateVersion7() };
+        _mockNoteRepository
+            .Setup(r => r.WithdrawUneditedAsync(
+                "glooko-connector", keys, new DateTime(2026, 11, 4, 9, 0, 0, DateTimeKind.Utc), WriteOrigin.Live, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([row]);
+
+        (await CreatePublisher(new AuditContext(), auditHorizon: TestAuditHorizon.KeptFor(30, clock))
+            .WithdrawTreatmentsAsync(SyncDataType.Notes, "glooko-connector", keys)).Should().Be(1);
+
+        _mockTreatmentService.Verify(s => s.SettleWithdrawnPumpEventsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<DateTime?>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task WithdrawTreatmentsAsync_OfATypeThatIsNoTreatment_IsRefused()
+    {
+        var withdraw = () => _publisher.WithdrawTreatmentsAsync(SyncDataType.Glucose, "glooko-connector", new HashSet<string> { "a" });
+
+        await withdraw.Should().ThrowAsync<ArgumentOutOfRangeException>();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task DeleteUnchangedCarbIntakesAsync_DeletesAsTheSystem_AndHasWhatWasDeletedTakenOutOfNightscout(bool stillHeld)
+    {
+        var actor = new AuditContext();
+        var asSystem = false;
+        CarbIntake[] rows = [new CarbIntake { Id = Guid.CreateVersion7(), Carbs = 40 }];
+        _mockCarbIntakeRepository
+            .Setup(r => r.DeleteUnchangedAsync("glooko-connector", rows[0], WriteOrigin.Live, It.IsAny<CancellationToken>()))
+            .Callback(() => asSystem = actor.IsSystem)
+            .ReturnsAsync(stillHeld);
+
+        (await CreatePublisher(actor).DeleteUnchangedCarbIntakesAsync(rows, "glooko-connector")).Should().Be(stillHeld ? 1 : 0);
+
+        asSystem.Should().BeTrue();
+        _mockTreatmentService.Verify(s => s.DeletingByConnectorAsync(It.IsAny<Func<Task<bool>>>()), Times.Once);
+    }
+
+    /// <summary>The next sync does not find the first row again, so its document has to go now: each delete is one of its own.</summary>
+    [Fact]
+    public async Task DeleteUnchangedBolusesAsync_WhenTheStoreFailsPartWay_HasTakenTheDeletedOnesOutOfNightscout()
+    {
+        Bolus[] rows = [new Bolus { Id = Guid.CreateVersion7() }, new Bolus { Id = Guid.CreateVersion7() }];
+        _mockBolusRepository
+            .Setup(r => r.DeleteUnchangedAsync("glooko-connector", rows[0], WriteOrigin.Live, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
+        _mockBolusRepository
+            .Setup(r => r.DeleteUnchangedAsync("glooko-connector", rows[1], WriteOrigin.Live, It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new TimeoutException());
+
+        var delete = () => _publisher.DeleteUnchangedBolusesAsync(rows, "glooko-connector");
+
+        await delete.Should().ThrowAsync<TimeoutException>();
+        _mockTreatmentService.Verify(s => s.DeletingByConnectorAsync(It.IsAny<Func<Task<bool>>>()), Times.Exactly(2));
+    }
+
+    /// <summary>A person can start the sync, and the source's new amount must not be kept as that person's edit.</summary>
+    [Fact]
+    public async Task ReplaceChangedBolusesAsync_WritesAsTheSystem()
+    {
+        var actor = new AuditContext();
+        var asSystem = false;
+        _mockBolusRepository
+            .Setup(r => r.ReplaceChangedAsync("glooko-connector", OneChange, WriteOrigin.Live, It.IsAny<CancellationToken>()))
+            .Callback(() => asSystem = actor.IsSystem)
+            .ReturnsAsync([]);
+
+        await CreatePublisher(actor).ReplaceChangedBolusesAsync(OneChange, "glooko-connector", WriteOrigin.Live);
+
+        asSystem.Should().BeTrue();
+        actor.IsSystem.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task GetStoredCarbIntakesAsync_AnswersEachHeldLegacyIdWithItsRow()
     {
         var held = new CarbIntake { Id = Guid.CreateVersion7(), LegacyId = "glooko_food_a" };
         _mockCarbIntakeRepository
@@ -1752,9 +2062,24 @@ public class TreatmentPublisherTests
                 It.IsAny<CancellationToken>()))
             .ReturnsAsync([held]);
 
-        var stored = await _publisher.GetStoredCarbIntakeIdsAsync(
+        var stored = await _publisher.GetStoredCarbIntakesAsync(
             ["glooko_food_a", "glooko_food_b"], CancellationToken.None);
 
-        stored.Should().BeEquivalentTo(new Dictionary<string, Guid> { ["glooko_food_a"] = held.Id });
+        stored.Should().ContainSingle().Which.Should().Be(new KeyValuePair<string, CarbIntake>("glooko_food_a", held));
+    }
+
+    [Fact]
+    public async Task GetStoredBolusesAsync_AnswersTheBolusesTheSourceItselfStored()
+    {
+        var own = new Bolus { LegacyId = "tandem_bolus_1", DataSource = "tconnectsync-connector", PumpRecordId = "3,1,2" };
+        var foreign = new Bolus { LegacyId = "tandem_bolus_2", DataSource = "another" };
+        _mockBolusRepository
+            .Setup(r => r.GetByLegacyIdsAsync(It.IsAny<IEnumerable<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([own, foreign]);
+
+        var stored = await _publisher.GetStoredBolusesAsync(
+            "tconnectsync-connector", ["tandem_bolus_1", "tandem_bolus_2", "tandem_bolus_3"], CancellationToken.None);
+
+        stored.Should().ContainSingle().Which.Should().Be(new KeyValuePair<string, Bolus>("tandem_bolus_1", own));
     }
 }

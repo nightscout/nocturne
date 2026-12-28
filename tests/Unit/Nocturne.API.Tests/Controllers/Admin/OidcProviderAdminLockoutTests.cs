@@ -39,12 +39,16 @@ public sealed class OidcProviderAdminLockoutTests : IDisposable
 
         _providers.Setup(p => p.GetProviderByIdAsync(_google)).ReturnsAsync(new OidcProvider
         {
-            Id = _google, Name = "Google", IssuerUrl = "https://accounts.google.com", ClientId = "c", IsEnabled = true,
+            Id = _google,
+            Name = "Google",
+            IssuerUrl = "https://accounts.google.com",
+            ClientId = "c",
+            IsEnabled = true,
         });
         _providers.Setup(p => p.DisableProviderAsync(_google)).ReturnsAsync(true);
         _providers.Setup(p => p.DeleteProviderAsync(_google)).ReturnsAsync(true);
-        _providers.Setup(p => p.UpdateProviderAsync(It.IsAny<OidcProvider>()))
-            .ReturnsAsync((OidcProvider p) => p);
+        _providers.Setup(p => p.UpdateProviderAsync(It.IsAny<OidcProvider>(), It.IsAny<bool>()))
+            .ReturnsAsync((OidcProvider p, bool _) => p);
 
         _controller = new OidcProviderAdminController(
             _providers.Object, new SubjectRepository(_context.AsFactory(), AccountLinkRoutes.Off, time: TimeProvider.System), Mock.Of<IHttpClientFactory>(), Microsoft.Extensions.Logging.Abstractions.NullLogger<Nocturne.API.Controllers.V4.TenantAdmin.OidcProviderAdminController>.Instance)
@@ -61,7 +65,11 @@ public sealed class OidcProviderAdminLockoutTests : IDisposable
 
     private static OidcProviderEntity Provider(Guid id, string issuer) => new()
     {
-        Id = id, Name = issuer, IssuerUrl = issuer, ClientId = "c", IsEnabled = true,
+        Id = id,
+        Name = issuer,
+        IssuerUrl = issuer,
+        ClientId = "c",
+        IsEnabled = true,
     };
 
     private Guid SeedSubject(bool passkey = false, params Guid[] providers) =>
@@ -75,8 +83,12 @@ public sealed class OidcProviderAdminLockoutTests : IDisposable
         {
             _context.SubjectOidcIdentities.Add(new SubjectOidcIdentityEntity
             {
-                Id = Guid.CreateVersion7(), SubjectId = id, ProviderId = provider,
-                OidcSubjectId = "ext-" + id, Issuer = provider.ToString(), LinkedAt = DateTime.UtcNow,
+                Id = Guid.CreateVersion7(),
+                SubjectId = id,
+                ProviderId = provider,
+                OidcSubjectId = "ext-" + id,
+                Issuer = provider.ToString(),
+                LinkedAt = DateTime.UtcNow,
             });
         }
 
@@ -84,7 +96,10 @@ public sealed class OidcProviderAdminLockoutTests : IDisposable
         {
             _context.PasskeyCredentials.Add(new PasskeyCredentialEntity
             {
-                Id = Guid.CreateVersion7(), SubjectId = id, CredentialId = id.ToByteArray(), PublicKey = [1],
+                Id = Guid.CreateVersion7(),
+                SubjectId = id,
+                CredentialId = id.ToByteArray(),
+                PublicKey = [1],
                 CreatedAt = DateTime.UtcNow,
             });
         }
@@ -124,7 +139,7 @@ public sealed class OidcProviderAdminLockoutTests : IDisposable
         SeedSubject(providers: _google);
 
         (await _controller.Update(_google, Disabling())).ShouldBeProblem(StatusCodes.Status409Conflict, "would_lock_out_users");
-        _providers.Verify(p => p.UpdateProviderAsync(It.IsAny<OidcProvider>()), Times.Never);
+        _providers.Verify(p => p.UpdateProviderAsync(It.IsAny<OidcProvider>(), It.IsAny<bool>()), Times.Never);
     }
 
     [Fact]

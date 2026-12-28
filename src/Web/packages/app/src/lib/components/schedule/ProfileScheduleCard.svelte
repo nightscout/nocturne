@@ -11,21 +11,18 @@
     CardHeader,
     CardTitle,
   } from "#lib/components/ui/card/index.js";
-  import * as Alert from "#lib/components/ui/alert/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import Activity from "@lucide/svelte/icons/activity";
   import Droplet from "@lucide/svelte/icons/droplet";
   import Pencil from "@lucide/svelte/icons/pencil";
   import Target from "@lucide/svelte/icons/target";
   import TrendingUp from "@lucide/svelte/icons/trending-up";
-  import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
-  import { onDestroy } from "svelte";
   import type { Icon } from "@lucide/svelte";
   import ScheduleView from "./ScheduleView.svelte";
   import ScheduleEditor from "./ScheduleEditor.svelte";
-  import { editProfile, getProfileSummary } from "#lib/api/generated/profiles.generated.remote.js";
+  import ProfileSaveNote from "./ProfileSaveNote.svelte";
+  import { useProfileEdit } from "./profile-edit.svelte.js";
   import { TherapyGlucoseField, type WrongUnitRule } from "#lib/api/index.js";
-  import { describeSubmitError, errorStatus } from "#lib/forms/submit-error.js";
   import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
   import { getUnitLabel } from "#lib/utils/formatting.js";
   import { wrongUnitWarning } from "#lib/utils/wrong-unit.svelte.js";
@@ -112,7 +109,7 @@
           title: "Target range",
           description: "Desired blood glucose range",
           icon: Target,
-          iconClass: "text-glucose-in-range",
+          iconClass: "text-glucose-in-range-text",
           empty: "No target range set",
           add: "Set the target range",
           saveError: "We could not save the target range.",
@@ -122,13 +119,13 @@
 
   const glucose = $derived(kind === "sensitivity" || kind === "targetRange");
 
-  /**
-   * What the open editor edits: the units its values are typed in and the version they were read
-   * from. Both stay as they were when it opened, so a change of either meanwhile cannot relabel
-   * what was typed or hide a conflict.
-   */
-  let editing = $state.raw<{ units: "mg/dl" | "mmol"; versionId: string } | null>(null);
-  const units = $derived(editing?.units ?? glucoseUnits.current);
+  const editor = useProfileEdit({
+    profileName: () => profileName,
+    versionId: () => versionId,
+    saveError: () => look.saveError,
+    onediting: (editing) => onediting?.(editing),
+  });
+  const units = $derived(editor.open?.units ?? glucoseUnits.current);
 
   const unit = $derived.by(() => {
     switch (kind) {
@@ -153,65 +150,18 @@
       : undefined
   );
 
-  // The card goes away with its editor open when another profile is selected.
-  let gone = false;
-  onDestroy(() => {
-    if (editing) onediting?.(false);
-    gone = true;
-  });
-
-  let refusal = $state<string | null>(null);
-
-  function edit() {
-    if (!versionId) return;
-    refusal = null;
-    editing = { units: glucoseUnits.current, versionId };
-    onediting?.(true);
-  }
-
-  function close() {
-    if (gone) return;
-    editing = null;
-    onediting?.(false);
-  }
-
-  async function save(typed: Entry[]) {
-    if (!editing) return;
-    const change = {
-      profileName,
-      versionId: editing.versionId,
-      glucoseUnits: editing.units,
+  const save = (typed: Entry[]) =>
+    editor.save({
       [kind]: typed.map((e) =>
         kind === "targetRange"
           ? { time: e.time ?? "", low: e.low, high: e.high }
           : { time: e.time ?? "", value: e.value }
       ),
-    };
-    try {
-      await editProfile(change);
-    } catch (err) {
-      if (errorStatus(err) !== 409) throw err;
-      // The refusal tells the person to check the values, so the card shows the ones stored now.
-      await getProfileSummary(undefined)
-        .refresh()
-        .catch(() => {});
-      close();
-      refusal = describeSubmitError(err, look.saveError);
-      return;
-    }
-    close();
-  }
+    });
 </script>
 
 {#snippet note()}
-  <Alert.Root variant="warning">
-    <TriangleAlert class="h-4 w-4" />
-    <Alert.Description>
-      Other apps can read this profile. An app that imports its settings from Nocturne can dose with
-      these values.
-    </Alert.Description>
-  </Alert.Root>
-  <p class="text-xs text-muted-foreground">
+  <ProfileSaveNote>
     {#if entries.length > 0}
       The new values apply from now. Earlier dates keep the values they had.
     {:else}
@@ -219,16 +169,16 @@
       them.
     {/if}
     A profile switch that runs now keeps its own values until it ends.
-  </p>
+  </ProfileSaveNote>
 {/snippet}
 
 {#snippet refused()}
-  {#if refusal}
-    <p class="text-sm text-destructive" role="alert">{refusal}</p>
+  {#if editor.refusal}
+    <p class="text-sm text-destructive" role="alert">{editor.refusal}</p>
   {/if}
 {/snippet}
 
-{#if editing}
+{#if editor.open}
   <ScheduleEditor
     title={look.title}
     description={look.description}
@@ -243,7 +193,7 @@
     {warning}
     {note}
     {save}
-    cancel={close}
+    cancel={editor.close}
     saveErrorMessage={look.saveError}
   />
 {:else if entries.length > 0}
@@ -265,7 +215,7 @@
             size="sm"
             aria-label="Edit {look.title}"
             disabled={locked}
-            onclick={edit}
+            onclick={editor.start}
           >
             <Pencil class="mr-1 h-4 w-4" />
             Edit
@@ -299,6 +249,6 @@
     </CardContent>
   </Card>
   {#snippet add()}
-    <Button variant="outline" size="sm" disabled={locked} onclick={edit}>{look.add}</Button>
+    <Button variant="outline" size="sm" disabled={locked} onclick={editor.start}>{look.add}</Button>
   {/snippet}
 {/if}

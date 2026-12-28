@@ -4,13 +4,20 @@
  * placed against that day's own midnight rather than a single fixed offset. A band that crosses
  * local midnight is split into each day it touches, but counted once, on its start day.
  */
-import type { SensorGlucose, GlucoseCluster, SensorIntegrityHypoEvent } from "#lib/api/index.js";
+import type {
+  GlucoseCluster,
+  SensorIntegrityHypoEvent,
+  SensorIntegrityReading,
+} from "#lib/api/index.js";
 import { formatLocale } from "#lib/utils/formatting.js";
 import { getLocalDayBoundariesUtc } from "#lib/utils/timezone.js";
 
 const MIN_MS = 60_000;
 
 export interface DayPoint {
+  time: Date;
+  /** Readings are missing before this one, so the line does not join it to the one before. */
+  startsRun?: boolean;
   /** Minutes from local midnight. Clamped to 0–1440 on a 23- or 25-hour DST day. */
   x: number;
   /** Glucose in mg/dL. */
@@ -76,7 +83,7 @@ function windowContaining(windows: Map<string, DayWindow>, ms: number): DayWindo
  * patient's IANA zone. A null zone falls back to UTC.
  */
 export function buildDayBuckets(
-  entries: Pick<SensorGlucose, "mills" | "mgdl">[],
+  entries: SensorIntegrityReading[],
   clusters: GlucoseCluster[],
   hypoEvents: SensorIntegrityHypoEvent[],
   days: string[],
@@ -111,6 +118,8 @@ export function buildDayBuckets(
     const window = windowContaining(windows, e.mills);
     if (!window) continue;
     ensure(window).points.push({
+      time: new Date(e.mills),
+      startsRun: e.startsRun,
       x: clamp((e.mills - window.startMs) / MIN_MS),
       y: e.mgdl,
     });

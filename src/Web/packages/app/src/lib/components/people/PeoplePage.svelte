@@ -57,7 +57,6 @@
   import {
     EMPTY_QUERY,
     PLAIN,
-    hasFactFilter,
     hasUnsaved,
     isEmptyQuery,
     hasDefaultOrder,
@@ -78,7 +77,7 @@
     type Unsaved,
   } from "./people-query.js";
   import { DEFAULT_COLUMNS } from "./people-columns.js";
-  import { RULES_PENDING_REREAD_MS, followPeople } from "./people-overview.svelte.js";
+  import { RULES_PENDING_REREAD_MS, awaitsChecks, followPeople } from "./people-overview.svelte.js";
   import { rowsForGoals } from "./person-goals.svelte.js";
   import {
     VIEW_NAME_MAX_LENGTH,
@@ -452,16 +451,14 @@
       : (keptRows ?? { rows: people, withGoals: overview.answeredWithGoals })
   );
   const listed = $derived(rowsForGoals(shownRows.rows, wantsGoals, shownRows.withGoals));
-  /** People still being checked for a data filter, whom the list leaves out until they are. */
+  /** People a filter leaves out only while it is still being checked for them. */
   const stillChecking = $derived(
-    hasFactFilter(query) && !stale
-      ? ((lens === "review" ? freshReview : freshData)?.peopleWithRulesPending ?? 0)
-      : 0
+    stale ? 0 : ((lens === "review" ? freshReview : freshData)?.peopleLeftOutPending ?? 0)
   );
 
   $effect(() => {
     const read = reviewQuery;
-    if (!read || (freshReview?.peopleWithRulesPending ?? 0) <= 0) return;
+    if (!read || !awaitsChecks(freshReview)) return;
     // A failed read shows through the query's error.
     const reread = setTimeout(() => void read.refresh().catch(() => {}), RULES_PENDING_REREAD_MS);
     return () => clearTimeout(reread);

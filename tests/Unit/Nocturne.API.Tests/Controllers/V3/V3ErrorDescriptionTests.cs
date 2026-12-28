@@ -115,19 +115,19 @@ public class V3ErrorDescriptionTests
     }
 
     [Fact]
-    public async Task SettingsWithoutAKey_AnswersItsReasonAsDescription()
+    public async Task AnEntryOfATypeWithNoTable_AnswersItsReasonAsDescription()
     {
         var controller = WithContext(
-            new SettingsController(
-                Mock.Of<ISettingsRepository>(),
+            new EntriesController(
                 Mock.Of<IDocumentProcessingService>(),
-                NullLogger<SettingsController>.Instance));
+                Mock.Of<IEntryService>(),
+                NullLogger<EntriesController>.Instance));
 
-        var result = await controller.CreateSettings(JsonSerializer.SerializeToElement(new { identifier = "x" }));
+        var result = await controller.CreateEntry(new Entry { Type = "foo" });
 
         var body = BodyOf(result, 400);
-        body["message"]!.GetValue<string>().Should().Be("Invalid request data");
-        body["description"]!.GetValue<string>().Should().Be("Settings key is required");
+        body["message"]!.GetValue<string>().Should().Be("Bad or missing type field");
+        body["description"]!.GetValue<string>().Should().Be("Entries are stored of the types sgv, mbg, cal.");
     }
 
     [Fact]

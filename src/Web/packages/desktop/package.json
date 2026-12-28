@@ -10,8 +10,9 @@
     "preview": "vite preview",
     "check": "svelte-kit sync && node ../../utils/svelteCheck/index.ts",
     "tauri": "tauri",
-    "lint": "eslint .",
-    "lint:ci": "eslint . --max-warnings 0 --report-unused-disable-directives-severity error"
+    "lint": "eslint . && oxfmt --check .",
+    "lint:ci": "eslint . --max-warnings 0 --report-unused-disable-directives-severity error && oxfmt --check .",
+    "format": "oxfmt ."
   },
   "dependencies": {
     "@nocturne/charts": "workspace:*",

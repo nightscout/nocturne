@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount, untrack } from "svelte";
+  import { onDestroy, onMount, untrack } from "svelte";
   import { resolve } from "$app/paths";
   import { page } from "$app/state";
   import ArrowRight from "@lucide/svelte/icons/arrow-right";
@@ -17,7 +17,9 @@
   import { describeSubmitError } from "#lib/forms/submit-error.js";
   import {
     confirmSetupTestAlertReceived,
+    getAlertSetup,
     getSetupTestAlert,
+    keepSetupChannel,
     saveAlertSetup,
     sendSetupTestAlert,
     setUrgentLowRecipient,
@@ -30,17 +32,26 @@
     StarterAlertKind,
     type AlertSetupStatus,
     type AlertSetupTest,
+    type StarterAlertRule,
   } from "#lib/api/index.js";
   import ChannelsSection from "#lib/components/alerts/ChannelsSection.svelte";
+  import ChannelsNotSent from "#lib/components/alerts/ChannelsNotSent.svelte";
   import { findChannelMeta } from "#lib/components/alerts/channelMeta.js";
+  import { channelRepairText, isNotSending } from "#lib/components/alerts/channelState.svelte.js";
   import { channelLabel as channelKindLabel } from "#lib/components/alerts/channelText.svelte.js";
-  import { toChannelDef, toChannelRequest, type ChannelDef } from "#lib/components/alerts/types.js";
+  import {
+    channelStateOf,
+    toChannelDef,
+    toChannelRequest,
+    type ChannelDef,
+  } from "#lib/components/alerts/types.js";
   import {
     getNotificationPermission,
     requestNotificationPermission,
   } from "#lib/audio/alarm-sounds.js";
   import { listenForAlertNotifications } from "#lib/stores/alert-notifications.svelte.js";
   import { getUnitLabel } from "#lib/utils/formatting.js";
+  import { alertsProblemText } from "#lib/setup-hub/alerts-problem.svelte.js";
   import type { PatientVoice } from "#lib/onboarding/patient-voice.svelte.js";
   import { fresh } from "#lib/api/fresh-query.js";
 
@@ -52,11 +63,16 @@
   let rules = $state(copyRules(loaded));
   let elsewhere = $state(!loaded.toThisDevice);
   let channels = $state<ChannelDef[]>((loaded.channels ?? []).map(toChannelDef));
+  /** The owner asked for the channels shown here on every alert, though they did not edit them. */
+  let sameForEvery = $state(false);
 
   let test = $state<AlertSetupTest | null>(null);
   let answer = $state<"asking" | "no" | "yes" | null>(null);
   let acknowledged = $state(false);
+  /** The deliveries the owner says arrived, asked only of a test that went to more than one channel. */
+  let ticked = $state<string[]>([]);
   let busy = $state(false);
+  let saving = $state(false);
   let error = $state<string | undefined>(undefined);
   let permission = $state(getNotificationPermission());
 
@@ -64,17 +80,41 @@
   // owner's account that the page raises as a system notification.
   onMount(() => listenForAlertNotifications(() => page.data.effectivePermissions));
 
+  let destroyed = false;
+  onDestroy(() => (destroyed = true));
+
   const caregiver = $derived(status.routing === AlertRouting.ToYouAsCaregiver);
   const unitLabel = $derived(getUnitLabel(status.glucoseUnits === "mmol" ? "mmol" : "mg/dl"));
   const urgentLowOff = $derived(
     rules.find((r) => r.kind === StarterAlertKind.UrgentLow)?.isEnabled === false
   );
   const anyOn = $derived(rules.some((r) => r.isEnabled));
+  const sent = $derived((test?.deliveries ?? []).filter((d) => d.status !== "failed"));
+  /** An API older than this page names no deliveries, so there is nothing to select. */
+  const asksWhere = $derived(
+    (test?.deliveries ?? []).length > 1 && (test?.deliveries ?? []).every((d) => d.id)
+  );
+  const arrived = $derived(asksWhere ? sent.filter((d) => ticked.includes(d.id!)) : sent);
+  const arrivedWhileClosed = $derived(
+    arrived.some((d) => d.deliversWhileClosed ?? status.deliversWhileClosed)
+  );
   const needsClosedChannel = $derived(
-    status.needsDeliveryWhileClosed && !status.deliversWhileClosed
+    status.needsDeliveryWhileClosed &&
+      !(arrived.length > 0
+        ? arrivedWhileClosed
+        : status.deliversWhileClosed || sent.some((d) => d.deliversWhileClosed))
+  );
+  /** What to do about each saved channel that does not send, so that the next test reaches it. */
+  const channelsToRepair = $derived((status.channels ?? []).map(toChannelDef).filter(isNotSending));
+  /**
+   * Whether the test arrived nowhere and a channel that works while Nocturne is closed does not
+   * send: it then needs its repair, not another place.
+   */
+  const closedChannelToRepair = $derived(
+    arrived.length === 0 && channelsToRepair.some((c) => c.channelType !== ChannelType.InApp)
   );
   const needsAcknowledgement = $derived(
-    !status.deliversWhileClosed && !status.needsDeliveryWhileClosed
+    !status.needsDeliveryWhileClosed && arrived.length > 0 && !arrivedWhileClosed
   );
 
   function copyRules(from: AlertSetupStatus) {
@@ -111,6 +151,14 @@
     return meta ? channelKindLabel(meta.type) : String(type);
   }
 
+  function channelName(channel: ChannelDef): string {
+    const place =
+      channel.destinationLabel ||
+      (channel.channelType === ChannelType.InApp ? undefined : channel.destination);
+    const kind = channelLabel(channel.channelType);
+    return place ? `${kind} (${place})` : kind;
+  }
+
   async function run(action: () => Promise<void>, fallback: string) {
     busy = true;
     error = undefined;
@@ -123,16 +171,73 @@
     }
   }
 
-  async function save() {
-    status = await saveAlertSetup({
+  const chosenChannels = () => (elsewhere ? channels.map(toChannelRequest) : undefined);
+
+  let uneditedChannels = $state(JSON.stringify(chosenChannels()));
+  const channelsEdited = $derived(JSON.stringify(chosenChannels()) !== uneditedChannels);
+  const keepsChannels = $derived(status.saved === true && !sameForEvery && !channelsEdited);
+  const withOwnChannels = $derived(
+    (status.rules ?? []).filter((r) => r.hasOwnChannels && !r.onlyToMembers)
+  );
+  const withoutChannel = $derived(
+    (status.rules ?? []).filter((r) => r.hasNoChannel && r.isEnabled)
+  );
+  const canShare = $derived(!elsewhere || channels.length > 0);
+  const onlyToMembers = $derived(
+    (status.rules ?? []).filter((r) => r.onlyToMembers && r.isEnabled && r.ruleId)
+  );
+
+  function edits() {
+    return {
       rules: rules.map((r) => ({
         kind: r.kind,
         isEnabled: r.isEnabled,
         threshold: r.threshold ?? undefined,
       })),
-      channels: elsewhere ? channels.map(toChannelRequest) : undefined,
-    });
+      channels: chosenChannels(),
+      keepChannels: keepsChannels,
+    };
+  }
+
+  let unedited = JSON.stringify(edits());
+
+  /** The channels a test goes to, as far as the page knows them. */
+  const places = (of: AlertSetupStatus) =>
+    JSON.stringify([
+      of.toThisDevice,
+      (of.channels ?? []).map((c) => [c.channelType, c.destination, c.state]),
+    ]);
+
+  async function save() {
+    const testedPlaces = places(status);
+    saving = true;
+    try {
+      status = await saveAlertSetup(edits());
+    } finally {
+      saving = false;
+    }
     rules = copyRules(status);
+    // A save gives every channel a new id, which keeping a channel needs, and one to this device
+    // stores none.
+    channels = (status.channels ?? []).map(toChannelDef);
+    // The rule page can leave a rule an in-app channel to the owner alone, which reads as this device.
+    elsewhere = !status.toThisDevice;
+    sameForEvery = false;
+    uneditedChannels = JSON.stringify(chosenChannels());
+    unedited = JSON.stringify(edits());
+    // A test sent before went to the channels as they were, so its arrival is not asked about.
+    if (places(status) !== testedPlaces) answer = null;
+  }
+
+  async function keepChannel(channelId: string) {
+    busy = true;
+    try {
+      status = await keepSetupChannel(channelId);
+      answer = null;
+      return status.channels;
+    } finally {
+      busy = false;
+    }
   }
 
   const saveOnly = () => run(save, "We could not save your alerts.");
@@ -141,20 +246,40 @@
     run(async () => {
       if (!elsewhere && permission === "default")
         permission = await requestNotificationPermission();
-      await save();
+      if (!status.saved || JSON.stringify(edits()) !== unedited) await save();
       test = await sendSetupTestAlert();
+      ticked = [];
       answer = "asking";
-      await followTest(test.instanceId!);
+      await readChannelStates();
+      void followTest(test.instanceId!);
     }, "We could not send a test alert.");
 
-  /** Follows the test's deliveries until none is still sending, for the troubleshooting list. */
+  /** Takes the state of each channel as it was when the test was sent, and leaves the edits alone. */
+  async function readChannelStates() {
+    // The send refreshed the query, so this is the new answer.
+    const read = await Promise.resolve(getAlertSetup()).catch(() => null);
+    if (!read) return;
+    status = read;
+    for (const row of channels) {
+      const stored = read.channels?.find((c) => c.id !== undefined && c.id === row.id);
+      if (stored) Object.assign(row, channelStateOf(stored));
+    }
+  }
+
+  /**
+   * Follows the test's deliveries until none is still sending, while the page stays usable. A read
+   * that fails is tried again: the test itself was sent.
+   */
   async function followTest(instanceId: string) {
     for (let i = 0; i < 20; i++) {
-      const current = await fresh(getSetupTestAlert(instanceId));
-      if (test?.instanceId !== instanceId) return;
-      test = current;
-      if (!current.deliveries?.some((d) => d.status === "pending")) return;
+      const current = await fresh(getSetupTestAlert(instanceId)).catch(() => null);
+      if (destroyed || test?.instanceId !== instanceId) return;
+      if (current) {
+        test = current;
+        if (!current.deliveries?.some((d) => d.status === "pending")) return;
+      }
       await new Promise((r) => setTimeout(r, 1500));
+      if (destroyed || test?.instanceId !== instanceId) return;
     }
   }
 
@@ -162,7 +287,10 @@
     run(async () => {
       status = await confirmSetupTestAlertReceived({
         instanceId: test!.instanceId!,
-        request: { acknowledgedOpenPageOnly: acknowledged },
+        request: {
+          acknowledgedOpenPageOnly: acknowledged,
+          arrived: arrived.every((d) => d.id) ? arrived.map((d) => d.id!) : undefined,
+        },
       });
       answer = "yes";
       await getSetupHub().refresh();
@@ -177,6 +305,15 @@
       status = await setUrgentLowRecipient({ subjectId, request: { alerted } });
     }, "We could not change that.");
 </script>
+
+{#snippet alertLink(rule: StarterAlertRule)}
+  <a
+    class="text-primary underline underline-offset-4"
+    href={resolve("/(authenticated)/alerts/[id]", { id: rule.ruleId! })}
+  >
+    {label(rule.kind!)}
+  </a>
+{/snippet}
 
 {#if status.routing === AlertRouting.LeftForRecipient}
   <Alert.Root data-testid="alerts-left-for-recipient">
@@ -201,7 +338,8 @@
       </p>
     {/if}
 
-    <section class="flex flex-col gap-3">
+    <!-- The answer to a save replaces both sections, so nothing is entered in them meanwhile. -->
+    <section class="flex flex-col gap-3" inert={saving}>
       <h2 class="text-base font-medium">When to alert</h2>
       <p class="text-sm text-muted-foreground" data-testid="alerts-starting-points">
         {#if status.thresholdsFrom === AlertThresholdSource.Nightscout && voice.kind === "named"}
@@ -266,7 +404,7 @@
       {/if}
     </section>
 
-    <section class="flex flex-col gap-3">
+    <section class="flex flex-col gap-3" inert={saving} data-testid="alerts-where">
       <h2 class="text-base font-medium">Where alerts go</h2>
       {#if caregiver}
         <p class="text-sm text-muted-foreground" data-testid="alerts-caregiver-channel">
@@ -274,11 +412,81 @@
           Telegram, WhatsApp or email.
         </p>
       {/if}
+      {#if withOwnChannels.length > 0}
+        <Alert.Root
+          variant={keepsChannels ? "default" : "warning"}
+          data-testid="alerts-own-channels"
+        >
+          <Info />
+          <Alert.Description>
+            <p>
+              {#if keepsChannels}
+                These alerts have their own channels, which are not shown here:
+              {:else}
+                When you save, these alerts lose their own channels and use the channels shown here:
+              {/if}
+            </p>
+            <ul class="flex flex-wrap gap-x-4">
+              {#each withOwnChannels as rule (rule.kind)}
+                <li>{@render alertLink(rule)}</li>
+              {/each}
+            </ul>
+          </Alert.Description>
+        </Alert.Root>
+      {/if}
+      {#each withoutChannel as rule (rule.kind)}
+        <Alert.Root variant="warning" data-testid="alerts-no-channel-{rule.kind}">
+          <TriangleAlert />
+          <Alert.Description>
+            <p>
+              {#if keepsChannels}
+                This alert has no channel, so it alerts nobody:
+              {:else}
+                This alert has no channel. When you save, it gets the channels shown here:
+              {/if}
+            </p>
+            {@render alertLink(rule)}
+          </Alert.Description>
+        </Alert.Root>
+      {/each}
+      {#if sameForEvery && !channelsEdited}
+        <Button
+          variant="link-underlined"
+          size="inline"
+          class="self-start"
+          onclick={() => (sameForEvery = false)}
+        >
+          Do not change the channels of the other alerts
+        </Button>
+      {:else if keepsChannels && canShare && withOwnChannels.length + withoutChannel.length > 0}
+        <Button
+          variant="link-underlined"
+          size="inline"
+          class="self-start"
+          onclick={() => (sameForEvery = true)}
+        >
+          Use these channels for every alert
+        </Button>
+      {/if}
+      {#each onlyToMembers as rule (rule.kind)}
+        <Alert.Root variant="warning" data-testid="alerts-only-to-members-{rule.kind}">
+          <TriangleAlert />
+          <Alert.Description>
+            <p>
+              {label(rule.kind!)} goes only to other members in Nocturne, and a test alert does not
+              go to them. To finish the setup, add a channel that sends to you.
+            </p>
+            {@render alertLink(rule)}
+          </Alert.Description>
+        </Alert.Root>
+      {/each}
       {#if elsewhere}
         <ChannelsSection
           bind:channels
           kinds={status.channelTypesOffered ?? []}
           requirement={status.relayRequirement}
+          onKeep={keepChannel}
+          {busy}
         />
         <Button
           variant="link-underlined"
@@ -316,14 +524,64 @@
     </section>
 
     <section class="flex flex-col gap-3" data-testid="alerts-test">
-      {#if answer === "yes" || (status.verified && answer === null)}
+      {#if status.verified && (answer === "yes" || answer === null)}
         <p class="flex items-center gap-2 text-sm text-success" data-testid="alerts-verified">
           <Check class="h-4 w-4" />
           The test alert arrived. Alerts are set up.
         </p>
+      {:else if answer === "yes"}
+        <p class="text-sm text-muted-foreground" data-testid="alerts-partly-verified">
+          The test alert arrived, but the setup is not complete.
+          {#if status.problem}
+            {alertsProblemText(status.problem)}
+          {/if}
+        </p>
       {:else if answer === "asking" && test}
-        <p class="text-base font-medium">Did it arrive?</p>
-        {#if needsClosedChannel}
+        {#if asksWhere}
+          <fieldset class="flex flex-col gap-2" data-testid="alerts-where-arrived">
+            <legend class="mb-2 text-base font-medium">Where did it arrive?</legend>
+            <p class="mb-2 text-sm text-muted-foreground">
+              Select each channel where you received the test alert.
+            </p>
+            {#each test.deliveries ?? [] as delivery (delivery.id)}
+              <div class="flex items-start gap-2">
+                <Checkbox
+                  id="arrived-{delivery.id}"
+                  disabled={delivery.status === "failed"}
+                  checked={ticked.includes(delivery.id!)}
+                  onCheckedChange={(on) =>
+                    (ticked = on
+                      ? [...ticked, delivery.id!]
+                      : ticked.filter((id) => id !== delivery.id))
+                  }
+                />
+                <Label for="arrived-{delivery.id}" variant="option">
+                  {channelLabel(delivery.channelType)}
+                  {#if delivery.destination && delivery.channelType !== ChannelType.InApp}
+                    <span class="break-all text-muted-foreground">{delivery.destination}</span>
+                  {/if}
+                  {#if delivery.status === "failed"}
+                    <span class="text-warning">Nocturne could not send it.</span>
+                  {/if}
+                </Label>
+              </div>
+            {/each}
+          </fieldset>
+        {:else}
+          <p class="text-base font-medium">Did it arrive?</p>
+          {#if sent.length === 0}
+            <p class="text-sm text-warning" data-testid="alerts-test-failed">
+              Nocturne could not send it.
+            </p>
+          {/if}
+        {/if}
+        {#if channelsToRepair.length > 0}
+          <ChannelsNotSent
+            heading="These channels do not send alerts now. When they can send again, send another test."
+            messages={channelsToRepair.map((c) => `${channelName(c)}: ${channelRepairText(c)}`)}
+          />
+        {/if}
+        {#if needsClosedChannel && !closedChannelToRepair}
           <p class="text-sm text-muted-foreground" data-testid="alerts-needs-closed-channel">
             To finish, send alerts somewhere that works while Nocturne is closed, then send another
             test.
@@ -338,12 +596,19 @@
         {/if}
         <div class="flex gap-2">
           <Button
-            disabled={busy || needsClosedChannel || (needsAcknowledgement && !acknowledged)}
+            disabled={
+              busy ||
+              arrived.length === 0 ||
+              needsClosedChannel ||
+              (needsAcknowledgement && !acknowledged)
+            }
             onclick={confirmArrived}
           >
-            Yes
+            {asksWhere ? "Confirm" : "Yes"}
           </Button>
-          <Button variant="outline" disabled={busy} onclick={() => (answer = "no")}>No</Button>
+          <Button variant="outline" disabled={busy} onclick={() => (answer = "no")}>
+            {asksWhere ? "It did not arrive" : "No"}
+          </Button>
         </div>
       {:else if answer === "no" && test}
         <div
@@ -388,7 +653,7 @@
       {/if}
 
       <div class="flex flex-wrap items-center gap-3">
-        {#if answer !== "asking"}
+        {#if answer !== "asking" || channelsToRepair.length > 0 || sent.length === 0}
           <Button disabled={busy || !anyOn} onclick={sendTest}>
             {test ? "Send another test" : "Send a test alert"}
           </Button>

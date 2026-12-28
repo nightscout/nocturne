@@ -23,14 +23,18 @@ public class OidcProviderAdminEmailTrustTests
     {
         var provider = new OidcProvider
         {
-            Id = Guid.NewGuid(), Name = "IdP", IssuerUrl = issuer, ClientId = "c", IsEnabled = true,
+            Id = Guid.NewGuid(),
+            Name = "IdP",
+            IssuerUrl = issuer,
+            ClientId = "c",
+            IsEnabled = true,
             TrustEmailForAccountMatching = trusted,
         };
         var providers = new Mock<IOidcProviderService>();
         providers.Setup(p => p.GetProviderByIdAsync(provider.Id)).ReturnsAsync(provider);
         OidcProvider? saved = null;
-        providers.Setup(p => p.UpdateProviderAsync(It.IsAny<OidcProvider>()))
-            .ReturnsAsync((OidcProvider p) => saved = p);
+        providers.Setup(p => p.UpdateProviderAsync(It.IsAny<OidcProvider>(), false))
+            .ReturnsAsync((OidcProvider p, bool _) => saved = p);
         var controller = new OidcProviderAdminController(
             providers.Object, Mock.Of<ISubjectRepository>(), Mock.Of<IHttpClientFactory>(), Microsoft.Extensions.Logging.Abstractions.NullLogger<Nocturne.API.Controllers.V4.TenantAdmin.OidcProviderAdminController>.Instance)
         {

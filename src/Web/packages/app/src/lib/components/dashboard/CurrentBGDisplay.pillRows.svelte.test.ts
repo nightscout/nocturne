@@ -33,6 +33,7 @@ const store = reactiveFields({
   pumpValuesMills: Date.now() as number | null,
   isReady: false,
   readFailed: () => false,
+  readRefused: () => false,
 });
 
 vi.mock("#lib/stores/realtime-store.svelte.js", () => ({

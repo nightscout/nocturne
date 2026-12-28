@@ -200,7 +200,7 @@ public class TenantRoleServiceTests : IDisposable
         var result = await _service.CreateRoleAsync(_tenantId, name, null, ["glucose.read"], [Scope.FullAccess]);
 
         result.Role.Should().BeNull();
-        result.ErrorCode.Should().Be(SaveRoleResult.NameReserved);
+        result.Refusal!.Code.Should().Be(SaveRoleResult.NameReserved);
         (await _context.TenantRoles.CountAsync(r => r.TenantId == _tenantId)).Should().Be(6);
     }
 
@@ -209,11 +209,11 @@ public class TenantRoleServiceTests : IDisposable
     {
         await _service.SeedRolesForTenantAsync(_tenantId);
         var caretaker = await _context.TenantRoles.FirstAsync(r => r.TenantId == _tenantId && r.Slug == RoleSeeds.Caretaker);
-        (await _service.DeleteRoleAsync(_tenantId, caretaker.Id, caller: null)).Success.Should().BeTrue();
+        (await _service.DeleteRoleAsync(_tenantId, caretaker.Id, caller: null)).Ok.Should().BeTrue();
 
         var result = await _service.CreateRoleAsync(_tenantId, "Caretaker", null, ["glucose.read"], [Scope.FullAccess]);
 
-        result.ErrorCode.Should().Be(SaveRoleResult.NameReserved);
+        result.Refusal!.Code.Should().Be(SaveRoleResult.NameReserved);
     }
 
     [Theory]
@@ -228,7 +228,7 @@ public class TenantRoleServiceTests : IDisposable
         var result = await _service.CreateRoleAsync(_tenantId, name, null, ["glucose.read"], [Scope.FullAccess]);
 
         result.Role.Should().BeNull();
-        result.ErrorCode.Should().Be(SaveRoleResult.NameTaken);
+        result.Refusal!.Code.Should().Be(SaveRoleResult.NameTaken);
         (await _context.TenantRoles.CountAsync(r => r.TenantId == _tenantId && r.Slug == "school-nurse")).Should().Be(1);
     }
 
@@ -265,7 +265,7 @@ public class TenantRoleServiceTests : IDisposable
         var result = await service.CreateRoleAsync(_tenantId, "Night Shift", null, ["glucose.read"], [Scope.FullAccess]);
 
         result.Role.Should().BeNull();
-        result.ErrorCode.Should().Be(SaveRoleResult.NameTaken);
+        result.Refusal!.Code.Should().Be(SaveRoleResult.NameTaken);
     }
 
     [Fact]
@@ -340,7 +340,7 @@ public class TenantRoleServiceTests : IDisposable
             _tenantId, first.Id, "day  SHIFT", "changed", ["reports.read"], first.Permissions, [Scope.FullAccess], null);
 
         result!.Role.Should().BeNull();
-        result.ErrorCode.Should().Be(SaveRoleResult.NameTaken);
+        result.Refusal!.Code.Should().Be(SaveRoleResult.NameTaken);
         var untouched = await _context.TenantRoles.AsNoTracking().FirstAsync(r => r.Id == first.Id);
         untouched.Name.Should().Be("Night Shift");
         untouched.Slug.Should().Be("night-shift");
@@ -368,7 +368,7 @@ public class TenantRoleServiceTests : IDisposable
         var result = await _service.UpdateRoleAsync(
             _tenantId, custom.Id, "Owner", null, ["glucose.read"], custom.Permissions, [Scope.FullAccess], null);
 
-        result!.ErrorCode.Should().Be(SaveRoleResult.NameReserved);
+        result!.Refusal!.Code.Should().Be(SaveRoleResult.NameReserved);
     }
 
     [Fact]
@@ -424,7 +424,7 @@ public class TenantRoleServiceTests : IDisposable
         var result = await service.UpdateRoleAsync(
             _tenantId, custom.Id, "Day Shift", null, ["glucose.read"], custom.Permissions, [Scope.FullAccess], null);
 
-        result!.ErrorCode.Should().Be(SaveRoleResult.NameTaken);
+        result!.Refusal!.Code.Should().Be(SaveRoleResult.NameTaken);
     }
 
     private static DbUpdateException UniqueViolation() =>
@@ -436,8 +436,8 @@ public class TenantRoleServiceTests : IDisposable
         await _service.SeedRolesForTenantAsync(_tenantId);
         var ownerRole = await _context.TenantRoles.FirstAsync(r => r.Slug == "owner" && r.TenantId == _tenantId);
         var result = await _service.DeleteRoleAsync(_tenantId, ownerRole.Id, caller: null);
-        result.Success.Should().BeFalse();
-        result.ErrorCode.Should().Be("owner_role_protected");
+        result.Ok.Should().BeFalse();
+        result.Refusal!.Code.Should().Be("owner_role_protected");
     }
 
     [Fact]
@@ -458,7 +458,7 @@ public class TenantRoleServiceTests : IDisposable
         await _context.SaveChangesAsync();
 
         var result = await _service.DeleteRoleAsync(_tenantId, followerRole.Id, caller: null);
-        result.Success.Should().BeTrue();
+        result.Ok.Should().BeTrue();
 
         var remainingRoles = await _context.TenantMemberRoles.Where(mr => mr.TenantMemberId == member.Id).ToListAsync();
         remainingRoles.Should().HaveCount(1);
@@ -479,8 +479,8 @@ public class TenantRoleServiceTests : IDisposable
         await _context.SaveChangesAsync();
 
         var result = await _service.DeleteRoleAsync(_tenantId, followerRole.Id, caller: null);
-        result.Success.Should().BeFalse();
-        result.ErrorCode.Should().Be("members_would_lose_all_permissions");
+        result.Ok.Should().BeFalse();
+        result.Refusal!.Code.Should().Be("members_would_lose_all_permissions");
     }
 
     [Fact]
@@ -529,8 +529,8 @@ public class TenantRoleServiceTests : IDisposable
 
         var result = await _service.DeleteRoleAsync(_tenantId, otherRoleId, caller: null);
 
-        result.Success.Should().BeFalse();
-        result.ErrorCode.Should().Be("role_not_found");
+        result.Ok.Should().BeFalse();
+        result.Refusal!.Code.Should().Be("role_not_found");
         (await _context.TenantRoles.AsNoTracking().AnyAsync(r => r.Id == otherRoleId)).Should().BeTrue();
     }
 

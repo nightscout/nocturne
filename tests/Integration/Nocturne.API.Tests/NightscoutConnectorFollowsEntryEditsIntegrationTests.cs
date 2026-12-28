@@ -10,6 +10,7 @@ using Moq;
 using Nocturne.API.Tests.Integration.Infrastructure;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
+using Nocturne.Connectors.Core.Services;
 using Nocturne.Connectors.Nightscout.Configurations;
 using Nocturne.Connectors.Nightscout.Services;
 using Nocturne.Core.Contracts.Multitenancy;
@@ -38,7 +39,7 @@ public class NightscoutConnectorFollowsEntryEditsIntegrationTests(ApiIntegration
 
     private readonly FakeNightscoutEntries _upstream = new();
     private readonly InMemoryConnectorStateStore _state = new();
-    private readonly NightscoutLookups _lookups = new();
+    private readonly RecordLookups _lookups = new();
     private readonly DateTimeOffset _old = DateTimeOffset.UtcNow.AddDays(-2).AddMinutes(-Random.Shared.Next(0, 600));
     private readonly NightscoutConnectorConfiguration _config = new()
     {
@@ -188,6 +189,49 @@ public class NightscoutConnectorFollowsEntryEditsIntegrationTests(ApiIntegration
         var after = (await StoredRowsAsync(type, id)).Should().ContainSingle().Which;
         after.Id.Should().Be(before.Id);
         after.Timestamp.Should().BeCloseTo(moved.UtcDateTime, TimeSpan.FromMilliseconds(1));
+    }
+
+    /// <summary>
+    /// A corrected clock moves more readings than a sync may delete. This source finds an entry by one id at a time, so
+    /// the oldest sixty move first and the next full check goes on with the rest.
+    /// </summary>
+    [Fact]
+    public async Task Many_entries_moved_out_of_the_window_keep_their_rows_and_take_their_new_time_over_two_syncs()
+    {
+        var times = Enumerable.Range(0, 62).ToDictionary(_ => MongoObjectId.NewObjectId(), i => _old.AddMinutes(i + 1));
+        foreach (var (id, at) in times)
+            _upstream.Add(id, at, Sgv(120));
+        await ImportOldReadingAsync();
+        var before = new Dictionary<string, Guid>();
+        foreach (var id in times.Keys)
+            before[id] = (await StoredRowsAsync("sgv", id)).Should().ContainSingle().Which.Id;
+
+        foreach (var (id, at) in times)
+        {
+            var moved = at.AddDays(-8);
+            _upstream.Edit(id, e =>
+            {
+                e["date"] = moved.ToUnixTimeMilliseconds();
+                e["dateString"] = moved.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture);
+            });
+        }
+
+        foreach (var expected in new[] { 60, 62 })
+        {
+            _state.Resume.Remove(FullReconcileKey);
+            await CatchUpAsync();
+
+            var atNewTime = 0;
+            foreach (var (id, at) in times)
+            {
+                var row = (await StoredRowsAsync("sgv", id)).Should().ContainSingle().Which;
+                row.Id.Should().Be(before[id]);
+                if (row.Timestamp < at.UtcDateTime.AddDays(-1))
+                    atNewTime++;
+            }
+
+            atNewTime.Should().Be(expected);
+        }
     }
 
     private async Task<List<(Guid Id, DateTime Timestamp)>> StoredRowsAsync(string type, string legacyId)

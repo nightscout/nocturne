@@ -68,6 +68,19 @@ public class NotificationV1ServiceTests
         Assert.Equal(now.ToUnixTimeMilliseconds(), result.Timestamp);
     }
 
+    [Theory]
+    [InlineData(2, "default - Urgent was ack'd")]
+    [InlineData(1, "default - Warning was ack'd")]
+    public async Task AckNotificationAsync_SendsOneAllClearInNightscoutsWords(int level, string message)
+    {
+        await _service.AckNotificationAsync(
+            new NotificationAckRequest { Level = level, Group = "default", Clear = AlarmClearReach.WebOverlay }, CancellationToken.None);
+
+        _mockSignalRBroadcastService.Verify(b => b.BroadcastClearAlarmAsync(It.IsAny<NotificationBase>(), It.IsAny<AlarmClearReach>()), Times.Once);
+        _mockSignalRBroadcastService.Verify(b => b.BroadcastClearAlarmAsync(It.Is<NotificationBase>(n =>
+            n.Clear && n.Title == "All Clear" && n.Message == message && n.Group == "default"), AlarmClearReach.WebOverlay), Times.Once);
+    }
+
     [Fact]
     public async Task AckNotificationAsync_SnoozeOfOneTenantLeavesAnotherTenantsAlarm()
     {

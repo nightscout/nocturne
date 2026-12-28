@@ -2552,6 +2552,18 @@
      "setting": false
     },
     {
+     "name": "basalScheduleMissingHours",
+     "label": "Time without a basal schedule",
+     "kind": "number",
+     "unit": "h",
+     "description": "",
+     "scope": "treatments.read",
+     "permitted": true,
+     "aggregate": "sum",
+     "marker": null,
+     "setting": true
+    },
+    {
      "name": "totalCarbs",
      "label": "Carbs",
      "kind": "number",
@@ -2572,6 +2584,30 @@
      "scope": null,
      "permitted": true,
      "aggregate": null,
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "sensorLowPercent",
+     "label": "Sensor showed LOW",
+     "kind": "percent",
+     "unit": "%",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": "mean",
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "sensorHighPercent",
+     "label": "Sensor showed HIGH",
+     "kind": "percent",
+     "unit": "%",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": "mean",
      "marker": null,
      "setting": false
     }
@@ -2598,7 +2634,10 @@
       "partial"
      ],
      "onRequest": [
-      "basalEstimated"
+      "basalEstimated",
+      "basalScheduleMissingHours",
+      "sensorLowPercent",
+      "sensorHighPercent"
      ]
     }
    ],
@@ -2650,7 +2689,10 @@
         "totalInsulin",
         "totalBolus",
         "totalBasal",
-        "totalCarbs"
+        "basalScheduleMissingHours",
+        "totalCarbs",
+        "sensorLowPercent",
+        "sensorHighPercent"
        ],
        "counts": [],
        "required": true,
@@ -2727,7 +2769,10 @@
         "totalInsulin",
         "totalBolus",
         "totalBasal",
-        "totalCarbs"
+        "basalScheduleMissingHours",
+        "totalCarbs",
+        "sensorLowPercent",
+        "sensorHighPercent"
        ],
        "counts": [],
        "required": true,
@@ -2790,7 +2835,10 @@
         "totalInsulin",
         "totalBolus",
         "totalBasal",
-        "totalCarbs"
+        "basalScheduleMissingHours",
+        "totalCarbs",
+        "sensorLowPercent",
+        "sensorHighPercent"
        ],
        "counts": [],
        "required": true,
@@ -2809,7 +2857,10 @@
         "totalInsulin",
         "totalBolus",
         "totalBasal",
-        "totalCarbs"
+        "basalScheduleMissingHours",
+        "totalCarbs",
+        "sensorLowPercent",
+        "sensorHighPercent"
        ],
        "counts": [],
        "required": false,
@@ -3375,6 +3426,30 @@
      "aggregate": "mean",
      "marker": null,
      "setting": false
+    },
+    {
+     "name": "sensorLowPercent",
+     "label": "Sensor showed LOW",
+     "kind": "percent",
+     "unit": "%",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": "mean",
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "sensorHighPercent",
+     "label": "Sensor showed HIGH",
+     "kind": "percent",
+     "unit": "%",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": "mean",
+     "marker": null,
+     "setting": false
     }
    ],
    "xKinds": [
@@ -3388,7 +3463,10 @@
       "ehba1c",
       "weightedMean"
      ],
-     "onRequest": []
+     "onRequest": [
+      "sensorLowPercent",
+      "sensorHighPercent"
+     ]
     }
    ],
    "marks": [
@@ -3427,7 +3505,9 @@
        "input": "fields",
        "fields": [
         "ehba1c",
-        "weightedMean"
+        "weightedMean",
+        "sensorLowPercent",
+        "sensorHighPercent"
        ],
        "counts": [],
        "required": true,
@@ -3479,7 +3559,9 @@
        "input": "fields",
        "fields": [
         "ehba1c",
-        "weightedMean"
+        "weightedMean",
+        "sensorLowPercent",
+        "sensorHighPercent"
        ],
        "counts": [],
        "required": true,
@@ -3491,7 +3573,9 @@
        "input": "field",
        "fields": [
         "ehba1c",
-        "weightedMean"
+        "weightedMean",
+        "sensorLowPercent",
+        "sensorHighPercent"
        ],
        "counts": [],
        "required": false,
@@ -4690,7 +4774,7 @@
      "excludeOpenLoop": {
       "type": "boolean",
       "title": "Exclude manual mode",
-      "description": "Leave out time the pump was in manual mode or had no AID algorithm. Needs the devices permission.",
+      "description": "Leave out time the pump was in manual mode or had no AID algorithm, or the loop was suspended. Needs the devices permission.",
       "x-scope": "devices.read",
       "default": true
      },
@@ -6473,6 +6557,30 @@
      "setting": true
     },
     {
+     "name": "sensorLowPercent",
+     "label": "Sensor showed LOW",
+     "kind": "percent",
+     "unit": "%",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": "mean",
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "sensorHighPercent",
+     "label": "Sensor showed HIGH",
+     "kind": "percent",
+     "unit": "%",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": "mean",
+     "marker": null,
+     "setting": false
+    },
+    {
      "name": "sentence",
      "label": "Sentence",
      "kind": "category",
@@ -6512,7 +6620,9 @@
      ],
      "onRequest": [
       "targetLow",
-      "targetHigh"
+      "targetHigh",
+      "sensorLowPercent",
+      "sensorHighPercent"
      ]
     }
    ],
@@ -6573,7 +6683,9 @@
         "high",
         "veryHigh",
         "targetLow",
-        "targetHigh"
+        "targetHigh",
+        "sensorLowPercent",
+        "sensorHighPercent"
        ],
        "counts": [
         2,
@@ -6604,7 +6716,9 @@
         "high",
         "veryHigh",
         "targetLow",
-        "targetHigh"
+        "targetHigh",
+        "sensorLowPercent",
+        "sensorHighPercent"
        ],
        "counts": [
         1
@@ -6674,7 +6788,9 @@
         "high",
         "veryHigh",
         "targetLow",
-        "targetHigh"
+        "targetHigh",
+        "sensorLowPercent",
+        "sensorHighPercent"
        ],
        "counts": [],
        "required": true,
@@ -6747,7 +6863,9 @@
         "high",
         "veryHigh",
         "targetLow",
-        "targetHigh"
+        "targetHigh",
+        "sensorLowPercent",
+        "sensorHighPercent"
        ],
        "counts": [],
        "required": true,
@@ -7628,7 +7746,7 @@
     },
     {
      "name": "gri",
-     "label": "Glycemic risk index",
+     "label": "Glycemia Risk Index",
      "kind": "number",
      "unit": null,
      "description": "",
@@ -7829,6 +7947,42 @@
      "aggregate": null,
      "marker": null,
      "setting": false
+    },
+    {
+     "name": "basalScheduleMissingHours",
+     "label": "Time without a basal schedule",
+     "kind": "number",
+     "unit": "h",
+     "description": "",
+     "scope": "treatments.read",
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": true
+    },
+    {
+     "name": "sensorLowPercent",
+     "label": "Sensor showed LOW",
+     "kind": "percent",
+     "unit": "%",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": "mean",
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "sensorHighPercent",
+     "label": "Sensor showed HIGH",
+     "kind": "percent",
+     "unit": "%",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": "mean",
+     "marker": null,
+     "setting": false
     }
    ],
    "xKinds": [],
@@ -7876,7 +8030,10 @@
       "icr",
       "daysWithData",
       "readingsPerDay",
-      "basalEstimated"
+      "basalEstimated",
+      "basalScheduleMissingHours",
+      "sensorLowPercent",
+      "sensorHighPercent"
      ]
     },
     {
@@ -7922,7 +8079,10 @@
       "icr",
       "daysWithData",
       "readingsPerDay",
-      "basalEstimated"
+      "basalEstimated",
+      "basalScheduleMissingHours",
+      "sensorLowPercent",
+      "sensorHighPercent"
      ]
     }
    ],
@@ -8161,7 +8321,7 @@
     },
     {
      "name": "gri",
-     "label": "Glycemic risk index",
+     "label": "Glycemia Risk Index",
      "kind": "number",
      "unit": null,
      "description": "",
@@ -10026,6 +10186,30 @@
      "aggregate": null,
      "marker": null,
      "setting": false
+    },
+    {
+     "name": "basalScheduleMissingHoursA",
+     "label": "Time without a basal schedule, period A",
+     "kind": "number",
+     "unit": "h",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": true
+    },
+    {
+     "name": "basalScheduleMissingHoursB",
+     "label": "Time without a basal schedule, period B",
+     "kind": "number",
+     "unit": "h",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": true
     }
    ],
    "xKinds": [],
@@ -10046,7 +10230,9 @@
       "color"
      ],
      "onRequest": [
-      "basalEstimated"
+      "basalEstimated",
+      "basalScheduleMissingHoursA",
+      "basalScheduleMissingHoursB"
      ]
     },
     {
@@ -10065,7 +10251,9 @@
       "color"
      ],
      "onRequest": [
-      "basalEstimated"
+      "basalEstimated",
+      "basalScheduleMissingHoursA",
+      "basalScheduleMissingHoursB"
      ]
     }
    ],
@@ -10292,7 +10480,7 @@
     },
     {
      "name": "gri",
-     "label": "Glycemic risk index",
+     "label": "Glycemia Risk Index",
      "kind": "number",
      "unit": null,
      "description": "",
@@ -10733,6 +10921,18 @@
      "aggregate": null,
      "marker": null,
      "setting": false
+    },
+    {
+     "name": "basalScheduleMissingHours",
+     "label": "Time without a basal schedule",
+     "kind": "number",
+     "unit": "h",
+     "description": "",
+     "scope": "treatments.read",
+     "permitted": true,
+     "aggregate": "mean",
+     "marker": null,
+     "setting": true
     }
    ],
    "xKinds": [
@@ -10798,7 +10998,8 @@
       "icr",
       "daysWithData",
       "readingsPerDay",
-      "basalEstimated"
+      "basalEstimated",
+      "basalScheduleMissingHours"
      ]
     }
    ],
@@ -10888,7 +11089,8 @@
         "preBolusPercent",
         "postMealWalkPercent",
         "fluidPerDay",
-        "fluidDaysPercent"
+        "fluidDaysPercent",
+        "basalScheduleMissingHours"
        ],
        "counts": [],
        "required": true,
@@ -10992,7 +11194,8 @@
         "preBolusPercent",
         "postMealWalkPercent",
         "fluidPerDay",
-        "fluidDaysPercent"
+        "fluidDaysPercent",
+        "basalScheduleMissingHours"
        ],
        "counts": [],
        "required": true,
@@ -11054,7 +11257,8 @@
         "preBolusPercent",
         "postMealWalkPercent",
         "fluidPerDay",
-        "fluidDaysPercent"
+        "fluidDaysPercent",
+        "basalScheduleMissingHours"
        ],
        "counts": [],
        "required": false,
@@ -11148,7 +11352,8 @@
         "preBolusPercent",
         "postMealWalkPercent",
         "fluidPerDay",
-        "fluidDaysPercent"
+        "fluidDaysPercent",
+        "basalScheduleMissingHours"
        ],
        "counts": [],
        "required": true,

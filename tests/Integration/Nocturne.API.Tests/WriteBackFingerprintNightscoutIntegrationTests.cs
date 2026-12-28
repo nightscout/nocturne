@@ -7,9 +7,11 @@ using Nocturne.API.Tests.Integration.Infrastructure;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Nightscout.Configurations;
 using Nocturne.Connectors.Nightscout.Services.WriteBack;
+using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Models;
+using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 
 namespace Nocturne.API.Tests.Integration;
@@ -42,6 +44,9 @@ public abstract class WriteBackFingerprintNightscoutIntegrationTests<TNightscout
         records.Setup(r => r.RecordSentAsync(It.IsAny<IReadOnlyList<WriteBackSentRecord>>(), It.IsAny<CancellationToken>()))
             .Callback((IReadOnlyList<WriteBackSentRecord> sent, CancellationToken _) => _kept.AddRange(sent))
             .Returns(Task.CompletedTask);
+        records.Setup(r => r.GetStayedDocumentsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<Guid, IReadOnlyList<SentDocument>>());
+        records.Setup(r => r.GetSentRowsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>())).ReturnsAsync(new HashSet<Guid>());
         return new NightscoutTreatmentWriteBackSink(
             new HttpClient(), loader.Object, new NightscoutCircuitBreaker(TimeProvider.System), Mock.Of<ITenantAccessor>(), records.Object,
             NullLogger<NightscoutTreatmentWriteBackSink>.Instance);
@@ -103,7 +108,8 @@ public abstract class WriteBackFingerprintNightscoutIntegrationTests<TNightscout
 
         served.Should().HaveCount(created.Length + 2);
         var kept = _kept.GroupBy(k => k.LegacyId).SelectMany(g => g.Last().Documents).ToList();
-        served.Should().BeEquivalentTo(kept);
+        kept.Should().HaveCount(served.Count).And.OnlyHaveUniqueItems();
+        served.Should().OnlyContain(copy => kept.Any(sent => KeptFieldsFingerprint.Names(sent, copy)));
     }
 }
 
@@ -117,10 +123,10 @@ public abstract class WriteBackFingerprintNightscout(string image) : IAsyncLifet
     public async Task DisposeAsync() => await Container.DisposeAsync();
 }
 
-public sealed class PinnedWriteBackFingerprintNightscout() : WriteBackFingerprintNightscout(NightscoutContainer.PinnedImage);
+public sealed class PinnedWriteBackFingerprintNightscout() : WriteBackFingerprintNightscout(TestImages.Nightscout);
 
 public sealed class LatestDevWriteBackFingerprintNightscout()
-    : WriteBackFingerprintNightscout("nightscout/cgm-remote-monitor:latest_dev");
+    : WriteBackFingerprintNightscout(TestImages.LatestDevNightscout);
 
 public sealed class WriteBackFingerprintPinnedNightscoutIntegrationTests(PinnedWriteBackFingerprintNightscout fixture)
     : WriteBackFingerprintNightscoutIntegrationTests<PinnedWriteBackFingerprintNightscout>(fixture);

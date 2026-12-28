@@ -120,6 +120,8 @@ public sealed class GoogleHealthNutritionWriterTests : IAsyncLifetime
     private async Task<List<CarbIntakeEntity>> IntakesAsync() =>
         (await _db.CarbIntakes.AsNoTracking().Where(c => c.DeletedAt == null).ToListAsync()).OrderBy(c => c.Timestamp).ToList();
 
+    private FoodLogCarbHolds Holds() => new(Intakes(), _audit);
+
     private CarbIntakeRepository Intakes() =>
         new(_db.AsFactory(), Mock.Of<IDuplicateLinker>(), _audit, NullLogger<CarbIntakeRepository>.Instance);
 
@@ -351,6 +353,150 @@ public sealed class GoogleHealthNutritionWriterTests : IAsyncLifetime
         (await IntakesAsync()).Select(c => c.Carbs).Should().Equal(40);
     }
 
+    private static GoogleHealthNutritionLog Unmeasured(string id, DateTimeOffset eaten, string food) => new()
+    {
+        OriginalId = id,
+        StartMills = eaten.ToUnixTimeMilliseconds(),
+        EndMills = eaten.ToUnixTimeMilliseconds(),
+        UtcOffsetMinutes = (int)eaten.Offset.TotalMinutes,
+        MealType = "LUNCH",
+        FoodName = food,
+        Nutrients = [],
+    };
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_log_with_no_values_is_a_pending_entry_with_a_name_and_nothing_known(bool asCarbs)
+    {
+        await Writer().WriteAsync([Unmeasured("soup", Morning, "Soup")], asCarbs, toLoops: true, WriteOrigin.Live, default);
+
+        var entry = (await EntriesAsync()).Single();
+        (entry.FoodName, entry.Status).Should().Be(("Soup", ConnectorFoodEntryStatus.Pending));
+        (entry.Carbs, entry.Protein, entry.Fat, entry.Energy).Should().Be((null, null, null, null));
+        (await IntakesAsync()).Should().BeEmpty();
+        (await _db.Foods.AsNoTracking().AnyAsync()).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task A_log_whose_carbs_become_known_gets_its_carb_entry_and_one_that_loses_them_loses_it()
+    {
+        var writer = Writer();
+        Task Send(GoogleHealthNutritionLog log) => writer.WriteAsync([log], asCarbs: true, toLoops: true, WriteOrigin.Live, default);
+        await Send(Unmeasured("soup", Morning, "Soup"));
+
+        await Send(Log("soup", Morning, "LUNCH", "Soup", 12));
+
+        (await IntakesAsync()).Single().Carbs.Should().Be(12);
+        (await _db.TreatmentFoods.AsNoTracking().SingleAsync()).Should().Match<TreatmentFoodEntity>(l => l.Carbs == 12 && !l.CarbsUnknown);
+
+        await Send(Unmeasured("soup", Morning, "Soup"));
+
+        (await IntakesAsync()).Should().BeEmpty();
+        (await _db.TreatmentFoods.AsNoTracking().AnyAsync()).Should().BeFalse();
+        (await EntriesAsync()).Single().Status.Should().Be(ConnectorFoodEntryStatus.Pending);
+    }
+
+    [Fact]
+    public async Task A_served_carb_entry_whose_fat_was_stored_as_0_for_unknown_stays_served()
+    {
+        _time.Now = Morning.AddMinutes(5);
+        var writer = Writer();
+        var log = Unmeasured("toast", Morning, "Toast");
+        log.CarbsGrams = 30;
+        await writer.WriteAsync([log], asCarbs: true, toLoops: true, WriteOrigin.Live, default);
+        await _db.ConnectorFoodEntries.ExecuteUpdateAsync(
+            s => s.SetProperty(e => e.Fat, 0m).SetProperty(e => e.Protein, 0m).SetProperty(e => e.Energy, 0m));
+        await _db.CarbIntakes.ExecuteUpdateAsync(s => s.SetProperty(c => c.FatGrams, 0d).SetProperty(c => c.ProteinGrams, 0d));
+        _db.ChangeTracker.Clear();
+        var served = (await IntakesAsync()).Single().Id;
+
+        await writer.WriteAsync([log], asCarbs: true, toLoops: true, WriteOrigin.Live, default);
+
+        (await IntakesAsync()).Should().ContainSingle().Which.Id.Should().Be(served);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_log_whose_carbs_become_known_gets_its_own_carb_entry_only_when_no_other_holds_it(bool stillLinked)
+    {
+        var writer = Writer();
+        await writer.WriteAsync([Unmeasured("soup", Morning, "Soup")], asCarbs: true, toLoops: true, WriteOrigin.Live, default);
+        var soup = (await EntriesAsync()).Single().Id;
+        var pump = new CarbIntakeEntity
+        {
+            Id = Guid.CreateVersion7(),
+            TenantId = _db.TenantId,
+            Timestamp = Morning.UtcDateTime,
+            Carbs = 48,
+            DataSource = "loop",
+        };
+        _db.CarbIntakes.Add(pump);
+        if (stillLinked)
+            _db.TreatmentFoods.Add(new TreatmentFoodEntity { Id = soup, TenantId = _db.TenantId, CarbIntakeId = pump.Id, CarbsUnknown = true });
+        await _db.SaveChangesAsync();
+        await _db.ConnectorFoodEntries.ExecuteUpdateAsync(s => s
+            .SetProperty(e => e.Status, ConnectorFoodEntryStatus.Matched)
+            .SetProperty(e => e.MatchedCarbIntakeId, pump.Id));
+        _db.ChangeTracker.Clear();
+
+        await writer.WriteAsync([Log("soup", Morning, "LUNCH", "Soup", 12)], asCarbs: true, toLoops: true, WriteOrigin.Live, default);
+
+        (await IntakesAsync()).Select(c => c.Carbs).Should().BeEquivalentTo(stillLinked ? new[] { 48d } : [48d, 12d]);
+        (await _db.TreatmentFoods.AsNoTracking().SingleAsync()).Carbs.Should().Be(12);
+    }
+
+    [Theory]
+    [InlineData(true, 1)]
+    [InlineData(false, 2)]
+    public async Task A_log_that_waits_for_a_match_gets_no_carb_entry_while_a_meal_still_has_its_food(bool stillInTheMeal, int intakes)
+    {
+        var writer = Writer();
+        await writer.WriteAsync([Unmeasured("soup", Morning, "Soup")], asCarbs: true, toLoops: true, WriteOrigin.Live, default);
+        var pump = new CarbIntakeEntity
+        {
+            Id = Guid.CreateVersion7(),
+            TenantId = _db.TenantId,
+            Timestamp = Morning.UtcDateTime,
+            Carbs = 48,
+            DataSource = "loop",
+        };
+        _db.CarbIntakes.Add(pump);
+        if (stillInTheMeal)
+            _db.TreatmentFoods.Add(new TreatmentFoodEntity
+            {
+                Id = (await EntriesAsync()).Single().Id,
+                TenantId = _db.TenantId,
+                CarbIntakeId = pump.Id,
+                CarbsUnknown = true,
+            });
+        await _db.SaveChangesAsync();
+        _db.ChangeTracker.Clear();
+
+        await writer.WriteAsync([Log("soup", Morning, "LUNCH", "Soup", 12)], asCarbs: true, toLoops: true, WriteOrigin.Live, default);
+
+        (await IntakesAsync()).Should().HaveCount(intakes);
+    }
+
+    [Fact]
+    public async Task A_log_linked_to_the_carb_entry_of_another_log_never_changes_or_removes_it()
+    {
+        var writer = Writer();
+        await writer.WriteAsync([Day[0], Unmeasured("soup", Morning.AddHours(1), "Soup")], asCarbs: true, toLoops: true, WriteOrigin.Live, default);
+        var porridge = (await IntakesAsync()).Single();
+        var soup = (await EntriesAsync()).Single(e => e.FoodName == "Soup").Id;
+        await _db.ConnectorFoodEntries.Where(e => e.Id == soup).ExecuteUpdateAsync(s => s
+            .SetProperty(e => e.Status, ConnectorFoodEntryStatus.Matched)
+            .SetProperty(e => e.MatchedCarbIntakeId, porridge.Id));
+        _db.ChangeTracker.Clear();
+
+        await writer.WriteAsync([Log("soup", Morning.AddHours(1), "LUNCH", "Soup", 12)], asCarbs: true, toLoops: true, WriteOrigin.Live, default);
+        await writer.ReconcileAsync(Morning.AddMinutes(30), Morning.AddHours(2), new HashSet<string>(), default);
+
+        (await IntakesAsync()).Should().ContainSingle().Which.Should().Match<CarbIntakeEntity>(c => c.Id == porridge.Id && c.Carbs == 40);
+    }
+
     [Fact]
     public async Task A_log_imported_as_it_was_eaten_is_held_while_meals_are_not_sent_to_the_loop()
     {
@@ -501,11 +647,7 @@ public sealed class GoogleHealthNutritionWriterTests : IAsyncLifetime
         served.Carbs = 30;
         if (heldByTheEdit)
         {
-            var factory = _db.AsFactory();
-            var holds = new FoodLogCarbHolds(
-                Intakes(), new TreatmentFoodRepository(factory),
-                new ConnectorFoodEntryRepository(factory, NullLogger<ConnectorFoodEntryRepository>.Instance, time: TimeProvider.System), _audit);
-            await holds.HoldAsync((await Intakes().GetByIdAsync(served.Id))!, served, WriteOrigin.Live, default);
+            await Holds().HoldAsync((await Intakes().GetByIdAsync(served.Id))!, served, WriteOrigin.Live, default);
         }
         else
         {
@@ -521,6 +663,120 @@ public sealed class GoogleHealthNutritionWriterTests : IAsyncLifetime
         var held = (await IntakesAsync()).Single();
         (held.SyncIdentifier!.EndsWith(FoodLogCarbs.HeldSuffix), held.Carbs, held.Timestamp)
             .Should().Be((true, 30d, Morning.AddMinutes(9).UtcDateTime));
+    }
+
+    [Fact]
+    public async Task A_served_carb_entry_held_for_a_persons_edit_is_written_again_when_meals_count_as_carbs_again()
+    {
+        var writer = Writer();
+        _time.Now = Morning.AddMinutes(25);
+        await writer.WriteAsync([Day[0]], asCarbs: true, toLoops: true, WriteOrigin.Live, default);
+        var served = (await Intakes().GetByIdAsync((await IntakesAsync()).Single().Id))!;
+        var edited = FoodLogCarbHolds.CopyOf(served);
+        edited.Carbs = 45;
+
+        (await Holds().HoldAsync(served, edited, WriteOrigin.Live, default))!.Carbs.Should().Be(45);
+        (await _db.CarbIntakes.IgnoreQueryFilters().AsNoTracking().Where(c => c.Id == served.Id)
+                .Select(c => EF.Property<bool>(c, NocturneDbContext.DeletedByUserProperty)).SingleAsync())
+            .Should().BeFalse("the person edited the entry and deleted nothing");
+
+        await writer.SwitchAsync(asCarbs: false, default);
+        await writer.WriteAsync([Day[0]], asCarbs: true, toLoops: true, WriteOrigin.Live, default);
+        (await IntakesAsync()).Should().ContainSingle();
+    }
+
+    /// <summary>
+    /// A served entry a person edited, whose held copy they then deleted, and restored in the form loops read: the
+    /// log is live again under one form, and deleted by a person under the other.
+    /// </summary>
+    private async Task<(Guid Restored, Guid Entry)> RestoredServedEntryAsync(GoogleHealthNutritionWriter writer)
+    {
+        _time.Now = Morning.AddMinutes(5);
+        await writer.WriteAsync(Day[..1], asCarbs: true, toLoops: true, WriteOrigin.Live, default);
+        var served = (await Intakes().GetByIdAsync((await IntakesAsync()).Single().Id))!;
+        var edited = FoodLogCarbHolds.CopyOf(served);
+        edited.Carbs = 45;
+        var held = (await Holds().HoldAsync(served, edited, WriteOrigin.Live, default))!;
+        _db.ChangeTracker.Clear();
+        await Intakes().DeleteAsync(held.Id, WriteOrigin.Live);
+        _db.ChangeTracker.Clear();
+        await _db.CarbIntakes.IgnoreQueryFilters().Where(c => c.Id == held.Id)
+            .ExecuteUpdateAsync(set => set.SetProperty(c => EF.Property<bool>(c, NocturneDbContext.DeletedByUserProperty), true));
+        await Intakes().RestoreAsync(served.Id, WriteOrigin.Live);
+        _db.ChangeTracker.Clear();
+        (await IntakesAsync()).Select(c => c.Id).Should().Equal(served.Id);
+        return (served.Id, (await EntriesAsync()).Single().Id);
+    }
+
+    /// <summary>A delete of another connector's data left it, and names the intake whose food line the entry had.</summary>
+    [Fact]
+    public async Task What_a_delete_left_of_a_matched_entry_follows_the_food_lines_to_the_held_copy()
+    {
+        _time.Now = Morning.AddMinutes(5);
+        await Writer().WriteAsync(Day[..1], asCarbs: true, toLoops: true, WriteOrigin.Live, default);
+        var served = (await Intakes().GetByIdAsync((await IntakesAsync()).Single().Id))!;
+        _db.ConnectorFoodEntries.Add(new ConnectorFoodEntryEntity
+        {
+            Id = Guid.CreateVersion7(),
+            TenantId = _db.TenantId,
+            ConnectorSource = "myfitnesspal-connector",
+            ExternalEntryId = "left",
+            Status = ConnectorFoodEntryStatus.Deleted,
+            MatchedCarbIntakeId = served.Id,
+        });
+        await _db.SaveChangesAsync();
+        _db.ChangeTracker.Clear();
+
+        var held = (await Holds().HoldAsync(served, FoodLogCarbHolds.CopyOf(served), WriteOrigin.Live, default))!;
+
+        _db.ChangeTracker.Clear();
+        (await _db.ConnectorFoodEntries.SingleAsync(e => e.ExternalEntryId == "left")).MatchedCarbIntakeId.Should().Be(held.Id);
+    }
+
+    [Fact]
+    public async Task A_change_in_Google_of_a_restored_served_entry_is_held_though_a_person_deleted_the_held_copy_before()
+    {
+        var writer = Writer();
+        var (restored, entry) = await RestoredServedEntryAsync(writer);
+
+        await writer.WriteAsync([Log("a", Morning, "BREAKFAST", "Porridge", 50)], asCarbs: true, toLoops: true, WriteOrigin.Live, default);
+
+        var held = (await IntakesAsync()).Should().ContainSingle().Subject;
+        (held.Id == restored, held.SyncIdentifier, held.Carbs).Should().Be((false, FoodLogCarbs.Held(entry), 50d));
+        (await EntriesAsync()).Single().MatchedCarbIntakeId.Should().Be(held.Id);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_restored_served_entry_is_written_again_when_meals_count_as_carbs_again(bool edited)
+    {
+        var writer = Writer();
+        var (restored, _) = await RestoredServedEntryAsync(writer);
+        if (edited)
+        {
+            var served = (await Intakes().GetByIdAsync(restored))!;
+            var edit = FoodLogCarbHolds.CopyOf(served);
+            edit.Carbs = 50;
+            await Holds().HoldAsync(served, edit, WriteOrigin.Live, default);
+            _db.ChangeTracker.Clear();
+        }
+
+        await writer.SwitchAsync(asCarbs: false, default);
+        await writer.WriteAsync(Day[..1], asCarbs: true, toLoops: true, WriteOrigin.Live, default);
+
+        (await IntakesAsync()).Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task Stopping_meals_to_the_loop_holds_a_restored_served_entry_though_a_person_deleted_the_held_copy_before()
+    {
+        var writer = Writer();
+        var (_, entry) = await RestoredServedEntryAsync(writer);
+
+        await writer.HoldServedAsync(default);
+
+        (await IntakesAsync()).Select(c => (c.SyncIdentifier, c.Carbs)).Should().Equal((FoodLogCarbs.Held(entry), 40d));
     }
 
     [Fact]

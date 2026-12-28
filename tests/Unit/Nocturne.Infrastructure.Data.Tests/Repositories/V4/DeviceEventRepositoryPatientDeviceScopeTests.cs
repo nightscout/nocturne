@@ -90,11 +90,25 @@ public class DeviceEventRepositoryPatientDeviceScopeTests : IDisposable
         SeedEvent(DeviceEventType.SensorChange, firstChange, firstSensor);
         SeedEvent(DeviceEventType.SensorChange, secondChange, secondSensor);
 
-        var latest = await _repo.GetLatestByEventTypesAsync([DeviceEventType.SensorChange], firstSensor);
+        var latest = await _repo.GetLatestByEventTypesAsync([DeviceEventType.SensorChange], firstSensor, null);
 
         latest.Should().NotBeNull();
         latest!.Timestamp.Should().Be(firstChange);
         latest.PatientDeviceId.Should().Be(firstSensor);
+    }
+
+    [Fact]
+    public async Task GetLatestByEventTypesAsync_WithACutoff_IgnoresAnEventDatedAfterIt()
+    {
+        var pump = SeedDevice("Pump", "Any");
+        var change = new DateTime(2026, 8, 1, 6, 0, 0, DateTimeKind.Utc);
+        SeedEvent(DeviceEventType.SiteChange, change, pump);
+        SeedEvent(DeviceEventType.SiteChange, change.AddHours(3), pump);
+
+        var latest = await _repo.GetLatestByEventTypesAsync(
+            [DeviceEventType.SiteChange], patientDeviceId: null, asOf: change.AddHours(2));
+
+        latest!.Timestamp.Should().Be(change);
     }
 
     [Fact]
@@ -106,7 +120,7 @@ public class DeviceEventRepositoryPatientDeviceScopeTests : IDisposable
         SeedEvent(DeviceEventType.SiteChange, linked, pump);
         SeedEvent(DeviceEventType.SiteChange, new DateTime(2026, 8, 5, 6, 0, 0, DateTimeKind.Utc), null);
 
-        var latest = await _repo.GetLatestByEventTypesAsync([DeviceEventType.SiteChange], pump);
+        var latest = await _repo.GetLatestByEventTypesAsync([DeviceEventType.SiteChange], pump, null);
 
         latest.Should().NotBeNull();
         latest!.Timestamp.Should().Be(linked);
@@ -123,7 +137,7 @@ public class DeviceEventRepositoryPatientDeviceScopeTests : IDisposable
         SeedEvent(DeviceEventType.SensorChange, secondChange, secondSensor);
         SeedEvent(DeviceEventType.SensorChange, new DateTime(2026, 7, 1, 6, 0, 0, DateTimeKind.Utc), null);
 
-        var latest = await _repo.GetLatestByEventTypesAsync([DeviceEventType.SensorChange]);
+        var latest = await _repo.GetLatestByEventTypesAsync([DeviceEventType.SensorChange], null, null);
 
         latest.Should().NotBeNull();
         latest!.Timestamp.Should().Be(secondChange);
@@ -138,7 +152,7 @@ public class DeviceEventRepositoryPatientDeviceScopeTests : IDisposable
 
         SeedEvent(DeviceEventType.PumpBatteryChange, new DateTime(2026, 8, 5, 6, 0, 0, DateTimeKind.Utc), otherPump);
 
-        var latest = await _repo.GetLatestByEventTypesAsync([DeviceEventType.PumpBatteryChange], pump);
+        var latest = await _repo.GetLatestByEventTypesAsync([DeviceEventType.PumpBatteryChange], pump, null);
 
         latest.Should().BeNull();
     }

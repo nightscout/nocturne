@@ -93,6 +93,57 @@ public class ActiveAtReadsTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task An_open_exercise_is_active_for_its_longest_run_and_unknown_until_a_later_start()
+    {
+        var start = Instant - StateSpanLongestRun.Duration;
+        await SeedAsync(db => db.StateSpans.AddRange(
+            new StateSpanEntity
+            {
+                Id = Guid.CreateVersion7(),
+                Category = "Exercise",
+                State = "Running",
+                Source = "a",
+                StartTimestamp = start,
+            },
+            new StateSpanEntity
+            {
+                Id = Guid.CreateVersion7(),
+                Category = "Exercise",
+                State = "Walking",
+                Source = "b",
+                StartTimestamp = Instant.AddHours(1),
+                EndTimestamp = Instant.AddHours(2),
+            }));
+
+        async Task<(bool Active, bool Unknown)> ReadAsync(DateTime at) =>
+            (await WithScopeAsync(s => StateSpans(s).GetActiveAtAsync(StateSpanCategory.Exercise, null, at)) is not null,
+                await WithScopeAsync(s => StateSpans(s).IsOverrunAtAsync(StateSpanCategory.Exercise, null, at)));
+
+        (await ReadAsync(Instant)).Should().Be((true, false));
+        (await ReadAsync(Instant.AddMilliseconds(1))).Should().Be((false, true));
+        (await ReadAsync(Instant.AddHours(1))).Should().Be((true, false));
+        (await ReadAsync(Instant.AddHours(2))).Should().Be((false, false));
+    }
+
+    [Fact]
+    public async Task An_exercise_with_no_end_is_listed_active_until_its_longest_run_is_past()
+    {
+        var now = DateTime.UtcNow;
+        var (running, overrun) = (Guid.CreateVersion7(), Guid.CreateVersion7());
+        await SeedAsync(db => db.StateSpans.AddRange(
+            new StateSpanEntity { Id = running, Category = "Exercise", State = "Running", Source = "a", StartTimestamp = now.AddHours(-1) },
+            new StateSpanEntity { Id = overrun, Category = "Exercise", State = "Running", Source = "a", StartTimestamp = now.AddHours(-30) }));
+
+        Task<Guid?[]> ListAsync(bool? active, DateTime? from = null) => WithScopeAsync(async s =>
+            (await StateSpans(s).GetStateSpansAsync(StateSpanCategory.Exercise, from: from, active: active)).Select(x => x.RecordId).ToArray());
+
+        (await ListAsync(active: true)).Should().Equal(running);
+        (await ListAsync(active: false)).Should().Equal(overrun);
+        (await ListAsync(active: null, from: now.AddHours(-5))).Should().Equal(running);
+        (await ListAsync(active: null, from: now.AddHours(-7))).Should().Equal(running, overrun);
+    }
+
+    [Fact]
     public async Task An_alert_excursion_ending_exactly_at_the_instant_was_open_at_it()
     {
         var rule = new AlertRuleEntity { Id = Guid.CreateVersion7(), Name = "Low" };

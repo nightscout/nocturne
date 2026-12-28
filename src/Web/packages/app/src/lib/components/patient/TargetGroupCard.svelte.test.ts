@@ -1,6 +1,7 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { page as pageState } from "$app/state";
 import { DiabetesPopulation, type TargetGroupState } from "@nocturne/api-client";
 
 let group: DiabetesPopulation;
@@ -61,6 +62,7 @@ vi.mock("#lib/api/generated/profiles.generated.remote.js", async () => {
             therapySettings: therapy_settings,
             origins: therapy_settings.map(({ profileName }) => ({
               profileName,
+              displayName: `${profileName} (shown)`,
               isEditable: !uploaded.includes(profileName),
             })),
             defaultProfileName: default_profile_name,
@@ -82,6 +84,7 @@ const suggestion = () => page.getByTestId("target-group-suggestion");
 
 describe("TargetGroupCard", () => {
   beforeEach(() => {
+    pageState.data = { effectivePermissions: ["therapy.readwrite"] };
     group = DiabetesPopulation.Type1Adult;
     set_args = [];
     range_writes = [];
@@ -132,7 +135,7 @@ describe("TargetGroupCard", () => {
     await expect.poll(() => set_args).toEqual([{ group: DiabetesPopulation.PregnancyType1 }]);
     await expect.element(suggestion()).toBeVisible();
     await expect.element(suggestion()).toMatchTextContent(/63/);
-    await expect.element(suggestion()).toMatchTextContent(/default profile, “Weekend”/);
+    await expect.element(suggestion()).toMatchTextContent(/default profile, “Weekend \(shown\)”/);
     expect(range_writes).toEqual([]);
 
     await page.getByRole("button", { name: "Use the consensus range" }).click();
@@ -206,5 +209,28 @@ describe("TargetGroupCard", () => {
 
     await expect.element(page.getByText("We could not save the target group.")).toBeVisible();
     expect(suggestion().elements()).toHaveLength(0);
+  });
+
+  it("says that it cannot change, where the page does not, to a reader only", async () => {
+    const view = await render(TargetGroupCard, { explainReadOnly: true });
+    await expect.element(page.getByRole("radiogroup")).toBeVisible();
+    expect(page.getByTestId("cannot-change-note").elements()).toHaveLength(0);
+    await view.unmount();
+
+    pageState.data = { effectivePermissions: ["therapy.read"] };
+    await render(TargetGroupCard, { explainReadOnly: true });
+    await expect.element(page.getByText("You can see this card but not change it.")).toBeVisible();
+  });
+
+  it("shows a reader with therapy.read the group in force and offers no choice", async () => {
+    pageState.data = { effectivePermissions: ["therapy.read"] };
+    group = DiabetesPopulation.Elderly;
+    await renderCard();
+
+    await expect
+      .element(page.getByTestId("target-group-in-force"))
+      .toMatchTextContent(/Older or high risk.*more than 50% of the time in range/);
+    expect(page.getByRole("radio").elements()).toHaveLength(0);
+    expect(page.getByRole("button").elements()).toHaveLength(0);
   });
 });

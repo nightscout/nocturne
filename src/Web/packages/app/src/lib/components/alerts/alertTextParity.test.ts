@@ -22,7 +22,7 @@ import {
   ruleNoticeText,
 } from "@nocturne/bot/alert-text";
 import { missingTherapySettingCopy } from "#lib/utils/missing-therapy-setting.svelte.js";
-import { resolveNotificationLabel } from "#lib/utils/notification-labels.js";
+import { resolveNotificationLabel } from "#lib/utils/notification-labels.svelte.js";
 import { forecastCurveLabel, limitFactWords } from "./alert-labels.svelte";
 import { KNOWN_FACTS, KNOWN_REASONS, heldFactName, heldReason } from "./holdText.svelte";
 import { metPointText } from "./metByText.svelte";
@@ -114,6 +114,13 @@ describe("the app's and the bot's alert text", () => {
         limitOffset: 20,
       },
       { leafId: 4, kind: AlertConditionType.CarbsRequired, value: 12 },
+      {
+        leafId: 5,
+        kind: AlertConditionType.Predicted,
+        curve: ForecastCurve.Iob,
+        offsetMinutes: 0,
+        value: 66,
+      },
     ];
 
     expect(points.map(metPointText)).toEqual(
@@ -229,6 +236,18 @@ describe("the app's and the bot's alert text", () => {
     );
     expect(ruleNoticeText("noLevelZeroChannel", recipient)).toBe(
       app(NotificationLabel.AlertNoLevelZeroChannelSubtitle)
+    );
+    expect(ruleNoticeText("openExercise", recipient)).toBe(
+      app(NotificationLabel.AlertOpenExerciseSubtitle)
+    );
+    expect(ruleNoticeText("openExerciseSilent", recipient)).toBe(
+      app(NotificationLabel.AlertOpenExerciseSilentSubtitle)
+    );
+    expect(ruleNoticeText("openPumpConnection", recipient)).toBe(
+      app(NotificationLabel.AlertOpenPumpConnectionSubtitle)
+    );
+    expect(ruleNoticeText("openPumpConnectionSilent", recipient)).toBe(
+      app(NotificationLabel.AlertOpenPumpConnectionSilentSubtitle)
     );
     expect(forecastOffText(undefined, recipient)).toBe(
       app(NotificationLabel.AlertForecastOffSubtitle)

@@ -12,7 +12,6 @@ internal static class WrappedTestStories
     public static WrappedStory Story(params WrappedSlide[] slides) => new()
     {
         Year = 2026,
-        Final = false,
         From = new DateOnly(2026, 1, 1),
         To = new DateOnly(2026, 12, 3),
         TimeZone = "Australia/Sydney",

@@ -23,7 +23,7 @@ namespace Nocturne.API.Tests.Integration;
 /// Random treatment sequences decomposed two ways leave the same rows in every table a treatment
 /// writes, once the columns that name a row rather than describe it are normalised.
 /// </summary>
-[Collection(ApiIntegrationShards.Three)]
+[Collection(ApiIntegrationShards.Four)]
 [Trait("Category", "Integration")]
 public partial class TreatmentBatchEquivalenceTests : ApiIntegrationTestBase
 {

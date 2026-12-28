@@ -45,6 +45,9 @@ public class TempBasalOriginCorroboratorFixture() : MigratedDatabase("temp_basal
     /// <summary>A Glooko Manual temp written before the connector kept the flag, beside a snapshot proposing its rate.</summary>
     internal static readonly Guid GlookoManual = Guid.Parse("70000000-0000-7000-8000-000000000011");
 
+    /// <summary>A Trio temp whose uploader named its snapshot, beside another that proposed another rate.</summary>
+    internal static readonly Guid UploaderLinked = Guid.Parse("70000000-0000-7000-8000-000000000012");
+
     internal static readonly Guid LoopPhoneSnapshot = Guid.Parse("50000000-0000-7000-8000-000000000004");
     internal static readonly Guid PhoneSnapshot = Guid.Parse("50000000-0000-7000-8000-000000000008");
     internal static readonly Guid TrioMirroredSnapshot = Guid.Parse("50000000-0000-7000-8000-000000000009");
@@ -255,6 +258,8 @@ public class TempBasalOriginCorroboratorFixture() : MigratedDatabase("temp_basal
               ('{{GlookoManual}}', '{{TenantA}}', '2026-08-02T04:00:00Z', 0.9, NULL, NULL, 'glooko-connector', 'Manual', '2026-08-02T00:00:00Z');
             INSERT INTO temp_basals (id, tenant_id, start_timestamp, rate, device, app, data_source, origin, legacy_id, sys_updated_at)
             VALUES ('{{Tidepool}}', '{{TenantA}}', '2026-08-01T23:00:00Z', 0.85, 'tidepool', 'tidepool', 'nightscout-connector', 'Manual', 'ns-Tidepool', '2026-08-02T00:00:00Z');
+            INSERT INTO temp_basals (id, tenant_id, start_timestamp, rate, device, app, origin, origin_evidence, aps_snapshot_id, sys_updated_at)
+            VALUES ('{{UploaderLinked}}', '{{TenantA}}', '2026-08-01T13:03:00Z', 1.2, 'Trio', 'Trio', 'Algorithm', 'Uploader', '{{SnapshotA}}', '2026-08-02T00:00:00Z');
             """);
 
         await conn.PinTenantAsync(TenantB);
@@ -302,6 +307,15 @@ public class TempBasalOriginCorroboratorTests(TempBasalOriginCorroboratorFixture
         Rows[TempBasalOriginCorroboratorFixture.ByHand].Should().BeEquivalentTo(new
         {
             Origin = "Manual", Evidence = "Snapshot", SnapshotId = (Guid?)null,
+        });
+    }
+
+    [Fact]
+    public void A_temp_whose_uploader_named_its_snapshot_is_that_loops_though_a_nearer_one_proposed_another_rate()
+    {
+        Rows[TempBasalOriginCorroboratorFixture.UploaderLinked].Should().BeEquivalentTo(new
+        {
+            Origin = "Algorithm", Evidence = "Snapshot", SnapshotId = (Guid?)TempBasalOriginCorroboratorFixture.SnapshotA,
         });
     }
 

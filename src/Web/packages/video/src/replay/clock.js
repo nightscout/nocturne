@@ -12,4 +12,9 @@ globalThis.Date = class extends RealDate {
   static now() {
     return capturedAt;
   }
+  // A render replaces `Date` before this runs, with one whose instances never have this class: a
+  // chart that asks `instanceof Date` would read its dates as numbers.
+  static [Symbol.hasInstance](value) {
+    return value instanceof RealDate;
+  }
 };

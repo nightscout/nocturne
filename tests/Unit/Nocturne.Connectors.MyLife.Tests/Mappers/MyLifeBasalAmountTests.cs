@@ -62,6 +62,10 @@ public class MyLifeBasalAmountTests
             .Should().Equal((0, 0.8, 24), (24, 0.7, 25), (25, 0.5, null));
 
     [Fact]
+    public void ANegativeAmountIsAnUnknownRate() =>
+        Spans(Amount(1, -0.5)).Should().Equal((1, null, null));
+
+    [Fact]
     public void ARateThatCannotBeReadCoversNothing() =>
         Spans(Amount(0, 0.5), Rate(1.5, "\"1.234,5\""), Amount(2, 0.6), Amount(3, 0.7))
             .Should().Equal((0, 0.5, 1.5), (1.5, null, 2), (2, 0.6, 3), (3, 0.7, null));
@@ -117,6 +121,12 @@ public class MyLifeBasalAmountTests
     public void AProgramAtTheScheduledRateKeepsItsAmounts() =>
         OriginAt(2, Amount(0, 0.8), Program(1, "\"ValueInUperH\": 0.8", 3), Amount(2, 0.8))
             .Should().Be(TempBasalOrigin.Manual);
+
+    [Fact]
+    public void TheScheduledAmountAtTheStartOfAProgramDoesNotShowAStop() =>
+        MyLifeStateSpanMapper.MapTempBasals([Amount(0, 0.8), Program(1, "\"Percentage\": 50", 3), Amount(1, 0.8)])
+            .Should().ContainSingle(t => t.Rate == 0.8 && t.StartTimestamp == Start.AddHours(1))
+            .Which.Origin.Should().Be(TempBasalOrigin.Manual);
 
     [Fact]
     public void AMarkedRateThatCannotBeReadDoesNotMakeAnAmountShowAStop() =>

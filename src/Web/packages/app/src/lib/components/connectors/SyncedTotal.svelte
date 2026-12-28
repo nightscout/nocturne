@@ -1,6 +1,6 @@
 <!--
   @component
-  How many items a sync handed over to be saved, which includes those of a save that failed.
+  How many items a sync saved, of every kind of data. Those of a save that failed are not counted.
 -->
 <script lang="ts">
   import type { SyncResult } from "@nocturne/api-client";

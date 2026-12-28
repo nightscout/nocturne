@@ -68,16 +68,16 @@ public class NightscoutWriteBackSinkEndpointTests
     }
 
     private NightscoutTreatmentWriteBackSink TreatmentSink(RecordingHttpMessageHandler h)
-        => new(Client(h), LoaderFor(_config), _breaker, Mock.Of<ITenantAccessor>(), Mock.Of<IWriteBackSentRecords>(), NullLogger<NightscoutTreatmentWriteBackSink>.Instance);
+        => new(Client(h), LoaderFor(_config), _breaker, Mock.Of<ITenantAccessor>(), SentRecords.None, NullLogger<NightscoutTreatmentWriteBackSink>.Instance);
 
     private NightscoutDeviceStatusWriteBackSink DeviceStatusSink(RecordingHttpMessageHandler h)
-        => new(Client(h), LoaderFor(_config), _breaker, Mock.Of<ITenantAccessor>(), NullLogger<NightscoutDeviceStatusWriteBackSink>.Instance);
+        => new(Client(h), LoaderFor(_config), _breaker, Mock.Of<ITenantAccessor>(), Mock.Of<IWriteBackSentIds<DeviceStatus>>(), NullLogger<NightscoutDeviceStatusWriteBackSink>.Instance);
 
     private NightscoutProfileWriteBackSink ProfileSink(RecordingHttpMessageHandler h)
-        => new(Client(h), LoaderFor(_config), _breaker, Mock.Of<ITenantAccessor>(), NullLogger<NightscoutProfileWriteBackSink>.Instance);
+        => new(Client(h), LoaderFor(_config), _breaker, Mock.Of<ITenantAccessor>(), Mock.Of<IWriteBackSentIds<Profile>>(), NullLogger<NightscoutProfileWriteBackSink>.Instance);
 
     private NightscoutFoodWriteBackSink FoodSink(RecordingHttpMessageHandler h)
-        => new(Client(h), LoaderFor(_config), _breaker, Mock.Of<ITenantAccessor>(), NullLogger<NightscoutFoodWriteBackSink>.Instance);
+        => new(Client(h), LoaderFor(_config), _breaker, Mock.Of<ITenantAccessor>(), Mock.Of<IWriteBackSentIds<Food>>(), NullLogger<NightscoutFoodWriteBackSink>.Instance);
 
     private NightscoutActivityWriteBackSink ActivitySink(RecordingHttpMessageHandler h)
         => new(Client(h), LoaderFor(_config), _breaker, Mock.Of<ITenantAccessor>(), Mock.Of<IDecomposedActivityKeys>(), NullLogger<NightscoutActivityWriteBackSink>.Instance);
@@ -320,7 +320,7 @@ public class NightscoutWriteBackSinkEndpointTests
             new Treatment { Id = "1", EventType = "Correction Bolus", DataSource = "nocturne" });
         await DeviceStatusSink(deviceStatus).OnCreatedAsync(new DeviceStatus { Id = "1", Device = "pump" });
 
-        _breaker.IsOpen(Guid.Empty, NightscoutBreakerTraffic.WriteBack).Should().BeTrue();
+        _breaker.IsWriteBackOpen(Guid.Empty).Should().BeTrue();
         treatments.RequestCount.Should().Be(0);
         deviceStatus.RequestCount.Should().Be(0);
     }
@@ -347,7 +347,7 @@ public class NightscoutWriteBackSinkEndpointTests
         await EntrySink(tenantB, tenantBConfig, Guid.NewGuid())
             .OnCreatedAsync(new Entry { Id = "2", Sgv = 130, DataSource = "nocturne" });
 
-        _breaker.IsOpen(tenantAId, NightscoutBreakerTraffic.WriteBack).Should().BeTrue();
+        _breaker.IsWriteBackOpen(tenantAId).Should().BeTrue();
         tenantB.RequestCount.Should().Be(1);
     }
 

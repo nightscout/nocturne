@@ -179,13 +179,17 @@ public class SecretEncryptionService : ISecretEncryptionService
         var decrypted = new Dictionary<string, string>(encryptedSecrets.Count);
         foreach (var (key, value) in encryptedSecrets)
         {
-            try
+            if (string.IsNullOrEmpty(value))
             {
-                decrypted[key] = string.IsNullOrEmpty(value) ? string.Empty : Decrypt(value);
+                decrypted[key] = string.Empty;
             }
-            catch (Exception ex)
+            else if (TryDecrypt(value, out var plaintext))
             {
-                _logger.LogWarning(ex, "Failed to decrypt secret for key {Key}", key);
+                decrypted[key] = plaintext;
+            }
+            else
+            {
+                _logger.LogWarning("Failed to decrypt secret for key {Key}", key);
                 decrypted[key] = string.Empty;
             }
         }

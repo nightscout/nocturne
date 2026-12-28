@@ -1,6 +1,7 @@
 using System.Net;
 using FluentAssertions;
 using Nocturne.API.Services.Relay;
+using Nocturne.Tests.Shared.Infrastructure;
 using Nocturne.Tests.Shared.Logging;
 using Xunit;
 
@@ -10,7 +11,7 @@ namespace Nocturne.API.Tests.Services.Relay;
 [Trait("Category", "Unit")]
 public sealed class RelayKeyFetchTests : IAsyncLifetime
 {
-    private static readonly TimeSpan Wait = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan Wait = Eventually.DefaultPatience;
     private static readonly TimeSpan Tick = TimeSpan.FromTicks(1);
 
     private readonly RelayRig _rig = new();
@@ -150,6 +151,32 @@ public sealed class RelayKeyFetchTests : IAsyncLifetime
         (await IsSignedAsync()).Should().BeFalse();
         (await _entitlements.IsSignedByRelayAsync(held, "JWT", CancellationToken.None)).Should().BeTrue();
         _endpoint.Requests.Should().Be(2);
+    }
+
+    [Theory]
+    [InlineData("{}")]
+    [InlineData("""{"keys":[]}""")]
+    [InlineData("""{"keys":[{"kty":"RSA","kid":"rsa-1","n":"AQAB","e":"AQAB"},{"kty":"EC","crv":"P-256","kid":"bad","x":"AA","y":"AA"}]}""")]
+    public async Task AnAnswerWithNoUsableKeyIsAFailedFetchThatKeepsTheKeysHeld(string keySet)
+    {
+        var held = Token();
+        (await _entitlements.IsSignedByRelayAsync(held, "JWT", CancellationToken.None)).Should().BeTrue();
+        _rig.Relay.RotateSigningKey();
+        _rig.Time.Advance(TimeSpan.FromMinutes(1));
+        _endpoint.Answer = _ => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(keySet) });
+
+        (await IsSignedAsync()).Should().BeFalse();
+        (await _entitlements.IsSignedByRelayAsync(held, "JWT", CancellationToken.None)).Should().BeTrue();
+        _log.Warnings.Should().ContainSingle().Which.Should().Contain("signing keys");
+
+        _endpoint.Answer = KeysAsync;
+        _rig.Time.Advance(TimeSpan.FromSeconds(5) - Tick);
+        (await IsSignedAsync()).Should().BeFalse();
+        _endpoint.Requests.Should().Be(2);
+
+        _rig.Time.Advance(Tick);
+        (await IsSignedAsync()).Should().BeTrue();
+        _endpoint.Requests.Should().Be(3);
     }
 
     private string Token() => _rig.Relay.Mint("instance-1", "jkt", type: "JWT");

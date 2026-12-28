@@ -36,7 +36,6 @@ public class ClockReadGuardTests
         "src/API/Nocturne.API/Services/Health",
         "src/API/Nocturne.API/Services/Notifications",
         "src/API/Nocturne.API/Services/SetupHub",
-        "src/API/Nocturne.API/Services/Compatibility",
         "src/API/Nocturne.API/Services/Platform",
         "src/API/Nocturne.API/Services/Connectors",
         "src/API/Nocturne.API/Services/Identity",

@@ -183,6 +183,22 @@ public class AuthorizationServiceTokenExchangeTests : IDisposable
     }
 
     [Theory]
+    [InlineData("token=noc_nightguardtoken", true)]
+    [InlineData("token=token=noc_nightguardtoken", false)]
+    [InlineData("token=", false)]
+    [InlineData("Token=noc_nightguardtoken", false)]
+    public async Task GenerateJwtFromAccessTokenAsync_TakesTheTokenOfATokenLink(string segment, bool found)
+    {
+        SeedGrant("noc_nightguardtoken");
+        SetupActiveSubject();
+        SetupMintedJwt();
+
+        var result = await _authorizationService.GenerateJwtFromAccessTokenAsync(segment);
+
+        Assert.Equal(found ? "minted.jwt.token" : null, result?.Token);
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public async Task GenerateJwtFromAccessTokenAsync_NocToken_CarriesTheGrantsHistoryLimit(bool limitTo24Hours)

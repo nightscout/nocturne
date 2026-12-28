@@ -1,3 +1,4 @@
+using System.Data;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Nocturne.Core.Contracts.Auth;
@@ -247,7 +248,7 @@ public class SetupOwnerClaimPostgresTests(SetupOwnerClaimPostgresTests.Database 
         await new EfFirstPartyTokenRepository(site.Seeding).CreateAsync(presented);
 
         Task<bool> adoption;
-        Task<bool> refresh;
+        Task<RefreshTokenStanding> refresh;
         if (adoptFirst)
         {
             await using var holding = Context(database.AppConnectionString, Guid.Empty);
@@ -255,7 +256,7 @@ public class SetupOwnerClaimPostgresTests(SetupOwnerClaimPostgresTests.Database 
             await holding.LockMembershipAsync(site.Tenant, holder, Ct);
             adoption = AdoptAsync(site, holder, identity);
             await PostgresLockWaits.UntilWaitingAsync(database.AppConnectionString, 1, adoption);
-            refresh = new EfFirstPartyTokenRepository(site.Seeding).TryRotateAsync(presented.Id, SessionToken(holder));
+            refresh = new EfFirstPartyTokenRepository(site.Seeding).RedeemSessionTokenAsync(presented.Id, SessionToken(holder));
             await PostgresLockWaits.UntilWaitingAsync(database.AppConnectionString, 2, adoption, refresh);
             await held.RollbackAsync();
         }
@@ -264,7 +265,7 @@ public class SetupOwnerClaimPostgresTests(SetupOwnerClaimPostgresTests.Database 
             var gate = new HoldAfterStatement(BeforeStatement.UpdateOf("refresh_tokens"));
             var gated = new SuppliedContextFactory(
                 () => TestContexts.Context(database.AppConnectionString, Guid.Empty, [gate]));
-            refresh = new EfFirstPartyTokenRepository(gated).TryRotateAsync(presented.Id, SessionToken(holder));
+            refresh = new EfFirstPartyTokenRepository(gated).RedeemSessionTokenAsync(presented.Id, SessionToken(holder));
             await gate.Reached.Task.WaitAsync(Eventually.DefaultPatience);
             adoption = AdoptAsync(site, holder, identity);
             await PostgresLockWaits.UntilBlockedAsync(database.AppConnectionString, adoption);
@@ -272,7 +273,7 @@ public class SetupOwnerClaimPostgresTests(SetupOwnerClaimPostgresTests.Database 
         }
 
         (await adoption.WaitAsync(Eventually.DefaultPatience)).Should().BeTrue();
-        (await refresh.WaitAsync(Eventually.DefaultPatience)).Should().Be(!adoptFirst);
+        (await refresh.WaitAsync(Eventually.DefaultPatience)).Should().Be(adoptFirst ? RefreshTokenStanding.SignedOut : RefreshTokenStanding.Live);
         await ShouldHoldOnlyEndedSessionsAsync(holder);
     }
 
@@ -323,6 +324,43 @@ public class SetupOwnerClaimPostgresTests(SetupOwnerClaimPostgresTests.Database 
         (await members.FindMemberAsync(site.Tenant, holder, Ct)).Should().NotBeNull();
         (await members.FindMemberAsync(site.Tenant, site.Owner, Ct)).Should().BeNull();
         await ShouldHoldOnlyEndedSessionsAsync(holder);
+    }
+
+    [Fact]
+    public async Task An_adoption_that_landed_stands_when_the_membership_it_made_is_gone_before_its_commit_is_checked()
+    {
+        var site = await SiteAsync("adopt-gone");
+        var (holder, identity) = await AdoptableHolderAsync(site);
+        var fault = new FirstTransactionFault(TransactionFault.AfterCommit, async () =>
+        {
+            await using var later = Context(database.MigratorConnectionString, site.Tenant);
+            (await later.TenantMembers.Where(m => m.SubjectId == holder).ExecuteDeleteAsync(Ct)).Should().Be(1);
+        });
+        var faulting = new SuppliedContextFactory(() => TestContexts.Context(
+            database.AppConnectionString, Guid.Empty, [fault], o => o.ExecutionStrategy(d => new RetryOnTransientFault(d))));
+
+        var adopted = await new SubjectRepository(faulting, AccountLinkRoutes.Off, time: TimeProvider.System)
+            .AdoptForSetupAsync(site.Owner, holder, identity, site.Slug, Ct);
+
+        fault.Fired.Should().BeTrue();
+        adopted.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Each_attempt_of_an_adoption_is_serializable()
+    {
+        var site = await SiteAsync("adopt-level");
+        var (holder, identity) = await AdoptableHolderAsync(site);
+        var levels = new RecordedIsolationLevels();
+        var fault = new FirstTransactionFault(TransactionFault.BeforeCommit);
+        var faulting = new SuppliedContextFactory(() => TestContexts.Context(
+            database.AppConnectionString, Guid.Empty, [fault, levels], o => o.ExecutionStrategy(d => new RetryOnTransientFault(d))));
+
+        (await new SubjectRepository(faulting, AccountLinkRoutes.Off, time: TimeProvider.System)
+            .AdoptForSetupAsync(site.Owner, holder, identity, site.Slug, Ct)).Should().BeTrue();
+
+        levels.Started.Should().HaveCountGreaterThanOrEqualTo(2);
+        levels.Started.Take(2).Should().OnlyContain(level => level == IsolationLevel.Serializable);
     }
 
     /// <summary>Makes the site's setup owner its owner, and a subject the setup can adopt in its place.</summary>

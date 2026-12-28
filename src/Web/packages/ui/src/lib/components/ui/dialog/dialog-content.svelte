@@ -32,7 +32,7 @@
       fullscreen
         ? "inset-0 h-dvh w-screen text-foreground"
         : "data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 left-[50%] top-[50%] grid w-full max-w-[calc(100%-2rem)] translate-x-[-50%] translate-y-[-50%] gap-4 rounded-lg border p-6 shadow-lg sm:max-w-lg",
-      className,
+      className
     )}
     {...restProps}
   >

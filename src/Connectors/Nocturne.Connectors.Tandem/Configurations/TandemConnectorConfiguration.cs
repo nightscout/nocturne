@@ -23,6 +23,7 @@ namespace Nocturne.Connectors.Tandem.Configurations;
     Manufacturer = "tandem", Relay = false,
     SupportsHistoricalSync = true,
     SupportsManualSync = true,
+    RefusalIsUnproven = true,
     DefaultActiveThresholdMinutes = 180,
     DefaultStaleThresholdMinutes = 360,
     SupportedDataTypes =

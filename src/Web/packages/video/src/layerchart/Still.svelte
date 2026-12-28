@@ -9,7 +9,10 @@
     area: { ...inner.area, motion: "none" },
     xAxis: { ...inner.xAxis, motion: "none" },
     highlight: { ...inner.highlight, motion: "none" },
-    tooltip: { ...inner.tooltip, root: { ...inner.tooltip?.root, motion: "none", fadeDuration: 0, portal: false } },
+    tooltip: {
+      ...inner.tooltip,
+      root: { ...inner.tooltip?.root, motion: "none", fadeDuration: 0, portal: false },
+    },
   });
 </script>
 

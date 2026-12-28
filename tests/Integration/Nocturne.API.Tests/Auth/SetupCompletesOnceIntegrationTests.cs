@@ -118,7 +118,7 @@ public class SetupCompletesOnceIntegrationTests : ApiIntegrationTestBase
     /// <summary>What a completion that lost the claim is answered: what the setup-open check answers once setup has closed.</summary>
     private static string LoserAnswer(Way way) => way == Way.Passkey
         ? "409 This tenant already has an owner."
-        : "redirect /setup?error=setup_already_complete";
+        : "redirect /setup?reason=setup_already_complete";
 
     [Theory]
     [InlineData(Way.Passkey, Way.Passkey)]
@@ -207,7 +207,7 @@ public class SetupCompletesOnceIntegrationTests : ApiIntegrationTestBase
     /// </remarks>
     [Theory]
     [InlineData(Way.Passkey, "400 Start setup again to create the owner account")]
-    [InlineData(Way.Provider, "redirect /setup?error=setup_already_complete")]
+    [InlineData(Way.Provider, "redirect /setup?reason=setup_already_complete")]
     public async Task A_completion_for_a_subject_the_setup_owner_record_does_not_name_stores_nothing(Way way, string refused)
     {
         var step = await OwnerStepAsync("The Operator");

@@ -4,6 +4,8 @@ using Nocturne.Core.Models.V4;
 namespace Nocturne.Core.Contracts.Treatments;
 
 /// <summary>Basal delivered over <c>[Start, End)</c>, in Unix milliseconds, against what was scheduled.</summary>
+/// <param name="Start">Inclusive start, in Unix milliseconds.</param>
+/// <param name="End">Exclusive end, in Unix milliseconds.</param>
 /// <param name="AboveSchedule">The delivered rate less the scheduled one in U/h; below zero where basal was withheld.</param>
 public readonly record struct NetBasalStep(long Start, long End, double AboveSchedule)
 {
@@ -21,7 +23,7 @@ public interface IIobCalculator
     /// (<c>StatisticsService.ClipOverlappingTempBasals</c>), on the model <c>IobCalculator.CalcNetBasal</c>
     /// describes.
     /// </summary>
-    /// <param name="suspensions">Time in them that no temp basal covers delivers no basal.</param>
+    /// <param name="suspensions">See <c>StatisticsService.ClipOverlappingTempBasals</c>.</param>
     /// <param name="deliveredUntil">When temp basals and extended boluses stop delivering; <paramref name="time"/>
     /// when null or later. A reading after the present, such as the carb delay's activity at a future decay time,
     /// passes the present so a running one does not deliver into the future.</param>
@@ -56,9 +58,9 @@ public interface IIobCalculator
     /// <summary>
     /// The steps net basal IOB at <paramref name="time"/> is worked out from, each measured against the schedule as
     /// <see cref="CalculateFromTreatmentsAsync"/> measures it, in start order. A step of
-    /// unknown rate, or with nothing scheduled under it, is not among them.
+    /// unknown rate, with nothing scheduled under it, or that starts before <paramref name="since"/> (Unix
+    /// milliseconds), is not among them.
     /// </summary>
-    /// <param name="since">Steps that start before this, in Unix milliseconds, are left out.</param>
     Task<IReadOnlyList<NetBasalStep>> NetBasalStepsAsync(
         List<TempBasal> tempBasals, PumpSuspensions suspensions, long time, long since, CancellationToken ct = default);
 

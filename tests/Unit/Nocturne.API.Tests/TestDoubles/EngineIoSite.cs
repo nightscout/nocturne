@@ -34,6 +34,9 @@ internal sealed class EngineIoSite(bool refuseWebSockets = false)
 
     public int WebSocketRequests => Volatile.Read(ref _webSocketRequests);
 
+    /// <summary>Whether the site answers a client's Close frame with pings and never with its own.</summary>
+    public bool IgnoresClose { get; set; }
+
     /// <summary>The method and path of each request the site received, a WebSocket handshake included.</summary>
     public ConcurrentQueue<string> Requests { get; } = new();
 
@@ -233,7 +236,7 @@ internal sealed class EngineIoSite(bool refuseWebSockets = false)
     private SemaphoreSlim ConnectsToAnswer(HttpContext context) =>
         _connectsToAnswer.GetOrAdd(context.Request.Query["sid"].ToString(), _ => new SemaphoreSlim(0));
 
-    private static async Task AnswerWebSocketAsync(WebSocket socket, CancellationToken aborted)
+    private async Task AnswerWebSocketAsync(WebSocket socket, CancellationToken aborted)
     {
         var buffer = new byte[4096];
         try
@@ -242,7 +245,15 @@ internal sealed class EngineIoSite(bool refuseWebSockets = false)
             {
                 var received = await socket.ReceiveAsync(buffer, aborted);
                 if (received.MessageType == WebSocketMessageType.Close)
+                {
+                    while (IgnoresClose)
+                    {
+                        await SendAsync(socket, "2", aborted);
+                        await Task.Delay(TimeSpan.FromMilliseconds(100), aborted);
+                    }
+
                     return;
+                }
 
                 if (Encoding.UTF8.GetString(buffer, 0, received.Count) is "5" or ['4', '0', ..])
                 {

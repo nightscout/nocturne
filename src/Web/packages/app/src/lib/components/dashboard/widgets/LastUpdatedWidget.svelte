@@ -1,5 +1,6 @@
 <script lang="ts">
   import WidgetCard from "./WidgetCard.svelte";
+  import { NotAvailable } from "#lib/components/shared/index.js";
   import BatteryCharging from "@lucide/svelte/icons/battery-charging";
   import BatteryFull from "@lucide/svelte/icons/battery-full";
   import BatteryLow from "@lucide/svelte/icons/battery-low";
@@ -8,6 +9,7 @@
   import { onMount } from "svelte";
   import { relativeAge, time, typedPercent } from "#lib/utils/formatting.js";
   import { Now } from "#lib/hooks/now.svelte.js";
+  import { serverTime } from "#lib/stores/server-clock.svelte.js";
   import { getRealtimeStore } from "#lib/stores/realtime-store.svelte.js";
   import { getCurrentBatteryStatus } from "#lib/api/generated/batteries.generated.remote.js";
 
@@ -21,10 +23,14 @@
   const realtimeStore = getRealtimeStore();
   const displayLastUpdated = $derived(lastUpdated ?? realtimeStore.lastUpdated);
 
+  const refused = $derived(displayLastUpdated === null && realtimeStore.readRefused("glucose"));
+
   // `relativeAge` reads the clock once, so the age has to be re-derived on a tick
   // or it stays at whatever it said when the widget first rendered.
   const now = new Now();
-  const age = $derived(relativeAge(displayLastUpdated, { now: now.current, fallback: "Unknown" }));
+  const age = $derived(
+    relativeAge(displayLastUpdated, { now: serverTime(now.current), fallback: "Unknown" })
+  );
 
   // Awaiting a remote query in the template reads the hydration cache during
   // hydration and throws hydratable_missing_but_required; creating the query in
@@ -53,7 +59,11 @@
   }
 </script>
 
-{#if !batteryStatusPromise}
+{#if refused}
+  <WidgetCard title="Last updated">
+    <NotAvailable />
+  </WidgetCard>
+{:else if !batteryStatusPromise}
   <WidgetCard title="Last updated">
     <div class="text-2xl font-bold">
       {age}

@@ -29,7 +29,7 @@ public class V4ReadQueryShapeTests
 
     private const string Tenant = "t.tenant_id = @ef_filter__TenantId AND t.deleted_at IS NULL";
     private const string DeviceEventTenant = Tenant + " AND NOT (t.inference_hidden)";
-    private const string Window = "t.timestamp >= @from_Value AND t.timestamp <= @to_Value AND t.device = @device AND t.data_source = @source";
+    private const string Window = "t.timestamp >= @from_Value AND t.timestamp <= @to_Value AND t.device = @stored AND t.data_source = @source";
     private const string DescendingCursor = "(t.timestamp < @afterTimestamp_Value OR (t.timestamp = @afterTimestamp_Value AND t.id < @afterId_Value))";
 
     private readonly CapturedSql _sql = new();

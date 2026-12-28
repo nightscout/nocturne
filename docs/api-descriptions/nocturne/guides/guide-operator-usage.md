@@ -110,8 +110,8 @@ Nocturne encrypts the keys that protect authenticator app secrets, sign-in provi
 
   The Docker Compose and Portainer installation guides give the exact commands. This loses:
   - Authenticator app setups. Each person who used an authenticator app signs in without a code until they set it up again. Trusted devices are removed.
-  - The client secrets of sign-in providers (OIDC) that Nocturne stores. The providers stay on, but sign-in through such a provider fails until its client secret is entered again. Providers set in the configuration are not changed.
-    - A platform administrator who can still sign in, for example with a passkey, enters each secret again. In Nocturne, go to Settings, Administration, Identity providers, edit each provider and enter its client secret.
+  - The client secrets of sign-in providers (OIDC) that Nocturne stores. The providers stay on, but nobody can sign in with such a provider until its client secret is entered again, and the sign-in page does not show it. If no administrator of a site can sign in another way, that site is in recovery mode. Providers set in the configuration are not changed.
+    - A platform administrator who can still sign in, for example with a passkey, enters each secret again. In Nocturne, go to Settings, Administration, Identity providers. The list shows which providers need their client secret.
     - If no platform administrator can sign in, use the instance key. See "Sign in again after a key reset" below.
   - The identity of this server to other servers that link to it. Nocturne makes a new identity, and each of those servers must approve it again.
   - Guest-link sessions. Each guest needs a new guest link.
@@ -142,20 +142,20 @@ To enter the client secret of a provider again:
 
 If the providers are set in the configuration (`Oidc:Providers`), the reset did not change them, and you do not need these steps. To find out, send `nocturne_api http://localhost:8080/api/v4/admin/oidc-providers/config-managed`. The response is `"isConfigManaged": true` when the providers come from the configuration.
 
-1. List the providers. A provider with `"hasSecret": true` keeps its secret in Nocturne. Find its `id`.
+1. List the providers. A provider with `"clientSecretUnreadable": true` needs its client secret again. Find its `id`.
 
    ```sh
    nocturne_api http://localhost:8080/api/v4/admin/oidc-providers
    ```
 
-2. Send the provider back with its client secret. The request replaces each field of the provider, so copy the JSON of the provider from the list and add `clientSecret`. Nocturne ignores the `id` and `hasSecret` fields of the copy.
+2. Send the provider back with its client secret. The request replaces each field of the provider, so copy the JSON of the provider from the list and add `clientSecret`. Nocturne ignores the `id`, `hasSecret` and `clientSecretUnreadable` fields of the copy.
 
    ```sh
    nocturne_api -X PUT http://localhost:8080/api/v4/admin/oidc-providers/<provider id> \
      --data '{"name": "...", "issuerUrl": "...", "clientId": "...", "clientSecret": "<client secret>", "scopes": [...], "claimMappings": {...}, "defaultRoles": [...], "isEnabled": true, "displayOrder": 0, "providerType": "Oidc", "oAuth2": null}'
    ```
 
-   The response is the provider, with `"hasSecret": true`. Do this for each provider that has a secret.
+   The response is the provider, with `"clientSecretUnreadable": false`. Do this for each provider that needs its secret.
 
 To let an owner add a passkey:
 

@@ -25,6 +25,11 @@ namespace Nocturne.Infrastructure.Data.Extensions;
 /// the pool as it came. Statements outside such a transaction keep their generic plans, whose
 /// planning auto-prepare is there to save.
 /// </para>
+/// <para>
+/// A statement that selects whole rows by the ids a costly inner read finds takes them as
+/// <c>id = ANY(ARRAY(SELECT ...))</c>, not <c>id IN (SELECT ...)</c>. PostgreSQL makes the second a join, and with no
+/// statistics it can run the whole inner read again for every row of the tenant. It runs the first once in any plan.
+/// </para>
 /// </remarks>
 public static class ArrayFilterPlans
 {
@@ -79,7 +84,7 @@ public static class ArrayFilterPlans
     }
 
     /// <summary>
-    /// <paramref name="read"/>, a duplicate lookup, in a transaction of its own planned for its values when
+    /// <paramref name="read"/>, a lookup by an id list, in a transaction of its own planned for its values when
     /// <paramref name="longestList"/> is at least <see cref="PlannedLookupLength"/>. A transaction already open
     /// keeps the plan setting its owner chose: a <c>SET LOCAL</c> here would outlast the lookup and apply to
     /// every later statement in it.

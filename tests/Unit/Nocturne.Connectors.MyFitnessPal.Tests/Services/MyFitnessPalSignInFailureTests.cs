@@ -1,6 +1,7 @@
 using System.Net;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
 using Moq;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
@@ -77,6 +78,31 @@ public class MyFitnessPalSignInFailureTests
 
         result.Success.Should().BeFalse();
         result.Reason.Should().Be(ConnectorSyncReason.SignInUnavailable);
+    }
+
+    /// <summary>Unverified: no refusal from this host was seen, in a 200 answer or with a status.</summary>
+    [Theory]
+    [InlineData("""{"errors":[{"message":"Unauthorized"}],"data":null}""", true)]
+    [InlineData("""{"errors":[{"message":"unauthorized."}]}""", true)]
+    [InlineData("""{"errors":[{"message":"Sign in first","extensions":{"code":"UNAUTHENTICATED"}}],"data":{"batchSync":null}}""", true)]
+    [InlineData("""{"errors":[{"message":"Slow down"},{"message":null,"extensions":{"code":"UNAUTHENTICATED"}}]}""", true)]
+    [InlineData("""{"errors":[{"message":"Forbidden","extensions":{"code":"FORBIDDEN"}}],"data":null}""", false)]
+    [InlineData("""{"errors":[{"message":"Not authorized to read field sodium","extensions":null}],"data":null}""", false)]
+    [InlineData("""{"errors":[{"message":"Unknown argument","extensions":{"code":400}}],"data":null}""", false)]
+    [InlineData("""{"errors":[{"message":"Unauthorized"}],"data":{"batchSync":{"foodDiaryEntries":null}}}""", false)]
+    public async Task ASessionRefusedInA200Answer_IsReplacedByTheNextSync_AndNoOtherErrorCostsOne(string answer, bool refused)
+    {
+        var source = MyFitnessPalDiary.Answering(answer);
+        var fixture = new MyFitnessPalClockTests.Fixture(new FakeTimeProvider(DateTimeOffset.UtcNow), [], source: source);
+        var request = new SyncRequest { DataTypes = [SyncDataType.Food] };
+
+        var first = await fixture.Service.SyncDataAsync(request, fixture.Config, CancellationToken.None);
+        source.CallsTo("/oauth2/token").Should().Be(1, "one run signs in once");
+        await fixture.Service.SyncDataAsync(request, fixture.Config, CancellationToken.None);
+
+        source.CallsTo("/oauth2/token").Should().Be(refused ? 2 : 1);
+        (first.Success, first.Reason).Should().Be(
+            (false, refused ? ConnectorSyncReason.AccessRefused : ConnectorSyncReason.FetchFailed));
     }
 
     private static async Task<SyncResult> SyncAgainst(

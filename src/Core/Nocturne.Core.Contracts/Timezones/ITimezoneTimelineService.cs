@@ -26,6 +26,7 @@ public interface ITimezoneTimelineService
     /// Legacy fixed offset (hours east of UTC) applied when the timeline is empty or a timestamp predates
     /// the earliest entry — preserves a connector's pre-timeline behaviour so un-seeded tenants don't regress.
     /// </param>
+    /// <param name="cancellationToken">Stops the read.</param>
     Task<TimezoneTimeline> GetResolverAsync(double? fallbackOffsetHours, CancellationToken cancellationToken = default);
 
     /// <summary>

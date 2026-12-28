@@ -32,7 +32,8 @@ request is ready, not on a draft.
         Every guard: the .NET tests tagged [Trait("Category", "Guard")] (rules checked over the
         repository's files or compiled types, see GuardTraitTests), and the app's node tests that
         scan its sources. Builds only the test projects holding guards, and skips the build when
-        nothing under src or tests changed since this mode's last build. Run it before every push;
+        nothing under src or tests changed since this mode's last build and the test projects' binaries
+        did not change after it (after a mutate run, for example). Run it before every push;
         the opt-in pre-push hook (.githooks/pre-push) runs it for you.
   full-dotnet
         Every project under tests/Unit and tests/Integration. Usually leave this to CI.
@@ -85,6 +86,8 @@ display_path() {
 
 # shellcheck source=lib/slots.sh
 . "$(dirname "${BASH_SOURCE[0]}")/lib/slots.sh" || exit 2
+# shellcheck source=lib/test-solution.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib/test-solution.sh" || exit 2
 
 mapfile -t SLOT_DIRS < <(for i in $(seq 1 "$HEAVY_SLOTS"); do echo "$SLOT_ROOT/slot-$i"; done)
 
@@ -252,17 +255,19 @@ resolve_path() {
 }
 
 summarize_dotnet() {
-  local log=$1
+  local log
+  # The test runner colors its lines whatever NO_COLOR says.
+  log=$(sed -E 's/\x1b\[[0-9;]*m//g' "$1")
   # Build errors, deduplicated (MSBuild repeats each one in its summary).
-  grep -E ': error [A-Z]*[0-9]* ?:' "$log" | sed -E 's/ \[[^]]*\.csproj\]$//' | sort -u | head -n 30
+  grep -E ': error [A-Z]*[0-9]* ?:' <<<"$log" | sed -E 's/ \[[^]]*\.csproj\]$//' | sort -u | head -n 30
   # Each failing test, with the first line of its message.
   awk '
     /^[[:space:]]+Failed [^!]/ { name = $0; sub(/^[[:space:]]+Failed /, "", name); sub(/ \[[^]]*\]$/, "", name); want = 1; next }
     want && /Error Message:/ { getline msg; gsub(/^[[:space:]]+/, "", msg); print "FAIL " name " :: " msg; want = 0; next }
     want && /^[[:space:]]+(Passed|Failed|Skipped) / { print "FAIL " name; want = 0 }
     END { if (want) print "FAIL " name }
-  ' "$log" | head -n 50
-  grep -E '^(Passed|Failed|Skipped)! +-|No test matches the given testcase filter|Test Run Aborted|The active test run was aborted|Build FAILED' "$log" | sort -u
+  ' <<<"$log" | head -n 50
+  grep -E '^(Passed|Failed|Skipped)! +-|No test matches the given testcase filter|Test Run Aborted|The active test run was aborted|Build FAILED' <<<"$log" | sort -u
 }
 
 summarize_vitest() {
@@ -331,7 +336,7 @@ vitest_run() {
   mkdir -p "$LOG_DIR"
   rm -f "$JSON"
   # As CI: the workspace packages the app imports built, and .svelte-kit (its tsconfig) generated.
-  run_logged "$kind" "vitest $config $*" \
+  run_logged "$kind" "${VITEST_RUN_DESCRIPTION:-vitest $config $*}" \
     bash -c 'cd "$1" && browser=$2 && shift 2 && node tools/ensure-check-deps.mjs && pnpm exec svelte-kit sync \
       && if [ -n "$browser" ] && [ -z "${VITEST_BROWSER_API_PORT:-}" ]; then
         VITEST_BROWSER_API_PORT=$(free_browser_port) && export VITEST_BROWSER_API_PORT \
@@ -356,6 +361,7 @@ app_relative_files() {
 
 GUARD_TRAIT='Trait("Category", "Guard")'
 GUARDS_STAMP="$(git -C "$REPO_ROOT" rev-parse --absolute-git-dir)/test-gate-guards.stamp"
+GUARDS_BUILT="$GUARDS_STAMP.built"
 
 # The test projects under tests/Unit holding a guard (GuardTraitTests keeps every guard there).
 guard_projects() {
@@ -371,10 +377,17 @@ guard_projects() {
 # Whether this mode's last build still holds: every project's assembly is there, and nothing that
 # goes into the build is newer than the moment that build started: no source or project file
 # under src (the web app aside) or tests, no page under the app's routes (PageRouteIds), and no
-# directory there (a deleted file changes its directory).
+# directory there (a deleted file changes its directory). The stamp carries the start, so every
+# assembly the build wrote is newer than it; the built stamp, touched when the build finished,
+# tells the assemblies something else rewrote (a mutation run, a single-project build, a rebase's
+# build) from the build's own. Those, and an assembly named after one project under src or tests
+# whose bin/Debug/net11.0 holds a different time for it (a build's copy keeps the time, and
+# comparing the bytes of every assembly takes tens of seconds), mean the binaries are not the
+# build's. A name two projects share has no producer to compare with.
 guards_build_current() {
-  local project newer
-  [ -f "$GUARDS_STAMP" ] || return 1
+  local project newer dll name own producer
+  declare -A project_dir=()
+  [ -f "$GUARDS_STAMP" ] && [ -f "$GUARDS_BUILT" ] || return 1
   for project in "$@"; do
     [ -f "$(dirname "$project")/bin/Debug/net11.0/$(basename "$project" .csproj).dll" ] || return 1
   done
@@ -386,17 +399,39 @@ guards_build_current() {
       -print -quit
     find src/Web/packages/app/src/routes -newer "$GUARDS_STAMP" \( -type d -o -name '+page*.svelte' \) -print -quit
   } 2>/dev/null)
-  [ -z "$newer" ]
+  [ -z "$newer" ] || return 1
+  for project in "$@"; do
+    [ -z "$(find "$(dirname "$project")/bin/Debug/net11.0" -maxdepth 1 -name '*.dll' -newer "$GUARDS_BUILT" -print -quit)" ] \
+      || return 1
+  done
+  while read -r project; do
+    name=${project##*/}
+    name=${name%.csproj}
+    if [ -v "project_dir[$name]" ]; then project_dir[$name]=; else project_dir[$name]=$REPO_ROOT/${project%/*}; fi
+  done < <(cd "$REPO_ROOT" && find src tests \( -path src/Web -o -name bin -o -name obj -o -name node_modules \) -prune -o \
+    -name '*.csproj' -print)
+  for project in "$@"; do
+    own=${project##*/}
+    own=${own%.csproj}
+    for dll in "${project%/*}"/bin/Debug/net11.0/*.dll; do
+      name=${dll##*/}
+      name=${name%.dll}
+      producer=${project_dir[$name]:-}
+      [ -n "$producer" ] && [ "$name" != "$own" ] && [ -f "$producer/bin/Debug/net11.0/$name.dll" ] || continue
+      ! [ "$dll" -nt "$producer/bin/Debug/net11.0/$name.dll" ] && ! [ "$dll" -ot "$producer/bin/Debug/net11.0/$name.dll" ] || return 1
+    done
+  done
 }
 
 # Builds the guard projects unless guards_build_current, then runs their guards.
 guards_dotnet() {
   local sln=$1 build=$2
   if [ "$build" = build ]; then
-    rm -f "$GUARDS_STAMP"
+    rm -f "$GUARDS_STAMP" "$GUARDS_BUILT"
     : > "$GUARDS_STAMP.pending"
     dotnet build "$(display_path "$sln")" -p:GenerateNSwagClient=false || { rm -f "$GUARDS_STAMP.pending"; return 1; }
     mv -f "$GUARDS_STAMP.pending" "$GUARDS_STAMP"
+    : > "$GUARDS_BUILT"
   fi
   dotnet test "$(display_path "$sln")" --no-build --filter "Category=Guard"
 }
@@ -416,15 +451,11 @@ run_guards() {
   else
     sln_dir="$LOG_DIR/guards-$$"
     mkdir -p "$sln_dir"
-    {
-      echo '<Solution>'
-      for project in "${projects[@]}"; do echo "  <Project Path=\"$(display_path "$project")\" />"; done
-      echo '</Solution>'
-    } > "$sln_dir/guards.slnx"
     guards_build_current "${projects[@]}" && build=no-build
     say "guards in ${#projects[@]} projects ($([ "$build" = build ] && echo "building them" || echo "no source changed since the last guards build"))"
-    run_logged guards "dotnet test --filter Category=Guard (${#projects[@]} projects)" \
-      guards_dotnet "$sln_dir/guards.slnx" "$build"
+    write_test_solution "$sln_dir/guards.slnx" "${projects[@]}" \
+      && run_logged guards "dotnet test --filter Category=Guard (${#projects[@]} projects)" \
+        guards_dotnet "$sln_dir/guards.slnx" "$build"
     status=$?
     rm -rf "$sln_dir"
     [ "$status" -eq "$SLOT_NESTED_STATUS" ] && return "$status"
@@ -435,12 +466,8 @@ run_guards() {
     say "web guards skipped: src/Web has no node_modules (pnpm install in src/Web)"
   else
     mapfile -t files < <(web_guard_files)
-    JSON="$LOG_DIR/$(date +%Y%m%d-%H%M%S)-$(basename "$REPO_ROOT")-guards-web-$$.json"
-    rm -f "$JSON"
-    run_logged guards-web "vitest guards (${#files[@]} files)" \
-      bash -c 'cd "$1" && shift && exec pnpm exec vitest run "$@"' _ "$APP_DIR" \
-        --config vitest.config.ts --reporter=default --reporter=json --outputFile.json="$(display_path "$JSON")" \
-        "${files[@]}"
+    VITEST_RUN_DESCRIPTION="vitest guards (${#files[@]} files)" \
+      vitest_run guards-web vitest.config.ts "${files[@]}"
     web_status=$?
     [ "$web_status" -eq "$SLOT_NESTED_STATUS" ] && return "$web_status"
     [ "$web_status" -eq 0 ] || status=1
@@ -480,10 +507,9 @@ case "$mode" in
     # The unit and integration projects, as CI runs them: nocturne.sln also carries the benchmarks
     # and the Windows-only Desktop and Widget projects.
     sln_dir="$LOG_DIR/full-dotnet-$$"
-    rm -rf "$sln_dir"
-    (cd "$REPO_ROOT" && dotnet new sln -n full -o "$(display_path "$sln_dir")" --format slnx >/dev/null \
-      && dotnet sln "$(display_path "$sln_dir/full.slnx")" add --include-references false \
-        tests/Unit/*/*.csproj tests/Integration/*/*.csproj >/dev/null) || { say "could not assemble the test solution"; exit 1; }
+    mkdir -p "$sln_dir"
+    write_test_solution "$sln_dir/full.slnx" "$REPO_ROOT"/tests/{Unit,Integration}/*/*.csproj \
+      || { rm -rf "$sln_dir"; exit 1; }
     run_logged full-dotnet "dotnet test tests/Unit + tests/Integration (full backend suite)" \
       dotnet test "$(display_path "$sln_dir/full.slnx")" -p:GenerateNSwagClient=false "$@"
     status=$?

@@ -2,9 +2,9 @@
 
 | Suite | Where | Runs with | CI job |
 |---|---|---|---|
-| .NET unit | `tests/Unit/*` | xUnit, SQLite in memory | `unit`, two runners (`Nocturne.API.Tests`, the rest) |
+| .NET unit | `tests/Unit/*` | xUnit, SQLite in memory | `unit`, three runners (`Nocturne.API.Tests` on two by its `CiRunner` trait, the rest) |
 | .NET integration, database | `tests/Integration/Nocturne.Infrastructure.Data.Tests`, `Nocturne.Connectors.Tests`, `Category=Integration` in `tests/Unit/Nocturne.API.Tests` | xUnit, one shared Postgres container | `integration-db`, two runners (the integration projects, the unit projects) |
-| .NET integration, API | `tests/Integration/Nocturne.API.Tests` | the API in-process on a real port, shared Postgres; Nightscout + MongoDB containers for parity and migration | `integration-api`, two runners (`CiRunner` trait) |
+| .NET integration, API | `tests/Integration/Nocturne.API.Tests` | the API in-process on a real port, shared Postgres; Nightscout + MongoDB containers for parity and migration | `integration-api`, three runners (`CiRunner` trait) |
 | Alert engine parity | `tests/Parity`, `tests/Unit/Nocturne.Alerts.Native.Tests` | golden corpus, Rust FFI | `alert-corpus-check`, `alerts-ffi-parity` |
 | Web unit | `src/Web/packages/{app,bot,bridge,cms,portal}` | vitest (node) | `web-app-unit`, `web-static` |
 | Web components | `src/Web/packages/app/**/*.svelte.test.ts` | vitest browser mode, headless chromium | `web-app-browser`, four shards (`--shard`) |
@@ -95,8 +95,9 @@ the stack never came up). A crash in the API writes a minidump and a JSON crash 
 thread's stack to `e2e/crash-dumps/`, which CI uploads with the logs. Playwright keeps traces,
 screenshots and video for failed tests only.
 
-**The dev-only endpoints.** Specs seed tenants and mint sessions through
-`/api/v4/dev-only/admin/seed-tenant` and `/api/v4/dev-only/auth/login`. They exist in
+**The dev-only endpoints.** Specs seed tenants, add members to them and mint sessions
+through `/api/v4/dev-only/admin/seed-tenant`, `/api/v4/dev-only/admin/tenants/{id}/members` and
+`/api/v4/dev-only/auth/login`. They exist in
 Development, or when `NOCTURNE_ENABLE_DEV_ONLY_ENDPOINTS` is exactly `true`
 (`DevOnlyEndpoints`); the API logs a warning at startup when it is. `DevOnlyEndpointsTests`
 asserts the default is off and that no appsettings file, compose bundle, Portainer stack or Helm
@@ -204,8 +205,8 @@ fixture seeds its own tenant the same way, with Nightscout's `API_SECRET` as a l
 over the API: the API's entry point also carries NSwag's static `CreateHostBuilder`, which
 `WebApplicationFactory` otherwise prefers, and that host has no endpoints.
 
-**API integration shards.** The classes deriving `ApiIntegrationTestBase` are split across eight
-xUnit collections, `ApiIntegrationShards.One` to `Eight` (`Infrastructure/IntegrationTestCollection.cs`).
+**API integration shards.** The classes deriving `ApiIntegrationTestBase` are split across eleven
+xUnit collections, `ApiIntegrationShards.One` to `Eleven` (`Infrastructure/IntegrationTestCollection.cs`).
 Each has its own `ApiIntegrationTestFixture`, so its own API host on its own port and its own
 database. The shards run in parallel; the tests inside one run one after another. A class names its
 shard on itself, `[Collection(ApiIntegrationShards.Two)]`; the remarks on `ApiIntegrationShards`
@@ -217,14 +218,17 @@ shard's results by start time and charge each class from the previous class's la
 own last test end. That charge includes the cleanup before each test and the class's own fixtures,
 such as the MongoDB container of the migration classes. Total the classes of each shard.
 
-**CI runners.** CI runs the suite on two runners, the `integration-api` matrix. Every test carries a
-`CiRunner` trait that `CiRunnerTestFramework` reads off its collection, and each runner runs
-`--filter "CiRunner=<runner>"`. `CiRunners` (`Infrastructure/CiRunners.cs`) places four API shards and
-one parity shard on each runner; a class in no shard runs on runner 1.
+**CI runners.** CI runs the suite on three runners, the `integration-api` matrix. Every test carries a
+`CiRunner` trait that `CiRunnerTestFramework` (`tests/Shared`) reads off its collection, and each runner runs
+`--filter "CiRunner=<runner>"`. `CiRunners` (`Infrastructure/CiRunners.cs`) places each
+shard on a runner; a class in no shard runs on runner 1.
 `CiRunnerTests` holds that every shard has a runner and that the matrix lists every runner. A runner
 pays the containers, the template migration and the hosts once, so balance the runners' totals as
-well as the shards; a runner's job time is the measure, as a runner of six collections slows more
-than its shards' totals say. With five shards on four cores, `xunit.runner.json` allows six
+well as the shards; a runner's job time is the measure, as a runner of many collections slows more
+than its shards' totals say. A runner also takes at least as long as its longest class, which no
+placement shortens, so split a class by subject before it sets the time of its runner: the write-back
+tests against a real Nightscout are two classes on one base (`WriteBackNightscoutTestBase`), each run
+against two releases. With up to six shards on four cores, `xunit.runner.json` allows six
 threads, so no shard waits for another to end before it starts. To run one runner's share locally,
 use the same filter:
 
@@ -324,7 +328,9 @@ node .github/scripts/coverage-report.mjs --base origin/main \
   collections run in parallel too, the API integration and parity shards of a CI runner among
   them. The unit `Nocturne.API.Tests` starts its slowest classes first (`TestSuite/SlowestClassesFirst.cs`),
   so none of them runs alone at the end of the run; list a class there when it grows past about
-  40 s in the unit TRX.
+  40 s in the unit TRX. CI runs that suite on two runners. A class lands on one by itself
+  (`TestSuite/CiRunners.cs`); the list also places its slow classes, so to rebalance, total the test
+  durations of each `unit-trx-api-<runner>` artifact and move a listed class to the other runner.
 - vitest: the app unit suite uses half the cores, between two and four; the browser suite two pages,
   always headless; the other packages run their default pool.
 - e2e: vitest and Playwright use half the cores, at least two (`E2E_API_WORKERS`,
@@ -333,7 +339,8 @@ node .github/scripts/coverage-report.mjs --base origin/main \
 ## CI
 
 `.github/workflows/tests.yml` starts with a `changes` job (`dorny/paths-filter`) that skips jobs a
-pull request does not touch; pushes to main and manual runs test everything. Require
+pull request does not touch; manual runs test everything, and so do pushes to main that did not come
+through the merge queue. Require
 `tests-passed`: it is green when every job it depends on passed or was skipped.
 
 On main a run that has started always finishes, and a newer push replaces the run that waits. In a
@@ -368,13 +375,24 @@ Two workflows change main without a pull request, and both change translations o
 commit as a status that says it was not tested (`.github/scripts/land-commit.cjs`). Once a check is
 required, GitHub refuses every other direct push to main of a commit without it.
 
+The workflows are ready for a merge queue, which is on once a ruleset for main requires it
+(Settings, Rules); until then `gh pr merge` merges at once. The queue tests each pull request again
+on top of main and the pull requests ahead of it (`merge_group`), with the same path filter, and
+moves main to the commit it tested. `CodeQL (...)` reports success in a merge group without a scan;
+main is scanned after the merge. Main's own run then leaves out the jobs the queue passed on that
+commit, except those that leave a cache or a coverage report behind
+(`.github/scripts/queue-passed.sh`). A direct push gets the full run. With the queue on, `gh pr
+merge` only adds a pull request to it: it is merged when `gh pr view` says `MERGED`. A change to
+`src/Web/vendor/water-ui` needs a merge commit, which the queue does not make: an administrator
+merges it with `gh pr merge --merge --admin`.
+
 `build` compiles every test project once and runs the API client codegen; `unit`, `integration-db`,
 `integration-api`, `alert-corpus-check` and `alerts-ffi-parity` run its assemblies with
 `--no-build`, and `web-static` (typechecks, lint, the node suites), `web-app-unit` and
 `web-app-browser` read its generated client. `sdk-tolerant-models` (Java) and `sdk-rust` generate
 an SDK from its OpenAPI document and build it, so a spec a generator cannot build fails the pull
 request instead of `sdk-publish.yml` on a release tag. `images` builds the API and web images once and `e2e`,
-`migration-upgrade`, `migration-overlap` and `home-assistant-image` (the Home Assistant app image, pull requests only) load
+`migration-upgrade`, `migration-overlap` and `home-assistant-image` (the Home Assistant app image, pull requests and merge groups only) load
 them from artifacts. It runs beside `build` to keep the e2e path short, so it generates its
 own client for the web image. The repeated setup lives in composite actions under
 `.github/actions/`: .NET and the NuGet cache, Node and pnpm with the store cache, Playwright's

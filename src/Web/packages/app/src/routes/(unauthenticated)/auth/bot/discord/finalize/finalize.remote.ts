@@ -13,8 +13,7 @@ import {
 } from "#lib/server/bot/oauth-state.js";
 import { extractTenantSlug, getOriginalHost } from "#lib/server/request-host.js";
 import { errorStatus } from "#lib/forms/submit-error.js";
-
-const INVALID_CLAIM = "Invalid or expired Discord link claim.";
+import { discordLinkExpired, discordLinkNotMade } from "#lib/api/sign-in-messages.svelte.js";
 
 /** The member finalizing, on this tenant, in the browser holding the flow's cookie. */
 function bindingForThisRequest(): DiscordLinkBinding | null {
@@ -41,7 +40,7 @@ async function completeLink(slug: string, discordUserId: string, discordUsername
     slug,
     "oauth2-finalize"
   );
-  if (!token) throw error(502, "Failed to issue claim token.");
+  if (!token) throw error(502, discordLinkNotMade());
 
   const link = await claimLink({ token });
   cookies.delete(DISCORD_LINK_COOKIE, { path: "/" });
@@ -59,7 +58,7 @@ export const getDiscordLinkClaim = query(z.string(), async (claim) => {
 
 export const confirmDiscordLink = command(z.string(), async (claim) => {
   const payload = claimForThisRequest(claim);
-  if (!payload) throw error(400, INVALID_CLAIM);
+  if (!payload) throw error(400, discordLinkExpired());
   return completeLink(payload.slug, payload.discordUserId, payload.discordUsername);
 });
 
@@ -103,6 +102,6 @@ export const getRelayDiscordClaim = query(RelayClaimInput, async (input) => {
 export const confirmRelayDiscordLink = command(RelayClaimInput, async (input) => {
   const result = await readRelayClaim(input, true);
   const userId = result?.read.purpose === "link" ? result.read.userId : undefined;
-  if (!result || !userId) throw error(400, INVALID_CLAIM);
+  if (!result || !userId) throw error(400, discordLinkExpired());
   return completeLink(result.slug, userId, platformHandle("discord", result.read.username));
 });

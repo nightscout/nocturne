@@ -58,7 +58,7 @@ public class ApsSnapshotCurvesRewriterFixture() : MigratedDatabase("aps_curves_r
 
     /// <summary>
     /// Both tenants, as the job runs them: a page of one walks every row's own page, and each page is
-    /// a call of its own that resumes from the last one's <see cref="ApsSnapshotCurvesRewriter.Pass.Next"/>,
+    /// a call of its own that resumes from the last one's <see cref="ApsSnapshotWalk.Pass.Next"/>,
     /// as a run after a restart does.
     /// </summary>
     private async Task<int> RewriteAllAsync(int pageSize) =>

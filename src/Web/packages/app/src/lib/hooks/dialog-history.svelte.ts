@@ -47,7 +47,7 @@ export interface DialogHistoryOptions {
  *
  * @param isOpen Reactive getter for the dialog's open state.
  * @param close Closes the dialog (and runs any associated cleanup). Invoked when the user pops our
- *   history entry via the back button.
+ *   history entry via the back button. It may leave the dialog open, for example during a save.
  */
 export function useDialogHistory(
   isOpen: () => boolean,
@@ -78,6 +78,16 @@ export function useDialogHistory(
   const present = () =>
     param ? page.url.searchParams.get(param.name) != null : page.state[key] === true;
 
+  function push() {
+    pushed = true;
+    if (param) {
+      // eslint-disable-next-line svelte/no-navigation-without-resolve -- the current page's URL plus one param, already resolved
+      pushState(withSearchParam(page.url, param.name, param.value()), { ...page.state });
+    } else {
+      pushState("", { ...page.state, [key]: true });
+    }
+  }
+
   // Push our history entry when the dialog opens; remove it when the dialog is
   // closed programmatically while our token is still current.
   $effect(() => {
@@ -92,13 +102,8 @@ export function useDialogHistory(
         // Opened from a token already in the URL (deep link / reload).
         adopted = true;
         seen = true;
-      } else if (param) {
-        pushed = true;
-        // eslint-disable-next-line svelte/no-navigation-without-resolve -- the current page's URL plus one param, already resolved
-        pushState(withSearchParam(page.url, param.name, param.value()), { ...page.state });
       } else {
-        pushed = true;
-        pushState("", { ...page.state, [key]: true });
+        push();
       }
     } else if (!open && (pushed || adopted) && here) {
       seen = false;
@@ -124,7 +129,11 @@ export function useDialogHistory(
       seen = false;
       pushed = false;
       adopted = false;
-      if (isOpen()) close();
+      if (isOpen()) {
+        close();
+        // A dialog that refused to close needs an entry again, or the next back leaves the page.
+        if (isOpen()) push();
+      }
     }
   });
 }

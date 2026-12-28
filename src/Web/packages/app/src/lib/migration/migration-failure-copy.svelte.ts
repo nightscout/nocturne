@@ -5,6 +5,7 @@ import {
   MigrationSkipCause,
 } from "#lib/api/index.js";
 import type { ProblemCodeMessages } from "#lib/forms/submit-error.js";
+import { ownMessage } from "#lib/utils/own-message.js";
 
 const connectionMessages: Record<MigrationConnectionFailure, string> = {
   [MigrationConnectionFailure.Failed]:
@@ -39,6 +40,8 @@ const failureMessages: Record<MigrationFailureCause, string> = {
   [MigrationFailureCause.Internal]: "Nocturne could not save this data. Start the import again.",
   [MigrationFailureCause.PartialAccess]:
     "Nightscout did not allow this API secret to read this data.",
+  [MigrationFailureCause.StarterRemoved]:
+    "The person who started this import no longer has access. Start the import again.",
   [MigrationFailureCause.Unknown]: "This data was not imported. Start the import again.",
 };
 
@@ -50,35 +53,23 @@ const skipMessages: Record<MigrationSkipCause, string> = {
   [MigrationSkipCause.NotInMongoMode]: "Skipped. This data cannot be imported from MongoDB.",
 };
 
-const connectionMessageByName: ReadonlyMap<string, string> = new Map(
-  Object.entries(connectionMessages)
-);
-const failureMessageByName: ReadonlyMap<string, string> = new Map(Object.entries(failureMessages));
-const skipMessageByName: ReadonlyMap<string, string> = new Map(Object.entries(skipMessages));
-
 /** The sentence for a failed connection test, or the generic line for none or an unknown reason. */
 export function connectionFailureText(
   reason: MigrationConnectionFailure | string | null | undefined
 ) {
   return (
-    (reason ? connectionMessageByName.get(reason) : undefined) ??
-    connectionMessages[MigrationConnectionFailure.Failed]
+    ownMessage(connectionMessages, reason) ?? connectionMessages[MigrationConnectionFailure.Failed]
   );
 }
 
 /** The sentence for a collection that failed, or the generic line for none or an unknown cause. */
 export function collectionFailureText(cause: MigrationFailureCause | string | null | undefined) {
-  return (
-    (cause ? failureMessageByName.get(cause) : undefined) ??
-    failureMessages[MigrationFailureCause.Unknown]
-  );
+  return ownMessage(failureMessages, cause) ?? failureMessages[MigrationFailureCause.Unknown];
 }
 
 /** The sentence for a collection that was skipped, or the generic line for none or an unknown cause. */
 export function collectionSkipText(cause: MigrationSkipCause | string | null | undefined) {
-  return (
-    (cause ? skipMessageByName.get(cause) : undefined) ?? skipMessages[MigrationSkipCause.Unknown]
-  );
+  return ownMessage(skipMessages, cause) ?? skipMessages[MigrationSkipCause.Unknown];
 }
 
 /** The sentence for each problem code a refused start of a migration carries. */
@@ -101,6 +92,7 @@ type RunOutcome = {
   state?: MigrationJobState;
   hasFailures?: boolean;
   hasUnimportedCollections?: boolean;
+  collectionProgress?: Record<string, { failureCause?: MigrationFailureCause | undefined }>;
 };
 
 /**
@@ -110,6 +102,12 @@ type RunOutcome = {
 export function migrationRunNote(run: RunOutcome): string | null {
   switch (run.state) {
     case MigrationJobState.Failed:
+      if (
+        Object.values(run.collectionProgress ?? {}).some(
+          (c) => c.failureCause === MigrationFailureCause.StarterRemoved
+        )
+      )
+        return failureMessages[MigrationFailureCause.StarterRemoved];
       return "The import failed. Check the source details, then start it again.";
     case MigrationJobState.Interrupted:
       return "The import stopped because the server restarted. Start it again.";

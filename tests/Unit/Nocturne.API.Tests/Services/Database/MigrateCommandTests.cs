@@ -65,6 +65,7 @@ public class MigrateCommandTests
         ProtectKeyRing: _ => Task.CompletedTask,
         ValidateConfiguration: _ => Task.CompletedTask,
         SyncConfigProviders: _ => Task.CompletedTask,
+        CheckProviderSecrets: _ => Task.CompletedTask,
         RunDataPasses: _ => Task.FromResult(passes()));
 
     [Fact]

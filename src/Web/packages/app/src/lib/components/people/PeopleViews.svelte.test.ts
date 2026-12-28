@@ -1,6 +1,7 @@
 import { render } from "vitest-browser-svelte";
 import { page, userEvent } from "vitest/browser";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { isBelow, onPhone } from "#lib/test-stubs/touch-device.js";
 import { flushSync } from "svelte";
 import { error } from "@sveltejs/kit";
 import { page as pageState } from "$app/state";
@@ -31,6 +32,7 @@ import { makeRule } from "./flag-rule-fixtures.js";
 import { makePerson, makeReview, makeReviewEntry } from "./people-fixtures.js";
 import { handlers } from "./people-overview-mock.js";
 import { pendingQuery, remoteQuery } from "#lib/test-stubs/remote-resource.js";
+import { overlayFocused } from "#lib/test-utils/overlay-focus.js";
 import { RULES_PENDING_REREAD_MS } from "./people-overview.svelte.js";
 
 const BIRCH = "0193b6a0-0000-7000-8000-000000000001";
@@ -174,6 +176,11 @@ handlers.overview = (args) => {
         : {
             tenants: state.peopleOf(args),
             peopleWithRulesPending: state.pending,
+            peopleLeftOutPending: args.query?.filters?.some(
+              (filter: { kind?: PeopleFilterKind }) => filter.kind === PeopleFilterKind.Fact
+            )
+              ? state.pending
+              : 0,
           },
     { loading: () => state.unanswered(args) }
   );
@@ -276,7 +283,7 @@ const menuItem = (name: string | RegExp) => page.getByRole("menuitem", { name })
 
 async function openFilterMenu() {
   await filterMenu().click();
-  await expect.element(page.getByRole("menu")).toBeVisible();
+  await overlayFocused();
 }
 
 async function chooseView(name: string | RegExp) {
@@ -407,6 +414,22 @@ describe("the tab strip and the filter control", () => {
     await expect.element(menuItem(/^Manage views/)).toBeVisible();
   });
 
+  it("keeps the whole filter menu in a low window, where it scrolls to its last item", async () => {
+    await page.viewport(1280, 480);
+    await openAt("");
+    await openFilterMenu();
+
+    const menu = page.getByRole("menu").element();
+    await expect
+      .poll(() => menu.getBoundingClientRect().bottom)
+      .toBeLessThanOrEqual(window.innerHeight);
+    expect(menu.getBoundingClientRect().top).toBeGreaterThanOrEqual(0);
+    menuItem("Manage views").element().scrollIntoView({ block: "nearest" });
+    expect(menuItem("Manage views").element().getBoundingClientRect().bottom).toBeLessThanOrEqual(
+      window.innerHeight
+    );
+  });
+
   it("puts the saved views, then the kinds of filter, then save and manage in the one menu", async () => {
     await openAt("");
     await openFilterMenu();
@@ -432,6 +455,8 @@ describe("the tab strip and the filter control", () => {
       "Age at most",
       "Therapy type",
       "Flagged only",
+      "A goal is not met",
+      "No goals set",
       "Followed directly",
       "Followed through a team",
       "In a group",
@@ -776,7 +801,7 @@ describe("the reads", () => {
     state.pending = 3;
     state.review = {
       ...makeReview(PEOPLE.map((slug) => makeReviewEntry(makePerson({ slug })))),
-      peopleWithRulesPending: 1,
+      peopleLeftOutPending: 1,
     };
     await openAt("?filters=fact.glucose_statistics.timeBelow.14.above.4");
 
@@ -790,20 +815,23 @@ describe("the reads", () => {
       .toMatchTextContent("Still checking 1 person. The list may grow.");
   });
 
-  it("reads the review again sooner while the review says people are still being checked", async () => {
-    vi.useFakeTimers();
-    state.review = {
-      ...makeReview(PEOPLE.map((slug) => makeReviewEntry(makePerson({ slug })))),
-      peopleWithRulesPending: 2,
-    };
-    await openAt("?lens=review&days=14");
-    flushSync();
+  it.each(["peopleWithRulesPending", "peopleLeftOutPending"])(
+    "reads the review again sooner while the review counts people in %s",
+    async (count) => {
+      vi.useFakeTimers();
+      state.review = {
+        ...makeReview(PEOPLE.map((slug) => makeReviewEntry(makePerson({ slug })))),
+        [count]: 2,
+      };
+      await openAt("?lens=review&days=14");
+      flushSync();
 
-    await vi.advanceTimersByTimeAsync(RULES_PENDING_REREAD_MS - 1);
-    expect(calls.reviewRefreshes).toBe(0);
-    await vi.advanceTimersByTimeAsync(1);
-    expect(calls.reviewRefreshes).toBe(1);
-  });
+      await vi.advanceTimersByTimeAsync(RULES_PENDING_REREAD_MS - 1);
+      expect(calls.reviewRefreshes).toBe(0);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(calls.reviewRefreshes).toBe(1);
+    }
+  );
 
   it("does not read the review again sooner once no one is pending", async () => {
     vi.useFakeTimers();
@@ -924,6 +952,17 @@ describe("the filters", () => {
     await expect
       .poll(() => (lastOverview()?.query as { filters?: unknown[] } | undefined)?.filters)
       .toEqual([{ kind: PeopleFilterKind.Therapy, therapyTypes: ["Pump", "Injections"] }]);
+  });
+
+  it("adds a goal not met and no goals, each at once and only one time", async () => {
+    await openAt("");
+    await chooseFilter("A goal is not met");
+    await chooseFilter("No goals set");
+    await expect
+      .poll(() => (lastOverview()?.query as { filters?: unknown[] } | undefined)?.filters)
+      .toEqual([{ kind: PeopleFilterKind.GoalNotMet }, { kind: PeopleFilterKind.NoGoals }]);
+    await openFilterMenu();
+    expect(menuItem("A goal is not met").element().getAttribute("aria-disabled")).toBe("true");
   });
 
   it("adds flagged only, followed directly, a team and a group", async () => {
@@ -1970,6 +2009,21 @@ describe("managing views", () => {
     await expect.element(page.getByTestId("people-view-draft")).toBeVisible();
     await expect.element(dialog().getByRole("textbox", { name: "Name" })).toHaveFocus();
   }
+
+  describe("on a phone", () => {
+    onPhone();
+
+    it("puts the buttons of a view below its name", async () => {
+      await openAt("");
+      await manage();
+      const row = page.getByTestId("people-view-row").first();
+      const buttons = row.getByRole("button").elements();
+      const name = row.element().querySelector("span")!;
+
+      expect(buttons).toHaveLength(4);
+      for (const button of buttons) expect(isBelow(button, name)).toBe(true);
+    });
+  });
 
   it("offers in the editor's Sort what the toolbar menu offers", async () => {
     state.review = makeReview(PEOPLE.map((slug) => makeReviewEntry(makePerson({ slug }))));

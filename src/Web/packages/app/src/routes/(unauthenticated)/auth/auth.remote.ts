@@ -21,22 +21,27 @@ import { login } from "#lib/api/generated/totps.generated.remote.js";
 import { clearAuthCookies } from "#lib/config/auth-cookies.js";
 import { errorStatus } from "#lib/forms/submit-error.js";
 import { rateLimitedError } from "#lib/forms/submit-messages.svelte.js";
+import {
+  authenticatorCodeInvalid,
+  authenticatorCodeRejected,
+  notAMember,
+  recoveryCodeMissing,
+  recoveryCodeRejected,
+  usernameMissing,
+} from "#lib/api/sign-in-messages.svelte.js";
 import { recoveryEnrolmentAddress } from "#lib/navigation/recovery-enrolment.js";
 import { classifyRecoveryError, type RecoveryFailure } from "./recovery-error";
 import { classifyAuthenticatorError, type AuthenticatorFailure } from "./authenticator-error";
 
 const RECOVERY_FAILURE_MESSAGES: Record<RecoveryFailure, () => string> = {
-  // The API deliberately doesn't say which of the two was wrong.
-  rejected: () => "That username and recovery code don't match.",
+  rejected: recoveryCodeRejected,
   "rate-limited": rateLimitedError,
 };
 
 const AUTHENTICATOR_FAILURE_MESSAGES: Record<AuthenticatorFailure, () => string> = {
-  "not-a-member": () =>
-    "Your account isn't a member here. Go back to sign in, or request membership.",
+  "not-a-member": notAMember,
   "rate-limited": rateLimitedError,
-  rejected: () =>
-    "The code was not accepted. Type the current code from your app. If this does not work, go back and sign in again.",
+  rejected: authenticatorCodeRejected,
 };
 
 // ============================================================================
@@ -216,8 +221,14 @@ export const logoutSession = command(z.string().optional(), async (_providerId) 
 
 /** Recovery-code sign-in fields. */
 const recoveryCodeSchema = z.object({
-  username: z.string().trim().min(1, "Enter your username"),
-  code: z.string().trim().min(1, "Enter your code"),
+  username: z
+    .string()
+    .trim()
+    .min(1, { error: () => usernameMissing() }),
+  code: z
+    .string()
+    .trim()
+    .min(1, { error: () => recoveryCodeMissing() }),
 });
 
 /**
@@ -229,7 +240,7 @@ const authenticatorSchema = z.object({
   code: z
     .string()
     .trim()
-    .regex(/^\d{6}$/, "Enter the 6-digit code from your authenticator app"),
+    .regex(/^\d{6}$/, { error: () => authenticatorCodeInvalid() }),
   trustDevice: z.boolean().optional(),
 });
 

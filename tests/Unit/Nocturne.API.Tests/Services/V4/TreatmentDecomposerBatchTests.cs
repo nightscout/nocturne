@@ -54,6 +54,9 @@ public class TreatmentDecomposerBatchTests : IDisposable
 
         _bolusRepoMock = new Mock<IBolusRepository>();
         _carbRepoMock = new Mock<ICarbIntakeRepository>();
+        _carbRepoMock
+            .Setup(x => x.GetReplacedFoodLogsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<string, ReplacedFoodLog>());
         _bgCheckRepoMock = new Mock<IBGCheckRepository>();
         _noteRepoMock = new Mock<INoteRepository>();
         _bolusCalcRepoMock = new Mock<IBolusCalculationRepository>();
@@ -1293,6 +1296,32 @@ public class TreatmentDecomposerBatchTests : IDisposable
         written.Should().ContainSingle().Which.Insulin.Should().Be(4.0);
         _keys.Applied.Should().ContainSingle().Which.Should().BeEquivalentTo(
             new WriteBackSentRecord(legacyId, null, [WriteBackFingerprint.Of(edited)], RecordAccepted: true));
+    }
+
+    /// <summary>Recorded as applied, it would be taken for an echo on the next pull, and the new dose would never be stored.</summary>
+    [Fact]
+    public async Task DecomposeBatchAsync_AnUpstreamEditTheStoreRefuses_IsNotRecordedAsApplied()
+    {
+        using var pull = NightscoutPull.Begin();
+        string[] legacyIds = ["loop-sync-3a7c", "loop-sync-5b8d"];
+        _bolusRepoMock
+            .Setup(x => x.GetHeldLegacyIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new HeldLegacyIds(legacyIds.ToHashSet(), new HashSet<string>()));
+        _bolusRepoMock
+            .Setup(x => x.GetLegacyIdsWriteBackMaySendAsync(
+                It.IsAny<IReadOnlyCollection<string>>(), "nightscout-connector", It.IsAny<CancellationToken>()))
+            .ReturnsAsync([.. legacyIds.Select(id => new WriteBackSendable(
+                id, "aaps", WriteBackFingerprint.Of(PulledBolus("66f0a1b2c3d4e0f6a7b8c9d0", id))))]);
+        RefuseWhere<V4Models.Bolus>(_bolusRepoMock, b => b.LegacyId == legacyIds[0]);
+
+        var result = await _decomposer.DecomposeBatchAsync(
+            [
+                PulledBolus("66f0a1b2c3d4e0f6a7b8c9d1", legacyIds[0], 3.0),
+                PulledBolus("66f0a1b2c3d4e0f6a7b8c9d2", legacyIds[1], 4.0),
+            ], WriteOrigin.Live);
+
+        result.Rejected.Keys.Should().Equal(0);
+        _keys.Applied.Select(a => a.LegacyId).Should().Equal(legacyIds[1]);
     }
 
     /// <summary>

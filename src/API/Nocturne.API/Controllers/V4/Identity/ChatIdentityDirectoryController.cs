@@ -6,6 +6,7 @@ using Nocturne.API.Services.Chat;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.Alerts;
+using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Infrastructure.Data.Extensions;
 
@@ -130,6 +131,42 @@ public class ChatIdentityDirectoryController : ControllerBase
     }
 
     /// <summary>
+    /// How the bot writes glucose and times in its answer to the member the link belongs to, or, with
+    /// <paramref name="forGroup"/>, in an answer that a whole group reads. Must be called on the link's tenant host.
+    /// </summary>
+    [HttpGet("links/{id:guid}/display")]
+    [ProducesResponseType(typeof(ChatDisplay), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<ChatDisplay>> GetLinkDisplay(
+        Guid id,
+        [FromQuery] string platform,
+        [FromQuery] string platformUserId,
+        [FromServices] ChatDisplays displays,
+        CancellationToken ct,
+        [FromQuery] bool forGroup = false)
+    {
+        var (row, refusal) = await LinkOnThisHostAsync(id, platform, platformUserId, ct);
+        return row is null ? refusal! : Ok(await displays.ResolveAsync(forGroup ? null : row.NocturneUserId, ct));
+    }
+
+    /// <summary>
+    /// The link, when it is the chat account's, belongs to the request's tenant and its member is active;
+    /// otherwise the refusal to answer with.
+    /// </summary>
+    private async Task<(ChatIdentityDirectoryEntry? Link, ActionResult? Refusal)> LinkOnThisHostAsync(
+        Guid id, string platform, string platformUserId, CancellationToken ct)
+    {
+        var row = await _directory.GetByIdAsync(id, ChatLinkScope.Unscoped, ct);
+        if (row is null) return (null, NotFound());
+        if (row.Platform != platform || row.PlatformUserId != platformUserId)
+            return (null, Forbid());
+        if (!_tenantAccessor.IsResolved || _tenantAccessor.TenantId != row.TenantId)
+            return (null, NotFound());
+        return await _directory.HasActiveSubjectAsync(row.Id, ct) ? (row, null) : (null, NotFound());
+    }
+
+    /// <summary>
     /// Acknowledges an alert from chat as the member the link belongs to, not as the bot. The
     /// instance key holds <c>*</c>, so handing it to
     /// <see cref="IAlertAcknowledgementService.AcknowledgeExcursionAsync"/> would let every linked
@@ -146,7 +183,8 @@ public class ChatIdentityDirectoryController : ControllerBase
     /// <c>muted</c> if any was muted, else <c>acknowledged</c> if any was, else <c>closed</c>.
     /// <see cref="IAlertAcknowledgementService.AcknowledgeExcursionAsync"/> reports an excursion
     /// someone else already acknowledged as <c>acknowledged</c> whoever asks, so the response names
-    /// who is recorded on it instead of crediting the chat user.
+    /// who is recorded on it instead of crediting the chat user. The answer is recorded with the link's
+    /// platform as the app that sent it.
     /// </remarks>
     [HttpPost("links/{id:guid}/acknowledge")]
     [ProducesResponseType(typeof(ChatAcknowledgeResponse), StatusCodes.Status200OK)]
@@ -157,14 +195,8 @@ public class ChatIdentityDirectoryController : ControllerBase
         [FromBody] ChatAcknowledgeRequest body,
         CancellationToken ct)
     {
-        var row = await _directory.GetByIdAsync(id, ChatLinkScope.Unscoped, ct);
-        if (row is null) return NotFound();
-        if (row.Platform != body.Platform || row.PlatformUserId != body.PlatformUserId)
-            return Forbid();
-        if (!_tenantAccessor.IsResolved || _tenantAccessor.TenantId != row.TenantId)
-            return NotFound();
-        if (!await _directory.HasActiveSubjectAsync(row.Id, ct))
-            return NotFound();
+        var (row, refusal) = await LinkOnThisHostAsync(id, body.Platform, body.PlatformUserId, ct);
+        if (row is null) return refusal!;
 
         await using var db = await _contextFactory.CreateAsync(ct);
         List<Guid> excursionIds;
@@ -195,7 +227,8 @@ public class ChatIdentityDirectoryController : ControllerBase
         foreach (var excursionId in excursionIds)
         {
             outcomes[excursionId] = await _acknowledgementService.AcknowledgeExcursionAsync(
-                row.TenantId, excursionId, acknowledgedBy, authority, broadcast: true, ct);
+                row.TenantId, excursionId, acknowledgedBy, authority, broadcast: true, ct,
+                new AcknowledgementOrigin(row.Platform, GivenAt: null));
         }
 
         if (outcomes.ContainsValue(AlertAcknowledgementOutcome.Muted))

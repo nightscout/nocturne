@@ -71,6 +71,7 @@ public class AlertRulesControllerReviewReasonTests
             new SubjectRepository(new TestNocturneDbContextFactory(db), AccountLinkRoutes.Off, time: TimeProvider.System),
             new AlertRepository(new TestNocturneDbContextFactory(db)),
             new AlertRuleRepository(new TestNocturneDbContextFactory(db), TimeProvider.System),
+            new DndWindowRepository(new TestNocturneDbContextFactory(db), TimeProvider.System),
             SettableTenantAccessor.Resolved(db.TenantId),
             referenceService.Object,
             Mock.Of<IAlertDeliveryService>(),
@@ -94,7 +95,7 @@ public class AlertRulesControllerReviewReasonTests
         var rule = result.Result.Should().BeOfType<OkObjectResult>()
             .Which.Value.Should().BeAssignableTo<List<AlertRuleResponse>>()
             .Which.Should().ContainSingle().Subject;
-        rule.ReviewReason.Should().Be(AlertRuleReviewReasons.LegacyConditionConverted);
+        rule.ReviewReasons.Should().Equal(AlertRuleReviewReasons.LegacyConditionConverted);
         rule.ConditionIssues.Should().Equal(Issue);
     }
 

@@ -4,6 +4,7 @@ using Moq;
 using Nocturne.API.Services.Health;
 using Nocturne.Infrastructure.Data.Repositories.Health;
 using Nocturne.API.Services.Realtime;
+using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
@@ -36,7 +37,7 @@ public class StepCountServiceDedupTests
         var service = new StepCountService(
             new StepCountRepository(context.AsFactory(), TimeProvider.System),
             processing.Object,
-            Mock.Of<ISignalRBroadcastService>());
+            Mock.Of<ISignalRBroadcastService>(), new NoHiddenSources());
 
         return (service, context);
     }

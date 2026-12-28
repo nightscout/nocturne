@@ -5,6 +5,9 @@ using Nocturne.Infrastructure.Data.Services;
 namespace Nocturne.API.Services.Alerts;
 
 /// <summary>An entry of an alarm's timeline as an alert read returns it.</summary>
+/// <param name="Kind">What happened, or <see cref="AlertTimelineEntryKind.Seen"/> for a receipt.</param>
+/// <param name="At">When it happened; for a receipt, when the actor saw the alarm.</param>
+/// <param name="ActorKind">What kind of actor did it; <see cref="AlertActorKind.System"/> for what Nocturne did.</param>
 /// <param name="ActorId">
 /// The actor as <see cref="AlertActor.Id"/> names it, for merging entries; never returned to a
 /// caller, since a clock face's id is its public link.
@@ -12,8 +15,9 @@ namespace Nocturne.API.Services.Alerts;
 /// <param name="ActorName">Who did it, as <see cref="AlertExcursionEvent"/> or <see cref="AlertReceipt"/> names them.</param>
 /// <param name="SnoozedUntil">When a snooze or its extension ends; null for any other entry.</param>
 /// <param name="SupersededBy">
-/// For <see cref="AlertTimelineEntryKind.Superseded"/>, the name the rule that silenced the alarm had
-/// then, or null when it was gone; null for any other entry.
+/// For <see cref="AlertTimelineEntryKind.Superseded"/> and <see cref="AlertTimelineEntryKind.SupersederUnheard"/>,
+/// the name the rule that silenced the alarm, or reached nobody, had then, or null when it was gone; null
+/// for any other entry.
 /// </param>
 public sealed record AlertTimelineEntry(
     AlertTimelineEntryKind Kind,
@@ -102,6 +106,7 @@ public static class AlertTimeline
         AlertExcursionEventKind.Muted => AlertTimelineEntryKind.Muted,
         AlertExcursionEventKind.Superseded => AlertTimelineEntryKind.Superseded,
         AlertExcursionEventKind.SupersessionEnded => AlertTimelineEntryKind.SupersessionEnded,
+        AlertExcursionEventKind.SupersederUnheard => AlertTimelineEntryKind.SupersederUnheard,
         _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, null),
     };
 }

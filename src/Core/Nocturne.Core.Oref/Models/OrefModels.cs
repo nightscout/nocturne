@@ -51,9 +51,19 @@ public class OrefProfile
     [JsonPropertyName("curve")]
     public string? Curve { get; set; }
 
-    /// <summary>Insulin peak time (minutes)</summary>
+    /// <summary>
+    /// Insulin peak time (minutes). oref reads this key for the insulin activity behind COB, 75 when it is not
+    /// sent, and <see cref="InsulinPeakTime"/> with <see cref="UseCustomPeakTime"/> for IOB, the peak of
+    /// <see cref="Curve"/> when they are not.
+    /// </summary>
     [JsonPropertyName("peak")]
     public int? Peak { get; set; }
+
+    [JsonPropertyName("insulinPeakTime")]
+    public int? InsulinPeakTime => Peak;
+
+    [JsonPropertyName("useCustomPeakTime")]
+    public bool UseCustomPeakTime => Peak is not null;
 
     [JsonPropertyName("carbAbsorptionRate")]
     public double? CarbAbsorptionRate { get; set; }
@@ -225,10 +235,6 @@ public class DetermineBasalResult
     [JsonPropertyName("iob")]
     public double Iob { get; set; }
 
-    /// <summary>Eventual BG prediction (mg/dL)</summary>
-    [JsonPropertyName("eventualBg")]
-    public double EventualBg { get; set; }
-
     /// <summary>SMB amount to deliver (units)</summary>
     [JsonPropertyName("units")]
     public double? Units { get; set; }
@@ -340,11 +346,7 @@ public class OrefTreatment
 
 public class CobResult
 {
-    /// <summary>Carbs on board (g)</summary>
-    [JsonPropertyName("cob")]
-    public double Cob { get; set; }
-
-    /// <summary>Time carbs will be absorbed</summary>
-    [JsonPropertyName("carbAbsorptionTime")]
-    public double? CarbAbsorptionTime { get; set; }
+    /// <summary>Carbs on board (g); null, not 0, when the answer does not carry it.</summary>
+    [JsonPropertyName("mealCob")]
+    public double? Cob { get; set; }
 }

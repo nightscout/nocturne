@@ -73,6 +73,9 @@ function graphSlots(summary) {
   return slots;
 }
 
+// What a CGM shows for a reading past what its sensor can measure; `sgv` is then a stand-in.
+var PAST_RANGE_TEXT = Object.freeze({ Below: 'LOW', Above: 'HIGH' });
+
 // The message for the watch, keyed by message key, or null when there is no reading.
 function toWatchMessage(summary, unit) {
   if (!summary || !summary.current || !isNumber(summary.current.sgv) || !isNumber(summary.current.mills)) {
@@ -88,9 +91,11 @@ function toWatchMessage(summary, unit) {
   var message = {};
   message[Key.Source] = wire.Source.Nocturne;
   message[Key.ReadingTime] = readingTime;
-  message[Key.ValueText] = formatGlucose(current.sgv, unit);
+  var pastRange = PAST_RANGE_TEXT[current.outsideSensorRange];
+  message[Key.ValueText] = pastRange || formatGlucose(current.sgv, unit);
   message[Key.DeltaText] = formatDelta(current.delta, unit);
-  message[Key.Trend] = models.trendOf(current.direction);
+  // A flat arrow beside LOW or HIGH would say that glucose holds still, which the sensor cannot know.
+  message[Key.Trend] = pastRange && current.direction === 'Flat' ? wire.Trend.None : models.trendOf(current.direction);
   message[Key.Status] = models.bandOf(current.status);
   message[Key.StaleAfter] = Math.round(staleAfter / 1000);
   message[Key.Graph] = graphSlots(summary);

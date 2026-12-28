@@ -101,6 +101,9 @@ public class ConnectorConfigurationResponse
     /// <summary>Why the most recent sync failed, which the web app words.</summary>
     public ConnectorSyncReason? LastErrorReason { get; set; }
 
+    /// <summary>The read that <see cref="LastErrorReason"/> is about, when it is about one.</summary>
+    public ConnectorFailedRead? LastErrorRead { get; set; }
+
     public DateTime? LastErrorAt { get; set; }
 
     public bool IsHealthy { get; set; } = true;
@@ -276,12 +279,10 @@ public interface IConnectorConfigurationService
     Task<ConnectorHistoryReach?> GetHistoryReachAsync(string connectorName, CancellationToken ct = default);
 
     /// <summary>
-    /// Whether the connector is enabled and sends records back to its source under the tenant's stored
-    /// configuration bound over the instance's settings. Reads no secret or address and writes no health
-    /// state. A stored document that is not a JSON object reads as disabled. Null when the tenant stores
-    /// none or the connector is unknown.
+    /// Whether the connector has asked its source for profiles and none ever came
+    /// (<see cref="ConnectorVendorStateKeys.ProfileCame"/>). False while its profiles are turned off.
     /// </summary>
-    Task<ConnectorWriteBackSettings?> GetWriteBackSettingsAsync(string connectorName, CancellationToken ct = default);
+    Task<bool> NoProfileCameAsync(string connectorName, CancellationToken ct = default);
 
     /// <summary>
     /// The tenant's enabled connectors that read local clock time through its time zone history under
@@ -304,6 +305,7 @@ public interface IConnectorConfigurationService
     /// <param name="lastSuccessfulSync">When the connector last successfully completed a sync</param>
     /// <param name="lastErrorMessage">The detail of the most recent failure, for logs</param>
     /// <param name="lastErrorReason">Why the most recent failure happened; cleared with an empty <paramref name="lastErrorMessage"/>, and both are cleared by a healthy write that passes neither</param>
+    /// <param name="lastErrorRead">The read <paramref name="lastErrorReason"/> is about; stored and cleared with it</param>
     /// <param name="lastErrorAt">When the error occurred</param>
     /// <param name="isHealthy">Current health status</param>
     /// <param name="ct">Cancels the operation</param>
@@ -313,6 +315,7 @@ public interface IConnectorConfigurationService
         DateTime? lastSuccessfulSync = null,
         string? lastErrorMessage = null,
         ConnectorSyncReason? lastErrorReason = null,
+        ConnectorFailedRead? lastErrorRead = null,
         DateTime? lastErrorAt = null,
         bool? isHealthy = null,
         CancellationToken ct = default

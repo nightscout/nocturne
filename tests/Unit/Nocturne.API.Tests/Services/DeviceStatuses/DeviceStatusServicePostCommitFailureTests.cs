@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.EntityFrameworkCore;
+using Nocturne.API.Services.Audit;
 using Nocturne.API.Services.DeviceStatuses;
 using Nocturne.API.Services.Glucose;
 using Nocturne.API.Services.V4;
@@ -172,7 +173,7 @@ public sealed class DeviceStatusServicePostCommitFailureTests : IDisposable
 
     private DeviceStatusDecomposer Decomposer(IRecordChangePublisher? uploaderBroadcaster, IStateSpanService spans) =>
         DeviceStatusDecomposerDoubles.Stored(
-            _context.AsFactory(), new SystemAuditContext(), spans, uploaderBroadcaster);
+            _context.AsFactory(), new AuditContext { IsSystem = true }, spans, uploaderBroadcaster);
 
     private DeviceStatusService Service(
         DeviceStatusDecomposer decomposer, IApsSnapshotRepository? aps = null, IRecordChangePublisher? changes = null)

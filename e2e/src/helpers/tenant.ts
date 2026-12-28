@@ -35,6 +35,24 @@ interface SeedTenantResponse {
   refreshToken: string;
 }
 
+export interface Member {
+  subjectId: string;
+  username: string;
+  /** Visiting this in a browser signs in as the member and lands on the dashboard. */
+  loginLink: string;
+}
+
+/** Adds a new user to `tenant` with one of its roles, by the role's slug. */
+export async function addMember(tenant: Tenant, role: string): Promise<Member> {
+  const username = `${role}-${tenant.slug}`;
+  const { subjectId } = await new ApiClient().ok<{ subjectId: string }>(
+    "POST",
+    `/api/v4/dev-only/admin/tenants/${tenant.tenantId}/members`,
+    { username, role },
+  );
+  return { subjectId, username, loginLink: `${tenant.loginLink}&username=${encodeURIComponent(username)}` };
+}
+
 /** A slug no other spec, worker or earlier run can hold: specs run in parallel. */
 export function uniqueSlug(prefix = "e2e"): string {
   return `${prefix}-${randomBytes(4).toString("hex")}`;

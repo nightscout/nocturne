@@ -1,8 +1,8 @@
-using System.Globalization;
 using System.Text.Json;
 using FluentAssertions;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Serializers;
+using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 
 namespace Nocturne.Core.Models.Tests.Serializers;
@@ -494,18 +494,10 @@ public class FlexibleDeserializationTests
     [Fact]
     public void NumberConverters_ParseStringsInvariantlyUnderACommaDecimalCulture()
     {
-        var original = CultureInfo.CurrentCulture;
-        CultureInfo.CurrentCulture = new CultureInfo("de-DE");
-        try
-        {
-            JsonSerializer.Deserialize<int?>("\"29.999999966\"", NumberOptions).Should().Be(30);
-            JsonSerializer.Deserialize<long?>("\"29.999999966\"", NumberOptions).Should().Be(30);
-            JsonSerializer.Deserialize<double?>("\"1.5\"", NumberOptions).Should().Be(1.5);
-            JsonSerializer.Deserialize<decimal?>("\"29.5\"", NumberOptions).Should().Be(29.5m);
-        }
-        finally
-        {
-            CultureInfo.CurrentCulture = original;
-        }
+        using var _ = new CultureScope("de-DE");
+        JsonSerializer.Deserialize<int?>("\"29.999999966\"", NumberOptions).Should().Be(30);
+        JsonSerializer.Deserialize<long?>("\"29.999999966\"", NumberOptions).Should().Be(30);
+        JsonSerializer.Deserialize<double?>("\"1.5\"", NumberOptions).Should().Be(1.5);
+        JsonSerializer.Deserialize<decimal?>("\"29.5\"", NumberOptions).Should().Be(29.5m);
     }
 }

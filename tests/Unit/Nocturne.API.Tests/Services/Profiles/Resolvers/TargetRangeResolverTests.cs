@@ -58,7 +58,7 @@ public class TargetRangeResolverTests : IDisposable
         _repo.Setup(r => r.GetByProfileNameAsync("Default", default))
             .ReturnsAsync(new[] { schedule });
 
-        var result = await _sut.GetLowBGTargetAsync(NoonMills);
+        var result = (await _sut.FindBGTargetRangeAsync(NoonMills))!.Value.Low;
 
         result.Should().Be(90.0);
     }
@@ -70,7 +70,7 @@ public class TargetRangeResolverTests : IDisposable
         _repo.Setup(r => r.GetByProfileNameAsync("Default", default))
             .ReturnsAsync(new[] { schedule });
 
-        var result = await _sut.GetHighBGTargetAsync(NoonMills);
+        var result = (await _sut.FindBGTargetRangeAsync(NoonMills))!.Value.High;
 
         result.Should().Be(130.0);
     }
@@ -78,18 +78,18 @@ public class TargetRangeResolverTests : IDisposable
     [Fact]
     public async Task RangeReturnsBothTargetsFromOneResolution()
     {
-        _activeProfileResolver.Setup(r => r.GetActiveProfileNameAsync(NoonMills, default))
-            .ReturnsAsync("Night");
+        _activeProfileResolver.SetupActive("Night");
         var schedule = MakeSchedule((0, 80.0, 120.0), (6 * 3600, 90.0, 130.0));
         _repo.Setup(r => r.GetByProfileNameAsync("Night", default))
             .ReturnsAsync(new[] { schedule });
 
-        var (low, high) = await _sut.GetBGTargetRangeAsync(NoonMills);
+        var (low, high) = (await _sut.FindBGTargetRangeAsync(NoonMills))!.Value;
 
         low.Should().Be(90.0);
         high.Should().Be(130.0);
-        _activeProfileResolver.Verify(r => r.GetActiveProfileNameAsync(NoonMills, default), Times.Once);
-        _activeProfileResolver.Verify(r => r.GetCircadianAdjustmentAsync(NoonMills, default), Times.Once);
+        _activeProfileResolver.Verify(
+            r => r.GetActiveAtAsync(It.Is<IReadOnlyList<long>>(times => times.SequenceEqual(new[] { NoonMills })), default),
+            Times.Once);
     }
 
     [Fact]
@@ -98,27 +98,13 @@ public class TargetRangeResolverTests : IDisposable
         var schedule = MakeSchedule((0, 80.0, 120.0));
         _repo.Setup(r => r.GetByProfileNameAsync("Default", default))
             .ReturnsAsync(new[] { schedule });
-        _activeProfileResolver.Setup(r => r.GetCircadianAdjustmentAsync(NoonMills, default))
-            .ReturnsAsync(new CircadianAdjustment(200, 0));
+        _activeProfileResolver.SetupActive(adjustment: new CircadianAdjustment(200, 0));
 
-        var low = await _sut.GetLowBGTargetAsync(NoonMills);
-        var high = await _sut.GetHighBGTargetAsync(NoonMills);
+        var low = (await _sut.FindBGTargetRangeAsync(NoonMills))!.Value.Low;
+        var high = (await _sut.FindBGTargetRangeAsync(NoonMills))!.Value.High;
 
         low.Should().Be(80.0);
         high.Should().Be(120.0);
-    }
-
-    [Fact]
-    public async Task ReturnsDefaultsWhenNoScheduleExists()
-    {
-        _repo.Setup(r => r.GetByProfileNameAsync("Default", default))
-            .ReturnsAsync(Array.Empty<TargetRangeSchedule>());
-
-        var low = await _sut.GetLowBGTargetAsync(NoonMills);
-        var high = await _sut.GetHighBGTargetAsync(NoonMills);
-
-        low.Should().Be(70.0);
-        high.Should().Be(180.0);
     }
 
     [Fact]
@@ -137,7 +123,6 @@ public class TargetRangeResolverTests : IDisposable
             .ReturnsAsync(new[] { MakeSchedule() });
 
         (await _sut.FindBGTargetRangeAsync(NoonMills)).Should().BeNull();
-        (await _sut.GetBGTargetRangeAsync(NoonMills)).Should().Be((70.0, 180.0));
     }
 
     [Fact]
@@ -152,13 +137,12 @@ public class TargetRangeResolverTests : IDisposable
     [Fact]
     public async Task UsesActiveProfileNameWhenSpecProfileIsNull()
     {
-        _activeProfileResolver.Setup(r => r.GetActiveProfileNameAsync(NoonMills, default))
-            .ReturnsAsync("Night");
+        _activeProfileResolver.SetupActive("Night");
         var schedule = MakeSchedule((0, 100.0, 140.0));
         _repo.Setup(r => r.GetByProfileNameAsync("Night", default))
             .ReturnsAsync(new[] { schedule });
 
-        var result = await _sut.GetLowBGTargetAsync(NoonMills);
+        var result = (await _sut.FindBGTargetRangeAsync(NoonMills))!.Value.Low;
 
         result.Should().Be(100.0);
     }
@@ -183,13 +167,13 @@ public class TargetRangeResolverTests : IDisposable
         double late;
         if (earlyLookupFirst)
         {
-            early = await _sut.GetLowBGTargetAsync(beforeEdit);
-            late = await _sut.GetLowBGTargetAsync(NoonMills);
+            early = (await _sut.FindBGTargetRangeAsync(beforeEdit))!.Value.Low;
+            late = (await _sut.FindBGTargetRangeAsync(NoonMills))!.Value.Low;
         }
         else
         {
-            late = await _sut.GetLowBGTargetAsync(NoonMills);
-            early = await _sut.GetLowBGTargetAsync(beforeEdit);
+            late = (await _sut.FindBGTargetRangeAsync(NoonMills))!.Value.Low;
+            early = (await _sut.FindBGTargetRangeAsync(beforeEdit))!.Value.Low;
         }
 
         early.Should().Be(80.0);
@@ -260,8 +244,7 @@ public class TargetRangeResolverTests : IDisposable
     public async Task TheSnapshotsZoneComesBetweenThePatientsAndTheProfiles()
     {
         ProfileSettingsZone(Sydney);
-        _activeProfileResolver.Setup(r => r.GetActiveSchedulesAsync(NoonMills, default))
-            .ReturnsAsync(new ProfileActivationSnapshot { Targets = ByThreeClocks().Entries, Timezone = LosAngeles });
+        _activeProfileResolver.SetupActive(schedules: new ProfileActivationSnapshot { Targets = ByThreeClocks().Entries, Timezone = LosAngeles });
 
         (await _sut.FindBGTargetEntryAsync(NoonMills))!.Low.Should().Be(80.0);
 
@@ -275,8 +258,7 @@ public class TargetRangeResolverTests : IDisposable
     public async Task TheActivationsTimeshiftMovesTheTimeOfDayAndItsPercentageDoesNot()
     {
         StoredSchedule(ByThreeClocks());
-        _activeProfileResolver.Setup(r => r.GetCircadianAdjustmentAsync(NoonMills, default))
-            .ReturnsAsync(new CircadianAdjustment(200, 8 * 3_600_000L));
+        _activeProfileResolver.SetupActive(adjustment: new CircadianAdjustment(200, 8 * 3_600_000L));
 
         var entry = await _sut.FindBGTargetEntryAsync(NoonMills);
 
@@ -288,8 +270,7 @@ public class TargetRangeResolverTests : IDisposable
     public async Task TheActivationsSnapshotIsReadInPlaceOfTheStoredSchedule()
     {
         StoredSchedule(MakeSchedule((0, 80.0, 120.0)));
-        _activeProfileResolver.Setup(r => r.GetActiveSchedulesAsync(NoonMills, default))
-            .ReturnsAsync(new ProfileActivationSnapshot { Targets = MakeSchedule((0, 100.0, 140.0)).Entries });
+        _activeProfileResolver.SetupActive(schedules: new ProfileActivationSnapshot { Targets = MakeSchedule((0, 100.0, 140.0)).Entries });
 
         (await _sut.FindBGTargetRangeAsync(NoonMills)).Should().Be((100.0, 140.0));
         _repo.Verify(r => r.GetByProfileNameAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never,
@@ -300,12 +281,10 @@ public class TargetRangeResolverTests : IDisposable
     public async Task ASnapshotWithoutTargetsGivesNoEntryEvenWhenAStoredScheduleExists()
     {
         StoredSchedule(MakeSchedule((0, 80.0, 120.0)));
-        _activeProfileResolver.Setup(r => r.GetActiveSchedulesAsync(NoonMills, default))
-            .ReturnsAsync(new ProfileActivationSnapshot { Basal = [new ScheduleEntry { TimeAsSeconds = 0, Value = 1 }] });
+        _activeProfileResolver.SetupActive(schedules: new ProfileActivationSnapshot { Basal = [new ScheduleEntry { TimeAsSeconds = 0, Value = 1 }] });
 
         (await _sut.FindBGTargetEntryAsync(NoonMills)).Should().BeNull();
         (await _sut.FindBGTargetRangeAsync(NoonMills)).Should().BeNull();
-        (await _sut.GetBGTargetRangeAsync(NoonMills)).Should().Be((70.0, 180.0));
     }
 
     [Theory]
@@ -369,6 +348,15 @@ public class TargetRangeResolverTests : IDisposable
         (await _sut.BGTargetHoldsUntilAsync(Utc(at))).Should().Be(Utc(until), because);
     }
 
+    [Fact]
+    public async Task ASwitchesRangeHoldsUntilTheNextBoundaryInItsOwnTimezone()
+    {
+        var targets = MakeSchedule((0, 70.0, 180.0), (7 * 3600, 90.0, 180.0)).Entries;
+        Spans(new ProfileSpan("Default", 0, null, null, new ProfileActivationSnapshot { Targets = targets, Timezone = Sydney }));
+
+        (await _sut.BGTargetHoldsUntilAsync(Utc("2026-06-10T18:00Z"))).Should().Be(Utc("2026-06-10T21:00Z"), "07:00 in Sydney");
+    }
+
     /// <summary>
     /// The instant is the first at which the entry the resolver finds is another: every minute before it
     /// finds the same one, across days with a gap and a fold, with and without a timeshift.
@@ -383,8 +371,7 @@ public class TargetRangeResolverTests : IDisposable
         StoredSchedule(MakeSchedule((3600, 70.0, 180.0), (2 * 3600 + 1800, 80.0, 180.0), (22 * 3600, 90.0, 180.0)));
         PatientZone(Sydney);
         var shift = timeshift == 0 ? null : new CircadianAdjustment(100, timeshift);
-        _activeProfileResolver.Setup(r => r.GetCircadianAdjustmentAsync(It.IsAny<long>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(shift);
+        _activeProfileResolver.SetupActive(adjustment: shift);
         Spans(new ProfileSpan("Default", 0, null, shift));
 
         var at = Utc(start);
@@ -418,6 +405,10 @@ public class TargetRangeResolverTests : IDisposable
         var ends = noon.AddMinutes(90);
         Spans(new ProfileSpan("Default", NoonMills, ends.ToMills(), null), new ProfileSpan("Default", ends.ToMills(), null, null));
         (await _sut.BGTargetHoldsUntilAsync(noon)).Should().Be(ends, "a temporary switch ends then");
+        var early = new CircadianAdjustment(100, -2 * 3_600_000);
+        var changing = MakeSchedule((0, 80.0, 120.0), (12 * 3600, 100.0, 140.0));
+        Spans(new ProfileSpan("Default", NoonMills, ends.ToMills(), early, new ProfileActivationSnapshot { Targets = changing.Entries }));
+        (await _sut.BGTargetHoldsUntilAsync(noon)).Should().Be(ends, "its timeshift does not move its end");
 
         Spans(new ProfileSpan("Default", NoonMills, null, null, new ProfileActivationSnapshot { Targets = first.Entries }));
         (await _sut.BGTargetHoldsUntilAsync(noon)).Should().Be(noon.AddDays(1), "a snapshot reads no stored version");

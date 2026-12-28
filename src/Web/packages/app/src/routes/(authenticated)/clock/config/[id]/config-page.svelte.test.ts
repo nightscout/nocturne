@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "vitest-browser-svelte";
-import { page as browserPage } from "vitest/browser";
+import { page as browserPage, userEvent } from "vitest/browser";
 import { page } from "$app/state";
 import { pendingQuery, remoteQuery, remoteQueryError } from "#lib/test-stubs/remote-resource.js";
 import { changeTabVisibility, setTabHidden } from "#lib/test-stubs/tab-visibility.js";
@@ -246,6 +246,97 @@ describe("clock builder page keeping the edits", () => {
     );
   });
 
+  describe("with the keyboard", () => {
+    const onCanvas = () =>
+      [...canvas()!.querySelectorAll('[role="group"]')].map((row) =>
+        [...row.querySelectorAll("button[data-element-id]")].map((b) =>
+          b.getAttribute("aria-label")
+        )
+      );
+    const element = (text: string) =>
+      browserPage.getByRole("button", { name: `Text: ${text}`, exact: true });
+
+    beforeEach(async () => {
+      mocks.parts = [];
+      mocks.face = {
+        name: "Bedside",
+        config: {
+          rows: [
+            { elements: ["A", "B"].map((text) => ({ type: "text", text })) },
+            { elements: [{ type: "text", text: "C" }] },
+          ],
+        },
+      };
+      await renderLoaded();
+    });
+
+    it("moves the selected element with the arrow keys, and the focus goes with it", async () => {
+      await element("A").click();
+      await userEvent.keyboard("{ArrowRight}");
+      await expect.poll(onCanvas).toEqual([["Text: B", "Text: A"], ["Text: C"]]);
+      await expect.element(element("A")).toHaveFocus();
+      await expect.element(browserPage.getByText("Row 1, position 2.")).toBeInTheDocument();
+
+      await userEvent.keyboard("{ArrowDown}");
+      await expect.poll(onCanvas).toEqual([["Text: B"], ["Text: C", "Text: A"]]);
+      await expect.element(element("A")).toHaveFocus();
+
+      await userEvent.keyboard("{ArrowDown}");
+      await expect.poll(onCanvas).toEqual([["Text: B"], ["Text: C"], ["Text: A"]]);
+      await expect.element(element("A")).toHaveFocus();
+    });
+
+    it.each(["Delete", "Backspace"])("removes the selected element with %s", async (key) => {
+      await element("A").click();
+      await userEvent.keyboard(`{${key}}`);
+
+      await expect.poll(onCanvas).toEqual([["Text: B"], ["Text: C"]]);
+      await expect.element(element("B")).toHaveFocus();
+    });
+
+    it("moves and removes an element that was just added, with no click on it", async () => {
+      await browserPage.getByRole("button", { name: "Add an element to the last row" }).click();
+      await browserPage.getByRole("button", { name: "Time", exact: true }).click();
+      await expect.poll(onCanvas).toEqual([
+        ["Text: A", "Text: B"],
+        ["Text: C", "Time"],
+      ]);
+      const time = browserPage.getByRole("button", { name: "Time", exact: true });
+      await expect.element(time).toHaveFocus();
+
+      await userEvent.keyboard("{ArrowLeft}");
+      await expect.poll(onCanvas).toEqual([
+        ["Text: A", "Text: B"],
+        ["Time", "Text: C"],
+      ]);
+      await userEvent.keyboard("{Delete}");
+      await expect.poll(onCanvas).toEqual([["Text: A", "Text: B"], ["Text: C"]]);
+    });
+
+    it("leaves an element that has the focus but is not selected", async () => {
+      await element("A").click();
+      (element("B").element() as HTMLElement).focus();
+      await userEvent.keyboard("{ArrowLeft}{Delete}");
+
+      expect(onCanvas()).toEqual([["Text: A", "Text: B"], ["Text: C"]]);
+    });
+  });
+
+  it("does not save an image address that is not https, and opens the field that holds it", async () => {
+    mocks.face = {
+      name: "Bedside",
+      config: { rows: [], settings: { backgroundImage: "http://images.example/a.png" } },
+    };
+    await renderLoaded();
+
+    await browserPage.getByRole("button", { name: "Save", exact: true }).click();
+
+    await expect
+      .element(browserPage.getByRole("textbox", { name: "Background image address" }))
+      .toBeVisible();
+    expect(mocks.update).not.toHaveBeenCalled();
+  });
+
   async function openAddMenu() {
     const trigger = document.querySelector(".lucide-plus")?.closest("button");
     (trigger as HTMLButtonElement).click();
@@ -414,7 +505,9 @@ describe("clock builder page keeping the edits", () => {
     await browserPage.getByPlaceholder("Clock name").fill("Kitchen");
     mocks.copyDeferred.mockImplementation((text: Promise<string>) => text.then(() => false));
 
-    const region = browserPage.getByRole("status").element();
+    const status = browserPage.getByTestId("clock-link-status");
+    const region = status.element();
+    expect(region.getAttribute("role")).toBe("status");
     expect(region.textContent?.trim()).toBe("");
 
     await browserPage.getByRole("button", { name: "Save and copy link" }).click();
@@ -426,7 +519,6 @@ describe("clock builder page keeping the edits", () => {
     expect(mocks.toastSuccess).not.toHaveBeenCalledWith(expect.stringContaining("Link copied"));
 
     // The message fills a live region that was there before it, and holds the message only.
-    const status = browserPage.getByRole("status");
     await expect
       .element(status)
       .toMatchTextContent("The browser did not copy the link. Copy it from here:");

@@ -1,9 +1,9 @@
-using System.Globalization;
 using FluentAssertions;
 using Nocturne.Connectors.MyLife.Mappers;
 using Nocturne.Connectors.MyLife.Mappers.Constants;
 using Nocturne.Connectors.MyLife.Mappers.Helpers;
 using Nocturne.Connectors.MyLife.Models;
+using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 
 namespace Nocturne.Connectors.MyLife.Tests.Mappers;
@@ -43,7 +43,7 @@ public class MyLifeUnreadableValueTests
 
         Stored(records).Should().Equal((1, 30));
         records.Boluses.Should().BeEmpty();
-        records.BolusesWithoutAmount.Should().Be(1);
+        records.BolusEvents.Count(b => b.IsUnread).Should().Be(1);
     }
 
     [Fact]
@@ -62,7 +62,7 @@ public class MyLifeUnreadableValueTests
         Stored(records).Should().Equal((0, 30));
         records.Boluses.Should().BeEmpty();
         records.BolusCalculations.Should().ContainSingle().Which.CarbInput.Should().Be(30);
-        records.BolusesWithoutAmount.Should().Be(1);
+        records.BolusEvents.Count(b => b.IsUnread).Should().Be(1);
     }
 
     [Fact]
@@ -72,7 +72,7 @@ public class MyLifeUnreadableValueTests
 
         Stored(records).Should().Equal((0, 30));
         records.Boluses.Should().BeEmpty();
-        records.BolusesWithoutAmount.Should().Be(0);
+        records.BolusEvents.Count(b => b.IsUnread).Should().Be(0);
     }
 
     [Fact]
@@ -81,7 +81,7 @@ public class MyLifeUnreadableValueTests
         var deleted = Bolus(0, "{}");
         deleted.Deleted = true;
 
-        Records(deleted).BolusesWithoutAmount.Should().Be(0);
+        Records(deleted).BolusEvents.Count(b => b.IsUnread).Should().Be(0);
     }
 
     [Fact]
@@ -114,16 +114,8 @@ public class MyLifeUnreadableValueTests
     [Fact]
     public void APrimingAmountIsWrittenAlikeInEveryCulture()
     {
-        var culture = CultureInfo.CurrentCulture;
-        try
-        {
-            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("de-DE");
-            Records(Event(MyLifeEventType.Priming, 0, info: """{"PrimingAmount":1.5}"""))
-                .DeviceEvents.Should().ContainSingle().Which.Notes.Should().EndWith("(Priming amount: 1.5U)");
-        }
-        finally
-        {
-            CultureInfo.CurrentCulture = culture;
-        }
+        using var _ = new CultureScope("de-DE");
+        Records(Event(MyLifeEventType.Priming, 0, info: """{"PrimingAmount":1.5}"""))
+            .DeviceEvents.Should().ContainSingle().Which.Notes.Should().EndWith("(Priming amount: 1.5U)");
     }
 }

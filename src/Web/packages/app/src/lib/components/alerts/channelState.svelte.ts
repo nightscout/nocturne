@@ -1,3 +1,4 @@
+import { metadataText } from "#lib/utils/notification-metadata.js";
 import { AlertChannelState, ChannelType } from "@nocturne/api-client";
 import type { AlertChannelNotSent, CreateAlertRuleChannelRequest } from "@nocturne/api-client";
 import { formatMediumDate } from "#lib/utils/formatting.js";
@@ -61,6 +62,22 @@ export function channelStateLine(channel: ChannelState): ChannelStateLine | null
   return null;
 }
 
+/** Why a channel does not send, and what the person can do about it. */
+export function channelRepairText(channel: Pick<ChannelState, "state" | "typedIn">): string {
+  switch (channel.state) {
+    case AlertChannelState.Stopped:
+      return channel.typedIn
+        ? "This channel has stopped. Keep it or remove it."
+        : "This channel has stopped. Replace it or remove it.";
+    case AlertChannelState.NoRecipient:
+      return "This channel has no recipient. Replace it or remove it.";
+    case AlertChannelState.RelayUnavailable:
+      return "Nocturne Relay does not send alerts now. Wait until it does, or remove this channel.";
+    default:
+      return "This channel does not send. Replace it or remove it.";
+  }
+}
+
 export function channelsNotSendingMessage(count: number): string | null {
   if (count === 0) return null;
   return plural(count, ["# channel is not sending.", "# channels are not sending."]);
@@ -101,14 +118,6 @@ export function channelNotSentMessage(
     return `${name} did not get the test alert. Nocturne Relay does not send alerts now.`;
   }
   return `${name} did not get the test alert.`;
-}
-
-function metadataText(
-  metadata: Record<string, unknown> | undefined,
-  key: string
-): string | undefined {
-  const value = metadata?.[key];
-  return typeof value === "string" && value !== "" ? value : undefined;
 }
 
 /**

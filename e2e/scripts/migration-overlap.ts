@@ -35,7 +35,7 @@ const API = `http://127.0.0.1:${ports.E2E_API_PORT}`;
 const BASE_DOMAIN = `nocturne.localhost:${ports.E2E_WEB_PORT}`;
 const TENANTS = 2;
 const MAX_REQUEST_MS = Number(process.env.E2E_OVERLAP_MAX_REQUEST_MS ?? 10_000);
-const { call, psql, host, snapshot, seedTenant, assertSame } = upgradeStack(PROJECT, API, BASE_DOMAIN);
+const { call, psql, host, snapshot, seedTenant, walkGlucoseStreams, assertSame } = upgradeStack(PROJECT, API, BASE_DOMAIN);
 
 interface Plan {
   overlapSafe: boolean;
@@ -341,6 +341,7 @@ async function main() {
       throw new Error("nocturne-api:e2e with StartupMigrations=Verify did not become healthy after `migrate`");
     }
     for (const [i, t] of tenants.entries()) {
+      await walkGlucoseStreams(t.slug);
       const expected = i === 0 ? withTraffic(t.expected, written) : t.expected;
       assertSame(await snapshot(t.slug, { secret: t.apiToken }), expected, `${t.slug} through this checkout`);
     }

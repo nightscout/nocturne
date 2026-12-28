@@ -1,3 +1,4 @@
+using System.Text.Json;
 using FluentAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -5,11 +6,15 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Time.Testing;
 using Moq;
 using Nocturne.API.Controllers.V4.Monitoring;
+using Nocturne.API.Extensions;
 using Nocturne.API.Services.Alerts;
 using Nocturne.API.Tests.Services.Alerts;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
+using Nocturne.Core.Contracts.Alerts;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
+using Nocturne.Core.Models.Authorization;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Repositories;
@@ -328,6 +333,39 @@ public class TenantAlertSettingsControllerTests
             Mock.Of<ITenantAccessor>(),
             time);
         return (controller, options);
+    }
+
+    [Theory]
+    [InlineData(Scope.AlertsRead, false)]
+    [InlineData(Scope.AlertsReadWrite, true)]
+    public async Task Only_a_caller_who_may_change_the_fallback_channels_gets_where_they_go(string scope, bool sent)
+    {
+        RelayFallbackChannel[] stored = [.. RelayFallbackChannel.Allowed.Select(t => new RelayFallbackChannel(t, $"address-of-{t}"))];
+        var fallback = new Mock<IRelayFallbackChannels>();
+        fallback.Setup(f => f.ReadAsync(It.IsAny<CancellationToken>())).ReturnsAsync(stored);
+        var http = new DefaultHttpContext();
+        http.Items[AuthContextKeys.GrantedScopes] = new HashSet<string> { scope };
+        var controller = new TenantAlertSettingsController(
+            Mock.Of<ITenantAlertSettingsRepository>(), Mock.Of<IDoNotDisturbNow>(), fallback.Object,
+            Mock.Of<ITenantMembershipRepository>(), Mock.Of<ITenantAccessor>(), TimeProvider.System)
+        {
+            ControllerContext = new ControllerContext { HttpContext = http },
+        };
+
+        var result = await controller.GetRelayFallback(CancellationToken.None);
+
+        var body = JsonSerializer.SerializeToNode(
+            result.Result.Should().BeOfType<OkObjectResult>().Subject.Value, new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
+        var channels = body["channels"]!.AsArray().Select(c => c!.AsObject()).ToList();
+        channels.Select(c => c["channelType"]!.GetValue<string>())
+            .Should().Equal(stored.Select(c => EnumWireNames<ChannelType>.Of(c.ChannelType)));
+        if (sent)
+            channels.Select(c => c["destination"]!.GetValue<string>()).Should().Equal(stored.Select(c => c.Destination));
+        else
+        {
+            channels.Should().OnlyContain(c => !c.ContainsKey("destination"));
+            body.ToJsonString().Should().NotContain("address-of-");
+        }
     }
 
     private static TenantAlertSettingsResponse OkValue(ActionResult<TenantAlertSettingsResponse> result)

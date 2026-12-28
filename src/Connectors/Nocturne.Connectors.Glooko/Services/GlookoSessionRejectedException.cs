@@ -12,6 +12,8 @@ public abstract class GlookoSessionRejectedException : Exception, INamesSyncReas
 {
     public ConnectorSyncReason Reason => ConnectorSyncReason.AccessRefused;
 
+    public virtual int? Status => null;
+
     protected GlookoSessionRejectedException(string message) : base(message) { }
 }
 

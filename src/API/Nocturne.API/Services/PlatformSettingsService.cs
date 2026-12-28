@@ -4,7 +4,6 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Nocturne.API.Multitenancy;
 using Nocturne.API.Services.Health.GoogleHealth;
-using Nocturne.API.Services.Relay;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Connectors.GoogleHealth.Configurations;
 using Nocturne.Infrastructure.Data;
@@ -13,6 +12,9 @@ using Nocturne.Infrastructure.Data.Services;
 
 namespace Nocturne.API.Services;
 
+/// <param name="Name">The key the field is stored and saved under.</param>
+/// <param name="Label">The name people see for the field.</param>
+/// <param name="Required">Whether the category works only with this field set.</param>
 /// <param name="Plain">
 /// The field holds no secret: a summary returns its value, and saving it blank clears it. A field
 /// not marked is a secret: a summary only names it, and saving it blank keeps the stored value.
@@ -215,7 +217,8 @@ public class PlatformSettingsService
     }
 
     /// <summary>
-    /// Returns all decrypted platform credentials for bot initialization, excluding Google Health.
+    /// Returns all decrypted platform credentials for bot initialization, excluding Google Health and the
+    /// switches that keep a row of their own.
     /// Only callable via instance-key auth (server-to-server).
     /// </summary>
     public async Task<List<PlatformCredentials>> GetAllDecryptedAsync()
@@ -224,8 +227,9 @@ public class PlatformSettingsService
         if (!_encryption.IsConfigured)
             return [];
 
+        var categories = CategorySchemas.Keys.Where(c => c != GoogleHealthPlatformSettings.Category).ToArray();
         var entities = await db.PlatformSettings.AsNoTracking()
-            .Where(e => e.Category != GoogleHealthPlatformSettings.Category && e.Category != RelaySignInSwitch.Category)
+            .Where(e => categories.Contains(e.Category))
             .ToListAsync();
         var results = new List<PlatformCredentials>();
         foreach (var entity in entities)

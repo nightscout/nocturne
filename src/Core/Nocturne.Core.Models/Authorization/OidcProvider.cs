@@ -61,6 +61,12 @@ public class OidcProvider
     public string? ClientSecret { get; set; }
 
     /// <summary>
+    /// A client secret is stored but cannot be decrypted, so <see cref="ClientSecret"/> is null and
+    /// nobody can sign in through this provider until the secret is entered again.
+    /// </summary>
+    public bool ClientSecretUnreadable { get; set; }
+
+    /// <summary>
     /// OAuth2 scopes to request
     /// </summary>
     public List<string> Scopes { get; set; } = new() { "openid", "profile", "email" };
@@ -144,6 +150,12 @@ public class OidcDiscoveryDocument
     public List<string> ScopesSupported { get; set; } = new();
 
     public List<string> IdTokenSigningAlgValuesSupported { get; set; } = new();
+
+    /// <summary>
+    /// The PKCE challenge methods (RFC 7636). Empty when the document lists none, and for a document
+    /// cached before this was read, until the cache is refreshed.
+    /// </summary>
+    public List<string> CodeChallengeMethodsSupported { get; set; } = new();
 
     /// <summary>
     /// The upstream providers a broker federates (<c>idps_supported</c>), as Nocturne Relay publishes

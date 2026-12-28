@@ -9,8 +9,7 @@ namespace Nocturne.Infrastructure.Data.Tests.Migrations;
 /// <summary>
 /// Every migration says whether it is safe to apply while the previous version still serves
 /// (<see cref="OverlapSafeAttribute"/>, <see cref="NotOverlapSafeAttribute"/>), so an operator can
-/// ask before an update (<see cref="MigrationPlan"/>). The rule is in
-/// <c>docs/postgres/overlap-safe-migrations.md</c>.
+/// ask before an update (<see cref="MigrationPlan"/>).
 /// <para>
 /// It reads a migration's <c>Up</c> and the class-level string constants <c>Up</c> names, comments
 /// left out. A migration declared safe never removes, renames or retypes a table, a column or a
@@ -19,8 +18,12 @@ namespace Nocturne.Infrastructure.Data.Tests.Migrations;
 /// say why an older version is unaffected. The match is syntactic: it recognises the usual spellings,
 /// not every way to write SQL, and the reason is for the reviewer, who checks it. It cannot see SQL
 /// from outside the class or built at run time, a statement assembled in a form it does not match,
-/// whether a dropped index is unique, or a change of meaning that leaves the schema alone; see
-/// <c>docs/postgres/overlap-safe-migrations.md</c>.
+/// whether a dropped index is unique, or a change of meaning that leaves the schema alone.
+/// </para>
+/// <para>
+/// The <c>migration-overlap</c> job of CI (<c>e2e/scripts/migration-overlap.ts</c>) runs the previous build of
+/// <c>main</c> beside the migrations. It does not show that a version before that one is safe, and it misses rows
+/// written in the old shape after a backfill, a constraint on a table its requests do not write, and a short lock.
 /// </para>
 /// </summary>
 [Trait("Category", "Unit")]
@@ -47,7 +50,7 @@ public class MigrationOverlapDeclarationGuardTests
         undeclared.Should().BeEmpty(
             "every migration carries exactly one of [OverlapSafe] and [NotOverlapSafe(\"reason\")], so "
             + "an operator can tell whether an update may run beside the previous version; see "
-            + "docs/postgres/overlap-safe-migrations.md");
+            + "OverlapSafeAttribute");
     }
 
     [Fact]
@@ -90,7 +93,7 @@ public class MigrationOverlapDeclarationGuardTests
 
         offenders.Should().BeEmpty(
             "a migration that drops, renames or retypes a table or a column is [NotOverlapSafe(\"what it removes\")], "
-            + "even when the previous version no longer uses it; see docs/postgres/overlap-safe-migrations.md");
+            + "even when the previous version no longer uses it; see OverlapSafeAttribute");
     }
 
     [Fact]
@@ -105,7 +108,7 @@ public class MigrationOverlapDeclarationGuardTests
         offenders.Should().BeEmpty(
             "a migration declared [OverlapSafe] that alters, tightens or writes to something an older "
             + "version may use, runs raw SQL or calls a helper gives [OverlapSafe(\"why it is unaffected\")], "
-            + "or is [NotOverlapSafe(\"what breaks\")]; see docs/postgres/overlap-safe-migrations.md");
+            + "or is [NotOverlapSafe(\"what breaks\")]; see OverlapSafeAttribute");
     }
 
     [Theory]

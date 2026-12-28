@@ -1,3 +1,4 @@
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 
 namespace Nocturne.Core.Clinical.Schedules;
@@ -61,8 +62,8 @@ public static class ScheduleResolution
         var held = EntryAt(fromMills);
         for (var cursor = fromMills; cursor < untilMills;)
         {
-            var offset = OffsetMills(zone, cursor);
-            var offsetEnds = OffsetHoldsUntil(zone, cursor, untilMills);
+            var offset = TimeZoneHelper.OffsetMills(zone, cursor);
+            var offsetEnds = TimeZoneHelper.OffsetHoldsUntil(zone, cursor, untilMills);
             var local = ((cursor + offset) % day + day) % day;
             foreach (var at in starts.Select(start => cursor + (start - local + day) % day).Order())
             {
@@ -77,37 +78,6 @@ public static class ScheduleResolution
 
         return untilMills;
     }
-
-    /// <summary>The first millisecond after <paramref name="fromMills"/> at another UTC offset, or <paramref name="untilMills"/>.</summary>
-    private static long OffsetHoldsUntil(TimeZoneInfo zone, long fromMills, long untilMills)
-    {
-        var offset = OffsetMills(zone, fromMills);
-        var same = fromMills;
-        while (same < untilMills)
-        {
-            var probe = Math.Min(same + TimeSpan.MillisecondsPerHour, untilMills);
-            if (OffsetMills(zone, probe) == offset)
-            {
-                same = probe;
-                continue;
-            }
-
-            while (probe - same > 1)
-            {
-                var middle = same + (probe - same) / 2;
-                if (OffsetMills(zone, middle) == offset)
-                    same = middle;
-                else
-                    probe = middle;
-            }
-            return probe;
-        }
-
-        return untilMills;
-    }
-
-    private static long OffsetMills(TimeZoneInfo zone, long mills) =>
-        (long)zone.GetUtcOffset(DateTimeOffset.FromUnixTimeMilliseconds(mills)).TotalMilliseconds;
 
     private static int SecondsOf(ScheduleEntry entry) => ScheduleEntryTime.SecondsOf(entry.TimeAsSeconds, entry.Time);
 

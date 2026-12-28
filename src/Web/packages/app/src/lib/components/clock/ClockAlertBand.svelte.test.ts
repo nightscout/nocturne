@@ -21,6 +21,28 @@ describe("ClockAlertBand", () => {
     expect(page.getByRole("button", { name: "Seen" }).elements()).toHaveLength(0);
   });
 
+  it("announces what fired and not its age, which changes each minute", async () => {
+    await render(ClockAlertBand, { alerts: [firing], now: Date.now() });
+
+    const announced = page.getByRole("alert").element();
+    expect(announced.textContent).toContain(firing.ruleName);
+    expect(announced.querySelector("[title]")).toBeNull();
+  });
+
+  it("counts up an alarm's age as the time it is given moves on", async () => {
+    const startedAt = "2026-11-30T10:00:00Z";
+    const props = { alerts: [{ ...firing, startedAt }] };
+    const { rerender } = await render(ClockAlertBand, {
+      ...props,
+      now: Date.parse("2026-11-30T10:02:00Z"),
+    });
+    await expect.element(page.getByText("2m ago", { exact: true })).toBeVisible();
+
+    await rerender({ now: Date.parse("2026-11-30T10:05:00Z") });
+
+    await expect.element(page.getByText("5m ago", { exact: true })).toBeVisible();
+  });
+
   it("records that it was seen here", async () => {
     const seen: string[] = [];
     await render(ClockAlertBand, {
@@ -162,6 +184,28 @@ describe("ClockAlertBand", () => {
       await expect
         .element(page.getByRole("status"))
         .toMatchTextContent("Snoozed for all people for 15 minutes.");
+    });
+
+    it("confirms a snooze under the alarm that was snoozed and no other", async () => {
+      await render(ClockAlertBand, {
+        alerts: [offered, { ...offered, id: "other", ruleName: "Bedroom high" }],
+        now: Date.now(),
+        onSnooze: async () => true,
+        holdMs: 100,
+      });
+
+      page
+        .getByRole("button", { name: "Hold to snooze for 15 minutes" })
+        .last()
+        .element()
+        .dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0 }));
+
+      const confirmations = page.getByText("Snoozed for all people for 15 minutes.");
+      await expect.element(confirmations.first()).toBeVisible();
+      expect(confirmations.elements()).toHaveLength(1);
+      const alarm = confirmations.element().parentElement;
+      expect(alarm).toMatchTextContent("Bedroom high");
+      expect(alarm).not.toMatchTextContent("Kitchen low");
     });
 
     it("acknowledges once held, and says so when it did not work", async () => {

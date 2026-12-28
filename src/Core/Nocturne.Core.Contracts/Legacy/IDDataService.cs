@@ -13,17 +13,14 @@ namespace Nocturne.Core.Contracts.Legacy;
 public interface IDDataService
 {
     /// <summary>
-    /// Creates a DData structure for the specified timestamp
+    /// Creates a DData structure for the specified timestamp (Unix milliseconds)
     /// </summary>
-    /// <param name="timestamp">The timestamp to get data for (Unix milliseconds)</param>
-    /// <returns>A DData structure containing all relevant data</returns>
     Task<DData> GetDDataAsync(long timestamp, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Creates a DData structure for the specified timestamp, loading only <paramref name="collections"/>
+    /// Creates a DData structure for the specified timestamp (Unix milliseconds), loading only
+    /// <paramref name="collections"/>; the rest stay empty
     /// </summary>
-    /// <param name="timestamp">The timestamp to get data for (Unix milliseconds)</param>
-    /// <param name="collections">The collections to load; the rest stay empty</param>
     Task<DData> GetDDataAsync(
         long timestamp,
         DDataCollections collections,
@@ -31,9 +28,9 @@ public interface IDDataService
     );
 
     /// <summary>
-    /// Creates the DData frame Nightscout serves for a point in time, with glucose oldest first
+    /// Creates the DData frame Nightscout serves for a point in time (Unix milliseconds), with every dated list
+    /// oldest first
     /// </summary>
-    /// <param name="timestamp">The timestamp to get data for (Unix milliseconds)</param>
     Task<DDataFrame> GetDDataFrameAsync(long timestamp, CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -43,9 +40,9 @@ public interface IDDataService
     Task<DData> GetCurrentDDataAsync(CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Gets DData with recent device status entries (matching dataWithRecentStatuses)
+    /// Gets DData with recent device status entries (matching dataWithRecentStatuses).
+    /// <paramref name="timestamp"/> is in Unix milliseconds.
     /// </summary>
-    /// <param name="timestamp">The timestamp to get data for (Unix milliseconds)</param>
     Task<DDataResponse> GetDDataWithRecentStatusesAsync(
         long timestamp,
         CancellationToken cancellationToken = default
@@ -60,10 +57,9 @@ public interface IDDataService
     List<DeviceStatus> GetRecentDeviceStatus(List<DeviceStatus> deviceStatuses, long time);
 
     /// <summary>
-    /// Processes durations for treatments (cuts overlapping durations)
+    /// Processes durations for treatments (cuts overlapping durations). With
+    /// <paramref name="keepZeroDuration"/>, treatments with zero duration stay in the result.
     /// </summary>
-    /// <param name="keepZeroDuration">Whether to keep treatments with zero duration</param>
-    /// <returns>Processed treatments</returns>
     List<Treatment> ProcessDurations(List<Treatment> treatments, bool keepZeroDuration);
 
     /// <summary>

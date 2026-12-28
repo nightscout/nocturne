@@ -12,7 +12,7 @@ namespace Nocturne.API.Services.Alerts;
 /// A stored (vendor) <see cref="SensorGlucose.TrendRate"/> is used unchanged. Without one, the rate
 /// is derived from the reading and the nearest earlier reading of its stream
 /// (<see cref="CanonicalGlucoseStream.StreamKey"/>) from its uploader
-/// (<see cref="SensorGlucose.DataSource"/>), when that reading is at least <see cref="MinGap"/>
+/// (<see cref="V4RecordBase.DataSource"/>), when that reading is at least <see cref="MinGap"/>
 /// and at most <see cref="MaxGap"/> older; many uploaders send only the arrow.
 /// <para>
 /// The uploader must match because two apps uploading one registered CGM give one stream, and
@@ -109,11 +109,11 @@ internal readonly record struct ReadingTrend(decimal? Rate, TrendBucket? Bucket)
     /// </summary>
     internal static TrendBucket? BucketOf(GlucoseDirection? direction) => direction switch
     {
-        GlucoseDirection.DoubleUp => TrendBucket.RisingFast,
+        GlucoseDirection.TripleUp or GlucoseDirection.DoubleUp => TrendBucket.RisingFast,
         GlucoseDirection.SingleUp or GlucoseDirection.FortyFiveUp => TrendBucket.Rising,
         GlucoseDirection.Flat => TrendBucket.Flat,
         GlucoseDirection.FortyFiveDown or GlucoseDirection.SingleDown => TrendBucket.Falling,
-        GlucoseDirection.DoubleDown => TrendBucket.FallingFast,
+        GlucoseDirection.TripleDown or GlucoseDirection.DoubleDown => TrendBucket.FallingFast,
         _ => null,
     };
 }

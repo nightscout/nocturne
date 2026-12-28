@@ -10,6 +10,29 @@ namespace Nocturne.Core.Models.Alerts;
 /// </remarks>
 public static class AlertRuleReviewReasons
 {
+    private const char Separator = ',';
+
+    /// <summary>The width of the column that holds the <see cref="Stored"/> text.</summary>
+    public const int MaxStoredLength = 64;
+
+    /// <summary>
+    /// <paramref name="reasons"/> as the column holds them, or null for none. Any two fit. Of three,
+    /// <see cref="ConditionTypeUnrecognized"/> is left out: the rule it is stored on also has a body
+    /// its stand-in type does not read, which is listed as a condition issue.
+    /// </summary>
+    public static string? Stored(IEnumerable<string> reasons)
+    {
+        var distinct = reasons.Distinct().ToList();
+        var text = string.Join(Separator, distinct);
+        if (text.Length > MaxStoredLength)
+            text = string.Join(Separator, distinct.Where(r => r != ConditionTypeUnrecognized));
+        return text.Length == 0 ? null : text;
+    }
+
+    /// <summary>The reasons in a <see cref="Stored"/> text.</summary>
+    public static IReadOnlyList<string> Read(string? stored) =>
+        stored?.Split(Separator, StringSplitOptions.RemoveEmptyEntries) ?? [];
+
     /// <summary>
     /// A rule stored before the alerts redesign, in a shape the engine reads wrongly, rewritten to
     /// the shape it was meant to have. Its confirmation readings and hysteresis were dropped with

@@ -198,14 +198,26 @@ public sealed class ActiveProfileSchedulesServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task AWindowOpeningBeforeTheFirstVersion_ReadsTheOldest_NeverAnEditMadeAfterIt()
+    public async Task AWindowOpeningBeforeTheFirstVersion_ReadsTheNewestUntilIt_AsTheCalculationsDo()
     {
         Spans(new ProfileSpan("Default", From, To, null));
         BasalVersions("Default", Version("Default", To + Hour, 1.5), Version("Default", From + Hour, 0.8));
 
         var only = (await Service().GetForRangeAsync(From, To)).Single();
 
-        only.Basal.Single().Value.Should().Be(0.8);
+        only.Basal.Single().Value.Should().Be(0.8, "it ran for the three hours from its start");
+        only.BasalChanges.LastChangedAt.Should().Be(DateTimeOffset.FromUnixTimeMilliseconds(From + Hour).UtcDateTime);
+    }
+
+    [Fact]
+    public async Task AWindowBeforeEveryVersion_ReadsTheNewest_AsTheCalculationsDo()
+    {
+        Spans(new ProfileSpan("Default", From, To, null));
+        BasalVersions("Default", Version("Default", To + 2 * Hour, 1.5), Version("Default", To + Hour, 0.8));
+
+        var only = (await Service().GetForRangeAsync(From, To)).Single();
+
+        only.Basal.Single().Value.Should().Be(1.5);
         only.BasalChanges.ChangedDuringPeriod.Should().BeFalse();
     }
 

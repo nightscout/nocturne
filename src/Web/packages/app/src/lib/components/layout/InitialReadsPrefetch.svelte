@@ -1,17 +1,15 @@
+<!--
+@component
+Asks the document's head to start the realtime store's first reads (head-scripts.ts). The layout that
+starts the store renders it, because its load also runs for pages that leave the layout, and a read
+that no store takes is served to a later page as if it were new.
+-->
 <script lang="ts">
-  import prefetchScript from "#lib/stores/initial-reads.prefetch.js?raw";
-
-  let { enabled, shareHost = false }: { enabled: boolean; shareHost?: boolean } = $props();
-
-  // Split so the closing tag does not end this component's own script block.
-  const markup = $derived(
-    `<script>${shareHost ? "window.__nocturneShareHost=true;" : ""}${prefetchScript}</${"script"}>`
-  );
+  let { enabled }: { enabled: boolean } = $props();
 </script>
 
 <svelte:head>
   {#if enabled}
-    <!-- eslint-disable-next-line svelte/no-at-html-tags -- a bundled source file, no user input -->
-    {@html markup}
+    <meta name="initial-reads" />
   {/if}
 </svelte:head>

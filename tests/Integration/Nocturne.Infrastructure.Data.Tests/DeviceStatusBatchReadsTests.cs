@@ -54,6 +54,19 @@ public class DeviceStatusBatchReadsTests(RlsCompletenessFixture fx)
     }
 
     [Fact]
+    public async Task GetMarksAsync_ReadsTheMarksOfADeviceNameLongerThanItsColumn()
+    {
+        await using var store = await OpenAsync();
+        var device = "loop://long-".PadRight(300, 'x');
+        await SeedApsAsync(store.Aps, device, [1, 2]);
+
+        var marks = await store.Aps.GetMarksAsync([device], after: At(0), through: At(3), following: 1, excluded: []);
+
+        marks.Select(m => (m.Device, m.Timestamp)).Should().BeEquivalentTo(
+            [(device[..256], At(1)), (device[..256], At(2))]);
+    }
+
+    [Fact]
     public async Task GetNextMarkAsync_ReadsTheDevicesFirstMarkBetweenTheTimesInOneStatement()
     {
         await using var store = await OpenAsync();
@@ -158,6 +171,46 @@ public class DeviceStatusBatchReadsTests(RlsCompletenessFixture fx)
         store.Recorder.Count("SELECT").Should().Be(1);
     }
 
+    /// <summary>
+    /// A row stored before its device and the unmodelled rig keys were kept has neither, and its re-send, which now
+    /// carries both, must not become a second row.
+    /// </summary>
+    [Fact]
+    public async Task FindStoredAsync_MatchesARowStoredBeforeItsDeviceAndRigKeysWereKept()
+    {
+        await using var store = await OpenAsync();
+        var repository = new DeviceStatusExtrasRepository(store.Factory, new SystemAuditContext(), NullLogger<DeviceStatusExtrasRepository>.Instance);
+        await repository.BulkCreateAsync(
+            [Extras(At(1), new() { ["xdripjs"] = new { state = 6, stateString = (string?)null, voltagea = (double?)null, voltageb = (double?)null } })],
+            WriteOrigin.Live);
+        await repository.BulkCreateAsync([Rig(At(2), "rig-a", "A")], WriteOrigin.Live);
+
+        var found = await repository.FindStoredAsync(
+        [
+            Rig(At(1), "rig-a", "A"),
+            Rig(At(2), "rig-a", "A"),
+            Rig(At(2), "rig-b", "A"),
+            Rig(At(2), "rig-a", "B"),
+            Rig(At(1), "rig-a", "A", state: 7),
+        ]);
+
+        found.Select(f => f is not null).Should().Equal(true, true, false, false, false);
+
+        static DeviceStatusExtras Rig(DateTime at, string device, string txId, int state = 6)
+        {
+            var extras = Extras(at, new()
+            {
+                ["xdripjs"] = new XDripJsStatus
+                {
+                    State = state,
+                    ExtensionData = new() { ["txId"] = System.Text.Json.JsonSerializer.SerializeToElement(txId) },
+                },
+            });
+            extras.Device = device;
+            return extras;
+        }
+    }
+
     [Fact]
     public async Task GetNewestAsync_ReadsTheNewestSinceStoredByOfTheDeviceAndSourceOnly()
     {
@@ -197,6 +250,7 @@ public class DeviceStatusBatchReadsTests(RlsCompletenessFixture fx)
         var reports = Reports(store);
         var (lower, higher) = Ids();
         var now = DateTime.UtcNow;
+        var longDevice = "CareLink ".PadRight(300, 'x');
         await reports.BulkCreateAsync(
         [
             Report(now.AddMinutes(-9)),
@@ -205,6 +259,7 @@ public class DeviceStatusBatchReadsTests(RlsCompletenessFixture fx)
             Report(now.AddMinutes(-5), state: null),
             Report(now.AddMinutes(-4), dataSource: "nightscout"),
             Report(now.AddMinutes(-3), device: "CareLink Guardian"),
+            Report(now.AddMinutes(-3), device: longDevice),
         ], WriteOrigin.Live);
         await reports.BulkCreateAsync([Report(now.AddMinutes(2), SensorState.Error)], WriteOrigin.Live);
         await reports.BulkCreateAsync([Report(now.AddMinutes(1), SensorState.Ok)], WriteOrigin.Live);
@@ -221,12 +276,13 @@ public class DeviceStatusBatchReadsTests(RlsCompletenessFixture fx)
         var found = 0;
         foreach (var asOf in instants)
             foreach (var since in new[] { -30, -8, -6, -2, 0 }.Select(m => now.AddMinutes(m)))
-                foreach (var (device, source) in new[] { (CareLinkDevice, CareLinkSource), (CareLinkDevice, "nightscout"), ("CareLink Guardian", CareLinkSource), ("other", "other") })
+                foreach (var (device, source) in new[] { (CareLinkDevice, CareLinkSource), (CareLinkDevice, "nightscout"), ("CareLink Guardian", CareLinkSource), (longDevice, CareLinkSource), ("other", "other") })
                 {
                     var newest = await reports.GetNewestAsync(device, source, since, asOf);
                     window.NewestOf(device, source, since, asOf).Should().BeEquivalentTo(newest, $"{device} {source} {since:O} {asOf:O}");
                     found += newest is null ? 0 : 1;
                 }
+        window.NewestOf(longDevice, CareLinkSource, now.AddMinutes(-30), Later).Should().NotBeNull();
         found.Should().BeGreaterThan(20);
     }
 
@@ -243,6 +299,59 @@ public class DeviceStatusBatchReadsTests(RlsCompletenessFixture fx)
 
         newest!.Report.Timestamp.Should().Be(At(6));
         newest.Report.State.Should().BeNull("the older state does not stand in for a value outside the allowlist");
+    }
+
+    [Fact]
+    public async Task AReportThatStatesNoSensorStateDoesNotReplaceTheOlderState()
+    {
+        await using var store = await OpenAsync();
+        var reports = Reports(store);
+        await reports.BulkCreateAsync([Report(At(5), SensorState.Error), Readings(At(6), battery: 71)], WriteOrigin.Live);
+
+        var newest = await reports.GetNewestAsync(CareLinkDevice, CareLinkSource, At(0), Later);
+        var window = await reports.GetWindowAsync(At(0), Later);
+
+        newest!.Report.State.Should().Be(SensorState.Error);
+        window.Should().ContainSingle().Which.Report.State.Should().Be(SensorState.Error);
+    }
+
+    [Fact]
+    public async Task GetLastReadingsAsync_FindsEachReadingOnItsOwnAtAnyAge()
+    {
+        await using var store = await OpenAsync();
+        var reports = Reports(store);
+        await reports.BulkCreateAsync(
+        [
+            Readings(At(0), battery: 90, lifeLeft: 500),
+            Readings(At(5), lifeLeft: 400),
+            Readings(At(7), battery: 71, source: "nightscout"),
+            Readings(At(8), lifeLeft: 300),
+            Report(At(9), SensorState.Ok),
+        ], WriteOrigin.Live);
+        var deleted = Readings(At(10), battery: 1, lifeLeft: 1);
+        await reports.BulkCreateAsync([deleted], WriteOrigin.Live);
+        await reports.DeleteByCorrelationIdAsync(deleted.CorrelationId!.Value, WriteOrigin.Live);
+
+        var last = await reports.GetLastReadingsAsync();
+
+        last.TransmitterBatteryPercent.Should().Be(new SensorReading(71, At(7)));
+        last.SensorLifeLeftMinutes.Should().Be(new SensorReading(300, At(8)));
+    }
+
+    [Fact]
+    public async Task GetLastReadingsAsync_AReadingDatedAheadDoesNotOutrankANewerOne()
+    {
+        await using var store = await OpenAsync();
+        var reports = Reports(store);
+        var now = DateTime.UtcNow;
+        await reports.BulkCreateAsync([Readings(now.AddDays(2), battery: 90)], WriteOrigin.Live);
+        await reports.BulkCreateAsync([Readings(now.AddDays(1), battery: 71)], WriteOrigin.Live);
+
+        var last = await reports.GetLastReadingsAsync();
+
+        last.TransmitterBatteryPercent!.Value.Should().Be(71);
+        last.TransmitterBatteryPercent.ArrivedAt.Should().BeCloseTo(now, TimeSpan.FromMinutes(1), "it arrived when it was stored");
+        last.SensorLifeLeftMinutes.Should().BeNull();
     }
 
     [Fact]
@@ -795,6 +904,17 @@ public class DeviceStatusBatchReadsTests(RlsCompletenessFixture fx)
         ReportedValue = state == SensorState.Ok ? "NO_ERROR_MESSAGE" : "WARM_UP",
         DataSource = dataSource,
         Device = device,
+    };
+
+    private static SensorStateReport Readings(
+        DateTime at, int? battery = null, int? lifeLeft = null, string source = CareLinkSource) => new()
+    {
+        CorrelationId = Guid.CreateVersion7(),
+        Timestamp = at,
+        TransmitterBatteryPercent = battery,
+        SensorLifeLeftMinutes = lifeLeft,
+        DataSource = source,
+        Device = CareLinkDevice,
     };
 
     private static StateSpan Span(string name, DateTime start, DateTime? end, string originalId, string? source = null) => new()

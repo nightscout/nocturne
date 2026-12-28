@@ -7,6 +7,7 @@ using Nocturne.Core.Models.Widget;
 using Nocturne.Desktop.Tray.Extensions;
 using Nocturne.Desktop.Tray.Models;
 using Windows.Storage.Streams;
+using GlucoseFormatHelper = Nocturne.Widget.Contracts.Helpers.GlucoseFormatHelper;
 using TimeAgoHelper = Nocturne.Widget.Contracts.Helpers.TimeAgoHelper;
 
 namespace Nocturne.Desktop.Tray.TrayIcon;
@@ -58,7 +59,7 @@ public sealed class IconRenderer : IDisposable
             settings.HighThreshold,
             settings.UrgentHighThreshold);
 
-        var displayValue = GlucoseRangeHelper.FormatValue(reading.Sgv, settings.Unit);
+        var displayValue = GlucoseFormatHelper.FormatReading(reading, settings.Unit);
 
         var fontSize = displayValue.Length switch
         {

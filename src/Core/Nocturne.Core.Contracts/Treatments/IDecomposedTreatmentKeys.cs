@@ -22,6 +22,12 @@ public interface IDecomposedTreatmentKeys : IWriteBackSentRecords
         IReadOnlyCollection<string> legacyIds, CancellationToken ct = default);
 
     /// <summary>
+    /// The live rows and treatment spans that start at one of <paramref name="times"/>, hidden copies included, whether or
+    /// not the caller's history clamp shows them. They decide only which stored treatment a re-send is written over.
+    /// </summary>
+    Task<StoredTreatmentRecords> GetStoredAtAsync(IReadOnlyCollection<DateTime> times, CancellationToken ct = default);
+
+    /// <summary>
     /// The live rows of the decomposed tables stored under <paramref name="legacyIds"/>, whether or not the
     /// caller's history clamp shows them. They decide only which group a re-sent treatment is written
     /// under, which of its kinds it no longer writes, and the sync key each of its parts is written with,
@@ -32,6 +38,14 @@ public interface IDecomposedTreatmentKeys : IWriteBackSentRecords
     /// </summary>
     Task<IReadOnlyList<StoredGroupRow>?> GetStoredGroupRowsAsync(
         IReadOnlyCollection<string> legacyIds, CancellationToken ct = default);
+
+    /// <summary>
+    /// The parts of <paramref name="source"/> that went last: for each decomposed table and each of
+    /// <paramref name="syncIdentifiers"/> that neither a live row nor a record the user deleted holds, the legacy id of the row
+    /// deleted last with it. A part that had no row, and a table that keeps no sync identifier, are absent.
+    /// </summary>
+    Task<IReadOnlyDictionary<(Type Model, string SyncIdentifier), string>> GetFreedSyncIdentifiersAsync(
+        string source, IReadOnlyCollection<string> syncIdentifiers, CancellationToken ct = default);
 
     /// <summary>The ids among <paramref name="legacyIds"/> a deleted row is stored under, whoever deleted it.</summary>
     Task<IReadOnlySet<string>> GetDeletedLegacyIdsAsync(
@@ -85,6 +99,21 @@ public interface IDecomposedTreatmentKeys : IWriteBackSentRecords
     Task<IReadOnlySet<Guid>> HandOverAsync(IReadOnlyCollection<LegacyIdHandover> handovers, CancellationToken ct = default);
 
     /// <summary>
+    /// Gives the rows a document stored under its own <c>_id</c> the key it names, in each table where nothing holds
+    /// that key: no live row, and no row a person deleted before the copy was stored. A row the system deleted holds
+    /// nothing. The document is then written onto those rows instead of beside them.
+    /// </summary>
+    /// <returns>How many rows took their key.</returns>
+    Task<int> GatherCopiesAsync(IReadOnlyCollection<SecondCopy> copies, CancellationToken ct = default);
+
+    /// <summary>
+    /// Marks the live carbs under each key of <paramref name="waiting"/> with its <see cref="StoredFingerprint.KeptForSplit"/>,
+    /// whichever source stored them, and takes the mark off those under <paramref name="written"/>.
+    /// </summary>
+    Task MarkCarbsKeptForSplitAsync(
+        IReadOnlyDictionary<string, string> waiting, IReadOnlyCollection<string> written, CancellationToken ct = default);
+
+    /// <summary>
     /// The upstream fingerprint of each of <paramref name="source"/>'s rows under
     /// <paramref name="legacyIds"/>, by legacy id. An id with no such row is absent.
     /// </summary>
@@ -106,6 +135,13 @@ public interface IDecomposedTreatmentKeys : IWriteBackSentRecords
         string source, IReadOnlyDictionary<string, string> fingerprints, CancellationToken ct = default);
 }
 
+/// <summary>
+/// A document read from Nightscout that is stored under the key it names, <paramref name="Key"/>, and may be stored
+/// a second time under its own <c>_id</c>, <paramref name="CopyId"/>, by a pull that did not find the key.
+/// Both are in the form of <see cref="LegacyIdCase.Stored"/>.
+/// </summary>
+public sealed record SecondCopy(string Key, string CopyId);
+
 /// <summary>The upstream fingerprint one stored row carries.</summary>
 /// <param name="Fingerprint">The fingerprint, or <c>null</c> when the row carries none.</param>
 /// <param name="Model">The model the row is stored as: one of the decomposed tables', or <see cref="StateSpan"/>.</param>
@@ -117,6 +153,20 @@ public readonly record struct StoredFingerprint(string? Fingerprint, Type Model)
     /// The next write from its source stamps the fingerprint again.
     /// </summary>
     public const string KeptForUnread = "kept for an unread dose";
+
+    /// <summary>
+    /// What the carbs of a meal carry in place of a fingerprint when Nightscout split them from its document and the
+    /// document that has them now is not stored yet: the event type and the time that document will have, in Unix
+    /// milliseconds. The next write of the carbs from their source replaces it.
+    /// </summary>
+    public static string KeptForSplit(string? eventType, long mills) =>
+        $"{SplitPrefix}{mills} {eventType?.Trim().ToLowerInvariant()}";
+
+    /// <summary>Whether <paramref name="fingerprint"/> is a <see cref="KeptForSplit"/>.</summary>
+    public static bool IsKeptForSplit(string? fingerprint) =>
+        fingerprint?.StartsWith(SplitPrefix, StringComparison.Ordinal) == true;
+
+    private const string SplitPrefix = "kept for split carbs at ";
 }
 
 /// <param name="Held">Every id a re-upload would find stored.</param>
@@ -132,13 +182,17 @@ public sealed record HeldLegacyIds(IReadOnlySet<string> Held, IReadOnlySet<strin
 /// </summary>
 public sealed record HeldClientIds(string LegacyId, bool Live, IReadOnlyList<string?> ClientIds);
 
+/// <summary>The rows of the decomposed tables and the treatment spans one read found.</summary>
+public sealed record StoredTreatmentRecords(IReadOnlyList<Models.V4.IV4Record> Records, IReadOnlyList<StateSpan> Spans);
+
 /// <summary>
 /// A live row a treatment was decomposed into, as the model type its table is served as, with the sync key
 /// <c>(data_source, sync_identifier)</c> it is stored under; <paramref name="SyncIdentifier"/> is null for a
-/// table that keeps none.
+/// table that keeps none. <paramref name="IsExtendedBolus"/> marks the extended part of a Combo Bolus
+/// (<see cref="Nocturne.Core.Models.V4.TempBasal.ExtendedBolusRate"/>).
 /// </summary>
 public sealed record StoredGroupRow(
-    Type Model, string LegacyId, Guid? CorrelationId, string? DataSource, string? SyncIdentifier);
+    Type Model, string LegacyId, Guid? CorrelationId, string? DataSource, string? SyncIdentifier, bool IsExtendedBolus = false);
 
 /// <summary>A treatment delivered under <paramref name="ClientId"/> with its own <paramref name="Id"/>.</summary>
 public sealed record ClientIdEquivalent(string ClientId, string Id, long Mills);

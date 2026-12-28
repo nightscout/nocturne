@@ -111,8 +111,9 @@
     have access to it.
   </li>
   <li>
-    <strong>No data collection:</strong> The Nocturne software does not send data to us without your
-    explicit consent.
+    <strong>No health data:</strong> The Nocturne software does not send your health data to us by
+    itself. The usage report that the privacy policy describes is the only data that a server sends
+    us by itself.
   </li>
   <li>
     <strong>You are in control:</strong> You decide where to host Nocturne, who has access, and how
@@ -157,33 +158,7 @@
 
 <p>We will announce significant changes in the project's GitHub repository.</p>
 
-<h2>7. Open source license</h2>
-
-<p>
-  Nocturne is released under the
-  <a href="https://www.gnu.org/licenses/agpl-3.0.html" target="_blank" rel="noopener noreferrer">
-    GNU Affero General Public License v3.0 (AGPL-3.0)
-  </a>. This means you are free to:
-</p>
-
-<ul>
-  <li>Use the software for any purpose</li>
-  <li>Study and modify the source code</li>
-  <li>Distribute copies, provided derivative works are also licensed under AGPL-3.0</li>
-  <li>Run the software as a network service, provided users can access the source code</li>
-</ul>
-
-<p>
-  Commercial licensing is available for organizations that need to use Nocturne without AGPL
-  obligations. Contact the maintainers for details.
-</p>
-
-<p>
-  The AGPL-3.0 provides the software "as is" without warranty. See the LICENSE file in the project
-  repository for full terms.
-</p>
-
-<h2>8. Contact</h2>
+<h2>7. Contact</h2>
 
 <p>Nocturne is an open-source project. For questions, issues, or contributions:</p>
 
@@ -200,4 +175,4 @@
 
 <hr />
 
-<p class="text-sm text-muted-foreground">These terms are effective as of February 21, 2026.</p>
+<p class="text-sm text-muted-foreground">These terms are effective as of December 26, 2026.</p>

@@ -1,8 +1,7 @@
 /**
- * NSwag-generated fields typed `Date` arrive over the wire as ISO strings
- * (the client's jsonParseReviver is a no-op), so coerce defensively, and return
- * null rather than an Invalid Date so callers can take their empty branch
- * instead of feeding NaN to Intl.
+ * NSwag-generated fields typed `Date` arrive over the wire as ISO strings (the client's
+ * jsonParseReviver is a no-op), so coerce defensively, and return null rather than an Invalid Date
+ * so callers can take their empty branch instead of feeding NaN to Intl.
  */
 export function toDate(value: Date | string | number | undefined | null): Date | null {
   if (value == null) return null;
@@ -40,9 +39,9 @@ const pastFormatter = cachedRelativeFormatter("auto");
 const futureFormatter = cachedRelativeFormatter("always");
 
 /**
- * How long ago a moment was, in the largest whole unit: "now", "5m ago", "3h ago",
- * "2d ago", then the absolute date from a week on. The words are the locale's own.
- * A moment in the future reads as "now".
+ * How long ago a moment was, in the largest whole unit: "now", "5m ago", "3h ago", "2d ago", then
+ * the absolute date from a week on. The words are the locale's own. A moment in the future reads as
+ * "now".
  */
 export function relativeAge(
   at: Date | string | number | null | undefined,
@@ -55,9 +54,9 @@ export function relativeAge(
 }
 
 /**
- * How far a moment is from `now`, in either direction: "3h ago" or "in 3h". A
- * moment behind reads in the largest whole unit, as in `relativeAge`. A moment
- * ahead reads in the nearest whole unit, so 47 hours is "in 2d", never "tomorrow".
+ * How far a moment is from `now`, in either direction: "3h ago" or "in 3h". A moment behind reads
+ * in the largest whole unit, as in `relativeAge`. A moment ahead reads in the nearest whole unit,
+ * so 47 hours is "in 2d", never "tomorrow".
  */
 export function relativeTime(
   at: Date | string | number | null | undefined,

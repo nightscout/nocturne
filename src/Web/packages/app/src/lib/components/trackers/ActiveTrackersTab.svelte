@@ -11,6 +11,7 @@
   import * as DropdownMenu from "#lib/components/ui/dropdown-menu/index.js";
   import Plus from "@lucide/svelte/icons/plus";
   import Check from "@lucide/svelte/icons/check";
+  import Pencil from "@lucide/svelte/icons/pencil";
   import Trash2 from "@lucide/svelte/icons/trash-2";
   import Droplet from "@lucide/svelte/icons/droplet";
   import { EmptyState } from "#lib/components/shared/index.js";
@@ -29,6 +30,7 @@
     openStartDialog: (def: TrackerDefinitionDto) => void;
     openCompleteDialog: (id: string) => void;
     openReservoirReportDialog: () => void;
+    openEditRunDialog: (run: TrackerInstanceDto) => void;
     openDeleteInstanceDialog: (id: string) => void;
     getInstanceLevel: (instance: TrackerInstanceDto) => NotificationUrgency | null;
     getTimeRemaining: (instance: TrackerInstanceDto) => number | undefined;
@@ -42,6 +44,7 @@
     openStartDialog,
     openCompleteDialog,
     openReservoirReportDialog,
+    openEditRunDialog,
     openDeleteInstanceDialog,
     getInstanceLevel,
     getTimeRemaining,
@@ -61,7 +64,7 @@
         <DropdownMenu.Root>
           <DropdownMenu.Trigger>
             {#snippet child({ props }: { props: Record<string, unknown> })}
-              <Button {...props} variant="outline" size="touch" class="w-full @md:w-auto">
+              <Button {...props} variant="outline" class="w-full @md:w-auto">
                 <Plus class="h-4 w-4 mr-2" />
                 Start tracker
               </Button>
@@ -130,7 +133,7 @@
                 }
                   <Button
                     variant="outline"
-                    size="touch-sm"
+                    size="sm"
                     class="flex-1 @md:flex-none"
                     onclick={openReservoirReportDialog}
                   >
@@ -140,7 +143,7 @@
                 {/if}
                 <Button
                   variant="outline"
-                  size="touch-sm"
+                  size="sm"
                   class="flex-1 @md:flex-none"
                   onclick={() => openCompleteDialog(instance.id!)}
                   data-testid="tracker-complete"
@@ -150,8 +153,17 @@
                 </Button>
                 <Button
                   variant="ghost"
-                  size="icon-touch"
+                  size="icon"
+                  onclick={() => openEditRunDialog(instance)}
+                  aria-label="Edit {instance.definitionName}"
+                >
+                  <Pencil class="h-4 w-4" />
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="icon"
                   onclick={() => openDeleteInstanceDialog(instance.id!)}
+                  aria-label="Delete {instance.definitionName}"
                 >
                   <Trash2 class="h-4 w-4" />
                 </Button>

@@ -29,7 +29,7 @@ public class EntryReadServiceTests
             _sgRepo.Object,
             _mgRepo.Object,
             _calRepo.Object,
-            new DemoReadScope(_demoMode.Object, new SettableTenantAccessor()), Mock.Of<IDecomposedEntryKeys>(),
+            new DemoReadScope(_demoMode.Object, new SettableTenantAccessor()),
             Mock.Of<ILogger<EntryReadService>>());
     }
 
@@ -300,7 +300,9 @@ public class EntryReadServiceTests
 
         var edited = await _sut.GetForEditAsync(identity);
 
-        edited!.PrimaryId.Should().Be(primary.Id);
+        edited!.StoredFor("sgv").Should().BeSameAs(primary);
+        edited.StoredFor("SGV").Should().BeSameAs(primary);
+        edited.StoredFor("mbg").Should().BeSameAs(named, "a move leaves the group's other copies where they are");
         edited.Entry.Id.Should().Be(identity);
         edited.Entry.Sgv.Should().Be(121);
         (await _sut.GetForEditAsync("507f1f77bcf86cd7994390ff")).Should().BeNull();
@@ -739,11 +741,34 @@ public class EntryReadServiceTests
     [Trait("Category", "Unit")]
     [InlineData("SGV")]
     [InlineData("Sgv")]
-    [InlineData("sgv ")]
-    public async Task CheckDuplicatesAsync_TypeIsNotExactlySgv_NeverReachesTheBatchRead(string type)
+    public async Task CheckDuplicatesAsync_SgvInAnyCase_FindsTheStoredReading(string type)
     {
-        // Type matching is ordinal, as in the per-entry probe: anything but exactly "sgv" is not a
-        // sensor reading and is never its duplicate.
+        var stored = MakeSg(Now, 120);
+        stored.Device = "xdrip";
+        _sgRepo.Setup(r => r.FindStoredDuplicateCandidatesAsync(
+                It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(),
+                It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([stored]);
+        _sgRepo.Setup(r => r.FindStoredDuplicateAsync(
+                "xdrip", It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(stored);
+        var mills = new DateTimeOffset(Now, TimeSpan.Zero).ToUnixTimeMilliseconds();
+
+        var results = await _sut.CheckDuplicatesAsync([new EntryDuplicateProbe("xdrip", type, mills)]);
+
+        Assert.Equal(stored.Id, Assert.Single(results)!.Entry.RecordId);
+        Assert.Equal(stored.Id, (await _sut.CheckDuplicateAsync("xdrip", type, mills))!.RecordId);
+        _sgRepo.Verify(r => r.FindStoredDuplicateCandidatesAsync(
+            It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(),
+            It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Theory]
+    [Trait("Category", "Unit")]
+    [InlineData("sgv ")]
+    [InlineData("etc")]
+    public async Task CheckDuplicatesAsync_TypeNocturneDoesNotStore_NeverReachesTheBatchRead(string type)
+    {
         var mills = new DateTimeOffset(Now, TimeSpan.Zero).ToUnixTimeMilliseconds();
 
         var results = await _sut.CheckDuplicatesAsync(
@@ -854,7 +879,7 @@ public class EntryReadServiceTests
         _demoMode.Setup(d => d.IsEnabled).Returns(true);
         var sut = new EntryReadService(
             _sgRepo.Object, _mgRepo.Object, _calRepo.Object,
-            new DemoReadScope(_demoMode.Object, new SettableTenantAccessor()), Mock.Of<IDecomposedEntryKeys>(), Mock.Of<ILogger<EntryReadService>>());
+            new DemoReadScope(_demoMode.Object, new SettableTenantAccessor()), Mock.Of<ILogger<EntryReadService>>());
 
         var demoSg = MakeSg(Now, 100, dataSource: "demo-service");
 
@@ -954,7 +979,10 @@ public class EntryReadServiceTests
 
         var result = await _sut.QueryAsync(new EntryQuery
         {
-            Type = "sgv", Count = 2, ReverseResults = true, SortField = ReadSortField.Sgv,
+            Type = "sgv",
+            Count = 2,
+            ReverseResults = true,
+            SortField = ReadSortField.Sgv,
         });
 
         Assert.Equal([60d, 90d], result.Select(e => e.Sgv!.Value));
@@ -968,7 +996,9 @@ public class EntryReadServiceTests
 
         var result = await _sut.QueryAsync(new EntryQuery
         {
-            Type = "sgv", Count = 2, SortField = ReadSortField.Sgv,
+            Type = "sgv",
+            Count = 2,
+            SortField = ReadSortField.Sgv,
         });
 
         Assert.Equal([200d, 150d], result.Select(e => e.Sgv!.Value));
@@ -990,7 +1020,9 @@ public class EntryReadServiceTests
 
         var ascending = await _sut.QueryAsync(new EntryQuery
         {
-            Count = 3, ReverseResults = true, SortField = ReadSortField.Sgv,
+            Count = 3,
+            ReverseResults = true,
+            SortField = ReadSortField.Sgv,
         });
         var descending = await _sut.QueryAsync(new EntryQuery { Count = 3, SortField = ReadSortField.Sgv });
 

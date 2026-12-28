@@ -24,6 +24,9 @@ public static class MyFitnessPalDiary
     /// <summary>A diary of one page.</summary>
     public static FakeHttpHandler Of(params MyFitnessPalDiaryEntry[] page) => OfPages([page]);
 
+    /// <summary>A diary that answers with <paramref name="body"/> as it is.</summary>
+    public static FakeHttpHandler Answering(string body) => Source([body]);
+
     /// <summary>A diary that ends after <paramref name="pages"/>.</summary>
     public static FakeHttpHandler OfPages(IReadOnlyList<MyFitnessPalDiaryEntry>[] pages) =>
         Source([.. pages.Select((page, i) => Page(page, i < pages.Length - 1 ? $"cursor-{i}" : null, i < pages.Length - 1))]);

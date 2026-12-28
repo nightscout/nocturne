@@ -61,6 +61,18 @@ public class LegacyStorageRecordChangeSubscriberTests
     }
 
     [Fact]
+    public async Task AWrite_IsSentAsItsCreatesThenItsUpdatesThenItsDeletes()
+    {
+        await PublishAsync(RecordsChanged.Of<Food>(
+            WriteOrigin.Live, created: [Apple()], updated: [Apple()], deleted: [Apple()]));
+
+        _broadcast.Invocations.Select(i => i.Method.Name).Should().Equal(
+            nameof(ISignalRBroadcastService.BroadcastStorageCreateAsync),
+            nameof(ISignalRBroadcastService.BroadcastStorageUpdateAsync),
+            nameof(ISignalRBroadcastService.BroadcastStorageDeleteAsync));
+    }
+
+    [Fact]
     public async Task AFoodDelete_CarriesTheFoodsIdOnTheWire()
     {
         var capture = new StorageBroadcastCapture();

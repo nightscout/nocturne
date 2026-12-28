@@ -1,4 +1,6 @@
+using Nocturne.Core.Models.Configuration;
 using Nocturne.Core.Models.SetupHub;
+using Nocturne.Core.Models.V4;
 
 namespace Nocturne.Core.Models.Alerts;
 
@@ -31,7 +33,7 @@ public record ChatAlertDispatch
 
 /// <summary>
 /// What the person a chat delivery goes to may change, so the card instructs only someone who can
-/// follow the instruction.
+/// follow the instruction, and how they read it.
 /// </summary>
 public record ChatAlertRecipient
 {
@@ -56,4 +58,55 @@ public record ChatAlertRecipient
 
     /// <summary>The app that sent the profile <see cref="ProfileSource"/> is about, when it says.</summary>
     public string? ProfileApp { get; init; }
+
+    /// <summary>Null only when the sender did not resolve it.</summary>
+    public ChatDisplay? Display { get; init; }
+}
+
+/// <summary>How a chat message writes glucose and times for the person who reads it.</summary>
+public record ChatDisplay
+{
+    /// <summary>The reader's own units, or the site's for a group or a person who is not known.</summary>
+    public required GlucoseUnit GlucoseUnits { get; init; }
+
+    /// <summary>The site's time zone as an IANA id. Null when none is set or it could not be read; times are then in UTC.</summary>
+    public string? TimeZone { get; init; }
+
+    /// <summary>
+    /// The reader's own clock, or the site owner's for a reader who chose none, a group or a person who is not known.
+    /// Null when neither chose one or it could not be read; times are then in the format of the bot's locale.
+    /// </summary>
+    public TimeFormatPreference? TimeFormat { get; init; }
+}
+
+/// <summary>
+/// The body of a relay notice (<see cref="RelayNoticeMessage"/>) as the bot takes it. It carries no cause:
+/// the bot words it for people who may not know the server, and sends them to the app for it.
+/// </summary>
+public record ChatRelayNoticeDispatch
+{
+    /// <summary>The <c>relay_notice_deliveries</c> row the bot records the outcome on, as an alert's.</summary>
+    public required Guid DeliveryId { get; init; }
+
+    public required ChannelType ChannelType { get; init; }
+
+    /// <inheritdoc cref="ChatAlertDispatch.Destination"/>
+    public required string Destination { get; init; }
+
+    /// <inheritdoc cref="ChatAlertDispatch.TenantSlug"/>
+    public required string TenantSlug { get; init; }
+
+    public required RelayNoticeKind Kind { get; init; }
+
+    /// <summary>The name of the site.</summary>
+    public required string Site { get; init; }
+
+    /// <summary>When the relay stopped.</summary>
+    public required DateTime Since { get; init; }
+
+    /// <summary>The site's IANA time zone, for <see cref="Since"/>; null when it has none.</summary>
+    public string? TimeZone { get; init; }
+
+    /// <summary>As <see cref="ChatDisplay.TimeFormat"/> for a group.</summary>
+    public TimeFormatPreference? TimeFormat { get; init; }
 }

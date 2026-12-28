@@ -282,7 +282,7 @@ public class StaleRuleDecisionPostgresTests(StaleRuleDecisionPostgresTests.Datab
     }
 
     [NativeFact]
-    public async Task An_evaluation_whose_tracker_state_another_process_changed_writes_no_sustained_timer()
+    public async Task An_evaluation_whose_rule_another_process_transitioned_writes_no_sustained_timer()
     {
         var (tenant, rule, _) = await SeedAsync(active: false, AlertConditionType.Sustained, SustainedBody);
         await using var db = Context(tenant);
@@ -294,6 +294,7 @@ public class StaleRuleDecisionPostgresTests(StaleRuleDecisionPostgresTests.Datab
                 AlertRuleId = rule.Id,
                 TenantId = tenant,
                 State = "idle",
+                AwaitingRearm = true,
                 UpdatedAt = Now.UtcDateTime.AddMinutes(-1),
             });
             await other.SaveChangesAsync();
@@ -304,7 +305,57 @@ public class StaleRuleDecisionPostgresTests(StaleRuleDecisionPostgresTests.Datab
 
         evaluation.Transition.Type.Should().Be(ExcursionTransitionType.None);
         (await TimersAsync(tenant)).Should().BeEmpty();
-        (await StoredAsync(tenant)).Should().Be(("idle", (Guid?)null, false, 0));
+        (await StoredAsync(tenant)).Should().Be(("idle", (Guid?)null, true, 0));
+    }
+
+    /// <summary>
+    /// Two processes evaluate one rule: before this one writes its opening, the other, on an older
+    /// reading, stores only what it reads next, or that it is held.
+    /// </summary>
+    [NativeTheory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task An_opening_is_still_made_when_another_process_stored_only_a_next_change_or_a_hold(
+        bool nextChange, bool held)
+    {
+        var (tenant, rule, _) = await SeedAsync(
+            active: false, AlertConditionType.Sustained, SustainedBody,
+            resolve: """{"schema_version":2,"type":"threshold","threshold":{"operator":"<","value":50}}""");
+        await using (var seed = Context(tenant))
+        {
+            seed.AlertConditionTimers.Add(new AlertConditionTimerEntity
+            {
+                TenantId = tenant,
+                AlertRuleId = rule.Id,
+                ConditionPath = "sustained",
+                FirstTrueAt = Now.UtcDateTime.AddMinutes(-10),
+            });
+            seed.AlertTrackerState.Add(new AlertTrackerStateEntity
+            {
+                AlertRuleId = rule.Id,
+                TenantId = tenant,
+                State = "idle",
+                UpdatedAt = Now.UtcDateTime.AddMinutes(-1),
+            });
+            await seed.SaveChangesAsync();
+        }
+        await using var db = Context(tenant);
+        var overlapping = async () =>
+        {
+            await using var other = Context(tenant);
+            var state = await other.AlertTrackerState.SingleAsync(s => s.AlertRuleId == rule.Id);
+            state.NextChangeKnown = nextChange;
+            state.NextChangeAt = nextChange ? Now.UtcDateTime.AddMinutes(10) : null;
+            state.HeldSince = held ? Now.UtcDateTime.AddMinutes(-1) : null;
+            state.HeldFacts = held ? "glucose:absent" : null;
+            await other.SaveChangesAsync();
+        };
+
+        var evaluation = await Engine(new EditBeforeLockRepository(db, overlapping))
+            .EvaluateRuleAsync(rule, Glucose(60), AlertEngineOptions.Default, CancellationToken.None);
+
+        evaluation.Transition.Type.Should().Be(ExcursionTransitionType.ExcursionOpened);
+        (await StoredAsync(tenant)).Should().Be(("active", evaluation.Transition.ExcursionId, false, 1));
     }
 
     /// <summary>

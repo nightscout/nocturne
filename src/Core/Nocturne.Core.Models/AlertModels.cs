@@ -3,6 +3,7 @@ using System.Text.Json.Serialization;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.Alerts.Conditions;
 using Nocturne.Core.Models.Authorization;
+using Nocturne.Core.Models.V4;
 
 namespace Nocturne.Core.Models;
 
@@ -17,6 +18,25 @@ public record SensorContext
     /// </summary>
     [ReplayFact("latest_glucose", Scope.GlucoseRead, decimals: 0)]
     public required decimal? LatestValue { get; init; }
+
+    /// <summary>
+    /// The side of the sensor's range the most recent reading was past, so <see cref="LatestValue"/> is a stand-in.
+    /// The value conditions still compare the stand-in, so a low or high rule fires on it.
+    /// </summary>
+    public SensorRangeSide? LatestOutsideSensorRange { get; init; }
+
+    /// <summary>
+    /// Whether <see cref="LatestValue"/> stands in for LOW. Null without a value, so a replay fact keeps its last state
+    /// as that of the value does.
+    /// </summary>
+    [ReplayFact("latest_glucose_is_below_sensor_range", Scope.GlucoseRead, decimals: 0)]
+    public bool? LatestIsBelowSensorRange => LatestIsPast(SensorRangeSide.Below);
+
+    /// <summary><see cref="LatestIsBelowSensorRange"/> for HIGH.</summary>
+    [ReplayFact("latest_glucose_is_above_sensor_range", Scope.GlucoseRead, decimals: 0)]
+    public bool? LatestIsAboveSensorRange => LatestIsPast(SensorRangeSide.Above);
+
+    private bool? LatestIsPast(SensorRangeSide side) => LatestValue is null ? null : LatestOutsideSensorRange == side;
 
     /// <summary>
     /// Timestamp of the most recent glucose reading.
@@ -132,6 +152,19 @@ public record SensorContext
     public IReadOnlyDictionary<Guid, ActiveAlertSnapshot> ActiveAlerts { get; init; } =
         new Dictionary<Guid, ActiveAlertSnapshot>();
 
+    /// <summary>As <see cref="ActiveOverrideUnknown"/>, for every alert not in <see cref="ActiveAlerts"/>.</summary>
+    public bool ActiveAlertsUnknown { get; init; }
+
+    /// <summary>
+    /// The rules an alert-state condition of the evaluated rules names that do not exist. It is not sent to
+    /// the engine, which reads each as not firing: the host does not use an auto-resolve or smart-snooze
+    /// tree that names one (docs/alerts/engine-semantics.md §1.4).
+    /// </summary>
+    public IReadOnlySet<Guid> DeletedAlertRules { get; init; } = new HashSet<Guid>();
+
+    /// <summary>Whether <see cref="DeletedAlertRules"/> could not be read, and so holds every rule named.</summary>
+    public bool DeletedAlertRulesUnread { get; init; }
+
     // ----- Looping facts -----
 
     /// <summary>Timestamp of the latest APS cycle (suggested or enacted), or null when none observed.</summary>
@@ -163,7 +196,10 @@ public record SensorContext
     [ReplayFact("temp_basal_rate", Scope.TreatmentsRead, decimals: 2)]
     public decimal? TempBasalRate => ActiveTempBasal?.Rate;
 
-    /// <summary>Latest uploader (phone) battery level in percent, when available.</summary>
+    /// <summary>
+    /// The lowest of the newest battery level (percent) of each uploader (phone) that reported one within
+    /// <see cref="Battery.UploaderBatterySelection.RecentWindowMinutes"/>, null when none did.
+    /// </summary>
     [ReplayFact("uploader_battery_percent", Scope.DevicesRead, decimals: 0)]
     public decimal? UploaderBatteryPercent { get; init; }
 
@@ -250,7 +286,7 @@ public record SensorContext
     /// <summary>True when the tenant has at least one PumpSnapshot recorded.</summary>
     public bool HasEverPumpSnapshot { get; init; }
 
-    /// <summary>True when the tenant has at least one UploaderSnapshot recorded.</summary>
+    /// <summary>True when <see cref="UploaderBatteryPercent"/> has a level; the engine reads no level without it.</summary>
     public bool HasEverUploaderSnapshot { get; init; }
 
     /// <summary>True when the tenant has at least one ApsSnapshot with a non-null sensitivity ratio.</summary>
@@ -259,16 +295,14 @@ public record SensorContext
     // ----- Phase 2 leaves -----
 
     /// <summary>
-    /// Coarse glucose bucket derived from the active TargetRangeEntry boundaries and
-    /// <see cref="LatestValue"/>, or from clinical defaults when the profile has no target range.
+    /// Coarse glucose bucket of <see cref="LatestValue"/>, placed as docs/alerts/engine-semantics.md §4 says.
     /// Null when no glucose reading is available or the target range could not be read, where a
     /// <c>glucose_bucket</c> condition is unknown.
     /// </summary>
     public GlucoseBucket? GlucoseBucket { get; init; }
 
     /// <summary>
-    /// The low end of the profile's target range in effect at the evaluation instant, in mg/dL: the
-    /// entry <see cref="GlucoseBucket"/> is placed with. Null when the profile has no target range,
+    /// The low end of the profile's target range in effect at the evaluation instant, in mg/dL. Null when the profile has no target range,
     /// where the bucket falls back to its defaults and this never does
     /// (docs/alerts/engine-semantics.md §4).
     /// </summary>
@@ -329,6 +363,15 @@ public record SensorContext
         = new HashSet<(StateSpanCategory, string?)>();
 
     /// <summary>
+    /// The keys with no entry in <see cref="ActiveStateSpans"/> because an open span is past its
+    /// <see cref="StateSpanLongestRun"/>, so it is not known whether it still runs. A leaf reads such a key as
+    /// unknown. Unlike an entry of <see cref="ActiveStateSpansUnknown"/>, one covers its own key only, and
+    /// deciding again would not answer it, so it is not among <see cref="HasUnreadFacts"/>.
+    /// </summary>
+    public IReadOnlySet<(StateSpanCategory Category, string? State)> OverrunStateSpans { get; init; }
+        = new HashSet<(StateSpanCategory, string?)>();
+
+    /// <summary>
     /// True when a sleep session (from the sleep_sessions tables) has
     /// <c>StartTime &lt;= now &lt;= EndTime</c> for the tenant. Populated by the enricher only
     /// when a rule references the <c>sleep_session_active</c> condition; false otherwise.
@@ -339,20 +382,25 @@ public record SensorContext
     public bool SleepSessionUnknown { get; init; }
 
     /// <summary>
-    /// Whether a span, a sleep session or Do Not Disturb could not be read, so a rule that reads it is decided
+    /// Whether a fact whose absence is an answer could not be read, so a rule that reads it is decided
     /// without it and is worth deciding again. It is not sent to the engine.
     /// </summary>
     public bool HasUnreadFacts =>
         ActiveOverrideUnknown || ActivePumpSuspensionUnknown || ActiveDoNotDisturbUnknown
-        || ActivePumpModesUnknown || ActiveStateSpansUnknown.Count > 0 || SleepSessionUnknown;
+        || ActivePumpModesUnknown || ActiveStateSpansUnknown.Count > 0 || SleepSessionUnknown
+        || ActiveTrackersUnknown || ActiveAlertsUnknown;
 
     /// <summary>
     /// The active tracker instance per tracker definition. Populated by the enricher for every
     /// definition referenced by a <c>tracker_age</c> leaf in the rules being evaluated. An
-    /// absent key means no active instance — the leaf evaluates false.
+    /// absent key means no active instance, so the leaf evaluates false, unless
+    /// <see cref="ActiveTrackersUnknown"/>.
     /// </summary>
     public IReadOnlyDictionary<Guid, ActiveTrackerReference> ActiveTrackers { get; init; }
         = new Dictionary<Guid, ActiveTrackerReference>();
+
+    /// <summary>As <see cref="ActiveOverrideUnknown"/>, for every tracker not in <see cref="ActiveTrackers"/>.</summary>
+    public bool ActiveTrackersUnknown { get; init; }
 
     /// <summary>
     /// The sensor's state, or null when nothing is known of it, which the glucose leaves read as
@@ -413,9 +461,9 @@ public sealed record SpansRead(DateTime At, DateTime? NewestStart);
 public sealed record ActiveTrackerReference(DateTime ReferenceAt, DateTime? RecordedAt, bool IsScheduled = false);
 
 /// <summary>
-/// A single predicted glucose value at a future offset from "now".
+/// A single predicted glucose value.
 /// </summary>
-/// <param name="OffsetMinutes">Minutes ahead of the most recent reading.</param>
+/// <param name="OffsetMinutes">Minutes from now; 0 is the current minute.</param>
 /// <param name="Mgdl">Predicted glucose in mg/dL.</param>
 public record PredictedGlucosePoint(int OffsetMinutes, decimal Mgdl);
 
@@ -443,14 +491,19 @@ public enum TrendBucket
 /// <summary>
 /// Snapshot of another live alert's state, used for cross-alert evaluation.
 /// </summary>
-/// <param name="State">One of "firing", "unacknowledged", "acknowledged".</param>
+/// <param name="State">"firing" while the alert is open.</param>
 /// <param name="TriggeredAt">When the referenced alert first fired.</param>
 /// <param name="AcknowledgedAt">When the referenced alert was acknowledged, or null.</param>
 /// <param name="UnacknowledgedSince">
 /// When a long gap ended its last acknowledgement (docs/alerts/engine-semantics.md §6.5.8), or null.
 /// </param>
+/// <param name="DeliveredAt">
+/// Since when somebody knows of it: it reached somebody outside the app
+/// (<see cref="ChannelDestinations.ReachesOutsideApp"/>), or a person acknowledged it. Null while neither.
+/// </param>
 public record ActiveAlertSnapshot(
-    string State, DateTime TriggeredAt, DateTime? AcknowledgedAt, DateTime? UnacknowledgedSince = null);
+    string State, DateTime TriggeredAt, DateTime? AcknowledgedAt, DateTime? UnacknowledgedSince = null,
+    DateTime? DeliveredAt = null);
 
 // ----- Condition parameter records (deserialized from JSONB) -----
 
@@ -679,8 +732,8 @@ public record SensorAgeCondition(string Operator, int Minutes);
 /// Cross-alert state condition. True when the referenced alert is in the given state, optionally for at least <paramref name="ForMinutes"/>.
 /// </summary>
 /// <param name="AlertId">The alert (rule) id to inspect.</param>
-/// <param name="State">One of "firing", "unacknowledged", "acknowledged".</param>
-/// <param name="ForMinutes">When non-null, the condition is true only if the referenced alert has been in the matching state for at least this many minutes — i.e. now - TriggeredAt &gt;= ForMinutes for "firing"/"unacknowledged", or now - AcknowledgedAt &gt;= ForMinutes for "acknowledged".</param>
+/// <param name="State">One of "firing", "delivered", "unacknowledged", "acknowledged".</param>
+/// <param name="ForMinutes">When non-null, the condition is true only if the referenced alert has been in the matching state for at least this many minutes — i.e. now - TriggeredAt &gt;= ForMinutes for "firing"/"unacknowledged", now - DeliveredAt &gt;= ForMinutes for "delivered", or now - AcknowledgedAt &gt;= ForMinutes for "acknowledged".</param>
 public record AlertStateCondition(
     [property: JsonPropertyName("alert_id")] Guid AlertId,
     string State,
@@ -979,6 +1032,12 @@ public class AlertTrackerState
     public string? HeldFacts { get; set; }
 
     /// <summary>
+    /// The rules whose alerts held this one back at its last evaluation
+    /// (docs/alerts/engine-semantics.md §7.1), read from its open hold-backs.
+    /// </summary>
+    public IReadOnlyList<Guid> HeldBackBy { get; set; } = [];
+
+    /// <summary>
     /// The active excursion's repeat clock (docs/alerts/engine-semantics.md §6.5.7), read from the
     /// excursion so the engine can move it on a resume from hysteresis; null without one.
     /// </summary>
@@ -1000,8 +1059,14 @@ public class AlertTrackerState
 /// <param name="WatchedUntil">The engine's start of the gap, as it last returned it; null before it returned one.</param>
 /// <param name="SnoozedUntil">The excursion's snooze, lapsed or not; null without one.</param>
 /// <param name="SilencedSince">Since when a rule that supersedes its rule has silenced it; null while none does.</param>
+/// <param name="GivenAt">
+/// When the person gave an acknowledgement for everyone that arrived later, or null. Null as well without
+/// <paramref name="WatchedUntil"/>: the engine then measures the gap from the answer, and an earlier instant would
+/// make a gap of the answer's own delay.
+/// </param>
 public sealed record ExcursionAnswer(
-    DateTime At, bool ForEveryone, DateTime? WatchedUntil, DateTime? SnoozedUntil, DateTime? SilencedSince);
+    DateTime At, bool ForEveryone, DateTime? WatchedUntil, DateTime? SnoozedUntil, DateTime? SilencedSince,
+    DateTime? GivenAt = null);
 
 /// <summary>
 /// A composable alert rule with condition tree and hysteresis settings.
@@ -1130,6 +1195,13 @@ public record AlertPayload
     public MissingTherapySetting? MissingSetting { get; init; }
 
     /// <summary>
+    /// On an <see cref="Alerts.AlertPayloadKind.OpenState"/> notice, the state with no recorded end and what it
+    /// does to the rule; absent on every other kind.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public Alerts.AlertOpenState? OpenState { get; init; }
+
+    /// <summary>
     /// What each true <c>predicted</c>, <c>eventual_glucose</c> and <c>carbs_required</c> condition of
     /// the rule, and each true <c>threshold</c> whose limit names a fact, met its comparison with on the
     /// evaluation that opened the alert: the forecast curve and point, or the value. Every send of the alert carries it, a late or repeated one too, as its
@@ -1144,11 +1216,30 @@ public record AlertPayload
     /// </summary>
     public required AlertConditionType? AlertType { get; init; }
 
+    /// <summary>The firing rule's glucose direction. Not part of the payload a channel receives.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public Alerts.RuleScopeClass ScopeClass { get; init; } = Alerts.RuleScopeClass.Undirected;
+
     /// <summary>Human-readable name of the <see cref="AlertRule"/> that fired.</summary>
     public required string RuleName { get; init; }
 
     /// <summary>Current glucose value in mg/dL at the time of the alert.</summary>
     public required decimal? GlucoseValue { get; init; }
+
+    /// <summary>
+    /// Set when glucose was past what the sensor can measure: <see cref="GlucoseValue"/> is then a stand-in, and a
+    /// message says LOW or HIGH in its place. Absent otherwise.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public SensorRangeSide? OutsideSensorRange { get; init; }
+
+    /// <summary>
+    /// <see cref="GlucoseValue"/> as text with its unit (<see cref="V4.GlucoseUnits.ToText"/>), or LOW or HIGH when
+    /// <see cref="OutsideSensorRange"/> is set. Only a webhook gets it, in the units its channel is read in; absent
+    /// on every other channel and without a value.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? GlucoseText { get; init; }
 
     /// <summary>Glucose trend direction string (e.g., "Flat", "SingleUp").</summary>
     public required string? Trend { get; init; }
@@ -1193,4 +1284,23 @@ public record AlertPayload
     /// <summary>Why the alert was sent again; absent on the opening's send.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public Alerts.AlertRenotifyCause? Cause { get; init; }
+
+    /// <summary>On a <see cref="Alerts.AlertPayloadKind.Resolved"/> message, when the alert ended; absent on every other kind.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public DateTime? ResolvedAt { get; init; }
+
+    /// <summary>On a <see cref="Alerts.AlertPayloadKind.Resolved"/> message, why the alert ended, when that is stored.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public Alerts.ExcursionCloseReason? Reason { get; init; }
+
+    /// <summary>On an <see cref="Alerts.AlertPayloadKind.Acknowledged"/> message, when the alert was acknowledged; absent on every other kind.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public DateTime? AcknowledgedAt { get; init; }
+
+    /// <summary>
+    /// On an <see cref="Alerts.AlertPayloadKind.Acknowledged"/> message, who acknowledged the alert, as
+    /// <c>alert_acknowledged</c> names them: usually a name, but it can be an id or the name of a clock.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? AcknowledgedBy { get; init; }
 }

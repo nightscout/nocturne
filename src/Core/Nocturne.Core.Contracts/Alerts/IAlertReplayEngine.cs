@@ -20,14 +20,21 @@ public interface IAlertReplayEngine
 /// <param name="Rules">The rule set, in any order.</param>
 /// <param name="Ticks">The ticks, in time order.</param>
 /// <param name="IncludeTicks">Whether <see cref="AlertReplayRun.Ticks"/> reports every evaluation instant.</param>
+/// <param name="IncludeNodes">Whether <see cref="AlertReplayRun.NodeTransitions"/> reports the truth of every condition.</param>
 /// <param name="Until">
 /// The end of the window: the rules are stepped on past the last tick up to, not including, it.
+/// </param>
+/// <param name="UndeliveredRuleIds">
+/// The rules whose alerts reach nobody outside the app, so are never <c>delivered</c> to an
+/// <c>alert_state</c> condition; null for none.
 /// </param>
 public sealed record AlertReplayInput(
     IReadOnlyList<AlertRuleSnapshot> Rules,
     IReadOnlyList<AlertReplayTick> Ticks,
     bool IncludeTicks = false,
-    DateTime? Until = null);
+    bool IncludeNodes = false,
+    DateTime? Until = null,
+    IReadOnlySet<Guid>? UndeliveredRuleIds = null);
 
 /// <param name="At">The tick instant, UTC.</param>
 /// <param name="Context">
@@ -61,16 +68,21 @@ public enum AlertReplayTransition
     AutoResolved,
 }
 
-/// <param name="MetBy">On an opening, what the rule's conditions met; empty on every other transition.</param>
+/// <summary>
+/// One transition of a replayed rule. <paramref name="MetBy"/> is, on an opening, what the rule's conditions met; empty on
+/// every other transition.
+/// </summary>
 public sealed record AlertReplayRunEvent(
     DateTime At, Guid RuleId, AlertReplayTransition Kind, IReadOnlyList<AlertMetPoint> MetBy);
 
-/// <summary>A rule's state after one evaluation.</summary>
-/// <param name="Skipped">The body cannot be evaluated; <see cref="Met"/> and <see cref="Firing"/> are false.</param>
-/// <param name="Unknown">The root was unknown; <see cref="Met"/> is then false.</param>
+/// <summary>
+/// A rule's state after one evaluation. <paramref name="Skipped"/> when the body cannot be evaluated:
+/// <paramref name="Met"/> and <paramref name="Firing"/> are then false. <paramref name="Unknown"/> when
+/// the root was unknown: <paramref name="Met"/> is then false.
+/// </summary>
 public sealed record AlertReplayRuleTick(Guid RuleId, bool Skipped, bool Met, bool Firing, bool Unknown = false);
 
-/// <param name="Rules">In evaluation order.</param>
+/// <summary>One tick of a replay, with <paramref name="Rules"/> in evaluation order.</summary>
 public sealed record AlertReplayTickOutcome(DateTime At, IReadOnlyList<AlertReplayRuleTick> Rules);
 
 /// <param name="Order">Rule ids in evaluation order.</param>
@@ -79,10 +91,17 @@ public sealed record AlertReplayTickOutcome(DateTime At, IReadOnlyList<AlertRepl
 /// In evaluation order, leaves ascending by id; a rule skipped on every tick has none.
 /// </param>
 /// <param name="Ticks">Present when <see cref="AlertReplayInput.IncludeTicks"/> was set.</param>
+/// <param name="NodeTransitions">
+/// As <paramref name="LeafTransitions"/>, for every node of the condition tree. Present when
+/// <see cref="AlertReplayInput.IncludeNodes"/> was set.
+/// </param>
 public sealed record AlertReplayRun(
     IReadOnlyList<Guid> Order,
     IReadOnlyList<AlertReplayRunEvent> Events,
     IReadOnlyList<AlertReplayRuleLeafLog> LeafTransitions,
-    IReadOnlyList<AlertReplayTickOutcome>? Ticks);
+    IReadOnlyList<AlertReplayTickOutcome>? Ticks,
+    IReadOnlyList<AlertReplayRuleNodeLog>? NodeTransitions = null);
 
 public sealed record AlertReplayRuleLeafLog(Guid RuleId, IReadOnlyList<LeafTransitionLog> Leaves);
+
+public sealed record AlertReplayRuleNodeLog(Guid RuleId, IReadOnlyList<ConditionTruthLog> Nodes);

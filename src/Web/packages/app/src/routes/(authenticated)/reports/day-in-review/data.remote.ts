@@ -8,6 +8,7 @@ import { error } from "@sveltejs/kit";
 import { getAll as getApsSnapshots } from "#lib/api/generated/apsSnapshots.generated.remote.js";
 import { getInsulinDeliveryStatistics } from "#lib/api/generated/statistics.generated.remote.js";
 import { getPatientTimeZone } from "#lib/api/report-range.js";
+import { invalidDate } from "#lib/api/remote-messages.svelte.js";
 import { getLocalDayBoundariesUtc } from "#lib/utils/timezone.js";
 
 /** Get day-in-review data for a specific date */
@@ -15,12 +16,12 @@ export const getDayInReviewData = query(
   z.string(), // date string in ISO format (YYYY-MM-DD)
   async (dateParam) => {
     if (!dateParam) {
-      throw error(400, "Date parameter is required");
+      throw error(400, invalidDate());
     }
 
     const date = new Date(dateParam);
     if (isNaN(date.getTime())) {
-      throw error(400, "Invalid date parameter");
+      throw error(400, invalidDate());
     }
 
     const { locals } = getRequestEvent();
@@ -34,22 +35,30 @@ export const getDayInReviewData = query(
 
     // Fetch v4 data, APS snapshots for historical predictions, and insulin delivery stats
     // (scheduled vs additional basal breakdown), none of which depends on another
-    const [entriesResponse, bolusResponse, carbResponse, apsResponse, insulinDelivery] =
-      await Promise.all([
-        apiClient.sensorGlucose.getAll(dayStart, dayEnd, 10000),
-        apiClient.bolus.getAll(dayStart, dayEnd, 1000),
-        apiClient.carbIntake.getAll(dayStart, dayEnd, 1000),
-        getApsSnapshots({ from: dayStart, to: dayEnd, limit: 1000, sort: "timestamp_asc" }),
-        getInsulinDeliveryStatistics({
-          startDate: dayStart,
-          endDate: dayEnd,
-          includeBoluses: true,
-        }),
-      ]);
+    const [
+      entriesResponse,
+      bolusResponse,
+      carbResponse,
+      noteResponse,
+      apsResponse,
+      insulinDelivery,
+    ] = await Promise.all([
+      apiClient.sensorGlucose.getAll(dayStart, dayEnd, 10000),
+      apiClient.bolus.getAll(dayStart, dayEnd, 1000),
+      apiClient.carbIntake.getAll(dayStart, dayEnd, 1000),
+      apiClient.note.getAll(dayStart, dayEnd, 1000),
+      getApsSnapshots({ from: dayStart, to: dayEnd, limit: 1000, sort: "timestamp_asc" }),
+      getInsulinDeliveryStatistics({
+        startDate: dayStart,
+        endDate: dayEnd,
+        includeBoluses: true,
+      }),
+    ]);
 
     const entries = entriesResponse.data ?? [];
     const boluses = bolusResponse.data ?? [];
     const carbIntakes = carbResponse.data ?? [];
+    const notes = noteResponse.data ?? [];
     const apsSnapshots = apsResponse.data ?? [];
 
     // Calculate analysis from the backend - this includes treatmentSummary
@@ -78,6 +87,7 @@ export const getDayInReviewData = query(
       entries,
       boluses,
       carbIntakes,
+      notes,
       analysis,
       treatmentSummary,
       insulinDelivery,

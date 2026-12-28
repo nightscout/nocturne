@@ -1,6 +1,7 @@
 using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
 using Microsoft.EntityFrameworkCore;
+using Nocturne.Core.Constants;
 
 using Nocturne.Infrastructure.Data.Entities;
 
@@ -36,14 +37,14 @@ public class DeviceEntity : ITenantScoped, ISoftDeletable
     /// Device type/model name
     /// </summary>
     [Column("type")]
-    [MaxLength(128)]
+    [MaxLength(ColumnLengths.Device.Type)]
     public string Type { get; set; } = string.Empty;
 
     /// <summary>
     /// Device serial number
     /// </summary>
     [Column("serial")]
-    [MaxLength(128)]
+    [MaxLength(ColumnLengths.Device.Serial)]
     public string Serial { get; set; } = string.Empty;
 
     /// <summary>

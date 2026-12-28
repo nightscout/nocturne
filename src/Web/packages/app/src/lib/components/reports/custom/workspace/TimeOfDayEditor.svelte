@@ -63,7 +63,7 @@
   <ToggleGroup.Root
     type="single"
     variant="choice"
-    size="touch-sm"
+    size="sm"
     spacing={1}
     class="flex-wrap"
     aria-label="Part of the day"
@@ -95,13 +95,13 @@
         >
           <Select.Trigger
             id="{id}-{field.edge}"
-            size="touch-sm"
+            size="sm"
             class="w-full tabular-nums"
             data-testid="time-of-day-{field.edge}"
           >
             {minuteLabel(field.value)}
           </Select.Trigger>
-          <Select.Content class="max-h-72">
+          <Select.Content class="max-h-[min(18rem,var(--bits-select-content-available-height))]">
             {#each minutes as m (m)}
               <Select.Item value={String(m)} label={minuteLabel(m)} disabled={m === field.other}>
                 {minuteLabel(m)}

@@ -30,7 +30,20 @@ vi.mock("#lib/components/reports/GlycemicRiskIndexChart.svelte", async () => ({
   default: (await import("#lib/components/reports/year-overview/Empty.test-stub.svelte")).default,
 }));
 
+const excluded = vi.hoisted(() => ({
+  asked: [] as string[],
+  answer: (() => ({ minutes: 90, periods: 1 })) as () => { minutes: number; periods: number },
+}));
+vi.mock("#lib/api/generated/statistics.generated.remote.js", () => ({
+  getExcludedTime: ({ startDate }: { startDate: string }) => {
+    excluded.asked.push(startDate);
+    return createQueryResource(async () => excluded.answer());
+  },
+}));
+
+import { page as pageState } from "$app/state";
 import Harness from "./YearOverview.test-harness.svelte";
+import { openDocument, silentPulse } from "#lib/test-utils/document-pulse.js";
 import { openingKey, type PageOpening } from "#lib/reports/opening.js";
 import { ARRIVAL_LIMIT_MS } from "#lib/utils/served-with-document.js";
 import { createQueryResource } from "#lib/test-stubs/remote-resource.js";
@@ -52,6 +65,7 @@ beforeEach(() => {
         intersect = callback;
       }
       observe() {}
+      unobserve() {}
       disconnect() {}
     }
   );
@@ -70,6 +84,50 @@ function enter(...years: number[]) {
 }
 
 describe("year overview page loading", () => {
+  describe("the note of excluded time", () => {
+    beforeEach(() => {
+      excluded.asked = [];
+      excluded.answer = () => ({ minutes: 90, periods: 1 });
+      pageState.data = { effectivePermissions: ["glucose.read"], reportTimeZone: "UTC" };
+      requests.metadata.mockResolvedValue({ years: [2024, 2025], availableDataSources: [] });
+      requests.daily.mockResolvedValue({ days: [] });
+      requests.gri.mockResolvedValue({ periods: [] });
+      return () => (pageState.data = {});
+    });
+
+    it("asks for each year with data", async () => {
+      await render(Harness);
+
+      await vi.waitFor(() =>
+        expect(excluded.asked).toEqual(["2025-01-01T00:00:00.000Z", "2024-01-01T00:00:00.000Z"])
+      );
+    });
+
+    it("stops the print when it cannot be read, also where Print came before the years", async () => {
+      let discover!: () => void;
+      const years = { years: [2025], availableDataSources: [] };
+      requests.metadata.mockImplementation(
+        () => new Promise((resolve) => (discover = () => resolve(years)))
+      );
+      excluded.answer = () => {
+        throw new Error("down");
+      };
+      const failed = vi.fn((event: PromiseRejectionEvent) => event.preventDefault());
+      window.addEventListener("unhandledrejection", failed);
+      try {
+        await render(Harness);
+        await vi.waitFor(() => expect(requests.metadata).toHaveBeenCalledOnce());
+        await page.getByRole("button", { name: "Prepare print" }).click();
+        discover();
+
+        await vi.waitFor(() => expect(failed).toHaveBeenCalled());
+        await expect.element(page.getByTestId("print-ready")).toMatchTextContent("false");
+      } finally {
+        window.removeEventListener("unhandledrejection", failed);
+      }
+    });
+  });
+
   it("colours the heatmaps on the band edges the API served", async () => {
     requests.metadata.mockResolvedValue({
       years: [2025],
@@ -79,6 +137,16 @@ describe("year overview page loading", () => {
     await render(Harness);
 
     await expect.element(page.getByTestId("bands-2025")).toMatchTextContent("50,63,140,260");
+  });
+
+  it.each([[[]], [[2024, 2025]]])("prints sideways, with the years %j", async (years) => {
+    requests.metadata.mockResolvedValue({ years, availableDataSources: [] });
+    requests.daily.mockResolvedValue({ days: [] });
+    requests.gri.mockResolvedValue({ periods: [] });
+    await render(Harness);
+
+    await vi.waitFor(() => expect(requests.metadata).toHaveBeenCalled());
+    await expect.element(page.getByTestId("print-orientation")).toHaveTextContent("landscape");
   });
 
   it("asks for the current year before the list of years arrives", async () => {
@@ -210,8 +278,10 @@ describe("year overview page loading", () => {
       year = 2025,
       servedAt = Date.now(),
       answers = [Promise.resolve(years), Promise.resolve(summary)] as Promise<unknown>[],
+      pulse = silentPulse,
     } = {}): PageOpening => ({
       servedAt,
+      pulse,
       answers: {
         [openingKey("getAvailableYears")]: answers[0],
         [openingKey("getYearSummary", { year })]: answers[1],
@@ -257,6 +327,26 @@ describe("year overview page loading", () => {
       await expect.element(page.getByTestId("year-2025")).toMatchTextContent("2025-03-03");
       expect(requests.daily).toHaveBeenCalledOnce();
       expect(requests.daily.mock.calls[0][0].year).toBe(2025);
+    });
+
+    it("waits as long as the server says that it still reads them", async () => {
+      vi.useFakeTimers({
+        toFake: ["Date", "setTimeout", "clearTimeout"],
+        now: new Date(2025, 5, 1),
+      });
+      const { pulse, outlastLimit } = openDocument();
+      const arrive: ((value: unknown) => void)[] = [];
+      const answers = [0, 1].map((i) => new Promise((resolve) => (arrive[i] = resolve)));
+      await render(Harness, { props: { opening: sent({ answers, pulse }) } });
+      await outlastLimit();
+      vi.useRealTimers();
+
+      arrive[0](years);
+      arrive[1](summary);
+
+      await expect.element(page.getByTestId("year-2025")).toMatchTextContent("2025-02-02");
+      expect(requests.metadata).not.toHaveBeenCalled();
+      expect(requests.daily).not.toHaveBeenCalled();
     });
 
     it("asks itself when the document was cut off", async () => {

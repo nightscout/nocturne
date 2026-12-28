@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { DataSourceKind, type DataSourceLabel } from "@nocturne/api-client";
 
 const pageState = vi.hoisted(() => ({ data: {} as { dataSourceLabels?: unknown } }));
@@ -10,6 +10,7 @@ const {
   dataSourceDisplayName,
   dataSourceKindLabel,
   getDataSourceDisplayName,
+  uploadingAppName,
 } = await import("./data-source-display.svelte");
 
 const served: DataSourceLabel[] = [
@@ -103,5 +104,49 @@ describe("connectionStreamName", () => {
     expect(connectionStreamName({ name: "Tandem Source", key: "tconnectsync-connector" })).toBe(
       "Tandem Source"
     );
+  });
+});
+
+describe("uploadingAppName", () => {
+  beforeEach(() => {
+    pageState.data = {
+      dataSourceLabels: [
+        { id: "aaps", brandName: "AndroidAPS", appSignatures: ["openaps://androidaps", "aaps"] },
+        { id: "openaps", brandName: "OpenAPS", appSignatures: ["openaps"] },
+        { id: "loop", brandName: "Loop", appSignatures: ["loop"] },
+        { id: "spike", brandName: "Spike", appSignatures: [] },
+        { id: "nightscout-connector", brandName: "Nightscout" },
+        { id: "manual", kind: DataSourceKind.ManualEntry },
+        { id: "api-client", kind: DataSourceKind.ApiClient },
+      ],
+    };
+  });
+
+  it.each([
+    [{ dataSource: "Spike" }, "Spike"],
+    [{ dataSource: "api-client" }, "API client"],
+    [{ dataSource: "some-new-app" }, "Some New App"],
+    [{ device: "loop://iPhone" }, "Loop"],
+    [{ app: "AAPS", device: "Mom" }, "AndroidAPS"],
+    [{ device: "openaps://AndroidAPS" }, "AndroidAPS"],
+    [{ device: "openaps://phone" }, "OpenAPS"],
+    [{ dataSource: "nightscout-connector", device: "loop://iPhone" }, "Loop"],
+  ])("names the app behind %o", (record, name) => {
+    expect(uploadingAppName(record)).toBe(name);
+  });
+
+  it.each([
+    [{}],
+    [{ device: "Mom" }],
+    [{ device: "Loopy" }],
+    [{ dataSource: "manual", device: "Mom" }],
+    [{ dataSource: "nightscout-connector", device: "Mom" }],
+  ])("is null for %o", (record) => {
+    expect(uploadingAppName(record)).toBeNull();
+  });
+
+  it("names nobody while the catalogue has not loaded", () => {
+    pageState.data = { dataSourceLabels: [] };
+    expect(uploadingAppName({ dataSource: "nightscout-connector" })).toBeNull();
   });
 });

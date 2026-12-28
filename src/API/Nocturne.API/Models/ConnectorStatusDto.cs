@@ -28,9 +28,14 @@ public class ConnectorStatusDto
     public required ConnectionStatus Status { get; set; }
 
     /// <summary>
-    /// Total number of entries imported by this connector over its lifetime.
+    /// Total number of records of every type this connector has imported over its lifetime.
     /// </summary>
     public long TotalEntries { get; set; }
+
+    /// <summary>
+    /// Whether this connector has ever imported a glucose reading or a treatment.
+    /// </summary>
+    public bool HasGlucoseOrTreatment { get; set; }
 
     /// <summary>
     /// Days back from now that <see cref="TotalEntries"/> covers, or null when it counts the connector's lifetime.
@@ -38,12 +43,12 @@ public class ConnectorStatusDto
     public int? TotalEntriesWindowDays { get; set; }
 
     /// <summary>
-    /// Timestamp of the most recent entry imported by this connector.
+    /// Timestamp of the most recent record of any type imported by this connector.
     /// </summary>
     public DateTime? LastEntryTime { get; set; }
 
     /// <summary>
-    /// Number of entries imported in the last 24 hours.
+    /// Number of records of every type from the last 24 hours.
     /// </summary>
     public int EntriesLast24Hours { get; set; }
 
@@ -52,11 +57,25 @@ public class ConnectorStatusDto
     /// </summary>
     public ConnectorSyncReason? StateReason { get; set; }
 
+    /// <summary>The shutdown of the source that can be behind the failed sync, if any.</summary>
+    public ConnectorSourceEnd? SourceEnd { get; set; }
+
+    /// <summary>
+    /// The read that <see cref="StateReason"/> is about, when it is about one.
+    /// </summary>
+    public ConnectorFailedRead? StateRead { get; set; }
+
     /// <summary>
     /// Why the connector sends no write-back, or null when it does. Reading from the source is not
     /// affected, so this does not change <see cref="Status"/>.
     /// </summary>
     public ConnectorWriteBackPause? WriteBackPause { get; set; }
+
+    /// <summary>
+    /// What the syncs of the connector could not read, or null when they read everything or a person dismissed it. The
+    /// connector still syncs, so this does not change <see cref="Status"/>.
+    /// </summary>
+    public ConnectorUnreadRecordsDto? Unread { get; set; }
 
     /// <summary>
     /// When the connector last attempted to sync

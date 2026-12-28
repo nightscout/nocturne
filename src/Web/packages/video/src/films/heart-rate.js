@@ -1,30 +1,43 @@
 /** Figures quoted here come from src/fixtures/heart-rate.json; re-capturing means re-reading them. */
 export default {
-  intro: { title: "Heart Rate", line: "Your heart rate through each day, with your glucose on the same line." },
+  intro: {
+    title: "Heart Rate",
+    line: "Your heart rate through each day, with your glucose on the same line.",
+  },
   scenes: [
     {
       selector: 'div[data-slot="card"]:has(dl)',
       heading: "Your heart rate in numbers",
       beats: [
-        { element: "dl > div:nth-child(1)", note: "Your average heart rate over these 14 days is 67 bpm." },
-        { element: "dl > div:nth-child(2)", note: "Your resting estimate is 53 bpm. Only one reading in ten is lower." },
-      ],
-    },
-    {
-      card: "Heart Rate Actogram",
-      focus: [5, 6, 7],
-      heading: "One row for each day",
-      beats: [
-        { chart: 6, at: [0.0625, 0.8], note: "The blue dots are your heart rate. At night it stays low: 52 bpm at 3 AM on Oct 18." },
         {
-          chart: 6,
-          at: [0.366, 0.12],
-          note: "At 5:34 PM it climbs to 150 bpm, your highest. Your glucose stays in range, at 92 mg/dL.",
+          element: "dl > div:nth-child(1)",
+          note: "Your average heart rate over these 14 days is 67 bpm.",
+        },
+        {
+          element: "dl > div:nth-child(2)",
+          note: "Your resting estimate is 53 bpm. Only one reading in ten is lower.",
         },
       ],
     },
     {
-      card: "Heart Rate Actogram",
+      card: "Heart rate actogram",
+      focus: [9, 10, 11],
+      heading: "One row for each day",
+      beats: [
+        {
+          chart: 10,
+          at: [0.0625, 0.8],
+          note: "The orange dots are your heart rate. At night it stays low: 53 bpm at 3 AM on Dec 13.",
+        },
+        {
+          chart: 10,
+          at: [0.3698, 0.12],
+          note: "At 5:45 PM it climbs to 147 bpm, your highest. Your glucose is in range, at 83 mg/dL.",
+        },
+      ],
+    },
+    {
+      card: "Heart rate actogram",
       heading: "Go back a week",
       beats: [
         {
@@ -34,14 +47,14 @@ export default {
       ],
     },
     {
-      card: "Heart Rate Actogram",
-      focus: [5, 6, 7],
+      card: "Heart rate actogram",
+      focus: [9, 10, 11],
       heading: "The same hour, a week before",
       beats: [
         {
-          chart: 6,
-          at: [0.357, 0.15],
-          note: "Now Oct 11 sits where Oct 18 was. A week before, your heart rate climbs to 148 bpm at almost the same time.",
+          chart: 10,
+          at: [0.3611, 0.15],
+          note: "Now Dec 6 sits where Dec 13 was. A week before, your heart rate climbs to 147 bpm at almost the same time.",
         },
       ],
     },

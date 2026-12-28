@@ -18,7 +18,8 @@ public class HomeAssistantAppTests
     private static readonly Dictionary<string, string> Defaults = new()
     {
         ["POSTGRES_USERNAME"] = "nocturne",
-        ["PAGE_COUNTS_ENABLED"] = "false",
+        ["PAGE_COUNTS_ENABLED"] = "",
+        ["NOCTURNE_INSTALL_TYPE"] = "docker",
     };
 
     private const string Caddyfile = """
@@ -45,6 +46,7 @@ public class HomeAssistantAppTests
               WEB_URL: "http://nocturne-web:8000"
               BASE_DOMAIN: "${BASE_DOMAIN}"
               Telemetry__PageCounts__Enabled: "${PAGE_COUNTS_ENABLED}"
+              NOCTURNE_INSTALL_TYPE: "${NOCTURNE_INSTALL_TYPE}"
               ReleaseCheck__Watchtower__Token: "${WATCHTOWER_API_TOKEN}"
             expose: ["8080"]
           nocturne-web:
@@ -79,8 +81,10 @@ public class HomeAssistantAppTests
         "RUN node -e \"import('zod')\"",
         "11.5.0");
 
+    private static readonly MigrationBaseline Baseline = new("20270101000000_LastOfTheRelease", "v0.5.0");
+
     private static IReadOnlyDictionary<string, string> Render(string compose = Compose, string caddyfile = Caddyfile)
-        => HomeAssistantApp.Render(compose, Defaults, Secrets, caddyfile, Web).Files;
+        => HomeAssistantApp.Render(compose, Defaults, Secrets, caddyfile, Web, Baseline).Files;
 
     private static Dictionary<string, string> Env(string file)
         => file.Split('\n', StringSplitOptions.RemoveEmptyEntries)
@@ -98,6 +102,27 @@ public class HomeAssistantAppTests
     }
 
     [Fact]
+    public void TheAppKnowsTheMigrationAndTheReleaseOfTheBaseline()
+        => Render()["baseline"].Should().Be("20270101000000_LastOfTheRelease v0.5.0\n");
+
+    [Theory]
+    [InlineData("v0.4.1", "${BUILD_FROM}")]
+    [InlineData("v0.5.0", "ghcr.io/nightscout/nocturne/nocturne-home-assistant-${BUILD_ARCH}:0.5.0")]
+    [InlineData("v0.10.0", "ghcr.io/nightscout/nocturne/nocturne-home-assistant-${BUILD_ARCH}:0.10.0")]
+    public void TheAppCarriesTheBaselinesReleaseOnceThatReleaseHadAnApp(string release, string image)
+        => HomeAssistantApp.Placeholders(Web, Baseline with { Release = release })["BASELINE_APP"].Should().Be(image);
+
+    [Theory]
+    [InlineData("[MigrationBaseline(\"main\")]", "[Migration(\"20270101000000_Last\")]")]
+    [InlineData("[MigrationBaseline(\"v0.5.0\")]", "")]
+    public void ABaselineWithoutItsReleaseOrIdFailsThePublish(string source, string designer)
+    {
+        var parse = () => MigrationBaseline.Parse(source, designer);
+
+        parse.Should().Throw<InvalidOperationException>().WithMessage("*baseline migration*");
+    }
+
+    [Fact]
     public void WhatTheInitScriptFillsStaysAPlaceholder()
     {
         var api = Env(Render()["api.env"]);
@@ -109,9 +134,13 @@ public class HomeAssistantAppTests
     [Fact]
     public void ASettingWithAPublishedDefaultTakesIt()
     {
-        Env(Render()["api.env"])["Telemetry__PageCounts__Enabled"].Should().Be("false");
+        Env(Render()["api.env"])["Telemetry__PageCounts__Enabled"].Should().BeEmpty();
         Env(Render()["postgres.env"])["POSTGRES_USER"].Should().Be("nocturne");
     }
+
+    [Fact]
+    public void TheAppReportsHomeAssistantAsItsInstallType()
+        => Env(Render()["api.env"])["NOCTURNE_INSTALL_TYPE"].Should().Be("home-assistant");
 
     [Fact]
     public void AFeatureTheAppDoesNotOfferRunsEmpty()
@@ -159,6 +188,30 @@ public class HomeAssistantAppTests
         var render = () => Render(compose);
 
         render.Should().Throw<InvalidOperationException>().WithMessage("*nocturne-web sets volumes*does not reproduce*");
+    }
+
+    [Fact]
+    public void TheApiReadsTheFreeSpaceOfTheAppsOwnVolume()
+    {
+        var compose = Compose
+            .Replace("      HTTP_PORTS: \"8080\"\n", "      HTTP_PORTS: \"8080\"\n      DbSize__DataPath: \"/var/lib/nocturne-disk-probe\"\n")
+            .Replace("  nocturne-api:\n    environment:", "  nocturne-api:\n    volumes: [{ type: volume, source: nocturne-disk-probe, target: /var/lib/nocturne-disk-probe }]\n    environment:");
+        compose.Should().Contain("DbSize__DataPath").And.Contain("source: nocturne-disk-probe");
+
+        Env(Render(compose)["api.env"])["DbSize__DataPath"].Should().Be("/data");
+        Env(Render()["api.env"])["DbSize__DataPath"].Should().Be("/data", "the app always knows its volume");
+    }
+
+    [Theory]
+    [InlineData("{ type: volume, source: uploads, target: /app/uploads }")]
+    [InlineData("\"uploads:/app/uploads\"")]
+    public void AnyOtherVolumeOfTheApiFailsThePublish(string volume)
+    {
+        var compose = Compose.Replace("  nocturne-api:\n    environment:", $"  nocturne-api:\n    volumes: [{volume}]\n    environment:");
+
+        var render = () => Render(compose);
+
+        render.Should().Throw<InvalidOperationException>().WithMessage("*nocturne-api mounts*/app/uploads*does not reproduce*");
     }
 
     [Fact]
@@ -402,7 +455,7 @@ public class HomeAssistantAppTests
 
     [Fact]
     public void TheAppIsGivenThePnpmOfTheWebImage()
-        => HomeAssistantApp.Placeholders(Web)["WEB_PNPM_VERSION"].Should().Be("11.5.0");
+        => HomeAssistantApp.Placeholders(Web, Baseline)["WEB_PNPM_VERSION"].Should().Be("11.5.0");
 
     [Fact]
     public void ADevelopmentInstallIsNotTheProductionOne()
@@ -522,7 +575,9 @@ public class HomeAssistantAppSourceTests
         RepoTree.Root, "src", "Aspire", "Nocturne.Aspire.Host", "home-assistant", "nocturne");
 
     private static IReadOnlyDictionary<string, string> Placeholders
-        => HomeAssistantApp.Placeholders(WebImage.Read(File.ReadAllText(Path.Combine(RepoTree.Root, "Dockerfile.web"))));
+        => HomeAssistantApp.Placeholders(
+            WebImage.Read(File.ReadAllText(Path.Combine(RepoTree.Root, "Dockerfile.web"))),
+            MigrationBaseline.Read(Path.Combine(RepoTree.Root, MigrationBaseline.Directory)));
 
     /// <summary>The file as the publisher writes it: a <c>@@NAME@@</c> cannot start a YAML scalar.</summary>
     private static YamlMappingNode Yaml(string relative)

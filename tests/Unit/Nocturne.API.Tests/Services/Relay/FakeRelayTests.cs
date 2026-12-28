@@ -11,11 +11,14 @@ public class FakeRelayTests
     /// the relay has read that the instance dropped the earlier one. A close that threw there would take the
     /// next socket down with it.
     /// </summary>
-    [Fact]
-    public async Task ASocketTheInstanceHasDropped_IsSentToAndClosedWithoutAFault()
+    [Theory]
+    [InlineData(typeof(IOException))]
+    [InlineData(typeof(ObjectDisposedException))]
+    public async Task ASocketTheInstanceHasDropped_IsSentToAndClosedWithoutAFault(Type fault)
     {
         await using var relay = new FakeRelay(new FakeTimeProvider());
-        using var dropped = new DroppedSocket();
+        using var dropped = new DroppedSocket(
+            fault == typeof(IOException) ? new IOException("The remote end closed the connection.") : new ObjectDisposedException("socket"));
         var peer = new RelaySocketPeer(dropped, "instance", relay);
 
         await peer.SendAsync("{}");
@@ -25,7 +28,7 @@ public class FakeRelayTests
     }
 
     /// <summary>The test host's socket whose other end is gone and whose receive has not reported it yet.</summary>
-    private sealed class DroppedSocket : WebSocket
+    private sealed class DroppedSocket(Exception fault) : WebSocket
     {
         public int Sends { get; private set; }
 
@@ -54,7 +57,7 @@ public class FakeRelayTests
         private Task Gone()
         {
             Sends++;
-            return Task.FromException(new IOException("The remote end closed the connection."));
+            return Task.FromException(fault);
         }
     }
 }

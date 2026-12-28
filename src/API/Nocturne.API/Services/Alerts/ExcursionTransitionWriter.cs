@@ -46,12 +46,12 @@ internal sealed record AnswerDecision(bool Ended, bool Renotify, DateTime? Watch
 /// <summary>What <see cref="ExcursionTransitionWriter.ApplyAsync"/> wrote.</summary>
 /// <param name="Transition">The decision's transition with the host's excursion id.</param>
 /// <param name="AutoResolve">The auto-resolve close, when the same evaluation closed an excursion.</param>
-/// <param name="TimersMoved">
-/// Nothing was written because the sustained state the decision read has changed, so the caller
-/// evaluates again.
+/// <param name="StateMoved">
+/// Nothing was written because the stored state the decision read has changed, and no other process made
+/// this decision, so the caller decides again (<see cref="ExcursionTransitionWriter.UntilStateStandsAsync"/>).
 /// </param>
 internal sealed record ExcursionWrite(
-    ExcursionTransition Transition, ExcursionTransition? AutoResolve, bool TimersMoved = false);
+    ExcursionTransition Transition, ExcursionTransition? AutoResolve, bool StateMoved = false);
 
 /// <summary>
 /// Persists a <see cref="TrackerDecision"/>: the excursion rows its transition implies, the rule's
@@ -62,6 +62,32 @@ internal sealed record ExcursionWrite(
 /// </summary>
 internal static class ExcursionTransitionWriter
 {
+    /// <summary>
+    /// How often a rule is evaluated before a pass gives up on it. Each repeat takes another process
+    /// that moved the rule's timers, next change or hold between this one's read and its write.
+    /// </summary>
+    internal const int MaxEvaluations = 5;
+
+    /// <summary>
+    /// Runs <paramref name="evaluate"/>, which reads the rule's state afresh each time, until the state
+    /// it read still stood when it was written; it returns null when that had moved with no transition
+    /// (<see cref="ExcursionWrite.StateMoved"/>).
+    /// </summary>
+    /// <exception cref="InvalidOperationException">
+    /// It moved every time. The rule is undecided, and the caller must not take it as decided.
+    /// </exception>
+    public static async Task<T> UntilStateStandsAsync<T>(Guid ruleId, Func<Task<T?>> evaluate)
+        where T : class
+    {
+        for (var evaluations = 0; evaluations < MaxEvaluations; evaluations++)
+        {
+            if (await evaluate() is { } stands)
+                return stands;
+        }
+        throw new InvalidOperationException(
+            $"The stored state of alert rule {ruleId} changed under each of {MaxEvaluations} evaluations");
+    }
+
     /// <summary>
     /// Writes <paramref name="decision"/> against the rule's <paramref name="prior"/> state, and the
     /// <paramref name="timerOps"/> the same evaluation produced. A decision that changes no row and
@@ -76,17 +102,22 @@ internal static class ExcursionTransitionWriter
     /// the rule's transition lock, the backstop <see cref="IAlertTrackerRepository.LockRuleAsync"/>
     /// describes, and re-reads the state under it. A state no longer equal to
     /// <paramref name="prior"/> was written by an overlapping process after this one read it, so the
-    /// decision is stale: nothing is written and the transition is
-    /// <see cref="ExcursionTransitionType.None"/>. That process has already made and acted on the
-    /// transition this one would have.
+    /// decision is stale and nothing is written. Where that process made a transition
+    /// (<see cref="Transitioned"/>), it has acted on the one this decision would have made, and the
+    /// transition is <see cref="ExcursionTransitionType.None"/>.
     /// </para>
     /// <para>
-    /// A decision that read <paramref name="timers"/>, the rule's sustained state as stored, is stale as
-    /// well once an evaluation of another process has moved them. That process need not have decided
-    /// anything: it may have read an older reading and recorded only a run or a not-true instant. So the
-    /// decision is not taken as made elsewhere, which could lose an opening, but reported
-    /// (<see cref="ExcursionWrite.TimersMoved"/>) for the caller to evaluate again. The smart snooze's
-    /// timers are left out of the comparison, since no decision written here reads them.
+    /// That process need not have decided anything: it may have read an older reading and recorded only a
+    /// next change, a hold, or, in the <paramref name="timers"/> this decision read as the rule's stored
+    /// sustained state, a run or a not-true instant. So the decision is then not taken as made elsewhere,
+    /// which could lose an opening, but reported (<see cref="ExcursionWrite.StateMoved"/>) for the caller
+    /// to evaluate again. The smart snooze's timers are left out of the comparison, since no decision
+    /// written here reads them.
+    /// </para>
+    /// <para>
+    /// A close with no <paramref name="decidedAgainst"/> is reported the same way after a transition that
+    /// left the same excursion open, a move between active and hysteresis: that process did not make the
+    /// close, and a rule deleted next would take the open excursion with it.
     /// </para>
     /// <para>
     /// A dropped decision drops its <paramref name="timerOps"/> too. They were made against the same
@@ -100,6 +131,11 @@ internal static class ExcursionTransitionWriter
     /// that does not depend on the rule passes no <paramref name="decidedAgainst"/>.
     /// </para>
     /// <para>
+    /// A close that holds only while its rule is off, or cannot be read, passes that check as
+    /// <paramref name="onlyWhile"/>. It is dropped the same way once the check, made under that lock,
+    /// is false.
+    /// </para>
+    /// <para>
     /// A full evaluation passes the <paramref name="nextChange"/> it reported, which is written
     /// whenever it differs from the stored one. Any other write leaves the rule's next change
     /// unknown, since it moved state the recorded value was read from.
@@ -109,6 +145,10 @@ internal static class ExcursionTransitionWriter
     /// (docs/alerts/engine-semantics.md §6.4), a decision whose only stored change can be
     /// <see cref="TrackerPostState.UpdatedAt"/>, which is what keeps the bound from being reported
     /// again, so it is written.
+    /// </para>
+    /// <para>
+    /// <paramref name="heldBackBy"/> are the rules whose alerts the evaluation found to hold this one back
+    /// (docs/alerts/engine-semantics.md §7.1). Null, from a write that is no evaluation, keeps what is recorded.
     /// </para>
     /// <para>
     /// <paramref name="answer"/> is what the evaluation decided about the acknowledgement of the
@@ -131,10 +171,13 @@ internal static class ExcursionTransitionWriter
         NextChange? nextChange = null,
         bool heldTooLong = false,
         AnswerDecision? answer = null,
-        ConditionTimers? timers = null)
+        ConditionTimers? timers = null,
+        IReadOnlyCollection<Guid>? heldBackBy = null,
+        Func<IAlertTrackerRepository, CancellationToken, Task<bool>>? onlyWhile = null)
     {
         if (!Changes(prior, decision, autoResolved || heldTooLong)
             && !AnswerChanges(prior, answer)
+            && !HoldBacksMoved(prior, heldBackBy)
             && timerOps is not { Count: > 0 }
             && !(nextChange is not null && NextChangeMoved(prior, nextChange)))
             return new ExcursionWrite(Unwritten(prior, decision), null);
@@ -142,7 +185,7 @@ internal static class ExcursionTransitionWriter
         var written = await repository.ExecuteInTransactionJudgedByCommitAsync(
             (tx, token) => WriteAsync(
                 tx, logger, ruleId, prior, decision, decidedAgainst, now, autoResolved, timerOps, nextChange,
-                heldTooLong, answer, timers, token),
+                heldTooLong, answer, timers, heldBackBy, onlyWhile, token),
             standsWithoutCheck: attempt => attempt.Stale,
             ct);
         return written.Write;
@@ -159,6 +202,12 @@ internal static class ExcursionTransitionWriter
         decision.Type is not (ExcursionTransitionType.None or ExcursionTransitionType.ExcursionContinues)
         || forced
         || StateChanged(prior, decision.Post);
+
+    private static bool HoldBacksMoved(AlertTrackerState? prior, IReadOnlyCollection<Guid>? heldBackBy) =>
+        heldBackBy is not null && !SameRules(prior?.HeldBackBy ?? [], heldBackBy);
+
+    private static bool SameRules(IReadOnlyCollection<Guid> stored, IReadOnlyCollection<Guid> read) =>
+        stored.Count == read.Count && stored.All(read.Contains);
 
     private static bool AnswerChanges(AlertTrackerState? prior, AnswerDecision? answer) =>
         prior?.Answer is { } read && answer is not null
@@ -196,8 +245,8 @@ internal static class ExcursionTransitionWriter
 
     private sealed record Written(ExcursionWrite Write, bool Stale = false)
     {
-        public static Written Dropped(bool timersMoved = false) =>
-            new(new ExcursionWrite(new ExcursionTransition(ExcursionTransitionType.None), null, timersMoved), Stale: true);
+        public static Written Dropped(bool stateMoved = false) =>
+            new(new ExcursionWrite(new ExcursionTransition(ExcursionTransitionType.None), null, stateMoved), Stale: true);
     }
 
     /// <summary>Whether the sustained state a tracker decision reads is the same in both.</summary>
@@ -230,6 +279,16 @@ internal static class ExcursionTransitionWriter
               && SameInstant(stored.HeldSince, prior.HeldSince)
               && stored.HeldFacts == prior.HeldFacts;
 
+    /// <summary>
+    /// Whether what is <paramref name="stored"/> is a transition away from <paramref name="prior"/>. A
+    /// rule with no row is idle, so its first row, written by an evaluation that opened nothing, is none.
+    /// </summary>
+    private static bool Transitioned(AlertTrackerState? stored, AlertTrackerState? prior) =>
+        (stored?.State ?? TrackerPostState.Idle) != (prior?.State ?? TrackerPostState.Idle)
+        || stored?.ActiveExcursionId != prior?.ActiveExcursionId
+        || (stored?.AwaitingRearm ?? false) != (prior?.AwaitingRearm ?? false)
+        || !SameInstant(stored?.HysteresisStartedAt, prior?.HysteresisStartedAt);
+
     /// <summary>Equal to the microsecond, the precision the store keeps.</summary>
     private static bool SameInstant(DateTime? stored, DateTime? wrote) =>
         stored is { } a && wrote is { } b
@@ -250,9 +309,17 @@ internal static class ExcursionTransitionWriter
         bool heldTooLong,
         AnswerDecision? answer,
         ConditionTimers? timers,
+        IReadOnlyCollection<Guid>? heldBackBy,
+        Func<IAlertTrackerRepository, CancellationToken, Task<bool>>? onlyWhile,
         CancellationToken ct)
     {
         await repository.LockRuleAsync(ruleId, ct);
+        if (onlyWhile is not null && !await onlyWhile(repository, ct))
+        {
+            logger.LogInformation(
+                "Alert rule {AlertRuleId} is on or can be read again, or is deleted; its excursion is not closed", ruleId);
+            return Written.Dropped();
+        }
         if (decidedAgainst is { } conditions && !conditions.HeldBy(await repository.GetRuleAsync(ruleId, ct)))
         {
             logger.LogInformation(
@@ -260,19 +327,35 @@ internal static class ExcursionTransitionWriter
                 ruleId);
             return Written.Dropped();
         }
-        if (!Same(await repository.GetTrackerStateAsync(ruleId, ct), prior))
+        var current = await repository.GetTrackerStateAsync(ruleId, ct);
+        if (Transitioned(current, prior))
         {
+            if (decision.Type == ExcursionTransitionType.ExcursionClosed && decidedAgainst is null
+                && current?.ActiveExcursionId is { } open && open == prior?.ActiveExcursionId)
+            {
+                logger.LogInformation(
+                    "Alert rule {AlertRuleId} moved between active and hysteresis since its state was read; its close is decided again",
+                    ruleId);
+                return Written.Dropped(stateMoved: true);
+            }
             logger.LogInformation(
                 "Tracker state of alert rule {AlertRuleId} changed since it was read; its transition was decided elsewhere",
                 ruleId);
             return Written.Dropped();
+        }
+        if (!Same(current, prior))
+        {
+            logger.LogInformation(
+                "The next change or the hold of alert rule {AlertRuleId} changed since its state was read; it is decided again",
+                ruleId);
+            return Written.Dropped(stateMoved: true);
         }
         if (timers is not null && !Same(await repository.Timers.GetAllForRuleAsync(ruleId, ct), timers))
         {
             logger.LogInformation(
                 "The sustained timers of alert rule {AlertRuleId} changed since its evaluation read them; it is evaluated again",
                 ruleId);
-            return Written.Dropped(timersMoved: true);
+            return Written.Dropped(stateMoved: true);
         }
 
         await ApplyOpsAsync(repository.Timers, ruleId, timerOps, ct);
@@ -379,6 +462,8 @@ internal static class ExcursionTransitionWriter
         }
         if (state is not null)
             await repository.UpsertTrackerStateAsync(state, ct);
+        if (HoldBacksMoved(prior, heldBackBy))
+            await repository.RecordHoldBacksAsync(ruleId, heldBackBy!, now, ct);
 
         return new Written(new ExcursionWrite(transition, autoResolve));
     }

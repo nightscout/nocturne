@@ -9,7 +9,7 @@
   } from "#lib/components/ui/card/index.js";
   import TemplateChart from "#lib/components/reports/TemplateChart.svelte";
   import { openAsCustomQuery } from "#lib/components/reports/custom/workspace/open-as-custom.js";
-  import { satisfiesAllScopes } from "#lib/authorization/scopes.js";
+  import { canOpenReport, reportViewer } from "#lib/navigation/report-navigation.svelte.js";
   import { page } from "$app/state";
   import { resolve } from "$app/paths";
   import TIRStackedChart from "#lib/components/reports/TIRStackedChart.svelte";
@@ -18,6 +18,7 @@
   import { reportGoals } from "#lib/components/reports/report-goals.svelte.js";
   import { STRIP_FACTS } from "#lib/components/reports/goal-note.svelte.js";
   import ReliabilityBadge from "#lib/components/reports/ReliabilityBadge.svelte";
+  import SensorRangeNote from "#lib/components/reports/SensorRangeNote.svelte";
   import TimeZoneNote from "#lib/components/reports/TimeZoneNote.svelte";
   import { sparklineEntries } from "#lib/components/calendar/sparkline-entry.js";
   import GlucoseSparkline from "#lib/components/calendar/GlucoseSparkline.svelte";
@@ -78,10 +79,7 @@
 
   const goals = reportGoals();
 
-  /** The builder is a member's, and reads the reports a member may read. */
-  const canOpenAsCustom = $derived(
-    !!page.data.user && satisfiesAllScopes(page.data.effectivePermissions ?? [], ["reports.read"])
-  );
+  const canOpenAsCustom = $derived(canOpenReport("/reports/custom/new", reportViewer(page.data)));
   const openAsCustomHref = $derived(
     resolve("/(authenticated)/reports/custom/new") +
       openAsCustomQuery("agp", {
@@ -366,6 +364,7 @@
       >
         <h2 id="agp-glucose-metrics" class="text-base font-semibold">Glucose metrics</h2>
         <FigureStrip figures={metrics} />
+        <SensorRangeNote share={analysis?.timeInRange?.outsideSensorRange} />
       </section>
     </div>
 

@@ -51,6 +51,10 @@ public class LongGapPostgresTests(LongGapPostgresTests.Database database) : ICla
         public readonly HashSet<DndScope> Dnd = [];
         public SensorStateSnapshot? Sensor;
         public bool DeliveryFails;
+        public readonly Mock<IExcursionResolutionHandler> Resolution = new();
+
+        /// <summary>Runs while an alert is sent again.</summary>
+        public Func<Task> WhileSending = () => Task.CompletedTask;
 
         private SuppliedContextFactory Contexts => new(Context);
 
@@ -67,7 +71,10 @@ public class LongGapPostgresTests(LongGapPostgresTests.Database database) : ICla
         {
             var reading = new SensorGlucose
             {
-                Id = Guid.CreateVersion7(), Timestamp = Now.AddMinutes(-late), CreatedAt = Now, Mgdl = mgdl,
+                Id = Guid.CreateVersion7(),
+                Timestamp = Now.AddMinutes(-late),
+                CreatedAt = Now,
+                Mgdl = mgdl,
             };
             Readings.Add(reading);
             return reading;
@@ -96,7 +103,7 @@ public class LongGapPostgresTests(LongGapPostgresTests.Database database) : ICla
                     if (DeliveryFails)
                         throw new InvalidOperationException("The process died");
                     Sent.Add(payload);
-                    return Task.CompletedTask;
+                    return WhileSending();
                 });
             var tenant = SettableTenantAccessor.Resolved(Id);
             var opened = new Mock<IExcursionOpenedHandler>();
@@ -110,7 +117,6 @@ public class LongGapPostgresTests(LongGapPostgresTests.Database database) : ICla
                     await Alerts.EnsureInstanceAsync(excursion, owedAt, whileOpen: false, metBy: [], ct);
                     await Alerts.SettleTransitionAsync(excursion, ExcursionTransitionType.ExcursionOpened, owedAt, ct);
                 });
-            var resolution = Mock.Of<IExcursionResolutionHandler>();
             var rules = new Mock<IAlertRuleRepository>();
             rules
                 .Setup(r => r.GetChannelsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
@@ -122,14 +128,14 @@ public class LongGapPostgresTests(LongGapPostgresTests.Database database) : ICla
                 new RustBackedAlertEngine(
                     Trackers, gate, new AlertEngineErrors(new TestMeterFactory(), Time), new ConditionVersionLog(),
                     new NotTrueRecordingFloor(Time), canonical.Object, Time, NullLogger<RustBackedAlertEngine>.Instance),
-                Alerts, gate, new AlertRuleDecisions(Time), tenant, enricher.Object, opened.Object, resolution,
+                new StoredSupersession(Alerts), gate, new AlertRuleDecisions(Time), tenant, enricher.Object, opened.Object, Resolution.Object,
                 Mock.Of<IUnevaluableRuleNotice>(), Mock.Of<IClockAnomalyNotice>(), Mock.Of<IAlertSupersessionCheck>(),
                 new AcknowledgementEndedHandler(
                     Alerts,
                     new AlertRenotifier(
                         tenant, Alerts, rules.Object, delivery.Object, enricher.Object, canonical.Object, Time,
                         NullLogger<AlertRenotifier>.Instance),
-                    resolution, NullLogger<AcknowledgementEndedHandler>.Instance),
+                    Resolution.Object, NullLogger<AcknowledgementEndedHandler>.Instance),
                 log);
 
             var newest = Readings.MaxBy(r => r.Timestamp)!;
@@ -149,7 +155,8 @@ public class LongGapPostgresTests(LongGapPostgresTests.Database database) : ICla
 
         public AlertAcknowledgementService Acknowledgements(ITenantMemberService? members = null) => new(
             Contexts, Mock.Of<ISignalRBroadcastService>(), members ?? Mock.Of<ITenantMemberService>(),
-            Mock.Of<IEngineAlarmRelay>(), Lifecycles.Engine(Time), NullLogger<AlertAcknowledgementService>.Instance, Time);
+            Mock.Of<IEngineAlarmRelay>(), AlertReceipts.Over(Contexts, Time), Lifecycles.Engine(Time),
+            NullLogger<AlertAcknowledgementService>.Instance, Time);
 
         public async Task AcknowledgeAsync(double minutes, string by = "Sam")
         {
@@ -265,6 +272,25 @@ public class LongGapPostgresTests(LongGapPostgresTests.Database database) : ICla
     }
 
     [NativeFact]
+    public async Task The_repeats_of_a_low_sent_again_after_a_gap_count_from_that_send()
+    {
+        var patient = await SeedAsync();
+        await using (var db = patient.Context())
+        {
+            (await db.AlertRules.SingleAsync()).Renotify = """{"interval_minutes":15}""";
+            await db.SaveChangesAsync();
+        }
+        await patient.ReadAsync(0);
+        (await patient.ExcursionAsync()).RenotifyFrom.Should().Be(T0);
+        await patient.AcknowledgeAsync(1);
+        await patient.ReadAsync(5);
+
+        await patient.ReadAsync(305);
+
+        (await patient.ExcursionAsync()).RenotifyFrom.Should().Be(T0.AddMinutes(305));
+    }
+
+    [NativeFact]
     public async Task It_can_be_acknowledged_again_and_the_timeline_keeps_both()
     {
         var patient = await AcknowledgedLowAsync();
@@ -282,6 +308,295 @@ public class LongGapPostgresTests(LongGapPostgresTests.Database database) : ICla
         patient.Sent.Should().ContainSingle();
     }
 
+    private const string OldAnswer = "an answer from before the gap";
+
+    public static TheoryData<bool, bool> EveryoneOrOneMemberForOneOrForAll => new()
+    {
+        { true, false }, { true, true }, { false, false },
+    };
+
+    /// <summary>
+    /// Answers the low at <paramref name="arrives"/> with an answer given at <paramref name="given"/>: for
+    /// everyone, by its id or with an acknowledge-all, or as one member's mute.
+    /// </summary>
+    /// <returns>Whether the answer applied.</returns>
+    private static async Task<bool> AnswerLateAsync(
+        Patient patient, double arrives, DateTime? given, bool forEveryone = true, bool all = false, Guid? member = null)
+    {
+        patient.At(arrives);
+        var id = (await patient.ExcursionAsync()).Id;
+        var origin = new AcknowledgementOrigin("Phone app", given);
+        if (all)
+            return (await patient.Acknowledgements().AcknowledgeAllAsync(patient.Id, OldAnswer, CancellationToken.None, origin))
+                .Contains(id);
+
+        var caller = forEveryone
+            ? AlertAcknowledgementAuthority.System
+            : new AlertAcknowledgementAuthority(member ?? await MemberAsync(patient), new HashSet<string>());
+        var outcome = await patient.Acknowledgements().AcknowledgeExcursionAsync(
+            patient.Id, id, OldAnswer, caller, broadcast: false, CancellationToken.None, origin);
+        if (outcome == AlertAcknowledgementOutcome.SentAgain)
+            return false;
+        outcome.Should().Be(forEveryone ? AlertAcknowledgementOutcome.Acknowledged : AlertAcknowledgementOutcome.Muted);
+        return true;
+    }
+
+    private static async Task<Guid> MemberAsync(Patient patient)
+    {
+        var member = Guid.NewGuid();
+        await using var db = patient.Context();
+        db.Subjects.Add(new SubjectEntity { Id = member, Name = "Member" });
+        await db.SaveChangesAsync();
+        return member;
+    }
+
+    /// <summary>A member's mute that arrives at <paramref name="arrives"/>, given then or at <paramref name="given"/>.</summary>
+    private static async Task MuteLateAsync(Patient patient, double arrives, DateTime? given = null)
+    {
+        (await AnswerLateAsync(patient, arrives, given, forEveryone: false)).Should().BeTrue();
+        // The save stamps the wall clock's time.
+        await using var db = patient.Context();
+        await db.AlertExcursionMutes.Where(m => m.CreatedAt > T0.AddDays(1))
+            .ExecuteUpdateAsync(u => u.SetProperty(m => m.CreatedAt, patient.Now));
+    }
+
+    private static async Task<(DateTime? AcknowledgedAt, int Mutes, int Events, string Status)> AnswersAsync(Patient patient)
+    {
+        var excursion = await patient.ExcursionAsync();
+        await using var db = patient.Context();
+        return (excursion.AcknowledgedAt, await db.AlertExcursionMutes.CountAsync(),
+            await db.AlertExcursionEvents.CountAsync(), excursion.Instances.Single().Status);
+    }
+
+    [NativeTheory]
+    [MemberData(nameof(EveryoneOrOneMemberForOneOrForAll))]
+    public async Task An_answer_given_before_the_gap_ended_the_first_one_leaves_the_low_open(bool forEveryone, bool all)
+    {
+        var patient = await AcknowledgedLowAsync();
+        await patient.ReadAsync(305);
+
+        (await AnswerLateAsync(patient, 306, T0.AddMinutes(305).AddMilliseconds(-1), forEveryone, all)).Should().BeFalse();
+
+        (await AnswersAsync(patient)).Should().Be(((DateTime?)null, 0, 1, "triggered"));
+    }
+
+    [NativeTheory]
+    [MemberData(nameof(EveryoneOrOneMemberForOneOrForAll))]
+    public async Task An_answer_given_as_or_after_the_low_was_sent_again_or_at_no_known_time_applies(bool forEveryone, bool all)
+    {
+        foreach (var given in new DateTime?[] { T0.AddMinutes(305), null })
+        {
+            var patient = await AcknowledgedLowAsync();
+            await patient.ReadAsync(305);
+
+            (await AnswerLateAsync(patient, 306, given, forEveryone, all)).Should().BeTrue();
+
+            (await AnswersAsync(patient)).Should().Be(
+                (forEveryone ? patient.Now : (DateTime?)null, forEveryone ? 0 : 1, 2, forEveryone ? "acknowledged" : "triggered"));
+        }
+    }
+
+    [NativeTheory]
+    [MemberData(nameof(EveryoneOrOneMemberForOneOrForAll))]
+    public async Task An_old_answer_is_no_answer_after_a_gap_that_ended_only_a_mute(bool forEveryone, bool all)
+    {
+        var patient = await SeedAsync();
+        await patient.ReadAsync(0);
+        await MuteLateAsync(patient, 1);
+        await patient.ReadAsync(5);
+        await patient.ReadAsync(305);
+        patient.Sent.Should().ContainSingle();
+
+        (await AnswerLateAsync(patient, 306, T0.AddMinutes(200), forEveryone, all)).Should().BeFalse();
+
+        (await AnswersAsync(patient)).Should().Be(((DateTime?)null, 0, 1, "triggered"));
+    }
+
+    [NativeTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task An_old_answer_is_no_answer_to_a_quiet_low_whose_first_one_the_gap_ended(bool silence)
+    {
+        var patient = await AcknowledgedLowAsync();
+        await patient.EditAsync(e =>
+        {
+            if (silence)
+                e.SilencedAt = T0.AddMinutes(2);
+            else
+                e.Instances.Single().SnoozedUntil = T0.AddMinutes(400);
+        });
+        await patient.ReadAsync(305);
+        patient.Sent.Should().BeEmpty();
+
+        (await AnswerLateAsync(patient, 306, T0.AddMinutes(200))).Should().BeFalse();
+    }
+
+    [NativeTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task An_answer_from_a_clock_that_was_reset_applies(bool forEveryone)
+    {
+        var patient = await AcknowledgedLowAsync();
+        await patient.ReadAsync(305);
+
+        (await AnswerLateAsync(patient, 306, T0.AddMilliseconds(-1), forEveryone)).Should().BeTrue();
+    }
+
+    [NativeTheory]
+    [MemberData(nameof(EveryoneOrOneMemberForOneOrForAll))]
+    public async Task An_old_answer_that_arrives_just_before_the_reading_that_ends_the_gap_ends_with_it(bool forEveryone, bool all)
+    {
+        var patient = await SeedAsync();
+        await patient.ReadAsync(0);
+        await MuteLateAsync(patient, 1);
+        await patient.ReadAsync(5);
+        if (forEveryone)
+            (await AnswerLateAsync(patient, 304, T0.AddMinutes(10), all: all)).Should().BeTrue();
+        else
+            await MuteLateAsync(patient, 304, T0.AddMinutes(10));
+
+        await patient.ReadAsync(305);
+
+        patient.Sent.Should().ContainSingle();
+        (await AnswersAsync(patient)).Should().Be(((DateTime?)null, 0, 2, "triggered"));
+        await using var db = patient.Context();
+        (await db.AlertExcursionEvents.Select(e => e.EndedAt).ToListAsync()).Should().AllBeEquivalentTo(patient.Now);
+    }
+
+    [NativeTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_late_answer_given_inside_the_gap_stands(bool forEveryone)
+    {
+        var patient = await SeedAsync();
+        await patient.ReadAsync(0);
+        await MuteLateAsync(patient, 1);
+        await patient.ReadAsync(5);
+        if (forEveryone)
+            (await AnswerLateAsync(patient, 304, T0.AddMinutes(290))).Should().BeTrue();
+        else
+            await MuteLateAsync(patient, 304, T0.AddMinutes(290));
+
+        await patient.ReadAsync(305);
+
+        if (forEveryone)
+        {
+            (await patient.ExcursionAsync()).AcknowledgedAt.Should().Be(T0.AddMinutes(304));
+            return;
+        }
+        await using var db = patient.Context();
+        (await db.AlertExcursionMutes.SingleAsync()).GivenAt.Should().Be(T0.AddMinutes(290));
+        (await db.AlertExcursionEvents.CountAsync(e => e.EndedAt == null)).Should().Be(1);
+    }
+
+    [NativeTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_late_answer_with_no_gap_in_the_readings_stands(bool answeredBefore)
+    {
+        var patient = await SeedAsync();
+        await patient.ReadAsync(0);
+        if (answeredBefore)
+            await MuteLateAsync(patient, 1);
+        for (var minute = 5; minute <= 60; minute += 5)
+            await patient.ReadAsync(minute);
+        (await AnswerLateAsync(patient, 61, T0.AddMinutes(2))).Should().BeTrue();
+
+        await patient.ReadAsync(65);
+        await patient.ReadAsync(70);
+
+        (await patient.ExcursionAsync()).AcknowledgedAt.Should().Be(T0.AddMinutes(61));
+        patient.Sent.Should().BeEmpty();
+    }
+
+    [NativeTheory]
+    [MemberData(nameof(EveryoneOrOneMemberForOneOrForAll))]
+    public async Task An_old_answer_waits_for_the_evaluation_that_is_ending_the_first_one(bool forEveryone, bool all)
+    {
+        var patient = await SeedAsync();
+        await patient.ReadAsync(0);
+        await MuteLateAsync(patient, 1);
+        var member = await MemberAsync(patient);
+        var read = (await patient.Trackers.GetTrackerStateAsync(patient.Rule.Id))!;
+
+        Task<bool>? late = null;
+        await patient.Trackers.ExecuteInTransactionAsync(async (trackers, ct) =>
+        {
+            await trackers.EndAcknowledgementAsync(
+                read.ActiveExcursionId!.Value, read.Answer!, T0.AddMinutes(305), T0.AddMinutes(275), renotify: true,
+                renotifyFrom: null, ct);
+            late = AnswerLateAsync(patient, 306, T0.AddMinutes(200), forEveryone, all, member);
+            (await Task.WhenAny(late, Task.Delay(TimeSpan.FromSeconds(2), ct))).Should().NotBeSameAs(late);
+            return true;
+        }, CancellationToken.None);
+
+        (await late!).Should().BeFalse();
+        (await AnswersAsync(patient)).Should().Be(((DateTime?)null, 0, 1, "triggered"));
+    }
+
+    [NativeFact]
+    public async Task An_old_answer_does_not_undo_a_new_one()
+    {
+        var patient = await AcknowledgedLowAsync();
+        await patient.ReadAsync(305);
+        var member = await MemberAsync(patient);
+        (await AnswerLateAsync(patient, 306, null, forEveryone: false, member: member)).Should().BeTrue();
+        (await AnswerLateAsync(patient, 307, T0.AddMinutes(200), forEveryone: false, member: member))
+            .Should().BeTrue("the member has muted it since");
+
+        await patient.AcknowledgeAsync(308, "Alex");
+        (await AnswerLateAsync(patient, 309, T0.AddMinutes(200))).Should().BeTrue("it is acknowledged");
+
+        (await patient.ExcursionAsync()).AcknowledgedBy.Should().Be("Alex");
+    }
+
+    [NativeTheory]
+    [MemberData(nameof(EveryoneOrOneMemberForOneOrForAll))]
+    public async Task A_repeat_or_a_snooze_that_ended_keeps_an_answer_given_before_it(bool forEveryone, bool all)
+    {
+        foreach (var cause in new[] { AlertRenotifyCauses.Interval, AlertRenotifyCauses.SnoozeLapse })
+        {
+            var patient = await SeedAsync();
+            await patient.ReadAsync(0);
+            await patient.EditAsync(e =>
+            {
+                e.Instances.Single().RenotifiedAt = T0.AddMinutes(20);
+                e.Instances.Single().RenotifyCause = cause;
+            });
+
+            (await AnswerLateAsync(patient, 25, T0.AddMinutes(10), forEveryone, all)).Should().BeTrue();
+        }
+    }
+
+    [NativeFact]
+    public async Task An_acknowledge_all_answers_the_other_alerts()
+    {
+        var patient = await AcknowledgedLowAsync();
+        await patient.ReadAsync(305);
+        var other = Guid.NewGuid();
+        await using (var db = patient.Context())
+        {
+            db.AlertRules.Add(new AlertRuleEntity
+            {
+                Id = other, TenantId = patient.Id, Name = "Other", ConditionType = AlertConditionType.Threshold,
+                ConditionParams = "{}", IsEnabled = true,
+            });
+            db.AlertExcursions.Add(new AlertExcursionEntity
+            {
+                Id = other, TenantId = patient.Id, AlertRuleId = other, StartedAt = T0.AddMinutes(10),
+            });
+            await db.SaveChangesAsync();
+        }
+
+        patient.At(306);
+        var answered = await patient.Acknowledgements().AcknowledgeAllAsync(
+            patient.Id, OldAnswer, CancellationToken.None, new AcknowledgementOrigin("Phone app", T0.AddMinutes(200)));
+
+        answered.Should().Equal(other);
+        await using var stored = patient.Context();
+        (await stored.AlertExcursions.Where(e => e.AcknowledgedAt != null).Select(e => e.Id).ToListAsync()).Should().Equal(other);
+    }
+
     [NativeFact]
     public async Task A_gap_of_thirty_minutes_keeps_the_acknowledgement_and_is_measured_from_the_stored_reading()
     {
@@ -296,11 +611,14 @@ public class LongGapPostgresTests(LongGapPostgresTests.Database database) : ICla
         patient.Sent.Should().BeEmpty();
     }
 
-    [NativeFact]
-    public async Task A_batch_from_an_uploader_that_was_offline_fills_the_gap()
+    [NativeTheory]
+    [InlineData(5)]
+    [InlineData(1500)]
+    public async Task A_batch_from_an_uploader_that_was_offline_fills_the_gap_however_old_the_acknowledgement(int watchedUntil)
     {
         var patient = await AcknowledgedLowAsync();
-        patient.At(50);
+        await patient.EditAsync(e => e.WatchedUntil = T0.AddMinutes(watchedUntil));
+        patient.At(watchedUntil + 45);
         foreach (var late in new[] { 40, 30, 20, 10, 0 })
             patient.Store(60, late);
 
@@ -389,8 +707,27 @@ public class LongGapPostgresTests(LongGapPostgresTests.Database database) : ICla
         excursion.Instances.Single().RenotifiedAt.Should().Be(patient.Now);
     }
 
-    [NativeFact]
-    public async Task Do_not_disturb_stops_the_send_keeps_the_alert_suppressed_and_leaves_nothing_owed()
+    [NativeTheory]
+    [InlineData(false, 0)]
+    [InlineData(true, 1)]
+    public async Task A_low_that_closes_while_it_is_sent_again_is_closed_again_after_the_send(bool closes, int closedAgain)
+    {
+        var patient = await AcknowledgedLowAsync();
+        var excursion = (await patient.ExcursionAsync()).Id;
+        if (closes)
+            patient.WhileSending = () => patient.EditAsync(e => e.EndedAt = patient.Now);
+
+        await patient.ReadAsync(305);
+
+        patient.Sent.Should().ContainSingle();
+        patient.Resolution.Verify(
+            h => h.CloseAgainIfEndedAsync(excursion, patient.Id, It.IsAny<CancellationToken>()), Times.Exactly(closedAgain));
+    }
+
+    [NativeTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Do_not_disturb_holds_the_send_back_of_an_alert_sent_before_or_not_and_leaves_nothing_owed(bool sentBefore)
     {
         var patient = await AcknowledgedLowAsync();
         await using (var db = patient.Context())
@@ -401,12 +738,32 @@ public class LongGapPostgresTests(LongGapPostgresTests.Database database) : ICla
         }
         var warning = new Patient
         {
-            Id = patient.Id, Context = patient.Context, Rule = patient.Rule with { Severity = AlertRuleSeverity.Warning },
+            Id = patient.Id,
+            Context = patient.Context,
+            Rule = patient.Rule with { Severity = AlertRuleSeverity.Warning },
         };
         warning.Readings.AddRange(patient.Readings);
         warning.Dnd.Add(DndScope.All);
-        await warning.Alerts.MarkInstanceSuppressedAsync(
-            (await warning.ExcursionAsync()).Instances.Single().Id, "dnd:all", CancellationToken.None);
+        var instance = (await warning.ExcursionAsync()).Instances.Single().Id;
+        if (sentBefore)
+        {
+            await using var db = warning.Context();
+            db.AlertDeliveries.Add(new AlertDeliveryEntity
+            {
+                Id = Guid.CreateVersion7(),
+                TenantId = warning.Id,
+                AlertInstanceId = instance,
+                ChannelType = ChannelType.InApp,
+                Destination = "member",
+                Status = "delivered",
+                CreatedAt = T0,
+            });
+            await db.SaveChangesAsync();
+        }
+        else
+        {
+            await warning.Alerts.MarkInstanceSuppressedAsync(instance, "dnd:all", CancellationToken.None);
+        }
 
         await warning.ReadAsync(305);
 
@@ -554,8 +911,11 @@ public class LongGapPostgresTests(LongGapPostgresTests.Database database) : ICla
         var member = new SubjectEntity { Id = Guid.CreateVersion7(), Name = "Member", Username = $"m-{Guid.NewGuid():N}" };
         var mute = new AlertExcursionMuteEntity
         {
-            Id = Guid.CreateVersion7(), TenantId = patient.Id, SubjectId = member.Id,
-            AlertExcursionId = (await db.AlertExcursions.SingleAsync()).Id, CreatedAt = patient.Now,
+            Id = Guid.CreateVersion7(),
+            TenantId = patient.Id,
+            SubjectId = member.Id,
+            AlertExcursionId = (await db.AlertExcursions.SingleAsync()).Id,
+            CreatedAt = patient.Now,
         };
         db.Subjects.Add(member);
         db.AlertExcursionMutes.Add(mute);

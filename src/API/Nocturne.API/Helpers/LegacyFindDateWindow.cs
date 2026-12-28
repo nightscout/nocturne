@@ -13,20 +13,21 @@ namespace Nocturne.API.Helpers;
 /// <c>treatments.query_for</c>, <c>activity.list</c> and the entries read) adds
 /// <c>created_at &gt;= now - 4 days</c> (<c>date</c> for entries) to every find whose top level
 /// names neither <c>_id</c>, that date field nor <c>dateString</c>. Field filters (<c>eventType</c>, a client <c>id</c>, …) can only be matched
-/// after projection, so without the window a v1 find, count or delete projects the tenant's whole
+/// after projection, so without the window a v1 find or delete projects the tenant's whole
 /// history into memory, and one past <c>TreatmentReadService.MaxFilterFetch</c> silently
 /// under-matches.
 /// </para>
 /// <para>
-/// Treatments window only finds with field filters: an empty or time-only find keeps its
+/// The treatment list windows only finds with field filters: an empty or time-only find keeps its
 /// unwindowed behaviour, since its limit is pushed down to the database. Activity windows every
 /// find, an empty one included, through <c>windowUnfiltered</c>, and so do entries, which window on
-/// <c>date</c>.
+/// <c>date</c>, and the counts of entries, treatments and device statuses.
 /// </para>
 /// <para>
 /// NIGHTSCOUT-COMPAT: with <c>boundNewest</c> the entries window ends at
 /// <see cref="DeviceClockSkew.LatestCredible"/>. Nightscout's has no upper end, so an entry dated
 /// hours ahead heads the list there until its date passes; here it is left out unless the find names a date.
+/// A count has no upper end either, so it is the number Nightscout gives.
 /// </para>
 /// </remarks>
 public static class LegacyFindDateWindow
