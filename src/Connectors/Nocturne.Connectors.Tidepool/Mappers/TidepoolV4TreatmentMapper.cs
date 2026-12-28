@@ -7,6 +7,7 @@ using Nocturne.Core.Models;
 using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.V4;
 using Nocturne.Connectors.Core.Utilities;
+using BolusType = Nocturne.Core.Models.V4.BolusType;
 
 namespace Nocturne.Connectors.Tidepool.Mappers;
 
@@ -56,7 +57,7 @@ public class TidepoolV4TreatmentMapper(ILogger logger, string connectorSource)
         foreach (var copies in foodsGiven)
         {
             if (copies.Select(food => bolusByTime.GetValueOrDefault(food.Source.Time!.Value)).FirstOrDefault(b => b is not null) is { } bolus)
-                copies[0].Mapped.CorrelationId = bolus.CorrelationId = Batch(copies.Min(food => food.Source.Id, StringComparer.Ordinal));
+                copies[0].Mapped.CorrelationId = bolus.CorrelationId = Batch(copies.Select(food => food.Source.Id).Min(StringComparer.Ordinal));
         }
 
         var wizards = given.Where(c => IsWizard(c.Source)).ToList();
