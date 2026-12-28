@@ -10,7 +10,7 @@ using Xunit.Abstractions;
 
 namespace Nocturne.API.Tests.Integration.Analytics;
 
-/// <summary>A marker of the chart names the record that a click on it reads, also for one uploaded through a Nightscout API.</summary>
+/// <summary>A marker of the chart names the record it is drawn from, also for one uploaded through a Nightscout API.</summary>
 [Collection(ApiIntegrationShards.Eight)]
 [Trait("Category", "Integration")]
 public class ChartMarkerRecordIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutputHelper output)
@@ -36,7 +36,7 @@ public class ChartMarkerRecordIntegrationTests(ApiIntegrationTestFixture fixture
             && (!marker.TryGetProperty("isOffset", out var offset) || offset.GetBoolean() == isOffset));
     }
 
-    private async Task<string> OpenedLegacyIdAsync(string route, JsonElement marker)
+    private async Task<string> NamedLegacyIdAsync(string route, JsonElement marker)
     {
         var response = await AuthenticatedClient.GetAsync($"{route}/{marker.GetProperty("recordId").GetString()}");
         response.StatusCode.Should().Be(HttpStatusCode.OK);
@@ -44,7 +44,7 @@ public class ChartMarkerRecordIntegrationTests(ApiIntegrationTestFixture fixture
     }
 
     [Fact]
-    public async Task Every_marker_of_an_uploaded_record_opens_it()
+    public async Task Every_marker_of_an_uploaded_record_names_it()
     {
         string meal = MongoObjectId.NewObjectId(), site = MongoObjectId.NewObjectId(), check = MongoObjectId.NewObjectId();
         await UploadAsync(meal, "Meal Bolus", new() { ["insulin"] = 4, ["carbs"] = 40 });
@@ -55,10 +55,10 @@ public class ChartMarkerRecordIntegrationTests(ApiIntegrationTestFixture fixture
             $"/api/v4/nutrition/carbs/{carbs.GetProperty("recordId").GetString()}/foods",
             new { carbs = 10, note = "dessert", timeOffsetMinutes = 30 })).EnsureSuccessStatusCode();
 
-        (await OpenedLegacyIdAsync("/api/v4/insulin/boluses", await MarkerAsync("bolusMarkers", meal))).Should().Be(meal);
-        (await OpenedLegacyIdAsync("/api/v4/nutrition/carbs", carbs)).Should().Be(meal);
-        (await OpenedLegacyIdAsync("/api/v4/nutrition/carbs", await MarkerAsync("carbMarkers", meal, isOffset: true))).Should().Be(meal);
-        (await OpenedLegacyIdAsync("/api/v4/observations/device-events", await MarkerAsync("deviceEventMarkers", site))).Should().Be(site);
-        (await OpenedLegacyIdAsync("/api/v4/observations/bg-checks", await MarkerAsync("bgCheckMarkers", check))).Should().Be(check);
+        (await NamedLegacyIdAsync("/api/v4/insulin/boluses", await MarkerAsync("bolusMarkers", meal))).Should().Be(meal);
+        (await NamedLegacyIdAsync("/api/v4/nutrition/carbs", carbs)).Should().Be(meal);
+        (await NamedLegacyIdAsync("/api/v4/nutrition/carbs", await MarkerAsync("carbMarkers", meal, isOffset: true))).Should().Be(meal);
+        (await NamedLegacyIdAsync("/api/v4/observations/device-events", await MarkerAsync("deviceEventMarkers", site))).Should().Be(site);
+        (await NamedLegacyIdAsync("/api/v4/observations/bg-checks", await MarkerAsync("bgCheckMarkers", check))).Should().Be(check);
     }
 }

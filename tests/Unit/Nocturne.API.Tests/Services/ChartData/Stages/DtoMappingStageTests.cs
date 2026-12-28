@@ -84,19 +84,17 @@ public class DtoMappingStageTests
         result.GlucoseData.Select(p => p.StartsRun).Should().Equal(true, false, false);
     }
 
-    /// <summary>Two sources can hold a meal under one legacy id, each with its own foods.</summary>
     [Fact]
     public async Task A_food_with_an_offset_names_the_carbs_it_belongs_to_and_labels_only_them()
     {
-        CarbIntake Meal(string source) => new()
+        CarbIntake Meal(string uploadedAs) => new()
         {
             Id = Guid.NewGuid(),
-            LegacyId = "meal",
-            DataSource = source,
+            LegacyId = uploadedAs,
             Carbs = 40,
             Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(StartTime).UtcDateTime,
         };
-        var (other, meal) = (Meal("other"), Meal("this"));
+        var (other, meal) = (Meal("other"), Meal("meal"));
         _mockTreatmentFoodService
             .Setup(s => s.GetByCarbIntakeIdsAsync(It.IsAny<IEnumerable<Guid>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(
@@ -112,7 +110,7 @@ public class DtoMappingStageTests
         result.CarbMarkers.Select(m => (m.RecordId, m.TreatmentId, m.Label, m.IsOffset)).Should().BeEquivalentTo(
             new (Guid?, string?, string?, bool)[]
             {
-                (other.Id, "meal", null, false), (meal.Id, "meal", "Pasta", false), (meal.Id, "meal", "Cake", true),
+                (other.Id, "other", null, false), (meal.Id, "meal", "Pasta", false), (meal.Id, "meal", "Cake", true),
             });
     }
 

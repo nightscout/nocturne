@@ -336,8 +336,8 @@ public class BolusMarkerDto
     public double Insulin { get; set; }
 
     /// <summary>
-    /// The treatment the record was uploaded as, which the carbs and the bolus of one meal share, or the id of the record
-    /// when it has none. No v4 endpoint reads by it: see <see cref="RecordId"/>.
+    /// The treatment the record was uploaded as, or the id of the record when it has none. The bolus and the carbs of one
+    /// uploaded meal share it, so it joins them. A record is read by <see cref="RecordId"/>.
     /// </summary>
     public string? TreatmentId { get; set; }
 

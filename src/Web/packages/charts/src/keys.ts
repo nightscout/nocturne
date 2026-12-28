@@ -4,7 +4,7 @@ import type { CarbMarkerDto } from "./dto.js";
 export const hasId = (id: unknown): id is string => id != null && id !== "";
 
 /**
- * The key of a row in a keyed `{#each}`: its record id, or its time and position when it has none,
+ * The key of a row in a keyed `{#each}`: its id, or its time and position when it has none,
  * since rows without an id are never deduped against each other.
  */
 export function markerKey(id: string | null | undefined, time: Date, index: number): string {
@@ -12,7 +12,7 @@ export function markerKey(id: string | null | undefined, time: Date, index: numb
 }
 
 /**
- * The identity of a carb marker, or undefined when it has no record id. An offset marker shares its
+ * The identity of a carb marker, or undefined when it has no treatmentId. An offset marker shares its
  * meal's treatmentId, so its time tells it apart from the meal.
  */
 export function carbMarkerKey(

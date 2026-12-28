@@ -123,7 +123,6 @@ export interface BgCheckMarkerDto {
   glucose?: number;
   glucoseType?: string | undefined;
   treatmentId?: string | undefined;
-  /** The id of the record, which a click opens. */
   recordId?: string | undefined;
 }
 
