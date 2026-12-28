@@ -534,12 +534,13 @@ internal sealed class RecurringEventsContext
     }
 
     /// <summary>
-    /// The minutes between readings the series reports about itself
-    /// (<see cref="GlucoseCadence.SeriesCadenceMinutes"/>), for the readings a window should hold.
+    /// The minutes after which the source usually sends the next reading (<see cref="GlucoseCoverage.IntervalMinutes"/>) from
+    /// the first reading at or after <paramref name="mills"/>, which there must be.
     /// </summary>
-    public double CadenceMinutes => _cadence ??= GlucoseCadence.SeriesCadenceMinutes(GlucoseCadence.ReadingIntervals(_sensor));
+    public double IntervalMinutesFrom(long mills) =>
+        (_intervals ??= GlucoseCoverage.IntervalMinutes(_sensor))[FirstReadingFrom(mills)];
 
-    private double? _cadence;
+    private double[]? _intervals;
 
     /// <summary>
     /// The time in <paramref name="within"/> the readings stand for, as the glucose statistics credit
