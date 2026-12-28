@@ -873,14 +873,23 @@ public class SourceOwnedDataRepositoryPostgresTests(SourceOwnedDataRepositoryPos
         await using var db = Context(tenant);
         db.DeviceStatusExtras.Add(new DeviceStatusExtrasEntity
         {
-            Id = Guid.CreateVersion7(), TenantId = tenant, CorrelationId = correlationId, Timestamp = DateTime.UtcNow,
-            DataSource = source, Device = device, WriterGrantId = writer, ExtrasJson = """{"meter":{"batteryLevel":40}}""",
+            Id = Guid.CreateVersion7(),
+            TenantId = tenant,
+            CorrelationId = correlationId,
+            Timestamp = DateTime.UtcNow,
+            DataSource = source,
+            Device = device,
+            WriterGrantId = writer,
+            ExtrasJson = """{"meter":{"batteryLevel":40}}""",
         });
         if (withLiveSnapshot)
         {
             db.PumpSnapshots.Add(new PumpSnapshotEntity
             {
-                Id = Guid.CreateVersion7(), TenantId = tenant, CorrelationId = correlationId, DataSource = OtherSource,
+                Id = Guid.CreateVersion7(),
+                TenantId = tenant,
+                CorrelationId = correlationId,
+                DataSource = OtherSource,
                 Timestamp = DateTime.UtcNow,
             });
         }
