@@ -340,7 +340,7 @@ public class TenantAlertSettingsControllerTests
     [InlineData(Scope.AlertsReadWrite, true)]
     public async Task Only_a_caller_who_may_change_the_fallback_channels_gets_where_they_go(string scope, bool sent)
     {
-        RelayFallbackChannel[] stored = [.. RelayFallbackChannel.Allowed.Select(t => new RelayFallbackChannel(t, $"address-of-{t}", t == ChannelType.Webhook ? "ciphertext" : null))];
+        RelayFallbackChannel[] stored = [.. RelayFallbackChannel.Allowed.Select(t => new RelayFallbackChannel(t, $"address-of-{t}", Secret: t == ChannelType.Webhook ? "ciphertext" : null))];
         var fallback = new Mock<IRelayFallbackChannels>();
         fallback.Setup(f => f.ReadAsync(It.IsAny<CancellationToken>())).ReturnsAsync(stored);
         var http = new DefaultHttpContext();
@@ -378,7 +378,10 @@ public class TenantAlertSettingsControllerTests
         fallback.Setup(f => f.ReadAsync(It.IsAny<CancellationToken>())).ReturnsAsync([]);
         var controller = new TenantAlertSettingsController(
             Mock.Of<ITenantAlertSettingsRepository>(), Mock.Of<IDoNotDisturbNow>(), fallback.Object,
-            Mock.Of<ITenantMembershipRepository>(), Mock.Of<ITenantAccessor>(), TimeProvider.System);
+            Mock.Of<ITenantMembershipRepository>(), Mock.Of<ITenantAccessor>(), TimeProvider.System)
+        {
+            ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() },
+        };
         string?[] secrets = [null, "", "typed"];
 
         await controller.UpdateRelayFallback(new UpdateRelayFallbackChannelsRequest
@@ -394,7 +397,7 @@ public class TenantAlertSettingsControllerTests
 
         fallback.Verify(f => f.SaveAsync(
             It.Is<IReadOnlyList<RelayFallbackChannel>>(c => c.Select(x => x.Secret).SequenceEqual(secrets)),
-            It.IsAny<CancellationToken>()), Times.Once);
+            It.IsAny<CredentialMaker?>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     private static TenantAlertSettingsResponse OkValue(ActionResult<TenantAlertSettingsResponse> result)

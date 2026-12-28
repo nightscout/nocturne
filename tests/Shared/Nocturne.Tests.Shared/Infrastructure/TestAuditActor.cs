@@ -16,6 +16,7 @@ public sealed class TestAuditActor : IAuditContext
     public string? IpAddress { get; set; }
     public Guid? TokenId { get; set; }
     public string? CredentialFingerprint { get; set; }
+    public bool IsPlatformAdmin { get; set; }
     public string? UserAgent { get; set; }
     public string? TraceId { get; set; }
     public string? Endpoint { get; set; }

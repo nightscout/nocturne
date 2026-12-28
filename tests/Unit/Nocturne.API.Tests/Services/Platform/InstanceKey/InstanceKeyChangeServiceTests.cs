@@ -6,6 +6,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
+using Nocturne.API.Services.Alerts;
 using Nocturne.API.Services.BackgroundServices;
 using Nocturne.API.Services.Notifications;
 using Nocturne.API.Services.Platform.InstanceKey;
@@ -77,6 +78,7 @@ public sealed class InstanceKeyChangeServiceTests : IDisposable
         services.AddSingleton(TimeProvider.System);
         services.AddScoped<IAlertRuleRepository, AlertRuleRepository>();
         services.AddScoped<ITenantAlertSettingsRepository, TenantAlertSettingsRepository>();
+        services.AddScoped<IRelayFallbackChannels, RelayFallbackChannels>();
         services.AddTransient<UndecryptableSecretScanner>();
         _provider = services.BuildServiceProvider();
     }
@@ -148,27 +150,33 @@ public sealed class InstanceKeyChangeServiceTests : IDisposable
         var affected = _database.ContextFactory.AsNocturneFactory(Affected);
         var found = await new UndecryptableSecretScanner(
             affected, new ConnectorConfigurationRepository(affected, time: TimeProvider.System), new AlertRuleRepository(affected, TimeProvider.System),
-            new TenantAlertSettingsRepository(affected, TimeProvider.System), _newKey).ScanTenantAsync(CancellationToken.None);
+            FallbackOf(affected), _newKey).ScanTenantAsync(CancellationToken.None);
 
         found.AlertChannels.Select(c => (c.RuleName, c.Destination)).Should().Equal(
             ("Bare", ""), ("Mixed", "a.example.com"));
     }
+
+    private RelayFallbackChannels FallbackOf(INocturneDbContextFactory contexts) =>
+        new(new TenantAlertSettingsRepository(contexts, TimeProvider.System), Mock.Of<ITenantOwnerResolver>(), _newKey, TimeProvider.System);
 
     [Fact]
     public async Task AFallbackWebhookWhoseSecretDoesNotDecryptIsListedWithNoRule()
     {
         var affected = _database.ContextFactory.AsNocturneFactory(Affected);
         var settings = new TenantAlertSettingsRepository(affected, TimeProvider.System);
-        await settings.SetRelayFallbackChannelsAsync(
+        await settings.ChangeRelayFallbackChannelsAsync(
+            null,
+            (_, _) =>
             [
-                new(ChannelType.Webhook, "https://old.example.com/a?token=x", _oldKey.Encrypt("one")),
-                new(ChannelType.Webhook, "https://new.example.com/b", _newKey.Encrypt("two")),
+                new(ChannelType.Webhook, "https://old.example.com/a?token=x", Secret: _oldKey.Encrypt("one")),
+                new(ChannelType.Webhook, "https://stopped.example.com/a", StopsAt: DateTime.UnixEpoch, Secret: _oldKey.Encrypt("three")),
+                new(ChannelType.Webhook, "https://new.example.com/b", Secret: _newKey.Encrypt("two")),
                 new(ChannelType.Webhook, "https://unsigned.example.com/c"),
             ], CancellationToken.None);
 
         var found = await new UndecryptableSecretScanner(
             affected, new ConnectorConfigurationRepository(affected, time: TimeProvider.System), new AlertRuleRepository(affected, TimeProvider.System),
-            settings, _newKey).ScanTenantAsync(CancellationToken.None);
+            FallbackOf(affected), _newKey).ScanTenantAsync(CancellationToken.None);
 
         found.AlertChannels.Should().Equal(new UndecryptableAlertChannel(null, null, "old.example.com"));
     }
@@ -193,7 +201,7 @@ public sealed class InstanceKeyChangeServiceTests : IDisposable
         var affected = _database.ContextFactory.AsNocturneFactory(Affected);
         var found = await new UndecryptableSecretScanner(
             affected, new ConnectorConfigurationRepository(affected, time: TimeProvider.System), new AlertRuleRepository(affected, TimeProvider.System),
-            new TenantAlertSettingsRepository(affected, TimeProvider.System), _newKey).ScanTenantAsync(CancellationToken.None);
+            FallbackOf(affected), _newKey).ScanTenantAsync(CancellationToken.None);
 
         found.Connectors.Select(c => c.ConnectorName).Should().Equal("nightscout");
     }

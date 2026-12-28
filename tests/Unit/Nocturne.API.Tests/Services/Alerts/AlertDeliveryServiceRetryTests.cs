@@ -83,7 +83,7 @@ public class AlertDeliveryServiceRetryTests
 
         return DeliveryServices.Build(
             contexts, tenant, providers, clock: _time, relay: _relay,
-            fallback: fallback ?? new RelayFallbackChannels(new TenantAlertSettingsRepository(contexts, _time), owners.Object, WebhookTestHarness.Encryption()));
+            fallback: fallback ?? new RelayFallbackChannels(new TenantAlertSettingsRepository(contexts, _time), owners.Object, WebhookTestHarness.Encryption(), _time));
     }
 
     private readonly TestRelayGate _relay = TestRelayGate.Carrying(ChannelType.DiscordChannel);

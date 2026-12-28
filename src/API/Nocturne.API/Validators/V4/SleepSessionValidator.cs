@@ -1,4 +1,5 @@
 using FluentValidation;
+using Nocturne.Core.Clinical.Sleep;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Models;
 
@@ -24,11 +25,13 @@ public class SleepSessionValidator : AbstractValidator<SleepSession>
         RuleFor(x => x.OriginalId).MaximumLength(ColumnLengths.SleepSession.OriginalId);
         RuleFor(x => x.DataSource).MaximumLength(RecordColumnLengths.Provenance);
         RuleFor(x => x.StartTime).TimestampRequired();
-        RuleFor(x => x.EndTime).NotBefore(x => x.StartTime);
+        RuleFor(x => x.EndTime).NotBefore(x => x.StartTime).TimestampRequired();
+        RuleFor(x => x.SleepLatencyMs).Must(ms => ms is null || SleepReportCalculator.IsLatency(ms.Value))
+            .WithMessage("{PropertyName} must be from 0 to a day");
         RuleForEach(x => x.Stages).NotNull().ChildRules(stage =>
         {
             stage.RuleFor(s => s.StartTime).TimestampRequired();
-            stage.RuleFor(s => s.EndTime).NotBefore(s => s.StartTime);
+            stage.RuleFor(s => s.EndTime).NotBefore(s => s.StartTime).TimestampRequired();
         });
         RuleForEach(x => x.BiometricSamples).NotNull().ChildRules(sample =>
             sample.RuleFor(s => s.Timestamp).TimestampRequired());

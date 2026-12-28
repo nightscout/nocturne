@@ -1,3 +1,4 @@
+using System.Text.Json;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
@@ -130,6 +131,62 @@ public class NightscoutProfileHistoryTests
             (path, _) => Task.FromResult(path == NightscoutProfileHistory.UnpagedPath ? whole : page), CancellationToken.None);
 
         read!.Documents.Select(d => d.GetProperty("_id").GetString()).Should().OnlyHaveUniqueItems().And.HaveCount(expected);
+    }
+
+    [Fact]
+    public async Task A_page_no_older_than_the_last_ends_the_read()
+    {
+        var read = await ReadPagesAsync((page, i) => ($"{page}-{i}", "2026-01-01T00:00:00.000Z", ""));
+
+        read.Pages.Should().Be(3, "two pages show the same bound, then the read without pages follows");
+        read.CutAt.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_history_ends_at_the_most_documents_a_read_keeps()
+    {
+        var read = await ReadPagesAsync((page, i) => ($"{page}-{i}", LegacyNightscoutProfiles.Iso(HistoryStart.AddMinutes(-page)), ""));
+
+        read.Documents.Should().HaveCount(NightscoutProfileHistory.UnpagedCount);
+        read.Documents[0].GetProperty("_id").GetString().Should().Be("0-0", "the newest are the ones kept");
+        read.CutAt.Should().Be(NightscoutProfileHistory.UnpagedCount);
+    }
+
+    [Fact]
+    public async Task A_history_ends_at_the_most_text_a_read_keeps()
+    {
+        var name = new string('a', 1024 * 1024);
+
+        var read = await ReadPagesAsync((page, i) => ($"{page}-{i}", LegacyNightscoutProfiles.Iso(HistoryStart.AddMinutes(-page)), i == 0 ? name : ""), repeatFirst: true);
+
+        read.Pages.Should().Be((int)(NightscoutProfileHistory.MaxBytes / (name.Length * NightscoutProfileHistory.PageSize)) + 1);
+    }
+
+    /// <summary>
+    ///     Reads a site whose every page is full. With <paramref name="repeatFirst"/> each document of a page is its
+    ///     first one without an id, so a page counts as long without holding the memory.
+    /// </summary>
+    private static async Task<(IReadOnlyList<JsonElement> Documents, int Pages, int? CutAt)> ReadPagesAsync(
+        Func<int, int, (string Id, string StartDate, string Name)> document, bool repeatFirst = false)
+    {
+        var pages = 0;
+        int? cutAt = null;
+        var documents = await NightscoutProfileHistory.ReadAllAsync((_, _) =>
+        {
+            var page = pages++;
+            pages.Should().BeLessThan(200, "the read has to end by itself");
+            JsonElement Of(int i)
+            {
+                var (id, startDate, name) = document(page, i);
+                return JsonSerializer.SerializeToElement(new { _id = repeatFirst ? null : id, startDate, defaultProfile = name });
+            }
+
+            return Task.FromResult<JsonElement[]?>(repeatFirst
+                ? [.. Enumerable.Repeat(Of(0), NightscoutProfileHistory.PageSize)]
+                : [.. Enumerable.Range(0, NightscoutProfileHistory.PageSize).Select(Of)]);
+        }, CancellationToken.None, count => cutAt = count);
+
+        return (documents!.Documents, pages, cutAt);
     }
 
     [Fact]

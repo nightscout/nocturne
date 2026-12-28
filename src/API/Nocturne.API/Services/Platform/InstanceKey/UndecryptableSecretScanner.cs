@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Nocturne.API.Services.Alerts;
 using Nocturne.API.Services.Connectors;
 using Nocturne.Connectors.Core.Services;
 using Nocturne.Core.Contracts.Alerts;
@@ -35,7 +36,7 @@ public class UndecryptableSecretScanner(
     INocturneDbContextFactory contexts,
     IConnectorConfigurationRepository connectorConfigurations,
     IAlertRuleRepository alertRules,
-    ITenantAlertSettingsRepository alertSettings,
+    IRelayFallbackChannels fallbackChannels,
     ISecretEncryptionService encryption)
 {
     /// <summary>
@@ -48,7 +49,7 @@ public class UndecryptableSecretScanner(
 
         var channels = await alertRules.GetChannelSecretsAsync(cancellationToken);
 
-        var fallbacks = await alertSettings.GetRelayFallbackChannelsAsync(cancellationToken);
+        var fallbacks = await fallbackChannels.ReadAsync(cancellationToken);
 
         return new TenantUndecryptableSecrets(
             connectors

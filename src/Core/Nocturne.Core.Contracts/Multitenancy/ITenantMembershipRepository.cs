@@ -290,8 +290,9 @@ public interface ITenantMembershipRepository
 
     /// <summary>
     /// Deletes the role together with every member's assignment of it, in one save. Refused with
-    /// <see cref="RoleChangeOutcome.HeldByTeam"/> while a team's access gives the role, checked under the
-    /// site's owners lock and team access lock. Each holder's row is projected from its reasons in force
+    /// <see cref="RoleChangeOutcome.HeldByTeam"/> while a team's access gives the role and with
+    /// <see cref="RoleChangeOutcome.LeavesMembersWithNone"/> while a member holds nothing else, both checked under
+    /// the site's owners lock and team access lock. Each holder's row is projected from its reasons in force
     /// at <paramref name="now"/>.
     /// </summary>
     /// <exception cref="CallerAccessLoweredException"><paramref name="caller"/> holds less than the deletion was judged on.</exception>

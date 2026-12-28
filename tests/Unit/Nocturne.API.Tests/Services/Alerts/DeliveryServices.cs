@@ -49,7 +49,7 @@ internal static class DeliveryServices
             relay ?? TestRelayGate.Off,
             fallback ?? new RelayFallbackChannels(
                 new TenantAlertSettingsRepository(contexts, clock ?? TimeProvider.System), Mock.Of<ITenantOwnerResolver>(),
-                Mock.Of<ISecretEncryptionService>()),
+                Mock.Of<ISecretEncryptionService>(), clock ?? TimeProvider.System),
             watch ?? new RelayDeliveryWatch(
                 Mock.Of<IServiceScopeFactory>(), clock ?? TimeProvider.System, Mock.Of<IRuleScopeClassifier>(), NullLogger<RelayDeliveryWatch>.Instance),
             broadcast ?? Mock.Of<ISignalRBroadcastService>(),

@@ -10,11 +10,17 @@ namespace Nocturne.API.Services.Analytics;
 /// <summary>The temporary targets and overrides the person marks as exercise, or opts out, for Loop Analysis.</summary>
 public interface IExerciseAdjustmentService
 {
-    /// <summary>The tenant's <see cref="ExerciseAdjustmentList"/>.</summary>
-    Task<ExerciseAdjustmentList> GetAsync(CancellationToken ct = default);
+    /// <summary>
+    /// The tenant's <see cref="ExerciseAdjustmentList"/>, with the presets that never ran, which only the
+    /// Loop settings hold, when <paramref name="withUnusedPresets"/>.
+    /// </summary>
+    Task<ExerciseAdjustmentList> GetAsync(bool withUnusedPresets, CancellationToken ct = default);
 
-    /// <summary>Replaces both lists of marks with <paramref name="marks"/> and returns the list after the save.</summary>
-    Task<ExerciseAdjustmentList> SaveAsync(ExerciseMarks marks, CancellationToken ct = default);
+    /// <summary>
+    /// Replaces both lists of marks with <paramref name="marks"/> and returns the list after the save, as
+    /// <see cref="GetAsync"/> does.
+    /// </summary>
+    Task<ExerciseAdjustmentList> SaveAsync(ExerciseMarks marks, bool withUnusedPresets, CancellationToken ct = default);
 }
 
 /// <summary>
@@ -30,21 +36,21 @@ internal sealed class ExerciseAdjustmentService(
     ITherapySettingsRepository therapySettingsRepository,
     TimeProvider timeProvider) : IExerciseAdjustmentService
 {
-    public async Task<ExerciseAdjustmentList> GetAsync(CancellationToken ct = default)
+    public async Task<ExerciseAdjustmentList> GetAsync(bool withUnusedPresets, CancellationToken ct = default)
     {
         var marks = await repository.GetAsync(ct);
         var now = timeProvider.GetUtcNow().ToUnixTimeMilliseconds();
         var spans = await stateSpanRepository.GetByCategories(
             [StateSpanCategory.TemporaryTarget, StateSpanCategory.Override], cancellationToken: ct);
         var readings = ExerciseAdjustments.ReadAll(spans.Values.SelectMany(list => list), now);
-        var newest = await therapySettingsRepository.GetNewestDocumentRowAsync(ct);
+        var newest = withUnusedPresets ? await therapySettingsRepository.GetNewestDocumentRowAsync(ct) : null;
         return List(ExerciseAdjustments.Uses(readings), newest?.LoopSettings?.OverridePresets ?? [], marks);
     }
 
-    public async Task<ExerciseAdjustmentList> SaveAsync(ExerciseMarks marks, CancellationToken ct = default)
+    public async Task<ExerciseAdjustmentList> SaveAsync(ExerciseMarks marks, bool withUnusedPresets, CancellationToken ct = default)
     {
         await repository.SaveAsync(marks, ct);
-        return await GetAsync(ct);
+        return await GetAsync(withUnusedPresets, ct);
     }
 
     internal static ExerciseAdjustmentList List(

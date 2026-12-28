@@ -55,6 +55,26 @@ public class LegacyFindQueryStringTests
         LegacyFindQueryString.HasConditions(find).Should().BeTrue();
     }
 
+    [Theory]
+    [InlineData(10, 10, null)]
+    [InlineData(11, 10, "[10]")]
+    [InlineData(12, 10, "[10][11]")]
+    [InlineData(4_000, 10, null)]
+    public void ToObject_NestsAKeyToTheDeepestLevel_AndKeepsTheRestAsOneName(int segments, int nested, string? rest)
+    {
+        var key = "find" + string.Concat(Enumerable.Range(0, segments).Select(i => $"[f{i}]"));
+
+        object node = LegacyFindQueryString.ToObject([new(key, "1")])["find"];
+
+        for (var i = 0; i < nested; i++)
+            node = node.Should().BeOfType<Dictionary<string, object>>().Which.Should().ContainKey($"f{i}").WhoseValue;
+        if (segments == nested)
+            node.Should().Be("1");
+        else
+            node.Should().BeOfType<Dictionary<string, object>>().Which.Keys.Should().ContainSingle()
+                .Which.Should().StartWith(rest?.Replace("[", "[f") ?? "[f10][f11]");
+    }
+
     private static HttpRequest Request(string queryString)
     {
         var context = new DefaultHttpContext();

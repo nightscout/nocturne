@@ -12,6 +12,7 @@ using Nocturne.API.Services.Alerts.Webhooks;
 using Nocturne.API.Services.Relay;
 using Nocturne.API.Tests.Services.Alerts.Webhooks;
 using Nocturne.API.Tests.Services.Chat;
+using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Identity;
 using Nocturne.Core.Contracts.Notifications;
 using Nocturne.Core.Models;
@@ -74,9 +75,9 @@ public class RelayNoticeOutboxTests
             RelayPlatforms = platforms.ToHashSet(),
         };
 
-    private RelayNoticeOutbox Outbox()
+    private RelayNoticeOutbox Outbox(bool isDemo = false)
     {
-        var tenant = SettableTenantAccessor.Resolved(Tenant, "acme", "Alex at home");
+        var tenant = new SettableTenantAccessor(new TenantContext(Tenant, "acme", "Alex at home", IsActive: true, isDemo));
         var clients = new Mock<IHttpClientFactory>();
         clients.Setup(f => f.CreateClient(ChatBotProvider.HttpClientName)).Returns(() => new HttpClient(_bot, disposeHandler: false));
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
@@ -191,6 +192,15 @@ public class RelayNoticeOutboxTests
         await StopAsync("discord");
 
         (await RowsAsync()).Should().ContainSingle().Which.ChannelType.Should().Be(ChannelType.TelegramGroup);
+    }
+
+    [Fact]
+    public async Task A_demo_site_sends_none()
+    {
+        await Outbox(isDemo: true).StoppedAsync(Since.AddMinutes(2), Since, Down("discord"), CancellationToken.None);
+
+        (await RowsAsync()).Should().BeEmpty();
+        _webhook.Received.Should().BeEmpty();
     }
 
     [Fact]

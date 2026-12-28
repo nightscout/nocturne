@@ -194,6 +194,7 @@ public class LegacyReadCountCapTests
         activityService
             .Setup(x =>
                 x.GetActivitiesAsync(
+                    It.IsAny<IReadOnlySet<string>>(),
                     It.IsAny<string?>(),
                     It.IsAny<int?>(),
                     It.IsAny<int?>(),
@@ -201,7 +202,8 @@ public class LegacyReadCountCapTests
                 )
             )
             .Callback(
-                (string? _, int? count, int? _, DateTime? _, DateTime? _, CancellationToken _) => observedCount = count
+                (IReadOnlySet<string> _, string? _, int? count, int? _, DateTime? _, DateTime? _, CancellationToken _) =>
+                    observedCount = count
             )
             .ReturnsAsync(Array.Empty<Activity>());
 
@@ -231,6 +233,7 @@ public class LegacyReadCountCapTests
         activityService
             .Setup(x =>
                 x.GetActivitiesAsync(
+                    It.IsAny<IReadOnlySet<string>>(),
                     It.IsAny<string?>(),
                     It.IsAny<int?>(),
                     It.IsAny<int?>(),
@@ -238,7 +241,8 @@ public class LegacyReadCountCapTests
                 )
             )
             .Callback(
-                (string? _, int? count, int? _, DateTime? _, DateTime? _, CancellationToken _) => observedCount = count
+                (IReadOnlySet<string> _, string? _, int? count, int? _, DateTime? _, DateTime? _, CancellationToken _) =>
+                    observedCount = count
             )
             .ReturnsAsync(Array.Empty<Activity>());
 

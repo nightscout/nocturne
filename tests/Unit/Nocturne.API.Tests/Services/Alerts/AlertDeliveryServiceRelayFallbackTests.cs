@@ -60,7 +60,7 @@ public class AlertDeliveryServiceRelayFallbackTests
     }
 
     private RelayFallbackChannels Fallback() =>
-        new(new TenantAlertSettingsRepository(_factory.AsNocturneFactory(), TimeProvider.System), _owners.Object, WebhookTestHarness.Encryption());
+        new(new TenantAlertSettingsRepository(_factory.AsNocturneFactory(), TimeProvider.System), _owners.Object, WebhookTestHarness.Encryption(), TimeProvider.System);
 
     private static AlertRuleChannelSnapshot Discord() =>
         new(Guid.NewGuid(), Guid.NewGuid(), ChannelType.DiscordChannel, "1234567890", null, 0);
@@ -206,7 +206,7 @@ public class AlertDeliveryServiceRelayFallbackTests
     {
         _relay.Health = TestRelayGate.NotReachableSince(DateTimeOffset.UtcNow.AddMinutes(-3));
         var (instance, excursion) = await SeedAsync();
-        await Fallback().SaveAsync([new(ChannelType.Webhook, WebhookTestHarness.Url, secret)], CancellationToken.None);
+        await Fallback().SaveAsync([new(ChannelType.Webhook, WebhookTestHarness.Url, Secret: secret)], null, CancellationToken.None);
 
         await Service().DispatchAsync(instance, [Discord()], Payload(instance, excursion), CancellationToken.None);
 
@@ -218,7 +218,7 @@ public class AlertDeliveryServiceRelayFallbackTests
     public async Task A_fallback_webhook_the_sweep_sends_is_signed_too()
     {
         var (instance, _) = await SeedAsync();
-        await Fallback().SaveAsync([new(ChannelType.Webhook, WebhookTestHarness.Url, "shared")], CancellationToken.None);
+        await Fallback().SaveAsync([new(ChannelType.Webhook, WebhookTestHarness.Url, Secret: "shared")], null, CancellationToken.None);
         var unsent = await AddDeliveryAsync(instance, d =>
         {
             d.ChannelType = ChannelType.Webhook;
@@ -254,11 +254,12 @@ public class AlertDeliveryServiceRelayFallbackTests
     public async Task Of_two_secrets_stored_for_one_destination_none_is_kept()
     {
         var settings = new TenantAlertSettingsRepository(_factory.AsNocturneFactory(), TimeProvider.System);
-        await settings.SetRelayFallbackChannelsAsync(
-            [new(ChannelType.Webhook, WebhookTestHarness.Url, "one"), new(ChannelType.Webhook, WebhookTestHarness.Url, "two")],
+        await settings.ChangeRelayFallbackChannelsAsync(
+            null,
+            (_, _) => [new(ChannelType.Webhook, WebhookTestHarness.Url, Secret: "one"), new(ChannelType.Webhook, WebhookTestHarness.Url, Secret: "two")],
             CancellationToken.None);
 
-        await Fallback().SaveAsync([new(ChannelType.Webhook, WebhookTestHarness.Url)], CancellationToken.None);
+        await Fallback().SaveAsync([new(ChannelType.Webhook, WebhookTestHarness.Url)], null, CancellationToken.None);
 
         (await Fallback().ReadAsync(CancellationToken.None)).Single().Secret.Should().BeNull();
     }
@@ -269,18 +270,18 @@ public class AlertDeliveryServiceRelayFallbackTests
         const string other = "https://203.0.113.11/hook";
         async Task<List<string?>> SaveAsync(params RelayFallbackChannel[] channels)
         {
-            await Fallback().SaveAsync(channels, CancellationToken.None);
+            await Fallback().SaveAsync(channels, null, CancellationToken.None);
             return [.. (await Fallback().ReadAsync(CancellationToken.None)).Select(c => c.Secret)];
         }
 
-        var stored = (await SaveAsync(new RelayFallbackChannel(ChannelType.Webhook, WebhookTestHarness.Url, " shared "))).Single();
+        var stored = (await SaveAsync(new RelayFallbackChannel(ChannelType.Webhook, WebhookTestHarness.Url, Secret: " shared "))).Single();
         stored.Should().NotBeNull().And.NotContain("shared");
         WebhookTestHarness.Encryption().TryDecrypt(stored!, out var plain).Should().BeTrue();
         plain.Should().Be("shared");
 
         (await SaveAsync(new(ChannelType.Webhook, other), new(ChannelType.Webhook, WebhookTestHarness.Url)))
             .Should().Equal(null, stored);
-        (await SaveAsync(new RelayFallbackChannel(ChannelType.Webhook, WebhookTestHarness.Url, "")))
+        (await SaveAsync(new RelayFallbackChannel(ChannelType.Webhook, WebhookTestHarness.Url, Secret: "")))
             .Should().Equal((string?)null);
     }
 
@@ -412,8 +413,12 @@ public class AlertDeliveryServiceRelayFallbackTests
         var service = Service();
         await service.DispatchAsync(instance, [Discord()], Payload(instance, excursion), CancellationToken.None);
 
-        await service.MarkDeliveredAsync((await DeliveriesAsync())[0].Id, "m1", null, CancellationToken.None);
+        var delivery = (await DeliveriesAsync())[0].Id;
 
+        await service.MarkDeliveredAsync(delivery, "m1", null, CancellationToken.None);
+        _relay.Sends.Should().BeEmpty("any credential of the tenant can report that");
+
+        await service.MarkRelayDeliveredAsync(delivery, "m1", null, CancellationToken.None);
         _relay.Sends.Should().Equal(true);
     }
 
@@ -446,7 +451,7 @@ public class AlertDeliveryServiceRelayFallbackTests
         var service = Service();
         await service.DispatchAsync(instance, [Discord()], Payload(instance, excursion), CancellationToken.None);
         var sent = (await DeliveriesAsync())[0];
-        await service.MarkDeliveredAsync(sent.Id, null, null, CancellationToken.None);
+        await service.MarkRelayDeliveredAsync(sent.Id, null, null, CancellationToken.None);
 
         await service.FallBackAsync(sent.Id, RelayDeliveryWatch.NoStatus, onlyWhilePending: true, CancellationToken.None);
 
@@ -582,6 +587,18 @@ public class AlertDeliveryServiceRelayFallbackTests
         row.Status.Should().Be("delivered");
         row.DispatchedAt.Should().NotBeNull();
         VerifyOwnerTold(Times.Once());
+    }
+
+    [Fact]
+    public async Task A_fallback_never_sent_expires_once_its_channel_is_no_fallback_channel()
+    {
+        var (instance, _) = await SeedAsync();
+        var unsent = await AddUnsentFallbackAsync(instance, Guid.CreateVersion7());
+
+        await Service().DispatchFallbackAsync(unsent.Id, CancellationToken.None);
+
+        var row = (await DeliveriesAsync()).Single(d => d.Id == unsent.Id);
+        (row.Status, row.DispatchedAt).Should().Be(("expired", null));
     }
 
     [Theory]
@@ -888,6 +905,8 @@ public class AlertDeliveryServiceRelayFallbackTests
         var send = await AddDeliveryAsync(instance);
         var first = await AddUnsentFallbackAsync(instance, Owner);
         var second = await AddUnsentFallbackAsync(instance, otherOwner);
+        _owners.Setup(o => o.GetOwnerSubjectIdsAsync(Tenant, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([Owner.ToString(), otherOwner.ToString()]);
         var service = Service();
 
         await service.DispatchFallbackAsync(send.Id, CancellationToken.None);
@@ -910,7 +929,7 @@ public class AlertDeliveryServiceRelayFallbackTests
         var service = Service();
         await service.DispatchAsync(instance, [Discord()], Payload(instance, excursion), CancellationToken.None);
         var sent = (await DeliveriesAsync()).Single();
-        await service.MarkDeliveredAsync(sent.Id, "m1", null, CancellationToken.None);
+        await service.MarkRelayDeliveredAsync(sent.Id, "m1", null, CancellationToken.None);
 
         await service.MarkSentMessageFailedAsync(sent.Id, "m1", "The number does not use this platform", ChatSendFailure.Refused, CancellationToken.None);
 
