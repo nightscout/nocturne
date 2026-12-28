@@ -359,8 +359,7 @@ public sealed class GoogleHealthConnectorService(
                 stage: ex is JsonException ? "response_parse" : "network");
             LogFailure(ex, error, tenantId);
             if (error.RequiresReconnect)
-                await sessions.ClearAsync(removeAccount: false, subject: null,
-                    revoke: error.Code == "client_changed", cancellationToken);
+                await sessions.ClearRefusedAsync(config, revoke: error.Code == "client_changed", cancellationToken);
             return await FailAsync(
                 result, error.Code, error.DataType is null ? null : [error.DataType], cancellationToken);
         }

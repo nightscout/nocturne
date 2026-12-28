@@ -55,6 +55,9 @@ public partial class CareLinkConnectController : ControllerBase
     private static readonly TimeSpan FlowTtl = TimeSpan.FromMinutes(10);
     private const int MaxUsernameLength = 256;
 
+    /// <summary>How long the exchanged token waits for the profile before the person types the name.</summary>
+    private static readonly TimeSpan ProfileTimeout = TimeSpan.FromSeconds(15);
+
     /// <summary>
     /// Scope carried by a desktop link token. Deliberately outside the OAuth scope vocabulary:
     /// MemberScopeMiddleware intersects member permissions with token scopes, so the resulting
@@ -178,6 +181,9 @@ public partial class CareLinkConnectController : ControllerBase
         if (!_cache.TryGetValue(CacheKey(request.State), out FlowState? flowState) || flowState == null)
             return this.BadRequestProblem(ExpiredDetail);
 
+        // CareLink takes the code once, so a client that goes away now must not lose the token it gives.
+        ct = CancellationToken.None;
+
         using var flow = CreateAuthFlow();
         var result = await flow.ExchangeCodeAsync(
             code, flowState.CodeVerifier, flowState.ClientId, flowState.TokenUrl, flowState.RedirectUri, flowState.Audience, ct);
@@ -189,8 +195,9 @@ public partial class CareLinkConnectController : ControllerBase
         string? username = null, country = null;
         try
         {
-            var me = await flow.FetchUserInfoAsync(result.AccessToken, flowState.Server, ct);
-            username = string.IsNullOrWhiteSpace(me?.Username) ? null : me.Username;
+            using var profileTimeout = new CancellationTokenSource(ProfileTimeout);
+            var me = await flow.FetchUserInfoAsync(result.AccessToken, flowState.Server, profileTimeout.Token);
+            username = string.IsNullOrWhiteSpace(me?.Username) ? null : me.Username.Trim();
             country = me?.Country;
         }
         catch (Exception ex)
@@ -373,14 +380,10 @@ public partial class CareLinkConnectController : ControllerBase
     private async Task StoreAccountAsync(SignedInAccount account, string username)
     {
         var tokens = account.Tokens;
-        var secrets = new Dictionary<string, string>
-        {
-            ["refresh_token"] = tokens.RefreshToken,
-            ["client_id"] = tokens.ClientId,
-            ["token_url"] = tokens.TokenUrl,
-        };
-        if (!string.IsNullOrEmpty(tokens.Audience))
-            secrets["audience"] = tokens.Audience;
+        var secrets = CareLinkSignInSecrets
+            .Updates(tokens.RefreshToken, username, tokens.ClientId, tokens.TokenUrl, tokens.Audience)
+            .Where(s => !string.IsNullOrEmpty(s.Value))
+            .ToDictionary(s => s.Key, s => s.Value!);
 
         var existing = await _configService.GetConfigurationAsync(ConnectorName, CancellationToken.None);
         using var merged = MergeSignedInAccount(existing?.Configuration, account.Server, username, account.Country);

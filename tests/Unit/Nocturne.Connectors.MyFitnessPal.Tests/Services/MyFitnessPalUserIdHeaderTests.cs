@@ -58,10 +58,7 @@ public class MyFitnessPalUserIdHeaderTests
 
         result.Success.Should().BeTrue();
         source.UserIdsSent.Should().NotBeEmpty().And.OnlyContain(sent => sent == "67890");
-        fixture.ConfigService.Verify(s => s.SaveRuntimeSecretsAsync(
-            It.IsAny<string>(),
-            It.Is<Dictionary<string, string>>(saved => saved["userId"] == "67890"),
-            It.IsAny<CancellationToken>()), Times.Once);
+        fixture.Secrets.Saved.Should().ContainSingle().Which.Should().Contain("userId", "67890");
     }
 
     [Theory]
@@ -206,10 +203,8 @@ public class MyFitnessPalUserIdHeaderTests
     }
 
     private static void ShouldHaveStored(MyFitnessPalClockTests.Fixture fixture, string refreshToken, string userId) =>
-        fixture.ConfigService.Verify(s => s.SaveRuntimeSecretsAsync(
-            It.IsAny<string>(),
-            It.Is<Dictionary<string, string>>(saved => saved["refreshToken"] == refreshToken && saved["userId"] == userId),
-            It.IsAny<CancellationToken>()), Times.Once);
+        fixture.Secrets.Saved.Should().ContainSingle().Which.Should()
+            .Contain("refreshToken", refreshToken).And.Contain("userId", userId);
 
     /// <summary>MyFitnessPal with one token answer, keeping the path, headers and body of each request it receives.</summary>
     private sealed class RecordingSource(params string[] tokenBodies) : DelegatingHandler(
