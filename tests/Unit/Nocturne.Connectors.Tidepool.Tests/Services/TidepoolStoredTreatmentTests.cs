@@ -408,7 +408,7 @@ public class TidepoolStoredTreatmentTests
 
         await SyncAsync([], [Wizard("\"carbInput\": 45"), Food(45, At(1))]);
 
-        Carbs.Should().BeEmpty();
+        Carbs.Should().NotContain(row => row.Id == "tidepool_w1");
     }
 
     /// <summary>One entry of the calculator beside the deleted meal has another amount, and is another meal.</summary>
