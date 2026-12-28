@@ -21,9 +21,9 @@ public static class RelativeCost
     /// Passes when <paramref name="scan"/> of a text of <paramref name="length"/> costs about what it costs in parts,
     /// as one pass over it does.
     /// </summary>
-    /// <param name="scan">Reads a text.</param>
+    /// <param name="scan">The work, for the text or one of its parts.</param>
     /// <param name="repeated">What the text repeats.</param>
-    /// <param name="length">The length of the text.</param>
+    /// <param name="length">The length of the text, without <paramref name="start"/>.</param>
     /// <param name="start">What the text and each of its parts begin with.</param>
     public static Task OfOnePassAsync(Action<string> scan, string repeated, int length, string start = "")
     {
@@ -61,7 +61,7 @@ public static class RelativeCost
             CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
 
         if (await Task.WhenAny(measuring, Task.Delay(Eventually.DefaultPatience)) != measuring)
-            throw new TimeoutException($"The work did not end. What it is compared with took {otherCost.TotalMilliseconds:0.###} ms.");
+            throw new TimeoutException($"The work, or what it is compared with, did not end within {Eventually.DefaultPatience.TotalSeconds:0} s.");
 
         await measuring;
         if (cost > otherCost * times)

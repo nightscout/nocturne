@@ -115,7 +115,7 @@ public class SharePolicyReconcileTests(SharePolicyReconcileTests.Database db)
             var reconcile = () => ReconcileAsync(Fast).WaitAsync(Eventually.DefaultPatience);
 
             (await reconcile.Should().ThrowAsync<InvalidOperationException>())
-                .WithMessage($"The share policy of {Probe} could not take a table lock in 2 attempts*");
+                .WithMessage($"The share policy of {Probe} could not take a table lock in 2 attempts of 0.2s each*");
         }
 
         (await ReconcileAsync()).Should().Be(1);

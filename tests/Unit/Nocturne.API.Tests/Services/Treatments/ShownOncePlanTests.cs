@@ -176,15 +176,15 @@ public sealed class ShownOncePlanTests(ShownOncePlanFixture fixture)
         await using var ctx = TestContexts.ContextOver(conn, fixture.Tenant, capture);
 
         await read(ctx);
-        capture.Commands.Clear();
-        await read(ctx);
 
         capture.Commands.Should().NotBeEmpty();
         foreach (var command in capture.Commands)
         {
-            var plan = await QueryPlans.ExplainAsync(conn, command);
+            var plan = await QueryPlans.ExplainAnalyzeAsync(conn, command);
             plan.Descendants("Relation Name").Count(r => r == "linked_records")
                 .Should().BeLessThanOrEqualTo(1, $"{name}: {command.CommandText}; plan: {plan}");
+            plan.RowsHandled().Should().BeLessThan(
+                20 * ShownOncePlanFixture.Groups, $"{name} makes no pass for each override: {command.CommandText}; plan: {plan}");
         }
     }
 }

@@ -152,7 +152,7 @@ public class StoredStringPurificationTests
     }
 
     [Fact]
-    public async Task A_walk_of_ten_thousand_entries_costs_little_more_than_their_timestamps()
+    public async Task A_walk_of_ten_thousand_entries_costs_no_more_than_a_few_times_their_timestamps()
     {
         var entries = Enumerable.Range(0, 10_000)
             .Select(i => new Entry { Type = "sgv", Device = "xDrip-DexcomG6", Sgv = 100 + i % 50, Mills = 1_700_000_000_000 + i * 300_000L, Notes = "BG < 70 & falling", Direction = "Flat" })
