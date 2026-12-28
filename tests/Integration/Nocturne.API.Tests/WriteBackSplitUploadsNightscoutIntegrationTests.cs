@@ -1,130 +1,157 @@
 using System.Text.Json.Nodes;
 using FluentAssertions;
-using Nocturne.Core.Models;
+using Nocturne.Core.Constants;
 using Xunit;
 
 namespace Nocturne.API.Tests.Integration;
 
 /// <summary>
 /// An upload v1 serves as two treatments, a dose and the temp basal or the other event it was sent as, is one document at
-/// Nightscout. Whatever changes either, Nightscout counts the insulin and the carbs Nocturne serves, once.
+/// Nightscout. Whatever changes either, Nightscout holds the insulin and the carbs Nocturne serves, once.
 /// </summary>
 public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNightscout>
 {
+    private const string TempBasal = TreatmentTypes.TempBasal;
     private const string TempBasals = "insulin/temp-basals";
-    private const string SplitId = "6a1f0000000000000000d002";
+    private const string BgChecks = "observations/bg-checks";
 
-    private JsonObject SentWithDose(string eventType, double insulin = 2, double carbs = 24) => And(Dated(_at), d =>
+    private JsonObject SentWithDose(string eventType, double insulin, double? carbs) => And(Dated(_at), d =>
     {
-        d["_id"] = SplitId;
+        d["_id"] = "6a1f0000000000000000d002";
         d["eventType"] = eventType;
         d["insulin"] = insulin;
         d["carbs"] = carbs;
         d["notes"] = "synthetic text";
         d["duration"] = 30;
-        if (eventType == "Temp Basal")
+        if (eventType == TempBasal)
             (d["absolute"], d["rate"], d["temp"]) = (1.2, 1.2, "absolute");
-        if (eventType == "BG Check")
+        if (eventType == TreatmentTypes.BgCheck)
             (d["glucose"], d["glucoseType"], d["units"]) = (120, "Finger", "mg/dl");
     });
 
-    private async Task UploadSplitAsync(string eventType, double insulin = 2, double carbs = 24)
-    {
-        await SendAsync(AuthenticatedClient, HttpMethod.Post, "/api/v1/treatments", new JsonArray(SentWithDose(eventType, insulin, carbs)));
-        (await StoredAsync(Treatments)).Should().HaveCount(2);
-    }
+    private Task UploadWithDoseAsync(string eventType, double insulin, double? carbs) => SendAsync(
+        AuthenticatedClient, HttpMethod.Post, "/api/v1/treatments", new JsonArray(SentWithDose(eventType, insulin, carbs)));
 
-    private async Task<string> ServedIdAsync(bool dose) =>
-        (string)(await StoredAsync(Treatments)).Single(t => Number(t, "insulin") is not null == dose)["_id"]!;
-
-    /// <summary>Nightscout holds one document of the event type sent, with the doses reads serve.</summary>
-    private async Task AssertOneDocumentAsync(string? eventType, double insulin, double carbs)
+    /// <summary>What an app or a person changes of the upload, and the event type and doses that are left of it.</summary>
+    public static TheoryData<string, string, string?, double, double> ChangesOfAnUploadWithADose() => new()
     {
-        var served = (await StoredAsync(Treatments)).Select(DoseOf).ToList();
-        (served.Sum(d => d.Insulin), served.Sum(d => d.Carbs)).Should().Be((insulin, carbs));
-        var held = await TreatmentUpstreamAsync();
-        DoseOf(held).Should().Be((insulin, carbs));
-        if (eventType is not null)
-            ((string?)held["eventType"]).Should().Be(eventType);
-    }
-
-    public static TheoryData<string, string> ChangesOfASplitUpload()
-    {
-        var data = new TheoryData<string, string>();
-        foreach (var type in new[] { "Temp Basal", "BG Check", "Exercise" })
-            foreach (var change in new[]
-                     {
-                         "create", "resend", "v3 event", "v3 dose", "v1 event", "v1 dose", "v4 bolus", "v4 carbs", "v4 event",
-                         "delete event", "delete dose", "v4 delete bolus", "v4 delete carbs", "v4 delete event", "v4 delete doses",
-                     })
-                data.Add(type, change);
-        return data;
-    }
+        { TempBasal, "sent once", TempBasal, 2, 24 },
+        { TempBasal, "sent again as it was", TempBasal, 2, 24 },
+        { TempBasal, "sent again", TempBasal, 3, 30 },
+        { TempBasal, "notes over v3", TempBasal, 2, 24 },
+        { TempBasal, "insulin over v3", TempBasal, 3, 24 },
+        { TempBasal, "temp basal alone over v1", TempBasal, 0, 0 },
+        { TempBasal, "bolus over v4", TempBasal, 3, 24 },
+        { TempBasal, "carbs over v4", TempBasal, 2, 30 },
+        { TempBasal, "event over v4", TempBasal, 2, 24 },
+        { TempBasal, "bolus deleted", TempBasal, 0, 24 },
+        { TempBasal, "carbs deleted", TempBasal, 2, 0 },
+        { TempBasal, "carbs deleted, then notes over v3", TempBasal, 2, 0 },
+        { TempBasal, "both doses deleted", TempBasal, 0, 0 },
+        { TempBasal, "event deleted", TreatmentTypes.MealBolus, 2, 24 },
+        { TempBasal, "deleted", null, 0, 0 },
+        { TreatmentTypes.BgCheck, "bolus over v4", TreatmentTypes.BgCheck, 3, 24 },
+        { TreatmentTypes.BgCheck, "event over v4", TreatmentTypes.BgCheck, 2, 24 },
+        { TreatmentTypes.BgCheck, "bolus deleted", TreatmentTypes.BgCheck, 0, 24 },
+        { TreatmentTypes.BgCheck, "both doses deleted", TreatmentTypes.BgCheck, 0, 0 },
+        { TreatmentTypes.Exercise, "bolus over v4", TreatmentTypes.Exercise, 3, 24 },
+        { TreatmentTypes.Exercise, "event over v4", TreatmentTypes.Exercise, 2, 24 },
+        { TreatmentTypes.Exercise, "bolus deleted", TreatmentTypes.Exercise, 0, 24 },
+        { TreatmentTypes.Exercise, "both doses deleted", TreatmentTypes.Exercise, 0, 0 },
+        { TreatmentTypes.Exercise, "event deleted", TreatmentTypes.MealBolus, 2, 24 },
+    };
 
     [Theory]
-    [MemberData(nameof(ChangesOfASplitUpload))]
-    public async Task Probe(string type, string change)
+    [MemberData(nameof(ChangesOfAnUploadWithADose))]
+    public async Task AnUploadWithADose_IsOneDocument_WithTheDosesServed(
+        string eventType, string change, string? left, double insulin, double carbs)
     {
-        await UploadSplitAsync(type);
-        var before = string.Join(" | ", (await TreatmentsUpstreamAsync()).Select(d => $"{d["eventType"]} i={d["insulin"]} c={d["carbs"]} abs={d["absolute"]} g={d["glucose"]} dur={d["duration"]} n={d["notes"]} id={d["_id"]}/{d["identifier"]}"));
-        var error = "";
-        try { await ChangeSplitAsync(type, change); } catch (Exception ex) { error = ex.Message.Split('\n')[0]; }
-        string Show(IEnumerable<JsonObject> docs) => string.Join(" | ", docs.Select(d => $"{d["eventType"]} i={d["insulin"]} c={d["carbs"]} abs={d["absolute"]} g={d["glucose"]} dur={d["duration"]} n={d["notes"]}"));
-        var line = $"PROBE {type}/{change}\n  sent   {before}\n  served {Show(await StoredAsync(Treatments))}\n  held   {Show(await TreatmentsUpstreamAsync())}\n  {error}";
-        await File.AppendAllTextAsync("/tmp/probe.txt", line + "\n");
-    }
+        await UploadWithDoseAsync(eventType, 2, 24);
+        Sent.Should().ContainSingle();
+        DoseOf(await TreatmentUpstreamAsync()).Should().Be((2, 24));
 
-    private async Task ChangeSplitAsync(string type, string change)
-    {
-        async Task<string> RowAsync(string route) => (string)(await OneV4Async(route))["id"]!;
-        async Task<Guid> SpanAsync()
+        await ChangeUploadWithDoseAsync(eventType, change);
+
+        var served = (await StoredAsync(Treatments)).Select(DoseOf).ToList();
+        (served.Sum(d => d.Insulin), served.Sum(d => d.Carbs)).Should().Be((insulin, carbs));
+        var held = await TreatmentsUpstreamAsync();
+        if (left is null)
         {
-            await using var db = Fixture.CreateDbContext(Fixture.TenantId);
-            return db.StateSpans.Single().Id;
+            held.Should().BeEmpty();
+            return;
         }
 
-        async Task PutV4Async(string route, Action<JsonObject> with)
+        var document = held.Should().ContainSingle().Subject;
+        ((string?)document["eventType"], DoseOf(document)).Should().Be((left, (insulin, carbs)));
+        if (left == TempBasal)
+            (Number(document, "absolute"), Number(document, "duration")).Should().Be((change == "event over v4" ? 0.6 : 1.2, 30));
+        await AssertPullsBackAsEchoAsync();
+    }
+
+    /// <summary>A canceled temp basal says so by its length, which is not the length its insulin and rate would give.</summary>
+    [Fact]
+    public async Task ADoseSentWithACanceledTempBasal_LeavesItCanceledUpstream()
+    {
+        var document = SentWithDose(TempBasal, 2, 24);
+        (document["duration"], document["absolute"], document["rate"]) = (0, 0.5, 0.5);
+
+        await SendAsync(AuthenticatedClient, HttpMethod.Post, "/api/v1/treatments", new JsonArray(document));
+
+        var held = await TreatmentUpstreamAsync();
+        (Number(held, "duration"), Number(held, "absolute"), DoseOf(held)).Should().Be((0, 0.5, (2, 24)));
+    }
+
+    private async Task ChangeUploadWithDoseAsync(string eventType, string change)
+    {
+        async Task<string> RowAsync(string route) => (string)(await OneV4Async(route))["id"]!;
+        async Task PutAsync(string route, Action<JsonObject> with)
         {
             var row = await OneV4Async(route);
+            row["timestamp"] = Iso(_at);
             with(row);
             await V4Async(HttpMethod.Put, $"{route}/{(string)row["id"]!}", row);
         }
 
-        var isEvent = change.EndsWith("event", StringComparison.Ordinal);
+        async Task<string> EventRouteAsync()
+        {
+            if (eventType != TreatmentTypes.Exercise)
+                return eventType == TempBasal ? $"{TempBasals}/{await RowAsync(TempBasals)}" : $"{BgChecks}/{await RowAsync(BgChecks)}";
+            await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+            return $"state-spans/{db.StateSpans.Single().Id}";
+        }
+
+        async Task<JsonObject> ServedEventAsync() => (await StoredAsync(Treatments)).Single(t => (string?)t["eventType"] == eventType);
+        async Task PatchAsync(JsonObject fields) => await SendAsync(
+            AuthenticatedClient, HttpMethod.Patch, $"/api/v3/treatments/{(string)(await ServedEventAsync())["_id"]!}", fields);
+
         switch (change)
         {
-            case "create": break;
-            case "resend": await UploadSplitAsync(type, 3, 30); break;
-            case "v3 event" or "v3 dose":
-                await SendAsync(AuthenticatedClient, HttpMethod.Patch, $"/api/v3/treatments/{await ServedIdAsync(!isEvent)}",
-                    isEvent ? new JsonObject { ["notes"] = "changed" } : new JsonObject { ["insulin"] = 3 });
+            case "sent once": break;
+            case "sent again as it was": await UploadWithDoseAsync(eventType, 2, 24); break;
+            case "sent again": await UploadWithDoseAsync(eventType, 3, 30); break;
+            case "notes over v3": await PatchAsync(new JsonObject { ["notes"] = "changed" }); break;
+            case "insulin over v3": await PatchAsync(new JsonObject { ["insulin"] = 3 }); break;
+            case "temp basal alone over v1": await SendAsync(AuthenticatedClient, HttpMethod.Put, "/api/v1/treatments", await ServedEventAsync()); break;
+            case "bolus over v4": await PutAsync(Boluses, d => d["insulin"] = 3); break;
+            case "carbs over v4": await PutAsync(Carbs, d => d["carbs"] = 30); break;
+            case "event over v4" when eventType == TempBasal: await PutAsync(TempBasals, d => (d["rate"], d["durationMinutes"]) = (0.6, 30)); break;
+            case "event over v4" when eventType == TreatmentTypes.BgCheck: await PutAsync(BgChecks, d => d["glucose"] = 140); break;
+            case "event over v4":
+                await V4Async(HttpMethod.Put, await EventRouteAsync(), new JsonObject { ["endMills"] = _at.AddMinutes(20).ToUnixTimeMilliseconds() });
                 break;
-            case "v1 event" or "v1 dose":
-                var id = await ServedIdAsync(!isEvent);
-                var document = (await StoredAsync(Treatments)).Single(t => (string)t["_id"]! == id);
-                if (isEvent)
-                    document["notes"] = "changed";
-                else
-                    document["insulin"] = 3;
-                await SendAsync(AuthenticatedClient, HttpMethod.Put, "/api/v1/treatments", document);
+            case "event deleted": await DeleteAsync($"/api/v4/{await EventRouteAsync()}"); break;
+            case "deleted": await DeleteAsync($"/api/v1/treatments/{(string)(await ServedEventAsync())["_id"]!}"); break;
+            case "bolus deleted": await DeleteAsync($"/api/v4/{Boluses}/{await RowAsync(Boluses)}"); break;
+            case "carbs deleted": await DeleteAsync($"/api/v4/{Carbs}/{await RowAsync(Carbs)}"); break;
+            case "carbs deleted, then notes over v3":
+                await ChangeUploadWithDoseAsync(eventType, "carbs deleted");
+                await ChangeUploadWithDoseAsync(eventType, "notes over v3");
                 break;
-            case "v4 bolus": await PutV4Async(Boluses, d => d["insulin"] = 3); break;
-            case "v4 carbs": await PutV4Async(Carbs, d => d["carbs"] = 30); break;
-            case "v4 event" when type == "Temp Basal": await PutV4Async(TempBasals, d => (d["rate"], d["timestamp"]) = (0.6, Iso(_at))); break;
-            case "v4 event" when type == "BG Check": await PutV4Async("observations/bg-checks", d => d["glucose"] = 140); break;
-            case "v4 event":
-                await V4Async(HttpMethod.Put, $"state-spans/{await SpanAsync()}", new JsonObject { ["endMills"] = _at.AddMinutes(20).ToUnixTimeMilliseconds() });
+            case "both doses deleted":
+                await ChangeUploadWithDoseAsync(eventType, "bolus deleted");
+                await ChangeUploadWithDoseAsync(eventType, "carbs deleted");
                 break;
-            case "v4 delete event" when type == "Exercise": await DeleteAsync($"/api/v4/state-spans/{await SpanAsync()}"); break;
-            case "v4 delete doses":
-                await DeleteAsync($"/api/v4/{Boluses}/{await RowAsync(Boluses)}");
-                await DeleteAsync($"/api/v4/{Carbs}/{await RowAsync(Carbs)}");
-                break;
-            case "delete event" or "delete dose": await DeleteAsync($"/api/v1/treatments/{await ServedIdAsync(!isEvent)}"); break;
-            case "v4 delete bolus": await DeleteAsync($"/api/v4/{Boluses}/{await RowAsync(Boluses)}"); break;
-            case "v4 delete carbs": await DeleteAsync($"/api/v4/{Carbs}/{await RowAsync(Carbs)}"); break;
-            case "v4 delete event" when type == "Temp Basal": await DeleteAsync($"/api/v4/{TempBasals}/{await RowAsync(TempBasals)}"); break;
-            case "v4 delete event" when type == "BG Check": await DeleteAsync($"/api/v4/observations/bg-checks/{await RowAsync("observations/bg-checks")}"); break;
+            default: throw new ArgumentOutOfRangeException(nameof(change), change, null);
         }
     }
 }

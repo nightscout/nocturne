@@ -2681,6 +2681,10 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
     [InlineData("BG Check", false, true)]
     [InlineData("Site Change", true, true)]
     [InlineData("Site Change", false, true)]
+    [InlineData("Temp Basal", true, false)]
+    [InlineData("Temp Basal", false, false)]
+    [InlineData("Temp Basal", true, true)]
+    [InlineData("Temp Basal", false, true)]
     public async Task A_change_of_a_dose_sent_as_another_event_reaches_clients_whole(string eventType, bool byTheDose, bool socket)
     {
         await UploadAsync(DoseAs(eventType, OtherPump));
@@ -2701,6 +2705,7 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
     [Theory]
     [InlineData("BG Check")]
     [InlineData("Site Change")]
+    [InlineData("Temp Basal")]
     public async Task A_dose_sent_as_another_event_is_created_whole(string eventType)
     {
         await UploadAsync(DoseAs(eventType, OtherPump));
@@ -2713,17 +2718,6 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
         var upstream = _created.Should().ContainSingle().Subject;
         (upstream.EventType, upstream.Insulin, upstream.Carbs, upstream.Glucose, upstream.Notes)
             .Should().Be((eventType, 2.35, 24, eventType == "BG Check" ? 120 : null, "before"));
-    }
-
-    [Fact]
-    public async Task A_dose_sent_with_a_temp_basal_is_created_beside_it()
-    {
-        await UploadAsync(DoseAs("Temp Basal", OtherPump));
-
-        (await ServedAsync()).Should().HaveCount(2);
-        _sent.Select(s => s.Action).Should().Equal("create", "create");
-        await HoldsWhatReadsServeAsync();
-        HoldsOnce(2.35, 24);
     }
 
     /// <summary>A temp basal that does not read back is told of as its row held it, which is without the dose.</summary>
@@ -2744,6 +2738,7 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
     [Theory]
     [InlineData("BG Check")]
     [InlineData("Site Change")]
+    [InlineData("Temp Basal")]
     public async Task A_dose_sent_again_as_another_event_is_updated_whole(string eventType)
     {
         var sent = DoseAs(eventType, OtherPump);
@@ -2765,6 +2760,7 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
     [Theory]
     [InlineData("BG Check")]
     [InlineData("Site Change")]
+    [InlineData("Temp Basal")]
     public async Task A_stored_dose_sent_again_as_another_event_creates_only_that_event(string eventType)
     {
         var sent = Meal(OtherPump);
@@ -2824,6 +2820,7 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
     [Theory]
     [InlineData("BG Check")]
     [InlineData("Site Change")]
+    [InlineData("Temp Basal")]
     public async Task A_dose_sent_as_another_event_that_reads_hide_creates_that_event_alone(string eventType)
     {
         await UploadAsync(Meal(Pump));
@@ -2840,6 +2837,8 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
     [InlineData("BG Check", false)]
     [InlineData("Site Change", true)]
     [InlineData("Site Change", false)]
+    [InlineData("Temp Basal", true)]
+    [InlineData("Temp Basal", false)]
     public async Task A_batch_with_a_dose_sent_as_another_event_sends_each_treatment_once(string eventType, bool first)
     {
         var plain = Dose("Correction Bolus", Pump, At + 3_600_000);

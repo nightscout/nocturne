@@ -254,13 +254,21 @@ internal sealed class V4TreatmentWrites(
 
         foreach (var table in LegacyTreatmentTables.ByServedPrecedence)
             stored.AddRange((await table.Records.GetByLegacyIdsAsync(repositories, keys, ct)).Select(V4TreatmentChanges.RowOf).OfType<Row>());
-        foreach (var key in keys.Where(key => stored.All(row => row.Key != key)))
+        stored.AddRange(await SpansUnderAsync([.. keys.Where(key => stored.All(row => row.Key != key))], ct));
+        return stored;
+    }
+
+    /// <summary>The live state spans that hold one of <paramref name="keys"/>, which no record holds, as their legacy id.</summary>
+    private async Task<IReadOnlyList<Row>> SpansUnderAsync(IReadOnlyCollection<string> keys, CancellationToken ct)
+    {
+        var spans = new List<Row>();
+        foreach (var key in keys)
         {
             if (await store.GetByIdAsync(key, ct) is { RecordId: { } id, LegacyId: { } legacyId } span && legacyId == key)
-                stored.Add(new Row(typeof(StateSpan), id, span.Mills, key, key, null, span.DataSource, span));
+                spans.Add(new Row(typeof(StateSpan), id, span.Mills, key, key, null, span.DataSource, span));
         }
 
-        return stored;
+        return spans;
     }
 
     /// <summary>
@@ -695,7 +703,12 @@ internal sealed class V4TreatmentWrites(
             ];
             List<string> legacyIds = [.. touched.Select(r => r.LegacyId).OfType<string>().Where(id => id.Length > 0).Where(legacyIdsRead.Add)];
             if (groups.Count == 0 && legacyIds.Count == 0)
-                return [.. rows.Values];
+            {
+                // The exercise or other span a dose was sent as goes with the dose, and alone once the last dose is deleted.
+                var left = changes.Deleted.Values.Where(r => r.Model == typeof(Bolus) || r.Model == typeof(CarbIntake)).Select(r => r.LegacyId)
+                    .OfType<string>().Where(id => id.Length > 0).Distinct(StringComparer.Ordinal).Where(id => rows.Values.All(r => r.LegacyId != id));
+                return [.. rows.Values, .. await SpansUnderAsync([.. left], ct)];
+            }
 
             if (groups.Count > 0)
             {
