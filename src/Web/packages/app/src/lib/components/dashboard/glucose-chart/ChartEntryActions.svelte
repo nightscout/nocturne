@@ -42,9 +42,7 @@
   const held = ({ id }: EntryRef) => realtimeStore.findEntryById(id);
 
   const pointRefs = $derived(
-    !markerPick && pickingPoint && canLog && inspection.timestamp
-      ? findNearby(inspection.timestamp)
-      : []
+    !markerPick && pickingPoint && inspection.timestamp ? findNearby(inspection.timestamp) : []
   );
   // The store holds a day, and the chart shows more.
   const unheldRefs = $derived(pointRefs.filter((ref) => !held(ref)));
@@ -159,16 +157,15 @@
   }
 
   /**
-   * Opens the entry behind a treatment marker, or, when other entries sit within the marker's
-   * proximity, lists them all to choose from.
+   * Opens the entry behind a treatment marker at `time`, or, when other entries sit within the
+   * marker's proximity, lists them all to choose from.
    */
-  export async function openRecord(id: string): Promise<void> {
+  export async function openRecord(id: string, time: Date): Promise<void> {
     const current = startOpening();
     const group = await loadStored(id);
     if (!group || !current()) return;
 
     const { entry } = group;
-    const time = timeOf(entry);
     const others = await readEntries(findNearby(time).filter((ref) => ref.id !== entry.data.id));
     if (!current()) return;
 

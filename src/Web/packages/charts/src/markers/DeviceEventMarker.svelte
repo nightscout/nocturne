@@ -2,8 +2,10 @@
   import DeviceEventIcon from "../icons/DeviceEventIcon.svelte";
   import type { DeviceEventType, LegacyConsumableKind } from "../enums.js";
   import { getGlucoseChartContext, markerInk } from "../context.svelte.js";
+  import type { MarkerClick } from "../marker-click.js";
 
   interface Props {
+    time: Date;
     xPos: number;
     yPos: number;
     eventType?: DeviceEventType;
@@ -12,10 +14,11 @@
     recordId?: string;
     /** Inferred from a warm-up gap rather than recorded; drawn with a dashed ring. */
     isInferred?: boolean;
-    onMarkerClick?: (recordId: string) => void;
+    onMarkerClick?: MarkerClick;
   }
 
   let {
+    time,
     xPos,
     yPos,
     eventType,
@@ -30,7 +33,7 @@
   const ink = $derived(markerInk(chart, color));
 
   const handleClick = $derived(
-    recordId && onMarkerClick ? () => onMarkerClick(recordId) : undefined
+    recordId && onMarkerClick ? () => onMarkerClick(recordId, time) : undefined
   );
 </script>
 

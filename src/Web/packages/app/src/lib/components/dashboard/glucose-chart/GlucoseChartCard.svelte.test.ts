@@ -16,7 +16,7 @@ vi.mock("#lib/api/predictions.remote.js", () => ({
   getPredictionStatus: vi.fn(() => remoteQuery(() => ({ available: false }))),
 }));
 
-import { BasalDeliveryOrigin, Direction, MealPeriod } from "#lib/api/index.js";
+import { BasalDeliveryOrigin, DeviceEventType, Direction, MealPeriod } from "#lib/api/index.js";
 import { colorTheme, glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
 import type { RealtimeStore } from "#lib/stores/realtime-store.svelte.js";
 import Harness from "./DeferredPlotHarness.test.svelte";
@@ -182,6 +182,49 @@ describe("GlucoseChartCard inspection dialogs", () => {
     await expect.element(dialog.getByRole("button", { name: /18\.00U Long-acting/ })).toBeVisible();
     await expect.element(dialog.getByRole("button", { name: /4\.00U Insulin/ })).toBeVisible();
     expect(readEntries).toHaveBeenCalledWith({ refs: [{ kind: "bolus", id: "b1" }] });
+  });
+
+  it("lists the bolus near the marker of a food eaten an hour after its meal", async () => {
+    mayWrite();
+    const start = Date.now() - 2 * 60 * 60 * 1000;
+    const eaten = start + 60 * 60 * 1000;
+    const carb = { treatmentId: "meal", recordId: "c1" };
+    await render(Harness, {
+      props: {
+        initiallyDeferred: false,
+        carbMarkers: [
+          { time: start, carbs: 40, ...carb },
+          { time: eaten, carbs: 15, ...carb, isOffset: true },
+        ],
+        bolusMarkers: [
+          { time: start, insulin: 4, treatmentId: "early", recordId: "b1" },
+          { time: eaten + 60 * 1000, insulin: 2, treatmentId: "late", recordId: "b2" },
+        ],
+        onready: () => {},
+        onstore: (store) => {
+          store.carbIntakes = [{ id: "c1", carbs: 55, mills: start }];
+          store.boluses = [
+            { id: "b1", insulin: 4, mills: start },
+            { id: "b2", insulin: 2, mills: eaten + 60 * 1000 },
+          ];
+        },
+      },
+    });
+
+    const glyphs = await vi.waitFor(() => {
+      const found = page
+        .getByTestId("glucose-plot")
+        .element()
+        .querySelectorAll("polygon.opacity-90[fill='var(--carbs)']");
+      expect(found).toHaveLength(2);
+      return found;
+    });
+    glyphs[1].parentElement!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+
+    const dialog = page.getByRole("dialog");
+    await expect.element(dialog.getByRole("button", { name: /2\.00U/ })).toBeVisible();
+    await expect.element(dialog.getByRole("button", { name: /55g/ })).toBeVisible();
+    expect(dialog.getByRole("button", { name: /4\.00U/ }).elements()).toHaveLength(0);
   });
 
   it("drops its chrome below @2xl without redrawing the plot", async () => {
@@ -557,8 +600,8 @@ describe("GlucoseChartCard fingerstick reading", () => {
 describe("GlucoseChartCard details of the clicked point", () => {
   const ago = (minutes: number) => Date.now() - minutes * 60 * 1000;
 
-  /** Clicks the point nearest the right edge and opens one of the views the picker offers. */
-  async function openView(name: "Glucose" | "Delivery" | "Treatment", props: object) {
+  /** Clicks the point nearest the right edge. */
+  async function clickPoint(props: object) {
     await render(Harness, {
       props: { initiallyDeferred: false, glucoseUnits: "mg/dl", onready: () => {}, ...props },
     });
@@ -572,8 +615,14 @@ describe("GlucoseChartCard details of the clicked point", () => {
       return circle!;
     });
     await userEvent.click(point);
-    await page.getByRole("dialog").getByText(name, { exact: true }).click();
     return page.getByRole("dialog");
+  }
+
+  /** Opens one of the views that the picker offers at that point. */
+  async function openView(name: "Glucose" | "Delivery" | "Treatment", props: object) {
+    const dialog = await clickPoint(props);
+    await dialog.getByText(name, { exact: true }).click();
+    return dialog;
   }
 
   /** One amount at each reading's time, so the pointer is on a current one. */
@@ -666,6 +715,28 @@ describe("GlucoseChartCard details of the clicked point", () => {
 
     await expect.element(dialog.getByRole("heading")).toMatchTextContent(/5\.00U/);
     expect(dialog.getByRole("button", { name: "Edit" }).elements()).toHaveLength(0);
+  });
+
+  it.each([
+    [
+      "a person who may change only devices",
+      "devices.readwrite",
+      "Select data to inspect or an entry to edit.",
+    ],
+    ["a person who may only read", "devices.read", "Select data to inspect or an entry."],
+  ])("lists the site change near a point to %s", async (_, permission, said) => {
+    pageState.data = { effectivePermissions: [permission] };
+    const site = { id: "d1", eventType: DeviceEventType.SiteChange, mills: ago(8) };
+    const { eventType } = site;
+    const dialog = await clickPoint({
+      deviceEventMarkers: [{ time: ago(8), eventType, treatmentId: "upload1", recordId: "d1" }],
+      onstore: (store: RealtimeStore) => {
+        store.deviceEvents = [site];
+      },
+    });
+
+    await expect.element(dialog.getByText(said, { exact: true })).toBeVisible();
+    await expect.element(dialog.getByRole("button", { name: /Device event/ })).toBeVisible();
   });
 
   it("does not name a basal area that the legend hides", async () => {

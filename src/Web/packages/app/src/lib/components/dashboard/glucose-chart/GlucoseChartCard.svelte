@@ -29,6 +29,7 @@
     createLegendState,
     forecastFor,
     plotPadding,
+    type MarkerClick,
   } from "@nocturne/charts";
   import PredictionSettings from "../PredictionSettings.svelte";
   import MiniOverviewChart from "../MiniOverviewChart.svelte";
@@ -208,7 +209,7 @@
       carbMarkers: () => engine.carbMarkers,
     },
     () => glucoseUnits,
-    canLogEvents,
+    (time) => canLogEvents() || findAllNearbyEntries(time).length > 0,
     () => basalMayBeHidden(page.data)
   );
 
@@ -295,9 +296,9 @@
     );
   }
 
-  function handleMarkerClick(recordId: string) {
-    void entryActions?.openRecord(recordId);
-  }
+  const handleMarkerClick: MarkerClick = (recordId, time) => {
+    void entryActions?.openRecord(recordId, time);
+  };
 
   const hasTreatmentContext = $derived(
     inspection.entry != null ||
@@ -578,11 +579,11 @@
       onNavigateGlucose={() => inspection.navigateTo("glucose")}
       onNavigateDelivery={() => inspection.navigateTo("delivery")}
       onEditEntry={
-        editableRecordId
+        editableRecordId && inspection.timestamp
           ? () => {
-              const recordId = editableRecordId;
+              const [recordId, time] = [editableRecordId, inspection.timestamp!];
               closeAllInspections();
-              handleMarkerClick(recordId);
+              handleMarkerClick(recordId, time);
             }
           : undefined
       }

@@ -126,9 +126,9 @@ export function createPointInspection(
   glucoseUnits: () => GlucoseUnits | undefined = () => undefined,
   /**
    * Opens the picker even at a point with only glucose to inspect, because the picker offers more
-   * than inspection there (logging an entry at that time).
+   * than inspection at `time`: logging an entry, or the entries near it.
    */
-  alwaysPick: () => boolean = () => false,
+  alwaysPick: (time: Date) => boolean = () => false,
   /** `basalMayBeHidden` of the viewer. */
   basalHidden: () => boolean = () => false
 ): PointInspection {
@@ -256,7 +256,7 @@ export function createPointInspection(
     const hasDelivery = basal != null || basalDelivery != null;
     const hasTreatment = nearbyBol != null || nearbyCarb != null;
 
-    if (!hasDelivery && !hasTreatment && nearbyCheck == null && !alwaysPick()) {
+    if (!hasDelivery && !hasTreatment && nearbyCheck == null && !alwaysPick(time)) {
       activeDialog = "glucose";
     } else {
       activeDialog = "picker";

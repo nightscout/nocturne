@@ -20,12 +20,13 @@
   import { MARKER_HALF_WIDTH } from "../icons/marker-shapes.js";
   import { patternClass } from "../print/patterns.js";
   import { COB_AXIS_CARB_RATIO } from "../view/track-layout.js";
+  import type { MarkerClick } from "../marker-click.js";
   import TrackAxis from "./TrackAxis.svelte";
   import TrackLabel from "./TrackLabel.svelte";
 
   interface Props {
     carbRatio?: number;
-    onMarkerClick?: (recordId: string) => void;
+    onMarkerClick?: MarkerClick;
     onPointClick?: (time: Date) => void;
     /**
      * "nightscout" draws each entry as cgm-remote-monitor does: a carb/insulin pie on the reading
@@ -67,7 +68,7 @@
   const effectiveOnPointClick = $derived(
     onPointClick ?? ((time: Date) => ctx.inspection?.inspectFromTrack(time))
   );
-  const effectiveOnMarkerClick = $derived(onMarkerClick ?? ((_recordId: string) => {}));
+  const effectiveOnMarkerClick = $derived<MarkerClick>(onMarkerClick ?? (() => {}));
 
   // ---- Label declutter ----
   // Which markers get their text at this zoom. Only the markers inside the
