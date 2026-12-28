@@ -280,16 +280,18 @@ public class TidepoolCopiesIntegrationTests(ApiIntegrationTestFixture fixture, I
     }
 
     /// <summary>
-    /// Two meals of the same carbs minutes apart, both given by the pump or both by the food app. The person deletes the first,
-    /// and the other half of one of the two comes later.
+    /// Two meals of the same carbs minutes apart. The person deletes the first, of which the other half is held back or comes
+    /// later. The first reads, up to the bar, are before that.
     /// </summary>
     [Theory]
-    [InlineData("w1@0 w2@140", "w2@140", "w2@140 f3@200")]
-    [InlineData("w1@0 w2@240", "w1@0 w2@240 f1@60")]
-    [InlineData("w1@0 w2@240", "w2@240", "w2@240 f1@60")]
-    [InlineData("f1@60 f2@330", "f1@60 f2@330 w1@0")]
-    [InlineData("f1@60 f2@330", "f2@330", "f2@330 w1@0")]
-    public async Task TheMealBesideADeletedOne_CountsOnce(string first, params string[] reads)
+    [InlineData("w1@0 f1@60 f3@200", "|", "w1@0 f1@60 f3@200")]
+    [InlineData("f1@0", "f1@0 w1@60 w2@240", "|", "f1@0 w1@60 w2@240")]
+    [InlineData("w1@0 w2@140", "|", "w2@140", "w2@140 f3@200")]
+    [InlineData("w1@0 w2@240", "|", "w1@0 w2@240 f1@60")]
+    [InlineData("w1@0 w2@240", "|", "w2@240", "w2@240 f1@60")]
+    [InlineData("f1@60 f2@330", "|", "f1@60 f2@330 w1@0")]
+    [InlineData("f1@60 f2@330", "|", "f2@330", "f2@330 w1@0")]
+    public async Task TheMealBesideADeletedOne_CountsOnce(params string[] reads)
     {
         async Task SyncAtAsync(string records) => await SyncAsync(
             [Bolus("b1"), Bolus("b2", units: 3, millisLater: 140_000), Bolus("b3", units: 4, millisLater: 240_000), .. records.Split(' ').Select(record =>
@@ -301,11 +303,12 @@ public class TidepoolCopiesIntegrationTests(ApiIntegrationTestFixture fixture, I
             })]);
         using var person = await SignedInAsync();
         await ConfigureAsync();
-        await SyncAtAsync(first);
+        foreach (var read in reads.TakeWhile(read => read != "|"))
+            await SyncAtAsync(read);
         (await CarbsCountedAsync()).Should().Equal(45, 45);
         await DeleteAsync(person, (await GetAsync("/api/v4/nutrition/carbs"))["data"]!.AsArray().MinBy(row => row!["timestamp"]!.GetValue<DateTimeOffset>())!);
 
-        foreach (var read in reads.Append(reads[^1]))
+        foreach (var read in reads.SkipWhile(read => read != "|").Skip(1).Append(reads[^1]))
         {
             await SyncAtAsync(read);
             (await CarbsCountedAsync()).Should().Equal([45], $"of \"{read}\"");
