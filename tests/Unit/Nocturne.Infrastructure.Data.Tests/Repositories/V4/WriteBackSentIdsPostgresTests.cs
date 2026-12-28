@@ -82,7 +82,8 @@ public class WriteBackSentIdsPostgresTests(WriteBackSentIdsPostgresTests.Databas
         CorrelationId = group,
     };
 
-    private static DeviceStatusExtrasEntity Extras(Guid group) => new() { Id = Guid.CreateVersion7(), Timestamp = At, CorrelationId = group };
+    private static DeviceStatusExtrasEntity Extras(Guid group, string? source = null) =>
+        new() { Id = Guid.CreateVersion7(), Timestamp = At, CorrelationId = group, DataSource = source };
 
     private TherapySettingsEntity Settings(
         string? document, string name = "Default", string? source = null, DateTime? deletedAt = null, string? sentId = null) => new()
@@ -195,6 +196,21 @@ public class WriteBackSentIdsPostgresTests(WriteBackSentIdsPostgresTests.Databas
         await SendAsync(Statuses, _id);
 
         (await Statuses.GetSentIdsAsync([extras.Id.ToString()])).Should().Equal(proven ? [_id] : Array.Empty<string>());
+    }
+
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData("aaps", true)]
+    [InlineData(Pulled, false)]
+    [InlineData(DataSources.NightscoutApiImport, false)]
+    public async Task AStatusThatNeverHadASnapshot_IsProvenUnlessItsRowNamesASite(string? source, bool proven)
+    {
+        var alone = Extras(Guid.CreateVersion7(), source);
+        await SaveAsync(alone);
+
+        await SendAsync(Statuses, alone.Id.ToString());
+
+        (await Statuses.GetSentIdsAsync([alone.Id.ToString()])).Should().HaveCount(proven ? 1 : 0);
     }
 
     [Theory]

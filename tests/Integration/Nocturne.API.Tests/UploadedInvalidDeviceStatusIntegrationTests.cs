@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Nocturne.API.Services.DeviceStatuses;
 using Nocturne.API.Services.V4;
@@ -239,6 +240,54 @@ public class UploadedInvalidDeviceStatusIntegrationTests : ApiIntegrationTestBas
         JsonNode.Parse(await put.Content.ReadAsStringAsync())!["message"]!.GetValue<string>()
             .Should().Be("Field isValid cannot be modified by the client");
         ShouldServe(await LiveAsync(client), id);
+    }
+
+    /// <summary>A status with no pump, loop or uploader data.</summary>
+    private JsonObject WithoutSnapshot(string id, bool? isValid = null)
+    {
+        var status = Status(id, isValid);
+        foreach (var section in new[] { "pump", "uploader", "openaps" })
+            status.Remove(section);
+        return status;
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_status_without_a_snapshot_is_stored_deleted_once_and_a_resend_without_isValid_brings_it_back(bool v3)
+    {
+        var client = CreateAuthenticatedClient();
+        var id = NewId();
+
+        await UploadAsync(client, WithoutSnapshot(id, isValid: false), v3);
+        await UploadAsync(client, WithoutSnapshot(id, isValid: false), v3);
+
+        (await LiveAsync(client)).Should().BeEquivalentTo(Live.None);
+        var deleted = (await HistoryAsync(client)).Should().ContainSingle().Subject;
+        (IsDeleted(deleted) && Is(deleted, id)).Should().BeTrue();
+        deleted!["xdripjs"]!["state"]!.GetValue<int>().Should().Be(6);
+        (await client.GetAsync($"/api/v3/devicestatus/{id}")).StatusCode.Should().Be(HttpStatusCode.Gone);
+
+        await UploadAsync(client, WithoutSnapshot(id), v3);
+        ShouldServe(await LiveAsync(client), id);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task One_a_person_deleted_is_not_stored_again_by_an_upload_that_is_not_valid(bool erased)
+    {
+        var client = CreateAuthenticatedClient();
+        var id = NewId();
+        await UploadAsync(client, WithoutSnapshot(id), v3: true);
+        (await client.DeleteAsync($"/api/v3/devicestatus/{id}?permanent={(erased ? "true" : "false")}")).IsSuccessStatusCode.Should().BeTrue();
+
+        await UploadAsync(client, WithoutSnapshot(id, isValid: false), v3: false);
+        await UploadAsync(client, Status(id, isValid: false), v3: false);
+
+        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        (await db.DeviceStatusExtras.IgnoreQueryFilters().CountAsync(e => e.TenantId == Fixture.TenantId)).Should().Be(erased ? 0 : 1);
+        (await db.PumpSnapshots.IgnoreQueryFilters().CountAsync(e => e.TenantId == Fixture.TenantId)).Should().Be(0);
     }
 
     /// <summary>

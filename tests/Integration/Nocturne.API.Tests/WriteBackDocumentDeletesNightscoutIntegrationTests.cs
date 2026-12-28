@@ -192,20 +192,43 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
         (await OneUpstreamAsync(kind)).Should().Be(45);
     }
 
-    /// <summary>An edit of a pulled status without a snapshot is sent beside the original, under the id of its row here.</summary>
+    /// <summary>A status that the extras alone store is one of the site too, by the source its row names.</summary>
+    [Theory]
+    [InlineData(false, 40)]
+    [InlineData(true, 45)]
+    public async Task ADeleteOfAPulledStatusWithoutASnapshot_LeavesWhatNightscoutHolds(bool edited, double held)
+    {
+        await WriteUpstreamAsync(MeterStatus, MeterStatus.Document(_at, 40));
+        await SyncAsync();
+        if (edited)
+            await EditAsync(MeterStatus, 45);
+        (await OneUpstreamAsync(MeterStatus)).Should().Be(held);
+
+        await DeleteAsync($"/api/v1/devicestatus/{await StoredIdAsync(MeterStatus, held)}");
+        await SyncAsync();
+
+        (await StoredAsync(MeterStatus)).Should().BeEmpty();
+        (await OneUpstreamAsync(MeterStatus)).Should().Be(held);
+    }
+
     [Fact]
-    public async Task ADeleteOfAPulledStatusWithoutASnapshot_LeavesTheOriginal()
+    public async Task AnEditOfAPulledStatusWithoutASnapshot_IsSentOnce_AndItsPullBackChangesNothing()
     {
         await WriteUpstreamAsync(MeterStatus, MeterStatus.Document(_at, 40));
         await SyncAsync();
         await EditAsync(MeterStatus, 45);
+        var writes = _upstream.Writes.Count;
 
-        await DeleteAsync($"/api/v1/devicestatus/{await StoredIdAsync(MeterStatus, 45)}");
+        await SyncAsync();
+        await SyncAsync(Sync.FromYesterday);
+        await SyncAsync(Sync.Ranged);
 
-        (await OneUpstreamAsync(MeterStatus)).Should().Be(40);
+        (await OneStoredAsync(MeterStatus)).Should().Be(45);
+        (await OneUpstreamAsync(MeterStatus)).Should().Be(45);
+        _upstream.Writes.Should().HaveCount(writes);
     }
 
-    /// <summary>The extras such an edit leaves name no source, and take the id of the original.</summary>
+    /// <summary>The extras such an edit leaves take the id of the original, and the source of the snapshot.</summary>
     [Fact]
     public async Task ADeleteOfAPulledStatusAnEditLeftWithoutASnapshot_LeavesWhatTookThePlaceOfTheOriginal()
     {

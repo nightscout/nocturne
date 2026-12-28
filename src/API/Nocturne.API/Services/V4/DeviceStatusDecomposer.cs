@@ -963,7 +963,18 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
             return into ?? new DeviceStatusDecomposition();
 
         List<UploadedStatusExtras> alone =
-            [.. await _extrasRepo.FindUploadedAsync([.. statuses.Select(s => s.Id).OfType<string>()], ct)];
+            [.. await _extrasRepo.FindUploadedAsync([.. statuses.SelectMany(s => new[] { s.Id, CopyOf(s) }).OfType<string>()], ct)];
+        var storedAlone = alone.Select(a => a.UploadedId).ToHashSet(StringComparer.Ordinal);
+        var copies = statuses.Where(s => CopyOf(s) is { } original && storedAlone.Contains(original)).ToHashSet<DeviceStatus>(ReferenceEqualityComparer.Instance);
+        if (copies.Count > 0)
+        {
+            foreach (var copy in copies)
+                copy.Id = CopyOf(copy);
+            // Nightscout holds an original beside its copy when write-back could not remove it. The copy is the newer version.
+            var copied = copies.Select(s => s.Id).ToHashSet(StringComparer.Ordinal);
+            statuses = [.. statuses.Where(s => copies.Contains(s) || !copied.Contains(MongoObjectId.Coerce(s.Id)))];
+        }
+
         // What write-back sent of such a status comes back as its echo, as that of a snapshot does.
         var sent = ReadFromNightscout ? alone.Where(a => a.SentUpstream).Select(a => a.UploadedId).ToHashSet(StringComparer.Ordinal) : [];
         if (sent.Count > 0)
@@ -998,6 +1009,16 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
 
         return writing.Count == 0 ? result : await DecomposeAsync(writing, source, group: null, origin, result, ct);
     }
+
+    /// <summary>
+    /// The id of the status that <paramref name="ds"/>, read from Nightscout under another <c>_id</c>, is the copy of when
+    /// write-back made it, or <see langword="null"/>. An edit is sent as a new document whose <c>identifier</c> is the id
+    /// the status has here; <see cref="PointAtStoredStatusesAsync"/> resolves that of a status with a snapshot.
+    /// </summary>
+    private static string? CopyOf(DeviceStatus ds) =>
+        ReadFromNightscout && MongoObjectId.Coerce(ds.UpstreamIdentifier) is { Length: > 0 } original && original != MongoObjectId.Coerce(ds.Id)
+            ? original
+            : null;
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<(DateTime At, Guid Id)>> ImportSeededAsync(
