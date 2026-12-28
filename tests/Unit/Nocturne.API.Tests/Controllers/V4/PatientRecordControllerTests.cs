@@ -242,12 +242,13 @@ public class PatientRecordControllerTests
     [Fact]
     public async Task DeleteDevice_ThatFails_TakesNoStartsBack()
     {
-        GivenUnexplained(Cgm());
+        var stored = Cgm();
+        GivenUnexplained(stored);
         _deviceRepo
-            .Setup(x => x.DeleteAsync(It.IsAny<Guid>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .Setup(x => x.DeleteAsync(stored.Id, It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new InvalidOperationException("database unavailable"));
 
-        var delete = () => _controller.DeleteDevice(Guid.NewGuid());
+        var delete = () => _controller.DeleteDevice(stored.Id);
 
         await delete.Should().ThrowAsync<InvalidOperationException>();
         _sessionInference.VerifyNoOtherCalls();

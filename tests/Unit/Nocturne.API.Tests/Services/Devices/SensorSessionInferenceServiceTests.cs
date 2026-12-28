@@ -1094,28 +1094,40 @@ public class SensorSessionInferenceServiceTests
             DataSources.SensorSessionInference, key, WriteOrigin.Live, It.IsAny<CancellationToken>()), Times.Once);
     }
 
-    /// <summary>The next run finds only the second start, and the recorded change beside the first would never be offered.</summary>
-    [Fact]
-    public async Task AWithdrawalThatEndsEarly_StillReplaysTheRecordedChangeBesideTheStartsItTook()
+    /// <summary>The next run finds only the start that is left, and the recorded change beside the first would never be offered.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AWithdrawalThatEndsEarly_IsWholeForEachStart_AndReplaysTheRecordedChangeBesideTheOnesItTook(bool canceled)
     {
-        using var canceled = new CancellationTokenSource();
+        using var request = new CancellationTokenSource();
         var early = Now.AddDays(-30);
         var (first, second) = ($"{G7.Id:N}:1", $"{G7.Id:N}:2");
         _storedEvents.AddRange([Inferred(first, early), Inferred(second, Now.AddDays(-5))]);
         var recorded = Recorded(early.AddMinutes(-20));
         _storedEvents.Add(recorded);
+        List<string> withdrawn = [];
         _events
             .Setup(e => e.WithdrawBySyncIdentifierAsync(
-                DataSources.SensorSessionInference, second, It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
-            .Returns(async () =>
+                DataSources.SensorSessionInference, It.IsAny<string>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .Returns(async (string _, string key, WriteOrigin _, CancellationToken ct) =>
             {
-                await canceled.CancelAsync();
-                throw new OperationCanceledException(canceled.Token);
+                if (canceled)
+                    await request.CancelAsync();
+                else if (key == second)
+                    throw new InvalidOperationException("down");
+                ct.ThrowIfCancellationRequested();
+                withdrawn.Add(key);
+                return 1;
             });
 
-        var forget = () => _service.ForgetDeviceAsync(G7, canceled.Token);
+        var forget = () => _service.ForgetDeviceAsync(G7, request.Token);
 
-        await forget.Should().ThrowAsync<OperationCanceledException>();
+        if (canceled)
+            await forget.Should().ThrowAsync<OperationCanceledException>();
+        else
+            await forget.Should().ThrowAsync<InvalidOperationException>();
+        withdrawn.Should().Equal(first);
         _reactor.Verify(r => r.OnReplayedAsync(
             It.Is<IReadOnlyList<DeviceEvent>>(l => l.Any(e => e.Id == recorded.Id)),
             It.Is<CancellationToken>(ct => !ct.IsCancellationRequested)), Times.Once);

@@ -178,10 +178,12 @@ public sealed class SensorSessionInferenceService(
         {
             foreach (var start in starts)
             {
+                ct.ThrowIfCancellationRequested();
+                // Not cut off between the delete and what the trackers undo for it.
+                await deviceEvents.WithdrawBySyncIdentifierAsync(
+                    DataSources.SensorSessionInference, start.SyncIdentifier!, WriteOrigin.Live, CancellationToken.None);
                 if (followed.Contains(start.Id))
                     undone.Add(start);
-                await deviceEvents.WithdrawBySyncIdentifierAsync(
-                    DataSources.SensorSessionInference, start.SyncIdentifier!, WriteOrigin.Live, ct);
             }
         }
         finally
