@@ -5527,8 +5527,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// <remarks>
     /// These rows are also the user-editable food-breakdown surface (<see cref="ITreatmentFoodService"/>,
     /// <c>/carbs/{id}/foods</c>), so a carb intake that updated a stored row is left to
-    /// <see cref="FollowFoodLabelsAsync"/>. One upserted in place on its sync key reports
-    /// as inserted, so the existence check is what keeps the write idempotent there; no unique index
+    /// <see cref="FollowFoodLabelsAsync"/>, or keeps its lines when only its sync key named the row
+    /// (<see cref="SettleFoodLinesAsync"/>). The existence check keeps the write idempotent; no unique index
     /// can, since a carb intake legitimately holds many lines. A line the store refuses
     /// (<see cref="StoreRefusal"/>) rejects its treatment, as <see cref="UpsertTableAsync{TRecord}"/>
     /// does a record, and the batch's other lines are written.
