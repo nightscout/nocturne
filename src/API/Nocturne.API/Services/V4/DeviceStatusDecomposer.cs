@@ -277,7 +277,7 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
     /// The sub-objects and unknown top-level keys with no typed snapshot of their own, or
     /// <see langword="null"/> when the device status carries none.
     /// </summary>
-    private V4Models.DeviceStatusExtras? BuildExtras(DeviceStatus ds, Guid correlationId)
+    private V4Models.DeviceStatusExtras? BuildExtras(DeviceStatus ds, Guid correlationId, string? source)
     {
         var extras = new Dictionary<string, object?>();
 
@@ -313,8 +313,11 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
 
         return new V4Models.DeviceStatusExtras
         {
-            // With no snapshot to hold it, the status keeps its id in that of this row.
-            Id = ds.Id is { Length: > 0 } id && !HasLegacyKeyedSnapshot(ds) ? MongoObjectId.NewRowId(id) : Guid.Empty,
+            // With no snapshot to hold it, the status keeps its id in that of this row. One of a Nightscout site does not:
+            // the row names no source, so write-back would take the original for its own copy and a delete would remove it.
+            Id = ds.Id is { Length: > 0 } id && !HasLegacyKeyedSnapshot(ds) && !DataSources.IsOfANightscoutSite(source)
+                ? MongoObjectId.NewRowId(id)
+                : Guid.Empty,
             CorrelationId = correlationId,
             Timestamp = ResolveTimestamp(ds),
             Device = ds.Device ?? "",
@@ -1453,7 +1456,7 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
                 uploader.DataSource = statusSource;
         }
 
-        var extras = BuildExtras(ds, correlationId);
+        var extras = BuildExtras(ds, correlationId, source);
         return new BatchModels(
             correlationId, aps, pump, uploader, extras, extras is null ? null : ReportedSensorStates.Of(ds, extras, statusSource));
     }

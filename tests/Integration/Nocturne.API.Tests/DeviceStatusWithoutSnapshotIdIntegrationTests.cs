@@ -106,10 +106,8 @@ public class DeviceStatusWithoutSnapshotIdIntegrationTests(ApiIntegrationTestFix
     }
 
     /// <summary>The same id must never be served by two statuses: a delete by it would leave one.</summary>
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task A_status_sent_again_with_a_snapshot_stays_one(bool pulled)
+    [Fact]
+    public async Task A_status_sent_again_with_a_snapshot_stays_one()
     {
         var id = MongoObjectId.NewObjectId();
         var withPump = Document(id, "first");
@@ -117,10 +115,7 @@ public class DeviceStatusWithoutSnapshotIdIntegrationTests(ApiIntegrationTestFix
 
         foreach (var document in new[] { Document(id, "first"), withPump })
         {
-            if (pulled)
-                await PullAsync(document);
-            else
-                await AuthenticatedClient.PostAsJsonAsync("/api/v1/devicestatus", new JsonArray(document.DeepClone()));
+            await AuthenticatedClient.PostAsJsonAsync("/api/v1/devicestatus", new JsonArray(document.DeepClone()));
             (await StoredAsync()).Should().Equal((id, "first"));
         }
 
@@ -184,16 +179,26 @@ public class DeviceStatusWithoutSnapshotIdIntegrationTests(ApiIntegrationTestFix
         return 0;
     });
 
+    /// <summary>Under the id of the original, an edit would replace the original and a delete remove it from the site.</summary>
     [Fact]
-    public async Task A_pull_follows_a_change_of_its_source()
+    public async Task A_pulled_status_is_stored_once_and_not_under_the_id_of_the_original()
     {
         var id = MongoObjectId.NewObjectId();
 
-        foreach (var custom in new[] { "first", "first", "changed" })
-        {
-            await PullAsync(Document(id, custom));
-            (await StoredAsync()).Should().Equal((id, custom));
-        }
+        await PullAsync(Document(id, "first"));
+        await PullAsync(Document(id, "first"));
+
+        (await StoredAsync()).Should().ContainSingle().Which.Id.Should().NotBe(id);
+    }
+
+    [Fact]
+    public async Task A_pull_of_an_uploaded_status_finds_it()
+    {
+        var id = await StoreAsync("ObjectId");
+
+        await PullAsync(Document(id, "changed"));
+
+        (await StoredAsync()).Should().Equal((id, "changed"));
     }
 
     [Fact]

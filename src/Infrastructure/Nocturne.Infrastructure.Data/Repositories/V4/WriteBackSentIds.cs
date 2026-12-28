@@ -176,7 +176,7 @@ public sealed class DeviceStatusSentIds(INocturneDbContextFactory contexts, ILog
     /// edit of such a one takes the place of the original, of which the copy is then all that is left there.
     /// </summary>
     private static bool IsOfASite(string? dataSource) =>
-        KeptSend.IsOfASite(dataSource);
+        DataSources.IsOfANightscoutSite(dataSource);
 
     /// <remarks>The rows such a status had count when they are deleted too: an edit may have left it none but its extras, which name no source.</remarks>
     protected override bool MayBeAnothers(string id, IReadOnlyList<Row> rows) => rows.Any(row => row.IsPulled);
