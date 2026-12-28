@@ -92,11 +92,11 @@ public class TidepoolCopiesIntegrationTests(ApiIntegrationTestFixture fixture, I
             .Select(i => new { type = "sgv", sgv = 100 + i, date = _at.AddMinutes(-5 * i).ToUnixTimeMilliseconds() }))).EnsureSuccessStatusCode();
     }
 
-    private Task SyncNightscoutAsync(double? insulin = 2, double? carbs = null, int secondsLater = 0) => PublishAsync(store => store.Treatments.PublishTreatmentsAsync(
+    private Task SyncNightscoutAsync(double? insulin = 2, double? carbs = null, int secondsLater = 0, string id = "5f00000000000000000000c1") => PublishAsync(store => store.Treatments.PublishTreatmentsAsync(
         [
             new Treatment
             {
-                Id = "5f00000000000000000000c1", EventType = carbs is null ? "Correction Bolus" : "Carb Correction",
+                Id = id, EventType = carbs is null ? "Correction Bolus" : "Carb Correction",
                 Mills = _at.AddSeconds(secondsLater).ToUnixTimeMilliseconds(), Insulin = insulin, Carbs = carbs,
                 DataSource = DataSources.NightscoutConnector,
             },
@@ -336,6 +336,18 @@ public class TidepoolCopiesIntegrationTests(ApiIntegrationTestFixture fixture, I
 
         await SyncAsync(Records(boluses, foods));
         await ShouldBeOneMealAsync(45, 2);
+    }
+
+    [Fact]
+    public async Task CopiesThatAnotherSourcesRecordsHide_AreOnceInTheirMeal()
+    {
+        await SyncNightscoutAsync();
+        await SyncNightscoutAsync(insulin: null, carbs: 45, id: "5f00000000000000000000c2");
+        await SyncAsync(Bolus("b1"), Bolus("b2"), Bolus("b3"), Food("c1"), Food("c2"), Food("c3"));
+
+        (await CarbsCountedAsync()).Should().Equal(45);
+        (await CountedAsync()).Should().Equal(2);
+        (await MealsAsync()).Should().Contain((45, 2)).And.OnlyContain(meal => meal.Carbs == 45 && meal.Insulin <= 2);
     }
 
     [Fact]

@@ -255,7 +255,7 @@ public class TidepoolV4TreatmentMapperDecompositionBatchTests
     [Theory]
     [InlineData("b1", "b2")]
     [InlineData("b2", "b1")]
-    public void MapTreatments_FoodAtTimeSharedByEqualBoluses_CorrelatesWithOrdinallyFirstId(
+    public void MapTreatments_FoodAtTimeSharedByEqualBoluses_CorrelatesWithBothAsTheyAreOneDose(
         string firstId, string secondId)
     {
         var timestamp = DateTime.UtcNow;
@@ -275,8 +275,7 @@ public class TidepoolV4TreatmentMapperDecompositionBatchTests
 
         var (mappedBoluses, _, batches) = _mapper.MapTreatments(boluses, foods);
 
-        mappedBoluses.Should().HaveCount(2);
-        mappedBoluses.Single(b => b.CorrelationId == batches.Single().Id).LegacyId.Should().Be("tidepool_b1");
+        mappedBoluses.Should().HaveCount(2).And.OnlyContain(b => b.CorrelationId == batches.Single().Id);
     }
 
     [Fact]
