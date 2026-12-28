@@ -91,6 +91,70 @@ describe("ReplayPanel", () => {
     expect(page.getByRole("switch", { name: "Disable Night low" }).elements()).toHaveLength(1);
   });
 
+  describe("a saved rule that is off", () => {
+    const saved = (id: string, name: string, over: AlertRuleResponse = {}): AlertRuleResponse => ({
+      id,
+      name,
+      isEnabled: true,
+      conditionType: AlertConditionType.Threshold,
+      conditionParams: { operator: "<", value: 70 },
+      ...over,
+    });
+    const switches = () => page.getByRole("switch").elements();
+    const nightLowSwitch = () => page.getByRole("switch", { name: "Disable Night low" });
+
+    beforeEach(() => {
+      asked.result = {
+        windowStart: "2026-03-04T05:00:00Z",
+        windowEnd: "2026-03-05T05:00:00Z",
+        events: [],
+      };
+      savedRules = [saved("R1", "Night low", { isEnabled: false }), saved("R2", "Day low")];
+    });
+
+    it("is not in the list, as the replay does not run it", async () => {
+      await render(ReplayPanel, {});
+
+      await expect.element(page.getByRole("switch", { name: "Disable Day low" })).toBeVisible();
+      expect(switches()).toHaveLength(1);
+    });
+
+    it("is not in the list that the page gave when the rules cannot be read again", async () => {
+      const availableRules = savedRules;
+      savedRules = [];
+      await render(ReplayPanel, { availableRules });
+
+      await expect.element(page.getByRole("switch", { name: "Disable Day low" })).toBeVisible();
+      expect(switches()).toHaveLength(1);
+    });
+
+    it("is in the list while it is under test", async () => {
+      await render(ReplayPanel, { rule: nightLow, editingRuleId: "R1" });
+
+      await expect.element(nightLowSwitch()).toBeVisible();
+      expect(switches()).toHaveLength(2);
+    });
+
+    it("is still named by the condition of another rule", async () => {
+      savedRules[1] = saved("R2", "Day low", {
+        conditionType: AlertConditionType.AlertState,
+        conditionParams: { alert_id: "R1", state: "firing" },
+      });
+      await render(ReplayPanel, {});
+
+      await page.getByRole("button", { name: /Day low/ }).click();
+
+      await expect.element(page.getByTestId("rule-leaf")).toMatchTextContent(/Night low/);
+    });
+
+    it("leaves a list that says that no alert is on when it was the only one", async () => {
+      savedRules = [saved("R1", "Night low", { isEnabled: false })];
+      await render(ReplayPanel, {});
+
+      await expect.element(page.getByText("No alert is on.")).toBeVisible();
+    });
+  });
+
   describe("a rule switched off", () => {
     const saved = (id: string, name: string): AlertRuleResponse => ({
       id,
