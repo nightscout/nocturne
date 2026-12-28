@@ -41,6 +41,7 @@
   import { channelLabel as channelKindLabel } from "#lib/components/alerts/channelText.svelte.js";
   import {
     channelStateOf,
+    hasUnreadState,
     toChannelDef,
     toChannelRequest,
     type ChannelDef,
@@ -246,9 +247,7 @@
     run(async () => {
       if (!elsewhere && permission === "default")
         permission = await requestNotificationPermission();
-      // A stored channel that is removed and added again sends the same edits, but only the answer to a
-      // save says whether it has stopped.
-      const unread = elsewhere && channels.some((c) => c.id === undefined);
+      const unread = elsewhere && hasUnreadState(channels);
       if (!status.saved || unread || JSON.stringify(edits()) !== unedited) await save();
       test = await sendSetupTestAlert();
       ticked = [];

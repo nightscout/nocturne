@@ -510,6 +510,18 @@ describe("alert rule editor", () => {
       await expect.element(save()).toBeEnabled();
     });
 
+    it("keeps one channel at a time, so that no older answer comes last", async () => {
+      refusal.keep = () => new Promise(() => {});
+      await open(
+        webhook({ state: "stopped" }),
+        webhook({ id: "c-2", destination: "https://example.test/2", state: "stopped" })
+      );
+
+      await keep().first().click();
+
+      await expect.element(keep().nth(1)).toBeDisabled();
+    });
+
     it("saves the removal of a secret that was cleared while the save that stored it ran", async () => {
       let answer = () => {};
       const sent: (typeof bodies)[number][] = [];

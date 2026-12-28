@@ -770,6 +770,19 @@ describe("alerts guided page", () => {
       expect(api.save.mock.lastCall![0]).toMatchObject({ keepChannels: true });
     });
 
+    it("saves nothing for a channel that was added and then not chosen", async () => {
+      render(AlertSetup, { status: status({ saved: true }), voice: self });
+      await page.getByRole("button", { name: "Send somewhere else" }).click();
+      await page.getByRole("button", { name: "Add channel" }).click();
+      await page.getByRole("menuitem", { name: /Email/ }).click();
+      await page.getByRole("button", { name: "Send to this device instead" }).click();
+
+      await page.getByRole("button", { name: "Send a test alert" }).click();
+
+      await vi.waitFor(() => expect(api.send).toHaveBeenCalledOnce());
+      expect(api.save).not.toHaveBeenCalled();
+    });
+
     it("takes no input that the answer to a save would discard", async () => {
       let answer: (saved: AlertSetupStatus) => void = () => {};
       api.save.mockReturnValue(new Promise((resolve) => (answer = resolve)));
