@@ -149,14 +149,14 @@ public class OperatorWebhookTests
         var requests = 0;
         var serving = Task.Run(async () =>
         {
-            while (listener.IsListening)
+            while (true)
             {
                 HttpListenerContext context;
                 try
                 {
                     context = await listener.GetContextAsync();
                 }
-                catch (Exception ex) when (ex is HttpListenerException or ObjectDisposedException)
+                catch (Exception ex) when (ex is HttpListenerException or InvalidOperationException)
                 {
                     return;
                 }
