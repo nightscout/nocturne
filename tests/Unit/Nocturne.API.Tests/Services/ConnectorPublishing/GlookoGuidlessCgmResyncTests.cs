@@ -47,6 +47,7 @@ public sealed class GlookoGuidlessCgmResyncTests : IDisposable
         _publisher = new GlucosePublisher(
             Mock.Of<IEntryService>(),
             Mock.Of<IDecomposedEntryKeys>(),
+            new WithdrawnReadings(Mock.Of<IDecomposedEntryKeys>(), NullLogger<WithdrawnReadings>.Instance),
             new SensorGlucoseRepository(
                 new TestNocturneDbContextFactory(_store.Context), Mock.Of<IDuplicateLinker>(), audit,
                 NullLogger<SensorGlucoseRepository>.Instance, TimeProvider.System),

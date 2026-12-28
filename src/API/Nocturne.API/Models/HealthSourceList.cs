@@ -24,8 +24,14 @@ public sealed class HealthSourceList
 /// <summary>A source with stored records of steps or heart rate.</summary>
 public sealed class HealthSourceItem
 {
-    /// <summary>The source as stored, or null for the records that name none.</summary>
+    /// <summary>
+    /// The name a choice gives the source, or null for the records that name none. It is the data source as stored, and
+    /// for records copied from another Nocturne instance also their source there, after a slash.
+    /// </summary>
     public string? DataSource { get; init; }
+
+    /// <summary>The source that copied records have on the instance they come from, or null for any others.</summary>
+    public string? OriginSource => HealthSourceName.Parse(DataSource).Origin;
 
     /// <summary>When its newest record was observed.</summary>
     public DateTime Newest { get; init; }

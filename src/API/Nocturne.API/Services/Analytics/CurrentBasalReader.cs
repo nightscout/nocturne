@@ -16,7 +16,8 @@ namespace Nocturne.API.Services.Analytics;
 /// </param>
 /// <param name="IsUnknown">
 /// Whether what runs is not known: the piece has no known rate, or none runs and the last one ended only because
-/// <see cref="TempBasal.MaxDuration"/> passed, with no record of its end. False with no piece means no temp basal runs.
+/// <see cref="TempBasal.MaxDuration"/> passed, with no record of its end, or one that the reader may not see could run
+/// (<see cref="VisibleHistory.BasalReadableFrom"/>). False with no piece means no temp basal runs.
 /// </param>
 public readonly record struct RunningTempBasal(TempBasal? Piece, bool IsUnknown);
 
@@ -41,6 +42,7 @@ public sealed class CurrentBasalReader(
     InsulinDeliveryReader insulinDelivery,
     IApsSnapshotRepository apsSnapshots,
     ICategoryReadContext categoryReadContext,
+    TimeProvider timeProvider,
     ILogger<CurrentBasalReader> logger)
 {
     /// <summary>How far back a temp basal still marks the tenant as a pump user.</summary>
@@ -87,8 +89,11 @@ public sealed class CurrentBasalReader(
         var (tempBasals, suspensions) = await ReadRecordsAsync(ActingWindowStart(now), now, cancellationToken);
         if (PieceAt(tempBasals, suspensions, now) is not { } piece)
         {
+            var visibleFrom = categoryReadContext.HistoryVisibleFrom(timeProvider.GetUtcNow().ToUnixTimeMilliseconds());
             return new RunningTempBasal(
-                null, await EndedOnlyByTheCapAsync(tempBasals, suspensions, now, cancellationToken));
+                null,
+                now < VisibleHistory.BasalReadableFrom(visibleFrom)
+                || await EndedOnlyByTheCapAsync(tempBasals, suspensions, now, cancellationToken));
         }
 
         piece.ScheduledRate ??= await ReadScheduledRateAsync(now, cancellationToken);
@@ -127,7 +132,7 @@ public sealed class CurrentBasalReader(
         try
         {
             return await ReadAsync(
-                inputs.TempBasals, inputs.Suspensions, () => newestCycle, now, cancellationToken);
+                WithoutExtendedBoluses(inputs.TempBasals), inputs.Suspensions, () => newestCycle, now, cancellationToken);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -150,14 +155,18 @@ public sealed class CurrentBasalReader(
         long windowStart, long now, CancellationToken cancellationToken, bool stored = false)
     {
         var (from, to) = (windowStart.ToUtcDateTime(), now.ToUtcDateTime());
-        var tempBasals = stored
+        var tempBasals = WithoutExtendedBoluses(stored
             ? await insulinDelivery.ReadStoredTempBasalsAsync(from, to, cancellationToken)
-            : await insulinDelivery.ReadTempBasalsAsync(from, to, cancellationToken);
+            : await insulinDelivery.ReadTempBasalsAsync(from, to, cancellationToken));
         var suspensions = categoryReadContext.IsShare
             ? PumpSuspensions.None
             : await insulinDelivery.ReadPumpSuspensionsAsync(from, to, cancellationToken);
         return (tempBasals, suspensions);
     }
+
+    /// <summary>An extended bolus the pump gives beside its basal does not change the basal that runs.</summary>
+    private static List<TempBasal> WithoutExtendedBoluses(IEnumerable<TempBasal> temps) =>
+        [.. temps.Where(t => t.ExtendedBolusRate is null)];
 
     private static long ActingWindowStart(long now) => now - IIobCobReader.InsulinLookbackHours * LocalSlotBinning.HourMs;
 

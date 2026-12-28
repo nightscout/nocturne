@@ -33,7 +33,6 @@ public static class PreBolusSplit
     private const string CarbsIdPrefix = "prebolus-carbs-";
     private const string WriteBackCarbsIdPrefix = "prebolus-written-carbs-";
     private const double MaxPreBolusMinutes = 24 * 60;
-    private static readonly long MaxMills = DateTimeOffset.MaxValue.ToUnixTimeMilliseconds();
 
     /// <param name="treatment">The meal as sent.</param>
     /// <param name="identify">Settles the identity of a meal that is split.</param>
@@ -88,7 +87,7 @@ public static class PreBolusSplit
     public static IReadOnlyList<long> TimesOf(Treatment treatment) =>
         CarbsAt(treatment) is { } carbsAt ? [treatment.Mills, carbsAt] : [treatment.Mills];
 
-    private static bool KeepsBolus(Treatment treatment) => treatment.Insulin is > 0;
+    private static bool KeepsBolus(Treatment treatment) => treatment.Insulin is > 0 || ExtendedBolusPart.Of(treatment) is not null;
 
     private static long? CarbsAt(Treatment treatment) =>
         treatment.Carbs is > 0 ? CarbsAt(treatment.EventType, treatment.PreBolus, treatment.Mills) : null;
@@ -99,11 +98,12 @@ public static class PreBolusSplit
     /// </summary>
     public static long? CarbsAt(string? eventType, double? preBolus, long mills)
     {
-        if (!IsMealEventType(eventType?.Trim()) || OffsetOf(preBolus) is not { } offset || mills <= 0)
+        if (!IsMealEventType(eventType?.Trim()) || OffsetOf(preBolus) is not { } offset || mills <= 0
+            || !RepresentableInstant.Holds(mills))
             return null;
 
         var carbsAt = mills + (long)offset.TotalMilliseconds;
-        return carbsAt <= 0 || carbsAt > MaxMills ? null : carbsAt;
+        return carbsAt <= 0 || !RepresentableInstant.Holds(carbsAt) ? null : carbsAt;
     }
 
     /// <summary>How far <paramref name="preBolus"/> moves the carbs of a meal, or null for one that splits nothing: none, 0 or more than a day.</summary>
@@ -118,6 +118,7 @@ public static class PreBolusSplit
         if (CarbsAt(treatment) is not { } carbsAt || mealIdOf(treatment) is not { } mealId)
             return [treatment];
 
+        (treatment.MillsBeforeSplit, treatment.NotesBeforeSplit) = (treatment.Mills, treatment.Notes);
         if (!KeepsBolus(treatment))
         {
             treatment.Mills = carbsAt;

@@ -11,10 +11,8 @@ using Xunit;
 namespace Nocturne.API.Tests.Integration;
 
 /// <summary>Meals v1 serves as one, whose bolus and carbs do not go to Nightscout as one document.</summary>
-public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<TNightscout>
+public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNightscout>
 {
-    private const string Pump = "pump-connector";
-
     private async Task<JsonObject> OneServedAsync()
     {
         var body = await AuthenticatedClient.GetStringAsync($"/api/v1/treatments.json?{AnyCreatedAt}&count=100");
@@ -41,8 +39,6 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
         served[field] = value;
         await SendAsync(AuthenticatedClient, HttpMethod.Put, "/api/v1/treatments", served);
     }
-
-    private static (double Insulin, double Carbs) DoseOf(JsonObject document) => (Number(document, "insulin") ?? 0, Number(document, "carbs") ?? 0);
 
     [Theory]
     [InlineData("v1")]

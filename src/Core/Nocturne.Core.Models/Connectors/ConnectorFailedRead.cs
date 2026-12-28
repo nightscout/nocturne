@@ -30,6 +30,8 @@ public enum ConnectorRead
     BodyWeight,
     Sleep,
     Hydration,
+    PatientInsulins,
+    PatientDevices,
 
     /// <summary>Every type of treatment, from a source that serves them as one collection.</summary>
     Treatments,

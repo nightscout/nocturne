@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { EntryRecord } from "#lib/constants/entry-categories.js";
+  import { getRecordZone } from "#lib/hooks/record-zone.svelte.js";
   import { entryCategoryName } from "#lib/constants/entry-category-labels.svelte.js";
   import { getEntryStyle } from "#lib/constants/entry-categories.js";
   import { Badge } from "#lib/components/ui/badge/index.js";
@@ -18,11 +19,11 @@
     records: EntryRecord[];
     activeRecordId: string;
     onSwitch: (record: EntryRecord) => void;
-    /** The zone its times are read in; the viewer's when not given. */
-    timeZone?: string;
   }
 
-  let { records, activeRecordId, onSwitch, timeZone }: Props = $props();
+  let { records, activeRecordId, onSwitch }: Props = $props();
+
+  const zone = getRecordZone();
 
   function getPrimaryValue(r: EntryRecord): string {
     switch (r.kind) {
@@ -43,7 +44,7 @@
 
   function formatMills(mills: number | undefined): string {
     if (!mills) return "\u2014";
-    return formatDateTimeCompact(mills, timeZone);
+    return formatDateTimeCompact(mills, zone.current);
   }
 </script>
 

@@ -38,7 +38,7 @@ public partial class TestRunHangLimitTests
             var limits = file.Lines.Select(line => Limit().Match(line)).Where(match => match.Success).ToList();
             limits.Should().ContainSingle($"{file.Name} sets the variable its test runs pass");
             int.Parse(limits[0].Groups["minutes"].Value).Should()
-                .BeInRange(1, 9, "the shortest job that tests ends after 10 minutes")
+                .BeInRange(1, 9, "a run that hangs is stopped well before its job is")
                 .And.BeGreaterThan((int)ContainerStart.Limit.TotalMinutes, "a container that does not start is named first");
         }
     }

@@ -150,8 +150,12 @@ public sealed record StoredAt(Guid Id, DateTime At);
 /// which no longer describes the record once a live row of it is sent again.
 /// </param>
 /// <param name="Row">The row, or null from a lookup that does not name it.</param>
+/// <param name="Swept">
+/// Whether the system deleted the row, as it does when a connector or an app takes the record back. Such a row holds
+/// nothing against a new record, so it says only that upstream may still hold what was sent of the old one.
+/// </param>
 public sealed record WriteBackSendable(
-    string LegacyId, string? DataSource, string? SentFingerprint, bool Live = true, StoredAt? Row = null);
+    string LegacyId, string? DataSource, string? SentFingerprint, bool Live = true, StoredAt? Row = null, bool Swept = false);
 
 /// <summary>
 /// A V4 repository addressable by the legacy MongoDB <c>_id</c> its records were decomposed from.
@@ -221,7 +225,10 @@ public interface ILegacyKeyedRepository<TRecord>
     /// hashes into <paramref name="objectId"/>, the other shape of echoed id
     /// <see cref="GetByLegacyIdUuidPrefixAsync"/> describes.
     /// </summary>
-    /// <remarks>A scan that hashes every row, so it belongs behind every other lookup.</remarks>
+    /// <remarks>
+    /// On a table that stores no hash, and on any until <see cref="IWireHashBackfill"/> has walked the tenant, a scan that
+    /// hashes every row, so it belongs behind every other lookup.
+    /// </remarks>
     Task<TRecord?> GetByLegacyIdHashAsync(string objectId, CancellationToken ct = default);
 
     /// <summary>
@@ -280,7 +287,10 @@ public interface ILegacyKeyedRepository<TRecord>
     /// from before that was kept, one written live whose <see cref="IV4Record.DataSource"/> is not
     /// <paramref name="skippedSource"/>. A record only ever written by an import (a Nightscout migration,
     /// a connector's initial backfill) was never offered to write-back. A live record governs over
-    /// the user's deletion of the same id, and the latest of several deletions governs over the rest.
+    /// the user's deletion of the same id, and the latest of several deletions governs over the rest. An id that no record
+    /// holds is among them too while a row the system deleted keeps what was sent of it
+    /// (<see cref="WriteBackSendable.Swept"/>), but not a row of <paramref name="skippedSource"/>: upstream had that
+    /// record itself, and serves it again when it is there again.
     /// </summary>
     Task<IEnumerable<WriteBackSendable>> GetLegacyIdsWriteBackMaySendAsync(
         IReadOnlyCollection<string> legacyIds, string skippedSource, CancellationToken ct = default);
@@ -401,9 +411,9 @@ public interface ILegacyKeyedRepository<TRecord>
     /// <param name="notAfter">The newest time read, or null for no bound.</param>
     /// <param name="limit">The most records read.</param>
     /// <param name="auditedSince">
-    /// The earliest time from which the mutation audit log is complete, or null when it is never purged. In a table that
-    /// marks no edited fields a record changed since it was stored, and stored before that, reads as edited: the log can
-    /// no longer tell.
+    /// The earliest time from which the mutation audit log is complete, or null when it is never purged. In a table
+    /// that has no marks, or whose marks do not name every edit (<see cref="IPartlyMarkedEdits"/>), a record changed since
+    /// it was stored, and stored before that, reads as edited: the log can no longer tell.
     /// </param>
     /// <param name="ct">Cancels the read.</param>
     Task<IReadOnlyList<CopiedRecord>> GetNewestCopiedAsync(
@@ -416,6 +426,23 @@ public interface ILegacyKeyedRepository<TRecord>
     /// <inheritdoc cref="GetNewestCopiedAsync" path="/param[@name='auditedSince']"/>
     Task<IReadOnlyDictionary<string, DateTime>> GetChangedByPersonAsync(
         string source, DateTime from, DateTime to, DateTime? auditedSince, CancellationToken ct = default);
+
+    /// <summary>
+    /// Those of <paramref name="legacyIds"/> whose live record of <paramref name="source"/> may hold an edit of a person
+    /// that no mark names, so that a write by the marks could undo it.
+    /// </summary>
+    /// <inheritdoc cref="GetNewestCopiedAsync" path="/param[@name='auditedSince']"/>
+    Task<IReadOnlySet<string>> GetUnmarkedEditsAsync(
+        string source, IReadOnlyCollection<string> legacyIds, DateTime? auditedSince, CancellationToken ct = default);
+
+    /// <summary>
+    /// The records of <paramref name="source"/>, stored from <paramref name="storedSince"/> on, whose time a person
+    /// changed, by legacy id, each with the time it was stored with, as long as the audit log holds it. Those a person
+    /// deleted later too.
+    /// </summary>
+    /// <inheritdoc cref="GetNewestCopiedAsync" path="/param[@name='auditedSince']"/>
+    Task<IReadOnlyDictionary<string, DateTime>> GetMovedByPersonAsync(
+        string source, DateTime storedSince, DateTime? auditedSince, CancellationToken ct = default);
 
     /// <summary>As <see cref="DeleteFromSourceAsync"/>, but a record a person edited stays.</summary>
     /// <inheritdoc cref="GetNewestCopiedAsync" path="/param[@name='auditedSince']"/>

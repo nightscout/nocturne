@@ -74,7 +74,7 @@
   import CalendarDays from "@lucide/svelte/icons/calendar-days";
 
   import { EditorActionBar } from "#lib/components/layout/index.js";
-  import { EmptyState } from "#lib/components/shared/index.js";
+  import { EmptyState, ReadFailed, ReadPending } from "#lib/components/shared/index.js";
   import ConditionNumberInput from "#lib/components/alerts/ConditionNumberInput.svelte";
   import RuleBuilder from "#lib/components/alerts/RuleBuilder.svelte";
   import AutoResolveSection from "#lib/components/alerts/AutoResolveSection.svelte";
@@ -103,6 +103,7 @@
     passesDnd,
     buildBody,
     freshnessIssue,
+    markChannelsSaved,
     markSaved,
     renotifyIssue,
     toReplayRule,
@@ -129,7 +130,13 @@
   // As text, so that no edit in the editor can reach it.
   let savedBody = $state<string | null>(null);
   let savedEnabled = $state(true);
-  const isDirty = $derived(savedBody === null || JSON.stringify(buildBody(editor)) !== savedBody);
+  // A stored channel that is removed and added again sends the same body, but only the answer to a
+  // save says whether it has stopped.
+  const isDirty = $derived(
+    savedBody === null ||
+      JSON.stringify(buildBody(editor)) !== savedBody ||
+      editor.channels.some((c) => c.id === undefined)
+  );
 
   // Queries — fire on the server during SSR, results land in cache for hydration.
   const rulesQuery = getRules();
@@ -153,7 +160,6 @@
     otherRules.map((r) => ({ id: r.id ?? "", name: r.name ?? unnamedLabel() }))
   );
   const history = $derived<HistoryExcursionResponse[]>(historyQuery.current?.items ?? []);
-  const historyLoading = $derived(historyQuery.current === undefined);
 
   // Ready once the rule has seeded the editor, not when `ruleQuery.current` is set: the derived
   // can re-run and hand the template a fresh query that never starts, while the seeding effect
@@ -253,10 +259,12 @@
     // The person can go on editing, or open another alert, until the answer comes.
     const sent = $state.snapshot(editor);
     try {
-      await updateRule({ id, request: buildBody(sent) });
+      const stored = await updateRule({ id, request: buildBody(sent) });
       if (seededId === id) {
         markSaved(editor, sent);
         markSaved(sent, sent);
+        markChannelsSaved(editor, sent, stored?.channels);
+        markChannelsSaved(sent, sent, stored?.channels);
         savedBody = JSON.stringify(buildBody(sent));
         savedEnabled = sent.isEnabled;
         toChange = [];
@@ -854,10 +862,13 @@
           </CardDescription>
         </CardHeader>
         <CardContent class="space-y-1.5">
-          {#if historyLoading}
-            <div class="flex items-center justify-center py-4 text-muted-foreground">
-              <Loader2 class="h-4 w-4 animate-spin" />
-            </div>
+          {#if historyQuery.current === undefined && historyQuery.error}
+            <ReadFailed
+              compact
+              message="Could not load the past alerts. Reload the page to try again."
+            />
+          {:else if historyQuery.current === undefined}
+            <ReadPending />
           {:else if history.length === 0}
             <EmptyState
               art="clock"

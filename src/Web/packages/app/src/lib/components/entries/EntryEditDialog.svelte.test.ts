@@ -1,9 +1,10 @@
 import type {} from "@vitest/browser-playwright";
-import { tick } from "svelte";
+import { tick, type Component } from "svelte";
 import { overlayFocused, renderDialog as render } from "#lib/test-utils/overlay-focus.js";
 import { cdp, page, userEvent } from "vitest/browser";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { page as pageState } from "$app/state";
+import RecordZone from "#lib/test-stubs/RecordZone.test-stub.svelte";
 import { BolusType, DataSourceKind, DeviceEventType } from "#lib/api/index.js";
 import type { EntryRecord } from "#lib/constants/entry-categories.js";
 import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
@@ -371,6 +372,31 @@ describe("EntryEditDialog saves", () => {
     });
   });
 
+  it("shows and takes the time on the clock of the page's records", async () => {
+    await render(RecordZone, {
+      component: EntryEditDialog as unknown as Component<Record<string, unknown>>,
+      given: {
+        open: true,
+        entry: null,
+        initialMills: Date.parse("2026-03-14T20:15:00Z"),
+        onClose: () => {},
+      },
+      zone: "Asia/Kathmandu",
+    });
+
+    const time = page.getByLabelText("Date & time");
+    await expect.element(time).toHaveValue("2026-03-15T02:00");
+    await expect.element(page.getByText(/in the Asia\/Kathmandu time zone/)).toBeVisible();
+    await time.fill("2026-03-15T03:00");
+    await enterMeal();
+    await saveButton().click();
+
+    await vi.waitFor(() => expect(handlers["bolus.create"]).toHaveBeenCalledOnce());
+    expect(handlers["bolus.create"].mock.calls[0][0]).toMatchObject({
+      timestamp: "2026-03-14T21:15:00.000Z",
+    });
+  });
+
   it("stops saving and stays open when the server refuses a record", async () => {
     handlers["bolus.create"].mockRejectedValueOnce({
       status: 400,
@@ -424,6 +450,51 @@ describe("EntryEditDialog saves", () => {
         });
       }
     });
+  });
+
+  it("sends the offset of the page's zone, and the insulins of its day, where the page names one", async () => {
+    // 02:00 on 15 March in Kathmandu, where 14 March is over.
+    const initialMills = Date.parse("2026-03-14T20:15:00Z");
+    pageState.data.reportTimeZone = "Asia/Kathmandu";
+    insulins.current = [
+      { id: "d", name: "Lantus", role: "Basal", isCurrent: false, endDate: "2026-03-14" },
+      {
+        id: "0192f0e4-0000-7000-8000-0000000000e1",
+        name: "Tresiba",
+        role: "Basal",
+        isCurrent: true,
+        startDate: "2026-03-15",
+      },
+    ];
+    try {
+      await render(RecordZone, {
+        component: EntryEditDialog as unknown as Component<Record<string, unknown>>,
+        given: { open: true, entry: null, initialMills, onClose: () => {} },
+        zone: "Asia/Kathmandu",
+      });
+      for (const name of ["BG checks", "Notes", "Device events", "Long-acting injection"]) {
+        await page.getByRole("button", { name: "Add section" }).click();
+        await page.getByRole("menuitem", { name }).click();
+      }
+      await enterMeal();
+      await page.getByLabelText("Glucose").fill("120");
+      await page.getByLabelText("Units (U)").fill("10");
+      await page.getByText("Select insulin...").last().click();
+      await expect.element(page.getByRole("option", { name: /Lantus/ })).not.toBeInTheDocument();
+      await page.getByRole("option", { name: /Tresiba/ }).click();
+      await saveButton().click();
+
+      for (const kind of ["bolus", "carbs", "bgCheck", "note", "deviceEvent", "basalInjection"]) {
+        await vi.waitFor(() => expect(handlers[`${kind}.create`], kind).toHaveBeenCalledOnce());
+        expect(handlers[`${kind}.create`].mock.calls[0][0], kind).toMatchObject({
+          timestamp: "2026-03-14T20:15:00.000Z",
+          utcOffset: 345,
+        });
+      }
+    } finally {
+      delete pageState.data.reportTimeZone;
+      insulins.current = [];
+    }
   });
 
   it.each([330, undefined])("keeps the offset of a stored record, %s", async (utcOffset) => {
@@ -1228,6 +1299,105 @@ describe("EntryEditDialog saves", () => {
       expect(handlers["bgCheck.update"]).not.toHaveBeenCalled();
       expect(handlers["bolus.update"]).toHaveBeenCalledOnce();
       expect(commands["carbs.remove"]).toHaveBeenCalledOnce();
+    });
+
+    describe("with a long-acting injection", () => {
+      const injection: EntryRecord = {
+        kind: "basalInjection",
+        data: {
+          id: id(6),
+          mills: at,
+          utcOffset: 60,
+          units: 18,
+          notes: "Left leg",
+          dataSource: "manual",
+          correlationId: GROUP,
+          insulinContext: { patientInsulinId: id(7), insulinName: "Lantus" },
+        },
+      };
+      const parts = [bolus, carbs, injection];
+      const stored = {
+        id: id(6),
+        request: {
+          timestamp: new Date(at).toISOString(),
+          utcOffset: 60,
+          units: 18,
+          notes: "Left leg",
+          dataSource: "manual",
+          patientInsulinId: id(7),
+        },
+      };
+
+      async function openBy(entry: EntryRecord) {
+        const onClose = vi.fn();
+        const correlatedRecords = parts.filter((part) => part !== entry);
+        await render(EntryEditDialog, { open: true, entry, correlatedRecords, onClose });
+        return onClose;
+      }
+
+      it.each(parts.map((entry) => ({ kind: entry.kind, entry })))(
+        "opened by its $kind shows all three, and a save without a change keeps the injection",
+        async ({ entry }) => {
+          const onClose = await openBy(entry);
+
+          await expect.element(page.getByLabelText("Insulin (U)")).toHaveValue(4);
+          await expect.element(page.getByLabelText("Carbs (g)")).toHaveValue(45);
+          await expect.element(page.getByLabelText("Units (U)")).toHaveValue(18);
+          await expect.element(page.getByLabelText("Notes")).toHaveValue("Left leg");
+          await expect.element(page.getByText("Lantus")).toBeVisible();
+          await save.click();
+
+          await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+          expect(handlers["basalInjection.update"]).toHaveBeenCalledOnce();
+          expect(received("basalInjection.update")).toEqual(stored);
+          expect(handlers["basalInjection.create"]).not.toHaveBeenCalled();
+          expect(commands["basalInjection.remove"]).not.toHaveBeenCalled();
+        }
+      );
+
+      it("keeps the injection as it is stored when only the carbs are changed", async () => {
+        const onClose = await openBy(bolus);
+
+        await page.getByLabelText("Carbs (g)").fill("50");
+        await save.click();
+
+        await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+        expect(received("carbs.update")).toMatchObject({ id: id(2), request: { carbs: 50 } });
+        expect(received("basalInjection.update")).toEqual(stored);
+      });
+
+      it("changes only the injection when only its units are changed", async () => {
+        const onClose = await openBy(bolus);
+
+        await page.getByLabelText("Units (U)").fill("20");
+        await save.click();
+
+        await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+        expect(received("basalInjection.update")).toEqual({
+          ...stored,
+          request: { ...stored.request, units: 20 },
+        });
+        expect(received("bolus.update")).toMatchObject({ id: id(1), request: { insulin: 4 } });
+        expect(received("carbs.update")).toMatchObject({ id: id(2), request: { carbs: 45 } });
+      });
+
+      it.each([
+        { part: "long-acting injection", kind: "basalInjection", recordId: id(6) },
+        { part: "insulin", kind: "bolus", recordId: id(1) },
+        { part: "carbs", kind: "carbs", recordId: id(2) },
+      ])("deletes only the $part when only it is removed", async ({ part, kind, recordId }) => {
+        const onClose = await openBy(bolus);
+
+        await page.getByRole("button", { name: `Remove ${part}` }).click();
+        await save.click();
+
+        await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+        for (const other of ["bolus", "carbs", "basalInjection"]) {
+          const removed = other === kind;
+          expect(commands[`${other}.remove`].mock.calls).toEqual(removed ? [[recordId]] : []);
+          expect(handlers[`${other}.update`]).toHaveBeenCalledTimes(removed ? 0 : 1);
+        }
+      });
     });
 
     describe("Delete", () => {

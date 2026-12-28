@@ -331,6 +331,21 @@ public sealed class RuntimeOpenApiDocumentTests : IClassFixture<AuthenticationTe
         }
     }
 
+    [Theory]
+    [InlineData("/api/oauth/device-info", "get")]
+    [InlineData("/api/oauth/client-info", "get")]
+    [InlineData("/api/oauth/grants/{grantId}", "delete")]
+    [InlineData("/api/oauth/grants/{grantId}", "patch")]
+    public async Task An_OAuth_endpoint_that_finds_nothing_answers_404_with_an_OAuth_error(string path, string method)
+    {
+        var responses = (await DocumentAsync("nocturne"))
+            .GetProperty("paths").GetProperty(path).GetProperty(method).GetProperty("responses");
+
+        responses.EnumerateObject().Select(response => response.Name).Should().Contain("404");
+        responses.GetProperty("404").GetProperty("content").GetProperty("application/json")
+            .GetProperty("schema").GetProperty("$ref").GetString().Should().Be("#/components/schemas/OAuthError");
+    }
+
     private static void Walk(JsonElement element, string path, List<string> mixed)
     {
         switch (element.ValueKind)

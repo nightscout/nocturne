@@ -10,6 +10,7 @@ using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Extensions;
+using Nocturne.Infrastructure.Data.Mappers;
 using Nocturne.Infrastructure.Data.Services.Deduplication;
 using Nocturne.Infrastructure.Data.Services;
 
@@ -104,8 +105,9 @@ public abstract class SyncUpsertRepositoryBase<TModel, TEntity> : SyncKeyedRepos
                 if (hidden)
                     RefuseMoveIntoWindow(ctx, existing);
                 var flips = new StreamFlips();
-                IReadOnlyCollection<Type> regrouped = [];
+                IReadOnlyList<RegroupedRecord> regrouped = [];
                 var left = TreatmentGroups.LeftBy(ctx, [existing]);
+                var moved = TreatmentGroups.MovedAmong(ctx, [existing]);
                 if (ctx.HistoryClamped || left.Count > 0)
                     await ctx.ExecuteInTransactionJudgedByCommitAsync(
                         token => ctx.WriteWithHistoryClampLiftedAsync(
@@ -121,10 +123,9 @@ public abstract class SyncUpsertRepositoryBase<TModel, TEntity> : SyncKeyedRepos
                 else
                     await SaveWriteAsync(ctx, existing, before.Timestamp, flips, ct);
                 var upserted = hidden ? AsSent(entity, existing) : ToDomain(existing);
-                if (regrouped.Count > 0)
-                    await ReportWrittenAsync(regrouped);
                 // A single explicit upsert always broadcasts (no material-change gate on the single path).
-                await RaiseBroadcastAsync([], [upserted], [], origin, ct, vacated: [before], hidden: HiddenCopies([existing]));
+                await RaiseBroadcastAsync([], [upserted], [], origin, ct, vacated: [before], hidden: HiddenCopies([existing]),
+                    regrouped: [.. moved, .. regrouped]);
                 await AnnouncePromotedAsync(flips.Promoted, [existing.Id], origin, ct);
                 return new SyncUpsert<TModel>(upserted, Created: false);
             }
@@ -441,7 +442,9 @@ public abstract class SyncUpsertRepositoryBase<TModel, TEntity> : SyncKeyedRepos
             [], changed, [], origin, ct,
             vacated: split.Vacated,
             hidden: moves.HiddenWith(HiddenCopies(split.MateriallyChanged)),
-            joined: moves.Joined);
+            joined: moves.Joined,
+            outranked: moves.Hidden,
+            separated: await LoadSeparatedAsync(moves));
         await AnnounceShownAsync(moves, split.MateriallyChanged, [], origin, ct);
         return changed;
     }
@@ -566,6 +569,81 @@ public abstract class SyncUpsertRepositoryBase<TModel, TEntity> : SyncKeyedRepos
     /// <see cref="KeepsRowsMatchedByLegacyId"/>.
     /// </remarks>
     protected override async Task<UpsertSplit> SplitUpsertsAsync(
+        NocturneDbContext ctx, List<TEntity> entities, IReadOnlySet<Guid> matchedByLegacyId, CancellationToken ct) =>
+        await WithoutRepeatsOfDeletedAsync(ctx, await SplitBySyncKeyAsync(ctx, entities, matchedByLegacyId, ct), ct);
+
+    /// <summary>The records of <paramref name="rows"/> that their source can hold several times (<see cref="MatchCriteria.RepeatableAt"/>).</summary>
+    private static List<(TEntity Row, MatchCriteria Criteria)> RepeatableAmong(IEnumerable<TEntity> rows)
+    {
+        var candidates = rows.Where(e => MatchCriteriaMapper.RepeatsEvents(e.DataSource)).ToList();
+        return DuplicateGroupPrimaries.RecordTypeOf<TEntity>() is { } recordType
+            ? [.. candidates.Zip(LinkedRecordTypes.InputsOf(recordType, candidates), (row, input) => (row, input.Criteria))
+                .Where(e => e.Criteria.RepeatableAt is not null)]
+            : [];
+    }
+
+    /// <summary>
+    /// The records of a source that repeats events that were written after they were last judged: their time and amount
+    /// say whether two of them are one event. The link's stamp says when that was, so one whose judging failed is judged
+    /// when the source sends it next. A link that is gone, as one is after a day alone in its group, says nothing, so a row
+    /// written again since it was stored is judged and linked.
+    /// </summary>
+    protected override async Task<IReadOnlyList<TEntity>> JudgedAgainAsync(
+        NocturneDbContext ctx, IReadOnlyList<TEntity> read, IReadOnlyList<TEntity> changed, CancellationToken ct)
+    {
+        var repeatable = RepeatableAmong(read).Where(e => !e.Criteria.RepeatableChanged).Select(e => e.Row).ToList();
+        if (repeatable.Count == 0 || DuplicateGroupPrimaries.RecordTypeOf<TEntity>() is not { } recordType)
+            return [];
+
+        var judged = await LinkedRecordTypes.LinkedAtAsync(ctx, recordType, [.. repeatable.Select(e => e.Id)], ct);
+        return
+        [
+            .. repeatable.Where(e => judged.TryGetValue(e.Id, out var at)
+                ? at < e.SysUpdatedAt
+                : changed.Contains(e) || e.SysUpdatedAt - e.SysCreatedAt > TimeSpan.FromMinutes(1)),
+        ];
+    }
+
+    /// <summary>
+    /// Leaves out each new record that repeats, to the same time and amount, one a person deleted
+    /// (<see cref="DuplicateMatching.IsRepeat"/>), as that one is, unless another copy of it is live: then they deleted
+    /// a copy, and the new one joins what is left.
+    /// </summary>
+    private static async Task<UpsertSplit> WithoutRepeatsOfDeletedAsync(
+        NocturneDbContext ctx, UpsertSplit split, CancellationToken ct)
+    {
+        var repeatable = RepeatableAmong(split.ToInsert);
+        if (repeatable.Count == 0 || DuplicateGroupPrimaries.RecordTypeOf<TEntity>() is not { } recordType)
+            return split;
+
+        var sources = repeatable.Select(e => e.Row.DataSource).Distinct().ToArray();
+        var times = repeatable.Select(e => RecordTime.AtMillisecond(e.Row.Timestamp)).Distinct().ToArray();
+        var deleted = await ctx.UserTombstones<TEntity>()
+            .Where(e => sources.Contains(e.DataSource) && times.Contains(e.Timestamp))
+            .Select(e => e.Id)
+            .ToListAsync(ct);
+        if (deleted.Count == 0)
+            return split;
+
+        var live = await ctx.Set<TEntity>().AsNoTracking()
+            .Where(e => sources.Contains(e.DataSource) && times.Contains(e.Timestamp))
+            .Select(e => e.Id)
+            .ToListAsync(ct);
+        var info = await LinkedRecordTypes.LoadRecordInfoAsync(ctx, recordType, [.. deleted, .. live], ct);
+        await LinkedRecordTypes.MarkPersonActsAsync(ctx, recordType, info, ct);
+        var refused = repeatable
+            .Where(e => deleted.Exists(id => DuplicateMatching.IsRepeat(recordType, info[id].Given, e.Criteria, exact: true))
+                && !live.Exists(id => DuplicateMatching.IsRepeat(recordType, info[id].Given, e.Criteria, exact: true)))
+            .Select(e => e.Row)
+            .ToHashSet();
+        return split with
+        {
+            ToInsert = [.. split.ToInsert.Where(e => !refused.Contains(e))],
+            SkippedDeleted = split.SkippedDeleted + refused.Count,
+        };
+    }
+
+    private async Task<UpsertSplit> SplitBySyncKeyAsync(
         NocturneDbContext ctx, List<TEntity> entities, IReadOnlySet<Guid> matchedByLegacyId, CancellationToken ct)
     {
         var now = ctx.Clock.GetUtcNow();

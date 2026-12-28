@@ -1,6 +1,6 @@
 <script lang="ts">
   import { createMessageState } from "#lib/hooks/message-state.svelte.js";
-  import type { Snippet } from "svelte";
+  import { untrack, type Snippet } from "svelte";
   import type { AvailableConnector } from "@nocturne/api-client";
   import {
     getAllConnectorStatus,
@@ -23,7 +23,6 @@
     getConnectorDataSummary,
   } from "#lib/api/generated/services.generated.remote.js";
   import { getMyPermissions } from "#lib/api/generated/myPermissions.generated.remote.js";
-  import { canChangeTenantSettings } from "#lib/authorization/tenant-settings.js";
   import { canSetUpConnectors } from "#lib/authorization/connector-setup.js";
   import { satisfiesScope } from "#lib/authorization/scopes.js";
   import { describeSubmitError, errorFields } from "#lib/forms/submit-error.js";
@@ -56,6 +55,7 @@
   import ConnectorSelectionGrid from "#lib/components/connectors/ConnectorSelectionGrid.svelte";
   import { EmptyState } from "#lib/components/shared/index.js";
   import MyLifeEndingNotice from "#lib/components/connectors/MyLifeEndingNotice.svelte";
+  import TidepoolFingerSticksNotice from "#lib/components/connectors/TidepoolFingerSticksNotice.svelte";
   import ConnectorDangerZone from "#lib/components/connectors/ConnectorDangerZone.svelte";
   import HistoryReach from "#lib/components/connectors/HistoryReach.svelte";
   import { resolve } from "$app/paths";
@@ -124,12 +124,6 @@
   // Asked here rather than read from the layout: the setup wizard signs the owner in without a
   // navigation, so the layout's grant is the anonymous one until the next page load.
   const permissionsQuery = getMyPermissions();
-  const canManage = $derived(
-    canChangeTenantSettings(
-      permissionsQuery.current?.scopes,
-      permissionsQuery.current?.refusedAsDemoSubject
-    )
-  );
   const canSetUp = $derived(
     canSetUpConnectors(
       permissionsQuery.current?.scopes,
@@ -213,24 +207,66 @@
   // CareLink uses a browser-based sign-in (manual-paste OAuth) instead of a stored password.
   const isCareLink = $derived(connectorInfo?.id?.toLowerCase() === "carelink");
   const isMyLife = $derived(connectorInfo?.id?.toLowerCase() === "mylife");
+  const isTidepool = $derived(connectorInfo?.id?.toLowerCase() === "tidepool");
+
+  /** Whether the last CareLink sign-in put another username in the form. */
+  let careLinkNameReplaced = $state(false);
+  /** Whether a CareLink sign-in waits for the save that completes the setup. */
+  let careLinkSignedIn = $state(false);
+  let configForm = $state<ReturnType<typeof ConnectorConfigForm>>();
 
   function onCareLinkConnected(info: {
     server: "EU" | "US";
     username?: string | null;
     country?: string | null;
+    typed?: boolean;
   }) {
-    // The region is not a preference here — it is the CareLink cloud the stored tokens belong to,
-    // and the server has already recorded it. Leaving a stale value in the form would let a save
-    // put it back, pointing every data request at a host that rejects those tokens.
-    configuration = { ...configuration, server: info.server };
-    // Auto-fill identity the sign-in discovered, without clobbering anything already set.
-    if (info.username && !configuration.username) {
-      configuration = { ...configuration, username: info.username };
-    }
-    if (info.country && !configuration.countryCode) {
-      configuration = { ...configuration, countryCode: info.country.toLowerCase() };
-    }
+    const entered = String(configuration.username ?? "").trim();
+    careLinkNameReplaced =
+      !info.typed &&
+      !!info.username &&
+      !!entered &&
+      entered.toLowerCase() !== info.username.toLowerCase();
+
+    const account: Record<string, unknown> = { server: info.server };
+    if (info.username) account.username = info.username;
+    if (info.country) account.countryCode = info.country.toLowerCase();
+    takeCareLinkAccount(account);
   }
+
+  /**
+   * Shows an account that the server has stored beside its token. An older value left in the form
+   * would be saved over it, and the token would not be used.
+   */
+  function takeCareLinkAccount(account: Record<string, unknown>) {
+    careLinkSignedIn = true;
+    if (configForm) configForm.takeStored(account);
+    else configuration = { ...configuration, ...account };
+  }
+
+  function forgetCareLinkSignIn() {
+    careLinkNameReplaced = false;
+    careLinkSignedIn = false;
+  }
+
+  /** The stored CareLink account the form last took. */
+  let takenAccount: string | undefined;
+
+  // The desktop app stores the account it signed in without this page, so a refreshed configuration
+  // can name another account than the form does.
+  $effect(() => {
+    if (!isCareLink || seededConnectorId !== activeId) return;
+    const { server, username, countryCode } = storedConfiguration;
+    const account = JSON.stringify([server, username, countryCode]);
+    if (takenAccount !== undefined && takenAccount !== account && username) {
+      untrack(() => {
+        const shown = [configuration.server, configuration.username, configuration.countryCode];
+        if (JSON.stringify(shown) !== account)
+          takeCareLinkAccount({ server, username, countryCode });
+      });
+    }
+    takenAccount = account;
+  });
 
   // --- UI state ---
   let isSaving = $state(false);
@@ -303,6 +339,7 @@
       configuration = getDefaultsFromSchema(s);
     }
     secrets = {};
+    forgetCareLinkSignIn();
     seededConnectorId = id;
   });
 
@@ -368,6 +405,7 @@
 
       // Secrets are write-only — drop the entered values once they're stored.
       secrets = {};
+      forgetCareLinkSignIn();
       message.success("Configuration saved", { wash: true });
 
       if (primaryAction === "save-and-finish") onComplete?.();
@@ -408,6 +446,7 @@
     seededConnectorId = undefined;
     configuration = {};
     secrets = {};
+    forgetCareLinkSignIn();
     message.clear();
   }
 </script>
@@ -461,6 +500,8 @@
 
       {#if isMyLife}
         <MyLifeEndingNotice {historyCardId} />
+      {:else if isTidepool}
+        <TidepoolFingerSticksNotice />
       {/if}
 
       <MessageBanner message={message.current} />
@@ -502,12 +543,11 @@
       {/if}
 
       <!-- CareLink browser-based sign-in -->
-      {#if isCareLink && canManage}
-        <CareLinkConnectPanel onConnected={onCareLinkConnected} />
-      {:else if isCareLink && canSetUp}
-        <ReadOnlyNotice data-testid="carelink-read-only">
-          Only members who can manage this site's settings can sign in to CareLink.
-        </ReadOnlyNotice>
+      {#if isCareLink && canSetUp}
+        <CareLinkConnectPanel
+          onConnected={onCareLinkConnected}
+          onReturn={() => void configQuery?.refresh().catch(() => {})}
+        />
       {/if}
 
       <!-- Configuration Form -->
@@ -526,6 +566,16 @@
             <span>
               Saving a Nightscout API secret here does not create an API secret for uploaders.
             </span>
+          </p>
+        {/if}
+        {#if careLinkNameReplaced}
+          <p
+            class="flex items-start gap-2 text-sm text-muted-foreground"
+            data-testid="carelink-name-replaced"
+            role="status"
+          >
+            <Info class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+            <span>CareLink gave this username. It replaces the name that you entered.</span>
           </p>
         {/if}
         {#if secretInUseStopsAt}
@@ -551,6 +601,7 @@
           <SettingsPageSkeleton cardCount={1} />
         {:else if seededConnectorId === activeId}
           <ConnectorConfigForm
+            bind:this={configForm}
             connectorId={activeId}
             {schema}
             bind:configuration
@@ -565,6 +616,7 @@
             {storedConfiguration}
             {fieldErrors}
             {variant}
+            needsSave={careLinkSignedIn && primaryAction === "save-and-finish"}
             onSave={handleSave}
           />
         {:else}

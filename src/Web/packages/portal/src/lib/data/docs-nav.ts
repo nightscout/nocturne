@@ -168,6 +168,7 @@ export const DOCS_NAV_SECTIONS: DocsNavSection[] = [
     title: "Configuration",
     items: [
       { href: "/docs/configuration", label: "Configuration guide" },
+      { href: "/docs/usage-report", label: "Usage report" },
       { href: "/docs/page-counts", label: "Page counts" },
       { href: "/docs/updates", label: "Database updates as a separate step" },
     ],

@@ -14,17 +14,11 @@ namespace Nocturne.Core.Contracts.Events;
 /// </remarks>
 public interface ITreatmentUpstreamDeletion
 {
-    /// <summary>
-    /// Whether the upstream answered a write of the tenant in the last minutes, as this process remembers it: no
-    /// read is made, and it is false while write-back is off.
-    /// </summary>
-    bool HasSentLately { get; }
-
     /// <param name="deleted">The treatment as reads served it before the delete.</param>
-    /// <param name="legacyIds">
-    /// The legacy ids of the deleted records whose upstream copy may be deleted. Only the copies of
-    /// these are removed, whatever legacy id <paramref name="deleted"/> carries.
+    /// <param name="documents">
+    /// The documents that may be deleted, each by the legacy id, or else the uuid, of the record it was sent for. No other
+    /// is removed, whatever legacy id <paramref name="deleted"/> carries.
     /// </param>
     /// <param name="ct">Cancels the operation.</param>
-    Task DeleteUpstreamAsync(Treatment deleted, IReadOnlyCollection<string> legacyIds, CancellationToken ct = default);
+    Task DeleteUpstreamAsync(Treatment deleted, IReadOnlyCollection<SentDocument> documents, CancellationToken ct = default);
 }

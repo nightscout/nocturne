@@ -67,7 +67,7 @@ public sealed record V3CollectionStorage(IReadOnlyList<Type> Entities, bool Eras
 {
     /// <summary>
     /// The entities whose rows share a document's correlation id and are deleted and erased with it,
-    /// but which no v3 read serves, so the retention purge still takes their deleted rows.
+    /// but which no v3 read serves, so the retention purge still takes the rows a user deleted.
     /// </summary>
     public IReadOnlyList<Type> PurgeableParts { get; init; } = [];
 }

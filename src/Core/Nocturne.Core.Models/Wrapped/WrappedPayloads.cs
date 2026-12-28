@@ -1,3 +1,5 @@
+using Nocturne.Core.Models.V4;
+
 namespace Nocturne.Core.Models.Wrapped;
 
 // Units and indexes as stated at the top of WrappedStory.cs.
@@ -23,7 +25,8 @@ public sealed record WrappedLoopPayload(int Changes, int Unannounced);
 /// <param name="HourlyLoopShare">24 entries, whole percents, null for an hour with no insulin.</param>
 public sealed record WrappedSharedWorkPayload(double NightLoopPercent, double DayYouPercent, IReadOnlyList<double?> HourlyLoopShare);
 
-public sealed record WrappedGlucosePoint(double Mgdl, int Minute);
+/// <param name="OutsideSensorRange">The side of the sensor's range the reading was past, so the value is a stand-in; null when it was measured.</param>
+public sealed record WrappedGlucosePoint(double Mgdl, int Minute, SensorRangeSide? OutsideSensorRange = null);
 
 /// <param name="Trace">288 samples.</param>
 public sealed record WrappedBestDayPayload(
@@ -135,7 +138,7 @@ public sealed record WrappedFiveInARowPayload(int Count, IReadOnlyList<WrappedSa
 
 /// <param name="Nth">100,000, 50,000 or 25,000.</param>
 /// <param name="At">Local time of that reading.</param>
-public sealed record WrappedMilestonePayload(int Nth, DateTime At, double Mgdl);
+public sealed record WrappedMilestonePayload(int Nth, DateTime At, double Mgdl, SensorRangeSide? OutsideSensorRange = null);
 
 public sealed record WrappedFlattestHourPayload(DateOnly Date, int Day, int StartMinute, double MovedMgdl, IReadOnlyList<double?> Trace);
 

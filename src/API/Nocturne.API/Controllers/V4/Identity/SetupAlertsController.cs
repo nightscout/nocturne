@@ -63,7 +63,7 @@ public class SetupAlertsController(AlertSetupService alerts) : ControllerBase
     [DenyDemoSubject]
     [RequireScope(true, Scope.FullAccess, Scope.AlertsReadWrite)]
     [HttpPost("test")]
-    [RemoteCommand]
+    [RemoteCommand(Invalidates = ["GetAlertSetup"])]
     [ProducesResponseType(typeof(AlertSetupTest), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status409Conflict)]

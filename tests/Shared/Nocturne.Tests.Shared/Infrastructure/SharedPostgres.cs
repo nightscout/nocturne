@@ -163,7 +163,7 @@ public static class SharedPostgres
 
     private static async Task<Server> StartContainerAsync()
     {
-        var container = new PostgreSqlBuilder("postgres:17.12")
+        var container = new PostgreSqlBuilder(TestImages.Postgres)
             .WithDatabase(EmptyTemplate)
             .WithUsername("postgres")
             .WithPassword(SuperPassword)
@@ -488,7 +488,7 @@ public static class SharedPostgres
                 Username = user,
                 Password = password,
                 IncludeErrorDetail = true,
-                // Nothing drops a finished fixture's database, so its pools' idle connections hold
+                // Only a MigratedDatabase is dropped when its fixture is done. The idle connections to any other hold
                 // server slots until pruned. Three pruning samples, so one idle between leases is kept.
                 ConnectionIdleLifetime = 30,
             }.ConnectionString;

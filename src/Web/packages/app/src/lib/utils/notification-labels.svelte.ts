@@ -38,6 +38,9 @@ const labelTexts = (): Record<NotificationLabel, string> => ({
   [NotificationLabel.MyLifeCloudEnding]: "mylife Cloud ends",
   [NotificationLabel.MyLifeCloudEndingSubtitle]:
     "The end date is December 31, 2026 in Australia and Canada, and soon in other countries. Open the mylife connector to copy your older history while mylife Cloud answers. The page also tells you how to get new data through Glooko.",
+  [NotificationLabel.FingerSticksOnly]: "Glucose alerts need a sensor",
+  [NotificationLabel.FingerSticksOnlySubtitle]:
+    "Nocturne gets finger sticks from Tidepool, but no sensor readings. Glucose alerts and time in range use only sensor readings, so they do not work without a sensor. Nocturne shows your finger sticks as BG checks.",
   [NotificationLabel.OpenAlerts]: "Open alerts",
   [NotificationLabel.AlertUnevaluableSubtitle]:
     "This rule cannot run as set, so it sends no alerts.",
@@ -70,6 +73,7 @@ const labelTexts = (): Record<NotificationLabel, string> => ({
   [NotificationLabel.RelayEnding]: "Nocturne Relay stops",
   [NotificationLabel.RelayDown]: "Nocturne Relay does not send alerts",
   [NotificationLabel.RelayRestored]: "Nocturne Relay sends alerts again",
+  [NotificationLabel.FallbackFailed]: "A fallback channel does not work",
   [NotificationLabel.RelayDiscordNotLinked]: "Your Discord alerts do not arrive",
   [NotificationLabel.TeamRenamed]: "A team has a new name",
   [NotificationLabel.TeamStaffJoined]: "A team has new staff",
@@ -93,6 +97,12 @@ const labelTexts = (): Record<NotificationLabel, string> => ({
   [NotificationLabel.RejectedUploads]: "Some uploads could not be stored",
   [NotificationLabel.RejectedUploadsSubtitle]:
     "An uploader or a connector sent a record that Nocturne could not store, or could store only in part. Most uploaders show it as saved. Open Rejected uploads to see what is not in your data.",
+  [NotificationLabel.DosesUnread]: "Nocturne could not read a dose",
+  [NotificationLabel.DosesUnreadSubtitle]:
+    "The amount of insulin is missing from your data, so insulin on board is possibly too low. Check the dose in the app of your pump or pen.",
+  [NotificationLabel.BasalProgramUnread]: "Nocturne could not read your basal program",
+  [NotificationLabel.BasalProgramUnreadSubtitle]:
+    "Nocturne could not read a rate in the active basal program, so the basal rate in Nocturne is possibly wrong.",
   [NotificationLabel.RawMmolProfileValues]: "Some profile values look like mmol/L",
   [NotificationLabel.RawMmolProfileValuesSubtitle]:
     "Some target or ISF values look like mmol/L values stored as mg/dL. These values change insulin and alert calculations. Go to your profile settings to check and correct them.",
@@ -185,6 +195,20 @@ function labelTextWithValues(label: string, values: LabelValues): string | undef
       return minutes === undefined
         ? undefined
         : `Resolved after ${minutes.toLocaleString(format.locale)} min`;
+    }
+    case NotificationLabel.DosesUnread: {
+      const count = metadataNumber(metadata, "unreadCount");
+      const connector = metadataText(metadata, "connectorName");
+      if (count === undefined || !connector) return undefined;
+      return `Doses from ${connector} that Nocturne could not read: ${count.toLocaleString(format.locale)}`;
+    }
+    case NotificationLabel.BasalProgramUnreadSubtitle: {
+      const connector = metadataText(metadata, "connectorName");
+      const program = metadataText(metadata, "basalProgramName");
+      if (!connector || !program) return undefined;
+      return metadataText(metadata, "keepsEarlierVersion") === "true"
+        ? `Nocturne could not read a rate in the active basal program "${program}" from ${connector}. It uses the last version that it could read, and the pump possibly runs other rates.`
+        : `Nocturne could not read a rate in the active basal program "${program}" from ${connector}, and it has no earlier version. There is no basal rate for this program.`;
     }
     default:
       return undefined;

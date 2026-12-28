@@ -1,11 +1,15 @@
 using System.Text.Json;
+using Nocturne.Connectors.Core.Models;
 using System.Text.RegularExpressions;
 using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Connectors.MyLife.Configurations;
 using Nocturne.Connectors.MyLife.Mappers.Constants;
 using Nocturne.Connectors.MyLife.Mappers.Helpers;
 using Nocturne.Connectors.MyLife.Models;
+using Nocturne.Core.Models;
+using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.V4;
+using BolusType = Nocturne.Core.Models.V4.BolusType;
 
 namespace Nocturne.Connectors.MyLife.Mappers.Handlers;
 
@@ -102,6 +106,13 @@ internal sealed partial class BolusHandler : IMyLifeHandler
         && amount >= 0
             ? amount
             : null;
+
+    internal static FeedRecord ServedRecordOf(MyLifeEvent ev) =>
+        MyLifeMapperHelpers.ServedRecordOf("bolus", ev, isUnread: !ev.Deleted && AmountOf(ev) is null);
+
+    /// <inheritdoc cref="MyLifeMapperHelpers.DeletedRecordsOf"/>
+    internal static IEnumerable<FeedRecord> DeletedRecordsOf(IReadOnlyCollection<MyLifeEvent> events) =>
+        MyLifeMapperHelpers.DeletedRecordsOf("bolus", events.Where(IsBolus));
 
     /// <summary>The fields of a bolus event that the handler reads.</summary>
     private static readonly HashSet<string> ReadFields =

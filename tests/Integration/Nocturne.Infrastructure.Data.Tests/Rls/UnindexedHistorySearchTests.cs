@@ -220,7 +220,7 @@ public class UnindexedHistorySearchTests(UnindexedHistorySearchTests.Database fx
         (await RowsReadAsync(conn, capture, "pump_snapshots")).Should().OnlyContain(rows => rows <= Page + PastPage);
     }
 
-    /// <summary>The index is in the baseline only, not in the model, so nothing else names it.</summary>
+    /// <summary>That of the relative ones is in the baseline only, not in the model, so nothing else names it.</summary>
     [Fact]
     public async Task The_schedule_derived_temp_basals_are_found_by_an_index_of_their_own()
     {
@@ -234,8 +234,12 @@ public class UnindexedHistorySearchTests(UnindexedHistorySearchTests.Database fx
         (await repository.HasScheduleDerivedAsync()).Should().BeFalse();
         (await repository.GetScheduleDerivedAsync(null, null, null, 500)).Should().BeEmpty();
 
+        var used = new List<string>();
         foreach (var command in capture.Commands)
-            (await QueryPlans.ExplainGenericAsync(conn, command)).Descendants("Index Name").Should().Equal("ix_temp_basals_relative");
+            used.Add((await QueryPlans.ExplainGenericAsync(conn, command)).Descendants("Index Name").Should().ContainSingle().Subject);
+        used.Should().Equal(
+            "ix_temp_basals_relative", "ix_temp_basals_extended_bolus_correlation",
+            "ix_temp_basals_relative", "ix_temp_basals_extended_bolus_correlation");
     }
 
     [Fact]

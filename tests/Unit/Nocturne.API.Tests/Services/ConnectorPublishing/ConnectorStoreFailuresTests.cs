@@ -195,6 +195,7 @@ public class ConnectorStoreFailuresTests
             Failing<IMetadataPublisher>.Of(failure),
             Failing<ICopiedRecords>.Of(failure),
             Failing<IConnectorStateStore>.Of(failure),
+            Failing<IUnreadRecordKeeper>.Of(failure),
             new PublishSkipTally());
 
         var handed = new (Type Store, object Held)[]
@@ -205,6 +206,7 @@ public class ConnectorStoreFailuresTests
             (typeof(IMetadataPublisher), publisher.Metadata),
             (typeof(ICopiedRecords), publisher.Copied),
             (typeof(IConnectorStateStore), publisher.State),
+            (typeof(IUnreadRecordKeeper), publisher.Unread),
         };
 
         foreach (var (store, held) in handed)
@@ -250,8 +252,8 @@ public class ConnectorStoreFailuresTests
         var connector = scope.ServiceProvider.GetRequiredKeyedService<IConnectorConfigurationService>(ConnectorServiceKeys.Configuration);
         var api = scope.ServiceProvider.GetRequiredService<IConnectorConfigurationService>();
 
-        var held = () => connector.SaveRuntimeSecretsAsync("MyFitnessPal", []);
-        var raw = () => api.SaveRuntimeSecretsAsync("MyFitnessPal", []);
+        var held = () => connector.SaveRuntimeSecretsAsync("MyFitnessPal", new Dictionary<string, string>(), []);
+        var raw = () => api.SaveRuntimeSecretsAsync("MyFitnessPal", new Dictionary<string, string>(), []);
 
         (await held.Should().ThrowAsync<ConnectorStoreUnavailableException>()).Which.InnerException.Should().BeSameAs(failure);
         (await raw.Should().ThrowAsync<DbUpdateException>()).Which.Should().BeSameAs(failure);
@@ -271,7 +273,7 @@ public class ConnectorStoreFailuresTests
         using var scope = provider.CreateScope();
 
         var connector = scope.ServiceProvider.GetRequiredKeyedService<IConnectorConfigurationService>(ConnectorServiceKeys.Configuration);
-        var held = () => connector.SaveRuntimeSecretsAsync("MyFitnessPal", []);
+        var held = () => connector.SaveRuntimeSecretsAsync("MyFitnessPal", new Dictionary<string, string>(), []);
 
         (await held.Should().ThrowAsync<ConnectorStoreUnavailableException>()).Which.InnerException.Should().BeSameAs(failure);
     }

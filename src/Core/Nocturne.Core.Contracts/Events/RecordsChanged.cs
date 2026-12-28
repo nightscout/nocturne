@@ -22,6 +22,13 @@ public sealed record RecordsChanged(IReadOnlyList<RecordTypeChange> Changes)
         new([new RecordTypeChange(typeof(TRecord), origin, created ?? [], updated ?? [], deleted ?? [])]);
 }
 
+/// <summary>A record a write moved out of the correlation <paramref name="From"/>, or into its first one.</summary>
+/// <param name="RecordType">The record's type.</param>
+/// <param name="Id">The record.</param>
+/// <param name="From">The correlation id it left.</param>
+/// <param name="Timestamp">The time the record is stored at.</param>
+public readonly record struct RegroupedRecord(Type RecordType, Guid Id, Guid? From, DateTime Timestamp);
+
 /// <summary>
 /// The records of one <paramref name="RecordType"/> a committed write created, updated or deleted.
 /// Empty lists mean only that the type was written. The write's records, if it announces any, are in
@@ -49,10 +56,16 @@ public sealed record RecordTypeChange(
     public IReadOnlyCollection<Guid> Hidden { get; init; } = [];
 
     /// <summary>
+    /// The records of <see cref="Hidden"/> that the write's linking hid. Reads showed the stored ones until then, also
+    /// one the write updated as well; every other record of <see cref="Hidden"/> was a copy before the write.
+    /// </summary>
+    public IReadOnlyCollection<Guid> Outranked { get; init; } = [];
+
+    /// <summary>
     /// The created records the write linked into a duplicate group that held another record already, whether
     /// reads hide them or show them in its place. Clients may hold that group, also where the writer cannot read it.
     /// A group whose other live records v1 and v3 never serve is one no client holds, so it is not counted, and neither
-    /// is one a backfill started while the write was under way, as a backfill tells no client.
+    /// is one a backfill started while the write was under way, as a backfill tells of a sync's recent records at most.
     /// </summary>
     public IReadOnlyCollection<Guid> Joined { get; init; } = [];
 
@@ -79,6 +92,19 @@ public sealed record RecordTypeChange(
     /// released. The caller of the write knows of the records it gave, and learns of these only here.
     /// </summary>
     public IReadOnlyCollection<Guid> Settled { get; init; } = [];
+
+    /// <summary>
+    /// The stored records, of any type, the write moved to another correlation id, whether or not it changed anything else
+    /// of them. They are in no list for that alone: a subscriber that keeps records served together looks here. What a meal
+    /// was before depends on all of them and on <see cref="Vacated"/>, so one change of a write names them all.
+    /// </summary>
+    public IReadOnlyCollection<RegroupedRecord> Regrouped { get; init; } = [];
+
+    /// <summary>
+    /// The stored records that reads show under an id of their own since the write took their duplicate group apart. A
+    /// client that holds a group under one id holds none of these, also where one is in <see cref="Updated"/> too.
+    /// </summary>
+    public IReadOnlyList<object> Separated { get; init; } = [];
 
     /// <summary>
     /// Whether the created and updated records are stored rows that reads show again, such as a restored one,
