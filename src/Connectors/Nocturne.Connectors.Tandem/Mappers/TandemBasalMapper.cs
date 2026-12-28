@@ -25,9 +25,18 @@ namespace Nocturne.Connectors.Tandem.Mappers;
 ///     The legacy ids of the spans whose ending event lies in a gap of the read (<see cref="TandemReadGaps"/>). They
 ///     are published with no end: the pump delivered them, and a reader ends such a span at the next one.
 /// </param>
+/// <param name="Newest">
+///     The legacy id of the span the end of the fetch closed, or <c>null</c> when none was. The event that ends it is
+///     still to come, so a row stored for it keeps the end it has until a later read closes it.
+/// </param>
+/// <param name="OverDateSet">
+///     The legacy ids of the spans with a set of the pump's date before the event that closes them. What the pump
+///     logged between the two lies under other pump dates, so only a read of those dates too knows their end.
+/// </param>
 public readonly record struct TandemBasalSpans(
     List<TempBasal> Spans, DateTime? UnclosedFrom,
-    IReadOnlyDictionary<string, int> Runs, IReadOnlySet<string> EndUnknown);
+    IReadOnlyDictionary<string, int> Runs, IReadOnlySet<string> EndUnknown,
+    string? Newest, IReadOnlySet<string> OverDateSet);
 
 /// <summary>
 /// Maps Tandem basal-delivery events (emitted roughly every five minutes) to <see cref="TempBasal"/>
@@ -65,6 +74,8 @@ public sealed class TandemBasalMapper(ILogger logger, TandemPumpClock clock, Tan
         DateTime? unclosedFrom = null;
         var runs = new Dictionary<string, int>();
         var endUnknown = new HashSet<string>();
+        string? newest = null;
+        var overDateSet = new HashSet<string>();
         var nextRun = 0;
 
         for (var i = 0; i < ordered.Count; i++)
@@ -95,6 +106,10 @@ public sealed class TandemBasalMapper(ILogger logger, TandemPumpClock clock, Tan
             runs[legacyId] = run;
             if (cut)
                 endUnknown.Add(legacyId);
+            else if (next is null)
+                newest = legacyId;
+            else if (SetsDateBetween(ev, next))
+                overDateSet.Add(legacyId);
             records.Add(new TempBasal
             {
                 StartTimestamp = start,
@@ -109,8 +124,14 @@ public sealed class TandemBasalMapper(ILogger logger, TandemPumpClock clock, Tan
         }
 
         _logger.LogDebug("Mapped {Count} Tandem temp basals", records.Count);
-        return new TandemBasalSpans(records, unclosedFrom, runs, endUnknown);
+        return new TandemBasalSpans(records, unclosedFrom, runs, endUnknown, newest, overDateSet);
     }
+
+    /// <summary>Whether the pump's clock was set between the two events in any way but a set of its time of day.</summary>
+    private bool SetsDateBetween(TandemPumpEvent ev, TandemPumpEvent next) =>
+        _clock.Changes.Any(change => change.TimePrior is null
+            && (change.SequenceGroup, change.SequenceNumber).CompareTo((ev.SequenceGroup, ev.SeqNum)) > 0
+            && (change.SequenceGroup, change.SequenceNumber).CompareTo((next.SequenceGroup, next.SeqNum)) < 0);
 
     private const string Kind = "basal";
 

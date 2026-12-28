@@ -25,7 +25,7 @@ import { wallStep } from "./wall-layout.js";
 import { OVERLAY_REVEAL_MS } from "#lib/utils/overlay-reveal.svelte.js";
 import { OVERVIEW_PING_DEBOUNCE_MS } from "./live-overview.svelte.js";
 import { answerOf, crowd as clinic, nextPoll } from "./people-crowd-fixtures.js";
-import { makePerson } from "./people-fixtures.js";
+import { makePerson, minutesAgo } from "./people-fixtures.js";
 import {
   overviewFeed as feed,
   overviewSockets as clients,
@@ -377,7 +377,7 @@ describe("People wall display", () => {
           named(1),
           named(2, {
             status: GlucoseStatus.Stale,
-            lastReadingAt: new Date(Date.now() - 3 * 60 * 60_000).toISOString(),
+            lastReadingAt: minutesAgo(180),
           }),
         ],
       };

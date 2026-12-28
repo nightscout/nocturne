@@ -4,6 +4,9 @@
   import { getReportRange } from "#lib/api/reports.remote.js";
   import { requireDateParamsContext } from "#lib/hooks/date-params.svelte.js";
   import { documentAnswers } from "#lib/reports/document-answers.svelte.js";
+  import { setRecordZone } from "#lib/hooks/record-zone.svelte.js";
+  import { reportTimeZone } from "#lib/reports/report-day.js";
+  import TimeZoneLine from "#lib/components/shared/TimeZoneLine.svelte";
   import { contextResource } from "#lib/hooks/resource-context.svelte.js";
   import { onDestroy } from "svelte";
   import { createLegendState } from "@nocturne/charts";
@@ -24,6 +27,7 @@
   // Get shared date params from context (set by reports layout)
   // Default: 7 days for day-by-day readings view
   const reportsParams = requireDateParamsContext(7);
+  setRecordZone(reportTimeZone);
 
   const sent = documentAnswers();
   const readRange = sent.over("getReportRange", getReportRange);
@@ -77,6 +81,7 @@
 </script>
 
 <div class="@container relative">
+  <TimeZoneLine />
   {#if printsWeeks && printedWeeks.length === 0}
     <p class="hidden print:block">
       This is the full period on one chart. For one chart for each 7 days, select “Print or save

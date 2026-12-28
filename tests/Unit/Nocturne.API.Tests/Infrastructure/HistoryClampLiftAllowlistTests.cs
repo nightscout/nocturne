@@ -36,6 +36,9 @@ public class HistoryClampLiftAllowlistTests
         // When a group's members arrived and which are live only decide whether its primary is stamped and sent
         // again; no row read reaches the caller, which reads the primaries back through its own clamp.
         "src/Infrastructure/Nocturne.Infrastructure.Data/Extensions/DuplicateGroupPrimaries.cs: DuplicateGroupPrimaries.ReidentifiedAsync",
+        // Which rows a relink took out of the group clients hold is decided over all of it. Only row ids leave it, and the
+        // records are read under the writer's own clamp.
+        "src/Infrastructure/Nocturne.Infrastructure.Data/Extensions/DuplicateGroupPrimaries.cs: DuplicateGroupPrimaries.ServedGroupsAsync",
         // The stamp of a promoted copy reaches the copy whether or not the clamp shows it, and returns only a count.
         "src/Infrastructure/Nocturne.Infrastructure.Data/Extensions/DuplicateGroupPrimaries.cs: DuplicateGroupPrimaries.TouchAsync",
         // The hidden mark of the inferred sensor starts is the tenant's, set by its settings write: a clamped writer
@@ -44,6 +47,9 @@ public class HistoryClampLiftAllowlistTests
         // The stream flag reads the whole of each bucket it decides, and returns only a count.
         "src/Infrastructure/Nocturne.Infrastructure.Data/Extensions/GlucoseStreamFlags.cs: GlucoseStreamFlags.AfterRowsChangedAsync",
         "src/Infrastructure/Nocturne.Infrastructure.Data/Extensions/GlucoseStreamFlags.cs: GlucoseStreamFlags.RecomputeAsync",
+        // The mark of a loop's own records in a deleted source reaches each copy of them, hidden or not, and neither returns a row.
+        "src/Infrastructure/Nocturne.Infrastructure.Data/Extensions/LoopRecords.cs: LoopRecords.MarkAsync",
+        "src/Infrastructure/Nocturne.Infrastructure.Data/Extensions/LoopRecords.cs: LoopRecords.Marks.WithholdLinkedAsync",
         // The restore's check of the unique keys a restored row would take: the index enforces them over the whole tenant, so the check reads hidden rows too.
         "src/Infrastructure/Nocturne.Infrastructure.Data/Extensions/SoftDeleteRestoreExtensions.cs: SoftDeleteRestoreExtensions.FindLiveKeyClashesAsync",
         // The copies of a reopened span's group the clamp hides only decide whether the reopen is held; they are
@@ -73,6 +79,7 @@ public class HistoryClampLiftAllowlistTests
         // What the copies of one device change did to a tracker, or whether it moved on since, decides what a write does
         // to it, whoever writes. The runs found are taken back, reopened, or given the end of the record that stands.
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/TrackerRepository.cs: TrackerRepository.GetStartedByAsync",
+        "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/TrackerRepository.cs: TrackerRepository.FindRunAsync",
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/TrackerRepository.cs: TrackerRepository.HasDeviceEventAsync",
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/TrackerRepository.cs: TrackerRepository.HasRunEndedAfterAsync",
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/TrackerRepository.cs: TrackerRepository.GetDefinitionsCompletedByAsync",
@@ -83,6 +90,15 @@ public class HistoryClampLiftAllowlistTests
         "src/Infrastructure/Nocturne.Infrastructure.Data/Services/Deduplication/TrackerRepicks.cs: TrackerRepicks.TellAsync",
         // The stamp of what write-back is sending and sent reaches rows the clamp hides, and returns only a count.
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/WriteBackSentStamp.cs: WriteBackSentStamp.RunAsync",
+        "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/WriteBackSentStamp.cs: WriteBackSentStamp.RemovingAsync",
+        // Which documents a delete removes upstream, and which one an edit goes onto, is decided by rows the clamp hides too.
+        // Only the ids that go upstream come back.
+        "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/DecomposedTreatmentKeys.cs: DecomposedTreatmentKeys.GetDeletedDocumentsAsync",
+        "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/DecomposedTreatmentKeys.cs: DecomposedTreatmentKeys.GetHeldCopyKeyAsync",
+        "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/DecomposedTreatmentKeys.cs: DecomposedTreatmentKeys.GetStayedDocumentsAsync",
+        "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/DecomposedTreatmentKeys.cs: DecomposedTreatmentKeys.GetSentRowsAsync",
+        "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/WriteBackSentStamp.cs: WriteBackSendAcceptedQuery.SentDocumentsAsync",
+        "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/WriteBackSentStamp.cs: WriteBackSendAcceptedQuery.AnyOfASiteAsync",
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/WriteBackSentIds.cs: WriteBackSentIds.StampAsync",
         // The pump fold judges each status against the ones around it and the spans already folded, hidden or not,
         // so a clamped upload folds as an unclamped one does, but changes no hidden span. They decide what it writes and are never answered.
@@ -126,7 +142,7 @@ public class HistoryClampLiftAllowlistTests
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/StateSpanRepository.cs: StateSpanRepository.UpdateBatchAsync",
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/SystemEventRepository.cs: SystemEventRepository.HiddenRowsAsync",
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/SystemEventRepository.cs: SystemEventRepository.SaveBatchAsync",
-        "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/SyncUpsertRepositoryBase.cs: SyncUpsertRepositoryBase.SplitUpsertsAsync",
+        "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/SyncUpsertRepositoryBase.cs: SyncUpsertRepositoryBase.SplitBySyncKeyAsync",
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/SyncUpsertRepositoryBase.cs: SyncUpsertRepositoryBase.UpsertStoredAsync",
         // A write by id or key of a record the clamp shows may move it before the window.
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/Health/HealthSeriesRepository.cs: HealthSeriesRepository.UpdateAsync",
@@ -190,6 +206,12 @@ public class HistoryClampLiftAllowlistTests
         // An edit of a served food log may date its held copy before the window. Only the copy's id is read, to hand
         // it the food lines and food entries of the served row, which the writer read.
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/CarbIntakeRepository.cs: CarbIntakeRepository.FoodLogRetirement.RetireAsync",
+        // Whether a client's id names a food log a held copy replaced decides that its carbs are not stored again. The copy
+        // itself is read under the clamp.
+        "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/CarbIntakeRepository.cs: CarbIntakeRepository.GetReplacedFoodLogsAsync",
+        // Hands the food lines and food entries of one intake of a source to the one that holds the same carbs, both
+        // named by id. Nothing is read, and the count only says whether anything was written.
+        "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/CarbIntakeRepository.cs: CarbIntakeRepository.HandOverFoodsAsync",
         // Takes the user's mark off deleted food logs that are live again in their other form. Nothing is read.
         "src/Infrastructure/Nocturne.Infrastructure.Data/Extensions/FoodLogForms.cs: FoodLogForms.ReleaseFoodLogKeysAsync",
         // Whether a food log is live in its other form, as the restore's key check asks. No row is answered.

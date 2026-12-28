@@ -57,6 +57,21 @@ internal static class StoredRedate
     }
 
     /// <summary>
+    /// Gives a stored span that starts where <paramref name="span"/> does its end, and changes nothing else. An unknown
+    /// end replaces no known one, and an end that a person set stays.
+    /// </summary>
+    /// <returns>Whether <paramref name="stored"/> took another end.</returns>
+    public static bool End(TempBasal stored, TempBasal span)
+    {
+        if (span.EndTimestamp is not { } end || stored.EndTimestamp == end || stored.StartTimestamp != span.StartTimestamp
+            || ((IPersonEditable)stored).HoldsEdit(nameof(TempBasal.EndTimestamp)))
+            return false;
+
+        stored.EndTimestamp = end;
+        return true;
+    }
+
+    /// <summary>
     /// <see cref="Span"/> for a stored span that is still at <paramref name="from"/>. It keeps its length and what a
     /// person made of it: only an origin that <see cref="ReportedTempBasals.SettleAsync"/> gave is settled again.
     /// </summary>

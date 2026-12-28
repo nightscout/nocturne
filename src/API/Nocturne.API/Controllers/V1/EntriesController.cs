@@ -572,9 +572,9 @@ public class EntriesController : ControllerBase
         }
 
         // Materialize dateString from mills if the client didn't send one
-        if (string.IsNullOrEmpty(entry.DateString) && entry.Mills > 0)
+        if (string.IsNullOrEmpty(entry.DateString) && entry.Mills > 0 && RepresentableInstant.Of(entry.Mills) is { } at)
         {
-            entry.DateString = IsoTimestamp.Format(DateTimeOffset.FromUnixTimeMilliseconds(entry.Mills));
+            entry.DateString = IsoTimestamp.Format(at);
         }
 
         // A dateString that names an offset sets utcOffset, as on Nightscout 15.0.9's v1 write; v3

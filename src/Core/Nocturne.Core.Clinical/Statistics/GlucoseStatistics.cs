@@ -1,5 +1,6 @@
 using Nocturne.Core.Constants;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.V4;
 
 namespace Nocturne.Core.Clinical.Statistics;
 
@@ -70,6 +71,43 @@ public static class GlucoseStatistics
 
         var weight = index - lower;
         return sortedValues[lower] * (1 - weight) + sortedValues[upper] * weight;
+    }
+
+    /// <summary>
+    /// The side of each percentile of <paramref name="readings"/>: that of the readings
+    /// <see cref="Percentile"/> takes it from, when both have the same one. Null when none has one.
+    /// </summary>
+    public static GlucosePercentileSides? PercentileSides(IEnumerable<(double Mgdl, SensorRangeSide? Side)> readings)
+    {
+        var all = readings.ToList();
+        if (!all.Exists(r => r.Side is not null))
+            return null;
+
+        // Equal values keep the stand-ins outermost, since glucose was then past the value.
+        var sides = all
+            .OrderBy(r => r.Mgdl)
+            .ThenBy(r => r.Side switch { SensorRangeSide.Below => -1, SensorRangeSide.Above => 1, _ => 0 })
+            .Select(r => r.Side)
+            .ToList();
+
+        SensorRangeSide? At(double percentile)
+        {
+            var index = percentile / 100 * (sides.Count - 1);
+            var lower = sides[(int)Math.Floor(index)];
+            return lower == sides[(int)Math.Ceiling(index)] ? lower : null;
+        }
+
+        var found = new GlucosePercentileSides
+        {
+            P5 = At(5),
+            P10 = At(10),
+            P25 = At(25),
+            P50 = At(50),
+            P75 = At(75),
+            P90 = At(90),
+            P95 = At(95),
+        };
+        return found == new GlucosePercentileSides() ? null : found;
     }
 
     /// <summary>

@@ -133,7 +133,7 @@ public class MovedPumpEventsTests
     }
 
     private Task MoveAsync(DeviceEvent stored, int to) =>
-        new RemovedPumpEvents(_spans.Object, _events.Object, _snapshots.Object, Mock.Of<IDeviceStatusService>())
+        new RemovedPumpEvents(_spans.Object, _events.Object, _snapshots.Object, new PumpModeFolder(_snapshots.Object, _spans.Object, _events.Object))
             .MoveAsync([new RemovedPumpEvents.Moved(stored, T0.AddMinutes(to))], WriteOrigin.Backfill, CancellationToken.None);
 
     private void Stored(StateSpan span) =>

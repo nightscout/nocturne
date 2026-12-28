@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.API.Tests.Infrastructure;
 using Nocturne.API.Tests.TestDoubles;
@@ -48,6 +49,7 @@ public class WidgetSummaryServiceStatusTests
     private TrackerInstance[] _running = [];
     private readonly Mock<ICanonicalGlucoseService> _canonical = new();
     private readonly Mock<IPrimaryCgm> _primaryCgm = new();
+    private readonly Mock<ITargetRangeResolver> _targets = new();
 
     [Fact]
     public async Task Trackers_areThoseTheScheduleShowsAtTheirVisibilityNow()
@@ -453,7 +455,29 @@ public class WidgetSummaryServiceStatusTests
         Mills = DateTimeOffset.UtcNow.AddMinutes(-minutesAgo).ToUnixTimeMilliseconds(),
     };
 
-    private void SeedThresholdRule(string @operator, int value, AlertRuleSeverity severity)
+    [Theory]
+    [InlineData(true, false, 95, GlucoseStatus.Low)]
+    [InlineData(false, false, 80, GlucoseStatus.InRange)]
+    [InlineData(true, true, 80, GlucoseStatus.InRange)]
+    public async Task ARuleBelowTheTarget_readsTheTargetForAMemberWhoReadsTheProfile(
+        bool readsTherapyProfile, bool isShare, double low, GlucoseStatus status)
+    {
+        _time = new FakeTimeProvider(FixedNow);
+        _targets.Setup(t => t.FindBGTargetRangeAsync(FixedNow.ToUnixTimeMilliseconds(), null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync((95d, 140d));
+        SeedThresholdRule("""{"schema_version":2,"operator":"<","value_from":{"fact":"target_low"}}""", AlertRuleSeverity.Warning);
+
+        var summary = await NewService(failingContext: false, isShare, At(90, 1))
+            .GetSummaryAsync(readsTherapyProfile: readsTherapyProfile);
+
+        summary.Thresholds!.Low.Should().Be(low);
+        summary.Current!.Status.Should().Be(status);
+    }
+
+    private void SeedThresholdRule(string @operator, int value, AlertRuleSeverity severity) =>
+        SeedThresholdRule($$"""{"schema_version":2,"operator":"{{@operator}}","value":{{value}}}""", severity);
+
+    private void SeedThresholdRule(string conditionParams, AlertRuleSeverity severity)
     {
         using var db = new NocturneDbContext(_options) { TenantId = _tenantId };
         db.AlertRules.Add(new AlertRuleEntity
@@ -463,7 +487,7 @@ public class WidgetSummaryServiceStatusTests
             Severity = severity,
             IsEnabled = true,
             ConditionType = AlertConditionType.Threshold,
-            ConditionParams = $$"""{"schema_version":2,"operator":"{{@operator}}","value":{{value}}}""",
+            ConditionParams = conditionParams,
         });
         db.SaveChanges();
     }
@@ -505,6 +529,7 @@ public class WidgetSummaryServiceStatusTests
             new GlucoseStatusClassifier(
                 new ConfigurationBuilder().Build(), NullLogger<GlucoseStatusClassifier>.Instance),
             new AlertRepository(contextFactory.Object.AsNocturneFactory()),
+            _targets.Object,
             categoryReadContext.Object,
             _time, NullLogger<WidgetSummaryService>.Instance);
     }

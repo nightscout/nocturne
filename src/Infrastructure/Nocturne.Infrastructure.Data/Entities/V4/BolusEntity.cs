@@ -12,7 +12,7 @@ namespace Nocturne.Infrastructure.Data.Entities.V4;
 /// Maps to Nocturne.Core.Models.V4.Bolus
 /// </summary>
 [Table("boluses")]
-public class BolusEntity : V4TimeSeriesEntityBase, ISyncDedupable, IDeviceLinkedEntity, IDeviceAttributedEntity, IUpstreamFingerprinted, IDuplicateFlagged, IWriteBackSent, IPersonEditedEntity, IWireHashedKey
+public class BolusEntity : V4TimeSeriesEntityBase, ISyncDedupable, IDeviceLinkedEntity, IDeviceAttributedEntity, IUpstreamFingerprinted, IDuplicateFlagged, IKeepsStayedCopies, IPersonEditedEntity, IWireHashedKey
 {
     /// <inheritdoc />
     [AuditIgnored]
@@ -40,6 +40,11 @@ public class BolusEntity : V4TimeSeriesEntityBase, ISyncDedupable, IDeviceLinked
     [AuditIgnored]
     [Column("write_back_sent_fingerprint")]
     public string? WriteBackSentFingerprint { get; set; }
+
+    /// <inheritdoc />
+    [AuditIgnored]
+    [Column("stayed_copy_ids")]
+    public Guid[]? StayedCopyIds { get; set; }
 
     /// <inheritdoc />
     [AuditIgnored]

@@ -15,8 +15,8 @@ import {
 
 /**
  * Sparse-time-series lookup over the per-tick numeric fact snapshots emitted by
- * <c>AlertReplayService</c>. Mirrors the shape of <see cref="LeafTransitionLog"/> but for decimal
- * values instead of booleans, keyed by the snake_case wire name declared on the matching
+ * <c>AlertReplayService</c>. Mirrors the shape of <see cref="TruthLog"/> but for decimal values
+ * instead of booleans, keyed by the snake_case wire name declared on the matching
  * <c>SensorContext</c> property's <c>[ReplayFact]</c> attribute.
  */
 export class FactSnapshotLog {

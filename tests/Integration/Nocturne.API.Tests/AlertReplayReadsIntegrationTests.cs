@@ -3,21 +3,31 @@ using System.Diagnostics;
 using System.Net.Http.Json;
 using System.Text.Json;
 using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Nocturne.API.Services.Alerts.Engines;
+using Nocturne.API.Services.Glucose;
 using Nocturne.API.Tests.Integration.Infrastructure;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Alerts;
+using Nocturne.Core.Contracts.Entries;
+using Nocturne.Core.Contracts.Glucose;
+using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Repositories;
+using Nocturne.Core.Contracts.Treatments;
+using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.Services;
 using Nocturne.Core.Models.V4;
+using Nocturne.Core.Oref;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Services;
 using Xunit;
 using Xunit.Abstractions;
+using OrefModels = Nocturne.Core.Oref.Models;
 
 namespace Nocturne.API.Tests.Integration;
 
@@ -347,13 +357,311 @@ public class AlertReplayReadsIntegrationTests(ApiIntegrationTestFixture fixture,
         reads.Count(sql => sql.Contains("PARTITION BY")).Should().Be(1, "the pump modes in effect before the steps are read with the suspensions");
     }
 
+    private static readonly Guid Cgm = Guid.CreateVersion7();
+
+    /// <summary>
+    /// What a computed forecast reads beside <see cref="SeedAsync"/>: readings of two sensors with a silence, a sensor's
+    /// error codes and duplicate groups, one record of which is outside many of the spans the other is in; and
+    /// treatments with a note, a length or no dose.
+    /// </summary>
+    private async Task SeedForecastAsync(bool named)
+    {
+        await SeedAsync();
+        foreach (var (hour, body) in new (double, Dictionary<string, object>)[]
+        {
+            (-19.4, new() { ["eventType"] = "Meal Bolus", ["insulin"] = 3.5, ["carbs"] = 45, ["notes"] = "lunch" }),
+            (-13.3, new() { ["eventType"] = "Carb Correction", ["carbs"] = 12, ["duration"] = 90 }),
+            (-12.1, new() { ["eventType"] = "Combo Bolus", ["insulin"] = 4, ["carbs"] = 30, ["duration"] = 120, ["splitNow"] = 25, ["splitExt"] = 75 }),
+            (-9.7, new() { ["eventType"] = "Note", ["notes"] = "walk", ["duration"] = 30 }),
+            (-6.2, new() { ["eventType"] = "Bolus Wizard", ["insulin"] = 1.4, ["carbs"] = 18 }),
+        })
+        {
+            var at = End.AddHours(hour);
+            (body["created_at"], body["enteredBy"]) = (at.ToString("O"), "test");
+            (await AuthenticatedClient.PostAsJsonAsync("/api/v1/treatments", body)).EnsureSuccessStatusCode();
+            _edges.AddRange([at, at.AddHours(6), at.AddHours(24)]);
+        }
+
+        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        db.Add(new PatientDeviceEntity
+        {
+            Id = Cgm,
+            TenantId = Fixture.TenantId,
+            DeviceCategory = nameof(DeviceCategory.CGM),
+            Manufacturer = "Dexcom",
+            Model = "G7",
+            IsCurrent = true,
+            IsPrimary = named,
+        });
+        // The leading records of the groups arrive after the others, so each group is served under the id of the other.
+        var later = new List<SensorGlucoseEntity>();
+        var hiddenReadings = new List<Guid>();
+        for (var (i, at) = (0, Start.AddHours(-10)); at < End.AddHours(1); at = at.AddMinutes(5), i++)
+        {
+            if (at > End.AddHours(-17) && at < End.AddHours(-16))
+                continue;
+            var reading = Glucose(at.AddSeconds(i % 50), i % 37 == 0 ? 10 : 90 + i * 7 % 160, "cgm");
+            if (i % 11 != 0)
+            {
+                db.Add(reading);
+            }
+            else
+            {
+                // Both are shown, as when no pass has flagged the copy yet; every other group is led by its older record.
+                var copy = Glucose(reading.Timestamp.AddMinutes(2), reading.Mgdl + 3, "relay");
+                db.Add(i % 2 == 0 ? copy : reading);
+                later.Add(i % 2 == 0 ? reading : copy);
+                var (leads, other) = i % 2 == 0 ? (reading, copy) : (copy, reading);
+                Link(db, RecordType.SensorGlucose, (leads.Id, leads.Timestamp), (other.Id, other.Timestamp));
+                if (i % 3 == 0)
+                    _edges.AddRange([reading.Timestamp, copy.Timestamp, reading.Timestamp.AddMinutes(30)]);
+            }
+            if (i % 4 == 0)
+                db.Add(Glucose(at.AddSeconds(90), 300, "other", secondary: true));
+            if (i % 9 == 4)
+            {
+                // Three of one time: a hidden copy, and one with no more than an id to tell it apart.
+                db.Add(Glucose(reading.Timestamp, 101, "cgm"));
+                var hidden = Glucose(reading.Timestamp, 102, "cgm");
+                db.Add(hidden);
+                hiddenReadings.Add(hidden.Id);
+            }
+        }
+
+        // Groups of doses whose leading record is hidden by mistake, before and after the one that is shown for it.
+        var hiddenDoses = new List<object>();
+        foreach (var (hour, minutes) in new[] { (-23.0, 3.0), (-11.0, -3.0), (-4.5, 3.0) })
+        {
+            var (shownAt, leadAt) = (End.AddHours(hour), End.AddHours(hour).AddMinutes(minutes));
+            var (bolus, leadBolus) = (At(new BolusEntity { Insulin = 1.9 }, shownAt), At(new BolusEntity { Insulin = 2 }, leadAt));
+            var (carbs, leadCarbs) = (At(new CarbIntakeEntity { Carbs = 24 }, shownAt), At(new CarbIntakeEntity { Carbs = 25 }, leadAt));
+            db.AddRange(bolus, carbs);
+            hiddenDoses.AddRange([leadBolus, leadCarbs]);
+            Link(db, RecordType.Bolus, (leadBolus.Id, leadAt), (bolus.Id, shownAt));
+            Link(db, RecordType.CarbIntake, (leadCarbs.Id, leadAt), (carbs.Id, shownAt));
+            _edges.AddRange([shownAt, leadAt, shownAt.AddMinutes(minutes / 2), shownAt.AddHours(24), leadAt.AddHours(24), shownAt.AddMinutes(minutes / 2).AddHours(24)]);
+        }
+        await db.SaveChangesAsync();
+        db.AddRange(later);
+        db.AddRange(hiddenDoses);
+        await db.SaveChangesAsync();
+        // A save does not write the flag.
+        var hiddenIds = hiddenDoses.Select(dose => ((IIdentified)dose).Id).ToList();
+        await db.SensorGlucose.Where(r => hiddenReadings.Contains(r.Id)).ExecuteUpdateAsync(set => set.SetProperty(r => r.IsDuplicate, true));
+        await db.Boluses.Where(b => hiddenIds.Contains(b.Id)).ExecuteUpdateAsync(set => set.SetProperty(b => b.IsDuplicate, true));
+        await db.CarbIntakes.Where(c => hiddenIds.Contains(c.Id)).ExecuteUpdateAsync(set => set.SetProperty(c => c.IsDuplicate, true));
+    }
+
+    private void Link(Nocturne.Infrastructure.Data.NocturneDbContext db, RecordType type, (Guid Id, DateTime At) leads, (Guid Id, DateTime At) other)
+    {
+        var group = Guid.CreateVersion7();
+        foreach (var (id, at) in new[] { leads, other })
+            db.LinkedRecords.Add(new LinkedRecordEntity
+            {
+                Id = Guid.CreateVersion7(),
+                TenantId = Fixture.TenantId,
+                CanonicalId = group,
+                RecordType = RecordTypeKeys.Key(type),
+                RecordId = id,
+                SourceTimestamp = at.ToMills(),
+                DataSource = "loop",
+                IsPrimary = id == leads.Id,
+            });
+    }
+
+    private SensorGlucoseEntity Glucose(DateTime at, double mgdl, string source, bool secondary = false) => At(
+        new SensorGlucoseEntity
+        {
+            Mgdl = mgdl,
+            Direction = nameof(GlucoseDirection.Flat),
+            Device = source,
+            DataSource = source,
+            PatientDeviceId = secondary ? null : Cgm,
+            IsSecondaryStream = secondary,
+        }, at);
+
+    /// <summary>
+    /// Asks for the forecast of each step, and keeps all that oref is given in place of what the library, which is not in
+    /// this repository, makes of it.
+    /// </summary>
+    private sealed class GivenToOref(
+        IEntryService entries, ICanonicalGlucoseService canonical, IPrimaryCgm primaryCgm, ITreatmentService treatments,
+        IIobCobReader iobCob, IIobCalculator iobCalculator, IBasalRateResolver basalRate, ISensitivityResolver sensitivity,
+        ICarbRatioResolver carbRatio, ITargetRangeResolver targetRange, ITherapySettingsResolver therapySettings,
+        IPatientInsulinRepository insulins, TimeProvider time, Microsoft.Extensions.Logging.ILogger<PredictionService> logger)
+        : PredictionService(entries, canonical, primaryCgm, treatments, iobCob, iobCalculator, basalRate, sensitivity,
+            carbRatio, targetRange, therapySettings, insulins, time, logger)
+    {
+        private readonly List<string> _given = [];
+
+        public async Task<string> AtAsync(DateTime at, bool ofCgm)
+        {
+            _given.Clear();
+            try
+            {
+                var latest = ofCgm ? new SensorGlucose { Timestamp = at, Mgdl = 100, PatientDeviceId = Cgm } : null;
+                _given.Add(JsonSerializer.Serialize(await GetPredictionsAsync(asOf: new DateTimeOffset(at), latest: latest)));
+            }
+            catch (NoForecastToGiveException none)
+            {
+                _given.Add(none.Message);
+            }
+            return string.Join('\n', _given);
+        }
+
+        internal override string OrefVersion() => "test";
+
+        internal override OrefModels.IobData CalculateIob(
+            OrefModels.OrefProfile profile, List<OrefModels.OrefTreatment> treatments, DateTimeOffset now)
+        {
+            _given.Add(JsonSerializer.Serialize(new { profile, treatments }));
+            return new OrefModels.IobData { Iob = treatments.Sum(t => t.Insulin ?? 0) };
+        }
+
+        internal override OrefModels.CobResult CalculateCob(
+            OrefModels.OrefProfile profile, List<OrefModels.GlucoseReading> glucose,
+            List<OrefModels.OrefTreatment> treatments, DateTimeOffset now)
+        {
+            _given.Add(JsonSerializer.Serialize(new { glucose, treatments }));
+            return new OrefModels.CobResult { Cob = treatments.Sum(t => t.Carbs ?? 0) };
+        }
+
+        internal override GlucosePredictions? GetPredictions(
+            OrefModels.OrefProfile profile, OrefModels.GlucoseStatus glucoseStatus, OrefModels.IobData iobData,
+            OrefModels.CurrentTemp currentTemp, DateTimeOffset now, double cob)
+        {
+            _given.Add(JsonSerializer.Serialize(new { glucoseStatus, currentTemp, cob }));
+            return null;
+        }
+    }
+
+    /// <summary>Pages that begin and end on and beside the readings, in any order.</summary>
+    [Fact]
+    public async Task The_readings_of_a_page_are_those_its_own_read_gives()
+    {
+        await SeedForecastAsync(named: true);
+        var random = new Random(7635);
+        var asked = Enumerable.Range(0, 250).Select(_ =>
+        {
+            var to = _edges[random.Next(_edges.Count)].AddMilliseconds(random.Next(-1, 2));
+            return (From: to.AddMinutes(-random.Next(0, 90) * 5), To: to, Limit: random.Next(3) == 0 ? 1000 : random.Next(1, 12));
+        }).Where(page => page.To >= Start && page.To < End).ToList();
+
+        var held = await WithTenantScopeAsync(async sp =>
+        {
+            using var window = HistoryReadWindow.Open(Start, End);
+            return await PagesAsync(sp);
+        });
+
+        held.Should().Equal(await WithTenantScopeAsync(PagesAsync));
+
+        async Task<List<string>> PagesAsync(IServiceProvider sp)
+        {
+            var readings = sp.GetRequiredService<ISensorGlucoseRepository>();
+            var pages = new List<string>();
+            foreach (var (from, to, limit) in asked)
+            {
+                pages.Add(JsonSerializer.Serialize(new
+                {
+                    Entries = await readings.GetForEntriesAsync(from, to, null, null, limit, streams: GlucoseStreams.CanonicalExcludingEphemeral),
+                    All = await readings.GetForEntriesAsync(from, to, null, null, limit, offset: 1, descending: false),
+                    OfSource = await readings.GetForEntriesAsync(from, to, null, "relay", limit),
+                    OfDevice = await readings.GetUsableOfDeviceAsync(Cgm, from, to, null),
+                    Latest = await readings.GetLatestUsableOfDeviceAsync(Cgm, from, to, "cgm"),
+                }));
+            }
+            return pages;
+        }
+    }
+
+    private static async Task<List<string>> ForecastsAsync(IServiceProvider sp, List<DateTime> steps)
+    {
+        var oref = ActivatorUtilities.CreateInstance<GivenToOref>(sp);
+        var given = new List<string>();
+        foreach (var at in steps)
+            given.Add(await oref.AtAsync(at, ofCgm: given.Count % 3 != 0));
+        return given;
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Each_step_gives_oref_what_a_read_of_its_own_gives_it(bool named)
+    {
+        await SeedForecastAsync(named);
+        var steps = Steps();
+
+        var together = await WithTenantScopeAsync(async sp =>
+        {
+            using var window = HistoryReadWindow.Open(Start, End);
+            return await ForecastsAsync(sp, steps);
+        });
+        var apart = await WithTenantScopeAsync(sp => ForecastsAsync(sp, steps));
+
+        together.Should().Equal(apart);
+        apart.SelectMany(given => given.Split('\n')).Where(line => line.Contains("glucoseStatus")).Distinct().Should().HaveCountGreaterThan(80, "most steps have a forecast");
+        apart.Count(given => given.Contains("\"glucose\"")).Should().BeGreaterThan(20, "carbs are still absorbed at many steps");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task The_reads_of_a_computed_forecast_do_not_grow_with_the_steps(bool named)
+    {
+        await SeedForecastAsync(named);
+
+        var reads = await ReadsAsync(ForecastsAsync, stepMinutes: 5);
+
+        reads.Should().HaveCountLessThan(90, "360 steps are read");
+        reads.Count(sql => sql.Contains("FROM sensor_glucose")).Should().BeLessThan(12, "the held readings grow only back to the oldest carbs");
+    }
+
+    /// <summary>The forecast reads the doses alone, so no other treatment of the span may hold insulin, carbs or a rate.</summary>
+    [Fact]
+    public async Task The_doses_of_a_span_hold_all_that_oref_reads_of_its_treatments()
+    {
+        await SeedForecastAsync(named: false);
+
+        await WithTenantScopeAsync(async sp =>
+        {
+            var treatments = sp.GetRequiredService<ITreatmentService>();
+            var steps = Steps();
+            var all = new List<string>();
+            foreach (var at in steps)
+            {
+                var read = await treatments.GetTreatmentsByRangeAsync(at.AddHours(-24).ToMills(), at.ToMills());
+                all.Add(Read(read.Where(t => t.EventType != TreatmentTypes.TempBasal
+                    && (t.Insulin ?? t.Carbs ?? t.DeliveredRate ?? t.Rate) is not null)));
+            }
+
+            (await DosesAsync()).Should().Equal(all);
+            using var window = HistoryReadWindow.Open(Start, End);
+            (await DosesAsync()).Should().Equal(all, "a window holds them");
+            return true;
+
+            async Task<List<string>> DosesAsync()
+            {
+                var doses = new List<string>();
+                foreach (var at in steps)
+                    doses.Add(Read(await treatments.GetDosesByRangeAsync(at.AddHours(-24).ToMills(), at.ToMills())));
+                return doses;
+            }
+        });
+
+        static string Read(IEnumerable<Treatment> treatments) => string.Join('\n', treatments.OrderByDescending(t => t.Mills).Select(t =>
+            $"{t.Mills:D} {t.EventType} {t.RecordId} {t.Insulin} {t.Carbs} {t.DeliveredRate ?? t.Rate} {t.Duration}"));
+    }
+
     private Task<List<string>> ReadsAsync((AlertConditionType, string) condition, int stepMinutes) =>
+        ReadsAsync((sp, steps) => ContextsAsync(sp, [Rule(condition)], steps), stepMinutes);
+
+    private Task<List<string>> ReadsAsync(Func<IServiceProvider, List<DateTime>, Task> read, int stepMinutes) =>
         WithTenantScopeAsync(async sp =>
         {
             using var log = new CommandLog();
             using var window = HistoryReadWindow.Open(Start, End);
             var steps = Enumerable.Range(0, (int)(End - Start).TotalMinutes / stepMinutes).Select(i => Start.AddMinutes(i * stepMinutes)).ToList();
-            await ContextsAsync(sp, [Rule(condition)], steps);
+            await read(sp, steps);
             return log.Commands.ToList();
         });
 

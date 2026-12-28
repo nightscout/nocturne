@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+
 namespace Nocturne.API.Services.Realtime;
 
 /// <summary>How clients were told of a record since a write began.</summary>
@@ -31,7 +33,7 @@ internal readonly record struct CrossedRow(string Document, Guid Row);
 /// It is the memory of one process, as SignalR's groups are. A tenant keeps its latest <see cref="NotesPerTenant"/>
 /// notes, one for each time a write notes a row. A legacy upload notes each of its rows twice, with its V4 events and
 /// with its treatment events, and a temp basal's document once, so a write that overlaps a live batch of about a third of
-/// that many rows can miss a note. A backfill sends nothing to a client and is not noted.
+/// that many rows can miss a note. Of a backfill only the rows clients are told of are noted.
 /// </remarks>
 internal sealed class RecentWrites(TimeProvider clock)
 {
@@ -40,6 +42,7 @@ internal sealed class RecentWrites(TimeProvider clock)
 
     internal const int NotesPerTenant = 10_000;
 
+    private readonly ConcurrentDictionary<Guid, HeldDocuments> _held = [];
     private readonly Lock _gate = new();
     private readonly Dictionary<Guid, TenantRows> _tenants = [];
     private DateTimeOffset _nextSweep;
@@ -54,6 +57,9 @@ internal sealed class RecentWrites(TimeProvider clock)
                 return _tenants.Values.Sum(tenant => tenant.Rows.Count);
         }
     }
+
+    /// <summary>What clients of <paramref name="tenant"/> hold around the rows being written.</summary>
+    public HeldDocuments HeldBy(Guid tenant) => _held.GetOrAdd(tenant, _ => new HeldDocuments());
 
     /// <summary>A number later than every note so far. It also names the writer that takes it as its start.</summary>
     public long Next()

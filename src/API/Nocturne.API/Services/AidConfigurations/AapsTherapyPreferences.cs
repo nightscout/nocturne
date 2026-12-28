@@ -4,10 +4,19 @@ namespace Nocturne.API.Services.AidConfigurations;
 /// The AAPS preferences the configuration history keeps, by the name AAPS stores them under. AAPS syncs every
 /// preference it shares between phones; only these change dosing, and a name not listed is not copied.
 /// </summary>
+/// <remarks>
+/// The names are the keys of <c>core/keys</c> in the AAPS source (3.4.2.6 and 4.0.1). AAPS 4.0 sends those whose key
+/// has a cold <c>SyncSpec</c>, AAPS 3.4 the few that the <c>configuration()</c> of its running plugins names. The JSON
+/// documents AAPS syncs beside them are not kept. A profile switch says which profile and insulin ran, but nothing here
+/// says which automations, scenes, temporary target presets or quick bolus entries a person had.
+/// </remarks>
 internal static class AapsTherapyPreferences
 {
     public static readonly IReadOnlyList<string> Names =
     [
+        // On: AAPS runs many of the settings below at its own default, and still sends what the person set
+        "simple_mode",
+
         // Limits
         "age",
         "treatmentssafety_maxbolus",
@@ -27,6 +36,7 @@ internal static class AapsTherapyPreferences
         "enableSMB_after_carbs",
         "enableSMB_with_temptarget",
         "enableSMB_with_high_temptarget",
+        "Enable alternative activation of SMB always",
         "smbinterval",
         "smbmaxminutes",
         "uamsmbmaxminutes",
@@ -72,5 +82,12 @@ internal static class AapsTherapyPreferences
         "absorption_cutoff",
         "absorption_maxtime",
         "insulin_oref_peak",
+
+        // Bolus calculator
+        "boluswizard_percentage",
+        "key_reset_boluswizard_percentage_time",
+
+        // The readings the loop doses from
+        "active_plugin_calibration",
     ];
 }

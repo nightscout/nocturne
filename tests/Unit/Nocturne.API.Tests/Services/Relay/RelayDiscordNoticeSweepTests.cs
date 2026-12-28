@@ -28,7 +28,7 @@ namespace Nocturne.API.Tests.Services.Relay;
 [Trait("Category", "Unit")]
 public sealed class RelayDiscordNoticeSweepTests : IAsyncLifetime
 {
-    private static readonly TimeSpan Wait = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan Wait = Eventually.DefaultPatience;
     private static readonly Guid Tenant = Guid.NewGuid();
     private static readonly Guid OtherTenant = Guid.NewGuid();
 
@@ -76,9 +76,7 @@ public sealed class RelayDiscordNoticeSweepTests : IAsyncLifetime
         await _rig.ConnectAsync();
         await _rig.Worker.TickAsync(CancellationToken.None);
         await _rig.Worker.TickAsync(CancellationToken.None);
-        var deadline = DateTime.UtcNow + Wait;
-        while (_rig.Chat.Discord is null && DateTime.UtcNow < deadline)
-            await Task.Delay(10);
+        await RelayRig.Until(() => _rig.Chat.Discord is not null);
         _rig.DiscordStore.Record = new RelayDiscordRecord("1100000000000000001", "K7Q2.M9XD");
 
         await using var db = _database.CreateContext();

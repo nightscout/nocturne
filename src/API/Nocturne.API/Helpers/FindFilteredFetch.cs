@@ -134,7 +134,7 @@ public static class FindFilteredFetch
             else if (page.Count < limit)
             {
                 count += page.LongCount(matches);
-                if (oldest <= EarliestMills)
+                if (oldest <= RepresentableInstant.EarliestMills)
                     return count;
                 bound = LastInstantOf(oldest - 1);
                 limit = pageSize;
@@ -151,8 +151,6 @@ public static class FindFilteredFetch
     /// the whole millisecond it is served as.
     /// </summary>
     public static DateTime LastInstantOf(long mills) => mills.ToUtcDateTime() + MillisecondRest;
-
-    private static readonly long EarliestMills = DateTimeOffset.MinValue.ToUnixTimeMilliseconds();
 
     /// <summary>From a whole millisecond to its last microsecond.</summary>
     public static readonly TimeSpan MillisecondRest =

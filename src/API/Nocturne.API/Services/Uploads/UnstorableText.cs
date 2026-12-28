@@ -12,16 +12,19 @@ namespace Nocturne.API.Services.Uploads;
 /// The texts of an uploaded record that are longer than their column and must not be cut: an identity, which cut
 /// could make two records one, and a text that something looks up or reads whole, such as a profile name or a unit.
 /// A record that holds one is refused alone, before the write, since PostgreSQL would refuse every record beside it.
+/// So is one whose time no date can hold (<see cref="RepresentableInstant"/>), unless it is a treatment, a status or
+/// a profile that deletes the record its id names, which needs no time.
 /// </summary>
 /// <remarks>
-/// A treatment is not here: its write tells which record of a batch the store refused
+/// The texts of a treatment are not here: its write tells which record of a batch the store refused
 /// (<see cref="Treatments.TreatmentRefusal"/>).
 /// </remarks>
 internal static class UnstorableText
 {
     /// <returns>Why <paramref name="entry"/> cannot be stored, fit to show the client, or null.</returns>
     public static string? ReasonFor(Entry entry) =>
-        TooLong("_id", entry.Id, RecordColumnLengths.LegacyId)
+        RepresentableInstant.RefusalOf(entry.Mills)
+        ?? TooLong("_id", entry.Id, RecordColumnLengths.LegacyId)
         ?? TooLong("data_source", entry.DataSource, RecordColumnLengths.Provenance);
 
     /// <inheritdoc cref="ReasonFor(Entry)"/>
@@ -29,12 +32,34 @@ internal static class UnstorableText
     public static string? ReasonFor(DeviceStatus status) =>
         TooLong("_id", status.Id, RecordColumnLengths.LegacyId);
 
+    /// <summary>Why the time <paramref name="status"/> is dated by refuses it, or null.</summary>
+    public static string? TimeReasonFor(DeviceStatus status) =>
+        status.IsValid == false ? null : RepresentableInstant.RefusalOf(status.Mills != 0 ? status.Mills : status.Date ?? 0);
+
+    /// <inheritdoc cref="TimeReasonFor(DeviceStatus)"/>
+    public static string? TimeReasonFor(Treatment treatment) =>
+        treatment.IsValid == false ? null : RepresentableInstant.RefusalOf(treatment.Mills);
+
+    /// <summary>
+    /// Why the time <paramref name="profile"/> starts at (<see cref="ProfileDecomposer.VersionStart"/>), or without one
+    /// its v3 <c>date</c>, refuses it, or null.
+    /// </summary>
+    private static string? TimeReasonFor(Profile profile) =>
+        profile.IsValid == false || UploaderTimestamp.TryParse(profile.StartDate, out _) ? null
+        : profile.Mills != 0 ? RepresentableInstant.RefusalOf(profile.Mills)
+        : UploaderTimestamp.TryParse(profile.CreatedAt, out _) ? null
+        : RepresentableInstant.RefusalOf(profile.Date ?? 0);
+
     /// <inheritdoc cref="ReasonFor(Entry)"/>
     /// <remarks>
     /// A heart rate or step count keeps no id but an ObjectId, and a state span cuts its source, so each is asked
     /// only for what its table holds.
     /// </remarks>
-    public static string? ReasonFor(Activity activity) => ActivityRouting.Classify(activity) switch
+    public static string? ReasonFor(Activity activity) =>
+        RepresentableInstant.RefusalOf(activity.Mills != 0 ? activity.Mills : ActivityTime.MillsOf(activity))
+        ?? TextReasonFor(activity);
+
+    private static string? TextReasonFor(Activity activity) => ActivityRouting.Classify(activity) switch
     {
         ActivityDestination.HeartRate or ActivityDestination.StepCount =>
             TooLong("data_source", activity.DataSource, RecordColumnLengths.Provenance),
@@ -47,7 +72,8 @@ internal static class UnstorableText
     /// <inheritdoc cref="ReasonFor(Entry)"/>
     public static string? ReasonFor(Profile profile) => !ProfileDecomposer.CarriesWritableStore(profile)
         ? null
-        : TooLong("startDate", RecordTime.FitUploaded(profile.StartDate, ColumnLengths.TherapySettings.StartDate), ColumnLengths.TherapySettings.StartDate)
+        : TimeReasonFor(profile)
+        ?? TooLong("startDate", RecordTime.FitUploaded(profile.StartDate, ColumnLengths.TherapySettings.StartDate), ColumnLengths.TherapySettings.StartDate)
         ?? profile.Store
             .Where(store => !ProfileDecomposer.IsProfileSwitchStoreName(store.Key))
             .Select(store =>
