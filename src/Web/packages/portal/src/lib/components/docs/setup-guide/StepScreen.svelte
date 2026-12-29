@@ -218,12 +218,15 @@
       {#if text.asked}
         <h2 class="mt-8 text-sm font-medium">What Nocturne asks, and what to answer</h2>
         <ol class="mt-3 list-none border-t border-border p-0">
-          {#each text.asked as { asks, answer } (asks)}
+          {#each text.asked as { asks, answer, permanent } (asks)}
             <li
               class="border-b border-border py-3 last:border-b-0 sm:grid sm:grid-cols-[14rem_minmax(0,1fr)] sm:gap-6"
             >
               <span class="block text-sm text-muted-foreground">{asks}</span>
-              <span class="mt-0.5 block wrap-anywhere sm:mt-0">{answer}</span>
+              <span class="mt-0.5 block wrap-anywhere sm:mt-0">
+                {answer}
+                {#if permanent}<strong>{permanent}</strong>{/if}
+              </span>
             </li>
           {/each}
         </ol>

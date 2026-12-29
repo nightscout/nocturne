@@ -33,7 +33,7 @@
   </p>
 {/if}
 <CodeBlock code={runCommand} class="mb-4" />
-<More>
+<More title="If Cloud Shell disconnects">
   <Callout type="tip" title="Keep the run alive if Cloud Shell disconnects">
     <p>
       Cloud Shell closes idle sessions, which stops the installer part-way. Run
@@ -104,7 +104,7 @@
   </ul>
   <CodeBlock code={installScript} class="mt-2" maxHeight="400px" />
 </details>
-<More>
+<More title="If the installer stops">
   <Callout type="warning" title="If Oracle has no free capacity">
     <p class="mb-2">
       Ampere A1 servers are popular and regions often run out. The installer tries every
