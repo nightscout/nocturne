@@ -16,7 +16,7 @@ export interface InstallSection {
   readonly step?: number;
   /** The value reported to analytics, where the heading has one. */
   readonly installStep?: string;
-  /** The page has no such section,. */
+  /** The page has no such section. */
   readonly onlyInSetupGuide?: true;
 }
 
@@ -32,7 +32,11 @@ const needs = (title = "Before you start"): InstallSection => ({
 /** A person with a domain of another provider does not need it. */
 function duckDns({ host, duckDns: chosen }: Reader, only?: true): InstallSection[] {
   if (host && !chosen) return [];
-  const title = chosen && !only ? "Your DuckDNS token" : "No domain yet? Get one from DuckDNS";
+  const title = only
+    ? "A free domain from DuckDNS"
+    : chosen
+      ? "Your DuckDNS token"
+      : "No domain yet? Get one from DuckDNS";
   return [{ id: "duckdns", title, part: "domain", ...(only && { onlyInSetupGuide: only }) }];
 }
 

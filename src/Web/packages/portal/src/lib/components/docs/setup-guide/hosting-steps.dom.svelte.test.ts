@@ -180,8 +180,19 @@ describe("the keys of Portainer", () => {
   it("never go to a link, the storage, analytics or the page to print", async () => {
     const made = await makeKeys();
     for (const copy of all("article button[aria-label^='Copy']")) copy.click();
-    await press("Copy the file").catch(() => {});
+    all("[role=radio]")[1].click();
+    flushSync();
+    await tick();
+    vi.mocked(navigator.clipboard.writeText).mockClear();
+    await press("Copy the file");
+    await vi.waitFor(() =>
+      expect(navigator.clipboard.writeText).toHaveBeenLastCalledWith(
+        expect.stringContaining(made[0])
+      )
+    );
     await vi.waitFor(() => expect(plausible).toHaveBeenCalled());
+    // The steps of a page are counted on that page only.
+    expect(all("[data-install-step]")).toEqual([]);
     await press("I see this");
     const links = all("a").map((el) => el.getAttribute("href"));
     show(OnePage, {});
@@ -193,6 +204,21 @@ describe("the keys of Portainer", () => {
       document.body.innerHTML,
     ]);
     for (const key of made) expect(seen).not.toContain(key);
+  });
+});
+
+describe("the field for the domain", () => {
+  it("keeps what the person types while the steps load", async () => {
+    guide.answer("server", ["home-assistant"]);
+    show(StepScreen, { place: guide.find(stepOf("get-domain").id)!, stuck: false });
+    await type("#docs-site", "nocturne.");
+    await vi.waitFor(() => {
+      flushSync();
+      expect(headings()).not.toEqual([]);
+    });
+    await tick();
+    expect(docsSite.input).toBe("nocturne.");
+    expect(text()).toContain("nocturne.yourname.duckdns.org");
   });
 });
 
@@ -226,10 +252,10 @@ describe("the new site", () => {
 
 describe("alerts in a chat app", () => {
   const ALERT_IDS = PRODUCTS.filter(({ role }) => role === "alert").map(({ id }) => id);
-  const chapters = (products: ProductId[]) =>
-    planFor({ start: "new", hosting: "self-hosted", sensor: "dexcom-g7", products }).chapters;
-  const kinds = (products: ProductId[]) =>
-    chapters(products)
+  const chapters = (products: ProductId[], hosting: "hosted" | "self-hosted" = "self-hosted") =>
+    planFor({ start: "new", hosting, sensor: "dexcom-g7", products }).chapters;
+  const kinds = (...about: Parameters<typeof chapters>) =>
+    chapters(...about)
       .find(({ id }) => id === "alerts")!
       .steps.map(({ kind }) => kind);
   const setUp = (id: ProductId) => {
@@ -261,6 +287,8 @@ describe("alerts in a chat app", () => {
       "add-channel",
       "test-rule",
     ]);
+    // A provider decides itself how its bot sends.
+    expect(kinds(["discord"], "hosted")).not.toContain("add-channel-without-relay");
     expect(kinds(["telegram", "email"])).not.toContain("add-channel-without-relay");
   });
 

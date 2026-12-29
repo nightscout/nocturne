@@ -382,7 +382,8 @@ export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): 
       ? ["no-glucose-alerts"]
       : [];
   const liveAlerts = alerts.filter((id) => product(id).support !== "not-yet");
-  const onRelay = liveAlerts.filter((id) => product(id).relay);
+  // A provider decides itself how its bot sends.
+  const onRelay = liveAlerts.filter((id) => product(id).relay && hosting !== "hosted");
   const alertsChapter: Draft = {
     ...chapterOf("alerts", alerts),
     status: "to-do",

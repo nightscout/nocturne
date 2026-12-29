@@ -167,7 +167,8 @@ export class InstallGuide {
 
   /** Browser only. */
   start(): void {
-    this.site.start();
+    // The field on a screen of the setup guide has started it, and the reader can be typing there.
+    if (!this.inSetupGuide) this.site.start();
     const stored = readStorage(CHOICES_KEY + this.id);
     if (stored) {
       try {

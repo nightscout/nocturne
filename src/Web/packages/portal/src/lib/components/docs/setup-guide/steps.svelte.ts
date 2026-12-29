@@ -440,18 +440,33 @@ function seesReading(id: string, name: string): string {
 /** What the person sees at the end of the installation, before the site opens. */
 function installed(guide: SharedGuideId): string {
   switch (guide) {
-    case "install-script":
-      return "The word “Done” from the installer.";
-    case "oracle-cloud":
-      return "The message from the installer that Nocturne is answering.";
-    case "proxmox":
-      return "The instance key at the end of the installer.";
     case "portainer":
       return "“Running” at all containers of the nocturne stack in Portainer.";
     case "home-assistant":
-      return "The next step in the log of the app.";
+      return "“Nocturne answers on” in the log of the app, with your domain.";
+    default:
+      return "The word “Done” from the installer.";
   }
 }
+
+const installFixes = (guide: SharedGuideId): Fix[] =>
+  guide === "portainer" || guide === "home-assistant"
+    ? [
+        {
+          problem: "It stops with an error",
+          fix: "Look at the log for the reason. Then start it again.",
+        },
+      ]
+    : [
+        {
+          problem: "The installer says “Waiting for DNS” or “Installed, not answering yet”",
+          fix: "Make sure that the domain points to the server, and that ports 80 and 443 are open. Then run the same command again.",
+        },
+        {
+          problem: "The installer stops with an error",
+          fix: "Run the same command again. It continues, and it does not change keys that exist.",
+        },
+      ];
 
 const TESTED = () => "The words “The test alert arrived. Alerts are set up.”";
 const testFixes = (): Fix[] => [
@@ -526,15 +541,7 @@ const TEXTS: Readonly<Record<StepKind, (about: About) => StepText>> = {
       install: { guide, part: "server" },
       action: { label: "Open the installation guide", href },
       sees: installed(guide),
-      fixes: [
-        {
-          problem: "The installation stops with an error",
-          fix:
-            guide === "portainer" || guide === "home-assistant"
-              ? "Look at the log for the reason. Then start it again."
-              : "Run the same command again. It continues, and it does not change keys that exist.",
-        },
-      ],
+      fixes: installFixes(guide),
     };
   },
   "open-site": ({ reader }) => ({
@@ -1112,7 +1119,7 @@ const TEXTS: Readonly<Record<StepKind, (about: About) => StepText>> = {
                 title: "Nocturne Relay",
                 body: [
                   "You make no app. You connect your server to your Nocturne account, which needs a plan with the relay.",
-                  "Each alert goes through the relay. If the relay stops, the alert goes to your fallback channels.",
+                  "Each alert goes through the relay. If the relay stops, only your fallback channels and the app get the alert. Set those channels in Alerts.",
                 ],
                 action: {
                   label: "Open the integrations",

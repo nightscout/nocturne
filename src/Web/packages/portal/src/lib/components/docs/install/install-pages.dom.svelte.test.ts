@@ -182,6 +182,65 @@ describe("the pages of the installation guides", () => {
   });
 });
 
+/** Each section with an address that a link can have, and words that only its own text has. */
+const SECTIONS: Record<string, [id: string, heading: string, words: string][]> = {
+  "install-script": [
+    ["before-you-start", "Before you start", "The server must use systemd."],
+    ["duckdns", "No domain yet? Get one from DuckDNS", "Copy the token shown at the top"],
+    ["step-1", "Step 1: Point your domain at the server", "Create two A records"],
+    [
+      "step-2",
+      "Step 2: Run the installer",
+      "sudo BASE_DOMAIN=nocturne.example.com bash install.sh",
+    ],
+    ["step-3", "Step 3: Create your first site", "When the script prints Done"],
+  ],
+  "oracle-cloud": [
+    ["before-you-start", "What you need", "becomes your home region"],
+    ["duckdns", "No domain yet? Get one from DuckDNS", "Copy the token shown at the top"],
+    ["keep-free", "Before you start: keeping it free", "that it judges idle for seven days"],
+    ["step-1", "Step 1: Open Cloud Shell", "select the terminal icon"],
+    ["step-2", "Step 2: Run the installer", "oracle-cloud-install.sh"],
+    ["step-3", "Step 3: Add the DNS records", "Create two A records"],
+    ["step-4", "Step 4: Create your first site", "When the script prints Done"],
+  ],
+  portainer: [
+    ["before-you-start", "Before you start", "A running Portainer instance"],
+    ["keys", "Step 1: Make your keys and passwords", "The values do not leave your browser."],
+    ["deploy", "Step 2: Deploy in Portainer", "Fill in the configuration form."],
+    ["verify", "Step 3: Open your site", "all containers show as Running"],
+  ],
+  proxmox: [
+    ["before-you-start", "Before you start", "Proxmox VE 8.1 or newer"],
+    ["step-1-run-the-installer", "Step 1: Run the installer", "proxmox-install.sh"],
+    [
+      "step-2-connect-nocturne-to-the-internet",
+      "Step 2: Connect Nocturne to the internet",
+      "make a DHCP reservation",
+    ],
+    ["step-3-create-your-first-site", "Step 3: Create your first site", "The setup page opens."],
+  ],
+  "home-assistant": [
+    ["before-you-start", "Before you start", "approximately 1.5 GB of memory"],
+    ["step-1-add-the-repository", "Step 1: Add the repository", "nocturne#home-assistant"],
+    ["step-2-set-the-options", "Step 2: Set the options", "lets_encrypt"],
+    ["step-3-start-the-app", "Step 3: Start the app", "instance-key.txt"],
+    ["step-4-create-your-first-site", "Step 4: Create your first site", "The setup page opens."],
+  ],
+};
+
+it.each(Object.entries(SECTIONS))("%s has its own text at each address", (id, sections) => {
+  show(`/docs/installation/${id}`);
+  for (const [anchor, heading, words] of sections) {
+    const start = document.getElementById(anchor)!;
+    expect(oneLine(start)).toBe(heading);
+    let own = "";
+    for (let el = start.nextElementSibling; el && el.tagName !== "H2"; el = el.nextElementSibling)
+      own += ` ${oneLine(el)}`;
+    expect(own, anchor).toContain(words);
+  }
+});
+
 describe("where to stop reading", () => {
   it.each(SHARED_GUIDE_IDS)("names headings that %s has, in order", async (id) => {
     show(`/docs/installation/${id}`);
