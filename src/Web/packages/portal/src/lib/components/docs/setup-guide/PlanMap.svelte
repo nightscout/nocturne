@@ -17,7 +17,7 @@
   import { open } from "./open.js";
   import type { Chapter } from "./plan.js";
   import PartNeeds from "./PartNeeds.svelte";
-  import { product } from "./products.js";
+  import { product, type StepKind } from "./products.js";
   import { isExtra } from "./progress.js";
   import { QUESTION_OF, voice } from "./questions.svelte.js";
   import SiteButton from "./SiteButton.svelte";
@@ -72,14 +72,26 @@
   });
   /** Before the site is there, the step that opens it brings the plan. */
   const carries = $derived(guide.products.length > 0 && guide.siteReady);
-  /** An app that sends to Nightscout stays there until nobody looks at Nightscout any more. */
-  const sendersWait = $derived(
-    plan.chapters.some(
-      ({ steps, waitsFor }) =>
-        steps.some((step) => step.kind === "check-nobody-uses-nightscout" && !guide.isDone(step)) ||
-        waitsFor.some((reason) => ["alerts", "followers", "new-owner"].includes(reason))
-    )
-  );
+  /** Why an app that sends to Nightscout must stay there for now. */
+  const senderWait = $derived.by(() => {
+    const waitsFor = plan.chapters.flatMap((chapter) => chapter.waitsFor);
+    const isLeft = (kind: StepKind) =>
+      plan.chapters.some(
+        (chapter) =>
+          !isExtra(chapter) &&
+          chapter.steps.some((step) => step.kind === kind && !guide.isDone(step))
+      );
+    const asksViewers = isLeft("check-nobody-uses-nightscout");
+    const followersLeft = plan.chapters.some(
+      (chapter) => chapter.id === "followers" && !guide.finished(chapter)
+    );
+    if (waitsFor.includes("followers") || (asksViewers && followersLeft)) {
+      return "Other parts of this plan come first, because people still use Nightscout.";
+    }
+    const other = waitsFor.find((reason) => reason === "alerts" || reason === "new-owner");
+    if (other) return waitText({ status: "not-yet", waitsFor: [other] });
+    return asksViewers || isLeft("check-alerts") ? "The steps of this plan come first." : undefined;
+  });
   // A phone shows only the parts that come first.
   const wide = new MediaQuery("min-width: 64rem");
   const restOpen = untrack(() => wide.current || guide.glucoseShows);
@@ -388,10 +400,9 @@
           <p class="mb-3 text-sm text-muted-foreground">
             Your Nocturne can show what is left of the plan. It asks you before it uses the plan.
           </p>
-          {#if sendersWait}
+          {#if senderWait}
             <p class="mb-3 text-sm">
-              Do not connect an app that sends to Nightscout yet. Other parts of this plan come
-              first, because people still use Nightscout.
+              Do not connect an app that sends to Nightscout yet. {senderWait}
             </p>
           {/if}
           <SiteButton

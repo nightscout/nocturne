@@ -6,6 +6,7 @@
   import ClearPlan from "./ClearPlan.svelte";
   import CompleteScreen from "./CompleteScreen.svelte";
   import CopyScreen from "./CopyScreen.svelte";
+  import CutLinkScreen from "./CutLinkScreen.svelte";
   import DeviceScreen from "./DeviceScreen.svelte";
   import FrontPage from "./FrontPage.svelte";
   import { guide } from "./guide.svelte.js";
@@ -21,13 +22,15 @@
 
   onMount(() => guide.start());
 
+  // `hash` is empty for a link that ends with its "#".
+  const hash = $derived(page.url.hash || (page.url.href.endsWith("#") ? "#" : ""));
   // The build has no hash and no saved plan, so it renders the front page.
-  const asked = $derived(guide.started ? screenOf(page.url.hash) : screenOf(""));
+  const asked = $derived(guide.started ? screenOf(hash) : screenOf(""));
   const started = $derived(guide.started && guide.begun);
-  const copy = $derived(guide.started ? readCopy(page.url.hash) : null);
+  const copy = $derived(guide.started ? readCopy(hash) : null);
   // Back can lead to a plan that the person deleted, or to a question that no longer applies.
   const screen = $derived.by(() => {
-    if (asked.kind === "copy") return copy ? asked : screenOf("");
+    if (asked.kind === "copy") return asked;
     if (asked.kind === "question" && !guide.questions.includes(asked.id)) {
       return screenOf(started ? "#map" : "");
     }
@@ -78,8 +81,8 @@
     <OnePage />
   {:else if screen.kind === "device"}
     <DeviceScreen />
-  {:else if copy}
-    <CopyScreen {copy} />
+  {:else if screen.kind === "copy"}
+    {#if copy}<CopyScreen {copy} />{:else}<CutLinkScreen />{/if}
   {:else if screen.kind !== "front"}
     <PlanMap />
   {:else if started}

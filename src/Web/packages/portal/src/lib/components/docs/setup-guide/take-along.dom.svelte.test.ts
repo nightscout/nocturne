@@ -8,7 +8,7 @@ import { close, control, opened, press, show, text } from "#lib/test-stubs/guide
 import DeviceScreen from "./DeviceScreen.svelte";
 import { guide } from "./guide.svelte.js";
 import OnePage from "./OnePage.svelte";
-import { readCopy } from "./plan-copy.js";
+import { endOf, readCopy } from "./plan-copy.js";
 import PlanMap from "./PlanMap.svelte";
 import SetupGuide from "./SetupGuide.svelte";
 import StepScreen from "./StepScreen.svelte";
@@ -115,7 +115,8 @@ describe("the link for another device", () => {
 });
 
 describe("a plan from a link", () => {
-  const HASH = "#copy=plan&who=caregiver&glucose=dexcom-g7&hosting=hosted";
+  const ended = (query: string) => `#${query}&end=${endOf(new URLSearchParams(query))}`;
+  const HASH = ended("copy=plan&who=caregiver&glucose=dexcom-g7&hosting=hosted");
 
   it("waits for the answer of the person, and then leaves the address", async () => {
     visit(HASH);
@@ -149,16 +150,35 @@ describe("a plan from a link", () => {
   });
 
   it("goes on with the questions when the plan was not ready", async () => {
-    visit("#copy=questions&who=self&start=new");
+    visit(ended("copy=questions&who=self&start=new"));
     show(SetupGuide, {});
     await press("Use the plan from the link");
     expect(opened()).toEqual(["glucose"]);
   });
 
-  it("is the front page when the link has no plan", () => {
-    visit("#copy=plan&glucose=nothing");
+  it("is refused with a reason when the link is cut, and the plan that is here stays", async () => {
+    plan({ who: ["caregiver"], glucose: ["libre2"] });
+    const old = { ...guide.answers };
+    for (const length of [1, 3, 20, HASH.length - 1]) {
+      visit(HASH.slice(0, length));
+      show(SetupGuide, {});
+      expect(text()).toContain("This link is not complete");
+      expect(text()).toContain("Make a new one on the other device.");
+      expect(control("Use the plan from the link")).toBeUndefined();
+    }
+    await press("Open my plan");
+    expect(guide.answers).toEqual(old);
+    expect(vi.mocked(goto).mock.lastCall?.[1]).toMatchObject({ replaceState: true });
+  });
+
+  it("has the main button for what keeps a plan", () => {
+    const main = () => document.querySelector("[data-slot=button].bg-primary")?.textContent?.trim();
+    visit(HASH);
     show(SetupGuide, {});
-    expect(control("Start")).toBeDefined();
+    expect(main()).toBe("Use the plan from the link");
+    plan({ glucose: ["libre2"] });
+    show(SetupGuide, {});
+    expect(main()).toBe("Keep my old plan");
   });
 });
 
@@ -217,7 +237,18 @@ describe("the plan for the setup of Nocturne", () => {
     plan({ ...PLAN, start: ["both"] });
     show(PlanMap, {});
     expect(text()).toContain(wait);
+    const people = "because people still use Nightscout";
+    expect(text()).toContain(people);
+    for (const step of guide.plan.chapters.find(({ id }) => id === "followers")!.steps) {
+      guide.finish(step);
+    }
+    show(PlanMap, {});
+    expect(text()).toContain(`${wait}. The steps of this plan come first.`);
+    expect(text()).not.toContain(people);
     guide.finish(steps().find(({ kind }) => kind === "check-nobody-uses-nightscout")!);
+    show(PlanMap, {});
+    expect(text()).toContain(wait);
+    guide.finish(steps().find(({ kind }) => kind === "check-alerts")!);
     show(PlanMap, {});
     expect(text()).not.toContain(wait);
 
@@ -275,4 +306,18 @@ it("says on paper only what is on the paper", () => {
   show(OnePage, {});
   expect(text()).toContain("A domain name for your site.");
   expect(text()).not.toMatch(/\babove\b/);
+});
+
+it("marks a finished step on paper with a line, because a browser prints no background", () => {
+  plan(PLAN);
+  guide.finish(steps()[0]);
+  show(OnePage, {});
+  const marks = [...document.querySelectorAll("[role=img]")];
+  expect(marks.length).toBe(steps().length);
+  for (const mark of marks) {
+    const done = mark.getAttribute("aria-label") === "Done";
+    expect(mark.querySelector("svg") !== null).toBe(done);
+    expect(mark.outerHTML).not.toMatch(/\bbg-/);
+  }
+  expect(marks.filter((mark) => mark.querySelector("svg"))).toHaveLength(1);
 });

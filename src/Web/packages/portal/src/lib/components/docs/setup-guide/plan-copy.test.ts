@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { planOf, readAnswers } from "./answers.js";
 import { matrix } from "./matrix.js";
 import { planFor, systemOptions } from "./plan.js";
-import { copyFragment, readCopy, stepMark, type PlanCopy } from "./plan-copy.js";
+import { copyFragment, endOf, isCopy, readCopy, stepMark, type PlanCopy } from "./plan-copy.js";
 import { DISPLAYS, PLACE_IDS } from "./questions.svelte.js";
 import type { Answers } from "./types.js";
 
@@ -32,6 +32,8 @@ const copyOf = (answers: Answers, more: Partial<PlanCopy> = {}): PlanCopy => ({
   mapped: true,
   ...more,
 });
+/** A link with its end, as somebody could write it. */
+const ended = (query: string) => `#${query}&end=${endOf(new URLSearchParams(query))}`;
 const sent = (copy: PlanCopy) => readCopy(copyFragment(copy));
 
 describe("a copy of a plan", () => {
@@ -92,6 +94,24 @@ describe("a copy of a plan", () => {
     expect(modules.size).toBeLessThanOrEqual(128);
   });
 
+  it("is refused when it is cut, at each length", () => {
+    const fragment = copyFragment(
+      copyOf(LARGE, { done: stepsOf(LARGE), aside: ["alerts"], open: [] })
+    );
+    expect(readCopy(fragment)).not.toBeNull();
+    for (let length = 1; length < fragment.length; length++) {
+      const cut = fragment.slice(0, length);
+      expect(isCopy(cut), cut).toBe(true);
+      expect(readCopy(cut), cut).toBeNull();
+    }
+  });
+
+  it("opens when an app writes the same signs in another way, and not when it adds some", () => {
+    const fragment = copyFragment(copyOf(LARGE));
+    expect(readCopy(fragment.replaceAll(".", "%2E"))).toEqual(readCopy(fragment));
+    expect(readCopy(`${fragment}.`)).toBeNull();
+  });
+
   it("does not take one step for another one", () => {
     const ids = new Set<string>();
     for (const start of ["new", "nightscout", "nocturne", "both"]) {
@@ -124,8 +144,9 @@ describe("a copy of a plan", () => {
   });
 
   it.each([
-    ["nothing", "#copy=plan"],
-    ["unknown answers", "#copy=plan&glucose=new-sensor&name=Zebedee"],
+    ["nothing", ended("copy=plan")],
+    ["unknown answers", ended("copy=plan&glucose=new-sensor&name=Zebedee")],
+    ["no end", "#copy=plan&glucose=dexcom-g7"],
     ["another fragment", "#map"],
     ["the plan for Nocturne", "#plan=dexcom"],
   ])("is not there in a link with %s", (_, hash) => {
@@ -134,7 +155,9 @@ describe("a copy of a plan", () => {
 
   it("ignores what this guide does not know", () => {
     expect(
-      readCopy("#copy=plan&glucose=dexcom-g7.x&who=__proto__&done=zzzzzz&later=x&open=constructor")
+      readCopy(
+        ended("copy=plan&glucose=dexcom-g7.x&who=__proto__&done=zzzzzz&later=x&open=constructor")
+      )
     ).toEqual(copyOf({ glucose: ["dexcom-g7"] }));
   });
 });
