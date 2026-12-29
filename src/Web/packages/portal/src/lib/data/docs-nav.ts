@@ -690,6 +690,19 @@ export const DOCS_NAV_SECTIONS: DocsNavSection[] = [
     ],
   },
   {
+    id: "pebble",
+    title: "Pebble watchface",
+    items: [
+      {
+        href: "/docs/pebble",
+        label: "Overview & setup",
+        title: "Pebble watchface",
+        description:
+          "See your current glucose on a Pebble watch, with its trend arrow, a 3-hour graph, and insulin and carbs on board. Connect the watchface to your Nocturne site.",
+      },
+    ],
+  },
+  {
     id: "connecting-apps",
     title: "Connecting apps",
     items: [
@@ -780,5 +793,11 @@ export const DOCS_PAGES_OUTSIDE_NAV: DocsPage[] = [
     title: "Browser extension privacy policy",
     description:
       "The privacy policy of the Nocturne extension for Chrome and Firefox: the data it reads, what it keeps in your browser, and the one site that it connects to.",
+  },
+  {
+    href: "/docs/pebble-privacy",
+    title: "Pebble watchface privacy policy",
+    description:
+      "The privacy policy of the Nocturne watchface for Pebble: the data it reads, what stays on your phone and your watch, and the one site that it connects to.",
   },
 ];

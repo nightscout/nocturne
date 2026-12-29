@@ -186,7 +186,7 @@ describe("members page saving a member", () => {
     await browserPage.getByRole("button", { name: "Save" }).click();
 
     await expect.element(browserPage.getByText("Member updated successfully.")).toBeVisible();
-    expectOneSave({ roleIds: [] });
+    expectOneSave({ roleIds: [], seenRoleIds: [viewer.id!] });
   });
 
   it("sends the direct permissions and nothing else when only a permission changed", async () => {
@@ -198,7 +198,10 @@ describe("members page saving a member", () => {
     await browserPage.getByRole("button", { name: "Save" }).click();
 
     await expect.element(browserPage.getByText("Member updated successfully.")).toBeVisible();
-    expectOneSave({ directPermissions: ["glucose.read", "glucose.readwrite"] });
+    expectOneSave({
+      directPermissions: ["glucose.read", "glucose.readwrite"],
+      seenDirectPermissions: ["glucose.read"],
+    });
   });
 
   it("sends the end and nothing else when only the end changed", async () => {
@@ -334,6 +337,7 @@ describe("members page saving several changes of a member at once", () => {
     await expect.element(browserPage.getByText("Member updated successfully.")).toBeVisible();
     expectOneSave({
       roleIds: [viewer.id!, owner.id!],
+      seenRoleIds: [viewer.id!],
       clearAccessEnd: true,
     });
   });
@@ -362,6 +366,7 @@ describe("members page saving several changes of a member at once", () => {
     expect(browserPage.getByText("Member updated successfully.").elements()).toHaveLength(0);
     expectOneSave({
       roleIds: [viewer.id!],
+      seenRoleIds: [owner.id!],
       limitTo24Hours: true,
       accessEndsAt: accessEndInstant("2099-07-14"),
     });

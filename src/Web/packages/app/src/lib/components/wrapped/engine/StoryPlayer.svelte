@@ -20,7 +20,7 @@
   import Sky from "./Sky.svelte";
   import StoryProgress from "./StoryProgress.svelte";
   import { COVER_CHAPTER } from "./chapter-ids.js";
-  import { CHAPTERS } from "./chapters.js";
+  import { CHAPTERS, isDawn } from "./chapters.js";
   import { chapterTitle } from "./chapter-titles.svelte.js";
   import type { FieldDot, Registry } from "./dot-field.svelte.js";
   import { advance, frameSeconds } from "./frame-clock.js";
@@ -318,11 +318,8 @@
       {#if entry}
         {#key entry}
           <!-- A slide that leaves keeps the colors of its own chapter until it is gone. -->
-          {@const {
-            accent,
-            sky: { light },
-          } = CHAPTERS[entry.chapter]}
-          {@const sky = light >= 0.25 ? "dawn" : "night"}
+          {@const { accent } = CHAPTERS[entry.chapter]}
+          {@const sky = isDawn(entry.chapter) ? "dawn" : "night"}
           <section
             class="slide"
             data-story-slide
@@ -368,7 +365,7 @@
     position: relative;
     z-index: 2;
     height: 100dvh;
-    width: min(100vw, calc(100dvh * 9 / 16));
+    width: min(100vw, max(100dvh * 9 / 16, 400px));
     margin: 0 auto;
     display: flex;
     flex-direction: column;
@@ -424,6 +421,25 @@
       font-style: normal;
       font-weight: 600;
       color: var(--chapter-accent);
+    }
+  }
+  /* A phone held sideways: the chart stands beside the words, and both are smaller. The same query
+     in the slides and the pages of this folder. */
+  @media (max-height: 560px) and (min-aspect-ratio: 4 / 3) {
+    .wrapped-story {
+      --text-wrapped-lead: 24px;
+      --text-wrapped-body: 15px;
+      --text-wrapped-body--line-height: 1.35;
+      --text-wrapped-fig: 56px;
+    }
+    .frame {
+      width: min(100vw, 900px);
+    }
+    .chrome {
+      padding-top: 10px;
+    }
+    .chrome-row {
+      margin-top: 2px;
     }
   }
 </style>
