@@ -31,7 +31,7 @@ interface Credentials {
 
 interface DataSources {
   connectors: { id: string; name: string; dataTypes: string[]; activeThresholdMinutes: number }[];
-  uploaders: { id: string; name: string; platform: string; category: string; url: string }[];
+  uploaders: { id: string; name: string; platform: string; category: string }[];
 }
 
 const document = JSON.parse(fs.readFileSync(OPENAPI_PATH, "utf8")) as Record<string, unknown>;
@@ -120,8 +120,6 @@ export interface UploaderSource {
   readonly name: string;
   readonly platform: "Android" | "iOS" | "Desktop" | "Web" | "Mobile";
   readonly category: "Cgm" | "AidSystem" | "Uploader";
-  /** Empty when the app has no public home page. */
-  readonly url: string;
 }
 
 export const CONNECTOR_SOURCES = ${constant(

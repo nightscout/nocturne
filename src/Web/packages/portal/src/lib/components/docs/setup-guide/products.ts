@@ -66,6 +66,7 @@ export type StepId =
   | "import-history"
   | "compare-days"
   | "connect-nightscout"
+  | "turn-on-write-back"
   | "add-connector"
   | "enter-account"
   | "turn-on-connector"
@@ -91,6 +92,7 @@ export type StepId =
   | "test-rule"
   | "keep-device-alarms"
   | "check-every-app"
+  | "check-alerts"
   | "check-safe-to-disconnect"
   | "turn-off-nightscout-connector"
   | "export-nightscout"
@@ -330,35 +332,35 @@ const UPLOADERS = {
   xdrip4ios: {
     searchTerms: ["xDrip for iOS", "xdripswift"],
     steps: SEND,
-    links: [KEYS],
+    links: [START],
     support: "supported",
     lastChecked: CHECKED,
   },
   juggluco: {
     searchTerms: [],
     steps: SEND,
-    links: [KEYS],
+    links: [START],
     support: "supported",
     lastChecked: CHECKED,
   },
   spike: {
     searchTerms: [],
     steps: SEND,
-    links: [KEYS],
+    links: [START],
     support: "supported",
     lastChecked: CHECKED,
   },
   glucotracker: {
     searchTerms: [],
     steps: SEND,
-    links: [KEYS],
+    links: [START],
     support: "supported",
     lastChecked: CHECKED,
   },
   "nightscout-uploader": {
     searchTerms: ["android-uploader"],
     steps: SEND,
-    links: [KEYS],
+    links: [START],
     support: "supported",
     lastChecked: CHECKED,
   },
@@ -793,7 +795,7 @@ export const PUMP_ACCOUNT = {
   "tslim-x2": "tandem",
   "tandem-mobi": "tandem",
   "minimed-780g": "carelink",
-  ypsopump: "glooko",
+  ypsopump: null,
   "medtrum-nano": null,
   "diaconn-g8": null,
   eopatch2: null,

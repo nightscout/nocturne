@@ -80,7 +80,7 @@ export interface Chapter {
   readonly alternatives: readonly ProductId[];
   /** The accounts that the maker's app of the pump sends to, when the matrix has them. */
   readonly pumpAccounts: readonly PumpAccount[];
-  readonly waitsFor: readonly ("glucose" | "late-glucose" | "insulin" | "followers")[];
+  readonly waitsFor: readonly ("glucose" | "late-glucose" | "insulin" | "followers" | "alerts")[];
   /** The person can stop before it, because glucose shows in Nocturne. */
   readonly optional: boolean;
 }
@@ -127,7 +127,12 @@ export function systemOptions(pump: PumpId, matrix: Matrix = pinnedMatrix): Syst
       note,
       docs,
     })),
-    ...UNLISTED_SYSTEMS.map((id) => ({ id, name: product(id).name, kind: "unlisted" as const })),
+    // The matrix does not say which pumps these run. A pump that no open-source system runs is out.
+    ...(matrix.systemsFor(pump).length > 0 ? UNLISTED_SYSTEMS : []).map((id) => ({
+      id,
+      name: product(id).name,
+      kind: "unlisted" as const,
+    })),
     { id: "by-hand", kind: "by-hand" },
   ];
 }
@@ -210,7 +215,18 @@ export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): 
   const candidates = unique(
     [ofSystem, ...withRole("app"), ofSensor, ...withRole("account")].filter((id) => id !== null)
   );
-  const glucose = onePath("glucose", candidates);
+  // The maker's account of a pump has only the glucose of the sensors that the pump reads.
+  const pumpHasGlucose =
+    !pump ||
+    !sensor ||
+    !ofSystem ||
+    product(ofSystem).role !== "account" ||
+    ofSystem === ofSensor ||
+    matrix.pumpReads(pump, sensor);
+  const glucose = onePath(
+    "glucose",
+    candidates.filter((id) => pumpHasGlucose || id !== ofSystem || selected.includes(id))
+  );
   const insulin = onePath("insulin", candidates);
   const carbs = onePath("carbs", candidates);
   const lateGlucose = glucose.by !== null && product(glucose.by).late;
@@ -267,13 +283,15 @@ export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): 
 
   function followersChapter(): Draft | null {
     const listed = matrix.followerApps().map(({ id }) => id);
+    const views = withRole("view");
     const apps = (selections.followerApps ?? []).filter(
-      (id) => listed.includes(id) && !PRODUCTS.some((known) => known.id === id)
+      (id) =>
+        // An app that can also send, such as xDrip+, stays: here it follows.
+        listed.includes(id) && !PRODUCTS.some((known) => known.id === id && known.role === "view")
     );
     const steps = apps.flatMap((followerApp) =>
       plain("create-read-token", "enter-site-in-app").map((step) => ({ ...step, followerApp }))
     );
-    const views = withRole("view");
     if (views.length + apps.length > 0) return chapterOf("followers", views, { steps });
     // Nobody named a follower, and a Nightscout site can still have some.
     return fromNightscout ? chapterOf("followers", ["member-account"]) : null;
@@ -324,6 +342,7 @@ export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): 
       ? []
       : (["insulin"] as const)),
     ...(followersDraft?.notYet?.length ? (["followers"] as const) : []),
+    ...(alertsChapter.notYet?.length ? (["alerts"] as const) : []),
   ];
   const turnOff: Draft = {
     id: "turn-off-nightscout",
@@ -334,6 +353,7 @@ export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): 
         ? []
         : plain(
             "check-every-app",
+            "check-alerts",
             "check-safe-to-disconnect",
             "turn-off-nightscout-connector",
             "export-nightscout",
@@ -349,7 +369,7 @@ export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): 
           {
             id: "side-by-side",
             needs: product("nightscout").needs,
-            steps: plain("connect-nightscout", "check-glucose"),
+            steps: plain("connect-nightscout", "turn-on-write-back", "check-glucose"),
           },
           followersDraft,
           serverChapter,

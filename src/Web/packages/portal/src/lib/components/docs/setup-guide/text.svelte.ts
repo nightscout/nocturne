@@ -14,6 +14,8 @@ export function stepText(step: StepId, product = "Nocturne"): string {
     "compare-days": "Compare some days that you know in Nocturne and in Nightscout.",
     "connect-nightscout":
       "In Site settings > Connectors & apps, add the Nightscout connector and turn it on. Do not change your apps yet.",
+    "turn-on-write-back":
+      "In the Nightscout connector, turn on Enable write-back. Then the people and apps that still read Nightscout also get the data of the apps that you move.",
     "add-connector": `In Site settings > Connectors & apps, add ${product}.`,
     "enter-account": `Enter the details of your ${product} account.`,
     "turn-on-connector": `Turn the ${product} connection on.`,
@@ -45,6 +47,7 @@ export function stepText(step: StepId, product = "Nocturne"): string {
       "Keep the alarms of your CGM app, pump and loop app on. Nocturne does not replace them.",
     "check-every-app":
       "Make sure that each app that sent data to Nightscout shows Active in Nocturne, and that each person who follows you can open Nocturne.",
+    "check-alerts": "Make sure that your alert rules in Nocturne reach you.",
     "check-safe-to-disconnect":
       "Open Legacy > Move from Nightscout > Status and read the Safe to disconnect card.",
     "turn-off-nightscout-connector": "Turn the Nightscout connector off in Nocturne.",

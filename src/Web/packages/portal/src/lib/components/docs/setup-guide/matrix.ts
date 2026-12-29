@@ -25,7 +25,7 @@ interface LaterProfile {
   }[];
 }
 
-type Profile = Pick<Device, "compat" | "commercialAid"> & LaterProfile;
+type Profile = Pick<Device, "compat" | "commercialAid" | "pairsWith"> & LaterProfile;
 
 /** Only what the guide reads, so that a field the matrix adds to `Device` cannot clash with it. */
 type MatrixDevice = Pick<Device, "id" | "name"> &
@@ -101,6 +101,12 @@ export function readMatrix(source: MatrixSource) {
       const device = pump(id);
       const names = [device, ...(device?.variants ?? [])].map((profile) => profile?.commercialAid);
       return [...new Set(names.filter((name) => name !== undefined))];
+    },
+
+    /** Whether the maker's own system of a pump reads a sensor. A pump with no list is a no. */
+    pumpReads(id: PumpId, sensor: SensorId): boolean {
+      const device = pump(id);
+      return [device, ...(device?.variants ?? [])].some((p) => p?.pairsWith?.includes(sensor));
     },
 
     /** The ids of the phone apps that show a sensor, over all its variants. */

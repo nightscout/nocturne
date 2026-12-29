@@ -124,6 +124,27 @@ describe("what runs the pump", () => {
     expect(plan.covered).toContainEqual({ what: "sensor", by: "twiist" });
   });
 
+  it.each([
+    ["minimed-780g", "carelink"],
+    ["twiist", "twiist"],
+  ] as const)("does not cover a sensor that %s does not read", (pump, account) => {
+    for (const { id: system, kind } of systemOptions(pump)) {
+      if (kind === "open-source" || kind === "unlisted") continue;
+      const plan = planFor({ ...NEW, sensor: "dexcom-g6", pump, system });
+      expect(productsOf(plan, "glucose")).toEqual(["dexcom"]);
+      expect(productsOf(plan, "insulin")).toEqual([account]);
+      expect(plan.covered).toEqual([]);
+    }
+  });
+
+  it("offers no open-source app for a pump that none of them runs", () => {
+    expect(systemOptions("tslim-x2").map(({ id }) => id)).toEqual([
+      "Control-IQ",
+      "Control-IQ+",
+      "by-hand",
+    ]);
+  });
+
   it("is asked again when the pump of the answer changed", () => {
     const plan = planFor({ ...NEW, sensor: "dexcom-g7", pump: "tslim-x2", system: "loop" });
     expect(chapter(plan, "insulin")).toMatchObject({ status: "needs-answer", ask: "system" });
@@ -274,7 +295,7 @@ describe("late glucose", () => {
   });
 
   it("is used when the sensor has no live way, with its limit and the setting it needs", () => {
-    const plan = planFor({ ...camaps, sensor: "dexcom-one-plus" });
+    const plan = planFor({ ...camaps, sensor: "dexcom-one-plus", products: ["glooko"] });
     expect(productsOf(plan, "glucose")).toEqual(["glooko"]);
     expect(chapter(plan, "glucose").limits).toContain("late-data");
     expect(stepsOf(plan, "glucose")).toContain("turn-on-cgm-backfill");
@@ -293,7 +314,12 @@ describe("when to stop", () => {
   it("is safe for a Nightscout user while both sites run", () => {
     const plan = planFor({ ...NIGHTSCOUT, sensor: "dexcom-g7" });
     expect(plan.safeToStopAfter).toBe("side-by-side");
-    expect(stepsOf(plan, "side-by-side").at(-1)).toBe("check-glucose");
+    expect(stepsOf(plan, "side-by-side")).toEqual([
+      "connect-nightscout",
+      "turn-on-write-back",
+      "check-glucose",
+    ]);
+    expect(chapter(plan, "side-by-side").needs).toEqual(["nightscout-secret"]);
     expect(plan.chapters.filter(({ optional }) => !optional).map(({ id }) => id)).toEqual([
       "site",
       "import",
@@ -309,7 +335,14 @@ describe("turning Nightscout off", () => {
   it("is optional, and possible when everything has moved", () => {
     const last = off({ sensor: "dexcom-g7", pump: "omnipod-5", system: "loop" });
     expect(last).toMatchObject({ status: "to-do", optional: true, waitsFor: [] });
-    expect(last.steps[0].id).toBe("check-every-app");
+    expect(last.steps.map(({ id }) => id)).toEqual([
+      "check-every-app",
+      "check-alerts",
+      "check-safe-to-disconnect",
+      "turn-off-nightscout-connector",
+      "export-nightscout",
+      "stop-nightscout",
+    ]);
   });
 
   it.each([
@@ -317,7 +350,7 @@ describe("turning Nightscout off", () => {
     ["the sensor has no way", { sensor: "dexcom-one-plus" }, ["glucose"]],
     [
       "glucose would become late",
-      { sensor: "dexcom-one-plus", pump: "ypsopump", system: "CamAPS FX" },
+      { sensor: "dexcom-one-plus", products: ["glooko"] },
       ["late-glucose"],
     ],
     ["the system is not known", { sensor: "dexcom-g7", pump: "omnipod-5" }, ["insulin"]],
@@ -326,6 +359,7 @@ describe("turning Nightscout off", () => {
       { sensor: "dexcom-g7", pump: "medtrum-nano", system: "TouchCare" },
       ["insulin"],
     ],
+    ["an alert channel has no way", { sensor: "dexcom-g7", products: ["sms"] }, ["alerts"]],
     ["a follower has no way", { sensor: "dexcom-g7", products: ["pebble"] }, ["followers"]],
   ] as [string, Partial<Selections>, string[]][])("waits when %s", (_why, more, waitsFor) => {
     expect(off(more)).toMatchObject({ status: "not-yet", optional: true, waitsFor, steps: [] });
@@ -342,7 +376,11 @@ describe("device alarms", () => {
     for (const selections of starts) {
       const plan = planFor(selections);
       expect(plan.reminders).toEqual(["keep-device-alarms"]);
-      expect(stepsOf(plan, "alerts")[0]).toBe("keep-device-alarms");
+      expect(stepsOf(plan, "alerts")).toEqual([
+        "keep-device-alarms",
+        "make-alert-rule",
+        "test-rule",
+      ]);
     }
   });
 });
@@ -361,7 +399,7 @@ describe("the matrix with its later fields", () => {
     ),
     algorithms: catalog.algorithms,
     cloudAccounts: [{ id: "glooko", name: "Glooko" }],
-    apps: ["sugarpixel", "sugarmate"].map((id) => ({
+    apps: ["sugarpixel", "sugarmate", "xdrip"].map((id) => ({
       id,
       name: id,
       roles: ["display"],
@@ -389,11 +427,13 @@ describe("the matrix with its later fields", () => {
   });
 
   it("adds a follower app that only the matrix lists", () => {
-    const followerApps = ["sugarpixel", "sugarmate", "unknown"];
+    const followerApps = ["sugarpixel", "sugarmate", "xdrip", "unknown"];
     const steps = chapter(planFor({ ...NEW, followerApps }, later), "followers").steps;
     expect(steps.map(({ id, followerApp }) => [id, followerApp])).toEqual([
       ["create-read-token", "sugarpixel"],
       ["enter-site-in-app", "sugarpixel"],
+      ["create-read-token", "xdrip"],
+      ["enter-site-in-app", "xdrip"],
     ]);
     expect(order(planFor({ ...NEW, followerApps }))).not.toContain("followers");
   });

@@ -108,6 +108,40 @@ describe("each product", () => {
     expect(product("prelude").carries).toEqual([]);
   });
 
+  it("needs the account that its connector signs in to", () => {
+    const needs = PRODUCTS.filter(({ role }) => role === "account").map((p) => [p.id, p.needs]);
+    expect(Object.fromEntries(needs)).toEqual({
+      dexcom: ["dexcom-share"],
+      librelinkup: ["librelinkup-follower"],
+      eversense: ["eversense-follower"],
+      carelink: ["carelink-account"],
+      tandem: ["tandem-account"],
+      twiist: ["twiist-follower"],
+      glooko: ["glooko-account"],
+      mylife: [],
+      tidepool: ["tidepool-account"],
+      gluroo: ["gluroo-secret"],
+      nightscout: ["nightscout-secret"],
+      nocturneremote: ["other-nocturne-token"],
+    });
+  });
+
+  it("is claimed for a pump, a sensor or an automation only where the docs name it", () => {
+    const without = (accounts: Record<string, string | null>) =>
+      Object.keys(accounts).filter((id) => accounts[id] === null);
+    expect(without(SENSOR_ACCOUNT)).toEqual(["dexcom-one-plus"]);
+    expect(without(AUTOMATION_ACCOUNT)).toEqual(["TouchCare"]);
+    const claimed = Object.entries(PUMP_ACCOUNT).filter(([, account]) => account !== null);
+    expect(Object.fromEntries(claimed)).toEqual({
+      "omnipod-dash": "glooko",
+      "omnipod-5": "glooko",
+      "tslim-x2": "tandem",
+      "tandem-mobi": "tandem",
+      "minimed-780g": "carelink",
+      twiist: "twiist",
+    });
+  });
+
   it("is late when its connector fetches in batches", () => {
     const late = PRODUCTS.filter((p) => p.role === "account" && p.late).map(({ id }) => id);
     expect(late.sort()).toEqual(["glooko", "mylife", "tandem", "tidepool"]);

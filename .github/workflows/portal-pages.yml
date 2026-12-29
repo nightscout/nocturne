@@ -19,7 +19,10 @@ on:
       # The API key guide's tables are the known clients' typical scopes.
       - 'src/Core/Nocturne.Core.Models/Authorization/KnownOAuthClients.cs'
       - 'src/API/Nocturne.API/OpenApi/KnownOAuthClientsDocumentProcessor.cs'
-      # The setup guide has an entry for each connector and uploader app.
+      # The setup guide has an entry for each connector and uploader app, by name.
+      - 'src/Connectors/**/Configurations/*Configuration.cs'
+      - 'src/Core/Nocturne.Core.Constants/DataSource*.cs'
+      - 'src/API/Nocturne.API/Services/Connectors/DataSourceService.cs'
       - 'src/API/Nocturne.API/OpenApi/DataSourcesDocumentProcessor.cs'
       - 'src/Web/utils/generateApiConstants/**'
       # The alerts docs run the alert engine, compiled to WebAssembly at build time.

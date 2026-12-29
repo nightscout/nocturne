@@ -44,6 +44,5 @@ public sealed class DataSourcesDocumentProcessor : IDocumentProcessor
         ["name"] = app.Name,
         ["platform"] = app.Platform.ToString(),
         ["category"] = app.Category.ToString(),
-        ["url"] = app.Url ?? string.Empty,
     };
 }

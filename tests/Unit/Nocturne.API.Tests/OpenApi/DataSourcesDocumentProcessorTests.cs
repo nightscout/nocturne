@@ -54,8 +54,7 @@ public class DataSourcesDocumentProcessorTests
                 Id: u.GetProperty("id").GetString(),
                 Name: u.GetProperty("name").GetString(),
                 Platform: u.GetProperty("platform").GetString(),
-                Category: u.GetProperty("category").GetString(),
-                Url: u.GetProperty("url").GetString()))
+                Category: u.GetProperty("category").GetString()))
             .ToList();
 
         published.Should().Contain(u => u.Id == "xdrip" && u.Name == "xDrip+" && u.Platform == "Android");
@@ -63,8 +62,7 @@ public class DataSourcesDocumentProcessorTests
             Id: (string?)a.Id,
             Name: (string?)a.Name,
             Platform: (string?)a.Platform.ToString(),
-            Category: (string?)a.Category.ToString(),
-            Url: (string?)(a.Url ?? string.Empty))));
+            Category: (string?)a.Category.ToString())));
     }
 
     [Fact]
