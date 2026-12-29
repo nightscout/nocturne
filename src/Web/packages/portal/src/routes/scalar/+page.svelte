@@ -127,14 +127,6 @@
   });
 </script>
 
-<svelte:head>
-  <title>API Reference - Nocturne</title>
-  <meta
-    name="description"
-    content="Interactive Nocturne API documentation powered by Scalar. Explore endpoints, test requests, and integrate with Nocturne."
-  />
-</svelte:head>
-
 {#if demoUrl}
   <div
     class="min-h-10 px-4 py-2 border-b border-border/60 bg-card/50 flex flex-wrap items-center justify-between gap-2 text-sm"
