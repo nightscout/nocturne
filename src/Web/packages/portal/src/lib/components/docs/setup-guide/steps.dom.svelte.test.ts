@@ -80,8 +80,9 @@ const all = everyStep().map(({ step, chapter }) => ({
   chapter,
   text: stepText(step, chapter, SELF),
 }));
-const actionsOf = ({ action, fixes, stops = [] }: StepText) => [
+const actionsOf = ({ action, ways = [], fixes, stops = [] }: StepText) => [
   ...(action ? [action] : []),
+  ...ways.map((way) => way.action),
   ...[...fixes, ...stops.flatMap((stop) => stop.fixes)].flatMap((fix) => fix.action ?? []),
 ];
 
@@ -104,9 +105,9 @@ describe("every step", () => {
 
   it("opens a screen that is in the list, or a page of the docs that is there", () => {
     const docs = (href: string) =>
-      [`content${href}.svx`, `content${href}/index.svx`, `routes${href}/+page.svelte`].some(
-        (file) => existsSync(resolve(src, file))
-      );
+      [".svx", "/index.svx", "/+page.svelte"]
+        .map((end) => `${end.startsWith("/+") ? "routes" : "content"}${href.split("#")[0]}${end}`)
+        .some((file) => existsSync(resolve(src, file)));
     for (const { step, text } of all) {
       for (const action of actionsOf(text)) {
         if ("path" in action) expect(screenAt(action.path), step.id).toBeDefined();

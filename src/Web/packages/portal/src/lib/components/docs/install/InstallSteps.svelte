@@ -1,7 +1,8 @@
 <script lang="ts">
   import type { Component } from "svelte";
   import { requireInstallGuide } from "./guide.svelte.js";
-  import { installSections, type SharedGuideId } from "./install-guides.svelte.js";
+  import type { SharedGuideId } from "./guide-ids.js";
+  import { installSections } from "./install-guides.svelte.js";
   import StepHeading from "./StepHeading.svelte";
 
   interface Props {

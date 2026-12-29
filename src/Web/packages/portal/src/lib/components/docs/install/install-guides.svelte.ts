@@ -1,14 +1,5 @@
+import type { SharedGuideId } from "./guide-ids.js";
 import type { InstallGuide } from "./guide.svelte.js";
-
-/** The installation guides whose sections are also screens of the setup guide. */
-export const SHARED_GUIDE_IDS = [
-  "install-script",
-  "oracle-cloud",
-  "proxmox",
-  "portainer",
-  "home-assistant",
-] as const;
-export type SharedGuideId = (typeof SHARED_GUIDE_IDS)[number];
 
 /**
  * What a section is for: to get a domain name and know what is necessary, to install Nocturne, or

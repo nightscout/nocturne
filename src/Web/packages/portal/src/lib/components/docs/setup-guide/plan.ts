@@ -1,3 +1,4 @@
+import { suggestedGuide, type InstallPlaceId } from "../install/guide-ids.js";
 import {
   matrix as pinnedMatrix,
   type Matrix,
@@ -32,8 +33,8 @@ export interface Selections {
   /** The person has a Nocturne site, so its first-run setup is behind them. */
   hasSite?: boolean;
   hosting?: "hosted" | "self-hosted";
-  /** The person has no server yet, and makes one for a self-hosted site. */
-  newServer?: boolean;
+  /** Where a self-hosted site will run. */
+  server?: InstallPlaceId;
   /** The person sets it up for someone else, who then owns the site and chooses its alerts. */
   handOver?: boolean;
   /** Missing means not answered, and "none" that only a meter measures glucose. */
@@ -380,6 +381,8 @@ export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): 
     onlyMeter || (!fromNightscout && glucoseDraft?.status === "not-yet")
       ? ["no-glucose-alerts"]
       : [];
+  const liveAlerts = alerts.filter((id) => product(id).support !== "not-yet");
+  const onRelay = liveAlerts.filter((id) => product(id).relay);
   const alertsChapter: Draft = {
     ...chapterOf("alerts", alerts),
     status: "to-do",
@@ -390,7 +393,11 @@ export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): 
         ? []
         : [
             step("make-alert-rule"),
-            ...alerts.filter((id) => product(id).support !== "not-yet").flatMap(stepsOf),
+            // Nocturne wants this channel in the rule before it takes one on the relay.
+            ...onRelay
+              .slice(0, 1)
+              .map((id) => step("add-channel-without-relay", [id], { product: id })),
+            ...liveAlerts.flatMap(stepsOf),
             // The page that makes the rules also tests them.
             ...(alerts.length > 0 ? [step("test-rule", alerts)] : []),
           ]),
@@ -415,11 +422,14 @@ export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): 
     const id = "get-ready";
     const ownServer =
       hosting === "self-hosted"
-        ? [step("get-domain", [hosting]), step("install-server", [hosting])]
+        ? [
+            step("get-domain", [hosting]),
+            step("install-server", [suggestedGuide(selections.server)]),
+          ]
         : [];
     const serverNeeds: readonly NeedId[] =
       ownServer.length > 0
-        ? [selections.newServer ? "new-server" : "own-server", "domain-name"]
+        ? [selections.server === "oracle-cloud" ? "new-server" : "own-server", "domain-name"]
         : [];
     if (firstSource === null) {
       const rest: Draft = { id, needs: serverNeeds, steps: ownServer };

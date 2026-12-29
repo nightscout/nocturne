@@ -5,14 +5,13 @@
   import CodeBlock from "#lib/components/docs/CodeBlock.svelte";
   import InstallSteps from "#lib/components/docs/install/InstallSteps.svelte";
   import { guideSteps } from "#lib/components/docs/install/install-guides.svelte.js";
-  import { bodies } from "#lib/components/docs/install/portainer/bodies.js";
+  import { bodies, envTemplate } from "#lib/components/docs/install/portainer/bodies.js";
   import { CODE, SUMMARY } from "#lib/components/docs/install/classes.js";
   import InstallGuideBar from "#lib/components/docs/install/InstallGuideBar.svelte";
   import { createInstallGuide } from "#lib/components/docs/install/guide.svelte.js";
   import { RESET_KEY_RING_SQL } from "#lib/components/docs/install/key-ring-reset.js";
-  import envExample from "#lib/release/portainer/default.env.example?raw";
 
-  const guide = createInstallGuide({ id: "portainer", envTemplate: envExample });
+  createInstallGuide({ id: "portainer", envTemplate });
 
   // @wc-ignore
   const resetKeyRingSql = `psql -U nocturne -d nocturne -c '${RESET_KEY_RING_SQL}'`;

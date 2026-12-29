@@ -1,5 +1,6 @@
 import type manifest from "@nocturne/screenshots/manifest.json";
 import type { Component } from "svelte";
+import type { SharedGuideId } from "../install/guide-ids.js";
 import type { AppPath } from "./app-screens.js";
 import type { Connection } from "./progress.js";
 
@@ -117,6 +118,13 @@ export type StepAction =
     }
   | { readonly label: string; readonly href: DocsPath | `https://${string}` };
 
+/** One of two ways to do the same thing. The screen shows them side by side. */
+export interface Way {
+  readonly title: string;
+  readonly body: readonly string[];
+  readonly action: StepAction;
+}
+
 export interface Fix {
   readonly problem: string;
   readonly fix: string;
@@ -134,6 +142,10 @@ export interface StepText {
   /** For a setup in another app: what it asks, in order, with the answer to give there. */
   readonly asked?: readonly { readonly asks: string; readonly answer: string }[];
   readonly action?: StepAction;
+  /** In place of one action. */
+  readonly ways?: readonly Way[];
+  /** The part of an installation guide that the screen shows. */
+  readonly install?: { readonly guide: SharedGuideId; readonly part: "domain" | "server" };
   /** Follows "When it works, you see". */
   readonly sees: string;
   /** What stays true when it goes wrong, for a step that changes a setup that works. */

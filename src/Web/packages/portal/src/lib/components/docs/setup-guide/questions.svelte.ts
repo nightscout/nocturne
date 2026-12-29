@@ -16,6 +16,7 @@ import Stethoscope from "@lucide/svelte/icons/stethoscope";
 import Syringe from "@lucide/svelte/icons/syringe";
 import User from "@lucide/svelte/icons/user";
 import Users from "@lucide/svelte/icons/users";
+import { installPlaces } from "../install/install-places.svelte.js";
 import { deviceLook, lookOf } from "./looks.js";
 import { matrix, type PumpId } from "./matrix.js";
 import {
@@ -490,24 +491,7 @@ export function question(id: QuestionId, asker: Asker): Question {
         topic: "hosting",
         title: "Which server do you have?",
         lead: "The guide selects an installation guide from your answer.",
-        options: [
-          {
-            id: "linux",
-            title: "A Linux server",
-            description: "A VPS, a home server or a Raspberry Pi",
-            icon: Server,
-            search: "ubuntu debian",
-          },
-          {
-            id: "oracle-cloud",
-            title: "No server yet",
-            description: "Make a free one at Oracle Cloud.",
-            logo: "oracle",
-          },
-          { id: "proxmox", title: "Proxmox VE", logo: "proxmox" },
-          { id: "portainer", title: "Portainer", logo: "portainer.jpg", search: "docker" },
-          { id: "home-assistant", title: "Home Assistant", logo: "home-assistant" },
-        ],
+        options: installPlaces(),
         help: [
           "If you rented a server or use a Raspberry Pi, select A Linux server.",
           "Without an answer, the plan uses the install script for Linux.",

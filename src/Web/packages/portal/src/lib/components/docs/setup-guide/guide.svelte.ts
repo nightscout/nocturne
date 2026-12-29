@@ -1,7 +1,9 @@
 import { z } from "zod";
+import { INSTALL_PLACE_IDS } from "../install/guide-ids.js";
 import { docsSite } from "#lib/components/docs/site/site.svelte.js";
 import { hosting } from "#lib/components/docs/hosting/hosting.svelte.js";
 import { planOf, readAnswers, selectedOptions } from "./answers.js";
+import { forgetInstallations } from "./installations.js";
 import { pictureOf } from "./picture.svelte.js";
 import { productOfSystem, type Chapter, type PlanStep } from "./plan.js";
 import { product } from "./products.js";
@@ -139,7 +141,7 @@ export class SetupGuide {
     asker: this.reading.asker,
     who: this.pick("who", ["self", "caregiver", "helper"]),
     phone: this.pick("phone", ["iphone", "android", "none"]),
-    server: this.selected("server")[0]?.id,
+    server: this.pick("server", INSTALL_PLACE_IDS),
     hosting: this.reading.selections.hosting,
     pump: this.selected("pump")[0]?.title,
     alarms: this.alarms,
@@ -327,10 +329,11 @@ export class SetupGuide {
     }
   }
 
-  /** Forgets the plan, the name and the site address. */
+  /** Forgets the plan, the name, the site address and the keys of an installation. */
   clear(): void {
     this.load(EMPTY);
     docsSite.clear();
+    forgetInstallations();
     try {
       localStorage.removeItem(STORAGE_KEY);
     } catch {

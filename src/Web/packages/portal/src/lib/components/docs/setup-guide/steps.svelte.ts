@@ -5,6 +5,8 @@ import {
 } from "@nocturne/api-client/data-sources";
 import { formatList } from "@nocturne/app/utils/formatting";
 import { LINKS } from "#lib/data/links.js";
+import { suggestedGuide, type InstallPlaceId, type SharedGuideId } from "../install/guide-ids.js";
+import { readingRange } from "../install/install-guides.svelte.js";
 import { matrix } from "./matrix.js";
 import type { Chapter, ChapterId, PlanStep } from "./plan.js";
 import {
@@ -28,7 +30,7 @@ export interface StepReader {
   readonly asker: Pick<Asker, "self" | "name">;
   readonly who?: "self" | "caregiver" | "helper";
   readonly phone?: "iphone" | "android" | "none";
-  readonly server?: string;
+  readonly server?: InstallPlaceId;
   readonly hosting?: "hosted" | "self-hosted";
   readonly pump?: string;
   /** What has alarms of its own. Missing when a question about it is open. */
@@ -165,7 +167,7 @@ export function deviceText(device: Device, { asker, phone }: StepReader, app?: s
 interface About {
   readonly step: PlanStep;
   /** The product or the follower app of the step. */
-  readonly product: Pick<Product, "id" | "name" | "links">;
+  readonly product: Pick<Product, "id" | "name" | "links" | "relay">;
   /** The step is a part of Nocturne's own first-run setup, which is open already. */
   readonly inSetup: boolean;
   readonly reader: StepReader;
@@ -435,17 +437,19 @@ function seesReading(id: string, name: string): string {
   return `The same glucose number and time as in ${app}, or a number that is a few minutes apart.`;
 }
 
-/** The guide of the server that the person selected. */
-function installGuide(server: string | undefined): DocsPath {
-  switch (server) {
+/** What the person sees at the end of the installation, before the site opens. */
+function installed(guide: SharedGuideId): string {
+  switch (guide) {
+    case "install-script":
+      return "The word “Done” from the installer.";
     case "oracle-cloud":
+      return "The message from the installer that Nocturne is answering.";
     case "proxmox":
+      return "The instance key at the end of the installer.";
     case "portainer":
+      return "“Running” at all containers of the nocturne stack in Portainer.";
     case "home-assistant":
-      // @wc-ignore
-      return `/docs/installation/${server}`;
-    default:
-      return "/docs/installation/install-script";
+      return "The next step in the log of the app.";
   }
 }
 
@@ -484,45 +488,67 @@ const TEXTS: Readonly<Record<StepKind, (about: About) => StepText>> = {
       },
     ],
   }),
-  "get-domain": () => ({
-    title: "Get a domain name",
-    body: [
-      "Your site needs a name on the internet. A free name from DuckDNS is sufficient.",
-      "The installation guide says how to point the name to your server.",
-    ],
-    device: "here",
-    action: { label: "Open the installation guide", href: "/docs/installation" },
-    sees: "A domain name that you can use for your server.",
-    fixes: [
-      {
-        problem: "I do not want to use a domain and a server",
-        fix: "A provider can run Nocturne for you. Change your answer in My plan.",
-      },
-    ],
-  }),
-  "install-server": ({ reader }) => ({
-    title: "Install Nocturne on your server",
-    body: [
-      "Follow the installation guide to its end, and then come back here.",
-      "Save the keys that it tells you to save. Do not enter them in this guide.",
-    ],
-    device: "server",
-    action: { label: "Open the installation guide", href: installGuide(reader.server) },
-    sees: "The end of the guide, with the address of your new site.",
-    fixes: [
-      {
-        problem: "The installation stops with an error",
-        fix: "The installation guide has a part for problems. With the install script, you can run it again.",
-      },
-    ],
-  }),
+  "get-domain": ({ reader }) => {
+    const guide = suggestedGuide(reader.server);
+    const { href, until } = readingRange(guide, "domain");
+    return {
+      title: "Get a domain name",
+      body: [
+        "Your site needs a name on the internet. A free name from DuckDNS is sufficient.",
+        `This page has all that you need for this step. In the installation guide, stop before “${until}”.`,
+      ],
+      device: "here",
+      install: { guide, part: "domain" },
+      action: { label: "Open the installation guide", href },
+      sees: "A domain name that you can use for your server.",
+      fixes: [
+        {
+          problem: "I do not want to use a domain and a server",
+          fix: "A provider can run Nocturne for you. Change your answer in My plan.",
+        },
+      ],
+    };
+  },
+  "install-server": ({ reader }) => {
+    const guide = suggestedGuide(reader.server);
+    const { href, from, until } = readingRange(guide, "server");
+    return {
+      title: "Install Nocturne on your server",
+      body: [
+        `This page has all that you need for this step. In the installation guide, start at “${from}” and stop before “${until}”.`,
+        ...(guide === "portainer"
+          ? ["The installation guide makes other keys. Use only one of the two pages for the keys."]
+          : []),
+        "Save the keys that you get in a password manager.",
+        "Then open your new site immediately. The first person who opens it can create the owner account.",
+      ],
+      device: "server",
+      install: { guide, part: "server" },
+      action: { label: "Open the installation guide", href },
+      sees: installed(guide),
+      fixes: [
+        {
+          problem: "The installation stops with an error",
+          fix:
+            guide === "portainer" || guide === "home-assistant"
+              ? "Look at the log for the reason. Then start it again."
+              : "Run the same command again. It continues, and it does not change keys that exist.",
+        },
+      ],
+    };
+  },
   "open-site": ({ reader }) => ({
     title: "Open your site and create your account",
     body: [
-      reader.hosting === "self-hosted"
-        ? "The address of your site is at the end of the installation guide."
-        : "The provider gives you the address of your site when you sign up.",
-      "The first account is the owner of the site.",
+      ...(reader.hosting === "self-hosted"
+        ? [
+            "Do this now. The first person who opens a new site can create the owner account.",
+            "The address is the domain that you selected for your server.",
+          ]
+        : [
+            "The provider gives you the address of your site when you sign up.",
+            "The first account is the owner of the site.",
+          ]),
       ...(reader.asker.self
         ? []
         : ["Use your own phone or computer. A passkey belongs to the device that makes it."]),
@@ -537,7 +563,10 @@ const TEXTS: Readonly<Record<StepKind, (about: About) => StepText>> = {
       },
       {
         problem: "The site does not open",
-        fix: "Make sure that the address is correct. A new site can need some minutes.",
+        fix:
+          reader.hosting === "self-hosted"
+            ? "Make sure that the address is correct, and that the domain points to your server. A new site can need some minutes."
+            : "Make sure that the address is correct. A new site can need some minutes.",
       },
     ],
   }),
@@ -998,6 +1027,27 @@ const TEXTS: Readonly<Record<StepKind, (about: About) => StepText>> = {
       },
     ],
   }),
+  "add-channel-without-relay": ({ product: { name } }) => ({
+    title: "Add a channel that does not use Nocturne Relay",
+    body: [
+      `An urgent low alert needs a channel that still works when Nocturne Relay stops. Add it to the rule before ${name}.`,
+      "Email or your own bot in a different chat app is a good one. An alert in the browser shows only while Nocturne is open.",
+      `Do this also if you use your own ${name} bot. The alert then has a second way to you when ${name} does not work.`,
+    ],
+    device: "here",
+    action: { label: "Open Alerts", path: "/alerts" },
+    sees: "A channel that does not use Nocturne Relay in the rule for the urgent low.",
+    fixes: [
+      {
+        problem: "I cannot select Email",
+        fix: "The owner of the server must set up email first. Until then, add In-app, and keep the alarms on the devices.",
+      },
+      {
+        problem: `Nocturne does not let me add ${name}`,
+        fix: "An urgent low rule takes a channel on Nocturne Relay only after it has one without the relay. Add the other channel first.",
+      },
+    ],
+  }),
   "add-channel": ({ product: { name } }) => ({
     title: `Add ${name} to the alerts`,
     body: [`In the rule of the alert, add ${name} as a channel.`],
@@ -1035,14 +1085,47 @@ const TEXTS: Readonly<Record<StepKind, (about: About) => StepText>> = {
       },
     ],
   }),
-  "set-up-on-server": ({ product: { name, links } }) => ({
-    title: `Set up ${name} on your server`,
-    body: ["You do this one time for all the people on the server."],
-    device: "server",
-    action: { label: `Open the ${name} guide`, href: pages(links)[0] ?? "/docs/configuration" },
-    sees: `${name} in Nocturne, where you can select it.`,
-    fixes: [NO_CONNECTION()],
-  }),
+  "set-up-on-server": ({ product: { name, links, relay } }) => {
+    const own = {
+      label: `Open the ${name} guide`,
+      href: pages(links)[0] ?? "/docs/configuration",
+    } as const;
+    return {
+      title: `Set up ${name} on your server`,
+      body: [
+        "You do this one time for all the people on the server.",
+        ...(relay ? ["There are two ways. Select one."] : []),
+      ],
+      device: "server",
+      ...(relay
+        ? {
+            ways: [
+              {
+                title: "Your own bot",
+                body: [
+                  `You make an app at ${name} and enter its details in Nocturne.`,
+                  "Your server sends the alerts itself.",
+                ],
+                action: own,
+              },
+              {
+                title: "Nocturne Relay",
+                body: [
+                  "You make no app. You connect your server to your Nocturne account, which needs a plan with the relay.",
+                  "Each alert goes through the relay. If the relay stops, the alert goes to your fallback channels.",
+                ],
+                action: {
+                  label: "Open the integrations",
+                  path: "/settings/admin?tab=integrations",
+                } as const,
+              },
+            ],
+          }
+        : { action: own }),
+      sees: `${name} in Nocturne, where you can select it.`,
+      fixes: [NO_CONNECTION()],
+    };
+  },
 
   "invite-member": () => ({
     title: "Create an invite for each person",
@@ -1237,7 +1320,7 @@ const TEXTS: Readonly<Record<StepKind, (about: About) => StepText>> = {
 export function stepProduct({
   product,
   followerApp,
-}: PlanStep): Pick<Product, "id" | "name" | "links"> {
+}: PlanStep): Pick<Product, "id" | "name" | "links" | "relay"> {
   if (product) return productOf(product);
   const app = matrix.followerApps().find(({ id }) => id === followerApp);
   return { id: app?.id ?? "nocturne", name: app?.name ?? "Nocturne", links: [] };

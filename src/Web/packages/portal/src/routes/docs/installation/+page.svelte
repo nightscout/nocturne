@@ -3,6 +3,7 @@
   import ArrowRight from "@lucide/svelte/icons/arrow-right";
   import SystemRequirements from "#lib/components/docs/SystemRequirements.svelte";
   import { track } from "#lib/analytics.js";
+  import InstallGuideFinder from "#lib/components/docs/install/InstallGuideFinder.svelte";
   import HostingPicker from "#lib/components/docs/hosting/HostingPicker.svelte";
 
   const PLATFORMS = [
@@ -88,6 +89,12 @@
   </p>
 
   <HostingPicker current="self-host" />
+
+  <h2 class="text-2xl font-bold mt-8 mb-2">Where will Nocturne run?</h2>
+  <p class="text-muted-foreground mb-4">
+    Select one to get the guide for it. All the guides are in the list below.
+  </p>
+  <InstallGuideFinder guides={PLATFORMS} />
 
   <h2 class="text-2xl font-bold mt-8 mb-4">System requirements</h2>
   <SystemRequirements />

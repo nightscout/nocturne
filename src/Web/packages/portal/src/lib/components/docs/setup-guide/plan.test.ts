@@ -143,7 +143,7 @@ describe("a person without a site", () => {
     for (const sensor of [undefined, "none", "dexcom-one-plus"] as const) {
       expect(needs({ sensor }), sensor).toEqual(server);
     }
-    expect(needs({ newServer: true })).toEqual(["new-server", "domain-name"]);
+    expect(needs({ server: "oracle-cloud" })).toEqual(["new-server", "domain-name"]);
     const hosted = planFor({ ...NEW, hosting: "hosted", sensor: "libre2" });
     expect(chapter(hosted, "get-ready").needs).toEqual(["librelinkup-follower"]);
     expect(chapter(hosted, "site").needs).toContain("provider-account");

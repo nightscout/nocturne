@@ -17,6 +17,7 @@ const releaseAssets: Plugin = {
     releaseAssetPaths.some(([name]) => id === `#lib/release/${name}?raw`) ? `\0${id}` : undefined,
   load(id) {
     const asset = releaseAssetPaths.find(([name]) => id === `\0#lib/release/${name}?raw`);
+    // eslint-disable-next-line security/detect-non-literal-fs-filename -- a path of the list above
     return asset && `export default ${JSON.stringify(readFileSync(asset[1], "utf8"))};`;
   },
 };

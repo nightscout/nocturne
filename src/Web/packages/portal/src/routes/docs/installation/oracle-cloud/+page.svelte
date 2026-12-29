@@ -8,7 +8,7 @@
   import { resolve } from "$app/paths";
   import { createInstallGuide } from "#lib/components/docs/install/guide.svelte.js";
 
-  const guide = createInstallGuide({ id: "oracle-cloud" });
+  createInstallGuide({ id: "oracle-cloud" });
 </script>
 
 <div class="max-w-3xl">

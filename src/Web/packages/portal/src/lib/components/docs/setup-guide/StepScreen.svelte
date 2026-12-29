@@ -5,19 +5,23 @@
   import Printer from "@lucide/svelte/icons/printer";
   import Server from "@lucide/svelte/icons/server";
   import Smartphone from "@lucide/svelte/icons/smartphone";
+  import { untrack } from "svelte";
   import { Button } from "@nocturne/ui/ui/button";
+  import DocsSiteField from "#lib/components/docs/site/DocsSiteField.svelte";
   import Screenshot from "#lib/components/docs/Screenshot.svelte";
   import { docsSite } from "#lib/components/docs/site/site.svelte.js";
   import { guide, type StepPlace } from "./guide.svelte.js";
   import GuideHeading from "./GuideHeading.svelte";
   import { open } from "./open.js";
   import { isExtra } from "./progress.js";
+  import InstallPart from "./InstallPart.svelte";
   import PartNeeds from "./PartNeeds.svelte";
   import ReadingPicture from "./ReadingPicture.svelte";
   import SiteButton from "./SiteButton.svelte";
   import { chapterLimits, chapterReason, placeText, stepText } from "./steps.svelte.js";
   import StuckHelp from "./StuckHelp.svelte";
   import { chapterTitle } from "./text.svelte.js";
+  import type { StepAction } from "./types.js";
   import ViewersScreen from "./ViewersScreen.svelte";
 
   interface Props {
@@ -50,9 +54,11 @@
   const setup = $derived(text.action && "path" in text.action ? text.action.setup : undefined);
   // A person who goes on in the setup has it open. Without the address, a button cannot help.
   const action = $derived(setup === "go-on" && docsSite.host === null ? undefined : text.action);
+  // Read one time: a part of an address can be a valid one, and the field must not go away then.
+  const asksAddress = untrack(() => docsSite.host === null);
   let opened = $state(false);
   /** After the main button, "I see this" is the main thing to do. */
-  const looks = $derived(!action || opened);
+  const looks = $derived((!action && !text.ways) || opened || text.install !== undefined);
   /** "Continue" after another part jumps over the plan, which says the same. */
   const isStart = $derived(
     chapter.optional &&
@@ -71,11 +77,16 @@
       open({ kind: "step", id: following.id, stuck: false });
       return;
     }
-    // There is no good place to stop between the new site and its first reading.
-    const next = chapter.id === "site" ? guide.nextAfter(chapter) : undefined;
-    const reading = next?.id === "first-reading" ? guide.nextStep(next) : undefined;
-    if (reading) {
-      open({ kind: "step", id: reading.id, stuck: false });
+    // There is no good place to stop between a new server, which anybody can claim, and its site, or
+    // between the new site and its first reading.
+    const next = guide.nextAfter(chapter);
+    const goesOn =
+      step.kind === "install-server"
+        ? next?.id === "site"
+        : chapter.id === "site" && next?.id === "first-reading";
+    const first = goesOn && next ? guide.nextStep(next) : undefined;
+    if (first) {
+      open({ kind: "step", id: first.id, stuck: false });
       return;
     }
     guide.light(chapter);
@@ -97,6 +108,32 @@
     else open({ kind: "step", id: steps[place.index - 1].id, stuck: false });
   }
 </script>
+
+{#snippet opener(target: StepAction, field: boolean)}
+  {#if "href" in target}
+    <Button
+      size="cta"
+      variant={looks ? "outline" : "default"}
+      href={target.href}
+      target="_blank"
+      rel="external noopener noreferrer"
+      onclick={() => (opened = true)}
+    >
+      {target.label}
+      <ExternalLink aria-hidden="true" />
+    </Button>
+  {:else}
+    <SiteButton
+      label={target.label}
+      path={target.path}
+      setup={target.setup}
+      {field}
+      variant={looks ? "outline" : "default"}
+      code={target.setup !== "go-on"}
+      onopen={() => (opened = true)}
+    />
+  {/if}
+{/snippet}
 
 <div class="mx-auto max-w-2xl py-4 lg:py-10">
   <div class="flex items-center justify-between gap-4 text-sm text-muted-foreground">
@@ -173,31 +210,24 @@
         <Screenshot id={text.picture.id} class="my-6" />
       {/if}
 
-      {#if action}
-        <div class="mt-6">
-          {#if "href" in action}
-            <Button
-              size="cta"
-              variant={looks ? "outline" : "default"}
-              href={action.href}
-              target="_blank"
-              rel="external noopener noreferrer"
-              onclick={() => (opened = true)}
-            >
-              {action.label}
-              <ExternalLink aria-hidden="true" />
-            </Button>
-          {:else}
-            <SiteButton
-              label={action.label}
-              path={action.path}
-              {setup}
-              variant={looks ? "outline" : "default"}
-              code={setup !== "go-on"}
-              onopen={() => (opened = true)}
-            />
-          {/if}
-        </div>
+      {#if text.install}<InstallPart install={text.install} />{/if}
+
+      {#if text.ways}
+        <!-- One field for both ways, because a page can have only one. -->
+        {#if asksAddress}<DocsSiteField class="mt-6 max-w-sm" />{/if}
+        <ul class="mt-6 grid list-none gap-4 p-0 sm:grid-cols-2">
+          {#each text.ways as way (way.title)}
+            <li class="flex flex-col items-start rounded-lg border border-border p-4">
+              <h2 class="font-medium">{way.title}</h2>
+              <div class="mt-2 mb-4 space-y-2 text-sm text-muted-foreground">
+                {#each way.body as line (line)}<p>{line}</p>{/each}
+              </div>
+              <div class="mt-auto">{@render opener(way.action, false)}</div>
+            </li>
+          {/each}
+        </ul>
+      {:else if action}
+        <div class="mt-6">{@render opener(action, true)}</div>
       {/if}
 
       <section class="mt-8 border-t border-border pt-6" aria-labelledby="step-sees">
