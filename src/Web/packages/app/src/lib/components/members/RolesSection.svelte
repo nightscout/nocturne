@@ -321,11 +321,7 @@
     {/each}
 
     {#if rolesQuery.current === undefined && rolesQuery.error}
-      <ReadFailed
-        compact
-        message="Could not load the roles."
-        query={rolesQuery}
-      />
+      <ReadFailed compact message="Could not load the roles." query={rolesQuery} />
     {:else if rolesQuery.current === undefined}
       <ReadPending />
     {:else if roles.length === 0}

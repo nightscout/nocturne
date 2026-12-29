@@ -155,11 +155,7 @@
     </Select.Root>
 
     {#if deleted.error}
-      <ReadFailed
-        compact
-        message="Could not load the deleted records."
-        query={deleted}
-      />
+      <ReadFailed compact message="Could not load the deleted records." query={deleted} />
     {/if}
     {#if !shown}
       {#if !deleted.error}

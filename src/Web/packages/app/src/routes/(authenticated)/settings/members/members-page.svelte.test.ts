@@ -1383,21 +1383,44 @@ describe("one row that is busy", () => {
     await expect.element(row("Alex").getByRole("alert")).toHaveFocus();
   });
 
-  it("keeps the focus and shows the reason on the member when a removal is refused", async () => {
+  it("says in the dialog why a removal is refused, and keeps the reason on the member", async () => {
     const removing = held();
     mocks.removeMember.mockReturnValue(removing.call);
     await render(MembersPage);
+    const dialog = browserPage.getByRole("alertdialog");
     await removeOf("Alex").click();
-    await browserPage.getByRole("alertdialog").getByRole("button", { name: "Remove" }).click();
+    await dialog.getByRole("button", { name: "Remove" }).click();
+    await expect.element(dialog.getByRole("button", { name: "Remove" })).toBeDisabled();
+
+    removing.fail(new Error("no answer"));
+
+    const reason = "Failed to remove member. Try again.";
+    await expect.element(dialog.getByRole("alert")).toMatchTextContent(reason);
+    await expect.element(dialog.getByRole("alert")).toHaveFocus();
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await expect.element(removeOf("Alex")).toHaveFocus();
+    await expect.element(row("Alex").getByRole("alert")).toMatchTextContent(reason);
+    expect(spins("Alex")).toBe(false);
+
+    await removeOf("Alex").click();
+    await expect.element(dialog).toBeVisible();
+    expect(dialog.getByRole("alert").elements()).toHaveLength(0);
+  });
+
+  it("returns the focus to the member when the dialog is closed before the refusal", async () => {
+    const removing = held();
+    mocks.removeMember.mockReturnValue(removing.call);
+    await render(MembersPage);
+    const dialog = browserPage.getByRole("alertdialog");
+    await removeOf("Alex").click();
+    await dialog.getByRole("button", { name: "Remove" }).click();
+    await dialog.getByRole("button", { name: "Cancel" }).click();
     await expect.element(removeOf("Alex")).toHaveFocus();
 
     removing.fail(new Error("no answer"));
 
-    await expect
-      .element(row("Alex").getByRole("alert"))
-      .toMatchTextContent("Failed to remove member. Try again.");
+    await expect.element(row("Alex").getByRole("alert")).toBeVisible();
     await expect.element(removeOf("Alex")).toHaveFocus();
-    expect(spins("Alex")).toBe(false);
   });
 
   it("keeps the reason of a refused revocation on its invite", async () => {

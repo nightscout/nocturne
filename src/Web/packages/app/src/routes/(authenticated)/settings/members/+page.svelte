@@ -315,10 +315,7 @@
         {/if}
 
         {#if membersQuery?.current === undefined && membersQuery?.error}
-          <ReadFailed
-            message="Could not load the members."
-            query={membersQuery}
-          />
+          <ReadFailed message="Could not load the members." query={membersQuery} />
         {:else if membersQuery?.current === undefined}
           <ReadPending />
         {:else if visibleMembers.length === 0}
@@ -399,11 +396,7 @@
 
       <!-- Pending Invites -->
       {#if invitesQuery?.current === undefined && invitesQuery?.error}
-        <ReadFailed
-          compact
-          message="Could not load the pending invites."
-          query={invitesQuery}
-        />
+        <ReadFailed compact message="Could not load the pending invites." query={invitesQuery} />
       {:else if canInvite && activeInvites.length > 0 && !showCreateInvite}
         <PendingInvitesList
           invites={activeInvites}

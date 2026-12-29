@@ -93,6 +93,9 @@
     onRemove,
   }: Props = $props();
 
+  /** The person confirmed a removal in the dialog that is open, so a refusal is of that. */
+  let removalAsked = $state(false);
+
   const historyLabel = $derived(
     member.name ? `View history for ${member.name}` : "View history for this member"
   );
@@ -389,7 +392,16 @@
           </Button>
         {/if}
         {#if canManage && !isSelf && !outlastsCaller && !accessFromTeamOnly}
-          <ConfirmDialog title="Remove member" confirmLabel="Remove" onConfirm={onRemove}>
+          <ConfirmDialog
+            title="Remove member"
+            confirmLabel="Remove"
+            busy={isRemoving}
+            onOpenChange={() => (removalAsked = false)}
+            onConfirm={() => {
+              removalAsked = true;
+              onRemove();
+            }}
+          >
             {#snippet trigger(props)}
               <Button
                 {...props}
@@ -414,6 +426,7 @@
                 Remove this member from the tenant? They will lose access to all tenant data.
               {/if}
             {/snippet}
+            <FormError issues={removalAsked ? problem : null} focusOnShow />
           </ConfirmDialog>
         {/if}
       </div>
@@ -584,7 +597,11 @@
       {#if isDirty}
         <div class="flex gap-3">
           <Button variant="outline" class="flex-1" onclick={handleCancel}>Cancel</Button>
-          <Button class="flex-1" disabled={isSaving || isRemoving || !endOffered} onclick={handleSave}>
+          <Button
+            class="flex-1"
+            disabled={isSaving || isRemoving || !endOffered}
+            onclick={handleSave}
+          >
             {#if isSaving}
               <Loader2 class="mr-1.5 h-4 w-4 animate-spin" />
             {/if}
