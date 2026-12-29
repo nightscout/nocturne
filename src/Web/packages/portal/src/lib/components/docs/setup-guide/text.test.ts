@@ -1,25 +1,28 @@
 import { describe, expect, it } from "vitest";
-import { product } from "./products.js";
-import { stepText } from "./text.svelte.js";
+import { planFor } from "./plan.js";
+import { PRODUCTS } from "./products.js";
+import { limitText, needText, stepText } from "./text.svelte.js";
 
-describe("stepText", () => {
-  it("names the product of the step", () => {
-    expect(stepText("add-connector", product("dexcom").name)).toContain("add Dexcom");
-    expect(stepText("create-app-token", product("loop").name)).toContain("API token for Loop");
+// The wording is free to change. These say only that a label is there, and that it can tell two
+// products apart.
+describe("the labels", () => {
+  it("name every step, need and limit of a product", () => {
+    for (const { name, steps, needs, limits } of PRODUCTS) {
+      expect(name).not.toBe("");
+      for (const kind of steps) expect(stepText(kind, name)).not.toBe("");
+      for (const need of needs) expect(needText(need, name)).not.toBe("");
+      for (const limit of limits) expect(limitText(limit)).not.toBe("");
+    }
   });
 
-  it("keeps the alarms of the devices on", () => {
-    expect(stepText("keep-device-alarms")).toBe(
-      "Keep the alarms of your CGM app, pump and loop app on. Nocturne does not replace them."
-    );
-  });
-
-  it("turns write-back on, so that Nightscout still shows the data of an app that moved", () => {
-    expect(stepText("turn-on-write-back")).toContain("turn on Enable write-back");
-  });
-
-  it("checks the apps, the followers and the alerts before Nightscout stops", () => {
-    expect(stepText("check-every-app")).toMatch(/shows Active.*who follows you can open Nocturne/);
-    expect(stepText("check-alerts")).toContain("alert rules in Nocturne reach you");
+  it("name the product in a step that several products have", () => {
+    const kinds = PRODUCTS.flatMap(({ steps }) => [...new Set(steps)]);
+    const shared = new Set(kinds.filter((kind, index) => kinds.indexOf(kind) !== index));
+    const setup = planFor({ start: "new", hosting: "hosted", sensor: "dexcom-g7" });
+    for (const { kind, product } of setup.chapters.flatMap(({ steps }) => steps)) {
+      if (product && kind !== "check-glucose") shared.add(kind);
+    }
+    expect(shared.size).toBeGreaterThan(5);
+    for (const kind of shared) expect(stepText(kind, "One")).not.toBe(stepText(kind, "Two"));
   });
 });

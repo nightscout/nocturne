@@ -5,6 +5,7 @@ import {
   type ConnectorId,
   type UploaderId,
 } from "@nocturne/api-client/data-sources";
+import { ownName } from "./text.svelte.js";
 import type { AlgorithmId, OwnAutomation, PumpId, SensorId } from "./matrix.js";
 
 /**
@@ -40,6 +41,7 @@ export type NeedId =
   | "tidepool-account"
   | "gluroo-secret"
   | "nightscout-secret"
+  | "app-shows-glucose"
   | "other-nocturne-token"
   | "myfitnesspal-account"
   | "google-account"
@@ -58,15 +60,19 @@ export type LimitId =
   | "store-listing-pending"
   | "service-ends";
 
-export type StepId =
+export type StepKind =
   | "choose-hosting"
+  | "prepare"
   | "sign-up-provider"
+  | "get-domain"
   | "install-server"
   | "open-site"
+  | "start-first-run"
+  | "connect-in-setup"
+  | "connect-nightscout-in-setup"
   | "import-history"
   | "compare-days"
   | "connect-nightscout"
-  | "turn-on-write-back"
   | "add-connector"
   | "enter-account"
   | "turn-on-connector"
@@ -91,9 +97,9 @@ export type StepId =
   | "add-channel"
   | "test-rule"
   | "keep-device-alarms"
+  | "check-nobody-uses-nightscout"
   | "check-every-app"
   | "check-alerts"
-  | "check-safe-to-disconnect"
   | "turn-off-nightscout-connector"
   | "export-nightscout"
   | "stop-nightscout";
@@ -115,7 +121,7 @@ export interface Product {
   readonly late: boolean;
   /** What a person must have before the first step. */
   readonly needs: readonly NeedId[];
-  readonly steps: readonly StepId[];
+  readonly steps: readonly StepKind[];
   readonly limits: readonly LimitId[];
   readonly links: readonly (ResolvedPathname | `https://${string}`)[];
   readonly support: Support;
@@ -375,12 +381,17 @@ const UPLOADERS = {
   },
 } as const satisfies Record<UploaderId, Facts>;
 
-type NamedFacts = Facts & Pick<Product, "id" | "name" | "role" | "platforms">;
+/**
+ * Without a brand name, the entry is a part of Nocturne or a kind of tool, and text.svelte.ts names
+ * it.
+ */
+type NamedFacts = Facts &
+  Pick<Product, "id" | "role" | "platforms"> &
+  Partial<Pick<Product, "name">>;
 
 const VIEWS = [
   {
     id: "member-account",
-    name: "Member account",
     searchTerms: ["invite", "caregiver", "parent", "partner", "nurse", "teacher"],
     platforms: [],
     role: "view",
@@ -391,7 +402,6 @@ const VIEWS = [
   },
   {
     id: "guest-link",
-    name: "Guest link",
     searchTerms: ["clinic", "doctor", "appointment"],
     platforms: [],
     role: "view",
@@ -402,7 +412,6 @@ const VIEWS = [
   },
   {
     id: "public-link",
-    name: "Public link",
     searchTerms: ["daycare", "classroom", "screen"],
     platforms: [],
     role: "view",
@@ -413,7 +422,6 @@ const VIEWS = [
   },
   {
     id: "clock",
-    name: "Clock",
     searchTerms: ["bedside", "tablet", "nightstand"],
     platforms: ["Web"],
     role: "view",
@@ -424,7 +432,6 @@ const VIEWS = [
   },
   {
     id: "browser-extension",
-    name: "Browser extension",
     searchTerms: ["Chrome", "Firefox", "toolbar"],
     platforms: ["Chrome", "Firefox"],
     role: "view",
@@ -435,7 +442,6 @@ const VIEWS = [
   },
   {
     id: "windows-widget",
-    name: "Windows 11 widget",
     searchTerms: ["PC", "Widgets Board"],
     platforms: ["Windows"],
     role: "view",
@@ -447,7 +453,6 @@ const VIEWS = [
   },
   {
     id: "windows-tray",
-    name: "Windows tray app",
     searchTerms: ["PC", "taskbar"],
     platforms: ["Windows"],
     role: "view",
@@ -458,7 +463,6 @@ const VIEWS = [
   },
   {
     id: "pebble",
-    name: "Pebble watchface",
     searchTerms: ["watch", "smartwatch"],
     platforms: ["Pebble"],
     role: "view",
@@ -584,7 +588,6 @@ const ALERTS = [
   },
   {
     id: "webhook",
-    name: "n8n or a webhook",
     searchTerms: ["automation", "IFTTT"],
     platforms: [],
     role: "alert",
@@ -640,6 +643,11 @@ const ALERTS = [
   },
 ] as const satisfies readonly NamedFacts[];
 
+type NamedByGuide<T> = T extends { readonly name: string } ? never : T;
+
+/** The products whose name is a label of the guide. */
+export type OwnProductId = NamedByGuide<(typeof VIEWS)[number] | (typeof ALERTS)[number]>["id"];
+
 export type ProductId =
   | ConnectorId
   | UploaderId
@@ -670,12 +678,26 @@ const UPLOADS = {
   Uploader: ["glucose"],
 } as const satisfies Record<string, readonly DataKind[]>;
 
+type Known = Pick<Product, "platforms" | "carries" | "late" | "role" | "direction"> &
+  Partial<Pick<Product, "needs">>;
+
+/** `name` is read when it is used, so that a label follows the language of the page. */
 function complete(
   id: ProductId,
+  name: () => string,
   facts: Facts,
-  known: Pick<Product, "name" | "platforms" | "carries" | "late" | "role" | "direction">
+  known: Known
 ): Product & { readonly id: ProductId } {
-  return { limits: [], needs: [], ...known, ...facts, id };
+  return {
+    limits: [],
+    needs: [],
+    ...known,
+    ...facts,
+    id,
+    get name() {
+      return name();
+    },
+  };
 }
 
 /** Everything the guide knows of Nocturne itself: each connector, app, view and alert destination. */
@@ -683,8 +705,7 @@ export const PRODUCTS: readonly (Product & { readonly id: ProductId })[] = [
   ...CONNECTOR_SOURCES.map(({ id, name, dataTypes, activeThresholdMinutes }) => {
     const facts: Facts = CONNECTORS[id];
     const read: readonly string[] = dataTypes;
-    return complete(id, facts, {
-      name,
+    return complete(id, () => name, facts, {
       platforms: [],
       role: "account",
       direction: "in",
@@ -701,17 +722,23 @@ export const PRODUCTS: readonly (Product & { readonly id: ProductId })[] = [
   }),
   ...UPLOADER_SOURCES.map(({ id, name, platform, category }) => {
     const facts: Facts = UPLOADERS[id];
-    return complete(id, facts, {
-      name,
+    return complete(id, () => name, facts, {
       platforms: PLATFORMS[platform],
       role: "app",
       direction: "in",
+      needs: facts.role === undefined ? ["app-shows-glucose"] : [],
       carries: facts.role === undefined ? UPLOADS[category] : [],
       late: false,
     });
   }),
   ...[...VIEWS, ...ALERTS].map((facts) =>
-    complete(facts.id, facts, { ...facts, direction: "out", carries: [], late: false })
+    complete(facts.id, () => ("name" in facts ? facts.name : ownName(facts.id)), facts, {
+      platforms: facts.platforms,
+      role: facts.role,
+      direction: "out",
+      carries: [],
+      late: false,
+    })
   ),
 ];
 

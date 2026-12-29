@@ -1,21 +1,29 @@
 import type { ChapterId, Question } from "./plan.js";
-import type { LimitId, NeedId, StepId, Support } from "./products.js";
+import type { LimitId, NeedId, OwnProductId, StepKind, Support } from "./products.js";
+
+/*
+ * Every label of the guide is in this file. No test depends on the wording.
+ */
 
 /** `product` is the name of the product or follower app of the step, for a step that has one. */
-export function stepText(step: StepId, product = "Nocturne"): string {
-  const texts: Record<StepId, string> = {
+export function stepText(kind: StepKind, product = "Nocturne"): string {
+  const texts: Record<StepKind, string> = {
+    prepare: `Have this ready for ${product}.`,
     "choose-hosting": "Select a managed service, or use your own server.",
     "sign-up-provider":
       "Select a provider and sign up. The provider gives you the address of your site.",
+    "get-domain": "Get a domain name and point it to your server.",
     "install-server": "Install Nocturne on your server.",
     "open-site": "Open your site and create your account.",
+    "start-first-run": "Start the first-run setup of Nocturne and answer its questions.",
+    "connect-in-setup": `In the first-run setup, select ${product} as the data source and follow the steps on the screen.`,
+    "connect-nightscout-in-setup":
+      "In the first-run setup, select to migrate your Nightscout data. Enter the address and the API secret. Nocturne then imports your history and continues to read from Nightscout.",
     "import-history":
       "Open Legacy > Move from Nightscout and import your history. The import only reads from Nightscout.",
     "compare-days": "Compare some days that you know in Nocturne and in Nightscout.",
     "connect-nightscout":
       "In Site settings > Connectors & apps, add the Nightscout connector and turn it on. Do not change your apps yet.",
-    "turn-on-write-back":
-      "In the Nightscout connector, turn on Enable write-back. Then the people and apps that still read Nightscout also get the data of the apps that you move.",
     "add-connector": `In Site settings > Connectors & apps, add ${product}.`,
     "enter-account": `Enter the details of your ${product} account.`,
     "turn-on-connector": `Turn the ${product} connection on.`,
@@ -45,19 +53,20 @@ export function stepText(step: StepId, product = "Nocturne"): string {
     "test-rule": "Test each alert rule.",
     "keep-device-alarms":
       "Keep the alarms of your CGM app, pump and loop app on. Nocturne does not replace them.",
+    "check-nobody-uses-nightscout":
+      "Nightscout gets no new data from an app that you move. Make sure that each person, app and screen that used Nightscout now uses Nocturne, and that your alert rules in Nocturne reach you.",
     "check-every-app":
       "Make sure that each app that sent data to Nightscout shows Active in Nocturne, and that each person who follows you can open Nocturne.",
     "check-alerts": "Make sure that your alert rules in Nocturne reach you.",
-    "check-safe-to-disconnect":
-      "Open Legacy > Move from Nightscout > Status and read the Safe to disconnect card.",
     "turn-off-nightscout-connector": "Turn the Nightscout connector off in Nocturne.",
     "export-nightscout": "Export the database of Nightscout and keep the file.",
     "stop-nightscout": "Stop the Nightscout site.",
   };
-  return texts[step];
+  return texts[kind];
 }
 
-export function needText(need: NeedId): string {
+/** `product` is the name of the product that needs it. */
+export function needText(need: NeedId, product: string): string {
   const texts: Record<NeedId, string> = {
     "dexcom-share": "The Dexcom account that you use with the Dexcom app, with Share turned on",
     "librelinkup-follower":
@@ -70,6 +79,7 @@ export function needText(need: NeedId): string {
     "tidepool-account": "The Tidepool account",
     "gluroo-secret": "The Gluroo Global Connect secret",
     "nightscout-secret": "The address and the API secret of the Nightscout site",
+    "app-shows-glucose": `${product} on the phone, and it shows your glucose`,
     "other-nocturne-token": "The address of the other Nocturne site and an access token from it",
     "myfitnesspal-account": "The MyFitnessPal account",
     "google-account": "The Google account that has your Google Health data",
@@ -111,7 +121,9 @@ export function supportText(support: Support): string {
 
 export function chapterTitle(chapter: ChapterId): string {
   const texts: Record<ChapterId, string> = {
-    site: "Get your Nocturne site",
+    "get-ready": "Get ready",
+    site: "Create your Nocturne site",
+    "first-reading": "See the first reading",
     import: "Copy your history",
     "side-by-side": "Run Nightscout and Nocturne side by side",
     glucose: "Get your glucose into Nocturne",
@@ -129,8 +141,25 @@ export function questionText(question: Question): string {
   const texts: Record<Question, string> = {
     hosting: "Where will your Nocturne site run?",
     sensor: "Which glucose sensor do you use?",
+    pump: "Which pump do you use?",
     system: "What runs your pump?",
     "sensor-app": "Which phone app shows your glucose?",
   };
   return texts[question];
+}
+
+/** The names of the products that have no brand. */
+export function ownName(id: OwnProductId): string {
+  const texts: Record<OwnProductId, string> = {
+    "member-account": "Member account",
+    "guest-link": "Guest link",
+    "public-link": "Public link",
+    clock: "Clock",
+    "browser-extension": "Browser extension",
+    "windows-widget": "Windows 11 widget",
+    "windows-tray": "Windows tray app",
+    pebble: "Pebble watchface",
+    webhook: "n8n or a webhook",
+  };
+  return texts[id];
 }
