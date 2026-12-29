@@ -33,13 +33,16 @@
       </li>
     {/each}
   </ul>
-  {#each GROUPS as { title, guides } (title)}
+  <!-- Two names can be the same words in a translation, so the keys are not text. -->
+  {#each GROUPS as { title, guides } (guides)}
     <h2 class="mt-6 text-sm font-semibold text-foreground">{title}</h2>
     <ul class="mt-1 flex max-w-prose list-none flex-wrap gap-x-5 p-0">
-      {#each guides as { name, href } (name)}
+      {#each guides as guide (guide)}
         <li>
           <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- the products hold resolved addresses -->
-          <a {href} class="inline-block py-1 underline underline-offset-4">{name}</a>
+          <a href={guide.href} class="inline-block py-1 underline underline-offset-4">
+            {guide.name}
+          </a>
         </li>
       {/each}
     </ul>
