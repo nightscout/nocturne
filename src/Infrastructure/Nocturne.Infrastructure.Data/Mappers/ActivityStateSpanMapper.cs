@@ -73,6 +73,8 @@ public static class ActivityStateSpanMapper
     /// <summary><see cref="ActivityRouting.SleepSessionSource"/> as a sleep session row stores it.</summary>
     public static readonly string StoredSleepSessionSource = ActivityRouting.SleepSessionSource.ToString();
 
+    private static readonly TimeSpan LengthOfANewNight = TimeSpan.FromHours(8);
+
     /// <summary>
     /// Projects a v1 Activity with a sleep-type into a <see cref="SleepSession"/>.
     /// </summary>
@@ -81,9 +83,8 @@ public static class ActivityStateSpanMapper
         ArgumentNullException.ThrowIfNull(activity);
 
         var start = activity.Mills.ToUtcDateTime();
-        var end = activity.Duration is > 0
-            ? start.AddMinutes(activity.Duration.Value)
-            : start.AddHours(8); // default 8-hour session when no duration provided
+        var length = activity.Duration is > 0 and var minutes ? TimeSpan.FromMinutes(minutes) : (TimeSpan?)null;
+        var end = start + (length ?? LengthOfANewNight);
 
         var durationMs = (long)(end - start).TotalMilliseconds;
 
@@ -100,6 +101,7 @@ public static class ActivityStateSpanMapper
             Metadata = BuildSleepMetadata(activity),
             DataSource = activity.DataSource,
             SentAsActivity = true,
+            SentWithoutLength = length is null,
         };
         ActivityRouting.KeySleepSession(session, activity.Id);
         return session;
