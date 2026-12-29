@@ -37,8 +37,6 @@ function load() {
   return () => void unmount(shown);
 }
 
-});
-
 it("loads the script one time, and keeps the first pageview until it runs", () => {
   setCounts(true);
   const leave = load();
