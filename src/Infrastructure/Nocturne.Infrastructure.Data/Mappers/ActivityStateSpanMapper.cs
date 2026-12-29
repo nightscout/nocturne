@@ -22,6 +22,10 @@ public static class ActivityStateSpanMapper
     /// <summary>The metadata key a night uploaded as an activity keeps the activity's type under.</summary>
     internal const string SleepActivityTypeKey = "v1ActivityType";
 
+    /// <summary>The metadata keys an activity can say of a night (<see cref="BuildSleepMetadata"/>).</summary>
+    internal static readonly string[] SleepMetadataKeys =
+        ["description", "notes", "name", UploadedAppFields.EnteredByKey, SleepActivityTypeKey];
+
     /// <summary>
     /// The <c>enteredBy</c> a Nightscout client is served for an activity span that no uploader named.
     /// </summary>
