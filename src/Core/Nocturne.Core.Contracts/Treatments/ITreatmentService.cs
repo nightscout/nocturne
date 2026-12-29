@@ -153,7 +153,7 @@ public interface ITreatmentService
     /// Replaces the stored treatment <see cref="FindSameEventIdAsync"/> would match <paramref name="treatment"/>
     /// to, when the caller's history clamp hides it, so a clamped writer re-sending a treatment without an id
     /// stores it once, as an unclamped one does. Answers what the replace served, or <see langword="null"/> when
-    /// the caller is not clamped or no hidden treatment matches.
+    /// the caller is not clamped or no hidden treatment that it can replace matches.
     /// </summary>
     /// <param name="treatment">The treatment sent without an id.</param>
     /// <param name="upload">
@@ -174,7 +174,7 @@ public interface ITreatmentService
     /// <summary>
     /// Replaces the treatment <see cref="FindRepeatedDocumentAsync"/> would find for <paramref name="treatment"/> when the
     /// caller's history clamp hides it. Answers what the replace served, or <see langword="null"/> when the caller is not
-    /// clamped, no hidden treatment matches or <paramref name="mayReplace"/> says no.
+    /// clamped, no hidden treatment that it can replace matches or <paramref name="mayReplace"/> says no.
     /// </summary>
     /// <param name="treatment">The treatment sent without an <c>identifier</c>.</param>
     /// <param name="mayReplace">

@@ -1958,6 +1958,7 @@ public class HistoryClampedResendIntegrationTests : ApiIntegrationTestBase
             ("""{"eventType":"Note","notes":"before-7731"}""", """{"eventType":"Note","notes":"edited"}""", "before-7731"),
             ("""{"eventType":"Site Change","notes":"before-7731"}""", """{"eventType":"Site Change","notes":"edited"}""", "before-7731"),
             ("""{"eventType":"Temp Basal","absolute":0.85,"duration":30}""", """{"eventType":"Temp Basal","absolute":1.15,"duration":30}""", null),
+            ("""{"eventType":"Temp Basal","absolute":0.85,"duration":30,"durationInMilliseconds":1800000}""", """{"eventType":"Temp Basal","absolute":0.85,"duration":45,"durationInMilliseconds":1800000}""", null),
             ("""{"eventType":"Temporary Target","targetTop":141,"targetBottom":121,"duration":45}""", """{"eventType":"Temporary Target","targetTop":151,"targetBottom":131,"duration":45}""", null),
             ("""{"eventType":"Exercise","duration":35,"notes":"before-7731"}""", """{"eventType":"Exercise","duration":35,"notes":"edited"}""", "before-7731"),
         ];
@@ -2099,6 +2100,56 @@ public class HistoryClampedResendIntegrationTests : ApiIntegrationTestBase
 
         (await ColumnAsync<Guid>("SELECT id FROM boluses WHERE insulin = 2.45 AND \"timestamp\" = @key AND deleted_at IS NULL", at)).Should().ContainSingle();
         (await ColumnAsync<Guid>(LiveCarbs, id)).Should().ContainSingle();
+    }
+
+    /// <summary>A write under the id the two share would take the bolus, which the re-send does not name.</summary>
+    [Theory]
+    [InlineData("post")]
+    [InlineData("put")]
+    [InlineData("v3")]
+    public async Task Carbs_resent_without_an_id_leave_the_hidden_bolus_they_are_served_apart_from(string route)
+    {
+        var at = ThreeDaysAgo();
+        var id = NewLegacyId();
+        await ExecuteAsync(
+            """
+            INSERT INTO boluses (id, tenant_id, legacy_id, correlation_id, insulin, automatic, "timestamp")
+            VALUES (@bolus, @tenant, @key, @bolusGroup, 2.45, false, @at);
+            INSERT INTO carb_intakes (id, tenant_id, legacy_id, correlation_id, carbs, "timestamp")
+            VALUES (@carb, @tenant, @key, @carbsGroup, 31, @at);
+            """,
+            id, ("bolus", Guid.CreateVersion7()), ("carb", Guid.CreateVersion7()), ("bolusGroup", Guid.CreateVersion7()),
+            ("carbsGroup", Guid.CreateVersion7()), ("at", at));
+        var apart = (await ServedAroundAsync(at)).Single(t => t["carbs"] is not null);
+        apart["insulin"].Should().BeNull();
+        var carbs = new { eventType = (string)apart["eventType"]!, carbs = 31, created_at = Iso(at), date = new DateTimeOffset(at).ToUnixTimeMilliseconds() };
+        using var clamped = await CreateHistoryClampedClientAsync("Clamped Uploader");
+
+        using var response = route switch
+        {
+            "post" => await clamped.PostAsJsonAsync("/api/v1/treatments", new[] { carbs }),
+            "put" => await clamped.PutAsJsonAsync("/api/v1/treatments", carbs),
+            _ => await clamped.PostAsJsonAsync("/api/v3/treatments", carbs),
+        };
+
+        response.IsSuccessStatusCode.Should().BeTrue(await response.Content.ReadAsStringAsync());
+        (await ColumnAsync<Guid>("SELECT id FROM boluses WHERE legacy_id = @key AND deleted_at IS NULL", id)).Should().ContainSingle();
+        (await ColumnAsync<Guid>(LiveCarbs, id)).Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task A_profile_switch_resent_without_an_id_with_another_percentage_is_not_answered_as_stored_and_lost()
+    {
+        var at = ThreeDaysAgo();
+        JsonObject Switch(int percentage) =>
+            At($$"""{"eventType":"Profile Switch","profile":"Day","duration":60,"percentage":{{percentage}},"notes":"{{percentage}} %"}""", at);
+        await PostAsync(AuthenticatedClient, "/api/v1/treatments", new[] { Switch(100) });
+        using var clamped = await CreateHistoryClampedClientAsync("Clamped Uploader");
+
+        await PostAsync(clamped, "/api/v1/treatments", new[] { Switch(130) });
+
+        (await ColumnAsync<int>("SELECT percentage FROM profile_activations WHERE start_timestamp = @key AND deleted_at IS NULL", at))
+            .Should().Contain(130);
     }
 
     private static string? Identifier(string body) => (string?)JsonNode.Parse(body)!["identifier"];

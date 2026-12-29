@@ -613,8 +613,8 @@ public class TreatmentsController : BaseV3Controller<Treatment>
             : FindUploadAsync(treatment.Id, treatment.EventType, ct);
 
     /// <summary>
-    /// The answer to a create that repeats a treatment the caller's history clamp hides, or null when it repeats none: that
-    /// of a shown one, less when the hidden one was last written.
+    /// The answer to a create that repeats a treatment the caller's history clamp hides, or null when it repeats none. It is
+    /// the answer for a shown one, but does not say when the hidden one was stored or last written.
     /// </summary>
     private async Task<ActionResult?> ReplaceHiddenAsync(Treatment treatment, JsonElement sent, CancellationToken ct)
     {
@@ -625,6 +625,7 @@ public class TreatmentsController : BaseV3Controller<Treatment>
             {
                 var unstamped = stored.ShallowCopy();
                 unstamped.SrvModified = null;
+                unstamped.SrvCreated = null;
                 var answer = UnwrittenUpdateAnswer(
                     V3Collection.Treatments, sent, ToV3Document(unstamped, stored.Id), stored.Id!, replace: true, deduplication: true);
                 if (answer is not null && TreatmentFallbackKey.IsSameUploader(treatment, stored))

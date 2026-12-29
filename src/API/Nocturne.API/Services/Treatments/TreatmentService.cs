@@ -231,17 +231,18 @@ internal class TreatmentService : ITreatmentService
     /// (<see cref="TreatmentClientId.KeepStored"/>), split as <see cref="CreateV1TreatmentsAsync"/> splits it. A
     /// POST's replace is an upload, as <see cref="ReplaceV1TreatmentAsync"/> writes a shown treatment, and a PUT's is
     /// an edit, as <see cref="UpdateV1TreatmentAsync"/> writes one. The answer is as <see cref="HiddenMatchEcho"/>
-    /// says. A hidden treatment stored without a legacy id is not matched, so a clamped re-send of it is stored again.
+    /// says. One <see cref="FindHiddenAsync"/> leaves out is stored again.
     /// </remarks>
     public async Task<Treatment?> ReplaceHiddenSameEventAsync(
         Treatment treatment, bool upload, CancellationToken cancellationToken = default)
     {
         var earliest = Math.Min(treatment.Mills, PreBolusSplit.AsStored(treatment).Mills);
         if (await FindHiddenAsync(
-                earliest, store => FindSameEventAsync(treatment, store, upload, cancellationToken)) is not { LegacyId: { Length: > 0 } key } stored)
+                earliest, store => FindSameEventAsync(treatment, store, upload, cancellationToken), cancellationToken) is not { } stored)
             return null;
 
-        var over = WrittenOver(treatment, stored, key);
+        var over = WrittenOver(treatment, stored, stored.LegacyId);
+        SettleLengthOver(over, stored);
         over.LeavesCarbs = TreatmentFallbackKey.LeavesCarbs(over);
         // Stryker disable once Conditional,Boolean : only HistoryClampedResendIntegrationTests reaches this path, whose PUT and POST cases pin each mode and the split
         var written = await CreateAsync(
@@ -262,11 +263,11 @@ internal class TreatmentService : ITreatmentService
         Treatment treatment, Func<Treatment, bool> mayReplace, CancellationToken cancellationToken = default)
     {
         if (await FindHiddenAsync(
-                treatment.Mills, store => FindRepeatedDocumentAsync(treatment, store, cancellationToken)) is not { LegacyId: { Length: > 0 } key } stored
+                treatment.Mills, store => FindRepeatedDocumentAsync(treatment, store, cancellationToken), cancellationToken) is not { } stored
             || !mayReplace(stored))
             return null;
 
-        var over = WrittenOver(treatment, stored, key);
+        var over = WrittenOver(treatment, stored, stored.LegacyId);
         over.LeavesCarbs = TreatmentFallbackKey.LeavesCarbsOf(over, stored);
         var written = await CreateAsync(
             [over], splitPreBolus: false, WriteOrigin.Live, TreatmentWriteMode.Upload, cancellationToken);
@@ -331,7 +332,13 @@ internal class TreatmentService : ITreatmentService
     /// history clamp can hide a treatment at <paramref name="earliest"/>; null for any other. Only the match decision may
     /// read it.
     /// </summary>
-    private async Task<Treatment?> FindHiddenAsync(long earliest, Func<ITreatmentStore, Task<Treatment?>> find)
+    /// <remarks>
+    /// Null too for one that a write under its legacy id cannot replace. One stored through v4 has no such id. Carbs served
+    /// apart from the bolus they were sent with share its id, so the write would drop the bolus. A profile switch the clamp
+    /// hides is kept as stored by <see cref="ITreatmentDecomposer"/>, so the answer would name a change that was lost.
+    /// </remarks>
+    private async Task<Treatment?> FindHiddenAsync(
+        long earliest, Func<ITreatmentStore, Task<Treatment?>> find, CancellationToken cancellationToken)
     {
         if (_services?.GetService<ICategoryReadContext>() is not { IsHistoryClamped: true }
             || earliest > (_services.GetRequiredService<TimeProvider>().GetUtcNow() - WindowSurelyShown).ToUnixTimeMilliseconds())
@@ -339,7 +346,12 @@ internal class TreatmentService : ITreatmentService
 
         await using var job = TenantJobScope.Open(
             _services, _services.GetRequiredService<ITenantAccessor>().Context, SameEventActor);
-        return await find(job.ServiceProvider.GetRequiredService<ITreatmentStore>());
+        return await find(job.ServiceProvider.GetRequiredService<ITreatmentStore>()) is { LegacyId: { Length: > 0 } key } found
+            && !EffectiveProfileSwitch.IsAnySwitch(found)
+            && (found.Insulin is not null || !TreatmentFallbackKey.HoldsFood(found)
+                || await job.ServiceProvider.GetRequiredService<IBolusRepository>().GetByLegacyIdAsync(key, cancellationToken) is null)
+            ? found
+            : null;
     }
 
     /// <summary>The window of the history clamp, less the most the clocks of this server and the database may differ.</summary>
@@ -362,8 +374,8 @@ internal class TreatmentService : ITreatmentService
 
     /// <summary>
     /// The answer to a treatment written over a stored one the writer's history clamp hides: the treatment as
-    /// written, under the stored one's id, as Nightscout and an
-    /// unclamped writer are answered. It is the one stored value a clamped writer is answered
+    /// written, under the stored one's id, as Nightscout and an unclamped writer are answered. It is the one stored value
+    /// a clamped writer is answered
     /// (<see cref="Infrastructure.Data.Extensions.HistoryClampLiftExtensions"/>).
     /// </summary>
     private static Treatment? HiddenMatchEcho(BulkWrite<Treatment> written, Treatment sent, Treatment stored)
@@ -374,8 +386,7 @@ internal class TreatmentService : ITreatmentService
 
         TreatmentClientId.DropKept(echo, TreatmentClientId.AllOf(sent));
         // A state span is written under its key and served under its own id.
-        if (written.Rejected.Count == 0)
-            echo.Id = stored.Id;
+        echo.Id = stored.Id;
         return echo;
     }
 
@@ -1200,18 +1211,27 @@ internal class TreatmentService : ITreatmentService
         string id, Treatment treatment, CancellationToken cancellationToken = default) =>
         WriteV1Async(id, treatment, TreatmentWriteMode.Upload, cancellationToken);
 
-    private async Task<Treatment?> WriteV1Async(
-        string id, Treatment treatment, TreatmentWriteMode mode, CancellationToken cancellationToken)
+    /// <summary>
+    /// Takes the duration of <paramref name="treatment"/>, sent through v1 over <paramref name="served"/>, before its
+    /// milliseconds when those alone are as served: a v1 client edits duration alone and sends back the milliseconds it read
+    /// beside it, as the treatment report of Nightscout does. A v3 PUT takes the milliseconds, as Nightscout's does.
+    /// </summary>
+    private static void SettleLengthOver(Treatment treatment, Treatment served)
     {
-        // A v1 client edits duration alone and sends back the milliseconds it read beside it, as the treatment report of
-        // Nightscout does. A v3 PUT takes the milliseconds, as Nightscout's does.
         if (treatment is { DurationInMilliseconds: { } exact, DurationIsSent: true }
-            && await (mode == TreatmentWriteMode.Upload
-                ? GetUploadedTreatmentAsync(id, cancellationToken)
-                : _store.GetToEditAsync(id, cancellationToken)) is { } served
             && served.DurationInMilliseconds == exact
             && served.DurationOnWire != treatment.DurationOnWire)
             treatment.SettleEditedLength(["duration"]);
+    }
+
+    private async Task<Treatment?> WriteV1Async(
+        string id, Treatment treatment, TreatmentWriteMode mode, CancellationToken cancellationToken)
+    {
+        if (treatment is { DurationInMilliseconds: not null, DurationIsSent: true }
+            && await (mode == TreatmentWriteMode.Upload
+                ? GetUploadedTreatmentAsync(id, cancellationToken)
+                : _store.GetToEditAsync(id, cancellationToken)) is { } served)
+            SettleLengthOver(treatment, served);
 
         var split = treatment.IsValid == false ? PreBolusSplit.SplitsOffCarbs(treatment) : PreBolusSplit.Applies(treatment);
         if (mode == TreatmentWriteMode.Upload)

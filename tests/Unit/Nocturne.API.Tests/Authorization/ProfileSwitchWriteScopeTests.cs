@@ -64,9 +64,6 @@ public class ProfileSwitchWriteScopeTests
                 Mills = 1796119200000,
             });
         _treatments
-            .Setup(t => t.GetUploadsAtAsync(It.IsAny<long>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync([]);
-        _treatments
             .Setup(t => t.GetTreatmentsByRangeAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
         _treatments

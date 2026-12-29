@@ -42,7 +42,7 @@ public class PerOperationContextGuardTests
         // A clamped writer cannot give a device its older records, so the device stays listed for the job, which can.
         "src/API/Nocturne.API/Services/Devices/PatientDeviceHistory.cs: PatientDeviceHistory.TryExplainAsync",
         // Only a clamped caller can have sent a meal the clamp hides from them, so only theirs is looked up again.
-        "src/API/Nocturne.API/Services/Treatments/TreatmentService.cs: TreatmentService.ReplaceHiddenSameEventAsync",
+        "src/API/Nocturne.API/Services/Treatments/TreatmentService.cs: TreatmentService.FindHiddenAsync",
         // What the clamp hides of a treatment another write overlapped goes into the document upstream holds, and never into
         // the answer.
         "src/API/Nocturne.API/Services/Treatments/TreatmentService.cs: TreatmentService.ReadingForUpstreamAsync",
