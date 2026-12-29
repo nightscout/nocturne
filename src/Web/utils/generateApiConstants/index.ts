@@ -15,6 +15,7 @@ const CREDENTIAL_ROUTES_PATH = path.join(
   here,
   "../../packages/api-client/src/credential-routes.ts"
 );
+const SCOPE_RULES_PATH = path.join(here, "../../packages/api-client/src/scope-rules.ts");
 const DATA_SOURCES_PATH = path.join(here, "../../packages/api-client/src/data-sources.ts");
 
 interface Client {
@@ -27,6 +28,11 @@ interface Credentials {
   routes: { path: string; except: string[] }[];
   queryParameters: string[];
   returnAddressParameters: string[];
+}
+
+interface ScopeRules {
+  coverage: { scope: string; covers: string[] }[];
+  chartScopes: string[];
 }
 
 interface DataSources {
@@ -99,6 +105,24 @@ export const CREDENTIAL_QUERY_PARAMETERS: readonly string[] = ${constant(
 export const RETURN_ADDRESS_PARAMETERS: readonly string[] = ${constant(
     filled(credentials?.returnAddressParameters, "x-credential-routes")
   )};
+`
+);
+
+const rules = document["x-scope-rules"] as ScopeRules | undefined;
+
+write(
+  SCOPE_RULES_PATH,
+  "x-scope-rules",
+  `/** Each scope that gives other scopes, with those scopes. */
+export const SCOPE_COVERAGE: readonly {
+  readonly scope: string;
+  readonly covers: readonly string[];
+}[] = ${constant(
+    filled(rules?.coverage, "x-scope-rules").map(({ scope, covers }) => ({ scope, covers }))
+  )};
+
+/** Any one of these scopes opens the dashboard chart. */
+export const CHART_SCOPES: readonly string[] = ${constant(filled(rules?.chartScopes, "x-scope-rules"))};
 `
 );
 

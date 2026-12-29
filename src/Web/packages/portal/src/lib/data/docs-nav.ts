@@ -121,6 +121,12 @@ export const DOCS_NAV_SECTIONS: DocsNavSection[] = [
           "Run Nocturne as a Home Assistant app, with its database, API, web app and HTTPS server included. Home Assistant backups also keep all of your Nocturne data.",
       },
       {
+        href: "/docs/installation/kubernetes",
+        label: "Kubernetes",
+        description:
+          "Install Nocturne on a Kubernetes cluster with its Helm chart. Create the database and the Secrets, write your values file, and start your first site over HTTPS.",
+      },
+      {
         href: "/docs/installation/byo-postgres",
         label: "Bring your own PostgreSQL",
         description:

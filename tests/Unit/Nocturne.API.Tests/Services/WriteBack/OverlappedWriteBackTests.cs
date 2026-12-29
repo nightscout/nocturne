@@ -31,8 +31,8 @@ public sealed class OverlappedWriteBackTests
         _sends.Setup(s => s.OnCreatedAsync(It.IsAny<IReadOnlyList<Food>>(), It.IsAny<CancellationToken>()))
             .Callback((IReadOnlyList<Food> foods, CancellationToken _) => Sent($"create {string.Join(',', foods.Select(f => f.Name))}"))
             .Returns(Task.CompletedTask);
-        _deletion.Setup(d => d.RemoveAcceptedAsync(It.IsAny<Food>(), It.IsAny<CancellationToken>()))
-            .Callback((Food food, CancellationToken _) => _sent.Add($"remove {food.Name}")).Returns(Task.CompletedTask);
+        _deletion.Setup(d => d.RemoveAcceptedAsync(It.IsAny<Food>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .Callback((Food food, bool upstream, CancellationToken _) => _sent.Add($"remove {food.Name}{(upstream ? ", as the delete does" : "")}")).Returns(Task.CompletedTask);
         _deletion.Setup(d => d.DeletingAsync(
                 It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<Func<Task<int>>>(), It.IsAny<Func<int, bool>>(), It.IsAny<CancellationToken>(),
                 It.IsAny<Action<IReadOnlyCollection<string>>>()))
@@ -103,7 +103,7 @@ public sealed class OverlappedWriteBackTests
         await OfARequest().OnUpdatedAsync(_first);
 
         _sent.Should().Equal("edit first", "remove first");
-        _deletion.Verify(d => d.RemoveAcceptedAsync(_first, It.IsAny<CancellationToken>()), Times.Once);
+        _deletion.Verify(d => d.RemoveAcceptedAsync(_first, false, It.IsAny<CancellationToken>()), Times.Once);
     }
 
     /// <summary>Only the create tells upstream's sink that the food is new here.</summary>
@@ -183,7 +183,20 @@ public sealed class OverlappedWriteBackTests
 
         await OfARequest().OnUpdatedAsync(_first);
 
-        _sent.Should().Equal("edit first", "delete", "remove first");
+        _sent.Should().Equal("edit first", "delete", "remove first, as the delete does");
+    }
+
+    /// <summary>A bulk delete, or one by a source, stays local.</summary>
+    [Fact]
+    public async Task A_send_a_local_delete_overtakes_does_not_take_an_earlier_upstream_delete_for_it()
+    {
+        await DeleteAsync(OfARequest());
+        _served.Served[Id] = _first;
+        _duringTheSend = Delete;
+
+        await OfARequest().OnUpdatedAsync(_first);
+
+        _sent.Should().Equal("delete", "edit first", "remove first");
     }
 
     [Fact]

@@ -101,6 +101,7 @@ public class CredentialWriterGuardTests
         "IAuthorizationService.UpdateRoleAsync",
         "IOAuthGrantService.UpdateOwnAppGrantAsync",
         "IShareLinkService.SetScopesAsync",
+        "IShareLinkService.SwitchScopeAsync",
         "IShareLinkService.SetFullHistoryAsync",
         "IMigrationJobService.StartMigrationAsync",
         "IJwtService.GenerateAccessToken",
