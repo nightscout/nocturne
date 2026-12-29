@@ -52,6 +52,7 @@ internal sealed class DataFetchStage(
     IApsSnapshotRepository apsSnapshotRepository,
     IPumpSnapshotRepository pumpSnapshotRepository,
     IStateSpanRepository stateSpanRepository,
+    IBasalSegmentService basalSegments,
     IProfileActivationResolver profileActivationResolver,
     ISystemEventRepository systemEventRepository,
     ITrackerRepository trackerRepository,
@@ -208,7 +209,7 @@ internal sealed class DataFetchStage(
                 stateSpanRepository, window.TherapyStart, window.OverrideEnd, cancellationToken);
 
             var suspensions = await StatisticsService.ReadPumpSuspensionsAsync(
-                stateSpanRepository, tempBasalRepository, bolusRepository,
+                stateSpanRepository, tempBasalRepository, bolusRepository, pumpSnapshotRepository,
                 window.InsulinReadStart.ToUtcDateTime(), window.ReadEnd.ToUtcDateTime(), cancellationToken);
 
             var profileSegments = await profileActivationResolver.GetRangeAsync(startTime, endTime, cancellationToken);
@@ -279,12 +280,14 @@ internal sealed class DataFetchStage(
         var canonicalGlucose = (await sensorGlucoseTask).ToLookup(r => r.IsTrusted());
         var sensorGlucoseList = canonicalGlucose[true].ToList();
         var glucoseBefore = (await glucoseBeforeTask).FirstOrDefault();
-        var bolusList = (await bolusTask).ToList();
         var carbIntakeList = (await carbIntakeTask).ToList();
         var bgCheckList = (await bgCheckTask).ToList();
         var deviceEventList = (await deviceEventTask).ToList();
         var basalInjectionList = (await basalInjectionTask).ToList();
-        var tempBasalList = (await tempBasalTask).ToList();
+        var copies = await ExtendedBolusCopies.ReadAsync(
+            await tempBasalTask, bolusRepository, basalSegments, stateSpanRepository, null, window.ReadEnd.ToUtcDateTime(), cancellationToken);
+        var tempBasalList = copies.TempBasals;
+        var bolusList = copies.Split(await bolusTask);
         var apsSnapshotList = await apsSnapshotTask;
         var sleepSessionList = (await sleepSessionTask).ToList();
         var scopedReads = await scopedTask;

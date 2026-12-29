@@ -304,8 +304,40 @@ public class DeviceStatusProjectionServiceTests
         result.Uploader.Temperature.Should().Be(32.5);
         result.Uploader.Name.Should().Be("Pixel 7");
         result.Uploader.Type.Should().Be("phone");
+        (result.IsCharging, result.Uploader.IsCharging).Should().Be((true, true), "the row does not say where the value was sent");
+        result.UploaderBattery.Should().BeNull();
+    }
+
+    [Fact]
+    public void ProjectFromSnapshots_AStringUploaderStoredWithoutTheChargingMarkers_KeepsTheTopLevelValue()
+    {
+        var uploader = CreateUploaderSnapshot();
+        uploader.Name = "GG-Host";
+        uploader.IsCharging = true;
+        uploader.AdditionalProperties = UploadedExtras.OfUploader(
+            new DeviceStatus { Uploader = new UploaderStatus { Name = "GG-Host", SentAsName = true } });
+
+        var result = DeviceStatusProjectionService.ProjectFromSnapshots(null, null, uploader, null, null);
+
         result.IsCharging.Should().BeTrue();
-        result.UploaderBattery.Should().Be(85);
+        result.Uploader!.SentAsName.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData(true, null)]
+    [InlineData(true, false)]
+    public void ProjectFromSnapshots_TheChargingMarkers_AreNotServedAsKeysOfTheUploader(bool? topLevel, bool? ofUploader)
+    {
+        var uploader = CreateUploaderSnapshot();
+        uploader.IsCharging = true;
+        uploader.AdditionalProperties = UploadedExtras.OfUploader(
+            new DeviceStatus { IsCharging = topLevel, Uploader = new UploaderStatus { IsCharging = ofUploader } });
+
+        var result = DeviceStatusProjectionService.ProjectFromSnapshots(null, null, uploader, null, null);
+
+        (result.IsCharging, result.Uploader!.IsCharging).Should().Be((topLevel, ofUploader));
+        result.Uploader.ExtensionData.Should().BeNull();
     }
 
     #endregion
@@ -434,9 +466,87 @@ public class DeviceStatusProjectionServiceTests
         (result.Override is null).Should().Be(expectedActive is null);
     }
 
+    public static TheoryData<string, string?, bool> OverrideOrigins => new()
+    {
+        { "devicestatus", "another-device", true },
+        { "treatments", "test-device", false },
+        { "none", "test-device", true },
+        { "none", "a caregiver", false },
+        { "none", null, false },
+    };
+
+    [Theory]
+    [MemberData(nameof(OverrideOrigins))]
+    public async Task ADeviceStatus_CarriesOnlyAnOverrideADeviceStatusReported(string collection, string? source, bool shown)
+    {
+        var aps = CreateApsSnapshot(AidAlgorithm.Loop);
+        aps.LoopJson = "{}";
+        ReturnGroups(new DeviceStatusGroup(aps, null, null, null, ReferenceTime));
+        _apsRepo.Setup(r => r.GetByIdAsync(aps.Id, It.IsAny<CancellationToken>())).ReturnsAsync(aps);
+        var span = OverrideSpan(-30, 30);
+        span.Source = source;
+        span.Metadata = collection == "none" ? null : Collection(collection);
+        ReturnOverrides(span);
+
+        var listed = (await _service.GetMatchingAsync(Everything, 10, 0, CancellationToken.None)).Single();
+        var single = await _service.GetByIdAsync(aps.Id.ToString(), CancellationToken.None);
+
+        (listed.Override is not null).Should().Be(shown);
+        (single!.Override is not null).Should().Be(shown);
+    }
+
+    [Fact]
+    public async Task ADeviceStatus_CarriesTheReportedOverrideBesideOneEnteredAsATreatment()
+    {
+        var aps = CreateApsSnapshot(AidAlgorithm.Loop);
+        aps.LoopJson = "{}";
+        ReturnGroups(new DeviceStatusGroup(aps, null, null, null, ReferenceTime));
+        var entered = OverrideSpan(-30, 30);
+        entered.Metadata = Collection(StateSpanMetadataExtensions.TreatmentsCollection);
+        entered.Metadata["name"] = "entered";
+        var reported = OverrideSpan(-20, 30);
+        reported.Metadata!["name"] = "reported";
+        ReturnOverrides(entered, reported);
+
+        var status = (await _service.GetMatchingAsync(Everything, 10, 0, CancellationToken.None)).Single();
+
+        status.Override!.Name.Should().Be("reported");
+    }
+
     #endregion
 
     #region ProjectFromSnapshots — Extras
+
+    [Theory]
+    [InlineData(null, null, true)]
+    [InlineData(false, null, false)]
+    [InlineData(true, 50, null)]
+    [InlineData(false, 50, null)]
+    public void ProjectAsync_WithChargingInExtras_ServesItOnlyWithoutAnUploader(bool? hasBlock, int? battery, bool? expected)
+    {
+        var correlationId = Guid.NewGuid();
+        var uploader = hasBlock is null
+            ? null
+            : new UploaderSnapshot
+            {
+                CorrelationId = correlationId,
+                Timestamp = ReferenceTime,
+                HasUploaderBlock = hasBlock.Value,
+                Battery = battery,
+                IsCharging = battery is null ? false : null,
+            };
+        var extras = new DeviceStatusExtras
+        {
+            Id = Guid.NewGuid(),
+            CorrelationId = correlationId,
+            Timestamp = ReferenceTime,
+            Extras = new Dictionary<string, object?> { ["isCharging"] = JsonSerializer.SerializeToElement(true) },
+        };
+
+        var result = DeviceStatusProjectionService.ProjectFromSnapshots(null, null, uploader, null, extras);
+
+        result.IsCharging.Should().Be(expected);
+    }
 
     [Fact]
     public void ProjectAsync_WithExtras_SplatsOntoDocument()
@@ -679,7 +789,7 @@ public class DeviceStatusProjectionServiceTests
         _stateSpanRepo
             .Setup(r => r.GetByCategory(
                 StateSpanCategory.Override, It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync([new StateSpan { StartTimestamp = ReferenceTime.AddMinutes(-5) }]);
+            .ReturnsAsync([OverrideSpan(-5, null)]);
 
         var results = (await _service.GetMatchingAsync(Everything, 10, 0, CancellationToken.None)).ToList();
 
@@ -1264,7 +1374,11 @@ public class DeviceStatusProjectionServiceTests
         Category = StateSpanCategory.Override,
         StartTimestamp = ReferenceTime.AddMinutes(startMinutes),
         EndTimestamp = endMinutes is { } end ? ReferenceTime.AddMinutes(end) : null,
+        Metadata = Collection(StateSpanMetadataExtensions.DeviceStatusCollection),
     };
+
+    private static Dictionary<string, object> Collection(string name) =>
+        new() { [StateSpanMetadataExtensions.CollectionKey] = name };
 
     private void ReturnHistory(params HistoryRecord<DeviceStatusGroup>[] page) =>
         _groupRepo

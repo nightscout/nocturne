@@ -208,16 +208,16 @@ public sealed class ActogramReportService : IActogramReportService
         long end
     )
     {
-        var total = steps.Where(s => s.Mills >= start && s.Mills < end).Sum(s => s.Metric);
+        var total = steps.Where(s => s.Mills >= start && s.Mills < end).Sum(s => (long)s.Metric);
         var dayCount = StatisticsService.WindowDays(
             start.ToUtcDateTime(),
             end.ToUtcDateTime());
 
         return new ActogramStepSummary
         {
-            TotalSteps = total,
+            TotalSteps = (int)Math.Clamp(total, int.MinValue, int.MaxValue),
             DayCount = dayCount,
-            DailyAverage = (int)Math.Round((double)total / dayCount, MidpointRounding.AwayFromZero),
+            DailyAverage = (int)Math.Clamp(Math.Round((double)total / dayCount, MidpointRounding.AwayFromZero), int.MinValue, int.MaxValue),
         };
     }
 
@@ -232,7 +232,7 @@ public sealed class ActogramReportService : IActogramReportService
         {
             var key = DayKey(step, zone);
             if (totals.ContainsKey(key))
-                totals[key] += step.Metric;
+                totals[key] = (int)Math.Clamp((long)totals[key] + step.Metric, int.MinValue, int.MaxValue);
         }
 
         return totals;

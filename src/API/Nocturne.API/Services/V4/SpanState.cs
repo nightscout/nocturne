@@ -102,13 +102,10 @@ internal sealed class SpanState
         {
             foreach (var (span, upsert) in spans.Zip(upserted))
             {
+                if (upsert?.Kept is { } stored)
+                    kept?.Invoke(span, stored);
                 if (upsert is null or { HeldByAnotherSource: true })
                     continue;
-                if (upsert.Kept is { } stored)
-                {
-                    kept?.Invoke(span, stored);
-                    continue;
-                }
                 var (written, outcome, _) = upsert;
                 var records = outcome switch
                 {

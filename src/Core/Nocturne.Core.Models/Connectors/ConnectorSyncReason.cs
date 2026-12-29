@@ -10,7 +10,7 @@ namespace Nocturne.Core.Models.Connectors;
 /// A member that starts with <c>GoogleHealth</c> is a Google Health import code, named for its snake
 /// case code (<c>rate_limited</c> is <c>GoogleHealthRateLimited</c>). One that starts with <c>Glooko</c> is
 /// recorded by the Glooko connector alone, so its text can name Glooko; the same holds for
-/// <c>Eversense</c>, <c>LibreLinkUp</c>, <c>Twiist</c> and <c>MyLife</c>.
+/// <c>Eversense</c>, <c>Twiist</c>, <c>MyLife</c> and <c>Tandem</c>.
 /// </remarks>
 [JsonConverter(typeof(JsonStringEnumConverter<ConnectorSyncReason>))]
 public enum ConnectorSyncReason
@@ -23,6 +23,18 @@ public enum ConnectorSyncReason
 
     /// <summary>The connector has no stored settings, or lacks a required one.</summary>
     NotSetUp,
+
+    /// <summary>
+    /// The site names an address of its own and stores no secret for it. The secret the instance's settings
+    /// hold goes only to the address they name.
+    /// </summary>
+    OwnAddressNeedsOwnSecret,
+
+    /// <summary>
+    /// The site lacks a required setting that the instance's settings hold. They are for the only site of a server,
+    /// and this one has several.
+    /// </summary>
+    ServerSettingsForOneSite,
 
     /// <summary>The stored settings failed to load.</summary>
     UnreadableSettings,
@@ -114,6 +126,12 @@ public enum ConnectorSyncReason
     /// <summary>The outbound guard refused a request, so it was never sent.</summary>
     RequestRefused,
 
+    /// <summary>
+    /// The address is on the server's own network, the server has several sites, and no platform
+    /// administrator saved the address.
+    /// </summary>
+    PrivateAddressNotAllowed,
+
     /// <summary>The sync ran longer than its limit.</summary>
     TimedOut,
 
@@ -137,6 +155,21 @@ public enum ConnectorSyncReason
     /// <summary>A sync stored the records it read, but it stopped before it had read its whole range.</summary>
     SyncCutShort,
 
+    /// <summary>
+    /// The account can see several people and the settings name none of them, or name more than one, so nothing is
+    /// stored.
+    /// </summary>
+    PatientNotChosen,
+
+    /// <summary>The settings name a person whose data the account cannot see, so nothing is stored.</summary>
+    PatientNotFound,
+
+    /// <summary>
+    /// The settings name nobody, and the one person the account lists is not the one whose data the site holds
+    /// (<see cref="FollowedPerson"/>), so nothing is stored.
+    /// </summary>
+    OtherPersonListed,
+
     /// <summary>New insulin is not stored, because the stored insulin could not all be moved to the correct time zone.</summary>
     GlookoInsulinHeld,
 
@@ -157,17 +190,14 @@ public enum ConnectorSyncReason
     /// <summary>The account signed in, but follows nobody in Eversense NOW, so there is no one to read.</summary>
     EversenseFollowsNobody,
 
-    /// <summary>The account follows several people, and no patient username is configured.</summary>
+    /// <summary>The account follows several people, and no patient username is set.</summary>
     EversenseFollowsSeveral,
 
-    /// <summary>The account does not follow the person the configured patient username names.</summary>
-    EversensePersonNotFollowed,
+    /// <summary>The account signed in, but no pump is registered to it.</summary>
+    TandemNoPump,
 
-    /// <summary>The account follows several people, and no patient ID is configured.</summary>
-    LibreLinkUpFollowsSeveral,
-
-    /// <summary>The account does not follow the person the configured patient ID names.</summary>
-    LibreLinkUpPersonNotFollowed,
+    /// <summary>The account has pumps, and the configured serial number is of none of them.</summary>
+    TandemPumpUnknown,
 
     /// <summary>The account signed in, but nobody shares data with it.</summary>
     TwiistFollowsNobody,

@@ -19,6 +19,12 @@ internal sealed class OverlappingWrites(
     // A repository or service holds this object before it loads a row, so no change to one it loads is older.
     private readonly long _start = recent.Next();
 
+    /// <summary>When the scope began, for a first look of a write that has no <see cref="Begin"/>.</summary>
+    public long Start => _start;
+
+    /// <inheritdoc cref="RecentWrites.HeldBy"/>
+    public HeldDocuments Held => recent.HeldBy(tenant.TenantId);
+
     /// <summary>Tells overlapping writes that this one changed <paramref name="rows"/>.</summary>
     public void Note(IReadOnlyCollection<Guid> rows) => recent.Note(tenant.TenantId, _start, rows);
 
@@ -50,6 +56,18 @@ internal sealed class OverlappingWrites(
         recent.Forget(tenant.TenantId, _start, began, documents);
 
     /// <summary>
+    /// Those of <paramref name="rows"/> another write noted after <paramref name="since"/>, which becomes the time of
+    /// this look, so the next one finds only what is noted from here on.
+    /// </summary>
+    public IReadOnlyCollection<Guid> TakeMoved(IReadOnlyCollection<Guid> rows, ref long since)
+    {
+        var now = recent.Next();
+        var moved = recent.NotedByOthers(tenant.TenantId, _start, rows, since);
+        since = now;
+        return moved;
+    }
+
+    /// <summary>
     /// Runs <paramref name="correct"/>, which reads and sends again, for those of <paramref name="rows"/> another write
     /// noted, until no new note is found. It reads nothing when no write overlapped.
     /// </summary>
@@ -68,8 +86,7 @@ internal sealed class OverlappingWrites(
         var since = began ?? _start;
         while (true)
         {
-            var now = recent.Next();
-            var moved = recent.NotedByOthers(tenant.TenantId, _start, rows, since);
+            var moved = TakeMoved(rows, ref since);
             if (again is not null)
                 moved = [.. moved.Union(again())];
             if (moved.Count == 0)
@@ -84,8 +101,6 @@ internal sealed class OverlappingWrites(
                 logger.LogWarning(ex, "{Count} records an overlapping write changed could not be read again", moved.Count);
                 return;
             }
-
-            since = now;
         }
     }
 }

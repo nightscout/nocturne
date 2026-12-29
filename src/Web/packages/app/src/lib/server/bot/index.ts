@@ -8,10 +8,17 @@ import {
   AlertDeliveryHandler,
   errorMessage,
   fitFailureError,
+  reportOutcome,
+  unsentFailureOf,
   type BotOptions,
   type RelayChatConnection,
 } from "@nocturne/bot";
-import type { BotApiClient, ChatAlertDispatch } from "@nocturne/bot";
+import type {
+  BotApiClient,
+  ChatAlertDispatch,
+  ChatRelayNoticeDispatch,
+  OutcomeReport,
+} from "@nocturne/bot";
 import { createServerApiClient, getApiBaseUrl } from "#lib/server/api-client-factory.js";
 import { getHashedInstanceKey } from "#lib/server/instance-key.js";
 import { fetchDecryptedPlatformCredentials } from "./platform-credentials";
@@ -267,19 +274,37 @@ function startHeartbeat(): void {
  * flight until then, which is what `drainDeliveries` waits for when the web app stops.
  */
 export function handleBotDispatch(event: ChatAlertDispatch, api: BotApiClient): Promise<void> {
+  return dispatch(event, api, (handler, onOutcome) => handler.deliver(event, onOutcome));
+}
+
+/** As {@link handleBotDispatch}, for a message about Nocturne Relay to a fallback channel. */
+export function handleRelayNotice(
+  event: ChatRelayNoticeDispatch,
+  api: BotApiClient
+): Promise<void> {
+  return dispatch(event, api, (handler, onOutcome) => handler.deliverNotice(event, onOutcome));
+}
+
+function dispatch(
+  event: { deliveryId: string },
+  api: BotApiClient,
+  send: (handler: AlertDeliveryHandler, onOutcome: (report: OutcomeReport) => void) => Promise<void>
+): Promise<void> {
   return trackDelivery(event.deliveryId, api, async (onOutcome) => {
     try {
       const bot = await getBot();
-      await new AlertDeliveryHandler(bot, api).deliver(event, onOutcome);
+      await send(new AlertDeliveryHandler(bot, api), onOutcome);
     } catch (err) {
-      console.error(`[bot] alert delivery ${event.deliveryId} failed before it was sent:`, err);
-      try {
-        await api.alerts.markFailed(event.deliveryId, {
+      console.error(`[bot] delivery ${event.deliveryId} failed before it was sent:`, err);
+      const report: OutcomeReport = () =>
+        api.alerts.markFailed(event.deliveryId, {
           error: fitFailureError(errorMessage(err)),
+          failure: unsentFailureOf(err),
         });
-      } catch (reportErr) {
-        console.error(`[bot] could not record delivery ${event.deliveryId} as failed:`, reportErr);
-      }
+      onOutcome(report);
+      await reportOutcome(report).catch((reportErr: unknown) =>
+        console.error(`[bot] could not record delivery ${event.deliveryId} as failed:`, reportErr)
+      );
     }
   });
 }

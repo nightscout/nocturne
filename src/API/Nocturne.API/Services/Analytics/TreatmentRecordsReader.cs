@@ -6,20 +6,6 @@ using Nocturne.Core.Models.V4;
 
 namespace Nocturne.API.Services.Analytics;
 
-/// <summary>A kind of record <see cref="TreatmentRecordsReader"/> reads.</summary>
-public enum TreatmentRecordKind
-{
-    Bolus,
-    Carbs,
-    BgCheck,
-    Note,
-    DeviceEvent,
-    BasalInjection,
-    TempBasal,
-    Override,
-    TemporaryTarget,
-}
-
 /// <summary>
 /// What <see cref="TreatmentRecordsReader.ReadAsync"/> read: a list per kind, newest first, empty for a kind it did
 /// not read. <paramref name="Read"/> has the kinds it read: those asked for that the caller's scopes allow.
@@ -59,6 +45,14 @@ public sealed class TreatmentRecordsReader(IServiceProvider services)
         TreatmentRecordKind.BgCheck => Scope.GlucoseRead,
         TreatmentRecordKind.DeviceEvent => Scope.DevicesRead,
         _ => Scope.TreatmentsRead,
+    };
+
+    /// <summary>The scope a kind's own route requires to delete or restore a record.</summary>
+    public static string WriteScopeOf(TreatmentRecordKind kind) => kind switch
+    {
+        TreatmentRecordKind.BgCheck => Scope.GlucoseReadWrite,
+        TreatmentRecordKind.DeviceEvent => Scope.DevicesReadWrite,
+        _ => Scope.TreatmentsReadWrite,
     };
 
     /// <summary>The records of each kind of <paramref name="kinds"/> that <paramref name="granted"/> allows, from <paramref name="from"/> to <paramref name="to"/>.</summary>

@@ -153,8 +153,8 @@ const ALARM_DEFINITIONS: Record<BuiltInSoundId, AlarmDefinition> = {
 
 /**
  * What a playback vibrates when no answer from the server gave it a pattern: an alarm whose profile
- * read failed, the critical alert takeover and a preview. It mirrors
- * `AlarmVibrationPatterns.Default` on the server, which `AlarmDefaultMirrorTests` holds it to.
+ * was not read and a preview. It mirrors `AlarmVibrationPatterns.Default` on the server, which
+ * `AlarmDefaultMirrorTests` holds it to.
  */
 const SERVER_DEFAULT_VIBRATION_PATTERN = [200, 100, 200];
 
@@ -256,8 +256,8 @@ function startPlayback(
 
 /**
  * An alarm a surface shows until the person acknowledges it or it goes: the in-app alarm, the
- * critical alert takeover and the clock. The channel keeps each one while it is up, so one rule
- * decides which alarm holds the screen and the sound across them.
+ * critical alert takeover, the sound of a warning alert and the clock. The channel keeps each one
+ * while it is up, so one rule decides which alarm holds the screen and the sound across them.
  *
  * - A less urgent alarm does not take the screen from a more urgent one that is up
  *   ({@link isOutrankedByAlarm}); its surface puts it up waiting instead.
@@ -653,8 +653,8 @@ async function playTone(
  * alarm sounds as soon as it can.
  *
  * A null `soundId` plays the urgency's default sound. So does a sound that cannot be found, such as
- * a custom sound deleted or stored in another browser, in the same playback, so the alarm still
- * sounds and vibrates.
+ * a custom sound deleted or stored in another browser, or that the browser cannot play, in the same
+ * playback, so the alarm still sounds and vibrates.
  */
 export async function playAlarmSound(
   soundId: string | null,
@@ -1296,6 +1296,8 @@ async function playCustom(
   let audio: HTMLAudioElement | undefined;
   let checkStop: ReturnType<typeof setInterval> | undefined;
   let rise: ReturnType<typeof setInterval> | undefined;
+  let unplayable = false;
+  let substitute: BuiltInSoundId | null = null;
   try {
     const begun = beginPlayback(playback, options, repeatVibration, {
       ...customSoundNotice(),
@@ -1318,7 +1320,8 @@ async function playCustom(
     } catch (err) {
       if (ended()) return;
       const heldBack = err instanceof DOMException && err.name === "NotAllowedError";
-      if (!options.untilStopped || !heldBack) throw err;
+      if (heldBack ? !options.untilStopped : fallback === null) throw err;
+      unplayable = !heldBack;
     }
 
     const startedAt = performance.now();
@@ -1333,6 +1336,7 @@ async function playCustom(
     // Wait for it to finish or be stopped
     let plays = 0;
     await new Promise<void>((resolve) => {
+      if (unplayable) return resolve();
       const playAgain = () => {
         element.play().catch(() => {
           if (!options.untilStopped) resolve();
@@ -1346,7 +1350,10 @@ async function playCustom(
         if (lastsLongEnough || ended()) resolve();
         else playAgain();
       };
-      element.onerror = () => resolve();
+      element.onerror = () => {
+        unplayable = true;
+        resolve();
+      };
 
       checkStop = setInterval(() => {
         if (ended()) {
@@ -1357,6 +1364,7 @@ async function playCustom(
         }
       }, 100);
     });
+    if (unplayable && !ended()) substitute = fallback;
   } finally {
     clearInterval(checkStop);
     clearInterval(rise);
@@ -1367,9 +1375,18 @@ async function playCustom(
       currentAudioElement = null;
     }
 
-    if (playback === playbackGeneration) {
+    if (playback === playbackGeneration && substitute === null) {
       stopRequested = false;
       endSound(playback);
     }
   }
+  if (substitute === null) return;
+  console.warn(`The browser could not play the alarm sound ${soundId}`);
+  // The playback goes on, so what it holds already is not started again.
+  await playBuiltIn(
+    substitute,
+    { ...options, vibrate: false, showNotification: false, preventSleep: false },
+    playback,
+    repeatVibration
+  );
 }

@@ -47,13 +47,14 @@ describe("buildBotApiClient getLinkDisplay", () => {
       chatIdentityDirectory: { getLinkDisplay },
     } as unknown as ApiClient);
 
-    await expect(bot.directory.getLinkDisplay(LINK, "discord", "chat-user-1")).resolves.toBe(
+    await expect(bot.directory.getLinkDisplay(LINK, "discord", "chat-user-1", true)).resolves.toBe(
       display
     );
     expect(getLinkDisplay).toHaveBeenCalledExactlyOnceWith(
       LINK,
       "discord",
       "chat-user-1",
+      true,
       undefined
     );
   });
@@ -110,5 +111,49 @@ describe("buildBotApiClient acknowledgeAsLinkedMember", () => {
     await expect(bot.alerts.acknowledgeAsLinkedMember(LINK, request(EXCURSION))).rejects.toThrow(
       "Acknowledge response carried no outcome"
     );
+  });
+});
+
+describe("buildBotApiClient reads as the linked member", () => {
+  const account = { platform: "discord", platformUserId: "chat-user-1" };
+  const over = (read: () => Promise<unknown>) =>
+    buildBotApiClient({
+      chatIdentityDirectory: {
+        getGlucoseAsLinkedMember: read,
+        getActiveAlertsAsLinkedMember: read,
+      },
+    } as unknown as ApiClient);
+
+  it("asks for the link and the chat account, and returns what the API gives", async () => {
+    const reading = { sgv: 112, mills: 1 };
+    const read = vi.fn().mockResolvedValue({ reading });
+
+    await expect(over(read).sensorGlucose.getLatestAsLinkedMember(LINK, account)).resolves.toEqual({
+      permitted: true,
+      data: reading,
+    });
+    expect(read).toHaveBeenCalledExactlyOnceWith(LINK, "discord", "chat-user-1", undefined);
+  });
+
+  it("reads no reading and no alerts as none", async () => {
+    await expect(
+      over(async () => ({})).sensorGlucose.getLatestAsLinkedMember(LINK, account)
+    ).resolves.toEqual({ permitted: true, data: null });
+    await expect(
+      over(async () => null).alerts.getActiveAsLinkedMember(LINK, account)
+    ).resolves.toEqual({ permitted: true, data: [] });
+  });
+
+  it("reads a 403 as not permitted, and fails on anything else", async () => {
+    const refused = over(() => Promise.reject(Object.assign(new Error("no"), { status: 403 })));
+    const broken = over(() => Promise.reject(Object.assign(new Error("down"), { status: 503 })));
+
+    await expect(refused.sensorGlucose.getLatestAsLinkedMember(LINK, account)).resolves.toEqual({
+      permitted: false,
+    });
+    await expect(refused.alerts.getActiveAsLinkedMember(LINK, account)).resolves.toEqual({
+      permitted: false,
+    });
+    await expect(broken.alerts.getActiveAsLinkedMember(LINK, account)).rejects.toThrow("down");
   });
 });

@@ -1,4 +1,4 @@
-import { ConnectorSourceEnd, ConnectorSyncReason } from "#lib/api/index.js";
+import { ConnectorRead, ConnectorSourceEnd, ConnectorSyncReason } from "#lib/api/index.js";
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { describe, it, expect, vi, beforeEach } from "vitest";
@@ -117,6 +117,33 @@ describe("ConnectorDetailsDialog", () => {
     expect(page.getByRole("button", { name: "Sync a date range" }).elements()).toHaveLength(
       offersSync ? 1 : 0
     );
+  });
+
+  it.each([
+    [{ read: ConnectorRead.Profiles, status: 400 }, " (Profiles, 400)"],
+    [undefined, ""],
+  ])("names the failed read %j after the error", async (stateRead, suffix) => {
+    await renderIn({
+      props: {
+        open: true,
+        selectedConnector: {
+          id: "gluroo",
+          name: "Gluroo",
+          status: ConnectionStatus.Error,
+          stateReason: ConnectorSyncReason.FetchFailed,
+          stateRead,
+        },
+      },
+    });
+
+    await expect
+      .element(
+        page.getByText(
+          `Nocturne could not fetch data from the service. Try again later.${suffix}`,
+          { exact: true }
+        )
+      )
+      .toBeVisible();
   });
 
   it("says that the source ended beside why the sync failed", async () => {

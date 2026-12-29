@@ -5,14 +5,15 @@ using Nocturne.Infrastructure.Outbound;
 namespace Nocturne.Connectors.Core.Services;
 
 /// <summary>
-/// Refuses an outbound request whose target resolves to a link-local address, on every hop.
+/// Refuses an outbound request whose target resolves to a link-local address, or to one that is not
+/// publicly routable where <see cref="IPrivateAddressRule"/> does not permit it, on every hop.
 /// </summary>
 /// <remarks>
 /// Connector base URLs come from tenant configuration — a value someone signed in supplied
 /// through <c>PUT /api/v4/connectors/config/{connectorName}</c> — and the request is sent from
 /// inside the deployment's network, with the outcome reported back through connector status. That
-/// makes the connector fetch a request-forgery primitive. Why the rule is link-local rather than
-/// the whole private range is on <see cref="OutboundAddressPolicy.NotLinkLocal"/>.
+/// makes the connector fetch a request-forgery primitive. Which addresses that leaves is on
+/// <see cref="OutboundAddressPolicy.PublicUnlessPermitted"/>.
 /// <para>
 /// <b>Redirects are followed here, not by the transport.</b> Checking only
 /// <see cref="HttpRequestMessage.RequestUri"/> and letting the primary handler follow 3xx would
@@ -39,7 +40,7 @@ namespace Nocturne.Connectors.Core.Services;
 /// </para>
 /// <para>
 /// <b>Staying on the origin is one test for the headers and the body</b>
-/// (<see cref="IsSameOriginOrUpgrade"/>): the same scheme, host and port, or a redirect from
+/// (<see cref="OutboundDestination.IsSameOriginOrUpgrade"/>): the same scheme, host and port, or a redirect from
 /// <c>http</c> on port 80 to <c>https</c> on port 443 of the same host. The request has already
 /// been sent to that host over <c>http</c> with its body and headers, and the <c>https</c> hop goes
 /// to the same host. It holds in that direction and on those ports alone:
@@ -98,10 +99,11 @@ public sealed class LinkLocalGuardHandler : DelegatingHandler
 
     private readonly ILogger<LinkLocalGuardHandler> _logger;
     private readonly OutboundDestination.AddressResolver? _resolver;
+    private readonly IPrivateAddressRule _privateAddresses;
 
     public LinkLocalGuardHandler(
-        ILogger<LinkLocalGuardHandler> logger, CachedAddressResolver cache)
-        : this(logger, cache.Resolver)
+        ILogger<LinkLocalGuardHandler> logger, CachedAddressResolver cache, IPrivateAddressRule privateAddresses)
+        : this(logger, cache.Resolver, privateAddresses)
     {
     }
 
@@ -111,10 +113,12 @@ public sealed class LinkLocalGuardHandler : DelegatingHandler
     /// </summary>
     public LinkLocalGuardHandler(
         ILogger<LinkLocalGuardHandler> logger,
-        OutboundDestination.AddressResolver? resolver)
+        OutboundDestination.AddressResolver? resolver,
+        IPrivateAddressRule? privateAddresses = null)
     {
         _logger = logger;
         _resolver = resolver;
+        _privateAddresses = privateAddresses ?? new EveryPrivateAddress();
     }
 
     protected override async Task<HttpResponseMessage> SendAsync(
@@ -128,7 +132,7 @@ public sealed class LinkLocalGuardHandler : DelegatingHandler
 
         while (true)
         {
-            await EnsureAllowedAsync(current.RequestUri!, cancellationToken);
+            await EnsureAllowedAsync(current, cancellationToken);
 
             var response = await base.SendAsync(current, cancellationToken);
 
@@ -146,7 +150,7 @@ public sealed class LinkLocalGuardHandler : DelegatingHandler
             response.Dispose();
 
             var previous = current;
-            var staysOnOrigin = IsSameOriginOrUpgrade(previous.RequestUri!, target!);
+            var staysOnOrigin = OutboundDestination.IsSameOriginOrUpgrade(previous.RequestUri!, target!);
             try
             {
                 EnsureTheBodyStaysOnItsOrigin(previous, status, target!, staysOnOrigin);
@@ -193,16 +197,21 @@ public sealed class LinkLocalGuardHandler : DelegatingHandler
     }
 
     /// <summary>
-    /// Refuses <paramref name="uri"/> unless it is an absolute http(s) or ws(s) address whose name
-    /// resolves and none of whose addresses is link-local.
+    /// Refuses <paramref name="request"/> unless its address is an absolute http(s) or ws(s) one whose name
+    /// resolves, none of whose addresses is link-local, and each of whose addresses is publicly routable
+    /// or permitted by the <see cref="IPrivateAddressRule"/>, which is asked only when one is not.
     /// </summary>
     /// <remarks>
     /// One lookup decides: a name that answers nothing is transient, because it can answer a moment
     /// later, and the other two refusals are final, because they are the rule.
     /// </remarks>
     /// <exception cref="OutboundRefusedException">The request is not sent.</exception>
-    private async Task EnsureAllowedAsync(Uri uri, CancellationToken ct)
+    private async Task EnsureAllowedAsync(HttpRequestMessage request, CancellationToken ct)
     {
+        // A redirect's request is a copy with the options of the one before it.
+        request.Options.Set(PrivateAddressPermit.RequestOption, false);
+
+        var uri = request.RequestUri!;
         var target = uri.IsAbsoluteUri ? HandshakeUri(uri) : null;
         if (target is null || (target.Scheme != Uri.UriSchemeHttp && target.Scheme != Uri.UriSchemeHttps))
         {
@@ -226,16 +235,32 @@ public sealed class LinkLocalGuardHandler : DelegatingHandler
                 "the site is online.");
         }
 
-        if (addresses.All(address => OutboundDestination.IsAllowed(address, OutboundAddressPolicy.NotLinkLocal)))
+        if (!addresses.All(address => OutboundDestination.IsAllowed(address, OutboundAddressPolicy.NotLinkLocal)))
+        {
+            _logger.LogWarning(
+                "Refusing outbound request to {Host}: resolves to a link-local address", uri.Host);
+
+            throw new OutboundRefusedException(
+                $"Refusing to reach '{uri.Host}': the address is link-local, which no connector " +
+                "target should be.",
+                isFinal: true);
+        }
+
+        if (addresses.All(address => OutboundDestination.IsAllowed(address, OutboundAddressPolicy.PubliclyRoutable)))
             return;
 
-        _logger.LogWarning(
-            "Refusing outbound request to {Host}: resolves to a link-local address", uri.Host);
+        if (!await _privateAddresses.PermitsAsync(target, ct))
+        {
+            _logger.LogWarning(
+                "Refusing outbound request to {Host}: resolves to a private address no platform administrator saved", uri.Host);
 
-        throw new OutboundRefusedException(
-            $"Refusing to reach '{uri.Host}': the address is link-local, which no connector " +
-            "target should be.",
-            isFinal: true);
+            throw new OutboundRefusedException(
+                $"Refusing to reach '{uri.Host}': the address is on the private network of this server, which has " +
+                "more than one site. A platform administrator can save it.",
+                isFinal: true) { IsPrivateAddress = true };
+        }
+
+        request.Options.Set(PrivateAddressPermit.RequestOption, true);
     }
 
     /// <summary>
@@ -342,29 +367,6 @@ public sealed class LinkLocalGuardHandler : DelegatingHandler
 
     private static bool DemotesToGet(HttpStatusCode status) =>
         status is HttpStatusCode.MovedPermanently or HttpStatusCode.Found or HttpStatusCode.SeeOther;
-
-    /// <summary>
-    /// True when a hop from <paramref name="from"/> to <paramref name="to"/> stays on the origin the
-    /// request was addressed to, so it carries the request whole: the same scheme, host and port, or
-    /// the same host from <c>http</c> on port 80 to <c>https</c> on port 443 and not the reverse.
-    /// The class remarks give the reason.
-    /// </summary>
-    /// <remarks>
-    /// Hosts are compared by <see cref="Uri.IdnHost"/>, so a name and its punycode form are one
-    /// host. A name written with a trailing dot is another host, as it is to a browser: nothing
-    /// here says the two are served as one site.
-    /// </remarks>
-    private static bool IsSameOriginOrUpgrade(Uri from, Uri to)
-    {
-        if (!string.Equals(from.IdnHost, to.IdnHost, StringComparison.OrdinalIgnoreCase))
-            return false;
-
-        if (string.Equals(from.Scheme, to.Scheme, StringComparison.OrdinalIgnoreCase))
-            return from.Port == to.Port;
-
-        return from.Scheme == Uri.UriSchemeHttp && from.Port == 80
-            && to.Scheme == Uri.UriSchemeHttps && to.Port == 443;
-    }
 
     private static string Origin(Uri uri) => $"{uri.Scheme}://{uri.Authority}";
 }

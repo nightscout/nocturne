@@ -40,6 +40,11 @@ public record AlertRuleSnapshot(Guid Id, Guid TenantId, string Name, AlertCondit
 /// below that level delivers and this is the lowest level above it with one that does
 /// (<see cref="AlertPayload.Level"/>).
 /// </param>
+/// <param name="SendsFollowUps">
+/// Whether a <c>webhook</c> channel is also told when an alert it got ends or is acknowledged
+/// (<see cref="AlertPayloadKind.Resolved"/>, <see cref="AlertPayloadKind.Acknowledged"/>). Off unless a member turned
+/// it on, so a receiver that phones somebody does not phone for good news. False for every other channel type.
+/// </param>
 public record AlertRuleChannelSnapshot(
     Guid Id,
     Guid AlertRuleId,
@@ -52,7 +57,8 @@ public record AlertRuleChannelSnapshot(
     Guid? AddedBySubjectId = null,
     DateTime? StopsAt = null,
     Guid? RecipientSubjectId = null,
-    int FromLevel = 0);
+    int FromLevel = 0,
+    bool SendsFollowUps = false);
 
 /// <summary>
 /// A channel that carries a signing secret, with the name of the rule it belongs to.

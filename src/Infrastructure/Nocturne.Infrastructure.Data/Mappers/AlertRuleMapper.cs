@@ -37,7 +37,7 @@ public static class AlertRuleMapper
     public static AlertRuleChannelSnapshot ToSnapshot(AlertRuleChannelEntity c) => new(
         c.Id, c.AlertRuleId, c.ChannelType,
         c.Destination, c.DestinationLabel, c.SortOrder, c.Metadata, c.Secret,
-        c.AddedBySubjectId, c.StopsAt, c.RecipientSubjectId, c.FromLevel);
+        c.AddedBySubjectId, c.StopsAt, c.RecipientSubjectId, c.FromLevel, c.SendsFollowUps);
 
     /// <summary>
     /// False when the rule holds a condition type, severity or scope class no member has. Such a

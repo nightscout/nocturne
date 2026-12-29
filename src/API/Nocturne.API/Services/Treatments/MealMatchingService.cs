@@ -21,6 +21,12 @@ namespace Nocturne.API.Services.Treatments;
 /// <seealso cref="IMealMatchingService"/>
 public class MealMatchingService : IMealMatchingService
 {
+    /// <summary>
+    /// The suggestions one food entry gets: the best of its matches. Without it the answer grows with food entries
+    /// times carb intakes, when many of each lie at one time.
+    /// </summary>
+    internal const int MaxSuggestionsPerEntry = 20;
+
     /// <summary>Cap on carb intake records pulled per matching window.</summary>
     private const int CandidateLimit = 1000;
 
@@ -117,6 +123,18 @@ public class MealMatchingService : IMealMatchingService
             ct);
     }
 
+    public async Task WithdrawSuggestionsAsync(
+        string userId, IReadOnlyCollection<Guid> foodEntryIds, CancellationToken ct = default)
+    {
+        var withdrawn = foodEntryIds.Select(id => id.ToString()).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var type = InAppNotificationType.MealMatchingSuggestedMatch.ToWireString();
+        foreach (var suggestion in await _notificationRepository.GetActiveAsync(userId, ct))
+        {
+            if (suggestion.Type == type && suggestion.SourceId is { } entryId && withdrawn.Contains(entryId))
+                await WithdrawSuggestionAsync(userId, Guid.Parse(entryId), ct);
+        }
+    }
+
     public async Task<IReadOnlyList<SuggestedMealMatchResult>> GetSuggestionsAsync(
         MyFitnessPalMatchingSettings settings,
         DateTimeOffset from,
@@ -149,25 +167,24 @@ public class MealMatchingService : IMealMatchingService
 
         foreach (var entry in pendingEntries)
         {
-            foreach (var carbIntake in carbIntakes)
-            {
-                if (!IsMatch(entry, carbIntake, settings))
-                {
-                    continue;
-                }
+            ct.ThrowIfCancellationRequested();
+            var best = carbIntakes
+                .Where(carbIntake => IsMatch(entry, carbIntake, settings))
+                .Select(carbIntake => (CarbIntake: carbIntake, Score: CalculateMatchScore(entry, carbIntake, settings)))
+                .OrderByDescending(match => match.Score)
+                .Take(MaxSuggestionsPerEntry);
 
-                results.Add(new SuggestedMealMatchResult(
-                    FoodEntryId: entry.Id,
-                    FoodName: entry.FoodName,
-                    MealName: entry.MealName,
-                    Carbs: entry.Carbs,
-                    ConsumedAt: entry.ConsumedAt,
-                    CarbIntakeId: carbIntake.Id,
-                    CarbIntakeCarbs: carbIntake.Carbs.ToDecimal(),
-                    CarbIntakeMills: carbIntake.Mills,
-                    MatchScore: CalculateMatchScore(entry, carbIntake, settings)
-                ));
-            }
+            results.AddRange(best.Select(match => new SuggestedMealMatchResult(
+                FoodEntryId: entry.Id,
+                FoodName: entry.FoodName,
+                MealName: entry.MealName,
+                Carbs: entry.Carbs,
+                ConsumedAt: entry.ConsumedAt,
+                CarbIntakeId: match.CarbIntake.Id,
+                CarbIntakeCarbs: match.CarbIntake.Carbs.ToDecimal(),
+                CarbIntakeMills: match.CarbIntake.Mills,
+                MatchScore: match.Score
+            )));
         }
 
         // Sort by score descending, then by consumed time
@@ -283,6 +300,11 @@ public class MealMatchingService : IMealMatchingService
 
     private static bool IsMatch(ConnectorFoodEntry entry, CarbIntake carbIntake, MyFitnessPalMatchingSettings settings)
     {
+        if (!ValueLimits.IsWithin(carbIntake.Carbs, ValueLimits.Grams))
+        {
+            return false;
+        }
+
         var (minutes, carbDifference) = MatchDifferences.Between(entry, carbIntake);
 
         if (minutes > settings.MatchTimeWindowMinutes)

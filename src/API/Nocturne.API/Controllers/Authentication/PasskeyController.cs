@@ -89,7 +89,7 @@ public class PasskeyController : ControllerBase
     /// <param name="passkeyService">Generates each ceremony's options, verifies its response, and lists a subject's passkeys.</param>
     /// <param name="signIn">Finishes a passkey login once the ceremony has proved the subject.</param>
     /// <param name="enrolment">Runs the ceremony of an access request, an invite acceptance and a tenant creation.</param>
-    /// <param name="trustedDevices">Forgets a subject's trusted devices when a recovery code is spent.</param>
+    /// <param name="trustedDevices">Forgets a subject's trusted devices when a recovery code or link is spent.</param>
     /// <param name="recoveryCodeService">Generates, counts, verifies and voids recovery codes.</param>
     /// <param name="recoverySession">Starts, reads and spends the recovery session a recovery code buys.</param>
     /// <param name="subjectService">Counts a subject's sign-in factors and removes a passkey under the last-factor check.</param>
@@ -399,11 +399,13 @@ public class PasskeyController : ControllerBase
             },
             // The session is started inside the claim, so a session that cannot start leaves the code
             // unspent. Whoever held the member's own recovery codes, the member's way back in is now
-            // this enrolment, so codes they may have lost stop working, in the claim's own commit.
+            // this enrolment, so codes they may have lost stop working, in the claim's own commit, and the
+            // devices they trusted are forgotten.
             withSpend: async (code, ct) =>
             {
                 session = await _recoverySession.IssueAsync(HttpContext, code.SubjectId, ct);
                 await _recoveryCodeService.InvalidateAllAsync(code.SubjectId, unit);
+                await ForgetTrustedDevicesAsync(code.SubjectId, "recovery_mode", ct);
             },
             HttpContext.GetClientAddress(),
             Request.Headers.UserAgent.ToString(),
@@ -420,6 +422,18 @@ public class PasskeyController : ControllerBase
         _recoverySession.Present(HttpContext, session);
 
         return Ok(new RecoveryModeRedeemResponse { Username = subject.Username ?? subject.Name });
+    }
+
+    private async Task ForgetTrustedDevicesAsync(Guid subjectId, string reason, CancellationToken ct)
+    {
+        var untrusted = await _trustedDevices.RevokeAllAsync(subjectId, ct);
+        if (untrusted > 0)
+        {
+            await _auditService.LogAsync(AuthAuditEventType.DeviceTrustRevoked, subjectId, success: true,
+                ipAddress: HttpContext.GetClientAddress(),
+                userAgent: Request.Headers.UserAgent.ToString(),
+                detailsJson: JsonSerializer.Serialize(new { all = true, count = untrusted, reason }));
+        }
     }
 
     /// <summary>
@@ -660,14 +674,7 @@ public class PasskeyController : ControllerBase
     private async Task<string?> SpendOnRecoverySessionAsync(Guid subjectId, Guid codeId)
     {
         var ct = HttpContext.RequestAborted;
-        var untrusted = await _trustedDevices.RevokeAllAsync(subjectId, ct);
-        if (untrusted > 0)
-        {
-            await _auditService.LogAsync(AuthAuditEventType.DeviceTrustRevoked, subjectId, success: true,
-                ipAddress: HttpContext.GetClientAddress(),
-                userAgent: Request.Headers.UserAgent.ToString(),
-                detailsJson: JsonSerializer.Serialize(new { all = true, count = untrusted, reason = "recovery_code" }));
-        }
+        await ForgetTrustedDevicesAsync(subjectId, "recovery_code", ct);
 
         return await _recoverySession.IssueSpendingAsync(
             HttpContext, subjectId,
@@ -730,6 +737,9 @@ public class PasskeyController : ControllerBase
         {
             return Problem(detail: "Authentication required", statusCode: 401, title: "Unauthorized");
         }
+
+        if (await HttpContext.IsCallerSubjectInactiveAsync(HttpContext.RequestAborted))
+            return Challenge();
 
         // Symmetric factor-count rule is enforced atomically inside the service inside a
         // serializable transaction to prevent TOCTOU races between concurrent removals.
@@ -895,7 +905,8 @@ public class PasskeyController : ControllerBase
                 displayName,
                 IsActive: false,
                 ApprovalStatus: nameof(ApprovalStatus.Pending),
-                AccessRequestMessage: request.Message?.Trim()),
+                AccessRequestMessage: request.Message?.Trim(),
+                AccessRequestTenantId: tenantId),
             username, PasskeyRegistrationFlow.AccessRequest, HttpContext.RequestAborted);
 
         return Ok(OptionsOf(started));
@@ -1142,6 +1153,12 @@ public class PasskeyController : ControllerBase
                 LogRefusedRegistration(refused.Refusal, PasskeyRegistrationFlow.MemberInvite);
                 return Problem(detail: "Passkey registration failed", statusCode: 400, title: "Registration Failed");
             case EnrolmentOutcome<AcceptMemberInviteResult>.NotJoined { Answer: var refusedInvite }:
+                if (refusedInvite is { ErrorCode: IMemberInviteService.MakerMayNotGiveCode })
+                {
+                    return this.ProblemWithCode(
+                        refusedInvite.ErrorCode, refusedInvite.ErrorDescription, StatusCodes.Status400BadRequest, "Invite Error");
+                }
+
                 return refusedInvite?.ErrorCode == AcceptMemberInviteResult.UsernameTakenCode
                     ? this.UsernameTaken()
                     : Problem(

@@ -25,4 +25,10 @@ public class CreateAlertRuleChannelRequest
     /// up to the highest level of the rule's escalation steps.
     /// </summary>
     public int FromLevel { get; set; }
+    /// <summary>
+    /// Whether a <c>webhook</c> channel also gets a message when an alert it got ends or is
+    /// acknowledged. Omit to keep the value stored against this channel type and destination, which is
+    /// false for a new channel. Ignored for every other channel type.
+    /// </summary>
+    public bool? SendsFollowUps { get; set; }
 }

@@ -122,8 +122,8 @@ public interface IStateSpanRepository
     /// <see cref="UpsertStateSpanAsync(StateSpan, WriteOrigin, CancellationToken)"/> weighs it, a span held by another source answering
     /// <see cref="StateSpanUpsert.HeldByAnotherSource"/>. A stored data exclusion is left as it is, and answers
     /// <see cref="V4.Repositories.UpsertOutcome.Unchanged"/>, where the write would leave it with no end. A stored span
-    /// the upload may not write (<see cref="UploadSpanLimit"/>) is left as it is, also when it is moved to such a
-    /// category while the write runs, and answers <see cref="StateSpanUpsert.Kept"/>.
+    /// of a record written with another scope is left as it is, also when it becomes one while the write runs, and answers
+    /// <see cref="StateSpanUpsert.Kept"/>.
     /// </summary>
     /// <returns>Per input span, what the upsert did with it.</returns>
     Task<IReadOnlyList<StateSpanUpsert>> BulkUpsertAsync(
@@ -304,6 +304,24 @@ public interface IStateSpanRepository
     /// <remarks>Reads past the caller's history clamp: a fold decides what it writes from them and answers none.</remarks>
     Task<IReadOnlySet<string>> GetDeletedPumpSuspensionsAsync(
         IReadOnlyCollection<string> keys, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// The suspensions no stored record supports among the first <paramref name="count"/> the folds opened after
+    /// <paramref name="after"/>, by start then row id: those whose device status or Pump Suspend is stored deleted, or is an
+    /// event of another type now. One a person edited, as far back as the audit log goes, is not among them. Nor is one of a
+    /// status that a cleanup took: a delete of many by date, one that no person or app asked for, or one that left no status of
+    /// its device within a day before or after the suspension's start.
+    /// </summary>
+    /// <returns>Their keys, and the last suspension read, null when there are no more.</returns>
+    Task<(IReadOnlyList<string> Keys, (DateTime Start, Guid Id)? Last)> GetUnsupportedPumpSuspensionsAsync(
+        (DateTime Start, Guid Id)? after, int count, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Restores the suspension last stored under each of <paramref name="keys"/> when the system deleted it, a person had
+    /// edited it, and nothing is stored under the key since.
+    /// </summary>
+    Task<IReadOnlyList<RestoredPumpSuspension>> RestoreEditedPumpSuspensionsAsync(
+        IReadOnlyCollection<string> keys, WriteOrigin origin, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Whether a person corrected, at <paramref name="since"/> or later, the pump suspension that statuses from
@@ -640,6 +658,9 @@ public interface IStateSpanRepository
         DateTime? to = null,
         CancellationToken cancellationToken = default);
 
+    /// <summary>The number of spans <see cref="GetActivityStateSpansAsync"/> returns with no page.</summary>
+    Task<int> CountActivityStateSpansAsync(DateTime? from, DateTime? to, CancellationToken cancellationToken = default);
+
     /// <summary>
     /// Returns the latest <c>StartTimestamp</c> across activity-category state spans written by
     /// <paramref name="source"/> (a connector's resume watermark), or <c>null</c> when that source
@@ -716,12 +737,11 @@ public interface IStateSpanRepository
 /// <see langword="null"/> when a row the user deleted, or one of another source, holds the span's original
 /// id, so nothing was written.
 /// </param>
-/// <param name="HeldByAnotherSource">Whether the row that blocked it is a live row of another source.</param>
+/// <param name="HeldByAnotherSource">Whether the row that blocked it is a live row of another source, or of a record written with another scope.</param>
 public sealed record StateSpanUpsert(StateSpan Span, V4.Repositories.UpsertOutcome? Outcome, bool HeldByAnotherSource = false)
 {
     /// <summary>
-    /// The category of the stored span the original id names, when the upload may not write it
-    /// (<see cref="UploadSpanLimit"/>). Nothing was written, and <see cref="Span"/> is the span as sent.
+    /// The category of the live row that blocked an upload, when that row is of a record written with another scope.
     /// </summary>
     public StateSpanCategory? Kept { get; init; }
 }

@@ -186,7 +186,7 @@ public class AlertHubIntegrationTests : ApiIntegrationTestBase
     public async Task AcknowledgeAll_ViaHub_NamesTheAppAndTheTimeToSubscribers()
     {
         var ruleId = await AuthTestHelpers.SeedAlertRuleAsync(Fixture, _tenantId);
-        await AuthTestHelpers.SeedAlertExcursionAsync(Fixture, _tenantId, ruleId);
+        var (excursionId, _) = await AuthTestHelpers.SeedAlertExcursionAsync(Fixture, _tenantId, ruleId);
         var connection = CreateAlertHubConnection(TestApiSecret);
         await connection.StartAsync();
         await connection.InvokeAsync("Subscribe");
@@ -198,6 +198,12 @@ public class AlertHubIntegrationTests : ApiIntegrationTestBase
         var acknowledged = await tcs.Task.WaitAsync(Eventually.DefaultPatience);
         acknowledged.GetProperty("acknowledgedApp").GetString().Should().Be("Phone app");
         acknowledged.TryGetProperty("acknowledgementGivenAt", out _).Should().BeTrue();
+
+        using var client = AuthTestHelpers.CreateAuthenticatedSubjectClient(Fixture, _accessToken);
+        var active = await client.GetFromJsonAsync<System.Text.Json.JsonElement>("/api/v4/alerts/active");
+        active.EnumerateArray().Single(a => a.GetProperty("id").GetGuid() == excursionId)
+            .GetProperty("receipts").EnumerateArray().Select(r => r.GetProperty("actorKind").GetString())
+            .Should().Equal("member");
     }
 
     [Fact]

@@ -56,11 +56,11 @@ internal static class ChartDataReadScopeGuard
     ];
 
     /// <summary>
-    /// A series with no known rate is served because something shows a pump, which may be a status alone, so it needs
+    /// A series with no known or scheduled rate is served because something shows a pump, which may be a status alone, so it needs
     /// the devices scope too.
     /// </summary>
     public static List<BasalPoint> NarrowBasalSeries(List<BasalPoint> series, IReadOnlySet<string> grantedScopes) =>
-        AnalyticsReadScopes.Allows(grantedScopes, Scope.DevicesRead) || series.Any(p => p.Rate is not null) ? series : [];
+        AnalyticsReadScopes.Allows(grantedScopes, Scope.DevicesRead) || series.Any(p => p.Rate is not null || p.ScheduledRate is not null) ? series : [];
 
     public static DashboardChartData Redact(
         DashboardChartData data,
@@ -80,12 +80,13 @@ internal static class ChartDataReadScopeGuard
         {
             data.IobSeries = [];
             data.CobSeries = [];
-            data.NoInsulinActionTime = false;
+            data.IobMissingSettings = null;
             data.CobMissingSettings = null;
             data.BasalSeries = [];
             data.BolusMarkers = [];
             data.CarbMarkers = [];
             data.BasalInjectionMarkers = [];
+            data.Notes = [];
             data.OverrideSpans = [];
             data.TemporaryTargetSpans = [];
             data.PumpModeSpans.RemoveAll(s => s.Category == StateSpanCategory.LoopSuspension);
@@ -158,7 +159,7 @@ internal static class RetrospectiveReadScopeGuard
 
         if (!AnalyticsReadScopes.Allows(grantedScopes, Scope.TreatmentsRead))
         {
-            data.NoInsulinActionTime = false;
+            data.IobMissingSettings = null;
             data.CobMissingSettings = null;
             data.Iob = null;
             data.Cob = null;
@@ -332,6 +333,7 @@ internal static class WidgetSummaryReadScopeGuard
         if (glucose)
         {
             view.Current = data.Current is { } current ? ShareReading(current) : null;
+            view.CurrentHoldsUntilMills = data.CurrentHoldsUntilMills;
             view.History = [.. data.History.Select(ShareReading)];
             view.Thresholds = data.Thresholds is { } bounds
                 ? new V4GlucoseThresholds
@@ -446,6 +448,8 @@ internal static class WidgetSummaryReadScopeGuard
         if (!AnalyticsReadScopes.Allows(grantedScopes, Scope.GlucoseRead))
         {
             data.Current = null;
+            data.CurrentHoldsUntilMills = null;
+            data.PrimaryCgm = null;
             data.History = [];
             data.Predictions = null;
             data.Thresholds = null;
@@ -460,7 +464,7 @@ internal static class WidgetSummaryReadScopeGuard
         {
             data.Iob = 0;
             data.IobKnown = false;
-            data.NoInsulinActionTime = false;
+            data.IobMissingSettings = null;
             data.Cob = 0;
             data.CobKnown = false;
             data.CobMissingSettings = null;
@@ -488,6 +492,8 @@ internal static class WidgetSummaryReadScopeGuard
         if (!AnalyticsReadScopes.Allows(grantedScopes, Scope.DevicesRead))
         {
             data.Loop = null;
+            if (data.PrimaryCgm is { } primaryCgm)
+                primaryCgm.Name = null;
             if (data.IobDetail is { } iobDetail)
                 iobDetail.Device = null;
             if (data.CobDetail is { } cobDetail)
@@ -527,8 +533,9 @@ internal static class ErroneousReadingsReadScopeGuard
 
 /// <summary>
 /// Per-category read scopes for the "right now" therapy state: the pump mode, the pump's reservoir
-/// and battery readings and the CGM sensor's own readings are the device category, the sensitivity adjustment is read off the
-/// active therapy profile, and the thresholds follow glucose as in <see cref="ChartDataReadScopeGuard"/>.
+/// and battery readings and the CGM sensor's own readings are the device category, the sensitivity
+/// adjustment is read off the active therapy profile, and the thresholds follow glucose, and their
+/// target lines therapy, as in <see cref="ChartDataReadScopeGuard"/>.
 /// Glucose alone admits the caller because the dashboard sparkline draws its band from these
 /// thresholds for any viewer of the glucose series.
 /// </summary>
@@ -570,7 +577,10 @@ internal static class CurrentTherapyStateReadScopeGuard
             data.Thresholds = new ChartThresholdsDto();
 
         if (!AnalyticsReadScopes.Allows(grantedScopes, Scope.TherapyRead))
+        {
             data.SensitivityPercent = null;
+            data.Thresholds = data.Thresholds with { TargetLow = null, TargetHigh = null };
+        }
 
         return data;
     }
@@ -720,6 +730,43 @@ internal static class RangeAnalyticsReadScopeGuard
         {
             data.PersonalRange = null;
             data.PersonalTargetSteps = [];
+        }
+        return data;
+    }
+}
+
+/// <summary>
+/// Per-category read scopes for the reports admitted on <c>reports.read</c> that carry single records or
+/// settings beside their figures: the matched readings of the CGM comparison are glucose, the doses of the
+/// sensor-integrity report are treatments, and the profile's basal rate beside the hourly insulin is a
+/// therapy setting.
+/// </summary>
+/// <remarks>The responses are built per request and never cached server-side, so they are narrowed in place.</remarks>
+/// <seealso cref="AnalyticsReadScopes"/>
+internal static class ReportRecordsReadScopeGuard
+{
+    public static CgmComparisonResult Redact(CgmComparisonResult data, IReadOnlySet<string> grantedScopes)
+    {
+        if (!AnalyticsReadScopes.Allows(grantedScopes, Scope.GlucoseRead))
+            data.Pairs = [];
+        return data;
+    }
+
+    public static SensorIntegrityReport Redact(SensorIntegrityReport data, IReadOnlySet<string> grantedScopes) =>
+        AnalyticsReadScopes.Allows(grantedScopes, Scope.TreatmentsRead)
+            ? data
+            : data with
+            {
+                HypoEvents = [.. data.HypoEvents.Select(e => e with { Event = e.Event with { InsulinDuringCluster = [] } })],
+            };
+
+    /// <summary>A rate of 0 is what an hour without a profile already carries.</summary>
+    public static HourlyInsulinDeliveryResponse Redact(HourlyInsulinDeliveryResponse data, IReadOnlySet<string> grantedScopes)
+    {
+        if (!AnalyticsReadScopes.Allows(grantedScopes, Scope.TherapyRead))
+        {
+            foreach (var hour in data.Hours)
+                hour.ProfileBasalRate = 0;
         }
         return data;
     }
@@ -936,6 +983,9 @@ internal static partial class LoopAnalysisReadScopeGuard
         data.WithheldSeries = [.. withheld.Order()];
         if (withheld.Contains(LoopAnalysisSeries.ProfileNames))
             data.ProfileNames = [];
+        // The counts are of temporary targets and overrides, which are treatments.
+        if (!AnalyticsReadScopes.Allows(grantedScopes, Scope.TreatmentsRead))
+            data.AppliedExercise = new AppliedExerciseAdjustments();
         if (withheld.Count > 0)
             page.Narrow(data, withheld);
         return data;

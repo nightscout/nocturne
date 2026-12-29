@@ -25,6 +25,7 @@ using Nocturne.API.Services.Identity;
 using Nocturne.API.Services.Realtime;
 using Nocturne.API.Tests.Services.Relay;
 using Nocturne.Core.Contracts.Auth;
+using Nocturne.Core.Contracts.Identity;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.Authorization;
@@ -254,7 +255,7 @@ public class AlertChannelMembershipPostgresTests(AlertChannelMembershipPostgresT
     private async Task RemoveGuestAsync(Site site)
     {
         await using var unit = await DbUnitOfWork.OpenForTenantAsync(site.Contexts, site.Tenant);
-        var (outcome, _) = await unit.CommitAsync(ct => MembershipRemovals.StageAsync(
+        var outcome = await unit.CommitAsync(ct => MembershipRemovals.StageAsync(
             unit, new GrantRevocationService(new GuestSessionCacheService(new MemoryCache(new MemoryCacheOptions())), new MemoryCache(new MemoryCacheOptions())),
             site.Tenant, site.Guest, site.UtcNow, ct));
         outcome.Should().Be(OwnerGuardedChange.Changed);
@@ -340,26 +341,28 @@ public class AlertChannelMembershipPostgresTests(AlertChannelMembershipPostgresT
     }
 
     [Theory]
-    [InlineData(ChannelType.DiscordDm, "Mmol")]
-    [InlineData(ChannelType.DiscordChannel, "MgDl")]
-    public async Task A_message_is_in_the_members_units_and_a_groups_in_the_sites_with_the_sites_zone(
-        ChannelType type, string units)
+    [InlineData(ChannelType.DiscordDm, "Mmol", "24")]
+    [InlineData(ChannelType.DiscordChannel, "MgDl", "12")]
+    public async Task A_message_is_in_the_members_units_and_clock_and_a_groups_in_the_sites_with_the_sites_zone(
+        ChannelType type, string units, string timeFormat)
     {
         var site = await SeedAsync($"display-{type}".ToLowerInvariant(), accessEndsAt: null);
         var subjects = new Mock<ISubjectRepository>();
         subjects.Setup(s => s.GetAsync(site.Guest, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(ChatDisplaysTests.Member(site.Guest, GlucoseUnitDefaults.Mmol));
+            .ReturnsAsync(ChatDisplaysTests.Member(site.Guest, GlucoseUnitDefaults.Mmol, "24"));
         var destination = type == ChannelType.DiscordDm ? await LinkDiscordAsync(site) : Snowflake();
 
         await FireAsync(
             site, await SaveRuleAsync(site, type, destination),
             services: new ServiceCollection().AddSingleton(
-                ChatDisplaysTests.Over(subjects, site: GlucoseUnitDefaults.MgDl, zone: "America/New_York")));
+                ChatDisplaysTests.Over(
+                    subjects, site: GlucoseUnitDefaults.MgDl, zone: "America/New_York", ownerTimeFormat: "12")));
 
         using var document = JsonDocument.Parse(site.Bot.Bodies.Single());
         var display = document.RootElement.GetProperty("recipient").GetProperty("display");
         display.GetProperty("glucoseUnits").GetString().Should().Be(units);
         display.GetProperty("timeZone").GetString().Should().Be("America/New_York");
+        display.GetProperty("timeFormat").GetString().Should().Be(timeFormat);
     }
 
     private static (bool CanSetTherapy, bool CanChangeRule, bool HasFullAccess) RecipientIn(string body)
@@ -417,6 +420,86 @@ public class AlertChannelMembershipPostgresTests(AlertChannelMembershipPostgresT
 
         await SetAccessEndAsync(site, null);
         (await ChannelAsync(site, rule)).StopsAt.Should().Be(Now.UtcDateTime.AddDays(1));
+    }
+
+    [Fact]
+    public async Task A_relay_fallback_a_member_added_stops_with_their_access_and_one_already_set_keeps_its_stamps()
+    {
+        var site = await SeedAsync("fallback", accessEndsAt: null);
+        var siteOwners = new Mock<ITenantOwnerResolver>();
+        siteOwners.Setup(o => o.GetOwnerSubjectIdsAsync(site.Tenant, It.IsAny<CancellationToken>())).ReturnsAsync([]);
+        var fallback = Fallback(site, siteOwners.Object);
+        var guests = new RelayFallbackChannel(ChannelType.ResendEmail, "guest@example.org");
+        var owners = new RelayFallbackChannel(ChannelType.ResendEmail, "owner@example.org");
+        var owner = Guid.NewGuid();
+
+        await fallback.SaveAsync([guests], new CredentialMaker(site.Guest, Now.UtcDateTime.AddDays(30), true), CancellationToken.None);
+        await fallback.SaveAsync([guests, owners], new CredentialMaker(owner, null, false), CancellationToken.None);
+        await SetAccessEndAsync(site, Now.UtcDateTime.AddDays(2));
+
+        (await fallback.ReadAsync(CancellationToken.None)).Should().Equal(
+            guests with { AddedBySubjectId = site.Guest, StopsAt = Now.UtcDateTime.AddDays(2) },
+            owners with { AddedBySubjectId = owner });
+
+        site.Clock.Advance(TimeSpan.FromDays(2));
+        (await fallback.ReadAsync(CancellationToken.None)).Select(c => c.Destination).Should().Equal(owners.Destination);
+        (await fallback.ChannelsAsync(site.Tenant, CancellationToken.None)).Should().ContainSingle();
+
+        await fallback.SaveAsync([guests], new CredentialMaker(owner, null, false), CancellationToken.None);
+        (await fallback.ReadAsync(CancellationToken.None)).Should().Equal(guests with { AddedBySubjectId = owner });
+    }
+
+    private static RelayFallbackChannels Fallback(Site site, ITenantOwnerResolver? owners = null) =>
+        new(new TenantAlertSettingsRepository(site.Contexts, site.Clock), owners ?? Mock.Of<ITenantOwnerResolver>(), site.Clock);
+
+    [Fact]
+    public async Task A_relay_fallback_is_judged_by_the_access_its_adder_has_when_it_is_stored()
+    {
+        var site = await SeedAsync("fallback-changed", accessEndsAt: null);
+        var fallback = Fallback(site);
+        var typed = new RelayFallbackChannel(ChannelType.ResendEmail, "guest@example.org");
+        var asRead = new CredentialMaker(site.Guest, null, ReadAsMember: true);
+
+        await SetAccessEndAsync(site, Now.UtcDateTime.AddDays(2));
+        await fallback.SaveAsync([typed], asRead, CancellationToken.None);
+        (await fallback.ReadAsync(CancellationToken.None)).Should().Equal(
+            typed with { AddedBySubjectId = site.Guest, StopsAt = Now.UtcDateTime.AddDays(2) });
+
+        await RemoveGuestAsync(site);
+        await FluentActions.Awaiting(() => fallback.SaveAsync(
+                [new RelayFallbackChannel(ChannelType.ResendEmail, "other@example.org")], asRead, CancellationToken.None))
+            .Should().ThrowAsync<MemberAccessChangedException>();
+        (await fallback.ReadAsync(CancellationToken.None)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_relay_fallback_saved_while_its_adders_access_changes_keeps_the_stop_that_change_gave_it()
+    {
+        var site = await SeedAsync("fallback-together", accessEndsAt: null);
+        var fallback = Fallback(site);
+        var guests = new RelayFallbackChannel(ChannelType.ResendEmail, "guest@example.org");
+        var owners = new RelayFallbackChannel(ChannelType.ResendEmail, "owner@example.org");
+        var owner = Guid.NewGuid();
+        var end = Now.UtcDateTime.AddDays(2);
+        await fallback.SaveAsync([guests], new CredentialMaker(site.Guest, null, true), CancellationToken.None);
+
+        var save = Task.CompletedTask;
+        await using (var unit = await DbUnitOfWork.OpenForTenantAsync(site.Contexts, site.Tenant))
+        {
+            await unit.CommitAsync(async ct =>
+            {
+                await unit.LockSubjectRowsSharedAsync([site.Guest], ct);
+                await unit.LockMembershipAsync(site.Tenant, site.Guest, ct);
+                await MemberCreations.CapAsync(unit, site.Guest, end, Now.UtcDateTime, ct);
+                save = fallback.SaveAsync([guests, owners], new CredentialMaker(owner, null, false), CancellationToken.None);
+                await Task.WhenAny(save, Task.Delay(TimeSpan.FromSeconds(1), ct));
+                await unit.Context.SaveChangesAsync(ct);
+            });
+        }
+
+        await save;
+        (await fallback.ReadAsync(CancellationToken.None)).Should().Equal(
+            guests with { AddedBySubjectId = site.Guest, StopsAt = end }, owners with { AddedBySubjectId = owner });
     }
 
     [Fact]

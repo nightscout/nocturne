@@ -6,9 +6,11 @@ using Nocturne.API.Services.Caching;
 using Nocturne.API.Services.Devices;
 using Nocturne.Core.Contracts.Devices;
 using Nocturne.Core.Contracts.V4.Repositories;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.V4;
 using Nocturne.Core.Contracts.V4;
+using BolusType = Nocturne.Core.Models.V4.BolusType;
 
 namespace Nocturne.API.Controllers.V4.Treatments;
 
@@ -78,7 +80,9 @@ public class BolusController(
     /// </remarks>
     protected override async Task<ObjectResult?> OnBeforeCreateAsync(Bolus model, CreateBolusRequest request, CancellationToken ct)
     {
-        await ApplyInsulinAsync(model, request.PatientInsulinId, await StoredByAsync(request, ct), ct);
+        await ApplyInsulinAsync(
+            model, request.PatientInsulinId, await StoredByAsync(request, ct),
+            (await HiddenByAsync([model], [request], ct)).GetValueOrDefault(model), ct);
         return await ApplyAttributionAsync(model, request.PatientDeviceId, existing: null, ct);
     }
 
@@ -86,7 +90,7 @@ public class BolusController(
     protected override async Task<ObjectResult?> OnBeforeUpdateAsync(
         Bolus model, UpdateBolusRequest request, Bolus existing, CancellationToken ct)
     {
-        await ApplyInsulinAsync(model, request.PatientInsulinId, existing, ct);
+        await ApplyInsulinAsync(model, request.PatientInsulinId, existing, hidden: null, ct);
         return await ApplyAttributionAsync(model, request.PatientDeviceId, existing.PatientDeviceId, ct);
     }
 
@@ -142,7 +146,7 @@ public class BolusController(
         CreatedAt = existing.CreatedAt,
         PumpRecordId = existing.PumpRecordId,
         DeviceId = existing.DeviceId,
-        AdditionalProperties = existing.AdditionalProperties,
+        AdditionalProperties = BolusUploadedFields.AfterEdit(existing, request.Duration),
     }.WithHeaderFrom(request);
 
     /// <inheritdoc/>
@@ -152,8 +156,9 @@ public class BolusController(
         var stored = (await ((IBolusRepository)Repository).FindUpsertTargetsAsync(
             [.. models.Where((_, i) => requests[i].PatientInsulinId is not null)], ct))
             .ToDictionary(t => t.Sent, t => t.Stored, ReferenceEqualityComparer.Instance);
+        var hidden = await HiddenByAsync(models, requests, ct);
         for (var i = 0; i < models.Count; i++)
-            await ApplyInsulinAsync(models[i], requests[i].PatientInsulinId, stored.GetValueOrDefault(models[i]), ct);
+            await ApplyInsulinAsync(models[i], requests[i].PatientInsulinId, stored.GetValueOrDefault(models[i]), hidden.GetValueOrDefault(models[i]), ct);
 
         var error = await PatientDeviceAttribution.ApplyManyAsync(
             [.. models.Select((m, i) => ((IDeviceAttributed)m, requests[i].PatientDeviceId))],
@@ -245,13 +250,22 @@ public class BolusController(
             : null;
     }
 
-    private async Task ApplyInsulinAsync(Bolus model, Guid? requested, Bolus? existing, CancellationToken ct)
+    /// <summary>The insulin of each stored bolus that a create naming one writes onto and the caller may not see.</summary>
+    private async Task<Dictionary<object, HiddenInsulin<Bolus>>> HiddenByAsync(
+        IReadOnlyList<Bolus> models, IReadOnlyList<CreateBolusRequest> requests, CancellationToken ct) =>
+        (await ((IBolusRepository)Repository).FindHiddenInsulinsAsync(
+            [.. models.Where((_, i) => requests[i].PatientInsulinId is not null)], ct))
+            .ToDictionary<HiddenInsulin<Bolus>, object>(h => h.Sent, ReferenceEqualityComparer.Instance);
+
+    private async Task ApplyInsulinAsync(
+        Bolus model, Guid? requested, Bolus? existing, HiddenInsulin<Bolus>? hidden, CancellationToken ct)
     {
         if (requested is not { } insulinId)
             return;
 
         var stored = existing?.InsulinContext;
-        if (stored?.PatientInsulinId != insulinId && await insulinRepo.GetByIdAsync(insulinId, ct) is { } insulin)
+        var insulin = stored?.PatientInsulinId == insulinId ? null : await insulinRepo.GetByIdAsync(insulinId, ct);
+        if (insulin is not null)
         {
             model.InsulinContext = TreatmentInsulinContext.From(insulin);
             model.InsulinType = insulin.Name;
@@ -259,10 +273,9 @@ public class BolusController(
         else if (stored is not null)
         {
             model.InsulinContext = stored;
-            string?[] names = [.. new[] { existing!.InsulinType, stored.InsulinName }.Where(TreatmentInsulinContext.IsInsulinName)];
-            var sent = model.InsulinType?.Trim();
-            // Of a kept insulin, a request can change the spelling, or give the name when it has none.
-            model.InsulinType = names.Length == 0 || names.Contains(sent, StringComparer.OrdinalIgnoreCase) ? sent : names[0];
+            model.InsulinType = Bolus.KeptInsulinType(model.InsulinType, existing!.InsulinType, stored);
         }
+
+        model.KeepsStoredInsulin = hidden is not null && (insulin is null || hidden.PatientInsulinId == insulinId);
     }
 }

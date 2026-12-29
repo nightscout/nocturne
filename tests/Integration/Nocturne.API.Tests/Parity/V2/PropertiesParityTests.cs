@@ -722,6 +722,63 @@ public class PropertiesParityTests : ParityTestBase
         await AssertGetParityAsync("/api/v2/properties/sage");
     }
 
+    /// <summary>Nightscout keeps the age of a start that a later change replaced, beside <c>found: false</c>.</summary>
+    [Fact]
+    public async Task GetSpecificProperty_Sage_WithAChangeAfterTheStart_ReturnsSameShape()
+    {
+        await SeedTreatmentsAsync(
+            TestDataFactory.CreateTreatment(eventType: "Sensor Start", timestamp: TestTimeProvider.GetTestTime().AddDays(-5)),
+            TestDataFactory.CreateTreatment(eventType: "Sensor Change", timestamp: TestTimeProvider.GetTestTime().AddDays(-2)));
+        await WaitForNightscoutBodyAsync(
+            "/api/v2/properties/sage",
+            body => body?["sage"]?["Sensor Change"]?["found"]?.GetValue<bool>() == true
+                && body["sage"]!["Sensor Start"]?["age"] is not null);
+
+        await AssertGetParityAsync("/api/v2/properties/sage");
+    }
+
+    [Fact]
+    public async Task GetSpecificProperty_Direction_OfAReadingWithoutOne_ReturnsSameShape()
+    {
+        var reading = TestDataFactory.CreateEntry(timestamp: Recently());
+        reading.Direction = null;
+        await SeedEntriesAsync(reading);
+        await WaitForNightscoutReloadAsync("/api/v2/summary", sgvs: 1);
+
+        await AssertGetParityAsync("/api/v2/properties/direction");
+    }
+
+    [Fact]
+    public async Task GetSpecificProperty_Openaps_WithPredBgsSentAsAnArray_ReturnsSameShape()
+    {
+        var status = OpenApsStatus(DateTimeOffset.UtcNow.AddMinutes(-3), reservoir: 120, received: null);
+        status["openaps"]!["suggested"]!["predBGs"] = new JsonArray(130, 131, 132);
+        await SeedRawDeviceStatusAsync(status);
+        await WaitForNightscoutBodyAsync(
+            "/api/v2/properties/openaps",
+            body => body?["openaps"]?["lastPredBGs"]?["values"] is not null);
+
+        await AssertGetParityAsync("/api/v2/properties/openaps", DeviceStatusPluginOptions());
+    }
+
+    [Fact]
+    public async Task GetSpecificProperty_Iob_OfAPumpStatusWithConnect_ReturnsSameShape()
+    {
+        var at = DateTimeOffset.UtcNow.AddMinutes(-3);
+        await SeedRawDeviceStatusAsync(new JsonObject
+        {
+            ["device"] = "connect://paradigm",
+            ["created_at"] = Iso(at),
+            ["pump"] = new JsonObject { ["iob"] = new JsonObject { ["bolusiob"] = 1.2 } },
+            ["connect"] = new JsonObject { ["sensorState"] = "OK" },
+        });
+        await WaitForNightscoutBodyAsync(
+            "/api/v2/properties/iob",
+            body => body?["iob"]?["source"]?.GetValue<string>() == "MM Connect");
+
+        await AssertGetParityAsync("/api/v2/properties/iob");
+    }
+
     [Fact]
     public async Task GetMultipleProperties_CommaSeparated_ReturnsSameShape()
     {

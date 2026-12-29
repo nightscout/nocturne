@@ -72,6 +72,19 @@ export function fluidTooltipRow(
   };
 }
 
+/** The notes near `time`, those of a dose included. */
+export function noteTooltipRows(
+  chart: Pick<GlucoseChartContext, "view" | "labels">,
+  time: Date
+): (TooltipRow & { id: string })[] {
+  return chart.view.finders.findNearbyNotes(time).map((note) => ({
+    id: note.id,
+    label: note.author ? chart.labels.noteFrom(note.author) : chart.labels.note,
+    value: note.text,
+    color: "var(--muted-foreground)",
+  }));
+}
+
 /**
  * The reading the sensor marked invalid, written as the glucose row is: `hovered` itself when it is
  * one, else the one near it.

@@ -55,6 +55,9 @@ public class TreatmentSocketCollectionTests
                 return moved;
             });
 
+        _treatments
+            .Setup(t => t.GetCurrentTreatmentIdAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((string id, CancellationToken _) => id);
         _collection = new TreatmentSocketCollection(
             _treatments.Object,
             new DocumentProcessingService(TimeProvider.System, NullLogger<DocumentProcessingService>.Instance),
@@ -112,6 +115,37 @@ public class TreatmentSocketCollectionTests
         _window = [Stored("s", T0, "Note", insulin: 5)];
 
         var answer = await Add($$"""{"created_at":"{{At}}","eventType":"Note","insulin":1}""");
+
+        answer.Should().ContainSingle().Which.Written.Should().BeFalse();
+        _created.Should().BeEmpty();
+    }
+
+    /// <summary>An effective switch is served as a Note, and a Note beside it is another event.</summary>
+    [Theory]
+    [InlineData(0, false)]
+    [InlineData(1000, false)]
+    [InlineData(0, true)]
+    public async Task A_note_does_not_match_an_effective_profile_switch(long after, bool deleted)
+    {
+        var effective = Stored(StoredId, T0 + after, "Note");
+        effective.OriginalProfileName = "Night";
+        (deleted ? _deleted : _window).Add(effective);
+        _treatments.Setup(t => t.IsTreatmentDeletedByUserAsync(StoredId, It.IsAny<CancellationToken>())).ReturnsAsync(true);
+
+        var answer = await Add($$"""{"created_at":"{{At}}","eventType":"Note","notes":"x"}""");
+
+        answer.Should().ContainSingle().Which.Written.Should().BeTrue();
+        _saved.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task An_effective_profile_switch_matches_itself()
+    {
+        var effective = Stored(StoredId, T0, "Note");
+        effective.OriginalProfileName = "Night";
+        _window = [effective];
+
+        var answer = await Add($$"""{"created_at":"{{At}}","eventType":"Note","originalProfileName":"Night"}""");
 
         answer.Should().ContainSingle().Which.Written.Should().BeFalse();
         _created.Should().BeEmpty();
@@ -326,7 +360,7 @@ public class TreatmentSocketCollectionTests
     [Fact]
     public async Task A_treatment_whose_id_is_already_stored_stores_nothing()
     {
-        _treatments.Setup(t => t.GetTreatmentToEditAsync("known", It.IsAny<CancellationToken>()))
+        _treatments.Setup(t => t.GetWholeTreatmentToEditAsync("known", It.IsAny<CancellationToken>()))
             .ReturnsAsync(Stored("known", T0 - 60_000, "Note"));
 
         var answer = await Add($$"""{"_id":"known","created_at":"{{At}}","eventType":"Note"}""");
@@ -371,7 +405,7 @@ public class TreatmentSocketCollectionTests
     {
         var stored = Stored(StoredId, T0, "Note");
         stored.DataSource = "loop-connector";
-        _treatments.Setup(t => t.GetTreatmentToEditAsync(StoredId, It.IsAny<CancellationToken>())).ReturnsAsync(stored);
+        _treatments.Setup(t => t.GetWholeTreatmentToEditAsync(StoredId, It.IsAny<CancellationToken>())).ReturnsAsync(stored);
         _window = [stored];
 
         var found = await _collection.FindAsync(StoredId, CancellationToken.None);
@@ -476,7 +510,7 @@ public class TreatmentSocketCollectionTests
     private async Task<bool> Change(Treatment stored, string set = "{}", params string[] unset)
     {
         _treatments
-            .Setup(t => t.GetTreatmentToEditAsync(stored.Id!, It.IsAny<CancellationToken>()))
+            .Setup(t => t.GetWholeTreatmentToEditAsync(stored.Id!, It.IsAny<CancellationToken>()))
             .ReturnsAsync(stored);
 
         return await _collection.ChangeAsync(
@@ -522,8 +556,9 @@ public class TreatmentSocketCollectionTests
 
         (await Change(stored, """{"notes":"after"}""")).Should().BeTrue();
 
-        _saved.Should().BeEquivalentTo(before, options => options.Excluding(t => t.Notes));
+        _saved.Should().BeEquivalentTo(before, options => options.Excluding(t => t.Notes).Excluding(t => t.IsSentAsChange));
         _saved!.Notes.Should().Be("after");
+        _saved.IsSentAsChange.Should().BeTrue();
     }
 
     [Theory]
@@ -535,7 +570,7 @@ public class TreatmentSocketCollectionTests
 
         (await Change(stored, "{}", "notes")).Should().BeTrue();
 
-        _saved.Should().BeEquivalentTo(before, options => options.Excluding(t => t.Notes));
+        _saved.Should().BeEquivalentTo(before, options => options.Excluding(t => t.Notes).Excluding(t => t.IsSentAsChange));
         _saved!.Notes.Should().BeNull();
     }
 
@@ -607,10 +642,11 @@ public class TreatmentSocketCollectionTests
     private async Task<string> Through(LegacySocketEvent socketEvent, Treatment stored, string data)
     {
         _treatments
-            .Setup(t => t.GetTreatmentToEditAsync(stored.Id!, It.IsAny<CancellationToken>()))
+            .Setup(t => t.GetWholeTreatmentToEditAsync(stored.Id!, It.IsAny<CancellationToken>()))
             .ReturnsAsync(stored);
         var service = new LegacySocketWriteService(
-            [_collection], new FakeTimeProvider(), NullLogger<LegacySocketWriteService>.Instance);
+            [_collection], new DocumentProcessingService(TimeProvider.System, NullLogger<DocumentProcessingService>.Instance),
+            new FakeTimeProvider(), NullLogger<LegacySocketWriteService>.Instance);
 
         var answer = await service.HandleAsync(
             socketEvent,
@@ -643,11 +679,12 @@ public class TreatmentSocketCollectionTests
         var changedSince = PreBolusCarbHalf();
         changedSince.Notes = "changed since";
         _treatments
-            .SetupSequence(t => t.GetTreatmentToEditAsync(StoredId, It.IsAny<CancellationToken>()))
+            .SetupSequence(t => t.GetWholeTreatmentToEditAsync(StoredId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(read)
             .ReturnsAsync(changedSince);
         var service = new LegacySocketWriteService(
-            [_collection], new FakeTimeProvider(), NullLogger<LegacySocketWriteService>.Instance);
+            [_collection], new DocumentProcessingService(TimeProvider.System, NullLogger<DocumentProcessingService>.Instance),
+            new FakeTimeProvider(), NullLogger<LegacySocketWriteService>.Instance);
 
         var answer = await service.HandleAsync(
             LegacySocketEvent.DbUpdate,
@@ -658,7 +695,7 @@ public class TreatmentSocketCollectionTests
 
         answer.ToJsonString().Should().Be("""{"result":"success"}""");
         (_saved!.Notes, _saved.Carbs).Should().Be(("before", 25.0));
-        _treatments.Verify(t => t.GetTreatmentToEditAsync(StoredId, It.IsAny<CancellationToken>()), Times.Once);
+        _treatments.Verify(t => t.GetWholeTreatmentToEditAsync(StoredId, It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]

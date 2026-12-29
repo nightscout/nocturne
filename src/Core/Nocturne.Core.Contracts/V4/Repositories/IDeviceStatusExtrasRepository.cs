@@ -42,6 +42,18 @@ public interface IDeviceStatusExtrasRepository : IBulkCreateRepository<DeviceSta
     Task<IReadOnlyList<DeviceStatusExtras?>> FindStoredAsync(
         IReadOnlyList<DeviceStatusExtras> candidates, CancellationToken ct = default);
 
+    /// <summary>
+    /// The correlation ids of the <paramref name="candidates"/> whose live row holds something else, in one query. A
+    /// row stored before its device or UTC offset was kept does not differ for the lack of it.
+    /// </summary>
+    Task<IEnumerable<Guid>> FindChangedAsync(
+        IReadOnlyCollection<DeviceStatusExtras> candidates, CancellationToken ct = default);
+
+    /// <summary>Writes each of <paramref name="models"/> onto the live row of its correlation id, if any, in one save.</summary>
+    /// <returns>The rows written.</returns>
+    Task<IEnumerable<DeviceStatusExtras>> UpdateByCorrelationIdAsync(
+        IReadOnlyCollection<DeviceStatusExtras> models, CancellationToken ct = default);
+
     /// <summary>Writes <paramref name="model"/> onto the live row of its id; null when there is none.</summary>
     Task<DeviceStatusExtras?> UpdateAsync(DeviceStatusExtras model, CancellationToken ct = default);
 

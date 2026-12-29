@@ -7,10 +7,12 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Moq;
 using Nocturne.API.Controllers.V1;
+using Nocturne.API.Extensions;
 using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.Platform;
 using Nocturne.Core.Contracts.Profiles;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Authorization;
 using Xunit;
 
 namespace Nocturne.API.Tests.Controllers.V1;
@@ -46,6 +48,27 @@ public class ProfileCurrentRouteTests
         var result = await NewController(projection.Object).GetCurrentProfile();
 
         result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeSameAs(profile);
+    }
+
+    [Theory]
+    [InlineData("?count=2", "4,3")]
+    [InlineData("?count=2&sort[startDate]=1", "0,1")]
+    public async Task GetProfileHistory_ServesThePageAtTheEndTheSortNames(string query, string ids)
+    {
+        var newestFirst = Enumerable.Range(0, 5).Reverse()
+            .Select(i => new Profile { Id = i.ToString(CultureInfo.InvariantCulture) })
+            .ToList();
+        var projection = new Mock<IProfileProjectionService>();
+        projection
+            .Setup(p => p.GetProfilesAsync(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((int count, int _, bool _, CancellationToken _) => newestFirst.Take(count).ToList());
+        var controller = NewController(projection.Object);
+        controller.Request.QueryString = new QueryString(query);
+
+        var result = (await controller.GetProfileHistory(count: 2)).Result;
+
+        result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeOfType<Profile[]>()
+            .Which.Select(p => p.Id).Should().Equal(ids.Split(','));
     }
 
     private static readonly DateTimeOffset Now = new(2026, 12, 1, 12, 0, 5, 400, TimeSpan.Zero);
@@ -224,6 +247,29 @@ public class ProfileCurrentRouteTests
         projection.Verify(p => p.GetProjectedProfileAsync(It.IsAny<CancellationToken>()), Times.Never);
     }
 
+    /// <summary>A find can match an older document than the newest ones, so it reads past the count.</summary>
+    [Theory]
+    [InlineData("?count=3", 3, 3)]
+    [InlineData("?count=3&find[defaultProfile]=Day", 1_000, 3)]
+    [InlineData("?count=3&find[defaultProfile][$near]=Day", 1_000, 0)]
+    public async Task TheHistory_ReadsOnlyThePageUnlessAFindFiltersIt(string query, int read, int served)
+    {
+        var asked = 0;
+        var projection = NothingStoredProjecting();
+        projection.Setup(p => p.GetProfilesAsync(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .Callback((int count, int _, bool _, CancellationToken _) => asked = count)
+            .ReturnsAsync((int count, int _, bool _, CancellationToken _) =>
+                Enumerable.Range(0, Math.Min(count, 20)).Select(_ => new Profile { DefaultProfile = "Day" }).ToArray());
+        var controller = NewController(projection.Object);
+        controller.ControllerContext.HttpContext ??= new Microsoft.AspNetCore.Http.DefaultHttpContext();
+        controller.Request.QueryString = new Microsoft.AspNetCore.Http.QueryString(query);
+
+        var result = await controller.GetProfileHistory(3);
+
+        asked.Should().Be(read);
+        result.Result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeOfType<Profile[]>().Which.Should().HaveCount(served);
+    }
+
     [Fact]
     public async Task TheHistoryAndTheSpecRead_DoNotServeTheProjection()
     {
@@ -263,6 +309,13 @@ public class ProfileCurrentRouteTests
         new(projection, Mock.Of<IProfileWriteService>(), Mock.Of<IDocumentProcessingService>(), NullLogger<ProfileController>.Instance,
             collections ?? Mock.Of<ICollectionLastModifiedReader>(), time ?? TimeProvider.System)
         {
-            ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() },
+            ControllerContext = new ControllerContext { HttpContext = Uploader() },
         };
+
+    private static DefaultHttpContext Uploader()
+    {
+        var context = new DefaultHttpContext();
+        context.SetGrantedScopes(Scope.Normalize([Scope.TherapyReadWrite]));
+        return context;
+    }
 }

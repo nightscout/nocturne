@@ -11,11 +11,13 @@
   import Clock from "@lucide/svelte/icons/clock";
   import LoaderCircle from "@lucide/svelte/icons/loader-circle";
   import LogOut from "@lucide/svelte/icons/log-out";
-  import { EmptyState } from "#lib/components/shared/index.js";
+  import { EmptyState, ReadFailed, ReadPending } from "#lib/components/shared/index.js";
   import { formatMediumDateTime } from "#lib/utils/formatting.js";
   import { list, revoke, revokeOthers } from "#lib/api/generated/sessions.generated.remote.js";
   import { describeSubmitError } from "#lib/forms/submit-error.js";
   import { plural } from "#lib/utils/plural.js";
+  import SignInGate from "#lib/components/auth/SignInGate.svelte";
+  import { isHandedOffSession } from "#lib/components/auth/handed-off-session.js";
 
   type SessionInfo = {
     sessionId?: string;
@@ -30,6 +32,9 @@
   const sessionsQuery = list();
   const sessions = $derived<SessionInfo[]>(sessionsQuery.current ?? []);
   const otherSessionCount = $derived(sessions.filter((s) => !s.isCurrent).length);
+
+  // A session opened from a sign-in link ends itself only.
+  const handedOff = $derived(isHandedOffSession());
 
   // Loading/error states
   let logoutForm = $state<HTMLFormElement | undefined>(undefined);
@@ -91,7 +96,7 @@
       <h2 class="text-lg font-semibold tracking-tight">Sessions</h2>
       <p class="text-sm text-muted-foreground">Devices currently signed in to your account</p>
     </div>
-    {#if otherSessionCount > 0}
+    {#if otherSessionCount > 0 && !handedOff}
       <ConfirmDialog
         title="Sign out everywhere else"
         confirmLabel="Sign out"
@@ -125,7 +130,15 @@
 
   <MessageBanner message={message.current} />
 
-  {#if sessions.length === 0}
+  {#if handedOff && otherSessionCount > 0}
+    <SignInGate reason="Sign in again to sign out your other sessions." />
+  {/if}
+
+  {#if sessionsQuery.current === undefined && sessionsQuery.error}
+    <ReadFailed message="Could not load the sessions. Reload the page to try again." />
+  {:else if sessionsQuery.current === undefined}
+    <ReadPending />
+  {:else if sessions.length === 0}
     <EmptyState art="phone" variant="card" title="No active sessions found" />
   {:else}
     {#each sessions as session (session.sessionId)}
@@ -164,38 +177,40 @@
                 </Card.Description>
               </div>
             </div>
-            <ConfirmDialog
-              title={session.isCurrent ? "Sign out this device" : "Sign out session"}
-              confirmLabel="Sign out"
-              onConfirm={() => handleRevoke(session.sessionId!, session.isCurrent ?? false)}
-            >
-              {#snippet trigger(props)}
-                <Button
-                  {...props}
-                  type="button"
-                  variant="outline-destructive"
-                  size="sm"
-                  class="shrink-0"
-                  disabled={isRevoking === session.sessionId}
-                >
-                  {#if isRevoking === session.sessionId}
-                    <LoaderCircle class="mr-1.5 h-3.5 w-3.5 animate-spin" />
+            {#if session.isCurrent || !handedOff}
+              <ConfirmDialog
+                title={session.isCurrent ? "Sign out this device" : "Sign out session"}
+                confirmLabel="Sign out"
+                onConfirm={() => handleRevoke(session.sessionId!, session.isCurrent ?? false)}
+              >
+                {#snippet trigger(props)}
+                  <Button
+                    {...props}
+                    type="button"
+                    variant="outline-destructive"
+                    size="sm"
+                    class="shrink-0"
+                    disabled={isRevoking === session.sessionId}
+                  >
+                    {#if isRevoking === session.sessionId}
+                      <LoaderCircle class="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                    {:else}
+                      <Trash2 class="mr-1.5 h-3.5 w-3.5" />
+                    {/if}
+                    Sign out
+                  </Button>
+                {/snippet}
+                {#snippet description()}
+                  {#if session.isCurrent}
+                    This is the session you are using now. Signing it out logs you out here.
+                  {:else if session.deviceDescription}
+                    Sign out {session.deviceDescription}? It will need to sign in again.
                   {:else}
-                    <Trash2 class="mr-1.5 h-3.5 w-3.5" />
+                    Sign out this device? It will need to sign in again.
                   {/if}
-                  Sign out
-                </Button>
-              {/snippet}
-              {#snippet description()}
-                {#if session.isCurrent}
-                  This is the session you are using now. Signing it out logs you out here.
-                {:else if session.deviceDescription}
-                  Sign out {session.deviceDescription}? It will need to sign in again.
-                {:else}
-                  Sign out this device? It will need to sign in again.
-                {/if}
-              {/snippet}
-            </ConfirmDialog>
+                {/snippet}
+              </ConfirmDialog>
+            {/if}
           </div>
         </Card.Header>
       </Card.Root>

@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Infrastructure;
 using Nocturne.Core.Contracts.Multitenancy;
@@ -221,31 +222,42 @@ public sealed class StateSpanRepositoryWriteScopePostgresTests(StateSpanReposito
     private static readonly IReadOnlySet<StateSpanCategory> Treatments =
         new HashSet<StateSpanCategory> { StateSpanCategory.Override, StateSpanCategory.Exercise };
 
+    /// <param name="activities">Whether the spans are uploaded as activities.</param>
+    /// <param name="moved">
+    /// Whether the span is a connector's that a person gave another category before, so that a second move marks nothing.
+    /// </param>
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task An_upload_leaves_a_span_that_was_moved_while_it_ran_and_stores_the_others(bool activities)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task An_upload_leaves_a_span_that_was_moved_while_it_ran_and_stores_the_others(bool activities, bool moved)
     {
         var (tenant, id) = await SeedCutOverrideAsync();
+        if (moved)
+        {
+            await using var seed = Context(tenant);
+            var row = await seed.StateSpans.SingleAsync(s => s.Id == id);
+            (row.Source, row.EditedFields) = (DataSources.TandemConnector, [nameof(StateSpan.Category)]);
+            await seed.SaveChangesAsync();
+        }
+
         var changes = new RecordingRecordChanges();
         var repository = MovingFirst(tenant, id, changes);
         List<StateSpan> sent = [Exercise("before", -120), Exercise("jogging", 5), Exercise("after", 120)];
 
-        using (UploadSpanLimit.Open(Treatments))
+        if (activities)
         {
-            if (activities)
-            {
-                var written = await repository.CreateActivitiesAsStateSpansAsync(sent, WriteOrigin.Live);
-                written.Select(s => s.OriginalId).Should().Equal("before", "after");
-                written.SkippedDeleted.Should().Be(0);
-                written.SpansKept.Should().ContainSingle().Which.Should().Be(new KeptSpan<StateSpan>(1, sent[1], StateSpanCategory.DataExclusion));
-            }
-            else
-            {
-                var written = await repository.BulkUpsertAsync(sent, WriteOrigin.Live);
-                written.Select(w => w.Kept).Should().Equal(null, StateSpanCategory.DataExclusion, null);
-                written.Select(w => w.Outcome).Should().Equal(UpsertOutcome.Created, null, UpsertOutcome.Created);
-            }
+            var written = await repository.CreateActivitiesAsStateSpansAsync(sent, WriteOrigin.Live);
+            written.Select(s => s.OriginalId).Should().Equal("before", "after");
+            written.SkippedDeleted.Should().Be(0);
+            written.SpansKept.Should().ContainSingle().Which.Should().Be(new KeptSpan<StateSpan>(1, sent[1], StateSpanCategory.DataExclusion));
+        }
+        else
+        {
+            var written = await repository.BulkUpsertAsync(sent, WriteOrigin.Live);
+            written.Select(w => w.Kept).Should().Equal(null, StateSpanCategory.DataExclusion, null);
+            written.Select(w => w.Outcome).Should().Equal(UpsertOutcome.Created, null, UpsertOutcome.Created);
+            written.Select(w => w.HeldByAnotherSource).Should().Equal(false, true, false);
         }
 
         await ShouldBeLeftAloneAsync(tenant);
@@ -286,7 +298,7 @@ public sealed class StateSpanRepositoryWriteScopePostgresTests(StateSpanReposito
     }
 
     [Fact]
-    public async Task A_delete_is_refused_when_a_copy_that_would_go_with_the_span_is_in_another_category()
+    public async Task A_delete_leaves_a_copy_that_is_another_kind_of_span_by_now()
     {
         var (tenant, id) = await SeedCutOverrideAsync();
         var copy = Guid.CreateVersion7();
@@ -307,34 +319,10 @@ public sealed class StateSpanRepositoryWriteScopePostgresTests(StateSpanReposito
             await DuplicateGroups.LinkAsync(db, RecordType.StateSpan, primary: copy, id);
         }
 
-        var delete = () => Repository(tenant).DeleteStateSpanAsync("jogging", Treatments, WriteOrigin.Live);
+        (await Repository(tenant).DeleteStateSpanAsync("jogging", Treatments, WriteOrigin.Live))
+            .Should().ContainSingle().Which.OriginalId.Should().Be("jogging");
 
-        await delete.Should().ThrowAsync<StateSpanCategoryRefusedException>();
         (await RowAsync(tenant, "copy")).DeletedAt.Should().BeNull();
-        (await RowAsync(tenant, "jogging")).DeletedAt.Should().BeNull();
-        (await Repository(tenant).DeleteStateSpanAsync("jogging", new HashSet<StateSpanCategory>(Treatments) { StateSpanCategory.DataExclusion }, WriteOrigin.Live))
-            .Should().HaveCount(2);
-    }
-
-    [Fact]
-    public async Task A_fold_of_an_upload_still_writes_its_pump_mode_spans()
-    {
-        var (tenant, _) = await SeedCutOverrideAsync();
-        var key = PumpSuspensionSpanKeys.OfDeviceEvent("suspend");
-        StateSpan Suspension(int minutes) => new()
-        {
-            OriginalId = key,
-            Category = StateSpanCategory.PumpMode,
-            State = nameof(PumpModeState.Suspended),
-            StartTimestamp = Start.AddMinutes(minutes),
-        };
-        await Repository(tenant).BulkUpsertAsync([Suspension(0)], WriteOrigin.Live);
-
-        using var limit = UploadSpanLimit.Open(Treatments);
-        var written = await Repository(tenant).BulkUpsertAsync([Suspension(5)], WriteOrigin.Live);
-
-        written.Should().ContainSingle().Which.Kept.Should().BeNull();
-        (await RowAsync(tenant, key)).StartTimestamp.Should().Be(Start.AddMinutes(5));
     }
 
     private NocturneDbContext Clamped(Guid tenant, params IInterceptor[] interceptors) =>

@@ -22,7 +22,7 @@ public record TreatmentInsulinContext
     /// <summary>
     /// Display name of the insulin at delivery time (snapshot copy).
     /// </summary>
-    public string InsulinName { get; init; } = string.Empty;
+    public string InsulinName { get; init => field = value ?? string.Empty; } = string.Empty;
 
     /// <summary>
     /// Duration of Insulin Action in hours at delivery time.

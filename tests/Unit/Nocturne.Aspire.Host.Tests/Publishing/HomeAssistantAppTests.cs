@@ -18,7 +18,8 @@ public class HomeAssistantAppTests
     private static readonly Dictionary<string, string> Defaults = new()
     {
         ["POSTGRES_USERNAME"] = "nocturne",
-        ["PAGE_COUNTS_ENABLED"] = "false",
+        ["PAGE_COUNTS_ENABLED"] = "",
+        ["NOCTURNE_INSTALL_TYPE"] = "docker",
     };
 
     private const string Caddyfile = """
@@ -45,6 +46,7 @@ public class HomeAssistantAppTests
               WEB_URL: "http://nocturne-web:8000"
               BASE_DOMAIN: "${BASE_DOMAIN}"
               Telemetry__PageCounts__Enabled: "${PAGE_COUNTS_ENABLED}"
+              NOCTURNE_INSTALL_TYPE: "${NOCTURNE_INSTALL_TYPE}"
               ReleaseCheck__Watchtower__Token: "${WATCHTOWER_API_TOKEN}"
             expose: ["8080"]
           nocturne-web:
@@ -67,6 +69,18 @@ public class HomeAssistantAppTests
               REVERSEPROXY__ROUTES__route2__CLUSTERID: "cluster_nocturne-web"
               REVERSEPROXY__ROUTES__route3__MATCH__PATH: "/pebble"
               REVERSEPROXY__ROUTES__route3__CLUSTERID: "cluster_nocturne-api"
+              REVERSEPROXY__ROUTES__route4__MATCH__PATH: "/api/v1/{**catch-all}"
+              REVERSEPROXY__ROUTES__route4__MATCH__HEADERS__0__NAME: "Cookie"
+              REVERSEPROXY__ROUTES__route4__MATCH__HEADERS__0__MODE: "NotExists"
+              REVERSEPROXY__ROUTES__route4__MATCH__HEADERS__0__ISCASESENSITIVE: "False"
+              REVERSEPROXY__ROUTES__route4__CLUSTERID: "cluster_nocturne-api"
+              REVERSEPROXY__ROUTES__route4__TRANSFORMS__0__X-Forwarded: "Off"
+              REVERSEPROXY__ROUTES__route4__TRANSFORMS__0__HeaderPrefix: "X-Forwarded-"
+              REVERSEPROXY__ROUTES__route4__TRANSFORMS__1__RequestHeaderOriginalHost: "True"
+              REVERSEPROXY__ROUTES__route4__TRANSFORMS__2__RequestHeaderRemove: "X-Instance-Key"
+              REVERSEPROXY__ROUTES__route4__TRANSFORMS__3__RequestHeaderRemove: "X-Instance-Service"
+              REVERSEPROXY__ROUTES__route4__TRANSFORMS__4__RequestHeaderRemove: "X-Nocturne-Client-Ip"
+              REVERSEPROXY__ROUTES__route4__TRANSFORMS__5__RequestHeaderRemove: "X-Nocturne-Client-Ip-Signature"
               REVERSEPROXY__CLUSTERS__cluster_nocturne-api__DESTINATIONS__destination1__ADDRESS: "http://nocturne-api"
               REVERSEPROXY__CLUSTERS__cluster_nocturne-web__DESTINATIONS__destination1__ADDRESS: "http://nocturne-web"
               NOCTURNE_API_HTTP: "http://nocturne-api:8080"
@@ -132,9 +146,13 @@ public class HomeAssistantAppTests
     [Fact]
     public void ASettingWithAPublishedDefaultTakesIt()
     {
-        Env(Render()["api.env"])["Telemetry__PageCounts__Enabled"].Should().Be("false");
+        Env(Render()["api.env"])["Telemetry__PageCounts__Enabled"].Should().BeEmpty();
         Env(Render()["postgres.env"])["POSTGRES_USER"].Should().Be("nocturne");
     }
+
+    [Fact]
+    public void TheAppReportsHomeAssistantAsItsInstallType()
+        => Env(Render()["api.env"])["NOCTURNE_INSTALL_TYPE"].Should().Be("home-assistant");
 
     [Fact]
     public void AFeatureTheAppDoesNotOfferRunsEmpty()
@@ -185,6 +203,30 @@ public class HomeAssistantAppTests
     }
 
     [Fact]
+    public void TheApiReadsTheFreeSpaceOfTheAppsOwnVolume()
+    {
+        var compose = Compose
+            .Replace("      HTTP_PORTS: \"8080\"\n", "      HTTP_PORTS: \"8080\"\n      DbSize__DataPath: \"/var/lib/nocturne-disk-probe\"\n")
+            .Replace("  nocturne-api:\n    environment:", "  nocturne-api:\n    volumes: [{ type: volume, source: nocturne-disk-probe, target: /var/lib/nocturne-disk-probe }]\n    environment:");
+        compose.Should().Contain("DbSize__DataPath").And.Contain("source: nocturne-disk-probe");
+
+        Env(Render(compose)["api.env"])["DbSize__DataPath"].Should().Be("/data");
+        Env(Render()["api.env"])["DbSize__DataPath"].Should().Be("/data", "the app always knows its volume");
+    }
+
+    [Theory]
+    [InlineData("{ type: volume, source: uploads, target: /app/uploads }")]
+    [InlineData("\"uploads:/app/uploads\"")]
+    public void AnyOtherVolumeOfTheApiFailsThePublish(string volume)
+    {
+        var compose = Compose.Replace("  nocturne-api:\n    environment:", $"  nocturne-api:\n    volumes: [{volume}]\n    environment:");
+
+        var render = () => Render(compose);
+
+        render.Should().Throw<InvalidOperationException>().WithMessage("*nocturne-api mounts*/app/uploads*does not reproduce*");
+    }
+
+    [Fact]
     public void AUrlOfAServiceWithoutAPortFailsThePublish()
     {
         var compose = Compose.Replace("\"http://nocturne-web:8000\"", "\"http://nocturne-web\"");
@@ -200,7 +242,7 @@ public class HomeAssistantAppTests
         var compose = Compose
             .Replace(
                 "      REVERSEPROXY__ROUTES__route3__MATCH__PATH: \"/pebble\"",
-                "      REVERSEPROXY__ROUTES__route3__MATCH__PATH: \"/pebble\"\n      REVERSEPROXY__ROUTES__route4__MATCH__PATH: \"/pebble/{**rest}\"\n      REVERSEPROXY__ROUTES__route4__CLUSTERID: \"cluster_nocturne-web\"");
+                "      REVERSEPROXY__ROUTES__route3__MATCH__PATH: \"/pebble\"\n      REVERSEPROXY__ROUTES__route5__MATCH__PATH: \"/pebble/{**rest}\"\n      REVERSEPROXY__ROUTES__route5__CLUSTERID: \"cluster_nocturne-web\"");
 
         var routes = Render(compose)["routes.caddy"];
 
@@ -449,6 +491,7 @@ public class HomeAssistantAppTests
         handles.Should().Equal(
             "/api/oauth -> to_nocturne_api",
             "/api/oauth/* -> to_nocturne_api",
+            "@route_0 -> to_nocturne_api_Instance_Key_Instance_Service_Nocturne_Client_Ip_Nocturne_Client_Ip_Signature",
             "/pebble -> to_nocturne_api",
             "/api -> to_nocturne_web",
             "/api/* -> to_nocturne_web",
@@ -456,7 +499,7 @@ public class HomeAssistantAppTests
         handles.Should().OnlyContain(handle => !handle.Split(" -> ")[0].Contains(' '),
             "Caddy refuses a handle with more than one path matcher");
         routes.Should().Contain("reverse_proxy 127.0.0.1:5080 {");
-        routes.Should().Contain("header_up X-Forwarded-For {http.request.client_ip}");
+        routes.Should().Contain("header_up X-Forwarded-For {client_ip}");
     }
 
     [Fact]
@@ -469,6 +512,34 @@ public class HomeAssistantAppTests
         var render = () => Render(compose);
 
         render.Should().Throw<InvalidOperationException>().WithMessage("*route0 has transforms*");
+    }
+
+    [Fact]
+    public void CookieFreeLegacyRoutesKeepTheirMatcherAndEveryHeaderRemoval()
+    {
+        var caddy = Render()["routes.caddy"];
+
+        caddy.Should().Contain("path /api/v1 /api/v1/*\n\t\t\tnot header Cookie *\n\t\t\tnot path_regexp traversal");
+        caddy.Should().Contain("header_up -X-Instance-Key");
+        caddy.Should().Contain("header_up -X-Instance-Service");
+        caddy.Should().Contain("header_up -X-Nocturne-Client-Ip");
+        caddy.Should().Contain("header_up -X-Nocturne-Client-Ip-Signature");
+        caddy.IndexOf("handle @route_", StringComparison.Ordinal).Should().BeLessThan(
+            caddy.IndexOf("handle /api/*", StringComparison.Ordinal));
+        caddy.Should().Contain("handle /api/*", "the cookie-bearing request still falls through to the web route");
+    }
+
+    [Fact]
+    public void AnUnknownHeaderMatchFailsThePublish()
+    {
+        var compose = Compose.Replace(
+            "REVERSEPROXY__ROUTES__route4__MATCH__HEADERS__0__NAME: \"Cookie\"",
+            "REVERSEPROXY__ROUTES__route4__MATCH__HEADERS__0__NAME: \"Authorization\"",
+            StringComparison.Ordinal);
+
+        var render = () => Render(compose);
+
+        render.Should().Throw<InvalidOperationException>().WithMessage("*header match*");
     }
 
     [Fact]

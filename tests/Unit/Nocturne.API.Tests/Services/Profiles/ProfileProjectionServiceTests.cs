@@ -1,6 +1,7 @@
 using System.Text.Json;
 using FluentAssertions;
 using Moq;
+using Nocturne.Core.Models.Queries;
 using Nocturne.API.Services.Profiles;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.V4.Repositories;
@@ -1475,4 +1476,121 @@ public class ProfileProjectionServiceTests
     }
 
     #endregion
+
+    private List<TherapySettings> SetupRowsWrittenOnTheirOwn(int rows, int names, int entries)
+    {
+        var documents = Enumerable.Range(0, rows).Select(i =>
+        {
+            var settings = CreateTherapySettings(correlationId: Guid.NewGuid(), profileName: $"Profile {i % names}");
+            settings.LegacyId = null;
+            settings.Timestamp = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc).AddMinutes(i);
+            settings.ModifiedAt = settings.Timestamp;
+            List<ScheduleEntry> Entries() =>
+                [.. Enumerable.Range(0, entries).Select(e => new ScheduleEntry { TimeAsSeconds = e * 300, Value = i })];
+            var carbRatio = CreateCarbRatioSchedule(settings.CorrelationId, settings.ProfileName);
+            carbRatio.Entries = Entries();
+            _carbRatios.Add(carbRatio);
+            var sensitivity = CreateSensitivitySchedule(settings.CorrelationId, settings.ProfileName);
+            sensitivity.Entries = Entries();
+            _sensitivities.Add(sensitivity);
+            var target = CreateTargetRangeSchedule(settings.CorrelationId, settings.ProfileName);
+            target.Entries = [.. Enumerable.Range(0, entries).Select(e => new TargetRangeEntry { TimeAsSeconds = e * 300, Low = 80, High = 120 })];
+            _targetRanges.Add(target);
+            var basal = CreateBasalSchedule(settings.CorrelationId, settings.ProfileName);
+            basal.Entries = Entries();
+            _basals.Add(basal);
+            return (IReadOnlyList<TherapySettings>)[settings];
+        }).ToList();
+        _therapyRepo.Setup(r => r.GetStoreIndexAsync(It.IsAny<CancellationToken>())).ReturnsAsync(
+            [.. documents.Select(d => new ProfileStoreRow(TherapySettings.DocumentIdOf(d[0]), false, d[0].ProfileName, d[0].Timestamp, false))]);
+        _therapyRepo.Setup(r => r.GetDocumentsAsync(1_000, 0, true, default)).ReturnsAsync([.. documents.AsEnumerable().Reverse()]);
+        return [.. documents.Select(d => d[0])];
+    }
+
+    [Fact]
+    public async Task DocumentsThatJoinAStore_ShareItsOneCopy()
+    {
+        SetupRowsWrittenOnTheirOwn(rows: 20, names: 20, entries: 24);
+
+        var profiles = (await _sut.GetProfilesAsync(1_000)).ToList();
+
+        profiles[0].Store.Should().HaveCount(20);
+        profiles[^1].Store.Should().HaveCount(1);
+        profiles[0].Store["Profile 3"].Should().BeSameAs(profiles[1].Store["Profile 3"]);
+        profiles[0].Store["Profile 3"].Basal.Should().HaveCount(24).And.OnlyContain(e => e.Value == 3);
+    }
+
+    [Theory]
+    [InlineData(10, 48)]
+    [InlineData(ProfileStoreLimits.MaxStores, 288)]
+    public async Task AThousandDocuments_AreReadWhateverTheyJoin(int names, int entries)
+    {
+        SetupRowsWrittenOnTheirOwn(rows: 1_000, names, entries);
+
+        var read = (await _sut.GetStoredProfilesAsync(1_000)).ToList();
+
+        read.Should().HaveCount(1_000);
+        read[0].Store.Should().HaveCount(names);
+    }
+
+    [Fact]
+    public async Task AThousandEdits_OfTenProfilesWithAnEntryEachHalfHour_FitInOneAnswer()
+    {
+        SetupRowsWrittenOnTheirOwn(rows: 1_000, names: 10, entries: 48);
+
+        var read = (await _sut.GetProfilesAsync(1_000)).ToList();
+
+        ProfileStoreLimits.RepeatedEntries(read)[^1].Should().BeGreaterThan(1_900_000);
+        FluentActions.Invoking(() => ProfileStoreLimits.CheckRepeated(read)).Should().NotThrow();
+    }
+
+    [Fact]
+    public async Task TheHistory_SendsAShorterPageInsteadOfOneThatRepeatsTooMuch_AndTheNextReadGoesOn()
+    {
+        var rows = SetupRowsWrittenOnTheirOwn(rows: 100, names: 100, entries: 288);
+        SetupHistory(rows);
+
+        var ids = new List<string?>();
+        var pages = 0;
+        for (var cursor = 0L; await _sut.GetProfilesModifiedSinceAsync(cursor, 100) is { Records.Count: > 0 } page; cursor = page.CursorMills!.Value)
+        {
+            ProfileStoreLimits.RepeatedEntries(page.Records)[^1].Should().BeLessThanOrEqualTo(ProfileStoreLimits.MaxRepeatedEntries);
+            ids.AddRange(page.Records.Select(p => p.Id));
+            pages++;
+        }
+
+        pages.Should().BeGreaterThan(1);
+        // The newest document stamps the one before it too, so those two come in either order.
+        ids.Should().BeEquivalentTo(rows.Select(r => (string?)TherapySettings.DocumentIdOf(r)));
+    }
+
+    [Fact]
+    public async Task TheHistory_LeavesDocumentsOfOneStampToTheNextPage_WhenTheyDoNotAllFit()
+    {
+        var rows = SetupRowsWrittenOnTheirOwn(rows: 125, names: 100, entries: 288);
+        foreach (var row in rows[115..])
+            row.ModifiedAt = rows[^1].Timestamp;
+        SetupHistory(rows);
+
+        var first = await _sut.GetProfilesModifiedSinceAsync(rows[99].ModifiedAt.ToMills(), 100);
+        var second = await _sut.GetProfilesModifiedSinceAsync(first.CursorMills!.Value, 100);
+
+        first.Records.Select(p => p.Id).Should().Equal(rows[100..115].Select(r => (string?)TherapySettings.DocumentIdOf(r)));
+        second.Records.Select(p => p.Id).Should().BeEquivalentTo(rows[115..].Select(r => (string?)TherapySettings.DocumentIdOf(r)));
+    }
+
+    private void SetupHistory(IReadOnlyList<TherapySettings> rows)
+    {
+        _therapyRepo.Setup(r => r.GetModifiedSinceAsync(It.IsAny<long>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((long since, int limit, CancellationToken _) =>
+                [.. rows.Where(r => r.ModifiedAt.ToMills() > since).Take(limit).Select(r => new HistoryRecord<TherapySettings>(r, Deleted: false))]);
+        _therapyRepo.Setup(r => r.GetDocumentRowsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IReadOnlyCollection<string> ids, CancellationToken _) => rows
+                .Where(r => ids.Contains(TherapySettings.DocumentIdOf(r)))
+                .ToDictionary(TherapySettings.DocumentIdOf, r => (IReadOnlyList<TherapySettings>)[r]));
+        _basalRepo.Setup(r => r.GetModifiedSinceAsync(It.IsAny<long>(), It.IsAny<int>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
+        _carbRatioRepo.Setup(r => r.GetModifiedSinceAsync(It.IsAny<long>(), It.IsAny<int>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
+        _sensitivityRepo.Setup(r => r.GetModifiedSinceAsync(It.IsAny<long>(), It.IsAny<int>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
+        _targetRangeRepo.Setup(r => r.GetModifiedSinceAsync(It.IsAny<long>(), It.IsAny<int>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
+    }
 }

@@ -78,6 +78,18 @@ internal interface ITreatmentDecomposer
     /// <inheritdoc cref="ITreatmentService.SettleDeletedPumpEventsAsync"/>
     Task SettleDeletedPumpEventsAsync(IReadOnlyCollection<Guid> deviceEventIds);
 
+    /// <inheritdoc cref="ITreatmentService.SettleWithdrawnPumpEventsAsync"/>
+    Task SettleWithdrawnPumpEventsAsync(IReadOnlyCollection<Guid> deviceEventIds, DateTime? auditedSince);
+
+    /// <inheritdoc cref="ITreatmentService.SettleGonePumpStatusesAsync"/>
+    Task SettleGonePumpStatusesAsync(IReadOnlyCollection<PumpSnapshot> statuses, WriteOrigin origin);
+
+    /// <inheritdoc cref="ITreatmentService.RemovePumpSuspensionsAsync"/>
+    Task<int> RemovePumpSuspensionsAsync(IReadOnlyCollection<string> keys, CancellationToken ct = default);
+
+    /// <inheritdoc cref="ITreatmentService.EditPumpEventsAsync"/>
+    Task<T> EditPumpEventsAsync<T>(IReadOnlyCollection<(DeviceEvent Stored, DeviceEvent Sent)> edits, Func<Task<T>> write);
+
     /// <inheritdoc cref="ITreatmentService.FoldRestoredPumpEventsAsync"/>
     Task FoldRestoredPumpEventsAsync(IReadOnlyCollection<Guid> deviceEventIds);
 

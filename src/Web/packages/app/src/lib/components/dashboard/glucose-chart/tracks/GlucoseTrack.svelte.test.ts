@@ -163,6 +163,33 @@ describe("GlucoseTrack rendering contract", () => {
     }
   });
 
+  it("fills each point colored by range with the color of its own reading", async () => {
+    const readings = [48, 60, 120, 220, 300];
+    const { container } = await render(Harness, {
+      lineColorMode: "single",
+      pointColorMode: "threshold",
+      areaMode: "off",
+      showPoints: true,
+      glucoseData: readings.map((sgv, i) => ({
+        time: new Date(Date.UTC(2026, 0, 1, 12, i * 5)),
+        sgv,
+        color: "",
+      })),
+    });
+
+    await expect
+      .poll(() =>
+        Array.from(container.querySelectorAll("circle")).map((c) => c.getAttribute("fill"))
+      )
+      .toEqual([
+        "var(--glucose-very-low)",
+        "var(--glucose-low)",
+        "var(--glucose-in-range)",
+        "var(--glucose-high)",
+        "var(--glucose-very-high)",
+      ]);
+  });
+
   it("renders points when showPoints is explicitly true", async () => {
     // Guards against an inverted-boolean regression in
     // effectiveShowPoints' density fallback (`showPoints ?? density < 0.5`).

@@ -3,12 +3,13 @@ import { AcknowledgedCard, ActiveAlertsCard, AlertCard } from "./alert.js";
 import { cardButtons, cardFields, cardStyles, cardTexts, cardTitle } from "./card.test-utils.js";
 import { decodeActionValue, encodeTenantKey } from "../lib/action-value.js";
 import {
-  GlucoseDirection,
+  AlertPayloadKind,
+  Direction,
   MissingTherapySetting,
   SensorRangeSide,
   StateSpanCategory,
   TherapySource,
-  type ActiveExcursionResponse,
+  type ChatActiveAlert,
 } from "@nocturne/api-client";
 import { parseAlertPayload } from "../alerts/parse-dispatch.js";
 import { GlucoseCard } from "./glucose.js";
@@ -55,6 +56,26 @@ const ago = (minutes: number) =>
     style: "narrow",
     numeric: "auto",
   }).format(-minutes, "minute");
+
+describe("names on a card", () => {
+  const name = "<!here> @everyone";
+  const shown = "<\u200B!here> @\u200Beveryone";
+
+  it("names nobody in the chat by the names of a rule and a site", () => {
+    const card = AlertCard({ payload: { ...payload, ruleName: name, subjectName: name } });
+
+    expect(cardTitle(card)).toContain(shown);
+    expect(cardTexts(card)[0]).toContain(shown);
+    expect(
+      cardTitle(AlertCard({ payload: { ...payload, kind: AlertPayloadKind.Held, ruleName: name } }))
+    ).toContain(shown);
+    expect(
+      cardFields(
+        ActiveAlertsCard({ excursions: [{ id: EXCURSION, ruleName: name }], clock: {} })
+      )[0]
+    ).toContain(shown);
+  });
+});
 
 describe("AlertCard button values", () => {
   it("puts every button inside Telegram's callback_data budget", () => {
@@ -577,8 +598,8 @@ describe("ActiveAlertsCard", () => {
   const excursion = (
     id: string,
     ruleName: string,
-    over: Partial<ActiveExcursionResponse> = {}
-  ): ActiveExcursionResponse => ({
+    over: Partial<ChatActiveAlert> = {}
+  ): ChatActiveAlert => ({
     id,
     ruleName,
     startedAt: new Date(Date.now() - 12 * 60_000).toISOString(),
@@ -587,7 +608,7 @@ describe("ActiveAlertsCard", () => {
 
   it("renders one row per active excursion, acknowledged ones marked", () => {
     const card = ActiveAlertsCard({
-      timeZone: undefined,
+      clock: {},
       excursions: [
         excursion("e1", "Urgent low"),
         excursion("e2", "High", { acknowledgedAt: new Date().toISOString() }),
@@ -605,17 +626,17 @@ describe("ActiveAlertsCard", () => {
     const until = new Date(Date.now() + 20 * 60_000).toISOString();
     const card = ActiveAlertsCard({
       excursions: [excursion("e1", "Low", { snoozedUntil: until })],
-      timeZone: "Australia/Adelaide",
+      clock: { timeZone: "Australia/Adelaide", hourCycle: "h23" },
     });
 
     expect(cardFields(card)).toEqual([
-      `Low: Snoozed until ${clockTime(until, "Australia/Adelaide")}, started ${ago(12)}`,
+      `Low: Snoozed until ${clockTime(until, { timeZone: "Australia/Adelaide", hourCycle: "h23" })}, started ${ago(12)}`,
     ]);
   });
 
   it("reads an acknowledged excursion as acknowledged even while snoozed", () => {
     const card = ActiveAlertsCard({
-      timeZone: undefined,
+      clock: {},
       excursions: [
         excursion("e1", "Low", {
           acknowledgedAt: new Date().toISOString(),
@@ -629,7 +650,7 @@ describe("ActiveAlertsCard", () => {
 
   it("says so rather than printing a bogus age when the start time is missing", () => {
     const card = ActiveAlertsCard({
-      timeZone: undefined,
+      clock: {},
       excursions: [excursion("e1", "Urgent low", { startedAt: undefined })],
     });
 
@@ -734,9 +755,9 @@ describe("a reading past the sensor's range", () => {
     const card = GlucoseCard({
       unit: "mg/dL",
       reading: {
-        mgdl: 401,
+        sgv: 401,
         mills: Date.now(),
-        direction: GlucoseDirection.Flat,
+        direction: Direction.Flat,
         outsideSensorRange: SensorRangeSide.Above,
       },
     });

@@ -137,6 +137,11 @@ export class RelayDiscordAdapter extends DiscordAdapter {
     this.send = connection.send;
   }
 
+  /** The relay alone hears Discord, so no request here is Discord's. */
+  override async handleWebhook(_request: Request, _options?: WebhookOptions): Promise<Response> {
+    return new Response("Discord is received through Nocturne Relay", { status: 401 });
+  }
+
   /** Whether `channelId` is a person's direct messages as this adapter names them. */
   static isDirectMessage(channelId: string): boolean {
     return channelId.startsWith(RELAY_DM_PREFIX);

@@ -11,7 +11,8 @@ internal class MealMatchLinker(
     IConnectorFoodEntryRepository foodEntryRepository,
     ICarbIntakeRepository carbIntakeRepository,
     ILogger<MealMatchLinker> logger,
-    V4TreatmentChanges? changes = null
+    V4TreatmentChanges? changes = null,
+    ServedRowChanges? rows = null
 ) : IMealMatchLinker
 {
     public async Task<AcceptMatchOutcome> LinkAsync(
@@ -39,21 +40,26 @@ internal class MealMatchLinker(
         }
 
         var assigned = carbs ?? foodEntry.Carbs;
+        var portions = FoodPortions.Scale(foodEntry.Servings, foodEntry.Carbs, assigned);
         var treatmentFood = new TreatmentFood
         {
             Id = foodEntryId,
             CarbIntakeId = carbIntakeId,
             FoodId = foodEntry.FoodId,
-            Portions = foodEntry.Servings,
+            Portions = portions,
             Carbs = assigned ?? 0,
             CarbsUnknown = assigned is null,
             TimeOffsetMinutes = timeOffsetMinutes,
             Note = foodEntry.FoodId is null ? foodEntry.FoodName : null,
             FoodName = foodEntry.FoodName ?? foodEntry.MealName,
-            CarbsPerPortion = foodEntry.Servings > 0 ? assigned / foodEntry.Servings : null,
+            CarbsPerPortion = portions > 0 ? assigned / portions : null,
         };
 
-        var outcome = await foodEntryRepository.AcceptMatchAsync(foodEntryId, treatmentFood, ct);
+        Task<AcceptMatchOutcome> AcceptAsync() => foodEntryRepository.AcceptMatchAsync(foodEntryId, treatmentFood, ct);
+        var outcome = rows is null
+            ? await AcceptAsync()
+            : await rows.AnnounceAsync(
+                () => Task.FromResult<IReadOnlyCollection<StoredTreatmentRow>>([new(typeof(CarbIntake), carbIntakeId)]), AcceptAsync, ct);
 
         if (outcome == AcceptMatchOutcome.Linked)
             changes?.FoodsWritten(carbIntakeId);

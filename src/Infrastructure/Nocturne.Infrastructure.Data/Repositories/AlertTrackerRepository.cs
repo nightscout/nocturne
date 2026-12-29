@@ -12,6 +12,13 @@ using Nocturne.Infrastructure.Data.Services;
 namespace Nocturne.Infrastructure.Data.Repositories;
 
 /// <summary>
+/// An excursion that is open, or whose opening or close owes work: <see cref="CloseOwedAt"/> is the
+/// stamp of a close that does. One that is open and not <see cref="IsTracked"/> is not the active
+/// excursion of its rule's tracker state, so no close of the rule ends it.
+/// </summary>
+public sealed record UnfinishedExcursion(Guid Id, bool IsOpen, bool IsTracked, bool OpeningOwed, DateTime? CloseOwedAt);
+
+/// <summary>
 /// Repository for alert tracker state and excursion persistence. Each call runs on its own context,
 /// or on the caller's <see cref="DbUnitOfWork"/> when constructed over one.
 /// Methods are virtual to allow mocking with CallBase in tests.
@@ -85,12 +92,17 @@ public class AlertTrackerRepository : IAlertTrackerRepository
                             .FirstOrDefault(),
                     })
                     .FirstOrDefault(),
+                HeldBackBy = db.AlertHoldBacks
+                    .Where(h => h.AlertRuleId == s.AlertRuleId && h.EndedAt == null)
+                    .Select(h => h.HeldBackById)
+                    .ToList(),
             })
             .FirstOrDefaultAsync(ct);
 
         if (row == null)
             return null;
         var state = MapTrackerState(row.State);
+        state.HeldBackBy = row.HeldBackBy;
         if (row.Excursion is { } excursion)
         {
             state.RenotifyFrom = excursion.RenotifyFrom;
@@ -150,6 +162,36 @@ public class AlertTrackerRepository : IAlertTrackerRepository
             existing.HeldFacts = state.HeldFacts;
         }
 
+        await db.SaveChangesAsync(ct);
+    }
+
+    /// <inheritdoc/>
+    public virtual async Task RecordHoldBacksAsync(
+        Guid alertRuleId,
+        IReadOnlyCollection<Guid> heldBackBy,
+        DateTime at,
+        CancellationToken ct = default)
+    {
+        await using var lease = await OpenAsync(ct);
+        var db = lease.Context;
+        var open = db.AlertHoldBacks.Where(h => h.AlertRuleId == alertRuleId && h.EndedAt == null);
+        await open.Where(h => !heldBackBy.Contains(h.HeldBackById))
+            .ExecuteUpdateAsync(s => s.SetProperty(h => h.EndedAt, at), ct);
+
+        var standing = await open.Select(h => h.HeldBackById).ToListAsync(ct);
+        var starting = heldBackBy.Except(standing).ToList();
+        if (starting.Count == 0)
+            return;
+        var names = await db.AlertRules
+            .Where(r => starting.Contains(r.Id))
+            .ToDictionaryAsync(r => r.Id, r => r.Name, ct);
+        db.AlertHoldBacks.AddRange(starting.Select(id => new AlertHoldBackEntity
+        {
+            AlertRuleId = alertRuleId,
+            HeldBackById = id,
+            HeldBackByName = names.GetValueOrDefault(id, string.Empty),
+            StartedAt = at,
+        }));
         await db.SaveChangesAsync(ct);
     }
 
@@ -371,6 +413,26 @@ public class AlertTrackerRepository : IAlertTrackerRepository
         return await instances.OrderBy(i => i.TriggeredAt).Select(i => (Guid?)i.Id).FirstOrDefaultAsync(ct);
     }
 
+    /// <summary>
+    /// The rules' excursions that are open, or whose opening or close still owes work
+    /// (<see cref="IAlertRepository.SettleTransitionAsync"/>), test fires and notices left out.
+    /// </summary>
+    public async Task<IReadOnlyList<UnfinishedExcursion>> GetUnfinishedExcursionsAsync(
+        IReadOnlyCollection<Guid> alertRuleIds, CancellationToken ct)
+    {
+        await using var lease = await OpenAsync(ct);
+        var db = lease.Context;
+        return await db.AlertExcursions
+            .AsNoTracking()
+            .OfCondition()
+            .Where(e => alertRuleIds.Contains(e.AlertRuleId)
+                        && (e.EndedAt == null || e.OpenedOwedAt != null || e.ClosedOwedAt != null))
+            .Select(e => new UnfinishedExcursion(
+                e.Id, e.EndedAt == null, db.AlertTrackerState.Any(s => s.ActiveExcursionId == e.Id),
+                e.OpenedOwedAt != null, e.ClosedOwedAt))
+            .ToListAsync(ct);
+    }
+
     private const int TransitionLockClass = 0x4E41_5254;
 
     /// <inheritdoc/>
@@ -424,7 +486,7 @@ public class AlertTrackerRepository : IAlertTrackerRepository
 
     private static bool ReadUnderLock(object entity) =>
         entity is AlertTrackerStateEntity or AlertExcursionEntity or AlertConditionTimerEntity
-            or AlertConditionNotTrueEntity;
+            or AlertConditionNotTrueEntity or AlertHoldBackEntity;
 
     private static AlertTrackerState MapTrackerState(AlertTrackerStateEntity entity) => new()
     {

@@ -207,4 +207,23 @@ public class SensorIntegrityServiceTests
 
         return new SensorIntegrityService(glucoseRepo.Object, bolusRepo.Object);
     }
+
+    [Theory]
+    [InlineData(0, SensorRangeSide.Below)]
+    [InlineData(null, null)]
+    public async Task The_lowest_reading_after_a_cluster_says_when_it_is_a_stand_in(int? standInFromEnd, SensorRangeSide? expected)
+    {
+        var readings = OscillationThenDescent(Base, source: "dexcom-connector");
+        // The same value measured outside the hours after the cluster says nothing about the event.
+        readings.Add(new SensorGlucose { Timestamp = Base.AddHours(-1), Mgdl = 55, OutsideSensorRange = SensorRangeSide.Below });
+        readings.Add(new SensorGlucose { Timestamp = Base.AddHours(7.9), Mgdl = 55, OutsideSensorRange = SensorRangeSide.Below });
+        if (standInFromEnd is not null)
+            readings.Where(r => r.Mgdl == 55 && r.Timestamp > Base && r.Timestamp < Base.AddHours(7)).Last().OutsideSensorRange = SensorRangeSide.Below;
+
+        var report = await BuildService(readings, []).AnalyzeAsync(Base.AddHours(-1), Base.AddHours(8), hypoOptions: LowConf);
+
+        var ev = report.HypoEvents.Should().ContainSingle().Subject;
+        ev.Event.NadirMgdl.Should().Be(55);
+        ev.NadirOutsideSensorRange.Should().Be(expected);
+    }
 }

@@ -108,7 +108,7 @@ public class AlertRulesControllerDisableTests
             new AlertRuleRetirement(
                 tracker.Object, resolution ?? handler.Object, Mock.Of<IUnevaluableRuleNotice>(),
                 supersession ?? Mock.Of<IAlertSupersessionCheck>()),
-            Mock.Of<ILogger<AlertRulesController>>(), time ?? TimeProvider.System);
+            Mock.Of<ILogger<AlertRulesController>>(), time ?? TimeProvider.System).AsOwner();
 
         return (controller, excursionId, tracker, handler, () => ruleExistedAtClose);
     }
@@ -353,6 +353,8 @@ public class AlertRulesControllerDisableTests
             .ReturnsAsync(now);
         alerts.Setup(a => a.GetRulesAsync(It.IsAny<CancellationToken>())).ReturnsAsync([now]);
         alerts.Setup(a => a.GetHeldRuleStatesAsync(It.IsAny<CancellationToken>())).ReturnsAsync([]);
+        alerts.Setup(a => a.GetHoldBacksAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Array.Empty<AlertHoldBack>().ToLookup(h => h.AlertRuleId));
 
         var response = Answered(await controller.SetRuleEnabled(RuleId, new() { Enabled = false }, CancellationToken.None));
 

@@ -108,6 +108,10 @@ public class NightscoutBackfillResumeTests
                 It.IsAny<IEnumerable<Entry>>(), It.IsAny<string>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(publishSucceeds);
 
+        // Less the overlap, this is where a scheduled run starts: an hour before BaseTime.
+        glucoseMock.Setup(p => p.GetLatestEntryTimestampAsync(It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(BaseTime.UtcDateTime.AddMinutes(-55));
+
         var publisherMock = new Mock<IConnectorPublisher>();
         publisherMock.Setup(p => p.IsAvailable).Returns(true);
         publisherMock.Setup(p => p.Glucose).Returns(glucoseMock.Object);
@@ -261,7 +265,7 @@ public class NightscoutBackfillResumeTests
             .ReturnsAsync(() => ++calls == 1);
 
         var result = await service.SyncDataAsync(
-            GlucoseRequest(from: BaseTime.UtcDateTime.AddHours(-1), to: BaseTime.UtcDateTime),
+            GlucoseRequest(from: null, to: null),
             Config(), CancellationToken.None);
 
         result.Success.Should().BeFalse();
@@ -324,7 +328,7 @@ public class NightscoutBackfillResumeTests
         handler.Enqueue(JsonResponse(CreateEntries(3, new DateTimeOffset(mark).AddMinutes(-5)))); // resume page (short)
 
         var result = await service.SyncDataAsync(
-            GlucoseRequest(from: BaseTime.UtcDateTime.AddHours(-1), to: BaseTime.UtcDateTime),
+            GlucoseRequest(from: null, to: null),
             Config(), CancellationToken.None);
 
         result.Success.Should().BeTrue();
@@ -359,7 +363,7 @@ public class NightscoutBackfillResumeTests
             .ReturnsAsync(false);
 
         var result = await service.SyncDataAsync(
-            GlucoseRequest(from: BaseTime.UtcDateTime.AddHours(-1), to: BaseTime.UtcDateTime),
+            GlucoseRequest(from: null, to: null),
             Config(), CancellationToken.None);
 
         result.Success.Should().BeFalse();

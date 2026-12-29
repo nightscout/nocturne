@@ -156,7 +156,7 @@ public class SourceOwnedDataRepositoryPostgresTests(SourceOwnedDataRepositoryPos
             { "demo data", c => new DemoDataPurgeRepository(
                 c, TimeProvider.System, Mock.Of<IServiceScopeFactory>(), Mock.Of<IStatusOverrideKeeper>()).HoldsDataAsync(default) },
             { "last modified", c => new CollectionLastModifiedReader(c).LastModifiedAsync("treatments", default) },
-            { "latest event by type", c => Events(c).GetLatestByEventTypesAsync([DeviceEventType.SiteChange]) },
+            { "latest event by type", c => Events(c).GetLatestByEventTypesAsync([DeviceEventType.SiteChange], null, null) },
             { "events since", c => Events(c).CountByEventTypesSinceAsync([DeviceEventType.SiteChange], now.AddDays(-30)) },
             { "latest event as of a time", c => Events(c).GetLatestOfAnyTypeAsync([DeviceEventType.SiteChange], now) },
         };
