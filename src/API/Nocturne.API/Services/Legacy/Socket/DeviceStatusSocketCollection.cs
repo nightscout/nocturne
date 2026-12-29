@@ -36,6 +36,7 @@ public sealed class DeviceStatusSocketCollection(IDeviceStatusService statuses, 
     {
         processing.SanitizeNamed(record, named);
         record.Device ??= string.Empty;
+        LegacyRetime.ToCreatedAt(record, named);
     }
 
     protected override void Retime(DeviceStatus record) => LegacyRetime.Release(record);

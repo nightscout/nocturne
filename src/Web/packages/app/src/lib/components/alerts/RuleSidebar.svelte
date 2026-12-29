@@ -177,6 +177,10 @@
 {/snippet}
 
 <div class="flex flex-col gap-2" data-testid="rule-sidebar">
+  <!-- With no rule known at all, the list was perhaps not read, and says nothing of what is on. -->
+  {#if rules.length === 0 && availableRules.length > 0}
+    <p class="text-sm text-muted-foreground">No alert is on.</p>
+  {/if}
   {#each orderedRules as rule, position (rule.id ?? rule.name)}
     {@const id = rule.id ?? ""}
     {@const disabled = disabledRuleIds.has(id)}

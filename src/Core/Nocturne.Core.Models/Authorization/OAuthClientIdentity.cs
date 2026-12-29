@@ -17,6 +17,12 @@ public enum OAuthClientIdentity
     /// </summary>
     Unverified,
 
-    /// <summary>The client is in the known-app directory and only redirect-bound consent reached the grant.</summary>
+    /// <summary>The client is a web app of the directory and only redirect-bound consent reached the grant.</summary>
     Verified,
+
+    /// <summary>
+    /// The client names an app of the directory by an address that any app on the same device can take: the scheme of a
+    /// phone app or a loopback address (<see cref="KnownClientEntry.IsWebApp"/>).
+    /// </summary>
+    Claimed,
 }

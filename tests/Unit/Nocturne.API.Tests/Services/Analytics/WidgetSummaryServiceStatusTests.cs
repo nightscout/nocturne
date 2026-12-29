@@ -87,6 +87,30 @@ public class WidgetSummaryServiceStatusTests
     }
 
     [Fact]
+    public async Task Current_belowACriticalRuleInsideTheDefaultRange_isUrgentLow()
+    {
+        SeedThresholdRule("<", 95, AlertRuleSeverity.Critical);
+
+        var summary = await NewService(Reading(90, minutesAgo: 2)).GetSummaryAsync();
+
+        summary.Current!.Status.Should().Be(GlucoseStatus.UrgentLow);
+        summary.Thresholds!.Low.Should().Be(95);
+    }
+
+    [Theory]
+    [InlineData("<=", 95, GlucoseStatus.Low)]
+    [InlineData(">=", 140, GlucoseStatus.High)]
+    public async Task Current_exactlyOnALimitItsRuleIncludes_hasTheStatusOfTheAlert(string @operator, int limit, GlucoseStatus expected)
+    {
+        SeedThresholdRule(@operator, limit, AlertRuleSeverity.Warning);
+
+        var summary = await NewService(Reading(limit, minutesAgo: 2)).GetSummaryAsync();
+
+        summary.Current!.Status.Should().Be(expected);
+        new[] { summary.Thresholds!.Low, summary.Thresholds.High }.Should().Contain(limit);
+    }
+
+    [Fact]
     public async Task Current_onAPublicShare_isClassifiedAgainstTheDefaultsWhateverRulesExist()
     {
         SeedThresholdRule(">", 140, AlertRuleSeverity.Warning);
@@ -246,6 +270,29 @@ public class WidgetSummaryServiceStatusTests
         summary.Current.Should().NotBeNull();
         summary.Current!.Status.Should().BeNull();
     }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task TheCurrentReadingAlone_isTheOneOfTheSummary(bool primarySends)
+    {
+        if (primarySends)
+        {
+            _canonical.Setup(c => c.GetPrimaryAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new SensorGlucose { Mgdl = 112, Timestamp = DateTime.UtcNow.AddMinutes(-4) });
+        }
+        var service = NewService(Reading(160, minutesAgo: 1));
+
+        var alone = (await service.GetCurrentReadingAsync())!;
+
+        var ofTheSummary = (await service.GetSummaryAsync()).Current!;
+        (alone.Sgv, alone.Mills).Should().Be((ofTheSummary.Sgv, ofTheSummary.Mills));
+        alone.Sgv.Should().Be(primarySends ? 112 : 160);
+    }
+
+    [Fact]
+    public async Task TheCurrentReadingAlone_isNullWithoutAReading() =>
+        (await NewService().GetCurrentReadingAsync()).Should().BeNull();
 
     [Theory]
     [InlineData("mbg")]

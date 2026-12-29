@@ -215,6 +215,7 @@ public class FoodRepository : IFoodRepository
         }
 
         var matching = (await query.ToListAsync(cancellationToken))
+            .Until(cancellationToken)
             .Select(FoodMapper.ToDomainModel)
             .Where(f => find.Matches(f));
 
@@ -517,6 +518,7 @@ public class FoodRepository : IFoodRepository
 
         await using var db = await _contexts.CreateAsync(cancellationToken);
         var entities = (await db.Foods.ToListAsync(cancellationToken))
+            .Until(cancellationToken)
             .Where(f => query.Matches(FoodMapper.ToDomainModel(f)))
             .ToList();
 
@@ -594,6 +596,7 @@ public class FoodRepository : IFoodRepository
             return await query.CountAsync(cancellationToken);
 
         return (await query.ToListAsync(cancellationToken))
+            .Until(cancellationToken)
             .Select(FoodMapper.ToDomainModel)
             .LongCount(f => find.Matches(f));
     }

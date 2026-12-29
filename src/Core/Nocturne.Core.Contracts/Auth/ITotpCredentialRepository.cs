@@ -10,7 +10,7 @@ namespace Nocturne.Core.Contracts.Auth;
 /// </summary>
 public interface ITotpCredentialRepository
 {
-    /// <summary>Stores a credential and returns its id.</summary>
+    /// <summary>Stores a credential and returns its id; one already stored under the id is left as it is.</summary>
     Task<Guid> CreateAsync(NewTotpCredential credential, CancellationToken ct);
 
     /// <summary>The subject's credentials as listed to them, newest first; the secret is not read.</summary>

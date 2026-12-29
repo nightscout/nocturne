@@ -53,11 +53,13 @@ public class HttpContextReaderGuardTests
         "src/API/Nocturne.API/Hubs/DataHub.cs: DataHub.LoadRetro",
         "src/API/Nocturne.API/Hubs/HomeAssistantHub.cs: HomeAssistantHub.Acknowledge",
         "src/API/Nocturne.API/Hubs/HomeAssistantHub.cs: HomeAssistantHub.CatchUpFailedDeliveriesAsync",
+        "src/API/Nocturne.API/Hubs/HomeAssistantHub.cs: HomeAssistantHub.Subscribe",
         "src/API/Nocturne.API/Hubs/HubAuthorization.cs: HubAuthorizationState.Grant",
         "src/API/Nocturne.API/Hubs/HubAuthorization.cs: HubAuthorizationState.Resolve",
         "src/API/Nocturne.API/Hubs/HubConnectionActor.cs: HubConnectionActor.Of",
         "src/API/Nocturne.API/Hubs/HubConnectionActor.cs: HubConnectionActor.Record",
         "src/API/Nocturne.API/Hubs/HubConnectionReader.cs: HubConnectionReader.Of",
+        "src/API/Nocturne.API/Hubs/HubWaitingConnections.cs: HubWaitingConnections.OnConnectedAsync",
         "src/API/Nocturne.API/Hubs/OverviewHub.cs: OverviewHub.Authorize",
         "src/API/Nocturne.API/Hubs/TenantAwareHub.cs: TenantAwareHub.TenantContext",
     ];

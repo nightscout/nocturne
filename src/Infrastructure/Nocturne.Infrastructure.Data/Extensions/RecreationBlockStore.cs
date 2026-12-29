@@ -130,9 +130,8 @@ public static class RecreationBlockStore
     /// <summary>
     /// Removes the blocks <paramref name="selector"/> names from <typeparamref name="TEntity"/>'s table,
     /// as a re-import release clears the user tombstones of the same rows, with the blocks of the
-    /// status extras that share their correlation id: extras carry no source of their own and are
-    /// released with the snapshots they came with, as <c>V4RecordTables.StatusExtrasLeftBy</c> releases
-    /// their tombstones.
+    /// status extras that share their correlation id, which are released with the snapshots they came with,
+    /// as <c>V4RecordTables.StatusExtrasLeftBy</c> releases their tombstones.
     /// </summary>
     public static async Task ReleaseAsync<TEntity>(
         this NocturneDbContext db, RecordSelector selector, CancellationToken ct = default)

@@ -1,11 +1,12 @@
 import { generateRss } from "@nocturne/cms/blog/rss";
 import manifest from "virtual:blog-manifest";
+import { SITE_URL } from "#lib/config.js";
 
 export const prerender = true;
 
 export function GET() {
   const xml = generateRss(manifest, {
-    siteUrl: "https://nocturne.health",
+    siteUrl: SITE_URL,
     title: "Nocturne Blog",
     description: "Updates and announcements from the Nocturne project",
   });

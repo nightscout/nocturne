@@ -599,14 +599,20 @@ public partial class NocturneRemoteConnectorService : BaseConnectorService<Noctu
 
         // A crawl that resumed below its bound replayed spans there, so the activations reach as far.
         var activationsFrom = spans.Oldest < from ? spans.Oldest : from;
-        if (await FetchAppliedProfileActivationsAsync(activationsFrom, to, config, ct) is { } activations)
-            await PublishRecordTypeAsync(result, activeTypes,
+        // A mirror that holds no span has no point to resume from, though its switches were copied before.
+        var isFirst = activationsFrom is null && to is null && await ResumeStampAsync(ActivationsCopiedKey, ct) is null;
+        if (activationsFrom is null && to is null && !isFirst)
+            activationsFrom = Clock.GetUtcNow().UtcDateTime - MonthWindow;
+        if (await FetchAppliedProfileActivationsAsync(activationsFrom, to, config, ct) is { } activations
+            && await PublishRecordTypeAsync(result, activeTypes,
                 activations.Select(ToProfileActivation).ToList(), config, ct,
-                "profile activations");
+                "profile activations")
+            && isFirst)
+            await SetResumeStampAsync(ActivationsCopiedKey, Clock.GetUtcNow().UtcDateTime, ct);
 
         if (from is not null && to is null && !_glucoseRefused)
-            await PublishRecordTypeAsync(result, activeTypes,
-                await FetchMissedExclusionEndsAsync(config, ct), config, ct, "data exclusions that ended");
+            await foreach (var missed in FetchMissedExclusionEndsAsync(config, ct))
+                await PublishRecordTypeAsync(result, activeTypes, missed, config, ct, "data exclusions that ended");
         return spans;
     }
 
@@ -623,22 +629,27 @@ public partial class NocturneRemoteConnectorService : BaseConnectorService<Noctu
     ///     one a person ended, moved to another category or deleted here as they left it. The crawl writes any span it
     ///     lists whole, so an end the remote gives inside the crawl's range replaces a person's.
     /// </remarks>
-    private async Task<List<StateSpan>> FetchMissedExclusionEndsAsync(
-        NocturneRemoteConnectorConfiguration config, CancellationToken ct)
+    private async IAsyncEnumerable<List<StateSpan>> FetchMissedExclusionEndsAsync(
+        NocturneRemoteConnectorConfiguration config, [EnumeratorCancellation] CancellationToken ct)
     {
         if (Publisher is not { IsAvailable: true } publisher)
-            return [];
+            yield break;
 
-        var ended = ImportHelper.PrepareStateSpansForImport(
-            (await FetchAllAsync<StateSpan>(NocturneRemoteConstants.EndedDataExclusions, null, null, config, ct))
-            .Where(span => span is { Category: StateSpanCategory.DataExclusion, EndTimestamp: not null })
-            .Where(span => (span.OriginalId ?? span.Id) is { Length: > 0 }));
-        if (ended.Count == 0)
-            return [];
+        IReadOnlyDictionary<string, DateTime>? open = null;
+        await foreach (var page in FetchPagesAsync<StateSpan>(NocturneRemoteConstants.EndedDataExclusions, null, null, config, ct))
+        {
+            var ended = ImportHelper.PrepareStateSpansForImport(page
+                .Where(span => span is { Category: StateSpanCategory.DataExclusion, EndTimestamp: not null })
+                .Where(span => (span.OriginalId ?? span.Id) is { Length: > 0 }));
+            if (ended.Count == 0)
+                continue;
 
-        var open = await publisher.Metadata.GetOpenStateSpansAsync(ConnectorSource, StateSpanCategory.DataExclusion, ct);
-        var taken = await publisher.Metadata.GetTakenStateSpanKeysAsync([.. ended.Select(span => span.OriginalId!)], ct);
-        return [.. ended.Where(span => open.ContainsKey(span.OriginalId!) || !taken.Contains(span.OriginalId!))];
+            open ??= await publisher.Metadata.GetOpenStateSpansAsync(ConnectorSource, StateSpanCategory.DataExclusion, ct);
+            var taken = await publisher.Metadata.GetTakenStateSpanKeysAsync([.. ended.Select(span => span.OriginalId!)], ct);
+            List<StateSpan> missed = [.. ended.Where(span => open.ContainsKey(span.OriginalId!) || !taken.Contains(span.OriginalId!))];
+            if (missed.Count > 0)
+                yield return missed;
+        }
     }
 
     /// <summary>
@@ -666,16 +677,15 @@ public partial class NocturneRemoteConnectorService : BaseConnectorService<Noctu
     }
 
     /// <summary>
-    ///     The activations in force on the remote during the window, or null from a remote that predates
-    ///     them, whose profile switches arrive as the Profile spans <see cref="SyncStateSpansAsync"/>
-    ///     already replayed.
+    ///     The activations in force on the remote during the window, as far back as it reads for one request when
+    ///     <paramref name="from"/> is null, or null from a remote that predates them, whose profile switches arrive as the Profile spans
+    ///     <see cref="SyncStateSpansAsync"/> already replayed.
     /// </summary>
     private async Task<List<ProfileActivationDto>?> FetchAppliedProfileActivationsAsync(
         DateTime? from, DateTime? to, NocturneRemoteConnectorConfiguration config, CancellationToken ct)
     {
-        var url = $"{NocturneRemoteConstants.ProfileActivations}?applied=true";
-        if (from.HasValue)
-            url += $"&from={from.Value.ToUniversalTime():o}";
+        // Left out, the remote reads it as a month before the end.
+        var url = $"{NocturneRemoteConstants.ProfileActivations}?applied=true&from={(from ?? DateTime.UnixEpoch).ToUniversalTime():o}";
         if (to.HasValue)
             url += $"&to={to.Value.ToUniversalTime():o}";
 
@@ -699,31 +709,41 @@ public partial class NocturneRemoteConnectorService : BaseConnectorService<Noctu
 
     /// <summary>
     ///     A remote activation as this instance stores it: keyed by the remote's id, with the end the
-    ///     remote settled it with, and a temporary one's length.
+    ///     remote settled it with, a temporary one's length, and what its uploader said of it.
     /// </summary>
-    private static ProfileActivation ToProfileActivation(ProfileActivationDto remote) => new()
+    private static ProfileActivation ToProfileActivation(ProfileActivationDto remote)
     {
-        StartTimestamp = remote.StartMills.ToUtcDateTime(),
-        EndTimestamp = remote.EndMills is { } end ? end.ToUtcDateTime() : null,
-        RequestedDurationMs = remote.IsTemporary && remote.EndMills is { } temporaryEnd
-            ? temporaryEnd - remote.StartMills
-            : null,
-        BaseProfileName = remote.BaseProfileName,
-        Percentage = remote.Percentage,
-        TimeshiftMs = (long)Math.Round(remote.TimeshiftHours * 3_600_000),
-        App = remote.App,
-        SyncIdentifier = remote.Id.ToString(),
-    };
+        var said = KeptField.Add(null, ProfileActivation.NotesKey, remote.Notes);
+        return new ProfileActivation
+        {
+            StartTimestamp = remote.StartMills.ToUtcDateTime(),
+            EndTimestamp = remote.EndMills is { } end ? end.ToUtcDateTime() : null,
+            RequestedDurationMs = remote.IsTemporary && remote.EndMills is { } temporaryEnd
+                ? temporaryEnd - remote.StartMills
+                : null,
+            BaseProfileName = remote.BaseProfileName,
+            Percentage = remote.Percentage,
+            TimeshiftMs = (long)Math.Round(remote.TimeshiftHours * 3_600_000),
+            App = remote.App,
+            EnteredBy = remote.EnteredBy,
+            SyncIdentifier = remote.Id.ToString(),
+            AdditionalProperties = remote.IsAnnouncement ? UploadedRest.KeepAnnouncement(said) : said,
+        };
+    }
 
     private async Task SyncProfilesAsync(
         NocturneRemoteConnectorConfiguration config, SyncResult result,
         HashSet<SyncDataType> activeTypes, CancellationToken ct)
     {
-        var records = await FetchAllAsync<Profile>(
-            NocturneRemoteConstants.ProfileRecords, null, null, config, ct);
+        var served = false;
+        await foreach (var page in FetchPagesAsync<Profile>(NocturneRemoteConstants.ProfileRecords, null, null, config, ct))
+        {
+            served = true;
+            await PublishRecordTypeAsync(result, activeTypes, page.ToList(), config, ct);
+        }
 
-        await PublishRecordTypeAsync(result, activeTypes,
-            records, config, ct);
+        if (!served)
+            await PublishRecordTypeAsync<Profile>(result, activeTypes, [], config, ct);
     }
 
     /// <remarks>
@@ -1243,16 +1263,6 @@ public partial class NocturneRemoteConnectorService : BaseConnectorService<Noctu
 
     private static DateTime EndOfMillisecond(DateTime at) =>
         RecordTime.AtMillisecond(at) + TimeSpan.FromMilliseconds(1) - TimeSpan.FromMicroseconds(1);
-
-    private async Task<List<T>> FetchAllAsync<T>(
-        string endpoint, DateTime? from, DateTime? to,
-        NocturneRemoteConnectorConfiguration config, CancellationToken ct) where T : class
-    {
-        var all = new List<T>();
-        await foreach (var page in FetchPagesAsync<T>(endpoint, from, to, config, ct))
-            all.AddRange(page);
-        return all;
-    }
 
     /// <summary>
     ///     Legacy DeviceStatus pages from the v1 API of the remote instance through

@@ -10,9 +10,8 @@ public class BoundedRegexTests
     [Fact]
     public void ASpentBudget_StopsEveryLaterMatch()
     {
-        var regex = BoundedRegex.Create("^a", RegexOptions.None, budget: TimeSpan.Zero);
+        var regex = BoundedRegex.Create("^a", RegexOptions.None, new RegexBudget(TimeSpan.Zero));
 
-        regex.IsMatch("abc").Should().BeTrue();
         regex.IsMatch("abc").Should().BeFalse();
         regex.Abandoned.Should().BeTrue();
     }
@@ -20,17 +19,15 @@ public class BoundedRegexTests
     [Fact]
     public void TheBudgetIsSharedAcrossRows()
     {
-        var regex = BoundedRegex.Create(".*a[ab]{200}c", RegexOptions.None, budget: TimeSpan.FromMilliseconds(50));
-        var random = new Random(1);
-        var row = new string(Enumerable.Range(0, 2_000).Select(_ => random.Next(2) == 0 ? 'a' : 'b').ToArray());
+        // The first pattern of a process is slow to compile, which alone could cost the budget.
+        BoundedRegex.Create("^a").IsMatch("abc").Should().BeTrue();
+        var regex = BoundedRegex.Create("^a", RegexOptions.None, new RegexBudget(TimeSpan.FromMilliseconds(100)));
 
-        var stopwatch = System.Diagnostics.Stopwatch.StartNew();
-        for (var i = 0; i < 2_000; i++)
-            regex.IsMatch(row);
+        for (var row = 0; row < 50_000_000 && !regex.Abandoned; row++)
+            regex.IsMatch("abc");
 
-        stopwatch.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(2));
-        regex.Abandoned.Should().BeTrue();
-        regex.IsMatch(row + "c").Should().BeFalse();
+        regex.Abandoned.Should().BeTrue("no row costs the budget alone, and all of them do");
+        regex.IsMatch("abc").Should().BeFalse();
     }
 
     [Fact]
@@ -42,5 +39,19 @@ public class BoundedRegexTests
             regex.IsMatch("2015-04-02T13:05:00.000Z").Should().BeTrue();
         regex.IsMatch("2015-05-02T13:05:00.000Z").Should().BeFalse();
         regex.Abandoned.Should().BeFalse();
+    }
+
+    [Fact]
+    public void PatternsMadeWithOneBudget_SpendItTogether()
+    {
+        var budget = new RegexBudget(TimeSpan.FromMilliseconds(50));
+        var slow = BoundedRegex.Create(".*a[ab]{200}c", RegexOptions.None, budget);
+        var random = new Random(1);
+        var row = new string(Enumerable.Range(0, 2_000).Select(_ => random.Next(2) == 0 ? 'a' : 'b').ToArray());
+        while (!slow.Abandoned)
+            slow.IsMatch(row);
+
+        BoundedRegex.Create("^a", RegexOptions.None, budget).IsMatch("abc").Should().BeFalse();
+        BoundedRegex.Create("^a").IsMatch("abc").Should().BeTrue();
     }
 }

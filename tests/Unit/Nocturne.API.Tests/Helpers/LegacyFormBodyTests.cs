@@ -33,6 +33,9 @@ public class LegacyFormBodyTests
             .Should().Throw<InvalidDataException>();
         FluentActions.Invoking(() => LegacyFormBody.ToJson(string.Concat(Enumerable.Repeat("a=1&", 50_001))))
             .Should().Throw<InvalidDataException>();
+        FluentActions.Invoking(() => LegacyFormBody.ToJson(string.Concat(
+                Enumerable.Range(0, 20_000).Select(i => $"a{i}{string.Concat(Enumerable.Repeat("[b]", 30))}=1&"))))
+            .Should().Throw<InvalidDataException>();
     }
 
     [Theory]

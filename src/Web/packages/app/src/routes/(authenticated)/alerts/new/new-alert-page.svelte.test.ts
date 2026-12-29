@@ -643,6 +643,21 @@ describe("new alert wizard", () => {
     await expect.element(page.getByText("Could not create the alert. Try again.")).toBeVisible();
   });
 
+  it("names the permission that the alert needs by its label", async () => {
+    calls.createError = {
+      status: 403,
+      body: { message: "English", code: "rule_data_unreadable", scopes: ["devices.read"] },
+    };
+    await render(NewAlertPage, {});
+
+    await toCheckStep();
+    await page.getByRole("button", { name: "Create alert" }).click();
+
+    await expect
+      .element(page.getByText(/you need the permission “View device status”/))
+      .toBeVisible();
+  });
+
   it("goes back a step with what was set still in place", async () => {
     await render(NewAlertPage, {});
 

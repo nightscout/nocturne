@@ -28,15 +28,20 @@ public sealed class ProfileActivationResolverTests : IDisposable
     private readonly Mock<ITherapySettingsRepository> _therapy = new();
     private readonly Mock<IBasalScheduleRepository> _basal = new();
     private readonly MemoryCache _cache = new(new MemoryCacheOptions());
+    private readonly ScheduleConvention _convention = new();
 
     public ProfileActivationResolverTests()
     {
         _repository
-            .Setup(r => r.GetOverlappingAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .Setup(r => r.GetOverlappingWithoutSnapshotsAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((DateTime from, DateTime to, int _, CancellationToken _) => _stored
                 .Where(a => a.StartTimestamp <= to && (a.EndTimestamp is null || a.EndTimestamp > from))
                 .OrderBy(a => a.StartTimestamp)
+                .Select(WithoutSnapshot)
                 .ToList());
+        _repository
+            .Setup(r => r.GetByIdsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IReadOnlyCollection<Guid> ids, CancellationToken _) => _stored.Where(a => ids.Contains(a.Id)).ToList());
         _repository
             .Setup(r => r.GetEffectiveSourcesAsync(It.IsAny<CancellationToken>()))
             .ReturnsAsync(() => _stored
@@ -62,6 +67,25 @@ public sealed class ProfileActivationResolverTests : IDisposable
     }
 
     public void Dispose() => _cache.Dispose();
+
+    private static ProfileActivation WithoutSnapshot(ProfileActivation stored) => new()
+    {
+        Id = stored.Id,
+        StartTimestamp = stored.StartTimestamp,
+        EndTimestamp = stored.EndTimestamp,
+        RequestedDurationMs = stored.RequestedDurationMs,
+        Phase = stored.Phase,
+        BaseProfileName = stored.BaseProfileName,
+        Percentage = stored.Percentage,
+        TimeshiftMs = stored.TimeshiftMs,
+        EnteredBy = stored.EnteredBy,
+        App = stored.App,
+        LegacyId = stored.LegacyId,
+        SnapshotIsCustomized = stored.SnapshotIsCustomized,
+        Origin = stored.Origin,
+        DataSource = stored.DataSource,
+        RequestedActivationId = stored.RequestedActivationId,
+    };
 
     private static DateTime At(long offset) => DateTimeOffset.FromUnixTimeMilliseconds(T0 + offset).UtcDateTime;
 
@@ -104,10 +128,12 @@ public sealed class ProfileActivationResolverTests : IDisposable
         return activation;
     }
 
-    private ProfileActivationResolver Resolver(Nocturne.API.Services.Caching.ITenantCache? cache = null)
+    private ProfileActivationResolver Resolver(
+        Nocturne.API.Services.Caching.ITenantCache? cache = null, ScheduleConvention? convention = null)
     {
         cache ??= TestTenantCache.Create(_cache);
-        return new ProfileActivationResolver(_repository.Object, new ProfileStoreTimelineSource(_therapy.Object), cache);
+        return new ProfileActivationResolver(
+            _repository.Object, new ProfileStoreTimelineSource(_therapy.Object), cache, convention ?? _convention);
     }
 
     private BasalRateResolver BasalRates(IProfileActivationResolver resolver) => new(
@@ -131,7 +157,7 @@ public sealed class ProfileActivationResolverTests : IDisposable
         var uncached = TestTenantCache.Create(_cache, partition: null);
         var stores = new ProfileStoreTimelineSource(_therapy.Object);
         var active = new ActiveProfileResolver(
-            new ProfileActivationResolver(_repository.Object, stores, uncached), _repository.Object, stores);
+            new ProfileActivationResolver(_repository.Object, stores, uncached, new ScheduleConvention()), _repository.Object, stores);
         var versions = new ProfileVersionCache(uncached);
         var patient = Mock.Of<IPatientRecordRepository>();
         var settings = new TherapySettingsResolver(
@@ -147,7 +173,7 @@ public sealed class ProfileActivationResolverTests : IDisposable
         {
             _repository.Invocations.Clear();
             await resolve();
-            return _repository.Invocations.Count(i => i.Method.Name == nameof(IProfileActivationRepository.GetOverlappingAsync));
+            return _repository.Invocations.Count(i => i.Method.Name == nameof(IProfileActivationRepository.GetOverlappingWithoutSnapshotsAsync));
         }
 
         (await ReadsOf(async () => (await basal.GetBasalRateAsync(T0, specProfile))
@@ -176,12 +202,13 @@ public sealed class ProfileActivationResolverTests : IDisposable
     public async Task TimesSpanningMoreActivationsThanOneReadHoldsEachResolveToTheirOwn()
     {
         _repository
-            .Setup(r => r.GetOverlappingAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .Setup(r => r.GetOverlappingWithoutSnapshotsAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((DateTime from, DateTime to, int limit, CancellationToken _) => _stored
                 .Where(a => a.StartTimestamp <= to && (a.EndTimestamp is null || a.EndTimestamp > from))
                 .OrderByDescending(a => a.StartTimestamp)
                 .Take(limit)
                 .Reverse()
+                .Select(WithoutSnapshot)
                 .ToList());
         var running = Store(0, "Rhys");
         const long Minute = 60_000;
@@ -452,7 +479,7 @@ public sealed class ProfileActivationResolverTests : IDisposable
         foreach (var time in times)
             each.Add(await rates.GetBasalRateAsync(time));
 
-        double?[] expected = [0.5, 0.6, 0.9, 3.0, 3.0, 1.5];
+        double?[] expected = [0.5, 0.6, 0.9, 1.5, 1.5, 3.0];
         many.Should().Equal(expected, (a, b) => a is { } x && b is { } y && Math.Abs(x - y) < 1e-9);
         each.Should().Equal(expected, (a, b) => a is { } x && b is { } y && Math.Abs(x - y) < 1e-9);
     }
@@ -661,7 +688,7 @@ public sealed class ProfileActivationResolverTests : IDisposable
         await resolver.GetAtAsync(T0 + 59_000);
 
         _repository.Verify(
-            r => r.GetOverlappingAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<int>(), It.IsAny<CancellationToken>()),
+            r => r.GetOverlappingWithoutSnapshotsAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<int>(), It.IsAny<CancellationToken>()),
             Times.Once);
     }
 
@@ -689,7 +716,7 @@ public sealed class ProfileActivationResolverTests : IDisposable
         await Resolver(NarrowedReaders.Cache(reader, _cache)).GetAtAsync(T0 + Hour);
 
         _repository.Verify(
-            r => r.GetOverlappingAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<int>(), It.IsAny<CancellationToken>()),
+            r => r.GetOverlappingWithoutSnapshotsAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<int>(), It.IsAny<CancellationToken>()),
             Times.Exactly(2));
     }
 
@@ -707,4 +734,270 @@ public sealed class ProfileActivationResolverTests : IDisposable
 
         insulin[0]!.InsulinName.Should().Be("Fiasp");
     }
+
+    private const long Midnight = T0 - 12 * Hour;
+    private const long Minute = 60_000;
+
+    private static List<ScheduleEntry> ChangesAtSix() =>
+    [
+        new ScheduleEntry { Time = "00:00", TimeAsSeconds = 0, Value = 0.8 },
+        new ScheduleEntry { Time = "06:00", TimeAsSeconds = 6 * 3600, Value = 1.0 },
+    ];
+
+    private void RhysBasalChangesAtSix() =>
+        _basal.Setup(r => r.GetByProfileNameAsync("Rhys", It.IsAny<CancellationToken>())).ReturnsAsync(
+            [new BasalSchedule { ProfileName = "Rhys", Timestamp = At(-24 * Hour), Entries = ChangesAtSix() }]);
+
+    private ProfileActivation Shifted(ProfileActivation activation, long timeshiftMs)
+    {
+        activation.TimeshiftMs = timeshiftMs;
+        return activation;
+    }
+
+    /// <summary>A switch that arrived as a Nightscout treatment.</summary>
+    private ProfileActivation Uploaded(ProfileActivation activation, long timeshiftMs)
+    {
+        activation.LegacyId = "65cf81bc436037528ec75fa5";
+        return Shifted(activation, timeshiftMs);
+    }
+
+    /// <summary>An AAPS 3.x Profile Switch, uploaded with its profile in <c>profileJson</c>.</summary>
+    private ProfileActivation AapsSwitch(int percentage, long timeshiftMs) =>
+        Uploaded(Store(-24 * Hour, "Rhys", percentage: percentage, snapshot: Snapshot(9.9), enteredBy: "openaps://AndroidAPS"),
+            timeshiftMs);
+
+    /// <summary>A Profile Switch uploaded without <c>profileJson</c>, as the careportal sends one.</summary>
+    private ProfileActivation PlainSwitch(int percentage, long timeshiftMs) =>
+        Uploaded(Store(-24 * Hour, "Rhys", percentage: percentage), timeshiftMs);
+
+    private void ReadAsNightscout() => _convention.Reading = ScheduleReading.Nightscout;
+
+    private Task<double?> RateAt(long mills, string? profile = null) =>
+        BasalRates(Resolver()).GetBasalRateAsync(mills, profile);
+
+    [Fact]
+    public async Task APlusTwoHourShiftStartsTheSixOClockBasalAtEight_InEveryV4BasalRead()
+    {
+        RhysBasalChangesAtSix();
+        AapsSwitch(100, 2 * Hour);
+        long[] times = [Midnight + 8 * Hour - Minute, Midnight + 8 * Hour];
+
+        (await RateAt(times[0])).Should().Be(0.8);
+        (await RateAt(times[1])).Should().Be(1.0);
+        (await BasalRates(Resolver()).FindBasalRatesAsync(times)).Should().Equal(0.8, 1.0);
+        var resolve = await BasalRates(Resolver()).BuildResolverAsync(Midnight, T0);
+        times.Select(resolve).Should().Equal(0.8, 1.0);
+        (await Segments(Resolver()).GetSegmentsAsync(times[0], times[1] + Minute).ToListAsync())
+            .Select(s => (s.EndMills, s.UnitsPerHour))
+            .Should().Equal((Midnight + 8 * Hour - 30_000, 0.8), (times[1] + Minute, 1.0));
+    }
+
+    [Fact]
+    public async Task ABasalLookupIsAtTheNearestMinute()
+    {
+        RhysBasalChangesAtSix();
+        AapsSwitch(100, 2 * Hour);
+
+        (await RateAt(Midnight + 8 * Hour - 30_001)).Should().Be(0.8);
+        (await RateAt(Midnight + 8 * Hour - 30_000)).Should().Be(1.0);
+    }
+
+    [Fact]
+    public async Task AsNightscoutReadsIt_AnAapsSwitchWithItsProfileIsShiftedAndScaled()
+    {
+        ReadAsNightscout();
+        RhysBasalChangesAtSix();
+        AapsSwitch(150, 2 * Hour);
+
+        (await RateAt(Midnight + 8 * Hour - Minute)).Should().BeApproximately(1.2, 1e-9);
+        (await RateAt(Midnight + 8 * Hour)).Should().BeApproximately(1.5, 1e-9);
+    }
+
+    [Fact]
+    public async Task AsNightscoutReadsIt_ACircadianPercentageSwitchIsScaledButNotShifted()
+    {
+        ReadAsNightscout();
+        RhysBasalChangesAtSix();
+        PlainSwitch(150, 2 * Hour).AdditionalProperties = new Dictionary<string, object?>
+        {
+            [Nocturne.Core.Models.ProfileSpanMetadata.CircadianPercentageProfileKey] = true,
+        };
+
+        (await RateAt(Midnight + 6 * Hour - Minute)).Should().BeApproximately(1.2, 1e-9);
+        (await RateAt(Midnight + 6 * Hour)).Should().BeApproximately(1.5, 1e-9);
+    }
+
+    [Fact]
+    public async Task AsAapsReadsIt_ACircadianPercentageSwitchIsShiftedToo()
+    {
+        RhysBasalChangesAtSix();
+        PlainSwitch(150, 2 * Hour).AdditionalProperties = new Dictionary<string, object?>
+        {
+            [Nocturne.Core.Models.ProfileSpanMetadata.CircadianPercentageProfileKey] = true,
+        };
+
+        (await RateAt(Midnight + 6 * Hour)).Should().BeApproximately(1.2, 1e-9);
+        (await RateAt(Midnight + 8 * Hour)).Should().BeApproximately(1.5, 1e-9);
+    }
+
+    [Fact]
+    public async Task AsNightscoutReadsIt_ASwitchWithoutItsProfileKeepsTheScheduleAsStored()
+    {
+        ReadAsNightscout();
+        RhysBasalChangesAtSix();
+        PlainSwitch(150, 2 * Hour);
+
+        (await RateAt(Midnight + 6 * Hour - Minute)).Should().Be(0.8);
+        (await RateAt(Midnight + 6 * Hour)).Should().Be(1.0);
+    }
+
+    [Fact]
+    public async Task AsAapsReadsIt_ASwitchWithoutItsProfileIsShiftedAndScaled()
+    {
+        RhysBasalChangesAtSix();
+        PlainSwitch(150, 2 * Hour);
+
+        (await RateAt(Midnight + 6 * Hour)).Should().BeApproximately(1.2, 1e-9);
+        (await RateAt(Midnight + 8 * Hour)).Should().BeApproximately(1.5, 1e-9);
+    }
+
+    [Fact]
+    public async Task AsNightscoutReadsIt_ASwitchUploadedWithoutAPercentageKeepsTheScheduleAsStored()
+    {
+        ReadAsNightscout();
+        RhysBasalChangesAtSix();
+        AapsSwitch(100, 2 * Hour).AdditionalProperties = new Dictionary<string, object?>
+        {
+            [ProfileActivationLegacyFields.PercentageOmittedKey] = true,
+        };
+
+        (await RateAt(Midnight + 6 * Hour)).Should().Be(1.0);
+    }
+
+    [Fact]
+    public async Task AsNightscoutReadsIt_ASwitchWithOnlyItsInsulinKeepsTheScheduleAsStored()
+    {
+        ReadAsNightscout();
+        RhysBasalChangesAtSix();
+        PlainSwitch(150, 2 * Hour).Snapshot = new ProfileActivationSnapshot { Insulin = new TreatmentInsulinContext() };
+
+        (await RateAt(Midnight + 6 * Hour)).Should().Be(1.0);
+    }
+
+    [Theory]
+    [InlineData(ProfileActivationOrigin.Uploader)]
+    [InlineData(ProfileActivationOrigin.Connector)]
+    public async Task AsNightscoutReadsIt_ASwitchThatWasNeverATreatmentIsShiftedAndScaled(ProfileActivationOrigin origin)
+    {
+        ReadAsNightscout();
+        RhysBasalChangesAtSix();
+        Shifted(Store(-24 * Hour, "Rhys", percentage: 150, origin: origin), 2 * Hour);
+
+        (await RateAt(Midnight + 8 * Hour - Minute)).Should().BeApproximately(1.2, 1e-9);
+        (await RateAt(Midnight + 8 * Hour)).Should().BeApproximately(1.5, 1e-9);
+    }
+
+    [Fact]
+    public async Task AsNightscoutReadsIt_ASwitchRecordedInNocturneIsShiftedAndScaled()
+    {
+        ReadAsNightscout();
+        var snapshot = Snapshot(9.9);
+        snapshot.Basal = ChangesAtSix();
+        Shifted(Store(-24 * Hour, "Rhys", percentage: 150, enteredBy: null, snapshot: snapshot,
+            origin: ProfileActivationOrigin.User, dataSource: "manual"), 2 * Hour);
+
+        (await RateAt(Midnight + 8 * Hour - Minute)).Should().BeApproximately(1.2, 1e-9);
+        (await RateAt(Midnight + 8 * Hour)).Should().BeApproximately(1.5, 1e-9);
+    }
+
+    [Fact]
+    public async Task ABasalReadAsNightscoutReadsItIsNeverServedToAReadAsAapsReadsIt()
+    {
+        RhysBasalChangesAtSix();
+        PlainSwitch(150, 2 * Hour);
+        var cache = TestTenantCache.Create(_cache);
+        var v1 = new ScheduleConvention { Reading = ScheduleReading.Nightscout };
+        var v4 = new ScheduleConvention();
+
+        async Task<double> RateAsync(ScheduleConvention convention) =>
+            (await Segments(Resolver(cache, convention), cache)
+                .GetSegmentsAsync(Midnight + 7 * Hour, Midnight + 7 * Hour + Minute).ToListAsync())
+            .Single().UnitsPerHour;
+
+        (await RateAsync(v1)).Should().Be(1.0);
+        (await RateAsync(v4)).Should().BeApproximately(1.2, 1e-9);
+        (await RateAsync(v1)).Should().Be(1.0);
+    }
+
+    private BasalSegmentService Segments(
+        IProfileActivationResolver resolver,
+        Nocturne.API.Services.Caching.ITenantCache? cache = null) => new(
+        new ActiveProfileResolver(resolver, _repository.Object, new ProfileStoreTimelineSource(_therapy.Object)),
+        _basal.Object,
+        _therapy.Object,
+        Mock.Of<IPatientRecordRepository>(),
+        new ProfileVersionCache(cache ?? TestTenantCache.Create(new MemoryCache(new MemoryCacheOptions()))));
+
+    [Fact]
+    public async Task OfManyActivationsRunningAtOnce_OnlyTheOneInForceIsReadWhole()
+    {
+        for (var i = 0; i < 50; i++)
+            Store(i * 1_000, "Rhys", snapshot: Snapshot(1 + i));
+
+        var active = await Resolver().GetAtAsync(T0 + Hour);
+
+        active!.Activation.Snapshot!.Basal!.Single().Value.Should().Be(50);
+        _repository.Verify(
+            r => r.GetByIdsAsync(It.Is<IReadOnlyCollection<Guid>>(ids => ids.Count == 1), It.IsAny<CancellationToken>()), Times.Once);
+        _repository.Verify(
+            r => r.GetByIdsAsync(It.Is<IReadOnlyCollection<Guid>>(ids => ids.Count != 1), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task ARange_IsReadWholeOnceForEachRequest_AndLeavesNothingInTheSharedCache()
+    {
+        for (var i = 0; i < 3; i++)
+            Store(i * 60_000L, "Rhys", snapshot: Snapshot(1 + i));
+
+        var first = Resolver();
+        (await first.GetRangeAsync(T0, T0 + Hour)).Should().HaveCount(3);
+        await first.GetRangeAsync(T0, T0 + Hour);
+        VerifyReadsWhole(1);
+        await Resolver().GetRangeAsync(T0, T0 + Hour);
+        VerifyReadsWhole(2);
+    }
+
+    [Theory]
+    [InlineData(1_000, 48, 1)]
+    [InlineData(20_000, 288, 1)]
+    [InlineData(ProfileActivationResolver.MaxCachedSize, 1, 2)]
+    [InlineData(0, 2_000, 2)]
+    public async Task OneActivation_IsSharedBetweenRequestsUpToItsSize(int textLength, int entries, int reads)
+    {
+        List<ScheduleEntry> schedule = [.. Enumerable.Range(0, entries).Select(i => new ScheduleEntry { TimeAsSeconds = i, Value = 1 })];
+        var stored = Store(0, "Rhys", snapshot: new ProfileActivationSnapshot { Basal = schedule, CarbRatio = schedule, Sensitivity = schedule });
+        stored.AdditionalProperties = new Dictionary<string, object?> { ["profileJson"] = new string('x', textLength) };
+
+        for (var i = 0; i < 2; i++)
+            (await Resolver().GetAtAsync(T0 + Hour))!.Activation.Snapshot!.Basal.Should().HaveCount(entries);
+
+        VerifyReadsWhole(reads);
+    }
+
+    [Fact]
+    public async Task AnActivationWrittenDuringARequest_IsReadAgainInIt()
+    {
+        var stored = Store(0, "Rhys", snapshot: Snapshot(1));
+        var other = Store(60_000, "Rhys", snapshot: Snapshot(2));
+        var resolver = Resolver();
+        await resolver.GetRangeAsync(T0, T0 + Hour);
+
+        stored.Snapshot = Snapshot(3);
+        stored.ModifiedAt = other.ModifiedAt.AddSeconds(1);
+
+        (await resolver.GetRangeAsync(T0, T0 + Hour))[0].Active.Activation.Snapshot!.Basal!.Single().Value.Should().Be(3);
+    }
+
+    private void VerifyReadsWhole(int times) => _repository.Verify(
+        r => r.GetByIdsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()), Times.Exactly(times));
 }

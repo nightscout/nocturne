@@ -100,6 +100,7 @@ using JwtOptions = Nocturne.Core.Models.Configuration.JwtOptions;
 using OidcOptions = Nocturne.Core.Models.Configuration.OidcOptions;
 using OpenTelemetry.Metrics;
 using Nocturne.API.Services.Caching;
+using Nocturne.API.Services.Foods;
 using Nocturne.API.Services.Platform.InstanceKey;
 using Nocturne.API.Services.Platform.Releases;
 
@@ -636,6 +637,8 @@ public static class ServiceRegistrationExtensions
         services.AddSingleton<TeamCreationLimiter>();
         services.AddSingleton<WrappedLinkCreateLimiter>();
         services.AddSingleton<TeamRenameLimiter>();
+        services.AddSingleton<AlertTestFireLimiter>();
+        services.AddSingleton<AlertReplayLimiter>();
 
         return services;
     }
@@ -806,6 +809,9 @@ public static class ServiceRegistrationExtensions
             .ValidateOnStart();
 
         services.AddScoped<ITenantAccessor, HttpContextTenantAccessor>();
+        services.AddScoped<IOnlySite, OnlySite>();
+        services.AddSingleton<IPrivateAddressRule, PrivateAddressRule>();
+        services.AddSingleton(new PrivateOrigins(OutboundDestination.SystemResolver));
         services.AddScoped<ITenantOwnerResolver, TenantOwnerResolver>();
         services.AddScoped<ITenantMemberService, TenantMemberService>();
         services.AddScoped<ITenantRoleService, TenantRoleService>();
@@ -849,6 +855,8 @@ public static class ServiceRegistrationExtensions
             client =>
             {
                 client.Timeout = TimeSpan.FromSeconds(30);
+                // Discovery documents, key sets, tokens and user profiles are kilobytes long.
+                client.MaxResponseContentBufferSize = 4 * 1024 * 1024;
             }
         ).ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
         {
@@ -907,6 +915,7 @@ public static class ServiceRegistrationExtensions
         services.AddScoped<TreatmentTelling>();
         services.AddScoped<IRecordChangeSubscriber>(sp => sp.GetRequiredService<HiddenTreatmentCopies>());
         services.AddScoped<ServedRowChanges>();
+        services.AddScoped<ServedFoodNames>();
         services.AddScoped<V4TreatmentWrites>();
         services.AddScoped<V4TreatmentChanges>();
         services.AddScoped<IRecordChangeSubscriber>(sp => sp.GetRequiredService<V4TreatmentChanges>());
@@ -970,6 +979,7 @@ public static class ServiceRegistrationExtensions
         services.AddScoped<ProfileOrigins>();
         services.AddScoped<IProfileOrigins>(sp => sp.GetRequiredService<ProfileOrigins>());
         services.AddScoped<IHandEnteredProfiles, HandEnteredProfiles>();
+        services.AddScoped<Services.ProfileActivations.ScheduleConvention>();
         services.AddScoped<IProfileActivationResolver, Services.ProfileActivations.ProfileActivationResolver>();
         services.AddScoped<Services.ProfileActivations.ProfileActivationWriter>();
         services.AddScoped<Services.ProfileActivations.NativeProfileSwitches>();
@@ -1224,9 +1234,13 @@ public static class ServiceRegistrationExtensions
                 .AddFilter<Nocturne.API.Hubs.TenantHubFilter>(options);
             Microsoft.AspNetCore.SignalR.HubOptionsExtensions
                 .AddFilter<Nocturne.API.Hubs.HubAuthorizationFilter>(options);
-        });
+            Microsoft.AspNetCore.SignalR.HubOptionsExtensions
+                .AddFilter<Nocturne.API.Hubs.HubWaitingConnections>(options);
+        }).AddJsonProtocol(options =>
+            options.PayloadSerializerOptions.Converters.Add(new Nocturne.Core.Models.Serializers.FiniteDoubleConverter()));
         services.AddSingleton<Nocturne.API.Hubs.TenantHubFilter>();
         services.AddSingleton<Nocturne.API.Hubs.HubAuthorizationFilter>();
+        services.AddSingleton<Nocturne.API.Hubs.HubWaitingConnections>();
         services.TryAddSingleton(TimeProvider.System);
         services.AddSingleton<Nocturne.API.Hubs.HubConnectionRevalidator>();
         services.AddHostedService(sp => sp.GetRequiredService<Nocturne.API.Hubs.HubConnectionRevalidator>());
@@ -1235,6 +1249,9 @@ public static class ServiceRegistrationExtensions
 
         services.AddSingleton<RecentWrites>();
         services.AddScoped<OverlappingWrites>();
+        services.AddKeyedSingleton<RecentWrites>(typeof(StoredRecordCorrections));
+        services.AddKeyedScoped(typeof(StoredRecordCorrections), (sp, key) =>
+            ActivatorUtilities.CreateInstance<OverlappingWrites>(sp, sp.GetRequiredKeyedService<RecentWrites>(key)));
         services.AddScoped<StoredRecordCorrections>();
         // Notes of their own: a large upload of entries would push the notes of treatments out.
         services.AddKeyedSingleton<RecentWrites>(typeof(ServedDocuments));
@@ -1438,6 +1455,8 @@ public static class ServiceRegistrationExtensions
         services.AddScheduledJob<GlucoseStreamRequestedRecomputeJob>();
         // Stryker disable once Statement : only ScheduledJobRegistrationTests resolves the registrations, an integration test Stryker.NET does not run
         services.AddScheduledJob<GlucoseStreamRepairRecomputeJob>();
+        // Stryker disable once Statement : only ScheduledJobRegistrationTests resolves the registrations, an integration test Stryker.NET does not run
+        services.AddScheduledJob<PatientDeviceHistoryJob>();
 
         return services;
     }
@@ -1579,7 +1598,8 @@ public static class ServiceRegistrationExtensions
         // guard, which drops the tenant's api-secret when a hop crosses origin. .NET's own redirect
         // handling strips Authorization but not api-secret.
         services.AddHttpClient(Nocturne.API.Services.Migration.MigrationJobService.HttpClientName)
-            .ConfigureConnectorClient(baseUrl: null, userAgent: "Nocturne-Migration/1.0")
+            .ConfigureConnectorClient(
+                baseUrl: null, userAgent: "Nocturne-Migration/1.0", maxResponseBytes: 256 * 1024 * 1024)
             .KeepNightscoutPathOutOfTelemetry();
 
         return services;

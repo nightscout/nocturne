@@ -79,7 +79,8 @@ internal sealed class RelayNoticeOutbox(
     {
         var at = outageAt.UtcDateTime;
         var channels = (await fallbackChannels.ChannelsAsync(tenantAccessor.TenantId, ct))
-            .Where(c => c.ChannelType != ChannelType.InApp && !current.IsRelayed(c.ChannelType))
+            .Where(c => c.ChannelType != ChannelType.InApp && !current.IsRelayed(c.ChannelType)
+                        && !AlertDeliveryService.StaysInDemo(tenantAccessor.Context, c.ChannelType))
             .DistinctBy(c => ChannelDestinations.Key(c.ChannelType, c.Destination))
             .ToList();
         await ReplaceAsync(
