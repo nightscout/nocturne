@@ -16,6 +16,7 @@ import {
 } from "./progress.js";
 import { question } from "./questions.svelte.js";
 import type { StepReader } from "./steps.svelte.js";
+import { noWayText } from "./text.svelte.js";
 import {
   QUESTION_IDS,
   type Answers,
@@ -126,12 +127,14 @@ export class SetupGuide {
       ...(from && product(from).role === "app" ? [{ app: product(from).name }] : []),
     ];
   });
-  /** The sensor that no known way reads, so that the plan never gets to a reading. */
-  readonly unreadable = $derived(
-    this.plan.chapters.some(({ id, status }) => id === "first-reading" && status === "not-yet")
-      ? this.selected("glucose")[0]?.title
-      : undefined
-  );
+  /** What to say about a sensor that no known way reads, so that the plan never gets to a reading. */
+  readonly unreadable = $derived.by(() => {
+    const { chapters } = this.plan;
+    const [sensor] = this.selected("glucose");
+    const waits = chapters.some(({ id, status }) => id === "first-reading" && status === "not-yet");
+    if (!waits || !sensor) return undefined;
+    return noWayText(sensor.title, !chapters.some((c) => c.id === "site" && !this.finished(c)));
+  });
   readonly stepReader = $derived<StepReader>({
     asker: this.reading.asker,
     who: this.pick("who", ["self", "caregiver", "helper"]),

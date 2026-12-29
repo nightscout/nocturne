@@ -78,9 +78,10 @@ export interface SetupPictureModel {
 
 /**
  * Whose hands a step needs: this phone or computer, the phone of the person who has the diabetes, a
- * phone or screen that shows glucose, the screen beside the bed, or the server.
+ * phone or screen that shows glucose, the screen beside the bed, the server, or each device that
+ * has alarms, which can be a receiver or a pump and not a phone.
  */
-export type Device = "here" | "wearer" | "viewer" | "bedside" | "server";
+export type Device = "here" | "wearer" | "viewer" | "bedside" | "server" | "alarms";
 
 /**
  * The screenshots that a step can show. Each shows one card or dialog, and none has a glucose
@@ -111,7 +112,7 @@ export type StepAction =
   | {
       readonly label: string;
       readonly path: AppPath;
-      /** Nocturne's first-run setup. It goes on only in the browser tab where it started. */
+      /** Nocturne's first-run setup: its first visit, or the way back to it. */
       readonly setup?: "start" | "go-on";
     }
   | { readonly label: string; readonly href: DocsPath | `https://${string}` };

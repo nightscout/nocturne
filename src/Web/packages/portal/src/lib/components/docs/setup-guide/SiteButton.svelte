@@ -6,6 +6,7 @@
   import { docsSite } from "#lib/components/docs/site/site.svelte.js";
   import type { AppPath } from "./app-screens.js";
   import QrCode from "./QrCode.svelte";
+  import { openSetupTab, SETUP_TAB } from "./setup-tab.js";
 
   interface Props {
     label: string;
@@ -16,7 +17,7 @@
     field?: boolean;
     /** Offers the same address for another device. */
     code?: boolean;
-    /** Opens in the one tab of the first-run setup, which keeps its progress in that tab. */
+    /** Opens the first-run setup, or goes back to its tab. */
     setup?: boolean;
     onopen?: () => void;
   }
@@ -46,10 +47,13 @@
     href={url}
     disabled={url === undefined}
     aria-describedby={url ? undefined : `${uid}-why`}
-    target={setup ? "nocturne-setup" : "_blank"}
+    target={setup ? SETUP_TAB : "_blank"}
     rel={setup ? "external" : "external noopener noreferrer"}
     referrerpolicy="no-referrer"
-    onclick={onopen}
+    onclick={(event) => {
+      if (setup && url && openSetupTab(url)) event.preventDefault();
+      onopen?.();
+    }}
   >
     {label}
     <ExternalLink aria-hidden="true" />

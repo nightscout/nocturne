@@ -1,7 +1,8 @@
 import type { SetupGuide } from "./guide.svelte.js";
 import { product } from "./products.js";
 import { isExtra } from "./progress.js";
-import { chapterTitle, noWayText, waitText } from "./text.svelte.js";
+import { alarmSources } from "./steps.svelte.js";
+import { chapterTitle, waitText } from "./text.svelte.js";
 
 export interface Ending {
   readonly title: string;
@@ -26,7 +27,7 @@ export function endingOf(guide: SetupGuide): Ending {
       "The site gets its new owner when the person accepts your link. The new owner then sets up the alerts. Do not count on an alert from Nocturne before that."
     );
   }
-  if (guide.unreadable) lines.push(noWayText(guide.unreadable));
+  if (guide.unreadable) lines.push(guide.unreadable);
   for (const chapter of waits) {
     // The line above says it for the glucose.
     if (guide.unreadable && (chapter.id === "first-reading" || chapter.id === "glucose")) continue;
@@ -42,7 +43,9 @@ export function endingOf(guide: SetupGuide): Ending {
   } else if (nightscout && !guide.finished(nightscout)) {
     lines.push("Nightscout can stay on. Turning it off is optional.");
   }
-  lines.push("Keep the alarms of your devices on. Nocturne does not replace them.");
+  lines.push(
+    `Keep the alarms of ${alarmSources(guide.stepReader)} on. Nocturne does not replace them.`
+  );
   return {
     title: handOver
       ? "Your part is done"

@@ -33,7 +33,8 @@ export function needText(need: NeedId, product: string): string {
       "The server must have this turned on. On your own server, you set it up first. With a managed service, ask your provider",
     "own-server":
       "A server where you can install software. For a server at home, also access to your router",
-    "new-server": "Time to create a free server at Oracle Cloud",
+    "new-server":
+      "Time to create a free server at Oracle Cloud, and a payment card. Oracle uses the card to verify your identity",
     "domain-name": "A domain name, or a free one from DuckDNS",
     "provider-account":
       "The data for a new account with the provider, such as an email address. If the provider charges, also a way to pay",
@@ -109,8 +110,10 @@ export function waitText({ status, waitsFor }: Pick<Chapter, "status" | "waitsFo
 }
 
 /** For a sensor that no connector and no app of the guide is known to read. */
-export function noWayText(sensor: string): string {
-  return `Nobody checked yet that Nocturne can read the ${sensor} directly. You can set up a site now, but do not expect glucose from this sensor.`;
+export function noWayText(sensor: string, hasSite: boolean): string {
+  return hasSite
+    ? `Nobody checked yet that Nocturne can read the ${sensor} directly. Do not expect glucose from this sensor.`
+    : `Nobody checked yet that Nocturne can read the ${sensor} directly. You can set up a site now, but do not expect glucose from this sensor.`;
 }
 
 /** The names of the products that have no brand. */

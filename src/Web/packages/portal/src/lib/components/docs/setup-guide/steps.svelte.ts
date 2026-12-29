@@ -64,12 +64,13 @@ function connectorAction({ id, name }: Pick<Product, "id" | "name">) {
 function serverText(id: string): string | undefined {
   switch (id) {
     case "dexcom":
-      return "Select the server: “US” or “EU”. “US” is only for an account from the United States.";
+      return "Select the server: “US” for an account from the United States, or “EU” for most other countries.";
     case "eversense":
       return "Select the server: in the United States, or outside the United States.";
     case "tandem":
       return "Select the region of the account: “US” or “EU”.";
     case "librelinkup":
+      return "Select the region of the account. Nocturne shows “EU” first.";
     case "carelink":
       return "Select the region of the account.";
     case "glooko":
@@ -137,6 +138,8 @@ export function deviceText(device: Device, { asker, phone }: StepReader, app?: s
       return "On your server";
     case "bedside":
       return "On the screen beside the bed";
+    case "alarms":
+      return voice(asker, "On your devices", `On ${asker.name}'s devices`, "On their devices");
     case "viewer":
       return app ? `On the device that has ${app}` : "On the phone that shows the glucose";
     case "wearer": {
@@ -338,7 +341,7 @@ const units = () => ({
   answer: "The unit that the app or the meter shows, and your time zone.",
 });
 
-/** Back to the tab of the setup. A new tab starts the setup from its first question. */
+/** Back to the setup, which the person has open. */
 const OPEN_SETUP = () => ({ label: "Open my site", path: "/", setup: "go-on" }) as const;
 
 const setupBody = () => [
@@ -626,6 +629,7 @@ const TEXTS: Readonly<Record<StepKind, (about: About) => StepText>> = {
       "When it says “Receiving data”, select “Continue to dashboard”. Then select “Continue setting up”.",
     ],
     device: "here",
+    action: OPEN_SETUP(),
     sees: "The words “You are in.”, and then a list of more things to set up.",
     fixes: [
       {
@@ -635,8 +639,6 @@ const TEXTS: Readonly<Record<StepKind, (about: About) => StepText>> = {
       {
         problem: "I closed the page",
         fix: "Open your site again, and give the same answers.",
-        // Not on the step itself: the page that waits for the app does not come back after a reload.
-        action: { label: "Open my site", path: "/" },
       },
     ],
   }),
@@ -957,7 +959,7 @@ const TEXTS: Readonly<Record<StepKind, (about: About) => StepText>> = {
       `Nocturne does not replace the alarms of ${alarmSources(reader)}. An alert from Nocturne can be late or missing.`,
       "Do not turn off an alarm because you use Nocturne.",
     ],
-    device: "wearer",
+    device: "alarms",
     sees: `The alarms of ${alarmSources(reader)} are on.`,
     fixes: [
       {

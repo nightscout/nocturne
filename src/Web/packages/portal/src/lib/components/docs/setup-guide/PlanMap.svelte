@@ -21,7 +21,7 @@
   import { QUESTION_OF, voice } from "./questions.svelte.js";
   import SetupPicture from "./SetupPicture.svelte";
   import { chapterLimits, chapterResult, placeText } from "./steps.svelte.js";
-  import { chapterTitle, coveredText, noWayText, waitText } from "./text.svelte.js";
+  import { chapterTitle, coveredText, waitText } from "./text.svelte.js";
 
   const asker = $derived(guide.reading.asker);
   const plan = $derived(guide.plan);
@@ -165,7 +165,7 @@
     </GuideHeading>
 
     {#if guide.unreadable && !guide.complete}
-      <p class="mt-4 max-w-prose text-lead" data-unreadable>{noWayText(guide.unreadable)}</p>
+      <p class="mt-4 max-w-prose text-lead" data-unreadable>{guide.unreadable}</p>
     {/if}
 
     {#if next}

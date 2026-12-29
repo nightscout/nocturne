@@ -210,7 +210,9 @@ describe("the alarms of the devices", () => {
     expect(alarms()).toBe("your devices");
     const step: PlanStep = { id: "x", kind: "keep-device-alarms" };
     const text = stepText(step, "alerts", { ...SELF, alarms: ["sensor"] });
-    expect(text.device).toBe("wearer");
+    // A receiver and a pump have alarms too, and not each person has a phone.
+    const sam = { asker: { self: false, name: "Sam" }, phone: "none" } as const;
+    expect(deviceText(text.device, sam)).toBe("On Sam's devices");
     expect(`${text.body.join(" ")} ${text.sees}`).not.toMatch(/pump|loop/i);
   });
 });

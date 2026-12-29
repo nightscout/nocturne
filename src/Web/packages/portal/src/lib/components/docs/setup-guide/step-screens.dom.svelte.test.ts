@@ -119,9 +119,17 @@ describe("the map", () => {
     expect(document.querySelector("#map-needed")?.textContent).not.toContain("glucose");
     // It stands before the part that can cost the person time or money.
     const said = document.querySelector("[data-unreadable]")!;
-    expect(said.textContent).toBe(noWayText("Dexcom ONE+"));
+    expect(said.textContent).toBe(noWayText("Dexcom ONE+", false));
     const next = document.querySelector("#map-next")!;
     expect(said.compareDocumentPosition(next)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+
+  it("does not offer a new site to a person who has one", () => {
+    plan({ ...NEW, start: ["nocturne"], glucose: ["dexcom-one-plus"] });
+    show(PlanMap, {});
+    expect(document.querySelector("[data-unreadable]")?.textContent).toBe(
+      noWayText("Dexcom ONE+", true)
+    );
   });
 
   it("does not say that a skipped sensor has no way", () => {
@@ -207,14 +215,28 @@ describe("a step", () => {
 
     showStep(stepOf("open-site"));
     await type("#docs-site", "sam.example.com");
-    const first = control("Open my site")!.getAttribute("target");
+    const visits: string[] = [];
+    const focus = vi.fn();
+    const location = {
+      get href() {
+        // A browser refuses to say which page of another site is open.
+        if (visits.length > 0) throw new DOMException("", "SecurityError");
+        return "about:blank";
+      },
+      set href(url: string) {
+        visits.push(url);
+      },
+    };
+    const tab = vi.spyOn(window, "open").mockReturnValue({ location, focus } as unknown as Window);
+    await press("Open my site");
+    expect(visits).toEqual(["https://sam.example.com/"]);
     showStep(step);
-    const button = control("Open my site")!;
-    expect(button.getAttribute("href")).toBe("https://sam.example.com/");
-    expect(button.getAttribute("target")).toBe(first);
-    expect(first).not.toBe("_blank");
-    // With this, a browser opens a new tab each time.
-    expect(button.getAttribute("rel")).not.toMatch(/noopener|noreferrer/);
+    await press("Open my site");
+    // A second visit loads the page again, and what the person typed there is gone.
+    expect(visits).toHaveLength(1);
+    expect(focus).toHaveBeenCalledOnce();
+    expect(new Set(tab.mock.calls.map(([, name]) => name)).size).toBe(1);
+    tab.mockRestore();
   });
 
   it("does not make the answer the main thing while the site is not open", () => {
@@ -355,7 +377,8 @@ describe("the end of a part", () => {
     show(PlanMap, {});
     expect(text()).toContain("You did all that is possible now");
     expect(text()).not.toContain("You left the other parts for later");
-    expect(text()).toContain(noWayText("Dexcom ONE+"));
+    expect(text()).toContain(noWayText("Dexcom ONE+", true));
+    expect(text()).not.toContain("You can set up a site");
     expect(text()).not.toContain(`${chapterTitle("get-ready")}: `);
     expect(guide.connections.connected.size).toBe(0);
     show(WelcomeBack, {});
