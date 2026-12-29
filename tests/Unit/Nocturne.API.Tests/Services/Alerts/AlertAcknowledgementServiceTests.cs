@@ -602,6 +602,25 @@ public class AlertAcknowledgementServiceTests
     }
 
     [Fact]
+    public async Task AcknowledgeAll_OnATV_IsRecordedAsTheTVsAndNotAsItsOwnerHavingSeenThem()
+    {
+        var (excursionId, _) = await SeedActiveExcursionAsync();
+        var tv = await OwnersTvAsync(Scope.AlertsReadWrite);
+
+        await ServiceActingAs(new TestAuditActor { SubjectId = tv.SubjectId, AuthType = "OAuthAccessToken", TokenId = tv.GrantId })
+            .AcknowledgeAllAsync(_tenantId, "Owner", CancellationToken.None);
+
+        await using var db = NewUnfilteredContext();
+        (await db.AlertExcursions.IgnoreQueryFilters().SingleAsync(e => e.Id == excursionId))
+            .AcknowledgedBy.Should().Be("Living room");
+        (await db.AlertExcursionEvents.IgnoreQueryFilters().SingleAsync())
+            .Should().Match<AlertExcursionEventEntity>(e => e.ActorKind == AlertActorKind.App && e.ActorId == tv.GrantId);
+        (await ReceiptsAsync()).Should().BeEmpty();
+        _broadcast.Verify(b => b.BroadcastAlertAcknowledgedAsync(
+            It.Is<AlertAcknowledgedEvent>(e => e.AcknowledgedBy == "Living room")), Times.Once);
+    }
+
+    [Fact]
     public async Task AcknowledgeExcursion_ACallerWithNoSubjectAndNoAlertsWrite_IsRefusedBeforeItMutesOrAcknowledges()
     {
         var (excursionId, _) = await SeedActiveExcursionAsync();

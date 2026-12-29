@@ -15,6 +15,7 @@ using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
+using Nocturne.Core.Models.ClientDevices;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
@@ -205,6 +206,32 @@ public class AlertSnoozeServiceTests
             .Should().Be((Tenant, seeded.ExcursionId, (Guid?)seeded.InstanceId, AlertExcursionEventKind.Snoozed, Now, (DateTime?)Now.AddMinutes(15)));
         (recorded.ActorKind, recorded.ActorId, recorded.GrantId)
             .Should().Be((AlertActorKind.Member, (Guid?)member, (Guid?)grant));
+    }
+
+    [Fact]
+    public async Task A_snooze_on_a_TV_is_the_TVs_and_not_its_owners()
+    {
+        var seeded = await SeedAsync();
+        var (owner, grant) = (Guid.NewGuid(), Guid.NewGuid());
+        await using (var devices = await _factory.CreateDbContextAsync())
+        {
+            devices.ClientDevices.Add(new ClientDeviceEntity
+            {
+                Id = Guid.NewGuid(), TenantId = Tenant, SubjectId = owner, InstallId = "tv-1", Kind = DeviceKinds.Tv,
+                GrantId = grant, Label = "Living room",
+            });
+            await devices.SaveChangesAsync();
+        }
+        var source = TestDbContextFactory.CreateInMemoryContext(_store).ActingAs(
+            new TestAuditActor { SubjectId = owner, AuthType = "OAuthAccessToken", TokenId = grant });
+        source.TenantId = Tenant;
+
+        await CreateService(contexts: new TestNocturneDbContextFactory(source)).SnoozeAsync(seeded.InstanceId, 15, CancellationToken.None);
+
+        await using var db = await _factory.CreateDbContextAsync();
+        var recorded = await db.AlertExcursionEvents.IgnoreQueryFilters().AsNoTracking().SingleAsync();
+        (recorded.ActorKind, recorded.ActorId, recorded.ActorLabel)
+            .Should().Be((AlertActorKind.App, (Guid?)grant, "Living room"));
     }
 
     [Fact]

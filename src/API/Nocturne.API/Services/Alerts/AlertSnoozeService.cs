@@ -87,7 +87,9 @@ internal sealed class AlertSnoozeService(
             }
 
             if (!await repository.RecordSnoozesAsync(
-                    claims, actingFor ?? AlertExcursionEventLog.ActorOf(db.AuditContext), now, ct))
+                    claims,
+                    actingFor ?? await AlertScreenActor.OfScopeAsync(db, ct) ?? AlertExcursionEventLog.ActorOf(db.AuditContext),
+                    now, ct))
                 continue;
 
             await repository.ExpirePendingDeliveriesAsync(ids, ct);

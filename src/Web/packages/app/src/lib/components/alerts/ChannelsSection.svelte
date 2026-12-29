@@ -161,8 +161,22 @@
     );
   });
 
-  const hasNonRelayChannel = $derived(channels.some((c) => !isRelayed(c.channelType)));
-  const allOnRelay = $derived(channels.length > 0 && !hasNonRelayChannel);
+  const catalogQuery = getCapabilityCatalog();
+  const catalog = $derived<DeviceCapabilityCatalog | null>(catalogQuery.current ?? null);
+
+  function isAlertScreen(c: Pick<ChannelDef, "channelType" | "destination">): boolean {
+    return (
+      c.channelType === ChannelType.DeviceAction &&
+      catalog?.alertScreenKinds?.includes(c.destination ?? "") === true
+    );
+  }
+
+  const onlyOnScreens = $derived(channels.length > 0 && channels.every(isAlertScreen));
+
+  // As on the server, a screen is not a channel that reaches anyone.
+  const reachingChannels = $derived(channels.filter((c) => !isAlertScreen(c)));
+  const hasNonRelayChannel = $derived(reachingChannels.some((c) => !isRelayed(c.channelType)));
+  const allOnRelay = $derived(reachingChannels.length > 0 && !hasNonRelayChannel);
 
   /**
    * The server refuses a rule that needs a channel off the relay first when every channel at the
@@ -175,7 +189,7 @@
   }
 
   const lacksNonRelayFirst = $derived(
-    relayRequirement === RelayChannelRequirement.NonRelayFirst && firstLevelOnRelay(channels)
+    relayRequirement === RelayChannelRequirement.NonRelayFirst && firstLevelOnRelay(reachingChannels)
   );
 
   /**
@@ -185,21 +199,9 @@
   function needsNonRelayFirst(type: ChannelType): boolean {
     return (
       relayRequirement === RelayChannelRequirement.NonRelayFirst &&
-      firstLevelOnRelay([...channels, { channelType: type }])
+      firstLevelOnRelay([...reachingChannels, { channelType: type }])
     );
   }
-
-  const catalogQuery = getCapabilityCatalog();
-  const catalog = $derived<DeviceCapabilityCatalog | null>(catalogQuery.current ?? null);
-
-  const onlyOnScreens = $derived(
-    channels.length > 0 &&
-      channels.every(
-        (c) =>
-          c.channelType === ChannelType.DeviceAction &&
-          catalog?.alertScreenKinds?.includes(c.destination ?? "")
-      )
-  );
 
   /** Until the API has answered, no platform is called not linked. */
   function isLinked(opt: ChannelMetaEntry): boolean {

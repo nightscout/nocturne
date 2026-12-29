@@ -675,17 +675,15 @@ public class ClientDeviceServiceTests
         await ctx.SaveChangesAsync();
         change?.Invoke(ctx.AlertExcursions.Single());
         await ctx.SaveChangesAsync();
-        return await svc.GetActiveIntentsAsync(tv.Id, subject, readsAlerts);
+        return (await svc.GetActiveIntentsAsync(tv.Id, subject, readsAlerts))!;
     }
 
-    [Theory]
-    [InlineData(DeviceKinds.Tv, 1)]
-    [InlineData(DeviceKinds.Companion, 0)]
-    public async Task GetActiveIntentsAsync_gives_a_tv_that_may_not_read_alerts_only_those_sent_to_it(string ruleTargets, int count)
+    [Fact]
+    public async Task GetActiveIntentsAsync_does_not_answer_a_tv_that_may_not_read_alerts_as_if_there_were_none()
     {
         using var ctx = CreateContext();
 
-        (await TvIntentsAsync(ctx, ruleTargets, readsAlerts: false)).Should().HaveCount(count);
+        (await TvIntentsAsync(ctx, DeviceKinds.Tv, readsAlerts: false)).Should().BeNull();
     }
 
     [Theory]
